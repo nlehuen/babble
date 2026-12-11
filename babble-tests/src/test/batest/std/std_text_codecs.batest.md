@@ -20,6 +20,10 @@ def countMatch = fn (s: string, p: fn (char): bool): int -> (
 )
 ```
 
+```skip
+interpreter-lean: unsupported: type byte
+```
+
 ## `StringBuilder` capacity growth, empty appends, and default arguments
 
 ```babble

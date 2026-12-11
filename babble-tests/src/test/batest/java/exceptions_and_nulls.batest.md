@@ -2,6 +2,11 @@
 
 References: BIP009-D7 (`JavaTypes` invocation unwrapping), BIP011 (Java nullability)
 
+```skip
+interpreter-lean: stuck: No such name: java
+wasm: not portable: java.util.ArrayList; not portable: java.lang.Integer.parseInt; not portable: java.lang.Math.floorDiv; n...
+```
+
 ## Error: java.lang.NumberFormatException: For input string: "not_an_int"
 
 ```babble

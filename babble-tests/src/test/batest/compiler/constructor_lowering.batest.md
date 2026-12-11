@@ -51,6 +51,7 @@ fn run () -> double {nothrow unique}
 ## Overloaded and delegating init constructors lower to distinct typed constructor slots
 
 ```babble
+;; skip interpreter-lean: unsupported: explicit init constructors
 def Point = class () (
     def x: int
     def y: int
@@ -100,6 +101,7 @@ fn run (a:int) -> int {nothrow unique}
 ## DirectNew plain class with defaults, post-delegation body, and identity preservation
 
 ```babble
+;; skip interpreter-lean: unsupported: explicit init constructors
 def Counter = class () (
     var v: int
     init (start: int = 10, step: int = 1) -> (this.v = start + step)

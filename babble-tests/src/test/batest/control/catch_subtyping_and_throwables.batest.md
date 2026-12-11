@@ -21,6 +21,10 @@ def FrozenErr = type shared ErrA
 def ArrAlias of T = type array of T
 ```
 
+```skip
+interpreter-lean: expects a front-end error; unsupported: 'type'
+```
+
 ## Throw frozen, bounded generic, and union throwables
 
 ```babble
@@ -66,6 +70,7 @@ assert(f1(ErrB(5)) == 15 and f2(ErrA(4)) == 4)
 ## Non-Error Java exception union caught by untyped catch-all
 
 ```babble
+;; skip wasm: not portable: java.io.IOException
 def f3 = fn (x: java.io.IOException | java.lang.IllegalStateException): int -> (
     try ( throw x ) catch _ then ( 7 )
 )
@@ -75,6 +80,7 @@ assert(f3(java.io.IOException("a")) == 7)
 ## Throw union containing Java Error escapes untyped catch-all
 
 ```babble
+;; skip wasm: not portable: java.lang.AssertionError
 def f = fn io (b: bool): int -> (
     def e: java.lang.AssertionError | java.io.IOException =
         if b then ( java.lang.AssertionError("boom") ) else ( java.io.IOException("io") )
@@ -99,6 +105,7 @@ assert(f() == 7)
 ## Catch Babble interface intersected with Java interface is valid
 
 ```babble
+;; skip wasm: not portable: java.io.Serializable
 def f = fn (b: bool): int -> (
     try ( if b then ( throw ErrA(1) ) else ( 1 ) )
     catch _: IBase & java.io.Serializable then ( 2 )

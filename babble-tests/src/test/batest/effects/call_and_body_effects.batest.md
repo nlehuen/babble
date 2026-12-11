@@ -28,6 +28,10 @@ def runCb = fn calling f (f: fn (): int, b: Box): int -> ( f() + b.v )
 def apply1 = fn calling f (f: fn (int): int, x: int): int -> ( f(x) )
 ```
 
+```skip
+interpreter-lean: unsupported: 'list'; expects a front-end error; virtual modules; regex expectation
+```
+
 ## For-loop overlap matrix covers local fresh, distinct params, this, and external collections
 
 ```babble
@@ -73,6 +77,7 @@ Cannot mutate parameter xs (iterator): mark parameter as mut xs
 ## For-loop over Java Iterable with view volatile iterator axiom
 
 ```babble
+;; skip wasm: not portable: java.util.LinkedList
 axiom java.util.LinkedList.iterator: fn view volatile (): (java.util.Iterator of any!)!
 def f = fn volatile (xs: java.util.LinkedList of int): int -> ( var s = 0; for x in xs then ( s += x ); s )
 def ll = java.util.LinkedList of int (); ll.add(3); ll.add(4)
@@ -274,6 +279,7 @@ Cannot call mut method set on const shared value
 ## Core collections: sortedset and sortedmap with Babble and Java comparators
 
 ```babble
+;; skip wasm: not portable: java.util.Comparator
 def f = fn (): int -> (
     def cmp = fn (a: int, b: int): int -> ( a - b )
     def s1 = (sortedset of int)(comparator: cmp, from: list(3, 1))
@@ -287,6 +293,7 @@ assert(f() == 3 and fJava() == 2)
 ## Core collections: sortedmap with comparator and typed java.util.List from
 
 ```babble
+;; skip wasm: not portable: java.util.Comparator
 def m2 = (sortedmap of (string, int))(comparator: fn (a: string, b: string): int -> ( a.compareTo(b) ), from: map(entry("b", 2)))
 def rawFrom = fn (r: java.util.List of shared any): int -> ( (array of any)(from: r).size() + (list of any)(from: r).size() )
 assert(m2.size() == 1 and rawFrom(list(1, 2)) == 4)
@@ -303,6 +310,7 @@ assert(wide('A') == 195.0 and importe("hi") == 2)
 ## Sortedset with volatile comparator requires volatile caller
 
 ```babble
+;; skip wasm: not portable: java.util.Comparator
 axiom java.util.Comparator.compare: fn volatile (o1: any!, o2: any!): int
 def makeVol = fn volatile (): sortedset of int -> (
     (sortedset of int)(comparator: fn volatile (a: int, b: int): int -> ( (a + gBox.v) - (b + gBox.v) ), from: list(2, 1))
@@ -313,6 +321,7 @@ assert(makeVol().size() == 2)
 ## Array from non-hermetic Java iterator marks construction non-terminating
 
 ```babble
+;; skip wasm: not portable: java.util.LinkedList
 axiom java.util.LinkedList.iterator: fn io (): (java.util.Iterator of any!)!
 def f = fn io (xs: java.util.LinkedList of int): int -> ( (array of int)(from: xs).size() )
 def ll = java.util.LinkedList of int (); ll.add(1)
@@ -322,6 +331,7 @@ assert(f(ll) == 1)
 ## Java deterministic return origin joins multiple mutable arguments and varargs Class array
 
 ```babble
+;; skip wasm: not portable: java.util.Objects.requireNonNullElse
 axiom java.util.Objects.requireNonNullElse: fn of T pure (obj: T, defaultObj: T): T
 def pick = fn (a: Box, b: Box): Box -> ( java.util.Objects.requireNonNullElse(a, b) )
 def fmt = fn volatile (): string -> ( java.lang.String.format("%s", "ok") )
@@ -366,6 +376,7 @@ Function bad violates pure guarantee (performs I/O or external mutation): mark f
 ## Java SAM UnaryOperator argument to replaceAll succeeds in io function
 
 ```babble
+;; skip wasm: not portable: java.util.function.UnaryOperator
 def f = fn io (xs: mut list of int): int -> (
     def op: java.util.function.UnaryOperator of int = fn (x: int): int -> ( x + 1 )
     xs.replaceAll(op)

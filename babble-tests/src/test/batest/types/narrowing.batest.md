@@ -13,9 +13,14 @@ def Both = class () implements I1, I2, java.lang.Runnable (
 )
 ```
 
+```skip
+interpreter-lean: unsupported: Java interfaces; expects a front-end error
+```
+
 ## Case 1
 
 ```babble
+;; skip wasm: not portable: java.lang.Runnable
 def describe = fn (v: Point | Pair | string | null): string -> (
     if v is Pair then ( "pair:" + (v.x + v.y) )
     else if v is Point then ( "pt:" + v.x )
@@ -31,6 +36,7 @@ assert(describe(null) == "null")
 ## Case 2
 
 ```babble
+;; skip wasm: not portable: java.lang.Runnable
 def checkAnd = fn (p: any?): bool -> ( p is Point and p.x > 0 )
 def checkOr = fn (p: any?): bool -> ( not (p is Point) or p.x > 0 )
 assert(checkAnd(Point(2)))
@@ -44,6 +50,7 @@ assert(checkOr("x"))
 ## Case 3
 
 ```babble
+;; skip wasm: not portable: java.lang.Runnable
 def getX = fn (p: any?): int -> (
     if not (p is Point) then ( return -1 )
     p.x
@@ -55,6 +62,7 @@ assert(getX("nope") == -1)
 ## Case 4
 
 ```babble
+;; skip wasm: not portable: java.lang.Runnable
 def unwrap = fn (p: Point?): int -> (
     if p == null then ( return 0 )
     p.x
@@ -78,6 +86,7 @@ Not a scope: p
 ## Narrowing is preserved across unrelated var mutations and evicted on while-loop reassignment
 
 ```babble
+;; skip wasm: not portable: java.lang.Runnable
 def testWhileEvict = fn (p: Point?): int -> (
     var cur = p
     var n = 0
@@ -98,6 +107,7 @@ assert(testWhileEvict(Point(3)) == 2)
 ## Narrowing is killed after an `if` branch that reassigns the narrowed variable
 
 ```babble
+;; skip wasm: not portable: java.lang.Runnable
 def testBranchKill = fn (p: Point?, flag: bool): int -> (
     var cur = p
     if cur != null then (
@@ -137,6 +147,7 @@ Not a scope: cur
 ## Case 9
 
 ```babble
+;; skip wasm: not portable: java.lang.Runnable
 def checkIfaces = fn (x: I1, y: java.lang.Runnable, u: int | string, d: any) -> (
     assert(x is I2)
     assert(x is java.lang.Runnable)
@@ -158,6 +169,7 @@ Warning: Redundant type test: any is always any
 ## Case 10
 
 ```babble
+;; skip wasm: not portable: java.lang.Runnable
 def i1: I1 = Both()
 def r1: I2 = i1 as I2
 def r2: java.lang.Runnable = i1 as java.lang.Runnable
@@ -204,6 +216,7 @@ Type error: expected string, got java.lang.Runnable
 ## Case 14
 
 ```babble
+;; skip wasm: not portable: java.lang.Runnable
 def Counter = class () (
     var v: int = 1
     def inc = fn mut (d: int): int -> ( this.v += d; this.v )
@@ -220,6 +233,7 @@ assert(x == 3.5)
 ## Case 15
 
 ```babble
+;; skip wasm: not portable: java.lang.Runnable
 var y = 1
 y = null
 var z = null

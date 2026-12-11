@@ -5,6 +5,7 @@ References: `BIP043-I4` (`HirExpr.Parallel`, `HirBuilder.lowerParallelExpr`, `Hi
 ## Parallel fork-join HIR structure
 
 ```babble
+;; skip interpreter-lean: unsupported: 'parallel'
 def compute = fn (x: int): int -> (
     parallel (
         def a = x + 1

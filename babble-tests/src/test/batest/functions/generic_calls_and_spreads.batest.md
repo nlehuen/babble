@@ -13,6 +13,10 @@ def id of T = fn (x: T): T -> ( x )
 def apply of (A, B) = fn (f: fn (A): B, x: A): B -> ( f(x) )
 ```
 
+```skip
+interpreter-lean: expects a front-end error; stuck: No such name: import; unsupported: 'array'; unsupported: variadic parameters; unsup...
+```
+
 ## Calling union containing non-callable reports not callable
 
 ```babble
@@ -38,6 +42,7 @@ Type error: expected string, got int
 ## Zero-param generic class infers type from expected type
 
 ```babble
+;; skip wasm: not portable: Java package import: org.babblelang.tests
 def e: Empty of int = Empty()
 assert(e.zero() == 0)
 ```
@@ -55,6 +60,7 @@ Too many parameters: 0 declared, 1 given
 ## Generic Java SAM called with explicit type arguments
 
 ```babble
+;; skip wasm: not portable: Java package import: org.babblelang.tests
 def f = (java.util.function.Function of (int, string))(fn (x) -> ( "v=" + x ))
 def p = (java.util.function.Predicate of string)(fn (s) -> ( s.length() > 1 ))
 assert(f.apply(7) == "v=7" and p.test("hi") and not p.test("a"))
@@ -144,6 +150,7 @@ No applicable overload of java.util.Collections.max for (string)
 ## Unapplied generic function instantiates to Java SAM target
 
 ```babble
+;; skip wasm: not portable: Java package import: org.babblelang.tests
 def jf: mut shared java.util.function.Function of (int, int) = id
 assert(jf.apply(9) == 9)
 ```
@@ -183,6 +190,7 @@ Type error: type argument int does not satisfy bound Base
 ## HOF returning nullable capturing closure instantiates captured callings through union
 
 ```babble
+;; skip wasm: not portable: Java package import: org.babblelang.tests
 def maybeWrap = fn (f: fn (): int, ok: bool) -> ( if ok then ( fn () -> ( f() ) ) else ( null ) )
 def g = maybeWrap(fn (): int -> ( 42 ), true)
 def h = maybeWrap(fn (): int -> ( 1 ), false)
@@ -192,6 +200,7 @@ assert(g != null and g() == 42 and h == null)
 ## Spreading frozen array into non-frozen shared Iterable
 
 ```babble
+;; skip wasm: not portable: Java package import: org.babblelang.tests
 def takeIt = fn (xs: shared java.lang.Iterable of int): int -> ( var s = 0; for x in xs then ( s += x ); s )
 def fa: shared array of int = freeze(array.of(4, 5))
 assert(takeIt(...fa) == 9)
@@ -200,6 +209,7 @@ assert(takeIt(...fa) == 9)
 ## Spreading callable list into SAM array and SAM rest parameters
 
 ```babble
+;; skip wasm: not portable: Java package import: org.babblelang.tests
 def runArr = fn io (ops: mut shared array of (mut shared java.util.function.IntUnaryOperator)): int -> ( ops.get(0).applyAsInt(3) )
 def runRest = fn io (ops: mut shared java.util.function.IntUnaryOperator...): int -> ( var v = 2; for o in ops then ( v = o.applyAsInt(v) ); v )
 def fns = list(fn (x: int): int -> ( x * 2 ))
@@ -254,6 +264,7 @@ b.plus is not callable
 ## Generic operator plus promotes SAM bound
 
 ```babble
+;; skip wasm: not portable: Java package import: org.babblelang.tests
 def Runner = class () ( def plus of (T: java.lang.Runnable) = fn io (r: mut shared T): int -> ( r.run(); 1 ) )
 var n = 0
 def c = Runner()
@@ -297,6 +308,7 @@ Missing type: cannot infer type arguments for c.neg
 ## Double widening allows unannotated supplier lambda and nullable int
 
 ```babble
+;; skip wasm: not portable: Java package import: org.babblelang.tests
 def make of T = fn (f: fn (): T): T -> ( f() )
 def d1: double = make(fn () -> ( 1 ))
 def mi: int? = 2
@@ -319,6 +331,7 @@ Type error: expected Box(double), got Box(int)
 ## Parenthesized generic selector and Java SAM parameter defer typing until other args solve
 
 ```babble
+;; skip wasm: not portable: Java package import: org.babblelang.tests
 def runSam of A = fn io (f: mut shared java.util.function.Function of (A, int), x: shared A): int -> ( f.apply(x) )
 assert(apply((id), 42) == 42 and runSam(fn (s) -> ( s.length() ), "hello") == 5)
 ```
@@ -348,6 +361,7 @@ Type error: expected list(borrowed B), got int
 ## Generic spread constraints infer element type from array and list
 
 ```babble
+;; skip wasm: not portable: Java package import: org.babblelang.tests
 def countList of T = fn (xs: list of T): int -> ( xs.size() )
 def countArr of T = fn (xs: array of T): int -> ( xs.size() )
 assert(countList(...array.of(1, 2)) == 2 and countArr(...list("a", "b", "c")) == 3)

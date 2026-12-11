@@ -21,6 +21,10 @@ def negZero = fn (x: double): bool -> (x == 0.0 and 1.0 / x < 0.0)
 def posZero = fn (x: double): bool -> (x == 0.0 and 1.0 / x > 0.0)
 ```
 
+```skip
+interpreter-lean: stuck: No such name: import; expects a front-end error; unsupported: 'int'; unsupported: 'list'; unsupported: float l...
+```
+
 ## A NaN guard catches the NaN of a normalized zero vector
 
 ```babble

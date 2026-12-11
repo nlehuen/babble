@@ -13,6 +13,7 @@ assert(sumLoop(4) == 6 and sumFor(4) == 10)
 ## Inlined helpers with try/catch and match bindings
 
 ```babble
+;; skip interpreter-lean: unsupported: 'match'
 def safeDiv = fn (a: int, b: int): int -> (try (a // b) catch _ then (-1))
 def matchBind = fn (x: int): int -> (match x case def v: int then (v * 2))
 assert(safeDiv(6, 2) == 3 and safeDiv(6, 0) == -1 and matchBind(5) == 10)
@@ -49,6 +50,7 @@ assert(run(3) == 21)
 ## Inlined helper with block, array, and record projection
 
 ```babble
+;; skip interpreter-lean: unsupported: 'array'
 def Pair = record (a: int, b: int) ()
 def pack = fn (x: int, y: int): int -> (
     def p = Pair(x, y)

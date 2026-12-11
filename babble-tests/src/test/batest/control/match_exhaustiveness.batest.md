@@ -13,6 +13,10 @@ def Add = record (l: Num | Add, r: Num | Add) ()
 def Wrap = record (items: list of int) ()
 ```
 
+```skip
+interpreter-lean: regex expectation; unsupported: 'type'; unsupported: float literal; expects a front-end error; unsupported: char literal
+```
+
 ## Exhaustive nested record bool matrix without else
 
 ```babble

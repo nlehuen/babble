@@ -80,6 +80,7 @@ fn loopWins (n:int) -> int {nothrow unique}
 ## Cold throw branch keeps error formatter out of line while hot path inlines
 
 ```babble
+;; skip interpreter-lean: unsupported: 'string'
 def errMsg = fn (c: int): string -> (
     def t = if c < 0 then ("neg") else ("bad")
     "e:" + t + ":" + string(c * 7 + 3)
@@ -415,6 +416,7 @@ fn wasmInlines (n:int) -> int {nothrow unique}
 ## Enum constant initializers, match throw arms, and negated boolean const-fold
 
 ```babble
+;; skip interpreter-lean: unsupported: 'string'
 def Tag = enum of int (def A = inc(10); def B = inc(20))
 def et = fn (c: int): string -> ("b:" + string(c * 3 + 1))
 def nf = fn (v: int, s: bool): int -> (if not s then (v + 7) else (stepA(v)))

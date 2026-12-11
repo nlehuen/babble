@@ -301,12 +301,9 @@ public class WasmBatestTestCase {
                                 + " but failed Wasm portability: "
                                 + compiled.portabilityErrors());
             }
-            // Non-portable (uses java.*, Java interfaces, dynamic import, etc.)
-            List<String> details =
-                    compiled.portabilityErrors().stream().map(d -> d.detail()).distinct().toList();
-            return "not portable: "
-                    + details.get(0)
-                    + (details.size() > 1 ? " (and " + (details.size() - 1) + " more)" : "");
+            // Non-portable (uses java.*, Java interfaces, dynamic import, etc.): the first reason
+            // names the case's skip, so cases with the same blocker share one declaration
+            return "not portable: " + compiled.portabilityErrors().get(0).detail();
         }
 
         // 3. Execute in persistent Node.js V8 worker

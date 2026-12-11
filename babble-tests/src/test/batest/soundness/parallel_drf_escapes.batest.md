@@ -2,6 +2,10 @@
 
 References: `BIP043`, `BIP032`, `BIP046-I4` (verified DRF invariants over `BIP053`'s 2x3 capability grid).
 
+```skip
+interpreter-lean: expects a front-end error
+```
+
 ## Reject double move of unique collection across sibling branches
 
 ```babble

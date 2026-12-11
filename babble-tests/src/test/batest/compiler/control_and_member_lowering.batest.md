@@ -103,6 +103,7 @@ fn check (x:int, y:int, s1:obj, s2:obj) -> int {nothrow unique}
 ## Negated long, float, and double truthiness exercises branchIfTrue in emitCondition
 
 ```babble
+;; skip interpreter-lean: unsupported: float literal
 def check = fn (l0: long, l1: long, f0: float, f1: float, d0: double, d1: double): int -> (
     var r = 0
     if not l0 then ( r += 1 )
@@ -158,6 +159,7 @@ fn check (l0:long, l1:long, f0:float, f1:float, d0:double, d1:double) -> int {no
 ## Char compared with any exercises canLowerComparison non-char right operand
 
 ```babble
+;; skip interpreter-lean: unsupported: char literal
 def eq = fn (c: char, a: any): bool -> ( c == a )
 assert(eq('a', 'a') and not eq('a', "a"))
 ```
@@ -177,6 +179,7 @@ fn eq (c:char, a:obj) -> bool {pure unique}
 ## Runtime is any? lowers with null descriptor to constant true
 
 ```babble
+;; skip interpreter-lean: unsupported: 'is'
 def check = fn (x: int?): bool -> ( x is any? )
 assert(check(1) and check(null))
 ```
@@ -200,6 +203,7 @@ fn check (x:obj) -> bool {nothrow unique}
 ## Redundant cast to any? lowers with null targetDescriptor and no SAM target
 
 ```babble
+;; skip interpreter-lean: unsupported: 'as'
 def x: int = 7
 assert((x as any?) == 7)
 ```
@@ -238,6 +242,7 @@ top-level:
 ## Empty finally block and early return inside try-catch without finally
 
 ```babble
+;; skip verifier-lean: outside the fragment: typed catch
 def f = fn (flag: bool): int -> (
     try (
         if flag then ( return 10 )
@@ -288,6 +293,8 @@ fn f (flag:bool) -> int {nothrow unique}
 ## Multiple consecutive top-level Babble catch clauses and nameless catch with local def
 
 ```babble
+;; skip interpreter-lean: stuck: Type error: cannot throw object
+;; skip wasm: not portable: java.io.IOException
 def run = fn (k: int): int -> (
     try (
         if k == 1 then ( throw TopErrA(11) )
@@ -346,6 +353,7 @@ fn run (k:int) -> int {pure unique}
 ## Function-local Babble exception catch falls back to Types.matches descriptor check
 
 ```babble
+;; skip interpreter-lean: stuck: Type error: cannot throw object
 def run = fn (flag: bool): string -> (
     def LocalA = class (def msg: string) ()
     def LocalB = class (def msg: string) ()
@@ -402,6 +410,8 @@ fn run (flag:bool) -> obj {pure unique}
 ## Java boolean, long-from-int, and float-from-int instance field assignments
 
 ```babble
+;; skip interpreter-lean: unsupported: float literal
+;; skip wasm: not portable: java.sql.DriverPropertyInfo
 def dpi = java.sql.DriverPropertyInfo("k", "v")
 dpi.required = true
 def n: int = 42
@@ -460,6 +470,8 @@ top-level:
 ## Static Java field non-pure receiver and fallback compound assign with byte RHS
 
 ```babble
+;; skip interpreter-lean: virtual modules
+;; skip wasm: not portable: org.babblelang.tests.BytecodeEffectAnalyzerTestCase$SampleHelpers.mutableCounter
 def getS = fn io () -> ( import("org.babblelang.tests").BytecodeEffectAnalyzerTestCase.SampleHelpers )
 def before = getS().mutableCounter
 getS().mutableCounter += byte(0)
@@ -503,6 +515,8 @@ top-level:
 ## External module primitive record field get, array.toString(), and Java interface array set
 
 ```babble
+;; skip interpreter-lean: virtual modules
+;; skip wasm: not portable: array of java.util.function.IntUnaryOperator
 def m = import("ext_rec.ba")
 def p = m.Pt(3, 4)
 assert(p.x == 3 and p.y == 4)

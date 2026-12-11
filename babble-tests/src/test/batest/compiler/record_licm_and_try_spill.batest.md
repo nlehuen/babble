@@ -150,6 +150,7 @@ fn r () -> double {nothrow unique}
 ## LICM on frozen mutable class field read
 
 ```babble
+;; skip interpreter-lean: stuck: No such name: freeze
 def X = class (var v: int) ()
 def r = fn (): int -> (
     def f = freeze(X(5)); var s = 0; var i = 0
@@ -243,6 +244,7 @@ fn r (a:obj, b:obj) -> int {pure unique}
 ## LICM invariant operand checks with top-level NameRead and freeze/as expressions
 
 ```babble
+;; skip interpreter-lean: unsupported: 'double'
 def TOP_K = 7
 def run = fn (x: int): double -> (
     var s = 0.0; var i = 0
@@ -306,6 +308,7 @@ fn run (x:int) -> double {pure unique}
 ## Try expression inside RecordNew and RecordReuse arguments (stack-empty normalization)
 
 ```babble
+;; skip interpreter-lean: unsupported: 'double'
 def bump = fn (h: unique Holder, fl: bool): Holder -> (
     Holder(h.items, try ( if fl then ( assert(false) ); h.count + 1 ) catch e then ( 9 ))
 )

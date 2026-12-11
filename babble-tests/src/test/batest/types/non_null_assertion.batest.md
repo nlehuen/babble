@@ -2,6 +2,10 @@
 
 References: BIP011 (§6.1 non-null assertion), BIP008 (nullables), BIP016 (nothrow)
 
+```skip
+interpreter-lean: expects a front-end error; unsupported: non-null assertion '!'
+```
+
 ## Case 1
 
 ```babble

@@ -6,6 +6,10 @@ def Pt = record (x: int, y: int) ()
 def Box = class (def s: string) (def at = fn (p: int): char -> (this.s.charAt(p)))
 ```
 
+```skip
+interpreter-lean: unsupported: type char; unsupported: char literal
+```
+
 ## Single-use pure Java arg in if and logic
 
 ```babble

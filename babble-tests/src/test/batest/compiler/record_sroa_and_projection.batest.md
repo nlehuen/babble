@@ -106,6 +106,7 @@ fn run (n:int) -> double {nothrow unique}
 ## Direct projection beta-reduction with named/reordered args and widening
 
 ```babble
+;; skip verifier-lean: outside the fragment: named arguments
 def f = fn (a: int, b: int): double -> (
     def v = Vec3(z: 3.0, x: a, y: b)
     v.x + v.y * 10.0 + v.z * 100.0
@@ -148,6 +149,8 @@ fn f (a:int, b:int) -> double {nothrow unique}
 ## Projection beta-reduction must preserve left-to-right side effects of dropped siblings
 
 ```babble
+;; skip interpreter-lean: stuck: No such name: java
+;; skip wasm: not portable: java.lang.StringBuilder
 def log = java.lang.StringBuilder()
 def emit = fn io (tag: string, v: double): double -> ( log.append(tag); v )
 def run = fn io (): double -> (
@@ -261,6 +264,7 @@ fn pick (flag:bool) -> double {nothrow unique}
 ## SROA across all 8 primitive kinds + string
 
 ```babble
+;; skip interpreter-lean: unsupported: char literal
 def Pack = record (b: byte, s: short, i: int, l: long, f: float, d: double, z: bool, c: char, t: string) ()
 def run = fn (k: int): string -> (
     def p = Pack(byte(k), short(k + 1), k + 2, long(k + 3), float(k), double(k), k > 0, 'A', "ok")
@@ -306,6 +310,7 @@ fn run (k:int) -> obj {pure unique}
 ## Escaping records must stay boxed for return, equality, identity, and collections
 
 ```babble
+;; skip interpreter-lean: unsupported: 'list'
 def make = fn (x: double): Vec3 -> ( Vec3(x, x + 1.0, x + 2.0) )
 def run = fn (): bool -> (
     def a = make(1.0)
@@ -346,6 +351,7 @@ fn run () -> bool {pure unique}
 ## Scalarized record locals inside for and try/catch/finally scopes
 
 ```babble
+;; skip interpreter-lean: unsupported: 'list'
 def run = fn (): double -> (
     var s = 0.0
     for i in list(1, 2, 3) then ( def v = Vec3(double(i), 1.0, 0.0); s = s + v.x + v.y )
@@ -434,6 +440,7 @@ fn run () -> double {pure unique}
 ## Projection beta-reduction through move, freeze, and cross-module record construction
 
 ```babble
+;; skip interpreter-lean: virtual modules
 def m = import("vec_mod.ba")
 def run = fn (): double -> (
     def a = m.ExtVec(2.0, 5.0).x
@@ -470,6 +477,7 @@ fn run () -> double {nothrow unique}
 ## SROA with freeze/move RHS, non-candidate param copy, non-record call, and one-armed if
 
 ```babble
+;; skip interpreter-lean: unsupported: 'list'
 def mk = fn (x: double): Vec3 -> ( def s = x + 1.0; def t = s * 2.0 + s * 3.0 + s * 4.0 + s * 5.0; Vec3(t, x, 0.0) )
 def r = fn (p: Vec3, fl: bool): double -> (
     def a = freeze(Vec3(1.0, 2.0, 3.0)); def h = Holder(list(1), 4); def b = move(h)
@@ -521,6 +529,7 @@ fn r (p:obj, fl:bool) -> double {nothrow unique}
 ## Projection beta-reduction with primitive widening (int -> double) and value-used local record def
 
 ```babble
+;; skip interpreter-lean: unsupported: 'double'
 def P = record (a: int, b: double) ()
 def mk = fn (): P -> ( def p = P(3, 4) )
 def r = fn (): double -> (
@@ -556,6 +565,8 @@ fn r () -> double {nothrow unique}
 Inlining a record method into another leaves the `RecordNew` at the end of nested blocks. The field read moves into the innermost block: `emit` still runs in `A`, `B`, `C` order, `a` becomes a dropped statement, and no record is built.
 
 ```babble
+;; skip interpreter-lean: stuck: No such name: java
+;; skip wasm: not portable: java.lang.StringBuilder
 def log = java.lang.StringBuilder()
 def emit = fn io (tag: string, v: double): double -> (log.append(tag); v)
 def run = fn io (): double -> (

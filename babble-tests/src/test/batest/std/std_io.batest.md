@@ -1,5 +1,9 @@
 # Standard Library: std/io (`BIP051-I5`)
 
+```skip
+interpreter-lean: unsupported: 'io'
+```
+
 ## BytesReader, BytesWriter, Seeker, and copy
 
 ```babble

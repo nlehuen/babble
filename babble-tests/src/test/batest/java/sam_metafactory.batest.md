@@ -7,6 +7,11 @@ References: BIP002 §13, RM003 (proxy-free Java SAM adapters), Faces
 def Demo = import("org.babblelang.tests").JavaClassDemo
 ```
 
+```skip
+interpreter-lean: stuck: No such name: import; expects a front-end error; unsupported: Java interfaces
+wasm: not portable: Java package import: org.babblelang.tests
+```
+
 ## Case 1
 
 ```babble

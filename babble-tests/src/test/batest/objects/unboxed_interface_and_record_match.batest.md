@@ -13,6 +13,7 @@ def Eval = interface (
 ## Interface call peeling move and freeze arguments
 
 ```babble
+;; skip interpreter-lean: stuck: No such name: move
 def Sum = class () implements Eval (
     def eval = fn (p: Pt): double -> (p.x + p.y)
 )
@@ -77,6 +78,7 @@ assert(a3.eval(Pt(2.0, 1.0)) == 3.0)
 ## RecordBetaReducer match reduction, rejection, and widening projection
 
 ```babble
+;; skip interpreter-lean: unsupported: 'match'
 def Other = record (a: int) ()
 def asUnion = fn (x: Pt | Other): Pt | Other -> (x)
 def check = fn (i: int): double -> (

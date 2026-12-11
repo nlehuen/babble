@@ -12,6 +12,10 @@ def K = class (def v: int) implements Comparable of K (
 def bad = fn io (f: fn io (): null): bool -> (var ok = false; try (f()) catch _ then (ok = true); ok)
 ```
 
+```skip
+interpreter-lean: stuck: No such name: import; unsupported: non-null assertion '!'; unsupported: 'array'; unsupported: float literal
+```
+
 ## LinkedHashMap keySet, values, and TreeMap Comparable keys
 
 ```babble

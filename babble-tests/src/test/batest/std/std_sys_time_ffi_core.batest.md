@@ -15,6 +15,10 @@ def throws = fn io (g: fn io (): any?): bool -> (
 )
 ```
 
+```skip
+interpreter-lean: stuck: No such name: import; unsupported: 'array'; unsupported: 'match'; unsupported: 'byte'
+```
+
 ## `HeapMemoryBuffer` copy and bounds errors
 
 ```babble

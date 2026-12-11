@@ -12,6 +12,7 @@ def mayE = fn (flag: bool, e: E): E -> (if flag then (throw exception("boom")) e
 ## Try inside field initializer and ranges
 
 ```babble
+;; skip interpreter-lean: unsupported: range of object
 def run = fn (f: bool): bool -> (
     def C = class () (def v = try (may(f, 7)) catch _ then (0))
     def r1 = 1..(try (may(f, 4)) catch _ then (2))
@@ -24,6 +25,7 @@ assert(run(false) and not run(true))
 ## Try inside arrays and collections
 
 ```babble
+;; skip interpreter-lean: unsupported: 'array'
 def run = fn (f: bool): int -> (
     def arr = (array of int).of(1, try (may(f, 9)) catch _ then (0))
     def elem = arr.get(try (may(f, 1)) catch _ then (0))

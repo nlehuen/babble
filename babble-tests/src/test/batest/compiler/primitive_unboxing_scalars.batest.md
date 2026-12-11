@@ -2,6 +2,10 @@
 
 References: BIP011 (§7 primitive unboxing), BIP001 (RM001/RM003 lowering)
 
+```skip
+interpreter-lean: unsupported: float literal; unsupported: char literal; unsupported: type byte; unsupported: 'long'
+```
+
 ## 8-primitive parameter lowering including 2-slot long/double and branch selection
 
 ```babble
@@ -221,6 +225,7 @@ fn runScaler (sc:obj) -> double {pure unique}
 ## Case 10
 
 ```babble
+;; skip wasm: not portable: java.util.function.LongUnaryOperator
 def op: mut shared java.util.function.LongUnaryOperator = fn (x: long): long -> ( x * 3L + 1L )
 assert(op.applyAsLong(10L) == 31L)
 def func: mut shared java.util.function.ToLongFunction of string = fn (s: string): long -> ( long(s.length()) * 100L )

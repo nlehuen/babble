@@ -12,6 +12,11 @@ def bigSink = fn nothrow (x: double): double -> (try (x) finally ())
 def bigImpl = fn (x: double): double -> (def s = java.lang.Math.sin(x); try (s) finally ())
 ```
 
+```skip
+interpreter-lean: unsupported: type byte; unsupported: float literal
+wasm: not portable: java.lang.Math.sin
+```
+
 ## Hoisting widened non-inlineable float calls mixed with mutated float
 
 ```babble

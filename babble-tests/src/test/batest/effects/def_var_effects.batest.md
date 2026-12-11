@@ -30,6 +30,7 @@ assert(C.getZero() == 0 and C.addTotal(5) == 5 and C.getTotal() == 5)
 ## Reading private static var in pure function requires volatile
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def C = class () () static (
     private var total = 0
     def bad = fn (): int -> ( this.total )
@@ -43,6 +44,7 @@ Function bad violates deterministic guarantee: mark function as volatile (or io)
 ## Reading mutable var callback field on external object requires volatile
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def Holder = class (var cb: fn (): int) ()
 def h = Holder(fn (): int -> ( 1 ))
 def bad = fn (): int -> ( h.cb() )
@@ -66,6 +68,7 @@ assert(f() == 42)
 ## Escaped closure reading captured local var requires volatile
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def makeBad = fn (): fn (): int -> (
     var n = 0
     def inc = fn io () -> ( n += 1 )
@@ -88,6 +91,7 @@ export def bump = fn io (d: int): int -> ( count += d; count )
 ```
 
 ```babble
+;; skip interpreter-lean: stuck: No such name: import
 def st = import("state.ba")
 def run = fn io (): int -> (
     def a = st.getCount()
@@ -107,6 +111,7 @@ export def getCount = fn volatile (): int -> ( count )
 ```
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def st = import("state2.ba")
 def bad = fn (): int -> ( st.getCount() )
 ```
@@ -119,6 +124,8 @@ Function bad violates deterministic guarantee: mark function as volatile (or io)
 
 ```babble
 ;; babble session
+;; skip interpreter-lean: session
+;; skip wasm: session case (no Wasm REPL)
 def k = 42
 var c = 1
 ```

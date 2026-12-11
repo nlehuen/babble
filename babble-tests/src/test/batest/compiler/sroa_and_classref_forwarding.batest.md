@@ -25,6 +25,11 @@ def Light = class (def q: Vec3) (
 )
 ```
 
+```skip
+interpreter-lean: virtual modules
+wasm: not portable: Java package import: org.babblelang.tests
+```
+
 ## Type-annotated local def and var records scalarize at O1 and O2
 
 ```babble

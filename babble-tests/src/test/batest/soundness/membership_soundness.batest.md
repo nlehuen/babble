@@ -4,6 +4,10 @@ References: `BIP038` §4.7 (`x in c`, `x not in c` and `case in c` call `c.conta
 
 A membership test runs the container's `contains`, so its effects are those of that call: a Babble class's own method, a Java method's axiom, or, for an `any` container, the `Collection.contains` and `Map.containsKey` contracts every implementation keeps. Each `B` below is a Babble class implementing `java.util.Set of int`; the user axioms only weaken built-in contracts so that its `contains` may have the effect it really has.
 
+```skip
+interpreter-lean: regex expectation; expects a front-end error; unsupported: 'axiom'; unsupported: 'list'; unsupported: 'array'
+```
+
 ## A Set.contains weaker than Collection.contains is rejected where it is implemented
 
 A `Set` is passed wherever a `Collection` is expected, so its `contains` keeps the `Collection.contains` contract: weakening only `Set.contains` does not let a `Collection`-typed caller, or `x in c`, run `io`.
@@ -104,6 +108,7 @@ Cannot call mut method contains on const borrowed value
 
 ```babble
 ;; babble large="a Babble class must implement every java.util.Set method"
+;; skip wasm: not portable: java.util.Set
 axiom java.util.Collection.contains: fn io
 def B = class () implements java.util.Set of int (
     def contains = fn (o: any?): bool -> ( o == 3 )

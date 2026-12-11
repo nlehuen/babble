@@ -15,6 +15,7 @@ def ok = fn (v: any?): bool -> (v != null)
 ## Array and class branch merges in JVM stack frames
 
 ```babble
+;; skip interpreter-lean: unsupported: 'array'
 def merge = fn (f: bool): int -> (
     def r1 = if f then ((array of int).of(1)) else ((array of long).of(2L))
     def r2 = if f then ((array of string).of("a")) else ((array of int).of(1))
@@ -28,6 +29,7 @@ assert(merge(true) == 2 and merge(false) == 3)
 ## Reference and nested array branch merges
 
 ```babble
+;; skip interpreter-lean: unsupported: 'array'
 def mergeArr = fn (f: bool): bool -> (
     def r1 = if f then ((array of A).of(A())) else ((array of B).of(B()))
     def r2 = if f then ((array of A).of(A())) else ((array of C).of(C()))
@@ -39,6 +41,7 @@ assert(mergeArr(true) and mergeArr(false))
 ## Exclusive byte/string ranges and long-RHS compound shift with try
 
 ```babble
+;; skip interpreter-lean: unsupported: 'byte'
 def ops = fn (f: bool, x: int): int -> (
     def rb = byte(0)..<byte(3)
     def rs = "a"..<"d"
@@ -64,6 +67,7 @@ assert(run(2) == 6)
 ## Local enum range inside a function and self-recursion with rest and default parameters
 
 ```babble
+;; skip interpreter-lean: unsupported: variadic parameters
 def rec = fn (n: int, step: int = 1, xs: int...): int -> (
     var s = 0; for v in xs then (s += v)
     if n <= 0 then (s) else (step + rec(n - 1, 1, ...list(1, 2)))

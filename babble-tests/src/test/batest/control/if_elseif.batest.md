@@ -36,6 +36,7 @@ assert(classify(5) == 31)
 ## Case 3
 
 ```babble
+;; skip verifier-lean: outside the fragment: comparison with null
 def maybe = fn (flag: bool): int? -> (
     if flag then ( 42 )
 )
@@ -46,6 +47,7 @@ assert(maybe(false) == null)
 ## Case 4
 
 ```babble
+;; skip interpreter-lean: unsupported: 'string'
 def mix = fn (flag: bool): double -> (
     if flag then ( 1 ) else ( 2.5 )
 )
@@ -57,6 +59,7 @@ assert(mix(false) == 2.5)
 ## Truthiness of any? values: 0, 0.0, and null are falsy; non-zero numbers and strings are truthy
 
 ```babble
+;; skip verifier-lean: Featherweight stuck on a condition that is not a boolean
 def box = fn (v: any?): any? -> ( v )
 def truthy = fn (v: any?): bool -> ( if v then ( true ) else ( false ) )
 assert(not truthy(box(0)))
@@ -102,6 +105,7 @@ println(f(20))
 ## Statement-position ifs: return and throw from a branch
 
 ```babble
+;; skip interpreter-lean: stuck: Type error: cannot throw object
 def Err = record (msg: string) ()
 def g = fn (x: double): double -> (
     var y: double = x
@@ -147,6 +151,7 @@ acba
 ## Statement-position ifs: try, catch and finally inside a branch
 
 ```babble
+;; skip interpreter-lean: stuck: Type error: cannot throw object
 var trace: string = ""
 def Err = record (msg: string) ()
 def k = fn io (b: bool): int -> (

@@ -13,9 +13,14 @@ def MutCtor = class (b: mut Box) ( init ( b.v += 1 ) )
 def RetainCtor = class (_: shared Box) ()
 ```
 
+```skip
+interpreter-lean: unsupported: 'type'; expects a front-end error; regex expectation
+```
+
 ## Inherited io axiom overrides built-in contract cleanly
 
 ```babble
+;; skip wasm: not portable: Java package import: org.babblelang.tests
 axiom java.lang.Comparable.compareTo: fn io
 def C = class (var v: int) implements java.lang.Comparable of C (
     def compareTo = fn io (o: C): int -> ( println("cmp"); this.v - o.v )
@@ -30,6 +35,7 @@ cmp
 ## Inherited hermetic mut axiom satisfied by mut implementation
 
 ```babble
+;; skip wasm: not portable: Java package import: org.babblelang.tests
 axiom java.lang.Runnable.run: fn mut (): void
 def R = class (var v: int) implements java.lang.Runnable (
     def run = fn mut () -> ( this.v += 1 )
@@ -54,6 +60,7 @@ Function run violates hermetic guarantee of axiom java.lang.Runnable.run
 ## Inherited commutative and associative axiom satisfied by addition
 
 ```babble
+;; skip wasm: not portable: Java package import: org.babblelang.tests
 axiom java.util.function.IntBinaryOperator.applyAsInt: fn pure commutative associative (a: int, b: int): int
 def Add = class () implements java.util.function.IntBinaryOperator (
     def applyAsInt = fn (a: int, b: int): int -> ( a + b )
@@ -77,6 +84,7 @@ Function applyAsInt violates associative guarantee of axiom java.util.function.I
 ## Inherited monotone and injective axiom satisfied by identity
 
 ```babble
+;; skip wasm: not portable: Java package import: org.babblelang.tests
 axiom java.util.function.IntUnaryOperator.applyAsInt: fn pure monotone injective (x: int): int
 def Id = class () implements java.util.function.IntUnaryOperator (
     def applyAsInt = fn (x: int): int -> ( x )
@@ -100,6 +108,7 @@ Function applyAsDouble violates injective guarantee of axiom java.util.function.
 ## Inherited unique return axiom satisfied by fresh allocation
 
 ```babble
+;; skip wasm: not portable: Java package import: org.babblelang.tests
 axiom java.util.function.Supplier.get: fn pure (): unique any?
 def Mk = class () implements java.util.function.Supplier of Box (
     def get = fn (): unique Box -> ( Box(4) )
@@ -136,6 +145,7 @@ Function accept violates borrow guarantee of axiom java.util.function.Consumer.a
 ## Inherited signatureless shared axiom allows shared parameter
 
 ```babble
+;; skip wasm: not portable: Java package import: org.babblelang.tests
 axiom java.util.function.Consumer.accept: fn shared
 def C = class () implements java.util.function.Consumer of any (
     def accept = fn shared (x: shared any) -> ( discard(x) )
@@ -160,6 +170,7 @@ Type error: parameter a cannot be mut when implementing BiConsumer.accept
 ## Inherited axiom arity matching checks protected Object.clone and skips wrong-arity equals
 
 ```babble
+;; skip wasm: not portable: Java package import: org.babblelang.tests
 axiom java.lang.Object.clone: fn pure
 axiom java.lang.Object.equals: fn pure
 def C = class (var v: int) (
@@ -180,6 +191,7 @@ Warning: equals has no effect on ==: use a value class
 ## Inherited contract lookup skips exact, wildcard, static, and constructor axioms
 
 ```babble
+;; skip wasm: not portable: Java package import: org.babblelang.tests
 axiom java.lang.Comparable of T: class exact ( def compareTo: fn io )
 axiom java.lang.Object: class ( def *: fn io ) static ( def new: fn pure; def foo: fn pure )
 def C = class (var v: int) implements java.lang.Comparable of C (
@@ -191,6 +203,7 @@ assert(C(2).compareTo(C(1)) == 1)
 ## Inherited contract lookup ranks multi-interface axioms by intra-class specificity
 
 ```babble
+;; skip wasm: not portable: Java package import: org.babblelang.tests
 axiom java.lang.AutoCloseable.close: fn pure (): void
 axiom java.io.Closeable.close: fn pure
 def C = class () implements java.io.Closeable, java.lang.AutoCloseable (
@@ -207,6 +220,7 @@ Warning: Redundant type test: C is always java.io.Closeable
 ## Frame-local closure passed to shared parameter that only invokes callback stays local
 
 ```babble
+;; skip wasm: not portable: Java package import: org.babblelang.tests
 def run = fn (cb: mut shared fn (): int): int -> ( cb() )
 def outer = fn (): int -> (
     var x = 0
@@ -218,6 +232,7 @@ assert(outer() == 2)
 ## Closure passed to shared parameter that returns callback escapes cleanly
 
 ```babble
+;; skip wasm: not portable: Java package import: org.babblelang.tests
 def leak = fn (cb: shared fn (): int): fn (): int -> ( cb )
 def outer = fn (): fn (): int -> ( def x = 5; leak(fn () -> ( x )) )
 assert(outer()() == 5)
@@ -226,6 +241,7 @@ assert(outer()() == 5)
 ## Parenthesized immediate closure and reassigned local closure classification
 
 ```babble
+;; skip wasm: not portable: Java package import: org.babblelang.tests
 def outer = fn (): int -> (
     def x = 1
     def a = (fn () -> ( x + 1 ))()
@@ -239,6 +255,7 @@ assert(outer() == 4)
 ## callableSatisfies accepts matching pure, mut, and retaining Babble constructors
 
 ```babble
+;; skip wasm: not portable: Java package import: org.babblelang.tests
 def mk: fn (int): Box = Box
 def fm: fn (b: mut shared Box): MutCtor = MutCtor
 def fr: fn (b: shared Box): RetainCtor = RetainCtor
@@ -269,6 +286,7 @@ Type error: expected (b: Box): RetainCtor, got class RetainCtor
 ## callableSatisfies accepts bound mut Java method assigned to io function type
 
 ```babble
+;; skip wasm: not portable: Java package import: org.babblelang.tests
 def sb = java.lang.StringBuilder()
 def app: fn io (string): java.lang.StringBuilder = sb.append
 app("hi")
@@ -361,6 +379,7 @@ axiom and io cannot be combined
 ## Function prefix axiom combinations: volatile, unique return, shared param, and shared method
 
 ```babble
+;; skip wasm: not portable: Java package import: org.babblelang.tests
 def f1 = fn axiom volatile (): int -> ( 1 )
 def f2 = fn axiom volatile (x: mut Box): int -> ( x.v )
 def f3 = fn axiom (): unique Box -> ( Box(1) )
@@ -372,6 +391,7 @@ assert(f1() + f2(Box(2)) + f3().v + f4(Box(3)) + C(4).m() == 11)
 ## Visible summaries for io nothrow, volatile mut param, and volatile mut method
 
 ```babble
+;; skip wasm: not portable: Java package import: org.babblelang.tests
 def C = class (var v: int) (
     def vm = fn volatile mut (): int -> ( this.v += 1; this.v )
 )
@@ -403,6 +423,7 @@ static block inside deterministic function violates deterministic guarantee
 ## Java axiom placement allowed inside io, axiom, and non-file block
 
 ```babble
+;; skip wasm: not portable: Java package import: org.babblelang.tests
 def fIo = fn io (): int -> ( axiom java.lang.Math.abs: fn pure (a: int): int; java.lang.Math.abs(-2) )
 def fAx = fn axiom pure (): int -> ( axiom java.lang.Math.min: fn pure (a: int, _: int): int; java.lang.Math.min(3, 5) )
 def blk = ( axiom java.lang.StringBuilder: class (); 1 )
@@ -424,6 +445,7 @@ axiom declaration is not allowed inside a verified constrained function
 ## Parenthesized function def, overloaded def, and interface default
 
 ```babble
+;; skip wasm: not portable: Java package import: org.babblelang.tests
 def f = (fn () -> ( 1 ))
 def ov = overload(fn (x: int): int -> ( x + 1 ), fn (x: string): int -> ( x.length() ))
 def I = interface ( def m = fn (): int -> ( 2 ) )
@@ -434,6 +456,7 @@ assert(f() + ov(3) + ov("hi") + C().m() == 9)
 ## Calling clause capturing enclosing function-type parameter and unique param in function type
 
 ```babble
+;; skip wasm: not portable: Java package import: org.babblelang.tests
 def ok: fn (f: fn (): int): fn calling f (): int = fn (f: fn (): int): fn calling f (): int -> (
     fn calling f (): int -> ( f() )
 )

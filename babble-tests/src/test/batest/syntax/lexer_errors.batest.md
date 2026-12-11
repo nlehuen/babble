@@ -5,6 +5,7 @@ References: BIP012 (lexer & grammar), Babble.g4
 ## Error: Lexical error: token recognition error at: '#'
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def # = 1
 ```
 
@@ -15,6 +16,7 @@ Lexical error: token recognition error at: '#'
 ## Error: Lexical error: token recognition error at: '"unterminated'
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def s = "unterminated
 ```
 
@@ -25,6 +27,7 @@ Lexical error: token recognition error at: '"unterminated'
 ## Error: Lexical error: token recognition error at: '"bad\"'
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def s = "bad\"
 ```
 

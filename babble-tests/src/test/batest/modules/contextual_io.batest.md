@@ -6,6 +6,10 @@ export def Num = record (v: int) ()
 export def make = fn (x: int): Num -> (Num(x))
 ```
 
+```skip
+interpreter-lean: unsupported: 'io'; virtual modules; expects a front-end error
+```
+
 ## `io` as def, var, parameter, and expression identifier
 
 ```babble

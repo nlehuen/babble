@@ -71,6 +71,7 @@ fn heavy (a:obj, b:obj) -> double {nothrow unique}
 ## Borrow param that escapes inside callee must not break $unboxed analysis
 
 ```babble
+;; skip interpreter-lean: unsupported: 'list'
 def keepFirst = fn (a: Vec3, b: Vec3): double -> (
     def xs = list(a)
     xs.get(0).x + b.y + b.z
@@ -145,6 +146,7 @@ fn run (x:int) -> int {nothrow unique}
 ## Cross-module record construction, field access, operator & method direct dispatch
 
 ```babble
+;; skip interpreter-lean: virtual modules
 def m = import("vec_mod.ba")
 def run = fn (n: int): double -> (
     def a = m.ExtVec(3.0, 4.0)
@@ -193,6 +195,7 @@ fn run (n:int) -> double {nothrow unique}
 ## Overloaded operator methods on a compiled record
 
 ```babble
+;; skip interpreter-lean: unsupported: 'overload'
 def Num = record (v: int) (
     def plus = overload (
         fn (o: Num): Num -> ( Num(this.v + o.v) ),
@@ -237,6 +240,7 @@ fn run (x:int) -> int {nothrow unique}
 ## Unboxed borrow entry point with local vars, for-loop, try, and non-record scalar param
 
 ```babble
+;; skip interpreter-lean: unsupported: 'list'
 def heavyLoop = fn (a: Vec3, s: int): double -> (
     var acc = 0.0
     for k in list(1, 2) then (
@@ -314,6 +318,7 @@ fn heavyLoop (a:obj, s:int) -> double {pure unique}
 ## Non-record compiled class method inlining vs named-arg call & self-recursive borrow fn
 
 ```babble
+;; skip interpreter-lean: unsupported: 'double'
 def C = class (def x: int) (
     def add = fn (a: int, b: int): int -> ( this.x + a + b )
 )
@@ -349,6 +354,7 @@ fn run () -> double {nothrow unique}
 ## Class method inlining with constructor statements: safe this.field init vs leaking this
 
 ```babble
+;; skip interpreter-lean: unsupported: 'list'
 def Safe = class (def x: int) (
     def y = this.x + 1
     def get = fn (): int -> ( this.y )
@@ -386,6 +392,7 @@ fn r () -> int {pure unique}
 ## Inlining with parameter reassignment, widening read, for loop, and move inside callee
 
 ```babble
+;; skip interpreter-lean: unsupported: 'list'
 def f = fn (var x: int): double -> (
     var s = 0
     for k in list(1, 2) then ( s = s + k )

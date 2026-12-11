@@ -112,6 +112,7 @@ fn guardedLoop (n:int, d:int) -> int {pure unique}
 ## Match arm pruning on bounded loop variable
 
 ```babble
+;; skip interpreter-lean: unsupported: 'match'
 def boundedMatch = fn (n: int): int -> (
     var s = 0
     for x in 0..<n then (
@@ -170,6 +171,7 @@ fn boundedMatch (n:int) -> int {nothrow unique}
 ## Match else arm accumulates holes from prior cases
 
 ```babble
+;; skip interpreter-lean: unsupported: 'match'
 def classify = fn (x: int): int -> (
     match x
         case 0 then (10)
@@ -217,6 +219,7 @@ fn classify (x:int) -> int {pure unique}
 ## Empty discrete range loop folds away and end() preserves raw upper bound
 
 ```babble
+;; skip interpreter-lean: unsupported: member end of range
 def emptyLoop = fn (): int -> (
     var s = 0
     for i in 5..<5 then (s += i)
@@ -260,6 +263,7 @@ fn emptyLoop () -> int {nothrow unique}
 ## Stepped range with odd start and even step proves zero-hole
 
 ```babble
+;; skip interpreter-lean: unsupported: member step of range
 def oddStepDiv = fn (n: int): int -> (
     var s = 0
     for x in (-1..<n).step(2) then (
@@ -304,6 +308,7 @@ fn oddStepDiv (n:int) -> int {pure unique}
 ## Math.abs folding on non-negative bounds and INT_MIN soundness
 
 ```babble
+;; skip interpreter-lean: stuck: No such name: java
 def absNonNeg = fn (n: int): int -> (
     var s = 0
     for i in 0..<n then (
@@ -398,6 +403,7 @@ fn smallRangeArith (x:int) -> int {nothrow unique}
 ## Symbolic array BCE in counted for-loop
 
 ```babble
+;; skip interpreter-lean: unsupported: 'array'
 def sumArrayFor = fn (a: array of int): int -> (
     var s = 0
     for i in 0..<a.size() then (
@@ -446,6 +452,7 @@ fn sumArrayFor (a:obj) -> int {pure unique}
 ## Symbolic array BCE in while-loop
 
 ```babble
+;; skip interpreter-lean: unsupported: 'array'
 def sumArrayWhile = fn (a: array of int): int -> (
     var i = 0
     var s = 0
@@ -502,6 +509,7 @@ fn sumArrayWhile (a:obj) -> int {pure unique}
 ## Same-size array copy elides negative-size check and bounds checks
 
 ```babble
+;; skip interpreter-lean: unsupported: 'array'
 def copySameSize = fn (a: array of int): array of int -> (
     def dst = (array of int)(a.size())
     for i in 0..<a.size() then (
@@ -552,6 +560,7 @@ fn copySameSize (a:obj) -> obj {pure unique}
 ## Modulo-wrapped array index proves in-bounds when array is non-empty
 
 ```babble
+;; skip interpreter-lean: unsupported: 'array'
 def modWrap = fn (a: array of int, k: int): int -> (
     if a.size() > 0 then (a.get(k mod a.size())) else (0)
 )
@@ -588,6 +597,7 @@ fn modWrap (a:obj, k:int) -> int {pure unique}
 ## Array out-of-bounds still throws when upper bound is not proven
 
 ```babble
+;; skip interpreter-lean: unsupported: 'array'
 def badGet = fn (a: array of int): int -> (a.get(a.size()))
 badGet((array of int).of(1, 2, 3))
 ```
@@ -657,6 +667,7 @@ contains i32.rem_u
 ## Positive step elides runtime validateStep call
 
 ```babble
+;; skip interpreter-lean: unsupported: member step of range
 def fastStep = fn (n: int, k: int): int -> (
     if k > 0 then (
         var s = 0
@@ -717,6 +728,7 @@ fn fastStep (n:int, k:int) -> int {pure unique}
 ## Axiom nonneg return bounds and intra-module inferred return bounds
 
 ```babble
+;; skip interpreter-lean: unsupported: 'array'
 def clampNonNeg = fn (x: int): int -> (
     if x < 0 then (return 0)
     x
@@ -764,6 +776,7 @@ fn checkNonNeg (s:obj, xs:obj, x:int) -> bool {nothrow unique}
 ## Equal length survives a branch that leaves both arrays alone
 
 ```babble
+;; skip interpreter-lean: unsupported: 'array'
 def copyAfterIf = fn (a: array of int, c: bool): array of int -> (
     def dst = (array of int)(a.size())
     var s = 0
@@ -818,6 +831,7 @@ fn copyAfterIf (a:obj, c:bool) -> obj {pure unique}
 ## An array rebuilt at its own size keeps indexing by its new length
 
 ```babble
+;; skip interpreter-lean: unsupported: 'array'
 def regrow = fn (a: mut array of int): int -> (
     var d = a
     d = (array of int)(d.size())

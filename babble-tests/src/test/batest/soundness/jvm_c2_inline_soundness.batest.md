@@ -19,6 +19,10 @@ def bz = fn (x: int, tag: string): int -> (
 )
 ```
 
+```skip
+interpreter-lean: unsupported: 'string'
+```
+
 ## Nested f(g(x), h(x)) with inner trivial g approved and outer f cliff-rejected preserves evaluation order
 
 ```babble

@@ -41,6 +41,7 @@ assert(v == Vec(1.0, 1.0))
 ## Division produces double, so compound /= on an int field fails type checking
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def Box = class (var x: int) ()
 var calls = 0
 def getBox = fn io (b: mut shared Box): mut shared Box -> ( calls += 1; b )
@@ -95,6 +96,7 @@ No such member: neg
 ## Error: Not a number: x
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def dyn = fn (v: any): any -> ( v )
 var x: any = dyn(true)
 x += 1

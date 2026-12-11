@@ -13,6 +13,11 @@ def bigImpl = fn (x: double): double -> (def s = java.lang.Math.sin(x); try (s) 
 def nonPureThrow = fn (x: int): double -> (def q = 10 / x; try (double(q)) finally ())
 ```
 
+```skip
+interpreter-lean: unsupported: type byte; unsupported: float literal
+wasm: not portable: java.lang.Math.sin
+```
+
 ## Class-based LICM hoisting: As widening, Block, and dead cell-bump branch
 
 ```babble

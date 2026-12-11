@@ -9,6 +9,10 @@ def r32 = fn (b: array of byte, o: int): int -> (
 )
 ```
 
+```skip
+interpreter-lean: unsupported: type byte; unsupported: char literal
+```
+
 ## LZ77 RLE forward self-overlapping copy vs backward sliding-window compaction
 
 ```babble

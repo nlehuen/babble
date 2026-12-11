@@ -2,6 +2,10 @@
 
 Promoted from `BIP032` quarantine (`interop_j2_container_element_tostring_hashcode.batest.md`, `interop_j2_string_format_volatile_tostring.batest.md`, `interop_j3_varargs_array_double_wrap_parity.batest.md`, `interop_j2_string_case_mapping_default_locale.batest.md`, `interop_j3_java_array_return_null_elements.batest.md`, `interop_j2_curated_nullability_and_map_entry_immutability.batest.md`, `interop_j2_java_iterable_next_io.batest.md`, `interop_j3_sam_adapter_missing_inbound_check.batest.md`, `interop_j2_iterator_view_unique_alias.batest.md`, `interop_j2_escaped_iterator_fresh_return.batest.md`, `interop_j3_java_interface_unique_parameter.batest.md`, `interop_j2_curated_string_and_nullability_axioms.batest.md`, `interop_j3_collection_toarray_array_nullness.batest.md`, `interop_j3_sam_mut_this_frozen.batest.md`, `interop_j3_java_bridge_inherited_default_null.batest.md`, `interop_j2_jdk_implementations_break_interface_nothrow.batest.md`) and sister vectors covering `java/lang/curated.ba`, `java/util/curated.ba`, `AxiomData`, `JavaNullability`, `JavaTypeBridge`, `JavaCallResultOrigins`, `JavaCallSolver`, `CallEffectAnalyzer`, `ClassGen`, `JvmPrimitives`, `StoredValueEscapes`, `MemberTypes`, `ControlAndOpEmitter`, and `Faces`.
 
+```skip
+interpreter-lean: expects a front-end error; stuck: No such name: java; unsupported: 'list'; unsupported: 'array'; unsupported: 'string...
+```
+
 ## String.format with volatile toString must not be accepted in deterministic function
 
 ```babble
@@ -37,6 +41,7 @@ Function pureDet violates deterministic guarantee: mark function as volatile (or
 ## String.format and String.formatted remain allowed inside volatile functions
 
 ```babble
+;; skip wasm: not portable: java.lang.String.format
 def fmt = fn volatile (x: shared any): string -> (
     java.lang.String.format("%s", x) + "|" + "%s".formatted(x)
 )
@@ -46,6 +51,7 @@ assert(fmt("ok") == "ok|ok")
 ## Passing array of any? to Java Object... varargs agrees across interpret and compiled modes
 
 ```babble
+;; skip wasm: not portable: java.lang.String.format
 println(java.lang.String.format("%s", (array of any?).of("hello")))
 println(java.lang.String.format("%s-%s", (array of any?).of("a", 42)))
 println("%s".formatted((array of any?).of("world")))
@@ -80,6 +86,7 @@ Function down violates deterministic guarantee: mark function as volatile (or io
 ## Case mapping with an explicit locale stays pure
 
 ```babble
+;; skip wasm: not portable: java.util.Locale.ROOT
 def up = fn (s: string, l: java.util.Locale): string -> (s.toUpperCase(l))
 def down = fn volatile (s: string): string -> (s.toLowerCase())
 assert(up("abc", java.util.Locale.ROOT) == "ABC" and down("ABC") == "abc")
@@ -113,6 +120,7 @@ Type error: expected string, got string?
 ## Collection.toArray() elements are nullable and curated non-null array returns stay non-null
 
 ```babble
+;; skip wasm: not portable: java.util.List.toArray
 def a = list of string? ("p", null).toArray()
 assert(a.get(1) == null and a.get(0) == "p")
 def parts = "a,b".split(",")
@@ -184,6 +192,7 @@ Function next violates hermetic guarantee of axiom java.util.Iterator.next
 ## Cast-free HashMap.compute passing null to BiFunction SAM enforces inbound parameter check
 
 ```babble
+;; skip wasm: not portable: java.util.HashMap
 def m = java.util.HashMap of (string, string) ()
 println(m.compute("missing", fn (k: string, v: string): string -> ("" + v.length())))
 ```
@@ -417,6 +426,7 @@ Type error: expected (p0: int, p1: list(int)): null, got (k: int, xs: mut unique
 ## Java interface implementations with plain parameters still run through Java
 
 ```babble
+;; skip wasm: not portable: java.lang.Iterable.forEach
 def C = class () implements java.util.function.Consumer of (list of int) (
     def accept = fn io (xs: list of int) -> (println(string(xs.size())))
 )
@@ -528,6 +538,7 @@ Cannot call mut method on const shared value
 ## Inherited Babble interface default method implementing Java generic interface must check inbound null
 
 ```babble
+;; skip wasm: not portable: java.util.HashMap
 def MyBF = interface (
     def apply = fn (k: string, v: string): string -> ("" + v.length())
 )
@@ -742,6 +753,7 @@ Function f declared nothrow violates nothrow guarantee
 ## A stale subList view throws through size, iteration and entries in every JVM mode
 
 ```babble
+;; skip wasm: not portable: java.util.ArrayList
 def l: mut java.util.List of int = java.util.ArrayList()
 l.add(1)
 def v = l.subList(0, 1)
@@ -876,6 +888,7 @@ Function f declared nothrow violates nothrow guarantee
 The conversion site knows nothing of the function, so the adapter checks the arguments against what the function itself declares, as the interpreter does at every call (`CompiledFunction.paramChecks`).
 
 ```babble
+;; skip wasm: not portable: java.util.function.IntUnaryOperator.applyAsInt
 def x: any = fn (a: string): string -> ( a + "!" )
 print(java.util.function.IntUnaryOperator(x).applyAsInt(1))
 ```
@@ -887,6 +900,7 @@ Type error: expected string, got int
 ## A functional interface built from an any-typed method checks the method's parameters
 
 ```babble
+;; skip wasm: not portable: java.util.function.IntUnaryOperator.applyAsInt
 def C = class () ( def m = fn (a: string): string -> ( a + "!" ) )
 def x: any = C().m
 print(java.util.function.IntUnaryOperator(x).applyAsInt(1))
@@ -899,6 +913,7 @@ Type error: expected string, got int
 ## A functional interface built from an any-typed class checks its constructor's parameters
 
 ```babble
+;; skip wasm: not portable: java.*
 def P = record (v: int) ()
 def x: any = P
 def f = java.util.function.Function(x)
@@ -912,6 +927,7 @@ Type error: expected int, got string
 ## A functional interface built from an any-typed function accepts what its parameters accept
 
 ```babble
+;; skip wasm: not portable: java.*
 def k = 3
 def x: any = fn (a: int, b: int = 10): int -> ( a + b + k )
 def y: any = fn (a: double): double -> ( a * 2.0 )

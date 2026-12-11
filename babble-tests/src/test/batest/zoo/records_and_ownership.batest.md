@@ -32,6 +32,7 @@ def firstSum = fn (x: int, y: int): int -> (
 Exhibit [Z6.2](../../../../../docs/design/05-reference/bip045_the-optimization-zoo.md#Z6.2) of BIP045.
 
 ```babble
+;; skip interpreter-lean: unsupported: 'match'
 def Point = record (x: int, y: int) ()
 
 def manhattan = fn (a: int, b: int): int -> (
@@ -196,6 +197,7 @@ def caller = fn (t: double): double -> (
 Exhibit [Z6.5](../../../../../docs/design/05-reference/bip045_the-optimization-zoo.md#Z6.5) of BIP045.
 
 ```babble
+;; skip interpreter-lean: unsupported: 'list'
 def pushItem = fn (xs: mut unique list of int, v: int): mut unique list of int -> (
     def res = list(from: move(xs))
     res.add(v)

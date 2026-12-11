@@ -39,6 +39,7 @@ assert(s.tag == "ok")
 ## Explicit overloaded init constructors on empty class header
 
 ```babble
+;; skip interpreter-lean: unsupported: explicit init constructors
 def Vec2 = class () (
     def x: double
     def y: double
@@ -55,6 +56,7 @@ assert(a.x == 1.0 and a.y == 2.0 and b.x == 3.0 and b.y == 3.0 and c.x == 0.0)
 ## Constructor overload dispatch with named args, defaults, and rest params
 
 ```babble
+;; skip interpreter-lean: unsupported: explicit init constructors
 def Bag = class () (
     def label: string
     def total: int
@@ -72,6 +74,7 @@ assert(Bag("s", 2, 3, 4).total == 14 and Bag(label: "x").total == 0 and Bag(7).t
 ## Chained delegation with pre-delegation locals and post-delegation statements
 
 ```babble
+;; skip interpreter-lean: unsupported: explicit init constructors
 def Rect = class (def w: int, def h: int) (
     var note: string = "p"
     init (s: int) -> (
@@ -87,6 +90,7 @@ assert(Rect(2, 3).note == "p" and Rect(-4).note == "sq:1" and Rect().note == "sq
 ## Private init accessible from static factory and sibling delegating init
 
 ```babble
+;; skip interpreter-lean: unsupported: explicit init constructors
 def Token = class () (
     def raw: string
     private init (raw: string) -> (this.raw = raw)
@@ -101,6 +105,7 @@ assert(Token(42).raw == "#42" and Token.fromRaw("a").raw == "a" and Token.byName
 ## Record parameterless init, secondary delegating init, equality, and destructuring
 
 ```babble
+;; skip interpreter-lean: unsupported: explicit init constructors
 def Range2 = record (lo: int, hi: int) (
     def span: int
     init (assert(this.lo <= this.hi); this.span = this.hi - this.lo)
@@ -131,6 +136,7 @@ assert(Config.host == "127.0.0.1")
 ## Definite assignment through if/else, throwing branch, and match
 
 ```babble
+;; skip interpreter-lean: unsupported: 'match'
 def Br = class (k: int) (
     def a: int
     def b: int
@@ -181,6 +187,7 @@ assert(v.doubled == 8 and v.score == 9 and v.sum() == 17)
 ## Generic class with overloaded init constructors and type argument inference
 
 ```babble
+;; skip interpreter-lean: unsupported: explicit init constructors
 def Pair of (A, B) = class () (
     def first: A
     def second: B
@@ -195,6 +202,7 @@ assert(p1.first == 1 and p1.second == "one" and p2.first == 2 and p2.second == "
 ## Capturing local class with overloaded init and first-class constructor calls
 
 ```babble
+;; skip interpreter-lean: unsupported: explicit init constructors
 def mk = fn (off: int): int -> (
     def S = class () (
         def v: int
@@ -211,6 +219,7 @@ assert(mk(10) == 73)
 ## Cross-module exported classes and records with overloaded and private init
 
 ```babble
+;; skip interpreter-lean: virtual modules
 def shapes = import("shapes.ba")
 def c1 = shapes.Circle(10)
 def c2 = shapes.Circle.fromRadius(2.0)
@@ -221,6 +230,7 @@ assert(shapes.Point(3, 4).x == 3 and shapes.Point(5).y == 5)
 ## Init effect annotations: nothrow, calling f, and mut parameter
 
 ```babble
+;; skip interpreter-lean: unsupported: explicit init constructors
 def Ctr = class () (
     var n: int = 0
     def bump = fn mut (): int -> (this.n += 1; this.n)
@@ -248,6 +258,7 @@ assert(takeUnique(Box(4)) == 5)
 ## Init ownership: post-init escape into mut parameter succeeds and demotes unique
 
 ```babble
+;; skip interpreter-lean: unsupported: 'list'
 def Reg = class () (
     var items: mut list of any = list()
     def add = fn mut (x: shared any) -> (this.items.add(x))
@@ -281,6 +292,7 @@ assert(a.n == 1 and b.n == 2 and Log.total() == 2)
 ## An init parameter declared shared is kept, not borrowed
 
 ```babble
+;; skip interpreter-lean: unsupported: explicit init constructors
 def Cell = class (var v: int) ()
 def Keep = class () (
     def c: mut shared Cell
@@ -295,6 +307,7 @@ assert(same(k.c, cell) and k.c.v == 5)
 ## Explicit init parameters: plain and var
 
 ```babble
+;; skip interpreter-lean: unsupported: explicit init constructors
 def C = class () (
     def x: int
     init (v: int) -> ( this.x = v )
@@ -310,6 +323,7 @@ println(C(4).x + C(4, 3).x)
 ## Secondary constructor pre-delegate Def used in this(...) is kept by DCE
 
 ```babble
+;; skip interpreter-lean: unsupported: explicit init constructors
 def Foo = class (def val: int) (
     init(a: int, b: int) -> (
         def x = a + 1
@@ -323,6 +337,7 @@ assert(Foo(3, 4).val == 10)
 ## Dynamic constructorBody handle with named args and numeric widening
 
 ```babble
+;; skip interpreter-lean: unsupported: member length of string
 def W1 = record (x: double, tag: string, y: int = 2) (
     def total = fn (): double -> (this.x + this.y + this.tag.length())
 )
@@ -336,6 +351,7 @@ assert(pick(true)(3, "hi", 5).total() == 10.0 and pick(false)(4, "z").total() ==
 ## Non-fast variadic constructor delegating to fast constructor
 
 ```babble
+;; skip interpreter-lean: unsupported: explicit init constructors
 def W = class () (
     def total: int
     init (x: int, tag: string) -> (this.total = x + tag.length())
@@ -363,6 +379,7 @@ assert(e1 <> e2 and literally (e1 == e1) and u.x == 7)
 ## SingletonClassAnalyzer hoists static factory self-capture and rejects mutable or IO statics
 
 ```babble
+;; skip interpreter-lean: unsupported: 'println' in a class body
 var bias = 5
 def Pure = record (x: int) () static (
     def ZERO: Pure = this(0)
@@ -384,6 +401,7 @@ init
 ## Forward TDZ reference on singleton DirectNew preserves Undefined variable error
 
 ```babble
+;; skip interpreter-lean: unsupported: 'as'
 def makeEarly = fn (): any -> (LateRec(1))
 def res = try (makeEarly()) catch _ then ("caught")
 def LateRec = record (x: int) ()
@@ -393,6 +411,7 @@ assert(res == "caught" and (makeEarly() as LateRec).x == 1)
 ## Function-local capturing and non-capturing classes with default header fields
 
 ```babble
+;; skip interpreter-lean: unsupported: member length of string
 def makeLocal = fn (base: int): int -> (
     def CapRec = record (x: int = base, tag: string = "a") ()
     def PlainRec = record (x: int = 10, tag: string = "bc") ()

@@ -42,6 +42,10 @@ def near = fn (actual: double, expected: double, eps: double): bool -> (
 )
 ```
 
+```skip
+interpreter-lean: stuck: No such name: import
+```
+
 ## Estimating π by rejection sampling in the square [-1, 1)²
 
 The fraction of uniform points that fall inside the unit circle is `π / 4`.

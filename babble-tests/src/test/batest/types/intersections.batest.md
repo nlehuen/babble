@@ -37,6 +37,7 @@ assert(t.area() == 1.5)
 ## Error: Type error: expected Shape & Named, got Disk
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def t: Shape & Named = Disk()
 ```
 
@@ -47,6 +48,7 @@ Type error: expected Shape & Named, got Disk
 ## `is` retains known interface type: Shape narrowed by `is Named` becomes Shape & Named
 
 ```babble
+;; skip interpreter-lean: unsupported: 'is'
 def s: Shape = Tile()
 def out = if s is Named then ( s.name() + ":" + s.area() ) else ( "" )
 assert(out == "tile:1.5")
@@ -55,6 +57,7 @@ assert(out == "tile:1.5")
 ## Narrowing a union distributes over its members
 
 ```babble
+;; skip interpreter-lean: unsupported: 'is'
 def pick = fn (): Shape | Label -> ( Note() )
 def x = pick()
 def out = if x is Named then ( x.name() ) else ( "" )
@@ -64,6 +67,7 @@ assert(out == "n")
 ## Case 5
 
 ```babble
+;; skip interpreter-lean: unsupported: 'is'
 def describe = fn (y: Named | Label): string -> ( if y is Named then ( y.name() ) else ( y.text() ) )
 def measure = fn (s: Shape): double -> ( s.area() )
 def run = fn (x: Shape & (Named | Label)): string -> ( describe(x) + ":" + measure(x) + ":" + x.area() )
@@ -74,6 +78,7 @@ assert(run(Sign()) == "sign:2.0:2.0")
 ## `is` narrows Shape & (Named | Label) to Shape & Named in the `then` branch and Shape & Label in `else`
 
 ```babble
+;; skip interpreter-lean: unsupported: 'is'
 def named = fn (z: Shape & Named): string -> ( z.name() + "/" + z.area() )
 def labelled = fn (z: Shape & Label): string -> ( z.text() + "/" + z.area() )
 def run = fn (x: Shape & (Named | Label)): string -> ( if x is Named then ( named(x) ) else ( labelled(x) ) )
@@ -84,6 +89,7 @@ assert(run(Sign()) == "sign/2.0")
 ## Error: Type error: expected Named, got Shape & (Named | Label)
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def name = fn (n: Named): string -> ( n.name() )
 def run = fn (x: Shape & (Named | Label)): string -> ( name(x) )
 ```
@@ -95,6 +101,7 @@ Type error: expected Named, got Shape & (Named | Label)
 ## Case 8
 
 ```babble
+;; skip interpreter-lean: unsupported: 'is'
 def a: any = Tile()
 assert(Tile() is Shape & Named)
 assert(not (Disk() is Shape & Named))
@@ -109,6 +116,7 @@ Warning: Impossible type test: Disk can never be Shape & Named
 ## Error: Type error: expected Shape & Named, got Disk (2)
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def a: any = Disk()
 print((a as Shape & Named).name())
 ```
@@ -120,6 +128,7 @@ Type error: expected Shape & Named, got Disk
 ## Error: Only interfaces intersect: Disk & Named
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def d: Disk & Named = Disk()
 ```
 
@@ -130,6 +139,7 @@ Only interfaces intersect: Disk & Named
 ## Error: Only interfaces intersect: Named & int
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def d: Named & int = 1
 ```
 
@@ -140,6 +150,7 @@ Only interfaces intersect: Named & int
 ## Error: Nullable inside an intersection: Named? (write (Shape & Named)?)
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def d: Shape & Named? = null
 ```
 
@@ -150,6 +161,7 @@ Nullable inside an intersection: Named? (write (Shape & Named)?)
 ## Case 13
 
 ```babble
+;; skip verifier-lean: outside the fragment: comparison with null
 var m: (Shape & Named)? = null
 assert(m == null)
 m = Tile()
@@ -173,6 +185,7 @@ assert(f(AB()) == "ab:1:2")
 ## Error: Conflicting member m in A & B
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def A = interface ( def m: fn (): int )
 def B = interface ( def m: fn (): string )
 def f = fn (x: A & B): string -> ( "" + x.m() )
@@ -185,6 +198,7 @@ Conflicting member m in A & B
 ## Error: No such member: title
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def f = fn (x: Shape & Named): string -> ( x.title() )
 ```
 
@@ -209,6 +223,7 @@ assert(a.id() == 7 and b.tag() == "t" and c.name() == "o")
 ## Case 18
 
 ```babble
+;; skip interpreter-lean: unsupported: member length of string
 def s: java.lang.CharSequence & java.lang.Comparable of string = "abc"
 assert(s.length() == 3)
 assert(s.compareTo("abb") > 0)
@@ -217,6 +232,7 @@ assert(s.compareTo("abb") > 0)
 ## Second-operand Java method dispatch on primitive-backed intersection
 
 ```babble
+;; skip interpreter-lean: unsupported: member compareTo of int
 def c: java.io.Serializable & java.lang.Comparable of int = 5
 assert(c.compareTo(3) > 0)
 ```
@@ -235,6 +251,7 @@ assert(f1(C()) == 42 and f2(C()) == 42)
 ## Generic container and bounded type parameter with intersection
 
 ```babble
+;; skip interpreter-lean: unsupported: 'list'
 def xs: list of (Shape & Named) = (list of (Shape & Named)).of(Tile())
 assert(xs.get(0).name() == "tile" and xs.get(0).area() == 1.5)
 def show of (T: Shape & Named) = fn (x: T): string -> ( x.name() + ":" + x.area() )

@@ -8,6 +8,11 @@ def parse = fn io (s: string): int -> (try (java.lang.Integer.parseInt(s)) catch
 def fail of T = fn io (f: bool, v: T): T -> (if f then (throw exception("e")) else (v))
 ```
 
+```skip
+interpreter-lean: stuck: No such name: java; unsupported: type short; unsupported: 'long'; unsupported: float literal; unsupported: 'list'
+wasm: not portable: java.lang.Integer.parseInt
+```
+
 ## Effective widening ranks 1..2 (byte->short, short->int) during try spilling
 
 ```babble

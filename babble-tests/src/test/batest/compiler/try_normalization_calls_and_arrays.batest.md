@@ -22,6 +22,11 @@ def SubCalc = class () implements Calc (
 )
 ```
 
+```skip
+interpreter-lean: stuck: No such name: java; unsupported: 'array'; unsupported: 'list'
+wasm: not portable: java.lang.Integer.parseInt
+```
+
 ## ArrayCreate and ArrayOp with try in args, trailing arg, and try in receiver
 
 ```babble

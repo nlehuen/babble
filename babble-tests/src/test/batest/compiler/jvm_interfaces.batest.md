@@ -50,6 +50,7 @@ def P2 = interface (def sc: fn (x: int): int = fn (x: int): int -> (x * 10))
 ## Case 1
 
 ```babble
+;; skip interpreter-lean: unsupported: 'is'
 def Impl = class (bias: double) implements Calc (
     def calc = fn (a: int, b: double, neg: bool): double -> (def v = a + b + bias; if neg then (-v) else (v))
 )
@@ -128,6 +129,7 @@ class C (m:int)
 ## Diamond inheritance (JVMS 5.4.3.3 bridge conflict prevention)
 
 ```babble
+;; skip interpreter-lean: unsupported: 'is'
 def Base = interface (def id = fn (x: int): int -> (x + 1))
 def Left = interface extends Base ()
 def Right = interface extends Base ()
@@ -160,6 +162,7 @@ interface Base
 ## Sibling abstract + default resolution
 
 ```babble
+;; skip interpreter-lean: unsupported: 'is'
 def AbsA = interface (def f: fn (x: int): int)
 def DefB = interface (def f = fn (x: int): int -> (x * 3))
 def Combined = interface extends AbsA, DefB ()
@@ -369,6 +372,7 @@ top-level:
 ## Interface override adding optional defaulted parameters and dispatch through base signature
 
 ```babble
+;; skip verifier-lean: outside the fragment: default arguments
 def D = class () implements Opt ()
 def C = class () implements Opt (
     def apply = fn (x: int, s: int = 25): int -> (x + s)
@@ -397,6 +401,7 @@ class C
 ## Field-holding-function implementation and super default call
 
 ```babble
+;; skip interpreter-lean: unsupported: 'is'
 def FieldImpl = class (func: fn (x: int): int) implements Op (def run = func)
 def NsImpl = class (d: int) implements Op (def run = fn (x: int): int -> (super.base(x) + d))
 def f: Op = FieldImpl(fn (x: int): int -> (x * 4))
@@ -470,6 +475,7 @@ class CC (b:int)
 ## Case 13
 
 ```babble
+;; skip interpreter-lean: virtual modules
 def sh = import("shapes.ba")
 def s1: sh.Shape = sh.Circle(2.0)
 def t: sh.Tag = sh.Tagged("ok")
@@ -531,6 +537,7 @@ top-level:
 ## Case 14
 
 ```babble
+;; skip interpreter-lean: virtual modules
 def sh = import("shapes.ba")
 def Rect = class (w: double, h: double) implements sh.Shape (
     def area = fn (): double -> (w * h)
@@ -569,6 +576,7 @@ class Rect (w:double, h:double)
 ## Forward reference on `is` target resolves as a static type (BIP012-D8)
 
 ```babble
+;; skip interpreter-lean: unsupported: 'is'
 def check = 1 is Later
 def Later = class () ()
 assert(not check and (Later() is Later))
@@ -658,6 +666,7 @@ interface Other
 ## Static as cast to plain Babble class and Babble interface
 
 ```babble
+;; skip interpreter-lean: unsupported: 'as'
 def Named = interface (def label: fn (): string)
 def Holder = class (def s: string) implements Named (
     def label = fn (): string -> (this.s)
@@ -707,6 +716,7 @@ export def C = interface extends lib.B (def z: fn (): int)
 ```
 
 ```babble
+;; skip interpreter-lean: virtual modules
 def mid = import("pkg/mid.ba")
 def Impl = class () implements mid.C (
     def x = fn (): int -> (2)

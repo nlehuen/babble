@@ -1,5 +1,9 @@
 # Standard Library: std/net (`BIP051-I5`)
 
+```skip
+interpreter-lean: stuck: No such name: import; unsupported: non-null assertion '!'; unsupported: 'map'
+```
+
 ## IPv4 and IPv6 parsing and formatting
 
 ```babble

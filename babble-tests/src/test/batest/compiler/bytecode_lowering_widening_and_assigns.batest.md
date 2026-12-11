@@ -37,6 +37,7 @@ fn neg (a:int, b:double, c:obj) -> bool {pure unique}
 ## Widening return, as-cast, block/while double widening, and methodless object
 
 ```babble
+;; skip interpreter-lean: unsupported: 'as'
 def wf1 = fn (): double -> ( 1 )
 def wf2 = fn (flag: bool): double -> ( if flag then ( 1 ) else ( 2.5 ) )
 var k = 0
@@ -136,6 +137,8 @@ top-level:
 ## Widening assignments on Java int field
 
 ```babble
+;; skip interpreter-lean: stuck: No such name: java
+;; skip wasm: not portable: java.io.StreamTokenizer
 def st = java.io.StreamTokenizer(java.io.StringReader("a"))
 def d7: double = (st.ttype = 4)
 def d8: double = (st.ttype += 2)
@@ -263,6 +266,8 @@ fn go () -> obj {io}
 ## Java long/float arg lowering, paren-wrapped static chain, and static field on non-pure Java receiver
 
 ```babble
+;; skip interpreter-lean: stuck: No such name: java
+;; skip wasm: not portable: java.lang.Long.sum
 def mkSt = fn io (): java.io.StreamTokenizer -> ( java.io.StreamTokenizer(java.io.StringReader("hi")) )
 assert(java.lang.Long.sum(3, 4) == 7)
 assert(java.lang.Float.sum(3, 4) == 7.0)

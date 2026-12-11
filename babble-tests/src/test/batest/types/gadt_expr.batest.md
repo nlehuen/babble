@@ -60,6 +60,10 @@ def evalExpr = fn (e: Expr): bool | int -> (
 def eval = overload (evalBool, evalInt, evalExpr)
 ```
 
+```skip
+interpreter-lean: unsupported: 'type'; expects a front-end error
+```
+
 ## Parametric List ADT (non-GADT contrast)
 
 ```babble

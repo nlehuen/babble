@@ -50,6 +50,7 @@ assert(swap(1, "two") == "two:1")
 ## Type parameters declared on both def and its function literal is an error (BIP021-D18)
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def id of T = fn of T (t: T): T -> ( t )
 ```
 
@@ -60,6 +61,7 @@ Type parameters declared twice: id
 ## Type parameters declared on both def and its function type annotation is an error
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def id of T: fn of T (t: T): T = fn (t: T): T -> ( t )
 ```
 
@@ -70,6 +72,7 @@ Type parameters declared twice: id
 ## Case 4
 
 ```babble
+;; skip interpreter-lean: unsupported: Java interfaces
 def Score = record (n: int) implements java.lang.Comparable of Score (
     def compareTo = fn (o: Score): int -> ( this.n - o.n )
 )
@@ -82,6 +85,7 @@ assert(biggest(Score(2), Score(9)).n == 9)
 ## Case 5
 
 ```babble
+;; skip interpreter-lean: unsupported: member compareTo of int
 def PairMax of (T: java.lang.Comparable of T) = class (def a: T, def b: T) (
     def hi = fn (): T -> ( if this.a.compareTo(this.b) >= 0 then ( this.a ) else ( this.b ) )
 )
@@ -92,6 +96,7 @@ assert(PairMax("a", "z").hi() == "z")
 ## Error: Type error: type argument Plain does not satisfy bound java.lang.Com...
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 biggest(Plain(), Plain())
 ```
 
@@ -102,6 +107,7 @@ Type error: type argument Plain does not satisfy bound java.lang.Comparable(Plai
 ## Error: Type error: type argument Plain does not satisfy bound java.lang.Com... (2)
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def bad = biggest of Plain
 ```
 
@@ -112,6 +118,7 @@ Type error: type argument Plain does not satisfy bound java.lang.Comparable(Plai
 ## Error: Type error: type argument Plain does not satisfy bound java.lang.Com... (3)
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def SortedBox of (T: java.lang.Comparable of T) = class (def v: T) ()
 def bad: SortedBox of Plain = SortedBox(Plain())
 ```
@@ -134,6 +141,7 @@ assert(tag(Box("sq", 9.0)) == "sq=9.0")
 ## Error: Type error: type argument OnlyShape does not satisfy bound Shape & N...
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def OnlyShape = class () implements Shape ( def area = fn (): double -> ( 1.0 ) )
 def tag of (T: Shape & Named) = fn (x: T): string -> ( x.name() + "=" + x.area() )
 tag(OnlyShape())
@@ -155,6 +163,7 @@ assert(both(fn (t) -> ( t )) == "1a")
 ## Error: Type error: expected fn of T (t: T): T, got fn (t: int): int
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 both(fn (t: int): int -> ( t ))
 ```
 
@@ -165,6 +174,7 @@ Type error: expected fn of T (t: T): T, got fn (t: int): int
 ## Unannotated lambda checked with rigid type parameter rejects non-polymorphic body
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 both(fn (t) -> ( t + 1 ))
 ```
 
@@ -184,6 +194,7 @@ assert(bnd(Sq()).area() == 4.0)
 ## Bounded polymorphic function does not satisfy unbounded polymorphic function type
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def bnd = fn of (T: Shape) (t: T): T -> ( t )
 def unb: fn of U (u: U): U = bnd
 ```
@@ -212,6 +223,7 @@ assert(not m.wrap(false))
 ## Case 17
 
 ```babble
+;; skip verifier-lean: outside the fragment: named arguments
 def withDef = fn of T (a: T, b: T = a): T -> ( b )
 def withNull = fn of T (a: T, b: T? = null): T? -> ( b )
 assert(withDef(3) == 3)
@@ -224,6 +236,7 @@ assert(withNull("x", "y") == "y")
 ## Case 18
 
 ```babble
+;; skip verifier-lean: outside the fragment: named arguments
 def pairStr = fn of (A, B) io (first: A, second: B): string -> ( "" + first + "-" + second )
 assert(pairStr(second: 2, first: "one") == "one-2")
 ```
@@ -231,6 +244,7 @@ assert(pairStr(second: 2, first: "one") == "one-2")
 ## Error: Type error: expected T, got null
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def bad = fn of T (a: T, b: T = null): T -> ( b )
 ```
 
@@ -241,6 +255,7 @@ Type error: expected T, got null
 ## Type variable determined only by omitted optional argument needs expected type (never uses bound)
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def f = fn of (T: java.lang.Comparable of T) (x: T? = null): T? -> ( x )
 f()
 ```
@@ -252,6 +267,7 @@ Missing type: cannot infer type arguments for f
 ## Case 21
 
 ```babble
+;; skip interpreter-lean: unsupported: 'list'
 def countAll of (S: java.lang.Iterable of int) = fn (xs: S): int -> (
     var total = 0
     for x in xs then (
@@ -265,6 +281,7 @@ assert(countAll(list.of(10, 20, 30)) == 60)
 ## Case 22
 
 ```babble
+;; skip interpreter-lean: virtual modules
 def m = import("poly_mod.ba")
 def MyPoly = class () implements m.PolyIface (
     def id of X = fn (x: X): X -> ( x )
@@ -280,6 +297,7 @@ assert(p.id("abc") == "abc")
 ## Case 23
 
 ```babble
+;; skip interpreter-lean: virtual modules
 def m = import("poly_mod.ba")
 def Item = record (n: string, w: int) implements m.HasName, m.HasWeight (
     def name = fn (): string -> ( this.n )
@@ -291,6 +309,7 @@ assert(m.describe(Item("stone", 42)) == "stone:42")
 ## Error: Type error: type argument Plain does not satisfy bound java.lang.Com... (4)
 
 ```babble
+;; skip interpreter-lean: virtual modules
 def m = import("poly_mod.ba")
 m.maxOf(Plain(), Plain())
 ```
@@ -303,6 +322,8 @@ Type error: type argument Plain does not satisfy bound java.lang.Comparable(Plai
 
 ```babble
 ;; babble session
+;; skip interpreter-lean: session
+;; skip wasm: session case (no Wasm REPL)
 def maxOf = fn of (T: java.lang.Comparable of T) (a: T, b: T): T -> (
     if a.compareTo(b) > 0 then ( a ) else ( b )
 )
@@ -320,6 +341,7 @@ assert(id("ok") == "ok")
 ## Exercises boxed primitive interface dispatch across all 9 scalar types
 
 ```babble
+;; skip interpreter-lean: unsupported: float literal
 assert(biggest(byte(2), byte(5)) == byte(5))
 assert(biggest(short(3), short(1)) == short(3))
 assert(biggest(4, 9) == 9)

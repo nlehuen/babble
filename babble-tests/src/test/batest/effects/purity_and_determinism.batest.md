@@ -24,6 +24,7 @@ def MutBox = class (var value: int) (
 ## Error: Function badHerm violates pure guarantee (performs I/O or external mu...
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 var g = 1
 g = 2
 def badHerm = fn () -> ( g = 3 )
@@ -36,6 +37,7 @@ Function badHerm violates pure guarantee (performs I/O or external mutation): ma
 ## Error: Function badDet violates deterministic guarantee: mark function as v...
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 axiom java.lang.Math.random: fn volatile
 def badDet = fn () -> ( java.lang.Math.random() )
 ```
@@ -47,6 +49,7 @@ Function badDet violates deterministic guarantee: mark function as volatile (or 
 ## Error: Function badNothrow2 declared nothrow violates nothrow guarantee
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def badNothrow = fn io () -> ( java.lang.Integer.parseInt("1") )
 def badNothrow2 = fn nothrow (s: string): int -> ( int(s) )
 ```
@@ -58,6 +61,7 @@ Function badNothrow2 declared nothrow violates nothrow guarantee
 ## Case 4
 
 ```babble
+;; skip interpreter-lean: virtual modules
 def ma = import("ce_mod_a.ba")
 def useRegOk = fn volatile (r: Reg): string -> ( "r=" + r )
 def useModOk = fn (m: ma.ModCustom): string -> ( "m=" + m )
@@ -70,6 +74,8 @@ assert(uStr("ok") == "ok")
 ## Case 5
 
 ```babble
+;; skip interpreter-lean: stuck: No such name: java
+;; skip wasm: not portable: java.awt.Point
 def useJavaOk = fn (p: java.awt.Point): string -> ( "p=" + p.x )
 def useJavaStr = fn volatile (p: java.awt.Point): string -> ( "p=" + p )
 def pt = java.awt.Point(1, 2)
@@ -80,6 +86,7 @@ assert(useJavaStr(pt) == "p=java.awt.Point[x=1,y=2]")
 ## Error: Function badRegDet violates deterministic guarantee: mark function a...
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def badRegDet = fn (r: Reg): string -> ( "r=" + r )
 ```
 
@@ -90,6 +97,8 @@ Function badRegDet violates deterministic guarantee: mark function as volatile (
 ## Case 7
 
 ```babble
+;; skip interpreter-lean: unsupported: 'axiom'
+;; skip wasm: not portable: java.util.Collections.singletonList
 axiom java.util.Collections.singletonList: fn pure
 axiom java.lang.Iterable.forEach: fn pure
 axiom java.util.List.size: fn pure
@@ -105,6 +114,8 @@ assert(okSam() == 1)
 ## Case 8
 
 ```babble
+;; skip interpreter-lean: unsupported: 'axiom'
+;; skip wasm: not portable: java.lang.Iterable.forEach
 axiom java.util.Collections.singletonList: fn pure
 axiom java.lang.Iterable.forEach: fn pure
 def GoodCons = class () implements java.util.function.Consumer of any (
@@ -121,6 +132,7 @@ assert(okSam() == 1)
 ## Error: Function badSamLambda violates pure guarantee (performs I/O or extern...
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 axiom java.util.ArrayList.new: fn pure
 axiom java.util.ArrayList.add: fn mut
 axiom java.util.ArrayList.forEach: fn pure
@@ -138,6 +150,7 @@ Function badSamLambda violates pure guarantee (performs I/O or external mutation
 ## Error: Function badSamClass violates pure guarantee (performs I/O or externa...
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 axiom java.util.ArrayList.new: fn pure
 axiom java.util.ArrayList.add: fn mut
 axiom java.util.ArrayList.forEach: fn pure
@@ -158,6 +171,7 @@ Function badSamClass violates pure guarantee (performs I/O or external mutation)
 ## Error: Exclusivity error: mut target b aliases argument b
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def SwapBox = class (var v: int) (
     def swapWith = fn mut (other: mut SwapBox) -> (
         def t = this.v
@@ -190,6 +204,7 @@ assert(w3(1.5) == "d=1.5")
 ## Case 13
 
 ```babble
+;; skip verifier-lean: outside the fragment: named arguments
 def addI = fn (a: int, b: int): int -> ( a + b )
 def impBin = fn io (a: int, b: int): int -> ( println(a); a + b )
 def w4 = fn (x: int, y: int): int -> ( addI(a: x, b: y) )
@@ -209,6 +224,7 @@ assert(dAdd(1.5, 2.5) == 4.0)
 ## Error: Type error: expected commutative (a: int, b: int): int, got (a: ...
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def badSub: fn commutative (a: int, b: int): int = fn (a: int, b: int): int -> ( a - b )
 ```
 
@@ -219,6 +235,8 @@ Type error: expected commutative (a: int, b: int): int, got (a: int, b: int): in
 ## Case 16
 
 ```babble
+;; skip interpreter-lean: unsupported: 'axiom'
+;; skip wasm: not portable: java.nio.file.Path.toString
 axiom java.nio.file.Path.normalize: fn pure idempotent
 def normWrap = fn (p: java.nio.file.Path): java.nio.file.Path -> ( p.normalize() )
 def pIdem: fn idempotent (p: java.nio.file.Path): java.nio.file.Path = normWrap
@@ -262,6 +280,7 @@ assert(mc3(4) == 4)
 ## Error: Function badStaticRead violates deterministic guarantee: mark functi...
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def nDet = class () () static (
     def s = Box(1)
 )
@@ -298,6 +317,7 @@ assert(sRight(4) == "!4")
 ## Error: associative requires a pure binary (T, T): T signature
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def badAssocDom = fn (f: fn associative (a: int, b: double): double): int -> ( 1 )
 ```
 
@@ -308,6 +328,7 @@ associative requires a pure binary (T, T): T signature
 ## Error: associative requires a pure binary (T, T): T signature (2)
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def badAssocRet: fn associative (a: int, b: int): double = fn (a: int, b: int): double -> ( a + b )
 ```
 
@@ -318,6 +339,7 @@ associative requires a pure binary (T, T): T signature
 ## Error: commutative without mut requires a pure binary (T, T): R signature
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def badCommDom = fn (f: fn commutative (a: int, b: double): double): int -> ( 1 )
 ```
 
@@ -328,6 +350,7 @@ commutative without mut requires a pure binary (T, T): R signature
 ## Error: commutative without mut requires a pure binary (T, T): R signature (2)
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def badCommParam: fn commutative (a: int, b: string): int = fn (a: int, b: string): int -> ( a )
 ```
 
@@ -338,6 +361,7 @@ commutative without mut requires a pure binary (T, T): R signature
 ## Error: mut commutative requires a value parameter on the mutated target
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def badCommMutOne = fn (f: fn commutative (a: mut Box): null): int -> ( 1 )
 ```
 
@@ -348,6 +372,7 @@ mut commutative requires a value parameter on the mutated target
 ## Error: idempotent without mut requires a pure unary (T): T signature or an ...
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def badIdemRet = fn (f: fn idempotent (a: int): string): int -> ( 1 )
 ```
 
@@ -358,6 +383,7 @@ idempotent without mut requires a pure unary (T): T signature or an effectful ax
 ## Error: idempotent without mut requires a pure unary (T): T signature or an ... (2)
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def badIdemArity: fn idempotent (a: int, b: int): int = fn (a: int, b: int): int -> ( a + b )
 ```
 
@@ -368,6 +394,7 @@ idempotent without mut requires a pure unary (T): T signature or an effectful ax
 ## bool is non-null so accepted by signature check; null return triggers the error
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def injBool = fn (f: fn injective (x: int): bool): int -> ( 1 )
 def badInjNull = fn (f: fn injective (x: int): null): int -> ( 1 )
 ```
@@ -379,6 +406,7 @@ injective requires at least one parameter, no mut, and a non-null return type
 ## Error: monotone requires ordered parameter and return types without mut
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def badMonoAny: fn monotone (x: any): any = fn (x: any): any -> ( x )
 ```
 
@@ -404,6 +432,7 @@ assert(obj.pick(true)() == 1)
 ## Error: Type error: expected (): (): int, got shared (): (): int
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def C = class (def v: int) (
     def make = fn shared (): fn (): int -> ( fn () -> ( this.v ) )
 )
@@ -418,6 +447,7 @@ Type error: expected (): (): int, got shared (): (): int
 ## Error: static block inside hermetic function violates hermetic guarantee
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def SBox = class (var v: int) (
     def fHerm = fn volatile mut () -> (
         def C = class () () static ( println("side") )
@@ -434,6 +464,7 @@ static block inside hermetic function violates hermetic guarantee
 ## Error: static block inside pure function violates pure guarantee
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def fPure = fn () -> (
     def C = class () () static ( println("side") )
     ()
@@ -447,6 +478,7 @@ static block inside pure function violates pure guarantee
 ## Error: static block inside deterministic function violates deterministic gua...
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 axiom java.lang.System.nanoTime: fn volatile
 def fDet = fn () -> (
     def C = class () () static ( java.lang.System.nanoTime() )
@@ -461,6 +493,8 @@ static block inside deterministic function violates deterministic guarantee
 ## Top-level io axiom allows calling Java method outside pure functions
 
 ```babble
+;; skip interpreter-lean: unsupported: 'axiom'
+;; skip wasm: not portable: java.lang.System.nanoTime
 axiom java.lang.System.nanoTime: fn io
 def f = fn io (): int -> ( 1 )
 def t = java.lang.System.nanoTime()
@@ -488,6 +522,7 @@ assert(herm(5) == 10)
 ## Wrapping 32-bit int addition cannot satisfy monotone guarantee
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def badMono = fn monotone (x: int): int -> ( x + 1 )
 ```
 
@@ -508,6 +543,8 @@ assert(inspectBox(box) == 15)
 ## Explicit pure and mut Java method axioms enable calling Java methods from pure functions
 
 ```babble
+;; skip interpreter-lean: unsupported: 'axiom'
+;; skip wasm: not portable: java.util.ArrayList
 axiom java.lang.Math.abs: fn pure nothrow
 axiom java.util.List.add: fn mut
 axiom java.util.List.size: fn pure
@@ -521,6 +558,7 @@ assert(l.size() == 1)
 ## Calling mut method on non-mut parameter is rejected
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def bad = fn (b: MutBox) -> ( b.addTo(1) )
 ```
 
@@ -531,6 +569,7 @@ Cannot call mut method on const borrowed value
 ## Passing the same receiver to two mut parameters violates exclusivity
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def swapAdd = fn (a: mut MutBox, b: mut MutBox) -> ( a.addTo(b.value) )
 def x = MutBox(3)
 swapAdd(x, x)
@@ -543,6 +582,7 @@ Exclusivity error: mut target x aliases argument x
 ## Compound-assigning an outer variable inside a pure function is rejected
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 var g = 0
 def badPure = fn (): int -> ( g += 1; g )
 ```

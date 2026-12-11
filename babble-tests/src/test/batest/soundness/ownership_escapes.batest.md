@@ -2,6 +2,10 @@
 
 Permanent `BIP032` regressions for `unique`, `frozen`, and `@BORROWED` ownership checks.
 
+```skip
+interpreter-lean: expects a front-end error; unsupported: 'array'
+```
+
 ## Passing same unique variable twice to unique parameters must be rejected (BIP032 round 15)
 
 ```babble

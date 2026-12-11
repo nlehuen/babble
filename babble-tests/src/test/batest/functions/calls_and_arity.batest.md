@@ -21,6 +21,7 @@ assert(immediate == 21)
 ## Explicit output test: void-returning println evaluates to null
 
 ```babble
+;; skip verifier-lean: outside the fragment: comparison with null
 def ping = fn io (): any? -> ( println("pong") )
 def r = ping()
 assert(r == null)
@@ -33,6 +34,7 @@ pong
 ## Error: Missing parameter: b
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def add = fn (a: int, b: int): int -> ( a + b )
 print(add(1))
 ```
@@ -44,6 +46,7 @@ Missing parameter: b
 ## Error: Too many parameters: 1 declared, 2 given
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def id = fn (a: int): int -> ( a )
 print(id(1, 2))
 ```
@@ -55,6 +58,7 @@ Too many parameters: 1 declared, 2 given
 ## Error: 42 is not callable
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 print(42())
 ```
 
@@ -65,6 +69,7 @@ print(42())
 ## Error: func is not callable
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def callAny = fn (func: any) -> ( func(1) )
 print(callAny(dyn(42)))
 ```
@@ -76,6 +81,7 @@ func is not callable
 ## BIP008-I7 call-site parameter inference widens int call to double
 
 ```babble
+;; skip interpreter-lean: stuck: No such name: classof
 def mul2 = fn (x) -> ( x * 2 )
 assert(mul2(3) == 6.0)
 assert("" + classof(mul2(3)) == "java.lang.Double")
@@ -85,6 +91,7 @@ assert(mul2(1.5) == 3.0)
 ## Error: Not a number: x
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def mul2 = fn (x) -> ( x * 2 )
 print(mul2("bad"))
 ```
@@ -96,6 +103,7 @@ Not a number: x
 ## Error: Type error: expected int, got string
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def add1 = fn (x) -> ( x + 1 )
 assert(add1(2) == 3)
 print(add1("bad"))
@@ -108,6 +116,7 @@ Type error: expected int, got string
 ## Non-primitive ($direct-only, hasSpec == false) optional params and recursive default
 
 ```babble
+;; skip verifier-lean: outside the fragment: default arguments
 def join = fn (a: string, b: string = "!"): string -> ( a + b )
 def repeat = fn (s: string, n: int = 2): string -> ( if n <= 0 then ( "" ) else ( s + recurse(s, n - 1) ) )
 assert(join("hi") == "hi!" and join("yo", "?") == "yo?" and repeat("a") == "aa")
@@ -116,6 +125,8 @@ assert(join("hi") == "hi!" and join("yo", "?") == "yo?" and repeat("a") == "aa")
 ## Non-primitive ($direct-only) recursion with Java reference type
 
 ```babble
+;; skip interpreter-lean: stuck: No such name: java
+;; skip wasm: not portable: java.lang.StringBuilder.length
 def noPrimRec = fn io (s: string): string -> (
     if java.lang.StringBuilder(s).length() >= 3 then ( s ) else ( recurse(s + "x") )
 )
@@ -125,6 +136,7 @@ assert(noPrimRec("z") == "zxx")
 ## TypedCallCache compatibleSpec return/param mismatch and megamorphic (>4 callees) at one call site
 
 ```babble
+;; skip interpreter-lean: unsupported: 'list'
 def f0 = fn (x: int): int -> ( x + 1 )
 def f1 = fn (x: int?): int? -> ( if x == null then ( 0 ) else ( x + 2 ) )
 def f2 = fn (x: int): int? -> ( x + 3 )
@@ -139,6 +151,7 @@ assert(t == 29)
 ## Function value string representation and contravariant nullable parameter widening
 
 ```babble
+;; skip verifier-lean: Featherweight stuck on an operator on operands outside its types
 def f0 = fn (x: int): int -> ( x + 1 )
 def widenParam = fn (func: fn (x: int): int, v: int): int -> ( func(v) )
 def gNullable = fn (x: int?): int -> ( if x == null then ( 0 ) else ( x + 10 ) )
@@ -149,6 +162,7 @@ assert(widenParam(gNullable, 5) == 15)
 ## Dynamic bound method calls through TypedCallCache (IS_BOUND_METHOD / incompatible spec)
 
 ```babble
+;; skip verifier-lean: outside the fragment: default arguments
 def C = class (def base: int) (
     def fInt = fn (x: int): int -> ( this.base + x )
     def fOpt = fn (x: int, d: int = 5): int -> ( this.base + x + d )
@@ -176,6 +190,7 @@ assert(callIntOpt(g2, 2) == 22)
 ## Error: Missing parameter: c
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 assert()
 ```
 
@@ -186,6 +201,7 @@ Missing parameter: c
 ## Error: Too many parameters: 2 declared, 3 given
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 assert(true, "a", "b")
 ```
 
@@ -196,6 +212,7 @@ Too many parameters: 2 declared, 3 given
 ## Error: Type error: expected bool, got any
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def v: any = 123
 assert(v)
 ```
@@ -207,6 +224,7 @@ Type error: expected bool, got any
 ## Error: Missing parameter: b (2)
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 print(same(1))
 ```
 

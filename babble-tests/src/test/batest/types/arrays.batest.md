@@ -2,6 +2,10 @@
 
 References: BIP020 (array types), BIP008 (nullable casts)
 
+```skip
+interpreter-lean: unsupported: 'array'; unsupported: float literal; unsupported: Java interfaces; expects a front-end error; unsupporte...
+```
+
 ## Case 1
 
 ```babble
@@ -186,6 +190,7 @@ java.lang.ArrayStoreException: array of Square
 ## Case 15
 
 ```babble
+;; skip wasm: not portable: array of java.lang.Comparable
 def Circle = record (r: int) implements java.lang.Comparable of Circle (
     def compareTo = fn (o: Circle): int -> (this.r - o.r)
 )
@@ -275,6 +280,7 @@ assert(mat.get(1).get(0) == 3.0 and "" + mat == "[[1.0, 2.0], [3.0, 4.0]]")
 ## Java Arrays.sort and List.toArray round trips
 
 ```babble
+;; skip wasm: not portable: java.util.Arrays.sort
 def unsorted = array.of(9, 3, 7, 1)
 java.util.Arrays.sort(unsorted)
 assert(unsorted == array.of(1, 3, 7, 9))
@@ -285,6 +291,7 @@ assert(fromList == array.of("p", "q"))
 ## Java Arrays.asList and String.format with typed and any arrays
 
 ```babble
+;; skip wasm: not portable: java.util.Arrays.asList
 def single = java.util.Arrays.asList(array.of("only"))
 assert(single.size() == 1 and single.get(0) == "only")
 assert(java.lang.String.format("%s=%d", (array of any).of("x", 7)) == "x=7")

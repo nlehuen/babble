@@ -16,6 +16,7 @@ def expectLong = fn io (actual: long, expected: long) -> (
 ## Floored semantics across all four sign combinations for int
 
 ```babble
+;; skip verifier-lean: outside the fragment: assert with a computed message
 expectInt(7 // 3, 2)
 expectInt(7 mod 3, 1)
 expectInt(-7 // 3, -3)
@@ -29,6 +30,7 @@ expectInt(-7 mod -3, -1)
 ## Division identity across negative and power-of-two divisors
 
 ```babble
+;; skip interpreter-lean: unsupported: 'list'
 for a in -13..13 then (
     for b in list of int(-8, -5, -4, -3, -2, -1, 1, 2, 3, 4, 5, 8) then (
         def q = a // b
@@ -42,6 +44,7 @@ for a in -13..13 then (
 ## Power-of-two constant divisors for int and long
 
 ```babble
+;; skip verifier-lean: outside the fragment: assert with a computed message
 var x = -7
 expectInt(x // 4, -2)
 expectInt(x mod 4, 1)
@@ -60,6 +63,7 @@ expectLong(y mod 1L, 0L)
 ## MIN_VALUE floorDiv and mod by -1 wrap without trapping
 
 ```babble
+;; skip verifier-lean: outside the fragment: assert with a computed message
 var minI = -2147483648
 var neg1 = -1
 expectInt(minI // neg1, minI)
@@ -74,6 +78,7 @@ expectLong(minL mod neg1L, 0L)
 ## Integral promotion (byte, short, int, long) and compound assignment //=
 
 ```babble
+;; skip interpreter-lean: unsupported: 'byte'
 expectInt(byte(-7) // short(3), -3)
 expectInt(byte(-7) mod short(3), 2)
 expectLong(int(-7) // 3L, -3L)
@@ -93,6 +98,7 @@ expectLong(m, -5L)
 ## Precedence with *, /, +, - and range operators
 
 ```babble
+;; skip interpreter-lean: unsupported: member start of range
 expectInt(10 + 7 mod 3 * 2, 12)
 expectInt(20 // 3 + 20 mod 3, 8)
 expectInt(100 // 3 // 2, 16)
@@ -161,6 +167,7 @@ java.lang.ArithmeticException: / by zero
 ## Floating-point operand rejected by mod
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def x = 1.5 mod 2
 ```
 
@@ -171,6 +178,7 @@ Not an integer: 1.5
 ## Floating-point operand rejected by floor division
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def x = 1.5 // 2
 ```
 
@@ -181,6 +189,7 @@ Not an integer: 1.5
 ## Function-local int power-of-two and non-negative dividend lowering
 
 ```babble
+;; skip interpreter-lean: unsupported: char literal
 def fastInt = fn (x: int, s: string, xs: list of int, m: map of (string, int), arr: array of int): int -> (
     (x // 4) + (x mod 4) + (s.length() mod 3) + (xs.size() // 3) + (m.size() mod 3) + (arr.size() // 3) + ((x mod 7) // 3) + (int('z') mod 5)
 )
@@ -190,6 +199,7 @@ assert(fastInt(-7, "hello", list(1, 2, 3, 4), (map of (string, int)).of("a", 1, 
 ## Function-local long power-of-two and non-negative dividend lowering
 
 ```babble
+;; skip interpreter-lean: unsupported: 'long'
 def fastLong = fn (y: long, arr: array of int): long -> (
     (y // 8L) + (y mod 8L) + (long(arr.size()) mod 3L) + ((y mod 7L) // 3L)
 )

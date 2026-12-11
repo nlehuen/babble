@@ -48,6 +48,7 @@ assert(whileClobber(5) == 42)
 ## Range.contains followed by RHS clobbering tested variable to zero
 
 ```babble
+;; skip interpreter-lean: unsupported: member contains of range
 def containsClobber = fn (x0: int): int -> (
     var x = x0
     if (1..10).contains(x) and ((x = 0) == 0) then (
@@ -95,6 +96,7 @@ assert(clobberOther(5, 1) == 42)
 ## Reassigning array inside for 0..<a.size() invalidates symbolic BCE (JVM and Wasm 3.0)
 
 ```babble
+;; skip interpreter-lean: unsupported: 'array'
 def shrinkInFor = fn (a0: array of int, a1: array of int, c: bool): int -> (
     var a = if c then (a0) else (a1)
     var s = 0
@@ -115,6 +117,8 @@ java.lang.ArrayIndexOutOfBoundsException: Index 1 out of bounds for length 0
 ## Open Java interface CharSequence implementation returning negative length is not folded
 
 ```babble
+;; skip interpreter-lean: unsupported: char literal
+;; skip wasm: not portable: java.lang.CharSequence
 def BadSeq = class () implements java.lang.CharSequence (
     def length = fn (): int -> (-1)
     def charAt = fn (i: int): char -> ('a')
@@ -161,6 +165,8 @@ assert(eBrk(0, 0) == 0 and eBrk(5, 0) == 0 and eBrk(3, 5) == 60)
 ## Throw guard inside loop preserves zero-trip return and exception precedence
 
 ```babble
+;; skip interpreter-lean: stuck: No such name: java
+;; skip wasm: not portable: java.lang.RuntimeException
 def throwGuard = fn (n: int, d: int): int -> (
     var s = 0
     for _ in 0..<n then (
@@ -194,6 +200,7 @@ assert(logicLoop(3, 0) == 30 and logicLoop(3, 5) == 33)
 ## Post-division narrowing in try must not leak into catch
 
 ```babble
+;; skip verifier-lean: outside the fragment: typed catch
 def tryDivCatch = fn (d: int): int -> (
     var r = 0
     try (
@@ -209,6 +216,8 @@ assert(tryDivCatch(0) == 42 and tryDivCatch(5) == 20)
 ## Negating INT_MIN/LONG_MIN and Math.abs on intervals containing MIN_VALUE
 
 ```babble
+;; skip interpreter-lean: stuck: No such name: java
+;; skip wasm: not portable: java.*
 def M = java.lang.Math
 def naMin = fn (x: int, l: long): int -> (
     def a = if x < 0 then (if -x > 0 then (1) else (2)) else (0)
@@ -237,6 +246,7 @@ Warning: Variable 'side' is assigned or updated, but its value is never read
 ## Local aliased array mutation prevents LICM hoisting of proven-in-bounds array read
 
 ```babble
+;; skip interpreter-lean: unsupported: 'array'
 def aliasHoistLocal = fn io (k: int, n: int): int -> (
     def a = (array of int).of(1, 2)
     def b = a
@@ -252,6 +262,7 @@ assert(aliasHoistLocal(1, 3) == 23)
 ## Extreme stepped ranges near INT_MAX and LONG_MIN contains(0L) parity
 
 ```babble
+;; skip interpreter-lean: unsupported: member step of range
 def extremeStep = fn (): int -> (
     var s = 0
     for _ in (2147483640..2147483647).step(3) then (s += 1)
@@ -265,6 +276,7 @@ assert(extremeStep() == 13)
 ## Stale saved array length, negative while start, and empty-array modulo throw parity
 
 ```babble
+;; skip interpreter-lean: unsupported: 'array'
 def staleLen = fn (): int -> (
     var a = (array of int).of(10, 20, 30)
     def n = a.size()
@@ -285,6 +297,7 @@ java.lang.ArrayIndexOutOfBoundsException: Index 1 out of bounds for length 1
 `def dst = (array of int)(a.size())` lets `i < a.size()` prove `dst.set(i, …)` in bounds, until `a` is reassigned.
 
 ```babble
+;; skip interpreter-lean: unsupported: 'array'
 def f = fn (x: array of int): int -> (
     var a = x
     def dst = (array of int)(a.size())
@@ -302,6 +315,7 @@ java.lang.ArrayIndexOutOfBoundsException: Index 2 out of bounds for length 2
 ## Equal-length arrays: a destination reassigned in the loop is checked again
 
 ```babble
+;; skip interpreter-lean: unsupported: 'array'
 def f = fn (a: array of int): int -> (
     var dst = (array of int)(a.size())
     for i in 0..<a.size() then (
@@ -320,6 +334,7 @@ java.lang.ArrayIndexOutOfBoundsException: Index 1 out of bounds for length 1
 ## Equal-length arrays: a size derived from a.size() is not the same length
 
 ```babble
+;; skip interpreter-lean: unsupported: 'array'
 def f = fn (a: array of int): int -> (
     def dst = (array of int)(a.size() - 1)
     for i in 0..<a.size() then ( dst.set(i, a.get(i)) )
@@ -335,6 +350,7 @@ java.lang.ArrayIndexOutOfBoundsException: Index 2 out of bounds for length 2
 ## Equal-length arrays: branches that disagree on the length forget it
 
 ```babble
+;; skip interpreter-lean: unsupported: 'array'
 def f = fn (a: array of int, c: bool): int -> (
     var dst = (array of int)(a.size())
     if c then ( dst = (array of int)(1) )
@@ -352,6 +368,7 @@ java.lang.ArrayIndexOutOfBoundsException: Index 1 out of bounds for length 1
 ## Equal-length arrays: an else branch replacing the destination forgets the length
 
 ```babble
+;; skip interpreter-lean: unsupported: 'array'
 def f = fn (a: array of int, c: bool): int -> (
     var dst = (array of int)(a.size())
     if c then (dst.set(0, 1)) else (dst = (array of int)(1))
@@ -380,6 +397,7 @@ assert(f(0, 0) == -11 and f(4, 1) == -91 and f(0, 2) == 47 and f(4, 3) == 9)
 ## Guarded match Or pattern does not falsely prune else
 
 ```babble
+;; skip interpreter-lean: unsupported: 'match'
 def guardedOr = fn (a: bool, b: bool, ok: bool): int -> (
     def code = if a then (1) else if b then (42) else (1337)
     match code
@@ -395,6 +413,7 @@ assert(guardedOr(false, false, false) == -1337)
 ## Math.abs preserves side effects on symmetric discrete set
 
 ```babble
+;; skip interpreter-lean: stuck: No such name: java
 var ticks = 0
 def bump = fn io (flag: bool): int -> (
     ticks += 1
@@ -409,6 +428,7 @@ assert(absSideEffect(true) == 5 and absSideEffect(false) == 5 and ticks == 2)
 ## Math.abs preserves MIN_VALUE in multi-interval set
 
 ```babble
+;; skip interpreter-lean: stuck: No such name: java
 def absMinOrPos = fn (flag: bool): int -> (
     def v = if flag then (-2147483647 - 1) else (5)
     java.lang.Math.abs(v)
@@ -465,6 +485,7 @@ assert(widenGapLoop(true, 3) == -25 and widenGapLoop(false, 3) == 25)
 ## Match wide-range exclusion inside loop must NOT hoist above match guard
 
 ```babble
+;; skip interpreter-lean: unsupported: 'match'
 def guardedLoopDiv = fn (xs: array of int): int -> (
     var s = 0
     for i in 0..<xs.size() then (
@@ -517,6 +538,7 @@ assert(modEdgeCases() == 14)
 ## Narrowing conversions to byte, short, and char wraparound
 
 ```babble
+;; skip interpreter-lean: unsupported: type byte
 def narrowWrap = fn (x: int): int -> (
     def b: byte = byte(x + 125)
     def s: short = short(x + 32765)
@@ -555,6 +577,7 @@ assert(longMod() == 30L)
 ## Floor-div and mod by side-effecting zero must preserve RHS side effects (BIP032 round 14)
 
 ```babble
+;; skip verifier-lean: outside the fragment: typed catch
 def f = fn (): int -> (
     var x = 0
     try (def _ = 100 // (x = 42; 0)) catch _: java.lang.Exception then ()
@@ -577,6 +600,7 @@ Warning: Empty 'catch' block silently swallows exceptions
 ## Reassigned array must invalidate saved range symbolic array length (BIP032 round 14)
 
 ```babble
+;; skip interpreter-lean: unsupported: 'export'
 export def staleRangeArr = fn (n: int, i: int): int -> (
     var a = (array of int)(n)
     def r = 0..<a.size()
@@ -597,6 +621,7 @@ CAUGHT
 ## HirSccpPass array bounds check must not use post-argument reassigned array length (BIP032 round 20)
 
 ```babble
+;; skip interpreter-lean: unsupported: 'export'
 export def test = fn (flag: bool): int -> (
     var a = (array of int).of(10, 20)
     def big = (array of int).of(1, 2, 3, 4, 5)

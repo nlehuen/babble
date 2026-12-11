@@ -8,6 +8,10 @@ def func = import("std/func")
 def Box = class (var v: int) ()
 ```
 
+```skip
+interpreter-lean: regex expectation; unsupported: 'tuple'; expects a front-end error; stuck: No such name: import; unsupported: variadi...
+```
+
 ## Deep immutability for pure-element tuples vs mutable-element tuples
 
 ```babble

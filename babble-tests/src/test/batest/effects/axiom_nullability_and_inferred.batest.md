@@ -2,6 +2,10 @@
 
 References: `BIP030` (`class notnull`, universal `T!`, enforced `!`/`?` in Java axioms, `fn ...: T!`, return-only axioms, specificity, override contracts, diagnostics).
 
+```skip
+interpreter-lean: expects a front-end error; stuck: No such name: java; unsupported: 'axiom'; unsupported: 'type'; unsupported: 'as'; u...
+```
+
 ## Universal `T!` equals `T` and strips null from nullable types and aliases
 
 ```babble
@@ -47,6 +51,7 @@ Cannot make null non-nullable: null
 ## Migrated `StringWriter.getBuffer` in `fn nothrow`
 
 ```babble
+;; skip wasm: not portable: java.io.StringWriter
 def sameBuf = fn nothrow (sw: java.io.StringWriter!): bool -> (
     def b1: java.lang.StringBuffer = sw.getBuffer()
     def b2: java.lang.StringBuffer = sw.getBuffer()
@@ -58,6 +63,7 @@ assert(sameBuf(java.io.StringWriter()))
 ## Migrated `Runtime.getRuntime` and `Thread.getName` in `fn nothrow`
 
 ```babble
+;; skip wasm: not portable: java.lang.Runtime.availableProcessors
 def rt = fn nothrow (): mut shared java.lang.Runtime! -> (java.lang.Runtime.getRuntime())
 def tn = fn nothrow (t: java.lang.Thread!): string! -> (t.getName())
 assert(rt().availableProcessors() > 0)
@@ -67,6 +73,7 @@ assert(tn(java.lang.Thread.currentThread()).length() > 0)
 ## Migrated `Optional.ofNullable` and `orElse` in `fn nothrow`
 
 ```babble
+;; skip wasm: not portable: java.util.Optional.ofNullable
 def pick = fn nothrow (s: string?): string? -> (
     def o: java.util.Optional of string? = java.util.Optional.ofNullable(s)
     o.orElse("def")
@@ -77,6 +84,8 @@ assert(pick(null) == "def" and pick("v") == "v")
 ## Migrated `Optional.of`, `get`, and `orElseThrow` in `pure` with `T!`
 
 ```babble
+;; skip compiler-wasm-o0: not portable: java.util.Optional.ofNullable
+;; skip compiler-wasm-o1, compiler-wasm-o2: not portable: java.util.Optional.orElseThrow
 def unwrap = fn (o: java.util.Optional of string?): string! -> (o.get())
 def make = fn (): string! -> (java.util.Optional.of("ok").orElseThrow())
 assert(make() == "ok" and unwrap(java.util.Optional.ofNullable("x")) == "x")
@@ -96,6 +105,7 @@ Type error: expected string, got string?
 ## Migrated `Collections` and `Arrays.asList` in `pure` functions
 
 ```babble
+;; skip wasm: not portable: java.*
 def work = fn (): int -> (
     def C = java.util.Collections
     def e: list of string = C.emptyList()
@@ -110,6 +120,7 @@ assert(work() == 4)
 ## Frame-local `StringTokenizer.nextToken` in `pure`
 
 ```babble
+;; skip wasm: not portable: java.util.StringTokenizer
 def countToks = fn (csv: string!): int -> (
     def st = java.util.StringTokenizer(csv, ",")
     var n = 0
@@ -125,6 +136,7 @@ assert(countToks("a,bb,ccc") == 6)
 ## Concrete `TreeMap` `NavigableMap` reads in `pure`
 
 ```babble
+;; skip wasm: not portable: java.util.TreeMap
 def floorVal = fn (k: int): string! -> (
     def m: mut java.util.TreeMap of (int, string) = java.util.TreeMap()
     m.put(10, "ten")
@@ -137,6 +149,7 @@ assert(floorVal(15) == "ten" and floorVal(1) == "none")
 ## Local `class notnull` with member `: string?` override
 
 ```babble
+;; skip wasm: not portable: java.io.File
 axiom java.io.File: class notnull (
     def getParent: fn ...: string?
 )
@@ -149,6 +162,7 @@ assert(name == "onlyname" and parent == null)
 ## Tier-1 local `fn ...: T!` falls through to tier-6 curated and tier-7 bytecode
 
 ```babble
+;; skip wasm: not portable: java.io.StringWriter
 axiom java.lang.String.trim: fn ...: string!
 axiom java.io.StringWriter.getBuffer: fn ...: java.lang.StringBuffer!
 def clean = fn nothrow (s: string!): string! -> (s.trim())
@@ -173,6 +187,7 @@ assert(tail == "ello" and mid == "ell")
 ## Override contract skips `inferredEffects` (`fn ...: any!`)
 
 ```babble
+;; skip wasm: not portable: java.util.function.Supplier.get
 axiom java.util.function.Supplier.get: fn ...: any!
 var n = 0
 def S = class () implements java.util.function.Supplier of string (

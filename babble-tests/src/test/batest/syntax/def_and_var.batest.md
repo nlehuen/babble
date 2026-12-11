@@ -14,6 +14,7 @@ assert(c == 10 and acc == 15)
 ## var accepted as memberName in selector and named argument (not a syntax error)
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 "hi".var
 ```
 
@@ -24,6 +25,7 @@ No such name in java.lang.String: var
 ## var accepted as named argument label (not a syntax error)
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def f = fn (x: int): int -> ( x )
 f(var: 1)
 ```
@@ -35,6 +37,7 @@ No such parameter: var
 ## Mutable fn parameter (var) is local-only and matches fn (int) type
 
 ```babble
+;; skip interpreter-lean: unsupported: 'list'
 def bump = fn (var n: int, k: int): int -> ( n += k; n )
 def f: fn (int, int): int = bump
 def g = fn (var xs: mut list of int): int -> ( xs.add(9); xs = list(1, 2); xs.size() )
@@ -62,6 +65,7 @@ assert(o.f(3) == 9)
 ## Class header def vs var fields and private var
 
 ```babble
+;; skip verifier-lean: outside the fragment: default arguments
 def Box = class (def id: int, var count: int, private var hidden: int = 0) (
     def bump = fn mut (d: int): int -> ( this.count += d; this.hidden += d; this.hidden )
 )
@@ -97,6 +101,7 @@ assert(readX(ConstX(2)) == 2 and readX(m) == 9)
 ## Error: Cannot assign to def: x
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def x = 1
 x = 2
 ```
@@ -108,6 +113,7 @@ Cannot assign to def: x
 ## Error: Cannot assign to parameter: x
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def f = fn (x: int): int -> ( x = 2; x )
 f(1)
 ```
@@ -119,6 +125,7 @@ Cannot assign to parameter: x
 ## Error: Cannot assign to bare class parameter: x
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def C = class (x: int) ( def y = ( x = 2; x ) )
 C(1)
 ```
@@ -155,6 +162,7 @@ Cannot assign to def member: x
 ## Error: Cannot assign to def member dynamically through any receiver
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def C = class (def x: int) ()
 def dyn = fn (o: any) -> ( o )
 def c = dyn(C(1))
@@ -190,6 +198,7 @@ Cannot assign to def member: v
 ## Error: Declaration requires an initializer on def
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def x: int?
 ```
 
@@ -200,6 +209,7 @@ Declaration requires an initializer: x
 ## Error: Declaration requires an initializer on var
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 var x: int?
 ```
 
@@ -210,6 +220,7 @@ Declaration requires an initializer: x
 ## Error: Cannot export a var
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 export var count = 0
 ```
 
@@ -220,6 +231,7 @@ Cannot export a var: count
 ## Error: Value class members cannot be var (header)
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def P = record (var x: int) ()
 ```
 
@@ -230,6 +242,7 @@ Value class members cannot be var: x
 ## Error: Value class members cannot be var (body)
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def P = record (x: int) ( var y = 1 )
 ```
 
@@ -240,6 +253,7 @@ Value class members cannot be var: y
 ## Error: Interface members cannot be var
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def I = interface ( var x: int )
 ```
 
@@ -250,6 +264,7 @@ Interface members cannot be var: x
 ## Error: Public static members cannot be var
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def C = class () () static ( var s = 1 )
 ```
 
@@ -260,6 +275,7 @@ Public static members cannot be var: s
 ## Error: Type parameters only apply to def
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 var id of T = fn (x: T): T -> ( x )
 ```
 
@@ -270,6 +286,7 @@ Type parameters only apply to def: id
 ## Error: Type alias must be declared with def
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 var Num = type int | double
 ```
 
@@ -281,6 +298,8 @@ Type alias must be declared with def: Num
 
 ```babble
 ;; babble session
+;; skip interpreter-lean: session
+;; skip wasm: session case (no Wasm REPL)
 def x = 1
 var y = 10
 ```

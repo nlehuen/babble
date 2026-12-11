@@ -33,6 +33,7 @@ assert(runWhile() == 42.0)
 ## Case 3
 
 ```babble
+;; skip verifier-lean: outside the fragment: comparison with null
 def unionWhile = fn (var k: int) -> ( while k < 2 then ( k += 1; 42 ) )
 def w: double? = while false then ( 1 )
 while false then ( 1 )
@@ -43,6 +44,7 @@ assert(w == null)
 ## Error: Type error: expected int, got null
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def missElse = fn (flag: bool): int -> ( if flag then ( 1 ) )
 missElse(false)
 ```
@@ -54,6 +56,7 @@ Type error: expected int, got null
 ## Error: Type error: expected int, got string
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def badIfTyped = fn (flag: bool): int -> ( if flag then ( 1 ) else ( "a" ) )
 badIfTyped(false)
 ```
@@ -65,6 +68,7 @@ Type error: expected int, got string
 ## Error: Type error: expected int, got null (2)
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def badWhileExp = fn (var k: int): int -> ( while k < 2 then ( k += 1; 42 ) )
 badWhileExp(0)
 ```
@@ -76,6 +80,7 @@ Type error: expected int, got null
 ## Error: Type error: expected int, got null (3)
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def w: int = while false then ( 1 )
 ```
 
@@ -103,6 +108,7 @@ assert(f1(3) == 3.0)
 ## Case 9
 
 ```babble
+;; skip verifier-lean: outside the fragment: comparison with null
 def r1 = fn () -> ( return null )
 def r2 = fn (): any? -> ( return null )
 assert(r1() == null and r2() == null)

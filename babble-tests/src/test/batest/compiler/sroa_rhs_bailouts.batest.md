@@ -26,6 +26,7 @@ def heavy = fn (a: Vec3, b: Vec3): double -> (
 ## SROA candidate discovery bailouts: mismatched union assign, uninitialized def, empty block
 
 ```babble
+;; skip interpreter-lean: unsupported: 'is'
 def run = fn (fl: bool): int -> (
     def u: any? = ()
     var p: Vec3 | Pair = Vec3(1.0, 2.0, 3.0)
@@ -170,6 +171,7 @@ fn run (fl:bool) -> double {nothrow unique}
 ## SROA destructured RHS bailouts: as-cast, non-candidate copy, and mismatched candidate copy
 
 ```babble
+;; skip interpreter-lean: unsupported: 'as'
 def run = fn (x: any, pv: Vec3, fl: bool): double -> (
     var p = Vec3(1.0, 2.0, 3.0); p = (x as Vec3)
     var q = Vec3(1.0, 2.0, 3.0); if fl then ( q = pv )
@@ -220,6 +222,7 @@ fn run (x:obj, pv:obj, fl:bool) -> double {pure unique}
 ## SROA destructured RHS bailouts: mismatched RecordNew, empty block, and one-armed if
 
 ```babble
+;; skip interpreter-lean: unsupported: 'is'
 def run = fn (f: bool): double -> (
   def u = if f then (Vec3(1.0, 2.0, 3.0)) else (Pair(4, 5))
   def e = if f then (Vec3(1.0, 2.0, 3.0)) else ()

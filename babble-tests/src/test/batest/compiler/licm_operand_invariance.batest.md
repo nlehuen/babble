@@ -74,6 +74,7 @@ fn recWhile (n:int) -> int {nothrow unique}
 ## HirLicmPass.checkOperandsInvariant & HirPurity.isDeterministic: Logic, Unary.NOT, Block, and ArrayOp.SIZE
 
 ```babble
+;; skip interpreter-lean: unsupported: 'array'
 def bigBool = fn nothrow (b: bool): int -> (def r = if b then (1) else (0); try (r) finally ())
 def run = fn (f: bool, i: int, arr: shared array of int): int -> (
   var a = 0; var k = 0
@@ -149,6 +150,7 @@ fn run (f:bool, i:int, arr:obj) -> int {nothrow unique}
 ## HirLicmPass.checkOperandsInvariant: Block with declaredVars, As (checked & unchecked), NameRead, and Const...
 
 ```babble
+;; skip interpreter-lean: unsupported: type byte
 def topRO = 4
 def run = fn (b: byte, raw: any): double -> (
   var a = 0.0; var k = 0
@@ -276,6 +278,7 @@ fn C.run (n:int) -> int {nothrow unique}
 ## LICM / HirPurity: loop-invariant as, TypeApply, array.size(), and pure overloaded helper
 
 ```babble
+;; skip interpreter-lean: unsupported: 'overload'
 def id of T = fn (x: T): int -> (1)
 def ov = overload (fn (a: int): int -> (a + 1), fn (a: int, b: int): int -> (a + b))
 def run = fn (x: any, arr: array of int): int -> (

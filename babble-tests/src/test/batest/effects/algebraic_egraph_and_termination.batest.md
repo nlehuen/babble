@@ -50,6 +50,7 @@ assert(myMax(3, 7) == 7)
 ## IEEE-754 double min via `<` is not commutative (NaN / signed zero)
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def badDMin = fn commutative (a: double, b: double): double -> (
     if a < b then ( a ) else ( b )
 )
@@ -128,6 +129,7 @@ assert(a.v == 5)
 ## IEEE-754 double accumulation is not associative, hence not mut commutative
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def DAccum = class (var v: double) (
     def add = fn mut commutative (d: double) -> ( this.v += d )
 )
@@ -161,6 +163,7 @@ assert(triPair(2, 3) == Pair(2, 5))
 ## Anti-monotone in second parameter must not satisfy monotone
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def subD = fn monotone (a: double, b: double): double -> ( a - b )
 ```
 
@@ -171,6 +174,7 @@ Function subD declared monotone violates monotone guarantee
 ## BIP027-D8: SCP-certified fib triggers Unused pure expression when discarded
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def f = fn (n: int): int -> (
     fib(n)
     n
@@ -194,6 +198,7 @@ assert(f(5) == 6)
 ## BIP027-D8: finite-array for-loop function triggers Unused pure expression
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def sumArray = fn (xs: array of int): int -> (
     var s = 0
     for x in xs then ( s += x )
@@ -212,6 +217,7 @@ Unused pure expression
 ## BIP027-D8: side-effect-free finite-array for loop in statement position
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def f = fn (xs: array of int): int -> (
     for x in xs then ( x + 1 )
     0
@@ -225,6 +231,7 @@ Unused pure expression
 ## BIP027-D8: a discarded collection for loop is not flagged, since a stale subList view throws
 
 ```babble
+;; skip interpreter-lean: unsupported: 'list'
 def f = fn (xs: list of int): int -> (
     sumList(xs)
     for _ in xs then ( () )
@@ -247,6 +254,8 @@ assert(gcdSub(48, 18) == 6)
 ## Case 18
 
 ```babble
+;; skip interpreter-lean: unsupported: 'int'
+;; skip wasm: not portable: java.lang.Math.floorMod
 def gcdMod = fn (a: int, b: int): int -> (
     if b <= 0 then ( a ) else ( gcdMod(b, java.lang.Math.floorMod(a, b)) )
 )
@@ -257,6 +266,7 @@ assert(gcdMod(48, 18) == 6 and log2(16) == 4)
 ## Error: Unused pure expression
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def len = fn (xs: Node?): int -> ( if xs == null then ( 0 ) else ( 1 + len(xs.next) ) )
 def bad = fn (xs: Node?): int -> (
     len(xs)
@@ -282,6 +292,8 @@ assert(ok(3) == 3)
 ## SCP: Math.floorDiv, long guarded descent, flipped constant guards (`0L < n`), and `n + (-1L)`
 
 ```babble
+;; skip interpreter-lean: stuck: No such name: java
+;; skip wasm: not portable: java.lang.Math.floorDiv
 def halving = fn (n: int): int -> (
     if n <= 0 then ( 0 ) else ( 1 + halving(java.lang.Math.floorDiv(n, 2)) )
 )
@@ -348,6 +360,7 @@ assert(fanOut(2, 2) == 4 and evenM(4) and not oddM(4))
 ## SCP: recursive method `this.down(n - 1)` certified terminating (BIP027-D8)
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def Counter = record (k: int) (
     def down = fn (n: int): int -> (
         if n <= 0 then ( this.k ) else ( 1 + this.down(n - 1) )
@@ -386,6 +399,7 @@ assert(ok(1) == 1)
 ## RelSignDomain: scalar widenings (char/short/int/float) and bool not
 
 ```babble
+;; skip interpreter-lean: unsupported: char literal
 def c2i = fn monotone injective (c: char): int -> ( int(c) )
 def s2d = fn monotone injective (s: short): double -> ( double(s) )
 def i2l = fn monotone injective (x: int): long -> ( long(x) )
@@ -395,6 +409,7 @@ assert(c2i('a') == 97 and s2d(short(2)) == 2.0 and i2l(3) == 3L)
 ## Case 30
 
 ```babble
+;; skip interpreter-lean: unsupported: float literal
 def f2d = fn monotone injective (x: float): double -> ( double(x) )
 def bNot = fn injective (b: bool): bool -> ( not b )
 assert(f2d(1.5f) == 1.5 and not bNot(true))
@@ -412,6 +427,7 @@ assert(scaleD(2.0) == 7.0 and scaleL(3L) == 5L and negDiv(4.0) == 2.0)
 ## RelSignDomain: non-triangular multi-param record ctor is rejected as injective
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def badPair = fn injective (a: int, b: int): Pair -> ( Pair(a + b, a + b) )
 ```
 
@@ -434,6 +450,7 @@ assert(b.v == 8)
 ## BIP027-D8: `discard(sumList(xs))` and `discard(for ...)` stay valid and execute cleanly
 
 ```babble
+;; skip interpreter-lean: unsupported: 'list'
 def f = fn (xs: list of int): int -> (
     discard(sumList(xs))
     discard(for x in xs then ( x + 1 ))
@@ -445,6 +462,7 @@ assert(f(list(1, 2, 3)) == 3)
 ## SCP: SAME edges (`n - 0`, `int(n / 1)`), `a >= b` guard, local `class`, and default param
 
 ```babble
+;; skip interpreter-lean: unsupported: 'int'
 def fSame = fn (n: int, m: int = 0): int -> (
     def L = class (def k: int) ()
     if n <= 0 then ( m + L(1).k )
@@ -457,6 +475,7 @@ assert(fSame(4, 2) == 3 and fSame(3) == 1)
 ## SCP: inner closure referencing `recurse` and spread call stay non-terminating
 
 ```babble
+;; skip interpreter-lean: unsupported: variadic parameters
 def fClos = fn (n: int): int -> (
     def h = fn (k: int): int -> ( if k <= 0 then ( 0 ) else ( fClos(k - 1) ) )
     if n <= 0 then ( 0 ) else ( h(n - 1) )
@@ -471,6 +490,7 @@ assert(ok(2) == 2)
 ## Algebraic: local compound assign, mut-param read+write (`b.v = b.v + d`), float/double literals
 
 ```babble
+;; skip interpreter-lean: unsupported: float literal
 def sumSq = fn commutative (a: int, b: int): int -> (
     var s = a
     s += b
@@ -524,6 +544,7 @@ Warning: Duplicate if/else branches: 'then' and 'else' have identical bodies
 ## Algebraic: `byte` lossless widening, `char` / `string` concatenation injective
 
 ```babble
+;; skip interpreter-lean: unsupported: type byte
 def b2d = fn monotone injective (b: byte): double -> ( double(b) )
 def tagStr = fn injective (s: string): string -> ( "k:" + s )
 def tagInt = fn injective (n: int): string -> ( "n=" + n )
@@ -533,6 +554,7 @@ assert(b2d(byte(3)) == 3.0 and tagStr("a") == "k:a" and tagInt(5) == "n=5")
 ## SCP: match with guard, else binding, default param, and wildcard pattern
 
 ```babble
+;; skip interpreter-lean: unsupported: 'match'
 def countMatch = fn (n: int, acc: int = 0): int -> (
     match n
     case 0 then (acc)
@@ -545,6 +567,7 @@ assert(countMatch(4) == 4 and countMatch(-2) == 0)
 ## SCP: recursive match with guard, default param, and else body exercises termination walker
 
 ```babble
+;; skip interpreter-lean: unsupported: 'match'
 def step = fn (n: int): int -> (if n <= 0 then (0) else (step(n - 1)))
 def walk = fn (n: int, d: int = step(1)): int -> (
     match n
@@ -558,6 +581,7 @@ assert(walk(2) == 0)
 ## SCP: match on record destructure with whole binding proves structural termination
 
 ```babble
+;; skip interpreter-lean: unsupported: 'match'
 def ChainNode = record (v: int, next: ChainNode?) ()
 def sumNodes = fn (n: ChainNode?): int -> (
     match n

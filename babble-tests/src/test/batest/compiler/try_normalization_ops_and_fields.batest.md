@@ -22,6 +22,11 @@ def SubCalc = class () implements Calc (
 )
 ```
 
+```skip
+interpreter-lean: stuck: No such name: java; stuck: No such name: import
+wasm: not portable: java.lang.Integer.parseInt
+```
+
 ## Binary LHS try vs RHS try spilling
 
 ```babble

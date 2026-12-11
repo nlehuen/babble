@@ -20,9 +20,14 @@ def Box = class (var n: int) ()
 def takeInt = fn (n: int): int -> ( n )
 ```
 
+```skip
+interpreter-lean: expects a front-end error; unsupported: Java interfaces
+```
+
 ## Case 1
 
 ```babble
+;; skip wasm: not portable: java.lang.StringBuilder
 def cs: java.lang.CharSequence = java.lang.StringBuilder("abc")
 def sb = cs as java.lang.StringBuilder
 def ap: java.lang.Appendable = cs as java.lang.Appendable
@@ -34,6 +39,7 @@ assert((dyn(Only1()) as I1).a() == 3)
 ## Case 2
 
 ```babble
+;; skip wasm: not portable: java.lang.Runnable
 def obj: Both = Both()
 def i1: I1 = obj
 def i2 = i1 as I2
@@ -48,6 +54,7 @@ assert(nil == null)
 ## Case 3
 
 ```babble
+;; skip wasm: not portable: java.lang.Runnable
 def u: int | string = 1
 assert((u as int | string) == 1)
 ```
@@ -59,6 +66,7 @@ Warning: Redundant cast: int | string
 ## Case 4
 
 ```babble
+;; skip wasm: not portable: java.lang.Runnable
 assert((1 as int) == 1)
 ```
 
@@ -69,6 +77,7 @@ Warning: Redundant cast: int
 ## Case 5
 
 ```babble
+;; skip wasm: not portable: java.util.regex.Pattern.split
 def arr = java.util.regex.Pattern.compile(",").split("a,b")
 def arrCopy = java.util.Arrays.copyOf(arr, 3)
 def arrObj = arrCopy as java.lang.Object
@@ -128,6 +137,7 @@ Cannot cast to parameterized type: java.util.List of int
 ## Passes static canCast (two Java interfaces), fails at runtime
 
 ```babble
+;; skip wasm: not portable: java.lang.StringBuilder
 def cs: java.lang.CharSequence = java.lang.StringBuilder("hi")
 cs as java.io.Closeable
 ```
@@ -150,6 +160,7 @@ Type error: expected java.lang.StringBuilder, got java.lang.Runnable
 ## Passes static canCast (non-final class vs interface), fails at runtime
 
 ```babble
+;; skip wasm: not portable: java.lang.Number
 def mkR = fn (): java.lang.Runnable -> (
     object implements java.lang.Runnable ( def run = fn () -> ( () ) )
 )
@@ -248,6 +259,7 @@ Cannot cast to type parameter: T
 ## Case 21
 
 ```babble
+;; skip wasm: not portable: java.lang.Runnable
 var x: I1 = Both()
 def r: java.lang.Runnable = Both()
 assert(x is I2)
@@ -259,6 +271,7 @@ assert(not ((null as int?) is int))
 ## Case 22
 
 ```babble
+;; skip wasm: not portable: java.util.Collections.singletonList
 def lst: java.util.List of int = java.util.Collections.singletonList(3)
 def cs: java.lang.CharSequence = "abc"
 def col: java.util.Collection of string = java.util.Collections.singletonList("a")
@@ -270,6 +283,7 @@ assert(col is java.util.List)
 ## Case 23
 
 ```babble
+;; skip wasm: not portable: java.lang.Runnable
 def V1 = record (x: int) implements I1 ( def a = fn (): int -> ( this.x ) )
 def a: any = Only1()
 def v: any = V1(2)
@@ -286,6 +300,7 @@ Warning: Impossible type test: int can never be string
 ## Case 24
 
 ```babble
+;; skip wasm: not portable: java.lang.StringBuilder
 def sb: java.lang.CharSequence = java.lang.StringBuilder("x")
 def r: java.lang.Runnable? = null
 def f: any = fn (x: int): int -> ( x )
@@ -302,6 +317,7 @@ Warning: Redundant type test: any is always any
 ## Case 25
 
 ```babble
+;; skip wasm: not portable: java.lang.Runnable
 def genTest of T = fn (x: T): bool -> ( x is string )
 def testImp = fn (s: string): bool -> ( s is int )
 def num: java.lang.Number = 42
@@ -320,6 +336,7 @@ Warning: Redundant type test: string is always java.lang.CharSequence
 ## Case 26
 
 ```babble
+;; skip wasm: not portable: java.lang.Runnable
 def check = fn (x: I1, u: int | double | string): string -> (
     var r = if x is I2 then ( "" + x.b() ) else ( "no2" )
     if not (u is string) then (
@@ -337,6 +354,7 @@ assert(check(Only1(), "s") == "no2:s")
 ## Case 27
 
 ```babble
+;; skip wasm: not portable: java.lang.Runnable
 def checkObj = fn (obj: any?): string -> (
     var r = ""
     if obj is java.lang.Runnable then ( r += "run:" )
@@ -356,6 +374,7 @@ Warning: Redundant type test: any is always any
 ## Case 28
 
 ```babble
+;; skip wasm: not portable: java.lang.Runnable
 def check = fn (x: int | string | null, y: int?): string -> (
     def r1 = if null != y and y > 0 then ( y + 1 ) else ( 0 )
     def r2 = if null == y or not (x is int) then ( -1 ) else ( x + y )
@@ -368,6 +387,7 @@ assert(check("s", null) == "0:-1")
 ## Case 29
 
 ```babble
+;; skip wasm: not portable: java.lang.StringBuilder
 def check = fn (ia: I1, cs: java.lang.CharSequence): string -> (
     def r1 = if ia is I2 then ( ia.b() ) else ( 0 )
     def r2 = if ia is java.lang.Runnable then ( 1 ) else ( 0 )
@@ -381,6 +401,7 @@ assert(check(Only1(), java.lang.StringBuilder("z")) == "0:0:0")
 ## Case 30
 
 ```babble
+;; skip wasm: not portable: java.lang.Runnable
 def check = fn (a: Box?, b: Box?, c: bool?): string -> (
     var s = if null != a then ( "" + a.n ) else ( "-" )
     s += if not (null == b) then ( "" + b.n ) else ( "-" )
@@ -395,6 +416,7 @@ assert(check(null, Box(4), false) == "-4")
 ## Case 31
 
 ```babble
+;; skip wasm: not portable: java.lang.Runnable
 def check = fn (a: Box?, b: Box?): string -> (
     var s = if (a != null and b != null) then ( "" + (a.n + b.n) ) else ( "n" )
     s += if (a == null or b == null) then ( "z" ) else ( "p" )
@@ -407,6 +429,7 @@ assert(check(null, Box(4)) == "nz")
 ## Case 32
 
 ```babble
+;; skip wasm: not portable: java.lang.Runnable
 def guardNull = fn (x: int?): int -> (
     if x == null then ( return -1 )
     x + 1
@@ -421,6 +444,7 @@ assert(guardNonNull(null) == -2 and guardNonNull(10) == 12)
 ## Case 33
 
 ```babble
+;; skip wasm: not portable: java.lang.Runnable
 def guardElse = fn (x: int?): int -> (
     if x != null then ( def _ = x + 3 ) else ( return -3 )
     x + 3
@@ -431,6 +455,7 @@ assert(guardElse(null) == -3 and guardElse(10) == 13)
 ## Case 34
 
 ```babble
+;; skip wasm: not portable: java.lang.Runnable
 var a = null; a = 5
 var b = 1; b = null
 var c = 2; c = 3.5
@@ -447,6 +472,7 @@ assert(v == 42 and w == 2.5 and opt == null)
 ## Case 35
 
 ```babble
+;; skip wasm: not portable: java.lang.Runnable
 var count = 0
 var func = fn (x: int): int -> ( x + 1 )
 func = fn io (x: int): int -> ( count += 1; x + 2 )
@@ -460,6 +486,7 @@ assert(fnMut(bx) == 11)
 ## Case 36
 
 ```babble
+;; skip wasm: not portable: java.lang.Runnable
 var count = 0
 def pick = fn (flag: bool) -> (
     if flag then ( fn (x: int): int -> ( x ) )
@@ -472,6 +499,7 @@ assert(pick(false)(5) == 5 and count == 1)
 ## Case 37
 
 ```babble
+;; skip wasm: not portable: java.lang.Runnable
 var f = fn (n: int): int -> ( n )
 f = fn (n: int): int -> ( n + 1 )
 assert(f(3) == 4)

@@ -7,6 +7,8 @@ predicate reordering and negative narrowing-safety tests).
 ## LICM hoists loop-invariant frozen record read and pure arithmetic out of while loop
 
 ```babble
+;; skip interpreter-lean: stuck: No such name: java
+;; skip wasm: not portable: java.lang.Math.cos
 def Scale = record (k: double) ()
 def sumScaled = fn (s: Scale, angle: double, n: int): double -> (
     var i = 0
@@ -122,6 +124,7 @@ fn sumToBound (lim:obj, a:int, b:int) -> int {nothrow unique}
 ## LICM inserts a preheader when a loop is inside an if branch and never hoists above Narrow
 
 ```babble
+;; skip interpreter-lean: unsupported: member length of string
 def guardedLoop = fn (flag: bool, s: string?, n: int): int -> (
     var acc = 0
     if flag then (
@@ -181,6 +184,8 @@ fn guardedLoop (flag:bool, s:obj, n:int) -> int {nothrow unique}
 ## PredicateReorder moves cheap scalar test ahead of expensive pure call
 
 ```babble
+;; skip interpreter-lean: stuck: No such name: java
+;; skip wasm: not portable: java.lang.Math.sin
 def expensive = fn nothrow (x: double): bool -> (
     java.lang.Math.sin(x) + java.lang.Math.cos(x) > 0.0
 )
@@ -211,6 +216,7 @@ fn reorderPure (x:double, limit:int) -> int {nothrow unique}
 ## PredicateReorder NEVER moves a narrowed dereference ahead of its null guard
 
 ```babble
+;; skip interpreter-lean: unsupported: member length of string
 def keepGuard = fn (s: string?, limit: int): int -> (
     if (s <> null) and (s.length() > limit) then (1) else (0)
 )
@@ -238,6 +244,8 @@ fn keepGuard (s:obj, limit:int) -> int {nothrow unique}
 ## PredicateReorder moves cheap scalar test ahead of expensive pure call in short-circuit or
 
 ```babble
+;; skip interpreter-lean: stuck: No such name: java
+;; skip wasm: not portable: java.lang.Math.sin
 def slowOr = fn nothrow (x: double): bool -> (
     java.lang.Math.sin(x) + java.lang.Math.cos(x) > 1.5
 )

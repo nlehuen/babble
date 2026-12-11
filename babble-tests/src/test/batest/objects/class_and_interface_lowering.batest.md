@@ -17,6 +17,10 @@ def OvBase = interface (
 def OvSub = interface extends OvBase ()
 ```
 
+```skip
+interpreter-lean: expects a front-end error; unsupported: 'overload'; unsupported: char literal
+```
+
 ## Fast record bailouts: captured outer var, body check, and body field
 
 ```babble
@@ -39,6 +43,7 @@ assert(r.x == 1 and not same(r.m, null))
 ## Fast record bailouts: Java SAM field and more than eight parameters
 
 ```babble
+;; skip wasm: not portable: java.util.Comparator
 def RSam = record (cmp: java.util.Comparator of int) ()
 def R9 = record (a: int, b: int, c: int, d: int, e: int, f: int, g: int, h: int, i: int) ()
 assert(RSam(fn (a: int, b: int): int -> ( a - b )).cmp.compare(5, 2) == 3 and R9(1, 2, 3, 4, 5, 6, 7, 8, 9).i == 9)
@@ -60,6 +65,7 @@ assert(s.work(4) == 8 and o1.pick(3) == "i:3" and o2.pick("a") == "s:a")
 ## Overloaded method bridging diamond Java interfaces and inherited Babble default
 
 ```babble
+;; skip wasm: not portable: java.lang.Runnable.run
 def J = interface (def run = overload(fn io (): void -> (()), fn (x: int): int -> (x)))
 def C = class () implements J, java.lang.Runnable ()
 def r: mut shared java.lang.Runnable = C()
@@ -82,6 +88,7 @@ assert(lenOf("abc") == 3 and arr.toString().length() > 0)
 ## Java method lowering on intersection of Babble and Java interfaces
 
 ```babble
+;; skip wasm: not portable: java.lang.Runnable.run
 def RunImpl = class () implements BaseI, java.lang.Runnable (
     def tag = fn (): string -> ( "ok" )
     def run = fn () -> ( () )
@@ -103,6 +110,7 @@ assert(callU(true) == 10 and callU(false) == 20)
 ## SAM parameter unions with Babble fn, second Java SAM, and non-SAM
 
 ```babble
+;; skip wasm: not portable: java.lang.Runnable
 def p1 = fn (x: java.lang.Runnable | fn (): any?): bool -> ( not same(x, null) )
 def p2 = fn (x: java.lang.Runnable | java.util.concurrent.Callable of int): bool -> ( not same(x, null) )
 def p3 = fn (x: java.lang.Runnable | int): bool -> ( not same(x, null) )
@@ -136,6 +144,7 @@ noSuchJavaMethod is not a member of BadI
 ## Interface alias, parenthesized implements, and javax interface
 
 ```babble
+;; skip wasm: not portable: javax.security.auth.Destroyable.isDestroyed
 def AliasI = BaseI
 def C1 = class () implements AliasI ( def tag = fn (): string -> ( "a" ) )
 def C2 = class () implements (BaseI) ( def tag = fn (): string -> ( "b" ) )
@@ -218,6 +227,7 @@ implements needs a statically known interface
 ## Variadic Babble method satisfies Java interface arity
 
 ```babble
+;; skip wasm: not portable: java.lang.Runnable
 def R = class () implements java.lang.Runnable (
     def run = fn (xs: any?...) -> ( () )
 )
@@ -392,6 +402,7 @@ assert(sB(1, ...list(2, 3)) == 6 and sS(1, ...list(2, 3)) == 6)
 ## Spread into shared Java SAM rest parameter
 
 ```babble
+;; skip wasm: not portable: java.lang.Runnable
 def runAll = fn io (rs: mut shared java.lang.Runnable...) -> ( for r in rs then ( r.run() ) )
 var c = 0; def inc = fn io () -> ( c += 1 )
 runAll(...list(inc, inc))
@@ -401,6 +412,7 @@ assert(c == 2)
 ## Constant-foldable Java calls across byte, short, and bool returns
 
 ```babble
+;; skip wasm: not portable: java.lang.Byte.parseByte
 axiom java.lang.Byte.parseByte: fn pure nothrow foldable
 axiom java.lang.Short.parseShort: fn pure nothrow foldable
 def b: byte = java.lang.Byte.parseByte("5")
@@ -412,6 +424,7 @@ assert("".isEmpty() and i == 5 and s == 7)
 ## Constant-foldable Java calls across char and string returns
 
 ```babble
+;; skip wasm: not portable: java.*
 axiom java.lang.Character.toUpperCase: fn pure nothrow foldable
 assert(" ok ".trim() == "ok" and java.lang.Character.toUpperCase('a') == 'A')
 ```

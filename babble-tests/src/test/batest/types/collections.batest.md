@@ -2,6 +2,10 @@
 
 References: BIP011 (§5, BIP011-D1, BIP011-D8), BIP012 (`of` type application)
 
+```skip
+interpreter-lean: expects a front-end error; unsupported: 'list'; unsupported: 'sortedmap'; unsupported: Java interfaces; unsupported: ...
+```
+
 ## Case 1
 
 ```babble
@@ -91,6 +95,7 @@ assert(ss1.first() == 1 and ss2.first().id == 1)
 ## Case 8
 
 ```babble
+;; skip wasm: not portable: java.util.Comparator
 def desc = fn (x: int, y: int): int -> ( y - x )
 def ssDesc = sortedset(comparator: desc)
 ssDesc.add(1); ssDesc.add(3); ssDesc.add(2)
@@ -101,6 +106,7 @@ assert(ssDesc.first() == 3 and ssFrom.first() == 3)
 ## Case 9
 
 ```babble
+;; skip wasm: not portable: java.util.Comparator
 def sm1 = sortedmap(entry("b", 2), entry("a", 1))
 def smDesc = sortedmap of (string, int) (comparator: fn (x: string, y: string): int -> ( y.compareTo(x) ))
 smDesc.put("a", 1)
@@ -140,6 +146,7 @@ assert(smNullVal.containsKey("k") and smNullVal.get("k") == null)
 ## Case 13
 
 ```babble
+;; skip wasm: not portable: java.util.ArrayDeque
 def dq = java.util.ArrayDeque of string ()
 dq.add("first")
 def Box of T = class (def value: T) ()
@@ -186,6 +193,7 @@ Type error: expected Box(any), got Box(int)
 ## Covariance on immutable record, const shared entry, and java.util.Optional
 
 ```babble
+;; skip wasm: not portable: java.util.Optional.of
 def Pair of (A, B) = record (a: A, b: B) ()
 def p1: Pair of (int, string) = Pair(1, "ok")
 def p2: Pair of (any, any?) = p1
@@ -248,6 +256,7 @@ assert(ss.first() == Score(10) and sm.firstKey() == Score(1))
 ## Case 22
 
 ```babble
+;; skip wasm: not portable: java.*
 def e1 = entry(value: 9, key: "k")
 def e2 = (entry of (string, int))("m", 7)
 def revInt = freeze(java.util.Comparator(fn (a: int, b: int): int -> (b - a)))
@@ -259,6 +268,7 @@ assert(e1.getKey() == "k" and e2.getValue() == 7 and ss1.first() == 3 and ss2.fi
 ## Case 23
 
 ```babble
+;; skip wasm: not portable: java.*
 def revStr = freeze(java.util.Comparator(fn (a: string, b: string): int -> (b.compareTo(a))))
 def sm1 = (sortedmap of (string, int))(comparator: revStr); sm1.put("a", 1); sm1.put("z", 2)
 def sm2 = (sortedmap of (string, int))(comparator: revStr, from: map(entry("a", 1), entry("z", 2)))

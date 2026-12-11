@@ -13,6 +13,10 @@ def Vec = class (def n: int) (
 )
 ```
 
+```skip
+interpreter-lean: unsupported: 'as'
+```
+
 ## this.method direct spec, spread with missing optional arg, and named arg
 
 ```babble
@@ -403,6 +407,7 @@ top-level:
 ## Record fast-class disqualifiers: >8 fields, captured outer cell, and Java SAM param
 
 ```babble
+;; skip wasm: not portable: java.util.Comparator
 def R9 = record (a:int, b:int, c:int, d:int, e:int, f:int, g:int, h:int, i:int) ()
 def k = 3; def CellRec = record (x: int) ( def get = fn (): int -> ( this.x + k ) )
 def SamRec = record (c: java.util.Comparator of int) ()

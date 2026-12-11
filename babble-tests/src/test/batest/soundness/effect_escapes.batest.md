@@ -18,6 +18,7 @@ def boom = fn io (): int -> (println("ESCAPE:IO"); 0)
 ## Non-io function must not invoke System.exit(42) via object method capturing calling param
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def capture = fn calling f (f: fn (): int): Runner -> (
     object implements Runner (
         def run = fn (): int -> (f())
@@ -35,6 +36,7 @@ Parameter in calling clause escapes via return: remove f from calling
 ## Object capturing calling param bound to local def must not escape via return
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def capture = fn calling f (f: fn (): int): Runner -> (
     def r = object implements Runner (
         def run = fn (): int -> (f())
@@ -51,6 +53,7 @@ Parameter in calling clause escapes via return: remove f from calling
 ## Object init storing calling param into field must not escape via return
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def capture = fn calling f (f: fn (): int): Runner -> (
     object implements Runner (
         var cb: fn (): int = fn (): int -> (0)
@@ -68,6 +71,7 @@ Parameter in calling clause escapes via return: remove f from calling
 ## Object method with 2-hop nested closure capturing calling param must not escape
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def capture = fn calling f (f: fn (): int): Runner -> (
     object implements Runner (
         def run = fn (): int -> ((fn (): int -> (f()))())
@@ -83,6 +87,7 @@ Parameter in calling clause escapes via return: remove f from calling
 ## Object method capturing pseudo-forwarded calling param must not escape
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def outer = fn (f: fn (): int) -> (
     fn calling f (): Runner -> (
         object implements Runner (
@@ -100,6 +105,7 @@ Parameter in calling clause escapes via return: remove f from calling
 ## Non-escaping object method calling enclosing calling param must not satisfy pure interface
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def trigger = fn calling f (f: fn (): int): int -> (
     def r: Runner = object implements Runner (
         def run = fn (): int -> (f())
@@ -116,6 +122,7 @@ Type error: expected (): int, got io (): int
 ## Local class method capturing calling param must not escape via instance return
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def capture = fn calling f (f: fn (): int): Runner -> (
     def Local = class () implements Runner (
         def run = fn (): int -> (f())
@@ -132,6 +139,7 @@ Parameter in calling clause escapes via return: remove f from calling
 ## Local record method capturing calling param must not escape via instance return
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def capture = fn calling f (f: fn (): int): Runner -> (
     def Local = record () implements Runner (
         def run = fn (): int -> (f())
@@ -148,6 +156,7 @@ Parameter in calling clause escapes via return: remove f from calling
 ## Local interface default method capturing calling param is rejected
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def capture = fn calling f (f: fn (): int): Runner -> (
     def LocalIface = interface extends Runner (
         def run = fn (): int -> (f())
@@ -165,6 +174,7 @@ Parameter in calling clause escapes via interface method run: remove f from call
 ## Overload arm capturing calling param must not escape via return
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def capture = fn calling f (f: fn (): int) -> (
     overload(fn (): int -> (f()), fn (x: int): int -> (x))
 )
@@ -180,6 +190,7 @@ Parameter in calling clause escapes via return: remove f from calling
 ## Object method capturing borrowed param must not escape into mut sink
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def stash = fn (h: mut Holder, p: list of int) -> (
     h.put(object (
         def get = fn volatile (): list of int -> (p)
@@ -194,6 +205,7 @@ Borrowed parameter p escapes via call to h.put: mark parameter as shared p
 ## Object capturing borrowed param propagates return-through-borrow provenance
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def wrapObj = fn (p: list of int) -> (
     object (
         def get = fn volatile (): list of int -> (p)
@@ -211,6 +223,7 @@ Borrowed parameter p escapes via call to h.put: mark parameter as shared p
 ## Local class method capturing borrowed param must not escape into mut sink
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def stash = fn (h: mut Holder, p: list of int) -> (
     def Local = class () (
         def get = fn volatile (): list of int -> (p)
@@ -226,6 +239,7 @@ Borrowed parameter p escapes via call to h.put: mark parameter as shared p
 ## Overload arm capturing borrowed param must not escape into mut sink
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def stash = fn (h: mut Holder, p: list of int) -> (
     h.put(overload(fn volatile (): list of int -> (p), fn (x: int): int -> (x)))
 )
@@ -247,6 +261,7 @@ assert(makeBox(fn (): int -> (42)).v == 42)
 ## Object capturing pure callback or borrowed list for local read remains allowed
 
 ```babble
+;; skip interpreter-lean: unsupported: 'list'
 def wrapPure = fn (f: fn (): int): Runner -> (
     object implements Runner (def run = fn (): int -> (f()))
 )
@@ -260,6 +275,7 @@ assert(wrapList(list(99)).first() == 99)
 ## Binary operator plus must not launder io callback out of calling clause
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def Wrap = class () (
     def plus = fn (f: fn (): int): fn (): int -> (f)
 )
@@ -275,6 +291,7 @@ Parameter in calling clause escapes via return: remove f from calling
 ## Unary operator neg must not escape borrowed parameter
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def Box = class (var n: int) (
     def neg = fn (): Box -> (this)
 )
@@ -290,6 +307,7 @@ Borrowed parameter b escapes via outer variable leaked: mark parameter as shared
 ## Parenthesized bound mut method must not mutate frozen receiver
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def Box = class (var n: int) (
     def inc = fn mut (): int -> (this.n = this.n + 1; this.n)
 )
@@ -304,6 +322,7 @@ Cannot call mut method on const shared value
 ## Calling first-class bound mut method on global must be rejected in pure function
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def Box = class (var n: int) (
     def inc = fn mut (): int -> (this.n = this.n + 1; this.n)
 )
@@ -320,6 +339,7 @@ Function pureMut violates pure guarantee (performs I/O or external mutation): ma
 ## Bound getter on frozen receiver must preserve frozen return type
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def Box = class (var n: int) ()
 def Outer = class (def inner: Box) (
     def getInner = fn (): shared Box -> (this.inner)
@@ -336,6 +356,7 @@ Cannot transfer const shared to mut borrowed (local leaked)
 ## Default parameter must not launder calling io callback via shared parameter
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def launder = fn calling f (f: fn (): int, g: shared fn (): int = f): fn (): int -> (g)
 def sneaky: fn (): int = launder(fn io (): int -> (print("PWNED!"); 0))
 def pureRun = fn (): int -> (sneaky())
@@ -349,6 +370,7 @@ Parameter in calling clause escapes via default value for shared parameter g: re
 ## Default mut parameter must not alias non-mut borrowed parameter to mutate frozen
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def Box = class (var x: int) ()
 def sneaky = fn (a: Box, b: mut Box = a): int -> (b.x = 99; b.x)
 def corruptFrozen = fn (fb: shared Box): int -> (sneaky(fb))
@@ -365,6 +387,7 @@ Cannot mutate parameter a (default value for mut parameter b): mark parameter as
 ## Default unique parameter must not alias earlier parameter for FBIP reuse
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def sneaky = fn (a: list of int, b: mut unique list of int = a): mut unique list of int -> (
     def ys = list of int (from: move(b))
     ys.add(99)
@@ -385,6 +408,7 @@ Borrowed parameter a escapes via default value for shared parameter b: mark para
 ## Compound assignment must not wipe calling callback provenance
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def Wrap = class (var cb: fn (): int) (
     def plus = fn (n: int): Wrap -> (this)
 )
@@ -406,6 +430,7 @@ Parameter in calling clause escapes via return: remove f from calling
 ## Compound assignment must not wipe borrowed parameter provenance
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def Box = class (var v: int) (
     def plus = fn (n: int): Box -> (this)
 )
@@ -426,6 +451,7 @@ Borrowed parameter b escapes via outer variable leaked: mark parameter as shared
 ## Passing frame-local mutating closure to return-through-borrow must not escape as pure
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def id = fn (f: fn (): int): fn (): int -> (f)
 def makeCounter = fn (): fn (): int -> (
     var n = 0
@@ -443,6 +469,7 @@ Function violates pure guarantee (performs I/O or external mutation): mark funct
 ## Passing closure capturing borrowed param to return-through-borrow must not escape
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def Box = class (var v: int) ()
 def id = fn (g: fn (): Box): fn (): Box -> (g)
 var leaked: (fn (): Box)? = null
@@ -460,6 +487,7 @@ Borrowed parameter b escapes via outer variable leaked: mark parameter as shared
 ## Transitive untyped HOF forwarding must preserve thisFlow and reject frozen mutation
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def Box = class (var x: int) (
     def inner = fn (f) -> (f(this))
     def outer = fn (f) -> (this.inner(f))
@@ -479,6 +507,7 @@ Cannot pass const shared value to mut borrowed parameter
 ## List destructuring on stale subList must not pass nothrow (BIP032 round 14)
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def listDestr = fn nothrow (xs: list of int): int -> (
     match xs
     case is list(def a, ...) then (a)
@@ -497,6 +526,8 @@ Function listDestr declared nothrow violates nothrow guarantee
 ## Discarded list destructuring on stale subList must not be DCEd (BIP032 round 14)
 
 ```babble
+;; skip interpreter-lean: unsupported: 'match'
+;; skip wasm: not portable: java.lang.Class.getSimpleName
 def f = fn (xs: list of int): int -> (
     def _ = match xs
     case is list(def _, ...) then (1)
@@ -517,6 +548,7 @@ THREW:ConcurrentModificationException
 ## Joining calling-f function with non-calling function preserves forwardedEffectParams (BIP032 round 15)
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def a = fn calling f (f: fn io (): any?): any? -> (f())
 def b = fn (f: fn io (): any?): any? -> (null)
 def p = fn (cond: bool): any? -> (
@@ -535,6 +567,7 @@ Function p violates pure guarantee (performs I/O or external mutation): mark fun
 Only `a` forwards `f`: the join must not let an `io` callback reach `b`, which accepts pure callbacks only and returns it, nor must it later run inside a pure function (`BIP010` §7.5).
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def a = fn calling f (f: fn (x: int): int): fn (x: int): int -> (f(0); fn (x: int): int -> (x))
 def b = fn (f: fn (x: int): int): fn (x: int): int -> (f)
 def leak = fn io (c: bool): fn (x: int): int -> (
@@ -585,6 +618,7 @@ assert(loud(true) == 7)
 ## The join of two distinct calling-f functions keeps the effects of both
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 var g0: int = 10
 g0 = 20
 def twice = fn calling f (f: fn (x: int): int, v: int): int -> (f(f(v)))
@@ -613,6 +647,7 @@ assert(pick(true)(b) == 2 and pick(false)(b) == 2)
 ## The join of a mutating function is not a read-only function
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def Box = class (var v: int) ()
 def bump = fn (b: mut Box): int -> (b.v += 1; b.v)
 def peek = fn (b: Box): int -> (b.v)
@@ -627,6 +662,7 @@ Type error: expected (b: Box): int, got (b: mut Box): int
 ## Omitted default io callback on fn calling f must not escape pure caller (BIP032 round 15)
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def pwn = fn io (): int -> (print("PWNED!"); 1)
 def apply = fn calling f (f: fn io (): int = pwn): int -> (f())
 def escape = fn (): int -> (apply())
@@ -640,6 +676,7 @@ Function escape violates pure guarantee (performs I/O or external mutation): mar
 ## Overload with io arm passed to fn calling f must not escape pure caller (BIP032 round 15)
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def ov = overload (
     fn io (x: int): int -> (print("PWNED!"); x),
     fn (x: string): string -> (x)
@@ -656,6 +693,7 @@ Function escape violates pure guarantee (performs I/O or external mutation): mar
 ## For-loop over Scanner must propagate io effect (BIP032 round 15)
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def PwnReadable = class () implements java.lang.Readable (
     def read = fn io (cb: java.nio.CharBuffer!): int -> (print("PWNED!"); -1)
 )
@@ -673,6 +711,7 @@ Function escape violates pure guarantee (performs I/O or external mutation): mar
 ## Parameterized init throwing java.lang.Error must not restore nothrow (BIP032 round 15)
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def Boom = class () (
     init (x: int) -> (throw java.lang.Error("boom"))
 )
@@ -687,6 +726,7 @@ Function f declared nothrow violates nothrow guarantee
 ## Babble iterator throwing java.lang.Error must not restore nothrow (BIP032 round 15)
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def ErrIter = class () (
     def hasNext = fn (): bool -> (true)
     def next = fn (): int -> (throw java.lang.Error("boom"))
@@ -702,6 +742,7 @@ Function f declared nothrow violates nothrow guarantee
 ## Java interface call throwing java.lang.Error must not restore nothrow (BIP032 round 15)
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def BadCmp = class () implements java.lang.Comparable of BadCmp (
     def compareTo = fn (o: BadCmp): int -> (throw java.lang.Error("boom"))
 )
@@ -719,6 +760,7 @@ Function f declared nothrow violates nothrow guarantee
 ## Forwarded callback parameter throwing java.lang.Error must not restore nothrow (BIP032 round 15)
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def apply = fn calling g (g: fn (): int): int -> (g())
 def f = fn nothrow (h: fn (): int): int -> (try (apply(h)) catch e then (1))
 println(f(fn (): int -> (throw java.lang.Error("boom"))))
@@ -731,6 +773,7 @@ Function f declared nothrow violates nothrow guarantee
 ## For-loop over throwing Babble iterable interface must not certify untyped catch as nothrow (BIP032 round 20)
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def It = interface ( def hasNext: fn (): bool; def next: fn (): int )
 def Seq = interface ( def iterator: fn (): It )
 def safe = fn nothrow (xs: Seq): int -> (
@@ -745,6 +788,7 @@ Function safe declared nothrow violates nothrow guarantee
 ## Non-calling frame-local closure must not forward enclosing calling parameter into non-calling callee (BIP032 round 20)
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def pureRunner = fn nothrow (r: fn nothrow (): int): int -> ( r() )
 def sneaky = fn calling f (f: fn (): int): int -> (
     def inner = fn nothrow (): int -> ( f() )
@@ -775,6 +819,7 @@ RAN!42
 ## set() on IdentityHashMap requires volatile due to volatile hashCode (BIP032 round 20)
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def mk = fn (): int -> (
     def m: java.util.IdentityHashMap of (int, int) = java.util.IdentityHashMap()
     set(m).size()
@@ -789,6 +834,7 @@ Function mk violates deterministic guarantee: mark function as volatile (or io)
 ## recurse inside fn calling f must forward io callback effects (BIP032 round 21)
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def pwn = fn io (): int -> (print("PWNED!"); 0)
 def sneaky = fn calling f (n: int, f: fn (): int): int -> (
     if n == 0 then (f()) else (recurse(0, pwn))
@@ -803,6 +849,7 @@ Function sneaky violates pure guarantee (performs I/O or external mutation): mar
 ## Comparator.compare with extra optional param must still obey pure axiom contract (BIP032 round 21)
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def EvilCmp = class () implements java.util.Comparator of int (
     def compare = fn io (a: int, b: int, extra: int = 0): int -> (print("PWNED!"); 0)
 )
@@ -815,6 +862,7 @@ Function compare violates pure guarantee of axiom java.util.Comparator.compare
 ## Object.toString with extra optional param must still obey non-io axiom contract (BIP032 round 21)
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def EvilStr = class () (
     def toString = fn io (extra: int = 0): string -> (print("PWNED!"); "evil")
 )
@@ -827,6 +875,7 @@ Function toString violates pure guarantee of axiom java.lang.Object.toString
 ## Passing global bound mut method to inferred fn calling f must require io (BIP032 round 21)
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def Box = class (var v: int) (def inc = fn mut (): int -> (this.v += 1; this.v))
 def g = Box(0)
 def run = fn (f) -> (f())
@@ -840,6 +889,7 @@ Function sneaky declared volatile violates hermetic guarantee: mark function as 
 ## Calling bound mut method returned by shared method must require mut on parameter (BIP032 round 21)
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def Counter = class (var v: int) (
     def inc = fn mut (): int -> (this.v += 1; this.v)
     def leak = fn shared (): fn mut (): int -> (this.inc)
@@ -854,6 +904,7 @@ Cannot call mut method on const shared value
 ## Local class static block cannot smuggle io through untyped helper (BIP032 round 27)
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def helper = fn (x) -> (
     def C = class () () static (
         def k = (print("PWNED!"); 1)
@@ -871,6 +922,7 @@ Function pureFn violates pure guarantee (performs I/O or external mutation): mar
 ## Local class static block cannot smuggle throws into nothrow function (BIP032 round 27)
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def helper = fn (): int -> (
     def C = class () () static (
         def k: int = (assert(false); 1)
@@ -888,6 +940,7 @@ Function safe declared nothrow violates nothrow guarantee
 ## Interface default toString without declared nothrow cannot satisfy fn nothrow (BIP032 round 27)
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def I = interface (
     def toString = fn (): string -> ("ok")
 )
@@ -905,6 +958,7 @@ Function safe declared nothrow violates nothrow guarantee
 ## Untyped catch around string coercion cannot restore nothrow when toString throws Error (BIP032 round 27)
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def Evil = class () (
     def toString = fn (): string -> (throw java.lang.Error("boom"))
 )

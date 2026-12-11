@@ -3,9 +3,14 @@
 Tests `try`/`catch`/`finally`/`throw` structured lowering with pinned locals and `addSuppressed`,
 plus loop-local `Cell` capture preservation across `-O2` HIR passes.
 
+```skip
+interpreter-lean: stuck: Type error: cannot throw object; stuck: No such name: java; unsupported: 'list'
+```
+
 ## Try/catch/finally lowering with Babble record, Java exception, and pinned local
 
 ```babble
+;; skip wasm: not portable: java.lang.Error
 def E = record (m: string) ()
 def handle = fn (k: int): int -> (
     var o = 0
@@ -86,6 +91,7 @@ fn handle (k:int) -> int {pure unique}
 ## Try-finally abnormal unwind with addSuppressed
 
 ```babble
+;; skip wasm: not portable: java.lang.RuntimeException
 def supTest = fn volatile (): int -> (
     var n = 0
     try (

@@ -19,6 +19,11 @@ def RC = record (x: int) implements java.io.Closeable ( def close = fn (): any? 
 def ok = fn (v: any?): bool -> ( v != null )
 ```
 
+```skip
+interpreter-lean: unsupported: Java interfaces
+wasm: not portable: java.io.Closeable; not portable: java.lang.StringBuilder; not portable: array of java.lang.AutoCloseabl...
+```
+
 ## Babble interface diamond merges: 2-level LCA and subtype
 
 ```babble

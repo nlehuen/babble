@@ -44,6 +44,7 @@ fn foldBranch (flag:bool) -> int {nothrow unique}
 ## SCCP folds foldable static JDK calls and primitive conversions
 
 ```babble
+;; skip interpreter-lean: unsupported: 'as'
 def foldMath = fn (flag: bool): double -> (
     def a = if flag then (-9) else (-9)
     def b = java.lang.Math.abs(a)
@@ -173,6 +174,7 @@ fn deadLoopParam (n:int) -> int {nothrow unique}
 ## SCCP folds unary negation and arithmetic across long, float, and double
 
 ```babble
+;; skip interpreter-lean: unsupported: float literal
 def sccpNum = fn (p: bool): double -> (
     def i = if p then (6) else (6)
     def l = if p then (10L) else (10L)
@@ -229,6 +231,7 @@ fn sccpNum (p:bool) -> double {nothrow unique}
 ## SCCP folds bool, char, and null comparisons
 
 ```babble
+;; skip interpreter-lean: unsupported: char literal
 def sccpBoolChar = fn (p: bool): int -> (
     def b = if p then (true) else (true)
     def c = if p then ('b') else ('b')
@@ -286,6 +289,7 @@ fn sccpBoolChar (p:bool) -> int {nothrow unique}
 ## SCCP folds long, float, and double relational comparisons
 
 ```babble
+;; skip interpreter-lean: unsupported: float literal
 def sccpRel = fn (p: bool): int -> (
     def l = if p then (5L) else (5L)
     def f = if p then (2.5f) else (2.5f)
@@ -339,6 +343,7 @@ fn sccpRel (p:bool) -> int {nothrow unique}
 ## SCCP folds constant truthiness and long/float/char JDK calls
 
 ```babble
+;; skip interpreter-lean: unsupported: float literal
 def sccpJdk = fn (p: bool): double -> (
   def l = if p then (-7L) else (-7L)
   def f = if p then (-2.5f) else (-2.5f)

@@ -18,6 +18,11 @@ def A = type java.lang.annotation.Annotation
 def jlr = import("java.lang.reflect")
 ```
 
+```skip
+interpreter-lean: unsupported: non-null assertion '!'; expects a front-end error; unsupported: float literal; unsupported: char literal
+wasm: not portable: Java package import: java.util
+```
+
 ## Java default overload matching across any? and any parameters
 
 ```babble

@@ -5,6 +5,7 @@ References: `BIP066-I2`, `E0005` (`UnicodeDirectionalityCharacters`), `E0237` (`
 ## Unicode bidirectional override character in comment is rejected with E0005
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 ;; hidden trojan⁦ comment ⁩check
 assert(true)
 ```
@@ -16,6 +17,7 @@ Lexical error: bidirectional Unicode control character U+2066 is disallowed (use
 ## Out-of-range int shift distance >= 32 reports E0237 with widening help
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def x = 1 << 32
 println(x)
 ```
@@ -27,6 +29,7 @@ Shift distance 32 is out of range 0..31 for 32-bit int '<<' (masked at runtime t
 ## Negative and >= 64 long shift distance reports E0237
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def x = 1L >> -1
 println(x)
 ```
@@ -38,6 +41,7 @@ Shift distance -1 is out of range 0..63 for 64-bit long '>>' (masked at runtime 
 ## Constant 32-bit int multiplication overflow reports E0238
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def micros = 24 * 60 * 60 * 1000 * 1000
 println(micros)
 ```
@@ -49,6 +53,7 @@ Constant integer overflow: expression '24*60*60*1000*1000' overflows 32-bit int
 ## Constant 64-bit long addition overflow reports E0238
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def over = 9223372036854775807L + 1L
 println(over)
 ```
@@ -60,6 +65,7 @@ Constant integer overflow: expression '9223372036854775807L+1L' overflows 64-bit
 ## Constant subtraction overflow reports E0238 while literally opts out
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def ok = literally (2147483647 + 1)
 def bad = -2147483647 - 2
 println(ok + bad)
@@ -72,6 +78,7 @@ Constant integer overflow: expression '-2147483647-2' overflows 32-bit int
 ## Out-of-range equality comparison on byte reports E0234
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def bad = fn (b: byte): bool -> (b == 200)
 assert(not bad(byte(1)))
 ```
@@ -83,6 +90,7 @@ Out-of-range comparison: byte (range -128..127) compared with 200 using '==' is 
 ## Out-of-range relational comparison on byte reports E0234
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def check = fn (b: byte): bool -> (b < 200)
 assert(check(byte(1)))
 ```
@@ -94,6 +102,7 @@ Out-of-range comparison: byte (range -128..127) compared with 200 using '<' is a
 ## Out-of-range relational comparison on int versus long literal reports E0234
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def check = fn (n: int): bool -> (5000000000L > n)
 assert(check(3))
 ```
@@ -119,6 +128,7 @@ Warning: Negative integer zero '-0L' is identical to '0L' (only floating-point '
 ## Lowercase l long suffix is rejected as a syntax error
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def a = 23l
 println(a)
 ```
@@ -130,6 +140,7 @@ Syntax error: unexpected 'l'
 ## Float and double literals losing precision emit W0009
 
 ```babble
+;; skip interpreter-lean: unsupported: float literal
 def f = 1.23456789f
 def d = 0.1234567890123456789012345
 assert(f > 1.0f and d > 0.1)
@@ -143,6 +154,7 @@ Warning: Floating-point literal loses precision as double: rounds to '0.12345678
 ## 32-bit int arithmetic widened to long emits W0010 unless explicitly widened first
 
 ```babble
+;; skip interpreter-lean: unsupported: 'long'
 def takeLong = fn (v: long): long -> (v)
 def check = fn (a: int, b: int): long -> (
     def bad1: long = a + b
@@ -181,6 +193,7 @@ Warning: Modulo by zero: always throws java.lang.ArithmeticException
 ## Bitwise AND with zero and XOR power confusion emit W0011
 
 ```babble
+;; skip interpreter-lean: unsupported: 'int'
 def check = fn (x: int, lx: long): int -> (
     def z = (x & 0) + int(0L & lx)
     def p1 = (2 ^ 8) + (2 ^ 32) + int(2L ^ 63) + (10 ^ 3) + (10 ^ 12) + int(10L ^ 20)
@@ -235,6 +248,7 @@ Warning: Add explicit parentheses to clarify precedence between '+' and '>>>'
 ## Constant int overflow across bitwise, shift, unary, floor-div, and mod subexpressions reports E0238
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def bad = ((1 << 29) | (16 >> 1) | (32 >>> 1) | (~0 & 3) | (7 ^ 2) + (-1) + (10 // 3) + (9 mod 4)) * 8
 println(bad)
 ```
@@ -246,6 +260,7 @@ Constant integer overflow: expression '((1<<29)|(16>>1)|(32>>>1)|(~0&3)|(7^2)+(-
 ## Constant long overflow across bitwise, shift, and unary subexpressions reports E0238
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def badL = ((1L << 61) | (16L >> 1) | (32L >>> 1) | (~0L & 3L) + (-1L)) * 8L
 println(badL)
 ```
@@ -257,6 +272,7 @@ Constant integer overflow: expression '((1L<<61)|(16L>>1)|(32L>>>1)|(~0L&3L)+(-1
 ## Out-of-range byte and short comparisons across !=, >, <, >=, and <= report E0238
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def chk = fn (b: byte, s: short): bool -> (
     (b != 300) and (b > -200) and (-200 < b) and (300 >= b) and (-40000 <= s)
 )
@@ -289,6 +305,7 @@ Warning: Add explicit parentheses to clarify precedence between 'mod' and '<<'
 ## Constant overflow with Java Short/Byte constants and long XOR reports E0238
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def bad1 = java.lang.Short.MAX_VALUE + java.lang.Byte.MAX_VALUE + 2147483600
 def bad2 = (1L ^ 2L) + 9223372036854775807L
 assert(bad1 + bad2 > 0)
@@ -316,6 +333,7 @@ Warning: Floating-point literal loses precision as double: rounds to '0.12345678
 ## Literally guards skip W0008 and W0009
 
 ```babble
+;; skip interpreter-lean: unsupported: float literal
 def z = literally (-0)
 def f = literally (0.123456789012345f)
 def d = literally (0.12345678901234567890123456789)

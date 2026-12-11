@@ -3,6 +3,8 @@
 ## Header defs after pure static block and Java import lower to pure name_read
 
 ```babble
+;; skip interpreter-lean: stuck: No such name: import
+;; skip wasm: not portable: Java package import: java.lang
 def jl = import("java.lang")
 def Vec2 = record (x: double, y: double) () static (
     def zero = this(0.0, 0.0)
@@ -157,6 +159,7 @@ fn guardedLate (f:bool) -> int {nothrow unique}
 ## Premature read of late def during active static block still throws TDZ error
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def boom = fn (): int -> ( afterStatic )
 def Trigger = class () () static (
     def ran = boom()
@@ -245,6 +248,8 @@ fn Counter.run (n:int) -> int {nothrow mut unique}
 ## Self-class definite initialization makes methods of late classes read self purely
 
 ```babble
+;; skip interpreter-lean: stuck: No such name: java
+;; skip wasm: not portable: java.lang.StringBuilder
 def log = java.lang.StringBuilder()
 def kick = fn io (): int -> ( log.append("k"); 1 )
 def _ran = kick()

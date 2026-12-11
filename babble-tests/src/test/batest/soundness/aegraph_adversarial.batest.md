@@ -66,6 +66,7 @@ Warning: Self-comparison using '!=' ('infRes')
 ## Branch equality preserves IEEE-754 float `NaN`, `Infinity`, and `-0.0f` semantics
 
 ```babble
+;; skip interpreter-lean: unsupported: float literal
 def checkFloatEqF = fn (a: float, b: float): float -> (
     if a == b then (a - b) else (2.0f)
 )
@@ -139,6 +140,7 @@ assert(sharedAlias() == 20)
 ## Shift masking and non-combining chained shifts preserve exact bit semantics
 
 ```babble
+;; skip interpreter-lean: unsupported: 'long'
 def shI = fn (v: int, s: int): int -> (v << s)
 def shL = fn (v: long, s: int): long -> (v << s)
 def shiftEdge = fn (x: int, lx: long): long -> (
@@ -150,6 +152,7 @@ assert(shiftEdge(1, 1L) == 4L and shiftEdge(5, 3L) == 18L)
 ## Two's-complement wraparound at MIN_VALUE and multiplication-division overflow guard
 
 ```babble
+;; skip interpreter-lean: unsupported: 'long'
 def wrapEdges = fn (x: int, lx: long): long -> (
     def minI = -2147483648
     def minL = -9223372036854775808L
@@ -173,6 +176,7 @@ assert(try (divZeroOrder(0); false) catch _ then (not ranRight))
 ## Fresh mutable allocations never CSE across identical calls (`same`)
 
 ```babble
+;; skip interpreter-lean: stuck: No such name: same
 def Counter = class (v0: int) (var v = v0)
 def mkPair = fn (): bool -> (
     def a = Counter(1); def b = Counter(1); a.v = 2
@@ -207,6 +211,7 @@ assert(litBarrier(5) == 15)
 ## Scoped NonNull does not leak out of `try`, branch, or short-circuit `or`
 
 ```babble
+;; skip interpreter-lean: unsupported: non-null assertion '!'
 def nonNullTry = fn (s: string?): string -> (
     try (def a = s!; a) catch _ then ("c")
     "" + s!
@@ -222,6 +227,7 @@ assert(try (nonNullShort(1, null); false) catch _ then (true))
 ## Scoped NonNull invalidates across reassignment and captured closure mutation
 
 ```babble
+;; skip interpreter-lean: unsupported: non-null assertion '!'
 def nonNullMut = fn (s0: string?): string -> (
     var s: string? = s0; def a = s!; s = null; a + ("" + s!)
 )
@@ -235,6 +241,7 @@ assert(try (nonNullMut("hi"); false) catch _ then (true) and nonNullCap())
 ## Lossy int/long to float to double conversion chains must not collapse
 
 ```babble
+;; skip interpreter-lean: unsupported: 'float'
 def lossyFloat = fn (i: int, l: long): bool -> (
     def dfI: double = float(i); def dfL: double = float(l)
     dfI == 16777216.0 and double(i) == 16777217.0 and dfL == 16777216.0 and double(l) == 16777217.0
@@ -297,6 +304,7 @@ assert(try (midDrop(0); false) catch _ then (log == "A"))
 ## Mid-expression `VarAssign` preserves pure left-to-right exception precedence
 
 ```babble
+;; skip interpreter-lean: unsupported: non-null assertion '!'
 def purePrec = fn (z: int, s: string?): int -> (
     var x = 0; var d = 0
     (1 // (z + 1)) + ((100 // z) + ((("" + s!).length() + (d = (x = 100 // z) * 0)) - x))
@@ -308,6 +316,7 @@ assert(not msg.contains("string"))
 ## Guarded `is string` narrowing on `any` never leaks across numeric equality
 
 ```babble
+;; skip interpreter-lean: unsupported: 'is'
 def noStrLeakNum = fn (a: any, b: any): bool -> (
     def eq = (a == b); var n = 0
     if a is string then (n += a.length()); if b is string then (n += b.length())
@@ -319,6 +328,7 @@ assert(not noStrLeakNum(1, 1.0))
 ## Guarded `is string` narrowing on `any` never leaks across distinct equal arrays
 
 ```babble
+;; skip interpreter-lean: unsupported: 'is'
 def noStrLeakArr = fn (a: any, b: any): bool -> (
     def eq = (a == b); var n = 0
     if a is string then (n += a.length()); if b is string then (n += b.length())

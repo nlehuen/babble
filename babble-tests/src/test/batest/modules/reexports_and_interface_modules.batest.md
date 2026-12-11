@@ -63,6 +63,10 @@ export def Square = class () implements a.Shape ( def area = fn (): double -> ( 
 export def apply = fn calling(f) (x: int, f: fn io (int): int): int -> ( f(x) )
 ```
 
+```skip
+interpreter-lean: virtual modules
+```
+
 ## Implementing re-exported interface directly and through re-exported module
 
 ```babble

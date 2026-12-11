@@ -45,6 +45,7 @@ def norm2 = fn (v: Vec2): double -> (
 Exhibit [Z5.2](../../../../../docs/design/05-reference/bip045_the-optimization-zoo.md#Z5.2) of BIP045.
 
 ```babble
+;; skip interpreter-lean: virtual modules
 ;; in vec2.ba:
 ;; export def Vec2 = record (x: double, y: double) (
 ;;     def dot = fn (o: Vec2): double -> ( this.x * o.x + this.y * o.y )
@@ -63,6 +64,7 @@ def len2 = fn (v: vec2.Vec2): double -> (
 The After program of exhibit [Z5.2](../../../../../docs/design/05-reference/bip045_the-optimization-zoo.md#Z5.2), which shows the work left at run time rather than an equivalent program, runs in every mode.
 
 ```babble
+;; skip interpreter-lean: virtual modules
 def vec2 = import("vec2.ba")
 def len2 = fn (v: vec2.Vec2): double -> (
     v.x * v.x + v.y * v.y

@@ -5,6 +5,7 @@ References: `BIP064` (`HirExpr.ProvenConvert`, `HirTryNormalize`, `HirBuilder.lo
 ## Sign-extension shift-pair elision and mask bounds promote Convert to ProvenConvert
 
 ```babble
+;; skip interpreter-lean: unsupported: type byte
 def narrowOps = fn (x: int, lx: long, y: int): int -> (
     def b: byte = byte((x << 24) >> 24)
     def lo: int = int((lx << 32) >> 32)

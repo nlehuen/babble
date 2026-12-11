@@ -396,6 +396,7 @@ fn subAndRebuild (x:int, y:int, k:int) -> int {pure unique}
 ## ConversionRules: primitive narrows across byte, short, long, float, and char
 
 ```babble
+;; skip interpreter-lean: unsupported: float literal
 def narrowAll = fn (a: any, b: any, c: any, d: any, e: any): double -> (
     (if a is byte then (a) else (0)) + (if b is short then (b) else (0)) +
         (if c is long then (c) else (0L)) + (if d is float then (d) else (0.0f)) +
@@ -425,6 +426,7 @@ fn narrowAll (a:obj, b:obj, c:obj, d:obj, e:obj) -> double {nothrow unique}
 ## ConversionRules: multi-step widening chains across byte, short, int, long, and double
 
 ```babble
+;; skip interpreter-lean: unsupported: type byte
 def widenChain = fn (b: byte, s: short, i: int): double -> (
     def bi: int = b
     def bl: long = bi
@@ -470,6 +472,7 @@ fn widenChain (b:byte, s:short, i:int) -> double {nothrow unique}
 ## ConversionRules: box-unbox roundtrips across byte, short, long, float, and char
 
 ```babble
+;; skip interpreter-lean: unsupported: float literal
 def boxRound = fn (b: byte, s: short, l: long, f: float, c: char): int -> (
     def ab: any = b; def as_: any = s; def al: any = l; def af: any = f; def ac: any = c
     (ab as byte) + (as_ as short) + (if (al as long) == l then (1) else (0)) +
@@ -509,6 +512,7 @@ fn boxRound (b:byte, s:short, l:long, f:float, c:char) -> int {pure unique}
 ## ConversionRules: scoped NonNull elimination after prior check or narrow
 
 ```babble
+;; skip interpreter-lean: unsupported: non-null assertion '!'
 def nonNullElim = fn (s: string?): int -> (
     def a = s!
     def b = s!
@@ -543,6 +547,7 @@ fn nonNullElim (s:obj) -> int {pure unique}
 ## ConversionRules: NonNull elimination preserves stringType for STR_ADD gathering
 
 ```babble
+;; skip interpreter-lean: unsupported: non-null assertion '!'
 def nonNullStrAdd = fn (s: string?): string -> (
     def a = s!
     a + ((s! + "x") + "y")
@@ -575,6 +580,7 @@ fn nonNullStrAdd (s:obj) -> obj {pure unique}
 ## Scoped branch equality: const-left, var-to-const, not-eq else, and discrete kinds
 
 ```babble
+;; skip interpreter-lean: unsupported: char literal
 def brEq = fn (a: int, b: int, ch: char, l: long, f: bool): long -> (
     def k = 7
     (if 5 == a then (a + 1) else (0)) + (if a == k then (a + 2) else (0)) +
@@ -768,6 +774,7 @@ fn bitBoolSafe (d:int) -> int {pure unique}
 ## Constant match folding with ranges, ors, bindings, and guards
 
 ```babble
+;; skip interpreter-lean: unsupported: char literal
 def matchFold = fn (): double -> (
     def a: double = (match 2 case 1 then (1) case 2 | 3 then (20) else (0))
     def b = (match "hi" case "no" then (1) case "hi" then (2) else (0))
@@ -822,6 +829,7 @@ fn matchFold () -> double {pure unique}
 ## Constant match with guarded range, double, and bool patterns
 
 ```babble
+;; skip interpreter-lean: unsupported: 'match'
 def matchGuard = fn (): int -> (
     def a = (match 5 case 1..10 if false then (1) case 1..10 if true then (7) else (0))
     def b = (match 1.5 case 0.5 then (1) case 1.5 then (4) else (0))
@@ -866,6 +874,7 @@ fn matchGuard () -> int {nothrow unique}
 ## Constant-condition branch adaptation across primitive, widened, and nullable types
 
 ```babble
+;; skip verifier-lean: outside the fragment: comparison with null
 def adaptIf = fn (x: int): double -> (
     def a: double = (if true then (1) else (2.5))
     def b: double = (if true then (x) else (x + 1)) + 1.0

@@ -16,6 +16,10 @@ def intMap = fn (n: int): mut unique map of (int, int) -> (
 def P = record (x: int, y: int) ()
 ```
 
+```skip
+interpreter-lean: unsupported: 'map'; unsupported: float literal; unsupported: char literal
+```
+
 ## Int keys are all found, and absent ones miss
 
 ```babble

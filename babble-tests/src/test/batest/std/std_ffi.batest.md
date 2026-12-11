@@ -1,5 +1,9 @@
 # Standard Library: std/ffi (`BIP051-I6`)
 
+```skip
+interpreter-lean: unsupported: 'array'; unsupported: 'byte'; unsupported: 'is'
+```
+
 ## ByteSlice little-endian and big-endian integer codecs
 
 ```babble

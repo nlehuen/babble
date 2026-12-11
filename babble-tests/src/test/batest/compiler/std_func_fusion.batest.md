@@ -2,6 +2,10 @@
 
 References: BIP051-I3, BIP042-I3, org.babblelang.opt.hir.HirStdFuncRewriter
 
+```skip
+interpreter-lean: stuck: No such name: import; unsupported: 'list'
+```
+
 ## Fused `filter -> map -> filter -> reduce` over counted range
 
 ```babble

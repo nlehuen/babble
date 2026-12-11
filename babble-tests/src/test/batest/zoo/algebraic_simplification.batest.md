@@ -162,6 +162,7 @@ def better = fn (a: int, b: int): bool -> (
 Exhibit [Z2.7](../../../../../docs/design/05-reference/bip045_the-optimization-zoo.md#Z2.7) of BIP045.
 
 ```babble
+;; skip interpreter-lean: unsupported: 'as'
 def roundtrip = fn (x: int): int -> (
     def boxed: any = x
     def back: int = boxed as int

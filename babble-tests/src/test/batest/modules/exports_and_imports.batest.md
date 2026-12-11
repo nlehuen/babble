@@ -46,6 +46,10 @@ export def pi = 4.0
 export def add = fn (a: int, b: int): int -> ( a + b + 1 )
 ```
 
+```skip
+interpreter-lean: virtual modules; unsupported: 'overload'
+```
+
 ## Case 1
 
 ```babble

@@ -66,6 +66,7 @@ fn recVal (n:int) -> int {nothrow unique}
 ## HirRewriter: ModuleExportGet, SpreadAdapt, and TypeApply child rewrites
 
 ```babble
+;; skip interpreter-lean: virtual modules
 def m = import("dce_mod.ba")
 def idG of T = fn (x: T): T -> (x)
 def sumV = fn io (xs: int...): int -> (var s = 0; for e in xs then (s += e); s)
@@ -102,6 +103,7 @@ fn run (arr:obj) -> int {io}
 ## HirRewriter: For iterable and SelfRecurseCall argument rewrites
 
 ```babble
+;; skip interpreter-lean: unsupported: 'list'
 def idL = fn (xs: list of int): list of int -> (xs)
 def recN = fn (n: int): int -> (if n <= 0 then (0) else (1 + recurse(n - (1 + 0))))
 def run = fn (xs: list of int): int -> (
@@ -151,6 +153,7 @@ fn recN (n:int) -> int {nothrow unique}
 ## HirRewriter: SafeCall and MakeOverloadSet child rewrites
 
 ```babble
+;; skip interpreter-lean: unsupported: 'overload'
 def run = fn (s: string?, n: int): int -> (
     def l1 = (discard(1); s)?.length()
     def l2 = s?.substring(0 + 1)?.length()
@@ -192,6 +195,7 @@ fn run (s:obj, n:int) -> int {pure unique}
 ## HirRewriter: RecordNew classRef and Move operand rewrites
 
 ```babble
+;; skip interpreter-lean: unsupported: 'list'
 def Pair = record (a: int, b: int) ()
 def run = fn (n: int): int -> (
     def p = (discard(1); Pair)(n, 2)

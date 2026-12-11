@@ -5,6 +5,7 @@ References: BIP002 (singleton objects)
 ## Case 1
 
 ```babble
+;; skip verifier-lean: outside the fragment: default arguments
 def counter = object (
     private var n = 0
     def inc = fn mut (k: int = 1): int -> ( this.n += k; this.n )
@@ -31,6 +32,7 @@ hidden is private
 ## Error: Not a scope: dyn(1)
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def dyn = fn (v: any): any -> ( v )
 dyn(1).x = 2
 ```

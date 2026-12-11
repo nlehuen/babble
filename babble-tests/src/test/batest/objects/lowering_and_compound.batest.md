@@ -15,6 +15,10 @@ def Vec = class (def x: int, def y: int) (
 )
 ```
 
+```skip
+interpreter-lean: unsupported: 'int'; expects a front-end error
+```
+
 ## Non-def constructor params captured by methods (hiddenCells)
 
 ```babble

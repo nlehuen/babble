@@ -14,6 +14,11 @@ def base = import("sess_base.ba")
 export def SubTag = interface extends base.Tag ( def name = fn (): string -> ( "t" ) )
 ```
 
+```skip
+interpreter-lean: session
+wasm: session case (no Wasm REPL)
+```
+
 ## Generic class, static members, and interface hierarchy persisted across session inputs
 
 ```babble

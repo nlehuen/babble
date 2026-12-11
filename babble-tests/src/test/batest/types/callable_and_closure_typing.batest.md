@@ -13,6 +13,7 @@ def I1 = interface ( def m: fn (): int )
 ## Error: implements needs a statically known interface
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def NotIface = class () ()
 def Bad = class () implements NotIface ()
 ```
@@ -24,6 +25,8 @@ implements needs a statically known interface
 ## Case 2
 
 ```babble
+;; skip interpreter-lean: unsupported: Java interfaces
+;; skip wasm: not portable: java.util.Map$Entry
 def Entry = class (def k: any, var v: any) implements java.util.Map.Entry of (any, any) (
     def getKey = fn () -> ( this.k )
     def getValue = fn () -> ( this.v )
@@ -48,6 +51,7 @@ assert(c.m() == 1 and c.b() == 2)
 ## Error: Babble classes can only implement Java interfaces
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def BadImpl = class () implements java.lang.Object ()
 ```
 
@@ -58,6 +62,7 @@ Babble classes can only implement Java interfaces
 ## Error: Babble interfaces can only extend Java interfaces
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def BadExt = interface extends java.lang.Object ()
 ```
 
@@ -68,6 +73,7 @@ Babble interfaces can only extend Java interfaces
 ## Error: BadBiFn.apply takes 1 arguments, but BiFunction.apply(Object, Object)...
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def BadBiFn = class () implements java.util.function.BiFunction of (any, any, any) (
     def apply = fn (a: any) -> ( a )
 )
@@ -80,6 +86,7 @@ BadBiFn.apply takes 1 arguments, but BiFunction.apply(Object, Object) passes 2
 ## Error: I1.m has no default
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def C = class () implements I1 (
     def m = fn (): int -> ( super.m() )
 )
@@ -92,6 +99,7 @@ I1.m has no default
 ## Error: No default missing to call
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def C = class () implements I1 (
     def m = fn (): int -> ( super.missing() )
 )
@@ -104,6 +112,7 @@ No default missing to call
 ## Error: ID2 is not implemented directly by C
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def ID1 = interface ( def m = fn (): int -> ( 1 ) )
 def ID2 = interface ( def m = fn (): int -> ( 2 ) )
 def C = class () implements ID1 (
@@ -118,6 +127,7 @@ ID2 is not implemented directly by C
 ## Error: missing is not a member of I
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def I = interface (
     def foo = fn () -> ( this.missing )
 )
@@ -130,6 +140,7 @@ missing is not a member of I
 ## Error: Type error: expected (): int, got (): string
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def Container of T = interface ( def get: fn (): T )
 def BadContainer = class (var v: string) implements Container of int (
     def get = fn (): string -> ( this.v )
@@ -143,6 +154,7 @@ Type error: expected (): int, got (): string
 ## Error: Type error: expected (): int, got (): string (2)
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def GetInt = interface ( def get: fn (): int )
 def DefStr = interface ( def get = fn (): string -> ( "hi" ) )
 def Bad = class () implements GetInt, DefStr ()
@@ -155,6 +167,7 @@ Type error: expected (): int, got (): string
 ## Error: C.m is private and cannot implement I1.m
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def C = class () implements I1 (
     private def m = fn (): int -> ( 1 )
 )
@@ -167,6 +180,7 @@ C.m is private and cannot implement I1.m
 ## Error: C does not implement I1.m
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def I2 = interface extends I1 ()
 def C = class () implements I2 ()
 ```
@@ -178,6 +192,7 @@ C does not implement I1.m
 ## Error: Type error: expected (a: Box, b: Box): int, got (mut a: Box, b :...
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def mutFn = fn (a: mut Box, b: Box): int -> ( a.v = 1; b.v )
 def expectedFn: fn (a: Box, b: Box): int = mutFn
 ```
@@ -189,6 +204,7 @@ Type error: expected (a: Box, b: Box): int, got (a: mut Box, b: Box): int
 ## Error: Type error: expected (): null, got io (values: (any | frozen any |...
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def p1: fn (): null = println
 ```
 
@@ -199,6 +215,7 @@ Type error: expected (): null, got io threadsafe (values: any?..., to: java.lang
 ## Error: Type error: expected (x: int): null, got io (values: (any | froze...
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def p2: fn (x: int): null = println
 ```
 
@@ -209,6 +226,7 @@ Type error: expected (x: int): null, got io threadsafe (values: any?..., to: jav
 ## Error: Type error: expected (s: string): null, got io (values: (any | fr...
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def p3: fn (s: string): null = println
 ```
 
@@ -219,6 +237,7 @@ Type error: expected (s: string): null, got io threadsafe (values: any?..., to: 
 ## Error: Type error: expected (x: int): any?, got io (values: (any | froze...
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def p4: fn (x: int): any? = println
 ```
 
@@ -229,6 +248,7 @@ Type error: expected (x: int): any?, got io threadsafe (values: any?..., to: jav
 ## Error: Type error: expected (v: string): null, got io (values: (any | fr...
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def bad: fn (v: string): null = print
 ```
 
@@ -239,6 +259,8 @@ Type error: expected (v: string): null, got io threadsafe (values: any?..., to: 
 ## Case 21
 
 ```babble
+;; skip interpreter-lean: unsupported: 'axiom'
+;; skip wasm: not portable: java.*
 axiom java.lang.Integer.bitCount: fn pure
 def fBit: fn (x: int): int = java.lang.Integer.bitCount
 assert(fBit(7) == 3)
@@ -247,6 +269,7 @@ assert(fBit(7) == 3)
 ## Error: Type error: expected (): double, got java.lang.Math.random
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def badRand: fn (): double = java.lang.Math.random
 ```
 
@@ -257,6 +280,7 @@ Type error: expected (): double, got java.lang.Math.random
 ## Error: Type error: expected (x: any): Holder, got class Holder
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def Holder = class (def x: shared any) ()
 def badBorrow: fn (x: any): Holder = Holder
 ```
@@ -268,6 +292,8 @@ Type error: expected (x: any): Holder, got class Holder
 ## Case 24
 
 ```babble
+;; skip interpreter-lean: stuck: No such name: java
+;; skip wasm: not portable: java.*
 def ctor: fn (v: int): Box = Box
 def parse: fn io (s: string): int = java.lang.Integer.parseInt
 def pr: fn io (v: string): null = print
@@ -278,6 +304,7 @@ pr("")
 ## Error: Type error: expected (p: java.util.ArrayList(int)): MutBox, got cl...
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def MutBox = class (p: mut java.util.ArrayList of int) (def ok: bool = p.add(1))
 def f: fn (p: java.util.ArrayList of int): MutBox = MutBox
 ```
@@ -289,6 +316,8 @@ Type error: expected (p: java.util.ArrayList(int)): MutBox, got class MutBox
 ## Case 26
 
 ```babble
+;; skip interpreter-lean: stuck: No such name: import
+;; skip wasm: not portable: Java package import: org.babblelang.tests
 def tests = import("org.babblelang.tests")
 def HF = tests.EffectsTestCase.HostFixtures
 def mkBox: fn (v: int): Box = Box
@@ -300,6 +329,7 @@ assert(mkBox(3).v == 3 and fnPure(4) == 9)
 ## Error: Type error: expected (x: int): int, got org.babblelang.tests.Effec...
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def tests = import("org.babblelang.tests")
 def fnBad: fn (x: int): int = tests.EffectsTestCase.HostFixtures.annotatedIO
 ```
@@ -311,6 +341,8 @@ Type error: expected (x: int): int, got org.babblelang.tests.EffectsTestCase$Hos
 ## Case 28
 
 ```babble
+;; skip interpreter-lean: stuck: No such name: java
+;; skip wasm: not portable: java.lang.StringBuilder
 def fnPrint: fn io (s: string): null = println
 def fnAppend: fn io (c: shared java.lang.CharSequence): java.lang.StringBuilder = java.lang.StringBuilder().append
 def samFn: mut shared java.util.function.Function of (int, double) = java.util.function.Function(fn (x) -> ( x + 1 ))
@@ -320,6 +352,7 @@ assert(samFn.apply(4) == 5.0)
 ## Error: No applicable overload of java.lang.Runnable for (int)
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 java.lang.Runnable(42)
 ```
 
@@ -352,6 +385,7 @@ assert(pickDiff(true)(3) == 3 and pickDiff(false)(3) == 4)
 ## Escaping this from a class constructor disables call-site parameter inference
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def holder = object ( var c: any? = null )
 def Esc = class (x) (
     init ( holder.c = this )
@@ -378,6 +412,7 @@ assert(Wrap("ok").inner(42) == 42)
 ## Case 35
 
 ```babble
+;; skip verifier-lean: outside the fragment: comparison with null
 def fact = fn (n: int) -> ( if n <= 1 then ( 1 ) else ( n * recurse(n - 1) ) )
 def early = fn (n: int) -> ( if n < 0 then ( return 0.5 ); n )
 def nullDef = fn (x = null) -> ( x )
@@ -404,6 +439,7 @@ assert(f(true) == 1.0 and f(false) == "a")
 ## Case 38
 
 ```babble
+;; skip verifier-lean: outside the fragment: default arguments
 def f = fn (x = 1) -> ( x + 1 )
 assert(f() == 2 and f(4) == 5)
 ```
@@ -411,6 +447,7 @@ assert(f() == 2 and f(4) == 5)
 ## Error: Missing type: x
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def g = fn (x = null) -> ( x )
 ```
 
@@ -421,6 +458,7 @@ Missing type: x
 ## Error: Missing type: x (2)
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 var x = null
 ```
 
@@ -431,6 +469,7 @@ Missing type: x
 ## Error: Missing type: x (3)
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def f = fn (x) -> ( 1 )
 ```
 
@@ -441,6 +480,7 @@ Missing type: x
 ## Error: Missing type: recNoType (recursive)
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def recNoType = fn (n: int) -> ( recNoType(n - 1) )
 ```
 
@@ -451,6 +491,7 @@ Missing type: recNoType (recursive)
 ## Error: Missing type: function (recursive)
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def bad = (fn (n: int) -> ( recurse(n - 1) ))(3)
 ```
 
@@ -461,6 +502,7 @@ Missing type: function (recursive)
 ## Error: Missing type: a (recursive)
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def a = fn () -> ( b() )
 def b = fn () -> ( a() )
 a()
@@ -473,6 +515,7 @@ Missing type: a (recursive)
 ## Error: Missing type: rec (recursive)
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def rec = rec
 ```
 
@@ -483,6 +526,7 @@ Missing type: rec (recursive)
 ## Error: Missing type: x (recursive)
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 var x = x + 1
 ```
 
@@ -536,6 +580,7 @@ assert(polyB(Impl(3)).x == 3 and mono(Impl(4)).x == 4)
 ## Non-polymorphic function cannot satisfy polymorphic function type
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def mono = fn (x: int): int -> ( x )
 def bad: fn of T (T): T = mono
 ```
@@ -547,6 +592,7 @@ Type error: expected fn of T (p0: T): T, got fn (x: int): int
 ## Polymorphic function type parameter arity mismatch
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def f1 = fn of T (x: T): T -> ( x )
 def bad: fn of (A, B) (A): A = f1
 ```
@@ -558,6 +604,7 @@ Type error: expected fn of (A, B) (p0: A): A, got fn of T (x: T): T
 ## Polymorphic-to-monomorphic bound failure and primitive array substitution rejection
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def fArr = fn of T (xs: array of T): int -> ( xs.size() )
 def bad: fn (array of int): int = fArr
 ```
@@ -569,6 +616,7 @@ Type error: expected (p0: array of int): int, got fn of T (xs: array of borrowed
 ## Rest-parameter function subtyping with trailing keyword-only optionals
 
 ```babble
+;; skip interpreter-lean: unsupported: variadic parameters
 def varFn = fn (a: int, xs: int..., k: int = 0): int -> ( a + k )
 def sub1: fn (a: int, b: int, xs: int..., k: int = ...): int = varFn
 def sub2: fn (a: int, xs: int...): int = varFn
@@ -578,6 +626,7 @@ assert(sub1(1, 2, 3, k: 4) == 5 and sub2(2, 3) == 2)
 ## Rest-parameter subtyping rejects non-variadic source or missing keyword-only param
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def fixed = fn (a: int, b: int): int -> ( a + b )
 def bad: fn (a: int, xs: int...): int = fixed
 ```

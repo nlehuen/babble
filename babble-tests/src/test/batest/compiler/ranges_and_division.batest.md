@@ -115,6 +115,7 @@ fn sumTo (n:int) -> int {nothrow unique}
 ## Stepped and reversed counted range for loop lowering
 
 ```babble
+;; skip interpreter-lean: unsupported: member step of range
 def sumRevStep = fn (n: int): int -> (
     var acc = 0
     for i in (3..<n).step(5).reversed() then ( acc += i )
@@ -156,6 +157,7 @@ fn sumRevStep (n:int) -> int {nothrow unique}
 ## Inline range contains deforestation and metadata folding
 
 ```babble
+;; skip interpreter-lean: unsupported: member inclusive of range
 def checkRange = fn (x: int): bool -> (
     def inc = (1..10).inclusive()
     def empty = (10..<5).isEmpty()
@@ -187,6 +189,7 @@ fn checkRange (x:int) -> bool {nothrow unique}
 ## Dead pure range and terminating counted loop elimination
 
 ```babble
+;; skip verifier-lean: outside the fragment: ranges as values
 def dropPure = fn (n: int): int -> (
     def unused = 0..<n
     def unusedMod = n mod 5
@@ -230,6 +233,7 @@ fn dropPure (n:int) -> int {nothrow unique}
 ## Range start and end constant folding across scalar kinds
 
 ```babble
+;; skip interpreter-lean: unsupported: char literal
 def bounds = fn (): bool -> (
     def a = (1..10).start() + (1..10).end() == 11
     def b = (10L..20L).start() + (10L..20L).end() == 30L
@@ -265,6 +269,7 @@ fn bounds () -> bool {nothrow unique}
 ## Range isEmpty and stepped long contains folding
 
 ```babble
+;; skip interpreter-lean: unsupported: char literal
 def checkEmpty = fn (x: long): bool -> (
     def a = not (1..5).isEmpty() and (5..<5).isEmpty() and not (1L..5L).isEmpty() and (5L..<5L).isEmpty()
     def b = not ('a'..'z').isEmpty() and ('z'..'a').isEmpty() and ('a'..<'a').isEmpty() and (2.0..1.0).isEmpty()
@@ -337,6 +342,8 @@ fn longOps (flag:bool, x:int) -> long {nothrow unique}
 ## Impure zero-divisor preserves side effect before throwing
 
 ```babble
+;; skip verifier-lean: outside the fragment: typed catch
+;; skip wasm: not portable: java.lang.ArithmeticException
 var ticks = 0
 def bump = fn io (): int -> (ticks += 1; ticks)
 def runDiv = fn io (): int -> (

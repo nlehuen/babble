@@ -21,6 +21,7 @@ def pick = fn (x: int): int -> (if x > 0 then (addMul(x, 1)) else (0))
 ## HirLicmPass & HirPurity.isDeterministic: loop-invariant ArrayOp.SIZE, As, TypeApply, Logic, and If
 
 ```babble
+;; skip interpreter-lean: unsupported: 'double'
 def idT of T = fn (x: T): T -> (x)
 def run = fn (arr: array of int, flag: bool, n: int): double -> (
   var i = 0; var acc = 0.0
@@ -75,6 +76,7 @@ fn run (arr:obj, flag:bool, n:int) -> double {pure unique}
 ## Canonical HIR golden: dead-catch elimination on pure nothrow try body
 
 ```babble
+;; skip verifier-lean: outside the fragment: typed catch
 def safeAdd = fn (x: int): int -> (
     try (x + 1) catch: exception then (0)
 )
@@ -110,6 +112,8 @@ fn safeAdd (x:int) -> int {nothrow unique}
 ## HirDcePass: pure try with dead catch and non-empty finally strips catch only
 
 ```babble
+;; skip interpreter-lean: stuck: No such name: java
+;; skip wasm: not portable: java.lang.StringBuilder
 def log = java.lang.StringBuilder()
 def keepFinally = fn io (x: int): int -> (
     try (x + 1) catch: exception then (0) finally (log.append("F"))
@@ -156,6 +160,7 @@ fn keepFinally (x:int) -> int {io}
 ## HirDcePass: top-level namespace try with dead catch
 
 ```babble
+;; skip verifier-lean: outside the fragment: typed catch
 def topTry = try (def t = 20; t + 22) catch: exception then (0)
 assert(topTry == 42)
 ```
@@ -205,6 +210,8 @@ top-level:
 ## HirDcePass: two catches with DCE and finally-only DCE
 
 ```babble
+;; skip interpreter-lean: stuck: No such name: java
+;; skip wasm: not portable: java.lang.StringBuilder
 def log = java.lang.StringBuilder()
 def twoCatches = fn io (s: string): int -> (
     try (java.lang.Integer.parseInt(s))

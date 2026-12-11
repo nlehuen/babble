@@ -1,5 +1,9 @@
 # Layer 1 `std/math` (`BIP051-D1`, `BIP051-D16`)
 
+```skip
+interpreter-lean: unsupported: float literal; stuck: No such name: import
+```
+
 ## Constants and classification
 
 ```babble

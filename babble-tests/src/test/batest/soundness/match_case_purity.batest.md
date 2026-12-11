@@ -13,6 +13,10 @@ def takeList = fn (xs: mut unique list of int): int -> (xs.size())
 def useStr = fn (s: string): int -> (s.length())
 ```
 
+```skip
+interpreter-lean: expects a front-end error; unsupported: 'match'; unsupported: 'list'
+```
+
 ## Promoted opt R5: var reassigned in match if-guard is rejected
 
 ```babble

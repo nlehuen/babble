@@ -18,6 +18,8 @@ def parse = fn (s: string): int -> (
 ## Exhaustive untyped catch restores nothrow when catches and finally are nothrow (BIP028-D7)
 
 ```babble
+;; skip interpreter-lean: stuck: No such name: java
+;; skip wasm: not portable: java.lang.NumberFormatException
 def safeParse = fn nothrow (s: string): int -> (
     try (
         parse(s)
@@ -31,6 +33,8 @@ assert(safeParse("12") == 12 and safeParse("x") == 0)
 ## Explicit java.lang.Throwable catch also restores nothrow
 
 ```babble
+;; skip interpreter-lean: stuck: No such name: java
+;; skip wasm: not portable: java.lang.NumberFormatException
 def safeParse = fn nothrow (s: string): int -> (
     try (
         parse(s)
@@ -44,6 +48,7 @@ assert(safeParse("5") == 5 and safeParse("x") == -1)
 ## Non-exhaustive catch does NOT restore nothrow
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def bad = fn nothrow (s: string): int -> (
     try (
         parse(s)
@@ -60,6 +65,7 @@ Function bad declared nothrow violates nothrow guarantee
 ## Throwing catch prevents nothrow restoration
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def bad = fn nothrow (s: string): int -> (
     try (
         parse(s)
@@ -76,6 +82,7 @@ Function bad declared nothrow violates nothrow guarantee
 ## Throwing finally prevents nothrow restoration
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def bad = fn nothrow (s: string): int -> (
     try (
         parse(s)
@@ -94,6 +101,7 @@ Function bad declared nothrow violates nothrow guarantee
 ## Non-fatal warning when try block is statically nothrow with catch clauses (BIP028-D7)
 
 ```babble
+;; skip wasm: not portable: java.lang.NumberFormatException
 def v = try (
     1 + 2
 ) catch then (
@@ -109,6 +117,8 @@ Warning: try block cannot throw; catch clause is unreachable
 ## No dead-catch warning inside fn calling f HOF (callback may throw at some call sites)
 
 ```babble
+;; skip interpreter-lean: stuck: No such name: java
+;; skip wasm: not portable: java.lang.NumberFormatException
 def wrap = fn calling f (f: fn (): int): int -> (
     try (f()) catch then (-1)
 )
@@ -119,6 +129,7 @@ assert(wrap(fn (): int -> (parse("x"))) == -1)
 ## try (nothrowExpr) finally (...) without catch emits NO warning
 
 ```babble
+;; skip wasm: not portable: java.lang.NumberFormatException
 def f = fn (): int -> (
     var n = 0
     def v = try (1 + 2) finally (n += 1)
@@ -130,6 +141,8 @@ assert(f() == 4)
 ## Pure deterministic try/catch stays pure (no io/volatile)
 
 ```babble
+;; skip interpreter-lean: stuck: No such name: java
+;; skip wasm: not portable: java.lang.NumberFormatException
 def pureTry = fn (s: string): int -> (
     try (parse(s)) catch: java.lang.NumberFormatException then (0)
 )
@@ -139,6 +152,7 @@ assert(pureTry("12") == 12 and pureTry("x") == 0)
 ## Throwable.getStackTrace() is volatile in curated.ba (BIP028-D8)
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def bad = fn (s: string): int -> (
     try (parse(s)) catch e: java.lang.NumberFormatException then (
         e.getStackTrace().size()
@@ -153,6 +167,7 @@ Function bad violates deterministic guarantee: mark function as volatile (or io)
 ## finally statements are checked in discarded position (unused pure expression)
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def bad = fn (s: string): int -> (
     try (parse(s)) finally (1 + 2)
 )
@@ -165,6 +180,7 @@ Unused pure expression
 ## Escaping throw of @BORROWED parameter is rejected unless marked shared (BIP028-D8)
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def bad = fn (b: Box): int -> (
     throw b
 )
@@ -177,6 +193,8 @@ Borrowed parameter b escapes via throw: mark parameter as shared b
 ## Escaping throw succeeds when parameter is marked shared
 
 ```babble
+;; skip interpreter-lean: stuck: Type error: cannot throw object
+;; skip wasm: not portable: java.lang.NumberFormatException
 def ok = fn (b: shared Box): int -> (
     throw b
 )
@@ -187,6 +205,8 @@ assert(v == 7)
 ## Intra-procedural local-catch provenance allows throwing @BORROWED when guaranteed caught locally (BIP028-D8)
 
 ```babble
+;; skip interpreter-lean: stuck: Type error: cannot throw object
+;; skip wasm: not portable: java.lang.NumberFormatException
 def localOk = fn (b: Box): int -> (
     try (
         throw b
@@ -200,6 +220,7 @@ assert(localOk(Box(42)) == 42)
 ## Local-catch provenance still rejects escaping the caught variable out of catch
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 var leaked: Box? = null
 def bad = fn io (b: Box): int -> (
     try (
@@ -218,6 +239,7 @@ Borrowed parameter b escapes via outer variable leaked: mark parameter as shared
 ## Local-catch provenance rejects rethrowing caught variable outside enclosing handler
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def bad = fn (b: Box): int -> (
     try (
         throw b
@@ -234,6 +256,7 @@ Borrowed parameter b escapes via throw: mark parameter as shared b
 ## Conservative @MOVED join: moving a unique local in try makes it @MOVED in catch
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def sink = fn (b: mut unique Box): int -> (b.value)
 def bad = fn (s: string): int -> (
     def b = Box(1)
@@ -253,6 +276,7 @@ Use of moved variable b
 ## Conservative @MOVED join: even if try reassigns after move, catch may observe the moved state
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def sink = fn (b: mut unique Box): int -> (b.value)
 def bad = fn (s: string): int -> (
     var b = Box(1)
@@ -274,6 +298,8 @@ Use of moved variable b
 ## while true with throw does NOT require forever (BIP024-D8)
 
 ```babble
+;; skip interpreter-lean: stuck: Type error: cannot throw object
+;; skip wasm: not portable: java.lang.NumberFormatException
 def run = fn (n: int): int -> (
     var i = 0
     while true then (
@@ -289,6 +315,7 @@ assert(ok)
 ## while true whose body catches everything exhaustively DOES require forever
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def bad = fn (): int -> (
     while true then (
         try (throw Err("x")) catch then (0)

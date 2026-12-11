@@ -142,6 +142,10 @@ def LSmoothSub = class (def a: LSdf, def b: LSdf, def k: double) implements LSdf
 )
 ```
 
+```skip
+interpreter-lean: virtual modules
+```
+
 ## Single-module SDF chain and expression-block unwrapping
 
 ```babble

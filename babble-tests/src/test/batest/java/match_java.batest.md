@@ -2,9 +2,14 @@
 
 References: `BIP038` §4.2, §7.4 (AOT-resilient Java `enum` switch-map dispatch, OR patterns, and `else`).
 
+```skip
+interpreter-lean: unsupported: 'match'; unsupported: 'type'; expects a front-end error; regex expectation
+```
+
 ## Java enum switch-map dispatch and OR patterns
 
 ```babble
+;; skip wasm: not portable: java.*
 def D = java.time.DayOfWeek
 def label = fn (d: java.time.DayOfWeek): string -> (
     match d
@@ -22,6 +27,7 @@ assert(label(D.SUNDAY) == "wknd")
 ## Nullable Java enum matching null and constants
 
 ```babble
+;; skip wasm: not portable: java.*
 def D = java.time.DayOfWeek
 def name = fn (d: java.time.DayOfWeek?): string -> (
     match d
@@ -39,6 +45,7 @@ assert(name(D.FRIDAY) == "rest")
 ## Java record destructuring (positional and named)
 
 ```babble
+;; skip wasm: not portable: Java package import: org.babblelang.tests
 def an = import("org.babblelang.tests").JavaClassDemo
 def T = type an.RangeTarget
 def RT = an.RangeTarget
@@ -55,6 +62,7 @@ assert(f(RT(PK.INT, false)) == "i" and f(RT(PK.NONE, true)) == "s")
 ## Exhaustive Java enum without else
 
 ```babble
+;; skip wasm: not portable: java.*
 def AM = java.nio.file.AccessMode
 def code = fn (m: java.nio.file.AccessMode): int -> (
     match m
@@ -84,6 +92,7 @@ def code = fn (m: java.nio.file.AccessMode): int -> (
 ## Exhaustive Java sealed hierarchy with Java records
 
 ```babble
+;; skip wasm: not portable: Java package import: org.babblelang.tests
 def pkg = import("org.babblelang.tests")
 def E = type pkg.EffectsTestCase.SealedExpr
 def N = type pkg.EffectsTestCase.SealedNum
@@ -117,6 +126,7 @@ def eval = fn (e: E): int -> (
 ## Nullable Java enum switch and mixed enum values on any
 
 ```babble
+;; skip wasm: not portable: Java package import: java.time
 def t = import("java.time")
 def d = fn (x: t.DayOfWeek?): int -> (match x case null then (0) case t.DayOfWeek.MONDAY then (1) case t.DayOfWeek.TUESDAY then (2) case t.DayOfWeek.WEDNESDAY then (3) else (4))
 def m = fn (x: any): int -> (match x case t.DayOfWeek.MONDAY then (1) case t.Month.JANUARY then (2) else (0))
@@ -126,6 +136,7 @@ assert(d(null) == 0 and d(t.DayOfWeek.TUESDAY) == 2 and m(t.Month.JANUARY) == 2)
 ## An exception thrown by a Java record accessor while destructuring propagates as itself
 
 ```babble
+;; skip wasm: not portable: Java package import: org.babblelang.tests
 def an = import("org.babblelang.tests").JavaClassDemo
 def T = type an.Lazy
 def f = fn (r: T): int -> ( match r case is T(def v) then (v) )
@@ -139,6 +150,7 @@ not ready: 1
 ## Java record destructuring with whole binding `def w: T(...)`
 
 ```babble
+;; skip wasm: not portable: Java package import: org.babblelang.tests
 def an = import("org.babblelang.tests").JavaClassDemo
 def T = type an.RangeTarget
 def RT = an.RangeTarget

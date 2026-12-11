@@ -16,9 +16,14 @@ def GenI of T = interface ( def get: fn (): T )
 def GenC = record (v: string) implements GenI of string ( def get = fn (): string -> ( this.v ) )
 ```
 
+```skip
+interpreter-lean: expects a front-end error; unsupported: 'overload'; unsupported: Java interfaces
+```
+
 ## Overloaded method implements Java varargs interface via rest alternative
 
 ```babble
+;; skip wasm: not portable: Java package import: org.babblelang.tests
 def MySink = class () implements tests.JavaClassDemo.VarArgsSink (
     def sum = overload (
         fn (s: string): int -> ( s.length() ),
@@ -31,6 +36,7 @@ assert(Demo.invokeVarArgsSink(MySink(), 1, 2, 3) == 6)
 ## Target selection for Java SAM and Babble function picks strictly more specific later alternative
 
 ```babble
+;; skip wasm: not portable: Java package import: org.babblelang.tests
 def f = overload (
     fn (x: any): string -> ( "any" ),
     fn (x: string): string -> ( "str:" + x )
@@ -43,6 +49,7 @@ assert(jf.apply("hi") == "str:hi" and bf("ok") == "str:ok")
 ## Function and array parameter overloads are statically disjoint
 
 ```babble
+;; skip wasm: not portable: Java package import: org.babblelang.tests
 def d = overload (
     fn (f: fn (int): int): int -> ( f(1) ),
     fn (f: fn (int, int): int): int -> ( f(1, 2) ),
@@ -56,6 +63,7 @@ assert(d(fn (x: int): int -> ( x + 1 )) == 2 and d(array.of(1, 2)) == 2 and d(ar
 ## Generic record, class, and interface-first overloads check type-arg overlap
 
 ```babble
+;; skip wasm: not portable: Java package import: org.babblelang.tests
 def g = overload (
     fn (x: Val of int): int -> ( x.v ),
     fn (x: Val of string): int -> ( x.v.length() ),
@@ -68,6 +76,7 @@ assert(g(Val(5)) == 5 and g(Val("hi")) == 2 and g(GenC("abc")) == 3)
 ## Java-first vs Babble interface and record overloads
 
 ```babble
+;; skip wasm: not portable: Java package import: org.babblelang.tests
 def j1 = overload (
     fn (x: java.lang.StringBuilder): int -> ( x.length() ),
     fn (x: I1): int -> ( x.a() ),
@@ -79,6 +88,7 @@ assert(j1(java.lang.StringBuilder("ab")) == 2 and j1(C1(7)) == 7 and j1(C2(9)) =
 ## Covariant and invariant Java collection hierarchy overloads
 
 ```babble
+;; skip wasm: not portable: Java package import: org.babblelang.tests
 def j2 = overload (
     fn (x: java.lang.Iterable of int): int -> ( 10 ),
     fn (x: java.util.List of string): int -> ( 20 )
@@ -129,6 +139,7 @@ Ambiguous overloads of bad: bad(I1 & I2) fits fn (x: shared I1): int and fn (x: 
 ## Rest-first alternative with fixed alternative and keyword-only options
 
 ```babble
+;; skip wasm: not portable: Java package import: org.babblelang.tests
 def f = overload (
     fn (xs: int...): int -> ( var s = 0; for x in xs then ( s += x ); s ),
     fn (a: int, ..., tag: string): int -> ( a + tag.length() )
@@ -139,6 +150,7 @@ assert(f(1, 2, 3) == 6 and f(5, tag: "hi") == 7)
 ## Overloads sharing multiple optional named parameters
 
 ```babble
+;; skip wasm: not portable: Java package import: org.babblelang.tests
 def g = overload (
     fn (x: int, a: int = 1, b: int = 2): int -> ( x + a + b ),
     fn (x: string, a: int = 1, b: int = 2): int -> ( x.length() + a + b )
@@ -160,6 +172,7 @@ Cannot dispatch f on (fn (p0: int): int) | (fn (p0: int, p1: int): int): its alt
 ## Generic overload alternative infers untyped lambda parameter
 
 ```babble
+;; skip wasm: not portable: Java package import: org.babblelang.tests
 def applyOv = overload (
     fn of T (x: T, f: fn (T): int): int -> ( f(x) ),
     fn (x: int): int -> ( x )
@@ -184,6 +197,7 @@ No applicable overload of applyOv for (string, fn (...)): candidates are (x: T, 
 ## Generic overload alternative accepts matching bound and skips non-matching
 
 ```babble
+;; skip wasm: not portable: Java package import: org.babblelang.tests
 def f = overload (
     fn of (T: I1) (x: T): int -> ( x.a() ),
     fn (x: string): int -> ( x.length() )
@@ -222,6 +236,7 @@ No applicable overload of f for (array of int): candidates are (xs: array of bor
 ## Generic rest and sequence overload alternatives accept list and array spreads
 
 ```babble
+;; skip wasm: not portable: Java package import: org.babblelang.tests
 def g = overload (
     fn of T (xs: T...): int -> ( var n = 0; for _ in xs then ( n += 1 ); n ),
     fn (tag: string, xs: list of int): int -> ( tag.length() + xs.size() )
@@ -268,6 +283,7 @@ No applicable overload of g for (int | string, int | string, int | string, int |
 ## Overloaded operator splits nullable union with bounded generic alternative
 
 ```babble
+;; skip wasm: not portable: Java package import: org.babblelang.tests
 def Acc = class () (
     def plus = overload (
         fn (n: null): int -> ( 0 ),

@@ -17,6 +17,11 @@ def DPrint = type (fn io (v: any?, to: any?): null) | (fn io (v: any?, to: any?,
 def DCmp = type (fn (comparator: any? = ..., z: int = ...): shared any?) | (fn (z: int = ..., comparator: any? = ...): shared any?)
 ```
 
+```skip
+interpreter-lean: unsupported: non-null assertion '!'; expects a front-end error; unsupported: float literal
+wasm: not portable: Java package import: java.util
+```
+
 ## Array deepEquals mismatched primitive and object array types and null
 
 ```babble

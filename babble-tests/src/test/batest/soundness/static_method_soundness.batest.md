@@ -60,6 +60,7 @@ export def A = class () () static (
 ## Cross-module static method with optional, named, rest, and >8 arguments
 
 ```babble
+;; skip interpreter-lean: virtual modules
 def sb = import("ssbox.ba")
 def r1 = sb.Box.opt(5)
 def r2 = sb.Box.opt(b: 3, a: 4)
@@ -118,6 +119,7 @@ Member used before definition: mk
 ## Cyclic module static methods stay sound
 
 ```babble
+;; skip interpreter-lean: virtual modules
 def a = import("sscyc_a.ba")
 def b = import("sscyc_b.ba")
 println(string(a.A.fromB()) + "," + string(b.B.val()))
@@ -130,6 +132,7 @@ println(string(a.A.fromB()) + "," + string(b.B.val()))
 ## Local per-evaluation class static methods keep separate captures
 
 ```babble
+;; skip interpreter-lean: unsupported: 'string'
 def makeAdder = fn (k: int) -> (
     def Local = class () () static (
         def add = fn (x: int): int -> ( x + k )
@@ -146,6 +149,7 @@ println(string(makeAdder(1)) + "," + string(makeAdder(20)))
 ## Mutable private static var function is never devirtualized
 
 ```babble
+;; skip interpreter-lean: unsupported: 'string'
 def M = class () () static (
     private var f: fn (int): int = fn (x: int): int -> ( x + 1 )
     def run = fn io (x: int): int -> ( this.f(x) )
@@ -164,6 +168,7 @@ println(string(r1) + "," + string(r2))
 ## Throwing static method is not hoisted or duplicated
 
 ```babble
+;; skip interpreter-lean: unsupported: 'list'
 var hits = 0
 def Boom = class () () static (
     def check = fn (x: int): int -> ( 10 // x )
@@ -186,6 +191,7 @@ println(string(ok) + "," + string(hits))
 ## same() parity on static factories returning record vs class
 
 ```babble
+;; skip interpreter-lean: virtual modules
 def sb = import("ssbox.ba")
 def st = import("sstag.ba")
 def r1 = sb.Box.enclose(sb.Box(0.0, 1.0), sb.Box(1.0, 2.0))
@@ -202,6 +208,7 @@ true,false,true
 ## Side-effecting receiver runs once before args even when inlined
 
 ```babble
+;; skip interpreter-lean: virtual modules
 def st = import("sstag.ba")
 var log = ""
 def getT = fn io () -> ( log += "R"; st.Tagged )
@@ -218,6 +225,7 @@ RAB:7
 ## Mutable field and reassigned record var args are not substituted past writes
 
 ```babble
+;; skip interpreter-lean: virtual modules
 def st = import("sstag.ba")
 def b = st.MutCell(1)
 def mutate = fn io (x: mut st.MutCell): int -> ( x.x = 99; 2 )
@@ -235,6 +243,7 @@ println(string(r1) + "," + string(b.x) + "," + string(r2) + "," + string(p.x))
 ## Static method with mut parameter is not CSEd at -O2
 
 ```babble
+;; skip interpreter-lean: virtual modules
 def st = import("sstag.ba")
 def b = st.MutCell(0)
 def r1 = st.MutCell.bump(b)
@@ -249,6 +258,7 @@ println(string(r1) + "," + string(r2) + "," + string(b.x))
 ## Try expressions inside DirectStaticMethodCall arguments normalize cleanly
 
 ```babble
+;; skip interpreter-lean: virtual modules
 def st = import("sstag.ba")
 def f = fn (k: int): int -> (
     st.Tagged.sub(
@@ -266,6 +276,7 @@ println(string(f(0)) + "," + string(f(1)) + "," + string(f(2)))
 ## Recursive, generic, all-object non-spec, and io-overload static calls
 
 ```babble
+;; skip interpreter-lean: virtual modules
 def st = import("sstag.ba")
 def Rec = class () () static (
     def fact = fn (n: int): int -> ( if n <= 1 then ( 1 ) else ( n * this.fact(n - 1) ) )

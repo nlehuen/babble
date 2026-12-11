@@ -42,6 +42,8 @@ fn make (k:int) -> int {nothrow unique}
 ## InlinePass.checkParamsAndBody: Java SAM parameter disqualifies inlining
 
 ```babble
+;; skip interpreter-lean: unsupported: member applyAsInt of function
+;; skip wasm: not portable: java.util.function.IntUnaryOperator.applyAsInt
 def applyOp = fn io (x: int, op: mut shared java.util.function.IntUnaryOperator): int -> (op.applyAsInt(x))
 def run = fn io (n: int): int -> (applyOp(n, fn (v: int): int -> (v * 2)))
 assert(run(6) == 12)
@@ -62,6 +64,7 @@ fn run (n:int) -> int {io}
 ## InlinePass.scanCalleeBody: self-recursive method call and for-body cell capture
 
 ```babble
+;; skip interpreter-lean: unsupported: 'list'
 def Counter = record (n: int) (
     def sum = fn (k: int): int -> (if k <= 0 then (this.n) else (k + this.sum(k - 1)))
 )
@@ -190,6 +193,7 @@ fn f (x:int) -> int {nothrow unique}
 ## InlinePass.inlineExpr: identity-order named args on record method skip inlining
 
 ```babble
+;; skip verifier-lean: outside the fragment: named arguments
 def run = fn (x: int, y: int): int -> (
     def p = Pair(10, 0)
     p.add(a: x, b: y)
@@ -214,6 +218,7 @@ fn run (x:int, y:int) -> int {nothrow unique}
 ## InlinePass.canInlineReturnKind and performInline: generic return kind mismatch and boxed any result
 
 ```babble
+;; skip interpreter-lean: unsupported: 'as'
 def run = fn (p: int): int -> (
     def g = idG of int(p)
     def boxed: any = inc(p)
@@ -315,6 +320,7 @@ fn run (n:int, fl:bool) -> int {pure unique}
 ## InlinePass.alphaRename: VarRead widening substitution, uninitialized Def, and for-body local def
 
 ```babble
+;; skip interpreter-lean: unsupported: non-null assertion '!'
 def choose = fn (fl: bool, a: int, b: int): int -> (var y: int? = null; if fl then (y = a) else (y = b); y!)
 def sum2 = fn (xs: list of int): int -> (var s = 0; for e in xs then (def d = e * 2; s += d); s)
 def run = fn (p: int, fl: bool): double -> (
@@ -378,6 +384,7 @@ fn run (p:int, fl:bool) -> double {pure unique}
 ## InlinePass.alphaRename: Move with unique parameter substitution
 
 ```babble
+;; skip interpreter-lean: unsupported: 'list'
 def mvUniq = fn (xs: mut unique list of int): list of int -> (move(xs))
 def mvOpt = fn (xs: mut unique (list of int)?): (list of int)? -> (move(xs))
 def run = fn (n: int): int -> (
@@ -421,6 +428,7 @@ fn run (n:int) -> int {pure unique}
 ## InlinePass.alphaRename: borrow-lambda devirtualization guards for named arguments
 
 ```babble
+;; skip verifier-lean: outside the fragment: named arguments
 def apReord = fn (x: int, f: fn (a: int, b: int): int): int -> (f(b: 2, a: x))
 def apIdNam = fn (x: int, f: fn (a: int, b: int): int): int -> (f(a: x, b: 3))
 def run = fn (x: int): int -> (
@@ -451,6 +459,7 @@ fn run (x:int) -> int {nothrow unique}
 ## InlinePass.alphaRename: borrow-lambda devirtualization guards for arity mismatch and non-literal callee
 
 ```babble
+;; skip verifier-lean: outside the fragment: default arguments
 def apOpt = fn (x: int, f: fn (int): int): int -> (f(x))
 def run = fn (x: int, dyn: fn (int): int): int -> (
     apOpt(x, fn (a: int, b: int = 1): int -> (a + b)) + apOpt(x, dyn)
@@ -479,6 +488,7 @@ fn run (x:int, dyn:obj) -> int {pure unique}
 ## InlinePass.isMethodDefinitelyDefinedForInline and scanThisLeak: statements, default method, and sibling leak
 
 ```babble
+;; skip interpreter-lean: unsupported: 'list'
 def Tag = interface (def tag = fn (): int -> (7))
 def Good = class (p: Pair) implements Tag (
     def y = p.x + 1; init ( assert(p.x > 0) ); def get = fn (): int -> (this.y)
@@ -570,6 +580,7 @@ fn run (n:int, fl:bool) -> int {pure unique}
 ## Zero-cost HIR wrappers (`Block`, `Narrow`, `Move`, `Freeze`, `TypeApply`) do not consume inline budget
 
 ```babble
+;; skip interpreter-lean: unsupported: 'list'
 def boxWrap = fn (x: int?, a: mut unique list of int, b: mut unique list of int): int -> (
     def f = freeze(move(b)); def m = move(a)
     def v = if x != null then (((((x + 1))))) else (0)
@@ -620,6 +631,7 @@ fn run (x:obj) -> int {pure unique}
 ## Top-level zero-cost HIR wrappers (`Block`, `Narrow`, `Freeze`, `TypeApply`)
 
 ```babble
+;; skip interpreter-lean: unsupported: 'array'
 def topX: int? = 4
 def topF = freeze(array.of(2, 3))
 def topN = if topX != null then (((topX + 1))) else (0)

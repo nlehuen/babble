@@ -12,6 +12,7 @@ def C = class (def x: int) ()
 ## Case 1
 
 ```babble
+;; skip interpreter-lean: unsupported: 'as'
 def c = dyn(C(11)) as C
 def s = dyn("ok") as string
 def n = dyn(42) as int
@@ -25,12 +26,14 @@ assert(d == 2.5)
 ## Case 2
 
 ```babble
+;; skip interpreter-lean: unsupported: 'as'
 assert((dynNull(null) as string?) == null)
 ```
 
 ## Error: Type error: expected string, got null
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def s = dynNull(null) as string
 ```
 
@@ -41,6 +44,7 @@ Type error: expected string, got null
 ## Error: Type error: expected int, got string
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def n = dyn("abc") as int
 ```
 
@@ -51,6 +55,7 @@ Type error: expected int, got string
 ## Error: Type error: expected int, got string (2)
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def n = "abc" as int
 ```
 
@@ -61,6 +66,7 @@ Type error: expected int, got string
 ## Array covariance, Cloneable/Serializable array casts, and nested array assignability
 
 ```babble
+;; skip interpreter-lean: unsupported: 'array'
 def a: array of string = (array of string).of("a")
 def b: array of any = a
 def cl: java.lang.Cloneable = a
@@ -78,6 +84,7 @@ Warning: Unchecked cast: array of string
 ## Incompatible primitive array cast is statically rejected
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def a = (array of int).of(1)
 def bad = a as array of double
 ```
@@ -89,6 +96,7 @@ Type error: expected array of double, got array of int
 ## Shared casts: shared-to-shared (interface -> class) and deeply-immutable record cast
 
 ```babble
+;; skip interpreter-lean: unsupported: 'as'
 def I = interface (def get = fn (): int -> (0))
 def Impl = class (var n: int) implements I (def get = fn (): int -> (this.n))
 def R = record (n: int) ()
@@ -105,6 +113,8 @@ Warning: Redundant cast: R
 ## Babble/Java interface overlap checks and disjoint final Java class checks
 
 ```babble
+;; skip interpreter-lean: unsupported: 'is'
+;; skip wasm: not portable: java.io.Serializable
 def IA = interface (def a = fn (): int -> (1))
 def IB = interface (def b = fn (): int -> (2))
 def Impl = class () implements IA, IB ()
@@ -129,6 +139,7 @@ assert(f(3) == 6 and g(4) == "v4")
 ## Incompatible cast from const shared mutable class to mut class is rejected statically
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def M = class (var x: int) ()
 def fa: shared any = freeze(M(1))
 def bad = fa as mut M
