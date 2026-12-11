@@ -1,0 +1,180 @@
+package org.babblelang.babblebabble;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.regex.Pattern;
+import java.util.stream.Stream;
+import org.babblelang.batest.BatestEngine;
+import org.babblelang.batest.BatestFile;
+import org.babblelang.batest.BatestOutcomeWriter;
+import org.babblelang.batest.BatestOutcomeWriter.Status;
+import org.babblelang.batest.BatestParser;
+import org.babblelang.batest.BatestRunner;
+import org.babblelang.batest.BatestShard;
+import org.babblelang.engine.BabbleScriptEngine;
+
+/**
+ * What the two babblebabble engines ({@code interpreter-babble-jvm-o2} and {@code
+ * interpreter-babble-wasm-o2}, {@code BIP067-P4}) share: the corpus, the cases they cannot judge
+ * and why, and how an outcome becomes a record.
+ *
+ * <p>babblebabble has no static checker, so a case whose expected error the reference interpreter
+ * raises before running (no Babble stack frame) or whose expected output includes warnings is
+ * skipped, as is a case that uses Java interop or a host-only standard module. Every other case
+ * runs and is judged by {@link BatestRunner#evaluateBehavioral} against its own expectations.
+ */
+final class BabbleBabbleEngines {
+    static final Path BATEST_ROOT = BabbleBabblePaths.resolve("babble-tests/src/test/batest");
+
+    /** Spec directories that are not part of the corpus ({@code BIP032} quarantine). */
+    private static final String JAILBREAKS_DIR = "jailbreaks";
+
+    /** Source fragments that need the JVM host or a host-only standard module. */
+    private static final List<String> NON_PORTABLE =
+            List.of(
+                    "java.",
+                    "javax.",
+                    "org.babblelang.",
+                    "axiom wasm.",
+                    "import(\"std/fs\")",
+                    "import(\"std/io\")",
+                    "import(\"std/env\")",
+                    "import(\"std/time\")",
+                    "import(\"std/process\")",
+                    "import(\"std/net\")",
+                    "import(\"std/path\")",
+                    "import(\"std/jvm");
+
+    private static final Pattern WHITESPACE = Pattern.compile("\\s+");
+
+    private BabbleBabbleEngines() {}
+
+    /** One case of the corpus. */
+    record Entry(String relativePath, BatestFile file, BatestFile.BatestCase testCase) {}
+
+    /** The corpus cases of {@code -Dbatest.shard} (all of them by default), in file order. */
+    static List<Entry> corpus() throws IOException {
+        BatestShard shard = BatestShard.parse(System.getProperty("batest.shard", ""));
+        String filter = System.getProperty("batest.filter", "");
+        List<Path> files;
+        try (Stream<Path> stream = Files.walk(BATEST_ROOT)) {
+            files =
+                    stream.filter(p -> p.toString().endsWith(".batest.md"))
+                            .filter(p -> !BATEST_ROOT.relativize(p).startsWith(JAILBREAKS_DIR))
+                            .sorted()
+                            .toList();
+        }
+        List<Entry> entries = new ArrayList<>();
+        for (Path p : files) {
+            String rel = BATEST_ROOT.relativize(p).toString().replace('\\', '/');
+            if (!filter.isEmpty() && !rel.contains(filter)) {
+                continue;
+            }
+            BatestFile bf = BatestParser.parse(p, rel);
+            for (BatestFile.BatestCase c : bf.cases()) {
+                if (shard.matchesCase(rel, c.index())) {
+                    entries.add(new Entry(rel, bf, c));
+                }
+            }
+        }
+        return entries;
+    }
+
+    /**
+     * Why babblebabble cannot judge {@code entry}, given the reference interpreter's outcome, or
+     * {@code null} when it can.
+     */
+    static String skipReason(Entry entry, BatestRunner.CaseOutcome reference) {
+        BatestFile.BatestCase c = entry.testCase();
+        boolean expectsError =
+                c.expectedError() != null
+                        || (c.expectedDiagnostic() != null
+                                && !c.expectedDiagnostic().expectsWarningOnly())
+                        || !c.stacktraceExpectations().isEmpty();
+        if (reference.kind() == BatestRunner.Kind.INTERNAL_CRASH) {
+            return "the reference interpreter crashes";
+        }
+        if (expectsError
+                && reference.kind() == BatestRunner.Kind.USER_ERROR
+                && reference.frames().isEmpty()) {
+            return "expects a front-end error";
+        }
+        if (!c.expectedStderr().text().isBlank()
+                || (c.expectedDiagnostic() != null
+                        && c.expectedDiagnostic().expectsWarningOnly())) {
+            return "expects front-end warnings";
+        }
+        String token = nonPortableToken(entry);
+        return token == null ? null : "not portable: " + token;
+    }
+
+    private static String nonPortableToken(Entry entry) {
+        StringBuilder combined = new StringBuilder(entry.file().preamble());
+        entry.testCase().inputs().forEach(s -> combined.append('\n').append(s));
+        for (Map<String, String> modules :
+                List.of(entry.file().modules(), entry.testCase().caseModules())) {
+            modules.values().forEach(s -> combined.append('\n').append(s));
+        }
+        String text = combined.toString();
+        for (String token : NON_PORTABLE) {
+            if (text.contains(token)) {
+                return token.startsWith("import(") ? token.substring(8, token.length() - 2) : token;
+            }
+        }
+        return null;
+    }
+
+    /** The reference interpreter's outcome of {@code entry}. */
+    static BatestRunner.CaseOutcome reference(Entry entry) {
+        return BatestRunner.run(entry.file(), entry.testCase(), BabbleScriptEngine.Mode.INTERPRET);
+    }
+
+    /** The record of {@code outcome} judged against {@code entry}'s expectations. */
+    static void record(
+            BatestOutcomeWriter writer,
+            BatestEngine engine,
+            Entry entry,
+            BatestRunner.CaseOutcome outcome,
+            double durationMs) {
+        String mismatch = BatestRunner.evaluateBehavioral(entry.testCase(), outcome);
+        writer.write(
+                engine,
+                entry.relativePath(),
+                entry.testCase(),
+                mismatch == null ? Status.PASS : Status.FAIL,
+                mismatch == null ? null : oneLine(mismatch),
+                durationMs,
+                null);
+    }
+
+    /** A record of {@code status} with {@code reason} that needed no run. */
+    static void record(
+            BatestOutcomeWriter writer,
+            BatestEngine engine,
+            Entry entry,
+            Status status,
+            String reason) {
+        writer.write(engine, entry.relativePath(), entry.testCase(), status, reason, 0.0, null);
+    }
+
+    /** The first line of {@code text}, whitespace collapsed, at most 200 characters. */
+    static String oneLine(String text) {
+        String first = text.strip().lines().findFirst().orElse("");
+        String line = WHITESPACE.matcher(first).replaceAll(" ");
+        return line.length() <= 200 ? line : line.substring(0, 197) + "...";
+    }
+
+    /**
+     * Whether the declared skip of {@code engine} on {@code entry} says the case must not run (it
+     * hangs or exhausts the host): the runner then reports {@code skip} with reason {@code
+     * declared} without running it ({@code BIP067-D3}).
+     */
+    static boolean mustNotRun(Entry entry, BatestEngine engine) {
+        String declared = entry.file().skipReason(entry.testCase(), engine);
+        return declared != null && (declared.contains("timeout") || declared.contains("hangs"));
+    }
+}
