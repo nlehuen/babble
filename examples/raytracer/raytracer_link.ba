@@ -1,0 +1,458 @@
+;;(
+    Unified Babble Ray Tracer — linkable WebAssembly 3.0 scene library (BIP025-I4)
+
+    Compiles the pure-Babble core to a standalone `raytracer.wasm` whose scalar `export def`
+    functions are WebAssembly exports. Another Wasm module links them by importing
+    `axiom wasm.raytracer.<name>`, as the babblebabble playground does for its raytracer demo.
+
+    Materials, shapes and signed distance fields live in handle tables: every constructor returns
+    the new handle, or -1 when a handle it was given is invalid. `add` puts a shape in the world
+    and `clearWorld` empties it; `camera`, `skyBackground` and `solidBackground` set up the view;
+    `render` streams pixels through `axiom wasm.image.*` and returns the image height. `orbit`
+    turns the camera around its target and `rerender` traces the same world again, so a host can
+    let its user drag the view without rebuilding the scene.
+
+    Compile:
+        java -jar babble-cli/target/babble-cli-1.0-SNAPSHOT.jar -compile -O2 -target wasm-js \
+            examples/raytracer/raytracer_link.ba -o raytracer.wasm
+;;)
+
+axiom wasm.image.begin: fn io nothrow (width: int, height: int): null
+axiom wasm.image.setPixel: fn io nothrow (x: int, y: int, r: int, g: int, b: int): null
+axiom wasm.image.endRow: fn io nothrow (y: int): null
+
+def math = import("std/math")
+def core = import("core/core.ba")
+def sink = import("io/sink.ba")
+
+def Vec3 = core.Vec3
+def Material = core.Material
+def Hittable = core.Hittable
+def Sdf = core.Sdf
+
+def ImageSink = class () implements sink.PixelSink (
+    def begin = fn io mut (width: int, height: int): null -> (
+        wasm.image.begin(width, height)
+    )
+
+    def setPixel = fn io mut (x: int, y: int, r: int, g: int, b: int): null -> (
+        wasm.image.setPixel(x, y, r, g, b)
+    )
+
+    def endRow = fn io mut (y: int): null -> (
+        wasm.image.endRow(y)
+    )
+)
+
+;; --- Handle tables ---
+
+def materials = list of Material ()
+def shapes = list of Hittable ()
+def sdfs = list of Sdf ()
+def world = list of Hittable ()
+def lightOf = map of (int, core.AreaLight) ()
+def lights = list of core.AreaLight ()
+
+var background: shared core.Background = core.SkyBackground()
+var lookFrom: Vec3 = Vec3(13.0, 2.0, 3.0)
+var lookAt: Vec3 = Vec3(0.0, 0.0, 0.0)
+var vfov: double = 20.0
+var defocusAngle: double = 0.0
+var focusDist: double = 10.0
+var orbitYaw: double = 0.0
+var orbitPitch: double = 0.0
+
+;; The settings of the last render, for `rerender` (`lastWidth` is 0 before the first one).
+var lastWidth: int = 0
+var lastAspectRatio: double = 1.0
+var lastSamples: int = 1
+var lastMaxDepth: int = 1
+var lastSeed: int = 0
+
+def validMaterial = fn io (h: int): bool -> (h >= 0 and h < materials.size())
+def validShape = fn io (h: int): bool -> (h >= 0 and h < shapes.size())
+def validSdf = fn io (h: int): bool -> (h >= 0 and h < sdfs.size())
+
+def addMaterial = fn io (m: shared Material): int -> (
+    materials.add(m)
+    materials.size() - 1
+)
+
+def addShape = fn io (s: shared Hittable): int -> (
+    shapes.add(s)
+    shapes.size() - 1
+)
+
+def addSdf = fn io (s: shared Sdf): int -> (
+    sdfs.add(s)
+    sdfs.size() - 1
+)
+
+;; Clears every table, the world, the background and the camera.
+export def reset = fn io (): int -> (
+    materials.clear()
+    shapes.clear()
+    sdfs.clear()
+    lightOf.clear()
+    clearWorld()
+    background = core.SkyBackground()
+    lookFrom = Vec3(13.0, 2.0, 3.0)
+    lookAt = Vec3(0.0, 0.0, 0.0)
+    vfov = 20.0
+    defocusAngle = 0.0
+    focusDist = 10.0
+    orbitYaw = 0.0
+    orbitPitch = 0.0
+    lastWidth = 0
+    0
+)
+
+;; --- Materials ---
+
+export def lambertian = fn io (r: double, g: double, b: double): int -> (
+    addMaterial(core.Lambertian(Vec3(r, g, b)))
+)
+
+export def cosineLambertian = fn io (r: double, g: double, b: double): int -> (
+    addMaterial(core.CosineLambertian(Vec3(r, g, b)))
+)
+
+export def metal = fn io (r: double, g: double, b: double, fuzz: double): int -> (
+    addMaterial(core.Metal(Vec3(r, g, b), fuzz))
+)
+
+export def dielectric = fn io (refractionIndex: double): int -> (
+    addMaterial(core.Dielectric(refractionIndex))
+)
+
+export def emissive = fn io (r: double, g: double, b: double): int -> (
+    addMaterial(core.Emissive(Vec3(r, g, b)))
+)
+
+export def toon = fn io (
+    r: double,
+    g: double,
+    b: double,
+    sr: double,
+    sg: double,
+    sb: double,
+    lx: double,
+    ly: double,
+    lz: double
+): int -> (
+    addMaterial(core.Toon(Vec3(r, g, b), Vec3(sr, sg, sb), Vec3(lx, ly, lz)))
+)
+
+;; --- Shapes ---
+
+export def sphere = fn io (x: double, y: double, z: double, radius: double, mat: int): int -> (
+    if not validMaterial(mat) then (return -1)
+    addShape(core.Sphere(Vec3(x, y, z), radius, materials.get(mat)))
+)
+
+export def quad = fn io (
+    qx: double,
+    qy: double,
+    qz: double,
+    ux: double,
+    uy: double,
+    uz: double,
+    vx: double,
+    vy: double,
+    vz: double,
+    mat: int
+): int -> (
+    if not validMaterial(mat) then (return -1)
+    addShape(core.Quad(Vec3(qx, qy, qz), Vec3(ux, uy, uz), Vec3(vx, vy, vz), materials.get(mat)))
+)
+
+;; A one-sided emissive quad that the camera also samples directly as an area light once added.
+export def quadLight = fn io (
+    qx: double,
+    qy: double,
+    qz: double,
+    ux: double,
+    uy: double,
+    uz: double,
+    vx: double,
+    vy: double,
+    vz: double,
+    r: double,
+    g: double,
+    b: double
+): int -> (
+    def light = core.AreaLight(Vec3(qx, qy, qz), Vec3(ux, uy, uz), Vec3(vx, vy, vz), Vec3(r, g, b))
+    def handle = addShape(core.Quad.fromLight(light, oneSided: true))
+    lightOf.put(handle, light)
+    handle
+)
+
+export def box = fn io (
+    ax: double,
+    ay: double,
+    az: double,
+    bx: double,
+    by: double,
+    bz: double,
+    mat: int
+): int -> (
+    if not validMaterial(mat) then (return -1)
+    addShape(core.Box(Vec3(ax, ay, az), Vec3(bx, by, bz), materials.get(mat)))
+)
+
+export def translate = fn io (shape: int, dx: double, dy: double, dz: double): int -> (
+    if not validShape(shape) then (return -1)
+    addShape(core.Translate(shapes.get(shape), Vec3(dx, dy, dz)))
+)
+
+export def rotateY = fn io (shape: int, angleDeg: double): int -> (
+    if not validShape(shape) then (return -1)
+    addShape(core.RotateY(shapes.get(shape), angleDeg))
+)
+
+;; A signed distance field rendered by sphere tracing.
+export def raymarch = fn io (sdf: int, mat: int): int -> (
+    if not validSdf(sdf) or not validMaterial(mat) then (return -1)
+    addShape(core.RaymarchedSdf(sdfs.get(sdf), materials.get(mat)))
+)
+
+;; --- Signed distance fields ---
+
+export def sdfSphere = fn io (x: double, y: double, z: double, radius: double): int -> (
+    addSdf(core.SdfSphere(Vec3(x, y, z), radius))
+)
+
+export def sdfBox = fn io (hx: double, hy: double, hz: double): int -> (
+    addSdf(core.SdfBox(Vec3(hx, hy, hz)))
+)
+
+export def sdfRoundBox = fn io (hx: double, hy: double, hz: double, radius: double): int -> (
+    addSdf(core.SdfRoundBox(Vec3(hx, hy, hz), radius))
+)
+
+export def sdfBoxFrame = fn io (hx: double, hy: double, hz: double, thickness: double): int -> (
+    addSdf(core.SdfBoxFrame(Vec3(hx, hy, hz), thickness))
+)
+
+export def sdfTorus = fn io (majorRadius: double, minorRadius: double): int -> (
+    addSdf(core.SdfTorus(majorRadius, minorRadius))
+)
+
+export def sdfCapsule = fn io (
+    ax: double,
+    ay: double,
+    az: double,
+    bx: double,
+    by: double,
+    bz: double,
+    radius: double
+): int -> (
+    addSdf(core.SdfCapsule(Vec3(ax, ay, az), Vec3(bx, by, bz), radius))
+)
+
+export def sdfCylinder = fn io (radius: double, halfHeight: double): int -> (
+    addSdf(core.SdfCylinder(radius, halfHeight))
+)
+
+export def sdfOctahedron = fn io (size: double): int -> (
+    addSdf(core.SdfOctahedron(size))
+)
+
+export def sdfUnion = fn io (a: int, b: int): int -> (
+    if not validSdf(a) or not validSdf(b) then (return -1)
+    addSdf(core.SdfUnion(sdfs.get(a), sdfs.get(b)))
+)
+
+export def sdfIntersection = fn io (a: int, b: int): int -> (
+    if not validSdf(a) or not validSdf(b) then (return -1)
+    addSdf(core.SdfIntersection(sdfs.get(a), sdfs.get(b)))
+)
+
+export def sdfSubtraction = fn io (base: int, cut: int): int -> (
+    if not validSdf(base) or not validSdf(cut) then (return -1)
+    addSdf(core.SdfSubtraction(sdfs.get(base), sdfs.get(cut)))
+)
+
+export def sdfSmoothUnion = fn io (a: int, b: int, k: double): int -> (
+    if not validSdf(a) or not validSdf(b) then (return -1)
+    addSdf(core.SdfSmoothUnion(sdfs.get(a), sdfs.get(b), k))
+)
+
+export def sdfSmoothSubtraction = fn io (base: int, cut: int, k: double): int -> (
+    if not validSdf(base) or not validSdf(cut) then (return -1)
+    addSdf(core.SdfSmoothSubtraction(sdfs.get(base), sdfs.get(cut), k))
+)
+
+export def sdfSmoothIntersection = fn io (a: int, b: int, k: double): int -> (
+    if not validSdf(a) or not validSdf(b) then (return -1)
+    addSdf(core.SdfSmoothIntersection(sdfs.get(a), sdfs.get(b), k))
+)
+
+export def sdfRound = fn io (inner: int, radius: double): int -> (
+    if not validSdf(inner) then (return -1)
+    addSdf(core.SdfRound(sdfs.get(inner), radius))
+)
+
+export def sdfOnion = fn io (inner: int, thickness: double): int -> (
+    if not validSdf(inner) then (return -1)
+    addSdf(core.SdfOnion(sdfs.get(inner), thickness))
+)
+
+export def sdfTranslate = fn io (inner: int, dx: double, dy: double, dz: double): int -> (
+    if not validSdf(inner) then (return -1)
+    addSdf(core.SdfTranslate(sdfs.get(inner), Vec3(dx, dy, dz)))
+)
+
+export def sdfRotateX = fn io (inner: int, angleDeg: double): int -> (
+    if not validSdf(inner) then (return -1)
+    addSdf(core.SdfRotateX(sdfs.get(inner), angleDeg))
+)
+
+export def sdfRotateY = fn io (inner: int, angleDeg: double): int -> (
+    if not validSdf(inner) then (return -1)
+    addSdf(core.SdfRotateY(sdfs.get(inner), angleDeg))
+)
+
+export def sdfRotateZ = fn io (inner: int, angleDeg: double): int -> (
+    if not validSdf(inner) then (return -1)
+    addSdf(core.SdfRotateZ(sdfs.get(inner), angleDeg))
+)
+
+export def sdfScale = fn io (inner: int, factor: double): int -> (
+    if not validSdf(inner) then (return -1)
+    addSdf(core.SdfScale(sdfs.get(inner), factor))
+)
+
+export def sdfTwist = fn io (inner: int, rate: double): int -> (
+    if not validSdf(inner) then (return -1)
+    addSdf(core.SdfTwist(sdfs.get(inner), rate))
+)
+
+;; --- World, view and rendering ---
+
+export def add = fn io (shape: int): int -> (
+    if not validShape(shape) then (return -1)
+    world.add(shapes.get(shape))
+    def light = lightOf.get(shape)
+    if light != null then (
+        lights.add(light)
+    )
+    world.size()
+)
+
+;; Empties the world and its lights, keeping every handle valid.
+export def clearWorld = fn io (): int -> (
+    world.clear()
+    lights.clear()
+    0
+)
+
+export def skyBackground = fn io (
+    br: double,
+    bg: double,
+    bb: double,
+    tr: double,
+    tg: double,
+    tb: double
+): int -> (
+    background = core.SkyBackground(Vec3(br, bg, bb), Vec3(tr, tg, tb))
+    0
+)
+
+export def solidBackground = fn io (r: double, g: double, b: double): int -> (
+    background = core.SolidBackground(Vec3(r, g, b))
+    0
+)
+
+export def camera = fn io (
+    fromX: double,
+    fromY: double,
+    fromZ: double,
+    atX: double,
+    atY: double,
+    atZ: double,
+    fov: double,
+    aperture: double,
+    focus: double
+): int -> (
+    lookFrom = Vec3(fromX, fromY, fromZ)
+    lookAt = Vec3(atX, atY, atZ)
+    vfov = fov
+    defocusAngle = aperture
+    focusDist = focus
+    0
+)
+
+;; Turns the camera around `lookAt`, by `yawDeg` about the vertical axis and `pitchDeg` up, on
+;; top of the position `camera` set.
+export def orbit = fn io (yawDeg: double, pitchDeg: double): int -> (
+    orbitYaw = yawDeg
+    orbitPitch = pitchDeg
+    0
+)
+
+;; `lookFrom` turned by the orbit angles, at the same distance from `lookAt` (pitch stays
+;; within 89 degrees of the horizon).
+def orbitedFrom = fn io (): Vec3 -> (
+    def offset: Vec3 = lookFrom - lookAt
+    def dist: double = offset.length()
+    if dist == 0.0 or (orbitYaw == 0.0 and orbitPitch == 0.0) then (
+        return lookFrom
+    )
+    def yaw: double = math.atan2(offset.x, offset.z) + math.toRadians(orbitYaw)
+    def limit: double = math.toRadians(89.0)
+    def pitch: double = math.clamp(math.asin(offset.y / dist) + math.toRadians(orbitPitch), -limit, limit)
+    def flat: double = dist * math.cos(pitch)
+    lookAt + Vec3(flat * math.sin(yaw), dist * math.sin(pitch), flat * math.cos(yaw))
+)
+
+;; Renders the world and returns the image height, or -1 for an invalid image size.
+export def render = fn io (width: int, aspectRatio: double, samples: int, maxDepth: int, seed: int): int -> (
+    if width < 1 or width > 4096 or aspectRatio <= 0.0 or samples < 1 or maxDepth < 1 then (
+        return -1
+    )
+    lastWidth = width
+    lastAspectRatio = aspectRatio
+    lastSamples = samples
+    lastMaxDepth = maxDepth
+    lastSeed = seed
+    trace(samples)
+)
+
+;; Renders the world again with the last render's settings and `samples` samples per pixel (the
+;; last render's count when `samples` < 1), or returns -1 before any render.
+export def rerender = fn io (samples: int): int -> (
+    if lastWidth == 0 then (
+        return -1
+    )
+    trace(if samples < 1 then (lastSamples) else (samples))
+)
+
+def trace = fn io (samples: int): int -> (
+    def items = core.HittableList()
+    for h in world then (
+        items.add(h)
+    )
+    def lightList = list of core.AreaLight ()
+    for l in lights then (
+        lightList.add(l)
+    )
+    def cam = core.Camera(
+        aspectRatio: lastAspectRatio,
+        imageWidth: lastWidth,
+        samplesPerPixel: samples,
+        maxDepth: lastMaxDepth,
+        vfov: vfov,
+        lookFrom: orbitedFrom(),
+        lookAt: lookAt,
+        vup: Vec3(0.0, 1.0, 0.0),
+        defocusAngle: defocusAngle,
+        focusDist: focusDist,
+        background: background,
+        lights: if lightList.isEmpty() then (null) else (freeze(move(lightList)))
+    )
+    def scene = core.Scene("playground", core.BVHNode.fromList(items), cam, lastSeed)
+    def out = ImageSink()
+    sink.renderSequential(scene, out)
+    cam.imageHeight
+)

@@ -10,14 +10,22 @@
   <header>
     <h1>babblebabble — Self-Hosted Babble Playground</h1>
     <p>Babble's portable interpreter written in Babble, compiled to WebAssembly 3.0 (WasmGC) and running live in your browser.</p>
+    <p>The raytracer demos interpret a scene description that imports <code>raytracer.ba</code>, whose calls run the Babble ray tracer compiled separately to <code>raytracer.wasm</code> and linked to the interpreter.</p>
   </header>
 
   <main>
     <div class="toolbar">
       <select id="preset" aria-label="Example program">
-        <option value="hello">Records, Match &amp; Tail Recursion</option>
-        <option value="bitwise">Bitwise &amp; Closures (BIP051)</option>
-        <option value="exceptions">Try / Catch / Finally (BIP028)</option>
+        <optgroup label="Language tour">
+          <option value="hello">Records, Match &amp; Tail Recursion</option>
+          <option value="bitwise">Bitwise &amp; Closures (BIP051)</option>
+          <option value="exceptions">Try / Catch / Finally (BIP028)</option>
+        </optgroup>
+        <optgroup label="Raytracer (linked raytracer.wasm)">
+          <option value="spheres">Three Spheres</option>
+          <option value="sdf_sculpture">SDF Sculpture</option>
+          <option value="cornell_box">Cornell Box</option>
+        </optgroup>
       </select>
       <button id="runBtn" disabled>Run (Ctrl+Enter)</button>
       <button id="stopBtn" class="stop-btn" disabled>Stop</button>
@@ -26,11 +34,12 @@
 
     <textarea id="editor" spellcheck="false"></textarea>
     <div id="output" class="output"></div>
+    <canvas id="canvas" width="320" height="180" hidden></canvas>
   </main>
 
   <footer>
     Build the Wasm bundle with Maven (or <code>babble-cli -compile</code>) and launch locally with Babble's dev server (see <code>README.md</code>):<br />
-    <code>mvn -B -f examples/babblebabble/pom.xml package -DskipTests</code><br />
+    <code>mvn -B -f examples/babblebabble/pom.xml package -DskipTests</code> (builds <code>babblebabble-playground.wasm</code> and <code>raytracer.wasm</code>)<br />
     <code>java -jar babble-cli/target/babble-cli-1.0-SNAPSHOT.jar -dev-server -d examples/babblebabble -p 8000</code>
   </footer>
 

@@ -89,6 +89,7 @@
                             <excludes>
                                 <exclude>target/**</exclude>
                                 <exclude>raytracer_wasm.ba</exclude>
+                                <exclude>raytracer_link.ba</exclude>
                                 <exclude>io/wasm/**</exclude>
                             </excludes>
                         </configuration>

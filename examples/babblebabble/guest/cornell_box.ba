@@ -1,0 +1,48 @@
+;; Cornell box: an area light the camera samples directly, and two rotated boxes.
+
+def rt = import("raytracer.ba")
+def Vec3 = rt.Vec3
+
+def red = rt.CosineLambertian(Vec3(0.65, 0.05, 0.05))
+def white = rt.CosineLambertian(Vec3(0.73, 0.73, 0.73))
+def green = rt.CosineLambertian(Vec3(0.12, 0.45, 0.15))
+
+def o = Vec3(0.0, 0.0, 0.0)
+def x = Vec3(555.0, 0.0, 0.0)
+def y = Vec3(0.0, 555.0, 0.0)
+def z = Vec3(0.0, 0.0, 555.0)
+
+def world = list of rt.Hittable ()
+world.add(rt.Quad(x, y, z, green))
+world.add(rt.Quad(o, y, z, red))
+world.add(rt.Quad(o, x, z, white))
+world.add(rt.Quad(Vec3(555.0, 555.0, 555.0), x * -1.0, z * -1.0, white))
+world.add(rt.Quad(z, x, y, white))
+world.add(
+    rt.QuadLight(
+        Vec3(343.0, 554.0, 332.0),
+        Vec3(-130.0, 0.0, 0.0),
+        Vec3(0.0, 0.0, -105.0),
+        Vec3(15.0, 15.0, 15.0)
+    )
+)
+
+def box = fn io (size: Vec3, angle: double, at: Vec3): rt.Hittable -> (
+    rt.Translate(rt.RotateY(rt.Box(o, size, white), angle), at)
+)
+world.add(box(Vec3(165.0, 330.0, 165.0), 15.0, Vec3(265.0, 0.0, 295.0)))
+world.add(box(Vec3(165.0, 165.0, 165.0), -18.0, Vec3(130.0, 0.0, 65.0)))
+
+rt.render(
+    world,
+    rt.Camera(
+        lookFrom: Vec3(278.0, 278.0, -800.0),
+        lookAt: Vec3(278.0, 278.0, 0.0),
+        vfov: 40.0,
+        focusDist: 800.0
+    ),
+    background: rt.SolidBackground(o),
+    width: 200,
+    aspectRatio: 1.0,
+    samples: 24
+)

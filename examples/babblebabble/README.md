@@ -12,10 +12,14 @@ flowchart LR
     JVMBridge["jvm_bridge.ba + org.babblelang.babblebabble<br/>SelfHostedEngineBackend SPI (Launcher.open)"]
     JVMCli["jvm_cli.ba<br/>Standalone CLI JAR (babble:package-jar)"]
     WasmPlay["wasm_playground.ba + playground.html<br/>axiom wasm.playground.* (babble:compile-wasm)"]
+    WasmRt["wasm_raytracer.ba<br/>axiom wasm.raytracer.*"]
+    RtWasm["raytracer.wasm<br/>examples/raytracer/raytracer_link.ba"]
 
     JVMBridge --> Core
     JVMCli --> Core
     WasmPlay --> Core
+    WasmPlay --> WasmRt
+    WasmRt -- "Wasm-to-Wasm imports" --> RtWasm
 ```
 
 ### Layers
@@ -27,7 +31,7 @@ flowchart LR
 - **Thin host adapters**:
   - **JVM engine SPI**: `jvm_bridge.ba` + `src/main/java/org/babblelang/babblebabble/` (`BabbleBabbleEngineBackend`, `BabbleBabbleHost`, `BabbleBabbleScript`, `BabbleBabbleSession`) registering `org.babblelang.engine.SelfHostedEngineBackend` via `META-INF/services`.
   - **Standalone JVM CLI**: `jvm_cli.ba` packaged into an executable JAR (`target/babblebabble-cli.jar`).
-  - **Browser & Node.js WebAssembly 3.0 playground**: `wasm_playground.ba` (`axiom wasm.playground.*`) + `playground.html`.
+  - **Browser & Node.js WebAssembly 3.0 playground**: `wasm_playground.ba` (`axiom wasm.playground.*`) + `playground.html`, plus `wasm_raytracer.ba` (`axiom wasm.raytracer.*`) for the raytracer demo and the guest modules under `guest/`.
 
 ## Prerequisites
 
@@ -59,6 +63,7 @@ This produces:
 - `examples/babblebabble/target/babblebabble-1.0-SNAPSHOT.jar`: pre-compiled `-O2` classes, `.ba` sources, and `SelfHostedEngineBackend` SPI provider.
 - `examples/babblebabble/target/babblebabble-cli.jar`: standalone executable CLI JAR (`java -jar`).
 - `examples/babblebabble/target/babblebabble-playground.wasm` and `examples/babblebabble/target/babblebabble-playground.mjs`: WebAssembly 3.0 playground module and ES module loader compiled at `-O2`.
+- `examples/babblebabble/target/raytracer.wasm` and `examples/babblebabble/target/raytracer.mjs`: the ray tracer the playground's raytracer demo links to, compiled at `-O2` from [`examples/raytracer/raytracer_link.ba`](../raytracer/raytracer_link.ba).
 
 To also run the exhaustive portable `.batest.md` parity suite:
 
@@ -84,7 +89,29 @@ The browser playground (`playground.html`, `playground.css`, `playground.js`, `p
    ```
 3. Open [http://127.0.0.1:8000/playground.html](http://127.0.0.1:8000/playground.html) in your browser, pick a preset or edit the code, and press **Run** (`Ctrl+Enter` / `Cmd+Enter`) or **Stop** to cancel a running script.
 
-`playground.js` automatically loads `./babblebabble.mjs` and `./babblebabble.wasm` (and falls back to `./target/babblebabble-playground.mjs` / `./target/babblebabble-playground.wasm` when launched from the repo).
+`playground.js` automatically loads `./babblebabble.mjs` and `./babblebabble.wasm` (and falls back to `./target/babblebabble-playground.mjs` / `./target/babblebabble-playground.wasm` when launched from the repo), then `./raytracer.mjs` and `./raytracer.wasm` (falling back to `./target/raytracer.*`) for the raytracer demo.
+
+### Raytracer demo: an interpreted scene linked to a compiled ray tracer
+
+The **Raytracer** presets (`guest/spheres.ba`, `guest/sdf_sculpture.ba`, `guest/cornell_box.ba`) are scene descriptions that babblebabble interprets. They `import("raytracer.ba")`, the guest module [`guest/raytracer.ba`](guest/raytracer.ba), whose constructors (`Sphere`, `Lambertian`, `SdfSmoothUnion`, `Camera`, `render`, ...) hand plain numbers to `axiom wasm.raytracer.*` functions. Those calls run the pure-Babble ray tracer, compiled separately to `raytracer.wasm` from [`examples/raytracer/raytracer_link.ba`](../raytracer/raytracer_link.ba), which keeps every material, shape and distance field in a handle table and streams rendered rows to the page's `<canvas>`:
+
+```mermaid
+flowchart LR
+    Scene["guest scene (editor)<br/>interpreted by babblebabble"]
+    Facade["guest/raytracer.ba<br/>interpreted"]
+    Adapter["wasm_raytracer.ba<br/>in babblebabble.wasm"]
+    Rt["raytracer.wasm<br/>compiled ray tracer"]
+    Canvas["canvas"]
+
+    Scene -- "import" --> Facade
+    Facade -- "wasm.raytracer.sphere(...)" --> Adapter
+    Adapter -- "Wasm-to-Wasm call" --> Rt
+    Rt -- "wasm.image.* rows" --> Canvas
+```
+
+- **Linking**: `raytracer_link.ba`'s scalar `export def` functions are WebAssembly exports ([`BIP025`](../../docs/design/04-implemented/bip025_compile-to-wasm.md) §6.2), and `playground-worker.js` passes them as babblebabble.wasm's `raytracer` imports, so each guest call goes from one Wasm module to the other without JavaScript in between. A fresh `raytracer.wasm` instance is linked for each run.
+- **The `wasm` global**: babblebabble ignores `axiom` declarations, so `wasm_playground.ba` binds a `wasm` namespace in the session (`Session.defineGlobal`) whose `wasm.raytracer.*` members call the imports. The same guest files also compile with `babblec -target wasm-js` and link to the same exports, which `BabbleBabbleWasmTestCase` uses to check that the interpreted and compiled scene render identical pixels.
+- **Orbiting**: once a scene has rendered, drag the image to turn the camera around its target (one sample per pixel while dragging, the scene's own count on release) and double-click it to reset the view. The run's `raytracer.wasm` instance keeps the world, so orbiting only calls its `orbit` and `rerender` exports, without interpreting the scene again.
 
 ### Option 2: Compiling directly with `babble-cli`
 

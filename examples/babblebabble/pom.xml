@@ -144,6 +144,7 @@
                         <configuration>
                             <excludes>
                                 <exclude>babblebabble/wasm_playground.ba</exclude>
+                                <exclude>babblebabble/wasm_raytracer.ba</exclude>
                             </excludes>
                         </configuration>
                     </execution>
@@ -166,6 +167,19 @@
                         <configuration>
                             <mainScript>babblebabble/wasm_playground.ba</mainScript>
                             <outputFile>${project.build.directory}/babblebabble-playground.wasm</outputFile>
+                            <wasmTarget>wasm-js</wasmTarget>
+                        </configuration>
+                    </execution>
+                    <execution>
+                        <!-- The ray tracer the playground's raytracer demo links to (raytracer.wasm). -->
+                        <id>compile-wasm-raytracer</id>
+                        <goals>
+                            <goal>compile-wasm</goal>
+                        </goals>
+                        <configuration>
+                            <sourceDirectory>${project.basedir}/../raytracer</sourceDirectory>
+                            <mainScript>raytracer_link.ba</mainScript>
+                            <outputFile>${project.build.directory}/raytracer.wasm</outputFile>
                             <wasmTarget>wasm-js</wasmTarget>
                         </configuration>
                     </execution>

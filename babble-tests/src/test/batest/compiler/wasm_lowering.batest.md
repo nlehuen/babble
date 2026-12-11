@@ -647,3 +647,36 @@ contains (export "_babble_run" (func $_babble_run))
 contains (export "_babble_result_js" (func $_babble_result_js))
 contains (export "_babble_error_js" (func $_babble_error_js))
 ```
+
+## The entry module exports its scalar functions to the host (BIP025-I4)
+
+A top-level `export def` function of the entry module whose parameters and result are all scalars becomes a WebAssembly export with its unboxed signature, so the host or another Wasm module links to it directly. A `string` parameter or result, an optional parameter, a function that is not exported, and a name the loader already exports (`_start`) stay internal.
+
+```babble
+export def scale = fn (x: double, k: int): double -> (x * k)
+export def pos = fn (n: long): bool -> (n > 0)
+export def str = fn (s: string): string -> (s)
+export def opt = fn (x: int, t: int = 7): int -> (x + t)
+export def _start = fn (): int -> (1)
+def hide = fn (x: int): int -> (x * 2)
+assert(scale(1.5, 2) == 3.0 and pos(long(3)) and str("a") == "a")
+assert(opt(1) + hide(2) + _start() == 13)
+```
+
+```hir
+;; hir -O0,-O1,-O2 fn=scale
+fn scale (x:double, k:int) -> double {nothrow unique}
+  (*:double var(x) (convert[double] var(k)))
+```
+
+```wat
+;; wat -O1,-O2 check module
+regex ^  \(export "scale" \(func \$M0_fn\d+_scale\)\)$
+regex ^  \(export "pos" \(func \$M0_fn\d+_pos\)\)$
+regex ^  \(func \$M0_fn\d+_scale \(type \$t\d+\) \(param \$x f64\) \(param \$k i32\) \(result f64\)$
+!contains (export "str"
+!contains (export "opt"
+!contains (export "hide"
+count 1 (export "_start"
+contains (export "_start" (func $_start))
+```
