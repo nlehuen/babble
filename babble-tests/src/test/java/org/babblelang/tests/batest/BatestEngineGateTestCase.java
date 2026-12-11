@@ -145,6 +145,23 @@ public class BatestEngineGateTestCase {
         assertEquals("no Wasm REPL", lines.skipReason(session, BatestEngine.COMPILER_WASM_O2));
         assertEquals("session", lines.skipReason(session, BatestEngine.VERIFIER_LEAN));
         assertNull(lines.skipReason(session, BatestEngine.COMPILER_JVM_O1));
+        // The program starts after the declarations; a later block keeps its comment lines
+        assertEquals(
+                List.of("def x = 1", ";; skip compiler-jvm-o1: only the first block declares\nx"),
+                session.inputs());
+    }
+
+    @Test
+    public void skipDeclarationsDoNotCountTowardTheFileBudget() {
+        String prose = "# Big\n" + "Prose.\n".repeat(990);
+        String body = "## big\n\n```babble\nprintln(1)\n```\n";
+        String declared =
+                prose
+                        + "```skip\nlean: none\n```\n\n"
+                        + body.replace("```babble\n", "```babble\n;; skip wasm: none\n");
+        assertEquals(1, parse(declared).cases().size());
+        assertThrows(
+                IllegalArgumentException.class, () -> parse(prose + body + "Prose.\n".repeat(5)));
     }
 
     @Test

@@ -76,6 +76,12 @@ def splitDirective (kind : String) (body : List String) : List String × String 
     else ([], "\n".intercalate body)
   | [] => ([], "")
 
+/-- A case's program without its leading `;; skip <engines>: <reason>` declarations (`BIP067-D2`),
+which are metadata, as `BatestV2Parser` drops them. -/
+def stripSkipLines (text : String) : String :=
+  let rest := (text.splitOn "\n").dropWhile (fun l => l.startsWith ";; skip ")
+  ("\n".intercalate rest).trimAscii.toString
+
 /-- Parse a `.batest.md` file. -/
 def parseFile (src : String) : File := Id.run do
   let lines := (src.replace "\r\n" "\n").splitOn "\n" |>.toArray
@@ -110,7 +116,8 @@ def parseFile (src : String) : File := Id.run do
           | "babble" =>
             if opts.contains "equivalent" then c
             else if opts.any (·.startsWith "module=") then c
-            else { c with code := text, inputs := c.inputs + 1,
+            else { c with code := if c.inputs == 0 then stripSkipLines text else text,
+                          inputs := c.inputs + 1,
                           session := c.session || opts.contains "session" }
           | "stdout" => if wasm then c else { c with stdout := some expect }
           | "error" => if wasm then c else { c with error := some expect }
