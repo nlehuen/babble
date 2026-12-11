@@ -1041,6 +1041,9 @@ export def getInstanceMember = fn io (
     )
     def m = findClassMethod(inst.cls, name)
     if m != null then (
+        if not vals.instMethodDefined(inst, name) then (
+            vals.runtimeError("Member used before definition: " + name)
+        )
         return vals.BoundMethodVal(inst, m, inst.cls)
     )
     vals.runtimeError("No such member: " + name + " on " + inst.cls.name)
