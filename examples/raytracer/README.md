@@ -45,6 +45,8 @@ flowchart LR
    - `io/cli.ba`, `io/sink.ba`, and `io/ppm.ba`: Shared `std/sys.args` + `std/text.parseInt` CLI parsing, `PixelSink` interface, sequential scanline driver, and portable buffered ASCII `P3` PPM writer (`std/io.BufferedWriter(io.stdout)` + `std/text.StringBuilder`).
    - `io/jvm/png.ba`: Thin JVM-only adapter (~65 lines) using `std/time.clock` and `std/sys.runtimeInfo().cpuCount` — the **only** module using `java.*`/`javax.*` (`Thread`, `AtomicInteger`, `BufferedImage`, `ImageIO`).
    - `io/wasm/canvas.ba`: Thin Wasm-only adapter (~20 lines) — the **only** module declaring `axiom wasm.canvas.*`.
+4. **`raytracer_link.ba` — Linkable WebAssembly scene library**
+   - Compiles the core to a standalone `raytracer.wasm` whose scalar `export def` functions (`lambertian`, `sphere`, `sdfSmoothUnion`, `add`, `camera`, `render`, `orbit`, `rerender`, ...) are WebAssembly exports over handle tables, streaming pixels through `axiom wasm.image.*`. The [`babblebabble` playground](../babblebabble/README.md#raytracer-demo-an-interpreted-scene-linked-to-a-compiled-ray-tracer) links them to an interpreted scene description and lets you drag the image to orbit the camera.
 
 ## Running
 

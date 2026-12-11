@@ -1471,6 +1471,9 @@ public final class WasmProgramLinker {
                     .end();
             mod.addExport("_babble_error_js", WasmModule.ExportKind.FUNC, errJs.funcIndex());
         }
+        if (!linkedModules.isEmpty()) {
+            WasmHostExports.exportScalarFunctions(mod, linkedModules.get(0));
+        }
     }
 
     private List<org.babblelang.common.OverloadAltMeta> cachedOverloadMetas;

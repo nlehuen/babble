@@ -105,8 +105,10 @@ public class BabbleBabbleWasmTestCase {
                     stdout: (s) => out.push(String(s)),
                     stderr: (s) => out.push(String(s)),
                     host: {
+                      raytracer: new Proxy({}, { get: () => () => { throw new Error('no raytracer'); } }),
                       playground: {
                         getSource: () => src,
+                        loadModule: () => null,
                         writeOut: (s) => out.push(String(s)),
                         writeResult: (s) => out.push('RES:' + String(s) + '\\n'),
                         writeError: (s) => out.push('ERR:' + String(s) + '\\n'),
@@ -133,6 +135,108 @@ public class BabbleBabbleWasmTestCase {
         Assertions.assertEquals(
                 0, exit, label + " failed (exit=" + exit + "): " + stderr + " stdout=" + stdout);
         return stdout;
+    }
+
+    /**
+     * The raytracer demo: links the playground's {@code wasm.raytracer.*} imports to the exports
+     * of {@code raytracer.wasm} ({@code examples/raytracer/raytracer_link.ba}), interprets {@code
+     * guest/spheres.ba} through {@code guest/raytracer.ba}, and checks that the same scene compiled
+     * to Wasm and linked to the same exports renders the same pixels, then orbits the camera.
+     */
+    @Test
+    public void rendersGuestSceneThroughLinkedRaytracerWasm(@TempDir Path tmp) throws Exception {
+        Assumptions.assumeTrue(isNodeAvailable(), "Node.js with Wasm 3.0 required");
+        Path raytracerEntry = BabbleBabblePaths.resolve("examples/raytracer/raytracer_link.ba");
+        Path guestDir = BabbleBabblePaths.resolve("examples/babblebabble/guest");
+        Path bbWasm = compileWasm(PLAYGROUND_ENTRY, tmp.resolve("bb.wasm"));
+        Path rtWasm = compileWasm(raytracerEntry, tmp.resolve("raytracer.wasm"));
+        String scene =
+                Files.readString(guestDir.resolve("spheres.ba"), StandardCharsets.UTF_8)
+                        .replace("width: 320", "width: 48")
+                        .replace("samples: 16", "samples: 2");
+        Files.writeString(tmp.resolve("scene.ba"), scene, StandardCharsets.UTF_8);
+        Files.copy(guestDir.resolve("raytracer.ba"), tmp.resolve("raytracer.ba"));
+        Path sceneWasm = compileWasm(tmp.resolve("scene.ba"), tmp.resolve("scene.wasm"));
+
+        String runnerJs =
+                """
+                const fs = require('fs');
+                const [bbWasm, rtWasm, sceneWasm, facadePath, scenePath] = process.argv.slice(1);
+                const mjs = (wasm) => require('url').pathToFileURL(wasm.replace(/\\.wasm$/, '.mjs')).href;
+                (async () => {
+                  const rtMod = await import(mjs(rtWasm));
+                  let pixels = null, width = 0;
+                  const image = {
+                    begin(w, h) { width = w; pixels = new Uint8Array(w * h * 3); },
+                    setPixel(x, y, r, g, b) { pixels.set([r, g, b], (y * width + x) * 3); },
+                    endRow() {},
+                  };
+                  const hash = () => {
+                    let h = 2166136261;
+                    for (const v of pixels) h = Math.imul(h ^ v, 16777619) >>> 0;
+                    return h.toString(16);
+                  };
+                  const link = async () => {
+                    const rt = await rtMod.instantiateBabble(fs.readFileSync(rtWasm), { imports: { image } });
+                    rt.exports._start();
+                    return rt.exports;
+                  };
+                  const out = [];
+                  const interpreted = await link();
+                  await (await import(mjs(bbWasm))).runWasmBytes(fs.readFileSync(bbWasm), {
+                    host: {
+                      raytracer: interpreted,
+                      playground: {
+                        getSource: () => fs.readFileSync(scenePath, 'utf8'),
+                        loadModule: (spec) => spec === 'raytracer.ba' ? fs.readFileSync(facadePath, 'utf8') : null,
+                        writeOut: (s) => out.push(s),
+                        writeResult: (s) => out.push('RES:' + s),
+                        writeError: (s) => out.push('ERR:' + s),
+                      },
+                    },
+                  });
+                  const interpretedHash = hash();
+                  await (await import(mjs(sceneWasm))).runWasmBytes(fs.readFileSync(sceneWasm), {
+                    host: { raytracer: await link() },
+                  });
+                  out.push(interpretedHash === hash() ? 'SAME' : 'DIFFERENT');
+                  interpreted.orbit(90.0, 10.0);
+                  out.push('H:' + interpreted.rerender(1));
+                  out.push(hash() === interpretedHash ? 'UNMOVED' : 'ORBITED');
+                  out.push('NONE:' + (await link()).rerender(1));
+                  process.stdout.write(out.join('\\n'));
+                })().catch((e) => { console.error(e); process.exit(1); });
+                """;
+        Process p =
+                nodeProcess(
+                                "-e",
+                                runnerJs,
+                                bbWasm.toString(),
+                                rtWasm.toString(),
+                                sceneWasm.toString(),
+                                guestDir.resolve("raytracer.ba").toString(),
+                                tmp.resolve("scene.ba").toString())
+                        .start();
+        String stdout = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+        String stderr = new String(p.getErrorStream().readAllBytes(), StandardCharsets.UTF_8);
+        Assertions.assertEquals(0, p.waitFor(), "raytracer demo failed: " + stderr + stdout);
+        Assertions.assertEquals(
+                "RES:48x27\nSAME\nH:27\nORBITED\nNONE:-1", stdout, "stderr: " + stderr);
+    }
+
+    private static Path compileWasm(Path entry, Path outWasm) throws Exception {
+        Babblec.compileWasm(
+                entry,
+                entry.getParent(),
+                outWasm,
+                CompilationTarget.WASM_JS,
+                new SimpleScriptContext(),
+                2,
+                false,
+                List.of(),
+                null);
+        Assertions.assertTrue(Files.exists(outWasm), "Missing " + outWasm);
+        return outWasm;
     }
 
     @Test

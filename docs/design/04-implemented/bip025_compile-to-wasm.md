@@ -471,8 +471,9 @@ export def dot = fn (ax: double, ay: double, az: double, bx: double, by: double,
 )
 ```
 
-* Functions whose parameter and return types are **Wasm-native scalars** (`byte`..`char`, `null`/`void`) export directly with their unboxed Wasm ABI (`(func (export "dot") (param f64 f64 f64 f64 f64 f64) (result f64))`) — callable from JS with zero marshalling.
-* Functions taking or returning `string` or `array of <prim>` on `-target wasm-js` get lightweight JS glue wrappers in the generated `app.mjs` that convert JS `string`/`TypedArray` ↔ WasmGC `$String`/`$DoubleArray`.
+* Functions whose parameter and return types are **Wasm-native scalars** (`bool`, `byte`..`char`, `long`, `float`, `double`) export directly with their unboxed Wasm ABI (`(func (export "dot") (param f64 f64 f64 f64 f64 f64) (result f64))`) — callable from JS with zero marshalling (`WasmHostExports`). The host runs `_start` (or `_babble_run`) before calling one, so module state is initialized. Functions with optional parameters, captures, or reference-typed parameters or results, and names the loader already exports (`_start`, `_babble_*`), stay internal.
+* Because both sides use the same scalar ABI, another Babble `.wasm` links such an export directly as an `axiom wasm.<mod>.<name>` import, with no JS in between: the `babblebabble` playground's raytracer demo (`BIP035`) imports `axiom wasm.raytracer.*` from the exports of `examples/raytracer/raytracer_link.ba` compiled to `raytracer.wasm`.
+* Planned: functions taking or returning `string` or `array of <prim>` on `-target wasm-js` get lightweight JS glue wrappers in the generated `app.mjs` that convert JS `string`/`TypedArray` ↔ WasmGC `$String`/`$DoubleArray`.
 * Top-level script statements execute in an exported `_start()` function invoked automatically by `app.mjs` for script-mode programs.
 
 ### 6.3 Importing Host Functions via `BIP019`/`BIP030` Axioms (`BIP025-D9`)

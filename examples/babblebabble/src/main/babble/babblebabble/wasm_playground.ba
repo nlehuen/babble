@@ -1,13 +1,17 @@
 ;; WebAssembly 3.0 browser & Node.js playground wrapper for babblebabble (BIP035-I5 / M5).
 ;; Compiles cleanly with `babblec -target wasm-js -O1/-O2`.
-;; Host JS supplies `wasm.playground.getSource()`, `wasm.playground.writeOut(s)`, `wasm.playground.writeResult(s)`, `wasm.playground.writeError(s)`.
+;; Host JS supplies `wasm.playground.getSource()`, `wasm.playground.loadModule(spec)`,
+;; `wasm.playground.writeOut(s)`, `wasm.playground.writeResult(s)`, `wasm.playground.writeError(s)`,
+;; and links `wasm.raytracer.*` (`wasm_raytracer.ba`) to the exports of raytracer.wasm.
 
 axiom wasm.playground.getSource: fn io (): string
+axiom wasm.playground.loadModule: fn io (spec: string): string?
 axiom wasm.playground.writeOut: fn io (text: string): null
 axiom wasm.playground.writeResult: fn io (text: string): null
 axiom wasm.playground.writeError: fn io (text: string): null
 
 def api = import("api.ba")
+def raytracer = import("wasm_raytracer.ba")
 
 def HostSink = class () implements api.OutputSink (
     def writeText = fn io shared (text: string): null -> (
@@ -16,9 +20,25 @@ def HostSink = class () implements api.OutputSink (
     )
 )
 
+;; Serves `import("raytracer")` and the playground's other guest modules from the page.
+def HostLoader = class () implements api.ModuleLoader (
+    def loadSource = fn io shared (spec: string, fromPath: string?): api.LoadedModule? -> (
+        def path = if spec.endsWith(".ba") then (spec) else (spec + ".ba")
+        def source = wasm.playground.loadModule(path)
+        if source != null then (api.LoadedModule(path, source)) else (null)
+    )
+)
+
 export def runPlayground = fn io (): null -> (
     def src = wasm.playground.getSource()
-    def res = api.runWith(src, null, HostSink(), list(), "<playground>")
+    def sink = HostSink()
+    def sess = api.newSession(sink, sink, HostLoader(), list())
+    def res = try (
+        sess.defineGlobal("wasm", raytracer.wasmNamespace())
+        sess.eval(src, "<playground>")
+    ) finally (
+        sess.close()
+    )
     if res.ok then (
         wasm.playground.writeResult(res.formatted)
     ) else (

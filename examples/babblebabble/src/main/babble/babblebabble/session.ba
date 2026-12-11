@@ -142,6 +142,13 @@ export def Session = record (id: int) (
         )
     )
 
+    ;; Binds a host value, such as the `wasm` namespace of a host's linked imports, in the root scope
+    ;; that the session and every module it imports see.
+    def defineGlobal = fn io (name: string, value: shared vals.Val): null -> (
+        def st = sessionTable.get(this.id)!
+        evalMod.getRootEnv(st.ev).defineLocal(name, value, true, false)
+    )
+
     def output = fn io (): string -> (
         def st = sessionTable.get(this.id)!
         if st.bufSink != null then (st.bufSink!.contents()) else ("")

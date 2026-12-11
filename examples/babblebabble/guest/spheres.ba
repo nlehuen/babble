@@ -1,0 +1,25 @@
+;; Ray Tracing in One Weekend's three spheres. babblebabble interprets this scene, and
+;; `import("raytracer.ba")` hands every shape to the ray tracer compiled to raytracer.wasm.
+
+def rt = import("raytracer.ba")
+def Vec3 = rt.Vec3
+
+def world = list of rt.Hittable ()
+world.add(rt.Sphere(Vec3(0.0, -100.5, -1.0), 100.0, rt.Lambertian(Vec3(0.8, 0.8, 0.0))))
+world.add(rt.Sphere(Vec3(0.0, 0.0, -1.2), 0.5, rt.Lambertian(Vec3(0.1, 0.2, 0.5))))
+world.add(rt.Sphere(Vec3(-1.0, 0.0, -1.0), 0.5, rt.Dielectric(1.5)))
+world.add(rt.Sphere(Vec3(-1.0, 0.0, -1.0), 0.4, rt.Dielectric(1.0 / 1.5)))
+world.add(rt.Sphere(Vec3(1.0, 0.0, -1.0), 0.5, rt.Metal(Vec3(0.8, 0.6, 0.2), 0.3)))
+
+;; Try another camera, more samples, or a few spheres of your own.
+rt.render(
+    world,
+    rt.Camera(
+        lookFrom: Vec3(-2.0, 2.0, 1.0),
+        lookAt: Vec3(0.0, 0.0, -1.0),
+        vfov: 30.0,
+        focusDist: 3.4
+    ),
+    width: 320,
+    samples: 16
+)

@@ -1,0 +1,146 @@
+;; Host side of the playground's raytracer demo (BIP035-I5): binds the guest namespace
+;; `wasm.raytracer` to the functions that the separately compiled raytracer.wasm exports
+;; (`examples/raytracer/raytracer_link.ba`). The host links each `axiom wasm.raytracer.*` import
+;; below to the export of the same name, so a guest call runs the compiled ray tracer directly.
+
+axiom wasm.raytracer.reset: fn io (): int
+axiom wasm.raytracer.lambertian: fn io (r: double, g: double, b: double): int
+axiom wasm.raytracer.cosineLambertian: fn io (r: double, g: double, b: double): int
+axiom wasm.raytracer.metal: fn io (r: double, g: double, b: double, fuzz: double): int
+axiom wasm.raytracer.dielectric: fn io (refractionIndex: double): int
+axiom wasm.raytracer.emissive: fn io (r: double, g: double, b: double): int
+axiom wasm.raytracer.toon: fn io (r: double, g: double, b: double, sr: double, sg: double, sb: double, lx: double, ly: double, lz: double): int
+axiom wasm.raytracer.sphere: fn io (x: double, y: double, z: double, radius: double, mat: int): int
+axiom wasm.raytracer.quad: fn io (qx: double, qy: double, qz: double, ux: double, uy: double, uz: double, vx: double, vy: double, vz: double, mat: int): int
+axiom wasm.raytracer.quadLight: fn io (qx: double, qy: double, qz: double, ux: double, uy: double, uz: double, vx: double, vy: double, vz: double, r: double, g: double, b: double): int
+axiom wasm.raytracer.box: fn io (ax: double, ay: double, az: double, bx: double, by: double, bz: double, mat: int): int
+axiom wasm.raytracer.translate: fn io (shape: int, dx: double, dy: double, dz: double): int
+axiom wasm.raytracer.rotateY: fn io (shape: int, angleDeg: double): int
+axiom wasm.raytracer.raymarch: fn io (sdf: int, mat: int): int
+axiom wasm.raytracer.sdfSphere: fn io (x: double, y: double, z: double, radius: double): int
+axiom wasm.raytracer.sdfBox: fn io (hx: double, hy: double, hz: double): int
+axiom wasm.raytracer.sdfRoundBox: fn io (hx: double, hy: double, hz: double, radius: double): int
+axiom wasm.raytracer.sdfBoxFrame: fn io (hx: double, hy: double, hz: double, thickness: double): int
+axiom wasm.raytracer.sdfTorus: fn io (majorRadius: double, minorRadius: double): int
+axiom wasm.raytracer.sdfCapsule: fn io (ax: double, ay: double, az: double, bx: double, by: double, bz: double, radius: double): int
+axiom wasm.raytracer.sdfCylinder: fn io (radius: double, halfHeight: double): int
+axiom wasm.raytracer.sdfOctahedron: fn io (size: double): int
+axiom wasm.raytracer.sdfUnion: fn io (a: int, b: int): int
+axiom wasm.raytracer.sdfIntersection: fn io (a: int, b: int): int
+axiom wasm.raytracer.sdfSubtraction: fn io (base: int, cut: int): int
+axiom wasm.raytracer.sdfSmoothUnion: fn io (a: int, b: int, k: double): int
+axiom wasm.raytracer.sdfSmoothSubtraction: fn io (base: int, cut: int, k: double): int
+axiom wasm.raytracer.sdfSmoothIntersection: fn io (a: int, b: int, k: double): int
+axiom wasm.raytracer.sdfRound: fn io (inner: int, radius: double): int
+axiom wasm.raytracer.sdfOnion: fn io (inner: int, thickness: double): int
+axiom wasm.raytracer.sdfTranslate: fn io (inner: int, dx: double, dy: double, dz: double): int
+axiom wasm.raytracer.sdfRotateX: fn io (inner: int, angleDeg: double): int
+axiom wasm.raytracer.sdfRotateY: fn io (inner: int, angleDeg: double): int
+axiom wasm.raytracer.sdfRotateZ: fn io (inner: int, angleDeg: double): int
+axiom wasm.raytracer.sdfScale: fn io (inner: int, factor: double): int
+axiom wasm.raytracer.sdfTwist: fn io (inner: int, rate: double): int
+axiom wasm.raytracer.add: fn io (shape: int): int
+axiom wasm.raytracer.clearWorld: fn io (): int
+axiom wasm.raytracer.skyBackground: fn io (br: double, bg: double, bb: double, tr: double, tg: double, tb: double): int
+axiom wasm.raytracer.solidBackground: fn io (r: double, g: double, b: double): int
+axiom wasm.raytracer.camera: fn io (fromX: double, fromY: double, fromZ: double, atX: double, atY: double, atZ: double, fov: double, aperture: double, focus: double): int
+axiom wasm.raytracer.render: fn io (width: int, aspectRatio: double, samples: int, maxDepth: int, seed: int): int
+
+def vals = import("values.ba")
+
+;; The arguments of one guest call, read as the numbers or handles the export takes.
+def Args = class (private def fnName: string, private def args: shared list of vals.Val) (
+    def num = fn io (i: int): double -> (
+        def v = this.args.get(i)
+        if v is vals.DoubleVal then (
+            v.v
+        ) else if v is vals.IntVal then (
+            1.0 * v.v
+        ) else if v is vals.LongVal then (
+            1.0 * v.v
+        ) else if v is vals.FloatVal then (
+            1.0 * v.v
+        ) else (
+            vals.runtimeError(this.fnName + ": argument " + (i + 1) + " is not a number")
+            0.0
+        )
+    )
+
+    def handle = fn io (i: int): int -> (
+        def v = this.args.get(i)
+        if v is vals.IntVal then (
+            v.v
+        ) else (
+            vals.runtimeError(this.fnName + ": argument " + (i + 1) + " is not an int handle")
+            0
+        )
+    )
+)
+
+def HostFn = class (
+    private def fnName: string,
+    private def arity: int,
+    private def body: fn io (a: Args): int
+) implements vals.NativeFn (
+    def call = fn io shared (args: shared list of vals.Val, names: list of string?, hook: shared vals.CallHook): shared vals.Val -> (
+        if args.size() != this.arity then (
+            vals.runtimeError(this.fnName + " expects " + this.arity + " arguments, got " + args.size())
+        )
+        vals.IntVal(this.body(Args(this.fnName, args)))
+    )
+)
+
+def host = fn io (name: string, arity: int, body: shared fn io (a: Args): int): unique vals.NativeVal -> (
+    def fullName = "wasm.raytracer." + name
+    vals.NativeVal(fullName, HostFn(fullName, arity, body))
+)
+
+;; The `wasm` global of a playground session: `wasm.raytracer.<name>` calls raytracer.wasm.
+export def wasmNamespace = fn io (): vals.NamespaceVal -> (
+    def m = map of (string, vals.Val) ()
+    m.put("reset", host("reset", 0, fn io (a: Args): int -> (wasm.raytracer.reset())))
+    m.put("lambertian", host("lambertian", 3, fn io (a: Args): int -> (wasm.raytracer.lambertian(a.num(0), a.num(1), a.num(2)))))
+    m.put("cosineLambertian", host("cosineLambertian", 3, fn io (a: Args): int -> (wasm.raytracer.cosineLambertian(a.num(0), a.num(1), a.num(2)))))
+    m.put("metal", host("metal", 4, fn io (a: Args): int -> (wasm.raytracer.metal(a.num(0), a.num(1), a.num(2), a.num(3)))))
+    m.put("dielectric", host("dielectric", 1, fn io (a: Args): int -> (wasm.raytracer.dielectric(a.num(0)))))
+    m.put("emissive", host("emissive", 3, fn io (a: Args): int -> (wasm.raytracer.emissive(a.num(0), a.num(1), a.num(2)))))
+    m.put("toon", host("toon", 9, fn io (a: Args): int -> (wasm.raytracer.toon(a.num(0), a.num(1), a.num(2), a.num(3), a.num(4), a.num(5), a.num(6), a.num(7), a.num(8)))))
+    m.put("sphere", host("sphere", 5, fn io (a: Args): int -> (wasm.raytracer.sphere(a.num(0), a.num(1), a.num(2), a.num(3), a.handle(4)))))
+    m.put("quad", host("quad", 10, fn io (a: Args): int -> (wasm.raytracer.quad(a.num(0), a.num(1), a.num(2), a.num(3), a.num(4), a.num(5), a.num(6), a.num(7), a.num(8), a.handle(9)))))
+    m.put("quadLight", host("quadLight", 12, fn io (a: Args): int -> (wasm.raytracer.quadLight(a.num(0), a.num(1), a.num(2), a.num(3), a.num(4), a.num(5), a.num(6), a.num(7), a.num(8), a.num(9), a.num(10), a.num(11)))))
+    m.put("box", host("box", 7, fn io (a: Args): int -> (wasm.raytracer.box(a.num(0), a.num(1), a.num(2), a.num(3), a.num(4), a.num(5), a.handle(6)))))
+    m.put("translate", host("translate", 4, fn io (a: Args): int -> (wasm.raytracer.translate(a.handle(0), a.num(1), a.num(2), a.num(3)))))
+    m.put("rotateY", host("rotateY", 2, fn io (a: Args): int -> (wasm.raytracer.rotateY(a.handle(0), a.num(1)))))
+    m.put("raymarch", host("raymarch", 2, fn io (a: Args): int -> (wasm.raytracer.raymarch(a.handle(0), a.handle(1)))))
+    m.put("sdfSphere", host("sdfSphere", 4, fn io (a: Args): int -> (wasm.raytracer.sdfSphere(a.num(0), a.num(1), a.num(2), a.num(3)))))
+    m.put("sdfBox", host("sdfBox", 3, fn io (a: Args): int -> (wasm.raytracer.sdfBox(a.num(0), a.num(1), a.num(2)))))
+    m.put("sdfRoundBox", host("sdfRoundBox", 4, fn io (a: Args): int -> (wasm.raytracer.sdfRoundBox(a.num(0), a.num(1), a.num(2), a.num(3)))))
+    m.put("sdfBoxFrame", host("sdfBoxFrame", 4, fn io (a: Args): int -> (wasm.raytracer.sdfBoxFrame(a.num(0), a.num(1), a.num(2), a.num(3)))))
+    m.put("sdfTorus", host("sdfTorus", 2, fn io (a: Args): int -> (wasm.raytracer.sdfTorus(a.num(0), a.num(1)))))
+    m.put("sdfCapsule", host("sdfCapsule", 7, fn io (a: Args): int -> (wasm.raytracer.sdfCapsule(a.num(0), a.num(1), a.num(2), a.num(3), a.num(4), a.num(5), a.num(6)))))
+    m.put("sdfCylinder", host("sdfCylinder", 2, fn io (a: Args): int -> (wasm.raytracer.sdfCylinder(a.num(0), a.num(1)))))
+    m.put("sdfOctahedron", host("sdfOctahedron", 1, fn io (a: Args): int -> (wasm.raytracer.sdfOctahedron(a.num(0)))))
+    m.put("sdfUnion", host("sdfUnion", 2, fn io (a: Args): int -> (wasm.raytracer.sdfUnion(a.handle(0), a.handle(1)))))
+    m.put("sdfIntersection", host("sdfIntersection", 2, fn io (a: Args): int -> (wasm.raytracer.sdfIntersection(a.handle(0), a.handle(1)))))
+    m.put("sdfSubtraction", host("sdfSubtraction", 2, fn io (a: Args): int -> (wasm.raytracer.sdfSubtraction(a.handle(0), a.handle(1)))))
+    m.put("sdfSmoothUnion", host("sdfSmoothUnion", 3, fn io (a: Args): int -> (wasm.raytracer.sdfSmoothUnion(a.handle(0), a.handle(1), a.num(2)))))
+    m.put("sdfSmoothSubtraction", host("sdfSmoothSubtraction", 3, fn io (a: Args): int -> (wasm.raytracer.sdfSmoothSubtraction(a.handle(0), a.handle(1), a.num(2)))))
+    m.put("sdfSmoothIntersection", host("sdfSmoothIntersection", 3, fn io (a: Args): int -> (wasm.raytracer.sdfSmoothIntersection(a.handle(0), a.handle(1), a.num(2)))))
+    m.put("sdfRound", host("sdfRound", 2, fn io (a: Args): int -> (wasm.raytracer.sdfRound(a.handle(0), a.num(1)))))
+    m.put("sdfOnion", host("sdfOnion", 2, fn io (a: Args): int -> (wasm.raytracer.sdfOnion(a.handle(0), a.num(1)))))
+    m.put("sdfTranslate", host("sdfTranslate", 4, fn io (a: Args): int -> (wasm.raytracer.sdfTranslate(a.handle(0), a.num(1), a.num(2), a.num(3)))))
+    m.put("sdfRotateX", host("sdfRotateX", 2, fn io (a: Args): int -> (wasm.raytracer.sdfRotateX(a.handle(0), a.num(1)))))
+    m.put("sdfRotateY", host("sdfRotateY", 2, fn io (a: Args): int -> (wasm.raytracer.sdfRotateY(a.handle(0), a.num(1)))))
+    m.put("sdfRotateZ", host("sdfRotateZ", 2, fn io (a: Args): int -> (wasm.raytracer.sdfRotateZ(a.handle(0), a.num(1)))))
+    m.put("sdfScale", host("sdfScale", 2, fn io (a: Args): int -> (wasm.raytracer.sdfScale(a.handle(0), a.num(1)))))
+    m.put("sdfTwist", host("sdfTwist", 2, fn io (a: Args): int -> (wasm.raytracer.sdfTwist(a.handle(0), a.num(1)))))
+    m.put("add", host("add", 1, fn io (a: Args): int -> (wasm.raytracer.add(a.handle(0)))))
+    m.put("clearWorld", host("clearWorld", 0, fn io (a: Args): int -> (wasm.raytracer.clearWorld())))
+    m.put("skyBackground", host("skyBackground", 6, fn io (a: Args): int -> (wasm.raytracer.skyBackground(a.num(0), a.num(1), a.num(2), a.num(3), a.num(4), a.num(5)))))
+    m.put("solidBackground", host("solidBackground", 3, fn io (a: Args): int -> (wasm.raytracer.solidBackground(a.num(0), a.num(1), a.num(2)))))
+    m.put("camera", host("camera", 9, fn io (a: Args): int -> (wasm.raytracer.camera(a.num(0), a.num(1), a.num(2), a.num(3), a.num(4), a.num(5), a.num(6), a.num(7), a.num(8)))))
+    m.put("render", host("render", 5, fn io (a: Args): int -> (wasm.raytracer.render(a.handle(0), a.num(1), a.handle(2), a.handle(3), a.handle(4)))))
+    def ns = map of (string, vals.Val) ()
+    ns.put("raytracer", vals.NamespaceVal("wasm.raytracer", freeze(move(m))))
+    vals.NamespaceVal("wasm", freeze(move(ns)))
+)

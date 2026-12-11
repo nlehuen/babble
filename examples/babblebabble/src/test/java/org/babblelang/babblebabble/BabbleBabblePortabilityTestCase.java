@@ -25,7 +25,7 @@ public class BabbleBabblePortabilityTestCase {
     private static final Path CORE_DIR =
             BabbleBabblePaths.resolve("examples/babblebabble/src/main/babble/babblebabble");
     private static final Set<String> HOST_WRAPPERS =
-            Set.of("jvm_bridge.ba", "jvm_cli.ba", "wasm_playground.ba");
+            Set.of("jvm_bridge.ba", "jvm_cli.ba", "wasm_playground.ba", "wasm_raytracer.ba");
 
     @Test
     public void coreModulesHaveZeroJavaOrWasmAxiomReferences() throws Exception {
