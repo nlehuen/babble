@@ -1458,7 +1458,8 @@ final class ExpressionTyper {
                 };
         Type value = checker.check(ctx.value, declared);
         writeLValue(ctx, target, value, ctx.value);
-        return value;
+        // The assignment evaluates to what it stored, widened to the target's numeric type
+        return declared == null ? value : checker.algebra.coercedType(value, declared);
     }
 
     /**
