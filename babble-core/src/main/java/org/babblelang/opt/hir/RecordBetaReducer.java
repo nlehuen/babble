@@ -131,29 +131,65 @@ final class RecordBetaReducer {
                 changed[0] = true;
                 return reduced;
             }
-        } else if (recv instanceof HirExpr.Block b
-                && !b.opensNamespaceScope()
-                && !b.statements().isEmpty()
-                && b.innerWideningRank() < 0
-                && b.meta().wideningRank() < 0
-                && b.meta().checkedType() == null) {
-            int last = b.statements().size() - 1;
-            HirExpr tail = RecordLayout.unwrapOwnership(b.statements().get(last));
-            if (tail instanceof HirExpr.DirectNew r) {
-                HirExpr reduced =
-                        reduceRecordProjection(
-                                g, r, ownerFnId, module, localLayouts, initBindings, nextVarId);
-                if (reduced != null) {
-                    List<HirExpr> stmts = new ArrayList<>(b.statements());
-                    stmts.set(last, reduced);
-                    rewrites[0]++;
-                    changed[0] = true;
-                    return new HirExpr.Block(
-                            stmts, false, new String[0], b.declaredVars(), -1, g.meta());
-                }
+        } else if (recv instanceof HirExpr.Block b) {
+            HirExpr reduced =
+                    reduceBlockTailProjection(
+                            g, b, ownerFnId, module, localLayouts, initBindings, nextVarId);
+            if (reduced != null) {
+                rewrites[0]++;
+                changed[0] = true;
+                return reduced;
             }
         }
         return cur;
+    }
+
+    /**
+     * Projects {@code g}'s field out of the {@code RecordNew} that ends {@code b}, through any
+     * number of nested tail blocks ({@code (block s1 (block s2 (record-new C a b)))}, as inlining
+     * nested record methods leaves): each block keeps its statements and scope, and only the
+     * innermost tail is replaced. Returns {@code null} when the tail is not a reducible {@code
+     * RecordNew}.
+     */
+    private static HirExpr reduceBlockTailProjection(
+            HirExpr.ThisFieldGet g,
+            HirExpr.Block b,
+            int ownerFnId,
+            HirModule module,
+            Map<String, RecordLayout> localLayouts,
+            Set<String> initBindings,
+            int[] nextVarId) {
+        if (b.opensNamespaceScope()
+                || b.statements().isEmpty()
+                || b.innerWideningRank() >= 0
+                || b.meta().wideningRank() >= 0
+                || b.meta().checkedType() != null) {
+            return null;
+        }
+        int last = b.statements().size() - 1;
+        HirExpr tail = RecordLayout.unwrapOwnership(b.statements().get(last));
+        HirExpr reduced =
+                switch (tail) {
+                    case HirExpr.DirectNew r ->
+                            reduceRecordProjection(
+                                    g, r, ownerFnId, module, localLayouts, initBindings, nextVarId);
+                    case HirExpr.Block inner ->
+                            reduceBlockTailProjection(
+                                    g,
+                                    inner,
+                                    ownerFnId,
+                                    module,
+                                    localLayouts,
+                                    initBindings,
+                                    nextVarId);
+                    default -> null;
+                };
+        if (reduced == null) {
+            return null;
+        }
+        List<HirExpr> stmts = new ArrayList<>(b.statements());
+        stmts.set(last, reduced);
+        return new HirExpr.Block(stmts, false, new String[0], b.declaredVars(), -1, g.meta());
     }
 
     private static HirExpr reduceRecordProjection(
