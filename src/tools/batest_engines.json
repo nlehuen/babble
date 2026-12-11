@@ -1,0 +1,13 @@
+{
+  "_comment": "BIP067-D7: the engines CI runs over the .batest.md corpus and how each is sharded. A Lean entry reports both interpreter-lean and verifier-lean. Rebalance by changing 'shards'; src/tools/batest_matrix.py turns this table into the GitHub Actions matrix and the engine list of the gate.",
+  "engines": [
+    {"id": "interpreter-java-jvm", "kind": "jvm", "shards": 4, "execution": "default-test", "agent": "prepare-agent-interpret"},
+    {"id": "compiler-jvm-o0", "kind": "jvm", "shards": 4, "execution": "compiled-tests-O0", "agent": "prepare-agent-compile-O0"},
+    {"id": "compiler-jvm-o1", "kind": "jvm", "shards": 4, "execution": "compiled-tests", "agent": "prepare-agent-compile"},
+    {"id": "compiler-jvm-o2", "kind": "jvm", "shards": 4, "execution": "compiled-tests-O2", "agent": "prepare-agent-compile-O2"},
+    {"id": "compiler-wasm-o0", "kind": "wasm", "shards": 2, "execution": "compiled-tests-O0", "agent": "prepare-agent-wasm"},
+    {"id": "compiler-wasm-o1", "kind": "wasm", "shards": 2, "execution": "compiled-tests", "agent": "prepare-agent-wasm"},
+    {"id": "compiler-wasm-o2", "kind": "wasm", "shards": 2, "execution": "compiled-tests-O2", "agent": "prepare-agent-wasm"},
+    {"id": "interpreter-lean", "also": ["verifier-lean"], "kind": "lean", "shards": 2}
+  ]
+}

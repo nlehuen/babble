@@ -37,7 +37,7 @@ The result is that nobody can say, for a given case, which engines judged it. A 
 
 ## 3. The engines (`BIP067-D1`)
 
-Engine identifiers are lowercase and stable: they appear in `skip` blocks, outcome records, artifact names, and ratchet keys.
+Engine identifiers are lowercase and stable: they appear in skip declarations, outcome records, artifact names, and ratchet keys.
 
 |          Engine ID           |   Family    |                            Implementation                             |    Host    | JaCoCo |
 |------------------------------|-------------|-----------------------------------------------------------------------|------------|--------|
@@ -55,33 +55,39 @@ Engine identifiers are lowercase and stable: they appear in `skip` blocks, outco
 
 The Wasm compilers compile on the JVM, so they run under JaCoCo even though the program runs in Node.
 
-`BatestEngine` (in `org.babblelang.batest`, shared by the runners, `-crib`, and the gate) is the single registry of these identifiers, with three **groups** usable in `skip` blocks: `wasm` (the three `compiler-wasm-*` engines), `babblebabble` (the two `interpreter-babble-*` engines), and `lean` (`interpreter-lean` and `verifier-lean`).
+`BatestEngine` (in `org.babblelang.batest`, shared by the runners, `-crib`, and the gate) is the single registry of these identifiers, with three **groups** usable in skip declarations: `wasm` (the three `compiler-wasm-*` engines), `babblebabble` (the two `interpreter-babble-*` engines), and `lean` (`interpreter-lean` and `verifier-lean`).
 
 `verifier-lean` judges a case by comparing Featherweight Babble with Babble Core, so it can only judge cases `interpreter-lean` passes: **a skip of `interpreter-lean` implies a skip of `verifier-lean`**, and needs no separate declaration.
 
 ## 4. Declaring skips (`BIP067-D2`)
 
-A `skip` fenced block lists, one per line, the engines (or groups) that skip and why:
+A case declares its skips in `;; skip` lines at the top of its first input `babble` block (after a `;; babble ...` directive line, if any), one line per reason:
 
 ````markdown
 ## LinkedList iteration through java.util.List
 
-```skip
-wasm, babblebabble: Java java.util.LinkedList interop
-lean: Java interop
-```
-
 ```babble
+;; skip wasm, babblebabble: Java java.util.LinkedList interop
+;; skip lean: Java interop
 def linked: mut java.util.List of int = java.util.LinkedList()
 ...
 ```
 ````
 
-- **Placement.** In a case, it applies to that case. In the file header (before the first `##` case), it applies to every case of the file.
-- **Syntax.** `<engine-or-group>[, <engine-or-group>...]: <reason>`. The reason is required and kept short (it counts toward the case's readability budget). An unknown engine, a duplicate engine within one case, or a file-level and case-level declaration for the same engine fails the parse.
-- **Every parser honors it.** `BatestV2Parser` (Java) and `BabbleFormal/Core/Batest.lean` both parse `skip` blocks; every other block-kind consumer ignores them.
+A file declares the skips of all its cases in a `skip` fenced block in its header (before the first `##` case), one declaration per line without the `;; skip` prefix:
 
-The existing `;; skip wasm: ...` comments become `skip` blocks in `BIP067-P1`.
+````markdown
+# Java collections interop
+
+```skip
+wasm: JVM-only java.util interop
+```
+````
+
+- **Placement.** A `;; skip` line applies to its case; only the leading lines of the case's first input block count (a `module=` or `equivalent` block declares nothing). A header `skip` block applies to every case of the file.
+- **Syntax.** `<engine-or-group>[, <engine-or-group>...]: <reason>`. The reason is required and kept short (`MAX_REASON`, 120 characters, when blessed). An unknown engine, a duplicate engine within one case, or a file-level and case-level declaration for the same engine fails the parse.
+- **Size.** A declaration is one line, and `;; skip` lines do not count toward a file's 1,000-line budget: the Lean engines alone skip about 5,000 cases, and a four-line block per case would push files past the limit.
+- **Every parser honors it.** `BatestV2Parser` (Java) and `BabbleFormal/Core/Batest.lean` both parse the declarations; to every other consumer a `;; skip` line is a Babble comment.
 
 ### 4.1 Skip semantics (`BIP067-D3`)
 
@@ -164,12 +170,12 @@ With explicit skips, every new skip is also visible in review as a diff to a spe
 
 ## 9. Phases
 
-### `BIP067-P1` — Engine registry, `skip` blocks, outcome records and the gate
+### `BIP067-P1` — Engine registry, skip declarations, outcome records and the gate
 
-- `BatestEngine` registry and groups, and `BatestShard` and a `BatestOutcomeWriter` moved to `babble-crib`'s `org.babblelang.batest` so every runner shares them; `skip` block parsing in `BatestV2Parser` (file and case level) and in the Lean parser (ignored there until `BIP067-P3`).
+- `BatestEngine` registry and groups, and `BatestShard` and a `BatestOutcomeWriter` moved to `babble-crib`'s `org.babblelang.batest` so every runner shares them; skip declaration parsing in `BatestV2Parser` (file and case level) and in the Lean parser (ignored there until `BIP067-P3`).
 - `BatestTestCase` and `WasmBatestTestCase` report every case (Wasm session and `std/jvm/` cases become `skip` with a reason instead of being dropped) with the §5 schema, selected by `-Dbatest.engine`.
 - `BatestEngineGate` with stale/undeclared/unreported detection, the support-floor file, and `-Dbatest.updateSkips=true` blessing.
-- Bless the declarations of the six engines CI already runs, and convert the `;; skip wasm:` comments.
+- Bless the declarations of the engines CI already runs; the `;; skip wasm:` comments become declarations.
 
 ### `BIP067-P2` — `compiler-wasm-o0`
 
@@ -177,11 +183,11 @@ With explicit skips, every new skip is also visible in review as a diff to a spe
 
 ### `BIP067-P3` — Lean engines on the matrix
 
-- `babble-core --batest --shard N/M --outcomes <file>` emitting `interpreter-lean` and `verifier-lean` records, honoring `skip` blocks; bless the Lean declarations; `verify.sh` reads its ratchets from `engine-support.properties`.
+- `babble-core --batest --shard N/M --outcomes <file>` emitting `interpreter-lean` and `verifier-lean` records, honoring skip declarations; bless the Lean declarations; `verify.sh` reads its ratchets from `engine-support.properties`.
 
 ### `BIP067-P4` — `babblebabble` engines
 
-- `interpreter-babble-jvm-o2` and `interpreter-babble-wasm-o2` runners in `examples/babblebabble`, replacing `BabbleBabbleParityTestCase`'s hard-coded skip lists with `skip` blocks.
+- `interpreter-babble-jvm-o2` and `interpreter-babble-wasm-o2` runners in `examples/babblebabble`, replacing `BabbleBabbleParityTestCase`'s hard-coded skip lists with skip declarations.
 
 ### `BIP067-P5` — Sharded workflow, JaCoCo merge and ratchets
 
@@ -189,14 +195,14 @@ With explicit skips, every new skip is also visible in review as a diff to a spe
 
 ### `BIP067-P6` — Documentation
 
-- `README.md`, `AGENTS.md`, `babble-tests/src/test/AGENTS.md`, `babble-tests/src/test/batest/AGENTS.md` and `docs/ARCHITECTURE.md` describe the eleven engines, `skip` blocks, the gate and the ratchets.
+- `README.md`, `AGENTS.md`, `babble-tests/src/test/AGENTS.md`, `babble-tests/src/test/batest/AGENTS.md` and `docs/ARCHITECTURE.md` describe the eleven engines, skip declarations, the gate and the ratchets.
 
 ## 10. Decisions
 
 |       ID        |                                                                                           Decision                                                                                           |
 |-----------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | **`BIP067-D1`** | Eleven engines with stable lowercase IDs, registered once in `BatestEngine`, with the groups `wasm`, `babblebabble` and `lean`; a skip of `interpreter-lean` implies one of `verifier-lean`. |
-| **`BIP067-D2`** | Skips are declared in the specs, in `skip` fenced blocks at file or case level, with a required reason; the `;; skip <engine>:` comment convention is retired.                               |
+| **`BIP067-D2`** | Skips are declared in the specs with a required reason: `;; skip <engines>: <reason>` lines at the top of a case's first input block, or a `skip` fenced block in the file header.           |
 | **`BIP067-D3`** | Engines run declared-skip cases; the gate fails on unreported cases, undeclared skips, failures, and stale skips, and accepts a failure under a declared skip.                               |
 | **`BIP067-D4`** | `-Dbatest.updateSkips=true` blesses declarations mechanically (adding undeclared skips, removing stale ones, never declaring a failure) and fails the run afterwards.                        |
 | **`BIP067-D5`** | Every engine writes per-shard JSON Lines outcome records with one schema, and all engines shard by the same `CRC32(file#index)` function.                                                    |

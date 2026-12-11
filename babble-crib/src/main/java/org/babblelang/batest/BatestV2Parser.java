@@ -29,6 +29,9 @@ import org.babblelang.ir.IrTier;
  * code-character budgets.
  */
 public final class BatestV2Parser {
+    /** A case-level skip declaration at the top of a case's first {@code babble} block. */
+    public static final Pattern SKIP_LINE = Pattern.compile("^;;\\s*skip\\s+(.*)$");
+
     private static final Pattern CASE_HEADING = Pattern.compile("^##(?:\\s+(.*))?$");
     private static final Pattern FENCE_OPEN =
             Pattern.compile("^ {0,3}(`{3,})\\s*(\\S+)(?:\\s+(.*))?$");
@@ -50,6 +53,12 @@ public final class BatestV2Parser {
         int lineCount = lines.length;
         if (lineCount > 0 && normalized.endsWith("\n") && lines[lineCount - 1].isEmpty()) {
             lineCount--;
+        }
+        // Skip declarations are metadata, not specification text: they don't count (BIP067-D2).
+        for (String line : lines) {
+            if (SKIP_LINE.matcher(line).matches()) {
+                lineCount--;
+            }
         }
         if (enforceBudgets && lineCount > BatestParser.MAX_FILE_LINES) {
             throw new IllegalArgumentException(
@@ -452,6 +461,25 @@ public final class BatestV2Parser {
                 }
                 BabbleAttrs attrs = parseBabbleAttrs(tokens, sourceName, optionsLine, false);
                 String code = rawBody.strip();
+                if (attrs.modulePath == null && c.inputs.isEmpty()) {
+                    List<String> declarations = new ArrayList<>();
+                    for (String line : rawBody.split("\n", -1)) {
+                        Matcher skip = SKIP_LINE.matcher(line);
+                        if (!skip.matches()) {
+                            break;
+                        }
+                        declarations.add(skip.group(1));
+                    }
+                    if (!declarations.isEmpty()) {
+                        parseSkips(
+                                declarations,
+                                bodyStartLine,
+                                c.skips,
+                                c.fileSkips,
+                                sourceName,
+                                headerLine);
+                    }
+                }
                 if (attrs.modulePath != null) {
                     if (c.caseModules.containsKey(attrs.modulePath)) {
                         throw new IllegalArgumentException(

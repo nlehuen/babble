@@ -906,6 +906,33 @@
                         <artifactId>exec-maven-plugin</artifactId>
                         <executions>
                             <execution>
+                                <!-- BIP067-D6: judge every engine's outcome records; run explicitly with
+                                     mvn -Pbatest -pl babble-tests exec:java@batest-engine-gate -Dbatest.engines=<ids> -->
+                                <id>batest-engine-gate</id>
+                                <goals>
+                                    <goal>java</goal>
+                                </goals>
+                                <configuration>
+                                    <mainClass>org.babblelang.tests.batest.BatestEngineGate</mainClass>
+                                    <classpathScope>test</classpathScope>
+                                    <cleanupDaemonThreads>false</cleanupDaemonThreads>
+                                    <systemProperties>
+                                        <systemProperty>
+                                            <key>babble.repoRoot</key>
+                                            <value>${babble.repoRoot}</value>
+                                        </systemProperty>
+                                        <systemProperty>
+                                            <key>batest.outcomes</key>
+                                            <value>${batest.outcomes}</value>
+                                        </systemProperty>
+                                        <systemProperty>
+                                            <key>batest.supportFloors</key>
+                                            <value>${project.basedir}/src/test/engine-support.properties</value>
+                                        </systemProperty>
+                                    </systemProperties>
+                                </configuration>
+                            </execution>
+                            <execution>
                                 <id>batest-report</id>
                                 <phase>verify</phase>
                                 <goals>

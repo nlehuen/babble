@@ -51,9 +51,10 @@ import org.junit.jupiter.api.TestFactory;
  * filters by {@link org.babblelang.backend.wasm.WasmPortabilityChecker}, compiles portable cases to
  * verified Wasm 3.0 ({@code wasm-js}), executes them in {@link NodeWasmRunner} (V8), and checks
  * exact behavioral parity (stdout, stderr, normalized errors) plus {@code wat} IR blocks. Runs in
- * every compiled Surefire execution but {@code -O0}: {@code compiled-tests} ({@code wasm-O1}) and,
- * under {@code -PO2} or {@code -Pbatest}, {@code compiled-tests-O2} ({@code wasm-O2}); CI runs both
- * in each batest shard.
+ * every compiled Surefire execution: {@code compiled-tests-O0} ({@code compiler-wasm-o0}), {@code
+ * compiled-tests} ({@code compiler-wasm-o1}) and, under {@code -PO2} or {@code -Pbatest}, {@code
+ * compiled-tests-O2} ({@code compiler-wasm-o2}); every case is reported, and one this engine does
+ * not judge must be declared in a {@code skip} block ({@code BIP067-D3}).
  */
 public class WasmBatestTestCase {
 
@@ -61,8 +62,7 @@ public class WasmBatestTestCase {
     public Stream<DynamicNode> wasmBatestSuite() throws IOException {
         BabbleScriptEngine probe =
                 (BabbleScriptEngine) BabbleScriptEngineFactory.INSTANCE.getScriptEngine();
-        if (probe.getMode() != BabbleScriptEngine.Mode.COMPILE
-                || BabbleCompiler.resolveOptLevel(probe) == 0) {
+        if (probe.getMode() != BabbleScriptEngine.Mode.COMPILE) {
             return Stream.empty();
         }
         if (!NodeWasmRunner.isNodeAvailable()) {
@@ -302,11 +302,11 @@ public class WasmBatestTestCase {
                                 + compiled.portabilityErrors());
             }
             // Non-portable (uses java.*, Java interfaces, dynamic import, etc.)
+            List<String> details =
+                    compiled.portabilityErrors().stream().map(d -> d.detail()).distinct().toList();
             return "not portable: "
-                    + compiled.portabilityErrors().stream()
-                            .map(d -> d.detail())
-                            .distinct()
-                            .collect(java.util.stream.Collectors.joining(", "));
+                    + details.get(0)
+                    + (details.size() > 1 ? " (and " + (details.size() - 1) + " more)" : "");
         }
 
         // 3. Execute in persistent Node.js V8 worker

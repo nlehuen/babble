@@ -47,10 +47,24 @@ fi
 
 # 4. Babble Core reference interpreter (BIP046-P3) against the .batest.md specifications, and
 #    Featherweight Babble against Babble Core on the cases they share (--featherweight), whose
-#    translations the verified type checker must accept (--min-typed). The counts are ratchets:
-#    raise them when the core or the translation grows, never lower them.
-./.lake/build/bin/babble-core --batest --min-pass 977 \
-    --featherweight --min-agree 823 --min-typed 664 ../babble-tests/src/test/batest
+#    translations the verified type checker must accept (--min-typed). The counts are ratchets
+#    (BIP067-D8) kept in babble-tests/src/test/engine-support.properties, beside the floors of the
+#    other engines: raise them when the core or the translation grows, never lower them.
+FLOORS=../babble-tests/src/test/engine-support.properties
+floor() {
+    local value
+    value="$(grep -E "^$1=" "$FLOORS" | cut -d= -f2 | tr -d '[:space:]')"
+    if [ -z "$value" ]; then
+        echo "error: $1 missing from $FLOORS" >&2
+        exit 1
+    fi
+    echo "$value"
+}
+MIN_PASS="$(floor pass.interpreter-lean)"
+MIN_AGREE="$(floor pass.verifier-lean)"
+MIN_TYPED="$(floor typed.verifier-lean)"
+./.lake/build/bin/babble-core --batest --min-pass "$MIN_PASS" \
+    --featherweight --min-agree "$MIN_AGREE" --min-typed "$MIN_TYPED" ../babble-tests/src/test/batest
 
 echo "BabbleFormal Lean 4 verification passed with zero sorry and zero custom axioms."
 echo "Babble Core agrees with every .batest.md case it runs."
