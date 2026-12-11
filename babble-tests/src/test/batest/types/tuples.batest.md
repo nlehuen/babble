@@ -7,6 +7,10 @@ References: `BIP059` §1–§4 (`tuple(...)`, `tuple of (...)`, `.size()`, `.get
 def Box = class (var v: int) ()
 ```
 
+```skip
+interpreter-lean: unsupported: 'tuple'; expects a front-end error
+```
+
 ## Empty, singleton, and multi-element tuples
 
 ```babble

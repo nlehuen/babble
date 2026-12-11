@@ -7,6 +7,10 @@ Covers `MatchEmitter` equality, relational, range, enum-range, membership-with-t
 def may = fn (b: bool): int -> (if b then (throw exception("x")); 0)
 ```
 
+```skip
+interpreter-lean: unsupported: char literal; unsupported: 'match'; unsupported: float literal; unsupported: 'array'
+```
+
 ## Value equality with try-expressions on bool and char
 
 ```babble

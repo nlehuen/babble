@@ -14,6 +14,11 @@ def tmpDir = fn io (p: string): string -> (
 )
 ```
 
+```skip
+interpreter-lean: unsupported: non-null assertion '!'
+wasm: JVM-only std/jvm spec
+```
+
 ## `std/ffi/jvm` conversions and class lookups
 
 ```babble

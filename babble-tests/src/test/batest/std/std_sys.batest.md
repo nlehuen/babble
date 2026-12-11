@@ -1,5 +1,9 @@
 # Standard Library: std/sys (`BIP051-I5`)
 
+```skip
+interpreter-lean: stuck: No such name: import; unsupported: 'byte'; unsupported: 'is'
+```
+
 ## Deterministic Xoshiro256** Rng reproduces identical sequence
 
 ```babble

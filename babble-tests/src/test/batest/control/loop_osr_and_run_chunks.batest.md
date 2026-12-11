@@ -19,6 +19,10 @@ def TOP_STR: string = "hdr"
 def TOP_ALIAS: long = TOP_LONG
 ```
 
+```skip
+interpreter-lean: unsupported: float literal
+```
+
 ## While and for loops nested inside call args, binary ops, and record constructors
 
 ```babble

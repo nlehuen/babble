@@ -1,5 +1,9 @@
 # Layer 1 `std/func` lazy `Seq` pipelines and top-level combinators (`BIP051-D11`)
 
+```skip
+interpreter-lean: unsupported: 'list'; stuck: No such name: import; unsupported: 'array'
+```
+
 ## Lazy `Seq` filter, map, reduce, and fold
 
 ```babble

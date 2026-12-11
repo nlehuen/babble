@@ -33,6 +33,10 @@ export def reEVal = base.EVal
 export def reI = base.IStat
 ```
 
+```skip
+interpreter-lean: virtual modules; unsupported: 'overload'
+```
+
 ## Transitive re-exports, local alias chains, and interface static overloads
 
 ```babble

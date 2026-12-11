@@ -33,6 +33,7 @@ def combineSub = fn axiom pure nothrow (a: int, b: int): int -> (
 ## Five-step joint saturation (R1 + R4b + AlgebraicRules + R6 + $min fold)
 
 ```babble
+;; skip interpreter-lean: unsupported: 'list'
 def jointSat = fn (): double -> (
     def scores = list of double ()
     for x in 0..5000 then ( scores.add(encode(x)) )
@@ -225,6 +226,7 @@ fn clampEdge () -> int {nothrow unique}
 ## Monotone ascending and descending early exit (R7 PIPE_TAKE_WHILE)
 
 ```babble
+;; skip interpreter-lean: unsupported: member reversed of range
 def monoTake = fn (): int -> (
     var acc = 0
     for x in 0..5000 then ( if encode(x) <= 55.0 then ( acc += x ) )
@@ -643,6 +645,7 @@ fn clampStrict (n:int) -> int {nothrow unique}
 ## Java static associative fold over counted range (R8)
 
 ```babble
+;; skip interpreter-lean: unsupported: 'axiom'
 axiom java.lang.Math.max: fn pure nothrow associative commutative (int, int): int
 def javaFold = fn (n: int): int -> (
     var m = -1
@@ -691,6 +694,8 @@ fn javaFold (n:int) -> int {nothrow unique}
 ## Java static monotone+injective map+filter fusion and cancellation (R1 + R4b)
 
 ```babble
+;; skip interpreter-lean: unsupported: 'axiom'
+;; skip wasm: not portable: java.lang.Math.exp
 axiom java.lang.Math.exp: fn pure nothrow monotone injective (double): double
 def expPipe = fn (k: int): double -> (
     def vals = list of double ()
@@ -814,6 +819,7 @@ fn opaqueFold (n:int) -> int {nothrow unique}
 ## Flipped map+filter push-down and long range clamp (R4b + R6)
 
 ```babble
+;; skip interpreter-lean: unsupported: 'list'
 def flippedAndLong = fn (): double -> (
     def scores = list of double ()
     for x in 0..100 then ( scores.add(encode(x)) )
@@ -885,6 +891,7 @@ fn flippedAndLong () -> double {pure unique}
 ## Descending range monotone early exit (R7)
 
 ```babble
+;; skip interpreter-lean: unsupported: member reversed of range
 def descMono = fn (n: int): int -> (
     var s = 0
     for x in (0..n).reversed() then (

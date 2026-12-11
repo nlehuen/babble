@@ -17,6 +17,7 @@ def isExpensive = fn (x: int): bool -> (x * x + 1 > 10)
 Exhibit [Z8.1](../../../../../docs/design/05-reference/bip045_the-optimization-zoo.md#Z8.1) of BIP045.
 
 ```babble
+;; skip interpreter-lean: unsupported: 'list'
 def sumSquares = fn (xs: list of int): int -> (
     def sq = list of int ()
     for x in xs then (sq.add(x * x))
@@ -115,6 +116,7 @@ def sumHigh = fn (xs: list of int, threshold: int): double -> (
 Exhibit [Z8.4](../../../../../docs/design/05-reference/bip045_the-optimization-zoo.md#Z8.4) of BIP045.
 
 ```babble
+;; skip interpreter-lean: unsupported: 'set'
 def tag = fn injective (s: string): string -> (
     "id:" + s
 )

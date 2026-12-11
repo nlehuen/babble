@@ -53,6 +53,7 @@ def bad = fn (x: int): int -> (
 Exhibit [Z1.3](../../../../../docs/design/05-reference/bip045_the-optimization-zoo.md#Z1.3) of BIP045.
 
 ```babble
+;; skip interpreter-lean: stuck: No such name: java
 def hyp = java.lang.Math.sqrt(9.0) + java.lang.Math.abs(-4.0)
 def trimmed = "  babble  ".trim()
 def len = "babble".length()
@@ -159,6 +160,7 @@ def choose = fn (x: int): int -> (
 Exhibit [Z1.8](../../../../../docs/design/05-reference/bip045_the-optimization-zoo.md#Z1.8) of BIP045.
 
 ```babble
+;; skip interpreter-lean: unsupported: 'match'
 def classify = fn (x: int): string -> (
     def tag = match 4
         case 0 | 1 then ("tiny")
@@ -225,6 +227,7 @@ def sumSafe = fn (n: int, x: int): int -> (
 Exhibit [Z1.10](../../../../../docs/design/05-reference/bip045_the-optimization-zoo.md#Z1.10) of BIP045.
 
 ```babble
+;; skip interpreter-lean: unsupported: 'match'
 def classifyCode = fn (a: bool, b: bool): int -> (
     def code = if a then (1) else if b then (42) else (1337)
     if code == 10 then (return -999)

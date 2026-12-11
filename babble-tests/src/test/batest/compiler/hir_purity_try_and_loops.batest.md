@@ -19,9 +19,14 @@ def bigInt = fn nothrow (x: int): int -> (try (x) finally ())
 def volLen = fn volatile nothrow (): int -> (def n = java.lang.System.lineSeparator().length(); try (n) finally ())
 ```
 
+```skip
+wasm: not portable: java.lang.System.lineSeparator
+```
+
 ## HirPurity.isTryPureNothrowTerminating: pure/impure catch and finally before DCE strips catches
 
 ```babble
+;; skip verifier-lean: outside the fragment: typed catch
 def run = fn io (x: int): int -> (
     def a = (try (x + 1) catch: exception then (x + 2)) + 0
     def b = (try (x + 1) catch: exception then (bump())) + 0
@@ -109,6 +114,7 @@ fn run (x:int) -> int {io}
 ## HirPurity: top-level namespace-scoped block, try, catch, and finally
 
 ```babble
+;; skip verifier-lean: outside the fragment: typed catch
 discard((def tb = 1; tb))
 def r1 = (try (def ta = 1; ta) finally (discard(2))) + 0
 def r2 = (try (1) finally (def tf = 2; discard(tf))) + 0
@@ -184,6 +190,7 @@ top-level:
 ## HirPurity.isDeterministic: volatile nothrow record and interface methods in while
 
 ```babble
+;; skip interpreter-lean: stuck: No such name: java
 def VI = interface (def vt: fn volatile nothrow (): int)
 def VR = record (k: int) implements VI (
     def vt = fn volatile nothrow (): int -> (def n = volLen(); try (this.k + n) finally ())
@@ -248,6 +255,7 @@ fn run (n:int, vr:obj, vi:obj) -> int {volatile nothrow unique}
 ## HirPurity.isDeterministic: volatile nothrow fn, Java call, and nested volatile child in while
 
 ```babble
+;; skip interpreter-lean: stuck: No such name: java
 def run = fn volatile (n: int): int -> (
     var a = 0; var i = 0
     while i < n then (
@@ -313,6 +321,7 @@ fn run (n:int) -> int {volatile nothrow unique}
 ## HirPurity: volatile and impure For loops inside blocks
 
 ```babble
+;; skip interpreter-lean: unsupported: 'array'
 def run = fn io (n: int, xs: shared array of int): int -> (
     var a = 0; var i = 0
     while i < n then (

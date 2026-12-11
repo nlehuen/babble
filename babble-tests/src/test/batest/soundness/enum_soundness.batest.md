@@ -8,6 +8,7 @@ cross-integral duplicates, nullable backing values, and collection semantics.
 ## Side-effecting receiver is preserved when selecting enum constant or calling `valueOf`
 
 ```babble
+;; skip interpreter-lean: unsupported: non-null assertion '!'
 def Color = enum ( def RED; def BLUE )
 def log = fn io (tag: string): string -> ( println(tag); tag )
 def a = (log("r1"); Color).RED
@@ -38,6 +39,7 @@ check(M.A, M.B, false)
 ## Strictly decreasing `ValueOrder` preserves exact `<`, `<=`, `>`, `>=` on all pairs
 
 ```babble
+;; skip interpreter-lean: unsupported: enum values() list
 def D = enum of int ( def HI = 30; def MID = 20; def LO = 10 )
 for a in D.values() then (
     for b in D.values() then (
@@ -54,6 +56,7 @@ for a in D.values() then (
 ## Cross-enum equality, `is`, and `as` reject distinct enums with identical names and ordinals
 
 ```babble
+;; skip interpreter-lean: unsupported: 'is'
 def E1 = enum ( def A; def B )
 def E2 = enum ( def A; def B )
 def x: any = E1.A
@@ -72,6 +75,7 @@ Warning: Impossible type test: E1 can never be E2
 ## Cross-enum `EnumRange` `in` check via `any` returns `false`
 
 ```babble
+;; skip interpreter-lean: unsupported: range of object
 def E1 = enum ( def A; def B; def C )
 def E2 = enum ( def A; def B; def C )
 def r = E1.A..E1.C
@@ -97,6 +101,7 @@ Duplicate enum value: 1
 ## Nullable backing type: `fromValue(null)` matches `null`-valued constant, missing returns `null`
 
 ```babble
+;; skip verifier-lean: outside the fragment: comparison with null
 def Opt = enum of int? ( def NONE = null; def ONE = 1; def TWO = 2 )
 assert(Opt.NONE.value == null)
 assert(Opt.fromValue(null) == Opt.NONE)
@@ -107,6 +112,7 @@ assert(Opt.fromValue(99) == null)
 ## `EnumRange` rejects zero and negative steps
 
 ```babble
+;; skip interpreter-lean: unsupported: range of object
 def C = enum ( def A; def B; def C )
 var threwZero = false
 var threwNeg = false
@@ -118,6 +124,7 @@ assert(threwZero and threwNeg)
 ## Guarded enum match arm never runs body when guard is false
 
 ```babble
+;; skip interpreter-lean: unsupported: 'match'
 def S = enum ( def A; def B )
 def test = fn io (s: S, ok: bool): int -> (
     match s
@@ -132,6 +139,7 @@ assert(test(S.B, false) == 3)
 ## Enum constants in `set`, `map`, `sortedset`, and `sortedmap` with aliases
 
 ```babble
+;; skip interpreter-lean: unsupported: 'sortedset'
 def K = enum ( def LOW; def MID; def HIGH; def LO = LOW )
 def s = sortedset(K.HIGH, K.LOW, K.LO, K.MID)
 assert(s.size() == 3)
@@ -147,6 +155,7 @@ assert(m.size() == 1 and m.get(K.LOW) == 2)
 ## Singleton identity across repeated function and loop evaluations
 
 ```babble
+;; skip interpreter-lean: stuck: No such name: same
 def getRed = fn (): any -> (
     def Local = enum ( def RED; def BLUE )
     Local.RED
@@ -163,6 +172,7 @@ while i < 3 then (
 ## Constant enum match folding across ranges, stepped ranges, and else
 
 ```babble
+;; skip interpreter-lean: unsupported: 'match'
 def D = enum ( def A; def B; def C; def D; def E )
 def f1 = fn (): int -> ( match D.C case D.A..D.B then (1) case (D.A..D.E).step(2) then (2) else (3) )
 def f2 = fn (): int -> ( match D.E case D.A..<D.E then (1) else (9) )
@@ -172,6 +182,7 @@ assert(f1() == 2 and f2() == 9)
 ## Constant enum match folding across relationals and OR patterns
 
 ```babble
+;; skip interpreter-lean: unsupported: 'match'
 def D = enum ( def A; def B; def C; def D; def E )
 def f1 = fn (): int -> ( match D.B case <= D.B then (2) else (3) )
 def f2 = fn (): int -> ( match D.D case D.A | D.B then (1) case > D.D then (2) case >= D.D then (3) else (4) )
@@ -181,6 +192,7 @@ assert(f1() == 2 and f2() == 3)
 ## `EnumRange` boundary containment, reversed-reversed, empty loop, and formatting
 
 ```babble
+;; skip interpreter-lean: unsupported: range of object
 def D = enum ( def A; def B; def C; def D )
 def r = (D.B..D.D).step(2)
 assert(not (D.A in r) and (D.B in r) and not (D.C in r) and (D.D in r))
@@ -203,6 +215,7 @@ assert("" + A.X == "custom:X" and "" + B.Y == "Y")
 ## Cross-enum `compareTo` is rejected at compile time
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def A = enum ( def X )
 def B = enum ( def X )
 def r = A.X.compareTo(B.X)
@@ -215,6 +228,7 @@ Type error: expected A, got B
 ## Impure enum receiver prevents folding across ops, equality, and match
 
 ```babble
+;; skip interpreter-lean: unsupported: 'match'
 def H = enum of int ( def A = 10; def B = 20 )
 var n = 0
 def h = fn io (): int -> (
@@ -230,6 +244,7 @@ assert(h() == 20 + 1 + 1 + 6)
 ## Constant match with `else` binding and `==`/`!=` relationals
 
 ```babble
+;; skip interpreter-lean: unsupported: 'match'
 def D = enum ( def A; def B; def C; def D )
 def f1 = fn (): int -> (
     match D.A
@@ -244,6 +259,7 @@ assert(f1() == 0 and f2() == 0)
 ## Constant match with runtime bounds, runtime step, and guarded arm
 
 ```babble
+;; skip interpreter-lean: unsupported: 'match'
 def D = enum ( def A; def B; def C; def D )
 def run = fn (hi: D, st: int, ok: bool): int -> (
     def b = match D.B case D.A..hi then (10) else (0)
@@ -270,6 +286,7 @@ assert(calc(P.LO, P.HI) == 40 + 1 - 1 - 1)
 ## `try` expression inside enum op argument preserves stack and receiver
 
 ```babble
+;; skip interpreter-lean: unsupported: non-null assertion '!'
 def T = enum ( def A; def B; def C )
 def cmpWithTry = fn (a: T, fail: bool): int -> (
     a.compareTo(try ( if fail then (T.valueOf("NOPE")!) else (T.C) ) catch _ then ( T.B ))
@@ -281,6 +298,7 @@ assert(cmpWithTry(T.A, true) == -1)
 ## Local enum with runtime duplicate check must not be certified nothrow
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def id = fn nothrow (x: int): int -> ( x )
 def boom = fn nothrow (): int -> (
     def E = enum of int ( def A = id(1); def B = id(1) )
@@ -296,6 +314,7 @@ Function boom declared nothrow violates nothrow guarantee
 ## Local enum with throwing static block must not be certified nothrow
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def boom = fn nothrow (): int -> (
     def E = enum ( def A ) static ( throw exception("boom") )
     E.A.ordinal
@@ -310,6 +329,7 @@ Function boom declared nothrow violates nothrow guarantee
 ## Try inside EnumRange start bound must pass bytecode verification and preserve parity
 
 ```babble
+;; skip interpreter-lean: unsupported: range of object
 def E = enum ( def A; def B; def C )
 def makeRange = fn (fail: bool): range of E -> (
     (try ( if fail then (throw exception("x")) else (E.A) ) catch _ then ( E.B ))..E.C
@@ -337,6 +357,7 @@ println("" + f(E.B) + ":" + g())
 ## Enum custom toString with default parameter must work identically on Wasm
 
 ```babble
+;; skip verifier-lean: Featherweight output Featherweight cannot render
 def E = enum (
     def A
     def toString = fn (p: string = "p:"): string -> ( p + this.name )
@@ -351,6 +372,7 @@ p:A
 ## Enum custom overloaded toString must work identically across backends
 
 ```babble
+;; skip interpreter-lean: unsupported: 'overload'
 def E = enum (
     def A
     def toString = overload (
@@ -368,6 +390,7 @@ ov:A
 ## Max-int step in enum range pattern must not overflow and crash compiler
 
 ```babble
+;; skip interpreter-lean: unsupported: 'match'
 def D = enum ( def A; def B; def C )
 def f = fn (d: D): int -> (
     match d
@@ -384,6 +407,7 @@ println(f(D.B))
 ## Negative long step in enum range pattern must be rejected consistently across modes
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def D = enum ( def A; def B; def C )
 def f = fn (d: D): int -> (
     match d
@@ -400,6 +424,7 @@ Enum range step must be int, got long
 ## 2^32 long step in enum range pattern must be rejected consistently across modes
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def D = enum ( def A; def B; def C )
 def f = fn (d: D): int -> (
     match d
@@ -417,6 +442,7 @@ Enum range step must be int, got long
 ## Enum implementing Comparable of incompatible type must be rejected at compile time
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def E = enum implements java.lang.Comparable of string ( def A; def B )
 def f = fn (c: java.lang.Comparable of string): int -> ( c.compareTo("hello") )
 println(f(E.A))
@@ -429,6 +455,7 @@ Type error: expected (p0: string): int, got nothrow (other: shared E): int
 ## Forward enum constant read via helper must not leak null or diverge across modes
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def leak = fn (): string -> ( E.B.value )
 def E = enum of string (
     def A = leak()
@@ -444,6 +471,7 @@ Name used before definition: E
 ## Forward enum constant read via this.values() must not leak null or diverge across modes
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def E = enum of string (
     def A = this.values().get(1).value
     def B = "hello"
@@ -458,6 +486,7 @@ Cannot reference enum member before constants are initialized: values
 ## Top-level enum TDZ must not be skipped by pure-receiver fast path
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def getA = fn (): E -> ( E.A )
 def x = getA()
 def id = fn (s: string): string -> ( s )
@@ -472,6 +501,7 @@ Name used before definition: E
 ## Matching null against uninitialized enum must preserve TDZ parity
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def f = fn (x: E?): string -> (
     match x
     case E.A then ( "MATCHED_A:" + x.name )
@@ -489,6 +519,7 @@ Name used before definition: E
 ## Recursion inside local enum constant initializer must not be certified terminating
 
 ```babble
+;; skip verifier-lean: Babble Core overflows its stack
 def loop = fn nothrow (): int -> (
     def E = enum of int (
         def A = loop()
@@ -506,6 +537,7 @@ Stack overflow
 ## Recursion inside local enum static block must not be certified terminating
 
 ```babble
+;; skip interpreter-lean: unsupported: 'discard' in a class body
 def loop = fn nothrow (): int -> (
     def E = enum ( def A ) static ( discard(loop()) )
     E.A.ordinal
@@ -521,6 +553,7 @@ Stack overflow
 ## Enum backing type rejects tuple containing double (BIP032 round 27)
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def E = enum of (tuple of (double)) (
     def A = tuple(0.0 / 0.0)
 )
@@ -534,6 +567,7 @@ Enum backing type cannot be float or double: tuple of (double)
 ## Enum backing type rejects tuple containing function (BIP032 round 27)
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def E = enum of (tuple of (fn io (): int)) (
     def A = tuple(fn io (): int -> (1))
 )

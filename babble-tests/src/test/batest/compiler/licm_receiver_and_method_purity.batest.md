@@ -12,6 +12,7 @@ def bigSink = fn nothrow (x: double): double -> (try (x) finally ())
 ## LICM in for-loop (Logic, DIV, Block) and DCE of unused MakeOverloadSet
 
 ```babble
+;; skip interpreter-lean: unsupported: 'overload'
 def run = fn (a: int, b: int, flag: bool, xs: list of int): double -> (
   def unusedOv = overload (fn (n: int): int -> (n + 1), fn (s: string): int -> (s.length()))
   var acc = 0.0
@@ -63,6 +64,7 @@ fn run (a:int, b:int, flag:bool, xs:obj) -> double {pure unique}
 ## HirPurity.isDeterministic: loop-invariant non-static String.length, If, FunctionRef, CoreCollectionRef
 
 ```babble
+;; skip interpreter-lean: unsupported: 'list'
 def useRef = fn nothrow (f: fn nothrow (int): int, _c: any): int -> (return f(1); 0)
 def run = fn (s: string, flag: bool, n: int): int -> (
   var i = 0; var acc = 0
@@ -118,6 +120,7 @@ fn run (s:obj, flag:bool, n:int) -> int {nothrow unique}
 ## HirEGraphSimplifyPass: byte/short constant widening and char/bool comparisons
 
 ```babble
+;; skip interpreter-lean: unsupported: char literal
 def run = fn (p: byte): bool -> (
   def s: short = if true then (byte(3)) else (p)
   def c1 = 'a' < 'b' and 'a' <= 'a' and 'b' > 'a' and 'b' >= 'b' and 'a' != 'b'
@@ -151,6 +154,8 @@ fn run (p:byte) -> bool {pure unique}
 ## Canonical HIR golden: loop-invariant Math.cos hoisted to preheader (-O0 vs -O1)
 
 ```babble
+;; skip interpreter-lean: stuck: No such name: java
+;; skip wasm: not portable: java.lang.Math.cos
 def sumScaled = fn (n: int, angle: double): double -> (
     var i = 0
     var acc = 0.0
@@ -206,6 +211,7 @@ fn sumScaled (n:int, angle:double) -> double {nothrow unique}
 ## HirLicmPass: frozen class field read and unary negation
 
 ```babble
+;; skip interpreter-lean: stuck: No such name: freeze
 def FC = class (def v: int) ()
 def run = fn (n: int, fc: shared FC): int -> (
     var a = 0; var i = 0

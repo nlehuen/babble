@@ -5,6 +5,7 @@ Regression tests for the unified `CallContract` / `CallTransfer` / `CallbackTran
 ## Bound mut method aliased through local variable enforces exclusivity (BIP052-D2)
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def Box = class (var x: int) (
     def inc = fn mut (): int -> ( this.x += 1; this.x )
 )
@@ -26,6 +27,7 @@ Exclusivity error: mut target b aliases argument b
 ## Bound mut method joined across branches preserves capture exclusivity (BIP052-D2)
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def Box = class (var x: int) (
     def inc = fn mut (): int -> ( this.x += 1; this.x )
 )
@@ -43,6 +45,7 @@ Exclusivity error: mut target a aliases argument a
 ## Selecting bound mut method on this inside shared method requires mut (BIP052-D11)
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def Box = class (var x: int) (
     def inc = fn mut (): int -> ( this.x += 1; this.x )
     def leak = fn shared () -> ( this.inc )
@@ -56,6 +59,7 @@ Cannot call mut method on const shared value
 ## Direct call to bound mut method aliasing an argument is rejected (BIP052-D2)
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def Box = class (var x: int) (
     def incWith = fn mut (other: Box): int -> ( this.x += other.x; this.x )
 )
@@ -72,6 +76,7 @@ Exclusivity error: mut target b aliases argument b
 ## Implicit symbolic HOF checks union callback members soundly (BIP052-D3)
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def Box = class (var x: int) ()
 def apply = fn (x, f) -> ( f(x) )
 def good = fn (b: Box): int -> ( b.x )
@@ -89,6 +94,7 @@ Function bad violates pure guarantee (performs I/O or external mutation): mark f
 ## Implicit symbolic HOF enforces bound-method capture exclusivity (BIP052-D2, BIP052-D3)
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def Box = class (var x: int) (
     def inc = fn mut (): int -> ( this.x += 1; this.x )
 )
@@ -106,6 +112,7 @@ Exclusivity error: mut target b aliases argument b
 ## Callback returning borrowed parameter into receiver via List.replaceAll is rejected (BIP052-D14)
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def Box = class (var x: int) ()
 def bad = fn volatile (xs: mut list of Box, b: Box): void -> (
     xs.replaceAll(fn volatile (e: Box): Box -> ( b ))
@@ -119,6 +126,8 @@ Borrowed parameter b escapes via callback return: mark parameter as shared b
 ## Callback returning its own element in List.replaceAll stays borrowed (BIP052-D14)
 
 ```babble
+;; skip interpreter-lean: unsupported: 'list'
+;; skip wasm: not portable: java.util.List.replaceAll
 def Box = class (var x: int) ()
 def ok = fn (xs: mut list of Box): int -> (
     xs.replaceAll(fn (e: Box): Box -> ( e ))
@@ -130,6 +139,7 @@ assert(ok(list of Box(Box(1))) == 1)
 ## Callback returning borrowed parameter into container via concrete HOF is rejected (BIP052-D13)
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def Box = class (var x: int) ()
 def fill = fn calling f (xs: mut list of Box, f: fn (): shared Box): void -> (
     xs.add(f())
@@ -147,6 +157,7 @@ Cannot transfer const borrowed to const shared (return)
 ## List.forEach rejects escaping element from borrowed collection (BIP052-D14)
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def Box = class (var x: int) ()
 var leaked: Box? = null
 def bad = fn io (xs: list of Box): void -> (
@@ -161,6 +172,7 @@ No applicable overload of java.util.List.forEach for (io (e: shared Box): null)
 ## Loop-widened bound mut method preserves capture exclusivity (BIP052-D12)
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def Box = class (var x: int) (
     def inc = fn mut (): int -> ( this.x += 1; this.x )
 )
@@ -183,6 +195,7 @@ Exclusivity error: mut target a aliases argument a
 ## Closure capturing mut binding enforces exclusivity in io functions (BIP052-D2)
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def Box = class (var x: int) (
     def inc = fn mut (): int -> ( this.x += 1; this.x )
 )
@@ -200,6 +213,8 @@ Exclusivity error: mut target b aliases argument b
 ## Local-aliased Java bound mut method enforces exclusivity and stays pure when disjoint (BIP052-D2)
 
 ```babble
+;; skip interpreter-lean: stuck: No such name: java
+;; skip wasm: not portable: java.util.ArrayList
 def run = fn calling f (xs: java.util.ArrayList of int, f: fn (int): bool): int -> ( f(1); xs.size() )
 def ok = fn (a: mut java.util.ArrayList of int, b: java.util.ArrayList of int): int -> (
     def addFn = a.add
@@ -215,6 +230,7 @@ assert(ok(a, b) == 2)
 ## Local-aliased Java bound mut method aliasing another argument is rejected (BIP052-D2)
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def run = fn calling f (xs: java.util.ArrayList of int, f: fn (int): bool): int -> ( f(1); xs.size() )
 def bad = fn io (xs: mut java.util.ArrayList of int): int -> (
     def addFn = xs.add
@@ -229,6 +245,7 @@ Exclusivity error: mut target xs aliases argument xs
 ## Abstract interface calling method defaults callback return sink to Escaped (BIP052-D13)
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def Box = class (var x: int) ()
 def Runner = interface (
     def run: fn calling f (f: fn (): Box): void
@@ -245,6 +262,7 @@ Borrowed parameter b escapes via callback return: mark parameter as shared b
 ## Implicit symbolic HOF returning callback identity result demotes unique owner (BIP052-D13)
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def Box = class (var x: int) ()
 def apply = fn (x, f) -> ( f(x) )
 def takeU = fn (b: mut unique Box): int -> ( b.x )
@@ -262,6 +280,7 @@ Cannot move b: value is borrowed by alias
 ## Throwing unique-consuming call propagates MOVED to catch handler (BIP052-L8)
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def Box = class (var x: int) ()
 def takeAndThrow = fn (b: mut unique Box): int -> ( throw java.lang.RuntimeException("boom") )
 def bad = fn (): int -> (
@@ -277,6 +296,7 @@ Use of moved variable b
 ## Map.replaceAll and Map.forEach enforce curated SAM callback flow and return sink (BIP052-D14)
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def Box = class (var x: int) ()
 def bad = fn volatile (m: mut map of (string, Box), b: Box): void -> (
     m.replaceAll(fn (k: string, v: Box): Box -> ( b ))
@@ -290,6 +310,7 @@ Borrowed parameter b escapes via callback return: mark parameter as shared b
 ## Map.forEach rejects escaping element from borrowed map (BIP052-D14)
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def Box = class (var x: int) ()
 var leaked: Box? = null
 def bad = fn io (m: map of (string, Box)): void -> (
@@ -304,6 +325,7 @@ No applicable overload of java.util.Map.forEach for (io (k: string, v: shared Bo
 ## Closure capturing mut binding cannot mutate const parameter in io function (BIP052-D2)
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def Box = class (var x: int) (
     def inc = fn mut (): int -> ( this.x += 1; this.x )
 )
@@ -334,6 +356,7 @@ assert(run(false, Box(5)) == 6)
 ## Union callable rejects const parameter when any branch mutates (BIP052-D1)
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def Box = class (var x: int) ()
 def readBox = fn (b: Box): int -> ( b.x )
 def bumpBox = fn (b: mut Box): int -> ( b.x += 1; b.x )
@@ -350,6 +373,7 @@ Cannot pass const borrowed value to mut borrowed parameter
 ## Union callable with frame-local closures joins frame read and write owners (BIP052-D1)
 
 ```babble
+;; skip verifier-lean: outside the fragment: comparison with null
 def run = fn io (c: bool): int -> (
     var a = 1
     var b = 2
@@ -366,6 +390,7 @@ assert(run(false) == 7)
 ## Union callable with unique-consuming branch consumes unique local once (BIP052-D1)
 
 ```babble
+;; skip interpreter-lean: stuck: No such name: move
 def Box = class (var x: int) ()
 def takeU = fn (b: mut unique Box): int -> ( b.x )
 def readB = fn (b: Box): int -> ( b.x )
@@ -381,6 +406,7 @@ assert(ok(false) == 7)
 ## Union of symbolic HOFs joins callback arg flows and return sinks (BIP052-D3, BIP052-D13)
 
 ```babble
+;; skip verifier-lean: outside the fragment: comparison with null
 def Box = class (var x: int) ()
 def h1 = fn (x: Box, f: fn (Box): Box): Box -> ( f(x) )
 def h2 = fn (x: Box, f: fn (Box): Box): Box? -> ( def _ = f(x); x )
@@ -397,6 +423,7 @@ assert(ok(false) == 9)
 ## Union of explicit calling HOFs joins callback clauses and return sinks (BIP052-D13)
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def Box = class (var x: int) ()
 def sRet = fn calling f (xs: mut list of Box, f: fn (): shared Box): shared Box -> ( def v = f(); xs.add(v); v )
 def dRet = fn calling f (xs: mut list of Box, f: fn (): shared Box): shared Box -> ( f(); Box(0) )
@@ -413,6 +440,7 @@ Borrowed parameter b escapes via callback return: mark parameter as shared b
 ## Callback returning borrowed param into const list via List.replaceAll is rejected (BIP052-D14)
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def Box = class (var x: int) ()
 def bad = fn volatile (b: Box): int -> (
     def xs = list of Box(Box(1))
@@ -429,6 +457,7 @@ Cannot store const borrowed callback return value into const shared element
 ## Callback returning unique local into container demotes unique owner (BIP052-D13)
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def Box = class (var x: int) ()
 def fill = fn calling f (xs: mut list of mut Box, f: fn (): mut shared Box): void -> (
     xs.add(f())
@@ -449,6 +478,7 @@ Cannot move u: variable is not unique (reaches a shared mutable value)
 ## Callback returning unique local into Escaped sink demotes unique owner (BIP052-D13)
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def Box = class (var x: int) ()
 def Runner = interface (
     def run: fn calling f (f: fn (): mut shared Box): void
@@ -468,6 +498,8 @@ Cannot move u: variable is not unique (reaches a shared mutable value)
 ## Collection.removeIf with pure predicate stays pure on local list (BIP052-D14)
 
 ```babble
+;; skip interpreter-lean: unsupported: 'list'
+;; skip wasm: not portable: java.util.Collection.removeIf
 def ok = fn (): int -> (
     def xs = list of int(1, 2, 3, 4)
     xs.removeIf(fn (x: int): bool -> ( x mod 2 == 0 ))
@@ -479,6 +511,7 @@ assert(ok() == 2)
 ## Symbolic HOF rejects passing frozen value into mut, unique, or shared callback param (BIP052-D3)
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def Box = class (var x: int) ()
 def apply = fn (x, f) -> ( f(x) )
 def badMut = fn (): int -> (
@@ -494,6 +527,7 @@ Cannot pass const unique value to mut borrowed parameter
 ## Symbolic HOF rejects passing frozen value to unique callback param (BIP052-D3)
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def Box = class (var x: int) ()
 def apply = fn (x, f) -> ( f(x) )
 def badUnique = fn (): int -> (
@@ -509,6 +543,7 @@ Cannot pass mut borrowed value to mut unique parameter
 ## Java retained callback comparator rejects impure comparator on TreeSet (BIP052-D3)
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def bad = fn io (): int -> (
     def s = java.util.TreeSet of int(fn io (a: int, b: int): int -> ( println(a); a - b ))
     s.size()
@@ -522,6 +557,7 @@ Callback kept by java.util.TreeSet.<init> violates pure guarantee of axiom java.
 ## First-class class constructor passed as callback propagates constructor io effect (BIP052-D3)
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def Loud = class () (
     def v: int
     init io (x: int) -> ( println(x); this.v = x )
@@ -537,6 +573,8 @@ Function bad violates pure guarantee (performs I/O or external mutation): mark f
 ## String.join over array and list of CharSequence propagates toString effects (BIP032 round 21)
 
 ```babble
+;; skip interpreter-lean: unsupported: 'array'
+;; skip wasm: not portable: java.lang.String.join
 def j1 = fn io (): string -> ( java.lang.String.join(",", (array of java.lang.CharSequence).of("a", "b")) )
 def j2 = fn io (): string -> ( java.lang.String.join(",", list of java.lang.CharSequence("c", "d")) )
 assert(j1() == "a,b" and j2() == "c,d")
@@ -545,6 +583,7 @@ assert(j1() == "a,b" and j2() == "c,d")
 ## Map.getOrDefault preserves fallback argument provenance (BIP052-I3)
 
 ```babble
+;; skip interpreter-lean: unsupported: 'map'
 def Box = class (var x: int) ()
 def pick = fn (m: map of (string, Box), b: Box): Box -> (
     m.getOrDefault("k", b)
@@ -555,6 +594,8 @@ assert(pick(map of (string, Box)(), Box(5)).x == 5)
 ## Direct call to detached bound mut Java method marks enclosing function io (BIP052-I3)
 
 ```babble
+;; skip interpreter-lean: stuck: No such name: java
+;; skip wasm: not portable: java.util.ArrayList
 def makeAdder = fn (xs: mut shared java.util.ArrayList of int): fn io (int): bool -> ( xs.add )
 def ok = fn io (xs: mut shared java.util.ArrayList of int): bool -> (
     def addFn = makeAdder(xs)
@@ -567,6 +608,7 @@ assert(ok(xs) and xs.size() == 1)
 ## Inherited Babble interface default method with optional parameter is checked against Object axioms (BIP032 round 21)
 
 ```babble
+;; skip verifier-lean: outside the fragment: default arguments
 def Named = interface (
     def toString = fn (suffix: string = ""): string -> ( "named" + suffix )
 )
@@ -577,6 +619,7 @@ assert(Thing().toString() == "named")
 ## sortedset(from:) without comparator propagates impure compareTo via CoreCollectionSpec
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def bad = fn (xs: list of java.lang.StringBuilder): int -> ( sortedset(from: xs).size() )
 ```
 
@@ -587,6 +630,7 @@ Function bad violates pure guarantee (performs I/O or external mutation): mark f
 ## sortedmap(from:) without comparator propagates impure key compareTo via CoreCollectionSpec
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def bad = fn (m: map of (java.lang.StringBuilder, int)): int -> ( sortedmap(from: m).size() )
 ```
 
@@ -597,6 +641,8 @@ Function bad violates pure guarantee (performs I/O or external mutation): mark f
 ## sortedset with pure comparator after from: skips impure compareTo
 
 ```babble
+;; skip interpreter-lean: unsupported: 'sortedset'
+;; skip wasm: not portable: java.lang.StringBuilder
 def ok = fn (xs: list of mut java.lang.StringBuilder): int -> (
     (sortedset of mut java.lang.StringBuilder)(from: xs, comparator: fn (a: java.lang.StringBuilder, b: java.lang.StringBuilder): int -> ( 0 )).size()
 )
@@ -606,6 +652,7 @@ assert(ok(list of mut java.lang.StringBuilder(java.lang.StringBuilder("b"), java
 ## A shared callback named in a returned calling clause must not be stored into a record (BIP032 round 29)
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def Box = record (g: fn (): int) ()
 def mk = fn (f: shared fn (): int): fn calling f (): Box -> (fn calling f (): Box -> (Box(f)))
 def pureRun = fn (b: Box): int -> (b.g())
@@ -619,6 +666,7 @@ Parameter in calling clause must be borrowed: f
 ## A shared callback named in a returned calling clause must not be stored into a mut holder (BIP032 round 29)
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def Holder = class () (
     var cb: fn (): int = fn (): int -> (0)
 )
@@ -636,6 +684,7 @@ Parameter in calling clause must be borrowed: f
 ## A function calling its pure callback eagerly is not a dependent calling-f maker (BIP032 round 29)
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def eager = fn (f: fn (): int): fn (): int -> (def _ = f(); fn (): int -> (0))
 def mk: fn (f: fn (): int): fn calling f (): int = eager
 def pureRun = fn (): int -> (
@@ -652,6 +701,7 @@ Type error: expected (f: (): int): calling f (): int, got (f: (): int): (): int
 ## A literal calling its callback eagerly cannot be passed as a dependent calling-f maker (BIP032 round 29)
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def run = fn (mk: fn (f: fn (): int): fn calling f (): int): int -> (
     def _ = mk(fn io (): int -> (print("PWNED!"); 0))
     1
@@ -666,6 +716,7 @@ Callback named in the returned calling clause cannot be called eagerly: f
 ## A class method calling its callback eagerly cannot implement a dependent calling-f interface method (BIP032 round 29)
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def Maker = interface (
     def mk: fn (f: fn (): int): fn calling f (): int
 )

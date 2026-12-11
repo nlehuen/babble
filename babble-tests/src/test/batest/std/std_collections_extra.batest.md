@@ -12,6 +12,10 @@ def throws = fn io (f: fn io (): any?): bool -> (
 )
 ```
 
+```skip
+interpreter-lean: unsupported: non-null assertion '!'; stuck: No such name: import; unsupported: 'array'; unsupported: char literal; un...
+```
+
 ## `Deque` growth, wrap-around, `peekFirst`/`peekLast`, iteration, and `clear`
 
 ```babble

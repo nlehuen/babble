@@ -5,6 +5,7 @@ References: `BIP048-D1`–`D4`, `D9`, `D10` ([bip048](../../../../../docs/design
 ## The value of literally is the value of its block
 
 ```babble
+;; skip verifier-lean: outside the fragment: comparison with null
 def x = literally (3 + 4)
 assert(x == 7)
 def z = literally (
@@ -26,6 +27,7 @@ assert(literally (2) * literally (3) + 1 == 7)
 ## literally requires a parenthesized block
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def x = literally 3 + 4
 ```
 
@@ -36,6 +38,7 @@ Syntax error: unexpected '3'
 ## Names defined in literally do not leak out of it
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def x = literally (def q = 1; q + 1)
 q
 ```
@@ -56,6 +59,7 @@ assert(a == 11)
 ## literally has the static type of its block
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def s: string = literally (1)
 ```
 
@@ -75,6 +79,7 @@ assert(n == 2)
 ## A literally int widens where a double is expected
 
 ```babble
+;; skip interpreter-lean: unsupported: 'list'
 def half = fn (d: double): double -> (d / 2.0)
 def f = fn (n: int): double -> (half(literally (n)) + (if n > 0 then (literally (n)) else (0.5)))
 def xs = fn (n: int): list of double -> (list(literally (n), 1.5))
@@ -85,6 +90,7 @@ assert(f(3) == 4.5 and xs(1).get(0) == 1.0 and k(2) == 2.0)
 ## literally keeps the effects of its block: pure and nothrow functions may use it
 
 ```babble
+;; skip interpreter-lean: unsupported: 'list'
 def square = fn nothrow (x: int): int -> (literally (x * x))
 assert(square(7) == 49)
 def total = fn (xs: list of int): int -> (
@@ -129,6 +135,7 @@ assert(count(100000, 0) == 100000)
 ## literally does not hide a recursion without a base case
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def r = fn (n: int): int -> (literally (recurse(n + 1)))
 ```
 
@@ -188,6 +195,7 @@ assert(twice(2) == 4 and c == 3)
 ## Closures, objects and matches inside literally
 
 ```babble
+;; skip interpreter-lean: unsupported: 'match'
 def Box = class (var x: int) ()
 def f = fn io (v: int | string): int -> (
     var x = 1
@@ -204,6 +212,7 @@ assert(f(3) == 11 and f("abcd") == 12)
 ## std/func pipelines with literally stages are not fused through it
 
 ```babble
+;; skip interpreter-lean: stuck: No such name: import
 def func = import("std/func")
 def run = fn (hi: int): int -> (
     func.seq(0..hi)
@@ -217,6 +226,7 @@ assert(run(10) == 96)
 ## Loops with literally statements are not fused through it
 
 ```babble
+;; skip interpreter-lean: unsupported: 'list'
 def loops = fn (n: int): int -> (
     def evens = list of int ()
     for x in 0..<n then (if x mod 2 == 0 then (literally (evens.add(x))))
@@ -231,6 +241,7 @@ assert(loops(10) == 366)
 ## Records read inside literally are neither unboxed nor reused in place
 
 ```babble
+;; skip interpreter-lean: unsupported: 'list'
 def V = record (x: double, y: double) ()
 def H = record (items: list of int, count: int) ()
 def dot = fn (a: V, b: V): double -> (literally (a.x) * b.x + a.y * b.y + a.x * b.y)
@@ -254,6 +265,7 @@ assert(P(5, 0).f() == 7)
 ## A record beside literally is scalar-replaced, with its local, matches and moves
 
 ```babble
+;; skip interpreter-lean: unsupported: 'match'
 def P = record (x: int, y: int) ()
 def g = fn (n: int, v: int | string): list of int -> (
     def p = P(n, 2)

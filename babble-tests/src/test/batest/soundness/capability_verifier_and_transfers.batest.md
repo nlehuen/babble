@@ -7,6 +7,10 @@ References: BIP053, BIP032, org.babblelang.analysis.CapabilityVerifier
 def Box = class (var v: int) ()
 ```
 
+```skip
+interpreter-lean: expects a front-end error; unsupported: 'list'; stuck: No such name: freeze; unsupported: 'type'; unsupported: 'overl...
+```
+
 ## Frame-local closure rejects storing borrowed into shared outer var
 
 ```babble

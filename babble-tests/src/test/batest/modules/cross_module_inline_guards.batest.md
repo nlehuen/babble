@@ -53,6 +53,10 @@ export def fMatchRec = fn (o: a.Other): int -> (
 )
 ```
 
+```skip
+interpreter-lean: virtual modules
+```
+
 ## Importing and calling cross-module functions with self-contained bailouts
 
 ```babble

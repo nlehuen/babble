@@ -21,6 +21,7 @@ assert(total == 20)
 ## Case 2
 
 ```babble
+;; skip interpreter-lean: stuck: No such name: classof
 var x = 0
 def r = while x > 0 then (
     x -= 1
@@ -44,6 +45,7 @@ assert(r == 30)
 ## Truthy condition of type any stops when value becomes 0
 
 ```babble
+;; skip verifier-lean: Featherweight stuck on a condition that is not a boolean
 def asAny = fn (v: int): any -> ( v )
 var n = 3
 var sum = 0

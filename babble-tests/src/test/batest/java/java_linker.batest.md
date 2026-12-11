@@ -3,9 +3,14 @@
 References: BIP001 (compiler & Bootstrap), BIP011 (core types)
 Targets: Bootstrap, JavaLinker, JavaClass, Overloads
 
+```skip
+interpreter-lean: stuck: No such name: java; expects a front-end error; unsupported: float literal; unsupported: 'type'; unsupported: c...
+```
+
 ## Case 1
 
 ```babble
+;; skip wasm: not portable: java.*
 def absFn = java.lang.Math.abs
 def parseFn = java.lang.Integer.parseInt
 def eqFn = java.util.Objects.equals
@@ -19,6 +24,7 @@ assert(not eqFn("a", null))
 ## Case 2
 
 ```babble
+;; skip wasm: not portable: java.lang.StringBuilder
 def sb = java.lang.StringBuilder("hi")
 def app = sb.append
 app("!")
@@ -35,6 +41,7 @@ assert(xs.size() == 1)
 ## Case 3
 
 ```babble
+;; skip wasm: not portable: java.*
 def intVal = java.lang.Integer.valueOf
 def dblVal = java.lang.Double.valueOf
 def boolVal = java.lang.Boolean.valueOf
@@ -46,6 +53,7 @@ assert(boolVal(true))
 ## Case 4
 
 ```babble
+;; skip wasm: not portable: java.lang.StringBuilder
 def sb: mut shared java.lang.StringBuilder? = java.lang.StringBuilder("ab")
 def noneSb: java.lang.StringBuilder? = null
 def raw: (java.util.List of int)? = java.util.List.of(10, 20)
@@ -59,6 +67,7 @@ assert(noneRaw?.size() == null)
 ## Case 5
 
 ```babble
+;; skip wasm: not portable: java.util.ArrayList
 def Box = class (def n: int) ()
 def xs: mut java.util.List of any = java.util.ArrayList()
 def add = xs.add
@@ -69,6 +78,7 @@ assert(xs.size() == 1)
 ## Megamorphic JavaLinker select & call across 6 distinct List implementations
 
 ```babble
+;; skip wasm: not portable: java.util.ArrayList
 def L = type java.util.List of int
 def cols: list of (mut shared L) = list(
     (java.util.ArrayList of int)(), (java.util.LinkedList of int)(),
@@ -85,6 +95,7 @@ assert(sum == 6)
 ## Error: java.lang.NumberFormatException: For input string: "bad"
 
 ```babble
+;; skip wasm: not portable: java.*
 def parseFn = java.lang.Integer.parseInt
 parseFn("bad")
 ```
@@ -108,6 +119,7 @@ No applicable overload of java.lang.StringBuilder.append for ()
 ## Case 9
 
 ```babble
+;; skip wasm: not portable: java.lang.Thread.getStackTrace
 def frames = java.lang.Thread.currentThread().getStackTrace()
 assert(frames.size() > 0)
 assert(java.lang.Byte.parseByte("7") == 7)
@@ -120,6 +132,7 @@ assert(java.lang.Float.parseFloat("2.5") == 2.5f)
 ## Case 10
 
 ```babble
+;; skip wasm: not portable: java.util.ArrayList
 def arr: mut java.util.List of int = java.util.ArrayList()
 arr.add(1)
 arr.clear()
@@ -132,6 +145,7 @@ assert(java.lang.Boolean.valueOf(true))
 ## Error: Type error: expected int, got null
 
 ```babble
+;; skip wasm: not portable: java.lang.Integer.getInteger
 def x: int = java.lang.Integer.getInteger("babble.nonexistent.prop")!
 ```
 
@@ -142,6 +156,7 @@ Type error: expected int, got null
 ## Case 12
 
 ```babble
+;; skip wasm: not portable: java.awt.geom.Point2D$Double
 def p2d = java.awt.geom.Point2D.Double(1.0, 2.0)
 p2d.x = 3
 p2d.x += 1.5
@@ -157,6 +172,7 @@ assert(p2f.x == 5.0f)
 ## Case 13
 
 ```babble
+;; skip wasm: not portable: java.awt.Event
 def ev = java.awt.Event("src", java.lang.Long.parseLong("10"), 1, 2, 3, 4, 5, "init")
 ev.when = java.lang.Long.parseLong("200")
 ev.arg = "updated"
@@ -174,6 +190,7 @@ assert(st.sval == "custom" and st.nval == 10.0)
 ## Case 14
 
 ```babble
+;; skip wasm: not portable: java.io.StringWriter
 def sw = java.io.StringWriter()
 print("hello", " world", to: sw)
 assert(sw.toString() == "hello world")
@@ -186,6 +203,7 @@ assert(sw2.getBuffer().length() > 5)
 ## Case 15
 
 ```babble
+;; skip wasm: not portable: java.util.HashSet
 def C = class (def x: int) (
     def m = fn (): int -> ( this.x )
 )
@@ -203,6 +221,7 @@ assert(classof(java.lang.StringBuilder()) == java.lang.StringBuilder)
 ## Case 16
 
 ```babble
+;; skip wasm: not portable: java.awt.geom.Point2D$Float
 def pf = java.awt.geom.Point2D.Float(3, 4)
 pf.x = java.lang.Float.parseFloat("5")
 def ev = java.awt.Event("s", java.lang.Long.numberOfLeadingZeros(8), 1, 2, 3, 4, 5, "a")

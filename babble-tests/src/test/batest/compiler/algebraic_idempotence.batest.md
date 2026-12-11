@@ -16,6 +16,10 @@ var tick = 0
 def bump = fn io (): int -> (tick += 1; tick)
 ```
 
+```skip
+interpreter-lean: stuck: No such name: java; unsupported: char literal; unsupported: 'int'
+```
+
 ## Idempotent Babble (inlined and non-inlined) and Math.abs calls
 
 ```babble
@@ -61,6 +65,7 @@ fn checkIntIdem (x:int, ec:int, ea:int) -> bool {pure unique}
 ## Idempotent Math.floor preserving NaN and IEEE-754 -0.0 (checked by raw bits since +0.0 == -0.0)
 
 ```babble
+;; skip wasm: not portable: java.lang.Double.NaN
 def checkFloor = fn (d: double) -> (
     def fl = java.lang.Math.floor(java.lang.Math.floor(d))
     assert(if java.lang.Double.isNaN(d) then (java.lang.Double.isNaN(fl))
@@ -94,6 +99,7 @@ fn checkFloor (d:double) -> bool {pure unique}
 ## Idempotent String.trim and Character.toLowerCase calls
 
 ```babble
+;; skip wasm: not portable: java.*
 axiom java.lang.Character.toLowerCase: fn pure nothrow idempotent
 def checkStrIdem = fn (s: string, ch: char, es: string, ech: char) -> (
     assert(s.trim().trim() == es)

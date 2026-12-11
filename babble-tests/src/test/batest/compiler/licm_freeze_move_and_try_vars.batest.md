@@ -12,6 +12,8 @@ def bigSink = fn nothrow (x: double): double -> (try (x) finally ())
 ## HirLicmPass: DirectThisMethodCall on mutable/frozen class and non-pure-static Math.sin
 
 ```babble
+;; skip interpreter-lean: unsupported: 'double'
+;; skip wasm: not portable: java.*
 def PC = class (def x: int) (def pm = fn nothrow (k: int): int -> (try (k + 2) finally ()))
 def run = fn (n: int, mc: PC, fmc: shared PC): double -> (
     def mCls = java.lang.Math; var a = 0.0; var i = 0
@@ -67,6 +69,7 @@ fn run (n:int, mc:obj, fmc:obj) -> double {nothrow unique}
 ## HirLicmPass: InterfaceCall on mutable, frozen, and record receivers
 
 ```babble
+;; skip interpreter-lean: stuck: No such name: freeze
 def PI = interface (def m = fn nothrow (k: int): int -> (try (k + 1) finally ()))
 def PC = class () implements PI ()
 def PR = record (x: int) implements PI ()
@@ -116,6 +119,7 @@ fn run (n:int, vi:obj, fvi:obj, pr:obj) -> int {nothrow unique}
 ## HirLicmPass and HirPurity: Move, Freeze, and widened transparent Block inside while
 
 ```babble
+;; skip interpreter-lean: unsupported: 'list'
 def bm = fn (s: list of int): int -> (return s.size(); 0)
 def bf = fn nothrow (s: shared array of int): int -> (return s.size(); 0)
 def run = fn (n: int, x: int): double -> (
@@ -196,6 +200,7 @@ fn run (n:int, x:int) -> double {pure unique}
 ## HirLicmPass and HirPurity: unchecked As (x as any?) hoisted out of while
 
 ```babble
+;; skip interpreter-lean: unsupported: 'as'
 def bigAny = fn nothrow (v: any?): int -> (if same(v, null) then (return 0); 1)
 def run = fn (n: int, x: int): int -> (
   var a = 0; var i = 0
@@ -251,6 +256,8 @@ fn run (n:int, x:int) -> int {nothrow unique}
 ## HirPurity.collectModifiedVars: try with named/unnamed catch and finally defs inside while
 
 ```babble
+;; skip verifier-lean: outside the fragment: the name java as a value
+;; skip compiler-wasm-o0, compiler-wasm-o1: not portable: java.lang.ArithmeticException
 def run = fn (n: int): int -> (
   var s = 0; var i = 0
   while i < n then (

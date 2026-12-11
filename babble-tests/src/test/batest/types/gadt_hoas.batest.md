@@ -64,6 +64,10 @@ export def Fix of (A, B) = record (f: h.Lam of h.Fn of (h.Fn of (A, B), h.Fn of 
 )
 ```
 
+```skip
+interpreter-lean: virtual modules
+```
+
 ## Lift and Pair evaluation
 
 ```babble

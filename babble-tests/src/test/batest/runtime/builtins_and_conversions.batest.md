@@ -32,6 +32,7 @@ def asAny = fn (v: any): any -> ( v )
 ## Case 1
 
 ```babble
+;; skip interpreter-lean: virtual modules
 def t1 = import("dir/sub/leaf.ba")
 def t2 = import("/dir/top.ba")
 def t3 = import("./dir/top.ba")
@@ -43,6 +44,7 @@ assert(t3.val == 42)
 ## Error: Cannot import ../../missing.ba: no such module
 
 ```babble
+;; skip interpreter-lean: virtual modules
 import("../../missing.ba")
 ```
 
@@ -53,12 +55,16 @@ Cannot import ../../missing.ba: no such module
 ## Case 3
 
 ```babble
+;; skip interpreter-lean: virtual modules
+;; skip wasm: not portable: Java package import: java.lang
 assert(string(import("java.lang")) == "package java.lang")
 ```
 
 ## Case 4
 
 ```babble
+;; skip interpreter-lean: stuck: No such name: java
+;; skip wasm: not portable: java.lang.StringBuilder
 def out = java.lang.StringBuilder()
 print("ok", to: out)
 assert(out.toString() == "ok")
@@ -67,6 +73,7 @@ assert(out.toString() == "ok")
 ## Positional parameters in pr feed print's values... rest parameter; static binding resolves to: to pr's 2nd...
 
 ```babble
+;; skip interpreter-lean: unsupported: named arguments to print
 def pr: fn io (s: string, to: any?): null = print
 pr("hi", to: 123)
 ```
@@ -104,6 +111,8 @@ boom
 ## Case 9
 
 ```babble
+;; skip interpreter-lean: unsupported: 'is'
+;; skip wasm: not portable: java.lang.Object
 assert(not same(1, java.lang.Object()))
 assert(same("a", "a"))
 assert(same(1.0, 1))
@@ -115,6 +124,8 @@ assert(not (dyn(null) is any))
 ## Case 10
 
 ```babble
+;; skip interpreter-lean: stuck: No such name: classof
+;; skip wasm: not portable: java.lang.StringBuilder
 def obj = object ( def k = 7 )
 def Box = class (def x: int) ()
 assert(classof(obj) != null)
@@ -129,6 +140,7 @@ assert(classof(java.lang.Object()) == java.lang.Object)
 ## Error: classof: a class has no class
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def C = class () ()
 classof(C)
 ```
@@ -140,6 +152,7 @@ classof: a class has no class
 ## Case 12
 
 ```babble
+;; skip interpreter-lean: unsupported: 'int'
 assert(int(3.9) == 3)
 assert(int(asAny(3.5)) == 3)
 assert(double(asAny(3)) == 3.0)
@@ -149,6 +162,7 @@ assert(double(asAny("2.5")) == 2.5)
 ## Error: Not a number: asAny(true)
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 double(asAny(true))
 ```
 
@@ -159,6 +173,7 @@ Not a number: asAny(true)
 ## Error: Not an int: "nope"
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 int(asAny("nope"))
 ```
 
@@ -169,6 +184,7 @@ Not an int: "nope"
 ## Error: Not a double: "nope"
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 double(asAny("nope"))
 ```
 
@@ -179,6 +195,7 @@ Not a double: "nope"
 ## Error: Out of the int range: 1.0*1000000000*1000000000*100 = 1.0E20
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 int(1.0 * 1000000000 * 1000000000 * 100)
 ```
 
@@ -189,6 +206,7 @@ Out of the int range: 1.0*1000000000*1000000000*100 = 1.0E20
 ## Error: Out of the int range: d = 1.0E21
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def d = 1000000000000.0 * 1000000000.0
 int(d)
 ```
@@ -200,6 +218,7 @@ Out of the int range: d = 1.0E21
 ## Error: Out of the int range: d = -1.0E21
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def d = -1000000000000.0 * 1000000000.0
 int(d)
 ```
@@ -211,6 +230,7 @@ Out of the int range: d = -1.0E21
 ## Error: Out of the int range: 0.0/0.0 = NaN
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 int(0.0 / 0.0)
 ```
 
@@ -221,6 +241,8 @@ Out of the int range: 0.0/0.0 = NaN
 ## JavaTypes.checkBoxed null return rejected by non-null assertion !
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
+;; skip wasm: not portable: java.lang.Integer.getInteger
 java.lang.Integer.getInteger("babble.nonexistent.prop.xyz")!
 ```
 
@@ -231,6 +253,7 @@ Type error: expected int, got null
 ## Error: Type error: expected any, got null
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 dyn(null) as any
 ```
 
@@ -241,6 +264,7 @@ Type error: expected any, got null
 ## Error: Type error: expected string, got class C
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def C = class () ()
 dyn(C) as string
 ```
@@ -252,6 +276,7 @@ Type error: expected string, got class C
 ## Error: Type error: expected string, got function
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def func = fn (): int -> ( 1 )
 dyn(func) as string
 ```
@@ -263,6 +288,7 @@ Type error: expected string, got function
 ## Error: Type error: expected string, got double
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 dyn(1.5) as string
 ```
 
@@ -273,6 +299,7 @@ Type error: expected string, got double
 ## Error: Type error: expected string, got bool
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 dyn(true) as string
 ```
 
@@ -283,6 +310,7 @@ Type error: expected string, got bool
 ## Error: Type error: expected C, got string
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def C = class () ()
 dyn("notC") as C
 ```
@@ -294,6 +322,8 @@ Type error: expected C, got string
 ## Error: Type error: expected java.lang.Runnable, got C
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
+;; skip wasm: not portable: java.lang.Runnable
 def C = class () ()
 dyn(C()) as java.lang.Runnable
 ```
@@ -305,6 +335,8 @@ Type error: expected java.lang.Runnable, got C
 ## Error: Type error: expected java.lang.Runnable, got object
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
+;; skip wasm: not portable: java.lang.Runnable
 def o = object ( def x = 1 )
 dyn(o) as java.lang.Runnable
 ```
@@ -316,6 +348,7 @@ Type error: expected java.lang.Runnable, got object
 ## Nominal type collision across distinct modules reports module-qualified names
 
 ```babble
+;; skip interpreter-lean: virtual modules
 def ma = import("mod_box_a.ba")
 def mb = import("mod_box_b.ba")
 dyn(ma.Dup(1)) as mb.Dup
@@ -328,6 +361,7 @@ Type error: expected Dup, got Dup (expected mod_box_b.ba#Dup, got mod_box_a.ba#D
 ## ConvertFunction happy paths via union parameter (prevents -O1 folding)
 
 ```babble
+;; skip interpreter-lean: unsupported: type byte
 def num = fn (v: byte | short | int | long): byte | short | int | long -> ( v )
 assert(char(num(byte(65))) == char("A") and char(num(short(66))) == char("B"))
 assert(char(num(67)) == char("C") and char(num(long(68))) == char("D"))
@@ -338,6 +372,7 @@ assert(not bool(if dyn(true) != null then ( "false" ) else ( "true" )))
 ## Error: Out of the byte range: "200"
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def s: string = "200"
 byte(s)
 ```
@@ -349,6 +384,7 @@ Out of the byte range: "200"
 ## Error: Not a byte: "nope"
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def s: string = "nope"
 byte(s)
 ```
@@ -360,6 +396,7 @@ Not a byte: "nope"
 ## Error: Out of the byte range: n = 200
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def n: int = 200
 byte(n)
 ```
@@ -371,6 +408,7 @@ Out of the byte range: n = 200
 ## Error: Out of the byte range: d = 200.0
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def d: double = 200.0
 byte(d)
 ```
@@ -382,6 +420,7 @@ Out of the byte range: d = 200.0
 ## Error: Out of the byte range: c = È
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def c: char = char(200)
 byte(c)
 ```
@@ -393,6 +432,7 @@ Out of the byte range: c = È
 ## Error: Out of the short range: "40000"
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def s: string = "40000"
 short(s)
 ```
@@ -404,6 +444,7 @@ Out of the short range: "40000"
 ## Error: Not a short: "nope"
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def s: string = "nope"
 short(s)
 ```
@@ -415,6 +456,7 @@ Not a short: "nope"
 ## Error: Out of the short range: n = 40000
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def n: int = 40000
 short(n)
 ```
@@ -426,6 +468,7 @@ Out of the short range: n = 40000
 ## Error: Out of the short range: d = 40000.0
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def d: double = 40000.0
 short(d)
 ```
@@ -437,6 +480,7 @@ Out of the short range: d = 40000.0
 ## Error: Out of the long range: "99999999999999999999"
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def s: string = "99999999999999999999"
 long(s)
 ```
@@ -448,6 +492,7 @@ Out of the long range: "99999999999999999999"
 ## Error: Not a long: "nope"
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def s: string = "nope"
 long(s)
 ```
@@ -459,6 +504,7 @@ Not a long: "nope"
 ## Error: Out of the long range: d = Infinity
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def d: double = 1.0 / 0.0
 long(d)
 ```
@@ -470,6 +516,7 @@ Out of the long range: d = Infinity
 ## Error: Not a float: "nope"
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def s: string = "nope"
 float(s)
 ```
@@ -481,6 +528,7 @@ Not a float: "nope"
 ## Error: Not a boolean: "maybe"
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def s: string = "maybe"
 bool(s)
 ```
@@ -492,6 +540,7 @@ Not a boolean: "maybe"
 ## Error: Expected single-character string: "ab"
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def s: string = "ab"
 char(s)
 ```
@@ -503,6 +552,7 @@ Expected single-character string: "ab"
 ## Error: Out of the char range: n = -1
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def n: int = -1
 char(n)
 ```
@@ -514,6 +564,7 @@ Out of the char range: n = -1
 ## Error: Out of the int range: n = 3000000000
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def n: long = long("3000000000")
 int(n)
 ```
@@ -525,6 +576,7 @@ Out of the int range: n = 3000000000
 ## Error: Type error: expected string, got array of (array of int)
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 dyn((array of (array of int)).of((array of int).of(1))) as string
 ```
 
@@ -535,6 +587,8 @@ Type error: expected string, got array of (array of int)
 ## Error: Type error: expected string, got array of java.awt.Point
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
+;; skip wasm: not portable: array of java.awt.Point
 dyn((array of java.awt.Point).of(java.awt.Point(1, 2))) as string
 ```
 

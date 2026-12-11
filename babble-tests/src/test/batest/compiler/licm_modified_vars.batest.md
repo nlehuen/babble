@@ -12,6 +12,8 @@ def bigSink = fn nothrow (x: double): double -> (try (x) finally ())
 ## HirPurity.collectModifiedVars: array.set, field/Java writes, and nested for loop
 
 ```babble
+;; skip interpreter-lean: unsupported: 'array'
+;; skip wasm: not portable: java.awt.Point
 def Sub = class (var f: int) ()
 def run = fn io (): int -> (
   var a = 0; def s = Sub(4); def pt = java.awt.Point(2, 3); var i = 0
@@ -117,6 +119,7 @@ fn S.s (x:int) -> int {nothrow unique}
 ## HirPurity.collectModifiedVars: is, as, and safe-nav (?.) inside while
 
 ```babble
+;; skip interpreter-lean: unsupported: 'as'
 def S = class (var f: int) (def m = fn (x: int): int -> (this.f + x))
 def run = fn (s: S, o: S?, d: any): int -> (
   var a = 0; var i = 0
@@ -172,6 +175,7 @@ fn run (s:obj, o:obj, d:obj) -> int {pure unique}
 ## HirPurity.collectModifiedVars: top-level/this writes, !, generic TypeApply
 
 ```babble
+;; skip interpreter-lean: unsupported: non-null assertion '!'
 var topM = 0; topM = 1
 def bigId of T = fn nothrow (x: T): T -> (def f = fn (): int -> (0); discard(f); x)
 def MC = class (var mf: int) (
@@ -232,6 +236,8 @@ fn MC.run (n:int) -> int {io mut}
 ## HirPurity.collectModifiedVars: nested fn, class, interface, StringBuilder, list, and is check inside while
 
 ```babble
+;; skip interpreter-lean: unsupported: 'list'
+;; skip wasm: not portable: java.lang.StringBuilder
 def run = fn io (): int -> (
   var i = 0; var s = 0
   while i < 2 then (

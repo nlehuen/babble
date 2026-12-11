@@ -12,6 +12,7 @@ def id of T = fn (x: T): T -> ( x )
 ## BIP007-D7: narrowing frozen any via `is MyRecord` must not lose frozen
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def a: shared any = Box(5)
 def b: mut Box? = if a is Box then ( a ) else ( null )
 ```
@@ -23,6 +24,7 @@ Cannot transfer const shared to mut borrowed (local b)
 ## BIP007-D7: narrowing frozen any via `is MyRecord` preserves frozen
 
 ```babble
+;; skip interpreter-lean: unsupported: 'is'
 def a: shared any = Box(5)
 def c: shared Box? = if a is Box then ( a ) else ( null )
 assert(c != null and c.n == 5)
@@ -31,6 +33,7 @@ assert(c != null and c.n == 5)
 ## Unique local builder mutated inside a pure function and frozen for read-only sharing
 
 ```babble
+;; skip interpreter-lean: stuck: No such name: freeze
 def Counter = class (var n: int = 0) (
     def inc = fn mut nothrow () -> ( this.n = this.n + 1 )
     def value = fn nothrow (): int -> ( this.n )
@@ -47,6 +50,7 @@ assert(build().value() == 2)
 ## Error: Use of moved variable b
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def f = fn (): int -> (
     def b = Box(1)
     def c = move(b)
@@ -61,6 +65,7 @@ Use of moved variable b
 ## Error: Unused pure expression
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def f = fn (x: int): int -> (
     x + 1
     x
@@ -97,6 +102,7 @@ assert(smallest(Box(7), Box(3)).n == 3)
 ## BIP016-D10 soundness: returning a unique local through id demotes uniqueness so freeze fails
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def bad = fn (): shared Box -> (
     def u = Box(1)
     def alias = id(u)
@@ -112,6 +118,7 @@ Cannot move u: variable is not unique (reaches a shared mutable value)
 ## Operator method with unique parameter consumes unique local
 
 ```babble
+;; skip interpreter-lean: stuck: No such name: move
 def B = class (var v: int) (
     def plus = fn (o: mut unique B): int -> (this.v + o.v)
 )
@@ -126,6 +133,7 @@ assert(run() == 3)
 ## Operator method with unique parameter rejects non-unique parameter
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def B = class (var v: int) (
     def plus = fn (o: mut unique B): int -> (this.v + o.v)
 )
@@ -139,6 +147,7 @@ Argument for unique parameter of operator method plus must be unique
 ## Operator method with unique parameter rejects borrowed parameter escape
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def B = class (var v: int) (
     def plus = fn (o: mut unique B): int -> (this.v + o.v)
 )
@@ -152,6 +161,7 @@ Borrowed parameter b escapes via operator method plus: mark parameter as shared 
 ## Operator method with unique parameter cannot reuse moved unique param
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def B = class (var v: int) (
     def plus = fn (o: mut unique B): int -> (this.v + o.v)
 )
@@ -168,6 +178,7 @@ Use of moved variable b
 ## Mut operator method storing unique local demotes uniqueness
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def B = class (var v: int) (
     var peer: mut B? = null
     def plus = fn mut (o: mut shared B): int -> (this.peer = o; this.v + o.v)
@@ -187,6 +198,7 @@ Cannot freeze mut shared value: value must be mut unique
 ## Interface and overloaded operator methods
 
 ```babble
+;; skip interpreter-lean: unsupported: 'overload'
 def Addable = interface (def plus: fn (int): int)
 def Num = class (def v: int) implements Addable (
     def plus = overload(
@@ -202,6 +214,7 @@ assert(useIface(n) == 15 and (n + "abc") == 13)
 ## Operator method exclusivity with mut param aliasing receiver
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def B = class (var v: int) (
     def plus = fn (o: mut B): int -> (o.v += this.v; o.v)
 )

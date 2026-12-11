@@ -175,6 +175,7 @@ def makeScaler = fn (scale: double): fn (double): double -> (
 Exhibit [Z9.6](../../../../../docs/design/05-reference/bip045_the-optimization-zoo.md#Z9.6) of BIP045.
 
 ```babble
+;; skip interpreter-lean: unsupported: 'match'
 def Shape = interface (
     def area: fn (): double
 )
@@ -214,6 +215,7 @@ def measure = fn (s: Shape): double -> (s.area())
 The After program of exhibit [Z9.6](../../../../../docs/design/05-reference/bip045_the-optimization-zoo.md#Z9.6), which shows the work left at run time rather than an equivalent program, runs in every mode.
 
 ```babble
+;; skip interpreter-lean: unsupported: 'match'
 def Shape = interface (
     def area: fn (): double
 )
@@ -317,6 +319,7 @@ def sumScaled = fn (a: array of int, d: int): int -> (
 Exhibit [Z9.9](../../../../../docs/design/05-reference/bip045_the-optimization-zoo.md#Z9.9) of BIP045.
 
 ```babble
+;; skip interpreter-lean: unsupported: type byte
 def cloneAndRead32 = fn (src: array of byte): int -> (
     def dst = array of byte (src.size())
     var i = 0
@@ -345,6 +348,7 @@ fn cloneAndRead32 (src:obj) -> int {pure unique}
 The After program of exhibit [Z9.9](../../../../../docs/design/05-reference/bip045_the-optimization-zoo.md#Z9.9), which shows the work left at run time rather than an equivalent program, runs in every mode.
 
 ```babble
+;; skip interpreter-lean: unsupported: type byte
 def cloneAndRead32 = fn (src: array of byte): int -> (
     def dst = array of byte (src.size())
     ;; Loop fuses to `System.arraycopy` / `array.copy`; 4-byte OR tree fuses to `VarHandle` `INT_LE`:

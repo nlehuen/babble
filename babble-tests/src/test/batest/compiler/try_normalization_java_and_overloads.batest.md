@@ -9,6 +9,11 @@ def fail of T = fn io (f: bool, v: T): T -> (if f then (throw exception("e")) el
 def failM of T = fn io (f: bool, v: mut shared T): mut shared T -> (if f then (throw exception("e")) else (v))
 ```
 
+```skip
+interpreter-lean: stuck: No such name: java; unsupported: member length of string; unsupported: 'overload'
+wasm: not portable: java.lang.Integer.parseInt
+```
+
 ## JavaConstructorCall: pure static callee and dynamic callee with try arg
 
 ```babble

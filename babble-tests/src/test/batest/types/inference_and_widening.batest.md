@@ -2,6 +2,10 @@
 
 References: BIP008 (D6 reassignment widening, P7 call-site parameter inference)
 
+```skip
+interpreter-lean: unsupported: 'string'; expects a front-end error; unsupported: 'is'
+```
+
 ## Reassignment to double widens the local across its entire scope (BIP008-D6)
 
 ```babble

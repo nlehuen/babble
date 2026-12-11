@@ -20,6 +20,10 @@ def slowCheck = fn axiom pure nothrow (x: int): bool -> (
 )
 ```
 
+```skip
+interpreter-lean: unsupported: 'list'; unsupported: 'set'
+```
+
 ## Multi-stage producer-consumer list fusion (R1)
 
 ```babble

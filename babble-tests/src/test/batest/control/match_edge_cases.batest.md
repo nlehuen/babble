@@ -9,6 +9,10 @@ def Rect = record (w: int, h: int) ()
 def Pair = record (a: int, b: int) ()
 ```
 
+```skip
+interpreter-lean: unsupported: 'match'; unsupported: char literal; unsupported: float literal; regex expectation; unsupported: 'array';...
+```
+
 ## Membership in byte, short, and long arrays
 
 ```babble

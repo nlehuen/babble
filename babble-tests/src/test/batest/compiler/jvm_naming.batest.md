@@ -73,6 +73,7 @@ export def nothing = object implements Shape (
 ## A module is a package, a holder class, and a nest
 
 ```babble
+;; skip interpreter-lean: virtual modules
 def geo = import("geo.ba")
 assert(geo.total(geo.Rect(1.0, 2.0), geo.square(3.0)) == 11.0)
 ```
@@ -93,6 +94,7 @@ public final class object implements Shape
 ## Top-level functions are static methods of the holder
 
 ```babble
+;; skip interpreter-lean: virtual modules
 def geo = import("geo.ba")
 assert(geo.adder(10)(5) == 15)
 assert(geo.greet("Ada") == "Hello, Ada")
@@ -121,6 +123,7 @@ public final class GeoBa
 ## An interface is a Java interface and its body a default method
 
 ```babble
+;; skip interpreter-lean: virtual modules
 def geo = import("geo.ba")
 assert(geo.Rect(2.0, 3.0).describe() == "area 6.0")
 ```
@@ -135,6 +138,7 @@ public interface Shape
 ## A record is a final class with final fields
 
 ```babble
+;; skip interpreter-lean: virtual modules
 def geo = import("geo.ba")
 def r = geo.Rect(1.0, 2.0)
 assert(r.scale(2.0) == geo.Rect(2.0, 4.0))
@@ -161,6 +165,7 @@ public final class Rect implements Shape
 ## A class keeps its var fields mutable and its init constructors as factories
 
 ```babble
+;; skip interpreter-lean: virtual modules
 def geo = import("geo.ba")
 def c = geo.Counter("ab")
 assert(c.bump() == 3)
@@ -181,6 +186,7 @@ public final class Counter
 ## An enum is a java.lang.Enum
 
 ```babble
+;; skip interpreter-lean: virtual modules
 def geo = import("geo.ba")
 assert(geo.Color.Green.ordinal == 1)
 assert(geo.Color.Red.name == "Red")
@@ -207,6 +213,7 @@ public enum Color
 ## A type declared inside a function is numbered
 
 ```babble
+;; skip interpreter-lean: virtual modules
 def geo = import("geo.ba")
 assert(geo.square(3.0).area() == 9.0)
 ```
@@ -226,6 +233,7 @@ public final class Square$0 implements Shape
 ## An object literal is a class of its own
 
 ```babble
+;; skip interpreter-lean: virtual modules
 def geo = import("geo.ba")
 ;; QUESTIONABLE: the class of `export def nothing = object ...` is named object, not after nothing
 assert(geo.nothing.describe() == "area 0.0")
@@ -266,6 +274,7 @@ export def id = fn (x: int): int -> (x)
 ```
 
 ```babble
+;; skip interpreter-lean: virtual modules
 assert(import("my-lib/for.ba").id(3) == 3)
 ```
 
@@ -286,6 +295,7 @@ export def ClashBa = record (k: int) ()
 ```
 
 ```babble
+;; skip interpreter-lean: virtual modules
 assert(import("clash.ba").ClashBa(1).k == 1)
 ```
 

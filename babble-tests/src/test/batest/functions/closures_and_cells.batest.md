@@ -46,6 +46,7 @@ assert(outer(7)() == 107)
 ## Widening a captured int variable to double uses DoubleCell instead of IntCell
 
 ```babble
+;; skip interpreter-lean: stuck: No such name: classof
 def widenCapture = fn io () -> (
     var v = 1
     def read = fn () -> ( v )
@@ -59,6 +60,7 @@ widenCapture()
 ## Forward capture read before definition: BoolCell
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def f = fn (): bool -> ( b )
 f()
 def b = true
@@ -71,6 +73,7 @@ Name used before definition: b
 ## Forward capture read before definition: DoubleCell
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def f = fn (): double -> ( d )
 f()
 def d = 1.5
@@ -83,6 +86,7 @@ Name used before definition: d
 ## Forward capture read before definition: reference Cell
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def f = fn (): string -> ( s )
 f()
 def s = "hi"
@@ -95,6 +99,7 @@ Name used before definition: s
 ## Forward capture assign before definition: BoolCell
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def f = fn io () -> ( b = false )
 f()
 var b = true
@@ -107,6 +112,7 @@ Name used before definition: b
 ## Forward capture assign before definition: DoubleCell
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def f = fn io () -> ( d = 2.5 )
 f()
 var d = 1.5
@@ -119,6 +125,7 @@ Name used before definition: d
 ## Forward capture assign before definition: IntCell
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def f = fn io () -> ( x = 2 )
 f()
 var x = 1

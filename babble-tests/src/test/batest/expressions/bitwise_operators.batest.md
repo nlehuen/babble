@@ -22,6 +22,7 @@ Warning: Bitwise AND with 0 ('0&255') always evaluates to 0
 ## Basic long bitwise and widening
 
 ```babble
+;; skip interpreter-lean: unsupported: 'is'
 def a: long = 1L << 40
 def b: long = 255L
 assert((~0L) == -1L)
@@ -42,6 +43,7 @@ Warning: Redundant type test: long is always long
 ## Byte and short promote to int
 
 ```babble
+;; skip interpreter-lean: unsupported: type byte
 def b: byte = 15
 def s: short = 240
 assert((~b) is int and (~b) == -16)
@@ -84,6 +86,7 @@ assert(shl(1, 32) == 1 and shl(1, 33) == 2 and ushr(-1, 32) == -1 and shlL(1L, 6
 ## Shift result type depends only on left operand
 
 ```babble
+;; skip interpreter-lean: unsupported: 'is'
 def i: int = 1
 def l: long = 4L
 def r1 = i << l
@@ -139,6 +142,7 @@ Warning: Add explicit parentheses to clarify precedence between '&' and '^'
 ## Match OR-pattern coexistence
 
 ```babble
+;; skip interpreter-lean: unsupported: 'match'
 def classify = fn (x: int): string -> (
     match x
         case 1 | 2 then ("one-or-two")
@@ -249,6 +253,7 @@ assert(dynOps(4, 2) == 19 and dynOps(4L, 2) == 19L)
 ## Union and frozen dispatch on operator methods
 
 ```babble
+;; skip interpreter-lean: stuck: No such name: freeze
 def B1 = class (def v: int) (
     def bitNot = fn (): B1 -> (B1(~this.v))
     def bitOr = fn (o: B1): B1 -> (B1(this.v | o.v))
@@ -316,6 +321,8 @@ assert(sl(3) == 8 and sr(1) == 4L)
 ## Boxed Boolean bitwise and Long shift
 
 ```babble
+;; skip interpreter-lean: stuck: No such name: java
+;; skip wasm: not portable: java.lang.Boolean.TRUE
 def bt = java.lang.Boolean.TRUE
 def bf = java.lang.Boolean.FALSE
 def lv = java.lang.Long.valueOf(8L)
@@ -326,6 +333,7 @@ assert((lv >> 1) == 4L and (~lv) == -9L)
 ## Error propagation on left operand of &
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def a = missing & 2
 ```
 
@@ -336,6 +344,7 @@ No such name: missing
 ## Error propagation on left operand of <<
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def a = missing << 2
 ```
 
@@ -346,6 +355,7 @@ No such name: missing
 ## Bitwise bool mixed with int fails
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def a = true & 1
 ```
 
@@ -421,6 +431,7 @@ assert(runIface(Mask(15), 6) == 6)
 ## Overloaded bitwise operator method
 
 ```babble
+;; skip interpreter-lean: unsupported: 'overload'
 def PolyOp = class (def base: int) (
     def bitOr = overload (
         fn (n: int): int -> (this.base | n),
@@ -434,6 +445,7 @@ assert(runPoly(PolyOp(3)) == "k:3:7")
 ## Operator method with mut receiver and non-borrowed arg
 
 ```babble
+;; skip interpreter-lean: unsupported: 'list'
 def Bucket = class () (
     def items: mut list of int = list()
     def plus = fn mut (xs: shared list of int): Bucket -> (
@@ -453,6 +465,7 @@ assert(run() == 2)
 ## Bitwise complement and negated int patterns in match
 
 ```babble
+;; skip interpreter-lean: unsupported: 'match'
 def matchInt = fn (x: int, k: int): int -> (
     match x
         case ~0 then (1)
@@ -469,6 +482,7 @@ assert(matchInt(-10, 9) == 4 and matchInt(-9, 9) == 5)
 ## Bitwise complement and negated long patterns in match
 
 ```babble
+;; skip interpreter-lean: unsupported: 'match'
 def matchLong = fn (x: long): int -> (
     match x
         case ~0L then (1)
@@ -481,6 +495,7 @@ assert(matchLong(-1L) == 1 and matchLong(-2L) == 2)
 ## Negated float and double patterns in match
 
 ```babble
+;; skip interpreter-lean: unsupported: float literal
 def mf = fn (x: float): int -> (
     match x
         case -(1.5f) then (1)

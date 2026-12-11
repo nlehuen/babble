@@ -2,6 +2,10 @@
 
 Covers `HirConstFolder.tryFoldRangeCall` across `start`, `end`, `inclusive`, `isEmpty`, `reversed`, `step`, and `contains` for `int`, `long`, `char`, and `double` ranges at `-O1`.
 
+```skip
+interpreter-lean: unsupported: char literal; unsupported: member step of range; unsupported: member isEmpty of range; unsupported: memb...
+```
+
 ## Range start, end, inclusive, and isEmpty folding across scalar kinds
 
 ```babble

@@ -27,6 +27,10 @@ def b = import("cycle_b.ba")
 export def x = "a"
 ```
 
+```skip
+interpreter-lean: virtual modules; expects a front-end error
+```
+
 ## Error: Cannot import missing.ba: no such module
 
 ```babble
@@ -79,6 +83,7 @@ export only applies to the top-level definitions of a file: bad
 ## Java package import via import("java.util")
 
 ```babble
+;; skip wasm: not portable: Java package import: java.util
 def util = import("java.util")
 def xs: mut java.util.List of string = util.ArrayList()
 xs.add("hi")

@@ -66,6 +66,7 @@ assert(countDown(3) == 3)
 ## Self-recursive function with no non-recursive branch cannot infer return type
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def spin = fn (n: int) -> ( spin(n - 1) )
 print(spin(1))
 ```
@@ -77,6 +78,7 @@ Missing type: spin (recursive)
 ## Error: recurse outside of a function
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 print(recurse)
 ```
 
@@ -99,6 +101,7 @@ assert(fib(0) == 1 and fib(1) == 1 and fib(5) == 8 and fib(8) == 34)
 ## Generic mutable Stack push, pop, and join with truthiness while loop
 
 ```babble
+;; skip verifier-lean: outside the fragment: default arguments
 def create of T = fn (): mut unique Stack of T -> ( Stack() )
 def l: mut Stack of string = create()
 assert(l.size == 0)
@@ -110,6 +113,7 @@ assert(l.pop() == "hello" and l.size == 1 and l.pop() == "world" and l.size == 0
 ## Generic mutable Stack recursive clear method using recurse()
 
 ```babble
+;; skip verifier-lean: outside the fragment: comparison with null
 def l: mut Stack of string = Stack()
 l.push("c"); l.push("b"); l.push("a")
 assert(l.size == 3)

@@ -9,6 +9,10 @@ def recCount = fn (n: int): int -> (if n <= 0 then (0) else (recurse(n - 1) + 1)
 def widenSinkD = fn (v: double): double -> (v + 0.5)
 ```
 
+```skip
+interpreter-lean: unsupported: float literal; unsupported: char literal; unsupported: 'byte'
+```
+
 ## Case 1
 
 ```babble

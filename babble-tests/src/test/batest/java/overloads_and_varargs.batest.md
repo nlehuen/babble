@@ -7,9 +7,14 @@ References: BIP008, BIP020, BIP021-D8 (Java varargs Phase 3), Overloads, JavaLin
 def Demo = import("org.babblelang.tests").JavaClassDemo
 ```
 
+```skip
+interpreter-lean: stuck: No such name: import; expects a front-end error; unsupported: 'array'; unsupported: 'list'
+```
+
 ## Case 1
 
 ```babble
+;; skip wasm: not portable: Java package import: org.babblelang.tests
 def sb = java.lang.StringBuilder()
 sb.append(true).append(":").append(42).append(":").append(1.5)
 assert(sb.toString() == "true:42:1.5")
@@ -22,6 +27,7 @@ assert(java.lang.String.valueOf(99) == "99")
 ## Case 2
 
 ```babble
+;; skip wasm: not portable: Java package import: org.babblelang.tests
 def empty: java.util.List of string = java.util.List.of()
 def three = java.util.List.of("a", "b", "c")
 def fromArr = java.util.Arrays.asList(java.util.List.of("x", "y").toArray())
@@ -35,6 +41,7 @@ assert(fromArr.get(0) == "x")
 ## Case 3
 
 ```babble
+;; skip wasm: not portable: Java package import: org.babblelang.tests
 assert(java.util.Arrays.asList("only").toString() == "[only]")
 assert(java.util.Arrays.asList("a", "b", "c").toString() == "[a, b, c]")
 assert(java.util.Arrays.asList(1, 2, 3).toString() == "[1, 2, 3]")
@@ -55,6 +62,7 @@ Missing type: cannot infer type arguments for java.util.Arrays.asList
 ## Case 5
 
 ```babble
+;; skip wasm: not portable: Java package import: org.babblelang.tests
 assert(java.lang.String.format("%s=%d", "x", 42) == "x=42")
 assert(java.lang.String.format("%s:%s", null, "ok") == "null:ok")
 assert(java.lang.String.format("plain") == "plain")
@@ -66,6 +74,7 @@ assert(big.get(11) == 12)
 ## Case 6
 
 ```babble
+;; skip wasm: not portable: Java package import: org.babblelang.tests
 def p = java.nio.file.Path.of("a", "b", "c")
 assert(p.getNameCount() == 3)
 assert(p.getName(0).toString() == "a")
@@ -78,6 +87,7 @@ assert(java.util.stream.IntStream.of().sum() == 0)
 ## Case 7
 
 ```babble
+;; skip wasm: not portable: Java package import: org.babblelang.tests
 def Day = java.time.DayOfWeek
 def days = java.util.EnumSet.of(
     Day.MONDAY, Day.TUESDAY, Day.WEDNESDAY,
@@ -90,6 +100,7 @@ assert(days.contains(Day.SATURDAY))
 ## JLS: primitive array passed to Object... wraps as 1 element; reference array passes directly
 
 ```babble
+;; skip wasm: not portable: Java package import: org.babblelang.tests
 def ints = array.of(1, 2, 3)
 def wrapped: java.util.List of array of int = java.util.Arrays.asList(freeze(move(ints)))
 assert(wrapped.size() == 1)
@@ -103,6 +114,7 @@ assert(direct.get(1) == "q")
 ## Case 9
 
 ```babble
+;; skip wasm: not portable: Java package import: org.babblelang.tests
 assert(Demo.VarArgsCtor("empty").summary == "empty:")
 assert(Demo.VarArgsCtor("nums", 1, 2, 3).summary == "nums:1,2,3")
 assert(Demo.vaPick("one") == "fixed:one")
@@ -114,6 +126,7 @@ assert(Demo.vaPick() == "String...:0")
 ## Case 10
 
 ```babble
+;; skip wasm: not portable: Java package import: org.babblelang.tests
 assert(Demo.vaSumDoubles(1, 2.5, 3) == 6.5)
 def total = Demo.vaRunAll(
     fn (x: int): int -> ( x + 1 ),
@@ -168,6 +181,7 @@ Not a scope: obj
 ## Case 15
 
 ```babble
+;; skip wasm: not portable: Java package import: org.babblelang.tests
 def fmt2: fn io (f: string, a: string, b: int): string = java.lang.String.format
 def fmt0: fn io (f: string): string = java.lang.String.format
 assert(fmt2("%s=%d", "n", 7) == "n=7")
@@ -177,6 +191,7 @@ assert(fmt0("plain") == "plain")
 ## Case 16
 
 ```babble
+;; skip wasm: not portable: Java package import: org.babblelang.tests
 def pickStr: fn io (a: string, b: string): string = Demo.vaPick
 def pickObj: fn io (a: string, b: int): string = Demo.vaPick
 def sumDbl: fn io (a: double, b: double, c: double): double = Demo.vaSumDoubles
@@ -188,6 +203,7 @@ assert(sumDbl(3, 4.5, 5) == 12.5)
 ## Case 17
 
 ```babble
+;; skip wasm: not portable: Java package import: org.babblelang.tests
 def fmtNull: fn io (f: string, a: any?): string = java.lang.String.format
 def pick0: fn io (): string = Demo.vaPick
 def pick1: fn io (a: string): string = Demo.vaPick
@@ -201,6 +217,7 @@ assert(sum0() == 0.0)
 ## Case 18
 
 ```babble
+;; skip wasm: not portable: Java package import: org.babblelang.tests
 def xs = list of string ()
 def addAll: fn io (c: mut shared list of string, a: string, b: string): bool = java.util.Collections.addAll
 addAll(xs, "x", "y")

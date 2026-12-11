@@ -10,6 +10,10 @@ def cls = fn io (x: any?): string -> ( string(classof(x)) )
 def intOrDouble = fn volatile (asInt: bool): int | double -> ( if asInt then (1) else (2.5) )
 ```
 
+```skip
+interpreter-lean: unsupported: 'string'
+```
+
 ## An int declared long | double becomes a long
 
 ```babble
@@ -91,6 +95,7 @@ assert(cls(f(one)) == "java.lang.Short")
 ## A wider value of a kept java.lang.Number member is never narrowed
 
 ```babble
+;; skip wasm: not portable: java.lang.Long.valueOf
 def big: java.lang.Number = java.lang.Long.valueOf(100000)
 def one: byte = 1
 def pick = fn volatile (flag: bool): byte | java.lang.Number -> ( if flag then (one) else (big) )

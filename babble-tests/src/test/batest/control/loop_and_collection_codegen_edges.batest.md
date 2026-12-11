@@ -2,6 +2,10 @@
 
 Covers `LoopEmitter` (`isStaticallyPositive`, `isStaticallyNonNegative`, reference-array `for` result, non-bool Babble iterator `hasNext`, `break` value in discarded loop), `JvmOpEmitter` non-negative `mod`/`//`, and `CoreCollectionEmitter` named-arg orderings at `-O0`.
 
+```skip
+interpreter-lean: unsupported: 'list'; unsupported: 'tuple'; unsupported: 'array'; unsupported: 'entry'; unsupported: member step of range
+```
+
 ## Non-negative chained modulo, floor-division, and tuple size modulo
 
 ```babble
@@ -39,6 +43,7 @@ assert(lastOf(list(1, 2, 3)) == 3 and lastOf((array of int).of(4, 5)) == 5)
 ## Named-argument orderings for entry, sortedset, and sortedmap
 
 ```babble
+;; skip wasm: not portable: java.util.Comparator
 def run = fn (): int -> (
     def cmp = fn (a: int, b: int): int -> (b - a)
     def e1 = entry(value: 10, key: "k")
@@ -65,6 +70,7 @@ assert(run(2) == 24)
 ## Collection capacity and from-before-comparator ordering
 
 ```babble
+;; skip wasm: not portable: java.util.Comparator
 def run = fn (): int -> (
     def cmp = fn (a: int, b: int): int -> (b - a)
     def l: list of int = list(capacity: 4); def st: set of int = set(capacity: 4)

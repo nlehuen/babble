@@ -5,6 +5,7 @@ References: BIP002 (interfaces, default methods, super dispatch)
 ## Case 1
 
 ```babble
+;; skip interpreter-lean: unsupported: 'is'
 def Shape = interface (
     def area: fn (): double
     def describe = fn (): string -> ( "area=" + this.area() )
@@ -82,6 +83,7 @@ assert(Item("ok").show() == "[P]ok")
 ## Case 6: inline interface defaults with self-recursion, overloads, and dynamic dispatch
 
 ```babble
+;; skip interpreter-lean: unsupported: 'overload'
 def M = interface (
     def f = fn (n: int, a: int = 1): int -> ( if n <= 1 then ( a ) else ( recurse(n - 1, a * n) ) )
     def g = overload ( fn (x: int): string -> ( "i" + x ), fn (x: string): string -> ( "s" + x ) )
@@ -105,6 +107,7 @@ assert((class () implements D ())().s() == "LR")
 ## Case 8: nested lambdas inside constructors and class methods calling super
 
 ```babble
+;; skip interpreter-lean: unsupported: explicit init constructors
 def r = fn (h: fn (): string): string -> ( h() )
 def B = interface ( def s = fn (): string -> ( "B" ) )
 def W = class (var t: string) implements B (
@@ -117,6 +120,7 @@ assert(W().t == "BW" and W().s() == "BW")
 ## Case 9: lexical closure-capturing interface defaults, adaptation bridges, and super
 
 ```babble
+;; skip interpreter-lean: unsupported: 'as'
 def mk = fn io (var c: int) -> (
     def W = interface ( def b: fn io (d: int): any )
     def S = interface extends W ( def b = fn io (d = 1) -> ( c += d; c ) )
@@ -130,6 +134,7 @@ assert(mk(1) == 100)
 ## Error: Bad does not implement I.run
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def I = interface ( def run: fn (): int )
 def Bad = class () implements I ()
 ```
@@ -141,6 +146,7 @@ Bad does not implement I.run
 ## Error: Ambiguous super.m: A, B. Write super(A).m()
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def A = interface ( def m = fn (): int -> ( 1 ) )
 def B = interface ( def m = fn (): int -> ( 2 ) )
 def C = class () implements A, B (
@@ -155,6 +161,7 @@ Ambiguous super.m: A, B. Write super(A).m()
 ## Error: I is not callable
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def I = interface ( def m = fn (): int -> ( 1 ) )
 print(I())
 ```

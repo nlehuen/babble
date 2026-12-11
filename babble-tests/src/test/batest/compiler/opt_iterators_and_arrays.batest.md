@@ -3,6 +3,10 @@
 Tests `HirEmitter` and `HirSlotAllocator` lowering of primitive/reference array `for` loops (`BALOAD`/`SALOAD`/`LALOAD`/`FALOAD`/`CALOAD`/`AALOAD`),
 custom Babble `Iterable` and `Iterator` `for` loops, swap cycles, and uninitialized primitive/reference locals.
 
+```skip
+interpreter-lean: unsupported: float literal; unsupported: char literal; unsupported: for over object; unsupported: member length of st...
+```
+
 ## Narrow numeric array for-loops (byte, short, long, float)
 
 ```babble

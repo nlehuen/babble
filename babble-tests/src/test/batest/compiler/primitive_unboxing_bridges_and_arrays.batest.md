@@ -5,6 +5,7 @@ References: BIP011 (§7 primitive unboxing), BIP001 (RM001/RM003 lowering)
 ## Generic Babble interface bridge unboxing for byte and short
 
 ```babble
+;; skip interpreter-lean: unsupported: type byte
 def Box of T = interface ( def id: fn (x: T): T )
 def BB = class () implements Box of byte ( def id = fn (x: byte): byte -> ( x ) )
 def SB = class () implements Box of short ( def id = fn (x: short): short -> ( x ) )
@@ -31,6 +32,7 @@ class BB
 ## Generic Babble interface bridge unboxing for long and float
 
 ```babble
+;; skip interpreter-lean: unsupported: float literal
 def Box of T = interface ( def id: fn (x: T): T )
 def LB = class () implements Box of long ( def id = fn (x: long): long -> ( x ) )
 def FB = class () implements Box of float ( def id = fn (x: float): float -> ( x ) )
@@ -57,6 +59,7 @@ class LB
 ## Generic Babble interface bridge unboxing for bool and char
 
 ```babble
+;; skip interpreter-lean: unsupported: char literal
 def Box of T = interface ( def id: fn (x: T): T )
 def ZB = class () implements Box of bool ( def id = fn (x: bool): bool -> ( x ) )
 def CB = class () implements Box of char ( def id = fn (x: char): char -> ( x ) )
@@ -83,6 +86,7 @@ class ZB
 ## Babble interface bridge primitive adaptation across int, double, and boxed unions
 
 ```babble
+;; skip interpreter-lean: unsupported: 'is'
 def W = interface ( def a: fn (x: int): any; def b: fn (x: int): double? )
 def C = class () implements W (
     def a = fn (x: int | double): int -> ( if x is int then ( x ) else ( int(x) ) )
@@ -128,6 +132,7 @@ class C
 ## Optional union bridge null-guard adaptation into primitive double and default float
 
 ```babble
+;; skip interpreter-lean: unsupported: float literal
 def OptU = interface ( def f: fn (x: int | double = ...): double )
 def C = class () implements OptU (
     def f = fn (x: double = 10.0, fl: float = 1.5f): double -> ( x + double(fl) )
@@ -155,6 +160,7 @@ class C
 ## Optional union bridge null-guard adaptation and non-optional boxed widening into nullable double
 
 ```babble
+;; skip verifier-lean: outside the fragment: default arguments
 def OptN = interface ( def g: fn (x: int | double = ...): bool; def h: fn (x: int): bool )
 def C = class () implements OptN (
     def g = fn (x: double? = 10.0): bool -> ( x != null and x == 10.0 )
@@ -189,6 +195,8 @@ class C
 ## Java bridge primitive and reference arguments widened into nullable numeric Babble params
 
 ```babble
+;; skip interpreter-lean: unsupported: Java interfaces
+;; skip wasm: not portable: Java package import: java.util.function
 def f = import("java.util.function")
 def PInt = class () implements f.IntPredicate ( def test = fn (x: long?): bool -> ( x == 7L ) )
 def PRef = class () implements f.Predicate of int ( def test = fn (x: long?): bool -> ( x == 7L ) )
@@ -215,6 +223,7 @@ class PInt
 ## Array for-loops over byte, bool, short, long, and float arrays
 
 ```babble
+;; skip interpreter-lean: unsupported: float literal
 var s = 0
 for b in (array of byte).of(byte(1), byte(2)) then ( s += int(b) )
 for z in (array of bool).of(true, false, true) then ( if z then ( s += 10 ) )
@@ -293,6 +302,7 @@ top-level:
 ## Capturing bool, byte, short, and char for-loop variables in closures
 
 ```babble
+;; skip interpreter-lean: unsupported: char literal
 var s = 0
 for z in (array of bool).of(true) then ( def g = fn (): int -> ( if z then (1) else (0) ); s += g() )
 for b in (array of byte).of(byte(2)) then ( def g = fn (): int -> ( int(b) ); s += g() )
@@ -350,6 +360,7 @@ top-level:
 ## Capturing long, float, and double for-loop variables in closures
 
 ```babble
+;; skip interpreter-lean: unsupported: float literal
 def fs = (list of (fn (): int))()
 for l in (array of long).of(4L) then ( fs.add(fn (): int -> ( int(l) )) )
 for f in (array of float).of(5.0f) then ( fs.add(fn (): int -> ( int(f) )) )
@@ -408,6 +419,7 @@ top-level:
 ## Primitive array(from:) for byte, short, float, bool, and char
 
 ```babble
+;; skip interpreter-lean: unsupported: float literal
 def ab = (array of byte)(from: list.of(byte(1), byte(2)))
 def as_ = (array of short)(from: list.of(short(3), short(4)))
 def af = (array of float)(from: list.of(1.5f, 2.5f))

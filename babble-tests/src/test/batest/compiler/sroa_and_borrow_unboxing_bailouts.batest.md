@@ -26,6 +26,7 @@ def heavy = fn (a: Vec3, b: Vec3): double -> (
 ## Projection beta-reduction with numeric widening and primitive-to-any boxing
 
 ```babble
+;; skip interpreter-lean: unsupported: 'double'
 def P = record (a: int, b: double) ()
 def AnyBox = record (v: any) ()
 def run = fn (n: int, k: int): double -> (
@@ -68,6 +69,8 @@ fn run (n:int, k:int) -> double {pure unique}
 ## Projection beta-reduction and SROA with impure, local, and anonymous record class refs
 
 ```babble
+;; skip interpreter-lean: unsupported: 'double'
+;; skip wasm: not portable: java.lang.StringBuilder
 def run = fn io (): double -> (
     def log = java.lang.StringBuilder()
     def a = ( log.append("C"); Vec3 )(1.0, 2.0, 3.0).y
@@ -135,6 +138,8 @@ fn run () -> double {io}
 ## Projection beta-reduction on cross-module record via local and impure module receivers
 
 ```babble
+;; skip interpreter-lean: virtual modules
+;; skip wasm: not portable: java.lang.StringBuilder
 def m = import("ext_rec.ba")
 def run = fn io (): double -> (
     def log = java.lang.StringBuilder()
@@ -276,6 +281,8 @@ fn run () -> int {pure unique}
 ## Unboxed borrow call rewrite inside a function alongside non-unboxed and non-qualifying calls
 
 ```babble
+;; skip interpreter-lean: stuck: No such name: java
+;; skip wasm: not portable: java.lang.StringBuilder
 def id = fn (x: double): double -> (if x < -999.0 then (return 0.0); x)
 def run = fn io (a: Vec3, b: Vec3): double -> (
   def lg = java.lang.StringBuilder()
@@ -488,6 +495,7 @@ top-level:
 ## Unboxed body rewriting with uninitialized local, move, anonymous catch, and non-flattened param
 
 ```babble
+;; skip interpreter-lean: unsupported: 'list'
 def work = fn (a: Vec3, b: Vec3): double -> (
     if a.x < -999.0 then ( return 0.0 )
     var tmp: double? = null

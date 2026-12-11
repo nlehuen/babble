@@ -5,6 +5,7 @@ Covers `MatchExhaustiveness` range subsumption, `MatchEffectAnalyzer` nested pat
 ## Match range subsumption across double ranges
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def f = fn (x: double): int -> (
     match x
     case 0.0..10.0 then (1)
@@ -21,6 +22,7 @@ Unreachable case: already matched by earlier case
 ## Match stepped range subsumption and scalar containment
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def f = fn (x: int): int -> (
     match x
     case (0..10).step(2) then (1)
@@ -37,6 +39,8 @@ Unreachable case: already matched by earlier case
 ## Match integer range with double scalar and empty range
 
 ```babble
+;; skip interpreter-lean: unsupported: 'match'
+;; skip wasm: not portable: range of Comparable
 def f = fn (x: int | double): int -> (
     match x
     case 0..10 then (1)
@@ -54,6 +58,7 @@ println(f(4) + f(5.5))
 ## Match double range with half-open endpoint and empty double range
 
 ```babble
+;; skip interpreter-lean: unsupported: 'match'
 def f = fn (x: double): int -> (
     match x
     case 0.0..<10.0 then (1)
@@ -71,6 +76,7 @@ println(f(5.0) + f(10.0))
 ## Match char range on char and int range on int
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def fc = fn (c: char): int -> (match c case 'a'..'z' then (1) case 'a'..'m' then (2) else (0))
 println(fc('b'))
 ```
@@ -82,6 +88,7 @@ Unreachable case: already matched by earlier case
 ## Match whole binding with nested record, sequence, and type-test sub-patterns
 
 ```babble
+;; skip interpreter-lean: unsupported: 'match'
 def P = record (a: int, b: int) ()
 def f = fn (v: P | list of int | int): int -> (
     match v
@@ -102,6 +109,7 @@ println(f(P(1, 9)) + f(P(2, 3)) + f(list(1, 8)) + f(list(4, 5)) + f(10))
 ## SCP recursion with whole-binding record and widening return
 
 ```babble
+;; skip interpreter-lean: unsupported: 'match'
 def Node = record (v: int, next: Node?) ()
 def sumNodes = fn (n: Node?): double -> (
     match n
@@ -118,6 +126,7 @@ println(sumNodes(Node(1, Node(2, null))))
 ## SCP recursion with sequence destructuring whole binding
 
 ```babble
+;; skip interpreter-lean: unsupported: 'match'
 def dropSeq = fn (xs: list of int, k: int): int -> (
     match xs
     case def _: list(def h, ...def _) then (if h < k then (h) else (0))
@@ -133,6 +142,7 @@ println(dropSeq(list(1, 2), 5))
 ## SCP recursion with `|` pattern, non-constant relational/range/value, and `super`
 
 ```babble
+;; skip interpreter-lean: unsupported: 'match'
 def I = interface (
     def step = fn (n: int): int -> (n - 1)
 )
@@ -155,6 +165,7 @@ println(C().go(4, -5))
 ## Operator method arity mismatch error
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def Box = class (var v: int) (
     def plus = fn (other: Box): Box -> (other)
     def minus = fn (): int -> (-this.v)
@@ -218,6 +229,7 @@ println(useRun(R(), fn (): int -> (10)))
 ## Default parameters with `mut`, `unique`, and `shared` ownership modifiers
 
 ```babble
+;; skip verifier-lean: outside the fragment: default arguments
 def Box = class (var v: int) ()
 def bump = fn (b: mut Box = Box(1)): int -> (b.v += 1; b.v)
 def take = fn (b: mut unique Box = Box(5)): int -> (b.v)
@@ -232,6 +244,7 @@ println(bump() + take() + hold())
 ## Default parameter with frozen value for `mut` param is rejected
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def Box = class (var v: int) ()
 def bad = fn io (b: mut Box = freeze(Box(1))): int -> (b.v += 1; b.v)
 println(bad())
@@ -244,6 +257,7 @@ Default value for mut parameter b cannot be const unique
 ## Default parameter with frozen value for `unique` param is rejected
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def Box = class (var v: int) ()
 def bad = fn io (b: mut unique Box = freeze(Box(1))): int -> (b.v)
 println(bad())
@@ -256,6 +270,7 @@ Default value for mut parameter b cannot be const unique
 ## Default parameter with non-unique outer variable for `unique` param is rejected
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def Box = class (var v: int) ()
 def g = Box(1)
 def bad = fn io (b: mut unique Box = g): int -> (b.v)
@@ -269,6 +284,7 @@ Default value for unique parameter b must be unique
 ## Union of Babble functions called with omitted defaults
 
 ```babble
+;; skip verifier-lean: outside the fragment: default arguments
 def f1 = fn (a: int, b: int = 10): int -> (a + b)
 def f2 = fn (a: int, b: int = 20): int -> (a * b)
 def callUnion = fn (flag: bool): int -> (
@@ -285,6 +301,7 @@ println(callUnion(true) + callUnion(false))
 ## Union of Babble functions called with spread arguments
 
 ```babble
+;; skip interpreter-lean: unsupported: variadic parameters
 def g1 = fn (xs: int...): int -> (var n = 0; for x in xs then (n += x); n)
 def g2 = fn (xs: int...): int -> (var n = 10; for x in xs then (n += x); n)
 def callSpread = fn (flag: bool, ys: list of int): int -> (
@@ -316,6 +333,7 @@ println(callField(A(inc), 5) + callField(B(dbl), 5))
 ## Range `equals`, `hashCode`, `toString`, and `for` over union of iterables
 
 ```babble
+;; skip interpreter-lean: unsupported: 'list'
 def r1 = 1..5
 def r2 = 1..5
 def sumAny = fn (xs: list of int | set of int): int -> (
@@ -357,6 +375,7 @@ println(makeObj(10))
 ## Range pattern rejects nullable low bound
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def lo: int? = 1
 def f = fn (x: int): int -> (match x case lo..5 then (1) else (0))
 println(f(2))
@@ -369,6 +388,7 @@ Range bound cannot be null: int?
 ## Range pattern rejects nullable high bound
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def hi: int? = 5
 def f = fn (x: int): int -> (match x case 1..hi then (1) else (0))
 println(f(2))
@@ -381,6 +401,7 @@ Range bound cannot be null: int?
 ## Range pattern rejects incompatible scrutinee type
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def f = fn (s: string): int -> (match s case 1..5 then (1) else (0))
 println(f("a"))
 ```
@@ -392,6 +413,7 @@ Impossible pattern: string cannot match 1..5
 ## Range equality pattern with mismatched range element type
 
 ```babble
+;; skip interpreter-lean: unsupported: 'match'
 def f = fn (r: range of int): int -> (match r case "a".."z" then (1) else (0))
 println(f(1..5))
 ```
@@ -403,6 +425,7 @@ println(f(1..5))
 ## Typed array destructure impossible pattern with whole binding
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def f = fn (s: string): int -> (match s case def w: array of int(def x) then (x) else (0))
 println(f("a"))
 ```
@@ -414,6 +437,7 @@ Impossible pattern: string cannot match is array of int
 ## Untyped array destructure impossible pattern with whole binding
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def f = fn (s: string): int -> (match s case def w: array(def x) then (1) else (0))
 println(f("a"))
 ```
@@ -425,6 +449,7 @@ Impossible pattern: string cannot match is array
 ## Untyped array destructure on generic type variable and frozen array
 
 ```babble
+;; skip interpreter-lean: unsupported: 'match'
 def f of T = fn (x: T): int -> (match x case is array(def _, ...def _) then (2) else (0))
 def g = fn (a: shared array of int): int -> (match a case is array(def x, _) then (x) else (0))
 println(f(array.of(1, 2, 3)) + g(freeze(array.of(10, 20))))
@@ -437,6 +462,7 @@ println(f(array.of(1, 2, 3)) + g(freeze(array.of(10, 20))))
 ## For loop over custom Babble iterator interface
 
 ```babble
+;; skip interpreter-lean: unsupported: for over object
 def I = interface (def hasNext: fn (): bool; def next: fn mut (): int)
 def S = interface (def iterator: fn (): I)
 def go = fn (s: mut S): int -> (var t = 0; for x in s then (t += x); t)
@@ -455,6 +481,7 @@ println(go(c))
 ## For loop rejects mutating frozen custom iterator
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def It = class () (
     var i: int = 0
     def hasNext = fn (): bool -> (this.i < 2)
@@ -471,6 +498,7 @@ Cannot mutate const shared value via for loop
 ## For loop over unordered set and map entries exercises hashCode effect path
 
 ```babble
+;; skip interpreter-lean: unsupported: 'map'
 def f = fn (s: set of string, m: map of (string, int)): int -> (
     var n = 0
     for k in s then (n += k.length())

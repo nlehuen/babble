@@ -12,6 +12,7 @@ export def divide = fn (a: int, b: int): int -> (
 ## Multi-frame cross-module division by zero
 
 ```babble
+;; skip interpreter-lean: virtual modules
 def c = import("calc.ba")
 def outer = fn (n: int): int -> (
     if n < 0 then ( recurse(n + 1) ) else ( c.divide(10, n) )

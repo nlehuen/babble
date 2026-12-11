@@ -10,9 +10,14 @@ def dyn = fn (v: any?): any? -> ( v )
 def VBox = record (x: any?) ()
 ```
 
+```skip
+interpreter-lean: stuck: No such name: import; expects a front-end error; unsupported: Java interfaces; unsupported: 'array'; unsupport...
+```
+
 ## JavaLinker fast-path caches via loop calls (BoundJavaMethod with String/null/StringBuilder, static JavaMethod)
 
 ```babble
+;; skip wasm: not portable: Java package import: java.util
 def xs: mut ju.ArrayList of (mut shared any?) = ju.ArrayList()
 def addFn: fn io (v: mut shared any?): bool = xs.add
 var i = 0
@@ -27,6 +32,7 @@ assert(valOf(1) + ":" + valOf(2) == "1:2")
 ## Error: Ambiguous call to java.lang.StringBuilder.append for (null): candida...
 
 ```babble
+;; skip wasm: not portable: Java package import: java.util
 def sb = java.lang.StringBuilder()
 def addFn: fn io (v: shared any?): java.lang.StringBuilder = sb.append
 addFn(null)
@@ -51,6 +57,7 @@ Type error: expected io (a: shared any?, b: shared any?, c: shared any?): any?, 
 ## JavaLinker.fail on fast-path exception (parseInt fails on 3rd call)
 
 ```babble
+;; skip wasm: not portable: Java package import: java.util
 def parse: fn io (s: string): int = java.lang.Integer.parseInt
 var i = 0
 while i < 3 then (
@@ -66,6 +73,7 @@ java.lang.NumberFormatException: For input string: "bad"
 ## JavaLinker.fail via non-primitive static JavaMethod in loop
 
 ```babble
+;; skip wasm: not portable: Java package import: java.util
 def decFn: fn io (s: string): java.lang.Integer = java.lang.Integer.decode
 var i = 0
 while i < 3 then (
@@ -81,6 +89,7 @@ java.lang.NumberFormatException: For input string: "bad"
 ## Error: java.lang.NumberFormatException: For input string: "notAnInt"
 
 ```babble
+;; skip wasm: not portable: Java package import: java.util
 java.lang.Integer.parseInt("notAnInt")
 ```
 
@@ -91,6 +100,7 @@ java.lang.NumberFormatException: For input string: "notAnInt"
 ## JavaLinker.select fast path via polymorphic StringBuilder instances in loop
 
 ```babble
+;; skip wasm: not portable: Java package import: java.util
 def pickSb = fn io (i: int): java.lang.StringBuilder -> (
     if i == 0 then ( java.lang.StringBuilder("a") )
     else if i == 1 then ( java.lang.StringBuilder("bb") )
@@ -105,6 +115,7 @@ assert(total == 6)
 ## JavaLinker.call with non-primitive Map.put bound method in loop
 
 ```babble
+;; skip wasm: not portable: Java package import: java.util
 def tbl: mut ju.Map of (any?, mut shared any?) = ju.HashMap()
 def putFn: fn io (k: shared any?, v: mut shared any?): any? = tbl.put
 var i = 0
@@ -116,6 +127,7 @@ assert(tbl.get("k1") == "v1" and string(tbl.get(null)) == "sb")
 ## JavaLinker.call with non-primitive Objects.toString static method in loop
 
 ```babble
+;; skip wasm: not portable: Java package import: java.util
 def toStrFn: fn io (o: any?): string = ju.Objects.toString
 var s = ""
 var i = 0
@@ -127,6 +139,7 @@ assert(s == "xxxnull:y")
 ## JavaLinker.select wrapped StringBuilder method reference in loop
 
 ```babble
+;; skip wasm: not portable: Java package import: java.util
 def pickSb = fn io (k: int): java.lang.StringBuilder -> (
     if k == 0 then ( java.lang.StringBuilder("a") ) else ( java.lang.StringBuilder("bb") )
 )
@@ -139,6 +152,7 @@ assert(total == 5)
 ## JavaLinker.select raw BigInteger method reference in loop
 
 ```babble
+;; skip wasm: not portable: Java package import: java.util
 def pickBig = fn io (k: int): mut shared java.math.BigInteger -> (
     if k == 0 then ( java.math.BigInteger.valueOf(1) ) else ( java.math.BigInteger.valueOf(2) )
 )
@@ -151,6 +165,7 @@ assert(bigSum.toString() == "3")
 ## JavaLinker loop with mixed null, String, StringBuilder, BabbleInstance, BabbleClass across 2 passes
 
 ```babble
+;; skip wasm: not portable: Java package import: java.util
 def K = class (def v: int) ( def toString = fn (): string -> ( "K" ) )
 def xs: mut ju.List of any? = ju.ArrayList()
 def add: fn io (v: shared any?): bool = xs.add
@@ -163,6 +178,7 @@ assert(xs.size() == 10)
 ## Case 13
 
 ```babble
+;; skip wasm: not portable: Java package import: java.util
 def K = class (def v: int) ( def toString = fn (): string -> ( "K" ) )
 def toStr: fn io (o: any?): string = ju.Objects.toString
 def items: mut ju.List of any? = ju.ArrayList()
@@ -175,6 +191,7 @@ assert(out == "s;null;sb;K;class K;")
 ## JavaLinker isWrappedOf / isWrappedKind across 2 passes & Overloads accessible interface
 
 ```babble
+;; skip wasm: not portable: Java package import: java.util
 def arr: mut ju.List of (mut shared any?) = ju.ArrayList()
 arr.add(java.lang.StringBuilder("a"))
 arr.add((ju.ArrayList of any?)())
@@ -190,6 +207,7 @@ assert(empty.isEmpty() and not ju.List.of(1, 2).isEmpty())
 ## Case 15
 
 ```babble
+;; skip wasm: not portable: Java package import: java.util
 def B = class (def x: int) ()
 def items: mut ju.List of any? = ju.ArrayList()
 items.add("hi"); items.add(B(1)); items.add(B); items.add(fn (x: int): int -> ( x + 1 ))
@@ -205,6 +223,7 @@ assert(lastStr != null)
 ## Case 16
 
 ```babble
+;; skip wasm: not portable: Java package import: java.util
 def nums = ju.ArrayList(ju.List.of(3, 1, 2))
 ju.Collections.sort(nums, fn (a, b) -> ( a - b ))
 assert(nums.toString() == "[1, 2, 3]")
@@ -213,6 +232,7 @@ assert(nums.toString() == "[1, 2, 3]")
 ## Case 17
 
 ```babble
+;; skip wasm: not portable: Java package import: java.util
 def R = class () implements java.lang.Runnable ( def run = fn () -> (); def toString = fn () -> ( "R" ) )
 def xs: mut ju.List of (mut shared any?) = ju.ArrayList()
 xs.add("a"); xs.add(null); xs.add(java.lang.StringBuilder("z")); xs.add(R())
@@ -225,6 +245,7 @@ assert(a == "a;nil;z;R;")
 ## Values.hash via record with null, int, 2.0, Double.MAX_VALUE
 
 ```babble
+;; skip wasm: not portable: Java package import: java.util
 def V = record (a: any?, b: double, c: double) ()
 def v1 = V(null, 2.0, java.lang.Double.MAX_VALUE)
 def v2 = V(2, 2.0, java.lang.Double.MAX_VALUE)
@@ -237,6 +258,7 @@ assert(tbl.get(V(null, 2.0, java.lang.Double.MAX_VALUE)) == "one" and tbl.get(v2
 ## UnionType.convert (double | string) and AnyType cast
 
 ```babble
+;; skip wasm: not portable: Java package import: java.util
 def dOrS: double | string = dyn(3) as double | string
 def dOrS2: double | string = dyn("ok") as double | string
 def an: any = dyn(5) as any
@@ -247,6 +269,7 @@ assert(dOrS == 3.0 and dOrS2 == "ok" and an == 5 and uNum == 3.0)
 ## Case 20
 
 ```babble
+;; skip wasm: not portable: Java package import: java.util
 def RImpl = class () implements java.lang.Runnable ( def run = fn () -> () )
 assert(not same(dyn(RImpl()) as java.lang.Runnable, null))
 assert(not same(dyn(fn () -> ()) as java.lang.Runnable, null))
@@ -255,6 +278,7 @@ assert(not same(dyn(fn () -> ()) as java.lang.Runnable, null))
 ## Error: Type error: expected (x: int): int, got string
 
 ```babble
+;; skip wasm: not portable: Java package import: java.util
 def fns: mut ju.List of fn (x: int): int = ju.ArrayList()
 def rawList = fns as ju.List
 rawList.add("notfn")
@@ -268,6 +292,7 @@ Type error: expected (x: int): int, got string
 ## Supers default Java interface call
 
 ```babble
+;; skip wasm: not portable: Java package import: java.util
 def Cmp = class () implements ju.Comparator of int (
     def compare = fn (a: int, b: int): int -> ( a - b )
     def rev = fn io shared () -> ( super(ju.Comparator).reversed() )
@@ -278,6 +303,7 @@ assert(Cmp().rev().compare(1, 5) > 0)
 ## Case 23
 
 ```babble
+;; skip wasm: not portable: Java package import: java.util
 def MyComp = class () implements ju.Comparator of int (
     def compare = fn (a: int, b: int): int -> ( a - b )
     def rev = fn io shared (): ju.Comparator of any? -> ( super(ju.Comparator).reversed() )
@@ -288,6 +314,7 @@ assert(MyComp().rev().compare(1, 5) > 0)
 ## BabbleInstance record value equals/hashCode vs class reference equals & custom toString
 
 ```babble
+;; skip wasm: not portable: Java package import: java.util
 def V1 = record (x: int) ()
 def V2 = record (x: int) ()
 def Rf = class (def x: int) (
@@ -308,6 +335,7 @@ Warning: Self-comparison using '==' ('v')
 ## BabbleInterface hierarchy and Values.fromJava round-trip
 
 ```babble
+;; skip wasm: not portable: Java package import: java.util
 def IA = interface ( def p = fn () -> ( 10 ) )
 def IB = interface extends IA, java.lang.Runnable ( def q = fn () -> ( 20 ) )
 def IC = interface extends IB ()
@@ -326,6 +354,7 @@ Warning: Redundant type test: IC is always IA
 ## Case 26
 
 ```babble
+;; skip wasm: not portable: Java package import: java.util
 def IA = interface ()
 def IB = interface extends IA, java.lang.Runnable ()
 def Impl = class () implements IB ( def run = fn () -> () )
@@ -338,6 +367,7 @@ assert(same(jlist.get(0), im))
 ## BabbleInterface 2-level extendsType
 
 ```babble
+;; skip wasm: not portable: Java package import: java.util
 def Empty = interface ()
 def SubEmpty = interface extends Empty ()
 def HasDefault = interface ( def ok = fn (): int -> ( 1 ) )
@@ -350,6 +380,7 @@ assert(not (dyn(Impl()) is SubEmpty))
 ## Case 28
 
 ```babble
+;; skip wasm: not portable: Java package import: java.util
 def SubOp = interface extends ju.function.UnaryOperator of int ()
 def LImpl = class () implements SubOp ( def apply = fn (x: int): int -> ( x ) )
 assert(dyn(LImpl()) is ju.function.Function)
@@ -358,6 +389,7 @@ assert(dyn(LImpl()) is ju.function.Function)
 ## Case 29
 
 ```babble
+;; skip wasm: not portable: Java package import: java.util
 def IRun = interface extends java.lang.Runnable ()
 def Runner = class () implements IRun ( def run = fn () -> ( () ) )
 def obj = object ( def x = 42 )
@@ -368,6 +400,7 @@ assert(not (dyn(Runner()) is java.io.Serializable) and obj.x == 42)
 ## BabbleInterface findDefault multi-parent & diamond
 
 ```babble
+;; skip wasm: not portable: Java package import: java.util
 def ILeft = interface ( def leftM = fn (): int -> ( 1 ) )
 def IRight = interface ( def rightM = fn (): int -> ( 2 ) )
 def IChild = interface extends ILeft, IRight ()
@@ -380,6 +413,7 @@ assert(dyn(c) is ILeft and dyn(c) is IRight)
 ## Values.is on primitives, Java types, and any
 
 ```babble
+;; skip wasm: not portable: Java package import: java.util
 assert(not (dyn(java.lang.StringBuilder()) is int))
 assert(dyn(1) is int and dyn(1.5) is double and dyn("s") is string)
 assert(dyn(true) is bool and dyn(java.lang.Integer.valueOf(1)) is java.lang.Number)
@@ -389,6 +423,7 @@ assert(not (dyn(null) is string) and not (dyn(null) is any) and dyn(false) is an
 ## Values.hash and equality across boxed numeric types & huge doubles
 
 ```babble
+;; skip wasm: not portable: Java package import: java.util
 def huge = 1.0 * 1000000000 * 1000000000 * 100
 assert(VBox(java.lang.Long.valueOf(5)) == VBox(java.lang.Integer.valueOf(5)))
 assert(VBox(1.0) == VBox(1) and VBox(1.5) == VBox(1.5) and VBox(huge) == VBox(huge))
@@ -397,6 +432,7 @@ assert(VBox(1.0) == VBox(1) and VBox(1.5) == VBox(1.5) and VBox(huge) == VBox(hu
 ## Case 33
 
 ```babble
+;; skip wasm: not portable: Java package import: java.util
 def huge = 1.0 * 1000000000 * 1000000000 * 100
 def xs = ju.List.of(VBox(java.lang.Long.valueOf(5)), VBox(java.lang.Short.valueOf("1")), VBox(java.lang.Byte.valueOf("2")), VBox(1.5), VBox(huge))
 assert(xs.hashCode() == xs.hashCode())
@@ -405,6 +441,7 @@ assert(xs.hashCode() == xs.hashCode())
 ## Operators.isIntegral (Long, Short, Byte, Float, huge Double)
 
 ```babble
+;; skip wasm: not portable: Java package import: java.util
 def iL = dyn(java.lang.Long.valueOf("5"))
 def iS = dyn(java.lang.Short.valueOf("5"))
 def iB = dyn(java.lang.Byte.valueOf("5"))
@@ -416,6 +453,7 @@ assert(iL == iS and iS == iB and dF == dyn(1.5) and dyn(huge) == dyn(huge))
 ## Values.hash and equality with Float & Infinity
 
 ```babble
+;; skip wasm: not portable: Java package import: java.util
 assert(VBox(java.lang.Float.valueOf("1.5")) == VBox(1.5))
 assert(VBox(1.0 / 0.0) == VBox(1.0 / 0.0))
 def xs = ju.List.of(VBox(java.lang.Float.valueOf("1.5")), VBox(1.0 / 0.0))
@@ -425,6 +463,7 @@ assert(xs.hashCode() == xs.hashCode())
 ## Case 36
 
 ```babble
+;; skip wasm: not portable: Java package import: java.util
 def ch1 = java.lang.Character.valueOf(java.lang.StringBuilder("a").charAt(0))
 def sb1 = java.lang.StringBuilder("a")
 def sb2 = java.lang.StringBuilder("a")
@@ -436,6 +475,7 @@ assert(fnRename(x: 5) == 6)
 ## Operators union arithmetic and comparisons (routed through a parameter to prevent -O1 folding)
 
 ```babble
+;; skip wasm: not portable: Java package import: java.util
 def pickNum = fn (flag: bool, x: int, y: double): int | double -> (
     if flag then ( x ) else ( y )
 )
@@ -500,6 +540,7 @@ Not a number: dyn("a")
 ## BabbleType static read/write and private static member access
 
 ```babble
+;; skip wasm: not portable: Java package import: java.util
 def C = class (def x: int) (
     private def secret = 99
     def m = fn (): int -> ( this.secret - 98 )
@@ -517,6 +558,7 @@ assert(C.getSv() == 25 and C.sm() == 7 and C(3).m() == 1)
 ## 1-arg toString does not override 0-arg toString; Java default method on BabbleInstance
 
 ```babble
+;; skip wasm: not portable: Java package import: java.util
 def V = record (x: int) ( def toString = fn (unused: int): string -> ( "hi" ) )
 def Comp = class () implements ju.Comparator of int ( def compare = fn (a: int, b: int): int -> ( a - b ) )
 assert(string(V(4)) == "V(x: 4)" and Comp().reversed().compare(1, 5) > 0)
@@ -525,6 +567,7 @@ assert(string(V(4)) == "V(x: 4)" and Comp().reversed().compare(1, 5) > 0)
 ## BoundMethod.equals across same, equal receiver+fn, different receiver, different fn, non-BoundMethod
 
 ```babble
+;; skip wasm: not portable: Java package import: java.util
 def C = class (def n: int) (
     def m1 = fn (): int -> ( this.n )
     def m2 = fn (): int -> ( this.n + 1 )
@@ -543,6 +586,7 @@ Warning: Self-comparison using '==' ('am')
 ## JavaClass, JavaObject equals/toString, array length, Java field write
 
 ```babble
+;; skip wasm: not portable: Java package import: java.util
 def o = java.lang.Object()
 def pt = java.awt.Point(1, 2)
 pt.x = 7
@@ -561,6 +605,7 @@ Warning: Self-comparison using '==' ('java.lang.String')
 ## Values.hash in Java HashMap with double, NaN, Point, and Object
 
 ```babble
+;; skip wasm: not portable: Java package import: java.util
 def o = java.lang.Object()
 def pt = java.awt.Point(1, 2)
 def tbl: mut ju.Map of (mut shared any, string) = ju.HashMap()
@@ -571,6 +616,7 @@ assert(tbl.get(1.0) == "one" and tbl.get(pt) == "pt" and tbl.get(o) == "obj")
 ## Error: Member used before definition: late
 
 ```babble
+;; skip wasm: not portable: Java package import: java.util
 def C = class () () static (
     def readLate = fn (): int -> ( this.late )
     def r = this.readLate()
@@ -586,6 +632,7 @@ Member used before definition: late
 ## Error: Member used before definition: late (2)
 
 ```babble
+;; skip wasm: not portable: Java package import: java.util
 def LateRef = class () (
     def readLate = fn (): string -> ( this.late )
     def r = this.readLate()
@@ -601,6 +648,7 @@ Member used before definition: late
 ## Error: Member used before definition: b
 
 ```babble
+;; skip wasm: not portable: Java package import: java.util
 def C = class () (
     def getB = fn (): int -> ( this.b )
     def a: int = this.getB()
@@ -616,6 +664,7 @@ Member used before definition: b
 ## Error: Name used before definition: C
 
 ```babble
+;; skip wasm: not portable: Java package import: java.util
 def C = class () () static (
     def getB = fn (): int -> ( C.b )
     def a: int = C.getB()
@@ -631,6 +680,7 @@ Name used before definition: C
 ## ArraySupport.deepEquals across int, double, long, and bool arrays
 
 ```babble
+;; skip wasm: not portable: Java package import: java.util
 assert(dyn((array of int).of(1, 2)) == dyn((array of int).of(1, 2)))
 assert(dyn((array of double).of(1.5)) == dyn((array of double).of(1.5)))
 assert(dyn((array of long).of(long(5))) == dyn((array of long).of(long(5))))
@@ -640,6 +690,7 @@ assert(dyn((array of bool).of(true)) == dyn((array of bool).of(true)))
 ## ArraySupport.deepEquals across byte, short, float, and char arrays
 
 ```babble
+;; skip wasm: not portable: Java package import: java.util
 assert(dyn((array of byte).of(byte(3))) == dyn((array of byte).of(byte(3))))
 assert(dyn((array of short).of(short(4))) == dyn((array of short).of(short(4))))
 assert(dyn((array of float).of(float(1.5))) == dyn((array of float).of(float(1.5))))
@@ -649,6 +700,7 @@ assert(dyn((array of char).of(char("a"))) == dyn((array of char).of(char("a"))))
 ## ArraySupport.deepEquals mismatch across distinct primitive array types and null
 
 ```babble
+;; skip wasm: not portable: Java package import: java.util
 assert(dyn((array of int).of(1)) != dyn((array of double).of(1.0)))
 assert(dyn((array of long).of(long(1))) != dyn((array of byte).of(byte(1))))
 assert(dyn((array of short).of(short(1))) != dyn((array of float).of(float(1.0))))
@@ -658,6 +710,7 @@ assert(dyn((array of int).of(1)) != dyn(null) and dyn(null) != dyn((array of int
 ## ArraySupport.deepToString on long, bool, short, and float arrays
 
 ```babble
+;; skip wasm: not portable: Java package import: java.util
 assert(string((array of long).of(long(1), long(2))) == "[1, 2]")
 assert(string((array of bool).of(true, false)) == "[true, false]")
 assert(string((array of short).of(short(3))) == "[3]")
@@ -667,6 +720,7 @@ assert(string((array of float).of(float(1.5))) == "[1.5]")
 ## Values.hash and ArraySupport.deepHashCode on char arrays in a record key
 
 ```babble
+;; skip wasm: not portable: Java package import: java.util
 def ca = (array of char).of(char("a"), char("b"))
 def tbl: mut ju.Map of (VBox, string) = ju.HashMap()
 tbl.put(VBox(freeze(move(ca))), "ok")
@@ -676,6 +730,7 @@ assert(tbl.get(VBox((array of char).of(char("a"), char("b")))) == "ok")
 ## ArraySupport.from primitive arraycopy fast path, widenBoxedNumeric (Long), and ArraySupport.get
 
 ```babble
+;; skip wasm: not portable: Java package import: java.util
 def src = (array of int).of(10, 20)
 def copy = (array of int)(from: src)
 assert(copy == src and not same(copy, src))
@@ -689,6 +744,7 @@ assert((array of char).of(char("z")).get(0) == char("z"))
 ## Operators union arithmetic across byte, short, long, float, and double
 
 ```babble
+;; skip wasm: not portable: Java package import: java.util
 def op = fn (a: byte | short | int | long | float | double, b: byte | short | int | long | float | double): double -> (
     double((a + b) - (a - b) + (a * b) / b)
 )
@@ -700,6 +756,7 @@ assert(op(float(2.0), short(4)) == 10.0 and op(float(2.0), 4.0) == 10.0)
 ## CoreCollections empty sortedset, set(from: ...), and sortedset(from: ...)
 
 ```babble
+;; skip wasm: not portable: Java package import: java.util
 def ss: mut sortedset of int = sortedset()
 ss.add(3); ss.add(1)
 assert(ss.size() == 2 and ss.first() == 1)

@@ -1,5 +1,9 @@
 # Standard Library: std/time (`BIP051-I5`)
 
+```skip
+interpreter-lean: stuck: No such name: import
+```
+
 ## Duration factories, arithmetic, and comparisons
 
 ```babble

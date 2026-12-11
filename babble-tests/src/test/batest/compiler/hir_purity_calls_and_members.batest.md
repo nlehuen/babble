@@ -19,9 +19,14 @@ def bigInt = fn nothrow (x: int): int -> (try (x) finally ())
 def volLen = fn volatile nothrow (): int -> (def n = java.lang.System.lineSeparator().length(); try (n) finally ())
 ```
 
+```skip
+wasm: not portable: java.lang.System.lineSeparator; not portable: java.lang.Integer.valueOf
+```
+
 ## HirPurity.allArgsPrimitiveOrImmutable: String.equals on immutable String vs mutable Point
 
 ```babble
+;; skip interpreter-lean: stuck: No such name: java
 def run = fn io (n: int): int -> (
     def pt = java.awt.Point(1, 2); var a = 0; var i = 0
     def u1 = "ab".equals("cd"); def u2 = "ab".equals(pt)
@@ -85,6 +90,7 @@ fn run (n:int) -> int {io}
 ## HirPurity: CoreExceptionRef, boxed Integer arithmetic, and char-vs-nullable equality
 
 ```babble
+;; skip interpreter-lean: unsupported: char literal
 def run = fn (ji: java.lang.Integer, chOpt: char?): int -> (
     def uE = exception; def uC = ('a' == chOpt)
     def uU = -ji; def uB1 = ji + 1; def uB2 = 1 + ji
@@ -129,6 +135,7 @@ fn run (ji:int, chOpt:obj) -> int {nothrow unique}
 ## HirPurity: OverloadSelect and non-pure-static JavaMethodCall receivers
 
 ```babble
+;; skip interpreter-lean: unsupported: 'overload'
 def run = fn io (): int -> (
     def ov = overload (fn (x: int): int -> (x), fn (s: string): int -> (s.length()))
     def uOv: fn (int): int = ov
@@ -175,6 +182,7 @@ fn run () -> int {io}
 ## HirPurity: cross-module DirectThisMethodCall pure, throwing, and volatile paths
 
 ```babble
+;; skip interpreter-lean: virtual modules
 def ext = import("ext_rec.ba")
 def run = fn volatile (er: ext.ExtRec): int -> (
     def u1 = er.getPure(); def u2 = er.getThrow(); def u3 = er.getVol()
@@ -339,6 +347,7 @@ fn run () -> int {nothrow unique}
 ## HirPurity: uninitialized Def, captured cell local, capturing closure, Move, and late RecordNew
 
 ```babble
+;; skip interpreter-lean: unsupported: non-null assertion '!'
 tick = 1
 def LateR = record (k: int) ()
 def fUninit = fn (k: int): int -> (var u: int?=null; u=k+1; u!)
@@ -413,6 +422,7 @@ fn run (k:int) -> int {io}
 ## HirPurity: non-inlined calling method with frame-local mutating closure is not dead code
 
 ```babble
+;; skip interpreter-lean: unsupported: 'list'
 def Bag = class (private def xs: list of int = list(1, 2, 3)) (
     def visit = fn calling f (f: fn (int): any?): any? -> (if this.xs.size() == 0 then (return null); for x in this.xs then (f(x)))
     def countAbove = fn calling p (p: fn (int): bool): int -> (var m = 0; this.visit(fn (x: int) -> (if p(x) then (m += 1))); m)

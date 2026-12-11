@@ -13,6 +13,10 @@ def inf = fn (x: double): bool -> (m.isInfinite(x))
 def near = fn (a: double, b: double, eps: double): bool -> (m.abs(a - b) <= eps)
 ```
 
+```skip
+interpreter-lean: stuck: No such name: import; unsupported: float literal; unsupported: type float
+```
+
 ## `exp` special values and magnitude regimes
 
 ```babble

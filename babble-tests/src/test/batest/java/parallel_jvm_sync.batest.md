@@ -2,6 +2,10 @@
 
 References: `BIP043-I2`, `BIP043-I3` (curated Java `send`/`sync`/`threadsafe` axioms for `Atomic*`, `ConcurrentHashMap`, `StringBuilder`, `StringBuffer`, and non-`Send` `ThreadLocal`).
 
+```skip
+interpreter-lean: unsupported: 'parallel'; expects a front-end error; stuck: No such name: import; stuck: No such name: java; unsupport...
+```
+
 ## Reject non-Send ThreadLocal where Send bound is required
 
 ```babble
@@ -32,6 +36,7 @@ Parallel branch must be threadsafe: captures non-Sync variable 'sb'
 ## Curated Sync AtomicInteger and ConcurrentHashMap work in parallel
 
 ```babble
+;; skip wasm: not portable: java.util.concurrent.atomic.AtomicInteger
 def par = import("std/parallel")
 def counter = java.util.concurrent.atomic.AtomicInteger(0)
 def cmap = java.util.concurrent.ConcurrentHashMap of (int, int) ()
@@ -46,6 +51,7 @@ assert(counter.get() == 16 and cmap.size() == 16 and cmap.get(7) == 49)
 ## Curated Sync StringBuffer works across parallel branches
 
 ```babble
+;; skip wasm: not portable: java.lang.StringBuffer
 def buf = java.lang.StringBuffer()
 parallel (
     def a = (buf.append("a"); 1)
@@ -58,6 +64,7 @@ parallel (
 ## Returning outer Sync AtomicInteger from parallel branch is allowed
 
 ```babble
+;; skip wasm: not portable: java.util.concurrent.atomic.AtomicInteger
 def ai = java.util.concurrent.atomic.AtomicInteger(10)
 def out = parallel (
     def a = (ai.addAndGet(5); ai)
@@ -73,6 +80,7 @@ Warning: Identical operands on '-' ('b')
 ## Generic record with mut field is Sync when type argument is Sync
 
 ```babble
+;; skip wasm: not portable: java.util.concurrent.atomic.AtomicInteger
 def MutHold of T = record (x: mut T) ()
 def okSync = fn of (U: Sync) (v: U): int -> (1)
 assert(okSync(MutHold(java.util.concurrent.atomic.AtomicInteger(1))) == 1)
@@ -93,6 +101,7 @@ Type error: type argument MutHold(list(int)) does not satisfy bound Sync
 ## Checked IOException from parallel branch propagates unwrapped to catch
 
 ```babble
+;; skip wasm: not portable: java.io.IOException
 def ok = try (
     parallel (
         def _a = (throw java.io.IOException("io-fail"))

@@ -10,6 +10,10 @@ def add3 = fn (a: int, b: int, c: int): int -> (a + b + c)
 def apply = fn of (Args..., R) (f: fn (Args...): R, args: Args...): R -> (f(...args))
 ```
 
+```skip
+interpreter-lean: expects a front-end error; unsupported: variadic parameters; regex expectation
+```
+
 ## Generic pack forwarding across zero, one, and multiple arguments
 
 ```babble

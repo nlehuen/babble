@@ -36,6 +36,7 @@ Assertion failed: this.x>0
 ## Fast-record delegating init evaluation order: delegating default before pre-delegate body
 
 ```babble
+;; skip interpreter-lean: unsupported: explicit init constructors
 def ck = fn (tag: string, v: int): int -> ( assert(v > 0, tag); v )
 def R = record (a: int, b: int, c: int = ck("tdef", 0)) (
     def d: int = ck("body", this.a)
@@ -57,6 +58,7 @@ ddef
 ## Fast-record delegating init evaluation order: pre-delegate body before delegate args
 
 ```babble
+;; skip interpreter-lean: unsupported: explicit init constructors
 def failAt = fn (tag: string, v: int): int -> ( assert(v > 0, tag); v )
 def R = record (a: int, b: int) (
     init (x: int) -> (
@@ -74,6 +76,7 @@ pre
 ## Fast-record delegating init evaluation order: target default before body and primary init
 
 ```babble
+;; skip interpreter-lean: unsupported: explicit init constructors
 def failAt = fn (tag: string, v: int): int -> ( assert(v > 0, tag); v )
 def R = record (a: int, b: int, c: int = failAt("tdef", 0)) (
     def d: int = failAt("body", this.a)
@@ -90,6 +93,7 @@ tdef
 ## Fast-record delegating init evaluation order: derived body before primary init
 
 ```babble
+;; skip interpreter-lean: unsupported: explicit init constructors
 def failAt = fn (tag: string, v: int): int -> ( assert(v > 0, tag); v )
 def R = record (a: int, b: int) (
     def c: int = failAt("body", this.a)
@@ -106,6 +110,7 @@ body
 ## Fast-record delegating init with captured param, defaults, and widening
 
 ```babble
+;; skip interpreter-lean: unsupported: keyword-only parameters
 def R = record (a: double, b: int = (def t = 4; t + 1), ..., kw: double? = 2) (
     def s: double = ( def k = this.kw; this.a + this.b + (if k != null then ( k ) else ( 0.0 )) )
     init (_: string, x: int, y: double? = 3) -> ( def f = fn () -> ( x + 10 ); this(kw: y, a: f()) )
@@ -121,6 +126,7 @@ println("" + c("a", 2).s + "|" + c("a", 2, 4).s + "|" + c(1.5, kw: 5).s + "|" + 
 ## Fast-record primary ctor mixed with non-fast rest-param delegating init fallbacks
 
 ```babble
+;; skip interpreter-lean: unsupported: explicit init constructors
 def R = record (a: int, b: int) (
     def s: int = this.a + this.b
     init (_: string, xs: int...) -> ( var acc = 0; for v in xs then ( acc += v ); this(acc, 1) )

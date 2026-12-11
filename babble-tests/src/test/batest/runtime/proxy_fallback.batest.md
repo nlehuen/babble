@@ -18,6 +18,11 @@ def args17 = fn io (a: mut shared any, b: mut shared any, c: mut shared any, d: 
 def makeP17 = fn io () -> ( Demo.Arity17Sam(fn (a, b, c, d, e, f, g, h, i, j, k, l, m, n, o, p, q) -> ( a + b )) )
 ```
 
+```skip
+interpreter-lean: unsupported: 'axiom'; expects a front-end error
+wasm: not portable: Java package import: org.babblelang.tests
+```
+
 ## Case 1
 
 ```babble

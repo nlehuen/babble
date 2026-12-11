@@ -15,6 +15,7 @@ def EvalConflict = interface (def f: fn (p: V2): int)
 ## `$u0` interface calls: named args and side-effecting receiver
 
 ```babble
+;; skip verifier-lean: outside the fragment: named arguments
 def Impl = class () implements Eval (
     def eval = fn (p: V2, scale: double): double -> ((p.x + p.y) * scale)
 )
@@ -28,6 +29,7 @@ assert(getEval().eval(V2(2.0, 3.0), 2.0) == 10.0 and ticks == 1)
 ## `$u0` interface calls: reassigned var arg and nullable receiver
 
 ```babble
+;; skip verifier-lean: outside the fragment: comparison with null
 def Impl = class () implements Eval (
     def eval = fn (p: V2, scale: double): double -> ((p.x + p.y) * scale)
 )
@@ -43,6 +45,7 @@ assert(callVar(Impl(), Impl(), V2(1.0, 2.0)))
 ## `$u0` implementor disqualifiers: escaping param and var param
 
 ```babble
+;; skip interpreter-lean: unsupported: 'list'
 def I1 = interface (def run: fn (p: V2): double)
 def Escaper = class () implements I1 (
     def run = fn (p: V2): double -> (def xs = list.of(p); xs.get(0).x)
@@ -57,6 +60,7 @@ assert(a.run(V2(3.0, 4.0)) == 3.0 and b.run(V2(3.0, 4.0)) == 4.0)
 ## `$u0` implementor disqualifiers: optional extra parameter
 
 ```babble
+;; skip verifier-lean: outside the fragment: default arguments
 def I1 = interface (def run: fn (p: V2): double)
 def OptImpl = class () implements I1 (
     def run = fn (p: V2, k: double = 2.0): double -> (p.x * k)
@@ -139,6 +143,7 @@ assert(e.eval(V2(3.0, 1.0), 2.0) == 7.0)
 ## `$u0` call-site guards: captured record var, widening record arg, and nullable receiver
 
 ```babble
+;; skip interpreter-lean: unsupported: 'double'
 def Fast = class () implements Eval (
     def eval = fn (p: V2, scale: double): double -> (p.x * scale + p.y)
 )

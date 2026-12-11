@@ -2,6 +2,10 @@
 
 References: BIP011 (§7 primitive unboxing), BIP001 (RM001/RM003 lowering)
 
+```skip
+interpreter-lean: expects a front-end error; unsupported: char literal; unsupported: float literal
+```
+
 ## Captured mutable ByteCell, ShortCell, and CharCell
 
 ```babble

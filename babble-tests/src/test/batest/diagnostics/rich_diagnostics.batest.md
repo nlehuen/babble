@@ -7,6 +7,10 @@ References: BIP062 (structured diagnostics, multi-span rendering, provenance sec
 export def clamp = fn (n: int): int -> ( n )
 ```
 
+```skip
+interpreter-lean: expects a compile-time diagnostic; unsupported: 'match'
+```
+
 ## Syntax error with unclosed delimiter secondary span
 
 ```babble

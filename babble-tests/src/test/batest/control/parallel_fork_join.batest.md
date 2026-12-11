@@ -2,6 +2,10 @@
 
 References: `BIP043-I4` (`parallel (def ... ) [then (...)]` across front end, DRF effect checker, thread-safe interpreter, HIR, JVM `LambdaMetafactory`, and sequential Wasm 3.0 lowering).
 
+```skip
+interpreter-lean: unsupported: 'parallel'; expects a front-end error; unsupported: 'list'; unsupported: char literal
+```
+
 ## Basic parallel fork-join with bindings
 
 ```babble

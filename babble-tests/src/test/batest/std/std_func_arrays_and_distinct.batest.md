@@ -12,6 +12,10 @@ def throws = fn io (g: fn io (): any?): bool -> (
 )
 ```
 
+```skip
+interpreter-lean: unsupported: 'array'; unsupported: 'list'; unsupported: char literal
+```
+
 ## `seqArray` over reference, `int`, `long`, and `double` arrays
 
 ```babble

@@ -22,6 +22,10 @@ def Cat = record (n: string) implements Animal (
 )
 ```
 
+```skip
+interpreter-lean: unsupported: 'match'; regex expectation; unsupported: char literal; unsupported: 'list'; unsupported: 'array'
+```
+
 ## Integer dense switch and else
 
 ```babble

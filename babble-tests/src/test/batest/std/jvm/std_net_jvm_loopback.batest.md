@@ -13,6 +13,11 @@ def failsNet = fn io (f: fn io (): any?): bool -> (
 )
 ```
 
+```skip
+interpreter-lean: unsupported: 'array'; stuck: No such name: import; unsupported: 'string'
+wasm: JVM-only std/jvm spec
+```
+
 ## Loopback TCP listen, connect, read, write, flush, and timeout
 
 ```babble

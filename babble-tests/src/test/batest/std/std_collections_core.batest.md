@@ -12,6 +12,10 @@ def throws = fn io (f: fn io (): any?): bool -> (
 )
 ```
 
+```skip
+interpreter-lean: stuck: No such name: import; unsupported: char literal; unsupported: 'list'; unsupported: non-null assertion '!'; uns...
+```
+
 ## `TreeMap` ascending and descending insertions trigger growth and rotations
 
 ```babble

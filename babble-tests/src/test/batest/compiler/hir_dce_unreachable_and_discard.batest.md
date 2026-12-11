@@ -21,6 +21,8 @@ def pick = fn (x: int): int -> (if x > 0 then (addMul(x, 1)) else (0))
 ## HirDcePass: dead pure bindings, discard(...), and unreachable code after return
 
 ```babble
+;; skip interpreter-lean: stuck: No such name: java
+;; skip wasm: not portable: java.lang.StringBuilder
 def log = java.lang.StringBuilder()
 def step = fn io (t: string): int -> (log.append(t); 1)
 def run = fn io (): int -> (
@@ -64,6 +66,8 @@ fn run () -> int {io}
 ## HirDcePass: unreachable code after continue and break in a for loop
 
 ```babble
+;; skip interpreter-lean: unsupported: 'list'
+;; skip wasm: not portable: java.lang.StringBuilder
 def log = java.lang.StringBuilder()
 def step = fn io (t: string): int -> (log.append(t); 1)
 def run = fn io (xs: list of int): int -> (
@@ -126,6 +130,7 @@ fn run (xs:obj) -> int {io}
 ## HirDcePass & HirPurity: dead CoreCollectionRef, FunctionRef, TypeApply, As, and recursive-by-name bindings
 
 ```babble
+;; skip interpreter-lean: unsupported: 'list'
 def idG of T = fn (x: T): T -> (x)
 def sRec = fn (n: int): int -> (if n <= 0 then (0) else (sRec(n - 1) + 1))
 def run = fn (x: int): int -> (
@@ -174,6 +179,7 @@ fn run (x:int) -> int {pure unique}
 The dead nested `Block` is deleted, but the inlined `sumL` loop stays: iterating a `list` is not `nothrow`, since a stale `subList` view throws `ConcurrentModificationException` (`BIP032` round 13).
 
 ```babble
+;; skip interpreter-lean: unsupported: 'list'
 def sumL = fn (xs: list of int): int -> (var s = 0; for e in xs then (s += e); s)
 def run = fn (xs: list of int, p: int): int -> (
   def deadSum = sumL(xs)
@@ -228,6 +234,7 @@ fn run (xs:obj, p:int) -> int {pure unique}
 ## HirPurity: dead mutable-arg call and throwing/non-terminating for loop stay preserved
 
 ```babble
+;; skip interpreter-lean: unsupported: 'list'
 def Box = class (var v: int) ()
 def touch = fn (b: mut Box): int -> (b.v += 1; b.v)
 def run = fn (b: mut Box, xs: list of int): int -> (
@@ -284,6 +291,7 @@ fn run (b:obj, xs:obj) -> int {unique}
 ## HirDcePass: unused uninitialized def and fn/class param defaults with dead code
 
 ```babble
+;; skip verifier-lean: outside the fragment: default arguments
 def fnDef = fn (a: int = (def d = 1; 1 + 2), b: int = (def e = 2; 3 + 4)): int -> (
     def unused: int? = null
     a + b
@@ -325,6 +333,8 @@ fn fnDef (a:int=3:int, b:int=7:int) -> int {nothrow commutative associative uniq
 ## HirDcePass: unreachable code after throw is eliminated
 
 ```babble
+;; skip interpreter-lean: stuck: No such name: java
+;; skip wasm: not portable: java.lang.StringBuilder
 def log = java.lang.StringBuilder()
 def afterThrow = fn io (b: bool): int -> (
     if b then (throw exception("boom"); log.append("DEAD"))
@@ -364,6 +374,7 @@ fn afterThrow (b:bool) -> int {io}
 ## HirDcePass: named discard argument stays preserved
 
 ```babble
+;; skip interpreter-lean: unsupported: named arguments to discard
 def runNamed = fn (x: int): int -> (discard(value: x + 1); x)
 assert(runNamed(5) == 5)
 ```
@@ -429,6 +440,7 @@ fn run (x:int) -> int {io}
 A `fn mut nothrow` method called on `this.field` mutates receiver state and must not be marked `PURE` by `EffectChecker.recordCallEffectsInExpr` or dropped by `HirDcePass` at `-O1`/`-O2`.
 
 ```babble
+;; skip interpreter-lean: virtual modules
 def text = import("std/text")
 def Accum = class () (
   private def sb: mut shared text.StringBuilder = text.StringBuilder()

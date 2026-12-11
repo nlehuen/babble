@@ -55,6 +55,7 @@ fn reassoc (x:int) -> int {nothrow injective unique}
 ## Canonical HIR golden: idempotent collapse and stage=after:HirEGraphSimplify
 
 ```babble
+;; skip interpreter-lean: stuck: No such name: java
 def norm = fn (x: int): int -> (
     bigClamp(bigClamp(java.lang.Math.abs(java.lang.Math.abs(x))))
 )
@@ -107,6 +108,8 @@ fn clean (s:obj) -> obj {nothrow idempotent unique}
 ## Canonical HIR golden: strict IEEE-754 double preservation (-O0,-O1)
 
 ```babble
+;; skip interpreter-lean: stuck: No such name: java
+;; skip wasm: not portable: java.lang.Double.NaN
 def add3 = fn (x: double): double -> ( x + 1.0 + 2.0 )
 assert(add3(1.0) == 4.0 and java.lang.Double.isNaN(add3(java.lang.Double.NaN)))
 ```
@@ -126,6 +129,7 @@ fn add3 (x:double) -> double {nothrow monotone unique}
 ## Double integer negation and byte/short unary negation in E-graph
 
 ```babble
+;; skip interpreter-lean: unsupported: type byte
 def dblNegI = fn (x: int): int -> ( -(-x) )
 def dblNegL = fn (x: long): long -> ( -(-x) )
 def negNarrow = fn (b: byte, s: short): int -> ( ((-b) + 0) + ((-s) + 0) )
@@ -165,6 +169,7 @@ fn negNarrow (b:byte, s:short) -> int {nothrow unique}
 ## E-graph rebuild of boolean EQ/NEQ and non-static String.trim receiver
 
 ```babble
+;; skip interpreter-lean: unsupported: member trim of string
 def eqSimp = fn (a: bool, b: bool): bool -> ( (not (not a)) == b )
 def neqSimp = fn (a: bool, b: bool): bool -> ( (not (not a)) != b )
 def trimCat = fn (s: string): string -> ( ((s + "a") + "b").trim() )
@@ -280,6 +285,8 @@ top-level:
 ## Idempotent Java eligibility guards: axiom String.toUpperCase and String.toLowerCase with arg
 
 ```babble
+;; skip interpreter-lean: unsupported: 'axiom'
+;; skip wasm: not portable: java.util.Locale.ROOT
 axiom java.lang.String.toUpperCase: fn pure nothrow idempotent
 axiom java.lang.String.toLowerCase: fn pure nothrow idempotent
 def f = fn (s: string): bool -> (
@@ -303,6 +310,7 @@ fn f (s:obj) -> bool {pure unique}
 ## Mismatched nested static and instance idempotent Java calls on impure args
 
 ```babble
+;; skip interpreter-lean: unsupported: 'axiom'
 axiom java.lang.String.toUpperCase: fn pure nothrow idempotent
 def bumpD = fn io (): double -> (tick += 1; -2.5)
 def bumpS = fn io (): string -> (tick += 1; "  ab ")
@@ -387,6 +395,8 @@ fn f (x:int, y:int) -> double {nothrow unique}
 ## Reflexive equality (a == a -> true, a != a -> false) on exact primitives and strings; floats/doubles stay un-folded
 
 ```babble
+;; skip interpreter-lean: unsupported: type float
+;; skip wasm: not portable: java.lang.Double.NaN
 def reflEq = fn (b: bool, x: int, s: string): bool -> (
     (b == b) and not (b != b) and ((x + 1) == (1 + x)) and not (x != x) and
     (s == s) and not (((s + "a") + "b") != (s + "ab"))
@@ -449,6 +459,8 @@ fn reflFloat (d:double, f:float) -> bool {nothrow unique}
 ## Reflexive equality must not rewrite arbitrary any or impure operands
 
 ```babble
+;; skip interpreter-lean: stuck: No such name: java
+;; skip wasm: not portable: java.lang.Object
 def checkNoRefl = fn io (a: any): bool -> (
     (a == a) and not (a != a) and not (bump() == bump()) and (bump() != bump())
 )

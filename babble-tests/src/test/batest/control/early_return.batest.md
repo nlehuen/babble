@@ -22,6 +22,7 @@ assert(findFirstEven(2) == -1)
 ## Early return widens int to double when matching explicit return type
 
 ```babble
+;; skip interpreter-lean: unsupported: 'string'
 def f = fn (flag: bool): double -> (
     if flag then (
         return 3
@@ -36,6 +37,7 @@ assert(f(false) == 4.5)
 ## Case 3
 
 ```babble
+;; skip verifier-lean: outside the fragment: comparison with null
 def f = fn (x: int) -> (
     if x < 0 then (
         return null
@@ -49,6 +51,7 @@ assert(f(5) == 10)
 ## Error: Type error: expected int, got string
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def f = fn (x: int): int -> (
     if x < 0 then (
         return "bad"
@@ -64,6 +67,7 @@ Type error: expected int, got string
 ## Error: return outside of a function
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 return 1
 ```
 

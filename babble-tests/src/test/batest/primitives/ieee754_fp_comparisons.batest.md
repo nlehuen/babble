@@ -18,6 +18,10 @@ def maskD = fn (a: double, b: double): int -> (
 )
 ```
 
+```skip
+interpreter-lean: unsupported: float literal; unsupported: type float; expects a front-end error
+```
+
 ## Double conditional branches across all 12 op-polarity pairs
 
 ```babble

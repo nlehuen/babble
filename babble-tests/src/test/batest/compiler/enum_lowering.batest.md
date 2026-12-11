@@ -5,6 +5,7 @@ Verifies target-neutral `HirEnumOpt` folds (constant `.ordinal`/`.name`/`.value`
 ## Dense enum match lowers to Wasm br_table
 
 ```babble
+;; skip interpreter-lean: unsupported: 'match'
 def Day = enum ( def MON; def TUE; def WED; def THU )
 def num = fn (d: Day): int -> (
     match d
@@ -54,6 +55,7 @@ contains br_table
 ## Constant enum ops and single-assignment propagation fold at -O1
 
 ```babble
+;; skip interpreter-lean: unsupported: member length of string
 def Http = enum of int ( def OK = 200; def NOT_FOUND = 404; def ERROR = 500 )
 def folded = fn (): int -> (
     def c = Http.NOT_FOUND
@@ -84,6 +86,7 @@ fn folded () -> int {nothrow unique}
 ## Constant enum match folds completely at -O1
 
 ```babble
+;; skip interpreter-lean: unsupported: 'match'
 def Color = enum ( def RED; def GREEN; def BLUE )
 def pick = fn (): int -> (
     def c = Color.GREEN

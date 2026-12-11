@@ -2,6 +2,10 @@
 
 References: BIP062 (E0601-E0610 runtime diagnostics, JvmLocalVarEmitter primitive/generic/scoped locals, InterpreterFrames and BabbleStackTrace edge cases)
 
+```skip
+interpreter-lean: expects a compile-time diagnostic; unsupported: char literal; unsupported: non-null assertion '!'; unsupported: 'int'...
+```
+
 ## Primitive and generic local variables at -O0
 
 ```babble
@@ -155,6 +159,7 @@ error\[E0607\]:.*
 ## Runtime E0609 dynamic import failure diagnostic
 
 ```babble
+;; skip wasm: not portable: dynamic import
 def name = "missing_" + "mod.ba"
 import(name)
 ```
@@ -257,6 +262,7 @@ at <module> (<input>:2)
 ## Java interop exception preserves E0607 code
 
 ```babble
+;; skip wasm: not portable: java.lang.Integer.parseInt
 def parse = fn io (s: string): int -> ( java.lang.Integer.parseInt(s) )
 parse("abc")
 ```
@@ -269,6 +275,7 @@ error\[E0607\]:.*NumberFormatException.*
 ## Java interop IllegalStateException yields E0608 code
 
 ```babble
+;; skip wasm: not portable: java.util.ArrayList
 def fail = fn io (): null -> (
     def it = java.util.ArrayList of int ().iterator()
     it.remove()
@@ -285,6 +292,7 @@ error\[E0608\]:.*IllegalStateException.*
 ## ArrayStoreException yields E0604 code
 
 ```babble
+;; skip wasm: not portable: java.lang.System.arraycopy
 def badStore = fn io (): null -> (
     def src = array of int (1)
     def dst = array of string? (1)

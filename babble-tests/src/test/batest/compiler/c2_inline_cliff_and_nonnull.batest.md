@@ -9,9 +9,14 @@ def Demo = import("org.babblelang.tests").JavaClassDemo
 def dyn = fn (v: any?): any? -> ( v )
 ```
 
+```skip
+interpreter-lean: stuck: No such name: import; expects a front-end error; unsupported: non-null assertion '!'
+```
+
 ## Nested std/math calls inline pure JavaMethodCall args without closure frame
 
 ```babble
+;; skip wasm: not portable: Java package import: org.babblelang.tests
 def pick = fn (a: double, b: double, c: double): double -> (
     math.max(a, math.min(b, c))
 )
@@ -38,6 +43,7 @@ fn run (x:double, y:double, z:double) -> double {nothrow unique}
 ## Mutable argument evaluation order is preserved around inlined pure math calls
 
 ```babble
+;; skip wasm: not portable: Java package import: org.babblelang.tests
 def combine = fn (a: double, b: double): double -> ( b - a )
 def orderTest = fn (): double -> (
     var n = 1.0
@@ -88,6 +94,7 @@ fn orderTest () -> double {nothrow unique}
 ## Immutable class static final methods, mutable class methods, and captured class methods
 
 ```babble
+;; skip wasm: not portable: Java package import: org.babblelang.tests
 def ImmutablePair = class (def x: double, def y: double) (
     def sum = fn (): double -> ( this.x + this.y )
     def scaled = fn (k: double): double -> ( this.sum() * k )
@@ -135,6 +142,7 @@ class ImmutablePair (x:double, y:double)
 ## Local class capturing outer variable skips static final method hoisting
 
 ```babble
+;; skip wasm: not portable: Java package import: org.babblelang.tests
 def makeCaptured = fn (k: int): int -> (
     def Local = class (def a: int) (
         def get = fn (): int -> ( this.a + k )
@@ -168,6 +176,7 @@ fn makeCaptured (k:int) -> int {nothrow unique}
 ## Constructor TDZ read through helper method throws Member used before definition
 
 ```babble
+;; skip wasm: not portable: Java package import: org.babblelang.tests
 def EarlyRead = class () (
     def readOwn = fn (): int -> ( this.x )
     def a = this.readOwn()
@@ -183,6 +192,7 @@ Member used before definition: x
 ## Static nonNull elides scope check on guaranteed non-null receiver
 
 ```babble
+;; skip wasm: not portable: Java package import: org.babblelang.tests
 def Tag = class (def name: string) (
     def label = fn (): string -> ( this.name.trim() )
 )
@@ -224,6 +234,7 @@ fn runNonNull (arr:obj) -> obj {pure unique}
 ## Unannotated Java return Demo.first(list(null)) still fails null check at runtime
 
 ```babble
+;; skip wasm: not portable: Java package import: org.babblelang.tests
 Demo.first(list(null))!
 ```
 
@@ -245,6 +256,7 @@ Not a scope: v
 ## SelfRecurseCall omits recurseTarget while value-read recurse preserves it
 
 ```babble
+;; skip wasm: not portable: Java package import: org.babblelang.tests
 def fact = fn (n: int): int -> ( if n <= 1 then ( 1 ) else ( n * recurse(n - 1) ) )
 def callFn = fn (f: fn (int): int, x: int): int -> ( f(x) )
 def recVal = fn (n: int): int -> (

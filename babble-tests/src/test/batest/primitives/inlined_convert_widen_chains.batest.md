@@ -2,6 +2,10 @@
 
 Covers `HirConstFolder.tryFoldWiden` and `tryFoldConvert` (identity, bool/char const, box/unbox cancellation, and lossless widening chains) at `-O1`.
 
+```skip
+interpreter-lean: unsupported: type byte; unsupported: char literal
+```
+
 ## Inlined implicit widening chains across byte, short, int, long, and double
 
 ```babble

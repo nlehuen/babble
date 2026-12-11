@@ -6,6 +6,10 @@ be assigned to. Value axioms (`axiom name: T`) declare statically typed
 external bindings (resolved at runtime from the host) with full type, effect,
 ownership, and scoping checks.
 
+```skip
+interpreter-lean: expects a front-end error; unsupported: 'axiom'
+```
+
 ## Undeclared name read at top level fails at compile time
 
 ```babble

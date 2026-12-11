@@ -17,6 +17,11 @@ def Cb = class () implements tests.JavaClassDemo.TypedCallback (
 )
 ```
 
+```skip
+interpreter-lean: expects a front-end error; unsupported: Java interfaces
+wasm: not portable: Java package import: org.babblelang.tests
+```
+
 ## Unboxing null Java Double fails with expected double error
 
 ```babble

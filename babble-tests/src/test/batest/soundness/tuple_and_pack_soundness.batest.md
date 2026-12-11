@@ -8,6 +8,10 @@ def func = import("std/func")
 def Box = class (var v: int) ()
 ```
 
+```skip
+interpreter-lean: expects a front-end error; regex expectation; unsupported: 'tuple'; unsupported: 'list'; stuck: No such name: import;...
+```
+
 ## Cannot launder named mut unique Box into const tuple without freeze
 
 ```babble

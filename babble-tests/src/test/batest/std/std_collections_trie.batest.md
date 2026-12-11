@@ -12,6 +12,10 @@ def eVals = fn of V (xs: Iterable of (col.MapEntry of (string, V))): mut unique 
 def mkTrie = fn (ks: list of string): mut shared col.DaTrie of int -> (def t = col.trie of int(); var i = 0; for k in ks then (t.put(k, i); i += 1); t)
 ```
 
+```skip
+interpreter-lean: unsupported: 'list'
+```
+
 ## Empty `DaTrie`, `Trie`/`MutableTrie` polymorphism, `clear`, and `compact`
 
 ```babble

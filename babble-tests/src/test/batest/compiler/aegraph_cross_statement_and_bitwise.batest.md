@@ -255,6 +255,7 @@ fn bitLaws (x:int, y:int) -> int {nothrow unique}
 ## Long bitwise identities, shift-zero/masking, and boolean bitwise laws
 
 ```babble
+;; skip interpreter-lean: unsupported: 'long'
 def shI = fn (v: int, s: int): int -> (v << s)
 def shL = fn (v: long, s: int): long -> (v << s)
 def shiftLaws = fn (x: int, lx: long): long -> (
@@ -434,6 +435,7 @@ fn branchEqStr (s1:obj, s2:obj) -> int {nothrow commutative unique}
 ## Cross-statement conversion, widening chain, and box/unbox elimination
 
 ```babble
+;; skip interpreter-lean: unsupported: type byte
 def convChain = fn (b: byte, x: int): double -> (
     def s: short = b
     def i: int = s
@@ -561,6 +563,7 @@ fn cascadeLong (y:long) -> long {nothrow unique}
 ## Narrow-origin factor cancellation and constant-pair difference folding
 
 ```babble
+;; skip interpreter-lean: unsupported: type short
 def narrowMulDiv = fn (s: short, n: int, nz: int): long -> (
     def a: int = (s * 6) // 6
     def b: long = (n * 10L) // 10L
@@ -601,6 +604,7 @@ fn narrowMulDiv (s:short, n:int, nz:int) -> long {pure unique}
 ## Cross-statement arithmetic `convert` widening chain collapse
 
 ```babble
+;; skip interpreter-lean: unsupported: type byte
 def convStep = fn (b: byte, s: short): double -> (
     def bi = b + 0
     def bl = bi + 0L

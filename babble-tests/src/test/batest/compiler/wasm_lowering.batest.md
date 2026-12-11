@@ -75,6 +75,7 @@ contains return_call
 ## Closed-world intersection bitset check uses single i64.and + i64.eq (BIP025-D7)
 
 ```babble
+;; skip interpreter-lean: unsupported: 'is'
 def A = interface (
     def a: fn (): int
 )
@@ -215,6 +216,7 @@ contains call $unbox_int
 ## Default parameters keep an adapting thunk (BIP025-D7)
 
 ```babble
+;; skip verifier-lean: outside the fragment: default arguments
 def D = interface (
     def f: fn (n: int): int
 )
@@ -367,6 +369,7 @@ fn twice () -> int {pure}
 ## Matching default parameters need no adapting thunk (BIP025-D7)
 
 ```babble
+;; skip verifier-lean: outside the fragment: default arguments
 def R = interface (
     def f: fn (n: int, k: int = ...): int
 )
@@ -460,6 +463,7 @@ fn pick (a:double, b:double, c:double) -> double {nothrow unique}
 ## Nothrow finally elides inner suppression handler (BIP025-D13, BIP028-D5)
 
 ```babble
+;; skip verifier-lean: outside the fragment: typed catch
 var cleanup = 0
 def safeFinally = fn io (boom: bool): int -> (
     try (
@@ -616,6 +620,7 @@ export def twice = fn (x: int): int -> (x * 2)
 ```
 
 ```babble
+;; skip interpreter-lean: stuck: No such name: import
 def lib = import("lib.ba")
 def n = 21
 println(lib.twice(n))
@@ -653,6 +658,7 @@ contains (export "_babble_error_js" (func $_babble_error_js))
 A top-level `export def` function of the entry module whose parameters and result are all scalars becomes a WebAssembly export with its unboxed signature, so the host or another Wasm module links to it directly. A `string` parameter or result, an optional parameter, a function that is not exported, and a name the loader already exports (`_start`) stay internal.
 
 ```babble
+;; skip interpreter-lean: unsupported: 'export'
 export def scale = fn (x: double, k: int): double -> (x * k)
 export def pos = fn (n: long): bool -> (n > 0)
 export def str = fn (s: string): string -> (s)

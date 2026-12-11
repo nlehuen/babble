@@ -12,6 +12,10 @@ def Node = record (v: int, next: Node?) ()
 def Holder = class (var x: any?) ()
 ```
 
+```skip
+interpreter-lean: expects a front-end error; unsupported: 'is'; unsupported: 'as'; stuck: No such name: java
+```
+
 ## Case 1
 
 ```babble
@@ -56,6 +60,7 @@ Cannot assign to field .v through const borrowed reference
 ## Case 5
 
 ```babble
+;; skip wasm: not portable: java.util.Optional.of
 def keep = fn (h: mut Holder, o: java.util.Optional of int) -> ( h.x = o )
 def hh = Holder(null)
 keep(hh, java.util.Optional.of(1))

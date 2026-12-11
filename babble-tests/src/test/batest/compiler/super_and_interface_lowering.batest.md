@@ -13,6 +13,10 @@ def Vec = class (def n: int) (
 )
 ```
 
+```skip
+interpreter-lean: unsupported: 'as'
+```
+
 ## 2-level interface inheritance super(G2) and ancestor is/as checks
 
 ```babble
@@ -49,6 +53,7 @@ class GG
 ## Sub-interface extending Java IntPredicate with default method and is check
 
 ```babble
+;; skip wasm: not portable: java.util.function.IntPredicate
 def SubP = interface extends java.util.function.IntPredicate (
     def test = fn (x: int): bool -> ( x > 0 )
 )
@@ -199,6 +204,7 @@ class C (v:int)
 ## Safe-navigation call on nullable Java receiver
 
 ```babble
+;; skip wasm: not portable: java.lang.StringBuilder
 def s1: java.lang.StringBuilder? = java.lang.StringBuilder("abc")
 def s2: java.lang.StringBuilder? = null
 assert(s1?.length() == 3 and s2?.length() == null)
@@ -225,6 +231,7 @@ top-level:
 ## emitReturnToJava double->void POP2 on Runnable and Object->double on DoubleSupplier
 
 ```babble
+;; skip wasm: not portable: java.lang.Runnable
 def dyn = fn (v: any): any -> ( v )
 def DS = class () implements java.util.function.DoubleSupplier (
     def getAsDouble = fn (): any -> ( dyn(3.5) )
@@ -272,6 +279,7 @@ fn DS.getAsDouble () -> obj {nothrow unique}
 ## Java primitive bridge args: DoublePredicate and IntPredicate
 
 ```babble
+;; skip wasm: not portable: java.util.function.DoublePredicate.test
 def DP = class () implements java.util.function.DoublePredicate ( def test = fn (d: double): bool -> ( d > 0.0 ) )
 def IP = class () implements java.util.function.IntPredicate ( def test = fn (i: int): bool -> ( i > 0 ) )
 def dp: mut shared java.util.function.DoublePredicate = DP()
@@ -298,6 +306,7 @@ class DP
 ## Java primitive bridge args: IntToDoubleFunction
 
 ```babble
+;; skip wasm: not portable: java.util.function.IntToDoubleFunction.applyAsDouble
 def I2D = class () implements java.util.function.IntToDoubleFunction (
     def applyAsDouble = fn (i: int): double -> ( i + 0.5 )
 )
@@ -393,6 +402,7 @@ class C
 ## Diamond Java interfaces (Closeable + AutoCloseable) and non-top-level block class expressions
 
 ```babble
+;; skip wasm: not portable: java.io.Closeable
 def Res = class () implements java.io.Closeable, java.lang.AutoCloseable ( def close = fn () -> () )
 def r = Res(); r.close()
 def C1 = ( def tag = 1; class (def v: int) ( def get = fn (): int -> ( this.v + tag ) ) )

@@ -13,6 +13,11 @@ def First = class (def k: int) implements Named (
 )
 ```
 
+```skip
+interpreter-lean: session
+wasm: session case (no Wasm REPL)
+```
+
 ## Polymorphic interface dispatch transitions SelectCache/CallSite across ScriptClassLoaders
 
 ```babble

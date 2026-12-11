@@ -2,6 +2,10 @@
 
 Promoted from `BIP032` round 21 quarantine (`types_t1_java_interface_method_signature.batest.md`, `types_t1_java_call_solver_heap_pollution.batest.md`, `types_t5_java_sam_ctor_unchecked.batest.md`, `types_t3_narrow_nullable_is.batest.md`, `types_t1_java_variance_inherited_method.batest.md`, `types_t1_match_value_erased_generic_record.batest.md`, `types_t6_field_init_default_param_this.batest.md`, `types_t2_primitive_array_substitution_holes.batest.md`, `types_t4_match_exhaustiveness_array_subtypes.batest.md`).
 
+```skip
+interpreter-lean: expects a front-end error; regex expectation; unsupported: 'overload'; unsupported: Java interfaces
+```
+
 ## Class implementing Java Supplier of string must reject int return type
 
 ```babble
@@ -256,6 +260,7 @@ Type error: expected java.util.function.IntUnaryOperator, got fn of T (s: string
 ## Inherited overloaded Babble interface default must enforce inbound checks on Java bridge (BIP032 round 22)
 
 ```babble
+;; skip wasm: not portable: java.util.function.Function
 def Base = interface (
     def apply = overload (
         fn (s: string): int -> (s.length()),
@@ -504,6 +509,7 @@ Type error: expected string, got string?
 ## Direct-implemented IntSupplier binds ScriptRuntime on foreign Java threads (BIP032 round 27)
 
 ```babble
+;; skip wasm: not portable: java.util.stream.IntStream.sum
 def S = class () implements java.util.function.IntSupplier (
     def getAsInt = fn (): int -> (
         def c = class () implements Closer (def close = fn mut () -> (()))

@@ -1,5 +1,9 @@
 # Layer 1 `std/text` (`BIP051-D1`)
 
+```skip
+interpreter-lean: unsupported: char literal; stuck: No such name: import; unsupported: 'array'; unsupported: float literal
+```
+
 ## `StringBuilder` append, clear, and toString
 
 ```babble

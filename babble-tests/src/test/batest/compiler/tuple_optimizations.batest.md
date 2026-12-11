@@ -8,6 +8,10 @@ def add2 = fn (a: int, b: int): int -> (a + b)
 def add3 = fn (a: int, b: int, c: int): int -> (a + b + c)
 ```
 
+```skip
+interpreter-lean: unsupported: 'tuple'; unsupported: spread arguments
+```
+
 ## Pure tuple size folds to constant at O1 and O2
 
 ```babble

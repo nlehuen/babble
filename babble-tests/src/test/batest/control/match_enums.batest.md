@@ -18,6 +18,10 @@ def Day = enum (
 )
 ```
 
+```skip
+interpreter-lean: expects a front-end error; unsupported: 'match'
+```
+
 ## Exhaustive match covering every canonical constant
 
 ```babble

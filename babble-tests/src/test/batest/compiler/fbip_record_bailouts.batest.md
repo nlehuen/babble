@@ -23,6 +23,10 @@ def heavy = fn (a: Vec3, b: Vec3): double -> (
 )
 ```
 
+```skip
+interpreter-lean: unsupported: 'list'; unsupported: 'int'; virtual modules
+```
+
 ## FBIP record reuse with two unique same-type params, non-unique reads/assigns, and plain class
 
 ```babble
@@ -200,6 +204,7 @@ fn nonInitRef (h:obj) -> obj {volatile nothrow}
 ## FBIP record reuse classRef purity: impure block classRef bails out
 
 ```babble
+;; skip wasm: not portable: java.lang.StringBuilder
 def log = java.lang.StringBuilder()
 def impureRef = fn io (h: mut unique Holder): Holder -> (
     ( log.append("H"); Holder )(h.items, h.count + 3)

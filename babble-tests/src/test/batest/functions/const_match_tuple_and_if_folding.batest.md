@@ -2,6 +2,10 @@
 
 Covers `HirConstFolder.tryFoldCoreMethodCall`, `tryFoldConstMatch`, `matchConstPattern`, `adaptIfBranch`, and `tryFoldConvert` lossless widening chains at `-O1`.
 
+```skip
+interpreter-lean: unsupported: 'match'; unsupported: 'tuple'; unsupported: char literal; unsupported: non-null assertion '!'; unsupport...
+```
+
 ## Tuple literal size and get folding on pure literals
 
 ```babble

@@ -3,6 +3,7 @@
 ## Implicit prelude `Closer` without explicit import
 
 ```babble
+;; skip interpreter-lean: stuck: No such name: Closer
 var closed = false
 def Handle = class () implements Closer (
     def close = fn io (): null -> (closed = true; null)
@@ -15,6 +16,7 @@ assert(closed)
 ## Implicit prelude `Iterable`, `Iterator`, `Appendable`
 
 ```babble
+;; skip interpreter-lean: unsupported: 'list'
 def sum = fn (xs: Iterable of int): int -> (
     var acc = 0
     for x in xs then (acc += x)
@@ -34,6 +36,7 @@ ok
 ## Implicit prelude `STDERR` is an `Appendable` distinct from `STDOUT`
 
 ```babble
+;; skip interpreter-lean: stuck: No such name: STDERR
 def err: Appendable = STDERR
 assert(not same(STDOUT, err))
 ```
@@ -49,6 +52,7 @@ assert(c.tag == "mine")
 ## Explicit `import("std/atoms")` shares canonical `Closer` with prelude
 
 ```babble
+;; skip interpreter-lean: unsupported: Java interfaces
 def atoms = import("std/atoms")
 var closed = false
 def H = class () implements atoms.Closer (

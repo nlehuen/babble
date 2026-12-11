@@ -2,6 +2,10 @@
 
 References: BIP062 (SyntaxDiagnostics, DiagnosticRenderer multi-line/gap/tab layout, DiagnosticHints provenance and typos)
 
+```skip
+interpreter-lean: expects a compile-time diagnostic
+```
+
 ## Brace block common mistake help
 
 ```babble

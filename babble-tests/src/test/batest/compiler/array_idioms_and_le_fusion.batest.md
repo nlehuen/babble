@@ -10,6 +10,10 @@ def r32 = fn (b: array of byte, o: int): int -> (
 )
 ```
 
+```skip
+interpreter-lean: unsupported: type byte
+```
+
 ## Counted while and for loops fuse to COPY and FILL across JVM and Wasm 3.0
 
 ```babble

@@ -16,6 +16,10 @@ def Checked = record (x: int) (
 )
 ```
 
+```skip
+interpreter-lean: unsupported: 'int'; expects a front-end error
+```
+
 ## Case 1
 
 ```babble

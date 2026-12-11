@@ -21,6 +21,11 @@ def toString = fn (): string -> (this.b.toString())
 def mkC = fn io () -> (java.util.function.Consumer(fn io (x: any?) -> (print(x))))
 ```
 
+```skip
+interpreter-lean: unsupported: 'type'; unsupported: char literal
+wasm: not portable: Java package import: java.lang
+```
+
 ## Case 1
 
 ```babble

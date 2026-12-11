@@ -141,6 +141,7 @@ interface IFold
 ## HirRewriter & ConstFoldPass: folded default parameter, break value, super arg, and recurse arg
 
 ```babble
+;; skip verifier-lean: outside the fragment: default arguments
 def IBase = interface (def g = fn (k: int): int -> (k + 1))
 def Sub = class () implements IBase (def callSup = fn (): int -> (super.g(1 + 2)))
 def withDef = fn (x: int = 1 + 2): int -> (x)
@@ -201,6 +202,7 @@ class Sub
 ## ConstFoldPass: non-constant Math/String args do not fold; widened constant if-pruning
 
 ```babble
+;; skip interpreter-lean: stuck: No such name: java
 def check = fn (x: double, s: string): bool -> (
   def d = (if true then (5) else (6)) + x
   java.lang.Math.sqrt(x) == 2.0 and s.trim() == "a" and d == 9.0
@@ -232,6 +234,7 @@ fn check (x:double, s:obj) -> bool {nothrow unique}
 ## Canonical HIR golden: arithmetic, string, and whitelisted JDK folding (-O0 vs -O1)
 
 ```babble
+;; skip interpreter-lean: unsupported: member trim of string
 def arith = fn (): int -> ( def k = 10; k * k + 2 * 3 )
 def trimmed = fn (): string -> ( ("  bab" + "ble  ").trim() )
 def root = fn (): double -> ( java.lang.Math.sqrt(9.0) )
@@ -310,6 +313,8 @@ fn deadLoop () -> int {nothrow unique}
 ## Constant folding inside try, multiple catch clauses, and finally
 
 ```babble
+;; skip interpreter-lean: stuck: No such name: java
+;; skip wasm: not portable: java.lang.ArithmeticException
 def run = fn (k: int): int -> (
   try (
     if k == 0 then (throw java.lang.ArithmeticException("a"))
@@ -372,6 +377,7 @@ fn run (k:int) -> int {pure unique}
 ## Constant folding in catch-only and finally-only try variants plus for iterable
 
 ```babble
+;; skip interpreter-lean: unsupported: 'list'
 def run = fn (k: int, xs: list of int, ys: list of int): int -> (
     def a = try (if k == 0 then (throw exception("e")) else (k)) catch: exception then (2 + 3)
     def b = try (k) finally (def z = 4 + 5; discard(z))
@@ -493,6 +499,7 @@ fn widenIf (p:int, x:double) -> double {nothrow unique}
 ## String concatenation exceeding MAX_FOLDED_STRING_LENGTH stays unfolded
 
 ```babble
+;; skip interpreter-lean: unsupported: member length of string
 def bigConcat = fn (): int -> (
     def s1 = "01234567890123456789012345678901"
     def s2 = s1 + s1; def s3 = s2 + s2; def s4 = s3 + s3

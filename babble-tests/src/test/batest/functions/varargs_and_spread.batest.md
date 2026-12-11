@@ -10,6 +10,10 @@ def listOf of T = fn (xs: T...): list of T -> ( list(from: xs) )
 def Counter = class (var n: int) ( def inc = fn mut () -> ( this.n += 1 ) )
 ```
 
+```skip
+interpreter-lean: unsupported: variadic parameters; expects a front-end error; unsupported: float literal; unsupported: char literal
+```
+
 ## Case 1
 
 ```babble
@@ -48,6 +52,7 @@ assert(sumF(1.5f, 2.5f) == 4.0f and sumD(1, 2.5, 3) == 6.5)
 ## Case 5
 
 ```babble
+;; skip wasm: not portable: java.*
 def cntT = fn (xs: bool...): int -> ( var c = 0; for x in xs then ( if x then ( c += 1 ) ); c )
 def catC = fn (xs: char...): string -> ( var s = ""; for x in xs then ( s = s + java.lang.String.valueOf(x) ); s )
 assert(cntT(true, false, true) == 2 and catC('h', 'i', '!') == "hi!")
@@ -158,6 +163,7 @@ assert(fwd(6, 7) == 8)
 ## Case 17
 
 ```babble
+;; skip wasm: not portable: java.util.Arrays.asList
 def listed: list of int = java.util.Arrays.asList(...array.of(10, 20, 30))
 assert(java.lang.String.format("%s-%s", ...list("hello", "world")) == "hello-world")
 assert(java.lang.String.format("%s:%s", ...array.of("foo", "bar")) == "foo:bar")
@@ -167,6 +173,7 @@ assert(listed.size() == 3 and listed.get(1) == 20)
 ## Case 18
 
 ```babble
+;; skip wasm: not portable: java.util.stream.IntStream.sum
 assert(java.util.stream.IntStream.of(...list(2, 3, 5)).sum() == 10)
 assert(java.nio.file.Path.of("src", ...list("main", "java")).getNameCount() == 3)
 assert(java.lang.String.valueOf(...list('o', 'k')) == "ok")
@@ -201,6 +208,7 @@ assert(oneList(list(10, 20, 30)) == 3)
 ## Case 22
 
 ```babble
+;; skip wasm: not portable: java.io.StringWriter
 def xs = listOf(1, 2, ...list(3, 4))
 def empty: list of string = listOf()
 def sw = java.io.StringWriter()
@@ -356,6 +364,7 @@ Cannot call mut method on const shared value
 ## Spread into builtin print with named to Appendable
 
 ```babble
+;; skip wasm: not portable: java.io.StringWriter
 def sw = java.io.StringWriter()
 print("v=", ...list(1, 2, 3), to: sw)
 assert(sw.toString() == "v=123")
@@ -364,6 +373,7 @@ assert(sw.toString() == "v=123")
 ## Spreading Babble functions into a Java functional rest parameter
 
 ```babble
+;; skip wasm: not portable: java.util.function.IntUnaryOperator
 def run = fn io (ops: mut shared java.util.function.IntUnaryOperator...): int -> (
     var v = 1
     for op in ops then ( v = op.applyAsInt(v) )

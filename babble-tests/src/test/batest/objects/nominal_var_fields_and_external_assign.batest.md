@@ -33,6 +33,10 @@ export def writeAndSnap = fn (b: mut BufferState, v: int, m: Mode): Snap -> (
 def sm = import("state_mod.ba")
 ```
 
+```skip
+interpreter-lean: virtual modules
+```
+
 ## Cross-module external field mutations, void/value ArrayOp, and LICM array loop
 
 ```babble

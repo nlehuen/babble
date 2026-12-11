@@ -9,6 +9,7 @@ References: BIP029 (backend-scoped outcome blocks), BIP025 (WebAssembly 3.0 back
 Wasm's generic call signature carries no call-site argument text, so a conversion reached through a variable quotes its own name instead of `b+1`. Called directly, `byte(b + 1)` names its operand on both backends.
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def conv = byte
 def f = fn (b: byte): byte -> (conv(b + 1))
 println(f(byte(127)))
@@ -29,6 +30,7 @@ Out of the byte range: byte = 128
 Same cause: the failed condition's text does not reach `assert` through Wasm's generic call signature.
 
 ```babble
+;; skip verifier-lean: outside the fragment: the name assert as a value
 def check = assert
 def f = fn (x: int): bool -> (check(x > 3))
 f(1)
@@ -49,6 +51,7 @@ Assertion failed: assert
 The WebAssembly 3.0 list, map and set runtime has no modification count (`BIP032` round 13, `opt_r5_wasm_collection_comodification_parity`): adding to a list while iterating it, or reading a live `subList` view after a structural change of its backing list, completes on Wasm where the JVM throws `ConcurrentModificationException`.
 
 ```babble
+;; skip interpreter-lean: unsupported: 'list'
 def l = list of int ()
 l.add(1)
 l.add(2)
@@ -79,6 +82,7 @@ done
 A Wasm exception holds one message string (`BIP032` round 13, `opt_r5_wasm_throwable_message_and_tostring_parity`): `getMessage()` of a runtime `ArithmeticException` includes its class name, the string of a Babble `exception` omits `org.babblelang.runtime.jvm.BabbleException: `, and an empty `getFirst()` or a string bounds failure reports Wasm's own message.
 
 ```babble
+;; skip interpreter-lean: unsupported: 'list'
 def div = fn (n: int, z: int): int -> (n // z)
 println(try ("" + div(7, 0)) catch t: java.lang.Throwable then ("" + t.getMessage()))
 println(try (throw exception("boom")) catch t: exception then ("" + t))
@@ -107,6 +111,7 @@ String index out of bounds
 Same cause: `next()` past the end of a range throws a message-less `NoSuchElementException` on the JVM, reported by its class name, while the Wasm range iterator (`WasmRangeOpsGen`) raises a preformatted `No more elements`.
 
 ```babble
+;; skip interpreter-lean: unsupported: member iterator of range
 def li = (1L..1L).iterator()
 li.next()
 li.next()

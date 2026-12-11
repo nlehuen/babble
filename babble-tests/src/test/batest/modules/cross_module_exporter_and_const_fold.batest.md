@@ -24,6 +24,10 @@ export def makePrimArr = fn (n: int): array of int -> (array of int(n))
 export def makeRefArr = fn (): array of Box -> ((array of Box).of(Box(1)))
 ```
 
+```skip
+interpreter-lean: unsupported: char literal; unsupported: float literal; virtual modules; unsupported: 'match'; unsupported: 'double'
+```
+
 ## Importing constants, static methods, globals, and arrays
 
 ```babble

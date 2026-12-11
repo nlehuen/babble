@@ -1,5 +1,9 @@
 # Soundness: std/ffi withArena @BORROWED Escape Rejection (`BIP051-I6`, `BIP032`)
 
+```skip
+interpreter-lean: expects a front-end error
+```
+
 ## withArena rejects returning @BORROWED Arena handle (non-unique lambda)
 
 ```babble

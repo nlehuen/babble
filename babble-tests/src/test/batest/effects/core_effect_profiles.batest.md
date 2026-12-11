@@ -2,6 +2,10 @@
 
 References: BIP011 (§8 core effect profiles), BIP016 (pure-by-default), BIP019 (builtin axioms)
 
+```skip
+interpreter-lean: expects a front-end error; unsupported: 'list'; unsupported: char literal; unsupported: 'string'; unsupported: 'map';...
+```
+
 ## Case 1
 
 ```babble
@@ -19,6 +23,7 @@ assert(fScalar(byte(2), 'A') == 68.5 and fEntry("hi", 5) == 7)
 ## Case 2
 
 ```babble
+;; skip wasm: not portable: java.util.Locale.ROOT
 def fStr = fn nothrow (s: string, l: java.util.Locale): int -> (
     def t = s.trim().toUpperCase(l)
     if t.isEmpty() or t.isBlank() then ( 0 )
@@ -254,6 +259,7 @@ assert(copyArr(list of mut Box (b), freeze((array of Box).of(Box(7)))) == 2)
 ## list(from:) with frozen and mutable sources, plus sortedset(comparator:)
 
 ```babble
+;; skip wasm: not portable: java.util.Comparator
 def Box = class (var v: int) ()
 def run = fn (xs: list of shared Box, fxs: shared list of int): int -> (
     def c1 = (list of Box)(from: xs)

@@ -5,6 +5,7 @@ Covers `HirLicmPass.checkOperandsInvariant` across static/method/interface/dynam
 ## LICM across static, frozen-method, and interface calls
 
 ```babble
+;; skip interpreter-lean: stuck: No such name: freeze
 def Op = interface (def run: fn (x: int): int)
 def B = class (def k: int) implements Op (
     def run = fn (x: int): int -> (x + this.k)
@@ -38,6 +39,7 @@ assert(work(3, 2) == 12 and work(2, -1) == 4)
 ## LICM with mutable receivers, globals, and bounds checks
 
 ```babble
+;; skip interpreter-lean: unsupported: 'array'
 var g = 3
 def M = class (var v: int) (
   def f = fn (): int -> (this.v)
@@ -89,6 +91,7 @@ Warning: Self-comparison using '!=' ('x')
 ## Same-leaf char and bool folding
 
 ```babble
+;; skip interpreter-lean: unsupported: char literal
 def sameCB = fn (c: char, b: bool): int -> (
     def r1 = if c == c and c <= c and c >= c and not (c < c) and not (c > c) and not (c != c) then (1) else (0)
     def r2 = if (b == b) and not (b != b) and ((b & b) == b) and ((b | b) == b) then (2) else (0)
@@ -113,6 +116,7 @@ Warning: Identical operands on '|' ('b')
 ## Constant tuple and string core methods
 
 ```babble
+;; skip interpreter-lean: unsupported: 'tuple'
 def t = tuple(10, "hi")
 assert(t.size() == 2 and t.get(0) == 10 and "abc".length() == 3)
 assert(not "abc".isEmpty() and "".isEmpty())
@@ -121,6 +125,7 @@ assert(not "abc".isEmpty() and "".isEmpty())
 ## Constant widening chains
 
 ```babble
+;; skip interpreter-lean: unsupported: float literal
 def w1: long = byte(4)
 def w2: double = byte(5)
 def w3: double = short(6)
@@ -133,6 +138,7 @@ assert(w1 == 4L and w2 == 5.0 and w3 == 6.0 and w4 == 7.0 and w5 == 8.0f and w6 
 ## Constant range start and end folding
 
 ```babble
+;; skip interpreter-lean: unsupported: char literal
 assert((2..9).start() == 2 and (2..9).end() == 9)
 assert((2L..9L).start() == 2L and (2L..9L).end() == 9L)
 assert(('b'..'f').start() == 'b' and ('b'..'f').end() == 'f')

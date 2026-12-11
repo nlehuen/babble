@@ -10,6 +10,11 @@ def Diamond = interface extends BaseA, BaseB ()
 def RestI = interface (def sum: fn (head: int, tail: int...): int)
 ```
 
+```skip
+interpreter-lean: unsupported: 'type'; unsupported: 'array'; stuck: No such name: import; unsupported: 'list'; unsupported: variadic pa...
+wasm: not portable: Java package import: org.babblelang.tests
+```
+
 ## NominalRefTypes: type aliases and generic array descriptors
 
 ```babble

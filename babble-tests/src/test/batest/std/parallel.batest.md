@@ -11,6 +11,10 @@ def addD = fn axiom pure threadsafe associative (a: double, b: double): double -
 def catStr = fn associative (a: string, b: string): string -> (a + b)
 ```
 
+```skip
+interpreter-lean: unsupported: 'list'; unsupported: 'array'; stuck: No such name: import
+```
+
 ## map over ascending, inclusive, descending, and stepped int ranges
 
 ```babble

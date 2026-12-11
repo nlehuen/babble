@@ -11,6 +11,10 @@ def Pair of (A, B) = record (first: A, second: B) ()
 def Tag = class (_: int) ()
 ```
 
+```skip
+interpreter-lean: unsupported: 'match'; expects a front-end error; regex expectation; unsupported: 'list'
+```
+
 ## Positional record destructuring and wildcard
 
 ```babble

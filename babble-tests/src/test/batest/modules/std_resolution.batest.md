@@ -1,5 +1,9 @@
 # Standard library module resolution (`BIP051-D3`, `BIP051-D4`)
 
+```skip
+interpreter-lean: expects a front-end error; unsupported: Java interfaces; unsupported: 'is'
+```
+
 ## Import embedded `std/atoms` and implement `Closer`
 
 ```babble

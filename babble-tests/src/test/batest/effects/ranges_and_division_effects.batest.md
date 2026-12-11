@@ -5,6 +5,7 @@ References: `BIP031` (`range of T`, `mod`, `//`, `nothrow` / `@TERMINATING` cert
 ## Pure, nothrow, and terminating ranges and counted loops
 
 ```babble
+;; skip interpreter-lean: unsupported: member step of range
 def sumRange = fn nothrow (n: int): int -> (var a = 0; for i in 0..<n then (a += i); a)
 def sumStep = fn nothrow (n: int): int -> (var a = 0; for i in (0..<n).step(2).reversed() then (a += i); a)
 def sumStored = fn nothrow (r: range of int): int -> (var a = 0; for i in r then (a += i); a)
@@ -14,6 +15,7 @@ assert(sumRange(5) == 10 and sumStep(6) == 6 and sumStored(1..4) == 10)
 ## Nothrow constant-divisor mod/floorDiv, stepped range construction, and counted sum of squares
 
 ```babble
+;; skip interpreter-lean: unsupported: member step of range
 def divMod = fn nothrow (x: int): int -> ( (x // 4) + (x mod 4) )
 def mkStep = fn nothrow (a: int, b: int): range of int -> ( (a..b).step(3).reversed() )
 def sumSq = fn nothrow (n: int): int -> (
@@ -25,6 +27,7 @@ assert(divMod(-7) == -1 and mkStep(1, 10).contains(4) and sumSq(4) == 30)
 ## Variable divisor in mod violates nothrow
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def bad = fn nothrow (x: int, d: int): int -> ( x mod d )
 ```
 
@@ -35,6 +38,7 @@ Function bad declared nothrow violates nothrow guarantee
 ## Variable divisor in floor division violates nothrow
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def bad = fn nothrow (x: int, d: int): int -> ( x // d )
 ```
 
@@ -45,6 +49,7 @@ Function bad declared nothrow violates nothrow guarantee
 ## Zero constant divisor in mod violates nothrow
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def bad = fn nothrow (x: int): int -> ( x mod 0 )
 ```
 
@@ -59,6 +64,7 @@ Function bad declared nothrow violates nothrow guarantee
 ## Variable step on range violates nothrow
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def bad = fn nothrow (k: int): range of int -> ( (1..10).step(k) )
 ```
 
@@ -69,6 +75,7 @@ Function bad declared nothrow violates nothrow guarantee
 ## Variable step in counted for loop violates nothrow
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def bad = fn nothrow (k: int): int -> (
     var acc = 0
     for i in (1..10).step(k) then ( acc += i )
@@ -100,6 +107,7 @@ assert(reconSum(-7, 10) == 3 and reconSum(10, -7) == 3)
 ## Floor division by 2 is not idempotent
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def bad = fn idempotent (x: int): int -> ( x // 2 )
 ```
 
@@ -118,6 +126,7 @@ assert(fl(2) == 2 and fr(1) == 8)
 ## Error propagation on left operand of //
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def a = missing // 2
 ```
 
@@ -128,6 +137,7 @@ No such name: missing
 ## Range arithmetic hint: number + range
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def bad = 1 + 2..5
 ```
 
@@ -138,6 +148,7 @@ Operator +: int and range of int. Parenthesize arithmetic range bounds: (1 + 2).
 ## Range arithmetic hint: range + number
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def bad = 1..5 + 2
 ```
 
@@ -148,6 +159,7 @@ Operator +: range of int and int. Parenthesize arithmetic range bounds: 1..(5 + 
 ## Range arithmetic hint: range variable + number
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def r = 1..5
 def bad = r + 2
 ```
@@ -159,6 +171,7 @@ Operator +: range of int and int. Parenthesize arithmetic range bounds
 ## Range arithmetic hint: parent +
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def bad = 1 + 2..5 + 3
 ```
 
@@ -169,6 +182,7 @@ Operator +: int and range of int. Parenthesize arithmetic range bounds: (1 + 2).
 ## Range arithmetic hint: parent -
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def bad = 1 + 2..5 - 3
 ```
 
@@ -179,6 +193,7 @@ Operator +: int and range of int. Parenthesize arithmetic range bounds: (1 + 2).
 ## Range arithmetic hint: parent *
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def bad = 1 * 2..5 * 3
 ```
 
@@ -189,6 +204,7 @@ Operator *: int and range of int. Parenthesize arithmetic range bounds: (1 * 2).
 ## Range arithmetic hint: parent /
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def bad = 1 * 2..5 / 3
 ```
 
@@ -199,6 +215,7 @@ Operator *: int and range of int. Parenthesize arithmetic range bounds: (1 * 2).
 ## Range arithmetic hint: parent //
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def bad = 1 * 2..5 // 3
 ```
 
@@ -209,6 +226,7 @@ Operator *: int and range of int. Parenthesize arithmetic range bounds: (1 * 2).
 ## Range arithmetic hint: parent mod
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def bad = 1 * 2..5 mod 3
 ```
 
@@ -219,6 +237,7 @@ Operator *: int and range of int. Parenthesize arithmetic range bounds: (1 * 2).
 ## Range floor division hint
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def bad = 1..5 // 2
 ```
 

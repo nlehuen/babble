@@ -21,6 +21,10 @@ def collectLong = fn io (r: range of long): list of long -> (
 )
 ```
 
+```skip
+interpreter-lean: unsupported: 'list'; unsupported: char literal; expects a front-end error; unsupported: float literal
+```
+
 ## Inclusive int range bounds, contains, and isEmpty
 
 ```babble
@@ -259,6 +263,7 @@ assert(not rs.contains("a") and rs.contains("c") and rb.contains(byte(2)) and no
 ## Contains through a range of any for short, int and non-final Comparable bounds
 
 ```babble
+;; skip wasm: not portable: java.*
 def rh: range of any = short(1)..short(3)
 def ri: range of any = 1..3
 def big = java.math.BigInteger
@@ -280,6 +285,7 @@ assert(not li.hasNext())
 ## Exhausted and empty range iterators throw NoSuchElementException
 
 ```babble
+;; skip wasm: not portable: java.util.NoSuchElementException
 def drained of T = fn io (it: mut java.util.Iterator of T): bool -> (
     while it.hasNext() then ( it.next() )
     try (

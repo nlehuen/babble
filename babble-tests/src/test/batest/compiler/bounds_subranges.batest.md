@@ -5,6 +5,7 @@ References: `BIP047-I5`, `BIP047-D18`, `BIP047-D19`, `BIP047-D20`, `org.babblela
 ## Discrete value set {1, 42, 1337} prunes comparisons and match else
 
 ```babble
+;; skip interpreter-lean: unsupported: 'match'
 def classifyCode = fn (a: bool, b: bool): int -> (
     def code = if a then (1) else if b then (42) else (1337)
     if code == 10 then (return -999)
@@ -47,6 +48,7 @@ fn classifyCode (a:bool, b:bool) -> int {nothrow unique}
 ## Wide excluded range in match fallback proves non-zero and hoists division
 
 ```babble
+;; skip interpreter-lean: unsupported: 'match'
 def sumOutsideHundred = fn (n: int, x: int): int -> (
     match x
         case 0..100 then (x)
@@ -110,6 +112,7 @@ fn sumOutsideHundred (n:int, x:int) -> int {pure unique}
 ## Stepped range with 5 elements represents {0, 5, 10, 15, 20} exactly
 
 ```babble
+;; skip interpreter-lean: unsupported: member step of range
 def sumFives = fn (): int -> (
     var s = 0
     for i in (0..20).step(5) then (
@@ -205,6 +208,7 @@ fn wrapAddSafe (x:int) -> int {pure unique}
 ## Symmetric discrete set collapses Math.abs to a compile-time constant
 
 ```babble
+;; skip interpreter-lean: stuck: No such name: java
 def absSign = fn (flag: bool): int -> (
     def s = if flag then (-5) else (5)
     java.lang.Math.abs(s)

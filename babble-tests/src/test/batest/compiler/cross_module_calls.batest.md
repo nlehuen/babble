@@ -92,6 +92,7 @@ fn f (a:double) -> double {nothrow unique}
 ## Cross-module function call
 
 ```babble
+;; skip interpreter-lean: virtual modules
 def geo = import("geo.ba")
 def f = fn (a: double): double -> ( geo.sq(a) + 1.0 )
 println(f(3.0))
@@ -178,6 +179,7 @@ fn f (a:double, n:int) -> double {nothrow unique}
 ## Cross-module call in a loop
 
 ```babble
+;; skip interpreter-lean: virtual modules
 def geo = import("geo.ba")
 def f = fn (a: double, n: int): double -> (
     var s = 0.0
@@ -234,6 +236,7 @@ fn f (a:double, n:int) -> double {nothrow unique}
 ## Non-inlineable cross-module call (direct INVOKESTATIC, pure export_get and CSE)
 
 ```babble
+;; skip interpreter-lean: virtual modules
 def geo = import("geo.ba")
 def f = fn (a: double): double -> ( geo.bigSq(a) + geo.bigSq(a) )
 assert(f(3.0) == 18.0)
@@ -257,6 +260,7 @@ fn f (a:double) -> double {nothrow unique}
 ## Non-inlineable cross-module call in a loop (LICM hoisting)
 
 ```babble
+;; skip interpreter-lean: virtual modules
 def geo = import("geo.ba")
 def f = fn (a: double, n: int): double -> (
     var s = 0.0
@@ -309,6 +313,7 @@ fn f (a:double, n:int) -> double {nothrow unique}
 ## Cross-module alias and transitive re-export
 
 ```babble
+;; skip interpreter-lean: virtual modules
 def geo = import("geo.ba")
 def fac = import("facade.ba")
 def f = fn (a: double): double -> ( geo.sqAlias(a) + fac.sq(a) + fac.bigSq(a) )
@@ -338,6 +343,8 @@ fn f (a:double) -> double {nothrow unique}
 ## Dynamic-import module keeps export_get conservatively throwing
 
 ```babble
+;; skip interpreter-lean: virtual modules
+;; skip wasm: not portable: dynamic import
 def dyn = import("dyn_mod.ba")
 def f = fn (a: double): double -> ( dyn.bigSq(a) )
 assert(f(3.0) == 9.0)
@@ -390,6 +397,7 @@ fn f (k:double) -> double {nothrow unique}
 ## Cross-module static method
 
 ```babble
+;; skip interpreter-lean: virtual modules
 def geo = import("geo.ba")
 def f = fn (k: double): double -> ( geo.P.make(k).x )
 println(f(2.0))
@@ -420,6 +428,7 @@ fn f (k:double) -> double {nothrow unique}
 ## Cross-module defaulted fast-record constructor
 
 ```babble
+;; skip interpreter-lean: virtual modules
 def geo = import("geo.ba")
 def secretOffset = 999
 def f = fn (k: int): int -> (
@@ -465,6 +474,7 @@ fn f (k:int) -> int {nothrow unique}
 ## Cross-module std/math constant propagation
 
 ```babble
+;; skip interpreter-lean: virtual modules
 def math = import("std/math")
 def f = fn (x: double): double -> (
     if x < math.INFINITY and x > math.NEG_INFINITY then ( x + 2.0 * math.PI ) else ( math.NAN )
@@ -497,6 +507,7 @@ fn f (x:double) -> double {nothrow unique}
 ## Cross-module primitive constant exports across all primitive kinds and aliases
 
 ```babble
+;; skip interpreter-lean: virtual modules
 def geo = import("geo.ba")
 def fac = import("facade.ba")
 def f = fn (): double -> (
@@ -532,6 +543,8 @@ fn f () -> double {nothrow unique}
 ## Cross-module constant propagation preserves side-effecting receiver, dynamic-import barrier, and nullable exports
 
 ```babble
+;; skip interpreter-lean: virtual modules
+;; skip wasm: not portable: dynamic import
 def geo = import("geo.ba")
 def dyn = import("dyn_mod.ba")
 def f = fn io (): int -> (
@@ -572,6 +585,7 @@ fn f () -> int {io}
 ## Cross-module derived-field record with delegating init and inlined method
 
 ```babble
+;; skip interpreter-lean: virtual modules
 def r2 = import("ray2.ba")
 def f = fn (d: double): double -> (
     def r0 = r2.Ray2(1.0, d)

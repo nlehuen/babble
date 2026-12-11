@@ -13,6 +13,10 @@ def nanD: double = 0.0 / 0.0
 def infD: double = 1.0 / 0.0
 ```
 
+```skip
+interpreter-lean: unsupported: type float; unsupported: char literal; unsupported: float literal
+```
+
 ## Short and int to byte boundaries and range failures
 
 ```babble

@@ -41,6 +41,11 @@ def revInt = fn (a: int, b: int): int -> ( b - a )
 def revStr = fn (a: string, b: string): int -> ( b.compareTo(a) )
 ```
 
+```skip
+interpreter-lean: virtual modules
+wasm: not portable: Java package import: org.babblelang.tests
+```
+
 ## Core sortedset and sortedmap from-copy factories
 
 ```babble

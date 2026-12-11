@@ -45,6 +45,7 @@ fn cseComm (a:int, b:int, flag:bool) -> int {nothrow unique}
 ## GVN collapses idempotent pure calls and ArrayLen
 
 ```babble
+;; skip interpreter-lean: unsupported: 'array'
 def absTwice = fn (x: double, xs: array of int): double -> (
     def a = java.lang.Math.abs(x)
     def b = java.lang.Math.abs(a)
@@ -169,6 +170,7 @@ fn disjointUnique (a:obj, b:obj) -> int {nothrow unique}
 ## GVN collapses commutative Math.max and idempotent non-inlined Babble calls
 
 ```babble
+;; skip interpreter-lean: stuck: No such name: java
 def clamp0 = fn (x: int): int -> (
     var r = x
     if r < 0 then (r = 0)
@@ -276,6 +278,7 @@ fn condWrite (flag:bool, b:obj) -> int {nothrow unique}
 ## Convert simplification: unbox(box(a)) -> a through CheckCast and Narrow (with IEEE-754 -0.0)
 
 ```babble
+;; skip interpreter-lean: unsupported: 'as'
 def roundTrip = fn (x: int, d: double): double -> (
     def a: any = x; def b: int? = x; def c: any = d
     def r1: int = a as int
@@ -323,6 +326,7 @@ fn roundTrip (x:int, d:double) -> double {pure unique}
 ## Convert simplification: sound box(unbox(a)) -> a on CheckCast, Narrow, and NonNull
 
 ```babble
+;; skip interpreter-lean: unsupported: 'is'
 def rbCheck = fn (xs: list of int): any -> (def y: int = xs.get(0); y)
 def rbNarrow = fn (x: int?, z: any?): any? -> (
     if x != null then (def y: int = x; y) else if z is double then (def d: double = z; d) else (null)
@@ -368,6 +372,7 @@ fn rbNN (x:obj) -> obj {pure unique}
 ## Convert simplification: box(nonnull(null)) still throws expected int error
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def rbNN = fn (x: int?): any -> (def y: int = x!; y)
 rbNN(null)
 ```
@@ -379,6 +384,7 @@ Type error: expected int, got null
 ## Convert simplification: cross-pass AliasRLE + GVN unbox(narrow(box(x))) -> x
 
 ```babble
+;; skip interpreter-lean: unsupported: 'is'
 def Holder = class (var v: any) (
     def setAndRead = fn mut (x: int): int -> (
         this.v = x
@@ -416,6 +422,7 @@ fn Holder.setAndRead (x:int) -> int {nothrow mut unique}
 ## Convert simplification: soundness guards (lossy int->float->double, NonNull Narrow + CheckCast, int as double)
 
 ```babble
+;; skip interpreter-lean: unsupported: type float
 def lossy = fn (x: int): double -> (def f: float = x; def d: double = f; d)
 def widenAs = fn (x: int): any -> (x as double)
 def nc = fn (x: any?): int -> (if x != null then (x as int) else (-1))
@@ -462,6 +469,7 @@ fn nc (x:obj) -> int {pure unique}
 ## InterfaceCall GVN: pure primitive and string calls on frozen receiver CSE across writes
 
 ```babble
+;; skip interpreter-lean: stuck: No such name: freeze
 def B = class (var v: int) ()
 def M = interface (def f: fn (x: int): int; def s: fn (): string)
 def L = record (k: int) implements M (def f = fn (x: int): int -> (this.k * x); def s = fn (): string -> ("ok"))
@@ -500,6 +508,7 @@ fn run (m:obj, x:int, b:obj) -> int {unique}
 ## InterfaceCall GVN: exception order preserved when two throwing calls share a statement
 
 ```babble
+;; skip interpreter-lean: stuck: No such name: freeze
 def E = record (t: int) ()
 def Bomb = interface (def f: fn (t: int): int)
 def Impl = record () implements Bomb (def f = fn (t: int): int -> (throw E(t)))
@@ -589,6 +598,7 @@ fn run (b:obj, c:obj) -> int {unique}
 ## InterfaceCall GVN: reference-identity class-returning and mut interface calls are not CSE'd
 
 ```babble
+;; skip interpreter-lean: stuck: No such name: freeze
 def P = class (def x: int) ()
 def M = interface (def mk: fn (): P; def inc: fn mut (): int)
 def I = class (var n: int) implements M (def mk = fn (): P -> (P(1)); def inc = fn mut (): int -> (this.n += 1; this.n))
@@ -619,6 +629,7 @@ fn run (m:obj, c:obj) -> int {unique}
 ## InterfaceCall GVN: deeply immutable record-returning interface call on frozen receiver is CSE'd at -O2
 
 ```babble
+;; skip interpreter-lean: stuck: No such name: freeze
 def P = record (x: int, y: int) ()
 def M = interface (def mk: fn (a: int): P)
 def I = class (def k: int) implements M (def mk = fn (a: int): P -> (P(a + this.k, a - this.k)))
@@ -714,6 +725,7 @@ fn run (v:obj, k:double, n:int) -> double {nothrow unique}
 ## InterfaceCall GVN: unannotated interface default body must not leak commutativity at -O2
 
 ```babble
+;; skip interpreter-lean: stuck: No such name: freeze
 def DefOp = interface (def combine = fn (a: int, b: int): int -> (a + b))
 def Sub = record () implements DefOp (def combine = fn (a: int, b: int): int -> (a - b))
 def noCse = fn (o: shared DefOp): int -> (o.combine(3, 10) * 100 + o.combine(10, 3))
@@ -729,6 +741,7 @@ fn noCse (o:obj) -> int {pure unique}
 ## InterfaceCall GVN: abstract interface declared commutative CSEs swapped args at -O2
 
 ```babble
+;; skip interpreter-lean: stuck: No such name: freeze
 def CommOp = interface (def combine: fn commutative (a: int, b: int): int)
 def Add = record () implements CommOp (def combine = fn commutative (a: int, b: int): int -> (a + b))
 def doCse = fn (o: shared CommOp): int -> (o.combine(3, 10) * 100 + o.combine(10, 3))
@@ -752,6 +765,7 @@ fn doCse (o:obj) -> int {pure unique}
 ## AEGraph convert simplification: preserves local VarAssign inside box(set local (narrow ...)) at -O2
 
 ```babble
+;; skip verifier-lean: outside the fragment: comparison with null
 def f = fn (s: bool, k: int, v: long): long -> (
     var w = 0L; if not s then (w = 1024L)
     var c: long? = null; if k == 1 then (c = v) else if k == 2 then (c = v + 256L)

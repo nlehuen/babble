@@ -43,6 +43,10 @@ def pm = import("p4_mut.ba")
 def sys = import("std/sys")
 ```
 
+```skip
+interpreter-lean: virtual modules
+```
+
 ## Cross-module external RecordNew inlines and enables SROA
 
 ```babble

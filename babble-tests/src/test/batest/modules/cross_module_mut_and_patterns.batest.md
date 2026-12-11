@@ -61,6 +61,10 @@ def mp = import("xm_pat.ba")
 def me = import("xm_enum.ba")
 ```
 
+```skip
+interpreter-lean: virtual modules
+```
+
 ## Receiver-local mut methods with var, return, logic, conversions, and string ops
 
 ```babble

@@ -54,6 +54,10 @@ export def Helper = sh.Helper
 export def pick = sb.pick
 ```
 
+```skip
+interpreter-lean: virtual modules; unsupported: 'overload'
+```
+
 ## Cross-module Box.enclose inlines std/math overloads and SROAs
 
 ```babble

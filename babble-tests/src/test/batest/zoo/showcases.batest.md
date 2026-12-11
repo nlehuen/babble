@@ -11,6 +11,7 @@ The exhibits of [BIP045](../../../../../docs/design/05-reference/bip045_the-opti
 Exhibit [Showcase A](../../../../../docs/design/05-reference/bip045_the-optimization-zoo.md#Showcase-A) of BIP045.
 
 ```babble
+;; skip interpreter-lean: unsupported: 'list'
 def encode = fn axiom pure nothrow monotone injective (x: int): double -> (
     x * 10.0 + 5.0
 )

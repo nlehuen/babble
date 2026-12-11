@@ -20,6 +20,7 @@ assert(calls == 2)
 ## Only null, false, 0, 0.0 are falsy; "" is truthy (not binds below ==)
 
 ```babble
+;; skip verifier-lean: outside the fragment: a condition on null
 assert((not true) == false)
 assert(not false)
 assert(not null)
@@ -34,6 +35,7 @@ assert((not 0.5) == false)
 ## Case 3
 
 ```babble
+;; skip interpreter-lean: stuck: No such name: same
 def anyOf = fn (v: any?): any? -> (v)
 assert(true == true)
 assert(not (anyOf(true) == 1))
@@ -51,6 +53,7 @@ assert(same(1, 1.0))
 ## Truthiness with any? values in if: only null, false, 0, 0.0 are falsy; "" is truthy
 
 ```babble
+;; skip verifier-lean: Featherweight stuck on a condition that is not a boolean
 def dyn = fn (v: any?): any? -> ( v )
 def truthy = fn (v: any?): bool -> ( if v then ( true ) else ( false ) )
 assert(not truthy(dyn(null)))
@@ -77,6 +80,7 @@ Assertion failed: 1==2
 ## Error: custom suppose
 
 ```babble
+;; skip interpreter-lean: stuck: No such name: suppose
 suppose(1 == 2, "custom suppose")
 ```
 
@@ -87,6 +91,7 @@ custom suppose
 ## Error: Type error: expected bool, got int
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 assert(1)
 ```
 
@@ -97,6 +102,7 @@ Type error: expected bool, got int
 ## Error: Type error: expected bool, got any
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def dyn = fn (v: any): any -> ( v )
 assert(dyn(1))
 ```
@@ -127,6 +133,7 @@ Warning: Self-comparison using '!=' ('b')
 ## Branch-merged nullable equality and inequality
 
 ```babble
+;; skip verifier-lean: outside the fragment: comparison with null
 def cmpNull = fn (p: bool, n: string?, s: string?): bool -> (
     def a: string? = if p then (n) else (null)
     def b: string? = if p then (s) else ("ok")

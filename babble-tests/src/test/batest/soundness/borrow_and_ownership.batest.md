@@ -21,6 +21,10 @@ def swap = fn (a: mut Box, b: mut Box) -> (
 )
 ```
 
+```skip
+interpreter-lean: expects a front-end error; unsupported: 'list'
+```
+
 ## Closure capturing unique local invalidates uniqueness before move
 
 ```babble
@@ -452,6 +456,7 @@ Cannot pass const borrowed value to mut unique parameter
 ## View of a fresh Optional of a fresh list demotes to stored shared capability
 
 ```babble
+;; skip wasm: not portable: java.util.Optional.get
 def addL = fn (xs: list of int): list of int -> (def r = list(from: xs); r.add(9); r)
 def t = fn (): string -> (string(addL(java.util.Optional.of(list(1, 2)).get())))
 assert(t() == "[1, 2, 9]")

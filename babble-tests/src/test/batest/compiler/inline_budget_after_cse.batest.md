@@ -73,6 +73,7 @@ fn crossZ (a:obj, b:obj) -> double {nothrow unique}
 Cross-module inlining exports the callee after its own module's CSE, and applies the same budget.
 
 ```babble
+;; skip interpreter-lean: virtual modules
 def ExtVec = import("vec_mod.ba").ExtVec
 def crossZ = fn (a: ExtVec, b: ExtVec): double -> (a.cross(b).z)
 assert(crossZ(ExtVec(2.0, 3.0, 5.0), ExtVec(7.0, 11.0, 13.0)) == 1.0)

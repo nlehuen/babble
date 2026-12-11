@@ -5,6 +5,7 @@ References: `BIP066-I4`, `BIP066-I5`, `E0125` (`ExposedPrivateType`), `W0016`–
 ## Exported function exposing unexported local record reports E0125
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def Secret = record (code: int) ()
 export def makeSecret = fn (c: int): Secret -> (Secret(c))
 ```
@@ -16,6 +17,7 @@ Exported declaration 'makeSecret' exposes non-exported type 'Secret' in its publ
 ## Exported type alias exposing unexported local class reports E0125
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def Hidden = class (def x: int) ()
 export def PublicAlias = type list of Hidden
 ```
@@ -27,6 +29,7 @@ Exported declaration 'PublicAlias' exposes non-exported type 'Hidden' in its pub
 ## Exported class public field exposing unexported type reports E0125 while private field is clean
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def Internal = record (n: int) ()
 export def Service = class () (
     private def ok = Internal(1)
@@ -42,6 +45,7 @@ Exported declaration 'Service' exposes non-exported type 'Internal' in its publi
 ## Exported class implementing unexported mixin interface compiles cleanly
 
 ```babble
+;; skip interpreter-lean: unsupported: 'export'
 def Mixin = interface (def tag = fn (): int -> (7))
 export def Impl = class () implements Mixin ()
 assert(Impl().tag() == 7)
@@ -55,6 +59,7 @@ export def k = 1
 ```
 
 ```babble
+;; skip interpreter-lean: unsupported: 'export'
 def unusedImp = import("helper.ba")
 def _UnusedTop = record (a: int) ()
 export def Box = class (def v: int) (
@@ -73,6 +78,7 @@ Warning: Unused private method 'unusedMethod'
 ## Unused local, loop, catch, pattern, and parameter bindings emit W0016
 
 ```babble
+;; skip interpreter-lean: unsupported: 'export'
 def helper = fn (a: int, unusedParam: int): int -> (a + 1)
 export def run = fn (x: int): int -> (
     def unusedLocal = 99
@@ -96,6 +102,7 @@ Warning: Unused pattern binding 'unusedPat'
 ## Fresh local containers populated but never read emit W0017
 
 ```babble
+;; skip interpreter-lean: unsupported: 'set'
 def run = fn (): int -> (
     def setA = set of int()
     setA.add(1)
@@ -136,6 +143,7 @@ Warning: Private 'var' field 'readOnly' is never reassigned; declare it as 'priv
 ## Write-only locals, unread fresh containers, and unmutated var bindings emit W0017 and W0018
 
 ```babble
+;; skip interpreter-lean: unsupported: 'list'
 def run = fn (var pReadOnly: int, var pWriteOnly: int): int -> (
     pWriteOnly += 1
     var deadAcc = 0
@@ -159,6 +167,7 @@ Warning: Mutable variable 'neverMutated' is never reassigned; declare it with 'd
 ## Unused and return-only generic type parameters emit W0020 while body-referenced type vars stay clean
 
 ```babble
+;; skip interpreter-lean: unsupported: 'list'
 def Tag of _T = record (v: int) ()
 def Bad of T = class (def x: int) ()
 def badF = fn of T (x: int): int -> (x)
@@ -194,6 +203,8 @@ Warning: Type parameter 'Item' shadows in-scope type 'Item'
 ## Inherited interface and Java constant hiding emit W0022
 
 ```babble
+;; skip interpreter-lean: unsupported: Java interfaces
+;; skip wasm: not portable: java.io.ObjectStreamConstants
 def HasId = interface (def id: int) static (def K = 1)
 def Sub = class (def K: int, def id: int) implements HasId ()
 def JSub = class (def STREAM_MAGIC: int) implements java.io.ObjectStreamConstants ()
@@ -226,6 +237,7 @@ Warning: Field 's' on 'Nest' hides field 's' of enclosing type 'Out'
 ## Exported object, constructor parameter, and bounded generic exposing unexported type report E0125
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def PrivI = interface (def tag: fn (): int)
 export def badObj = object (def f: PrivI? = null)
 ```
@@ -237,6 +249,7 @@ Exported declaration 'badObj' exposes non-exported type 'PrivI' in its public si
 ## Generic type parameters referenced via loops, locals, and nested closures stay clean
 
 ```babble
+;; skip interpreter-lean: unsupported: 'list'
 def useBody = fn of (B, C, D) (xs: list of B): int -> (
     def cl = fn (): C? -> (null)
     for _: B in xs then ()
@@ -250,6 +263,7 @@ assert(useBody of (string, bool, double)(list("a")) == 1)
 ## Generic type parameters referenced via destructuring patterns stay clean
 
 ```babble
+;; skip interpreter-lean: unsupported: 'match'
 def Box of V = record (v: V) ()
 def usePats = fn of (A, B) (x: Box of A | tuple of (A, B) | int): int -> (
     match x
@@ -263,6 +277,7 @@ assert(usePats of (int, string)(Box(1)) == 1)
 ## Function type annotation shadowing enclosing type parameter and type alias shadowing emit W0021
 
 ```babble
+;; skip interpreter-lean: unsupported: 'type'
 def Alias = type int
 def Outer of T = class (def v: T) (
     def apply = fn (f: fn of T (T): T, x: T): T -> (f of T(x))
@@ -298,6 +313,7 @@ Warning: Arguments 'Height' and 'Width' appear swapped for parameters 'width' an
 ## Body-only generic type parameters referenced in match destructuring patterns stay clean
 
 ```babble
+;; skip interpreter-lean: unsupported: 'match'
 def Box of V = record (v: V) ()
 def bodyPats = fn of (A, B, C) (f: bool): int -> (
     match (if f then (Box of A?(null)) else if not f then (list of B()) else (Box of C?(null)))
@@ -313,6 +329,7 @@ assert(bodyPats of (int, string, bool)(true) == 1)
 ## Body-only generic type parameters referenced in method calls, collections, and F-bounds stay clean
 
 ```babble
+;; skip interpreter-lean: unsupported: 'list'
 def Helper = record () (
     def tag = fn of T (v: T?): int -> (if v == null then (1) else (2))
 )
@@ -326,6 +343,7 @@ assert(bodyCalls of (short, float)() == 2)
 ## Body-only generic type parameters referenced in parallel, calls, collections, and nested records stay clean
 
 ```babble
+;; skip interpreter-lean: unsupported: 'list'
 def id = fn of U (u: U): U -> (u)
 def bodyCtrl = fn of (P: Send, N, M, C) (n: int): int -> (
     def Rec = record (v: N?) ()
@@ -341,6 +359,7 @@ assert(bodyCtrl of (int, string, bool, int)(1) == 1)
 ## Exported generic function bound exposing unexported interface reports E0125
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def PrivI = interface (def tag: fn (): int)
 export def badBound = fn of (T: PrivI) (x: T): int -> (x.tag())
 ```
@@ -352,6 +371,7 @@ Exported declaration 'badBound' exposes non-exported type 'PrivI' in its public 
 ## Exported class constructor parameter exposing unexported record reports E0125
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def PrivR = record (n: int) ()
 export def BadCtor = class (_: PrivR, def ok: int) ()
 ```
@@ -363,6 +383,7 @@ Exported declaration 'BadCtor' exposes non-exported type 'PrivR' in its public s
 ## Exported class static field exposing unexported record reports E0125
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def PrivR = record (n: int) ()
 export def BadStatic = class (def x: int) () static (def s: PrivR? = null)
 ```
@@ -391,6 +412,7 @@ Warning: Field 'sf' on 'Inner' hides field 'sf' of enclosing type 'Outer'
 ## Chaining constructor ignoring matching target parameter emits W0023
 
 ```babble
+;; skip interpreter-lean: unsupported: explicit init constructors
 def Rect = class (def width: int, def height: int) (
     init (width: int, height: int, _scale: int) -> (
         this(width, width)
@@ -406,6 +428,7 @@ Warning: Chaining constructor parameter 'height' matches target 'height' but is 
 ## Swapped positional call arguments emit W0023 while named arguments stay clean
 
 ```babble
+;; skip verifier-lean: outside the fragment: named arguments
 def Box = record (width: int, height: int) (
     def resize = fn (width: int, height: int): int -> (width * 10 + height)
 )
@@ -424,6 +447,7 @@ Warning: Arguments 'height' and 'width' appear swapped for parameters 'width' an
 ## Exported class value, type alias bound, and class bound exposing private types report E0125
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def PrivI = interface (def m: fn (): int)
 def PrivR = record (x: int) ()
 export def LeakVal = PrivR
@@ -438,6 +462,8 @@ Exported declaration 'BadAlias' exposes non-exported type 'PrivI' in its public 
 ## Generic type parameters shadowing type aliases and Java class defs emit W0021 while var values do not
 
 ```babble
+;; skip interpreter-lean: unsupported: 'type'
+;; skip wasm: not portable: java.*
 def AliasT = type int
 def JCls = java.awt.Point
 var NotAType = 1
@@ -456,6 +482,7 @@ Warning: Type parameter 'JCls' shadows in-scope type 'JCls'
 ## Chaining constructor assigning var parameter stays clean while unused matching parameter warns W0023
 
 ```babble
+;; skip interpreter-lean: unsupported: explicit init constructors
 def Pair = class (def a: int, def b: int) (
     init (var a: int, b: int, _tag: int) -> (
         this((a = a + 1), a)
@@ -471,6 +498,7 @@ Warning: Chaining constructor parameter 'b' matches target 'b' but is ignored by
 ## Unnamed '_' bindings and rest patterns inside OR-patterns stay clean
 
 ```babble
+;; skip interpreter-lean: unsupported: 'match'
 def checkOr = fn (v: int | string | list of int): int -> (
     match v
     case def _: int | def _: string then (1)
@@ -483,6 +511,7 @@ assert(checkOr(list(1, 9)) + checkOr("a") == 3)
 ## Named rest binding inside OR-pattern is rejected
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def bad = match list(1, 2)
 case is list(1, ...def xs) | is list(2) then (xs.size())
 else (0)
@@ -496,6 +525,7 @@ Pattern binding not allowed in OR-pattern: xs
 ## Duplicate named pattern variable in destructuring is rejected
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def bad = match tuple(1, 2)
 case is tuple(def x, def x) then (x)
 else (0)
@@ -509,6 +539,7 @@ Duplicate pattern variable: x
 ## Unparenthesized parallel in value pattern is rejected
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def bad = match 1
 case parallel (1) then (2) then (1)
 else (0)
@@ -522,6 +553,7 @@ Not a value pattern: parallel. Parenthesize it or bind it with def first
 ## Unparenthesized enum in value pattern is rejected
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def bad = match 1
 case enum (def A) then (1)
 else (0)
@@ -543,6 +575,7 @@ export def ok = fn (): int -> (7)
 ```
 
 ```babble
+;; skip interpreter-lean: unsupported: 'parallel'
 def m = import("unused_types_mod.ba")
 def Box = class (private var x: int) (def get = fn (): int -> (this.x))
 def res = parallel (

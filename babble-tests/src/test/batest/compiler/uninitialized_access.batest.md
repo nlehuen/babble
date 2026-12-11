@@ -130,6 +130,7 @@ top-level:
 ## SelectCache requireMemberDefined on union primitive field on 2nd call (fast path)
 
 ```babble
+;; skip verifier-lean: outside the fragment: default arguments
 def UB = class (def late: int = 7) ()
 def UA = class (def a: int = 1) (
     def peek = fn (u: UA | UB): int -> ( u.late )
@@ -169,6 +170,7 @@ class UA (a:int=1:int)
 ## Reading captured BoolCell before definition
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def f = fn (): fn (): bool -> (
     def r = fn (): bool -> ( b )
     def g = r()
@@ -194,6 +196,7 @@ fn f () -> obj {pure unique}
 ## Assigning captured BoolCell before definition
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def f = fn (): bool -> (
     def w = fn (): bool -> ( b = false )
     w()
@@ -219,6 +222,7 @@ fn f () -> bool {nothrow unique}
 ## Reading captured DoubleCell before definition
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def f = fn (): fn (): double -> (
     def r = fn (): double -> ( d )
     def g = r()
@@ -244,6 +248,7 @@ fn f () -> obj {pure unique}
 ## Assigning captured DoubleCell before definition
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def f = fn (): double -> (
     def w = fn (): double -> ( d = 2.5 )
     w()
@@ -269,6 +274,7 @@ fn f () -> double {nothrow unique}
 ## Assigning captured IntCell before definition
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def f = fn (): int -> (
     def w = fn (): int -> ( i = 9 )
     w()
@@ -294,6 +300,7 @@ fn f () -> int {nothrow unique}
 ## Reading uncaptured reference local before definition
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def readRef = fn (): string -> (
     def x = s
     def s = "hi"
@@ -324,6 +331,7 @@ fn readRef () -> obj {pure unique}
 ## Assigning uncaptured reference local before definition
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def assignRef = fn (): string -> (
     s = "ok"
     var s = "hi"
@@ -382,6 +390,7 @@ top-level:
 ## Uncaptured int local read before definition
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 safeRead(true)
 ```
 
@@ -413,6 +422,7 @@ top-level:
 ## Uncaptured double local read before definition
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def badDouble = fn (flag: bool): double -> (
     def a = if flag then ( x ) else ( 0.0 )
     def x: double = 2.5
@@ -444,6 +454,7 @@ fn badDouble (flag:bool) -> double {pure unique}
 ## Uncaptured bool local read before definition
 
 ```babble
+;; skip interpreter-lean: expects a front-end error
 def badBool = fn (flag: bool): bool -> (
     def a = if flag then ( x ) else ( false )
     def x: bool = true

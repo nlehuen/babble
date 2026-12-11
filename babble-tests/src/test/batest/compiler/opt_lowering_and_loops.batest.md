@@ -6,6 +6,7 @@ primitives, loops, swap cycles, narrowing anchors, tail calls, and non-lowered m
 ## All 8 primitive kinds, widening, and unary ops
 
 ```babble
+;; skip interpreter-lean: unsupported: char literal
 def prims = fn (b: byte, s: short, i: int, l: long, f: float, d: double, c: char, p: bool): double -> (
     def r = (b + s + (-i) + (-l)) * 1.0 + (-f) + (-d)
     if (not p) and (c == 'a') then (r) else (r + 1.0)
@@ -38,6 +39,7 @@ fn prims (b:byte, s:short, i:int, l:long, f:float, d:double, c:char, p:bool) -> 
 ## Typed array for-loop with break and continue
 
 ```babble
+;; skip interpreter-lean: unsupported: 'array'
 def sumArr = fn (xs: array of int): int -> (
     var acc = 0
     for x in xs then (
@@ -89,6 +91,7 @@ fn sumArr (xs:obj) -> int {nothrow unique}
 ## Dynamic-union for-loop over array or list
 
 ```babble
+;; skip interpreter-lean: unsupported: 'array'
 def sumDyn = fn (xs: array of int | list of int): int -> (
     var s = 0
     for v in xs then (s += v)
@@ -194,6 +197,7 @@ fn fib (n:int) -> int {nothrow unique}
 ## Narrowing anchors on null check, is-check, and safe call
 
 ```babble
+;; skip interpreter-lean: unsupported: 'is'
 def narrowLen = fn (s: string?, v: int | string): int -> (
     def a = if s <> null then (s.length()) else (0)
     def b = if v is string then (v.length()) else (v)

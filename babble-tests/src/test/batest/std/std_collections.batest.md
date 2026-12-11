@@ -1,5 +1,9 @@
 # Standard Library: std/collections (`BIP051-I4`)
 
+```skip
+interpreter-lean: stuck: No such name: import; unsupported: 'list'; unsupported: 'int'; unsupported: non-null assertion '!'; unsupporte...
+```
+
 ## ArrayList add, get, set, remove, and iteration
 
 ```babble

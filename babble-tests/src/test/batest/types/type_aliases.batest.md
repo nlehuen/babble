@@ -31,6 +31,10 @@ def Sign = class () implements Shape, Label (
 def Disk = class () implements Shape ( def area = fn (): double -> ( 3.0 ) )
 ```
 
+```skip
+interpreter-lean: unsupported: 'type'; expects a front-end error; virtual modules
+```
+
 ## Case 1
 
 ```babble
@@ -191,6 +195,7 @@ Wrong number of type arguments: expected 0, got 1
 ## `type` remains a valid member name after `.`
 
 ```babble
+;; skip wasm: not portable: java.lang.ProcessBuilder$Redirect.type
 assert(string(java.lang.ProcessBuilder.Redirect.INHERIT.type()) == "INHERIT")
 ```
 

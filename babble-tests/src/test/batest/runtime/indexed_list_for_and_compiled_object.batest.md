@@ -8,6 +8,10 @@ fallback to `Iterable.iterator()` on non-`ArrayList` implementations (`SubList`,
 References: `BIP061-D5`, `LoopEmitter`, `ControlAndOpEmitter`, `BabbleCompiledObject`,
 `BabbleObjects`, `OperatorAndLoopEffectAnalyzer`, `EffectEscapeRules`, `LoweringAnalyzer`.
 
+```skip
+interpreter-lean: unsupported: 'list'; unsupported: 'as'; expects a front-end error; stuck: No such name: java
+```
+
 ## Indexed list loop on literal list with continue and empty list
 
 ```babble
@@ -66,11 +70,8 @@ for n in nums then (println(n))
 
 ## LinkedList and List.of fall back cleanly to Iterable.iterator()
 
-```skip
-wasm: Java java.util.LinkedList and List.of interop
-```
-
 ```babble
+;; skip wasm: Java java.util.LinkedList and List.of interop
 def linked: mut java.util.List of int = java.util.LinkedList()
 linked.add(4)
 linked.add(5)
@@ -86,11 +87,8 @@ assert(immSum == 24)
 
 ## ArrayList subList throws ConcurrentModificationException when stale
 
-```skip
-wasm: Java ArrayList.subList ConcurrentModificationException interop
-```
-
 ```babble
+;; skip wasm: Java ArrayList.subList ConcurrentModificationException interop
 def l = list(10, 20, 30)
 def sub = l.subList(1, 3)
 var s = 0; for x in sub then (s += x); assert(s == 50)
@@ -102,11 +100,8 @@ assert(cme)
 
 ## Direct aliased list mutation during loop throws ConcurrentModificationException
 
-```skip
-wasm: Wasm list runtime has no ConcurrentModificationException modCount check
-```
-
 ```babble
+;; skip wasm: Wasm list runtime has no ConcurrentModificationException modCount check
 def directAlias = fn (xs: list of int, ys: mut list of int) -> (
     for x in xs then (ys.add(x))
 )
@@ -119,11 +114,8 @@ assert(threw)
 
 ## Helper-mediated aliased list mutation throws ConcurrentModificationException
 
-```skip
-wasm: Wasm list runtime has no ConcurrentModificationException modCount check
-```
-
 ```babble
+;; skip wasm: Wasm list runtime has no ConcurrentModificationException modCount check
 def B = class (def a: mut list of int, def b: mut list of int) ()
 def push = fn (b: mut B, v: int) -> (b.b.add(v))
 def go = fn (b: mut B) -> (for x in b.a then (push(b, x)))
