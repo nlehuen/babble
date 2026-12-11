@@ -74,6 +74,10 @@ final class DefinitionTdz {
         if (info == null || info.isStaticBodyScope()) {
             return false;
         }
+        if (!info.inFile()) {
+            // Defined by an earlier session input, which ran before this one
+            return false;
+        }
         if (info.enclosingFunctionCallableId() == frame) {
             int start = start(info.span());
             return start >= 0 && at != null && at.hasOffsets() && start > at.startIndex();
