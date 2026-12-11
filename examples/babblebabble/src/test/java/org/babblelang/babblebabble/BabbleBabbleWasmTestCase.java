@@ -306,6 +306,61 @@ public class BabbleBabbleWasmTestCase {
         }
     }
 
+    /**
+     * {@code playground.js} embeds every {@code guest/*.ba} file between its {@code BEGIN
+     * GUEST_SOURCES} and {@code END GUEST_SOURCES} markers, so a flat copy of the playground files
+     * (a hosting deploy without the {@code guest/} folder) still has the raytracer presets. Pass
+     * {@code -Dbabblebabble.updatePlayground=true} to regenerate the block after editing a guest
+     * file.
+     */
+    @Test
+    public void playgroundEmbedsGuestSources() throws Exception {
+        Path guestDir = PLAYGROUND_HTML_DIR.resolve("guest");
+        List<Path> guestFiles;
+        try (var files = Files.list(guestDir)) {
+            guestFiles =
+                    files.filter(f -> f.getFileName().toString().endsWith(".ba")).sorted().toList();
+        }
+        StringBuilder block = new StringBuilder();
+        block.append("// BEGIN GUEST_SOURCES\n")
+                .append("// Generated from guest/*.ba by BabbleBabbleWasmTestCase")
+                .append(" (-Dbabblebabble.updatePlayground=true): do not edit.\n")
+                .append("const GUEST_SOURCES = {\n");
+        for (Path f : guestFiles) {
+            String src = Files.readString(f, StandardCharsets.UTF_8);
+            String literal =
+                    src.replace("\\", "\\\\").replace("`", "\\`").replace("${", "\\${");
+            block.append("  '")
+                    .append(f.getFileName())
+                    .append("': `")
+                    .append(literal)
+                    .append("`,\n");
+        }
+        block.append("};\n// END GUEST_SOURCES\n");
+
+        Path js = PLAYGROUND_HTML_DIR.resolve("playground.js");
+        String content = Files.readString(js, StandardCharsets.UTF_8);
+        int begin = content.indexOf("// BEGIN GUEST_SOURCES\n");
+        String endMarker = "// END GUEST_SOURCES\n";
+        int end = content.indexOf(endMarker);
+        Assertions.assertTrue(
+                begin >= 0 && end > begin, "playground.js lacks the GUEST_SOURCES markers");
+        String current = content.substring(begin, end + endMarker.length());
+        if (!current.contentEquals(block)
+                && Boolean.getBoolean("babblebabble.updatePlayground")) {
+            Files.writeString(
+                    js,
+                    content.substring(0, begin) + block + content.substring(end + endMarker.length()),
+                    StandardCharsets.UTF_8);
+            return;
+        }
+        Assertions.assertEquals(
+                block.toString(),
+                current,
+                "playground.js is out of date with guest/*.ba: rerun this test with"
+                        + " -Dbabblebabble.updatePlayground=true");
+    }
+
     private static String toJsString(String s) {
         StringBuilder sb = new StringBuilder(s.length() + 16);
         sb.append('"');

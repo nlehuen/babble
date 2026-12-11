@@ -91,6 +91,8 @@ The browser playground (`playground.html`, `playground.css`, `playground.js`, `p
 
 `playground.js` automatically loads `./babblebabble.mjs` and `./babblebabble.wasm` (and falls back to `./target/babblebabble-playground.mjs` / `./target/babblebabble-playground.wasm` when launched from the repo), then `./raytracer.mjs` and `./raytracer.wasm` (falling back to `./target/raytracer.*`) for the raytracer demo.
 
+The raytracer presets and the `guest/raytracer.ba` module they import are embedded in `playground.js` (its generated `GUEST_SOURCES` block), so deploying the playground as flat files (`playground.html`, `playground.css`, `playground.js`, `playground-worker.js`, and the `.mjs`/`.wasm` pairs) needs no `guest/` folder. After editing a file under `guest/`, regenerate the block with `mvn -f examples/babblebabble/pom.xml test -Dtest=BabbleBabbleWasmTestCase#playgroundEmbedsGuestSources -Dbabblebabble.updatePlayground=true` (the test fails while it is out of date).
+
 ### Raytracer demo: an interpreted scene linked to a compiled ray tracer
 
 The **Raytracer** presets (`guest/spheres.ba`, `guest/sdf_sculpture.ba`, `guest/cornell_box.ba`) are scene descriptions that babblebabble interprets. They `import("raytracer.ba")`, the guest module [`guest/raytracer.ba`](guest/raytracer.ba), whose constructors (`Sphere`, `Lambertian`, `SdfSmoothUnion`, `Camera`, `render`, ...) hand plain numbers to `axiom wasm.raytracer.*` functions. Those calls run the pure-Babble ray tracer, compiled separately to `raytracer.wasm` from [`examples/raytracer/raytracer_link.ba`](../raytracer/raytracer_link.ba), which keeps every material, shape and distance field in a handle table and streams rendered rows to the page's `<canvas>`:
