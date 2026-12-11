@@ -38,7 +38,8 @@ import org.babblelang.batest.BatestParser;
  * <p>System properties: {@code batest.engines} (comma-separated engine IDs whose records are
  * expected, required), {@code batest.outcomes} (directory searched recursively for {@code
  * outcomes-*.jsonl}), {@code batest.supportFloors} (the floors file), {@code batest.filter}
- * (restrict the corpus, as the runners do).
+ * (restrict the corpus, as the runners do, and skip the support floors, which bound the whole
+ * corpus).
  */
 public final class BatestEngineGate {
 
@@ -375,9 +376,19 @@ public final class BatestEngineGate {
         BatestFilter filter = BatestFilter.parse(System.getProperty("batest.filter"));
         Path root = BatestTestCase.BATEST_ROOT;
 
+        boolean raise = Boolean.getBoolean("batest.updateSupportFloors");
+        if (raise && filter.isActive()) {
+            throw new IllegalArgumentException(
+                    "-Dbatest.updateSupportFloors=true needs the whole corpus: drop -Dbatest.filter");
+        }
         var corpus = readCorpus(root, filter);
         var outcomes = readOutcomes(outcomesDir);
-        Properties floors = loadFloors(floorsFile);
+        if (filter.isActive()) {
+            // Records of the cases the filter leaves out are not this run's to judge
+            outcomes.values().forEach(byCase -> byCase.keySet().retainAll(corpus.keySet()));
+        }
+        // A filtered run judges part of the corpus, whose pass counts the floors do not bound
+        Properties floors = filter.isActive() ? new Properties() : loadFloors(floorsFile);
         Verdict verdict = judge(corpus, outcomes, engines, floors);
         print(verdict, System.out);
 
@@ -405,7 +416,7 @@ public final class BatestEngineGate {
             System.out.println("Blessed skip declarations in " + rewritten + " file(s).");
             blessed = true;
         }
-        if (Boolean.getBoolean("batest.updateSupportFloors") && raiseFloors(verdict, floors)) {
+        if (raise && raiseFloors(verdict, floors)) {
             writeFloors(floorsFile, floors);
             System.out.println("Raised engine support floors in " + floorsFile);
             blessed = true;
