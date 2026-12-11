@@ -48,6 +48,7 @@ Exhibit [Showcase B](../../../../../docs/design/05-reference/bip045_the-optimiza
 
 ```babble
 ;; babble large="BIP045 exhibit kept verbatim"
+;; skip babblebabble: uses Java classes
 def Vec2 = record (x: double, y: double) (
     def plus = fn (o: Vec2): Vec2 -> (Vec2(this.x + o.x, this.y + o.y))
     def scale = fn (k: double): Vec2 -> (Vec2(this.x * k, this.y * k))
@@ -102,6 +103,7 @@ fn march (n:int, k:double) -> double {nothrow unique}
 The After program of exhibit [Showcase B](../../../../../docs/design/05-reference/bip045_the-optimization-zoo.md#Showcase-B), which shows the work left at run time rather than an equivalent program, runs in every mode.
 
 ```babble
+;; skip babblebabble: uses Java classes
 def march = fn (n: int, k: double): double -> (
     var pos_x = 0.0
     var pos_y = 0.0

@@ -1,6 +1,7 @@
 # Standard Library: std/net (`BIP051-I5`)
 
 ```skip
+babblebabble: imports std/net
 interpreter-lean: stuck: No such name: import; unsupported: non-null assertion '!'; unsupported: 'map'
 ```
 

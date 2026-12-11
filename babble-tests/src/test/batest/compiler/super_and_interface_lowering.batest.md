@@ -20,6 +20,7 @@ interpreter-lean: unsupported: 'as'
 ## 2-level interface inheritance super(G2) and ancestor is/as checks
 
 ```babble
+;; skip babblebabble: expects front-end warnings
 def G0 = interface ( def deep = fn (): string -> ( "g0" ) )
 def G1 = interface extends G0 ()
 def G2 = interface extends G1 ()
@@ -53,6 +54,7 @@ class GG
 ## Sub-interface extending Java IntPredicate with default method and is check
 
 ```babble
+;; skip babblebabble: expects front-end warnings
 ;; skip wasm: not portable: java.util.function.IntPredicate
 def SubP = interface extends java.util.function.IntPredicate (
     def test = fn (x: int): bool -> ( x > 0 )
@@ -204,6 +206,7 @@ class C (v:int)
 ## Safe-navigation call on nullable Java receiver
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip wasm: not portable: java.lang.StringBuilder
 def s1: java.lang.StringBuilder? = java.lang.StringBuilder("abc")
 def s2: java.lang.StringBuilder? = null
@@ -231,6 +234,7 @@ top-level:
 ## emitReturnToJava double->void POP2 on Runnable and Object->double on DoubleSupplier
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip wasm: not portable: java.lang.Runnable
 def dyn = fn (v: any): any -> ( v )
 def DS = class () implements java.util.function.DoubleSupplier (
@@ -279,6 +283,7 @@ fn DS.getAsDouble () -> obj {nothrow unique}
 ## Java primitive bridge args: DoublePredicate and IntPredicate
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip wasm: not portable: java.util.function.DoublePredicate.test
 def DP = class () implements java.util.function.DoublePredicate ( def test = fn (d: double): bool -> ( d > 0.0 ) )
 def IP = class () implements java.util.function.IntPredicate ( def test = fn (i: int): bool -> ( i > 0 ) )
@@ -306,6 +311,7 @@ class DP
 ## Java primitive bridge args: IntToDoubleFunction
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip wasm: not portable: java.util.function.IntToDoubleFunction.applyAsDouble
 def I2D = class () implements java.util.function.IntToDoubleFunction (
     def applyAsDouble = fn (i: int): double -> ( i + 0.5 )
@@ -402,6 +408,7 @@ class C
 ## Diamond Java interfaces (Closeable + AutoCloseable) and non-top-level block class expressions
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip wasm: not portable: java.io.Closeable
 def Res = class () implements java.io.Closeable, java.lang.AutoCloseable ( def close = fn () -> () )
 def r = Res(); r.close()

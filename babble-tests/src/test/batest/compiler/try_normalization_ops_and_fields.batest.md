@@ -23,6 +23,7 @@ def SubCalc = class () implements Calc (
 ```
 
 ```skip
+babblebabble: uses Java classes
 interpreter-lean: stuck: No such name: java; stuck: No such name: import
 wasm: not portable: java.lang.Integer.parseInt
 ```

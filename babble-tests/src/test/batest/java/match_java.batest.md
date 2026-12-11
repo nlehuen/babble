@@ -3,6 +3,7 @@
 References: `BIP038` §4.2, §7.4 (AOT-resilient Java `enum` switch-map dispatch, OR patterns, and `else`).
 
 ```skip
+babblebabble: expects a front-end error; uses Java classes; uses Babble's own Java classes
 interpreter-lean: unsupported: 'match'; unsupported: 'type'; expects a front-end error; regex expectation
 ```
 

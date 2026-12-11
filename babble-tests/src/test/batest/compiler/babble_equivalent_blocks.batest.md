@@ -102,6 +102,7 @@ fn guard (b:bool, expensive:obj) -> bool {pure unique}
 Global value numbering leaves the common subexpression and its users grouped in a block, which a Babble program cannot write without also grouping them; HIR locals are scoped to the function, so the grouping is not compared (zoo exhibit `Z3.1`).
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: stuck: No such name: java
 def hypot2 = fn (d: double): double -> (
     def a = java.lang.Math.sqrt(d) + 1.0
@@ -214,6 +215,7 @@ fn climb (n:int, k:int) -> int {nothrow unique}
 ## Folding inside try, catch and finally bodies
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip verifier-lean: outside the fragment: typed catch
 ;; skip compiler-wasm-o0: not portable: java.lang.ArithmeticException
 def safeDiv = fn io (x: int): int -> (

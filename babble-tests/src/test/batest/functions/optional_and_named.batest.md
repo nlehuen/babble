@@ -16,7 +16,7 @@ export def helper = fn (a: int, ..., b: int = 10): int -> ( a + b )
 ## Error: Type error: expected (x: int, y: int = ...): int, got (x: int, y...
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def f: fn (x: int, y: int = ...): int = fn (x: int, y: int): int -> ( x + y )
 println(f(1))
 ```
@@ -28,7 +28,7 @@ Type error: expected (x: int, y: int = ...): int, got (x: int, y: int): int
 ## Error: Type error: expected (x: int, y: int = ...): int, got (x: int, y... (2)
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def I = interface (
     def m: fn (x: int, y: int = ...): int
 )
@@ -69,7 +69,7 @@ assert(i.m(y: 9, x: 2) == 29)
 ## Error: Required parameter after an optional one: b
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def f = fn (a: int = 1, b: int): int -> ( a + b )
 ```
 
@@ -80,7 +80,7 @@ Required parameter after an optional one: b
 ## Error: Required parameter after an optional one: b (2)
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def C = class (a: int = 1, b: int) ()
 ```
 
@@ -91,7 +91,7 @@ Required parameter after an optional one: b
 ## Error: Required parameter after an optional one: b (3)
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def f: fn (a: int = ..., b: int): int = fn (a: int = 1, b: int = 2): int -> ( a + b )
 ```
 
@@ -102,7 +102,7 @@ Required parameter after an optional one: b
 ## Error: Named argument out of position: b
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def f = fn (a: int, b: int, c: int): int -> ( a + b + c )
 f(b: 2, 1, 3)
 ```
@@ -123,7 +123,7 @@ assert(f(1, b: 2, 3) == 123)
 ## Error: Parameter given twice: a
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def f = fn (a: int, b: int): int -> ( a + b )
 f(1, a: 2)
 ```
@@ -135,7 +135,7 @@ Parameter given twice: a
 ## Error: Parameter given twice: a (2)
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def f = fn (a: int, b: int): int -> ( a + b )
 f(a: 1, a: 2)
 ```
@@ -147,7 +147,7 @@ Parameter given twice: a
 ## Error: Too many parameters: 1 declared, 2 given
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def f = fn (a: int, ..., b: int): int -> ( a + b )
 f(1, 2)
 ```
@@ -159,7 +159,7 @@ Too many parameters: 1 declared, 2 given
 ## Error: Type error: expected (a: int, b: int): int, got (a: int, ..., b ...
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def f: fn (a: int, b: int): int = fn (a: int, ..., b: int): int -> ( a + b )
 ```
 
@@ -180,6 +180,7 @@ assert(f(b: 5, a: 6) == 11)
 ## Evaluation order preserved left-to-right when named arguments are reordered
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: stuck: No such name: java
 ;; skip wasm: not portable: java.lang.StringBuilder
 def sb = java.lang.StringBuilder()
@@ -208,8 +209,8 @@ assert(m.helper(5, b: 7) == 12)
 
 ```babble
 ;; babble session
+;; skip wasm, interpreter-babble-wasm-o2: session case (no Wasm REPL)
 ;; skip interpreter-lean: session
-;; skip wasm: session case (no Wasm REPL)
 def f = fn (a: int, b: int = 10, ..., c: int = 100): int -> ( a + b + c )
 ```
 
@@ -320,7 +321,7 @@ assert(invoke(fmt) == "10-20-30")
 ## Unknown named argument reports no such parameter
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def f = fn (a: int, b: int = 1): int -> ( a + b )
 print(f(1, z: 2))
 ```
@@ -332,7 +333,7 @@ No such parameter: z
 ## Omitting required parameter when using named argument reports missing parameter
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def f = fn (a: int, b: int, c: int = 5): int -> ( a + b + c )
 print(f(a: 1))
 ```
@@ -353,7 +354,7 @@ assert(indirect(4) == 12)
 ## Two-required-parameter function rejected for one-parameter function type
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def f = fn (a: int, b: int): int -> ( a + b )
 def indirect: fn (a: int): int = f
 ```

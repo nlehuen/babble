@@ -65,7 +65,7 @@ assert(test() == 10)
 ## Freeze is rejected while frame-local capturing closure is still live
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def test = fn volatile (): int -> (
     def b = Box(5)
     def reader = fn volatile (): int -> (b.x)
@@ -82,7 +82,7 @@ Cannot move b: variable is not unique (captured by a live closure)
 ## Live closure pins base and prevents strong update from dropping alias
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def test = fn volatile (b: mut shared Box): int -> (
     def p = Pair(Box(1), Box(2))
     p.a = b
@@ -101,7 +101,7 @@ Exclusivity error: mut target p.a aliases argument b
 ## In-flight closure operand pins captured local during sibling argument evaluation
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def apply2 = fn volatile calling f (f: fn volatile (): int, x: shared Box): int -> (f() + x.x)
 def test = fn volatile (): int -> (
     def b = Box(1)
@@ -117,7 +117,7 @@ Cannot move b: value is borrowed by an in-flight expression operand
 ## Locally aliased allocation demotes to SHARED and falls back to weak update
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def test = fn io (b: mut shared Box) -> (
     def p = Pair(Box(1), Box(2))
     def q = p
@@ -135,7 +135,7 @@ Exclusivity error: mut target q.a aliases argument b
 ## Loop recency summarizes prior iteration allocation and blocks strong update
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def test = fn (b: mut shared Box) -> (
     var prev: mut Pair? = null
     for i in 0..<2 then (
@@ -159,7 +159,7 @@ Exclusivity error: mut target prev!.a aliases argument b
 ## Shared parameter base falls back to weak update
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def test = fn (p: mut Pair, b: mut shared Box) -> (
     p.a = b
     p.a = Box(4)
@@ -175,7 +175,7 @@ Exclusivity error: mut target p.a aliases argument b
 ## Multi-node branch join base falls back to weak update
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def test = fn (flag: bool, b: mut shared Box) -> (
     def p = if flag then (Pair(Box(1), Box(2))) else (Pair(Box(3), Box(4)))
     p.a = b
@@ -192,7 +192,7 @@ Exclusivity error: mut target p.a aliases argument b
 ## Exceptional edge before field write preserves prior alias in catch
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def mayThrow = fn (flag: bool): mut unique Box -> (
     if flag then (throw exception("boom"))
     Box(99)
@@ -216,7 +216,7 @@ Exclusivity error: mut target p.a aliases argument b
 ## Non-hermetic mut callee havocs argument and blocks freeze
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def globalBox = Box(7)
 def injectGlobal = fn io (p: mut Pair) -> (p.a = globalBox)
 def test = fn io (): shared Pair -> (
@@ -234,7 +234,7 @@ Cannot move p: variable is not unique (reaches a non-unique value)
 ## Pure internal-aliasing mut callee blocks freeze and detects field alias
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def aliasInside = fn (p: mut shared Pair) -> (p.b = p.a)
 def test = fn (): shared Pair -> (
     def p = Pair(Box(1), Box(2))
@@ -251,7 +251,7 @@ Cannot freeze mut shared value: value must be mut unique
 ## Pure internal-aliasing mut callee causes swap(p.a, p.b) exclusivity error
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def aliasInside = fn (p: mut shared Pair) -> (p.b = p.a)
 def test = fn io () -> (
     def p = Pair(Box(1), Box(2))
@@ -282,7 +282,7 @@ assert(test() == 42)
 ## Sound for-loop certification rejects locally aliased list mutation
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def bad = fn (xs: mut list of int): int -> (
     def ys = xs
     for x in xs then (ys.add(x))
@@ -298,6 +298,7 @@ Cannot mutate collection while iterating over it
 ## Sound for-loop certification preserves ConcurrentModificationException on aliasing list parameters
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: unsupported: 'list'
 ;; skip wasm: Wasm list runtime has no modCount check (backend_divergences.batest.md)
 def loopAppend = fn (xs: list of int, ys: mut list of int) -> (
@@ -312,6 +313,7 @@ assert(threw)
 ## Sound for-loop certification preserves ConcurrentModificationException on shared record fields
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: unsupported: 'list'
 ;; skip wasm: Wasm list runtime has no modCount check (backend_divergences.batest.md)
 def ListPair = class (def a: mut list of int, def b: mut list of int) ()
@@ -326,6 +328,7 @@ assert(threw)
 ## Sound for-loop certification preserves ConcurrentModificationException on escaped local aliased via global
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: unsupported: 'list'
 ;; skip wasm: Wasm list runtime has no modCount check (backend_divergences.batest.md)
 var leaked: mut (list of int)? = null
@@ -371,7 +374,7 @@ assert(fill(Bag(), Box(1)) == 3)
 ## Leaked private backing field disqualifies shell encapsulation
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def Leaky = class () (
     private def xs: mut list of mut Box = list()
     def add = fn mut (b: mut shared Box) -> (this.xs.add(b))
@@ -402,7 +405,7 @@ assert(test() == 10)
 ## Frame-local closure reassigning captured var to parameter attributes later mutation to parameter
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def test = fn (p: Box): int -> (
     var cur = Box(1)
     def switchToParam = fn () -> (cur = p)
@@ -436,7 +439,7 @@ assert(test() == 43)
 ## Pinned array evicts constant-indexed precision while capturing closure is live
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def test = fn volatile (): int -> (
     def arr = (array of mut Box?)(2)
     arr.set(0, Box(1))
@@ -456,7 +459,7 @@ Exclusivity error: mut target arr.get(0)! aliases argument arr.get(1)!
 ## Frame-local closure with branching captured-var reassignment merges parameter and fresh effects
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def test = fn (flag: bool, p: Box): int -> (
     var cur = Box(1)
     def setter = fn () -> (
@@ -518,7 +521,7 @@ assert(test(true, Box(5), Box(4)) == 10 and test(false, Box(5), Box(4)) == 8)
 ## Shared this receiver falls back to weak update on field overwrite
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def Holder = class (var a: mut Box) (
     def test = fn mut (b: mut shared Box) -> (
         this.a = b
@@ -536,7 +539,7 @@ Exclusivity error: mut target this.a aliases argument b
 ## Live closure capturing nested field pins parent graph and blocks freeze
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def test = fn volatile (): int -> (
     def p = Pair(Box(1), Box(2))
     def reader = fn volatile (): int -> (p.a.x)

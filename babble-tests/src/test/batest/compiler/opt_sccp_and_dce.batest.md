@@ -7,6 +7,7 @@ elimination) with explicit `-O2` HIR snapshots.
 ## SCCP propagates constants across diamond join and folds constant BrIf
 
 ```babble
+;; skip babblebabble: expects front-end warnings
 def foldBranch = fn (flag: bool): int -> (
     def k = if flag then (4) else (4)
     def d = if k == 4 then (k * 10 + 2) else (999)
@@ -44,6 +45,7 @@ fn foldBranch (flag:bool) -> int {nothrow unique}
 ## SCCP folds foldable static JDK calls and primitive conversions
 
 ```babble
+;; skip babblebabble: expects front-end warnings
 ;; skip interpreter-lean: unsupported: 'as'
 def foldMath = fn (flag: bool): double -> (
     def a = if flag then (-9) else (-9)
@@ -115,6 +117,7 @@ fn ieee (neg:bool) -> double {nothrow unique}
 ## MirDce eliminates dead pure computations and dead loop-carried block parameters
 
 ```babble
+;; skip babblebabble: expects front-end warnings
 def deadLoopParam = fn (n: int): int -> (
     var live = 0
     var dead = 1
@@ -174,6 +177,7 @@ fn deadLoopParam (n:int) -> int {nothrow unique}
 ## SCCP folds unary negation and arithmetic across long, float, and double
 
 ```babble
+;; skip babblebabble: expects front-end warnings
 ;; skip interpreter-lean: unsupported: float literal
 def sccpNum = fn (p: bool): double -> (
     def i = if p then (6) else (6)
@@ -231,6 +235,7 @@ fn sccpNum (p:bool) -> double {nothrow unique}
 ## SCCP folds bool, char, and null comparisons
 
 ```babble
+;; skip babblebabble: expects front-end warnings
 ;; skip interpreter-lean: unsupported: char literal
 def sccpBoolChar = fn (p: bool): int -> (
     def b = if p then (true) else (true)
@@ -289,6 +294,7 @@ fn sccpBoolChar (p:bool) -> int {nothrow unique}
 ## SCCP folds long, float, and double relational comparisons
 
 ```babble
+;; skip babblebabble: expects front-end warnings
 ;; skip interpreter-lean: unsupported: float literal
 def sccpRel = fn (p: bool): int -> (
     def l = if p then (5L) else (5L)
@@ -343,6 +349,7 @@ fn sccpRel (p:bool) -> int {nothrow unique}
 ## SCCP folds constant truthiness and long/float/char JDK calls
 
 ```babble
+;; skip babblebabble: expects front-end warnings
 ;; skip interpreter-lean: unsupported: float literal
 def sccpJdk = fn (p: bool): double -> (
   def l = if p then (-7L) else (-7L)

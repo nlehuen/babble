@@ -11,6 +11,7 @@ The exhibits of [BIP045](../../../../../docs/design/05-reference/bip045_the-opti
 Exhibit [Z3.1](../../../../../docs/design/05-reference/bip045_the-optimization-zoo.md#Z3.1) of BIP045.
 
 ```babble
+;; skip babblebabble: uses Java classes
 def hypot2 = fn (d: double): double -> (
     def a = java.lang.Math.sqrt(d) + 1.0
     def b = java.lang.Math.sqrt(d) * 2.0

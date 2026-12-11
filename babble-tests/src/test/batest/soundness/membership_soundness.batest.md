@@ -5,6 +5,7 @@ References: `BIP038` §4.7 (`x in c`, `x not in c` and `case in c` call `c.conta
 A membership test runs the container's `contains`, so its effects are those of that call: a Babble class's own method, a Java method's axiom, or, for an `any` container, the `Collection.contains` and `Map.containsKey` contracts every implementation keeps. Each `B` below is a Babble class implementing `java.util.Set of int`; the user axioms only weaken built-in contracts so that its `contains` may have the effect it really has.
 
 ```skip
+babblebabble: expects a front-end error; uses Java classes; int and long compare equal in collections; expects front-end warnings
 interpreter-lean: regex expectation; expects a front-end error; unsupported: 'axiom'; unsupported: 'list'; unsupported: 'array'
 ```
 

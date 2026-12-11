@@ -8,6 +8,7 @@ def Demo = import("org.babblelang.tests").JavaClassDemo
 ```
 
 ```skip
+babblebabble: uses Java classes; expects a front-end error; uses Babble's own Java classes
 interpreter-lean: stuck: No such name: import; expects a front-end error; unsupported: 'array'; unsupported: 'list'
 ```
 

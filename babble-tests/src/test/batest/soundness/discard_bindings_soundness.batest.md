@@ -66,7 +66,7 @@ assert(p1.kept == 5 and p2.kept == 9 and log == "p1;p2;c1;c2;")
 ## `def _ = move(u)` consumes unique ownership and prevents use-after-move
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def Box = class (var x: int) ()
 def u: mut unique Box = Box(1)
 def _ = move(u)

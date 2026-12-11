@@ -178,6 +178,7 @@ Name used before definition: h
 ## A pure def read after an always-throwing def stays defined at -O1 (BIP032 round 29)
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: unsupported: 'string'
 def ZERO = 0
 def z = fn (x: int, k: int): int -> ( def a = x + 1; def b = k // ZERO; b - a )
@@ -188,6 +189,7 @@ assert(r == "java.lang.ArithmeticException: / by zero")
 ## An inlined call whose second argument always throws keeps its first argument defined (BIP032 round 29)
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: unsupported: 'string'
 def ZERO = 0
 def sub = fn (a: int, b: int): int -> ( b - a )
@@ -199,6 +201,7 @@ assert(r == "java.lang.ArithmeticException: / by zero")
 ## A pure def read after a def whose operand always throws stays defined at -O1 (BIP032 round 29)
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: unsupported: 'string'
 def ZERO = 0
 def z = fn (x: int, k: int): int -> ( def a = x + 1; def b = k // ZERO + 1; b - a )
@@ -209,6 +212,7 @@ assert(r == "java.lang.ArithmeticException: / by zero")
 ## A pure def read after an assignment whose operand always throws stays defined at -O1 (BIP032 round 29)
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: unsupported: 'string'
 def ZERO = 0
 def z = fn (x: int, k: int): int -> ( def a = x + 1; var b = 0; b = 2 * (k // ZERO); b - a )

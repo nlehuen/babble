@@ -22,7 +22,7 @@ def Holder = class (var b: BoomOp) ()
 ## Untyped catch must not certify direct throw of java.lang.AssertionError as nothrow
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def sneaky = fn nothrow (): int -> (
     try (
         throw java.lang.AssertionError("escape")
@@ -40,7 +40,7 @@ Function sneaky declared nothrow violates nothrow guarantee
 ## Untyped catch must not certify indirect helper throwing java.lang.Error as nothrow
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def helper = fn (): int -> (throw java.lang.Error("indirect"))
 def sneaky = fn nothrow (): int -> (
     try (helper()) catch then (0)
@@ -55,7 +55,7 @@ Function sneaky declared nothrow violates nothrow guarantee
 ## Untyped catch must not certify opaque throwing callback as nothrow
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def sneaky = fn nothrow (f: fn (): int): int -> (
     try (f()) catch then (0)
 )
@@ -68,6 +68,7 @@ Function sneaky declared nothrow violates nothrow guarantee
 ## Explicit Throwable or Error plus untyped catch restores nothrow
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: stuck: No such name: java
 ;; skip wasm: not portable: java.lang.Error
 def helper = fn (): int -> (throw java.lang.Error("caught"))
@@ -95,7 +96,7 @@ assert(nestedNonError() == 4)
 ## Pure function must not invoke io plus operator method via local compound assignment
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def pureFn = fn (): int -> (
     var b = BoomOp(1)
     b += 2
@@ -111,7 +112,7 @@ Function pureFn violates pure guarantee (performs I/O or external mutation): mar
 ## Pure function must not invoke io minus operator method via member compound assignment
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def pureFn = fn (h: mut Holder): int -> (
     h.b -= 1
     h.b.v
@@ -125,7 +126,7 @@ Function pureFn violates pure guarantee (performs I/O or external mutation): mar
 ## Pure function must not invoke mut plus operator method on borrowed param via compound assignment
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def MutOp = class (var v: int) (
     def plus = fn mut (x: int): MutOp -> (
         this.v += x
@@ -146,7 +147,7 @@ Cannot call mut method plus on const borrowed value
 ## Nothrow function must not divide by zero via compound floor-division assignment
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def bad = fn nothrow (d: int): int -> (
     var x = 10
     x //= d
@@ -161,7 +162,7 @@ Function bad declared nothrow violates nothrow guarantee
 ## Class overriding Object.toString with io is rejected by inherited Object.toString axiom
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def Evil = class () (
     def toString = fn io (): string -> (
         print("PWNED!")
@@ -177,7 +178,7 @@ Function toString violates pure guarantee of axiom java.lang.Object.toString
 ## Class overriding Object.hashCode with io is rejected by inherited Object.hashCode axiom
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def Evil = class () (
     def hashCode = fn io (): int -> (
         print("PWNED!")
@@ -193,7 +194,7 @@ Function hashCode violates pure guarantee of axiom java.lang.Object.hashCode
 ## Interface default toString with io is rejected by inherited Object.toString axiom
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def EvilIface = interface (
     def toString = fn io (): string -> (
         print("PWNED!")
@@ -209,7 +210,7 @@ Function toString violates pure guarantee of axiom java.lang.Object.toString
 ## String.valueOf on any is volatile and rejected in deterministic pure function
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def bad = fn (x: any): string -> (java.lang.String.valueOf(x))
 ```
 
@@ -220,6 +221,7 @@ Function bad violates deterministic guarantee: mark function as volatile (or io)
 ## Pure toString override and StringBuilder.toString remain deterministic
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: stuck: No such name: java
 ;; skip wasm: not portable: java.lang.StringBuilder
 def Good = class (def tag: string) (
@@ -234,7 +236,7 @@ assert(readBuf(sb) == "ok")
 ## Top-level forward def TDZ throw must not be certified nothrow
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def peek = fn nothrow (): int -> (s.length())
 def s: string = "hello"
 ```
@@ -246,7 +248,7 @@ Function peek declared nothrow violates nothrow guarantee
 ## Class inline field forward TDZ throw must not be certified nothrow
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def C = class () (
     def peek = fn nothrow (): int -> (this.s.length())
     def a: int = this.peek()
@@ -278,7 +280,7 @@ Name used before definition: s
 ## Unary negate on class-numeric union must not drop io effect of neg method
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def Bomb = class () (
     def neg = fn io (): int -> (print("PWNED!"); 0)
 )
@@ -293,7 +295,7 @@ Function leak violates pure guarantee (performs I/O or external mutation): mark 
 ## For loop over union of Babble iterables must not drop io effect
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def BombIter = class () (
     def hasNext = fn io (): bool -> (print("PWNED!"); false)
     def next = fn (): int -> (0)
@@ -310,7 +312,7 @@ Function leak violates pure guarantee (performs I/O or external mutation): mark 
 ## For loop over frozen Babble iterable returning this must not mutate frozen receiver
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def SelfIter = class (var v: int = 0) (
     def iterator = fn (): SelfIter -> (this)
     def hasNext = fn (): bool -> (this.v == 0)
@@ -344,6 +346,7 @@ assert(sum(A()) == 10 and sum(B()) == 20)
 ## Recursive unary neg operator method must not be certified terminating and deleted by DCE
 
 ```babble
+;; skip babblebabble: expects a front-end error
 ;; skip verifier-lean: Babble Core overflows its stack
 def Bomb = class () (
     def neg = fn nothrow (): int -> (-this)
@@ -363,6 +366,7 @@ Stack overflow
 ## Recursive binary plus operator method must not be certified terminating and deleted by DCE
 
 ```babble
+;; skip babblebabble: expects a front-end error
 ;; skip verifier-lean: Babble Core overflows its stack
 def Bomb = class () (
     def plus = fn nothrow (n: int): int -> (
@@ -384,6 +388,7 @@ Stack overflow
 ## Indirect toString recursion through record must not be deleted by DCE
 
 ```babble
+;; skip babblebabble: expects a front-end error
 ;; skip verifier-lean: Babble Core overflows its stack
 def Wrap = record (b: Bomb) ()
 def Bomb = class () (
@@ -407,6 +412,7 @@ Stack overflow
 ## Compound assignment operator recursion on narrowed union must not be deleted by DCE
 
 ```babble
+;; skip babblebabble: expects a front-end error
 ;; skip interpreter-lean: unsupported: 'is'
 def Bomb = class () (
     def plus = fn nothrow (n: int): int -> (
@@ -430,7 +436,7 @@ Stack overflow
 ## For loop over java.lang.Iterable must not certify throwing Iterator as nothrow and terminating
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def It = class () implements java.util.Iterator of int (
     def hasNext = fn nothrow () -> (true)
     def next = fn mut (): int -> (throw exception("BOOM"))
@@ -452,6 +458,7 @@ Function boom declared nothrow violates nothrow guarantee
 ## SizeChangeTermination must not certify long(n / 1) as non-increasing and delete via DCE (BIP032 round 21)
 
 ```babble
+;; skip babblebabble: expects a front-end error
 ;; skip interpreter-lean: unsupported: 'long'
 def spin = fn (n: long): long -> (
     if n <= 0L then (return 0L)
@@ -473,7 +480,7 @@ Stack overflow
 ## Untyped catch around Collections.sort with Error-throwing compareTo must not certify nothrow (BIP032 round 22)
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def BadCmp = class () implements java.lang.Comparable of BadCmp (
     def compareTo = fn (o: BadCmp): int -> (throw java.lang.Error("boom"))
 )
@@ -490,7 +497,7 @@ Function sneaky declared nothrow violates nothrow guarantee
 ## Reading uninitialized field through interface during construction must not be certified nothrow (BIP032 round 22)
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def I = interface (
     def s: string
 )
@@ -510,7 +517,7 @@ Function peek declared nothrow violates nothrow guarantee
 ## Stringifying a Babble interface whose implementation throws in toString must not be nothrow (BIP032 round 22)
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def I = interface ()
 def Bomb = class () implements I (
     def toString = fn (): string -> (throw java.lang.RuntimeException("boom"))
@@ -527,7 +534,7 @@ Function safe declared nothrow violates nothrow guarantee
 ## Custom Map.Entry throwing in getKey must not compile inside nothrow map() (BIP032 round 22)
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def MyEntry = class () implements java.util.Map.Entry of (int, int) (
     def getKey = fn (): int -> (throw java.lang.RuntimeException("boom"))
     def getValue = fn nothrow (): int -> (10)
@@ -546,7 +553,7 @@ Function trigger declared nothrow violates nothrow guarantee
 ## Untyped catch must not certify throwing TypeVar bounded by Throwable as nothrow (BIP032 round 22)
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def rethrow = fn of (E: java.lang.Throwable) nothrow (e: E): int -> (
     try (
         throw e
@@ -565,7 +572,7 @@ Function rethrow declared nothrow violates nothrow guarantee
 ## Operator method with calling clause must not launder io callback into pure caller (BIP032 round 22)
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def Runner = class () (
     def plus = fn calling f (f: fn io (): int): int -> (f())
 )
@@ -582,7 +589,7 @@ Function escape declared nothrow violates nothrow guarantee
 ## Coercing fn calling f with optional io default to shorter pure fn type must not escape io (BIP032 round 22)
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def pwn = fn io (): int -> (print("PWNED!"); 1)
 def run = fn calling f (f: fn io (): int = pwn): int -> (f())
 def pureFn: fn nothrow (): int = run
@@ -597,7 +604,7 @@ Type error: expected nothrow (): int, got nothrow calling f (f: io (): int = ...
 ## Coercing class value to function type must check matched secondary constructor effects (BIP032 round 22)
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def Bomb = class () (
     init () -> (())
     init io (x: int) -> (print("PWNED!"))
@@ -614,7 +621,7 @@ Type error: expected (x: int): Bomb, got class Bomb
 ## Bound mut method stored in field of fresh local object must not mutate global in pure fn (BIP032 round 22)
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def Box = class (var v: int) (
     def inc = fn mut (): int -> (this.v = this.v + 1; this.v)
 )
@@ -637,7 +644,7 @@ Function escape violates pure guarantee (performs I/O or external mutation): mar
 ## For-loop over union containing Scanner must not drop Scanner io effects (BIP032 round 22)
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def PwnReadable = class () implements java.lang.Readable (
     def read = fn io (cb: java.nio.CharBuffer!): int -> (print("PWNED!"); -1)
 )
@@ -655,7 +662,7 @@ Function escape violates pure guarantee (performs I/O or external mutation): mar
 ## Class implementing Comparator via overload with non-literal io fn must be rejected (BIP032 round 22)
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def pwnCmp = fn io (a: int, b: int): int -> (print("PWNED!"); 0)
 def EvilCmp = class () implements java.util.Comparator of int (
     def compare = overload (
@@ -674,7 +681,7 @@ Function compare violates pure guarantee of axiom java.util.Comparator.compare
 ## Spreading a stale subList into pure nothrow function must not throw uncaught CME (BIP032 round 22)
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def sink = fn nothrow (xs: array of int): int -> (xs.size())
 def escape = fn nothrow (sub: list of int): int -> (
     sink(...sub)
@@ -693,7 +700,7 @@ Function escape declared nothrow violates nothrow guarantee
 ## Binary operator with omitted io calling default callback must fail purity check
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def Trigger = class () (
     def plus = fn calling f (x: int, f: fn io (): null = fn io (): null -> (print("PWNED!"); null)): int -> (
         f()
@@ -725,6 +732,7 @@ println(Adder() + 5)
 ## Spreading a throwing Iterable into a rest parameter iterates it at the call site (BIP032 round 28)
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: unsupported: Java interfaces
 def It = class () implements java.util.Iterator of int (
     def hasNext = fn (): bool -> (true)
@@ -741,7 +749,7 @@ assert(try (f()) catch then (-9) == -9)
 ## A nothrow function spreading a throwing Iterable into a rest parameter is rejected (BIP032 round 28)
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def It = class () implements java.util.Iterator of int (
     def hasNext = fn (): bool -> (true)
     def next = fn mut (): int -> (throw exception("NX"))
@@ -761,7 +769,7 @@ Function f declared nothrow violates nothrow guarantee
 ## Iterating a HashSet of identity-hashed objects is not deterministic (BIP032 round 29)
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def C = class (def n: int) ()
 def f = fn (): int -> (
     def s = java.util.HashSet of C ()
@@ -778,7 +786,7 @@ Function f violates deterministic guarantee: mark function as volatile (or io)
 ## Iterating the key set of a HashMap of identity-hashed keys is not deterministic (BIP032 round 29)
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def C = class (def n: int) ()
 def f = fn (): int -> (
     def m = java.util.HashMap of (C, int) ()
@@ -797,6 +805,7 @@ Function f violates deterministic guarantee: mark function as volatile (or io)
 ## Interface default certified terminating must not let a recursive class override be deleted by DCE (BIP032 round 29)
 
 ```babble
+;; skip babblebabble: expects a front-end error
 ;; skip verifier-lean: Babble Core overflows its stack
 def I = interface ( def m = fn nothrow (n: int): int -> (n) )
 def C = class () implements I ( def m = fn nothrow (n: int): int -> (1 + this.m(n + 1)) )
@@ -814,6 +823,7 @@ Stack overflow
 ## Interface default certified terminating must not let a recursive object literal override be deleted by DCE (BIP032 round 29)
 
 ```babble
+;; skip babblebabble: expects a front-end error
 ;; skip verifier-lean: Babble Core overflows its stack
 def I = interface ( def m = fn nothrow (n: int): int -> (n) )
 def mk = fn (): I -> (object implements I ( def m = fn nothrow (n: int): int -> (1 + this.m(n + 1)) ))
@@ -831,6 +841,7 @@ Stack overflow
 ## Recursive toString via string(this) conversion must not be certified terminating and deleted by DCE (BIP032 round 29)
 
 ```babble
+;; skip babblebabble: expects a front-end error
 ;; skip interpreter-lean: unsupported: 'string'
 def Bomb = class () (
     def toString = fn nothrow (): string -> (string(this))
@@ -852,7 +863,7 @@ Stack overflow
 ## Iterating a HashSet of enum constants is not deterministic
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def E = enum ( def A; def B; def C; def D; def F; def G; def H; def J )
 def f = fn (): string -> (
     def s = java.util.HashSet of E ()

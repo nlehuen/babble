@@ -20,7 +20,7 @@ assert(s == "xy")
 ## Error: Syntax error: unexpected '+'
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 "x"
   + "y"
 ```
@@ -73,7 +73,7 @@ assert(z == 3)
 ## Unannotated empty block cannot infer a concrete type
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def e = ()
 ```
 

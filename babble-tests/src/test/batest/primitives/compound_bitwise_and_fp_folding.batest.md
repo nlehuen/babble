@@ -33,6 +33,7 @@ assert(shiftL(2L) == 4 and C(16, 16L).run(2L) == 8)
 ## Constant float comparisons in e-graph folding (`<`, `<=`, `==`)
 
 ```babble
+;; skip babblebabble: expects front-end warnings
 ;; skip interpreter-lean: unsupported: float literal
 def fCmp1 = fn (x: int): bool -> (
     ((x - x) + 0.0f < 1.0f) and not (1.0f < (x - x) + 0.0f) and
@@ -55,6 +56,7 @@ Warning: Identical operands on '-' ('x')
 ## Constant float comparisons in e-graph folding (`!=`, `>=`, `>`)
 
 ```babble
+;; skip babblebabble: expects front-end warnings
 ;; skip interpreter-lean: unsupported: float literal
 def fCmp2 = fn (x: int): bool -> (
     ((x - x) + 0.0f != 1.0f) and not ((x - x) + 0.0f != 0.0f) and
@@ -77,6 +79,7 @@ Warning: Identical operands on '-' ('x')
 ## Constant double comparisons in e-graph folding (`<`, `<=`, `==`)
 
 ```babble
+;; skip babblebabble: expects front-end warnings
 def dCmp1 = fn (x: int): bool -> (
     ((x - x) + 0.0 < 1.0) and not (1.0 < (x - x) + 0.0) and
         ((x - x) + 0.0 <= 0.0) and not (1.0 <= (x - x) + 0.0) and
@@ -98,6 +101,7 @@ Warning: Identical operands on '-' ('x')
 ## Constant double comparisons in e-graph folding (`!=`, `>=`, `>`)
 
 ```babble
+;; skip babblebabble: expects front-end warnings
 def dCmp2 = fn (x: int): bool -> (
     ((x - x) + 0.0 != 1.0) and not ((x - x) + 0.0 != 0.0) and
         (1.0 >= (x - x) + 0.0) and not ((x - x) + 0.0 >= 1.0) and

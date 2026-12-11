@@ -130,6 +130,7 @@ assert(msg == "branch failed")
 ## Sibling branches cannot see each other's bindings
 
 ```babble
+;; skip babblebabble: expects a front-end error
 parallel (
     def a = 1
     def b = a + 1
@@ -143,6 +144,7 @@ No such name: a
 ## Duplicate branch binding rejected
 
 ```babble
+;; skip babblebabble: expects a front-end error
 parallel (
     def a = 1
     def a = 2
@@ -156,6 +158,7 @@ Duplicate parallel branch name: a
 ## Var binding not allowed in parallel branch
 
 ```babble
+;; skip babblebabble: expects a front-end error
 parallel (
     var a = 1
     def b = 2
@@ -169,6 +172,7 @@ var is not allowed as a parallel branch binding: use def
 ## Return out of parallel branch rejected
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def f = fn (): int -> (
     parallel (
         def a = (return 1)
@@ -185,6 +189,7 @@ Cannot return out of a parallel branch
 ## Break out of parallel branch rejected
 
 ```babble
+;; skip babblebabble: expects a front-end error
 while true then (
     parallel (
         def a = (break; 1)
@@ -256,6 +261,7 @@ assert(make(10)(2) == 33)
 ## Parallel branches containing for, try, match, nested closure, and widening
 
 ```babble
+;; skip babblebabble: expects front-end warnings
 def k = 3
 def res = parallel (
     def a: double = (var s = 0; for i in 0..<k then (s += i); s)

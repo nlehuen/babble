@@ -5,7 +5,7 @@ Covers `MatchExhaustiveness` range subsumption, `MatchEffectAnalyzer` nested pat
 ## Match range subsumption across double ranges
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def f = fn (x: double): int -> (
     match x
     case 0.0..10.0 then (1)
@@ -22,7 +22,7 @@ Unreachable case: already matched by earlier case
 ## Match stepped range subsumption and scalar containment
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def f = fn (x: int): int -> (
     match x
     case (0..10).step(2) then (1)
@@ -39,6 +39,7 @@ Unreachable case: already matched by earlier case
 ## Match integer range with double scalar and empty range
 
 ```babble
+;; skip babblebabble: a range pattern matches a double scalar
 ;; skip interpreter-lean: unsupported: 'match'
 ;; skip wasm: not portable: range of Comparable
 def f = fn (x: int | double): int -> (
@@ -76,7 +77,7 @@ println(f(5.0) + f(10.0))
 ## Match char range on char and int range on int
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def fc = fn (c: char): int -> (match c case 'a'..'z' then (1) case 'a'..'m' then (2) else (0))
 println(fc('b'))
 ```
@@ -165,7 +166,7 @@ println(C().go(4, -5))
 ## Operator method arity mismatch error
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def Box = class (var v: int) (
     def plus = fn (other: Box): Box -> (other)
     def minus = fn (): int -> (-this.v)
@@ -244,7 +245,7 @@ println(bump() + take() + hold())
 ## Default parameter with frozen value for `mut` param is rejected
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def Box = class (var v: int) ()
 def bad = fn io (b: mut Box = freeze(Box(1))): int -> (b.v += 1; b.v)
 println(bad())
@@ -257,7 +258,7 @@ Default value for mut parameter b cannot be const unique
 ## Default parameter with frozen value for `unique` param is rejected
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def Box = class (var v: int) ()
 def bad = fn io (b: mut unique Box = freeze(Box(1))): int -> (b.v)
 println(bad())
@@ -270,7 +271,7 @@ Default value for mut parameter b cannot be const unique
 ## Default parameter with non-unique outer variable for `unique` param is rejected
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def Box = class (var v: int) ()
 def g = Box(1)
 def bad = fn io (b: mut unique Box = g): int -> (b.v)
@@ -375,7 +376,7 @@ println(makeObj(10))
 ## Range pattern rejects nullable low bound
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def lo: int? = 1
 def f = fn (x: int): int -> (match x case lo..5 then (1) else (0))
 println(f(2))
@@ -388,7 +389,7 @@ Range bound cannot be null: int?
 ## Range pattern rejects nullable high bound
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def hi: int? = 5
 def f = fn (x: int): int -> (match x case 1..hi then (1) else (0))
 println(f(2))
@@ -401,7 +402,7 @@ Range bound cannot be null: int?
 ## Range pattern rejects incompatible scrutinee type
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def f = fn (s: string): int -> (match s case 1..5 then (1) else (0))
 println(f("a"))
 ```
@@ -425,7 +426,7 @@ println(f(1..5))
 ## Typed array destructure impossible pattern with whole binding
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def f = fn (s: string): int -> (match s case def w: array of int(def x) then (x) else (0))
 println(f("a"))
 ```
@@ -437,7 +438,7 @@ Impossible pattern: string cannot match is array of int
 ## Untyped array destructure impossible pattern with whole binding
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def f = fn (s: string): int -> (match s case def w: array(def x) then (1) else (0))
 println(f("a"))
 ```
@@ -481,7 +482,7 @@ println(go(c))
 ## For loop rejects mutating frozen custom iterator
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def It = class () (
     var i: int = 0
     def hasNext = fn (): bool -> (this.i < 2)

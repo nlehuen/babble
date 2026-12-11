@@ -17,6 +17,7 @@ def GenC = record (v: string) implements GenI of string ( def get = fn (): strin
 ```
 
 ```skip
+babblebabble: expects a front-end error; uses Babble's own Java classes; uses Java classes
 interpreter-lean: expects a front-end error; unsupported: 'overload'; unsupported: Java interfaces
 ```
 

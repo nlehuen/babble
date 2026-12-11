@@ -16,6 +16,10 @@ def Box = class (var v: int) (
 )
 ```
 
+```skip
+babblebabble: expects a front-end error; uses Java classes
+```
+
 ## Case 1
 
 ```babble

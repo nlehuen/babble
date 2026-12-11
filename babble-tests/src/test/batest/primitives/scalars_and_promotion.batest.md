@@ -9,6 +9,7 @@ interpreter-lean: unsupported: float literal; unsupported: char literal; expects
 ## Case 1
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip wasm: not portable: java.*
 def b: byte = 127
 def bMin: byte = -128
@@ -23,6 +24,7 @@ assert(classof(sMin) == java.lang.Short and sMin == -32768)
 ## Case 2
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip wasm: not portable: java.*
 def i: int = 2147483647
 def iMin: int = -2147483648
@@ -33,6 +35,7 @@ assert(classof(iMin) == java.lang.Integer and iMin == -2147483648)
 ## Case 3
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip wasm: not portable: java.*
 def l: long = 9223372036854775807L
 def lMin: long = -9223372036854775808L
@@ -45,6 +48,7 @@ assert(classof(lMin) == java.lang.Long and lCtxMin == lMin)
 ## Case 4
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip wasm: not portable: java.*
 def f: float = 1.5f
 def fCtx: float = 1.5
@@ -56,6 +60,7 @@ assert(classof(d) == java.lang.Double and d == 2.5)
 ## Case 5
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip wasm: not portable: java.*
 def flag: bool = true
 def ch: char = 'Z'
@@ -68,6 +73,7 @@ assert(classof(str) == java.lang.String and str == "hello")
 ## Case 6
 
 ```babble
+;; skip babblebabble: uses Java classes
 def b: byte = 127
 def s: short = 32767
 def i: int = 42
@@ -86,6 +92,7 @@ assert(jb == b and js == s and ji == i and jl == l and jf == f and jd == d)
 ## Case 7
 
 ```babble
+;; skip babblebabble: uses Java classes
 def flag: bool = true
 def ch: char = 'Z'
 def str: string = "hello"
@@ -98,6 +105,7 @@ assert(jbool == flag and jc == ch and jstr == str)
 ## Error: Out of byte range: 128
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def b: byte = 128
 ```
 
@@ -108,6 +116,7 @@ Out of byte range: 128
 ## Error: Out of byte range: -129
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def b: byte = -129
 ```
 
@@ -118,6 +127,7 @@ Out of byte range: -129
 ## Error: Out of short range: 32768
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def s: short = 32768
 ```
 
@@ -128,6 +138,7 @@ Out of short range: 32768
 ## Explicit double suffix cannot contextually narrow to float
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def f: float = 1.5d
 ```
 
@@ -138,6 +149,7 @@ Type error: expected float, got double
 ## Case 12
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip wasm: not portable: java.*
 def b: byte = byte(42)
 def s: short = short(1000)
@@ -152,6 +164,7 @@ assert(classof(l) == java.lang.Long and l == 9000000000L)
 ## Case 13
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip wasm: not portable: java.*
 def f: float = float("2.5")
 def d: double = double(7L)
@@ -176,6 +189,7 @@ assert(s1 == "123" and s2 == "!")
 ## Inputs flow through parameters to prevent -O1 constant folding of runtime promotion
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip wasm: not portable: java.*
 def check = fn (b1: byte, b2: byte, s1: short, s2: short) -> (
     def rBB = b1 + b2; def rSS = s1 + s2
@@ -188,6 +202,7 @@ check(byte(10), byte(20), short(100), short(200))
 ## Inputs flow through parameters to prevent -O1 constant folding of runtime promotion (2)
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip wasm: not portable: java.*
 def check = fn (i1: int, l1: long, f1: float, d1: double) -> (
     def rIL = i1 + l1; def rLF = l1 + f1; def rFD = f1 + d1
@@ -201,6 +216,7 @@ check(5, 10L, 5.0f, 2.0)
 ## Subtlety (BIP011-D4): / preserves float only when neither operand is long or double
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip wasm: not portable: java.*
 def check = fn (i1: int, l1: long, f1: float) -> (
     def rFI = f1 / 2; def rFF = f1 / 2.0f; def rII = i1 / 2; def rLF = l1 / 2.0f
@@ -215,6 +231,7 @@ check(5, 10L, 5.0f)
 ## Inputs flow through parameters to prevent -O1 constant folding of unary minus promotion
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip wasm: not portable: java.*
 def check = fn (b1: byte, l1: long, f1: float) -> (
     def nb = -b1; def nl = -l1; def nf = -f1
@@ -228,6 +245,7 @@ check(byte(10), 10L, 5.0f)
 ## Case 19
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip wasm: not portable: java.*
 def b: byte = 7
 def s: short = b
@@ -243,6 +261,7 @@ assert(classof(f) == java.lang.Float and classof(d) == java.lang.Double and d ==
 ## Case 20
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip wasm: not portable: java.*
 def b: byte = 7
 def pick = fn (c: bool) -> ( if c then ( 1 ) else ( 2L ) )
@@ -255,6 +274,7 @@ assert(classof(takeLong(b)) == java.lang.Long and takeLong(b) == 8L)
 ## Case 21
 
 ```babble
+;; skip babblebabble: expects front-end warnings
 def a: char = 'a'
 def z: char = 'z'
 assert(a < z and a == 'a' and z > a and a <= a and z >= a)
@@ -267,6 +287,7 @@ Warning: Self-comparison using '<=' ('a')
 ## char is strictly non-numeric
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def x = 'a' + 1
 ```
 
@@ -277,6 +298,7 @@ Not a number: 'a'
 ## Case 23
 
 ```babble
+;; skip babblebabble: uses Java classes
 def s: string = "hello"
 def opt: string? = "world"
 def empty: string? = null
@@ -290,6 +312,7 @@ assert(cs.length() == 5 and cmp.compareTo("hello") == 0)
 ## Memberless primitives: long has no members
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def x = (1L).toString()
 ```
 
@@ -300,6 +323,7 @@ Not a scope: (1L)
 ## Memberless primitives: char has no members
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def x = 'a'.toString()
 ```
 
@@ -310,6 +334,7 @@ Not a scope: 'a'
 ## Case 26
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip wasm: not portable: java.*
 def dyn = fn (v: any?): any? -> ( v )
 assert(dyn(byte(1)) is byte and dyn(short(2)) is short and dyn(3L) is long)

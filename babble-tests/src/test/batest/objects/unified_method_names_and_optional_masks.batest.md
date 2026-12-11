@@ -89,6 +89,7 @@ assert(NumC().toString() == 42 and "" + OvTs() == "ov0" and OvTs().toString(3) =
 ## `io` `toString` on Java-interface-implementing class binds runtime safely
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: unsupported: Java interfaces
 ;; skip wasm: not portable: java.lang.Runnable
 def IoRun = class () implements java.lang.Runnable (
@@ -223,6 +224,7 @@ export def Ext65 = class () (
 
 ```babble
 ;; babble large="intentional 65-optional-parameter array-convention function, method, tail-call, recurse, and bridge test"
+;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: virtual modules
 ;; skip wasm: not portable: java.util.function.IntBinaryOperator.applyAsInt
 def ext = import("ext65.ba")
@@ -380,6 +382,7 @@ assert(x1.f(7) == 12 and x1.f(7, 8) == 19 and x2.f(7) == 19 and x2.f(7, 8) == 26
 ## Java `BooleanSupplier` bridge backed by overloaded Babble method
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: unsupported: Java interfaces
 ;; skip wasm: not portable: java.util.function.BooleanSupplier.getAsBoolean
 def JBool = class () implements java.util.function.BooleanSupplier (
@@ -392,6 +395,7 @@ assert(jb.getAsBoolean())
 ## Java `LongSupplier` bridge backed by overloaded Babble method
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: unsupported: Java interfaces
 ;; skip wasm: not portable: java.util.function.LongSupplier.getAsLong
 def JLong = class () implements java.util.function.LongSupplier (
@@ -463,6 +467,7 @@ assert(v.sum2(19, 23) == 42)
 ## Java `IntBinaryOperator` implemented by variadic Babble class method
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: unsupported: Java interfaces
 ;; skip wasm: not portable: java.util.function.IntBinaryOperator.applyAsInt
 def JVarBin = class () implements java.util.function.IntBinaryOperator (

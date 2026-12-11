@@ -5,6 +5,7 @@ References: BIP002 (interfaces, default methods, super dispatch)
 ## Case 1
 
 ```babble
+;; skip babblebabble: expects front-end warnings
 ;; skip interpreter-lean: unsupported: 'is'
 def Shape = interface (
     def area: fn (): double
@@ -134,7 +135,7 @@ assert(mk(1) == 100)
 ## Error: Bad does not implement I.run
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def I = interface ( def run: fn (): int )
 def Bad = class () implements I ()
 ```
@@ -146,7 +147,7 @@ Bad does not implement I.run
 ## Error: Ambiguous super.m: A, B. Write super(A).m()
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def A = interface ( def m = fn (): int -> ( 1 ) )
 def B = interface ( def m = fn (): int -> ( 2 ) )
 def C = class () implements A, B (
@@ -161,7 +162,7 @@ Ambiguous super.m: A, B. Write super(A).m()
 ## Error: I is not callable
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def I = interface ( def m = fn (): int -> ( 1 ) )
 print(I())
 ```

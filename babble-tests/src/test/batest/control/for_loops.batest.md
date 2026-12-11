@@ -43,6 +43,7 @@ assert(r == null)
 ## Case 3
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: stuck: No such name: java
 ;; skip wasm: not portable: java.*
 def xs = (java.util.List of int).of(2, 4, 6)
@@ -235,6 +236,7 @@ assert(sumFrozen(f) == 12)
 ## memberName compatibility: `in` remains valid after `.`
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: stuck: No such name: same
 ;; skip wasm: not portable: java.lang.System.in
 assert(not same(java.lang.System.in, null))
@@ -243,7 +245,7 @@ assert(not same(java.lang.System.in, null))
 ## Error: Type error: cannot iterate over nullable type list(int)?
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def xs: (list of int)? = null
 for v in xs then ( println(v) )
 ```
@@ -255,7 +257,7 @@ Type error: cannot iterate over nullable type list(int)?
 ## string is not directly iterable (BIP013-D4)
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 for c in "hello" then ( println(c) )
 ```
 
@@ -266,7 +268,7 @@ Not iterable: string
 ## map is not directly iterable (BIP013-D5)
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def m = (map of (string, int)).of("a", 1)
 for e in m then ( println(e) )
 ```
@@ -278,7 +280,7 @@ Not iterable: map(string, int)
 ## Error: Cannot assign to loop variable: v
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 for v in (list of int).of(1, 2) then (
     v = 3
 )
@@ -291,7 +293,7 @@ Cannot assign to loop variable: v
 ## Error: Name already defined: v
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 for v in (list of int).of(1, 2) then (
     def v = 3
 )
@@ -304,7 +306,7 @@ Name already defined: v
 ## Error: break outside of a loop
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 break
 ```
 
@@ -315,7 +317,7 @@ break outside of a loop
 ## Error: continue outside of a loop
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 continue
 ```
 
@@ -326,7 +328,7 @@ continue outside of a loop
 ## break cannot cross a function boundary inside a loop
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 for v in (list of int).of(1, 2) then (
     def f = fn () -> ( break )
     f()
@@ -340,7 +342,7 @@ break outside of a loop
 ## Mutating a collection while iterating over it in a pure/hermetic function (BIP013-D8)
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def bad = fn (xs: mut list of int) -> (
     for v in xs then (
         xs.add(v)
@@ -369,7 +371,7 @@ assert(ks == list.of(2))
 ## Narrowing of a for-loop variable ends with its if
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 for h in Items() then (
     if h is Sub then ( assert(h.k() == 1) )
     discard(h.r)
@@ -383,6 +385,7 @@ No such member: r
 ## Babble custom iterable returning a Java Iterator (BABBLE_TO_JAVA_ITERABLE): normal, continue, and break
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: unsupported: 'list'
 def Bag = class (def xs: list of int) (
     def iterator = fn (): java.util.Iterator of int -> ( this.xs.iterator() )
@@ -416,6 +419,7 @@ assert(skipped == 1 and hit == 77)
 ## Iterable intersection (`Iterable & Serializable`)
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: unsupported: 'list'
 ;; skip wasm: not portable: java.util.ArrayList
 def sumInter = fn (xs: java.lang.Iterable of int & java.io.Serializable): int -> (
@@ -427,6 +431,7 @@ assert(sumInter(java.util.ArrayList of int (list(2, 3))) == 5)
 ## Frozen bounded-TypeVar iterable
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: unsupported: 'list'
 ;; skip wasm: not portable: java.util.ArrayList
 def sumBound of (T: java.lang.Iterable of int) = fn (xs: shared T): int -> (
@@ -438,7 +443,7 @@ assert(sumBound(freeze(java.util.ArrayList of int (list(4, 5)))) == 9)
 ## Union with a non-iterable branch is rejected
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def bad = fn (x: list of int | int) -> ( for v in x then ( discard(v) ) )
 ```
 
@@ -449,7 +454,7 @@ Not iterable: list(int) | int
 ## Babble class with wrong hasNext return type is not iterable
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def BadIt = class () (
     def hasNext = fn (): int -> ( 0 )
     def next = fn (): int -> ( 0 )
@@ -464,7 +469,7 @@ Not iterable: BadIt
 ## Babble class whose iterator() takes a required parameter is not iterable
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def BadCol = class () ( def iterator = fn (k: int): int -> ( k ) )
 for v in BadCol() then ( discard(v) )
 ```
@@ -476,6 +481,7 @@ Not iterable: BadCol
 ## Babble class iterated as a Java Iterable
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: unsupported: Java interfaces
 def It = class (def n: int) implements java.lang.Iterable of int (
     def iterator = fn (): mut java.util.Iterator of int -> ( list(1, 2, this.n).iterator() )
@@ -492,6 +498,7 @@ for i in It(5) then ( println(i) )
 ## Babble class iterated as a Java Iterator
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: unsupported: Java interfaces
 def Countdown = class (def n: int) implements java.util.Iterator of int (
     var left = this.n
@@ -510,6 +517,7 @@ for i in Countdown(3) then ( println(i) )
 ## Babble iterable whose iterator is a Babble Java Iterator
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: unsupported: Java interfaces
 def Down = class (def n: int) implements java.util.Iterator of int (
     var k = this.n
@@ -530,6 +538,7 @@ for i in Box(2) then ( println(i) )
 ## Java iterator typed loop over a Babble iterator
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: unsupported: Java interfaces
 def Down = class (def n: int) implements java.util.Iterator of int (
     var k = this.n
@@ -551,6 +560,7 @@ for i in able then ( println(i) )
 ## Loop over a union of a Java iterable class and a list
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: unsupported: Java interfaces
 def Box = class (def n: int) implements java.lang.Iterable of int (
     def iterator = fn (): mut java.util.Iterator of int -> ( list(this.n).iterator() )
@@ -566,6 +576,7 @@ println(f(Box(3)) + f(list(1, 2)))
 ## Loop over a union of a Babble iterable and a list
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: unsupported: 'list'
 def Bag = class (def n: int) (
     def iterator = fn shared (): java.util.Iterator of int -> ( list(this.n, this.n).iterator() )
@@ -581,6 +592,7 @@ println(f(Bag(3)) + f(list(1, 2)))
 ## Loop over a union of a Babble iterable and a Babble iterator
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: unsupported: 'list'
 def Bag = class (def n: int) (
     def iterator = fn shared (): java.util.Iterator of int -> ( list(this.n).iterator() )
@@ -600,6 +612,7 @@ println(f(Bag(5)) + f(Tick(3)))
 ## An object with both iterator() and next() is iterated through iterator()
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: unsupported: 'list'
 def Both = class (var k: int) (
     def hasNext = fn (): bool -> ( this.k > 0 )

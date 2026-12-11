@@ -3,8 +3,8 @@
 References: BIP004 (sessions & REPL)
 
 ```skip
+wasm, interpreter-babble-wasm-o2: session case (no Wasm REPL)
 interpreter-lean: session
-wasm: session case (no Wasm REPL)
 ```
 
 ## Case 1
@@ -39,6 +39,7 @@ assert(inc(1) == 101)
 
 ```babble
 ;; babble session
+;; skip interpreter-babble-jvm-o2: expects a front-end error
 var v = 1
 ```
 
@@ -55,6 +56,7 @@ Type error: expected int, got double
 
 ```babble
 ;; babble session
+;; skip interpreter-babble-jvm-o2: uses Java classes
 def v = 1
 def readOld = fn (): int -> ( v + 10 )
 ```
@@ -71,6 +73,7 @@ assert(readOld() == 11)
 
 ```babble
 ;; babble session
+;; skip interpreter-babble-jvm-o2: expects a front-end error
 def x = 1
 ```
 

@@ -38,7 +38,7 @@ println(classify(A(true)) + classify(A(false)) + classify(B(99)))
 ## Nested object method calling enclosing `calling` param must not satisfy pure interface
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def Runner = interface (
     def run: fn (): int
 )
@@ -185,7 +185,7 @@ println(pureAccum(10))
 ## Bound `mut` method on frozen receiver inside `io` function is rejected
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def Box = class () (
     var x: int = 1
     def bump = fn mut (): int -> (this.x += 1; this.x)
@@ -204,7 +204,7 @@ Cannot call mut method on const shared value
 ## Operator method `mut` receiver on frozen union value is rejected
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def Acc = class () (
     var n: int = 1
     def plus = fn mut (k: int): int -> (this.n += k; this.n)
@@ -223,7 +223,7 @@ Cannot call mut method plus on const borrowed value
 ## Operator method `mut` receiver and `mut` parameter reject same-alias argument
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def Acc = class () (
     var n: int = 1
     def plus = fn mut (other: mut Acc): int -> (this.n += other.n; other.n += 1; this.n)
@@ -239,7 +239,7 @@ Exclusivity error: mut target a aliases argument a
 ## Operator method `unique` parameter rejects shared non-unique argument
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def Box = class (var v: int) ()
 def Sink = class () (
     var saved: mut Box? = null
@@ -313,7 +313,7 @@ println(pureAdd(6))
 ## Operator method `unique` parameter rejects moving borrowed parameter
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def Box = class (var v: int) ()
 def Sink = class () (
     var saved: mut Box? = null
@@ -403,6 +403,7 @@ println(f(P(1, 42)) + f(P(2, 0)) + f(P(5, 6)))
 ## A binding type pattern from any warns that the array element nullness is unchecked (BIP032 round 29)
 
 ```babble
+;; skip babblebabble: expects front-end warnings
 ;; skip interpreter-lean: unsupported: 'match'
 def f = fn (x: any): int -> (
     match x
@@ -419,6 +420,7 @@ Warning: Unchecked cast: array of string
 ## An is pattern from any warns that the array element nullness is unchecked (BIP032 round 29)
 
 ```babble
+;; skip babblebabble: expects front-end warnings
 ;; skip interpreter-lean: unsupported: 'match'
 def f = fn (x: any): int -> (
     match x
@@ -435,6 +437,7 @@ Warning: Unchecked cast: array of string
 ## A binding type pattern on an array of string? scrutinee warns that the narrowing is unchecked (BIP032 round 29)
 
 ```babble
+;; skip babblebabble: expects front-end warnings
 ;; skip interpreter-lean: unsupported: 'match'
 def f = fn (x: array of string?): int -> (
     match x
@@ -451,6 +454,7 @@ Warning: Unchecked cast: array of string
 ## A nested binding in a record destructuring pattern warns that the narrowing is unchecked (BIP032 round 29)
 
 ```babble
+;; skip babblebabble: expects front-end warnings
 ;; skip interpreter-lean: unsupported: 'match'
 def R = record (v: any) ()
 def f = fn (r: R): int -> (
@@ -470,6 +474,7 @@ Warning: Unchecked cast: array of string
 Unchecked, `g(a.get(0))` on `array of string? (1)` would pass a `null` as `any`: interpret failed with "Type error: expected any, got null" while O0/O1/O2 and Wasm returned `"o"`.
 
 ```babble
+;; skip babblebabble: expects front-end warnings
 ;; skip interpreter-lean: unsupported: 'match'
 def g = fn (v: any): string -> (match v case is string then ("s") else ("o"))
 def f = fn (x: any): string -> (

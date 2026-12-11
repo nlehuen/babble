@@ -62,6 +62,7 @@ def me = import("xm_enum.ba")
 ```
 
 ```skip
+babblebabble: expects front-end warnings
 interpreter-lean: virtual modules
 ```
 

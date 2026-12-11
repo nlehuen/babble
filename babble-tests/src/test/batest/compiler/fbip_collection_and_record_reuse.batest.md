@@ -116,6 +116,7 @@ fn addM (m:obj) -> obj {unique}
 ## FBIP list/set reuse falls back cleanly on non-ArrayList/LinkedHashSet inputs
 
 ```babble
+;; skip babblebabble: uses Java classes
 def copyL = fn (xs: mut unique java.lang.Iterable of int): list of int -> ( def r = list(from: move(xs)); r.add(4); r )
 def copyS = fn (s: mut unique java.lang.Iterable of int): set of int -> ( def r = set(from: move(s)); r.add(4); r )
 def run = fn (): bool -> ( copyL(sortedset(1, 2)).size() == 3 and copyS(sortedset(1, 2)).size() == 3 )

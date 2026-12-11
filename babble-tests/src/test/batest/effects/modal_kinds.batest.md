@@ -28,6 +28,7 @@ assert(hh.x is Pair)
 ## Error: Borrowed parameter p escapes via field .x: mark parameter as shared p
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def keep = fn (h: mut Holder, p: Pair of (int, Box)) -> ( h.x = p )
 ```
 
@@ -47,6 +48,7 @@ assert((hh.x as Node).next!.v == 2)
 ## The effect checker reads an immutable Java class's type arguments too.
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def f = fn (o: java.util.Optional of Box): int -> (
     o.get().v = 1
     1
@@ -60,6 +62,7 @@ Cannot assign to field .v through const borrowed reference
 ## Case 5
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip wasm: not portable: java.util.Optional.of
 def keep = fn (h: mut Holder, o: java.util.Optional of int) -> ( h.x = o )
 def hh = Holder(null)

@@ -52,6 +52,7 @@ assert(sumF(1.5f, 2.5f) == 4.0f and sumD(1, 2.5, 3) == 6.5)
 ## Case 5
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip wasm: not portable: java.*
 def cntT = fn (xs: bool...): int -> ( var c = 0; for x in xs then ( if x then ( c += 1 ) ); c )
 def catC = fn (xs: char...): string -> ( var s = ""; for x in xs then ( s = s + java.lang.String.valueOf(x) ); s )
@@ -111,6 +112,7 @@ assert(cnt(...ab, ...ash, ...al, ...af, ...ad, ...az, ...ac) == 15)
 ## Case 11
 
 ```babble
+;; skip babblebabble: uses Java classes
 def iterSum = fn (xs: java.lang.Iterable of int): int -> ( var s = 0; for x in xs then ( s += x ); s )
 assert(iterSum(...array.of(1, 2, 3)) == 6 and iterSum(...list(4, 5)) == 9)
 ```
@@ -163,6 +165,7 @@ assert(fwd(6, 7) == 8)
 ## Case 17
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip wasm: not portable: java.util.Arrays.asList
 def listed: list of int = java.util.Arrays.asList(...array.of(10, 20, 30))
 assert(java.lang.String.format("%s-%s", ...list("hello", "world")) == "hello-world")
@@ -173,6 +176,7 @@ assert(listed.size() == 3 and listed.get(1) == 20)
 ## Case 18
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip wasm: not portable: java.util.stream.IntStream.sum
 assert(java.util.stream.IntStream.of(...list(2, 3, 5)).sum() == 10)
 assert(java.nio.file.Path.of("src", ...list("main", "java")).getNameCount() == 3)
@@ -208,6 +212,7 @@ assert(oneList(list(10, 20, 30)) == 3)
 ## Case 22
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip wasm: not portable: java.io.StringWriter
 def xs = listOf(1, 2, ...list(3, 4))
 def empty: list of string = listOf()
@@ -226,6 +231,7 @@ assert(countNulls("a", null, "b", null) == 2)
 ## Case 24
 
 ```babble
+;; skip babblebabble: uses Java classes
 def bumpAll = fn (cs: mut Counter...) -> ( for c in cs then ( c.inc() ) )
 def asIter = fn (xs: int...): java.lang.Iterable of int -> ( xs )
 def c1 = Counter(1); def c2 = Counter(10)
@@ -250,6 +256,7 @@ assert(a.add(3, 4) == 7 and v.sum(1, 2, 3, 4) == 10)
 ## Error: More than one variadic parameter: b
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def bad = fn (a: int..., b: int...): int -> ( 0 )
 ```
 
@@ -260,6 +267,7 @@ More than one variadic parameter: b
 ## Error: Variadic parameter with a default: a
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def bad = fn (a: int... = 1): int -> ( 0 )
 ```
 
@@ -270,6 +278,7 @@ Variadic parameter with a default: a
 ## Error: No such parameter: xs
 
 ```babble
+;; skip babblebabble: expects a front-end error
 sumInts(xs: 1)
 ```
 
@@ -280,6 +289,7 @@ No such parameter: xs
 ## Error: Spread into a parameter that takes no sequence: x
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def f = fn (x: int): int -> ( x )
 f(...list(1, 2))
 ```
@@ -291,6 +301,7 @@ Spread into a parameter that takes no sequence: x
 ## Error: Spread into a parameter that takes no sequence: arg0
 
 ```babble
+;; skip babblebabble: expects a front-end error
 "hello".substring(...list(1, 2))
 ```
 
@@ -301,6 +312,7 @@ Spread into a parameter that takes no sequence: arg0
 ## Error: Type error: expected iterable or array, got java.util.Iterator(int)
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def it = list(1, 2).iterator()
 sumInts(...it)
 ```
@@ -312,6 +324,7 @@ Type error: expected iterable or array, got java.util.Iterator(int)
 ## Error: Type error: expected int elements, got string
 
 ```babble
+;; skip babblebabble: expects a front-end error
 sumInts(...list("a", "b"))
 ```
 
@@ -322,6 +335,7 @@ Type error: expected int elements, got string
 ## Error: Type error: expected int elements, got string (2)
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def f = fn (xs: list of int): int -> ( 0 )
 f(...set("a"))
 ```
@@ -333,6 +347,7 @@ Type error: expected int elements, got string
 ## Error: Type error: expected (a: int, r: int...): int, got (a: int, b: ...
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def f = fn (a: int, b: int): int -> ( a + b )
 def g: fn (a: int, r: int...): int = f
 ```
@@ -344,6 +359,7 @@ Type error: expected (a: int, r: int...): int, got (a: int, b: int): int
 ## Error: Missing type: cannot infer type arguments for listOf
 
 ```babble
+;; skip babblebabble: expects a front-end error
 listOf()
 ```
 
@@ -354,6 +370,7 @@ Missing type: cannot infer type arguments for listOf
 ## Error: Cannot mutate parameter cs (mut method c.inc): mark parameter as mut cs
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def bad = fn (cs: Counter...) -> ( for c in cs then ( c.inc() ) )
 ```
 
@@ -364,6 +381,7 @@ Cannot call mut method on const shared value
 ## Spread into builtin print with named to Appendable
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip wasm: not portable: java.io.StringWriter
 def sw = java.io.StringWriter()
 print("v=", ...list(1, 2, 3), to: sw)
@@ -373,6 +391,7 @@ assert(sw.toString() == "v=123")
 ## Spreading Babble functions into a Java functional rest parameter
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip wasm: not portable: java.util.function.IntUnaryOperator
 def run = fn io (ops: mut shared java.util.function.IntUnaryOperator...): int -> (
     var v = 1

@@ -76,6 +76,7 @@ fn run (arr:obj, flag:bool, n:int) -> double {pure unique}
 ## Canonical HIR golden: dead-catch elimination on pure nothrow try body
 
 ```babble
+;; skip babblebabble: expects front-end warnings
 ;; skip verifier-lean: outside the fragment: typed catch
 def safeAdd = fn (x: int): int -> (
     try (x + 1) catch: exception then (0)
@@ -112,6 +113,7 @@ fn safeAdd (x:int) -> int {nothrow unique}
 ## HirDcePass: pure try with dead catch and non-empty finally strips catch only
 
 ```babble
+;; skip babblebabble: expects front-end warnings
 ;; skip interpreter-lean: stuck: No such name: java
 ;; skip wasm: not portable: java.lang.StringBuilder
 def log = java.lang.StringBuilder()
@@ -160,6 +162,7 @@ fn keepFinally (x:int) -> int {io}
 ## HirDcePass: top-level namespace try with dead catch
 
 ```babble
+;; skip babblebabble: expects front-end warnings
 ;; skip verifier-lean: outside the fragment: typed catch
 def topTry = try (def t = 20; t + 22) catch: exception then (0)
 assert(topTry == 42)
@@ -210,6 +213,7 @@ top-level:
 ## HirDcePass: two catches with DCE and finally-only DCE
 
 ```babble
+;; skip babblebabble: expects front-end warnings
 ;; skip interpreter-lean: stuck: No such name: java
 ;; skip wasm: not portable: java.lang.StringBuilder
 def log = java.lang.StringBuilder()

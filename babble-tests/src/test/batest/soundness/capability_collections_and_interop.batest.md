@@ -12,7 +12,7 @@ def Box = class (var v: int) ()
 ```
 
 ```skip
-interpreter-lean: expects a front-end error
+babblebabble, interpreter-lean: expects a front-end error
 ```
 
 ## Explicit as SAM cast upgrades borrowed closure to mut unique and escapes borrowed parameter

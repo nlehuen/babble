@@ -17,6 +17,7 @@ def bump = fn io (): int -> (tick += 1; tick)
 ```
 
 ```skip
+babblebabble: uses Java classes
 interpreter-lean: stuck: No such name: java; unsupported: char literal; unsupported: 'int'
 ```
 

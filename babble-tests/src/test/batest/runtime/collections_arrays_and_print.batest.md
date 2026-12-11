@@ -18,6 +18,7 @@ def DCmp = type (fn (comparator: any? = ..., z: int = ...): shared any?) | (fn (
 ```
 
 ```skip
+babblebabble: uses Java classes
 interpreter-lean: unsupported: non-null assertion '!'; expects a front-end error; unsupported: float literal
 wasm: not portable: Java package import: java.util
 ```

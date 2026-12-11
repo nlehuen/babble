@@ -1,6 +1,7 @@
 # Standard Library: std/io (`BIP051-I5`)
 
 ```skip
+babblebabble: imports std/io
 interpreter-lean: unsupported: 'io'
 ```
 

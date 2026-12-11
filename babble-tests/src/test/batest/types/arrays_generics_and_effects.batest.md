@@ -21,6 +21,7 @@ def tests = import("org.babblelang.tests")
 ```
 
 ```skip
+babblebabble: uses Java classes; uses Babble's own Java classes; expects a front-end error
 interpreter-lean: virtual modules
 ```
 

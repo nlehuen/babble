@@ -13,6 +13,7 @@ def bigImpl = fn (x: double): double -> (def s = java.lang.Math.sin(x); try (s) 
 ```
 
 ```skip
+babblebabble: uses Java classes; expects front-end warnings
 interpreter-lean: unsupported: type byte; unsupported: float literal
 wasm: not portable: java.lang.Math.sin
 ```

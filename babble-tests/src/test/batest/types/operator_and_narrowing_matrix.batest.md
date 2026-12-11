@@ -29,6 +29,7 @@ assert(f1(3) == 7 and f2(3) == 7 and f3(2) == 2.0 and f4(2, 1.5) == 4.0)
 ## Java Number arithmetic, division, negation, and builtin functions
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: unsupported: non-null assertion '!'
 ;; skip wasm: not portable: java.math.BigDecimal.valueOf
 def n: java.lang.Number = java.math.BigDecimal.valueOf(6)!
@@ -41,7 +42,7 @@ useBuiltins()
 ## Non-Number Java object rejected in arithmetic
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def sb = java.lang.StringBuilder("x")
 def bad = sb + 1
 ```
@@ -53,7 +54,7 @@ Not a number: sb
 ## Union of instances with missing plus method fails binary addition
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def f = fn (x: PlusOnly | Plain) -> ( x + 1 )
 ```
 
@@ -64,7 +65,7 @@ No such member: plus
 ## Union of instances with missing neg method fails unary negation
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def f = fn (x: PlusOnly | Plain) -> ( -x )
 ```
 
@@ -75,6 +76,7 @@ No such member: neg
 ## Comparable Java values and bottom-type comparison
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: stuck: No such name: java
 ;; skip wasm: not portable: java.math.BigInteger.valueOf
 def a = java.math.BigInteger.valueOf(3)
@@ -88,6 +90,7 @@ assert(dead(false))
 ## Bottom-type operands in unary negation and non-null assertion
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: unsupported: non-null assertion '!'
 ;; skip wasm: not portable: java.lang.RuntimeException
 def dead2 = fn io (flag: bool): int -> (
@@ -102,7 +105,7 @@ assert(dead2(false) == 1 and dead3(false) == 2)
 ## Mismatched Java Comparable classes are not comparable
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def f = fn (a: java.math.BigInteger, b: string) -> ( a < b )
 ```
 
@@ -113,7 +116,7 @@ Not comparable: a and b
 ## Non-Comparable Java objects are not comparable
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def f = fn (a: java.lang.Object, b: java.lang.Object) -> ( a < b )
 ```
 
@@ -124,6 +127,7 @@ Not comparable: a and b
 ## Narrowing prefers more specific type across conjunctive is checks
 
 ```babble
+;; skip babblebabble: expects front-end warnings
 ;; skip interpreter-lean: unsupported: 'is'
 def f = fn (x: any): int -> (
     def a = if x is Sub and x is Base then ( x.sub() ) else ( 0 )
@@ -157,6 +161,7 @@ assert(f(4) == 8)
 ## Narrowing redundant supertype check vs subtype refinement
 
 ```babble
+;; skip babblebabble: expects front-end warnings
 ;; skip interpreter-lean: unsupported: 'is'
 def f = fn (y: Base, s: Sub): int -> (
     def r5 = if s is Base then ( s.id() ) else ( 0 )
@@ -192,7 +197,7 @@ assert(sum == 4 and caught == 5)
 ## Reassigned local is not narrowable across closure boundary
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 var x: int? = 5
 def bad = fn volatile (): int -> ( if x != null then ( x + 1 ) else ( 0 ) )
 x = null

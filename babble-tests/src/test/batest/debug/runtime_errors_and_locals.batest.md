@@ -262,6 +262,7 @@ at <module> (<input>:2)
 ## Java interop exception preserves E0607 code
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip wasm: not portable: java.lang.Integer.parseInt
 def parse = fn io (s: string): int -> ( java.lang.Integer.parseInt(s) )
 parse("abc")
@@ -275,6 +276,7 @@ error\[E0607\]:.*NumberFormatException.*
 ## Java interop IllegalStateException yields E0608 code
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip wasm: not portable: java.util.ArrayList
 def fail = fn io (): null -> (
     def it = java.util.ArrayList of int ().iterator()
@@ -292,6 +294,7 @@ error\[E0608\]:.*IllegalStateException.*
 ## ArrayStoreException yields E0604 code
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip wasm: not portable: java.lang.System.arraycopy
 def badStore = fn io (): null -> (
     def src = array of int (1)

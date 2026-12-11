@@ -167,7 +167,7 @@ java.lang.ArithmeticException: / by zero
 ## Floating-point operand rejected by mod
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def x = 1.5 mod 2
 ```
 
@@ -178,7 +178,7 @@ Not an integer: 1.5
 ## Floating-point operand rejected by floor division
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def x = 1.5 // 2
 ```
 
@@ -210,6 +210,7 @@ assert(fl(-17L, array of int(4)) == 6L)
 ## Function-local branch-merged int divisors and constant folding
 
 ```babble
+;; skip babblebabble: expects front-end warnings
 def sccpI = fn (x: int, fl: bool): int -> (
     var a = 0; var b = 0; var d = 0; var m = 0; var t = 0
     if fl then ( a = -7; b = 3; d = 1; m = -1; t = 3 ) else ( a = -7; b = 3; d = 1; m = -1; t = 3 )
@@ -226,6 +227,7 @@ Warning: Duplicate if/else branches: 'then' and 'else' have identical bodies
 ## Function-local branch-merged long divisors and constant folding
 
 ```babble
+;; skip babblebabble: expects front-end warnings
 def sccpL = fn (x: long, fl: bool): long -> (
     var a = 0L; var b = 0L; var d = 0L; var m = 0L; var t = 0L
     if fl then ( a = -7L; b = 3L; d = 1L; m = -1L; t = 3L ) else ( a = -7L; b = 3L; d = 1L; m = -1L; t = 3L )
@@ -242,6 +244,7 @@ Warning: Duplicate if/else branches: 'then' and 'else' have identical bodies
 ## Function-local branch-merged int zero divisor throws ArithmeticException
 
 ```babble
+;; skip babblebabble: expects front-end warnings
 def gzI = fn (x: int, fl: bool): int -> (
     var z = 1
     if fl then ( z = 0 ) else ( z = 0 )
@@ -262,6 +265,7 @@ java.lang.ArithmeticException: / by zero
 ## Function-local branch-merged long zero divisor throws ArithmeticException
 
 ```babble
+;; skip babblebabble: expects front-end warnings
 def gzL = fn (y: long, fl: bool): long -> (
     var z = 1L
     if fl then ( z = 0L ) else ( z = 0L )

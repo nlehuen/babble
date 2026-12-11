@@ -22,8 +22,10 @@ def HostSink = class () implements api.OutputSink (
 
 ;; Serves `import("raytracer")` and the playground's other guest modules from the page.
 def HostLoader = class () implements api.ModuleLoader (
+    ;; A relative spec names a module next to the one importing it, as on the JVM host
     def loadSource = fn io shared (spec: string, fromPath: string?): api.LoadedModule? -> (
-        def path = if spec.endsWith(".ba") then (spec) else (spec + ".ba")
+        def resolved = import("values.ba").resolveRelative(spec, fromPath)
+        def path = if resolved.endsWith(".ba") then (resolved) else (resolved + ".ba")
         def source = wasm.playground.loadModule(path)
         if source != null then (api.LoadedModule(path, source)) else (null)
     )

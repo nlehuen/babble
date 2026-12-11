@@ -12,6 +12,7 @@ def bigSink = fn nothrow (x: double): double -> (try (x) finally ())
 ## HirPurity.collectModifiedVars: array.set, field/Java writes, and nested for loop
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: unsupported: 'array'
 ;; skip wasm: not portable: java.awt.Point
 def Sub = class (var f: int) ()
@@ -119,6 +120,7 @@ fn S.s (x:int) -> int {nothrow unique}
 ## HirPurity.collectModifiedVars: is, as, and safe-nav (?.) inside while
 
 ```babble
+;; skip babblebabble: expects front-end warnings
 ;; skip interpreter-lean: unsupported: 'as'
 def S = class (var f: int) (def m = fn (x: int): int -> (this.f + x))
 def run = fn (s: S, o: S?, d: any): int -> (
@@ -236,6 +238,7 @@ fn MC.run (n:int) -> int {io mut}
 ## HirPurity.collectModifiedVars: nested fn, class, interface, StringBuilder, list, and is check inside while
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: unsupported: 'list'
 ;; skip wasm: not portable: java.lang.StringBuilder
 def run = fn io (): int -> (

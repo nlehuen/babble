@@ -308,6 +308,7 @@ fn oddStepDiv (n:int) -> int {pure unique}
 ## Math.abs folding on non-negative bounds and INT_MIN soundness
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: stuck: No such name: java
 def absNonNeg = fn (n: int): int -> (
     var s = 0
@@ -728,6 +729,7 @@ fn fastStep (n:int, k:int) -> int {pure unique}
 ## Axiom nonneg return bounds and intra-module inferred return bounds
 
 ```babble
+;; skip babblebabble: expects front-end warnings
 ;; skip interpreter-lean: unsupported: 'array'
 def clampNonNeg = fn (x: int): int -> (
     if x < 0 then (return 0)

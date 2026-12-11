@@ -316,6 +316,7 @@ assert(g(1, null, 5) == "none")
 ## Relational and range operands call a function with widened arguments
 
 ```babble
+;; skip babblebabble: expects front-end warnings
 def twice = fn (x: long): long -> ( x * 2 )
 def h = fn (v: long, n: int): string -> (
     match v
@@ -408,6 +409,7 @@ assert(findFirst(list(0, -1, 15)) == -99)
 ## Error: top-level wildcard rejected in favor of else
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def x = 1
 match x
 case 1 then ("one")
@@ -422,6 +424,7 @@ case _ then ("other")
 ## Error: unguarded top-level binding rejected in favor of else def
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def x = 1
 match x
 case 1 then ("one")
@@ -436,6 +439,7 @@ case def y then ("other")
 ## Error: binding inside OR pattern rejected
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def x: int | string = 1
 match x
 case def a: int | def b: string then ("bad")
@@ -450,6 +454,7 @@ else ("ok")
 ## Error: assigning to pattern variable rejected
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def x = 5
 match x
 case def n: int if n > 0 then (
@@ -467,6 +472,7 @@ else (0)
 ## Error: ambiguous range pattern on any scrutinee
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def x: any = 5
 match x
 case 1..10 then ("hit")

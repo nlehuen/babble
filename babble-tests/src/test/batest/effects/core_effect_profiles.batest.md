@@ -23,6 +23,7 @@ assert(fScalar(byte(2), 'A') == 68.5 and fEntry("hi", 5) == 7)
 ## Case 2
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip wasm: not portable: java.util.Locale.ROOT
 def fStr = fn nothrow (s: string, l: java.util.Locale): int -> (
     def t = s.trim().toUpperCase(l)
@@ -36,6 +37,7 @@ assert(fStr("  abc ", java.util.Locale.ROOT) == 5)
 ## Error: Function badParse declared nothrow violates nothrow guarantee
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def badParse = fn nothrow (s: string): int -> ( int(s) )
 ```
 
@@ -46,6 +48,7 @@ Function badParse declared nothrow violates nothrow guarantee
 ## Error: Function badCharAt declared nothrow violates nothrow guarantee
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def badCharAt = fn nothrow (s: string): char -> ( s.charAt(0) )
 ```
 
@@ -56,6 +59,7 @@ Function badCharAt declared nothrow violates nothrow guarantee
 ## Error: Function badBang declared nothrow violates nothrow guarantee
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def badBang = fn nothrow (x: int?): int -> ( x! )
 ```
 
@@ -134,6 +138,7 @@ assert(putEntry(m, "x", 42) == null and m.get("x") == 42)
 ## Error: Function badPureList violates pure guarantee (performs I/O or externa...
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def g = list(1, 2)
 def badPureList = fn (): list of int -> (
     g.add(3)
@@ -148,6 +153,7 @@ Function badPureList violates pure guarantee (performs I/O or external mutation)
 ## Error: Cannot mutate parameter xs (mut Java method xs.add): mark parameter ...
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def badMut = fn (xs: list of int) -> ( xs.add(1) )
 ```
 
@@ -158,6 +164,7 @@ Cannot call mut method add on const borrowed value
 ## Case 14
 
 ```babble
+;; skip babblebabble: subList is a copy, not a live view
 def mutSub = fn (xs: mut list of int) -> (
     def sub = xs.subList(0, 1)
     sub.add(99)
@@ -174,6 +181,7 @@ assert(xs == list(1, 99, 2) and m.size() == 1 and m.get("b") == 2)
 ## Error: Cannot mutate parameter xs (mut Java method sub.add): mark parameter...
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def badSubMut = fn (xs: list of int) -> (
     def sub = xs.subList(0, 1)
     sub.add(99)
@@ -187,6 +195,7 @@ Cannot call mut method add on const borrowed value
 ## Error: Borrowed parameter xs escapes via outer variable sink: mark paramete...
 
 ```babble
+;; skip babblebabble: expects a front-end error
 var sink: (list of int)? = null
 def badSubEscape = fn io (xs: list of int) -> (
     sink = xs.subList(0, 1)
@@ -200,6 +209,7 @@ Borrowed parameter xs escapes via outer variable sink: mark parameter as shared 
 ## Error: Cannot mutate parameter m (mut Java method ks.remove): mark paramete...
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def badKeySetMut = fn (m: map of (string, int)) -> (
     def ks = m.keySet()
     ks.remove("a")
@@ -213,6 +223,7 @@ Cannot call mut method remove on const borrowed value
 ## Error: Function badGet declared nothrow violates nothrow guarantee
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def badGet = fn nothrow (xs: list of int): int -> ( xs.get(0) )
 ```
 
@@ -223,6 +234,7 @@ Function badGet declared nothrow violates nothrow guarantee
 ## Error: Function badCap declared nothrow violates nothrow guarantee
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def badCap = fn nothrow (): list of int -> ( list of int (capacity: 4) )
 ```
 

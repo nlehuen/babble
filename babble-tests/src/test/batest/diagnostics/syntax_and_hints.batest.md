@@ -3,6 +3,7 @@
 References: BIP062 (SyntaxDiagnostics, DiagnosticRenderer multi-line/gap/tab layout, DiagnosticHints provenance and typos)
 
 ```skip
+babblebabble: expects a front-end error
 interpreter-lean: expects a compile-time diagnostic
 ```
 

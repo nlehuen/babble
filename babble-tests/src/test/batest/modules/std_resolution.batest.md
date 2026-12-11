@@ -20,6 +20,7 @@ assert(closed)
 ## Reject `import("std/atoms.ba")` with actionable hint
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def a = import("std/atoms.ba")
 ```
 
@@ -30,6 +31,7 @@ Use import("std/atoms") without the .ba suffix for standard library modules
 ## Reject missing standard library module with clear diagnostic
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def missing = import("std/does_not_exist")
 ```
 

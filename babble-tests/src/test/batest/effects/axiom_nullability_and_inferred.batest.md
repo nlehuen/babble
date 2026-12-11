@@ -31,6 +31,7 @@ assert(s1 == "ok" and s2 == "ok" and s3 == "ok")
 ## Cannot make null or void non-nullable with `!`
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def x: (null)! = null
 ```
 
@@ -41,6 +42,7 @@ Cannot make null non-nullable: null
 ## Cannot make void non-nullable with `!`
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def x: void! = null
 ```
 
@@ -51,6 +53,7 @@ Cannot make null non-nullable: null
 ## Migrated `StringWriter.getBuffer` in `fn nothrow`
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip wasm: not portable: java.io.StringWriter
 def sameBuf = fn nothrow (sw: java.io.StringWriter!): bool -> (
     def b1: java.lang.StringBuffer = sw.getBuffer()
@@ -63,6 +66,7 @@ assert(sameBuf(java.io.StringWriter()))
 ## Migrated `Runtime.getRuntime` and `Thread.getName` in `fn nothrow`
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip wasm: not portable: java.lang.Runtime.availableProcessors
 def rt = fn nothrow (): mut shared java.lang.Runtime! -> (java.lang.Runtime.getRuntime())
 def tn = fn nothrow (t: java.lang.Thread!): string! -> (t.getName())
@@ -73,6 +77,7 @@ assert(tn(java.lang.Thread.currentThread()).length() > 0)
 ## Migrated `Optional.ofNullable` and `orElse` in `fn nothrow`
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip wasm: not portable: java.util.Optional.ofNullable
 def pick = fn nothrow (s: string?): string? -> (
     def o: java.util.Optional of string? = java.util.Optional.ofNullable(s)
@@ -84,6 +89,7 @@ assert(pick(null) == "def" and pick("v") == "v")
 ## Migrated `Optional.of`, `get`, and `orElseThrow` in `pure` with `T!`
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip compiler-wasm-o0: not portable: java.util.Optional.ofNullable
 ;; skip compiler-wasm-o1, compiler-wasm-o2: not portable: java.util.Optional.orElseThrow
 def unwrap = fn (o: java.util.Optional of string?): string! -> (o.get())
@@ -94,6 +100,7 @@ assert(make() == "ok" and unwrap(java.util.Optional.ofNullable("x")) == "x")
 ## `Optional.of` rejects nullable argument via `T!` parameter
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def s: string? = "maybe"
 java.util.Optional.of(s)
 ```
@@ -105,6 +112,7 @@ Type error: expected string, got string?
 ## Migrated `Collections` and `Arrays.asList` in `pure` functions
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip wasm: not portable: java.*
 def work = fn (): int -> (
     def C = java.util.Collections
@@ -120,6 +128,7 @@ assert(work() == 4)
 ## Frame-local `StringTokenizer.nextToken` in `pure`
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip wasm: not portable: java.util.StringTokenizer
 def countToks = fn (csv: string!): int -> (
     def st = java.util.StringTokenizer(csv, ",")
@@ -136,6 +145,7 @@ assert(countToks("a,bb,ccc") == 6)
 ## Concrete `TreeMap` `NavigableMap` reads in `pure`
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip wasm: not portable: java.util.TreeMap
 def floorVal = fn (k: int): string! -> (
     def m: mut java.util.TreeMap of (int, string) = java.util.TreeMap()
@@ -149,6 +159,7 @@ assert(floorVal(15) == "ten" and floorVal(1) == "none")
 ## Local `class notnull` with member `: string?` override
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip wasm: not portable: java.io.File
 axiom java.io.File: class notnull (
     def getParent: fn ...: string?
@@ -162,6 +173,7 @@ assert(name == "onlyname" and parent == null)
 ## Tier-1 local `fn ...: T!` falls through to tier-6 curated and tier-7 bytecode
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip wasm: not portable: java.io.StringWriter
 axiom java.lang.String.trim: fn ...: string!
 axiom java.io.StringWriter.getBuffer: fn ...: java.lang.StringBuffer!
@@ -174,6 +186,7 @@ assert(clean("  hi  ") == "hi" and same(getBuf(sw), sw.getBuffer()))
 ## Specificity rank: full signature beats return-only beats wildcard
 
 ```babble
+;; skip babblebabble: uses Java classes
 axiom java.lang.String: class notnull (
     def *: fn volatile
     def substring: fn ...: string?
@@ -187,6 +200,7 @@ assert(tail == "ello" and mid == "ell")
 ## Override contract skips `inferredEffects` (`fn ...: any!`)
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip wasm: not portable: java.util.function.Supplier.get
 axiom java.util.function.Supplier.get: fn ...: any!
 var n = 0
@@ -203,6 +217,7 @@ assert(s.get() == "v=1")
 ## Return-only `fn: any!` without `...` enforces `pure` override contract
 
 ```babble
+;; skip babblebabble: expects a front-end error
 axiom java.util.function.Supplier.get: fn: any!
 var n = 0
 def S = class () implements java.util.function.Supplier of string (
@@ -220,6 +235,7 @@ Function get violates pure guarantee of axiom java.util.function.Supplier.get
 ## Error: `class nullmarked` removed
 
 ```babble
+;; skip babblebabble: expects a front-end error
 axiom java.io.File: class nullmarked ()
 ```
 
@@ -230,6 +246,7 @@ Unknown axiom class modifier: nullmarked
 ## Error: unmarked concrete return reference type in Java axiom
 
 ```babble
+;; skip babblebabble: expects a front-end error
 axiom java.io.File.getName: fn ...: string
 ```
 
@@ -240,6 +257,7 @@ Reference type in axiom must specify nullability with ! or ?: string
 ## Error: unmarked parameter reference type in Java axiom
 
 ```babble
+;; skip babblebabble: expects a front-end error
 axiom java.lang.String.valueOf: fn (obj: any): string!
 ```
 
@@ -250,6 +268,7 @@ Reference type in axiom must specify nullability with ! or ?: any
 ## Error: unmarked nested generic type argument in Java axiom
 
 ```babble
+;; skip babblebabble: expects a front-end error
 axiom java.lang.System.getenv: fn io (): java.util.Map of (string, string!)!
 ```
 
@@ -260,6 +279,7 @@ Reference type in axiom must specify nullability with ! or ?: string
 ## Error: unmarked array element reference type in Java axiom
 
 ```babble
+;; skip babblebabble: expects a front-end error
 axiom java.util.Arrays.toString: fn ... (a: (array of any)!): string!
 ```
 
@@ -270,6 +290,7 @@ Reference type in axiom must specify nullability with ! or ?: any
 ## Error: unmarked array itself in Java axiom
 
 ```babble
+;; skip babblebabble: expects a front-end error
 axiom java.util.Arrays.toString: fn ... (a: array of int): string!
 ```
 
@@ -280,6 +301,7 @@ Reference type in axiom must specify nullability with ! or ?: array
 ## Error: primitive type does not take `!` in Java axiom
 
 ```babble
+;; skip babblebabble: expects a front-end error
 axiom java.lang.Math.abs: fn nothrow (a: int!): int
 ```
 
@@ -290,6 +312,7 @@ Primitive type does not take ! in axiom: int!
 ## Error: `...` cannot be combined with explicit effect words
 
 ```babble
+;; skip babblebabble: expects a front-end error
 axiom java.lang.String.trim: fn ... nothrow (): string!
 ```
 
@@ -300,6 +323,7 @@ axiom java.lang.String.trim: fn ... nothrow (): string!
 ## Error: `...` cannot be combined with parameter effect modifiers
 
 ```babble
+;; skip babblebabble: expects a front-end error
 axiom java.util.List.add: fn ... (e: shared any!): bool
 ```
 
@@ -310,6 +334,7 @@ axiom java.util.List.add: fn ... (e: shared any!): bool
 ## Error: `...` requires a signature or return type
 
 ```babble
+;; skip babblebabble: expects a front-end error
 axiom java.lang.String.trim: fn ...
 ```
 
@@ -320,6 +345,7 @@ axiom java.lang.String.trim: fn ...
 ## Error: `...` is only valid on Java axioms
 
 ```babble
+;; skip babblebabble: expects a front-end error
 axiom myHostFn: fn ... (x: int): int
 ```
 
@@ -330,6 +356,7 @@ axiom myHostFn: fn ... (x: int): int
 ## Error: constructor axiom `new` cannot declare a return type
 
 ```babble
+;; skip babblebabble: expects a front-end error
 axiom java.lang.StringBuilder: class () static (
     def new: fn ...: java.lang.StringBuilder!
 )

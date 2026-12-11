@@ -52,6 +52,7 @@ assert(dyn.size() == 3 and dyn == tuple(1, "a", true))
 ## Tuple factory rejects unknown named parameter
 
 ```babble
+;; skip babblebabble: expects a front-end error
 tuple(from: list(10, 20))
 ```
 
@@ -74,6 +75,7 @@ assert(pick(0) == 10 and pick(1) == "hi" and pick(2) == 2.5)
 ## Empty tuple literal indexing is rejected at compile time
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def e = tuple()
 e.get(0)
 ```
@@ -85,6 +87,7 @@ Cannot index empty tuple of ()
 ## Out-of-bounds literal index is rejected at compile time
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def t = tuple(1, "a")
 t.get(2)
 ```
@@ -96,6 +99,7 @@ Tuple index 2 out of bounds for tuple of (int, string)
 ## Negative literal index is rejected at compile time
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def t = tuple(1, "a")
 t.get(-1)
 ```
@@ -152,6 +156,7 @@ assert(tuple(1, 2) is Comparable and tuple() is Comparable)
 ## Non-comparable tuple rejects ordering and compareTo at compile time
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def t = tuple(1, Box(2))
 t.compareTo(t)
 ```
@@ -163,6 +168,7 @@ No such name in tuple of (int, Box): compareTo
 ## Nullable element tuple rejects ordering at compile time
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def a: tuple of (int, string?) = tuple(1, null)
 def b: tuple of (int, string?) = tuple(1, "x")
 a < b
@@ -188,6 +194,7 @@ assert(xs == list(10, 20, 30) and st.size() == 3 and arr.size() == 3 and arr.get
 ## Reified is checks on empty, typed, and nullable tuples
 
 ```babble
+;; skip babblebabble: expects front-end warnings
 def v0: any = tuple()
 def v1: any = tuple(1, "a")
 def v2: any = tuple(1, null)
@@ -224,6 +231,7 @@ assert(res == "bad")
 ## Erased inner generic type in tuple is check is rejected
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def v: any = tuple(list(1))
 v is tuple of (list of int)
 ```
@@ -244,6 +252,7 @@ assert(some?.size() == 2 and some?.get(0) == 7 and some?.get(1) == "ok")
 ## Bare tuple type without type arguments is rejected
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def f = fn (t: tuple): int -> (t.size())
 ```
 
@@ -263,6 +272,7 @@ assert(t.get(0) == 42 and e.size() == 0 and s.get(0) == 1 and s.get(1) == "ok")
 ## Explicit tuple factory rejects mismatched element types
 
 ```babble
+;; skip babblebabble: expects a front-end error
 tuple of (int, string) (1, 2)
 ```
 
@@ -273,6 +283,7 @@ Type error: expected string, got int
 ## Explicit tuple factory rejects wrong element count
 
 ```babble
+;; skip babblebabble: expects a front-end error
 tuple of (int, string) (1)
 ```
 
@@ -283,6 +294,7 @@ Too few tuple elements: expected 2, got 1
 ## Unknown tuple member is rejected
 
 ```babble
+;; skip babblebabble: expects a front-end error
 tuple(1, 2).nope()
 ```
 
@@ -326,6 +338,7 @@ assert(sup.get(0) == 1 and sup.get(1) == "hi")
 ## Disjoint tuple type checks evaluate to false at runtime
 
 ```babble
+;; skip babblebabble: expects front-end warnings
 def t: tuple of (int, string) = tuple(1, "a")
 assert(not (t is tuple of (int, int)) and not (t is tuple of (int)))
 ```
@@ -338,6 +351,7 @@ Warning: Impossible type test: tuple of (int, string) can never be tuple of (int
 ## Overlapping is check on tuple with widened element succeeds
 
 ```babble
+;; skip babblebabble: expects front-end warnings
 def t: tuple of (any, string) = tuple(1, "a")
 assert(t is tuple of (int, string) and not (t is tuple of (bool, string)))
 ```
@@ -365,6 +379,7 @@ assert(u1 == tuple(1, "a") and u2 == tuple(1))
 ## Explicit tuple factory rejects too many elements
 
 ```babble
+;; skip babblebabble: expects a front-end error
 tuple of (int, string) (1, "a", 2)
 ```
 
@@ -375,6 +390,7 @@ Too many tuple elements: expected 2, got 3
 ## Explicit tuple factory rejects mismatched spread tuple
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def p = tuple(1, 2)
 tuple of (int, string) (...p)
 ```
@@ -386,6 +402,7 @@ Type error: expected tuple of (int, string), got tuple of (int, int)
 ## Tuple constructor rejects spreading non-tuple value
 
 ```babble
+;; skip babblebabble: expects a front-end error
 tuple(...123)
 ```
 
@@ -396,6 +413,7 @@ Type error: tuple spread ... requires a tuple, got int
 ## Tuple constructor propagates throw expression
 
 ```babble
+;; skip babblebabble: expects front-end warnings
 def f = fn (): int -> (def _ = tuple(throw exception("boom"), 1); 0)
 def g = fn (): int -> (def _ = tuple(...(throw exception("boom"))); 0)
 def r1 = try (f()) catch _ then (1)
@@ -411,6 +429,7 @@ Warning: Unreachable statement after diverging control flow
 ## Tuple get rejects wrong arity, named arg, spread arg, and non-int index
 
 ```babble
+;; skip babblebabble: expects a front-end error
 tuple(1, 2).get("bad")
 ```
 
@@ -421,6 +440,7 @@ Type error: expected int, got string
 ## Tuple get rejects missing index argument
 
 ```babble
+;; skip babblebabble: expects a front-end error
 tuple(1, 2).get()
 ```
 
@@ -431,6 +451,7 @@ Missing parameter: index
 ## Tuple get with spread index and throw index
 
 ```babble
+;; skip babblebabble: expects front-end warnings
 def t = tuple(10, 20)
 assert(t.get(...tuple(1)) == 20)
 def f = fn (): int -> (t.get(throw exception("boom")); 0)
@@ -444,6 +465,7 @@ Warning: Unreachable statement after diverging control flow
 ## Tuple type annotation rejects unknown element types
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def bad = fn (t: tuple of UnknownType): int -> (0)
 ```
 
@@ -454,6 +476,7 @@ Unknown type: UnknownType
 ## Tuple parenthesized type annotation rejects unknown element type
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def bad = fn (t: tuple of (UnknownType, int)): int -> (0)
 ```
 
@@ -464,6 +487,7 @@ Unknown type: UnknownType
 ## Tuple factory rejects unknown explicit element types
 
 ```babble
+;; skip babblebabble: expects a front-end error
 tuple of UnknownType (1)
 ```
 
@@ -474,6 +498,7 @@ Unknown type: UnknownType
 ## Tuple factory rejects unknown parenthesized element type
 
 ```babble
+;; skip babblebabble: expects a front-end error
 tuple of (UnknownType, int) (1, 2)
 ```
 
@@ -500,6 +525,7 @@ assert(t1.get(0).v == 5 and t2 == tuple(1, "a"))
 ## Tuple constructor rejects undefined variable
 
 ```babble
+;; skip babblebabble: expects a front-end error
 tuple(undefVar)
 ```
 
@@ -510,6 +536,7 @@ No such name: undefVar
 ## Tuple constructor rejects spreading undefined variable
 
 ```babble
+;; skip babblebabble: expects a front-end error
 tuple(...undefVar)
 ```
 
@@ -526,6 +553,7 @@ assert(tuple(1, 2).get(index: 0) == 1 and tuple(1, 2).get(index: 1) == 2)
 ## Tuple get rejects undefined index expression
 
 ```babble
+;; skip babblebabble: expects a front-end error
 tuple(1, 2).get(undefIdx)
 ```
 

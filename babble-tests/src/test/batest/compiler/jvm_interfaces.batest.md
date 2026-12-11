@@ -50,6 +50,7 @@ def P2 = interface (def sc: fn (x: int): int = fn (x: int): int -> (x * 10))
 ## Case 1
 
 ```babble
+;; skip babblebabble: expects front-end warnings
 ;; skip interpreter-lean: unsupported: 'is'
 def Impl = class (bias: double) implements Calc (
     def calc = fn (a: int, b: double, neg: bool): double -> (def v = a + b + bias; if neg then (-v) else (v))
@@ -129,6 +130,7 @@ class C (m:int)
 ## Diamond inheritance (JVMS 5.4.3.3 bridge conflict prevention)
 
 ```babble
+;; skip babblebabble: expects front-end warnings
 ;; skip interpreter-lean: unsupported: 'is'
 def Base = interface (def id = fn (x: int): int -> (x + 1))
 def Left = interface extends Base ()
@@ -162,6 +164,7 @@ interface Base
 ## Sibling abstract + default resolution
 
 ```babble
+;; skip babblebabble: expects front-end warnings
 ;; skip interpreter-lean: unsupported: 'is'
 def AbsA = interface (def f: fn (x: int): int)
 def DefB = interface (def f = fn (x: int): int -> (x * 3))
@@ -401,6 +404,7 @@ class C
 ## Field-holding-function implementation and super default call
 
 ```babble
+;; skip babblebabble: expects front-end warnings
 ;; skip interpreter-lean: unsupported: 'is'
 def FieldImpl = class (func: fn (x: int): int) implements Op (def run = func)
 def NsImpl = class (d: int) implements Op (def run = fn (x: int): int -> (super.base(x) + d))
@@ -537,6 +541,7 @@ top-level:
 ## Case 14
 
 ```babble
+;; skip babblebabble: expects front-end warnings
 ;; skip interpreter-lean: virtual modules
 def sh = import("shapes.ba")
 def Rect = class (w: double, h: double) implements sh.Shape (
@@ -576,6 +581,7 @@ class Rect (w:double, h:double)
 ## Forward reference on `is` target resolves as a static type (BIP012-D8)
 
 ```babble
+;; skip babblebabble: expects front-end warnings
 ;; skip interpreter-lean: unsupported: 'is'
 def check = 1 is Later
 def Later = class () ()
@@ -716,6 +722,7 @@ export def C = interface extends lib.B (def z: fn (): int)
 ```
 
 ```babble
+;; skip babblebabble: expects front-end warnings
 ;; skip interpreter-lean: virtual modules
 def mid = import("pkg/mid.ba")
 def Impl = class () implements mid.C (

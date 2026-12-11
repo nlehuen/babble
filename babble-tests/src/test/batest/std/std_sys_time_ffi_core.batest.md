@@ -16,6 +16,7 @@ def throws = fn io (g: fn io (): any?): bool -> (
 ```
 
 ```skip
+babblebabble: imports std/time
 interpreter-lean: stuck: No such name: import; unsupported: 'array'; unsupported: 'match'; unsupported: 'byte'
 ```
 

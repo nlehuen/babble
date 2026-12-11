@@ -118,6 +118,7 @@ assert(inAny(7, array of int.of(7, 8)) and not inAny(9, array of int.of(7, 8)))
 `case 2..5` compares a `long` scrutinee numerically, but `in r` uses `range.contains`, whose Java equality never finds a `long` in a `range of int` (`ranges.batest.md`), so the type checker rejects the arm instead of letting it silently never match.
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def r = 2..5
 def f = fn volatile (v: long): int -> (match v case in r then (1) else (0))
 ```
@@ -130,6 +131,7 @@ def f = fn volatile (v: long): int -> (match v case in r then (1) else (0))
 ## Membership in a list of another numeric type is an impossible pattern
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def l = list of int(3)
 def f = fn volatile (v: long): int -> (match v case in l then (1) else (0))
 ```

@@ -3,6 +3,7 @@
 ## Header defs after pure static block and Java import lower to pure name_read
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: stuck: No such name: import
 ;; skip wasm: not portable: Java package import: java.lang
 def jl = import("java.lang")
@@ -86,6 +87,7 @@ fn buildMany (n:int) -> int {io}
 ## Late def after arbitrary top-level call is pure-may-throw with dominated CSE and try-catch guard
 
 ```babble
+;; skip babblebabble: expects front-end warnings
 def s = fn io (): int -> ( 1 )
 def _i = s()
 def lv = 10
@@ -248,6 +250,7 @@ fn Counter.run (n:int) -> int {nothrow mut unique}
 ## Self-class definite initialization makes methods of late classes read self purely
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: stuck: No such name: java
 ;; skip wasm: not portable: java.lang.StringBuilder
 def log = java.lang.StringBuilder()

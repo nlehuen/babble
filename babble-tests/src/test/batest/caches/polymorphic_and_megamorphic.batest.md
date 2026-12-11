@@ -76,6 +76,7 @@ assert(s == 21)
 ## Megamorphic Java method dispatch on 5 distinct Collection receiver classes
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip wasm: not portable: java.util.ArrayList
 def items: list of (mut shared java.util.Collection of int) = list(
     java.util.ArrayList(), java.util.LinkedList(), java.util.Vector(),
@@ -116,6 +117,7 @@ assert(s == 18)
 ## Static field on Java instance in loop (SelectCache isSame)
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip wasm: not portable: java.io.StreamTokenizer.TT_EOF
 var total = 0; var i = 0
 while i < 3 then (
@@ -128,6 +130,7 @@ assert(total == -3)
 ## TypedCallCache 0-arg constructor, 0-arg BoundJavaMethod, and union primitive field SelectCache
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip wasm: not portable: java.lang.StringBuilder
 def Z = class () ()
 def makeZ: fn (): Z = Z
@@ -237,6 +240,7 @@ assert(run4(c1.m, c2.m, fn (x: int): int -> ( x + 1 ), fn (x: int): int -> ( x +
 ## SelectCache javaDefaultMethods miss on BabbleInstance implementing Java interface
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip wasm: not portable: java.util.Comparator.reversed
 def Cmp = class () implements java.util.Comparator of int (
     def compare = fn (a: int, b: int): int -> ( a - b )
@@ -342,6 +346,7 @@ assert(call(c.d, 1) + call(c.m, 1) + call(f, 1) + call(c.d, 2) + call(c.m, 2) + 
 ## SelectCache non-final static JavaClass field, isClass null miss, and isSame mismatch
 
 ```babble
+;; skip babblebabble: expects front-end warnings
 ;; skip wasm: not portable: Java package import: org.babblelang.tests
 def sCls = import("org.babblelang.tests").BytecodeEffectAnalyzerTestCase.SampleHelpers
 assert(sCls.mutableCounter is int)

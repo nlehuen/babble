@@ -43,6 +43,7 @@ assert(rethrow(ErrA(3)) == 3 and f1(freeze(ErrA(4))) == 4 and f2(ErrB(5)) == 1)
 ## Throw intersection caught by supertype, intersection, and Throwable
 
 ```babble
+;; skip babblebabble: uses Java classes
 def f1 = fn (x: ISub & IOther): int -> (
     try ( throw x ) catch e: IBase then ( e.tag() )
 )
@@ -70,6 +71,7 @@ assert(f1(ErrB(5)) == 15 and f2(ErrA(4)) == 4)
 ## Non-Error Java exception union caught by untyped catch-all
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip wasm: not portable: java.io.IOException
 def f3 = fn (x: java.io.IOException | java.lang.IllegalStateException): int -> (
     try ( throw x ) catch _ then ( 7 )
@@ -80,6 +82,7 @@ assert(f3(java.io.IOException("a")) == 7)
 ## Throw union containing Java Error escapes untyped catch-all
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip wasm: not portable: java.lang.AssertionError
 def f = fn io (b: bool): int -> (
     def e: java.lang.AssertionError | java.io.IOException =
@@ -105,6 +108,7 @@ assert(f() == 7)
 ## Catch Babble interface intersected with Java interface is valid
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip wasm: not portable: java.io.Serializable
 def f = fn (b: bool): int -> (
     try ( if b then ( throw ErrA(1) ) else ( 1 ) )
@@ -116,6 +120,7 @@ assert(f(false) == 1)
 ## Throw unbounded type parameter is rejected
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def bad of T = fn (x: shared T) -> ( throw x )
 ```
 
@@ -126,6 +131,7 @@ Type error: cannot throw T
 ## Throw union containing non-throwable scalar is rejected
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def bad = fn (x: shared ErrA | int) -> ( throw x )
 ```
 
@@ -136,6 +142,7 @@ Type error: cannot throw ErrA | int
 ## Throw intersection of non-throwable Java interfaces is rejected
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def bad = fn (x: shared java.lang.Runnable & java.lang.AutoCloseable) -> ( throw x )
 ```
 
@@ -146,6 +153,7 @@ Type error: cannot throw java.lang.Runnable & java.lang.AutoCloseable
 ## Catch parenthesized frozen type is rejected
 
 ```babble
+;; skip babblebabble: expects a front-end error
 try ( 1 ) catch e: shared (ErrA) then ( 2 )
 ```
 
@@ -156,6 +164,7 @@ Cannot catch capability-qualified type: shared(ErrA)
 ## Catch type alias expanding to frozen type is rejected
 
 ```babble
+;; skip babblebabble: expects a front-end error
 try ( 1 ) catch e: FrozenErr then ( 2 )
 ```
 
@@ -166,6 +175,7 @@ Cannot catch capability-qualified type: FrozenErr
 ## Catch void is rejected as non-exception type
 
 ```babble
+;; skip babblebabble: expects a front-end error
 try ( 1 ) catch e: void then ( 2 )
 ```
 
@@ -176,6 +186,7 @@ Cannot catch non-exception type: void
 ## Catch array alias hits resolvesToArrayAlias then rejects non-exception
 
 ```babble
+;; skip babblebabble: expects a front-end error
 try ( 1 ) catch e: ArrAlias of int then ( 2 )
 ```
 
@@ -186,6 +197,7 @@ Cannot catch non-exception type: array of int
 ## Catch invalid Java interface intersection is rejected
 
 ```babble
+;; skip babblebabble: expects a front-end error
 try ( 1 ) catch e: java.lang.Runnable & java.lang.AutoCloseable then ( 2 )
 ```
 
@@ -196,6 +208,7 @@ Cannot catch non-exception type: java.lang.Runnable & java.lang.AutoCloseable
 ## Duplicate untyped catch-all clause is unreachable
 
 ```babble
+;; skip babblebabble: expects a front-end error
 try ( 1 ) catch e then ( 2 ) catch f then ( 3 )
 ```
 
@@ -206,6 +219,7 @@ Unreachable catch clause: catch-all is already caught by earlier catch
 ## Catch clause after java.lang.Throwable is unreachable
 
 ```babble
+;; skip babblebabble: expects a front-end error
 try ( 1 ) catch e: java.lang.Throwable then ( 2 ) catch f: ErrA then ( 3 )
 ```
 
@@ -216,6 +230,7 @@ Unreachable catch clause: ErrA is already caught by java.lang.Throwable
 ## Partially subsumed union catch clause reports unreachable catch type
 
 ```babble
+;; skip babblebabble: expects a front-end error
 try ( 1 ) catch e: IBase then ( 2 ) catch f: ErrA | ErrB then ( 3 )
 ```
 
@@ -226,6 +241,7 @@ Unreachable catch type: ErrA is already caught by IBase
 ## Instance catch clause subsumed by earlier intersection catch
 
 ```babble
+;; skip babblebabble: expects a front-end error
 try ( 1 ) catch e: ISub & IOther then ( 2 ) catch f: ErrAB then ( 3 )
 ```
 
@@ -236,6 +252,7 @@ Unreachable catch clause: ErrAB is already caught by ISub & IOther
 ## Redundant catch union with Throwable and intersection
 
 ```babble
+;; skip babblebabble: expects a front-end error
 try ( 1 ) catch e: java.lang.Throwable | (ISub & IOther) then ( 2 )
 ```
 

@@ -179,6 +179,7 @@ fn eq (c:char, a:obj) -> bool {pure unique}
 ## Runtime is any? lowers with null descriptor to constant true
 
 ```babble
+;; skip babblebabble: expects front-end warnings
 ;; skip interpreter-lean: unsupported: 'is'
 def check = fn (x: int?): bool -> ( x is any? )
 assert(check(1) and check(null))
@@ -203,6 +204,7 @@ fn check (x:obj) -> bool {nothrow unique}
 ## Redundant cast to any? lowers with null targetDescriptor and no SAM target
 
 ```babble
+;; skip babblebabble: expects front-end warnings
 ;; skip interpreter-lean: unsupported: 'as'
 def x: int = 7
 assert((x as any?) == 7)
@@ -242,6 +244,7 @@ top-level:
 ## Empty finally block and early return inside try-catch without finally
 
 ```babble
+;; skip babblebabble: expects front-end warnings
 ;; skip verifier-lean: outside the fragment: typed catch
 def f = fn (flag: bool): int -> (
     try (
@@ -293,6 +296,7 @@ fn f (flag:bool) -> int {nothrow unique}
 ## Multiple consecutive top-level Babble catch clauses and nameless catch with local def
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: stuck: Type error: cannot throw object
 ;; skip wasm: not portable: java.io.IOException
 def run = fn (k: int): int -> (
@@ -410,6 +414,7 @@ fn run (flag:bool) -> obj {pure unique}
 ## Java boolean, long-from-int, and float-from-int instance field assignments
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: unsupported: float literal
 ;; skip wasm: not portable: java.sql.DriverPropertyInfo
 def dpi = java.sql.DriverPropertyInfo("k", "v")
@@ -470,6 +475,7 @@ top-level:
 ## Static Java field non-pure receiver and fallback compound assign with byte RHS
 
 ```babble
+;; skip babblebabble: uses Babble's own Java classes
 ;; skip interpreter-lean: virtual modules
 ;; skip wasm: not portable: org.babblelang.tests.BytecodeEffectAnalyzerTestCase$SampleHelpers.mutableCounter
 def getS = fn io () -> ( import("org.babblelang.tests").BytecodeEffectAnalyzerTestCase.SampleHelpers )
@@ -515,6 +521,7 @@ top-level:
 ## External module primitive record field get, array.toString(), and Java interface array set
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: virtual modules
 ;; skip wasm: not portable: array of java.util.function.IntUnaryOperator
 def m = import("ext_rec.ba")

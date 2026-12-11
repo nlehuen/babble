@@ -8,6 +8,7 @@ export def clamp = fn (n: int): int -> ( n )
 ```
 
 ```skip
+babblebabble: expects a front-end error; expects front-end warnings
 interpreter-lean: expects a compile-time diagnostic; unsupported: 'match'
 ```
 

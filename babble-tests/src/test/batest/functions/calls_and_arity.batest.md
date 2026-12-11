@@ -34,7 +34,7 @@ pong
 ## Error: Missing parameter: b
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def add = fn (a: int, b: int): int -> ( a + b )
 print(add(1))
 ```
@@ -46,7 +46,7 @@ Missing parameter: b
 ## Error: Too many parameters: 1 declared, 2 given
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def id = fn (a: int): int -> ( a )
 print(id(1, 2))
 ```
@@ -58,7 +58,7 @@ Too many parameters: 1 declared, 2 given
 ## Error: 42 is not callable
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 print(42())
 ```
 
@@ -69,7 +69,7 @@ print(42())
 ## Error: func is not callable
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def callAny = fn (func: any) -> ( func(1) )
 print(callAny(dyn(42)))
 ```
@@ -81,6 +81,7 @@ func is not callable
 ## BIP008-I7 call-site parameter inference widens int call to double
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: stuck: No such name: classof
 def mul2 = fn (x) -> ( x * 2 )
 assert(mul2(3) == 6.0)
@@ -91,7 +92,7 @@ assert(mul2(1.5) == 3.0)
 ## Error: Not a number: x
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def mul2 = fn (x) -> ( x * 2 )
 print(mul2("bad"))
 ```
@@ -103,7 +104,7 @@ Not a number: x
 ## Error: Type error: expected int, got string
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def add1 = fn (x) -> ( x + 1 )
 assert(add1(2) == 3)
 print(add1("bad"))
@@ -125,6 +126,7 @@ assert(join("hi") == "hi!" and join("yo", "?") == "yo?" and repeat("a") == "aa")
 ## Non-primitive ($direct-only) recursion with Java reference type
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: stuck: No such name: java
 ;; skip wasm: not portable: java.lang.StringBuilder.length
 def noPrimRec = fn io (s: string): string -> (
@@ -190,7 +192,7 @@ assert(callIntOpt(g2, 2) == 22)
 ## Error: Missing parameter: c
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 assert()
 ```
 
@@ -201,7 +203,7 @@ Missing parameter: c
 ## Error: Too many parameters: 2 declared, 3 given
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 assert(true, "a", "b")
 ```
 
@@ -212,7 +214,7 @@ Too many parameters: 2 declared, 3 given
 ## Error: Type error: expected bool, got any
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def v: any = 123
 assert(v)
 ```
@@ -224,7 +226,7 @@ Type error: expected bool, got any
 ## Error: Missing parameter: b (2)
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 print(same(1))
 ```
 

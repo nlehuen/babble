@@ -41,6 +41,7 @@ assert(accept(io.make(10), fn (io: int): int -> (io * 2)) == 20)
 ## `io` in for, catch, match bindings, and calling clauses
 
 ```babble
+;; skip babblebabble: expects front-end warnings
 var s = 0
 for io in 1..3 then (s += io)
 assert(s == 6)
@@ -61,6 +62,7 @@ Warning: Unreachable statement after diverging control flow
 ## `io` effect modifier still enforced on fn and init
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def pureFn = fn (x: int): int -> (print(x); x)
 ```
 

@@ -47,6 +47,7 @@ export def add = fn (a: int, b: int): int -> ( a + b + 1 )
 ```
 
 ```skip
+babblebabble: uses Java classes; expects a front-end error; expects front-end warnings
 interpreter-lean: virtual modules; unsupported: 'overload'
 ```
 

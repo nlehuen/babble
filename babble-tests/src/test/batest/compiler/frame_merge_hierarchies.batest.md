@@ -20,6 +20,7 @@ def ok = fn (v: any?): bool -> ( v != null )
 ```
 
 ```skip
+babblebabble: uses Java classes
 interpreter-lean: unsupported: Java interfaces
 wasm: not portable: java.io.Closeable; not portable: java.lang.StringBuilder; not portable: array of java.lang.AutoCloseabl...
 ```

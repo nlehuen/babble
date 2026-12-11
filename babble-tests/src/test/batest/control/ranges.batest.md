@@ -197,6 +197,7 @@ expectEq("" + (3..<10).step(5).reversed(), "(3..<10).step(5).reversed()")
 ## Range covariance, is range, and as range
 
 ```babble
+;; skip babblebabble: uses Java classes
 def r1 = 1..5
 def wide: range of any = r1
 def asNum: range of java.lang.Number = r1
@@ -209,6 +210,7 @@ expectEq(back.end(), 5)
 ## Range as Iterable and explicit iterator()
 
 ```babble
+;; skip babblebabble: uses Java classes
 def sumIter = fn io (xs: shared java.lang.Iterable of int): int -> (
     var total = 0
     def it = xs.iterator()
@@ -263,6 +265,7 @@ assert(not rs.contains("a") and rs.contains("c") and rb.contains(byte(2)) and no
 ## Contains through a range of any for short, int and non-final Comparable bounds
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip wasm: not portable: java.*
 def rh: range of any = short(1)..short(3)
 def ri: range of any = 1..3
@@ -285,6 +288,7 @@ assert(not li.hasNext())
 ## Exhausted and empty range iterators throw NoSuchElementException
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip wasm: not portable: java.util.NoSuchElementException
 def drained of T = fn io (it: mut java.util.Iterator of T): bool -> (
     while it.hasNext() then ( it.next() )
@@ -359,6 +363,7 @@ Range step must be positive: 0
 ## Unparenthesized range with .step hints to parenthesize the range
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def r = 1..10.step(5)
 ```
 
@@ -369,6 +374,7 @@ No such member: step. Parenthesize the range: (1..10).step(5)
 ## Iterating over a non-discrete double range is a static error
 
 ```babble
+;; skip babblebabble: expects a front-end error
 for x in 0.0..1.0 then ( assert(x >= 0.0) )
 ```
 
@@ -379,6 +385,7 @@ Not iterable: range of double is not discrete
 ## Calling .step on a non-discrete double range is a static error
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def r = (0.0..1.0).step(2)
 ```
 
@@ -389,6 +396,7 @@ Not iterable: range of double is not discrete
 ## Calling .reversed on a non-discrete string range is a static error
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def r = ("a".."z").reversed()
 ```
 
@@ -466,6 +474,7 @@ assert(f('f', 2) == 65)
 ## Constant floor-div and mod by zero in dead branches stay un-folded
 
 ```babble
+;; skip babblebabble: expects front-end warnings
 def safeDiv = fn (c: bool): long -> (
     def a = if c then ( 1 ) else ( (1 // 0) + (1 mod 0) )
     def b = if c then ( 2L ) else ( (1L // 0L) + (1L mod 0L) )

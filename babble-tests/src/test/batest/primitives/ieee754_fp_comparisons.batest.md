@@ -70,6 +70,7 @@ assert((0.0f / 0.0f) != (0.0f / 0.0f) and -0.0 == 0.0 and not (-0.0 < 0.0))
 ## Boxed union and any comparisons preserve IEEE-754 on numbers
 
 ```babble
+;; skip babblebabble: expects front-end warnings
 def bCmp = fn (a: int | long | float | double, b: int | long | float | double): int -> (
     (if a < b then (1) else (0)) + (if a <= b then (2) else (0)) +
     (if a > b then (4) else (0)) + (if a >= b then (8) else (0))
@@ -145,6 +146,7 @@ assert(s.size() == 3)
 ## Boxed non-comparable types still throw Not comparable
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def a: any = "abc"
 def b: any = 1
 a < b

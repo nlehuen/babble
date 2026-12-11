@@ -21,6 +21,7 @@ def pick = fn (x: int): int -> (if x > 0 then (addMul(x, 1)) else (0))
 ## HirDcePass: dead pure bindings, discard(...), and unreachable code after return
 
 ```babble
+;; skip babblebabble: expects front-end warnings
 ;; skip interpreter-lean: stuck: No such name: java
 ;; skip wasm: not portable: java.lang.StringBuilder
 def log = java.lang.StringBuilder()
@@ -66,6 +67,7 @@ fn run () -> int {io}
 ## HirDcePass: unreachable code after continue and break in a for loop
 
 ```babble
+;; skip babblebabble: expects front-end warnings
 ;; skip interpreter-lean: unsupported: 'list'
 ;; skip wasm: not portable: java.lang.StringBuilder
 def log = java.lang.StringBuilder()
@@ -130,6 +132,7 @@ fn run (xs:obj) -> int {io}
 ## HirDcePass & HirPurity: dead CoreCollectionRef, FunctionRef, TypeApply, As, and recursive-by-name bindings
 
 ```babble
+;; skip babblebabble: expects front-end warnings
 ;; skip interpreter-lean: unsupported: 'list'
 def idG of T = fn (x: T): T -> (x)
 def sRec = fn (n: int): int -> (if n <= 0 then (0) else (sRec(n - 1) + 1))
@@ -179,6 +182,7 @@ fn run (x:int) -> int {pure unique}
 The dead nested `Block` is deleted, but the inlined `sumL` loop stays: iterating a `list` is not `nothrow`, since a stale `subList` view throws `ConcurrentModificationException` (`BIP032` round 13).
 
 ```babble
+;; skip babblebabble: expects front-end warnings
 ;; skip interpreter-lean: unsupported: 'list'
 def sumL = fn (xs: list of int): int -> (var s = 0; for e in xs then (s += e); s)
 def run = fn (xs: list of int, p: int): int -> (
@@ -234,6 +238,7 @@ fn run (xs:obj, p:int) -> int {pure unique}
 ## HirPurity: dead mutable-arg call and throwing/non-terminating for loop stay preserved
 
 ```babble
+;; skip babblebabble: expects front-end warnings
 ;; skip interpreter-lean: unsupported: 'list'
 def Box = class (var v: int) ()
 def touch = fn (b: mut Box): int -> (b.v += 1; b.v)
@@ -291,6 +296,7 @@ fn run (b:obj, xs:obj) -> int {unique}
 ## HirDcePass: unused uninitialized def and fn/class param defaults with dead code
 
 ```babble
+;; skip babblebabble: expects front-end warnings
 ;; skip verifier-lean: outside the fragment: default arguments
 def fnDef = fn (a: int = (def d = 1; 1 + 2), b: int = (def e = 2; 3 + 4)): int -> (
     def unused: int? = null
@@ -333,6 +339,7 @@ fn fnDef (a:int=3:int, b:int=7:int) -> int {nothrow commutative associative uniq
 ## HirDcePass: unreachable code after throw is eliminated
 
 ```babble
+;; skip babblebabble: expects front-end warnings
 ;; skip interpreter-lean: stuck: No such name: java
 ;; skip wasm: not portable: java.lang.StringBuilder
 def log = java.lang.StringBuilder()

@@ -41,6 +41,7 @@ assert(en == 3 and ed == 5.0 and es == "q" and m.n == 7 and m.d == 6.0)
 ## Java instance field assignment (discarded, value-needed, and compound)
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip wasm: not portable: java.awt.Point
 def p = java.awt.Point(1, 2)
 p.x = 10
@@ -53,6 +54,7 @@ assert(p.x == 12 and vx == 12 and p.y == 10 and vy == 10)
 ## Java DoubleBinaryOperator bridge with optional trailing param
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip wasm: not portable: java.util.function.DoubleBinaryOperator.applyAsDouble
 def DAdd = class () implements java.util.function.DoubleBinaryOperator (
     def applyAsDouble = fn (a: double, b: double, c: double = 1.0): double -> (a + b + c)
@@ -64,6 +66,7 @@ assert(d.applyAsDouble(2.0, 3.0) == 6.0)
 ## Java LongUnaryOperator bridge
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip wasm: not portable: java.util.function.LongUnaryOperator.applyAsLong
 def LInc = class () implements java.util.function.LongUnaryOperator (
     def applyAsLong = fn (x: long): long -> (x + 2L)
@@ -75,6 +78,7 @@ assert(l.applyAsLong(5L) == 7L)
 ## Java Comparator bridge via inherited Babble interface default
 
 ```babble
+;; skip babblebabble: uses Java classes
 def DefCmp = interface (
     def compare = fn (a: any?, b: any?): int -> (0)
 )
@@ -86,6 +90,7 @@ assert(c.compare(1, 2) == 0)
 ## Java IntUnaryOperator bridge with rest parameter
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip wasm: not portable: java.util.function.IntUnaryOperator.applyAsInt
 def RestRun = class () implements java.util.function.IntUnaryOperator (
     def applyAsInt = fn (xs: int...): int -> (var s = 0; for x in xs then (s += x); s)
@@ -97,6 +102,7 @@ assert(r.applyAsInt(9) == 9)
 ## Static Java nested-class chain and Java field scan in method
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip wasm: not portable: java.*
 def may = fn (b: bool): int -> (if b then (throw exception("x")) else (0))
 def Scan1 = class () (
@@ -127,6 +133,7 @@ assert(Scan2().run() == 6)
 ## Pure static Java chains: parenthesized, javax, local alias, dynamic receiver, and Java enum range
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip wasm: not portable: java.*
 def getMath = fn () -> (java.lang.Math)
 def run = fn io (): int -> (
@@ -144,6 +151,7 @@ assert(run() == 13)
 ## Java collection array element types
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip wasm: not portable: java.util.ArrayList
 def f = fn io (): int -> (
     def a1 = (array of java.util.ArrayList of int).of(java.util.ArrayList())
@@ -157,6 +165,7 @@ assert(f() == 3)
 ## Java map and nested Java class array element types
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip wasm: not portable: java.util.TreeMap
 def f = fn io (): int -> (
     def a4 = (array of java.util.TreeMap of (string, int)).of(java.util.TreeMap())
@@ -170,6 +179,7 @@ assert(f() == 3)
 ## Java Map.Entry array element type and Java interface intersection match
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip wasm: not portable: java.lang.Runnable
 def B = class () implements java.lang.Runnable, java.io.Closeable (
     def run = fn () -> ()

@@ -8,6 +8,7 @@ def Demo = import("org.babblelang.tests").JavaClassDemo
 ```
 
 ```skip
+babblebabble: uses Java classes; expects a front-end error
 interpreter-lean: expects a front-end error; stuck: No such name: import; unsupported: non-null assertion '!'
 ```
 

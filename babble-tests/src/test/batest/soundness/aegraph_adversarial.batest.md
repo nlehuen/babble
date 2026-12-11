@@ -18,6 +18,7 @@ assert(ticks == 6)
 ## Side effects in cancelled bitwise and shift operations must execute
 
 ```babble
+;; skip babblebabble: expects front-end warnings
 var ticks = 0
 def tick = fn io (v: int): int -> (ticks += 1; v)
 def tickL = fn io (v: long): long -> (ticks += 1; v)
@@ -47,6 +48,7 @@ assert(mutVarReassign(10) == 108)
 ## Branch equality preserves IEEE-754 double `NaN`, `Infinity`, and `-0.0` semantics
 
 ```babble
+;; skip babblebabble: expects front-end warnings
 def checkFloatEq = fn (a: double, b: double): double -> (
     if a == b then (a - b) else (2.0)
 )
@@ -66,6 +68,7 @@ Warning: Self-comparison using '!=' ('infRes')
 ## Branch equality preserves IEEE-754 float `NaN`, `Infinity`, and `-0.0f` semantics
 
 ```babble
+;; skip babblebabble: expects front-end warnings
 ;; skip interpreter-lean: unsupported: float literal
 def checkFloatEqF = fn (a: float, b: float): float -> (
     if a == b then (a - b) else (2.0f)

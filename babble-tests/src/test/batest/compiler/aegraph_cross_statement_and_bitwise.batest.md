@@ -206,6 +206,7 @@ fn checkInjNeg (a:int, b:int) -> bool {nothrow commutative unique}
 ## Bitwise identities, complement laws, and constant gathering
 
 ```babble
+;; skip babblebabble: expects front-end warnings
 def bitLaws = fn (x: int, y: int): int -> (
     def a = (x & 0) + (x & -1) + (x & x) + (x & ~x)
     def b = (x | 0) + (x | x) + (x | ~x)
@@ -293,6 +294,7 @@ fn shiftLaws (x:int, lx:long) -> long {nothrow unique}
 ## Boolean bitwise identities (`&`, `|`, `^`)
 
 ```babble
+;; skip babblebabble: expects front-end warnings
 def boolBitLaws = fn (p: bool): bool -> (
     (p & true) and (p | false) and (p ^ false) and (p & p) and (p | p) and not (p ^ p) and not (p & false) and (p | true)
 )
@@ -483,6 +485,7 @@ fn convChain (b:byte, x:int) -> double {pure unique}
 ## Cascading int and bool constant folding after algebraic identities
 
 ```babble
+;; skip babblebabble: expects front-end warnings
 def cascadeInt = fn (x: int, p: bool): int -> (
     def a = ~(x ^ ~x) + ((x - x) << 2) + ((x - x) >> 2) + ((x - x) >>> 2)
     def b = ((x - x) // 3) + (if (p == p) ^ (p != p) then (7) else (0))
@@ -523,6 +526,7 @@ fn cascadeInt (x:int, p:bool) -> int {nothrow unique}
 ## Cascading long bitwise, shift, and division constant folding
 
 ```babble
+;; skip babblebabble: expects front-end warnings
 def cascadeLong = fn (y: long): long -> (
     ~(y ^ ~y) + ((y - y) & 3L) + ((y - y) | 5L) + ((y - y) ^ 6L) +
         ((y - y) << 2) + ((y - y) >> 2) + ((y - y) >>> 2) +

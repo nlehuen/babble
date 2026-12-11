@@ -61,7 +61,7 @@ assert(Mix.A.label() == "A!")
 ## Duplicate `null`, `string`, `char`, and earlier `.value` compile-time diagnostics
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def Bad = enum of int? ( def A = null; def B = null )
 ```
 
@@ -72,7 +72,7 @@ Duplicate enum value: null (already used by A). To define an alias, write 'def B
 ## Duplicate `string` literal diagnostic
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def Bad = enum of string ( def A = "hi"; def B = "hi" )
 ```
 
@@ -83,7 +83,7 @@ Duplicate enum value: "hi" (already used by A). To define an alias, write 'def B
 ## Duplicate `char` literal diagnostic
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def Bad = enum of char ( def A = 'z'; def B = 'z' )
 ```
 
@@ -94,7 +94,7 @@ Duplicate enum value: 'z' (already used by A). To define an alias, write 'def B 
 ## Duplicate via earlier constant `.value` diagnostic
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def Bad = enum of int ( def A = 7; def B = A.value )
 ```
 
@@ -105,7 +105,7 @@ Duplicate enum value: 7 (already used by A). To define an alias, write 'def B = 
 ## Disallowed backing types: `float` inside union
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def Bad = enum of int | float ( def A = 1 )
 ```
 
@@ -116,7 +116,7 @@ Enum backing type cannot be float or double: int | float
 ## Disallowed backing types: `void`
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def Bad = enum of void ( def A = null )
 ```
 
@@ -127,7 +127,7 @@ Enum backing type must be deeply immutable: null
 ## Disallowed backing types: function type
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def f = fn (): int -> (1)
 def Bad = enum of fn (): int ( def A = f )
 ```
@@ -139,7 +139,7 @@ Enum backing type must be deeply immutable: fn (): int
 ## Disallowed backing types: `java.lang.Object`
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def Bad = enum of java.lang.Object ( def A = "x" )
 ```
 
@@ -150,7 +150,7 @@ Enum backing type must be deeply immutable: any
 ## Disallowed backing types: nested mutable capability in `list`, `array`, record, and union
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def Bad = enum of list of mut list of int ( def A = list() )
 ```
 
@@ -161,7 +161,7 @@ Enum backing type must be const shared: listofmutlistofint
 ## Disallowed backing types: mutable element in `array`
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def Bad = enum of array of mut list of int ( def A = array of mut list of int () )
 ```
 
@@ -172,7 +172,7 @@ Enum backing type must be const shared: arrayofmutlistofint
 ## Disallowed backing types: mutable type arg in generic record
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def Box of T = record (v: T) ()
 def Bad = enum of Box of mut list of int ( def A = Box(list()) )
 ```
@@ -184,7 +184,7 @@ Enum backing type must be const shared: Boxofmutlistofint
 ## Disallowed backing types: mutable member in union
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def Bad = enum of int | mut list of int ( def A = 1 )
 ```
 
@@ -195,7 +195,7 @@ Enum backing type must be const shared: int|mutlistofint
 ## Disallowed backing types: self-referential enum
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def Self = enum of Self? ( def A = null )
 ```
 
@@ -206,7 +206,7 @@ Enum backing type must be deeply immutable: Self?
 ## Non-`def` statement in enum body rejected
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def Bad = enum ( def A; 1 + 2 )
 ```
 
@@ -217,7 +217,7 @@ Enum body can only declare constants, aliases, and methods
 ## `export` on enum constant or method rejected
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def Bad = enum ( export def A )
 ```
 
@@ -228,7 +228,7 @@ export is only allowed at top level
 ## `export` on enum method rejected
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def Bad = enum ( def A; export def m = fn (): int -> (1) )
 ```
 
@@ -239,7 +239,7 @@ export is only allowed at top level
 ## Generic type parameter on enum constant rejected
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def Bad = enum of int ( def A of T = 1 )
 ```
 
@@ -250,7 +250,7 @@ Type parameters only apply to functions, classes, interfaces, and type aliases: 
 ## Duplicate enum constant rejected
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def Bad = enum ( def A; def A )
 ```
 
@@ -261,7 +261,7 @@ Duplicate enum constant: A
 ## Duplicate method or constant/method name collision rejected
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def Bad = enum ( def A; def A = fn (): int -> (1) )
 ```
 
@@ -272,7 +272,7 @@ Name already defined: A
 ## Reserved method name (`valueOf`) rejected
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def Bad = enum ( def A; def valueOf = fn (): int -> (1) )
 ```
 
@@ -283,7 +283,7 @@ Enum constant cannot use reserved member name: valueOf
 ## Qualified forward reference (`Bad.B.value`) rejected
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def Bad = enum of int (
     def A = Bad.B.value
     def B = 2
@@ -297,7 +297,7 @@ Cannot reference enum constant before its declaration: B
 ## Forward alias reference rejected
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def Bad = enum (
     def A = B
     def B
@@ -311,7 +311,7 @@ Cannot reference enum constant before its declaration: B
 ## Enum `static` block cannot shadow constant or built-in static name
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def Bad = enum ( def A ) static ( def values = 1 )
 ```
 
@@ -322,7 +322,7 @@ Name already defined: values
 ## Enum `static` block cannot capture enclosing local variable
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def make = fn (x: int) -> (
     def E = enum ( def A ) static ( def v = x )
     E
@@ -338,7 +338,7 @@ Enum cannot capture enclosing variable: x
 Reading the enum's own constants and aliases is fine; the parameter `k` is still a capture.
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def f = fn (k: int): int -> (
     def K = enum ( def X; def Y = X ) static (
         def first = Y

@@ -202,6 +202,7 @@ class Sub
 ## ConstFoldPass: non-constant Math/String args do not fold; widened constant if-pruning
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: stuck: No such name: java
 def check = fn (x: double, s: string): bool -> (
   def d = (if true then (5) else (6)) + x
@@ -234,6 +235,7 @@ fn check (x:double, s:obj) -> bool {nothrow unique}
 ## Canonical HIR golden: arithmetic, string, and whitelisted JDK folding (-O0 vs -O1)
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: unsupported: member trim of string
 def arith = fn (): int -> ( def k = 10; k * k + 2 * 3 )
 def trimmed = fn (): string -> ( ("  bab" + "ble  ").trim() )
@@ -313,6 +315,7 @@ fn deadLoop () -> int {nothrow unique}
 ## Constant folding inside try, multiple catch clauses, and finally
 
 ```babble
+;; skip babblebabble: expects front-end warnings
 ;; skip interpreter-lean: stuck: No such name: java
 ;; skip wasm: not portable: java.lang.ArithmeticException
 def run = fn (k: int): int -> (

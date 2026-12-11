@@ -22,7 +22,7 @@ def consumeBox = fn (b: mut unique Box): int -> ( b.v )
 ## Move rejects borrowed parameter
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def f = fn (b: Box): Box -> ( move(b) )
 ```
 
@@ -33,7 +33,7 @@ Cannot move borrowed parameter b
 ## Move rejects non-unique aliased local
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def f = fn (): Box -> ( def a = Box(1); def b = a; discard(a); move(b) )
 ```
 
@@ -44,7 +44,7 @@ Cannot move b: variable is not unique (mut shared)
 ## Move rejects already-moved local
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def f = fn (): Box -> ( def b = Box(1); def c = move(b); discard(c); move(b) )
 ```
 
@@ -55,7 +55,7 @@ Use of moved variable b
 ## Freeze rejects already-moved local
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def f = fn (): shared Box -> ( def b = Box(1); def c = move(b); discard(c); freeze(move(b)) )
 ```
 
@@ -78,7 +78,7 @@ assert(f() == 42)
 ## Freeze consumes unique parameter so later read is rejected
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def f = fn (b: mut unique Box): int -> ( def fb = freeze(move(b)); fb.v + b.v )
 ```
 
@@ -89,7 +89,7 @@ Use of moved variable b
 ## Freeze rejects borrowed parameter even after local reassignment
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def f = fn (var b: Box): shared Box -> ( b = Box(1); freeze(move(b)) )
 ```
 
@@ -100,7 +100,7 @@ Cannot move borrowed parameter b
 ## Reading moved unique parameter is rejected
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def f = fn (b: mut unique Box): int -> ( def c = move(b); b.v + c.v )
 ```
 
@@ -111,7 +111,7 @@ Use of moved variable b
 ## Compound assignment on moved local with operator plus is rejected
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def Counter = class (var n: int) (
     def plus = fn (d: int): mut unique Counter -> ( Counter(this.n + d) )
 )
@@ -125,7 +125,7 @@ Use of moved variable c
 ## Passing unique local directly to Babble unique parameter moves it
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def f = fn (): int -> ( def b = Box(1); def n = consumeBox(move(b)); n + b.v )
 ```
 
@@ -136,7 +136,7 @@ Use of moved variable b
 ## Passing frozen value to Babble unique parameter is rejected
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def f = fn (fb: shared Box): int -> ( consumeBox(fb) )
 ```
 
@@ -147,7 +147,7 @@ Cannot pass const shared value to mut unique parameter
 ## Passing non-unique parameter to Babble unique parameter is rejected
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def f = fn (b: Box): int -> ( consumeBox(b) )
 ```
 
@@ -158,7 +158,7 @@ Borrowed parameter b escapes via call to consumeBox: mark parameter as shared b
 ## Passing rebound borrowed parameter to Babble unique parameter is rejected
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def f = fn (var b: Box): int -> ( b = Box(1); consumeBox(move(b)) )
 ```
 
@@ -177,7 +177,7 @@ assert(consumeBox(Box(9)) == 9)
 ## Passing already-moved local to Babble unique parameter is rejected
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def f = fn (): int -> ( def b = Box(1); def c = move(b); discard(c); consumeBox(move(b)) )
 ```
 
@@ -188,7 +188,7 @@ Use of moved variable b
 ## Calling mut Babble method on frozen receiver is rejected
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def f = fn io (fb: shared Box): int -> ( fb.inc() )
 ```
 
@@ -199,7 +199,7 @@ Cannot call mut method on const shared value
 ## Calling shared Babble method on frozen receiver is rejected
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def Leaker = class (var v: int) (
     def leak = fn io mut shared (): mut shared Leaker -> ( this )
 )
@@ -213,7 +213,7 @@ Cannot call mut method on const shared value
 ## Calling shared Babble method on unique local demotes uniqueness
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def Leaker = class (var v: int) (
     def leak = fn io mut shared (): mut shared Leaker -> ( this )
 )
@@ -227,7 +227,7 @@ Cannot freeze mut shared value: value must be mut unique
 ## Calling mut method on union containing frozen is rejected
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def f = fn io (x: shared Box | Box): int -> ( x.inc() )
 ```
 
@@ -238,7 +238,7 @@ Cannot call mut method on const shared value
 ## Calling mut Java method on frozen list receiver is rejected
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def f = fn io (xs: shared list of int) -> ( xs.add(1) )
 ```
 
@@ -249,6 +249,7 @@ Cannot call mut method add on const shared value
 ## Calling io Java method on frozen receiver is rejected
 
 ```babble
+;; skip babblebabble: expects a front-end error
 ;; skip interpreter-lean: regex expectation
 axiom java.lang.StringBuilder.capacity: fn io (): int
 def f = fn io (sb: shared java.lang.StringBuilder): int -> ( sb.capacity() )
@@ -262,6 +263,7 @@ Cannot call .*method capacity on const shared value
 ## Calling pure Java method on frozen receiver is allowed
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: unsupported: 'axiom'
 ;; skip compiler-wasm-o0: not portable: java.lang.StringBuilder.capacity
 ;; skip compiler-wasm-o1, compiler-wasm-o2: not portable: java.lang.StringBuilder
@@ -275,7 +277,7 @@ assert(f(mk()) >= 2)
 ## Passing frozen list to mut Java parameter is rejected
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 axiom java.util.Collections.reverse: fn (l: mut (java.util.List of any!)!): null
 def f = fn io (xs: shared list of int) -> ( java.util.Collections.reverse(xs) )
 ```
@@ -287,7 +289,7 @@ Cannot pass const shared value to mut borrowed parameter
 ## Passing frozen value to unique Java parameter is rejected
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 axiom java.util.Collections.reverse: fn (l: mut unique (java.util.List of any!)!): null
 def f = fn io (xs: shared list of int) -> ( java.util.Collections.reverse(xs) )
 ```
@@ -299,7 +301,7 @@ Cannot pass const shared value to mut unique parameter
 ## Passing frozen element to non-borrow Java parameter is rejected
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def f = fn (xs: mut list of mut Box, fb: shared Box) -> ( xs.add(fb) )
 ```
 
@@ -310,7 +312,7 @@ Cannot pass const shared value to mut shared parameter
 ## Passing non-unique parameter to unique Java parameter is rejected
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 axiom java.util.Objects.requireNonNull: fn of T (obj: mut unique T): T
 def f = fn (b: Box): Box -> ( java.util.Objects.requireNonNull(b) )
 ```
@@ -322,7 +324,7 @@ Borrowed parameter b escapes via Java call argument: mark parameter as shared b
 ## Passing live unique local to unique Java parameter moves it
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 axiom java.util.Objects.requireNonNull: fn of T (obj: mut unique T): T
 def f = fn (): int -> ( def b = Box(1); def r = java.util.Objects.requireNonNull(move(b)); r.v + b.v )
 ```
@@ -334,7 +336,7 @@ Use of moved variable b
 ## Passing rebound borrowed parameter to unique Java parameter is rejected
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 axiom java.util.Objects.requireNonNull: fn of T (obj: mut unique T): T
 def f = fn (var b: Box): Box -> ( b = Box(1); java.util.Objects.requireNonNull(move(b)) )
 ```
@@ -346,6 +348,7 @@ Cannot pass const borrowed value to mut unique parameter
 ## Unique Java parameter accepts fresh allocation, scalar, and frozen hashCode
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: unsupported: 'axiom'
 ;; skip wasm: not portable: java.util.Objects.requireNonNull
 axiom java.util.Objects.requireNonNull: fn of T (obj: mut unique T): T
@@ -362,7 +365,7 @@ assert(ok() == 12)
 ## Passing already-moved local to unique Java parameter is rejected
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 axiom java.util.Objects.requireNonNull: fn of T (obj: mut unique T): T
 def f = fn (): Box -> ( def b = Box(1); def c = move(b); discard(c); java.util.Objects.requireNonNull(move(b)) )
 ```
@@ -374,7 +377,7 @@ Use of moved variable b
 ## Storing unique local into Java list demotes uniqueness
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def f = fn (): shared Box -> ( def xs = list of mut Box (); def b = Box(1); xs.add(b); freeze(move(b)) )
 ```
 
@@ -385,7 +388,7 @@ Cannot freeze mut shared value: value must be mut unique
 ## Storing unique local into list literal, entry, array.of, and array.set demotes uniqueness
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def f1 = fn (): shared Box -> ( def b = Box(1); def xs = list of mut Box (b); discard(xs); freeze(move(b)) )
 ```
 
@@ -396,7 +399,7 @@ Cannot freeze mut shared value: value must be mut unique
 ## Storing unique local into entry demotes uniqueness
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def f = fn (): shared Box -> ( def b = Box(1); def e = (entry of (string, mut Box))("k", b); discard(e); freeze(move(b)) )
 ```
 
@@ -407,7 +410,7 @@ Cannot freeze mut shared value: value must be mut unique
 ## Storing unique local into array.of demotes uniqueness
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def f = fn (): shared Box -> ( def b = Box(1); def a = (array of mut Box).of(b); discard(a); freeze(move(b)) )
 ```
 
@@ -418,7 +421,7 @@ Cannot freeze mut shared value: value must be mut unique
 ## Storing unique local into array.set demotes uniqueness
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def f = fn (): shared Box -> (
     def a = (array of mut Box?)(1)
     def b = Box(1)
@@ -447,7 +450,7 @@ assert(f(Box(4)) == 11)
 ## Storing unique local into local fresh container demotes uniqueness
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def f = fn (): shared Box -> ( def h = Holder(null); def b = Box(1); h.child = b; freeze(move(b)) )
 ```
 
@@ -469,7 +472,7 @@ assert(f(Box(5), o) == 5 and o.v == 2)
 ## Deep mutation on local fresh container holding borrowed element detects parameter mutation
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def f = fn (b: Box) -> ( def h = Holder(null); h.child = b; h.bumpChild() )
 ```
 
@@ -505,7 +508,7 @@ assert(f(Box(4)) == 4 and g(Box(5)) == 5)
 ## Passing unique local to storing constructor demotes uniqueness
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def f = fn (): shared Box -> ( def b = Box(1); def h = Holder(b); discard(h); freeze(move(b)) )
 ```
 
@@ -528,7 +531,7 @@ assert(same(c.next, c))
 ## Escaping this into parameter field requires shared
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def Chain = class (var next: mut Chain?) (
     def attach = fn mut (p: mut Chain) -> ( p.next = this )
 )
@@ -541,7 +544,7 @@ Borrowed this escapes via field .next: mark function as shared
 ## Inline object storing unique local demotes uniqueness
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def f = fn (): shared Box -> ( def u = Box(1); def o = object ( def b: mut Box = u ); discard(o); freeze(move(u)) )
 ```
 
@@ -552,7 +555,7 @@ Cannot freeze mut shared value: value must be mut unique
 ## Frame-local closure assigning unique local to outer local demotes uniqueness
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def f = fn (): shared Box -> (
     var slot: mut shared Box? = null
     def h = fn (): shared Box -> ( def u = Box(1); slot = u; freeze(move(u)) )
@@ -567,7 +570,7 @@ Cannot freeze mut shared value: value must be mut unique
 ## Assigning unique local to global variable demotes uniqueness
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 var gSlot: mut Box? = null
 def f = fn io (): shared Box -> ( def u = Box(1); gSlot = u; freeze(move(u)) )
 ```
@@ -579,7 +582,7 @@ Cannot move u: variable is not unique (reaches a shared mutable value)
 ## Assigning unique local to static class field demotes uniqueness
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def Cache = class () () static (
     private var slot: mut Box? = null
     def f = fn io (): shared Box -> ( def u = Box(1); this.slot = u; freeze(move(u)) )
@@ -593,7 +596,7 @@ Cannot freeze mut shared value: value must be mut unique
 ## Escaped closure capturing unique local demotes uniqueness
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def makeReader = fn (flag: bool): fn (): int -> (
     def u = Box(1)
     def cap = u
@@ -609,7 +612,7 @@ Cannot freeze mut shared value: value must be mut unique
 ## Throwing unique local caught locally or conditionally escaping demotes uniqueness
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def ErrBox = class (var v: int) ()
 def f = fn (): shared ErrBox -> (
     def u = ErrBox(1)
@@ -625,7 +628,7 @@ Cannot move u: variable is not unique (reaches a shared mutable value)
 ## Conditionally throwing unique local out of function demotes uniqueness
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def ErrBox = class (var v: int) ()
 def f = fn (flag: bool): shared ErrBox -> (
     def u = ErrBox(1)
@@ -650,7 +653,7 @@ assert(mk().v == 5 and ok().v == 2)
 ## Used self-returning call on unique local demotes uniqueness
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def f = fn (): shared Box -> ( def b = Box(1); def a = b.self(); discard(a); freeze(move(b)) )
 ```
 
@@ -661,7 +664,7 @@ Cannot move b: variable is not unique (reaches a shared mutable value)
 ## Copied spread of unique local into shared rest parameter demotes uniqueness
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def sink = fn (items: mut shared Box...): int -> ( var n = 0; for x in items then ( n += 1 ); n )
 def f = fn (): shared list of mut Box -> ( def xs = list of mut Box (Box(1)); discard(sink(...xs)); freeze(move(xs)) )
 ```
@@ -673,7 +676,7 @@ Cannot freeze mut shared value: value must be mut unique
 ## Copied spread of unique local into returned rest parameter demotes uniqueness
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def idRest = fn (items: Box...): java.lang.Iterable of Box -> ( items )
 def f = fn (): shared list of Box -> ( def xs = list(Box(1)); def ys = idRest(...xs); discard(ys); freeze(move(xs)) )
 ```
@@ -693,7 +696,7 @@ assert(sink(...list(Box(1), Box(2))) == 2)
 ## Reachability PathKey.widen and Origin.widen converge on delayed sibling-field loop shift
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def bad = fn (r: Root, n: int) -> (
     def a0 = r.a.x; var a1: Box? = null; var a2: Box? = null; var a3: Box? = null; var a4 = r.a.y
     var i = 0
@@ -742,7 +745,7 @@ assert(Mix(1).joinExt(true, Box(2), list of mut any ()) == 4)
 ## Reachability staticallySameObject detects branch-joined root alias against field path
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def mutBoxReadPair = fn (b: mut Box, p: Pair): int -> ( b.v += 1; p.a.v )
 def bad = fn (flag: bool, p: mut Pair, p2: Pair): int -> (
     def alias = if flag then ( p ) else ( p2 )
@@ -757,7 +760,7 @@ Exclusivity error: mut target p.a aliases argument alias
 ## Reachability staticallySameObject detects reverse order and truncates deep field paths
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def mutPairReadBox = fn (p: mut Pair, b: Box): int -> ( p.a.v += 1; b.v )
 def bad = fn (flag: bool, p: mut Pair, p2: mut Pair): int -> (
     def alias = if flag then ( p ) else ( p2 )

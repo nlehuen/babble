@@ -12,7 +12,7 @@ def id of T = fn (x: T): T -> ( x )
 ## BIP007-D7: narrowing frozen any via `is MyRecord` must not lose frozen
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def a: shared any = Box(5)
 def b: mut Box? = if a is Box then ( a ) else ( null )
 ```
@@ -50,7 +50,7 @@ assert(build().value() == 2)
 ## Error: Use of moved variable b
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def f = fn (): int -> (
     def b = Box(1)
     def c = move(b)
@@ -65,7 +65,7 @@ Use of moved variable b
 ## Error: Unused pure expression
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def f = fn (x: int): int -> (
     x + 1
     x
@@ -102,7 +102,7 @@ assert(smallest(Box(7), Box(3)).n == 3)
 ## BIP016-D10 soundness: returning a unique local through id demotes uniqueness so freeze fails
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def bad = fn (): shared Box -> (
     def u = Box(1)
     def alias = id(u)
@@ -133,7 +133,7 @@ assert(run() == 3)
 ## Operator method with unique parameter rejects non-unique parameter
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def B = class (var v: int) (
     def plus = fn (o: mut unique B): int -> (this.v + o.v)
 )
@@ -147,7 +147,7 @@ Argument for unique parameter of operator method plus must be unique
 ## Operator method with unique parameter rejects borrowed parameter escape
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def B = class (var v: int) (
     def plus = fn (o: mut unique B): int -> (this.v + o.v)
 )
@@ -161,7 +161,7 @@ Borrowed parameter b escapes via operator method plus: mark parameter as shared 
 ## Operator method with unique parameter cannot reuse moved unique param
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def B = class (var v: int) (
     def plus = fn (o: mut unique B): int -> (this.v + o.v)
 )
@@ -178,7 +178,7 @@ Use of moved variable b
 ## Mut operator method storing unique local demotes uniqueness
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def B = class (var v: int) (
     var peer: mut B? = null
     def plus = fn mut (o: mut shared B): int -> (this.peer = o; this.v + o.v)
@@ -214,7 +214,7 @@ assert(useIface(n) == 15 and (n + "abc") == 13)
 ## Operator method exclusivity with mut param aliasing receiver
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def B = class (var v: int) (
     def plus = fn (o: mut B): int -> (o.v += this.v; o.v)
 )

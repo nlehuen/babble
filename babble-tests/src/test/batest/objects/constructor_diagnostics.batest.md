@@ -10,6 +10,10 @@ export def Secret = class () (
 )
 ```
 
+```skip
+babblebabble: expects a front-end error
+```
+
 ## Init outside a class, record, or object body
 
 ```babble

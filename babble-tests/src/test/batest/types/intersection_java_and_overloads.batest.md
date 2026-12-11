@@ -20,6 +20,7 @@ def SubTile = class () implements SubShape, Named ( def area = fn (): double -> 
 ```
 
 ```skip
+babblebabble: uses Java classes; uses Babble's own Java classes; expects a front-end error; expects front-end warnings
 interpreter-lean: expects a front-end error; unsupported: 'overload'; unsupported: 'type'; unsupported: 'list'; stuck: No such name: im...
 ```
 

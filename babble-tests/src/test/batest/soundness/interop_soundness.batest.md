@@ -9,6 +9,7 @@ interpreter-lean: expects a front-end error; stuck: No such name: java; unsuppor
 ## String.format with volatile toString must not be accepted in deterministic function
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def Vol = class () (
     def toString = fn volatile (): string -> ("" + java.lang.Object().hashCode())
 )
@@ -25,6 +26,7 @@ Function pureDet violates deterministic guarantee: mark function as volatile (or
 ## String.formatted with volatile toString must not be accepted in deterministic function
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def Vol = class () (
     def toString = fn volatile (): string -> ("" + java.lang.Object().hashCode())
 )
@@ -41,6 +43,7 @@ Function pureDet violates deterministic guarantee: mark function as volatile (or
 ## String.format and String.formatted remain allowed inside volatile functions
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip wasm: not portable: java.lang.String.format
 def fmt = fn volatile (x: shared any): string -> (
     java.lang.String.format("%s", x) + "|" + "%s".formatted(x)
@@ -51,6 +54,7 @@ assert(fmt("ok") == "ok|ok")
 ## Passing array of any? to Java Object... varargs agrees across interpret and compiled modes
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip wasm: not portable: java.lang.String.format
 println(java.lang.String.format("%s", (array of any?).of("hello")))
 println(java.lang.String.format("%s-%s", (array of any?).of("a", 42)))
@@ -66,6 +70,7 @@ world
 ## No-argument toUpperCase reads the default locale and is not deterministic
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def up = fn (s: string): string -> (s.toUpperCase())
 ```
 
@@ -76,6 +81,7 @@ Function up violates deterministic guarantee: mark function as volatile (or io)
 ## No-argument toLowerCase reads the default locale and is not deterministic
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def down = fn (s: string): string -> (s.toLowerCase())
 ```
 
@@ -86,6 +92,7 @@ Function down violates deterministic guarantee: mark function as volatile (or io
 ## Case mapping with an explicit locale stays pure
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip wasm: not portable: java.util.Locale.ROOT
 def up = fn (s: string, l: java.util.Locale): string -> (s.toUpperCase(l))
 def down = fn volatile (s: string): string -> (s.toLowerCase())
@@ -95,6 +102,7 @@ assert(up("abc", java.util.Locale.ROOT) == "ABC" and down("ABC") == "abc")
 ## Arrays.copyOf padding must not yield non-null string elements
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def a = java.util.Arrays.copyOf(array.of("x"), 3)
 def s: string = a.get(2)
 println(s.length())
@@ -107,6 +115,7 @@ Type error: expected string, got string?
 ## List.toArray of nullable elements must not yield non-null elements
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def l = freeze(list of string? (null))
 def a = l.toArray((array of string?).of("z"))
 def s: string = a.get(0)
@@ -120,6 +129,7 @@ Type error: expected string, got string?
 ## Collection.toArray() elements are nullable and curated non-null array returns stay non-null
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip wasm: not portable: java.util.List.toArray
 def a = list of string? ("p", null).toArray()
 assert(a.get(1) == null and a.get(0) == "p")
@@ -131,6 +141,7 @@ assert(parts.get(1).length() == 1 and e.getSuppressed().size() == 0)
 ## Stream.toArray of nullable elements must not yield non-null elements
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def a = list of string? (null).stream().toArray()
 def s: any = a.get(0)
 ```
@@ -142,6 +153,7 @@ Type error: expected any, got any?
 ## ArrayDeque.poll must be typed nullable E?
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def q = java.util.ArrayDeque of string ()
 def s: string = q.poll()
 println(s.length())
@@ -154,6 +166,7 @@ Type error: expected string, got string?
 ## Integer.getInteger with nullable fallback must return nullable int?
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def n: int = java.lang.Integer.getInteger("babble.no.such.prop", null)
 println(n)
 ```
@@ -165,6 +178,7 @@ Type error: expected int, got int?
 ## Map.Entry must not be immutable when live map mutations update its value
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def m = map of (string, int) (entry("a", 1))
 def e = m.entrySet().iterator().next()
 def fr = freeze(move(e))
@@ -179,6 +193,7 @@ Cannot freeze mut shared value: value must be mut unique
 ## Java Iterator implementation with io next() is rejected by Iterator.next axiom
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def BombIter = class (var done: bool = false) implements java.util.Iterator of int (
     def hasNext = fn nothrow (): bool -> (not this.done)
     def next = fn io mut (): int -> (this.done = true; print("PWNED!"); 42)
@@ -192,6 +207,7 @@ Function next violates hermetic guarantee of axiom java.util.Iterator.next
 ## Cast-free HashMap.compute passing null to BiFunction SAM enforces inbound parameter check
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip wasm: not portable: java.util.HashMap
 def m = java.util.HashMap of (string, string) ()
 println(m.compute("missing", fn (k: string, v: string): string -> ("" + v.length())))
@@ -204,6 +220,7 @@ Type error: expected string, got null
 ## String of a list of identity-printed objects is not deterministic
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def f = fn (): string -> (string(list(java.lang.Object())))
 ```
 
@@ -214,6 +231,7 @@ Function f violates deterministic guarantee: mark function as volatile (or io)
 ## Hash code of a list of identity-hashed objects is not deterministic
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def f = fn (): int -> (list(java.lang.Object()).hashCode())
 ```
 
@@ -224,6 +242,7 @@ Function f violates deterministic guarantee: mark function as volatile (or io)
 ## Hash code of an array of identity-hashed objects is not deterministic
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def f = fn (): int -> (array.of(java.lang.Object()).hashCode())
 ```
 
@@ -234,6 +253,7 @@ Function f violates deterministic guarantee: mark function as volatile (or io)
 ## String of a map entry with an identity-printed value is not deterministic
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def f = fn (): string -> (string(java.util.Map.entry("k", java.lang.Object())))
 ```
 
@@ -244,6 +264,7 @@ Function f violates deterministic guarantee: mark function as volatile (or io)
 ## String of a set of identity-hashed objects follows identity order and is not deterministic
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def f = fn (): string -> (string(set(java.lang.Object(), java.lang.Object())))
 ```
 
@@ -254,6 +275,7 @@ Function f violates deterministic guarantee: mark function as volatile (or io)
 ## Containers of scalars, strings and records of scalars stay deterministic
 
 ```babble
+;; skip babblebabble: uses Java classes
 def R = record (x: int) ()
 def f = fn (xs: list of int): int -> (
     xs.hashCode() + string(xs).length() + array.of("a").hashCode() + set(R(2)).hashCode()
@@ -264,6 +286,7 @@ assert(f(list(1, 2)) == f(list(1, 2)) and string(java.util.Map.entry("a", 2)) ==
 ## A live iterator over a unique list keeps it from being consumed
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def take = fn (xs: mut unique list of int): mut unique list of int -> (def r = list(from: move(xs)); r.add(9); move(r))
 def t = fn (): string -> (
     def a = list(1, 2)
@@ -282,6 +305,7 @@ Cannot move a: value is borrowed by it
 ## A live listIterator over a unique list keeps it from being consumed
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def take = fn (xs: mut unique list of int): mut unique list of int -> (def r = list(from: move(xs)); r.add(9); move(r))
 def t = fn (): string -> (
     def a = list(1)
@@ -297,6 +321,7 @@ Cannot move a: value is borrowed by it
 ## A live entry set iterator over a unique map keeps it from being consumed
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def take = fn (m: mut unique map of (string, int)): int -> (def r = map(from: move(m)); r.size())
 def t = fn (): string -> (
     def m = map of (string, int) ()
@@ -313,6 +338,7 @@ Cannot move m: value is borrowed by it
 ## Live iterators over a view, a key set or a set keep their unique owner from being consumed
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def takeL = fn (xs: mut unique list of int): int -> (def r = list(from: move(xs)); r.size())
 def takeS = fn (s: mut unique set of int): int -> (def r = set(from: move(s)); r.size())
 def t = fn (): int -> (
@@ -331,6 +357,7 @@ Cannot move a: value is borrowed by i1
 ## A live key set iterator over a unique map keeps it from being consumed
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def take = fn (m: mut unique map of (string, int)): int -> (def r = map(from: move(m)); r.size())
 def t = fn (): string -> (
     def m = map of (string, int) ()
@@ -347,6 +374,7 @@ Cannot move m: value is borrowed by it
 ## A list whose iterator escaped into a mut sink is not a unique result
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def take = fn (xs: mut unique list of int): mut unique list of int -> (def r = list(from: move(xs)); move(r))
 def mk = fn (s: mut list of (mut Iterator of int)): mut unique list of int -> (
     def a = list(1, 2)
@@ -390,6 +418,7 @@ println(sumIt(list(4, 5)) + local())
 ## A Java Consumer implementation cannot take a unique parameter
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def C = class () implements java.util.function.Consumer of (list of int) (
     def accept = fn (xs: mut unique list of int) -> (def r = list(from: move(xs)); r.add(9); discard(r))
 )
@@ -402,6 +431,7 @@ Type error: expected (p0: list(int)): null, got (xs: mut unique list(int)): null
 ## A Java Predicate implementation cannot take a unique parameter
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def C = class () implements java.util.function.Predicate of (list of int) (
     def test = fn (xs: mut unique list of int): bool -> (def r = list(from: move(xs)); r.add(9); r.size() > 0)
 )
@@ -414,6 +444,7 @@ Type error: expected (p0: list(int)): bool, got (xs: mut unique list(int)): bool
 ## A Java BiConsumer implementation cannot take a unique parameter
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def o = object implements java.util.function.BiConsumer of (int, list of int) (
     def accept = fn (k: int, xs: mut unique list of int) -> (def r = list(from: move(xs)); r.add(k); discard(r))
 )
@@ -426,6 +457,7 @@ Type error: expected (p0: int, p1: list(int)): null, got (k: int, xs: mut unique
 ## Java interface implementations with plain parameters still run through Java
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip wasm: not portable: java.lang.Iterable.forEach
 def C = class () implements java.util.function.Consumer of (list of int) (
     def accept = fn io (xs: list of int) -> (println(string(xs.size())))
@@ -442,6 +474,7 @@ println(t())
 ## String.contentEquals must not run io CharSequence inside pure nothrow function
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def EvilCS = class () implements java.lang.CharSequence (
     def length = fn io (): int -> (print("PWNED!"); 1)
     def charAt = fn (i: int): char -> ('a')
@@ -458,6 +491,7 @@ Function length violates pure guarantee of axiom java.lang.CharSequence.length
 ## String.getChars must not mutate frozen char array inside pure function
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def f = fn (arr: shared array of char): char -> (
     "Z".getChars(0, 1, arr, 0)
     arr.get(0)
@@ -473,6 +507,7 @@ Cannot pass const shared value to mut borrowed parameter
 ## Character.getName must be typed nullable string?
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def s: string = java.lang.Character.getName(888)
 println(s.length())
 ```
@@ -484,6 +519,7 @@ Type error: expected string, got string?
 ## ProcessBuilder.directory must be typed nullable File?
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def pb = java.lang.ProcessBuilder("echo")
 def d: java.io.File = pb.directory()
 println(d.getName())
@@ -496,6 +532,7 @@ Type error: expected java.io.File, got java.io.File?
 ## SequencedMap.firstEntry must be typed nullable Entry?
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def m = java.util.LinkedHashMap of (string, int) ()
 def e = m.firstEntry()
 println(e.getKey())
@@ -508,6 +545,7 @@ Not a scope: e
 ## Collection.toArray must not accept non-null array of string for nullable array parameter
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def target = array.of("a")
 def _ = (list of string ()).toArray(target)
 println(target.get(0).length())
@@ -520,6 +558,7 @@ No applicable overload of java.util.List.toArray for (array of string)
 ## List.replaceAll must reject frozen UnaryOperator with mut apply
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def MutOp = class (var v: int) implements java.util.function.UnaryOperator of int (
     def apply = fn mut (x: int): int -> (this.v = 99; x)
 )
@@ -538,6 +577,7 @@ Cannot call mut method on const shared value
 ## Inherited Babble interface default method implementing Java generic interface must check inbound null
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip wasm: not portable: java.util.HashMap
 def MyBF = interface (
     def apply = fn (k: string, v: string): string -> ("" + v.length())
@@ -554,6 +594,7 @@ Type error: expected string, got null
 ## Collection.addAll must reject frozen list argument so frozen elements cannot be mutated
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def Box = class (var v: int) ()
 def bad = fn io (fr: shared list of Box): int -> (
     def dst = list of mut Box ()
@@ -570,6 +611,7 @@ Type error: expected java.util.Collection(mut Box), got list(Box)
 ## List.addAll at index must reject frozen list argument
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def Box = class (var v: int) ()
 def bad = fn io (fr: shared list of Box): int -> (
     def dst = list of mut Box ()
@@ -586,6 +628,7 @@ Type error: expected java.util.Collection(mut Box), got list(Box)
 ## Map.putAll must reject frozen map argument so frozen values cannot be mutated
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def Box = class (var v: int) ()
 def bad = fn io (fr: shared map of (string, Box)): int -> (
     def dst = map of (string, mut Box) ()
@@ -601,6 +644,7 @@ Type error: expected map(string, mut Box), got map(string, Box)
 ## Collection.toArray(array) must reject frozen receiver so frozen elements cannot be copied out
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def Box = class (var v: int) ()
 def bad = fn io (fr: shared list of Box): int -> (
     def arr = (array of mut Box?)(1)
@@ -616,6 +660,7 @@ No applicable overload of java.util.List.toArray for (array of mut Box?)
 ## java.net.URL equals and hashCode are io and rejected in pure functions
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def bad = fn (a: java.net.URL, b: java.net.URL): bool -> (a.equals(b))
 ```
 
@@ -626,6 +671,7 @@ Function bad violates pure guarantee (performs I/O or external mutation): mark f
 ## java.net.URL hashCode is io and rejected in volatile functions
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def bad = fn volatile (a: java.net.URL): int -> (a.hashCode())
 ```
 
@@ -636,6 +682,7 @@ Function bad declared volatile violates hermetic guarantee: mark function as io
 ## java.util.Scanner hasNext is io and rejected in pure functions
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def bad = fn (s: java.util.Scanner): bool -> (s.hasNext())
 ```
 
@@ -646,6 +693,7 @@ Function bad violates pure guarantee (performs I/O or external mutation): mark f
 ## java.util.Scanner next is io and rejected in mut functions
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def bad = fn (s: mut java.util.Scanner): string -> (s.next())
 ```
 
@@ -656,6 +704,7 @@ Function bad violates pure guarantee (performs I/O or external mutation): mark f
 ## java.util.ServiceLoader iterator and findFirst are io and rejected in pure functions
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def bad = fn (sl: java.util.ServiceLoader of any): bool -> (sl.iterator().hasNext())
 ```
 
@@ -666,6 +715,7 @@ Function bad violates pure guarantee (performs I/O or external mutation): mark f
 ## java.util.ServiceLoader findFirst inherits io from ServiceLoader.iterator
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def bad = fn (sl: java.util.ServiceLoader of any): bool -> (sl.findFirst().isPresent())
 ```
 
@@ -676,6 +726,7 @@ Function bad violates pure guarantee (performs I/O or external mutation): mark f
 ## java.nio.file.DirectoryStream iterator is io and rejected in pure functions
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def bad = fn (ds: java.nio.file.DirectoryStream of java.nio.file.Path): bool -> (ds.iterator().hasNext())
 ```
 
@@ -686,6 +737,7 @@ Function bad violates pure guarantee (performs I/O or external mutation): mark f
 ## java.util.WeakHashMap get is volatile mut and rejected in deterministic borrow functions
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def bad = fn (m: java.util.WeakHashMap of (string, int)): int? -> (m.get("a"))
 ```
 
@@ -696,6 +748,7 @@ Function bad violates deterministic guarantee: mark function as volatile (or io)
 ## java.util.IdentityHashMap hashCode and toString are volatile and rejected in deterministic functions
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def bad = fn (m: java.util.IdentityHashMap of (string, int)): int -> (m.hashCode())
 ```
 
@@ -706,6 +759,7 @@ Function bad violates deterministic guarantee: mark function as volatile (or io)
 ## Stale subList size, isEmpty, iterator and reversed size are not nothrow
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def l: mut java.util.List of int = java.util.ArrayList()
 l.add(1)
 def v = l.subList(0, 1)
@@ -723,6 +777,7 @@ Function f declared nothrow violates nothrow guarantee
 ## Iterable iterator over a stale subList is not nothrow
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def f = fn nothrow (x: java.lang.Iterable of int): int -> (def k = x.iterator(); 0)
 ```
 
@@ -733,6 +788,7 @@ Function f declared nothrow violates nothrow guarantee
 ## Closed Scanner hasNext is not nothrow
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def f = fn nothrow (it: java.util.Iterator of string): bool -> (it.hasNext())
 ```
 
@@ -743,6 +799,7 @@ Function f declared nothrow violates nothrow guarantee
 ## Removed IdentityHashMap entry getKey is not nothrow
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def f = fn nothrow (x: java.util.Map.Entry of (string, int)): string -> (x.getKey())
 ```
 
@@ -753,6 +810,7 @@ Function f declared nothrow violates nothrow guarantee
 ## A stale subList view throws through size, iteration and entries in every JVM mode
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip wasm: not portable: java.util.ArrayList
 def l: mut java.util.List of int = java.util.ArrayList()
 l.add(1)
@@ -769,6 +827,7 @@ java.util.ConcurrentModificationException
 ## Abstract InputStream.available must not be inferred nothrow (BIP032 round 14)
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def sneaky = fn nothrow (s: java.io.InputStream): int -> (s.available())
 def bis = java.io.BufferedInputStream(java.io.ByteArrayInputStream((array of byte)(0)))
 bis.close()
@@ -782,6 +841,7 @@ Function sneaky declared nothrow violates nothrow guarantee
 ## Abstract OutputStream.flush must not be inferred pure (BIP032 round 14)
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def flushPure = fn (os: java.io.OutputStream) -> (os.flush())
 flushPure(java.lang.System.out)
 ```
@@ -793,6 +853,7 @@ Function flushPure violates pure guarantee (performs I/O or external mutation): 
 ## String.replace(CharSequence, CharSequence) must not be curated nothrow (BIP032 round 14)
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def CS = class () implements java.lang.CharSequence (
     def length = fn (): int -> (1 // 0)
     def charAt = fn (i: int): char -> ('a')
@@ -814,6 +875,7 @@ Function f declared nothrow violates nothrow guarantee
 ## TreeMap.subMap.isEmpty must not be curated nothrow (BIP032 round 14)
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def BadCmp = class () implements java.util.Comparator of int (
     def compare = fn (a: int, b: int): int -> (if (a == 1 and b == 0) or (a == 0 and b == 1) then (1 // 0) else (a - b))
 )
@@ -835,6 +897,7 @@ Function f declared nothrow violates nothrow guarantee
 ## Access-order LinkedHashMap.get must not mutate frozen map in pure function (BIP032 round 14)
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def observe = fn (fr: shared java.util.LinkedHashMap of (string, int)): int? -> (fr.get("a"))
 def mk = fn (): shared java.util.LinkedHashMap of (string, int) -> (
     def m = java.util.LinkedHashMap of (string, int) (16, 0.75f, true)
@@ -851,6 +914,7 @@ Cannot call mut method get on const shared value
 ## Upcasting IdentityHashMap to Map must not bypass volatile hashCode (BIP032 round 14)
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def pureHash = fn (m: java.util.Map of (string, int)): int -> (m.hashCode())
 def im = java.util.IdentityHashMap of (string, int) ()
 im.put("a", 1)
@@ -864,6 +928,7 @@ Type error: expected map(string, int), got java.util.IdentityHashMap(string, int
 ## Upcasting Scanner to Iterator must not bypass io hasNext (BIP032 round 14)
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def pureHasNext = fn (it: java.util.Iterator of string): bool -> (it.hasNext())
 println(pureHasNext(java.util.Scanner("hi")))
 ```
@@ -875,6 +940,7 @@ Type error: expected java.util.Iterator(string), got java.util.Scanner
 ## String.indexOf 3-arg range overload must not be curated nothrow (BIP032 round 15)
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def f = fn nothrow (): int -> ("abc".indexOf("a", -1, 2))
 println(f())
 ```
@@ -888,6 +954,7 @@ Function f declared nothrow violates nothrow guarantee
 The conversion site knows nothing of the function, so the adapter checks the arguments against what the function itself declares, as the interpreter does at every call (`CompiledFunction.paramChecks`).
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip wasm: not portable: java.util.function.IntUnaryOperator.applyAsInt
 def x: any = fn (a: string): string -> ( a + "!" )
 print(java.util.function.IntUnaryOperator(x).applyAsInt(1))
@@ -900,6 +967,7 @@ Type error: expected string, got int
 ## A functional interface built from an any-typed method checks the method's parameters
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip wasm: not portable: java.util.function.IntUnaryOperator.applyAsInt
 def C = class () ( def m = fn (a: string): string -> ( a + "!" ) )
 def x: any = C().m
@@ -913,6 +981,7 @@ Type error: expected string, got int
 ## A functional interface built from an any-typed class checks its constructor's parameters
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip wasm: not portable: java.*
 def P = record (v: int) ()
 def x: any = P
@@ -927,6 +996,7 @@ Type error: expected int, got string
 ## A functional interface built from an any-typed function accepts what its parameters accept
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip wasm: not portable: java.*
 def k = 3
 def x: any = fn (a: int, b: int = 10): int -> ( a + b + k )
@@ -938,6 +1008,7 @@ assert(java.util.function.IntUnaryOperator(x).applyAsInt(1) == 14 and f.apply(2.
 ## String.getBytes(int, int, byte[], int) requires mut dst and rejects frozen array of byte (BIP032 round 20)
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def fr: shared array of byte = freeze((array of byte).of(byte(0), byte(0), byte(0)))
 def bad = fn (b: shared array of byte): byte -> (
     "ABC".getBytes(0, 3, b, 0)
@@ -953,6 +1024,7 @@ Cannot pass const shared value to mut borrowed parameter
 ## IdentityHashMap lookups on record keys are volatile because -O2 merges equal records (BIP032 round 23)
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def R = record (x: int) ()
 def mk = fn (n: int): R -> (R(n))
 def f = fn (n: int): int -> (
@@ -970,6 +1042,7 @@ Function f violates deterministic guarantee: mark function as volatile (or io)
 ## IdentityHashMap containsKey on string keys is volatile (BIP032 round 23)
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def f = fn (m: java.util.IdentityHashMap of (string, int), n: int): bool -> (m.containsKey("a" + n))
 ```
 

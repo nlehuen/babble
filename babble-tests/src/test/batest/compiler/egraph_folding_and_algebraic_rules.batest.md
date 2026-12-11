@@ -20,6 +20,7 @@ def volLen = fn volatile nothrow (): int -> (def n = java.lang.System.lineSepara
 ```
 
 ```skip
+babblebabble: uses Java classes
 wasm: not portable: java.lang.System.lineSeparator
 ```
 

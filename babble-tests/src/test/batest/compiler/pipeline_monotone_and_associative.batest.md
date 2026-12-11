@@ -645,6 +645,7 @@ fn clampStrict (n:int) -> int {nothrow unique}
 ## Java static associative fold over counted range (R8)
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: unsupported: 'axiom'
 axiom java.lang.Math.max: fn pure nothrow associative commutative (int, int): int
 def javaFold = fn (n: int): int -> (
@@ -694,6 +695,7 @@ fn javaFold (n:int) -> int {nothrow unique}
 ## Java static monotone+injective map+filter fusion and cancellation (R1 + R4b)
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: unsupported: 'axiom'
 ;; skip wasm: not portable: java.lang.Math.exp
 axiom java.lang.Math.exp: fn pure nothrow monotone injective (double): double

@@ -17,6 +17,7 @@ def isExpensive = fn (x: int): bool -> (x * x + 1 > 10)
 Exhibit [Z7.1](../../../../../docs/design/05-reference/bip045_the-optimization-zoo.md#Z7.1) of BIP045.
 
 ```babble
+;; skip babblebabble: uses Java classes
 def Limit = record (k: int) ()
 
 def scaleAll = fn (lim: Limit, a: int, b: int, factor: double): double -> (

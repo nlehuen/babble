@@ -407,6 +407,7 @@ fn run (p:int) -> double {nothrow monotone unique}
 ## Canonical HIR golden: small-function inlining and dead-code elimination (-O0 vs -O1)
 
 ```babble
+;; skip babblebabble: expects front-end warnings
 def caller = fn (x: int): int -> (
     def dead = addMul(x, 1)
     discard(dead)

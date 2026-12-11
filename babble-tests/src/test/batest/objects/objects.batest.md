@@ -19,6 +19,7 @@ assert(counter.read() == 5)
 ## Error: hidden is private
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def o = object (
     private def hidden = 1
 )
@@ -32,7 +33,7 @@ hidden is private
 ## Error: Not a scope: dyn(1)
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def dyn = fn (v: any): any -> ( v )
 dyn(1).x = 2
 ```

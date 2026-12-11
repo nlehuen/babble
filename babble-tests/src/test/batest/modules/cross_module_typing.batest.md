@@ -81,6 +81,7 @@ def dyn = fn (v: any?): any? -> ( v )
 ```
 
 ```skip
+babblebabble: uses Java classes; expects a front-end error; expects front-end warnings
 interpreter-lean: virtual modules
 ```
 

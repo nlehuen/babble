@@ -77,6 +77,7 @@ assert(empty.size() == 0 and empty == tuple())
 ## Product exhaustiveness over bool pairs needs no else branch
 
 ```babble
+;; skip babblebabble: expects front-end warnings
 def xor = fn (p: tuple of (bool, bool)): bool -> (
     match p
     case is tuple(true, true) then (false)
@@ -95,6 +96,7 @@ Warning: Duplicate adjacent match arms: body is identical to previous arm (combi
 ## Non-exhaustive bool pair match reports missing witness
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def bad = fn (p: tuple of (bool, bool)): int -> (
     match p
     case is tuple(true, true) then (1)
@@ -110,6 +112,7 @@ Non-exhaustive match: missing tuple(false, false)
 ## Exhaustive tuple match warns on redundant else branch
 
 ```babble
+;; skip babblebabble: expects front-end warnings
 def f = fn (p: tuple of (bool, bool)): int -> (
     match p
     case is tuple(true, _) then (1)
@@ -127,6 +130,7 @@ Warning: Redundant else: match is already exhaustive
 ## Exact tuple arity mismatch is rejected at compile time
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def f = fn (p: tuple of (int, string)): int -> (
     match p
     case is tuple(def a, def b, def c) then (a)

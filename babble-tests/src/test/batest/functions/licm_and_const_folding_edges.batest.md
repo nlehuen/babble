@@ -58,6 +58,7 @@ assert(M(4).go(3, array of int(2), 1) == 54)
 ## Same-leaf scalar folding on int and long
 
 ```babble
+;; skip babblebabble: expects front-end warnings
 def sameInt = fn (x: int): int -> (
     def a = (x - x) + (x ^ x) + (x & x) + (x | x)
     def c = if x == x and x <= x and x >= x then (1) else (0)
@@ -91,6 +92,7 @@ Warning: Self-comparison using '!=' ('x')
 ## Same-leaf char and bool folding
 
 ```babble
+;; skip babblebabble: expects front-end warnings
 ;; skip interpreter-lean: unsupported: char literal
 def sameCB = fn (c: char, b: bool): int -> (
     def r1 = if c == c and c <= c and c >= c and not (c < c) and not (c > c) and not (c != c) then (1) else (0)

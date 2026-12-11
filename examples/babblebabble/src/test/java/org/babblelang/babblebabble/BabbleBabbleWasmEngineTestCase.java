@@ -34,7 +34,7 @@ import org.junit.jupiter.api.io.TempDir;
  *
  * <p>One Node process runs a batch of cases, each in a fresh instance of one compiled module
  * ({@code babblebabble-batest-driver.mjs}). A guest that crashes the host (V8 can die on unbounded
- * recursion, and Node 22 after many instances) or outlives the timeout ends its batch. A crash is
+ * recursion) or outlives the timeout ends its batch. A crash is
  * retried as the first case of a fresh process, where it fails only if it crashes again; a
  * timeout fails at once. The next batch resumes after a failed case.
  */
@@ -55,8 +55,8 @@ public class BabbleBabbleWasmEngineTestCase {
         BatestOutcomeWriter writer =
                 BatestOutcomeWriter.open(System.getProperty("batest.record"), ENGINE.id());
         Assumptions.assumeTrue(writer != null, "-Dbatest.record=<dir> records this engine");
-        Assumptions.assumeTrue(
-                BabbleBabbleWasmTestCase.nodeMajorVersion() >= 22, "Node.js with Wasm 3.0");
+        // Node 22's V8 crashes on the playground's deeper guest programs: Node 24 is the minimum
+        Assumptions.assumeTrue(BabbleBabbleWasmTestCase.isNodeAvailable(), "Node.js 24 or later");
         Path wasm = tmp.resolve("playground.wasm");
         Babblec.compileWasm(
                 BabbleBabbleWasmTestCase.PLAYGROUND_ENTRY,
@@ -165,8 +165,7 @@ public class BabbleBabbleWasmEngineTestCase {
                     // batch resumes after it
                     node.destroyForcibly();
                     if (line != null && next > from) {
-                        // V8 can crash after many instances in one process: retry this case first
-                        // in a fresh one, where a crash is the case's own
+                        // Retry this case first in a fresh process, where a crash is the case's own
                         return next;
                     }
                     String why =

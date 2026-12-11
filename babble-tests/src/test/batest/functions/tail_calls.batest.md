@@ -65,6 +65,7 @@ reached 0
 ## Mutual recursion is not optimized (D1).
 
 ```babble
+;; skip babblebabble: expects a front-end error
 ;; skip verifier-lean: Babble Core overflows its stack
 def isEven = fn (n: int): bool -> (if n == 0 then (true) else (isOdd(n - 1)))
 def isOdd = fn (n: int): bool -> (if n == 0 then (false) else (isEven(n - 1)))
@@ -78,7 +79,7 @@ Stack overflow
 ## Error: Recursion without a base case: f. If this is intended, wrap the expr...
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def f = fn (n: int): int -> (if n > 0 then (recurse(n + 1)) else (f(1)))
 ```
 
@@ -96,7 +97,7 @@ def g = fn (n: int): int -> (forever (recurse(n + 1)))
 ## continue does not leave the loop, and break only leaves the inner one.
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 var x = 0
 while true then (
     x += 1
@@ -126,7 +127,7 @@ assert(v == 6)
 ## forever requires a parenthesized block (BIP048-D10).
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def g = fn (n: int): int -> (forever recurse(n + 1))
 ```
 
@@ -212,7 +213,7 @@ assert(f(deep) == 7)
 ## Early return that also self-recurses still lacks a base case
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def f = fn (n: int): int -> (
     if n == 0 then ( return recurse(1) )
     recurse(n + 1)
@@ -246,7 +247,7 @@ assert(not same(a, null) and not same(b, null))
 ## Nested function, class, object, and interface returns do not count as base cases
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def f = fn (n: int): int -> (
     def h = fn (): int -> ( return 1 )
     def C = class () ( def m = fn (): int -> ( return 1 ) )
@@ -282,7 +283,7 @@ assert(f() == 9)
 ## while true with break only inside an inner for loop or return inside nested fn has no exit
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def f = fn () -> (
     while true then (
         def h = fn (): int -> ( return 1 )
@@ -298,7 +299,7 @@ Loop without an exit: while true. If this is intended, wrap the expression with 
 ## forever around multi-expression block does not acknowledge inner while true
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 var i = 0
 forever ( i += 1; while true then ( i += 1 ) )
 ```

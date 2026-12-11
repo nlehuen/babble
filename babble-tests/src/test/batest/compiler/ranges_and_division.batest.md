@@ -189,6 +189,7 @@ fn checkRange (x:int) -> bool {nothrow unique}
 ## Dead pure range and terminating counted loop elimination
 
 ```babble
+;; skip babblebabble: expects front-end warnings
 ;; skip verifier-lean: outside the fragment: ranges as values
 def dropPure = fn (n: int): int -> (
     def unused = 0..<n
@@ -301,6 +302,7 @@ fn checkEmpty (x:long) -> bool {nothrow unique}
 ## Long floored division folding and same-leaf if collapse
 
 ```babble
+;; skip babblebabble: expects front-end warnings
 def longOps = fn (flag: bool, x: int): long -> (
     def c = (-7L // 3L) + (-7L mod 3L) + (10L // 3L) + (10L mod 3L)
     def same1 = if flag then (x) else (x)
@@ -342,6 +344,7 @@ fn longOps (flag:bool, x:int) -> long {nothrow unique}
 ## Impure zero-divisor preserves side effect before throwing
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip verifier-lean: outside the fragment: typed catch
 ;; skip wasm: not portable: java.lang.ArithmeticException
 var ticks = 0

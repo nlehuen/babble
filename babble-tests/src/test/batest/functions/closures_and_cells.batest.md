@@ -46,6 +46,7 @@ assert(outer(7)() == 107)
 ## Widening a captured int variable to double uses DoubleCell instead of IntCell
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: stuck: No such name: classof
 def widenCapture = fn io () -> (
     var v = 1

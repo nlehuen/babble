@@ -29,6 +29,7 @@ Member used before definition: later
 ## Writing a def member
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def C = class (def x: int) ()
 def c = C(1)
 c.x = 2
@@ -56,6 +57,7 @@ assert(C(21).x == 42)
 ## Assigning a method
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def C = class () ( def m = fn (): int -> ( 1 ) )
 def c = C()
 c.m = c.m
@@ -68,6 +70,7 @@ Cannot assign method: m
 ## Writing a missing member
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def C = class () ()
 def c = C()
 c.zz = 1
@@ -133,6 +136,7 @@ assert(a.v + b.v == 11 and C.count() == 2)
 ## Writing a static def member
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def C = class () () static ( def k = 1 )
 C.k = 2
 ```
@@ -214,6 +218,7 @@ V(x: 5)
 ## A missing operator method
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def E = class () ()
 print(E() + 1)
 ```

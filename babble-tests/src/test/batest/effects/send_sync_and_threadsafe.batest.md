@@ -29,7 +29,7 @@ assert(acceptSend(xs) == 1)
 ## Mutable list rejected where Sync is required
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def acceptSync = fn of (T: Sync) (v: T): int -> (1)
 def xs = list(1, 2, 3)
 acceptSync(xs)
@@ -56,7 +56,7 @@ assert(s.area() == 9.0)
 ## Mutable field violates interface extends Sync
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def Shared = interface extends Sync (
     def get: fn (): int
 )
@@ -73,7 +73,7 @@ Bad does not satisfy Sync: member 'n' is not Sync
 ## Mutable list field violates interface extends Sync
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def Shared = interface extends Sync (
     def count: fn (): int
 )
@@ -99,7 +99,7 @@ assert(useBoth(A(7)) == 7)
 ## Runtime is Send rejected at compile time
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def x: any = 1
 x is Send
 ```
@@ -111,7 +111,7 @@ Cannot test erased parallelism marker with 'is': Send
 ## Runtime is Sync rejected at compile time
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def x: any = 1
 x is Sync
 ```
@@ -123,7 +123,7 @@ Cannot test erased parallelism marker with 'is': Sync
 ## Runtime as Send cast rejected at compile time
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def x: any = 1
 x as Send
 ```
@@ -135,7 +135,7 @@ Cannot cast to erased parallelism marker: Send
 ## Runtime as Sync cast rejected at compile time
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def x: any = 1
 x as Sync
 ```
@@ -212,7 +212,7 @@ assert(res == 32)
 ## Non-threadsafe io function rejected where threadsafe required
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 var globalCount = 0
 def bump = fn io (x: int): int -> (
     globalCount += x
@@ -294,7 +294,7 @@ assert(okSend(map(entry("a", 1))) == 1)
 ## Generic MutBox is not Sync and tuple with mutable list is not Sync
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def MutBox of T = class (var item: T) ()
 def acceptSync = fn of (T: Sync) (v: T): int -> (1)
 acceptSync(MutBox(1))
@@ -307,7 +307,7 @@ Type error: type argument MutBox(int) does not satisfy bound Sync
 ## Mutable array rejected where Sync is required
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def acceptSync = fn of (T: Sync) (v: T): int -> (1)
 def arr = array of int (2)
 acceptSync(arr)
@@ -320,7 +320,7 @@ Type error: type argument array of int does not satisfy bound Sync
 ## Tuple containing mutable list rejected where Sync is required
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def acceptSync = fn of (T: Sync) (v: T): int -> (1)
 def t = tuple(1, list(2, 3))
 acceptSync(t)
@@ -333,7 +333,7 @@ Type error: type argument tuple of (int, list(int)) does not satisfy bound Sync
 ## Nullable mutable list rejected where Sync is required
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def acceptSync = fn of (T: Sync) (v: T): int -> (1)
 def xs: (mut list of int)? = list(1)
 acceptSync(xs)
@@ -346,7 +346,7 @@ Type error: type argument list(int)? does not satisfy bound Sync
 ## Union containing mutable list rejected where Sync is required
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def acceptSync = fn of (T: Sync) (v: T): int -> (1)
 def u: int | mut list of int = list(1)
 acceptSync(u)
@@ -359,7 +359,7 @@ Type error: type argument int | list(int) does not satisfy bound Sync
 ## Threadsafe closure cannot capture mutable var
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 var counter = 0
 counter += 1
 def f = fn threadsafe (): int -> (counter)
@@ -373,7 +373,7 @@ Function f declared threadsafe violates threadsafe guarantee
 ## Threadsafe closure cannot capture non-threadsafe callable
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def xs = list(1)
 def dirty = fn io (): int -> (xs.add(2); xs.size())
 def f = fn io threadsafe (): int -> (dirty())
@@ -387,7 +387,7 @@ Function f declared threadsafe violates threadsafe guarantee
 ## Threadsafe closure cannot capture non-threadsafe overload
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def xs = list(1)
 def ov = overload (
     fn (x: int): int -> (x),
@@ -404,7 +404,7 @@ Function f declared threadsafe violates threadsafe guarantee
 ## Parallel branch cannot capture non-threadsafe overload
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def xs = list(1)
 def ov = overload (
     fn (x: int): int -> (x),
@@ -420,7 +420,7 @@ Parallel branch must be threadsafe: captures non-threadsafe callable 'ov'
 ## Parallel branch cannot capture mutable var
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 var n = 1
 n += 1
 parallel (def a = n; def b = 2) then (a + b)
@@ -433,7 +433,7 @@ Parallel branch must be threadsafe: captures mutable variable 'n'
 ## Threadsafe function cannot invoke non-threadsafe io callback parameter
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def run = fn io threadsafe (cb: fn io (): int): int -> (cb())
 run(fn io (): int -> (1))
 ```
@@ -445,7 +445,7 @@ Function run declared threadsafe violates threadsafe guarantee
 ## Parallel branch cannot call non-threadsafe io callback parameter
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def run = fn io (cb: fn io (): int): int -> (
     parallel (def a = cb(); def b = 1) then (a + b)
 )

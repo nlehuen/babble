@@ -173,6 +173,7 @@ fn checkIf (p:int) -> bool {nothrow unique}
 ## Whitelisted foldable String and Math calls, plus non-folding Math.floorDiv
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: unsupported: member trim of string
 ;; skip compiler-wasm-o0: not portable: java.lang.Math.toDegrees
 ;; skip compiler-wasm-o1, compiler-wasm-o2: not portable: java.lang.Math.floorDiv
@@ -206,6 +207,7 @@ fn f () -> bool {pure unique}
 ## Whitelisted foldable Math.abs/min/max across int, long, float, and double
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: unsupported: float literal
 def f = fn (): bool -> (
     java.lang.Math.abs(-7) == 7 and java.lang.Math.abs(-9L) == 9L and

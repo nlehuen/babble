@@ -23,6 +23,7 @@ def DynOptB = type (fn (b: int = ..., z: int = ...): int) | (fn (z: int = ..., b
 ```
 
 ```skip
+babblebabble: uses Java classes; expects a front-end error
 interpreter-lean: expects a front-end error; unsupported: non-null assertion '!'
 ```
 

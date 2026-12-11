@@ -117,13 +117,17 @@ final class BatestSkipBlesser {
                 }
                 reasons.merge(reason, 1, Integer::sum);
             }
-            if (reasons != null && desired.size() > 1) {
-                fileLevel.put(
-                        engine,
-                        reasons.entrySet().stream()
-                                .sorted(Map.Entry.<String, Integer>comparingByValue().reversed())
-                                .map(Map.Entry::getKey)
-                                .collect(java.util.stream.Collectors.joining("; ")));
+            if (reasons == null || desired.size() <= 1) {
+                continue;
+            }
+            String joined =
+                    reasons.entrySet().stream()
+                            .sorted(Map.Entry.<String, Integer>comparingByValue().reversed())
+                            .map(Map.Entry::getKey)
+                            .collect(java.util.stream.Collectors.joining("; "));
+            // A file-level reason too long to keep whole stays on its cases, where each is whole
+            if (joined.length() <= MAX_REASON) {
+                fileLevel.put(engine, joined);
                 desired.forEach(w -> w.remove(engine));
             }
         }
