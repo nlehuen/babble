@@ -13,14 +13,17 @@ import org.junit.jupiter.api.Test;
 
 /**
  * Specs cover the implementation through Babble source ({@code BIP041-D19}): the Babble code of a
- * {@code .batest.md} file (cases, preambles and virtual modules, not expected-output blocks or
- * prose) may not reach Babble's own Java classes through Java interop, except the {@code
- * org.babblelang.tests} fixtures. Otherwise a spec could earn coverage-gate credit by calling an
- * internal method directly, pinning a Java API instead of language behaviour.
+ * {@code .batest.md} file (cases, preambles and virtual modules, not expected-output blocks, prose
+ * or skip declarations) may not reach Babble's own Java classes through Java interop, except the
+ * {@code org.babblelang.tests} fixtures. Otherwise a spec could earn coverage-gate credit by
+ * calling an internal method directly, pinning a Java API instead of language behaviour.
  */
 public class BatestInteropPolicyTestCase {
 
     private static final Pattern INTERNAL = Pattern.compile("org\\.babblelang\\.(?!tests\\b)\\w");
+
+    /** A skip declaration ({@code BIP067-D2}): metadata whose reason may name a Java class. */
+    private static final Pattern SKIP_DECLARATION = Pattern.compile("^;;\\s*skip\\s");
 
     @Test
     public void specsDoNotReachBabbleInternalsThroughInterop() throws IOException {
@@ -45,6 +48,7 @@ public class BatestInteropPolicyTestCase {
                         "# References org.babblelang.opt.HirPurity in prose",
                         "",
                         "```babble",
+                        ";; skip wasm: not portable: org.babblelang.runtime.jvm.Tuple.size",
                         "def d = import(\"org.babblelang.tests\").JavaClassDemo",
                         "def x = org.babblelang.runtime.jvm.Values",
                         "```",
@@ -53,7 +57,7 @@ public class BatestInteropPolicyTestCase {
                         "org.babblelang.runtime.jvm.BabbleException: boom",
                         "```");
         Assertions.assertEquals(
-                List.of("t.batest.md:5: def x = org.babblelang.runtime.jvm.Values"),
+                List.of("t.batest.md:6: def x = org.babblelang.runtime.jvm.Values"),
                 violations(Path.of("t.batest.md"), lines));
     }
 
@@ -71,7 +75,10 @@ public class BatestInteropPolicyTestCase {
                 inBlock = !inBlock;
                 continue;
             }
-            if (inBlock && babble && INTERNAL.matcher(line).find()) {
+            if (inBlock
+                    && babble
+                    && INTERNAL.matcher(line).find()
+                    && !SKIP_DECLARATION.matcher(line).find()) {
                 found.add(file + ":" + (i + 1) + ": " + line.strip());
             }
         }

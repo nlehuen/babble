@@ -1,5 +1,6 @@
 package org.babblelang.analysis;
 
+import java.util.ArrayList;
 import java.util.List;
 import org.babblelang.analysis.model.Type;
 
@@ -40,6 +41,27 @@ sealed interface Coercion {
             }
         }
         return IDENTITY;
+    }
+
+    /**
+     * The type of a value of type {@code from} once {@code coercion} converts it: what an
+     * assignment stores, and so what it evaluates to. A widened numeric member becomes its target,
+     * so {@code (d = 3)} with {@code d: double} is a {@code double}, never the {@code int} it was
+     * written as.
+     */
+    static Type resultType(Type from, Coercion coercion) {
+        return switch (coercion) {
+            case Widen w -> w.to();
+            case PerMember p -> {
+                List<Type> members = new ArrayList<>(p.members().size());
+                for (int i = 0; i < p.members().size(); i++) {
+                    members.add(resultType(p.members().get(i), p.coercions().get(i)));
+                }
+                yield Type.union(members);
+            }
+            case Identity i -> from;
+            case ToSam s -> from;
+        };
     }
 
     /**
