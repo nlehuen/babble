@@ -32,8 +32,8 @@ import org.babblelang.diagnostics.DiagnosticCode;
  *       SelfEquals}, {@code SelfAssignment}): identical pure non-constant operands on {@code ==},
  *       {@code !=}, {@code <>}, {@code <}, {@code <=}, {@code >}, {@code >=}, {@code -}, {@code /},
  *       {@code //}, {@code mod}, {@code &}, {@code |}, {@code ^}, {@code and}, {@code or} (with
- *       IEEE-754 {@code float}/{@code double} {@code x - x} and {@code (x - x) / (x - x)}
- *       exemptions per {@code BIP066-D5}), plus {@code x = x} / {@code this.f = this.f}.
+ *       IEEE-754 {@code float}/{@code double} {@code x - x} and {@code x / x} exemptions per {@code
+ *       BIP066-D5}), plus {@code x = x} / {@code this.f = this.f}.
  *   <li>{@code W0014} ({@code DuplicateBranches}): identical {@code if}/{@code else} branches or
  *       adjacent unguarded binding-free {@code match} arms with identical bodies.
  *   <li>{@code W0015} ({@code UnreachableCode}, {@code Finally} abrupt throw, {@code EmptyCatch}):
@@ -553,15 +553,10 @@ public final class TypedBugPatternAnalyzer {
             case "+", "*", "<<", ">>", ">>>" -> {
                 return;
             }
-            case "-" -> {
-                // BIP066-D5: exempt IEEE-754 float/double x - x (propagates NaN from +/-Infinity).
+            case "-", "/" -> {
+                // BIP066-D5: exempt IEEE-754 float/double x - x and x / x, which are NaN rather
+                // than 0 or 1 when x is infinite or NaN (and x / x when x is 0).
                 if (isFloatingPointType(operandType)) {
-                    return;
-                }
-            }
-            case "/" -> {
-                // BIP066-D5: exempt fdlibm's (x - x) / (x - x) NaN idiom on float/double.
-                if (isFloatingPointSelfSubtraction(bin.left())) {
                     return;
                 }
             }
@@ -621,17 +616,6 @@ public final class TypedBugPatternAnalyzer {
         }
         return type instanceof Type.JavaInstance ji
                 && (ji.type() == Float.class || ji.type() == Double.class);
-    }
-
-    private static boolean isFloatingPointSelfSubtraction(TypedExpr expr) {
-        TypedExpr cur = unwrapSingleExprBlocks(expr);
-        while (cur instanceof TypedExpr.Widen w) {
-            cur = unwrapSingleExprBlocks(w.expr());
-        }
-        return cur instanceof TypedExpr.BinaryOp bin
-                && "-".equals(bin.op())
-                && isFloatingPointType(rawType(bin.left()))
-                && areEquivalentPureExprs(bin.left(), bin.right());
     }
 
     private static boolean mayHoldFloatingPointNaN(Type type) {

@@ -237,7 +237,7 @@ check(true, false, true)
 
 ## W0013: Self-comparison, identical binary operands, or self-assignment
 
-A binary operator (`==`, `!=`, `<`, `<=`, `>`, `>=`, `-`, `/`, `//`, `mod`, `&`, `|`, `^`, `and`, `or`) is applied to two structurally identical pure expressions (usually a copy-paste typo for a second variable), or a variable/field is assigned to itself (`x = x`, `this.f = this.f`). On `float`/`double`, `x - x` and `(x - x) / (x - x)` are exempted for IEEE-754 `NaN` propagation, while `x != x` / `x == x` should be written `std/math.isNaN(x)`.
+A binary operator (`==`, `!=`, `<`, `<=`, `>`, `>=`, `-`, `/`, `//`, `mod`, `&`, `|`, `^`, `and`, `or`) is applied to two structurally identical pure expressions (usually a copy-paste typo for a second variable), or a variable/field is assigned to itself (`x = x`, `this.f = this.f`). On `float`/`double`, `x - x` and `x / x` are exempted because they are IEEE-754 `NaN` when `x` is infinite or `NaN` (and `x / x` when `x` is `0`), while `x != x` / `x == x` should be written `std/math.isNaN(x)`.
 
 ### Warning example
 
