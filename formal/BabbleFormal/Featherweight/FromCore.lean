@@ -44,11 +44,17 @@
   of the interface that provides `m` to a view of `this`. A function or a variable of unknown
   kind never receives an instance of a class with interfaces, which it might expect as a view.
 
-  When a member's receiver is not statically known, when a class is an enum, or when a class is
-  used as a value, the whole program is translated again with the dispatchers below, untyped. A
-  definition that has no effect and that the static translation cannot type (an interface or a
-  class whose members have no types, or one outside the fragment) is dead until it is used: it
-  translates to nothing.
+  Enums are typed the same way (`trEnumS`). A constant of the `k`-th enum is an instance of class
+  `2k+1` holding its name, ordinal, value and methods, and the enum is an object of class `2k+2`
+  holding its statics and then each constant, aliases included. Its methods are makers applied
+  to each constant. Its values must be literals, so that the translation finds duplicates
+  itself, and a `fromValue` or `valueOf` compared with a constant compares ordinals (`trLookup`).
+
+  When a member's receiver is not statically known, when an enum's values are computed at run
+  time, or when a class is used as a value, the whole program is translated again with the
+  dispatchers below, untyped. A definition that has no effect and that the static translation
+  cannot type (an interface or a class whose members have no types, or one outside the fragment)
+  is dead until it is used: it translates to nothing.
 
   Classes, records, singleton objects, interfaces and enums are objects of the heap (see
   *Objects* below): each instance carries the dispatchers that read and write its members, with
@@ -249,6 +255,10 @@ structure ObjS where
   defaults : List String := []
   /-- A class's inherited default methods, with the interface that provides each. -/
   inherited : List (String × Nat) := []
+  /-- An enum's constants by name, aliases included, with their ordinals. -/
+  byName : List (String × Nat) := []
+  /-- A valued enum's values, a literal for each constant in ordinal order. -/
+  values : List Core.Value := []
   deriving Inhabited
 
 structure TState where
@@ -907,6 +917,8 @@ def staticShow : Nat → Nat → FE → TM FE
       let (meth, km) ← staticGet k x "toString" false
       let .fn [] r := km | dyn "a toString with parameters"
       return ← shown (.app meth nullE) r
+    -- An enum's constant prints its name.
+    if m.kind == .enum then return .get x (sVal 0)
     if m.kind != .record || m.name.isEmpty then dyn "printing an instance"
     let mut parts : List FE := []
     for (mi, i) in m.layout.zipIdx do
@@ -944,6 +956,93 @@ def staticEq (ka kb : Nat) (x y : FE) : TM FE := do
     let db : FE := .get y (sDef i)
     same := .ite (.ite da (.ite db cmp (.bool false)) (notE db)) same (.bool false)
   pure same
+
+/-- The interfaces a class or an enum implements, by class index, and the default methods its
+instances inherit from them, with the interface that provides each and its kind: the members
+named `own` hide them. -/
+def inheritedOf (outer : Scope) (parentNames own : List String) :
+    TM (List Nat × List (String × Nat) × Array Kind) := do
+  let mut parents : List Nat := []
+  for p in parentNames do
+    match outer.lookup p with
+    | some (.iface j) => parents := parents ++ [j]
+    | _ => dyn "a class implementing an unknown interface"
+  let mut inherited : List (String × Nat) := []
+  for p in parents do
+    let more ← collectDefaultsS 50 p
+    inherited := inherited ++ more.filter fun (nm, _) => !inherited.any (·.1 == nm)
+  inherited := inherited.filter fun (nm, _) => !own.contains nm
+  let mut kinds : Array Kind := #[]
+  for (nm, t) in inherited do
+    kinds := kinds.push (((← objS t).members.lookup nm).getD .unknown)
+  pure (parents, inherited, kinds)
+
+/-- Fill the slots of the default methods an instance `o` of the `k`-th class inherits, which
+follow its `base` own slots: each is its interface's maker applied to a view of the instance. -/
+def inheritedInit (scope : Scope) (k : Nat) (o : String) (base : Nat)
+    (inherited : List (String × Nat)) : TM FE := do
+  let mut steps : List FE := []
+  for ((nm, t), j) in inherited.zipIdx do
+    let some pm := (← get).classes[t]? | dyn "unknown class"
+    if scope.lookup pm.name != some (.iface t) then dyn "an interface out of scope"
+    let some idx := (← objS t).defaults.idxOf? nm | dyn "an inherited default"
+    let view ← viewOf 20 (.inst k) t (.var o)
+    let mf ← makerField t idx
+    steps := steps ++ [seqE
+      (.set (.var o) (sVal (base + j)) (.app (.get (.deref (.var pm.name)) mf) view))
+      (.set (.var o) (sDef (base + j)) (.bool true))]
+  pure (steps.foldr seqE nullE)
+
+/-- The value of a literal, or of a negated numeric literal, if it is one Babble Core evaluates
+without error. -/
+def litValue? : CE → Option Core.Value
+  | .lit .null => some .null
+  | .lit (.bool b) => some (.bool b)
+  | .lit (.int i) => if Core.InRange .i32 i then some (.int i) else none
+  | .lit (.long i) => if Core.InRange .i64 i then some (.long i) else none
+  | .lit (.double f) => some (.double f)
+  | .lit (.str s) => some (.str s)
+  | .unary .neg (.lit (.int i)) => if Core.InRange .i32 (-i) then some (.int (-i)) else none
+  | .unary .neg (.lit (.long i)) => if Core.InRange .i64 (-i) then some (.long (-i)) else none
+  | .unary .neg (.lit (.double f)) => some (.double (-f))
+  | _ => none
+
+/-- `structEqV` on literal values: integers by value whatever their width, other numbers as
+`Double.equals` compares them, other values by equality. -/
+def litEq : Core.Value → Core.Value → Bool
+  | .int x, .int y | .int x, .long y | .long x, .int y | .long x, .long y => x == y
+  | .double x, .double y => x.toBits == y.toBits || (x.isNaN && y.isNaN)
+  | .double x, .int y | .double x, .long y => x.toBits == (Float.ofInt y).toBits
+  | .int x, .double y | .long x, .double y => (Float.ofInt x).toBits == y.toBits
+  | .bool x, .bool y => x == y
+  | .str x, .str y => x == y
+  | .null, .null => true
+  | _, _ => false
+
+/-- The kind and the term of a literal value. -/
+def litTerm : Core.Value → Option (FE × Kind)
+  | .null => some (nullE, .null)
+  | .bool b => some (.bool b, .bool)
+  | .int i => some (.int i, .int)
+  | .long i => some (.lit (.long i), .long)
+  | .double f => some (.lit (.double f), .double)
+  | .str s => some (.lit (.str s), .string)
+  | _ => none
+
+/-- Whether `x`, of kind `kx`, equals literal value `v` as `structEqV` decides. -/
+def litMatch (v : Core.Value) (x : FE) (kx : Kind) : TM FE := do
+  let some (lv, kv) := litTerm v | dyn "an enum value that is not a literal"
+  let integral (k : Kind) := k == .int || k == .long
+  let numeric (k : Kind) := integral k || k == .double
+  match kx with
+  | .null => pure (.bool (kv == .null))
+  | .int | .long | .double | .string | .bool =>
+    if kv == .null then pure (.bool false)
+    else if integral kx && integral kv then pure (.bin .eq x lv)
+    else if numeric kx && numeric kv then pure (totalEq x lv)
+    else if kx == kv then pure (.bin .eq x lv)
+    else pure (.bool false)
+  | _ => dyn "an enum's fromValue of a value of unknown kind"
 
 /-- `a op b` on translated operands, evaluated left to right: Featherweight's operators are Babble
 Core's on scalars, and instances call their operator methods. -/
@@ -1004,6 +1103,13 @@ def binop (op : Core.BinOp) (a : FE × Kind) (b : FE × Kind) : TM (FE × Kind) 
         return (.letE x a.1 (.letE y b.1 (neg (apps (.get (.var x) fEq) [.var x, .var y]))),
           .bool)
   | .lt | .le | .gt | .ge =>
+    if let (.inst ka, .inst kb) := (a.2, b.2) then
+      -- Constants of the same enum are ordered by ordinal (`BIP056-D6`).
+      if ka == kb && ((← get).classes[ka]?.map (·.kind == .enum)).getD false then
+        let x ← fresh "a"
+        let y ← fresh "b"
+        return (.letE x a.1 (.letE y b.1
+          (.bin op (.get (.var x) (sVal 1)) (.get (.var y) (sVal 1)))), .bool)
     if (← get).staticObj && isObj then dyn "ordering of instances"
     if a.2 == .obj then
       -- `compareTo`: enum constants compare by ordinal, Babble Core's slot 1 (`BIP056-D6`).
@@ -1077,6 +1183,7 @@ def tr : Nat → Scope → Bool → CE → TM (FE × Kind)
           if (← get).staticObj then
             if c.kind == .object then pure ((name, Kind.inst k) :: sc) else
             if c.kind == .iface then pure ((name, Kind.iface k) :: sc) else
+            if c.kind == .enum then pure ((name, Kind.klass k []) :: sc) else
             let ps := c.params.map fun p => kindOfTy sc p.ty
             pure ((name, if c.statics.isEmpty then Kind.ctor k ps else Kind.klass k ps) :: sc)
           else pure ((name, Kind.cls k) :: sc)
@@ -1121,6 +1228,35 @@ def tr : Nat → Scope → Bool → CE → TM (FE × Kind)
       | .bitNot => pure (.bin .bitXor a' (.int (-1)), k')
       | .not => pure (notE (← truth k a'), .bool)
     | .binary op a b => do
+      if (op == .eq || op == .ne) && (← get).staticObj then
+        let la ← trLookup n sc a
+        let x ← if la.isSome then pure (nullE, Kind.unknown) else tr n sc false a
+        let lb ← trLookup n sc b
+        let y ← if lb.isSome then pure (nullE, Kind.unknown) else tr n sc false b
+        if la.isSome || lb.isSome then
+          let neg (e : FE) : FE := if op == .ne then notE e else e
+          let u ← fresh "a"
+          let w ← fresh "b"
+          let none1 : FE := .bin .eq (.var u) (.int (-1))
+          let none2 : FE := .bin .eq (.var w) (.int (-1))
+          -- The ordinal a lookup found, or `-1`, against the other side.
+          let other (k : Nat) (e : FE × Kind) (o : FE) : TM FE := match e.2 with
+            | .inst k' => pure (if k == k' then .bin .eq o (.get (.var w) (sVal 1))
+                else .bool false)
+            | .null => pure (.bin .eq o (.int (-1)))
+            | _ => dyn "a lookup against a value of unknown kind"
+          let body ← match la, lb with
+            | some (sa, ka), some (sb, kb) => pure (.letE u sa (.letE w sb
+                (if ka == kb then .bin .eq (.var u) (.var w)
+                  else .ite none1 none2 (.bool false))))
+            | some (sa, ka), none => do
+              pure (.letE u sa (.letE w y.1 (← other ka y (.var u))))
+            | none, some (sb, kb) => do
+              -- `w` holds the instance, `u` the ordinal, whatever side each came from.
+              pure (.letE w x.1 (.letE u sb (← other kb x (.var u))))
+            | none, none => pure nullE
+          return (neg body, .bool)
+        return ← binop op x y
       let x ← tr n sc false a
       let y ← tr n sc false b
       binop op x y
@@ -1264,8 +1400,27 @@ def tr : Nat → Scope → Bool → CE → TM (FE × Kind)
       let (o', ko) ← tr n sc false o
       if (← get).staticObj then
         match ko with
-        | .inst kc => return ← staticGet kc o' name o.isThis
-        | .klass kc _ | .iface kc => return ← staticGet kc o' name o.isThis true
+        | .inst kc =>
+          let some m := (← get).classes[kc]? | dyn "unknown class"
+          if m.kind == .enum && (← slotOf kc name).isNone then
+            -- An enum constant's `toString` and `compareTo`, unless it defines them.
+            let r ← fresh "r"
+            if name == "toString" then
+              return (.letE r o' (lamU (← staticShow 50 kc (.var r))), .fn [] .string)
+            if name == "compareTo" then
+              let t ← fresh "t"
+              return (.letE r o' (.lam t (Kind.inst kc).annot
+                (.bin .sub (.get (.var r) (sVal 1)) (.get (.var t) (sVal 1)))),
+                .fn [.inst kc] .int)
+          return ← staticGet kc o' name o.isThis
+        | .klass kc _ =>
+          let some m := (← get).classes[kc]? | dyn "unknown class"
+          if m.kind == .enum && (name == "values" || name == "valueOf" ||
+              (name == "fromValue" && m.layout.length > 2 && m.layout[2]?.map (·.name) ==
+                some "value")) then
+            dyn "an enum's values, valueOf or fromValue outside a comparison"
+          return ← staticGet kc o' name o.isThis true
+        | .iface kc => return ← staticGet kc o' name o.isThis true
         | .view i =>
           -- A view's getter reads the member from the instance it views.
           match (← objS i).members.zipIdx.find? (·.1.1 == name) with
@@ -1776,6 +1931,194 @@ def trIfaceS : Nat → Scope → Core.ClassDef → TM (FE × Kind)
     let body : FE := setMakers.foldr seqE body
     pure (.letE cv newI (if self then .letE c.name (.ref (.var cv)) body else body), .iface i)
 
+/-- `E.fromValue(v)` or `E.valueOf(s)` on an enum `E` laid out statically, as the ordinal of the
+constant it finds, or `-1` for none, with the enum's index. Babble Core's `fromValue` finds the
+constant whose value `structEqV` equals `v`, and `valueOf` the constant of that name. `none` for
+any other expression. -/
+def trLookup : Nat → Scope → CE → TM (Option (FE × Nat))
+  | 0, _, _ => throw "too deep"
+  | n + 1, sc, e => do
+    let .call (.member (.var r) nm false) [⟨none, arg⟩] _ := e | return none
+    let some (.klass k _) := sc.lookup r | return none
+    let some m := (← get).classes[k]? | return none
+    if m.kind != .enum then return none
+    let info ← objS k
+    let (a', ka) ← tr n sc false arg
+    let x ← fresh "v"
+    let mut acc : FE := .int (-1)
+    if nm == "fromValue" && !info.values.isEmpty then
+      for (v, j) in info.values.zipIdx.reverse do
+        acc := .ite (← litMatch v (.var x) ka) (.int j) acc
+    else if nm == "valueOf" then
+      if ka != .string then dyn "an enum's valueOf of a value that is not a string"
+      for (nm', j) in info.byName.reverse do
+        acc := .ite (.bin .eq (.var x) (.lit (.str nm'))) (.int j) acc
+    else return none
+    let rv ← fresh "r"
+    pure (some (.letE rv (.deref (.var r)) (.letE x a' acc), k))
+
+/-- An enum, laid out statically (see *Statically laid-out objects*). Its constants are
+instances of class `2k+1` whose slots hold its name, ordinal, value, methods and inherited
+default methods, all defined from the start; its methods are translated once, as makers that
+bind `this` to a constant, as Babble Core binds the methods it evaluates once. The enum is an
+object of class `2k+2` holding its statics and then a slot of each constant's name, aliases
+included, so `E.NAME` reads a static slot. Babble Core defines the constants in order, then the
+statics, which see the constants by name. A valued enum's values must be literals: a duplicate
+value throws where Babble Core throws, and `fromValue` compares them (`trLookup`). -/
+def trEnumS : Nat → Scope → Core.ClassDef → TM (FE × Kind)
+  | 0, _, _ => throw "too deep"
+  | n + 1, sc, c => do
+    let outer := sc.filter fun (x, _) =>
+      x != "%ret" && x != "%bk" && x != "%lrd" && x != "%rvbox"
+    let k := (← get).classes.size
+    let layout := c.layout
+    let (parents, inherited, inhKinds) ← inheritedOf outer c.parents (layout.map (·.name))
+    let consts := c.members.filter (!·.isMethod)
+    let methods := c.members.filter (·.isMethod)
+    -- A constant naming an earlier one is an alias of it; the others are new, in ordinal order.
+    let mut byName : List (String × Nat) := []
+    let mut values : List Core.Value := []
+    let mut count := 0
+    let mut dup : Option String := none
+    for m in consts do
+      let target := match m.value with
+        | some (.var t) => byName.lookup t
+        | _ => none
+      match target with
+      | some j => byName := byName ++ [(m.name, j)]
+      | none =>
+        if c.valued then
+          let some e := m.value | dyn "an enum constant without a value"
+          let some v := litValue? e | dyn "an enum value that is not a literal"
+          if dup.isNone && values.any (litEq · v) then
+            dup := some s!"Duplicate enum value: {v.format}"
+          values := values ++ [v]
+        byName := byName ++ [(m.name, count)]
+        count := count + 1
+    let methodK (m : Core.Member) : Kind := match m.ty, m.value with
+      | some _, _ => kindOfTy outer m.ty
+      | none, some (.fn f) =>
+        if f.ret.isSome && !f.generic then
+          .fn (f.params.map fun p => kindOfTy outer p.ty) (kindOfTy outer f.ret)
+        else .unknown
+      | _, _ => .unknown
+    let vk : Kind := match (values.filterMap litTerm).map (·.2) with
+      | [] => .unknown
+      | k0 :: ks => if ks.all (· == k0) then k0 else .unknown
+    let vbase := if c.valued then 3 else 2
+    let own : List Kind :=
+      [.string, .int] ++ (if c.valued then [vk] else []) ++ methods.map methodK
+    let staticK (m : Core.Member) : Kind := match m.ty, m.value with
+      | some _, _ => kindOfTy outer m.ty
+      | none, some (.lit (.bool _)) => .bool
+      | none, some (.lit (.int _)) => .int
+      | none, some (.lit (.long _)) => .long
+      | none, some (.lit (.double _)) => .double
+      | none, some (.lit (.str _)) => .string
+      | none, some v@(.fn _) => methodK { m with value := some v }
+      | _, _ => .unknown
+    let staticLayout : List Core.MemberInfo :=
+      (c.statics.map fun m =>
+        { name := m.name, mutable := m.mutable, priv := m.priv, ty := m.ty,
+          isMethod := m.isMethod }) ++
+      byName.map fun (nm, _) =>
+        { name := nm, mutable := false, priv := false, ty := none, isMethod := false }
+    modify fun s => { s with
+      classes := s.classes.push { name := c.name, kind := c.kind, layout, staticLayout }
+      slotKinds := s.slotKinds.push (own.toArray ++ inhKinds)
+      staticKinds := s.staticKinds.push
+        ((c.statics.map staticK).toArray ++ (byName.map fun _ => Kind.inst k).toArray) }
+    setObjS k { parents, inherited, byName, values }
+    -- The methods, as makers taking the constant that is `this`. They do not see the constants
+    -- by name.
+    let mscope : Scope := ("this", .inst k) :: ("$class", .cls k) :: outer
+    let mut makers : List (String × FE) := []
+    let mut msets : List (Nat × String) := []
+    for (m, j) in methods.zipIdx do
+      let some e := m.value | continue
+      if byName.any (fun (nm, _) => mentions nm 100000 e) then
+        dyn "an enum method that names a constant"
+      let (body, kf) ← tr n mscope false e
+      let mk ← fresh "mk"
+      let t ← fresh "t"
+      makers := makers ++ [(mk, .lam t (Kind.inst k).annot (.letE "this" (.ref (.var t)) body))]
+      let i := vbase + j
+      let cur := ((← get).slotKinds[k]?.bind (·[i]?)).getD .unknown
+      if cur == .unknown then
+        modify fun s => { s with slotKinds := s.slotKinds.modify k (·.set! i kf) }
+      msets := msets ++ [(i, mk)]
+    let kinds := ((← get).slotKinds[k]?.getD #[]).toList
+    -- The constants, each bound to its name for the statics, and stored in the enum's slots.
+    let cv ← fresh "C"
+    let ns := c.statics.length
+    let mut steps : List (FE → FE) := []
+    let mut made : Array String := #[]
+    for ((nm, j), idx) in byName.zipIdx do
+      if j == made.size then
+        let o ← fresh "e"
+        let id ← fresh "id"
+        let valueSlot : List FE := match values[j]?.bind litTerm with
+          | some (v, _) => [v, .bool true]
+          | none => []
+        let rest : List FE := (kinds.drop vbase).map fun kd => kd.default
+        let slots : List FE := [.lit (.str nm), .bool true, .int j, .bool true] ++
+          valueSlot ++ (rest.map fun d => [d, (.bool true : FE)]).flatten
+        let newE : FE := .new .mutShared (2 * k + 1)
+          ((([.var id, .bool false] : List FE) ++ slots).foldr .cons .nil)
+        let sets : List FE := msets.map fun (i, mk) =>
+          .set (.var o) (sVal i) (.app (.var mk) (.var o))
+        let inh ← if inherited.isEmpty then pure nullE
+          else inheritedInit outer k o layout.length inherited
+        let ctorE : FE := withId id (.letE o newE (seqE (sets.foldr seqE inh) (.var o)))
+        let ov ← fresh "k"
+        steps := steps ++ [((fun acc => .letE ov ctorE acc) : FE → FE)]
+        made := made.push ov
+      let some ov := made[j]? | dyn "an enum constant"
+      let si := ns + idx
+      let step : FE → FE := fun acc => .letE nm (.ref (.var ov)) (seqE (seqE
+        (.set (.var cv) (fVal true si) (.var ov)) (.set (.var cv) (fDef true si) (.bool true)))
+        acc)
+      steps := steps ++ [step]
+    -- The statics, in order, with `this` the enum and the constants in scope by name.
+    let sscope : Scope := byName.map (fun (nm, _) => (nm, Kind.inst k)) ++
+      (("this", .klass k []) :: ("$class", .cls k) :: outer)
+    let mut statics : List FE := []
+    for (m, j) in c.statics.zipIdx do
+      match m.value with
+      | some e =>
+        let (v, kv) ← coerce (kindOfTy outer m.ty) (widen m.ty (← tr n sscope false e))
+        let cur := ((← get).staticKinds[k]?.bind (·[j]?)).getD .unknown
+        if cur == .unknown then
+          modify fun s => { s with staticKinds := s.staticKinds.modify k (·.set! j kv) }
+        statics := statics ++
+          [seqE (.set (.var cv) (fVal true j) v) (.set (.var cv) (fDef true j) (.bool true))]
+      | none => pure ()
+    -- Its class table entries, when every slot's kind has a type.
+    let kinds := ((← get).slotKinds[k]?.getD #[]).toList
+    let tys := kinds.filterMap Kind.toTy?
+    if tys.length == kinds.length then
+      modify fun s => { s with table := s.table.push (2 * k + 1, [⟨.int, false⟩, ⟨.bool, true⟩] ++
+        (tys.map fun t => [(⟨t, true⟩ : Field), ⟨.bool, true⟩]).flatten) }
+    let skinds := ((← get).staticKinds[k]?.getD #[]).toList
+    let stys := skinds.filterMap Kind.toTy?
+    if stys.length == skinds.length then
+      modify fun s => { s with table := s.table.push (2 * k + 2, ⟨.int, false⟩ ::
+        (stys.map fun t => [(⟨t, true⟩ : Field), ⟨.bool, true⟩]).flatten) }
+    if let some msg := dup then
+      -- Ascribed the enum's type for the checker.
+      let e ← raise msg
+      return (match (Kind.klass k []).toTy? with
+        | some t => asc t e
+        | none => e, .klass k [])
+    let sslots : List FE :=
+      (← skinds.mapM fun kd => do pure [← slotDefault 3 kd, (.bool false : FE)]).flatten
+    let newC : FE := .new .mutShared (2 * k + 2) (((.int 0 : FE) :: sslots).foldr .cons .nil)
+    let tail : FE := .letE "this" (.ref (.var cv)) (statics.foldr seqE (.var cv))
+    let body : FE := makers.foldr (fun (mk, f) acc => .letE mk f acc)
+      (steps.foldr (fun st acc => st acc) tail)
+    let self := outer.lookup c.name == some (.klass k [])
+    pure (.letE cv newC (if self then .letE c.name (.ref (.var cv)) body else body), .klass k [])
+
 /-- A class or a record, laid out statically (see *Statically laid-out objects*): its
 constructor allocates the instance with its parameter members defined, binds its plain
 parameters to cells, defines the other members in order and runs the `init` block, as
@@ -1785,7 +2128,7 @@ def trClassS : Nat → Scope → Core.ClassDef → TM (FE × Kind)
   | n + 1, sc, c => do
     match c.kind with
     | .iface => dyn "an interface"
-    | .enum => dyn "an enum"
+    | .enum => return ← trEnumS n sc c
     | _ => pure ()
     if c.kind == .object && !c.statics.isEmpty then dyn "static members of an object"
     for p in c.params do
@@ -1814,19 +2157,7 @@ def trClassS : Nat → Scope → Core.ClassDef → TM (FE × Kind)
       { name := m.name, mutable := m.mutable, priv := m.priv, ty := m.ty, isMethod := m.isMethod }
     -- Its interfaces, and the default methods its instances inherit from them, whose slots
     -- follow its members'.
-    let mut parents : List Nat := []
-    for p in c.parents do
-      match outer.lookup p with
-      | some (.iface j) => parents := parents ++ [j]
-      | _ => dyn "a class implementing an unknown interface"
-    let mut inherited : List (String × Nat) := []
-    for p in parents do
-      let more ← collectDefaultsS 50 p
-      inherited := inherited ++ more.filter fun (nm, _) => !inherited.any (·.1 == nm)
-    inherited := inherited.filter fun (nm, _) => !layout.any (·.name == nm)
-    let mut inhKinds : Array Kind := #[]
-    for (nm, t) in inherited do
-      inhKinds := inhKinds.push (((← objS t).members.lookup nm).getD .unknown)
+    let (parents, inherited, inhKinds) ← inheritedOf outer c.parents (layout.map (·.name))
     modify fun s => { s with
       classes := s.classes.push { name := c.name, kind := c.kind, layout, staticLayout }
       slotKinds := s.slotKinds.push ((layout.map (declaredIn c.members)).toArray ++ inhKinds)
@@ -1864,16 +2195,9 @@ def trClassS : Nat → Scope → Core.ClassDef → TM (FE × Kind)
       | none => pure nullE
     -- The inherited default methods come first: each is its interface's maker applied to a
     -- view of the instance.
-    for ((nm, t), j) in inherited.zipIdx do
-      let some pm := (← get).classes[t]? | dyn "unknown class"
-      if scope.lookup pm.name != some (.iface t) then dyn "an interface out of scope"
-      let some idx := (← objS t).defaults.idxOf? nm | dyn "an inherited default"
-      let view ← viewOf 20 (.inst k) t (.var o)
-      let i := layout.length + j
-      let mf ← makerField t idx
-      steps := #[fun acc => seqE (seqE
-        (.set (.var o) (sVal i) (.app (.get (.deref (.var pm.name)) mf) view))
-        (.set (.var o) (sDef i) (.bool true))) acc] ++ steps
+    if !inherited.isEmpty then
+      let inh ← inheritedInit scope k o layout.length inherited
+      steps := #[fun acc => seqE inh acc] ++ steps
     let body := steps.foldr (fun st acc => st acc) initB
     let kinds := ((← get).slotKinds[k]?.getD #[]).toList
     let slotsE : List FE := (← (List.range kinds.length).zipIdx.mapM fun (_, i) =>

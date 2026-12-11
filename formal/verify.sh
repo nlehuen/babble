@@ -49,8 +49,8 @@ fi
 #    Featherweight Babble against Babble Core on the cases they share (--featherweight), whose
 #    translations the verified type checker must accept (--min-typed). The counts are ratchets:
 #    raise them when the core or the translation grows, never lower them.
-./.lake/build/bin/babble-core --batest --min-pass 951 \
-    --featherweight --min-agree 813 --min-typed 629 ../babble-tests/src/test/batest
+./.lake/build/bin/babble-core --batest --min-pass 977 \
+    --featherweight --min-agree 823 --min-typed 664 ../babble-tests/src/test/batest
 
 echo "BabbleFormal Lean 4 verification passed with zero sorry and zero custom axioms."
 echo "Babble Core agrees with every .batest.md case it runs."
