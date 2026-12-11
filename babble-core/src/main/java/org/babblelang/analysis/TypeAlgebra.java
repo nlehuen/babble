@@ -207,31 +207,6 @@ final class TypeAlgebra {
     }
 
     /**
-     * The type of a value of type {@code from} once coerced to {@code to}: what an assignment
-     * stores, and so what it evaluates to. A widened numeric member becomes its target, so {@code
-     * (d = 3)} with {@code d: double} is a {@code double}, never the {@code int} it was written as.
-     */
-    Type coercedType(Type from, Type to) {
-        Coercion c = coercion(from, to);
-        return c == null ? from : coercedType(from, c);
-    }
-
-    private static Type coercedType(Type from, Coercion c) {
-        return switch (c) {
-            case Coercion.Widen w -> w.to();
-            case Coercion.PerMember p -> {
-                List<Type> members = new ArrayList<>(p.members().size());
-                for (int i = 0; i < p.members().size(); i++) {
-                    members.add(coercedType(p.members().get(i), p.coercions().get(i)));
-                }
-                yield Type.union(members);
-            }
-            case Coercion.Identity i -> from;
-            case Coercion.ToSam s -> from;
-        };
-    }
-
-    /**
      * How a value of type {@code from} becomes a value of {@code to} (directly, else through a
      * non-{@code mut} {@code borrow}), or null when it cannot.
      */
