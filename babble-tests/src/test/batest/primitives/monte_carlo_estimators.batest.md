@@ -28,6 +28,14 @@ def integrate = fn (
     sum / n
 )
 
+;; Four times the fraction of the points k in 0..<10000 for which inside(k) holds. The loop stays
+;; in a function: at module top level, the optimizing Wasm compiler of Node 22 (V8 12.4) crashes on it.
+def estimatePi = fn io (inside: fn io (int): bool): double -> (
+    var count = 0
+    for k in 0..<10000 then (if inside(k) then (count += 1))
+    4.0 * count / 10000
+)
+
 def sq = fn (x: double): double -> (x * x)
 
 def near = fn (actual: double, expected: double, eps: double): bool -> (
@@ -41,32 +49,27 @@ The fraction of uniform points that fall inside the unit circle is `π / 4`.
 
 ```babble
 def rng = Rng(7)
-var inside = 0
-for _ in 0..<10000 then (
+def pi = estimatePi(fn io (_: int): bool -> (
     def x = rng.nextRange(-1.0, 1.0)
     def y = rng.nextRange(-1.0, 1.0)
-    if x * x + y * y < 1.0 then (inside += 1)
-)
-def pi = 4.0 * inside / 10000
+    x * x + y * y < 1.0
+))
 assert(near(pi, math.PI, 0.02))
 assert(pi == 3.1504)
 ```
 
 ## Jittering the samples on a 100 × 100 grid lowers the error
 
-One random point per grid cell (stratified sampling) instead of 10,000 independent points: the estimate is about twice as close to π as the plain one (`3.1504`).
+One random point per grid cell (stratified sampling) instead of 10,000 independent points: the estimate is about twice as close to π as the plain one (`3.1504`). Point `k` falls in cell `(i, j) = (k // 100, k - 100 * i)`.
 
 ```babble
 def rng = Rng(7)
-var inside = 0
-for i in 0..<100 then (
-    for j in 0..<100 then (
-        def x = 2.0 * ((i + rng.nextDouble()) / 100) - 1.0
-        def y = 2.0 * ((j + rng.nextDouble()) / 100) - 1.0
-        if x * x + y * y < 1.0 then (inside += 1)
-    )
-)
-def pi = 4.0 * inside / 10000
+def pi = estimatePi(fn io (k: int): bool -> (
+    def i = k // 100
+    def x = 2.0 * ((i + rng.nextDouble()) / 100) - 1.0
+    def y = 2.0 * ((k - 100 * i + rng.nextDouble()) / 100) - 1.0
+    x * x + y * y < 1.0
+))
 assert(math.abs(pi - math.PI) < math.abs(3.1504 - math.PI))
 assert(pi == 3.1388)
 ```
