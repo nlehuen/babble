@@ -539,7 +539,7 @@ When a higher-order function accepts a `borrowed` callback parameter (the defaul
 
 *Level: `-O1`, `-O2` | Targets: JVM, Wasm | Pass: [`RecordBetaReducer.java`](../../../babble-core/src/main/java/org/babblelang/opt/hir/RecordBetaReducer.java)*
 
-Reduces immediate field projection from a freshly constructed `fastRecord` (`Pair(a, b).first -> a`) without allocating the `record` at all — often triggered right after `InlinePass` inlines a method that returns a `record`.
+Reduces immediate field projection from a freshly constructed `fastRecord` (`Pair(a, b).first -> a`) without allocating the `record` at all — often triggered right after `InlinePass` inlines a method that returns a `record`. The constructor may end any number of nested blocks (`(s1; (s2; Pair(a, b))).first`), as inlining one record method into another leaves it; the projection moves into the innermost block.
 
 **Before / After:** [`zoo/records_and_ownership.batest.md` § Z6.1](../../../babble-tests/src/test/batest/zoo/records_and_ownership.batest.md#Z6.1)
 

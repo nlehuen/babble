@@ -550,3 +550,57 @@ fn r () -> double {nothrow unique}
 fn r () -> double {nothrow unique}
   (+:double 7.0:double (proven-convert[double] (get-field (block (def p (record-new P 3:int 4.0:double))).a)))
 ```
+
+## Projection beta-reduction through nested tail blocks keeps every statement and side effect
+
+Inlining a record method into another leaves the `RecordNew` at the end of nested blocks. The field read moves into the innermost block: `emit` still runs in `A`, `B`, `C` order, `a` becomes a dropped statement, and no record is built.
+
+```babble
+def log = java.lang.StringBuilder()
+def emit = fn io (tag: string, v: double): double -> (log.append(tag); v)
+def run = fn io (): double -> (
+    (
+        def a = emit("A", 1.0)
+        (
+            def b = emit("B", 2.0)
+            Vec3(emit("C", 3.0), b, a)
+        )
+    ).y
+)
+assert(run() == 2.0 and log.toString() == "ABC")
+```
+
+```hir
+;; hir -O0 fn=run
+fn run () -> double {io}
+  (get-field (block
+      (def a (call-fn emit "A" 1.0:double))
+      (block
+        (def b (call-fn emit "B" 2.0:double))
+        (record-new Vec3 (call-fn emit "C" 3.0:double) var(b) var(a)))).y)
+```
+
+```hir
+;; hir -O1 fn=run
+fn run () -> double {io}
+  (block
+    (call-fn emit "A" 1.0:double)
+    (block
+      (def b (call-fn emit "B" 2.0:double))
+      (block
+        (call-fn emit "C" 3.0:double)
+        (def $sr_p0 var(b))
+        var($sr_p0))))
+```
+
+```hir
+;; hir -O2 fn=run
+fn run () -> double {io}
+  (block
+    (call-fn emit "A" 1.0:double)
+    (block
+      (def b (call-fn emit "B" 2.0:double))
+      (block
+        (call-fn emit "C" 3.0:double)
+        var(b))))
+```
