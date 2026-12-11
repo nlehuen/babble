@@ -51,7 +51,7 @@ public final class Benchmarks {
                 def cam = scene.camera
                 var sum: double = 0.0
                 for j in 0..<cam.imageHeight then (
-                    def rng: Rng = Rng.forRow(scene.defaultSeed, j)
+                    def rng = Rng.forRow(scene.defaultSeed, j)
                     for i in 0..<cam.imageWidth then (
                         def c: core.Vec3 = cam.renderPixel(i, j, scene.world, rng)
                         sum += c.x + c.y + c.z
@@ -138,7 +138,7 @@ public final class Benchmarks {
                 var size = 0
                 var head: (Node of T)? = null
 
-                def push = fn mut (shared a: T) -> (
+                def push = fn mut (a: shared T) -> (
                     this.size = this.size + 1
                     this.head = Node(a, this.head)
                 )
@@ -197,7 +197,7 @@ public final class Benchmarks {
                 )
             )
 
-            def create of T = fn (): unique Stack of T -> (Stack())
+            def create of T = fn (): mut unique Stack of T -> (Stack())
             """;
 
     private Benchmarks() {}
@@ -221,12 +221,12 @@ public final class Benchmarks {
         scripts.put(
                 "Stack.ba push/pop: objects and methods",
                 STACK_SOURCE
-                        + "def l: Stack of int = create(); var i = 0\n"
+                        + "def l: mut Stack of int = create(); var i = 0\n"
                         + "while i < 20000 then ( l.push(i); i = i + 1 )\n"
                         + "while l.size > 0 then ( l.pop() )");
         scripts.put(
                 "ArrayList add/get: Java interop",
-                "def l: java.util.ArrayList of int = java.util.ArrayList(); var i = 0; while i < 20000 then ( l.add(i); i = i + 1 )\n"
+                "def l: mut java.util.ArrayList of int = java.util.ArrayList(); var i = 0; while i < 20000 then ( l.add(i); i = i + 1 )\n"
                         + "var s = 0; i = 0; while i < 20000 then ( s = s + l.get(i); i = i + 1 ); s");
         // BIP014 optimizer microbenchmarks
         scripts.put(
@@ -387,7 +387,7 @@ public final class Benchmarks {
                         + "        if hitRight != null then ( hitRight ) else ( hitLeft )\n"
                         + "    )\n"
                         + ")\n"
-                        + "def build = fn (lo: int, hi: int): Hittable -> (\n"
+                        + "def build = fn (lo: int, hi: int): shared Hittable -> (\n"
                         + "    if lo == hi then ( Leaf(lo * 1.0, 1.0 + (lo - int(lo / 7) * 7) * 0.5) )\n"
                         + "    else (\n"
                         + "        def mid = int((lo + hi) / 2)\n"
