@@ -86,7 +86,8 @@ wasm: JVM-only java.util interop
 
 - **Placement.** A `;; skip` line applies to its case; only the leading lines of the case's first input block count (a `module=` or `equivalent` block declares nothing). A header `skip` block applies to every case of the file.
 - **Syntax.** `<engine-or-group>[, <engine-or-group>...]: <reason>`. The reason is required and kept short (`MAX_REASON`, 120 characters, when blessed). An unknown engine, a duplicate engine within one case, or a file-level and case-level declaration for the same engine fails the parse.
-- **Size.** A declaration is one line, and `;; skip` lines do not count toward a file's 1,000-line budget: the Lean engines alone skip about 5,000 cases, and a four-line block per case would push files past the limit.
+- **Not program text.** Parsers drop a case's leading `;; skip` lines from its program, so adding or removing a declaration never shifts the line numbers its stack traces and diagnostics report.
+- **Size.** A declaration is one line, and neither `;; skip` lines nor a header `skip` block count toward a file's 1,000-line budget: the Lean engines alone skip about 5,000 cases, and a four-line block per case would push files past the limit.
 - **Every parser honors it.** `BatestV2Parser` (Java) and `BabbleFormal/Core/Batest.lean` both parse the declarations; to every other consumer a `;; skip` line is a Babble comment.
 
 ### 4.1 Skip semantics (`BIP067-D3`)
