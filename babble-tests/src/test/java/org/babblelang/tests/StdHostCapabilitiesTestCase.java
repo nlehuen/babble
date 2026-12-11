@@ -36,7 +36,7 @@ public class StdHostCapabilitiesTestCase {
         return fn.call(rt, a, null, null);
     }
 
-    private static boolean hasNode22() {
+    private static boolean hasNode24() {
         try {
             Process p = new ProcessBuilder("node", "--version").start();
             String ver =
@@ -45,7 +45,7 @@ public class StdHostCapabilitiesTestCase {
                 return false;
             }
             int major = Integer.parseInt(ver.substring(1).split("\\.")[0]);
-            return major >= 22;
+            return major >= 24;
         } catch (Exception e) {
             return false;
         }
@@ -266,7 +266,7 @@ public class StdHostCapabilitiesTestCase {
 
     @Test
     public void testWasmJsHostFsSysTimeAndLoopbackHttp(@TempDir Path tempDir) throws Exception {
-        Assumptions.assumeTrue(hasNode22(), "Node 22+ required for wasm-js host tests");
+        Assumptions.assumeTrue(hasNode24(), "Node 24+ required for wasm-js host tests");
         HttpServer http = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         http.createContext(
                 "/wasm",
@@ -363,8 +363,8 @@ public class StdHostCapabilitiesTestCase {
                                 jvmOnWasm.toString(),
                                 CompilationTarget.WASM_JS));
 
-        // 4. std/ffi/js on Node 22 wasm-js
-        if (hasNode22()) {
+        // 4. std/ffi/js on Node 24 wasm-js
+        if (hasNode24()) {
             String jsScript =
                     """
                     def js = import("std/ffi/js")

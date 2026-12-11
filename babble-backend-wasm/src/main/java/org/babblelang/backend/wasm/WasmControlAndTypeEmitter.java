@@ -1017,8 +1017,9 @@ final class WasmControlAndTypeEmitter {
         int tryValLocal = ctx.newLocal("$tcVal", ts.valTypeFor(resKind));
         int catchRel = ctx.relDepth(catchDepth);
         ctx.pushBlock("tc_tbl");
-        // Always use 1-byte empty blocktype (0x40) on try_table: V8 Liftoff in Node 22 miscomputes
-        // instruction length for 2-byte blocktypes (e.g. (ref null $t) or s33 >= 64) on try_table.
+        // Always use the 1-byte empty blocktype (0x40) on try_table and pass the result through a
+        // local: one uniform encoding, and V8 Liftoff once miscomputed the instruction length of
+        // try_table with 2-byte blocktypes (e.g. (ref null $t) or s33 >= 64).
         c.tryTable(List.of(WasmInstr.CatchClause.catchTag(rt.babbleExnTag, catchRel)));
         emitTryBodyScoped(t, resKind);
         c.localSet(tryValLocal);

@@ -183,10 +183,10 @@ jobs:
         java-version: '21'
         distribution: 'temurin'
         cache: maven
-    - name: Set up Node.js 22 (for WebAssembly 3.0 tests)
+    - name: Set up Node.js 24 (for WebAssembly 3.0 tests)
       uses: actions/setup-node@v7
       with:
-        node-version: '22'
+        node-version: '24'
     - name: Download compiled targets
       uses: actions/download-artifact@v8
       with:
@@ -218,10 +218,10 @@ jobs:
         java-version: '21'
         distribution: 'temurin'
         cache: maven
-    - name: Set up Node.js 22 (for WebAssembly 3.0 tests)
+    - name: Set up Node.js 24 (for WebAssembly 3.0 tests)
       uses: actions/setup-node@v7
       with:
-        node-version: '22'
+        node-version: '24'
     - name: Download compiled targets
       uses: actions/download-artifact@v8
       with:
@@ -279,10 +279,10 @@ jobs:
         java-version: '21'
         distribution: 'temurin'
         cache: maven
-    - name: Set up Node.js 22 (for WebAssembly 3.0 tests)
+    - name: Set up Node.js 24 (for WebAssembly 3.0 tests)
       uses: actions/setup-node@v7
       with:
-        node-version: '22'
+        node-version: '24'
     - name: Download compiled targets
       uses: actions/download-artifact@v8
       with:
@@ -374,10 +374,10 @@ jobs:
         java-version: '21'
         distribution: 'temurin'
         cache: maven
-    - name: Set up Node.js 22 (for WebAssembly 3.0 plugin ITs)
+    - name: Set up Node.js 24 (for WebAssembly 3.0 plugin ITs)
       uses: actions/setup-node@v7
       with:
-        node-version: '22'
+        node-version: '24'
     - name: Download compiled targets
       uses: actions/download-artifact@v8
       with:
@@ -404,10 +404,10 @@ jobs:
         java-version: '21'
         distribution: 'temurin'
         cache: maven
-    - name: Set up Node.js 22 (for WebAssembly 3.0 example verification)
+    - name: Set up Node.js 24 (for WebAssembly 3.0 example verification)
       uses: actions/setup-node@v7
       with:
-        node-version: '22'
+        node-version: '24'
     - name: Download compiled targets
       uses: actions/download-artifact@v8
       with:

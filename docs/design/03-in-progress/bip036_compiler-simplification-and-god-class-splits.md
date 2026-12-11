@@ -214,7 +214,7 @@ All new classes are package-private in `org.babblelang.backend.wasm`, follow the
 3. `mvn -q test -PO2 -Dtest=BatestTestCase` (4-way behavioral & canonical `HIR` golden parity across `interpret`, `-O0`, `-O1`, `-O2`).
 
 **Milestone exit criteria (before opening PR):**
-1. Full `mvn -B package -PO2` green across all 4 JVM modes (`interpret`, `-O0`, `-O1`, `-O2`, with `HirVerifier` and ASM `CheckClassAdapter`) and the Wasm suite (`wasm-js -O1`/`-O2` with Node.js 22+ on `PATH`).
+1. Full `mvn -B package -PO2` green across all 4 JVM modes (`interpret`, `-O0`, `-O1`, `-O2`, with `HirVerifier` and ASM `CheckClassAdapter`) and the Wasm suite (`wasm-js -O1`/`-O2` with Node.js 24+ on `PATH`).
 2. Full 4-JVM 7-scope `mvn -q verify -Pbatest` green (`>= 80.0%` line and branch coverage across all 7 scopes, `0` divergences).
 3. `ArchitectureBoundaryTestCase` enforces universal `<= 2,000` LOC with zero `GRANDFATHERED_CEILINGS`, `AxiomData` in `AST_FREE_ANALYSIS_CORES`, and `WasmObjectSystem` split cleanly into `WasmDispatchTableGen`.
 4. `examples/raytracer/raytracer_ppm.ba` renders `examples/raytracer/assets/scene.ppm` byte-for-byte identically on the JVM and through `-target wasm-js`.

@@ -69,7 +69,7 @@ git status -- babble-tests/src/test/batest
 ### Milestone / PR gate (end of weekly session)
 
 ```bash
-# One-command full local parallel CI gate (cached JDK 21 + Node 22 container + 7-scope JaCoCo gate; add --argon for raytracer check)
+# One-command full local parallel CI gate (cached JDK 21 + Node 24 container + 7-scope JaCoCo gate; add --argon for raytracer check)
 ./src/tools/ci_gate.sh --full --protect-batest
 
 # Or individual steps:

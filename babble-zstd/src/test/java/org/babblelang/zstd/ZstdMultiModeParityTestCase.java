@@ -70,15 +70,12 @@ public class ZstdMultiModeParityTestCase {
                 countWasmImports(wasmBytes),
                 "zstd-core-bare.wasm must contain zero host imports (BIP060-D2)");
 
-        // Execute zstd-selftest.mjs in Node.js (requires Node >= 22)
-        Assumptions.assumeTrue(nodeMajorVersion() >= 22, "Node.js >= 22 required for Wasm 3.0");
+        // Execute zstd-selftest.mjs in Node.js (requires Node >= 24)
+        Assumptions.assumeTrue(nodeMajorVersion() >= 24, "Node.js >= 24 required for Wasm 3.0");
         List<String> cmd = new ArrayList<>();
         cmd.add("node");
         if (hasExnrefFlag()) {
             cmd.add("--experimental-wasm-exnref");
-        }
-        if (nodeMajorVersion() < 24) {
-            cmd.add("--no-wasm-opt");
         }
         cmd.add(selftestMjs.toString());
         Process p = new ProcessBuilder(cmd).redirectErrorStream(false).start();

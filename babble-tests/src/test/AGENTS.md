@@ -97,7 +97,7 @@ mvn -q -pl babble-tests test -Dspotless.check.skip=true -Dtest=ParserGrammarTest
 # Fast local CI gate (multi-core host, 6 parallel jobs, no JaCoCo; on <= 2 CPUs push a PR to GitHub Actions instead)
 ./src/tools/ci_gate.sh
 
-# Full CI parity gate (JDK 21 + Node 22 container, all 11 parallel jobs + 7-scope JaCoCo coverage gate; auto-delegates to GitHub Actions on <= 2 CPUs)
+# Full CI parity gate (JDK 21 + Node 24 container, all 11 parallel jobs + 7-scope JaCoCo coverage gate; auto-delegates to GitHub Actions on <= 2 CPUs)
 ./src/tools/ci_gate.sh --full
 mvn -B package -PO2
 

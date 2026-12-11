@@ -28,8 +28,7 @@ def integrate = fn (
     sum / n
 )
 
-;; Four times the fraction of the points k in 0..<10000 for which inside(k) holds. The loop stays
-;; in a function: at module top level, the optimizing Wasm compiler of Node 22 (V8 12.4) crashes on it.
+;; Four times the fraction of the points k in 0..<10000 for which inside(k) holds.
 def estimatePi = fn io (inside: fn io (int): bool): double -> (
     var count = 0
     for k in 0..<10000 then (if inside(k) then (count += 1))

@@ -806,7 +806,7 @@ node babble-zstd/target/zstd-selftest.mjs
 Building and running
 --------------------
 
-Babble needs Java 21, Maven, and Node.js 22+ (for the WebAssembly 3.0 test suite):
+Babble needs Java 21, Maven, and Node.js 24+ (the current LTS baseline, for the WebAssembly 3.0 test suite):
 
 ```
 mvn package
