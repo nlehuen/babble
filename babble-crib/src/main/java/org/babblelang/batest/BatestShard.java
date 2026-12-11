@@ -1,4 +1,4 @@
-package org.babblelang.tests.batest;
+package org.babblelang.batest;
 
 import java.nio.charset.StandardCharsets;
 import java.util.zip.CRC32;

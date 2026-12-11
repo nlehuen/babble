@@ -4,10 +4,8 @@ import com.fasterxml.jackson.jr.ob.JSON;
 import java.io.IOException;
 import java.io.PrintWriter;
 import java.io.StringWriter;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
@@ -16,16 +14,21 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.stream.Stream;
 import org.babblelang.batest.BatestBlockParsers;
+import org.babblelang.batest.BatestEngine;
 import org.babblelang.batest.BatestFile;
 import org.babblelang.batest.BatestFilter;
+import org.babblelang.batest.BatestOutcomeWriter;
 import org.babblelang.batest.BatestParser;
 import org.babblelang.batest.BatestRunner;
+import org.babblelang.batest.BatestShard;
 import org.babblelang.batest.HirEquivalenceChecker;
 import org.babblelang.batest.IrAssertionChecker;
+import org.babblelang.compiler.BabbleCompiler;
 import org.babblelang.engine.BabbleScriptEngine;
 import org.babblelang.engine.BabbleScriptEngineFactory;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.DynamicContainer;
 import org.junit.jupiter.api.DynamicNode;
 import org.junit.jupiter.api.DynamicTest;
@@ -62,7 +65,11 @@ public class BatestTestCase {
                 mode = "compile-O2";
             }
         }
-        Path recordFile = prepareRecordFile(recordDir, mode);
+        BatestEngine batestEngine =
+                BatestEngine.forJvm(
+                        engine.getMode() == BabbleScriptEngine.Mode.INTERPRET,
+                        BabbleCompiler.resolveOptLevel(engine));
+        BatestOutcomeWriter recordFile = BatestOutcomeWriter.open(recordDir, mode);
 
         if (!Files.isDirectory(BATEST_ROOT)) {
             if (filter.isActive()) {
@@ -111,7 +118,14 @@ public class BatestTestCase {
                         DynamicTest.dynamicTest(
                                 testCase.displayName(),
                                 path.toUri(),
-                                () -> executeCase(path, batestFile, testCase, recordFile, false)));
+                                () ->
+                                        executeCase(
+                                                path,
+                                                batestFile,
+                                                testCase,
+                                                batestEngine,
+                                                recordFile,
+                                                false)));
                 if (dualPortable && !testCase.session()) {
                     portableTests.add(
                             DynamicTest.dynamicTest(
@@ -119,7 +133,12 @@ public class BatestTestCase {
                                     path.toUri(),
                                     () ->
                                             executeCase(
-                                                    path, batestFile, testCase, recordFile, true)));
+                                                    path,
+                                                    batestFile,
+                                                    testCase,
+                                                    batestEngine,
+                                                    recordFile,
+                                                    true)));
                 }
             }
             if (!caseTests.isEmpty()) {
@@ -183,27 +202,12 @@ public class BatestTestCase {
                 && !relativePath.startsWith("std/jvm/");
     }
 
-    private static Path prepareRecordFile(String recordDir, String mode) throws IOException {
-        if (recordDir == null || recordDir.isBlank()) {
-            return null;
-        }
-        Path dir = Path.of(recordDir);
-        Files.createDirectories(dir);
-        Path file = dir.resolve("outcomes-" + mode + ".jsonl");
-        Files.writeString(
-                file,
-                "",
-                StandardCharsets.UTF_8,
-                StandardOpenOption.CREATE,
-                StandardOpenOption.TRUNCATE_EXISTING);
-        return file;
-    }
-
     private static void executeCase(
             Path filePath,
             BatestFile file,
             BatestFile.BatestCase testCase,
-            Path recordFile,
+            BatestEngine batestEngine,
+            BatestOutcomeWriter recordFile,
             boolean forcePortable) {
         long startNanos = System.nanoTime();
         BatestRunner.RunResult runResult = BatestRunner.runWithIr(file, testCase, forcePortable);
@@ -287,7 +291,30 @@ public class BatestTestCase {
         String recordedFile =
                 forcePortable ? file.relativePath() + " [portable]" : file.relativePath();
         if (recordFile != null) {
-            appendRecord(recordFile, recordedFile, testCase, outcome, passed, irError, durationMs);
+            appendRecord(
+                    recordFile,
+                    batestEngine,
+                    recordedFile,
+                    testCase,
+                    outcome,
+                    passed,
+                    behavioralError,
+                    irError,
+                    durationMs);
+        }
+        String declaredSkip = file.skipReason(testCase, batestEngine);
+        if (declaredSkip != null && outcome.kind() != BatestRunner.Kind.INTERNAL_CRASH) {
+            if (passed) {
+                String stale =
+                        BatestOutcomeWriter.skipProblem(
+                                batestEngine, declaredSkip, BatestOutcomeWriter.Status.PASS, null);
+                if (!BatestOutcomeWriter.isUpdateSkipsEnabled()) {
+                    Assertions.fail(recordedFile + ":" + testCase.line() + " " + stale);
+                }
+                return;
+            }
+            Assumptions.abort(
+                    batestEngine.id() + " is declared to skip this case: " + declaredSkip);
         }
         if (outcome.kind() == BatestRunner.Kind.INTERNAL_CRASH) {
             Assertions.fail(
@@ -327,48 +354,41 @@ public class BatestTestCase {
         }
     }
 
-    private static synchronized void appendRecord(
-            Path recordFile,
+    private static void appendRecord(
+            BatestOutcomeWriter recordFile,
+            BatestEngine batestEngine,
             String recordedFile,
             BatestFile.BatestCase testCase,
             BatestRunner.CaseOutcome outcome,
             boolean passed,
+            String behavioralError,
             String irError,
             double durationMs) {
-        Map<String, Object> json = new LinkedHashMap<>();
-        json.put("file", nonNull(recordedFile));
-        json.put("index", testCase.index());
-        json.put("line", testCase.line());
-        if (!testCase.name().isEmpty()) {
-            json.put("name", testCase.name());
-        }
-        json.put("expected", nonNull(testCase.expected()));
-        json.put("kind", outcome.kind().name());
-        json.put("text", nonNull(outcome.text()));
-        json.put("passed", passed);
-        json.put("durationMs", Math.round(durationMs * 1000.0) / 1000.0);
+        Map<String, Object> extras = new LinkedHashMap<>();
+        extras.put("expected", nonNull(testCase.expected()));
+        extras.put("kind", outcome.kind().name());
+        extras.put("text", nonNull(outcome.text()));
+        extras.put("passed", passed);
         if (outcome.crash() != null) {
-            json.put("crash", stackTrace(outcome.crash()));
+            extras.put("crash", stackTrace(outcome.crash()));
         }
         if (irError != null) {
-            json.put("irError", irError);
+            extras.put("irError", irError);
         }
-        String record;
-        try {
-            record = JSON.std.asString(json) + "\n";
-        } catch (IOException e) {
-            throw new RuntimeException("Failed to render batest outcome record", e);
-        }
-        try {
-            Files.writeString(
-                    recordFile,
-                    record,
-                    StandardCharsets.UTF_8,
-                    StandardOpenOption.CREATE,
-                    StandardOpenOption.APPEND);
-        } catch (IOException e) {
-            throw new RuntimeException("Failed to write batest outcome record to " + recordFile, e);
-        }
+        String reason =
+                passed
+                        ? null
+                        : outcome.kind() == BatestRunner.Kind.INTERNAL_CRASH
+                                ? "internal crash"
+                                : behavioralError != null ? behavioralError : irError;
+        recordFile.write(
+                batestEngine,
+                recordedFile,
+                testCase,
+                passed ? BatestOutcomeWriter.Status.PASS : BatestOutcomeWriter.Status.FAIL,
+                reason,
+                durationMs,
+                extras);
     }
 
     private static String stackTrace(Throwable t) {
