@@ -347,7 +347,7 @@ Add `AlgebraicRules::injectiveAndMonotoneRules` to `AlgebraicRules.OPTIMIZER_RUL
 
 **Mathematical Soundness Proof:**
 - In Babble, `Effect.MONOTONE` is verified by `AlgebraicVerifier` as non-decreasing (`Sign.INC`: $a \le b \implies f(a) \le f(b)$) and `Effect.INJECTIVE` as one-to-one ($f(a) = f(b) \implies a = b$).
-- All Babble primitive comparisons — including `float` and `double` — use total-order `Float.compare` / `Double.compare` (`-0.0 < +0.0`, `NaN == NaN`, `NaN > +Infinity`) across `Interpreter`, `JvmOpEmitter`, `WasmNumericRuntimeGen`, and `EGraph`.
+- All Babble primitive comparisons — including `float` and `double` — use total-order `Float.compare` / `Double.compare` (`-0.0 < +0.0`, `NaN == NaN`, `NaN > +Infinity`) across `Interpreter`, `JvmOpEmitter`, `WasmNumericRuntimeGen`, and `EGraph`. *(Superseded by `BIP061-D4`: scalar `float` / `double` comparisons are now IEEE-754, and total order remains only for structural equality and ordering.)*
 - On any total order, if $f$ is non-decreasing and injective:
 - $a < b \implies a \le b \implies f(a) \le f(b)$, and $a \ne b \implies f(a) \ne f(b)$, so $f(a) < f(b)$.
 - Conversely, if $a \ge b$, then $f(a) \ge f(b)$, so $\neg(f(a) < f(b))$.
