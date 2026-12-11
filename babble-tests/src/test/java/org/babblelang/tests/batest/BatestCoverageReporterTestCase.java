@@ -2394,4 +2394,45 @@ public class BatestCoverageReporterTestCase {
         Assertions.assertTrue(
                 lowErr.getMessage().contains("Interpreter (impl.*)"), lowErr.getMessage());
     }
+
+    private static BatestCoverageReporter.FileCoverage coverage(
+            String name, BatestCoverageReporter.Scope scope, int[]... lines) {
+        BatestCoverageReporter.FileCoverage fc =
+                new BatestCoverageReporter.FileCoverage(name, "p", "F.java", scope);
+        for (int[] l : lines) {
+            fc.lineMap.put(l[0], new BatestCoverageReporter.LineInfo(l[0], l[1], l[2], l[3], l[4]));
+        }
+        return fc;
+    }
+
+    @Test
+    public void otherEnginesAddCoveredLinesToTheirScopesButNeverClasses() {
+        var front = BatestCoverageReporter.Scope.FRONT_END;
+        var interp = BatestCoverageReporter.Scope.INTERPRETER;
+        // line 1 missed with two missed branches, line 2 covered
+        var base =
+                java.util.Map.of(
+                        "A",
+                                coverage(
+                                        "A",
+                                        front,
+                                        new int[] {1, 1, 0, 2, 0},
+                                        new int[] {2, 0, 3, 0, 0}),
+                        "I", coverage("I", interp, new int[] {1, 1, 0, 0, 0}));
+        // another engine covers line 1 and one of its branches, the interpreter's class too
+        var engines =
+                java.util.Map.of(
+                        "A", coverage("A", front, new int[] {1, 0, 1, 1, 1}),
+                        "I", coverage("I", interp, new int[] {1, 0, 1, 0, 0}),
+                        "B", coverage("B", front, new int[] {1, 0, 1, 0, 0}));
+
+        var merged = BatestCoverageReporter.withEngines(base, engines, front);
+
+        Assertions.assertEquals(java.util.Set.of("A", "I"), merged.keySet());
+        Assertions.assertEquals(new BatestCoverageReporter.Counter(0, 2), merged.get("A").lines);
+        Assertions.assertEquals(new BatestCoverageReporter.Counter(1, 1), merged.get("A").branches);
+        Assertions.assertSame(base.get("I"), merged.get("I"), "other scopes are not credited");
+        Assertions.assertSame(
+                base, BatestCoverageReporter.withEngines(base, java.util.Map.of(), front));
+    }
 }

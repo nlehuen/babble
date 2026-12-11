@@ -6,12 +6,14 @@
 #   2. unit-tests    (4 runners): downloads compiled targets and runs Java unit tests (excluding batest runners), one runner per mode:
 #                                  interpreter (all modules), compiler-jvm-O0/O1/O2 (multi-mode modules)
 #   3. batest        (8 runners): downloads compiled targets, runs -Pbatest JVM specs (interpreter, compiler-jvm-O0, compiler-jvm-O1, compiler-jvm-O2
-#                                  with JaCoCo) and Wasm 3.0 parity (compiler-wasm-O0, -O1, -O2) for -Dbatest.shard=<N>/8, and uploads per-shard JaCoCo .exec + outcomes
+#                                  with JaCoCo) and Wasm 3.0 parity (compiler-wasm-O0, -O1, -O2, each with its own JaCoCo profile) for -Dbatest.shard=<N>/8,
+#                                  and uploads per-shard JaCoCo .exec + outcomes
 #   3b. babblebabble-engines (4 runners): builds examples/babblebabble and runs its two BIP067 engines (interpreter-babble-jvm-o2,
-#                                  interpreter-babble-wasm-o2) on -Dbatest.shard=<N>/4, uploading their outcome records
+#                                  interpreter-babble-wasm-o2) on -Dbatest.shard=<N>/4, uploading their outcome records and the JVM engine's JaCoCo profile
 #   4. unit-coverage (1 runner):  downloads compiled targets and runs Java unit tests (excluding batest runners) once with JaCoCo across all modules,
 #                                  and uploads */target/jacoco-unit-part.exec
 #   5. batest-report (1 runner):  merges JaCoCo .exec and outcomes-*.jsonl across all 8 shards, merges per-module unit-test shards into each mode,
+#                                  merges every JVM-hosted engine's profile into jacoco-all-engines.exec (crediting the front end and shared runtime),
 #                                  runs jacoco:report-aggregate across the reactor, and enforces 4-way parity, the >= 80% 7-scope .batest gate, and the >= 90% combined gate,
 #                                  then runs the BIP067 engine gate over all eleven engines (the Lean records come from the formal job, babblebabble's from babblebabble-engines):
 #                                  every case reported by every engine, skips declared in the specs, support floors
@@ -261,23 +263,26 @@ jobs:
           org.apache.maven.plugins:maven-surefire-plugin:test@compiled-tests-O0 \
           org.apache.maven.plugins:maven-surefire-plugin:test@compiled-tests-O2 \
           -Dbatest.shard="${{ matrix.shard }}/8"
-    - name: Run batest shard ${{ matrix.shard }}/8 (compiler-wasm-O0) for WebAssembly 3.0 parity
+    - name: Run batest shard ${{ matrix.shard }}/8 (compiler-wasm-O0) for WebAssembly 3.0 parity with JaCoCo
       run: |
-        mvn -B -pl babble-tests --file pom.xml \
+        mvn -B -Pbatest -pl babble-tests --file pom.xml \
+          org.jacoco:jacoco-maven-plugin:prepare-agent@prepare-agent-compiler-wasm-o0 \
           org.apache.maven.plugins:maven-surefire-plugin:test@compiled-tests-O0 \
           -Dtest=WasmBatestTestCase \
           -Dbatest.record="${{ github.workspace }}/babble-tests/target/batest-report" \
           -Dbatest.shard="${{ matrix.shard }}/8"
-    - name: Run batest shard ${{ matrix.shard }}/8 (compiler-wasm-O1) for WebAssembly 3.0 parity
+    - name: Run batest shard ${{ matrix.shard }}/8 (compiler-wasm-O1) for WebAssembly 3.0 parity with JaCoCo
       run: |
-        mvn -B -pl babble-tests --file pom.xml \
+        mvn -B -Pbatest -pl babble-tests --file pom.xml \
+          org.jacoco:jacoco-maven-plugin:prepare-agent@prepare-agent-compiler-wasm-o1 \
           org.apache.maven.plugins:maven-surefire-plugin:test@compiled-tests \
           -Dtest=WasmBatestTestCase \
           -Dbatest.record="${{ github.workspace }}/babble-tests/target/batest-report" \
           -Dbatest.shard="${{ matrix.shard }}/8"
-    - name: Run batest shard ${{ matrix.shard }}/8 (compiler-wasm-O2) for WebAssembly 3.0 parity
+    - name: Run batest shard ${{ matrix.shard }}/8 (compiler-wasm-O2) for WebAssembly 3.0 parity with JaCoCo
       run: |
-        mvn -B -PO2 -pl babble-tests --file pom.xml \
+        mvn -B -Pbatest,O2 -pl babble-tests --file pom.xml \
+          org.jacoco:jacoco-maven-plugin:prepare-agent@prepare-agent-compiler-wasm-o2 \
           org.apache.maven.plugins:maven-surefire-plugin:test@compiled-tests-O2 \
           -Dtest=WasmBatestTestCase \
           -Dbatest.record="${{ github.workspace }}/babble-tests/target/batest-report" \
@@ -291,6 +296,7 @@ jobs:
           babble-tests/target/jacoco-compile.exec
           babble-tests/target/jacoco-compile-O0.exec
           babble-tests/target/jacoco-compile-O2.exec
+          babble-tests/target/jacoco-compiler-wasm-*.exec
           babble-tests/target/batest-report/outcomes-*.jsonl
         retention-days: 1
 
@@ -385,7 +391,7 @@ jobs:
         pattern: batest-outcomes-babblebabble-*
         path: babble-tests/target/batest-shards/babblebabble
         merge-multiple: false
-    - name: Merge outcomes and JaCoCo coverage across shards and unit-test shards
+    - name: Merge outcomes and every engine's JaCoCo coverage across shards and unit-test shards
       run: |
         set -euo pipefail
         mkdir -p babble-tests/target/batest-report
@@ -465,13 +471,20 @@ jobs:
       run: |
         mkdir -p ~/.m2/repository/org
         cp -a target/m2-babble/babblelang ~/.m2/repository/org/
-    - name: Run shard ${{ matrix.shard }}/4 on interpreter-babble-jvm-o2 and interpreter-babble-wasm-o2 (BIP067)
+    - name: Run shard ${{ matrix.shard }}/4 on interpreter-babble-jvm-o2 with JaCoCo (BIP067)
       run: |
-        mvn -B -f examples/babblebabble/pom.xml test \
-          -Dtest='BabbleBabbleJvmEngineTestCase,BabbleBabbleWasmEngineTestCase' \
+        mvn -B -Pjacoco -f examples/babblebabble/pom.xml test \
+          -Dtest=BabbleBabbleJvmEngineTestCase \
           -Dbatest.record="${{ github.workspace }}/babblebabble-outcomes" \
           -Dbatest.shard="${{ matrix.shard }}/4"
-    - name: Upload babblebabble engine outcomes
+        cp examples/babblebabble/target/jacoco-interpreter-babble-jvm-o2.exec babblebabble-outcomes/
+    - name: Run shard ${{ matrix.shard }}/4 on interpreter-babble-wasm-o2 (BIP067)
+      run: |
+        mvn -B -f examples/babblebabble/pom.xml surefire:test \
+          -Dtest=BabbleBabbleWasmEngineTestCase \
+          -Dbatest.record="${{ github.workspace }}/babblebabble-outcomes" \
+          -Dbatest.shard="${{ matrix.shard }}/4"
+    - name: Upload babblebabble engine outcomes and coverage
       uses: actions/upload-artifact@v7
       with:
         name: batest-outcomes-babblebabble-${{ matrix.shard }}

@@ -48,8 +48,8 @@
 #   --batest-filter <pat> Run only JVM + Wasm batest matching <pat> (no coverage gate).
 #   --test <pat>         Run only Java unit test class(es)/method(s) matching <pat> (implies
 #                        --unit-only unless --batest-filter is also given; no coverage gate).
-#   --mode <modes>       Comma-separated subset of modes to run: interpret, O0, O1, O2, wasm-O1,
-#                        wasm-O2 (aliases: jvm, wasm). Great for tight inner-loop iteration
+#   --mode <modes>       Comma-separated subset of modes to run: interpret, O0, O1, O2, wasm-O0,
+#                        wasm-O1, wasm-O2 (aliases: jvm, wasm). Great for tight inner-loop iteration
 #                        (e.g., --mode interpret --batest-filter foo --skip-spotless).
 #   --modules <pl>       Comma-separated Maven reactor modules for Phase 1 build (and --test),
 #                        e.g. --modules babble-core,babble-tests (skips full 9-module install).
@@ -222,7 +222,7 @@ while [[ $# -gt 0 ]]; do
             ;;
         --mode)
             if [[ $# -lt 2 ]]; then
-                echo "Error: --mode requires a comma-separated list of modes (interpret,O0,O1,O2,wasm-O1,wasm-O2,jvm,wasm)" >&2
+                echo "Error: --mode requires a comma-separated list of modes (interpret,O0,O1,O2,wasm-O0,wasm-O1,wasm-O2,jvm,wasm)" >&2
                 exit 2
             fi
             if [[ -n "${MODE_FILTER}" ]]; then
@@ -728,7 +728,7 @@ if [[ -n "${MODE_FILTER}" ]]; then
     IFS=',' read -r -a _raw_modes <<< "${MODE_FILTER}"
     for _m in "${_raw_modes[@]}"; do
         case "${_m}" in
-            interpret|O0|O1|O2|wasm-O1|wasm-O2)
+            interpret|O0|O1|O2|wasm-O0|wasm-O1|wasm-O2)
                 ALLOWED_MODES["${_m}"]=1
                 ;;
             jvm)
@@ -738,11 +738,12 @@ if [[ -n "${MODE_FILTER}" ]]; then
                 ALLOWED_MODES[O2]=1
                 ;;
             wasm)
+                ALLOWED_MODES[wasm-O0]=1
                 ALLOWED_MODES[wasm-O1]=1
                 ALLOWED_MODES[wasm-O2]=1
                 ;;
             *)
-                echo "Error: unknown --mode '${_m}' (expected interpret, O0, O1, O2, wasm-O1, wasm-O2, jvm, or wasm)" >&2
+                echo "Error: unknown --mode '${_m}' (expected interpret, O0, O1, O2, wasm-O0, wasm-O1, wasm-O2, jvm, or wasm)" >&2
                 exit 2
                 ;;
         esac
@@ -872,6 +873,7 @@ if [[ "${REPORT_ONLY}" -eq 0 ]]; then
             if [[ "${SKIP_WASM}" -eq 0 ]]; then
                 mode_enabled wasm-O2 && PLANNED_JOBS+=(batest-compiler-wasm-O2)
                 mode_enabled wasm-O1 && PLANNED_JOBS+=(batest-compiler-wasm-O1)
+                mode_enabled wasm-O0 && PLANNED_JOBS+=(batest-compiler-wasm-O0)
             fi
         else
             # Fast local mode: compile -O2/-O1 + interpret + Wasm -O1 (skips -O0 and wasm-O2).
@@ -1217,14 +1219,22 @@ run_job_cmd() {
                     "${sf_tmp}" -Dsurefire.jvmArgs="${SUREFIRE_JVM_ARGS}" >"${log}" 2>&1 || rc=$?
             fi
             ;;
-        batest-compiler-wasm-O1)
-            "${MVN_BASE[@]}" -pl babble-tests "${SUREFIRE_PLUGIN}:test@compiled-tests" \
-                "${sf_tmp}" -Dtest=WasmBatestTestCase \
-                -Dbatest.filter="${BATEST_FILTER}" \
-                -Dsurefire.jvmArgs="${SUREFIRE_JVM_ARGS}" >"${log}" 2>&1 || rc=$?
-            ;;
-        batest-compiler-wasm-O2)
-            "${MVN_BASE[@]}" -PO2 -pl babble-tests "${SUREFIRE_PLUGIN}:test@compiled-tests-O2" \
+        batest-compiler-wasm-O0|batest-compiler-wasm-O1|batest-compiler-wasm-O2)
+            # Each Wasm engine shares a JVM compiler engine's Surefire execution; under the
+            # coverage gate it records its own JaCoCo profile, merged into jacoco-all-engines.exec.
+            local wasm_level="${job##*-}"
+            local wasm_exec=compiled-tests wasm_profiles=()
+            case "${wasm_level}" in
+                O0) wasm_exec=compiled-tests-O0 ;;
+                O2) wasm_exec=compiled-tests-O2; wasm_profiles=(-PO2) ;;
+            esac
+            local wasm_agent=()
+            if [[ "${RUN_COVERAGE}" -eq 1 ]]; then
+                wasm_profiles=("-Pbatest${wasm_profiles[0]:+,O2}")
+                wasm_agent=("${JACOCO_PLUGIN}:prepare-agent@prepare-agent-compiler-wasm-${wasm_level,,}")
+            fi
+            "${MVN_BASE[@]}" "${wasm_profiles[@]}" -pl babble-tests "${wasm_agent[@]}" \
+                "${SUREFIRE_PLUGIN}:test@${wasm_exec}" \
                 "${sf_tmp}" -Dtest=WasmBatestTestCase \
                 -Dbatest.filter="${BATEST_FILTER}" \
                 -Dsurefire.jvmArgs="${SUREFIRE_JVM_ARGS}" >"${log}" 2>&1 || rc=$?
