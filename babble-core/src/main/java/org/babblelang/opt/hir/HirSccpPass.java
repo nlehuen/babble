@@ -240,6 +240,8 @@ public final class HirSccpPass implements HirPass {
                 case HirExpr.Convert cv -> evalConvert(cv, flow, rewriting);
                 case HirExpr.ProvenConvert pv -> evalProvenConvert(pv, flow, rewriting);
                 case HirExpr.Widen w -> evalWiden(w, flow, rewriting);
+                case HirExpr.As a ->
+                        HirSccpBounds.evalAsOp(a, eval(a.left(), flow, rewriting), rewriting);
                 case HirExpr.JavaMethodCall jm -> evalJavaMethodCall(jm, flow, rewriting);
                 case HirExpr.CoreMethodCall cm -> evalCoreMethodCall(cm, flow, rewriting);
                 case HirExpr.DirectBabbleCall dc -> evalDirectBabbleCall(dc, flow, rewriting);

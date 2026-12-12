@@ -301,6 +301,8 @@ assert(drained((1..3).iterator()) and drained(('a'..'b').iterator()) and drained
 ## Empty range iterators throw NoSuchElementException
 
 ```babble
+;; skip babblebabble: uses Java classes
+;; skip wasm: not portable: java.util.NoSuchElementException
 def drained of T = fn io (it: mut java.util.Iterator of T): bool -> (
     try (it.next(); false) catch: java.util.NoSuchElementException then (true)
 )
