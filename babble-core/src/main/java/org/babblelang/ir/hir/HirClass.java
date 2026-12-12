@@ -336,10 +336,7 @@ public record HirClass(
                         ? Collections.unmodifiableMap(new LinkedHashMap<>(unboxedMethodFunctionIds))
                         : Map.of();
         unboxedReturnMethodFunctionIds =
-                unboxedReturnMethodFunctionIds != null && !unboxedReturnMethodFunctionIds.isEmpty()
-                        ? Collections.unmodifiableMap(
-                                new LinkedHashMap<>(unboxedReturnMethodFunctionIds))
-                        : Map.of();
+                Collections.unmodifiableMap(new LinkedHashMap<>(unboxedReturnMethodFunctionIds));
     }
 
     /** Target-neutral nominal JVM descriptor for member {@code index}. */

@@ -403,7 +403,9 @@ jobs:
           org.jacoco:jacoco-maven-plugin:merge@merge-interpret \
           org.jacoco:jacoco-maven-plugin:merge@merge-compile \
           org.jacoco:jacoco-maven-plugin:merge@merge-compile-O0 \
-          org.jacoco:jacoco-maven-plugin:merge@merge-compile-O2
+          org.jacoco:jacoco-maven-plugin:merge@merge-compile-O2 \
+          org.jacoco:jacoco-maven-plugin:merge@merge-compiler-wasm-o1 \
+          org.jacoco:jacoco-maven-plugin:merge@merge-compiler-wasm-o2
         mvn -B -Pbatest --file pom.xml -DskipTests -Dspotless.check.skip=true verify
     - name: Engine gate (BIP067) over every shard's outcome records
       run: |

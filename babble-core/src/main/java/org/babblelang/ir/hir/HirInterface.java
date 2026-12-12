@@ -59,15 +59,9 @@ public record HirInterface(
         extendedTypes = List.copyOf(extendedTypes);
         body = List.copyOf(body);
         unboxedReturnMembers =
-                unboxedReturnMembers != null && !unboxedReturnMembers.isEmpty()
-                        ? Collections.unmodifiableSet(new LinkedHashSet<>(unboxedReturnMembers))
-                        : Set.of();
+                Collections.unmodifiableSet(new LinkedHashSet<>(unboxedReturnMembers));
         unboxedReturnDefaultFunctionIds =
-                unboxedReturnDefaultFunctionIds != null
-                                && !unboxedReturnDefaultFunctionIds.isEmpty()
-                        ? Collections.unmodifiableMap(
-                                new LinkedHashMap<>(unboxedReturnDefaultFunctionIds))
-                        : Map.of();
+                Collections.unmodifiableMap(new LinkedHashMap<>(unboxedReturnDefaultFunctionIds));
     }
 
     /** Stable target-neutral Babble type identifier ({@code BIP025-D3}). */

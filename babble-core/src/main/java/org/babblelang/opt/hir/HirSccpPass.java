@@ -1280,20 +1280,10 @@ public final class HirSccpPass implements HirPass {
         }
 
         private Eval evalReturnFields(HirExpr.ReturnFields rf, Flow flow, boolean rewriting) {
-            List<HirExpr> fields = rf.fields();
-            List<HirExpr> nf = null;
-            for (int i = 0; i < fields.size(); i++) {
-                HirExpr f = fields.get(i);
-                Eval ev = eval(f, flow, rewriting);
-                if (rewriting && ev.expr() != f) {
-                    if (nf == null) {
-                        nf = new ArrayList<>(fields);
-                    }
-                    nf.set(i, ev.expr());
-                }
-            }
+            List<HirExpr> nf = evalExprList(rf.fields(), null, flow, rewriting);
             flow.reachable = false;
-            return new Eval(nf != null ? new HirExpr.ReturnFields(nf, rf.meta()) : rf, Lat.TOP);
+            return new Eval(
+                    nf != rf.fields() ? new HirExpr.ReturnFields(nf, rf.meta()) : rf, Lat.TOP);
         }
 
         private Eval evalUnpackCall(HirExpr.UnpackCall uc, Flow flow, boolean rewriting) {
@@ -1302,9 +1292,7 @@ public final class HirSccpPass implements HirPass {
                     rewriting && newCall != uc.call()
                             ? new HirExpr.UnpackCall(uc.targets(), newCall, uc.meta())
                             : uc;
-            if (!flow.reachable) {
-                return new Eval(cur, Lat.TOP);
-            }
+            if (!flow.reachable) return new Eval(cur, Lat.TOP);
             for (HirVar t : uc.targets()) {
                 flow.remove(t.id());
                 flow.env.put(t.id(), Lat.BOTTOM);

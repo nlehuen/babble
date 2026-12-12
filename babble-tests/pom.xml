@@ -625,6 +625,7 @@
                                 <configuration>
                                     <dataFileIncludes>
                                         <dataFileInclude>target/jacoco-compile-O2.exec</dataFileInclude>
+                                        <dataFileInclude>target/jacoco-compiler-wasm-o2.exec</dataFileInclude>
                                     </dataFileIncludes>
                                     <outputDirectory>${project.build.directory}/site/jacoco-opt-O2</outputDirectory>
                                     <includes>
@@ -942,6 +943,42 @@
                                         </fileSet>
                                     </fileSets>
                                     <destFile>${project.build.directory}/jacoco-compile-O2.exec</destFile>
+                                </configuration>
+                            </execution>
+                            <execution>
+                                <id>merge-compiler-wasm-o1</id>
+                                <phase>none</phase>
+                                <goals>
+                                    <goal>merge</goal>
+                                </goals>
+                                <configuration>
+                                    <fileSets>
+                                        <fileSet>
+                                            <directory>${project.build.directory}/batest-shards</directory>
+                                            <includes>
+                                                <include>**/jacoco-compiler-wasm-o1.exec</include>
+                                            </includes>
+                                        </fileSet>
+                                    </fileSets>
+                                    <destFile>${project.build.directory}/jacoco-compiler-wasm-o1.exec</destFile>
+                                </configuration>
+                            </execution>
+                            <execution>
+                                <id>merge-compiler-wasm-o2</id>
+                                <phase>none</phase>
+                                <goals>
+                                    <goal>merge</goal>
+                                </goals>
+                                <configuration>
+                                    <fileSets>
+                                        <fileSet>
+                                            <directory>${project.build.directory}/batest-shards</directory>
+                                            <includes>
+                                                <include>**/jacoco-compiler-wasm-o2.exec</include>
+                                            </includes>
+                                        </fileSet>
+                                    </fileSets>
+                                    <destFile>${project.build.directory}/jacoco-compiler-wasm-o2.exec</destFile>
                                 </configuration>
                             </execution>
                         </executions>

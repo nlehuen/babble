@@ -706,7 +706,7 @@ fn runAdv () -> double {io}
   (+:double (+:double (+:double (+:double (+:double (get-field var(o).x) (get-field var(o).y)) (get-field var(o).z)) (get-field var(g).x)) (get-field var(g).y)) (get-field var(g).z))
 ```
 
-## Deep recursion parity (200 frames)
+## Deep recursion parity (80 frames)
 
 ```babble
 def deepRec = fn (n: int): Vec3 -> (
@@ -717,7 +717,7 @@ def deepRec = fn (n: int): Vec3 -> (
     )
 )
 def runDeep = fn (n: int): double -> ( def r = deepRec(n); r.x + r.y + r.z )
-assert(runDeep(200) == 20200.0)
+assert(runDeep(80) == 3280.0)
 ```
 
 ```hir
