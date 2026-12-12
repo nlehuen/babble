@@ -43,6 +43,5 @@ rt.render(
     ),
     background: rt.SolidBackground(o),
     width: 200,
-    aspectRatio: 1.0,
-    samples: 24
+    aspectRatio: 1.0
 )

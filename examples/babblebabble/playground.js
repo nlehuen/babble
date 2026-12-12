@@ -296,7 +296,7 @@ function runCode() {
 }
 
 // Asks the worker to trace the last world again from the current orbit angles: one sample per
-// pixel while dragging, the scene's own count once the drag ends.
+// pixel while dragging, adaptive sampling up to the scene's count once the drag ends.
 function requestOrbit(preview) {
   if (!canOrbit || !worker) return;
   if (orbitBusy) {

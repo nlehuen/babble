@@ -46,7 +46,7 @@ flowchart LR
    - `io/jvm/png.ba`: Thin JVM-only adapter (~65 lines) using `std/time.clock` and `std/sys.runtimeInfo().cpuCount` — the **only** module using `java.*`/`javax.*` (`Thread`, `AtomicInteger`, `BufferedImage`, `ImageIO`).
    - `io/wasm/canvas.ba`: Thin Wasm-only adapter (~20 lines) — the **only** module declaring `axiom wasm.canvas.*`.
 4. **`raytracer_link.ba` — Linkable WebAssembly scene library**
-   - Compiles the core to a standalone `raytracer.wasm` whose scalar `export def` functions (`lambertian`, `sphere`, `sdfSmoothUnion`, `add`, `camera`, `render`, `orbit`, `rerender`, ...) are WebAssembly exports over handle tables, streaming pixels through `axiom wasm.image.*`. The [`babblebabble` playground](../babblebabble/README.md#raytracer-demo-an-interpreted-scene-linked-to-a-compiled-ray-tracer) links them to an interpreted scene description and lets you drag the image to orbit the camera.
+   - Compiles the core to a standalone `raytracer.wasm` whose scalar `export def` functions (`lambertian`, `sphere`, `sdfSmoothUnion`, `add`, `camera`, `render`, `orbit`, `rerender`, ...) are WebAssembly exports over handle tables, streaming pixels through `axiom wasm.image.*`. Renders use [adaptive sampling](#5-adaptive-sampling) (±0.01, rounds of 16) with the requested sample count as the per-pixel cap, so one-sample previews stay uniform. The [`babblebabble` playground](../babblebabble/README.md#raytracer-demo-an-interpreted-scene-linked-to-a-compiled-ray-tracer) links them to an interpreted scene description and lets you drag the image to orbit the camera.
 
 ## Running
 
