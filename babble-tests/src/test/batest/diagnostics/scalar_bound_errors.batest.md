@@ -1,6 +1,6 @@
 # Scalar Bound Diagnostics
 
-Every way a Layer 2 scalar bound annotation can be invalid or empty (`BIP047-P6`, `E0239`), plus the boundary forms that stay valid: exclusion constraints, the `..<` upper bound one past the base maximum, and long literals for `long` bounds. References: `ScalarBoundParser`, `TypeAnnotations`, `DiagnosticCode.E0239`.
+Every way a Layer 2 scalar bound annotation can be invalid or empty (`BIP047-I6`, `E0239`), plus the boundary forms that stay valid: exclusion constraints, the `..<` upper bound one past the base maximum, and long literals for `long` bounds. References: `ScalarBoundParser`, `TypeAnnotations`, `DiagnosticCode.E0239`.
 
 ## Empty excluded range
 

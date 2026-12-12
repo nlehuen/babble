@@ -100,7 +100,7 @@ public final class Types {
     }
 
     /**
-     * A discrete scalar refined by sorted, disjoint closed intervals ({@code BIP047-P7}): {@code
+     * A discrete scalar refined by sorted, disjoint closed intervals ({@code BIP047-I7}): {@code
      * bounded|int(> 0, != 5)|int:1..4;6..2147483647}. {@code is} needs the exact boxed class;
      * {@code as} and declared boundaries widen numerically first, then check the bounds.
      */

@@ -1,6 +1,6 @@
 # Bounded Scalar Axioms
 
-Layer 2 scalar bounds in `BIP019` axioms (`BIP047-P6`): curated `String.length(): int(>= 0)`, local `axiom` return bounds that callers may rely on, and local `axiom` parameter bounds that callers must satisfy because the return bounds may depend on them. References: `AxiomBuiltinParser`, `AxiomData`, `JavaNullability`, `JavaTypeBridge`, `JavaCallSolver`.
+Layer 2 scalar bounds in `BIP019` axioms (`BIP047-I6`): curated `String.length(): int(>= 0)`, local `axiom` return bounds that callers may rely on, and local `axiom` parameter bounds that callers must satisfy because the return bounds may depend on them. References: `AxiomBuiltinParser`, `AxiomData`, `JavaNullability`, `JavaTypeBridge`, `JavaCallSolver`.
 
 ## Local axiom return bounds satisfy a bounded definition
 

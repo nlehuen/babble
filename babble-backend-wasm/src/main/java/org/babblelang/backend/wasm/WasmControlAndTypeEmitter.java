@@ -313,7 +313,7 @@ final class WasmControlAndTypeEmitter {
     }
 
     /**
-     * {@code bounded|int(> 0)|int:1..2147483647} ({@code BIP047-P7}): {@code is} needs the exact
+     * {@code bounded|int(> 0)|int:1..2147483647} ({@code BIP047-I7}): {@code is} needs the exact
      * boxed kind, {@code as} also accepts narrower integral kinds; either way the (widened) value
      * must fall in one of the closed intervals.
      */

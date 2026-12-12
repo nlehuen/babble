@@ -1907,7 +1907,7 @@ final class HirSccpBounds {
     }
 
     /**
-     * Seeds Layer 2 parameter types such as {@code b: int(> 0)} into CVRP (BIP047-P7): every call
+     * Seeds Layer 2 parameter types such as {@code b: int(> 0)} into CVRP (BIP047-I7): every call
      * site is checked statically, and dynamic boundaries check the same descriptor, so the declared
      * bounds hold on entry.
      */

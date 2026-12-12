@@ -9,7 +9,7 @@ import org.junit.jupiter.api.Test;
 
 /**
  * Laws of the {@code bounded|<display>|<base>:<lo>..<hi>;...} runtime descriptor ({@code
- * BIP047-P7}): {@code is} needs the exact boxed kind and a value inside the intervals, {@code as}
+ * BIP047-I7}): {@code is} needs the exact boxed kind and a value inside the intervals, {@code as}
  * widens integral values first and then checks, and a bounded parameter never accepts every value
  * of a Java parameter class.
  */

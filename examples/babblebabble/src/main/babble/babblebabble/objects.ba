@@ -120,7 +120,7 @@ export def checkType = fn io (v: Val, t: shared ast.TypeAst, env: Env): bool -> 
         )
         def bounds = t.bounds
         if bounds != null then (
-            ;; `is int(> 0)` (BIP047-P7): the exact scalar kind, then a value inside the bounds.
+            ;; `is int(> 0)` (BIP047-I7): the exact scalar kind, then a value inside the bounds.
             def kindOnly = ast.SimpleTypeAst(t.name, list of ast.TypeAst (), ast.NullMod.NONE, t.span)
             if not checkType(v, kindOnly, env) then (return false)
             return inScalarBounds(bounds, scalarAsLong(v))
@@ -199,7 +199,7 @@ export def checkType = fn io (v: Val, t: shared ast.TypeAst, env: Env): bool -> 
     false
 )
 
-;; Canonical Layer 2 display (BIP047-P7), matching IntBounds.formatSurface: the outer hull, then
+;; Canonical Layer 2 display (BIP047-I7), matching IntBounds.formatSurface: the outer hull, then
 ;; one `!= gap` clause per hole, so error messages match the reference interpreter's.
 def boundKindMin = fn (n: string): long -> (
     match n
@@ -391,7 +391,7 @@ export def castValue = fn io (v: shared Val, t: shared ast.TypeAst, env: Env): s
     def vr = ops.numericRank(v)
     if tr != null and vr != null and vr < tr then (
         def widened = ops.widenNumericToRank(v, tr)
-        ;; Bounded targets check the widened value too (BIP047-P7): byte(-1) as int(> 0) fails.
+        ;; Bounded targets check the widened value too (BIP047-I7): byte(-1) as int(> 0) fails.
         if not (t is ast.SimpleTypeAst and t.bounds != null) or checkType(widened, t, env) then (
             return widened
         )

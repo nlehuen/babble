@@ -1,6 +1,6 @@
 # Bounded Scalar Runtime Type Tests and Casts
 
-Runtime `is`, `as`, and `match` type patterns against Layer 2 bounded scalars (`BIP047-P7`): `is` needs the exact scalar kind and a value inside the bounds, while `as` first widens a narrower integral value and then checks the bounds. The checks use the `bounded|<display>|<base>:<lo>..<hi>;...` runtime descriptor in every backend. References: `LoweringAnalyzer.descriptor`, `org.babblelang.runtime.jvm.Types`, `WasmTypeDesc`, `WasmControlAndTypeEmitter`.
+Runtime `is`, `as`, and `match` type patterns against Layer 2 bounded scalars (`BIP047-I7`): `is` needs the exact scalar kind and a value inside the bounds, while `as` first widens a narrower integral value and then checks the bounds. The checks use the `bounded|<display>|<base>:<lo>..<hi>;...` runtime descriptor in every backend. References: `LoweringAnalyzer.descriptor`, `org.babblelang.runtime.jvm.Types`, `WasmTypeDesc`, `WasmControlAndTypeEmitter`.
 
 ## Type tests check the bounds of any values
 

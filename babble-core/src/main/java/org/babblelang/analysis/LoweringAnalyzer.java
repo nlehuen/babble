@@ -902,7 +902,7 @@ final class LoweringAnalyzer {
     /** How the runtime checks a type ({@code Types}), or null when it needs no check. */
     static String descriptor(Type type) {
         if (type instanceof Type.BoundedScalar bs) {
-            // bounded|int(> 0, != 5)|int:1..4;6..2147483647 (BIP047-P7): the payload keeps `,`
+            // bounded|int(> 0, != 5)|int:1..4;6..2147483647 (BIP047-I7): the payload keeps `,`
             // and `|` out so composite descriptors need no extra escaping.
             StringBuilder payload = new StringBuilder().append(bs.base()).append(':');
             org.babblelang.analysis.model.IntBounds b = bs.bounds();
