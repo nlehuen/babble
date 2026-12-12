@@ -303,6 +303,7 @@ fn checkEmpty (x:long) -> bool {nothrow unique}
 ## Char and double range isEmpty folding
 
 ```babble
+;; skip interpreter-lean: unsupported: char literal
 def ric = fn (a: char, b: char) -> (a..b)
 def rxc = fn (a: char, b: char) -> (a..<b)
 def checkCharDoubleEmpty = fn (): bool -> (

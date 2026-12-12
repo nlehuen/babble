@@ -199,10 +199,99 @@ export def checkType = fn io (v: Val, t: shared ast.TypeAst, env: Env): bool -> 
     false
 )
 
+;; Canonical Layer 2 display (BIP047-P7), matching IntBounds.formatSurface: the outer hull, then
+;; one `!= gap` clause per hole, so error messages match the reference interpreter's.
+def boundKindMin = fn (n: string): long -> (
+    match n
+        case "byte" then (-128L)
+        case "short" then (-32768L)
+        case "char" then (0L)
+        case "int" then (-2147483648L)
+        else (-9223372036854775807L - 1L)
+)
+
+def boundKindMax = fn (n: string): long -> (
+    match n
+        case "byte" then (127L)
+        case "short" then (32767L)
+        case "char" then (65535L)
+        case "int" then (2147483647L)
+        else (9223372036854775807L)
+)
+
+def hex4 = fn (v: long): string -> (
+    def digits = "0123456789abcdef"
+    var out = ""
+    var shift = 12
+    while shift >= 0 then (
+        def d = int((v >> shift) & 15L)
+        out = out + digits.substring(d, d + 1)
+        shift -= 4
+    )
+    out
+)
+
+def formatBoundValue = fn (v: long, n: string): string -> (
+    if n == "char" then (
+        if v == 0L then (return "'\\0'")
+        if v == 8L then (return "'\\b'")
+        if v == 9L then (return "'\\t'")
+        if v == 10L then (return "'\\n'")
+        if v == 12L then (return "'\\f'")
+        if v == 13L then (return "'\\r'")
+        if v == 39L then (return "'\\''")
+        if v == 92L then (return "'\\\\'")
+        if v >= 32L and v <= 126L then (return "'" + string(char(int(v))) + "'")
+        return "'\\u" + hex4(v) + "'"
+    )
+    if n == "long" and (v < -2147483648L or v > 2147483647L) then (return string(v) + "L")
+    string(v)
+)
+
+def formatScalarBounds = fn (n: string, b: ast.ScalarBoundsAst): string -> (
+    def iv = b.intervals
+    if iv.isEmpty() then (return n + "()")
+    def kMin = boundKindMin(n)
+    def kMax = boundKindMax(n)
+    def lo = iv.get(0)
+    def hi = iv.get(iv.size() - 1)
+    def clauses = list of string ()
+    if lo > kMin or hi < kMax then (
+        if lo == hi then (
+            clauses.add("== " + formatBoundValue(lo, n))
+        ) else if lo == kMin then (
+            clauses.add(if n != "char" and hi == -1L then ("< 0") else ("<= " + formatBoundValue(hi, n)))
+        ) else if hi == kMax then (
+            clauses.add(if n != "char" and lo == 1L then ("> 0") else (">= " + formatBoundValue(lo, n)))
+        ) else (
+            clauses.add(formatBoundValue(lo, n) + ".." + formatBoundValue(hi, n))
+        )
+    )
+    var i = 1
+    while i + 1 < iv.size() then (
+        def gapLo = iv.get(i) + 1L
+        def gapHi = iv.get(i + 1) - 1L
+        clauses.add(
+            "!= " + formatBoundValue(gapLo, n) + (if gapLo < gapHi then (".." + formatBoundValue(gapHi, n)) else (""))
+        )
+        i += 2
+    )
+    var out = n + "("
+    var k = 0
+    while k < clauses.size() then (
+        if k > 0 then (out = out + ", ")
+        out = out + clauses.get(k)
+        k += 1
+    )
+    out + ")"
+)
+
 export def typeDisplayName = fn (t: ast.TypeAst): string -> (
     if t is ast.NullTypeAst then (return "null")
     if t is ast.SimpleTypeAst then (
         var s = t.name
+        def bounds = t.bounds
+        if bounds != null then (s = formatScalarBounds(t.name, bounds))
         if t.nullMod == ast.NullMod.NULLABLE then (s = s + "?")
         return s
     )

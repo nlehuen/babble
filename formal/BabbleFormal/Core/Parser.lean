@@ -172,6 +172,27 @@ def skipParens : P Unit := do
     if isOp t "(" then depth := depth + 1
     else if isOp t ")" then depth := depth - 1
 
+/-- Whether `(` starts a `scalarBounds` constraint list (`BIP047-P6`), not call arguments such as
+`Box of int (10)`. -/
+def startsScalarBounds : P Bool := do
+  let saved ← get
+  let ok ←
+    if !(← atOp "(") then pure false
+    else do
+      discard advance; skipNL
+      let t ← peek
+      if ["<", "<=", ">", ">=", "==", "!=", "<>"].any (isOp t ·) then pure true
+      else
+        if isOp t "-" then discard advance
+        let lit ← peek
+        if lit.kind == .int || lit.kind == .long then
+          discard advance; skipNL
+          let r ← peek
+          pure (isOp r ".." || isOp r "..<")
+        else pure false
+  set saved
+  pure ok
+
 def tyOfName (name : String) : P Ty :=
   match name with
   | "int" => pure .int
@@ -254,6 +275,8 @@ def parseNullableType : Nat → P Ty
           name := name ++ "." ++ (← advance).text
         else break
       let mut ty ← if t.kind == .kw then tyOfName name else pure (.other name)
+      if t.kind == .kw && ["byte", "short", "char", "int", "long", "float", "double", "bool", "string"].contains name then
+        if ← startsScalarBounds then skipParens
       if ← atKw "of" then
         discard advance
         if ← atOp "(" then skipParens

@@ -1929,6 +1929,36 @@ final class HirSccpBounds {
         }
     }
 
+    static HirSccpPass.Eval evalAsOp(HirExpr.As a, HirSccpPass.Eval left, boolean rewriting) {
+        HirExpr.As cur =
+                (rewriting && left.expr() != a.left())
+                        ? new HirExpr.As(
+                                left.expr(),
+                                a.target(),
+                                a.samTarget(),
+                                a.targetDescriptor(),
+                                a.meta())
+                        : a;
+        PrimitiveKind bk = boundedDescriptorKind(a.targetDescriptor());
+        IntBounds ab = bk != null ? boundedDescriptorBounds(a.targetDescriptor()) : null;
+        return new HirSccpPass.Eval(cur, ab != null ? Lat.ofBounds(ab, bk) : Lat.BOTTOM);
+    }
+
+    static PrimitiveKind boundedDescriptorKind(String descriptor) {
+        if (descriptor == null || !descriptor.startsWith("bounded|")) {
+            return null;
+        }
+        String payload = descriptor.substring(descriptor.lastIndexOf('|') + 1);
+        return switch (payload.substring(0, payload.indexOf(':'))) {
+            case "byte" -> PrimitiveKind.BYTE;
+            case "short" -> PrimitiveKind.SHORT;
+            case "char" -> PrimitiveKind.CHAR;
+            case "int" -> PrimitiveKind.INT;
+            case "long" -> PrimitiveKind.LONG;
+            default -> null;
+        };
+    }
+
     /** Bounds of a {@code bounded|<display>|<base>:<lo>..<hi>;...} descriptor, else null. */
     static IntBounds boundedDescriptorBounds(String descriptor) {
         if (descriptor == null || !descriptor.startsWith("bounded|")) {

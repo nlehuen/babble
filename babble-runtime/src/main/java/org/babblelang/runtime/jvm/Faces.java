@@ -112,10 +112,14 @@ public final class Faces {
             Class<?>[] markers,
             String[] paramDescriptors,
             ScriptRuntime rt) {
+        String[] declaredDescriptors = declaredParamChecks(callable);
         if (paramDescriptors == null) {
             // The conversion site knew nothing of the callable (it came from any): check what
             // the callable itself declares, as the interpreter does at every call.
-            paramDescriptors = declaredParamChecks(callable);
+            paramDescriptors = declaredDescriptors;
+            declaredDescriptors = null;
+        } else {
+            declaredDescriptors = extraDeclaredChecks(paramDescriptors, declaredDescriptors);
         }
         List<Class<?>> normalizedMarkers = normalizeMarkers(type, markers);
         SamFactory sam =
@@ -138,7 +142,8 @@ public final class Faces {
         if (sam.factory != null) {
             try {
                 return sam.factory.invokeExact(
-                        new SamInvoker(callable, sam, paramDescriptors, resolvedRt));
+                        new SamInvoker(
+                                callable, sam, paramDescriptors, declaredDescriptors, resolvedRt));
             } catch (RuntimeException | Error e) {
                 throw e;
             } catch (Throwable t) {
@@ -158,7 +163,30 @@ public final class Faces {
         return Proxy.newProxyInstance(
                 loader(proxyInterfaces),
                 proxyInterfaces,
-                new FunctionHandler(callable, sam, paramDescriptors, resolvedRt));
+                new FunctionHandler(
+                        callable, sam, paramDescriptors, declaredDescriptors, resolvedRt));
+    }
+
+    private static String[] extraDeclaredChecks(String[] siteChecks, String[] declaredChecks) {
+        if (declaredChecks == null) {
+            return null;
+        }
+        String[] extra = null;
+        for (int i = 0; i < declaredChecks.length; i++) {
+            String decl = declaredChecks[i];
+            if (decl == null || decl.isEmpty()) {
+                continue;
+            }
+            String site = siteChecks != null && i < siteChecks.length ? siteChecks[i] : null;
+            if (decl.equals(site)) {
+                continue;
+            }
+            if (extra == null) {
+                extra = new String[declaredChecks.length];
+            }
+            extra[i] = decl;
+        }
+        return extra;
     }
 
     private static List<Class<?>> normalizeMarkers(Class<?> samType, Class<?>[] markers) {
@@ -374,13 +402,19 @@ public final class Faces {
         private final Callable callable;
         private final SamFactory sam;
         private final String[] paramDescriptors;
+        private final String[] declaredDescriptors;
         private final ScriptRuntime rt;
 
         private SamInvoker(
-                Callable callable, SamFactory sam, String[] paramDescriptors, ScriptRuntime rt) {
+                Callable callable,
+                SamFactory sam,
+                String[] paramDescriptors,
+                String[] declaredDescriptors,
+                ScriptRuntime rt) {
             this.callable = callable;
             this.sam = sam;
             this.paramDescriptors = paramDescriptors;
+            this.declaredDescriptors = declaredDescriptors;
             this.rt = rt;
         }
 
@@ -393,6 +427,12 @@ public final class Faces {
                         && paramDescriptors[i] != null
                         && !paramDescriptors[i].isEmpty()) {
                     val = Types.check(val, paramDescriptors[i]);
+                }
+                if (declaredDescriptors != null
+                        && i < declaredDescriptors.length
+                        && declaredDescriptors[i] != null
+                        && !declaredDescriptors[i].isEmpty()) {
+                    val = Types.check(val, declaredDescriptors[i]);
                 }
                 args[i] = val;
             }
@@ -848,13 +888,19 @@ public final class Faces {
         private final Callable callable;
         private final SamFactory sam;
         private final String[] paramDescriptors;
+        private final String[] declaredDescriptors;
         private final ScriptRuntime rt;
 
         FunctionHandler(
-                Callable callable, SamFactory sam, String[] paramDescriptors, ScriptRuntime rt) {
+                Callable callable,
+                SamFactory sam,
+                String[] paramDescriptors,
+                String[] declaredDescriptors,
+                ScriptRuntime rt) {
             this.callable = callable;
             this.sam = sam;
             this.paramDescriptors = paramDescriptors;
+            this.declaredDescriptors = declaredDescriptors;
             this.rt = rt;
         }
 
@@ -877,6 +923,13 @@ public final class Faces {
                     for (int i = 0; i < babble.length && i < paramDescriptors.length; i++) {
                         if (paramDescriptors[i] != null && !paramDescriptors[i].isEmpty()) {
                             babble[i] = Types.check(babble[i], paramDescriptors[i]);
+                        }
+                    }
+                }
+                if (declaredDescriptors != null) {
+                    for (int i = 0; i < babble.length && i < declaredDescriptors.length; i++) {
+                        if (declaredDescriptors[i] != null && !declaredDescriptors[i].isEmpty()) {
+                            babble[i] = Types.check(babble[i], declaredDescriptors[i]);
                         }
                     }
                 }
