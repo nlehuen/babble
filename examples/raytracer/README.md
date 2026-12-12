@@ -33,7 +33,7 @@ flowchart LR
    - **Math & Interfaces**: `vec3.ba` (`record Vec3` with `Vec3.srgb` and cosine-weighted `Vec3.randomCosineDirection`), `onb.ba` (orthonormal basis `Onb` around a normal, *Ray Tracing: The Rest of Your Life* ch. 7–8), `ray.ba`, flat 6-double `aabb.ba` (with unboxed `Interval` slab span), `interfaces.ba` (`Describable`, `Scatter`, `AreaLight`, `Material`, `HitRecord`, `Hittable`, `emptyHittable`), `color.ba`, `background.ba` (`SkyBackground`, `SolidBackground`).
    - **Core Material Library (`materials.ba`)**: Immutable `record` materials implementing `Material` — `Lambertian`, `CosineLambertian` (the same cos θ / π bounce sampled through an `Onb`), `Metal`, `Dielectric`, `Emissive`, and `Toon`.
    - **Core Geometry Library (`geometry/`)**: `Sphere`, planar `Quad` & 6-sided `Box`, rigid-body `Translate` & `RotateY` transforms, oriented `Ellipsoid`, analytic tapered `RoundCone` (+ `addQuadraticBezierTube`), Fourier-contoured 3D `SculptedLobe`, Signed Distance Fields ([Inigo Quilez — Distance Functions](https://iquilezles.org/articles/distfunctions/), `sdf.ba`: `SdfSphere`, `SdfEllipsoid`, `SdfRoundCone`, `SdfBox`, `SdfRoundBox`, `SdfBoxFrame`, `SdfTorus`, `SdfCapsule`, `SdfCylinder`, `SdfOctahedron`, `SdfFn`; `sdf_ops.ba`: exact & C1 smooth CSG Booleans, `SdfRound`, `SdfOnion`, rigid/scale/twist transforms), sphere-tracing `RaymarchedSdf` ([Inigo Quilez — Raymarching Distance Fields](https://iquilezles.org/articles/raymarchingdf/), `raymarched_sdf.ba`, with AABB slab clipping, signed interior refraction, 4-tap [tetrahedral SDF normals](https://iquilezles.org/articles/normalsSDF/), zero-allocation per-hit `MaterialField`, and optional view-independent 3D near-miss cartoon silhouette outlining via `outlineMat` / `outlineWidth`), pure-Babble `HittableList` (`implements Hittable, Iterable of Hittable`), and pure-Babble `BVHNode`.
-   - **Rendering (`camera.ba`, `scene.ba`, `core.ba`)**: Pure thin-lens `Camera` with optional direct area-light sampling (Next Event Estimation) and `BIP017` effect-polymorphic `renderRow` (`fn calling emit`), plus `Scene` record bundling world, camera, and seed.
+   - **Rendering (`camera.ba`, `scene.ba`, `core.ba`)**: Pure thin-lens `Camera` with optional direct area-light sampling (Next Event Estimation), optional per-scanline [adaptive sampling](#5-adaptive-sampling), and `BIP017` effect-polymorphic `renderRow` (`fn calling emit`), plus `Scene` record bundling world, camera, and seed.
 2. **`scenes/` — Pure scene definitions (`WASM_BARE`-clean)**
    - `weekend_cover.ba` (*Ray Tracing in One Weekend* Ch. 14 22×22 marble cover scene)
    - `three_spheres.ba` (*Ray Tracing in One Weekend* Ch. 13 three-spheres scene)
@@ -77,6 +77,13 @@ python3 examples/raytracer/assets/score_triceratops.py
 
 Pass `1` as the thread count to run single-threaded (also works under `-Dbabble.mode=interpret`).
 
+Two more optional arguments turn on [adaptive sampling](#5-adaptive-sampling): `[tolerance] [minSamples]` after the thread count, with `samples` becoming the per-pixel cap:
+
+```bash
+# Cornell Box, 16 to 1024 spp per pixel, each pixel within ±0.01 of full scale at 95% confidence
+java -jar target/babble-1.0-SNAPSHOT.jar examples/raytracer/raytracer_jvm.ba cornell-box examples/raytracer/assets/cornell_box.png 400 1024 16 0.01
+```
+
 ### 2. Portable PPM output on JVM, AOT jar, or WebAssembly Node.js (`raytracer_ppm.ba`)
 
 ```bash
@@ -86,6 +93,9 @@ java -jar target/babble-1.0-SNAPSHOT.jar examples/raytracer/raytracer_ppm.ba > s
 # Ahead-of-time standalone JVM jar
 java -jar target/babble-1.0-SNAPSHOT.jar -compile examples/raytracer/raytracer_ppm.ba -o raytracer.jar
 java -jar raytracer.jar > scene.ppm
+
+# Adaptive sampling: [scene] [width] [samples] [maxDepth] [gridRadius] [tolerance] [minSamples]
+java -jar target/babble-1.0-SNAPSHOT.jar examples/raytracer/raytracer_ppm.ba cornell-box 300 512 10 11 0.01 > cornell_box.ppm
 
 # WebAssembly 3.0 (WasmGC) on Node.js — produces the exact same PPM byte-for-byte
 java -jar target/babble-1.0-SNAPSHOT.jar -compile -target wasm-js examples/raytracer/raytracer_ppm.ba -o raytracer.wasm
@@ -125,13 +135,37 @@ curl -sS -D - -X POST "http://127.0.0.1:7332/render?width=160&spp=32&ref=assets/
   --data-binary @examples/raytracer/scenes/triceratops.ba \
   -o diff_strip.png
 
+# Adaptive sampling: up to 256 spp per pixel, each pixel within ±0.01 (minSpp defaults to 16)
+curl -sS -X POST "http://127.0.0.1:7332/render?width=240&spp=256&adaptive=0.01&minSpp=16" \
+  --data-binary @examples/raytracer/scenes/cornell_box.ba \
+  -o cornell_adaptive.png
+
 # Multi-angle 6-view turntable contact sheet (reuses one BVH build)
 curl -sS -X POST "http://127.0.0.1:7332/render?width=200&spp=16&turntable=front,right30,left30,top35,side90,back" \
   --data-binary @examples/raytracer/scenes/triceratops.ba \
   -o turntable.png
 ```
 
-### 5. Pure-Babble Self-Test Suite (`selftest.ba`)
+### 5. Adaptive sampling
+
+By default every pixel takes exactly `samplesPerPixel` samples. With a `Camera` `adaptiveTolerance` above `0.0` (`registry.buildScene(adaptiveTolerance: ...)`, `Camera.withAdaptiveSampling(...)`, the `tolerance` CLI argument, or `adaptive=` on the render server), `samplesPerPixel` becomes a per-pixel cap and each scanline is sampled in rounds of `adaptiveMinSamples` (default 16) samples per pixel:
+
+1. Each pixel tracks the per-channel sum and sum of squares of its samples.
+2. After each round, a pixel's error is the 95% confidence half-width of its *displayed* value (after the gamma-2 `sqrt`, by the delta method: `1.96·σ / (2·sqrt(n·mean))`) relative to `adaptiveTolerance`, which is a fraction of full scale (`0.01` ≈ ±2.5 of 255 levels).
+3. A pixel takes another round while it, **or any pixel within 2 of it on the same row**, is above tolerance and it is under the cap. A pixel whose first samples all missed a rare contribution (a dark corner lit only by indirect bounces, a pixel straddling the light's edge) reports zero variance; its noisier neighbors keep it sampling instead of leaving it black.
+
+Flat regions (sky, backgrounds, walls) stop at `adaptiveMinSamples` while edges, soft shadows, depth of field and caustics keep sampling. Because the stopping rule only looks along the row and every row draws from its own `Lcg32.forRow(seed, y)`, adaptive renders stay byte-for-byte identical across thread counts, `interpret`, `-O0`/`-O1`/`-O2`, and WebAssembly. `Camera.rowSampleCounts(j, world, seed)` returns how many samples each pixel of a row took.
+
+Adaptive sampling saves time, not quality: at a given tolerance it reaches about the error of the matching fixed sample count, sooner. Single runs on 32 threads, RMSE in 8-bit display space against a 4096-spp (Cornell Box) or 2048-spp (Weekend Cover) reference:
+
+|         Scene          |      Fixed sampling       |          Adaptive sampling          |
+|------------------------|---------------------------|-------------------------------------|
+| Cornell Box, 200×200   | 512 spp: RMSE 1.58, 4.6 s | ±0.01, ≤ 512 spp: RMSE 1.58, 4.0 s  |
+| Weekend Cover, 320×180 | 256 spp: RMSE 1.89, 0.9 s | ±0.01, ≤ 256 spp: RMSE 1.91, 0.74 s |
+
+The Cornell Box is noisy almost everywhere, so it gains least. Scenes with sky or flat backgrounds gain more.
+
+### 6. Pure-Babble Self-Test Suite (`selftest.ba`)
 
 ```bash
 java -jar target/babble-1.0-SNAPSHOT.jar examples/raytracer/selftest.ba

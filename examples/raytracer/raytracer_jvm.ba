@@ -6,12 +6,17 @@
     Multi-threaded rendering runs identically in both compiled and -Dbabble.mode=interpret modes.
 
     Usage:
-        java -jar target/babble-1.0-SNAPSHOT.jar examples/raytracer/raytracer_jvm.ba [scene] [output.png] [width] [samples] [threads]
+        java -jar target/babble-1.0-SNAPSHOT.jar examples/raytracer/raytracer_jvm.ba [scene] [output.png] [width] [samples] [threads] [tolerance] [minSamples]
+
+    `samples` is the per-pixel sample count, or with a `tolerance` > 0 (adaptive sampling, e.g.
+    0.01) the per-pixel cap: each pixel stops after `minSamples` (default 16) samples or more once
+    its displayed color is known within ±tolerance at 95% confidence.
 
     Examples:
         java -jar target/babble-1.0-SNAPSHOT.jar examples/raytracer/raytracer_jvm.ba cover demo.png 800 20 16
         java -jar target/babble-1.0-SNAPSHOT.jar examples/raytracer/raytracer_jvm.ba triceratops triceratops.png
         java -jar target/babble-1.0-SNAPSHOT.jar examples/raytracer/raytracer_jvm.ba cornell-box cornell_box.png 400 256 16
+        java -jar target/babble-1.0-SNAPSHOT.jar examples/raytracer/raytracer_jvm.ba cornell-box cornell_box.png 400 1024 16 0.01
         java -jar target/babble-1.0-SNAPSHOT.jar examples/raytracer/raytracer_jvm.ba sdf-cube sdf_cube.png 800 96 16
 ;;)
 
@@ -37,18 +42,27 @@ def outputPath: string = cli.argStr(1, defaultOut)
 def width: int = cli.argInt(2, 0)
 def samples: int = cli.argInt(3, 0)
 def threads: int = cli.argInt(4, sys.runtimeInfo().cpuCount)
+def tolerance: double = cli.argDouble(5, 0.0)
+def minSamples: int = cli.argInt(6, 16)
 
 def scene = registry.buildScene(
     sceneId: sceneId,
     imageWidth: width,
-    samplesPerPixel: samples
+    samplesPerPixel: samples,
+    adaptiveTolerance: tolerance,
+    adaptiveMinSamples: minSamples
 )
 def cam = scene.camera
 
 println(
     "Rendering ", scene.name, " (",
     cam.imageWidth, "x", cam.imageHeight, ", ",
-    cam.samplesPerPixel, " spp, ",
+    if cam.adaptiveTolerance > 0.0 then (
+        "" + cam.adaptiveMinSamples + "-" + cam.samplesPerPixel + " adaptive spp at ±" +
+            cam.adaptiveTolerance
+    ) else (
+        "" + cam.samplesPerPixel + " spp"
+    ), ", ",
     threads, " threads) -> ", outputPath
 )
 def elapsedMs: long = png.renderPng(scene, outputPath, threads)

@@ -7,9 +7,11 @@
       - WebAssembly 3.0 on Node.js (-compile -target wasm-js)
 
     Usage:
-        java -jar target/babble-1.0-SNAPSHOT.jar examples/raytracer/raytracer_ppm.ba [scene] [width] [samples] [maxDepth] [gridRadius] > scene.ppm
+        java -jar target/babble-1.0-SNAPSHOT.jar examples/raytracer/raytracer_ppm.ba [scene] [width] [samples] [maxDepth] [gridRadius] [tolerance] [minSamples] > scene.ppm
         java -jar target/babble-1.0-SNAPSHOT.jar -compile -target wasm-js examples/raytracer/raytracer_ppm.ba -o raytracer.wasm
-        node raytracer.mjs [scene] [width] [samples] [maxDepth] [gridRadius] > scene.ppm
+        node raytracer.mjs [scene] [width] [samples] [maxDepth] [gridRadius] [tolerance] [minSamples] > scene.ppm
+
+    A `tolerance` > 0 turns on adaptive sampling with `samples` as the per-pixel cap (see core/camera.ba).
 
     Scenes: cover (default), three-spheres, triceratops, cornell-box, sdf-cube.
 ;;)
@@ -34,13 +36,17 @@ def width: int = cli.argInt(1, 0)
 def samples: int = cli.argInt(2, 0)
 def maxDepth: int = cli.argInt(3, 0)
 def gridRadius: int = cli.argInt(4, 11)
+def tolerance: double = cli.argDouble(5, 0.0)
+def minSamples: int = cli.argInt(6, 16)
 
 def scene = registry.buildScene(
     sceneId: sceneId,
     imageWidth: width,
     samplesPerPixel: samples,
     maxDepth: maxDepth,
-    gridRadius: gridRadius
+    gridRadius: gridRadius,
+    adaptiveTolerance: tolerance,
+    adaptiveMinSamples: minSamples
 )
 
 def ppm = PpmSink()

@@ -473,7 +473,9 @@ public final class RenderServer implements Closeable {
             opts.bgMode(),
             opts.bgR(),
             opts.bgG(),
-            opts.bgB()
+            opts.bgB(),
+            opts.adaptiveTolerance(),
+            opts.adaptiveMinSamples()
         };
         Object raw = renderFn.call(rt, args, null, SITE_RENDER);
         if (raw instanceof JavaValue jv) {
@@ -645,6 +647,8 @@ public final class RenderServer implements Closeable {
             double bgR,
             double bgG,
             double bgB,
+            double adaptiveTolerance,
+            int adaptiveMinSamples,
             List<TurntableView> turntable,
             String refPath,
             boolean diff,
@@ -676,6 +680,8 @@ public final class RenderServer implements Closeable {
         double bgR = 1.0;
         double bgG = 1.0;
         double bgB = 1.0;
+        double adaptiveTolerance = 0.0;
+        int adaptiveMinSamples = 16;
         List<TurntableView> turntable = List.of();
         String refPath = null;
         boolean diff = false;
@@ -757,6 +763,13 @@ public final class RenderServer implements Closeable {
                             }
                         }
                     }
+                    case "adaptive", "tolerance" -> adaptiveTolerance = parsePositiveDouble(v, k);
+                    case "minSpp", "minSamples" -> {
+                        adaptiveMinSamples = parsePositiveInt(v, k);
+                        if (adaptiveMinSamples < 2) {
+                            throw new IllegalArgumentException(k + " must be >= 2: " + v);
+                        }
+                    }
                     case "turntable" -> turntable = parseTurntable(v);
                     case "ref", "reference" -> refPath = v;
                     case "diff" -> diff = parseBool(v, k);
@@ -775,7 +788,8 @@ public final class RenderServer implements Closeable {
         return new RenderOptions(
                 width, aspect, spp, maxDepth, hasSeed, seed, threads, vfov, hasLookFrom, fromX,
                 fromY, fromZ, hasLookAt, atX, atY, atZ, hasOrbit, yaw, pitch, dist, bgMode, bgR,
-                bgG, bgB, turntable, refPath, diff, format, sourceName);
+                bgG, bgB, adaptiveTolerance, adaptiveMinSamples, turntable, refPath, diff, format,
+                sourceName);
     }
 
     private static List<TurntableView> parseTurntable(String raw) {

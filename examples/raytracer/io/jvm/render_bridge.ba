@@ -57,7 +57,9 @@ export def renderTarget = fn io (
     bgMode: int,
     bgR: double,
     bgG: double,
-    bgB: double
+    bgB: double,
+    adaptiveTolerance: double,
+    adaptiveMinSamples: int
 ): mut shared java.awt.image.BufferedImage -> (
     def isSceneTarget: bool = target is Scene
     def world: shared Hittable = if target is Scene then (
@@ -137,8 +139,22 @@ export def renderTarget = fn io (
         baseCam.background
     )
 
+    def sameSampling: bool = adaptiveTolerance <= 0.0 or
+        (adaptiveTolerance == baseCam.adaptiveTolerance and
+                adaptiveMinSamples == baseCam.adaptiveMinSamples)
+    def effTolerance: double = if adaptiveTolerance > 0.0 then (
+        adaptiveTolerance
+    ) else (
+        baseCam.adaptiveTolerance
+    )
+    def effMinSamples: int = if adaptiveTolerance > 0.0 then (
+        adaptiveMinSamples
+    ) else (
+        baseCam.adaptiveMinSamples
+    )
+
     def effCam: Camera = if isSceneTarget and width <= 0 and aspectRatio <= 0.0 and spp <= 0 and
-        maxDepth <= 0 and vfov <= 0.0 and not cameraMoved and bgMode == 0 then (
+        maxDepth <= 0 and vfov <= 0.0 and not cameraMoved and bgMode == 0 and sameSampling then (
         baseCam
     ) else (
         Camera(
@@ -153,7 +169,9 @@ export def renderTarget = fn io (
             defocusAngle: baseCam.defocusAngle,
             focusDist: effFocusDist,
             background: effBg,
-            lights: baseCam.lights
+            lights: baseCam.lights,
+            adaptiveTolerance: effTolerance,
+            adaptiveMinSamples: effMinSamples
         )
     )
 

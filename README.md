@@ -776,6 +776,8 @@ java -jar target/babble-1.0-SNAPSHOT.jar examples/raytracer/raytracer_jvm.ba cov
 java -jar target/babble-1.0-SNAPSHOT.jar examples/raytracer/raytracer_jvm.ba sdf-cube sdf_cube.png 800 96 16
 java -jar target/babble-1.0-SNAPSHOT.jar examples/raytracer/raytracer_jvm.ba triceratops triceratops.png
 java -jar target/babble-1.0-SNAPSHOT.jar examples/raytracer/raytracer_jvm.ba cornell-box cornell_box.png 400 256 16
+# Adaptive sampling: up to 1024 spp per pixel, stopping once each pixel is known within ±0.01
+java -jar target/babble-1.0-SNAPSHOT.jar examples/raytracer/raytracer_jvm.ba cornell-box cornell_box.png 400 1024 16 0.01
 ```
 
 For portable PPM output (`raytracer_ppm.ba`), the exact same script runs on the JVM, compiles
