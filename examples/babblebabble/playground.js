@@ -12,15 +12,19 @@ def tag = match p
     case is Point(3, def y) then ("x=3, y=" + y)
     else ("other")
 
-println("Point:", p, "norm2=", p.norm2(), "match=", tag)
-println("sumTail(100) =", sumTail(100, 0))
+println("Point=", p)
+println("norm2=", p.norm2())
+println("match=", tag)
+println("sumTail(100)=", sumTail(100, 0))
 p.norm2() + sumTail(10, 0)`,
   bitwise: `def makeAdder = fn (base: int): fn (int): int -> (
     fn (x: int): int -> (base + x)
 )
 def add10 = makeAdder(10)
 def mask = ((240 & 60) | 5) ^ 1
-println("add10(32) =", add10(32), "mask =", mask, "shifted =", mask << 2)
+println("add10(32)=", add10(32))
+println("mask=", mask)
+println("shifted=", mask << 2)
 add10(mask)`,
   exceptions: `var log = list()
 try (
