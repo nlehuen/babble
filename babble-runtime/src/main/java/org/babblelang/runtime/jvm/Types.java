@@ -29,6 +29,7 @@ public final class Types {
     /** A declared type, ready to check values against. */
     public abstract static sealed class Type
             permits Builtin,
+                    BoundedScalarType,
                     FunctionType,
                     JavaClassType,
                     NominalType,
@@ -93,6 +94,62 @@ public final class Types {
             return value != null
                             && !javaClass.isInstance(value)
                             && JavaTypes.isWidening(value.getClass(), javaClass)
+                    ? JavaTypes.widen(value, javaClass)
+                    : value;
+        }
+    }
+
+    /**
+     * A discrete scalar refined by sorted, disjoint closed intervals ({@code BIP047-P7}): {@code
+     * bounded|int(> 0, != 5)|int:1..4;6..2147483647}. {@code is} needs the exact boxed class;
+     * {@code as} and declared boundaries widen numerically first, then check the bounds.
+     */
+    static final class BoundedScalarType extends Type {
+        private final Class<?> javaClass;
+        private final long[] intervals;
+
+        BoundedScalarType(String display, Class<?> javaClass, long[] intervals) {
+            super(display);
+            this.javaClass = javaClass;
+            this.intervals = intervals;
+        }
+
+        boolean contains(long v) {
+            for (int i = 0; i < intervals.length; i += 2) {
+                if (v >= intervals[i] && v <= intervals[i + 1]) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        private static long longValue(Object value) {
+            return value instanceof Character c ? c : ((Number) value).longValue();
+        }
+
+        @Override
+        boolean accepts(Object value) {
+            if (value == null) {
+                return false;
+            }
+            if (javaClass.isInstance(value)) {
+                return contains(longValue(value));
+            }
+            // Only integral widening (byte -> int, char -> long, ...) keeps the value exact.
+            return JavaTypes.isWidening(value.getClass(), javaClass)
+                    && !(value instanceof Float || value instanceof Double)
+                    && contains(longValue(value));
+        }
+
+        @Override
+        boolean isInstance(Object value) {
+            Object java = value instanceof JavaValue wrapper ? wrapper.javaValue() : value;
+            return java != null && javaClass.isInstance(java) && contains(longValue(java));
+        }
+
+        @Override
+        Object convert(Object value) {
+            return value != null && !javaClass.isInstance(value)
                     ? JavaTypes.widen(value, javaClass)
                     : value;
         }
@@ -412,6 +469,7 @@ public final class Types {
                 }
                 yield new TupleType(display, elems);
             }
+            case "bounded" -> parseBounded(display, payload, descriptor);
             case "fn" -> new FunctionType(display);
             case "java" -> new JavaClassType(display, javaClass(payload));
             case "babble" -> new NominalType(display, payload);
@@ -442,6 +500,33 @@ public final class Types {
             }
             default -> throw new IllegalArgumentException("Bad type descriptor: " + descriptor);
         };
+    }
+
+    private static BoundedScalarType parseBounded(
+            String display, String payload, String descriptor) {
+        int sep = payload.indexOf(':');
+        if (sep <= 0) {
+            throw new IllegalArgumentException("Bad bounded descriptor: " + descriptor);
+        }
+        Class<?> javaClass =
+                switch (payload.substring(0, sep)) {
+                    case "byte" -> Byte.class;
+                    case "short" -> Short.class;
+                    case "char" -> Character.class;
+                    case "int" -> Integer.class;
+                    case "long" -> Long.class;
+                    default ->
+                            throw new IllegalArgumentException(
+                                    "Bad bounded descriptor: " + descriptor);
+                };
+        String[] parts = payload.substring(sep + 1).split(";", -1);
+        long[] intervals = new long[parts.length * 2];
+        for (int i = 0; i < parts.length; i++) {
+            int dots = parts[i].indexOf("..", 1);
+            intervals[2 * i] = Long.parseLong(parts[i].substring(0, dots));
+            intervals[2 * i + 1] = Long.parseLong(parts[i].substring(dots + 2));
+        }
+        return new BoundedScalarType(display, javaClass, intervals);
     }
 
     private static Class<?> javaClass(String name) {
@@ -615,6 +700,8 @@ public final class Types {
                             .allMatch(m -> canAcceptJavaType(m, javaParam));
             case Builtin b ->
                     b.javaClass.isAssignableFrom(boxed) || JavaTypes.isWidening(boxed, b.javaClass);
+            // A bounded parameter never accepts every value of a Java parameter class.
+            case BoundedScalarType ignored -> false;
             case FunctionType ignored ->
                     Callable.class.isAssignableFrom(boxed)
                             || boxed.isAssignableFrom(Callable.class);

@@ -15,6 +15,7 @@ import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.ir.hir.ExprMeta;
 import org.babblelang.ir.hir.HirExpr;
+import org.babblelang.ir.hir.HirFunction;
 import org.babblelang.ir.hir.HirModule;
 import org.babblelang.ir.hir.HirPattern;
 import org.babblelang.ir.hir.HirVar;
@@ -1903,5 +1904,46 @@ final class HirSccpBounds {
             }
         }
         return new HirSccpPass.Eval(cur, Lat.BOTTOM);
+    }
+
+    /**
+     * Seeds Layer 2 parameter types such as {@code b: int(> 0)} into CVRP (BIP047-P7): every call
+     * site is checked statically, and dynamic boundaries check the same descriptor, so the declared
+     * bounds hold on entry.
+     */
+    static void seedParamBounds(HirFunction fn, Flow flow) {
+        for (org.babblelang.ir.hir.HirParam p : fn.params()) {
+            HirVar v = p.var();
+            if (v == null || v.cell()) {
+                continue;
+            }
+            PrimitiveKind k = v.primitiveKind();
+            IntBounds declared = boundedDescriptorBounds(p.checkedType());
+            if (declared == null || !IntBounds.isDiscreteIntegral(k)) {
+                continue;
+            }
+            IntBounds b = IntBounds.meet(declared, IntBounds.full(k));
+            if (b != null) {
+                flow.env.put(v.id(), Lat.ofBounds(b, k));
+            }
+        }
+    }
+
+    /** Bounds of a {@code bounded|<display>|<base>:<lo>..<hi>;...} descriptor, else null. */
+    static IntBounds boundedDescriptorBounds(String descriptor) {
+        if (descriptor == null || !descriptor.startsWith("bounded|")) {
+            return null;
+        }
+        String payload = descriptor.substring(descriptor.lastIndexOf('|') + 1);
+        IntBounds out = null;
+        for (String part : payload.substring(payload.indexOf(':') + 1).split(";", -1)) {
+            int dots = part.indexOf("..", 1);
+            IntBounds iv =
+                    IntBounds.of(
+                            Long.parseLong(part.substring(0, dots)),
+                            Long.parseLong(part.substring(dots + 2)));
+            out = out == null ? iv : IntBounds.join(out, iv);
+        }
+        return out;
     }
 }

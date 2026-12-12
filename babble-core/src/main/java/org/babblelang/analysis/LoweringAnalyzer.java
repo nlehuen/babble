@@ -520,7 +520,7 @@ final class LoweringAnalyzer {
                 && JavaTypeBridge.isBytecodeAccessible(ji.type())) {
             return new LoweringTargets.IsTarget(null, null, ji.type().getName().replace('.', '/'));
         }
-        if (target instanceof Type.Array array) {
+        if (target instanceof Type.Array array && !Type.containsBoundedScalar(array)) {
             BabbleArrayTarget babbleArr = babbleArrayTarget(array);
             if (babbleArr != null) {
                 if (babbleArr.inst().descriptor().isStaticTopLevel()) {
@@ -902,9 +902,17 @@ final class LoweringAnalyzer {
     /** How the runtime checks a type ({@code Types}), or null when it needs no check. */
     static String descriptor(Type type) {
         if (type instanceof Type.BoundedScalar bs) {
-            // Upgraded to "bounded|..." in BIP047-P7 across Interpreter, JVM, Wasm, and
-            // babblebabble.
-            return bs.base() + "|" + bs + "|";
+            // bounded|int(> 0, != 5)|int:1..4;6..2147483647 (BIP047-P7): the payload keeps `,`
+            // and `|` out so composite descriptors need no extra escaping.
+            StringBuilder payload = new StringBuilder().append(bs.base()).append(':');
+            org.babblelang.analysis.model.IntBounds b = bs.bounds();
+            for (int i = 0; i < b.intervalCount(); i++) {
+                if (i > 0) {
+                    payload.append(';');
+                }
+                payload.append(b.intervalMin(i)).append("..").append(b.intervalMax(i));
+            }
+            return "bounded|" + bs + "|" + payload;
         }
         if (Type.isCoreScalar(type) || type == Type.NULL || type == Type.ANY) {
             return type + "|" + type + "|";

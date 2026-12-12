@@ -1,0 +1,89 @@
+# Bounded Scalar Soundness
+
+Permanent `BIP032` regressions for Layer 2 bounded scalars (`BIP047-P6`, `BIP047-P7`): every place a value could enter a bounded binding without its bounds being checked, statically or at runtime, and the `-O2` CVRP seeding of bounded parameters. References: `JavaCallSolver`, `TypeCheckDiagnostics`, `org.babblelang.runtime.jvm.Types`, `HirSccpBounds.seedParamBounds`.
+
+## Java cannot call a converted function with values outside its bounds
+
+`IntStream.map` would call `f(0)`, and `f` is certified `nothrow` from its `int(> 0)` parameter.
+
+```babble
+def f = fn (x: int(> 0)): int -> (100 // x)
+println(java.util.stream.IntStream.of(1, 0).map(f).sum())
+```
+
+```error
+Type error: expected java.util.function.IntUnaryOperator, got (x: int(> 0)): int
+```
+
+## A bounded function is not a Java functional interface value
+
+```babble
+def f = fn (x: int(> 0)): int -> (100 // x)
+def op: java.util.function.IntUnaryOperator = f
+```
+
+```error
+Type error: expected java.util.function.IntUnaryOperator, got (x: int(> 0)): int
+```
+
+## A Java interface method cannot narrow its parameter
+
+```babble
+def C = class () implements java.util.function.IntUnaryOperator (
+    def applyAsInt = fn (x: int(> 0)): int -> (100 // x)
+)
+```
+
+```error
+Type error: expected (p0: int): int, got (x: int(> 0)): int
+```
+
+## Bounded array type tests are unchecked
+
+Arrays do not record element bounds at runtime, so the test can only check `array of int`.
+
+```babble
+def z: any = (array of int).of(0)
+def ok = z is array of int(> 0)
+```
+
+```stderr
+Warning: Unchecked cast: array of int(> 0)
+```
+
+## Guarded division inside a loop is not hoisted above its guard
+
+```babble
+def run = fn (n: int, d: int): int -> (
+    var acc = 0
+    for _ in 0..<n then (if d != 0 then (acc += 100 // d))
+    acc
+)
+assert(run(3, 0) == 0 and run(2, 5) == 40)
+```
+
+## Runtime type tests guard a bounded call
+
+```babble
+def f = fn (x: int(-5..5, != 0)): int -> (100 // x)
+def g = fn (a: any): int -> (if a is int(-5..5, != 0) then (f(a)) else (-1))
+assert(g(0) == -1 and g(5) == 20 and g(2147483647) == -1)
+```
+
+## Minimum int passes a negative bound and wraps
+
+```babble
+def big: any = -2147483648
+def same: any = -2147483648
+assert(big is int(< 0) and (same as int(< 0)) - 1 == 2147483647)
+```
+
+## Seeded parameter bounds keep floored division exact
+
+`a: int(>= 0)` and `b: int(> 0)` let `-O2` lower `//` and `mod` to bare `idiv` and `irem`, which agree with floored division on those bounds.
+
+```babble
+def q = fn (a: int(>= 0), b: int(> 0)): int -> (a // b * 10 + a mod b)
+def r = fn (a: int, b: int): int -> (if a >= 0 and b > 0 then (q(a, b)) else (-1))
+assert(q(7, 2) == 31 and q(0, 5) == 0 and q(2147483647, 2147483647) == 10 and r(-7, 2) == -1)
+```
