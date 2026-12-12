@@ -1,6 +1,6 @@
 # Bounded Scalar Lowering and CVRP Seeding
 
-References: `BIP047-P7`, `org.babblelang.opt.hir.{HirSccpPass,HirSccpBounds}`, `org.babblelang.analysis.LoweringAnalyzer`.
+References: `BIP047-I7`, `org.babblelang.opt.hir.{HirSccpPass,HirSccpBounds}`, `org.babblelang.analysis.LoweringAnalyzer`.
 
 ## Parameter bounds seed CVRP and fold redundant comparisons at -O2
 

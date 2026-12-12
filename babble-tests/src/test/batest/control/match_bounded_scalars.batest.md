@@ -1,6 +1,6 @@
 # Match Exhaustiveness over Bounded Scalars
 
-`BIP038` `match` exhaustiveness over Layer 2 bounded scalars (`BIP047-P6`): elementary-interval partitioning certifies matches without `else`, reports concrete missing witnesses, and keeps duplicate arms unreachable, while bounds that were only inferred never make an arm or an `else` redundant. References: `MatchExhaustiveness`, `MatchTyper`.
+`BIP038` `match` exhaustiveness over Layer 2 bounded scalars (`BIP047-I6`): elementary-interval partitioning certifies matches without `else`, reports concrete missing witnesses, and keeps duplicate arms unreachable, while bounds that were only inferred never make an arm or an `else` redundant. References: `MatchExhaustiveness`, `MatchTyper`.
 
 ## Constant arms cover a small int bound
 

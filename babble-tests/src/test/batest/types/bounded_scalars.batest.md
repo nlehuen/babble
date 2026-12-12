@@ -1,6 +1,6 @@
 # Bounded Scalar Types
 
-Layer 2 surface bounded scalars (`BIP047-P6`, `BIP047-D9`, `BIP047-D10`): `int(> 0)`, `byte(0..<128)`, `char('a'..'z')`, `long(>= 0, != 3)`, unions of disjoint bounded scalars, bound-erasure overload collisions, array default elements, zero-friction widening of `var` bindings, the scalar conversion bound evaluator, and `E0239` for invalid or empty bounds. References: `ScalarBoundParser`, `StaticScalarBounds`, `BoundedScalarAlgebra`, `TypeAlgebra`, `OverloadSolver`, `CollectionCallChecker`.
+Layer 2 surface bounded scalars (`BIP047-I6`, `BIP047-D9`, `BIP047-D10`): `int(> 0)`, `byte(0..<128)`, `char('a'..'z')`, `long(>= 0, != 3)`, unions of disjoint bounded scalars, bound-erasure overload collisions, array default elements, zero-friction widening of `var` bindings, the scalar conversion bound evaluator, and `E0239` for invalid or empty bounds. References: `ScalarBoundParser`, `StaticScalarBounds`, `BoundedScalarAlgebra`, `TypeAlgebra`, `OverloadSolver`, `CollectionCallChecker`.
 
 ## Every constraint form accepts its satisfying constants
 

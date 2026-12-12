@@ -16,7 +16,7 @@ import org.babblelang.runtime.jvm.Range;
 import org.junit.jupiter.api.Test;
 
 /**
- * Java-value laws of Layer 2 bounded scalar algebra ({@code BIP047-P6}): {@code is}-narrowing and
+ * Java-value laws of Layer 2 bounded scalar algebra ({@code BIP047-I6}): {@code is}-narrowing and
  * subtraction against bounded targets, which Babble only reaches once runtime bounded {@code is}
  * checks exist, range joins, and the {@link Type.BoundedScalar} invariants.
  */

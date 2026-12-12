@@ -1356,7 +1356,7 @@ final class JavaCallSolver {
                         || (Type.containsBoundedScalar(paramType)
                                 && !TypeChecker.isUnresolved(argType))) {
                     // Axiom parameter bounds (`fn (i: int(!= 0))`) are preconditions the axiom's
-                    // return bounds may rely on, so callers must satisfy them (BIP047-P6).
+                    // return bounds may rely on, so callers must satisfy them (BIP047-I6).
                     checker.subsumes(argExpr, argType, paramType);
                 }
                 if (hasBoundedParameter(argType)
@@ -1364,7 +1364,7 @@ final class JavaCallSolver {
                         && org.babblelang.runtime.jvm.JavaTypes.isFunctionalInterface(
                                 samJi.type())) {
                     // Java calls the converted function with any value of the SAM's parameter
-                    // types, so `fn (x: int(> 0))` cannot implement IntUnaryOperator (BIP047-P7).
+                    // types, so `fn (x: int(> 0))` cannot implement IntUnaryOperator (BIP047-I7).
                     checkJavaSamCallable(argExpr, argType, samJi);
                 }
                 checker.coerce(argExpr, argType, paramType);

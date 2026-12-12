@@ -172,7 +172,7 @@ def skipParens : P Unit := do
     if isOp t "(" then depth := depth + 1
     else if isOp t ")" then depth := depth - 1
 
-/-- Whether `(` starts a `scalarBounds` constraint list (`BIP047-P6`), not call arguments such as
+/-- Whether `(` starts a `scalarBounds` constraint list (`BIP047-I6`), not call arguments such as
 `Box of int (10)`. -/
 def startsScalarBounds : P Bool := do
   let saved ← get

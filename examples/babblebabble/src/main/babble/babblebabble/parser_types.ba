@@ -522,7 +522,7 @@ def parseSimpleType = fn (c: mut Cursor): ast.SimpleTypeAst -> (
     ast.SimpleTypeAst(nameRes.name, freeze(move(args)), nullMod, spanFrom(startSpan, endSpan), hasTypeArgs, bounds)
 )
 
-;; --- Layer 2 scalar bounds (BIP047-P7): int(> 0, != 5), char('a'..'z'), long(0L..<10L) ---
+;; --- Layer 2 scalar bounds (BIP047-I7): int(> 0, != 5), char('a'..'z'), long(0L..<10L) ---
 
 ;; Babble.g4 accepts bounds after every core scalar keyword; only discrete ones type-check.
 def isCoreScalarName = fn (n: string): bool -> (

@@ -1,6 +1,6 @@
 # Bounded Scalar Soundness
 
-Permanent `BIP032` regressions for Layer 2 bounded scalars (`BIP047-P6`, `BIP047-P7`): every place a value could enter a bounded binding without its bounds being checked, statically or at runtime, and the `-O2` CVRP seeding of bounded parameters. References: `JavaCallSolver`, `TypeCheckDiagnostics`, `org.babblelang.runtime.jvm.Types`, `HirSccpBounds.seedParamBounds`.
+Permanent `BIP032` regressions for Layer 2 bounded scalars (`BIP047-I6`, `BIP047-I7`): every place a value could enter a bounded binding without its bounds being checked, statically or at runtime, and the `-O2` CVRP seeding of bounded parameters. References: `JavaCallSolver`, `TypeCheckDiagnostics`, `org.babblelang.runtime.jvm.Types`, `HirSccpBounds.seedParamBounds`.
 
 ## Java cannot call a converted function with values outside its bounds
 

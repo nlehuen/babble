@@ -14,7 +14,7 @@
 
 ### 1.1 The problem
 
-Babble's `-O1` and `-O2` optimizer ([BIP014](../06-archived/bip014_optimization-passes.md), [BIP039](../06-archived/bip039_mir-deorbitation.md), [BIP042](bip042_egraph-pipeline-rewrites.md), catalogued in [BIP045](../05-reference/bip045_the-optimization-zoo.md)) aggressively folds constants, propagates values and scalar bounds across branches (`HirSccpPass`, [BIP047](../03-in-progress/bip047_scalar-bounds.md)), deduplicates pure subexpressions (`HirAeGraphPass`), rewrites algebraic identities and loops (`HirEGraphSimplifyPass`, `PipelineRewritePass`), scalar-replaces `record`s (`ScalarReplacePass`), hoists loop-invariant expressions (`HirLicmPass`), and eliminates dead code (`HirDcePass`).
+Babble's `-O1` and `-O2` optimizer ([BIP014](../06-archived/bip014_optimization-passes.md), [BIP039](../06-archived/bip039_mir-deorbitation.md), [BIP042](bip042_egraph-pipeline-rewrites.md), catalogued in [BIP045](../05-reference/bip045_the-optimization-zoo.md)) aggressively folds constants, propagates values and scalar bounds across branches (`HirSccpPass`, [BIP047](bip047_scalar-bounds.md)), deduplicates pure subexpressions (`HirAeGraphPass`), rewrites algebraic identities and loops (`HirEGraphSimplifyPass`, `PipelineRewritePass`), scalar-replaces `record`s (`ScalarReplacePass`), hoists loop-invariant expressions (`HirLicmPass`), and eliminates dead code (`HirDcePass`).
 
 That aggressiveness creates friction in three concrete situations:
 
