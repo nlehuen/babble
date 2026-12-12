@@ -88,9 +88,47 @@ public final class LoweringTargets {
             int staticSlotIndex,
             int overloadAltIndex,
             boolean captureFreeStatic,
-            int targetFunctionId) {
+            int targetFunctionId,
+            int unboxedReturnFunctionId,
+            UnboxParamLayout unboxedReturnLayout) {
         public ExportedFunctionTarget {
             effects = effects != null ? effects : EffectSet.EMPTY;
+        }
+
+        public ExportedFunctionTarget(
+                String moduleKey,
+                String moduleName,
+                String exportName,
+                String ownerJvmName,
+                String jvmMethodName,
+                FunctionSignature signature,
+                boolean hasMutParam,
+                EffectSet effects,
+                IntBounds returnBounds,
+                String staticOwnerTypeId,
+                String staticMemberName,
+                int staticSlotIndex,
+                int overloadAltIndex,
+                boolean captureFreeStatic,
+                int targetFunctionId) {
+            this(
+                    moduleKey,
+                    moduleName,
+                    exportName,
+                    ownerJvmName,
+                    jvmMethodName,
+                    signature,
+                    hasMutParam,
+                    effects,
+                    returnBounds,
+                    staticOwnerTypeId,
+                    staticMemberName,
+                    staticSlotIndex,
+                    overloadAltIndex,
+                    captureFreeStatic,
+                    targetFunctionId,
+                    -1,
+                    null);
         }
 
         public ExportedFunctionTarget(
@@ -202,7 +240,9 @@ public final class LoweringTargets {
                             staticSlotIndex,
                             overloadAltIndex,
                             captureFreeStatic,
-                            targetFunctionId);
+                            targetFunctionId,
+                            unboxedReturnFunctionId,
+                            unboxedReturnLayout);
         }
 
         public ExportedFunctionTarget withCaptureFreeStatic(boolean cf) {
@@ -223,7 +263,33 @@ public final class LoweringTargets {
                             staticSlotIndex,
                             overloadAltIndex,
                             cf,
-                            targetFunctionId);
+                            targetFunctionId,
+                            unboxedReturnFunctionId,
+                            unboxedReturnLayout);
+        }
+
+        public ExportedFunctionTarget withUnboxedReturn(int functionId, UnboxParamLayout layout) {
+            return unboxedReturnFunctionId == functionId
+                            && java.util.Objects.equals(unboxedReturnLayout, layout)
+                    ? this
+                    : new ExportedFunctionTarget(
+                            moduleKey,
+                            moduleName,
+                            exportName,
+                            ownerJvmName,
+                            jvmMethodName,
+                            signature,
+                            hasMutParam,
+                            effects,
+                            returnBounds,
+                            staticOwnerTypeId,
+                            staticMemberName,
+                            staticSlotIndex,
+                            overloadAltIndex,
+                            captureFreeStatic,
+                            targetFunctionId,
+                            functionId,
+                            layout);
         }
 
         public String canonicalKey() {

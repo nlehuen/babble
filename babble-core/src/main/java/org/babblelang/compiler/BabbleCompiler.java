@@ -142,7 +142,9 @@ public final class BabbleCompiler {
             Map<String, String> knownInterfaceJvmNames,
             Map<String, String> knownClassJvmNames,
             Map<String, HirFunction> crossModuleInlineExports,
-            CompilationTarget target) {
+            CompilationTarget target,
+            Map<String, org.babblelang.analysis.model.LoweringTargets.UnboxParamLayout>
+                    externalUnboxedReturnMethods) {
         return buildAndOptimizeHirWithContext(
                         engine,
                         file,
@@ -153,7 +155,8 @@ public final class BabbleCompiler {
                         knownInterfaceJvmNames,
                         knownClassJvmNames,
                         crossModuleInlineExports,
-                        target)
+                        target,
+                        externalUnboxedReturnMethods)
                 .hir();
     }
 
@@ -172,6 +175,37 @@ public final class BabbleCompiler {
             Map<String, String> knownClassJvmNames,
             Map<String, HirFunction> crossModuleInlineExports,
             CompilationTarget target) {
+        return buildAndOptimizeHirWithContext(
+                engine,
+                file,
+                scopes,
+                sourceName,
+                internalName,
+                moduleKey,
+                knownInterfaceJvmNames,
+                knownClassJvmNames,
+                crossModuleInlineExports,
+                target,
+                Map.of());
+    }
+
+    /**
+     * Lowers {@code file} to HIR and runs {@link PassManager} for {@code target}, returning the
+     * optimized {@link HirModule} together with its resolved {@link PassContext}.
+     */
+    public static HirPipelineResult buildAndOptimizeHirWithContext(
+            BabbleScriptEngine engine,
+            BabbleParser.FileContext file,
+            ScopeAnalysis scopes,
+            String sourceName,
+            String internalName,
+            String moduleKey,
+            Map<String, String> knownInterfaceJvmNames,
+            Map<String, String> knownClassJvmNames,
+            Map<String, HirFunction> crossModuleInlineExports,
+            CompilationTarget target,
+            Map<String, org.babblelang.analysis.model.LoweringTargets.UnboxParamLayout>
+                    externalUnboxedReturnMethods) {
         HirModule hir =
                 HirBuilder.build(
                         internalName,
@@ -196,8 +230,19 @@ public final class BabbleCompiler {
                 (optLevel > 0 && crossModuleInlineExports != null)
                         ? crossModuleInlineExports
                         : Map.of();
+        Map<String, org.babblelang.analysis.model.LoweringTargets.UnboxParamLayout> unbRetMap =
+                (optLevel > 0 && externalUnboxedReturnMethods != null)
+                        ? externalUnboxedReturnMethods
+                        : Map.of();
         PassContext passCtx =
-                new PassContext(optLevel, verify, dumpIr, !inlineMap.isEmpty(), inlineMap, target);
+                new PassContext(
+                        optLevel,
+                        verify,
+                        dumpIr,
+                        !inlineMap.isEmpty(),
+                        inlineMap,
+                        target,
+                        unbRetMap);
         HirModule unoptimized = hir;
         hir =
                 BuiltinAxioms.withCurrent(

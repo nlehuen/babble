@@ -1,7 +1,6 @@
 package org.babblelang.opt.hir;
 
 import java.util.ArrayDeque;
-import java.util.ArrayList;
 import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -10,11 +9,8 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import org.babblelang.analysis.model.EffectSet;
 import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.analysis.model.PrimitiveKind;
-import org.babblelang.analysis.model.VariableKind;
-import org.babblelang.ir.hir.ExprMeta;
 import org.babblelang.ir.hir.HirCallArg;
 import org.babblelang.ir.hir.HirClass;
 import org.babblelang.ir.hir.HirExpr;
@@ -22,7 +18,6 @@ import org.babblelang.ir.hir.HirFunction;
 import org.babblelang.ir.hir.HirInterface;
 import org.babblelang.ir.hir.HirModule;
 import org.babblelang.ir.hir.HirParam;
-import org.babblelang.ir.hir.HirVar;
 import org.babblelang.opt.HirRewriter;
 
 /**
@@ -41,11 +36,22 @@ final class UnboxedReturnSpecializer {
             Map<Integer, RecordLayout> fnReturnLayouts,
             Map<String, RecordLayout> ifaceMemberReturnLayouts,
             Set<Integer> companionIds,
-            Set<String> plannedIfaceMembers) {
-        static final Plan EMPTY = new Plan(Map.of(), Map.of(), Map.of(), Set.of(), Set.of());
+            Set<String> plannedIfaceMembers,
+            Set<Integer> keepCompanionIds,
+            Map<String, RecordLayout> localLayouts,
+            Map<String, LoweringTargets.UnboxParamLayout> externalUnboxedReturnMethods,
+            boolean hasExternalCalls,
+            boolean synthesizedAny) {
+        static final Plan EMPTY =
+                new Plan(
+                        Map.of(), Map.of(), Map.of(), Set.of(), Set.of(), Set.of(), Map.of(),
+                        Map.of(), false, false);
 
         boolean isEmpty() {
-            return fnToCompanionId.isEmpty() && ifaceMemberReturnLayouts.isEmpty();
+            return fnToCompanionId.isEmpty()
+                    && ifaceMemberReturnLayouts.isEmpty()
+                    && keepCompanionIds.isEmpty()
+                    && !hasExternalCalls;
         }
 
         /**
@@ -70,6 +76,11 @@ final class UnboxedReturnSpecializer {
                 return ifaceMemberReturnLayouts.get(
                         ifaceMemberKey(ic.interfaceTypeId(), ic.memberName()));
             }
+            LoweringTargets.UnboxParamLayout extUp =
+                    externalUnboxedReturnLayout(call, externalUnboxedReturnMethods);
+            if (extUp != null) {
+                return InterfaceUnboxSpecializer.resolveRecordLayout(extUp, localLayouts, module);
+            }
             int targetFnId = resolveDirectTargetFnId(call, module);
             if (targetFnId < 0) {
                 return null;
@@ -93,6 +104,9 @@ final class UnboxedReturnSpecializer {
                         ic.args(),
                         ic.binding(),
                         ic.meta());
+            }
+            if (externalUnboxedReturnLayout(call, externalUnboxedReturnMethods) != null) {
+                return call;
             }
             int targetFnId = resolveDirectTargetFnId(call, module);
             Integer companionId = fnToCompanionId.get(targetFnId);
@@ -151,48 +165,116 @@ final class UnboxedReturnSpecializer {
     static Result planAndSynthesize(
             HirModule module,
             Map<String, RecordLayout> localLayouts,
+            Map<String, LoweringTargets.UnboxParamLayout> externalUnboxedReturnMethods,
             int[] nextVarId,
             int[] nextOwnerId) {
-        // 1. Collect eligible direct callees.
+        Map<String, LoweringTargets.UnboxParamLayout> extMethods =
+                externalUnboxedReturnMethods != null ? externalUnboxedReturnMethods : Map.of();
+        // 1. Collect eligible direct callees and index any $r0 companions already synthesized
+        // in an earlier PassManager fixpoint iteration so we reuse them instead of duplicating.
         Map<Integer, RecordLayout> eligible = new LinkedHashMap<>();
+        Map<String, Integer> existingR0ByBaseJvm = new HashMap<>();
         for (HirFunction fn : module.functions().values()) {
-            RecordLayout layout = eligibleReturnLayout(fn, module, localLayouts);
-            if (layout != null) {
-                eligible.put(fn.id(), layout);
+            if (fn.isMultiValueReturn()
+                    && fn.jvmMethodName() != null
+                    && fn.jvmMethodName().endsWith(SUFFIX)) {
+                String base =
+                        fn.jvmMethodName()
+                                .substring(0, fn.jvmMethodName().length() - SUFFIX.length());
+                existingR0ByBaseJvm.put(base, fn.id());
+            } else {
+                RecordLayout layout = eligibleReturnLayout(fn, module, localLayouts);
+                if (layout != null) {
+                    eligible.put(fn.id(), layout);
+                }
             }
         }
-        if (eligible.isEmpty()) {
-            return new Result(module, Plan.EMPTY);
-        }
 
-        // 2. Filter to candidates that have at least one direct call site in the module, and
-        // collect qualifying InterfaceCall targets (BIP068-P2).
+        // 2. Scan potential local, interface, and cross-module call sites.
         Set<Integer> calledCandidates = new LinkedHashSet<>();
         Map<String, RecordLayout> ifaceMemberReturnLayouts = new LinkedHashMap<>();
+        boolean[] hasExternalCalls = {false};
         scanPotentialCallSites(
-                module, localLayouts, eligible, calledCandidates, ifaceMemberReturnLayouts);
-        if (calledCandidates.isEmpty() && ifaceMemberReturnLayouts.isEmpty()) {
+                module,
+                localLayouts,
+                extMethods,
+                eligible,
+                calledCandidates,
+                ifaceMemberReturnLayouts,
+                hasExternalCalls);
+
+        // 2b. Include exported top-level functions & static methods so downstream modules can call
+        // their $r0 companions directly across module boundaries.
+        for (LoweringTargets.ExportedFunctionTarget eft : module.ownExportedFunctions().values()) {
+            int tid = eft.targetFunctionId();
+            if (tid >= 0
+                    && module.className().equals(eft.ownerJvmName())
+                    && eligible.containsKey(tid)) {
+                HirFunction orig = module.function(tid);
+                if (orig != null && orig.ownerClassId() < 0 && orig.capturedVars().isEmpty()) {
+                    calledCandidates.add(tid);
+                }
+            }
+        }
+
+        boolean hasModuleExports = module.exports().length > 0;
+        if (calledCandidates.isEmpty()
+                && ifaceMemberReturnLayouts.isEmpty()
+                && !hasExternalCalls[0]
+                && (!hasModuleExports || eligible.isEmpty())) {
             return new Result(module, Plan.EMPTY);
         }
 
-        // 3. Synthesize $r0 companions for direct callees.
+        // 3. Synthesize (or reuse) $r0 companions for direct callees.
         Map<Integer, HirFunction> newFns = new LinkedHashMap<>(module.functions());
         Map<Integer, Integer> fnToCompanionId = new LinkedHashMap<>();
         Map<Integer, RecordLayout> fnReturnLayouts = new LinkedHashMap<>();
         Set<Integer> companionIds = new LinkedHashSet<>();
+        Set<Integer> keepCompanionIds = new LinkedHashSet<>();
+        boolean[] synthesizedAny = {false};
 
         for (int origId : calledCandidates) {
-            HirFunction orig = module.function(origId);
             RecordLayout layout = eligible.get(origId);
-            int compId = nextOwnerId[0]++;
-            HirFunction comp = synthesizeReturnCompanion(orig, compId, layout, module, nextVarId);
-            newFns.put(compId, comp);
-            fnToCompanionId.put(origId, compId);
+            getOrCreateCompanion(
+                    origId,
+                    layout,
+                    module,
+                    existingR0ByBaseJvm,
+                    newFns,
+                    fnToCompanionId,
+                    companionIds,
+                    nextVarId,
+                    nextOwnerId,
+                    synthesizedAny);
             fnReturnLayouts.put(origId, layout);
-            companionIds.add(compId);
         }
 
-        // 4. Synthesize $r0 companions for interface implementors and default methods (BIP068-P2).
+        // Publish $r0 metadata on ownExportedFunctions and pin those companions against pruning.
+        Map<String, LoweringTargets.ExportedFunctionTarget> updatedExports = null;
+        for (Map.Entry<String, LoweringTargets.ExportedFunctionTarget> e :
+                module.ownExportedFunctions().entrySet()) {
+            LoweringTargets.ExportedFunctionTarget eft = e.getValue();
+            int tid = eft.targetFunctionId();
+            Integer compId =
+                    tid >= 0 && module.className().equals(eft.ownerJvmName())
+                            ? fnToCompanionId.get(tid)
+                            : null;
+            if (compId != null) {
+                keepCompanionIds.add(compId);
+                if (eft.unboxedReturnFunctionId() != compId) {
+                    HirFunction orig = module.function(tid);
+                    if (updatedExports == null) {
+                        updatedExports = new LinkedHashMap<>(module.ownExportedFunctions());
+                    }
+                    updatedExports.put(
+                            e.getKey(), eft.withUnboxedReturn(compId, orig.returnRecordLayout()));
+                    synthesizedAny[0] = true;
+                }
+            }
+        }
+
+        // 4. Synthesize $r0 companions for interface implementors and default methods (BIP068-P2),
+        // plus cross-module exported class methods and interface defaults when the module exports.
         Map<Integer, HirClass> newClasses = new LinkedHashMap<>(module.classes());
         Map<Integer, HirInterface> newIfaces = new LinkedHashMap<>(module.interfaces());
         if (!ifaceMemberReturnLayouts.isEmpty()) {
@@ -200,13 +282,37 @@ final class UnboxedReturnSpecializer {
                     module,
                     ifaceMemberReturnLayouts,
                     eligible,
+                    existingR0ByBaseJvm,
                     newFns,
                     newClasses,
                     newIfaces,
                     fnToCompanionId,
                     companionIds,
                     nextVarId,
-                    nextOwnerId);
+                    nextOwnerId,
+                    synthesizedAny);
+        }
+        if (hasModuleExports && !eligible.isEmpty()) {
+            synthesizeExportedClassAndDefaultCompanions(
+                    module,
+                    eligible,
+                    existingR0ByBaseJvm,
+                    newFns,
+                    newClasses,
+                    newIfaces,
+                    fnToCompanionId,
+                    companionIds,
+                    keepCompanionIds,
+                    nextVarId,
+                    nextOwnerId,
+                    synthesizedAny);
+        }
+
+        if (fnToCompanionId.isEmpty()
+                && ifaceMemberReturnLayouts.isEmpty()
+                && keepCompanionIds.isEmpty()
+                && !hasExternalCalls[0]) {
+            return new Result(module, Plan.EMPTY);
         }
 
         HirModule updated =
@@ -217,6 +323,9 @@ final class UnboxedReturnSpecializer {
                         newIfaces,
                         nextVarId[0],
                         nextOwnerId[0]);
+        if (updatedExports != null) {
+            updated = updated.withOwnExportedFunctions(updatedExports);
+        }
         return new Result(
                 updated,
                 new Plan(
@@ -224,7 +333,45 @@ final class UnboxedReturnSpecializer {
                         fnReturnLayouts,
                         ifaceMemberReturnLayouts,
                         companionIds,
-                        new LinkedHashSet<>(ifaceMemberReturnLayouts.keySet())));
+                        new LinkedHashSet<>(ifaceMemberReturnLayouts.keySet()),
+                        keepCompanionIds,
+                        localLayouts,
+                        extMethods,
+                        hasExternalCalls[0],
+                        synthesizedAny[0]));
+    }
+
+    private static int getOrCreateCompanion(
+            int origId,
+            RecordLayout layout,
+            HirModule module,
+            Map<String, Integer> existingR0ByBaseJvm,
+            Map<Integer, HirFunction> newFns,
+            Map<Integer, Integer> fnToCompanionId,
+            Set<Integer> companionIds,
+            int[] nextVarId,
+            int[] nextOwnerId,
+            boolean[] synthesizedAny) {
+        Integer existing = fnToCompanionId.get(origId);
+        if (existing != null) {
+            return existing;
+        }
+        HirFunction orig = module.function(origId);
+        Integer reused = existingR0ByBaseJvm.get(orig.jvmMethodName());
+        if (reused != null) {
+            fnToCompanionId.put(origId, reused);
+            return reused;
+        }
+        int compId = nextOwnerId[0]++;
+        HirFunction comp =
+                UnboxedReturnCompanionBuilder.synthesizeReturnCompanion(
+                        orig, compId, layout, module, nextVarId);
+        newFns.put(compId, comp);
+        fnToCompanionId.put(origId, compId);
+        existingR0ByBaseJvm.put(orig.jvmMethodName(), compId);
+        companionIds.add(compId);
+        synthesizedAny[0] = true;
+        return compId;
     }
 
     /**
@@ -237,9 +384,10 @@ final class UnboxedReturnSpecializer {
             return module;
         }
         Set<Integer> companionIds = plan.companionIds();
-        Set<Integer> reachable = new HashSet<>();
+        Set<Integer> keepCompanionIds = plan.keepCompanionIds();
+        Set<Integer> reachable = new HashSet<>(keepCompanionIds);
         Set<String> usedIfaceMembers = new HashSet<>();
-        Deque<Integer> worklist = new ArrayDeque<>();
+        Deque<Integer> worklist = new ArrayDeque<>(keepCompanionIds);
 
         // Seed from all non-companion roots.
         for (HirExpr s : module.topLevelStatements()) {
@@ -305,7 +453,8 @@ final class UnboxedReturnSpecializer {
         boolean ifacesChanged = false;
         for (Map.Entry<Integer, HirInterface> e : module.interfaces().entrySet()) {
             HirInterface hi = e.getValue();
-            if (hi.unboxedReturnMembers().isEmpty()) {
+            if (hi.unboxedReturnMembers().isEmpty()
+                    && hi.unboxedReturnDefaultFunctionIds().isEmpty()) {
                 prunedIfaces.put(e.getKey(), hi);
                 continue;
             }
@@ -321,6 +470,11 @@ final class UnboxedReturnSpecializer {
                             worklist.add(defCompId);
                         }
                     }
+                }
+            }
+            for (Map.Entry<String, Integer> de : hi.unboxedReturnDefaultFunctionIds().entrySet()) {
+                if (keepCompanionIds.contains(de.getValue())) {
+                    keptDefaults.putIfAbsent(de.getKey(), de.getValue());
                 }
             }
             if (keptMembers.size() != hi.unboxedReturnMembers().size()
@@ -343,7 +497,9 @@ final class UnboxedReturnSpecializer {
             }
             Map<String, Integer> keptMethods = new LinkedHashMap<>();
             for (Map.Entry<String, Integer> me : hc.unboxedReturnMethodFunctionIds().entrySet()) {
-                if (classImplementsActiveMember(module, hc, me.getKey(), activeIfaceOwnerMembers)) {
+                if (keepCompanionIds.contains(me.getValue())
+                        || classImplementsActiveMember(
+                                module, hc, me.getKey(), activeIfaceOwnerMembers)) {
                     keptMethods.put(me.getKey(), me.getValue());
                     if (reachable.add(me.getValue())) {
                         worklist.add(me.getValue());
@@ -465,18 +621,58 @@ final class UnboxedReturnSpecializer {
                 });
     }
 
+    private static LoweringTargets.UnboxParamLayout externalUnboxedReturnLayout(
+            HirExpr call,
+            Map<String, LoweringTargets.UnboxParamLayout> externalUnboxedReturnMethods) {
+        if (call instanceof HirExpr.DirectBabbleCall dc && dc.externalTarget() != null) {
+            return dc.externalTarget().unboxedReturnFunctionId() >= 0
+                    ? dc.externalTarget().unboxedReturnLayout()
+                    : null;
+        }
+        if (call instanceof HirExpr.DirectStaticMethodCall sc && sc.externalTarget() != null) {
+            return sc.externalTarget().unboxedReturnFunctionId() >= 0
+                    ? sc.externalTarget().unboxedReturnLayout()
+                    : null;
+        }
+        if (call instanceof HirExpr.DirectThisMethodCall mc
+                && mc.externalClassJvmName() != null
+                && mc.overloadAltIndex() < 0
+                && mc.classTypeId() != null) {
+            return externalUnboxedReturnMethods.get(mc.classTypeId() + "#" + mc.memberName());
+        }
+        return null;
+    }
+
     private static void scanPotentialCallSites(
             HirModule module,
             Map<String, RecordLayout> localLayouts,
+            Map<String, LoweringTargets.UnboxParamLayout> extMethods,
             Map<Integer, RecordLayout> eligible,
             Set<Integer> out,
-            Map<String, RecordLayout> ifaceMembersOut) {
+            Map<String, RecordLayout> ifaceMembersOut,
+            boolean[] hasExternalCalls) {
         for (HirExpr s : module.topLevelStatements()) {
-            scanCallsInExpr(s, module, localLayouts, eligible, out, ifaceMembersOut);
+            scanCallsInExpr(
+                    s,
+                    module,
+                    localLayouts,
+                    extMethods,
+                    eligible,
+                    out,
+                    ifaceMembersOut,
+                    hasExternalCalls);
         }
         for (HirFunction fn : module.functions().values()) {
             for (HirExpr s : fn.body()) {
-                scanCallsInExpr(s, module, localLayouts, eligible, out, ifaceMembersOut);
+                scanCallsInExpr(
+                        s,
+                        module,
+                        localLayouts,
+                        extMethods,
+                        eligible,
+                        out,
+                        ifaceMembersOut,
+                        hasExternalCalls);
             }
         }
     }
@@ -485,9 +681,11 @@ final class UnboxedReturnSpecializer {
             HirExpr expr,
             HirModule module,
             Map<String, RecordLayout> localLayouts,
+            Map<String, LoweringTargets.UnboxParamLayout> extMethods,
             Map<Integer, RecordLayout> eligible,
             Set<Integer> out,
-            Map<String, RecordLayout> ifaceMembersOut) {
+            Map<String, RecordLayout> ifaceMembersOut,
+            boolean[] hasExternalCalls) {
         if (expr == null || expr instanceof HirExpr.Literally) {
             return;
         }
@@ -513,6 +711,8 @@ final class UnboxedReturnSpecializer {
                                 ifaceMemberKey(ic.interfaceTypeId(), ic.memberName()), layout);
                     }
                 }
+            } else if (externalUnboxedReturnLayout(expr, extMethods) != null) {
+                hasExternalCalls[0] = true;
             } else {
                 int targetId = resolveDirectTargetFnId(expr, module);
                 if (targetId >= 0 && eligible.containsKey(targetId)) {
@@ -523,22 +723,154 @@ final class UnboxedReturnSpecializer {
         HirRewriter.rewriteChildren(
                 expr,
                 c -> {
-                    scanCallsInExpr(c, module, localLayouts, eligible, out, ifaceMembersOut);
+                    scanCallsInExpr(
+                            c,
+                            module,
+                            localLayouts,
+                            extMethods,
+                            eligible,
+                            out,
+                            ifaceMembersOut,
+                            hasExternalCalls);
                     return c;
                 });
+    }
+
+    /**
+     * Pre-synthesizes {@code $r0} companions for non-private methods of compiled classes and
+     * eligible interface default methods in modules with exports, so cross-module callers and
+     * {@code WasmITableGen} can bind directly without falling back to boxed thunks.
+     */
+    private static void synthesizeExportedClassAndDefaultCompanions(
+            HirModule module,
+            Map<Integer, RecordLayout> eligible,
+            Map<String, Integer> existingR0ByBaseJvm,
+            Map<Integer, HirFunction> newFns,
+            Map<Integer, HirClass> newClasses,
+            Map<Integer, HirInterface> newIfaces,
+            Map<Integer, Integer> fnToCompanionId,
+            Set<Integer> companionIds,
+            Set<Integer> keepCompanionIds,
+            int[] nextVarId,
+            int[] nextOwnerId,
+            boolean[] synthesizedAny) {
+        for (Map.Entry<Integer, HirClass> e : newClasses.entrySet()) {
+            HirClass cls = e.getValue();
+            if (!cls.hasCompiledClass() || cls.isEnum() || cls.typeId() == null) {
+                continue;
+            }
+            Map<String, Integer> retMethods = null;
+            for (Map.Entry<String, Integer> me : cls.methodFunctionIds().entrySet()) {
+                String memberName = me.getKey();
+                if (cls.overloadMethodFunctionIds().containsKey(memberName)) {
+                    continue;
+                }
+                int mIdx = cls.shape().memberIndex(memberName);
+                if (mIdx >= 0 && cls.shape().isPrivate(mIdx)) {
+                    continue;
+                }
+                Integer existing = cls.unboxedReturnMethodFunctionIds().get(memberName);
+                if (existing != null) {
+                    keepCompanionIds.add(existing);
+                    continue;
+                }
+                int mid = me.getValue();
+                RecordLayout layout = eligible.get(mid);
+                if (layout == null) {
+                    continue;
+                }
+                int compId =
+                        getOrCreateCompanion(
+                                mid,
+                                layout,
+                                module,
+                                existingR0ByBaseJvm,
+                                newFns,
+                                fnToCompanionId,
+                                companionIds,
+                                nextVarId,
+                                nextOwnerId,
+                                synthesizedAny);
+                keepCompanionIds.add(compId);
+                if (retMethods == null) {
+                    retMethods = new LinkedHashMap<>(cls.unboxedReturnMethodFunctionIds());
+                }
+                retMethods.put(memberName, compId);
+                synthesizedAny[0] = true;
+            }
+            if (retMethods != null) {
+                e.setValue(cls.withUnboxedReturnMethodFunctionIds(retMethods));
+            }
+        }
+        for (Map.Entry<Integer, HirInterface> e : newIfaces.entrySet()) {
+            HirInterface hi = e.getValue();
+            if (hi.typeId() == null || hi.defaultFunctionIds().isEmpty()) {
+                continue;
+            }
+            LoweringTargets.TypeHierarchyInfo thi = module.typeHierarchy(hi.typeId());
+            if (thi == null) {
+                continue;
+            }
+            Map<String, Integer> defaults = null;
+            for (Map.Entry<String, Integer> de : hi.defaultFunctionIds().entrySet()) {
+                String memberName = de.getKey();
+                LoweringTargets.MemberSpec ms = thi.interfaceMembers().get(memberName);
+                if (ms == null
+                        || !ms.callable()
+                        || ms.unboxedCompanion() != null
+                        || ms.returnLayout() == null
+                        || ms.declaredSignature().hasOptionalMask()
+                        || ms.declaredSignature().restIndex() >= 0) {
+                    continue;
+                }
+                Integer existing = hi.unboxedReturnDefaultFunctionIds().get(memberName);
+                if (existing != null) {
+                    keepCompanionIds.add(existing);
+                    continue;
+                }
+                int defFnId = de.getValue();
+                RecordLayout layout = eligible.get(defFnId);
+                if (layout == null) {
+                    continue;
+                }
+                int compId =
+                        getOrCreateCompanion(
+                                defFnId,
+                                layout,
+                                module,
+                                existingR0ByBaseJvm,
+                                newFns,
+                                fnToCompanionId,
+                                companionIds,
+                                nextVarId,
+                                nextOwnerId,
+                                synthesizedAny);
+                keepCompanionIds.add(compId);
+                if (defaults == null) {
+                    defaults = new LinkedHashMap<>(hi.unboxedReturnDefaultFunctionIds());
+                }
+                defaults.put(memberName, compId);
+                synthesizedAny[0] = true;
+            }
+            if (defaults != null) {
+                e.setValue(hi.withUnboxedReturnMembers(hi.unboxedReturnMembers(), defaults));
+            }
+        }
     }
 
     private static void synthesizeInterfaceReturnCompanions(
             HirModule module,
             Map<String, RecordLayout> ifaceMemberReturnLayouts,
             Map<Integer, RecordLayout> eligible,
+            Map<String, Integer> existingR0ByBaseJvm,
             Map<Integer, HirFunction> newFns,
             Map<Integer, HirClass> newClasses,
             Map<Integer, HirInterface> newIfaces,
             Map<Integer, Integer> fnToCompanionId,
             Set<Integer> companionIds,
             int[] nextVarId,
-            int[] nextOwnerId) {
+            int[] nextOwnerId,
+            boolean[] synthesizedAny) {
         // Resolve each called (ifaceTypeId, memberName) to the owning interface that declares it.
         Map<String, RecordLayout> ownerMemberLayouts = new LinkedHashMap<>();
         for (Map.Entry<String, RecordLayout> e : ifaceMemberReturnLayouts.entrySet()) {
@@ -576,17 +908,18 @@ final class UnboxedReturnSpecializer {
                 if (defFnId != null && !defaults.containsKey(memberName)) {
                     RecordLayout layout = eligible.get(defFnId);
                     if (layout != null && layout.sameType(om.getValue())) {
-                        Integer compId = fnToCompanionId.get(defFnId);
-                        if (compId == null) {
-                            HirFunction orig = module.function(defFnId);
-                            compId = nextOwnerId[0]++;
-                            HirFunction comp =
-                                    synthesizeReturnCompanion(
-                                            orig, compId, layout, module, nextVarId);
-                            newFns.put(compId, comp);
-                            fnToCompanionId.put(defFnId, compId);
-                            companionIds.add(compId);
-                        }
+                        int compId =
+                                getOrCreateCompanion(
+                                        defFnId,
+                                        layout,
+                                        module,
+                                        existingR0ByBaseJvm,
+                                        newFns,
+                                        fnToCompanionId,
+                                        companionIds,
+                                        nextVarId,
+                                        nextOwnerId,
+                                        synthesizedAny);
                         defaults.put(memberName, compId);
                         changed = true;
                     }
@@ -629,16 +962,18 @@ final class UnboxedReturnSpecializer {
                     if (layout == null || !layout.sameType(om.getValue())) {
                         continue;
                     }
-                    Integer compId = fnToCompanionId.get(mid);
-                    if (compId == null) {
-                        HirFunction orig = module.function(mid);
-                        compId = nextOwnerId[0]++;
-                        HirFunction comp =
-                                synthesizeReturnCompanion(orig, compId, layout, module, nextVarId);
-                        newFns.put(compId, comp);
-                        fnToCompanionId.put(mid, compId);
-                        companionIds.add(compId);
-                    }
+                    int compId =
+                            getOrCreateCompanion(
+                                    mid,
+                                    layout,
+                                    module,
+                                    existingR0ByBaseJvm,
+                                    newFns,
+                                    fnToCompanionId,
+                                    companionIds,
+                                    nextVarId,
+                                    nextOwnerId,
+                                    synthesizedAny);
                     if (retMethods == null) {
                         retMethods = new LinkedHashMap<>(cls.unboxedReturnMethodFunctionIds());
                     }
@@ -769,357 +1104,5 @@ final class UnboxedReturnSpecializer {
                     collectCalledCompanions(c, companionIds, reachable, usedIfaceMembers, worklist);
                     return c;
                 });
-    }
-
-    // ---------------------------------------------------------------- companion synthesis
-
-    private static HirFunction synthesizeReturnCompanion(
-            HirFunction orig, int compId, RecordLayout layout, HirModule module, int[] nextVarId) {
-        Map<Integer, HirVar> varRemap = new HashMap<>();
-        List<HirParam> newParams = new ArrayList<>(orig.params().size());
-        List<HirVar> newDeclaredVars = new ArrayList<>();
-
-        for (HirParam p : orig.params()) {
-            HirVar pv = p.var();
-            HirVar npv = null;
-            if (pv != null) {
-                npv = pv.withIdAndOwner(nextVarId[0]++, compId);
-                varRemap.put(pv.id(), npv);
-            }
-            HirExpr newDef =
-                    p.defaultValue() != null
-                            ? cloneAndRewriteExpr(
-                                    p.defaultValue(),
-                                    orig,
-                                    compId,
-                                    null,
-                                    layout,
-                                    module,
-                                    varRemap,
-                                    nextVarId)
-                            : null;
-            newParams.add(
-                    new HirParam(
-                            p.name(),
-                            npv,
-                            p.kind(),
-                            p.wideningRank(),
-                            p.checkedType(),
-                            p.memberIndex(),
-                            newDef,
-                            p.samTarget(),
-                            p.ownership(),
-                            p.mutable(),
-                            p.line(),
-                            p.nominalDescriptor()));
-        }
-
-        HirVar clonedThisVar = null;
-        for (HirVar v : orig.declaredVars()) {
-            HirVar nv = varRemap.get(v.id());
-            if (nv == null) {
-                nv = v.withIdAndOwner(nextVarId[0]++, compId);
-                varRemap.put(v.id(), nv);
-            }
-            newDeclaredVars.add(nv);
-            if (orig.ownerClassId() >= 0
-                    && (v.kind() == VariableKind.THIS || "this".equals(v.name()))) {
-                clonedThisVar = nv;
-            }
-        }
-
-        List<HirExpr> clonedBody = new ArrayList<>(orig.body().size());
-        for (HirExpr stmt : orig.body()) {
-            clonedBody.add(
-                    cloneAndRewriteExpr(
-                            stmt,
-                            orig,
-                            compId,
-                            clonedThisVar,
-                            layout,
-                            module,
-                            varRemap,
-                            nextVarId));
-        }
-
-        // Convert the tail expression of the body into ReturnFields.
-        if (!clonedBody.isEmpty()) {
-            int last = clonedBody.size() - 1;
-            clonedBody.set(
-                    last, wrapTailAsReturnFields(clonedBody.get(last), layout, compId, nextVarId));
-        }
-
-        String compName = orig.name() != null ? orig.name() + SUFFIX : null;
-        String compMember = orig.memberName() != null ? orig.memberName() + SUFFIX : null;
-        String compJvm = orig.jvmMethodName() + SUFFIX;
-
-        return new HirFunction(
-                compId,
-                compName,
-                compJvm,
-                orig.ownerClassId(),
-                compMember,
-                false,
-                new String[0],
-                newDeclaredVars,
-                orig.capturedVars(),
-                newParams,
-                orig.requiredParams(),
-                orig.keywordOnlyStart(),
-                orig.restIndex(),
-                orig.packRestIndex(),
-                orig.returnKind(),
-                -1,
-                orig.effects(),
-                clonedBody,
-                orig.line(),
-                orig.sourceModule(),
-                orig.returnNominalDescriptor(),
-                orig.isInterfaceDefault(),
-                orig.ownerInterfaceId(),
-                orig.lambdaOwnerJvmName(),
-                orig.lambdaOwnerIsInterface(),
-                layout.paramKinds(),
-                orig.returnRecordLayout());
-    }
-
-    private static HirExpr cloneAndRewriteExpr(
-            HirExpr expr,
-            HirFunction orig,
-            int compId,
-            HirVar clonedThisVar,
-            RecordLayout layout,
-            HirModule module,
-            Map<Integer, HirVar> varRemap,
-            int[] nextVarId) {
-        if (expr == null) {
-            return null;
-        }
-        HirExpr renamed =
-                InlineSubstHelper.alphaRename(
-                        expr, varRemap, Map.of(), null, null, null, -1, module, compId, nextVarId);
-        return rewriteCompanionReturnsAndRecursion(
-                renamed, orig, compId, clonedThisVar, layout, module, varRemap, nextVarId);
-    }
-
-    private static HirExpr rewriteCompanionReturnsAndRecursion(
-            HirExpr expr,
-            HirFunction orig,
-            int compId,
-            HirVar clonedThisVar,
-            RecordLayout layout,
-            HirModule module,
-            Map<Integer, HirVar> varRemap,
-            int[] nextVarId) {
-        if (expr == null) {
-            return null;
-        }
-        if (expr instanceof HirExpr.Return r) {
-            HirExpr nv =
-                    rewriteCompanionReturnsAndRecursion(
-                            r.value(),
-                            orig,
-                            compId,
-                            clonedThisVar,
-                            layout,
-                            module,
-                            varRemap,
-                            nextVarId);
-            return wrapValueAsReturnFields(nv, layout, compId, r.meta().line(), nextVarId);
-        }
-        if (expr instanceof HirExpr.SelfRecurseCall src) {
-            List<HirExpr> newArgs =
-                    HirRewriter.rewriteList(
-                            src.args(),
-                            a ->
-                                    rewriteCompanionReturnsAndRecursion(
-                                            a,
-                                            orig,
-                                            compId,
-                                            clonedThisVar,
-                                            layout,
-                                            module,
-                                            varRemap,
-                                            nextVarId));
-            if (orig.ownerClassId() >= 0) {
-                HirClass cls = module.clazz(orig.ownerClassId());
-                ExprMeta thisMeta =
-                        new ExprMeta(
-                                src.meta().line(),
-                                PrimitiveKind.NONE,
-                                -1,
-                                null,
-                                EffectSet.EMPTY,
-                                false,
-                                false,
-                                false,
-                                false,
-                                null,
-                                false,
-                                true);
-                HirExpr recv = new HirExpr.ThisRef(clonedThisVar, orig.ownerClassId(), thisMeta);
-                List<HirCallArg> callArgs = new ArrayList<>(newArgs.size());
-                for (HirExpr a : newArgs) {
-                    callArgs.add(new HirCallArg(null, a));
-                }
-                return new HirExpr.DirectThisMethodCall(
-                        recv,
-                        null,
-                        orig.ownerClassId(),
-                        null,
-                        cls != null ? cls.typeId() : null,
-                        orig.memberName(),
-                        -1,
-                        orig.id(),
-                        null,
-                        callArgs,
-                        src.binding(),
-                        null,
-                        src.meta());
-            }
-            ExprMeta fnRefMeta =
-                    new ExprMeta(
-                            src.meta().line(),
-                            PrimitiveKind.NONE,
-                            -1,
-                            null,
-                            EffectSet.EMPTY,
-                            true,
-                            false,
-                            true,
-                            false,
-                            null,
-                            false,
-                            true);
-            return new HirExpr.DirectBabbleCall(
-                    new HirExpr.FunctionRef(orig.id(), fnRefMeta),
-                    orig.id(),
-                    null,
-                    newArgs,
-                    src.binding(),
-                    src.meta());
-        }
-        if (expr instanceof HirExpr.ThisRef tr && tr.var() != null) {
-            HirVar mapped = varRemap.get(tr.var().id());
-            return mapped != null
-                    ? new HirExpr.ThisRef(mapped, tr.enclosingClassId(), tr.meta())
-                    : tr;
-        }
-        return HirRewriter.rewriteChildren(
-                expr,
-                c ->
-                        rewriteCompanionReturnsAndRecursion(
-                                c,
-                                orig,
-                                compId,
-                                clonedThisVar,
-                                layout,
-                                module,
-                                varRemap,
-                                nextVarId));
-    }
-
-    private static HirExpr wrapTailAsReturnFields(
-            HirExpr tail, RecordLayout layout, int compId, int[] nextVarId) {
-        if (tail instanceof HirExpr.ReturnFields || tail instanceof HirExpr.Throw) {
-            return tail;
-        }
-        if (tail instanceof HirExpr.Block b
-                && !b.opensNamespaceScope()
-                && !b.statements().isEmpty()
-                && b.innerWideningRank() < 0
-                && b.meta().wideningRank() < 0
-                && b.meta().checkedType() == null) {
-            List<HirExpr> stmts = new ArrayList<>(b.statements());
-            int last = stmts.size() - 1;
-            stmts.set(last, wrapTailAsReturnFields(stmts.get(last), layout, compId, nextVarId));
-            return new HirExpr.Block(
-                    stmts, false, b.declaredNames(), b.declaredVars(), -1, b.meta());
-        }
-        if (tail instanceof HirExpr.If i
-                && i.elseBranch() != null
-                && i.meta().wideningRank() < 0
-                && i.meta().checkedType() == null) {
-            HirExpr tb = wrapTailAsReturnFields(i.thenBranch(), layout, compId, nextVarId);
-            HirExpr eb = wrapTailAsReturnFields(i.elseBranch(), layout, compId, nextVarId);
-            return new HirExpr.If(i.cond(), tb, eb, i.meta());
-        }
-        return wrapValueAsReturnFields(tail, layout, compId, tail.meta().line(), nextVarId);
-    }
-
-    private static HirExpr wrapValueAsReturnFields(
-            HirExpr value, RecordLayout layout, int compId, int line, int[] nextVarId) {
-        int retId = nextVarId[0]++;
-        HirVar retVar =
-                new HirVar(
-                        retId,
-                        "$ret",
-                        VariableKind.DEFINITION,
-                        compId,
-                        PrimitiveKind.NONE,
-                        false,
-                        true,
-                        false,
-                        true);
-        ExprMeta defMeta =
-                new ExprMeta(
-                        line,
-                        PrimitiveKind.NONE,
-                        -1,
-                        null,
-                        value != null ? value.meta().effects() : EffectSet.EMPTY,
-                        false,
-                        false,
-                        false,
-                        false,
-                        null,
-                        false,
-                        true);
-        HirExpr defStmt =
-                new HirExpr.Def(
-                        retVar.name(),
-                        new LoweringTargets.DefTarget(LoweringTargets.DefKind.LEXICAL, -1),
-                        retVar,
-                        value,
-                        defMeta);
-        ExprMeta readMeta =
-                new ExprMeta(
-                        line,
-                        PrimitiveKind.NONE,
-                        -1,
-                        null,
-                        EffectSet.EMPTY,
-                        false,
-                        false,
-                        false,
-                        false,
-                        null,
-                        false,
-                        true);
-        HirExpr varRead = new HirExpr.VarRead(retVar, readMeta);
-        int n = layout.fieldCount();
-        List<HirExpr> fieldReads = new ArrayList<>(n);
-        for (int f = 0; f < n; f++) {
-            PrimitiveKind fk = layout.paramKinds()[f];
-            ExprMeta fm =
-                    new ExprMeta(line, fk, -1, null, EffectSet.EMPTY, fk.isPrimitive(), false);
-            fieldReads.add(
-                    new HirExpr.ThisFieldGet(
-                            varRead,
-                            retVar.name(),
-                            layout.classId(),
-                            layout.classId() < 0 ? layout.classJvmName() : null,
-                            layout.memberIndices()[f],
-                            layout.fieldNames()[f],
-                            fk,
-                            true,
-                            true,
-                            fm));
-        }
-        ExprMeta retMeta =
-                new ExprMeta(line, PrimitiveKind.NONE, -1, null, EffectSet.EMPTY, false, false);
-        HirExpr retFields = new HirExpr.ReturnFields(fieldReads, retMeta);
-        return new HirExpr.Block(
-                List.of(defStmt, retFields), false, new String[0], List.of(retVar), -1, retMeta);
     }
 }

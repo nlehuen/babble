@@ -488,6 +488,7 @@ public final class WasmProgramLinker {
                     markStaticMethods(info, hi.staticBlock().body(), null, ii);
                 }
             }
+            propagateStaticOwnersToCompanions(info);
         }
         indexImmutableStaticBindings();
 
@@ -564,6 +565,41 @@ public final class WasmProgramLinker {
         for (HirExpr e : stmts) {
             if (e instanceof HirExpr.Def d && d.value() != null) {
                 markStaticFnExpr(info, d.value(), ci, ii);
+            }
+        }
+    }
+
+    private static void propagateStaticOwnersToCompanions(ModuleLinkInfo info) {
+        Map<String, FuncInfo> staticOwnersByJvmName = new HashMap<>();
+        for (FuncInfo fi : info.functions.values()) {
+            if (fi.staticOwnerClass != null || fi.staticOwnerIface != null) {
+                staticOwnersByJvmName.put(fi.hir.jvmMethodName(), fi);
+            }
+        }
+        if (staticOwnersByJvmName.isEmpty()) {
+            return;
+        }
+        for (FuncInfo fi : info.functions.values()) {
+            if (fi.staticOwnerClass != null || fi.staticOwnerIface != null) {
+                continue;
+            }
+            String jn = fi.hir.jvmMethodName();
+            if (jn == null) {
+                continue;
+            }
+            String base = jn;
+            if (base.endsWith("$r0")) {
+                base = base.substring(0, base.length() - 3);
+            }
+            if (base.endsWith("$unboxed")) {
+                base = base.substring(0, base.length() - 8);
+            }
+            if (!base.equals(jn)) {
+                FuncInfo owner = staticOwnersByJvmName.get(base);
+                if (owner != null) {
+                    fi.staticOwnerClass = owner.staticOwnerClass;
+                    fi.staticOwnerIface = owner.staticOwnerIface;
+                }
             }
         }
     }

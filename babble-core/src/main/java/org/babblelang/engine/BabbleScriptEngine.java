@@ -852,6 +852,8 @@ public class BabbleScriptEngine extends AbstractScriptEngine implements Compilab
         Map<String, String> knownIfaces = new LinkedHashMap<>();
         Map<String, String> knownClasses = new LinkedHashMap<>();
         Map<String, org.babblelang.ir.hir.HirFunction> crossModuleInlines = new LinkedHashMap<>();
+        Map<String, org.babblelang.analysis.model.LoweringTargets.UnboxParamLayout>
+                externalUnboxedReturnMethods = new LinkedHashMap<>();
         ScriptContext ctx = getContext();
 
         class HirProgramBuilder {
@@ -939,11 +941,27 @@ public class BabbleScriptEngine extends AbstractScriptEngine implements Compilab
                                 knownIfaces,
                                 knownClasses,
                                 crossModuleInlines,
-                                target);
+                                target,
+                                externalUnboxedReturnMethods);
                 knownIfaces.putAll(hir.ownInterfaceJvmNames());
                 knownClasses.putAll(hir.ownClassJvmNames());
                 crossModuleInlines.putAll(
                         org.babblelang.opt.hir.InlinePass.collectCrossModuleExports(hir, id.key()));
+                if (target.isWasm()) {
+                    for (org.babblelang.ir.hir.HirClass hc : hir.classes().values()) {
+                        if (hc.typeId() == null || hc.unboxedReturnMethodFunctionIds().isEmpty()) {
+                            continue;
+                        }
+                        for (Map.Entry<String, Integer> me :
+                                hc.unboxedReturnMethodFunctionIds().entrySet()) {
+                            org.babblelang.ir.hir.HirFunction r0 = hir.function(me.getValue());
+                            if (r0 != null && r0.returnRecordLayout() != null) {
+                                externalUnboxedReturnMethods.put(
+                                        hc.typeId() + "#" + me.getKey(), r0.returnRecordLayout());
+                            }
+                        }
+                    }
+                }
                 ModuleInterface mi = scopes.moduleInterface();
                 if (mi != null) {
                     Map<String, Object> ownConstExports =

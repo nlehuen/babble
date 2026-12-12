@@ -74,9 +74,16 @@ public final class ScalarReplacePass implements HirPass {
         if (context != null && context.target().isWasm()) {
             UnboxedReturnSpecializer.Result ur =
                     UnboxedReturnSpecializer.planAndSynthesize(
-                            cur, layoutsByTypeId, nextVarId, nextOwnerId);
+                            cur,
+                            layoutsByTypeId,
+                            context.externalUnboxedReturnMethods(),
+                            nextVarId,
+                            nextOwnerId);
             cur = ur.module();
             returnPlan = ur.plan();
+            if (returnPlan.synthesizedAny()) {
+                rewrites[0]++;
+            }
         }
 
         // Sub-pass 3: Non-escaping local record scalarization inside frame-scoped functions.

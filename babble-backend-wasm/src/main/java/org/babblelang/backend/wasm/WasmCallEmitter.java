@@ -44,6 +44,10 @@ public final class WasmCallEmitter {
     // SelfRecurseCall, SelfTailCall
 
     public void emitDirectBabbleCall(HirExpr.DirectBabbleCall call) {
+        emitDirectBabbleCall(call, false);
+    }
+
+    public void emitDirectBabbleCall(HirExpr.DirectBabbleCall call, boolean unboxedReturn) {
         WasmFuncEmitter.EmitCtx ctx = fe.ctx();
         WasmCodeBuilder c = ctx.code;
         WasmProgramLinker.FuncInfo fi = null;
@@ -55,16 +59,24 @@ public final class WasmCallEmitter {
                 extMod = linker.moduleByKey(ext.ownerJvmName());
             }
             if (extMod != null) {
-                String lookupKey =
-                        ext.overloadAltIndex() >= 0
-                                ? ext.exportName() + "$" + ext.overloadAltIndex()
-                                : ext.exportName();
-                fi = extMod.immutableTopLevelFuncs.get(lookupKey);
+                if (unboxedReturn && ext.unboxedReturnFunctionId() >= 0) {
+                    fi = extMod.functions.get(ext.unboxedReturnFunctionId());
+                } else {
+                    String lookupKey =
+                            ext.overloadAltIndex() >= 0
+                                    ? ext.exportName() + "$" + ext.overloadAltIndex()
+                                    : ext.exportName();
+                    fi = extMod.immutableTopLevelFuncs.get(lookupKey);
+                }
             }
         } else {
             fi = ctx.modInfo.functions.get(call.targetFunctionId());
         }
         if (fi == null) {
+            if (unboxedReturn) {
+                throw new IllegalStateException(
+                        "BIP068: missing external $r0 companion for DirectBabbleCall");
+            }
             // Fallback to dynamic call if target function is not in this module
             emitGenericCallExpr(call.callee(), call.args(), call.meta().kind(), call.meta().line());
             return;
@@ -83,23 +95,39 @@ public final class WasmCallEmitter {
     }
 
     public void emitDirectStaticMethodCall(HirExpr.DirectStaticMethodCall call) {
+        emitDirectStaticMethodCall(call, false);
+    }
+
+    public void emitDirectStaticMethodCall(
+            HirExpr.DirectStaticMethodCall call, boolean unboxedReturn) {
         WasmFuncEmitter.EmitCtx ctx = fe.ctx();
         WasmCodeBuilder c = ctx.code;
         int line = call.meta().line();
         WasmProgramLinker.FuncInfo fi = null;
         if (call.externalTarget() != null) {
             LoweringTargets.ExportedFunctionTarget ext = call.externalTarget();
-            String key =
-                    ext.overloadAltIndex() >= 0
-                            ? ext.staticMemberName() + "$" + ext.overloadAltIndex()
-                            : ext.staticMemberName();
             WasmObjectSystem.ClassInfo ci = linker.objects().classByTypeId(ext.staticOwnerTypeId());
-            if (ci != null) {
-                fi = ci.immutableStaticMethods.get(key);
+            WasmObjectSystem.IfaceInfo ii =
+                    ci == null ? linker.objects().ifaceByTypeId(ext.staticOwnerTypeId()) : null;
+            if (unboxedReturn && ext.unboxedReturnFunctionId() >= 0) {
+                WasmProgramLinker.ModuleLinkInfo extMod =
+                        ext.moduleKey() != null ? linker.moduleByKey(ext.moduleKey()) : null;
+                if (extMod == null && ci != null) {
+                    extMod = ci.modInfo;
+                } else if (extMod == null && ii != null) {
+                    extMod = ii.modInfo;
+                }
+                if (extMod != null) {
+                    fi = extMod.functions.get(ext.unboxedReturnFunctionId());
+                }
             } else {
-                WasmObjectSystem.IfaceInfo ii =
-                        linker.objects().ifaceByTypeId(ext.staticOwnerTypeId());
-                if (ii != null) {
+                String key =
+                        ext.overloadAltIndex() >= 0
+                                ? ext.staticMemberName() + "$" + ext.overloadAltIndex()
+                                : ext.staticMemberName();
+                if (ci != null) {
+                    fi = ci.immutableStaticMethods.get(key);
+                } else if (ii != null) {
                     fi = ii.immutableStaticMethods.get(key);
                 }
             }
@@ -107,6 +135,11 @@ public final class WasmCallEmitter {
             fi = ctx.modInfo.functions.get(call.targetFunctionId());
         }
         if (fi == null || fi.hasEnvParam || fi.hasThisParam) {
+            if (unboxedReturn) {
+                throw new IllegalStateException(
+                        "BIP068: missing external $r0 companion for DirectStaticMethodCall "
+                                + call.memberName());
+            }
             HirExpr sel =
                     new HirExpr.DynamicSelect(
                             call.receiver(),

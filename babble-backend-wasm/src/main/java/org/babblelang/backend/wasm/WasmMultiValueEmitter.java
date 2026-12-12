@@ -33,9 +33,9 @@ final class WasmMultiValueEmitter {
         WasmCodeBuilder c = ctx.code;
         HirExpr call = uc.call();
         switch (call) {
-            case HirExpr.DirectBabbleCall dc -> calls.emitDirectBabbleCall(dc);
-            case HirExpr.DirectStaticMethodCall sc -> calls.emitDirectStaticMethodCall(sc);
-            case HirExpr.DirectThisMethodCall mc -> members.emitDirectThisMethodCall(mc);
+            case HirExpr.DirectBabbleCall dc -> calls.emitDirectBabbleCall(dc, true);
+            case HirExpr.DirectStaticMethodCall sc -> calls.emitDirectStaticMethodCall(sc, true);
+            case HirExpr.DirectThisMethodCall mc -> members.emitDirectThisMethodCall(mc, true);
             case HirExpr.InterfaceCall ic -> members.emitInterfaceCall(ic);
             default ->
                     throw new IllegalStateException(

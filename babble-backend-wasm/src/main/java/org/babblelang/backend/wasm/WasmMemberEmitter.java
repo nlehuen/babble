@@ -646,6 +646,10 @@ public final class WasmMemberEmitter {
     // InterfaceCall, SuperCall
 
     public void emitDirectThisMethodCall(HirExpr.DirectThisMethodCall call) {
+        emitDirectThisMethodCall(call, false);
+    }
+
+    public void emitDirectThisMethodCall(HirExpr.DirectThisMethodCall call, boolean unboxedReturn) {
         WasmFuncEmitter.EmitCtx ctx = fe.ctx();
         WasmCodeBuilder c = ctx.code;
         WasmObjectSystem.ClassInfo ci =
@@ -655,6 +659,11 @@ public final class WasmMemberEmitter {
                         call.classTypeId(),
                         call.externalClassJvmName());
         if (ci == null) {
+            if (unboxedReturn) {
+                throw new IllegalStateException(
+                        "BIP068: unresolved class for external $r0 DirectThisMethodCall "
+                                + call.memberName());
+            }
             emitDynamicMethodCall(
                     call.receiver(),
                     call.memberName(),
@@ -667,6 +676,18 @@ public final class WasmMemberEmitter {
         WasmProgramLinker.FuncInfo mfi = null;
         if (fnId >= 0) {
             mfi = ci.modInfo.functions.get(fnId);
+        } else if (unboxedReturn && call.externalClassJvmName() != null) {
+            Integer r0Id = ci.hir.unboxedReturnMethodFunctionIds().get(call.memberName());
+            if (r0Id != null) {
+                mfi = ci.modInfo.functions.get(r0Id);
+            }
+            if (mfi == null) {
+                throw new IllegalStateException(
+                        "BIP068: missing external $r0 companion for "
+                                + ci.shape.name()
+                                + "."
+                                + call.memberName());
+            }
         }
         if (mfi == null && call.overloadAltIndex() >= 0) {
             List<Integer> ovIds = ci.hir.overloadMethodFunctionIds().get(call.memberName());
