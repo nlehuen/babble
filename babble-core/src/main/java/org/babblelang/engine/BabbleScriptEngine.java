@@ -632,7 +632,15 @@ public class BabbleScriptEngine extends AbstractScriptEngine implements Compilab
             Loader loader = new Loader(sourceName, context, source, id, text.version());
             ScopeAnalysis scopes;
             try {
-                scopes = analyze(file, sourceName, context, null, loader, false);
+                scopes =
+                        analyze(
+                                file,
+                                sourceName,
+                                context,
+                                null,
+                                loader,
+                                false,
+                                isEmbeddedStd(source, id));
             } finally {
                 inProgress.remove(id.key());
             }
@@ -900,7 +908,15 @@ public class BabbleScriptEngine extends AbstractScriptEngine implements Compilab
                         };
                 ScopeAnalysis scopes;
                 try {
-                    scopes = analyze(file, srcName, ctx, null, loader, false);
+                    scopes =
+                            analyze(
+                                    file,
+                                    srcName,
+                                    ctx,
+                                    null,
+                                    loader,
+                                    false,
+                                    isEmbeddedStd(effective, id));
                 } finally {
                     inProg.remove(id.key());
                 }
@@ -1342,7 +1358,9 @@ public class BabbleScriptEngine extends AbstractScriptEngine implements Compilab
             throw new ScriptException(e);
         }
         return script(
-                file, analyze(file, sourceName, context, null, null, seedHostBindings), sourceName);
+                file,
+                analyze(file, sourceName, context, null, null, seedHostBindings, false),
+                sourceName);
     }
 
     /**
@@ -1356,7 +1374,17 @@ public class BabbleScriptEngine extends AbstractScriptEngine implements Compilab
             ScriptContext context,
             AnalysisSession session)
             throws ScriptException {
-        return analyze(file, sourceName, context, session, null, true);
+        return analyze(file, sourceName, context, session, null, true, false);
+    }
+
+    /**
+     * Whether {@code id} is a standard-library module served from the embedded {@code std/}
+     * resources (not a user override on the search path). Those are part of the trusted base, so
+     * their own {@code axiom} declarations and module initialization stand even when {@link
+     * #allowAxioms(boolean)} or {@link #allowTopLevelIO(boolean)} is off.
+     */
+    private static boolean isEmbeddedStd(ModuleSource source, ModuleId id) {
+        return source instanceof StdModuleSource sms && sms.embeddedStdPathOf(id) != null;
     }
 
     private static Set<String> engineBindingNames(ScriptContext context) {
@@ -1379,6 +1407,8 @@ public class BabbleScriptEngine extends AbstractScriptEngine implements Compilab
     /**
      * @param loader what loads the file's static imports, or null for one relative to {@code
      *     sourceName}
+     * @param embeddedStd whether the file is an embedded standard-library module, trusted whatever
+     *     {@link #allowAxioms(boolean)} and {@link #allowTopLevelIO(boolean)} say
      */
     private ScopeAnalysis analyze(
             BabbleParser.FileContext file,
@@ -1386,7 +1416,8 @@ public class BabbleScriptEngine extends AbstractScriptEngine implements Compilab
             ScriptContext context,
             AnalysisSession session,
             ModuleLoader loader,
-            boolean seedHostBindings)
+            boolean seedHostBindings,
+            boolean embeddedStd)
             throws ScriptException {
         ScopeAnalysis scopes;
         ModuleSource source;
@@ -1401,10 +1432,11 @@ public class BabbleScriptEngine extends AbstractScriptEngine implements Compilab
         } catch (BabbleException e) {
             throw new ScriptException(e);
         }
+        HostEffects baseHostEffects = embeddedStd ? hostEffects().forTrustedStd() : hostEffects();
         HostEffects effectiveHostEffects =
                 (seedHostBindings
-                                ? hostEffects().withHostBindings(engineBindingNames(context))
-                                : hostEffects())
+                                ? baseHostEffects.withHostBindings(engineBindingNames(context))
+                                : baseHostEffects)
                         .withVerify(BabbleCompiler.resolveVerify(this))
                         .withClassLoader(targetClassLoader);
         try {

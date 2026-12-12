@@ -52,6 +52,12 @@ public final class HostEffects {
      */
     private final ClassLoader classLoader;
 
+    /**
+     * Whether the module under analysis is the trusted embedded standard library, whose module
+     * initialization (such as binding a Java class) is vouched for rather than checked.
+     */
+    private final boolean trustedInit;
+
     HostEffects(
             boolean allowAxioms,
             boolean allowTopLevelIO,
@@ -82,7 +88,8 @@ public final class HostEffects {
                 builtinAxioms,
                 hostBindings,
                 null,
-                null);
+                null,
+                false);
     }
 
     private HostEffects(
@@ -93,7 +100,9 @@ public final class HostEffects {
             BuiltinAxioms builtinAxioms,
             Set<String> hostBindings,
             Boolean verify,
-            ClassLoader classLoader) {
+            ClassLoader classLoader,
+            boolean trustedInit) {
+        this.trustedInit = trustedInit;
         this.verify = verify;
         this.classLoader = classLoader;
         this.allowAxioms = allowAxioms;
@@ -145,7 +154,38 @@ public final class HostEffects {
                 builtinAxioms,
                 next,
                 verify,
-                classLoader);
+                classLoader,
+                trustedInit);
+    }
+
+    /**
+     * Whether the module under analysis is the trusted embedded standard library: its module
+     * initialization is vouched hermetic, so it may bind Java classes at top level even when {@link
+     * #allowTopLevelIO()} is off, and modules importing it still initialize hermetically.
+     */
+    public boolean trustedInit() {
+        return trustedInit;
+    }
+
+    /**
+     * Returns a copy of this policy for the trusted embedded standard library: it may declare
+     * {@code axiom}s and its module initialization is trusted (see {@link #trustedInit()}), even on
+     * an engine whose own code may do neither.
+     */
+    public HostEffects forTrustedStd() {
+        if (allowAxioms && trustedInit) {
+            return this;
+        }
+        return new HostEffects(
+                true,
+                allowTopLevelIO,
+                bytecodeEffectAnalysis,
+                hostAxioms,
+                builtinAxioms,
+                hostBindings,
+                verify,
+                classLoader,
+                true);
     }
 
     /** {@code babble.verify} for this analysis: the host's setting, else the system property. */
@@ -166,7 +206,8 @@ public final class HostEffects {
                 builtinAxioms,
                 hostBindings,
                 verify,
-                classLoader);
+                classLoader,
+                trustedInit);
     }
 
     /** Optional target {@link ClassLoader} for Java type/effect resolution, or null for default. */
@@ -187,7 +228,8 @@ public final class HostEffects {
                 builtinAxioms,
                 hostBindings,
                 verify,
-                classLoader);
+                classLoader,
+                trustedInit);
     }
 
     /** The host's assumptions, as axioms. */

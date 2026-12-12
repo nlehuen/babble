@@ -1170,7 +1170,9 @@ final class InitEffectAnalyzer {
     }
 
     static void verifyTopLevelAndStatics(EffectChecker ec, TypedProgramTree tree) {
-        boolean requireHermeticInit = !ec.host.hostEffects().allowTopLevelIO();
+        // The embedded standard library's initialization is vouched for (it binds Java classes).
+        boolean trustedInit = ec.host.hostEffects().trustedInit();
+        boolean requireHermeticInit = !trustedInit && !ec.host.hostEffects().allowTopLevelIO();
         CoreEffectAnalyzer top =
                 new CoreEffectAnalyzer(
                         ec,
@@ -1219,7 +1221,9 @@ final class InitEffectAnalyzer {
             }
         }
         if (ec.host.moduleInterface() != null) {
-            ec.host.moduleInterface().setInitHermetic(allTopHermetic && allStaticsHermetic);
+            ec.host
+                    .moduleInterface()
+                    .setInitHermetic(trustedInit || (allTopHermetic && allStaticsHermetic));
         }
     }
 

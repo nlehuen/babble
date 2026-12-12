@@ -697,7 +697,8 @@ ordinary built-ins live in `src/main/java/org/babblelang/axioms/` while everythi
 from JVM bytecode on the fly (`java -jar target/babble-1.0-SNAPSHOT.jar -axioms java.util.ArrayList`
 dumps what the compiler assumes or infers). Java hosts can also annotate APIs with `@Pure`, `@Mut`,
 `@Shared`, `@Volatile`, `@Nothrow`, and `@IO` from `org.babblelang.effects` (or configure an engine
-with `assumeEffects` / `allowAxioms(false)`, which become axioms of the engine). BIP007's former
+with `assumeEffects` / `allowAxioms(false)`, which become axioms of the engine; the embedded
+`std/` stays trusted under `allowAxioms(false)` and `allowTopLevelIO(false)`). BIP007's former
 `axiom pure on Target` / `io on Target` spelling is gone (`BIP027-D6`). See
 [BIP007](docs/design/06-archived/bip007_effects.md), [BIP019](docs/design/04-implemented/bip019_refactoring-axioms.md), and
 [BIP030](docs/design/04-implemented/bip030_axiom-nullability-and-inferred-effects.md).
