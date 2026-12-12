@@ -27,6 +27,5 @@ world.add(rt.Sphere(Vec3(-0.6, -0.6, 1.3), 0.3, rt.Metal(Vec3(0.7, 0.75, 0.8), 0
 rt.render(
     world,
     rt.Camera(lookFrom: Vec3(0.5, 2.2, 6.0), lookAt: Vec3(0.0, 0.1, 0.0), vfov: 34.0),
-    width: 320,
-    samples: 16
+    width: 320
 )

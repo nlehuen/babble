@@ -20,6 +20,5 @@ rt.render(
         vfov: 30.0,
         focusDist: 3.4
     ),
-    width: 320,
-    samples: 16
+    width: 320
 )

@@ -309,13 +309,15 @@ export def SkyBackground = record (bottom: Vec3 = Vec3(1.0, 1.0, 1.0), top: Vec3
 export def SolidBackground = record (color: Vec3) ()
 
 ;; Traces `world` in raytracer.wasm, drawing it on the playground's canvas, and returns its size.
+;; `samples` caps the samples per pixel: raytracer.wasm samples adaptively, stopping early where
+;; the image has converged (in rounds of 16, so 16 or fewer samples every pixel uniformly).
 export def render = fn io (
     world: list of Hittable,
     camera: Camera = Camera(),
     background: SkyBackground | SolidBackground = SkyBackground(),
     width: int = 320,
     aspectRatio: double = 16.0 / 9.0,
-    samples: int = 8,
+    samples: int = 64,
     maxDepth: int = 10,
     seed: int = 2026
 ): string -> (

@@ -8,7 +8,8 @@
     Materials, shapes and signed distance fields live in handle tables: every constructor returns
     the new handle, or -1 when a handle it was given is invalid. `add` puts a shape in the world
     and `clearWorld` empties it; `camera`, `skyBackground` and `solidBackground` set up the view;
-    `render` streams pixels through `axiom wasm.image.*` and returns the image height. `orbit`
+    `render` streams pixels through `axiom wasm.image.*` and returns the image height, sampling
+    adaptively (see core/camera.ba) with its sample count as the per-pixel cap. `orbit`
     turns the camera around its target and `rerender` traces the same world again, so a host can
     let its user drag the view without rebuilding the scene.
 
@@ -68,6 +69,12 @@ var lastAspectRatio: double = 1.0
 var lastSamples: int = 1
 var lastMaxDepth: int = 1
 var lastSeed: int = 0
+
+;; Renders sample adaptively: each pixel stops once its displayed color is known within ±1% at 95%
+;; confidence, after rounds of ADAPTIVE_MIN_SAMPLES samples and at most the requested count. A
+;; request at or below ADAPTIVE_MIN_SAMPLES (such as a one-sample drag preview) samples uniformly.
+def ADAPTIVE_TOLERANCE: double = 0.01
+def ADAPTIVE_MIN_SAMPLES: int = 16
 
 def validMaterial = fn io (h: int): bool -> (h >= 0 and h < materials.size())
 def validShape = fn io (h: int): bool -> (h >= 0 and h < shapes.size())
@@ -406,7 +413,8 @@ def orbitedFrom = fn io (): Vec3 -> (
     lookAt + Vec3(flat * math.sin(yaw), dist * math.sin(pitch), flat * math.cos(yaw))
 )
 
-;; Renders the world and returns the image height, or -1 for an invalid image size.
+;; Renders the world with up to `samples` adaptive samples per pixel and returns the image height,
+;; or -1 for an invalid image size.
 export def render = fn io (width: int, aspectRatio: double, samples: int, maxDepth: int, seed: int): int -> (
     if width < 1 or width > 4096 or aspectRatio <= 0.0 or samples < 1 or maxDepth < 1 then (
         return -1
@@ -449,7 +457,9 @@ def trace = fn io (samples: int): int -> (
         defocusAngle: defocusAngle,
         focusDist: focusDist,
         background: background,
-        lights: if lightList.isEmpty() then (null) else (freeze(move(lightList)))
+        lights: if lightList.isEmpty() then (null) else (freeze(move(lightList))),
+        adaptiveTolerance: ADAPTIVE_TOLERANCE,
+        adaptiveMinSamples: ADAPTIVE_MIN_SAMPLES
     )
     def scene = core.Scene("playground", core.BVHNode.fromList(items), cam, lastSeed)
     def out = ImageSink()

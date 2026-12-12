@@ -111,7 +111,7 @@ flowchart LR
 
 - **Linking**: `raytracer_link.ba`'s scalar `export def` functions are WebAssembly exports ([`BIP025`](../../docs/design/04-implemented/bip025_compile-to-wasm.md) §6.2), and `playground-worker.js` passes them as babblebabble.wasm's `raytracer` imports, so each guest call goes from one Wasm module to the other without JavaScript in between. A fresh `raytracer.wasm` instance is linked for each run.
 - **The `wasm` global**: babblebabble ignores `axiom` declarations, so `wasm_playground.ba` binds a `wasm` namespace in the session (`Session.defineGlobal`) whose `wasm.raytracer.*` members call the imports. The same guest files also compile with `babblec -target wasm-js` and link to the same exports, which `BabbleBabbleWasmTestCase` uses to check that the interpreted and compiled scene render identical pixels.
-- **Orbiting**: once a scene has rendered, drag the image to turn the camera around its target (one sample per pixel while dragging, the scene's own count on release) and double-click it to reset the view. The run's `raytracer.wasm` instance keeps the world, so orbiting only calls its `orbit` and `rerender` exports, without interpreting the scene again.
+- **Orbiting**: once a scene has rendered, drag the image to turn the camera around its target (one sample per pixel while dragging; on release, adaptive sampling up to the scene's `samples`, 64 by default, stopping early where the image has converged) and double-click it to reset the view. The run's `raytracer.wasm` instance keeps the world, so orbiting only calls its `orbit` and `rerender` exports, without interpreting the scene again.
 
 ### Option 2: Compiling directly with `babble-cli`
 

@@ -152,8 +152,7 @@ public class BabbleBabbleWasmTestCase {
         Path rtWasm = compileWasm(raytracerEntry, tmp.resolve("raytracer.wasm"));
         String scene =
                 Files.readString(guestDir.resolve("spheres.ba"), StandardCharsets.UTF_8)
-                        .replace("width: 320", "width: 48")
-                        .replace("samples: 16", "samples: 2");
+                        .replace("width: 320", "width: 48,\n    samples: 20");
         Files.writeString(tmp.resolve("scene.ba"), scene, StandardCharsets.UTF_8);
         Files.copy(guestDir.resolve("raytracer.ba"), tmp.resolve("raytracer.ba"));
         Path sceneWasm = compileWasm(tmp.resolve("scene.ba"), tmp.resolve("scene.wasm"));
