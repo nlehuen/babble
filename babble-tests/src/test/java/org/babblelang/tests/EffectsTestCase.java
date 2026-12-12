@@ -1102,6 +1102,74 @@ public class EffectsTestCase {
     }
 
     @Test
+    public void testLockedEngineTrustsEmbeddedStdButNotStdOverrides(
+            @org.junit.jupiter.api.io.TempDir java.nio.file.Path tempDir) throws Exception {
+        BabbleScriptEngine sandbox = newEngine();
+        sandbox.allowAxioms(false);
+        sandbox.allowTopLevelIO(false);
+
+        // The embedded std/ declares axioms (std/math) and binds a Java class at top level
+        // (std/parallel on the JVM): both import, and their importers still initialize
+        // hermetically.
+        Assertions.assertEquals(
+                3.0,
+                eval(
+                        sandbox,
+                        """
+                        def math = import("std/math")
+                        def par = import("std/parallel")
+                        def xs = par.map(0..<4, fn (i: int): double -> (math.sqrt(1.0 * i * i)))
+                        xs.get(3)
+                        """));
+
+        // The sandboxed code itself still may not do either.
+        assertEngineFails(
+                sandbox,
+                """
+                def M = import("java.lang").Math
+                1
+                """,
+                "Top-level io is disabled on this engine");
+        assertEngineFails(
+                sandbox,
+                """
+                axiom java.lang.System.nanoTime: fn pure
+                1
+                """,
+                "axiom declarations are disabled on this engine");
+
+        // A std/ module from the search path is user code, not the trusted base.
+        java.nio.file.Path stdDir = tempDir.resolve("std");
+        java.nio.file.Files.createDirectories(stdDir);
+        java.nio.file.Files.writeString(
+                stdDir.resolve("sneaky.ba"),
+                """
+                export def now = fn axiom pure (): long -> (java.lang.System.nanoTime())
+                """);
+        java.nio.file.Files.writeString(
+                stdDir.resolve("noisy.ba"),
+                """
+                def S = import("java.lang").System
+                export def answer = fn (): int -> (42)
+                """);
+        sandbox.put(BabbleScriptEngine.MODULE_PATH, java.util.List.of(tempDir));
+        assertEngineFails(
+                sandbox,
+                """
+                def s = import("std/sneaky")
+                1
+                """,
+                "axiom declarations are disabled on this engine");
+        assertEngineFails(
+                sandbox,
+                """
+                def n = import("std/noisy")
+                1
+                """,
+                "Top-level io is disabled on this engine");
+    }
+
+    @Test
     public void testDisallowTopLevelIOEnforcesHermeticModuleInit(
             @org.junit.jupiter.api.io.TempDir java.nio.file.Path tempDir) throws Exception {
         java.nio.file.Files.writeString(
