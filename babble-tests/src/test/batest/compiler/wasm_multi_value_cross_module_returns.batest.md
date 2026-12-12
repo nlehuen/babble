@@ -2,6 +2,10 @@
 
 Covers cross-module `$r0` companions for exported top-level functions, exported class static methods (including `this` references inside static blocks), exported record/class `this`-methods, and cross-module interface implementors and default methods.
 
+```skip
+interpreter-lean: virtual modules
+```
+
 ```babble
 ;; babble module=mv_lib.ba large="exports record, static/instance methods, top-level fn, and interface/implementors for cross-module $r0"
 export def Vec3m = record (x: double, y: double, z: double) (

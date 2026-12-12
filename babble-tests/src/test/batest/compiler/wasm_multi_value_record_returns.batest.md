@@ -10,6 +10,7 @@ def Vec3 = record (x: double, y: double, z: double) ()
 ## Multi-value `(result f64 f64 f64)` with zero `struct.new` on hot path
 
 ```babble
+;; skip interpreter-lean: unsupported: 'as'
 def computeVec = fn (a: double, b: double): Vec3 -> (
     var x = a; var y = b; var z = a + b
     for _ in 0..<4 then ( x = x * 1.1 + y * 0.1; y = y * 1.1 + z * 0.1; z = z * 1.1 + x * 0.05 )
@@ -72,6 +73,7 @@ contains computeVec_r0
 
 ```babble
 ;; babble large="two non-inlined callees plus chained caller and direct projection"
+;; skip interpreter-lean: unsupported: 'as'
 def leaf = fn (a: double): Vec3 -> (
     var x = a; var y = a + 1.0; var z = a + 2.0
     for i in 0..<4 then ( x = x + (i as double) * 0.5 + y * 0.1; y = y + x * 0.1 + z * 0.05; z = z + y * 0.1 )
@@ -129,6 +131,7 @@ contains leaf_r0
 
 ```babble
 ;; babble large="non-inlined callee with early return and if/else join plus 3-way caller"
+;; skip interpreter-lean: unsupported: 'as'
 def branchVec = fn (flag: bool, k: double): Vec3 -> (
     var t = k
     for i in 0..<3 then ( t = t + (i as double) + 1.0 )
@@ -179,6 +182,7 @@ contains (result f64) (result f64) (result f64)
 
 ```babble
 ;; babble large="tests shared-record return identity and fresh same(f(), f()) non-rewrite"
+;; skip interpreter-lean: unsupported: 'as'
 def sh = Vec3(7.0, 8.0, 9.0)
 def getShared = fn (n: int): Vec3 -> (
     var s = 0; for i in 0..<n then ( s += i + 1 )
@@ -288,6 +292,7 @@ fn checkId () -> bool {pure unique}
 
 ```babble
 ;; babble large="tests 3 disqualified return patterns: nullable, SelfTailCall, and try"
+;; skip interpreter-lean: unsupported: 'as'
 def maybeV = fn (f: bool, k: double): Vec3? -> (
     var t = k; for i in 0..<4 then ( t += i as double )
     if f then ( Vec3(t, 1.0, 2.0) ) else ( null )
@@ -355,6 +360,7 @@ fn runDisq () -> double {volatile unique}
 ## Recursion (`SelfRecurseCall`)
 
 ```babble
+;; skip interpreter-lean: unsupported: 'as'
 def recSum = fn (n: int): Vec3 -> (
     if n <= 0 then (
         Vec3(0.0, 0.0, 0.0)
@@ -398,6 +404,7 @@ contains (result f64) (result f64) (result f64)
 ## `$unboxed` borrow parameter + `$r0` return combo
 
 ```babble
+;; skip interpreter-lean: unsupported: 'as'
 def scaleBorrow = fn (v: Vec3, s: double): Vec3 -> (
     var rx = v.x; var ry = v.y; var rz = v.z
     for i in 0..<4 then ( rx = rx * s + (i as double); ry = ry * s + 0.5; rz = rz * s - 0.5 )
@@ -465,6 +472,7 @@ contains (result f64) (result f64) (result f64)
 
 ```babble
 ;; babble large="4-field mixed primitive record with non-inlined loop callee"
+;; skip interpreter-lean: unsupported: 'as'
 def Mixed = record (a: int, b: long, c: double, d: bool) ()
 def makeMixed = fn (n: int): Mixed -> (
     var iv = n; var lv = (n as long) * 10L; var dv = (n as double) * 0.5
@@ -509,6 +517,7 @@ contains (result i32) (result i64) (result f64) (result i32)
 
 ```babble
 ;; babble large="tests both static method and instance this-method $r0 companions"
+;; skip interpreter-lean: unsupported: 'as'
 def Pt3 = record (x: double, y: double, z: double) (
     def shift = fn (d: double): Pt3 -> (
         var rx = this.x; var ry = this.y; var rz = this.z
@@ -570,6 +579,7 @@ contains (result f64) (result f64) (result f64)
 
 ```babble
 ;; babble large="tests 3 interface implementors (exact, optional-param thunk, inherited default)"
+;; skip interpreter-lean: unsupported: 'as'
 def Sampler = interface (
     def sample = fn (t: double): Vec3 -> (
         var s = t; for i in 0..<4 then ( s = s + (i as double) )
@@ -709,6 +719,7 @@ fn runAdv () -> double {io}
 ## Deep recursion parity (80 frames)
 
 ```babble
+;; skip interpreter-lean: unsupported: 'as'
 def deepRec = fn (n: int): Vec3 -> (
     if n <= 0 then ( Vec3(0.0, 0.0, 0.0) )
     else (
@@ -744,6 +755,7 @@ fn runDeep (n:int) -> double {pure unique}
 ## Single-implementer interface devirtualization with `$r0`
 
 ```babble
+;; skip interpreter-lean: unsupported: 'as'
 def Sole = interface ( def gen: fn (k: double): Vec3 )
 def Only = class (def bias: double) implements Sole (
     def gen = fn (k: double): Vec3 -> (
@@ -786,6 +798,7 @@ contains gen_r0
 ## Loop-carried var reassigned from `$r0` and `If`-joined `$r0` / `DirectNew`
 
 ```babble
+;; skip interpreter-lean: unsupported: 'as'
 def mkA = fn io (k: double): Vec3 -> (
     var t = k; var u = k + 1.0
     for i in 0..<4 then ( t += (i as double) + u * 0.1; u += t * 0.05 )
@@ -915,6 +928,7 @@ contains (result f64) (result f64) (result f64)
 ## Sub-interface inheriting `$r0` method from super-interface
 
 ```babble
+;; skip interpreter-lean: unsupported: 'as'
 def BG = interface ( def gen: fn (k: double): Vec3 )
 def SG = interface extends BG ()
 def G1 = class (def s: double) implements SG (
