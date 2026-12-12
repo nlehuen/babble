@@ -137,6 +137,7 @@ public final class HirSccpPass implements HirPass {
             accReturnBounds = null;
             accReturnUnknown = false;
             Flow flow = new Flow();
+            HirSccpBounds.seedParamBounds(fn, flow);
             StmtsEval se = evalStatements(stmts, flow, true);
             if (flow.reachable) {
                 recordReturnLat(se.lastLat(), fn.bodyWideningRank());
@@ -149,6 +150,7 @@ public final class HirSccpPass implements HirPass {
             accReturnBounds = null;
             accReturnUnknown = false;
             Flow flow = new Flow();
+            HirSccpBounds.seedParamBounds(fn, flow);
             StmtsEval se = evalStatements(fn.body(), flow, false);
             if (flow.reachable) {
                 recordReturnLat(se.lastLat(), fn.bodyWideningRank());

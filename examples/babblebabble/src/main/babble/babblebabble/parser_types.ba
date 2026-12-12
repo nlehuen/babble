@@ -3,6 +3,7 @@
 
 def tok = import("token.ba")
 def ast = import("ast.ba")
+def strs = import("strings.ba")
 
 def Span = tok.Span
 def Token = tok.Token
@@ -508,7 +509,156 @@ def parseSimpleType = fn (c: mut Cursor): ast.SimpleTypeAst -> (
         endSpan = c.advance().span()
         nullMod = ast.NullMod.NONNULL
     )
-    ast.SimpleTypeAst(nameRes.name, freeze(move(args)), nullMod, spanFrom(startSpan, endSpan), hasTypeArgs)
+    var bounds: ast.ScalarBoundsAst? = null
+    if not hasTypeArgs and isCoreScalarName(nameRes.name) and startsScalarBounds(c) then (
+        def parsed = parseScalarBounds(c, nameRes.name)
+        bounds = parsed.bounds
+        endSpan = parsed.endSpan
+        if c.curKind() == tok.TokenKind.TK_QUESTION then (
+            endSpan = c.advance().span()
+            nullMod = ast.NullMod.NULLABLE
+        )
+    )
+    ast.SimpleTypeAst(nameRes.name, freeze(move(args)), nullMod, spanFrom(startSpan, endSpan), hasTypeArgs, bounds)
+)
+
+;; --- Layer 2 scalar bounds (BIP047-P7): int(> 0, != 5), char('a'..'z'), long(0L..<10L) ---
+
+;; Babble.g4 accepts bounds after every core scalar keyword; only discrete ones type-check.
+def isCoreScalarName = fn (n: string): bool -> (
+    n == "byte" or n == "short" or n == "char" or n == "int" or n == "long" or n == "float" or
+        n == "double" or n == "bool" or n == "string"
+)
+
+def isScalarLitKind = fn (k: tok.TokenKind): bool -> (
+    k == tok.TokenKind.TK_INT or k == tok.TokenKind.TK_LONG or k == tok.TokenKind.TK_CHAR
+)
+
+def isRangeOpKind = fn (k: tok.TokenKind): bool -> (
+    k == tok.TokenKind.TK_RANGE or k == tok.TokenKind.TK_RANGE_EXCL
+)
+
+def isRelOpKind = fn (k: tok.TokenKind): bool -> (
+    k == tok.TokenKind.TK_LT or k == tok.TokenKind.TK_LTE or k == tok.TokenKind.TK_GT or
+        k == tok.TokenKind.TK_GTE or k == tok.TokenKind.TK_EQ or k == tok.TokenKind.TK_NEQ
+)
+
+;; `int (10)` and `array of byte (len)` stay constructor calls: only a relational operator or a
+;; literal range opens a bound list.
+def startsScalarBounds = fn (c: Cursor): bool -> (
+    if c.curKind() != tok.TokenKind.TK_LPAREN then (return false)
+    def k1 = c.peek(1).kind
+    if isRelOpKind(k1) then (return true)
+    if isScalarLitKind(k1) then (return isRangeOpKind(c.peek(2).kind))
+    k1 == tok.TokenKind.TK_MINUS and isScalarLitKind(c.peek(2).kind) and isRangeOpKind(c.peek(3).kind)
+)
+
+def ParsedBounds = record (bounds: ast.ScalarBoundsAst, endSpan: Span) ()
+
+def kindMin = fn (n: string): long -> (
+    match n
+        case "byte" then (-128L)
+        case "short" then (-32768L)
+        case "char" then (0L)
+        case "int" then (-2147483648L)
+        else (-9223372036854775807L - 1L)
+)
+
+def kindMax = fn (n: string): long -> (
+    match n
+        case "byte" then (127L)
+        case "short" then (32767L)
+        case "char" then (65535L)
+        case "int" then (2147483647L)
+        else (9223372036854775807L)
+)
+
+def scalarLit = fn (c: mut Cursor): long -> (
+    var sign = ""
+    if c.curKind() == tok.TokenKind.TK_MINUS then (
+        c.advance()
+        sign = "-"
+    )
+    def t = c.advance()
+    if t.kind == tok.TokenKind.TK_CHAR then (
+        return long(int(strs.decodeChar(t.text)))
+    )
+    if t.kind != tok.TokenKind.TK_INT and t.kind != tok.TokenKind.TK_LONG then (c.failAt(t))
+    def digits = if t.kind == tok.TokenKind.TK_LONG then (t.text.substring(0, t.text.length() - 1)) else (t.text)
+    ;; Out-of-range literals still parse, as in Babble.g4; the host type checker reports them.
+    try (long(sign + digits)) catch then (0L)
+)
+
+;; Intersection of two sorted disjoint interval lists.
+def meetIntervals = fn (a: list of long, b: list of long): mut unique list of long -> (
+    def out = list of long ()
+    var i = 0
+    var j = 0
+    while i < a.size() and j < b.size() then (
+        def lo = if a.get(i) > b.get(j) then (a.get(i)) else (b.get(j))
+        def hi = if a.get(i + 1) < b.get(j + 1) then (a.get(i + 1)) else (b.get(j + 1))
+        if lo <= hi then (out.add(lo); out.add(hi))
+        if a.get(i + 1) < b.get(j + 1) then (i += 2) else (j += 2)
+    )
+    out
+)
+
+;; [kMin, kMax] minus the closed range [lo, hi].
+def excludedRange = fn (lo: long, hi: long, kMin: long, kMax: long): mut unique list of long -> (
+    def out = list of long ()
+    if lo > kMin then (out.add(kMin); out.add(lo - 1L))
+    if hi < kMax then (out.add(hi + 1L); out.add(kMax))
+    out
+)
+
+def parseScalarBounds = fn (c: mut Cursor, name: string): ParsedBounds -> (
+    def kMin = kindMin(name)
+    def kMax = kindMax(name)
+    var cur: mut unique list of long = list of long (kMin, kMax)
+    c.expect(tok.TokenKind.TK_LPAREN)
+    c.skipNls()
+    var more = true
+    while more then (
+        var clause: list of long = list of long ()
+        def k = c.curKind()
+        if k == tok.TokenKind.TK_NEQ then (
+            c.advance()
+            def lo = scalarLit(c)
+            if isRangeOpKind(c.curKind()) then (
+                def incl = c.advance().kind == tok.TokenKind.TK_RANGE
+                def hi = scalarLit(c)
+                clause = excludedRange(lo, if incl then (hi) else (hi - 1L), kMin, kMax)
+            ) else (
+                clause = excludedRange(lo, lo, kMin, kMax)
+            )
+        ) else if isRelOpKind(k) then (
+            c.advance()
+            def b = scalarLit(c)
+            clause = match k
+                case tok.TokenKind.TK_LT then (if b <= kMin then (list of long ()) else (list of long (kMin, b - 1L)))
+                case tok.TokenKind.TK_LTE then (list of long (kMin, b))
+                case tok.TokenKind.TK_GT then (if b >= kMax then (list of long ()) else (list of long (b + 1L, kMax)))
+                case tok.TokenKind.TK_GTE then (list of long (b, kMax))
+                else (list of long (b, b))
+        ) else (
+            def lo = scalarLit(c)
+            def incl = c.advance().kind == tok.TokenKind.TK_RANGE
+            def hi = scalarLit(c)
+            def effHi = if incl then (hi) else (hi - 1L)
+            if lo <= effHi then (clause = list of long (lo, effHi))
+        )
+        cur = meetIntervals(cur, meetIntervals(clause, list of long (kMin, kMax)))
+        c.skipNls()
+        if c.curKind() == tok.TokenKind.TK_COMMA then (
+            c.advance()
+            c.skipNls()
+        ) else (
+            more = false
+        )
+    )
+    ;; Empty bounds still parse, as in Babble.g4; the host type checker reports them (E0239).
+    def endTok = c.expect(tok.TokenKind.TK_RPAREN)
+    ParsedBounds(ast.ScalarBoundsAst(freeze(move(cur))), endTok.span())
 )
 
 def parseTypeName = fn (c: mut Cursor): NameSpan -> (

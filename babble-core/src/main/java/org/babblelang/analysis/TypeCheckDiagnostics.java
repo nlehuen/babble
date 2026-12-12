@@ -568,7 +568,10 @@ final class TypeCheckDiagnostics {
             return false;
         }
         return switch (target) {
-            case Type.Array a -> isArrayTypeErasedAtRuntime(a);
+            // Arrays do not record element bounds at runtime (BIP047-P7): `is array of int(> 0)`
+            // can only check `array of int`, like any element-erased array.
+            case Type.Array a ->
+                    isArrayTypeErasedAtRuntime(a) || Type.containsBoundedScalar(a.element());
             case Type.Union u ->
                     u.members().stream().anyMatch(TypeCheckDiagnostics::containsErasedArray);
             case Type.Intersection i ->

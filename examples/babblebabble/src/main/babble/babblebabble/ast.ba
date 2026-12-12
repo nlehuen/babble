@@ -71,12 +71,16 @@ export def EffectPrefixAst = record (
     span: Span
 ) ()
 
+;; Layer 2 scalar bounds (BIP047-P7): sorted disjoint closed intervals [lo0, hi0, lo1, hi1, ...].
+export def ScalarBoundsAst = record (intervals: list of long) ()
+
 export def SimpleTypeAst = record (
     name: string,
     typeArgs: list of TypeAst,
     nullMod: NullMod,
     span: Span,
-    hasTypeArgs: bool = false
+    hasTypeArgs: bool = false,
+    bounds: ScalarBoundsAst? = null
 ) implements TypeAst ()
 
 export def ParenTypeAst = record (

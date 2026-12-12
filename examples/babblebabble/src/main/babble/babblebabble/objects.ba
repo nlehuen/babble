@@ -118,6 +118,13 @@ export def checkType = fn io (v: Val, t: shared ast.TypeAst, env: Env): bool -> 
         if v is vals.NullVal then (
             return t.name == "null"
         )
+        def bounds = t.bounds
+        if bounds != null then (
+            ;; `is int(> 0)` (BIP047-P7): the exact scalar kind, then a value inside the bounds.
+            def kindOnly = ast.SimpleTypeAst(t.name, list of ast.TypeAst (), ast.NullMod.NONE, t.span)
+            if not checkType(v, kindOnly, env) then (return false)
+            return inScalarBounds(bounds, scalarAsLong(v))
+        )
         match t.name
             case "any" then (return true)
             case "null" | "nothing" then (return false)
@@ -268,6 +275,24 @@ def targetNumericRank = fn (t: ast.TypeAst): ops.NumericRank? -> (
     ) else (null)
 )
 
+def scalarAsLong = fn (v: Val): long -> (
+    if v is vals.ByteVal then (return long(v.v))
+    if v is vals.ShortVal then (return long(v.v))
+    if v is vals.IntVal then (return long(v.v))
+    if v is vals.LongVal then (return v.v)
+    if v is vals.CharVal then (return long(int(v.v)))
+    0L
+)
+
+def inScalarBounds = fn (b: ast.ScalarBoundsAst, x: long): bool -> (
+    var i = 0
+    while i < b.intervals.size() then (
+        if x >= b.intervals.get(i) and x <= b.intervals.get(i + 1) then (return true)
+        i += 2
+    )
+    false
+)
+
 export def castValue = fn io (v: shared Val, t: shared ast.TypeAst, env: Env): shared Val -> (
     if checkType(v, t, env) then (
         return v
@@ -276,7 +301,11 @@ export def castValue = fn io (v: shared Val, t: shared ast.TypeAst, env: Env): s
     def tr = targetNumericRank(t)
     def vr = ops.numericRank(v)
     if tr != null and vr != null and vr < tr then (
-        return ops.widenNumericToRank(v, tr)
+        def widened = ops.widenNumericToRank(v, tr)
+        ;; Bounded targets check the widened value too (BIP047-P7): byte(-1) as int(> 0) fails.
+        if not (t is ast.SimpleTypeAst and t.bounds != null) or checkType(widened, t, env) then (
+            return widened
+        )
     )
     vals.runtimeError(castMismatch(v, t, env))
 )

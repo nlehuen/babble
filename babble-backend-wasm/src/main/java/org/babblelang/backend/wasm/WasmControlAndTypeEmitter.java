@@ -88,6 +88,7 @@ final class WasmControlAndTypeEmitter {
             case "any" -> c.localGet(valLocal).refIsNull().op(WasmInstr.SimpleOp.I32_EQZ);
             case "nullable_any" -> c.i32Const(1);
             case "tuple" -> emitTupleDescCheck(c, valLocal, desc);
+            case "bounded" -> emitBoundedDescCheck(c, valLocal, desc, forAsCast);
             case "fn" -> {
                 c.localGet(valLocal)
                         .refTest(ts.fnBaseType)
@@ -311,6 +312,63 @@ final class WasmControlAndTypeEmitter {
         }
     }
 
+    /**
+     * {@code bounded|int(> 0)|int:1..2147483647} ({@code BIP047-P7}): {@code is} needs the exact
+     * boxed kind, {@code as} also accepts narrower integral kinds; either way the (widened) value
+     * must fall in one of the closed intervals.
+     */
+    private void emitBoundedDescCheck(
+            WasmCodeBuilder c, int valLocal, WasmTypeDesc desc, boolean forAsCast) {
+        WasmFuncEmitter.EmitCtx ctx = fn.ctx();
+        String payload = desc.payload();
+        int sep = payload.indexOf(':');
+        String base = payload.substring(0, sep);
+        boolean isChar = "char".equals(base);
+        if (forAsCast && !isChar) {
+            int rLocal = ctx.newLocal("$bndRank", WasmValType.I32);
+            c.localGet(valLocal)
+                    .call(rt.fnNumRank)
+                    .localTee(rLocal)
+                    .i32Const(0)
+                    .op(WasmInstr.SimpleOp.I32_GE_S)
+                    .localGet(rLocal)
+                    .i32Const(numericRankOf(base))
+                    .op(WasmInstr.SimpleOp.I32_LE_S)
+                    .op(WasmInstr.SimpleOp.I32_AND);
+        } else {
+            c.localGet(valLocal).i32Const(WasmRuntimeOpsGen.builtinId(base)).call(ops.fnIsBuiltin);
+        }
+        c.if_(WasmValType.I32);
+        ctx.pushBlock("is_bounded");
+        int vLocal = ctx.newLocal("$bndVal", WasmValType.I64);
+        c.localGet(valLocal).i32Const(0);
+        if (isChar) {
+            c.call(rt.unboxFuncFor(PrimitiveKind.CHAR)).op(WasmInstr.SimpleOp.I64_EXTEND_I32_U);
+        } else {
+            c.call(rt.unboxFuncFor(PrimitiveKind.LONG));
+        }
+        c.localSet(vLocal);
+        String[] parts = payload.substring(sep + 1).split(";", -1);
+        for (int k = 0; k < parts.length; k++) {
+            int dots = parts[k].indexOf("..", 1);
+            long lo = Long.parseLong(parts[k].substring(0, dots));
+            long hi = Long.parseLong(parts[k].substring(dots + 2));
+            c.localGet(vLocal)
+                    .i64Const(lo)
+                    .op(WasmInstr.SimpleOp.I64_GE_S)
+                    .localGet(vLocal)
+                    .i64Const(hi)
+                    .op(WasmInstr.SimpleOp.I64_LE_S)
+                    .op(WasmInstr.SimpleOp.I32_AND);
+            if (k > 0) {
+                c.op(WasmInstr.SimpleOp.I32_OR);
+            }
+        }
+        c.else_().i32Const(0);
+        ctx.popBlock();
+        c.end();
+    }
+
     private void emitTupleDescCheck(WasmCodeBuilder c, int valLocal, WasmTypeDesc desc) {
         WasmFuncEmitter.EmitCtx ctx = fn.ctx();
         List<WasmTypeDesc> elems = desc.members();
@@ -498,6 +556,10 @@ final class WasmControlAndTypeEmitter {
     private static int[] numericTargetRanks(WasmTypeDesc desc) {
         if (isNumericBuiltinKind(desc.kind())) {
             return new int[] {numericRankOf(desc.kind())};
+        }
+        if ("bounded".equals(desc.kind())) {
+            String base = desc.payload().substring(0, desc.payload().indexOf(':'));
+            return isNumericBuiltinKind(base) ? new int[] {numericRankOf(base)} : new int[0];
         }
         if ("union".equals(desc.kind())) {
             java.util.TreeSet<Integer> ranks = new java.util.TreeSet<>();
