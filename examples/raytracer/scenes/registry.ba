@@ -32,7 +32,28 @@ export def buildScene = fn (
     imageWidth: int = 0,
     samplesPerPixel: int = 0,
     maxDepth: int = 0,
-    gridRadius: int = 11
+    gridRadius: int = 11,
+    adaptiveTolerance: double = 0.0,
+    adaptiveMinSamples: int = 16
+): Scene -> (
+    def scene: Scene = buildFixed(sceneId, imageWidth, samplesPerPixel, maxDepth, gridRadius)
+    if adaptiveTolerance <= 0.0 then (
+        return scene
+    )
+    Scene(
+        scene.name,
+        scene.world,
+        scene.camera.withAdaptiveSampling(adaptiveTolerance, adaptiveMinSamples),
+        scene.defaultSeed
+    )
+)
+
+def buildFixed = fn (
+    sceneId: SceneId,
+    imageWidth: int,
+    samplesPerPixel: int,
+    maxDepth: int,
+    gridRadius: int
 ): Scene -> (
     match sceneId
         case SceneId.COVER then (

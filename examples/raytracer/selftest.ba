@@ -213,6 +213,40 @@ def runTests = fn () -> (
     ))
     assert(cornellPixels == 16 and cornellLit > 0, "cornell-box renderRow failed")
 
+    ;; 7b. Adaptive sampling: flat rows stop at the minimum, noisy rows spend more, and both
+    ;; scanline renderers agree on the adaptive estimate
+    def fixedCounts = freeze(cornellScene.camera.rowSampleCounts(8, cornellScene.world, cornellScene.defaultSeed))
+    assert(func.seqArray(fixedCounts).all(fn (n: int): bool -> (n == 2)), "fixed rowSampleCounts failed")
+    def flatCam: core.Camera = core.Camera(
+        imageWidth: 16,
+        samplesPerPixel: 64,
+        background: core.SolidBackground(Vec3(0.2, 0.4, 0.6)),
+        adaptiveTolerance: 0.01,
+        adaptiveMinSamples: 8
+    )
+    def flatCounts = freeze(flatCam.rowSampleCounts(3, core.emptyHittable, 7))
+    assert(func.seqArray(flatCounts).all(fn (n: int): bool -> (n == 8)), "flat adaptive row should stop at adaptiveMinSamples")
+    def adaptiveScene: core.Scene = registry.buildScene(
+        registry.SceneId.CORNELL_BOX,
+        imageWidth: 16,
+        samplesPerPixel: 64,
+        maxDepth: 6,
+        adaptiveTolerance: 0.01,
+        adaptiveMinSamples: 8
+    )
+    def adaptiveCam = adaptiveScene.camera
+    assert(adaptiveCam.adaptiveTolerance == 0.01 and adaptiveCam.adaptiveMinSamples == 8, "buildScene adaptive options failed")
+    def adaptiveCounts = freeze(adaptiveCam.rowSampleCounts(8, adaptiveScene.world, adaptiveScene.defaultSeed))
+    assert(func.seqArray(adaptiveCounts).all(fn (n: int): bool -> (n >= 8 and n <= 64)), "adaptive sample counts out of range")
+    assert(func.seqArray(adaptiveCounts).any(fn (n: int): bool -> (n > 8)), "noisy adaptive row should take more samples")
+    def adaptiveRgb = freeze(adaptiveCam.renderRowRgb(8, adaptiveScene.world, adaptiveScene.defaultSeed))
+    var adaptivePixels: int = 0
+    adaptiveCam.renderRow(8, adaptiveScene.world, adaptiveScene.defaultSeed, fn (x: int, y: int, cr: int, cg: int, cb: int) -> (
+        assert(adaptiveRgb.get(x) == color.packRgb(cr, cg, cb), "adaptive renderRow and renderRowRgb disagree")
+        adaptivePixels += 1
+    ))
+    assert(adaptivePixels == 16, "adaptive renderRow pixel count failed")
+
     ;; 8. SDF primitives, CSG combinators, transforms, and sphere-tracing RaymarchedSdf
     def sdfSph = core.SdfSphere(Vec3.zero, 1.0)
     assert(math.abs(sdfSph.distance(Vec3(2.0, 0.0, 0.0)) - 1.0) < 0.0000001, "SdfSphere outside failed")
