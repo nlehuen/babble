@@ -167,6 +167,11 @@ public final class HirLiveness {
             case HirExpr.VarRead v -> registerVar(v.var(), idToIdx, idxToVar);
             case HirExpr.Def d -> registerVar(d.var(), idToIdx, idxToVar);
             case HirExpr.VarAssign a -> registerVar(a.var(), idToIdx, idxToVar);
+            case HirExpr.UnpackCall uc -> {
+                for (HirVar t : uc.targets()) {
+                    registerVar(t, idToIdx, idxToVar);
+                }
+            }
             case HirExpr.ThisRef t -> registerVar(t.var(), idToIdx, idxToVar);
             case HirExpr.RecurseRef r -> registerVar(r.var(), idToIdx, idxToVar);
             case HirExpr.Block b -> {
@@ -479,6 +484,22 @@ public final class HirLiveness {
                                         continueIn,
                                         returnOut,
                                         exnOut);
+                        case HirExpr.ReturnFields rf ->
+                                transferList(
+                                        rf.fields(),
+                                        union(returnOut, exnOut),
+                                        breakOut,
+                                        continueIn,
+                                        returnOut,
+                                        exnOut);
+                        case HirExpr.UnpackCall uc -> {
+                            BitSet afterKill = copy(effectiveOut);
+                            for (HirVar t : uc.targets()) {
+                                killVar(afterKill, t);
+                            }
+                            yield transferExpr(
+                                    uc.call(), afterKill, breakOut, continueIn, returnOut, exnOut);
+                        }
                         case HirExpr.Throw th ->
                                 transferExpr(
                                         th.value(),

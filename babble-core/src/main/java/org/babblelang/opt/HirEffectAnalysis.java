@@ -92,6 +92,10 @@ public final class HirEffectAnalysis {
         }
         if (expr instanceof HirExpr.VarAssign a) {
             out.add(a.var().id());
+        } else if (expr instanceof HirExpr.UnpackCall uc) {
+            for (HirVar t : uc.targets()) {
+                out.add(t.id());
+            }
         }
         HirRewriter.rewriteChildren(
                 expr,
@@ -495,6 +499,8 @@ public final class HirEffectAnalysis {
                 yield hasCheck ? IrEffect.PURE_MAY_THROW : IrEffect.PURE_NOTHROW;
             }
             case HirExpr.RecordReuse ignored -> IrEffect.IMPURE_THROW;
+            case HirExpr.ReturnFields ignored -> IrEffect.IMPURE_THROW;
+            case HirExpr.UnpackCall ignored -> IrEffect.IMPURE_THROW;
             case HirExpr.DirectBabbleCall c -> {
                 EffectSet fx = c.meta().effects();
                 IrEffect base = callEffect(fx, hasCheck);

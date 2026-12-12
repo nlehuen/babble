@@ -1034,6 +1034,21 @@ public final class HirCanonicalPrinter {
                 printArgs(sb, r.args(), norm, indent + 1);
                 sb.append(')');
             }
+            case HirExpr.ReturnFields rf -> {
+                sb.append("(return-fields");
+                printArgs(sb, rf.fields(), norm, indent + 1);
+                sb.append(')');
+            }
+            case HirExpr.UnpackCall uc -> {
+                sb.append("(unpack-call [");
+                for (int i = 0; i < uc.targets().size(); i++) {
+                    if (i > 0) sb.append(' ');
+                    sb.append(norm.varName(uc.targets().get(i)));
+                }
+                sb.append("] ");
+                printExpr(sb, uc.call(), norm, indent + 1);
+                sb.append(')');
+            }
             case HirExpr.Move m -> {
                 sb.append("(move ");
                 printExpr(sb, m.operand(), norm, indent + 1);
@@ -1623,6 +1638,13 @@ public final class HirCanonicalPrinter {
                 case HirExpr.RecordReuse r -> {
                     scanExpr(r.target());
                     scanList(r.args());
+                }
+                case HirExpr.ReturnFields rf -> scanList(rf.fields());
+                case HirExpr.UnpackCall uc -> {
+                    for (HirVar t : uc.targets()) {
+                        recordVar(t);
+                    }
+                    scanExpr(uc.call());
                 }
                 case HirExpr.Move m -> {
                     recordVar(m.var());

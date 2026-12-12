@@ -841,6 +841,10 @@ public final class HirPurity {
         }
         if (expr instanceof HirExpr.VarAssign a) {
             out.add(a.var().id());
+        } else if (expr instanceof HirExpr.UnpackCall uc) {
+            for (HirVar t : uc.targets()) {
+                out.add(t.id());
+            }
         } else if (expr instanceof HirExpr.Def d && d.var() != null) {
             out.add(d.var().id());
         } else if (expr instanceof HirExpr.Block b) {

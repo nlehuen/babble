@@ -637,6 +637,21 @@ public final class HirPrinter {
                 printArgs(sb, r.args(), depth + 1);
                 sb.append(')');
             }
+            case HirExpr.ReturnFields rf -> {
+                sb.append("(return-fields");
+                printArgs(sb, rf.fields(), depth + 1);
+                sb.append(')');
+            }
+            case HirExpr.UnpackCall uc -> {
+                sb.append("(unpack-call [");
+                for (int i = 0; i < uc.targets().size(); i++) {
+                    if (i > 0) sb.append(' ');
+                    sb.append(uc.targets().get(i).name());
+                }
+                sb.append("] ");
+                printExpr(sb, uc.call(), depth + 1);
+                sb.append(')');
+            }
             case HirExpr.Move m -> {
                 sb.append("(move ");
                 printExpr(sb, m.operand(), depth + 1);

@@ -747,6 +747,14 @@ public final class HirTreeRewrite {
                                 na,
                                 r.meta());
             }
+            case HirExpr.ReturnFields rf -> {
+                List<HirExpr> nf = rewriteList(rf.fields(), fn);
+                yield nf == rf.fields() ? rf : new HirExpr.ReturnFields(nf, rf.meta());
+            }
+            case HirExpr.UnpackCall uc -> {
+                HirExpr nc = fn.apply(uc.call());
+                yield nc == uc.call() ? uc : new HirExpr.UnpackCall(uc.targets(), nc, uc.meta());
+            }
             case HirExpr.Move m -> {
                 HirExpr no = fn.apply(m.operand());
                 HirVar nv = no instanceof HirExpr.VarRead vr ? vr.var() : m.var();
@@ -1118,6 +1126,8 @@ public final class HirTreeRewrite {
                             r.paramKinds(),
                             r.args(),
                             meta);
+            case HirExpr.ReturnFields rf -> new HirExpr.ReturnFields(rf.fields(), meta);
+            case HirExpr.UnpackCall uc -> new HirExpr.UnpackCall(uc.targets(), uc.call(), meta);
             case HirExpr.Move m -> new HirExpr.Move(m.var(), m.operand(), meta);
             case HirExpr.Freeze f -> new HirExpr.Freeze(f.operand(), meta);
             case HirExpr.Literally l -> new HirExpr.Literally(l.body(), meta);

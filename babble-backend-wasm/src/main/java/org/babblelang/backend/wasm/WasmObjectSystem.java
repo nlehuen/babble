@@ -38,7 +38,29 @@ public final class WasmObjectSystem {
             LoweringTargets.FunctionSignature sig,
             int wasmSigTypeIdx,
             boolean hasOptMask,
-            LoweringTargets.UnboxedCompanionSpec unboxedCompanion) {
+            LoweringTargets.UnboxedCompanionSpec unboxedCompanion,
+            LoweringTargets.UnboxParamLayout unboxedReturnLayout) {
+        public ITableSlot(
+                int slotIdx,
+                String slotKey,
+                String memberName,
+                int overloadAltIndex,
+                LoweringTargets.FunctionSignature sig,
+                int wasmSigTypeIdx,
+                boolean hasOptMask,
+                LoweringTargets.UnboxedCompanionSpec unboxedCompanion) {
+            this(
+                    slotIdx,
+                    slotKey,
+                    memberName,
+                    overloadAltIndex,
+                    sig,
+                    wasmSigTypeIdx,
+                    hasOptMask,
+                    unboxedCompanion,
+                    null);
+        }
+
         public ITableSlot(
                 int slotIdx,
                 String slotKey,
@@ -55,6 +77,7 @@ public final class WasmObjectSystem {
                     sig,
                     wasmSigTypeIdx,
                     hasOptMask,
+                    null,
                     null);
         }
     }

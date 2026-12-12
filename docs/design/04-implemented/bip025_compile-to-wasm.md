@@ -445,6 +445,7 @@ Babble's static effect and ownership system gives the Wasm backend optimization 
 3. **Closed-world devirtualization + `BIP014-I4` `ScalarReplacePass`:** Combining Babble's already-landed `ScalarReplacePass` (`O9`, unboxing `borrow` `record`s like `Vec3` in `raytracer-argon`) with closed-world interface devirtualization removes the primary GC allocation bottleneck before Wasm emission.
 4. **Tail calls (`BIP024` `return_call` / `return_call_ref`):** Unlike JVM bytecode, WebAssembly 3.0 natively guarantees tail-call elimination — lowering `HirExpr.SelfTailCall` directly to `return_call` in $O(1)$ stack space.
 5. **Capability-enforced `wasm-bare` exports:** Because Babble tracks `io` statically (`BIP016`), the compiler verifies at compile time that a `-target wasm-bare` library module exports only pure/hermetic functions and needs **zero host imports**.
+6. **Multi-value unboxed `fastRecord` returns (`BIP068`):** When `PassContext.target().isWasm()`, `ScalarReplacePass` (`UnboxedReturnSpecializer`) synthesizes `$r0` multi-value return companions (`(result f64) (result f64) (result f64)`) for functions, static/instance methods, and interface table slots (`m$r0`) returning a non-null plain `fastRecord` with 1 to 6 primitive fields, unpacking projection-only call sites via `HirExpr.UnpackCall` and eliminating `struct.new` on hot return paths.
 
 ---
 

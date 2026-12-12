@@ -615,6 +615,12 @@ public final class HirDcePass implements HirPass {
                 out.add(a.var().id());
                 collectUsedVars(a.value(), out);
             }
+            case HirExpr.UnpackCall uc -> {
+                for (HirVar t : uc.targets()) {
+                    out.add(t.id());
+                }
+                collectUsedVars(uc.call(), out);
+            }
             case HirExpr.ThisRef t -> {
                 if (t.var() != null) out.add(t.var().id());
             }
@@ -654,6 +660,12 @@ public final class HirDcePass implements HirPass {
             case HirExpr.VarAssign a -> {
                 out.add(a.var().id());
                 collectAllVarRefs(a.value(), out);
+            }
+            case HirExpr.UnpackCall uc -> {
+                for (HirVar t : uc.targets()) {
+                    out.add(t.id());
+                }
+                collectAllVarRefs(uc.call(), out);
             }
             case HirExpr.ThisRef t -> {
                 if (t.var() != null) out.add(t.var().id());

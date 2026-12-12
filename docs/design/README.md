@@ -153,6 +153,7 @@ Whenever a BIP is added, changes status, or adds a dependency/amendment/superses
 | **BIP065** | [Idiomatic JVM bytecode & synthetic wrapper elimination](04-implemented/bip065_idiomatic-jvm-codegen-and-synthetic-cleanup.md)                                   | 2026-12-07 | Implemented (`BIP065-I1`–`I5`)                                       | Eliminates the ~65%–67% synthetic JVM wrapper/trampoline tax measured across `raytracer` (`-56.4%` methods), `babblebabble` (`-54.2%`), and `babble-zstd` (`-58.4%`) (Stage 2 between `BIP064-I3` and `BIP064-I4`/`BIP063`): ambient `ScriptRuntime.current()` (`ThreadLocal` / `ScopedValue` SPI) & `$babble$rt` removal (`BIP065-I1`); single unprefixed typed JVM method (`<= 240` slots, unlocking 11-param `decodeCompressedBlock` & `createCallEnv`), native JVM descriptor overloading, `CompiledMethod`-free class/interface unification (retiring exact-sig `bm$` bridges & `$m$<name>()`), `3 B` `INVOKESTATIC` capture-free functions, lazy `CallableHandles` `MethodHandle` adaptation, and `condy` `CompiledMethod`/`OverloadSet` constants retiring `$call`, boxed forwarders, `$$Lambda`s, and `<clinit>` `METHOD*` (`BIP065-I2`); `7 B` `DirectNew` (`NEW + <init>`), `$babble$class$static` hoisting (`public Vec3(double, double, double)`), `BabbleClass` `CONSTANT_MethodHandle`s, and `BabbleCompiledObject` defaults (`BIP065-I3`); inline interface defaults & class-nested `lambda$*` retiring `$super$<N>` (`BIP065-I4`); and 1-to-1 Java subpackages `babble.<path>.<stem>` (`<Name>.class` + Kotlin-style `<PascalStem>Ba.class` + `V21` `NestHost` + `module.debug`, `BIP065-I5`).                                 |
 | **BIP066** | [ErrorProne-inspired static bug & hygiene checks](04-implemented/bip066_static-bug-and-hygiene-checks.md)                                                        | 2026-12-07 | Implemented (`BIP066-I1`–`BIP066-I5` all landed)                     | Ports 25 high-signal ErrorProne static checks natively into Babble's compiler frontend with two-tier `E0xxx`/`W00xx` severity (`--deny-warnings` / `-Werror`), pure semantic opt-outs (`_` unnamed discard bindings across `def`/`for`/`fn`/`init`/`catch`, `discard(...)`, explicit parens/conversions, and `literally (...)` tautology exemptions—zero `@SuppressWarnings`), and IEEE-754 float exemptions across 5 phases (`BIP066-I1`–`BIP066-I5`): disjoint `==`/`!=`/null/`NaN` & `CollectionIncompatibleType`/`ListRemoveAmbiguous`/`DuplicateMapKeys`, shift/range/overflow/literal/precedence & bidi checks, AST-free `TypedBugPatternAnalyzer` self-ops/duplicate-branches/control-flow/`DeadException`, unused/write-only/`var`-can-be-`def` declarations, and argument-permutation/`ExposedPrivateType`/shadowing checks.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | **BIP067** | [The eleven-engine `.batest.md` matrix](04-implemented/bip067_eleven-engine-batest-matrix.md)                                                                    | 2026-12-11 | Implemented (`BIP067-D1`–`D8` settled; `BIP067-I1`–`I6` implemented) | Runs every `.batest.md` case on eleven engines (Java, `babblebabble` JVM/Wasm and Lean interpreters, Featherweight verifier, JVM and Wasm compilers at `-O0`–`-O2`), with skips declared in the specs, per-engine CI shards, merged JaCoCo, and coverage and support ratchets                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| **BIP068** | [Multi-value unboxed `fastRecord` returns on WebAssembly](04-implemented/bip068_wasm-multi-value-record-returns.md)                                              | 2026-12-12 | In progress (`BIP068-D1`–`D4` settled; `BIP068-I1`–`I3` implemented) | Wasm-only multi-value `$r0` return companions for non-null plain `fastRecord`s (1–6 primitive fields) inside `ScalarReplacePass`, `HirExpr.ReturnFields`/`UnpackCall`, `RecordBetaReducer` direct-projection unpacking, and `$ITable_I` `m$r0` slots and thunks                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 
 ### Reference / Informational (`05-reference/`)
 
@@ -257,6 +258,7 @@ flowchart BT
     BIP065["BIP065\nIdiomatic JVM bytecode"]
     BIP066["BIP066\nStatic bug & hygiene checks"]
     BIP067["BIP067\nEleven-engine batest matrix"]
+    BIP068["BIP068\nWasm multi-value record returns"]
 
     %% Supersedes
     BIP008 ==>|supersedes| BIP003
@@ -462,6 +464,9 @@ flowchart BT
     BIP067 --> BIP035
     BIP067 --> BIP046
     BIP067 -.->|amends| BIP029
+    BIP068 --> BIP025
+    BIP068 --> BIP061
+    BIP068 --> BIP014
 
     %% Status color classes
     classDef implemented fill:#d4edda,stroke:#2e7d32,stroke-width:1.5px,color:#1b4332
@@ -470,7 +475,7 @@ flowchart BT
     classDef draft fill:#fdecef,stroke:#c62828,stroke-width:1.5px,stroke-dasharray:5 3,color:#6b111a
     classDef archived fill:#e2e3e5,stroke:#6c757d,stroke-width:1.5px,color:#383d41
     classDef reference fill:#d6e9f8,stroke:#1565c0,stroke-width:1.5px,color:#0d3c61
-    class BIP002,BIP004,BIP005,BIP006,BIP008,BIP011,BIP013,BIP017,BIP019,BIP020,BIP021,BIP022,BIP023,BIP024,BIP025,BIP028,BIP029,BIP030,BIP031,BIP034,BIP038,BIP040,BIP041,BIP042,BIP043,BIP047,BIP048,BIP051,BIP052,BIP053,BIP055,BIP056,BIP057,BIP059,BIP060,BIP061,BIP062,BIP063,BIP064,BIP065,BIP066,BIP067 implemented
+    class BIP002,BIP004,BIP005,BIP006,BIP008,BIP011,BIP013,BIP017,BIP019,BIP020,BIP021,BIP022,BIP023,BIP024,BIP025,BIP028,BIP029,BIP030,BIP031,BIP034,BIP038,BIP040,BIP041,BIP042,BIP043,BIP047,BIP048,BIP051,BIP052,BIP053,BIP055,BIP056,BIP057,BIP059,BIP060,BIP061,BIP062,BIP063,BIP064,BIP065,BIP066,BIP067,BIP068 implemented
     class BIP026,BIP032,BIP035,BIP036,BIP046 partial
     class BIP018,BIP033 decided
     class BIP015,BIP050,BIP054 draft
@@ -545,6 +550,7 @@ flowchart BT
     click BIP065 "04-implemented/bip065_idiomatic-jvm-codegen-and-synthetic-cleanup.md"
     click BIP066 "04-implemented/bip066_static-bug-and-hygiene-checks.md"
     click BIP067 "04-implemented/bip067_eleven-engine-batest-matrix.md"
+    click BIP068 "04-implemented/bip068_wasm-multi-value-record-returns.md"
 ```
 
 ## Milestones done

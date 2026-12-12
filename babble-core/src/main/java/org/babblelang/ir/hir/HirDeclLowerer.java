@@ -654,6 +654,8 @@ final class HirDeclLowerer {
                             : -1;
             String effMemberName =
                     memberName != null ? memberName : (isInterfaceDefault ? fn.memberName() : null);
+            LoweringTargets.UnboxParamLayout retRecordLayout =
+                    org.babblelang.analysis.TypeHierarchyIndex.unboxLayoutForType(retType);
             return new HirFunction(
                     id,
                     fn.displayName(),
@@ -679,7 +681,9 @@ final class HirDeclLowerer {
                     isInterfaceDefault,
                     ownerIfaceId,
                     functionLambdaOwnerJvmNames.get(cid),
-                    functionLambdaOwnerInterfaces.contains(cid));
+                    functionLambdaOwnerInterfaces.contains(cid),
+                    null,
+                    retRecordLayout);
         } finally {
             builder.currentCallableId = savedFn;
         }

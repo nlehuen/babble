@@ -677,6 +677,12 @@ final class HirEmitter {
             case HirExpr.TypeApply t -> emitBoxed(t.inner());
             case HirExpr.DirectNew r -> calls.emitDirectNew(r);
             case HirExpr.RecordReuse r -> calls.emitRecordReuse(r);
+            case HirExpr.ReturnFields ignored ->
+                    throw new IllegalStateException(
+                            "BIP068: multi-value return companions are Wasm-only");
+            case HirExpr.UnpackCall ignored ->
+                    throw new IllegalStateException(
+                            "BIP068: multi-value return companions are Wasm-only");
             case HirExpr.Move m -> emitAndWiden(m.operand());
             case HirExpr.Freeze f -> emitAndWiden(f.operand());
             case HirExpr.Literally l -> emitAndWiden(l.body());

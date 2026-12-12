@@ -11,6 +11,7 @@ import org.babblelang.ir.hir.HirExpr;
 import org.babblelang.ir.hir.HirFunction;
 import org.babblelang.ir.hir.HirModule;
 import org.babblelang.ir.hir.HirParam;
+import org.babblelang.ir.hir.HirVar;
 import org.babblelang.opt.HirLiterally;
 import org.babblelang.opt.HirPass;
 import org.babblelang.opt.HirPurity;
@@ -209,6 +210,15 @@ public final class FbipReusePass implements HirPass {
                 disqualified.add(a.var().id());
             }
             checkUniqueParamEscapes(a.value(), uniqueVarIds, disqualified);
+            return;
+        }
+        if (expr instanceof HirExpr.UnpackCall uc) {
+            for (HirVar t : uc.targets()) {
+                if (uniqueVarIds.contains(t.id())) {
+                    disqualified.add(t.id());
+                }
+            }
+            checkUniqueParamEscapes(uc.call(), uniqueVarIds, disqualified);
             return;
         }
         HirRewriter.rewriteChildren(

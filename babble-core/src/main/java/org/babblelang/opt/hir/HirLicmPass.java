@@ -351,6 +351,29 @@ public final class HirLicmPass implements HirPass {
             return new HirExpr.VarRead(var, readMeta);
         }
 
+        // Never hoist the multi-value call node out of an UnpackCall into a single scalar temp
+        // (BIP068); only hoist invariant subexpressions inside its arguments/receiver.
+        if (expr instanceof HirExpr.UnpackCall uc) {
+            HirExpr nc =
+                    HirRewriter.rewriteChildren(
+                            uc.call(),
+                            child ->
+                                    extractInvariants(
+                                            child,
+                                            inHeader,
+                                            modified,
+                                            barriers,
+                                            localGuardVars,
+                                            localBoundsGuardVars,
+                                            ownerFnId,
+                                            module,
+                                            fx,
+                                            nextVarId,
+                                            hoistedVars,
+                                            hoistedDefs));
+            return nc == uc.call() ? uc : new HirExpr.UnpackCall(uc.targets(), nc, uc.meta());
+        }
+
         // Do not hoist a loop-local guard's condition expression into a parent if it's a Logic
         // short-circuit where the RHS relies on the LHS narrowing; descending into children
         // naturally respects localGuardVars.

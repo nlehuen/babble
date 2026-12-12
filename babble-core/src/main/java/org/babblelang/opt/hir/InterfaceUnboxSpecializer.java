@@ -480,6 +480,14 @@ final class InterfaceUnboxSpecializer {
             found[0] = true;
             return;
         }
+        if (expr instanceof HirExpr.UnpackCall uc) {
+            for (HirVar t : uc.targets()) {
+                if (t.id() == varId) {
+                    found[0] = true;
+                    return;
+                }
+            }
+        }
         HirRewriter.rewriteChildren(
                 expr,
                 child -> {
@@ -512,7 +520,7 @@ final class InterfaceUnboxSpecializer {
         return null;
     }
 
-    private static RecordLayout resolveRecordLayout(
+    static RecordLayout resolveRecordLayout(
             LoweringTargets.UnboxParamLayout up,
             Map<String, RecordLayout> localLayouts,
             HirModule module) {

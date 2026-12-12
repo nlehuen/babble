@@ -398,6 +398,7 @@
                                             <directory>${project.build.directory}</directory>
                                             <includes>
                                                 <include>jacoco-compile.exec</include>
+                                                <include>jacoco-compiler-wasm-o1.exec</include>
                                                 <include>jacoco-unit.exec</include>
                                             </includes>
                                         </fileSet>
@@ -436,6 +437,7 @@
                                             <directory>${project.build.directory}</directory>
                                             <includes>
                                                 <include>jacoco-compile-O2.exec</include>
+                                                <include>jacoco-compiler-wasm-o2.exec</include>
                                                 <include>jacoco-unit.exec</include>
                                             </includes>
                                         </fileSet>
@@ -560,6 +562,7 @@
                                 <configuration>
                                     <dataFileIncludes>
                                         <dataFileInclude>target/jacoco-compile.exec</dataFileInclude>
+                                        <dataFileInclude>target/jacoco-compiler-wasm-o1.exec</dataFileInclude>
                                     </dataFileIncludes>
                                     <outputDirectory>${project.build.directory}/site/jacoco-opt</outputDirectory>
                                     <includes>

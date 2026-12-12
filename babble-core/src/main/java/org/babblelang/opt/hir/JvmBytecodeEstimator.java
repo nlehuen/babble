@@ -871,6 +871,9 @@ final class JvmBytecodeEstimator {
                                     + 3 * r.args().size()
                                     + estimateExpr(r.target(), false, env)
                                     + sumExprs(r.args(), env);
+                    case HirExpr.ReturnFields rf -> 1 + sumExprs(rf.fields(), env);
+                    case HirExpr.UnpackCall uc ->
+                            uc.targets().size() + estimateExpr(uc.call(), false, env);
                     case HirExpr.DirectBabbleCall c -> {
                         boolean capFree = isCaptureFreeDirectCall(c, env);
                         int disp = capFree ? 3 : 9;

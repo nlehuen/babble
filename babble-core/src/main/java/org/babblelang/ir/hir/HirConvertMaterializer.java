@@ -555,6 +555,14 @@ final class HirConvertMaterializer {
                                 na,
                                 r.meta());
             }
+            case HirExpr.ReturnFields rf -> {
+                List<HirExpr> nf = materializeList(rf.fields(), false);
+                yield nf == rf.fields() ? rf : new HirExpr.ReturnFields(nf, rf.meta());
+            }
+            case HirExpr.UnpackCall uc -> {
+                HirExpr nc = materializeExpr(uc.call());
+                yield nc == uc.call() ? uc : new HirExpr.UnpackCall(uc.targets(), nc, uc.meta());
+            }
             default -> HirTreeRewrite.rewriteChildren(expr, this::materializeExpr);
         };
     }
@@ -716,6 +724,7 @@ final class HirConvertMaterializer {
         }
         return switch (expr) {
             case HirExpr.Return ignored -> true;
+            case HirExpr.ReturnFields ignored -> true;
             case HirExpr.Throw ignored -> true;
             case HirExpr.Break ignored -> true;
             case HirExpr.Continue ignored -> true;

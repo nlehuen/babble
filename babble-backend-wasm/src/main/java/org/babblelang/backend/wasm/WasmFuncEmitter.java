@@ -309,6 +309,9 @@ public final class WasmFuncEmitter {
             // whichever dispatch reached it (interface, dynamic, bound value; BIP032 round 18).
             if (fi.ownerClass != null && fi.ownerClass.mdefFieldIdx >= 0 && thisLocal >= 0) {
                 String rawMember = hf.memberName();
+                if (rawMember != null && rawMember.endsWith("$r0")) {
+                    rawMember = rawMember.substring(0, rawMember.length() - 3);
+                }
                 if (rawMember != null
                         && rawMember.endsWith(
                                 org.babblelang.analysis.model.LoweringTargets.UnboxedCompanionSpec
@@ -523,8 +526,17 @@ public final class WasmFuncEmitter {
                 allocateLocalVar(v);
             }
 
-            // 5. Emit body producing fnReturnKind
-            if (hf.bodyWideningRank() >= 0 && !hf.body().isEmpty()) {
+            // 5. Emit body producing fnReturnKind (or multi-value ReturnFields for BIP068 $r0)
+            if (hf.isMultiValueReturn()) {
+                List<HirExpr> stmts = hf.body();
+                for (HirExpr stmt : stmts) {
+                    emitVoid(stmt);
+                }
+                if (stmts.isEmpty()
+                        || !(stmts.get(stmts.size() - 1) instanceof HirExpr.ReturnFields)) {
+                    c.unreachable();
+                }
+            } else if (hf.bodyWideningRank() >= 0 && !hf.body().isEmpty()) {
                 for (int i = 0; i < hf.body().size() - 1; i++) {
                     emitVoid(hf.body().get(i));
                 }
@@ -613,6 +625,10 @@ public final class WasmFuncEmitter {
                 controlTypes.emitIfVoid(i);
             } else if (discard && expr instanceof HirExpr.Block b) {
                 controlTypes.emitBlock(b, true);
+            } else if (discard && expr instanceof HirExpr.UnpackCall uc) {
+                WasmMultiValueEmitter.emitUnpackCall(this, calls, members, uc, true);
+            } else if (expr instanceof HirExpr.ReturnFields rf) {
+                WasmMultiValueEmitter.emitReturnFields(this, rf);
             } else {
                 emitExprSwitch(expr);
             }
@@ -693,6 +709,9 @@ public final class WasmFuncEmitter {
             case HirExpr.OverloadSelect s -> calls.emitOverloadSelect(s);
             case HirExpr.OverloadDispatch d -> calls.emitOverloadDispatch(d);
             case HirExpr.CoreMethodCall c -> core.emitCoreMethodCall(c);
+            case HirExpr.ReturnFields rf -> WasmMultiValueEmitter.emitReturnFields(this, rf);
+            case HirExpr.UnpackCall uc ->
+                    WasmMultiValueEmitter.emitUnpackCall(this, calls, members, uc, false);
             case HirExpr.JavaMethodCall j -> core.emitPortableJavaMethodCall(j);
             case HirExpr.JavaConstructorCall j -> calls.emitPortableJavaConstructorCall(j);
             case HirExpr.SpreadAdapt s -> emitSpreadAdapt(s);
@@ -732,7 +751,10 @@ public final class WasmFuncEmitter {
             emitVoid(w.operand());
             return;
         }
-        if (expr instanceof HirExpr.If || expr instanceof HirExpr.Block) {
+        if (expr instanceof HirExpr.If
+                || expr instanceof HirExpr.Block
+                || expr instanceof HirExpr.UnpackCall
+                || expr instanceof HirExpr.ReturnFields) {
             emitExpr(expr, true);
         } else {
             emitExpr(expr);

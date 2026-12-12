@@ -804,6 +804,8 @@ public final class WasmPortabilityChecker {
                 checkExpr(r.target(), target, topLevelDefined, out);
                 checkList(r.args(), target, topLevelDefined, out);
             }
+            case HirExpr.ReturnFields rf -> checkList(rf.fields(), target, topLevelDefined, out);
+            case HirExpr.UnpackCall uc -> checkExpr(uc.call(), target, topLevelDefined, out);
             case HirExpr.Move m -> checkExpr(m.operand(), target, topLevelDefined, out);
             case HirExpr.Freeze f -> checkExpr(f.operand(), target, topLevelDefined, out);
             case HirExpr.Literally l -> checkExpr(l.body(), target, topLevelDefined, out);

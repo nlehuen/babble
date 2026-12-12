@@ -318,6 +318,15 @@ final class UnboxedBorrowSpecializer {
             checkBorrowParamUses(va.value(), borrowVarLayouts, disqualified);
             return;
         }
+        if (expr instanceof HirExpr.UnpackCall uc) {
+            for (HirVar t : uc.targets()) {
+                if (borrowVarLayouts.containsKey(t.id())) {
+                    disqualified.add(t.id());
+                }
+            }
+            checkBorrowParamUses(uc.call(), borrowVarLayouts, disqualified);
+            return;
+        }
         HirRewriter.rewriteChildren(
                 expr,
                 c -> {
@@ -518,7 +527,9 @@ final class UnboxedBorrowSpecializer {
                 false,
                 -1,
                 orig.lambdaOwnerJvmName(),
-                orig.lambdaOwnerIsInterface());
+                orig.lambdaOwnerIsInterface(),
+                null,
+                orig.returnRecordLayout());
     }
 
     private static List<HirVar> remapVarList(
@@ -610,6 +621,21 @@ final class UnboxedBorrowSpecializer {
                             nextVarId);
             return new HirExpr.VarAssign(
                     mapped, a.operator(), nv, a.targetText(), a.valueText(), a.meta());
+        }
+        if (expr instanceof HirExpr.UnpackCall uc) {
+            List<HirVar> newTargets = new ArrayList<>(uc.targets().size());
+            for (HirVar t : uc.targets()) {
+                newTargets.add(varRemap.getOrDefault(t.id(), t));
+            }
+            HirExpr nc =
+                    rewriteUnboxedExpr(
+                            uc.call(),
+                            newOwnerId,
+                            varRemap,
+                            flattenedParamVars,
+                            flattenedLayouts,
+                            nextVarId);
+            return new HirExpr.UnpackCall(newTargets, nc, uc.meta());
         }
         if (expr instanceof HirExpr.Move m) {
             HirVar mapped = m.var() != null ? varRemap.getOrDefault(m.var().id(), m.var()) : null;

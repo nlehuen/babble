@@ -228,6 +228,8 @@ public final class HirSccpPass implements HirPass {
                 case HirExpr.Logic l -> evalLogic(l, flow, rewriting);
                 case HirExpr.SafeCall sc -> evalSafeCall(sc, flow, rewriting);
                 case HirExpr.Return r -> evalReturn(r, flow, rewriting);
+                case HirExpr.ReturnFields rf -> evalReturnFields(rf, flow, rewriting);
+                case HirExpr.UnpackCall uc -> evalUnpackCall(uc, flow, rewriting);
                 case HirExpr.Throw th -> evalThrow(th, flow, rewriting);
                 case HirExpr.Break br -> evalBreak(br, flow, rewriting);
                 case HirExpr.Continue co -> evalContinue(co, flow);
@@ -1275,6 +1277,39 @@ public final class HirSccpPass implements HirPass {
             return new Eval(
                     rewriting && v.expr() != r.value() ? new HirExpr.Return(v.expr(), r.meta()) : r,
                     Lat.TOP);
+        }
+
+        private Eval evalReturnFields(HirExpr.ReturnFields rf, Flow flow, boolean rewriting) {
+            List<HirExpr> fields = rf.fields();
+            List<HirExpr> nf = null;
+            for (int i = 0; i < fields.size(); i++) {
+                HirExpr f = fields.get(i);
+                Eval ev = eval(f, flow, rewriting);
+                if (rewriting && ev.expr() != f) {
+                    if (nf == null) {
+                        nf = new ArrayList<>(fields);
+                    }
+                    nf.set(i, ev.expr());
+                }
+            }
+            flow.reachable = false;
+            return new Eval(nf != null ? new HirExpr.ReturnFields(nf, rf.meta()) : rf, Lat.TOP);
+        }
+
+        private Eval evalUnpackCall(HirExpr.UnpackCall uc, Flow flow, boolean rewriting) {
+            HirExpr newCall = evalChildren(uc.call(), flow, rewriting);
+            HirExpr.UnpackCall cur =
+                    rewriting && newCall != uc.call()
+                            ? new HirExpr.UnpackCall(uc.targets(), newCall, uc.meta())
+                            : uc;
+            if (!flow.reachable) {
+                return new Eval(cur, Lat.TOP);
+            }
+            for (HirVar t : uc.targets()) {
+                flow.remove(t.id());
+                flow.env.put(t.id(), Lat.BOTTOM);
+            }
+            return new Eval(cur, Lat.BOTTOM);
         }
 
         private Eval evalThrow(HirExpr.Throw th, Flow flow, boolean rewriting) {

@@ -528,4 +528,123 @@ final class RecordBetaReducer {
         }
         return reduced;
     }
+
+    // ---------------------------------------------------------------- BIP068: direct projection
+    // over $r0 unboxed-return calls
+
+    /**
+     * Rewrites direct field projections {@code f(args).y} on {@code $r0}-eligible calls into {@code
+     * Block(UnpackCall([t0..], f$r0(args)); t_p)} inside frame-scoped functions ({@code BIP068}).
+     */
+    static HirModule betaReduceUnboxedReturnProjections(
+            HirModule module,
+            UnboxedReturnSpecializer.Plan returnPlan,
+            int[] nextVarId,
+            int[] rewrites) {
+        if (returnPlan.isEmpty()) {
+            return module;
+        }
+        boolean[] changed = {false};
+        Map<Integer, HirFunction> newFns = new LinkedHashMap<>();
+        for (Map.Entry<Integer, HirFunction> e : module.functions().entrySet()) {
+            HirFunction fn = e.getValue();
+            if (!fn.namespaceScope()) {
+                int ownerId = fn.id();
+                List<HirExpr> nb =
+                        HirRewriter.rewriteList(
+                                fn.body(),
+                                s ->
+                                        betaReduceUnboxedReturnExpr(
+                                                s,
+                                                ownerId,
+                                                module,
+                                                returnPlan,
+                                                nextVarId,
+                                                rewrites,
+                                                changed));
+                if (nb != fn.body()) {
+                    fn = fn.withBody(nb);
+                }
+            }
+            newFns.put(e.getKey(), fn);
+        }
+        if (!changed[0]) {
+            return module;
+        }
+        return module.withUpdates(
+                module.topLevelStatements(),
+                newFns,
+                module.classes(),
+                module.interfaces(),
+                nextVarId[0],
+                module.nextOwnerId());
+    }
+
+    private static HirExpr betaReduceUnboxedReturnExpr(
+            HirExpr expr,
+            int ownerFnId,
+            HirModule module,
+            UnboxedReturnSpecializer.Plan returnPlan,
+            int[] nextVarId,
+            int[] rewrites,
+            boolean[] changed) {
+        if (expr == null || expr instanceof HirExpr.Literally) {
+            return expr;
+        }
+        HirExpr cur =
+                HirRewriter.rewriteChildren(
+                        expr,
+                        c ->
+                                betaReduceUnboxedReturnExpr(
+                                        c,
+                                        ownerFnId,
+                                        module,
+                                        returnPlan,
+                                        nextVarId,
+                                        rewrites,
+                                        changed));
+        if (!(cur instanceof HirExpr.ThisFieldGet g) || g.meta().checkedType() != null) {
+            return cur;
+        }
+        HirExpr recv = RecordLayout.unwrapOwnership(g.receiver());
+        RecordLayout layout = returnPlan.layoutForCall(recv, module);
+        if (layout == null) {
+            return cur;
+        }
+        int p = RecordLayout.matchingParamIndex(g, layout);
+        if (p < 0) {
+            return cur;
+        }
+        int n = layout.fieldCount();
+        List<HirVar> temps = new ArrayList<>(n);
+        for (int i = 0; i < n; i++) {
+            int tid = nextVarId[0]++;
+            temps.add(
+                    new HirVar(
+                            tid,
+                            "$r0_t" + tid,
+                            VariableKind.DEFINITION,
+                            ownerFnId,
+                            layout.paramKinds()[i],
+                            false,
+                            true,
+                            false,
+                            true));
+        }
+        HirExpr retargeted = returnPlan.retargetCall(recv, module);
+        ExprMeta voidMeta =
+                new ExprMeta(
+                        g.meta().line(),
+                        PrimitiveKind.NONE,
+                        -1,
+                        null,
+                        recv.meta().effects(),
+                        false,
+                        false);
+        HirExpr unpack = new HirExpr.UnpackCall(temps, retargeted, voidMeta);
+        HirExpr read = new HirExpr.VarRead(temps.get(p), g.meta());
+        rewrites[0]++;
+        changed[0] = true;
+        return new HirExpr.Block(List.of(unpack, read), false, new String[0], temps, -1, g.meta());
+    }
 }

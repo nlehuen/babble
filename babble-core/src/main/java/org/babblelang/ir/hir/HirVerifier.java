@@ -564,6 +564,65 @@ public final class HirVerifier {
                 verifyExpr(module, r.target(), enclosingFunctionId, loopDepth, vars);
                 verifyStatements(module, r.args(), enclosingFunctionId, loopDepth, vars);
             }
+            case HirExpr.ReturnFields rf -> {
+                if (enclosingFunctionId < 0) {
+                    throw new IllegalStateException(
+                            "HirVerifier: ReturnFields outside function at line " + meta.line());
+                }
+                HirFunction enclosing = module.function(enclosingFunctionId);
+                PrimitiveKind[] expectedKinds =
+                        enclosing != null ? enclosing.returnFieldKinds() : null;
+                if (expectedKinds == null) {
+                    throw new IllegalStateException(
+                            "HirVerifier: ReturnFields in non-multi-value function #"
+                                    + enclosingFunctionId);
+                }
+                if (rf.fields().size() != expectedKinds.length) {
+                    throw new IllegalStateException(
+                            "HirVerifier: ReturnFields count "
+                                    + rf.fields().size()
+                                    + " != returnFieldKinds.length "
+                                    + expectedKinds.length);
+                }
+                for (int i = 0; i < rf.fields().size(); i++) {
+                    HirExpr f = rf.fields().get(i);
+                    verifyExpr(module, f, enclosingFunctionId, loopDepth, vars);
+                    PrimitiveKind fk = f.meta().kind();
+                    if (fk != expectedKinds[i] && fk != PrimitiveKind.NONE) {
+                        throw new IllegalStateException(
+                                "HirVerifier: ReturnFields["
+                                        + i
+                                        + "] kind "
+                                        + fk
+                                        + " != expected "
+                                        + expectedKinds[i]);
+                    }
+                }
+            }
+            case HirExpr.UnpackCall uc -> {
+                if (uc.targets().isEmpty()) {
+                    throw new IllegalStateException(
+                            "HirVerifier: UnpackCall with empty targets at line " + meta.line());
+                }
+                for (HirVar t : uc.targets()) {
+                    if (t == null) {
+                        throw new IllegalStateException("HirVerifier: null UnpackCall target");
+                    }
+                    if (vars != null) {
+                        vars.recordDef(t);
+                    }
+                }
+                HirExpr call = uc.call();
+                if (!(call instanceof HirExpr.DirectBabbleCall
+                        || call instanceof HirExpr.DirectStaticMethodCall
+                        || call instanceof HirExpr.DirectThisMethodCall
+                        || call instanceof HirExpr.InterfaceCall)) {
+                    throw new IllegalStateException(
+                            "HirVerifier: invalid UnpackCall callee node "
+                                    + (call != null ? call.getClass().getSimpleName() : "null"));
+                }
+                verifyExpr(module, call, enclosingFunctionId, loopDepth, vars);
+            }
             case HirExpr.Move m ->
                     verifyExpr(module, m.operand(), enclosingFunctionId, loopDepth, vars);
             case HirExpr.Freeze f ->

@@ -631,6 +631,14 @@ public final class HirRewriter {
                                 na,
                                 r.meta());
             }
+            case HirExpr.ReturnFields rf -> {
+                List<HirExpr> nf = rewriteList(rf.fields(), transform);
+                yield nf == rf.fields() ? rf : new HirExpr.ReturnFields(nf, rf.meta());
+            }
+            case HirExpr.UnpackCall uc -> {
+                HirExpr nc = transform.apply(uc.call());
+                yield nc == uc.call() ? uc : new HirExpr.UnpackCall(uc.targets(), nc, uc.meta());
+            }
             case HirExpr.Move m -> {
                 HirExpr no = transform.apply(m.operand());
                 HirVar nv = no instanceof HirExpr.VarRead vr ? vr.var() : m.var();

@@ -933,6 +933,14 @@ final class CrossModuleInlineExporter {
                 ok[0] = false;
                 return;
             }
+            case HirExpr.ReturnFields rf -> {
+                ok[0] = false;
+                return;
+            }
+            case HirExpr.UnpackCall uc -> {
+                ok[0] = false;
+                return;
+            }
             case HirExpr.ThisFieldGet g -> {
                 if (g.externalClassJvmName() == null
                         && !(allowedClassId >= 0 && g.classId() == allowedClassId)

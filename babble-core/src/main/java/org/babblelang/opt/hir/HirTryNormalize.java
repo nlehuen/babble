@@ -531,6 +531,16 @@ public final class HirTryNormalize {
                 }
                 yield r;
             }
+            case HirExpr.ReturnFields rf -> {
+                int lastTry = lastTryIndex(rf.fields());
+                if (lastTry >= 0) {
+                    Spill s = new Spill(ownerId, nextVarId);
+                    List<HirExpr> nf = s.hoistPrefix(rf.fields(), lastTry);
+                    yield s.wrap(new HirExpr.ReturnFields(nf, rf.meta()), rf.meta());
+                }
+                yield rf;
+            }
+            case HirExpr.UnpackCall uc -> uc;
             case HirExpr.EnumOp eo -> {
                 if (eo.arg() != null && containsTryOrLoop(eo.arg())) {
                     Spill s = new Spill(ownerId, nextVarId);
@@ -755,6 +765,8 @@ public final class HirTryNormalize {
                     containsTryOrLoop(r.classRef()) || anyContainsTryOrLoop(r.args());
             case HirExpr.RecordReuse r ->
                     containsTryOrLoop(r.target()) || anyContainsTryOrLoop(r.args());
+            case HirExpr.ReturnFields rf -> anyContainsTryOrLoop(rf.fields());
+            case HirExpr.UnpackCall uc -> containsTryOrLoop(uc.call());
             case HirExpr.Move m -> containsTryOrLoop(m.operand());
             case HirExpr.Freeze f -> containsTryOrLoop(f.operand());
             case HirExpr.Literally l -> containsTryOrLoop(l.body());

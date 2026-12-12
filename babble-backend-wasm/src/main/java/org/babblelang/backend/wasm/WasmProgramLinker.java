@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import org.babblelang.analysis.CompilationTarget;
+import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.ir.hir.HirClass;
 import org.babblelang.ir.hir.HirExpr;
 import org.babblelang.ir.hir.HirFunction;
@@ -927,6 +928,19 @@ public final class WasmProgramLinker {
                                         }
                                     }
                                 }
+                                for (int unbRetId : hc.unboxedReturnMethodFunctionIds().values()) {
+                                    if (seenFns.add(unbRetId)) {
+                                        info.funcOwnerTopLevelStmtIdx.putIfAbsent(
+                                                unbRetId, stmtIdx);
+                                        HirFunction uhf = hm.functions().get(unbRetId);
+                                        if (uhf != null) {
+                                            for (HirParam p : uhf.params())
+                                                if (p.defaultValue() != null)
+                                                    work.add(p.defaultValue());
+                                            work.addAll(uhf.body());
+                                        }
+                                    }
+                                }
                             }
                         } else if (e instanceof HirExpr.InterfaceExpr ie
                                 && seenIfaces.add(ie.interfaceId())) {
@@ -1007,7 +1021,7 @@ public final class WasmProgramLinker {
         }
     }
 
-    private static void walkExpr(HirExpr e, java.util.function.Consumer<HirExpr> visitor) {
+    static void walkExpr(HirExpr e, java.util.function.Consumer<HirExpr> visitor) {
         if (e == null) return;
         visitor.accept(e);
         switch (e) {
@@ -1119,6 +1133,10 @@ public final class WasmProgramLinker {
                 walkExpr(r.target(), visitor);
                 for (HirExpr a : r.args()) walkExpr(a, visitor);
             }
+            case HirExpr.ReturnFields rf -> {
+                for (HirExpr f : rf.fields()) walkExpr(f, visitor);
+            }
+            case HirExpr.UnpackCall uc -> walkExpr(uc.call(), visitor);
             case HirExpr.MakeOverloadSet m -> {
                 for (HirExpr op : m.operands()) walkExpr(op, visitor);
             }
@@ -1268,7 +1286,16 @@ public final class WasmProgramLinker {
             params.add(WasmValType.I32);
             paramNames.add("$optMask");
         }
-        List<WasmValType> results = List.of(ts.valTypeFor(fn.returnKind()));
+        List<WasmValType> results;
+        if (fn.isMultiValueReturn()) {
+            PrimitiveKind[] rfk = fn.returnFieldKinds();
+            results = new ArrayList<>(rfk.length);
+            for (PrimitiveKind k : rfk) {
+                results.add(ts.valTypeFor(k));
+            }
+        } else {
+            results = List.of(ts.valTypeFor(fn.returnKind()));
+        }
         int erasedSig = ownerClass != null ? objects.exactSlotSig(ownerClass, fn) : -1;
         int directSig = erasedSig >= 0 ? erasedSig : ts.internFuncType(params, results);
         if (erasedSig >= 0) {
@@ -1314,7 +1341,7 @@ public final class WasmProgramLinker {
 
         WasmModule.FuncDef genericDef = null;
         int singletonGlobal = -1;
-        if (!hasThis) {
+        if (!hasThis && !fn.isMultiValueReturn()) {
             genericDef =
                     mod.addFunction(
                             fnLabel + "$generic",
@@ -1641,6 +1668,10 @@ public final class WasmProgramLinker {
                 collectOverloadMetas(r.target(), out);
                 for (HirExpr a : r.args()) collectOverloadMetas(a, out);
             }
+            case HirExpr.ReturnFields rf -> {
+                for (HirExpr f : rf.fields()) collectOverloadMetas(f, out);
+            }
+            case HirExpr.UnpackCall uc -> collectOverloadMetas(uc.call(), out);
             case HirExpr.OverloadSelect s -> collectOverloadMetas(s.set(), out);
             case HirExpr.OverloadDispatch d -> {
                 collectOverloadMetas(d.callee(), out);

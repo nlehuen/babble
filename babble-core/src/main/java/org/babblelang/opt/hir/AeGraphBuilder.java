@@ -192,6 +192,8 @@ final class AeGraphBuilder {
                     case HirExpr.ThisRef t -> visitThisRef(t, state);
                     case HirExpr.Def d -> visitDef(d, state);
                     case HirExpr.VarAssign a -> visitVarAssign(a, state);
+                    case HirExpr.UnpackCall uc -> visitUnpackCall(uc, state);
+                    case HirExpr.ReturnFields rf -> visitGeneric(rf, state);
                     case HirExpr.ThisFieldInit a -> visitGeneric(a, state);
                     case HirExpr.ThisFieldAssign a -> memAndCalls.visitThisFieldAssign(a, state);
                     case HirExpr.JavaFieldAssign a -> memAndCalls.visitJavaFieldAssign(a, state);
@@ -429,6 +431,26 @@ final class AeGraphBuilder {
         if (a.operator() != null) {
             currentStmtHasPriorEffect = true;
         }
+        return freshOpaqueRes(cur, cur.meta().kind(), false, state);
+    }
+
+    private Res visitUnpackCall(HirExpr.UnpackCall uc, AeGraphState state) {
+        // Never CSE the multi-value call node itself into a single scalar temp (BIP068); visit
+        // only its arguments/receiver.
+        HirExpr newCall =
+                org.babblelang.opt.HirRewriter.rewriteChildren(
+                        uc.call(), c -> visit(c, state).expr());
+        HirExpr.UnpackCall cur =
+                newCall != uc.call()
+                        ? new HirExpr.UnpackCall(uc.targets(), newCall, uc.meta())
+                        : uc;
+        canHoistInCurrentStmt = false;
+        mutatedVarInStmt = true;
+        currentStmtHasPriorEffect = true;
+        for (HirVar t : uc.targets()) {
+            state.bumpVar(t.id());
+        }
+        noteEffect(fx.shallowEffectOf(cur), state);
         return freshOpaqueRes(cur, cur.meta().kind(), false, state);
     }
 

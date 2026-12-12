@@ -78,6 +78,8 @@ public sealed interface HirExpr
                 HirExpr.TypeApply,
                 HirExpr.DirectNew,
                 HirExpr.RecordReuse,
+                HirExpr.ReturnFields,
+                HirExpr.UnpackCall,
                 HirExpr.Move,
                 HirExpr.Freeze,
                 HirExpr.Narrow,
@@ -1429,6 +1431,29 @@ public sealed interface HirExpr
         public RecordReuse {
             paramKinds = paramKinds != null ? paramKinds.clone() : new PrimitiveKind[0];
             args = List.copyOf(args);
+        }
+    }
+
+    /**
+     * Multi-value return terminator ({@code BIP068}): returns {@code N} primitive record field
+     * values from a Wasm {@code $r0} unboxed-return companion whose {@link
+     * HirFunction#returnFieldKinds()} is set.
+     */
+    record ReturnFields(List<HirExpr> fields, ExprMeta meta) implements HirExpr {
+        public ReturnFields {
+            fields = List.copyOf(fields);
+        }
+    }
+
+    /**
+     * Multi-value call unpacking ({@code BIP068}): evaluates {@code call} (a {@link
+     * DirectBabbleCall}, {@link DirectStaticMethodCall}, {@link DirectThisMethodCall}, or {@link
+     * InterfaceCall} targeting a Wasm {@code $r0} companion) and assigns its {@code N} returned
+     * primitive values to {@code targets} in order.
+     */
+    record UnpackCall(List<HirVar> targets, HirExpr call, ExprMeta meta) implements HirExpr {
+        public UnpackCall {
+            targets = List.copyOf(targets);
         }
     }
 

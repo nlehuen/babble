@@ -33,7 +33,7 @@ import org.babblelang.runtime.jvm.JavaTypes;
  * AST-free memoized interface-DAG closure index and class/interface hierarchy lowerer over {@link
  * TypedProgramTree} ({@code BIP053-I1}).
  */
-final class TypeHierarchyIndex {
+public final class TypeHierarchyIndex {
     record OwnerMember(TypeDescriptor owner, TypeDescriptor.Member member) {}
 
     record Closure(
@@ -754,8 +754,18 @@ final class TypeHierarchyIndex {
         if (mt instanceof Type.Function fn) {
             LoweringTargets.FunctionSignature sig = uninstantiatedSignature(fn);
             LoweringTargets.UnboxedCompanionSpec companion = buildUnboxedCompanionSpec(fn, sig);
+            LoweringTargets.UnboxParamLayout returnLayout =
+                    fn.typeParameters().isEmpty() ? unboxLayoutForType(fn.result()) : null;
             return new LoweringTargets.MemberSpec(
-                    name, hasDefault, required, true, sig, List.of(), List.of(), companion);
+                    name,
+                    hasDefault,
+                    required,
+                    true,
+                    sig,
+                    List.of(),
+                    List.of(),
+                    companion,
+                    returnLayout);
         }
         if (mt instanceof Type.Overloaded ov) {
             List<LoweringTargets.FunctionSignature> sigs =
@@ -839,8 +849,16 @@ final class TypeHierarchyIndex {
         if (param.optional() || param.rest()) {
             return null;
         }
-        Type pt = param.type();
-        if (pt == null || Type.containsNull(pt) || !(pt instanceof Type.Instance inst)) {
+        return unboxLayoutForType(param.type());
+    }
+
+    /**
+     * Returns the unboxed field layout when {@code type} is a non-null, non-generic top-level plain
+     * {@code fastRecord} with 1 to 6 primitive fields ({@code BIP061-I7}, {@code BIP068}), or
+     * {@code null} otherwise.
+     */
+    public static LoweringTargets.UnboxParamLayout unboxLayoutForType(Type type) {
+        if (type == null || Type.containsNull(type) || !(type instanceof Type.Instance inst)) {
             return null;
         }
         if (!inst.typeArguments().isEmpty()) {

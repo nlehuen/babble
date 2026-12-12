@@ -859,6 +859,10 @@ if [[ "${REPORT_ONLY}" -eq 0 ]]; then
             fi
             [[ -n "${SCOPED_BATEST_MODES[O2]:-}" ]] && PLANNED_JOBS+=(batest-compiler-jvm-O2)
             [[ -n "${SCOPED_BATEST_MODES[O1]:-}" ]] && PLANNED_JOBS+=(batest-compiler-jvm-O1)
+            if [[ "${SKIP_WASM}" -eq 0 ]]; then
+                [[ -n "${SCOPED_BATEST_MODES[O2]:-}" ]] && PLANNED_JOBS+=(batest-compiler-wasm-O2)
+                [[ -n "${SCOPED_BATEST_MODES[O1]:-}" ]] && PLANNED_JOBS+=(batest-compiler-wasm-O1)
+            fi
             [[ -n "${SCOPED_BATEST_MODES[O0]:-}" ]] && PLANNED_JOBS+=(batest-compiler-jvm-O0)
             [[ -n "${SCOPED_BATEST_MODES[interpret]:-}" ]] && PLANNED_JOBS+=(batest-interpreter)
         elif [[ "${FULL_MODE}" -eq 1 || -n "${MODE_FILTER}" ]]; then

@@ -672,7 +672,29 @@ public final class LoweringTargets {
             FunctionSignature declaredSignature,
             List<FunctionSignature> overloadSignatures,
             List<String> overloadSignatureKeys,
-            UnboxedCompanionSpec unboxedCompanion) {
+            UnboxedCompanionSpec unboxedCompanion,
+            UnboxParamLayout returnLayout) {
+        public MemberSpec(
+                String name,
+                boolean hasDefault,
+                boolean required,
+                boolean callable,
+                FunctionSignature declaredSignature,
+                List<FunctionSignature> overloadSignatures,
+                List<String> overloadSignatureKeys,
+                UnboxedCompanionSpec unboxedCompanion) {
+            this(
+                    name,
+                    hasDefault,
+                    required,
+                    callable,
+                    declaredSignature,
+                    overloadSignatures,
+                    overloadSignatureKeys,
+                    unboxedCompanion,
+                    null);
+        }
+
         public MemberSpec(
                 String name,
                 boolean hasDefault,
@@ -687,6 +709,7 @@ public final class LoweringTargets {
                     declaredSignature,
                     List.of(),
                     List.of(),
+                    null,
                     null);
         }
 
@@ -706,6 +729,7 @@ public final class LoweringTargets {
                     declaredSignature,
                     overloadSignatures,
                     overloadSignatureKeys,
+                    null,
                     null);
         }
 

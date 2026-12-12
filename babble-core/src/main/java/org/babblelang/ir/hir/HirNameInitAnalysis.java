@@ -1237,6 +1237,16 @@ final class HirNameInitAnalysis {
                                     na,
                                     r.meta());
                 }
+                case HirExpr.ReturnFields rf -> {
+                    List<HirExpr> nf = rewriteList(rf.fields(), guaranteed);
+                    yield nf == rf.fields() ? rf : new HirExpr.ReturnFields(nf, rf.meta());
+                }
+                case HirExpr.UnpackCall uc -> {
+                    HirExpr nc = fn.apply(uc.call());
+                    yield nc == uc.call()
+                            ? uc
+                            : new HirExpr.UnpackCall(uc.targets(), nc, uc.meta());
+                }
                 case HirExpr.Move m -> {
                     HirExpr no = fn.apply(m.operand());
                     HirVar nv = no instanceof HirExpr.VarRead vr ? vr.var() : m.var();

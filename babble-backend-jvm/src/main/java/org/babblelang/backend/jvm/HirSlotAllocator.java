@@ -161,6 +161,14 @@ final class HirSlotAllocator {
                 }
                 addDefConflicts(a.var(), out, liveness, conflicts);
             }
+            case HirExpr.UnpackCall uc -> {
+                for (HirVar t : uc.targets()) {
+                    if (out == null && t != null) {
+                        pinnedIds.add(t.id());
+                    }
+                    addDefConflicts(t, out, liveness, conflicts);
+                }
+            }
             case HirExpr.For f -> {
                 addDefConflicts(f.loopVar(), in, liveness, conflicts);
                 if (!f.body().isEmpty()) {

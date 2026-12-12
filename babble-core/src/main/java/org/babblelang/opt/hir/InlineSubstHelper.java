@@ -377,6 +377,10 @@ final class InlineSubstHelper {
         if (expr == null) return;
         if (expr instanceof HirExpr.VarAssign a) {
             out.add(a.var().id());
+        } else if (expr instanceof HirExpr.UnpackCall uc) {
+            for (HirVar t : uc.targets()) {
+                out.add(t.id());
+            }
         }
         HirRewriter.rewriteChildren(
                 expr,
@@ -744,6 +748,34 @@ final class InlineSubstHelper {
                                 a.targetText(),
                                 a.valueText(),
                                 a.meta());
+            }
+            case HirExpr.UnpackCall uc -> {
+                boolean targetsChanged = false;
+                List<HirVar> newTargets = new ArrayList<>(uc.targets().size());
+                for (HirVar t : uc.targets()) {
+                    HirVar mapped = varMap.get(t.id());
+                    if (mapped != null) {
+                        targetsChanged = true;
+                        newTargets.add(mapped);
+                    } else {
+                        newTargets.add(t);
+                    }
+                }
+                HirExpr nc =
+                        alphaRename(
+                                uc.call(),
+                                varMap,
+                                substExprs,
+                                thisSubst,
+                                receiverText,
+                                receiverCls,
+                                calleeOwnerClsId,
+                                module,
+                                ownerMethodId,
+                                nextVarId);
+                yield (!targetsChanged && nc == uc.call())
+                        ? uc
+                        : new HirExpr.UnpackCall(newTargets, nc, uc.meta());
             }
             case HirExpr.Block b -> {
                 Map<Integer, HirVar> innerMap = new HashMap<>(varMap);

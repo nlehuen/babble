@@ -42,6 +42,24 @@ final class WasmITableGen {
         return ts.internFuncType(params, results);
     }
 
+    int itableReturnUnboxedSig(
+            LoweringTargets.FunctionSignature sig, LoweringTargets.UnboxParamLayout retLayout) {
+        List<WasmValType> params = new ArrayList<>();
+        params.add(WasmValType.ref(ts.objectType));
+        for (PrimitiveKind pk : sig.parameterKinds()) {
+            params.add(ts.valTypeFor(pk));
+        }
+        if (sig.hasOptionalMask()) {
+            params.add(sig.isLongOptionalMask() ? WasmValType.I64 : WasmValType.I32);
+        }
+        PrimitiveKind[] fieldKinds = retLayout.fieldKinds();
+        List<WasmValType> results = new ArrayList<>(fieldKinds.length);
+        for (PrimitiveKind fk : fieldKinds) {
+            results.add(ts.valTypeFor(fk));
+        }
+        return ts.internFuncType(params, results);
+    }
+
     List<WasmTypeDef.Field> declareInterfaceITableSlots(
             List<WasmProgramLinker.ModuleLinkInfo> modules,
             WasmObjectSystem.IfaceInfo ii,
@@ -92,6 +110,32 @@ final class WasmITableGen {
                                 WasmTypeSystem.field(
                                         "m_" + WasmProgramLinker.sanitizeName(uKey),
                                         WasmValType.ref(uWasmSig),
+                                        false));
+                    } else if (comp == null
+                            && ms.returnLayout() != null
+                            && (ii.hir.unboxedReturnMembers().contains(e.getKey())
+                                    || hasUnboxedReturnInterfaceCall(modules, ii, e.getKey()))
+                            && findRecordClass(modules, ms.returnLayout().recordTypeId()) != null) {
+                        String rKey = e.getKey() + "$r0";
+                        int rSlotIdx = ii.slots.size();
+                        int rWasmSig = itableReturnUnboxedSig(sig, ms.returnLayout());
+                        WasmObjectSystem.ITableSlot rSlot =
+                                new WasmObjectSystem.ITableSlot(
+                                        rSlotIdx,
+                                        rKey,
+                                        e.getKey(),
+                                        -1,
+                                        sig,
+                                        rWasmSig,
+                                        sig.hasOptionalMask(),
+                                        null,
+                                        ms.returnLayout());
+                        ii.slots.add(rSlot);
+                        ii.slotByName.put(rKey, rSlot);
+                        itableFields.add(
+                                WasmTypeSystem.field(
+                                        "m_" + WasmProgramLinker.sanitizeName(rKey),
+                                        WasmValType.ref(rWasmSig),
                                         false));
                     }
                 } else if (ms.isOverloaded()) {
@@ -165,6 +209,51 @@ final class WasmITableGen {
         return true;
     }
 
+    private static boolean hasUnboxedReturnInterfaceCall(
+            List<WasmProgramLinker.ModuleLinkInfo> modules,
+            WasmObjectSystem.IfaceInfo ii,
+            String memberName) {
+        if (modules == null || ii == null || memberName == null) {
+            return false;
+        }
+        String rKey = memberName + "$r0";
+        boolean[] found = {false};
+        for (WasmProgramLinker.ModuleLinkInfo m : modules) {
+            org.babblelang.ir.hir.HirModule hm = m.input.hir();
+            for (org.babblelang.ir.hir.HirExpr s : hm.topLevelStatements()) {
+                scanForIfaceCall(s, rKey, found);
+                if (found[0]) return true;
+            }
+            for (HirFunction fn : hm.functions().values()) {
+                for (org.babblelang.ir.hir.HirExpr s : fn.body()) {
+                    scanForIfaceCall(s, rKey, found);
+                    if (found[0]) return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static void scanForIfaceCall(
+            org.babblelang.ir.hir.HirExpr expr, String rKey, boolean[] found) {
+        if (expr == null || found[0]) {
+            return;
+        }
+        if (expr instanceof org.babblelang.ir.hir.HirExpr.InterfaceCall ic
+                && rKey.equals(ic.memberName())) {
+            found[0] = true;
+            return;
+        }
+        WasmProgramLinker.walkExpr(
+                expr,
+                e -> {
+                    if (e instanceof org.babblelang.ir.hir.HirExpr.InterfaceCall ic
+                            && rKey.equals(ic.memberName())) {
+                        found[0] = true;
+                    }
+                });
+    }
+
     private static org.babblelang.ir.hir.HirClass findRecordClass(
             List<WasmProgramLinker.ModuleLinkInfo> modules, String typeId) {
         if (modules == null || typeId == null) {
@@ -198,16 +287,26 @@ final class WasmITableGen {
                 own = e.getValue();
             }
         }
+        boolean returnCompanion = false;
+        for (Map.Entry<String, Integer> e : ci.hir.unboxedReturnMethodFunctionIds().entrySet()) {
+            if (e.getValue() == fn.id()) {
+                member = e.getKey();
+                slotKey = member + "$r0";
+                own = e.getValue();
+                returnCompanion = true;
+            }
+        }
         if (own == null
                 || own != fn.id()
                 || ci.hir.overloadMethodFunctionIds().containsKey(member)) {
             return -1;
         }
-        boolean companion = !slotKey.equals(member);
+        boolean paramCompanion = !returnCompanion && !slotKey.equals(member);
         for (WasmObjectSystem.IfaceInfo ii : ci.implementedIfaces) {
             WasmObjectSystem.ITableSlot slot = ii.slotByName.get(slotKey);
             if (slot != null
-                    && (slot.unboxedCompanion() != null) == companion
+                    && (slot.unboxedCompanion() != null) == paramCompanion
+                    && (slot.unboxedReturnLayout() != null) == returnCompanion
                     && exactMatch(fn, slot)) {
                 return slot.wasmSigTypeIdx();
             }
@@ -226,8 +325,16 @@ final class WasmITableGen {
                 || sig.restIndex() >= 0
                 || fn.effectiveRestIndex() >= 0
                 || fn.packRestIndex() >= 0
-                || sig.returnKind() != fn.returnKind()
                 || !sameKinds(sig.parameterKinds(), fn.params())) {
+            return false;
+        }
+        if (slot.unboxedReturnLayout() != null) {
+            PrimitiveKind[] fnRet = fn.returnFieldKinds();
+            PrimitiveKind[] slotRet = slot.unboxedReturnLayout().fieldKinds();
+            if (fnRet == null || !java.util.Arrays.equals(fnRet, slotRet)) {
+                return false;
+            }
+        } else if (fn.isMultiValueReturn() || sig.returnKind() != fn.returnKind()) {
             return false;
         }
         boolean anyDefault = false;
@@ -294,13 +401,24 @@ final class WasmITableGen {
             WasmObjectSystem.IfaceInfo ii,
             WasmObjectSystem.ITableSlot slot) {
         WasmProgramLinker.FuncInfo impl;
-        if (slot.unboxedCompanion() == null) {
+        if (slot.unboxedCompanion() != null) {
+            Integer unbId = ci.hir.unboxedMethodFunctionIds().get(slot.memberName());
+            impl = unbId != null ? ci.modInfo.functions.get(unbId) : null;
+        } else if (slot.unboxedReturnLayout() != null) {
+            Integer retId = ci.hir.unboxedReturnMethodFunctionIds().get(slot.memberName());
+            impl = retId != null ? ci.modInfo.functions.get(retId) : null;
+            if (impl == null
+                    && !ci.hir.methodFunctionIds().containsKey(slot.memberName())
+                    && !ci.hir.overloadMethodFunctionIds().containsKey(slot.memberName())) {
+                Integer defRetId = ii.hir.unboxedReturnDefaultFunctionIds().get(slot.memberName());
+                if (defRetId != null) {
+                    impl = ii.modInfo.functions.get(defRetId);
+                }
+            }
+        } else {
             impl =
                     findClassOrDefaultImpl(
                             ci, ii, slot.memberName(), slot.overloadAltIndex(), slot.sig());
-        } else {
-            Integer unbId = ci.hir.unboxedMethodFunctionIds().get(slot.memberName());
-            impl = unbId != null ? ci.modInfo.functions.get(unbId) : null;
         }
         boolean direct =
                 impl != null
@@ -326,6 +444,9 @@ final class WasmITableGen {
             WasmObjectSystem.ITableSlot slot) {
         if (slot.unboxedCompanion() != null) {
             return emitUnboxedITableThunk(ci, ii, slot);
+        }
+        if (slot.unboxedReturnLayout() != null) {
+            return emitUnboxedReturnITableThunk(ci, ii, slot);
         }
         // Find implementing method: either C's own method/overload or most-specific default method
         WasmProgramLinker.FuncInfo impl =
@@ -600,6 +721,47 @@ final class WasmITableGen {
                 .structGet(ii.itableStructType, boxedSlot.slotIdx())
                 .callRef(boxedSlot.wasmSigTypeIdx());
         emitConvertValue(c, boxedSlot.sig().returnKind(), slot.sig().returnKind(), ci.hir.line());
+        return thunk.funcIndex();
+    }
+
+    /**
+     * Builds a {@code thunk_C*_I*_m$r0} adapter ({@code BIP068-P2}) that invokes the boxed
+     * implementation for {@code slot.memberName()} and unpacks its returned record fields onto the
+     * Wasm multi-value return stack.
+     */
+    private int emitUnboxedReturnITableThunk(
+            WasmObjectSystem.ClassInfo ci,
+            WasmObjectSystem.IfaceInfo ii,
+            WasmObjectSystem.ITableSlot slot) {
+        WasmModule.FuncDef thunk =
+                mod.addFunction(
+                        "thunk_C"
+                                + ci.classId
+                                + "_I"
+                                + ii.ifaceIdx
+                                + "_"
+                                + WasmProgramLinker.sanitizeName(slot.slotKey()),
+                        slot.wasmSigTypeIdx());
+        mod.declareFuncRef(thunk.funcIndex());
+        WasmCodeBuilder c = thunk.code();
+
+        WasmObjectSystem.ITableSlot boxedSlot = ii.slotByName.get(slot.memberName());
+        int boxedEntry = itableEntry(ci, ii, boxedSlot);
+        int paramCount = 1 + slot.sig().parameterKinds().length + (slot.hasOptMask() ? 1 : 0);
+        for (int p = 0; p < paramCount; p++) {
+            c.localGet(p);
+        }
+        c.call(boxedEntry);
+
+        LoweringTargets.UnboxParamLayout retLayout = slot.unboxedReturnLayout();
+        WasmObjectSystem.ClassInfo rci = objects.classByTypeId(retLayout.recordTypeId());
+        int retLocal = thunk.addLocal("$r0Ret", WasmValType.refNull(rci.structTypeIdx), paramCount);
+        c.refCast(rci.structTypeIdx).localSet(retLocal);
+        int[] memberIndices = retLayout.memberIndices();
+        for (int f = 0; f < retLayout.fieldCount(); f++) {
+            int structField = rci.memberToStructField[memberIndices[f]];
+            c.localGet(retLocal).structGet(rci.structTypeIdx, structField);
+        }
         return thunk.funcIndex();
     }
 

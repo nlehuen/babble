@@ -784,6 +784,21 @@ public final class WasmMemberEmitter {
                 if (unbId != null) {
                     mfi = onlyImpl.modInfo.functions.get(unbId);
                 }
+            } else if (slot.unboxedReturnLayout() != null) {
+                Integer retId =
+                        onlyImpl.hir.unboxedReturnMethodFunctionIds().get(slot.memberName());
+                if (retId != null) {
+                    mfi = onlyImpl.modInfo.functions.get(retId);
+                } else if (!onlyImpl.hir.methodFunctionIds().containsKey(slot.memberName())
+                        && !onlyImpl.hir
+                                .overloadMethodFunctionIds()
+                                .containsKey(slot.memberName())) {
+                    Integer defRetId =
+                            ii.hir.unboxedReturnDefaultFunctionIds().get(slot.memberName());
+                    if (defRetId != null) {
+                        mfi = ii.modInfo.functions.get(defRetId);
+                    }
+                }
             } else {
                 mfi =
                         objects.findClassOrDefaultImpl(

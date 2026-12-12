@@ -614,6 +614,10 @@ public final class HirEGraphSimplifyPass implements HirPass {
         if (expr == null) return;
         if (expr instanceof HirExpr.VarAssign a) {
             out.add(a.var().id());
+        } else if (expr instanceof HirExpr.UnpackCall uc) {
+            for (HirVar t : uc.targets()) {
+                out.add(t.id());
+            }
         }
         HirRewriter.rewriteChildren(
                 expr,

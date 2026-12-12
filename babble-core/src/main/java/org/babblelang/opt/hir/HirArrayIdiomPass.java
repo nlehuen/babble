@@ -639,6 +639,13 @@ public final class HirArrayIdiomPass implements HirPass {
         if (expr instanceof HirExpr.VarAssign va && va.var().id() == varId) {
             return true;
         }
+        if (expr instanceof HirExpr.UnpackCall uc) {
+            for (HirVar t : uc.targets()) {
+                if (t.id() == varId) {
+                    return true;
+                }
+            }
+        }
         if (expr instanceof HirExpr.Def d && d.var() != null && d.var().id() == varId) {
             return true;
         }

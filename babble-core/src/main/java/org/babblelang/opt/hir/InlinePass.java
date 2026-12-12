@@ -306,6 +306,9 @@ public final class InlinePass implements HirPass {
 
     private static boolean checkParamsAndBody(
             HirFunction fn, int allowedThisClassId, int maxNodes) {
+        if (fn.isMultiValueReturn()) {
+            return false;
+        }
         for (HirParam p : fn.params()) {
             if (p.var() == null || p.var().isCaptured() || p.samTarget() != null) {
                 return false;
@@ -372,6 +375,10 @@ public final class InlinePass implements HirPass {
         }
         switch (expr) {
             case HirExpr.Return r -> {
+                ok[0] = false;
+                return;
+            }
+            case HirExpr.ReturnFields rf -> {
                 ok[0] = false;
                 return;
             }
