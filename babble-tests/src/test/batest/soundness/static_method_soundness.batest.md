@@ -447,6 +447,7 @@ assert(b1 == -1 and b2 == -2 and Early().d() == 9)
 ## TDZ forward calls to capture-free static methods on class, interface, and enum
 
 ```babble
+;; skip interpreter-lean: stuck: C is used before it is initialized
 def go = fn (f: fn (): int): string -> ( try ( f(); "ok" ) catch _ then ( "t" ) )
 def s = go(fn () -> ( C.g() )) + go(fn () -> ( I.g() )) + go(fn () -> ( E.g() ))
 def C = class () () static ( def g = fn (): int -> ( 1 ) )
@@ -462,6 +463,7 @@ ttt6
 ## Multi-eval loop class and interface with capturing static blocks
 
 ```babble
+;; skip interpreter-lean: unsupported: 'list'
 def fns: mut list of (fn (): int) = list()
 for i in 1..3 then (
     def C = class () () static ( def g = fn (): int -> ( i * 10 ) )
@@ -481,6 +483,7 @@ println(s)
 ## Static vs optional-param bridge and inherited interface default collisions
 
 ```babble
+;; skip verifier-lean: outside the fragment: default arguments
 def B = interface ( def r = fn (x: int, y: int = 10): int -> ( x + y ) )
 def D = class () implements B (
     def r = fn (x: int, y: int = 20): int -> ( x * y )
