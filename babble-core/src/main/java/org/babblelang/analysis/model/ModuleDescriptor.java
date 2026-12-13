@@ -25,6 +25,7 @@ public final class ModuleDescriptor {
     private String name = "<module>";
     private volatile boolean hasDynamicImport;
     private volatile boolean initHermetic = true;
+    private volatile Set<String> evalInvariantExports = Set.of();
     private volatile ClassLoader compiledClassLoader;
     private volatile Map<String, String> interfaceJvmNames = Map.of();
     private volatile Map<String, String> classJvmNames = Map.of();
@@ -90,6 +91,22 @@ public final class ModuleDescriptor {
      */
     public boolean isInitHermetic() {
         return initHermetic;
+    }
+
+    /**
+     * Publishes which exports of this module evaluate to the exact same value across repeated
+     * evaluations of a compiled script ({@code BIP065-D5}).
+     */
+    public void setEvalInvariantExports(Set<String> invariantExports) {
+        this.evalInvariantExports = Set.copyOf(invariantExports);
+    }
+
+    /**
+     * Whether {@code exportName} is guaranteed to evaluate to the same value across repeated
+     * evaluations of a compiled script ({@code BIP065-D5}).
+     */
+    public boolean isExportEvalInvariant(String exportName) {
+        return evalInvariantExports.contains(exportName);
     }
 
     /**
