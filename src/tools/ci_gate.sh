@@ -80,7 +80,7 @@
 #                        (JVM + Wasm scene.ppm byte identity), examples/babblebabble, and
 #                        babble-zstd (standalone unless combined with --full/--unit-only/
 #                        --batest-only/--mode).
-#   --skip-wasm          Skip WasmBatestTestCase and WasmCompilerTestCase (useful on host Node < 22).
+#   --skip-wasm          Skip WasmBatestTestCase and WasmCompilerTestCase (useful on host Node < 24).
 #   --protect-batest     Fail if babble-tests/src/test/batest has any working-tree or branch diff vs origin/master.
 #   --argon, --raytracer Build and render examples/raytracer/raytracer_ppm.ba and check
 #                        byte-for-byte identity against examples/raytracer/assets/scene.ppm
