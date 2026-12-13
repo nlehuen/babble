@@ -21,9 +21,6 @@ import java.util.stream.Stream;
  * executables ({@code BIP050-I1}, {@code BIP050-D7}).
  */
 public final class CosmoToolchain {
-    private static final String RUNTIME_HEADER_RESOURCE =
-            "/org/babblelang/runtime/nativecpp/babble_rt.hpp";
-
     public record ResolvedCompiler(String executable, boolean isCosmo, boolean isClangLike) {}
 
     public record EmitBundle(Path cppFile, Path headerFile, Path compileScript) {}
@@ -32,13 +29,7 @@ public final class CosmoToolchain {
 
     /** Loads the embedded self-contained {@code babble_rt.hpp} header text. */
     public static String loadRuntimeHeader() throws IOException {
-        try (InputStream in = CosmoToolchain.class.getResourceAsStream(RUNTIME_HEADER_RESOURCE)) {
-            if (in == null) {
-                throw new IOException(
-                        "Missing runtime header resource: " + RUNTIME_HEADER_RESOURCE);
-            }
-            return new String(in.readAllBytes(), StandardCharsets.UTF_8);
-        }
+        return BabbleRuntimeHeader.load();
     }
 
     /**
@@ -139,20 +130,33 @@ public final class CosmoToolchain {
             Path includeDir,
             Path outExe) {
         List<String> cmd = new ArrayList<>();
-        cmd.add(compiler.executable());
+        String rawExe = compiler.executable();
+        boolean hasSanitizer = rawExe.contains("-fsanitize");
+        if (options.cxxCompiler() != null && rawExe.contains(" ")) {
+            for (String tok : rawExe.trim().split("\\s+")) {
+                if (!tok.isEmpty()) {
+                    cmd.add(tok);
+                }
+            }
+        } else {
+            cmd.add(rawExe);
+        }
         cmd.add("-std=c++17");
         if (options.optLevel() == 0) {
             cmd.add("-O0");
         } else {
             cmd.add("-O2");
         }
-        if (options.debug()) {
+        if (options.debug() || hasSanitizer) {
             cmd.add("-g");
         }
+        cmd.add("-fno-strict-aliasing");
         cmd.add("-fwrapv");
-        cmd.add("-fno-rtti");
+        if (!hasSanitizer) {
+            cmd.add("-fno-rtti");
+        }
         String osName = System.getProperty("os.name", "").toLowerCase(Locale.ROOT);
-        if (!compiler.isClangLike() && !osName.contains("mac")) {
+        if (!compiler.isClangLike() && !hasSanitizer && !osName.contains("mac")) {
             cmd.add("-freorder-blocks-and-partition");
         }
         if ("x86-64-v3".equals(options.cpu())) {

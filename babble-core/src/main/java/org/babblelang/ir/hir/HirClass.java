@@ -1,15 +1,17 @@
 package org.babblelang.ir.hir;
 
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import org.babblelang.analysis.model.Capability;
 import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.common.ClassShape;
 
 /**
  * Compiled {@code class}, {@code record}, or {@code object} declaration in {@link HirModule}
- * (BIP014-I1).
+ * (BIP014-I1, BIP050-P2).
  */
 public record HirClass(
         int id,
@@ -38,7 +40,75 @@ public record HirClass(
         String[] memberNominalDescriptors,
         Map<String, Integer> unboxedMethodFunctionIds,
         int directJvmInitMask,
-        boolean singletonBabbleClass) {
+        boolean singletonBabbleClass,
+        Capability[] memberCapabilities,
+        boolean acyclic) {
+    private static Capability[] defaultMemberCapabilities(int len) {
+        Capability[] caps = new Capability[Math.max(0, len)];
+        Arrays.fill(caps, Capability.CONST_SHARED);
+        return caps;
+    }
+
+    public HirClass(
+            int id,
+            boolean isObject,
+            ClassShape shape,
+            String jvmName,
+            List<String> implementedJvmInterfaces,
+            List<Class<?>> javaInterfaces,
+            List<HirVar> declaredVars,
+            List<HirVar> capturedVars,
+            List<HirParam> params,
+            PrimitiveKind[] memberKinds,
+            int[] primDefBits,
+            int primDefCount,
+            Map<String, Integer> methodFunctionIds,
+            Map<String, List<Integer>> overloadMethodFunctionIds,
+            List<HirTypeRef> implementedTypes,
+            List<HirExpr> body,
+            List<HirConstructor> constructors,
+            boolean allDefFieldsFinalSafe,
+            HirStaticBlock staticBlock,
+            boolean fastRecord,
+            int fastConstructorMask,
+            HirEnumInfo enumInfo,
+            int line,
+            String[] memberNominalDescriptors,
+            Map<String, Integer> unboxedMethodFunctionIds,
+            int directJvmInitMask,
+            boolean singletonBabbleClass) {
+        this(
+                id,
+                isObject,
+                shape,
+                jvmName,
+                implementedJvmInterfaces,
+                javaInterfaces,
+                declaredVars,
+                capturedVars,
+                params,
+                memberKinds,
+                primDefBits,
+                primDefCount,
+                methodFunctionIds,
+                overloadMethodFunctionIds,
+                implementedTypes,
+                body,
+                constructors,
+                allDefFieldsFinalSafe,
+                staticBlock,
+                fastRecord,
+                fastConstructorMask,
+                enumInfo,
+                line,
+                memberNominalDescriptors,
+                unboxedMethodFunctionIds,
+                directJvmInitMask,
+                singletonBabbleClass,
+                defaultMemberCapabilities(memberKinds != null ? memberKinds.length : 0),
+                false);
+    }
+
     public HirClass(
             int id,
             boolean isObject,
@@ -275,6 +345,17 @@ public record HirClass(
                 unboxedMethodFunctionIds != null && !unboxedMethodFunctionIds.isEmpty()
                         ? Collections.unmodifiableMap(new LinkedHashMap<>(unboxedMethodFunctionIds))
                         : Map.of();
+        memberCapabilities =
+                memberCapabilities != null
+                        ? memberCapabilities.clone()
+                        : defaultMemberCapabilities(memberKinds.length);
+    }
+
+    /** Resolved {@code BIP053} capability of member {@code index}. */
+    public Capability memberCapability(int index) {
+        return memberCapabilities != null && index >= 0 && index < memberCapabilities.length
+                ? memberCapabilities[index]
+                : Capability.CONST_SHARED;
     }
 
     /** Target-neutral nominal JVM descriptor for member {@code index}. */
@@ -441,7 +522,9 @@ public record HirClass(
                 memberNominalDescriptors,
                 unboxedMethodFunctionIds,
                 directJvmInitMask,
-                singletonBabbleClass);
+                singletonBabbleClass,
+                memberCapabilities,
+                acyclic);
     }
 
     public HirClass withEnumInfo(HirEnumInfo newEnumInfo) {
@@ -472,7 +555,9 @@ public record HirClass(
                 memberNominalDescriptors,
                 unboxedMethodFunctionIds,
                 directJvmInitMask,
-                singletonBabbleClass);
+                singletonBabbleClass,
+                memberCapabilities,
+                acyclic);
     }
 
     public HirClass withUnboxedMethodFunctionIds(Map<String, Integer> newUnboxed) {
@@ -503,6 +588,8 @@ public record HirClass(
                 memberNominalDescriptors,
                 newUnboxed,
                 directJvmInitMask,
-                singletonBabbleClass);
+                singletonBabbleClass,
+                memberCapabilities,
+                acyclic);
     }
 }

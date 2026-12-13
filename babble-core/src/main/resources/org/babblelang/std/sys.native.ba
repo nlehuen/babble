@@ -1,0 +1,19 @@
+;; Layer 2: Native C++17 / Cosmopolitan overlay for std/sys (BIP050-P2, BIP051-D4).
+
+def core = import("./internal/sys_core.ba")
+
+export def SysErrorKind = core.SysErrorKind
+export def SysError = core.SysError
+export def RuntimeInfo = core.RuntimeInfo
+export def ProcessResult = core.ProcessResult
+export def Env = core.Env
+export def Process = core.Process
+export def HeapMemoryBuffer = core.HeapMemoryBuffer
+export def SystemAllocator = core.SystemAllocator
+export def BumpArena = core.BumpArena
+export def Rng = core.Rng
+export def Lcg32 = core.Lcg32
+
+export def runtimeInfo = fn (): RuntimeInfo -> (RuntimeInfo("native", "cosmo", "native", 1))
+export def collectCycles = fn (): null -> (literally (null))
+export def args: list of string = literally (list())

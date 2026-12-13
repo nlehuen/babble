@@ -1,0 +1,52 @@
+;; Layer 3: Native C++17 / Cosmopolitan console stream overlay for std/io (BIP050-P2, BIP051-D4).
+
+def core = import("./internal/io_core.ba")
+def text = import("std/text")
+
+export def IoErrorKind = core.IoErrorKind
+export def IoError = core.IoError
+export def Metadata = core.Metadata
+export def Reader = core.Reader
+export def Writer = core.Writer
+export def Seeker = core.Seeker
+export def SEEK_SET = core.SEEK_SET
+export def SEEK_CUR = core.SEEK_CUR
+export def SEEK_END = core.SEEK_END
+export def BytesReader = core.BytesReader
+export def BytesWriter = core.BytesWriter
+export def BufferedReader = core.BufferedReader
+export def BufferedWriter = core.BufferedWriter
+export def copy = core.copy
+export def readAllBytes = core.readAllBytes
+export def readAllText = core.readAllText
+export def using = core.using
+export def Path = core.Path
+export def FileReader = core.FileReader
+export def FileWriter = core.FileWriter
+export def Fs = core.Fs
+
+def NativeEmptyStdin = class () implements core.Reader (
+    def read = fn io mut (buf: mut array of byte, offset: int = 0, len: int = -1): int -> (0)
+)
+
+def NativeStdWriter = class (private def isErr: bool) implements core.Writer (
+    def write = fn io mut (buf: array of byte, offset: int = 0, len: int = -1): int -> (
+        def actualLen = if len < 0 then (buf.size() - offset) else (len)
+        if actualLen == 0 then (return 0)
+        def slice = array of byte (actualLen)
+        var i = 0
+        while i < actualLen then (
+            slice.set(i, buf.get(offset + i))
+            i += 1
+        )
+        def s = text.decodeUtf8Lossy(slice)
+        if this.isErr then (print(s, to: STDERR)) else (print(s))
+        actualLen
+    )
+
+    def flush = fn io mut (): null -> (null)
+)
+
+export def stdin: mut core.Reader = NativeEmptyStdin()
+export def stdout: mut core.Writer = NativeStdWriter(false)
+export def stderr: mut core.Writer = NativeStdWriter(true)

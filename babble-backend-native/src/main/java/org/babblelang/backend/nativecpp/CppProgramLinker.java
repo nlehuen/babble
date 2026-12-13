@@ -587,7 +587,7 @@ public final class CppProgramLinker {
                         .append(utf8Len)
                         .append("u, ")
                         .append(utf16Len)
-                        .append("u, 0, ")
+                        .append("u, 0, nullptr, ")
                         .append(CppNameMangler.formatCStringLiteral(text))
                         .append("};\n");
             }
@@ -633,8 +633,7 @@ public final class CppProgramLinker {
         // 6. Entry point main()
         String mainInit = modules.isEmpty() ? null : modules.get(0).initCppName;
         sb.append("int main(int argc, char** argv) {\n");
-        sb.append("    (void)argc;\n");
-        sb.append("    (void)argv;\n");
+        sb.append("    babble::bb_init_cli_args(argc, argv);\n");
         if (mainInit != null) {
             sb.append("    try {\n");
             sb.append("        ").append(mainInit).append("();\n");

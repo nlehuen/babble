@@ -14,6 +14,8 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import org.babblelang.analysis.model.Capability;
+import org.babblelang.analysis.model.EffectSet;
 import org.babblelang.analysis.model.JvmMethodNames;
 import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.analysis.model.ModuleDescriptor;
@@ -23,11 +25,13 @@ import org.babblelang.analysis.model.Type;
 import org.babblelang.analysis.typed.BindingId;
 import org.babblelang.analysis.typed.TypedCallable;
 import org.babblelang.analysis.typed.TypedExpr;
+import org.babblelang.analysis.typed.TypedFieldDecl;
 import org.babblelang.analysis.typed.TypedParam;
 import org.babblelang.analysis.typed.TypedTreeWalk;
 import org.babblelang.analysis.typed.TypedTypeDecl;
 import org.babblelang.analysis.typed.TypedTypeRef;
 import org.babblelang.common.ClassShape;
+import org.babblelang.effects.Effect;
 import org.babblelang.runtime.jvm.JavaTypes;
 
 /**
@@ -687,6 +691,9 @@ final class HirDeclLowerer {
         builder.functionIds.put(fn.id(), id);
         builder.orderedFunctions.add(fn.id());
         for (TypedParam p : fn.params()) {
+            if (p.binding() != null) {
+                builder.bindingCapabilities.put(p.binding(), p.capability());
+            }
             discoverExpr(p.defaultValue(), seenTypes, seenCallables);
         }
         discoverExpr(fn.body(), seenTypes, seenCallables);
@@ -787,7 +794,8 @@ final class HirDeclLowerer {
                                 builder.lowering.paramOwnership(p.binding()),
                                 p.isVar(),
                                 p.span().line(),
-                                nominalDesc));
+                                nominalDesc,
+                                p.capability()));
             }
             TypedExpr.Block fnBlock = HirBuilder.unwrapBlock(fn.body());
             List<HirExpr> body = new ArrayList<>(fnBlock.statements().size());
@@ -820,6 +828,19 @@ final class HirDeclLowerer {
                             : -1;
             String effMemberName =
                     memberName != null ? memberName : (isInterfaceDefault ? fn.memberName() : null);
+            EffectSet effs = builder.lowering.callableEffects(cid);
+            Capability recvCap =
+                    effs.has(Effect.MUT)
+                            ? (effs.has(Effect.BORROW)
+                                    ? Capability.MUT_BORROWED
+                                    : Capability.MUT_SHARED)
+                            : (effs.has(Effect.BORROW)
+                                    ? Capability.CONST_BORROWED
+                                    : Capability.CONST_SHARED);
+            Capability retCap =
+                    fn.signature() != null
+                            ? fn.signature().returnCapability()
+                            : Capability.CONST_SHARED;
             return new HirFunction(
                     id,
                     fn.displayName(),
@@ -837,7 +858,7 @@ final class HirDeclLowerer {
                     packRestIdx,
                     retKind,
                     builder.normalizeWidenRank(HirBuilder.outerWidenRank(fn.body())),
-                    builder.lowering.callableEffects(cid),
+                    effs,
                     body,
                     fn.span().line(),
                     builder.sourceName,
@@ -845,7 +866,9 @@ final class HirDeclLowerer {
                     isInterfaceDefault,
                     ownerIfaceId,
                     functionLambdaOwnerJvmNames.get(cid),
-                    functionLambdaOwnerInterfaces.contains(cid));
+                    functionLambdaOwnerInterfaces.contains(cid),
+                    recvCap,
+                    retCap);
         } finally {
             builder.currentCallableId = savedFn;
         }
@@ -961,7 +984,8 @@ final class HirDeclLowerer {
                                 LoweringTargets.ParamOwnership.DEFAULT,
                                 false,
                                 p.span().line(),
-                                nominalDesc));
+                                nominalDesc,
+                                p.capability()));
             }
 
             List<HirExpr> body = new ArrayList<>(decl.bodyStatements().size());
@@ -1059,6 +1083,17 @@ final class HirDeclLowerer {
                 memberNominalDescs[i] =
                         nom != null ? nom : NominalRefTypes.primitiveDesc(memberKinds[i]);
             }
+            Capability[] memberCaps = new Capability[shape.memberCount()];
+            Arrays.fill(memberCaps, Capability.CONST_SHARED);
+            for (TypedFieldDecl fd : decl.fields()) {
+                if (!fd.isMethod() && !fd.isStatic()) {
+                    int mIdx = shape.memberIndex(fd.name());
+                    if (mIdx >= 0 && mIdx < memberCaps.length) {
+                        memberCaps[mIdx] = fd.capability();
+                    }
+                }
+            }
+            boolean acyclic = computeDeclAcyclicity(decl, shape, memberKinds, memberCaps, captured);
 
             return new HirClass(
                     id,
@@ -1087,10 +1122,36 @@ final class HirDeclLowerer {
                     memberNominalDescs,
                     java.util.Map.of(),
                     directJvmInitMask,
-                    singletonBabbleClass);
+                    singletonBabbleClass,
+                    memberCaps,
+                    acyclic);
         } finally {
             builder.currentCallableId = savedFn;
         }
+    }
+
+    private static boolean computeDeclAcyclicity(
+            TypedTypeDecl decl,
+            ClassShape shape,
+            PrimitiveKind[] memberKinds,
+            Capability[] memberCaps,
+            List<HirVar> captured) {
+        if (decl.isEnum()) {
+            return true;
+        }
+        for (HirVar cv : captured) {
+            if (cv.cell()) {
+                return false;
+            }
+        }
+        for (int i = 0; i < shape.memberCount(); i++) {
+            if (!shape.isMethod(i)
+                    && !memberKinds[i].isPrimitive()
+                    && memberCaps[i] == Capability.MUT_SHARED) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private List<HirConstructor> lowerConstructors(
@@ -1190,7 +1251,8 @@ final class HirDeclLowerer {
                                     builder.lowering.paramOwnership(p.binding()),
                                     p.isVar(),
                                     p.span().line(),
-                                    nominalDesc));
+                                    nominalDesc,
+                                    p.capability()));
                 }
                 List<TypedExpr> exprs =
                         initC.body() instanceof TypedExpr.Block blk ? blk.statements() : List.of();

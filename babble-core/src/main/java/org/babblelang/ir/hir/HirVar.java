@@ -1,11 +1,13 @@
 package org.babblelang.ir.hir;
 
+import java.util.Objects;
 import org.babblelang.analysis.Resolution;
+import org.babblelang.analysis.model.Capability;
 import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.analysis.model.VariableKind;
 
 /**
- * AST-free frame variable identity in {@link HirModule} (BIP014-I1).
+ * AST-free frame variable identity in {@link HirModule} (BIP014-I1, BIP050-P2).
  *
  * <p>Replaces {@link Resolution.Variable} throughout the HIR, optimizer passes, and bytecode
  * emitter. Equality and hashing are keyed solely on {@link #id()}, so passes can clone or
@@ -22,7 +24,8 @@ public record HirVar(
         boolean mayBeUndefined,
         boolean definitelyDefined,
         boolean mutable,
-        boolean capturedByValue) {
+        boolean capturedByValue,
+        Capability capability) {
     /**
      * Name prefix of the temporaries {@code HirAeGraphPass} hoists for common subexpressions.
      * Babble identifiers cannot contain {@code $}, so no user variable carries it.
@@ -30,7 +33,35 @@ public record HirVar(
     public static final String CSE_TEMP_PREFIX = "$cse";
 
     public HirVar {
-        primitiveKind = primitiveKind != null ? primitiveKind : PrimitiveKind.NONE;
+        primitiveKind = Objects.requireNonNullElse(primitiveKind, PrimitiveKind.NONE);
+        capability = Objects.requireNonNullElse(capability, Capability.CONST_SHARED);
+    }
+
+    public HirVar(
+            int id,
+            String name,
+            VariableKind kind,
+            int ownerMethodId,
+            PrimitiveKind primitiveKind,
+            boolean cell,
+            boolean used,
+            boolean mayBeUndefined,
+            boolean definitelyDefined,
+            boolean mutable,
+            boolean capturedByValue) {
+        this(
+                id,
+                name,
+                kind,
+                ownerMethodId,
+                primitiveKind,
+                cell,
+                used,
+                mayBeUndefined,
+                definitelyDefined,
+                mutable,
+                capturedByValue,
+                Capability.CONST_SHARED);
     }
 
     public HirVar(
@@ -112,7 +143,8 @@ public record HirVar(
                 mayBeUndefined,
                 definitelyDefined,
                 mutable,
-                capturedByValue);
+                capturedByValue,
+                capability);
     }
 
     @Override
