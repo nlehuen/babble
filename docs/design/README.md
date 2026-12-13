@@ -180,6 +180,7 @@ Historical records kept for context (superseded specs, completed one-off refacto
 | **BIP039** | [MIR deorbitation](06-archived/bip039_mir-deorbitation.md)                                                                                   | 2026-11-26 | —                                  | Unified `HIR` and `MIR` into a single enriched structured `HIR` (`IrEffect`/`AliasClass`, `Narrow`, `Convert`/`Widen`, `HirLiveness`, `HirPredicateReorder`, full `HirLicm`/`HirDce`, `HirSccp`, dominator-scoped `HirAeGraph`, `HirSlotAllocator`, statement-position `valueNeeded`), unlocked `-O2` for WebAssembly 3.0, and retired all 29 legacy MIR files + `IrTier.MIR`. |
 | **BIP049** | [Stack traces, debug information, diagnostics & deterministic obfuscation](06-archived/bip049_debug-info-stack-traces-and-diagnostics.md)    | 2026-11-30 | —                                  | Superseded as a whole by [BIP062](04-implemented/bip062_diagnostics-stack-traces-and-debug-info.md), which unifies stack traces, `InlineSite`/SMAP, JVM LVT, and Wasm debug info with `BIP058` diagnostics and settles `BIP049-Q1`, `Q3`, `Q4`, `Q5`. Stretch deterministic `-obfuscate` / `-deobfuscate` (§7) is preserved in the [backlog](#backlog-awaiting-a-bip).         |
 | **BIP058** | [Rich compiler & runtime diagnostics, source spans, error codes & `babblebabble` parity](06-archived/bip058_diagnostics-and-source-spans.md) | 2026-12-05 | —                                  | Superseded as a whole by [BIP062](04-implemented/bip062_diagnostics-stack-traces-and-debug-info.md), which merges `BIP058`'s full diagnostics, source spans, error codes, `--explain`, `babblebabble` parity, and `.batest.md` `diagnostic` goldens into one unified specification alongside stack traces and JVM/Wasm debug info.                                             |
+| **BIP068** | [Multi-value unboxed `fastRecord` returns on WebAssembly](06-archived/bip068_wasm-multi-value-record-returns.md)                             | 2026-12-12 | —                                  | Prototyped and measured in PR #371 (`$r0` Wasm 3.0 multi-value return companions, cross-module metadata, and itable slots) and closed without merging: cut `raytracer` V8 nursery GC by `12.0%` (`-277 MB`), but wall-time impact was `-0.18%` on `raytracer` and neutral on `babblebabble`/`babble-zstd`, not justifying ~3,500 lines of HIR/optimizer/Wasm complexity.       |
 
 ## BIP relationship graph
 
@@ -257,6 +258,7 @@ flowchart BT
     BIP065["BIP065\nIdiomatic JVM bytecode"]
     BIP066["BIP066\nStatic bug & hygiene checks"]
     BIP067["BIP067\nEleven-engine batest matrix"]
+    BIP068["BIP068\nWasm multi-value record returns"]
 
     %% Supersedes
     BIP008 ==>|supersedes| BIP003
@@ -464,6 +466,9 @@ flowchart BT
     BIP066 --> BIP053
     BIP067 --> BIP035
     BIP067 --> BIP046
+    BIP068 --> BIP014
+    BIP068 --> BIP025
+    BIP068 --> BIP061
 
     %% Status color classes
     classDef implemented fill:#d4edda,stroke:#2e7d32,stroke-width:1.5px,color:#1b4332
@@ -476,7 +481,7 @@ flowchart BT
     class BIP026,BIP032,BIP035,BIP036,BIP046 partial
     class BIP018,BIP033 decided
     class BIP015,BIP050,BIP054 draft
-    class BIP001,BIP003,BIP007,BIP009,BIP010,BIP012,BIP014,BIP016,BIP027,BIP037,BIP039,BIP049,BIP058 archived
+    class BIP001,BIP003,BIP007,BIP009,BIP010,BIP012,BIP014,BIP016,BIP027,BIP037,BIP039,BIP049,BIP058,BIP068 archived
     class BIP044,BIP045 reference
 
     %% Clickable links
@@ -547,6 +552,7 @@ flowchart BT
     click BIP065 "04-implemented/bip065_idiomatic-jvm-codegen-and-synthetic-cleanup.md"
     click BIP066 "04-implemented/bip066_static-bug-and-hygiene-checks.md"
     click BIP067 "04-implemented/bip067_eleven-engine-batest-matrix.md"
+    click BIP068 "06-archived/bip068_wasm-multi-value-record-returns.md"
 ```
 
 ## Milestones done
