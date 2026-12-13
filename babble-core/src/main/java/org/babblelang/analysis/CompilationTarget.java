@@ -19,7 +19,12 @@ public enum CompilationTarget {
      */
     WASM_JS("wasm-js", List.of(".wasm-js.ba", ".wasm.ba", ".ba")),
     /** WebAssembly 3.0 (WasmGC) pure-compute module with zero host imports ({@code BIP025-D8}). */
-    WASM_BARE("wasm-bare", List.of(".wasm-bare.ba", ".wasm.ba", ".ba"));
+    WASM_BARE("wasm-bare", List.of(".wasm-bare.ba", ".wasm.ba", ".ba")),
+    /**
+     * Native Cosmopolitan C++17 / APE executable and C++17 source backend ({@code babblec -target
+     * native}, {@code BIP050-I1}).
+     */
+    NATIVE("native", List.of(".native.ba", ".ba"));
 
     private final String cliName;
     private final List<String> overlaySuffixes;
@@ -30,7 +35,8 @@ public enum CompilationTarget {
     }
 
     /**
-     * Canonical CLI and diagnostic target name ({@code jvm}, {@code wasm-js}, {@code wasm-bare}).
+     * Canonical CLI and diagnostic target name ({@code jvm}, {@code wasm-js}, {@code wasm-bare},
+     * {@code native}).
      */
     public String cliName() {
         return cliName;
@@ -52,6 +58,10 @@ public enum CompilationTarget {
         return this == WASM_BARE;
     }
 
+    public boolean isNative() {
+        return this == NATIVE;
+    }
+
     /**
      * Parses a CLI {@code -target} value.
      *
@@ -66,6 +76,7 @@ public enum CompilationTarget {
             case "jvm" -> JVM;
             case "wasm-js", "wasm_js" -> WASM_JS;
             case "wasm-bare", "wasm_bare" -> WASM_BARE;
+            case "native" -> NATIVE;
             case "wasm-wasi", "wasm_wasi" ->
                     throw new IllegalArgumentException(
                             "Target wasm-wasi is deferred until the WasmGC Component Model Canonical ABI stabilizes (BIP025-D8)");
@@ -73,7 +84,7 @@ public enum CompilationTarget {
                     throw new IllegalArgumentException(
                             "Unknown compilation target: "
                                     + raw
-                                    + " (expected jvm, wasm-js, or wasm-bare)");
+                                    + " (expected jvm, wasm-js, wasm-bare, or native)");
         };
     }
 }

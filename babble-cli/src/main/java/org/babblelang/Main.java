@@ -61,13 +61,16 @@ public final class Main {
               --deny-warnings        treat compiler warnings (W00xx) as fatal errors (alias: -Werror)
               --explain CODE         show detailed documentation and examples for a diagnostic code
               -help                  this text
-            Or: java -jar babble.jar -compile main.ba [-target jvm|wasm-js|wasm-bare] [-o app.jar|app.wasm] [-root dir] [-I dir]... [-path dirs] [--no-std-override] [-O0|-O1|-O2] [-dbg] [--no-embed-sources] [-wasm-opt] [--error-format=rich|plain|json] [--color=auto|always|never] [--max-errors=N] [--deny-warnings]
+            Or: java -jar babble.jar -compile main.ba [-target jvm|wasm-js|wasm-bare|native] [-o app.jar|app.wasm|app.com|cpp_dir] [-root dir] [-I dir]... [-path dirs] [--no-std-override] [-O0|-O1|-O2] [-dbg] [--no-embed-sources] [-wasm-opt] [--emit-cpp] [-arch fat|host] [-cpu baseline|x86-64-v3|native] [-gc rc|none] [-cxx compiler] [-zip dir] [--error-format=rich|plain|json] [--color=auto|always|never] [--max-errors=N] [--deny-warnings]
               Compiles a program, main.ba and the modules it imports, into a jar that runs on a plain JRE
-              (java -jar app.jar [arguments...]), or a WebAssembly 3.0 module (-target wasm-js writes app.wasm
-              and a Node.js/browser app.mjs loader; -target wasm-bare writes a standalone app.wasm).
+              (java -jar app.jar [arguments...]), a WebAssembly 3.0 module (-target wasm-js writes app.wasm
+              and a Node.js/browser app.mjs loader; -target wasm-bare writes a standalone app.wasm), or a
+              native Cosmopolitan APE / C++17 executable (-target native; pass --emit-cpp to dump the
+              generated restricted C++17 translation unit, babble_rt.hpp, and compile.sh for inspection).
               Modules are under -root, by default main.ba's directory; -dbg keeps full debug metadata
-              (JVM LocalVariableTable, SMAP, .debug sidecars; Wasm full name section & .wasm.map);
-              --no-embed-sources omits sourcesContent from .wasm.map; -wasm-opt runs Binaryen wasm-opt -O3.
+              (JVM LocalVariableTable, SMAP, .debug sidecars; Wasm full name section & .wasm.map; Native
+              #line directives, unstripped symbols & [inlined] frames); --no-embed-sources omits
+              sourcesContent from .wasm.map; -wasm-opt runs Binaryen wasm-opt -O3.
             Or: java -jar babble.jar -format [-w] [-l] [-check] [file.ba | directory]...
               Formats source files: see java -jar babble.jar -format -help.
             Or: java -jar babble.jar -axioms [-O0|-O1|-O2] <class-or-package>
@@ -349,6 +352,12 @@ public final class Main {
         boolean debug = false;
         boolean embedSourcesContent = true;
         boolean wasmOpt = false;
+        boolean emitCpp = false;
+        String nativeArch = "fat";
+        String nativeCpu = "baseline";
+        String nativeGc = "rc";
+        String nativeCxx = null;
+        Path nativeZipDir = null;
         CliDiagnostics defaults = CliDiagnostics.fromDefaults(console);
         DiagnosticFormat errorFormat = defaults.format();
         ColorMode colorMode =
@@ -422,6 +431,18 @@ public final class Main {
                 embedSourcesContent = false;
             } else if (option.equals("-wasm-opt") || option.equals("--wasm-opt")) {
                 wasmOpt = true;
+            } else if (option.equals("--emit-cpp") || option.equals("-emit-cpp")) {
+                emitCpp = true;
+            } else if ((option.equals("-arch") || option.equals("--arch")) && i + 1 < args.length) {
+                nativeArch = args[++i];
+            } else if ((option.equals("-cpu") || option.equals("--cpu")) && i + 1 < args.length) {
+                nativeCpu = args[++i];
+            } else if ((option.equals("-gc") || option.equals("--gc")) && i + 1 < args.length) {
+                nativeGc = args[++i];
+            } else if ((option.equals("-cxx") || option.equals("--cxx")) && i + 1 < args.length) {
+                nativeCxx = args[++i];
+            } else if ((option.equals("-zip") || option.equals("--zip")) && i + 1 < args.length) {
+                nativeZipDir = Path.of(args[++i]);
             } else if (option.equals("-O0")) {
                 optLevel = 0;
             } else if (option.equals("-O1")) {
@@ -447,10 +468,24 @@ public final class Main {
         if (root == null) {
             root = directory;
         }
+        if (output != null && target.isNative()) {
+            String outName = output.getFileName().toString();
+            if (outName.endsWith(".cpp") || outName.endsWith(".cc") || outName.endsWith(".cxx")) {
+                emitCpp = true;
+            }
+        }
         if (output == null) {
             String name = main.getFileName().toString();
             String stem = name.endsWith(".ba") ? name.substring(0, name.length() - 3) : name;
-            output = directory.resolve(stem + (target.isWasm() ? ".wasm" : ".jar"));
+            String suffix;
+            if (target.isWasm()) {
+                suffix = ".wasm";
+            } else if (target.isNative()) {
+                suffix = emitCpp ? "_cpp" : ".com";
+            } else {
+                suffix = ".jar";
+            }
+            output = directory.resolve(stem + suffix);
         }
         if (!Files.isRegularFile(main)) {
             err.println("Cannot read " + main + ": no such file");
@@ -487,6 +522,32 @@ public final class Main {
                                 allowStdOverride);
                 out.println(
                         "Wrote " + output + ": " + count + (count == 1 ? " module" : " modules"));
+            } else if (target.isNative()) {
+                org.babblelang.compiler.AotRequest.NativeOptions nativeOpts;
+                try {
+                    nativeOpts =
+                            new org.babblelang.compiler.AotRequest.NativeOptions(
+                                    nativeArch, nativeCpu, nativeGc, nativeCxx, nativeZipDir);
+                } catch (IllegalArgumentException e) {
+                    err.println("Error: " + e.getMessage());
+                    err.flush();
+                    return USAGE_ERROR;
+                }
+                int count =
+                        org.babblelang.compiler.Babblec.compileNative(
+                                main,
+                                root,
+                                output,
+                                emitCpp,
+                                context,
+                                optLevel,
+                                debug,
+                                embedSourcesContent,
+                                searchPath,
+                                allowStdOverride,
+                                nativeOpts);
+                out.println(
+                        "Wrote " + output + ": " + count + (count == 1 ? " module" : " modules"));
             } else {
                 org.babblelang.runtime.jvm.ProgramIndex index =
                         org.babblelang.compiler.Babblec.compile(
@@ -511,8 +572,10 @@ public final class Main {
             // Its diagnostics are already written.
         } catch (ScriptException e) {
             diagnostics.printScriptException(e, lookup, err, false);
+        } catch (IllegalArgumentException e) {
+            err.println("Error: " + e.getMessage());
         } catch (IOException e) {
-            if (wasmOpt) {
+            if (wasmOpt || target.isNative()) {
                 err.println("Error: " + e.getMessage());
             } else {
                 throw e;

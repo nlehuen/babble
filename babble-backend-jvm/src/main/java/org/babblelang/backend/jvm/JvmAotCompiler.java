@@ -96,7 +96,7 @@ public final class JvmAotCompiler {
         return switch (request.mode()) {
             case STANDALONE_JAR -> AotResult.forJvmJar(compileJar(request));
             case CLASS_DIRECTORY -> compileDirectory(request);
-            case WASM_MODULE ->
+            case WASM_MODULE, NATIVE_EXECUTABLE, CPP_SOURCE ->
                     throw new IllegalArgumentException(
                             "JvmAotCompiler does not support mode " + request.mode());
         };

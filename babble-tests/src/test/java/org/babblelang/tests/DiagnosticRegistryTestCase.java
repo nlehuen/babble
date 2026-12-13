@@ -86,6 +86,7 @@ public class DiagnosticRegistryTestCase {
                         repoRoot.resolve("babble-core/src/main/java"),
                         repoRoot.resolve("babble-backend-jvm/src/main/java"),
                         repoRoot.resolve("babble-backend-wasm/src/main/java"),
+                        repoRoot.resolve("babble-backend-native/src/main/java"),
                         repoRoot.resolve("babble-cli/src/main/java"));
         Set<String> scanned = new java.util.HashSet<>();
         for (Path root : roots) {

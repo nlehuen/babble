@@ -25,9 +25,13 @@ public final class CliIrDumper {
                         : spec;
         String baseLower = baseSpec.toLowerCase(Locale.ROOT);
         if (baseLower.equals("mir") || baseLower.startsWith("mir:")) {
-            throw new IllegalArgumentException("Unknown IR tier: mir (expected hir, wat, or jvm)");
+            throw new IllegalArgumentException(
+                    "Unknown IR tier: mir (expected hir, wat, jvm, or cpp)");
         }
         boolean hirOnly = baseLower.startsWith("hir");
+        boolean watOnly = baseLower.startsWith("wat");
+        boolean jvmOnly = baseLower.startsWith("jvm");
+        boolean cppOnly = baseLower.startsWith("cpp");
         boolean beforeOnly = baseLower.endsWith(":before");
         String afterPrefix =
                 baseLower.contains(":after:")
@@ -39,6 +43,15 @@ public final class CliIrDumper {
                 if (hirOnly && tier != IrTier.HIR) {
                     return false;
                 }
+                if (watOnly && tier != IrTier.WAT) {
+                    return false;
+                }
+                if (jvmOnly && tier != IrTier.JVM) {
+                    return false;
+                }
+                if (cppOnly && tier != IrTier.CPP) {
+                    return false;
+                }
                 if (afterPrefix != null) {
                     return afterPrefix.equals(stage);
                 }
@@ -46,6 +59,9 @@ public final class CliIrDumper {
                     return IrSnapshot.STAGE_BEFORE.equals(stage);
                 }
                 if (IrSnapshot.STAGE_BEFORE.equals(stage)) {
+                    return true;
+                }
+                if (tier != IrTier.HIR && IrSnapshot.STAGE_FINAL.equals(stage)) {
                     return true;
                 }
                 return IrSnapshot.STAGE_FINAL.equals(stage) && optLevel > 0;
@@ -75,7 +91,10 @@ public final class CliIrDumper {
                 || "true".equals(lower)
                 || "all".equals(lower)
                 || "canonical".equals(lower)
-                || lower.startsWith("hir")) {
+                || lower.startsWith("hir")
+                || lower.startsWith("wat")
+                || lower.startsWith("jvm")
+                || lower.startsWith("cpp")) {
             System.err.println("=== " + phase + ": " + internalName + " ===");
             System.err.println(text);
             return;

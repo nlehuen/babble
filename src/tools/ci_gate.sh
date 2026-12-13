@@ -1113,7 +1113,7 @@ fi
 
 SUREFIRE_PLUGIN="org.apache.maven.plugins:maven-surefire-plugin"
 JACOCO_PLUGIN="org.jacoco:jacoco-maven-plugin"
-SINGLE_MODE_MODULES="babble-runtime,babble-core,babble-backend-jvm,babble-backend-wasm,babble-crib"
+SINGLE_MODE_MODULES="babble-runtime,babble-core,babble-backend-jvm,babble-backend-wasm,babble-backend-native,babble-crib"
 FAST_SINGLE_MODE_MODULES="${SINGLE_MODE_MODULES},babble-maven-plugin"
 MULTI_MODE_MODULES="babble-cli,babble-tests"
 UNIT_INTERP_PL=()

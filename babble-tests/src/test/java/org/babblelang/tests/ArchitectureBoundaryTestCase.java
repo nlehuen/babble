@@ -269,6 +269,8 @@ public class ArchitectureBoundaryTestCase {
         classes.addAll(compiledClassesUnder("org/babblelang/backend/jvm"));
         classes.addAll(compiledClassesUnder("org/babblelang/backend/wasm"));
         classes.addAll(compiledClassesUnder("org/babblelang/runtime/wasm"));
+        classes.addAll(compiledClassesUnder("org/babblelang/backend/nativecpp"));
+        classes.addAll(compiledClassesUnder("org/babblelang/runtime/nativecpp"));
         Assertions.assertFalse(classes.isEmpty());
 
         List<String> violations = new ArrayList<>();
@@ -293,6 +295,8 @@ public class ArchitectureBoundaryTestCase {
         classes.addAll(compiledClassesUnder("org/babblelang/backend/jvm"));
         classes.addAll(compiledClassesUnder("org/babblelang/backend/wasm"));
         classes.addAll(compiledClassesUnder("org/babblelang/runtime/wasm"));
+        classes.addAll(compiledClassesUnder("org/babblelang/backend/nativecpp"));
+        classes.addAll(compiledClassesUnder("org/babblelang/runtime/nativecpp"));
         for (CompiledClass cc : compiledClassesUnder("org/babblelang/analysis")) {
             if (cc.internalName().startsWith("org/babblelang/analysis/typed/")
                     || cc.internalName().startsWith("org/babblelang/analysis/model/")
@@ -376,6 +380,8 @@ public class ArchitectureBoundaryTestCase {
         classes.addAll(compiledClassesUnder("org/babblelang/backend/jvm"));
         classes.addAll(compiledClassesUnder("org/babblelang/backend/wasm"));
         classes.addAll(compiledClassesUnder("org/babblelang/runtime/wasm"));
+        classes.addAll(compiledClassesUnder("org/babblelang/backend/nativecpp"));
+        classes.addAll(compiledClassesUnder("org/babblelang/runtime/nativecpp"));
         Assertions.assertFalse(classes.isEmpty());
 
         List<String> violations = new ArrayList<>();
@@ -523,10 +529,12 @@ public class ArchitectureBoundaryTestCase {
     }
 
     @Test
-    public void wasmBackendFreeOfAsm() throws Exception {
+    public void wasmAndNativeBackendsFreeOfAsm() throws Exception {
         List<CompiledClass> classes = new ArrayList<>();
         classes.addAll(compiledClassesUnder("org/babblelang/backend/wasm"));
         classes.addAll(compiledClassesUnder("org/babblelang/runtime/wasm"));
+        classes.addAll(compiledClassesUnder("org/babblelang/backend/nativecpp"));
+        classes.addAll(compiledClassesUnder("org/babblelang/runtime/nativecpp"));
         Assertions.assertFalse(classes.isEmpty());
         List<String> violations = new ArrayList<>();
         for (CompiledClass cc : classes) {
@@ -574,6 +582,8 @@ public class ArchitectureBoundaryTestCase {
                     if (ref.startsWith("org/babblelang/backend/jvm/")
                             || ref.startsWith("org/babblelang/backend/wasm/")
                             || ref.startsWith("org/babblelang/runtime/wasm/")
+                            || ref.startsWith("org/babblelang/backend/nativecpp/")
+                            || ref.startsWith("org/babblelang/runtime/nativecpp/")
                             || ref.startsWith("org/babblelang/babblebabble/")) {
                         violations.add(cc.internalName() + " -> " + ref);
                     }

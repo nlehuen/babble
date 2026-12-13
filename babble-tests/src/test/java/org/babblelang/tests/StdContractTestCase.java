@@ -109,6 +109,9 @@ public class StdContractTestCase {
         Assertions.assertEquals(
                 List.of(".wasm-bare.ba", ".wasm.ba", ".ba"),
                 CompilationTarget.WASM_BARE.overlaySuffixes());
+        Assertions.assertEquals("native", CompilationTarget.NATIVE.cliName());
+        Assertions.assertEquals(
+                List.of(".native.ba", ".ba"), CompilationTarget.NATIVE.overlaySuffixes());
     }
 
     @Test
