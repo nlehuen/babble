@@ -165,8 +165,7 @@ final class InterpreterFrames {
         while (ScopeAnalysis.parent(cur) instanceof BabbleParser.OverloadExpressionContext ov) {
             cur = ov;
         }
-        if (ScopeAnalysis.parent(cur) instanceof BabbleParser.DefExpressionContext def
-                && def.getParent() instanceof BabbleParser.BlockContext blk) {
+        if (ScopeAnalysis.parent(cur).getParent() instanceof BabbleParser.BlockContext blk) {
             ParserRuleContext owner = blk.getParent();
             if (owner instanceof BabbleParser.InterfaceExpressionContext iface) {
                 return Objects.requireNonNullElse(ScopeAnalysis.definedName(iface), "interface");
