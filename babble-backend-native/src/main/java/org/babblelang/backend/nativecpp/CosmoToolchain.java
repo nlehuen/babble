@@ -152,6 +152,7 @@ public final class CosmoToolchain {
         }
         cmd.add("-fno-strict-aliasing");
         cmd.add("-fwrapv");
+        cmd.add("-ffp-contract=off");
         if (!hasSanitizer) {
             cmd.add("-fno-rtti");
         }
@@ -235,7 +236,7 @@ public final class CosmoToolchain {
           COMPILER="clang++"
           OUT="${1:-$DIR/program}"
         fi
-        exec "$COMPILER" -std=c++17 %s%s -fwrapv -fno-rtti%s \\
+        exec "$COMPILER" -std=c++17 %s%s -fwrapv -ffp-contract=off -fno-rtti%s \\
           -Wno-unused-variable -Wno-unused-function -Wno-unused-but-set-variable \\
           -I "$DIR" "$DIR/program.cpp" -o "$OUT"
         """

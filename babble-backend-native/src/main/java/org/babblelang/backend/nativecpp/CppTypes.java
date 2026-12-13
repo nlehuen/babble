@@ -1,28 +1,79 @@
 package org.babblelang.backend.nativecpp;
 
+import java.net.URLDecoder;
+import java.nio.charset.StandardCharsets;
+import org.babblelang.analysis.model.Capability;
 import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.ir.hir.ExprMeta;
+import org.babblelang.ir.hir.HirArrayElementType;
 import org.babblelang.ir.hir.HirFunction;
 import org.babblelang.ir.hir.HirParam;
 import org.babblelang.ir.hir.HirVar;
 
 /**
- * Restricted C++17 static type representation for {@code BIP050-I1}.
+ * Restricted C++17 static type representation for {@code BIP050-I1} and {@code BIP050-I2}.
  *
- * <p>Covers all 8 unboxed scalar primitives, {@code babble::Opt<T>} for nullable scalars, {@code
- * babble::RcStr} for {@code string}/{@code string?}, {@code babble::RcExc} for {@code
- * exception}/{@code exception?}, and {@code babble::Unit} for void/null-only expressions. Reports
- * {@link CppType.Unsupported} cleanly when encountering {@code BIP050-P2+} heap/collection/dynamic
- * constructs so callers surface an actionable diagnostic.
+ * <p>Covers all 8 unboxed scalar primitives, {@code babble::Opt<T>} for nullable scalars, {@code <=
+ * 32} B unboxed POD {@code record} structs ({@code BIP050-D5}), {@code babble::RcStr}, {@code
+ * babble::RcExc}, uniform 8-byte intrusive 2x3 capability smart pointers ({@code unique_ptr},
+ * cycle-free {@code shared_ptr<const T>}, {@code mut_shared_ptr<T>}, raw pointer borrows, and
+ * {@code loan_ptr<T>}, {@code BIP050-D2}), typed primitive/POD/reference arrays, core collections,
+ * tuples, ranges, closures, and polymorphic {@code babble::BabbleAny}.
  */
 public final class CppTypes {
     private CppTypes() {}
+
+    public enum BorrowFlavor {
+        NONE,
+        RAW_PTR,
+        LOAN
+    }
+
+    /** Callback lookup supplied by {@link CppObjectModel} during closed-world linking. */
+    public interface TypeResolver {
+        TypeResolver NONE =
+                new TypeResolver() {
+                    @Override
+                    public CppType resolveByTypeId(
+                            String typeId, Capability cap, BorrowFlavor borrow, boolean nullable) {
+                        return null;
+                    }
+
+                    @Override
+                    public CppType resolveByJvmDescriptor(
+                            String jvmDesc, Capability cap, BorrowFlavor borrow, boolean nullable) {
+                        return null;
+                    }
+                };
+
+        CppType resolveByTypeId(
+                String typeId, Capability cap, BorrowFlavor borrow, boolean nullable);
+
+        CppType resolveByJvmDescriptor(
+                String jvmDesc, Capability cap, BorrowFlavor borrow, boolean nullable);
+
+        default CppType resolveClassInCurrentModule(
+                int classId, Capability cap, BorrowFlavor borrow, boolean nullable) {
+            return null;
+        }
+
+        default CppType resolveDynamicCtorCall(
+                org.babblelang.ir.hir.HirExpr.DynamicCall dc,
+                Capability cap,
+                BorrowFlavor borrow,
+                boolean nullable) {
+            return null;
+        }
+    }
 
     public sealed interface CppType
             permits CppType.Scalar,
                     CppType.OptScalar,
                     CppType.Str,
                     CppType.Exc,
+                    CppType.PodRecord,
+                    CppType.HeapRef,
+                    CppType.AnyRef,
                     CppType.UnitType,
                     CppType.Unsupported {
         String cppName();
@@ -107,6 +158,252 @@ public final class CppTypes {
             }
         }
 
+        /**
+         * Unboxed {@code <= 32} B pure-scalar Babble {@code record} passed in CPU/SIMD registers
+         * and stored inline on the stack and in {@code BabblePrimArray<PodStruct>} ({@code
+         * BIP050-D5}).
+         */
+        record PodRecord(
+                int runtimeTypeId, String babbleTypeId, String podStructName, String boxStructName)
+                implements CppType {
+            @Override
+            public String cppName() {
+                return podStructName;
+            }
+
+            @Override
+            public boolean isTriviallyDestructible() {
+                return true;
+            }
+
+            @Override
+            public String defaultInitExpr() {
+                return podStructName + "{}";
+            }
+        }
+
+        /**
+         * Concrete heap object managed by Babble's 2x3 capability smart-pointer matrix ({@code
+         * BIP050-D2}): user {@code class}/heap {@code record}/{@code object}/{@code enum}, typed
+         * {@code BabblePrimArray<T>} / {@code BabbleRefArray}, or core collection/tuple/range.
+         */
+        record HeapRef(
+                int runtimeTypeId,
+                String babbleTypeId,
+                String structName,
+                Capability cap,
+                BorrowFlavor borrow,
+                boolean nullable,
+                boolean acyclic,
+                boolean copyableValue,
+                PrimitiveKind arrayElemKind,
+                PodRecord podArrayElem)
+                implements CppType {
+            public HeapRef {
+                cap = cap != null ? cap : Capability.CONST_SHARED;
+                borrow = borrow != null ? borrow : BorrowFlavor.NONE;
+                arrayElemKind = arrayElemKind != null ? arrayElemKind : PrimitiveKind.NONE;
+            }
+
+            public static HeapRef userType(
+                    int runtimeTypeId,
+                    String babbleTypeId,
+                    String structName,
+                    Capability cap,
+                    BorrowFlavor borrow,
+                    boolean nullable,
+                    boolean acyclic,
+                    boolean copyableValue) {
+                return new HeapRef(
+                        runtimeTypeId,
+                        babbleTypeId,
+                        structName,
+                        cap,
+                        borrow,
+                        nullable,
+                        acyclic,
+                        copyableValue,
+                        PrimitiveKind.NONE,
+                        null);
+            }
+
+            public static HeapRef primArray(
+                    PrimitiveKind elemKind, Capability cap, BorrowFlavor borrow, boolean nullable) {
+                return new HeapRef(
+                        primArrayTypeId(elemKind),
+                        null,
+                        primArrayStructName(elemKind),
+                        cap,
+                        borrow,
+                        nullable,
+                        true,
+                        false,
+                        elemKind,
+                        null);
+            }
+
+            public static HeapRef podArray(
+                    PodRecord pod, Capability cap, BorrowFlavor borrow, boolean nullable) {
+                return new HeapRef(
+                        33, // TypeIds::kArrPod (trivially destructible inline POD buffer)
+                        null,
+                        "babble::BabblePrimArray<" + pod.podStructName() + ">",
+                        cap,
+                        borrow,
+                        nullable,
+                        true,
+                        false,
+                        PrimitiveKind.NONE,
+                        pod);
+            }
+
+            public static HeapRef refArray(Capability cap, BorrowFlavor borrow, boolean nullable) {
+                return new HeapRef(
+                        19,
+                        null,
+                        "babble::BabbleRefArray",
+                        cap,
+                        borrow,
+                        nullable,
+                        false,
+                        false,
+                        PrimitiveKind.NONE,
+                        null);
+            }
+
+            public static HeapRef coreObj(
+                    int runtimeTypeId,
+                    String structName,
+                    Capability cap,
+                    BorrowFlavor borrow,
+                    boolean nullable,
+                    boolean acyclic,
+                    boolean copyableValue) {
+                return new HeapRef(
+                        runtimeTypeId,
+                        null,
+                        structName,
+                        cap,
+                        borrow,
+                        nullable,
+                        acyclic,
+                        copyableValue,
+                        PrimitiveKind.NONE,
+                        null);
+            }
+
+            public HeapRef withCapAndBorrow(Capability newCap, BorrowFlavor newBorrow) {
+                if (copyableValue && newBorrow == BorrowFlavor.NONE) {
+                    newCap = Capability.CONST_SHARED;
+                }
+                return new HeapRef(
+                        runtimeTypeId,
+                        babbleTypeId,
+                        structName,
+                        newCap,
+                        newBorrow,
+                        nullable,
+                        acyclic,
+                        copyableValue,
+                        arrayElemKind,
+                        podArrayElem);
+            }
+
+            public HeapRef asNullable(boolean n) {
+                return nullable == n
+                        ? this
+                        : new HeapRef(
+                                runtimeTypeId,
+                                babbleTypeId,
+                                structName,
+                                cap,
+                                borrow,
+                                n,
+                                acyclic,
+                                copyableValue,
+                                arrayElemKind,
+                                podArrayElem);
+            }
+
+            public boolean isRawPointer() {
+                return borrow == BorrowFlavor.RAW_PTR;
+            }
+
+            public boolean isLoanPtr() {
+                return borrow == BorrowFlavor.LOAN;
+            }
+
+            public boolean isUniquePtr() {
+                return borrow == BorrowFlavor.NONE && !copyableValue && cap.isUnique();
+            }
+
+            public boolean isConstSharedPtr() {
+                return borrow == BorrowFlavor.NONE
+                        && (copyableValue
+                                || cap == Capability.CONST_SHARED
+                                || cap == Capability.CONST_BORROWED);
+            }
+
+            public boolean isMutSharedPtr() {
+                return borrow == BorrowFlavor.NONE
+                        && !copyableValue
+                        && (cap == Capability.MUT_SHARED || cap == Capability.MUT_BORROWED);
+            }
+
+            @Override
+            public String cppName() {
+                if (borrow == BorrowFlavor.RAW_PTR) {
+                    return cap.isConst() ? ("const " + structName + "*") : (structName + "*");
+                }
+                if (borrow == BorrowFlavor.LOAN) {
+                    return cap.isConst()
+                            ? ("babble::loan_ptr<const " + structName + ">")
+                            : ("babble::loan_ptr<" + structName + ">");
+                }
+                if (copyableValue) {
+                    return "babble::shared_ptr<const " + structName + ">";
+                }
+                return switch (cap) {
+                    case MUT_UNIQUE -> "babble::unique_ptr<" + structName + ">";
+                    case CONST_UNIQUE -> "babble::unique_ptr<const " + structName + ">";
+                    case CONST_SHARED, CONST_BORROWED ->
+                            "babble::shared_ptr<const " + structName + ">";
+                    case MUT_SHARED, MUT_BORROWED -> "babble::mut_shared_ptr<" + structName + ">";
+                };
+            }
+
+            @Override
+            public boolean isTriviallyDestructible() {
+                return borrow == BorrowFlavor.RAW_PTR;
+            }
+
+            @Override
+            public String defaultInitExpr() {
+                if (borrow == BorrowFlavor.RAW_PTR) {
+                    return "nullptr";
+                }
+                return cppName() + "()";
+            }
+        }
+
+        /** Polymorphic 8-byte erased reference ({@code any}, {@code interface}, general union). */
+        record AnyRef(boolean nullable) implements CppType {
+            @Override
+            public String cppName() {
+                return "babble::BabbleAny";
+            }
+
+            @Override
+            public boolean isTriviallyDestructible() {
+                return false;
+            }
+
+            @Override
+            public String defaultInitExpr() {
+                return "babble::BabbleAny()";
+            }
+        }
+
         record UnitType() implements CppType {
             @Override
             public String cppName() {
@@ -146,6 +443,36 @@ public final class CppTypes {
     public static final CppType STR = new CppType.Str(false);
     public static final CppType STR_NULLABLE = new CppType.Str(true);
     public static final CppType EXC = new CppType.Exc(false);
+    public static final CppType ANY = new CppType.AnyRef(true);
+    public static final CppType ANY_NON_NULL = new CppType.AnyRef(false);
+
+    public static int primArrayTypeId(PrimitiveKind kind) {
+        return switch (kind) {
+            case BYTE -> 11;
+            case SHORT -> 12;
+            case INT -> 13;
+            case LONG -> 14;
+            case FLOAT -> 15;
+            case DOUBLE -> 16;
+            case BOOL -> 17;
+            case CHAR -> 18;
+            case NONE -> 19;
+        };
+    }
+
+    public static String primArrayStructName(PrimitiveKind kind) {
+        return switch (kind) {
+            case BYTE -> "babble::BabbleByteArray";
+            case SHORT -> "babble::BabbleShortArray";
+            case INT -> "babble::BabbleIntArray";
+            case LONG -> "babble::BabbleLongArray";
+            case FLOAT -> "babble::BabbleFloatArray";
+            case DOUBLE -> "babble::BabbleDoubleArray";
+            case BOOL -> "babble::BabbleBoolArray";
+            case CHAR -> "babble::BabbleCharArray";
+            case NONE -> "babble::BabbleRefArray";
+        };
+    }
 
     public static String primitiveCppName(PrimitiveKind kind) {
         return switch (kind) {
@@ -161,7 +488,176 @@ public final class CppTypes {
         };
     }
 
+    public static int scalarByteSize(PrimitiveKind kind) {
+        return switch (kind) {
+            case BYTE, BOOL -> 1;
+            case SHORT, CHAR -> 2;
+            case INT, FLOAT -> 4;
+            case LONG, DOUBLE -> 8;
+            case NONE -> 0;
+        };
+    }
+
+    public static CppType arrayTypeForElement(
+            HirArrayElementType elemType,
+            TypeResolver resolver,
+            Capability cap,
+            BorrowFlavor borrow,
+            boolean nullable) {
+        if (elemType instanceof HirArrayElementType.Primitive p && p.kind().isPrimitive()) {
+            return CppType.HeapRef.primArray(p.kind(), cap, borrow, nullable);
+        }
+        if (elemType instanceof HirArrayElementType.BabbleType bt && !bt.isInterface()) {
+            CppType resolved =
+                    resolver.resolveByTypeId(
+                            bt.typeId(), Capability.CONST_SHARED, BorrowFlavor.NONE, false);
+            if (resolved instanceof CppType.PodRecord pod) {
+                return CppType.HeapRef.podArray(pod, cap, borrow, nullable);
+            }
+        }
+        return CppType.HeapRef.refArray(cap, borrow, nullable);
+    }
+
     public static CppType fromMeta(ExprMeta meta) {
+        return fromMeta(meta, TypeResolver.NONE);
+    }
+
+    public static CppType fromExpr(org.babblelang.ir.hir.HirExpr expr, TypeResolver resolver) {
+        if (expr == null) {
+            return UNIT;
+        }
+        return switch (expr) {
+            case org.babblelang.ir.hir.HirExpr.FunctionRef ignored -> ANY_NON_NULL;
+            case org.babblelang.ir.hir.HirExpr.MakeOverloadSet ignored -> ANY_NON_NULL;
+            case org.babblelang.ir.hir.HirExpr.ClassExpr ce ->
+                    (ce.meta() != null
+                                    && ce.meta().checkedType() != null
+                                    && ce.meta().checkedType().startsWith("babble|"))
+                            ? fromMeta(ce.meta(), resolver)
+                            : ANY_NON_NULL;
+            case org.babblelang.ir.hir.HirExpr.InterfaceExpr ignored -> ANY_NON_NULL;
+            case org.babblelang.ir.hir.HirExpr.CoreCollectionRef ignored -> ANY_NON_NULL;
+            case org.babblelang.ir.hir.HirExpr.ArrayCreate ac ->
+                    arrayTypeForElement(
+                            ac.elementType(),
+                            resolver,
+                            ac.meta() != null && ac.meta().frozen()
+                                    ? Capability.CONST_UNIQUE
+                                    : Capability.MUT_UNIQUE,
+                            BorrowFlavor.NONE,
+                            false);
+            case org.babblelang.ir.hir.HirExpr.DirectNew dn -> {
+                Capability cap =
+                        dn.plainRecord() || (dn.meta() != null && dn.meta().frozen())
+                                ? Capability.CONST_SHARED
+                                : Capability.MUT_UNIQUE;
+                if (dn.classTypeId() != null && !dn.classTypeId().isEmpty()) {
+                    CppType user =
+                            resolver.resolveByTypeId(
+                                    dn.classTypeId(), cap, BorrowFlavor.NONE, false);
+                    if (user != null) yield user;
+                }
+                if (dn.classId() >= 0) {
+                    CppType local =
+                            resolver.resolveClassInCurrentModule(
+                                    dn.classId(), cap, BorrowFlavor.NONE, false);
+                    if (local != null) yield local;
+                }
+                if (dn.classJvmName() != null && !dn.classJvmName().isEmpty()) {
+                    String jvmDesc =
+                            dn.classJvmName().startsWith("L")
+                                    ? dn.classJvmName()
+                                    : "L" + dn.classJvmName() + ";";
+                    CppType user =
+                            resolver.resolveByJvmDescriptor(jvmDesc, cap, BorrowFlavor.NONE, false);
+                    if (user != null) yield user;
+                }
+                yield fromMeta(dn.meta(), resolver);
+            }
+            case org.babblelang.ir.hir.HirExpr.RecordReuse rr -> {
+                Capability cap = Capability.CONST_SHARED;
+                if (rr.classTypeId() != null && !rr.classTypeId().isEmpty()) {
+                    CppType user =
+                            resolver.resolveByTypeId(
+                                    rr.classTypeId(), cap, BorrowFlavor.NONE, false);
+                    if (user != null) yield user;
+                }
+                if (rr.classId() >= 0) {
+                    CppType local =
+                            resolver.resolveClassInCurrentModule(
+                                    rr.classId(), cap, BorrowFlavor.NONE, false);
+                    if (local != null) yield local;
+                }
+                yield fromMeta(rr.meta(), resolver);
+            }
+            case org.babblelang.ir.hir.HirExpr.DynamicCall dc -> {
+                Capability cap =
+                        dc.meta() != null && dc.meta().frozen()
+                                ? Capability.CONST_UNIQUE
+                                : Capability.MUT_UNIQUE;
+                CppType ctor = resolver.resolveDynamicCtorCall(dc, cap, BorrowFlavor.NONE, false);
+                if (ctor != null) yield ctor;
+                yield fromMeta(dc.meta(), resolver);
+            }
+            case org.babblelang.ir.hir.HirExpr.Is ignored -> new CppType.Scalar(PrimitiveKind.BOOL);
+            case org.babblelang.ir.hir.HirExpr.Throw ignored -> UNIT;
+            case org.babblelang.ir.hir.HirExpr.Return ignored -> UNIT;
+            case org.babblelang.ir.hir.HirExpr.Break ignored -> UNIT;
+            case org.babblelang.ir.hir.HirExpr.Continue ignored -> UNIT;
+            case org.babblelang.ir.hir.HirExpr.Move m -> fromExpr(m.operand(), resolver);
+            case org.babblelang.ir.hir.HirExpr.TypeApply t -> fromExpr(t.inner(), resolver);
+            case org.babblelang.ir.hir.HirExpr.Literally l -> fromExpr(l.body(), resolver);
+            case org.babblelang.ir.hir.HirExpr.Freeze f -> {
+                CppType inner = fromExpr(f.operand(), resolver);
+                if (inner instanceof CppType.HeapRef hr) {
+                    yield hr.withCapAndBorrow(
+                            hr.cap().isUnique() ? Capability.CONST_UNIQUE : Capability.CONST_SHARED,
+                            hr.borrow());
+                }
+                yield inner;
+            }
+            case org.babblelang.ir.hir.HirExpr.Narrow n -> {
+                org.babblelang.ir.hir.HirExpr inner = n.operand();
+                while (inner instanceof org.babblelang.ir.hir.HirExpr.Narrow nn) {
+                    inner = nn.operand();
+                }
+                if (inner instanceof org.babblelang.ir.hir.HirExpr.FunctionRef
+                        || inner instanceof org.babblelang.ir.hir.HirExpr.MakeOverloadSet
+                        || inner instanceof org.babblelang.ir.hir.HirExpr.ClassExpr
+                        || inner instanceof org.babblelang.ir.hir.HirExpr.InterfaceExpr) {
+                    yield ANY_NON_NULL;
+                }
+                yield fromMeta(n.meta(), resolver);
+            }
+            case org.babblelang.ir.hir.HirExpr.Convert cv -> {
+                if (cv.targetKind() != PrimitiveKind.NONE) {
+                    yield new CppType.Scalar(cv.targetKind());
+                }
+                if (!cv.isChecked()) {
+                    yield fromExpr(cv.operand(), resolver);
+                }
+                yield fromMeta(cv.meta(), resolver);
+            }
+            case org.babblelang.ir.hir.HirExpr.Block b ->
+                    b.statements().isEmpty()
+                            ? UNIT
+                            : fromExpr(b.statements().get(b.statements().size() - 1), resolver);
+            case org.babblelang.ir.hir.HirExpr.If i -> {
+                if (i.elseBranch() == null) {
+                    yield makeNullable(fromExpr(i.thenBranch(), resolver), resolver);
+                }
+                CppType tT = fromExpr(i.thenBranch(), resolver);
+                CppType eT = fromExpr(i.elseBranch(), resolver);
+                if (tT instanceof CppType.UnitType) yield makeNullable(eT, resolver);
+                if (eT instanceof CppType.UnitType) yield makeNullable(tT, resolver);
+                if (tT.equals(eT)) yield tT;
+                yield fromMeta(i.meta(), resolver);
+            }
+            default -> fromMeta(expr.meta(), resolver);
+        };
+    }
+
+    public static CppType fromMeta(ExprMeta meta, TypeResolver resolver) {
         if (meta == null) {
             return UNIT;
         }
@@ -171,141 +667,316 @@ public final class CppTypes {
         if (meta.stringType()) {
             return meta.nonNull() ? STR : STR_NULLABLE;
         }
-        return fromDescriptorAndChecked(meta.checkedType(), null, !meta.nonNull());
+        Capability cap =
+                meta.unique()
+                        ? (meta.frozen() ? Capability.CONST_UNIQUE : Capability.MUT_UNIQUE)
+                        : (meta.frozen() ? Capability.CONST_SHARED : Capability.MUT_SHARED);
+        if (meta.checkedType() != null && !meta.checkedType().isEmpty()) {
+            return fromDescriptorAndChecked(
+                    meta.checkedType(), null, !meta.nonNull(), resolver, cap, BorrowFlavor.NONE);
+        }
+        return ANY;
     }
 
-    public static CppType fromParam(HirParam param) {
+    public static CppType fromParam(HirParam param, TypeResolver resolver) {
+        return fromParam(param, resolver, true);
+    }
+
+    public static CppType fromParam(HirParam param, TypeResolver resolver, boolean allowNull) {
         if (param.kind() != PrimitiveKind.NONE) {
             return new CppType.Scalar(param.kind());
         }
-        return fromDescriptorAndChecked(param.checkedType(), param.nominalDescriptor(), true);
+        Capability cap = param.capability();
+        BorrowFlavor borrow = cap.isBorrowed() ? BorrowFlavor.RAW_PTR : BorrowFlavor.NONE;
+        CppType resolved =
+                fromDescriptorAndChecked(
+                        param.checkedType(),
+                        param.nominalDescriptor(),
+                        allowNull,
+                        resolver,
+                        cap,
+                        borrow);
+        if (resolved instanceof CppType.UnitType) {
+            return ANY;
+        }
+        return resolved;
     }
 
-    public static CppType fromFunctionReturn(HirFunction fn) {
+    public static boolean exprGuaranteesNonNull(org.babblelang.ir.hir.HirExpr e) {
+        if (e == null) {
+            return false;
+        }
+        if (e.meta() != null && e.meta().nonNull()) {
+            return true;
+        }
+        return switch (e) {
+            case org.babblelang.ir.hir.HirExpr.Block b ->
+                    !b.statements().isEmpty()
+                            && exprGuaranteesNonNull(b.statements().get(b.statements().size() - 1));
+            case org.babblelang.ir.hir.HirExpr.If i ->
+                    i.elseBranch() != null
+                            && exprGuaranteesNonNull(i.thenBranch())
+                            && exprGuaranteesNonNull(i.elseBranch());
+            case org.babblelang.ir.hir.HirExpr.Return ignored -> true;
+            case org.babblelang.ir.hir.HirExpr.Throw ignored -> true;
+            default -> false;
+        };
+    }
+
+    private static boolean containsNullableReturn(org.babblelang.ir.hir.HirExpr e) {
+        if (e == null) return false;
+        return switch (e) {
+            case org.babblelang.ir.hir.HirExpr.Return r ->
+                    r.value() == null || !exprGuaranteesNonNull(r.value());
+            case org.babblelang.ir.hir.HirExpr.Block b ->
+                    b.statements().stream().anyMatch(CppTypes::containsNullableReturn);
+            case org.babblelang.ir.hir.HirExpr.If i ->
+                    containsNullableReturn(i.cond())
+                            || containsNullableReturn(i.thenBranch())
+                            || containsNullableReturn(i.elseBranch());
+            case org.babblelang.ir.hir.HirExpr.While w ->
+                    containsNullableReturn(w.cond()) || containsNullableReturn(w.body());
+            case org.babblelang.ir.hir.HirExpr.For f ->
+                    f.body().stream().anyMatch(CppTypes::containsNullableReturn);
+            case org.babblelang.ir.hir.HirExpr.Try t ->
+                    t.tryBody().stream().anyMatch(CppTypes::containsNullableReturn)
+                            || t.catches().stream()
+                                    .anyMatch(c ->
+                                            c.body().stream()
+                                                    .anyMatch(CppTypes::containsNullableReturn))
+                            || t.finallyBody().stream().anyMatch(CppTypes::containsNullableReturn);
+            case org.babblelang.ir.hir.HirExpr.Match m ->
+                    m.arms().stream().anyMatch(a -> containsNullableReturn(a.body()))
+                            || (m.elseArm() != null && containsNullableReturn(m.elseArm().body()));
+            case org.babblelang.ir.hir.HirExpr.Literally l -> containsNullableReturn(l.body());
+            default -> false;
+        };
+    }
+
+    public static boolean functionMayReturnNull(HirFunction fn) {
+        if (fn.returnKind().isPrimitive()) {
+            return false;
+        }
+        if (fn.body().isEmpty()) {
+            return true;
+        }
+        for (org.babblelang.ir.hir.HirExpr s : fn.body()) {
+            if (containsNullableReturn(s)) {
+                return true;
+            }
+        }
+        return !exprGuaranteesNonNull(fn.body().get(fn.body().size() - 1));
+    }
+
+    public static CppType fromFunctionReturn(HirFunction fn, TypeResolver resolver) {
         if (fn.returnKind() != PrimitiveKind.NONE) {
             return new CppType.Scalar(fn.returnKind());
         }
+        Capability cap = fn.returnCapability();
+        BorrowFlavor borrow = cap.isBorrowed() ? BorrowFlavor.LOAN : BorrowFlavor.NONE;
+        boolean allowNull = functionMayReturnNull(fn);
         String desc = fn.returnNominalDescriptor();
         if (desc == null || desc.isEmpty() || "Ljava/lang/Object;".equals(desc)) {
-            // Check return expression meta if available
             if (!fn.body().isEmpty()) {
-                ExprMeta lastMeta = fn.body().get(fn.body().size() - 1).meta();
-                if (lastMeta != null) {
-                    CppType inferred = fromMeta(lastMeta);
-                    if (!(inferred instanceof CppType.Unsupported)) {
-                        return inferred;
-                    }
+                CppType inferred = fromExpr(fn.body().get(fn.body().size() - 1), resolver);
+                if (!(inferred instanceof CppType.Unsupported)) {
+                    CppType withCap = applyCapAndBorrow(inferred, cap, borrow);
+                    return allowNull ? makeNullable(withCap, resolver) : withCap;
                 }
             }
-            return UNIT;
+            return "Ljava/lang/Object;".equals(desc) ? ANY : UNIT;
         }
-        return fromDescriptorAndChecked(null, desc, true);
+        CppType t = fromDescriptorAndChecked(null, desc, allowNull, resolver, cap, borrow);
+        return (t instanceof CppType.UnitType && !"V".equals(desc)) ? ANY : t;
     }
 
-    public static CppType fromVar(HirVar v, CppType initType) {
+    public static CppType fromVar(HirVar v, CppType initType, TypeResolver resolver) {
         if (v.primitiveKind() != PrimitiveKind.NONE) {
             return new CppType.Scalar(v.primitiveKind());
         }
-        if (initType != null && !(initType instanceof CppType.Unsupported)) {
-            return initType;
+        Capability cap = v.capability();
+        // Borrowed local bindings use loan_ptr<T> so both zero-RC borrows and owned loans work
+        // soundly across BorrowLiveness early moves and loop reassignments (BIP050-D2).
+        BorrowFlavor borrow =
+                (!v.mutable() && !v.cell() && cap.isBorrowed())
+                        ? BorrowFlavor.LOAN
+                        : BorrowFlavor.NONE;
+        if (v.mutable() || v.cell()) {
+            if (cap.isUnique() || cap.isBorrowed()) {
+                cap = cap.isConst() ? Capability.CONST_SHARED : Capability.MUT_SHARED;
+            }
         }
-        return UNIT;
+        if (initType != null && !(initType instanceof CppType.Unsupported)) {
+            if (initType instanceof CppType.UnitType) {
+                return ANY;
+            }
+            return applyCapAndBorrow(initType, cap, borrow);
+        }
+        return ANY;
+    }
+
+    public static CppType applyCapAndBorrow(CppType base, Capability cap, BorrowFlavor borrow) {
+        if (base instanceof CppType.HeapRef hr) {
+            return hr.withCapAndBorrow(cap, borrow);
+        }
+        return base;
     }
 
     public static CppType fromDescriptorAndChecked(
             String checkedType, String nominalDesc, boolean allowNull) {
+        return fromDescriptorAndChecked(
+                checkedType,
+                nominalDesc,
+                allowNull,
+                TypeResolver.NONE,
+                Capability.CONST_SHARED,
+                BorrowFlavor.NONE);
+    }
+
+    public static CppType fromDescriptorAndChecked(
+            String checkedType,
+            String nominalDesc,
+            boolean allowNull,
+            TypeResolver resolver,
+            Capability cap,
+            BorrowFlavor borrow) {
+        if (checkedType != null && !checkedType.isEmpty()) {
+            CppType parsed = parseRuntimeTypeDescriptor(checkedType, resolver, cap, borrow);
+            if (parsed != null && !(parsed instanceof CppType.Unsupported)) {
+                return parsed;
+            }
+        }
         if (nominalDesc != null && !nominalDesc.isEmpty()) {
-            switch (nominalDesc) {
-                case "B" -> {
-                    return new CppType.Scalar(PrimitiveKind.BYTE);
-                }
-                case "S" -> {
-                    return new CppType.Scalar(PrimitiveKind.SHORT);
-                }
-                case "I" -> {
-                    return new CppType.Scalar(PrimitiveKind.INT);
-                }
-                case "J" -> {
-                    return new CppType.Scalar(PrimitiveKind.LONG);
-                }
-                case "F" -> {
-                    return new CppType.Scalar(PrimitiveKind.FLOAT);
-                }
-                case "D" -> {
-                    return new CppType.Scalar(PrimitiveKind.DOUBLE);
-                }
-                case "Z" -> {
-                    return new CppType.Scalar(PrimitiveKind.BOOL);
-                }
-                case "C" -> {
-                    return new CppType.Scalar(PrimitiveKind.CHAR);
-                }
-                case "V" -> {
-                    return UNIT;
-                }
-                case "Ljava/lang/String;" -> {
-                    return allowNull ? STR_NULLABLE : STR;
-                }
-                case "Ljava/lang/Byte;" -> {
-                    return new CppType.OptScalar(PrimitiveKind.BYTE);
-                }
-                case "Ljava/lang/Short;" -> {
-                    return new CppType.OptScalar(PrimitiveKind.SHORT);
-                }
-                case "Ljava/lang/Integer;" -> {
-                    return new CppType.OptScalar(PrimitiveKind.INT);
-                }
-                case "Ljava/lang/Long;" -> {
-                    return new CppType.OptScalar(PrimitiveKind.LONG);
-                }
-                case "Ljava/lang/Float;" -> {
-                    return new CppType.OptScalar(PrimitiveKind.FLOAT);
-                }
-                case "Ljava/lang/Double;" -> {
-                    return new CppType.OptScalar(PrimitiveKind.DOUBLE);
-                }
-                case "Ljava/lang/Boolean;" -> {
-                    return new CppType.OptScalar(PrimitiveKind.BOOL);
-                }
-                case "Ljava/lang/Character;" -> {
-                    return new CppType.OptScalar(PrimitiveKind.CHAR);
-                }
-                case "Lorg/babblelang/runtime/jvm/BabbleException;",
-                        "Ljava/lang/Throwable;",
-                        "Ljava/lang/Exception;",
-                        "Ljava/lang/RuntimeException;" -> {
-                    return new CppType.Exc(allowNull);
-                }
-                default -> {}
+            CppType byJvm = parseJvmDescriptor(nominalDesc, allowNull, resolver, cap, borrow);
+            if (byJvm != null) {
+                return byJvm;
             }
         }
         if (checkedType != null && !checkedType.isEmpty()) {
-            CppType parsed = parseRuntimeTypeDescriptor(checkedType);
+            CppType parsed = parseRuntimeTypeDescriptor(checkedType, resolver, cap, borrow);
             if (parsed != null) {
                 return parsed;
             }
         }
-        if ("Ljava/lang/Object;".equals(nominalDesc) || nominalDesc == null) {
+        if ("Ljava/lang/Object;".equals(nominalDesc)) {
+            return ANY;
+        }
+        if (nominalDesc == null) {
             return UNIT;
         }
-        return new CppType.Unsupported("heap/object descriptor " + nominalDesc + " (BIP050-P2)");
+        return ANY;
     }
 
-    /**
-     * Parses a {@code kind|display|payload} runtime descriptor for P1 scalar/nullable/string types.
-     */
+    public static CppType parseJvmDescriptor(
+            String nominalDesc,
+            boolean allowNull,
+            TypeResolver resolver,
+            Capability cap,
+            BorrowFlavor borrow) {
+        return switch (nominalDesc) {
+            case "B" -> new CppType.Scalar(PrimitiveKind.BYTE);
+            case "S" -> new CppType.Scalar(PrimitiveKind.SHORT);
+            case "I" -> new CppType.Scalar(PrimitiveKind.INT);
+            case "J" -> new CppType.Scalar(PrimitiveKind.LONG);
+            case "F" -> new CppType.Scalar(PrimitiveKind.FLOAT);
+            case "D" -> new CppType.Scalar(PrimitiveKind.DOUBLE);
+            case "Z" -> new CppType.Scalar(PrimitiveKind.BOOL);
+            case "C" -> new CppType.Scalar(PrimitiveKind.CHAR);
+            case "V" -> UNIT;
+            case "Ljava/lang/String;" -> allowNull ? STR_NULLABLE : STR;
+            case "Ljava/lang/Byte;" -> new CppType.OptScalar(PrimitiveKind.BYTE);
+            case "Ljava/lang/Short;" -> new CppType.OptScalar(PrimitiveKind.SHORT);
+            case "Ljava/lang/Integer;" -> new CppType.OptScalar(PrimitiveKind.INT);
+            case "Ljava/lang/Long;" -> new CppType.OptScalar(PrimitiveKind.LONG);
+            case "Ljava/lang/Float;" -> new CppType.OptScalar(PrimitiveKind.FLOAT);
+            case "Ljava/lang/Double;" -> new CppType.OptScalar(PrimitiveKind.DOUBLE);
+            case "Ljava/lang/Boolean;" -> new CppType.OptScalar(PrimitiveKind.BOOL);
+            case "Ljava/lang/Character;" -> new CppType.OptScalar(PrimitiveKind.CHAR);
+            case "Lorg/babblelang/runtime/jvm/BabbleException;",
+                    "Ljava/lang/Throwable;",
+                    "Ljava/lang/Exception;",
+                    "Ljava/lang/RuntimeException;" ->
+                    new CppType.Exc(allowNull);
+            case "[B" -> CppType.HeapRef.primArray(PrimitiveKind.BYTE, cap, borrow, allowNull);
+            case "[S" -> CppType.HeapRef.primArray(PrimitiveKind.SHORT, cap, borrow, allowNull);
+            case "[I" -> CppType.HeapRef.primArray(PrimitiveKind.INT, cap, borrow, allowNull);
+            case "[J" -> CppType.HeapRef.primArray(PrimitiveKind.LONG, cap, borrow, allowNull);
+            case "[F" -> CppType.HeapRef.primArray(PrimitiveKind.FLOAT, cap, borrow, allowNull);
+            case "[D" -> CppType.HeapRef.primArray(PrimitiveKind.DOUBLE, cap, borrow, allowNull);
+            case "[Z" -> CppType.HeapRef.primArray(PrimitiveKind.BOOL, cap, borrow, allowNull);
+            case "[C" -> CppType.HeapRef.primArray(PrimitiveKind.CHAR, cap, borrow, allowNull);
+            case "Ljava/util/List;", "Ljava/util/ArrayList;" ->
+                    CppType.HeapRef.coreObj(
+                            22, "babble::BabbleList", cap, borrow, allowNull, false, false);
+            case "Ljava/util/Set;",
+                    "Ljava/util/LinkedHashSet;",
+                    "Ljava/util/SortedSet;",
+                    "Ljava/util/NavigableSet;",
+                    "Ljava/util/TreeSet;" ->
+                    CppType.HeapRef.coreObj(
+                            23, "babble::BabbleSet", cap, borrow, allowNull, false, false);
+            case "Ljava/util/Map;",
+                    "Ljava/util/LinkedHashMap;",
+                    "Ljava/util/SortedMap;",
+                    "Ljava/util/NavigableMap;",
+                    "Ljava/util/TreeMap;" ->
+                    CppType.HeapRef.coreObj(
+                            24, "babble::BabbleMap", cap, borrow, allowNull, false, false);
+            case "Ljava/util/Map$Entry;" ->
+                    CppType.HeapRef.coreObj(
+                            25, "babble::BabbleEntry", cap, borrow, allowNull, false, false);
+            case "Lorg/babblelang/runtime/BabbleTuple;" ->
+                    CppType.HeapRef.coreObj(
+                            20, "babble::BabbleTuple", cap, borrow, allowNull, true, true);
+            case "Lorg/babblelang/runtime/BabbleRange;",
+                    "Lorg/babblelang/runtime/BabbleIntRange;",
+                    "Lorg/babblelang/runtime/BabbleLongRange;",
+                    "Lorg/babblelang/runtime/BabbleCharRange;",
+                    "Lorg/babblelang/runtime/BabbleDoubleRange;",
+                    "Lorg/babblelang/runtime/BabbleStringRange;",
+                    "Lorg/babblelang/runtime/BabbleEnumRange;" ->
+                    CppType.HeapRef.coreObj(
+                            21, "babble::BabbleRange", cap, borrow, allowNull, true, true);
+            case "Ljava/lang/Object;" -> ANY;
+            default -> {
+                if (nominalDesc.startsWith("[")) {
+                    if (nominalDesc.startsWith("[L") && nominalDesc.endsWith(";")) {
+                        CppType elem =
+                                resolver.resolveByJvmDescriptor(
+                                        nominalDesc.substring(1),
+                                        Capability.CONST_SHARED,
+                                        BorrowFlavor.NONE,
+                                        false);
+                        if (elem instanceof CppType.PodRecord pod) {
+                            yield CppType.HeapRef.podArray(pod, cap, borrow, allowNull);
+                        }
+                    }
+                    yield CppType.HeapRef.refArray(cap, borrow, allowNull);
+                }
+                CppType user = resolver.resolveByJvmDescriptor(nominalDesc, cap, borrow, allowNull);
+                yield user != null ? user : ANY;
+            }
+        };
+    }
+
     public static CppType parseRuntimeTypeDescriptor(String descriptor) {
+        return parseRuntimeTypeDescriptor(
+                descriptor, TypeResolver.NONE, Capability.CONST_SHARED, BorrowFlavor.NONE);
+    }
+
+    public static CppType parseRuntimeTypeDescriptor(
+            String descriptor, TypeResolver resolver, Capability cap, BorrowFlavor borrow) {
         if (descriptor == null || descriptor.isEmpty()) {
             return null;
         }
         int first = descriptor.indexOf('|');
         int last = descriptor.lastIndexOf('|');
         String kind = first < 0 ? descriptor : descriptor.substring(0, first);
-        String display =
-                (first >= 0 && last > first) ? descriptor.substring(first + 1, last) : descriptor;
         String payload = (first >= 0 && last > first) ? descriptor.substring(last + 1) : "";
         return switch (kind) {
             case "null" -> UNIT;
+            case "any" -> ANY_NON_NULL;
+            case "nullable_any", "nothing" -> ANY;
             case "byte" -> new CppType.Scalar(PrimitiveKind.BYTE);
             case "short" -> new CppType.Scalar(PrimitiveKind.SHORT);
             case "int" -> new CppType.Scalar(PrimitiveKind.INT);
@@ -319,23 +990,145 @@ public final class CppTypes {
             case "bounded" -> {
                 int colon = payload.indexOf(':');
                 String base = colon > 0 ? payload.substring(0, colon) : "int";
-                yield parseRuntimeTypeDescriptor(base);
+                yield parseRuntimeTypeDescriptor(base, resolver, cap, borrow);
             }
-            case "union" -> parseNullableUnion(display, payload);
-            case "java" -> {
-                if ("java.lang.String".equals(payload)) yield STR_NULLABLE;
-                if ("org.babblelang.runtime.jvm.BabbleException".equals(payload)
-                        || "java.lang.Throwable".equals(payload)
-                        || "java.lang.ArithmeticException".equals(payload)) {
-                    yield new CppType.Exc(true);
+            case "union" -> parseUnion(payload, resolver, cap, borrow);
+            case "babble", "instance" -> {
+                String typeId = payload;
+                int semi = typeId.indexOf(';');
+                if (semi >= 0) {
+                    typeId = typeId.substring(0, semi);
                 }
-                yield new CppType.Unsupported("type '" + display + "' (BIP050-P2)");
+                CppType user = resolver.resolveByTypeId(typeId, cap, borrow, false);
+                yield user != null ? user : ANY_NON_NULL;
             }
-            default -> new CppType.Unsupported("type '" + display + "' (BIP050-P2)");
+            case "babble_array" -> {
+                int sep = payload.indexOf(':');
+                if (sep > 0) {
+                    int dims = Integer.parseInt(payload.substring(0, sep));
+                    String typeId = payload.substring(sep + 1);
+                    if (dims == 1) {
+                        CppType elemT =
+                                resolver.resolveByTypeId(
+                                        typeId, Capability.CONST_SHARED, BorrowFlavor.NONE, false);
+                        if (elemT instanceof CppType.PodRecord pod) {
+                            yield CppType.HeapRef.podArray(pod, cap, borrow, false);
+                        }
+                    }
+                }
+                yield CppType.HeapRef.refArray(cap, borrow, false);
+            }
+            case "array" -> {
+                String elemDesc = decodeDesc(payload);
+                CppType elemT =
+                        parseRuntimeTypeDescriptor(
+                                elemDesc, resolver, Capability.CONST_SHARED, BorrowFlavor.NONE);
+                if (elemT instanceof CppType.Scalar sc && sc.kind().isPrimitive()) {
+                    yield CppType.HeapRef.primArray(sc.kind(), cap, borrow, false);
+                }
+                if (elemT instanceof CppType.PodRecord pod) {
+                    yield CppType.HeapRef.podArray(pod, cap, borrow, false);
+                }
+                yield CppType.HeapRef.refArray(cap, borrow, false);
+            }
+            case "list" ->
+                    CppType.HeapRef.coreObj(
+                            22, "babble::BabbleList", cap, borrow, false, false, false);
+            case "set", "sortedset" ->
+                    CppType.HeapRef.coreObj(
+                            23, "babble::BabbleSet", cap, borrow, false, false, false);
+            case "map", "sortedmap" ->
+                    CppType.HeapRef.coreObj(
+                            24, "babble::BabbleMap", cap, borrow, false, false, false);
+            case "entry" ->
+                    CppType.HeapRef.coreObj(
+                            25, "babble::BabbleEntry", cap, borrow, false, false, false);
+            case "tuple" ->
+                    CppType.HeapRef.coreObj(
+                            20, "babble::BabbleTuple", cap, borrow, false, true, true);
+            case "range" ->
+                    CppType.HeapRef.coreObj(
+                            21, "babble::BabbleRange", cap, borrow, false, true, true);
+            case "fn", "overload", "class", "module", "inter", "intersection" -> ANY_NON_NULL;
+            case "java" -> parseJavaClassPayload(payload, resolver, cap, borrow);
+            default -> ANY;
         };
     }
 
-    private static CppType parseNullableUnion(String display, String payload) {
+    private static CppType parseJavaClassPayload(
+            String payload, TypeResolver resolver, Capability cap, BorrowFlavor borrow) {
+        return switch (payload) {
+            case "java.lang.String" -> STR;
+            case "org.babblelang.runtime.jvm.BabbleException",
+                    "java.lang.Throwable",
+                    "java.lang.Exception",
+                    "java.lang.RuntimeException",
+                    "java.lang.ArithmeticException" ->
+                    EXC;
+            case "[B" -> CppType.HeapRef.primArray(PrimitiveKind.BYTE, cap, borrow, false);
+            case "[S" -> CppType.HeapRef.primArray(PrimitiveKind.SHORT, cap, borrow, false);
+            case "[I" -> CppType.HeapRef.primArray(PrimitiveKind.INT, cap, borrow, false);
+            case "[J" -> CppType.HeapRef.primArray(PrimitiveKind.LONG, cap, borrow, false);
+            case "[F" -> CppType.HeapRef.primArray(PrimitiveKind.FLOAT, cap, borrow, false);
+            case "[D" -> CppType.HeapRef.primArray(PrimitiveKind.DOUBLE, cap, borrow, false);
+            case "[Z" -> CppType.HeapRef.primArray(PrimitiveKind.BOOL, cap, borrow, false);
+            case "[C" -> CppType.HeapRef.primArray(PrimitiveKind.CHAR, cap, borrow, false);
+            case "java.util.List", "java.util.ArrayList" ->
+                    CppType.HeapRef.coreObj(
+                            22, "babble::BabbleList", cap, borrow, false, false, false);
+            case "java.util.Set",
+                    "java.util.LinkedHashSet",
+                    "java.util.SortedSet",
+                    "java.util.NavigableSet",
+                    "java.util.TreeSet" ->
+                    CppType.HeapRef.coreObj(
+                            23, "babble::BabbleSet", cap, borrow, false, false, false);
+            case "java.util.Map",
+                    "java.util.LinkedHashMap",
+                    "java.util.SortedMap",
+                    "java.util.NavigableMap",
+                    "java.util.TreeMap" ->
+                    CppType.HeapRef.coreObj(
+                            24, "babble::BabbleMap", cap, borrow, false, false, false);
+            case "java.util.Map$Entry" ->
+                    CppType.HeapRef.coreObj(
+                            25, "babble::BabbleEntry", cap, borrow, false, false, false);
+            case "org.babblelang.runtime.BabbleTuple", "org.babblelang.runtime.Tuple" ->
+                    CppType.HeapRef.coreObj(
+                            20, "babble::BabbleTuple", cap, borrow, false, true, true);
+            case "org.babblelang.runtime.BabbleRange",
+                    "org.babblelang.runtime.BabbleIntRange",
+                    "org.babblelang.runtime.BabbleLongRange",
+                    "org.babblelang.runtime.BabbleCharRange",
+                    "org.babblelang.runtime.BabbleDoubleRange",
+                    "org.babblelang.runtime.BabbleStringRange",
+                    "org.babblelang.runtime.BabbleEnumRange" ->
+                    CppType.HeapRef.coreObj(
+                            21, "babble::BabbleRange", cap, borrow, false, true, true);
+            default -> {
+                if (payload.startsWith("[")) {
+                    if (payload.startsWith("[L") && payload.endsWith(";")) {
+                        String jvmDesc =
+                                "L"
+                                        + payload.substring(2, payload.length() - 1)
+                                                .replace('.', '/')
+                                        + ";";
+                        CppType elem =
+                                resolver.resolveByJvmDescriptor(
+                                        jvmDesc, Capability.CONST_SHARED, BorrowFlavor.NONE, false);
+                        if (elem instanceof CppType.PodRecord pod) {
+                            yield CppType.HeapRef.podArray(pod, cap, borrow, false);
+                        }
+                    }
+                    yield CppType.HeapRef.refArray(cap, borrow, false);
+                }
+                yield ANY_NON_NULL;
+            }
+        };
+    }
+
+    private static CppType parseUnion(
+            String payload, TypeResolver resolver, Capability cap, BorrowFlavor borrow) {
         String[] parts = payload.split(",", -1);
         if (parts.length == 2) {
             String a = decodeDesc(parts[0]);
@@ -347,64 +1140,47 @@ public final class CppTypes {
                 nonNullPart = a;
             }
             if (nonNullPart != null) {
-                CppType inner = parseRuntimeTypeDescriptor(nonNullPart);
-                if (inner instanceof CppType.Scalar sc) {
-                    return new CppType.OptScalar(sc.kind());
-                }
-                if (inner instanceof CppType.Str) {
-                    return STR_NULLABLE;
-                }
-                if (inner instanceof CppType.Exc) {
-                    return new CppType.Exc(true);
+                CppType inner = parseRuntimeTypeDescriptor(nonNullPart, resolver, cap, borrow);
+                if (inner != null) {
+                    return makeNullable(inner, resolver);
                 }
             }
         }
-        return new CppType.Unsupported("union type '" + display + "' (BIP050-P2)");
+        return ANY;
     }
 
-    private static String decodeDesc(String component) {
-        StringBuilder sb = new StringBuilder(component.length());
-        for (int i = 0; i < component.length(); i++) {
-            char c = component.charAt(i);
-            if (c == '%' && i + 2 < component.length()) {
-                String hex = component.substring(i + 1, i + 3);
-                switch (hex) {
-                    case "25" -> {
-                        sb.append('%');
-                        i += 2;
-                        continue;
-                    }
-                    case "2C" -> {
-                        sb.append(',');
-                        i += 2;
-                        continue;
-                    }
-                    case "7C" -> {
-                        sb.append('|');
-                        i += 2;
-                        continue;
-                    }
-                    default -> {}
-                }
-            }
-            sb.append(c);
-        }
-        return sb.toString();
-    }
-
-    /**
-     * Widens a scalar {@code CppType} to its nullable counterpart when joining with {@code null}.
-     */
     public static CppType makeNullable(CppType type) {
-        if (type instanceof CppType.Scalar sc) {
-            return new CppType.OptScalar(sc.kind());
+        return makeNullable(type, TypeResolver.NONE);
+    }
+
+    public static CppType makeNullable(CppType type, TypeResolver resolver) {
+        return switch (type) {
+            case CppType.Scalar s ->
+                    s.kind() == PrimitiveKind.NONE ? UNIT : new CppType.OptScalar(s.kind());
+            case CppType.OptScalar o -> o;
+            case CppType.Str ignored -> STR_NULLABLE;
+            case CppType.Exc ignored -> new CppType.Exc(true);
+            case CppType.PodRecord pod ->
+                    CppType.HeapRef.userType(
+                            pod.runtimeTypeId(),
+                            pod.babbleTypeId(),
+                            pod.boxStructName(),
+                            Capability.CONST_SHARED,
+                            BorrowFlavor.NONE,
+                            true,
+                            true,
+                            true);
+            case CppType.HeapRef hr -> hr.asNullable(true);
+            case CppType.AnyRef ignored -> ANY;
+            case CppType.UnitType u -> u;
+            case CppType.Unsupported u -> u;
+        };
+    }
+
+    static String decodeDesc(String raw) {
+        if (raw == null || raw.indexOf('%') < 0) {
+            return raw == null ? "" : raw;
         }
-        if (type instanceof CppType.Str) {
-            return STR_NULLABLE;
-        }
-        if (type instanceof CppType.Exc) {
-            return new CppType.Exc(true);
-        }
-        return type;
+        return URLDecoder.decode(raw, StandardCharsets.UTF_8);
     }
 }

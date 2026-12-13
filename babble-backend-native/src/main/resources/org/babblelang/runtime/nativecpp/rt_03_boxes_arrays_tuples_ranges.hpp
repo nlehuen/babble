@@ -302,7 +302,82 @@ inline bool bb_any_same(const BabbleHeader* a, const BabbleHeader* b, uint32_t s
 inline int32_t bb_any_hash(const BabbleHeader* h, uint32_t site = 0u);
 inline int32_t bb_any_compare(const BabbleHeader* a, const BabbleHeader* b, uint32_t site = 0u);
 
+// BabbleAny forwarding overloads for unbox & polymorphic operations
+inline const BabbleHeader* bb_hdr_of(const BabbleAny& a) noexcept {
+    return a.is_null() ? nullptr : &a->hdr;
+}
+inline int8_t bb_unbox_byte(const BabbleAny& a, uint32_t site) { return bb_unbox_byte(bb_hdr_of(a), site); }
+inline int16_t bb_unbox_short(const BabbleAny& a, uint32_t site) { return bb_unbox_short(bb_hdr_of(a), site); }
+inline int32_t bb_unbox_int(const BabbleAny& a, uint32_t site) { return bb_unbox_int(bb_hdr_of(a), site); }
+inline int64_t bb_unbox_long(const BabbleAny& a, uint32_t site) { return bb_unbox_long(bb_hdr_of(a), site); }
+inline float bb_unbox_float(const BabbleAny& a, uint32_t site) { return bb_unbox_float(bb_hdr_of(a), site); }
+inline double bb_unbox_double(const BabbleAny& a, uint32_t site) { return bb_unbox_double(bb_hdr_of(a), site); }
+inline bool bb_unbox_bool(const BabbleAny& a, uint32_t site) { return bb_unbox_bool(bb_hdr_of(a), site); }
+inline char16_t bb_unbox_char(const BabbleAny& a, uint32_t site) { return bb_unbox_char(bb_hdr_of(a), site); }
+inline RcStr bb_unbox_str(const BabbleAny& a, uint32_t site) { return bb_unbox_str(bb_hdr_of(a), site); }
+inline RcStr bb_unbox_str_nonnull(const BabbleAny& a, uint32_t site) { return bb_unbox_str_nonnull(bb_hdr_of(a), site); }
+inline Opt<int8_t> bb_unbox_opt_byte(const BabbleAny& a, uint32_t site) { return bb_unbox_opt_byte(bb_hdr_of(a), site); }
+inline Opt<int16_t> bb_unbox_opt_short(const BabbleAny& a, uint32_t site) { return bb_unbox_opt_short(bb_hdr_of(a), site); }
+inline Opt<int32_t> bb_unbox_opt_int(const BabbleAny& a, uint32_t site) { return bb_unbox_opt_int(bb_hdr_of(a), site); }
+inline Opt<int64_t> bb_unbox_opt_long(const BabbleAny& a, uint32_t site) { return bb_unbox_opt_long(bb_hdr_of(a), site); }
+inline Opt<float> bb_unbox_opt_float(const BabbleAny& a, uint32_t site) { return bb_unbox_opt_float(bb_hdr_of(a), site); }
+inline Opt<double> bb_unbox_opt_double(const BabbleAny& a, uint32_t site) { return bb_unbox_opt_double(bb_hdr_of(a), site); }
+inline Opt<bool> bb_unbox_opt_bool(const BabbleAny& a, uint32_t site) { return bb_unbox_opt_bool(bb_hdr_of(a), site); }
+inline Opt<char16_t> bb_unbox_opt_char(const BabbleAny& a, uint32_t site) { return bb_unbox_opt_char(bb_hdr_of(a), site); }
+inline bool bb_any_truth(const BabbleAny& a) noexcept { return bb_any_truth(bb_hdr_of(a)); }
+inline RcStr bb_any_to_str(const BabbleAny& a, uint32_t site = 0u) { return bb_any_to_str(bb_hdr_of(a), site); }
+inline bool bb_any_equals(const BabbleAny& a, const BabbleAny& b, bool total_same = false, uint32_t site = 0u) {
+    return bb_any_equals(bb_hdr_of(a), bb_hdr_of(b), total_same, site);
+}
+inline bool bb_any_same(const BabbleAny& a, const BabbleAny& b, uint32_t site = 0u) {
+    return bb_any_equals(bb_hdr_of(a), bb_hdr_of(b), true, site);
+}
+inline int32_t bb_any_hash(const BabbleAny& a, uint32_t site = 0u) { return bb_any_hash(bb_hdr_of(a), site); }
+inline int32_t bb_any_compare(const BabbleAny& a, const BabbleAny& b, uint32_t site = 0u) {
+    return bb_any_compare(bb_hdr_of(a), bb_hdr_of(b), site);
+}
+
+template <typename T>
+inline BabbleAny bb_any_retain_raw(const T* p) noexcept {
+    using MutT = typename std::remove_const<T>::type;
+    return p ? BabbleAny::retain(reinterpret_cast<BabbleObj*>(const_cast<MutT*>(p))) : BabbleAny();
+}
+template <typename T>
+inline BabbleAny bb_any_from_loan(const loan_ptr<T>& lp) noexcept {
+    using MutT = typename std::remove_const<T>::type;
+    return lp.is_null() ? BabbleAny() : BabbleAny::retain(reinterpret_cast<BabbleObj*>(const_cast<MutT*>(lp.get())));
+}
+template <typename T>
+inline BabbleAny bb_any_retain_unique(const unique_ptr<T>& up) noexcept {
+    using MutT = typename std::remove_const<T>::type;
+    return up.is_null() ? BabbleAny() : BabbleAny::retain(reinterpret_cast<BabbleObj*>(const_cast<MutT*>(up.get())));
+}
+template <typename Dst, typename Src>
+inline Opt<Dst> bb_opt_cast(const Opt<Src>& o) noexcept {
+    return o.is_null() ? Opt<Dst>::none() : Opt<Dst>::some(static_cast<Dst>(o.val));
+}
+
 // ---------------------------------------------------------------- Typed & Covariant Arrays (BIP020)
+
+[[noreturn]] BABBLE_NOINLINE BABBLE_COLD inline void bb_throw_arr_oob(int32_t idx, int32_t len, uint32_t site) {
+    RcStr msg = bb_concat(
+        RcStr::from_utf8("java.lang.ArrayIndexOutOfBoundsException: Index ", 48),
+        bb_concat(bb_to_str(idx), bb_concat(RcStr::from_utf8(" out of bounds for length ", 26), bb_to_str(len))));
+    bb_throw_str(std::move(msg), site);
+}
+
+template <typename T>
+inline constexpr uint16_t bb_prim_array_tid() noexcept {
+    if constexpr (std::is_same_v<T, int8_t>) return TypeIds::kArrByte;
+    else if constexpr (std::is_same_v<T, int16_t>) return TypeIds::kArrShort;
+    else if constexpr (std::is_same_v<T, int32_t>) return TypeIds::kArrInt;
+    else if constexpr (std::is_same_v<T, int64_t>) return TypeIds::kArrLong;
+    else if constexpr (std::is_same_v<T, float>) return TypeIds::kArrFloat;
+    else if constexpr (std::is_same_v<T, double>) return TypeIds::kArrDouble;
+    else if constexpr (std::is_same_v<T, bool>) return TypeIds::kArrBool;
+    else if constexpr (std::is_same_v<T, char16_t>) return TypeIds::kArrChar;
+    else return 0;
+}
 
 template <typename T>
 struct BabblePrimArray {
@@ -327,20 +402,35 @@ struct BabblePrimArray {
         }
         return unique_ptr<BabblePrimArray<T>>(arr);
     }
+
+    static unique_ptr<BabblePrimArray<T>> create(int32_t n, uint32_t site = 0u) {
+        return create(bb_prim_array_tid<T>(), n, site);
+    }
+
+    T get_unchecked(int32_t idx) const noexcept { return data[idx]; }
+    T get_checked(int32_t idx, uint32_t site) const {
+        if (BABBLE_UNLIKELY(static_cast<uint32_t>(idx) >= static_cast<uint32_t>(len))) {
+            bb_throw_arr_oob(idx, len, site);
+        }
+        return data[idx];
+    }
+    void set_unchecked(int32_t idx, const T& val) noexcept { data[idx] = val; }
+    void set_checked(int32_t idx, const T& val, uint32_t site) {
+        if (BABBLE_UNLIKELY(static_cast<uint32_t>(idx) >= static_cast<uint32_t>(len))) {
+            bb_throw_arr_oob(idx, len, site);
+        }
+        data[idx] = val;
+    }
 };
 
-template <typename T>
-inline constexpr uint16_t bb_prim_array_tid() noexcept {
-    if constexpr (std::is_same_v<T, int8_t>) return TypeIds::kArrByte;
-    else if constexpr (std::is_same_v<T, int16_t>) return TypeIds::kArrShort;
-    else if constexpr (std::is_same_v<T, int32_t>) return TypeIds::kArrInt;
-    else if constexpr (std::is_same_v<T, int64_t>) return TypeIds::kArrLong;
-    else if constexpr (std::is_same_v<T, float>) return TypeIds::kArrFloat;
-    else if constexpr (std::is_same_v<T, double>) return TypeIds::kArrDouble;
-    else if constexpr (std::is_same_v<T, bool>) return TypeIds::kArrBool;
-    else if constexpr (std::is_same_v<T, char16_t>) return TypeIds::kArrChar;
-    else return 0;
-}
+using BabbleByteArray = BabblePrimArray<int8_t>;
+using BabbleShortArray = BabblePrimArray<int16_t>;
+using BabbleIntArray = BabblePrimArray<int32_t>;
+using BabbleLongArray = BabblePrimArray<int64_t>;
+using BabbleFloatArray = BabblePrimArray<float>;
+using BabbleDoubleArray = BabblePrimArray<double>;
+using BabbleBoolArray = BabblePrimArray<bool>;
+using BabbleCharArray = BabblePrimArray<char16_t>;
 
 enum class RefArrayCheck : uint8_t {
     kAny = 0,
@@ -350,6 +440,12 @@ enum class RefArrayCheck : uint8_t {
     kBoxedPrim = 4,
     kString = 5,
     kException = 6
+};
+
+enum class ArrayElemConstraint : uint8_t {
+    kAny = 0,
+    kExactTypeId = 1,
+    kInterfaceId = 2
 };
 
 struct BabbleRefArray {
@@ -385,6 +481,57 @@ struct BabbleRefArray {
             new (&arr->data[i]) BabbleAny();
         }
         return unique_ptr<BabbleRefArray>(arr);
+    }
+
+    static unique_ptr<BabbleRefArray> create(
+        int32_t n,
+        ArrayElemConstraint ac,
+        uint16_t elem_tid,
+        uint32_t site) {
+        RefArrayCheck ck = RefArrayCheck::kAny;
+        const char* nm = "any";
+        if (ac == ArrayElemConstraint::kExactTypeId) {
+            ck = RefArrayCheck::kExactType;
+            switch (elem_tid) {
+                case TypeIds::kString: ck = RefArrayCheck::kString; nm = "string"; break;
+                case TypeIds::kException: ck = RefArrayCheck::kException; nm = "Exception"; break;
+                case TypeIds::kBoxByte: ck = RefArrayCheck::kBoxedPrim; nm = "byte"; break;
+                case TypeIds::kBoxShort: ck = RefArrayCheck::kBoxedPrim; nm = "short"; break;
+                case TypeIds::kBoxInt: ck = RefArrayCheck::kBoxedPrim; nm = "int"; break;
+                case TypeIds::kBoxLong: ck = RefArrayCheck::kBoxedPrim; nm = "long"; break;
+                case TypeIds::kBoxFloat: ck = RefArrayCheck::kBoxedPrim; nm = "float"; break;
+                case TypeIds::kBoxDouble: ck = RefArrayCheck::kBoxedPrim; nm = "double"; break;
+                case TypeIds::kBoxBool: ck = RefArrayCheck::kBoxedPrim; nm = "bool"; break;
+                case TypeIds::kBoxChar: ck = RefArrayCheck::kBoxedPrim; nm = "char"; break;
+                default: {
+                    const BabbleTypeDesc* d = detail::user_desc(elem_tid);
+                    nm = (d && d->name) ? d->name : "object";
+                    break;
+                }
+            }
+        } else if (ac == ArrayElemConstraint::kInterfaceId) {
+            ck = RefArrayCheck::kInterface;
+            nm = "interface";
+        }
+        return create(n, ck, elem_tid, nm, site);
+    }
+
+    BabbleAny get_unchecked(int32_t idx) const noexcept { return data[idx]; }
+    BabbleAny get_checked(int32_t idx, uint32_t site) const {
+        if (BABBLE_UNLIKELY(static_cast<uint32_t>(idx) >= static_cast<uint32_t>(len))) {
+            bb_throw_arr_oob(idx, len, site);
+        }
+        return data[idx];
+    }
+    void set_unchecked(int32_t idx, BabbleAny val) noexcept {
+        data[idx] = std::move(val);
+    }
+    void set_checked(int32_t idx, BabbleAny val, uint32_t site) {
+        if (BABBLE_UNLIKELY(static_cast<uint32_t>(idx) >= static_cast<uint32_t>(len))) {
+            bb_throw_arr_oob(idx, len, site);
+        }
+        check_store(val, site);
+        data[idx] = std::move(val);
     }
 
     void check_store(const BabbleAny& v, uint32_t site) const {
@@ -433,13 +580,6 @@ struct BabbleRefArray {
         }
     }
 };
-
-[[noreturn]] BABBLE_NOINLINE BABBLE_COLD inline void bb_throw_arr_oob(int32_t idx, int32_t len, uint32_t site) {
-    RcStr msg = bb_concat(
-        RcStr::from_utf8("java.lang.ArrayIndexOutOfBoundsException: Index ", 48),
-        bb_concat(bb_to_str(idx), bb_concat(RcStr::from_utf8(" out of bounds for length ", 26), bb_to_str(len))));
-    bb_throw_str(std::move(msg), site);
-}
 
 template <typename ArrT>
 inline int32_t bb_arr_size(const ArrT* arr, uint32_t site) {
@@ -522,76 +662,62 @@ inline void bb_any_arr_set(BabbleHeader* h, int32_t idx, const BabbleAny& val, u
     }
 }
 
-// Overlap-safe bulk ArrayOp.COPY & ArrayOp.FILL (BIP064-I4)
+// Forward-loop bulk ArrayOp.COPY & ArrayOp.FILL (BIP064-I4, matching ArraySupport.copyForward / fill)
 template <typename T>
 inline void bb_prim_arr_copy(
-    const BabblePrimArray<T>* src, int32_t src_pos,
     BabblePrimArray<T>* dst, int32_t dst_pos,
+    const BabblePrimArray<T>* src, int32_t src_pos,
     int32_t count, uint32_t site) {
-    if (BABBLE_UNLIKELY(!src || !dst)) bb_throw_msg("Null array in copy", site);
-    if (BABBLE_UNLIKELY(src_pos < 0 || dst_pos < 0 || count < 0
-            || static_cast<int64_t>(src_pos) + count > src->len
-            || static_cast<int64_t>(dst_pos) + count > dst->len)) {
-        bb_throw_arr_oob(src_pos < 0 ? src_pos : dst_pos, src->len, site);
-    }
-    if (count > 0) {
+    if (BABBLE_UNLIKELY(!dst || !src)) bb_throw_msg("java.lang.NullPointerException", site);
+    if (count <= 0) return;
+    if (src_pos >= 0 && count <= src->len - src_pos
+            && dst_pos >= 0 && count <= dst->len - dst_pos
+            && (src != dst || dst_pos <= src_pos || dst_pos - src_pos >= count)) {
         std::memmove(dst->data + dst_pos, src->data + src_pos, static_cast<size_t>(count) * sizeof(T));
+        return;
+    }
+    for (int32_t i = 0; i < count; ++i) {
+        dst->set_checked(dst_pos + i, src->get_checked(src_pos + i, site), site);
     }
 }
 
 inline void bb_ref_arr_copy(
-    const BabbleRefArray* src, int32_t src_pos,
     BabbleRefArray* dst, int32_t dst_pos,
+    const BabbleRefArray* src, int32_t src_pos,
     int32_t count, uint32_t site) {
-    if (BABBLE_UNLIKELY(!src || !dst)) bb_throw_msg("Null array in copy", site);
-    if (BABBLE_UNLIKELY(src_pos < 0 || dst_pos < 0 || count < 0
-            || static_cast<int64_t>(src_pos) + count > src->len
-            || static_cast<int64_t>(dst_pos) + count > dst->len)) {
-        bb_throw_arr_oob(src_pos < 0 ? src_pos : dst_pos, src->len, site);
-    }
-    if (count == 0) return;
-    if (src == dst && dst_pos > src_pos) {
-        for (int32_t i = count - 1; i >= 0; --i) {
-            dst->data[dst_pos + i] = src->data[src_pos + i];
-        }
-    } else {
-        for (int32_t i = 0; i < count; ++i) {
-            BabbleAny v = src->data[src_pos + i];
-            dst->check_store(v, site);
-            dst->data[dst_pos + i] = std::move(v);
-        }
+    if (BABBLE_UNLIKELY(!dst || !src)) bb_throw_msg("java.lang.NullPointerException", site);
+    if (count <= 0) return;
+    for (int32_t i = 0; i < count; ++i) {
+        dst->set_checked(dst_pos + i, src->get_checked(src_pos + i, site), site);
     }
 }
 
 template <typename T>
 inline void bb_prim_arr_fill(
-    BabblePrimArray<T>* arr, int32_t from_idx, int32_t to_idx, const T& val, uint32_t site) {
-    if (BABBLE_UNLIKELY(!arr)) bb_throw_msg("Null receiver", site);
-    if (BABBLE_UNLIKELY(from_idx < 0 || to_idx < from_idx || to_idx > arr->len)) {
-        bb_throw_arr_oob(from_idx < 0 ? from_idx : to_idx, arr->len, site);
-    }
-    int32_t n = to_idx - from_idx;
-    if (n <= 0) return;
-    if constexpr (sizeof(T) == 1) {
-        std::memset(arr->data + from_idx, static_cast<uint8_t>(val), static_cast<size_t>(n));
-    } else {
-        for (int32_t i = from_idx; i < to_idx; ++i) {
-            arr->data[i] = val;
+    BabblePrimArray<T>* arr, int32_t off, int32_t count, const T& val, uint32_t site) {
+    if (BABBLE_UNLIKELY(!arr)) bb_throw_msg("java.lang.NullPointerException", site);
+    if (count <= 0) return;
+    if (off >= 0 && count <= arr->len - off) {
+        if constexpr (sizeof(T) == 1) {
+            std::memset(arr->data + off, static_cast<uint8_t>(val), static_cast<size_t>(count));
+        } else {
+            for (int32_t i = 0; i < count; ++i) {
+                arr->data[off + i] = val;
+            }
         }
+        return;
+    }
+    for (int32_t i = 0; i < count; ++i) {
+        arr->set_checked(off + i, val, site);
     }
 }
 
 inline void bb_ref_arr_fill(
-    BabbleRefArray* arr, int32_t from_idx, int32_t to_idx, const BabbleAny& val, uint32_t site) {
-    if (BABBLE_UNLIKELY(!arr)) bb_throw_msg("Null receiver", site);
-    if (BABBLE_UNLIKELY(from_idx < 0 || to_idx < from_idx || to_idx > arr->len)) {
-        bb_throw_arr_oob(from_idx < 0 ? from_idx : to_idx, arr->len, site);
-    }
-    if (to_idx > from_idx) {
-        arr->check_store(val, site);
-        for (int32_t i = from_idx; i < to_idx; ++i) {
-            arr->data[i] = val;
-        }
+    BabbleRefArray* arr, int32_t off, int32_t count, const BabbleAny& val, uint32_t site) {
+    if (BABBLE_UNLIKELY(!arr)) bb_throw_msg("java.lang.NullPointerException", site);
+    if (count <= 0) return;
+    for (int32_t i = 0; i < count; ++i) {
+        arr->set_checked(off + i, val, site);
     }
 }
 

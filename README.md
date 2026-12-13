@@ -789,7 +789,8 @@ layer bridging to the JVM (`io/jvm/png.ba`) or WebAssembly (`io/wasm/canvas.ba`)
 ![Sculpted CSG SDF Cube raymarched in pure Babble](examples/raytracer/assets/sdf_cube.png)
 
 All scenes render **byte-for-byte identically** across `interpret`, compiled JVM (single- or
-multi-threaded), ahead-of-time jars, WebAssembly 3.0 on Node.js, and WebAssembly 3.0 in the browser.
+multi-threaded), ahead-of-time jars, WebAssembly 3.0 on Node.js, WebAssembly 3.0 in the browser,
+and native C++17 / Cosmopolitan executables (`-target native`).
 To render a multi-threaded PNG on the JVM, build the jar and run `raytracer_jvm.ba`:
 
 ```
@@ -814,6 +815,9 @@ java -jar raytracer.jar > scene.ppm
 
 java -jar babble-cli/target/babble-cli-1.0-SNAPSHOT.jar -compile -target wasm-js examples/raytracer/raytracer_ppm.ba -o raytracer.wasm
 node raytracer.mjs > scene.ppm
+
+java -jar babble-cli/target/babble-cli-1.0-SNAPSHOT.jar -compile -O2 -target native -arch host examples/raytracer/raytracer_ppm.ba -o raytracer
+./raytracer > scene.ppm
 ```
 
 Pure-Babble Zstandard (`babble-zstd`)
@@ -874,7 +878,9 @@ script's.
 
 A program can also be compiled ahead of time, with the modules it imports, into a jar that runs
 on a plain JRE, without Babble, into a WebAssembly 3.0 (`.wasm`) module, or into restricted C++17 /
-native executables (`BIP050-I1` scalar, string, control-flow, and `bcall<SiteId>` exception core):
+Cosmopolitan native executables (`BIP050-I1`–`BIP050-I2` full portable core, 2×3 capability smart pointers,
+negative-offset `mut shared` cycle collector, `<= 32` B `PodRecord` value structs, UTF-8 strings,
+and zero-hot-cost `bcall<SiteId>` exceptions):
 
 ```
 $ java -jar babble-cli/target/babble-cli-1.0-SNAPSHOT.jar -compile hello.ba                           # or -o app.jar, -root dir, -dbg

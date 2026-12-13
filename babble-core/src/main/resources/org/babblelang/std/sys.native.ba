@@ -1,4 +1,4 @@
-;; Layer 2: Native C++17 / Cosmopolitan overlay for std/sys (BIP050-P2, BIP051-D4).
+;; Layer 2: Native C++17 / Cosmopolitan overlay for std/sys (BIP050-I2, BIP051-D4).
 
 def core = import("./internal/sys_core.ba")
 

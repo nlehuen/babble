@@ -251,6 +251,33 @@ public class NativeCppBackendTestCase {
                                 false, false, true, 1, "pdp11", "baseline", "rc", null, null));
     }
 
+    private static String probeSanitizerCompiler(Path tmp) {
+        for (String candidate : List.of("clang++", "g++")) {
+            if (CosmoToolchain.findOnPath(candidate) != null) {
+                try {
+                    Path probeOut = tmp.resolve("probe_san_" + candidate);
+                    CosmoToolchain.compileToExecutable(
+                            "int main() { return 0; }\n",
+                            probeOut,
+                            new NativeCompileOptions(
+                                    false,
+                                    true,
+                                    false,
+                                    1,
+                                    "host",
+                                    "baseline",
+                                    "rc",
+                                    candidate + " -fsanitize=address,leak,undefined",
+                                    null));
+                    return candidate + " -fsanitize=address,leak,undefined";
+                } catch (IOException ignored) {
+                    // Sanitizer runtime library not installed for this compiler; try next
+                }
+            }
+        }
+        return null;
+    }
+
     @Test
     public void testRuntimeSmartPointersCycleCollectorAndUtf8IndexUnderSanitizers(@TempDir Path tmp)
             throws Exception {
@@ -399,32 +426,7 @@ public class NativeCppBackendTestCase {
                     return 0;
                 }
                 """;
-        // Prefer clang++/g++ with ASAN+LSAN+UBSAN if sanitizer runtime is installed on host
-        String sanCxx = null;
-        for (String candidate : List.of("clang++", "g++")) {
-            if (CosmoToolchain.findOnPath(candidate) != null) {
-                try {
-                    Path probeOut = tmp.resolve("probe_" + candidate);
-                    CosmoToolchain.compileToExecutable(
-                            "int main() { return 0; }\n",
-                            probeOut,
-                            new NativeCompileOptions(
-                                    false,
-                                    true,
-                                    false,
-                                    1,
-                                    "host",
-                                    "baseline",
-                                    "rc",
-                                    candidate + " -fsanitize=address,leak,undefined",
-                                    null));
-                    sanCxx = candidate + " -fsanitize=address,leak,undefined";
-                    break;
-                } catch (IOException ignored) {
-                    // Sanitizer runtime library not installed for this compiler; try next
-                }
-            }
-        }
+        String sanCxx = probeSanitizerCompiler(tmp);
         Path outExe = tmp.resolve("rt_mem_test");
         NativeCompileOptions opts =
                 new NativeCompileOptions(
@@ -433,5 +435,250 @@ public class NativeCppBackendTestCase {
         ExecResult res = runBinary(outExe, Map.of("ASAN_OPTIONS", "detect_leaks=1"));
         Assertions.assertEquals(0, res.exitCode(), "Sanitizer failure:\n" + res.stderr());
         Assertions.assertEquals("ASAN_RUNTIME_OK\n", res.stdout());
+    }
+
+    @Test
+    public void testPodRecords2x3CapabilitiesAndCycleCollectorEndToEnd(@TempDir Path tmp)
+            throws Exception {
+        Path mainBa = tmp.resolve("caps_and_pods.ba");
+        Files.writeString(
+                mainBa,
+                """
+                def sys = import("std/sys")
+
+                ;; <= 32 B pure-scalar record lowered to register/inline Pod_* C++ struct (BIP050-D5)
+                def Vec2 = record (x: double, y: double) (
+                    def plus = fn (o: Vec2): Vec2 -> (Vec2(this.x + o.x, this.y + o.y))
+                    def normSq = fn (): double -> (this.x * this.x + this.y * this.y)
+                )
+
+                ;; Heap record (> 32 B / string member) for 2x3 smart pointer & loan_ptr tests
+                def TagBox = record (label: string, score: int) ()
+
+                def borrowOrAlloc = fn (makeNew: bool, existing: TagBox): borrowed TagBox -> (
+                    if makeNew then (TagBox("fresh", 99)) else (existing)
+                )
+
+                export def MutBuf = class (var total: int) (
+                    def bump = fn mut (d: int) -> (this.total += d)
+                )
+
+                ;; Cyclic mut shared class graph + self-referential var closure cycle (BIP050-D3)
+                def Node = class (def id: int, var next: mut shared Node? = null) ()
+
+                def buildAndCollectCycles = fn io (): int -> (
+                    for i in 0..<20 then (
+                        def a: mut shared Node = Node(i)
+                        def b: mut shared Node = Node(i + 100)
+                        a.next = b
+                        b.next = a
+
+                        var selfFn: (fn volatile (int): int)? = null
+                        selfFn = fn volatile (n: int): int -> (
+                            if n <= 0 then (0) else (n + selfFn!(n - 1))
+                        )
+                        assert(selfFn!(4) == 10)
+                    )
+                    discard(sys.collectCycles())
+                    1
+                )
+
+                ;; 1. PodRecord value struct + inline POD array + nullable PodRecord loan_ptr
+                def pts = (array of Vec2).of(Vec2(1.0, 2.0), Vec2(3.0, 4.0))
+                def sum = pts.get(0) + pts.get(1)
+                assert(sum == Vec2(4.0, 6.0) and sum.normSq() == 52.0)
+                def maybeVec = fn (ok: bool): Vec2? -> (if ok then (Vec2(7.0, 8.0)) else (null))
+                assert(maybeVec(true) == Vec2(7.0, 8.0) and maybeVec(false) == null)
+
+                export def freezeMut = fn (b: mut unique MutBuf): unique MutBuf -> (
+                    b.bump(32)
+                    freeze(move(b))
+                )
+
+                ;; 2. mut unique -> mutation -> freeze -> const shared + borrowed loan_ptr
+                def uBuf: mut unique MutBuf = MutBuf(10)
+                def frozenBuf = freezeMut(move(uBuf))
+                assert(frozenBuf.total == 42)
+
+                def baseTag = TagBox("borrowed", 7)
+                assert(borrowOrAlloc(false, baseTag).label == "borrowed")
+                assert(borrowOrAlloc(true, baseTag).score == 99)
+
+                ;; 3. Generational cycle collector
+                assert(buildAndCollectCycles() == 1)
+                println("POD_CAPS_CYCLES_OK")
+                """,
+                StandardCharsets.UTF_8);
+
+        String sanCxx = probeSanitizerCompiler(tmp);
+        AotRequest.NativeOptions natOpts =
+                new AotRequest.NativeOptions("host", "baseline", "rc", sanCxx, null);
+
+        Path cppFile = tmp.resolve("caps_and_pods.cpp");
+        Babblec.compileNative(
+                mainBa,
+                tmp,
+                cppFile,
+                true,
+                new SimpleScriptContext(),
+                2,
+                false,
+                true,
+                List.of(),
+                null,
+                natOpts);
+        String emittedCpp = Files.readString(cppFile, StandardCharsets.UTF_8);
+        Assertions.assertTrue(
+                emittedCpp.contains("struct Pod_"),
+                "Expected <= 32 B Vec2 record to emit unboxed Pod_* value struct");
+        Assertions.assertTrue(emittedCpp.contains("babble::loan_ptr<"));
+        Assertions.assertTrue(emittedCpp.contains("babble::bb_freeze("));
+
+        Path outExe = tmp.resolve("caps_and_pods_bin");
+        Babblec.compileNative(
+                mainBa,
+                tmp,
+                outExe,
+                false,
+                new SimpleScriptContext(),
+                2,
+                false,
+                true,
+                List.of(),
+                null,
+                natOpts);
+        ExecResult res = runBinary(outExe, Map.of("ASAN_OPTIONS", "detect_leaks=1"));
+        Assertions.assertEquals(0, res.exitCode(), res.stderr());
+        Assertions.assertEquals("POD_CAPS_CYCLES_OK\n", res.stdout());
+    }
+
+    @Test
+    public void testInterfacesEnumsClosuresOverloadsCollectionsMatchAndUserExceptionsEndToEnd(
+            @TempDir Path tmp) throws Exception {
+        Path mainBa = tmp.resolve("portable_core.ba");
+        Files.writeString(
+                mainBa,
+                """
+                def func = import("std/func")
+
+                def Describable = interface (
+                    def tag: fn (): string
+                    def describe = fn (): string -> ("[" + this.tag() + "]")
+                )
+                def Weighted = interface (
+                    def weight: fn (): int
+                )
+
+                ;; Unboxed PodRecord implementing two interfaces ($u0 companion + intersection bitset)
+                def Coin = record (cents: int) implements Describable, Weighted (
+                    def tag = fn (): string -> ("coin:" + string(this.cents))
+                    def weight = fn (): int -> (this.cents)
+                )
+
+                ;; Heap class overriding default interface method and calling super(Describable).describe()
+                def Bag = class (def label: string, def w: int) implements Describable, Weighted (
+                    def tag = fn (): string -> (this.label)
+                    def weight = fn (): int -> (this.w)
+                    def describe = fn (): string -> ("bag=" + super(Describable).describe())
+                )
+
+                def checkBoth = fn (x: any): int -> (
+                    if x is (Describable & Weighted) then (x.weight()) else (-1)
+                )
+
+                ;; Value-backed enum + range + fromValue
+                def Tier = enum of string (
+                    def BRONZE = "b"
+                    def SILVER = "s"
+                    def GOLD = "g"
+                )
+
+                ;; Open nominal user exception hierarchy
+                def AppError = record (code: int, message: string) ()
+
+                ;; Overload set + variadic tuple-pack forwarding
+                def fmt = overload (
+                    fn (n: int): string -> ("i:" + string(n)),
+                    fn (s: string): string -> ("s:" + s)
+                )
+                def applyAll = fn of (Args..., R) calling f (f: fn (Args...): R, args: Args...): R -> (
+                    f(...args)
+                )
+
+                ;; 1. Interface $ITable + $u0 PodRecord dispatch + default/super + classof
+                def c: Describable = Coin(25)
+                def b: Describable = Bag("loot", 100)
+                assert(c.describe() == "[coin:25]" and b.describe() == "bag=[loot]")
+                assert(checkBoth(Coin(10)) == 10 and checkBoth("nope") == -1)
+                assert(classof(Coin(5)) == Coin and classof(Bag("x", 1)) == Bag)
+
+                ;; 2. Enums & enum ranges
+                assert(Tier.fromValue("s") == Tier.SILVER and Tier.fromValue("z") == null)
+                var tierCodes = ""
+                for t in Tier.BRONZE..Tier.GOLD then (tierCodes = tierCodes + t.value)
+                assert(tierCodes == "bsg" and Tier.SILVER in Tier.BRONZE..Tier.GOLD)
+
+                ;; 3. Closures (local var BabbleCell), overloads, union-split dispatch, and tuple-pack forwarding
+                def checkClosureCell = fn io (): int -> (
+                    var acc = 0
+                    def addAcc = fn io (d: int): int -> (acc += d; acc)
+                    assert(applyAll(addAcc, 5) == 5)
+                    applyAll(addAcc, 7)
+                )
+                assert(checkClosureCell() == 12)
+                def pickFmt = fn (v: int | string): string -> (fmt(v))
+                assert(pickFmt(7) == "i:7" and pickFmt("hi") == "s:hi")
+
+                ;; 4. Collections, live subList view, sortedset/sortedmap, and lazy infinite std/func
+                def xs = list(10, 20, 30, 40)
+                xs.subList(1, 3).set(0, 99)
+                assert(xs == list(10, 99, 30, 40))
+                def ss = sortedset(3, 1, 2, 1)
+                assert(ss.first() == 1 and ss.last() == 3 and ss.size() == 3)
+                def sm = sortedmap(entry("b", 2), entry("a", 1))
+                assert(sm.firstKey() == "a" and sm.get("b") == 2)
+                def firstFive = func.iterate(1, fn (n: int): int -> (n * 2)).take(5).toList()
+                assert(firstFive == list(1, 2, 4, 8, 16))
+
+                ;; 5. Destructuring match (records, tuples, sequences with rest)
+                def item: any = tuple(Coin(50), list(1, 2, 3, 4))
+                def matched = match item
+                    case is tuple(is Coin(def cents), is list(def head: int, ...def tail)) if cents >= 25 then (
+                        cents + head + tail.size()
+                    )
+                    else (-1)
+                assert(matched == 54)
+
+                ;; 6. Nominal user exception try / catch / finally
+                var finCount = 0
+                def caught = try (
+                    throw AppError(404, "missing")
+                ) catch e: AppError then (
+                    e.message + ":" + string(e.code)
+                ) finally (
+                    finCount += 1
+                )
+                assert(caught == "missing:404" and finCount == 1)
+                println("PORTABLE_CORE_OK")
+                """,
+                StandardCharsets.UTF_8);
+
+        String sanCxx = probeSanitizerCompiler(tmp);
+        Path outExe = tmp.resolve("portable_core_bin");
+        Babblec.compileNative(
+                mainBa,
+                tmp,
+                outExe,
+                false,
+                new SimpleScriptContext(),
+                2,
+                false,
+                true,
+                List.of(),
+                null,
+                new AotRequest.NativeOptions("host", "baseline", "rc", sanCxx, null));
+        ExecResult res = runBinary(outExe, Map.of("ASAN_OPTIONS", "detect_leaks=1"));
+        Assertions.assertEquals(0, res.exitCode(), res.stderr());
+        Assertions.assertEquals("PORTABLE_CORE_OK\n", res.stdout());
     }
 }

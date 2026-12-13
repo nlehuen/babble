@@ -11,7 +11,7 @@ import org.babblelang.common.ClassShape;
 
 /**
  * Compiled {@code class}, {@code record}, or {@code object} declaration in {@link HirModule}
- * (BIP014-I1, BIP050-P2).
+ * (BIP014-I1, BIP050-I2).
  */
 public record HirClass(
         int id,

@@ -198,8 +198,8 @@ struct StaticBabbleString {
     BabbleHeader hdr;
     uint32_t utf8_len;
     uint32_t utf16_len;
-    int32_t cached_hash;
-    const Utf16Index* utf16_idx;
+    mutable int32_t cached_hash;
+    mutable const Utf16Index* utf16_idx;
     char data[N];
 
     const BabbleString* as_str() const noexcept {
