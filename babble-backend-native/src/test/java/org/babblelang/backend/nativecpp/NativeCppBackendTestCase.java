@@ -1,5 +1,6 @@
 package org.babblelang.backend.nativecpp;
 
+import java.io.IOException;
 import java.io.InputStream;
 import java.io.PrintWriter;
 import java.io.StringWriter;
@@ -248,5 +249,189 @@ public class NativeCppBackendTestCase {
                 () ->
                         new NativeCompileOptions(
                                 false, false, true, 1, "pdp11", "baseline", "rc", null, null));
+    }
+
+    @Test
+    public void testRuntimeSmartPointersCycleCollectorAndUtf8IndexUnderSanitizers(@TempDir Path tmp)
+            throws Exception {
+        String cppTest =
+                """
+                #include "babble_rt.hpp"
+                #include <cassert>
+
+                struct AcyclicRec {
+                    static constexpr bool kIsAcyclic = true;
+                    babble::BabbleHeader hdr;
+                    int32_t x;
+                    babble::RcStr label;
+                    static void destroy(babble::BabbleHeader* h) noexcept {
+                        reinterpret_cast<AcyclicRec*>(h)->label.~RcStr();
+                    }
+                };
+
+                struct CyclicNode {
+                    static constexpr bool kIsAcyclic = false;
+                    babble::BabbleHeader hdr;
+                    int32_t val;
+                    babble::RcStr tag;
+                    babble::mut_shared_ptr<CyclicNode> next;
+                    babble::shared_ptr<const AcyclicRec> frozen_child;
+
+                    static void destroy(babble::BabbleHeader* h) noexcept {
+                        auto* n = reinterpret_cast<CyclicNode*>(h);
+                        n->tag.~RcStr();
+                        n->next.~mut_shared_ptr();
+                        n->frozen_child.~shared_ptr();
+                    }
+                    static void trace_mut(babble::BabbleHeader* h, void (*visit)(babble::BabbleHeader*, void*), void* ctx) noexcept {
+                        auto* n = reinterpret_cast<CyclicNode*>(h);
+                        if (!n->next.is_null()) visit(&n->next->hdr, ctx);
+                    }
+                    static void clear_mut(babble::BabbleHeader* h) noexcept {
+                        reinterpret_cast<CyclicNode*>(h)->next = babble::kNull;
+                    }
+                };
+
+                static const babble::BabbleTypeDesc kTestDescs[] = {
+                    {64, babble::TypeKind::kRecord, true, "AcyclicRec", nullptr, 0, nullptr, 0,
+                     &AcyclicRec::destroy, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr},
+                    {65, babble::TypeKind::kClass, false, "CyclicNode", nullptr, 0, nullptr, 0,
+                     &CyclicNode::destroy, &CyclicNode::trace_mut, &CyclicNode::clear_mut,
+                     nullptr, nullptr, nullptr, nullptr}
+                };
+
+                static babble::loan_ptr<const AcyclicRec> borrowOrAlloc(bool alloc, const AcyclicRec* existing) {
+                    if (!alloc) return babble::loan_ptr<const AcyclicRec>::borrowed(existing);
+                    auto* p = babble::bb_alloc_raw<AcyclicRec>(64);
+                    p->x = 99;
+                    new (&p->label) babble::RcStr(babble::RcStr::from_cstr("fresh-loan"));
+                    return babble::loan_ptr<const AcyclicRec>::from_unique(babble::unique_ptr<AcyclicRec>(p));
+                }
+
+                int main() {
+                    babble::bb_register_type_descs(kTestDescs, 2);
+
+                    // 1. 2x3 smart pointers: unique -> freeze -> const shared + loan_ptr
+                    auto* rawRec = babble::bb_alloc_raw<AcyclicRec>(64);
+                    rawRec->x = 42;
+                    new (&rawRec->label) babble::RcStr(babble::RcStr::from_cstr("immutable"));
+                    babble::unique_ptr<AcyclicRec> uRec(rawRec);
+                    babble::unique_ptr<const AcyclicRec> cuRec = babble::bb_freeze(std::move(uRec));
+                    assert(uRec.is_null());
+                    babble::shared_ptr<const AcyclicRec> sRec(std::move(cuRec));
+                    assert(sRec->x == 42);
+                    {
+                        auto l1 = borrowOrAlloc(false, sRec.get());
+                        auto l2 = borrowOrAlloc(true, sRec.get());
+                        assert(l1->x == 42 && !l1.is_owned());
+                        assert(l2->x == 99 && l2.is_owned());
+                    }
+
+                    // 2. Deep 50,000-node chain dropped iteratively in O(1) C stack space
+                    {
+                        babble::mut_shared_ptr<CyclicNode> head;
+                        for (int i = 0; i < 50000; ++i) {
+                            auto* n = babble::bb_alloc_raw<CyclicNode>(65);
+                            n->val = i;
+                            new (&n->tag) babble::RcStr();
+                            new (&n->next) babble::mut_shared_ptr<CyclicNode>(std::move(head));
+                            new (&n->frozen_child) babble::shared_ptr<const AcyclicRec>(sRec);
+                            head = babble::mut_shared_ptr<CyclicNode>::adopt(n);
+                        }
+                    }
+
+                    // 3. Unreachable 3-node mut_shared cycle + self-cyclic BabbleList & BabbleMap
+                    // alongside a live externally-rooted 2-node cycle!
+                    auto* liveA = babble::bb_alloc_raw<CyclicNode>(65);
+                    auto* liveB = babble::bb_alloc_raw<CyclicNode>(65);
+                    liveA->val = 10; new (&liveA->tag) babble::RcStr(babble::RcStr::from_cstr("liveA"));
+                    new (&liveA->next) babble::mut_shared_ptr<CyclicNode>(); new (&liveA->frozen_child) babble::shared_ptr<const AcyclicRec>(sRec);
+                    liveB->val = 20; new (&liveB->tag) babble::RcStr(babble::RcStr::from_cstr("liveB"));
+                    new (&liveB->next) babble::mut_shared_ptr<CyclicNode>(); new (&liveB->frozen_child) babble::shared_ptr<const AcyclicRec>(sRec);
+                    auto rootLive = babble::mut_shared_ptr<CyclicNode>::adopt(liveA);
+                    rootLive->next = babble::mut_shared_ptr<CyclicNode>::adopt(liveB);
+                    rootLive->next->next = rootLive;
+
+                    {
+                        auto* c1 = babble::bb_alloc_raw<CyclicNode>(65);
+                        auto* c2 = babble::bb_alloc_raw<CyclicNode>(65);
+                        auto* c3 = babble::bb_alloc_raw<CyclicNode>(65);
+                        c1->val = 1; new (&c1->tag) babble::RcStr(babble::RcStr::from_cstr("dead1"));
+                        new (&c1->next) babble::mut_shared_ptr<CyclicNode>(); new (&c1->frozen_child) babble::shared_ptr<const AcyclicRec>(sRec);
+                        c2->val = 2; new (&c2->tag) babble::RcStr(babble::RcStr::from_cstr("dead2"));
+                        new (&c2->next) babble::mut_shared_ptr<CyclicNode>(); new (&c2->frozen_child) babble::shared_ptr<const AcyclicRec>(sRec);
+                        c3->val = 3; new (&c3->tag) babble::RcStr(babble::RcStr::from_cstr("dead3"));
+                        new (&c3->next) babble::mut_shared_ptr<CyclicNode>(); new (&c3->frozen_child) babble::shared_ptr<const AcyclicRec>(sRec);
+                        auto p1 = babble::mut_shared_ptr<CyclicNode>::adopt(c1);
+                        auto p2 = babble::mut_shared_ptr<CyclicNode>::adopt(c2);
+                        auto p3 = babble::mut_shared_ptr<CyclicNode>::adopt(c3);
+                        p1->next = p2;
+                        p2->next = p3;
+                        p3->next = p1;
+
+                        babble::mut_shared_ptr<babble::BabbleList> cycList(babble::BabbleList::create(2));
+                        cycList->add(babble::bb_box(cycList));
+
+                        babble::mut_shared_ptr<babble::BabbleMap> cycMap(babble::BabbleMap::create(false));
+                        cycMap->put(babble::RcStr::from_cstr("self").to_any(), babble::bb_box(cycMap), 0u);
+                    }
+                    babble::bb_collect_cycles(true);
+                    assert(rootLive->val == 10 && rootLive->next->val == 20);
+                    // Break live cycle at shutdown and sweep
+                    rootLive = babble::kNull;
+                    babble::bb_collect_cycles(true);
+
+                    // 4. UTF-8 32-char checkpoint CAS index across >100 astral + BMP code points
+                    babble::RcStr unit = babble::RcStr::from_cstr("Aé😊B"); // 5 UTF-16 code units
+                    babble::RcStr big = babble::bb_str_repeat(unit, 30, 0u); // 150 UTF-16 code units
+                    assert(babble::bb_str_length(big, 0u) == 150);
+                    for (int i = 0; i < 30; ++i) {
+                        int base = i * 5;
+                        assert(babble::bb_str_char_at(big, base, 0u) == u'A');
+                        assert(babble::bb_str_char_at(big, base + 1, 0u) == 0x00E9u);
+                        assert(babble::bb_str_char_at(big, base + 2, 0u) == 0xD83Du);
+                        assert(babble::bb_str_char_at(big, base + 3, 0u) == 0xDE0Au);
+                        assert(babble::bb_str_char_at(big, base + 4, 0u) == u'B');
+                    }
+                    babble::RcStr slice = babble::bb_str_substring(big, 65, 70, 0u);
+                    assert(slice == unit);
+                    std::printf("ASAN_RUNTIME_OK\\n");
+                    return 0;
+                }
+                """;
+        // Prefer clang++/g++ with ASAN+LSAN+UBSAN if sanitizer runtime is installed on host
+        String sanCxx = null;
+        for (String candidate : List.of("clang++", "g++")) {
+            if (CosmoToolchain.findOnPath(candidate) != null) {
+                try {
+                    Path probeOut = tmp.resolve("probe_" + candidate);
+                    CosmoToolchain.compileToExecutable(
+                            "int main() { return 0; }\n",
+                            probeOut,
+                            new NativeCompileOptions(
+                                    false,
+                                    true,
+                                    false,
+                                    1,
+                                    "host",
+                                    "baseline",
+                                    "rc",
+                                    candidate + " -fsanitize=address,leak,undefined",
+                                    null));
+                    sanCxx = candidate + " -fsanitize=address,leak,undefined";
+                    break;
+                } catch (IOException ignored) {
+                    // Sanitizer runtime library not installed for this compiler; try next
+                }
+            }
+        }
+        Path outExe = tmp.resolve("rt_mem_test");
+        NativeCompileOptions opts =
+                new NativeCompileOptions(
+                        false, true, false, 2, "host", "baseline", "rc", sanCxx, null);
+        CosmoToolchain.compileToExecutable(cppTest, outExe, opts);
+        ExecResult res = runBinary(outExe, Map.of("ASAN_OPTIONS", "detect_leaks=1"));
+        Assertions.assertEquals(0, res.exitCode(), "Sanitizer failure:\n" + res.stderr());
+        Assertions.assertEquals("ASAN_RUNTIME_OK\n", res.stdout());
     }
 }
