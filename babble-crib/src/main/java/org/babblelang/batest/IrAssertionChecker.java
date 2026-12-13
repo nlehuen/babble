@@ -171,11 +171,16 @@ public final class IrAssertionChecker {
         List<IrMismatch> mismatches = new ArrayList<>();
         boolean hasWatSnapshots =
                 capturedSnapshots.stream().anyMatch(s -> s.tier() == org.babblelang.ir.IrTier.WAT);
+        boolean hasCppSnapshots =
+                capturedSnapshots.stream().anyMatch(s -> s.tier() == org.babblelang.ir.IrTier.CPP);
         for (BatestFile.IrExpectation exp : expectations) {
             if (!exp.appliesTo(activeOptLevel)) {
                 continue;
             }
             if (exp.tier() == org.babblelang.ir.IrTier.WAT && !hasWatSnapshots) {
+                continue;
+            }
+            if (exp.tier() == org.babblelang.ir.IrTier.CPP && !hasCppSnapshots) {
                 continue;
             }
             for (String st : exp.stages()) {

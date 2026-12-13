@@ -27,7 +27,8 @@ public record AotRequest(
         ClassLoader targetClassLoader,
         List<String> sourceFiles,
         String mainModuleKey,
-        Set<String> modulesToEmit) {
+        Set<String> modulesToEmit,
+        NativeOptions nativeOptions) {
 
     /** Output mode for an AOT compilation request. */
     public enum Mode {
@@ -38,13 +39,79 @@ public record AotRequest(
          */
         CLASS_DIRECTORY,
         /** WebAssembly 3.0 {@code .wasm} binary (plus sibling {@code .mjs} for {@code wasm-js}). */
-        WASM_MODULE
+        WASM_MODULE,
+        /**
+         * Native Cosmopolitan APE / host executable compiled via {@code cosmoc++} or host C++17
+         * toolchain ({@code babblec -target native}, {@code BIP050-I1}).
+         */
+        NATIVE_EXECUTABLE,
+        /**
+         * Self-contained restricted C++17 source emission ({@code babblec -target native
+         * --emit-cpp}, {@code BIP050-I1}).
+         */
+        CPP_SOURCE
+    }
+
+    /**
+     * Target-specific options for {@link CompilationTarget#NATIVE} ({@code BIP050-I1}).
+     *
+     * @param arch {@code "fat"} (default APE fat binary) or {@code "host"}
+     * @param cpu {@code "baseline"} (default), {@code "x86-64-v3"}, or {@code "native"}
+     * @param gc {@code "rc"} (default) or {@code "none"}
+     * @param cxxCompiler optional explicit C++17 compiler binary/path override ({@code -cxx})
+     * @param zipDir optional {@code /zip/...} asset directory to bundle into APE ({@code -zip})
+     */
+    public record NativeOptions(
+            String arch, String cpu, String gc, String cxxCompiler, Path zipDir) {
+        public static final NativeOptions DEFAULTS =
+                new NativeOptions("fat", "baseline", "rc", null, null);
     }
 
     public AotRequest {
         searchPaths = searchPaths != null ? List.copyOf(searchPaths) : List.of();
         sourceFiles = sourceFiles != null ? List.copyOf(sourceFiles) : List.of();
         modulesToEmit = modulesToEmit != null ? Set.copyOf(modulesToEmit) : null;
+        nativeOptions = nativeOptions != null ? nativeOptions : NativeOptions.DEFAULTS;
+    }
+
+    /** Backwards-compatible 17-argument constructor defaulting {@code nativeOptions}. */
+    public AotRequest(
+            CompilationTarget target,
+            Mode mode,
+            Path mainScript,
+            Path sourceRoot,
+            Path outputPath,
+            ScriptContext context,
+            Integer optLevel,
+            boolean debug,
+            boolean embedSourcesContent,
+            Boolean verify,
+            boolean wasmOpt,
+            List<Path> searchPaths,
+            Boolean allowStdOverride,
+            ClassLoader targetClassLoader,
+            List<String> sourceFiles,
+            String mainModuleKey,
+            Set<String> modulesToEmit) {
+        this(
+                target,
+                mode,
+                mainScript,
+                sourceRoot,
+                outputPath,
+                context,
+                optLevel,
+                debug,
+                embedSourcesContent,
+                verify,
+                wasmOpt,
+                searchPaths,
+                allowStdOverride,
+                targetClassLoader,
+                sourceFiles,
+                mainModuleKey,
+                modulesToEmit,
+                NativeOptions.DEFAULTS);
     }
 
     /** Backwards-compatible constructor defaulting {@code embedSourcesContent} to {@code true}. */
@@ -82,7 +149,8 @@ public record AotRequest(
                 targetClassLoader,
                 sourceFiles,
                 mainModuleKey,
-                modulesToEmit);
+                modulesToEmit,
+                NativeOptions.DEFAULTS);
     }
 
     /** Creates a standalone JVM executable JAR request. */
@@ -205,6 +273,46 @@ public record AotRequest(
                 null,
                 List.of(),
                 null,
-                null);
+                null,
+                NativeOptions.DEFAULTS);
+    }
+
+    /**
+     * Creates a native executable or C++17 source emission request ({@code BIP050-I1}).
+     *
+     * @param emitCpp {@code true} for {@link Mode#CPP_SOURCE} ({@code --emit-cpp}), {@code false}
+     *     for {@link Mode#NATIVE_EXECUTABLE}
+     */
+    public static AotRequest nativeTarget(
+            Path mainScript,
+            Path sourceRoot,
+            Path outputPath,
+            boolean emitCpp,
+            ScriptContext context,
+            Integer optLevel,
+            boolean debug,
+            boolean embedSourcesContent,
+            List<Path> searchPaths,
+            Boolean allowStdOverride,
+            NativeOptions nativeOptions) {
+        return new AotRequest(
+                CompilationTarget.NATIVE,
+                emitCpp ? Mode.CPP_SOURCE : Mode.NATIVE_EXECUTABLE,
+                mainScript,
+                sourceRoot,
+                outputPath,
+                context,
+                optLevel,
+                debug,
+                embedSourcesContent,
+                null,
+                false,
+                searchPaths,
+                allowStdOverride,
+                null,
+                List.of(),
+                null,
+                null,
+                nativeOptions);
     }
 }

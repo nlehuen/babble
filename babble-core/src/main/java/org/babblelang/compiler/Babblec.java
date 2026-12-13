@@ -205,4 +205,39 @@ public final class Babblec {
                                 allowStdOverride))
                 .moduleCount();
     }
+
+    /**
+     * Compiles a Babble program ahead of time to a native Cosmopolitan APE / host executable or
+     * restricted C++17 source bundle ({@code --emit-cpp}) ({@code BIP050-I1}).
+     *
+     * @return the number of linked modules compiled into the output
+     */
+    public static int compileNative(
+            Path main,
+            Path root,
+            Path outputPath,
+            boolean emitCpp,
+            ScriptContext context,
+            Integer optLevel,
+            boolean debug,
+            boolean embedSourcesContent,
+            List<Path> searchPath,
+            Boolean allowStdOverride,
+            AotRequest.NativeOptions nativeOptions)
+            throws ScriptException, IOException {
+        return compile(
+                        AotRequest.nativeTarget(
+                                main,
+                                root,
+                                outputPath,
+                                emitCpp,
+                                context,
+                                optLevel,
+                                debug,
+                                embedSourcesContent,
+                                searchPath,
+                                allowStdOverride,
+                                nativeOptions))
+                .moduleCount();
+    }
 }

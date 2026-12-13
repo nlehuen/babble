@@ -34,6 +34,10 @@ public record AotResult(
         return new AotResult(null, moduleCount, Map.of(), Map.of());
     }
 
+    public static AotResult forNative(int moduleCount) {
+        return new AotResult(null, moduleCount, Map.of(), Map.of());
+    }
+
     private static Map<String, Set<String>> copyNested(Map<String, Set<String>> map) {
         if (map == null || map.isEmpty()) {
             return Map.of();

@@ -164,6 +164,7 @@ jobs:
           babble-core/target/
           babble-backend-jvm/target/
           babble-backend-wasm/target/
+          babble-backend-native/target/
           babble-cli/target/
           babble-crib/target/
           babble-maven-plugin/target/
@@ -327,7 +328,7 @@ jobs:
         cp -a target/m2-babble/babblelang ~/.m2/repository/org/
     - name: Run Java unit tests with JaCoCo across all reactor modules
       run: |
-        mvn -B -Pbatest -pl babble-runtime,babble-core,babble-backend-jvm,babble-backend-wasm,babble-crib --file pom.xml \
+        mvn -B -Pbatest -pl babble-runtime,babble-core,babble-backend-jvm,babble-backend-wasm,babble-backend-native,babble-crib --file pom.xml \
           org.jacoco:jacoco-maven-plugin:prepare-agent@prepare-agent-unit \
           org.apache.maven.plugins:maven-surefire-plugin:test@default-test
         mvn -B -Pbatest -pl babble-cli,babble-tests --file pom.xml \
@@ -342,6 +343,7 @@ jobs:
           babble-core/target/jacoco-unit-part.exec
           babble-backend-jvm/target/jacoco-unit-part.exec
           babble-backend-wasm/target/jacoco-unit-part.exec
+          babble-backend-native/target/jacoco-unit-part.exec
           babble-cli/target/jacoco-unit-part.exec
           babble-crib/target/jacoco-unit-part.exec
           babble-tests/target/jacoco-unit-part.exec

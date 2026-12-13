@@ -138,7 +138,7 @@ public final class BatestV2Parser {
                                     + lineNum
                                     + ": unknown fenced block kind '"
                                     + kind
-                                    + "' (expected babble, stdout, stderr, error, hir, wat, or skip)");
+                                    + "' (expected babble, stdout, stderr, error, hir, wat, jvm, cpp, or skip)");
                 }
                 if (!rest.isEmpty()) {
                     throw new IllegalArgumentException(
@@ -176,6 +176,7 @@ public final class BatestV2Parser {
                         String wrongPrefix = wrongTok + " " + kind + " ";
                         if (firstLine.startsWith(wrongPrefix)
                                 && (";;".equals(commentTok)
+                                        || "//".equals(commentTok)
                                         || "regex"
                                                 .equals(
                                                         firstLine
@@ -293,7 +294,7 @@ public final class BatestV2Parser {
                         sourceName
                                 + ":"
                                 + lineNum
-                                + ": fenced block is missing a kind (expected babble, stdout, stderr, error, hir, wat, or skip)");
+                                + ": fenced block is missing a kind (expected babble, stdout, stderr, error, hir, wat, jvm, cpp, or skip)");
             }
 
             Matcher heading = CASE_HEADING.matcher(line);
@@ -407,6 +408,7 @@ public final class BatestV2Parser {
     private static String commentTokenFor(String kind) {
         return switch (kind) {
             case "babble", "hir", "wat", "jvm" -> ";;";
+            case "cpp" -> "//";
             case "stdout", "stderr", "error", "diagnostic", "stacktrace", "skip" -> "#";
             default -> null;
         };
@@ -596,7 +598,7 @@ public final class BatestV2Parser {
                 }
                 c.stacktraceExpectations.add(st);
             }
-            case "hir", "wat", "jvm" -> {
+            case "hir", "wat", "jvm", "cpp" -> {
                 IrTier tier = IrTier.parse(kind);
                 BatestFile.IrExpectation ir =
                         parseIrBlock(
@@ -639,7 +641,7 @@ public final class BatestV2Parser {
                                     + headerLine
                                     + ": unknown fenced block kind '"
                                     + kind
-                                    + "' (expected babble, stdout, stderr, error, hir, wat, or skip)");
+                                    + "' (expected babble, stdout, stderr, error, hir, wat, jvm, cpp, or skip)");
         }
     }
 

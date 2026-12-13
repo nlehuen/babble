@@ -32,6 +32,10 @@
         </dependency>
         <dependency>
             <groupId>org.babblelang</groupId>
+            <artifactId>babble-backend-native</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.babblelang</groupId>
             <artifactId>babble-cli</artifactId>
         </dependency>
         <dependency>
@@ -177,6 +181,8 @@
                                         <exclude>org.babblelang.backend.jvm.*</exclude>
                                         <exclude>org.babblelang.backend.wasm.*</exclude>
                                         <exclude>org.babblelang.runtime.wasm.*</exclude>
+                                        <exclude>org.babblelang.backend.nativecpp.*</exclude>
+                                        <exclude>org.babblelang.runtime.nativecpp.*</exclude>
                                         <exclude>org.babblelang.ir.*</exclude>
                                         <exclude>org.babblelang.opt.*</exclude>
                                     </excludes>
