@@ -4,8 +4,10 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.antlr.v4.runtime.ParserRuleContext;
 import org.babblelang.analysis.model.Capability;
 import org.babblelang.analysis.model.Type;
@@ -56,6 +58,7 @@ final class TypedModuleSummary {
     static final TypedModuleSummary EMPTY =
             new TypedModuleSummary(
                     Map.of(),
+                    Set.of(),
                     Map.of(),
                     Map.of(),
                     Map.of(),
@@ -70,6 +73,7 @@ final class TypedModuleSummary {
                     null);
 
     private final Map<String, Type> exports;
+    private final Set<String> exactOverloadExports;
     private final Map<String, SourceSpan> exportSpans;
     private final Map<String, Object> staticSingletons;
     private final Map<TypeDescriptor, List<Type.TypeVar>> typeNodeVars;
@@ -85,6 +89,7 @@ final class TypedModuleSummary {
 
     TypedModuleSummary(
             Map<String, Type> exports,
+            Set<String> exactOverloadExports,
             Map<String, SourceSpan> exportSpans,
             Map<String, Object> staticSingletons,
             Map<TypeDescriptor, List<Type.TypeVar>> typeNodeVars,
@@ -99,6 +104,7 @@ final class TypedModuleSummary {
             Session session) {
         this.session = session;
         this.exports = Map.copyOf(exports);
+        this.exactOverloadExports = Set.copyOf(exactOverloadExports);
         this.exportSpans = Map.copyOf(exportSpans);
         this.staticSingletons = Map.copyOf(staticSingletons);
         this.typeNodeVars = typeNodeVars;
@@ -120,6 +126,7 @@ final class TypedModuleSummary {
     static TypedModuleSummary build(BlockScopes pass, TypeChecker checker, StaticRefs refs) {
         String sourceName = pass.analysis.sourceName();
         Map<String, Type> exports = new LinkedHashMap<>();
+        Set<String> exactOverloadExports = new LinkedHashSet<>();
         Map<String, SourceSpan> exportSpans = new LinkedHashMap<>();
         Map<String, Object> staticSingletons = new LinkedHashMap<>();
         for (Map.Entry<String, ParserRuleContext> entry : pass.fileScope.names.entrySet()) {
@@ -128,6 +135,12 @@ final class TypedModuleSummary {
             Type t = checker.typeOfDeclaration(decl);
             if (t != null) {
                 exports.put(name, t);
+            }
+            if (decl instanceof BabbleParser.DefExpressionContext def
+                    && !ScopeAnalysis.isVar(def)
+                    && def.type() == null
+                    && checker.callableTyper.isExactOverloadSetExpr(def.value)) {
+                exactOverloadExports.add(name);
             }
             if (decl != null) {
                 SourceSpan sp = AstSpans.of(sourceName, decl);
@@ -256,6 +269,7 @@ final class TypedModuleSummary {
         }
         return new TypedModuleSummary(
                 exports,
+                exactOverloadExports,
                 exportSpans,
                 staticSingletons,
                 typeNodeVars,
@@ -331,6 +345,10 @@ final class TypedModuleSummary {
 
     Map<String, Type> exports() {
         return exports;
+    }
+
+    Set<String> exactOverloadExports() {
+        return exactOverloadExports;
     }
 
     /** The session part, or null when the file isn't a session input. */

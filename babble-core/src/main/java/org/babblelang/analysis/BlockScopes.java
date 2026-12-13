@@ -1267,6 +1267,7 @@ public final class BlockScopes extends BabbleBaseVisitor<Void> {
                         | (isVar ? ClassShape.MUTABLE : 0);
         BabbleParser.FunctionLiteralContext memberFn = isMethod ? function : null;
         boolean memberOverload = isMethod && overload != null;
+        boolean exactMemberOverload = memberOverload && ctx.type() == null;
         List<BabbleParser.FunctionLiteralContext> memberOverloadFns =
                 isMethod ? overloadFns : List.of();
 
@@ -1320,6 +1321,7 @@ public final class BlockScopes extends BabbleBaseVisitor<Void> {
                                 memberFn,
                                 memberOverload,
                                 memberOverloadFns);
+                member.descriptor.exactOverload = exactMemberOverload;
                 analysis.lowering()
                         .setDefTarget(
                                 ctx,
@@ -1346,6 +1348,7 @@ public final class BlockScopes extends BabbleBaseVisitor<Void> {
                                 memberFn,
                                 memberOverload,
                                 memberOverloadFns);
+                member.descriptor.exactOverload = exactMemberOverload;
                 analysis.lowering()
                         .setDefTarget(
                                 ctx,
@@ -1381,6 +1384,7 @@ public final class BlockScopes extends BabbleBaseVisitor<Void> {
                                 memberFn,
                                 memberOverload,
                                 memberOverloadFns);
+                member.descriptor.exactOverload = exactMemberOverload;
                 analysis.lowering()
                         .setDefTarget(
                                 ctx,

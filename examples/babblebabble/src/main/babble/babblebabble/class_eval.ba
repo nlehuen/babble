@@ -47,7 +47,7 @@ def resolveInterfaceList = fn io (typeAsts: list of ast.TypeAst, env: Env): mut 
 
 def tagMethodOwner = fn (v: shared Val, ownerClassId: int, ownerIfaceId: int): shared Val -> (
     if v is vals.FnVal then (
-        return vals.FnVal(v.name, v.expr, v.closure, true, ownerClassId, ownerIfaceId, v.sourcePath)
+        return vals.FnVal(v.name, v.expr, v.closure, true, ownerClassId, ownerIfaceId, v.sourcePath, v.ownerTypeName)
     )
     if v is vals.OverloadVal then (
         def tagged = list of Val ()
@@ -59,11 +59,26 @@ def tagMethodOwner = fn (v: shared Val, ownerClassId: int, ownerIfaceId: int): s
     v
 )
 
+def tagStaticMethodOwner = fn (v: shared Val, ownerName: string): shared Val -> (
+    if v is vals.FnVal then (
+        return vals.FnVal(v.name, v.expr, v.closure, v.isMethod, v.ownerClassId, v.ownerIfaceId, v.sourcePath, ownerName)
+    )
+    if v is vals.OverloadVal then (
+        def tagged = list of Val ()
+        for alt in v.alts then (
+            tagged.add(tagStaticMethodOwner(alt, ownerName))
+        )
+        return vals.OverloadVal(v.name, freeze(move(tagged)))
+    )
+    v
+)
+
 def evalStaticBlockInto = fn io (
     block: shared ast.BlockExpr,
     env: Env,
     thisVal: shared Val,
     thisClass: shared vals.ClassVal?,
+    ownerName: string,
     staticId: int,
     hook: shared CallHook,
     sourcePath: string?
@@ -78,7 +93,13 @@ def evalStaticBlockInto = fn io (
             if stmt is ast.DefExpr then (
                 def slot = staticEnv.findSlot(stmt.name)
                 if slot != null and slot.isSet then (
-                    sm.put(stmt.name, slot.value)
+                    if not stmt.isVar and stmt.value != null and (stmt.value is ast.FnExpr or stmt.value is ast.OverloadExpr) then (
+                        def tagged = tagStaticMethodOwner(slot.value, ownerName)
+                        slot.value = tagged
+                        sm.put(stmt.name, tagged)
+                    ) else (
+                        sm.put(stmt.name, slot.value)
+                    )
                 )
             )
         )
@@ -132,7 +153,7 @@ export def evalInterfaceExpr = fn io (
     )
     def iface = vals.InterfaceVal(
         ifaceId,
-        if nameHint != null then (nameHint) else ("<interface>"),
+        if nameHint != null then (nameHint) else ("interface"),
         ie,
         env,
         freeze(move(parents)),
@@ -144,7 +165,7 @@ export def evalInterfaceExpr = fn io (
     )
     vals.registerInterface(iface)
     if ie.staticBody != null then (
-        evalStaticBlockInto(ie.staticBody!, env, iface, null, staticId, hook, sourcePath)
+        evalStaticBlockInto(ie.staticBody!, env, iface, null, iface.name, staticId, hook, sourcePath)
     )
     iface
 )
@@ -260,7 +281,7 @@ def buildClassMeta = fn io (
     )
 
     if staticBody != null then (
-        evalStaticBlockInto(staticBody, env, cls, cls, staticId, hook, sourcePath)
+        evalStaticBlockInto(staticBody, env, cls, cls, name, staticId, hook, sourcePath)
     )
 
     cls
@@ -274,7 +295,7 @@ export def evalClassExpr = fn io (
     sourcePath: string?
 ): shared Val -> (
     buildClassMeta(
-        if nameHint != null then (nameHint) else ("<class>"),
+        if nameHint != null then (nameHint) else if ce.isRecord then ("record") else ("class"),
         ce.isRecord,
         false,
         ce,
@@ -298,7 +319,7 @@ export def evalObjectExpr = fn io (
     sourcePath: string?
 ): shared Val -> (
     def cls = buildClassMeta(
-        if nameHint != null then (nameHint) else ("<object>"),
+        if nameHint != null then (nameHint) else ("object"),
         false,
         true,
         null,
@@ -389,7 +410,7 @@ export def evalEnumExpr = fn io (
         )
     )
     envMod.markCaptured(env)
-    def enumName = if nameHint != null then (nameHint) else ("<enum>")
+    def enumName = if nameHint != null then (nameHint) else ("enum")
     def hasValue = ee.valueType != null
     def ifaces = resolveInterfaceList(ee.implementsList, env)
     def compIfaces = resolveInterfaceList(list(ast.SimpleTypeAst("Comparable", list(), ast.NullMod.NONE, ee.span)), env)
@@ -536,7 +557,13 @@ export def evalEnumExpr = fn io (
                 if stmt is ast.DefExpr then (
                     def slot = initEnv.findSlot(stmt.name)
                     if slot != null and slot.isSet then (
-                        sm.put(stmt.name, slot.value)
+                        if not stmt.isVar then (
+                            def tagged = tagStaticMethodOwner(slot.value, enumName)
+                            slot.value = tagged
+                            sm.put(stmt.name, tagged)
+                        ) else (
+                            sm.put(stmt.name, slot.value)
+                        )
                     )
                 )
             )

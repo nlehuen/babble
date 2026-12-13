@@ -443,3 +443,96 @@ def b2 = try ( Early().h() ) catch _ then ( -2 )
 def lateVal: int = 9
 assert(b1 == -1 and b2 == -2 and Early().d() == 9)
 ```
+
+## TDZ forward calls to capture-free static methods on class, interface, and enum
+
+```babble
+def go = fn (f: fn (): int): string -> ( try ( f(); "ok" ) catch _ then ( "t" ) )
+def s = go(fn () -> ( C.g() )) + go(fn () -> ( I.g() )) + go(fn () -> ( E.g() ))
+def C = class () () static ( def g = fn (): int -> ( 1 ) )
+def I = interface () static ( def g = fn (): int -> ( 2 ) )
+def E = enum ( def A ) static ( def g = fn (): int -> ( 3 ) )
+println(s + (C.g() + I.g() + E.g()))
+```
+
+```stdout
+ttt6
+```
+
+## Multi-eval loop class and interface with capturing static blocks
+
+```babble
+def fns: mut list of (fn (): int) = list()
+for i in 1..3 then (
+    def C = class () () static ( def g = fn (): int -> ( i * 10 ) )
+    def I = interface () static ( def g = fn (): int -> ( i * 100 ) )
+    fns.add(C.g)
+    fns.add(I.g)
+)
+var s = 0
+for f in fns then ( s = s + f() )
+println(s)
+```
+
+```stdout
+660
+```
+
+## Static vs optional-param bridge and inherited interface default collisions
+
+```babble
+def B = interface ( def r = fn (x: int, y: int = 10): int -> ( x + y ) )
+def D = class () implements B (
+    def r = fn (x: int, y: int = 20): int -> ( x * y )
+) static (
+    def r = fn (x: int, y: int = 30): int -> ( x - y )
+)
+def b: B = D()
+def d = D()
+println("" + b.r(5) + "," + b.r(5, 2) + "," + d.r(5) + "," + D.r(5) + "," + D.r(5, 2))
+```
+
+```stdout
+100,10,100,-25,3
+```
+
+## Cross-module erased list overloads and narrowed overload annotations
+
+```babble
+;; babble module=ov_parity.ba
+export def Box = class () (
+    def m = overload (fn (x: list of int): int -> (x.size()), fn (y: list of string): int -> (y.size() + 1))
+    def nm: overload (fn (int): int, fn (string): int) = overload (
+        fn (d: double): int -> (1), fn (a: int): int -> (a + 10), fn (s: string): int -> (s.length())
+    )
+) static (
+    def sm = overload (fn (x: list of int): int -> (x.size()), fn (y: list of string): int -> (y.size() + 2))
+    def snm: overload (fn (int): int, fn (string): int) = overload (
+        fn (d: double): int -> (2), fn (a: int): int -> (a + 20), fn (s: string): int -> (s.length())
+    )
+)
+export def nm: overload (fn (int): int, fn (string): int) = overload (
+    fn (d: double): int -> (3), fn (a: int): int -> (a + 30), fn (s: string): int -> (s.length())
+)
+```
+
+```babble
+;; skip interpreter-lean: virtual modules
+def m = import("ov_parity.ba")
+def b = m.Box()
+assert(b.m(list(1, 2)) == 2)
+assert(b.m(list("x")) == 2)
+assert(m.Box.sm(list(1, 2)) == 2)
+assert(m.Box.sm(list("x")) == 3)
+assert(b.nm(5) == 15)
+assert(b.nm("hi") == 2)
+assert(m.Box.snm(5) == 25)
+assert(m.Box.snm("hi") == 2)
+assert(m.nm(5) == 35)
+assert(m.nm("hi") == 2)
+println("ok")
+```
+
+```stdout
+ok
+```

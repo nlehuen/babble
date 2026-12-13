@@ -79,6 +79,19 @@ public record HirModule(
         return typeHierarchies.get(id);
     }
 
+    public boolean isOwnedExportTarget(LoweringTargets.ExportedFunctionTarget t) {
+        if (t == null) {
+            return false;
+        }
+        if (className.equals(t.ownerJvmName())) {
+            return true;
+        }
+        return t.isStaticMethod()
+                && t.staticOwnerTypeId() != null
+                && (ownClassJvmNames.containsKey(t.staticOwnerTypeId())
+                        || ownInterfaceJvmNames.containsKey(t.staticOwnerTypeId()));
+    }
+
     public HirModule withUpdates(
             List<HirExpr> newTopLevelStatements,
             Map<Integer, HirFunction> newFunctions,

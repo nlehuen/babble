@@ -119,7 +119,9 @@ public final class HirCaptureFreeAnalysis {
         for (Map.Entry<String, LoweringTargets.ExportedFunctionTarget> e :
                 module.ownExportedFunctions().entrySet()) {
             LoweringTargets.ExportedFunctionTarget t = e.getValue();
-            if (t.targetFunctionId() >= 0 && module.className().equals(t.ownerJvmName())) {
+            if (module.isOwnedExportTarget(t)
+                    && t.targetFunctionId() >= 0
+                    && module.functions().containsKey(t.targetFunctionId())) {
                 boolean cf = captureFree.contains(t.targetFunctionId());
                 if (cf != t.captureFreeStatic()) {
                     if (updated == null) {

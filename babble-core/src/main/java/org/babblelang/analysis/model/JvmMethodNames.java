@@ -281,6 +281,75 @@ public final class JvmMethodNames {
     }
 
     /**
+     * Resolves the base JVM method name for a static method emitted onto its owning JVM class,
+     * record, enum, or interface.
+     */
+    public static String staticOwnerBaseMethodName(String memberName, boolean isEnum) {
+        if (memberName == null || memberName.isEmpty()) {
+            return "m$";
+        }
+        if (isEnum
+                && (RESERVED_ON_ENUM.contains(memberName)
+                        || "name".equals(memberName)
+                        || "ordinal".equals(memberName)
+                        || "enumValues".equals(memberName))) {
+            return "em$" + memberName;
+        }
+        if (memberName.startsWith("$")
+                || RESERVED_OBJECT_AND_ENUM_FINAL.contains(memberName)
+                || "toString".equals(memberName)) {
+            return "m$" + memberName;
+        }
+        return memberName;
+    }
+
+    /**
+     * Assigns a collision-free static JVM method name on the owning type, reserving both the
+     * capture-free and closure-prefixed signatures in {@code usedOwnerMethodSigs}.
+     */
+    public static String assignStaticOwnerMethodName(
+            String memberName,
+            String resolvedParamKey,
+            boolean isEnum,
+            int overloadAltIdx,
+            Set<String> usedOwnerMethodSigs) {
+        String base = staticOwnerBaseMethodName(memberName, isEnum);
+        if (tryClaimStaticOwnerMethodSig(base, resolvedParamKey, usedOwnerMethodSigs)) {
+            return base;
+        }
+        if (overloadAltIdx >= 0) {
+            String altCand = base + "$" + overloadAltIdx;
+            if (tryClaimStaticOwnerMethodSig(altCand, resolvedParamKey, usedOwnerMethodSigs)) {
+                return altCand;
+            }
+        }
+        int seq = 0;
+        while (true) {
+            String cand = base + "$" + (seq++);
+            if (tryClaimStaticOwnerMethodSig(cand, resolvedParamKey, usedOwnerMethodSigs)) {
+                return cand;
+            }
+        }
+    }
+
+    private static boolean tryClaimStaticOwnerMethodSig(
+            String cand, String resolvedParamKey, Set<String> usedOwnerMethodSigs) {
+        String cfSig = cand + resolvedParamKey;
+        String closSig =
+                resolvedParamKey.startsWith(ARRAY_METHOD_PARAM_KEY)
+                        ? cfSig
+                        : cand
+                                + "(Lorg/babblelang/runtime/jvm/CompiledFunction;Ljava/lang/Object;"
+                                + resolvedParamKey.substring(1);
+        if (usedOwnerMethodSigs.contains(cfSig) || usedOwnerMethodSigs.contains(closSig)) {
+            return false;
+        }
+        usedOwnerMethodSigs.add(cfSig);
+        usedOwnerMethodSigs.add(closSig);
+        return true;
+    }
+
+    /**
      * Target-neutral JVM parameter descriptor key (with {@code L@C:}/{@code L@I:} nominal tokens).
      */
     public static String rawParamDescriptorKey(LoweringTargets.FunctionSignature sig) {
@@ -313,13 +382,17 @@ public final class JvmMethodNames {
         return rawParamDescriptorKey(sig) + ret;
     }
 
-    public static String javaMethodDescriptor(Method jm) {
+    public static String javaParamDescriptorKey(Method jm) {
         StringBuilder sb = new StringBuilder("(");
         for (Class<?> pt : jm.getParameterTypes()) {
             sb.append(javaClassDescriptor(pt));
         }
-        sb.append(')').append(javaClassDescriptor(jm.getReturnType()));
+        sb.append(')');
         return sb.toString();
+    }
+
+    public static String javaMethodDescriptor(Method jm) {
+        return javaParamDescriptorKey(jm) + javaClassDescriptor(jm.getReturnType());
     }
 
     private static String javaClassDescriptor(Class<?> cls) {

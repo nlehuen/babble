@@ -27,17 +27,34 @@ final class InlineMetaRewriter {
 
     /** Resolves the human-readable Babble callee symbol name for {@code calleeFn}. */
     static String calleeSymbolOf(HirFunction calleeFn, HirModule currentModule) {
+        boolean isDetachedCrossModule =
+                calleeFn.sourceModule() != null
+                        && !calleeFn.sourceModule().isEmpty()
+                        && (currentModule == null
+                                || !calleeFn.sourceModule().equals(currentModule.sourceName()));
+        if (isDetachedCrossModule && calleeFn.name() != null && !calleeFn.name().isEmpty()) {
+            return calleeFn.name();
+        }
         if (calleeFn.ownerClassId() >= 0 && currentModule != null) {
             HirClass owner = currentModule.clazz(calleeFn.ownerClassId());
             if (owner != null && calleeFn.memberName() != null) {
-                return owner.shape().name() + "." + calleeFn.memberName();
+                return owner.displayName() + "." + calleeFn.memberName();
             }
         }
         if (calleeFn.ownerInterfaceId() >= 0 && currentModule != null) {
             HirInterface ownerIface = currentModule.iface(calleeFn.ownerInterfaceId());
             if (ownerIface != null && calleeFn.memberName() != null) {
-                return ownerIface.shape().name() + "." + calleeFn.memberName();
+                return ownerIface.displayName() + "." + calleeFn.memberName();
             }
+        }
+        if (calleeFn.lambdaOwnerJvmName() != null
+                && calleeFn.name() != null
+                && !calleeFn.name().isEmpty()
+                && (calleeFn.jvmMethodName() == null
+                        || !calleeFn.jvmMethodName().startsWith("lambda$"))) {
+            return HirClass.displayNameFromJvm(calleeFn.lambdaOwnerJvmName(), null)
+                    + "."
+                    + calleeFn.name();
         }
         if (calleeFn.name() != null && !calleeFn.name().isEmpty()) {
             return calleeFn.name();

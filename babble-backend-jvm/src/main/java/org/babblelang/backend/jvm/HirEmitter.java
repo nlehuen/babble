@@ -228,7 +228,8 @@ final class HirEmitter {
                 ("object".equals(raw)
                                 || "class".equals(raw)
                                 || "record".equals(raw)
-                                || "interface".equals(raw))
+                                || "interface".equals(raw)
+                                || "enum".equals(raw))
                         ? null
                         : raw;
         writer.visitOuterClass(className, null, null);

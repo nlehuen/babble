@@ -85,7 +85,13 @@ final class InterpretedClassBody implements ClassBody {
         st.activeCtorClass = babbleClass;
         st.activeCtorBody = this;
         st.activeCtorInstance = inst;
-        InterpreterFrames.push(interpreter, babbleClass.shape().name() + ".init");
+        String ownerSym =
+                ctx instanceof BabbleParser.ObjectExpressionContext
+                        ? java.util.Objects.requireNonNullElse(
+                                org.babblelang.analysis.ScopeAnalysis.definedName(ctx),
+                                babbleClass.shape().name())
+                        : babbleClass.shape().name();
+        InterpreterFrames.push(interpreter, ownerSym + ".init");
         try {
             if (ctx instanceof BabbleParser.ObjectExpressionContext obj) {
                 Namespace scope = Classes.constructorScope(babbleClass, inst);

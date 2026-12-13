@@ -4,6 +4,7 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
 import java.util.List;
+import java.util.Objects;
 import org.antlr.v4.runtime.ParserRuleContext;
 import org.babblelang.analysis.AstSpans;
 import org.babblelang.analysis.ScopeAnalysis;
@@ -141,14 +142,14 @@ final class InterpreterFrames {
     static String symbolFor(
             BabbleParser.FunctionLiteralContext def, Object thiz, String moduleName) {
         String name = ScopeAnalysis.functionName(def);
-        String ifaceOwner = enclosingInterfaceDefaultOwnerName(def);
-        if (ifaceOwner != null) {
-            return ifaceOwner + "." + name;
-        }
-        if (thiz instanceof InterpretedInstance inst) {
-            return inst.babbleClass().shape().name() + "." + name;
-        }
         if (name != null) {
+            String memberOwner = enclosingMemberOwnerName(def);
+            if (memberOwner != null) {
+                return memberOwner + "." + name;
+            }
+            if (thiz instanceof InterpretedInstance inst) {
+                return inst.babbleClass().shape().name() + "." + name;
+            }
             return name;
         }
         String enclosing = enclosingSymbolName(def);
@@ -159,18 +160,28 @@ final class InterpreterFrames {
         return "<fn at " + moduleName + ":" + line + ">";
     }
 
-    private static String enclosingInterfaceDefaultOwnerName(
-            BabbleParser.FunctionLiteralContext function) {
+    private static String enclosingMemberOwnerName(BabbleParser.FunctionLiteralContext function) {
         ParserRuleContext cur = function;
         while (ScopeAnalysis.parent(cur) instanceof BabbleParser.OverloadExpressionContext ov) {
             cur = ov;
         }
         if (ScopeAnalysis.parent(cur) instanceof BabbleParser.DefExpressionContext def
-                && def.getParent() instanceof BabbleParser.BlockContext blk
-                && blk.getParent() instanceof BabbleParser.InterfaceExpressionContext iface
-                && blk == iface.interfaceBlock) {
-            return java.util.Objects.requireNonNullElse(
-                    ScopeAnalysis.definedName(iface), "interface");
+                && def.getParent() instanceof BabbleParser.BlockContext blk) {
+            ParserRuleContext owner = blk.getParent();
+            if (owner instanceof BabbleParser.InterfaceExpressionContext iface) {
+                return Objects.requireNonNullElse(ScopeAnalysis.definedName(iface), "interface");
+            }
+            if (owner instanceof BabbleParser.ObjectExpressionContext obj) {
+                return Objects.requireNonNullElse(ScopeAnalysis.definedName(obj), "object");
+            }
+            if (owner instanceof BabbleParser.ClassExpressionContext cls
+                    && blk == cls.staticBlock) {
+                return Objects.requireNonNullElse(
+                        ScopeAnalysis.definedName(cls), cls.RECORD() != null ? "record" : "class");
+            }
+            if (owner instanceof BabbleParser.EnumExpressionContext en && blk == en.staticBlock) {
+                return Objects.requireNonNullElse(ScopeAnalysis.definedName(en), "enum");
+            }
         }
         return null;
     }

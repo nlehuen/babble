@@ -923,7 +923,7 @@ final class DispatchTargetDeriver {
                             resolved.directCallableId(),
                             resolved.directTargetInFile(),
                             binding);
-            if (alt.typeParameters().isEmpty() && binding != null) {
+            if (target.exactSet() && alt.typeParameters().isEmpty() && binding != null) {
                 if (target.directCallableId() > 0) {
                     TypedCallable tc = tree.callable(target.directCallableId());
                     if (tc != null && tc.ownerTypeDeclId() < 0) {

@@ -1569,18 +1569,22 @@ final class HirSccpBounds {
         for (org.babblelang.ir.hir.HirFunction fn : module.functions().values()) {
             IntBounds rb = fnReturnBounds.get(fn.id());
             if (rb != null && fn.jvmMethodName() != null) {
-                byJvmMethod.merge(fn.jvmMethodName(), rb, IntBounds::join);
+                String ownerJvm =
+                        fn.lambdaOwnerJvmName() != null
+                                ? fn.lambdaOwnerJvmName()
+                                : module.className();
+                byJvmMethod.merge(ownerJvm + "#" + fn.jvmMethodName(), rb, IntBounds::join);
             }
         }
         Map<String, LoweringTargets.ExportedFunctionTarget> newExports = null;
         for (Map.Entry<String, LoweringTargets.ExportedFunctionTarget> e :
                 module.ownExportedFunctions().entrySet()) {
             LoweringTargets.ExportedFunctionTarget t = e.getValue();
-            if (t.effects().isPure() && module.className().equals(t.ownerJvmName())) {
+            if (t.effects().isPure() && module.isOwnedExportTarget(t)) {
                 IntBounds rb =
                         t.targetFunctionId() >= 0
                                 ? fnReturnBounds.get(t.targetFunctionId())
-                                : byJvmMethod.get(t.jvmMethodName());
+                                : byJvmMethod.get(t.ownerJvmName() + "#" + t.jvmMethodName());
                 if (rb != null && !rb.equals(t.returnBounds())) {
                     if (newExports == null) {
                         newExports = new java.util.LinkedHashMap<>(module.ownExportedFunctions());

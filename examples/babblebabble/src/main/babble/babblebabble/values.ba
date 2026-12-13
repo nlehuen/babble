@@ -404,7 +404,8 @@ export def FnVal = class (
     def isMethod: bool,
     def ownerClassId: int,
     def ownerIfaceId: int,
-    def sourcePath: string?
+    def sourcePath: string?,
+    def ownerTypeName: string? = null
 ) implements Val (
     def kind = fn (): ValKind -> (ValKind.VK_FN)
 )

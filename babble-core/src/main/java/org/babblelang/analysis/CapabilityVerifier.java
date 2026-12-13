@@ -151,8 +151,9 @@ final class CapabilityVerifier {
             if (!td.inFile()) {
                 continue;
             }
-            verifyStoredFields(td.name(), td.fields());
-            verifyStoredFields(td.name() + " static", td.staticFields());
+            String typeLabel = td.name() != null ? td.name() : td.typeDescriptor().name;
+            verifyStoredFields(typeLabel, td.fields());
+            verifyStoredFields(typeLabel + " static", td.staticFields());
         }
         for (TypedCallable c : tree.callables()) {
             if (!c.inFile()) {

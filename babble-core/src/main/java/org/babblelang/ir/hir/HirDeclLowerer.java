@@ -1,8 +1,11 @@
 package org.babblelang.ir.hir;
 
+import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -11,6 +14,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import org.babblelang.analysis.model.JvmMethodNames;
 import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.analysis.model.ModuleDescriptor;
 import org.babblelang.analysis.model.NominalRefTypes;
@@ -141,6 +145,8 @@ final class HirDeclLowerer {
         // Assign JVM method names & owning compiled class for every function literal.
         Map<String, Integer> overloadMemberCounters = new LinkedHashMap<>();
         Map<String, Integer> topOverloadCounters = new LinkedHashMap<>();
+        Map<String, Integer> staticOverloadCounters = new LinkedHashMap<>();
+        Map<Integer, Set<String>> ownerUsedMethodSigs = new HashMap<>();
         Set<String> usedHolderMethodSigs = new HashSet<>();
         usedHolderMethodSigs.add(
                 "run(Lorg/babblelang/runtime/jvm/ScriptRuntime;Lorg/babblelang/runtime/jvm/Namespace;)");
@@ -167,6 +173,38 @@ final class HirDeclLowerer {
             } else {
                 String name = fn.displayName();
                 int idx = builder.functionCount++;
+                if (fn.isStaticMethod() && fn.memberName() != null && fn.ownerTypeDeclId() > 0) {
+                    int staticTid = fn.ownerTypeDeclId();
+                    String staticOwnerJvm = resolveEnclosingLambdaOwnerJvm(staticTid);
+                    if (staticOwnerJvm != null) {
+                        functionLambdaOwnerJvmNames.put(cid, staticOwnerJvm);
+                        TypedTypeDecl ownerDecl = builder.tree.typeDecl(staticTid);
+                        if (ownerDecl != null && ownerDecl.isInterface()) {
+                            functionLambdaOwnerInterfaces.add(cid);
+                        }
+                        Set<String> usedSigs =
+                                ownerUsedMethodSigs.computeIfAbsent(
+                                        staticTid, this::seedOwnerUsedMethodSigs);
+                        int altIdx =
+                                fn.isOverloadAlt()
+                                        ? staticOverloadCounters.merge(
+                                                        staticTid + ":" + fn.memberName(),
+                                                        1,
+                                                        Integer::sum)
+                                                - 1
+                                        : -1;
+                        String paramKey = topLevelHolderParamKey(fn);
+                        builder.functionJvmNames.put(
+                                cid,
+                                JvmMethodNames.assignStaticOwnerMethodName(
+                                        fn.memberName(),
+                                        paramKey,
+                                        ownerDecl != null && ownerDecl.isEnum(),
+                                        altIdx,
+                                        usedSigs));
+                        continue;
+                    }
+                }
                 boolean ifaceDefault = isInterfaceDefaultCallable(fn);
                 int enclosingTid =
                         ifaceDefault
@@ -217,6 +255,126 @@ final class HirDeclLowerer {
         }
     }
 
+    private Set<String> seedOwnerUsedMethodSigs(int ownerTid) {
+        Set<String> sigs = new HashSet<>();
+        TypedTypeDecl decl = builder.tree.typeDecl(ownerTid);
+        if (decl == null) {
+            return sigs;
+        }
+        ClassShape shape = builder.lowering.shape(ownerTid);
+        if (!decl.isInterface()) {
+            Map<String, Integer> ovIdx = new HashMap<>();
+            var td = decl.typeDescriptor();
+            for (TypedCallable mc : decl.methods()) {
+                String mMember = mc.memberName();
+                if (mMember == null) {
+                    continue;
+                }
+                String key =
+                        mc.isOverloadAlt()
+                                ? mMember + "$" + (ovIdx.merge(mMember, 1, Integer::sum) - 1)
+                                : mMember;
+                String resolved = td != null ? td.methodJvmNames.get(key) : null;
+                String mName = resolved != null ? resolved : "m$" + key;
+                String pk = topLevelHolderParamKey(mc);
+                sigs.add(mName + pk);
+                boolean hasOpt = false;
+                for (TypedParam p : mc.params()) {
+                    if (p.defaultValue() != null) {
+                        hasOpt = true;
+                        break;
+                    }
+                }
+                if (hasOpt && !pk.startsWith("([Ljava/lang/Object;") && pk.length() >= 3) {
+                    sigs.add(mName + pk.substring(0, pk.length() - 2) + ")");
+                }
+            }
+        }
+        LoweringTargets.TypeHierarchyInfo hierarchy =
+                shape != null ? builder.tree.resolveTypeHierarchy(shape.id()) : null;
+        if (hierarchy != null) {
+            for (Map.Entry<String, LoweringTargets.MemberSpec> me :
+                    hierarchy.interfaceMembers().entrySet()) {
+                String memberName = me.getKey();
+                LoweringTargets.MemberSpec spec = me.getValue();
+                if (spec.callable() && spec.declaredSignature() != null) {
+                    LoweringTargets.FunctionSignature sig = spec.declaredSignature();
+                    String iName = JvmMethodNames.interfaceBaseMethodName(memberName, sig);
+                    sigs.add(iName + resolvedSigParamKey(sig, true));
+                    if (sig.hasOptionalMask()) {
+                        sigs.add(iName + resolvedSigParamKey(sig, false));
+                    }
+                    if (spec.unboxedCompanion() != null
+                            && spec.unboxedCompanion().unboxedSignature() != null) {
+                        sigs.add(
+                                iName
+                                        + LoweringTargets.UnboxedCompanionSpec.SUFFIX
+                                        + resolvedSigParamKey(
+                                                spec.unboxedCompanion().unboxedSignature(), false));
+                    }
+                } else if (spec.isOverloaded()) {
+                    List<LoweringTargets.FunctionSignature> oSigs = spec.overloadSignatures();
+                    List<String> iNames =
+                            JvmMethodNames.resolveInterfaceOverloadMethodNames(memberName, oSigs);
+                    for (int k = 0; k < oSigs.size(); k++) {
+                        LoweringTargets.FunctionSignature sig = oSigs.get(k);
+                        sigs.add(iNames.get(k) + resolvedSigParamKey(sig, true));
+                        if (sig.hasOptionalMask()) {
+                            sigs.add(iNames.get(k) + resolvedSigParamKey(sig, false));
+                        }
+                    }
+                }
+            }
+            Set<Class<?>> javaIfaces = new LinkedHashSet<>(hierarchy.allJavaInterfaces());
+            javaIfaces.addAll(builder.classJavaInterfaces.getOrDefault(ownerTid, List.of()));
+            for (Class<?> jc : javaIfaces) {
+                if (jc == null || !jc.isInterface() || !JavaTypes.isAccessible(jc)) {
+                    continue;
+                }
+                for (Method jm : jc.getMethods()) {
+                    if (!Modifier.isStatic(jm.getModifiers())) {
+                        sigs.add(jm.getName() + JvmMethodNames.javaParamDescriptorKey(jm));
+                    }
+                }
+            }
+        }
+        if (decl.isEnum()) {
+            sigs.add("values()");
+            sigs.add("valueOf(Ljava/lang/String;)");
+            sigs.add("enumValues()");
+            sigs.add("m$values()");
+            sigs.add("m$valueOf(Ljava/lang/String;)");
+            sigs.add("m$fromValueBoxed(Ljava/lang/Object;)");
+            sigs.add("$bindRuntime(Lorg/babblelang/runtime/jvm/BabbleClass;)");
+            sigs.add("$registerStatics(Lorg/babblelang/runtime/jvm/BabbleClass;)");
+            if (decl.typeDescriptor() != null && decl.typeDescriptor().hasEnumValue()) {
+                PrimitiveKind vk = PrimitiveKind.of(decl.typeDescriptor().enumValueType);
+                String vDesc = jvmDescriptorForEnumValue(decl.typeDescriptor().enumValueType, vk);
+                sigs.add("m$fromValue(" + vDesc + ")");
+            }
+        }
+        return sigs;
+    }
+
+    private String resolvedSigParamKey(LoweringTargets.FunctionSignature sig, boolean includeMask) {
+        if (sig == null || !sig.hasSpec()) {
+            return "([Ljava/lang/Object;[Ljava/lang/String;Lorg/babblelang/common/CallSite;)";
+        }
+        StringBuilder sb = new StringBuilder("(");
+        PrimitiveKind[] kinds = sig.parameterKinds();
+        for (int i = 0; i < kinds.length; i++) {
+            sb.append(
+                    kinds[i].isPrimitive()
+                            ? NominalRefTypes.primitiveDesc(kinds[i])
+                            : resolveHolderParamDesc(sig.parameterJvmDescriptor(i)));
+        }
+        if (includeMask && sig.hasOptionalMask()) {
+            sb.append(sig.isLongOptionalMask() ? 'J' : 'I');
+        }
+        sb.append(')');
+        return sb.toString();
+    }
+
     private static boolean isNamedTopLevelType(TypedTypeDecl decl) {
         return (decl.isStaticTopLevel() || decl.isEnum()) && decl.name() != null;
     }
@@ -234,7 +392,15 @@ final class HirDeclLowerer {
                 return pkgPrefix + raw;
             }
         }
-        String base = Objects.requireNonNullElse(decl.name(), decl.isObject() ? "object" : "type");
+        String fallback =
+                switch (decl.kind()) {
+                    case OBJECT -> "object";
+                    case INTERFACE -> "interface";
+                    case VALUE_CLASS -> "record";
+                    case ENUM -> "enum";
+                    case CLASS -> "class";
+                };
+        String base = Objects.requireNonNullElse(decl.name(), fallback);
         while (true) {
             int seq = collisionSeq[0]++;
             String candidate = base + "$" + seq;
@@ -412,7 +578,7 @@ final class HirDeclLowerer {
                 } finally {
                     activeTypeDeclStack.pop();
                 }
-                activeTypeDeclStack.push(-1);
+                activeTypeDeclStack.push(tid);
                 try {
                     for (TypedExpr stmt : decl.staticStatements()) {
                         discoverExpr(stmt, seenTypes, seenCallables);
@@ -440,7 +606,7 @@ final class HirDeclLowerer {
                 } finally {
                     activeTypeDeclStack.pop();
                 }
-                activeTypeDeclStack.push(-1);
+                activeTypeDeclStack.push(tid);
                 try {
                     for (TypedCallable m : decl.staticMethods()) {
                         discoverCallable(m, seenTypes, seenCallables);
@@ -463,7 +629,7 @@ final class HirDeclLowerer {
                 } finally {
                     activeTypeDeclStack.pop();
                 }
-                activeTypeDeclStack.push(-1);
+                activeTypeDeclStack.push(tid);
                 try {
                     for (TypedExpr stmt : decl.staticStatements()) {
                         discoverExpr(stmt, seenTypes, seenCallables);
@@ -1412,6 +1578,7 @@ final class HirDeclLowerer {
                     builder.sourceName,
                     aliasName,
                     target.ownerJvmName(),
+                    target.ownerIsInterface(),
                     target.jvmMethodName(),
                     target.signature(),
                     target.hasMutParam(),
@@ -1556,11 +1723,15 @@ final class HirDeclLowerer {
                         paramDescs,
                         fn.returnNominalDescriptor(),
                         fn.optionalFlags());
+        String ownerJvm =
+                fn.lambdaOwnerJvmName() != null ? fn.lambdaOwnerJvmName() : builder.className;
+        boolean ownerIsIface = fn.lambdaOwnerJvmName() != null && fn.lambdaOwnerIsInterface();
         return new LoweringTargets.ExportedFunctionTarget(
                 selfKey,
                 builder.sourceName,
                 exportName,
-                builder.className,
+                ownerJvm,
+                ownerIsIface,
                 fn.jvmMethodName(),
                 sig,
                 hasMutParam,

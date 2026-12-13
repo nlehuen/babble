@@ -27,6 +27,7 @@ public final class TypeDescriptor {
         public final int index;
         public boolean hasFunction;
         public boolean isOverload;
+        public boolean exactOverload;
         public Capability capability = Capability.CONST_SHARED;
 
         public Member(String name, int flags, int index, boolean hasFunction, boolean isOverload) {
@@ -41,6 +42,7 @@ public final class TypeDescriptor {
             this.flags &= ~ClassShape.METHOD;
             this.hasFunction = false;
             this.isOverload = false;
+            this.exactOverload = false;
         }
 
         public boolean isMethod() {

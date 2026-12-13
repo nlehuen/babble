@@ -11,6 +11,7 @@ import org.antlr.v4.runtime.ParserRuleContext;
 import org.antlr.v4.runtime.tree.ParseTree;
 import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.analysis.model.Type;
+import org.babblelang.analysis.model.TypeDescriptor;
 import org.babblelang.parser.BabbleParser;
 import org.babblelang.runtime.jvm.JavaTypes;
 
@@ -955,6 +956,10 @@ final class CallableTyper {
      * member).
      */
     boolean isExactOverloadSetExpr(ParserRuleContext expr) {
+        return isExactOverloadSetExpr(expr, Collections.newSetFromMap(new IdentityHashMap<>()));
+    }
+
+    private boolean isExactOverloadSetExpr(ParserRuleContext expr, Set<ParserRuleContext> seen) {
         expr = ScopeAnalysis.unwrap(expr);
         while (expr instanceof BabbleParser.BlockExpressionContext b
                 && b.block().expression().size() == 1) {
@@ -971,31 +976,39 @@ final class CallableTyper {
                                 ? TypeChecker.resolveName(sel, sel.ident().getText(), scope)
                                 : null;
                 if (resolved instanceof BabbleParser.DefExpressionContext def
-                        && !ScopeAnalysis.isVar(def)) {
-                    return def.type() == null
-                            && ScopeAnalysis.unwrap(def.value)
-                                    instanceof BabbleParser.OverloadExpressionContext;
+                        && !ScopeAnalysis.isVar(def)
+                        && def.type() == null
+                        && seen.add(def)) {
+                    return isExactOverloadSetExpr(def.value, seen);
                 }
                 return false;
             }
             Type recv = checker.walk.types.get(sel.nonOrExpr());
-            if (recv instanceof Type.Module) {
-                return true;
+            if (recv instanceof Type.Module mod) {
+                return mod.module().isExactOverloadExport(ScopeAnalysis.selectorName(sel));
             }
             String memberName = ScopeAnalysis.selectorName(sel);
             TypeNode.Member member = null;
             if (recv instanceof Type.Instance inst && !inst.descriptor().isInterface()) {
                 TypeNode tn = checker.pass.typeNode(inst.descriptor());
-                member = tn != null ? tn.members.get(memberName) : null;
+                if (tn == null) {
+                    TypeDescriptor.Member dm = inst.descriptor().members.get(memberName);
+                    return dm != null && dm.exactOverload;
+                }
+                member = tn.members.get(memberName);
             } else if (recv instanceof Type.ClassValue cv) {
                 TypeNode tn = checker.pass.typeNode(cv.descriptor());
-                member = tn != null ? tn.statics.get(memberName) : null;
+                if (tn == null) {
+                    TypeDescriptor.Member dm = cv.descriptor().statics.get(memberName);
+                    return dm != null && dm.exactOverload;
+                }
+                member = tn.statics.get(memberName);
             }
             if (member != null
                     && member.declaration instanceof BabbleParser.DefExpressionContext def) {
                 return def.type() == null
-                        && ScopeAnalysis.unwrap(def.value)
-                                instanceof BabbleParser.OverloadExpressionContext;
+                        && seen.add(def)
+                        && isExactOverloadSetExpr(def.value, seen);
             }
         }
         return false;
@@ -1007,6 +1020,11 @@ final class CallableTyper {
      * or imported alternatives), or {@code null} if {@code expr} is not a known local overload set.
      */
     List<BabbleParser.FunctionLiteralContext> resolveOverloadLiterals(ParserRuleContext expr) {
+        return resolveOverloadLiterals(expr, Collections.newSetFromMap(new IdentityHashMap<>()));
+    }
+
+    private List<BabbleParser.FunctionLiteralContext> resolveOverloadLiterals(
+            ParserRuleContext expr, Set<ParserRuleContext> seen) {
         expr = ScopeAnalysis.unwrap(expr);
         while (expr instanceof BabbleParser.BlockExpressionContext b
                 && b.block().expression().size() == 1) {
@@ -1024,10 +1042,10 @@ final class CallableTyper {
                                 : null;
                 if (resolved instanceof BabbleParser.DefExpressionContext def
                         && !ScopeAnalysis.isVar(def)
-                        && ScopeAnalysis.unwrap(def.value)
-                                instanceof BabbleParser.OverloadExpressionContext ov
-                        && checker.inFile(ov)) {
-                    return checker.walk.overloadAltLiterals.get(ov);
+                        && def.type() == null
+                        && checker.inFile(def)
+                        && seen.add(def)) {
+                    return resolveOverloadLiterals(def.value, seen);
                 }
                 return null;
             }
@@ -1043,10 +1061,10 @@ final class CallableTyper {
             }
             if (member != null
                     && member.declaration instanceof BabbleParser.DefExpressionContext def
-                    && ScopeAnalysis.unwrap(def.value)
-                            instanceof BabbleParser.OverloadExpressionContext ov
-                    && checker.inFile(ov)) {
-                return checker.walk.overloadAltLiterals.get(ov);
+                    && def.type() == null
+                    && checker.inFile(def)
+                    && seen.add(def)) {
+                return resolveOverloadLiterals(def.value, seen);
             }
         }
         return null;

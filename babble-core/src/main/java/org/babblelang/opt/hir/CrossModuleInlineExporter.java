@@ -476,14 +476,26 @@ final class CrossModuleInlineExporter {
                     }
                     if (cls.staticBlock() != null && cls.capturedVars().isEmpty()) {
                         collectCrossModuleStaticMethods(
-                                cls.shape(), cls.staticBlock(), cls, module, topTypes, result);
+                                cls.shape(),
+                                cls.staticBlock(),
+                                cls,
+                                cls.displayName(),
+                                module,
+                                topTypes,
+                                result);
                     }
                 }
             } else if (val instanceof HirExpr.InterfaceExpr ie) {
                 HirInterface iface = module.iface(ie.interfaceId());
                 if (iface != null && iface.staticBlock() != null) {
                     collectCrossModuleStaticMethods(
-                            iface.shape(), iface.staticBlock(), null, module, topTypes, result);
+                            iface.shape(),
+                            iface.staticBlock(),
+                            null,
+                            iface.displayName(),
+                            module,
+                            topTypes,
+                            result);
                 }
             }
         }
@@ -547,6 +559,7 @@ final class CrossModuleInlineExporter {
             ClassShape shape,
             HirStaticBlock staticBlock,
             HirClass ownerCls,
+            String ownerDisplayName,
             HirModule module,
             DetachableTopTypes topTypes,
             Map<String, HirFunction> out) {
@@ -570,7 +583,8 @@ final class CrossModuleInlineExporter {
             if (sv instanceof HirExpr.FunctionRef ref) {
                 HirFunction fn = module.function(ref.functionId());
                 HirFunction exported =
-                        prepareCrossModuleStaticMethod(fn, ownerCls, module, topTypes);
+                        prepareCrossModuleStaticMethod(
+                                fn, ownerCls, ownerDisplayName, module, topTypes);
                 if (exported != null) {
                     out.put(
                             ModuleDescriptor.staticMethodExportKey(shape.id(), sd.name(), -1),
@@ -584,7 +598,8 @@ final class CrossModuleInlineExporter {
                     }
                     HirFunction fn = module.function(ref.functionId());
                     HirFunction exported =
-                            prepareCrossModuleStaticMethod(fn, ownerCls, module, topTypes);
+                            prepareCrossModuleStaticMethod(
+                                    fn, ownerCls, ownerDisplayName, module, topTypes);
                     if (exported != null) {
                         out.put(
                                 ModuleDescriptor.staticMethodExportKey(shape.id(), sd.name(), alt),
@@ -627,12 +642,16 @@ final class CrossModuleInlineExporter {
         List<HirExpr> detachedBody =
                 HirRewriter.rewriteList(
                         fn.body(), e -> detachExprForCrossModule(e, cls, true, module, topTypes));
-        String sym = cls.shape().name() + "." + fn.memberName();
+        String sym = cls.displayName() + "." + fn.memberName();
         return fn.withBody(detachedBody).withSourceIdentity(sym, module.sourceName());
     }
 
     private static HirFunction prepareCrossModuleStaticMethod(
-            HirFunction fn, HirClass ownerCls, HirModule module, DetachableTopTypes topTypes) {
+            HirFunction fn,
+            HirClass ownerCls,
+            String ownerDisplayName,
+            HirModule module,
+            DetachableTopTypes topTypes) {
         if (!InlinePass.isStaticMethodInlineCandidate(fn, -1, InlinePass.MAX_CROSS_MODULE_NODES)) {
             return null;
         }
@@ -655,8 +674,8 @@ final class CrossModuleInlineExporter {
                         fn.body(),
                         e -> detachExprForCrossModule(e, detachCls, false, module, topTypes));
         String sym =
-                ownerCls != null && fn.name() != null
-                        ? ownerCls.shape().name() + "." + fn.name()
+                ownerDisplayName != null && fn.name() != null
+                        ? ownerDisplayName + "." + fn.name()
                         : fn.name();
         return fn.withBody(detachedBody).withSourceIdentity(sym, module.sourceName());
     }

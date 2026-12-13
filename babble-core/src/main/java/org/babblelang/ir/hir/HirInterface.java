@@ -35,6 +35,10 @@ public record HirInterface(
         return shape != null ? shape.id() : null;
     }
 
+    public String displayName() {
+        return HirClass.displayNameFromJvm(jvmName, shape);
+    }
+
     public HirInterface withBodyAndStatic(List<HirExpr> newBody, HirStaticBlock newStatic) {
         return new HirInterface(
                 id,

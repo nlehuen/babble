@@ -472,8 +472,30 @@ public final class WasmProgramLinker {
         // Phase 1c: Declare all functions, class methods, and interface default methods
         for (ModuleLinkInfo info : linkedModules) {
             Set<Integer> perEvalStatics = perEvalStaticMethodIds(info);
+            Map<Integer, String> staticOwnerNames = new HashMap<>();
+            for (HirClass hc : info.input.hir().classes().values()) {
+                if (hc.staticBlock() != null) {
+                    Set<Integer> fnIds = new HashSet<>();
+                    collectStaticFnIds(hc.staticBlock().body(), fnIds);
+                    String ownerDisp = hc.displayName();
+                    for (int fnId : fnIds) {
+                        staticOwnerNames.put(fnId, ownerDisp);
+                    }
+                }
+            }
+            for (HirInterface hi : info.input.hir().interfaces().values()) {
+                if (hi.staticBlock() != null) {
+                    Set<Integer> fnIds = new HashSet<>();
+                    collectStaticFnIds(hi.staticBlock().body(), fnIds);
+                    String ownerDisp = hi.displayName();
+                    for (int fnId : fnIds) {
+                        staticOwnerNames.put(fnId, ownerDisp);
+                    }
+                }
+            }
             for (HirFunction fn : info.input.hir().functions().values()) {
-                declareFunction(info, fn, perEvalStatics.contains(fn.id()));
+                declareFunction(
+                        info, fn, perEvalStatics.contains(fn.id()), staticOwnerNames.get(fn.id()));
             }
             for (HirClass hc : info.input.hir().classes().values()) {
                 if (hc.staticBlock() != null) {
@@ -1205,7 +1227,8 @@ public final class WasmProgramLinker {
         }
     }
 
-    private void declareFunction(ModuleLinkInfo modInfo, HirFunction fn, boolean staticThisEnv) {
+    private void declareFunction(
+            ModuleLinkInfo modInfo, HirFunction fn, boolean staticThisEnv, String staticOwnerName) {
         WasmObjectSystem.ClassInfo ownerClass =
                 fn.ownerClassId() >= 0
                         ? objects.classByLocal(modInfo.index, fn.ownerClassId())
@@ -1286,9 +1309,11 @@ public final class WasmProgramLinker {
         WasmModule.FuncDef directDef = mod.addFunction(fnLabel, directSig, paramNames);
         String babbleSym;
         if (ownerClass != null && fn.memberName() != null) {
-            babbleSym = ownerClass.hir.shape().name() + "." + fn.memberName();
+            babbleSym = ownerClass.hir.displayName() + "." + fn.memberName();
         } else if (ownerIface != null && fn.memberName() != null) {
-            babbleSym = ownerIface.hir.shape().name() + "." + fn.memberName();
+            babbleSym = ownerIface.hir.displayName() + "." + fn.memberName();
+        } else if (staticOwnerName != null && fn.name() != null && !fn.name().isEmpty()) {
+            babbleSym = staticOwnerName + "." + fn.name();
         } else if (fn.name() != null && !fn.name().isEmpty()) {
             babbleSym = fn.name();
         } else if (fn.jvmMethodName() != null && fn.jvmMethodName().startsWith("lambda$")) {

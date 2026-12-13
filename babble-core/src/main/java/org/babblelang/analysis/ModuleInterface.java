@@ -112,6 +112,7 @@ public final class ModuleInterface {
     void typed(TypedModuleSummary summary) {
         this.summary = summary != null ? summary : TypedModuleSummary.EMPTY;
         this.descriptor.setExportedTypes(this.summary.exports());
+        this.descriptor.setExactOverloadExports(this.summary.exactOverloadExports());
     }
 
     /** The file's published summary, or null if the file is still being analysed (a cycle). */

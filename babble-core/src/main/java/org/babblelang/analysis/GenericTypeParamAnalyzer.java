@@ -90,6 +90,7 @@ public final class GenericTypeParamAnalyzer {
         if (!sp.hasLocation()) {
             return;
         }
+        String tdLabel = td.name() != null ? td.name() : td.typeDescriptor().name;
         for (Type.TypeVar tv : vars) {
             if (!isOptedOut(tv.name()) && !used.contains(tv)) {
                 emitWarning.accept(
@@ -98,7 +99,7 @@ public final class GenericTypeParamAnalyzer {
                                         "Unused type parameter '"
                                                 + tv.name()
                                                 + "' on '"
-                                                + td.name()
+                                                + tdLabel
                                                 + "'",
                                         sp)
                                 .primaryLabel(

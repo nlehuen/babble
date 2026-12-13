@@ -689,7 +689,16 @@ def evalExpr = fn io (rtId: int, e: shared ast.Expr, env: Env, nameHint: string?
         return classEval.evalInterfaceExpr(e, env, nameHint, hook, rt.currentPath)
     )
     if e is ast.ObjectExpr then (
-        return classEval.evalObjectExpr(e, env, nameHint, hook, rt.currentPath)
+        def objMod = if rt.currentPath != null then (rt.currentPath!) else ("<input>")
+        def objSym = (if nameHint != null then (nameHint) else ("object")) + ".init"
+        pushCallFrame(rt, objMod, objSym, e.span.line)
+        try (
+            return classEval.evalObjectExpr(e, env, nameHint, hook, rt.currentPath)
+        ) catch gt: vals.GuestThrow then (
+            throw stampThrow(rt, gt)
+        ) finally (
+            popCallFrame(rt)
+        )
     )
     if e is ast.EnumExpr then (
         return classEval.evalEnumExpr(rtId, e, env, nameHint, hook, rt.currentPath)
@@ -1423,7 +1432,11 @@ def invokeFn = fn io (
     )
 
     def frameMod = if fnVal.sourcePath != null then (fnVal.sourcePath!) else if rt.currentPath != null then (rt.currentPath!) else ("<input>")
-    def frameSym = if thisClass != null and fnVal.name != null then (
+    def frameSym = if fnVal.ownerTypeName != null and fnVal.name != null then (
+        fnVal.ownerTypeName! + "." + fnVal.name!
+    ) else if ownerIface != null and fnVal.name != null then (
+        ownerIface.name + "." + fnVal.name!
+    ) else if thisClass != null and fnVal.name != null then (
         thisClass.name + "." + fnVal.name!
     ) else if fnVal.name != null then (
         fnVal.name!

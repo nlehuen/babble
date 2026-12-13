@@ -34,6 +34,7 @@ public final class ModuleDescriptor {
     private volatile Map<String, Object> exportedConstants = Map.of();
     private volatile Map<String, LoweringTargets.TypeHierarchyInfo> typeHierarchies = Map.of();
     private volatile Map<String, Type> exportedTypes;
+    private volatile Set<String> exactOverloadExports = Set.of();
 
     public ModuleDescriptor(String[] orderedExports, String moduleKey) {
         this.exports = Set.of(orderedExports);
@@ -53,6 +54,7 @@ public final class ModuleDescriptor {
                 Map.of(); // -1 exportIndex so LoweringAnalyzer emits DynamicSelect, not
         // ModuleExportGet
         this.exportedTypes = Map.copyOf(members);
+        this.exactOverloadExports = Set.copyOf(members.keySet());
     }
 
     /**
@@ -264,6 +266,21 @@ public final class ModuleDescriptor {
     /** Publishes the module's exported types once analysis finishes. */
     public void setExportedTypes(Map<String, Type> types) {
         this.exportedTypes = types != null ? Map.copyOf(types) : Map.of();
+    }
+
+    /**
+     * Publishes the exported names whose runtime value is guaranteed to match their exact overload
+     * set.
+     */
+    public void setExactOverloadExports(Set<String> names) {
+        this.exactOverloadExports = names != null ? Set.copyOf(names) : Set.of();
+    }
+
+    /**
+     * Whether {@code exportName} is guaranteed to hold its exact statically visible overload set.
+     */
+    public boolean isExactOverloadExport(String exportName) {
+        return exportName != null && exactOverloadExports.contains(exportName);
     }
 
     /** Whether analysis has finished and published exported types (false while in a cycle). */

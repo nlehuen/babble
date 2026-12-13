@@ -374,6 +374,32 @@ public record HirClass(
         return true;
     }
 
+    public String displayName() {
+        return displayNameFromJvm(jvmName, shape);
+    }
+
+    public static String displayNameFromJvm(String jvmName, ClassShape shape) {
+        if (jvmName != null && !jvmName.isEmpty()) {
+            int slash = jvmName.lastIndexOf('/');
+            String simple = slash >= 0 ? jvmName.substring(slash + 1) : jvmName;
+            int dollar = simple.lastIndexOf('$');
+            if (dollar > 0 && dollar + 1 < simple.length()) {
+                boolean allDigits = true;
+                for (int i = dollar + 1; i < simple.length(); i++) {
+                    if (!Character.isDigit(simple.charAt(i))) {
+                        allDigits = false;
+                        break;
+                    }
+                }
+                if (allDigits) {
+                    return simple.substring(0, dollar);
+                }
+            }
+            return simple;
+        }
+        return shape != null ? shape.name() : "type";
+    }
+
     public String methodName(String member) {
         return org.babblelang.analysis.model.JvmMethodNames.interfaceBaseMethodName(member, null);
     }

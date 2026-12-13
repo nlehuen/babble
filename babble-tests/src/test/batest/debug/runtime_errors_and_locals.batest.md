@@ -221,8 +221,232 @@ error\[E0601\]:.*
 ```
 
 ```stacktrace
-at fail (<input>:2)
+at Util.fail (<input>:2)
 at <module> (<input>:4)
+```
+
+## Named and anonymous object methods keep their binding name on the stack
+
+```babble
+def nothing = object (
+    def fail = fn (n: int): int -> ( 10 // n )
+)
+nothing.fail(0)
+```
+
+```diagnostic
+# diagnostic regex
+error\[E0601\]:.*
+```
+
+```stacktrace
+at nothing.fail (<input>:2)
+at <module> (<input>:4)
+```
+
+## Anonymous object method uses object on the stack
+
+```babble
+(object ( def fail = fn (n: int): int -> ( 10 // n ) )).fail(0)
+```
+
+```diagnostic
+# diagnostic regex
+error\[E0601\]:.*
+```
+
+```stacktrace
+at object.fail (<input>:1)
+at <module> (<input>:1)
+```
+
+## Named object init stack frame
+
+```babble
+def nothing = object (
+    init (
+        var z = 1
+        z -= 1
+        10 // z
+    )
+)
+```
+
+```diagnostic
+# diagnostic regex
+error\[E0601\]:.*
+```
+
+```stacktrace
+at nothing.init (<input>:5)
+at <module> (<input>:1)
+```
+
+## Anonymous object init stack frame
+
+```babble
+object (
+    init (
+        var z = 1
+        z -= 1
+        10 // z
+    )
+)
+```
+
+```diagnostic
+# diagnostic regex
+error\[E0601\]:.*
+```
+
+```stacktrace
+at object.init (<input>:5)
+at <module> (<input>:1)
+```
+
+## Static interface method stack frame
+
+```babble
+def Iface = interface () static (
+    def fail = fn (n: int): int -> ( 10 // n )
+)
+Iface.fail(0)
+```
+
+```diagnostic
+# diagnostic regex
+error\[E0601\]:.*
+```
+
+```stacktrace
+at Iface.fail (<input>:2)
+at <module> (<input>:4)
+```
+
+## Static enum method stack frame
+
+```babble
+def E = enum (
+    def A
+) static (
+    def fail = fn (n: int): int -> ( 10 // n )
+)
+E.fail(0)
+```
+
+```diagnostic
+# diagnostic regex
+error\[E0601\]:.*
+```
+
+```stacktrace
+at E.fail (<input>:4)
+at <module> (<input>:6)
+```
+
+## Anonymous record static method stack frame
+
+```babble
+(record () () static ( def fail = fn (n: int): int -> ( 10 // n ) )).fail(0)
+```
+
+```diagnostic
+# diagnostic regex
+error\[E0601\]:.*
+```
+
+```stacktrace
+at record.fail (<input>:1)
+at <module> (<input>:1)
+```
+
+## Anonymous class static method stack frame
+
+```babble
+(class () () static ( def fail = fn (n: int): int -> ( 10 // n ) )).fail(0)
+```
+
+```diagnostic
+# diagnostic regex
+error\[E0601\]:.*
+```
+
+```stacktrace
+at class.fail (<input>:1)
+at <module> (<input>:1)
+```
+
+## Anonymous interface static method stack frame
+
+```babble
+(interface () static ( def fail = fn (n: int): int -> ( 10 // n ) )).fail(0)
+```
+
+```diagnostic
+# diagnostic regex
+error\[E0601\]:.*
+```
+
+```stacktrace
+at interface.fail (<input>:1)
+at <module> (<input>:1)
+```
+
+## Anonymous enum static method stack frame
+
+```babble
+(enum ( def A ) static ( def fail = fn (n: int): int -> ( 10 // n ) )).fail(0)
+```
+
+```diagnostic
+# diagnostic regex
+error\[E0601\]:.*
+```
+
+```stacktrace
+at enum.fail (<input>:1)
+at <module> (<input>:1)
+```
+
+## Qualified sibling call inside static block keeps both owner frames
+
+```babble
+def Util = class () () static (
+    def fail = fn (n: int): int -> ( 10 // n )
+    def wrap = fn (n: int): int -> ( Util.fail(n) )
+)
+Util.wrap(0)
+```
+
+```diagnostic
+# diagnostic regex
+error\[E0601\]:.*
+```
+
+```stacktrace
+at Util.fail (<input>:2)
+at Util.wrap (<input>:3)
+at <module> (<input>:5)
+```
+
+## First-class static method value keeps owner frame
+
+```babble
+def Util = class () () static (
+    def fail = fn (n: int): int -> ( 10 // n )
+)
+def f: fn (int): int = Util.fail
+f(0)
+```
+
+```diagnostic
+# diagnostic regex
+error\[E0601\]:.*
+```
+
+```stacktrace
+at Util.fail (<input>:2)
+at <module> (<input>:5)
 ```
 
 ## Multiple throw sites on the same line maintain exact parity

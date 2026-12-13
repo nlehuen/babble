@@ -67,7 +67,7 @@ final class MethodEntryEmitter {
         ClassGen gen = emitter.classGen(cls.id());
         List<org.babblelang.ir.hir.HirConstructor> ctors = cls.constructors();
         if (ctors.isEmpty()) {
-            String method = "cls$" + (classBodyCount++) + "$" + cls.shape().name();
+            String method = "cls$" + (classBodyCount++) + "$" + cls.displayName();
             pendingMethods.add(() -> generateClassBody(cls, null, method));
             String[] single = new String[] {method};
             scheduledClassConstructors.put(cls.id(), single);
@@ -84,8 +84,8 @@ final class MethodEntryEmitter {
                 }
                 methods[k] =
                         ctors.size() == 1
-                                ? "cls$" + baseIdx + "$" + cls.shape().name()
-                                : "cls$" + baseIdx + "$" + cls.shape().name() + "$" + k;
+                                ? "cls$" + baseIdx + "$" + cls.displayName()
+                                : "cls$" + baseIdx + "$" + cls.displayName() + "$" + k;
             }
         }
         scheduledClassConstructors.put(cls.id(), methods);
@@ -164,7 +164,7 @@ final class MethodEntryEmitter {
         }
         ClassWriter targetWriter = emitter.functionOwnerWriter(fn);
         int access =
-                (targetWriter != emitter.classWriter || method.startsWith("lambda$"))
+                method.startsWith("lambda$")
                         ? (ACC_PRIVATE | ACC_STATIC | ACC_SYNTHETIC)
                         : (ACC_PUBLIC | ACC_STATIC);
         emitter.beginMethod(
@@ -184,9 +184,10 @@ final class MethodEntryEmitter {
         boolean captureFree = emitter.captureFreeFunctions.contains(fn.id());
         ClassWriter targetWriter = emitter.functionOwnerWriter(fn);
         int access =
-                (targetWriter != emitter.classWriter || method.startsWith("lambda$"))
+                method.startsWith("lambda$")
                         ? (ACC_PRIVATE | ACC_STATIC | ACC_SYNTHETIC)
-                        : ((emitter.elidedPrivateFunctions.contains(fn.id())
+                        : (((targetWriter == emitter.classWriter
+                                                && emitter.elidedPrivateFunctions.contains(fn.id()))
                                         ? ACC_PRIVATE
                                         : ACC_PUBLIC)
                                 | ACC_STATIC);

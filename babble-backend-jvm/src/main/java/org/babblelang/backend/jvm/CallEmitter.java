@@ -347,7 +347,7 @@ final class CallEmitter {
             LoweringTargets.FunctionSignature sig = ext.signature();
             ownerJvm = ext.ownerJvmName();
             methodName = ext.jvmMethodName();
-            ownerIsIface = false;
+            ownerIsIface = ext.ownerIsInterface();
             hasOptionalMask = sig.hasOptionalMask();
             optionalFlags = sig.optionalParams();
             captureFreeStatic = ext.captureFreeStatic();
@@ -413,7 +413,7 @@ final class CallEmitter {
             LoweringTargets.FunctionSignature sig = ext.signature();
             ownerJvm = ext.ownerJvmName();
             methodName = ext.jvmMethodName();
-            ownerIsIface = false;
+            ownerIsIface = ext.ownerIsInterface();
             hasOptionalMask = sig.hasOptionalMask();
             optionalFlags = sig.optionalParams();
             captureFreeStatic = ext.captureFreeStatic();

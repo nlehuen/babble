@@ -137,7 +137,7 @@ export def describeVal = fn (v: Val): string -> (
     if v is vals.DoubleVal then (return "double")
     if v is vals.CharVal then (return "char")
     if v is vals.StringVal then (return "string")
-    if v is vals.InstanceVal then (return v.cls.name)
+    if v is vals.InstanceVal then (return if v.cls.isObject then ("object") else (v.cls.name))
     if v is vals.ClassVal then (return v.name)
     if v is vals.InterfaceVal then (return v.name)
     if v is vals.ArrayVal then (return "array of " + nestedArrayTag(v.elemTag))
@@ -231,7 +231,7 @@ export def formatVal = fn io (v: shared Val, hook: shared CallHook?): string -> 
             sb.append(")")
             return sb.toString()
         )
-        return v.cls.name + "@" + string(v.cls.id)
+        return (if v.cls.isObject then ("object") else (v.cls.name)) + "@" + string(v.cls.id)
     )
     if v is vals.ArrayVal then (
         def key = "A:" + string(v.heapId)

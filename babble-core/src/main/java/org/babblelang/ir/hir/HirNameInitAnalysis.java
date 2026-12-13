@@ -121,26 +121,40 @@ final class HirNameInitAnalysis {
                             classCtorGuaranteedDefs.put(ce.classId(), ctorDefs);
                             if (!cls.isObject()
                                     && isNonEscapingStaticBlock(cls.staticBlock(), beforeThisStmt)
-                                    && isNonEscapingClassBody(cls, ctorDefs)) {
+                                    && isNonEscapingEnumInits(cls.enumInfo(), beforeThisStmt)) {
                                 Set<String> selfDefs = new HashSet<>(headerInitialized);
                                 selfDefs.addAll(beforeThisStmt);
                                 selfDefs.add(d.name());
-                                for (Integer fnId : cls.methodFunctionIds().values()) {
-                                    methodGuaranteedDefs.put(fnId, selfDefs);
-                                }
-                                for (List<Integer> ovIds :
-                                        cls.overloadMethodFunctionIds().values()) {
-                                    for (Integer fnId : ovIds) {
+                                registerStaticBlockMethodDefs(
+                                        cls.staticBlock(), selfDefs, methodGuaranteedDefs);
+                                if (isNonEscapingClassBody(cls, ctorDefs)) {
+                                    for (Integer fnId : cls.methodFunctionIds().values()) {
                                         methodGuaranteedDefs.put(fnId, selfDefs);
                                     }
-                                }
-                                for (Integer fnId : cls.unboxedMethodFunctionIds().values()) {
-                                    methodGuaranteedDefs.put(fnId, selfDefs);
+                                    for (List<Integer> ovIds :
+                                            cls.overloadMethodFunctionIds().values()) {
+                                        for (Integer fnId : ovIds) {
+                                            methodGuaranteedDefs.put(fnId, selfDefs);
+                                        }
+                                    }
+                                    for (Integer fnId : cls.unboxedMethodFunctionIds().values()) {
+                                        methodGuaranteedDefs.put(fnId, selfDefs);
+                                    }
                                 }
                             }
                         }
                     } else if (val instanceof HirExpr.InterfaceExpr ie) {
                         ifaceStaticGuaranteedDefs.put(ie.interfaceId(), beforeThisStmt);
+                        HirInterface iface = interfacesMap.get(ie.interfaceId());
+                        if (iface != null
+                                && iface.staticBlock() != null
+                                && isNonEscapingStaticBlock(iface.staticBlock(), beforeThisStmt)) {
+                            Set<String> selfDefs = new HashSet<>(headerInitialized);
+                            selfDefs.addAll(beforeThisStmt);
+                            selfDefs.add(d.name());
+                            registerStaticBlockMethodDefs(
+                                    iface.staticBlock(), selfDefs, methodGuaranteedDefs);
+                        }
                     }
                     precedingTopDefs.add(d.name());
                 }
@@ -240,6 +254,31 @@ final class HirNameInitAnalysis {
                         interfacesMap.put(
                                 iface.id(),
                                 iface.withBodyAndStatic(iface.body(), newStatic.withBody(sb)));
+                    }
+                }
+            }
+        }
+
+        private static void registerStaticBlockMethodDefs(
+                HirStaticBlock sb,
+                Set<String> selfDefs,
+                Map<Integer, Set<String>> methodGuaranteedDefs) {
+            if (sb == null) {
+                return;
+            }
+            for (HirExpr stmt : sb.body()) {
+                HirExpr u = unwrapTransparent(stmt);
+                if (u instanceof HirExpr.Def sd
+                        && sd.target().kind() == LoweringTargets.DefKind.STATIC) {
+                    HirExpr sv = unwrapTransparent(sd.value());
+                    if (sv instanceof HirExpr.FunctionRef ref) {
+                        methodGuaranteedDefs.put(ref.functionId(), selfDefs);
+                    } else if (sv instanceof HirExpr.MakeOverloadSet mos) {
+                        for (HirExpr op : mos.operands()) {
+                            if (unwrapTransparent(op) instanceof HirExpr.FunctionRef ref) {
+                                methodGuaranteedDefs.put(ref.functionId(), selfDefs);
+                            }
+                        }
                     }
                 }
             }

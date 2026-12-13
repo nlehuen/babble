@@ -132,13 +132,14 @@ final class TypedDeclEmitter {
                 staticBlock != null ? b.bindings.resolveFrameBindings(staticBlock) : List.of();
         boolean inFile = node.ctx != null && b.checker.inFile(node.ctx);
         boolean isStaticTopLevel = isStaticTopLevelTypeExpr(node.ctx);
+        String declName = node.ctx != null ? ScopeAnalysis.definedName(node.ctx) : node.name;
 
         TypedTypeDecl decl =
                 new TypedTypeDecl(
                         tid,
                         node.id,
                         node.kind,
-                        node.name,
+                        declName,
                         node.descriptor,
                         inFile,
                         isStaticTopLevel,

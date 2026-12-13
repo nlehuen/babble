@@ -7,6 +7,11 @@ References: BIP062 (logical stack-trace parity across interpret/-O0/-O1/-O2/wasm
 export def divide = fn (a: int, b: int): int -> (
     a // b
 )
+export def Math = class () () static (
+    def divide = fn (a: int, b: int): int -> (
+        a // b
+    )
+)
 ```
 
 ## Multi-frame cross-module division by zero
@@ -145,4 +150,32 @@ at failAt.<fn> (<input>:11)
 at runThunk (<input>:7)
 at Loud.failAt (<input>:11)
 at <module> (<input>:14)
+```
+
+## Cross-module inlined static method reconstructs owner frame
+
+```babble
+;; skip interpreter-lean: virtual modules
+def c = import("calc.ba")
+def outer = fn (n: int): int -> (
+    if n < 0 then ( recurse(n + 1) ) else ( c.Math.divide(10, n) )
+)
+outer(0)
+```
+
+```error
+java.lang.ArithmeticException: / by zero
+```
+
+```stacktrace
+at Math.divide (calc.ba:6)
+at outer (<input>:3)
+at <module> (<input>:5)
+```
+
+```stacktrace
+# stacktrace -O1,-O2
+at Math.divide (calc.ba:6) [inlined]
+at outer (<input>:3)
+at <module> (<input>:5)
 ```

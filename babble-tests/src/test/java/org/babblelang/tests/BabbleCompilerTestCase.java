@@ -215,12 +215,12 @@ public class BabbleCompilerTestCase {
         Assertions.assertEquals(4, script.eval(new SimpleBindings()));
         assertVerifies(script);
 
-        // The script class holds the anonymous object factory; capture-free interface default
-        // methods emit directly inside their JVM interface (BIP065-I4).
+        // The script class holds the named object factory (cls$*$o); capture-free interface
+        // default methods emit directly inside their JVM interface (BIP065-I4).
         List<String> names = methodNames(script);
         Assertions.assertTrue(
-                names.stream().anyMatch(name -> name.matches("cls\\$\\d+\\$object")),
-                "cls$*$object in " + names);
+                names.stream().anyMatch(name -> name.matches("cls\\$\\d+\\$o")),
+                "cls$*$o in " + names);
         Assertions.assertTrue(
                 names.stream().noneMatch(name -> name.matches("fn\\$\\d+\\$d")),
                 "fn$*$d retired from script class in " + names);
