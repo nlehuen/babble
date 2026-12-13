@@ -583,9 +583,6 @@ final class CppObjectRuntimeEmitter {
         defSb.append("    ").append(ci.staticInitFnName).append("();\n");
         defSb.append("    ").append(ci.objectInitFnName).append("_state = 1;\n");
         defSb.append("    auto _inst = ").append(ctor.cppName()).append("();\n");
-        defSb.append("    const_cast<")
-                .append(ci.structName)
-                .append("*>(_inst.get())->hdr.rc = babble::kImmortalRc;\n");
         defSb.append("    ").append(ci.objectSingletonName).append(" = std::move(_inst);\n");
         defSb.append("    ").append(ci.objectInitFnName).append("_state = 2;\n");
         defSb.append("    return ").append(ci.objectSingletonName).append(";\n}\n\n");

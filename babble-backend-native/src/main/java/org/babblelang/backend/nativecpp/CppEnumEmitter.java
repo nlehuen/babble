@@ -72,7 +72,6 @@ final class CppEnumEmitter {
                             + ">("
                             + ci.runtimeTypeId
                             + ");");
-            ctx.emitLine(rawVar + "->hdr.rc = babble::kImmortalRc;");
             ctx.emitLine(
                     "new (&"
                             + rawVar
