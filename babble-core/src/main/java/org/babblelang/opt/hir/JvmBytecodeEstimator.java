@@ -307,13 +307,11 @@ final class JvmBytecodeEstimator {
             }
             case HirExpr.DirectThisMethodCall c -> 3 + (c.receiver().meta().nonNull() ? 0 : 5);
             case HirExpr.DirectStaticMethodCall c -> {
-                int disp = c.externalTarget() != null ? 3 : 15;
-                int recvBytes =
-                        (c.externalTarget() != null
-                                        && HirCaptureFreeAnalysis.isPureDefinedStaticCallee(
-                                                c.receiver()))
-                                ? 0
-                                : estimateOpt(c.receiver(), false, env);
+                boolean capFree = isCaptureFreeDirectStaticCall(c, env);
+                boolean pureRecv =
+                        capFree && HirCaptureFreeAnalysis.isPureDefinedStaticCallee(c.receiver());
+                int disp = capFree ? (pureRecv || c.externalTarget() != null ? 3 : 11) : 15;
+                int recvBytes = pureRecv ? 0 : estimateOpt(c.receiver(), false, env);
                 yield disp + recvBytes;
             }
             case HirExpr.DynamicCall c -> 12 + estimateExpr(c.callee(), false, env);
@@ -459,6 +457,15 @@ final class JvmBytecodeEstimator {
             state[0]++;
             return;
         }
+        if (expr instanceof HirExpr.DirectNew rn
+                && rn.classRefIsInstance()
+                && HirRewriter.unwrapTransparent(rn.classRef()) instanceof HirExpr.ThisRef tr
+                && tr.enclosingClassId() == clsId) {
+            for (HirExpr arg : rn.args()) {
+                scanOnlyThisFieldProjections(arg, clsId, state);
+            }
+            return;
+        }
         if (expr instanceof HirExpr.ThisRef tr && tr.enclosingClassId() == clsId) {
             state[1] = 1;
             return;
@@ -488,6 +495,14 @@ final class JvmBytecodeEstimator {
         if (expr == null || state[1] != 0) return;
         if (expr instanceof HirExpr.ThisFieldGet g && isVarReadOf(g.receiver(), varId)) {
             state[0]++;
+            return;
+        }
+        if (expr instanceof HirExpr.DirectNew rn
+                && rn.classRefIsInstance()
+                && isVarReadOf(rn.classRef(), varId)) {
+            for (HirExpr arg : rn.args()) {
+                scanOnlyVarFieldProjections(arg, varId, state);
+            }
             return;
         }
         if (expr instanceof HirExpr.VarRead vr && vr.var().id() == varId) {
@@ -887,14 +902,16 @@ final class JvmBytecodeEstimator {
                                     + (c.receiver().meta().nonNull() ? 0 : 5)
                                     + estimateExpr(c.receiver(), false, env)
                                     + sumCallArgs(c.args(), env);
-                    case HirExpr.DirectStaticMethodCall c ->
-                            (c.externalTarget() != null ? 3 : 15)
-                                    + (c.externalTarget() != null
-                                                    && HirCaptureFreeAnalysis
-                                                            .isPureDefinedStaticCallee(c.receiver())
-                                            ? 0
-                                            : estimateOpt(c.receiver(), false, env))
-                                    + sumExprs(c.args(), env);
+                    case HirExpr.DirectStaticMethodCall c -> {
+                        boolean capFree = isCaptureFreeDirectStaticCall(c, env);
+                        boolean pureRecv =
+                                capFree
+                                        && HirCaptureFreeAnalysis.isPureDefinedStaticCallee(
+                                                c.receiver());
+                        int disp = capFree ? (pureRecv || c.externalTarget() != null ? 3 : 11) : 15;
+                        int recv = pureRecv ? 0 : estimateOpt(c.receiver(), false, env);
+                        yield disp + recv + sumExprs(c.args(), env);
+                    }
                     case HirExpr.InterfaceCall c ->
                             5
                                     + (c.receiver().meta().nonNull() ? 0 : 5)
@@ -937,7 +954,16 @@ final class JvmBytecodeEstimator {
     }
 
     static boolean isCaptureFreeDirectCall(HirExpr.DirectBabbleCall c, EstimateEnv env) {
-        return c.externalTarget() != null || env.captureFreeFns.contains(c.targetFunctionId());
+        return c.externalTarget() != null
+                ? c.externalTarget().captureFreeStatic()
+                : env.captureFreeFns.contains(c.targetFunctionId());
+    }
+
+    static boolean isCaptureFreeDirectStaticCall(
+            HirExpr.DirectStaticMethodCall c, EstimateEnv env) {
+        return c.externalTarget() != null
+                ? c.externalTarget().captureFreeStatic()
+                : env.captureFreeFns.contains(c.targetFunctionId());
     }
 
     private static int estimateConstBytes(HirExpr.Const c) {

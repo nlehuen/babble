@@ -335,6 +335,100 @@ class JvmBytecodeEstimatorTestCase {
                 JvmBytecodeEstimator.countOnlyVarFieldProjections(
                         List.of(new HirExpr.Literally(varGet, INT_META)), 7));
         assertEquals(0, JvmBytecodeEstimator.countOnlyVarFieldProjections(List.of(pvr, varGet), 7));
+
+        HirExpr.DirectNew thisWitnessNew =
+                new HirExpr.DirectNew(
+                        -1,
+                        "Pt#1",
+                        "babble/Pt",
+                        0,
+                        true,
+                        this0,
+                        true,
+                        new PrimitiveKind[] {PrimitiveKind.INT},
+                        0,
+                        List.of(thisGet),
+                        null,
+                        NONNULL_OBJ,
+                        new String[] {"I"},
+                        true,
+                        true,
+                        false);
+        assertEquals(
+                1, JvmBytecodeEstimator.countOnlyThisFieldProjections(List.of(thisWitnessNew), 0));
+        HirExpr.DirectNew varWitnessNew =
+                new HirExpr.DirectNew(
+                        -1,
+                        "Pt#1",
+                        "babble/Pt",
+                        0,
+                        true,
+                        pvr,
+                        true,
+                        new PrimitiveKind[] {PrimitiveKind.INT},
+                        0,
+                        List.of(varGet),
+                        null,
+                        NONNULL_OBJ,
+                        new String[] {"I"},
+                        true,
+                        true,
+                        false);
+        assertEquals(
+                1, JvmBytecodeEstimator.countOnlyVarFieldProjections(List.of(varWitnessNew), 7));
+
+        LoweringTargets.FunctionSignature oneIntSig =
+                new LoweringTargets.FunctionSignature(
+                        new PrimitiveKind[] {PrimitiveKind.INT},
+                        PrimitiveKind.INT,
+                        0,
+                        -1,
+                        new String[] {"I"},
+                        "I",
+                        new boolean[] {false},
+                        "mk");
+        LoweringTargets.ExportedFunctionTarget cfExt =
+                new LoweringTargets.ExportedFunctionTarget(
+                        "m",
+                        "m.ba",
+                        "C.mk",
+                        "babble/m/MBa",
+                        "mk",
+                        oneIntSig,
+                        false,
+                        EffectSet.EMPTY,
+                        null,
+                        "C#1",
+                        "mk",
+                        0,
+                        -1,
+                        true,
+                        -1);
+        LoweringTargets.ExportedFunctionTarget nonCfExt = cfExt.withCaptureFreeStatic(false);
+        HirExpr pureRecv = new HirExpr.NameRead("C", true, true, NONNULL_OBJ);
+        HirExpr impureRecv = new HirExpr.NameRead("C", false, false, NONNULL_OBJ);
+        HirExpr arg1 = new HirExpr.Const(1, INT_META);
+        assertEquals(
+                4,
+                JvmBytecodeEstimator.estimateExpr(
+                        new HirExpr.DirectStaticMethodCall(
+                                pureRecv, "mk", -1, -1, cfExt, List.of(arg1), null, INT_META),
+                        false,
+                        env));
+        assertEquals(
+                11,
+                JvmBytecodeEstimator.estimateExpr(
+                        new HirExpr.DirectStaticMethodCall(
+                                impureRecv, "mk", -1, -1, cfExt, List.of(arg1), null, INT_META),
+                        false,
+                        env));
+        assertEquals(
+                23,
+                JvmBytecodeEstimator.estimateExpr(
+                        new HirExpr.DirectStaticMethodCall(
+                                impureRecv, "mk", -1, -1, nonCfExt, List.of(arg1), null, INT_META),
+                        false,
+                        env));
     }
 
     @Test

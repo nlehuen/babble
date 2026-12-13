@@ -1024,15 +1024,29 @@ final class HirEmitter {
                                         HirCaptureFreeAnalysis.isPureDefinedStaticCallee(
                                                         dc.callee())
                                                 && (dc.externalTarget() != null
-                                                        ? (!dc.externalTarget().isStaticMethod()
-                                                                && dc.externalTarget()
-                                                                        .captureFreeStatic())
+                                                        ? dc.externalTarget().captureFreeStatic()
                                                         : captureFreeFunctions.contains(
                                                                 dc.targetFunctionId()));
                                 if (!pureStaticCallee) {
                                     accept(dc.callee());
                                 }
                                 for (HirExpr arg : dc.args()) {
+                                    accept(arg);
+                                }
+                                return;
+                            }
+                            case HirExpr.DirectStaticMethodCall sc -> {
+                                boolean pureStaticCallee =
+                                        HirCaptureFreeAnalysis.isPureDefinedStaticCallee(
+                                                        sc.receiver())
+                                                && (sc.externalTarget() != null
+                                                        ? sc.externalTarget().captureFreeStatic()
+                                                        : captureFreeFunctions.contains(
+                                                                sc.targetFunctionId()));
+                                if (!pureStaticCallee) {
+                                    accept(sc.receiver());
+                                }
+                                for (HirExpr arg : sc.args()) {
                                     accept(arg);
                                 }
                                 return;

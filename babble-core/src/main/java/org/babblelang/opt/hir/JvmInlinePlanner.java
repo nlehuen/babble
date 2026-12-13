@@ -77,6 +77,8 @@ final class JvmInlinePlanner {
             EstimateEnv env,
             Set<Integer> scalarizableVars,
             Set<Integer> unboxedParamVars,
+            Set<Integer> escapingVars,
+            Map<Integer, List<Integer>> copySources,
             int[] lexicalIdx,
             List<CandidateSite> out) {}
 
@@ -598,9 +600,29 @@ final class JvmInlinePlanner {
         }
 
         Set<Integer> unboxedParams = findUnboxableInterfaceParams(currentFnId, env.module());
+        Set<Integer> escapingVars = new HashSet<>();
+        Map<Integer, List<Integer>> copySources = new LinkedHashMap<>();
+        ScanCtx escapeCtx =
+                new ScanCtx(
+                        ownerMethodId,
+                        currentFnId,
+                        env,
+                        Set.of(),
+                        unboxedParams,
+                        escapingVars,
+                        copySources,
+                        new int[] {0},
+                        null);
+        for (int g = 0; g < stmtGroups.size(); g++) {
+            boolean tailEscapes = lastGroupTailEscapes && g == stmtGroups.size() - 1;
+            collectInList(stmtGroups.get(g), !tailEscapes, 0, false, escapeCtx);
+        }
+        propagateEscapingCopies(escapingVars, copySources);
+
         Set<Integer> scalarizableVars = new HashSet<>(unboxedParams);
         for (List<HirExpr> group : stmtGroups) {
-            collectScalarizableRecordVars(group, ownerMethodId, currentFnId, env, scalarizableVars);
+            collectScalarizableRecordVars(
+                    group, ownerMethodId, currentFnId, env, escapingVars, scalarizableVars);
         }
 
         List<CandidateSite> candidates = new ArrayList<>();
@@ -611,6 +633,8 @@ final class JvmInlinePlanner {
                         env,
                         scalarizableVars,
                         unboxedParams,
+                        escapingVars,
+                        Map.of(),
                         new int[] {0},
                         candidates);
         for (int g = 0; g < stmtGroups.size(); g++) {
@@ -729,14 +753,20 @@ final class JvmInlinePlanner {
             int ownerMethodId,
             int currentFnId,
             EstimateEnv env,
+            Set<Integer> escapingVars,
             Set<Integer> out) {
         for (HirExpr s : stmts) {
-            scanScalarizableRecordVars(s, ownerMethodId, currentFnId, env, out);
+            scanScalarizableRecordVars(s, ownerMethodId, currentFnId, env, escapingVars, out);
         }
     }
 
     private static void scanScalarizableRecordVars(
-            HirExpr expr, int ownerMethodId, int currentFnId, EstimateEnv env, Set<Integer> out) {
+            HirExpr expr,
+            int ownerMethodId,
+            int currentFnId,
+            EstimateEnv env,
+            Set<Integer> escapingVars,
+            Set<Integer> out) {
         if (expr == null || expr instanceof HirExpr.Literally) {
             return;
         }
@@ -746,13 +776,15 @@ final class JvmInlinePlanner {
                 && !d.var().cell()
                 && !d.var().isCaptured()
                 && d.var().primitiveKind() == PrimitiveKind.NONE
+                && !escapingVars.contains(d.var().id())
                 && isScalarizableRecordExpr(d.value(), ownerMethodId, currentFnId, env, out)) {
             out.add(d.var().id());
         }
         HirRewriter.rewriteChildren(
                 expr,
                 child -> {
-                    scanScalarizableRecordVars(child, ownerMethodId, currentFnId, env, out);
+                    scanScalarizableRecordVars(
+                            child, ownerMethodId, currentFnId, env, escapingVars, out);
                     return child;
                 });
     }
@@ -834,57 +866,66 @@ final class JvmInlinePlanner {
         }
 
         EstimateEnv env = ctx.env();
-        InlinePass.ResolvedCallSite resolved =
-                InlinePass.tryResolveCallSite(
-                        expr,
-                        ctx.ownerMethodId(),
-                        ctx.currentFnId(),
-                        env.module(),
-                        env.inlineableFns(),
-                        env.inlineableMethods(),
-                        env.inlineableStaticMethods(),
-                        env.crossModule(),
-                        env.defInitTopFns());
-        if (resolved != null) {
-            int myLex = ctx.lexicalIdx()[0]++;
-            boolean recvScal =
-                    isScalarizableRecordExpr(
-                            resolved.receiverExpr(),
+        if (ctx.out() != null) {
+            InlinePass.ResolvedCallSite resolved =
+                    InlinePass.tryResolveCallSite(
+                            expr,
+                            ctx.ownerMethodId(),
+                            ctx.currentFnId(),
+                            env.module(),
+                            env.inlineableFns(),
+                            env.inlineableMethods(),
+                            env.inlineableStaticMethods(),
+                            env.crossModule(),
+                            env.defInitTopFns());
+            if (resolved != null) {
+                int myLex = ctx.lexicalIdx()[0]++;
+                boolean recvScal =
+                        isScalarizableRecordExpr(
+                                resolved.receiverExpr(),
+                                ctx.ownerMethodId(),
+                                ctx.currentFnId(),
+                                env,
+                                ctx.scalarizableVars());
+                boolean touchesUnboxedParam =
+                        isDirectUnboxedParamRead(resolved.receiverExpr(), ctx.unboxedParamVars());
+                long argScalMask = 0L;
+                List<HirExpr> rArgs = resolved.args();
+                for (int i = 0; i < rArgs.size() && i < 64; i++) {
+                    HirExpr ra = rArgs.get(i);
+                    if (isScalarizableRecordExpr(
+                            ra,
                             ctx.ownerMethodId(),
                             ctx.currentFnId(),
                             env,
-                            ctx.scalarizableVars());
-            boolean touchesUnboxedParam =
-                    isDirectUnboxedParamRead(resolved.receiverExpr(), ctx.unboxedParamVars());
-            long argScalMask = 0L;
-            List<HirExpr> rArgs = resolved.args();
-            for (int i = 0; i < rArgs.size() && i < 64; i++) {
-                HirExpr ra = rArgs.get(i);
-                if (isScalarizableRecordExpr(
-                        ra, ctx.ownerMethodId(), ctx.currentFnId(), env, ctx.scalarizableVars())) {
-                    argScalMask |= (1L << i);
+                            ctx.scalarizableVars())) {
+                        argScalMask |= (1L << i);
+                    }
+                    if (isDirectUnboxedParamRead(ra, ctx.unboxedParamVars())) {
+                        touchesUnboxedParam = true;
+                    }
                 }
-                if (isDirectUnboxedParamRead(ra, ctx.unboxedParamVars())) {
-                    touchesUnboxedParam = true;
+                SiteAssessment sa =
+                        JvmBytecodeEstimator.evaluateCallSite(
+                                resolved, nonEscaping, recvScal, argScalMask, env);
+                boolean unlocksUnboxed =
+                        touchesUnboxedParam
+                                && (sa.kind() == SynergyKind.SROA_RECORD
+                                        || sa.kind() == SynergyKind.TRIVIAL);
+                if (!inThrowBranch
+                        || sa.kind() == SynergyKind.TRIVIAL
+                        || sa.kind() == SynergyKind.BORROW_LAMBDA) {
+                    ctx.out()
+                            .add(
+                                    new CandidateSite(
+                                            expr,
+                                            sa.kind(),
+                                            unlocksUnboxed,
+                                            priorityTierOf(sa.kind(), loopDepth),
+                                            loopDepth,
+                                            sa.effectiveDelta(),
+                                            myLex));
                 }
-            }
-            SiteAssessment sa =
-                    JvmBytecodeEstimator.evaluateCallSite(
-                            resolved, nonEscaping, recvScal, argScalMask, env);
-            boolean unlocksUnboxed = touchesUnboxedParam && sa.kind() == SynergyKind.SROA_RECORD;
-            if (!inThrowBranch
-                    || sa.kind() == SynergyKind.TRIVIAL
-                    || sa.kind() == SynergyKind.BORROW_LAMBDA) {
-                ctx.out()
-                        .add(
-                                new CandidateSite(
-                                        expr,
-                                        sa.kind(),
-                                        unlocksUnboxed,
-                                        priorityTierOf(sa.kind(), loopDepth),
-                                        loopDepth,
-                                        sa.effectiveDelta(),
-                                        myLex));
             }
         }
 
@@ -950,21 +991,46 @@ final class JvmInlinePlanner {
                 }
                 collectInList(f.body(), true, loopDepth + 1, inThrowBranch, ctx);
             }
+            case HirExpr.VarRead vr -> {
+                if (ctx.out() == null && !nonEscaping && vr.var() != null) {
+                    ctx.escapingVars().add(vr.var().id());
+                }
+            }
             case HirExpr.Def d -> {
                 boolean localNonEsc =
                         d.target().kind() == LoweringTargets.DefKind.LEXICAL
                                 && d.var() != null
                                 && !d.var().isCaptured()
-                                && !d.var().cell();
+                                && !d.var().cell()
+                                && !ctx.escapingVars().contains(d.var().id());
+                if (ctx.out() == null && localNonEsc) {
+                    recordDirectVarSources(d.var().id(), d.value(), ctx.copySources());
+                }
                 collectInExpr(d.value(), localNonEsc, loopDepth, inThrowBranch, ctx);
             }
             case HirExpr.VarAssign a -> {
                 boolean localNonEsc =
-                        a.operator() == null && !a.var().isCaptured() && !a.var().cell();
+                        a.operator() == null
+                                && !a.var().isCaptured()
+                                && !a.var().cell()
+                                && !ctx.escapingVars().contains(a.var().id());
+                if (ctx.out() == null && localNonEsc) {
+                    recordDirectVarSources(a.var().id(), a.value(), ctx.copySources());
+                }
                 collectInExpr(a.value(), localNonEsc, loopDepth, inThrowBranch, ctx);
             }
             case HirExpr.ThisFieldGet g ->
                     collectInExpr(g.receiver(), true, loopDepth, inThrowBranch, ctx);
+            case HirExpr.Is i -> collectInExpr(i.left(), true, loopDepth, inThrowBranch, ctx);
+            case HirExpr.NonNull n ->
+                    collectInExpr(n.operand(), nonEscaping, loopDepth, inThrowBranch, ctx);
+            case HirExpr.Binary b -> {
+                boolean nullEq =
+                        (b.op() == HirExpr.BinaryOp.EQ || b.op() == HirExpr.BinaryOp.NEQ)
+                                && (isNullConst(b.left()) || isNullConst(b.right()));
+                collectInExpr(b.left(), nullEq, loopDepth, inThrowBranch, ctx);
+                collectInExpr(b.right(), nullEq, loopDepth, inThrowBranch, ctx);
+            }
             case HirExpr.Narrow n ->
                     collectInExpr(n.operand(), nonEscaping, loopDepth, inThrowBranch, ctx);
             case HirExpr.Move m ->
@@ -986,17 +1052,29 @@ final class JvmInlinePlanner {
                             ctx);
                 }
             }
+            case HirExpr.DirectStaticMethodCall c -> {
+                collectInExpr(c.receiver(), true, loopDepth, inThrowBranch, ctx);
+                HirFunction targetFn =
+                        resolveStaticMethodTargetFn(c.targetFunctionId(), c.externalTarget(), env);
+                for (int idx = 0; idx < c.args().size(); idx++) {
+                    collectInExpr(
+                            c.args().get(idx),
+                            isNonEscapingParam(targetFn, idx),
+                            loopDepth,
+                            inThrowBranch,
+                            ctx);
+                }
+            }
             case HirExpr.DirectThisMethodCall c -> {
                 HirFunction targetFn = resolveMethodTargetFn(c, env);
                 HirClass recvCls = env.module().clazz(c.classId());
                 boolean hasUnboxed =
                         recvCls != null
                                 && recvCls.unboxedMethodFunctionIds().containsKey(c.memberName());
-                int recvClsId = c.externalClassJvmName() == null ? c.classId() : -1;
                 boolean recvFieldOnly =
                         targetFn != null
                                 && JvmBytecodeEstimator.countOnlyThisFieldProjections(
-                                                targetFn.body(), recvClsId)
+                                                targetFn.body(), targetFn.ownerClassId())
                                         > 0;
                 collectInExpr(
                         c.receiver(), recvFieldOnly || hasUnboxed, loopDepth, inThrowBranch, ctx);
@@ -1037,6 +1115,45 @@ final class JvmInlinePlanner {
         }
     }
 
+    private static boolean isNullConst(HirExpr expr) {
+        return HirRewriter.unwrapTransparent(expr) instanceof HirExpr.Const c && c.value() == null;
+    }
+
+    private static void recordDirectVarSources(
+            int dstVarId, HirExpr expr, Map<Integer, List<Integer>> copySources) {
+        if (expr == null) {
+            return;
+        }
+        HirExpr u = HirRewriter.unwrapTransparent(expr);
+        if (u instanceof HirExpr.VarRead vr && vr.var() != null) {
+            copySources.computeIfAbsent(dstVarId, k -> new ArrayList<>(2)).add(vr.var().id());
+        } else if (u instanceof HirExpr.Block b && !b.statements().isEmpty()) {
+            recordDirectVarSources(
+                    dstVarId, b.statements().get(b.statements().size() - 1), copySources);
+        } else if (u instanceof HirExpr.If i) {
+            recordDirectVarSources(dstVarId, i.thenBranch(), copySources);
+            recordDirectVarSources(dstVarId, i.elseBranch(), copySources);
+        }
+    }
+
+    private static void propagateEscapingCopies(
+            Set<Integer> escapingVars, Map<Integer, List<Integer>> copySources) {
+        if (escapingVars.isEmpty() || copySources.isEmpty()) {
+            return;
+        }
+        java.util.ArrayDeque<Integer> queue = new java.util.ArrayDeque<>(escapingVars);
+        while (!queue.isEmpty()) {
+            List<Integer> srcs = copySources.get(queue.poll());
+            if (srcs != null) {
+                for (int src : srcs) {
+                    if (escapingVars.add(src)) {
+                        queue.add(src);
+                    }
+                }
+            }
+        }
+    }
+
     private static void collectInPattern(
             HirPattern pat, int loopDepth, boolean inThrowBranch, ScanCtx ctx) {
         switch (pat) {
@@ -1056,25 +1173,16 @@ final class JvmInlinePlanner {
                     collectInPattern(b.inner(), loopDepth, inThrowBranch, ctx);
                 }
             }
-            case HirPattern.Or o -> {
-                for (HirPattern alt : o.alternatives()) {
-                    collectInPattern(alt, loopDepth, inThrowBranch, ctx);
-                }
-            }
-            case HirPattern.RecordDestructure rd -> {
-                for (HirPattern fp : rd.fieldPatterns()) {
-                    collectInPattern(fp, loopDepth, inThrowBranch, ctx);
-                }
-            }
-            case HirPattern.SequenceDestructure sd -> {
-                for (HirPattern ep : sd.elemPatterns()) {
-                    collectInPattern(ep, loopDepth, inThrowBranch, ctx);
-                }
-            }
-            case HirPattern.Const ignored -> {}
-            case HirPattern.BabbleEnumConst ignored -> {}
-            case HirPattern.TypeTest ignored -> {}
-            case HirPattern.Wildcard ignored -> {}
+            case HirPattern.Or o ->
+                    o.alternatives()
+                            .forEach(a -> collectInPattern(a, loopDepth, inThrowBranch, ctx));
+            case HirPattern.RecordDestructure rd ->
+                    rd.fieldPatterns()
+                            .forEach(p -> collectInPattern(p, loopDepth, inThrowBranch, ctx));
+            case HirPattern.SequenceDestructure sd ->
+                    sd.elemPatterns()
+                            .forEach(p -> collectInPattern(p, loopDepth, inThrowBranch, ctx));
+            default -> {}
         }
     }
 
@@ -1092,14 +1200,27 @@ final class JvmInlinePlanner {
     }
 
     private static boolean isNonEscapingParam(HirFunction fn, int idx) {
-        return fn != null && idx < fn.params().size() && fn.params().get(idx).isBorrow();
+        if (fn == null || idx >= fn.params().size()) {
+            return false;
+        }
+        HirParam p = fn.params().get(idx);
+        return p.var() != null
+                && !p.var().isCaptured()
+                && JvmBytecodeEstimator.countOnlyVarFieldProjections(fn.body(), p.var().id()) > 0;
     }
 
     private static HirFunction resolveDirectTargetFn(
             int targetFnId, LoweringTargets.ExportedFunctionTarget ext, EstimateEnv env) {
         return ext != null
                 ? env.crossModule().get(ext.canonicalKey())
-                : env.module().function(targetFnId);
+                : env.inlineableFns().get(targetFnId);
+    }
+
+    private static HirFunction resolveStaticMethodTargetFn(
+            int targetFnId, LoweringTargets.ExportedFunctionTarget ext, EstimateEnv env) {
+        if (ext != null) return env.crossModule().get(ext.canonicalKey());
+        InlinePass.StaticMethodInlineInfo info = env.inlineableStaticMethods().get(targetFnId);
+        return info != null ? info.fn() : null;
     }
 
     private static HirFunction resolveMethodTargetFn(

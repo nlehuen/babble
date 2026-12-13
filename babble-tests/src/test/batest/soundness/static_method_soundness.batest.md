@@ -20,6 +20,7 @@ export def Box = record (minX: double, maxX: double) () static (
     def many = fn (a: int, b: int, c: int, d: int, e: int, f: int, g: int, h: int, i: int): int -> (
         a + b + c + d + e + f + g + h + i
     )
+    def spin = fn (n: int): int -> ( var i = 0; while i < n then ( i += 1 ); i )
 )
 ```
 
@@ -289,4 +290,95 @@ println(string(Rec.fact(5)) + "," + string(st.Tagged.id(7)) + "," + st.Tagged.pa
 ```stdout
 IO:hi
 120,7,a:b,c:d,6
+```
+
+## Top-level forward call to non-inlined capture-free static method enforces TDZ
+
+```babble
+;; skip interpreter-lean: expects a front-end error
+def early = fn (): int -> ( Late.loop(3) )
+def x = early()
+def Late = class () () static (
+    def loop = fn (n: int): int -> ( var i = 0; while i < n then ( i += 1 ); i )
+)
+println(x)
+```
+
+```error
+Name used before definition: Late
+```
+
+## Intra-static-block forward call to non-inlined capture-free static method enforces TDZ
+
+```babble
+def C = class () () static (
+    def x = this.loop(3)
+    def loop = fn (n: int): int -> ( var i = 0; while i < n then ( i += 1 ); i )
+)
+println(C.x)
+```
+
+```error
+Member used before definition: loop
+```
+
+## Non-inlined capture-free static call evaluates side-effecting receiver once
+
+```babble
+;; skip interpreter-lean: virtual modules
+def sb = import("ssbox.ba")
+var ticks = 0
+def Loc = record (v: int) () static (
+    def spin = fn (n: int): Loc -> (
+        var i = 0
+        while i < n then ( i += 1 )
+        this(i)
+    )
+)
+def getLoc = fn io () -> ( ticks += 1; Loc )
+def getBox = fn io () -> ( ticks += 10; sb.Box )
+def f = sb.Box.opt
+assert(getLoc().spin(4).v == 4 and getBox().spin(3) == 3 and f(5) == 15 and ticks == 11)
+```
+
+## Private type referenced only via capture-free static call
+
+```babble
+;; babble module=pmod.ba
+def Priv = record (x: int) () static (
+    def sumTo = fn (n: int): int -> (
+        var s = 0; var i = 1
+        while i <= n then ( s += i; i += 1 )
+        s
+    )
+    def tag = 5
+    def withTag = fn (n: int): int -> ( var i = 0; while i < n then ( i += 1 ); i + this.tag )
+)
+export def callFree = fn (n: int): int -> ( Priv.sumTo(n) )
+export def callCap = fn (n: int): int -> ( Priv.withTag(n) )
+export def Caller = class (def k: int) (
+    def calc = fn (): int -> ( this.k + Priv.sumTo(4) )
+)
+```
+
+```babble
+;; skip interpreter-lean: virtual modules
+def pm = import("pmod.ba")
+assert(pm.Caller(2).calc() == 12 and pm.callFree(3) == 6 and pm.callCap(3) == 8)
+```
+
+## Local class static factory keeps separate outer captures
+
+```babble
+def mkFactory = fn (bias: int) -> (
+    def Local = class (def x: int) (
+        def get = fn (): int -> ( this.x + bias )
+    ) static (
+        def make = fn (x: int): Local -> ( this(x) )
+    )
+    Local
+)
+def F1 = mkFactory(10)
+def F2 = mkFactory(50)
+assert(F1.make(3).get() == 13 and F2.make(3).get() == 53)
 ```

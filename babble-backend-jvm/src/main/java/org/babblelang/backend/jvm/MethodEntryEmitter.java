@@ -435,7 +435,8 @@ final class MethodEntryEmitter {
             for (HirVar variable : emitter.declareVariables(fn.declaredVars())) {
                 if (variable.kind() == VariableKind.THIS
                         && variable.used()
-                        && (variable.cell() || variable.isCaptured() || ctx.thizLocal < 0)) {
+                        && ctx.thizLocal >= 0
+                        && (variable.cell() || variable.isCaptured())) {
                     mv.visitVarInsn(ALOAD, ctx.thizLocal);
                     emitter.initVariable(variable, PrimitiveKind.NONE);
                 } else if (variable.kind() == VariableKind.RECURSE

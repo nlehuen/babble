@@ -447,3 +447,95 @@ fn ct (x:int) -> int {pure unique}
       (else (throw (jnew BabbleException (call-fn et var(x)))))))
   (+:int (+:int var(x) 7:int) (enum-op.value (enum-const Tag.A#0)))
 ```
+
+## Escaping local record alias skips SROA discount above cliff
+
+```babble
+def HoldPt = record (p: Pt) ()
+def wrapPt = fn (p: Pt): HoldPt -> (HoldPt(p))
+def escAlias = fn (n: int): HoldPt -> (
+    def s = stepB(n) + stepB(n + 1) + stepB(n + 2) + stepB(n + 3) + stepB(n + 4)
+    def p = makePt(s + 1)
+    def q = if n > 0 then (p) else (Pt(0, 0, 0))
+    wrapPt(q)
+)
+assert(escAlias(2).p.sum() == 11719)
+```
+
+```hir
+;; hir -O0 fn=escAlias
+fn escAlias (n:int) -> obj {nothrow unique}
+  (def s (+:int (+:int (+:int (+:int (call-fn stepB var(n)) (call-fn stepB (+:int var(n) 1:int))) (call-fn stepB (+:int var(n) 2:int))) (call-fn stepB (+:int var(n) 3:int))) (call-fn stepB (+:int var(n) 4:int))))
+  (def p (call-fn makePt (+:int var(s) 1:int)))
+  (def q (if (>:bool var(n) 0:int) (block var(p)) (block (record-new Pt 0:int 0:int 0:int))))
+  (call-fn wrapPt var(q))
+```
+
+```hir
+;; hir -O1,-O2 fn=escAlias
+fn escAlias (n:int) -> obj {nothrow unique}
+  (def s (+:int (+:int (+:int (+:int (block
+              (def a#1 (if (>:bool var(n) 12:int) (+:int (*:int var(n) 9:int) 5:int) (+:int (*:int var(n) 3:int) 7:int)))
+              (if (>:bool var(a#1) 60:int) (-:int (*:int var(a#1) 5:int) 13:int) (+:int (*:int var(a#1) 7:int) 23:int))) (block
+              (def x#1 (+:int var(n) 1:int))
+              (def a#2 (if (>:bool var(x#1) 12:int) (+:int (*:int var(x#1) 9:int) 5:int) (+:int (*:int var(x#1) 3:int) 7:int)))
+              (if (>:bool var(a#2) 60:int) (-:int (*:int var(a#2) 5:int) 13:int) (+:int (*:int var(a#2) 7:int) 23:int)))) (block
+            (def x#2 (+:int var(n) 2:int))
+            (def a#3 (if (>:bool var(x#2) 12:int) (+:int (*:int var(x#2) 9:int) 5:int) (+:int (*:int var(x#2) 3:int) 7:int)))
+            (if (>:bool var(a#3) 60:int) (-:int (*:int var(a#3) 5:int) 13:int) (+:int (*:int var(a#3) 7:int) 23:int)))) (call-fn stepB (+:int var(n) 3:int))) (call-fn stepB (+:int var(n) 4:int))))
+  (def p (call-fn makePt (+:int var(s) 1:int)))
+  (def q (if (>:bool var(n) 0:int) var(p) (record-new Pt 0:int 0:int 0:int)))
+  (record-new HoldPt var(q))
+```
+
+## Chained record methods and null/type guards scalarize completely
+
+```babble
+;; skip interpreter-lean: unsupported: non-null assertion '!'
+def P2 = record (x: int, y: int) (
+    def sc = fn (k: int): P2 -> (P2(this.x * k, this.y * k))
+    def sub = fn (o: P2): P2 -> (P2(this.x - o.x, this.y - o.y))
+)
+def chainSroa = fn (a: P2, b: P2): int -> (
+    def pa: P2? = if a.x > -9 then (a.sub(b)) else (null)
+    def dy = pa!.sc(3).sub(b).y
+    if pa != null then (pa.x + dy) else (0)
+)
+assert(chainSroa(P2(5, 8), P2(2, 3)) == 15)
+```
+
+```hir
+;; hir -O0 fn=chainSroa
+fn chainSroa (a:obj, b:obj) -> int {pure unique}
+  (def pa (if (>:bool (get-field var(a).x) -9:int) (block (call-method var(a).sub var(b))) (block null)))
+  (def dy (get-field (call-method (call-method (nonnull var(pa)).sc 3:int).sub var(b)).y))
+  (if (<>:bool var(pa) null) (block (+:int (get-field (narrow.nonnull var(pa)).x) var(dy))) (block 0:int))
+```
+
+```hir
+;; hir -O1 fn=chainSroa
+fn chainSroa (a:obj, b:obj) -> int {pure unique}
+  (def pa (if (>:bool (get-field var(a).x) -9:int) (record-new P2 (-:int (get-field var(a).x) (get-field var(b).x)) (-:int (get-field var(a).y) (get-field var(b).y))) null))
+  (def dy
+    (block
+      (block
+        (def $this (nonnull var(pa)))
+        (block (def $sr_$this_1 (*:int (get-field var($this).y) 3:int))))
+      (-:int var($sr_$this_1) (get-field var(b).y))))
+  (if (<>:bool var(pa) null) (+:int (get-field (narrow.nonnull var(pa)).x) var(dy)) 0:int)
+```
+
+```hir
+;; hir -O2 fn=chainSroa
+fn chainSroa (a:obj, b:obj) -> int {pure unique}
+  (block
+    (def $cse0 (get-field var(a).x))
+    (def pa (if (>:bool var($cse0) -9:int) (record-new P2 (-:int var($cse0) (get-field var(b).x)) (-:int (get-field var(a).y) (get-field var(b).y))) null)))
+  (def dy
+    (block
+      (block
+        (def $this (nonnull var(pa)))
+        (def $sr_$this_1 (*:int (get-field var($this).y) 3:int)))
+      (-:int var($sr_$this_1) (get-field var(b).y))))
+  (if (<>:bool var(pa) null) (+:int (get-field (narrow.nonnull var(pa)).x) var(dy)) 0:int)
+```

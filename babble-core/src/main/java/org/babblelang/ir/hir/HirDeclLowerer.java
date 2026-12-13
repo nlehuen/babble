@@ -1259,7 +1259,7 @@ final class HirDeclLowerer {
 
         Set<Integer> captureFreeIds =
                 HirCaptureFreeAnalysis.compute(
-                        topLevel, hirFunctions, hirClasses, hirInterfaces, topDeclared, topFinals);
+                        topLevel, hirFunctions, hirClasses, topDeclared, topFinals);
 
         // Pass 1: direct FunctionRef / MakeOverloadSet defs, top-level classes/interfaces with
         // static blocks, and cross-module ModuleExportGet re-exports.
@@ -1311,6 +1311,7 @@ final class HirDeclLowerer {
                             cls.shape(),
                             cls.staticBlock(),
                             hirFunctions,
+                            captureFreeIds,
                             staticMethodTargets);
                 }
             } else if (val instanceof HirExpr.InterfaceExpr ie) {
@@ -1321,6 +1322,7 @@ final class HirDeclLowerer {
                             iface.shape(),
                             iface.staticBlock(),
                             hirFunctions,
+                            captureFreeIds,
                             staticMethodTargets);
                 }
             } else if (val instanceof HirExpr.ModuleExportGet meg) {
@@ -1455,7 +1457,7 @@ final class HirDeclLowerer {
                                 staticMemberName,
                                 -1,
                                 alt,
-                                staticOwnerTypeId == null && captureFreeIds.contains(fn.id())));
+                                captureFreeIds.contains(fn.id())));
             }
         }
     }
@@ -1465,6 +1467,7 @@ final class HirDeclLowerer {
             ClassShape shape,
             HirStaticBlock staticBlock,
             Map<Integer, HirFunction> hirFunctions,
+            Set<Integer> captureFreeIds,
             Map<String, LoweringTargets.ExportedFunctionTarget> out) {
         if (shape == null || staticBlock == null) {
             return;
@@ -1497,7 +1500,7 @@ final class HirDeclLowerer {
                                     sd.name(),
                                     sIdx,
                                     -1,
-                                    false));
+                                    captureFreeIds.contains(fn.id())));
                 }
             } else if (sv instanceof HirExpr.MakeOverloadSet mos) {
                 for (int alt = 0; alt < mos.operands().size(); alt++) {
@@ -1517,7 +1520,7 @@ final class HirDeclLowerer {
                                         sd.name(),
                                         sIdx,
                                         alt,
-                                        false));
+                                        captureFreeIds.contains(fn.id())));
                     }
                 }
             }
