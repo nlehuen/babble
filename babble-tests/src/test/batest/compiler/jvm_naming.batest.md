@@ -109,7 +109,7 @@ assert(geo.Rect.unit() == geo.Rect(1.0, 1.0))
 ;; jvm -O0,-O1,-O2 class=GeoBa in=geo.ba
 public final class GeoBa
   static Object run(ScriptRuntime, Namespace)
-  public static Rect unit(CompiledFunction, Object)
+  public static Rect unit()
   public static double total(Shape, Shape)
   public static Object adder(CompiledFunction, Object, int)
   public static String greet(String, String, int)
@@ -305,4 +305,37 @@ package babble.clash
 nest ClashBa$: ClashBa
 public final class ClashBa$
 public final class ClashBa
+```
+
+## Capture-free static block methods omit CompiledFunction and Object
+
+```babble
+;; babble module=sstatic.ba
+export def Pair = record (a: int, b: int) () static (
+    def make = overload (
+        fn (x: int): Pair -> (this(x, x)),
+        fn (x: int, y: int, bias: int = 0): Pair -> (this(x + bias, y + bias))
+    )
+    def tag = 7
+    def withTag = fn (x: int): Pair -> (this(x, this.tag))
+)
+```
+
+```babble
+;; skip interpreter-lean: virtual modules; unsupported: 'overload'
+def ss = import("sstatic.ba")
+def f = ss.Pair.make
+assert(ss.Pair.make(3) == ss.Pair(3, 3))
+assert(ss.Pair.make(2, 4, 1) == ss.Pair(3, 5))
+assert(f(5) == ss.Pair(5, 5) and f(1, 2) == ss.Pair(1, 2))
+assert(ss.Pair.withTag(9) == ss.Pair(9, 7))
+```
+
+```jvm
+;; jvm -O0,-O1,-O2 class=SstaticBa in=sstatic.ba
+public final class SstaticBa
+  static Object run(ScriptRuntime, Namespace)
+  public static Pair make(int)
+  public static Pair make(int, int, int, int)
+  public static Pair withTag(CompiledFunction, Object, int)
 ```

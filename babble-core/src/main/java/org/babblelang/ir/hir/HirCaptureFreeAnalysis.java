@@ -69,7 +69,6 @@ public final class HirCaptureFreeAnalysis {
                 module.topLevelStatements(),
                 module.functions(),
                 module.classes(),
-                module.interfaces(),
                 module.topLevelDeclaredNames(),
                 module.topLevelDeclaredFinals());
     }
@@ -78,17 +77,15 @@ public final class HirCaptureFreeAnalysis {
             List<HirExpr> topLevelStatements,
             Map<Integer, HirFunction> functions,
             Map<Integer, HirClass> classes,
-            Map<Integer, HirInterface> interfaces,
             String[] topDeclared,
             boolean[] topFinals) {
-        Set<Integer> staticBlockFunctionIds = collectStaticBlockFunctionIds(classes, interfaces);
         Map<String, Integer> topCaptureFreeClasses =
                 collectTopLevelCaptureFreeClasses(
                         topLevelStatements, classes, topDeclared, topFinals);
 
         Set<Integer> candidates = new HashSet<>();
         for (HirFunction fn : functions.values()) {
-            if (isInitialCandidate(fn, staticBlockFunctionIds)) {
+            if (isInitialCandidate(fn)) {
                 candidates.add(fn.id());
             }
         }
@@ -123,7 +120,7 @@ public final class HirCaptureFreeAnalysis {
                 module.ownExportedFunctions().entrySet()) {
             LoweringTargets.ExportedFunctionTarget t = e.getValue();
             if (t.targetFunctionId() >= 0 && module.className().equals(t.ownerJvmName())) {
-                boolean cf = !t.isStaticMethod() && captureFree.contains(t.targetFunctionId());
+                boolean cf = captureFree.contains(t.targetFunctionId());
                 if (cf != t.captureFreeStatic()) {
                     if (updated == null) {
                         updated = new LinkedHashMap<>(module.ownExportedFunctions());
@@ -295,13 +292,12 @@ public final class HirCaptureFreeAnalysis {
                 : c.args().size() == expectedParams;
     }
 
-    private static boolean isInitialCandidate(HirFunction fn, Set<Integer> staticBlockFunctionIds) {
+    private static boolean isInitialCandidate(HirFunction fn) {
         if (fn.isCompiledClassMethod()
                 || fn.isInterfaceDefault()
                 || fn.namespaceScope()
                 || !fn.capturedVars().isEmpty()
-                || !fn.hasSpec()
-                || staticBlockFunctionIds.contains(fn.id())) {
+                || !fn.hasSpec()) {
             return false;
         }
         for (HirParam p : fn.params()) {
@@ -310,7 +306,7 @@ public final class HirCaptureFreeAnalysis {
             }
         }
         for (HirVar v : fn.declaredVars()) {
-            if (v.kind() == VariableKind.THIS && v.used()) {
+            if (v.kind() == VariableKind.THIS && v.used() && (v.cell() || v.isCaptured())) {
                 return false;
             }
             if (v.kind() == VariableKind.RECURSE
@@ -415,6 +411,14 @@ public final class HirCaptureFreeAnalysis {
                     return;
                 }
             }
+            case HirExpr.VarRead vr -> {
+                if (vr.var() != null
+                        && vr.var().kind() == VariableKind.THIS
+                        && inlineDefaultIface == null) {
+                    needed[0] = true;
+                }
+                return;
+            }
             case HirExpr.DirectBabbleCall dc -> {
                 boolean calleeIsPureStatic =
                         isPureDefinedStaticCallee(dc.callee())
@@ -432,6 +436,34 @@ public final class HirCaptureFreeAnalysis {
                             needed);
                 }
                 for (HirExpr arg : dc.args()) {
+                    scanNeedsClosure(
+                            arg,
+                            inlineDefaultIface,
+                            module,
+                            captureFree,
+                            allowedFunctionRefs,
+                            topCaptureFreeClasses,
+                            needed);
+                }
+                return;
+            }
+            case HirExpr.DirectStaticMethodCall sc -> {
+                boolean receiverIsPureStatic =
+                        isPureDefinedStaticCallee(sc.receiver())
+                                && (sc.externalTarget() != null
+                                        ? sc.externalTarget().captureFreeStatic()
+                                        : captureFree.contains(sc.targetFunctionId()));
+                if (!receiverIsPureStatic) {
+                    scanNeedsClosure(
+                            sc.receiver(),
+                            inlineDefaultIface,
+                            module,
+                            captureFree,
+                            allowedFunctionRefs,
+                            topCaptureFreeClasses,
+                            needed);
+                }
+                for (HirExpr arg : sc.args()) {
                     scanNeedsClosure(
                             arg,
                             inlineDefaultIface,
@@ -649,39 +681,6 @@ public final class HirCaptureFreeAnalysis {
                 && nr.definitelyDefined()
                 && nr.meta().checkedType() == null
                 && Integer.valueOf(r.classId()).equals(topLevelCaptureFreeClasses.get(nr.name()));
-    }
-
-    private static Set<Integer> collectStaticBlockFunctionIds(
-            Map<Integer, HirClass> classes, Map<Integer, HirInterface> interfaces) {
-        Set<Integer> ids = new HashSet<>();
-        for (HirClass cls : classes.values()) {
-            collectStaticBlockFns(cls.staticBlock(), ids);
-        }
-        for (HirInterface iface : interfaces.values()) {
-            collectStaticBlockFns(iface.staticBlock(), ids);
-        }
-        return ids;
-    }
-
-    private static void collectStaticBlockFns(HirStaticBlock block, Set<Integer> out) {
-        if (block == null) {
-            return;
-        }
-        for (HirExpr stmt : block.body()) {
-            HirExpr u = HirRewriter.unwrapTransparent(stmt);
-            if (u instanceof HirExpr.Def d && d.target().kind() == LoweringTargets.DefKind.STATIC) {
-                HirExpr val = HirRewriter.unwrapTransparent(d.value());
-                if (val instanceof HirExpr.FunctionRef ref) {
-                    out.add(ref.functionId());
-                } else if (val instanceof HirExpr.MakeOverloadSet mos) {
-                    for (HirExpr op : mos.operands()) {
-                        if (HirRewriter.unwrapTransparent(op) instanceof HirExpr.FunctionRef ref) {
-                            out.add(ref.functionId());
-                        }
-                    }
-                }
-            }
-        }
     }
 
     public static Map<String, Integer> collectTopLevelCaptureFreeClasses(

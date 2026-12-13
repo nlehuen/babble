@@ -63,7 +63,10 @@ final class FrameVarEmitter {
         MethodEmitContext ctx = emitter.ctx;
         MethodVisitor mv = ctx.mv;
         for (HirVar variable : variables) {
-            if (ctx.slots.containsKey(variable.id())) {
+            if (ctx.slots.containsKey(variable.id())
+                    || (variable.kind() == VariableKind.THIS
+                            && ctx.thizLocal < 0
+                            && ctx.constructorClass == null)) {
                 continue;
             }
             PrimitiveKind vk = variable.primitiveKind();
@@ -817,8 +820,7 @@ final class FrameVarEmitter {
                 boolean pureStaticCallee =
                         HirCaptureFreeAnalysis.isPureDefinedStaticCallee(dc.callee())
                                 && (dc.externalTarget() != null
-                                        ? (!dc.externalTarget().isStaticMethod()
-                                                && dc.externalTarget().captureFreeStatic())
+                                        ? dc.externalTarget().captureFreeStatic()
                                         : emitter.captureFreeFunctions.contains(
                                                 dc.targetFunctionId()));
                 if (!pureStaticCallee) {
@@ -826,6 +828,28 @@ final class FrameVarEmitter {
                             dc.callee(), selfClassId, selfBindings, staticRecords, onlyHot, needed);
                 }
                 for (HirExpr arg : dc.args()) {
+                    scanNeedsNamespace(
+                            arg, selfClassId, selfBindings, staticRecords, onlyHot, needed);
+                }
+                return;
+            }
+            case HirExpr.DirectStaticMethodCall sc -> {
+                boolean pureStaticCallee =
+                        HirCaptureFreeAnalysis.isPureDefinedStaticCallee(sc.receiver())
+                                && (sc.externalTarget() != null
+                                        ? sc.externalTarget().captureFreeStatic()
+                                        : emitter.captureFreeFunctions.contains(
+                                                sc.targetFunctionId()));
+                if (!pureStaticCallee) {
+                    scanNeedsNamespace(
+                            sc.receiver(),
+                            selfClassId,
+                            selfBindings,
+                            staticRecords,
+                            onlyHot,
+                            needed);
+                }
+                for (HirExpr arg : sc.args()) {
                     scanNeedsNamespace(
                             arg, selfClassId, selfBindings, staticRecords, onlyHot, needed);
                 }
