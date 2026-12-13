@@ -58,6 +58,13 @@ export def A = class () () static (
 )
 ```
 
+```babble
+;; babble module=smix.ba
+export def Measurable = interface ( def m: fn (): double )
+export def Scale = enum of int ( def TWO = 2 )
+export def log = list of string ()
+```
+
 ## Cross-module static method with optional, named, rest, and >8 arguments
 
 ```babble
@@ -381,4 +388,58 @@ def mkFactory = fn (bias: int) -> (
 def F1 = mkFactory(10)
 def F2 = mkFactory(50)
 assert(F1.make(3).get() == 13 and F2.make(3).get() == 53)
+```
+
+## Mixed-module invariant exports hoist while parenthesized imports resolve
+
+```babble
+;; skip interpreter-lean: virtual modules
+def math = (import("std/math"))
+def Rng = (import("std/sys")).Lcg32
+def mix = import("smix.ba")
+def Vec = record (x: double, y: double = 0.0) implements mix.Measurable (
+    def tag: int = mix.Scale.TWO.value
+    def m = fn (): double -> ( math.hypot(this.x, this.y) + double(this.tag) )
+)
+assert(Vec(3.0, 4.0).m() == 7.0 and Rng(7).nextInt() != 0)
+```
+
+## Static self-constructor and static factory calls initialize in order
+
+```babble
+;; skip interpreter-lean: virtual modules
+def math = import("std/math")
+def sb = import("ssbox.ba")
+def Pair = record (x: double, y: double) () static (
+    def mk = fn (v: double): Pair -> ( this(double(sb.Box.opt(int(v))), 0.0) )
+    def z: Pair = this(0.0, math.sin(0.0))
+    def u: Pair = (fn (): Pair -> ( this.mk(1.0) ))()
+)
+assert(Pair.z.x == 0.0 and Pair.u.x == 11.0)
+```
+
+## Bare module identity stays per-evaluation
+
+```babble
+;; skip interpreter-lean: virtual modules
+def mix = import("smix.ba")
+def ModBox = record () (
+    def getMod = fn () -> ( mix )
+)
+assert(same(ModBox().getMod(), import("smix.ba")))
+```
+
+## Forward top-level TDZ stays per-evaluation
+
+```babble
+;; skip interpreter-lean: stuck: lateVal is used before it is initialized
+def helper = fn (): int -> ( lateVal )
+def Early = record () (
+    def d = fn (): int -> ( lateVal )
+    def h = fn (): int -> ( helper() )
+)
+def b1 = try ( Early().d() ) catch _ then ( -1 )
+def b2 = try ( Early().h() ) catch _ then ( -2 )
+def lateVal: int = 9
+assert(b1 == -1 and b2 == -2 and Early().d() == 9)
 ```

@@ -339,3 +339,56 @@ public final class SstaticBa
   public static Pair make(int, int, int, int)
   public static Pair withTag(CompiledFunction, Object, int)
 ```
+
+## Invariant exports of a mixed module hoist BabbleClass while per-eval exports keep it
+
+```babble
+;; babble module=mixmod.ba
+export def Measurable = interface (def measure: fn (): double)
+export def Pt = record (a: double, b: double) ()
+export def log: mut list of string = list of string ()
+```
+
+```babble
+;; babble module=usemix.ba
+def math = import("std/math")
+def Rng = import("std/sys").Lcg32
+def mix = import("mixmod.ba")
+export def NormVec = record (x: double, y: double) implements mix.Measurable (
+    def measure = fn (): double -> (
+        math.hypot(this.x, this.y) + mix.Pt(1.0, 2.0).a + (if Rng(7).nextInt() != 0 then (1.0) else (0.0))
+    )
+)
+export def LogBox = record (t: string) (
+    def push = fn io (): int -> (mix.log.add(this.t); mix.log.size())
+)
+```
+
+```babble
+;; skip interpreter-lean: virtual modules
+def u = import("usemix.ba")
+assert(u.NormVec(3.0, 4.0).measure() == 7.0 and u.LogBox("a").push() == 1)
+```
+
+```jvm
+;; jvm -O0,-O1,-O2 class=NormVec in=usemix.ba
+public final class NormVec implements babble.mixmod.Measurable
+  public final double x
+  public final double y
+  public NormVec(double, double)
+  public boolean equals(Object)
+  public int hashCode()
+  public double measure()
+  public String toString()
+```
+
+```jvm
+;; jvm -O0,-O1,-O2 class=LogBox in=usemix.ba
+public final class LogBox
+  public final String t
+  public LogBox(BabbleClass, String)
+  public boolean equals(Object)
+  public int hashCode()
+  public int push()
+  public String toString()
+```
