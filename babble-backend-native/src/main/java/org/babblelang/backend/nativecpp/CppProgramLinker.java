@@ -1166,6 +1166,9 @@ public final class CppProgramLinker {
             }
         }
         for (CppObjectModel.ClassInfo ci : objects.allClasses) {
+            if (ci.hir.isObject() && ci.objectSingletonName != null) {
+                sb.append("    ").append(ci.objectSingletonName).append(" = babble::kNull;\n");
+            }
             if (ci.hir.isEnum() && ci.hir.enumInfo() != null) {
                 sb.append("    ").append(ci.enumValuesListName).append(" = babble::kNull;\n");
                 int n = ci.hir.enumInfo().constants().size();
