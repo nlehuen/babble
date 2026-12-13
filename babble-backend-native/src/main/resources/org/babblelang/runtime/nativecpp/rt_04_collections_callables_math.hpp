@@ -7,22 +7,66 @@ namespace babble {
 
 // ---------------------------------------------------------------- Mutable Capture Cells
 
+namespace detail {
+template <typename T>
+struct IsMutSharedPtr : std::false_type {};
+template <typename U>
+struct IsMutSharedPtr<mut_shared_ptr<U>> : std::true_type {};
+
+template <typename T>
+struct IsCyclicCellPayload : std::false_type {};
+template <typename U>
+struct IsCyclicCellPayload<mut_shared_ptr<U>> : std::bool_constant<!U::kIsAcyclic> {};
+} // namespace detail
+
+struct BabbleCellOps {
+    DestroyFn destroy;
+    TraceMutFn trace_mut;
+    ClearMutFn clear_mut;
+};
+
+struct BabbleCellBase {
+    BabbleHeader hdr;
+    const BabbleCellOps* ops;
+};
+
 template <typename T>
 struct BabbleCell {
-    static constexpr bool kIsAcyclic = !std::is_same_v<T, BabbleAny>;
+    static constexpr bool kIsAcyclic = !detail::IsCyclicCellPayload<T>::value;
     BabbleHeader hdr;
+    const BabbleCellOps* ops;
     T value;
+
+    static void destroy_impl(BabbleHeader* h) noexcept {
+        if constexpr (!std::is_trivially_destructible_v<T>) {
+            reinterpret_cast<BabbleCell<T>*>(h)->value.~T();
+        }
+    }
+
+    static void trace_impl(BabbleHeader* h, void (*visit)(BabbleHeader*, void*), void* ctx) noexcept {
+        if constexpr (detail::IsMutSharedPtr<T>::value) {
+            auto* c = reinterpret_cast<BabbleCell<T>*>(h);
+            if (!c->value.is_null()) {
+                visit(reinterpret_cast<BabbleHeader*>(c->value.get()), ctx);
+            }
+        }
+    }
+
+    static void clear_impl(BabbleHeader* h) noexcept {
+        if constexpr (detail::IsMutSharedPtr<T>::value) {
+            reinterpret_cast<BabbleCell<T>*>(h)->value = kNull;
+        }
+    }
+
+    static inline constexpr BabbleCellOps kOps = {
+        &BabbleCell<T>::destroy_impl,
+        &BabbleCell<T>::trace_impl,
+        &BabbleCell<T>::clear_impl
+    };
 
     static mut_shared_ptr<BabbleCell<T>> create(T init) {
         auto* c = bb_alloc_raw<BabbleCell<T>>(TypeIds::kCell);
-        // Tag whether this cell holds BabbleAny in hdr.flags bit 8 for builtin destroy/trace
-        if constexpr (std::is_same_v<T, BabbleAny>) {
-            c->hdr.flags = static_cast<uint16_t>(c->hdr.flags | 0x0100u);
-        } else if constexpr (std::is_same_v<T, RcStr>) {
-            c->hdr.flags = static_cast<uint16_t>(c->hdr.flags | 0x0200u);
-        } else if constexpr (std::is_same_v<T, RcExc>) {
-            c->hdr.flags = static_cast<uint16_t>(c->hdr.flags | 0x0400u);
-        }
+        c->ops = &kOps;
         new (&c->value) T(std::move(init));
         return mut_shared_ptr<BabbleCell<T>>::adopt(c);
     }
@@ -346,6 +390,32 @@ struct BabbleList {
         return false;
     }
 
+    int32_t index_of(const BabbleAny& target, uint32_t site) const {
+        int32_t sz = size();
+        const auto& b = backing();
+        const BabbleHeader* th = target.is_null() ? nullptr : &target->hdr;
+        for (int32_t i = 0; i < sz; ++i) {
+            const BabbleAny& cur = b[static_cast<size_t>(view_offset + i)];
+            if (bb_any_equals(cur.is_null() ? nullptr : &cur->hdr, th, false, site)) return i;
+        }
+        return -1;
+    }
+
+    int32_t last_index_of(const BabbleAny& target, uint32_t site) const {
+        int32_t sz = size();
+        const auto& b = backing();
+        const BabbleHeader* th = target.is_null() ? nullptr : &target->hdr;
+        for (int32_t i = sz - 1; i >= 0; --i) {
+            const BabbleAny& cur = b[static_cast<size_t>(view_offset + i)];
+            if (bb_any_equals(cur.is_null() ? nullptr : &cur->hdr, th, false, site)) return i;
+        }
+        return -1;
+    }
+
+    bool contains(const BabbleAny& target, uint32_t site) const {
+        return index_of(target, site) >= 0;
+    }
+
     void clear() {
         if (is_view()) {
             auto& b = view_root->elems;
@@ -356,13 +426,13 @@ struct BabbleList {
         }
     }
 
-    mut_shared_ptr<BabbleList> sub_list(int32_t from_idx, int32_t to_idx, uint32_t site) {
+    mut_shared_ptr<BabbleList> sub_list(int32_t from_idx, int32_t to_idx, uint32_t site) const {
         int32_t sz = size();
         if (BABBLE_UNLIKELY(from_idx < 0 || to_idx > sz || from_idx > to_idx)) {
             bb_throw_msg("java.lang.IndexOutOfBoundsException", site);
         }
         auto sub = create(0);
-        BabbleList* root = is_view() ? view_root.get() : this;
+        BabbleList* root = is_view() ? view_root.get() : const_cast<BabbleList*>(this);
         sub->view_root = mut_shared_ptr<BabbleList>::retain(root);
         sub->view_offset = view_offset + from_idx;
         sub->view_len = to_idx - from_idx;
@@ -441,6 +511,20 @@ struct BabbleSet {
             items.push_back(std::move(val));
         }
         return true;
+    }
+
+    int32_t size() const noexcept { return static_cast<int32_t>(items.size()); }
+
+    void clear() { items.clear(); }
+
+    BabbleAny first(uint32_t site) const {
+        if (BABBLE_UNLIKELY(items.empty())) bb_throw_msg("java.util.NoSuchElementException", site);
+        return items.front();
+    }
+
+    BabbleAny last(uint32_t site) const {
+        if (BABBLE_UNLIKELY(items.empty())) bb_throw_msg("java.util.NoSuchElementException", site);
+        return items.back();
     }
 
     bool remove_val(const BabbleAny& val, uint32_t site) {
@@ -549,6 +633,40 @@ struct BabbleMap {
         return put(std::move(key), std::move(val), site);
     }
 
+    int32_t size() const noexcept { return static_cast<int32_t>(entries.size()); }
+
+    void clear() { entries.clear(); }
+
+    BabbleAny first_key(uint32_t site) const {
+        if (BABBLE_UNLIKELY(entries.empty())) bb_throw_msg("java.util.NoSuchElementException", site);
+        return entries.front().first;
+    }
+
+    BabbleAny last_key(uint32_t site) const {
+        if (BABBLE_UNLIKELY(entries.empty())) bb_throw_msg("java.util.NoSuchElementException", site);
+        return entries.back().first;
+    }
+
+    unique_ptr<BabbleSet> key_set(uint32_t site) const {
+        auto s = BabbleSet::create(is_sorted);
+        for (const auto& kv : entries) s->add(kv.first, site);
+        return s;
+    }
+
+    unique_ptr<BabbleList> values_list() const {
+        auto l = BabbleList::create(static_cast<int32_t>(entries.size()));
+        for (const auto& kv : entries) l->add(kv.second);
+        return l;
+    }
+
+    unique_ptr<BabbleSet> entry_set(uint32_t site) const {
+        auto s = BabbleSet::create(false);
+        for (const auto& kv : entries) {
+            s->add(BabbleAny(BabbleEntry::create(kv.first, kv.second)), site);
+        }
+        return s;
+    }
+
     BabbleAny remove_key(const BabbleAny& key, uint32_t site) {
         int32_t idx = find_key(key, site);
         if (idx < 0) return BabbleAny();
@@ -579,17 +697,55 @@ struct BabbleIterator {
     BabbleHeader hdr;
     std::vector<BabbleAny> snapshot;
     size_t cursor{0};
+    bool is_range{false};
+    RangeKind range_kind{RangeKind::kInt};
+    int64_t r_cur{0};
+    int64_t r_step{1};
+    int64_t r_rem{0};
+    const BabbleAny* r_enum_vals{nullptr};
 
     static mut_shared_ptr<BabbleIterator> create(std::vector<BabbleAny> items) {
         auto* it = bb_alloc_raw<BabbleIterator>(TypeIds::kIterator);
         new (&it->snapshot) std::vector<BabbleAny>(std::move(items));
         it->cursor = 0;
+        it->is_range = false;
         return mut_shared_ptr<BabbleIterator>::adopt(it);
     }
 
-    bool has_next() const noexcept { return cursor < snapshot.size(); }
+    static mut_shared_ptr<BabbleIterator> create_range(const BabbleRange* r, uint32_t site) {
+        if (BABBLE_UNLIKELY(r->kind == RangeKind::kDouble || r->kind == RangeKind::kString)) {
+            bb_throw_msg("Continuous range is not iterable", site);
+        }
+        auto* it = bb_alloc_raw<BabbleIterator>(TypeIds::kIterator);
+        new (&it->snapshot) std::vector<BabbleAny>();
+        it->cursor = 0;
+        it->is_range = true;
+        it->range_kind = r->kind;
+        it->r_cur = r->i_start;
+        it->r_step = r->i_step;
+        it->r_rem = r->discrete_count();
+        it->r_enum_vals = r->enum_values;
+        return mut_shared_ptr<BabbleIterator>::adopt(it);
+    }
+
+    bool has_next() const noexcept {
+        return is_range ? (r_rem > 0) : (cursor < snapshot.size());
+    }
 
     BabbleAny next(uint32_t site) {
+        if (is_range) {
+            if (BABBLE_UNLIKELY(r_rem <= 0)) {
+                bb_throw_msg("java.util.NoSuchElementException", site);
+            }
+            --r_rem;
+            int64_t v = r_cur;
+            r_cur = static_cast<int64_t>(static_cast<uint64_t>(r_cur) + static_cast<uint64_t>(r_step));
+            if (range_kind == RangeKind::kInt) return bb_box(static_cast<int32_t>(v));
+            if (range_kind == RangeKind::kLong) return bb_box(v);
+            if (range_kind == RangeKind::kChar) return bb_box(static_cast<char16_t>(v));
+            if (range_kind == RangeKind::kEnum && r_enum_vals) return r_enum_vals[v];
+            return BabbleAny();
+        }
         if (BABBLE_UNLIKELY(cursor >= snapshot.size())) {
             bb_throw_msg("java.util.NoSuchElementException", site);
         }
@@ -705,9 +861,8 @@ inline void destroy_builtin(BabbleHeader* h) noexcept {
         case TypeIds::kOverloadSet: BabbleOverloadSet::destroy(h); break;
         case TypeIds::kBoundMethod: BabbleBoundMethod::destroy(h); break;
         case TypeIds::kCell: {
-            if (h->flags & 0x0100u) reinterpret_cast<BabbleCell<BabbleAny>*>(h)->value.~BabbleAny();
-            else if (h->flags & 0x0200u) reinterpret_cast<BabbleCell<RcStr>*>(h)->value.~RcStr();
-            else if (h->flags & 0x0400u) reinterpret_cast<BabbleCell<RcExc>*>(h)->value.~RcExc();
+            auto* cb = reinterpret_cast<BabbleCellBase*>(h);
+            if (cb->ops && cb->ops->destroy) cb->ops->destroy(h);
             break;
         }
         default: break;
@@ -730,10 +885,8 @@ inline void trace_mut_builtin(BabbleHeader* h, void (*visit)(BabbleHeader*, void
         case TypeIds::kOverloadSet: BabbleOverloadSet::trace_mut(h, visit, ctx); break;
         case TypeIds::kBoundMethod: BabbleBoundMethod::trace_mut(h, visit, ctx); break;
         case TypeIds::kCell: {
-            if (h->flags & 0x0100u) {
-                auto* c = reinterpret_cast<BabbleCell<BabbleAny>*>(h);
-                if (!c->value.is_null()) visit(&c->value->hdr, ctx);
-            }
+            auto* cb = reinterpret_cast<BabbleCellBase*>(h);
+            if (cb->ops && cb->ops->trace_mut) cb->ops->trace_mut(h, visit, ctx);
             break;
         }
         default: break;
@@ -756,9 +909,8 @@ inline void clear_mut_builtin(BabbleHeader* h) noexcept {
         case TypeIds::kOverloadSet: BabbleOverloadSet::clear_mut(h); break;
         case TypeIds::kBoundMethod: BabbleBoundMethod::clear_mut(h); break;
         case TypeIds::kCell: {
-            if (h->flags & 0x0100u) {
-                reinterpret_cast<BabbleCell<BabbleAny>*>(h)->value = kNull;
-            }
+            auto* cb = reinterpret_cast<BabbleCellBase*>(h);
+            if (cb->ops && cb->ops->clear_mut) cb->ops->clear_mut(h);
             break;
         }
         default: break;
@@ -1263,6 +1415,472 @@ inline RcStr bb_to_str(const T* p) {
               : bb_any_to_str(reinterpret_cast<const BabbleHeader*>(p), 0u);
 }
 
+inline std::vector<BabbleAny> bb_to_any_vec(const BabbleAny& src, uint32_t site);
+
+namespace detail {
+inline BabbleAny iter_bm_has_next(const BabbleAny& recv, const BabbleAny*, const RcStr*, int32_t, uint32_t) {
+    return bb_box(reinterpret_cast<const BabbleIterator*>(&recv->hdr)->has_next());
+}
+inline BabbleAny iter_bm_next(const BabbleAny& recv, const BabbleAny*, const RcStr*, int32_t, uint32_t site) {
+    return reinterpret_cast<BabbleIterator*>(&recv->hdr)->next(site);
+}
+inline BabbleAny builtin_bm_iterator(const BabbleAny& recv, const BabbleAny*, const RcStr*, int32_t, uint32_t site) {
+    if (recv->hdr.type_id == TypeIds::kRange) {
+        return BabbleAny(BabbleIterator::create_range(reinterpret_cast<const BabbleRange*>(&recv->hdr), site));
+    }
+    return BabbleAny(BabbleIterator::create(bb_to_any_vec(recv, site)));
+}
+} // namespace detail
+
+inline BabbleAny bb_dynamic_get_member(
+    const BabbleHeader* h, const char* member, bool safe, uint32_t site, bool* out_found = nullptr) {
+    if (!h) {
+        if (safe) {
+            if (out_found) *out_found = true;
+            return BabbleAny();
+        }
+        bb_throw_msg("Cannot select member on null", site);
+    }
+    if (out_found) *out_found = true;
+    switch (h->type_id) {
+        case TypeIds::kModuleVal: {
+            auto* mv = reinterpret_cast<const BabbleModuleVal*>(h);
+            if (mv->export_get_fn) return mv->export_get_fn(member, site);
+            break;
+        }
+        case TypeIds::kClassVal: {
+            auto* cv = reinterpret_cast<const BabbleClassVal*>(h);
+            if (cv->static_get_fn) return cv->static_get_fn(h, member, site);
+            break;
+        }
+        case TypeIds::kIterator: {
+            auto self = BabbleAny::retain(const_cast<BabbleObj*>(reinterpret_cast<const BabbleObj*>(h)));
+            if (std::strcmp(member, "hasNext") == 0) {
+                return BabbleAny(BabbleBoundMethod::create(std::move(self), &detail::iter_bm_has_next, "hasNext"));
+            }
+            if (std::strcmp(member, "next") == 0) {
+                return BabbleAny(BabbleBoundMethod::create(std::move(self), &detail::iter_bm_next, "next"));
+            }
+            break;
+        }
+        case TypeIds::kList:
+        case TypeIds::kSet:
+        case TypeIds::kRange:
+        case TypeIds::kMap:
+        case TypeIds::kString:
+        case TypeIds::kArrByte:
+        case TypeIds::kArrShort:
+        case TypeIds::kArrInt:
+        case TypeIds::kArrLong:
+        case TypeIds::kArrFloat:
+        case TypeIds::kArrDouble:
+        case TypeIds::kArrBool:
+        case TypeIds::kArrChar:
+        case TypeIds::kArrRef: {
+            if (std::strcmp(member, "iterator") == 0) {
+                auto self = BabbleAny::retain(const_cast<BabbleObj*>(reinterpret_cast<const BabbleObj*>(h)));
+                return BabbleAny(BabbleBoundMethod::create(std::move(self), &detail::builtin_bm_iterator, "iterator"));
+            }
+            break;
+        }
+        case TypeIds::kEntry: {
+            auto* e = reinterpret_cast<const BabbleEntry*>(h);
+            if (std::strcmp(member, "key") == 0) return e->key;
+            if (std::strcmp(member, "value") == 0) return e->value;
+            break;
+        }
+        case TypeIds::kTuple: {
+            auto* t = reinterpret_cast<const BabbleTuple*>(h);
+            if (std::strcmp(member, "iterator") == 0) {
+                auto self = BabbleAny::retain(const_cast<BabbleObj*>(reinterpret_cast<const BabbleObj*>(h)));
+                return BabbleAny(BabbleBoundMethod::create(std::move(self), &detail::builtin_bm_iterator, "iterator"));
+            }
+            if (member[0] == '_' && member[1] >= '0' && member[1] <= '9') {
+                char* endp = nullptr;
+                long idx = std::strtol(member + 1, &endp, 10);
+                if (endp && *endp == '\0' && idx >= 0 && idx < t->len) {
+                    return t->items[idx];
+                }
+            }
+            break;
+        }
+        default: {
+            if (const BabbleTypeDesc* d = detail::user_desc(h->type_id)) {
+                if (d->get_member_fn) return d->get_member_fn(h, member, site, out_found);
+            }
+            break;
+        }
+    }
+    if (out_found) {
+        *out_found = false;
+        return BabbleAny();
+    }
+    bb_throw_str(
+        bb_concat(RcStr::from_cstr("No such member: "), RcStr::from_cstr(member)), site);
+}
+
+inline void bb_dynamic_set_member(
+    BabbleHeader* h, const char* member, const BabbleAny& val, uint32_t site) {
+    if (BABBLE_UNLIKELY(!h)) {
+        bb_throw_msg("Cannot assign member on null", site);
+    }
+    if (const BabbleTypeDesc* d = detail::user_desc(h->type_id)) {
+        if (d->set_member_fn) {
+            d->set_member_fn(h, member, val, site);
+            return;
+        }
+    }
+    bb_throw_str(
+        bb_concat(RcStr::from_cstr("No such writable member: "), RcStr::from_cstr(member)), site);
+}
+
+inline bool bb_is_builtin_iterable_type(uint16_t tid) noexcept {
+    return tid == TypeIds::kList || tid == TypeIds::kSet || tid == TypeIds::kTuple
+        || tid == TypeIds::kRange || tid == TypeIds::kMap || tid == TypeIds::kString
+        || (tid >= TypeIds::kArrByte && tid <= TypeIds::kArrRef);
+}
+
+inline BabbleAny bb_iter_open(const BabbleAny& src, bool allow_iterable, uint32_t site) {
+    if (BABBLE_UNLIKELY(src.is_null())) {
+        bb_throw_msg(allow_iterable ? "Null iterable" : "Null iterator", site);
+    }
+    uint16_t tid = src->hdr.type_id;
+    if (tid == TypeIds::kIterator) {
+        return src;
+    }
+    if (allow_iterable) {
+        if (tid == TypeIds::kRange) {
+            return BabbleAny(
+                BabbleIterator::create_range(reinterpret_cast<const BabbleRange*>(&src->hdr), site));
+        }
+        if (bb_is_builtin_iterable_type(tid)) {
+            return BabbleAny(BabbleIterator::create(bb_to_any_vec(src, site)));
+        }
+        if (const BabbleTypeDesc* d = detail::user_desc(tid)) {
+            if (d->get_member_fn) {
+                bool found = false;
+                BabbleAny iterFn = d->get_member_fn(&src->hdr, "iterator", site, &found);
+                if (found && !iterFn.is_null()) {
+                    BabbleAny it = bb_invoke_any(&iterFn->hdr, nullptr, nullptr, 0, site);
+                    if (BABBLE_UNLIKELY(it.is_null())) {
+                        bb_throw_msg("Null iterator", site);
+                    }
+                    return it;
+                }
+            }
+        }
+    }
+    return src;
+}
+
+inline bool bb_iter_has_next(const BabbleAny& it, uint32_t site) {
+    if (BABBLE_UNLIKELY(it.is_null())) bb_throw_msg("Null iterator", site);
+    if (it->hdr.type_id == TypeIds::kIterator) {
+        return reinterpret_cast<const BabbleIterator*>(&it->hdr)->has_next();
+    }
+    BabbleAny hnFn = bb_dynamic_get_member(&it->hdr, "hasNext", false, site);
+    BabbleAny hn = bb_invoke_any(&hnFn->hdr, nullptr, nullptr, 0, site);
+    return !hn.is_null() && hn->hdr.type_id == TypeIds::kBoxBool
+        && reinterpret_cast<const BoxBool*>(&hn->hdr)->value;
+}
+
+inline BabbleAny bb_iter_next(const BabbleAny& it, uint32_t site) {
+    if (BABBLE_UNLIKELY(it.is_null())) bb_throw_msg("Null iterator", site);
+    if (it->hdr.type_id == TypeIds::kIterator) {
+        return reinterpret_cast<BabbleIterator*>(&it->hdr)->next(site);
+    }
+    BabbleAny nxFn = bb_dynamic_get_member(&it->hdr, "next", false, site);
+    return bb_invoke_any(&nxFn->hdr, nullptr, nullptr, 0, site);
+}
+
+inline std::vector<BabbleAny> bb_to_any_vec(const BabbleAny& src, uint32_t site) {
+    if (BABBLE_UNLIKELY(src.is_null())) bb_throw_msg("Null iterable", site);
+    std::vector<BabbleAny> out;
+    if (bb_try_collect_builtin_iterable(&src->hdr, out, site)) {
+        return out;
+    }
+    if (src->hdr.type_id == TypeIds::kMap) {
+        auto* m = reinterpret_cast<const BabbleMap*>(&src->hdr);
+        out.reserve(m->entries.size());
+        for (const auto& kv : m->entries) {
+            out.push_back(BabbleAny(BabbleEntry::create(kv.first, kv.second)));
+        }
+        return out;
+    }
+    if (src->hdr.type_id == TypeIds::kString) {
+        RcStr s = RcStr::retain(reinterpret_cast<const BabbleString*>(&src->hdr));
+        int32_t len = bb_str_length(s, site);
+        out.reserve(static_cast<size_t>(len));
+        for (int32_t i = 0; i < len; ++i) {
+            out.push_back(bb_box(bb_str_char_at(s, i, site)));
+        }
+        return out;
+    }
+    // User Babble Iterable / Iterator protocol (`hasNext(): bool` + `next(): E`)
+    BabbleAny it = bb_iter_open(src, true, site);
+    while (bb_iter_has_next(it, site)) {
+        out.push_back(bb_iter_next(it, site));
+    }
+    return out;
+}
+
+inline bool bb_any_in_container(const BabbleAny& elem, const BabbleAny& container, uint32_t site) {
+    if (BABBLE_UNLIKELY(container.is_null())) {
+        bb_throw_msg("java.lang.NullPointerException", site);
+    }
+    const BabbleHeader* ch = &container->hdr;
+    switch (ch->type_id) {
+        case TypeIds::kList:
+            return reinterpret_cast<const BabbleList*>(ch)->contains(elem, site);
+        case TypeIds::kSet:
+            return reinterpret_cast<const BabbleSet*>(ch)->contains(elem, site);
+        case TypeIds::kMap:
+            return reinterpret_cast<const BabbleMap*>(ch)->contains_key(elem, site);
+        case TypeIds::kRange: {
+            auto* r = reinterpret_cast<const BabbleRange*>(ch);
+            if (r->kind == RangeKind::kDouble) {
+                if (elem.is_null() || !detail::is_numeric_box(elem->hdr.type_id)) return false;
+                return r->contains_double(detail::box_as_f64(&elem->hdr));
+            }
+            if (r->kind == RangeKind::kString) {
+                if (elem.is_null() || elem->hdr.type_id != TypeIds::kString) return false;
+                return r->contains_string(
+                    RcStr::retain(reinterpret_cast<const BabbleString*>(&elem->hdr)), site);
+            }
+            if (r->kind == RangeKind::kChar) {
+                if (elem.is_null() || elem->hdr.type_id != TypeIds::kBoxChar) return false;
+                return r->contains_int(reinterpret_cast<const BoxChar*>(&elem->hdr)->value);
+            }
+            if (r->kind == RangeKind::kEnum) {
+                if (elem.is_null() || !r->enum_values) return false;
+                for (int32_t i = 0; i < r->enum_total_count; ++i) {
+                    if (&r->enum_values[i]->hdr == &elem->hdr) return r->contains_int(i);
+                }
+                return false;
+            }
+            if (elem.is_null() || !detail::is_integral_box(elem->hdr.type_id)) return false;
+            return r->contains_int(detail::box_as_i64(&elem->hdr));
+        }
+        case TypeIds::kString: {
+            if (elem.is_null() || elem->hdr.type_id != TypeIds::kString) return false;
+            return bb_str_contains(
+                RcStr::retain(reinterpret_cast<const BabbleString*>(ch)),
+                RcStr::retain(reinterpret_cast<const BabbleString*>(&elem->hdr)),
+                site);
+        }
+        default: {
+            for (const auto& item : bb_to_any_vec(container, site)) {
+                if (bb_any_equals(
+                        elem.is_null() ? nullptr : &elem->hdr,
+                        item.is_null() ? nullptr : &item->hdr,
+                        false, site)) return true;
+            }
+            return false;
+        }
+    }
+}
+
+inline unique_ptr<BabbleByteArray> bb_str_get_bytes(const RcStr& s, uint32_t site) {
+    if (BABBLE_UNLIKELY(s.is_null())) bb_throw_msg("java.lang.NullPointerException", site);
+    int32_t n = static_cast<int32_t>(s.utf8_len());
+    auto arr = BabbleByteArray::create(TypeIds::kArrByte, n, site);
+    if (n > 0) std::memcpy(arr->data, s.c_str(), static_cast<size_t>(n));
+    return arr;
+}
+
+inline unique_ptr<BabbleCharArray> bb_str_to_char_array(const RcStr& s, uint32_t site) {
+    if (BABBLE_UNLIKELY(s.is_null())) bb_throw_msg("java.lang.NullPointerException", site);
+    int32_t n = bb_str_length(s, site);
+    auto arr = BabbleCharArray::create(TypeIds::kArrChar, n, site);
+    for (int32_t i = 0; i < n; ++i) {
+        arr->data[i] = bb_str_char_at(s, i, site);
+    }
+    return arr;
+}
+
+inline RcStr bb_str_copy_value_of(const BabbleCharArray* buf, int32_t offset, int32_t count, uint32_t site) {
+    if (BABBLE_UNLIKELY(!buf)) bb_throw_msg("java.lang.NullPointerException", site);
+    if (BABBLE_UNLIKELY(offset < 0 || count < 0 || static_cast<int64_t>(offset) + count > buf->len)) {
+        bb_throw_str(
+            bb_concat(RcStr::from_utf8("java.lang.StringIndexOutOfBoundsException: offset ", 50),
+                      bb_concat(bb_to_str(offset),
+                                bb_concat(RcStr::from_utf8(", count ", 8),
+                                          bb_concat(bb_to_str(count),
+                                                    bb_concat(RcStr::from_utf8(", length ", 9), bb_to_str(buf->len)))))),
+            site);
+    }
+    if (count == 0) return RcStr::from_utf8("", 0);
+    std::string out;
+    out.reserve(static_cast<size_t>(count));
+    int32_t end = offset + count;
+    for (int32_t i = offset; i < end; ++i) {
+        uint32_t cp = buf->data[i];
+        if (cp >= 0xD800u && cp <= 0xDBFFu && i + 1 < end) {
+            uint32_t lo = buf->data[i + 1];
+            if (lo >= 0xDC00u && lo <= 0xDFFFu) {
+                cp = 0x10000u + (((cp - 0xD800u) << 10) | (lo - 0xDC00u));
+                ++i;
+            }
+        }
+        if (cp < 0x80u) {
+            out.push_back(static_cast<char>(cp));
+        } else if (cp < 0x800u) {
+            out.push_back(static_cast<char>(0xC0u | (cp >> 6)));
+            out.push_back(static_cast<char>(0x80u | (cp & 0x3Fu)));
+        } else if (cp < 0x10000u) {
+            out.push_back(static_cast<char>(0xE0u | (cp >> 12)));
+            out.push_back(static_cast<char>(0x80u | ((cp >> 6) & 0x3Fu)));
+            out.push_back(static_cast<char>(0x80u | (cp & 0x3Fu)));
+        } else {
+            out.push_back(static_cast<char>(0xF0u | (cp >> 18)));
+            out.push_back(static_cast<char>(0x80u | ((cp >> 12) & 0x3Fu)));
+            out.push_back(static_cast<char>(0x80u | ((cp >> 6) & 0x3Fu)));
+            out.push_back(static_cast<char>(0x80u | (cp & 0x3Fu)));
+        }
+    }
+    return RcStr::from_utf8(out.data(), static_cast<uint32_t>(out.size()));
+}
+
+inline unique_ptr<BabbleRefArray> bb_str_split(
+    const RcStr& s, const RcStr& sep, int32_t limit, uint32_t site) {
+    if (BABBLE_UNLIKELY(s.is_null() || sep.is_null())) {
+        bb_throw_msg("java.lang.NullPointerException", site);
+    }
+    std::vector<RcStr> parts;
+    uint32_t slen = s.utf8_len();
+    uint32_t dlen = sep.utf8_len();
+    if (dlen == 0) {
+        int32_t ulen = bb_str_length(s, site);
+        for (int32_t i = 0; i < ulen; ++i) {
+            if (limit > 0 && static_cast<int32_t>(parts.size()) + 1 >= limit) {
+                parts.push_back(bb_str_substring(s, i, ulen, site));
+                break;
+            }
+            parts.push_back(bb_str_substring(s, i, i + 1, site));
+        }
+        if (parts.empty()) parts.push_back(RcStr::from_utf8("", 0));
+    } else {
+        const char* base = s.c_str();
+        const char* cur = base;
+        const char* end = base + slen;
+        while (true) {
+            if (limit > 0 && static_cast<int32_t>(parts.size()) + 1 >= limit) {
+                parts.push_back(RcStr::from_utf8(cur, static_cast<uint32_t>(end - cur)));
+                break;
+            }
+            const char* found = std::strstr(cur, sep.c_str());
+            if (!found) {
+                parts.push_back(RcStr::from_utf8(cur, static_cast<uint32_t>(end - cur)));
+                break;
+            }
+            parts.push_back(RcStr::from_utf8(cur, static_cast<uint32_t>(found - cur)));
+            cur = found + dlen;
+        }
+        if (limit == 0) {
+            while (parts.size() > 1 && parts.back().utf8_len() == 0) {
+                parts.pop_back();
+            }
+        }
+    }
+    auto arr = BabbleRefArray::create(
+        static_cast<int32_t>(parts.size()), ArrayElemConstraint::kExactTypeId, TypeIds::kString, site);
+    for (size_t i = 0; i < parts.size(); ++i) {
+        arr->set_unchecked(static_cast<int32_t>(i), parts[i].to_any());
+    }
+    return arr;
+}
+
+inline mut_shared_ptr<BabbleList> bb_str_lines(const RcStr& s, uint32_t site) {
+    if (BABBLE_UNLIKELY(s.is_null())) bb_throw_msg("java.lang.NullPointerException", site);
+    auto lst = BabbleList::create(4);
+    const char* p = s.c_str();
+    uint32_t n = s.utf8_len();
+    uint32_t start = 0;
+    uint32_t i = 0;
+    while (i < n) {
+        if (p[i] == '\n') {
+            lst->add(RcStr::from_utf8(p + start, i - start).to_any());
+            i += 1;
+            start = i;
+        } else if (p[i] == '\r') {
+            lst->add(RcStr::from_utf8(p + start, i - start).to_any());
+            i += (i + 1 < n && p[i + 1] == '\n') ? 2 : 1;
+            start = i;
+        } else {
+            i += 1;
+        }
+    }
+    if (start < n) {
+        lst->add(RcStr::from_utf8(p + start, n - start).to_any());
+    }
+    return mut_shared_ptr<BabbleList>(std::move(lst));
+}
+
+namespace detail {
+inline BabbleAny core_list_gen(const BabbleHeader*, const BabbleAny* args, const RcStr*, int32_t n, uint32_t) {
+    auto l = BabbleList::create(n);
+    for (int32_t i = 0; i < n; ++i) l->add(args[i]);
+    return BabbleAny(std::move(l));
+}
+inline BabbleAny core_set_gen(const BabbleHeader*, const BabbleAny* args, const RcStr*, int32_t n, uint32_t site) {
+    auto s = BabbleSet::create(false);
+    for (int32_t i = 0; i < n; ++i) s->add(args[i], site);
+    return BabbleAny(std::move(s));
+}
+inline BabbleAny core_sset_gen(const BabbleHeader*, const BabbleAny* args, const RcStr*, int32_t n, uint32_t site) {
+    auto s = BabbleSet::create(true);
+    for (int32_t i = 0; i < n; ++i) s->add(args[i], site);
+    return BabbleAny(std::move(s));
+}
+inline BabbleAny core_map_gen(const BabbleHeader*, const BabbleAny* args, const RcStr* names, int32_t n, uint32_t site) {
+    auto m = BabbleMap::create(false);
+    for (int32_t i = 0; i < n; ++i) {
+        if (names && !names[i].is_null()) m->put(names[i].to_any(), args[i], site);
+        else if (!args[i].is_null() && args[i]->hdr.type_id == TypeIds::kEntry) {
+            auto* e = reinterpret_cast<const BabbleEntry*>(&args[i]->hdr);
+            m->put(e->key, e->value, site);
+        }
+    }
+    return BabbleAny(std::move(m));
+}
+inline BabbleAny core_smap_gen(const BabbleHeader*, const BabbleAny* args, const RcStr* names, int32_t n, uint32_t site) {
+    auto m = BabbleMap::create(true);
+    for (int32_t i = 0; i < n; ++i) {
+        if (names && !names[i].is_null()) m->put(names[i].to_any(), args[i], site);
+        else if (!args[i].is_null() && args[i]->hdr.type_id == TypeIds::kEntry) {
+            auto* e = reinterpret_cast<const BabbleEntry*>(&args[i]->hdr);
+            m->put(e->key, e->value, site);
+        }
+    }
+    return BabbleAny(std::move(m));
+}
+inline BabbleAny core_entry_gen(const BabbleHeader*, const BabbleAny* args, const RcStr*, int32_t n, uint32_t site) {
+    if (n != 2) bb_throw_msg("entry expects 2 arguments", site);
+    return BabbleAny(BabbleEntry::create(args[0], args[1]));
+}
+inline BabbleAny core_tuple_gen(const BabbleHeader*, const BabbleAny* args, const RcStr*, int32_t n, uint32_t) {
+    return BabbleAny(BabbleTuple::create(args, n));
+}
+inline const BabbleClosure kClosList  = {{kImmortalRc, 0, TypeIds::kClosure}, &core_list_gen,  nullptr, nullptr, nullptr, "list"};
+inline const BabbleClosure kClosSet   = {{kImmortalRc, 0, TypeIds::kClosure}, &core_set_gen,   nullptr, nullptr, nullptr, "set"};
+inline const BabbleClosure kClosSSet  = {{kImmortalRc, 0, TypeIds::kClosure}, &core_sset_gen,  nullptr, nullptr, nullptr, "sortedset"};
+inline const BabbleClosure kClosMap   = {{kImmortalRc, 0, TypeIds::kClosure}, &core_map_gen,   nullptr, nullptr, nullptr, "map"};
+inline const BabbleClosure kClosSMap  = {{kImmortalRc, 0, TypeIds::kClosure}, &core_smap_gen,  nullptr, nullptr, nullptr, "sortedmap"};
+inline const BabbleClosure kClosEntry = {{kImmortalRc, 0, TypeIds::kClosure}, &core_entry_gen, nullptr, nullptr, nullptr, "entry"};
+inline const BabbleClosure kClosTuple = {{kImmortalRc, 0, TypeIds::kClosure}, &core_tuple_gen, nullptr, nullptr, nullptr, "tuple"};
+} // namespace detail
+
+inline BabbleAny bb_core_collection_ref(const char* kind) noexcept {
+    const BabbleClosure* p = &detail::kClosList;
+    if (std::strcmp(kind, "set") == 0) p = &detail::kClosSet;
+    else if (std::strcmp(kind, "sortedset") == 0) p = &detail::kClosSSet;
+    else if (std::strcmp(kind, "map") == 0) p = &detail::kClosMap;
+    else if (std::strcmp(kind, "sortedmap") == 0) p = &detail::kClosSMap;
+    else if (std::strcmp(kind, "entry") == 0) p = &detail::kClosEntry;
+    else if (std::strcmp(kind, "tuple") == 0) p = &detail::kClosTuple;
+    return BabbleAny::retain(reinterpret_cast<BabbleObj*>(const_cast<BabbleClosure*>(p)));
+}
+
 // ---------------------------------------------------------------- Console I/O & CLI Arguments
 
 namespace detail {
@@ -1523,6 +2141,355 @@ BABBLE_NOINLINE BABBLE_COLD inline int bb_report_uncaught(
     }
     std::fflush(stderr);
     return 1;
+}
+
+// ---------------------------------------------------------------- Shift & Dynamic Operator Helpers
+
+inline constexpr int32_t bb_shl32(int32_t a, int32_t b) noexcept {
+    return static_cast<int32_t>(static_cast<uint32_t>(a) << (static_cast<uint32_t>(b) & 31u));
+}
+inline constexpr int32_t bb_shr32(int32_t a, int32_t b) noexcept {
+    return a >> (static_cast<uint32_t>(b) & 31u);
+}
+inline constexpr int32_t bb_ushr32(int32_t a, int32_t b) noexcept {
+    return static_cast<int32_t>(static_cast<uint32_t>(a) >> (static_cast<uint32_t>(b) & 31u));
+}
+inline constexpr int64_t bb_shl64(int64_t a, int64_t b) noexcept {
+    return static_cast<int64_t>(static_cast<uint64_t>(a) << (static_cast<uint64_t>(b) & 63u));
+}
+inline constexpr int64_t bb_shr64(int64_t a, int64_t b) noexcept {
+    return a >> (static_cast<uint64_t>(b) & 63u);
+}
+inline constexpr int64_t bb_ushr64(int64_t a, int64_t b) noexcept {
+    return static_cast<int64_t>(static_cast<uint64_t>(a) >> (static_cast<uint64_t>(b) & 63u));
+}
+
+inline BabbleAny bb_dyn_unop(const char* method, const BabbleAny& a, uint32_t site) {
+    if (BABBLE_UNLIKELY(a.is_null())) bb_throw_msg("Not a number: null", site);
+    uint16_t t = a->hdr.type_id;
+    if (t >= TypeIds::kFirstUser) {
+        BabbleAny m = bb_dynamic_get_member(&a->hdr, method, false, site);
+        return bb_invoke_any(&m->hdr, nullptr, nullptr, 0, site);
+    }
+    if (std::strcmp(method, "neg") == 0) {
+        if (t == TypeIds::kBoxDouble) return bb_box(-reinterpret_cast<const BoxDouble*>(&a->hdr)->value);
+        if (t == TypeIds::kBoxFloat) return bb_box(-reinterpret_cast<const BoxFloat*>(&a->hdr)->value);
+        if (t == TypeIds::kBoxLong) return bb_box(static_cast<int64_t>(-static_cast<uint64_t>(detail::box_as_i64(&a->hdr))));
+        if (detail::is_integral_box(t)) return bb_box(static_cast<int32_t>(-static_cast<uint32_t>(detail::box_as_i64(&a->hdr))));
+    } else if (std::strcmp(method, "bitNot") == 0) {
+        if (t == TypeIds::kBoxLong) return bb_box(~detail::box_as_i64(&a->hdr));
+        if (detail::is_integral_box(t)) return bb_box(~static_cast<int32_t>(detail::box_as_i64(&a->hdr)));
+    }
+    bb_throw_msg("Invalid unary operand", site);
+}
+
+inline BabbleAny bb_dyn_binop(
+    const char* method, const BabbleAny& a, const BabbleAny& b, uint32_t site) {
+    if (!a.is_null() && a->hdr.type_id >= TypeIds::kFirstUser && std::strcmp(method, "plus_str") != 0) {
+        if (std::strcmp(method, "plus") == 0 && !b.is_null() && b->hdr.type_id == TypeIds::kString) {
+            return bb_concat(bb_to_str(a), bb_to_str(b)).to_any();
+        }
+        BabbleAny m = bb_dynamic_get_member(&a->hdr, method, false, site);
+        return bb_invoke_any(&m->hdr, &b, nullptr, 1, site);
+    }
+    if (std::strcmp(method, "plus") == 0
+        && ((!a.is_null() && a->hdr.type_id == TypeIds::kString)
+            || (!b.is_null() && b->hdr.type_id == TypeIds::kString))) {
+        return bb_concat(bb_to_str(a), bb_to_str(b)).to_any();
+    }
+    if (BABBLE_UNLIKELY(a.is_null() || b.is_null())) bb_throw_msg("Not a number: null", site);
+    uint16_t ta = a->hdr.type_id;
+    uint16_t tb = b->hdr.type_id;
+    if (ta == TypeIds::kBoxBool && tb == TypeIds::kBoxBool) {
+        bool ba = reinterpret_cast<const BoxBool*>(&a->hdr)->value;
+        bool bb = reinterpret_cast<const BoxBool*>(&b->hdr)->value;
+        if (std::strcmp(method, "bitAnd") == 0) return bb_box(static_cast<bool>(ba & bb));
+        if (std::strcmp(method, "bitOr") == 0) return bb_box(static_cast<bool>(ba | bb));
+        if (std::strcmp(method, "bitXor") == 0) return bb_box(static_cast<bool>(ba ^ bb));
+    }
+    if (detail::is_integral_box(ta) && detail::is_integral_box(tb)) {
+        bool is64 = (ta == TypeIds::kBoxLong || tb == TypeIds::kBoxLong);
+        if (std::strcmp(method, "shl") == 0) {
+            return ta == TypeIds::kBoxLong
+                ? bb_box(bb_shl64(detail::box_as_i64(&a->hdr), detail::box_as_i64(&b->hdr)))
+                : bb_box(bb_shl32(static_cast<int32_t>(detail::box_as_i64(&a->hdr)), static_cast<int32_t>(detail::box_as_i64(&b->hdr))));
+        }
+        if (std::strcmp(method, "shr") == 0) {
+            return ta == TypeIds::kBoxLong
+                ? bb_box(bb_shr64(detail::box_as_i64(&a->hdr), detail::box_as_i64(&b->hdr)))
+                : bb_box(bb_shr32(static_cast<int32_t>(detail::box_as_i64(&a->hdr)), static_cast<int32_t>(detail::box_as_i64(&b->hdr))));
+        }
+        if (std::strcmp(method, "ushr") == 0) {
+            return ta == TypeIds::kBoxLong
+                ? bb_box(bb_ushr64(detail::box_as_i64(&a->hdr), detail::box_as_i64(&b->hdr)))
+                : bb_box(bb_ushr32(static_cast<int32_t>(detail::box_as_i64(&a->hdr)), static_cast<int32_t>(detail::box_as_i64(&b->hdr))));
+        }
+        if (is64) {
+            int64_t x = detail::box_as_i64(&a->hdr), y = detail::box_as_i64(&b->hdr);
+            if (std::strcmp(method, "plus") == 0) return bb_box(static_cast<int64_t>(static_cast<uint64_t>(x) + static_cast<uint64_t>(y)));
+            if (std::strcmp(method, "minus") == 0) return bb_box(static_cast<int64_t>(static_cast<uint64_t>(x) - static_cast<uint64_t>(y)));
+            if (std::strcmp(method, "times") == 0) return bb_box(static_cast<int64_t>(static_cast<uint64_t>(x) * static_cast<uint64_t>(y)));
+            if (std::strcmp(method, "div") == 0) return bb_box(bb_div_trunc<int64_t>(x, y, site));
+            if (std::strcmp(method, "floorDiv") == 0) return bb_box(bb_floordiv<int64_t>(x, y, site));
+            if (std::strcmp(method, "mod") == 0) return bb_box(bb_floormod<int64_t>(x, y, site));
+            if (std::strcmp(method, "bitAnd") == 0) return bb_box(x & y);
+            if (std::strcmp(method, "bitOr") == 0) return bb_box(x | y);
+            if (std::strcmp(method, "bitXor") == 0) return bb_box(x ^ y);
+        } else {
+            int32_t x = static_cast<int32_t>(detail::box_as_i64(&a->hdr)), y = static_cast<int32_t>(detail::box_as_i64(&b->hdr));
+            if (std::strcmp(method, "plus") == 0) return bb_box(static_cast<int32_t>(static_cast<uint32_t>(x) + static_cast<uint32_t>(y)));
+            if (std::strcmp(method, "minus") == 0) return bb_box(static_cast<int32_t>(static_cast<uint32_t>(x) - static_cast<uint32_t>(y)));
+            if (std::strcmp(method, "times") == 0) return bb_box(static_cast<int32_t>(static_cast<uint32_t>(x) * static_cast<uint32_t>(y)));
+            if (std::strcmp(method, "div") == 0) return bb_box(bb_div_trunc<int32_t>(x, y, site));
+            if (std::strcmp(method, "floorDiv") == 0) return bb_box(bb_floordiv<int32_t>(x, y, site));
+            if (std::strcmp(method, "mod") == 0) return bb_box(bb_floormod<int32_t>(x, y, site));
+            if (std::strcmp(method, "bitAnd") == 0) return bb_box(x & y);
+            if (std::strcmp(method, "bitOr") == 0) return bb_box(x | y);
+            if (std::strcmp(method, "bitXor") == 0) return bb_box(x ^ y);
+        }
+    }
+    if (detail::is_numeric_box(ta) && detail::is_numeric_box(tb)) {
+        double x = detail::box_as_f64(&a->hdr), y = detail::box_as_f64(&b->hdr);
+        bool isF32 = (ta == TypeIds::kBoxFloat || tb == TypeIds::kBoxFloat)
+            && ta != TypeIds::kBoxDouble && tb != TypeIds::kBoxDouble;
+        double r = 0.0;
+        if (std::strcmp(method, "plus") == 0) r = x + y;
+        else if (std::strcmp(method, "minus") == 0) r = x - y;
+        else if (std::strcmp(method, "times") == 0) r = x * y;
+        else if (std::strcmp(method, "div") == 0) r = x / y;
+        else if (std::strcmp(method, "floorDiv") == 0) r = bb_floordiv_fp(x, y);
+        else if (std::strcmp(method, "mod") == 0) r = bb_floormod_fp(x, y);
+        else bb_throw_msg("Invalid numeric operator", site);
+        return isF32 ? bb_box(static_cast<float>(r)) : bb_box(r);
+    }
+    bb_throw_msg("Invalid binary operands", site);
+}
+
+// ---------------------------------------------------------------- Checked Scalar Conversions on RcStr & BabbleAny
+
+namespace detail {
+inline std::string strip_ascii_ws(const RcStr& s) {
+    if (s.is_null()) return {};
+    const char* p = s.c_str();
+    size_t b = 0, e = s.utf8_len();
+    while (b < e && static_cast<unsigned char>(p[b]) <= 0x20u) ++b;
+    while (e > b && static_cast<unsigned char>(p[e - 1]) <= 0x20u) --e;
+    return std::string(p + b, e - b);
+}
+
+inline bool is_decimal_integer_syntax(const std::string& t) {
+    if (t.empty()) return false;
+    size_t i = (t[0] == '+' || t[0] == '-') ? 1 : 0;
+    if (i == t.size()) return false;
+    for (; i < t.size(); ++i) {
+        if (t[i] < '0' || t[i] > '9') return false;
+    }
+    return true;
+}
+
+inline int64_t parse_i64_checked(const RcStr& s, int64_t lo, int64_t hi, const char* type_name, bool report_oor, uint32_t site) {
+    std::string t = strip_ascii_ws(s);
+    if (!is_decimal_integer_syntax(t)) {
+        const char* art = (std::strcmp(type_name, "int") == 0) ? "Not an int: \"" : "Not a ";
+        RcStr msg = (std::strcmp(type_name, "int") == 0)
+            ? bb_concat(RcStr::from_utf8("Not an int: \"", 13), bb_concat(s, RcStr::from_utf8("\"", 1)))
+            : bb_concat(RcStr::from_cstr(art), bb_concat(RcStr::from_cstr(type_name), bb_concat(RcStr::from_utf8(": \"", 3), bb_concat(s, RcStr::from_utf8("\"", 1)))));
+        bb_throw_str(std::move(msg), site);
+    }
+    errno = 0;
+    char* endp = nullptr;
+    long long val = std::strtoll(t.c_str(), &endp, 10);
+    if (errno == ERANGE || endp != t.c_str() + t.size() || val < lo || val > hi) {
+        if (report_oor) {
+            RcStr msg = bb_concat(RcStr::from_utf8("Out of the ", 11),
+                bb_concat(RcStr::from_cstr(type_name), bb_concat(RcStr::from_utf8(" range: \"", 9), bb_concat(s, RcStr::from_utf8("\"", 1)))));
+            bb_throw_str(std::move(msg), site);
+        }
+        RcStr msg = bb_concat(RcStr::from_utf8("Not an int: \"", 13), bb_concat(s, RcStr::from_utf8("\"", 1)));
+        bb_throw_str(std::move(msg), site);
+    }
+    return static_cast<int64_t>(val);
+}
+} // namespace detail
+
+inline int8_t bb_check_to_byte(const RcStr& s, const char*, uint32_t site) {
+    return static_cast<int8_t>(detail::parse_i64_checked(s, -128, 127, "byte", true, site));
+}
+inline int16_t bb_check_to_short(const RcStr& s, const char*, uint32_t site) {
+    return static_cast<int16_t>(detail::parse_i64_checked(s, -32768, 32767, "short", true, site));
+}
+inline int32_t bb_check_to_int(const RcStr& s, const char*, uint32_t site) {
+    return static_cast<int32_t>(detail::parse_i64_checked(s, -2147483648LL, 2147483647LL, "int", false, site));
+}
+inline int64_t bb_check_to_long(const RcStr& s, const char*, uint32_t site) {
+    return detail::parse_i64_checked(s, std::numeric_limits<int64_t>::min(), std::numeric_limits<int64_t>::max(), "long", true, site);
+}
+inline float bb_check_to_float(const RcStr& s, const char*, uint32_t site) {
+    std::string t = detail::strip_ascii_ws(s);
+    if (!t.empty()) {
+        char* endp = nullptr;
+        float v = std::strtof(t.c_str(), &endp);
+        if (endp == t.c_str() + t.size()) return v;
+    }
+    bb_throw_str(bb_concat(RcStr::from_utf8("Not a float: \"", 14), bb_concat(s, RcStr::from_utf8("\"", 1))), site);
+}
+inline double bb_check_to_double(const RcStr& s, const char*, uint32_t site) {
+    std::string t = detail::strip_ascii_ws(s);
+    if (!t.empty()) {
+        char* endp = nullptr;
+        double v = std::strtod(t.c_str(), &endp);
+        if (endp == t.c_str() + t.size()) return v;
+    }
+    bb_throw_str(bb_concat(RcStr::from_utf8("Not a double: \"", 15), bb_concat(s, RcStr::from_utf8("\"", 1))), site);
+}
+inline bool bb_check_to_bool(const RcStr& s, const char*, uint32_t site) {
+    if (!s.is_null()) {
+        if (s.utf8_len() == 4 && std::memcmp(s.c_str(), "true", 4) == 0) return true;
+        if (s.utf8_len() == 5 && std::memcmp(s.c_str(), "false", 5) == 0) return false;
+    }
+    bb_throw_str(bb_concat(RcStr::from_utf8("Not a boolean: \"", 16), bb_concat(s, RcStr::from_utf8("\"", 1))), site);
+}
+inline char16_t bb_check_to_char(const RcStr& s, const char*, uint32_t site) {
+    if (!s.is_null() && bb_str_length(s, site) == 1) {
+        return bb_str_char_at(s, 0, site);
+    }
+    bb_throw_str(bb_concat(RcStr::from_utf8("Expected single-character string: \"", 35), bb_concat(s, RcStr::from_utf8("\"", 1))), site);
+}
+
+template <typename V, typename = std::enable_if_t<std::is_arithmetic_v<V>>>
+inline float bb_check_to_float(V v, const char* text, uint32_t site) {
+    if constexpr (std::is_same_v<V, bool> || std::is_same_v<V, char16_t>) {
+        bb_throw_str(bb_concat(RcStr::from_utf8("Not a number: ", 14), RcStr::from_cstr(text)), site);
+    } else {
+        (void)text; (void)site;
+        return static_cast<float>(v);
+    }
+}
+template <typename V, typename = std::enable_if_t<std::is_arithmetic_v<V>>>
+inline double bb_check_to_double(V v, const char* text, uint32_t site) {
+    if constexpr (std::is_same_v<V, bool> || std::is_same_v<V, char16_t>) {
+        bb_throw_str(bb_concat(RcStr::from_utf8("Not a number: ", 14), RcStr::from_cstr(text)), site);
+    } else {
+        (void)text; (void)site;
+        return static_cast<double>(v);
+    }
+}
+inline bool bb_check_to_bool(bool v, const char*, uint32_t) noexcept { return v; }
+
+inline int8_t bb_check_to_byte(const BabbleAny& a, const char* text, uint32_t site) {
+    if (!a.is_null()) {
+        uint16_t t = a->hdr.type_id;
+        if (t == TypeIds::kString) return bb_check_to_byte(RcStr::retain(reinterpret_cast<const BabbleString*>(&a->hdr)), text, site);
+        if (t == TypeIds::kBoxChar) return bb_check_to_byte(reinterpret_cast<const BoxChar*>(&a->hdr)->value, text, site);
+        if (detail::is_integral_box(t)) return bb_check_to_byte(detail::box_as_i64(&a->hdr), text, site);
+        if (t == TypeIds::kBoxFloat) return bb_check_to_byte(reinterpret_cast<const BoxFloat*>(&a->hdr)->value, text, site);
+        if (t == TypeIds::kBoxDouble) return bb_check_to_byte(reinterpret_cast<const BoxDouble*>(&a->hdr)->value, text, site);
+    }
+    bb_throw_str(bb_concat(RcStr::from_utf8("Not a number: ", 14), RcStr::from_cstr(text)), site);
+}
+inline int16_t bb_check_to_short(const BabbleAny& a, const char* text, uint32_t site) {
+    if (!a.is_null()) {
+        uint16_t t = a->hdr.type_id;
+        if (t == TypeIds::kString) return bb_check_to_short(RcStr::retain(reinterpret_cast<const BabbleString*>(&a->hdr)), text, site);
+        if (t == TypeIds::kBoxChar) return bb_check_to_short(reinterpret_cast<const BoxChar*>(&a->hdr)->value, text, site);
+        if (detail::is_integral_box(t)) return bb_check_to_short(detail::box_as_i64(&a->hdr), text, site);
+        if (t == TypeIds::kBoxFloat) return bb_check_to_short(reinterpret_cast<const BoxFloat*>(&a->hdr)->value, text, site);
+        if (t == TypeIds::kBoxDouble) return bb_check_to_short(reinterpret_cast<const BoxDouble*>(&a->hdr)->value, text, site);
+    }
+    bb_throw_str(bb_concat(RcStr::from_utf8("Not a number: ", 14), RcStr::from_cstr(text)), site);
+}
+inline int32_t bb_check_to_int(const BabbleAny& a, const char* text, uint32_t site) {
+    if (!a.is_null()) {
+        uint16_t t = a->hdr.type_id;
+        if (t == TypeIds::kString) return bb_check_to_int(RcStr::retain(reinterpret_cast<const BabbleString*>(&a->hdr)), text, site);
+        if (t == TypeIds::kBoxChar) return static_cast<int32_t>(reinterpret_cast<const BoxChar*>(&a->hdr)->value);
+        if (detail::is_integral_box(t)) return bb_check_to_int(detail::box_as_i64(&a->hdr), text, site);
+        if (t == TypeIds::kBoxFloat) return bb_check_to_int(reinterpret_cast<const BoxFloat*>(&a->hdr)->value, text, site);
+        if (t == TypeIds::kBoxDouble) return bb_check_to_int(reinterpret_cast<const BoxDouble*>(&a->hdr)->value, text, site);
+    }
+    bb_throw_str(bb_concat(RcStr::from_utf8("Not a number: ", 14), RcStr::from_cstr(text)), site);
+}
+inline int64_t bb_check_to_long(const BabbleAny& a, const char* text, uint32_t site) {
+    if (!a.is_null()) {
+        uint16_t t = a->hdr.type_id;
+        if (t == TypeIds::kString) return bb_check_to_long(RcStr::retain(reinterpret_cast<const BabbleString*>(&a->hdr)), text, site);
+        if (t == TypeIds::kBoxChar) return static_cast<int64_t>(reinterpret_cast<const BoxChar*>(&a->hdr)->value);
+        if (detail::is_integral_box(t)) return detail::box_as_i64(&a->hdr);
+        if (t == TypeIds::kBoxFloat) return bb_check_to_long(reinterpret_cast<const BoxFloat*>(&a->hdr)->value, text, site);
+        if (t == TypeIds::kBoxDouble) return bb_check_to_long(reinterpret_cast<const BoxDouble*>(&a->hdr)->value, text, site);
+    }
+    bb_throw_str(bb_concat(RcStr::from_utf8("Not a number: ", 14), RcStr::from_cstr(text)), site);
+}
+inline float bb_check_to_float(const BabbleAny& a, const char* text, uint32_t site) {
+    if (!a.is_null()) {
+        uint16_t t = a->hdr.type_id;
+        if (t == TypeIds::kString) return bb_check_to_float(RcStr::retain(reinterpret_cast<const BabbleString*>(&a->hdr)), text, site);
+        if (detail::is_numeric_box(t)) return static_cast<float>(detail::box_as_f64(&a->hdr));
+    }
+    bb_throw_str(bb_concat(RcStr::from_utf8("Not a number: ", 14), RcStr::from_cstr(text)), site);
+}
+inline double bb_check_to_double(const BabbleAny& a, const char* text, uint32_t site) {
+    if (!a.is_null()) {
+        uint16_t t = a->hdr.type_id;
+        if (t == TypeIds::kString) return bb_check_to_double(RcStr::retain(reinterpret_cast<const BabbleString*>(&a->hdr)), text, site);
+        if (detail::is_numeric_box(t)) return detail::box_as_f64(&a->hdr);
+    }
+    bb_throw_str(bb_concat(RcStr::from_utf8("Not a number: ", 14), RcStr::from_cstr(text)), site);
+}
+inline bool bb_check_to_bool(const BabbleAny& a, const char* text, uint32_t site) {
+    if (!a.is_null()) {
+        uint16_t t = a->hdr.type_id;
+        if (t == TypeIds::kBoxBool) return reinterpret_cast<const BoxBool*>(&a->hdr)->value;
+        if (t == TypeIds::kString) return bb_check_to_bool(RcStr::retain(reinterpret_cast<const BabbleString*>(&a->hdr)), text, site);
+    }
+    bb_throw_str(bb_concat(RcStr::from_utf8("Not a boolean: ", 15), RcStr::from_cstr(text)), site);
+}
+inline char16_t bb_check_to_char(const BabbleAny& a, const char* text, uint32_t site) {
+    if (!a.is_null()) {
+        uint16_t t = a->hdr.type_id;
+        if (t == TypeIds::kBoxChar) return reinterpret_cast<const BoxChar*>(&a->hdr)->value;
+        if (t == TypeIds::kString) return bb_check_to_char(RcStr::retain(reinterpret_cast<const BabbleString*>(&a->hdr)), text, site);
+        if (detail::is_integral_box(t)) return bb_check_to_char(detail::box_as_i64(&a->hdr), text, site);
+    }
+    bb_throw_str(bb_concat(RcStr::from_utf8("Not a char: ", 12), RcStr::from_cstr(text)), site);
+}
+
+inline BabbleAny bb_classof(const BabbleAny& a, uint32_t site) {
+    if (a.is_null()) return BabbleAny();
+    uint16_t t = a->hdr.type_id;
+    if (t >= TypeIds::kFirstUser) {
+        const BabbleTypeDesc* d = detail::user_desc(t);
+        if (d && d->class_val_obj) {
+            return BabbleAny::retain(
+                reinterpret_cast<BabbleObj*>(const_cast<void*>(d->class_val_obj)));
+        }
+        return BabbleAny();
+    }
+    switch (t) {
+        case TypeIds::kClassVal: {
+            const auto* cv = reinterpret_cast<const BabbleClassVal*>(&a->hdr);
+            if (cv->is_interface) {
+                bb_throw_msg("classof: an interface has no class", site);
+            }
+            bb_throw_msg("classof: a class has no class", site);
+        }
+        case TypeIds::kClosure:
+        case TypeIds::kBoundMethod:
+        case TypeIds::kOverloadSet:
+            bb_throw_msg("classof: a function has no class", site);
+        case TypeIds::kModuleVal:
+            bb_throw_msg("classof: a module has no class", site);
+        case TypeIds::kBoxByte: return RcStr::from_cstr("java.lang.Byte").to_any();
+        case TypeIds::kBoxShort: return RcStr::from_cstr("java.lang.Short").to_any();
+        case TypeIds::kBoxInt: return RcStr::from_cstr("java.lang.Integer").to_any();
+        case TypeIds::kBoxLong: return RcStr::from_cstr("java.lang.Long").to_any();
+        case TypeIds::kBoxFloat: return RcStr::from_cstr("java.lang.Float").to_any();
+        case TypeIds::kBoxDouble: return RcStr::from_cstr("java.lang.Double").to_any();
+        case TypeIds::kBoxBool: return RcStr::from_cstr("java.lang.Boolean").to_any();
+        case TypeIds::kBoxChar: return RcStr::from_cstr("java.lang.Character").to_any();
+        case TypeIds::kString: return RcStr::from_cstr("java.lang.String").to_any();
+        default: return RcStr::from_cstr("java.lang.Object").to_any();
+    }
 }
 
 } // namespace babble

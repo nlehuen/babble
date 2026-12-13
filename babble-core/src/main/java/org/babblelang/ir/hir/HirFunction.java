@@ -8,7 +8,7 @@ import org.babblelang.analysis.model.PrimitiveKind;
 
 /**
  * Compiled function literal, class/object method, or interface default method in {@link HirModule}
- * (BIP014-I1, BIP065-D3, BIP050-P2).
+ * (BIP014-I1, BIP065-D3, BIP050-I2).
  */
 public record HirFunction(
         int id,

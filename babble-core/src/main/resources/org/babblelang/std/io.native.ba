@@ -1,4 +1,4 @@
-;; Layer 3: Native C++17 / Cosmopolitan console stream overlay for std/io (BIP050-P2, BIP051-D4).
+;; Layer 3: Native C++17 / Cosmopolitan console stream overlay for std/io (BIP050-I2, BIP051-D4).
 
 def core = import("./internal/io_core.ba")
 def text = import("std/text")

@@ -7,7 +7,7 @@ import org.babblelang.analysis.model.PrimitiveKind;
 
 /**
  * Parameter declaration of a {@link HirFunction} or {@link HirClass} constructor (BIP014-I1,
- * BIP050-P2).
+ * BIP050-I2).
  */
 public record HirParam(
         String name,

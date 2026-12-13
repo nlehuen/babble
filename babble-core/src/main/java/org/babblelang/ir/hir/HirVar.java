@@ -7,7 +7,7 @@ import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.analysis.model.VariableKind;
 
 /**
- * AST-free frame variable identity in {@link HirModule} (BIP014-I1, BIP050-P2).
+ * AST-free frame variable identity in {@link HirModule} (BIP014-I1, BIP050-I2).
  *
  * <p>Replaces {@link Resolution.Variable} throughout the HIR, optimizer passes, and bytecode
  * emitter. Equality and hashing are keyed solely on {@link #id()}, so passes can clone or

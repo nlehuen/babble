@@ -9,7 +9,7 @@ import java.util.List;
  * Assembles the modular C++17 runtime header slices under {@code
  * /org/babblelang/runtime/nativecpp/rt_*.hpp} into one self-contained {@code babble_rt.hpp} header
  * for native builds and {@code --emit-cpp} source inspection ({@code BIP050-I1}, {@code
- * BIP050-P2}).
+ * BIP050-I2}).
  */
 public final class BabbleRuntimeHeader {
     private static final List<String> HEADER_PARTS =
@@ -31,7 +31,7 @@ public final class BabbleRuntimeHeader {
         }
         StringBuilder sb = new StringBuilder(65536);
         sb.append("#pragma once\n");
-        sb.append("// Babble Native C++17 Runtime Header (BIP050-I1, BIP050-P2)\n");
+        sb.append("// Babble Native C++17 Runtime Header (BIP050-I1, BIP050-I2)\n");
         sb.append("// Assembled from modular runtime headers (rt_01..rt_04).\n\n");
         for (String resource : HEADER_PARTS) {
             try (InputStream in = BabbleRuntimeHeader.class.getResourceAsStream(resource)) {

@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cctype>
+#include <cerrno>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -20,6 +21,7 @@
 #include <exception>
 #include <limits>
 #include <new>
+#include <string>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -161,6 +163,7 @@ inline constexpr uint16_t kBoundMethod = 29;
 inline constexpr uint16_t kClassVal    = 30;
 inline constexpr uint16_t kModuleVal   = 31;
 inline constexpr uint16_t kCell        = 32;
+inline constexpr uint16_t kArrPod      = 33;
 inline constexpr uint16_t kFirstUser   = 64;
 } // namespace TypeIds
 
@@ -205,13 +208,18 @@ enum class TypeKind : uint8_t {
     kPodArray = 6
 };
 
-using DestroyFn  = void (*)(BabbleHeader* self) noexcept;
-using TraceMutFn = void (*)(BabbleHeader* self, void (*visit)(BabbleHeader* child, void* ctx), void* ctx) noexcept;
-using ClearMutFn = void (*)(BabbleHeader* self) noexcept;
-using EqualsFn   = bool (*)(const BabbleHeader* a, const BabbleHeader* b, bool total_same, uint32_t site);
-using HashFn     = int32_t (*)(const BabbleHeader* self, uint32_t site);
-using ToStrFn    = RcStr (*)(const BabbleHeader* self, uint32_t site);
-using CompareFn  = int32_t (*)(const BabbleHeader* a, const BabbleHeader* b, uint32_t site);
+template <typename T>
+class mut_shared_ptr;
+
+using DestroyFn   = void (*)(BabbleHeader* self) noexcept;
+using TraceMutFn  = void (*)(BabbleHeader* self, void (*visit)(BabbleHeader* child, void* ctx), void* ctx) noexcept;
+using ClearMutFn  = void (*)(BabbleHeader* self) noexcept;
+using EqualsFn    = bool (*)(const BabbleHeader* a, const BabbleHeader* b, bool total_same, uint32_t site);
+using HashFn      = int32_t (*)(const BabbleHeader* self, uint32_t site);
+using ToStrFn     = RcStr (*)(const BabbleHeader* self, uint32_t site);
+using CompareFn   = int32_t (*)(const BabbleHeader* a, const BabbleHeader* b, uint32_t site);
+using GetMemberFn = mut_shared_ptr<BabbleObj> (*)(const BabbleHeader* self, const char* member, uint32_t site, bool* out_found);
+using SetMemberFn = void (*)(BabbleHeader* self, const char* member, const mut_shared_ptr<BabbleObj>& val, uint32_t site);
 
 struct BabbleITableEntry {
     uint16_t iface_id;
@@ -234,11 +242,16 @@ struct BabbleTypeDesc {
     HashFn hash_fn;
     ToStrFn to_str_fn;
     CompareFn compare_fn;
+    GetMemberFn get_member_fn{nullptr};
+    SetMemberFn set_member_fn{nullptr};
+    const void* class_val_obj{nullptr};
 };
 
 namespace detail {
 
 inline uint32_t g_active_threads = 1u;
+inline bool g_process_exiting = false;
+inline thread_local bool g_tls_destroyed = false;
 inline const BabbleTypeDesc* g_user_type_descs = nullptr;
 inline uint32_t g_user_type_desc_count = 0u;
 
@@ -275,7 +288,7 @@ struct ThreadGcState {
     std::vector<BabbleHeader*> drop_stack;
 
     ~ThreadGcState() {
-        // Reclaim any remaining cyclic objects at thread exit so LSAN sees zero residual cycles
+        g_tls_destroyed = true;
         collecting = true;
     }
 };
@@ -329,7 +342,7 @@ inline void dispatch_clear_mut(BabbleHeader* h) noexcept {
 }
 
 inline void free_raw_object(BabbleHeader* h) noexcept {
-    if (h->flags & kFlagInCycleRing) {
+    if ((h->flags & kFlagInCycleRing) && !g_tls_destroyed && !g_process_exiting) {
         RingHead::unlink(bb_prefix_of(h));
         h->flags = static_cast<uint16_t>(h->flags & ~kFlagInCycleRing);
     }
@@ -340,6 +353,9 @@ inline void free_raw_object(BabbleHeader* h) noexcept {
 }
 
 BABBLE_NOINLINE inline void drain_drop_queue(BabbleHeader* first) noexcept {
+    if (BABBLE_UNLIKELY(g_tls_destroyed || g_process_exiting)) {
+        return;
+    }
     ThreadGcState& st = tls_gc();
     st.drop_stack.push_back(first);
     if (st.draining_drops) {
@@ -380,7 +396,7 @@ inline void bb_inc_ref(const BabbleHeader* h) noexcept {
 }
 
 inline void bb_dec_ref(const BabbleHeader* h) noexcept {
-    if (!h) return;
+    if (!h || BABBLE_UNLIKELY(detail::g_process_exiting || detail::g_tls_destroyed)) return;
     uint32_t cur = h->rc;
     if (cur & kImmortalRc) return;
     auto* mh = const_cast<BabbleHeader*>(h);
@@ -395,7 +411,7 @@ inline void bb_dec_ref(const BabbleHeader* h) noexcept {
     }
 }
 
-BABBLE_NOINLINE inline void bb_collect_cycles(bool full = true) noexcept;
+inline void bb_collect_cycles(bool full = true) noexcept;
 
 inline void bb_link_cycle_ring(BabbleHeader* h) noexcept {
     if (!h) return;
@@ -410,7 +426,7 @@ inline void bb_link_cycle_ring(BabbleHeader* h) noexcept {
 }
 
 // Generational trial-count cycle collector strictly over !kIsAcyclic mut_shared ring (BIP050-D3).
-BABBLE_NOINLINE inline void bb_collect_cycles(bool full) noexcept {
+inline void bb_collect_cycles(bool full) noexcept {
     detail::ThreadGcState& st = detail::tls_gc();
     if (st.collecting) return;
     st.collecting = true;
@@ -551,6 +567,13 @@ public:
     constexpr unique_ptr(NullTag) noexcept : ptr_(nullptr) {}
     constexpr unique_ptr(std::nullptr_t) noexcept : ptr_(nullptr) {}
     explicit constexpr unique_ptr(T* adopt) noexcept : ptr_(adopt) {}
+
+    static unique_ptr retain(T* p) noexcept {
+        if (p) {
+            bb_inc_ref(reinterpret_cast<const BabbleHeader*>(const_cast<MutableT*>(p)));
+        }
+        return unique_ptr(p);
+    }
 
     unique_ptr(const unique_ptr&) = delete;
     unique_ptr& operator=(const unique_ptr&) = delete;
@@ -844,11 +867,50 @@ public:
 
     template <typename U>
     static loan_ptr from_unique(unique_ptr<U>&& u) noexcept {
-        return loan_ptr(reinterpret_cast<T*>(u.release()), true);
+        T* p = reinterpret_cast<T*>(const_cast<std::remove_const_t<U>*>(u.release()));
+        return loan_ptr(p, p != nullptr);
     }
 
-    loan_ptr(const loan_ptr&) = delete;
-    loan_ptr& operator=(const loan_ptr&) = delete;
+    template <typename U>
+    static loan_ptr from_shared(shared_ptr<U>&& s) noexcept {
+        T* p = reinterpret_cast<T*>(const_cast<std::remove_const_t<U>*>(s.release()));
+        return loan_ptr(p, p != nullptr);
+    }
+
+    template <typename U>
+    static loan_ptr from_mut_shared(mut_shared_ptr<U>&& s) noexcept {
+        T* p = reinterpret_cast<T*>(const_cast<std::remove_const_t<U>*>(s.release()));
+        return loan_ptr(p, p != nullptr);
+    }
+
+    static loan_ptr retain_shared(const MutableT* p) noexcept {
+        if (!p) return loan_ptr(nullptr, false);
+        bb_inc_ref(reinterpret_cast<const BabbleHeader*>(p));
+        return loan_ptr(const_cast<T*>(reinterpret_cast<const T*>(p)), true);
+    }
+
+    loan_ptr(const loan_ptr& o) noexcept : ptr_(o.ptr_), owned_(o.owned_) {
+        if (owned_ && ptr_) {
+            bb_inc_ref(reinterpret_cast<const BabbleHeader*>(const_cast<MutableT*>(ptr_)));
+        }
+    }
+
+    loan_ptr& operator=(const loan_ptr& o) noexcept {
+        if (this != &o) {
+            if (o.owned_ && o.ptr_) {
+                bb_inc_ref(reinterpret_cast<const BabbleHeader*>(const_cast<MutableT*>(o.ptr_)));
+            }
+            reset();
+            ptr_ = o.ptr_;
+            owned_ = o.owned_;
+        }
+        return *this;
+    }
+
+    loan_ptr& operator=(NullTag) noexcept {
+        reset();
+        return *this;
+    }
 
     loan_ptr(loan_ptr&& o) noexcept : ptr_(o.ptr_), owned_(o.owned_) {
         o.ptr_ = nullptr;
