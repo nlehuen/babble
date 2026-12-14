@@ -171,6 +171,7 @@ Operator +: range of int(1..5) and int
 ## Arithmetic bounds bind tighter than range operators without parentheses
 
 ```babble
+# skip interpreter-lean: unsupported: 'list'
 assert(list(from: 1 + 2..5 + 3) == list(3, 4, 5, 6, 7, 8))
 assert(list(from: 1 + 2..<5 - 1) == list(3))
 assert(list(from: 1 * 2..5 // 2) == list(2))

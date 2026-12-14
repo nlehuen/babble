@@ -421,9 +421,42 @@ def findRestIndex = fn (params: list of ast.ParamAst): int -> (
     -1
 )
 
-export def maybeWidenAnnotated = fn io (v: shared Val, t: shared ast.TypeAst, env: Env): shared Val -> (
+def contextualNumericRank = fn io (t: ast.TypeAst, env: Env): ops.NumericRank? -> (
     if t is ast.ParenTypeAst then (
-        return maybeWidenAnnotated(v, t.inner, env)
+        return contextualNumericRank(t.inner, env)
+    )
+    if t is ast.SimpleTypeAst then (
+        def tr = targetNumericRank(t)
+        if tr != null then (return tr)
+        if not isKnownBuiltinTypeName(t.name) then (
+            def resolved = resolveNamedType(t.name, env)
+            if resolved != null and resolved is vals.TypeVal then (
+                return contextualNumericRank(resolved.typeAst, envMod.asEnv(resolved.env))
+            )
+        )
+        return null
+    )
+    if t is ast.UnionTypeAst then (
+        var nonNullMember: ast.TypeAst? = null
+        for m in t.members do (
+            if m is ast.SimpleTypeAst and m.name == "null" then (
+                continue
+            )
+            if nonNullMember != null then (
+                return null
+            )
+            nonNullMember = m
+        )
+        if nonNullMember != null then (
+            return contextualNumericRank(nonNullMember, env)
+        )
+    )
+    null
+)
+
+def widenAnnotatedInner = fn io (v: shared Val, t: shared ast.TypeAst, env: Env): shared Val -> (
+    if t is ast.ParenTypeAst then (
+        return widenAnnotatedInner(v, t.inner, env)
     )
     if t is ast.SimpleTypeAst then (
         if ops.isNumber(v) then (
@@ -436,7 +469,7 @@ export def maybeWidenAnnotated = fn io (v: shared Val, t: shared ast.TypeAst, en
         if not isKnownBuiltinTypeName(t.name) then (
             def resolved = resolveNamedType(t.name, env)
             if resolved != null and resolved is vals.TypeVal then (
-                return maybeWidenAnnotated(v, resolved.typeAst, envMod.asEnv(resolved.env))
+                return widenAnnotatedInner(v, resolved.typeAst, envMod.asEnv(resolved.env))
             )
         )
         return v
@@ -445,7 +478,7 @@ export def maybeWidenAnnotated = fn io (v: shared Val, t: shared ast.TypeAst, en
         if checkType(v, t, env) then (return v)
         if ops.isNumber(v) then (
             for m in t.members do (
-                def widened = maybeWidenAnnotated(v, m, env)
+                def widened = widenAnnotatedInner(v, m, env)
                 if not same(widened, v) then (
                     return widened
                 )
@@ -454,6 +487,28 @@ export def maybeWidenAnnotated = fn io (v: shared Val, t: shared ast.TypeAst, en
         return v
     )
     v
+)
+
+export def maybeWidenAnnotated = fn io (v: shared Val, t: shared ast.TypeAst, env: Env): shared Val -> (
+    def ctxRank = contextualNumericRank(t, env)
+    if ctxRank == ops.NumericRank.BYTE and v is vals.IntVal then (
+        if v.v >= -128 and v.v <= 127 then (
+            return vals.ByteVal(byte(v.v))
+        )
+        if v.v >= 128 and v.v <= 255 then (
+            return vals.ByteVal(byte(v.v - 256))
+        )
+    ) else if ctxRank == ops.NumericRank.SHORT and v is vals.IntVal then (
+        if v.v >= -32768 and v.v <= 32767 then (
+            return vals.ShortVal(short(v.v))
+        )
+        if v.v >= 32768 and v.v <= 65535 then (
+            return vals.ShortVal(short(v.v - 65536))
+        )
+    ) else if ctxRank == ops.NumericRank.FLOAT and v is vals.DoubleVal then (
+        return vals.FloatVal(float(v.v))
+    )
+    widenAnnotatedInner(v, t, env)
 )
 
 export def maybeWrapAdaptedFn = fn io (v: shared Val, t: shared ast.TypeAst, env: Env): shared Val -> (
@@ -839,7 +894,11 @@ export def createCallEnv = fn io (
             )
             callEnv.defineLocal(p.name, v, not p.isVar, false)
         ) else if p.defaultValue != null then (
-            def dv = hook.evalExprIn(p.defaultValue!, callEnv)
+            var dv = hook.evalExprIn(p.defaultValue!, callEnv)
+            if p.paramType != null then (
+                dv = maybeWidenAnnotated(dv, p.paramType!, parentEnv)
+                dv = maybeWrapAdaptedFn(dv, p.paramType!, parentEnv)
+            )
             callEnv.defineLocal(p.name, dv, not p.isVar, false)
         ) else (
             vals.runtimeError("Missing required argument: " + p.name)

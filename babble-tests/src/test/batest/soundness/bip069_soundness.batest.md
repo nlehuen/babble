@@ -29,7 +29,7 @@ assert(cell.get(0) == 1 and evals == 1)
 
 ```babble
 # skip babblebabble: catch: exception also catches run-time errors
-# skip interpreter-lean: unsupported: 'array'
+# skip verifier-lean: outside the fragment: typed catch
 def Counter = class (var hits: int = 0, var v: int = -13) (
     def self = fn mut (): mut Counter -> (this.hits += 1; this)
 )
@@ -68,7 +68,6 @@ assert(cache.get(true) == null and cache.get(1.0) == null)
 ## Two's-complement 32-bit and 64-bit unsigned hex boundaries preserve overflow and shift semantics
 
 ```babble
-# skip interpreter-lean: unsupported: 'long'
 def minI = fn (x: int): int -> (x)
 def m = minI(0x8000_0000)
 def minusOne = minI(0xFFFF_FFFF)
@@ -96,6 +95,7 @@ assert((not true ^ true) == true)
 ## Bare return inside try/finally executes finally block and returns null
 
 ```babble
+# skip verifier-lean: outside the fragment: comparison with null
 var log = ""
 def run = fn io (early: bool): void -> (
     try (
