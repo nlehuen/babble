@@ -439,6 +439,13 @@ final class CppExprEmitter {
             }
             return new CppVal(slot.cppName() + "->value", slot.type());
         }
+        if (slot.borrowedAnyPtr()) {
+            return new CppVal(
+                    "babble::BabbleAny::retain(const_cast<babble::BabbleObj*>("
+                            + slot.cppName()
+                            + "))",
+                    slot.type());
+        }
         return new CppVal(slot.cppName(), slot.type());
     }
 
@@ -452,6 +459,10 @@ final class CppExprEmitter {
         if (slot.needsDefFlag()) {
             ctx.emitLine(slot.cppName() + "_def = true;");
         }
+    }
+
+    private void emitBorrowedAnyLocalWrite(EmitCtx ctx, LocalSlot slot, HirExpr rhsExpr) {
+        CppSuperCallEmitter.emitBorrowedAnyLocalWrite(ctx, this, slot, rhsExpr);
     }
 
     private CppVal emitVarRead(EmitCtx ctx, HirExpr.VarRead vr) {
@@ -668,8 +679,12 @@ final class CppExprEmitter {
                             : null;
             LocalSlot slot = fe.ensureLocal(ctx, d.var(), declared, true);
             if (d.value() != null) {
-                CppVal val = eval(ctx, d.value());
-                writeLocalSlot(ctx, slot, val, d.meta().line());
+                if (slot.borrowedAnyPtr()) {
+                    emitBorrowedAnyLocalWrite(ctx, slot, d.value());
+                } else {
+                    CppVal val = eval(ctx, d.value());
+                    writeLocalSlot(ctx, slot, val, d.meta().line());
+                }
             }
             return;
         }

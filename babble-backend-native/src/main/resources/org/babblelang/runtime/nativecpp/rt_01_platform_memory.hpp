@@ -1462,6 +1462,9 @@ class loan_ptr {
     T* ptr_{nullptr};
     bool owned_{false};
 
+    template <typename U>
+    friend class loan_ptr;
+
 public:
     constexpr loan_ptr() noexcept = default;
     constexpr loan_ptr(NullTag) noexcept : ptr_(nullptr), owned_(false) {}
@@ -1500,6 +1503,13 @@ public:
         }
     }
 
+    template <typename U, typename = std::enable_if_t<!std::is_same_v<U, T> && (!std::is_const_v<U> || std::is_const_v<T>)>>
+    loan_ptr(const loan_ptr<U>& o) noexcept : ptr_(reinterpret_cast<T*>(o.ptr_)), owned_(o.owned_) {
+        if (owned_ && ptr_) {
+            bb_inc_ref(reinterpret_cast<const BabbleHeader*>(const_cast<MutableT*>(ptr_)));
+        }
+    }
+
     loan_ptr& operator=(const loan_ptr& o) noexcept {
         if (this != &o) {
             if (o.owned_ && o.ptr_) {
@@ -1518,6 +1528,12 @@ public:
     }
 
     loan_ptr(loan_ptr&& o) noexcept : ptr_(o.ptr_), owned_(o.owned_) {
+        o.ptr_ = nullptr;
+        o.owned_ = false;
+    }
+
+    template <typename U, typename = std::enable_if_t<!std::is_same_v<U, T> && (!std::is_const_v<U> || std::is_const_v<T>)>>
+    loan_ptr(loan_ptr<U>&& o) noexcept : ptr_(reinterpret_cast<T*>(o.ptr_)), owned_(o.owned_) {
         o.ptr_ = nullptr;
         o.owned_ = false;
     }
@@ -1548,7 +1564,24 @@ public:
     T& operator*() const noexcept { return *ptr_; }
     bool is_null() const noexcept { return ptr_ == nullptr; }
     bool is_owned() const noexcept { return owned_; }
+
+    T* release_owned() noexcept {
+        T* p = ptr_;
+        ptr_ = nullptr;
+        owned_ = false;
+        return p;
+    }
 };
+
+// Strictly for BIP053 §4.9 deeply immutable copyableValue types: adopts an already-owned rvalue
+// loan_ptr with 0 RC ops, or retains if borrowed. Never emitted on capability-bearing types.
+template <typename DstT, typename SrcT>
+BABBLE_ALWAYS_INLINE inline shared_ptr<const DstT> bb_adopt_copyable_loan(loan_ptr<SrcT>&& l) noexcept {
+    if (l.is_owned()) {
+        return shared_ptr<const DstT>::adopt(reinterpret_cast<const DstT*>(l.release_owned()));
+    }
+    return shared_ptr<const DstT>::retain(reinterpret_cast<const DstT*>(l.get()));
+}
 
 // Uniform 8-byte polymorphic reference (`any` / `any?` / erased container element).
 using BabbleAny = mut_shared_ptr<BabbleObj>;

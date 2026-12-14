@@ -475,6 +475,7 @@ public final class CppProgramLinker {
                 continue;
             }
 
+            boolean hasSelfTail = CppHirPredicates.containsSelfTailCall(fn.body());
             List<CppType> paramTypes = new ArrayList<>(fn.params().size());
             int restIdx = fn.effectiveRestIndex();
             for (int i = 0; i < fn.params().size(); i++) {
@@ -504,8 +505,18 @@ public final class CppProgramLinker {
                         && p.checkedType() == null) {
                     pt = new CppType.OptScalar(me.inferredOptVars.get(p.var().id()));
                 }
+                // Self-tail-call loops jump backward across loop-local smart pointers before the
+                // next iteration starts (`goto _bb_tail_entry;`), so borrowed heap parameters use
+                // `loan_ptr` (`0` RC ops on initial borrow entry, ownership-retaining on `recurse`
+                // of a loop-local allocation).
+                if (hasSelfTail && pt instanceof CppType.HeapRef hr && hr.isRawPointer()) {
+                    pt = hr.withCapAndBorrow(hr.cap(), BorrowFlavor.LOAN);
+                }
                 if (p.var() != null) {
-                    if (allowNull) {
+                    if (hasSelfTail && pt instanceof CppType.HeapRef hr && hr.isLoanPtr()) {
+                        me.inferredVarTypes.put(
+                                p.var().id(), allowNull ? CppTypes.makeNullable(pt, objects) : pt);
+                    } else if (allowNull) {
                         final CppType finalPt = pt;
                         me.inferredVarTypes.compute(
                                 p.var().id(),

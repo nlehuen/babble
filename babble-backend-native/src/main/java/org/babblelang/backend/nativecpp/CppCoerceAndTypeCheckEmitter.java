@@ -278,8 +278,12 @@ final class CppCoerceAndTypeCheckEmitter {
         }
 
         if (dst.isLoanPtr()) {
-            if (src.isLoanPtr() && sameStruct) {
-                return new CppVal(val.expr(), dst, rval);
+            if (src.isLoanPtr()) {
+                if (src.cppName().equals(dst.cppName())) {
+                    return new CppVal(val.expr(), dst, rval);
+                }
+                String inner = rval ? "std::move(" + val.expr() + ")" : val.expr();
+                return new CppVal(dst.cppName() + "(" + inner + ")", dst, true);
             }
             if (src.isUniquePtr() && rval) {
                 return new CppVal(
@@ -339,6 +343,16 @@ final class CppCoerceAndTypeCheckEmitter {
             if (!dst.copyableValue() && (src.isLoanPtr() || src.isRawPointer())) {
                 throw new IllegalStateException(
                         "Illegal borrowed -> const shared coercion: " + src + " -> " + dst);
+            }
+            if (dst.copyableValue() && src.isLoanPtr() && rval) {
+                return new CppVal(
+                        "babble::bb_adopt_copyable_loan<"
+                                + dst.structName()
+                                + ">("
+                                + val.expr()
+                                + ")",
+                        dst,
+                        true);
             }
             return new CppVal(
                     dst.cppName()
