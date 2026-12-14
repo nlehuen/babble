@@ -2,12 +2,15 @@ package org.babblelang.backend.nativecpp;
 
 import java.util.ArrayList;
 import java.util.List;
+import org.babblelang.analysis.model.Capability;
 import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.backend.nativecpp.CppFunctionEmitter.CppVal;
 import org.babblelang.backend.nativecpp.CppFunctionEmitter.EmitCtx;
 import org.babblelang.backend.nativecpp.CppObjectModel.ClassInfo;
+import org.babblelang.backend.nativecpp.CppObjectModel.CtorInfo;
 import org.babblelang.backend.nativecpp.CppObjectModel.FieldInfo;
 import org.babblelang.backend.nativecpp.CppProgramLinker.FunctionEntry;
+import org.babblelang.backend.nativecpp.CppTypes.BorrowFlavor;
 import org.babblelang.backend.nativecpp.CppTypes.CppType;
 import org.babblelang.ir.hir.HirFunction;
 
@@ -23,6 +26,51 @@ final class CppTypeTableEmitter {
     CppTypeTableEmitter(CppFunctionEmitter fe, CppObjectModel objects) {
         this.fe = fe;
         this.objects = objects;
+    }
+
+    void emitObjectInit(ClassInfo ci, StringBuilder defSb) {
+        CppType objT = ci.instanceType(Capability.MUT_SHARED, BorrowFlavor.NONE, false);
+        boolean staticNoGc = fe.linker.options.isNoGc() && ci.fields.isEmpty() && !ci.perEval;
+        if (staticNoGc) {
+            defSb.append("alignas(16) static unsigned char ")
+                    .append(ci.objectInitFnName)
+                    .append("_buf[sizeof(")
+                    .append(ci.structName)
+                    .append(")];\n");
+        }
+        defSb.append("static ")
+                .append(objT.cppName())
+                .append(' ')
+                .append(ci.objectInitFnName)
+                .append("() {\n");
+        defSb.append("    if (")
+                .append(ci.objectInitFnName)
+                .append("_state == 2) return ")
+                .append(ci.objectSingletonName)
+                .append(";\n");
+        defSb.append("    ").append(ci.staticInitFnName).append("();\n");
+        defSb.append("    ").append(ci.objectInitFnName).append("_state = 1;\n");
+        if (staticNoGc) {
+            defSb.append("    auto* _raw = reinterpret_cast<")
+                    .append(ci.structName)
+                    .append("*>(")
+                    .append(ci.objectInitFnName)
+                    .append("_buf);\n");
+            defSb.append("    _raw->hdr = {babble::kImmortalRc, 0u, ")
+                    .append(ci.runtimeTypeId)
+                    .append("u};\n");
+            defSb.append("    ")
+                    .append(ci.objectSingletonName)
+                    .append(" = ")
+                    .append(objT.cppName())
+                    .append("::retain(_raw);\n");
+        } else {
+            CtorInfo ctor = ci.ctors.get(0);
+            defSb.append("    auto _inst = ").append(ctor.cppName()).append("();\n");
+            defSb.append("    ").append(ci.objectSingletonName).append(" = std::move(_inst);\n");
+        }
+        defSb.append("    ").append(ci.objectInitFnName).append("_state = 2;\n");
+        defSb.append("    return ").append(ci.objectSingletonName).append(";\n}\n\n");
     }
 
     void emitTypeDescriptorTable(StringBuilder sb) {

@@ -1,0 +1,94 @@
+;; BIP050-I5 Level A (-target native-nogc -gc none):
+;; ESP32 firmware entry point combining Level B's zero-heap PID loop (pid_control.ba) with
+;; deterministic RAII unique_ptr buffers and zero-RC borrowed views (__restrict__).
+
+def ctrl = import("pid_control.ba")
+
+;; Heap-allocated telemetry summary owned exclusively via babble::unique_ptr<Cls_TelemetrySummary>
+;; and freed deterministically at scope exit with 0 reference-counting operations.
+def TelemetrySummary = class (
+    var count: int,
+    var minDuty: int,
+    var maxDuty: int,
+    var checksum: int
+) (
+    def recordDuty = fn mut nothrow (duty: int): null -> (
+        if this.count == 0 or duty < this.minDuty then (
+            this.minDuty = duty
+        )
+        if this.count == 0 or duty > this.maxDuty then (
+            this.maxDuty = duty
+        )
+        this.count += 1
+        this.checksum = ((this.checksum * 31) + duty) & 65535
+        null
+    )
+)
+
+;; Mutates a caller-owned unique array through a zero-RC mut borrowed pointer (T* __restrict__).
+def recordRingSample = fn (ring: mut array of int, idx: int, duty: int): null -> (
+    def slot = idx & (ring.size() - 1)
+    ring.set(slot, duty)
+    null
+)
+
+;; Reads a borrowed array through a zero-RC const borrowed pointer (const T*).
+def sumRingWindow = fn nothrow (ring: array of int): int -> (
+    var acc = 0
+    for v in ring then (
+        acc += v
+    )
+    acc
+)
+
+def runEsp32Firmware = fn io (): int -> (
+    ;; Deterministic unique_ptr allocations freed automatically when runEsp32Firmware returns.
+    def ring: mut unique array of int = (array of int)(8)
+    def summary: mut unique TelemetrySummary = TelemetrySummary(0, 0, 0, 0)
+    var pid = ctrl.PidState(0.0, 0.0, 0)
+
+    for step in 0..<12 then (
+        def imu = ctrl.sampleImu(step)
+        def norm = java.lang.Math.sqrt(imu.magnitudeSq())
+        def pitchRatio = imu.ax / (if norm < 0.001 then (1.0) else (norm))
+        def tiltPermille = int(java.lang.Math.round(float(pitchRatio * 1000.0)))
+        def rawAdc = ctrl.readAdc12(0)
+        def mode = ctrl.classifyMode(ctrl.decodeTempMilliC(rawAdc), tiltPermille)
+
+        def duty: ctrl.PwmDuty = match mode
+            case ctrl.ControlMode.TRACKING then (
+                pid = ctrl.stepPid(pid, 0.0, pitchRatio, 0.02)
+                ctrl.computePidDuty(pid, 0.02)
+            )
+            case ctrl.ControlMode.OVERHEAT then (
+                pid = ctrl.PidState(0.0, 0.0, pid.ticks + 1)
+                ctrl.clampDuty(0)
+            )
+            case ctrl.ControlMode.SAFE then (
+                pid = ctrl.PidState(pid.integral * 0.5, 0.0, pid.ticks + 1)
+                ctrl.clampDuty(32)
+            )
+
+        recordRingSample(ring, step, duty)
+        summary.recordDuty(duty)
+    )
+
+    ;; O(1) freeze(move(...)): mut unique -> const unique (babble::unique_ptr<const T>, 0 RC ops)
+    def frozenSummary: unique TelemetrySummary = freeze(move(summary))
+    def windowSum = sumRingWindow(ring)
+    println(
+        "esp32-firmware count=",
+        frozenSummary.count,
+        " min=",
+        frozenSummary.minDuty,
+        " max=",
+        frozenSummary.maxDuty,
+        " winSum=",
+        windowSum,
+        " crc=",
+        frozenSummary.checksum
+    )
+    frozenSummary.checksum
+)
+
+runEsp32Firmware()

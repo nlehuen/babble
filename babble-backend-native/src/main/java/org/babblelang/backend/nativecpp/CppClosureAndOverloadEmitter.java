@@ -567,7 +567,7 @@ final class CppClosureAndOverloadEmitter {
         String resVar = "_cres";
         uctx.emitLine(returnType.cppName() + " " + resVar + " = " + rawCall + ";");
         CppVal retVal =
-                returnType.isTriviallyDestructible()
+                (returnType.isTriviallyDestructible() || returnType instanceof CppType.AnyRef)
                         ? new CppVal(resVar, returnType)
                         : new CppVal("std::move(" + resVar + ")", returnType, true);
         String boxedRet = fe.exprs.boxToAnyExpr(uctx, retVal, line);

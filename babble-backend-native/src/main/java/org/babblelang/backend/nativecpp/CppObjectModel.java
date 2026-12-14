@@ -205,6 +205,8 @@ final class CppObjectModel implements CppTypes.TypeResolver {
 
     final List<IfaceInfo> allIfaces = new ArrayList<>();
     final List<ClassInfo> allClasses = new ArrayList<>();
+    private List<ModuleEntry> discoveredModules = List.of();
+    private final Set<Long> resolvingFnReturns = new java.util.HashSet<>();
     private final Map<Long, IfaceInfo> ifaceByModAndId = new HashMap<>();
     private final Map<String, IfaceInfo> ifaceByTypeId = new HashMap<>();
     private final Map<String, IfaceInfo> ifaceByJvm = new HashMap<>();
@@ -353,10 +355,72 @@ final class CppObjectModel implements CppTypes.TypeResolver {
                 }
                 return null;
             }
+
+            @Override
+            public CppType resolveDirectBabbleCall(HirExpr.DirectBabbleCall call) {
+                ModuleEntry targetMod = null;
+                int fnId = -1;
+                if (call.targetFunctionId() >= 0) {
+                    targetMod = me;
+                    fnId = call.targetFunctionId();
+                } else if (call.externalTarget() != null) {
+                    LoweringTargets.ExportedFunctionTarget ext = call.externalTarget();
+                    Integer extIdx =
+                            ext.moduleName() != null
+                                    ? me.staticImportTargets.get(ext.moduleName())
+                                    : null;
+                    if (extIdx != null && extIdx >= 0 && extIdx < discoveredModules.size()) {
+                        targetMod = discoveredModules.get(extIdx);
+                    } else {
+                        for (ModuleEntry cand : discoveredModules) {
+                            if ((ext.moduleKey() != null
+                                            && ext.moduleKey().equals(cand.input.key()))
+                                    || (ext.moduleName() != null
+                                            && ext.moduleName().equals(cand.input.displayName()))) {
+                                targetMod = cand;
+                                break;
+                            }
+                        }
+                    }
+                    if (targetMod != null) {
+                        fnId = ext.targetFunctionId();
+                        if (fnId < 0 && ext.exportName() != null) {
+                            Integer bound = targetMod.topLevelFnBindings.get(ext.exportName());
+                            if (bound != null) fnId = bound;
+                        }
+                    }
+                }
+                if (targetMod == null || fnId < 0) {
+                    return null;
+                }
+                var existing = targetMod.functions.get(fnId);
+                if (existing != null) {
+                    return existing.returnType();
+                }
+                HirFunction hf = targetMod.input.hir().functions().get(fnId);
+                if (hf == null) {
+                    return null;
+                }
+                long k = key(targetMod.index, fnId);
+                if (!resolvingFnReturns.add(k)) {
+                    return null;
+                }
+                try {
+                    return CppTypes.fromFunctionReturn(hf, forModule(targetMod));
+                } finally {
+                    resolvingFnReturns.remove(k);
+                }
+            }
+
+            @Override
+            public CppType resolveLocalVar(HirVar v) {
+                return v != null ? resolveVarPayloadType(me, v) : null;
+            }
         };
     }
 
     void discoverAll(List<ModuleEntry> modules) {
+        this.discoveredModules = modules;
         for (ModuleEntry me : modules) {
             HirModule hir = me.input.hir();
             mergedHierarchies.putAll(hir.typeHierarchies());

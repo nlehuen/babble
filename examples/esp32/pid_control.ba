@@ -1,0 +1,122 @@
+;; BIP050-I5 Level B (-target native-nogc -gc zero):
+;; Zero-heap, exception-free real-time IMU tilt & thermal PID controller for ESP32.
+;; Uses 0 dynamic heap allocations: enums live in static .bss (kImmortalRc), <= 32 B records
+;; (ImuSample, PidState) pass unboxed in registers, and optional ADC readings use Opt<int32_t>.
+
+axiom native.c.esp_hal_read_adc: fn io nothrow (channel: int): int
+axiom native.c.esp_hal_read_accel_mg: fn io nothrow (axis: int, step: int): int
+axiom native.c.esp_hal_write_pwm: fn io nothrow (channel: int, duty: int): null
+axiom native.c.esp_hal_set_led: fn io nothrow (gpio: int, level: int): null
+axiom native.c.esp_hal_report_telemetry: fn io nothrow (step: int, modeOrd: int, duty: int, tiltPermille: int): null
+
+export def Adc12 = type int(0..4095)
+export def PwmDuty = type int(0..255)
+
+export def ControlMode = enum (def SAFE; def TRACKING; def OVERHEAT)
+
+;; 24-byte pure-scalar POD record -> passed in FP registers with 0 heap allocation (BIP050-D5).
+export def ImuSample = record (ax: double, ay: double, az: double) (
+    def magnitudeSq = fn nothrow (): double -> (
+        this.ax * this.ax + this.ay * this.ay + this.az * this.az
+    )
+)
+
+;; 20-byte pure-scalar POD record -> unboxed PID state across control ticks.
+export def PidState = record (integral: double, prevErr: double, ticks: int) ()
+
+export def clampDuty = fn nothrow (raw: int): PwmDuty -> (
+    if raw < 0 then (0) else if raw > 255 then (255) else (raw)
+)
+
+export def clampAdc12 = fn nothrow (raw: int): Adc12 -> (
+    if raw < 0 then (0) else if raw > 4095 then (4095) else (raw)
+)
+
+export def readAdc12 = fn io (channel: int): Adc12 -> (
+    clampAdc12(native.c.esp_hal_read_adc(channel))
+)
+
+;; Fault-safe sensor decode returning int? (Opt<int32_t>) instead of throwing on rail faults.
+export def decodeTempMilliC = fn nothrow (adc: Adc12): int? -> (
+    if adc == 0 or adc == 4095 then (
+        null
+    ) else (
+        ;; Linearized NTC curve around 25 C (25000 mC .. 105000 mC)
+        15000 + (adc * 22)
+    )
+)
+
+export def classifyMode = fn nothrow (tempMilliC: int?, tiltPermille: int): ControlMode -> (
+    if tempMilliC == null then (
+        ControlMode.SAFE
+    ) else if tempMilliC >= 85000 then (
+        ControlMode.OVERHEAT
+    ) else if tiltPermille > 650 or tiltPermille < -650 then (
+        ControlMode.SAFE
+    ) else (
+        ControlMode.TRACKING
+    )
+)
+
+export def stepPid = fn nothrow (state: PidState, setpoint: double, measured: double, dt: double): PidState -> (
+    def err = setpoint - measured
+    def rawInt = state.integral + err * dt
+    def clampedInt = if rawInt < -50.0 then (-50.0) else if rawInt > 50.0 then (50.0) else (rawInt)
+    PidState(clampedInt, err, state.ticks + 1)
+)
+
+export def computePidDuty = fn nothrow (state: PidState, dt: double): PwmDuty -> (
+    def kp = 140.0
+    def ki = 25.0
+    def kd = 8.0
+    def deriv = if state.ticks <= 1 then (0.0) else (state.prevErr / dt)
+    def out = kp * state.prevErr + ki * state.integral + kd * deriv + 96.0
+    clampDuty(int(java.lang.Math.round(float(out))))
+)
+
+export def sampleImu = fn io (step: int): ImuSample -> (
+    def ax = double(native.c.esp_hal_read_accel_mg(0, step)) / 1000.0
+    def ay = double(native.c.esp_hal_read_accel_mg(1, step)) / 1000.0
+    def az = double(native.c.esp_hal_read_accel_mg(2, step)) / 1000.0
+    ImuSample(ax, ay, az)
+)
+
+;; Runs N deterministic zero-heap control ticks and returns the cumulative PWM energy.
+export def runZeroHeapControlLoop = fn io (steps: int): int -> (
+    var pid = PidState(0.0, 0.0, 0)
+    var totalDuty = 0
+    for step in 0..<steps then (
+        def imu = sampleImu(step)
+        def norm = java.lang.Math.sqrt(imu.magnitudeSq())
+        def safeNorm = if norm < 0.001 then (1.0) else (norm)
+        def pitchRatio = imu.ax / safeNorm
+        def tiltPermille = int(java.lang.Math.round(float(pitchRatio * 1000.0)))
+
+        def rawAdc = clampAdc12(native.c.esp_hal_read_adc(0))
+        def tempMc = decodeTempMilliC(rawAdc)
+        def mode = classifyMode(tempMc, tiltPermille)
+
+        def duty: PwmDuty = match mode
+            case ControlMode.TRACKING then (
+                pid = stepPid(pid, 0.0, pitchRatio, 0.02)
+                computePidDuty(pid, 0.02)
+            )
+            case ControlMode.OVERHEAT then (
+                pid = PidState(0.0, 0.0, pid.ticks + 1)
+                clampDuty(0)
+            )
+            case ControlMode.SAFE then (
+                pid = PidState(pid.integral * 0.5, 0.0, pid.ticks + 1)
+                clampDuty(32)
+            )
+
+        def ledLevel = if mode == ControlMode.OVERHEAT then (1) else (0)
+        native.c.esp_hal_set_led(2, ledLevel)
+        native.c.esp_hal_write_pwm(0, duty)
+        native.c.esp_hal_report_telemetry(step, mode.ordinal, duty, tiltPermille)
+        totalDuty += duty
+    )
+    totalDuty
+)
+
+println("esp32-zero-heap totalDuty=", runZeroHeapControlLoop(8))

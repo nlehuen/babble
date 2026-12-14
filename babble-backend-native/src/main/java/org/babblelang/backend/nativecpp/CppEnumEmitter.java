@@ -69,17 +69,35 @@ final class CppEnumEmitter {
                         + ")))";
         ctx.thisType = CppTypes.ANY_NON_NULL;
         ctx.indent = 2;
+        boolean noGc = fe.linker.options.isNoGc();
         for (int i = 0; i < n; i++) {
             HirEnumInfo.HirEnumConstant ec = consts.get(i);
             String rawVar = "_ec_" + i;
-            ctx.emitLine(
-                    "auto* "
-                            + rawVar
-                            + " = babble::bb_alloc_raw<"
-                            + ci.structName
-                            + ">("
-                            + ci.runtimeTypeId
-                            + ");");
+            if (noGc) {
+                ctx.emitLine(
+                        "auto* "
+                                + rawVar
+                                + " = reinterpret_cast<"
+                                + ci.structName
+                                + "*>("
+                                + ci.enumInitFnName
+                                + "_buf + "
+                                + i
+                                + "u * sizeof("
+                                + ci.structName
+                                + "));");
+                ctx.emitLine(
+                        rawVar + "->hdr = {babble::kImmortalRc, 0u, " + ci.runtimeTypeId + "u};");
+            } else {
+                ctx.emitLine(
+                        "auto* "
+                                + rawVar
+                                + " = babble::bb_alloc_raw<"
+                                + ci.structName
+                                + ">("
+                                + ci.runtimeTypeId
+                                + ");");
+            }
             ctx.emitLine(
                     "new (&"
                             + rawVar
@@ -103,7 +121,7 @@ final class CppEnumEmitter {
                             + i
                             + "] = "
                             + ptrType
-                            + "::adopt("
+                            + (noGc ? "::retain(" : "::adopt(")
                             + rawVar
                             + ");");
         }
@@ -174,15 +192,21 @@ final class CppEnumEmitter {
             }
         }
 
-        // Populate canonical values() list
-        ctx.emitLine("auto _elist = babble::BabbleList::create(" + n + ");");
-        for (int i = 0; i < n; i++) {
+        // Populate canonical values() list (omitted in no-GC mode where Enum.values() is forbidden)
+        if (!noGc) {
+            ctx.emitLine("auto _elist = babble::BabbleList::create(" + n + ");");
+            for (int i = 0; i < n; i++) {
+                ctx.emitLine(
+                        "_elist->add(babble::BabbleAny("
+                                + ci.enumConstArrayName
+                                + "["
+                                + i
+                                + "]));");
+            }
             ctx.emitLine(
-                    "_elist->add(babble::BabbleAny(" + ci.enumConstArrayName + "[" + i + "]));");
+                    ci.enumValuesListName
+                            + " = babble::mut_shared_ptr<babble::BabbleList>(std::move(_elist));");
         }
-        ctx.emitLine(
-                ci.enumValuesListName
-                        + " = babble::mut_shared_ptr<babble::BabbleList>(std::move(_elist));");
 
         // Populate static field globals for constants & aliases
         for (int i = 0; i < n; i++) {
@@ -248,27 +272,48 @@ final class CppEnumEmitter {
             }
         }
 
-        defSb.append("static std::recursive_mutex ").append(ci.enumInitFnName).append("_mtx;\n");
-        defSb.append("static void ").append(ci.enumInitFnName).append("_reset() {\n");
-        defSb.append("    std::lock_guard<std::recursive_mutex> _lk(")
-                .append(ci.enumInitFnName)
-                .append("_mtx);\n");
-        defSb.append("    ").append(ci.enumInitFnName).append("_state = 0;\n}\n");
-        defSb.append("static void ").append(ci.enumInitFnName).append("() {\n");
-        defSb.append("    std::lock_guard<std::recursive_mutex> _lk(")
-                .append(ci.enumInitFnName)
-                .append("_mtx);\n");
-        defSb.append("    if (").append(ci.enumInitFnName).append("_state != 0) return;\n");
-        defSb.append("    ").append(ci.enumInitFnName).append("_state = 1;\n");
-        defSb.append("    try {\n");
-        defSb.append(ctx.prologue);
-        defSb.append(ctx.out);
-        defSb.append("    } catch (...) {\n");
-        defSb.append("        ").append(ci.enumInitFnName).append("_state = 0;\n");
-        defSb.append("        throw;\n");
-        defSb.append("    }\n");
-        defSb.append("    ").append(ci.enumInitFnName).append("_state = 2;\n");
-        defSb.append("}\n\n");
+        if (noGc) {
+            defSb.append("alignas(16) static unsigned char ")
+                    .append(ci.enumInitFnName)
+                    .append("_buf[")
+                    .append(Math.max(1, n))
+                    .append("u * sizeof(")
+                    .append(ci.structName)
+                    .append(")];\n");
+            defSb.append("static void ").append(ci.enumInitFnName).append("_reset() {\n");
+            defSb.append("    ").append(ci.enumInitFnName).append("_state = 0;\n}\n");
+            defSb.append("static void ").append(ci.enumInitFnName).append("() {\n");
+            defSb.append("    if (").append(ci.enumInitFnName).append("_state != 0) return;\n");
+            defSb.append("    ").append(ci.enumInitFnName).append("_state = 1;\n");
+            defSb.append(ctx.prologue);
+            defSb.append(ctx.out);
+            defSb.append("    ").append(ci.enumInitFnName).append("_state = 2;\n");
+            defSb.append("}\n\n");
+        } else {
+            defSb.append("static std::recursive_mutex ")
+                    .append(ci.enumInitFnName)
+                    .append("_mtx;\n");
+            defSb.append("static void ").append(ci.enumInitFnName).append("_reset() {\n");
+            defSb.append("    std::lock_guard<std::recursive_mutex> _lk(")
+                    .append(ci.enumInitFnName)
+                    .append("_mtx);\n");
+            defSb.append("    ").append(ci.enumInitFnName).append("_state = 0;\n}\n");
+            defSb.append("static void ").append(ci.enumInitFnName).append("() {\n");
+            defSb.append("    std::lock_guard<std::recursive_mutex> _lk(")
+                    .append(ci.enumInitFnName)
+                    .append("_mtx);\n");
+            defSb.append("    if (").append(ci.enumInitFnName).append("_state != 0) return;\n");
+            defSb.append("    ").append(ci.enumInitFnName).append("_state = 1;\n");
+            defSb.append("    try {\n");
+            defSb.append(ctx.prologue);
+            defSb.append(ctx.out);
+            defSb.append("    } catch (...) {\n");
+            defSb.append("        ").append(ci.enumInitFnName).append("_state = 0;\n");
+            defSb.append("        throw;\n");
+            defSb.append("    }\n");
+            defSb.append("    ").append(ci.enumInitFnName).append("_state = 2;\n");
+            defSb.append("}\n\n");
+        }
 
         emitEnumStaticClosureDefs(ci, ei, valsClos, valOfClos, fromValClos, defSb);
 

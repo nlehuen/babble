@@ -225,8 +225,42 @@ public final class Babblec {
             Boolean allowStdOverride,
             AotRequest.NativeOptions nativeOptions)
             throws ScriptException, IOException {
+        return compileNative(
+                CompilationTarget.NATIVE,
+                main,
+                root,
+                outputPath,
+                emitCpp,
+                context,
+                optLevel,
+                debug,
+                embedSourcesContent,
+                searchPath,
+                allowStdOverride,
+                nativeOptions);
+    }
+
+    /**
+     * Compiles a Babble program ahead of time for {@link CompilationTarget#NATIVE} or {@link
+     * CompilationTarget#NATIVE_NOGC} ({@code BIP050-I1}, {@code BIP050-I5}).
+     */
+    public static int compileNative(
+            CompilationTarget target,
+            Path main,
+            Path root,
+            Path outputPath,
+            boolean emitCpp,
+            ScriptContext context,
+            Integer optLevel,
+            boolean debug,
+            boolean embedSourcesContent,
+            List<Path> searchPath,
+            Boolean allowStdOverride,
+            AotRequest.NativeOptions nativeOptions)
+            throws ScriptException, IOException {
         return compile(
                         AotRequest.nativeTarget(
+                                target,
                                 main,
                                 root,
                                 outputPath,

@@ -43,7 +43,7 @@ public final class NativeAotCompiler {
                         : main.getParent();
         FileModuleSource source = FileModuleSource.rooted(root);
         List<BabbleScriptEngine.HirProgramModule> hirMods =
-                engine.compileProgramToHir(source, main.toString(), CompilationTarget.NATIVE);
+                engine.compileProgramToHir(source, main.toString(), options.target());
         List<CppProgramLinker.ModuleInput> inputs = toLinkerInputs(hirMods, source, options);
 
         CppProgramLinker.LinkResult linked = CppProgramLinker.link(inputs, options);
@@ -91,11 +91,11 @@ public final class NativeAotCompiler {
             }
             mapSrc.put(sourceName, sourceCode);
             List<BabbleScriptEngine.HirProgramModule> hirMods =
-                    engine.compileProgramToHir(mapSrc, sourceName, CompilationTarget.NATIVE);
+                    engine.compileProgramToHir(mapSrc, sourceName, options.target());
             return CppProgramLinker.link(toLinkerInputs(hirMods, mapSrc, options), options);
         }
         List<BabbleScriptEngine.HirProgramModule> hirMods =
-                engine.compileSourceToHir(sourceCode, sourceName, CompilationTarget.NATIVE);
+                engine.compileSourceToHir(sourceCode, sourceName, options.target());
         List<CppProgramLinker.ModuleInput> inputs = new ArrayList<>(hirMods.size());
         for (BabbleScriptEngine.HirProgramModule m : hirMods) {
             inputs.add(

@@ -1355,7 +1355,7 @@ inline bool bb_structural_num_eq(const BabbleHeader* a, const BabbleHeader* b) n
     }
     int64_t iv = detail::is_integral_box(ta) ? detail::box_as_i64(a) : detail::box_as_i64(b);
     double dv = detail::is_integral_box(ta) ? detail::box_as_f64(b) : detail::box_as_f64(a);
-    if (std::isnan(dv) || std::isinf(dv) || std::signbit(dv) && dv == 0.0) return false;
+    if (std::isnan(dv) || std::isinf(dv) || (std::signbit(dv) && dv == 0.0)) return false;
     if (dv < -9223372036854775808.0 || dv >= 9223372036854775808.0) return false;
     int64_t d_as_i = static_cast<int64_t>(dv);
     return static_cast<double>(d_as_i) == dv && d_as_i == iv;
@@ -3078,6 +3078,68 @@ inline mut_shared_ptr<BabbleList>& cli_args_holder() noexcept {
     return holder;
 }
 
+inline void fprint_one(std::FILE* stream, NullTag) noexcept {
+    std::fwrite("null", 1, 4, stream);
+}
+inline void fprint_one(std::FILE* stream, Unit) noexcept {
+    std::fwrite("null", 1, 4, stream);
+}
+inline void fprint_one(std::FILE* stream, bool v) noexcept {
+    std::fwrite(v ? "true" : "false", 1, v ? 4 : 5, stream);
+}
+inline void fprint_one(std::FILE* stream, int8_t v) noexcept {
+    std::fprintf(stream, "%d", static_cast<int>(v));
+}
+inline void fprint_one(std::FILE* stream, int16_t v) noexcept {
+    std::fprintf(stream, "%d", static_cast<int>(v));
+}
+inline void fprint_one(std::FILE* stream, int32_t v) noexcept {
+    std::fprintf(stream, "%d", v);
+}
+inline void fprint_one(std::FILE* stream, int64_t v) noexcept {
+    std::fprintf(stream, "%lld", static_cast<long long>(v));
+}
+inline void fprint_one(std::FILE* stream, char16_t ch) noexcept {
+    char buf[4];
+    uint32_t cp = static_cast<uint32_t>(ch);
+    size_t len = 0;
+    if (cp < 0x80u) {
+        buf[len++] = static_cast<char>(cp);
+    } else if (cp < 0x800u) {
+        buf[len++] = static_cast<char>(0xC0u | (cp >> 6));
+        buf[len++] = static_cast<char>(0x80u | (cp & 0x3Fu));
+    } else {
+        buf[len++] = static_cast<char>(0xE0u | (cp >> 12));
+        buf[len++] = static_cast<char>(0x80u | ((cp >> 6) & 0x3Fu));
+        buf[len++] = static_cast<char>(0x80u | (cp & 0x3Fu));
+    }
+    std::fwrite(buf, 1, len, stream);
+}
+inline void fprint_one(std::FILE* stream, float v) noexcept {
+    char out[64];
+    uint32_t len = format_fp_java_buf(static_cast<double>(v), true, out);
+    std::fwrite(out, 1, len, stream);
+}
+inline void fprint_one(std::FILE* stream, double v) noexcept {
+    char out[64];
+    uint32_t len = format_fp_java_buf(v, false, out);
+    std::fwrite(out, 1, len, stream);
+}
+inline void fprint_one(std::FILE* stream, const RcStr& s) noexcept {
+    if (s.is_null()) {
+        std::fwrite("null", 1, 4, stream);
+    } else if (s.utf8_len() > 0) {
+        std::fwrite(s.c_str(), 1, s.utf8_len(), stream);
+    }
+}
+template <typename T>
+inline void fprint_one(std::FILE* stream, const Opt<T>& opt) {
+    if (opt.has) {
+        fprint_one(stream, opt.val);
+    } else {
+        std::fwrite("null", 1, 4, stream);
+    }
+}
 template <typename T>
 inline void fprint_one(std::FILE* stream, const T& v) {
     RcStr s = bb_to_str(v);
