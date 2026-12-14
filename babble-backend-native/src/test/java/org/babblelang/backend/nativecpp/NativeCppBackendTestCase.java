@@ -740,6 +740,15 @@ public class NativeCppBackendTestCase {
         Assertions.assertTrue(cppText.contains("BABBLE_ASM_CSYM(\"strlen\")"));
 
         String sanCxx = probeSanitizerCompiler(tmp);
+        String hostDynCxx = sanCxx;
+        if (hostDynCxx == null) {
+            for (String candidate : List.of("g++", "clang++")) {
+                if (CosmoToolchain.findOnPath(candidate) != null) {
+                    hostDynCxx = candidate;
+                    break;
+                }
+            }
+        }
         Path outExe = tmp.resolve("ffi_bin");
         Babblec.compileNative(
                 mainBa,
@@ -752,7 +761,7 @@ public class NativeCppBackendTestCase {
                 true,
                 List.of(),
                 null,
-                new AotRequest.NativeOptions("host", "baseline", "rc", sanCxx, null));
+                new AotRequest.NativeOptions("host", "baseline", "rc", hostDynCxx, null));
         ExecResult res = runBinary(outExe, Map.of("ASAN_OPTIONS", "detect_leaks=1"));
         Assertions.assertEquals(0, res.exitCode(), res.stderr());
         Assertions.assertEquals("FFI_OK\n", res.stdout());
@@ -998,5 +1007,157 @@ public class NativeCppBackendTestCase {
         } finally {
             httpSrv.stop(0);
         }
+    }
+
+    @Test
+    public void testRestrictSimdCpuAndSlabAllocatorCrossThread(@TempDir Path tmp) throws Exception {
+        // 1. Verify dual-arch cosmoc++ vs single-arch -cpu x86-64-v3 / native flag construction
+        CosmoToolchain.ResolvedCompiler fakeDualCosmo =
+                new CosmoToolchain.ResolvedCompiler("cosmoc++", true, false);
+        List<String> cosmoV3Cmd =
+                CosmoToolchain.buildCompileCommand(
+                        fakeDualCosmo,
+                        new NativeCompileOptions(
+                                false, false, true, 2, "fat", "x86-64-v3", "rc", null, null),
+                        tmp.resolve("a.cpp"),
+                        tmp,
+                        tmp.resolve("a.com"));
+        Assertions.assertTrue(
+                cosmoV3Cmd.contains("-Xx86_64-march=x86-64-v3")
+                        && cosmoV3Cmd.contains("-Xaarch64-march=armv8.2-a+simd"),
+                "Expected dual-arch -Xx86_64-march / -Xaarch64-march flags: " + cosmoV3Cmd);
+
+        // 2. Emit C++17 and verify BABBLE_RESTRICT appears on provably disjoint concrete pointer
+        //    parameters, and is omitted when two parameters of the same concrete array type may
+        //    alias.
+        Path mainBa = tmp.resolve("simd_slab_demo.ba");
+        Files.writeString(
+                mainBa,
+                """
+                def sys = import("std/sys")
+                def par = import("std/parallel")
+
+                def scaleByMask = fn (dst: mut array of double, mask: array of int): double -> (
+                    var acc = 0.0
+                    def n = dst.size()
+                    for i in 0..<n then (
+                        def v = dst.get(i) * double(mask.get(i))
+                        dst.set(i, v)
+                        acc += v
+                    )
+                    acc
+                )
+
+                def mayAliasSameType = fn (a: mut array of double, b: mut array of double): double -> (
+                    a.set(0, b.get(0) + 1.0)
+                    a.get(0)
+                )
+
+                def Box = class (def v: int) ()
+                def CyclicNode = class (def id: int, var next: mut shared CyclicNode? = null) ()
+
+                ;; Exercise SIMD ASCII + mixed-UTF-8 length & Java hashCode across all vector tail lengths
+                var baseAscii = ""
+                for len in 0..96 then (
+                    assert(baseAscii.length() == len)
+                    var expectedH = 0
+                    for k in 0..<len then (
+                        expectedH = 31 * expectedH + int(baseAscii.charAt(k))
+                    )
+                    assert(baseAscii.hashCode() == expectedH)
+                    baseAscii = baseAscii + char(int('A') + (len mod 26))
+                )
+                def mixed = "0123456789abcdef0123456789abcdef-é-🚀-0123456789abcdef0123456789abcdef"
+                assert(mixed.length() == 70)
+                var mixedExpectedH = 0
+                for k in 0..<mixed.length() then (
+                    mixedExpectedH = 31 * mixedExpectedH + int(mixed.charAt(k))
+                )
+                assert(mixed.hashCode() == mixedExpectedH)
+
+                ;; Exercise SIMD u32/u64 array fill + disjoint BABBLE_RESTRICT kernel + same-type alias
+                def dArr = (array of double)(40)
+                def mArr = (array of int)(40)
+                for i in 0..<dArr.size() then (dArr.set(i, 2.5))
+                for i in 0..<mArr.size() then (mArr.set(i, 4))
+                assert(scaleByMask(dArr, mArr) == 400.0)
+                def otherArr = (array of double)(4)
+                otherArr.set(0, 10.0)
+                assert(mayAliasSameType(dArr, otherArr) == 11.0)
+
+                ;; Exercise non-ASan 64 KiB thread-local size-classed slab allocator:
+                ;; (a) Single-thread churn across small (32..512 B), large (> 512 B), and cyclic allocations
+                var churnSum = 0
+                for iter in 0..<15000 then (
+                    def b = Box(iter)
+                    def s = "item-" + iter + "-padding-for-slab-size-classes"
+                    churnSum += b.v + s.length()
+                    if (iter mod 500) == 0 then (
+                        def big = (array of long)(128) ;; > 512 B large-malloc path
+                        big.set(127, long(iter))
+                        churnSum += int(big.get(127))
+                        def c1: mut shared CyclicNode = CyclicNode(iter)
+                        def c2: mut shared CyclicNode = CyclicNode(iter + 1)
+                        c1.next = c2
+                        c2.next = c1
+                    )
+                )
+                sys.collectCycles()
+
+                ;; (b) Cross-thread allocation & remote_free reclamation across parallel (...) workers
+                def sharedBoxes = par.map(0..<2000, fn (i: int): shared Box -> (Box(i * 3)), threads: 4, chunkSize: 32)
+                assert(sharedBoxes.size() == 2000 and sharedBoxes.get(1999).v == 5997)
+                ;; Re-allocate on main thread after sharedBoxes drops to exercise remote_free draining
+                def after = par.reduce(0..<2000, 0, fn (x: int): int -> (Box(x).v), fn (a: int, b: int): int -> (a + b), threads: 4, chunkSize: 64)
+                assert(after == 1999000)
+                println("SIMD_SLAB_OK:" + churnSum)
+                """,
+                StandardCharsets.UTF_8);
+
+        Path cppDir = tmp.resolve("cpp_out");
+        Babblec.compileNative(
+                mainBa,
+                tmp,
+                cppDir,
+                true,
+                new SimpleScriptContext(),
+                2,
+                false,
+                true,
+                List.of(),
+                null,
+                new AotRequest.NativeOptions("fat", "x86-64-v3", "rc", null, null));
+        String emittedCpp = Files.readString(cppDir.resolve("program.cpp"), StandardCharsets.UTF_8);
+        Assertions.assertTrue(
+                emittedCpp.contains("BABBLE_RESTRICT"),
+                "Expected BABBLE_RESTRICT on disjoint scaleByMask array pointer parameters");
+        for (String line : emittedCpp.split("\n")) {
+            if (line.contains("mayAliasSameType(") && line.startsWith("static ")) {
+                Assertions.assertFalse(
+                        line.contains("BABBLE_RESTRICT"),
+                        "Must omit BABBLE_RESTRICT when two mut shared params share type: " + line);
+            }
+        }
+
+        // Compile & run in non-ASan release mode so the 64 KiB thread-local slab allocator and
+        // AVX2/v128 SIMD dispatch table execute directly!
+        Path releaseExe = tmp.resolve("simd_slab_rel");
+        Babblec.compileNative(
+                mainBa,
+                tmp,
+                releaseExe,
+                false,
+                new SimpleScriptContext(),
+                2,
+                false,
+                true,
+                List.of(),
+                null,
+                new AotRequest.NativeOptions("host", "baseline", "rc", null, null));
+        ExecResult relRes = runBinary(releaseExe, Map.of());
+        Assertions.assertEquals(0, relRes.exitCode(), relRes.stderr());
+        Assertions.assertTrue(
+                relRes.stdout().startsWith("SIMD_SLAB_OK:"),
+                "Unexpected stdout: " + relRes.stdout());
     }
 }

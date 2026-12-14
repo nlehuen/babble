@@ -1,6 +1,11 @@
 package org.babblelang.bench;
 
+import java.io.InputStream;
+import java.io.Writer;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -9,11 +14,15 @@ import javax.script.CompiledScript;
 import javax.script.ScriptContext;
 import javax.script.ScriptEngine;
 import javax.script.SimpleBindings;
+import javax.script.SimpleScriptContext;
+import org.babblelang.compiler.AotRequest;
 import org.babblelang.compiler.BabbleCompiler;
+import org.babblelang.compiler.Babblec;
 import org.babblelang.engine.BabbleScriptEngine;
 import org.babblelang.engine.BabbleScriptEngineFactory;
 import org.babblelang.engine.FileModuleSource;
 import org.babblelang.engine.ModuleSource;
+import org.babblelang.engine.TypeCheckException;
 
 /**
  * A plain warm-up and timing harness comparing interpret, compile -O0, compile -O1 and compile -O2
@@ -470,9 +479,21 @@ public final class Benchmarks {
                 args.length > 1
                         ? Arrays.asList(args).subList(1, args.length)
                         : List.of("interpret", "O0", "O1", "O2");
-        System.out.println(
-                "| Benchmark | interpret (ms) | -O0 (ms) | -O1 (ms) | -O2 (ms) | -O2/-O0 | -O2/-O1 |");
-        System.out.println("|---|---:|---:|---:|---:|---:|---:|");
+        boolean showNative =
+                modes.contains("native-O1")
+                        || modes.contains("native-O2")
+                        || modes.contains("native-v3");
+        if (showNative) {
+            System.out.println(
+                    "| Benchmark | interpret (ms) | -O0 (ms) | -O1 (ms) | -O2 (ms) | native-O1 (ms)"
+                            + " | native-O2 (ms) | native-v3 (ms) | JVM-O2/native-v3 |");
+            System.out.println("|---|---:|---:|---:|---:|---:|---:|---:|---:|");
+        } else {
+            System.out.println(
+                    "| Benchmark | interpret (ms) | -O0 (ms) | -O1 (ms) | -O2 (ms) | -O2/-O0 |"
+                            + " -O2/-O1 |");
+            System.out.println("|---|---:|---:|---:|---:|---:|---:|");
+        }
         for (Map.Entry<String, Bench> entry : benches.entrySet()) {
             if (!filter.isEmpty() && !entry.getKey().contains(filter)) {
                 continue;
@@ -485,15 +506,38 @@ public final class Benchmarks {
             double opt0 = modes.contains("O0") ? time("compile", 0, bench) : Double.NaN;
             double opt1 = modes.contains("O1") ? time("compile", 1, bench) : Double.NaN;
             double opt2 = modes.contains("O2") ? time("compile", 2, bench) : Double.NaN;
-            System.out.printf(
-                    "| %s | %s | %s | %s | %s | %s | %s |%n",
-                    entry.getKey(),
-                    millis(interpreted),
-                    millis(opt0),
-                    millis(opt1),
-                    millis(opt2),
-                    ratio(opt0, opt2),
-                    ratio(opt1, opt2));
+            if (showNative) {
+                double nat1 =
+                        modes.contains("native-O1") ? timeNative(1, "baseline", bench) : Double.NaN;
+                double nat2 =
+                        modes.contains("native-O2") ? timeNative(2, "baseline", bench) : Double.NaN;
+                double natV3 =
+                        modes.contains("native-v3")
+                                ? timeNative(2, "x86-64-v3", bench)
+                                : Double.NaN;
+                double bestNat = !Double.isNaN(natV3) ? natV3 : nat2;
+                System.out.printf(
+                        "| %s | %s | %s | %s | %s | %s | %s | %s | %s |%n",
+                        entry.getKey(),
+                        millis(interpreted),
+                        millis(opt0),
+                        millis(opt1),
+                        millis(opt2),
+                        millis(nat1),
+                        millis(nat2),
+                        millis(natV3),
+                        ratio(opt2, bestNat));
+            } else {
+                System.out.printf(
+                        "| %s | %s | %s | %s | %s | %s | %s |%n",
+                        entry.getKey(),
+                        millis(interpreted),
+                        millis(opt0),
+                        millis(opt1),
+                        millis(opt2),
+                        ratio(opt0, opt2),
+                        ratio(opt1, opt2));
+            }
         }
     }
 
@@ -566,5 +610,314 @@ public final class Benchmarks {
         engine.put(BabbleScriptEngine.MODE, "compile");
         engine.put(BabbleCompiler.OPT_LEVEL, optLevel);
         engine.compileProgram(source, file.toString());
+    }
+
+    /**
+     * Compiles {@code bench} to a native executable ({@code BIP050-I4}) and times {@link #RUNS}
+     * steady-state iterations after {@link #WARMUP} warmup iterations using {@code std/time}'s
+     * monotonic clock inside the native process (returning {@code NaN} for non-portable JVM-interop
+     * benchmarks). For {@code compileOnly} benchmarks, measures median HIR + C++17 emission time.
+     */
+    private static double timeNative(int optLevel, String cpu, Bench bench) throws Exception {
+        Path tmpDir = Files.createTempDirectory("babble-bench-native-");
+        try {
+            if (bench.compileOnly()) {
+                Path main = bench.file().toAbsolutePath().normalize();
+                Path root = main.getParent();
+                Path outCppDir = tmpDir.resolve("cpp_emit");
+                AotRequest.NativeOptions opts =
+                        new AotRequest.NativeOptions("host", cpu, "rc", null, null);
+                for (int i = 0; i < COMPILE_WARMUP; i++) {
+                    Babblec.compileNative(
+                            main,
+                            root,
+                            outCppDir,
+                            true,
+                            new SimpleScriptContext(),
+                            optLevel,
+                            false,
+                            false,
+                            List.of(),
+                            null,
+                            opts);
+                }
+                long[] times = new long[COMPILE_RUNS];
+                for (int i = 0; i < COMPILE_RUNS; i++) {
+                    long t0 = System.nanoTime();
+                    Babblec.compileNative(
+                            main,
+                            root,
+                            outCppDir,
+                            true,
+                            new SimpleScriptContext(),
+                            optLevel,
+                            false,
+                            false,
+                            List.of(),
+                            null,
+                            opts);
+                    times[i] = System.nanoTime() - t0;
+                }
+                Arrays.sort(times);
+                return times[COMPILE_RUNS / 2] / 1e6;
+            }
+            Path root =
+                    bench.file() != null
+                            ? bench.file().toAbsolutePath().normalize().getParent()
+                            : tmpDir;
+            Path wrapperScript =
+                    bench.file() != null
+                            ? root.resolve(".__babble_bench_tmp_" + System.nanoTime() + ".ba")
+                            : tmpDir.resolve("bench_main.ba");
+            Path outExe = tmpDir.resolve("bench_bin");
+            try {
+                Files.writeString(
+                        wrapperScript,
+                        buildNativeBenchHarness(bench.script()),
+                        StandardCharsets.UTF_8);
+                try {
+                    SimpleScriptContext quietCtx = new SimpleScriptContext();
+                    quietCtx.setErrorWriter(Writer.nullWriter());
+                    Babblec.compileNative(
+                            wrapperScript,
+                            root,
+                            outExe,
+                            false,
+                            quietCtx,
+                            optLevel,
+                            false,
+                            false,
+                            List.of(),
+                            null,
+                            new AotRequest.NativeOptions("host", cpu, "rc", null, null));
+                } catch (TypeCheckException nonPortable) {
+                    return Double.NaN;
+                }
+                byte[] head = Files.readAllBytes(outExe);
+                boolean isApe = head.length >= 2 && head[0] == (byte) 'M' && head[1] == (byte) 'Z';
+                List<String> cmd = new ArrayList<>();
+                if (isApe) {
+                    cmd.add("sh");
+                }
+                cmd.add(outExe.toAbsolutePath().toString());
+                Process proc = new ProcessBuilder(cmd).redirectErrorStream(true).start();
+                String out;
+                try (InputStream in = proc.getInputStream()) {
+                    out = new String(in.readAllBytes(), StandardCharsets.UTF_8).trim();
+                }
+                int rc = proc.waitFor();
+                if (rc != 0) {
+                    throw new IllegalStateException(
+                            "Native benchmark failed (exit " + rc + "): " + out);
+                }
+                String[] lines = out.split("\\R");
+                long medianNanos = Long.parseLong(lines[lines.length - 1].trim());
+                return medianNanos / 1e6;
+            } finally {
+                Files.deleteIfExists(wrapperScript);
+            }
+        } finally {
+            try (var walk = Files.walk(tmpDir)) {
+                for (Path p : walk.sorted(java.util.Comparator.reverseOrder()).toList()) {
+                    Files.deleteIfExists(p);
+                }
+            }
+        }
+    }
+
+    private static String buildNativeBenchHarness(String rawScript) {
+        int split = findTopLevelWorkloadOffset(rawScript);
+        String topDecls = rawScript.substring(0, split).stripTrailing();
+        String workload = rawScript.substring(split).strip();
+        StringBuilder sb = new StringBuilder();
+        if (!topDecls.isEmpty()) {
+            sb.append(topDecls).append('\n');
+        }
+        sb.append("def __benchClock = import(\"std/time\").clock\n")
+                .append("var __benchSink: any? = null\n")
+                .append("def __benchOnce = fn io (): any? -> (\n    ")
+                .append(workload.replace("\n", "\n    "))
+                .append("\n)\n")
+                .append("for __w in 0..<")
+                .append(WARMUP)
+                .append(" then (__benchSink = __benchOnce())\n")
+                .append("def __times = (array of long)(")
+                .append(RUNS)
+                .append(")\n")
+                .append("for __r in 0..<")
+                .append(RUNS)
+                .append(" then (\n")
+                .append("    def __t0 = __benchClock.now()\n")
+                .append("    __benchSink = __benchOnce()\n")
+                .append("    __times.set(__r, __benchClock.now().since(__t0).inNanos())\n")
+                .append(")\n")
+                .append(
+                        "if __benchSink is string and __benchSink == \"__never_blackhole__\" then"
+                                + " (println(__benchSink))\n")
+                .append("for __i in 1..<")
+                .append(RUNS)
+                .append(" then (\n")
+                .append("    def __key = __times.get(__i)\n")
+                .append("    var __j = __i - 1\n")
+                .append("    while __j >= 0 and __times.get(__j) > __key then (\n")
+                .append("        __times.set(__j + 1, __times.get(__j))\n")
+                .append("        __j -= 1\n")
+                .append("    )\n")
+                .append("    __times.set(__j + 1, __key)\n")
+                .append(")\n")
+                .append("println(__times.get(")
+                .append(RUNS / 2)
+                .append("))\n");
+        return sb.toString();
+    }
+
+    private static int findTopLevelWorkloadOffset(String src) {
+        int n = src.length();
+        int stmtStart = 0;
+        int depth = 0;
+        int i = 0;
+        while (i < n) {
+            char c = src.charAt(i);
+            if (c == '"') {
+                i++;
+                while (i < n && src.charAt(i) != '"') {
+                    if (src.charAt(i) == '\\') i++;
+                    i++;
+                }
+                i++;
+                continue;
+            }
+            if (c == ';' && i + 1 < n && src.charAt(i + 1) == ';') {
+                if (i + 2 < n && src.charAt(i + 2) == '(') {
+                    int blockDepth = 1;
+                    i += 3;
+                    while (i < n && blockDepth > 0) {
+                        if (i + 2 < n
+                                && src.charAt(i) == ';'
+                                && src.charAt(i + 1) == ';'
+                                && src.charAt(i + 2) == '(') {
+                            blockDepth++;
+                            i += 3;
+                        } else if (i + 2 < n
+                                && src.charAt(i) == ';'
+                                && src.charAt(i + 1) == ';'
+                                && src.charAt(i + 2) == ')') {
+                            blockDepth--;
+                            i += 3;
+                        } else {
+                            i++;
+                        }
+                    }
+                    continue;
+                }
+                while (i < n && src.charAt(i) != '\n') i++;
+                continue;
+            }
+            if (c == '(' || c == '{' || c == '[') {
+                depth++;
+                i++;
+                continue;
+            }
+            if (c == ')' || c == '}' || c == ']') {
+                if (depth > 0) depth--;
+                i++;
+                continue;
+            }
+            if (depth == 0 && (c == '\n' || c == ';')) {
+                String stmt = src.substring(stmtStart, i);
+                String stripped = stripLeadingComments(stmt).trim();
+                if (!stripped.isEmpty()) {
+                    if (stripped.endsWith("+")
+                            || stripped.endsWith("=")
+                            || stripped.endsWith("->")
+                            || stripped.endsWith(",")) {
+                        i++;
+                        continue;
+                    }
+                    if (!isHoistableTopDeclaration(stripped)) {
+                        return stmtStart;
+                    }
+                }
+                stmtStart = i + 1;
+            }
+            i++;
+        }
+        String tail = stripLeadingComments(src.substring(stmtStart)).trim();
+        return tail.isEmpty() || isHoistableTopDeclaration(tail) ? n : stmtStart;
+    }
+
+    private static String stripLeadingComments(String s) {
+        int i = 0;
+        int n = s.length();
+        while (i < n) {
+            while (i < n && Character.isWhitespace(s.charAt(i))) i++;
+            if (i + 1 < n && s.charAt(i) == ';' && s.charAt(i + 1) == ';') {
+                if (i + 2 < n && s.charAt(i + 2) == '(') {
+                    int d = 1;
+                    i += 3;
+                    while (i < n && d > 0) {
+                        if (i + 2 < n
+                                && s.charAt(i) == ';'
+                                && s.charAt(i + 1) == ';'
+                                && s.charAt(i + 2) == '(') {
+                            d++;
+                            i += 3;
+                        } else if (i + 2 < n
+                                && s.charAt(i) == ';'
+                                && s.charAt(i + 1) == ';'
+                                && s.charAt(i + 2) == ')') {
+                            d--;
+                            i += 3;
+                        } else {
+                            i++;
+                        }
+                    }
+                } else {
+                    while (i < n && s.charAt(i) != '\n') i++;
+                }
+            } else {
+                break;
+            }
+        }
+        return s.substring(i);
+    }
+
+    private static boolean isHoistableTopDeclaration(String stmt) {
+        if (stmt.startsWith("axiom ")) {
+            return true;
+        }
+        if (!stmt.startsWith("def ")) {
+            return false;
+        }
+        int depth = 0;
+        int eq = -1;
+        for (int i = 4; i < stmt.length(); i++) {
+            char c = stmt.charAt(i);
+            if (c == '(' || c == '{' || c == '[') depth++;
+            else if (c == ')' || c == '}' || c == ']') {
+                if (depth > 0) depth--;
+            } else if (c == '=' && depth == 0) {
+                eq = i;
+                break;
+            }
+        }
+        if (eq < 0) {
+            return false;
+        }
+        String rhs = stripLeadingComments(stmt.substring(eq + 1)).trim();
+        return rhs.startsWith("import(")
+                || rhs.startsWith("fn ")
+                || rhs.startsWith("fn(")
+                || rhs.startsWith("record ")
+                || rhs.startsWith("record(")
+                || rhs.startsWith("class ")
+                || rhs.startsWith("class(")
+                || rhs.startsWith("interface ")
+                || rhs.startsWith("interface(")
+                || rhs.startsWith("interface{")
+                || rhs.startsWith("enum ")
+                || rhs.startsWith("enum(")
+                || rhs.startsWith("enum{")
+                || rhs.startsWith("overload(");
     }
 }

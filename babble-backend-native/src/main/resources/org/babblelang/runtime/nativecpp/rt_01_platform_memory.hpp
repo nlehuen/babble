@@ -7,6 +7,7 @@
 
 #ifdef __COSMOPOLITAN__
 #include <cosmo.h>
+#include <libc/nexgen32e/x86feature.h>
 #endif
 
 #include <algorithm>
@@ -31,14 +32,32 @@
 #define BABBLE_ALWAYS_INLINE __attribute__((always_inline))
 #define BABBLE_NOINLINE __attribute__((noinline))
 #define BABBLE_COLD __attribute__((cold))
+#define BABBLE_RESTRICT __restrict__
 #define BABBLE_LIKELY(x) __builtin_expect(!!(x), 1)
 #define BABBLE_UNLIKELY(x) __builtin_expect(!!(x), 0)
 #else
 #define BABBLE_ALWAYS_INLINE
 #define BABBLE_NOINLINE
 #define BABBLE_COLD
+#if defined(_MSC_VER)
+#define BABBLE_RESTRICT __restrict
+#else
+#define BABBLE_RESTRICT
+#endif
 #define BABBLE_LIKELY(x) (x)
 #define BABBLE_UNLIKELY(x) (x)
+#endif
+
+#if defined(__SANITIZE_ADDRESS__)
+#define BABBLE_HAS_ASAN 1
+#elif defined(__has_feature)
+#if __has_feature(address_sanitizer)
+#define BABBLE_HAS_ASAN 1
+#else
+#define BABBLE_HAS_ASAN 0
+#endif
+#else
+#define BABBLE_HAS_ASAN 0
 #endif
 
 #if defined(__clang__) && defined(__has_cpp_attribute)
@@ -148,6 +167,266 @@ struct Opt {
         return has && o.has && val >= o.val;
     }
 };
+
+// ---------------------------------------------------------------- Dual-Arch SIMD Runtime Dispatch (BIP050-D7, BIP050-I4)
+
+namespace simd {
+
+inline bool detect_avx2_fma() noexcept {
+#if defined(__x86_64__)
+#ifdef __COSMOPOLITAN__
+    return X86_HAVE(AVX2) && X86_HAVE(FMA);
+#elif defined(__GNUC__) || defined(__clang__)
+    return __builtin_cpu_supports("avx2") && __builtin_cpu_supports("fma");
+#else
+    return false;
+#endif
+#else
+    return false;
+#endif
+}
+
+constexpr uint32_t pow31_u32(int exp) noexcept {
+    uint32_t r = 1u;
+    for (int i = 0; i < exp; ++i) r *= 31u;
+    return r;
+}
+static_assert(pow31_u32(4) == 923521u, "31^4");
+static_assert(pow31_u32(8) == 2487512833u, "31^8 mod 2^32");
+
+#if defined(__aarch64__) && defined(__GNUC__) && !defined(__clang__)
+#define BABBLE_SIMD_V128_ATTR BABBLE_NOINLINE __attribute__((optimize("no-tree-slp-vectorize")))
+#else
+#define BABBLE_SIMD_V128_ATTR BABBLE_NOINLINE
+#endif
+
+BABBLE_SIMD_V128_ATTR inline uint32_t ascii_prefix_len_v128(const uint8_t* p, uint32_t n) noexcept {
+    uint32_t i = 0;
+#if defined(__GNUC__) || defined(__clang__)
+    using u8x16 = uint8_t __attribute__((vector_size(16)));
+    for (; i + 16u <= n; i += 16u) {
+        u8x16 v;
+        __builtin_memcpy(&v, p + i, 16);
+        uint64_t lo, hi;
+        __builtin_memcpy(&lo, &v, 8);
+        __builtin_memcpy(&hi, reinterpret_cast<const char*>(&v) + 8, 8);
+        if ((lo | hi) & 0x8080808080808080ULL) break;
+    }
+#endif
+    for (; i < n; ++i) {
+        if (p[i] & 0x80u) break;
+    }
+    return i;
+}
+
+BABBLE_SIMD_V128_ATTR inline uint32_t hash_ascii_31_v128(const uint8_t* p, uint32_t n) noexcept {
+    uint32_t h = 0;
+    uint32_t i = 0;
+#if defined(__GNUC__) || defined(__clang__)
+    using u32x4 = uint32_t __attribute__((vector_size(16)));
+    constexpr u32x4 kWeights = {pow31_u32(3), pow31_u32(2), 31u, 1u};
+    for (; i + 4u <= n; i += 4u) {
+        u32x4 chars = {p[i], p[i + 1u], p[i + 2u], p[i + 3u]};
+        u32x4 prod = chars * kWeights;
+        h = h * pow31_u32(4) + (prod[0] + prod[1]) + (prod[2] + prod[3]);
+    }
+#endif
+    for (; i < n; ++i) {
+        h = 31u * h + p[i];
+    }
+    return h;
+}
+
+BABBLE_SIMD_V128_ATTR inline void fill_u32_v128(uint32_t* dst, size_t n, uint32_t val) noexcept {
+    size_t i = 0;
+#if defined(__GNUC__) || defined(__clang__)
+    using u32x4 = uint32_t __attribute__((vector_size(16)));
+    u32x4 vec = {val, val, val, val};
+    for (; i + 4u <= n; i += 4u) {
+        __builtin_memcpy(dst + i, &vec, 16);
+    }
+#endif
+    for (; i < n; ++i) dst[i] = val;
+}
+
+BABBLE_SIMD_V128_ATTR inline void fill_u64_v128(uint64_t* dst, size_t n, uint64_t val) noexcept {
+    size_t i = 0;
+#if defined(__GNUC__) || defined(__clang__)
+    using u64x2 = uint64_t __attribute__((vector_size(16)));
+    u64x2 vec = {val, val};
+    for (; i + 2u <= n; i += 2u) {
+        __builtin_memcpy(dst + i, &vec, 16);
+    }
+#endif
+    for (; i < n; ++i) dst[i] = val;
+}
+
+BABBLE_SIMD_V128_ATTR inline double dot_f64_v128(const double* BABBLE_RESTRICT a, const double* BABBLE_RESTRICT b, size_t n) noexcept {
+    size_t i = 0;
+    double sum = 0.0;
+#if defined(__GNUC__) || defined(__clang__)
+    using f64x2 = double __attribute__((vector_size(16)));
+    f64x2 acc = {0.0, 0.0};
+    for (; i + 2u <= n; i += 2u) {
+        f64x2 va, vb;
+        __builtin_memcpy(&va, a + i, 16);
+        __builtin_memcpy(&vb, b + i, 16);
+        acc += va * vb;
+    }
+    sum = acc[0] + acc[1];
+#endif
+    for (; i < n; ++i) sum += a[i] * b[i];
+    return sum;
+}
+
+#if defined(__x86_64__) && (defined(__GNUC__) || defined(__clang__))
+__attribute__((target("avx2,fma")))
+inline uint32_t ascii_prefix_len_avx2(const uint8_t* p, uint32_t n) noexcept {
+    using u8x32 = uint8_t __attribute__((vector_size(32)));
+    uint32_t i = 0;
+    for (; i + 32u <= n; i += 32u) {
+        u8x32 v;
+        __builtin_memcpy(&v, p + i, 32);
+        uint64_t w0, w1, w2, w3;
+        const char* raw = reinterpret_cast<const char*>(&v);
+        __builtin_memcpy(&w0, raw, 8);
+        __builtin_memcpy(&w1, raw + 8, 8);
+        __builtin_memcpy(&w2, raw + 16, 8);
+        __builtin_memcpy(&w3, raw + 24, 8);
+        if (((w0 | w1) | (w2 | w3)) & 0x8080808080808080ULL) break;
+    }
+    for (; i < n; ++i) {
+        if (p[i] & 0x80u) break;
+    }
+    return i;
+}
+
+__attribute__((target("avx2,fma")))
+inline uint32_t hash_ascii_31_avx2(const uint8_t* p, uint32_t n) noexcept {
+    using u32x8 = uint32_t __attribute__((vector_size(32)));
+    constexpr u32x8 kWeights = {
+        pow31_u32(7), pow31_u32(6), pow31_u32(5), pow31_u32(4),
+        pow31_u32(3), pow31_u32(2), 31u, 1u
+    };
+    uint32_t h = 0;
+    uint32_t i = 0;
+    for (; i + 8u <= n; i += 8u) {
+        u32x8 chars = {
+            p[i], p[i + 1u], p[i + 2u], p[i + 3u],
+            p[i + 4u], p[i + 5u], p[i + 6u], p[i + 7u]
+        };
+        u32x8 prod = chars * kWeights;
+        uint32_t s0 = (prod[0] + prod[1]) + (prod[2] + prod[3]);
+        uint32_t s1 = (prod[4] + prod[5]) + (prod[6] + prod[7]);
+        h = h * pow31_u32(8) + (s0 + s1);
+    }
+    for (; i < n; ++i) {
+        h = 31u * h + p[i];
+    }
+    return h;
+}
+
+__attribute__((target("avx2,fma")))
+inline void fill_u32_avx2(uint32_t* dst, size_t n, uint32_t val) noexcept {
+    using u32x8 = uint32_t __attribute__((vector_size(32)));
+    u32x8 vec = {val, val, val, val, val, val, val, val};
+    size_t i = 0;
+    for (; i + 8u <= n; i += 8u) {
+        __builtin_memcpy(dst + i, &vec, 32);
+    }
+    for (; i < n; ++i) dst[i] = val;
+}
+
+__attribute__((target("avx2,fma")))
+inline void fill_u64_avx2(uint64_t* dst, size_t n, uint64_t val) noexcept {
+    using u64x4 = uint64_t __attribute__((vector_size(32)));
+    u64x4 vec = {val, val, val, val};
+    size_t i = 0;
+    for (; i + 4u <= n; i += 4u) {
+        __builtin_memcpy(dst + i, &vec, 32);
+    }
+    for (; i < n; ++i) dst[i] = val;
+}
+
+__attribute__((target("avx2,fma")))
+inline double dot_f64_avx2(const double* BABBLE_RESTRICT a, const double* BABBLE_RESTRICT b, size_t n) noexcept {
+    using f64x4 = double __attribute__((vector_size(32)));
+    f64x4 acc = {0.0, 0.0, 0.0, 0.0};
+    size_t i = 0;
+    for (; i + 4u <= n; i += 4u) {
+        f64x4 va, vb;
+        __builtin_memcpy(&va, a + i, 32);
+        __builtin_memcpy(&vb, b + i, 32);
+        acc += va * vb;
+    }
+    double sum = (acc[0] + acc[1]) + (acc[2] + acc[3]);
+    for (; i < n; ++i) sum += a[i] * b[i];
+    return sum;
+}
+#endif
+
+struct DispatchTable {
+    bool avx2_fma;
+    uint32_t (*ascii_prefix_len)(const uint8_t*, uint32_t) noexcept;
+    uint32_t (*hash_ascii_31)(const uint8_t*, uint32_t) noexcept;
+    void (*fill_u32)(uint32_t*, size_t, uint32_t) noexcept;
+    void (*fill_u64)(uint64_t*, size_t, uint64_t) noexcept;
+    double (*dot_f64)(const double*, const double*, size_t) noexcept;
+
+    DispatchTable() noexcept {
+        avx2_fma = detect_avx2_fma();
+#if defined(__x86_64__) && (defined(__GNUC__) || defined(__clang__))
+        if (avx2_fma) {
+            ascii_prefix_len = &ascii_prefix_len_avx2;
+            hash_ascii_31 = &hash_ascii_31_avx2;
+            fill_u32 = &fill_u32_avx2;
+            fill_u64 = &fill_u64_avx2;
+            dot_f64 = &dot_f64_avx2;
+            return;
+        }
+#endif
+        ascii_prefix_len = &ascii_prefix_len_v128;
+        hash_ascii_31 = &hash_ascii_31_v128;
+        fill_u32 = &fill_u32_v128;
+        fill_u64 = &fill_u64_v128;
+        dot_f64 = &dot_f64_v128;
+    }
+};
+
+inline const DispatchTable g_dispatch{};
+
+inline bool has_avx2_fma() noexcept { return g_dispatch.avx2_fma; }
+inline uint32_t ascii_prefix_len(const uint8_t* p, uint32_t n) noexcept {
+    if (n < 16u) {
+        uint32_t i = 0;
+        for (; i < n; ++i) {
+            if (p[i] & 0x80u) break;
+        }
+        return i;
+    }
+    return g_dispatch.ascii_prefix_len(p, n);
+}
+inline uint32_t hash_ascii_31(const uint8_t* p, uint32_t n) noexcept {
+    if (n < 8u) {
+        uint32_t h = 0;
+        for (uint32_t i = 0; i < n; ++i) h = 31u * h + p[i];
+        return h;
+    }
+    return g_dispatch.hash_ascii_31(p, n);
+}
+inline void fill_u32(uint32_t* dst, size_t n, uint32_t val) noexcept {
+    if (n < 8u) { for (size_t i = 0; i < n; ++i) dst[i] = val; }
+    else { g_dispatch.fill_u32(dst, n, val); }
+}
+inline void fill_u64(uint64_t* dst, size_t n, uint64_t val) noexcept {
+    if (n < 4u) { for (size_t i = 0; i < n; ++i) dst[i] = val; }
+    else { g_dispatch.fill_u64(dst, n, val); }
+}
+inline double dot_f64(const double* a, const double* b, size_t n) noexcept {
+    return g_dispatch.dot_f64(a, b, n);
+}
+
+} // namespace simd
 
 // ---------------------------------------------------------------- Intrusive Header & Type IDs
 
@@ -388,15 +667,198 @@ inline void dispatch_clear_mut(BabbleHeader* h) noexcept {
     }
 }
 
+// ---------------------------------------------------------------- Thread-Local Size-Classed 64 KiB Slab Allocator (BIP050-I4)
+// Upper byte of BabbleHeader::flags (`flags >> 8`) encodes the slab size class (`0` = large malloc / ASAN,
+// `1..10` = 16-byte-aligned size classes `32..512` B), keeping zero per-object memory overhead while enabling
+// 3-instruction zero-atomic thread-local alloc/free and lock-free MPSC cross-thread frees (`remote_free`).
+
+inline constexpr uint16_t kSlabClassShift = 8u;
+inline constexpr size_t kSlabMaxBytes = 512u;
+inline constexpr size_t kSlabPageBytes = 65536u;
+inline constexpr size_t kSlabNumClasses = 11u; // index 0 unused; 1..10 active
+inline constexpr uint16_t kSlabSizes[kSlabNumClasses] = {
+    0u, 32u, 48u, 64u, 80u, 96u, 128u, 160u, 192u, 256u, 512u
+};
+inline constexpr uint8_t kSlabClassBy16[33] = {
+    1u, 1u, 1u, 2u, 3u, 4u, 5u, 6u, 6u, 7u, 7u, 8u, 8u,
+    9u, 9u, 9u, 9u,
+    10u, 10u, 10u, 10u, 10u, 10u, 10u, 10u, 10u, 10u, 10u, 10u, 10u, 10u, 10u, 10u
+};
+constexpr bool verify_slab_classes() noexcept {
+    for (size_t q = 1; q <= 32; ++q) {
+        uint8_t c = kSlabClassBy16[q];
+        if (c < 1u || c >= kSlabNumClasses) return false;
+        if (kSlabSizes[c] < q * 16u || (kSlabSizes[c] & 15u) != 0u) return false;
+    }
+    return true;
+}
+static_assert(verify_slab_classes(), "Slab size-class table must cover 16..512 B with 16B alignment");
+
+struct SlabNode {
+    SlabNode* next;
+};
+
+struct alignas(64) SlabPage {
+    uint64_t owner_tid;
+    std::atomic<SlabNode*> remote_free;
+    SlabPage* next_owned;
+    SlabPage* next_global;
+    uint16_t slot_size;
+    uint8_t class_idx;
+    uint8_t pad_[29];
+};
+static_assert(sizeof(SlabPage) == 64, "SlabPage header must be 64 bytes (16B-aligned)");
+
+struct SlabTls {
+    uint64_t tid;
+    SlabNode* local_free[kSlabNumClasses];
+    char* bump_cur[kSlabNumClasses];
+    char* bump_end[kSlabNumClasses];
+    SlabPage* owned_pages[kSlabNumClasses];
+};
+
+inline thread_local SlabTls g_slab_tls{};
+inline std::atomic<uint64_t> g_next_slab_tid{1u};
+
+struct SlabGlobalArena {
+    std::mutex mu;
+    SlabPage* all_pages{nullptr};
+
+    SlabPage* allocate_page() noexcept {
+        void* mem = nullptr;
+#if defined(_WIN32) && !defined(__COSMOPOLITAN__)
+        mem = _aligned_malloc(kSlabPageBytes, kSlabPageBytes);
+#else
+        if (::posix_memalign(&mem, kSlabPageBytes, kSlabPageBytes) != 0) {
+            mem = nullptr;
+        }
+#endif
+        if (BABBLE_UNLIKELY(!mem)) return nullptr;
+        auto* page = static_cast<SlabPage*>(mem);
+        std::lock_guard<std::mutex> lk(mu);
+        page->next_global = all_pages;
+        all_pages = page;
+        return page;
+    }
+};
+
+inline SlabGlobalArena& slab_arena() noexcept {
+    static SlabGlobalArena arena;
+    return arena;
+}
+
+BABBLE_NOINLINE inline void* bb_slab_refill_cold(uint8_t cls) noexcept {
+    SlabTls& tls = g_slab_tls;
+    if (BABBLE_UNLIKELY(tls.tid == 0u)) {
+        tls.tid = g_next_slab_tid.fetch_add(1u, std::memory_order_relaxed);
+    }
+    // 1. Drain any cross-thread remote frees accumulated on pages owned by this thread
+    SlabNode* recovered = nullptr;
+    for (SlabPage* p = tls.owned_pages[cls]; p != nullptr; p = p->next_owned) {
+        if (p->remote_free.load(std::memory_order_relaxed) != nullptr) {
+            SlabNode* batch = p->remote_free.exchange(nullptr, std::memory_order_acq_rel);
+            while (batch != nullptr) {
+                SlabNode* nxt = batch->next;
+                batch->next = recovered;
+                recovered = batch;
+                batch = nxt;
+            }
+        }
+    }
+    if (recovered != nullptr) {
+        tls.local_free[cls] = recovered->next;
+        return recovered;
+    }
+    // 2. Allocate a fresh 64 KiB aligned SlabPage
+    SlabPage* page = slab_arena().allocate_page();
+    uint16_t slot_sz = kSlabSizes[cls];
+    if (BABBLE_UNLIKELY(!page)) {
+        return nullptr;
+    }
+    page->owner_tid = tls.tid;
+    page->remote_free.store(nullptr, std::memory_order_relaxed);
+    page->slot_size = slot_sz;
+    page->class_idx = cls;
+    page->next_owned = tls.owned_pages[cls];
+    tls.owned_pages[cls] = page;
+
+    char* first_slot = reinterpret_cast<char*>(page) + sizeof(SlabPage);
+    tls.bump_cur[cls] = first_slot + slot_sz;
+    tls.bump_end[cls] = reinterpret_cast<char*>(page) + kSlabPageBytes;
+    return first_slot;
+}
+
+inline void* bb_slab_alloc(size_t total_bytes, uint16_t* out_class_flag) noexcept {
+#if BABBLE_HAS_ASAN
+    *out_class_flag = 0u;
+    return std::malloc(total_bytes);
+#else
+    if (BABBLE_UNLIKELY(total_bytes > kSlabMaxBytes)) {
+        *out_class_flag = 0u;
+        return std::malloc(total_bytes);
+    }
+    uint8_t cls = kSlabClassBy16[total_bytes == 0u ? 1u : ((total_bytes + 15u) >> 4)];
+    SlabTls& tls = g_slab_tls;
+    if (BABBLE_LIKELY(tls.local_free[cls] != nullptr)) {
+        SlabNode* n = tls.local_free[cls];
+        tls.local_free[cls] = n->next;
+        *out_class_flag = static_cast<uint16_t>(cls) << kSlabClassShift;
+        return n;
+    }
+    uint16_t slot_sz = kSlabSizes[cls];
+    char* cur = tls.bump_cur[cls];
+    if (BABBLE_LIKELY(cur != nullptr && cur + slot_sz <= tls.bump_end[cls])) {
+        tls.bump_cur[cls] = cur + slot_sz;
+        *out_class_flag = static_cast<uint16_t>(cls) << kSlabClassShift;
+        return cur;
+    }
+    void* slow = bb_slab_refill_cold(cls);
+    if (BABBLE_LIKELY(slow != nullptr)) {
+        *out_class_flag = static_cast<uint16_t>(cls) << kSlabClassShift;
+        return slow;
+    }
+    *out_class_flag = 0u;
+    return std::malloc(total_bytes);
+#endif
+}
+
+inline void bb_slab_free(void* base, uint16_t hdr_flags) noexcept {
+#if BABBLE_HAS_ASAN
+    (void)hdr_flags;
+    std::free(base);
+#else
+    uint8_t cls = static_cast<uint8_t>(hdr_flags >> kSlabClassShift);
+    if (cls == 0u) {
+        std::free(base);
+        return;
+    }
+    auto* page = reinterpret_cast<SlabPage*>(
+        reinterpret_cast<uintptr_t>(base) & ~uintptr_t(kSlabPageBytes - 1u));
+    auto* node = static_cast<SlabNode*>(base);
+    SlabTls& tls = g_slab_tls;
+    if (BABBLE_LIKELY(page->owner_tid == tls.tid && tls.tid != 0u)) {
+        node->next = tls.local_free[cls];
+        tls.local_free[cls] = node;
+        return;
+    }
+    SlabNode* head = page->remote_free.load(std::memory_order_relaxed);
+    do {
+        node->next = head;
+    } while (!page->remote_free.compare_exchange_weak(
+        head, node, std::memory_order_release, std::memory_order_relaxed));
+#endif
+}
+
 inline void free_raw_object(BabbleHeader* h) noexcept {
     if ((h->flags & kFlagInCycleRing) && !g_tls_destroyed && !g_process_exiting) {
         RingHead::unlink(bb_prefix_of(h));
         h->flags = static_cast<uint16_t>(h->flags & ~kFlagInCycleRing);
     }
-    void* base = (h->flags & kFlagCyclicAlloc)
+    uint16_t flags = h->flags;
+    void* base = (flags & kFlagCyclicAlloc)
         ? static_cast<void*>(bb_prefix_of(h))
         : static_cast<void*>(h);
-    std::free(base);
+    bb_slab_free(base, flags);
 }
 
 BABBLE_NOINLINE inline void drain_drop_queue(BabbleHeader* first) noexcept {
@@ -579,16 +1041,17 @@ template <typename T>
 inline T* bb_alloc_raw(uint16_t type_id, size_t extra_bytes = 0) {
     constexpr bool acyclic = T::kIsAcyclic;
     size_t payload_sz = sizeof(T) + extra_bytes;
+    uint16_t slab_flag = 0u;
     if constexpr (acyclic) {
-        void* mem = std::malloc(payload_sz);
+        void* mem = detail::bb_slab_alloc(payload_sz, &slab_flag);
         if (BABBLE_UNLIKELY(!mem)) std::abort();
         auto* obj = static_cast<T*>(mem);
         obj->hdr.rc = 1u;
-        obj->hdr.flags = 0u;
+        obj->hdr.flags = slab_flag;
         obj->hdr.type_id = type_id;
         return obj;
     } else {
-        void* mem = std::malloc(sizeof(CyclicPrefix) + payload_sz);
+        void* mem = detail::bb_slab_alloc(sizeof(CyclicPrefix) + payload_sz, &slab_flag);
         if (BABBLE_UNLIKELY(!mem)) std::abort();
         auto* pre = static_cast<CyclicPrefix*>(mem);
         pre->prev = nullptr;
@@ -597,7 +1060,7 @@ inline T* bb_alloc_raw(uint16_t type_id, size_t extra_bytes = 0) {
         pre->gc_state = 0u;
         auto* obj = reinterpret_cast<T*>(pre + 1);
         obj->hdr.rc = 1u;
-        obj->hdr.flags = kFlagCyclicAlloc;
+        obj->hdr.flags = static_cast<uint16_t>(kFlagCyclicAlloc | slab_flag);
         obj->hdr.type_id = type_id;
         return obj;
     }
