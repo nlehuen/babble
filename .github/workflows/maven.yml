@@ -506,7 +506,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        opt: [O1, O2]
+        opt: [O2, O1]
         shard: [0, 1, 2, 3]
     steps:
     - uses: actions/checkout@v7
