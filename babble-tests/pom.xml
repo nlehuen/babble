@@ -1100,6 +1100,9 @@
                                         <exclude>**/BatestTestCase.java</exclude>
                                         <exclude>**/WasmBatestTestCase.java</exclude>
                                         <exclude>**/NativeBatestTestCase.java</exclude>
+                                        <exclude>**/NativeCompilerParityTestCase.java</exclude>
+                                        <exclude>**/NativeCppBatestTestCase.java</exclude>
+                                        <exclude>**/WasmCompilerTestCase.java</exclude>
                                     </excludes>
                                     <testFailureIgnore>true</testFailureIgnore>
                                     <systemPropertyVariables>

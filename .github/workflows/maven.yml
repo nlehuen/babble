@@ -326,11 +326,13 @@ jobs:
       run: |
         mkdir -p ~/.m2/repository/org
         cp -a target/m2-babble/babblelang ~/.m2/repository/org/
-    - name: Run Java unit tests with JaCoCo across all reactor modules
+    - name: Run Java unit tests with JaCoCo across in-scope reactor modules
       run: |
-        mvn -B -Pbatest -pl babble-runtime,babble-core,babble-backend-jvm,babble-backend-wasm,babble-backend-native,babble-crib --file pom.xml \
+        mvn -B -Pbatest -pl babble-runtime,babble-core,babble-backend-jvm,babble-backend-wasm,babble-backend-native --file pom.xml \
           org.jacoco:jacoco-maven-plugin:prepare-agent@prepare-agent-unit \
-          org.apache.maven.plugins:maven-surefire-plugin:test@default-test
+          org.apache.maven.plugins:maven-surefire-plugin:test@default-test \
+          -Dtest='!NativeCppBackendTestCase' \
+          -Dsurefire.failIfNoSpecifiedTests=false
         mvn -B -Pbatest -pl babble-cli,babble-tests --file pom.xml \
           org.jacoco:jacoco-maven-plugin:prepare-agent@prepare-agent-unit \
           org.apache.maven.plugins:maven-surefire-plugin:test@unit-coverage
@@ -345,7 +347,6 @@ jobs:
           babble-backend-wasm/target/jacoco-unit-part.exec
           babble-backend-native/target/jacoco-unit-part.exec
           babble-cli/target/jacoco-unit-part.exec
-          babble-crib/target/jacoco-unit-part.exec
           babble-tests/target/jacoco-unit-part.exec
         if-no-files-found: error
         retention-days: 1

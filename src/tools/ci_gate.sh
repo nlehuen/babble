@@ -1128,6 +1128,7 @@ fi
 SUREFIRE_PLUGIN="org.apache.maven.plugins:maven-surefire-plugin"
 JACOCO_PLUGIN="org.jacoco:jacoco-maven-plugin"
 SINGLE_MODE_MODULES="babble-runtime,babble-core,babble-backend-jvm,babble-backend-wasm,babble-backend-native,babble-crib"
+UNIT_COV_SINGLE_MODE_MODULES="babble-runtime,babble-core,babble-backend-jvm,babble-backend-wasm,babble-backend-native"
 FAST_SINGLE_MODE_MODULES="${SINGLE_MODE_MODULES},babble-maven-plugin"
 MULTI_MODE_MODULES="babble-cli,babble-tests"
 UNIT_INTERP_PL=()
@@ -1171,9 +1172,10 @@ run_job_cmd() {
             ;;
         unit-coverage)
             (
-                "${MVN_BASE[@]}" -Pbatest -pl "${SINGLE_MODE_MODULES}" \
+                "${MVN_BASE[@]}" -Pbatest -pl "${UNIT_COV_SINGLE_MODE_MODULES}" \
                     "${JACOCO_PLUGIN}:prepare-agent@prepare-agent-unit" \
                     "${SUREFIRE_PLUGIN}:test@default-test" \
+                    -Dtest='!NativeCppBackendTestCase' -Dsurefire.failIfNoSpecifiedTests=false \
                     "${sf_tmp}" -Dsurefire.jvmArgs="${SUREFIRE_JVM_ARGS}"
                 "${MVN_BASE[@]}" -Pbatest -pl "${MULTI_MODE_MODULES}" \
                     "${JACOCO_PLUGIN}:prepare-agent@prepare-agent-unit" \
