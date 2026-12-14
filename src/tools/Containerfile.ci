@@ -1,7 +1,7 @@
 # CI-parity container image matching .github/workflows/maven.yml:
 #   - JDK 21 (Eclipse Temurin) + Maven 3.9
 #   - Node.js 24 LTS (for WebAssembly 3.0 WasmGC / exnref tests)
-#   - g++ / clang / zip / cosmocc 4.0.2 (for Native C++17 & Cosmopolitan APE tests, BIP050)
+#   - g++ / clang / zip / cosmocc 5.1.0 (for Native C++17 & Cosmopolitan APE tests, BIP050)
 #   - Python 3 (for src/tools and file-size audit scripts)
 
 FROM docker.io/library/node:24-bookworm-slim AS node24
@@ -9,6 +9,7 @@ FROM docker.io/library/node:24-bookworm-slim AS node24
 FROM docker.io/library/maven:3.9-eclipse-temurin-21
 
 COPY --from=node24 /usr/local/bin/node /usr/local/bin/node
+COPY src/tools/install_cosmocc.sh /tmp/install_cosmocc.sh
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
@@ -20,10 +21,9 @@ RUN apt-get update \
         unzip \
         zip \
     && rm -rf /var/lib/apt/lists/* \
-    && mkdir -p /opt/cosmocc \
-    && curl -fsSL https://cosmo.zip/pub/cosmocc/cosmocc-4.0.2.zip -o /tmp/cosmocc.zip \
-    && unzip -q /tmp/cosmocc.zip -d /opt/cosmocc \
-    && rm -f /tmp/cosmocc.zip
+    && chmod +x /tmp/install_cosmocc.sh \
+    && /tmp/install_cosmocc.sh /opt/cosmocc \
+    && rm -f /tmp/install_cosmocc.sh
 
 ENV COSMOCC_HOME=/opt/cosmocc
 ENV PATH="/opt/cosmocc/bin:${PATH}"

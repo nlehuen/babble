@@ -94,6 +94,15 @@
 #define BABBLE_NO_TAIL_ACCUM() ((void)0)
 #endif
 
+// Cosmopolitan 5.x's `tlscc` rewrites x86-64 `mov %fs:0, %reg` into `call __get_tls_<reg>`,
+// which clobbers `EFLAGS`. Isolating `thread_local` address resolution in `noinline` accessors
+// ensures GCC/Clang never schedules a raw `%fs:` load between `test`/`cmp` and `jcc`/`cmovcc`.
+#ifdef __COSMOPOLITAN__
+#define BABBLE_TLS_ACCESSOR BABBLE_NOINLINE
+#else
+#define BABBLE_TLS_ACCESSOR
+#endif
+
 namespace babble {
 
 inline const char* rt_platform() noexcept {
@@ -194,7 +203,7 @@ constexpr uint32_t pow31_u32(int exp) noexcept {
 static_assert(pow31_u32(4) == 923521u, "31^4");
 static_assert(pow31_u32(8) == 2487512833u, "31^8 mod 2^32");
 
-#if defined(__aarch64__) && defined(__GNUC__) && !defined(__clang__)
+#if defined(__aarch64__) && defined(__GNUC__) && !defined(__clang__) && __GNUC__ < 15
 #define BABBLE_SIMD_V128_ATTR BABBLE_NOINLINE __attribute__((optimize("no-tree-slp-vectorize")))
 #else
 #define BABBLE_SIMD_V128_ATTR BABBLE_NOINLINE
@@ -577,9 +586,13 @@ namespace detail {
 inline uint32_t g_active_threads = 1u;
 inline std::atomic<bool> g_ring_spin{false};
 inline bool g_process_exiting = false;
-inline thread_local bool g_tls_destroyed = false;
 inline const BabbleTypeDesc* g_user_type_descs = nullptr;
 inline uint32_t g_user_type_desc_count = 0u;
+
+BABBLE_TLS_ACCESSOR inline bool& tls_destroyed_flag() noexcept {
+    thread_local bool destroyed = false;
+    return destroyed;
+}
 
 struct RingHead {
     CyclicPrefix sentinel;
@@ -614,12 +627,12 @@ struct ThreadGcState {
     std::vector<BabbleHeader*> drop_stack;
 
     ~ThreadGcState() {
-        g_tls_destroyed = true;
+        tls_destroyed_flag() = true;
         collecting = true;
     }
 };
 
-inline ThreadGcState& tls_gc() noexcept {
+BABBLE_TLS_ACCESSOR inline ThreadGcState& tls_gc() noexcept {
     thread_local ThreadGcState state;
     return state;
 }
@@ -717,7 +730,10 @@ struct SlabTls {
     SlabPage* owned_pages[kSlabNumClasses];
 };
 
-inline thread_local SlabTls g_slab_tls{};
+BABBLE_TLS_ACCESSOR inline SlabTls& slab_tls() noexcept {
+    thread_local SlabTls tls{};
+    return tls;
+}
 inline std::atomic<uint64_t> g_next_slab_tid{1u};
 
 struct SlabGlobalArena {
@@ -748,7 +764,7 @@ inline SlabGlobalArena& slab_arena() noexcept {
 }
 
 BABBLE_NOINLINE inline void* bb_slab_refill_cold(uint8_t cls) noexcept {
-    SlabTls& tls = g_slab_tls;
+    SlabTls& tls = slab_tls();
     if (BABBLE_UNLIKELY(tls.tid == 0u)) {
         tls.tid = g_next_slab_tid.fetch_add(1u, std::memory_order_relaxed);
     }
@@ -798,7 +814,7 @@ inline void* bb_slab_alloc(size_t total_bytes, uint16_t* out_class_flag) noexcep
         return std::malloc(total_bytes);
     }
     uint8_t cls = kSlabClassBy16[total_bytes == 0u ? 1u : ((total_bytes + 15u) >> 4)];
-    SlabTls& tls = g_slab_tls;
+    SlabTls& tls = slab_tls();
     if (BABBLE_LIKELY(tls.local_free[cls] != nullptr)) {
         SlabNode* n = tls.local_free[cls];
         tls.local_free[cls] = n->next;
@@ -835,7 +851,7 @@ inline void bb_slab_free(void* base, uint16_t hdr_flags) noexcept {
     auto* page = reinterpret_cast<SlabPage*>(
         reinterpret_cast<uintptr_t>(base) & ~uintptr_t(kSlabPageBytes - 1u));
     auto* node = static_cast<SlabNode*>(base);
-    SlabTls& tls = g_slab_tls;
+    SlabTls& tls = slab_tls();
     if (BABBLE_LIKELY(page->owner_tid == tls.tid && tls.tid != 0u)) {
         node->next = tls.local_free[cls];
         tls.local_free[cls] = node;
@@ -850,7 +866,7 @@ inline void bb_slab_free(void* base, uint16_t hdr_flags) noexcept {
 }
 
 inline void free_raw_object(BabbleHeader* h) noexcept {
-    if ((h->flags & kFlagInCycleRing) && !g_tls_destroyed && !g_process_exiting) {
+    if ((h->flags & kFlagInCycleRing) && !g_process_exiting && !tls_destroyed_flag()) {
         RingHead::unlink(bb_prefix_of(h));
         h->flags = static_cast<uint16_t>(h->flags & ~kFlagInCycleRing);
     }
@@ -862,7 +878,7 @@ inline void free_raw_object(BabbleHeader* h) noexcept {
 }
 
 BABBLE_NOINLINE inline void drain_drop_queue(BabbleHeader* first) noexcept {
-    if (BABBLE_UNLIKELY(g_tls_destroyed || g_process_exiting)) {
+    if (BABBLE_UNLIKELY(g_process_exiting || tls_destroyed_flag())) {
         return;
     }
     ThreadGcState& st = tls_gc();
@@ -911,7 +927,7 @@ inline void bb_inc_ref(const BabbleHeader* h) noexcept {
 }
 
 inline void bb_dec_ref(const BabbleHeader* h) noexcept {
-    if (!h || BABBLE_UNLIKELY(detail::g_process_exiting || detail::g_tls_destroyed)) return;
+    if (!h || BABBLE_UNLIKELY(detail::g_process_exiting)) return;
     uint32_t cur = __atomic_load_n(&h->rc, __ATOMIC_RELAXED);
     if (cur & kImmortalRc) return;
     auto* mh = const_cast<BabbleHeader*>(h);
