@@ -3,19 +3,19 @@
 Covers boundary branches across `StringBuilder`, ASCII/whitespace classifiers, UTF-8 surrogate/malformed encoding & decoding, integer/boolean parsing, `formatIntInto`, hex, and Base64 codecs.
 
 ```babble
-;; babble preamble
+# babble preamble
 def t = import("std/text")
 def b = fn (v: int): byte -> (byte((v << 24) >> 24))
 def bs = fn (xs: list of int): array of byte -> (
     def a = array of byte (xs.size())
     var i: int = 0
-    while i < xs.size() then (a.set(i, b(xs.get(i))); i += 1)
+    while i < xs.size() do (a.set(i, b(xs.get(i))); i += 1)
     a
 )
 def countMatch = fn (s: string, p: fn (char): bool): int -> (
     var n: int = 0
     var i: int = 0
-    while i < s.length() then (if p(s.charAt(i)) then (n += 1); i += 1)
+    while i < s.length() do (if p(s.charAt(i)) then (n += 1); i += 1)
     n
 )
 ```
@@ -121,7 +121,7 @@ def dst = array of byte (16)
 assert(t.formatIntInto(0, dst) == 1 and dst.get(0) == b(48))
 assert(t.formatIntInto(-42, dst, 2, 10) == 3 and t.decodeUtf8(dst, 2, 3)! == "-42")
 var bad = false
-try (t.formatIntInto(1, dst, 0, 1)) catch _ then (bad = true)
+try (t.formatIntInto(1, dst, 0, 1)) catch _ (bad = true)
 assert(bad)
 ```
 
@@ -154,7 +154,7 @@ assert(t.decodeBase64("{AAA") == null and t.decodeBase64("A:AA") == null and t.d
 def runB = fn (f: fn (string): bool?, s: string): bool? -> (f(s))
 assert(runB(t.parseBool, "true")! and not runB(t.parseBool, "false")! and runB(t.parseBool, "x") == null)
 var badR = false
-try (t.formatIntInto(1, array of byte (8), 0, 37)) catch _ then (badR = true)
+try (t.formatIntInto(1, array of byte (8), 0, 37)) catch _ (badR = true)
 assert(badR and t.parseLong("!", 10) == null and t.decodeUtf8(bs(list(226, 128, 0))) == null)
 ```
 

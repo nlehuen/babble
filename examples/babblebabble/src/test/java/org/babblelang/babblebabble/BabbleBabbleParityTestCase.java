@@ -39,7 +39,7 @@ public class BabbleBabbleParityTestCase {
     public void engineModeSessionClassifyAndCribMode() throws Exception {
         Assertions.assertEquals(CribMode.BABBLEBABBLE, CribMode.parseOne("babblebabble"));
         Assertions.assertEquals(CribMode.BABBLEBABBLE, CribMode.parseOne("bb"));
-        Assertions.assertEquals(BabbleSession.Input.EMPTY, BabbleBabbleHost.classify("  ;; hi\n"));
+        Assertions.assertEquals(BabbleSession.Input.EMPTY, BabbleBabbleHost.classify("  # hi\n"));
         Assertions.assertEquals(
                 BabbleSession.Input.INCOMPLETE,
                 BabbleBabbleHost.classify("def f = fn (x: int) -> ("));

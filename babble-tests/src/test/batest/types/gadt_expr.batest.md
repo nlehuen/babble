@@ -33,14 +33,14 @@ Quoted from [Wikipedia — Generalized algebraic data type § Overview](https://
 > ```
 
 ```babble
-;; babble preamble
-def Nil = record () ()
-def Cons of A = record (head: A, tail: Nil | Cons of A) ()
+# babble preamble
+def Nil = record ()
+def Cons of A = record (head: A, tail: Nil | Cons of A)
 def List of A = type Nil | Cons of A
 
-def EBool = record (a: bool) ()
-def EInt = record (a: int) ()
-def EEqual = record (a: EInt, b: EInt) ()
+def EBool = record (a: bool)
+def EInt = record (a: int)
+def EEqual = record (a: EInt, b: EInt)
 
 def ExprBool = type EBool | EEqual
 def ExprInt = type EInt
@@ -102,7 +102,7 @@ assert(a == 2 and b == false)
 ## Expr GADT: EEqual rejects ExprBool at compile time
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def bad = EEqual(EBool(true), EInt(3))
 ```
 
@@ -113,7 +113,7 @@ Type error: expected EInt, got EBool
 ## Expr GADT: eval return type matches ExprBool
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def expr1: ExprBool = EEqual(EInt(2), EInt(3))
 def bad: int = eval(expr1)
 ```
@@ -125,7 +125,7 @@ Type error: expected int, got bool
 ## Expr GADT: EBool is not assignable to ExprInt
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def bad: ExprInt = EBool(true)
 ```
 

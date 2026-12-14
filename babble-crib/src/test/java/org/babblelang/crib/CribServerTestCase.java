@@ -103,7 +103,7 @@ public class CribServerTestCase {
                 # Multi-feature crib probe
 
                 ```babble
-                ;; babble module=lib/math.ba
+                # babble module=lib/math.ba
                 export def square = fn (x: int): int -> ( x * x )
                 ```
 
@@ -131,12 +131,12 @@ public class CribServerTestCase {
                 ## Session state across inputs
 
                 ```babble
-                ;; babble session
+                # babble session
                 def a = 10
                 ```
 
                 ```babble
-                ;; babble session
+                # babble session
                 println(a + 5)
                 ```
 
@@ -416,7 +416,7 @@ public class CribServerTestCase {
                 ## Interpreted infinite loop with catch-all
                 ```babble
                 var x = 0
-                try (forever (while true then (x += 1))) catch e: java.lang.Throwable then (0)
+                try (forever (while true do (x += 1))) catch e: java.lang.Throwable (0)
                 ```
                 """;
         HttpResponse<String> r1 = postCrib("modes=interpret&timeout=1500", interpLoop);
@@ -438,7 +438,7 @@ public class CribServerTestCase {
                 ## Compiled infinite loop
                 ```babble
                 var x = 0
-                forever (while true then (x += 1))
+                forever (while true do (x += 1))
                 ```
                 """;
         HttpResponse<String> r2 = postCrib("modes=O1&timeout=200", compiledLoop);
@@ -472,7 +472,7 @@ public class CribServerTestCase {
                 ## Leaked background thread
                 ```babble
                 def t = java.lang.Thread(java.lang.Runnable(fn io () -> (
-                    try (java.lang.Thread.sleep(60000L)) catch e: java.lang.Throwable then ()
+                    try (java.lang.Thread.sleep(60000L)) catch e: java.lang.Throwable (discard(e))
                 )))
                 t.setDaemon(true)
                 t.start()
@@ -567,7 +567,7 @@ public class CribServerTestCase {
                 ```babble
                 def spin = fn (): int -> (
                     var x = 0
-                    forever (while true then (x += 1))
+                    forever (while true do (x += 1))
                     x
                 )
                 spin()

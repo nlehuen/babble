@@ -7,7 +7,7 @@ elimination) with explicit `-O2` HIR snapshots.
 ## SCCP propagates constants across diamond join and folds constant BrIf
 
 ```babble
-;; skip babblebabble: expects front-end warnings
+# skip babblebabble: expects front-end warnings
 def foldBranch = fn (flag: bool): int -> (
     def k = if flag then (4) else (4)
     def d = if k == 4 then (k * 10 + 2) else (999)
@@ -45,8 +45,8 @@ fn foldBranch (flag:bool) -> int {nothrow unique}
 ## SCCP folds foldable static JDK calls and primitive conversions
 
 ```babble
-;; skip babblebabble: expects front-end warnings
-;; skip interpreter-lean: unsupported: 'as'
+# skip babblebabble: expects front-end warnings
+# skip interpreter-lean: unsupported: 'as'
 def foldMath = fn (flag: bool): double -> (
     def a = if flag then (-9) else (-9)
     def b = java.lang.Math.abs(a)
@@ -117,12 +117,12 @@ fn ieee (neg:bool) -> double {nothrow unique}
 ## MirDce eliminates dead pure computations and dead loop-carried block parameters
 
 ```babble
-;; skip babblebabble: expects front-end warnings
+# skip babblebabble: expects front-end warnings
 def deadLoopParam = fn (n: int): int -> (
     var live = 0
     var dead = 1
     var i = 0
-    while i < n then (
+    while i < n do (
         live += i
         dead = dead * 3 + 1
         i += 1
@@ -177,8 +177,8 @@ fn deadLoopParam (n:int) -> int {nothrow unique}
 ## SCCP folds unary negation and arithmetic across long, float, and double
 
 ```babble
-;; skip babblebabble: expects front-end warnings
-;; skip interpreter-lean: unsupported: float literal
+# skip babblebabble: expects front-end warnings
+# skip interpreter-lean: unsupported: float literal
 def sccpNum = fn (p: bool): double -> (
     def i = if p then (6) else (6)
     def l = if p then (10L) else (10L)
@@ -235,15 +235,15 @@ fn sccpNum (p:bool) -> double {nothrow unique}
 ## SCCP folds bool, char, and null comparisons
 
 ```babble
-;; skip babblebabble: expects front-end warnings
-;; skip interpreter-lean: unsupported: char literal
+# skip babblebabble: expects front-end warnings
+# skip interpreter-lean: unsupported: char literal
 def sccpBoolChar = fn (p: bool): int -> (
     def b = if p then (true) else (true)
     def c = if p then ('b') else ('b')
     def s: string? = if p then (null) else (null)
     var r = 0
-    if (b == true) and (b <> false) then (r += 1)
-    if (c >= 'a') and (c <= 'c') and (c <> 'z') then (r += 2)
+    if (b == true) and (b != false) then (r += 1)
+    if (c >= 'a') and (c <= 'c') and (c != 'z') then (r += 2)
     if s == null then (r += 4)
     r
 )
@@ -263,8 +263,8 @@ fn sccpBoolChar (p:bool) -> int {nothrow unique}
   (def c (if var(p) (block 'b') (block 'b')))
   (def s (if var(p) (block null) (block null)))
   (def r 0:int)
-  (if (and (==:bool var(b) true:bool) (<>:bool var(b) false:bool)) (box (block (set r += 1:int))))
-  (if (and (and (>=:bool var(c) 'a') (<=:bool var(c) 'c')) (<>:bool var(c) 'z')) (box (block (set r += 2:int))))
+  (if (and (==:bool var(b) true:bool) (!=:bool var(b) false:bool)) (box (block (set r += 1:int))))
+  (if (and (and (>=:bool var(c) 'a') (<=:bool var(c) 'c')) (!=:bool var(c) 'z')) (box (block (set r += 2:int))))
   (if (==:bool var(s) null) (box (block (set r += 4:int))))
   var(r)
 ```
@@ -277,7 +277,7 @@ fn sccpBoolChar (p:bool) -> int {nothrow unique}
   (def s (if var(p) null null))
   (def r 0:int)
   (if (and var(b) var(b)) (box (set r += 1:int)))
-  (if (and (and (>=:bool var(c) 'a') (<=:bool var(c) 'c')) (<>:bool var(c) 'z')) (box (set r += 2:int)))
+  (if (and (and (>=:bool var(c) 'a') (<=:bool var(c) 'c')) (!=:bool var(c) 'z')) (box (set r += 2:int)))
   (if (==:bool var(s) null) (box (set r += 4:int)))
   var(r)
 ```
@@ -294,14 +294,14 @@ fn sccpBoolChar (p:bool) -> int {nothrow unique}
 ## SCCP folds long, float, and double relational comparisons
 
 ```babble
-;; skip babblebabble: expects front-end warnings
-;; skip interpreter-lean: unsupported: float literal
+# skip babblebabble: expects front-end warnings
+# skip interpreter-lean: unsupported: float literal
 def sccpRel = fn (p: bool): int -> (
     def l = if p then (5L) else (5L)
     def f = if p then (2.5f) else (2.5f)
     def d = if p then (3.5) else (3.5)
     var r = 0
-    if (l <= 5L) and (l <> 6L) then (r += 1)
+    if (l <= 5L) and (l != 6L) then (r += 1)
     if (f >= 2.5f) and (d > 3.0) then (r += 2)
     r
 )
@@ -321,7 +321,7 @@ fn sccpRel (p:bool) -> int {nothrow unique}
   (def f (if var(p) (block 2.5:float) (block 2.5:float)))
   (def d (if var(p) (block 3.5:double) (block 3.5:double)))
   (def r 0:int)
-  (if (and (<=:bool var(l) 5:long) (<>:bool var(l) 6:long)) (box (block (set r += 1:int))))
+  (if (and (<=:bool var(l) 5:long) (!=:bool var(l) 6:long)) (box (block (set r += 1:int))))
   (if (and (>=:bool var(f) 2.5:float) (>:bool var(d) 3.0:double)) (box (block (set r += 2:int))))
   var(r)
 ```
@@ -333,7 +333,7 @@ fn sccpRel (p:bool) -> int {nothrow unique}
   (def f (if var(p) 2.5:float 2.5:float))
   (def d (if var(p) 3.5:double 3.5:double))
   (def r 0:int)
-  (if (and (<=:bool var(l) 5:long) (<>:bool var(l) 6:long)) (box (set r += 1:int)))
+  (if (and (<=:bool var(l) 5:long) (!=:bool var(l) 6:long)) (box (set r += 1:int)))
   (if (and (>=:bool var(f) 2.5:float) (>:bool var(d) 3.0:double)) (box (set r += 2:int)))
   var(r)
 ```
@@ -349,8 +349,8 @@ fn sccpRel (p:bool) -> int {nothrow unique}
 ## SCCP folds constant truthiness and long/float/char JDK calls
 
 ```babble
-;; skip babblebabble: expects front-end warnings
-;; skip interpreter-lean: unsupported: float literal
+# skip babblebabble: expects front-end warnings
+# skip interpreter-lean: unsupported: float literal
 def sccpJdk = fn (p: bool): double -> (
   def l = if p then (-7L) else (-7L)
   def f = if p then (-2.5f) else (-2.5f)

@@ -212,8 +212,9 @@ public class RangeRuntimeTestCase {
                         BabbleException.class, () -> Operators.floorDiv(1, 2.0f, site));
         Assertions.assertEquals("Not an integer: b", badFloat.getMessage());
 
-        Assertions.assertEquals("mod", Operators.method("mod"));
+        Assertions.assertEquals("mod", Operators.method("%"));
         Assertions.assertEquals("floorDiv", Operators.method("//"));
         Assertions.assertEquals("//", Operators.compound("//="));
+        Assertions.assertEquals("%", Operators.compound("%="));
     }
 }

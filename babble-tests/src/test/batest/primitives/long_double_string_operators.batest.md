@@ -37,11 +37,11 @@ println(g(-3))
 ## Members widen when constructed and assigned
 
 ```babble
-def Acc = class (var total: double) ()
+def Acc = class (var total: double)
 def a = Acc(1)
 a.total = 2
 a.total += 1
-def P = record (x: double) ()
+def P = record (x: double)
 println(a.total)
 println(P(2))
 ```
@@ -87,7 +87,7 @@ Infinity
 ## Records compare doubles by total order
 
 ```babble
-def P = record (x: double) ()
+def P = record (x: double)
 def nan = 0.0 / 0.0
 assert(P(nan) == P(nan))
 assert(P(0.0) != P(-0.0))
@@ -99,7 +99,7 @@ assert(P(1) == P(1.0))
 ```babble
 def big = 9223372036854775807L
 assert(big + 1 == -big - 1)
-assert(-7L // 2 == -4L and -7L mod 2 == 1L and 7 // -2L == -4L)
+assert(-7L // 2 == -4L and -7L % 2 == 1L and 7 // -2L == -4L)
 println(big * 3)
 println(-big * 2)
 ```
@@ -177,7 +177,7 @@ rGREEN
 
 ```babble
 var sum = 0L
-for i in 2147483646L..2147483648L then ( sum += i )
+for i in 2147483646L..2147483648L do ( sum += i )
 println(sum)
 ```
 
@@ -202,7 +202,7 @@ println(d)
 ## Records compare and print fields of every scalar kind
 
 ```babble
-def R = record (a: long, b: string, c: bool, d: double) ()
+def R = record (a: long, b: string, c: bool, d: double)
 assert(R(1, "x", true, 0.5) == R(1L, "x", true, 0.5))
 assert(R(1, "x", true, 0.5) != R(1, "y", true, 0.5))
 println(R(3, "s", false, 1e-3))

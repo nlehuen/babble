@@ -806,7 +806,7 @@ final class ScpTerminationExtractor {
             return switch (op) {
                 case ">" -> c < Long.MAX_VALUE ? env.withLowerBound(paramIdx, c + 1) : env;
                 case ">=", "==" -> env.withLowerBound(paramIdx, c);
-                case "!=", "<>" -> {
+                case "!=" -> {
                     Long cur = env.lowerBounds().get(paramIdx);
                     yield (cur != null && cur == c && c < Long.MAX_VALUE)
                             ? env.withLowerBound(paramIdx, c + 1)

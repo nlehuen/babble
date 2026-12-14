@@ -58,8 +58,8 @@ public class TailCallsTestCase {
                 tailCalls(
                         "def f = fn io (n: int): int -> (\n"
                                 + "  if n > 9 then ( return recurse(n - 1) )\n"
-                                + "  while n > 8 then ( return recurse(n - 2) )\n"
-                                + "  for x in list.of(1) then ( if n > 7 then ( return recurse(n - 3) ) )\n"
+                                + "  while n > 8 do ( return recurse(n - 2) )\n"
+                                + "  for x in list.of(1) do ( if n > 7 then ( return recurse(n - 3) ) )\n"
                                 + "  if n > 6 then ( (recurse(n - 4)) ) else if n > 5 then ( forever (recurse(n - 5)) ) else if n > 0 then ( recurse(n - 6) ) else ( 0 )\n"
                                 + ")"));
     }
@@ -77,7 +77,7 @@ public class TailCallsTestCase {
                                 + "  if n > 7 then ( 1 + recurse(n - 4) ) else ( recurse(n - 5) as int )\n"
                                 + ")\n"
                                 + "def g = fn (n: int): bool -> ( n > 0 and g(n - 1) )\n"
-                                + "def h = fn (n: int): int -> ( while n > 0 then ( break h(n - 1) ); 0 )"));
+                                + "def h = fn (n: int): int -> ( while n > 0 do ( break h(n - 1) ); 0 )"));
     }
 
     @Test

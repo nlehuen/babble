@@ -29,7 +29,7 @@ Quoted from [Wikipedia — Generalized algebraic data type § Higher-order abstr
 Because Babble is call-by-value (strict), `Fix` is typed on function types (`Lam of Fn of (Fn of (A, B), Fn of (A, B))` → `Lam of Fn of (A, B)`) and eta-expands via `recurse`, matching the strict Z-combinator form of `fact`. The `Lam` constructor is named `Abs` so it does not collide with the `Lam` interface name in the same scope.
 
 ```babble
-;; babble module=hoas.ba
+# babble module=hoas.ba
 export def Fn of (A, B) = type fn volatile (shared A): shared B
 export def Lam of T = interface (
     def eval: fn volatile (): shared T
@@ -50,9 +50,9 @@ export def eval of T = fn volatile (e: Lam of T): shared T -> (e.eval())
 ```
 
 ```babble
-;; babble module=hoas_ext.ba
+# babble module=hoas_ext.ba
 def h = import("hoas.ba")
-export def Tup of (A, B) = record (a: A, b: B) ()
+export def Tup of (A, B) = record (a: A, b: B)
 export def Pair of (A, B) = record (l: h.Lam of A, r: h.Lam of B) implements h.Lam of Tup of (A, B) (
     def eval = fn volatile (): shared Tup of (A, B) -> (Tup(this.l.eval(), this.r.eval()))
 )
@@ -115,7 +115,7 @@ assert(h.eval(ok)(42))
 ## Wikipedia ill-formed application rejected at compile time
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def h = import("hoas.ba")
 def F = type h.Lam of h.Fn of (int, bool)
 def apply = h.Abs(fn volatile (x: shared F): shared F -> (

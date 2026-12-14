@@ -32,8 +32,8 @@ public class FormatterTestCase {
         assertFormats(
                 "x += 1\no.n -= int(2.5)\ny *= 2; z /= 3\n", "x+=1\no . n-=int( 2.5 )\ny*=2;z/=3");
         assertFormats(
-                "x is java.util.List and x <> null or y != 1.5\n",
-                "x  is java . util . List and x<>null or y!=1.5");
+                "x is java.util.List and x != null or y != 1.5\n",
+                "x  is java . util . List and x!=null or y!=1.5");
         assertFormats("def x = a + b as int == 1\n", "def x=a+b   as  int==1");
         assertFormats(
                 "def f = x as fn (a: int, b: string): bool\n",
@@ -52,6 +52,7 @@ public class FormatterTestCase {
                 "def T = type A & (B | C)\ndef P of (K, V) = type entry of (K, V)\n",
                 "def T=type  A&(B|C)\ndef P  of (K,V)=type entry of(K,V)");
         assertFormats("return (a)\n", "return(a)");
+        assertFormats("return\n", "return ");
     }
 
     @Test
@@ -59,24 +60,24 @@ public class FormatterTestCase {
         assertFormats(
                 """
                 def id of T: fn (x: T): T = fn (x: T): T -> (x)
-                def Stack of T = class (def value: T, def next: (Stack of T)?) ()
+                def Stack of T = class (def value: T, def next: Stack? of T)
                 def l: java.util.List of string = java.util.ArrayList()
-                def m: java.util.Map of (string, (Stack of int)?) = java.util.HashMap()
+                def m: java.util.Map of (string, Stack? of int) = java.util.HashMap()
                 def f: (fn (x: int): Box of (int | string))? = null
                 def a: array of int = (array of int)(10)
                 def g: array of (array of double) = (array of (array of double))(2)
-                def b: (array of int)? = null
+                def b: array? of int = null
                 def p = (array of int).of(1, 2, 3)
                 """,
                 """
                 def id  of  T : fn ( x : T ) : T = fn ( x : T ) : T -> ( x )
-                def Stack  of  T = class ( def value : T , def next : ( Stack  of  T ) ? ) ( )
+                def Stack  of  T = class ( def value : T , def next : Stack ?  of  T ) ( )
                 def l : java.util.List  of  string = java.util.ArrayList ( )
-                def m : java.util.Map  of  ( string , ( Stack  of  int ) ? ) = java.util.HashMap ( )
+                def m : java.util.Map  of  ( string , Stack ?  of  int ) = java.util.HashMap ( )
                 def f : ( fn ( x : int ) : Box  of  ( int | string ) ) ? = null
                 def a : array  of  int = ( array  of  int ) ( 10 )
                 def g : array  of  ( array  of  double ) = ( array  of  ( array  of  double ) ) ( 2 )
-                def b : ( array  of  int ) ? = null
+                def b : array ?  of  int = null
                 def p = ( array  of  int ) . of ( 1 , 2 , 3 )
                 """);
     }
@@ -166,7 +167,7 @@ public class FormatterTestCase {
                         if n < 2 then (
                             1
                         ) else (
-                            while false then (
+                            while false do (
                                 g(
                                     n,
                                     (
@@ -184,7 +185,7 @@ public class FormatterTestCase {
                       if n < 2 then (
                   1
                          ) else (
-                while false then (
+                while false do (
                 g(
                 n,
                 (
@@ -234,21 +235,21 @@ public class FormatterTestCase {
         // Not through a comment, which would end up elsewhere, or swallow the rest of the line.
         assertFormats(
                 """
-                if a then  ;; why
+                if a then  # why
                 (
                     1
                 )
-                ;; otherwise
+                # otherwise
                 else (
                     2
                 )
                 """,
                 """
-                if a then ;; why
+                if a then # why
                 (
                 1
                 )
-                ;; otherwise
+                # otherwise
                 else (
                 2
                 )
@@ -277,7 +278,7 @@ public class FormatterTestCase {
                     )
                 )
                 def C = class () implements A,
-                    B ()
+                    B
                 """,
                 """
                 def f = fn () -> (
@@ -381,63 +382,63 @@ public class FormatterTestCase {
     public void testComments() throws Exception {
         assertFormats(
                 """
-                ;; first
+                # first
 
-                ;;(
+                #(
                     several
                       lines
 
-                ;;)
-                def f = fn () -> (  ;; a function
-                    ;; alone
-                    a      ;; aligned
-                    b + c  ;; with the line above
-                    d ;;( inside
-                    ;;) + e
+                #)
+                def f = fn () -> (  # a function
+                    # alone
+                    a      # aligned
+                    b + c  # with the line above
+                    d #( inside
+                    #) + e
 
-                    ;; last
+                    # last
                 )
-                def longer = 1  ;; not aligned with those above
-                ;; end
+                def longer = 1  # not aligned with those above
+                # end
                 """,
                 """
-                ;; first  \s
+                # first  \s
 
-                ;;(
+                #(
                     several
                       lines
                   \s
-                ;;)
-                def f = fn () -> (;; a function
-                ;; alone
-                a ;; aligned
-                b+c ;; with the line above
-                d   ;;( inside
-                    ;;)   + e
+                #)
+                def f = fn () -> (# a function
+                # alone
+                a # aligned
+                b+c # with the line above
+                d   #( inside
+                    #)   + e
 
-                ;; last
+                # last
                 )
-                def longer = 1 ;; not aligned with those above
-                ;; end\
+                def longer = 1 # not aligned with those above
+                # end\
                 """);
         // A comment of several lines moves as a whole: its lines stay where they are, relative to
         // its start.
         assertFormats(
                 """
                 (
-                    ;;( one
+                    #( one
                         two
                   three
-                    ;;)
+                    #)
                     a
                 )
                 """,
                 """
                 (
-                  ;;( one
+                  #( one
                       two
                 three
-                  ;;)
+                  #)
                 a
                 )
                 """);
@@ -445,7 +446,7 @@ public class FormatterTestCase {
 
     @Test
     public void testOnlyComments() throws Exception {
-        assertFormats(";; nothing\n\n;;( yet ;;)\n", "\n  ;; nothing\n\n\n;;( yet ;;)\n;\n\n");
+        assertFormats("# nothing\n\n#( yet #)\n", "\n  # nothing\n\n\n#( yet #)\n;\n\n");
         assertFormats("", "");
         assertFormats("", " \n\n");
     }
@@ -453,8 +454,7 @@ public class FormatterTestCase {
     @Test
     public void testStringsAreKept() throws Exception {
         assertFormats(
-                "def s = \"a  ;; b ( \\\" \" + \"\\n  c\"\n",
-                "def s=\"a  ;; b ( \\\" \"+\"\\n  c\"");
+                "def s = \"a  # b ( \\\" \" + \"\\n  c\"\n", "def s=\"a  # b ( \\\" \"+\"\\n  c\"");
         assertFormats("def p = r\"C:\\dir\\\"\n", "def p=r\"C:\\dir\\\"");
     }
 
@@ -486,7 +486,7 @@ public class FormatterTestCase {
         Assertions.assertEquals(3, e.getLineNumber());
         Assertions.assertEquals("f.ba", e.getFileName());
         Assertions.assertThrows(
-                ScriptException.class, () -> Formatter.format(";; a comment\n\"open"));
+                ScriptException.class, () -> Formatter.format("# a comment\n\"open"));
     }
 
     /**
@@ -734,7 +734,7 @@ public class FormatterTestCase {
                 def f: fn (a: int, b: int = ..., ..., c: string = ...): int = fn (a: int, b: int = 1, ..., c: string = ""): int -> (
                     a + b
                 )
-                def C = class (def x: int = 0, ..., def y: int) ()
+                def C = class (def x: int = 0, ..., def y: int)
                 """,
                 """
                 def f : fn ( a : int , b : int = ... , ... , c : string = ... ) : int = fn ( a : int , b : int = 1 , ... , c : string = "" ) : int -> (
@@ -869,12 +869,12 @@ public class FormatterTestCase {
                 """
                 def c = \"\"\"
                     first \\
-                    second\"\"\"  ;; trailing
+                    second\"\"\"  # trailing
                 """,
                 """
                 def c = \"\"\"
                   first \\
-                  second\"\"\" ;; trailing
+                  second\"\"\" # trailing
                 """);
 
         // Uniform tab indentation canonicalizes to spaces when no extra leading tabs exist
@@ -921,13 +921,13 @@ public class FormatterTestCase {
                 """
                 def v = try (
                     throw exception("boom")
-                ) catch e: java.io.IOException | exception then (
+                ) catch e: java.io.IOException | exception (
                     e.getMessage()
-                ) catch: java.lang.RuntimeException then (
+                ) catch: java.lang.RuntimeException (
                     "rt"
-                ) catch e then (
+                ) catch e (
                     throw e
-                ) catch then (
+                ) catch (
                     "fallback"
                 ) finally (
                     cleanup()
@@ -938,17 +938,17 @@ public class FormatterTestCase {
                 (
                 throw   exception("boom")
                 )
-                catch   e :java.io.IOException|exception   then
+                catch   e :java.io.IOException|exception
                 (
                 e.getMessage()
                 )
-                catch:java.lang.RuntimeException then(
+                catch:java.lang.RuntimeException(
                 "rt"
                 )
-                catch e then(
+                catch e(
                 throw e
                 )
-                catch then(
+                catch(
                 "fallback"
                 )
                 finally
@@ -962,11 +962,11 @@ public class FormatterTestCase {
                 try (
                     work()
                 )
-                ;; handle failure
-                catch e: exception then (
+                # handle failure
+                catch e: exception (
                     recover(e)
                 )
-                ;; always clean up
+                # always clean up
                 finally (
                     close()
                 )
@@ -975,11 +975,11 @@ public class FormatterTestCase {
                 try (
                 work()
                 )
-                ;; handle failure
-                catch e:exception then (
+                # handle failure
+                catch e:exception (
                 recover(e)
                 )
-                ;; always clean up
+                # always clean up
                 finally (
                 close()
                 )
@@ -991,12 +991,12 @@ public class FormatterTestCase {
         assertFormats(
                 """
                 def s: string! = "hi"
-                def a: (array of int)! = (array of int)(2)
+                def a: array! of int = (array of int)(2)
                 def b: (string?)! = "ok"
                 def u: string! | null = "ok"
                 def v: string! | int! = 1
                 def arr: array of string! = (array of string)(1)
-                def m: java.util.Map of (string!, int!)! = java.util.HashMap()
+                def m: java.util.Map! of (string!, int!) = java.util.HashMap()
                 def f: fn (a: int!): string! = fn (a: int!): string! -> ("ok")
                 def varargs: fn (xs: string!...): void = fn (xs: string!...): void -> (null)
                 def fr: shared (Box?)! = x
@@ -1010,7 +1010,7 @@ public class FormatterTestCase {
                     def get: fn ...: T!
                     def orElse: fn ... (other: T): T
                 ) static (
-                    def of: fn of T ... (value: T!): (java.util.Optional of T)!
+                    def of: fn of T ... (value: T!): java.util.Optional! of T
                 )
                 axiom java.lang.Foo: class (
                     def a: fn ... (): T!
@@ -1023,12 +1023,12 @@ public class FormatterTestCase {
                 """,
                 """
                 def s : string ! = "hi"
-                def a : ( array of int ) ! = ( array of int ) ( 2 )
+                def a : array ! of int = ( array of int ) ( 2 )
                 def b : ( string ? ) ! = "ok"
                 def u : string ! | null = "ok"
                 def v : string ! | int ! = 1
                 def arr : array of string ! = ( array of string ) ( 1 )
-                def m : java . util . Map of ( string ! , int ! ) ! = java . util . HashMap ( )
+                def m : java . util . Map ! of ( string ! , int ! ) = java . util . HashMap ( )
                 def f : fn ( a : int ! ) : string ! = fn ( a : int ! ) : string ! -> ( "ok" )
                 def varargs : fn ( xs : string ! ... ) : void = fn ( xs : string ! ... ) : void -> ( null )
                 def fr : shared ( Box ? ) ! = x
@@ -1042,7 +1042,7 @@ public class FormatterTestCase {
                 def get : fn  ...  :  T !
                 def orElse : fn  ... ( other : T ) : T
                 ) static (
-                def of : fn  of  T  ... ( value : T ! ) : ( java . util . Optional  of  T ) !
+                def of : fn  of  T  ... ( value : T ! ) : java . util . Optional !  of  T
                 )
                 axiom java.lang.Foo : class (
                 def a : fn ... ( ) : T !
@@ -1098,10 +1098,11 @@ public class FormatterTestCase {
                 def r4 = (3..<10).step(5).reversed()
                 def r5 = -5..5
                 def r6 = 0..-1
-                def m = (i - 1) mod n
+                def m = (i - 1) % n
                 def q = 7 // 2
                 var k = 17
                 k //= 5
+                k %= 2
                 """,
                 """
                 def r1 : range  of  int = 0 ..< n
@@ -1110,10 +1111,11 @@ public class FormatterTestCase {
                 def r4 = ( 3 ..< 10 ) . step ( 5 ) . reversed ( )
                 def r5 = - 5 .. 5
                 def r6 = 0 .. - 1
-                def m = ( i - 1 )  mod  n
+                def m = ( i - 1 )  %  n
                 def q = 7//2
                 var k = 17
                 k//=5
+                k%=2
                 """);
     }
 
@@ -1123,11 +1125,12 @@ public class FormatterTestCase {
                 """
                 def label = match n
                     case 0 then ("zero")
-                    case 1 | 2 | 3 then ("small")
+                    case 1 or 2 or 3 then ("small")
                     case < 0 then ("neg")
                     case >= 10 then ("big")
                     case 4..<10 then ("mid")
                     case in specials then ("special")
+                    case is int | long then ("integral")
                     case is Point(def x, def y) then ("pt")
                     case is Point(x: 0, y: def py) then ("axis")
                     case is list(def h, ...def t) then ("cons")
@@ -1136,18 +1139,19 @@ public class FormatterTestCase {
                         def d = k * 2
                         "big: " + d
                     )
-                    else def other then (
+                    else def other (
                         "other: " + other
                     )
                 """,
                 """
                 def label = match  n
                 case  0  then  ( "zero" )
-                case 1|2|3 then ("small")
+                case 1 or 2 or 3 then ("small")
                 case <0 then ("neg")
                 case >=10 then ("big")
                 case 4 ..< 10 then ("mid")
                 case  in  specials  then ("special")
+                case  is  int|long  then ("integral")
                 case  is  Point ( def x , def y ) then ("pt")
                 case is Point ( x : 0 , y : def py ) then ("axis")
                 case is list ( def h , ... def t ) then ("cons")
@@ -1157,7 +1161,7 @@ public class FormatterTestCase {
                 def d = k * 2
                 "big: " + d
                 )
-                else def other then
+                else def other
                 (
                 "other: " + other
                 )

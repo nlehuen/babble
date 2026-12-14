@@ -32,10 +32,10 @@ public class BabbleLexerErrorTestCase extends BabbleTestBase {
         ScriptException e = assertRejected("def a@ = 1 ; a");
         Assertions.assertTrue(e.getMessage().contains("Lexical error at line 1:5"), e.getMessage());
 
-        // Already a syntax error once the '#' was dropped, but now reported as the lexical
+        // Already a syntax error once the '$' was dropped, but now reported as the lexical
         // error it actually is.
         Assertions.assertTrue(
-                assertRejected("def a = 1 # 2").getMessage().contains("Lexical error"));
+                assertRejected("def a = 1 $ 2").getMessage().contains("Lexical error"));
     }
 
     @Test

@@ -11,12 +11,12 @@ The exhibits of [BIP045](../../../../../docs/design/05-reference/bip045_the-opti
 Exhibit [Z4.1](../../../../../docs/design/05-reference/bip045_the-optimization-zoo.md#Z4.1) of BIP045.
 
 ```babble
-;; skip babblebabble: expects front-end warnings
+# skip babblebabble: expects front-end warnings
 def sumOnly = fn (n: int): int -> (
     var live = 0
     var dead = 1
     var i = 0
-    while i < n then (
+    while i < n do (
         live += i
         dead = dead * 3 + 1
         i += 1
@@ -30,11 +30,11 @@ Warning: Variable 'dead' is assigned or updated, but its value is never read
 ```
 
 ```babble
-;; babble equivalent fn=sumOnly
+# babble equivalent fn=sumOnly
 def sumOnly = fn (n: int): int -> (
     var live = 0
     var i = 0
-    while i < n then (
+    while i < n do (
         live += i
         i += 1
     )
@@ -57,7 +57,7 @@ def work = fn (x: int): int -> (
 ```
 
 ```babble
-;; babble equivalent fn=work
+# babble equivalent fn=work
 def work = fn (x: int): int -> (
     x + 1
 )
@@ -70,7 +70,7 @@ def work = fn (x: int): int -> (
 Exhibit [Z4.3](../../../../../docs/design/05-reference/bip045_the-optimization-zoo.md#Z4.3) of BIP045.
 
 ```babble
-;; skip babblebabble: expects front-end warnings
+# skip babblebabble: expects front-end warnings
 def early = fn io (x: int): int -> (
     if x < 0 then (
         return 0
@@ -85,7 +85,7 @@ Warning: Unreachable statement after diverging control flow
 ```
 
 ```babble
-;; babble equivalent fn=early
+# babble equivalent fn=early
 def early = fn io (x: int): int -> (
     if x < 0 then (
         return 0
@@ -101,11 +101,11 @@ def early = fn io (x: int): int -> (
 Exhibit [Z4.4](../../../../../docs/design/05-reference/bip045_the-optimization-zoo.md#Z4.4) of BIP045.
 
 ```babble
-;; skip babblebabble: expects front-end warnings
+# skip babblebabble: expects front-end warnings
 def safeAdd = fn (a: int, b: int): int -> (
     try (
         a + b
-    ) catch _: exception then (
+    ) catch _: exception (
         -1
     )
 )
@@ -116,7 +116,7 @@ Warning: try block cannot throw; catch clause is unreachable
 ```
 
 ```babble
-;; babble equivalent fn=safeAdd
+# babble equivalent fn=safeAdd
 def safeAdd = fn (a: int, b: int): int -> (
     a + b
 )

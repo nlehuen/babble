@@ -1,4 +1,4 @@
-;; Rigid-body geometry instance transforms (Translate and RotateY).
+# Rigid-body geometry instance transforms (Translate and RotateY).
 
 def math = import("std/math")
 def Vec3 = import("../vec3.ba").Vec3
@@ -52,9 +52,9 @@ export def RotateY = class (
         var minZ: double = math.INFINITY
         var maxZ: double = math.NEG_INFINITY
 
-        for i in 0..1 then (
+        for i in 0..1 do (
             def x: double = if i == 0 then (b.minX) else (b.maxX)
-            for k in 0..1 then (
+            for k in 0..1 do (
                 def z: double = if k == 0 then (b.minZ) else (b.maxZ)
                 def newX: double = this.cosTheta * x + this.sinTheta * z
                 def newZ: double = -this.sinTheta * x + this.cosTheta * z

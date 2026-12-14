@@ -172,7 +172,7 @@ public class BabbleJavaInteropTestCase extends BabbleTestBase {
                                 + "Demo.resetStaticLoopCounter()\n"
                                 + "def seen: mut java.util.List of int = java.util.ArrayList()\n"
                                 + "var i = 0\n"
-                                + "while i < 3 then ( seen.add(Demo.staticLoopCounter); Demo.bumpStaticLoopCounter(); i = i + 1 )\n"
+                                + "while i < 3 do ( seen.add(Demo.staticLoopCounter); Demo.bumpStaticLoopCounter(); i = i + 1 )\n"
                                 + "seen.toString()"));
     }
 
@@ -279,7 +279,7 @@ public class BabbleJavaInteropTestCase extends BabbleTestBase {
             {"Demo.boxedDouble(false)!", "Type error: expected double, got null"},
             {"Demo.boxedBool(false)!", "Type error: expected bool, got null"},
             {
-                "var i = 0; while i < 5 then ( Demo.boxedInt(i < 4)!; i = i + 1 )",
+                "var i = 0; while i < 5 do ( Demo.boxedInt(i < 4)!; i = i + 1 )",
                 "Type error: expected int, got null"
             },
             {
@@ -307,9 +307,9 @@ public class BabbleJavaInteropTestCase extends BabbleTestBase {
         String code =
                 "def tests = import(\"org.babblelang.tests\")\n"
                         + "def Impl = class () implements tests.JavaClassDemo.VarArgsSink (\n"
-                        + "  def sum = fn (xs: int...): int -> ( var s = 0; for x in xs then ( s += x ); s )\n"
+                        + "  def sum = fn (xs: int...): int -> ( var s = 0; for x in xs do ( s += x ); s )\n"
                         + ")\n"
-                        + "def sam = tests.JavaClassDemo.VarArgsSink(fn (xs: int...): int -> ( var s = 0; for x in xs then ( s += x ); s ))\n"
+                        + "def sam = tests.JavaClassDemo.VarArgsSink(fn (xs: int...): int -> ( var s = 0; for x in xs do ( s += x ); s ))\n"
                         + "tests.JavaClassDemo.invokeVarArgsSink(Impl(), 1, 2, 3) + tests.JavaClassDemo.invokeVarArgsSink(sam, 10, 20)";
         Assertions.assertEquals(36, interpret(code));
     }

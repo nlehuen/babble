@@ -17,7 +17,7 @@ def msg = "hello" + ", " + "babble"
 ```
 
 ```babble
-;; babble equivalent top-level
+# babble equivalent top-level
 def area = 26
 def ok = true
 def msg = "hello, babble"
@@ -30,7 +30,7 @@ def msg = "hello, babble"
 Exhibit [Z1.2](../../../../../docs/design/05-reference/bip045_the-optimization-zoo.md#Z1.2) of BIP045.
 
 ```babble
-;; skip babblebabble: expects front-end warnings
+# skip babblebabble: expects front-end warnings
 def bad = fn (x: int): int -> (
     (x + 1) // 0
 )
@@ -41,7 +41,7 @@ Warning: Division by zero: always throws java.lang.ArithmeticException
 ```
 
 ```babble
-;; babble equivalent fn=bad
+# babble equivalent fn=bad
 def bad = fn (x: int): int -> (
     throw java.lang.ArithmeticException("/ by zero")
 )
@@ -54,15 +54,15 @@ def bad = fn (x: int): int -> (
 Exhibit [Z1.3](../../../../../docs/design/05-reference/bip045_the-optimization-zoo.md#Z1.3) of BIP045.
 
 ```babble
-;; skip babblebabble: uses Java classes
-;; skip interpreter-lean: stuck: No such name: java
+# skip babblebabble: uses Java classes
+# skip interpreter-lean: stuck: No such name: java
 def hyp = java.lang.Math.sqrt(9.0) + java.lang.Math.abs(-4.0)
 def trimmed = "  babble  ".trim()
 def len = "babble".length()
 ```
 
 ```babble
-;; babble equivalent top-level
+# babble equivalent top-level
 def hyp = 7.0
 def trimmed = "babble"
 def len = 6
@@ -83,7 +83,7 @@ def scale = fn (x: int): int -> (
 ```
 
 ```babble
-;; babble equivalent fn=scale
+# babble equivalent fn=scale
 def scale = fn (x: int): int -> (
     x * 15
 )
@@ -106,7 +106,7 @@ def compute = fn (flag: bool): int -> (
 ```
 
 ```babble
-;; babble equivalent fn=compute
+# babble equivalent fn=compute
 def compute = fn (flag: bool): int -> (
     43
 )
@@ -128,7 +128,7 @@ def guard = fn (b: bool, expensive: fn (): bool): bool -> (
 ```
 
 ```babble
-;; babble equivalent fn=guard
+# babble equivalent fn=guard
 def guard = fn (b: bool, expensive: fn (): bool): bool -> (
     b
 )
@@ -143,13 +143,13 @@ Exhibit [Z1.7](../../../../../docs/design/05-reference/bip045_the-optimization-z
 ```babble
 def choose = fn (x: int): int -> (
     def debug = false
-    while debug then (x + 1)
+    while debug do (x + 1)
     if debug then (x * 100) else (x + 1)
 )
 ```
 
 ```babble
-;; babble equivalent fn=choose
+# babble equivalent fn=choose
 def choose = fn (x: int): int -> (
     x + 1
 )
@@ -162,10 +162,10 @@ def choose = fn (x: int): int -> (
 Exhibit [Z1.8](../../../../../docs/design/05-reference/bip045_the-optimization-zoo.md#Z1.8) of BIP045.
 
 ```babble
-;; skip interpreter-lean: unsupported: 'match'
+# skip interpreter-lean: unsupported: 'match'
 def classify = fn (x: int): string -> (
     def tag = match 4
-        case 0 | 1 then ("tiny")
+        case 0 or 1 then ("tiny")
         case 2..10 then ("small")
         else ("large")
     match x
@@ -176,7 +176,7 @@ def classify = fn (x: int): string -> (
 ```
 
 ```babble
-;; babble equivalent fn=classify
+# babble equivalent fn=classify
 def classify = fn (x: int): string -> (
     match x
         case > 0 then ("small")
@@ -191,13 +191,13 @@ def classify = fn (x: int): string -> (
 Exhibit [Z1.9](../../../../../docs/design/05-reference/bip045_the-optimization-zoo.md#Z1.9) of BIP045.
 
 ```babble
-;; skip babblebabble: uses Java classes
+# skip babblebabble: uses Java classes
 def sumSafe = fn (n: int, x: int): int -> (
     if x == 1 then (
         5 * n
     ) else (
         var s = 0
-        for i in 0..<n then (
+        for i in 0..<n do (
             if i >= 0 then (
                 s += java.lang.Math.abs(i) + 100 // (x - 1)
             )
@@ -208,14 +208,14 @@ def sumSafe = fn (n: int, x: int): int -> (
 ```
 
 ```babble
-;; babble equivalent fn=sumSafe
+# babble equivalent fn=sumSafe
 def sumSafe = fn (n: int, x: int): int -> (
     if x == 1 then (
         5 * n
     ) else (
         var s = 0
         def q = 100 // (x - 1)
-        for i in 0..<n then (
+        for i in 0..<n do (
             s += i + q
         )
         s
@@ -230,18 +230,18 @@ def sumSafe = fn (n: int, x: int): int -> (
 Exhibit [Z1.10](../../../../../docs/design/05-reference/bip045_the-optimization-zoo.md#Z1.10) of BIP045.
 
 ```babble
-;; skip interpreter-lean: unsupported: 'match'
+# skip interpreter-lean: unsupported: 'match'
 def classifyCode = fn (a: bool, b: bool): int -> (
     def code = if a then (1) else if b then (42) else (1337)
     if code == 10 then (return -999)
     match code
-        case 1 | 42 | 1337 then (code + 1)
+        case 1 or 42 or 1337 then (code + 1)
         else (-888)
 )
 ```
 
 ```babble
-;; babble equivalent fn=classifyCode
+# babble equivalent fn=classifyCode
 def classifyCode = fn (a: bool, b: bool): int -> (
     def code = if a then (1) else if b then (42) else (1337)
     code + 1

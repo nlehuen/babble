@@ -6,8 +6,8 @@ References: `BIP031`, `BIP039`, `org.babblelang.opt.hir.{HirEGraphSimplifyPass,H
 
 ```babble
 def arith = fn (x: int): int -> (
-    def c = (-7 // 3) + (-7 mod 3)
-    def id = (x // 1) + (x mod 1) + ((x mod 5) mod 5) + (0 mod 5) + (5 // 5)
+    def c = (-7 // 3) + (-7 % 3)
+    def id = (x // 1) + (x % 1) + ((x % 5) % 5) + (0 % 5) + (5 // 5)
     c + id + (x // -1)
 )
 assert(arith(12) == 2 and arith(-7) == 3)
@@ -16,15 +16,15 @@ assert(arith(12) == 2 and arith(-7) == 3)
 ```hir
 ;; hir -O0 fn=arith
 fn arith (x:int) -> int {nothrow unique}
-  (def c (+:int (//:int -7:int 3:int) (mod:int -7:int 3:int)))
-  (def id (+:int (+:int (+:int (+:int (//:int var(x) 1:int) (mod:int var(x) 1:int)) (mod:int (mod:int var(x) 5:int) 5:int)) (mod:int 0:int 5:int)) (//:int 5:int 5:int)))
+  (def c (+:int (//:int -7:int 3:int) (%:int -7:int 3:int)))
+  (def id (+:int (+:int (+:int (+:int (//:int var(x) 1:int) (%:int var(x) 1:int)) (%:int (%:int var(x) 5:int) 5:int)) (%:int 0:int 5:int)) (//:int 5:int 5:int)))
   (+:int (+:int var(c) var(id)) (//:int var(x) -1:int))
 ```
 
 ```hir
 ;; hir -O1 fn=arith
 fn arith (x:int) -> int {nothrow unique}
-  (def id (+:int (+:int var(x) (mod:int var(x) 5:int)) 1:int))
+  (def id (+:int (+:int var(x) (%:int var(x) 5:int)) 1:int))
   (-:int (+:int var(id) -1:int) var(x))
 ```
 
@@ -32,7 +32,7 @@ fn arith (x:int) -> int {nothrow unique}
 ;; hir -O2 fn=arith
 fn arith (x:int) -> int {nothrow unique}
   (block
-    (def $cse0 (mod:int var(x) 5:int))
+    (def $cse0 (%:int var(x) 5:int))
     var($cse0))
 ```
 
@@ -76,7 +76,7 @@ fn divZero (x:int) -> int {pure unique}
 ```babble
 def sumTo = fn (n: int): int -> (
     var acc = 0
-    for i in 0..<n then ( acc += i )
+    for i in 0..<n do ( acc += i )
     acc
 )
 assert(sumTo(0) == 0 and sumTo(5) == 10)
@@ -115,10 +115,10 @@ fn sumTo (n:int) -> int {nothrow unique}
 ## Stepped and reversed counted range for loop lowering
 
 ```babble
-;; skip interpreter-lean: unsupported: member step of range
+# skip interpreter-lean: unsupported: member step of range
 def sumRevStep = fn (n: int): int -> (
     var acc = 0
-    for i in (3..<n).step(5).reversed() then ( acc += i )
+    for i in (3..<n).step(5).reversed() do ( acc += i )
     acc
 )
 assert(sumRevStep(3) == 0 and sumRevStep(20) == 42)
@@ -157,7 +157,7 @@ fn sumRevStep (n:int) -> int {nothrow unique}
 ## Inline range contains deforestation and metadata folding
 
 ```babble
-;; skip interpreter-lean: unsupported: member inclusive of range
+# skip interpreter-lean: unsupported: member inclusive of range
 def mkExclInt = fn (a: int, b: int) -> (a..<b)
 def checkRange = fn (x: int): bool -> (
     def inc = (1..10).inclusive()
@@ -178,24 +178,24 @@ fn checkRange (x:int) -> bool {nothrow unique}
 ```hir
 ;; hir -O1 fn=checkRange
 fn checkRange (x:int) -> bool {nothrow unique}
-  (and (and (<=:bool 3:int var(x)) (<:bool var(x) 20:int)) (==:bool (mod:int (-:int var(x) 3:int) 5:int) 0:int))
+  (and (and (<=:bool 3:int var(x)) (<:bool var(x) 20:int)) (==:bool (%:int (-:int var(x) 3:int) 5:int) 0:int))
 ```
 
 ```hir
 ;; hir -O2 fn=checkRange
 fn checkRange (x:int) -> bool {nothrow unique}
-  (and (and (<=:bool 3:int var(x)) (<:bool var(x) 20:int)) (==:bool (mod:int (-:int var(x) 3:int) 5:int) 0:int))
+  (and (and (<=:bool 3:int var(x)) (<:bool var(x) 20:int)) (==:bool (%:int (-:int var(x) 3:int) 5:int) 0:int))
 ```
 
 ## Dead pure range and terminating counted loop elimination
 
 ```babble
-;; skip babblebabble: expects front-end warnings
-;; skip verifier-lean: outside the fragment: ranges as values
+# skip babblebabble: expects front-end warnings
+# skip verifier-lean: outside the fragment: ranges as values
 def dropPure = fn (n: int): int -> (
     def unused = 0..<n
-    def unusedMod = n mod 5
-    def unusedLoop = for i in 0..<n then ( def tmp = i * 2; tmp )
+    def unusedMod = n % 5
+    def unusedLoop = for i in 0..<n do ( def tmp = i * 2; tmp )
     42
 )
 assert(dropPure(10) == 42)
@@ -211,7 +211,7 @@ Warning: Unused local variable 'unusedLoop'
 ;; hir -O0 fn=dropPure
 fn dropPure (n:int) -> int {nothrow unique}
   (def unused (range ..< 0:int var(n)))
-  (def unusedMod (mod:int var(n) 5:int))
+  (def unusedMod (%:int var(n) 5:int))
   (def unusedLoop
     (for-range i ..< 0:int var(n)
       (block
@@ -235,7 +235,7 @@ fn dropPure (n:int) -> int {nothrow unique}
 ## Range start and end constant folding across scalar kinds
 
 ```babble
-;; skip interpreter-lean: unsupported: char literal
+# skip interpreter-lean: unsupported: char literal
 def bounds = fn (): bool -> (
     def a = (1..10).start() + (1..10).end() == 11
     def b = (10L..20L).start() + (10L..20L).end() == 30L
@@ -271,7 +271,7 @@ fn bounds () -> bool {nothrow unique}
 ## Int and long range isEmpty and stepped contains folding
 
 ```babble
-;; skip interpreter-lean: unsupported: char literal
+# skip interpreter-lean: unsupported: char literal
 def rxi = fn (a: int, b: int) -> (a..<b)
 def rxl = fn (a: long, b: long) -> (a..<b)
 def checkEmpty = fn (x: long): bool -> (
@@ -291,19 +291,19 @@ fn checkEmpty (x:long) -> bool {nothrow unique}
 ```hir
 ;; hir -O1 fn=checkEmpty
 fn checkEmpty (x:long) -> bool {nothrow unique}
-  (and (and (<=:bool 0:long var(x)) (<:bool var(x) 100:long)) (==:bool (mod:long var(x) 5:long) 0:long))
+  (and (and (<=:bool 0:long var(x)) (<:bool var(x) 100:long)) (==:bool (%:long var(x) 5:long) 0:long))
 ```
 
 ```hir
 ;; hir -O2 fn=checkEmpty
 fn checkEmpty (x:long) -> bool {nothrow unique}
-  (and (and (<=:bool 0:long var(x)) (<:bool var(x) 100:long)) (==:bool (mod:long var(x) 5:long) 0:long))
+  (and (and (<=:bool 0:long var(x)) (<:bool var(x) 100:long)) (==:bool (%:long var(x) 5:long) 0:long))
 ```
 
 ## Char and double range isEmpty folding
 
 ```babble
-;; skip interpreter-lean: unsupported: char literal
+# skip interpreter-lean: unsupported: char literal
 def ric = fn (a: char, b: char) -> (a..b)
 def rxc = fn (a: char, b: char) -> (a..<b)
 def checkCharDoubleEmpty = fn (): bool -> (
@@ -333,9 +333,9 @@ fn checkCharDoubleEmpty () -> bool {nothrow unique}
 ## Long floored division folding and same-leaf if collapse
 
 ```babble
-;; skip babblebabble: expects front-end warnings
+# skip babblebabble: expects front-end warnings
 def longOps = fn (flag: bool, x: int): long -> (
-    def c = (-7L // 3L) + (-7L mod 3L) + (10L // 3L) + (10L mod 3L)
+    def c = (-7L // 3L) + (-7L % 3L) + (10L // 3L) + (10L % 3L)
     def same1 = if flag then (x) else (x)
     def same2 = if flag then (4) else (4)
     c + same1 + same2
@@ -351,7 +351,7 @@ Warning: Duplicate if/else branches: 'then' and 'else' have identical bodies
 ```hir
 ;; hir -O0 fn=longOps
 fn longOps (flag:bool, x:int) -> long {nothrow unique}
-  (def c (+:long (+:long (+:long (//:long -7:long 3:long) (mod:long -7:long 3:long)) (//:long 10:long 3:long)) (mod:long 10:long 3:long)))
+  (def c (+:long (+:long (+:long (//:long -7:long 3:long) (%:long -7:long 3:long)) (//:long 10:long 3:long)) (%:long 10:long 3:long)))
   (def same1 (if var(flag) (block var(x)) (block var(x))))
   (def same2 (if var(flag) (block 4:int) (block 4:int)))
   (+:long (+:long var(c) (convert[long] var(same1))) (convert[long] var(same2)))
@@ -375,14 +375,14 @@ fn longOps (flag:bool, x:int) -> long {nothrow unique}
 ## Impure zero-divisor preserves side effect before throwing
 
 ```babble
-;; skip babblebabble: uses Java classes
-;; skip verifier-lean: outside the fragment: typed catch
-;; skip wasm, native: not portable: java.lang.ArithmeticException
+# skip babblebabble: uses Java classes
+# skip verifier-lean: outside the fragment: typed catch
+# skip wasm, native: not portable: java.lang.ArithmeticException
 var ticks = 0
 def bump = fn io (): int -> (ticks += 1; ticks)
 def runDiv = fn io (): int -> (
     def z = 0
-    try (bump() // z) catch: java.lang.ArithmeticException then (-1)
+    try (bump() // z) catch: java.lang.ArithmeticException (-1)
 )
 assert(runDiv() == -1 and ticks == 1)
 ```

@@ -1,8 +1,8 @@
-;; Tree-walking evaluator for babblebabble (BIP035-I2/I3).
-;; Supports full portable Babble: blocks/hoisting, BIP024 self-tail-call trampoline,
-;; BIP028 try/catch/finally + suppressed exceptions, BIP038 match, BIP040 init + this(...),
-;; BIP048 literally/forever, BIP051 bitwise + std/... modules + Wasm-portable intrinsics.
-;; Pure portable Babble (WASM_BARE-clean, zero java.* references).
+# Tree-walking evaluator for babblebabble (BIP035-I2/I3).
+# Supports full portable Babble: blocks/hoisting, BIP024 self-tail-call trampoline,
+# BIP028 try/catch/finally + suppressed exceptions, BIP038 match, BIP040 init + this(...),
+# BIP048 literally/forever, BIP051 bitwise + std/... modules + Wasm-portable intrinsics.
+# Pure portable Babble (WASM_BARE-clean, zero java.* references).
 
 def tok = import("token.ba")
 def ast = import("ast.ba")
@@ -23,7 +23,7 @@ def classEval = import("class_eval.ba")
 def Val = vals.Val
 def Env = envMod.Env
 
-;; --- Internal helper values for builtin method binding and super dispatch ---
+# --- Internal helper values for builtin method binding and super dispatch ---
 
 def BuiltinMethodVal = record (
     receiver: Val,
@@ -53,14 +53,14 @@ def EvalRuntime = class (
     def callStack: mut list of diag.BabbleFrame,
     var lastSpan: tok.Span?,
     var currentPath: string?,
-    var currentTailSpans: (set of int)?,
+    var currentTailSpans: set? of int,
     var currentTailFn: vals.FnVal?,
     var currentTailThis: Val?,
     var rootEnv: Env,
     var pendingNativeCall: ast.CallExpr?,
     var nativeCall: ast.CallExpr?,
     var nativePath: string?
-) ()
+)
 
 def runtimes: mut map of (int, mut EvalRuntime) = map()
 var nextRuntimeId: int = 1
@@ -100,8 +100,8 @@ export def Evaluator = record (id: int) implements vals.CallHook, bi.ImportHook 
     )
 )
 
-;; The source text of argument `i` of the native call running now, without whitespace or comments,
-;; as Java's runtime quotes it in assertion and conversion errors; null for an indirect call.
+# The source text of argument `i` of the native call running now, without whitespace or comments,
+# as Java's runtime quotes it in assertion and conversion errors; null for an indirect call.
 def nativeArgText = fn io (rtId: int, i: int): string? -> (
     def rt = getRt(rtId)
     if rt.nativeCall == null then (return null)
@@ -119,7 +119,7 @@ def compactSource = fn (text: string): string -> (
     def sb = textMod.StringBuilder()
     var i = 0
     var quote: char? = null
-    while i < text.length() then (
+    while i < text.length() do (
         def c = text.charAt(i)
         if quote != null then (
             sb.append(string(c))
@@ -132,8 +132,12 @@ def compactSource = fn (text: string): string -> (
         ) else if c == '"' or c == '\'' then (
             quote = c
             sb.append(string(c))
-        ) else if c == ';' and i + 1 < text.length() and text.charAt(i + 1) == ';' then (
-            while i < text.length() and text.charAt(i) != '\n' then (i += 1)
+        ) else if c == '#' and i + 1 < text.length() and text.charAt(i + 1) == '(' then (
+            i += 2
+            while i + 1 < text.length() and not (text.charAt(i) == '#' and text.charAt(i + 1) == ')') do (i += 1)
+            i += 1
+        ) else if c == '#' then (
+            while i < text.length() and text.charAt(i) != '\n' do (i += 1)
         ) else if not (c == ' ' or c == '\t' or c == '\n' or c == '\r') then (
             sb.append(string(c))
         )
@@ -181,13 +185,13 @@ export def createEvaluator = fn io (
     def liveRt = getRt(id)
     def root = bi.createGlobalEnv(liveRt.state, stdoutSink, stderrSink, ev, guestArgs)
     liveRt.rootEnv = root
-    ;; Auto-load std/atoms prelude exports if loader provides std/atoms (BIP051)
+    # Auto-load std/atoms prelude exports if loader provides std/atoms (BIP051)
     if loader != null then (
         def atomsSrc = loader.loadSource("std/atoms", null)
         if atomsSrc != null then (
             def atomsMod = loadModuleImpl(id, "std/atoms")
             if atomsMod is vals.ModuleVal then (
-                for me in vals.moduleExports(atomsMod).entrySet() then (
+                for me in vals.moduleExports(atomsMod).entrySet() do (
                     root.defineLocal(me.getKey(), me.getValue(), true, false)
                 )
             )
@@ -196,7 +200,7 @@ export def createEvaluator = fn io (
     ev
 )
 
-export def destroyEvaluator = fn io (ev: Evaluator): null -> (
+export def destroyEvaluator = fn io (ev: Evaluator): void -> (
     runtimes.remove(ev.id)
     null
 )
@@ -205,20 +209,20 @@ export def getRootEnv = fn io (ev: Evaluator): Env -> (
     getRt(ev.id).rootEnv
 )
 
-export def registerSourceText = fn io (ev: Evaluator, path: string, source: string): null -> (
+export def registerSourceText = fn io (ev: Evaluator, path: string, source: string): void -> (
     getRt(ev.id).sourceTexts.put(path, source)
     null
 )
 
 export def getSourceTexts = fn io (ev: Evaluator): map of (string, string) -> (
     def copy = map of (string, string) ()
-    for e in getRt(ev.id).sourceTexts.entrySet() then (
+    for e in getRt(ev.id).sourceTexts.entrySet() do (
         copy.put(e.getKey(), e.getValue())
     )
     freeze(move(copy))
 )
 
-def pushCallFrame = fn io (rt: mut EvalRuntime, moduleName: string, symbolName: string, line: int): null -> (
+def pushCallFrame = fn io (rt: mut EvalRuntime, moduleName: string, symbolName: string, line: int): void -> (
     if not rt.callStack.isEmpty() and rt.lastSpan != null and rt.lastSpan!.line > 0 then (
         def topIdx = rt.callStack.size() - 1
         def top = rt.callStack.get(topIdx)
@@ -228,7 +232,7 @@ def pushCallFrame = fn io (rt: mut EvalRuntime, moduleName: string, symbolName: 
     null
 )
 
-def popCallFrame = fn io (rt: mut EvalRuntime): null -> (
+def popCallFrame = fn io (rt: mut EvalRuntime): void -> (
     if not rt.callStack.isEmpty() then (
         rt.callStack.remove(rt.callStack.size() - 1)
     )
@@ -243,7 +247,7 @@ def stampThrow = fn io (rt: mut EvalRuntime, gt: shared vals.GuestThrow): vals.G
     )
     def snapped = list of diag.BabbleFrame ()
     var i = rt.callStack.size() - 1
-    while i >= 0 then (
+    while i >= 0 do (
         def f = rt.callStack.get(i)
         if i == rt.callStack.size() - 1 and sp != null and sp.line > 0 then (
             snapped.add(diag.BabbleFrame(f.moduleName, f.symbolName, sp.line, f.inlined))
@@ -272,7 +276,7 @@ export def evalFileAst = fn io (
     try (
         scopes.hoistExprs(fileAst.exprs, env, allowExport, sourcePath)
         var last: shared Val = vals.NULL_VAL
-        for e in fileAst.exprs then (
+        for e in fileAst.exprs do (
             last = evalExpr(ev.id, e, env, null)
             if rt.state.sig != vals.FlowSignal.NONE then (
                 def sig = rt.state.sig
@@ -287,11 +291,11 @@ export def evalFileAst = fn io (
                     case vals.FlowSignal.CONTINUE then (
                         vals.runtimeErrorAt("continue outside loop", e.span, sourcePath)
                     )
-                    case vals.FlowSignal.NONE | vals.FlowSignal.TAIL then (null)
+                    case vals.FlowSignal.NONE or vals.FlowSignal.TAIL then (null)
             )
         )
         last
-    ) catch gt: vals.GuestThrow then (
+    ) catch gt: vals.GuestThrow (
         throw stampThrow(rt, gt)
     ) finally (
         popCallFrame(rt)
@@ -315,7 +319,7 @@ export def evalSource = fn io (
     evalFileAst(ev, pr.file!, env, allowExport, sourcePath)
 )
 
-;; --- Module loading (relative & std/..., cycle-safe) ---
+# --- Module loading (relative & std/..., cycle-safe) ---
 
 def loadModuleImpl = fn io (rtId: int, spec: string): shared Val -> (
     def rt = getRt(rtId)
@@ -350,7 +354,7 @@ def loadModuleImpl = fn io (rtId: int, spec: string): shared Val -> (
     try (
         def fileAst = pr.file!
         scopes.hoistExprs(fileAst.exprs, modEnv, true, resolved)
-        for e in fileAst.exprs then (
+        for e in fileAst.exprs do (
             evalExpr(rtId, e, modEnv, null)
             if e is ast.DefExpr and e.visibility == ast.Visibility.EXPORT then (
                 def slot = modEnv.findSlot(e.name)
@@ -362,10 +366,10 @@ def loadModuleImpl = fn io (rtId: int, spec: string): shared Val -> (
                 rt.state.resetSignal()
             )
         )
-        for me in modEnv.collectExports().entrySet() then (
+        for me in modEnv.collectExports().entrySet() do (
             modExports.put(me.getKey(), me.getValue())
         )
-        for me in modEnv.collectAllSet().entrySet() then (
+        for me in modEnv.collectAllSet().entrySet() do (
             modAll.put(me.getKey(), me.getValue())
         )
         if resolved == "std/sys" then (
@@ -378,7 +382,7 @@ def loadModuleImpl = fn io (rtId: int, spec: string): shared Val -> (
                 modExports.put("stderr", vals.SinkVal("stderr", rt.stderrSink))
             )
         )
-    ) catch gt: vals.GuestThrow then (
+    ) catch gt: vals.GuestThrow (
         throw stampThrow(rt, gt)
     ) finally (
         popCallFrame(rt)
@@ -391,7 +395,7 @@ def loadModuleImpl = fn io (rtId: int, spec: string): shared Val -> (
     modVal
 )
 
-;; --- Expression evaluator ---
+# --- Expression evaluator ---
 
 def evalBlock = fn io (rtId: int, block: shared ast.BlockExpr, env: Env): shared Val -> (
     def n = block.exprs.size()
@@ -407,7 +411,7 @@ def evalBlock = fn io (rtId: int, block: shared ast.BlockExpr, env: Env): shared
     try (
         scopes.hoistExprs(block.exprs, blockEnv, false, rt.currentPath)
         var last: shared Val = vals.NULL_VAL
-        for e in block.exprs then (
+        for e in block.exprs do (
             last = evalExpr(rtId, e, blockEnv, null)
             if rt.state.sig != vals.FlowSignal.NONE then (
                 return last
@@ -425,7 +429,7 @@ def evalDefExpr = fn io (rtId: int, d: shared ast.DefExpr, env: Env): shared Val
     var v: shared Val = vals.NULL_VAL
     if d.value != null then (
         def valExpr = d.value!
-        ;; Handle typed bare `array(size)` / `array(from: ...)` where typeAnn resolves to `array of T`
+        # Handle typed bare `array(size)` / `array(from: ...)` where typeAnn resolves to `array of T`
         var handledTypedArray = false
         if d.typeAnn != null and valExpr is ast.CallExpr then (
             def ce = valExpr
@@ -435,7 +439,7 @@ def evalDefExpr = fn io (rtId: int, d: shared ast.DefExpr, env: Env): shared Val
                 if ctor != null then (
                     def aVals = list of Val ()
                     def aNames = list of string? ()
-                    for ca in ce.args then (
+                    for ca in ce.args do (
                         def av = evalExpr(rtId, ca.value, env, null)
                         if rt.state.sig != vals.FlowSignal.NONE then (return av)
                         aVals.add(av)
@@ -466,7 +470,7 @@ def evalDefExpr = fn io (rtId: int, d: shared ast.DefExpr, env: Env): shared Val
     v
 )
 
-;; A value assigned to a `var` widens to the variable's declared type, as at its declaration.
+# A value assigned to a `var` widens to the variable's declared type, as at its declaration.
 def widenToVar = fn io (env: Env, name: string, v: shared Val): shared Val -> (
     def slot = env.findSlot(name)
     if slot == null then (return v)
@@ -556,7 +560,7 @@ def evalExpr = fn io (rtId: int, e: shared ast.Expr, env: Env, nameHint: string?
 
     if e is ast.WhileExpr then (
         var result: shared Val = vals.NULL_VAL
-        while true then (
+        while true do (
             def cond = evalExpr(rtId, e.test, env, null)
             if rt.state.sig != vals.FlowSignal.NONE then (return cond)
             if not ops.isTruthy(cond) then (break)
@@ -574,7 +578,7 @@ def evalExpr = fn io (rtId: int, e: shared ast.Expr, env: Env, nameHint: string?
                     rt.state.resetSignal()
                     continue
                 )
-                case vals.FlowSignal.RETURN | vals.FlowSignal.TAIL then (
+                case vals.FlowSignal.RETURN or vals.FlowSignal.TAIL then (
                     return bodyVal
                 )
         )
@@ -590,7 +594,7 @@ def evalExpr = fn io (rtId: int, e: shared ast.Expr, env: Env, nameHint: string?
         if rt.state.sig != vals.FlowSignal.NONE then (return iterTarget)
         def it = rs.makeIterator(iterTarget, hook)
         var result: shared Val = vals.NULL_VAL
-        while it.hasNext() then (
+        while it.hasNext() do (
             def item = it.next()
             def iterEnv = env.child()
             iterEnv.defineLocal(e.varName, item, true, false)
@@ -613,7 +617,7 @@ def evalExpr = fn io (rtId: int, e: shared ast.Expr, env: Env, nameHint: string?
                     rt.state.resetSignal()
                     continue
                 )
-                case vals.FlowSignal.RETURN | vals.FlowSignal.TAIL then (
+                case vals.FlowSignal.RETURN or vals.FlowSignal.TAIL then (
                     return bodyVal
                 )
         )
@@ -673,11 +677,11 @@ def evalExpr = fn io (rtId: int, e: shared ast.Expr, env: Env, nameHint: string?
 
     if e is ast.OverloadExpr then (
         def alts = list of Val ()
-        for altExpr in e.alts then (
+        for altExpr in e.alts do (
             def av = evalExpr(rtId, altExpr, env, nameHint)
             if rt.state.sig != vals.FlowSignal.NONE then (return av)
             if av is vals.OverloadVal then (
-                for inner in av.alts then (alts.add(inner))
+                for inner in av.alts do (alts.add(inner))
             ) else (
                 alts.add(av)
             )
@@ -697,7 +701,7 @@ def evalExpr = fn io (rtId: int, e: shared ast.Expr, env: Env, nameHint: string?
         pushCallFrame(rt, objMod, objSym, e.span.line)
         try (
             return classEval.evalObjectExpr(e, env, nameHint, hook, rt.currentPath)
-        ) catch gt: vals.GuestThrow then (
+        ) catch gt: vals.GuestThrow (
             throw stampThrow(rt, gt)
         ) finally (
             popCallFrame(rt)
@@ -770,18 +774,18 @@ def evalExpr = fn io (rtId: int, e: shared ast.Expr, env: Env, nameHint: string?
 
     if e is ast.BoolOpExpr then (
         def op = e.op
-        ;; Flatten left-nested chains of the same boolean operator iteratively to avoid deep stack frames
+        # Flatten left-nested chains of the same boolean operator iteratively to avoid deep stack frames
         def firstLeft = e.left
         if firstLeft is ast.BoolOpExpr and firstLeft.op == op then (
             def chain = list of ast.Expr ()
             var cur: shared ast.Expr = e
-            while cur is ast.BoolOpExpr and cur.op == op then (
+            while cur is ast.BoolOpExpr and cur.op == op do (
                 chain.add(cur.right)
                 cur = cur.left
             )
             chain.add(cur)
             var idx = chain.size() - 1
-            while idx >= 0 then (
+            while idx >= 0 do (
                 def item = evalExpr(rtId, chain.get(idx), env, null)
                 if rt.state.sig != vals.FlowSignal.NONE then (return item)
                 def tr = ops.isTruthy(item)
@@ -853,13 +857,13 @@ def evalExpr = fn io (rtId: int, e: shared ast.Expr, env: Env, nameHint: string?
     vals.runtimeErrorAt("Unsupported expression node", e.span, rt.currentPath)
 )
 
-;; --- Parallel fork-join (deterministic sequential lowering in babblebabble) ---
+# --- Parallel fork-join (deterministic sequential lowering in babblebabble) ---
 
 def evalParallelExpr = fn io (rtId: int, p: shared ast.ParallelExpr, env: Env): shared Val -> (
     def rt = getRt(rtId)
     def names: mut list of string? = list()
     def values: mut list of Val = list()
-    for stmt in p.parallelBlock.exprs then (
+    for stmt in p.parallelBlock.exprs do (
         def brEnv = env.child()
         try (
             if stmt is ast.DefExpr then (
@@ -884,7 +888,7 @@ def evalParallelExpr = fn io (rtId: int, p: shared ast.ParallelExpr, env: Env): 
     )
     def joinEnv = env.child()
     var i = 0
-    while i < names.size() then (
+    while i < names.size() do (
         def nm = names.get(i)
         if nm != null then (
             joinEnv.defineLocal(nm, values.get(i), true, false)
@@ -898,7 +902,7 @@ def evalParallelExpr = fn io (rtId: int, p: shared ast.ParallelExpr, env: Env): 
     )
 )
 
-;; --- Try / Catch / Finally with BIP028 suppressed exceptions ---
+# --- Try / Catch / Finally with BIP028 suppressed exceptions ---
 
 def evalTryExpr = fn io (rtId: int, t: shared ast.TryExpr, env: Env): shared Val -> (
     def rt = getRt(rtId)
@@ -906,9 +910,9 @@ def evalTryExpr = fn io (rtId: int, t: shared ast.TryExpr, env: Env): shared Val
     var pendingThrow: vals.GuestThrow? = null
     try (
         result = evalBlock(rtId, t.tryBlock, env)
-    ) catch gt: vals.GuestThrow then (
+    ) catch gt: vals.GuestThrow (
         var caught = false
-        for cc in t.catches then (
+        for cc in t.catches do (
             def matches = if cc.catchType == null then (
                 true
             ) else (
@@ -922,7 +926,7 @@ def evalTryExpr = fn io (rtId: int, t: shared ast.TryExpr, env: Env): shared Val
                 )
                 try (
                     result = evalBlock(rtId, cc.body, catchEnv)
-                ) catch gt2: vals.GuestThrow then (
+                ) catch gt2: vals.GuestThrow (
                     pendingThrow = gt2
                 ) finally (
                     envMod.releaseIfUncaptured(catchEnv)
@@ -940,12 +944,12 @@ def evalTryExpr = fn io (rtId: int, t: shared ast.TryExpr, env: Env): shared Val
         rt.state.resetSignal()
         try (
             evalBlock(rtId, t.finallyBlock!, env)
-        ) catch fgt: vals.GuestThrow then (
+        ) catch fgt: vals.GuestThrow (
             if pendingThrow != null then (
                 def th = pendingThrow.thrown
                 if th is vals.ExceptionVal then (
                     def newSup = list of Val ()
-                    for s in th.suppressed then (newSup.add(s))
+                    for s in th.suppressed do (newSup.add(s))
                     newSup.add(fgt.thrown)
                     pendingThrow = vals.GuestThrow(
                         vals.ExceptionVal(th.message, th.cause, freeze(move(newSup))),
@@ -970,7 +974,7 @@ def evalTryExpr = fn io (rtId: int, t: shared ast.TryExpr, env: Env): shared Val
     result
 )
 
-;; --- Assignments (=, +=, -=, *=, /=, //=, &=, |=, ^=, <<=, >>=, >>>=) ---
+# --- Assignments (=, +=, -=, *=, /=, //=, &=, |=, ^=, <<=, >>=, >>>=) ---
 
 def compoundBaseOp = fn (op: string): string? -> (
     match op
@@ -979,6 +983,7 @@ def compoundBaseOp = fn (op: string): string? -> (
         case "*=" then ("*")
         case "/=" then ("/")
         case "//=" then ("//")
+        case "%=" then ("%")
         case "&=" then ("&")
         case "|=" then ("|")
         case "^=" then ("^")
@@ -1042,7 +1047,7 @@ def evalAssignExpr = fn io (rtId: int, a: shared ast.AssignExpr, env: Env): shar
     vals.runtimeErrorAt("Invalid assignment target", a.span, rt.currentPath)
 )
 
-;; --- Member selection ---
+# --- Member selection ---
 
 def selectMember = fn io (target: shared Val, name: string, callerClass: vals.ClassVal?): shared Val -> (
     if target is SuperVal then (
@@ -1095,7 +1100,7 @@ def selectMember = fn io (target: shared Val, name: string, callerClass: vals.Cl
     BuiltinMethodVal(target, name)
 )
 
-;; --- Calls, spreads, BIP024 self-tail-call trampoline, and method invocation ---
+# --- Calls, spreads, BIP024 self-tail-call trampoline, and method invocation ---
 
 def evalCallExpr = fn io (rtId: int, call: shared ast.CallExpr, env: Env): shared Val -> (
     def rt = getRt(rtId)
@@ -1117,7 +1122,7 @@ def evalCallExpr = fn io (rtId: int, call: shared ast.CallExpr, env: Env): share
     def rawNames = list of string? ()
     def rawSpreads = list of bool ()
     var anySpread = false
-    for ca in call.args then (
+    for ca in call.args do (
         def v = evalExpr(rtId, ca.value, env, null)
         if rt.state.sig != vals.FlowSignal.NONE then (return v)
         rawVals.add(v)
@@ -1138,7 +1143,7 @@ def evalCallExpr = fn io (rtId: int, call: shared ast.CallExpr, env: Env): share
         ) else (
             null
         )
-        var adapted: shared (list of Val)? = null
+        var adapted: shared list? of Val = null
         if targetFn != null then (
             adapted = objs.tryAdaptSpreads(
                 targetFn.expr.params,
@@ -1150,11 +1155,11 @@ def evalCallExpr = fn io (rtId: int, call: shared ast.CallExpr, env: Env): share
                 hook
             )
         ) else if callee is vals.OverloadVal then (
-            ;; Try each overload alternative for 1-to-1 spread adaptation
+            # Try each overload alternative for 1-to-1 spread adaptation
             var bestAlt: vals.FnVal? = null
-            var bestAdapted: shared (list of Val)? = null
+            var bestAdapted: shared list? of Val = null
             var bestScore = -1
-            for alt in callee.alts then (
+            for alt in callee.alts do (
                 if alt is vals.FnVal then (
                     def cand = objs.tryAdaptSpreads(
                         alt.expr.params,
@@ -1187,10 +1192,10 @@ def evalCallExpr = fn io (rtId: int, call: shared ast.CallExpr, env: Env): share
             def expVals = list of Val ()
             def expNames = list of string? ()
             var si = 0
-            while si < frozenRawVals.size() then (
+            while si < frozenRawVals.size() do (
                 if rawSpreads.get(si) then (
                     def it = rs.makeIterator(frozenRawVals.get(si), hook)
-                    while it.hasNext() then (
+                    while it.hasNext() do (
                         expVals.add(it.next())
                         expNames.add(null)
                     )
@@ -1205,7 +1210,7 @@ def evalCallExpr = fn io (rtId: int, call: shared ast.CallExpr, env: Env): share
         )
     )
 
-    ;; BIP024 self-tail-call trampoline check (direct, recurse, and this.method)
+    # BIP024 self-tail-call trampoline check (direct, recurse, and this.method)
     if rt.currentTailSpans != null and not rt.currentTailSpans!.isEmpty() and rt.currentTailFn != null then (
         if rt.currentTailSpans!.contains(call.span.start) then (
             def isSelf = if same(callee, rt.currentTailFn!) then (
@@ -1297,7 +1302,7 @@ def invokeVal = fn io (rtId: int, callee: shared Val, args: shared list of Val, 
         pushCallFrame(rt, ctorMod, callee.name + ".init", ctorLine)
         try (
             return classEval.constructInstance(callee, args, names, hook)
-        ) catch gt: vals.GuestThrow then (
+        ) catch gt: vals.GuestThrow (
             throw stampThrow(rt, gt)
         ) finally (
             popCallFrame(rt)
@@ -1360,7 +1365,7 @@ def invokeBuiltinMethod = fn io (rtId: int, recv: shared Val, name: string, args
             def len = if args.size() >= 3 then (ops.asInt(args.get(2))) else (items.size() - off)
             def bytes = array of byte (len)
             var i = 0
-            while i < len then (
+            while i < len do (
                 bytes.set(i, byte(ops.asInt(items.get(off + i))))
                 i += 1
             )
@@ -1449,7 +1454,7 @@ def invokeFn = fn io (
     pushCallFrame(rt, frameMod, frameSym, fnVal.expr.span.line)
 
     try (
-        while true then (
+        while true do (
             def callEnv = objs.createCallEnv(
                 fnVal.expr.params,
                 fnVal.expr.kwOnlyStart,
@@ -1494,7 +1499,7 @@ def invokeFn = fn io (
                     vals.runtimeError("continue outside loop")
                 )
         )
-    ) catch gt: vals.GuestThrow then (
+    ) catch gt: vals.GuestThrow (
         throw stampThrow(rt, gt)
     ) finally (
         popCallFrame(rt)

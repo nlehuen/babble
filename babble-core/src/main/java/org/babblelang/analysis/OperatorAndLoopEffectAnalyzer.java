@@ -329,7 +329,7 @@ final class OperatorAndLoopEffectAnalyzer {
             if (rhsType instanceof Type.Array) {
                 w.recordTargetRead(rhsEval.ref(), rhsType);
             }
-        } else if (("//".equals(op) || "mod".equals(op) || "%".equals(op))
+        } else if (("//".equals(op) || "%".equals(op))
                 && !(resType instanceof Type.Instance)
                 && !EffectEscapeRules.isNonZeroIntegerConstant(rhsExpr)) {
             w.accum.nothrow = false;
@@ -431,7 +431,7 @@ final class OperatorAndLoopEffectAnalyzer {
                     w.flow.recordActiveTryUnwinds();
                 }
             }
-            case "==", "!=", "<>" -> {
+            case "==", "!=" -> {
                 EffectSet prof = ec.javaResolver.equalityProfile(lt, rt);
                 w.applyEffects(prof);
                 if (!prof.isNothrow()) {
@@ -453,7 +453,7 @@ final class OperatorAndLoopEffectAnalyzer {
                 }
                 w.flow.recordActiveTryUnwinds();
             }
-            case "mod", "//" -> {
+            case "%", "//" -> {
                 if (!(lt instanceof Type.Instance)
                         && !EffectEscapeRules.isNonZeroIntegerConstant(bin.right())) {
                     w.accum.nothrow = false;

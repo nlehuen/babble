@@ -48,14 +48,14 @@ public final class HirLoweringRules {
                         || rhsKind == PrimitiveKind.INT;
         if (targetKind == PrimitiveKind.INT) {
             return switch (op) {
-                case "+", "-", "*", "//", "&", "|", "^" -> isSmallIntegralRhs;
+                case "+", "-", "*", "//", "%", "&", "|", "^" -> isSmallIntegralRhs;
                 case "<<", ">>", ">>>" -> isIntegralRhs;
                 default -> false;
             };
         }
         if (targetKind == PrimitiveKind.LONG) {
             return switch (op) {
-                case "+", "-", "*", "//", "&", "|", "^", "<<", ">>", ">>>" -> isIntegralRhs;
+                case "+", "-", "*", "//", "%", "&", "|", "^", "<<", ">>", ">>>" -> isIntegralRhs;
                 default -> false;
             };
         }

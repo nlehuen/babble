@@ -949,7 +949,7 @@ public class IntBoundsTestCase {
                         + "    def d = lib.clampPos(x)\n"
                         + "    if d <= 0 then (return -999)\n"
                         + "    var s = 0\n"
-                        + "    for i in 0..<n then (\n"
+                        + "    for i in 0..<n do (\n"
                         + "        s += i // d\n"
                         + "    )\n"
                         + "    s\n"

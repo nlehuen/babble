@@ -337,8 +337,8 @@ public class BabbleCompilerTestCase {
     public void testTrickyShapesVerify() throws Exception {
         String[] scripts = {
             "def g = fn (a: int, b: int) -> ( a + b ); def f = fn (): int -> ( g(1, return 2) ); f()",
-            "def f = fn (var n: int): int -> ( var r = 0; while n > 0 then ( if n == 3 then ( return n ); r = r + n; n = n - 1 ); r ); f(5)",
-            "var i = 0; while i < 3 then ( i = i + 1 ); null",
+            "def f = fn (var n: int): int -> ( var r = 0; while n > 0 do ( if n == 3 then ( return n ); r = r + n; n = n - 1 ); r ); f(5)",
+            "var i = 0; while i < 3 do ( i = i + 1 ); null",
             "var a = 1; a == 0 and ( a = 2; true ); a == 1 or ( a = 3; true ); not (a == 1)",
             "def f = fn (a: int, b = a + 1, c: fn (): int = fn () -> ( b )) -> ( a + c() ); f(1) + f(1, c: fn () -> ( 10 ))",
             "def C = class (def v: int) ( def m = fn () -> ( this.v ) ); C(4).m()",
@@ -457,7 +457,7 @@ public class BabbleCompilerTestCase {
         // More function literals than a site caches, each called many times from the same site.
         StringBuilder source =
                 new StringBuilder(
-                        "def Box = class (def f: fn (x: int): int) ()\ndef fs: mut java.util.List of Box = java.util.ArrayList()\n");
+                        "def Box = class (def f: fn (x: int): int)\ndef fs: mut java.util.List of Box = java.util.ArrayList()\n");
         for (int i = 0; i < 10; i++) {
             source.append("fs.add(Box(fn (x: int, y: int = ")
                     .append(i)
@@ -465,7 +465,7 @@ public class BabbleCompilerTestCase {
         }
         source.append(
                 "var total = 0; var i = 0; var k = 0\n"
-                        + "while i < 1000 then ( total = total + (fs.get(k) as Box).f(i); i = i + 1; k = if k == 9 then ( 0 ) else ( k + 1 ) ); total");
+                        + "while i < 1000 do ( total = total + (fs.get(k) as Box).f(i); i = i + 1; k = if k == 9 then ( 0 ) else ( k + 1 ) ); total");
         long expected = 0;
         for (int i = 0; i < 1000; i++) {
             expected += (long) i * (i % 10);
@@ -733,7 +733,7 @@ public class BabbleCompilerTestCase {
     public void testSafeNavigationCompilesCleanly() throws Exception {
         CompiledBabbleScript safe =
                 compile(
-                        "def B = class (def v: int) ()\n"
+                        "def B = class (def v: int)\n"
                                 + "def A = class (def next: A? = null, def x: int = 7) (\n"
                                 + "  def f = fn (): B -> ( B(this.x) )\n"
                                 + "  def getInt = fn (): int -> ( this.x )\n"
@@ -902,7 +902,7 @@ public class BabbleCompilerTestCase {
                                 + "  def b: int = 5\n"
                                 + ")\n"
                                 + "def fib = fn (n: int): int -> ( if n < 2 then ( n ) else ( recurse(n - 1) + recurse(n - 2) ) )\n"
-                                + "def loop = fn (n: int): int -> ( var i = 0; var s = 0; while i < n then ( s += i; i += 1 ); s )\n"
+                                + "def loop = fn (n: int): int -> ( var i = 0; var s = 0; while i < n do ( s += i; i += 1 ); s )\n"
                                 + "def counter = fn () -> ( var c = 0; fn io (): int -> ( c = c + 1 ) )\n"
                                 + "def widenJoin = fn (c: bool): double -> ( if c then ( 1 ) else ( 2.5 ) )\n"
                                 + "def foldCheck = fn (n: int): int -> (\n"
@@ -1150,7 +1150,7 @@ public class BabbleCompilerTestCase {
     public void testBip021P4PrimitiveRestArrayEmission() throws Exception {
         CompiledBabbleScript script =
                 compile(
-                        "def sumInts = fn (xs: int...): int -> ( var s = 0; for x in xs then ( s += x ); s )\n"
+                        "def sumInts = fn (xs: int...): int -> ( var s = 0; for x in xs do ( s += x ); s )\n"
                                 + "def run = fn (a: int, b: int): int -> ( sumInts(a, b, 3) )\n"
                                 + "run(10, 20)");
         assertVerifies(script);
@@ -1406,14 +1406,14 @@ public class BabbleCompilerTestCase {
     public void testBip028ExceptionTableAndDirectPropagation() throws Exception {
         CompiledBabbleScript script =
                 compile(
-                        "def ParseErr = record (line: int) ()\n"
+                        "def ParseErr = record (line: int)\n"
                                 + "def parseJava = fn io (s: string): int -> (\n"
                                 + "  try ( java.lang.Integer.parseInt(s) )\n"
-                                + "  catch: java.lang.NumberFormatException then ( -1 )\n"
+                                + "  catch: java.lang.NumberFormatException ( -1 )\n"
                                 + ")\n"
                                 + "def parseBabble = fn (x: int): int -> (\n"
                                 + "  try ( if x < 0 then ( throw ParseErr(x) ) else ( x ) )\n"
-                                + "  catch e: ParseErr then ( -e.line )\n"
+                                + "  catch e: ParseErr ( -e.line )\n"
                                 + ")\n"
                                 + "def plainJava = fn io (s: string): int -> ( java.lang.Integer.parseInt(s) )\n"
                                 + "assert(parseJava(\"bad\") == -1 and parseJava(\"7\") == 7)\n"
@@ -1858,8 +1858,8 @@ public class BabbleCompilerTestCase {
                                     def val = fn (): int -> ( this.x + 1 )
                                 )
                                 export def compute = fn (n: int): int -> (
-                                    def a = ( def Dup = record (v: int) (); Dup(n).v )
-                                    def b = ( def Dup = record (v: int) (); Dup(n + 1).v )
+                                    def a = ( def Dup = record (v: int); Dup(n).v )
+                                    def b = ( def Dup = record (v: int); Dup(n + 1).v )
                                     Vec3Ba(a + b).val()
                                 )
                                 """);

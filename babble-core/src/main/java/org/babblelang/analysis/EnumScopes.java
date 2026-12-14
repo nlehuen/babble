@@ -251,14 +251,12 @@ final class EnumScopes {
     }
 
     private static void checkNotMutMethod(BabbleParser.FunctionLiteralContext fl, String name) {
-        if (fl.effectPrefix() != null) {
-            for (BabbleParser.EffectWordContext word : fl.effectPrefix().effectWord()) {
-                if (word.effectModifier() != null && word.effectModifier().MUT() != null) {
-                    throw BlockScopes.error(
-                            "Enum method cannot be mut: " + name,
-                            word.effectModifier().MUT().getSymbol());
-                }
-            }
+        if (fl.effectPrefix() != null
+                && fl.effectPrefix().receiverCap() != null
+                && fl.effectPrefix().receiverCap().MUT() != null) {
+            throw BlockScopes.error(
+                    "Enum method cannot be mut: " + name,
+                    fl.effectPrefix().receiverCap().MUT().getSymbol());
         }
     }
 

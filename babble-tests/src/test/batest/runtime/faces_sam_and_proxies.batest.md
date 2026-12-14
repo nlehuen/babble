@@ -3,18 +3,18 @@
 References: `BIP001` (JVM interfaces & SAM metafactory), `BIP008` (strict typing & overloads), `Faces`, `OverloadSet`, `JavaTypes`.
 
 ```babble
-;; babble preamble
+# babble preamble
 def tests = import("org.babblelang.tests"); def Demo = tests.JavaClassDemo
 def dyn = fn (v: any): any -> ( v )
-axiom java.lang.reflect.InvocationHandler.invoke: fn io (p: any?, m: java.lang.reflect.Method?, a: (array of any?)?): any?
+axiom java.lang.reflect.InvocationHandler.invoke: fn io (p: any?, m: java.lang.reflect.Method?, a: array? of any?): any?
 def findM = fn io (c: mut shared java.lang.Class of any?, n: string): shared java.lang.reflect.Method -> (
-    for m in c.getMethods() then ( if m != null and m.getName() == n then ( return m ) )
+    for m in c.getMethods() do ( if m != null and m.getName() == n then ( return m ) )
     c.getMethods().get(0)!
 )
 def makeP17 = fn io () -> ( Demo.Arity17Sam(fn (a, b, c, d, e, f, g, h, i, j, k, l, m, n, o, p, q) -> ( a + b )) )
 def args17 = fn io (a: shared any?, b: shared any?, c: shared any?, d: shared any?) -> (
     def l = list of any?(a, b, c, d)
-    var i = 0; while i < 13 then ( l.add(0); i += 1 ); l.toArray()
+    var i = 0; while i < 13 do ( l.add(0); i += 1 ); l.toArray()
 )
 ```
 
@@ -61,7 +61,7 @@ assert(tcr.getTreeCellRendererComponent(jt, "v", true, false, true, 0, false) ==
 ## Varargs SAM adapter packs rest arguments and passes raw array
 
 ```babble
-def s1 = Demo.VarArgsSink(fn (xs: int...): int -> ( var t = 0; for x in xs then ( t += x ); t ))
+def s1 = Demo.VarArgsSink(fn (xs: int...): int -> ( var t = 0; for x in xs do ( t += x ); t ))
 def s2 = Demo.VarArgsSink(fn (xs: array of int): int -> ( xs.size() ))
 assert(Demo.invokeVarArgsSink(s1, 1, 2, 3) == 6 and Demo.invokeVarArgsSink(s2, 4, 5) == 2)
 ```
@@ -78,7 +78,7 @@ assert(Demo.invokeVarArgsSink(s3, 7, 8) == 12)
 
 ```babble
 def PlainSink = class () implements tests.JavaClassDemo.VarArgsSink (
-    def sum = fn (xs: int...): int -> ( var t = 0; for x in xs then ( t += x ); t )
+    def sum = fn (xs: int...): int -> ( var t = 0; for x in xs do ( t += x ); t )
 )
 def ArrSink = class () implements tests.JavaClassDemo.VarArgsSink (
     def sum = fn (xs: array of int): int -> ( xs.size() )
@@ -93,7 +93,7 @@ assert(Demo.invokeVarArgsSink(ArrSink(), 7, 8, 9) == 3)
 def OvSink = class () implements tests.JavaClassDemo.VarArgsSink (
     def sum = overload (
         fn (s: string): int -> ( s.length() ),
-        fn (xs: int...): int -> ( var t = 0; for x in xs then ( t += x ); t )
+        fn (xs: int...): int -> ( var t = 0; for x in xs do ( t += x ); t )
     )
 )
 assert(Demo.invokeVarArgsSink(OvSink(), 1, 2, 3) == 6)
@@ -230,7 +230,7 @@ Type error: expected double, got null
 ## Proxy checkParameter rejects non-conforming Babble class for File
 
 ```babble
-def Foo = class () ()
+def Foo = class ()
 def p17 = makeP17()
 def h = java.lang.reflect.Proxy.getInvocationHandler(p17)
 h.invoke(p17, findM(p17.getClass(), "apply"), args17(1, 1.0, Foo(), "s"))
@@ -267,7 +267,7 @@ No applicable overload for (null, bool): candidates are fn (n: int): string, fn 
 ## OverloadSet dynamic call packs unpacked single rest argument through BiFunction
 
 ```babble
-def ov = overload ( fn (n: int): string -> ( "i:" + n ), fn (s: string, xs: int...): string -> ( var t = 0; for x in xs then ( t += x ); s + ":" + t ) )
+def ov = overload ( fn (n: int): string -> ( "i:" + n ), fn (s: string, xs: int...): string -> ( var t = 0; for x in xs do ( t += x ); s + ":" + t ) )
 def bf = java.util.function.BiFunction of (string, int, string)(ov)
 assert(bf.apply("k", 7) == "k:7")
 ```
@@ -289,7 +289,7 @@ assert(C().run() == "i:3")
 
 ```babble
 def S = interface (
-    def f = overload ( fn (n: int): int -> ( n ), fn (s: string, xs: int...): int -> ( var t = 0; for x in xs then ( t += x ); t ) )
+    def f = overload ( fn (n: int): int -> ( n ), fn (s: string, xs: int...): int -> ( var t = 0; for x in xs do ( t += x ); t ) )
 )
 def C = class () implements S (
     def f = overload ( fn (n: int): int -> ( super.f(n) ), fn (s: string, xs: int...): int -> ( super.f(s, ...xs) ) )

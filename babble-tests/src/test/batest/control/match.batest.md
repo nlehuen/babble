@@ -3,7 +3,7 @@
 References: `BIP038` (pattern matching core: values, constants, jump-table runs, type tests, OR-patterns, relational, `BIP031` ranges, `in` membership, `if` guards, `else` / `else def`, narrowing, tail calls, closures, and static/runtime diagnostics).
 
 ```babble
-;; babble preamble
+# babble preamble
 def Animal = interface (
     def sound: fn (): string
 )
@@ -50,11 +50,11 @@ assert(classify(99) == "other")
 ```babble
 def http = fn (code: int): string -> (
     match code
-    case 200 | 201 | 204 then ("ok")
-    case 301 | 302 then ("redir")
+    case 200 or 201 or 204 then ("ok")
+    case 301 or 302 then ("redir")
     case 404 then ("miss")
-    case 500 | 502 | 503 then ("err")
-    else def c then ("c:" + c)
+    case 500 or 502 or 503 then ("err")
+    else def c ("c:" + c)
 )
 assert(http(201) == "ok" and http(302) == "redir")
 assert(http(404) == "miss" and http(503) == "err" and http(418) == "c:418")
@@ -65,9 +65,9 @@ assert(http(404) == "miss" and http(503) == "err" and http(418) == "c:418")
 ```babble
 def kind = fn (c: char): string -> (
     match c
-    case 'a' | 'e' | 'i' | 'o' | 'u' then ("vowel")
+    case 'a' or 'e' or 'i' or 'o' or 'u' then ("vowel")
     case '0'..'9' then ("digit")
-    case ' ' | '\t' | '\n' then ("space")
+    case ' ' or '\t' or '\n' then ("space")
     else ("other")
 )
 assert(kind('e') == "vowel")
@@ -81,7 +81,7 @@ assert(kind('z') == "other")
 ```babble
 def role = fn (s: string): int -> (
     match s
-    case "admin" | "root" then (100)
+    case "admin" or "root" then (100)
     case "mod" then (50)
     case "user" then (10)
     case "guest" then (1)
@@ -116,7 +116,7 @@ assert(collide("EE") == "none")
 
 ```babble
 def bStr = fn (b: bool): string -> (match b case true then ("T") case false then ("F"))
-def nStr = fn (x: int?): string -> (match x case null then ("nil") case 0 then ("zero") else def n then ("n=" + n))
+def nStr = fn (x: int?): string -> (match x case null then ("nil") case 0 then ("zero") else def n ("n=" + n))
 assert(bStr(true) == "T" and bStr(false) == "F")
 assert(nStr(null) == "nil" and nStr(0) == "zero" and nStr(7) == "n=7")
 ```
@@ -316,7 +316,7 @@ assert(g(1, null, 5) == "none")
 ## Relational and range operands call a function with widened arguments
 
 ```babble
-;; skip babblebabble: expects front-end warnings
+# skip babblebabble: expects front-end warnings
 def twice = fn (x: long): long -> ( x * 2 )
 def h = fn (v: long, n: int): string -> (
     match v
@@ -368,7 +368,7 @@ assert(toNum(9) == 0.0)
 def makeAdder = fn (v: int | string): fn (): string -> (
     match v
     case def n: int then (fn (): string -> ("n=" + (n + 1)))
-    else def s then (fn (): string -> ("s=" + s))
+    else def s (fn (): string -> ("s=" + s))
 )
 assert(makeAdder(5)() == "n=6")
 assert(makeAdder("hi")() == "s=hi")
@@ -390,7 +390,7 @@ assert(sumDown(50000, 0) == 1250025000)
 ```babble
 def findFirst = fn (xs: list of int): int -> (
     var res = -1
-    for x in xs then (
+    for x in xs do (
         match x
         case < 0 then (return -99)
         case 0 then (continue)
@@ -409,7 +409,7 @@ assert(findFirst(list(0, -1, 15)) == -99)
 ## Error: top-level wildcard rejected in favor of else
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def x = 1
 match x
 case 1 then ("one")
@@ -424,7 +424,7 @@ case _ then ("other")
 ## Error: unguarded top-level binding rejected in favor of else def
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def x = 1
 match x
 case 1 then ("one")
@@ -433,16 +433,16 @@ case def y then ("other")
 
 ```error
 # error regex
-.*Unconditional binding in case: use else def y then.*
+.*Unconditional binding in case: use else def y \(\.\.\.\).*
 ```
 
 ## Error: binding inside OR pattern rejected
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def x: int | string = 1
 match x
-case def a: int | def b: string then ("bad")
+case def a: int or def b: string then ("bad")
 else ("ok")
 ```
 
@@ -454,7 +454,7 @@ else ("ok")
 ## Error: assigning to pattern variable rejected
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def x = 5
 match x
 case def n: int if n > 0 then (
@@ -472,7 +472,7 @@ else (0)
 ## Error: ambiguous range pattern on any scrutinee
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def x: any = 5
 match x
 case 1..10 then ("hit")

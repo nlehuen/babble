@@ -630,10 +630,14 @@ public final class ScopeAnalysis {
      */
     public static BabbleParser.SimpleTypeContext simpleType(BabbleParser.TypeContext type) {
         while (type != null) {
-            if (type.bareType().nullableType().size() != 1) {
+            if (type.unionType().intersectionType().size() != 1) {
                 return null;
             }
-            BabbleParser.NullableTypeContext nullable = type.bareType().nullableType(0);
+            BabbleParser.IntersectionTypeContext inter = type.unionType().intersectionType(0);
+            if (inter.nullableType().size() != 1) {
+                return null;
+            }
+            BabbleParser.NullableTypeContext nullable = inter.nullableType(0);
             if (nullable instanceof BabbleParser.NonParenTypeContext nonParen) {
                 if (nonParen.nonParenNullableType()
                         instanceof BabbleParser.NonParenSimpleContext nonParenSimple) {

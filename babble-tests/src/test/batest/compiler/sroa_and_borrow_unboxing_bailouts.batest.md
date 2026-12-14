@@ -3,16 +3,16 @@
 References: `BIP014-I4`, `BIP007-I2`, `ScalarReplacePass`, `FbipReusePass`.
 
 ```babble
-;; babble module=ext_rec.ba
-export def ExtVec = record (x: double, y: double) ()
-export def ExtHolder = record (items: list of int, count: int) ()
+# babble module=ext_rec.ba
+export def ExtVec = record (x: double, y: double)
+export def ExtHolder = record (items: list of int, count: int)
 ```
 
 ```babble
-;; babble preamble
-def Vec3 = record (x: double, y: double, z: double) ()
-def Pair = record (a: int, b: int) ()
-def Holder = record (items: list of int, count: int) ()
+# babble preamble
+def Vec3 = record (x: double, y: double, z: double)
+def Pair = record (a: int, b: int)
+def Holder = record (items: list of int, count: int)
 def mkVec = fn (x: double): Vec3 -> (
     if x < -999.0 then ( return Vec3(0.0, 0.0, 0.0) )
     Vec3(x, x + 1.0, 0.0)
@@ -26,9 +26,9 @@ def heavy = fn (a: Vec3, b: Vec3): double -> (
 ## Projection beta-reduction with numeric widening and primitive-to-any boxing
 
 ```babble
-;; skip interpreter-lean: unsupported: 'double'
-def P = record (a: int, b: double) ()
-def AnyBox = record (v: any) ()
+# skip interpreter-lean: unsupported: 'double'
+def P = record (a: int, b: double)
+def AnyBox = record (v: any)
 def run = fn (n: int, k: int): double -> (
     def w1 = P(n, k).b
     def w2 = P(n, k).a + 1.5
@@ -69,15 +69,15 @@ fn run (n:int, k:int) -> double {pure unique}
 ## Projection beta-reduction and SROA with impure, local, and anonymous record class refs
 
 ```babble
-;; skip babblebabble: uses Java classes
-;; skip interpreter-lean: unsupported: 'double'
-;; skip wasm, native: not portable: java.lang.StringBuilder
+# skip babblebabble: uses Java classes
+# skip interpreter-lean: unsupported: 'double'
+# skip wasm, native: not portable: java.lang.StringBuilder
 def run = fn io (): double -> (
     def log = java.lang.StringBuilder()
     def a = ( log.append("C"); Vec3 )(1.0, 2.0, 3.0).y
     def v = ( log.append("S"); Vec3 )(4.0, 5.0, 6.0)
-    def R = record (k: int) ()
-    def c = record (x: int, y: int) ()(10, 20).x
+    def R = record (k: int)
+    def c = (record (x: int, y: int))(10, 20).x
     assert(log.toString() == "CS")
     a + v.x + double(R(3).k + c)
 )
@@ -139,9 +139,9 @@ fn run () -> double {io}
 ## Projection beta-reduction on cross-module record via local and impure module receivers
 
 ```babble
-;; skip babblebabble: uses Java classes
-;; skip interpreter-lean: virtual modules
-;; skip wasm, native: not portable: java.lang.StringBuilder
+# skip babblebabble: uses Java classes
+# skip interpreter-lean: virtual modules
+# skip wasm, native: not portable: java.lang.StringBuilder
 def m = import("ext_rec.ba")
 def run = fn io (): double -> (
     def log = java.lang.StringBuilder()
@@ -283,9 +283,9 @@ fn run () -> int {pure unique}
 ## Unboxed borrow call rewrite inside a function alongside non-unboxed and non-qualifying calls
 
 ```babble
-;; skip babblebabble: uses Java classes
-;; skip interpreter-lean: stuck: No such name: java
-;; skip wasm, native: not portable: java.lang.StringBuilder
+# skip babblebabble: uses Java classes
+# skip interpreter-lean: stuck: No such name: java
+# skip wasm, native: not portable: java.lang.StringBuilder
 def id = fn (x: double): double -> (if x < -999.0 then (return 0.0); x)
 def run = fn io (a: Vec3, b: Vec3): double -> (
   def lg = java.lang.StringBuilder()
@@ -498,7 +498,7 @@ top-level:
 ## Unboxed body rewriting with uninitialized local, move, anonymous catch, and non-flattened param
 
 ```babble
-;; skip interpreter-lean: unsupported: 'list'
+# skip interpreter-lean: unsupported: 'list'
 def work = fn (a: Vec3, b: Vec3): double -> (
     if a.x < -999.0 then ( return 0.0 )
     var tmp: double? = null
@@ -506,7 +506,7 @@ def work = fn (a: Vec3, b: Vec3): double -> (
     def h = Holder(list(1), 2)
     def h2 = move(h)
     tmp = a.x + b.y + double(h2.count + xs.size())
-    try ( if tmp! < 0.0 then ( assert(false) ); tmp! ) catch then ( 0.0 )
+    try ( if tmp! < 0.0 then ( assert(false) ); tmp! ) catch ( 0.0 )
 )
 assert(work(Vec3(1.0, 2.0, 3.0), Vec3(4.0, 5.0, 6.0)) == 9.0)
 ```

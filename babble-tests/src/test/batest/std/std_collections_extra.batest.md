@@ -3,11 +3,11 @@
 Covers `Deque`, `PriorityQueue` (including natural ordering across primitive types and growth), `BitSet` (word growth, `and`/`or`/`xor`, `bitAnd`/`bitOr`/`bitXor`, `clear`/`clearAll`/`flip`), and `LruCache` (eviction, promotion, removal, and `clear`).
 
 ```babble
-;; babble preamble
+# babble preamble
 def col = import("std/collections")
 def throws = fn io (f: fn io (): any?): bool -> (
     var ok = false
-    try (f()) catch _ then (ok = true)
+    try (f()) catch _ (ok = true)
     ok
 )
 ```
@@ -22,10 +22,10 @@ interpreter-lean: unsupported: non-null assertion '!'; stuck: No such name: impo
 def d = col.Deque of int()
 assert(d.isEmpty() and d.peekFirst() == null and d.peekLast() == null and d.popFirst() == null and d.popLast() == null)
 var i: int = 0
-while i < 20 then (d.pushLast(i); i += 1)
+while i < 20 do (d.pushLast(i); i += 1)
 d.pushFirst(-1)
 var s: int = 0
-for x in d then (s += x)
+for x in d do (s += x)
 assert(s == 189 and d.peekFirst()! == -1 and d.peekLast()! == 19)
 assert(d.popFirst()! == -1 and d.popLast()! == 19); d.clear()
 ```
@@ -36,7 +36,7 @@ assert(d.popFirst()! == -1 and d.popLast()! == 19); d.clear()
 def pq = col.PriorityQueue of int()
 assert(pq.isEmpty() and pq.peek() == null and pq.pop() == null)
 var i: int = 20
-while i > 0 then (pq.push(i); i -= 1)
+while i > 0 do (pq.push(i); i -= 1)
 assert(pq.size() == 20 and pq.peek()! == 1 and pq.pop()! == 1 and pq.pop()! == 2)
 pq.clear(); assert(pq.isEmpty())
 def mq = col.PriorityQueue of int(fn (a: int, b: int): int -> (b - a))
@@ -116,7 +116,7 @@ assert(throws(fn io (): any? -> (col.LruCache of (int, int)(0))))
 ```babble
 def pq = col.PriorityQueue of int()
 var i = 20
-while i > 0 then (pq.push(i); i -= 1)
+while i > 0 do (pq.push(i); i -= 1)
 assert(pq.size() == 20 and pq.pop() == 1)
 def pf = col.PriorityQueue of float(); pf.push(float(2.0)); pf.push(float(1.0)); pf.push(float(2.0)); assert(pf.pop() == float(1.0))
 def pc = col.PriorityQueue of char(); pc.push('b'); pc.push('a'); pc.push('b'); assert(pc.pop() == 'a')
@@ -127,7 +127,7 @@ def pc = col.PriorityQueue of char(); pc.push('b'); pc.push('a'); pc.push('b'); 
 ```babble
 def pd = col.PriorityQueue of double(); pd.push(2.0); pd.push(1.0); pd.push(2.0); assert(pd.pop() == 1.0)
 def pl = col.PriorityQueue of long(); pl.push(2L); pl.push(1L); pl.push(2L); assert(pl.pop() == 1L)
-def Box = class (def x: int) ()
+def Box = class (def x: int)
 def pb = col.PriorityQueue of Box(); pb.push(Box(1))
 assert(throws(fn io (): any? -> (pb.push(Box(2)))))
 ```
@@ -136,7 +136,7 @@ assert(throws(fn io (): any? -> (pb.push(Box(2)))))
 
 ```babble
 def d = col.Deque of int(); assert(d.isEmpty())
-var i = 0; while i < 10 then (d.pushFirst(i); i += 1)
+var i = 0; while i < 10 do (d.pushFirst(i); i += 1)
 assert(not d.isEmpty() and d.popFirst() == 9)
 def b0 = col.BitSet(0); def b1 = col.BitSet(1); b1.set(0)
 b1.or(b0); b1.xor(b0); assert(not b1.isEmpty() and b0.wordAt(5) == 0L)

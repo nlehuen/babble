@@ -1,6 +1,6 @@
-;; Layer 2: C ABI foreign interface on Native / Cosmopolitan (BIP050-D8, BIP050-I3, BIP051-D12).
-;; Backed by cosmo_dlopen / cosmo_dlsym / cosmo_dltramp (SysV <-> MS x64 ABI thunks on Windows)
-;; with POSIX dlopen / dlsym fallback on host toolchains.
+# Layer 2: C ABI foreign interface on Native / Cosmopolitan (BIP050-D8, BIP050-I3, BIP051-D12).
+# Backed by cosmo_dlopen / cosmo_dlsym / cosmo_dltramp (SysV <-> MS x64 ABI thunks on Windows)
+# with POSIX dlopen / dlsym fallback on host toolchains.
 
 def ffi = import("std/ffi")
 
@@ -8,7 +8,7 @@ axiom native.rt.ffi_dlopen: fn io (name: string): long
 axiom native.rt.ffi_dlerror: fn io (): string
 axiom native.rt.ffi_dl_is_open: fn io (handleId: long): bool
 axiom native.rt.ffi_dlsym_tramp: fn io (handleId: long, symbol: string): long
-axiom native.rt.ffi_dlclose: fn io (handleId: long): null
+axiom native.rt.ffi_dlclose: fn io (handleId: long): void
 axiom native.rt.ffi_call_i64: fn io (addr: long, args: list of long): long
 
 export def c_char = type byte
@@ -31,12 +31,12 @@ export def StructLayout = record (
     name: string,
     byteSize: int,
     alignment: int
-) ()
+)
 
 export def Signature = record (
     params: list of string,
     ret: string
-) ()
+)
 
 export def Symbol = class (
     def name: string,
@@ -82,7 +82,7 @@ export def Library = class (
         Symbol(symbol, sig, addr)
     )
 
-    def close = fn io mut (): null -> (
+    def close = fn mut io (): void -> (
         if this.handleId != 0L then (native.rt.ffi_dlclose(this.handleId))
         null
     )

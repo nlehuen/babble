@@ -3,7 +3,7 @@
 References: BIP005 (modules & exports), BIP016/BIP017 (cross-module effects), BIP019 (exported axioms)
 
 ```babble
-;; babble module=math.ba
+# babble module=math.ba
 var loads = 0
 def bump = fn io (): int -> ( loads += 1; loads )
 def secret = 99
@@ -19,14 +19,14 @@ bump()
 ```
 
 ```babble
-;; babble module=sub/deep.ba
+# babble module=sub/deep.ba
 def w = import("../wrap.ba")
 export def calc = fn (a: int, b: int): int -> ( w.sumAndMul(a, b) )
 ```
 
 ```babble
-;; babble module=hof.ba
-export def Box = class (var x: int) ()
+# babble module=hof.ba
+export def Box = class (var x: int)
 export def apply = fn io (n: int, f: fn io (v: int): int): int -> ( f(n) )
 export def applyOpt = fn io (n: int, f: fn io (v: int): int = fn (v: int): int -> ( v + 1 )): int -> ( f(n) )
 export def mutateWith = fn (b: mut Box, f: fn (m: mut Box): int): int -> ( f(b) )
@@ -34,14 +34,14 @@ export def pureWrap = fn (n: int, f: fn (v: int): int): int -> ( f(n) )
 ```
 
 ```babble
-;; babble module=wrap.ba
+# babble module=wrap.ba
 def m = import("math.ba")
 export def sumAndMul = fn (a: int, b: int): int -> ( m.add(a, b) + m.mul(a, b) )
 export axiom java.lang.Math.max: fn pure nothrow
 ```
 
 ```babble
-;; babble module=math2.ba
+# babble module=math2.ba
 export def pi = 4.0
 export def add = fn (a: int, b: int): int -> ( a + b + 1 )
 ```
@@ -152,7 +152,7 @@ Function bad violates pure guarantee (performs I/O or external mutation): mark f
 ## Transitive module class identity and local class alias
 
 ```babble
-;; babble module=vectors.ba
+# babble module=vectors.ba
 def square = fn (n) -> ( n * n )
 export def Vec = record (x: int, y: int) (
     def plus = fn (o: Vec): Vec -> ( Vec(this.x + o.x, this.y + o.y) )
@@ -163,7 +163,7 @@ assert(Vec(3, 4).lengthSquared() == 25)
 ```
 
 ```babble
-;; babble module=shapes.ba
+# babble module=shapes.ba
 def vectors = import("vectors.ba")
 def Vec = vectors.Vec
 export def Shape = interface (
@@ -198,7 +198,7 @@ Warning: Redundant type test: Vec is always Vec
 ## Hyphen, dot, leading-digit, and Java-keyword module paths with overloaded exports
 
 ```babble
-;; babble module=for-each/class.ba
+# babble module=for-each/class.ba
 export def Keyed = interface ( def key: fn (): int )
 export def Tag = record (k: int) implements Keyed ( def key = fn (): int -> ( this.k ) )
 export def sumTags = fn (xs: array of Tag, h: Keyed): int -> ( xs.get(0).k + h.key() )
@@ -209,7 +209,7 @@ export def fmt = overload (
 ```
 
 ```babble
-;; babble module=123/0main.v1.ba
+# babble module=123/0main.v1.ba
 def kw = import("../for-each/class.ba")
 export def make = fn (n: int): string -> ( kw.fmt(kw.Tag(n).k) + ":" + kw.fmt("ok") )
 ```
@@ -228,14 +228,14 @@ Warning: Redundant type test: Tag is always Tag
 ## Holder name collision (user record Vec3Ba in vec3.ba), sibling local classes, and Object-named top-level functions
 
 ```babble
-;; babble module=vec3.ba
+# babble module=vec3.ba
 export def Vec3Ba = record (x: int) ( def inc = fn (): int -> ( this.x + 1 ) )
 export def toString = fn (x: int): string -> ( "t" + x )
 export def hashCode = fn (x: int): int -> ( x * 31 )
 export def equals = fn (a: int, b: int): bool -> ( a == b )
 export def run = fn (n: int): int -> (
-    def a = ( def C = class (def v: int) (); C(n).v )
-    def b = ( def C = class (def v: int) (); C(n + 1).v )
+    def a = ( def C = class (def v: int); C(n).v )
+    def b = ( def C = class (def v: int); C(n + 1).v )
     Vec3Ba(a + b).inc()
 )
 ```
@@ -262,9 +262,9 @@ assert(alt == 7)
 ## Module named module.ba defining both Module and ModuleBa alongside top-level module()
 
 ```babble
-;; babble module=module.ba
-export def Module = record (x: int) ()
-export def ModuleBa = record (y: int) ()
+# babble module=module.ba
+export def Module = record (x: int)
+export def ModuleBa = record (y: int)
 export def module = fn (m: Module, b: ModuleBa): int -> ( m.x + b.y )
 ```
 

@@ -7,7 +7,7 @@ Permanent `BIP032` regressions for Layer 2 bounded scalars (`BIP047-I6`, `BIP047
 `IntStream.map` would call `f(0)`, and `f` is certified `nothrow` from its `int(> 0)` parameter.
 
 ```babble
-;; skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble, interpreter-lean: expects a front-end error
 def f = fn (x: int(> 0)): int -> (100 // x)
 println(java.util.stream.IntStream.of(1, 0).map(f).sum())
 ```
@@ -19,7 +19,7 @@ Type error: expected java.util.function.IntUnaryOperator, got (x: int(> 0)): int
 ## A bounded function is not a Java functional interface value
 
 ```babble
-;; skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble, interpreter-lean: expects a front-end error
 def f = fn (x: int(> 0)): int -> (100 // x)
 def op: java.util.function.IntUnaryOperator = f
 ```
@@ -31,7 +31,7 @@ Type error: expected java.util.function.IntUnaryOperator, got (x: int(> 0)): int
 ## A Java interface method cannot narrow its parameter
 
 ```babble
-;; skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble, interpreter-lean: expects a front-end error
 def C = class () implements java.util.function.IntUnaryOperator (
     def applyAsInt = fn (x: int(> 0)): int -> (100 // x)
 )
@@ -46,8 +46,8 @@ Type error: expected (p0: int): int, got (x: int(> 0)): int
 Arrays do not record element bounds at runtime, so the test can only check `array of int`.
 
 ```babble
-;; skip babblebabble: expects front-end warnings
-;; skip interpreter-lean: unsupported: 'array'
+# skip babblebabble: expects front-end warnings
+# skip interpreter-lean: unsupported: 'array'
 def z: any = (array of int).of(0)
 def ok = z is array of int(> 0)
 ```
@@ -61,7 +61,7 @@ Warning: Unchecked cast: array of int(> 0)
 ```babble
 def run = fn (n: int, d: int): int -> (
     var acc = 0
-    for _ in 0..<n then (if d != 0 then (acc += 100 // d))
+    for _ in 0..<n do (if d != 0 then (acc += 100 // d))
     acc
 )
 assert(run(3, 0) == 0 and run(2, 5) == 40)
@@ -70,8 +70,8 @@ assert(run(3, 0) == 0 and run(2, 5) == 40)
 ## Runtime type tests guard a bounded call
 
 ```babble
-;; skip interpreter-lean: outside the fragment: bounded scalar types
-;; skip verifier-lean: Babble Core does not pass this case
+# skip interpreter-lean: outside the fragment: bounded scalar types
+# skip verifier-lean: Babble Core does not pass this case
 def f = fn (x: int(-5..5, != 0)): int -> (100 // x)
 def g = fn (a: any): int -> (if a is int(-5..5, != 0) then (f(a)) else (-1))
 assert(g(0) == -1 and g(5) == 20 and g(2147483647) == -1)
@@ -80,7 +80,7 @@ assert(g(0) == -1 and g(5) == 20 and g(2147483647) == -1)
 ## Minimum int passes a negative bound and wraps
 
 ```babble
-;; skip interpreter-lean: unsupported: 'is'
+# skip interpreter-lean: unsupported: 'is'
 def big: any = -2147483648
 def same: any = -2147483648
 assert(big is int(< 0) and (same as int(< 0)) - 1 == 2147483647)
@@ -91,7 +91,7 @@ assert(big is int(< 0) and (same as int(< 0)) - 1 == 2147483647)
 `a: int(>= 0)` and `b: int(> 0)` let `-O2` lower `//` and `mod` to bare `idiv` and `irem`, which agree with floored division on those bounds.
 
 ```babble
-def q = fn (a: int(>= 0), b: int(> 0)): int -> (a // b * 10 + a mod b)
+def q = fn (a: int(>= 0), b: int(> 0)): int -> (a // b * 10 + a % b)
 def r = fn (a: int, b: int): int -> (if a >= 0 and b > 0 then (q(a, b)) else (-1))
 assert(q(7, 2) == 31 and q(0, 5) == 0 and q(2147483647, 2147483647) == 10 and r(-7, 2) == -1)
 ```
@@ -99,9 +99,9 @@ assert(q(7, 2) == 31 and q(0, 5) == 0 and q(2147483647, 2147483647) == 10 and r(
 ## Casting a bounded function from any to IntUnaryOperator still checks its bounds
 
 ```babble
-;; skip wasm, babblebabble: uses Java classes
-;; skip interpreter-lean: unsupported: 'as'
-;; skip native: not portable: java.util.function.IntUnaryOperator
+# skip wasm, babblebabble: uses Java classes
+# skip interpreter-lean: unsupported: 'as'
+# skip native: not portable: java.util.function.IntUnaryOperator
 def f = fn nothrow (x: int(> 0)): int -> (100 // x)
 def d: any = f
 def op = d as java.util.function.IntUnaryOperator
@@ -115,9 +115,9 @@ Type error: expected int(> 0), got int
 ## Casting a bounded bound method from any to IntUnaryOperator still checks its bounds
 
 ```babble
-;; skip wasm, babblebabble: uses Java classes
-;; skip interpreter-lean: unsupported: 'class'
-;; skip native: not portable: java.util.function.IntUnaryOperator
+# skip wasm, babblebabble: uses Java classes
+# skip interpreter-lean: unsupported: 'class'
+# skip native: not portable: java.util.function.IntUnaryOperator
 def C = class () (
     def m = fn nothrow (x: int(> 0)): int -> (100 // x)
 )
@@ -133,9 +133,9 @@ Type error: expected int(> 0), got int
 ## Casting a bounded keyword function from any to IntUnaryOperator still checks its bounds
 
 ```babble
-;; skip wasm, babblebabble: uses Java classes
-;; skip interpreter-lean: unsupported: '...'
-;; skip native: not portable: java.util.function.IntUnaryOperator
+# skip wasm, babblebabble: uses Java classes
+# skip interpreter-lean: unsupported: '...'
+# skip native: not portable: java.util.function.IntUnaryOperator
 def f = fn nothrow (x: int(> 0), ..., k: int = 1): int -> (100 // x + k)
 def d: any = f
 def op = d as java.util.function.IntUnaryOperator

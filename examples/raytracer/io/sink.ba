@@ -1,25 +1,25 @@
-;; Pure-Babble PixelSink interface and sequential scanline renderer.
+# Pure-Babble PixelSink interface and sequential scanline renderer.
 
 def Scene = import("../core/scene.ba").Scene
 
 export def PixelSink = interface (
-    def begin: fn io mut (width: int, height: int): null
-    def setPixel: fn io mut (x: int, y: int, r: int, g: int, b: int): null
-    def endRow = fn io mut (y: int): null -> (null)
-    def finish = fn io mut (): null -> (null)
+    def begin: fn mut io (width: int, height: int): void
+    def setPixel: fn mut io (x: int, y: int, r: int, g: int, b: int): void
+    def endRow = fn mut io (y: int): void -> (null)
+    def finish = fn mut io (): void -> (null)
 )
 
 export def renderSequential = fn io (
     scene: Scene,
     sink: mut PixelSink,
     seed: int = scene.defaultSeed
-): null -> (
+): void -> (
     def cam = scene.camera
     sink.begin(cam.imageWidth, cam.imageHeight)
-    def onPixel = fn io (x: int, y: int, r: int, g: int, b: int): null -> (
+    def onPixel = fn io (x: int, y: int, r: int, g: int, b: int): void -> (
         sink.setPixel(x, y, r, g, b)
     )
-    for j in 0..<cam.imageHeight then (
+    for j in 0..<cam.imageHeight do (
         cam.renderRow(j, scene.world, seed, onPixel)
         sink.endRow(j)
     )

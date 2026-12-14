@@ -36,7 +36,7 @@ assert(classify(5) == 31)
 ## Case 3
 
 ```babble
-;; skip verifier-lean: outside the fragment: comparison with null
+# skip verifier-lean: outside the fragment: comparison with null
 def maybe = fn (flag: bool): int? -> (
     if flag then ( 42 )
 )
@@ -47,8 +47,8 @@ assert(maybe(false) == null)
 ## Case 4
 
 ```babble
-;; skip babblebabble: uses Java classes
-;; skip interpreter-lean: unsupported: 'string'
+# skip babblebabble: uses Java classes
+# skip interpreter-lean: unsupported: 'string'
 def mix = fn (flag: bool): double -> (
     if flag then ( 1 ) else ( 2.5 )
 )
@@ -60,7 +60,7 @@ assert(mix(false) == 2.5)
 ## Truthiness of any? values: 0, 0.0, and null are falsy; non-zero numbers and strings are truthy
 
 ```babble
-;; skip verifier-lean: Featherweight stuck on a condition that is not a boolean
+# skip verifier-lean: Featherweight stuck on a condition that is not a boolean
 def box = fn (v: any?): any? -> ( v )
 def truthy = fn (v: any?): bool -> ( if v then ( true ) else ( false ) )
 assert(not truthy(box(0)))
@@ -86,9 +86,9 @@ assert(f(2) == "ten")
 def f = fn (n: int): double -> (
     var acc: double = 0.0
     var i: int = 0
-    while i < n then (
+    while i < n do (
         i = i + 1
-        if i mod 2 == 0 then (continue)
+        if i % 2 == 0 then (continue)
         if i > 7 then (acc = acc + 100.0; break)
         acc = acc + i
     )
@@ -106,8 +106,8 @@ println(f(20))
 ## Statement-position ifs: return and throw from a branch
 
 ```babble
-;; skip interpreter-lean: stuck: Type error: cannot throw object
-def Err = record (msg: string) ()
+# skip interpreter-lean: stuck: Type error: cannot throw object
+def Err = record (msg: string)
 def g = fn (x: double): double -> (
     var y: double = x
     if x < 0.0 then (y = -x; return y * 10.0)
@@ -116,7 +116,7 @@ def g = fn (x: double): double -> (
 )
 println(g(-2.0))
 println(g(3.0))
-try (g(200.0)) catch e: Err then (println("caught " + e.msg))
+try (g(200.0)) catch e: Err (println("caught " + e.msg))
 ```
 
 ```stdout
@@ -138,7 +138,7 @@ def h = fn io (b: bool, d: int): double -> (
 )
 println(h(true, 2))
 println(h(false, 1))
-try (h(true, 0)) catch _ then (println("div"))
+try (h(true, 0)) catch _ (println("div"))
 println(log)
 ```
 
@@ -152,13 +152,13 @@ acba
 ## Statement-position ifs: try, catch and finally inside a branch
 
 ```babble
-;; skip interpreter-lean: stuck: Type error: cannot throw object
+# skip interpreter-lean: stuck: Type error: cannot throw object
 var trace: string = ""
-def Err = record (msg: string) ()
+def Err = record (msg: string)
 def k = fn io (b: bool): int -> (
     var n: int = 1
     if b then (
-        try (n = n + 1; if n > 1 then (throw Err("x"))) catch e: Err then (trace = trace + e.msg) finally (trace = trace + "fin")
+        try (n = n + 1; if n > 1 then (throw Err("x"))) catch e: Err (trace = trace + e.msg) finally (trace = trace + "fin")
     )
     n
 )

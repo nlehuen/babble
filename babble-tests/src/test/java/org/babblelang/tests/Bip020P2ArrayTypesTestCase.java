@@ -98,7 +98,7 @@ public class Bip020P2ArrayTypesTestCase {
                 def parts: mut shared array of string = java.util.regex.Pattern.compile(",").split("a,b")
                 def chars: array of char = "abc".toCharArray()
                 def ints: array of int? = import("org.babblelang.tests").JavaClassDemo.boxedIntArray()
-                def maybeInts: (array of int)? = null
+                def maybeInts: array? of int = null
                 def grid: array of (array of int) = import("org.babblelang.tests").JavaClassDemo.jaggedIntArray()
                 def buf = java.nio.ByteBuffer.allocate(4)!
                 def backing: array of byte = buf.array()!
@@ -269,18 +269,18 @@ public class Bip020P2ArrayTypesTestCase {
                 def b2 = dyn is array of int?
                 def b3 = dyn is array of string?
                 def b4 = dyn is array of any?
-                def b5 = dyn is array of ((array of int)?)
+                def b5 = dyn is array of (array? of int)
                 def c1 = (dyn as any) as array of string?
                 def c2 = (dyn as any) as array of any?
-                def c3 = null is (array of int)?
-                def c4 = null as (array of int)?
+                def c3 = null is array? of int
+                def c4 = null as array? of int
                 """);
 
         // Unchecked cast warnings when JVM class doesn't verify nullness, nested elements, or
         // Babble element types
         assertDiagnostics(
                 """
-                def Point = record (x: int) ()
+                def Point = record (x: int)
                 def dyn: any = java.util.regex.Pattern.compile(",").split("a,b")
                 def u1 = dyn is array of string
                 def u2 = dyn as array of string
@@ -288,9 +288,9 @@ public class Bip020P2ArrayTypesTestCase {
                 def u4 = dyn as array of Point
                 def u5 = dyn is array of Point
                 def u6 = dyn is array of (array of int)
-                def u7 = dyn as (array of Point)?
-                def maybeStr: (array of string)? = java.util.regex.Pattern.compile(",").split("a,b")
-                def okNull = maybeStr as (array of int)?
+                def u7 = dyn as array? of Point
+                def maybeStr: array? of string = java.util.regex.Pattern.compile(",").split("a,b")
+                def okNull = maybeStr as array? of int
                 """,
                 "Unchecked cast: array of string",
                 "Unchecked cast: array of string",
@@ -303,7 +303,7 @@ public class Bip020P2ArrayTypesTestCase {
         // Static rejections for disjoint array casts (BIP008 §11 & BIP020-D9)
         assertDiagnostics(
                 """
-                def Point = class () ()
+                def Point = class ()
                 def Shape = interface ( def m: fn (): int )
                 def f = fn (xs: array of string?, ps: array of Point) -> (
                     def a = xs as array of int
@@ -320,7 +320,7 @@ public class Bip020P2ArrayTypesTestCase {
         // `[Ljava/lang/Object;`)
         String runtimeProgram =
                 """
-                def Point = record (x: int) ()
+                def Point = record (x: int)
                 def Ints = type array of int
                 def Matrix of T = type array of (array of T)
                 def parts: any? = java.util.regex.Pattern.compile(",").split("a,b")
@@ -328,7 +328,7 @@ public class Bip020P2ArrayTypesTestCase {
                 def raw: any? = java.util.List.of(Point(1), Point(2)).toArray()
                 def pts: any? = (array of Point)(from: java.util.List.of(Point(1), Point(2)))
                 def grid: any? = import("org.babblelang.tests").JavaClassDemo.jaggedIntArray()
-                def maybeNull: (array of string)? = null
+                def maybeNull: array? of string = null
 
                 assert(chars is array of char)
                 assert(not (chars is Ints))
@@ -346,7 +346,7 @@ public class Bip020P2ArrayTypesTestCase {
                 assert(null is Ints?)
                 assert(not (null is Ints))
                 assert((null as Ints?) == null)
-                assert((maybeNull as (array of int)?) == null)
+                assert((maybeNull as array? of int) == null)
                 true
                 """;
         BabbleScriptEngine compileEngine =
@@ -406,8 +406,8 @@ public class Bip020P2ArrayTypesTestCase {
         // Runtime array cast failure message parity (interpreter vs compiler)
         String castFail =
                 """
-                def xs: (array of string)? = java.util.regex.Pattern.compile(",").split("a,b")
-                xs as (array of int)?
+                def xs: array? of string = java.util.regex.Pattern.compile(",").split("a,b")
+                xs as array? of int
                 """;
         ScriptException interpErr =
                 Assertions.assertThrows(

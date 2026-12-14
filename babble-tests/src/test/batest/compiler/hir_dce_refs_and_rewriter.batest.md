@@ -3,12 +3,12 @@
 References: BIP014-I2, org.babblelang.opt.hir.InlinePass, org.babblelang.opt.hir.HirDcePass
 
 ```babble
-;; babble module=dce_mod.ba
+# babble module=dce_mod.ba
 export def val = 10
 ```
 
 ```babble
-;; babble preamble
+# babble preamble
 def addMul = fn (a: int, b: int): int -> (
     def s = a + b
     def d = a - b
@@ -66,10 +66,10 @@ fn recVal (n:int) -> int {nothrow unique}
 ## HirRewriter: ModuleExportGet, SpreadAdapt, and TypeApply child rewrites
 
 ```babble
-;; skip interpreter-lean: virtual modules
+# skip interpreter-lean: virtual modules
 def m = import("dce_mod.ba")
 def idG of T = fn (x: T): T -> (x)
-def sumV = fn io (xs: int...): int -> (var s = 0; for e in xs then (s += e); s)
+def sumV = fn io (xs: int...): int -> (var s = 0; for e in xs do (s += e); s)
 def run = fn io (arr: array of int): int -> (
     (discard(1); m).val + sumV(...(discard(1); arr)) + ((discard(1); idG) of int)(3)
 )
@@ -103,11 +103,11 @@ fn run (arr:obj) -> int {io}
 ## HirRewriter: For iterable and SelfRecurseCall argument rewrites
 
 ```babble
-;; skip interpreter-lean: unsupported: 'list'
+# skip interpreter-lean: unsupported: 'list'
 def idL = fn (xs: list of int): list of int -> (xs)
 def recN = fn (n: int): int -> (if n <= 0 then (0) else (1 + recurse(n - (1 + 0))))
 def run = fn (xs: list of int): int -> (
-    var b = 0; for e in idL(xs) then (b += e); b + recN(2)
+    var b = 0; for e in idL(xs) do (b += e); b + recN(2)
 )
 assert(run(list(4, 5)) == 11)
 ```
@@ -153,7 +153,7 @@ fn recN (n:int) -> int {nothrow unique}
 ## HirRewriter: SafeCall and MakeOverloadSet child rewrites
 
 ```babble
-;; skip interpreter-lean: unsupported: 'overload'
+# skip interpreter-lean: unsupported: 'overload'
 def run = fn (s: string?, n: int): int -> (
     def l1 = (discard(1); s)?.length()
     def l2 = s?.substring(0 + 1)?.length()
@@ -173,7 +173,7 @@ fn run (s:obj, n:int) -> int {pure unique}
   (def ov (overload (block
         (call name(discard) 1:int)
         (fn-ref <anon#0>)) (fn-ref ov)))
-  (+:int (+:int (if (<>:bool var(l1) null) (block (narrow.nonnull var(l1))) (block 0:int)) (if (<>:bool var(l2) null) (block (narrow.nonnull var(l2))) (block 0:int))) (call-fn <anon#0> var(n)))
+  (+:int (+:int (if (!=:bool var(l1) null) (block (narrow.nonnull var(l1))) (block 0:int)) (if (!=:bool var(l2) null) (block (narrow.nonnull var(l2))) (block 0:int))) (call-fn <anon#0> var(n)))
 ```
 
 ```hir
@@ -181,7 +181,7 @@ fn run (s:obj, n:int) -> int {pure unique}
 fn run (s:obj, n:int) -> int {pure unique}
   (def l1 (safe-call var(s)?.length))
   (def l2 (safe-call (safe-call var(s)?.substring 1:int)?.length))
-  (+:int (+:int (if (<>:bool var(l1) null) (narrow.nonnull var(l1)) 0:int) (if (<>:bool var(l2) null) (narrow.nonnull var(l2)) 0:int)) (+:int var(n) 1:int))
+  (+:int (+:int (if (!=:bool var(l1) null) (narrow.nonnull var(l1)) 0:int) (if (!=:bool var(l2) null) (narrow.nonnull var(l2)) 0:int)) (+:int var(n) 1:int))
 ```
 
 ```hir
@@ -189,14 +189,14 @@ fn run (s:obj, n:int) -> int {pure unique}
 fn run (s:obj, n:int) -> int {pure unique}
   (def l1 (safe-call var(s)?.length))
   (def l2 (safe-call (safe-call var(s)?.substring 1:int)?.length))
-  (+:int (+:int (if (<>:bool var(l1) null) (narrow.nonnull var(l1)) 0:int) (if (<>:bool var(l2) null) (narrow.nonnull var(l2)) 0:int)) (+:int var(n) 1:int))
+  (+:int (+:int (if (!=:bool var(l1) null) (narrow.nonnull var(l1)) 0:int) (if (!=:bool var(l2) null) (narrow.nonnull var(l2)) 0:int)) (+:int var(n) 1:int))
 ```
 
 ## HirRewriter: RecordNew classRef and Move operand rewrites
 
 ```babble
-;; skip interpreter-lean: unsupported: 'list'
-def Pair = record (a: int, b: int) ()
+# skip interpreter-lean: unsupported: 'list'
+def Pair = record (a: int, b: int)
 def run = fn (n: int): int -> (
     def p = (discard(1); Pair)(n, 2)
     def xs = list(n)

@@ -3,13 +3,13 @@
 Covers `LinkedHashMap` key/value views, `PriorityQueue` growth and `Comparable` items, `BitSet`/`LruCache`/`Deque` edge paths, `std/func` `distinct`/`chunked`, and `std/sys` `Lcg32`/`BumpArena`/`Rng`/`HeapMemoryBuffer`/`SysErrorKind` paths.
 
 ```babble
-;; babble preamble
+# babble preamble
 def col = import("std/collections")
 def sys = import("std/sys")
 def K = class (def v: int) implements Comparable of K (
     def compareTo = fn (other: K): int -> (this.v - other.v)
 )
-def bad = fn io (f: fn io (): null): bool -> (var ok = false; try (f()) catch _ then (ok = true); ok)
+def bad = fn io (f: fn io (): null): bool -> (var ok = false; try (f()) catch _ (ok = true); ok)
 ```
 
 ```skip
@@ -33,7 +33,7 @@ assert(tm.size() == 3 and tm.get(K(2))! == 20)
 def pq = col.PriorityQueue of int()
 assert(pq.isEmpty() and pq.size() == 0)
 var i = 20
-while i > 0 then (pq.push(i); i -= 1)
+while i > 0 do (pq.push(i); i -= 1)
 assert(not pq.isEmpty() and pq.size() == 20 and pq.pop() == 1)
 def pk = col.PriorityQueue of K()
 pk.push(K(5)); pk.push(K(2)); pk.push(K(2))
@@ -69,14 +69,14 @@ b1.xor(b2); assert(not b1.get(130) and b1.get(10))
 def lcg = sys.Lcg32(42)
 var ok = lcg.nextInt() != 0
 var i = 0
-while i < 20 then (
+while i < 20 do (
     def d = lcg.nextDouble(); def r = lcg.nextRange(1.0, 2.0)
     if d < 0.0 or r < 1.0 or r > 2.0 then (ok = false)
     i += 1
 )
 def rng = sys.Rng(7L)
 var bt = false; var bf = false; i = 0
-while i < 20 then (if rng.nextBool() then (bt = true) else (bf = true); i += 1)
+while i < 20 do (if rng.nextBool() then (bt = true) else (bf = true); i += 1)
 assert(ok and bt and bf)
 ```
 
@@ -126,5 +126,5 @@ def d = fnMod.distinct(list of any?(1.5f, 1.5f, 2.5, 2.5, null, null, K(1)))
 def s = fnMod.seq(list(1, 2, 3, 4)).chunked(2).toList()
 def it = fnMod.seqArray((array of int).of(9)).iterator()
 assert(it.next() == 9 and d.size() == 4 and s.size() == 2)
-var ex = false; try (it.next()) catch _ then (ex = true); assert(ex)
+var ex = false; try (it.next()) catch _ (ex = true); assert(ex)
 ```

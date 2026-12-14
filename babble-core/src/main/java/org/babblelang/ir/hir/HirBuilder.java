@@ -795,7 +795,7 @@ public final class HirBuilder {
                     case "*" -> HirExpr.BinaryOp.MUL;
                     case "/" -> HirExpr.BinaryOp.DIV;
                     case "//" -> HirExpr.BinaryOp.FLOOR_DIV;
-                    case "mod" -> HirExpr.BinaryOp.MOD;
+                    case "%" -> HirExpr.BinaryOp.MOD;
                     case "<<" -> HirExpr.BinaryOp.SHL;
                     case ">>" -> HirExpr.BinaryOp.SHR;
                     case ">>>" -> HirExpr.BinaryOp.USHR;
@@ -805,7 +805,7 @@ public final class HirBuilder {
                     case "<" -> HirExpr.BinaryOp.LT;
                     case "<=" -> HirExpr.BinaryOp.LTE;
                     case "==" -> HirExpr.BinaryOp.EQ;
-                    case "!=", "<>" -> HirExpr.BinaryOp.NEQ;
+                    case "!=" -> HirExpr.BinaryOp.NEQ;
                     case ">=" -> HirExpr.BinaryOp.GTE;
                     case ">" -> HirExpr.BinaryOp.GT;
                     default -> throw new IllegalStateException("Bad op: " + bin.op());

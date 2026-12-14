@@ -34,7 +34,7 @@ public class Bip019P2ReadsModelTestCase extends BabbleTestBase {
     public void testReadOfMutableGlobalBecomesVolatile() throws Exception {
         String bad =
                 """
-                def Counter = class (var n: int) ()
+                def Counter = class (var n: int)
                 def globalC = Counter(5)
                 def readCounter = fn (c: Counter): int -> (c.n)
                 def f = fn (): int -> (readCounter(globalC))
@@ -49,7 +49,7 @@ public class Bip019P2ReadsModelTestCase extends BabbleTestBase {
 
         String good =
                 """
-                def Counter = class (var n: int) ()
+                def Counter = class (var n: int)
                 def globalC = Counter(5)
                 def readCounter = fn (c: Counter): int -> (c.n)
                 def f = fn volatile (): int -> (readCounter(globalC))
@@ -62,7 +62,7 @@ public class Bip019P2ReadsModelTestCase extends BabbleTestBase {
     public void testRecordReadIsAlwaysDeterministic() throws Exception {
         String script =
                 """
-                def Point = record (x: int, y: int) ()
+                def Point = record (x: int, y: int)
                 def origin = Point(3, 4)
                 def sum = fn (): int -> (origin.x + origin.y)
                 sum()
@@ -74,7 +74,7 @@ public class Bip019P2ReadsModelTestCase extends BabbleTestBase {
     public void testTrackedResultsKeepHigherOrderCompositionDeterministic() throws Exception {
         String script =
                 """
-                def Box = class (def v: int) ()
+                def Box = class (def v: int)
                 def apply = fn (f: fn (b: Box): Box, b: Box): int -> (
                     f(b).v
                 )
@@ -92,8 +92,8 @@ public class Bip019P2ReadsModelTestCase extends BabbleTestBase {
     public void testListFromCarriesElementProvenance() {
         String bad =
                 """
-                def Item = class (var v: int) ()
-                def Holder = class (def items: mut list of mut Item) ()
+                def Item = class (var v: int)
+                def Holder = class (def items: mut list of mut Item)
                 def leak = fn (xs: mut list of mut Item): mut shared Holder -> (
                     def copy = (list of mut Item)(from: xs)
                     Holder(copy)
@@ -113,7 +113,7 @@ public class Bip019P2ReadsModelTestCase extends BabbleTestBase {
                 """
                 def sumList = fn (xs: list of int): int -> (
                     var total = 0
-                    for x in xs then (
+                    for x in xs do (
                         total += x
                     )
                     total

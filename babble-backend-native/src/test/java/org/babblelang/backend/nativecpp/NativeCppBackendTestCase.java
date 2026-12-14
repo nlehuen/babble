@@ -449,14 +449,14 @@ public class NativeCppBackendTestCase {
                 """
                 def sys = import("std/sys")
 
-                ;; <= 32 B pure-scalar record lowered to register/inline Pod_* C++ struct (BIP050-D5)
+                # <= 32 B pure-scalar record lowered to register/inline Pod_* C++ struct (BIP050-D5)
                 def Vec2 = record (x: double, y: double) (
                     def plus = fn (o: Vec2): Vec2 -> (Vec2(this.x + o.x, this.y + o.y))
                     def normSq = fn (): double -> (this.x * this.x + this.y * this.y)
                 )
 
-                ;; Heap record (> 32 B / string member) for 2x3 smart pointer & loan_ptr tests
-                def TagBox = record (label: string, score: int) ()
+                # Heap record (> 32 B / string member) for 2x3 smart pointer & loan_ptr tests
+                def TagBox = record (label: string, score: int)
 
                 def borrowOrAlloc = fn (makeNew: bool, existing: TagBox): borrowed TagBox -> (
                     if makeNew then (TagBox("fresh", 99)) else (existing)
@@ -466,11 +466,11 @@ public class NativeCppBackendTestCase {
                     def bump = fn mut (d: int) -> (this.total += d)
                 )
 
-                ;; Cyclic mut shared class graph + self-referential var closure cycle (BIP050-D3)
-                def Node = class (def id: int, var next: mut shared Node? = null) ()
+                # Cyclic mut shared class graph + self-referential var closure cycle (BIP050-D3)
+                def Node = class (def id: int, var next: mut shared Node? = null)
 
                 def buildAndCollectCycles = fn io (): int -> (
-                    for i in 0..<20 then (
+                    for i in 0..<20 do (
                         def a: mut shared Node = Node(i)
                         def b: mut shared Node = Node(i + 100)
                         a.next = b
@@ -486,7 +486,7 @@ public class NativeCppBackendTestCase {
                     1
                 )
 
-                ;; 1. PodRecord value struct + inline POD array + nullable PodRecord loan_ptr
+                # 1. PodRecord value struct + inline POD array + nullable PodRecord loan_ptr
                 def pts = (array of Vec2).of(Vec2(1.0, 2.0), Vec2(3.0, 4.0))
                 def sum = pts.get(0) + pts.get(1)
                 assert(sum == Vec2(4.0, 6.0) and sum.normSq() == 52.0)
@@ -498,7 +498,7 @@ public class NativeCppBackendTestCase {
                     freeze(move(b))
                 )
 
-                ;; 2. mut unique -> mutation -> freeze -> const shared + borrowed loan_ptr
+                # 2. mut unique -> mutation -> freeze -> const shared + borrowed loan_ptr
                 def uBuf: mut unique MutBuf = MutBuf(10)
                 def frozenBuf = freezeMut(move(uBuf))
                 assert(frozenBuf.total == 42)
@@ -507,7 +507,7 @@ public class NativeCppBackendTestCase {
                 assert(borrowOrAlloc(false, baseTag).label == "borrowed")
                 assert(borrowOrAlloc(true, baseTag).score == 99)
 
-                ;; 3. Generational cycle collector
+                # 3. Generational cycle collector
                 assert(buildAndCollectCycles() == 1)
                 println("POD_CAPS_CYCLES_OK")
                 """,
@@ -572,13 +572,13 @@ public class NativeCppBackendTestCase {
                     def weight: fn (): int
                 )
 
-                ;; Unboxed PodRecord implementing two interfaces ($u0 companion + intersection bitset)
+                # Unboxed PodRecord implementing two interfaces ($u0 companion + intersection bitset)
                 def Coin = record (cents: int) implements Describable, Weighted (
                     def tag = fn (): string -> ("coin:" + string(this.cents))
                     def weight = fn (): int -> (this.cents)
                 )
 
-                ;; Heap class overriding default interface method and calling super(Describable).describe()
+                # Heap class overriding default interface method and calling super(Describable).describe()
                 def Bag = class (def label: string, def w: int) implements Describable, Weighted (
                     def tag = fn (): string -> (this.label)
                     def weight = fn (): int -> (this.w)
@@ -589,39 +589,39 @@ public class NativeCppBackendTestCase {
                     if x is (Describable & Weighted) then (x.weight()) else (-1)
                 )
 
-                ;; Value-backed enum + range + fromValue
+                # Value-backed enum + range + fromValue
                 def Tier = enum of string (
                     def BRONZE = "b"
                     def SILVER = "s"
                     def GOLD = "g"
                 )
 
-                ;; Open nominal user exception hierarchy
-                def AppError = record (code: int, message: string) ()
+                # Open nominal user exception hierarchy
+                def AppError = record (code: int, message: string)
 
-                ;; Overload set + variadic tuple-pack forwarding
+                # Overload set + variadic tuple-pack forwarding
                 def fmt = overload (
                     fn (n: int): string -> ("i:" + string(n)),
                     fn (s: string): string -> ("s:" + s)
                 )
-                def applyAll = fn of (Args..., R) calling f (f: fn (Args...): R, args: Args...): R -> (
+                def applyAll of (Args..., R) = fn calling f (f: fn (Args...): R, args: Args...): R -> (
                     f(...args)
                 )
 
-                ;; 1. Interface $ITable + $u0 PodRecord dispatch + default/super + classof
+                # 1. Interface $ITable + $u0 PodRecord dispatch + default/super + classof
                 def c: Describable = Coin(25)
                 def b: Describable = Bag("loot", 100)
                 assert(c.describe() == "[coin:25]" and b.describe() == "bag=[loot]")
                 assert(checkBoth(Coin(10)) == 10 and checkBoth("nope") == -1)
                 assert(classof(Coin(5)) == Coin and classof(Bag("x", 1)) == Bag)
 
-                ;; 2. Enums & enum ranges
+                # 2. Enums & enum ranges
                 assert(Tier.fromValue("s") == Tier.SILVER and Tier.fromValue("z") == null)
                 var tierCodes = ""
-                for t in Tier.BRONZE..Tier.GOLD then (tierCodes = tierCodes + t.value)
+                for t in Tier.BRONZE..Tier.GOLD do (tierCodes = tierCodes + t.value)
                 assert(tierCodes == "bsg" and Tier.SILVER in Tier.BRONZE..Tier.GOLD)
 
-                ;; 3. Closures (local var BabbleCell), overloads, union-split dispatch, and tuple-pack forwarding
+                # 3. Closures (local var BabbleCell), overloads, union-split dispatch, and tuple-pack forwarding
                 def checkClosureCell = fn io (): int -> (
                     var acc = 0
                     def addAcc = fn io (d: int): int -> (acc += d; acc)
@@ -632,7 +632,7 @@ public class NativeCppBackendTestCase {
                 def pickFmt = fn (v: int | string): string -> (fmt(v))
                 assert(pickFmt(7) == "i:7" and pickFmt("hi") == "s:hi")
 
-                ;; 4. Collections, live subList view, sortedset/sortedmap, and lazy infinite std/func
+                # 4. Collections, live subList view, sortedset/sortedmap, and lazy infinite std/func
                 def xs = list(10, 20, 30, 40)
                 xs.subList(1, 3).set(0, 99)
                 assert(xs == list(10, 99, 30, 40))
@@ -643,7 +643,7 @@ public class NativeCppBackendTestCase {
                 def firstFive = func.iterate(1, fn (n: int): int -> (n * 2)).take(5).toList()
                 assert(firstFive == list(1, 2, 4, 8, 16))
 
-                ;; 5. Destructuring match (records, tuples, sequences with rest)
+                # 5. Destructuring match (records, tuples, sequences with rest)
                 def item: any = tuple(Coin(50), list(1, 2, 3, 4))
                 def matched = match item
                     case is tuple(is Coin(def cents), is list(def head: int, ...def tail)) if cents >= 25 then (
@@ -652,11 +652,11 @@ public class NativeCppBackendTestCase {
                     else (-1)
                 assert(matched == 54)
 
-                ;; 6. Nominal user exception try / catch / finally
+                # 6. Nominal user exception try / catch / finally
                 var finCount = 0
                 def caught = try (
                     throw AppError(404, "missing")
-                ) catch e: AppError then (
+                ) catch e: AppError (
                     e.message + ":" + string(e.code)
                 ) finally (
                     finCount += 1
@@ -699,20 +699,20 @@ public class NativeCppBackendTestCase {
                 assert(native.c.cos(0.0) == 1.0)
                 assert(native.c.strlen("héllo") == 6L)
 
-                ;; StructLayout + Ptr value types
+                # StructLayout + Ptr value types
                 def layout = c.StructLayout("Pair", 16, 8)
                 assert(layout.byteSize == 16 and layout.alignment == 8)
                 def p0 = c.Ptr(1024L)
                 assert(p0.address == 1024L and not p0.isNull() and c.Ptr.NULL.isNull())
 
-                ;; Dynamic host library lookup via cosmo_dlopen / dlopen ("self")
+                # Dynamic host library lookup via cosmo_dlopen / dlopen ("self")
                 def lib = c.Library.open("self")
                 def absSym = lib.lookup("labs", c.Signature(list("long"), "long"))
                 assert(absSym.callI64(list(-42L)) == 42L)
                 var missingFailed = false
                 try (
                     lib.lookup("__babble_nonexistent_sym_999__", c.Signature(list(), "int"))
-                ) catch e: ffi.FfiError then (
+                ) catch e: ffi.FfiError (
                     missingFailed = (e.kind == ffi.FfiErrorKind.SYMBOL_NOT_FOUND)
                 )
                 assert(missingFailed)
@@ -775,9 +775,9 @@ public class NativeCppBackendTestCase {
                 mainBa,
                 """
                 def par = import("std/parallel")
-                def Pt = record (x: int, y: int) ()
+                def Pt = record (x: int, y: int)
 
-                ;; 1. Structured parallel (...) then (...) + nested parallel (...)
+                # 1. Structured parallel (...) then (...) + nested parallel (...)
                 def total = parallel (
                     def a = parallel (
                         def x = 10 + 20
@@ -791,29 +791,29 @@ public class NativeCppBackendTestCase {
                 )
                 assert(total == 400)
 
-                ;; 2. Exception propagation & deterministic suppressed error aggregation
+                # 2. Exception propagation & deterministic suppressed error aggregation
                 def errMsg = try (
                     parallel (
                         def bad1: int = throw exception("boom-1")
                         def bad2: int = throw exception("boom-2")
                     ) then (bad1 + bad2)
                     "none"
-                ) catch e: exception then (
+                ) catch e: exception (
                     "" + e.getMessage()
                 )
                 assert(errMsg == "boom-1" or errMsg == "boom-2")
 
-                ;; 3. std/parallel data-parallel combinators across ranges, lists, and POD record arrays
+                # 3. std/parallel data-parallel combinators across ranges, lists, and POD record arrays
                 def sqs = par.map(1..64, fn (x: int): int -> (x * x), threads: 4, chunkSize: 5)
                 assert(sqs.size() == 64 and sqs.get(0) == 1 and sqs.get(63) == 4096)
 
                 def longs = par.mapLong(1L..10L, fn (x: long): long -> (x * 10L), threads: 3)
                 assert(longs.size() == 10 and longs.get(9) == 100L)
 
-                def evens = par.filter(1..50, fn (x: int): bool -> (x mod 2 == 0), threads: 4, chunkSize: 7)
+                def evens = par.filter(1..50, fn (x: int): bool -> (x % 2 == 0), threads: 4, chunkSize: 7)
                 assert(evens.size() == 25 and evens.get(0) == 2 and evens.get(24) == 50)
 
-                ;; Non-identity seed applied once across multi-chunk reduction
+                # Non-identity seed applied once across multi-chunk reduction
                 def sumPlusSeed = par.reduce(
                     1..100,
                     1000,
@@ -828,7 +828,7 @@ public class NativeCppBackendTestCase {
                 par.mapInPlace(arr, fn (v: int): int -> (v * 2), threads: 4, chunkSize: 6)
                 assert(arr.get(0) == 2 and arr.get(31) == 64)
 
-                ;; Unboxed POD record array through polymorphic std/parallel
+                # Unboxed POD record array through polymorphic std/parallel
                 def pts = (array of Pt).of(Pt(1, 2), Pt(3, 4), Pt(5, 6), Pt(7, 8))
                 par.mapInPlace(pts, fn (p: Pt): Pt -> (Pt(p.x * 10, p.y * 10)), threads: 2, chunkSize: 1)
                 def sums = par.map(pts, fn (p: Pt): int -> (p.x + p.y), threads: 2, chunkSize: 1)
@@ -901,14 +901,14 @@ public class NativeCppBackendTestCase {
                     def netMod = import("std/net")
                     def text = import("std/text")
 
-                    ;; 1. std/time
+                    # 1. std/time
                     def t0 = time.clock.now()
                     time.clock.sleep(time.Duration.millis(2L))
                     def t1 = time.clock.now()
                     assert(t1.since(t0).inNanos() >= 0L)
                     assert(time.clock.epochMillis() > 1700000000000L)
 
-                    ;; 2. std/sys
+                    # 2. std/sys
                     def ri = sys.runtimeInfo()
                     assert(ri.target == "native" and ri.cpuCount >= 1 and ri.os.length() > 0)
                     sys.collectCycles()
@@ -920,7 +920,7 @@ public class NativeCppBackendTestCase {
                     def pr = sys.process.exec(list("/bin/echo", "subproc-hi"))
                     assert(pr.exitCode == 0 and pr.stdout.trim() == "subproc-hi")
 
-                    ;; 3. std/io
+                    # 3. std/io
                     def base = sys.args.get(1)
                     def sub = io.Path(base).join("nested").raw
                     io.fs.mkdirs(sub)
@@ -935,7 +935,7 @@ public class NativeCppBackendTestCase {
                     assert(io.fs.exists(moved) and not io.fs.exists(fpath))
                     assert(io.fs.remove(moved))
 
-                    ;; 4. std/net: DNS, UDP loopback, TCP loopback, and HTTP/1.1 loopback
+                    # 4. std/net: DNS, UDP loopback, TCP loopback, and HTTP/1.1 loopback
                     assert(netMod.net.resolve("127.0.0.1").size() >= 1)
 
                     def udpSrv = netMod.net.bindUdp(netMod.SocketAddr("127.0.0.1", 0))
@@ -947,7 +947,7 @@ public class NativeCppBackendTestCase {
                     udpCli.close()
                     udpSrv.close()
 
-                    ;; TCP listener + client handshake
+                    # TCP listener + client handshake
                     def listener = netMod.net.listen(netMod.SocketAddr("127.0.0.1", 0))
                     def lAddr = listener.localAddr()
                     def tcpCli = netMod.net.connect(lAddr, time.Duration.millis(2000L))
@@ -960,7 +960,7 @@ public class NativeCppBackendTestCase {
                     tcpSrv.close()
                     listener.close()
 
-                    ;; HTTP/1.1 GET 200, POST 200, and GET 404
+                    # HTTP/1.1 GET 200, POST 200, and GET 404
                     def httpBase = "http://127.0.0.1:" + sys.args.get(2)
                     def r200 = netMod.http.get(httpBase + "/ping")
                     assert(r200.status == 200 and r200.text() == "pong-ok")
@@ -1040,7 +1040,7 @@ public class NativeCppBackendTestCase {
                 def scaleByMask = fn (dst: mut array of double, mask: array of int): double -> (
                     var acc = 0.0
                     def n = dst.size()
-                    for i in 0..<n then (
+                    for i in 0..<n do (
                         def v = dst.get(i) * double(mask.get(i))
                         dst.set(i, v)
                         acc += v
@@ -1053,47 +1053,47 @@ public class NativeCppBackendTestCase {
                     a.get(0)
                 )
 
-                def Box = class (def v: int) ()
-                def CyclicNode = class (def id: int, var next: mut shared CyclicNode? = null) ()
+                def Box = class (def v: int)
+                def CyclicNode = class (def id: int, var next: mut shared CyclicNode? = null)
 
-                ;; Exercise SIMD ASCII + mixed-UTF-8 length & Java hashCode across all vector tail lengths
+                # Exercise SIMD ASCII + mixed-UTF-8 length & Java hashCode across all vector tail lengths
                 var baseAscii = ""
-                for len in 0..96 then (
+                for len in 0..96 do (
                     assert(baseAscii.length() == len)
                     var expectedH = 0
-                    for k in 0..<len then (
+                    for k in 0..<len do (
                         expectedH = 31 * expectedH + int(baseAscii.charAt(k))
                     )
                     assert(baseAscii.hashCode() == expectedH)
-                    baseAscii = baseAscii + char(int('A') + (len mod 26))
+                    baseAscii = baseAscii + char(int('A') + (len % 26))
                 )
                 def mixed = "0123456789abcdef0123456789abcdef-é-🚀-0123456789abcdef0123456789abcdef"
                 assert(mixed.length() == 70)
                 var mixedExpectedH = 0
-                for k in 0..<mixed.length() then (
+                for k in 0..<mixed.length() do (
                     mixedExpectedH = 31 * mixedExpectedH + int(mixed.charAt(k))
                 )
                 assert(mixed.hashCode() == mixedExpectedH)
 
-                ;; Exercise SIMD u32/u64 array fill + disjoint BABBLE_RESTRICT kernel + same-type alias
+                # Exercise SIMD u32/u64 array fill + disjoint BABBLE_RESTRICT kernel + same-type alias
                 def dArr = (array of double)(40)
                 def mArr = (array of int)(40)
-                for i in 0..<dArr.size() then (dArr.set(i, 2.5))
-                for i in 0..<mArr.size() then (mArr.set(i, 4))
+                for i in 0..<dArr.size() do (dArr.set(i, 2.5))
+                for i in 0..<mArr.size() do (mArr.set(i, 4))
                 assert(scaleByMask(dArr, mArr) == 400.0)
                 def otherArr = (array of double)(4)
                 otherArr.set(0, 10.0)
                 assert(mayAliasSameType(dArr, otherArr) == 11.0)
 
-                ;; Exercise non-ASan 64 KiB thread-local size-classed slab allocator:
-                ;; (a) Single-thread churn across small (32..512 B), large (> 512 B), and cyclic allocations
+                # Exercise non-ASan 64 KiB thread-local size-classed slab allocator:
+                # (a) Single-thread churn across small (32..512 B), large (> 512 B), and cyclic allocations
                 var churnSum = 0
-                for iter in 0..<15000 then (
+                for iter in 0..<15000 do (
                     def b = Box(iter)
                     def s = "item-" + iter + "-padding-for-slab-size-classes"
                     churnSum += b.v + s.length()
-                    if (iter mod 500) == 0 then (
-                        def big = (array of long)(128) ;; > 512 B large-malloc path
+                    if (iter % 500) == 0 then (
+                        def big = (array of long)(128) # > 512 B large-malloc path
                         big.set(127, long(iter))
                         churnSum += int(big.get(127))
                         def c1: mut shared CyclicNode = CyclicNode(iter)
@@ -1104,10 +1104,10 @@ public class NativeCppBackendTestCase {
                 )
                 sys.collectCycles()
 
-                ;; (b) Cross-thread allocation & remote_free reclamation across parallel (...) workers
+                # (b) Cross-thread allocation & remote_free reclamation across parallel (...) workers
                 def sharedBoxes = par.map(0..<2000, fn (i: int): shared Box -> (Box(i * 3)), threads: 4, chunkSize: 32)
                 assert(sharedBoxes.size() == 2000 and sharedBoxes.get(1999).v == 5997)
-                ;; Re-allocate on main thread after sharedBoxes drops to exercise remote_free draining
+                # Re-allocate on main thread after sharedBoxes drops to exercise remote_free draining
                 def after = par.reduce(0..<2000, 0, fn (x: int): int -> (Box(x).v), fn (a: int, b: int): int -> (a + b), threads: 4, chunkSize: 64)
                 assert(after == 1999000)
                 println("SIMD_SLAB_OK:" + churnSum)

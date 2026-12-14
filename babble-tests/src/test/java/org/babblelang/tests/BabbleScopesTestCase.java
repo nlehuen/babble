@@ -52,9 +52,7 @@ public class BabbleScopesTestCase extends BabbleTestBase {
     public void testBranchesAndLoopBodiesAreScopes() {
         assertStaticFails("def i = 1; if i > 0 then ( def y = 1 ); y", "No such name: y", 41);
         assertStaticFails(
-                "var i = 0; while i < 3 then ( def x = i * 2; i = i + 1 ); x",
-                "No such name: x",
-                59);
+                "var i = 0; while i < 3 do ( def x = i * 2; i = i + 1 ); x", "No such name: x", 57);
     }
 
     @Test
@@ -71,14 +69,14 @@ public class BabbleScopesTestCase extends BabbleTestBase {
         Assertions.assertEquals(
                 4,
                 interpret(
-                        "var i = 0; var s = 0; while i < 3 then ( def x = i * 2; s = s + x; i = i + 1 ); s - 2"));
+                        "var i = 0; var s = 0; while i < 3 do ( def x = i * 2; s = s + x; i = i + 1 ); s - 2"));
         // Closures created in different iterations capture different variables.
         Assertions.assertEquals(
                 3,
                 interpret(
-                        "def Box = class (def f: fn (): int) ()\n"
+                        "def Box = class (def f: fn (): int)\n"
                                 + "def l: mut java.util.List of Box = java.util.ArrayList(); var i = 0\n"
-                                + "while i < 3 then ( def x = i; l.add(Box(fn () -> ( x ))); i = i + 1 )\n"
+                                + "while i < 3 do ( def x = i; l.add(Box(fn () -> ( x ))); i = i + 1 )\n"
                                 + "(l.get(0) as Box).f() + (l.get(1) as Box).f() + (l.get(2) as Box).f()"));
     }
 
@@ -100,11 +98,11 @@ public class BabbleScopesTestCase extends BabbleTestBase {
         assertFails("def f = fn (a: int) -> ( def a = 2 ); 1", "Name already defined: a");
         assertFails("def f = fn (a: int, a: int) -> ( a ); 1", "Name already defined: a");
         assertFails(
-                "var i = 0; def f = fn (v: int) -> ( i < 1 ); while f(def x = 1) then ( i = 1 )",
+                "var i = 0; def f = fn (v: int) -> ( i < 1 ); while f(def x = 1) do ( i = 1 )",
                 "Definition in a while test: x");
         // A block in the test is a scope of its own, entered on every evaluation.
         Assertions.assertDoesNotThrow(
-                () -> interpret("var i = 0; while ( def x = i; x < 2 ) then ( i = i + 1 )"));
+                () -> interpret("var i = 0; while ( def x = i; x < 2 ) do ( i = i + 1 )"));
     }
 
     @Test

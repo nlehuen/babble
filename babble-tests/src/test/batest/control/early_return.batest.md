@@ -7,7 +7,7 @@ References: TypeChecker, Interpreter, HirBuilder
 ```babble
 def findFirstEven = fn (n: int): int -> (
     var i = 1
-    while i <= n then (
+    while i <= n do (
         if i == 4 then (
             return i
         )
@@ -22,8 +22,8 @@ assert(findFirstEven(2) == -1)
 ## Early return widens int to double when matching explicit return type
 
 ```babble
-;; skip babblebabble: uses Java classes
-;; skip interpreter-lean: unsupported: 'string'
+# skip babblebabble: uses Java classes
+# skip interpreter-lean: unsupported: 'string'
 def f = fn (flag: bool): double -> (
     if flag then (
         return 3
@@ -38,7 +38,7 @@ assert(f(false) == 4.5)
 ## Case 3
 
 ```babble
-;; skip verifier-lean: outside the fragment: comparison with null
+# skip verifier-lean: outside the fragment: comparison with null
 def f = fn (x: int) -> (
     if x < 0 then (
         return null
@@ -52,7 +52,7 @@ assert(f(5) == 10)
 ## Error: Type error: expected int, got string
 
 ```babble
-;; skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble, interpreter-lean: expects a front-end error
 def f = fn (x: int): int -> (
     if x < 0 then (
         return "bad"
@@ -68,7 +68,7 @@ Type error: expected int, got string
 ## Error: return outside of a function
 
 ```babble
-;; skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble, interpreter-lean: expects a front-end error
 return 1
 ```
 

@@ -3,8 +3,8 @@
 Covers `ClassGen.emitJavaMethodBridge`, `AssignAndMemberEmitter.emitThisFieldAssign` and `emitSimpleJavaFieldAssign`, `HirBuilder.isPureStaticJavaChain`, and `MethodEntryEmitter.scanNeedsNamespace` at `-O0`.
 
 ```babble
-;; babble module=xm_field_box.ba
-export def MBox = class (var n: int, var d: double, var s: string) ()
+# babble module=xm_field_box.ba
+export def MBox = class (var n: int, var d: double, var s: string)
 ```
 
 ```skip
@@ -41,8 +41,8 @@ assert(en == 3 and ed == 5.0 and es == "q" and m.n == 7 and m.d == 6.0)
 ## Java instance field assignment (discarded, value-needed, and compound)
 
 ```babble
-;; skip babblebabble: uses Java classes
-;; skip wasm, native: not portable: java.awt.Point
+# skip babblebabble: uses Java classes
+# skip wasm, native: not portable: java.awt.Point
 def p = java.awt.Point(1, 2)
 p.x = 10
 def vx = (p.x = 12)
@@ -54,8 +54,8 @@ assert(p.x == 12 and vx == 12 and p.y == 10 and vy == 10)
 ## Java DoubleBinaryOperator bridge with optional trailing param
 
 ```babble
-;; skip babblebabble: uses Java classes
-;; skip wasm, native: not portable: java.util.function.DoubleBinaryOperator.applyAsDouble
+# skip babblebabble: uses Java classes
+# skip wasm, native: not portable: java.util.function.DoubleBinaryOperator.applyAsDouble
 def DAdd = class () implements java.util.function.DoubleBinaryOperator (
     def applyAsDouble = fn (a: double, b: double, c: double = 1.0): double -> (a + b + c)
 )
@@ -66,8 +66,8 @@ assert(d.applyAsDouble(2.0, 3.0) == 6.0)
 ## Java LongUnaryOperator bridge
 
 ```babble
-;; skip babblebabble: uses Java classes
-;; skip wasm, native: not portable: java.util.function.LongUnaryOperator.applyAsLong
+# skip babblebabble: uses Java classes
+# skip wasm, native: not portable: java.util.function.LongUnaryOperator.applyAsLong
 def LInc = class () implements java.util.function.LongUnaryOperator (
     def applyAsLong = fn (x: long): long -> (x + 2L)
 )
@@ -78,11 +78,11 @@ assert(l.applyAsLong(5L) == 7L)
 ## Java Comparator bridge via inherited Babble interface default
 
 ```babble
-;; skip babblebabble: uses Java classes
+# skip babblebabble: uses Java classes
 def DefCmp = interface (
     def compare = fn (a: any?, b: any?): int -> (0)
 )
-def UseDef = class () implements DefCmp, java.util.Comparator of any? ()
+def UseDef = class () implements DefCmp, java.util.Comparator of any?
 def c: mut shared java.util.Comparator of any? = UseDef()
 assert(c.compare(1, 2) == 0)
 ```
@@ -90,10 +90,10 @@ assert(c.compare(1, 2) == 0)
 ## Java IntUnaryOperator bridge with rest parameter
 
 ```babble
-;; skip babblebabble: uses Java classes
-;; skip wasm, native: not portable: java.util.function.IntUnaryOperator.applyAsInt
+# skip babblebabble: uses Java classes
+# skip wasm, native: not portable: java.util.function.IntUnaryOperator.applyAsInt
 def RestRun = class () implements java.util.function.IntUnaryOperator (
-    def applyAsInt = fn (xs: int...): int -> (var s = 0; for x in xs then (s += x); s)
+    def applyAsInt = fn (xs: int...): int -> (var s = 0; for x in xs do (s += x); s)
 )
 def r: mut shared java.util.function.IntUnaryOperator = RestRun()
 assert(r.applyAsInt(9) == 9)
@@ -102,14 +102,14 @@ assert(r.applyAsInt(9) == 9)
 ## Static Java nested-class chain and Java field scan in method
 
 ```babble
-;; skip babblebabble: uses Java classes
-;; skip wasm, native: not portable: java.*
+# skip babblebabble: uses Java classes
+# skip wasm, native: not portable: java.*
 def may = fn (b: bool): int -> (if b then (throw exception("x")) else (0))
 def Scan1 = class () (
     def run = fn io (): int -> (
         def ub = java.lang.Character.UnicodeBlock.of('A')
         def p = java.awt.Point(3, 4); p.x = 5
-        def t = try (may(false) + p.x + p.y) catch _ then (0) finally (p.y = 6)
+        def t = try (may(false) + p.x + p.y) catch _ (0) finally (p.y = 6)
         t + (if ub != null then (1) else (0))
     )
 )
@@ -121,7 +121,7 @@ assert(Scan1().run() == 10)
 ```babble
 def Scan2 = class () (
     def run = fn io (): int -> (
-        def Loc = class (def v: int) ()
+        def Loc = class (def v: int)
         def I = interface (def g: fn (): int)
         def ov = overload (fn (x: int): int -> (x), fn (s: string): int -> (s.length()))
         Loc(1).v + ov(2) + ov("abc")
@@ -133,8 +133,8 @@ assert(Scan2().run() == 6)
 ## Pure static Java chains: parenthesized, javax, local alias, dynamic receiver, and Java enum range
 
 ```babble
-;; skip babblebabble: uses Java classes
-;; skip wasm, native: not portable: java.*
+# skip babblebabble: uses Java classes
+# skip wasm, native: not portable: java.*
 def getMath = fn () -> (java.lang.Math)
 def run = fn io (): int -> (
     def a = (java.lang.Math).abs(-3)
@@ -151,8 +151,8 @@ assert(run() == 13)
 ## Java collection array element types
 
 ```babble
-;; skip babblebabble: uses Java classes
-;; skip wasm, native: not portable: java.util.ArrayList
+# skip babblebabble: uses Java classes
+# skip wasm, native: not portable: java.util.ArrayList
 def f = fn io (): int -> (
     def a1 = (array of java.util.ArrayList of int).of(java.util.ArrayList())
     def a2 = (array of java.util.TreeSet of int).of(java.util.TreeSet())
@@ -165,8 +165,8 @@ assert(f() == 3)
 ## Java map and nested Java class array element types
 
 ```babble
-;; skip babblebabble: uses Java classes
-;; skip wasm, native: not portable: java.util.TreeMap
+# skip babblebabble: uses Java classes
+# skip wasm, native: not portable: java.util.TreeMap
 def f = fn io (): int -> (
     def a4 = (array of java.util.TreeMap of (string, int)).of(java.util.TreeMap())
     def a5 = (array of java.util.LinkedHashMap of (string, int)).of(java.util.LinkedHashMap())
@@ -179,8 +179,8 @@ assert(f() == 3)
 ## Java Map.Entry array element type and Java interface intersection match
 
 ```babble
-;; skip babblebabble: uses Java classes
-;; skip wasm, native: not portable: java.lang.Runnable
+# skip babblebabble: uses Java classes
+# skip wasm, native: not portable: java.lang.Runnable
 def B = class () implements java.lang.Runnable, java.io.Closeable (
     def run = fn () -> ()
     def close = fn () -> ()

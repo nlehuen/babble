@@ -1,6 +1,6 @@
-;; Core builtins, std/atoms prelude markers, and Wasm-portable java.lang.* intrinsics
-;; (backed by host std/math & std/text, zero java.* imports) for babblebabble (BIP035-I2).
-;; Pure portable Babble (WASM_BARE-clean).
+# Core builtins, std/atoms prelude markers, and Wasm-portable java.lang.* intrinsics
+# (backed by host std/math & std/text, zero java.* imports) for babblebabble (BIP035-I2).
+# Pure portable Babble (WASM_BARE-clean).
 
 def math = import("std/math")
 def text = import("std/text")
@@ -18,17 +18,17 @@ export def ImportHook = interface (
     def loadModule: fn io (spec: string): shared Val
 )
 
-;; --- Native function implementations ---
+# --- Native function implementations ---
 
 def PrintImpl = class (
     private def newLine: bool,
     private def defaultSink: vals.OutputSink
 ) implements vals.NativeFn (
-    def call = fn io shared (args: shared list of Val, names: list of string?, hook: shared CallHook): shared Val -> (
+    def call = fn shared io (args: shared list of Val, names: list of string?, hook: shared CallHook): shared Val -> (
         var target: Val? = null
         var redirected = false
         var i = 0
-        while i < args.size() then (
+        while i < args.size() do (
             if i < names.size() and names.get(i) != null and names.get(i)! == "to" then (
                 target = args.get(i)
                 redirected = true
@@ -37,7 +37,7 @@ def PrintImpl = class (
         )
         def sb = text.StringBuilder()
         var j = 0
-        while j < args.size() then (
+        while j < args.size() do (
             def isTo = j < names.size() and names.get(j) != null and names.get(j)! == "to"
             if not isTo then (
                 sb.append(ops.formatVal(args.get(j), hook))
@@ -69,7 +69,7 @@ def PrintImpl = class (
 )
 
 def AssertImpl = class () implements vals.NativeFn (
-    def call = fn io shared (args: shared list of Val, names: list of string?, hook: shared CallHook): shared Val -> (
+    def call = fn shared io (args: shared list of Val, names: list of string?, hook: shared CallHook): shared Val -> (
         if args.size() == 0 then (
             vals.runtimeError("assert() called without parameters")
         )
@@ -97,7 +97,7 @@ def AssertImpl = class () implements vals.NativeFn (
 )
 
 def SameImpl = class () implements vals.NativeFn (
-    def call = fn io shared (args: shared list of Val, names: list of string?, hook: shared CallHook): shared Val -> (
+    def call = fn shared io (args: shared list of Val, names: list of string?, hook: shared CallHook): shared Val -> (
         if args.size() != 2 then (
             vals.runtimeError("same() takes 2 arguments, " + string(args.size()) + " given")
         )
@@ -106,7 +106,7 @@ def SameImpl = class () implements vals.NativeFn (
 )
 
 def ClassofImpl = class () implements vals.NativeFn (
-    def call = fn io shared (args: shared list of Val, names: list of string?, hook: shared CallHook): shared Val -> (
+    def call = fn shared io (args: shared list of Val, names: list of string?, hook: shared CallHook): shared Val -> (
         if args.size() != 1 then (
             vals.runtimeError("classof() takes 1 argument, " + string(args.size()) + " given")
         )
@@ -115,7 +115,7 @@ def ClassofImpl = class () implements vals.NativeFn (
 )
 
 def IdentityImpl = class (private def fnName: string) implements vals.NativeFn (
-    def call = fn io shared (args: shared list of Val, names: list of string?, hook: shared CallHook): shared Val -> (
+    def call = fn shared io (args: shared list of Val, names: list of string?, hook: shared CallHook): shared Val -> (
         if args.size() != 1 then (
             vals.runtimeError(this.fnName + "() takes 1 argument, " + string(args.size()) + " given")
         )
@@ -124,13 +124,13 @@ def IdentityImpl = class (private def fnName: string) implements vals.NativeFn (
 )
 
 def DiscardImpl = class () implements vals.NativeFn (
-    def call = fn io shared (args: shared list of Val, names: list of string?, hook: shared CallHook): shared Val -> (
+    def call = fn shared io (args: shared list of Val, names: list of string?, hook: shared CallHook): shared Val -> (
         vals.NULL_VAL
     )
 )
 
-;; The host's range error quotes babblebabble's own converting expression (`v.v = 300`): quote the
-;; caller's argument instead, as Java's runtime does (`Out of the byte range: n = 300`).
+# The host's range error quotes babblebabble's own converting expression (`v.v = 300`): quote the
+# caller's argument instead, as Java's runtime does (`Out of the byte range: n = 300`).
 def quoteRangeError = fn (gt: shared vals.GuestThrow, argText: string?): shared vals.GuestThrow -> (
     def ex = gt.thrown
     if argText == null or not (ex is vals.ExceptionVal) then (return gt)
@@ -148,20 +148,20 @@ def quoteRangeError = fn (gt: shared vals.GuestThrow, argText: string?): shared 
 )
 
 def ConvertImpl = class (private def target: string) implements vals.NativeFn (
-    def call = fn io shared (args: shared list of Val, names: list of string?, hook: shared CallHook): shared Val -> (
+    def call = fn shared io (args: shared list of Val, names: list of string?, hook: shared CallHook): shared Val -> (
         if args.size() != 1 then (
             vals.runtimeError(this.target + "() takes 1 argument, " + string(args.size()) + " given")
         )
         try (
             ops.convertScalar(this.target, args.get(0), hook)
-        ) catch gt: vals.GuestThrow then (
+        ) catch gt: vals.GuestThrow (
             throw quoteRangeError(gt, hook.argText(0))
         )
     )
 )
 
 def ExceptionCtorImpl = class () implements vals.NativeFn (
-    def call = fn io shared (args: shared list of Val, names: list of string?, hook: shared CallHook): shared Val -> (
+    def call = fn shared io (args: shared list of Val, names: list of string?, hook: shared CallHook): shared Val -> (
         if args.size() == 0 then (
             return vals.ExceptionVal("", null, list())
         )
@@ -172,7 +172,7 @@ def ExceptionCtorImpl = class () implements vals.NativeFn (
 )
 
 def ImportImpl = class (private def loader: ImportHook) implements vals.NativeFn (
-    def call = fn io shared (args: shared list of Val, names: list of string?, hook: shared CallHook): shared Val -> (
+    def call = fn shared io (args: shared list of Val, names: list of string?, hook: shared CallHook): shared Val -> (
         if args.size() != 1 then (
             vals.runtimeError("import() takes 1 argument, " + string(args.size()) + " given")
         )
@@ -184,10 +184,10 @@ def ImportImpl = class (private def loader: ImportHook) implements vals.NativeFn
     )
 )
 
-;; --- Wasm-portable java.lang.* intrinsics (backed by host std/math & std/text) ---
+# --- Wasm-portable java.lang.* intrinsics (backed by host std/math & std/text) ---
 
 def StringCopyValueOfImpl = class () implements vals.NativeFn (
-    def call = fn io shared (args: shared list of Val, names: list of string?, hook: shared CallHook): shared Val -> (
+    def call = fn shared io (args: shared list of Val, names: list of string?, hook: shared CallHook): shared Val -> (
         def arr = args.get(0) as vals.ArrayVal
         def items = vals.arrayItems(arr)
         def offset = if args.size() >= 2 then (ops.asInt(args.get(1))) else (0)
@@ -197,7 +197,7 @@ def StringCopyValueOfImpl = class () implements vals.NativeFn (
         )
         def sb = text.StringBuilder()
         var i = 0
-        while i < count then (
+        while i < count do (
             def ch = items.get(offset + i) as vals.CharVal
             sb.appendChar(ch.v)
             i += 1
@@ -207,7 +207,7 @@ def StringCopyValueOfImpl = class () implements vals.NativeFn (
 )
 
 def MathIntrinsicImpl = class (private def op: string) implements vals.NativeFn (
-    def call = fn io shared (args: shared list of Val, names: list of string?, hook: shared CallHook): shared Val -> (
+    def call = fn shared io (args: shared list of Val, names: list of string?, hook: shared CallHook): shared Val -> (
         match this.op
             case "sqrt" then (vals.DoubleVal(math.sqrt(ops.asDouble(args.get(0)))))
             case "floor" then (vals.DoubleVal(math.floor(ops.asDouble(args.get(0)))))
@@ -219,7 +219,7 @@ def MathIntrinsicImpl = class (private def op: string) implements vals.NativeFn 
                 def diff = x - fl
                 if diff < 0.5 then (return vals.DoubleVal(fl))
                 if diff > 0.5 then (return vals.DoubleVal(fl + 1.0))
-                ;; Ties to even
+                # Ties to even
                 def half = fl * 0.5
                 if math.floor(half) == half then (vals.DoubleVal(fl)) else (vals.DoubleVal(fl + 1.0))
             )
@@ -272,7 +272,7 @@ def MathIntrinsicImpl = class (private def op: string) implements vals.NativeFn 
 )
 
 def FloatIntrinsicImpl = class (private def op: string) implements vals.NativeFn (
-    def call = fn io shared (args: shared list of Val, names: list of string?, hook: shared CallHook): shared Val -> (
+    def call = fn shared io (args: shared list of Val, names: list of string?, hook: shared CallHook): shared Val -> (
         match this.op
             case "floatToIntBits" then (vals.IntVal(math.floatToBits(ops.asFloat(args.get(0)))))
             case "floatToRawIntBits" then (vals.IntVal(math.floatToRawBits(ops.asFloat(args.get(0)))))
@@ -285,7 +285,7 @@ def FloatIntrinsicImpl = class (private def op: string) implements vals.NativeFn
 )
 
 def DoubleIntrinsicImpl = class (private def op: string) implements vals.NativeFn (
-    def call = fn io shared (args: shared list of Val, names: list of string?, hook: shared CallHook): shared Val -> (
+    def call = fn shared io (args: shared list of Val, names: list of string?, hook: shared CallHook): shared Val -> (
         match this.op
             case "doubleToLongBits" then (vals.LongVal(math.doubleToBits(ops.asDouble(args.get(0)))))
             case "doubleToRawLongBits" then (vals.LongVal(math.doubleToRawBits(ops.asDouble(args.get(0)))))
@@ -298,7 +298,7 @@ def DoubleIntrinsicImpl = class (private def op: string) implements vals.NativeF
 )
 
 def IntBitIntrinsicImpl = class (private def op: string) implements vals.NativeFn (
-    def call = fn io shared (args: shared list of Val, names: list of string?, hook: shared CallHook): shared Val -> (
+    def call = fn shared io (args: shared list of Val, names: list of string?, hook: shared CallHook): shared Val -> (
         match this.op
             case "numberOfLeadingZeros" then (vals.IntVal(math.leadingZeros(ops.asInt(args.get(0)))))
             case "numberOfTrailingZeros" then (vals.IntVal(math.trailingZeros(ops.asInt(args.get(0)))))
@@ -310,7 +310,7 @@ def IntBitIntrinsicImpl = class (private def op: string) implements vals.NativeF
 )
 
 def LongBitIntrinsicImpl = class (private def op: string) implements vals.NativeFn (
-    def call = fn io shared (args: shared list of Val, names: list of string?, hook: shared CallHook): shared Val -> (
+    def call = fn shared io (args: shared list of Val, names: list of string?, hook: shared CallHook): shared Val -> (
         match this.op
             case "numberOfLeadingZeros" then (vals.IntVal(math.leadingZeros(ops.asLong(args.get(0)))))
             case "numberOfTrailingZeros" then (vals.IntVal(math.trailingZeros(ops.asLong(args.get(0)))))
@@ -329,11 +329,11 @@ def makeMarkerIface = fn io (id: int, name: string, env: Env): vals.InterfaceVal
 )
 
 def buildJavaNamespace = fn io (state: mut shared vals.EvalState, rootEnv: Env): vals.NamespaceVal -> (
-    ;; java.lang.String
+    # java.lang.String
     def stringNs = map of (string, Val) ()
     stringNs.put("copyValueOf", vals.NativeVal("copyValueOf", StringCopyValueOfImpl()))
 
-    ;; java.lang.Math
+    # java.lang.Math
     def mathNs = map of (string, Val) ()
     mathNs.put("sqrt", vals.NativeVal("sqrt", MathIntrinsicImpl("sqrt")))
     mathNs.put("floor", vals.NativeVal("floor", MathIntrinsicImpl("floor")))
@@ -347,7 +347,7 @@ def buildJavaNamespace = fn io (state: mut shared vals.EvalState, rootEnv: Env):
     mathNs.put("PI", vals.DoubleVal(math.PI))
     mathNs.put("E", vals.DoubleVal(math.E))
 
-    ;; java.lang.Float
+    # java.lang.Float
     def floatNs = map of (string, Val) ()
     floatNs.put("floatToIntBits", vals.NativeVal("floatToIntBits", FloatIntrinsicImpl("floatToIntBits")))
     floatNs.put("floatToRawIntBits", vals.NativeVal("floatToRawIntBits", FloatIntrinsicImpl("floatToRawIntBits")))
@@ -359,7 +359,7 @@ def buildJavaNamespace = fn io (state: mut shared vals.EvalState, rootEnv: Env):
     floatNs.put("POSITIVE_INFINITY", vals.FloatVal(1.0f / 0.0f))
     floatNs.put("NEGATIVE_INFINITY", vals.FloatVal(-1.0f / 0.0f))
 
-    ;; java.lang.Double
+    # java.lang.Double
     def doubleNs = map of (string, Val) ()
     doubleNs.put("doubleToLongBits", vals.NativeVal("doubleToLongBits", DoubleIntrinsicImpl("doubleToLongBits")))
     doubleNs.put("doubleToRawLongBits", vals.NativeVal("doubleToRawLongBits", DoubleIntrinsicImpl("doubleToRawLongBits")))
@@ -371,7 +371,7 @@ def buildJavaNamespace = fn io (state: mut shared vals.EvalState, rootEnv: Env):
     doubleNs.put("POSITIVE_INFINITY", vals.DoubleVal(1.0 / 0.0))
     doubleNs.put("NEGATIVE_INFINITY", vals.DoubleVal(-1.0 / 0.0))
 
-    ;; java.lang.Integer
+    # java.lang.Integer
     def intNs = map of (string, Val) ()
     intNs.put("numberOfLeadingZeros", vals.NativeVal("numberOfLeadingZeros", IntBitIntrinsicImpl("numberOfLeadingZeros")))
     intNs.put("numberOfTrailingZeros", vals.NativeVal("numberOfTrailingZeros", IntBitIntrinsicImpl("numberOfTrailingZeros")))
@@ -381,7 +381,7 @@ def buildJavaNamespace = fn io (state: mut shared vals.EvalState, rootEnv: Env):
     intNs.put("MIN_VALUE", vals.IntVal(-2147483647 - 1))
     intNs.put("MAX_VALUE", vals.IntVal(2147483647))
 
-    ;; java.lang.Long
+    # java.lang.Long
     def longNs = map of (string, Val) ()
     longNs.put("numberOfLeadingZeros", vals.NativeVal("numberOfLeadingZeros", LongBitIntrinsicImpl("numberOfLeadingZeros")))
     longNs.put("numberOfTrailingZeros", vals.NativeVal("numberOfTrailingZeros", LongBitIntrinsicImpl("numberOfTrailingZeros")))
@@ -391,7 +391,7 @@ def buildJavaNamespace = fn io (state: mut shared vals.EvalState, rootEnv: Env):
     longNs.put("MIN_VALUE", vals.LongVal(-9223372036854775807L - 1L))
     longNs.put("MAX_VALUE", vals.LongVal(9223372036854775807L))
 
-    ;; java.lang.*
+    # java.lang.*
     def langNs = map of (string, Val) ()
     langNs.put("String", vals.NamespaceVal("java.lang.String", freeze(move(stringNs))))
     langNs.put("Math", vals.NamespaceVal("java.lang.Math", freeze(move(mathNs))))
@@ -403,7 +403,7 @@ def buildJavaNamespace = fn io (state: mut shared vals.EvalState, rootEnv: Env):
     langNs.put("Comparable", makeMarkerIface(state.allocTypeId(), "Comparable", rootEnv))
     langNs.put("Appendable", makeMarkerIface(state.allocTypeId(), "Appendable", rootEnv))
 
-    ;; java.util.*
+    # java.util.*
     def utilNs = map of (string, Val) ()
     utilNs.put("Iterator", makeMarkerIface(state.allocTypeId(), "Iterator", rootEnv))
     utilNs.put("Comparator", makeMarkerIface(state.allocTypeId(), "Comparator", rootEnv))
@@ -414,7 +414,7 @@ def buildJavaNamespace = fn io (state: mut shared vals.EvalState, rootEnv: Env):
     vals.NamespaceVal("java", freeze(move(javaNs)))
 )
 
-;; --- Global prelude Env builder ---
+# --- Global prelude Env builder ---
 
 export def createGlobalEnv = fn io (
     state: mut shared vals.EvalState,
@@ -451,17 +451,17 @@ export def createGlobalEnv = fn io (
     env.defineLocal("STDIN", vals.NULL_VAL, true, false)
 
     def argItems = list of Val ()
-    for a in guestArgs then (argItems.add(vals.StringVal(a)))
+    for a in guestArgs do (argItems.add(vals.StringVal(a)))
     env.defineLocal("args", vals.newListVal(argItems), true, false)
 
     env.defineLocal("exception", vals.NativeVal("exception", ExceptionCtorImpl()), true, false)
 
-    ;; Scalar conversions
-    for sc in list("byte", "short", "int", "long", "float", "double", "bool", "char", "string") then (
+    # Scalar conversions
+    for sc in list("byte", "short", "int", "long", "float", "double", "bool", "char", "string") do (
         env.defineLocal(sc, vals.NativeVal(sc, ConvertImpl(sc)), true, false)
     )
 
-    ;; Core collection constructors + bare array constructor
+    # Core collection constructors + bare array constructor
     for cc in list(
         ast.CoreCollectionKind.LIST,
         ast.CoreCollectionKind.SET,
@@ -469,17 +469,17 @@ export def createGlobalEnv = fn io (
         ast.CoreCollectionKind.MAP,
         ast.CoreCollectionKind.SORTED_MAP,
         ast.CoreCollectionKind.ENTRY
-    ) then (
+    ) do (
         env.defineLocal(cc.value, vals.CoreCtorVal(cc), true, false)
     )
     def sp0 = tok.Span(0, 0, 0, 0)
     env.defineLocal("array", vals.ArrayCtorVal(ast.SimpleTypeAst("any", list(), ast.NullMod.NONE, sp0), "any", null, 0, true), true, false)
 
-    ;; Wasm-portable java.* intrinsic namespace
+    # Wasm-portable java.* intrinsic namespace
     def javaNs = buildJavaNamespace(state, env)
     env.defineLocal("java", javaNs, true, false)
 
-    ;; Default std/atoms marker interfaces (overridden/supplemented if std/atoms is loaded)
+    # Default std/atoms marker interfaces (overridden/supplemented if std/atoms is loaded)
     def langNs = javaNs.members.get("lang")! as vals.NamespaceVal
     def utilNs = javaNs.members.get("util")! as vals.NamespaceVal
     env.defineLocal("Iterable", langNs.members.get("Iterable")!, true, false)
@@ -491,7 +491,7 @@ export def createGlobalEnv = fn io (
     env
 )
 
-;; --- Exception instance methods (getMessage, getCause, getSuppressed, toString) ---
+# --- Exception instance methods (getMessage, getCause, getSuppressed, toString) ---
 
 export def evalExceptionMethod = fn io (ex: shared vals.ExceptionVal, name: string, hook: shared CallHook?): shared Val -> (
     match name
@@ -499,7 +499,7 @@ export def evalExceptionMethod = fn io (ex: shared vals.ExceptionVal, name: stri
         case "getCause" then (if ex.cause != null then (ex.cause!) else (vals.NULL_VAL))
         case "getSuppressed" then (
             def items = list of Val ()
-            for s in ex.suppressed then (items.add(s))
+            for s in ex.suppressed do (items.add(s))
             vals.newArrayVal("exception", null, 0, items)
         )
         case "toString" then (vals.StringVal(ex.message))

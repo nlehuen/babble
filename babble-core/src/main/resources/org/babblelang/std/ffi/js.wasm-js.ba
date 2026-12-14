@@ -1,5 +1,5 @@
-;; Layer 2: WebAssembly/JS-only host interop helpers (BIP051-D12).
-;; Compile-time gated out on JVM and wasm-bare.
+# Layer 2: WebAssembly/JS-only host interop helpers (BIP051-D12).
+# Compile-time gated out on JVM and wasm-bare.
 
 axiom wasm.babble_js.has_global: fn io (name: string!): int
 axiom wasm.babble_js.typeof_global: fn io (name: string!): string!

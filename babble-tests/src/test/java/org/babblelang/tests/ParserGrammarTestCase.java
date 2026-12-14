@@ -177,10 +177,13 @@ public class ParserGrammarTestCase extends BabbleTestBase {
         Assertions.assertEquals(7.0, interpret("1 + 2 as double * 3"));
         Assertions.assertEquals(-2.0, interpret("-2 as double"));
 
-        // `is` binds tighter than comparisons (`==`, `!=`, `<`, ...).
-        Assertions.assertEquals(true, interpret("def x: any = 42; x is int == true"));
-        Assertions.assertEquals(false, interpret("def x: any = 42; x is string == true"));
-        Assertions.assertEquals(true, interpret("1 + 2 is int == true"));
+        // `is` and comparisons share the non-associative predicate level (BIP069-D7, E0006).
+        Assertions.assertEquals(true, interpret("def x: any = 42; (x is int) == true"));
+        Assertions.assertEquals(false, interpret("def x: any = 42; (x is string) == true"));
+        Assertions.assertEquals(true, interpret("(1 + 2 is int) == true"));
+        Assertions.assertThrows(
+                javax.script.ScriptException.class,
+                () -> interpret("def x: any = 42; x is int == true"));
 
         // `not` binds looser than comparisons and `is`, tighter than `and` / `or`.
         Assertions.assertEquals(true, interpret("not 1 == 2"));
@@ -209,7 +212,7 @@ public class ParserGrammarTestCase extends BabbleTestBase {
         assertTypeCheckFails(
                 "def x: any = 1; x is fn (): int", "Cannot test a function type with 'is'");
         assertTypeCheckFails(
-                "def Box = class (var x: int) (); def f = fn (x: any) -> ( x is shared Box )",
+                "def Box = class (var x: int); def f = fn (x: any) -> ( x is shared Box )",
                 "Cannot test capability with 'is'");
     }
 
@@ -217,7 +220,7 @@ public class ParserGrammarTestCase extends BabbleTestBase {
     public void testBip007OwnershipSllGrammar() {
         parsePureSll(
                 """
-                axiom java.util.ArrayList: class () static (def new: fn pure unique)
+                axiom java.util.ArrayList: class static (def new: fn pure unique)
                 axiom java.nio.file.Files.readString: fn volatile
                 axiom java.net.URL.equals: fn io
                 def f = fn (a: unique Box, b: shared Box, c: mut Box): unique Box -> (
@@ -229,7 +232,7 @@ public class ParserGrammarTestCase extends BabbleTestBase {
                     discard(z)
                     move(a)
                 )
-                def g = fn volatile mut (b: mut shared Box): Box -> ( b )
+                def g = fn mut volatile (b: mut shared Box): Box -> ( b )
                 def h = fn io (cb: fn io (x: int): int): int -> ( cb(1) )
                 def ft: fn (unique Box): unique Box = f
                 def ft2: fn (a: mut unique Box, b: const shared Box, c: borrowed Box): mut unique Box = f
@@ -258,10 +261,10 @@ public class ParserGrammarTestCase extends BabbleTestBase {
     public void testBip028ExceptionHandlingSllGrammar() {
         parsePureSll(
                 """
-                def r1 = try (1) catch e: exception then (2) finally (3)
-                def r2 = try (1) catch: java.io.IOException | exception then (2)
-                def r3 = try (1) catch e then (throw e)
-                def r4 = try (1) catch then (0)
+                def r1 = try (1) catch e: exception (2) finally (3)
+                def r2 = try (1) catch: java.io.IOException | exception (2)
+                def r3 = try (1) catch e (throw e)
+                def r4 = try (1) catch (0)
                 def r5 = try (1) finally (2)
                 def r6 = a.try + a.catch + a.finally + a.throw + a.exception
                 def r7 = f(try: 1, catch: 2, finally: 3, throw: 4, exception: 5)
@@ -274,12 +277,12 @@ public class ParserGrammarTestCase extends BabbleTestBase {
         parsePureSll(
                 """
                 def s: string! = "hi"
-                def a: (array of int)! = (array of int)(2)
+                def a: array! of int = (array of int)(2)
                 def b: (string?)! = "ok"
                 def u: string! | null = "ok"
                 def v: string! | int! = 1
                 def arr: array of string! = (array of string)(1)
-                def m: java.util.Map of (string!, int!)! = java.util.HashMap()
+                def m: java.util.Map! of (string!, int!) = java.util.HashMap()
                 def f: fn (a: int!): string! = fn (a: int!): string! -> ("ok")
                 def varargs: fn (xs: string!...): void = fn (xs: string!...): void -> (null)
                 def fr: shared (Box?)! = box
@@ -318,7 +321,7 @@ public class ParserGrammarTestCase extends BabbleTestBase {
         BabbleParser.NonParenTypeContext asBangRight =
                 Assertions.assertInstanceOf(
                         BabbleParser.NonParenTypeContext.class,
-                        asBangExpr.right.bareType().nullableType(0));
+                        asBangExpr.right.unionType().intersectionType(0).nullableType(0));
         BabbleParser.NonParenSimpleContext asBangNonParen =
                 Assertions.assertInstanceOf(
                         BabbleParser.NonParenSimpleContext.class,
@@ -346,7 +349,10 @@ public class ParserGrammarTestCase extends BabbleTestBase {
                 Assertions.assertInstanceOf(
                                 BabbleParser.NonParenSimpleContext.class,
                                 ((BabbleParser.NonParenTypeContext)
-                                                innerAs.right.bareType().nullableType(0))
+                                                innerAs.right
+                                                        .unionType()
+                                                        .intersectionType(0)
+                                                        .nullableType(0))
                                         .nonParenNullableType())
                         .simpleType();
         Assertions.assertEquals(BabbleLexer.QUESTION, innerSimple.nullMod.getType());
@@ -365,7 +371,10 @@ public class ParserGrammarTestCase extends BabbleTestBase {
                 Assertions.assertInstanceOf(
                                 BabbleParser.NonParenSimpleContext.class,
                                 ((BabbleParser.NonParenTypeContext)
-                                                qBangAs.right.bareType().nullableType(0))
+                                                qBangAs.right
+                                                        .unionType()
+                                                        .intersectionType(0)
+                                                        .nullableType(0))
                                         .nonParenNullableType())
                         .simpleType();
         Assertions.assertEquals(BabbleLexer.QUESTION, qBangSimple.nullMod.getType());
@@ -380,7 +389,11 @@ public class ParserGrammarTestCase extends BabbleTestBase {
                 Assertions.assertInstanceOf(
                                 BabbleParser.NonParenSimpleContext.class,
                                 ((BabbleParser.NonParenTypeContext)
-                                                isBangExpr.right.bareType().nullableType(0))
+                                                isBangExpr
+                                                        .right
+                                                        .unionType()
+                                                        .intersectionType(0)
+                                                        .nullableType(0))
                                         .nonParenNullableType())
                         .simpleType();
         Assertions.assertEquals(BabbleLexer.BANG, isBangSimple.nullMod.getType());
@@ -424,8 +437,8 @@ public class ParserGrammarTestCase extends BabbleTestBase {
                 () -> parsePureSll("def f = fn (): null! -> (null)"));
 
         // Runtime `is` and `as` with `T!`.
-        Assertions.assertEquals(true, interpret("def x: any = \"hi\"; x is string! == true"));
-        Assertions.assertEquals(false, interpret("def x: any? = null; x is string! == true"));
+        Assertions.assertEquals(true, interpret("def x: any = \"hi\"; (x is string!) == true"));
+        Assertions.assertEquals(false, interpret("def x: any? = null; (x is string!) == true"));
         Assertions.assertEquals("hi", interpret("def x: any = \"hi\"; x as string!"));
         Assertions.assertEquals("hi", interpret("def x: any? = \"hi\"; (x as string?)!"));
     }
@@ -437,10 +450,10 @@ public class ParserGrammarTestCase extends BabbleTestBase {
                 def r1: range of int = 0..<10
                 def r2: range of char = 'a'..'z'
                 def r3: range of double = 0.0..<1.0
-                def r4: (range of int)? = null
+                def r4: range? of int = null
                 def s = (3..<10).step(5)
                 def rev = (0..<5).reversed()
-                def m1 = 10 mod 3
+                def m1 = 10 % 3
                 def d1 = 7 // 2
                 var n = 17
                 n //= 5
@@ -448,7 +461,7 @@ public class ParserGrammarTestCase extends BabbleTestBase {
                 def neg2 = 0..-1
                 def mem = a.range + a.mod + f(range: 1, mod: 2)
                 def check = 1..10 is range of int
-                def chained = 7 // 2 * 2 + 1 + 5 mod 3
+                def chained = 7 // 2 * 2 + 1 + 5 % 3
                 """);
 
         // Precedence: unary `-` binds tighter than `..` (`-5..5` is `(-5)..5`).
@@ -460,21 +473,22 @@ public class ParserGrammarTestCase extends BabbleTestBase {
         Assertions.assertInstanceOf(BabbleParser.NegateContext.class, negRangeExpr.left);
         Assertions.assertInstanceOf(BabbleParser.IntegerContext.class, negRangeExpr.right);
 
-        // Precedence: `..` binds tighter than `+` (`a + 1..b - 1` is `(a + (1..b)) - 1`).
+        // Precedence: `+`/`-` bind tighter than `..` (`a + 1..b - 1` is `(a + 1)..(b - 1)`,
+        // BIP069-D7).
         BabbleParser.FileContext arithRange = parsePureSll("a + 1..b - 1");
-        BabbleParser.BinaryOpContext outerSub =
+        BabbleParser.RangeExpressionContext outerRange =
                 Assertions.assertInstanceOf(
-                        BabbleParser.BinaryOpContext.class,
+                        BabbleParser.RangeExpressionContext.class,
                         org.babblelang.analysis.ScopeAnalysis.unwrap(arithRange.expression(0)));
-        Assertions.assertEquals("-", outerSub.op.getText());
-        BabbleParser.BinaryOpContext innerAdd =
-                Assertions.assertInstanceOf(BabbleParser.BinaryOpContext.class, outerSub.left);
-        Assertions.assertEquals("+", innerAdd.op.getText());
-        Assertions.assertInstanceOf(BabbleParser.RangeExpressionContext.class, innerAdd.right);
+        BabbleParser.BinaryOpContext leftAdd =
+                Assertions.assertInstanceOf(BabbleParser.BinaryOpContext.class, outerRange.left);
+        Assertions.assertEquals("+", leftAdd.op.getText());
+        BabbleParser.BinaryOpContext rightSub =
+                Assertions.assertInstanceOf(BabbleParser.BinaryOpContext.class, outerRange.right);
+        Assertions.assertEquals("-", rightSub.op.getText());
 
-        // Precedence: `mod` and `//` sit at multiplicative precedence (`1 + 5 mod 3` is `1 + (5 mod
-        // 3)`).
-        BabbleParser.FileContext modPrec = parsePureSll("1 + 5 mod 3");
+        // Precedence: `%` and `//` sit at multiplicative precedence (`1 + 5 % 3` is `1 + (5 % 3)`).
+        BabbleParser.FileContext modPrec = parsePureSll("1 + 5 % 3");
         BabbleParser.BinaryOpContext modAdd =
                 Assertions.assertInstanceOf(
                         BabbleParser.BinaryOpContext.class,
@@ -482,7 +496,7 @@ public class ParserGrammarTestCase extends BabbleTestBase {
         Assertions.assertEquals("+", modAdd.op.getText());
         BabbleParser.BinaryOpContext modRight =
                 Assertions.assertInstanceOf(BabbleParser.BinaryOpContext.class, modAdd.right);
-        Assertions.assertEquals("mod", modRight.op.getText());
+        Assertions.assertEquals("%", modRight.op.getText());
 
         // Precedence: `//` and `*` are left-associative (`7 // 2 * 2` is `(7 // 2) * 2`).
         BabbleParser.FileContext divMul = parsePureSll("7 // 2 * 2");
@@ -526,7 +540,7 @@ public class ParserGrammarTestCase extends BabbleTestBase {
                 def classify = fn (n: int, target: int, specials: set of int): string -> (
                     match n
                         case 0 then ("zero")
-                        case 1 | 2 | 3 then ("tiny")
+                        case 1 or 2 or 3 then ("tiny")
                         case target + 1 then ("above")
                         case < 0 then ("neg")
                         case <= -10 then ("very neg")
@@ -534,14 +548,14 @@ public class ParserGrammarTestCase extends BabbleTestBase {
                         case >= 50 then ("medium")
                         case == 42 then ("answer")
                         case != 99 then ("not99")
-                        case <> 88 then ("not88")
+                        case != 88 then ("not88")
                         case 4..<10 then ("single")
-                        case 10..99 if n mod 10 == 0 then ("round")
+                        case 10..99 if n % 10 == 0 then ("round")
                         case (3..<10).step(5) then ("stepped")
                         case in specials then ("special")
                         case is A & B then ("inter")
                         case is (A | B) then ("union")
-                        case is A | null then ("or-null")
+                        case is A or null then ("or-null")
                         case def whole: Line(is Point(def x1, _), is Point(x: 0, y: def y2)) if x1 == y2 then ("vert")
                         case is Point(0, ...) then ("prefix")
                         case is list() then ("empty")
@@ -549,7 +563,7 @@ public class ParserGrammarTestCase extends BabbleTestBase {
                         case is list(...) then ("anylist")
                         case is (array of int)(1, 2, ...def rest) then ("arr")
                         case def u: int | string then ("u")
-                        else def other then ("other: " + other)
+                        else def other ("other: " + other)
                 )
                 def mem = a.match + a.case + f(match: 1, case: 2)
                 def nested = 1 + match x case 1 then (2) else (3)
@@ -574,7 +588,7 @@ public class ParserGrammarTestCase extends BabbleTestBase {
         // `case is A | is B` parses as OR of two `typeOrDestructurePattern`s (not a union inside
         // `patternType`).
         BabbleParser.FileContext orTypes =
-                parsePureSll("match x case is A | is B then (1) else (2)");
+                parsePureSll("match x case is A or is B then (1) else (2)");
         BabbleParser.MatchExpressionContext orMatch =
                 Assertions.assertInstanceOf(
                         BabbleParser.MatchExpressionContext.class,
@@ -600,8 +614,7 @@ public class ParserGrammarTestCase extends BabbleTestBase {
                 Assertions.assertInstanceOf(
                         BabbleParser.BindingPatternContext.class,
                         bindUnionMatch.caseClause(0).pattern().atomicPattern(0));
-        Assertions.assertEquals(
-                2, unionBind.patternBindingType().type().bareType().nullableType().size());
+        Assertions.assertEquals(2, unionBind.type().unionType().intersectionType().size());
     }
 
     @Test
@@ -618,20 +631,21 @@ public class ParserGrammarTestCase extends BabbleTestBase {
                 x >>>= 1
                 def b = true & false | true ^ false
                 def m = match x
-                    case 1 | 2 then (10)
+                    case 1 or 2 then (10)
                     case (1 | 2) then (20)
-                    case < 0 | > 10 then (30)
+                    case < 0 or > 10 then (30)
                     else (0)
                 """);
 
         // Precedence: `a | b ^ c & d` parses as `a | (b ^ (c & d))`.
         BabbleParser.FileContext prec = parsePureSll("a | b ^ c & d");
-        BabbleParser.BitOrOpContext topOr =
-                Assertions.assertInstanceOf(BabbleParser.BitOrOpContext.class, prec.expression(0));
-        BabbleParser.BinaryOpContext midXor =
+        BabbleParser.BinaryOpContext topOr =
                 Assertions.assertInstanceOf(
                         BabbleParser.BinaryOpContext.class,
-                        org.babblelang.analysis.ScopeAnalysis.unwrap(topOr.right));
+                        org.babblelang.analysis.ScopeAnalysis.unwrap(prec.expression(0)));
+        Assertions.assertEquals("|", topOr.op.getText());
+        BabbleParser.BinaryOpContext midXor =
+                Assertions.assertInstanceOf(BabbleParser.BinaryOpContext.class, topOr.right);
         Assertions.assertEquals("^", midXor.op.getText());
         BabbleParser.BinaryOpContext lowAnd =
                 Assertions.assertInstanceOf(BabbleParser.BinaryOpContext.class, midXor.right);
@@ -655,7 +669,7 @@ public class ParserGrammarTestCase extends BabbleTestBase {
         Assertions.assertInstanceOf(BabbleParser.BitNotContext.class, andNode.left);
 
         // Coexistence: `case 1 | 2` is an OR-pattern with 2 arms; `case (1 | 2)` is 1 valuePattern.
-        BabbleParser.FileContext orPat = parsePureSll("match x case 1 | 2 then (1) else (0)");
+        BabbleParser.FileContext orPat = parsePureSll("match x case 1 or 2 then (1) else (0)");
         BabbleParser.MatchExpressionContext orMatch =
                 Assertions.assertInstanceOf(
                         BabbleParser.MatchExpressionContext.class,

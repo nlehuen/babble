@@ -3,7 +3,7 @@
 References: BIP001, BIP014; targets CodeGenerator, HirBuilder, HirEmitter
 
 ```babble
-;; babble preamble
+# babble preamble
 def dynNum = fn (v: int | double): int | double -> ( v )
 ```
 
@@ -114,10 +114,10 @@ top-level:
   (def b2 false:bool)
   (def x 8:int)
   (def y 9:int)
-  (call name(assert) (and (==:bool (==:bool name(b1) name(b2)) false:bool) (==:bool (<>:bool name(b1) name(b2)) true:bool)))
+  (call name(assert) (and (==:bool (==:bool name(b1) name(b2)) false:bool) (==:bool (!=:bool name(b1) name(b2)) true:bool)))
   (call name(assert) (if (not (<:bool name(x) 5:int)) (block true:bool) (block false:bool)))
   (call name(assert) (if (or (<:bool name(x) 5:int) (<:bool name(y) 5:int)) (block false:bool) (block true:bool)))
-  (call name(assert) (and (and (and (and (==:bool (convert[double] 1:int) 1.0:double) (<>:bool (convert[double] 2:int) 3.0:double)) (==:bool name(b1) true:bool)) (<>:bool name(b1) false:bool)) (<:bool 1:int 2:int)))
+  (call name(assert) (and (and (and (and (==:bool (convert[double] 1:int) 1.0:double) (!=:bool (convert[double] 2:int) 3.0:double)) (==:bool name(b1) true:bool)) (!=:bool name(b1) false:bool)) (<:bool 1:int 2:int)))
 ```
 
 ```hir
@@ -218,7 +218,7 @@ fn checkD (d:double) -> int {nothrow unique}
   (if (<:bool var(d) 3.0:double) (box (block (set hits += 1:int))))
   (if (<=:bool var(d) 2.5:double) (box (block (set hits += 1:int))))
   (if (==:bool var(d) 2.5:double) (box (block (set hits += 1:int))))
-  (if (<>:bool var(d) 1.0:double) (box (block (set hits += 1:int))))
+  (if (!=:bool var(d) 1.0:double) (box (block (set hits += 1:int))))
   (if (>=:bool var(d) 2.5:double) (box (block (set hits += 1:int))))
   (if (>:bool var(d) 2.0:double) (box (block (set hits += 1:int))))
   var(hits)
@@ -231,7 +231,7 @@ fn checkD (d:double) -> int {nothrow unique}
   (if (<:bool var(d) 3.0:double) (box (set hits += 1:int)))
   (if (<=:bool var(d) 2.5:double) (box (set hits += 1:int)))
   (if (==:bool var(d) 2.5:double) (box (set hits += 1:int)))
-  (if (<>:bool var(d) 1.0:double) (box (set hits += 1:int)))
+  (if (!=:bool var(d) 1.0:double) (box (set hits += 1:int)))
   (if (>=:bool var(d) 2.5:double) (box (set hits += 1:int)))
   (if (>:bool var(d) 2.0:double) (box (set hits += 1:int)))
   var(hits)
@@ -244,7 +244,7 @@ fn checkD (d:double) -> int {nothrow unique}
   (if (<:bool var(d) 3.0:double) (box (set hits 1:int)))
   (if (<=:bool var(d) 2.5:double) (box (set hits += 1:int)))
   (if (==:bool var(d) 2.5:double) (box (set hits += 1:int)))
-  (if (<>:bool var(d) 1.0:double) (box (set hits += 1:int)))
+  (if (!=:bool var(d) 1.0:double) (box (set hits += 1:int)))
   (if (>=:bool var(d) 2.5:double) (box (set hits += 1:int)))
   (if (>:bool var(d) 2.0:double) (box (set hits += 1:int)))
   var(hits)
@@ -269,7 +269,7 @@ assert(checkI(2, 2) == "1010" and checkI(2, 3) == "0110")
 fn checkI (a:int, b:int) -> obj {nothrow commutative unique}
   (def o "")
   (set o += (if (==:bool var(a) var(b)) (block "1") (block "0")))
-  (set o += (if (<>:bool var(a) var(b)) (block "1") (block "0")))
+  (set o += (if (!=:bool var(a) var(b)) (block "1") (block "0")))
   (set o += (if (and (>:bool var(a) 0:int) (>:bool var(b) 0:int)) (block "1") (block "0")))
   (set o += (if (or (<:bool var(a) 0:int) (<:bool var(b) 0:int)) (block "1") (block "0")))
   var(o)
@@ -280,7 +280,7 @@ fn checkI (a:int, b:int) -> obj {nothrow commutative unique}
 fn checkI (a:int, b:int) -> obj {nothrow commutative unique}
   (def o "")
   (set o += (if (==:bool var(a) var(b)) "1" "0"))
-  (set o += (if (<>:bool var(a) var(b)) "1" "0"))
+  (set o += (if (!=:bool var(a) var(b)) "1" "0"))
   (set o += (if (and (>:bool var(a) 0:int) (>:bool var(b) 0:int)) "1" "0"))
   (set o += (if (or (<:bool var(a) 0:int) (<:bool var(b) 0:int)) "1" "0"))
   var(o)
@@ -291,7 +291,7 @@ fn checkI (a:int, b:int) -> obj {nothrow commutative unique}
 fn checkI (a:int, b:int) -> obj {nothrow commutative unique}
   (def o "")
   (set o += (if (==:bool var(a) var(b)) "1" "0"))
-  (set o += (if (<>:bool var(a) var(b)) "1" "0"))
+  (set o += (if (!=:bool var(a) var(b)) "1" "0"))
   (set o += (if (and (>:bool var(a) 0:int) (>:bool var(b) 0:int)) "1" "0"))
   (set o += (if (or (<:bool var(a) 0:int) (<:bool var(b) 0:int)) "1" "0"))
   var(o)
@@ -318,7 +318,7 @@ assert(chk(1.0, 2.0) == "011100" and chk(2.0, 1.0) == "010011")
 fn chk (a:double, b:double) -> obj {nothrow unique}
   (def o "")
   (set o += (if (==:bool var(a) var(b)) (block "1") (block "0")))
-  (set o += (if (<>:bool var(a) var(b)) (block "1") (block "0")))
+  (set o += (if (!=:bool var(a) var(b)) (block "1") (block "0")))
   (set o += (if (<:bool var(a) var(b)) (block "1") (block "0")))
   (set o += (if (<=:bool var(a) var(b)) (block "1") (block "0")))
   (set o += (if (>:bool var(a) var(b)) (block "1") (block "0")))
@@ -331,7 +331,7 @@ fn chk (a:double, b:double) -> obj {nothrow unique}
 fn chk (a:double, b:double) -> obj {nothrow unique}
   (def o "")
   (set o += (if (==:bool var(a) var(b)) "1" "0"))
-  (set o += (if (<>:bool var(a) var(b)) "1" "0"))
+  (set o += (if (!=:bool var(a) var(b)) "1" "0"))
   (set o += (if (<:bool var(a) var(b)) "1" "0"))
   (set o += (if (<=:bool var(a) var(b)) "1" "0"))
   (set o += (if (>:bool var(a) var(b)) "1" "0"))
@@ -344,7 +344,7 @@ fn chk (a:double, b:double) -> obj {nothrow unique}
 fn chk (a:double, b:double) -> obj {nothrow unique}
   (def o "")
   (set o += (if (==:bool var(a) var(b)) "1" "0"))
-  (set o += (if (<>:bool var(a) var(b)) "1" "0"))
+  (set o += (if (!=:bool var(a) var(b)) "1" "0"))
   (set o += (if (<:bool var(a) var(b)) "1" "0"))
   (set o += (if (<=:bool var(a) var(b)) "1" "0"))
   (set o += (if (>:bool var(a) var(b)) "1" "0"))

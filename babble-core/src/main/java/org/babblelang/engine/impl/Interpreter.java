@@ -769,7 +769,7 @@ public class Interpreter extends BabbleBaseVisitor<Object> {
                     if (!matchDestructure(value, bp, bp.patternArgs(), bindings)) {
                         yield false;
                     }
-                } else if (bp.patternBindingType() != null) {
+                } else if (bp.type() != null) {
                     LoweringTargets.PatternTypeTarget target =
                             scopes.lowering().patternTypeTarget(bp);
                     if (!matchesPatternType(value, target)) {
@@ -996,26 +996,6 @@ public class Interpreter extends BabbleBaseVisitor<Object> {
     }
 
     @Override
-    public Object visitBitOrOp(BabbleParser.BitOrOpContext ctx) {
-        setLast(ctx);
-        Object a = visit(ctx.left);
-        Object b = visit(ctx.right);
-        setLast(ctx);
-
-        if (BabbleObjects.isInstance(a)) {
-            b = widen(ctx.right, b);
-            return operatorCall(a, "bitOr", ctx.left.getText(), ctx.right.getText(), b, ctx);
-        }
-
-        OpSite site = opSites.get(ctx);
-        if (site == null) {
-            site = new OpSite(ctx.left.getText(), ctx.right.getText());
-            opSites.put(ctx, site);
-        }
-        return Operators.bitOr(a, b, site);
-    }
-
-    @Override
     public Object visitBinaryOp(BabbleParser.BinaryOpContext ctx) {
         setLast(ctx);
         Object a = visit(ctx.left);
@@ -1039,13 +1019,14 @@ public class Interpreter extends BabbleBaseVisitor<Object> {
             case BabbleLexer.MUL -> Operators.mul(a, b, site);
             case BabbleLexer.DIV -> Operators.div(a, b, site);
             case BabbleLexer.FLOOR_DIV -> Operators.floorDiv(a, b, site);
-            case BabbleLexer.MOD -> Operators.mod(a, b, site);
+            case BabbleLexer.REM -> Operators.mod(a, b, site);
             case BabbleLexer.PLUS -> Operators.add(a, b, site);
             case BabbleLexer.MINUS -> Operators.sub(a, b, site);
             case BabbleLexer.SHL -> Operators.shl(a, b, site);
             case BabbleLexer.SHR -> Operators.shr(a, b, site);
             case BabbleLexer.USHR -> Operators.ushr(a, b, site);
             case BabbleLexer.AMP -> Operators.bitAnd(a, b, site);
+            case BabbleLexer.PIPE -> Operators.bitOr(a, b, site);
             case BabbleLexer.CARET -> Operators.bitXor(a, b, site);
             case BabbleLexer.LT -> Operators.lt(a, b, site);
             case BabbleLexer.LTE -> Operators.le(a, b, site);
@@ -1103,14 +1084,15 @@ public class Interpreter extends BabbleBaseVisitor<Object> {
     }
 
     @Override
-    public Object visitBooleanOp(BabbleParser.BooleanOpContext ctx) {
+    public Object visitBooleanOrOp(BabbleParser.BooleanOrOpContext ctx) {
         setLast(ctx);
-        boolean a = Truth.test(visit(ctx.left));
-        if (ctx.op.getType() == BabbleLexer.OR) {
-            return a || Truth.test(visit(ctx.right));
-        } else {
-            return a && Truth.test(visit(ctx.right));
-        }
+        return Truth.test(visit(ctx.left)) || Truth.test(visit(ctx.right));
+    }
+
+    @Override
+    public Object visitBooleanAndOp(BabbleParser.BooleanAndOpContext ctx) {
+        setLast(ctx);
+        return Truth.test(visit(ctx.left)) && Truth.test(visit(ctx.right));
     }
 
     @Override

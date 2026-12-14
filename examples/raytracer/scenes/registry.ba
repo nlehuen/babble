@@ -1,4 +1,4 @@
-;; Pure-Babble scene registry dispatching by SceneId (`cover`, `three-spheres`, `triceratops`, `cornell-box`, `sdf-cube`).
+# Pure-Babble scene registry dispatching by SceneId (`cover`, `three-spheres`, `triceratops`, `cornell-box`, `sdf-cube`).
 
 def Scene = import("../core/scene.ba").Scene
 def threeSpheres = import("three_spheres.ba")

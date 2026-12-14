@@ -107,7 +107,7 @@ public class CompiledScriptReuseTestCase {
         assertEveryEvaluation(
                 "1 1",
                 """
-                def C = class () () static (
+                def C = class () static (
                     def log: mut java.util.List of string = java.util.ArrayList()
                 )
                 def R = record (x: int) (def add = fn io (): int -> (C.log.add("x"); C.log.size()))
@@ -312,8 +312,8 @@ public class CompiledScriptReuseTestCase {
                     def direct = fn (): double -> (k)
                     def viaHelper = fn (): double -> (helper())
                 )
-                def b1 = try (Early().direct()) catch _ then (-1.0)
-                def b2 = try (Early().viaHelper()) catch _ then (-2.0)
+                def b1 = try (Early().direct()) catch _ (-1.0)
+                def b2 = try (Early().viaHelper()) catch _ (-2.0)
                 def k: double = 4.0
                 def math = import("std/math")
                 string(b1) + " " + string(b2) + " " + string(Early().direct() == 4.0 and Early().viaHelper() > 3.0)

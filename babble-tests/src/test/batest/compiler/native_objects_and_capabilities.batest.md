@@ -41,7 +41,7 @@ contains kIsAcyclic = true
 ## 2x3 capability smart pointers: mut unique to frozen unique_ptr (BIP050-D2, BIP053)
 
 ```babble
-;; skip interpreter-lean: unsupported: 'export'
+# skip interpreter-lean: unsupported: 'export'
 export def Counter = class (var n: int) (
     def add = fn mut (d: int) -> (this.n += d)
 )
@@ -82,8 +82,8 @@ contains babble::bb_freeze
 ## Allocating vs zero-RC borrowed returns via loan_ptr (BIP050-D2, BIP053)
 
 ```babble
-;; skip interpreter-lean: unsupported: 'export'
-export def LabelBox = record (tag: string, count: int) ()
+# skip interpreter-lean: unsupported: 'export'
+export def LabelBox = record (tag: string, count: int)
 export def borrowOrFresh = fn (fresh: bool, existing: LabelBox): borrowed LabelBox -> (
     if fresh then (LabelBox("new", 9)) else (existing)
 )
@@ -115,9 +115,9 @@ contains babble::loan_ptr<
 ## Negative-offset mut shared cycle-collector hooks on non-acyclic classes (BIP050-D3)
 
 ```babble
-;; skip interpreter-lean: unsupported: non-null assertion '!'
+# skip interpreter-lean: unsupported: non-null assertion '!'
 def sys = import("std/sys")
-def CyclicNode = class (def id: int, var next: mut shared CyclicNode? = null) ()
+def CyclicNode = class (def id: int, var next: mut shared CyclicNode? = null)
 def linkTwo = fn io (): int -> (
     def a: mut shared CyclicNode = CyclicNode(1)
     def b: mut shared CyclicNode = CyclicNode(2)
@@ -174,11 +174,11 @@ contains babble::bb_collect_cycles
 ## Overlap-safe forward RLE ArrayOp.COPY and ArrayOp.FILL (BIP064-I4, BIP050-I2)
 
 ```babble
-;; skip interpreter-lean: unsupported: 'export'
+# skip interpreter-lean: unsupported: 'export'
 export def rleExpand = fn (seed: byte): int -> (
     def buf = array of byte (8)
-    for i in 0..<2 then (buf.set(i, seed))
-    for i in 0..<6 then (buf.set(i + 2, buf.get(i)))
+    for i in 0..<2 do (buf.set(i, seed))
+    for i in 0..<6 do (buf.set(i + 2, buf.get(i)))
     int(buf.get(7))
 )
 println(rleExpand(byte(9)))
@@ -219,7 +219,7 @@ contains babble::bb_prim_arr_copy
 ## Sibling closure direct calls with transitive per-eval class capture (BIP050-I2, BIP050-I4)
 
 ```babble
-;; skip interpreter-lean: unsupported: 'export'
+# skip interpreter-lean: unsupported: 'export'
 export def evalBvh = fn (k: int): int -> (
     def N = interface (def f: fn (x: int): int)
     def L = class (def v: int) implements N (def f = fn (x: int): int -> (this.v + x + k))
@@ -254,9 +254,9 @@ contains reinterpret_cast<const Env_
 ## Sibling closure calling local per-eval static method and overload set (BIP050-I2, BIP050-I4)
 
 ```babble
-;; skip interpreter-lean: unsupported: 'export'
+# skip interpreter-lean: unsupported: 'export'
 export def evalSib = fn (k: int): int -> (
-    def C = class (def v: int) () static (
+    def C = class (def v: int) static (
         def bonus = fn (): int -> (k * 2)
     )
     def ov = overload(

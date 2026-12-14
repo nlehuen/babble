@@ -299,7 +299,7 @@ public class OptimizerTestCase {
                         + "def fib = fn (n: int): int -> ( if n <= 1 then ( n ) else ( fib(n - 1) + fib(n - 2) ) )\n"
                         + "def sumList = fn (xs: list of int): int -> (\n"
                         + "  var total = 0\n"
-                        + "  for x in xs then ( total += x )\n"
+                        + "  for x in xs do ( total += x )\n"
                         + "  total\n"
                         + ")\n"
                         + "def unguarded = fn (n: int): int -> ( if n == 0 then ( 0 ) else ( unguarded(n - 1) ) )\n"
@@ -338,7 +338,7 @@ public class OptimizerTestCase {
                         + "def f = fn io (n: int, d: int): int -> (\n"
                         + "  var i = 0\n"
                         + "  var s = 0\n"
-                        + "  while i < n then (\n"
+                        + "  while i < n do (\n"
                         + "    s = s + java.lang.Math.floorDiv(10, d)\n"
                         + "    i += 1\n"
                         + "  )\n"
@@ -355,7 +355,7 @@ public class OptimizerTestCase {
                         + "def run = fn io (n: int): int -> (\n"
                         + "  var i = 0\n"
                         + "  var s = 0\n"
-                        + "  while i < n then (\n"
+                        + "  while i < n do (\n"
                         + "    s = s + tick()\n"
                         + "    i += 1\n"
                         + "  )\n"
@@ -423,8 +423,7 @@ public class OptimizerTestCase {
     @Test
     public void testBip028TryCatchOptimizerPasses() throws Exception {
         // 1. -O1 eliminates dead catch on a pure nothrow try body (zero exception_table entries)
-        String deadCatch =
-                "def f = fn (x: int): int -> ( try ( x + 1 ) catch then ( 99 ) )\n" + "f(41)";
+        String deadCatch = "def f = fn (x: int): int -> ( try ( x + 1 ) catch ( 99 ) )\n" + "f(41)";
         BabbleScriptEngine engine = newEngine();
         engine.put(BabbleScriptEngine.MODE, "compile");
         engine.put(BabbleCompiler.OPT_LEVEL, 1);
@@ -446,10 +445,10 @@ public class OptimizerTestCase {
                 "def g = fn (n: int): int -> (\n"
                         + "  var acc = 0\n"
                         + "  var i = 0\n"
-                        + "  while i < n then (\n"
+                        + "  while i < n do (\n"
                         + "    acc += try (\n"
                         + "      if i == 0 then ( throw exception(\"skip\"); 999 ) else ( 10 )\n"
-                        + "    ) catch: exception then ( 1 )\n"
+                        + "    ) catch: exception ( 1 )\n"
                         + "    i += 1\n"
                         + "  )\n"
                         + "  acc\n"
@@ -461,7 +460,7 @@ public class OptimizerTestCase {
         // 3. Helper inside try IS inlined; function containing try is NOT inlined into caller
         String inlineTry =
                 "def inc = fn (x: int): int -> ( x + 1 )\n"
-                        + "def wrapped = fn (x: int): int -> ( try ( inc(x) ) catch then ( 0 ) )\n"
+                        + "def wrapped = fn (x: int): int -> ( try ( inc(x) ) catch ( 0 ) )\n"
                         + "def caller = fn (x: int): int -> ( wrapped(x) )\n"
                         + "caller(5)";
         CompiledScript cs3 = engine.compile(inlineTry);
@@ -501,7 +500,7 @@ public class OptimizerTestCase {
                         + "  var acc = Vec3(0.0, 0.0, 0.0)\n"
                         + "  def step = Vec3(1.0, 2.0, 3.0)\n"
                         + "  var i = 0\n"
-                        + "  while i < n then (\n"
+                        + "  while i < n do (\n"
                         + "    acc = (acc + step).swapXY()\n"
                         + "    i = i + 1\n"
                         + "  )\n"
@@ -550,7 +549,7 @@ public class OptimizerTestCase {
         // synthesizes heavyDot$unboxed taking 6 primitive doubles directly.
         String src =
                 ""
-                        + "def Vec3 = record (x: double, y: double, z: double) ()\n"
+                        + "def Vec3 = record (x: double, y: double, z: double)\n"
                         + "def heavyDot = fn (a: Vec3, b: Vec3): double -> (\n"
                         + "  def d1 = a.x * b.x + a.y * b.y + a.z * b.z\n"
                         + "  def d2 = (a.x + 1.0) * (b.x - 0.5) + (a.y + 2.0) * (b.y - 0.25) + (a.z + 3.0) * (b.z - 0.125)\n"
@@ -562,7 +561,7 @@ public class OptimizerTestCase {
                         + "  def b = Vec3(0.5, 1.5, 2.5)\n"
                         + "  var i = 0\n"
                         + "  var s = 0.0\n"
-                        + "  while i < n then (\n"
+                        + "  while i < n do (\n"
                         + "    s = s + heavyDot(a, b)\n"
                         + "    i = i + 1\n"
                         + "  )\n"
@@ -616,8 +615,8 @@ public class OptimizerTestCase {
     public void testFbipCollectionAndMutableRecordReuse() throws Exception {
         String src =
                 ""
-                        + "def Holder = record (items: mut list of int, count: int) ()\n"
-                        + "def Vec2 = record (x: int, y: int) ()\n"
+                        + "def Holder = record (items: mut list of int, count: int)\n"
+                        + "def Vec2 = record (x: int, y: int)\n"
                         + "def reuseList = fn (xs: mut unique list of int): mut unique list of int -> (\n"
                         + "  def ys = list(from: move(xs))\n"
                         + "  ys.add(99)\n"
@@ -700,7 +699,7 @@ public class OptimizerTestCase {
                         + "  def b = v.Vec3(0.5, -0.25, 0.125)\n"
                         + "  var i = 0\n"
                         + "  var s = 0.0\n"
-                        + "  while i < n then (\n"
+                        + "  while i < n do (\n"
                         + "    def c = a + b\n"
                         + "    s = s + c.dot(a)\n"
                         + "    i = i + 1\n"
@@ -781,11 +780,11 @@ public class OptimizerTestCase {
         Files.writeString(
                 dir.resolve("main.ba"),
                 ""
-                        + "def Lim = record (k: int) ()\n"
+                        + "def Lim = record (k: int)\n"
                         + "def sumTo = fn (lim: Lim, a: int, b: int): int -> (\n"
                         + "  var i = 0\n"
                         + "  var acc = 0\n"
-                        + "  while i < a * b + lim.k then (\n"
+                        + "  while i < a * b + lim.k do (\n"
                         + "    acc += i\n"
                         + "    i += 1\n"
                         + "  )\n"
@@ -863,7 +862,7 @@ public class OptimizerTestCase {
                         + "  if x <= 0.0 then ( return 0.0 )\n"
                         + "  var g = if x > 1.0 then ( x * 0.5 ) else ( 1.0 )\n"
                         + "  var i = 0\n"
-                        + "  while i < n then (\n"
+                        + "  while i < n do (\n"
                         + "    g = 0.5 * (g + x / g)\n"
                         + "    i += 1\n"
                         + "  )\n"
@@ -982,21 +981,21 @@ public class OptimizerTestCase {
                 ""
                         + "def sumCounted = fn (n: int): int -> (\n"
                         + "  var s = 0\n"
-                        + "  for i in 0..<n then ( s += i )\n"
+                        + "  for i in 0..<n do ( s += i )\n"
                         + "  s\n"
                         + ")\n"
                         + "def sumSteppedRev = fn (n: int): int -> (\n"
                         + "  var s = 0\n"
-                        + "  for i in (3..<n).step(5).reversed() then ( s += i )\n"
+                        + "  for i in (3..<n).step(5).reversed() do ( s += i )\n"
                         + "  s\n"
                         + ")\n"
                         + "def inBounds = fn (x: int): bool -> ( (3..<100).step(5).contains(x) )\n"
                         + "def pow2Ops = fn (x: int, y: long): long -> (\n"
-                        + "  (x mod 8) + (x // 8) + (y mod 16L) + (y // 16L)\n"
+                        + "  (x % 8) + (x // 8) + (y % 16L) + (y // 16L)\n"
                         + ")\n"
                         + "def nonNegOps = fn (n: int, arr: array of int): int -> (\n"
-                        + "  var s = (arr.size() mod 3) + (arr.size() // 3)\n"
-                        + "  for i in 0..<n then ( s += (i mod 3) + (i // 3) )\n"
+                        + "  var s = (arr.size() % 3) + (arr.size() // 3)\n"
+                        + "  for i in 0..<n do ( s += (i % 3) + (i // 3) )\n"
                         + "  s\n"
                         + ")\n"
                         + "def deadAfterDivZero = fn (x: int): int -> (\n"
@@ -1103,8 +1102,8 @@ public class OptimizerTestCase {
     public void testBip038MatchBytecodeLoweringAndSroa() throws Exception {
         String code =
                 ""
-                        + "def Circle = record (r: int) ()\n"
-                        + "def Rect = record (w: int, h: int) ()\n"
+                        + "def Circle = record (r: int)\n"
+                        + "def Rect = record (w: int, h: int)\n"
                         + "def dense = fn (n: int): int -> (\n"
                         + "  match n\n"
                         + "  case 0 then (10)\n"
@@ -1205,9 +1204,9 @@ public class OptimizerTestCase {
                         + ")\n"
                         + "def run = fn (): double -> (\n"
                         + "  def scores = list of double ()\n"
-                        + "  for x in 0..1000000 then ( scores.add(encode(x)) )\n"
+                        + "  for x in 0..1000000 do ( scores.add(encode(x)) )\n"
                         + "  var total = 0.0\n"
-                        + "  for s in scores then (\n"
+                        + "  for s in scores do (\n"
                         + "    if s <= encode(50) then ( total += s )\n"
                         + "  )\n"
                         + "  total\n"

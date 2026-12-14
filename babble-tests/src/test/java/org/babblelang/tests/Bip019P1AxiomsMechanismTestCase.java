@@ -34,8 +34,7 @@ public class Bip019P1AxiomsMechanismTestCase extends BabbleTestBase {
                 axiom java.lang.Comparable of T: class (
                     def compareTo: fn pure (other: T): int
                 )
-                axiom java.lang.Math: class (
-                ) static (
+                axiom java.lang.Math: class static (
                     def abs: fn nothrow idempotent foldable (a: double): double
                     def sqrt: fn nothrow foldable (a: double): double
                 )
@@ -43,13 +42,13 @@ public class Bip019P1AxiomsMechanismTestCase extends BabbleTestBase {
                     def *: fn pure
                     def trim: fn nothrow idempotent foldable (): string!
                 ) static (
-                    def valueOf: fn (data: (array of char)!): string!
+                    def valueOf: fn (data: array! of char): string!
                 )
                 axiom java.util.Collection of E: class notnull (
                     def add: fn mut shared shallow (e: shared E): bool
-                    def iterator: fn nothrow view (): (java.util.Iterator of E)!
+                    def iterator: fn nothrow view (): java.util.Iterator! of E
                     def size: fn nothrow (): int
-                    def toArray: fn of T (a: (array of T)!): (array of T)!
+                    def toArray: fn of T (a: array! of T): array! of T
                 )
                 """;
         BuiltinAxioms custom = BuiltinAxioms.fromSource(axiomsSrc, "test/curated.ba");
@@ -165,13 +164,11 @@ public class Bip019P1AxiomsMechanismTestCase extends BabbleTestBase {
     public void testArrayAndBoxedOverloadDisambiguationInAxioms() throws Exception {
         String script =
                 """
-                axiom java.util.Arrays: class (
-                ) static (
-                    def copyOf: fn nothrow fresh (original: (array of int)!, newLength: int): (array of int)!
-                    def fill: fn (a: mut (array of int)!, val: int): void
+                axiom java.util.Arrays: class static (
+                    def copyOf: fn nothrow fresh (original: array! of int, newLength: int): array! of int
+                    def fill: fn (a: mut array! of int, val: int): void
                 )
-                axiom java.lang.Integer: class (
-                ) static (
+                axiom java.lang.Integer: class static (
                     def valueOf: fn nothrow (i: int): java.lang.Integer!
                 )
                 def f = fn (): int -> (
@@ -212,12 +209,12 @@ public class Bip019P1AxiomsMechanismTestCase extends BabbleTestBase {
     public void testFormatterRoundTripForAxioms() throws Exception {
         String source =
                 """
-                ;; Class axiom with instance and static blocks
+                # Class axiom with instance and static blocks
                 axiom java.util.Collection of E: class notnull (
                     def add: fn mut shared shallow (e: shared E): bool
-                    def iterator: fn nothrow view (): (java.util.Iterator of E)!
+                    def iterator: fn nothrow view (): java.util.Iterator! of E
                     def size: fn nothrow (): int
-                    def toArray: fn of T (a: (array of T)!): (array of T)!
+                    def toArray: fn of T (a: array! of T): array! of T
                 ) static (
                     def new: fn shared
                 )

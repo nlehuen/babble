@@ -9,8 +9,8 @@ interpreter-lean: unsupported: 'parallel'; expects a front-end error; stuck: No 
 ## Reject non-Send ThreadLocal where Send bound is required
 
 ```babble
-;; skip babblebabble: expects a front-end error
-def acceptSend = fn of (T: Send) (v: T): int -> (1)
+# skip babblebabble: expects a front-end error
+def acceptSend of (T: Send) = fn (v: T): int -> (1)
 def tl = java.lang.ThreadLocal of int ()
 acceptSend(tl)
 ```
@@ -22,7 +22,7 @@ Type error: type argument java.lang.ThreadLocal(int) does not satisfy bound Send
 ## Reject capturing non-Sync StringBuilder in parallel branch
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def sb = java.lang.StringBuilder()
 def sb2: mut shared java.lang.StringBuilder = sb
 parallel (
@@ -38,8 +38,8 @@ Parallel branch must be threadsafe: captures non-Sync variable 'sb'
 ## Curated Sync AtomicInteger and ConcurrentHashMap work in parallel
 
 ```babble
-;; skip babblebabble: uses Java classes
-;; skip wasm, native: not portable: java.util.concurrent.atomic.AtomicInteger
+# skip babblebabble: uses Java classes
+# skip wasm, native: not portable: java.util.concurrent.atomic.AtomicInteger
 def par = import("std/parallel")
 def counter = java.util.concurrent.atomic.AtomicInteger(0)
 def cmap = java.util.concurrent.ConcurrentHashMap of (int, int) ()
@@ -54,8 +54,8 @@ assert(counter.get() == 16 and cmap.size() == 16 and cmap.get(7) == 49)
 ## Curated Sync StringBuffer works across parallel branches
 
 ```babble
-;; skip babblebabble: uses Java classes
-;; skip wasm, native: not portable: java.lang.StringBuffer
+# skip babblebabble: uses Java classes
+# skip wasm, native: not portable: java.lang.StringBuffer
 def buf = java.lang.StringBuffer()
 parallel (
     def a = (buf.append("a"); 1)
@@ -68,8 +68,8 @@ parallel (
 ## Returning outer Sync AtomicInteger from parallel branch is allowed
 
 ```babble
-;; skip babblebabble: expects front-end warnings
-;; skip wasm, native: not portable: java.util.concurrent.atomic.AtomicInteger
+# skip babblebabble: expects front-end warnings
+# skip wasm, native: not portable: java.util.concurrent.atomic.AtomicInteger
 def ai = java.util.concurrent.atomic.AtomicInteger(10)
 def out = parallel (
     def a = (ai.addAndGet(5); ai)
@@ -85,19 +85,19 @@ Warning: Identical operands on '-' ('b')
 ## Generic record with mut field is Sync when type argument is Sync
 
 ```babble
-;; skip babblebabble: uses Java classes
-;; skip wasm, native: not portable: java.util.concurrent.atomic.AtomicInteger
-def MutHold of T = record (x: mut T) ()
-def okSync = fn of (U: Sync) (v: U): int -> (1)
+# skip babblebabble: uses Java classes
+# skip wasm, native: not portable: java.util.concurrent.atomic.AtomicInteger
+def MutHold of T = record (x: mut T)
+def okSync of (U: Sync) = fn (v: U): int -> (1)
 assert(okSync(MutHold(java.util.concurrent.atomic.AtomicInteger(1))) == 1)
 ```
 
 ## Generic record with mut field is not Sync when type argument is non-Sync
 
 ```babble
-;; skip babblebabble: expects a front-end error
-def MutHold of T = record (x: mut T) ()
-def okSync = fn of (U: Sync) (v: U): int -> (1)
+# skip babblebabble: expects a front-end error
+def MutHold of T = record (x: mut T)
+def okSync of (U: Sync) = fn (v: U): int -> (1)
 okSync(MutHold(list(1)))
 ```
 
@@ -108,14 +108,14 @@ Type error: type argument MutHold(list(int)) does not satisfy bound Sync
 ## Checked IOException from parallel branch propagates unwrapped to catch
 
 ```babble
-;; skip babblebabble: uses Java classes
-;; skip wasm, native: not portable: java.io.IOException
+# skip babblebabble: uses Java classes
+# skip wasm, native: not portable: java.io.IOException
 def ok = try (
     parallel (
         def _a = (throw java.io.IOException("io-fail"))
         def b = 1
     ) then (b == 0)
-) catch e: java.io.IOException then (e.getMessage() == "io-fail")
+) catch e: java.io.IOException (e.getMessage() == "io-fail")
 assert(ok)
 ```
 
@@ -133,7 +133,7 @@ assert(named.get(0) == 100 and named.get(31) == 69)
 ```babble
 def pick = fn (n: int): int -> (
     def C = enum ( def R; def G; def B )
-    def c = if n mod 3 == 0 then (C.R) else if n mod 3 == 1 then (C.G) else (C.B)
+    def c = if n % 3 == 0 then (C.R) else if n % 3 == 1 then (C.G) else (C.B)
     match c case C.R then (10) case C.G then (20) case C.B then (30)
 )
 def par = import("std/parallel")

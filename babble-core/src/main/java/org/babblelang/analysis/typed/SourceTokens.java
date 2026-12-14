@@ -94,7 +94,7 @@ public final class SourceTokens {
     }
 
     /**
-     * Whether the raw source slice covered by {@code span} contains a {@code ;;} line or block
+     * Whether the raw source slice covered by {@code span} contains a {@code #} line or block
      * comment ({@code BIP066-I3} {@code EmptyCatch}).
      */
     public boolean containsComment(SourceSpan span) {
@@ -118,7 +118,7 @@ public final class SourceTokens {
             startChar = startCp;
             endChar = endCpExcl;
         }
-        return source.indexOf(";;", startChar) >= startChar
-                && source.indexOf(";;", startChar) < endChar;
+        int idx = source.indexOf('#', startChar);
+        return idx >= startChar && idx < endChar;
     }
 }

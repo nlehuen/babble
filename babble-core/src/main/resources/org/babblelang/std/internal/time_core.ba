@@ -1,5 +1,5 @@
-;; Internal Layer 2: Portable value types and Clock capability for std/time (BIP051-D7).
-;; Pure immutable records; safe on JVM, wasm-js, wasm-bare, and native.
+# Internal Layer 2: Portable value types and Clock capability for std/time (BIP051-D7).
+# Pure immutable records; safe on JVM, wasm-js, wasm-bare, and native.
 
 export def Duration = record (
     nanos: long
@@ -47,7 +47,7 @@ export def Instant = record (
 export def Clock = interface (
     def now: fn io (): Instant
     def epochMillis: fn io (): long
-    def sleep: fn io mut (d: Duration): null
+    def sleep: fn mut io (d: Duration): void
 )
 
 export def FakeClock = class (
@@ -57,18 +57,18 @@ export def FakeClock = class (
     def now = fn (): Instant -> (Instant(this.currentNanos))
     def epochMillis = fn (): long -> (this.currentEpochMs)
 
-    def advance = fn mut (d: Duration): null -> (
+    def advance = fn mut (d: Duration): void -> (
         this.currentNanos += d.nanos
         this.currentEpochMs += d.inMillis()
         null
     )
 
-    def setEpochMillis = fn mut (ms: long): null -> (
+    def setEpochMillis = fn mut (ms: long): void -> (
         this.currentEpochMs = ms
         null
     )
 
-    def sleep = fn mut (d: Duration): null -> (
+    def sleep = fn mut (d: Duration): void -> (
         if d.nanos > 0L then (this.advance(d))
         null
     )

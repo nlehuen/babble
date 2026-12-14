@@ -156,7 +156,7 @@ Function f violates pure guarantee (performs I/O or external mutation): mark fun
 ## Reject frozen argument to unique operator parameter
 
 ```babble
-def Box = class (var v: int) ()
+def Box = class (var v: int)
 def Consumer = class () (
     def bitAnd = fn (b: mut unique Box): int -> (b.v)
 )
@@ -170,7 +170,7 @@ Argument for unique parameter of operator method bitAnd cannot be frozen
 ## Reject moving borrowed parameter into unique operator parameter
 
 ```babble
-def Box = class (var v: int) ()
+def Box = class (var v: int)
 def Consumer = class () (
     def bitOr = fn (b: mut unique Box): int -> (b.v)
 )
@@ -184,7 +184,7 @@ Borrowed parameter b escapes via operator method bitOr: mark parameter as shared
 ## Reject frozen argument to mut operator parameter
 
 ```babble
-def Box = class (var v: int) ()
+def Box = class (var v: int)
 def Mutator = class () (
     def bitXor = fn (b: mut Box): int -> (b.v += 1; b.v)
 )

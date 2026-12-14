@@ -5,10 +5,10 @@ Covers `TypeChecker` wasm import specs and namespace resolution, `OperatorTypes`
 ## Wasm import axioms with matching duplicate signature and namespace reference
 
 ```babble
-;; skip babblebabble: declares Wasm axioms
-;; skip interpreter-lean: unsupported: 'axiom'
-;; skip wasm: not portable: unsupported wasm import ABI type: wasm.env.noop
-;; skip native: not portable: wasm.env.add (disallowed on native)
+# skip babblebabble: declares Wasm axioms
+# skip interpreter-lean: unsupported: 'axiom'
+# skip wasm: not portable: unsupported wasm import ABI type: wasm.env.noop
+# skip native: not portable: wasm.env.add (disallowed on native)
 axiom wasm.env.add: fn (int, string, string?): string?
 axiom wasm.env.add: fn (int, string, string?): string?
 axiom wasm.env.noop: fn ()
@@ -23,7 +23,7 @@ true
 ## Conflicting wasm import axiom signature is rejected
 
 ```babble
-;; skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble, interpreter-lean: expects a front-end error
 axiom wasm.env.bad: fn (int): int
 axiom wasm.env.bad: fn (double): int
 println(1)
@@ -33,103 +33,67 @@ println(1)
 Conflicting wasm import signature: wasm.env.bad
 ```
 
-## Range arithmetic hint: arithmetic on left of range
+## Range arithmetic error: arithmetic on left of parenthesized range
 
 ```babble
-;; skip babblebabble: expects a front-end error
-;; skip interpreter-lean: regex expectation
-def r = 1 + 2..5
+# skip babblebabble, interpreter-lean: expects a front-end error
+def r = 1 + (2..5)
 ```
 
 ```error
-# error regex
-.*Parenthesize arithmetic range bounds: \(1 \+ 2\)\.\.5.*
+Operator +: int and range of int(2..5)
 ```
 
-## Range arithmetic hint: arithmetic on both sides of range
+## Range arithmetic error: subtraction and multiplication around parenthesized range
 
 ```babble
-;; skip babblebabble: expects a front-end error
-;; skip interpreter-lean: regex expectation
-def r = 1 + 2..5 + 6
+# skip babblebabble, interpreter-lean: expects a front-end error
+def a = 1 - (2..5) * 3
 ```
 
 ```error
-# error regex
-.*Parenthesize arithmetic range bounds: \(1 \+ 2\)\.\.\(5 \+ 6\).*
+Operator *: range of int(2..5) and int
 ```
 
-## Range arithmetic hint: subtraction, multiplication, division, floor-div, and mod around range
+## Range arithmetic error: floor-div and modulo around parenthesized range
 
 ```babble
-;; skip babblebabble: expects a front-end error
-;; skip interpreter-lean: regex expectation
-def a = 1 - 2..5 * 3
+# skip babblebabble, interpreter-lean: expects a front-end error
+def a = 1 // (2..5) % 2
 ```
 
 ```error
-# error regex
-.*Parenthesize arithmetic range bounds.*
+Operator //: int and range of int(2..5)
 ```
 
-## Range arithmetic hint: floor-div and mod around range
+## Range arithmetic error: named range variable
 
 ```babble
-;; skip babblebabble: expects a front-end error
-;; skip interpreter-lean: regex expectation
-def a = 1 // 2..5 mod 2
-```
-
-```error
-# error regex
-.*Parenthesize arithmetic range bounds.*
-```
-
-## Range arithmetic hint: arithmetic on right of range
-
-```babble
-;; skip babblebabble: expects a front-end error
-;; skip interpreter-lean: regex expectation
-def r = 1..5 + 2
-```
-
-```error
-# error regex
-.*Parenthesize arithmetic range bounds: 1\.\.\(5 \+ 2\).*
-```
-
-## Range arithmetic hint: named range variable without literal range syntax
-
-```babble
-;; skip babblebabble: expects a front-end error
-;; skip interpreter-lean: regex expectation
+# skip babblebabble, interpreter-lean: expects a front-end error
 def r = 1..5
 def x = r + 1
 ```
 
 ```error
-# error regex
-.*Parenthesize arithmetic range bounds.*
+Operator +: range of int(1..5) and int
 ```
 
-## Range arithmetic hint: floor division on named range variable
+## Range arithmetic error: floor division on named range variable
 
 ```babble
-;; skip babblebabble: expects a front-end error
-;; skip interpreter-lean: regex expectation
+# skip babblebabble, interpreter-lean: expects a front-end error
 def r = 1..5
 def x = r // 2
 ```
 
 ```error
-# error regex
-.*Parenthesize arithmetic range bounds.*
+Operator //: range of int(1..5) and int
 ```
 
 ## Range expression rejects nullable left bound
 
 ```babble
-;; skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble, interpreter-lean: expects a front-end error
 def lo: int? = 1
 def r = lo..5
 ```
@@ -141,7 +105,7 @@ Range bound cannot be null: int?
 ## Range expression rejects nullable right bound
 
 ```babble
-;; skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble, interpreter-lean: expects a front-end error
 def hi: int? = 5
 def r = 1..hi
 ```
@@ -153,8 +117,8 @@ Range bound cannot be null: int?
 ## Range expression rejects non-comparable bounds
 
 ```babble
-;; skip babblebabble, interpreter-lean: expects a front-end error
-def C = class () ()
+# skip babblebabble, interpreter-lean: expects a front-end error
+def C = class ()
 def r = C()..C()
 ```
 
@@ -165,9 +129,9 @@ Not comparable: C and C
 ## Range expression with non-existent member on right side suggests precedence
 
 ```babble
-;; skip babblebabble: expects a front-end error
-;; skip interpreter-lean: regex expectation
-def C = class () ()
+# skip babblebabble: expects a front-end error
+# skip interpreter-lean: regex expectation
+def C = class ()
 def c = C()
 def r = 1..c.missing
 ```
@@ -180,8 +144,8 @@ def r = 1..c.missing
 ## Operator error checks `hasMember` on frozen instance, class value, string, array, and bounded type var
 
 ```babble
-;; skip babblebabble, interpreter-lean: expects a front-end error
-def Box = class (def v: int) ()
+# skip babblebabble, interpreter-lean: expects a front-end error
+def Box = class (def v: int)
 def a = freeze(Box(1)) + 1
 ```
 
@@ -192,8 +156,8 @@ No such member: plus
 ## Operator error checks `hasMember` on class value
 
 ```babble
-;; skip babblebabble, interpreter-lean: expects a front-end error
-def Box = class (def v: int) ()
+# skip babblebabble, interpreter-lean: expects a front-end error
+def Box = class (def v: int)
 def a = Box + 1
 ```
 
@@ -204,7 +168,7 @@ Not a number: Box
 ## Operator error checks `hasMember` on string subtraction
 
 ```babble
-;; skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble, interpreter-lean: expects a front-end error
 def a = "x" - "y"
 ```
 
@@ -215,7 +179,7 @@ Not a number: "x"
 ## Operator error checks `hasMember` on array arithmetic
 
 ```babble
-;; skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble, interpreter-lean: expects a front-end error
 def a = array.of(1, 2) + 1
 ```
 
@@ -226,7 +190,7 @@ Not a number: array.of(1,2)
 ## Operator error checks `hasMember` on bounded type parameter
 
 ```babble
-;; skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble, interpreter-lean: expects a front-end error
 def I = interface (def id: fn (): int)
 def f of (T: I) = fn (x: T) -> (x + 1)
 ```
@@ -238,9 +202,9 @@ Not a number: x
 ## Assigning an inherited interface method is rejected
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def I = interface (def ping = fn (): int -> (1))
-def C = class () implements I ()
+def C = class () implements I
 def c = C()
 c.ping = fn (): int -> (2)
 ```
@@ -252,9 +216,9 @@ Cannot assign method: ping
 ## Algebraic verification with long, double, and float constants and unary/ite/ctor terms
 
 ```babble
-;; skip babblebabble: expects front-end warnings
-;; skip interpreter-lean: unsupported: float literal
-def Wrap = record (v: int) ()
+# skip babblebabble: expects front-end warnings
+# skip interpreter-lean: unsupported: float literal
+def Wrap = record (v: int)
 def fl = fn idempotent (x: long): long -> (1L)
 def fd = fn idempotent (x: double): double -> (1.0)
 def ff = fn idempotent (x: float): float -> (1.0f)
@@ -274,11 +238,11 @@ Warning: Negative integer zero '-0' is identical to '0' (only floating-point '-0
 ## Mutating function forwarding `mut` parameter with unary, ite, and ctor arguments
 
 ```babble
-def P = record (x: int) ()
+def P = record (x: int)
 def C = class () (
 var n = 0; var p = P(0)
-def sv = fn idempotent mut (v: int) -> (this.n = v)
-def sp = fn idempotent mut (q: P) -> (this.p = q)
+def sv = fn mut idempotent (v: int) -> (this.n = v)
+def sp = fn mut idempotent (q: P) -> (this.p = q)
 )
 def w1 = fn idempotent (c: mut C, v: int) -> (c.sv(if v > 0 then (-v) else (v)))
 def w2 = fn idempotent (c: mut C, v: int) -> (c.sp(P(v)))
@@ -306,8 +270,8 @@ println(v.x + v.y)
 ## Class constructor using `this` before all `def` fields are initialized is rejected
 
 ```babble
-;; skip babblebabble: expects a front-end error
-;; skip interpreter-lean: regex expectation
+# skip babblebabble: expects a front-end error
+# skip interpreter-lean: regex expectation
 def C = class () (
     def x: int
     init () -> (
@@ -326,7 +290,7 @@ println(C().x)
 ## Class secondary constructor reading uninitialized `def` field is rejected
 
 ```babble
-;; skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble, interpreter-lean: expects a front-end error
 def C = class () (
     def x: int
     def y: int
@@ -345,7 +309,7 @@ Field used before initialization: x
 ## Class constructor initializing `def` field twice is rejected
 
 ```babble
-;; skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble, interpreter-lean: expects a front-end error
 def C = class () (
     def x: int
     init () -> (
@@ -363,7 +327,7 @@ Cannot assign to def field: x
 ## Class constructor conditionally initializing `def` field in only one branch is rejected
 
 ```babble
-;; skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble, interpreter-lean: expects a front-end error
 def C = class () (
     def x: int
     init (b: bool) -> (
@@ -380,13 +344,13 @@ Field may not be initialized by init: x
 ## Class constructor initializing `def` field inside a loop is rejected
 
 ```babble
-;; skip babblebabble: expects a front-end error
-;; skip interpreter-lean: regex expectation
+# skip babblebabble: expects a front-end error
+# skip interpreter-lean: regex expectation
 def C = class () (
     def x: int
     init () -> (
         var i = 0
-        while i < 2 then (this.x = i; i += 1)
+        while i < 2 do (this.x = i; i += 1)
     )
 )
 println(C().x)
@@ -402,8 +366,8 @@ println(C().x)
 ```babble
 def a: long = 10L // 3
 def b: long = 10 // 3L
-def c: long = 10L mod 3
-def d: long = 10 mod 3L
+def c: long = 10L % 3
+def d: long = 10 % 3L
 println(a + b + c + d)
 ```
 

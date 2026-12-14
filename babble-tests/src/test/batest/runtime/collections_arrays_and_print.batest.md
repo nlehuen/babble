@@ -3,13 +3,13 @@
 References: `BIP001` (runtime collections & arrays), `BIP008` (strict typing & casts), `ArraySupport`, `CoreCollections`, `PrintFunction`.
 
 ```babble
-;; babble preamble
+# babble preamble
 def dyn = fn (v: any?): any? -> ( v )
 def ju = import("java.util")
 def _c = java.lang.Class.forName
 def coerceM of _T = fn io (x: mut shared any?): _T -> ( def l: mut shared ju.List of _T = ju.ArrayList(); _c("java.util.List").getMethod("add", _c("java.lang.Object"))!.invoke(l, x); l.get(0) )
 def coerce of _T = fn io (x: shared any?): _T -> ( coerceM of (list of _T)(list(x)).get(0) )
-def Box = class (def x: int) ()
+def Box = class (def x: int)
 def Key = class (def k: int) implements java.lang.Comparable of Key (
     def compareTo = fn (o: Key): int -> ( this.k - o.k )
 )
@@ -83,7 +83,7 @@ java.lang.ArrayStoreException: string
 ## Storing unrelated Babble class into Babble class array throws ArrayStoreException
 
 ```babble
-def Other = class (def x: int) ()
+def Other = class (def x: int)
 def ba = (array of Box).of(Box(1))
 def s = coerceM of (fn io (i: int, v: any?): null)(ba.set)
 s(0, Other(1))

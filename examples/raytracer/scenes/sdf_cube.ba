@@ -1,17 +1,17 @@
-;; Sculpted CSG Cube Hero — 100% pure-Babble Signed Distance Field (SDF) & Sphere-Tracing demo.
-;;
-;; Showcases Inigo Quilez's raymarching distance fields (iquilezles.org/articles/raymarchingdf/)
-;; inside the unified path tracer:
-;;   - Hero carved rounded cube (SdfRoundBox + SdfSmoothSubtraction of 3 orthogonal cylinders
-;;     and central sphere + SdfSmoothUnion with a machined SdfBoxFrame exoskeleton), shaded with
-;;     zero-allocation per-hit `MaterialField` (cobalt ceramic shell, brushed gold cavity inlay,
-;;     and chrome edge ribs)
-;;   - Nested refractive glass crystal SDF (SdfOctahedron smoothly intersected with SdfSphere,
-;;     Dielectric 1.5) exercising signed-aware interior raymarching, surrounding a glowing
-;;     Emissive amber heart core
-;;   - Companion smooth-blended copper torus/metaball sculpture (SdfSmoothUnion) and twisted
-;;     rounded pillar (SdfTwist with Lipschitz stepScale relaxation)
-;;   - Procedural studio checkerboard floor (RaymarchedSdf + MaterialField) and dual studio softboxes
+# Sculpted CSG Cube Hero — 100% pure-Babble Signed Distance Field (SDF) & Sphere-Tracing demo.
+#
+# Showcases Inigo Quilez's raymarching distance fields (iquilezles.org/articles/raymarchingdf/)
+# inside the unified path tracer:
+#   - Hero carved rounded cube (SdfRoundBox + SdfSmoothSubtraction of 3 orthogonal cylinders
+#     and central sphere + SdfSmoothUnion with a machined SdfBoxFrame exoskeleton), shaded with
+#     zero-allocation per-hit `MaterialField` (cobalt ceramic shell, brushed gold cavity inlay,
+#     and chrome edge ribs)
+#   - Nested refractive glass crystal SDF (SdfOctahedron smoothly intersected with SdfSphere,
+#     Dielectric 1.5) exercising signed-aware interior raymarching, surrounding a glowing
+#     Emissive amber heart core
+#   - Companion smooth-blended copper torus/metaball sculpture (SdfSmoothUnion) and twisted
+#     rounded pillar (SdfTwist with Lipschitz stepScale relaxation)
+#   - Procedural studio checkerboard floor (RaymarchedSdf + MaterialField) and dual studio softboxes
 
 def math = import("std/math")
 def Vec3 = import("../core/vec3.ba").Vec3
@@ -47,7 +47,7 @@ def SkyBackground = import("../core/background.ba").SkyBackground
 def Camera = import("../core/camera.ba").Camera
 def Scene = import("../core/scene.ba").Scene
 
-;; Procedural architectural studio tile floor with dark grout seams.
+# Procedural architectural studio tile floor with dark grout seams.
 def FloorTileField = record (
     matDark: Metal,
     matLight: Lambertian,
@@ -61,13 +61,13 @@ def FloorTileField = record (
         if fx < 0.025 or fx > 0.975 or fz < 0.025 or fz > 0.975 then (
             return this.matGrout
         )
-        def parity: int = (int(gx) + int(gz)) mod 2
+        def parity: int = (int(gx) + int(gz)) % 2
         if parity == 0 then (this.matDark) else (this.matLight)
     )
 )
 
-;; Tri-material CSG selector for the sculpted hero cube:
-;; brushed gold inside carved cavity walls, chrome along the exoskeleton frame, ceramic shell outside.
+# Tri-material CSG selector for the sculpted hero cube:
+# brushed gold inside carved cavity walls, chrome along the exoskeleton frame, ceramic shell outside.
 def HeroCubeField = record (
     cavity: Sdf,
     frame: Sdf,
@@ -89,7 +89,7 @@ def HeroCubeField = record (
 export def buildList = fn (): mut unique HittableList -> (
     def world = HittableList()
 
-    ;; Materials (immutable records)
+    # Materials (immutable records)
     def matShell = Lambertian(Vec3(0.10, 0.27, 0.42))
     def matGoldInlay = Metal(Vec3(0.96, 0.72, 0.26), 0.10)
     def matChromeFrame = Metal(Vec3(0.88, 0.91, 0.96), 0.05)
@@ -102,12 +102,12 @@ export def buildList = fn (): mut unique HittableList -> (
     def matTileLight = Lambertian(Vec3(0.25, 0.29, 0.35))
     def matGrout = Lambertian(Vec3(0.07, 0.08, 0.11))
 
-    ;; ---------------------------------------------------------------- 1. Studio Floor (Raymarched + procedural tiles)
+    # ---------------------------------------------------------------- 1. Studio Floor (Raymarched + procedural tiles)
     def floorSdf = SdfTranslate(SdfBox(Vec3(80.0, 0.25, 80.0)), Vec3(0.0, -0.25, 0.0))
     def floorField = FloorTileField(matTileDark, matTileLight, matGrout)
     world.add(RaymarchedSdf(floorSdf, matTileLight, materialField: floorField, maxSteps: 96))
 
-    ;; ---------------------------------------------------------------- 2. Hero Carved CSG Cube (centered at (0, 1.04, 0))
+    # ---------------------------------------------------------------- 2. Hero Carved CSG Cube (centered at (0, 1.04, 0))
     def cubeCenter: Vec3 = Vec3(0.0, 1.04, 0.0)
     def cubeYaw: double = 0.0
 
@@ -129,7 +129,7 @@ export def buildList = fn (): mut unique HittableList -> (
     def heroField = HeroCubeField(cavityWorld, frameWorld, matShell, matGoldInlay, matChromeFrame)
     world.add(RaymarchedSdf(heroWorld, matShell, materialField: heroField, maxSteps: 160))
 
-    ;; ---------------------------------------------------------------- 3. Nested Glass Gem SDF + Glowing Heart Core
+    # ---------------------------------------------------------------- 3. Nested Glass Gem SDF + Glowing Heart Core
     def crystalLocal = SdfRound(
         SdfSmoothIntersection(SdfOctahedron(0.64), SdfSphere.atOrigin(0.46), 0.04),
         0.02
@@ -140,7 +140,7 @@ export def buildList = fn (): mut unique HittableList -> (
     def coreWorld = SdfSphere(cubeCenter, 0.15)
     world.add(RaymarchedSdf(coreWorld, matCoreGlow, maxSteps: 64))
 
-    ;; ---------------------------------------------------------------- 4. Left Companion: Organic Smooth-Blended Copper Sculpture
+    # ---------------------------------------------------------------- 4. Left Companion: Organic Smooth-Blended Copper Sculpture
     def ringA = SdfRotateY(SdfRotateX(SdfTorus(0.44, 0.13), 68.0), 28.0)
     def orbA = SdfSphere(Vec3(-0.28, -0.14, 0.18), 0.23)
     def orbB = SdfSphere(Vec3(0.24, 0.24, -0.08), 0.21)
@@ -148,12 +148,12 @@ export def buildList = fn (): mut unique HittableList -> (
     def organicWorld = SdfTranslate(organicLocal, Vec3(-1.95, 0.56, 1.15))
     world.add(RaymarchedSdf(organicWorld, matCopper, maxSteps: 128))
 
-    ;; ---------------------------------------------------------------- 5. Right Companion: Twisted Sculpted Pillar (SdfTwist)
+    # ---------------------------------------------------------------- 5. Right Companion: Twisted Sculpted Pillar (SdfTwist)
     def pillarBase = SdfRoundBox.fromOuter(Vec3(0.32, 0.82, 0.32), 0.08)
     def pillarWorld = SdfTranslate(SdfTwist(pillarBase, 1.55), Vec3(2.25, 0.82, -0.65))
     world.add(RaymarchedSdf(pillarWorld, matTwist, maxSteps: 160, stepScale: 0.65))
 
-    ;; ---------------------------------------------------------------- 6. Studio Softbox Area Lights (Analytic Spheres in shared BVH)
+    # ---------------------------------------------------------------- 6. Studio Softbox Area Lights (Analytic Spheres in shared BVH)
     world.add(Sphere(Vec3(-4.5, 6.2, 4.8), 1.9, Emissive(Vec3(4.2, 3.8, 3.2))))
     world.add(Sphere(Vec3(5.6, 4.4, -4.6), 1.7, Emissive(Vec3(1.8, 2.8, 4.6))))
 

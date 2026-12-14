@@ -4,7 +4,7 @@ References: BIP011 (core scalar types), BIP002 (operator methods)
 Runtime arithmetic inputs go through a mutable-state helper so -O1 cannot constant-fold them away.
 
 ```babble
-;; babble preamble
+# babble preamble
 var _i = 0
 def rt = fn io (x: int): int -> ( _i = x; _i )
 
@@ -41,7 +41,7 @@ Divide by zero
 ## Error: Type error: expected int, got string
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def calc = fn (a: int, b) -> ( Checked(a) / b )
 discard(calc(10, "two"))
 ```
@@ -64,7 +64,7 @@ assert(minV * -1 == -2147483648)
 ## Int division always produces double
 
 ```babble
-;; skip babblebabble: uses Java classes
+# skip babblebabble: uses Java classes
 def five = rt(5)
 def four = rt(4)
 def two = rt(2)
@@ -76,7 +76,7 @@ assert(four / two == 2.0)
 ## Case 6
 
 ```babble
-;; skip babblebabble: expects front-end warnings
+# skip babblebabble: expects front-end warnings
 def one = rt(1)
 def two = rt(2)
 def three = rt(3)
@@ -87,7 +87,7 @@ assert(three > two)
 assert(not (three >= four))
 assert(two == two)
 assert(two != three)
-assert(two <> three)
+assert(two != three)
 ```
 
 ```stderr
@@ -98,7 +98,7 @@ Warning: Self-comparison using '==' ('two')
 ## Error: Integer out of range: 99999999999
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def x = 99999999999
 ```
 
@@ -109,7 +109,7 @@ Integer out of range: 99999999999
 ## Error: Integer out of range: -2147483649
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def x = -2147483649
 ```
 
@@ -120,7 +120,7 @@ Integer out of range: -2147483649
 ## Compound assignment: +=, -=, *= keep int; /= widens int variable to double
 
 ```babble
-;; skip babblebabble: uses Java classes
+# skip babblebabble: uses Java classes
 var n = rt(10)
 n += rt(5); n -= rt(3); n *= rt(2)
 assert(n == 24)

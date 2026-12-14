@@ -4,7 +4,7 @@ References: BIP019 (reads-of-mutable-state determinism), BIP007 (unique/frozen/a
 BIP016 (pure/volatile/io), EffectChecker, EffectSet
 
 ```babble
-;; babble preamble
+# babble preamble
 def Box = class (var v: int) (
     def get = fn (): int -> (this.v)
     def bump = fn mut (): int -> (this.v += 1; this.v)
@@ -35,7 +35,7 @@ assert(readBox(b) == 11)
 ## Error: Function badRead violates deterministic guarantee: mark function as ...
 
 ```babble
-;; skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble, interpreter-lean: expects a front-end error
 var counter = 0
 counter = 1
 def badRead = fn (): int -> (counter)
@@ -48,7 +48,7 @@ Function badRead violates deterministic guarantee: mark function as volatile (or
 ## Case 3
 
 ```babble
-;; skip interpreter-lean: stuck: No such name: freeze
+# skip interpreter-lean: stuck: No such name: freeze
 def readFrozen = fn (f: shared Box): int -> (f.v)
 def readLocal = fn (): int -> (
     def loc = Box(7)
@@ -61,7 +61,7 @@ assert(readLocal() == 7)
 ## Case 4
 
 ```babble
-;; skip verifier-lean: outside the fragment: comparison with null
+# skip verifier-lean: outside the fragment: comparison with null
 def aliasIntoParam = fn (h: mut Holder): int -> (
     def loc = Box(9)
     h.link(loc)
@@ -83,7 +83,7 @@ assert(readGlobalVolatile() == 5)
 ## Error: Function badReadExt violates deterministic guarantee: mark function ...
 
 ```babble
-;; skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble, interpreter-lean: expects a front-end error
 def gBox = Box(1)
 def badReadExt = fn (): int -> (gBox.v)
 ```
@@ -106,7 +106,7 @@ assert(localAliasRead() == 8)
 ## Aliasing a local fresh object into a global holder mutates external state (requires io, not volatile)
 
 ```babble
-;; skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble, interpreter-lean: expects a front-end error
 def gSlot = Holder(null)
 def leakInVolatile = fn volatile (): int -> (
     def loc = Box(4)
@@ -122,7 +122,7 @@ Function leakInVolatile declared volatile violates hermetic guarantee: mark func
 ## Storing a local fresh object into an external holder demotes it so it can no longer be frozen as unique
 
 ```babble
-;; skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble, interpreter-lean: expects a front-end error
 def gSlot = Holder(null)
 def leakAndFreeze = fn io (): shared Box -> (
     def loc = Box(4)
@@ -138,7 +138,7 @@ Cannot freeze mut shared value: value must be mut unique
 ## Storing a local fresh object into an external holder in fn io aliases it externally
 
 ```babble
-;; skip verifier-lean: outside the fragment: comparison with null
+# skip verifier-lean: outside the fragment: comparison with null
 def gSlot = Holder(null)
 def leakAndRead = fn io (): int -> (
     def loc = Box(4)
@@ -166,7 +166,7 @@ assert(pickFn(2)(10) == 13)
 ## EffectSet.satisfies: non-unique return assigned to unique fn type with matching purity
 
 ```babble
-;; skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble, interpreter-lean: expects a front-end error
 def badUnique: fn (b: Box): unique Box = fn (b: Box): Box -> (b)
 ```
 
@@ -177,7 +177,7 @@ Type error: expected (b: Box): unique Box, got (b: Box): Box
 ## EffectSet.satisfies: volatile fn assigned to pure fn type is rejected
 
 ```babble
-;; skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble, interpreter-lean: expects a front-end error
 def gBox = Box(1)
 def badVol: fn (): Box = fn volatile (): Box -> (gBox)
 ```

@@ -1,4 +1,4 @@
-;;(
+#(
     Scene-description API of the playground's raytracer demo (BIP035-I5), served to
     `import("raytracer")`.
 
@@ -7,7 +7,7 @@
     constructor below hands plain numbers to a `wasm.raytracer.*` export, which builds the
     material, shape or distance field and returns its handle, and `render` traces the world inside
     raytracer.wasm and streams its pixels to the playground's canvas.
-;;)
+#)
 
 axiom wasm.raytracer.clearWorld: fn io (): int
 axiom wasm.raytracer.lambertian: fn io (r: double, g: double, b: double): int
@@ -124,10 +124,10 @@ export def Vec3 = record (x: double, y: double, z: double) (
     def times = fn (t: double): Vec3 -> (Vec3(this.x * t, this.y * t, this.z * t))
 )
 
-;; A material, shape or signed distance field held by raytracer.wasm.
-export def Material = record (handle: int) ()
-export def Hittable = record (handle: int) ()
-export def Sdf = record (handle: int) ()
+# A material, shape or signed distance field held by raytracer.wasm.
+export def Material = record (handle: int)
+export def Hittable = record (handle: int)
+export def Sdf = record (handle: int)
 
 def checked = fn (what: string, handle: int): int -> (
     if handle < 0 then (
@@ -140,7 +140,7 @@ def material = fn (handle: int): Material -> (Material(checked("a material", han
 def shape = fn (handle: int): Hittable -> (Hittable(checked("a shape", handle)))
 def sdf = fn (handle: int): Sdf -> (Sdf(checked("a distance field", handle)))
 
-;; --- Materials ---
+# --- Materials ---
 
 export def Lambertian = fn io (albedo: Vec3): Material -> (
     material(wasm.raytracer.lambertian(albedo.x, albedo.y, albedo.z))
@@ -169,7 +169,7 @@ export def Toon = fn io (baseColor: Vec3, shadowColor: Vec3, lightDir: Vec3): Ma
     material(wasm.raytracer.toon(b.x, b.y, b.z, s.x, s.y, s.z, l.x, l.y, l.z))
 )
 
-;; --- Shapes ---
+# --- Shapes ---
 
 export def Sphere = fn io (center: Vec3, radius: double, mat: Material): Hittable -> (
     shape(wasm.raytracer.sphere(center.x, center.y, center.z, radius, mat.handle))
@@ -179,7 +179,7 @@ export def Quad = fn io (q: Vec3, u: Vec3, v: Vec3, mat: Material): Hittable -> 
     shape(wasm.raytracer.quad(q.x, q.y, q.z, u.x, u.y, u.z, v.x, v.y, v.z, mat.handle))
 )
 
-;; A one-sided emissive quad that the camera also samples directly as an area light.
+# A one-sided emissive quad that the camera also samples directly as an area light.
 export def QuadLight = fn io (q: Vec3, u: Vec3, v: Vec3, emission: Vec3): Hittable -> (
     def e = emission
     shape(wasm.raytracer.quadLight(q.x, q.y, q.z, u.x, u.y, u.z, v.x, v.y, v.z, e.x, e.y, e.z))
@@ -197,12 +197,12 @@ export def RotateY = fn io (target: Hittable, angleDeg: double): Hittable -> (
     shape(wasm.raytracer.rotateY(target.handle, angleDeg))
 )
 
-;; Renders a signed distance field by sphere tracing.
+# Renders a signed distance field by sphere tracing.
 export def RaymarchedSdf = fn io (field: Sdf, mat: Material): Hittable -> (
     shape(wasm.raytracer.raymarch(field.handle, mat.handle))
 )
 
-;; --- Signed distance fields ---
+# --- Signed distance fields ---
 
 export def SdfSphere = fn io (center: Vec3, radius: double): Sdf -> (
     sdf(wasm.raytracer.sdfSphere(center.x, center.y, center.z, radius))
@@ -294,7 +294,7 @@ export def SdfTwist = fn io (inner: Sdf, rate: double): Sdf -> (
     sdf(wasm.raytracer.sdfTwist(inner.handle, rate))
 )
 
-;; --- View and rendering ---
+# --- View and rendering ---
 
 export def Camera = record (
     lookFrom: Vec3 = Vec3(13.0, 2.0, 3.0),
@@ -302,15 +302,15 @@ export def Camera = record (
     vfov: double = 20.0,
     defocusAngle: double = 0.0,
     focusDist: double = 10.0
-) ()
+)
 
-;; Vertical gradient sky, or a uniform backdrop.
-export def SkyBackground = record (bottom: Vec3 = Vec3(1.0, 1.0, 1.0), top: Vec3 = Vec3(0.5, 0.7, 1.0)) ()
-export def SolidBackground = record (color: Vec3) ()
+# Vertical gradient sky, or a uniform backdrop.
+export def SkyBackground = record (bottom: Vec3 = Vec3(1.0, 1.0, 1.0), top: Vec3 = Vec3(0.5, 0.7, 1.0))
+export def SolidBackground = record (color: Vec3)
 
-;; Traces `world` in raytracer.wasm, drawing it on the playground's canvas, and returns its size.
-;; `samples` caps the samples per pixel: raytracer.wasm samples adaptively, stopping early where
-;; the image has converged (in rounds of 16, so 16 or fewer samples every pixel uniformly).
+# Traces `world` in raytracer.wasm, drawing it on the playground's canvas, and returns its size.
+# `samples` caps the samples per pixel: raytracer.wasm samples adaptively, stopping early where
+# the image has converged (in rounds of 16, so 16 or fewer samples every pixel uniformly).
 export def render = fn io (
     world: list of Hittable,
     camera: Camera = Camera(),
@@ -322,7 +322,7 @@ export def render = fn io (
     seed: int = 2026
 ): string -> (
     wasm.raytracer.clearWorld()
-    for h in world then (
+    for h in world do (
         checked("a shape", wasm.raytracer.add(h.handle))
     )
     if background is SolidBackground then (

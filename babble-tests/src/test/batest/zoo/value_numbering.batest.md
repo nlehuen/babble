@@ -11,7 +11,7 @@ The exhibits of [BIP045](../../../../../docs/design/05-reference/bip045_the-opti
 Exhibit [Z3.1](../../../../../docs/design/05-reference/bip045_the-optimization-zoo.md#Z3.1) of BIP045.
 
 ```babble
-;; skip babblebabble: uses Java classes
+# skip babblebabble: uses Java classes
 def hypot2 = fn (d: double): double -> (
     def a = java.lang.Math.sqrt(d) + 1.0
     def b = java.lang.Math.sqrt(d) * 2.0
@@ -20,7 +20,7 @@ def hypot2 = fn (d: double): double -> (
 ```
 
 ```babble
-;; babble equivalent fn=hypot2
+# babble equivalent fn=hypot2
 def hypot2 = fn (d: double): double -> (
     def cse0 = java.lang.Math.sqrt(d)
     def a = cse0 + 1.0
@@ -46,7 +46,7 @@ def sym = fn (x: int, y: int): int -> (
 ```
 
 ```babble
-;; babble equivalent fn=sym
+# babble equivalent fn=sym
 def mix = fn commutative (a: int, b: int): int -> (
     a * a + b * b + 1
 )
@@ -74,13 +74,13 @@ def Box = class (v0: int) (
 
 def disjoint = fn (a: mut unique Box, b: mut unique Box): int -> (
     def x = a.v
-    b.v = 20  ;; disjoint unique param: cannot alias `a`!
+    b.v = 20  # disjoint unique param: cannot alias `a`!
     x + a.v
 )
 ```
 
 ```babble
-;; babble equivalent fn=Box.setAndDouble fn=disjoint
+# babble equivalent fn=Box.setAndDouble fn=disjoint
 def Box = class (v0: int) (
     var v = v0
     def setAndDouble = fn mut (nv: int): int -> (
@@ -112,7 +112,7 @@ def crossAndBranch = fn (x: int, k: int, a: int, b: int): int -> (
 ```
 
 ```babble
-;; babble equivalent fn=crossAndBranch
+# babble equivalent fn=crossAndBranch
 def crossAndBranch = fn (x: int, k: int, a: int, b: int): int -> (
     def eq = if a == b then (0) else (1)
     x + eq

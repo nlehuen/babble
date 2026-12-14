@@ -33,13 +33,13 @@ def doubleCases : List (String × String) :=
 #guard Double.toJavaString Double.negZero == "-0.0"
 
 -- End-to-end programs.
-#guard (run "println(7 // -2, \" \", -7 mod 3, \" \", 1 << 33L, \" \", 1L << 33)").1 == "-4 2 2 8589934592\n"
+#guard (run "println(7 // -2, \" \", -7 % 3, \" \", 1 << 33L, \" \", 1L << 33)").1 == "-4 2 2 8589934592\n"
 #guard (run "def f = fn (n: int, acc: long): long -> (if n == 0 then (acc) else (recurse(n - 1, acc + n)))
 println(f(100000, 0L))").1 == "5000050000\n"
 #guard match run "def f = fn (n: int): int -> (1 + f(n))\nf(0)" with
   | (_, .uncaught m) => m == "Stack overflow"
   | _ => false
-#guard match run "try ( 1 // 0 ) catch e: exception then ( 0 )" with
+#guard match run "try ( 1 // 0 ) catch e: exception ( 0 )" with
   | (_, .uncaught m) => m == "java.lang.ArithmeticException: / by zero"
   | _ => false
 
@@ -92,9 +92,9 @@ def uncaught (src : String) : Option String :=
 
 #guard uncaught "def Bad = class () (\n    def a = this.b\n    def b = 1\n)\nBad()"
   == some "Member used before definition: b"
-#guard uncaught "def P = record (x: int) ()\nP(1).x = 2" == some "Value members are read-only: x"
-#guard uncaught "def C = class (def x: int) ()\nC(1).x = 2" == some "Cannot assign to def member: x"
-#guard uncaught "def E = class () ()\nE() + 1" == some "No such member: plus"
+#guard uncaught "def P = record (x: int)\nP(1).x = 2" == some "Value members are read-only: x"
+#guard uncaught "def C = class (def x: int)\nC(1).x = 2" == some "Cannot assign to def member: x"
+#guard uncaught "def E = class ()\nE() + 1" == some "No such member: plus"
 #guard uncaught "def E = enum of int ( def A = 1; def B = 0 + 1 )\nE.A"
   == some "Duplicate enum value: 1"
 

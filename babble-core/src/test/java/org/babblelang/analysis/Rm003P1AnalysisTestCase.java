@@ -274,7 +274,7 @@ public class Rm003P1AnalysisTestCase {
                         + ")\n"
                         + "def Comp = class () implements java.util.Comparator of any? (\n"
                         + "  def compare = fn (a: any?, b: any?): int -> ( 0 )\n"
-                        + "  def rev = fn io shared () -> ( super.reversed() )\n"
+                        + "  def rev = fn shared io () -> ( super.reversed() )\n"
                         + ")\n";
 
         BabbleParser.FileContext file = BabbleScriptEngine.parseSource(source, "super.ba");
@@ -340,11 +340,11 @@ public class Rm003P1AnalysisTestCase {
                                 "main.ba",
                                 ""
                                         + "def m = import(\"mod.ba\")\n"
-                                        + "def TopC = class () ()\n"
+                                        + "def TopC = class ()\n"
                                         + "def TopI = interface ()\n"
                                         + "def TopAlias = TopC\n"
                                         + "def f = fn (x: any?) -> (\n"
-                                        + "  def LocalC = class () ()\n"
+                                        + "  def LocalC = class ()\n"
                                         + "  discard(x is TopC)\n" // 0: positive
                                         + "  discard(x is (TopAlias))\n" // 1: positive
                                         // (parenthesized alias)
@@ -388,7 +388,7 @@ public class Rm003P1AnalysisTestCase {
         ScopeAnalysis r1 =
                 BlockScopes.analyze(
                         BabbleScriptEngine.parseSource(
-                                "def C1 = class () ()\n def C2 = class () ()\n var RA: any = C1",
+                                "def C1 = class ()\n def C2 = class ()\n var RA: any = C1",
                                 "r1.ba"),
                         session);
         session.commit(r1);
@@ -426,7 +426,7 @@ public class Rm003P1AnalysisTestCase {
                         + "  def baseFn = fn (x: int): int -> ( x )\n"
                         + "  def get = fn (): int -> ( 1 )\n"
                         + ")\n"
-                        + "def caller = fn io (b: Box of int, mb: (Box of int)?, u: Base | Alt, c: Impl, r: mut shared java.lang.Runnable) -> (\n"
+                        + "def caller = fn io (b: Box of int, mb: Box? of int, u: Base | Alt, c: Impl, r: mut shared java.lang.Runnable) -> (\n"
                         + "  def r1 = b.baseFn(1)\n"
                         + "  def r2 = b.get()\n"
                         + "  def r3 = b.id(42)\n"

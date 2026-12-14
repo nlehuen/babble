@@ -3,7 +3,7 @@
 References: BIP008 (casts, narrowing, callable types), BIP016 (effects), BIP020 (array members)
 
 ```babble
-;; babble preamble
+# babble preamble
 def I1 = interface ( def a: fn (): int )
 def I2 = interface ( def b: fn (): string )
 def C = class (def x: int) implements I1 (
@@ -12,15 +12,15 @@ def C = class (def x: int) implements I1 (
 def C2 = class () implements I1 (
     def a = fn (): int -> ( 0 )
 )
-def D = class () ()
+def D = class ()
 def pickI1 = fn (flag: bool): I1 -> ( if flag then ( C(4) ) else ( C2() ) )
 ```
 
 ## Case 1
 
 ```babble
-;; skip babblebabble: expects front-end warnings
-;; skip interpreter-lean: unsupported: 'as'
+# skip babblebabble: expects front-end warnings
+# skip interpreter-lean: unsupported: 'as'
 def c = C(4)
 def red1 = c as C
 def red2 = 3 as int
@@ -36,9 +36,9 @@ Warning: Redundant cast: int
 ## Case 2
 
 ```babble
-;; skip babblebabble: uses Java classes
-;; skip interpreter-lean: unsupported: 'as'
-;; skip wasm, native: not portable: java.lang.Thread.getStackTrace
+# skip babblebabble: uses Java classes
+# skip interpreter-lean: unsupported: 'as'
+# skip wasm, native: not portable: java.lang.Thread.getStackTrace
 def i1 = pickI1(true)
 def cBack = i1 as C
 assert(cBack.x == 4)
@@ -49,7 +49,7 @@ assert(stack.size() > 0)
 ## Cross-interface cast I1 -> I2? is statically allowed, then fails at runtime on C
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def i1 = pickI1(true)
 def bad = i1 as I2?
 ```
@@ -61,7 +61,7 @@ Type error: expected I2?, got C
 ## Error: Type error: expected I1, got D
 
 ```babble
-;; skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble, interpreter-lean: expects a front-end error
 def d = D()
 def bad = d as I1
 ```
@@ -73,7 +73,7 @@ Type error: expected I1, got D
 ## Error: Type error: expected int, got string
 
 ```babble
-;; skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble, interpreter-lean: expects a front-end error
 def bad = "x" as int
 ```
 
@@ -84,8 +84,8 @@ Type error: expected int, got string
 ## Error: Type error: expected int, got Box
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
-def Box of T = class (def v: T) ()
+# skip interpreter-lean: expects a front-end error
+def Box of T = class (def v: T)
 def mix = fn (flag: bool) -> ( if flag then ( Box(1) ) else ( 2 ) )
 def bad = mix(true) as int
 ```
@@ -97,7 +97,7 @@ Type error: expected int, got Box
 ## Error: Type error: expected string, got int
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def mix = fn (flag: bool) -> ( if flag then ( 1 ) else ( "s" ) )
 def bad = mix(true) as string
 ```
@@ -109,7 +109,7 @@ Type error: expected string, got int
 ## Case 8
 
 ```babble
-;; skip interpreter-lean: unsupported: 'is'
+# skip interpreter-lean: unsupported: 'is'
 def classify = fn (x: any?): string -> (
     if x is double then ( "d:" + (x + 1.0) )
     else if x is bool then ( "b:" + (not x) )
@@ -125,7 +125,7 @@ assert(classify(null) == "null")
 ## Case 9
 
 ```babble
-;; skip interpreter-lean: unsupported: 'is'
+# skip interpreter-lean: unsupported: 'is'
 def checkGuards = fn (flag: bool): int -> (
     def y: int | string = 10
     def ok1 = if (y is int) and (y > 5) then ( y + 1 ) else ( 0 )
@@ -143,7 +143,7 @@ assert(checkGuards(false) == 1099)
 ## Case 10
 
 ```babble
-;; skip interpreter-lean: unsupported: 'is'
+# skip interpreter-lean: unsupported: 'is'
 def checkReassign = fn (flag: bool): bool -> (
     var w: int | string = 1
     def killedIf = if w is int then ( w = "s"; 1 ) else ( 0 )
@@ -158,8 +158,8 @@ assert(not checkReassign(false))
 ## Case 11
 
 ```babble
-;; skip babblebabble: expects front-end warnings
-;; skip interpreter-lean: unsupported: 'is'
+# skip babblebabble: expects front-end warnings
+# skip interpreter-lean: unsupported: 'is'
 def checkClosure = fn (): int | string -> (
     var u = 2
     def closureKill = fn (): int | string -> ( u )
@@ -179,7 +179,7 @@ Warning: Redundant type test: int is always int
 ## Default for 'a' binds outer b, skipping the later parameter b in the same list
 
 ```babble
-;; skip verifier-lean: outside the fragment: default arguments
+# skip verifier-lean: outside the fragment: default arguments
 def b = 10
 def f = fn (a: int = b, b: int = 1): int -> ( a + b )
 assert(f() == 11)
@@ -188,8 +188,8 @@ assert(f() == 11)
 ## Case 13
 
 ```babble
-;; skip verifier-lean: Featherweight stuck on a call of a non-function
-def Box = class (def v: int) ()
+# skip verifier-lean: Featherweight stuck on a call of a non-function
+def Box = class (def v: int)
 def apply = fn (x: int, func: fn (a: int): Box): int -> ( func(x).v )
 def mk: fn (a: int): Box = Box
 assert(apply(5, Box) == 5)
@@ -199,7 +199,7 @@ assert(mk(7).v == 7)
 ## Error: Type error: expected (v: int): Box, got class Box
 
 ```babble
-;; skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble, interpreter-lean: expects a front-end error
 def Box = class (def v: int) ( def log = ( println(this.v); 1 ) )
 def bad: fn (v: int): Box = Box
 ```
@@ -211,7 +211,7 @@ Type error: expected (v: int): Box, got class Box
 ## Error: Type error: expected (): int, got io (): int
 
 ```babble
-;; skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble, interpreter-lean: expects a front-end error
 def p = fn io (): int -> ( println(1); 1 )
 def f: fn (): int = p
 ```
@@ -223,7 +223,7 @@ Type error: expected (): int, got io (): int
 ## Error: Type error: expected nothrow (): int, got io (): int
 
 ```babble
-;; skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble, interpreter-lean: expects a front-end error
 def imp = fn io (): int -> ( println(1); 1 )
 def bad: fn nothrow (): int = imp
 ```
@@ -235,7 +235,7 @@ Type error: expected nothrow (): int, got io (): int
 ## Error: Type error: expected (): any?, got java.lang.System.gc
 
 ```babble
-;; skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble, interpreter-lean: expects a front-end error
 def bad: fn () = java.lang.System.gc
 ```
 
@@ -246,7 +246,7 @@ Type error: expected (): any?, got java.lang.System.gc
 ## Error: Type error: expected (x: int): any?, got io (values: any?..., to:...
 
 ```babble
-;; skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble, interpreter-lean: expects a front-end error
 def bad: fn (x: int) = print
 ```
 
@@ -265,7 +265,7 @@ assert(c.v == c)
 ## Error: No such field in array of java.lang.StackTraceElement?: length (use ...
 
 ```babble
-;; skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble, interpreter-lean: expects a front-end error
 def stack = java.lang.Thread.currentThread().getStackTrace()
 stack.length = 5
 ```
@@ -277,7 +277,7 @@ No such field in array of java.lang.StackTraceElement?: length (use size())
 ## Error: No such name in array of java.lang.StackTraceElement?: missing
 
 ```babble
-;; skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble, interpreter-lean: expects a front-end error
 def stack = java.lang.Thread.currentThread().getStackTrace()
 def x = stack.missing
 ```
@@ -289,7 +289,7 @@ No such name in array of java.lang.StackTraceElement?: missing
 ## Error: Not a static field: java.awt.Point.x
 
 ```babble
-;; skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble, interpreter-lean: expects a front-end error
 def x = java.awt.Point.x
 ```
 
@@ -300,7 +300,7 @@ Not a static field: java.awt.Point.x
 ## Error: Type error: expected string?, got (x: int): int
 
 ```babble
-;; skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble, interpreter-lean: expects a front-end error
 def st = java.io.StreamTokenizer(java.io.StringReader("a"))
 st.sval = fn (x: int) -> ( x )
 ```
@@ -312,9 +312,9 @@ Type error: expected string?, got (x: int): int
 ## Case 24
 
 ```babble
-;; skip babblebabble: uses Java classes
-;; skip interpreter-lean: stuck: No such name: java
-;; skip wasm, native: not portable: java.lang.Thread
+# skip babblebabble: uses Java classes
+# skip interpreter-lean: stuck: No such name: java
+# skip wasm, native: not portable: java.lang.Thread
 def r: shared fn () = fn () -> ( )
 def holder = java.lang.Thread(r)
 assert(not same(holder, null))
@@ -323,8 +323,8 @@ assert(not same(holder, null))
 ## Runtime cast mismatch on plain class reports Type error
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
-def Box = class (def s: string) ()
+# skip interpreter-lean: expects a front-end error
+def Box = class (def s: string)
 def castBox = fn (x: any): Box -> ( x as Box )
 castBox("not a box")
 ```
@@ -336,8 +336,8 @@ Type error: expected Box, got string
 ## Runtime cast of null to non-null plain class reports Type error
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
-def Box = class (def s: string) ()
+# skip interpreter-lean: expects a front-end error
+def Box = class (def s: string)
 def castBox = fn (x: any?): Box -> ( x as Box )
 castBox(null)
 ```

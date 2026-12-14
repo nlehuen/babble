@@ -4,7 +4,7 @@ References: BIP014-I2, org.babblelang.opt.hir.HirLicmPass, org.babblelang.opt.Hi
 try/finally prevents InlinePass from inlining in round 1 while HirPurity still sees pure/nothrow bodies
 
 ```babble
-;; babble preamble
+# babble preamble
 def bigByte = fn nothrow (x: byte): byte -> (try (x) finally ())
 def bigInt = fn nothrow (x: int): int -> (try (x) finally ())
 def bigFloat = fn nothrow (x: float): float -> (try (x) finally ())
@@ -25,7 +25,7 @@ wasm, native: not portable: java.lang.Math.sin
 def RV = record (a: byte, d: double, s: string) (
   def run = fn (n: int): double -> (
     var r = 0.0; var k = 0
-    while k < n then (
+    while k < n do (
       r += double(("  " + this.s + "  ").trim().length()) + (this.a as double) + (this.d + 1.0) / 2.0; k += 1
     )
     r
@@ -84,7 +84,7 @@ fn RV.run (n:int) -> double {pure unique}
 def RV = record (a: byte, i: int, f: bool) (
   def run = fn (n: int): double -> (
     var r = 0.0; var k = 0
-    while k < n then (
+    while k < n do (
       r += bigSink((this.a as double) + (if this.f and (this.i > 0) or (not this.f) then (1.0) else (2.0))); k += 1
     )
     r
@@ -154,7 +154,7 @@ fn RV.run (n:int) -> double {pure unique}
 def bigOpt = fn nothrow (x: double?): double -> (def r = if x == null then (0.0) else (1.0); try (r) finally ())
 def run = fn (d: double, f: bool): double -> (
   var a = 0.0; def loc = bigSink; var k = 0
-  while k < 2 then (a += bigImpl(d) + bigSink((-d) + (if f then (1.0) else (2.0))) + bigOpt(if f then (d)) + loc(d); k += 1); a
+  while k < 2 do (a += bigImpl(d) + bigSink((-d) + (if f then (1.0) else (2.0))) + bigOpt(if f then (d)) + loc(d); k += 1); a
 )
 assert(java.lang.Math.round(run(1.0, true) * 100.0) == 568L)
 ```
@@ -225,7 +225,7 @@ def tS = fn nothrow (m: bool, v: short): int -> (def r = if m then (int(v)) else
 def tI = fn nothrow (m: bool, v: int): int -> (def r = if m then (v) else (0); try (r) finally ())
 def run = fn (b: byte): int -> (
   var a = 0; var mf = true; var k = 0
-  while k < 2 then (a += tS(mf, bigByte(b)) + tI(mf, bigByte(b)); mf = not mf; k += 1); a
+  while k < 2 do (a += tS(mf, bigByte(b)) + tI(mf, bigByte(b)); mf = not mf; k += 1); a
 )
 assert(run(byte(2)) == 4)
 ```
@@ -293,7 +293,7 @@ fn run (b:byte) -> int {nothrow unique}
 def tL = fn nothrow (m: bool, v: long): long -> (def r = if m then (v) else (0L); try (r) finally ())
 def run = fn (i: int): long -> (
   var a = 0L; var mf = true; var ml = 1L; var k = 0
-  while k < 2 then (a += tL(mf, bigInt(i)) + (ml + bigInt(i)); mf = not mf; ml += 1L; k += 1); a
+  while k < 2 do (a += tL(mf, bigInt(i)) + (ml + bigInt(i)); mf = not mf; ml += 1L; k += 1); a
 )
 assert(run(3) == 12L)
 ```

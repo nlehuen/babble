@@ -25,7 +25,7 @@ public class AxiomCheckerTestCase {
     public void testValidAxiomsPassAcrossScalarsCollectionsAndRecords() throws Exception {
         String valid =
                 """
-                def Pt = record (x: int, y: int) ()
+                def Pt = record (x: int, y: int)
                 def add = fn axiom pure nothrow commutative associative (a: int, b: int): int -> ( a + b )
                 def norm = fn axiom pure nothrow idempotent (s: string): string -> ( s.trim() )
                 def mono = fn axiom pure nothrow monotone injective (x: int): int -> ( x * 2 + 1 )
@@ -146,7 +146,7 @@ public class AxiomCheckerTestCase {
         BabbleScriptEngine engine = newEngine("interpret");
         String script =
                 """
-                def Box = class (def x: int) ()
+                def Box = class (def x: int)
                 def f = fn axiom pure nothrow (b: Box): int -> ( b.x )
                 """;
         AxiomChecker.Report skippedReport = engine.checkAxioms(script);

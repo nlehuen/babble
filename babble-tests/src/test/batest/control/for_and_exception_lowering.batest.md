@@ -3,7 +3,7 @@
 References: `BIP001` (lowering), `BIP008` (iterators & exceptions), `analysis.LoweringAnalyzer` (`deriveZeroArgInterfaceTarget`, `findDeclaringInterfaceMember`, `publishForLoopTarget`, `isGuaranteedJavaThrowable`, `buildCatchTarget`).
 
 ```babble
-;; babble preamble
+# babble preamble
 def HasNextI = interface (
     def hasNext: fn (): bool
 )
@@ -20,7 +20,7 @@ def GenIterI of T = interface (
 def TagI = interface (
     def code: fn (): int
 )
-def AppErr = class (def msg: string) ()
+def AppErr = class (def msg: string)
 ```
 
 ```skip
@@ -38,7 +38,7 @@ def RSeq = class (def n: int) implements IntSeqI (
     def iterator = fn (): mut unique IntIterI -> ( RIter(0, this.n) )
 )
 def seq: IntSeqI = RSeq(4)
-var s = 0; for v in seq then ( s += v )
+var s = 0; for v in seq do ( s += v )
 assert(s == 6)
 ```
 
@@ -51,7 +51,7 @@ def OneIter = class (var done: bool) implements GenIterI of string (
 )
 def it: mut GenIterI of string = OneIter(false)
 var out = ""
-for s in it then ( out = out + s )
+for s in it do ( out = out + s )
 assert(out == "ok")
 ```
 
@@ -60,57 +60,57 @@ assert(out == "ok")
 ```babble
 def arr: array of string = array.of("a", "b")
 var out = ""
-for s in arr then ( out = out + s )
+for s in arr do ( out = out + s )
 assert(out == "ab")
 ```
 
 ## Throw lowering for frozen Java throwable
 
 ```babble
-;; skip babblebabble: uses Java classes
-;; skip wasm, native: not portable: java.lang.IllegalStateException
+# skip babblebabble: uses Java classes
+# skip wasm, native: not portable: java.lang.IllegalStateException
 def fex: shared java.lang.RuntimeException = freeze(java.lang.IllegalStateException("fz"))
-def c1 = try ( throw fex ) catch e: java.lang.IllegalStateException then ( e.getMessage() )
+def c1 = try ( throw fex ) catch e: java.lang.IllegalStateException ( e.getMessage() )
 assert(c1 == "fz")
 ```
 
 ## Throw lowering for Java-bounded and Babble-bounded TypeVars
 
 ```babble
-;; skip babblebabble: uses Java classes
-;; skip wasm, native: not portable: java.lang.IllegalArgumentException
+# skip babblebabble: uses Java classes
+# skip wasm, native: not portable: java.lang.IllegalArgumentException
 def rethrowJava of (E: java.lang.RuntimeException) = fn (e: shared E) -> ( throw e )
 def rethrowTag of (T: TagI) = fn (t: shared T) -> ( throw t )
 def c2 = try ( rethrowJava(java.lang.IllegalArgumentException("tv")) )
-    catch e: java.lang.IllegalArgumentException then ( e.getMessage() )
+    catch e: java.lang.IllegalArgumentException ( e.getMessage() )
 assert(c2 == "tv" and not same(rethrowTag, null))
 ```
 
 ## Throw lowering for Java-only throwable union
 
 ```babble
-;; skip babblebabble: uses Java classes
-;; skip wasm, native: not portable: java.lang.IllegalArgumentException
+# skip babblebabble: uses Java classes
+# skip wasm, native: not portable: java.lang.IllegalArgumentException
 def throwJavaU = fn (flag: bool) -> (
     def e: java.lang.IllegalArgumentException | java.lang.IllegalStateException =
         if flag then ( java.lang.IllegalArgumentException("a") ) else ( java.lang.IllegalStateException("b") )
     throw e
 )
-def r1 = try ( throwJavaU(true) ) catch e: java.lang.RuntimeException then ( e.getMessage() )
+def r1 = try ( throwJavaU(true) ) catch e: java.lang.RuntimeException ( e.getMessage() )
 assert(r1 == "a")
 ```
 
 ## Throw lowering for mixed Java and Babble throwable union
 
 ```babble
-;; skip babblebabble: uses Java classes
-;; skip wasm, native: not portable: java.lang.IllegalArgumentException
+# skip babblebabble: uses Java classes
+# skip wasm, native: not portable: java.lang.IllegalArgumentException
 def throwMixU = fn (flag: bool) -> (
     def e: java.lang.IllegalArgumentException | AppErr =
         if flag then ( java.lang.IllegalArgumentException("a") ) else ( AppErr("m") )
     throw e
 )
-def r2 = try ( throwMixU(false) ) catch e: AppErr then ( e.msg )
+def r2 = try ( throwMixU(false) ) catch e: AppErr ( e.msg )
 assert(r2 == "m")
 ```
 
@@ -120,7 +120,7 @@ assert(r2 == "m")
 def I2 = interface ( def id: fn (): int )
 def throwInterB = fn (e: shared TagI & I2) -> ( throw e )
 def throwNothing = fn () -> ( throw (throw AppErr("inner")) )
-def r = try ( throwNothing() ) catch e: AppErr then ( e.msg )
+def r = try ( throwNothing() ) catch e: AppErr ( e.msg )
 assert(r == "inner")
 ```
 
@@ -128,8 +128,8 @@ assert(r == "inner")
 
 ```babble
 def run = fn (): string -> (
-    def LocalErr = class (def m: string) ()
-    try ( throw LocalErr("loc") ) catch e: LocalErr then ( e.m )
+    def LocalErr = class (def m: string)
+    try ( throw LocalErr("loc") ) catch e: LocalErr ( e.m )
 )
 assert(run() == "loc")
 ```
@@ -138,9 +138,9 @@ assert(run() == "loc")
 
 ```babble
 def run = fn (flag: bool): string -> (
-    def LocalErr = class (def m: string) ()
+    def LocalErr = class (def m: string)
     try ( if flag then ( throw AppErr("top") ) else ( throw LocalErr("loc") ) )
-    catch e: AppErr | LocalErr then ( if e is AppErr then ( e.msg ) else ( e.m ) )
+    catch e: AppErr | LocalErr ( if e is AppErr then ( e.msg ) else ( e.m ) )
 )
 assert(run(true) == "top" and run(false) == "loc")
 ```
@@ -155,7 +155,7 @@ def BothErr = class (def v: int) implements TagI, I2 (
 )
 def run = fn (): int -> (
     try ( throw BothErr(5) )
-    catch e: TagI & I2 then ( e.code() + e.id() )
+    catch e: TagI & I2 ( e.code() + e.id() )
 )
 assert(run() == 11)
 ```
@@ -163,9 +163,9 @@ assert(run() == 11)
 ## Catch lowering for java.lang.Throwable catching Java Error and Babble value
 
 ```babble
-;; skip babblebabble: uses Java classes
-;; skip wasm, native: not portable: java.lang.Error
-def r1 = try ( throw java.lang.Error("err") ) catch e: java.lang.Throwable then ( e.getMessage() )
-def r2 = try ( throw AppErr("wrap") ) catch _: java.lang.Throwable then ( "caught" )
+# skip babblebabble: uses Java classes
+# skip wasm, native: not portable: java.lang.Error
+def r1 = try ( throw java.lang.Error("err") ) catch e: java.lang.Throwable ( e.getMessage() )
+def r2 = try ( throw AppErr("wrap") ) catch _: java.lang.Throwable ( "caught" )
 assert(r1 == "err" and r2 == "caught")
 ```

@@ -165,11 +165,11 @@ final class BatestSkipBlesser {
                 int body = i + 1;
                 if ("babble".equals(kind) && caseIndex >= 0 && !inputSeen && isInput(lines, body)) {
                     inputSeen = true;
-                    if (body < close && lines[body].startsWith(";; babble ")) {
+                    if (body < close && lines[body].startsWith("# babble ")) {
                         out.add(lines[body++]);
                     }
                     for (String declaration : declarations(perCase.get(caseIndex))) {
-                        out.add(";; skip " + declaration);
+                        out.add("# skip " + declaration);
                     }
                     while (body < close
                             && BatestV2Parser.SKIP_LINE.matcher(lines[body]).matches()) {
@@ -202,7 +202,7 @@ final class BatestSkipBlesser {
 
     /** Whether the {@code babble} block whose body starts at {@code body} is a case's input. */
     private static boolean isInput(String[] lines, int body) {
-        if (body >= lines.length || !lines[body].startsWith(";; babble ")) {
+        if (body >= lines.length || !lines[body].startsWith("# babble ")) {
             return true;
         }
         String directive = lines[body];

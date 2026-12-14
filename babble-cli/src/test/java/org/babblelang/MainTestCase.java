@@ -50,7 +50,7 @@ public class MainTestCase {
         String hello =
                 script(
                         "hello.ba",
-                        ";; greets\ndef greet = fn (name: string): string -> ( \"Hello, \" + name )\nprintln(greet(\"world\"))\n42\n");
+                        "# greets\ndef greet = fn (name: string): string -> ( \"Hello, \" + name )\nprintln(greet(\"world\"))\n42\n");
         // What is typed is not read, and the script's value is not shown.
         Run run = run("1 + 1\n", hello);
         Assertions.assertEquals(new Run(0, List.of("Hello, world"), List.of()), run);
@@ -61,7 +61,7 @@ public class MainTestCase {
         String echo =
                 script(
                         "echo.ba",
-                        "var i = 0\nwhile i < args.size() then ( println(i, \" \", args.get(i)); i = i + 1 )\nprintln(args.size())");
+                        "var i = 0\nwhile i < args.size() do ( println(i, \" \", args.get(i)); i = i + 1 )\nprintln(args.size())");
         Assertions.assertEquals(
                 List.of("0 a", "1 -keep-alive", "2 b c", "3"),
                 run("", echo, "a", "-keep-alive", "b c").out());
@@ -163,7 +163,7 @@ public class MainTestCase {
         Assertions.assertEquals(new Run(0, List.of(), List.of()), run("", script("empty.ba", "")));
         Assertions.assertEquals(
                 new Run(0, List.of(), List.of()),
-                run("", script("comments.ba", ";; nothing here\n\n")));
+                run("", script("comments.ba", "# nothing here\n\n")));
     }
 
     @Test
@@ -296,7 +296,7 @@ public class MainTestCase {
         Run sw = run("", "-axioms", "java.io.StringWriter");
         Assertions.assertEquals(0, sw.status(), sw.err().toString());
         String swOut = String.join("\n", sw.out());
-        Assertions.assertTrue(swOut.contains(";; curated nullness, inferred effects"), swOut);
+        Assertions.assertTrue(swOut.contains("# curated nullness, inferred effects"), swOut);
         Assertions.assertTrue(
                 swOut.contains("def getBuffer: fn nothrow view (): java.lang.StringBuffer!"),
                 swOut);
@@ -392,7 +392,7 @@ public class MainTestCase {
         String fw =
                 script(
                         "fw_cli.ba",
-                        "def Pt = record (x: int, y: int) ()\ndef p = Pt(3, 4)\nprintln(p.x + p.y)");
+                        "def Pt = record (x: int, y: int)\ndef p = Pt(3, 4)\nprintln(p.x + p.y)");
         Path outCpp = directory.resolve("fw_cli.cpp");
         Run ok =
                 run(

@@ -45,13 +45,13 @@ alpha|beta|gamma|true
 def io = import("std/io")
 var closed = 0
 def Res = class () implements Closer (
-    def close = fn io mut (): null -> (closed += 1; null)
+    def close = fn mut io (): null -> (closed += 1; null)
     def value = fn (): int -> (7)
 )
 def v = io.using(Res(), fn (r: mut Res): int -> (r.value()))
 try (
     io.using(Res(), fn (r: mut Res): int -> (throw exception("boom")))
-) catch _ then (null)
+) catch _ (null)
 print(v, ",", closed)
 ```
 

@@ -126,7 +126,7 @@ public class Bip020P4ArrayGenericsTestCase {
     public void testGenericBabbleFunctionsOverReferenceArrays() throws Exception {
         String script =
                 """
-                def Point = record (x: int, y: int) ()
+                def Point = record (x: int, y: int)
                 def Shape = interface (def area: fn (): int)
                 def Named = interface (def name: fn (): string)
                 def Box = class (def w: int, def label: string) implements Shape, Named (
@@ -143,7 +143,7 @@ public class Bip020P4ArrayGenericsTestCase {
                 )
                 def headNullable of T = fn io (a: array of T?): T? -> (a.get(0))
                 def firstListElem of T = fn io (a: array of (list of T)): T -> (a.get(0).get(0))
-                def nullArr of T = fn (): (array of T)? -> (null)
+                def nullArr of T = fn (): array? of T -> (null)
 
                 def parts = "alpha,beta".split(",")
                 println(first(parts))
@@ -167,7 +167,7 @@ public class Bip020P4ArrayGenericsTestCase {
                 def listArr = (array of (list of int)).of(list(42, 43))
                 println(firstListElem(listArr))
 
-                def hinted: (array of string)? = nullArr()
+                def hinted: array? of string = nullArr()
                 println(hinted)
 
                 def fnSpec: fn io (a: array of string): string = first
@@ -213,7 +213,7 @@ public class Bip020P4ArrayGenericsTestCase {
 
         String badNullArrayWithPrimArg =
                 """
-                def pick of T = fn (x: T, a: (array of T)?): T -> (x)
+                def pick of T = fn (x: T, a: array? of T): T -> (x)
                 pick(1, null)
                 """;
         assertDiagnostics(
@@ -257,9 +257,9 @@ public class Bip020P4ArrayGenericsTestCase {
         String badGenericClass =
                 """
                 def Buffer of T = class () (
-                    def data: (array of T)? = null
+                    def data: array? of T = null
                 )
-                def b1: (Buffer of int)? = null
+                def b1: Buffer? of int = null
                 def b2 = (Buffer of char)()
                 """;
         assertDiagnostics(
@@ -270,7 +270,7 @@ public class Bip020P4ArrayGenericsTestCase {
         String badGenericCtorInference =
                 """
                 def Holder of T = class (def seed: T) (
-                    def items: (array of T)? = null
+                    def items: array? of T = null
                 )
                 def h = Holder(42)
                 """;
@@ -364,7 +364,7 @@ public class Bip020P4ArrayGenericsTestCase {
         String badJavaIfacePrim =
                 """
                 def tests = import("org.babblelang.tests")
-                def x: (tests.JavaClassDemo.ArrayTransformer of int)? = null
+                def x: tests.JavaClassDemo.ArrayTransformer? of int = null
                 """;
         assertDiagnostics(
                 badJavaIfacePrim,
@@ -377,7 +377,7 @@ public class Bip020P4ArrayGenericsTestCase {
                 """
                 def tests = import("org.babblelang.tests")
                 def demo = tests.JavaClassDemo
-                def Point = record (x: int, y: int) ()
+                def Point = record (x: int, y: int)
 
                 def Upper = class () implements tests.JavaClassDemo.ArrayTransformer of string (
                     def transform = fn io (a: array of string): array of string -> (
@@ -401,7 +401,7 @@ public class Bip020P4ArrayGenericsTestCase {
                 )
 
                 def Bag = class (def a: string, def b: string) implements tests.JavaClassDemo.ArrayExportable of string (
-                    ;; Storing this.a into an array of T is unchecked: BIP032 round 28 rejects it.
+                    # Storing this.a into an array of T is unchecked: BIP032 round 28 rejects it.
                     def toArray of T = fn io (out: mut shared array of T): mut shared array of T -> (out)
                 )
 

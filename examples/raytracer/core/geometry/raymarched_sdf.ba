@@ -1,13 +1,13 @@
-;; Sphere-tracing (raymarching) Hittable primitive for Signed Distance Fields (SDFs),
-;; following Inigo Quilez's "Raymarching Distance Fields" (iquilezles.org/articles/raymarchingdf/)
-;; and 4-tap tetrahedral gradient normals (iquilezles.org/articles/normalsSDF/).
-;;
-;; Features:
-;; - Tight AABB slab entry/exit clipping (zero marching steps on bounding-box misses)
-;; - Arc-length normalization for non-unit rays (thin-lens camera and scattered rays)
-;; - Signed-aware exterior & interior tracing (full Dielectric glass refraction support)
-;; - Grazing-bounce self-intersection guard + surface polish / bisection refinement
-;; - Zero-allocation hot loop with optional per-hit `MaterialField` selector
+# Sphere-tracing (raymarching) Hittable primitive for Signed Distance Fields (SDFs),
+# following Inigo Quilez's "Raymarching Distance Fields" (iquilezles.org/articles/raymarchingdf/)
+# and 4-tap tetrahedral gradient normals (iquilezles.org/articles/normalsSDF/).
+#
+# Features:
+# - Tight AABB slab entry/exit clipping (zero marching steps on bounding-box misses)
+# - Arc-length normalization for non-unit rays (thin-lens camera and scattered rays)
+# - Signed-aware exterior & interior tracing (full Dielectric glass refraction support)
+# - Grazing-bounce self-intersection guard + surface polish / bisection refinement
+# - Zero-allocation hot loop with optional per-hit `MaterialField` selector
 
 def math = import("std/math")
 def Vec3 = import("../vec3.ba").Vec3
@@ -21,7 +21,7 @@ def Material = import("../interfaces.ba").Material
 def Sdf = import("sdf.ba").Sdf
 
 export def MaterialField = interface extends Send, Sync (
-    ;; Selects a material for a confirmed SDF hit point and outward surface normal.
+    # Selects a material for a confirmed SDF hit point and outward surface normal.
     def sample: fn (p: Vec3, normal: Vec3): shared Material
 )
 
@@ -50,7 +50,7 @@ export def RaymarchedSdf = record (
 
     def boundingBox = fn (): AABB -> (this.bbox)
 
-    ;; 4-sample tetrahedral finite-difference outward gradient normal (IQ normalsSDF).
+    # 4-sample tetrahedral finite-difference outward gradient normal (IQ normalsSDF).
     private def estimateNormal = fn (p: Vec3): Vec3 -> (
         def h: double = this.normalEps
         def d1: double = this.sdf.distance(Vec3(p.x + h, p.y - h, p.z - h))
@@ -87,12 +87,12 @@ export def RaymarchedSdf = record (
         def d0: double = this.sdf.distance(ro + rd * s)
         def mediumSign: double = if d0 < 0.0 then (-1.0) else (1.0)
 
-        ;; Grazing-bounce self-intersection guard: when a secondary ray originates inside the
-        ;; surface epsilon shell and moves deeper into its current medium, nudge past the shell.
+        # Grazing-bounce self-intersection guard: when a secondary ray originates inside the
+        # surface epsilon shell and moves deeper into its current medium, nudge past the shell.
         def startTol: double = math.max(this.hitEps, this.hitEps * s * 0.25)
         if mediumSign * d0 <= startTol then (
             var curD: double = mediumSign * d0
-            for _ in 0..<4 then (
+            for _ in 0..<4 do (
                 def nextS: double = s + startTol * 2.0
                 if nextS >= sEnd then (return null)
                 def probeD: double = mediumSign * this.sdf.distance(ro + rd * nextS)
@@ -107,9 +107,9 @@ export def RaymarchedSdf = record (
             )
         )
 
-        ;; Track closest grazing approach for 3D view-independent cartoon silhouette outlining
-        ;; (only enabled on exterior rays that enter strictly outside the outline shell, so
-        ;; secondary AO bounce rays originating on the surface never falsely self-outline).
+        # Track closest grazing approach for 3D view-independent cartoon silhouette outlining
+        # (only enabled on exterior rays that enter strictly outside the outline shell, so
+        # secondary AO bounce rays originating on the surface never falsely self-outline).
         def outMat = this.outlineMat
         def outlineEnabled: bool = outMat != null and this.outlineWidth > 0.0 and
             mediumSign > 0.0 and d0 > this.outlineWidth
@@ -117,17 +117,17 @@ export def RaymarchedSdf = record (
         var minS: double = sStart
         var enteredOutline: bool = false
 
-        ;; Main sphere-tracing loop
-        for _ in 0..<this.maxSteps then (
+        # Main sphere-tracing loop
+        for _ in 0..<this.maxSteps do (
             def signedD: double = mediumSign * this.sdf.distance(ro + rd * s)
             def tol: double = math.max(this.hitEps, this.hitEps * s * 0.25)
             if signedD <= tol then (
                 var hitS: double = s
                 if signedD < -tol and prevS < s then (
-                    ;; Genuine overshoot across the zero isosurface: bisect until within tolerance
+                    # Genuine overshoot across the zero isosurface: bisect until within tolerance
                     var lo: double = prevS
                     var hi: double = s
-                    for _ in 0..<12 then (
+                    for _ in 0..<12 do (
                         if hi - lo <= tol * 0.25 then (break)
                         def mid: double = 0.5 * (lo + hi)
                         if mediumSign * this.sdf.distance(ro + rd * mid) <= 0.0 then (
@@ -138,8 +138,8 @@ export def RaymarchedSdf = record (
                     )
                     hitS = 0.5 * (lo + hi)
                 ) else (
-                    ;; Polish step (forward when signedD > 0, backward when -tol <= signedD < 0)
-                    ;; to land tightly on the zero isosurface for crisp reflections & refractions
+                    # Polish step (forward when signedD > 0, backward when -tol <= signedD < 0)
+                    # to land tightly on the zero isosurface for crisp reflections & refractions
                     def polishS: double = hitS + signedD * this.stepScale
                     if polishS > prevS and polishS <= sEnd then (
                         hitS = polishS
@@ -166,7 +166,7 @@ export def RaymarchedSdf = record (
                         enteredOutline = true
                     )
                 ) else if enteredOutline and signedD > minD + 0.002 then (
-                    ;; Passed a foreground grazing silhouette (self-overlap): ink at closest approach
+                    # Passed a foreground grazing silhouette (self-overlap): ink at closest approach
                     def outWorldT: double = minS * invDirLen
                     if outWorldT > tmin and outWorldT < tmax and outMat != null then (
                         return HitRecord.create(r, ro + rd * minS, -rd, outWorldT, outMat)

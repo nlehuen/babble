@@ -3,7 +3,7 @@
 References: BIP001, BIP002, BIP009; targets Bootstrap (SelectCache, CallCache, TypedCallCache), JavaLinker
 
 ```babble
-;; babble preamble
+# babble preamble
 def Sh = interface ( def v: fn (): int )
 def S1 = class (x: int) implements Sh ( def v = fn (): int -> (x + 1) )
 def S2 = class (x: int) implements Sh ( def v = fn (): int -> (x + 2) )
@@ -13,12 +13,12 @@ def S5 = class (x: int) implements Sh ( def v = fn (): int -> (x + 5) )
 def S6 = object implements Sh ( def x = 10; def v = fn (): int -> (this.x + 6) )
 def F = type fn (int): int
 
-;; Test rig: invokes 4 polymorphic callables across `n` passes at a single call site
+# Test rig: invokes 4 polymorphic callables across `n` passes at a single call site
 def run4 = fn (a: F, b: F, c: F, d: F, n: int): int -> (
     var t = 0; var p = 0
-    while p < n then (
+    while p < n do (
         var i = 0
-        while i < 4 then (t += (if i == 0 then (a) else if i == 1 then (b) else if i == 2 then (c) else (d))(i); i += 1)
+        while i < 4 do (t += (if i == 0 then (a) else if i == 1 then (b) else if i == 2 then (c) else (d))(i); i += 1)
         p += 1
     )
     t
@@ -39,7 +39,7 @@ def pick = fn volatile (i: int): Sh -> (
 )
 def invoke = fn (s: Sh): int -> ( s.v() )
 var total = 0; var i = 0
-while i < 18 then ( total += invoke(pick(i)); i += 1 )
+while i < 18 do ( total += invoke(pick(i)); i += 1 )
 assert(total == 213)
 ```
 
@@ -52,7 +52,7 @@ def fs = list.of(
     fn (x: int): int -> ( x + 5 ), fn (x: int): int -> ( x * 2 )
 )
 var sum = 0; var i = 0
-while i < 12 then (
+while i < 12 do (
     def f = fs.get(i - int(i / 6) * 6)
     sum += f(i)
     i += 1
@@ -69,21 +69,21 @@ def gs = (list of (fn (int): int)).of(
     fn (x: int, y: int = 0): int -> ( x + y + 5 ), fn (x: int, y: int = 0): int -> ( x + y + 6 )
 )
 var s = 0
-for g in gs then ( s += g(0) )
+for g in gs do ( s += g(0) )
 assert(s == 21)
 ```
 
 ## Megamorphic Java method dispatch on 5 distinct Collection receiver classes
 
 ```babble
-;; skip babblebabble: uses Java classes
-;; skip wasm, native: not portable: java.util.ArrayList
+# skip babblebabble: uses Java classes
+# skip wasm, native: not portable: java.util.ArrayList
 def items: list of (mut shared java.util.Collection of int) = list(
     java.util.ArrayList(), java.util.LinkedList(), java.util.Vector(),
     java.util.Stack(), java.util.ArrayDeque()
 )
 var sizes = 0; var j = 0
-while j < 10 then (
+while j < 10 do (
     sizes += items.get(j - int(j / 5) * 5).size()
     j += 1
 )
@@ -98,7 +98,7 @@ def Holder = class () ( def ms = extSpec )
 def h = Holder()
 def bmSpec: fn (int): int = h.ms
 var s = 0; var i = 0
-while i < 3 then ( s += bmSpec(i); i += 1 )
+while i < 3 do ( s += bmSpec(i); i += 1 )
 assert(s == 33)
 ```
 
@@ -110,17 +110,17 @@ def Holder = class () ( def md = extSpread )
 def h = Holder()
 def bmDirect = h.md
 var s = 0; var i = 0
-while i < 3 then ( s += bmDirect(i); i += 1 )
+while i < 3 do ( s += bmDirect(i); i += 1 )
 assert(s == 18)
 ```
 
 ## Static field on Java instance in loop (SelectCache isSame)
 
 ```babble
-;; skip babblebabble: uses Java classes
-;; skip wasm, native: not portable: java.io.StreamTokenizer.TT_EOF
+# skip babblebabble: uses Java classes
+# skip wasm, native: not portable: java.io.StreamTokenizer.TT_EOF
 var total = 0; var i = 0
-while i < 3 then (
+while i < 3 do (
     total += java.io.StreamTokenizer(java.io.StringReader("x")).TT_EOF
     i += 1
 )
@@ -130,15 +130,15 @@ assert(total == -3)
 ## TypedCallCache 0-arg constructor, 0-arg BoundJavaMethod, and union primitive field SelectCache
 
 ```babble
-;; skip babblebabble: uses Java classes
-;; skip wasm, native: not portable: java.lang.StringBuilder
-def Z = class () ()
+# skip babblebabble: uses Java classes
+# skip wasm, native: not portable: java.lang.StringBuilder
+def Z = class ()
 def makeZ: fn (): Z = Z
 assert(classof(makeZ()) == Z)
 def sbLen: fn io (): int = java.lang.StringBuilder("abc").length
 assert(sbLen() == 3)
-def UA = class (def v: int) ()
-def UB = class (def v: int) ()
+def UA = class (def v: int)
+def UB = class (def v: int)
 def pickU = fn (f: bool): UA | UB -> ( if f then ( UA(3) ) else ( UB(7) ) )
 assert(pickU(true).v == 3 and pickU(false).v == 7)
 ```
@@ -150,11 +150,11 @@ def IDef = interface (
     def dmSpec = fn (x: int): int -> ( x + 10 )
     def dmSpread = fn (x: int, y: int = 5): int -> ( x + y )
 )
-def ci = (class () implements IDef ())()
+def ci = (class () implements IDef)()
 def fSpec: fn (int): int = ci.dmSpec
 def fSpread: fn (int): int = ci.dmSpread
 var s1 = 0; var s2 = 0; var i = 0
-while i < 3 then ( s1 += fSpec(i); s2 += fSpread(i); i += 1 )
+while i < 3 do ( s1 += fSpec(i); s2 += fSpread(i); i += 1 )
 assert(s1 == 33 and s2 == 18)
 ```
 
@@ -164,10 +164,10 @@ assert(s1 == 33 and s2 == 18)
 def IDef = interface (
     def dmAny = fn (x: any?, y: any? = 5): any? -> ( (x as int) + (y as int) )
 )
-def ci = (class () implements IDef ())()
+def ci = (class () implements IDef)()
 def fAny = ci.dmAny
 var s = 0; var i = 0
-while i < 3 then ( s += fAny(i) as int; i += 1 )
+while i < 3 do ( s += fAny(i) as int; i += 1 )
 assert(s == 18)
 ```
 
@@ -177,7 +177,7 @@ assert(s == 18)
 def IfaceDef = interface (
     def defm = fn (x: int | string): any -> ( x )
 )
-def CDef = class () implements IfaceDef ()
+def CDef = class () implements IfaceDef
 def callAny: fn (x: int): any = CDef().defm
 assert(callAny(42) == 42)
 ```
@@ -197,7 +197,7 @@ def I = interface ( def a = fn (x: int, s: string): string -> ( s + ":" + x ) )
 def c = (class () implements I ( def m = fn (x: int, s: string): string -> ( s + "=" + (x + 10) ) ))()
 def fs = list.of(fn (x: int, s: string): string -> ( s + "!" ), c.m, c.a, c.a)
 var o = ""; var i = 0
-while i < 4 then ( o += fs.get(i)(i, "k") + ";"; i += 1 )
+while i < 4 do ( o += fs.get(i)(i, "k") + ";"; i += 1 )
 assert(o == "k!;k=11;k:2;k:3;")
 ```
 
@@ -207,7 +207,7 @@ assert(o == "k!;k=11;k:2;k:3;")
 def I1 = interface ( def d = fn (x: int, y: int = 10): int -> ( x + y + 100 ) )
 def I2 = interface ( def d = fn (x: int, y: int = 20): int -> ( x + y + 200 ) )
 def c1 = (class () implements I1 ( def m = fn (x: int, y: int = 1): int -> ( x + y + 10 ) ))()
-def c2 = (class () implements I2 ())()
+def c2 = (class () implements I2)()
 assert(run4(c1.d, c2.d, c1.m, fn (x: int, y: int = 3): int -> ( x + y ), 2) == 700)
 ```
 
@@ -225,7 +225,7 @@ assert(run4(c1.m, c2.m, fn (x: int, y: int = 3): int -> ( x + y ), fn (x: int, y
 def I1 = interface ( def d = fn (x: int): int -> ( x + 100 ) )
 def I2 = interface ( def d = fn (x: int): int -> ( x + 200 ) )
 def c1 = (class () implements I1 ( def m = fn (x: int): int -> ( x + 10 ) ))()
-def c2 = (class () implements I2 ())()
+def c2 = (class () implements I2)()
 assert(run4(c1.d, c2.d, c1.m, fn (x: int): int -> ( x + 1 ), 2) == 634)
 ```
 
@@ -240,8 +240,8 @@ assert(run4(c1.m, c2.m, fn (x: int): int -> ( x + 1 ), fn (x: int): int -> ( x +
 ## SelectCache javaDefaultMethods miss on BabbleInstance implementing Java interface
 
 ```babble
-;; skip babblebabble: uses Java classes
-;; skip wasm, native: not portable: java.util.Comparator.reversed
+# skip babblebabble: uses Java classes
+# skip wasm, native: not portable: java.util.Comparator.reversed
 def Cmp = class () implements java.util.Comparator of int (
     def compare = fn (a: int, b: int): int -> ( a - b )
 )
@@ -249,7 +249,7 @@ def c = Cmp()
 def rev1 = c.reversed()
 def rev2 = c.reversed()
 assert(rev1.compare(1, 5) > 0)
-assert(rev2.compare(5, 1) > 0 == false)
+assert((rev2.compare(5, 1) > 0) == false)
 ```
 
 ## TypedCallCache defaultValue for omitted reference, bool, byte, and short optional params
@@ -315,7 +315,7 @@ def I = interface (
     def d9 = fn (a: any, b: int = 1, c: int = 1, d: int = 1, e: int = 1, f: int = 1, g: int = 1, h: int = 1, i: int = 2): any -> ( (a as int) + i )
     def dR = fn (x: any, xs: int...): any -> ( x )
 )
-def c = (class () implements I ())()
+def c = (class () implements I)()
 def go = fn (f: fn (any): any): int -> ( f(3) as int )
 assert(go(c.d9) == 5 and go(c.dR) == 3)
 ```
@@ -346,11 +346,11 @@ assert(call(c.d, 1) + call(c.m, 1) + call(f, 1) + call(c.d, 2) + call(c.m, 2) + 
 ## SelectCache non-final static JavaClass field, isClass null miss, and isSame mismatch
 
 ```babble
-;; skip babblebabble: expects front-end warnings
-;; skip wasm, native: not portable: Java package import: org.babblelang.tests
+# skip babblebabble: expects front-end warnings
+# skip wasm, native: not portable: Java package import: org.babblelang.tests
 def sCls = import("org.babblelang.tests").BytecodeEffectAnalyzerTestCase.SampleHelpers
 assert(sCls.mutableCounter is int)
-def P1 = class (def x: int) ()
+def P1 = class (def x: int)
 def readX = fn (o: P1?): int? -> ( o?.x )
 assert(readX(P1(5)) == 5 and readX(null) == null)
 assert(java.lang.Integer.MAX_VALUE == 2147483647 and java.lang.Short.MAX_VALUE == 32767)

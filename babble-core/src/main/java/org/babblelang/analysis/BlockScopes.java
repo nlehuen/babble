@@ -797,24 +797,26 @@ public final class BlockScopes extends BabbleBaseVisitor<Void> {
         List<BabbleParser.DefExpressionContext> memberDefs = new ArrayList<>();
         BabbleParser.InitExpressionContext paramlessInit = null;
         List<BabbleParser.InitExpressionContext> paramInits = new ArrayList<>();
-        for (BabbleParser.ExpressionContext stmt : ctx.classBlock.expression()) {
-            if (stmt instanceof BabbleParser.DefExpressionContext def) {
-                memberDefs.add(def);
-            } else if (stmt instanceof BabbleParser.InitExpressionContext initCtx) {
-                if (initCtx.fnParameters() == null) {
-                    if (paramlessInit != null) {
-                        throw error("Duplicate init initializer", initCtx);
+        if (ctx.classBlock != null) {
+            for (BabbleParser.ExpressionContext stmt : ctx.classBlock.expression()) {
+                if (stmt instanceof BabbleParser.DefExpressionContext def) {
+                    memberDefs.add(def);
+                } else if (stmt instanceof BabbleParser.InitExpressionContext initCtx) {
+                    if (initCtx.fnParameters() == null) {
+                        if (paramlessInit != null) {
+                            throw error("Duplicate init initializer", initCtx);
+                        }
+                        paramlessInit = initCtx;
+                    } else {
+                        paramInits.add(initCtx);
                     }
-                    paramlessInit = initCtx;
                 } else {
-                    paramInits.add(initCtx);
+                    throw error(
+                            "Executable statements in a "
+                                    + (isValue ? "record" : "class")
+                                    + " body must be inside an init block",
+                            stmt);
                 }
-            } else {
-                throw error(
-                        "Executable statements in a "
-                                + (isValue ? "record" : "class")
-                                + " body must be inside an init block",
-                        stmt);
             }
         }
         boolean hasHeaderParams =

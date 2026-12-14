@@ -3,7 +3,7 @@
 References: BIP002, RM003-P2 (JVM interface lowering, bridges, super defaults, cross-module)
 
 ```babble
-;; babble module=shapes.ba
+# babble module=shapes.ba
 export def Shape = interface (
     def area: fn (): double
     def scale: fn (factor: double): double = fn (factor: double): double -> (this.area() * factor)
@@ -22,7 +22,7 @@ export def Tagged = class (name: string) implements Tag (
 ```
 
 ```babble
-;; babble preamble
+# babble preamble
 def Box of T = interface (
     def get: fn (): T
     def xf: fn (x: T): T = fn (x: T): T -> (x)
@@ -50,8 +50,8 @@ def P2 = interface (def sc: fn (x: int): int = fn (x: int): int -> (x * 10))
 ## Case 1
 
 ```babble
-;; skip babblebabble: expects front-end warnings
-;; skip interpreter-lean: unsupported: 'is'
+# skip babblebabble: expects front-end warnings
+# skip interpreter-lean: unsupported: 'is'
 def Impl = class (bias: double) implements Calc (
     def calc = fn (a: int, b: double, neg: bool): double -> (def v = a + b + bias; if neg then (-v) else (v))
 )
@@ -130,13 +130,13 @@ class C (m:int)
 ## Diamond inheritance (JVMS 5.4.3.3 bridge conflict prevention)
 
 ```babble
-;; skip babblebabble: expects front-end warnings
-;; skip interpreter-lean: unsupported: 'is'
+# skip babblebabble: expects front-end warnings
+# skip interpreter-lean: unsupported: 'is'
 def Base = interface (def id = fn (x: int): int -> (x + 1))
 def Left = interface extends Base ()
 def Right = interface extends Base ()
 def Diamond = interface extends Left, Right ()
-def DiamondImpl = class () implements Diamond ()
+def DiamondImpl = class () implements Diamond
 def d: Diamond = DiamondImpl()
 assert(d.id(9) == 10 and (d is Base))
 ```
@@ -164,12 +164,12 @@ interface Base
 ## Sibling abstract + default resolution
 
 ```babble
-;; skip babblebabble: expects front-end warnings
-;; skip interpreter-lean: unsupported: 'is'
+# skip babblebabble: expects front-end warnings
+# skip interpreter-lean: unsupported: 'is'
 def AbsA = interface (def f: fn (x: int): int)
 def DefB = interface (def f = fn (x: int): int -> (x * 3))
 def Combined = interface extends AbsA, DefB ()
-def CombinedImpl = class () implements Combined ()
+def CombinedImpl = class () implements Combined
 def cb: Combined = CombinedImpl()
 def ca: AbsA = CombinedImpl()
 assert(cb.f(7) == 21 and ca.f(7) == 21 and (cb is AbsA) and (cb is DefB))
@@ -203,7 +203,7 @@ def Root = interface (def val: fn (): int = fn (): int -> (42))
 def ReAbstracted = interface extends Root (def val: fn (): int)
 def Kept = interface extends Root ()
 def Sub = interface extends ReAbstracted, Kept ()
-def Impl = class () implements Sub ()
+def Impl = class () implements Sub
 def r: ReAbstracted = Impl(); def s: Sub = Impl()
 assert(r.val() == 42 and s.val() == 42)
 ```
@@ -375,8 +375,8 @@ top-level:
 ## Interface override adding optional defaulted parameters and dispatch through base signature
 
 ```babble
-;; skip verifier-lean: outside the fragment: default arguments
-def D = class () implements Opt ()
+# skip verifier-lean: outside the fragment: default arguments
+def D = class () implements Opt
 def C = class () implements Opt (
     def apply = fn (x: int, s: int = 25): int -> (x + s)
 )
@@ -404,8 +404,8 @@ class C
 ## Field-holding-function implementation and super default call
 
 ```babble
-;; skip babblebabble: expects front-end warnings
-;; skip interpreter-lean: unsupported: 'is'
+# skip babblebabble: expects front-end warnings
+# skip interpreter-lean: unsupported: 'is'
 def FieldImpl = class (func: fn (x: int): int) implements Op (def run = func)
 def NsImpl = class (d: int) implements Op (def run = fn (x: int): int -> (super.base(x) + d))
 def f: Op = FieldImpl(fn (x: int): int -> (x * 4))
@@ -479,7 +479,7 @@ class CC (b:int)
 ## Case 13
 
 ```babble
-;; skip interpreter-lean: virtual modules
+# skip interpreter-lean: virtual modules
 def sh = import("shapes.ba")
 def s1: sh.Shape = sh.Circle(2.0)
 def t: sh.Tag = sh.Tagged("ok")
@@ -541,8 +541,8 @@ top-level:
 ## Case 14
 
 ```babble
-;; skip babblebabble: expects front-end warnings
-;; skip interpreter-lean: virtual modules
+# skip babblebabble: expects front-end warnings
+# skip interpreter-lean: virtual modules
 def sh = import("shapes.ba")
 def Rect = class (w: double, h: double) implements sh.Shape (
     def area = fn (): double -> (w * h)
@@ -581,10 +581,10 @@ class Rect (w:double, h:double)
 ## Forward reference on `is` target resolves as a static type (BIP012-D8)
 
 ```babble
-;; skip babblebabble: expects front-end warnings
-;; skip interpreter-lean: unsupported: 'is'
+# skip babblebabble: expects front-end warnings
+# skip interpreter-lean: unsupported: 'is'
 def check = 1 is Later
-def Later = class () ()
+def Later = class ()
 assert(not check and (Later() is Later))
 ```
 
@@ -644,7 +644,7 @@ top-level:
 def Base = interface (def calc = fn (x: int): int -> (x + 1))
 def Other = interface (def calc: fn (x: int): any?)
 def Sub = interface extends Other, Base ()
-def Impl = class () implements Sub ()
+def Impl = class () implements Sub
 def s: Sub = Impl(); def b: Base = Impl()
 assert(s.calc(4) == 5 and b.calc(4) == 5)
 ```
@@ -672,7 +672,7 @@ interface Other
 ## Static as cast to plain Babble class and Babble interface
 
 ```babble
-;; skip interpreter-lean: unsupported: 'as'
+# skip interpreter-lean: unsupported: 'as'
 def Named = interface (def label: fn (): string)
 def Holder = class (def s: string) implements Named (
     def label = fn (): string -> (this.s)
@@ -710,20 +710,20 @@ fn castNamed (x:obj) -> obj {pure}
 ## Multi-hop cross-module interface extends propagation
 
 ```babble
-;; babble module=pkg/lib.ba
+# babble module=pkg/lib.ba
 export def A = interface (def x: fn (): int)
 export def B = interface extends A (def y = fn (): int -> (this.x()))
 ```
 
 ```babble
-;; babble module=pkg/mid.ba
+# babble module=pkg/mid.ba
 def lib = import("lib.ba")
 export def C = interface extends lib.B (def z: fn (): int)
 ```
 
 ```babble
-;; skip babblebabble: expects front-end warnings
-;; skip interpreter-lean: virtual modules
+# skip babblebabble: expects front-end warnings
+# skip interpreter-lean: virtual modules
 def mid = import("pkg/mid.ba")
 def Impl = class () implements mid.C (
     def x = fn (): int -> (2)

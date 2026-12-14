@@ -3,7 +3,7 @@
 References: `BIP061-I4`, `BIP061-D3`, `CrossModuleInlineExporter`, `HirPurity`, `InlineSubstHelper`, `AssignAndMemberEmitter`, `Bootstrap`, `Namespace`, `BabbleType`.
 
 ```babble
-;; babble module=p4_vec.ba
+# babble module=p4_vec.ba
 export def Pt = record (x: double, y: double) (
     def add = fn (o: Pt): Pt -> (Pt(this.x + o.x, this.y + o.y))
     def times = fn (k: double): Pt -> (Pt(this.x * k, this.y * k))
@@ -14,7 +14,7 @@ export def Pt = record (x: double, y: double) (
 ```
 
 ```babble
-;; babble module=p4_ray.ba
+# babble module=p4_ray.ba
 def Pt = import("p4_vec.ba").Pt
 export def Ray2 = record (o: Pt, d: Pt) (
     def at = fn (t: double): Pt -> (this.o.add(this.d.times(t)))
@@ -22,7 +22,7 @@ export def Ray2 = record (o: Pt, d: Pt) (
 ```
 
 ```babble
-;; babble module=p4_mut.ba
+# babble module=p4_mut.ba
 export def BoxMut = class (var seed: int, var tag: string, def k: int = 10) (
     def inc = fn mut (d: int): int -> (
         this.seed = this.seed + d
@@ -36,7 +36,7 @@ export def BoxMut = class (var seed: int, var tag: string, def k: int = 10) (
 ```
 
 ```babble
-;; babble preamble
+# babble preamble
 def pv = import("p4_vec.ba")
 def pr = import("p4_ray.ba")
 def pm = import("p4_mut.ba")
@@ -218,7 +218,7 @@ fn step (a:obj, b:obj) -> obj {nothrow unique}
 ```babble
 def mkNode = fn (): double -> (
     def base = pv.Pt.origin
-    def Node = record (p: pv.Pt = pv.Pt.unitX, q: pv.Pt = base) ()
+    def Node = record (p: pv.Pt = pv.Pt.unitX, q: pv.Pt = base)
     def n = Node()
     n.p.x + n.q.y
 )
@@ -255,7 +255,7 @@ fn mkNode () -> double {nothrow unique}
 ## Uninitialized static def field throws Member used before definition
 
 ```babble
-def TdzStatic = class () () static (
+def TdzStatic = class () static (
     def readEarly = this.targetVal
     def targetVal = 7
 )
@@ -269,7 +269,7 @@ Member used before definition: targetVal
 ## Nested scope shadowing preserves parent NameCache correctness across epoch bumps
 
 ```babble
-;; skip babblebabble: expects front-end warnings
+# skip babblebabble: expects front-end warnings
 def readThrough = fn (x: int): int -> (
     def outer = x
     var f: fn (): int = fn (): int -> ( outer )

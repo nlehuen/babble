@@ -3,9 +3,9 @@
 Covers `CrossModuleInlineExporter.scanCrossModuleSelfContained`, `isPatternCrossModuleSelfContained`, and `collectCrossModuleStaticMethods` at `-O1`.
 
 ```babble
-;; babble module=xm_inline_guards_a.ba
+# babble module=xm_inline_guards_a.ba
 export def E = enum (def A; def B; def C)
-export def Other = record (v: int) ()
+export def Other = record (v: int)
 export def Base = interface (def getB = fn (): int -> (4))
 export def Sub = class (def x: int) implements Base (
     def viaSuper = fn (): int -> (super.getB() + 1)
@@ -24,24 +24,24 @@ export def Box = class (var n: int) (
 ```
 
 ```babble
-;; babble module=xm_inline_guards_b.ba
+# babble module=xm_inline_guards_b.ba
 def a = import("xm_inline_guards_a.ba")
 var g = 0
 def locFn = fn (x: int): int -> (x + 2)
-def LocCls = class () () static (def s = fn (x: int): int -> (x + 3))
+def LocCls = class () static (def s = fn (x: int): int -> (x + 3))
 export def fNameAssign = fn io (): int -> (g = 5; g)
 export def fDirectCall = fn (x: int): int -> (locFn(x))
 export def fStaticCall = fn (x: int): int -> (LocCls.s(x))
 export def fEnumConst = fn (): int -> (a.E.A.ordinal + a.E.values().size())
-export def fEnumRange = fn (): int -> (var c = 0; for _ in a.E.A..a.E.B then (c += 1); c)
+export def fEnumRange = fn (): int -> (var c = 0; for _ in a.E.A..a.E.B do (c += 1); c)
 export def fArrCreate = fn (): int -> ((array of a.Other).of(a.Other(1)).size())
 ```
 
 ```babble
-;; babble module=xm_inline_guards_c.ba
+# babble module=xm_inline_guards_c.ba
 def a = import("xm_inline_guards_a.ba")
 export def fMatchPats = fn (v: any, n: int): int -> (
-    def p1 = match n case 1..3 then (1) case in list(4, 5) then (2) case < 10 | == 10 then (3) else (0)
+    def p1 = match n case 1..3 then (1) case in list(4, 5) then (2) case < 10 or == 10 then (3) else (0)
     def p2 = match v case def s: string then (s.length()) case is tuple(def _, def _) then (1) else (0)
     p1 + p2
 )

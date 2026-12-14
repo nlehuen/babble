@@ -117,8 +117,6 @@ public final class AxiomDumper {
         if (effective.isDeeplyImmutable(cls)) {
             sb.append(" immutable");
         }
-        sb.append(" (\n");
-
         List<Method> instanceMethods = new ArrayList<>();
         List<Method> staticMethods = new ArrayList<>();
         for (Method m : cls.getDeclaredMethods()) {
@@ -150,12 +148,16 @@ public final class AxiomDumper {
         ctors.sort(execOrder);
         staticMethods.sort(execOrder);
 
-        for (Method m : instanceMethods) {
-            appendMember(sb, cls, m, effective);
+        boolean hasStatics = !ctors.isEmpty() || !staticMethods.isEmpty();
+        if (!instanceMethods.isEmpty() || !hasStatics) {
+            sb.append(" (\n");
+            for (Method m : instanceMethods) {
+                appendMember(sb, cls, m, effective);
+            }
+            sb.append(")");
         }
-        sb.append(")");
 
-        if (!ctors.isEmpty() || !staticMethods.isEmpty()) {
+        if (hasStatics) {
             sb.append(" static (\n");
             for (Constructor<?> c : ctors) {
                 appendMember(sb, cls, c, effective);
@@ -198,12 +200,12 @@ public final class AxiomDumper {
         if (curated != null && curated.inferredEffects()) {
             boolean same = BytecodeEffectAnalyzer.isAtLeastAsStrongAs(inferred, curated, exec);
             if (same) {
-                comment = ";; curated, inferred the same";
+                comment = "# curated, inferred the same";
             } else if (inferred.reasons().isEmpty()) {
-                comment = ";; curated nullness, inferred effects";
+                comment = "# curated nullness, inferred effects";
             } else {
                 comment =
-                        ";; curated nullness, inferred effects ("
+                        "# curated nullness, inferred effects ("
                                 + String.join(", ", inferred.reasons())
                                 + ")";
             }
@@ -229,7 +231,7 @@ public final class AxiomDumper {
                                     : JavaNullability.Nullness.NULLABLE);
         } else if (curated != null) {
             boolean same = BytecodeEffectAnalyzer.isAtLeastAsStrongAs(inferred, curated, exec);
-            comment = same ? ";; curated, inferred the same" : ";; curated";
+            comment = same ? "# curated, inferred the same" : "# curated";
             EffectChecker.JavaCallProfile prof = curated.toProfile(exec);
             eff = prof.effects();
             mutRecv = prof.mutReceiver();
@@ -252,9 +254,9 @@ public final class AxiomDumper {
                                     : JavaNullability.Nullness.NULLABLE);
         } else {
             if (inferred.reasons().isEmpty()) {
-                comment = ";; inferred";
+                comment = "# inferred";
             } else {
-                comment = ";; inferred (" + String.join(", ", inferred.reasons()) + ")";
+                comment = "# inferred (" + String.join(", ", inferred.reasons()) + ")";
             }
             EffectChecker.JavaCallProfile prof = inferred.toProfile(exec);
             eff = prof.effects();
@@ -376,35 +378,28 @@ public final class AxiomDumper {
                 nullness == JavaNullability.Nullness.NULLABLE
                         || nullness == JavaNullability.Nullness.UNSPECIFIED
                         || nullness == null;
+        String mod = nullable ? "?" : "!";
         if (cls.isArray()) {
-            String inner =
-                    "array of "
-                            + formatJavaType(
-                                    cls.getComponentType(), JavaNullability.Nullness.NULLABLE);
-            return nullable ? "(" + inner + ")?" : "(" + inner + ")!";
+            return "array"
+                    + mod
+                    + " of "
+                    + formatJavaType(cls.getComponentType(), JavaNullability.Nullness.NULLABLE);
         }
-        String base;
         if (cls == String.class) {
-            base = "string";
-        } else if (cls == Object.class) {
-            base = "any";
-        } else {
-            base = cls.getName().replace('$', '.');
-            int tpCount = cls.getTypeParameters().length;
-            if (tpCount == 1) {
-                base = base + " of any?";
-            } else if (tpCount > 1) {
-                base =
-                        base
-                                + " of ("
-                                + String.join(", ", Collections.nCopies(tpCount, "any?"))
-                                + ")";
-            }
+            return "string" + mod;
         }
-        if (nullable) {
-            return base.contains(" of ") ? "(" + base + ")?" : base + "?";
+        if (cls == Object.class) {
+            return "any" + mod;
         }
-        return base.contains(" of ") ? "(" + base + ")!" : base + "!";
+        String base = cls.getName().replace('$', '.') + mod;
+        int tpCount = cls.getTypeParameters().length;
+        if (tpCount == 1) {
+            return base + " of any?";
+        }
+        if (tpCount > 1) {
+            return base + " of (" + String.join(", ", Collections.nCopies(tpCount, "any?")) + ")";
+        }
+        return base;
     }
 
     private static List<String> paramDescriptors(Executable exec) {

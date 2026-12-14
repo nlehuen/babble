@@ -20,7 +20,7 @@ public class BatestHarnessTestCase {
     @Test
     public void testParserBasicAndWhitespace() {
         String content =
-                "\r\n# Sample\r\n\r\n```babble\r\n;; babble preamble\r\n  def x = 1\r\n```\r\n\r\n## First\r\n\r\n```babble\r\n  print(x)\r\n```\r\n\r\n```stdout\r\n  1  \r\n```\r\n\r\n## Second\r\n\r\n````babble\r\nprintln(\"a\")\r\nprintln(\"b\")\r\n````\r\n\r\n```stdout\r\na\r\nb\r\n```\r\n";
+                "\r\n# Sample\r\n\r\n```babble\r\n# babble preamble\r\n  def x = 1\r\n```\r\n\r\n## First\r\n\r\n```babble\r\n  print(x)\r\n```\r\n\r\n```stdout\r\n  1  \r\n```\r\n\r\n## Second\r\n\r\n````babble\r\nprintln(\"a\")\r\nprintln(\"b\")\r\n````\r\n\r\n```stdout\r\na\r\nb\r\n```\r\n";
         BatestFile file = BatestParser.parseString(content, "sample.batest.md");
         Assertions.assertEquals("def x = 1", file.preamble());
         Assertions.assertTrue(file.modules().isEmpty());
@@ -50,26 +50,26 @@ public class BatestHarnessTestCase {
                 # Modules and sessions
 
                 ```babble
-                ;; babble module=lib/math.ba
+                # babble module=lib/math.ba
                 export def sq = fn (n: int): int -> ( n * n )
                 ```
 
                 ```babble
-                ;; babble preamble
+                # babble preamble
                 def math = import("lib/math.ba")
                 ```
 
                 ## Session with conflict markers
 
                 ```babble
-                ;; babble session
-                ;; Strings containing git conflict markers work inside .batest.md code blocks
+                # babble session
+                # Strings containing git conflict markers work inside .batest.md code blocks
                 def s = "<<<<<<< ======= >>>>>>>"
                 println(math.sq(5))
                 ```
 
                 ```babble
-                ;; babble session
+                # babble session
                 println(s)
                 ```
 
@@ -95,7 +95,7 @@ public class BatestHarnessTestCase {
                 IllegalArgumentException.class,
                 () ->
                         BatestParser.parseString(
-                                "```babble\n;; babble preamble\ndef x = 1\n```\n",
+                                "```babble\n# babble preamble\ndef x = 1\n```\n",
                                 "empty.batest.md"));
         Assertions.assertThrows(
                 IllegalArgumentException.class,
@@ -115,7 +115,7 @@ public class BatestHarnessTestCase {
                 IllegalArgumentException.class,
                 () ->
                         BatestParser.parseString(
-                                "```babble\n;; babble module=a.ba\nexport def x = 1\n```\n```babble\n;; babble module=a.ba\nexport def y = 2\n```\n## A\n```babble\n1\n```\n",
+                                "```babble\n# babble module=a.ba\nexport def x = 1\n```\n```babble\n# babble module=a.ba\nexport def y = 2\n```\n## A\n```babble\n1\n```\n",
                                 "dup_mod.batest.md"));
     }
 
@@ -361,12 +361,12 @@ public class BatestHarnessTestCase {
                 # Warnings, pre-error stdout, modules, and sessions
 
                 ```babble
-                ;; babble module=helper.ba
+                # babble module=helper.ba
                 export def twice = fn (n: int): int -> ( n * 2 )
                 ```
 
                 ```babble
-                ;; babble preamble
+                # babble preamble
                 def h = import("helper.ba")
                 ```
 
@@ -414,24 +414,24 @@ public class BatestHarnessTestCase {
                 ## Session shadowing and closure capture
 
                 ```babble
-                ;; babble session
+                # babble session
                 var x = 1
                 def get = fn volatile (): int -> ( x )
                 ```
 
                 ```babble
-                ;; babble session
+                # babble session
                 x = 5
                 ```
 
                 ```babble
-                ;; babble session
+                # babble session
                 var x = 100
                 println(get(), ":", x)
                 ```
 
                 ```babble
-                ;; babble session
+                # babble session
                 x = x + 1
                 println(get(), ":", x)
                 ```
@@ -495,16 +495,16 @@ public class BatestHarnessTestCase {
 
         // Comments (line and block) do not count toward the 400-char case limit
         String withLongComments =
-                ";; " + "c".repeat(600) + "\n;;(\n" + "d".repeat(600) + "\n;;)\n" + code399;
+                "# " + "c".repeat(600) + "\n#(\n" + "d".repeat(600) + "\n#)\n" + code399;
         Assertions.assertEquals(399, BatestParser.codeLength(withLongComments));
         BatestParser.parseString(
                 "## Comments ok\n```babble\n" + withLongComments + "\n```\n",
                 "comments_ok.batest.md");
 
-        // String containing ;; and char literal '"' must not confuse comment stripping
-        String quoted = "def q = '\"'; def s = \";; not a comment\" ;; real comment";
+        // String containing # and char literal '"' must not confuse comment stripping
+        String quoted = "def q = '\"'; def s = \"# not a comment\" # real comment";
         Assertions.assertEquals(
-                "def q = '\"'; def s = \";; not a comment\"", BatestParser.stripComments(quoted));
+                "def q = '\"'; def s = \"# not a comment\"", BatestParser.stripComments(quoted));
 
         // 400 code chars fails without large="<reason>"
         String code400 = "def x = \"" + "a".repeat(390) + "\"";
@@ -521,7 +521,7 @@ public class BatestHarnessTestCase {
 
         // large="<reason>" overrides the case limit
         BatestParser.parseString(
-                "## Big\n```babble\n;; babble large=\"intentional stress test\"\n"
+                "## Big\n```babble\n# babble large=\"intentional stress test\"\n"
                         + code400
                         + "\n```\n",
                 "large_case.batest.md");
@@ -531,13 +531,13 @@ public class BatestHarnessTestCase {
                 IllegalArgumentException.class,
                 () ->
                         BatestParser.parseString(
-                                "## Big\n```babble\n;; babble large\n" + code400 + "\n```\n",
+                                "## Big\n```babble\n# babble large\n" + code400 + "\n```\n",
                                 "no_reason1.batest.md"));
         Assertions.assertThrows(
                 IllegalArgumentException.class,
                 () ->
                         BatestParser.parseString(
-                                "## Big\n```babble\n;; babble large=\"\"\n" + code400 + "\n```\n",
+                                "## Big\n```babble\n# babble large=\"\"\n" + code400 + "\n```\n",
                                 "no_reason2.batest.md"));
 
         // Preamble: 799 passes, 800 fails, large="<reason>" overrides
@@ -546,7 +546,7 @@ public class BatestHarnessTestCase {
         Assertions.assertEquals(799, BatestParser.codeLength(pre799));
         Assertions.assertEquals(800, BatestParser.codeLength(pre800));
         BatestParser.parseString(
-                "```babble\n;; babble preamble\n"
+                "```babble\n# babble preamble\n"
                         + pre799
                         + "\n```\n## Ok\n```babble\nassert(true)\n```\n",
                 "pre799.batest.md");
@@ -555,7 +555,7 @@ public class BatestHarnessTestCase {
                         IllegalArgumentException.class,
                         () ->
                                 BatestParser.parseString(
-                                        "```babble\n;; babble preamble\n"
+                                        "```babble\n# babble preamble\n"
                                                 + pre800
                                                 + "\n```\n## Ok\n```babble\nassert(true)\n```\n",
                                         "pre800.batest.md"));
@@ -563,14 +563,14 @@ public class BatestHarnessTestCase {
                 preErr.getMessage().contains("preamble exceeds 800 code characters"),
                 preErr.getMessage());
         BatestParser.parseString(
-                "```babble\n;; babble preamble large=\"shared fixture\"\n"
+                "```babble\n# babble preamble large=\"shared fixture\"\n"
                         + pre800
                         + "\n```\n## Ok\n```babble\nassert(true)\n```\n",
                 "pre_large.batest.md");
 
         // Virtual module: 800 fails, large="<reason>" overrides
         String mod800 =
-                "```babble\n;; babble module=m.ba\n"
+                "```babble\n# babble module=m.ba\n"
                         + pre800
                         + "\n```\n## Ok\n```babble\nassert(true)\n```\n";
         IllegalArgumentException modErr =
@@ -581,7 +581,7 @@ public class BatestHarnessTestCase {
                 modErr.getMessage().contains("virtual module 'm.ba' exceeds 800 code characters"),
                 modErr.getMessage());
         BatestParser.parseString(
-                "```babble\n;; babble module=m.ba large=\"fixture module\"\n"
+                "```babble\n# babble module=m.ba large=\"fixture module\"\n"
                         + pre800
                         + "\n```\n## Ok\n```babble\nassert(true)\n```\n",
                 "mod_large.batest.md");

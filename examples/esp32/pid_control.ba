@@ -1,28 +1,28 @@
-;; BIP050-I5 Level B (-target native-nogc -gc zero):
-;; Zero-heap, exception-free real-time IMU tilt & thermal PID controller for ESP32.
-;; Uses 0 dynamic heap allocations: enums live in static .bss (kImmortalRc), <= 32 B records
-;; (ImuSample, PidState) pass unboxed in registers, and optional ADC readings use Opt<int32_t>.
+# BIP050-I5 Level B (-target native-nogc -gc zero):
+# Zero-heap, exception-free real-time IMU tilt & thermal PID controller for ESP32.
+# Uses 0 dynamic heap allocations: enums live in static .bss (kImmortalRc), <= 32 B records
+# (ImuSample, PidState) pass unboxed in registers, and optional ADC readings use Opt<int32_t>.
 
 axiom native.c.esp_hal_read_adc: fn io nothrow (channel: int): int
 axiom native.c.esp_hal_read_accel_mg: fn io nothrow (axis: int, step: int): int
-axiom native.c.esp_hal_write_pwm: fn io nothrow (channel: int, duty: int): null
-axiom native.c.esp_hal_set_led: fn io nothrow (gpio: int, level: int): null
-axiom native.c.esp_hal_report_telemetry: fn io nothrow (step: int, modeOrd: int, duty: int, tiltPermille: int): null
+axiom native.c.esp_hal_write_pwm: fn io nothrow (channel: int, duty: int): void
+axiom native.c.esp_hal_set_led: fn io nothrow (gpio: int, level: int): void
+axiom native.c.esp_hal_report_telemetry: fn io nothrow (step: int, modeOrd: int, duty: int, tiltPermille: int): void
 
 export def Adc12 = type int(0..4095)
 export def PwmDuty = type int(0..255)
 
 export def ControlMode = enum (def SAFE; def TRACKING; def OVERHEAT)
 
-;; 24-byte pure-scalar POD record -> passed in FP registers with 0 heap allocation (BIP050-D5).
+# 24-byte pure-scalar POD record -> passed in FP registers with 0 heap allocation (BIP050-D5).
 export def ImuSample = record (ax: double, ay: double, az: double) (
     def magnitudeSq = fn nothrow (): double -> (
         this.ax * this.ax + this.ay * this.ay + this.az * this.az
     )
 )
 
-;; 20-byte pure-scalar POD record -> unboxed PID state across control ticks.
-export def PidState = record (integral: double, prevErr: double, ticks: int) ()
+# 20-byte pure-scalar POD record -> unboxed PID state across control ticks.
+export def PidState = record (integral: double, prevErr: double, ticks: int)
 
 export def clampDuty = fn nothrow (raw: int): PwmDuty -> (
     if raw < 0 then (0) else if raw > 255 then (255) else (raw)
@@ -36,12 +36,12 @@ export def readAdc12 = fn io (channel: int): Adc12 -> (
     clampAdc12(native.c.esp_hal_read_adc(channel))
 )
 
-;; Fault-safe sensor decode returning int? (Opt<int32_t>) instead of throwing on rail faults.
+# Fault-safe sensor decode returning int? (Opt<int32_t>) instead of throwing on rail faults.
 export def decodeTempMilliC = fn nothrow (adc: Adc12): int? -> (
     if adc == 0 or adc == 4095 then (
         null
     ) else (
-        ;; Linearized NTC curve around 25 C (25000 mC .. 105000 mC)
+        # Linearized NTC curve around 25 C (25000 mC .. 105000 mC)
         15000 + (adc * 22)
     )
 )
@@ -81,11 +81,11 @@ export def sampleImu = fn io (step: int): ImuSample -> (
     ImuSample(ax, ay, az)
 )
 
-;; Runs N deterministic zero-heap control ticks and returns the cumulative PWM energy.
+# Runs N deterministic zero-heap control ticks and returns the cumulative PWM energy.
 export def runZeroHeapControlLoop = fn io (steps: int): int -> (
     var pid = PidState(0.0, 0.0, 0)
     var totalDuty = 0
-    for step in 0..<steps then (
+    for step in 0..<steps do (
         def imu = sampleImu(step)
         def norm = java.lang.Math.sqrt(imu.magnitudeSq())
         def safeNorm = if norm < 0.001 then (1.0) else (norm)

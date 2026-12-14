@@ -1,5 +1,5 @@
-;; Internal Layer 2: Portable core definitions for std/sys (BIP051-D2, BIP051-D15, BIP051-D23).
-;; Zero host dependencies; safe on JVM, wasm-js, wasm-bare, and native.
+# Internal Layer 2: Portable core definitions for std/sys (BIP051-D2, BIP051-D15, BIP051-D23).
+# Zero host dependencies; safe on JVM, wasm-js, wasm-bare, and native.
 
 export def SysErrorKind = enum (
     def PERMISSION_DENIED
@@ -14,20 +14,20 @@ export def SysError = record (
     kind: SysErrorKind,
     code: int,
     message: string
-) ()
+)
 
 export def RuntimeInfo = record (
     target: string,
     os: string,
     arch: string,
     cpuCount: int
-) ()
+)
 
 export def ProcessResult = record (
     exitCode: int,
     stdout: string,
     stderr: string
-) ()
+)
 
 export def Env = interface (
     def get: fn io (name: string): string?
@@ -35,7 +35,7 @@ export def Env = interface (
 )
 
 export def Process = interface (
-    def exit: fn io (code: int): null
+    def exit: fn io (code: int): void
     def exec: fn io (cmd: list of string): ProcessResult
 )
 
@@ -51,7 +51,7 @@ export def HeapMemoryBuffer = class (
         this.buf.get(index)
     )
 
-    def setByte = fn mut (index: int, value: byte): null -> (
+    def setByte = fn mut (index: int, value: byte): void -> (
         if index < 0 or index >= this.buf.size() then (
             throw exception("MemoryBuffer index out of bounds: " + index)
         )
@@ -59,24 +59,24 @@ export def HeapMemoryBuffer = class (
         null
     )
 
-    def copyTo = fn (srcOff: int, dst: mut array of byte, dstOff: int, len: int): null -> (
+    def copyTo = fn (srcOff: int, dst: mut array of byte, dstOff: int, len: int): void -> (
         if srcOff < 0 or dstOff < 0 or len < 0 or srcOff + len > this.buf.size() or dstOff + len > dst.size() then (
             throw exception("MemoryBuffer copyTo out of bounds")
         )
         var i = 0
-        while i < len then (
+        while i < len do (
             dst.set(dstOff + i, this.buf.get(srcOff + i))
             i += 1
         )
         null
     )
 
-    def copyFrom = fn mut (dstOff: int, src: array of byte, srcOff: int, len: int): null -> (
+    def copyFrom = fn mut (dstOff: int, src: array of byte, srcOff: int, len: int): void -> (
         if srcOff < 0 or dstOff < 0 or len < 0 or dstOff + len > this.buf.size() or srcOff + len > src.size() then (
             throw exception("MemoryBuffer copyFrom out of bounds")
         )
         var i = 0
-        while i < len then (
+        while i < len do (
             this.buf.set(dstOff + i, src.get(srcOff + i))
             i += 1
         )
@@ -90,7 +90,7 @@ export def SystemAllocator = class () implements Allocator (
         HeapMemoryBuffer(array of byte (size))
     )
 
-    def free = fn mut (buf: mut unique MemoryBuffer): null -> (null)
+    def free = fn mut (buf: mut unique MemoryBuffer): void -> (null)
 
     def realloc = fn mut (buf: mut unique MemoryBuffer, newSize: int, align: int = 8): mut unique MemoryBuffer -> (
         if newSize < 0 then (throw SysError(SysErrorKind.INVALID_ARGUMENT, -1, "Negative allocation size"))
@@ -113,7 +113,7 @@ export def BumpArena = class (
     def allocOffset = fn mut (len: int, align: int = 8): int -> (
         if len < 0 then (throw SysError(SysErrorKind.INVALID_ARGUMENT, -1, "Negative bump size"))
         def a = if align <= 1 then (1) else (align)
-        def rem = this.cursor mod a
+        def rem = this.cursor % a
         def aligned = if rem == 0 then (this.cursor) else (this.cursor + (a - rem))
         if aligned + len > this.backing.size() then (
             throw SysError(SysErrorKind.INVALID_ARGUMENT, -1, "BumpArena exhausted")
@@ -124,17 +124,17 @@ export def BumpArena = class (
 
     def getByte = fn (index: int): byte -> (this.backing.getByte(index))
 
-    def setByte = fn mut (index: int, value: byte): null -> (
+    def setByte = fn mut (index: int, value: byte): void -> (
         this.backing.setByte(index, value)
     )
 
-    def reset = fn mut (): null -> (
+    def reset = fn mut (): void -> (
         this.cursor = 0
         null
     )
 )
 
-;; SplitMix64 helper for seeding Xoshiro256**
+# SplitMix64 helper for seeding Xoshiro256**
 def splitMix64Next = fn (state: long): long -> (
     var z = state + -7046029254386353131L
     z = (z ^ (z >>> 30)) * -4658895280553007687L
@@ -142,7 +142,7 @@ def splitMix64Next = fn (state: long): long -> (
     z ^ (z >>> 31)
 )
 
-;; Pure deterministic Xoshiro256** PRNG (BIP051-I5, uses BIP051-I0 64-bit bitwise ops)
+# Pure deterministic Xoshiro256** PRNG (BIP051-I5, uses BIP051-I0 64-bit bitwise ops)
 export def Rng = class (seed: long = -7046029254386353131L) (
     private var s0: long = 0L
     private var s1: long = 0L
@@ -178,7 +178,7 @@ export def Rng = class (seed: long = -7046029254386353131L) (
     def nextIntBound = fn mut (bound: int): int -> (
         if bound <= 0 then (throw SysError(SysErrorKind.INVALID_ARGUMENT, -1, "Bound must be positive"))
         def u = this.nextLong() >>> 1
-        int(u mod long(bound))
+        int(u % long(bound))
     )
 
     def nextDouble = fn mut (): double -> (
@@ -195,10 +195,10 @@ export def Rng = class (seed: long = -7046029254386353131L) (
         if n < 0 then (throw SysError(SysErrorKind.INVALID_ARGUMENT, -1, "Negative byte count"))
         def out = array of byte (n)
         var i = 0
-        while i < n then (
+        while i < n do (
             var v = this.nextLong()
             var k = 0
-            while k < 8 and i < n then (
+            while k < 8 and i < n do (
                 def rawByte = int(v & 255L)
                 out.set(i, byte(if rawByte >= 128 then (rawByte - 256) else (rawByte)))
                 v = v >>> 8
@@ -210,7 +210,7 @@ export def Rng = class (seed: long = -7046029254386353131L) (
     )
 )
 
-;; Deterministic 32-bit LCG PRNG matching examples/raytracer/core/rng.ba bit-for-bit (BIP051-D23).
+# Deterministic 32-bit LCG PRNG matching examples/raytracer/core/rng.ba bit-for-bit (BIP051-D23).
 export def Lcg32 = class (private var seed: int = 1337) (
     def nextInt = fn mut (): int -> (
         this.seed = this.seed * 1664525 + 1013904223

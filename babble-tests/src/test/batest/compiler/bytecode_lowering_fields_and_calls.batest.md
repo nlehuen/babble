@@ -3,16 +3,16 @@
 References: BIP001, BIP014; targets CodeGenerator, HirBuilder, HirEmitter
 
 ```babble
-;; babble preamble
+# babble preamble
 def dynNum = fn (v: int | double): int | double -> ( v )
 ```
 
 ## Java int and float instance field assign and compound assign
 
 ```babble
-;; skip babblebabble: uses Java classes
-;; skip interpreter-lean: stuck: No such name: java
-;; skip wasm, native: not portable: java.awt.geom.Point2D$Float
+# skip babblebabble: uses Java classes
+# skip interpreter-lean: stuck: No such name: java
+# skip wasm, native: not portable: java.awt.geom.Point2D$Float
 def pf = java.awt.geom.Point2D.Float()
 pf.x = java.lang.Float.valueOf(3)
 pf.y = java.lang.Float.valueOf(4)
@@ -86,9 +86,9 @@ top-level:
 ## Java double instance field assign and compound assign (int, double, and union RHS)
 
 ```babble
-;; skip babblebabble: uses Java classes
-;; skip interpreter-lean: stuck: No such name: java
-;; skip wasm, native: not portable: java.io.StreamTokenizer
+# skip babblebabble: uses Java classes
+# skip interpreter-lean: stuck: No such name: java
+# skip wasm, native: not portable: java.io.StreamTokenizer
 def st = java.io.StreamTokenizer(java.io.StringReader("x"))
 st.nval = 3; st.nval += 2; st.nval -= 1.5; st.nval *= 2.0; st.nval /= 7; st.nval += dynNum(2)
 st.ttype = 10; st.ttype += 5; st.ttype -= 3; st.ttype *= 2
@@ -156,9 +156,9 @@ top-level:
 ## Java Point2D.Double and Rectangle2D.Double compound ops
 
 ```babble
-;; skip babblebabble: uses Java classes
-;; skip interpreter-lean: stuck: No such name: java
-;; skip wasm, native: not portable: java.awt.geom.Rectangle2D$Double
+# skip babblebabble: uses Java classes
+# skip interpreter-lean: stuck: No such name: java
+# skip wasm, native: not portable: java.awt.geom.Rectangle2D$Double
 def r = java.awt.geom.Rectangle2D.Double(1.0, 2.0, 3.0, 4.0)
 r.x += 2.0; r.y -= 0.5; r.width *= 2.0; r.height /= 2.0
 def pd = java.awt.geom.Point2D.Double(10.0, 20.0)
@@ -228,9 +228,9 @@ top-level:
 ## Java String and typed Object field assign and compound assign
 
 ```babble
-;; skip babblebabble: uses Java classes
-;; skip interpreter-lean: unsupported: non-null assertion '!'
-;; skip wasm, native: not portable: org.babblelang.tests.JavaClassDemo
+# skip babblebabble: uses Java classes
+# skip interpreter-lean: unsupported: non-null assertion '!'
+# skip wasm, native: not portable: org.babblelang.tests.JavaClassDemo
 def demo = import("org.babblelang.tests").JavaClassDemo()
 demo.nonNullLabel = "a"; demo.nonNullLabel += "b"
 def gbc = java.awt.GridBagConstraints()
@@ -270,9 +270,9 @@ top-level:
 ## Java untyped Object field assign (String and boxed int)
 
 ```babble
-;; skip babblebabble: uses Java classes
-;; skip interpreter-lean: stuck: No such name: java
-;; skip wasm, native: not portable: java.awt.Event
+# skip babblebabble: uses Java classes
+# skip interpreter-lean: stuck: No such name: java
+# skip wasm, native: not portable: java.awt.Event
 def ev = java.awt.Event(null, 0, null)
 ev.arg = "ok"
 def s = ev.arg
@@ -305,9 +305,9 @@ top-level:
 ## Static Java field assign and compound assign
 
 ```babble
-;; skip babblebabble: uses Babble's own Java classes
-;; skip interpreter-lean: stuck: No such name: import
-;; skip wasm, native: not portable: Java package import: org.babblelang.tests
+# skip babblebabble: uses Babble's own Java classes
+# skip interpreter-lean: stuck: No such name: import
+# skip wasm, native: not portable: Java package import: org.babblelang.tests
 def HF = import("org.babblelang.tests").EffectsTestCase.HostFixtures
 def saved = HF.mutableStatic
 HF.mutableStatic = 10
@@ -352,9 +352,9 @@ top-level:
 ## emitJavaMethodCall exception catch handler
 
 ```babble
-;; skip babblebabble: uses Java classes
-;; skip interpreter-lean: stuck: No such name: java
-;; skip wasm, native: not portable: java.lang.Integer.parseInt
+# skip babblebabble: uses Java classes
+# skip interpreter-lean: stuck: No such name: java
+# skip wasm, native: not portable: java.lang.Integer.parseInt
 java.lang.Integer.parseInt("bad_num")
 ```
 
@@ -372,9 +372,9 @@ top-level:
 ## emitJavaConstructorCall exception catch handler
 
 ```babble
-;; skip babblebabble: uses Java classes
-;; skip interpreter-lean: stuck: No such name: java
-;; skip wasm, native: not portable: java.io.FileReader
+# skip babblebabble: uses Java classes
+# skip interpreter-lean: stuck: No such name: java
+# skip wasm, native: not portable: java.io.FileReader
 java.io.FileReader("nonexistent_batest_file_xyz.txt")
 ```
 
@@ -392,9 +392,9 @@ top-level:
 ## isPureStaticJavaChain: multi-expr block, declaring block, javax root, forward capture, and non-pure static field assign
 
 ```babble
-;; skip babblebabble: uses Java classes
-;; skip interpreter-lean: stuck: No such name: import
-;; skip wasm, native: not portable: Java package import: org.babblelang.tests
+# skip babblebabble: uses Java classes
+# skip interpreter-lean: stuck: No such name: import
+# skip wasm, native: not portable: Java package import: org.babblelang.tests
 def SH = import("org.babblelang.tests").BytecodeEffectAnalyzerTestCase.SampleHelpers
 def fwd = fn (): int -> ( def g = fn (): int -> ( M.abs(-5) ); def M = java.lang.Math; g() )
 (discard(1); SH).mutableCounter = 0
@@ -421,11 +421,11 @@ fn fwd () -> int {nothrow unique}
 ## Empty for, try, and catch blocks plus local move expression
 
 ```babble
-;; skip babblebabble: expects front-end warnings
-;; skip interpreter-lean: unsupported: 'list'
-def Box = class (def v: int) ()
-for _ in list(1, 2) then ()
-def t: any? = try () catch _ then ()
+# skip babblebabble: expects front-end warnings
+# skip interpreter-lean: unsupported: 'list'
+def Box = class (def v: int)
+for _ in list(1, 2) do ()
+def t: any? = try () catch _ ()
 def run = fn (): int -> ( def a = Box(4); def b = move(a); b.v )
 assert(t == null and run() == 4)
 ```
@@ -454,12 +454,12 @@ fn run () -> int {nothrow unique}
 ## resolveBabbleJvmName for Babble interface array, function-local class array, and union array
 
 ```babble
-;; skip interpreter-lean: unsupported: 'array'
+# skip interpreter-lean: unsupported: 'array'
 def I = interface ( def k: fn (): int )
 def ia = (array of I?)(2)
 def ua = (array of (int | string)).of(1, "a")
 def mkLocal = fn (): int -> (
-    def L = class (def v: int) ()
+    def L = class (def v: int)
     def la = (array of L).of(L(3), L(4))
     la.get(0).v + la.get(1).v
 )
@@ -485,9 +485,9 @@ fn mkLocal () -> int {pure unique}
 ## Nested else-if widening and typed rest without reorder plus reordered named args
 
 ```babble
-;; skip interpreter-lean: unsupported: variadic parameters
+# skip interpreter-lean: unsupported: variadic parameters
 def pick = fn (a: bool, b: bool): double -> ( if a then ( 1 ) else if b then ( 2 ) else ( 3.5 ) )
-def sumR = fn (a: int, xs: int...): int -> ( var s = a; for x in xs then ( s += x ); s )
+def sumR = fn (a: int, xs: int...): int -> ( var s = a; for x in xs do ( s += x ); s )
 def sub = fn (a: int, b: int): int -> ( a - b )
 assert(pick(false, true) == 2.0 and pick(false, false) == 3.5 and sumR(1, 2, 3) == 6 and sub(b: 2, a: 10) == 8)
 ```
@@ -513,7 +513,7 @@ fn pick (a:bool, b:bool) -> double {nothrow unique}
 ## Contextual long and float literals widened to double
 
 ```babble
-;; skip interpreter-lean: unsupported: float literal
+# skip interpreter-lean: unsupported: float literal
 def toD = fn (a: double, b: double): double -> ( a + b )
 def d1: double = 10L
 def d2: double = 1.5f
@@ -562,10 +562,10 @@ class Big
 ## Non-spread 9-parameter function with rest parameter uses Arguments.binder with restIndex
 
 ```babble
-;; skip interpreter-lean: unsupported: variadic parameters
+# skip interpreter-lean: unsupported: variadic parameters
 def sumRest = fn (a: int, b: int, c: int, d: int, e: int, f: int, g: int, h: int, xs: int...): int -> (
     var t = a + b + c + d + e + f + g + h
-    for x in xs then ( t += x )
+    for x in xs do ( t += x )
     t
 )
 assert(sumRest(1, 2, 3, 4, 5, 6, 7, 8, 9, 10) == 55)
@@ -594,8 +594,8 @@ fn sumRest (a:int, b:int, c:int, d:int, e:int, f:int, g:int, h:int, xs:obj) -> i
 ## Specialized function with widened boxed optional parameter default
 
 ```babble
-;; skip babblebabble: widens an int argument to a double parameter from static types
-;; skip interpreter-lean: unsupported: 'double'
+# skip babblebabble: widens an int argument to a double parameter from static types
+# skip interpreter-lean: unsupported: 'double'
 def f = fn (x: int, d: double? = 1): double -> (
     double(x) + (if d is double then ( d ) else ( 0.0 ))
 )
@@ -623,9 +623,9 @@ fn f (x:int, d:obj=1:int) -> double {nothrow unique}
 ## Variadic function and bound method adapted to Java SAM exercise maxArity restIndex branch
 
 ```babble
-;; skip babblebabble: uses Java classes
-;; skip interpreter-lean: unsupported: variadic parameters
-;; skip wasm, native: not portable: java.util.function.IntUnaryOperator
+# skip babblebabble: uses Java classes
+# skip interpreter-lean: unsupported: variadic parameters
+# skip wasm, native: not portable: java.util.function.IntUnaryOperator
 def C = class () ( def m = fn (x: int, xs: int...): int -> ( x + 10 ) )
 def op1: mut shared java.util.function.IntUnaryOperator = fn (x: int, xs: int...): int -> ( x + 1 )
 def op2: mut shared java.util.function.IntUnaryOperator = C().m
@@ -657,9 +657,9 @@ class C
 ## CompiledBabbleScript.lineOf falls back when thrown exception has empty stack trace
 
 ```babble
-;; skip babblebabble: uses Java classes
-;; skip interpreter-lean: unsupported: 'array'
-;; skip wasm, native: not portable: java.lang.ArrayIndexOutOfBoundsException
+# skip babblebabble: uses Java classes
+# skip interpreter-lean: unsupported: 'array'
+# skip wasm, native: not portable: java.lang.ArrayIndexOutOfBoundsException
 def e = java.lang.ArrayIndexOutOfBoundsException("no-frames")
 e.setStackTrace((array of java.lang.StackTraceElement).of())
 throw e

@@ -348,7 +348,7 @@ public final class HirDcePass implements HirPass {
         if (!vk.isPrimitive() || !a.value().meta().kind().isNumeric()) {
             return false;
         }
-        if ("//".equals(a.operator()) || "mod".equals(a.operator())) {
+        if ("//".equals(a.operator()) || "%".equals(a.operator())) {
             HirExpr rhs = HirRewriter.unwrapTransparent(a.value());
             if (!(rhs instanceof HirExpr.Const c
                     && c.value() instanceof Number n

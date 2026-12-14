@@ -97,7 +97,7 @@ public class JacocoCoverageAccuracyTestCase {
                     def tr = import("pkg/sub/try_and_return.ba")
                     tr.tryNoThrow(10)
                     tr.tryThrows()
-                    try (tr.tryBothThrow()) catch e then (null)
+                    try (tr.tryBothThrow()) catch e (null)
                     tr.earlyReturn(1)
 
                     def tp = import("pkg/sub/types_and_params.ba")
@@ -180,7 +180,7 @@ public class JacocoCoverageAccuracyTestCase {
                     "\n",
                     "export def whileZero = fn (n: int): int -> (", // 1
                     "    var acc = 0", // 2
-                    "    while acc < n then (", // 3
+                    "    while acc < n do (", // 3
                     "        acc += 1", // 4
                     "    )", // 5
                     "    acc", // 6
@@ -188,7 +188,7 @@ public class JacocoCoverageAccuracyTestCase {
                     "export def whileBreakContinue = fn (n: int): int -> (", // 8
                     "    var i = 0", // 9
                     "    var acc = 0", // 10
-                    "    while i < n then (", // 11
+                    "    while i < n do (", // 11
                     "        i += 1", // 12
                     "        if i == 2 then (", // 13
                     "            continue", // 14
@@ -202,21 +202,21 @@ public class JacocoCoverageAccuracyTestCase {
                     ")", // 22
                     "export def forRangeZero = fn (n: int): int -> (", // 23
                     "    var acc = 0", // 24
-                    "    for i in 0..<n then (", // 25
+                    "    for i in 0..<n do (", // 25
                     "        acc += i", // 26
                     "    )", // 27
                     "    acc", // 28
                     ")", // 29
                     "export def forArraySum = fn (xs: list of int): int -> (", // 30
                     "    var acc = 0", // 31
-                    "    for x in xs then (", // 32
+                    "    for x in xs do (", // 32
                     "        acc += x", // 33
                     "    )", // 34
                     "    acc", // 35
                     ")", // 36
                     "export def forPrimArrayZero = fn (xs: array of int): int -> (", // 37
                     "    var acc = 0", // 38
-                    "    for x in xs then (", // 39
+                    "    for x in xs do (", // 39
                     "        acc += x", // 40
                     "    )", // 41
                     "    acc", // 42
@@ -244,12 +244,12 @@ public class JacocoCoverageAccuracyTestCase {
     private static final String TRY_AND_RETURN_BA =
             String.join(
                     "\n",
-                    "def Boom = class (def msg: string) ()", // 1
+                    "def Boom = class (def msg: string)", // 1
                     "export def tryNoThrow = fn (x: int): int -> (", // 2
                     "    var fin = 0", // 3
                     "    def r = try (", // 4
                     "        if x < 0 then (throw Boom(\"neg\")) else (x + 1)", // 5
-                    "    ) catch e then (", // 6
+                    "    ) catch e (", // 6
                     "        -1", // 7
                     "    ) finally (", // 8
                     "        fin = 1", // 9
@@ -259,7 +259,7 @@ public class JacocoCoverageAccuracyTestCase {
                     "export def tryThrows = fn (): int -> (", // 13
                     "    try (", // 14
                     "        throw Boom(\"boom\")", // 15
-                    "    ) catch e then (", // 16
+                    "    ) catch e (", // 16
                     "        7", // 17
                     "    )", // 18
                     ")", // 19
@@ -272,7 +272,7 @@ public class JacocoCoverageAccuracyTestCase {
                     "export def tryBothThrow = fn (): int -> (", // 26
                     "    try (", // 27
                     "        throw Boom(\"a\")", // 28
-                    "    ) catch e then (", // 29
+                    "    ) catch e (", // 29
                     "        throw Boom(\"b\")", // 30
                     "    )", // 31
                     ")"); // 32
@@ -285,7 +285,7 @@ public class JacocoCoverageAccuracyTestCase {
                     "        \"hi\"", // 3
                     "    )", // 4
                     ")", // 5
-                    "export def Point = record (x: int, y: int) ()", // 6
+                    "export def Point = record (x: int, y: int)", // 6
                     "export def Counter = class (var v: int) implements Greeter (", // 7
                     "    def add = fn mut (d: int): int -> (", // 8
                     "        this.v += d", // 9

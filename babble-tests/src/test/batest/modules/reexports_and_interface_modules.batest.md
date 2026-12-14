@@ -3,7 +3,7 @@
 References: `BIP006` (modules), `BIP007` (effects & calling), `BIP026` (overloads), `analysis.TypeChecks`, `analysis.ModuleInterface`, `analysis.TypedModuleSummary`, `analysis.LoweringAnalyzer`, `analysis.BlockScopes`, `analysis.HierarchyMetadata`, `analysis.ImportedSummaries`, `analysis.StaticRefs`, `analysis.TypedProgram`.
 
 ```babble
-;; babble module=base_iface.ba
+# babble module=base_iface.ba
 export def Shape = interface (
     def area: fn (): double
     def kind = fn (): string -> ( "shape" )
@@ -21,7 +21,7 @@ export def addOne = fn (x: int): int -> ( x + 1 )
 ```
 
 ```babble
-;; babble module=reexport.ba
+# babble module=reexport.ba
 def base = import("base_iface.ba")
 def secretMod = import("base_iface.ba")
 discard(secretMod)
@@ -32,14 +32,14 @@ export def mutBox = base.Vec(1)
 export def mutableVal = 1
 export def ov = overload(base.addOne, fn (s: string): int -> ( s.length() ))
 export def twoLocals = fn (): int -> (
-    def f1 = fn (): int -> ( def Dup = class (def a: int) (); Dup(1).a )
-    def f2 = fn (): int -> ( def Dup = class (def b: int) (); Dup(2).b )
+    def f1 = fn (): int -> ( def Dup = class (def a: int); Dup(1).a )
+    def f2 = fn (): int -> ( def Dup = class (def b: int); Dup(2).b )
     f1() + f2()
 )
 ```
 
 ```babble
-;; babble module=diamond_r.ba
+# babble module=diamond_r.ba
 def base = import("base_iface.ba")
 export def rightShape = interface extends base.Shape (
     def label = fn (): string -> ( "r:" + this.kind() )
@@ -47,19 +47,19 @@ export def rightShape = interface extends base.Shape (
 ```
 
 ```babble
-;; babble module=cyc_iface_a.ba
+# babble module=cyc_iface_a.ba
 def _b = import("cyc_iface_b.ba")
 export def Shape = interface ( def area: fn (): double )
 ```
 
 ```babble
-;; babble module=cyc_iface_b.ba
+# babble module=cyc_iface_b.ba
 def a = import("cyc_iface_a.ba")
 export def Square = class () implements a.Shape ( def area = fn (): double -> ( 1.0 ) )
 ```
 
 ```babble
-;; babble module=hof_calling.ba
+# babble module=hof_calling.ba
 export def apply = fn calling(f) (x: int, f: fn io (int): int): int -> ( f(x) )
 ```
 
@@ -79,7 +79,7 @@ assert(A().area() + B().area() == 3.0 and A().kind() == "shape")
 ## Unexported interface cannot be implemented
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def re = import("reexport.ba")
 def C = class () implements re.HiddenI ( def f = fn (): int -> ( 1 ) )
 ```
@@ -91,7 +91,7 @@ implements needs a statically known interface
 ## Unexported module cannot provide interface for implements
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def re = import("reexport.ba")
 def C = class () implements re.secretMod.Shape ( def area = fn (): double -> ( 1.0 ) )
 ```
@@ -103,9 +103,9 @@ implements needs a statically known interface
 ## Non-module reassigned export cannot provide interface for implements
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def re = import("reexport.ba")
-def C = class () implements re.mutableVal.Shape ()
+def C = class () implements re.mutableVal.Shape
 ```
 
 ```error
@@ -115,7 +115,7 @@ implements needs a statically known interface
 ## Implementing an interface from a module still in an import cycle fails statically
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 import("cyc_iface_a.ba")
 ```
 
@@ -136,7 +136,7 @@ assert(re.ov(6) == 7 and re.ov("abc") == 3 and re.twoLocals() == 3)
 ## Diamond transitive module dependencies and hierarchy lookup
 
 ```babble
-;; skip babblebabble: expects front-end warnings
+# skip babblebabble: expects front-end warnings
 def re = import("reexport.ba")
 def dr = import("diamond_r.ba")
 def Box = class () implements dr.rightShape ( def area = fn (): double -> ( 4.0 ) )
@@ -159,7 +159,7 @@ assert(pureUse(4) == 12)
 ## Cross-module higher-order effect specialization rejects io callback in pure caller
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def h = import("hof_calling.ba")
 def bad = fn (n: int): int -> ( h.apply(n, fn io (v: int): int -> ( println(v); v )) )
 ```

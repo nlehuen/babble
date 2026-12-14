@@ -1,4 +1,4 @@
-;; Analytic sphere-swept tapered capsule (RoundCone) and quadratic 3D Bezier tube builder.
+# Analytic sphere-swept tapered capsule (RoundCone) and quadratic 3D Bezier tube builder.
 
 def math = import("std/math")
 def Vec3 = import("../vec3.ba").Vec3
@@ -9,8 +9,8 @@ def Hittable = import("../interfaces.ba").Hittable
 def Material = import("../interfaces.ba").Material
 def HittableList = import("hittable_list.ba").HittableList
 
-;; Tapered capsule from pa (radius ra) to pb (radius rb), composed of a lateral cone
-;; frustum seamlessly capped by spheres at both endpoints.
+# Tapered capsule from pa (radius ra) to pb (radius rb), composed of a lateral cone
+# frustum seamlessly capped by spheres at both endpoints.
 export def RoundCone = class (
     def pa: Vec3,
     def pb: Vec3,
@@ -49,7 +49,7 @@ export def RoundCone = class (
         )
     )
 
-    ;; Secondary constructor for a uniform-radius capsule.
+    # Secondary constructor for a uniform-radius capsule.
     init (pa: Vec3, pb: Vec3, radius: double, mat: shared Material) -> (
         this(pa, pb, radius, radius, mat)
     )
@@ -67,7 +67,7 @@ export def RoundCone = class (
 
         def oa: Vec3 = r.origin - this.pa
 
-        ;; 1. Tapered cone lateral surface
+        # 1. Tapered cone lateral surface
         if this.len > 0.000001 and this.cosA2 > 0.000001 then (
             def h0: double = oa.dot(this.ax)
             def hd: double = rd.dot(this.ax)
@@ -103,7 +103,7 @@ export def RoundCone = class (
             )
         )
 
-        ;; 2. Sphere cap at pa
+        # 2. Sphere cap at pa
         def ba1: double = oa.dot(rd)
         def ca1: double = oa.dot(oa) - this.ra * this.ra
         def da1: double = ba1 * ba1 - ca1
@@ -118,7 +118,7 @@ export def RoundCone = class (
             )
         )
 
-        ;; 3. Sphere cap at pb
+        # 3. Sphere cap at pb
         def ob: Vec3 = r.origin - this.pb
         def bb1: double = ob.dot(rd)
         def cb1: double = ob.dot(ob) - this.rb * this.rb
@@ -146,8 +146,8 @@ export def RoundCone = class (
     )
 )
 
-;; Appends a smooth chain of tapered RoundCones sampled along a quadratic 3D Bezier curve
-;; with quadratically interpolated radii (p0/r0 -> p1/r1 -> p2/r2).
+# Appends a smooth chain of tapered RoundCones sampled along a quadratic 3D Bezier curve
+# with quadratically interpolated radii (p0/r0 -> p1/r1 -> p2/r2).
 export def addQuadraticBezierTube = fn (
     target: mut HittableList,
     p0: Vec3,
@@ -158,8 +158,8 @@ export def addQuadraticBezierTube = fn (
     r2: double,
     segments: int,
     mat: shared Material
-): null -> (
-    for i in 0..<segments then (
+): void -> (
+    for i in 0..<segments do (
         def t0: double = i / double(segments)
         def t1: double = (i + 1) / double(segments)
         def u0: double = 1.0 - t0

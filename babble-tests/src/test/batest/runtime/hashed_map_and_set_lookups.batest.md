@@ -5,15 +5,15 @@ References: `BIP025` (core collections on WebAssembly), `BIP011` (`map`, `set`, 
 A `map` or `set` behaves like Java's `LinkedHashMap` / `LinkedHashSet`: a key is found when it `equals` a stored key, and iteration follows insertion order. Like Java's `HashMap`, a key keeps the hash it had when it was added. On WebAssembly an insertion-ordered `map` or `set` of 8 or more entries looks keys up through a hash index over those stored hashes, and a smaller one compares them in a scan; class instances and arrays, which `equals` only themselves, hash by identity. Every case below grows its collection well past 8 entries, so each lookup goes through that index (or its fallback) on Wasm and through Java's own collections on the JVM, and all must agree.
 
 ```babble
-;; babble preamble
-;; A fresh map of `n` int keys `0 ..< n`, each mapped to ten times itself.
+# babble preamble
+# A fresh map of `n` int keys `0 ..< n`, each mapped to ten times itself.
 def intMap = fn (n: int): mut unique map of (int, int) -> (
     def m = map of (int, int) ()
-    for i in 0..<n then (m.put(i, i * 10))
+    for i in 0..<n do (m.put(i, i * 10))
     m
 )
 
-def P = record (x: int, y: int) ()
+def P = record (x: int, y: int)
 ```
 
 ```skip
@@ -24,7 +24,7 @@ interpreter-lean: unsupported: 'map'; unsupported: float literal; unsupported: c
 
 ```babble
 def m = intMap(100)
-for i in 0..<100 then (assert(m.get(i) == i * 10))
+for i in 0..<100 do (assert(m.get(i) == i * 10))
 assert(m.size() == 100 and m.get(100) == null and m.get(-1) == null)
 assert(not m.containsKey(100) and m.containsKey(99))
 assert(m.getOrDefault(150, 7) == 7 and m.getOrDefault(15, 7) == 150)
@@ -37,7 +37,7 @@ def m = intMap(20)
 assert(m.put(5, -5) == 50)
 assert(m.get(5) == -5 and m.size() == 20)
 var expected = 0
-for k in m.keySet() then (assert(k == expected); expected += 1)
+for k in m.keySet() do (assert(k == expected); expected += 1)
 assert(expected == 20)
 ```
 
@@ -45,8 +45,8 @@ assert(expected == 20)
 
 ```babble
 def m = map of (string, int) ()
-for i in 0..<50 then (m.put("k" + i, i))
-for i in 0..<50 then (assert(m.get("k" + i) == i))
+for i in 0..<50 do (m.put("k" + i, i))
+for i in 0..<50 do (assert(m.get("k" + i) == i))
 assert(m.get("k50") == null and m.get("K1") == null and m.size() == 50)
 ```
 
@@ -56,7 +56,7 @@ Java's `equals` never equates two boxes of different numeric types, so `1`, `1L`
 
 ```babble
 def m = map of (any, string) ()
-for i in 10..<20 then (m.put(i, "x"))
+for i in 10..<20 do (m.put(i, "x"))
 m.put(1, "int"); m.put(1L, "long"); m.put(1.0, "double")
 m.put(1f, "float"); m.put(byte(1), "byte"); m.put(short(1), "short")
 assert(m.size() == 16 and m.get(1) == "int" and m.get(1L) == "long")
@@ -70,7 +70,7 @@ assert(m.get(byte(1)) == "byte" and m.get(short(1)) == "short")
 
 ```babble
 def m = map of (double, string) ()
-for i in 1..10 then (m.put(i * 1.5, "x"))
+for i in 1..10 do (m.put(i * 1.5, "x"))
 def nan = 0.0 / 0.0
 m.put(0.0, "plus"); m.put(-0.0, "minus"); m.put(nan, "nan")
 assert(m.size() == 13 and m.get(0.0) == "plus" and m.get(-0.0) == "minus")
@@ -81,7 +81,7 @@ assert(m.get(nan) == "nan" and m.get(1.5) == "x" and m.get(2.0) == null)
 
 ```babble
 def m = map of (any?, int) ()
-for i in 0..<10 then (m.put("s" + i, i))
+for i in 0..<10 do (m.put("s" + i, i))
 m.put(true, 1); m.put(false, 0); m.put('a', 97); m.put(null, -1)
 assert(m.size() == 14 and m.get(true) == 1 and m.get(false) == 0)
 assert(m.get('a') == 97 and m.get('b') == null and m.get(null) == -1)
@@ -91,10 +91,10 @@ assert(m.get("s9") == 9 and m.get("a") == null)
 ## Lookups agree just below, at and just above the index threshold
 
 ```babble
-for n in 6..10 then (
+for n in 6..10 do (
     def m = map of (int, int) ()
-    for i in 0..<n then (m.put(i, i))
-    for i in 0..<n then (assert(m.get(i) == i))
+    for i in 0..<n do (m.put(i, i))
+    for i in 0..<n do (assert(m.get(i) == i))
     m.remove(0); m.remove(n - 1)
     assert(m.get(0) == null and m.get(n - 1) == null and m.get(1) == 1 and m.size() == n - 2)
 )
@@ -117,7 +117,7 @@ assert(m.get("BB") == "BB" and m.get("Aa") == "Aa" and m.get(0f) == "float")
 
 ```babble
 def m = map of (any?, string) ()
-for i in 0..<8 then (m.put(i * 1000, "x"))
+for i in 0..<8 do (m.put(i * 1000, "x"))
 m.put('a', "char"); m.put(97, "int"); m.put(97L, "long"); m.put("a", "string")
 assert(m.get('a') == "char" and m.get(97) == "int" and m.get(97L) == "long")
 assert(m.get("a") == "string" and m.size() == 12)
@@ -129,13 +129,13 @@ Each `i` divisible by 3 removes key `i // 2`, which is `i` itself only when `i` 
 
 ```babble
 def m = map of (int, int) ()
-for i in 0..<200 then (
+for i in 0..<200 do (
     m.put(i, i)
-    if i mod 3 == 0 then (m.remove(i // 2))
+    if i % 3 == 0 then (m.remove(i // 2))
     assert(m.get(i) == (if i == 0 then (null) else (i)))
 )
 var n = 0
-for i in 0..<200 then (if m.containsKey(i) then (n += 1))
+for i in 0..<200 do (if m.containsKey(i) then (n += 1))
 assert(n == m.size() and m.get(1) == null and m.get(199) == 199)
 ```
 
@@ -143,8 +143,8 @@ assert(n == m.size() and m.get(1) == null and m.get(199) == 199)
 
 ```babble
 def m = intMap(30)
-for i in 0..<15 then (assert(m.remove(i * 2) == i * 20))
-for i in 0..<30 then (assert(m.containsKey(i) == (i mod 2 == 1)))
+for i in 0..<15 do (assert(m.remove(i * 2) == i * 20))
+for i in 0..<30 do (assert(m.containsKey(i) == (i % 2 == 1)))
 assert(m.remove(0) == null and m.size() == 15)
 m.put(0, 0)
 assert(m.size() == 16 and m.get(0) == 0 and m.get(29) == 290)
@@ -156,7 +156,7 @@ assert(m.size() == 16 and m.get(0) == 0 and m.get(29) == 290)
 def m = intMap(20)
 m.clear()
 assert(m.size() == 0 and m.get(3) == null and not m.containsKey(3))
-for i in 0..<10 then (m.put(i + 100, i))
+for i in 0..<10 do (m.put(i + 100, i))
 assert(m.get(105) == 5 and m.get(5) == null and m.size() == 10)
 ```
 
@@ -164,7 +164,7 @@ assert(m.get(105) == 5 and m.get(5) == null and m.size() == 10)
 
 ```babble
 def m = map of (any, int) ()
-for i in 0..<10 then (m.put(P(i, i), i))
+for i in 0..<10 do (m.put(P(i, i), i))
 m.put(list(1, 2), 12)
 m.put("s", 0)
 assert(m.get(P(3, 3)) == 3 and m.get(list(1, 2)) == 12 and m.get("s") == 0)
@@ -176,7 +176,7 @@ assert(m.remove(P(0, 0)) == 0 and m.get(P(0, 0)) == null and m.get(P(9, 9)) == 9
 ```babble
 def m = map of (any, int) ()
 m.put(P(1, 1), -1)
-for i in 0..<20 then (m.put(i, i))
+for i in 0..<20 do (m.put(i, i))
 assert(m.get(7) == 7 and m.get(P(1, 1)) == -1)
 assert(m.remove(P(1, 1)) == -1)
 assert(m.get(7) == 7 and m.get(P(1, 1)) == null and m.size() == 20)
@@ -186,7 +186,7 @@ assert(m.get(7) == 7 and m.get(P(1, 1)) == null and m.size() == 20)
 
 ```babble
 def m = map of (any, int) ()
-for i in 0..<20 then (m.put(i, i))
+for i in 0..<20 do (m.put(i, i))
 assert(m.get(P(1, 1)) == null and not m.containsKey(list(1)))
 assert(m.get("1") == null and m.get(1L) == null and m.get(1.0) == null)
 assert(m.get(1) == 1)
@@ -198,7 +198,7 @@ An array `equals` only itself, so changing its elements does not lose it, and an
 
 ```babble
 def m = map of (mut shared array of int, int) ()
-for i in 0..<10 then (m.put(array of int (i), i))
+for i in 0..<10 do (m.put(array of int (i), i))
 def a = array of int (2)
 m.put(a, 42)
 a.set(0, 7)
@@ -208,12 +208,12 @@ assert(m.get(a) == 42 and m.get(array of int (2)) == null and m.size() == 11)
 ## Class instances are keys by identity
 
 ```babble
-def C = class (def n: int) ()
+def C = class (def n: int)
 def cs = list of C ()
-for i in 0..<20 then (cs.add(C(i)))
+for i in 0..<20 do (cs.add(C(i)))
 def m = map of (C, int) ()
-for c in cs then (m.put(c, c.n))
-for c in cs then (assert(m.get(c) == c.n))
+for c in cs do (m.put(c, c.n))
+for c in cs do (assert(m.get(c) == c.n))
 assert(m.get(C(3)) == null and m.size() == 20 and m.remove(cs.get(4)) == 4)
 assert(m.get(cs.get(5)) == 5 and m.get(cs.get(4)) == null)
 ```
@@ -223,7 +223,7 @@ assert(m.get(cs.get(5)) == 5 and m.get(cs.get(4)) == null)
 ```babble
 def E = enum (def A; def B; def C)
 def m = map of (any, int) ()
-for i in 0..<10 then (m.put(i, i))
+for i in 0..<10 do (m.put(i, i))
 m.put(E.A, 100)
 m.put(E.C, 102)
 assert(m.get(E.A) == 100 and m.get(E.B) == null and m.get(E.C) == 102)
@@ -237,13 +237,13 @@ assert(s.contains(E.B) and not s.contains(E.A))
 As in Java's `HashMap`, a key keeps the hash it had when added: a record key whose list changes afterwards is missed by a lookup with itself.
 
 ```babble
-def R = record (xs: mut shared list of int) ()
+def R = record (xs: mut shared list of int)
 def xs = list of int (1)
 def r = R(xs)
 def small = map of (mut shared R, int) ()
 small.put(r, 1)
 def big = map of (mut shared R, int) ()
-for i in 0..<10 then (big.put(R(list of int (i, 0)), i))
+for i in 0..<10 do (big.put(R(list of int (i, 0)), i))
 big.put(r, 1)
 xs.add(2)
 assert(small.get(r) == null and not small.containsKey(r))
@@ -254,7 +254,7 @@ assert(big.get(r) == null and big.get(R(list of int (3, 0))) == 3)
 
 ```babble
 def s = set of string ()
-for i in 0..<40 then (assert(s.add("v" + i)))
+for i in 0..<40 do (assert(s.add("v" + i)))
 assert(not s.add("v7") and s.size() == 40 and s.contains("v39"))
 assert(s.remove("v0") and not s.remove("v0") and not s.contains("v0"))
 assert(s.contains("v1") and s.size() == 39)
@@ -264,7 +264,7 @@ assert(s.contains("v1") and s.size() == 39)
 
 ```babble
 def s = set of int ()
-for i in 0..<20 then (s.add(i))
+for i in 0..<20 do (s.add(i))
 s.clear()
 assert(not s.contains(3) and s.add(3) and s.size() == 1 and s.contains(3))
 ```
@@ -273,7 +273,7 @@ assert(not s.contains(3) and s.add(3) and s.size() == 1 and s.contains(3))
 
 ```babble
 def s = set of any ()
-for i in 0..<20 then (s.add(P(i, 0)))
+for i in 0..<20 do (s.add(P(i, 0)))
 s.add(5)
 assert(s.contains(P(7, 0)) and s.contains(5) and not s.contains(P(20, 0)))
 assert(not s.add(P(3, 0)) and s.size() == 21)
@@ -302,9 +302,9 @@ assert(a != b)
 
 ```babble
 def m = sortedmap of (int, string) ()
-for i in 0..<20 then (m.put(19 - i, "v" + i))
+for i in 0..<20 do (m.put(19 - i, "v" + i))
 assert(m.firstKey() == 0 and m.get(0) == "v19" and m.get(20) == null)
 def s = sortedset of int ()
-for i in 0..<20 then (s.add(19 - i))
+for i in 0..<20 do (s.add(19 - i))
 assert(s.first() == 0 and s.remove(10) and not s.contains(10) and s.size() == 19)
 ```

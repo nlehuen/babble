@@ -5,10 +5,10 @@ Covers `HirConvertMaterializer.materializeCore` and declaration/call/entry widen
 ## Enum, interface default/static, and parameter default widening
 
 ```babble
-;; skip verifier-lean: outside the fragment: default arguments
+# skip verifier-lean: outside the fragment: default arguments
 def E = enum of long (def A = 1; def B = 2)
 def I = interface (def toD = fn (x: int): double -> (x)) static (def base: double = 3)
-def Impl = class () implements I ()
+def Impl = class () implements I
 def w = fn (a: double = 4, b: long = 5): double -> (a + b)
 def iv: I = Impl()
 assert(E.A.value == 1L and E.B.value == 2L and iv.toD(6) == 6.0 and I.base == 3.0 and w() == 9.0)
@@ -17,7 +17,7 @@ assert(E.A.value == 1L and E.B.value == 2L and iv.toD(6) == 6.0 and I.base == 3.
 ## Secondary constructor, self-recursion, and static-method argument widening
 
 ```babble
-;; skip interpreter-lean: unsupported: explicit init constructors
+# skip interpreter-lean: unsupported: explicit init constructors
 def Pair = class (def x: double, def y: double) (
     init (k: int) -> (this(k, k + 1))
 ) static (
@@ -33,7 +33,7 @@ assert(p.x == 3.0 and p.y == 4.0 and Pair.scale(5) == 10.0 and sumRec(3, 0.0) ==
 ## Primitive unary, shift, field-init, name-assign, and exiting branch materialization
 
 ```babble
-;; skip interpreter-lean: unsupported: 'byte'
+# skip interpreter-lean: unsupported: 'byte'
 var topD: double = 0.0
 topD = 7
 def Box = class () (def initD: double = 2)
@@ -50,14 +50,14 @@ assert(topD == 7.0 and Box().initD == 2.0 and sh == 22L and neg == -8 and guard(
 ## Try, match, and counted-for materialization with widening and early return
 
 ```babble
-;; skip interpreter-lean: unsupported: 'match'
+# skip interpreter-lean: unsupported: 'match'
 def may = fn (f: bool): int -> (if f then (throw exception("e")) else (3))
 def f = fn (k: int): double -> (
     if k < 0 then (return k)
-    def t: double = try (may(false)) catch _ then (1)
+    def t: double = try (may(false)) catch _ (1)
     def m: double = match k case 0 then (1) else (k)
     var s = 0
-    for i in byte(0)..short(3) then (s += i)
+    for i in byte(0)..short(3) do (s += i)
     t + m + s
 )
 assert(f(-2) == -2.0 and f(0) == 10.0 and f(4) == 13.0)

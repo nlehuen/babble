@@ -10,7 +10,7 @@ assert(foo() == 6)
 ```
 
 ```babble
-;; babble equivalent
+# babble equivalent
 def foo = fn (): int -> (6)
 assert(foo() == 6)
 ```
@@ -30,22 +30,22 @@ fn foo () -> int {nothrow unique}
 ## Hoisted loop invariant matches a hand-written local
 
 ```babble
-;; skip interpreter-lean: unsupported: 'list'
+# skip interpreter-lean: unsupported: 'list'
 def total = fn (xs: list of int, k: int): int -> (
     var sum = 0
-    for x in xs then (sum += x * (k * k + 1))
+    for x in xs do (sum += x * (k * k + 1))
     sum
 )
 assert(total(list of int (1, 2), 3) == 30)
 ```
 
 ```babble
-;; babble equivalent -O1,-O2 fn=total
+# babble equivalent -O1,-O2 fn=total
 def total = fn (xs: list of int, k: int): int -> (
     var sum = 0
     (
         def m = k * k + 1
-        for x in xs then (sum += x * m)
+        for x in xs do (sum += x * m)
     )
     sum
 )
@@ -76,7 +76,7 @@ assert(guard(true, fn (): bool -> (false)))
 ```
 
 ```babble
-;; babble equivalent
+# babble equivalent
 def guard = fn (b: bool, expensive: fn (): bool): bool -> (b)
 assert(guard(true, fn (): bool -> (false)))
 ```
@@ -102,8 +102,8 @@ fn guard (b:bool, expensive:obj) -> bool {pure unique}
 Global value numbering leaves the common subexpression and its users grouped in a block, which a Babble program cannot write without also grouping them; HIR locals are scoped to the function, so the grouping is not compared (zoo exhibit `Z3.1`).
 
 ```babble
-;; skip babblebabble: uses Java classes
-;; skip interpreter-lean: stuck: No such name: java
+# skip babblebabble: uses Java classes
+# skip interpreter-lean: stuck: No such name: java
 def hypot2 = fn (d: double): double -> (
     def a = java.lang.Math.sqrt(d) + 1.0
     def b = java.lang.Math.sqrt(d) * 2.0
@@ -113,7 +113,7 @@ assert(hypot2(4.0) == 7.0)
 ```
 
 ```babble
-;; babble equivalent fn=hypot2
+# babble equivalent fn=hypot2
 def hypot2 = fn (d: double): double -> (
     def cse0 = java.lang.Math.sqrt(d)
     def a = cse0 + 1.0
@@ -146,18 +146,18 @@ A monotone loop exit (`-O2`) leaves `acc += x` boxed in a branch whose value is 
 def clampPos = fn monotone (x: int): int -> (if x < 0 then (0) else (x))
 def sumPrefix = fn (n: int, lim: int): int -> (
     var acc = 0
-    for x in 0..n then (if clampPos(x) <= lim then (acc += x))
+    for x in 0..n do (if clampPos(x) <= lim then (acc += x))
     acc
 )
 assert(sumPrefix(10, 3) == 6)
 ```
 
 ```babble
-;; babble equivalent fn=sumPrefix
+# babble equivalent fn=sumPrefix
 def clampPos = fn monotone (x: int): int -> (if x < 0 then (0) else (x))
 def sumPrefix = fn (n: int, lim: int): int -> (
     var acc = 0
-    for x in 0..n then (if clampPos(x) <= lim then (acc += x) else (break))
+    for x in 0..n do (if clampPos(x) <= lim then (acc += x) else (break))
     acc
 )
 ```
@@ -187,18 +187,18 @@ fn sumPrefix (n:int, lim:int) -> int {nothrow unique}
 ```babble
 def climb = fn (n: int, k: int): int -> (
     var i = 0
-    while i < n then (i += k * k + 1)
+    while i < n do (i += k * k + 1)
     i
 )
 assert(climb(10, 1) == 10)
 ```
 
 ```babble
-;; babble equivalent -O1,-O2 fn=climb
+# babble equivalent -O1,-O2 fn=climb
 def climb = fn (n: int, k: int): int -> (
     var i = 0
     def step = k * k + 1
-    while i < n then (i += step)
+    while i < n do (i += step)
     i
 )
 ```
@@ -215,13 +215,13 @@ fn climb (n:int, k:int) -> int {nothrow unique}
 ## Folding inside try, catch and finally bodies
 
 ```babble
-;; skip babblebabble: uses Java classes
-;; skip verifier-lean: outside the fragment: typed catch
-;; skip compiler-wasm-o0: not portable: java.lang.ArithmeticException
+# skip babblebabble: uses Java classes
+# skip verifier-lean: outside the fragment: typed catch
+# skip compiler-wasm-o0: not portable: java.lang.ArithmeticException
 def safeDiv = fn io (x: int): int -> (
     try (
         x // (2 + 1)
-    ) catch: java.lang.ArithmeticException then (
+    ) catch: java.lang.ArithmeticException (
         0 - 1
     ) finally (
         println(1 + 1)
@@ -231,9 +231,9 @@ assert(safeDiv(7) == 2)
 ```
 
 ```babble
-;; babble equivalent -O1,-O2
+# babble equivalent -O1,-O2
 def safeDiv = fn io (x: int): int -> (
-    try (x // 3) catch: java.lang.ArithmeticException then (-1) finally (println(2))
+    try (x // 3) catch: java.lang.ArithmeticException (-1) finally (println(2))
 )
 assert(safeDiv(7) == 2)
 ```
@@ -264,7 +264,7 @@ assert(Vec(1, 2).sum() == 11)
 ```
 
 ```babble
-;; babble equivalent -O1,-O2 record=Vec
+# babble equivalent -O1,-O2 record=Vec
 def Vec = record (x: int, y: int) (
     def sum = fn (): int -> (this.x + this.y * 5)
 )

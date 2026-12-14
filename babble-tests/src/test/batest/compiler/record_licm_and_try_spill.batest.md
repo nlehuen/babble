@@ -3,7 +3,7 @@
 References: BIP014-I4, BIP007-I2, FbipReusePass, CoreCollections
 
 ```babble
-;; babble module=vec_mod.ba
+# babble module=vec_mod.ba
 export def ExtVec = record (x: double, y: double) (
     def plus = fn (o: ExtVec): ExtVec -> ( ExtVec(this.x + o.x, this.y + o.y) )
     def neg = fn (): ExtVec -> ( ExtVec(-this.x, -this.y) )
@@ -12,20 +12,20 @@ export def ExtVec = record (x: double, y: double) (
 ```
 
 ```babble
-;; babble preamble
+# babble preamble
 def Vec3 = record (x: double, y: double, z: double) (
     def plus = fn (o: Vec3): Vec3 -> ( Vec3(this.x + o.x, this.y + o.y, this.z + o.z) )
     def dot = fn (o: Vec3): double -> ( this.x * o.x + this.y * o.y + this.z * o.z )
     def swap = fn (): Vec3 -> ( Vec3(this.y, this.x, this.z) )
 )
-def Holder = record (items: list of int, count: int) ()
+def Holder = record (items: list of int, count: int)
 def Metric = interface ( def score = fn nothrow (): int -> ( 0 ) )
 ```
 
 ## Pure interface DCE and record/frozen field LICM
 
 ```babble
-;; skip babblebabble: expects front-end warnings
+# skip babblebabble: expects front-end warnings
 def Box = record (v: int) implements Metric (
     def score = fn nothrow (): int -> ( this.v * 2 )
 )
@@ -33,7 +33,7 @@ def run = fn (m: shared Metric, b: Box, n: int): int -> (
     def unused = m.score()
     var i = 0
     var s = 0
-    while i < n then ( s = s + m.score() + b.v + i; i = i + 1 )
+    while i < n do ( s = s + m.score() + b.v + i; i = i + 1 )
     s
 )
 assert(run(Box(5), Box(3), 4) == 58)
@@ -97,7 +97,7 @@ def B = record (x: double, y: double) (
 )
 def r = fn (): double -> (
     def b = B(1.0, 2.0); var s = 0.0; var i = 0
-    while i < 3 then ( s = s + b.c(1.0); i = i + 1 )
+    while i < 3 do ( s = s + b.c(1.0); i = i + 1 )
     s
 )
 assert(r() == 441.0)
@@ -151,11 +151,11 @@ fn r () -> double {nothrow unique}
 ## LICM on frozen mutable class field read
 
 ```babble
-;; skip interpreter-lean: stuck: No such name: freeze
-def X = class (var v: int) ()
+# skip interpreter-lean: stuck: No such name: freeze
+def X = class (var v: int)
 def r = fn (): int -> (
     def f = freeze(X(5)); var s = 0; var i = 0
-    while i < 3 then ( s = s + f.v; i = i + 1 )
+    while i < 3 do ( s = s + f.v; i = i + 1 )
     s
 )
 assert(r() == 15)
@@ -212,7 +212,7 @@ def IO = record (k: int) implements Op ( def f = fn (n: int): int -> ( this.k + 
 def MO = class (def k: int) implements Op ( def f = fn (n: int): int -> ( this.k + n ) )
 def r = fn (a: Op, b: Op): int -> (
     var s = 0; var i = 0
-    while i < 3 then ( s = s + a.f(2) + b.f(2); i = i + 1 )
+    while i < 3 do ( s = s + a.f(2) + b.f(2); i = i + 1 )
     s
 )
 assert(r(IO(10), MO(20)) == 102)
@@ -245,12 +245,12 @@ fn r (a:obj, b:obj) -> int {pure unique}
 ## LICM invariant operand checks with top-level NameRead and freeze/as expressions
 
 ```babble
-;; skip babblebabble: expects front-end warnings
-;; skip interpreter-lean: unsupported: 'double'
+# skip babblebabble: expects front-end warnings
+# skip interpreter-lean: unsupported: 'double'
 def TOP_K = 7
 def run = fn (x: int): double -> (
     var s = 0.0; var i = 0
-    while i < 3 then (
+    while i < 3 do (
         var v = freeze(Vec3(double(x), 1.0, 0.0))
         s = s + double(TOP_K) + (x as double) + v.x
         i = i + 1
@@ -310,13 +310,13 @@ fn run (x:int) -> double {pure unique}
 ## Try expression inside RecordNew and RecordReuse arguments (stack-empty normalization)
 
 ```babble
-;; skip babblebabble: expects front-end warnings
-;; skip interpreter-lean: unsupported: 'double'
+# skip babblebabble: expects front-end warnings
+# skip interpreter-lean: unsupported: 'double'
 def bump = fn (h: unique Holder, fl: bool): Holder -> (
-    Holder(h.items, try ( if fl then ( assert(false) ); h.count + 1 ) catch e then ( 9 ))
+    Holder(h.items, try ( if fl then ( assert(false) ); h.count + 1 ) catch e ( 9 ))
 )
 def r = fn (fl: bool): double -> (
-    var v = Vec3(1.0, try ( if fl then ( assert(false) ); 2.0 ) catch e then ( 8.0 ), 3.0)
+    var v = Vec3(1.0, try ( if fl then ( assert(false) ); 2.0 ) catch e ( 8.0 ), 3.0)
     v.y + double(bump(Holder(list(1), 4), fl).count)
 )
 assert(r(false) == 7.0 and r(true) == 17.0)
@@ -379,12 +379,12 @@ fn bump (h:obj, fl:bool) -> obj {nothrow unique}
 ## Try expression inside ThisFieldAssign and DirectThisMethodCall
 
 ```babble
-;; skip babblebabble: expects front-end warnings
+# skip babblebabble: expects front-end warnings
 def Box = class (var v: int) (
-    def put = fn mut (fl: bool): int -> ( this.v = try ( if fl then ( assert(false) ); 7 ) catch e then ( 8 ); this.v )
+    def put = fn mut (fl: bool): int -> ( this.v = try ( if fl then ( assert(false) ); 7 ) catch e ( 8 ); this.v )
     def add = fn (n: int): int -> ( this.v + n )
 )
-def r = fn (fl: bool): int -> ( def b = Box(1); b.put(fl); b.add(try ( if fl then ( assert(false) ); 2 ) catch e then ( 3 )) )
+def r = fn (fl: bool): int -> ( def b = Box(1); b.put(fl); b.add(try ( if fl then ( assert(false) ); 2 ) catch e ( 3 )) )
 assert(r(false) == 9 and r(true) == 11)
 ```
 
@@ -445,9 +445,9 @@ fn r (fl:bool) -> int {nothrow unique}
 ## Try expression inside top-level NameAssign
 
 ```babble
-;; skip babblebabble: expects front-end warnings
+# skip babblebabble: expects front-end warnings
 var top = 0
-def r = fn io (fl: bool): int -> ( top = try ( if fl then ( assert(false) ); 10 ) catch e then ( 20 ); top )
+def r = fn io (fl: bool): int -> ( top = try ( if fl then ( assert(false) ); 10 ) catch e ( 20 ); top )
 assert(r(false) == 10 and r(true) == 20)
 ```
 

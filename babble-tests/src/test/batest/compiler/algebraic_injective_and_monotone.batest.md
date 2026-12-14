@@ -3,8 +3,8 @@
 References: BIP042-I1, BIP014-I5, org.babblelang.ir.egraph.AlgebraicRules, org.babblelang.opt.hir.HirAeGraphPass
 
 ```babble
-;; babble preamble
-;; try/finally prevents InlinePass from inlining so cancellation is directly observable.
+# babble preamble
+# try/finally prevents InlinePass from inlining so cancellation is directly observable.
 def encode = fn axiom pure nothrow monotone injective (raw: int): double -> (
     def r = raw * 10.0 + 5.0
     try (r) finally ()
@@ -46,7 +46,7 @@ assert(cmpEnc(1, 2) and cmpEnc(3, 3) and cmpEnc(5, -2))
 ```hir
 ;; hir -O0 fn=cmpEnc
 fn cmpEnc (a:int, b:int) -> bool {nothrow commutative unique}
-  (def c1 (and (==:bool (call-fn encode var(a)) (call-fn encode var(b))) (<>:bool (call-fn encode var(a)) (call-fn encode var(b)))))
+  (def c1 (and (==:bool (call-fn encode var(a)) (call-fn encode var(b))) (!=:bool (call-fn encode var(a)) (call-fn encode var(b)))))
   (def c2 (or (<:bool (call-fn encode var(a)) (call-fn encode var(b))) (<=:bool (call-fn encode var(a)) (call-fn encode var(b)))))
   (def c3 (or (>:bool (call-fn encode var(a)) (call-fn encode var(b))) (>=:bool (call-fn encode var(a)) (call-fn encode var(b)))))
   (and (not var(c1)) (or var(c2) var(c3)))
@@ -55,7 +55,7 @@ fn cmpEnc (a:int, b:int) -> bool {nothrow commutative unique}
 ```hir
 ;; hir -O1 fn=cmpEnc
 fn cmpEnc (a:int, b:int) -> bool {nothrow commutative unique}
-  (def c1 (and (==:bool var(a) var(b)) (<>:bool var(a) var(b))))
+  (def c1 (and (==:bool var(a) var(b)) (!=:bool var(a) var(b))))
   (def c2 (or (<:bool var(a) var(b)) (<=:bool var(a) var(b))))
   (def c3 (or (>:bool var(a) var(b)) (>=:bool var(a) var(b))))
   (and (not var(c1)) (or var(c2) var(c3)))
@@ -64,7 +64,7 @@ fn cmpEnc (a:int, b:int) -> bool {nothrow commutative unique}
 ```hir
 ;; hir -O2 fn=cmpEnc
 fn cmpEnc (a:int, b:int) -> bool {nothrow commutative unique}
-  (def c1 (and (==:bool var(a) var(b)) (<>:bool var(a) var(b))))
+  (def c1 (and (==:bool var(a) var(b)) (!=:bool var(a) var(b))))
   (def c2 (or (<:bool var(a) var(b)) (<=:bool var(a) var(b))))
   (def c3 (or (>:bool var(a) var(b)) (>=:bool var(a) var(b))))
   (and (not var(c1)) (or var(c2) var(c3)))
@@ -82,7 +82,7 @@ assert(cmpStr("hi", "hi") and not cmpStr("a", "b"))
 ```hir
 ;; hir -O0 fn=cmpStr
 fn cmpStr (a:obj, b:obj) -> bool {nothrow commutative unique}
-  (and (==:bool (call-fn tagStr var(a)) (call-fn tagStr var(b))) (not (<>:bool (call-fn tagStr var(a)) (call-fn tagStr var(b)))))
+  (and (==:bool (call-fn tagStr var(a)) (call-fn tagStr var(b))) (not (!=:bool (call-fn tagStr var(a)) (call-fn tagStr var(b)))))
 ```
 
 ```hir

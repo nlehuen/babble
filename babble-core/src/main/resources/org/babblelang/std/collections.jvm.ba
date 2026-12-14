@@ -1,13 +1,13 @@
-;; Layer 1: JVM Overlay for std/collections (BIP051-D18).
-;; Aliases core collections directly to java.util.* for zero-wrapper BIP011 identity on JVM,
-;; while sharing portable Deque, PriorityQueue, BitSet, LruCache, and algorithms.
+# Layer 1: JVM Overlay for std/collections (BIP051-D18).
+# Aliases core collections directly to java.util.* for zero-wrapper BIP011 identity on JVM,
+# while sharing portable Deque, PriorityQueue, BitSet, LruCache, and algorithms.
 
 def colList = import("./internal/col_list.ba")
 def colExtra = import("./internal/col_extra.ba")
 def colTrie = import("./internal/col_trie.ba")
 def colAlgos = import("./internal/col_algos.ba")
 
-;; Core collection type aliases matching list()..sortedmap() (zero-wrapper BIP011 identity)
+# Core collection type aliases matching list()..sortedmap() (zero-wrapper BIP011 identity)
 export def MapEntry = colList.MapEntry
 export def ArrayList of T = type java.util.ArrayList of T
 export def LinkedHashSet of T = type java.util.LinkedHashSet of T
@@ -15,18 +15,18 @@ export def LinkedHashMap of (K, V) = type java.util.LinkedHashMap of (K, V)
 export def TreeSet of T = type java.util.TreeSet of T
 export def TreeMap of (K, V) = type java.util.TreeMap of (K, V)
 
-;; Constructors matching portable std/collections.ba
-export def arrayList = fn of T (): mut unique java.util.ArrayList of T -> (java.util.ArrayList())
-export def linkedHashSet = fn of T (): mut unique java.util.LinkedHashSet of T -> (java.util.LinkedHashSet())
-export def linkedHashMap = fn of (K, V) (): mut unique java.util.LinkedHashMap of (K, V) -> (java.util.LinkedHashMap())
-export def treeSet = fn of T (cmp: shared (fn (T, T): int)? = null): mut unique java.util.TreeSet of T -> (
+# Constructors matching portable std/collections.ba
+export def arrayList of T = fn (): mut unique java.util.ArrayList of T -> (java.util.ArrayList())
+export def linkedHashSet of T = fn (): mut unique java.util.LinkedHashSet of T -> (java.util.LinkedHashSet())
+export def linkedHashMap of (K, V) = fn (): mut unique java.util.LinkedHashMap of (K, V) -> (java.util.LinkedHashMap())
+export def treeSet of T = fn (cmp: shared (fn (T, T): int)? = null): mut unique java.util.TreeSet of T -> (
     if cmp == null then (java.util.TreeSet()) else (java.util.TreeSet(cmp))
 )
-export def treeMap = fn of (K, V) (cmp: shared (fn (K, K): int)? = null): mut unique java.util.TreeMap of (K, V) -> (
+export def treeMap of (K, V) = fn (cmp: shared (fn (K, K): int)? = null): mut unique java.util.TreeMap of (K, V) -> (
     if cmp == null then (java.util.TreeMap()) else (java.util.TreeMap(cmp))
 )
 
-;; Richer portable structures (shared with portable std/collections.ba)
+# Richer portable structures (shared with portable std/collections.ba)
 export def Deque = colExtra.Deque
 export def PriorityQueue = colExtra.PriorityQueue
 export def BitSet = colExtra.BitSet
@@ -37,7 +37,7 @@ export def DaTrie = colTrie.DaTrie
 export def trie = colTrie.trie
 export def trieFrom = colTrie.trieFrom
 
-;; Collection & array algorithms (shared with portable std/collections.ba)
+# Collection & array algorithms (shared with portable std/collections.ba)
 export def sort = colAlgos.sort
 export def sortBy = colAlgos.sortBy
 export def sortArray = colAlgos.sortArray

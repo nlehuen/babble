@@ -3,11 +3,11 @@
 ## Header defs after pure static block and Java import lower to pure name_read
 
 ```babble
-;; skip babblebabble: uses Java classes
-;; skip interpreter-lean: stuck: No such name: import
-;; skip wasm, native: not portable: Java package import: java.lang
+# skip babblebabble: uses Java classes
+# skip interpreter-lean: stuck: No such name: import
+# skip wasm, native: not portable: Java package import: java.lang
 def jl = import("java.lang")
-def Vec2 = record (x: double, y: double) () static (
+def Vec2 = record (x: double, y: double) static (
     def zero = this(0.0, 0.0)
 )
 def origin = Vec2.zero
@@ -34,12 +34,12 @@ fn makeScaled (a:double) -> obj {volatile nothrow unique}
 ## Pure name_read CSEs across io calls and hoists out of io loops
 
 ```babble
-def Box = record (v: int) ()
+def Box = record (v: int)
 var calls = 0
 def touch = fn io (b: Box): int -> ( calls += 1; b.v )
 def buildMany = fn io (n: int): int -> (
     var acc = 0; var i = 0
-    while i < n then (
+    while i < n do (
         acc += touch(Box(i)) + touch(Box(i + 1))
         i += 1
     )
@@ -87,14 +87,14 @@ fn buildMany (n:int) -> int {io}
 ## Late def after arbitrary top-level call is pure-may-throw with dominated CSE and try-catch guard
 
 ```babble
-;; skip babblebabble: expects front-end warnings
+# skip babblebabble: expects front-end warnings
 def s = fn io (): int -> ( 1 )
 def _i = s()
 def lv = 10
 def sumLate = fn (): int -> ( lv + lv )
 def guardedLate = fn (f: bool): int -> (
     var o = 0
-    try ( if f then ( o = lv ); if not f then ( throw exception("x") ); o += lv ) catch e then ( o = -1 )
+    try ( if f then ( o = lv ); if not f then ( throw exception("x") ); o += lv ) catch e ( o = -1 )
     o
 )
 assert(sumLate() == 20 and guardedLate(true) == 20 and guardedLate(false) == -1)
@@ -161,9 +161,9 @@ fn guardedLate (f:bool) -> int {nothrow unique}
 ## Premature read of late def during active static block still throws TDZ error
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def boom = fn (): int -> ( afterStatic )
-def Trigger = class () () static (
+def Trigger = class () static (
     def ran = boom()
 )
 def afterStatic = 42
@@ -192,7 +192,7 @@ def Counter = class (def step: int, var bonus: int) (
     def run = fn mut (n: int): int -> (
         var i = 0
         var acc = 0
-        while i < n then (
+        while i < n do (
             acc += this.step * 2 + this.bonus
             this.bonus += 1
             i += 1
@@ -206,7 +206,7 @@ assert(c.run(3) == 36 and c.bonus == 4)
 
 ```hir
 ;; hir -O0 fn=Counter.run
-fn Counter.run (n:int) -> int {nothrow mut unique}
+fn Counter.run (n:int) -> int {mut nothrow unique}
   (def i 0:int)
   (def acc 0:int)
   (while (<:bool var(i) var(n))
@@ -219,7 +219,7 @@ fn Counter.run (n:int) -> int {nothrow mut unique}
 
 ```hir
 ;; hir -O1 fn=Counter.run
-fn Counter.run (n:int) -> int {nothrow mut unique}
+fn Counter.run (n:int) -> int {mut nothrow unique}
   (def i 0:int)
   (def acc 0:int)
   (block
@@ -234,7 +234,7 @@ fn Counter.run (n:int) -> int {nothrow mut unique}
 
 ```hir
 ;; hir -O2 fn=Counter.run
-fn Counter.run (n:int) -> int {nothrow mut unique}
+fn Counter.run (n:int) -> int {mut nothrow unique}
   (def i 0:int)
   (def acc 0:int)
   (block
@@ -250,9 +250,9 @@ fn Counter.run (n:int) -> int {nothrow mut unique}
 ## Self-class definite initialization makes methods of late classes read self purely
 
 ```babble
-;; skip babblebabble: uses Java classes
-;; skip interpreter-lean: stuck: No such name: java
-;; skip wasm, native: not portable: java.lang.StringBuilder
+# skip babblebabble: uses Java classes
+# skip interpreter-lean: stuck: No such name: java
+# skip wasm, native: not portable: java.lang.StringBuilder
 def log = java.lang.StringBuilder()
 def kick = fn io (): int -> ( log.append("k"); 1 )
 def _ran = kick()

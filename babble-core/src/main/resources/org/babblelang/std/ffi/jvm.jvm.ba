@@ -1,17 +1,17 @@
-;; Layer 2: JVM-only foreign interop helpers (BIP051-D12).
-;; Compile-time gated out on wasm-js and wasm-bare.
+# Layer 2: JVM-only foreign interop helpers (BIP051-D12).
+# Compile-time gated out on wasm-js and wasm-bare.
 
 def ffi = import("std/ffi")
 
-export def toJavaList = fn of T (xs: Iterable of shared T): mut unique java.util.ArrayList of T -> (
+export def toJavaList of T = fn (xs: Iterable of shared T): mut unique java.util.ArrayList of T -> (
     def out = java.util.ArrayList of T ()
-    for x in xs then (out.add(x))
+    for x in xs do (out.add(x))
     out
 )
 
-export def toJavaMap = fn of (K, V) (m: map of (shared K, shared V)): mut unique java.util.LinkedHashMap of (K, V) -> (
+export def toJavaMap of (K, V) = fn (m: map of (shared K, shared V)): mut unique java.util.LinkedHashMap of (K, V) -> (
     def out = java.util.LinkedHashMap of (K, V) ()
-    for k in m.keySet() then (
+    for k in m.keySet() do (
         def v = m.get(k)
         if v != null then (out.put(k, v))
     )
@@ -22,7 +22,7 @@ export def classExists = fn io (binaryName: string): bool -> (
     try (
         java.lang.Class.forName(binaryName)
         true
-    ) catch _ then (
+    ) catch _ (
         false
     )
 )
@@ -31,7 +31,7 @@ export def requireClassName = fn io (binaryName: string): string -> (
     try (
         def cls = java.lang.Class.forName(binaryName)
         cls.getName()
-    ) catch e then (
+    ) catch e (
         throw ffi.FfiError(ffi.FfiErrorKind.SYMBOL_NOT_FOUND, binaryName, "" + e)
     )
 )

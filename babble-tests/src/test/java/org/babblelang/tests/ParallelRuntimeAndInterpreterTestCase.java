@@ -170,7 +170,7 @@ public class ParallelRuntimeAndInterpreterTestCase {
                 def total = java.util.concurrent.atomic.AtomicInteger(0)
                 def worker = fn io (id: int): null -> (
                     var acc: int = 0
-                    for i in 0..<20 then (
+                    for i in 0..<20 do (
                         def p = Point(id, i)
                         acc += p.sum() + fib(8)
                     )
@@ -460,7 +460,7 @@ public class ParallelRuntimeAndInterpreterTestCase {
                 """
                 def spin = fn (): int -> (
                     var i = 0
-                    forever (while true then (i += 1))
+                    forever (while true do (i += 1))
                     i
                 )
                 parallel (
@@ -614,7 +614,7 @@ public class ParallelRuntimeAndInterpreterTestCase {
                     def sub = fn (x: int, y: int): int -> (x - y)
                     def makeColor = fn (n: int): int -> (
                         def Color = enum ( def Red; def Green; def Blue )
-                        def c = if n mod 3 == 0 then (Color.Red) else if n mod 3 == 1 then (Color.Green) else (Color.Blue)
+                        def c = if n % 3 == 0 then (Color.Red) else if n % 3 == 1 then (Color.Green) else (Color.Blue)
                         def m = match c
                             case Color.Red then (10)
                             case Color.Green then (20)

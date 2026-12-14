@@ -1,16 +1,16 @@
-;; Thin JVM-only IO & multi-threaded execution adapter (BufferedImage, ImageIO, std/parallel).
-;; Uses verified DRF structured parallelism (BIP043) so multi-threaded rendering runs identically
-;; in both compiled and interpreted modes without manual java.lang.Thread or AtomicInteger code.
+# Thin JVM-only IO & multi-threaded execution adapter (BufferedImage, ImageIO, std/parallel).
+# Uses verified DRF structured parallelism (BIP043) so multi-threaded rendering runs identically
+# in both compiled and interpreted modes without manual java.lang.Thread or AtomicInteger code.
 
 def par = import("std/parallel")
 def sys = import("std/sys")
 def time = import("std/time")
 def Scene = import("../../core/scene.ba").Scene
 
-;; Renders a Scene into a java.awt.image.BufferedImage.
-;; Scanlines are rendered in parallel via std/parallel.map into fresh per-row RGB arrays;
-;; per-row deterministic RNG guarantees bit-for-bit identical output regardless of thread count
-;; across both compiled and interpreted execution modes.
+# Renders a Scene into a java.awt.image.BufferedImage.
+# Scanlines are rendered in parallel via std/parallel.map into fresh per-row RGB arrays;
+# per-row deterministic RNG guarantees bit-for-bit identical output regardless of thread count
+# across both compiled and interpreted execution modes.
 export def renderBufferedImage = fn io (
     scene: Scene,
     threads: int = 1,
@@ -29,9 +29,9 @@ export def renderBufferedImage = fn io (
         ),
         threads: threads
     )
-    for j in 0..<cam.imageHeight then (
+    for j in 0..<cam.imageHeight do (
         def row = rows.get(j)
-        for x in 0..<cam.imageWidth then (
+        for x in 0..<cam.imageWidth do (
             image.setRGB(x, j, row.get(x))
         )
     )

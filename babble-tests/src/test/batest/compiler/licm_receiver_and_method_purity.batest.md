@@ -4,7 +4,7 @@ References: BIP014-I2, org.babblelang.opt.hir.HirLicmPass, org.babblelang.opt.Hi
 try/finally prevents InlinePass from inlining in round 1 while HirPurity still sees pure/nothrow bodies
 
 ```babble
-;; babble preamble
+# babble preamble
 def bigInt = fn nothrow (x: int): int -> (try (x) finally ())
 def bigSink = fn nothrow (x: double): double -> (try (x) finally ())
 ```
@@ -12,12 +12,12 @@ def bigSink = fn nothrow (x: double): double -> (try (x) finally ())
 ## LICM in for-loop (Logic, DIV, Block) and DCE of unused MakeOverloadSet
 
 ```babble
-;; skip babblebabble: expects front-end warnings
-;; skip interpreter-lean: unsupported: 'overload'
+# skip babblebabble: expects front-end warnings
+# skip interpreter-lean: unsupported: 'overload'
 def run = fn (a: int, b: int, flag: bool, xs: list of int): double -> (
   def unusedOv = overload (fn (n: int): int -> (n + 1), fn (s: string): int -> (s.length()))
   var acc = 0.0
-  for e in xs then (if flag and (a > 0) then (acc += (a / b) + (a + b) + e))
+  for e in xs do (if flag and (a > 0) then (acc += (a / b) + (a + b) + e))
   acc
 )
 assert(run(10, 2, true, list(1, 2, 3)) == 57.0)
@@ -65,12 +65,12 @@ fn run (a:int, b:int, flag:bool, xs:obj) -> double {pure unique}
 ## HirPurity.isDeterministic: loop-invariant non-static String.length, If, FunctionRef, CoreCollectionRef
 
 ```babble
-;; skip babblebabble: expects front-end warnings
-;; skip interpreter-lean: unsupported: 'list'
+# skip babblebabble: expects front-end warnings
+# skip interpreter-lean: unsupported: 'list'
 def useRef = fn nothrow (f: fn nothrow (int): int, _c: any): int -> (return f(1); 0)
 def run = fn (s: string, flag: bool, n: int): int -> (
   var i = 0; var acc = 0
-  while i < n then (
+  while i < n do (
     acc += s.length() + (if flag then (1) else (2)) + useRef(fn nothrow (x: int): int -> (x + 1), list)
     i += 1
   )
@@ -122,7 +122,7 @@ fn run (s:obj, flag:bool, n:int) -> int {nothrow unique}
 ## HirEGraphSimplifyPass: byte/short constant widening and char/bool comparisons
 
 ```babble
-;; skip interpreter-lean: unsupported: char literal
+# skip interpreter-lean: unsupported: char literal
 def run = fn (p: byte): bool -> (
   def s: short = if true then (byte(3)) else (p)
   def c1 = 'a' < 'b' and 'a' <= 'a' and 'b' > 'a' and 'b' >= 'b' and 'a' != 'b'
@@ -136,8 +136,8 @@ assert(run(byte(1)))
 ;; hir -O0 fn=run
 fn run (p:byte) -> bool {pure unique}
   (def s (if true:bool (widen[short] (block (convert.checked[byte] 3:int))) (widen[short] (block var(p)))))
-  (def c1 (and (and (and (and (<:bool 'a' 'b') (<=:bool 'a' 'a')) (>:bool 'b' 'a')) (>=:bool 'b' 'b')) (<>:bool 'a' 'b')))
-  (def b1 (and (and (==:bool true:bool true:bool) (<>:bool true:bool false:bool)) (not (==:bool false:bool true:bool))))
+  (def c1 (and (and (and (and (<:bool 'a' 'b') (<=:bool 'a' 'a')) (>:bool 'b' 'a')) (>=:bool 'b' 'b')) (!=:bool 'a' 'b')))
+  (def b1 (and (and (==:bool true:bool true:bool) (!=:bool true:bool false:bool)) (not (==:bool false:bool true:bool))))
   (and (and (==:bool var(s) (convert.checked[short] 3:int)) var(c1)) var(b1))
 ```
 
@@ -156,13 +156,13 @@ fn run (p:byte) -> bool {pure unique}
 ## Canonical HIR golden: loop-invariant Math.cos hoisted to preheader (-O0 vs -O1)
 
 ```babble
-;; skip babblebabble: uses Java classes
-;; skip interpreter-lean: stuck: No such name: java
-;; skip wasm, native: not portable: java.lang.Math.cos
+# skip babblebabble: uses Java classes
+# skip interpreter-lean: stuck: No such name: java
+# skip wasm, native: not portable: java.lang.Math.cos
 def sumScaled = fn (n: int, angle: double): double -> (
     var i = 0
     var acc = 0.0
-    while i < n then (
+    while i < n do (
         acc += java.lang.Math.cos(angle) * 2.0
         i += 1
     )
@@ -214,11 +214,11 @@ fn sumScaled (n:int, angle:double) -> double {nothrow unique}
 ## HirLicmPass: frozen class field read and unary negation
 
 ```babble
-;; skip interpreter-lean: stuck: No such name: freeze
-def FC = class (def v: int) ()
+# skip interpreter-lean: stuck: No such name: freeze
+def FC = class (def v: int)
 def run = fn (n: int, fc: shared FC): int -> (
     var a = 0; var i = 0
-    while i < n then (
+    while i < n do (
         a += fc.v + (-fc.v) + 1
         i += 1
     ); a
@@ -271,7 +271,7 @@ def CR = record (x: int) (
     def run = fn (n: int): int -> (
         def cap = fn (): int -> (this.x)
         var a = 0; var i = 0
-        while i < n then (
+        while i < n do (
             a += this.x + (fn nothrow (k: int): int -> (try (k + 1) finally ()))(n)
             i += 1
         )

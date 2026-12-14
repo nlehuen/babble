@@ -1,11 +1,11 @@
-;; Internal Layer 1: Statically acyclic insertion-ordered LinkedHashSet & LinkedHashMap (BIP051-D10, BIP051-D17).
-;; Uses open-addressed parallel arrays + int next/prev insertion-order indices (zero doubly-linked object cycles).
+# Internal Layer 1: Statically acyclic insertion-ordered LinkedHashSet & LinkedHashMap (BIP051-D10, BIP051-D17).
+# Uses open-addressed parallel arrays + int next/prev insertion-order indices (zero doubly-linked object cycles).
 
 def colList = import("./col_list.ba")
 
 export def LinkedHashSet of T = class () implements Iterable of T (
-    ;; Entry storage (dense append-only up to rehash; deleted entries marked alive=false)
-    private var keys: mut array of ((colList.Box of T)?) = (array of ((colList.Box of T)?))(8)
+    # Entry storage (dense append-only up to rehash; deleted entries marked alive=false)
+    private var keys: mut array of (colList.Box? of T) = (array of (colList.Box? of T))(8)
     private var alive: mut array of bool = array of bool (8)
     private var prevOrd: mut array of int = array of int (8)
     private var nextOrd: mut array of int = array of int (8)
@@ -13,13 +13,13 @@ export def LinkedHashSet of T = class () implements Iterable of T (
     private var liveCount: int = 0
     private var head: int = -1
     private var tail: int = -1
-    ;; Open-addressed hash table storing entry index + 1 (0 = empty, -1 = tombstone)
+    # Open-addressed hash table storing entry index + 1 (0 = empty, -1 = tombstone)
     private var table: mut array of int = array of int (16)
     private var usedSlots: int = 0
     private def modCnt: mut colList.ModCounter = colList.ModCounter()
 
-    private def rehash = fn mut (newTableCap: int, newEntryCap: int): null -> (
-        def nKeys = (array of ((colList.Box of T)?))(newEntryCap)
+    private def rehash = fn mut (newTableCap: int, newEntryCap: int): void -> (
+        def nKeys = (array of (colList.Box? of T))(newEntryCap)
         def nAlive = array of bool (newEntryCap)
         def nPrev = array of int (newEntryCap)
         def nNext = array of int (newEntryCap)
@@ -29,7 +29,7 @@ export def LinkedHashSet of T = class () implements Iterable of T (
         var nCount = 0
         var nHead = -1
         var nTail = -1
-        while cur >= 0 then (
+        while cur >= 0 do (
             def kb = this.keys.get(cur)!
             nKeys.set(nCount, kb)
             nAlive.set(nCount, true)
@@ -38,7 +38,7 @@ export def LinkedHashSet of T = class () implements Iterable of T (
             if nTail >= 0 then (nNext.set(nTail, nCount)) else (nHead = nCount)
             nTail = nCount
             var slot = colList.detHash(kb.value) & mask
-            while nTable.get(slot) != 0 then (
+            while nTable.get(slot) != 0 do (
                 slot = (slot + 1) & mask
             )
             nTable.set(slot, nCount + 1)
@@ -61,7 +61,7 @@ export def LinkedHashSet of T = class () implements Iterable of T (
     private def findSlot = fn (value: any?): int -> (
         def mask = this.table.size() - 1
         var slot = colList.detHash(value) & mask
-        while true then (
+        while true do (
             def encoded = this.table.get(slot)
             if encoded == 0 then (return -1)
             if encoded > 0 then (
@@ -88,7 +88,7 @@ export def LinkedHashSet of T = class () implements Iterable of T (
         def mask = this.table.size() - 1
         var slot = colList.detHash(value) & mask
         var firstTomb = -1
-        while true then (
+        while true do (
             def encoded = this.table.get(slot)
             if encoded == 0 then (break)
             if encoded < 0 then (
@@ -131,8 +131,8 @@ export def LinkedHashSet of T = class () implements Iterable of T (
         true
     )
 
-    def clear = fn mut (): null -> (
-        this.keys = (array of ((colList.Box of T)?))(8)
+    def clear = fn mut (): void -> (
+        this.keys = (array of (colList.Box? of T))(8)
         this.alive = array of bool (8)
         this.prevOrd = array of int (8)
         this.nextOrd = array of int (8)
@@ -149,7 +149,7 @@ export def LinkedHashSet of T = class () implements Iterable of T (
     def toList = fn (): mut unique list of T -> (
         def out = list of T ()
         var cur = this.head
-        while cur >= 0 then (
+        while cur >= 0 do (
             out.add(this.keys.get(cur)!.value)
             cur = this.nextOrd.get(cur)
         )
@@ -182,8 +182,8 @@ export def LinkedHashSet of T = class () implements Iterable of T (
 )
 
 export def LinkedHashMap of (K, V) = class () implements Iterable of (colList.MapEntry of (K, V)) (
-    private var keys: mut array of ((colList.Box of K)?) = (array of ((colList.Box of K)?))(8)
-    private var vals: mut array of ((colList.Box of V)?) = (array of ((colList.Box of V)?))(8)
+    private var keys: mut array of (colList.Box? of K) = (array of (colList.Box? of K))(8)
+    private var vals: mut array of (colList.Box? of V) = (array of (colList.Box? of V))(8)
     private var alive: mut array of bool = array of bool (8)
     private var prevOrd: mut array of int = array of int (8)
     private var nextOrd: mut array of int = array of int (8)
@@ -195,9 +195,9 @@ export def LinkedHashMap of (K, V) = class () implements Iterable of (colList.Ma
     private var usedSlots: int = 0
     private def modCnt: mut colList.ModCounter = colList.ModCounter()
 
-    private def rehash = fn mut (newTableCap: int, newEntryCap: int): null -> (
-        def nKeys = (array of ((colList.Box of K)?))(newEntryCap)
-        def nVals = (array of ((colList.Box of V)?))(newEntryCap)
+    private def rehash = fn mut (newTableCap: int, newEntryCap: int): void -> (
+        def nKeys = (array of (colList.Box? of K))(newEntryCap)
+        def nVals = (array of (colList.Box? of V))(newEntryCap)
         def nAlive = array of bool (newEntryCap)
         def nPrev = array of int (newEntryCap)
         def nNext = array of int (newEntryCap)
@@ -207,7 +207,7 @@ export def LinkedHashMap of (K, V) = class () implements Iterable of (colList.Ma
         var nCount = 0
         var nHead = -1
         var nTail = -1
-        while cur >= 0 then (
+        while cur >= 0 do (
             def kb = this.keys.get(cur)!
             def vb = this.vals.get(cur)!
             nKeys.set(nCount, kb)
@@ -218,7 +218,7 @@ export def LinkedHashMap of (K, V) = class () implements Iterable of (colList.Ma
             if nTail >= 0 then (nNext.set(nTail, nCount)) else (nHead = nCount)
             nTail = nCount
             var slot = colList.detHash(kb.value) & mask
-            while nTable.get(slot) != 0 then (
+            while nTable.get(slot) != 0 do (
                 slot = (slot + 1) & mask
             )
             nTable.set(slot, nCount + 1)
@@ -242,7 +242,7 @@ export def LinkedHashMap of (K, V) = class () implements Iterable of (colList.Ma
     private def findSlot = fn (key: any?): int -> (
         def mask = this.table.size() - 1
         var slot = colList.detHash(key) & mask
-        while true then (
+        while true do (
             def encoded = this.table.get(slot)
             if encoded == 0 then (return -1)
             if encoded > 0 then (
@@ -260,7 +260,7 @@ export def LinkedHashMap of (K, V) = class () implements Iterable of (colList.Ma
 
     def containsValue = fn (value: any?): bool -> (
         var cur = this.head
-        while cur >= 0 then (
+        while cur >= 0 do (
             if colList.keyEq(this.vals.get(cur)!.value, value) then (return true)
             cur = this.nextOrd.get(cur)
         )
@@ -290,7 +290,7 @@ export def LinkedHashMap of (K, V) = class () implements Iterable of (colList.Ma
         def mask = this.table.size() - 1
         var slot = colList.detHash(key) & mask
         var firstTomb = -1
-        while true then (
+        while true do (
             def encoded = this.table.get(slot)
             if encoded == 0 then (break)
             if encoded < 0 then (
@@ -340,9 +340,9 @@ export def LinkedHashMap of (K, V) = class () implements Iterable of (colList.Ma
         prev
     )
 
-    def clear = fn mut (): null -> (
-        this.keys = (array of ((colList.Box of K)?))(8)
-        this.vals = (array of ((colList.Box of V)?))(8)
+    def clear = fn mut (): void -> (
+        this.keys = (array of (colList.Box? of K))(8)
+        this.vals = (array of (colList.Box? of V))(8)
         this.alive = array of bool (8)
         this.prevOrd = array of int (8)
         this.nextOrd = array of int (8)
@@ -359,7 +359,7 @@ export def LinkedHashMap of (K, V) = class () implements Iterable of (colList.Ma
     def keyList = fn (): mut unique list of K -> (
         def out = list of K ()
         var cur = this.head
-        while cur >= 0 then (
+        while cur >= 0 do (
             out.add(this.keys.get(cur)!.value)
             cur = this.nextOrd.get(cur)
         )
@@ -371,7 +371,7 @@ export def LinkedHashMap of (K, V) = class () implements Iterable of (colList.Ma
     def valueList = fn (): mut unique list of V -> (
         def out = list of V ()
         var cur = this.head
-        while cur >= 0 then (
+        while cur >= 0 do (
             out.add(this.vals.get(cur)!.value)
             cur = this.nextOrd.get(cur)
         )
@@ -383,7 +383,7 @@ export def LinkedHashMap of (K, V) = class () implements Iterable of (colList.Ma
     def entryList = fn (): mut unique list of (colList.MapEntry of (K, V)) -> (
         def out = list of (colList.MapEntry of (K, V)) ()
         var cur = this.head
-        while cur >= 0 then (
+        while cur >= 0 do (
             out.add(colList.MapEntry(this.keys.get(cur)!.value, this.vals.get(cur)!.value))
             cur = this.nextOrd.get(cur)
         )

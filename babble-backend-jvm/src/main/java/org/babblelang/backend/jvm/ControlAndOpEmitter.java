@@ -352,7 +352,7 @@ final class ControlAndOpEmitter {
                     case "*" -> "mul";
                     case "/" -> "div";
                     case "//" -> "floorDiv";
-                    case "mod" -> "mod";
+                    case "%" -> "mod";
                     case "+" -> "add";
                     case "-" -> "sub";
                     case "&" -> "bitAnd";

@@ -1,5 +1,5 @@
-;; Internal Layer 3: Portable streams, Path, and Fs interfaces for std/io (BIP051-D7, BIP051-D15).
-;; Zero host dependencies; safe on JVM, wasm-js, wasm-bare, and native.
+# Internal Layer 3: Portable streams, Path, and Fs interfaces for std/io (BIP051-D7, BIP051-D15).
+# Zero host dependencies; safe on JVM, wasm-js, wasm-bare, and native.
 
 def text = import("std/text")
 
@@ -20,26 +20,26 @@ export def IoError = record (
     kind: IoErrorKind,
     message: string,
     path: string? = null
-) ()
+)
 
 export def Metadata = record (
     size: long,
     isFile: bool,
     isDir: bool,
     modifiedMillis: long
-) ()
+)
 
 export def Reader = interface (
-    def read: fn io mut (buf: mut array of byte, offset: int = ..., len: int = ...): int
+    def read: fn mut io (buf: mut array of byte, offset: int = ..., len: int = ...): int
 )
 
 export def Writer = interface (
-    def write: fn io mut (buf: array of byte, offset: int = ..., len: int = ...): int
-    def flush: fn io mut (): null
+    def write: fn mut io (buf: array of byte, offset: int = ..., len: int = ...): int
+    def flush: fn mut io (): void
 )
 
 export def Seeker = interface (
-    def seek: fn io mut (offset: long, whence: int): long
+    def seek: fn mut io (offset: long, whence: int): long
 )
 
 export def SEEK_SET: int = 0
@@ -60,7 +60,7 @@ export def BytesReader = class (
         def avail = this.data.size() - this.pos
         def n = if actualLen < avail then (actualLen) else (avail)
         var i = 0
-        while i < n then (
+        while i < n do (
             buf.set(offset + i, this.data.get(this.pos + i))
             i += 1
         )
@@ -77,20 +77,20 @@ export def BytesReader = class (
         long(this.pos)
     )
 
-    def close = fn mut (): null -> (null)
+    def close = fn mut (): void -> (null)
 )
 
 export def BytesWriter = class (initialCapacity: int = 64) implements Writer, Closer (
     private var buf: mut array of byte = array of byte (if initialCapacity < 16 then (16) else (initialCapacity))
     private var len: int = 0
 
-    private def ensure = fn mut (minCap: int): null -> (
-        if minCap <= this.buf.size() then (return null)
+    private def ensure = fn mut (minCap: int): void -> (
+        if minCap <= this.buf.size() then (return)
         var newCap = this.buf.size() * 2
         if newCap < minCap then (newCap = minCap)
         def next = array of byte (newCap)
         var i = 0
-        while i < this.len then (
+        while i < this.len do (
             next.set(i, this.buf.get(i))
             i += 1
         )
@@ -106,7 +106,7 @@ export def BytesWriter = class (initialCapacity: int = 64) implements Writer, Cl
         if actualLen == 0 then (return 0)
         this.ensure(this.len + actualLen)
         var i = 0
-        while i < actualLen then (
+        while i < actualLen do (
             this.buf.set(this.len + i, src.get(offset + i))
             i += 1
         )
@@ -114,14 +114,14 @@ export def BytesWriter = class (initialCapacity: int = 64) implements Writer, Cl
         actualLen
     )
 
-    def flush = fn mut (): null -> (null)
-    def close = fn mut (): null -> (null)
+    def flush = fn mut (): void -> (null)
+    def close = fn mut (): void -> (null)
     def size = fn (): int -> (this.len)
 
     def toBytes = fn (): mut unique array of byte -> (
         def out = array of byte (this.len)
         var i = 0
-        while i < this.len then (
+        while i < this.len do (
             out.set(i, this.buf.get(i))
             i += 1
         )
@@ -135,11 +135,11 @@ export def copy = fn io (src: mut Reader, dst: mut Writer, bufSize: int = 8192):
     def sz = if bufSize <= 0 then (8192) else (bufSize)
     def buf = array of byte (sz)
     var total = 0L
-    while true then (
+    while true do (
         def n = src.read(buf, 0, sz)
         if n <= 0 then (break)
         var written = 0
-        while written < n then (
+        while written < n do (
             def w = dst.write(buf, written, n - written)
             if w <= 0 then (throw IoError(IoErrorKind.BROKEN_PIPE, "Short write"))
             written += w
@@ -167,13 +167,13 @@ export def BufferedReader = class (
     private var pos: int = 0
     private var limit: int = 0
 
-    private def fill = fn io mut (): bool -> (
+    private def fill = fn mut io (): bool -> (
         this.pos = 0
         this.limit = this.inner.read(this.buf, 0, this.buf.size())
         this.limit > 0
     )
 
-    def read = fn io mut (dst: mut array of byte, offset: int = 0, len: int = -1): int -> (
+    def read = fn mut io (dst: mut array of byte, offset: int = 0, len: int = -1): int -> (
         def actualLen = if len < 0 then (dst.size() - offset) else (len)
         if actualLen == 0 then (return 0)
         if this.pos >= this.limit then (
@@ -182,7 +182,7 @@ export def BufferedReader = class (
         def avail = this.limit - this.pos
         def n = if actualLen < avail then (actualLen) else (avail)
         var i = 0
-        while i < n then (
+        while i < n do (
             dst.set(offset + i, this.buf.get(this.pos + i))
             i += 1
         )
@@ -190,11 +190,11 @@ export def BufferedReader = class (
         n
     )
 
-    def readLine = fn io mut (): string? -> (
+    def readLine = fn mut io (): string? -> (
         def lineBytes = BytesWriter(64)
         def one = array of byte (1)
         var sawAny = false
-        while true then (
+        while true do (
             if this.pos >= this.limit then (
                 if not this.fill() then (break)
             )
@@ -210,7 +210,7 @@ export def BufferedReader = class (
         if raw.size() > 0 and raw.get(raw.size() - 1) == byte(13) then (
             def trimmed = array of byte (raw.size() - 1)
             var i = 0
-            while i < trimmed.size() then (
+            while i < trimmed.size() do (
                 trimmed.set(i, raw.get(i))
                 i += 1
             )
@@ -219,7 +219,7 @@ export def BufferedReader = class (
         text.decodeUtf8Lossy(raw)
     )
 
-    def readAllText = fn io mut (): string -> (readAllText(this))
+    def readAllText = fn mut io (): string -> (readAllText(this))
 )
 
 export def BufferedWriter = class (
@@ -229,10 +229,10 @@ export def BufferedWriter = class (
     private def buf: mut array of byte = array of byte (if bufSize <= 0 then (4096) else (bufSize))
     private var len: int = 0
 
-    def flush = fn io mut (): null -> (
+    def flush = fn mut io (): void -> (
         if this.len > 0 then (
             var written = 0
-            while written < this.len then (
+            while written < this.len do (
                 def w = this.inner.write(this.buf, written, this.len - written)
                 if w <= 0 then (throw IoError(IoErrorKind.BROKEN_PIPE, "Short flush"))
                 written += w
@@ -242,7 +242,7 @@ export def BufferedWriter = class (
         this.inner.flush()
     )
 
-    def write = fn io mut (src: array of byte, offset: int = 0, count: int = -1): int -> (
+    def write = fn mut io (src: array of byte, offset: int = 0, count: int = -1): int -> (
         def actualLen = if count < 0 then (src.size() - offset) else (count)
         if actualLen == 0 then (return 0)
         if actualLen >= this.buf.size() then (
@@ -251,7 +251,7 @@ export def BufferedWriter = class (
         )
         if this.len + actualLen > this.buf.size() then (this.flush())
         var i = 0
-        while i < actualLen then (
+        while i < actualLen do (
             this.buf.set(this.len + i, src.get(offset + i))
             i += 1
         )
@@ -259,21 +259,21 @@ export def BufferedWriter = class (
         actualLen
     )
 
-    def writeString = fn io mut (s: string): null -> (
+    def writeString = fn mut io (s: string): void -> (
         def bytes = text.encodeUtf8(s)
         this.write(bytes, 0, bytes.size())
         null
     )
 
-    def writeLine = fn io mut (s: string): null -> (
+    def writeLine = fn mut io (s: string): void -> (
         this.writeString(s)
         this.writeString("\n")
     )
 )
 
-;; Deterministic resource disposal with borrowed callback enforcement (BIP051-D7).
-;; Requiring a unique (or deeply immutable) return from f statically prevents returning res.
-export def using = fn of (R: Closer, T) io calling f (res: mut unique R, f: fn (mut R): mut unique T): mut unique T -> (
+# Deterministic resource disposal with borrowed callback enforcement (BIP051-D7).
+# Requiring a unique (or deeply immutable) return from f statically prevents returning res.
+export def using of (R: Closer, T) = fn io calling f (res: mut unique R, f: fn (mut R): mut unique T): mut unique T -> (
     try (
         f(res)
     ) finally (
@@ -284,7 +284,7 @@ export def using = fn of (R: Closer, T) io calling f (res: mut unique R, f: fn (
 def normalizeSlashes = fn (s: string): string -> (
     def sb = text.StringBuilder()
     var i = 0
-    while i < s.length() then (
+    while i < s.length() do (
         def c = s.charAt(i)
         sb.appendChar(if c == '\\' then ('/') else (c))
         i += 1
@@ -308,7 +308,7 @@ export def Path = record (
         def parts = list of string ()
         var start = 0
         var i = 0
-        while i <= s.length() then (
+        while i <= s.length() do (
             if i == s.length() or s.charAt(i) == '/' then (
                 if i > start then (
                     def seg = s.substring(start, i)
@@ -392,14 +392,14 @@ export def Fs = interface (
     def openWrite: fn io (p: Path | string, append: bool = ...): mut unique FileWriter
     def readBytes: fn io (p: Path | string): mut unique array of byte
     def readText: fn io (p: Path | string): string
-    def writeBytes: fn io (p: Path | string, data: array of byte): null
-    def writeText: fn io (p: Path | string, content: string): null
+    def writeBytes: fn io (p: Path | string, data: array of byte): void
+    def writeText: fn io (p: Path | string, content: string): void
     def exists: fn io (p: Path | string): bool
     def isFile: fn io (p: Path | string): bool
     def isDir: fn io (p: Path | string): bool
     def listDir: fn io (p: Path | string): list of string
-    def mkdirs: fn io (p: Path | string): null
+    def mkdirs: fn io (p: Path | string): void
     def remove: fn io (p: Path | string): bool
-    def rename: fn io (from: Path | string, to: Path | string): null
+    def rename: fn io (from: Path | string, to: Path | string): void
     def stat: fn io (p: Path | string): Metadata
 )

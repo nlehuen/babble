@@ -766,18 +766,15 @@ final class MatchTyper {
     private PatternTyping typeIsPattern(
             BabbleParser.TypeOrDestructurePatternContext tp, Type domain, Type remaining) {
         ScopeNode scope = checker.scopeOf(tp);
-        if (tp.patternArgs() != null
-                && isRawArrayPatternType(tp.patternType().nullableType(), scope)) {
+        if (tp.patternArgs() != null && isRawArrayPatternType(tp.type(), scope)) {
             return destructurer.typeArrayDestructure(
                     tp, null, tp.patternArgs(), domain, remaining, null);
         }
-        if (tp.patternArgs() != null
-                && isRawTuplePatternType(tp.patternType().nullableType(), scope)) {
+        if (tp.patternArgs() != null && isRawTuplePatternType(tp.type(), scope)) {
             return destructurer.typeTupleDestructure(
                     tp, null, tp.patternArgs(), domain, remaining, null);
         }
-        Type target =
-                resolvePatternType(tp.patternType().nullableType(), tp.patternType(), scope, tp);
+        Type target = resolveBindingType(tp.type(), scope, tp);
         if (target == Type.ERROR) {
             return new PatternTyping(Type.ERROR, remaining);
         }
@@ -810,20 +807,18 @@ final class MatchTyper {
 
     private PatternTyping typeBindingPattern(
             BabbleParser.BindingPatternContext bp, Type domain, Type remaining) {
-        if (bp.patternBindingType() == null) {
+        if (bp.type() == null) {
             Type bindType = remaining != Type.NOTHING ? remaining : domain;
             checker.walk.declarationTypes.put(bp, bindType);
             return new PatternTyping(bindType, Type.NOTHING);
         }
         ScopeNode scope = checker.scopeOf(bp);
-        BabbleParser.TypeContext typeCtx = bp.patternBindingType().type();
-        if (bp.patternArgs() != null
-                && isRawArrayPatternType(typeCtx.bareType().nullableType(), scope)) {
+        BabbleParser.TypeContext typeCtx = bp.type();
+        if (bp.patternArgs() != null && isRawArrayPatternType(typeCtx, scope)) {
             return destructurer.typeArrayDestructure(
                     bp, null, bp.patternArgs(), domain, remaining, bp);
         }
-        if (bp.patternArgs() != null
-                && isRawTuplePatternType(typeCtx.bareType().nullableType(), scope)) {
+        if (bp.patternArgs() != null && isRawTuplePatternType(typeCtx, scope)) {
             return destructurer.typeTupleDestructure(
                     bp, null, bp.patternArgs(), domain, remaining, bp);
         }
@@ -881,17 +876,24 @@ final class MatchTyper {
     // destructuring (BIP038-I3)
 
     private static boolean isRawArrayPatternType(
-            List<BabbleParser.NullableTypeContext> parts, ScopeNode scope) {
-        return isRawCorePatternType(parts, scope, "array");
+            BabbleParser.TypeContext typeCtx, ScopeNode scope) {
+        return isRawCorePatternType(typeCtx, scope, "array");
     }
 
     private static boolean isRawTuplePatternType(
-            List<BabbleParser.NullableTypeContext> parts, ScopeNode scope) {
-        return isRawCorePatternType(parts, scope, "tuple");
+            BabbleParser.TypeContext typeCtx, ScopeNode scope) {
+        return isRawCorePatternType(typeCtx, scope, "tuple");
     }
 
     private static boolean isRawCorePatternType(
-            List<BabbleParser.NullableTypeContext> parts, ScopeNode scope, String keyword) {
+            BabbleParser.TypeContext typeCtx, ScopeNode scope, String keyword) {
+        if (typeCtx == null
+                || typeCtx.capPrefix() != null
+                || typeCtx.unionType().intersectionType().size() != 1) {
+            return false;
+        }
+        List<BabbleParser.NullableTypeContext> parts =
+                typeCtx.unionType().intersectionType(0).nullableType();
         if (parts.size() != 1) {
             return false;
         }
@@ -910,46 +912,40 @@ final class MatchTyper {
                 && TypeChecker.resolveName(null, keyword, scope) == null;
     }
 
-    private Type resolvePatternType(
-            List<BabbleParser.NullableTypeContext> parts,
-            ParserRuleContext at,
-            ScopeNode scope,
-            ParserRuleContext owner) {
-        BabbleParser.SimpleTypeContext singleSimple = null;
-        if (parts.size() == 1
-                && parts.get(0) instanceof BabbleParser.NonParenTypeContext nonParen
-                && nonParen.nonParenNullableType()
-                        instanceof BabbleParser.NonParenSimpleContext nonParenSimple) {
-            BabbleParser.SimpleTypeContext simple = nonParenSimple.simpleType();
-            singleSimple = simple;
-            if (!checkSingleSimpleType(simple, scope)) {
-                return Type.ERROR;
+    private static boolean hasAnyCapPrefix(BabbleParser.TypeContext typeCtx) {
+        if (typeCtx == null) {
+            return false;
+        }
+        if (typeCtx.capPrefix() != null || !typeCtx.unionType().capPrefix().isEmpty()) {
+            return true;
+        }
+        for (BabbleParser.IntersectionTypeContext inter : typeCtx.unionType().intersectionType()) {
+            if (!inter.capPrefix().isEmpty()) {
+                return true;
             }
         }
-        Type target = checker.annotator.groupAnnotation(parts, scope, true);
-        if (!validateIsTargetType(target, at)) {
-            return Type.ERROR;
-        }
-        recordBuiltinIfSimple(owner, singleSimple);
-        return target;
+        return false;
     }
 
     private Type resolveBindingType(
             BabbleParser.TypeContext typeCtx, ScopeNode scope, ParserRuleContext owner) {
-        if (typeCtx.capPrefix() != null) {
+        if (hasAnyCapPrefix(typeCtx)) {
             checker.warn("Cannot test capability with 'is'", typeCtx);
             return Type.ERROR;
         }
         BabbleParser.SimpleTypeContext singleSimple = null;
-        List<BabbleParser.NullableTypeContext> parts = typeCtx.bareType().nullableType();
-        if (parts.size() == 1
-                && parts.get(0) instanceof BabbleParser.NonParenTypeContext nonParen
-                && nonParen.nonParenNullableType()
-                        instanceof BabbleParser.NonParenSimpleContext nonParenSimple) {
-            BabbleParser.SimpleTypeContext simple = nonParenSimple.simpleType();
-            singleSimple = simple;
-            if (!checkSingleSimpleType(simple, scope)) {
-                return Type.ERROR;
+        if (typeCtx.unionType().intersectionType().size() == 1) {
+            List<BabbleParser.NullableTypeContext> parts =
+                    typeCtx.unionType().intersectionType(0).nullableType();
+            if (parts.size() == 1
+                    && parts.get(0) instanceof BabbleParser.NonParenTypeContext nonParen
+                    && nonParen.nonParenNullableType()
+                            instanceof BabbleParser.NonParenSimpleContext nonParenSimple) {
+                BabbleParser.SimpleTypeContext simple = nonParenSimple.simpleType();
+                singleSimple = simple;
+                if (!checkSingleSimpleType(simple, scope)) {
+                    return Type.ERROR;
+                }
             }
         }
         Type target = checker.annotator.annotation(typeCtx, scope, true);
@@ -1292,7 +1288,7 @@ final class MatchTyper {
             case BabbleParser.TypeOrDestructurePatternContext tp ->
                     toExhaustivenessTypedOrDestructure(tp, tp.patternArgs());
             case BabbleParser.BindingPatternContext bp -> {
-                if (bp.patternBindingType() == null) {
+                if (bp.type() == null) {
                     yield MatchExhaustiveness.Pat.Wildcard.INSTANCE;
                 }
                 yield toExhaustivenessTypedOrDestructure(bp, bp.patternArgs());

@@ -3,13 +3,13 @@
 References: `BIP051-I5` (`std/net.jvm.ba` loopback socket handles, timeouts, close errors, and HTTP error classification).
 
 ```babble
-;; babble preamble
+# babble preamble
 def netMod = import("std/net")
 def text = import("std/text")
 def time = import("std/time")
 
 def failsNet = fn io (f: fn io (): any?): bool -> (
-    try (f(); false) catch: netMod.NetError then (true)
+    try (f(); false) catch: netMod.NetError (true)
 )
 ```
 
@@ -22,7 +22,7 @@ wasm, native: JVM-only std/jvm spec
 ## Loopback TCP listen, connect, read, write, flush, and timeout
 
 ```babble
-;; babble large="exercises full TCP listener/client/accepted socket handshake, timeouts, zero-length I/O, and teardown"
+# babble large="exercises full TCP listener/client/accepted socket handshake, timeouts, zero-length I/O, and teardown"
 def listener = netMod.net.listen(netMod.SocketAddr("127.0.0.1", 0))
 def addr = listener.localAddr()
 def client = netMod.net.connect(addr, time.Duration.millis(2000L))
@@ -40,7 +40,7 @@ client.close(); srv.close(); listener.close()
 ## Closed TCP stream, closed listener, and connection-refused NetErrors
 
 ```babble
-;; babble large="verifies post-close NetError classification across all six TcpStream/TcpListener operations plus connect refused"
+# babble large="verifies post-close NetError classification across all six TcpStream/TcpListener operations plus connect refused"
 def listener = netMod.net.listen(netMod.SocketAddr("127.0.0.1", 0))
 def addr = listener.localAddr()
 def client = netMod.net.connect(addr)
@@ -56,7 +56,7 @@ assert(failsNet(fn io () -> (netMod.net.connect(addr, time.Duration.millis(500L)
 ## Loopback UDP bind, sendTo, recvFrom, close, DNS resolve, and HTTP invalid URL
 
 ```babble
-;; babble large="exercises UDP datagram round-trip, closed UDP handle errors, loopback DNS resolution, and invalid HTTP URL"
+# babble large="exercises UDP datagram round-trip, closed UDP handle errors, loopback DNS resolution, and invalid HTTP URL"
 def rx = netMod.net.bindUdp(netMod.SocketAddr("127.0.0.1", 0))
 def tx = netMod.net.bindUdp(netMod.SocketAddr("127.0.0.1", 0))
 def rxAddr = rx.localAddr()
@@ -72,7 +72,7 @@ assert(netMod.net.resolve("127.0.0.1").size() >= 1 and failsNet(fn io () -> (net
 ## Loopback HTTP 200 POST and 404 GET responses
 
 ```babble
-;; babble large="embeds minimal one-shot HTTP/1.1 ServerSocket responder alongside parallel client POST and GET"
+# babble large="embeds minimal one-shot HTTP/1.1 ServerSocket responder alongside parallel client POST and GET"
 def ss = java.net.ServerSocket(0, 4, java.net.InetAddress.getByName("127.0.0.1"))
 def urlBase = "http://127.0.0.1:" + string(ss.getLocalPort())
 def serve = fn io (code: string, body: string): int -> (

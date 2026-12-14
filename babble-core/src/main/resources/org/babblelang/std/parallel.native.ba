@@ -1,6 +1,6 @@
-;; Layer 3: Native C++17 / Cosmopolitan Overlay for std/parallel (BIP043-I5, BIP050-D7, BIP050-I3).
-;; Backed by babble::rt::ParallelPool (pthread work-stealing + adaptive chunking + atomic RC).
-;; Exports the exact same signatures as portable std/parallel.ba and std/parallel.jvm.ba.
+# Layer 3: Native C++17 / Cosmopolitan Overlay for std/parallel (BIP043-I5, BIP050-D7, BIP050-I3).
+# Backed by babble::rt::ParallelPool (pthread work-stealing + adaptive chunking + atomic RC).
+# Exports the exact same signatures as portable std/parallel.ba and std/parallel.jvm.ba.
 
 axiom native.rt.par_map_range: fn of (U: Send) threadsafe calling fnArg (
     r: range of any,
@@ -70,39 +70,39 @@ axiom native.rt.par_foreach_range: fn io threadsafe calling fnArg (
     fnArg: any,
     threads: int,
     chunkSize: int
-): null
+): void
 
 axiom native.rt.par_foreach_seq: fn io threadsafe calling fnArg (
     seq: any,
     fnArg: any,
     threads: int,
     chunkSize: int
-): null
+): void
 
 axiom native.rt.par_fill_seq: fn threadsafe calling fnArg (
     dst: mut any,
     fnArg: any,
     threads: int,
     chunkSize: int
-): null
+): void
 
 axiom native.rt.par_map_inplace_seq: fn threadsafe calling fnArg (
     xs: mut any,
     fnArg: any,
     threads: int,
     chunkSize: int
-): null
+): void
 
 axiom native.rt.par_foreach_mut_seq: fn threadsafe calling fnArg (
     xs: mut any,
     fnArg: any,
     threads: int,
     chunkSize: int
-): null
+): void
 
-;; --- map ---
+# --- map ---
 
-def mapRange = fn of (U: Send) threadsafe calling f (
+def mapRange of (U: Send) = fn threadsafe calling f (
     r: range of int,
     f: fn threadsafe (int): shared U,
     threads: int = 0,
@@ -111,7 +111,7 @@ def mapRange = fn of (U: Send) threadsafe calling f (
     native.rt.par_map_range of (U) (r, false, f, threads, chunkSize)
 )
 
-def mapLongRange = fn of (U: Send) threadsafe calling f (
+def mapLongRange of (U: Send) = fn threadsafe calling f (
     r: range of long,
     f: fn threadsafe (long): shared U,
     threads: int = 0,
@@ -120,7 +120,7 @@ def mapLongRange = fn of (U: Send) threadsafe calling f (
     native.rt.par_map_range of (U) (r, true, f, threads, chunkSize)
 )
 
-def mapList = fn of (T: Sync, U: Send) threadsafe calling f (
+def mapList of (T: Sync, U: Send) = fn threadsafe calling f (
     xs: list of T,
     f: fn threadsafe (T): shared U,
     threads: int = 0,
@@ -129,7 +129,7 @@ def mapList = fn of (T: Sync, U: Send) threadsafe calling f (
     native.rt.par_map_seq of (U) (xs, f, threads, chunkSize)
 )
 
-def mapArray = fn of (T: Sync, U: Send) threadsafe calling f (
+def mapArray of (T: Sync, U: Send) = fn threadsafe calling f (
     arr: array of T,
     f: fn threadsafe (T): shared U,
     threads: int = 0,
@@ -138,7 +138,7 @@ def mapArray = fn of (T: Sync, U: Send) threadsafe calling f (
     native.rt.par_map_seq of (U) (arr, f, threads, chunkSize)
 )
 
-def mapIntArray = fn of (U: Send) threadsafe calling f (
+def mapIntArray of (U: Send) = fn threadsafe calling f (
     arr: array of int,
     f: fn threadsafe (int): shared U,
     threads: int = 0,
@@ -147,7 +147,7 @@ def mapIntArray = fn of (U: Send) threadsafe calling f (
     native.rt.par_map_seq of (U) (arr, f, threads, chunkSize)
 )
 
-def mapLongArray = fn of (U: Send) threadsafe calling f (
+def mapLongArray of (U: Send) = fn threadsafe calling f (
     arr: array of long,
     f: fn threadsafe (long): shared U,
     threads: int = 0,
@@ -156,7 +156,7 @@ def mapLongArray = fn of (U: Send) threadsafe calling f (
     native.rt.par_map_seq of (U) (arr, f, threads, chunkSize)
 )
 
-def mapDoubleArray = fn of (U: Send) threadsafe calling f (
+def mapDoubleArray of (U: Send) = fn threadsafe calling f (
     arr: array of double,
     f: fn threadsafe (double): shared U,
     threads: int = 0,
@@ -169,7 +169,7 @@ export def mapLong = mapLongRange
 
 export def map = overload (mapRange, mapList, mapArray, mapIntArray, mapLongArray, mapDoubleArray)
 
-;; --- filter ---
+# --- filter ---
 
 def filterRange = fn threadsafe calling pred (
     r: range of int,
@@ -180,7 +180,7 @@ def filterRange = fn threadsafe calling pred (
     native.rt.par_filter_range(r, pred, threads, chunkSize)
 )
 
-def filterList = fn of (T: Send & Sync) threadsafe calling pred (
+def filterList of (T: Send & Sync) = fn threadsafe calling pred (
     xs: list of shared T,
     pred: fn threadsafe (T): bool,
     threads: int = 0,
@@ -189,7 +189,7 @@ def filterList = fn of (T: Send & Sync) threadsafe calling pred (
     native.rt.par_filter_seq of (T) (xs, pred, threads, chunkSize)
 )
 
-def filterArray = fn of (T: Send & Sync) threadsafe calling pred (
+def filterArray of (T: Send & Sync) = fn threadsafe calling pred (
     arr: array of shared T,
     pred: fn threadsafe (T): bool,
     threads: int = 0,
@@ -234,7 +234,7 @@ export def filter = overload (
     filterDoubleArray
 )
 
-;; --- reduce ---
+# --- reduce ---
 
 def reduceRangeDirect = fn threadsafe calling combine (
     r: range of int,
@@ -246,7 +246,7 @@ def reduceRangeDirect = fn threadsafe calling combine (
     native.rt.par_reduce_range_direct(r, seed, combine, threads, chunkSize)
 )
 
-def reduceListDirect = fn of (T: Send & Sync) threadsafe calling combine (
+def reduceListDirect of (T: Send & Sync) = fn threadsafe calling combine (
     xs: list of T,
     seed: T,
     combine: fn threadsafe associative (T, T): T,
@@ -256,7 +256,7 @@ def reduceListDirect = fn of (T: Send & Sync) threadsafe calling combine (
     native.rt.par_reduce_seq_direct of (T) (xs, seed, combine, threads, chunkSize)
 )
 
-def reduceArrayDirect = fn of (T: Send & Sync) threadsafe calling combine (
+def reduceArrayDirect of (T: Send & Sync) = fn threadsafe calling combine (
     arr: array of T,
     seed: T,
     combine: fn threadsafe associative (T, T): T,
@@ -296,7 +296,7 @@ def reduceDoubleArrayDirect = fn threadsafe calling combine (
     native.rt.par_reduce_seq_direct of (double) (arr, seed, combine, threads, chunkSize)
 )
 
-def reduceRange = fn of (R: Send) threadsafe calling (mapper, combine) (
+def reduceRange of (R: Send) = fn threadsafe calling (mapper, combine) (
     r: range of int,
     seed: R,
     mapper: fn threadsafe (int): R,
@@ -307,7 +307,7 @@ def reduceRange = fn of (R: Send) threadsafe calling (mapper, combine) (
     native.rt.par_reduce_range_mapped of (R) (r, seed, mapper, combine, threads, chunkSize)
 )
 
-def reduceList = fn of (T: Sync, R: Send) threadsafe calling (mapper, combine) (
+def reduceList of (T: Sync, R: Send) = fn threadsafe calling (mapper, combine) (
     xs: list of T,
     seed: R,
     mapper: fn threadsafe (T): R,
@@ -318,7 +318,7 @@ def reduceList = fn of (T: Sync, R: Send) threadsafe calling (mapper, combine) (
     native.rt.par_reduce_seq_mapped of (R) (xs, seed, mapper, combine, threads, chunkSize)
 )
 
-def reduceArray = fn of (T: Sync, R: Send) threadsafe calling (mapper, combine) (
+def reduceArray of (T: Sync, R: Send) = fn threadsafe calling (mapper, combine) (
     arr: array of T,
     seed: R,
     mapper: fn threadsafe (T): R,
@@ -329,7 +329,7 @@ def reduceArray = fn of (T: Sync, R: Send) threadsafe calling (mapper, combine) 
     native.rt.par_reduce_seq_mapped of (R) (arr, seed, mapper, combine, threads, chunkSize)
 )
 
-def reduceIntArray = fn of (R: Send) threadsafe calling (mapper, combine) (
+def reduceIntArray of (R: Send) = fn threadsafe calling (mapper, combine) (
     arr: array of int,
     seed: R,
     mapper: fn threadsafe (int): R,
@@ -340,7 +340,7 @@ def reduceIntArray = fn of (R: Send) threadsafe calling (mapper, combine) (
     native.rt.par_reduce_seq_mapped of (R) (arr, seed, mapper, combine, threads, chunkSize)
 )
 
-def reduceLongArray = fn of (R: Send) threadsafe calling (mapper, combine) (
+def reduceLongArray of (R: Send) = fn threadsafe calling (mapper, combine) (
     arr: array of long,
     seed: R,
     mapper: fn threadsafe (long): R,
@@ -351,7 +351,7 @@ def reduceLongArray = fn of (R: Send) threadsafe calling (mapper, combine) (
     native.rt.par_reduce_seq_mapped of (R) (arr, seed, mapper, combine, threads, chunkSize)
 )
 
-def reduceDoubleArray = fn of (R: Send) threadsafe calling (mapper, combine) (
+def reduceDoubleArray of (R: Send) = fn threadsafe calling (mapper, combine) (
     arr: array of double,
     seed: R,
     mapper: fn threadsafe (double): R,
@@ -377,32 +377,32 @@ export def reduce = overload (
     reduceDoubleArray
 )
 
-;; --- forEach ---
+# --- forEach ---
 
 def forEachRange = fn io threadsafe calling f (
     r: range of int,
     f: fn io threadsafe (int): any?,
     threads: int = 0,
     chunkSize: int = 0
-): null -> (
+): void -> (
     native.rt.par_foreach_range(r, f, threads, chunkSize)
 )
 
-def forEachList = fn of (T: Sync) io threadsafe calling f (
+def forEachList of (T: Sync) = fn io threadsafe calling f (
     xs: list of T,
     f: fn io threadsafe (T): any?,
     threads: int = 0,
     chunkSize: int = 0
-): null -> (
+): void -> (
     native.rt.par_foreach_seq(xs, f, threads, chunkSize)
 )
 
-def forEachArray = fn of (T: Sync) io threadsafe calling f (
+def forEachArray of (T: Sync) = fn io threadsafe calling f (
     arr: array of T,
     f: fn io threadsafe (T): any?,
     threads: int = 0,
     chunkSize: int = 0
-): null -> (
+): void -> (
     native.rt.par_foreach_seq(arr, f, threads, chunkSize)
 )
 
@@ -411,7 +411,7 @@ def forEachIntArray = fn io threadsafe calling f (
     f: fn io threadsafe (int): any?,
     threads: int = 0,
     chunkSize: int = 0
-): null -> (
+): void -> (
     native.rt.par_foreach_seq(arr, f, threads, chunkSize)
 )
 
@@ -420,7 +420,7 @@ def forEachLongArray = fn io threadsafe calling f (
     f: fn io threadsafe (long): any?,
     threads: int = 0,
     chunkSize: int = 0
-): null -> (
+): void -> (
     native.rt.par_foreach_seq(arr, f, threads, chunkSize)
 )
 
@@ -429,7 +429,7 @@ def forEachDoubleArray = fn io threadsafe calling f (
     f: fn io threadsafe (double): any?,
     threads: int = 0,
     chunkSize: int = 0
-): null -> (
+): void -> (
     native.rt.par_foreach_seq(arr, f, threads, chunkSize)
 )
 
@@ -442,23 +442,23 @@ export def forEach = overload (
     forEachDoubleArray
 )
 
-;; --- fill ---
+# --- fill ---
 
-def fillList = fn of (T: Send) threadsafe calling f (
+def fillList of (T: Send) = fn threadsafe calling f (
     dst: mut list of T,
     f: fn threadsafe (int): shared T,
     threads: int = 0,
     chunkSize: int = 0
-): null -> (
+): void -> (
     native.rt.par_fill_seq(dst, f, threads, chunkSize)
 )
 
-def fillArray = fn of (T: Send) threadsafe calling f (
+def fillArray of (T: Send) = fn threadsafe calling f (
     dst: mut array of T,
     f: fn threadsafe (int): shared T,
     threads: int = 0,
     chunkSize: int = 0
-): null -> (
+): void -> (
     native.rt.par_fill_seq(dst, f, threads, chunkSize)
 )
 
@@ -467,7 +467,7 @@ def fillIntArray = fn threadsafe calling f (
     f: fn threadsafe (int): int,
     threads: int = 0,
     chunkSize: int = 0
-): null -> (
+): void -> (
     native.rt.par_fill_seq(dst, f, threads, chunkSize)
 )
 
@@ -476,7 +476,7 @@ def fillLongArray = fn threadsafe calling f (
     f: fn threadsafe (int): long,
     threads: int = 0,
     chunkSize: int = 0
-): null -> (
+): void -> (
     native.rt.par_fill_seq(dst, f, threads, chunkSize)
 )
 
@@ -485,29 +485,29 @@ def fillDoubleArray = fn threadsafe calling f (
     f: fn threadsafe (int): double,
     threads: int = 0,
     chunkSize: int = 0
-): null -> (
+): void -> (
     native.rt.par_fill_seq(dst, f, threads, chunkSize)
 )
 
 export def fill = overload (fillList, fillArray, fillIntArray, fillLongArray, fillDoubleArray)
 
-;; --- mapInPlace ---
+# --- mapInPlace ---
 
-def mapInPlaceList = fn of (T: Send & Sync) threadsafe calling f (
+def mapInPlaceList of (T: Send & Sync) = fn threadsafe calling f (
     xs: mut list of T,
     f: fn threadsafe (T): shared T,
     threads: int = 0,
     chunkSize: int = 0
-): null -> (
+): void -> (
     native.rt.par_map_inplace_seq(xs, f, threads, chunkSize)
 )
 
-def mapInPlaceArray = fn of (T: Send & Sync) threadsafe calling f (
+def mapInPlaceArray of (T: Send & Sync) = fn threadsafe calling f (
     xs: mut array of T,
     f: fn threadsafe (T): shared T,
     threads: int = 0,
     chunkSize: int = 0
-): null -> (
+): void -> (
     native.rt.par_map_inplace_seq(xs, f, threads, chunkSize)
 )
 
@@ -516,7 +516,7 @@ def mapInPlaceIntArray = fn threadsafe calling f (
     f: fn threadsafe (int): int,
     threads: int = 0,
     chunkSize: int = 0
-): null -> (
+): void -> (
     native.rt.par_map_inplace_seq(xs, f, threads, chunkSize)
 )
 
@@ -525,7 +525,7 @@ def mapInPlaceLongArray = fn threadsafe calling f (
     f: fn threadsafe (long): long,
     threads: int = 0,
     chunkSize: int = 0
-): null -> (
+): void -> (
     native.rt.par_map_inplace_seq(xs, f, threads, chunkSize)
 )
 
@@ -534,7 +534,7 @@ def mapInPlaceDoubleArray = fn threadsafe calling f (
     f: fn threadsafe (double): double,
     threads: int = 0,
     chunkSize: int = 0
-): null -> (
+): void -> (
     native.rt.par_map_inplace_seq(xs, f, threads, chunkSize)
 )
 
@@ -546,9 +546,9 @@ export def mapInPlace = overload (
     mapInPlaceDoubleArray
 )
 
-;; --- forEachMut ---
+# --- forEachMut ---
 
-def forEachMutList = fn of (T: Send) threadsafe calling f (
+def forEachMutList of (T: Send) = fn threadsafe calling f (
     xs: mut unique list of mut T,
     f: fn threadsafe (mut T): any?,
     threads: int = 0,
@@ -558,7 +558,7 @@ def forEachMutList = fn of (T: Send) threadsafe calling f (
     xs
 )
 
-def forEachMutArray = fn of (T: Send) threadsafe calling f (
+def forEachMutArray of (T: Send) = fn threadsafe calling f (
     xs: mut unique array of mut T,
     f: fn threadsafe (mut T): any?,
     threads: int = 0,

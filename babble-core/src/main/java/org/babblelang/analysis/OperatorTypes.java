@@ -39,21 +39,6 @@ final class OperatorTypes {
                 right);
     }
 
-    Type bitOrOp(BabbleParser.BitOrOpContext ctx, Type left, Type right) {
-        NumericAndBitwiseBugChecker.checkOperatorPrecedence(
-                checker, BabbleLexer.PIPE, ctx, ctx.left, ctx.right, left);
-        return binaryOp(
-                ctx.op.getType(),
-                ctx.op.getText(),
-                ctx,
-                ctx.left.getText(),
-                ctx.left,
-                left,
-                ctx.right.getText(),
-                ctx.right,
-                right);
-    }
-
     /**
      * {@code left op right}, given the operands' source texts and where to report each: the
      * operands of a binary expression, or the target and the value of a compound assignment.
@@ -117,7 +102,7 @@ final class OperatorTypes {
                     return Type.ERROR;
                 }
                 if (isRangeType(left) || isRangeType(right)) {
-                    reportRangeArithmeticHint(operator, ctx, leftAt, left, rightAt, right);
+                    reportRangeArithmeticError(operator, ctx, left, right);
                     return Type.ERROR;
                 }
                 boolean numbers =
@@ -144,13 +129,13 @@ final class OperatorTypes {
                 Type arithRes = arithmeticResult(left, right);
                 NumericAndBitwiseBugChecker.checkConstantOverflow(checker, op, ctx, arithRes);
                 return arithRes;
-            case BabbleLexer.MOD:
+            case BabbleLexer.REM:
             case BabbleLexer.FLOOR_DIV:
                 if (left == Type.ERROR) {
                     return Type.ERROR;
                 }
                 if (isRangeType(left) || isRangeType(right)) {
-                    reportRangeArithmeticHint(operator, ctx, leftAt, left, rightAt, right);
+                    reportRangeArithmeticError(operator, ctx, left, right);
                     return Type.ERROR;
                 }
                 boolean ints = integer(left, leftText, leftAt) & integer(right, rightText, rightAt);
@@ -167,7 +152,7 @@ final class OperatorTypes {
                 }
                 if (isLiteralZero(rightAt)) {
                     checker.analysisWarn(
-                            (op == BabbleLexer.MOD ? "Modulo" : "Division")
+                            (op == BabbleLexer.REM ? "Modulo" : "Division")
                                     + " by zero: always throws java.lang.ArithmeticException",
                             ctx);
                 }
@@ -263,63 +248,16 @@ final class OperatorTypes {
         return Type.rangeElement(type) != null;
     }
 
-    private void reportRangeArithmeticHint(
-            String operator,
-            ParserRuleContext ctx,
-            ParserRuleContext leftAt,
-            Type left,
-            ParserRuleContext rightAt,
-            Type right) {
-        String base =
+    private void reportRangeArithmeticError(
+            String operator, ParserRuleContext ctx, Type left, Type right) {
+        checker.warn(
                 "Operator "
                         + operator
                         + ": "
                         + TypeDisplay.display(left)
                         + " and "
-                        + TypeDisplay.display(right);
-        String suggestion = buildRangeBoundSuggestion(operator, ctx, leftAt, rightAt);
-        if (suggestion != null) {
-            checker.warn(base + ". Parenthesize arithmetic range bounds: " + suggestion, ctx);
-        } else {
-            checker.warn(base + ". Parenthesize arithmetic range bounds", ctx);
-        }
-    }
-
-    private static String buildRangeBoundSuggestion(
-            String operator,
-            ParserRuleContext ctx,
-            ParserRuleContext leftAt,
-            ParserRuleContext rightAt) {
-        if (rightAt instanceof BabbleParser.RangeExpressionContext r) {
-            String leftBound =
-                    "(" + leftAt.getText() + " " + operator + " " + r.left.getText() + ")";
-            String rightBound = r.right.getText();
-            if (ctx.getParent() instanceof BabbleParser.BinaryOpContext parent
-                    && parent.left == ctx) {
-                String pOp = parent.op.getText();
-                if ("+".equals(pOp)
-                        || "-".equals(pOp)
-                        || "*".equals(pOp)
-                        || "/".equals(pOp)
-                        || "//".equals(pOp)
-                        || "mod".equals(pOp)) {
-                    rightBound = "(" + rightBound + " " + pOp + " " + parent.right.getText() + ")";
-                }
-            }
-            return leftBound + r.op.getText() + rightBound;
-        }
-        if (leftAt instanceof BabbleParser.RangeExpressionContext r) {
-            return r.left.getText()
-                    + r.op.getText()
-                    + "("
-                    + r.right.getText()
-                    + " "
-                    + operator
-                    + " "
-                    + rightAt.getText()
-                    + ")";
-        }
-        return null;
+                        + TypeDisplay.display(right),
+                ctx);
     }
 
     static boolean isLiteralZero(ParserRuleContext expr) {
@@ -540,7 +478,7 @@ final class OperatorTypes {
             case "*" -> BabbleLexer.MUL;
             case "/" -> BabbleLexer.DIV;
             case "//" -> BabbleLexer.FLOOR_DIV;
-            case "mod" -> BabbleLexer.MOD;
+            case "%" -> BabbleLexer.REM;
             case "&" -> BabbleLexer.AMP;
             case "|" -> BabbleLexer.PIPE;
             case "^" -> BabbleLexer.CARET;

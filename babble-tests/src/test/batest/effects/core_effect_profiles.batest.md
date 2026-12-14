@@ -23,8 +23,8 @@ assert(fScalar(byte(2), 'A') == 68.5 and fEntry("hi", 5) == 7)
 ## Case 2
 
 ```babble
-;; skip babblebabble: uses Java classes
-;; skip wasm, native: not portable: java.util.Locale.ROOT
+# skip babblebabble: uses Java classes
+# skip wasm, native: not portable: java.util.Locale.ROOT
 def fStr = fn nothrow (s: string, l: java.util.Locale): int -> (
     def t = s.trim().toUpperCase(l)
     if t.isEmpty() or t.isBlank() then ( 0 )
@@ -37,7 +37,7 @@ assert(fStr("  abc ", java.util.Locale.ROOT) == 5)
 ## Error: Function badParse declared nothrow violates nothrow guarantee
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def badParse = fn nothrow (s: string): int -> ( int(s) )
 ```
 
@@ -48,7 +48,7 @@ Function badParse declared nothrow violates nothrow guarantee
 ## Error: Function badCharAt declared nothrow violates nothrow guarantee
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def badCharAt = fn nothrow (s: string): char -> ( s.charAt(0) )
 ```
 
@@ -59,7 +59,7 @@ Function badCharAt declared nothrow violates nothrow guarantee
 ## Error: Function badBang declared nothrow violates nothrow guarantee
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def badBang = fn nothrow (x: int?): int -> ( x! )
 ```
 
@@ -138,7 +138,7 @@ assert(putEntry(m, "x", 42) == null and m.get("x") == 42)
 ## Error: Function badPureList violates pure guarantee (performs I/O or externa...
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def g = list(1, 2)
 def badPureList = fn (): list of int -> (
     g.add(3)
@@ -153,7 +153,7 @@ Function badPureList violates pure guarantee (performs I/O or external mutation)
 ## Error: Cannot mutate parameter xs (mut Java method xs.add): mark parameter ...
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def badMut = fn (xs: list of int) -> ( xs.add(1) )
 ```
 
@@ -164,7 +164,7 @@ Cannot call mut method add on const borrowed value
 ## Case 14
 
 ```babble
-;; skip babblebabble: subList is a copy, not a live view
+# skip babblebabble: subList is a copy, not a live view
 def mutSub = fn (xs: mut list of int) -> (
     def sub = xs.subList(0, 1)
     sub.add(99)
@@ -181,7 +181,7 @@ assert(xs == list(1, 99, 2) and m.size() == 1 and m.get("b") == 2)
 ## Error: Cannot mutate parameter xs (mut Java method sub.add): mark parameter...
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def badSubMut = fn (xs: list of int) -> (
     def sub = xs.subList(0, 1)
     sub.add(99)
@@ -195,8 +195,8 @@ Cannot call mut method add on const borrowed value
 ## Error: Borrowed parameter xs escapes via outer variable sink: mark paramete...
 
 ```babble
-;; skip babblebabble: expects a front-end error
-var sink: (list of int)? = null
+# skip babblebabble: expects a front-end error
+var sink: list? of int = null
 def badSubEscape = fn io (xs: list of int) -> (
     sink = xs.subList(0, 1)
 )
@@ -209,7 +209,7 @@ Borrowed parameter xs escapes via outer variable sink: mark parameter as shared 
 ## Error: Cannot mutate parameter m (mut Java method ks.remove): mark paramete...
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def badKeySetMut = fn (m: map of (string, int)) -> (
     def ks = m.keySet()
     ks.remove("a")
@@ -223,7 +223,7 @@ Cannot call mut method remove on const borrowed value
 ## Error: Function badGet declared nothrow violates nothrow guarantee
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def badGet = fn nothrow (xs: list of int): int -> ( xs.get(0) )
 ```
 
@@ -234,7 +234,7 @@ Function badGet declared nothrow violates nothrow guarantee
 ## Error: Function badCap declared nothrow violates nothrow guarantee
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def badCap = fn nothrow (): list of int -> ( list of int (capacity: 4) )
 ```
 
@@ -245,7 +245,7 @@ Function badCap declared nothrow violates nothrow guarantee
 ## Mutable entry with fresh unique vs borrowed element
 
 ```babble
-def Box = class (def v: int) ()
+def Box = class (def v: int)
 def mkEntry = fn (b: shared Box): entry of (string, Box) -> (
     def e1 = entry("a", Box(1))
     def e2 = entry("b", b)
@@ -258,7 +258,7 @@ assert(mkEntry(Box(7)).getValue().v == 7)
 ## array(from:) across list of Box and frozen array of Box (whose copied elements stay frozen)
 
 ```babble
-def Box = class (var v: int) ()
+def Box = class (var v: int)
 def copyArr = fn (xs: list of mut Box, fa: shared array of Box): int -> (
     def a1 = (array of mut Box)(from: xs)
     def a2 = (array of Box)(from: fa)
@@ -271,8 +271,8 @@ assert(copyArr(list of mut Box (b), freeze((array of Box).of(Box(7)))) == 2)
 ## list(from:) with frozen and mutable sources, plus sortedset(comparator:)
 
 ```babble
-;; skip wasm, native: not portable: java.util.Comparator
-def Box = class (var v: int) ()
+# skip wasm, native: not portable: java.util.Comparator
+def Box = class (var v: int)
 def run = fn (xs: list of shared Box, fxs: shared list of int): int -> (
     def c1 = (list of Box)(from: xs)
     def c2 = (list of int)(from: fxs)

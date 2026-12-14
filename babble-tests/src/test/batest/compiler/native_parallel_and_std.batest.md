@@ -5,7 +5,7 @@ References: BIP050-I3, BIP050-D7, BIP043, BIP051-D4
 ## Structured parallel (...) then (...) lowers to babble::rt::parallel_invoke (BIP050-D7)
 
 ```babble
-;; skip interpreter-lean: unsupported: 'parallel'
+# skip interpreter-lean: unsupported: 'parallel'
 def compute = fn (n: int): int -> (
     parallel (
         def left = n * 10
@@ -57,7 +57,7 @@ contains babble::rt::parallel_invoke
 ## Nested parallel (...) with std/parallel range reduction (BIP050-I3)
 
 ```babble
-;; skip interpreter-lean: unsupported: 'parallel'
+# skip interpreter-lean: unsupported: 'parallel'
 def par = import("std/parallel")
 def nested = parallel (
     def x = parallel (def p = 7; def q = 8) then (p * q)
@@ -138,9 +138,9 @@ contains babble::rt::par_reduce_range_direct
 ## std/parallel combinators across unboxed POD record arrays (BIP050-I3)
 
 ```babble
-;; skip interpreter-lean: unsupported: 'record'
+# skip interpreter-lean: unsupported: 'record'
 def par = import("std/parallel")
-def Pair = record (a: int, b: int) ()
+def Pair = record (a: int, b: int)
 def pairs = (array of Pair).of(Pair(1, 2), Pair(3, 4), Pair(5, 6))
 par.mapInPlace(pairs, fn (p: Pair): Pair -> (Pair(p.a + 10, p.b + 10)), threads: 2, chunkSize: 1)
 println(par.map(pairs, fn (p: Pair): int -> (p.a + p.b), threads: 2, chunkSize: 1))
@@ -207,7 +207,7 @@ contains babble::rt::par_map_seq
 ## parallel (...) propagates branch exception cleanly across threads (BIP050-D7)
 
 ```babble
-;; skip interpreter-lean: unsupported: 'parallel'
+# skip interpreter-lean: unsupported: 'parallel'
 def failBranch = fn (n: int): int -> (
     if n < 0 then (throw exception("neg:" + string(n))) else (n * 2)
 )
@@ -216,7 +216,7 @@ def caught = try (
         def a = failBranch(10)
         def b = failBranch(-3)
     ) then (a + b)
-) catch e: exception then (
+) catch e: exception (
     assert(e.getSuppressed().size() == 0)
     -99
 )

@@ -11,7 +11,7 @@ The exhibits of [BIP045](../../../../../docs/design/05-reference/bip045_the-opti
 Exhibit [Z2.1](../../../../../docs/design/05-reference/bip045_the-optimization-zoo.md#Z2.1) of BIP045.
 
 ```babble
-;; skip babblebabble: expects front-end warnings
+# skip babblebabble: expects front-end warnings
 def arith = fn (x: int, y: int): int -> (
     def a = (x + 0) * 1
     def b = (y - y) + (x * 0)
@@ -25,7 +25,7 @@ Warning: Identical operands on '-' ('y')
 ```
 
 ```babble
-;; babble equivalent fn=arith
+# babble equivalent fn=arith
 def arith = fn (x: int, y: int): int -> (
     x
 )
@@ -39,16 +39,16 @@ Exhibit [Z2.2](../../../../../docs/design/05-reference/bip045_the-optimization-z
 
 ```babble
 def mods = fn (x: int, b: int): int -> (
-    def p = (x mod b) mod b
-    def q = (x // 1) + (x mod 1) + (0 mod 5) + (5 // 5)
+    def p = (x % b) % b
+    def q = (x // 1) + (x % 1) + (0 % 5) + (5 // 5)
     p + q + (x // -1)
 )
 ```
 
 ```babble
-;; babble equivalent fn=mods
+# babble equivalent fn=mods
 def mods = fn (x: int, b: int): int -> (
-    def p = x mod b
+    def p = x % b
     def q = x + 1
     p + q + (-x)
 )
@@ -69,7 +69,7 @@ def combine = fn (x: int, name: string): string -> (
 ```
 
 ```babble
-;; babble equivalent fn=combine
+# babble equivalent fn=combine
 def combine = fn (x: int, name: string): string -> (
     def n = x + 7
     def _ = n * 10
@@ -84,7 +84,7 @@ def combine = fn (x: int, name: string): string -> (
 Exhibit [Z2.4](../../../../../docs/design/05-reference/bip045_the-optimization-zoo.md#Z2.4) of BIP045.
 
 ```babble
-;; skip babblebabble: expects front-end warnings
+# skip babblebabble: expects front-end warnings
 def check = fn (a: int, b: int, s: string, x: double, flag: bool): bool -> (
     (s == s) and (x == x) and (not (not flag) == true) and not (a < b)
 )
@@ -96,7 +96,7 @@ Warning: Self-comparison using '==' ('x')
 ```
 
 ```babble
-;; babble equivalent fn=check
+# babble equivalent fn=check
 def check = fn (a: int, b: int, s: string, x: double, flag: bool): bool -> (
     (x == x) and flag and (a >= b)
 )
@@ -121,7 +121,7 @@ def clean = fn (n: int, s: string): string -> (
 ```
 
 ```babble
-;; babble equivalent fn=clean
+# babble equivalent fn=clean
 def norm = fn idempotent (x: int): int -> (
     if x < 0 then (0) else (x)
 )
@@ -151,7 +151,7 @@ def better = fn (a: int, b: int): bool -> (
 ```
 
 ```babble
-;; babble equivalent fn=better
+# babble equivalent fn=better
 def better = fn (a: int, b: int): bool -> (
     a < b
 )
@@ -164,7 +164,7 @@ def better = fn (a: int, b: int): bool -> (
 Exhibit [Z2.7](../../../../../docs/design/05-reference/bip045_the-optimization-zoo.md#Z2.7) of BIP045.
 
 ```babble
-;; skip interpreter-lean: unsupported: 'as'
+# skip interpreter-lean: unsupported: 'as'
 def roundtrip = fn (x: int): int -> (
     def boxed: any = x
     def back: int = boxed as int
@@ -173,7 +173,7 @@ def roundtrip = fn (x: int): int -> (
 ```
 
 ```babble
-;; babble equivalent fn=roundtrip
+# babble equivalent fn=roundtrip
 def roundtrip = fn (x: int): int -> (
     x + 1
 )
@@ -194,7 +194,7 @@ def bitClean = fn (x: int, y: int): int -> (
 ```
 
 ```babble
-;; babble equivalent fn=bitClean
+# babble equivalent fn=bitClean
 def bitClean = fn (x: int, y: int): int -> (
     def a = x + x + x + x
     def b = x + x + (x & 7)

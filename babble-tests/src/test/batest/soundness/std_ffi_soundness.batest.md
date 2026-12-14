@@ -12,7 +12,7 @@ def leak = ffi.withArena(fn (a: mut ffi.Arena): ffi.Arena -> (a))
 ```
 
 ```error
-Type error: expected io mut (p0: mut Arena): mut unique Arena, got (a: mut Arena): Arena
+Type error: expected mut io (p0: mut Arena): mut unique Arena, got (a: mut Arena): Arena
 ```
 
 ## withArena rejects returning @BORROWED Arena handle (unique lambda)
@@ -34,7 +34,7 @@ def leak = ffi.withArena(fn (a: mut ffi.Arena): ffi.ByteSlice -> (a.alloc(16)))
 ```
 
 ```error
-Type error: expected io mut (p0: mut Arena): mut unique ByteSlice, got (a: mut Arena): ByteSlice
+Type error: expected mut io (p0: mut Arena): mut unique ByteSlice, got (a: mut Arena): ByteSlice
 ```
 
 ## withArena rejects storing @BORROWED Arena into external list

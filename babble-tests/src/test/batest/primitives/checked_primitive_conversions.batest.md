@@ -3,9 +3,9 @@
 References: `BIP064` (`Convert` / `ProvenConvert`, `ConvertFunction.check*`, `WasmConvEmitter`, `builtins.ba`).
 
 ```babble
-;; babble preamble
+# babble preamble
 def fails = fn (f: fn (): any?): bool -> (
-    try (f(); false) catch: exception then (true)
+    try (f(); false) catch: exception (true)
 )
 def nanF: float = float(0.0 / 0.0)
 def infF: float = float(1.0 / 0.0)

@@ -19,7 +19,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import org.antlr.v4.runtime.ParserRuleContext;
-import org.antlr.v4.runtime.tree.ParseTree;
 import org.antlr.v4.runtime.tree.TerminalNode;
 import org.babblelang.analysis.model.EffectSet;
 import org.babblelang.analysis.model.IntBounds;
@@ -815,10 +814,9 @@ final class AxiomData {
                 }
             }
             List<MemberAxiom> members = new ArrayList<>();
-            List<BabbleParser.AxiomMembersContext> sections = typeCtx.axiomMembers();
-            if (!sections.isEmpty()) {
+            if (typeCtx.instanceMembers != null) {
                 parseMemberSection(
-                        sections.get(0),
+                        typeCtx.instanceMembers,
                         targetClass,
                         MemberKind.INSTANCE,
                         exact,
@@ -828,9 +826,9 @@ final class AxiomData {
                         members,
                         errors);
             }
-            if (sections.size() > 1) {
+            if (typeCtx.staticMembers != null) {
                 parseMemberSection(
-                        sections.get(1),
+                        typeCtx.staticMembers,
                         targetClass,
                         MemberKind.STATIC,
                         exact,
@@ -1391,20 +1389,12 @@ final class AxiomData {
             ErrorSink errors,
             boolean outerNullSpecified) {
         // Group operands split by '|' (union) vs '&' (intersection).
-        BabbleParser.BareTypeContext bare = typeCtx.bareType();
-        List<List<BabbleParser.NullableTypeContext>> unionMembers = new ArrayList<>();
-        List<BabbleParser.NullableTypeContext> currentGroup = new ArrayList<>();
-        for (int i = 0; i < bare.getChildCount(); i++) {
-            ParseTree child = bare.getChild(i);
-            if (child instanceof BabbleParser.NullableTypeContext nt) {
-                currentGroup.add(nt);
-            } else if (child instanceof TerminalNode tn
-                    && tn.getSymbol().getType() == BabbleLexer.PIPE) {
-                unionMembers.add(currentGroup);
-                currentGroup = new ArrayList<>();
-            }
+        BabbleParser.UnionTypeContext union = typeCtx.unionType();
+        List<List<BabbleParser.NullableTypeContext>> unionMembers =
+                new ArrayList<>(union.intersectionType().size());
+        for (BabbleParser.IntersectionTypeContext inter : union.intersectionType()) {
+            unionMembers.add(inter.nullableType());
         }
-        unionMembers.add(currentGroup);
 
         boolean hasNull = false;
         for (List<BabbleParser.NullableTypeContext> group : unionMembers) {
@@ -1527,24 +1517,24 @@ final class AxiomData {
             Map<String, String> typeVars,
             ClassResolver classResolver,
             ErrorSink errors) {
-        if (simple.OF() == null) {
+        BabbleParser.TypeArgumentsContext ta = simple.typeArguments();
+        if (ta == null) {
             errors.report("Missing type arguments: array", simple);
             return new TypeErasure(
                     "Ljava/lang/Object;", JavaNullability.Nullness.UNSPECIFIED, false);
         }
-        if (simple.nonParenNullableType() != null) {
+        if (ta.nonParenNullableType() != null) {
             // Wrap in a synthetic evaluation of the single non-paren type.
-            return eraseNonParen(
-                    simple.nonParenNullableType(), typeVars, classResolver, errors, false);
+            return eraseNonParen(ta.nonParenNullableType(), typeVars, classResolver, errors, false);
         }
-        if (simple.typeArg().size() != 1) {
+        if (ta.typeArg().size() != 1) {
             errors.report(
-                    "Wrong number of type arguments: expected 1, got " + simple.typeArg().size(),
+                    "Wrong number of type arguments: expected 1, got " + ta.typeArg().size(),
                     simple);
             return new TypeErasure(
                     "Ljava/lang/Object;", JavaNullability.Nullness.UNSPECIFIED, false);
         }
-        return eraseType(simple.typeArg(0).type(), typeVars, classResolver, errors, false);
+        return eraseType(ta.typeArg(0).type(), typeVars, classResolver, errors, false);
     }
 
     private static TypeErasure eraseNonParen(
@@ -1711,14 +1701,15 @@ final class AxiomData {
             Map<String, String> typeVars,
             ClassResolver classResolver,
             ErrorSink errors) {
-        if (simple.OF() == null) {
+        BabbleParser.TypeArgumentsContext ta = simple.typeArguments();
+        if (ta == null) {
             return;
         }
-        if (simple.nonParenNullableType() != null) {
-            eraseNonParen(simple.nonParenNullableType(), typeVars, classResolver, errors, false);
+        if (ta.nonParenNullableType() != null) {
+            eraseNonParen(ta.nonParenNullableType(), typeVars, classResolver, errors, false);
         } else {
-            for (BabbleParser.TypeArgContext ta : simple.typeArg()) {
-                eraseType(ta.type(), typeVars, classResolver, errors, false);
+            for (BabbleParser.TypeArgContext arg : ta.typeArg()) {
+                eraseType(arg.type(), typeVars, classResolver, errors, false);
             }
         }
     }

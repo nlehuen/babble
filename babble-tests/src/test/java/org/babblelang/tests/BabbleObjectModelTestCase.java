@@ -140,10 +140,9 @@ public class BabbleObjectModelTestCase extends BabbleTestBase {
         // A field holding a function is just a value: calling it binds nothing.
         Assertions.assertEquals(
                 7,
-                interpret(
-                        "def C = class (def cb: fn (): int) (); def c = C(fn () -> ( 7 )); c.cb()"));
+                interpret("def C = class (def cb: fn (): int); def c = C(fn () -> ( 7 )); c.cb()"));
         assertFails(
-                "def C = class (def cb: fn (): any) (); def c = C(fn () -> ( this )); c.cb()",
+                "def C = class (def cb: fn (): any); def c = C(fn () -> ( this )); c.cb()",
                 "this outside of a class");
     }
 
@@ -152,7 +151,7 @@ public class BabbleObjectModelTestCase extends BabbleTestBase {
         assertFails("this", "this outside of a class");
         assertFails("def f = fn () -> ( this ); 1", "this outside of a class");
         assertFails("def C = class () ( init ( return 1 ) )", "return in an init constructor");
-        assertFails("def C = class () () static ( return 1 )", "return in a class body");
+        assertFails("def C = class () static ( return 1 )", "return in a class body");
     }
 
     @Test
@@ -173,7 +172,7 @@ public class BabbleObjectModelTestCase extends BabbleTestBase {
     @Test
     public void testHeaderMembers() throws Exception {
         assertFails("def C = class (def a: int) ( def a = 2 )", "Member already defined: a");
-        assertFails("def C = class (a: int, def a: int) ()", "Name already defined: a");
+        assertFails("def C = class (a: int, def a: int)", "Name already defined: a");
         assertStaticFails("def f = fn (def a) -> ( a )", "Syntax error: unexpected 'def'", 1, 13);
         assertStaticFails(
                 "def f = fn (a): fn (def b): int -> ( a )",
@@ -194,7 +193,7 @@ public class BabbleObjectModelTestCase extends BabbleTestBase {
         ScriptContext context = new SimpleScriptContext();
         StringWriter errors = new StringWriter();
         context.setErrorWriter(errors);
-        engine.eval("def P = record (def x: int) ()", context);
+        engine.eval("def P = record (def x: int)", context);
         Assertions.assertEquals(
                 "Warning: def is redundant on a value class parameter: x in <input> at line number 1"
                         + System.lineSeparator(),
@@ -238,7 +237,7 @@ public class BabbleObjectModelTestCase extends BabbleTestBase {
     @Test
     public void testPrivatePlacement() {
         assertFails("private def x = 1", "private only applies to members");
-        assertFails("def C = class (private a: int) ()", "private only applies to members");
+        assertFails("def C = class (private a: int)", "private only applies to members");
         assertStaticFails(
                 "def f = fn (private a: int) -> ( a )",
                 "Syntax error: unexpected 'private'",
@@ -263,7 +262,7 @@ public class BabbleObjectModelTestCase extends BabbleTestBase {
 
     @Test
     public void testPrivateFieldsOfValues() throws Exception {
-        String money = "def M = record (cents: int, private note: string) (); ";
+        String money = "def M = record (cents: int, private note: string); ";
         Assertions.assertEquals(false, interpret(money + "M(1, \"a\") == M(1, \"b\")"));
         Assertions.assertEquals(true, interpret(money + "M(1, \"a\") == M(1, \"a\")"));
         Assertions.assertEquals("M(cents: 1)", interpret(money + "\"\" + M(1, \"a\")"));
@@ -304,7 +303,7 @@ public class BabbleObjectModelTestCase extends BabbleTestBase {
         context.setWriter(out);
         BabbleScriptEngineFactory.INSTANCE
                 .getScriptEngine()
-                .eval("def C = class () () static ( print(\"s\") ); C(); C()", context);
+                .eval("def C = class () static ( print(\"s\") ); C(); C()", context);
         Assertions.assertEquals("s", out.toString());
     }
 
@@ -333,7 +332,7 @@ public class BabbleObjectModelTestCase extends BabbleTestBase {
         Assertions.assertEquals(null, interpret("classof(null)"));
         Assertions.assertEquals(
                 false,
-                interpret("def mk = fn () -> ( class () () ); def A = mk(); classof(A()) == mk()"));
+                interpret("def mk = fn () -> ( class () ); def A = mk(); classof(A()) == mk()"));
         assertFails("classof(fn () -> ( 1 ))", "classof: a function has no class");
         assertFails(POINT + "classof(Point)", "classof: a class has no class", 5);
     }
@@ -344,7 +343,7 @@ public class BabbleObjectModelTestCase extends BabbleTestBase {
                 "def S = interface ( def area: fn (): int )\n"
                         + "def T = interface extends S ()\n"
                         + "def Sq = class () implements T ( def area = fn () -> ( 1 ) )\n"
-                        + "def C = class () ()\n";
+                        + "def C = class ()\n";
         Assertions.assertEquals(true, interpret(shapes + "Sq() is Sq and Sq() is T and Sq() is S"));
         Assertions.assertEquals(
                 false, interpret(shapes + "C() is S or Sq() is C or null is C or 1 is S"));
@@ -354,10 +353,10 @@ public class BabbleObjectModelTestCase extends BabbleTestBase {
                         "def l: java.util.List of int = java.util.ArrayList(); \"s\" is java.lang.String and 1 is java.lang.Number and l is java.util.List"));
         assertStaticFails("1 is 2", "Syntax error: unexpected '2'", 1, 6);
         assertStaticFails(
-                "def mk = fn () -> ( class () () ); def A = mk(); A() is mk",
+                "def mk = fn () -> ( class () ); def A = mk(); A() is mk",
                 "Unknown type: mk",
                 1,
-                57);
+                54);
     }
 
     @Test
@@ -369,14 +368,13 @@ public class BabbleObjectModelTestCase extends BabbleTestBase {
                 true,
                 interpret(
                         "same(1000, 1000) and same(1, 1.0) and same(\"a\", \"a\") and same(null, null)"));
-        Assertions.assertEquals(true, interpret("def P = record (x: int) (); same(P(1), P(1))"));
+        Assertions.assertEquals(true, interpret("def P = record (x: int); same(P(1), P(1))"));
         Assertions.assertEquals(
-                false,
-                interpret("def B = record (xs: list of int) (); same(B(list(1)), B(list(1)))"));
+                false, interpret("def B = record (xs: list of int); same(B(list(1)), B(list(1)))"));
         Assertions.assertEquals(
                 true,
                 interpret(
-                        "def B = record (xs: list of int) (); def l = freeze(list(1)); same(B(l), B(l))"));
+                        "def B = record (xs: list of int); def l = freeze(list(1)); same(B(l), B(l))"));
     }
 
     // ---------------------------------------------------------------- toString
@@ -390,10 +388,10 @@ public class BabbleObjectModelTestCase extends BabbleTestBase {
         Assertions.assertEquals(
                 true,
                 interpret(
-                        "def C = class () (); def s = \"\" + C(); java.lang.String(s).startsWith(\"C@\")"));
+                        "def C = class (); def s = \"\" + C(); java.lang.String(s).startsWith(\"C@\")"));
         Assertions.assertEquals(
                 "Point(x: 1, y: 2.5)",
-                interpret("def Point = record (x: int, y: double) (); \"\" + Point(1, 2.5)"));
+                interpret("def Point = record (x: int, y: double); \"\" + Point(1, 2.5)"));
         Assertions.assertEquals(
                 "P!",
                 interpret(
@@ -420,7 +418,7 @@ public class BabbleObjectModelTestCase extends BabbleTestBase {
         Assertions.assertEquals(false, interpret(point + "Point(1, 2) == Point(2, 1)"));
         // Equality needs the same class value.
         Assertions.assertEquals(
-                false, interpret("def mk = fn () -> ( record (x: int) () ); mk()(1) == mk()(1)"));
+                false, interpret("def mk = fn () -> ( record (x: int) ); mk()(1) == mk()(1)"));
         Assertions.assertEquals(
                 true,
                 interpret(
@@ -437,12 +435,12 @@ public class BabbleObjectModelTestCase extends BabbleTestBase {
                         point
                                 + "def m: mut java.util.Map of (Point, string) = java.util.HashMap(); m.put(Point(1, 2), \"a\"); m.put(Point(1, 2), \"b\"); m.size()"));
         // Regular classes compare by identity.
-        Assertions.assertEquals(false, interpret("def C = class (def x: int) (); C(1) == C(1)"));
+        Assertions.assertEquals(false, interpret("def C = class (def x: int); C(1) == C(1)"));
     }
 
     @Test
     public void testValueMembersAreReadOnly() {
-        String point = "def Point = record (x: int, y: int) ()\n";
+        String point = "def Point = record (x: int, y: int)\n";
         assertFails(point + "def p = Point(1, 2); p.x = 5", "Value members are read-only: x", 2);
         assertStaticFails(
                 point + "def f = fn io (p: Point) -> ( p.x = 5 ); f(Point(1, 2))",
@@ -539,7 +537,7 @@ public class BabbleObjectModelTestCase extends BabbleTestBase {
         String two =
                 "def A = interface ( def d = fn () -> ( \"a\" ) )\ndef B = interface ( def d = fn () -> ( \"b\" ) )\n";
         assertFails(
-                two + "def C = class () implements A, B ()", "Conflicting defaults for d: A, B", 3);
+                two + "def C = class () implements A, B", "Conflicting defaults for d: A, B", 3);
         Assertions.assertEquals(
                 "a/b",
                 interpret(
@@ -551,22 +549,22 @@ public class BabbleObjectModelTestCase extends BabbleTestBase {
                 interpret(
                         "def Base = interface ( def d = fn () -> ( \"base\" ) )\n"
                                 + "def A = interface extends Base ()\ndef B = interface extends Base ()\n"
-                                + "def C = class () implements A, B (); C().d()"));
+                                + "def C = class () implements A, B; C().d()"));
     }
 
     @Test
     public void testImplementsMustBeStatic() {
         assertFails(
-                "def mk = fn () -> ( interface () ); def C = class () implements mk ()",
+                "def mk = fn () -> ( interface () ); def C = class () implements mk",
                 "implements needs a statically known interface");
         assertFails(
-                "var I = interface (); I = 1; def C = class () implements I ()",
+                "var I = interface (); I = 1; def C = class () implements I",
                 "implements needs a statically known interface");
         assertFails(
-                "def D = class () (); def C = class () implements D ()",
+                "def D = class (); def C = class () implements D",
                 "implements needs a statically known interface");
         assertFails(
-                "def C = class () implements Nothing ()",
+                "def C = class () implements Nothing",
                 "implements needs a statically known interface");
         assertFails("def I = interface extends I ()", "Interface extends itself: I");
     }
@@ -591,7 +589,7 @@ public class BabbleObjectModelTestCase extends BabbleTestBase {
                 interpret(
                         "def Base = interface ( def d = fn () -> ( \"base\" ) )\n"
                                 + "def Mid = interface extends Base ( def d = fn () -> ( super.d() + \"+\" ) )\n"
-                                + "def C = class () implements Mid (); C().d()"));
+                                + "def C = class () implements Mid; C().d()"));
         Assertions.assertEquals(
                 "base!",
                 interpret(

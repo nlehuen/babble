@@ -3,7 +3,7 @@
 References: BIP008 (nullable types and safe navigation)
 
 ```babble
-;; babble preamble
+# babble preamble
 def Node = class (def value: int, def next: Node? = null) (
     def add = fn (k: int): Node -> ( Node(this.value + k, this.next) )
     def read = fn (): int -> ( this.value )
@@ -13,7 +13,7 @@ def Node = class (def value: int, def next: Node? = null) (
 ## Case 1
 
 ```babble
-;; skip verifier-lean: outside the fragment: safe navigation
+# skip verifier-lean: outside the fragment: safe navigation
 def head: Node? = Node(10, Node(20))
 def empty: Node? = null
 assert(head?.value == 10)
@@ -25,7 +25,7 @@ assert(empty?.value == null)
 ## Case 2
 
 ```babble
-;; skip interpreter-lean: stuck: Not a function: null
+# skip interpreter-lean: stuck: Not a function: null
 def head: Node? = Node(10, Node(20))
 def empty: Node? = null
 assert(head?.add(5)?.read() == 15)
@@ -36,7 +36,7 @@ assert(empty?.next?.read() == null)
 ## Short-circuit: null receiver must not evaluate method arguments
 
 ```babble
-;; skip interpreter-lean: stuck: Not a function: null
+# skip interpreter-lean: stuck: Not a function: null
 var hits = 0
 def side = fn io (): int -> ( hits += 1; 99 )
 def C = class (def x: int) (
@@ -53,8 +53,8 @@ assert(hits == 1)
 ## Case 4
 
 ```babble
-;; skip verifier-lean: outside the fragment: safe navigation
-def C = class (def v: int?) ()
+# skip verifier-lean: outside the fragment: safe navigation
+def C = class (def v: int?)
 def c: C? = C(null)
 assert(c?.v == null)
 ```
@@ -62,7 +62,7 @@ assert(c?.v == null)
 ## Error: Not nullable: n
 
 ```babble
-;; skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble, interpreter-lean: expects a front-end error
 def n = 5
 print(n?.foo)
 ```
@@ -74,7 +74,7 @@ Not nullable: n
 ## Multiline safe navigation chain and int to double? widening
 
 ```babble
-;; skip interpreter-lean: unsupported: 'is'
+# skip interpreter-lean: unsupported: 'is'
 def a1: Node? = Node(10, Node(20))
 def a0: Node? = null
 def chained: int? = a1
@@ -91,9 +91,9 @@ assert(d0 == null)
 ## Safe navigation on a nullable union of Babble classes
 
 ```babble
-;; skip verifier-lean: outside the fragment: safe navigation
-def VecA = record (x: int, tag: string = "A") ()
-def VecB = record (x: int, tag: string = "B") ()
+# skip verifier-lean: outside the fragment: safe navigation
+def VecA = record (x: int, tag: string = "A")
+def VecB = record (x: int, tag: string = "B")
 def maybeVec: VecA | VecB | null = VecB(7)
 def nullVec: VecA | VecB | null = null
 assert(maybeVec?.tag == "B")
@@ -103,7 +103,7 @@ assert(nullVec?.tag == null)
 ## Safe navigation producing a nullable generic method reference
 
 ```babble
-;; skip verifier-lean: outside the fragment: safe navigation
+# skip verifier-lean: outside the fragment: safe navigation
 def Box = class () (
     def id of T = fn (x: T): T -> ( x )
 )

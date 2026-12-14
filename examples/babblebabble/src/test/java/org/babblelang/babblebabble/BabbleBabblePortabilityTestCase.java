@@ -43,7 +43,7 @@ public class BabbleBabblePortabilityTestCase {
                 for (String line : src.split("\n", -1)) {
                     lineNo++;
                     String trimmed = line.stripLeading();
-                    if (trimmed.startsWith(";;")) {
+                    if (trimmed.startsWith("#")) {
                         continue;
                     }
                     String codeOnly = line.replaceAll("\"([^\"\\\\]|\\\\.)*\"", "\"\"");

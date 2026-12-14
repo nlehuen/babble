@@ -5,7 +5,7 @@
 The exhibits of [BIP045](../../../../../docs/design/05-reference/bip045_the-optimization-zoo.md) §7 (`BIP045-I1`), which describes them and links here: each case is an exhibit's Before program, and its `babble equivalent` block (`BIP029-D12`) is the After program, which must compile to the same canonical HIR at `-O2`. Representation exhibits pin their transformation with `hir` or `wat` goldens instead, and run their After program in a case of its own. `OptimizationZooTestCase` checks that the document links every exhibit to its case, and checks what only Java can observe (AOT cross-module inlining, JVM bytecode).
 
 ```babble
-;; babble module=vec2.ba
+# babble module=vec2.ba
 export def Vec2 = record (x: double, y: double) (
     def dot = fn (o: Vec2): double -> (this.x * o.x + this.y * o.y)
 )
@@ -28,7 +28,7 @@ def norm2 = fn (v: Vec2): double -> (
 ```
 
 ```babble
-;; babble equivalent fn=norm2
+# babble equivalent fn=norm2
 def Vec2 = record (x: double, y: double) (
     def dot = fn (o: Vec2): double -> (this.x * o.x + this.y * o.y)
 )
@@ -45,11 +45,11 @@ def norm2 = fn (v: Vec2): double -> (
 Exhibit [Z5.2](../../../../../docs/design/05-reference/bip045_the-optimization-zoo.md#Z5.2) of BIP045.
 
 ```babble
-;; skip interpreter-lean: virtual modules
-;; in vec2.ba:
-;; export def Vec2 = record (x: double, y: double) (
-;;     def dot = fn (o: Vec2): double -> ( this.x * o.x + this.y * o.y )
-;; )
+# skip interpreter-lean: virtual modules
+# in vec2.ba:
+# export def Vec2 = record (x: double, y: double) (
+#     def dot = fn (o: Vec2): double -> ( this.x * o.x + this.y * o.y )
+# )
 
 def vec2 = import("vec2.ba")
 def len2 = fn (v: vec2.Vec2): double -> (
@@ -64,7 +64,7 @@ def len2 = fn (v: vec2.Vec2): double -> (
 The After program of exhibit [Z5.2](../../../../../docs/design/05-reference/bip045_the-optimization-zoo.md#Z5.2), which shows the work left at run time rather than an equivalent program, runs in every mode.
 
 ```babble
-;; skip interpreter-lean: virtual modules
+# skip interpreter-lean: virtual modules
 def vec2 = import("vec2.ba")
 def len2 = fn (v: vec2.Vec2): double -> (
     v.x * v.x + v.y * v.y
@@ -88,7 +88,7 @@ def quad = fn (n: int): int -> (
 ```
 
 ```babble
-;; babble equivalent fn=quad
+# babble equivalent fn=quad
 def quad = fn (n: int): int -> (
     def v = n * 2
     v * 2

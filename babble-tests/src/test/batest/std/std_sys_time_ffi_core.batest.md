@@ -3,14 +3,14 @@
 Covers `HeapMemoryBuffer`, `SystemAllocator`, `BumpArena`, `Rng`, `Lcg32`, `ByteSlice`, `Arena`, `withArena`, `Duration`, `Instant`, and `FakeClock`.
 
 ```babble
-;; babble preamble
+# babble preamble
 def sys = import("std/sys")
 def ffi = import("std/ffi")
 def time = import("std/time")
 def text = import("std/text")
 def throws = fn io (g: fn io (): any?): bool -> (
     var ok = false
-    try (g()) catch _ then (ok = true)
+    try (g()) catch _ (ok = true)
     ok
 )
 ```
@@ -56,11 +56,11 @@ assert(sys.SysErrorKind.OTHER.toString() == "OTHER")
 def K = sys.SysErrorKind
 def f = fn (k: sys.SysErrorKind): int -> (
     match k
-    case K.PERMISSION_DENIED | K.NOT_FOUND | K.EXEC_FAILED then (1)
-    case K.INVALID_ARGUMENT | K.UNSUPPORTED | K.OTHER then (2)
+    case K.PERMISSION_DENIED or K.NOT_FOUND or K.EXEC_FAILED then (1)
+    case K.INVALID_ARGUMENT or K.UNSUPPORTED or K.OTHER then (2)
 )
 assert(K.values().size() == 6 and K.valueOf("NOPE") == null)
-for k in K.values() then (assert(K.valueOf(k.name) == k))
+for k in K.values() do (assert(K.valueOf(k.name) == k))
 assert(f(K.NOT_FOUND) == 1 and f(K.OTHER) == 2)
 ```
 
@@ -84,7 +84,7 @@ assert(rng.nextRange(1.0, 2.0) >= 1.0 and (rng.nextBool() or true))
 assert(throws(fn io (): any? -> (rng.nextIntBound(0))) and throws(fn io (): any? -> (rng.nextBytes(-1))))
 def lcg = sys.Lcg32.forRow(7, 3)
 var i = 0; var s = 0.0
-while i < 12 then (s += lcg.nextRange(0.0, 1.0); i += 1)
+while i < 12 do (s += lcg.nextRange(0.0, 1.0); i += 1)
 assert(s > 0.0)
 ```
 
@@ -125,7 +125,7 @@ assert(ffi.FfiErrorKind.OTHER.toString() == "OTHER")
 ```babble
 def K = ffi.FfiErrorKind
 assert(K.values().size() == 7 and K.valueOf("NOPE") == null)
-for k in K.values() then (assert(K.valueOf(k.name) == k))
+for k in K.values() do (assert(K.valueOf(k.name) == k))
 ```
 
 ## `FfiErrorKind` exhaustive `match`
@@ -134,8 +134,8 @@ for k in K.values() then (assert(K.valueOf(k.name) == k))
 def K = ffi.FfiErrorKind
 def f = fn (k: ffi.FfiErrorKind): int -> (
     match k
-    case K.LIBRARY_NOT_FOUND | K.SYMBOL_NOT_FOUND | K.INVALID_SIGNATURE then (1)
-    case K.OUT_OF_BOUNDS | K.ARENA_CLOSED | K.UNSUPPORTED | K.OTHER then (2)
+    case K.LIBRARY_NOT_FOUND or K.SYMBOL_NOT_FOUND or K.INVALID_SIGNATURE then (1)
+    case K.OUT_OF_BOUNDS or K.ARENA_CLOSED or K.UNSUPPORTED or K.OTHER then (2)
 )
 assert(f(K.LIBRARY_NOT_FOUND) == 1 and f(K.ARENA_CLOSED) == 2 and f(K.OTHER) == 2)
 ```

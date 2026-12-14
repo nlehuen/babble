@@ -3,7 +3,7 @@
 References: `BIP014-I2`, `BIP027-I4`, `org.babblelang.opt.hir.InlinePass`.
 
 ```babble
-;; babble preamble
+# babble preamble
 def Pair = record (x: int, y: int) (
     def add = fn (a: int, b: int): int -> (this.x + a + b)
     def mix = fn (o: Pair): int -> (this.x + o.y)
@@ -42,9 +42,9 @@ fn make (k:int) -> int {nothrow unique}
 ## InlinePass.checkParamsAndBody: Java SAM parameter disqualifies inlining
 
 ```babble
-;; skip babblebabble: uses Java classes
-;; skip interpreter-lean: unsupported: member applyAsInt of function
-;; skip wasm, native: not portable: java.util.function.IntUnaryOperator.applyAsInt
+# skip babblebabble: uses Java classes
+# skip interpreter-lean: unsupported: member applyAsInt of function
+# skip wasm, native: not portable: java.util.function.IntUnaryOperator.applyAsInt
 def applyOp = fn io (x: int, op: mut shared java.util.function.IntUnaryOperator): int -> (op.applyAsInt(x))
 def run = fn io (n: int): int -> (applyOp(n, fn (v: int): int -> (v * 2)))
 assert(run(6) == 12)
@@ -65,13 +65,13 @@ fn run (n:int) -> int {io}
 ## InlinePass.scanCalleeBody: self-recursive method call and for-body cell capture
 
 ```babble
-;; skip interpreter-lean: unsupported: 'list'
+# skip interpreter-lean: unsupported: 'list'
 def Counter = record (n: int) (
     def sum = fn (k: int): int -> (if k <= 0 then (this.n) else (k + this.sum(k - 1)))
 )
 def forBodyCell = fn (xs: list of int): int -> (
     def fs = (list of (fn (): int))()
-    for e in xs then (def d = e * 2; fs.add(fn (): int -> (d)))
+    for e in xs do (def d = e * 2; fs.add(fn (): int -> (d)))
     fs.get(0)()
 )
 assert(Counter(1).sum(3) == 7 and forBodyCell(list(5, 6)) == 10 and inc(1) == 2)
@@ -194,7 +194,7 @@ fn f (x:int) -> int {nothrow unique}
 ## InlinePass.inlineExpr: identity-order named args on record method skip inlining
 
 ```babble
-;; skip verifier-lean: outside the fragment: named arguments
+# skip verifier-lean: outside the fragment: named arguments
 def run = fn (x: int, y: int): int -> (
     def p = Pair(10, 0)
     p.add(a: x, b: y)
@@ -219,7 +219,7 @@ fn run (x:int, y:int) -> int {nothrow unique}
 ## InlinePass.canInlineReturnKind and performInline: generic return kind mismatch and boxed any result
 
 ```babble
-;; skip interpreter-lean: unsupported: 'as'
+# skip interpreter-lean: unsupported: 'as'
 def run = fn (p: int): int -> (
     def g = idG of int(p)
     def boxed: any = inc(p)
@@ -321,9 +321,9 @@ fn run (n:int, fl:bool) -> int {pure unique}
 ## InlinePass.alphaRename: VarRead widening substitution, uninitialized Def, and for-body local def
 
 ```babble
-;; skip interpreter-lean: unsupported: non-null assertion '!'
+# skip interpreter-lean: unsupported: non-null assertion '!'
 def choose = fn (fl: bool, a: int, b: int): int -> (var y: int? = null; if fl then (y = a) else (y = b); y!)
-def sum2 = fn (xs: list of int): int -> (var s = 0; for e in xs then (def d = e * 2; s += d); s)
+def sum2 = fn (xs: list of int): int -> (var s = 0; for e in xs do (def d = e * 2; s += d); s)
 def run = fn (p: int, fl: bool): double -> (
     widen(p) + double(choose(fl, p, 9) + sum2(list(1, 2)))
 )
@@ -385,9 +385,9 @@ fn run (p:int, fl:bool) -> double {pure unique}
 ## InlinePass.alphaRename: Move with unique parameter substitution
 
 ```babble
-;; skip interpreter-lean: unsupported: 'list'
+# skip interpreter-lean: unsupported: 'list'
 def mvUniq = fn (xs: mut unique list of int): list of int -> (move(xs))
-def mvOpt = fn (xs: mut unique (list of int)?): (list of int)? -> (move(xs))
+def mvOpt = fn (xs: mut unique list? of int): list? of int -> (move(xs))
 def run = fn (n: int): int -> (
     def xs = mvUniq(list(n, n + 1))
     def nl = mvOpt(null)
@@ -429,7 +429,7 @@ fn run (n:int) -> int {pure unique}
 ## InlinePass.alphaRename: borrow-lambda devirtualization guards for named arguments
 
 ```babble
-;; skip verifier-lean: outside the fragment: named arguments
+# skip verifier-lean: outside the fragment: named arguments
 def apReord = fn (x: int, f: fn (a: int, b: int): int): int -> (f(b: 2, a: x))
 def apIdNam = fn (x: int, f: fn (a: int, b: int): int): int -> (f(a: x, b: 3))
 def run = fn (x: int): int -> (
@@ -460,7 +460,7 @@ fn run (x:int) -> int {nothrow unique}
 ## InlinePass.alphaRename: borrow-lambda devirtualization guards for arity mismatch and non-literal callee
 
 ```babble
-;; skip verifier-lean: outside the fragment: default arguments
+# skip verifier-lean: outside the fragment: default arguments
 def apOpt = fn (x: int, f: fn (int): int): int -> (f(x))
 def run = fn (x: int, dyn: fn (int): int): int -> (
     apOpt(x, fn (a: int, b: int = 1): int -> (a + b)) + apOpt(x, dyn)
@@ -489,7 +489,7 @@ fn run (x:int, dyn:obj) -> int {pure unique}
 ## InlinePass.isMethodDefinitelyDefinedForInline and scanThisLeak: statements, default method, and sibling leak
 
 ```babble
-;; skip interpreter-lean: unsupported: 'list'
+# skip interpreter-lean: unsupported: 'list'
 def Tag = interface (def tag = fn (): int -> (7))
 def Good = class (p: Pair) implements Tag (
     def y = p.x + 1; init ( assert(p.x > 0) ); def get = fn (): int -> (this.y)
@@ -581,7 +581,7 @@ fn run (n:int, fl:bool) -> int {pure unique}
 ## Zero-cost HIR wrappers (`Block`, `Narrow`, `Move`, `Freeze`, `TypeApply`) do not consume inline budget
 
 ```babble
-;; skip interpreter-lean: unsupported: 'list'
+# skip interpreter-lean: unsupported: 'list'
 def boxWrap = fn (x: int?, a: mut unique list of int, b: mut unique list of int): int -> (
     def f = freeze(move(b)); def m = move(a)
     def v = if x != null then (((((x + 1))))) else (0)
@@ -608,7 +608,7 @@ fn run (x:obj) -> int {pure unique}
     (def b (core-new list 2:int 3:int))
     (def f (freeze (move var(b))))
     (def m (move var(a)))
-    (def v (if (<>:bool var(x#2) null) (+:int (narrow.nonnull var(x#2)) 1:int) 0:int))
+    (def v (if (!=:bool var(x#2) null) (+:int (narrow.nonnull var(x#2)) 1:int) 0:int))
     (def t (call (type-apply name(idG)) var(v)))
     (def s (+:int (+:int (+:int var(v) (+:int var(t) var(v))) 6:int) (+:int (jcall List.size var(m)) (jcall List.size var(f)))))
     var(s))
@@ -623,7 +623,7 @@ fn run (x:obj) -> int {pure unique}
     (def b (core-new list 2:int 3:int))
     (def f (freeze (move var(b))))
     (def m (move var(a)))
-    (def v (if (<>:bool var(x#2) null) (+:int (narrow.nonnull var(x#2)) 1:int) 0:int))
+    (def v (if (!=:bool var(x#2) null) (+:int (narrow.nonnull var(x#2)) 1:int) 0:int))
     (def t (call (type-apply name(idG)) var(v)))
     (def s (+:int (+:int (+:int var(v) (+:int var(v) var(t))) 6:int) (+:int (jcall List.size var(m)) (jcall List.size var(f)))))
     var(s))
@@ -632,7 +632,7 @@ fn run (x:obj) -> int {pure unique}
 ## Top-level zero-cost HIR wrappers (`Block`, `Narrow`, `Freeze`, `TypeApply`)
 
 ```babble
-;; skip interpreter-lean: unsupported: 'array'
+# skip interpreter-lean: unsupported: 'array'
 def topX: int? = 4
 def topF = freeze(array.of(2, 3))
 def topN = if topX != null then (((topX + 1))) else (0)
@@ -649,7 +649,7 @@ top-level:
   (def idG (fn-ref idG))
   (def topX 4:int)
   (def topF (freeze (array-new OF 2:int 3:int)))
-  (def topN (if (<>:bool name(topX) null) (block (+:int name(topX) 1:int)) (block 0:int)))
+  (def topN (if (!=:bool name(topX) null) (block (+:int name(topX) 1:int)) (block 0:int)))
   (def topE (block))
   (call name(assert) (and (==:bool (call (type-apply name(idG)) (+:int name(topN) (array-op SIZE name(topF)))) 7:int) (==:bool name(topE) null)))
 ```
@@ -663,7 +663,7 @@ top-level:
   (def idG (fn-ref idG))
   (def topX 4:int)
   (def topF (freeze (array-new OF 2:int 3:int)))
-  (def topN (if (<>:bool name(topX) null) 5:int 0:int))
+  (def topN (if (!=:bool name(topX) null) 5:int 0:int))
   (def topE (block))
   (call name(assert) (and (==:bool (call (type-apply name(idG)) (+:int name(topN) (array-op SIZE name(topF)))) 7:int) (==:bool name(topE) null)))
 ```
@@ -677,7 +677,7 @@ top-level:
   (def idG (fn-ref idG))
   (def topX 4:int)
   (def topF (freeze (array-new OF 2:int 3:int)))
-  (def topN (if (<>:bool name(topX) null) 5:int 0:int))
+  (def topN (if (!=:bool name(topX) null) 5:int 0:int))
   (def topE (block))
   (call name(assert) (and (==:bool (call (type-apply name(idG)) (+:int name(topN) (array-op SIZE name(topF)))) 7:int) (==:bool name(topE) null)))
 ```

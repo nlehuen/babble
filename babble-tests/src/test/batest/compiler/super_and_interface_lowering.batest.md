@@ -3,7 +3,7 @@
 References: BIP001, BIP002, BIP021; targets CodeGenerator, InterfaceGen, HirBuilder, HirEmitter
 
 ```babble
-;; babble preamble
+# babble preamble
 def Vec = class (def n: int) (
     def neg = fn (): Vec -> ( Vec(-this.n) )
     def plus = fn (o: any): Vec -> ( Vec(this.n + (o as int)) )
@@ -20,7 +20,7 @@ interpreter-lean: unsupported: 'as'
 ## 2-level interface inheritance super(G2) and ancestor is/as checks
 
 ```babble
-;; skip babblebabble: expects front-end warnings
+# skip babblebabble: expects front-end warnings
 def G0 = interface ( def deep = fn (): string -> ( "g0" ) )
 def G1 = interface extends G0 ()
 def G2 = interface extends G1 ()
@@ -54,12 +54,12 @@ class GG
 ## Sub-interface extending Java IntPredicate with default method and is check
 
 ```babble
-;; skip babblebabble: expects front-end warnings
-;; skip wasm, native: not portable: java.util.function.IntPredicate
+# skip babblebabble: expects front-end warnings
+# skip wasm, native: not portable: java.util.function.IntPredicate
 def SubP = interface extends java.util.function.IntPredicate (
     def test = fn (x: int): bool -> ( x > 0 )
 )
-def sp = (class () implements SubP ())()
+def sp = (class () implements SubP)()
 assert(sp is java.util.function.IntPredicate and sp.test(3))
 ```
 
@@ -90,7 +90,7 @@ def CalcIface = interface (
     def base = fn (): int -> ( 10 )
     def plusBase = fn (k: int): double -> ( def mul = 2; this.base() * mul + k )
 )
-def ci: CalcIface = (class () implements CalcIface ())()
+def ci: CalcIface = (class () implements CalcIface)()
 assert(ci.plusBase(5) == 25.0)
 ```
 
@@ -119,7 +119,7 @@ fn plusBase (k:int) -> double {pure}
 def IBase = interface ( def calc = fn (x: int): any -> ( x * 0 ) )
 def IMid = interface extends IBase ( def calc = fn (x: any): int -> ( 5 ) )
 def ILeaf = interface extends IMid ()
-def C1 = class () implements ILeaf ()
+def C1 = class () implements ILeaf
 def c1: IBase = C1()
 assert(c1.calc(4) == 5)
 assert(C1().calc(4) == 5)
@@ -206,8 +206,8 @@ class C (v:int)
 ## Safe-navigation call on nullable Java receiver
 
 ```babble
-;; skip babblebabble: uses Java classes
-;; skip wasm, native: not portable: java.lang.StringBuilder
+# skip babblebabble: uses Java classes
+# skip wasm, native: not portable: java.lang.StringBuilder
 def s1: java.lang.StringBuilder? = java.lang.StringBuilder("abc")
 def s2: java.lang.StringBuilder? = null
 assert(s1?.length() == 3 and s2?.length() == null)
@@ -234,8 +234,8 @@ top-level:
 ## emitReturnToJava double->void POP2 on Runnable and Object->double on DoubleSupplier
 
 ```babble
-;; skip babblebabble: uses Java classes
-;; skip wasm, native: not portable: java.lang.Runnable
+# skip babblebabble: uses Java classes
+# skip wasm, native: not portable: java.lang.Runnable
 def dyn = fn (v: any): any -> ( v )
 def DS = class () implements java.util.function.DoubleSupplier (
     def getAsDouble = fn (): any -> ( dyn(3.5) )
@@ -283,8 +283,8 @@ fn DS.getAsDouble () -> obj {nothrow unique}
 ## Java primitive bridge args: DoublePredicate and IntPredicate
 
 ```babble
-;; skip babblebabble: uses Java classes
-;; skip wasm, native: not portable: java.util.function.DoublePredicate.test
+# skip babblebabble: uses Java classes
+# skip wasm, native: not portable: java.util.function.DoublePredicate.test
 def DP = class () implements java.util.function.DoublePredicate ( def test = fn (d: double): bool -> ( d > 0.0 ) )
 def IP = class () implements java.util.function.IntPredicate ( def test = fn (i: int): bool -> ( i > 0 ) )
 def dp: mut shared java.util.function.DoublePredicate = DP()
@@ -311,8 +311,8 @@ class DP
 ## Java primitive bridge args: IntToDoubleFunction
 
 ```babble
-;; skip babblebabble: uses Java classes
-;; skip wasm, native: not portable: java.util.function.IntToDoubleFunction.applyAsDouble
+# skip babblebabble: uses Java classes
+# skip wasm, native: not portable: java.util.function.IntToDoubleFunction.applyAsDouble
 def I2D = class () implements java.util.function.IntToDoubleFunction (
     def applyAsDouble = fn (i: int): double -> ( i + 0.5 )
 )
@@ -408,12 +408,12 @@ class C
 ## Diamond Java interfaces (Closeable + AutoCloseable) and non-top-level block class expressions
 
 ```babble
-;; skip babblebabble: uses Java classes
-;; skip wasm, native: not portable: java.io.Closeable
+# skip babblebabble: uses Java classes
+# skip wasm, native: not portable: java.io.Closeable
 def Res = class () implements java.io.Closeable, java.lang.AutoCloseable ( def close = fn () -> () )
 def r = Res(); r.close()
 def C1 = ( def tag = 1; class (def v: int) ( def get = fn (): int -> ( this.v + tag ) ) )
-def r2 = ( def C2 = class (def v: int) (); C2(9).v )
+def r2 = ( def C2 = class (def v: int); C2(9).v )
 assert(C1(4).get() == 5 and r2 == 9)
 ```
 

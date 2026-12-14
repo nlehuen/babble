@@ -1,6 +1,6 @@
-;; JVM render bridge used by examples/raytracer/server/RenderServer.java.
-;; Dispatches Scene, Hittable, and HittableList targets, applies HTTP camera/render
-;; overrides, and returns java.awt.image.BufferedImage directly to Java.
+# JVM render bridge used by examples/raytracer/server/RenderServer.java.
+# Dispatches Scene, Hittable, and HittableList targets, applies HTTP camera/render
+# overrides, and returns java.awt.image.BufferedImage directly to Java.
 
 def math = import("std/math")
 def core = import("../../core/core.ba")
@@ -18,7 +18,7 @@ export def isRenderable = fn (target: any?): bool -> (
     target is Scene or target is Hittable or target is HittableList
 )
 
-;; Converts a HittableList into a BVHNode once so multi-angle turntable renders share one BVH.
+# Converts a HittableList into a BVHNode once so multi-angle turntable renders share one BVH.
 export def prepareTarget = fn (target: shared any?): shared any -> (
     if target is Scene then (
         target
@@ -31,7 +31,7 @@ export def prepareTarget = fn (target: shared any?): shared any -> (
     )
 )
 
-;; Renders a prepared Scene or Hittable with optional camera/render parameter overrides.
+# Renders a prepared Scene or Hittable with optional camera/render parameter overrides.
 export def renderTarget = fn io (
     target: shared any?,
     width: int,
@@ -179,8 +179,8 @@ export def renderTarget = fn io (
     png.renderBufferedImage(effScene, effThreads, effSeed)
 )
 
-;; Small 16x16 warmup render exercising BVH, SDF sphere tracing, and Toon/Lambertian shading
-;; so HotSpot C2 JIT is warm before the first HTTP request arrives.
+# Small 16x16 warmup render exercising BVH, SDF sphere tracing, and Toon/Lambertian shading
+# so HotSpot C2 JIT is warm before the first HTTP request arrives.
 export def warmupBridge = fn io (threads: int = 4): java.awt.image.BufferedImage -> (
     def mat = core.Toon(Vec3(0.8, 0.4, 0.7), Vec3(0.4, 0.2, 0.35), Vec3(0.3, 0.6, 0.8), 0.05)
     def sdf = core.SdfSmoothUnion(

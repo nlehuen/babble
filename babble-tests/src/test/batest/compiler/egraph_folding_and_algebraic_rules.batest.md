@@ -3,7 +3,7 @@
 References: `BIP027-D1`, `BIP027-I6`, `org.babblelang.ir.egraph.{EGraph,ENode,AlgebraicRules}`, `org.babblelang.opt.HirPurity`.
 
 ```babble
-;; babble module=ext_rec.ba
+# babble module=ext_rec.ba
 export def ExtRec = record (v: int) (
     def getPure = fn nothrow (): int -> (return this.v)
     def getThrow = fn (): int -> (if this.v < 0 then (throw exception("neg")); return this.v)
@@ -12,7 +12,7 @@ export def ExtRec = record (v: int) (
 ```
 
 ```babble
-;; babble preamble
+# babble preamble
 var tick = 0
 def bump = fn io (): int -> (tick += 1; tick)
 def bigInt = fn nothrow (x: int): int -> (return x)
@@ -27,7 +27,7 @@ wasm, native: not portable: java.lang.System.lineSeparator
 ## EGraph.foldUnary: boolean NOT on bool/null and float negation
 
 ```babble
-;; skip interpreter-lean: unsupported: float literal
+# skip interpreter-lean: unsupported: float literal
 def fNotT = fn (b: bool): bool -> ( b and (not true) )
 def fNotF = fn (b: bool): bool -> ( b or (not false) )
 def fNotN = fn (b: bool): bool -> ( def o: int? = null; b or (not o) )
@@ -111,7 +111,7 @@ fn fAnd (b:bool) -> bool {nothrow idempotent unique}
 ## EGraph.foldBinary: float and double arithmetic folding
 
 ```babble
-;; skip interpreter-lean: unsupported: float literal
+# skip interpreter-lean: unsupported: float literal
 def fFlt = fn (x: float): float -> ( x + (1.5f + 2.5f) + (5.5f - 2.5f) + (2.0f * 3.0f) + (6.0f / 2.0f) )
 def fDbl = fn (x: double): double -> ( x + (5.5 - 2.5) + (2.0 * 3.0) + (6.0 / 2.0) )
 assert(fFlt(0.0f) == 16.0f and fDbl(0.0) == 12.0)
@@ -138,7 +138,7 @@ fn fFlt (x:float) -> float {nothrow monotone unique}
 ## EGraph.foldComparison: bool, char, and string constant comparisons
 
 ```babble
-;; skip interpreter-lean: unsupported: char literal
+# skip interpreter-lean: unsupported: char literal
 def fBool = fn (b: bool): bool -> ( b and (true == true) and not (true == false) and (true != false) and not (false != false) )
 def fChar = fn (b: bool): bool -> ( b and ('a' < 'b') and ('a' <= 'a') and ('b' > 'a') and ('b' >= 'b') and ('a' == 'a') and ('a' != 'b') )
 def fStr = fn (b: bool): bool -> ( b and not ("a" == "b") )
@@ -148,7 +148,7 @@ assert(fBool(true) and fChar(true) and fStr(true))
 ```hir
 ;; hir -O0 fn=fChar
 fn fChar (b:bool) -> bool {nothrow idempotent unique}
-  (and (and (and (and (and (and var(b) (<:bool 'a' 'b')) (<=:bool 'a' 'a')) (>:bool 'b' 'a')) (>=:bool 'b' 'b')) (==:bool 'a' 'a')) (<>:bool 'a' 'b'))
+  (and (and (and (and (and (and var(b) (<:bool 'a' 'b')) (<=:bool 'a' 'a')) (>:bool 'b' 'a')) (>=:bool 'b' 'b')) (==:bool 'a' 'a')) (!=:bool 'a' 'b'))
 ```
 
 ```hir
@@ -166,7 +166,7 @@ fn fChar (b:bool) -> bool {nothrow idempotent unique}
 ## EGraph.foldComparison: byte, short, int, long, float, and double comparisons
 
 ```babble
-;; skip interpreter-lean: unsupported: float literal
+# skip interpreter-lean: unsupported: float literal
 def fByteShort = fn (b: bool): bool -> ( def x: byte = 1; def y: short = 2; b and (x < y) and (y > x) )
 def fWide = fn (b: bool): bool -> ( b and (1 < 2L) and (2L > 1) and (1L <= 2L) and (1.5f < 2.5f) and (2.5 > 1.5) and (2.5 >= 1L) )
 assert(fByteShort(true) and fWide(true))
@@ -195,7 +195,7 @@ fn fByteShort (b:bool) -> bool {nothrow idempotent unique}
 ## ENode: repeated float literal equality, non-integral asIntegralLong, and non-bool asBool
 
 ```babble
-;; skip interpreter-lean: unsupported: float literal
+# skip interpreter-lean: unsupported: float literal
 def fFltDup = fn (x: float): float -> ( (x + 1.5f) + 1.5f )
 def fCharMin = fn (c: char): char -> ( if c < 'a' then ('a') else (c) )
 def fByteMin = fn (b: byte): byte -> ( if b < byte(0) then (byte(0)) else (b) )
@@ -319,7 +319,7 @@ fn nLt (a:int, b:int) -> bool {nothrow unique}
 ## AlgebraicRules.negateExactComparison: equality ops and byte/short/char vs double
 
 ```babble
-;; skip interpreter-lean: unsupported: type byte
+# skip interpreter-lean: unsupported: type byte
 def nEq = fn (a: int, b: int): bool -> ( not (a == b) )
 def nNeq = fn (a: int, b: int): bool -> ( not (a != b) )
 def nByte = fn (a: byte, b: byte): bool -> ( not (a < b) )
@@ -336,19 +336,19 @@ fn nEq (a:int, b:int) -> bool {nothrow commutative unique}
 ```hir
 ;; hir -O1 fn=nEq
 fn nEq (a:int, b:int) -> bool {nothrow commutative unique}
-  (<>:bool var(a) var(b))
+  (!=:bool var(a) var(b))
 ```
 
 ```hir
 ;; hir -O2 fn=nEq
 fn nEq (a:int, b:int) -> bool {nothrow commutative unique}
-  (<>:bool var(a) var(b))
+  (!=:bool var(a) var(b))
 ```
 
 ## AlgebraicRules.isExactOrderedClass: char vs double and mixed int-double comparisons
 
 ```babble
-;; skip interpreter-lean: unsupported: char literal
+# skip interpreter-lean: unsupported: char literal
 def nChar = fn (a: char, b: char): bool -> ( not (a > b) )
 def nDbl = fn (a: double, b: double): bool -> ( not (a < b) )
 def nMix = fn (a: int, b: int): bool -> ( not (a < 1.5) and not (b < 1.5) )
@@ -465,7 +465,7 @@ fn u1 (x:int) -> int {nothrow unique}
 ## AlgebraicRules.floatingCommutativityRules: negated double product and double float negation
 
 ```babble
-;; skip interpreter-lean: unsupported: float literal
+# skip interpreter-lean: unsupported: float literal
 def fMul = fn (a: double, b: double): double -> ( (-a) * (-b) )
 def fNeg = fn (x: float): float -> ( -(-x) )
 def dNeg = fn (x: double): double -> ( -(-x) )

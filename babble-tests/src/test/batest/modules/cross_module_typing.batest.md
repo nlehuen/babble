@@ -5,35 +5,35 @@ import cycles, and duplicate nominal class IDs across modules.
 References: BIP005, BIP008, TypeChecker, TypeChecks
 
 ```babble
-;; babble module=ec_mod.ba
+# babble module=ec_mod.ba
 export def exportedNum = 42
 export def exportedPair = java.util.AbstractMap.SimpleEntry("k", 7)
 ```
 
 ```babble
-;; babble module=mod_tc_infer.ba
+# babble module=mod_tc_infer.ba
 export def inc = fn (x: int) -> ( x + 1 )
-export def Box of T = class (def v: T) ()
+export def Box of T = class (def v: T)
 export def id of T = fn (x: T): T -> ( x )
 export def optDef = fn (x = 7) -> ( x )
 export def lang = import("java.lang")
 ```
 
 ```babble
-;; babble module=cyc_a.ba
+# babble module=cyc_a.ba
 def b = import("cyc_b.ba")
 export def x = b.y + 1
 ```
 
 ```babble
-;; babble module=cyc_b.ba
+# babble module=cyc_b.ba
 def a = import("cyc_a.ba")
 export def y = a.x + 1
 ```
 
 ```babble
-;; babble module=ce_mod_a.ba
-export def Dup = class (def k: int) ()
+# babble module=ce_mod_a.ba
+export def Dup = class (def k: int)
 export def ExportCls = class (def n: int) (
     private def priv = fn (a: int) -> ( a + this.n )
     def pub = fn (a: int): int -> ( this.priv(a) )
@@ -42,21 +42,21 @@ export def x = 10
 ```
 
 ```babble
-;; babble module=ce_mod_b.ba
-export def Dup = class (def k: int) ()
+# babble module=ce_mod_b.ba
+export def Dup = class (def k: int)
 export def y = 20
 ```
 
 ```babble
-;; babble module=fe_mod_b.ba
+# babble module=fe_mod_b.ba
 export def IB = interface (
     def id: fn (): int
 )
-export def DupB = class (def v: int) ()
+export def DupB = class (def v: int)
 ```
 
 ```babble
-;; babble module=fe_mod_a.ba
+# babble module=fe_mod_a.ba
 export def sub = import("fe_mod_b.ba")
 export def IA = interface (
     def get: fn (): int
@@ -64,19 +64,19 @@ export def IA = interface (
 ```
 
 ```babble
-;; babble module=tc_exp.ba
+# babble module=tc_exp.ba
 export def IExp = interface (
     def ping: fn (): int
     def defm = fn (): int -> ( 9 )
 )
-export def InnerC = class () ()
+export def InnerC = class ()
 export def INested = interface (
     def pong: fn (): int
 )
 ```
 
 ```babble
-;; babble preamble
+# babble preamble
 def dyn = fn (v: any?): any? -> ( v )
 ```
 
@@ -176,7 +176,7 @@ No such export: missingExport in ce_mod_a.ba
 ## Case 8
 
 ```babble
-;; skip wasm, native: not portable: java.lang.Runnable
+# skip wasm, native: not portable: java.lang.Runnable
 def m = import("ce_mod_a.ba")
 def ec = m.ExportCls(5)
 var out = 0
@@ -226,7 +226,7 @@ Type error: expected Dup, got Dup (expected ce_mod_b.ba#Dup, got ce_mod_a.ba#Dup
 ## Case 12
 
 ```babble
-;; skip wasm, native: not portable: Java package import: java.lang
+# skip wasm, native: not portable: Java package import: java.lang
 def m = import("mod_tc_infer.ba")
 def b: m.Box of int = m.Box(9)
 def f: fn (v: int): int = m.id
@@ -240,7 +240,7 @@ assert(f(8) == 8)
 ## Case 13
 
 ```babble
-;; skip wasm, native: not portable: Java package import: java.lang
+# skip wasm, native: not portable: Java package import: java.lang
 def lang = import("java.lang")
 def MyRun = class (var ran: bool) implements lang.Runnable (
     def run = fn mut () -> ( this.ran = true )
@@ -255,7 +255,7 @@ assert(r.ran and sb.toString() == "hi" and not it.hasNext())
 ## Case 14
 
 ```babble
-;; skip wasm, native: not portable: java.util.AbstractMap$SimpleEntry.getValue
+# skip wasm, native: not portable: java.util.AbstractMap$SimpleEntry.getValue
 def m = import("ec_mod.ba")
 assert(m.exportedNum == 42)
 assert(m.exportedPair.getValue() == 7)
@@ -264,7 +264,7 @@ assert(m.exportedPair.getValue() == 7)
 ## Case 15
 
 ```babble
-;; skip wasm, native: not portable: java.lang.Runnable
+# skip wasm, native: not portable: java.lang.Runnable
 def I = interface ( def f: fn (): int )
 def ma = import("/fe_mod_a.ba")
 def C2 = class (def n: int) implements I, ma.sub.IB, java.lang.Runnable (

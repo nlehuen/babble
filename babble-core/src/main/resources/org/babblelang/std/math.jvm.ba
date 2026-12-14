@@ -1,7 +1,7 @@
-;; Layer 1: JVM Overlay for std/math (BIP051-D1, BIP051-D16).
-;; Delegates transcendentals to java.lang.StrictMath for cross-platform fdlibm determinism.
+# Layer 1: JVM Overlay for std/math (BIP051-D1, BIP051-D16).
+# Delegates transcendentals to java.lang.StrictMath for cross-platform fdlibm determinism.
 
-;; Constants
+# Constants
 export def PI: double = 3.141592653589793
 export def TAU: double = 6.283185307179586
 export def HALF_PI: double = 1.5707963267948966
@@ -11,7 +11,7 @@ export def INFINITY: double = 1.0 / 0.0
 export def NEG_INFINITY: double = -1.0 / 0.0
 export def NAN: double = 0.0 / 0.0
 
-;; Elementary functions (StrictMath for bit-exact fdlibm determinism)
+# Elementary functions (StrictMath for bit-exact fdlibm determinism)
 export def sqrt = fn nothrow (x: double): double -> (java.lang.StrictMath.sqrt(x))
 export def cbrt = fn nothrow (x: double): double -> (java.lang.StrictMath.cbrt(x))
 export def sin = fn nothrow (x: double): double -> (java.lang.StrictMath.sin(x))
@@ -45,7 +45,7 @@ export def log10 = fn nothrow (x: double): double -> (java.lang.StrictMath.log10
 export def pow = fn nothrow (x: double, y: double): double -> (java.lang.StrictMath.pow(x, y))
 export def hypot = fn nothrow (x: double, y: double): double -> (java.lang.StrictMath.hypot(x, y))
 
-;; Rounding, ordering, and interpolation
+# Rounding, ordering, and interpolation
 export def abs = overload (
     fn nothrow idempotent (x: int): int -> (java.lang.Math.abs(x)),
     fn nothrow idempotent (x: long): long -> (java.lang.Math.abs(x)),
@@ -106,7 +106,7 @@ export def smoothstep = fn nothrow (edge0: double, edge1: double, x: double): do
 export def toRadians = fn nothrow (deg: double): double -> (deg * (PI / 180.0))
 export def toDegrees = fn nothrow (rad: double): double -> (rad * (180.0 / PI))
 
-;; Classification and bit intrinsics
+# Classification and bit intrinsics
 export def isNaN = overload (
     fn nothrow (x: float): bool -> (java.lang.Float.isNaN(x)),
     fn nothrow (x: double): bool -> (java.lang.Double.isNaN(x))

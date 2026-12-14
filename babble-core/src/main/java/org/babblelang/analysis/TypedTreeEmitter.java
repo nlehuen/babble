@@ -226,8 +226,7 @@ final class TypedTreeEmitter {
         }
         LoweringMetadata astLowering = pass.analysis.lowering();
         for (Map.Entry<ParserRuleContext, TypedExpr> e : exprByCtx.entrySet()) {
-            if (e.getKey() instanceof BabbleParser.BooleanOpContext bo
-                    && astLowering.isLogicRightNarrowed(bo)) {
+            if (astLowering.isLogicRightNarrowed(e.getKey())) {
                 TypedExpr ex = e.getValue();
                 int nid = ex instanceof TypedExpr.Widen w ? w.expr().nodeId() : ex.nodeId();
                 tree.lowering().markLogicRightNarrowed(nid);
@@ -440,11 +439,19 @@ final class TypedTreeEmitter {
             case BabbleParser.BitNotContext c -> buildUnary(c, TypedExpr.UnaryKind.BIT_NOT);
             case BabbleParser.BooleanNotContext c -> buildUnary(c, TypedExpr.UnaryKind.NOT);
             case BabbleParser.BinaryOpContext c -> buildBinaryOp(c);
-            case BabbleParser.BitOrOpContext c -> buildBitOrOp(c);
-            case BabbleParser.BooleanOpContext c ->
+            case BabbleParser.BooleanAndOpContext c ->
                     new TypedExpr.BooleanOp(
                             nextNodeId++,
-                            c.op.getText().equals("and"),
+                            true,
+                            buildExpr(c.left),
+                            buildExpr(c.right),
+                            typeOf(c),
+                            span(c),
+                            origin(c));
+            case BabbleParser.BooleanOrOpContext c ->
+                    new TypedExpr.BooleanOp(
+                            nextNodeId++,
+                            false,
                             buildExpr(c.left),
                             buildExpr(c.right),
                             typeOf(c),
@@ -1265,22 +1272,6 @@ final class TypedTreeEmitter {
                 left,
                 right,
                 bindings.resolveOperatorDispatch(ctx, Operators.method(op), left.type()),
-                span(ctx.left),
-                span(ctx.right),
-                typeOf(ctx),
-                span(ctx),
-                origin(ctx));
-    }
-
-    private TypedExpr buildBitOrOp(BabbleParser.BitOrOpContext ctx) {
-        TypedExpr left = buildExpr(ctx.left);
-        TypedExpr right = buildExpr(ctx.right);
-        return new TypedExpr.BinaryOp(
-                nextNodeId++,
-                "|",
-                left,
-                right,
-                bindings.resolveOperatorDispatch(ctx, Operators.method("|"), left.type()),
                 span(ctx.left),
                 span(ctx.right),
                 typeOf(ctx),

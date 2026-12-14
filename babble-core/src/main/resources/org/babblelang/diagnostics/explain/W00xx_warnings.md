@@ -7,14 +7,14 @@ A declaration modifier or special member name has no effect in its context (for 
 ### Warning example
 
 ```babble warn=W0001
-def Pt = record (def x: int) ()
+def Pt = record (def x: int)
 Pt(1).x
 ```
 
 ### Fixed example
 
 ```babble ok
-def Pt = record (x: int) ()
+def Pt = record (x: int)
 Pt(1).x
 ```
 
@@ -54,7 +54,7 @@ Because generic element types are erased at runtime on arrays of union or generi
 ### Warning example
 
 ```babble warn=W0003
-def Foo = record (x: int) ()
+def Foo = record (x: int)
 def check = fn (v: any): array of (Foo | int) -> (
     v as array of (Foo | int)
 )
@@ -94,7 +94,7 @@ A `try` block cannot throw any matching exception, or an earlier `catch` arm alr
 ### Warning example
 
 ```babble warn=W0005
-try ( 1 + 2 ) catch e then ( 0 )
+try ( 1 + 2 ) catch e ( 0 )
 ```
 
 ### Fixed example
@@ -277,7 +277,7 @@ pick(true, 3)
 
 ## W0015: Unreachable statement, abrupt throw in finally, or empty catch
 
-A statement follows an unconditionally diverging expression (`return`, `throw`, `break`, `continue`), a `finally` block throws an uncaught exception (silently discarding any exception from the `try` block), or a `catch` block is completely empty without an explanatory `;;` comment or `discard(e)`.
+A statement follows an unconditionally diverging expression (`return`, `throw`, `break`, `continue`), a `finally` block throws an uncaught exception (silently discarding any exception from the `try` block), or a `catch` block is completely empty without an explanatory `#` comment or `discard(e)`.
 
 ### Warning example
 
@@ -285,7 +285,7 @@ A statement follows an unconditionally diverging expression (`return`, `throw`, 
 def parseOrNull = fn (s: string): int? -> (
     try (
         int(s)
-    ) catch e then ()
+    ) catch e ()
 )
 parseOrNull("bad")
 ```
@@ -296,8 +296,8 @@ parseOrNull("bad")
 def parseOrNull = fn (s: string): int? -> (
     try (
         int(s)
-    ) catch _ then (
-        ;; invalid integer input falls back to null
+    ) catch _ (
+        # invalid integer input falls back to null
         null
     )
 )
@@ -313,7 +313,7 @@ A local `def`/`var`, `for` loop variable, `catch` binding, `match` pattern bindi
 ```babble warn=W0016
 def sumCount = fn (n: int): int -> (
     var total = 0
-    for step in 0..<n then (
+    for step in 0..<n do (
         total += 1
     )
     total
@@ -326,7 +326,7 @@ sumCount(3)
 ```babble ok
 def sumCount = fn (n: int): int -> (
     var total = 0
-    for _ in 0..<n then (
+    for _ in 0..<n do (
         total += 1
     )
     total
@@ -343,7 +343,7 @@ A mutable `var`, `private var` field, or freshly constructed local collection/ar
 ```babble warn=W0017
 def countPositive = fn (xs: list of int): int -> (
     var count = 0
-    for x in xs then (
+    for x in xs do (
         if x > 0 then ( count += 1 )
     )
     0
@@ -356,7 +356,7 @@ countPositive(list(1, 2))
 ```babble ok
 def countPositive = fn (xs: list of int): int -> (
     var count = 0
-    for x in xs then (
+    for x in xs do (
         if x > 0 then ( count += 1 )
     )
     count
@@ -413,14 +413,14 @@ A generic type parameter (`of T`) on a function or nominal type is never referen
 ### Warning example
 
 ```babble warn=W0020
-def idInt = fn of T (x: int): int -> ( x )
+def idInt of T = fn (x: int): int -> ( x )
 idInt of string (7)
 ```
 
 ### Fixed example
 
 ```babble ok
-def id = fn of T (x: T): T -> ( x )
+def id of T = fn (x: T): T -> ( x )
 id(7)
 ```
 
@@ -432,7 +432,7 @@ A generic type parameter (`of T`) on a method, nested function, or nested type s
 
 ```babble warn=W0021
 def Box of T = class (def value: T) (
-    def echo = fn of T (other: T): T -> ( other )
+    def echo of T = fn (other: T): T -> ( other )
 )
 Box(1).echo("hi")
 ```
@@ -441,7 +441,7 @@ Box(1).echo("hi")
 
 ```babble ok
 def Box of T = class (def value: T) (
-    def echo = fn of U (other: U): U -> ( other )
+    def echo of U = fn (other: U): U -> ( other )
 )
 Box(1).echo("hi")
 ```
@@ -455,7 +455,7 @@ A class, record, object, or interface declares a field with the same name as a n
 ```babble warn=W0022
 def Counter = class (def step: int) (
     def makeChild = fn (): int -> (
-        def Child = record (step: int) ()
+        def Child = record (step: int)
         Child(1).step + this.step
     )
 )
@@ -467,7 +467,7 @@ Counter(5).makeChild()
 ```babble ok
 def Counter = class (def step: int) (
     def makeChild = fn (): int -> (
-        def Child = record (childStep: int) ()
+        def Child = record (childStep: int)
         Child(1).childStep + this.step
     )
 )
@@ -481,7 +481,7 @@ Positional arguments at a call site permute the target formal parameter names (f
 ### Warning example
 
 ```babble warn=W0023
-def Rect = record (width: int, height: int) ()
+def Rect = record (width: int, height: int)
 def transposeBad = fn (width: int, height: int): Rect -> (
     Rect(height, width)
 )
@@ -491,7 +491,7 @@ transposeBad(10, 20)
 ### Fixed example
 
 ```babble ok
-def Rect = record (width: int, height: int) ()
+def Rect = record (width: int, height: int)
 def makeRect = fn (width: int, height: int): Rect -> (
     Rect(width: width, height: height)
 )

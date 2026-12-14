@@ -3,16 +3,16 @@
 References: BIP001, BIP002; targets ScriptClassWriter.getCommonSuperClass / commonSuperInterface / ancestorInterfaces / isAssignable
 
 ```babble
-;; babble preamble
+# babble preamble
 def Root = interface ( def tag: fn (): string )
 def I1 = interface extends Root ( def tag = fn (): string -> ( "i1" ) )
 def I2 = interface extends Root ( def tag = fn (): string -> ( "i2" ) )
 def C1 = class () implements I1 ( def tag = fn (): string -> ( "c1" ) )
 def C2 = class () implements I2 ( def tag = fn (): string -> ( "c2" ) )
-def D1 = class () implements I1 ()
-def D2 = class () implements I2 ()
-def A = class () ()
-def B = class () ()
+def D1 = class () implements I1
+def D2 = class () implements I2
+def A = class ()
+def B = class ()
 ```
 
 ## Annotated Root joins: class-class and interface-class
@@ -106,9 +106,9 @@ fn joinIface (flag:bool, a:obj, b:obj) -> obj {pure unique}
 ## Java class hierarchy join: StringBuilder/StringBuffer -> any
 
 ```babble
-;; skip babblebabble: uses Java classes
-;; skip interpreter-lean: stuck: No such name: java
-;; skip wasm, native: not portable: java.util.Objects.toString
+# skip babblebabble: uses Java classes
+# skip interpreter-lean: stuck: No such name: java
+# skip wasm, native: not portable: java.util.Objects.toString
 def pickBuf = fn io (flag: bool): any -> (
     if flag then ( java.lang.StringBuilder("a") ) else ( java.lang.StringBuffer("bc") )
 )
@@ -137,9 +137,9 @@ fn pickBuf (flag:bool) -> obj {io}
 ## Java class hierarchy join: unannotated StringBuilder/StringBuffer -> AbstractStringBuilder
 
 ```babble
-;; skip babblebabble: uses Java classes
-;; skip interpreter-lean: stuck: No such name: java
-;; skip wasm, native: not portable: java.lang.StringBuilder
+# skip babblebabble: uses Java classes
+# skip interpreter-lean: stuck: No such name: java
+# skip wasm, native: not portable: java.lang.StringBuilder
 def joinBuf = fn io (flag: bool): int -> (
     def xs = if flag then ( java.lang.StringBuilder("a") ) else ( java.lang.StringBuffer("bc") )
     xs.length()
@@ -172,9 +172,9 @@ fn joinBuf (flag:bool) -> int {io}
 ## Java class hierarchy join: ArrayList/LinkedList -> AbstractList
 
 ```babble
-;; skip babblebabble: uses Java classes
-;; skip interpreter-lean: stuck: No such name: classof
-;; skip wasm, native: not portable: java.util.ArrayList
+# skip babblebabble: uses Java classes
+# skip interpreter-lean: stuck: No such name: classof
+# skip wasm, native: not portable: java.util.ArrayList
 def pickList = fn (flag: bool): any -> (
     def a: java.util.ArrayList of int = java.util.ArrayList()
     def b: java.util.LinkedList of int = java.util.LinkedList()
@@ -211,9 +211,9 @@ fn pickList (flag:bool) -> obj {pure unique}
 ## Java interface join: List/Set -> Collection
 
 ```babble
-;; skip babblebabble: uses Java classes
-;; skip interpreter-lean: stuck: No such name: java
-;; skip wasm, native: not portable: java.util.Collections.singletonList
+# skip babblebabble: uses Java classes
+# skip interpreter-lean: stuck: No such name: java
+# skip wasm, native: not portable: java.util.Collections.singletonList
 def joinCol = fn io (c: bool): java.util.Collection of string -> (
     if c then ( java.util.Collections.singletonList("a") ) else ( java.util.Collections.singleton("b") )
 )
@@ -242,8 +242,8 @@ fn joinCol (c:bool) -> obj {io}
 ## Java interface join: List/Set -> any
 
 ```babble
-;; skip babblebabble: uses Java classes
-;; skip interpreter-lean: unsupported: 'string'
+# skip babblebabble: uses Java classes
+# skip interpreter-lean: unsupported: 'string'
 def pickColl = fn io (c: bool): any -> (
     if c then ( java.util.List.of(1) ) else ( java.util.Set.of(2) )
 )
@@ -272,7 +272,7 @@ fn pickColl (c:bool) -> obj {io}
 ## Unrelated Babble classes and object/string merges -> Object
 
 ```babble
-;; skip interpreter-lean: stuck: No such name: classof
+# skip interpreter-lean: stuck: No such name: classof
 def pickCls = fn (flag: bool): any -> ( if flag then ( A() ) else ( B() ) )
 def mixed = fn (flag: bool): any -> ( if flag then ( object ( def k = 1 ) ) else ( "s" ) )
 assert(classof(pickCls(true)) == A)

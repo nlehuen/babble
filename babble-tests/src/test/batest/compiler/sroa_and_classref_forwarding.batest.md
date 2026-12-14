@@ -3,7 +3,7 @@
 References: `BIP061-I1` (`BIP061-D1`), `LoweringAnalyzer`, `ScalarReplacePass`, `RecordLayout`.
 
 ```babble
-;; babble module=vec3_p1.ba
+# babble module=vec3_p1.ba
 export def Vec3 = record (x: double, y: double, z: double) (
     def minus = fn (o: Vec3): Vec3 -> ( Vec3(this.x - o.x, this.y - o.y, this.z - o.z) )
     def times = fn (k: double): Vec3 -> ( Vec3(this.x * k, this.y * k, this.z * k) )
@@ -11,7 +11,7 @@ export def Vec3 = record (x: double, y: double, z: double) (
 ```
 
 ```babble
-;; babble preamble
+# babble preamble
 def Demo = import("org.babblelang.tests").JavaClassDemo
 def vec3Mod = import("vec3_p1.ba")
 def Vec3 = vec3Mod.Vec3
@@ -235,8 +235,8 @@ fn calc (x:double) -> obj {io}
 
 ```babble
 def bad = fn (raw: any?): Vec3 -> ( raw as Vec3 )
-assert(try ( bad("not-a-vec"); false ) catch _ then ( true ))
-assert(try ( bad(Demo.first(list("oops"))); false ) catch _ then ( true ))
+assert(try ( bad("not-a-vec"); false ) catch _ ( true ))
+assert(try ( bad(Demo.first(list("oops"))); false ) catch _ ( true ))
 ```
 
 ```hir

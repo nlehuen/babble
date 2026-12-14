@@ -1,4 +1,4 @@
-;; Pure-Babble hittable container over `list of Hittable`.
+# Pure-Babble hittable container over `list of Hittable`.
 
 def Ray = import("../ray.ba").Ray
 def AABB = import("../aabb.ba").AABB
@@ -27,16 +27,16 @@ export def HittableList = class () implements Hittable, Iterable of Hittable (
         this.items.get(index)
     )
 
-    ;; A copy of the hittables, in the order they were added
+    # A copy of the hittables, in the order they were added
     def toList = fn (): mut unique list of Hittable -> (
         def out = list of Hittable ()
-        for h in this.items then (
+        for h in this.items do (
             out.add(h)
         )
         out
     )
 
-    ;; Iterable: `for item in list then (...)` and `std/func` pipelines
+    # Iterable: `for item in list then (...)` and `std/func` pipelines
     def iterator = fn (): mut borrowed Iterator of Hittable -> (
         this.items.iterator()
     )
@@ -48,7 +48,7 @@ export def HittableList = class () implements Hittable, Iterable of Hittable (
     def hit = fn (r: Ray, tmin: double, tmax: double): HitRecord? -> (
         var closestRecord: HitRecord? = null
         var closestSoFar: double = tmax
-        for item in this.items then (
+        for item in this.items do (
             def tempRec: HitRecord? = item.hit(r, tmin, closestSoFar)
             if tempRec != null then (
                 closestSoFar = tempRec.t

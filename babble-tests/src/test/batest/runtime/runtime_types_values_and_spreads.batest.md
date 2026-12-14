@@ -3,17 +3,17 @@
 References: `BIP001` (runtime helpers), `BIP008` (runtime type checks), `Types`, `Values`, `Spreads`, `ArgumentsView`, `Operators`.
 
 ```babble
-;; babble preamble
+# babble preamble
 def dyn = fn (v: any?) -> ( v )
 def ju = import("java.util")
 def _c = java.lang.Class.forName
 def coerceM of _T = fn io (x: mut shared any?): _T -> ( def l: mut shared ju.List of _T = ju.ArrayList(); _c("java.util.List").getMethod("add", _c("java.lang.Object"))!.invoke(l, x); l.get(0) )
 def coerce of _T = fn io (x: shared any?): _T -> ( coerceM of (list of _T)(list(x)).get(0) )
-def Tag = class (def id: int) ()
+def Tag = class (def id: int)
 def demo = import("org.babblelang.tests").JavaClassDemo
-def countRest = fn (xs: any?...) -> ( var n = 0; for _ in xs then ( n += 1 ); n )
+def countRest = fn (xs: any?...) -> ( var n = 0; for _ in xs do ( n += 1 ); n )
 def iterRest = fn (xs: int...): mut ju.Iterator of int -> ( xs.iterator() )
-def sumRest = fn (xs: int...) -> ( var s = 0; for x in xs then ( s += x ); s )
+def sumRest = fn (xs: int...) -> ( var s = 0; for x in xs do ( s += x ); s )
 def A = type java.lang.annotation.Annotation
 def jlr = import("java.lang.reflect")
 ```
@@ -208,7 +208,7 @@ assert(ran == 1 and java.util.function.IntUnaryOperator(ov).applyAsInt(3) == 5)
 def ca = (array of java.lang.CharSequence?)(1)
 var caught = false
 try ( coerceM of (fn io (i: int, v: any?): null)(ca.set)(0, fn () -> ( () )) )
-catch _: java.lang.ArrayStoreException then ( caught = true )
+catch _: java.lang.ArrayStoreException ( caught = true )
 assert(caught)
 ```
 

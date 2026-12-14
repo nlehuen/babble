@@ -3,16 +3,16 @@
 References: `BIP008` (typing), `BIP022` (intersections), `BIP026` (overloads), `analysis.TypeAlgebra`, `analysis.Type`.
 
 ```babble
-;; babble preamble
+# babble preamble
 def IA = interface (def x: fn (): int)
 def IB = interface extends IA ()
 def IC = interface (def y: fn (): int)
-def Box = class (def v: int) ()
+def Box = class (def v: int)
 def Impl = record (v: int) implements IB, IC (
     def x = fn (): int -> ( this.v )
     def y = fn (): int -> ( this.v + 1 )
 )
-def Other = record (v: int) ()
+def Other = record (v: int)
 def MyRun = class () implements java.lang.Runnable (
     def run = fn () -> ( null )
 )
@@ -31,7 +31,7 @@ interpreter-lean: expects a front-end error; unsupported: Java interfaces
 ## Polymorphic function literal instantiates to monomorphic target with bound
 
 ```babble
-;; skip wasm, native: not portable: java.lang.Runnable
+# skip wasm, native: not portable: java.lang.Runnable
 def f: fn (Impl): Impl = fn of (T: IA) (v: T): T -> ( v )
 def g: fn (int): int = fn of T (v: T): T -> ( v )
 assert(f(Impl(3)).v == 3 and g(9) == 9)
@@ -111,7 +111,7 @@ Type error: expected (xs: int...): int, got (xs: int..., k: int): int
 ## Variadic source satisfies non-variadic target when trailing keyword param is optional
 
 ```babble
-;; skip wasm, native: not portable: java.lang.Runnable
+# skip wasm, native: not portable: java.lang.Runnable
 def f: fn (int): int = fn (xs: int..., k: int = 5): int -> ( k )
 assert(f(1) == 5)
 ```
@@ -149,7 +149,7 @@ Type error: expected (p0: int): int, got (xs: int..., k: int): int
 ## Single wide function satisfies overload type
 
 ```babble
-;; skip wasm, native: not portable: java.lang.Runnable
+# skip wasm, native: not portable: java.lang.Runnable
 def wide: overload (fn (int): any, fn (string): any) = fn (x: any): any -> ( x )
 assert(wide(1) == 1 and wide("a") == "a")
 ```
@@ -199,7 +199,7 @@ Type error: expected overload (fn (p0: int): int, fn (p0: bool): bool), got over
 ## Covariant JVM reference arrays for Babble and Java interfaces
 
 ```babble
-;; skip wasm, native: not portable: array of java.lang.Runnable
+# skip wasm, native: not portable: array of java.lang.Runnable
 def a1: array of IB = (array of Impl).of(Impl(1))
 def a2: array of java.lang.Runnable = (array of MyRun).of(MyRun())
 def a5: array of java.lang.CharSequence = (array of string).of("hi")
@@ -211,7 +211,7 @@ assert(a1.size() == 1 and a2.size() == 1 and a5.size() == 1 and not same(c, null
 ## Covariant nested primitive arrays assignable to Cloneable and Serializable arrays
 
 ```babble
-;; skip wasm, native: not portable: array of java.lang.Cloneable
+# skip wasm, native: not portable: array of java.lang.Cloneable
 def a3: array of java.lang.Cloneable = (array of (array of int)).of(array.of(1))
 def a4: array of java.io.Serializable = (array of (array of int)).of(array.of(2))
 assert(a3.size() == 1 and a4.size() == 1)
@@ -264,7 +264,7 @@ Type error: expected array of borrowed java.lang.Runnable, got array of Other
 ## Valid casts across interfaces, const shared values, and Java interfaces
 
 ```babble
-;; skip wasm, native: not portable: java.lang.Runnable
+# skip wasm, native: not portable: java.lang.Runnable
 def check = fn (x: IB & IC, r: java.lang.Runnable, fa: shared any, imm: ImmRec, run: bool): bool -> (
     def c1 = x as IA
     def c3 = fa as int
@@ -283,7 +283,7 @@ Warning: Redundant cast: any
 ## Valid casts across erased union arrays and non-final Java classes
 
 ```babble
-;; skip wasm, native: not portable: java.util.ArrayList
+# skip wasm, native: not portable: java.util.ArrayList
 def check = fn (u: array of (int | string), j: java.util.AbstractList of any?): bool -> (
     def c5 = u as array of (string | bool)
     def c6 = j as java.io.Serializable
@@ -331,7 +331,7 @@ Type error: expected java.lang.StringBuilder, got IA
 ## Mutable any cannot cast to const shared mutable class
 
 ```babble
-def MBox = class (var v: int) ()
+def MBox = class (var v: int)
 def f = fn (x: mut any) -> ( x as shared MBox )
 ```
 
@@ -352,7 +352,7 @@ Type error: expected java.lang.Runnable & java.io.Serializable, got (x: int): in
 ## Reassigning pure function to io and shared merges signatures
 
 ```babble
-;; skip wasm, native: not portable: java.lang.Runnable
+# skip wasm, native: not portable: java.lang.Runnable
 var f = fn (x: Box): int -> ( x.v )
 f = fn io (x: Box): int -> ( x.v + 1 )
 var g = fn (x: Box): int -> ( x.v )
@@ -363,7 +363,7 @@ assert(f(Box(1)) == 2 and g(Box(1)) == 3)
 ## Joining calling-forwarded functions across if branches merges signatures
 
 ```babble
-;; skip wasm, native: not portable: java.lang.Runnable
+# skip wasm, native: not portable: java.lang.Runnable
 def h = fn (b: bool) -> (
     if b then ( fn calling cb (cb: fn (): int): int -> ( cb() ) )
     else ( fn calling cb (cb: fn (): int): int -> ( cb() + 1 ) )
@@ -374,7 +374,7 @@ assert(h(false)(fn (): int -> ( 4 )) == 5)
 ## Reassignment widening to nullable and joining byte, short, and int
 
 ```babble
-;; skip wasm, native: not portable: java.lang.Runnable
+# skip wasm, native: not portable: java.lang.Runnable
 def w = fn (b: bool): int -> (
     var x = 1
     x = if b then ( 2 ) else ( null )
@@ -389,8 +389,8 @@ assert(w(true) == 5 and w(false) == 5)
 ## Union normalization with shared capability and any types
 
 ```babble
-;; skip wasm, native: not portable: java.lang.Runnable
-def MBox = class (var v: int) ()
+# skip wasm, native: not portable: java.lang.Runnable
+def MBox = class (var v: int)
 def f = fn (b: bool, x: shared MBox, y: any, z: shared any) -> (
     def u1: any | MBox = if b then ( y ) else ( x )
     def u2: shared any = if b then ( z ) else ( x )
@@ -402,7 +402,7 @@ f(true, freeze(MBox(1)), 1, freeze(MBox(2)))
 ## Intersection normalization with duplicates, any, and Java interfaces
 
 ```babble
-;; skip wasm, native: not portable: java.lang.Runnable
+# skip wasm, native: not portable: java.lang.Runnable
 def i1: IA & IA = Impl(1)
 def i2: any & any = 1
 def i3: java.util.List of int & java.util.Collection of int = list of int(1)

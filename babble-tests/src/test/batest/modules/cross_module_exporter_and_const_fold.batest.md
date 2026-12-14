@@ -3,12 +3,12 @@
 Covers `CrossModuleInlineExporter` constants, static methods, and array/global checks, plus `HirConstFolder` constant conversions, unary operators, and constant `match` folding.
 
 ```babble
-;; babble module=xm_const_a.ba
+# babble module=xm_const_a.ba
 export def K_INT = 7
 export def K_ALIAS = K_INT
 export def K_STR = "hi"
 var K_MUT = 1
-export def R = record (x: int) ()
+export def R = record (x: int)
 export def Box = class (var v: int) (
     def mkOther = fn (): R -> (R(this.v))
 ) static (
@@ -47,7 +47,7 @@ def mInt = match 3
     case < 2 then ("b")
     case 2..4 then ("c")
     else ("d")
-def mOr = match 5 case 1 | 5 then (10) else (0)
+def mOr = match 5 case 1 or 5 then (10) else (0)
 def mIn = match 4 case in list(2, 4, 6) then (20) else (0)
 def mBind = match 9 case def v: int then (v + 1)
 assert(mInt == "c" and mOr == 10 and mIn == 20 and mBind == 10)
@@ -117,7 +117,7 @@ assert("a" < "b" and "b" > "a" and "a" != "b" and "a" <= "a" and "b" >= "a")
 def w: double = double(int(byte(3)))
 def z: int? = if false then (1)
 def p: double = if true then (1) else (2.5)
-var d1 = false; try (1 // (1 - 1)) catch _ then (d1 = true)
-var d2 = false; try (1L mod (1L - 1L)) catch _ then (d2 = true)
+var d1 = false; try (1 // (1 - 1)) catch _ (d1 = true)
+var d2 = false; try (1L % (1L - 1L)) catch _ (d2 = true)
 assert(w == 3.0 and z == null and p == 1.0 and d1 and d2)
 ```

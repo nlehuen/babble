@@ -1,5 +1,5 @@
-;; Hand-written scanner for Babble.g4 (414 lines, incl. BIP048 & BIP051) (BIP035-I1).
-;; Pure portable Babble (WASM_BARE-clean, dogfoods std/text).
+# Hand-written scanner for Babble.g4 (414 lines, incl. BIP048 & BIP051) (BIP035-I1).
+# Pure portable Babble (WASM_BARE-clean, dogfoods std/text).
 
 def text = import("std/text")
 def tok = import("token.ba")
@@ -8,7 +8,7 @@ def strs = import("strings.ba")
 def Token = tok.Token
 def LexError = strs.LexError
 
-export def LexResult = record (tokens: list of Token, error: LexError?) ()
+export def LexResult = record (tokens: list of Token, error: LexError?)
 
 def isIdentStart = fn (c: char): bool -> (
     text.isAsciiAlpha(c) or c == '_'
@@ -20,7 +20,7 @@ def isIdentPart = fn (c: char): bool -> (
 
 def isSimpleEscape = fn (c: char): bool -> (
     match c
-        case 'b' | 't' | 'n' | 'f' | 'r' | '"' | '\'' | '\\' | '0' then (true)
+        case 'b' or 't' or 'n' or 'f' or 'r' or '"' or '\'' or '\\' or '0' then (true)
         else (false)
 )
 
@@ -77,7 +77,7 @@ def Lexer = class (private def source: string) (
         if c == 'u' then (
             if this.peekAt(1) == int('{') then (
                 var j = this.pos + 2
-                while j < this.len and strs.isHexDigit(this.source.charAt(j)) then (
+                while j < this.len and strs.isHexDigit(this.source.charAt(j)) do (
                     j += 1
                 )
                 if j >= this.len or this.source.charAt(j) != '}' then (
@@ -92,7 +92,7 @@ def Lexer = class (private def source: string) (
                 return false
             )
             var k = 1
-            while k <= 4 then (
+            while k <= 4 do (
                 if not strs.isHexDigit(this.source.charAt(this.pos + k)) then (
                     return false
                 )
@@ -110,7 +110,7 @@ def Lexer = class (private def source: string) (
         this.pos += openLen
         this.col += openLen
         var closed = false
-        while this.pos < this.len then (
+        while this.pos < this.len do (
             def c = this.source.charAt(this.pos)
             if not raw and c == '\\' then (
                 this.advance()
@@ -141,7 +141,7 @@ def Lexer = class (private def source: string) (
     private def scanRawString = fn mut (startPos: int, startLine: int, startCol: int): Token | LexError -> (
         this.pos += 2
         this.col += 2
-        while this.pos < this.len then (
+        while this.pos < this.len do (
             def c = this.source.charAt(this.pos)
             if c == '"' then (
                 this.advance()
@@ -158,7 +158,7 @@ def Lexer = class (private def source: string) (
 
     private def scanString = fn mut (startPos: int, startLine: int, startCol: int): Token | LexError -> (
         this.advance()
-        while this.pos < this.len then (
+        while this.pos < this.len do (
             def c = this.source.charAt(this.pos)
             if c == '"' then (
                 this.advance()
@@ -218,7 +218,7 @@ def Lexer = class (private def source: string) (
 
     private def hasFollowingRadixDigit = fn (fromPos: int, radix: int): bool -> (
         var k = fromPos
-        while k < this.len and this.source.charAt(k) == '_' then (
+        while k < this.len and this.source.charAt(k) == '_' do (
             k += 1
         )
         k < this.len and isRadixDigit(this.source.charAt(k), radix)
@@ -229,7 +229,7 @@ def Lexer = class (private def source: string) (
             return false
         )
         this.advance()
-        while this.pos < this.len then (
+        while this.pos < this.len do (
             def ch = this.source.charAt(this.pos)
             if isRadixDigit(ch, radix) then (
                 this.advance()
@@ -340,7 +340,7 @@ def Lexer = class (private def source: string) (
 
     def scanAll = fn mut (): LexResult -> (
         def tokens = list of Token ()
-        while this.pos < this.len then (
+        while this.pos < this.len do (
             def c = this.source.charAt(this.pos)
             if c == ' ' or c == '\t' then (
                 this.advance()
@@ -364,31 +364,40 @@ def Lexer = class (private def source: string) (
                 tokens.add(Token(tok.TokenKind.TK_NL, "\n", startLine, startCol, startPos, this.pos, startLine, startCol + 1))
                 continue
             )
-            ;; Comments: ;;( ... ;;) or ;; ...
-            if c == ';' and this.peekAt(1) == int(';') then (
-                if this.peekAt(2) == int('(') then (
-                    this.pos += 3
-                    this.col += 3
+            # Comments: #( ... #) or # ...
+            if c == '#' then (
+                if this.peekAt(1) == int('(') then (
+                    this.pos += 2
+                    this.col += 2
                     var closed = false
-                    while this.pos < this.len then (
-                        if this.source.charAt(this.pos) == ';' and
-                            this.peekAt(1) == int(';') and
-                            this.peekAt(2) == int(')') then (
-                            this.pos += 3
-                            this.col += 3
+                    while this.pos < this.len do (
+                        if this.source.charAt(this.pos) == '#' and
+                            this.peekAt(1) == int(')') then (
+                            this.pos += 2
+                            this.col += 2
                             closed = true
                             break
                         )
                         this.advance()
                     )
                     if not closed then (
-                        return LexResult(list(), LexError("token recognition error at: ';;('", startLine, startCol, true))
+                        return LexResult(
+                            list(),
+                            LexError(
+                                "unterminated multiline comment",
+                                startLine,
+                                startCol,
+                                true,
+                                "E0002",
+                                "close the multiline comment with '#)'"
+                            )
+                        )
                     )
                     continue
                 )
-                this.pos += 2
-                this.col += 2
-                while this.pos < this.len then (
+                this.pos += 1
+                this.col += 1
+                while this.pos < this.len do (
                     def ch = this.source.charAt(this.pos)
                     if ch == '\r' or ch == '\n' then (
                         break
@@ -397,7 +406,7 @@ def Lexer = class (private def source: string) (
                 )
                 continue
             )
-            ;; Raw strings: r""" or r"
+            # Raw strings: r""" or r"
             if c == 'r' and this.peekAt(1) == int('"') then (
                 if this.peekAt(2) == int('"') and this.peekAt(3) == int('"') then (
                     def res = this.scanMultilineString(true, startPos, startLine, startCol)
@@ -414,7 +423,7 @@ def Lexer = class (private def source: string) (
                 tokens.add(res)
                 continue
             )
-            ;; Regular or multiline strings
+            # Regular or multiline strings
             if c == '"' then (
                 if this.peekAt(1) == int('"') and this.peekAt(2) == int('"') then (
                     def res = this.scanMultilineString(false, startPos, startLine, startCol)
@@ -431,7 +440,7 @@ def Lexer = class (private def source: string) (
                 tokens.add(res)
                 continue
             )
-            ;; Char literal
+            # Char literal
             if c == '\'' then (
                 def res = this.scanChar(startPos, startLine, startCol)
                 if res is LexError then (
@@ -440,7 +449,7 @@ def Lexer = class (private def source: string) (
                 tokens.add(res)
                 continue
             )
-            ;; Numbers
+            # Numbers
             if text.isAsciiDigit(c) then (
                 def numRes = this.scanNumber(startPos, startLine, startCol)
                 if numRes is LexError then (
@@ -449,10 +458,10 @@ def Lexer = class (private def source: string) (
                 tokens.add(numRes)
                 continue
             )
-            ;; Identifiers & keywords
+            # Identifiers & keywords
             if isIdentStart(c) then (
                 this.advance()
-                while this.pos < this.len and isIdentPart(this.source.charAt(this.pos)) then (
+                while this.pos < this.len and isIdentPart(this.source.charAt(this.pos)) do (
                     this.advance()
                 )
                 def word = this.source.substring(startPos, this.pos)
@@ -460,7 +469,7 @@ def Lexer = class (private def source: string) (
                 tokens.add(Token(kind, word, startLine, startCol, startPos, this.pos, this.line, this.col))
                 continue
             )
-            ;; Multi-character and single-character operators & punctuation
+            # Multi-character and single-character operators & punctuation
             def next1 = this.peekAt(1)
             def next2 = this.peekAt(2)
             def next3 = this.peekAt(3)
@@ -479,8 +488,11 @@ def Lexer = class (private def source: string) (
                 case '/' then (
                     if next1 == int('/') and next2 == int('=') then (matchedKind = tok.TokenKind.TK_FLOOR_DIV_ASSIGN; matchedLen = 3) else if next1 == int('/') then (matchedKind = tok.TokenKind.TK_FLOOR_DIV; matchedLen = 2) else if next1 == int('=') then (matchedKind = tok.TokenKind.TK_DIV_ASSIGN; matchedLen = 2) else (matchedKind = tok.TokenKind.TK_DIV)
                 )
+                case '%' then (
+                    if next1 == int('=') then (matchedKind = tok.TokenKind.TK_REM_ASSIGN; matchedLen = 2) else (matchedKind = tok.TokenKind.TK_REM)
+                )
                 case '<' then (
-                    if next1 == int('<') and next2 == int('=') then (matchedKind = tok.TokenKind.TK_SHL_ASSIGN; matchedLen = 3) else if next1 == int('<') then (matchedKind = tok.TokenKind.TK_SHL; matchedLen = 2) else if next1 == int('=') then (matchedKind = tok.TokenKind.TK_LTE; matchedLen = 2) else if next1 == int('>') then (matchedKind = tok.TokenKind.TK_NEQ; matchedLen = 2) else (matchedKind = tok.TokenKind.TK_LT)
+                    if next1 == int('<') and next2 == int('=') then (matchedKind = tok.TokenKind.TK_SHL_ASSIGN; matchedLen = 3) else if next1 == int('<') then (matchedKind = tok.TokenKind.TK_SHL; matchedLen = 2) else if next1 == int('=') then (matchedKind = tok.TokenKind.TK_LTE; matchedLen = 2) else (matchedKind = tok.TokenKind.TK_LT)
                 )
                 case '>' then (
                     if next1 == int('>') and next2 == int('>') and next3 == int('=') then (matchedKind = tok.TokenKind.TK_USHR_ASSIGN; matchedLen = 4) else if next1 == int('>') and next2 == int('>') then (matchedKind = tok.TokenKind.TK_USHR; matchedLen = 3) else if next1 == int('>') and next2 == int('=') then (matchedKind = tok.TokenKind.TK_SHR_ASSIGN; matchedLen = 3) else if next1 == int('>') then (matchedKind = tok.TokenKind.TK_SHR; matchedLen = 2) else if next1 == int('=') then (matchedKind = tok.TokenKind.TK_GTE; matchedLen = 2) else (matchedKind = tok.TokenKind.TK_GT)
@@ -563,7 +575,7 @@ def checkBidiControl = fn (source: string): LexError? -> (
     var bLine = 1
     var bCol = 0
     var i = 0
-    while i < n then (
+    while i < n do (
         def cp = int(source.charAt(i))
         if cp >= 8234 and cp <= 8297 and (cp <= 8238 or cp >= 8294) then (
             def hexUpper = "U+" + hex4(cp, true)
@@ -601,7 +613,7 @@ export def hasNonTrivialTokens = fn (source: string): bool -> (
     if res.error != null then (
         return true
     )
-    for t in res.tokens then (
+    for t in res.tokens do (
         if t.kind != tok.TokenKind.TK_EOF and t.kind != tok.TokenKind.TK_NL and t.kind != tok.TokenKind.TK_SEMICOLON then (
             return true
         )

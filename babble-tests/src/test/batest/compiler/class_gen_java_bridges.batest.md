@@ -3,14 +3,14 @@
 References: BIP001, BIP011, BIP020; targets `ClassGen`, `InterfaceGen`, `BridgeHelpers`, `JvmPrimitives`
 
 ```babble
-;; babble module=ext_calc.ba
+# babble module=ext_calc.ba
 export def ExtCalc = class (def base: int) (
     def add = fn (x: int, y: int = 10): int -> ( this.base + x + y )
 )
 ```
 
 ```babble
-;; babble module=java_fixtures.ba
+# babble module=java_fixtures.ba
 def AT = type java.lang.reflect.AnnotatedType
 def Ann = type java.lang.annotation.Annotation
 export def MyAAT = class () implements java.lang.reflect.AnnotatedType, java.lang.reflect.AnnotatedArrayType (
@@ -24,7 +24,7 @@ export def MyAAT = class () implements java.lang.reflect.AnnotatedType, java.lan
 ```
 
 ```babble
-;; babble module=java_typed_cb.ba
+# babble module=java_typed_cb.ba
 def t = import("org.babblelang.tests")
 export def Cb = class () implements t.JavaClassDemo.TypedCallback (
     def acceptInt = fn (v: int?): int -> ( (v!) + 1 )
@@ -36,7 +36,7 @@ export def Cb = class () implements t.JavaClassDemo.TypedCallback (
 ```
 
 ```babble
-;; babble preamble
+# babble preamble
 def t = import("org.babblelang.tests")
 def f = import("java.util.function")
 def extCalc = import("ext_calc.ba")
@@ -192,7 +192,7 @@ def VarI = interface ( def sum: fn (a: int, xs: int...): int )
 def VarC = class () implements VarI (
     def sum = fn (xs: int...): int -> (
         var acc = 0
-        for v in xs then ( acc += v )
+        for v in xs do ( acc += v )
         acc
     )
 )
@@ -229,7 +229,7 @@ class VarC
 ```babble
 def Pair = interface ( def join: fn (a: int, b: int): int )
 def RestC = class () implements Pair (
-    def join = fn (xs: int...): int -> ( var s = 0; for x in xs then ( s += x ); s )
+    def join = fn (xs: int...): int -> ( var s = 0; for x in xs do ( s += x ); s )
 )
 def p: Pair = RestC()
 assert(p.join(4, 9) == 13)
@@ -265,7 +265,7 @@ class RestC
 def SumSink = class () implements t.JavaClassDemo.VarArgsSink (
     def sum = fn (xs: int...): int -> (
         var acc = 0
-        for x in xs then ( acc += x )
+        for x in xs do ( acc += x )
         acc
     )
 )
@@ -427,7 +427,7 @@ assert(w.n == 1)
 ;; hir -O0,-O1 class=WideVoid
 class WideVoid (n:int)
   (def run (fn-ref WideVoid.run))
-  fn WideVoid.run () -> double {nothrow mut unique}
+  fn WideVoid.run () -> double {mut nothrow unique}
     (set-this-field n += 1:int)
     2.5:double
 ```
@@ -436,7 +436,7 @@ class WideVoid (n:int)
 ;; hir -O2 class=WideVoid
 class WideVoid (n:int)
   (def run (fn-ref WideVoid.run))
-  fn WideVoid.run () -> double {nothrow mut unique}
+  fn WideVoid.run () -> double {mut nothrow unique}
     (set-this-field n += 1:int)
     2.5:double
 ```
@@ -446,8 +446,8 @@ class WideVoid (n:int)
 ```babble
 def IB = interface extends t.JavaClassDemo.ByteUnary (def apply = fn (x: byte): byte -> (x))
 def IS = interface extends t.JavaClassDemo.ShortUnary (def apply = fn (x: short): short -> (x))
-def b: mut shared t.JavaClassDemo.ByteUnary = (class () implements IB ())()
-def s: mut shared t.JavaClassDemo.ShortUnary = (class () implements IS ())()
+def b: mut shared t.JavaClassDemo.ByteUnary = (class () implements IB)()
+def s: mut shared t.JavaClassDemo.ShortUnary = (class () implements IS)()
 assert(b.apply(3) == byte(3) and s.apply(4) == short(4))
 ```
 
@@ -480,8 +480,8 @@ interface IS
 ```babble
 def IF = interface extends t.JavaClassDemo.FloatUnary (def apply = fn (x: float): float -> (x))
 def IL = interface extends f.LongSupplier (def getAsLong = fn (): long -> (42L))
-def cf: mut shared t.JavaClassDemo.FloatUnary = (class () implements IF ())()
-def cl: mut shared f.LongSupplier = (class () implements IL ())()
+def cf: mut shared t.JavaClassDemo.FloatUnary = (class () implements IF)()
+def cl: mut shared f.LongSupplier = (class () implements IL)()
 assert(cf.apply(1.5f) == 1.5f and cl.getAsLong() == 42L)
 ```
 
@@ -697,7 +697,7 @@ def OvApp = interface extends java.lang.Appendable (
         fn (s: CS, i: int, j: int): App -> ( this )
     )
 )
-def a: mut shared App = (class () implements OvApp ())()
+def a: mut shared App = (class () implements OvApp)()
 assert(a.append('x') != null and a.append("ab", 0, 1) != null)
 ```
 

@@ -1,5 +1,5 @@
-;; JEP 378 string/char literal decoder & validator (BIP026-I1, BIP035-D8).
-;; Dogfoods BIP051 std/text (StringBuilder & ASCII predicates); 100% WASM_BARE-clean.
+# JEP 378 string/char literal decoder & validator (BIP026-I1, BIP035-D8).
+# Dogfoods BIP051 std/text (StringBuilder & ASCII predicates); 100% WASM_BARE-clean.
 
 def text = import("std/text")
 
@@ -46,7 +46,7 @@ export def parseHex4 = fn (s: string, start: int): char -> (
 
 export def isHorizontalWhitespaceOnly = fn (s: string, start: int, end: int): bool -> (
     var i = start
-    while i < end then (
+    while i < end do (
         def c = s.charAt(i)
         if c != ' ' and c != '\t' then (
             return false
@@ -58,7 +58,7 @@ export def isHorizontalWhitespaceOnly = fn (s: string, start: int, end: int): bo
 
 export def stripTrailingHorizontal = fn (line: string): string -> (
     var end = line.length()
-    while end > 0 then (
+    while end > 0 do (
         def c = line.charAt(end - 1)
         if c == ' ' or c == '\t' then (
             end -= 1
@@ -77,7 +77,7 @@ export def normalizeNewlines = fn (s: string): string -> (
     def out = text.StringBuilder(len)
     var runStart = 0
     var i = 0
-    while i < len then (
+    while i < len do (
         if s.charAt(i) == '\r' then (
             if i > runStart then (
                 out.append(s.substring(runStart, i))
@@ -101,7 +101,7 @@ def splitLines = fn (body: string): list of string -> (
     def len = body.length()
     var start = 0
     var i = 0
-    while i < len then (
+    while i < len do (
         if body.charAt(i) == '\n' then (
             result.add(body.substring(start, i))
             start = i + 1
@@ -115,7 +115,7 @@ def splitLines = fn (body: string): list of string -> (
 def endsWithOddBackslashes = fn (s: string): bool -> (
     var count = 0
     var i = s.length() - 1
-    while i >= 0 and s.charAt(i) == '\\' then (
+    while i >= 0 and s.charAt(i) == '\\' do (
         count += 1
         i -= 1
     )
@@ -126,7 +126,7 @@ def hexSnippet = fn (s: string, start: int, maxLen: int): string -> (
     def len = s.length()
     def maxEnd = if start + maxLen < len then (start + maxLen) else (len)
     var end = start
-    while end < maxEnd then (
+    while end < maxEnd do (
         def c = s.charAt(end)
         if c == '\n' or c == '\r' then (
             break
@@ -147,7 +147,7 @@ def computeMinIndent = fn (lines: list of string, blank: mut array of bool): int
     var hasTab = false
     def n = lines.size()
     var i = 0
-    while i < n then (
+    while i < n do (
         def line = lines.get(i)
         if i < n - 1 and isHorizontalWhitespaceOnly(line, 0, line.length()) then (
             blank.set(i, true)
@@ -156,7 +156,7 @@ def computeMinIndent = fn (lines: list of string, blank: mut array of bool): int
         )
         var lead = 0
         def lineLen = line.length()
-        while lead < lineLen then (
+        while lead < lineLen do (
             def c = line.charAt(lead)
             if c == ' ' then (
                 hasSpace = true
@@ -183,7 +183,7 @@ def dedent = fn (lines: list of string, blank: array of bool, minIndent: int): s
     def out = text.StringBuilder(32)
     def n = lines.size()
     var i = 0
-    while i < n then (
+    while i < n do (
         if i > 0 then (
             out.appendChar('\n')
         )
@@ -199,7 +199,7 @@ def dedent = fn (lines: list of string, blank: array of bool, minIndent: int): s
 export def findEscapeError = fn (body: string, multiline: bool, allowUnfinishedAtEof: bool, isChar: bool = false): string? -> (
     def len = body.length()
     var i = 0
-    while i < len then (
+    while i < len do (
         if body.charAt(i) != '\\' then (
             i += 1
             continue
@@ -213,8 +213,8 @@ export def findEscapeError = fn (body: string, multiline: bool, allowUnfinishedA
         i += 1
         def next = body.charAt(i)
         match next
-            case 'b' | 't' | 'n' | 'f' | 'r' | '"' | '\'' | '\\' | '0' then (null)
-            case 's' | '\n' then (
+            case 'b' or 't' or 'n' or 'f' or 'r' or '"' or '\'' or '\\' or '0' then (null)
+            case 's' or '\n' then (
                 if not multiline then (
                     def desc = if next == '\n' then ("newline") else (string(next))
                     return "unknown escape sequence: \\" + desc
@@ -224,7 +224,7 @@ export def findEscapeError = fn (body: string, multiline: bool, allowUnfinishedA
                 def available = len - 1 - i
                 def check = if available < 2 then (available) else (2)
                 var k = 1
-                while k <= check then (
+                while k <= check do (
                     if not isHexDigit(body.charAt(i + k)) then (
                         return "unknown escape sequence: \\x" + hexSnippet(body, i + 1, 2)
                     )
@@ -243,7 +243,7 @@ export def findEscapeError = fn (body: string, multiline: bool, allowUnfinishedA
                     def openBrace = i + 1
                     var closeBrace = -1
                     var j = openBrace + 1
-                    while j < len then (
+                    while j < len do (
                         def ch = body.charAt(j)
                         if ch == '}' then (
                             closeBrace = j
@@ -266,7 +266,7 @@ export def findEscapeError = fn (body: string, multiline: bool, allowUnfinishedA
                     )
                     var cp = 0
                     var h = 0
-                    while h < hex.length() then (
+                    while h < hex.length() do (
                         cp = (cp << 4) | hexValue(hex.charAt(h))
                         h += 1
                     )
@@ -281,7 +281,7 @@ export def findEscapeError = fn (body: string, multiline: bool, allowUnfinishedA
                     def available = len - 1 - i
                     def check = if available < 4 then (available) else (4)
                     var k = 1
-                    while k <= check then (
+                    while k <= check do (
                         if not isHexDigit(body.charAt(i + k)) then (
                             return "unknown escape sequence: \\u" + unicodeSnippet(body, i + 1)
                         )
@@ -312,7 +312,7 @@ export def translateEscapes = fn (body: string, multiline: bool): string -> (
     def out = text.StringBuilder(len)
     var runStart = 0
     var i = 0
-    while i < len then (
+    while i < len do (
         if body.charAt(i) != '\\' then (
             i += 1
             continue
@@ -365,7 +365,7 @@ export def translateEscapes = fn (body: string, multiline: bool): string -> (
                     )
                     var cp = 0
                     var h = 0
-                    while h < hex.length() then (
+                    while h < hex.length() do (
                         cp = (cp << 4) | hexValue(hex.charAt(h))
                         h += 1
                     )
@@ -452,13 +452,13 @@ export def validateUnterminated = fn (tokenText: string, line: int, col: int, ra
     def lines = splitLines(body)
     var hasSpace = false
     var hasTab = false
-    for ln in lines then (
+    for ln in lines do (
         if isHorizontalWhitespaceOnly(ln, 0, ln.length()) then (
             continue
         )
         var i = 0
         def lnLen = ln.length()
-        while i < lnLen then (
+        while i < lnLen do (
             def c = ln.charAt(i)
             if c == ' ' then (
                 hasSpace = true
@@ -477,7 +477,7 @@ export def validateUnterminated = fn (tokenText: string, line: int, col: int, ra
         def normalizedCompleted = text.StringBuilder(body.length())
         def n = lines.size()
         var i = 0
-        while i < n then (
+        while i < n do (
             if i > 0 then (
                 normalizedCompleted.appendChar('\n')
             )

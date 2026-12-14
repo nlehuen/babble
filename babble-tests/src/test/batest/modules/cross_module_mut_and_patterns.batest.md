@@ -1,20 +1,20 @@
 # Cross-module inline exporter and receiver-local mut purity (`BIP061-I4`)
 
 ```babble
-;; babble module=xm_mut_a.ba
+# babble module=xm_mut_a.ba
 export def MutA = class (var seed: int, var flag: bool, var tag: string, def base: int = 5) (
     def derived: int = this.base * 2
     def withVarRet = fn mut (d: int): int -> (var t = this.seed + d; t = t + 1; this.seed = t; return t)
     def withIfNoElse = fn mut (d: int): null -> (if d > 0 then (this.seed = d); null)
     def withLogic = fn mut (a: bool, b: bool): bool -> (this.flag = (not a) or (a and b); this.flag & b | a)
-    def withModDiv = fn mut (d: int): int -> (this.seed = (-d + ~d) mod 7 + (this.derived // 2); this.seed)
+    def withModDiv = fn mut (d: int): int -> (this.seed = (-d + ~d) % 7 + (this.derived // 2); this.seed)
     def withDbl = fn mut (d: double): double -> (this.seed = this.seed + 1; this.seed + d)
     def withStr = fn mut (s: string): bool -> (this.tag = this.tag + s; this.tag == s or this.tag != "z")
 )
 ```
 
 ```babble
-;; babble module=xm_mut_b.ba
+# babble module=xm_mut_b.ba
 export def MutB = class (var seed: int) (
     def touch = fn mut (): MutB -> (this.seed = this.seed + 1; this)
     def withNarrow = fn mut (x: string?): int -> (def v = if x != null then (x.length()) else (0); this.seed = v; v)
@@ -27,9 +27,9 @@ export def MutB = class (var seed: int) (
 ```
 
 ```babble
-;; babble module=xm_pat.ba
-export def Pair = record (a: int, b: int) ()
-export def mScalar = fn (x: int): int -> (match x case 0 | 1 then (1) case < 0 then (2) case 2..5 then (3) else (4))
+# babble module=xm_pat.ba
+export def Pair = record (a: int, b: int)
+export def mScalar = fn (x: int): int -> (match x case 0 or 1 then (1) case < 0 then (2) case 2..5 then (3) else (4))
 export def mType = fn (x: any): int -> (match x case def n: int then (n) case is string then (2) else (0))
 export def mMem = fn (x: int, xs: const list of int): bool -> (match x case in xs then (true) else (false))
 export def mVal = fn (x: int, k: int): int -> (match x case (k + 1) then (1) else (0))
@@ -38,7 +38,7 @@ export def mRec = fn (p: Pair): int -> (match p case is Pair(def u, def v) then 
 ```
 
 ```babble
-;; babble module=xm_enum.ba
+# babble module=xm_enum.ba
 def Pair = import("xm_pat.ba").Pair
 export def E = enum (
     def A
@@ -47,14 +47,14 @@ export def E = enum (
 )
 export def mSeq = fn (xs: const array of int): int -> (match xs case is array(def h, _) then (h) else (0))
 export def mSeqBad = fn (xs: const array of Pair): int -> (match xs case is array(is Pair(def u, _)) then (u) else (0))
-export def mEnum = fn (e: E): int -> (match e case E.A | E.B then (1) case E.C..E.C then (2))
+export def mEnum = fn (e: E): int -> (match e case E.A or E.B then (1) case E.C..E.C then (2))
 export def mEnumOp = fn (e: E): int -> (e.ordinal)
 export def mEnumConst = fn (): E -> (E.A)
-export def mEnumRange = fn (): int -> (var n = 0; for _ in E.A..E.C then (n += 1); n)
+export def mEnumRange = fn (): int -> (var n = 0; for _ in E.A..E.C do (n += 1); n)
 ```
 
 ```babble
-;; babble preamble
+# babble preamble
 def ma = import("xm_mut_a.ba")
 def mb = import("xm_mut_b.ba")
 def mp = import("xm_pat.ba")
@@ -85,7 +85,7 @@ Warning: Add explicit parentheses to clarify precedence between '&' and '|'
 def b = mb.MutB(10)
 assert(same(b.touch(), b) and b.withNarrow("hi") == 2 and b.withNarrow(null) == 0)
 assert(b.withCast(9) == 9 and b.withDivElse(-3) == -3 and b.withCompound(4) == 1 and b.withBlock(2) == 6)
-assert(b.withThrow(1) == 1 and try (b.withThrow(-1)) catch _ then (-1) == -1)
+assert(b.withThrow(1) == 1 and try (b.withThrow(-1)) catch _ (-1) == -1)
 ```
 
 ```stderr

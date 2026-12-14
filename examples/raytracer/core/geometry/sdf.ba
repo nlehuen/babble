@@ -1,7 +1,7 @@
-;; Pure-Babble Signed Distance Field (SDF) interface and Inigo Quilez 3D primitives.
-;; Every primitive is a strictly immutable `record` returning exact Euclidean signed distance
-;; (< 0 inside, 0 on surface, > 0 outside) with a tight conservative AABB for BVH acceleration
-;; and raymarch interval clipping.
+# Pure-Babble Signed Distance Field (SDF) interface and Inigo Quilez 3D primitives.
+# Every primitive is a strictly immutable `record` returning exact Euclidean signed distance
+# (< 0 inside, 0 on surface, > 0 outside) with a tight conservative AABB for BVH acceleration
+# and raymarch interval clipping.
 
 def math = import("std/math")
 def Vec3 = import("../vec3.ba").Vec3
@@ -9,14 +9,14 @@ def AABB = import("../aabb.ba").AABB
 def Describable = import("../interfaces.ba").Describable
 
 export def Sdf = interface extends Describable, Send, Sync (
-    ;; Signed distance from point p to the surface (< 0 inside, 0 on boundary, > 0 outside).
+    # Signed distance from point p to the surface (< 0 inside, 0 on boundary, > 0 outside).
     def distance: fn (p: Vec3): double
-    ;; Conservative world-space AABB enclosing all points where distance(p) <= 0.
+    # Conservative world-space AABB enclosing all points where distance(p) <= 0.
     def boundingBox: fn (): AABB
     def kind = fn (): string -> ("sdf")
 )
 
-;; Exact sphere SDF centered at `center` with radius `radius`.
+# Exact sphere SDF centered at `center` with radius `radius`.
 export def SdfSphere = record (center: Vec3, radius: double) implements Sdf (
     private def bbox: AABB
 
@@ -42,7 +42,7 @@ export def SdfSphere = record (center: Vec3, radius: double) implements Sdf (
     )
 )
 
-;; Exact axis-aligned box SDF centered at the origin with half-extents `halfExtents`.
+# Exact axis-aligned box SDF centered at the origin with half-extents `halfExtents`.
 export def SdfBox = record (halfExtents: Vec3) implements Sdf (
     private def bbox: AABB
 
@@ -63,8 +63,8 @@ export def SdfBox = record (halfExtents: Vec3) implements Sdf (
     def kind = fn (): string -> ("sdf_box")
 )
 
-;; Exact rounded box SDF centered at the origin: core half-extents `halfExtents` expanded by `radius`
-;; (so the outer half-extents are `halfExtents + Vec3(radius, radius, radius)`).
+# Exact rounded box SDF centered at the origin: core half-extents `halfExtents` expanded by `radius`
+# (so the outer half-extents are `halfExtents + Vec3(radius, radius, radius)`).
 export def SdfRoundBox = record (halfExtents: Vec3, radius: double) implements Sdf (
     private def bbox: AABB
 
@@ -85,7 +85,7 @@ export def SdfRoundBox = record (halfExtents: Vec3, radius: double) implements S
 
     def kind = fn (): string -> ("sdf_round_box")
 ) static (
-    ;; Constructs a rounded box whose final outer half-extents match `outerHalfExtents`.
+    # Constructs a rounded box whose final outer half-extents match `outerHalfExtents`.
     def fromOuter = fn (outerHalfExtents: Vec3, radius: double): SdfRoundBox -> (
         def r: double = math.max(0.0, radius)
         this(
@@ -99,8 +99,8 @@ export def SdfRoundBox = record (halfExtents: Vec3, radius: double) implements S
     )
 )
 
-;; Exact wireframe box frame SDF (IQ's sdBoxFrame) with outer half-extents `halfExtents`
-;; and beam thickness `thickness`.
+# Exact wireframe box frame SDF (IQ's sdBoxFrame) with outer half-extents `halfExtents`
+# and beam thickness `thickness`.
 export def SdfBoxFrame = record (halfExtents: Vec3, thickness: double) implements Sdf (
     private def bbox: AABB
 
@@ -137,7 +137,7 @@ export def SdfBoxFrame = record (halfExtents: Vec3, thickness: double) implement
     def kind = fn (): string -> ("sdf_box_frame")
 )
 
-;; Exact torus SDF lying in the XZ plane (axis along +Y) with major and minor tube radii.
+# Exact torus SDF lying in the XZ plane (axis along +Y) with major and minor tube radii.
 export def SdfTorus = record (majorRadius: double, minorRadius: double) implements Sdf (
     private def bbox: AABB
 
@@ -158,7 +158,7 @@ export def SdfTorus = record (majorRadius: double, minorRadius: double) implemen
     def kind = fn (): string -> ("sdf_torus")
 )
 
-;; Exact capsule (line segment swept by a sphere) from `a` to `b` with radius `radius`.
+# Exact capsule (line segment swept by a sphere) from `a` to `b` with radius `radius`.
 export def SdfCapsule = record (a: Vec3, b: Vec3, radius: double) implements Sdf (
     private def ba: Vec3
     private def invBaDot: double
@@ -182,7 +182,7 @@ export def SdfCapsule = record (a: Vec3, b: Vec3, radius: double) implements Sdf
     def kind = fn (): string -> ("sdf_capsule")
 )
 
-;; Exact capped vertical cylinder SDF centered at origin along the Y axis.
+# Exact capped vertical cylinder SDF centered at origin along the Y axis.
 export def SdfCylinder = record (radius: double, halfHeight: double) implements Sdf (
     private def bbox: AABB
 
@@ -205,7 +205,7 @@ export def SdfCylinder = record (radius: double, halfHeight: double) implements 
     def kind = fn (): string -> ("sdf_cylinder")
 )
 
-;; Exact regular octahedron SDF (IQ's sdOctahedron) centered at origin with half-diagonal `size`.
+# Exact regular octahedron SDF (IQ's sdOctahedron) centered at origin with half-diagonal `size`.
 export def SdfOctahedron = record (size: double) implements Sdf (
     private def bbox: AABB
 
@@ -247,7 +247,7 @@ export def SdfOctahedron = record (size: double) implements Sdf (
     def kind = fn (): string -> ("sdf_octahedron")
 )
 
-;; Procedural SDF adapter wrapping an arbitrary pure distance function and conservative AABB.
+# Procedural SDF adapter wrapping an arbitrary pure distance function and conservative AABB.
 export def SdfFn = record (
     distFn: fn threadsafe (p: Vec3): double,
     bbox: AABB,
@@ -262,7 +262,7 @@ export def SdfFn = record (
     def kind = fn (): string -> (this.label)
 )
 
-;; Ellipsoid SDF (IQ's sdEllipsoid) centered at origin with semi-axes `radii`.
+# Ellipsoid SDF (IQ's sdEllipsoid) centered at origin with semi-axes `radii`.
 export def SdfEllipsoid = record (radii: Vec3) implements Sdf (
     private def invR: Vec3
     private def invR2: Vec3
@@ -293,7 +293,7 @@ export def SdfEllipsoid = record (radii: Vec3) implements Sdf (
     def kind = fn (): string -> ("sdf_ellipsoid")
 )
 
-;; Exact tapered round cone SDF (IQ's sdRoundCone) from `a` (radius `r1`) to `b` (radius `r2`).
+# Exact tapered round cone SDF (IQ's sdRoundCone) from `a` (radius `r1`) to `b` (radius `r2`).
 export def SdfRoundCone = record (a: Vec3, b: Vec3, r1: double, r2: double) implements Sdf (
     private def ba: Vec3
     private def l2: double

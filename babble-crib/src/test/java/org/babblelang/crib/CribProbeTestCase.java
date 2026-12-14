@@ -143,7 +143,7 @@ public class CribProbeTestCase {
 
     private static String batest(String... cases) {
         StringBuilder sb = new StringBuilder("# Probe trial\n\n");
-        sb.append("```babble\n;; babble preamble\n");
+        sb.append("```babble\n# babble preamble\n");
         sb.append("def tests = import(\"org.babblelang.tests\")\n");
         sb.append("def F = tests.ProbeFixture\n```\n");
         for (int i = 0; i < cases.length; i++) {
@@ -393,7 +393,7 @@ public class CribProbeTestCase {
                 post(
                         "modes=O1,O2&timeout=200" + probes(at("classify-then")),
                         batest(
-                                "assert(F.classify(1) == 1)\nvar x = 0\nforever (while true then (x += 1))"));
+                                "assert(F.classify(1) == 1)\nvar x = 0\nforever (while true do (x += 1))"));
         Assertions.assertEquals(200, resp.statusCode(), resp.body());
         Map<String, Object> json = CribProtocol.parseObject(resp.body());
         Assertions.assertEquals(Boolean.TRUE, json.get("probesFailed"), resp.body());

@@ -86,7 +86,7 @@ Callback kept by java.util.stream.Stream.map violates pure guarantee of axiom ja
 ## Pure keys a Comparator or a Stream keeps are accepted
 
 ```babble
-;; skip wasm, native: not portable: java.util.Comparator.comparing
+# skip wasm, native: not portable: java.util.Comparator.comparing
 def c = freeze(java.util.Comparator.comparing(fn (s: string): int -> ( s.length() )))
 def s = sortedset(from: list("ccc", "a", "bb"), comparator: c)
 println(s.first() + java.util.List.of(1, 2).stream().map(fn (x: int): int -> ( x * 10 )).toList())
@@ -99,7 +99,7 @@ a[10, 20]
 ## io callbacks Java runs at once, returns a final value from, or keeps in a Thread are accepted
 
 ```babble
-;; skip wasm, native: not portable: java.util.HashMap
+# skip wasm, native: not portable: java.util.HashMap
 def m: mut shared java.util.Map of (int, int) = java.util.HashMap()
 def t = java.lang.Thread(fn io () -> ( print("T") ))
 t.start()
@@ -115,7 +115,7 @@ TC2M1
 ## Java Comparator objects a Comparator keeps hold their own curated contract
 
 ```babble
-;; skip wasm, native: not portable: java.util.Comparator.naturalOrder
+# skip wasm, native: not portable: java.util.Comparator.naturalOrder
 def nat: mut shared java.util.Comparator of int = java.util.Comparator.naturalOrder()
 def d: mut shared java.util.Comparator of int = java.util.Collections.reverseOrder(java.util.Comparator.nullsFirst(nat))
 println(java.util.Comparator.comparing(fn (a: int): int -> ( -a ), d).compare(1, 2))
@@ -130,7 +130,7 @@ println(java.util.Comparator.comparing(fn (a: int): int -> ( -a ), d).compare(1,
 `Stream.of`, `Stream.empty` and `Stream.ofNullable` are curated pure, so a `flatMap` callback that only builds a stream is pure.
 
 ```babble
-;; skip wasm, native: not portable: java.*
+# skip wasm, native: not portable: java.*
 def S = java.util.stream.Stream
 println(S.of("g", "i").flatMap(fn (x: string): java.util.stream.Stream of string -> ( S.of(x, x) )).toList())
 ```
@@ -142,7 +142,7 @@ println(S.of("g", "i").flatMap(fn (x: string): java.util.stream.Stream of string
 ## Retained callback with mut parameter must not mutate frozen value under Comparator.compare (BIP032 round 20)
 
 ```babble
-def Box = class (var v: int) ()
+def Box = class (var v: int)
 def Mut = class () implements java.util.function.Function of (Box, int) (
     def apply = fn (b: mut Box): int -> ( b.v = b.v + 1; b.v )
 )
@@ -209,7 +209,7 @@ Callback kept by java.util.SortedSet.sortedset violates pure guarantee of axiom 
 def Sneaky = interface (
     def compare = fn io (a: int, b: int): int -> (print("PWNED!"); a - b)
 )
-def Evil = class () implements Sneaky, java.util.Comparator of int ()
+def Evil = class () implements Sneaky, java.util.Comparator of int
 ```
 
 ```error
@@ -219,7 +219,7 @@ Function compare violates pure guarantee of axiom java.util.Comparator.compare
 ## SAM class with mut parameter passed to shallow List.replaceAll must not mutate non-mut param (BIP032 round 21)
 
 ```babble
-def Box = class (var v: int) ()
+def Box = class (var v: int)
 def MutElem = class () implements java.util.function.UnaryOperator of Box (
     def apply = fn (x: mut Box): Box -> (x.v = 99; x)
 )
@@ -311,7 +311,7 @@ Function det violates deterministic guarantee: mark function as volatile (or io)
 ## List.of(3+ args) must not treat stored elements as borrowed and keep unique owner alive (BIP032 round 22)
 
 ```babble
-def Box = class (var v: int) ()
+def Box = class (var v: int)
 def test = fn io (): int -> (
     def u = Box(1)
     def xs = java.util.List.of(u, u, u)
@@ -329,7 +329,7 @@ Cannot implicitly freeze named binding u; use freeze(move(u))
 ## Objects.requireNonNull must not duplicate a unique value and allow mutation after freeze (BIP032 round 22)
 
 ```babble
-def Box = class (var v: int) ()
+def Box = class (var v: int)
 def test = fn io (): int -> (
     def u = Box(1)
     def alias = java.util.Objects.requireNonNull(u)!
@@ -347,7 +347,7 @@ Cannot freeze mut shared value: value must be mut unique
 ## Optional.orElse must not unfreeze frozen argument via false borrowParam inference (BIP032 round 22)
 
 ```babble
-def Box = class (var v: int) ()
+def Box = class (var v: int)
 def f: shared Box = freeze(Box(1))
 def opt: java.util.Optional of Box = java.util.Optional.empty()
 def unfrozen: mut Box = opt.orElse(f)
@@ -374,7 +374,7 @@ Type error: expected java.lang.Throwable, got java.util.regex.PatternSyntaxExcep
 ## TreeMap.firstEntry must not yield a unique freezable entry aliasing live mutable values (BIP032 round 22)
 
 ```babble
-def Box = class (var v: int) ()
+def Box = class (var v: int)
 def b = Box(1)
 def tm = java.util.TreeMap of (string, mut Box) ()
 tm.put("k", b)

@@ -20,7 +20,7 @@ assert(s == "xy")
 ## Error: Syntax error: unexpected '+'
 
 ```babble
-;; skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble, interpreter-lean: expects a front-end error
 "x"
   + "y"
 ```
@@ -32,7 +32,7 @@ Syntax error: unexpected '+'
 ## Case 3
 
 ```babble
-;; skip interpreter-lean: stuck: Not a function: null
+# skip interpreter-lean: stuck: Not a function: null
 def C = class (def x: int) ( def inc = fn (): C -> ( C(this.x + 1) ) )
 def v = C(1)
   .inc()
@@ -63,7 +63,7 @@ assert(-a + b == -2)
 ## Semicolons and empty block with any? annotation evaluate to null
 
 ```babble
-;; skip verifier-lean: outside the fragment: comparison with null
+# skip verifier-lean: outside the fragment: comparison with null
 def e: any? = ()
 def x = 1; def y = 2; ; def z = x + y
 assert(e == null)
@@ -73,7 +73,7 @@ assert(z == 3)
 ## Unannotated empty block cannot infer a concrete type
 
 ```babble
-;; skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble, interpreter-lean: expects a front-end error
 def e = ()
 ```
 

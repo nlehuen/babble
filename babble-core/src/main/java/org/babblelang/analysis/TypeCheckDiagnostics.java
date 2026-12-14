@@ -226,7 +226,8 @@ final class TypeCheckDiagnostics {
                             && asCtx.right == type)
                     || (type.getParent() instanceof BabbleParser.IsExpressionContext isCtx
                             && isCtx.right == type)
-                    || type.getParent() instanceof BabbleParser.PatternBindingTypeContext) {
+                    || type.getParent() instanceof BabbleParser.BindingPatternContext
+                    || type.getParent() instanceof BabbleParser.TypeOrDestructurePatternContext) {
                 return;
             }
             checker.annotator.annotation(type, checker.scopeOf(type));
@@ -389,8 +390,9 @@ final class TypeCheckDiagnostics {
             return Type.ERROR;
         }
         BabbleParser.SimpleTypeContext singleSimple = null;
-        if (ctx.right.bareType().nullableType().size() == 1
-                && ctx.right.bareType().nullableType(0)
+        if (ctx.right.unionType().intersectionType().size() == 1
+                && ctx.right.unionType().intersectionType(0).nullableType().size() == 1
+                && ctx.right.unionType().intersectionType(0).nullableType(0)
                         instanceof BabbleParser.NonParenTypeContext nonParen
                 && nonParen.nonParenNullableType()
                         instanceof BabbleParser.NonParenSimpleContext nonParenSimple) {

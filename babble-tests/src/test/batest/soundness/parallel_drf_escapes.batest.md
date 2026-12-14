@@ -148,7 +148,7 @@ apply(bad, 1)
 ```
 
 ```error
-Type error: expected io threadsafe mut (p0: int): int, got io (x: int): int
+Type error: expected mut io threadsafe (p0: int): int, got io (x: int): int
 ```
 
 ## Reject returning non-Send interface value from parallel branch
@@ -217,7 +217,7 @@ Cannot return scoped-borrowed outer variable 'xs' from parallel branch: use move
 ## Reject indirect scoped-borrow escape via Box wrapper from parallel branch
 
 ```babble
-def Box = class (def items: mut list of int) ()
+def Box = class (def items: mut list of int)
 def xs = list(1, 2, 3)
 parallel (
     def a = Box(xs)
@@ -232,7 +232,7 @@ Cannot return scoped-borrowed outer variable 'xs' from parallel branch: use move
 ## Reject scoped-borrow escape via mutable element extracted from outer list
 
 ```babble
-def Cell = class (var n: int) ()
+def Cell = class (var n: int)
 def xs = list of mut Cell (Cell(1))
 parallel (
     def a = xs.get(0)
@@ -268,7 +268,7 @@ Cannot move xs: variable is not unique (reaches a non-unique value)
 ## Reject mutating outer unique class field inside parallel without move
 
 ```babble
-def Box = class (var n: int) ()
+def Box = class (var n: int)
 def b = Box(0)
 parallel (
     def a = (b.n = 1; 1)
@@ -284,8 +284,8 @@ Parallel branch must be threadsafe: mutates outer variable 'b' without move
 
 ```babble
 def NonSend = interface (def get: fn (): int)
-def Box of T = class (def v: T) ()
-def acceptSend = fn of (T: Send) (x: T): int -> (1)
+def Box of T = class (def v: T)
+def acceptSend of (T: Send) = fn (x: T): int -> (1)
 def Impl = record (n: int) implements NonSend (def get = fn (): int -> (this.n))
 def b: Box of NonSend = Box of NonSend (Impl(1))
 acceptSend(b)
@@ -300,7 +300,7 @@ Type error: type argument Box(borrowed NonSend) does not satisfy bound Send
 ```babble
 def NonSend = interface (def get: fn (): int)
 def Impl = record (n: int) implements NonSend (def get = fn (): int -> (this.n))
-def acceptSend = fn of (T: Send) (x: T): int -> (1)
+def acceptSend of (T: Send) = fn (x: T): int -> (1)
 def u: int | NonSend = Impl(2)
 acceptSend(u)
 ```

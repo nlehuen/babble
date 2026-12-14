@@ -3,11 +3,11 @@
 Covers AVL tree growth, left/right rotations, 2-child removal, iteration, hash set/map rehashing and tombstones, deterministic hashing across primitive types, and `ArrayList` operations across JVM and portable implementations.
 
 ```babble
-;; babble preamble
+# babble preamble
 def col = import("std/collections")
 def throws = fn io (f: fn io (): any?): bool -> (
     var ok = false
-    try (f()) catch _ then (ok = true)
+    try (f()) catch _ (ok = true)
     ok
 )
 ```
@@ -21,9 +21,9 @@ interpreter-lean: stuck: No such name: import; unsupported: char literal; unsupp
 ```babble
 def m = col.treeMap of (int, int)()
 var i: int = 1
-while i <= 20 then (m.put(i, i * 10); i += 1)
+while i <= 20 do (m.put(i, i * 10); i += 1)
 i = 40
-while i > 20 then (m.put(i, i * 10); i -= 1)
+while i > 20 do (m.put(i, i * 10); i -= 1)
 m.put(25, 999); m.put(15, 155)
 assert(m.size() == 40 and not m.isEmpty() and m.firstKey() == 1 and m.lastKey() == 40)
 assert(m.get(25)! == 999 and m.getOrDefault(99, -1) == -1 and m.getOrDefault(15, -1) == 155)
@@ -33,7 +33,7 @@ assert(m.get(25)! == 999 and m.getOrDefault(99, -1) == -1 and m.getOrDefault(15,
 
 ```babble
 def m = col.treeMap of (int, string)()
-for k in list(30, 10, 20, 50, 40, 60, 5, 15, 25, 35, 45) then (m.put(k, "v" + k))
+for k in list(30, 10, 20, 50, 40, 60, 5, 15, 25, 35, 45) do (m.put(k, "v" + k))
 assert(m.remove(20)! == "v20" and m.remove(50)! == "v50" and m.remove(5)! == "v5" and m.remove(99) == null)
 assert(m.size() == 8 and m.values().size() == 8 and m.keySet().size() == 8)
 m.clear()
@@ -44,10 +44,10 @@ assert(m.isEmpty() and throws(fn io (): any? -> (m.firstKey())))
 
 ```babble
 def s = col.treeSet of int()
-for x in list(8, 3, 10, 1, 6, 14, 4, 7, 13) then (s.add(x))
+for x in list(8, 3, 10, 1, 6, 14, 4, 7, 13) do (s.add(x))
 assert(not s.add(6) and s.first() == 1 and s.last() == 14)
 var sum: int = 0
-for x in s then (sum += x)
+for x in s do (sum += x)
 assert(sum == 66 and s.remove(3) and not s.remove(99))
 s.clear()
 assert(s.isEmpty() and throws(fn io (): any? -> (s.first())) and throws(fn io (): any? -> (s.last())))
@@ -88,11 +88,11 @@ rm.clear(); assert(throws(fn io (): any? -> (rm.lastKey())))
 def s = col.linkedHashSet of int()
 assert(s.isEmpty())
 var i: int = 0
-while i < 24 then (assert(s.add(i)); i += 1)
+while i < 24 do (assert(s.add(i)); i += 1)
 assert(not s.add(5) and s.size() == 24 and s.remove(0) and s.remove(12) and s.remove(23) and not s.remove(99))
 assert(s.add(12))
 var n: int = 0
-for _ in s then (n += 1)
+for _ in s do (n += 1)
 assert(n == 22)
 s.clear()
 assert(s.isEmpty() and not s.contains(1))
@@ -103,7 +103,7 @@ assert(s.isEmpty() and not s.contains(1))
 ```babble
 def m = col.linkedHashMap of (int, string)()
 var i: int = 0
-while i < 24 then (m.put(i, "v" + i); i += 1)
+while i < 24 do (m.put(i, "v" + i); i += 1)
 assert(m.put(5, "FIVE")! == "v5" and m.containsValue("FIVE") and not m.containsValue("no"))
 assert(m.getOrDefault(5, "x") == "FIVE" and m.getOrDefault(99, "x") == "x")
 assert(m.keySet().size() == 24 and m.values().size() == 24 and m.remove(0)! == "v0")
@@ -125,7 +125,7 @@ assert(s.contains(true) and s.contains(false) and s.contains("abc") and not s.co
 def a = col.arrayList of int()
 assert(a.isEmpty())
 var i: int = 0
-while i < 12 then (a.add(i mod 4); i += 1)
+while i < 12 do (a.add(i % 4); i += 1)
 assert(a.indexOf(2) == 2 and a.lastIndexOf(2) == 10 and a.indexOf(9) == -1 and a.lastIndexOf(9) == -1)
 assert(a.contains(3) and not a.contains(9) and a.set(0, 77) == 0 and a.remove(int(0)) == 77)
 assert(throws(fn io (): any? -> (a.get(-1))))
@@ -159,7 +159,7 @@ s.add(20); s.add(10); s.add(30); s.add(25); s.add(22)
 assert(s.size() == 5 and not s.isEmpty() and s.contains(22))
 def it = s.iterator()
 var sum = 0
-while it.hasNext() then (sum += it.next())
+while it.hasNext() do (sum += it.next())
 assert(sum == 107 and throws(fn io (): any? -> (it.next())))
 ```
 
@@ -186,7 +186,7 @@ assert(tf.first() == float(1.0) and tc.last() == 'c' and not tb.first())
 
 ```babble
 def me = col.MapEntry("k", 7); assert(me.getKey() == "k" and me.getValue() == 7)
-def Box = class (def x: int) ()
+def Box = class (def x: int)
 def bad = col.treeSet of Box()
 assert(throws(fn io (): any? -> (bad.add(Box(1)); bad.add(Box(2)))))
 def a = col.arrayList of int(); a.add(10); a.add(20)
@@ -208,7 +208,7 @@ assert(throws(fn io (): any? -> (it2.next())))
 ```babble
 def m = col.linkedHashMap of (int, int)()
 assert(m.isEmpty() and m.get(1) == null and m.remove(1) == null and not m.containsKey(1))
-var i = 0; while i < 12 then (m.put(i, i * 10); i += 1)
+var i = 0; while i < 12 do (m.put(i, i * 10); i += 1)
 assert(not m.isEmpty() and m.containsKey(5) and m.remove(0) == 0 and m.remove(6) == 60 and m.remove(11) == 110)
 m.put(0, 1); m.put(12, 120); assert(m.get(0) == 1 and m.size() == 11)
 ```

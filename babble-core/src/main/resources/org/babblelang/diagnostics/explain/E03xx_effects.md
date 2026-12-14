@@ -92,7 +92,7 @@ A `unique` binding was read or moved again after ownership had already been tran
 ### Failing example
 
 ```babble fail=E0305
-def Box = class (var n: int) ()
+def Box = class (var n: int)
 def take = fn (b: unique Box): int -> ( b.n )
 def b: unique Box = Box(1)
 def x = take(move(b))
@@ -102,7 +102,7 @@ b.n
 ### Fixed example
 
 ```babble ok
-def Box = class (var n: int) ()
+def Box = class (var n: int)
 def take = fn (b: unique Box): int -> ( b.n )
 def b: unique Box = Box(1)
 take(move(b))
@@ -115,7 +115,7 @@ Two arguments to a call aliased the same mutable reference while at least one pa
 ### Failing example
 
 ```babble fail=E0306
-def Box = class (var n: int) ()
+def Box = class (var n: int)
 def bumpBoth = fn (a: mut Box, b: mut Box): int -> (
     a.n = a.n + 1
     b.n = b.n + 1
@@ -128,7 +128,7 @@ bumpBoth(x, x)
 ### Fixed example
 
 ```babble ok
-def Box = class (var n: int) ()
+def Box = class (var n: int)
 def bumpBoth = fn (a: mut Box, b: mut Box): int -> (
     a.n = a.n + 1
     b.n = b.n + 1
@@ -246,7 +246,7 @@ Code attempted to mutate a value that has been frozen with `freeze(...)` or type
 ### Failing example
 
 ```babble fail=E0313
-def Box = class (var n: int) ()
+def Box = class (var n: int)
 def b: shared Box = freeze(Box(1))
 b.n = 2
 ```
@@ -254,7 +254,7 @@ b.n = 2
 ### Fixed example
 
 ```babble ok
-def Box = class (var n: int) ()
+def Box = class (var n: int)
 def b = Box(1)
 b.n = 2
 b.n

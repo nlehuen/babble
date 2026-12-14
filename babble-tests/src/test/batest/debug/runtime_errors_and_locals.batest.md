@@ -37,7 +37,7 @@ def scoped = fn (f: bool): int -> (
         def k = a + 1
         if not f then ( throw exception("ab") )
         a = k
-    ) catch e: exception then (
+    ) catch e: exception (
         def m = e.getMessage()!
         a = m.length()
     )
@@ -136,7 +136,7 @@ error\[E0605\]:.*
 ## Runtime E0606 uncaught record throw diagnostic
 
 ```babble
-def Boom = record (msg: string) ()
+def Boom = record (msg: string)
 throw Boom("kaboom")
 ```
 
@@ -159,7 +159,7 @@ error\[E0607\]:.*
 ## Runtime E0609 dynamic import failure diagnostic
 
 ```babble
-;; skip wasm, native: not portable: dynamic import
+# skip wasm, native: not portable: dynamic import
 def name = "missing_" + "mod.ba"
 import(name)
 ```
@@ -209,7 +209,7 @@ at <module> (<input>:6)
 ## Static class method stack frame
 
 ```babble
-def Util = class () () static (
+def Util = class () static (
     def fail = fn (n: int): int -> ( 10 // n )
 )
 Util.fail(0)
@@ -347,7 +347,7 @@ at <module> (<input>:6)
 ## Anonymous record static method stack frame
 
 ```babble
-(record () () static ( def fail = fn (n: int): int -> ( 10 // n ) )).fail(0)
+(record () static ( def fail = fn (n: int): int -> ( 10 // n ) )).fail(0)
 ```
 
 ```diagnostic
@@ -363,7 +363,7 @@ at <module> (<input>:1)
 ## Anonymous class static method stack frame
 
 ```babble
-(class () () static ( def fail = fn (n: int): int -> ( 10 // n ) )).fail(0)
+(class () static ( def fail = fn (n: int): int -> ( 10 // n ) )).fail(0)
 ```
 
 ```diagnostic
@@ -411,7 +411,7 @@ at <module> (<input>:1)
 ## Qualified sibling call inside static block keeps both owner frames
 
 ```babble
-def Util = class () () static (
+def Util = class () static (
     def fail = fn (n: int): int -> ( 10 // n )
     def wrap = fn (n: int): int -> ( Util.fail(n) )
 )
@@ -432,7 +432,7 @@ at <module> (<input>:5)
 ## First-class static method value keeps owner frame
 
 ```babble
-def Util = class () () static (
+def Util = class () static (
     def fail = fn (n: int): int -> ( 10 // n )
 )
 def f: fn (int): int = Util.fail
@@ -469,7 +469,7 @@ at <module> (<input>:2)
 ## Floor modulo by zero preserves stack-trace parity
 
 ```babble
-def rem = fn (n: int): int -> ( 10 mod n )
+def rem = fn (n: int): int -> ( 10 % n )
 rem(0)
 ```
 
@@ -486,8 +486,8 @@ at <module> (<input>:2)
 ## Java interop exception preserves E0607 code
 
 ```babble
-;; skip babblebabble: uses Java classes
-;; skip wasm, native: not portable: java.lang.Integer.parseInt
+# skip babblebabble: uses Java classes
+# skip wasm, native: not portable: java.lang.Integer.parseInt
 def parse = fn io (s: string): int -> ( java.lang.Integer.parseInt(s) )
 parse("abc")
 ```
@@ -500,8 +500,8 @@ error\[E0607\]:.*NumberFormatException.*
 ## Java interop IllegalStateException yields E0608 code
 
 ```babble
-;; skip babblebabble: uses Java classes
-;; skip wasm, native: not portable: java.util.ArrayList
+# skip babblebabble: uses Java classes
+# skip wasm, native: not portable: java.util.ArrayList
 def fail = fn io (): null -> (
     def it = java.util.ArrayList of int ().iterator()
     it.remove()
@@ -518,8 +518,8 @@ error\[E0608\]:.*IllegalStateException.*
 ## ArrayStoreException yields E0604 code
 
 ```babble
-;; skip babblebabble: uses Java classes
-;; skip wasm, native: not portable: java.lang.System.arraycopy
+# skip babblebabble: uses Java classes
+# skip wasm, native: not portable: java.lang.System.arraycopy
 def badStore = fn io (): null -> (
     def src = array of int (1)
     def dst = array of string? (1)

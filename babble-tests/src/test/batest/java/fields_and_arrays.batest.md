@@ -10,7 +10,7 @@ interpreter-lean: stuck: No such name: java; expects a front-end error
 ## Case 1
 
 ```babble
-;; skip wasm, native: not portable: java.awt.Point
+# skip wasm, native: not portable: java.awt.Point
 def pt = java.awt.Point(3, 4)
 def origX = pt.x
 pt.x = 10
@@ -24,7 +24,7 @@ assert(java.lang.Integer.MIN_VALUE == -2147483648)
 ## Case 2
 
 ```babble
-;; skip wasm, native: not portable: java.*
+# skip wasm, native: not portable: java.*
 def Array = java.lang.reflect.Array
 def arr = Array.newInstance(java.lang.Integer.TYPE, 3)
 Array.setInt(arr, 0, 10)

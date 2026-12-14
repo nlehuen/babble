@@ -1,15 +1,15 @@
-;; Internal XXH64 checksum implementation (RFC 8878 §3.1.1, BIP060-I1).
-;; Pure portable Babble importing only std/math and zstd/common.
+# Internal XXH64 checksum implementation (RFC 8878 §3.1.1, BIP060-I1).
+# Pure portable Babble importing only std/math and zstd/common.
 
 def math = import("std/math")
 def common = import("common.ba")
 
-;; XXH64 primes as verified signed 64-bit two's-complement decimal literals
-def PRIME64_1: long = -7046029288634856825L  ;; 0x9E3779B185EBCA87
-def PRIME64_2: long = -4417276706812531889L  ;; 0xC2B2AE3D27D4EB4F
-def PRIME64_3: long = 1609587929392839161L   ;; 0x165667B19E3779F9
-def PRIME64_4: long = -8796714831421723037L  ;; 0x85EBCA77C2B2AE63
-def PRIME64_5: long = 2870177450012600261L   ;; 0x27D4EB2F165667C5
+# XXH64 primes as verified signed 64-bit two's-complement decimal literals
+def PRIME64_1: long = -7046029288634856825L  # 0x9E3779B185EBCA87
+def PRIME64_2: long = -4417276706812531889L  # 0xC2B2AE3D27D4EB4F
+def PRIME64_3: long = 1609587929392839161L   # 0x165667B19E3779F9
+def PRIME64_4: long = -8796714831421723037L  # 0x85EBCA77C2B2AE63
+def PRIME64_5: long = 2870177450012600261L   # 0x27D4EB2F165667C5
 
 def round = fn nothrow (acc: long, input: long): long -> (
     math.rotateLeft(acc + input * PRIME64_2, 31) * PRIME64_1
@@ -30,7 +30,7 @@ def finalizeTail = fn (h0: long, buf: array of byte, off: int, len: int): long -
     var h = h0
     var p = off
     def end = off + len
-    while p + 8 <= end then (
+    while p + 8 <= end do (
         def k1 = round(0L, common.readI64LE(buf, p))
         h = math.rotateLeft(h ^ k1, 27) * PRIME64_1 + PRIME64_4
         p += 8
@@ -39,7 +39,7 @@ def finalizeTail = fn (h0: long, buf: array of byte, off: int, len: int): long -
         h = math.rotateLeft(h ^ (common.readU32LE(buf, p) * PRIME64_1), 23) * PRIME64_2 + PRIME64_3
         p += 4
     )
-    while p < end then (
+    while p < end do (
         h = math.rotateLeft(h ^ (long(int(buf.get(p)) & 255) * PRIME64_5), 11) * PRIME64_1
         p += 1
     )
@@ -57,7 +57,7 @@ export def Xxh64State = class (
     private def buf: mut array of byte = array of byte (32)
     private var bufLen: int = 0
 
-    def reset = fn mut (): null -> (
+    def reset = fn mut (): void -> (
         this.v1 = this.seed + PRIME64_1 + PRIME64_2
         this.v2 = this.seed + PRIME64_2
         this.v3 = this.seed
@@ -67,7 +67,7 @@ export def Xxh64State = class (
         null
     )
 
-    private def processStripe = fn mut (data: array of byte, off: int): null -> (
+    private def processStripe = fn mut (data: array of byte, off: int): void -> (
         this.v1 = round(this.v1, common.readI64LE(data, off))
         this.v2 = round(this.v2, common.readI64LE(data, off + 8))
         this.v3 = round(this.v3, common.readI64LE(data, off + 16))
@@ -75,24 +75,24 @@ export def Xxh64State = class (
         null
     )
 
-    def update = fn mut (data: array of byte, off: int, len: int): null -> (
-        if len <= 0 then (return null)
+    def update = fn mut (data: array of byte, off: int, len: int): void -> (
+        if len <= 0 then (return)
         this.totalLen += long(len)
         var p = off
         def end = off + len
         if this.bufLen + len < 32 then (
             var i = 0
-            while i < len then (
+            while i < len do (
                 this.buf.set(this.bufLen + i, data.get(p + i))
                 i += 1
             )
             this.bufLen += len
-            return null
+            return
         )
         if this.bufLen > 0 then (
             def need = 32 - this.bufLen
             var i = 0
-            while i < need then (
+            while i < need do (
                 this.buf.set(this.bufLen + i, data.get(p + i))
                 i += 1
             )
@@ -100,14 +100,14 @@ export def Xxh64State = class (
             p += need
             this.bufLen = 0
         )
-        while p + 32 <= end then (
+        while p + 32 <= end do (
             this.processStripe(data, p)
             p += 32
         )
         if p < end then (
             def rem = end - p
             var i = 0
-            while i < rem then (
+            while i < rem do (
                 this.buf.set(i, data.get(p + i))
                 i += 1
             )
@@ -144,7 +144,7 @@ export def xxh64 = fn (data: array of byte, off: int = 0, len: int = -1, seed: l
         var v2 = seed + PRIME64_2
         var v3 = seed
         var v4 = seed - PRIME64_1
-        while p + 32 <= end then (
+        while p + 32 <= end do (
             v1 = round(v1, common.readI64LE(data, p))
             v2 = round(v2, common.readI64LE(data, p + 8))
             v3 = round(v3, common.readI64LE(data, p + 16))

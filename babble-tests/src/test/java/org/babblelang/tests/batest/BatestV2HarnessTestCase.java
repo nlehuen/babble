@@ -33,12 +33,12 @@ public class BatestV2HarnessTestCase {
                 Free Markdown documentation outside fences.
 
                 ```babble
-                ;; babble module=math.ba
+                # babble module=math.ba
                 export def add = fn (a: int, b: int): int -> ( a + b )
                 ```
 
                 ```babble
-                ;; babble preamble
+                # babble preamble
                 def inc = fn (n: int): int -> ( n + 1 )
                 ```
 
@@ -136,7 +136,7 @@ public class BatestV2HarnessTestCase {
                 ## Case-scoped virtual module
 
                 ```babble
-                ;; babble module=local.ba
+                # babble module=local.ba
                 export def secret = 77
                 ```
 
@@ -148,12 +148,12 @@ public class BatestV2HarnessTestCase {
                 ## Multi-input session
 
                 ```babble
-                ;; babble session
+                # babble session
                 def x = 10
                 ```
 
                 ```babble
-                ;; babble session
+                # babble session
                 assert(x + 5 == 15)
                 ```
                 """;
@@ -305,7 +305,7 @@ public class BatestV2HarnessTestCase {
                 IllegalArgumentException.class,
                 () ->
                         BatestParser.parseString(
-                                "## A\n```babble\n;; babble session\n1\n```\n```hir\n;; hir -O1 fn=f\n```\n",
+                                "## A\n```babble\n# babble session\n1\n```\n```hir\n;; hir -O1 fn=f\n```\n",
                                 "session_ir.batest.md"));
         Assertions.assertThrows(
                 IllegalArgumentException.class,

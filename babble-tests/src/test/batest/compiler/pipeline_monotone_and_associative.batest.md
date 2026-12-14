@@ -3,7 +3,7 @@
 References: BIP042-I3, BIP014-I5, org.babblelang.opt.hir.PipelineRewritePass, org.babblelang.ir.egraph.PipelineRules
 
 ```babble
-;; babble preamble
+# babble preamble
 def encode = fn axiom pure nothrow monotone injective (x: int): double -> (
     def r = x * 10.0 + 5.0
     try (r) finally ()
@@ -33,12 +33,12 @@ def combineSub = fn axiom pure nothrow (a: int, b: int): int -> (
 ## Five-step joint saturation (R1 + R4b + AlgebraicRules + R6 + $min fold)
 
 ```babble
-;; skip interpreter-lean: unsupported: 'list'
+# skip interpreter-lean: unsupported: 'list'
 def jointSat = fn (): double -> (
     def scores = list of double ()
-    for x in 0..5000 then ( scores.add(encode(x)) )
+    for x in 0..5000 do ( scores.add(encode(x)) )
     var total = 0.0
-    for s in scores then (
+    for s in scores do (
         if s <= encode(50) then ( total += s )
     )
     total
@@ -95,7 +95,7 @@ fn jointSat () -> double {pure unique}
 ```babble
 def clampRange = fn (lo: int, hi: int, ub: int): int -> (
     var acc = 0
-    for x in lo..hi then (
+    for x in lo..hi do (
         if x >= 2 and x <= ub then ( acc += x )
     )
     acc
@@ -141,7 +141,7 @@ fn clampRange (lo:int, hi:int, ub:int) -> int {nothrow unique}
 ```babble
 def clampExcl = fn (n: int): int -> (
     var acc = 0
-    for x in 0..<n then ( if x < 5 and x > 0 then ( acc += x ) )
+    for x in 0..<n do ( if x < 5 and x > 0 then ( acc += x ) )
     acc
 )
 assert(clampExcl(100) == 10 and clampExcl(3) == 3)
@@ -184,8 +184,8 @@ fn clampExcl (n:int) -> int {nothrow unique}
 ```babble
 def clampEdge = fn (): int -> (
     var h = 0
-    for x in 2147483645..2147483647 then ( if x > 2147483647 then ( h += 1 ) )
-    for x in -2147483648..-2147483646 then ( if x < -2147483648 then ( h += 1 ) )
+    for x in 2147483645..2147483647 do ( if x > 2147483647 then ( h += 1 ) )
+    for x in -2147483648..-2147483646 do ( if x < -2147483648 then ( h += 1 ) )
     h
 )
 assert(clampEdge() == 0)
@@ -226,15 +226,15 @@ fn clampEdge () -> int {nothrow unique}
 ## Monotone ascending and descending early exit (R7 PIPE_TAKE_WHILE)
 
 ```babble
-;; skip interpreter-lean: unsupported: member reversed of range
+# skip interpreter-lean: unsupported: member reversed of range
 def monoTake = fn (): int -> (
     var acc = 0
-    for x in 0..5000 then ( if encode(x) <= 55.0 then ( acc += x ) )
+    for x in 0..5000 do ( if encode(x) <= 55.0 then ( acc += x ) )
     acc
 )
 def monoDesc = fn (): int -> (
     var acc = 0
-    for x in (0..20).reversed() then ( if stepMono(x) >= 8 then ( acc += x ) )
+    for x in (0..20).reversed() do ( if stepMono(x) >= 8 then ( acc += x ) )
     acc
 )
 assert(monoTake() == 15 and monoDesc() == 90)
@@ -291,7 +291,7 @@ fn monoDesc () -> int {nothrow unique}
 ```babble
 def monoGuard = fn (lo: int, hi: int, thresh: double): int -> (
     var acc = 0
-    for x in lo..hi then (
+    for x in lo..hi do (
         if encode(x) >= thresh then ( acc += x )
     )
     acc
@@ -341,7 +341,7 @@ fn monoGuard (lo:int, hi:int, thresh:double) -> int {nothrow unique}
 ```babble
 def foldExcl = fn (lo: int, hi: int): int -> (
     var acc = 0
-    for i in lo..<hi then ( acc = firstNonZero(acc, i) )
+    for i in lo..<hi do ( acc = firstNonZero(acc, i) )
     acc
 )
 assert(foldExcl(0, 0) == 0 and foldExcl(0, 1) == 0 and foldExcl(0, 2) == 1 and foldExcl(0, 5) == 1)
@@ -366,7 +366,7 @@ fn foldExcl (lo:int, hi:int) -> int {nothrow unique}
     (block
       (set acc
         (block
-          (def r (if (<>:bool var(acc) 0:int) var(acc) var(i)))
+          (def r (if (!=:bool var(acc) 0:int) var(acc) var(i)))
           var(r)))))
   var(acc)
 ```
@@ -386,14 +386,14 @@ fn foldExcl (lo:int, hi:int) -> int {nothrow unique}
               (def b#1
                 (block
                   (def b#2 (+:int var($i#2) 1:int))
-                  (def r#2 (if (<>:bool var($i#2) 0:int) var($i#2) var(b#2)))
+                  (def r#2 (if (!=:bool var($i#2) 0:int) var($i#2) var(b#2)))
                   var(r#2)))
-              (def r#1 (if (<>:bool var(acc) 0:int) var(acc) var(b#1)))
+              (def r#1 (if (!=:bool var(acc) 0:int) var(acc) var(b#1)))
               var(r#1)))
           (box (set $i#2 (+:int var($i#2) 2:int))))))
     (if (<:bool var($i#2) var(hi)) (box (set acc
           (block
-            (def r#3 (if (<>:bool var(acc) 0:int) var(acc) var($i#2)))
+            (def r#3 (if (!=:bool var(acc) 0:int) var(acc) var($i#2)))
             var(r#3))))))
   var(acc)
 ```
@@ -403,7 +403,7 @@ fn foldExcl (lo:int, hi:int) -> int {nothrow unique}
 ```babble
 def foldIncl = fn (lo: int, hi: int): int -> (
     var acc = -2147483648
-    for i in lo..hi then ( acc = combineMax(acc, i) )
+    for i in lo..hi do ( acc = combineMax(acc, i) )
     acc
 )
 assert(foldIncl(5, 3) == -2147483648 and foldIncl(7, 7) == 7 and foldIncl(0, 1) == 1 and foldIncl(0, 5) == 5)
@@ -473,9 +473,9 @@ fn foldIncl (lo:int, hi:int) -> int {nothrow unique}
 ```babble
 def foldBailout = fn (n: int): int -> (
     var a = 100
-    for i in 0..<n then ( a = combineSub(a, i) )
+    for i in 0..<n do ( a = combineSub(a, i) )
     var b = 1
-    for i in 0..<n then ( b = combineMax(b, b + i) )
+    for i in 0..<n do ( b = combineMax(b, b + i) )
     a + b
 )
 assert(foldBailout(5) == 101)
@@ -542,7 +542,7 @@ fn foldBailout (n:int) -> int {nothrow unique}
 ```babble
 def clampLong = fn (n: long): long -> (
     var s = 0L
-    for x in 0L..(n + 2L) then (
+    for x in 0L..(n + 2L) do (
         if 2L <= x and x <= 10L and x <= 5L then ( s += x )
     )
     s
@@ -588,9 +588,9 @@ fn clampLong (n:long) -> long {nothrow unique}
 ```babble
 def clampStrict = fn (n: int): int -> (
     var a = 0
-    for x in 0..<n then ( if x <= 5 then ( a += x ) )
+    for x in 0..<n do ( if x <= 5 then ( a += x ) )
     var b = 0
-    for y in 0..n then ( if y < 5 then ( b += y ) )
+    for y in 0..n do ( if y < 5 then ( b += y ) )
     a + b
 )
 assert(clampStrict(20) == 25 and clampStrict(3) == 9 and clampStrict(0) == 0)
@@ -645,12 +645,12 @@ fn clampStrict (n:int) -> int {nothrow unique}
 ## Java static associative fold over counted range (R8)
 
 ```babble
-;; skip babblebabble: uses Java classes
-;; skip interpreter-lean: unsupported: 'axiom'
+# skip babblebabble: uses Java classes
+# skip interpreter-lean: unsupported: 'axiom'
 axiom java.lang.Math.max: fn pure nothrow associative commutative (int, int): int
 def javaFold = fn (n: int): int -> (
     var m = -1
-    for i in 0..<n then ( m = java.lang.Math.max(m, i) )
+    for i in 0..<n do ( m = java.lang.Math.max(m, i) )
     m
 )
 assert(javaFold(0) == -1 and javaFold(1) == 0 and javaFold(10) == 9)
@@ -695,15 +695,15 @@ fn javaFold (n:int) -> int {nothrow unique}
 ## Java static monotone+injective map+filter fusion and cancellation (R1 + R4b)
 
 ```babble
-;; skip babblebabble: uses Java classes
-;; skip interpreter-lean: unsupported: 'axiom'
-;; skip wasm, native: not portable: java.lang.Math.exp
+# skip babblebabble: uses Java classes
+# skip interpreter-lean: unsupported: 'axiom'
+# skip wasm, native: not portable: java.lang.Math.exp
 axiom java.lang.Math.exp: fn pure nothrow monotone injective (double): double
 def expPipe = fn (k: int): double -> (
     def vals = list of double ()
-    for x in 0..5 then ( vals.add(java.lang.Math.exp(x * 1.0)) )
+    for x in 0..5 do ( vals.add(java.lang.Math.exp(x * 1.0)) )
     var s = 0.0
-    for d in vals then (
+    for d in vals do (
         if d <= java.lang.Math.exp(k * 1.0) then ( s += d )
     )
     s
@@ -758,7 +758,7 @@ fn expPipe (k:int) -> double {pure unique}
 ```babble
 def opaqueFold = fn (n: int): int -> (
     var m = -1
-    for i in 0..<n then ( m = combineMax(m, if i > 2 then ( i ) else ( 0 )) )
+    for i in 0..<n do ( m = combineMax(m, if i > 2 then ( i ) else ( 0 )) )
     m
 )
 assert(opaqueFold(0) == -1 and opaqueFold(2) == 0 and opaqueFold(6) == 5)
@@ -821,14 +821,14 @@ fn opaqueFold (n:int) -> int {nothrow unique}
 ## Flipped map+filter push-down and long range clamp (R4b + R6)
 
 ```babble
-;; skip interpreter-lean: unsupported: 'list'
+# skip interpreter-lean: unsupported: 'list'
 def flippedAndLong = fn (): double -> (
     def scores = list of double ()
-    for x in 0..100 then ( scores.add(encode(x)) )
+    for x in 0..100 do ( scores.add(encode(x)) )
     var total = 0.0
-    for s in scores then ( if encode(5) >= s then ( total += s ) )
+    for s in scores do ( if encode(5) >= s then ( total += s ) )
     var lsum = 0L
-    for i in 0L..1000L then ( if i < 5L and i > 1L then ( lsum += i ) )
+    for i in 0L..1000L do ( if i < 5L and i > 1L then ( lsum += i ) )
     total + lsum
 )
 assert(flippedAndLong() == 189.0)
@@ -893,10 +893,10 @@ fn flippedAndLong () -> double {pure unique}
 ## Descending range monotone early exit (R7)
 
 ```babble
-;; skip interpreter-lean: unsupported: member reversed of range
+# skip interpreter-lean: unsupported: member reversed of range
 def descMono = fn (n: int): int -> (
     var s = 0
-    for x in (0..n).reversed() then (
+    for x in (0..n).reversed() do (
         if stepMono(x) >= 4 then ( s += x )
     )
     s

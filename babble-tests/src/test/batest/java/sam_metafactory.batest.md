@@ -3,7 +3,7 @@
 References: BIP002 §13, RM003 (proxy-free Java SAM adapters), Faces
 
 ```babble
-;; babble preamble
+# babble preamble
 def Demo = import("org.babblelang.tests").JavaClassDemo
 ```
 
@@ -95,7 +95,7 @@ assert(boundOp.applyAsInt(23) == 123)
 ## Case 8
 
 ```babble
-def Pair = record (a: int, b: int) ()
+def Pair = record (a: int, b: int)
 def mk: mut shared java.util.function.BiFunction of (int, int, Pair) = java.util.function.BiFunction(Pair)
 assert(not Demo.isProxy(mk))
 assert(mk.apply(3, 4) == Pair(3, 4))

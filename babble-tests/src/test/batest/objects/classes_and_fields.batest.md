@@ -3,7 +3,7 @@
 References: BIP002 (classes, static blocks), BIP001 (unboxed fields, $defined bitmask)
 
 ```babble
-;; babble preamble
+# babble preamble
 def Counter = class (def label: string, seed: int = 0) (
     private var count = seed
     def step = fn mut (delta: int = 1): int -> (
@@ -25,7 +25,7 @@ def Box = class () (
 ## Case 1
 
 ```babble
-;; skip verifier-lean: outside the fragment: default arguments
+# skip verifier-lean: outside the fragment: default arguments
 def c = Counter("hits")
 assert(c.step() == 1)
 assert(c.step(5) == 6)
@@ -35,7 +35,7 @@ assert(c.describe() == "hits=6")
 ## Case 2
 
 ```babble
-;; skip verifier-lean: outside the fragment: default arguments
+# skip verifier-lean: outside the fragment: default arguments
 def c = Counter.create("hits")
 assert(Counter.initial == 10)
 assert(c.step() == 11)
@@ -46,7 +46,7 @@ assert(c.describe() == "hits=16")
 ## Case 3
 
 ```babble
-;; skip verifier-lean: outside the fragment: default arguments
+# skip verifier-lean: outside the fragment: default arguments
 def Vec = class (def i: int, def d: double, var b: bool) (
     def sum = fn (): double -> ( this.i + this.d )
     def toggle = fn mut (): bool -> ( this.b = not this.b; this.b )
@@ -60,7 +60,7 @@ assert(not v.b)
 ## Forward read of instance member in constructor body ($defined bitmask)
 
 ```babble
-;; skip verifier-lean: outside the fragment: default arguments
+# skip verifier-lean: outside the fragment: default arguments
 def Bad = class () (
     def a = this.b
     def b = 1
@@ -75,8 +75,8 @@ Member used before definition: b
 ## Error: secret is private
 
 ```babble
-;; skip babblebabble: expects a front-end error
-;; skip verifier-lean: outside the fragment: default arguments
+# skip babblebabble: expects a front-end error
+# skip verifier-lean: outside the fragment: default arguments
 def b = Box()
 print(b.secret)
 ```
@@ -88,8 +88,8 @@ secret is private
 ## Error: No such member: missing
 
 ```babble
-;; skip babblebabble: expects a front-end error
-;; skip verifier-lean: outside the fragment: default arguments
+# skip babblebabble: expects a front-end error
+# skip verifier-lean: outside the fragment: default arguments
 def b = Box()
 print(b.missing)
 ```
@@ -101,8 +101,8 @@ No such member: missing
 ## Error: Cannot assign method: get
 
 ```babble
-;; skip babblebabble: expects a front-end error
-;; skip verifier-lean: outside the fragment: default arguments
+# skip babblebabble: expects a front-end error
+# skip verifier-lean: outside the fragment: default arguments
 def b = Box()
 b.get = b.get
 ```
@@ -114,7 +114,7 @@ Cannot assign method: get
 ## Error: this outside of a class
 
 ```babble
-;; skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble, interpreter-lean: expects a front-end error
 print(this)
 ```
 

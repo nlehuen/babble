@@ -115,7 +115,7 @@ public class NativeNoGcAndEsp32TestCase {
                     )
                 )
                 def fillBuf = fn (buf: mut array of int, factor: int): null -> (
-                    for i in 0..<buf.size() then (
+                    for i in 0..<buf.size() do (
                         buf.set(i, MathUtil.scale(i + 1, factor))
                     )
                     null
@@ -134,7 +134,7 @@ public class NativeNoGcAndEsp32TestCase {
                     def buf: mut unique array of int = (array of int)(4)
                     fillBuf(buf, 3)
                     def tracker: mut unique Acc = Acc(0, 0)
-                    for v in buf then (
+                    for v in buf do (
                         tracker.push(v)
                     )
                     def frozen: unique Acc = freeze(move(tracker))
@@ -216,7 +216,7 @@ public class NativeNoGcAndEsp32TestCase {
         assertRejected(
                 "none",
                 """
-                def Box = class (def x: int) ()
+                def Box = class (def x: int)
                 def run = fn (): int -> (
                     def u: mut unique Box = Box(1)
                     def b: shared Box = freeze(move(u))
@@ -229,7 +229,7 @@ public class NativeNoGcAndEsp32TestCase {
         assertRejected(
                 "none",
                 """
-                def Box = class (var x: int) ()
+                def Box = class (var x: int)
                 def run = fn (): int -> (
                     def a: mut Box = Box(1)
                     def b: mut Box = a
@@ -265,7 +265,7 @@ public class NativeNoGcAndEsp32TestCase {
                 "none",
                 """
                 def run = fn (x: int): int -> (
-                    try (10 // x) catch: exception then (0)
+                    try (10 // x) catch: exception (0)
                 )
                 run(1)
                 """,
@@ -335,7 +335,7 @@ public class NativeNoGcAndEsp32TestCase {
         assertRejected(
                 "zero",
                 """
-                def Box = class (var x: int) ()
+                def Box = class (var x: int)
                 def run = fn (): int -> (
                     def b: mut unique Box = Box(7)
                     b.x
@@ -347,7 +347,7 @@ public class NativeNoGcAndEsp32TestCase {
         assertRejected(
                 "zero",
                 """
-                def Pt = record (x: int, y: int) ()
+                def Pt = record (x: int, y: int)
                 def run = fn io (): null -> (
                     println(Pt(1, 2))
                     null

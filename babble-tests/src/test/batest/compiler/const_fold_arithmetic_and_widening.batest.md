@@ -3,7 +3,7 @@
 References: BIP014-I2, org.babblelang.opt.hir.ConstFoldPass
 
 ```babble
-;; babble preamble
+# babble preamble
 def idFn of T = fn (x: T): T -> (x)
 def recCount = fn (n: int): int -> (if n <= 0 then (0) else (recurse(n - 1) + 1))
 def widenSinkD = fn (v: double): double -> (v + 0.5)
@@ -16,7 +16,7 @@ interpreter-lean: unsupported: float literal; unsupported: char literal; unsuppo
 ## Case 1
 
 ```babble
-;; skip babblebabble: expects front-end warnings
+# skip babblebabble: expects front-end warnings
 def f = fn (): bool -> (
     def b1 = true; def b2 = false
     ((b1 == b2) or (b1 != b2)) and (b1 == b1) and not (b1 != b1) and
@@ -36,7 +36,7 @@ Warning: Self-comparison using '!=' ('b1')
 fn f () -> bool {nothrow unique}
   (def b1 true:bool)
   (def b2 false:bool)
-  (and (and (and (and (and (and (and (and (and (and (and (and (and (or (==:bool var(b1) var(b2)) (<>:bool var(b1) var(b2))) (==:bool var(b1) var(b1))) (not (<>:bool var(b1) var(b1)))) (<:bool 'a' 'b')) (<=:bool 'a' 'a')) (>:bool 'b' 'a')) (>=:bool 'b' 'b')) (==:bool 'a' 'a')) (<>:bool 'a' 'b')) (not (and false:bool var(b1)))) (and true:bool var(b1))) (or true:bool var(b2))) (or false:bool var(b1))) (not false:bool))
+  (and (and (and (and (and (and (and (and (and (and (and (and (and (or (==:bool var(b1) var(b2)) (!=:bool var(b1) var(b2))) (==:bool var(b1) var(b1))) (not (!=:bool var(b1) var(b1)))) (<:bool 'a' 'b')) (<=:bool 'a' 'a')) (>:bool 'b' 'a')) (>=:bool 'b' 'b')) (==:bool 'a' 'a')) (!=:bool 'a' 'b')) (not (and false:bool var(b1)))) (and true:bool var(b1))) (or true:bool var(b2))) (or false:bool var(b1))) (not false:bool))
 ```
 
 ```hir
@@ -65,7 +65,7 @@ assert(f())
 ```hir
 ;; hir -O0 fn=f
 fn f () -> bool {pure unique}
-  (and (and (and (and (and (and (and (and (and (and (and (and (and (and (and (<:bool -5:int 2:int) (<=:bool 2:int 2:int)) (not (<=:bool 3:int 2:int))) (>:bool 3:int 2:int)) (>=:bool 3:int 3:int)) (==:bool 4:int 4:int)) (<>:bool 4:int 5:int)) (not (<>:bool 4:int 4:int))) (<:bool -5:long 2:long)) (<=:bool 2:long 2:long)) (>:bool 3:long 2:long)) (>=:bool 3:long 3:long)) (==:bool 4:long 4:long)) (<>:bool 4:long 5:long)) (<:bool (convert.checked[byte] 1:int) (convert.checked[byte] 2:int))) (<:bool (convert.checked[short] 1:int) (convert.checked[short] 2:int)))
+  (and (and (and (and (and (and (and (and (and (and (and (and (and (and (and (<:bool -5:int 2:int) (<=:bool 2:int 2:int)) (not (<=:bool 3:int 2:int))) (>:bool 3:int 2:int)) (>=:bool 3:int 3:int)) (==:bool 4:int 4:int)) (!=:bool 4:int 5:int)) (not (!=:bool 4:int 4:int))) (<:bool -5:long 2:long)) (<=:bool 2:long 2:long)) (>:bool 3:long 2:long)) (>=:bool 3:long 3:long)) (==:bool 4:long 4:long)) (!=:bool 4:long 5:long)) (<:bool (convert.checked[byte] 1:int) (convert.checked[byte] 2:int))) (<:bool (convert.checked[short] 1:int) (convert.checked[short] 2:int)))
 ```
 
 ```hir
@@ -93,7 +93,7 @@ assert(f())
 ```hir
 ;; hir -O0 fn=f
 fn f () -> bool {nothrow unique}
-  (and (and (and (and (and (and (and (and (and (and (and (<:bool -1.5:float 2.0:float) (<=:bool 2.0:float 2.0:float)) (>:bool 3.0:float 2.0:float)) (>=:bool 3.0:float 3.0:float)) (==:bool 4.0:float 4.0:float)) (<>:bool 4.0:float 5.0:float)) (<:bool -2.5:double 1.5:double)) (<=:bool 1.5:double 1.5:double)) (>:bool 3.5:double 1.5:double)) (>=:bool 3.5:double 3.5:double)) (==:bool 4.5:double 4.5:double)) (<>:bool 4.5:double 5.5:double))
+  (and (and (and (and (and (and (and (and (and (and (and (<:bool -1.5:float 2.0:float) (<=:bool 2.0:float 2.0:float)) (>:bool 3.0:float 2.0:float)) (>=:bool 3.0:float 3.0:float)) (==:bool 4.0:float 4.0:float)) (!=:bool 4.0:float 5.0:float)) (<:bool -2.5:double 1.5:double)) (<=:bool 1.5:double 1.5:double)) (>:bool 3.5:double 1.5:double)) (>=:bool 3.5:double 3.5:double)) (==:bool 4.5:double 4.5:double)) (!=:bool 4.5:double 5.5:double))
 ```
 
 ```hir

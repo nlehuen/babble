@@ -75,7 +75,56 @@ public final class BatestParser {
         int i = 0;
         while (i < n) {
             char c = source.charAt(i);
-            if (c == '"') {
+            if (c == 'r' && i + 1 < n && source.charAt(i + 1) == '"') {
+                if (i + 3 < n && source.charAt(i + 2) == '"' && source.charAt(i + 3) == '"') {
+                    out.append("r\"\"\"");
+                    i += 4;
+                    while (i < n) {
+                        if (source.charAt(i) == '"'
+                                && i + 2 < n
+                                && source.charAt(i + 1) == '"'
+                                && source.charAt(i + 2) == '"') {
+                            out.append("\"\"\"");
+                            i += 3;
+                            break;
+                        }
+                        out.append(source.charAt(i++));
+                    }
+                } else {
+                    out.append("r\"");
+                    i += 2;
+                    while (i < n) {
+                        char sc = source.charAt(i++);
+                        out.append(sc);
+                        if (sc == '"' || sc == '\n') {
+                            break;
+                        }
+                    }
+                }
+            } else if (c == '"'
+                    && i + 2 < n
+                    && source.charAt(i + 1) == '"'
+                    && source.charAt(i + 2) == '"') {
+                out.append("\"\"\"");
+                i += 3;
+                while (i < n) {
+                    char sc = source.charAt(i);
+                    if (sc == '\\' && i + 1 < n) {
+                        out.append(sc).append(source.charAt(i + 1));
+                        i += 2;
+                    } else if (sc == '"'
+                            && i + 2 < n
+                            && source.charAt(i + 1) == '"'
+                            && source.charAt(i + 2) == '"') {
+                        out.append("\"\"\"");
+                        i += 3;
+                        break;
+                    } else {
+                        out.append(sc);
+                        i++;
+                    }
+                }
+            } else if (c == '"') {
                 out.append(c);
                 i++;
                 while (i < n) {
@@ -103,21 +152,18 @@ public final class BatestParser {
                         break;
                     }
                 }
-            } else if (c == ';' && i + 1 < n && source.charAt(i + 1) == ';') {
-                if (i + 2 < n && source.charAt(i + 2) == '(') {
-                    i += 3;
+            } else if (c == '#') {
+                if (i + 1 < n && source.charAt(i + 1) == '(') {
+                    i += 2;
                     while (i < n) {
-                        if (source.charAt(i) == ';'
-                                && i + 2 < n
-                                && source.charAt(i + 1) == ';'
-                                && source.charAt(i + 2) == ')') {
-                            i += 3;
+                        if (source.charAt(i) == '#' && i + 1 < n && source.charAt(i + 1) == ')') {
+                            i += 2;
                             break;
                         }
                         i++;
                     }
                 } else {
-                    i += 2;
+                    i += 1;
                     while (i < n && source.charAt(i) != '\n') {
                         i++;
                     }

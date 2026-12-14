@@ -176,7 +176,7 @@ public class HirSccpBoundsTestCase {
 
         assertEquals(HirExpr.BinaryOp.ADD, HirSccpBounds.compoundBinaryOp("+="));
         assertEquals(HirExpr.BinaryOp.FLOOR_DIV, HirSccpBounds.compoundBinaryOp("//"));
-        assertEquals(HirExpr.BinaryOp.MOD, HirSccpBounds.compoundBinaryOp("mod="));
+        assertEquals(HirExpr.BinaryOp.MOD, HirSccpBounds.compoundBinaryOp("%="));
         assertEquals(HirExpr.BinaryOp.BIT_AND, HirSccpBounds.compoundBinaryOp("&="));
         assertEquals(HirExpr.BinaryOp.BIT_OR, HirSccpBounds.compoundBinaryOp("|="));
         assertEquals(HirExpr.BinaryOp.BIT_XOR, HirSccpBounds.compoundBinaryOp("^="));

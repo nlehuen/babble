@@ -3,7 +3,7 @@
 References: `BIP043-I5` (`std/parallel` portable sequential implementation and JVM multi-threaded overlay with `map`, `mapLong`, `filter`, `reduce`, `forEach`, `fill`, `mapInPlace`, `forEachMut`).
 
 ```babble
-;; babble preamble
+# babble preamble
 def par = import("std/parallel")
 def addInt = fn associative (a: int, b: int): int -> (a + b)
 def addL = fn associative (a: long, b: long): long -> (a + b)
@@ -61,7 +61,7 @@ assert(par.map(al, fn (x: long): long -> (x + 1L)) == list(6L, 8L))
 ## filter over range, list, and arrays preserving order
 
 ```babble
-assert(par.filter(0..<8, fn (i: int): bool -> (i mod 2 == 0), threads: 2) == list(0, 2, 4, 6))
+assert(par.filter(0..<8, fn (i: int): bool -> (i % 2 == 0), threads: 2) == list(0, 2, 4, 6))
 assert(par.filter(list(1, 5, 2, 6), fn (x: int): bool -> (x > 2)) == list(5, 6))
 def a = array of int (4)
 a.set(0, 10); a.set(1, 3); a.set(2, 20); a.set(3, 5)
@@ -129,7 +129,7 @@ def msg = try (
         if i == 3 then (throw exception("bad index")) else (i)
     ), threads: 2, chunkSize: 2)
     "none"
-) catch e: exception then (e.getMessage())
+) catch e: exception (e.getMessage())
 assert(msg == "bad index")
 ```
 
@@ -229,7 +229,7 @@ assert(par.mapLong(emptyLong, fn (x: long): long -> (x)).isEmpty())
 ```babble
 assert(par.mapLong((0L..6L).step(2L), fn (x: long): long -> (x)) == list(0L, 2L, 4L, 6L))
 assert(par.filter((0..6).step(2), fn (i: int): bool -> (i > 1)) == list(2, 4, 6))
-assert(par.filter((1..4).reversed(), fn (i: int): bool -> (i mod 2 == 1)) == list(3, 1))
+assert(par.filter((1..4).reversed(), fn (i: int): bool -> (i % 2 == 1)) == list(3, 1))
 ```
 
 ## Stepped and reversed ranges for reduce
@@ -322,7 +322,7 @@ par.mapInPlace(array of double (0), fn (x: double): double -> (x))
 ## Empty inputs for forEachMut across list and array
 
 ```babble
-def Box = class (var v: int) ()
+def Box = class (var v: int)
 def ls = list of mut Box ()
 def bs = (array of mut Box).of()
 assert(par.forEachMut(move(ls), fn threadsafe (b: mut Box): null -> (null)).isEmpty())
@@ -348,7 +348,7 @@ assert(par.map((array of double).of(1.0, 2.0), fn (x: double): double -> (x * 2.
 
 ```babble
 assert(par.filter(0..<5, fn (i: int): bool -> (i > 2), threads: 2, chunkSize: 2) == list(3, 4))
-assert(par.filter(list(1, 2, 3, 4), fn (x: int): bool -> (x mod 2 == 0), threads: 2, chunkSize: 2) == list(2, 4))
+assert(par.filter(list(1, 2, 3, 4), fn (x: int): bool -> (x % 2 == 0), threads: 2, chunkSize: 2) == list(2, 4))
 assert(par.filter((array of string).of("a", "bb"), fn (s: string): bool -> (s.length() > 1), threads: 2, chunkSize: 1) == list("bb"))
 ```
 

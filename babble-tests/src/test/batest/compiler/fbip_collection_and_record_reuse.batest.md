@@ -3,7 +3,7 @@
 References: BIP014-I4, BIP007-I2, FbipReusePass, CoreCollections
 
 ```babble
-;; babble module=vec_mod.ba
+# babble module=vec_mod.ba
 export def ExtVec = record (x: double, y: double) (
     def plus = fn (o: ExtVec): ExtVec -> ( ExtVec(this.x + o.x, this.y + o.y) )
     def neg = fn (): ExtVec -> ( ExtVec(-this.x, -this.y) )
@@ -12,13 +12,13 @@ export def ExtVec = record (x: double, y: double) (
 ```
 
 ```babble
-;; babble preamble
+# babble preamble
 def Vec3 = record (x: double, y: double, z: double) (
     def plus = fn (o: Vec3): Vec3 -> ( Vec3(this.x + o.x, this.y + o.y, this.z + o.z) )
     def dot = fn (o: Vec3): double -> ( this.x * o.x + this.y * o.y + this.z * o.z )
     def swap = fn (): Vec3 -> ( Vec3(this.y, this.x, this.z) )
 )
-def Holder = record (items: mut list of int, count: int) ()
+def Holder = record (items: mut list of int, count: int)
 def Metric = interface ( def score = fn nothrow (): int -> ( 0 ) )
 ```
 
@@ -116,7 +116,7 @@ fn addM (m:obj) -> obj {unique}
 ## FBIP list/set reuse falls back cleanly on non-ArrayList/LinkedHashSet inputs
 
 ```babble
-;; skip babblebabble: uses Java classes
+# skip babblebabble: uses Java classes
 def copyL = fn (xs: mut unique java.lang.Iterable of int): list of int -> ( def r = list(from: move(xs)); r.add(4); r )
 def copyS = fn (s: mut unique java.lang.Iterable of int): set of int -> ( def r = set(from: move(s)); r.add(4); r )
 def run = fn (): bool -> ( copyL(sortedset(1, 2)).size() == 3 and copyS(sortedset(1, 2)).size() == 3 )
@@ -278,7 +278,7 @@ fn f2 (h:obj) -> obj {nothrow}
 ## FBIP reuse disqualifier: non-reuse branches and mismatched record type
 
 ```babble
-def O = record (xs: mut list of int, n: int) ()
+def O = record (xs: mut list of int, n: int)
 def f1 = fn (h: mut unique Holder, fl: bool): int -> ( if fl then ( h.count ) else ( 0 ) )
 def f2 = fn (h: mut unique Holder): O -> ( O(h.items, h.count + 1) )
 assert(f1(Holder(list(1), 5), true) == 5 and f2(Holder(list(1), 4)).n == 5)

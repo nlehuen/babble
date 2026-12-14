@@ -3,9 +3,9 @@
 References: `BIP064` (`TypeHierarchyIndex`, `DispatchTargetDeriver`, `CrossModuleInlineExporter`, `AssignAndMemberEmitter`).
 
 ```babble
-;; babble module=state_mod.ba
+# babble module=state_mod.ba
 export def Mode = enum (def FAST; def SAFE)
-export def Snap = record (pos: int, mode: Mode) ()
+export def Snap = record (pos: int, mode: Mode)
 
 export def BufferState = class (def cap: int) (
     var data: mut array of byte = (array of byte)(this.cap)
@@ -29,7 +29,7 @@ export def writeAndSnap = fn (b: mut BufferState, v: int, m: Mode): Snap -> (
 ```
 
 ```babble
-;; babble preamble
+# babble preamble
 def sm = import("state_mod.ba")
 ```
 
@@ -47,7 +47,7 @@ def vSet: null = st.data.set(2, byte(30))
 st.pos = 3
 var i = 0
 var sum = 0
-while i < st.pos then (
+while i < st.pos do (
     sum += int(st.data.get(i))
     i += 1
 )
@@ -199,7 +199,7 @@ Member used before definition: lateInt
 ## An assignment evaluates to the value it stored, widened to the target's type
 
 ```babble
-;; skip babblebabble: widens an assigned int to a double field from static types
+# skip babblebabble: widens an assigned int to a double field from static types
 def Meter = class () (
     var d: double = 2.0
 )

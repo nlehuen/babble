@@ -3,11 +3,11 @@
 References: BIP062 (logical stack-trace parity across interpret/-O0/-O1/-O2/wasm and exact -O1/-O2 [inlined] goldens)
 
 ```babble
-;; babble module=calc.ba
+# babble module=calc.ba
 export def divide = fn (a: int, b: int): int -> (
     a // b
 )
-export def Math = class () () static (
+export def Math = class () static (
     def divide = fn (a: int, b: int): int -> (
         a // b
     )
@@ -17,7 +17,7 @@ export def Math = class () () static (
 ## Multi-frame cross-module division by zero
 
 ```babble
-;; skip interpreter-lean: virtual modules
+# skip interpreter-lean: virtual modules
 def c = import("calc.ba")
 def outer = fn (n: int): int -> (
     if n < 0 then ( recurse(n + 1) ) else ( c.divide(10, n) )
@@ -62,7 +62,7 @@ def boom = fn (x: int): int -> (
 def caller = fn (n: int): int -> (
     var res = 0
     var i = 0
-    while i < 1 then (
+    while i < 1 do (
         res = boom(n)
         i = i + 1
     )
@@ -91,7 +91,7 @@ at <module> (<input>:13)
 ## Exception propagating through try/finally preserves original frames
 
 ```babble
-;; skip babblebabble: expects front-end warnings
+# skip babblebabble: expects front-end warnings
 def inner = fn (x: int): int -> (
     if x == 0 then ( throw exception("boom") )
     x
@@ -155,7 +155,7 @@ at <module> (<input>:14)
 ## Cross-module inlined static method reconstructs owner frame
 
 ```babble
-;; skip interpreter-lean: virtual modules
+# skip interpreter-lean: virtual modules
 def c = import("calc.ba")
 def outer = fn (n: int): int -> (
     if n < 0 then ( recurse(n + 1) ) else ( c.Math.divide(10, n) )

@@ -7,7 +7,7 @@ Verifies direct lowering (`DirectStaticMethodCall`, `DirectBabbleCall`), cross-m
 SROA, GVN/CSE, and SCCP bounds propagation across `-O0`, `-O1`, and `-O2`.
 
 ```babble
-;; babble module=smath.ba
+# babble module=smath.ba
 export def pick = overload (
     fn (a: int, b: int): int -> ( if a < b then ( a ) else ( b ) ),
     fn (a: double, b: double): double -> ( if a < b then ( a ) else ( b ) )
@@ -17,11 +17,11 @@ export def pickAlias = privPick
 ```
 
 ```babble
-;; babble module=sbox.ba
+# babble module=sbox.ba
 def m = import("std/math")
 def sm = import("smath.ba")
 export def pick = sm.pick
-export def Box = record (minX: double, maxX: double, minY: double, maxY: double) () static (
+export def Box = record (minX: double, maxX: double, minY: double, maxY: double) static (
     def enclose = fn (a: Box, b: Box): Box -> (
         this(
             m.min(a.minX, b.minX),
@@ -37,7 +37,7 @@ export def Box = record (minX: double, maxX: double, minY: double, maxY: double)
 ```
 
 ```babble
-;; babble module=shelper.ba
+# babble module=shelper.ba
 export def Helper = interface (def value: fn (): int) static (
     def add = fn (a: int, b: int): int -> ( a + b )
     def ov = overload (fn (x: int): int -> ( x * 2 ), fn (x: double): double -> ( x * 3.0 ))
@@ -46,7 +46,7 @@ export def Helper = interface (def value: fn (): int) static (
 ```
 
 ```babble
-;; babble module=sfacade.ba
+# babble module=sfacade.ba
 def sb = import("sbox.ba")
 def sh = import("shelper.ba")
 export def Box = sb.Box
@@ -194,8 +194,8 @@ fn g (x:int) -> int {nothrow unique}
 ## Same-module class static methods (plain, overloaded, this-call)
 
 ```babble
-;; skip babblebabble: expects front-end warnings
-def C = class (x: int) () static (
+# skip babblebabble: expects front-end warnings
+def C = class (x: int) static (
     def ov = overload (fn (a: int): int -> ( a + 10 ), fn (a: double): double -> ( a + 0.5 ))
     def pair = fn (a: int): int -> ( this.ov(a) + 1 )
 )

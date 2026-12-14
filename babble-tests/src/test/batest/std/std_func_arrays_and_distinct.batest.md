@@ -3,11 +3,11 @@
 Covers all `seqArray` overloads (`object`, `int`, `long`, `double`, `float`, `byte`, `char`, `bool`), `DistinctIterator` hash-table growth and `detHash` across primitive/null types, and edge cases of lazy combinators.
 
 ```babble
-;; babble preamble
+# babble preamble
 def f = import("std/func")
 def throws = fn io (g: fn io (): any?): bool -> (
     var ok = false
-    try (g()) catch _ then (ok = true)
+    try (g()) catch _ (ok = true)
     ok
 )
 ```
@@ -60,7 +60,7 @@ assert(throws(fn io (): any? -> (i5.next())) and throws(fn io (): any? -> (i6.ne
 ```babble
 def xs = list of int ()
 var i: int = 0
-while i < 24 then (xs.add(i); xs.add(i); i += 1)
+while i < 24 do (xs.add(i); xs.add(i); i += 1)
 assert(f.distinct(xs).size() == 24 and f.seq(freeze(move(xs))).distinct().toList().size() == 24)
 def mx = list(null, 1, 2L, 'a', 1.5, float(2.5), true, false, "hi", 1, null, "hi")
 assert(f.seq(freeze(move(mx))).distinct().toList().size() == 9)

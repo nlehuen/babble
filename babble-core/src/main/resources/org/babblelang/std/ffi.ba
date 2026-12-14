@@ -1,5 +1,5 @@
-;; Layer 2: Portable Foreign-Function Boundary Core (BIP051-D1, BIP051-D12, BIP051-D15).
-;; Zero host dependencies; works identically on JVM, wasm-js, wasm-bare, and native.
+# Layer 2: Portable Foreign-Function Boundary Core (BIP051-D1, BIP051-D12, BIP051-D15).
+# Zero host dependencies; works identically on JVM, wasm-js, wasm-bare, and native.
 
 def text = import("std/text")
 
@@ -17,7 +17,7 @@ export def FfiError = record (
     kind: FfiErrorKind,
     symbol: string,
     message: string
-) ()
+)
 
 def toSignedByte = fn (u: int): byte -> (
     def m = u & 255
@@ -38,12 +38,12 @@ export def ByteSlice = class (
         )
     )
 
-    def invalidate = fn mut (): null -> (
+    def invalidate = fn mut (): void -> (
         this.alive = false
         null
     )
 
-    private def checkRange = fn (off: int, width: int): null -> (
+    private def checkRange = fn (off: int, width: int): void -> (
         if not this.alive then (
             throw FfiError(FfiErrorKind.ARENA_CLOSED, "ByteSlice", "ByteSlice arena has been closed")
         )
@@ -62,7 +62,7 @@ export def ByteSlice = class (
         this.backing.get(this.baseOffset + index)
     )
 
-    def setByte = fn mut (index: int, value: byte): null -> (
+    def setByte = fn mut (index: int, value: byte): void -> (
         this.checkRange(index, 1)
         this.backing.set(this.baseOffset + index, value)
         null
@@ -73,26 +73,26 @@ export def ByteSlice = class (
         ByteSlice(this.backing, this.baseOffset + off, len)
     )
 
-    def copyTo = fn (srcOff: int, dst: mut array of byte, dstOff: int, len: int): null -> (
+    def copyTo = fn (srcOff: int, dst: mut array of byte, dstOff: int, len: int): void -> (
         this.checkRange(srcOff, len)
         if dstOff < 0 or dstOff + len > dst.size() then (
             throw FfiError(FfiErrorKind.OUT_OF_BOUNDS, "copyTo", "Destination out of bounds")
         )
         var i = 0
-        while i < len then (
+        while i < len do (
             dst.set(dstOff + i, this.backing.get(this.baseOffset + srcOff + i))
             i += 1
         )
         null
     )
 
-    def copyFrom = fn mut (dstOff: int, src: array of byte, srcOff: int, len: int): null -> (
+    def copyFrom = fn mut (dstOff: int, src: array of byte, srcOff: int, len: int): void -> (
         this.checkRange(dstOff, len)
         if srcOff < 0 or srcOff + len > src.size() then (
             throw FfiError(FfiErrorKind.OUT_OF_BOUNDS, "copyFrom", "Source out of bounds")
         )
         var i = 0
-        while i < len then (
+        while i < len do (
             this.backing.set(this.baseOffset + dstOff + i, src.get(srcOff + i))
             i += 1
         )
@@ -102,14 +102,14 @@ export def ByteSlice = class (
     def toBytes = fn (): mut unique array of byte -> (
         def out = array of byte (this.actualLen)
         var i = 0
-        while i < this.actualLen then (
+        while i < this.actualLen do (
             out.set(i, this.backing.get(this.baseOffset + i))
             i += 1
         )
         out
     )
 
-    ;; Little-endian & big-endian scalar codecs using BIP051-I0 bitwise ops
+    # Little-endian & big-endian scalar codecs using BIP051-I0 bitwise ops
 
     def readI16Le = fn (off: int): int -> (
         this.checkRange(off, 2)
@@ -117,7 +117,7 @@ export def ByteSlice = class (
         if (u & 32768) != 0 then (u | -65536) else (u)
     )
 
-    def writeI16Le = fn mut (off: int, v: int): null -> (
+    def writeI16Le = fn mut (off: int, v: int): void -> (
         this.checkRange(off, 2)
         this.backing.set(this.baseOffset + off, toSignedByte(v))
         this.backing.set(this.baseOffset + off + 1, toSignedByte(v >>> 8))
@@ -130,7 +130,7 @@ export def ByteSlice = class (
         if (u & 32768) != 0 then (u | -65536) else (u)
     )
 
-    def writeI16Be = fn mut (off: int, v: int): null -> (
+    def writeI16Be = fn mut (off: int, v: int): void -> (
         this.checkRange(off, 2)
         this.backing.set(this.baseOffset + off, toSignedByte(v >>> 8))
         this.backing.set(this.baseOffset + off + 1, toSignedByte(v))
@@ -142,7 +142,7 @@ export def ByteSlice = class (
         this.uByte(off) | (this.uByte(off + 1) << 8) | (this.uByte(off + 2) << 16) | (this.uByte(off + 3) << 24)
     )
 
-    def writeI32Le = fn mut (off: int, v: int): null -> (
+    def writeI32Le = fn mut (off: int, v: int): void -> (
         this.checkRange(off, 4)
         this.backing.set(this.baseOffset + off, toSignedByte(v))
         this.backing.set(this.baseOffset + off + 1, toSignedByte(v >>> 8))
@@ -156,7 +156,7 @@ export def ByteSlice = class (
         (this.uByte(off) << 24) | (this.uByte(off + 1) << 16) | (this.uByte(off + 2) << 8) | this.uByte(off + 3)
     )
 
-    def writeI32Be = fn mut (off: int, v: int): null -> (
+    def writeI32Be = fn mut (off: int, v: int): void -> (
         this.checkRange(off, 4)
         this.backing.set(this.baseOffset + off, toSignedByte(v >>> 24))
         this.backing.set(this.baseOffset + off + 1, toSignedByte(v >>> 16))
@@ -172,10 +172,10 @@ export def ByteSlice = class (
         lo | (hi << 32)
     )
 
-    def writeI64Le = fn mut (off: int, v: long): null -> (
+    def writeI64Le = fn mut (off: int, v: long): void -> (
         this.checkRange(off, 8)
         var i = 0
-        while i < 8 then (
+        while i < 8 do (
             this.backing.set(this.baseOffset + off + i, toSignedByte(int((v >>> (i * 8)) & 255L)))
             i += 1
         )
@@ -189,10 +189,10 @@ export def ByteSlice = class (
         (hi << 32) | lo
     )
 
-    def writeI64Be = fn mut (off: int, v: long): null -> (
+    def writeI64Be = fn mut (off: int, v: long): void -> (
         this.checkRange(off, 8)
         var i = 0
-        while i < 8 then (
+        while i < 8 do (
             this.backing.set(this.baseOffset + off + i, toSignedByte(int((v >>> ((7 - i) * 8)) & 255L)))
             i += 1
         )
@@ -201,32 +201,32 @@ export def ByteSlice = class (
 
     def readF32Le = fn (off: int): float -> (java.lang.Float.intBitsToFloat(this.readI32Le(off)))
 
-    def writeF32Le = fn mut (off: int, v: float): null -> (
+    def writeF32Le = fn mut (off: int, v: float): void -> (
         this.writeI32Le(off, java.lang.Float.floatToRawIntBits(v))
     )
 
     def readF32Be = fn (off: int): float -> (java.lang.Float.intBitsToFloat(this.readI32Be(off)))
 
-    def writeF32Be = fn mut (off: int, v: float): null -> (
+    def writeF32Be = fn mut (off: int, v: float): void -> (
         this.writeI32Be(off, java.lang.Float.floatToRawIntBits(v))
     )
 
     def readF64Le = fn (off: int): double -> (java.lang.Double.longBitsToDouble(this.readI64Le(off)))
 
-    def writeF64Le = fn mut (off: int, v: double): null -> (
+    def writeF64Le = fn mut (off: int, v: double): void -> (
         this.writeI64Le(off, java.lang.Double.doubleToRawLongBits(v))
     )
 
     def readF64Be = fn (off: int): double -> (java.lang.Double.longBitsToDouble(this.readI64Be(off)))
 
-    def writeF64Be = fn mut (off: int, v: double): null -> (
+    def writeF64Be = fn mut (off: int, v: double): void -> (
         this.writeI64Be(off, java.lang.Double.doubleToRawLongBits(v))
     )
 )
 
-;; Confined deterministic allocation scope (BIP051-D12).
-;; Tracks every allocated ByteSlice so slices are aliased by the Arena (rejecting escape out of
-;; withArena at compile time) and deterministically invalidated on close() at runtime.
+# Confined deterministic allocation scope (BIP051-D12).
+# Tracks every allocated ByteSlice so slices are aliased by the Arena (rejecting escape out of
+# withArena at compile time) and deterministically invalidated on close() at runtime.
 export def Arena = class () implements Closer (
     private def slices: mut list of mut ByteSlice = list()
     private var closed: bool = false
@@ -244,10 +244,10 @@ export def Arena = class () implements Closer (
         s
     )
 
-    def close = fn mut (): null -> (
+    def close = fn mut (): void -> (
         this.closed = true
         var i = 0
-        while i < this.slices.size() then (
+        while i < this.slices.size() do (
             this.slices.get(i).invalidate()
             i += 1
         )
@@ -256,9 +256,9 @@ export def Arena = class () implements Closer (
     )
 )
 
-;; Scoped arena: callback receives a borrowed mutable Arena and must return a unique/immutable value,
-;; statically rejecting any attempt to return the Arena or a borrowed ByteSlice after close (BIP051-D12).
-export def withArena = fn of T calling f (f: fn (mut Arena): mut unique T): mut unique T -> (
+# Scoped arena: callback receives a borrowed mutable Arena and must return a unique/immutable value,
+# statically rejecting any attempt to return the Arena or a borrowed ByteSlice after close (BIP051-D12).
+export def withArena of T = fn calling f (f: fn (mut Arena): mut unique T): mut unique T -> (
     def arena = Arena()
     try (
         f(arena)
@@ -267,7 +267,7 @@ export def withArena = fn of T calling f (f: fn (mut Arena): mut unique T): mut 
     )
 )
 
-;; Null-terminated UTF-8 C-string marshaling over ByteSlice & Arena
+# Null-terminated UTF-8 C-string marshaling over ByteSlice & Arena
 export def toCString = fn (s: string, arena: mut Arena): mut ByteSlice -> (
     def bytes = text.encodeUtf8(s)
     def slice = arena.alloc(bytes.size() + 1)
@@ -279,7 +279,7 @@ export def toCString = fn (s: string, arena: mut Arena): mut ByteSlice -> (
 export def fromCString = fn (buf: ByteSlice): string? -> (
     var len = 0
     def limit = buf.size()
-    while len < limit and buf.getByte(len) != byte(0) then (
+    while len < limit and buf.getByte(len) != byte(0) do (
         len += 1
     )
     def raw = array of byte (len)

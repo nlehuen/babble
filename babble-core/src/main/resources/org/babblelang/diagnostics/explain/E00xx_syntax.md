@@ -4,25 +4,24 @@
 
 The lexer encountered a character that cannot start any Babble token.
 
-Note that Babble uses `( ... )` for blocks rather than `{ ... }`, and `;;` for line comments rather than `#`.
+Note that Babble uses `( ... )` for blocks rather than `{ ... }`, and `#` / `#( ... #)` for comments.
 
 ### Failing example
 
 ```babble fail=E0001
-# not a comment
-1
+{ def x = 1 }
 ```
 
 ### Fixed example
 
 ```babble ok
-;; a Babble comment
-1
+# a Babble comment
+(def x = 1; x)
 ```
 
-## E0002: Unterminated string or character literal
+## E0002: Unterminated literal or block comment
 
-A string (`"..."`, `"""..."""`, `r"..."`) or character (`'...'`) literal reached end of line or end of input without a closing delimiter.
+A string (`"..."`, `"""..."""`, `r"..."`), character (`'...'`), or block comment (`#( ... #)`) reached end of line or end of input without a closing delimiter.
 
 ### Failing example
 
@@ -79,7 +78,7 @@ Raw bidirectional Unicode override or isolate control characters (`U+202A`–`U+
 ### Failing example
 
 ```babble
-;; Contains raw U+202E (RIGHT-TO-LEFT OVERRIDE): rejected with E0005
+# Contains raw U+202E (RIGHT-TO-LEFT OVERRIDE): rejected with E0005
 def s = "rtl: <U+202E>abc"
 ```
 
@@ -88,6 +87,23 @@ def s = "rtl: <U+202E>abc"
 ```babble ok
 def s = "rtl: \u202eabc"
 s.length()
+```
+
+## E0006: Non-associative operator chaining
+
+Range operators (`..`, `..<`) and relational/predicate operators (`<`, `<=`, `==`, `!=`, `>=`, `>`, `is`, `in`, `not in`) are non-associative and cannot be chained directly without explicit parentheses or boolean `and`/`or`.
+
+### Failing example
+
+```babble fail=E0006
+def inBounds = fn (x: int): bool -> (0 <= x < 10)
+```
+
+### Fixed example
+
+```babble ok
+def inBounds = fn (x: int): bool -> (0 <= x and x < 10)
+inBounds(5)
 ```
 
 ## E0007: Leading zero on decimal literal

@@ -5,7 +5,7 @@ Covers `MatchExhaustiveness` (`Pat.BabbleEnumConst`), `MatchTyper` (alias canoni
 unreachable-arm diagnostics), and nested destructuring with enums.
 
 ```babble
-;; babble preamble
+# babble preamble
 def Day = enum (
     def MON
     def TUE
@@ -45,7 +45,7 @@ def b = fn (d: Day): string -> (
     match d
     case Day.MONDAY then ("mon")
     case (Day.TUE..Day.THU).step(2) then ("24")
-    case Day.WED | Day.FRI then ("35")
+    case Day.WED or Day.FRI then ("35")
     case >= Day.SAT then ("wk")
 )
 assert(b(Day.MON) == "mon" and b(Day.TUE) == "24" and b(Day.THU) == "24")
@@ -102,11 +102,11 @@ assert(tag(A.X) == "a-x" and tag(B.X) == "b-x" and tag(B.Z) == "b-z")
 ## Nested record destructuring containing enums
 
 ```babble
-def Sh = record (a: Day, b: Day) ()
+def Sh = record (a: Day, b: Day)
 def lbl = fn (s: Sh): string -> (
     match s
     case is Sh(Day.MON, Day.FRI) then ("week")
-    case is Sh(Day.SAT | Day.SUN, _) then ("wknd")
+    case is Sh(Day.SAT or Day.SUN, _) then ("wknd")
     else (s.a.name + "-" + s.b.name)
 )
 assert(lbl(Sh(Day.MON, Day.FRI)) == "week")
@@ -117,7 +117,7 @@ assert(lbl(Sh(Day.TUE, Day.THU)) == "TUE-THU")
 ## Non-exhaustive match reports missing single constant
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def f = fn (d: Day): int -> (
     match d
     case Day.MON..Day.SAT then (1)
@@ -131,7 +131,7 @@ Non-exhaustive match: missing Day.SUN
 ## Non-exhaustive match with stepped range reports skipped constants
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def f = fn (d: Day): int -> (
     match d
     case (Day.MON..Day.SUN).step(2) then (1)
@@ -145,7 +145,7 @@ Non-exhaustive match: missing Day.TUE
 ## Guarded arm does not contribute to exhaustiveness
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def f = fn (d: Day): int -> (
     match d
     case Day.MON..Day.SAT then (1)
@@ -160,7 +160,7 @@ Non-exhaustive match: missing Day.SUN
 ## Non-exhaustive match on nullable enum reports missing `null`
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def f = fn (d: Day?): int -> (
     match d
     case Day.MON..Day.SUN then (1)
@@ -174,7 +174,7 @@ Non-exhaustive match: missing null
 ## Duplicate alias arm is rejected as unreachable
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def f = fn (d: Day): int -> (
     match d
     case Day.MON then (1)
@@ -190,7 +190,7 @@ Unreachable case: already matched by earlier case
 ## Empty inclusive enum range pattern is rejected
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def f = fn (d: Day): int -> (
     match d
     case Day.FRI..Day.MON then (1)
@@ -205,7 +205,7 @@ Impossible pattern: Day cannot match Day.FRI..Day.MON
 ## Empty half-open enum range pattern is rejected
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def f = fn (d: Day): int -> (
     match d
     case Day.WED..<Day.WED then (1)
@@ -220,7 +220,7 @@ Impossible pattern: Day cannot match Day.WED..<Day.WED
 ## Impossible relational enum pattern (`< first`) is rejected
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def f = fn (d: Day): int -> (
     match d
     case < Day.MON then (1)
@@ -235,7 +235,7 @@ Impossible pattern: Day cannot match <Day.MON
 ## Impossible relational enum pattern (`> last`) is rejected
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def f = fn (d: Day): int -> (
     match d
     case > Day.SUN then (1)

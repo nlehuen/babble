@@ -4,7 +4,7 @@ References: BIP014-I2, org.babblelang.opt.hir.HirLicmPass, org.babblelang.opt.Hi
 try/finally prevents InlinePass from inlining in round 1 while HirPurity still sees pure/nothrow bodies
 
 ```babble
-;; babble preamble
+# babble preamble
 def bigByte = fn nothrow (x: byte): byte -> (try (x) finally ())
 def bigInt = fn nothrow (x: int): int -> (try (x) finally ())
 def bigFloat = fn nothrow (x: float): float -> (try (x) finally ())
@@ -22,10 +22,10 @@ wasm, native: not portable: java.lang.Math.sin; not portable: java.lang.Math.flo
 ## While loop hoisting: record fields, Math.hypot, unary negate, logic + array.size, if, and block
 
 ```babble
-def Vec = record (x: double, y: double) ()
+def Vec = record (x: double, y: double)
 def run = fn (n: int, v: Vec, xs: array of int, f: bool): double -> (
   var a = 0.0; var i = 0
-  while i < n then (
+  while i < n do (
     def c = if f and (xs.size() > 0) then (1.5) else (2.5)
     a += java.lang.Math.hypot(v.x, v.y) + (-v.y) + c + (def t = v.x * 2.0; t); i += 1
   )
@@ -95,7 +95,7 @@ def Vec = record (x: double, y: double) (
 )
 def run = fn (v: Vec, xs: array of int): double -> (
   var a = 0.0
-  for e in xs then (a += java.lang.Math.sin(v.y) + double(e) + (if e < 0 then (-v.x) else (0.0)))
+  for e in xs do (a += java.lang.Math.sin(v.y) + double(e) + (if e < 0 then (-v.x) else (0.0)))
   a + v.len()
 )
 assert(java.lang.Math.round(run(Vec(3.0, 4.0), array.of(1, 2)) * 100.0) == 649L)
@@ -143,9 +143,9 @@ fn run (v:obj, xs:obj) -> double {nothrow unique}
 var tickCount = 0
 def tick = fn io (): int -> (tickCount += 1; tickCount)
 var unsafeDiv = 0; var j = 0
-while j < 0 then (unsafeDiv += java.lang.Math.floorDiv(10, j); j += 1)
+while j < 0 do (unsafeDiv += java.lang.Math.floorDiv(10, j); j += 1)
 var ticks = 0; var k = 0
-while k < 3 then (ticks += tick(); k += 1)
+while k < 3 do (ticks += tick(); k += 1)
 assert(unsafeDiv == 0 and ticks == 6 and tickCount == 3)
 ```
 
@@ -207,7 +207,7 @@ top-level:
 def Box = class (def x: double) (
   def run = fn (n: int, b: byte): double -> (
     var a = 0.0; var i = 0
-    while i < n then (
+    while i < n do (
       def l1: short = b; def l2: int = short(4) + int(b)
       def l3: long = int(5) + 1; def l4: float = 1.5f + 2.5f
       a += double(l1) + double(l2) + double(l3) + double(l4); i += 1
@@ -272,7 +272,7 @@ fn Box.run (n:int, b:byte) -> double {pure unique}
 def Box = class (def x: double) (
   def run = fn (n: int): double -> (
     var a = 0.0; var i = 0; def fv = fn (z: double): double -> (java.lang.Math.sin(z))
-    while i < n then (
+    while i < n do (
       a += java.lang.Math.sin(this.x) / 2.0 + (-java.lang.Math.toRadians(this.x)) + fv(this.x); i += 1
     )
     a
@@ -333,7 +333,7 @@ fn Box.run (n:int) -> double {nothrow unique}
 def Box = class (def nm: string) (
   def run = fn (n: int, f: bool, xs: array of int): int -> (
     var a = 0; var i = 0; def raw: any = 1
-    while i < n then (
+    while i < n do (
       def l6 = if f or (not f and (xs.size() > 0)) then (1) else (2)
       a += l6 + this.nm.trim().length() + (if i == 0 then ((raw as int) + 0) else (0)); i += 1
     )

@@ -38,7 +38,7 @@ import org.babblelang.diagnostics.DiagnosticCode;
  *       adjacent unguarded binding-free {@code match} arms with identical bodies.
  *   <li>{@code W0015} ({@code UnreachableCode}, {@code Finally} abrupt throw, {@code EmptyCatch}):
  *       statements following {@link Type#NOTHING}, uncaught {@code throw} inside a {@code finally}
- *       block, or an empty {@code catch} block without an explanatory {@code ;;} comment.
+ *       block, or an empty {@code catch} block without an explanatory {@code #} comment.
  * </ul>
  */
 public final class TypedBugPatternAnalyzer {
@@ -560,7 +560,7 @@ public final class TypedBugPatternAnalyzer {
                     return;
                 }
             }
-            case "//", "mod", "&", "|", "^", "<", "<=", ">", ">=", "==", "!=", "<>" -> {}
+            case "//", "%", "&", "|", "^", "<", "<=", ">", ">=", "==", "!=" -> {}
             default -> {
                 return;
             }
@@ -572,7 +572,6 @@ public final class TypedBugPatternAnalyzer {
         boolean isComparison =
                 "==".equals(op)
                         || "!=".equals(op)
-                        || "<>".equals(op)
                         || "<".equals(op)
                         || "<=".equals(op)
                         || ">".equals(op)
@@ -586,8 +585,7 @@ public final class TypedBugPatternAnalyzer {
                                     "Self-comparison using '" + op + "'" + detail,
                                     sp)
                             .primaryLabel("both sides of '" + op + "' are identical");
-            if (("==".equals(op) || "!=".equals(op) || "<>".equals(op))
-                    && mayHoldFloatingPointNaN(operandType)) {
+            if (("==".equals(op) || "!=".equals(op)) && mayHoldFloatingPointNaN(operandType)) {
                 b.help("use std/math.isNaN(x) or java.lang.Double.isNaN(x) to test for NaN");
             }
             emitWarning.accept(b.build());
@@ -713,7 +711,7 @@ public final class TypedBugPatternAnalyzer {
                                 sp)
                         .primaryLabel("swallows caught exception silently")
                         .help(
-                                "document why the exception is ignored with a ';;' comment inside"
+                                "document why the exception is ignored with a '#' comment inside"
                                         + " the block or call 'discard(...)'")
                         .build());
     }

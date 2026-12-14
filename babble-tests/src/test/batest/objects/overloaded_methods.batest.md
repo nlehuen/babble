@@ -3,15 +3,15 @@
 References: BIP021-I6 (BIP021-D16..D20), BIP002 §9.5, OverloadSet, CallSolver, HirEmitter
 
 ```babble
-;; babble preamble
+# babble preamble
 def App = type java.lang.Appendable
 def CS = type java.lang.CharSequence?
 def Log = class () implements java.lang.Appendable (
     private def b: mut shared java.lang.StringBuilder = java.lang.StringBuilder()
     def append = overload (
-        fn io mut shared (c: char): App -> ( this.b.append(c); this ),
-        fn io mut shared (s: shared CS): App -> ( this.b.append("" + s); this ),
-        fn io mut shared (s: shared CS, i: int, j: int): App -> ( this.b.append("" + s, i, j); this )
+        fn mut shared io (c: char): App -> ( this.b.append(c); this ),
+        fn mut shared io (s: shared CS): App -> ( this.b.append("" + s); this ),
+        fn mut shared io (s: shared CS, i: int, j: int): App -> ( this.b.append("" + s, i, j); this )
     )
     def text = fn (): string -> ( this.b.toString() )
 )
@@ -31,7 +31,7 @@ interpreter-lean: unsupported: 'type'; expects a front-end error; unsupported: c
 ## Case 1
 
 ```babble
-;; skip wasm, native: not portable: java.lang.StringBuilder.append
+# skip wasm, native: not portable: java.lang.StringBuilder.append
 def Calc = class (def base: int) (
     def add = overload (
         fn (n: int): int -> ( this.base + n ),
@@ -47,8 +47,8 @@ assert(Calc(0).add(5) == 5 and c.add(2, 3) == 15 and c.add(2.5) == 12.5 and c.ad
 ## Case 2
 
 ```babble
-;; skip wasm, native: not portable: java.lang.StringBuilder.append
-def Calc = class (def base: int) () static (
+# skip wasm, native: not portable: java.lang.StringBuilder.append
+def Calc = class (def base: int) static (
     def create = overload ( fn (): Calc -> ( Calc(0) ), fn (n: int): Calc -> ( Calc(n) ) )
 )
 assert(Calc.create().base == 0 and Calc.create(10).base == 10)
@@ -57,7 +57,7 @@ assert(Calc.create().base == 0 and Calc.create(10).base == 10)
 ## Case 3
 
 ```babble
-;; skip wasm, native: not portable: java.lang.StringBuilder.append
+# skip wasm, native: not portable: java.lang.StringBuilder.append
 def Pt = record (x: double, y: double) (
     def scale = overload (
         fn (k: double): Pt -> ( Pt(this.x * k, this.y * k) ),
@@ -83,7 +83,7 @@ Cannot assign method: m
 ## Case 5
 
 ```babble
-;; skip wasm, native: not portable: java.lang.StringBuilder.append
+# skip wasm, native: not portable: java.lang.StringBuilder.append
 def fmt = object (
     def pre = "["
     def wrap = overload (
@@ -99,7 +99,7 @@ assert(fmt.wrap(7) == "[i:7]" and boundSet("ok") == "[s:ok]" and boundInt(9) == 
 ## Case 6
 
 ```babble
-;; skip wasm, native: not portable: java.lang.StringBuilder.append
+# skip wasm, native: not portable: java.lang.StringBuilder.append
 def Fmt = interface ( def f: overload (fn (x: int): string, fn (s: string): string) )
 def Exact = class () implements Fmt ( def f = overload ( fn (x: int): string -> ( "ei:" + x ), fn (s: string): string -> ( "es:" + s ) ) )
 def x: Fmt = Exact()
@@ -109,7 +109,7 @@ assert(x.f(42) == "ei:42" and x.f("hi") == "es:hi")
 ## Case 7
 
 ```babble
-;; skip wasm, native: not portable: java.lang.StringBuilder.append
+# skip wasm, native: not portable: java.lang.StringBuilder.append
 def Fmt = interface ( def f: overload (fn (x: int): string, fn (s: string): string) )
 def Wider = class () implements Fmt ( def f = overload ( fn (x: int): string -> ( "wi:" + x ), fn (s: string): string -> ( "ws:" + s ), fn (d: double): string -> ( "wd:" + d ) ) )
 def x: Fmt = Wider()
@@ -119,7 +119,7 @@ assert(x.f(42) == "wi:42" and x.f("hi") == "ws:hi")
 ## Case 8
 
 ```babble
-;; skip wasm, native: not portable: java.lang.StringBuilder.append
+# skip wasm, native: not portable: java.lang.StringBuilder.append
 def Fmt = interface ( def f: overload (fn (x: int): string, fn (s: string): string) )
 def Single = class () implements Fmt ( def f = fn (x: int | string): string -> ( "u:" + x ) )
 def x: Fmt = Single()
@@ -129,7 +129,7 @@ assert(x.f(42) == "u:42" and x.f("hi") == "u:hi")
 ## Case 9
 
 ```babble
-;; skip wasm, native: not portable: java.lang.StringBuilder.append
+# skip wasm, native: not portable: java.lang.StringBuilder.append
 def DefP = class () implements Printer ( def tag = fn (): string -> ( "D" ) )
 def p: Printer = DefP()
 assert(p.emit(1) == "D#1" and p.emit("a") == "D:a")
@@ -138,7 +138,7 @@ assert(p.emit(1) == "D#1" and p.emit("a") == "D:a")
 ## Case 10
 
 ```babble
-;; skip wasm, native: not portable: java.lang.StringBuilder.append
+# skip wasm, native: not portable: java.lang.StringBuilder.append
 def CustP = class () implements Printer (
     def tag = fn (): string -> ( "C" )
     def emit = overload ( fn (n: int): string -> ( "[" + super.emit(n) + "]" ), fn (s: string): string -> ( "{" + super.emit(s) + "}" ) )
@@ -150,7 +150,7 @@ assert(p.emit(1) == "[C#1]" and p.emit("a") == "{C:a}")
 ## Case 11
 
 ```babble
-;; skip wasm, native: not portable: java.lang.Appendable.append
+# skip wasm, native: not portable: java.lang.Appendable.append
 def log = Log()
 def app: mut shared App = log
 app.append('A')
@@ -176,7 +176,7 @@ BadLog.append has no alternative for java.lang.Appendable.append(java.lang.CharS
 ## Case 13
 
 ```babble
-;; skip wasm, native: not portable: java.lang.StringBuilder.append
+# skip wasm, native: not portable: java.lang.StringBuilder.append
 def Vec2 = record (x: double, y: double) (
     def times = overload ( fn (t: double): Vec2 -> ( Vec2(this.x * t, this.y * t) ), fn (v: Vec2): Vec2 -> ( Vec2(this.x * v.x, this.y * v.y) ) )
 )
@@ -187,7 +187,7 @@ assert(a * 2 == Vec2(4.0, 6.0) and a * b == Vec2(8.0, 15.0) and m == Vec2(6.0, 3
 ## Case 14
 
 ```babble
-;; skip wasm, native: not portable: java.lang.StringBuilder.append
+# skip wasm, native: not portable: java.lang.StringBuilder.append
 def Vec2 = record (x: double, y: double) (
     def times = overload ( fn (t: double): Vec2 -> ( Vec2(this.x * t, this.y * t) ), fn (v: Vec2): Vec2 -> ( Vec2(this.x * v.x, this.y * v.y) ) )
 )
@@ -199,7 +199,7 @@ assert(go(a, 3.0) == Vec2(6.0, 9.0) and go(a, Vec2(4.0, 5.0)) == Vec2(8.0, 15.0)
 ## Case 15
 
 ```babble
-;; skip wasm, native: not portable: java.lang.StringBuilder.append
+# skip wasm, native: not portable: java.lang.StringBuilder.append
 def Vec2 = record (x: double, y: double) (
     def neg = overload ( fn (): Vec2 -> ( Vec2(-this.x, -this.y) ) )
     def plus = overload ( fn (v: Vec2): Vec2 -> ( Vec2(this.x + v.x, this.y + v.y) ), fn (d: double): Vec2 -> ( Vec2(this.x + d, this.y + d) ) )
@@ -224,7 +224,7 @@ No applicable overload of Vec2(1.0,2.0).times for (string): candidates are (t: d
 ## Case 17
 
 ```babble
-;; skip wasm, native: not portable: java.lang.StringBuilder.append
+# skip wasm, native: not portable: java.lang.StringBuilder.append
 def Num = record (v: double) (
     def minus = overload ( fn (d: double): Num -> ( Num(this.v - d) ), fn (o: Num): Num -> ( Num(this.v - o.v) ) )
 )
@@ -235,7 +235,7 @@ assert(a - 3 == Num(7.0) and a - Num(2.0) == Num(8.0) and a - u == Num(8.0) and 
 ## Case 18
 
 ```babble
-;; skip wasm, native: not portable: java.lang.StringBuilder.append
+# skip wasm, native: not portable: java.lang.StringBuilder.append
 def Num = record (v: double) (
     def div = overload ( fn (d: double): Num -> ( Num(this.v / d) ), fn (o: Num): Num -> ( Num(this.v / o.v) ) )
 )
@@ -246,7 +246,7 @@ assert(a / 4 == Num(2.5) and a / Num(2.0) == Num(5.0) and m == Num(2.0))
 ## Case 19
 
 ```babble
-;; skip wasm, native: not portable: java.lang.StringBuilder.append
+# skip wasm, native: not portable: java.lang.StringBuilder.append
 def Num = record (v: double) (
     def plus = overload ( fn (n: int): Num -> ( Num(this.v + n) ), fn of T io (x: T): string -> ( "" + this.v + "+" + x ) )
 )
@@ -257,7 +257,7 @@ assert(a + 1 == Num(11.0) and a + "ok" == "10.0+ok")
 ## Case 20
 
 ```babble
-;; skip wasm, native: not portable: java.lang.StringBuilder.append
+# skip wasm, native: not portable: java.lang.StringBuilder.append
 def I = interface (
     def v: fn (): int
     def plus = overload ( fn (n: int): int -> ( this.v() + n ), fn (s: string): string -> ( "" + this.v() + s ) )
@@ -271,7 +271,7 @@ def o: S = C(7); assert(o + 3 == 10 and go(o, "?") == "7?")
 ## Dynamic super.f dispatch across widening alternatives (OverloadSet.call)
 
 ```babble
-;; skip wasm, native: not portable: java.lang.StringBuilder.append
+# skip wasm, native: not portable: java.lang.StringBuilder.append
 def S = interface ( def f = overload ( fn (n: int): string -> ( "i:" + n ), fn (d: double): string -> ( "d:" + d ) ) )
 def C = class () implements S (
     def f = overload ( fn (n: int): string -> ( "[" + super.f(n) + "]" ), fn (d: double): string -> ( "[" + super.f(d) + "]" ) )
@@ -283,7 +283,7 @@ assert(C().run() == "i:2|d:1.5")
 ## Dynamic super.f dispatch across any? and null alternatives (OverloadSet.call)
 
 ```babble
-;; skip wasm, native: not portable: java.lang.StringBuilder.append
+# skip wasm, native: not portable: java.lang.StringBuilder.append
 def S = interface ( def f = overload ( fn (n: int): string -> ( "i:" + n ), fn io (x: any?): string -> ( "a:" + x ) ) )
 def C = class () implements S (
     def f = overload ( fn (n: int): string -> ( "[" + super.f(n) + "]" ), fn io (x: any?): string -> ( "[" + super.f(x) + "]" ) )
@@ -295,8 +295,8 @@ assert(C().run() == "a:null|a:true")
 ## Dynamic super.f dispatch forwarding a packed rest parameter via ...xs
 
 ```babble
-;; skip wasm, native: not portable: java.lang.StringBuilder.append
-def S = interface ( def f = overload ( fn (n: int): string -> ( "i:" + n ), fn (s: string, xs: int...): string -> ( var t = 0; for x in xs then ( t += x ); s + ":" + t ) ) )
+# skip wasm, native: not portable: java.lang.StringBuilder.append
+def S = interface ( def f = overload ( fn (n: int): string -> ( "i:" + n ), fn (s: string, xs: int...): string -> ( var t = 0; for x in xs do ( t += x ); s + ":" + t ) ) )
 def C = class () implements S (
     def f = overload ( fn (n: int): string -> ( "[" + super.f(n) + "]" ), fn (s: string, xs: int...): string -> ( "[" + super.f(s, ...xs) + "]" ) )
 )
@@ -306,10 +306,10 @@ assert(C().f("k", 5, 6) == "[k:11]")
 ## Case 24
 
 ```babble
-;; skip wasm, native: not portable: java.lang.StringBuilder.append
-def CA = class () implements IA ()
-def CB = class () implements IB ()
-def CAB = class () implements IA, IB ()
+# skip wasm, native: not portable: java.lang.StringBuilder.append
+def CA = class () implements IA
+def CB = class () implements IB
+def CAB = class () implements IA, IB
 def M = class () ( def plus = overload ( fn (x: IA): string -> ( "A" ), fn (x: IB): string -> ( "B" ), fn (x: IA & IB): string -> ( "AB" ) ) )
 def go = fn (m: M, r: IA | IB): string -> ( m + r )
 assert(go(M(), CA()) == "A" and go(M(), CB()) == "B" and go(M(), CAB()) == "AB")
@@ -330,7 +330,7 @@ Cannot dispatch b.plus on list of int | list of string: its alternatives are not
 ## Overloaded operator splitting on a nullable operand exercises non-null check fallthrough on null
 
 ```babble
-;; skip wasm, native: not portable: java.lang.StringBuilder.append
+# skip wasm, native: not portable: java.lang.StringBuilder.append
 def Tag = class () (
     def plus = overload (
         fn (n: int): string -> ( "i:" + n ),

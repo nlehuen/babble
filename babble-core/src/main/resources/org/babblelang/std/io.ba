@@ -1,5 +1,5 @@
-;; Layer 3: Portable / wasm-bare std/io (BIP051-D1, BIP051-D7, BIP051-D13).
-;; Pure portable streams, Path, using, and Fs interface. Ambient host handles are gated on wasm-bare.
+# Layer 3: Portable / wasm-bare std/io (BIP051-D1, BIP051-D7, BIP051-D13).
+# Pure portable streams, Path, using, and Fs interface. Ambient host handles are gated on wasm-bare.
 
 def core = import("./internal/io_core.ba")
 

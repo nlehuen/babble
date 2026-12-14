@@ -235,8 +235,7 @@ final class NumericAndBitwiseBugChecker {
                 || EqualityAndTestChecks.isInsideLiterally(ctx)
                 || (Type.unrefined(resultType) != Type.INT
                         && Type.unrefined(resultType) != Type.LONG)
-                || !(ctx instanceof BabbleParser.BinaryOpContext
-                        || ctx instanceof BabbleParser.BitOrOpContext)) {
+                || !(ctx instanceof BabbleParser.BinaryOpContext)) {
             return;
         }
         if (hasEnclosingIntegralBinaryOp(ctx)) {
@@ -279,17 +278,15 @@ final class NumericAndBitwiseBugChecker {
                         && blk.getParent() instanceof BabbleParser.BlockExpressionContext)) {
             p = p.getParent();
         }
-        if (p instanceof BabbleParser.BitOrOpContext) {
-            return true;
-        }
         if (p instanceof BabbleParser.BinaryOpContext bin) {
             return switch (bin.op.getType()) {
                 case BabbleLexer.PLUS,
                         BabbleLexer.MINUS,
                         BabbleLexer.MUL,
                         BabbleLexer.FLOOR_DIV,
-                        BabbleLexer.MOD,
+                        BabbleLexer.REM,
                         BabbleLexer.AMP,
+                        BabbleLexer.PIPE,
                         BabbleLexer.CARET,
                         BabbleLexer.SHL,
                         BabbleLexer.SHR,
@@ -309,9 +306,6 @@ final class NumericAndBitwiseBugChecker {
                 return true;
             }
             return containsAddSubMul(bin.left) || containsAddSubMul(bin.right);
-        }
-        if (cur instanceof BabbleParser.BitOrOpContext bor) {
-            return containsAddSubMul(bor.left) || containsAddSubMul(bor.right);
         }
         return false;
     }
@@ -861,11 +855,11 @@ final class NumericAndBitwiseBugChecker {
     }
 
     private static int directBinaryOpToken(ParserRuleContext node) {
-        if (node instanceof BabbleParser.BooleanOpContext b) {
+        if (node instanceof BabbleParser.BooleanAndOpContext b) {
             return b.op.getType();
         }
-        if (node instanceof BabbleParser.BitOrOpContext) {
-            return BabbleLexer.PIPE;
+        if (node instanceof BabbleParser.BooleanOrOpContext b) {
+            return b.op.getType();
         }
         if (node instanceof BabbleParser.BinaryOpContext b) {
             return b.op.getType();
@@ -899,7 +893,7 @@ final class NumericAndBitwiseBugChecker {
                 || op == BabbleLexer.MUL
                 || op == BabbleLexer.DIV
                 || op == BabbleLexer.FLOOR_DIV
-                || op == BabbleLexer.MOD;
+                || op == BabbleLexer.REM;
     }
 
     private static String opSymbol(int op) {
@@ -917,7 +911,7 @@ final class NumericAndBitwiseBugChecker {
             case BabbleLexer.MUL -> "*";
             case BabbleLexer.DIV -> "/";
             case BabbleLexer.FLOOR_DIV -> "//";
-            case BabbleLexer.MOD -> "mod";
+            case BabbleLexer.REM -> "%";
             default -> "?";
         };
     }
@@ -1010,17 +1004,6 @@ final class NumericAndBitwiseBugChecker {
                     ? new ConstInt(~sub.value(), true)
                     : new ConstInt(~(int) sub.value(), false);
         }
-        if (cur instanceof BabbleParser.BitOrOpContext bor) {
-            ConstInt l = evalConstChecked(checker, bor.left, checker.walk.types.get(bor.left));
-            ConstInt r = evalConstChecked(checker, bor.right, checker.walk.types.get(bor.right));
-            if (l == null || r == null) {
-                return null;
-            }
-            boolean isLong = l.isLong() || r.isLong() || Type.unrefined(nodeType) == Type.LONG;
-            return isLong
-                    ? new ConstInt(l.value() | r.value(), true)
-                    : new ConstInt(((int) l.value()) | ((int) r.value()), false);
-        }
         if (cur instanceof BabbleParser.BinaryOpContext bin) {
             ConstInt l = evalConstChecked(checker, bin.left, checker.walk.types.get(bin.left));
             ConstInt r = evalConstChecked(checker, bin.right, checker.walk.types.get(bin.right));
@@ -1057,9 +1040,10 @@ final class NumericAndBitwiseBugChecker {
                         case BabbleLexer.MUL -> new ConstInt(Math.multiplyExact(lv, rv), true);
                         case BabbleLexer.FLOOR_DIV ->
                                 rv == 0L ? null : new ConstInt(Math.floorDiv(lv, rv), true);
-                        case BabbleLexer.MOD ->
+                        case BabbleLexer.REM ->
                                 rv == 0L ? null : new ConstInt(Math.floorMod(lv, rv), true);
                         case BabbleLexer.AMP -> new ConstInt(lv & rv, true);
+                        case BabbleLexer.PIPE -> new ConstInt(lv | rv, true);
                         case BabbleLexer.CARET -> new ConstInt(lv ^ rv, true);
                         default -> null;
                     };
@@ -1072,9 +1056,10 @@ final class NumericAndBitwiseBugChecker {
                         case BabbleLexer.MUL -> new ConstInt(Math.multiplyExact(lv, rv), false);
                         case BabbleLexer.FLOOR_DIV ->
                                 rv == 0 ? null : new ConstInt(Math.floorDiv(lv, rv), false);
-                        case BabbleLexer.MOD ->
+                        case BabbleLexer.REM ->
                                 rv == 0 ? null : new ConstInt(Math.floorMod(lv, rv), false);
                         case BabbleLexer.AMP -> new ConstInt(lv & rv, false);
+                        case BabbleLexer.PIPE -> new ConstInt(lv | rv, false);
                         case BabbleLexer.CARET -> new ConstInt(lv ^ rv, false);
                         default -> null;
                     };

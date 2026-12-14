@@ -129,15 +129,15 @@ public class BatestEngineGateTestCase {
                         ## session
 
                         ```babble
-                        ;; babble session
-                        ;; skip wasm: no Wasm REPL
-                        ;; skip interpreter-lean: session
+                        # babble session
+                        # skip wasm: no Wasm REPL
+                        # skip interpreter-lean: session
                         def x = 1
                         ```
 
                         ```babble
-                        ;; babble session
-                        ;; skip compiler-jvm-o1: only the first block declares
+                        # babble session
+                        # skip compiler-jvm-o1: only the first block declares
                         x
                         ```
                         """);
@@ -147,7 +147,7 @@ public class BatestEngineGateTestCase {
         assertNull(lines.skipReason(session, BatestEngine.COMPILER_JVM_O1));
         // The program starts after the declarations; a later block keeps its comment lines
         assertEquals(
-                List.of("def x = 1", ";; skip compiler-jvm-o1: only the first block declares\nx"),
+                List.of("def x = 1", "# skip compiler-jvm-o1: only the first block declares\nx"),
                 session.inputs());
     }
 
@@ -158,7 +158,7 @@ public class BatestEngineGateTestCase {
         String declared =
                 prose
                         + "```skip\nlean: none\n```\n\n"
-                        + body.replace("```babble\n", "```babble\n;; skip wasm: none\n");
+                        + body.replace("```babble\n", "```babble\n# skip wasm: none\n");
         assertEquals(1, parse(declared).cases().size());
         assertThrows(
                 IllegalArgumentException.class, () -> parse(prose + body + "Prose.\n".repeat(5)));
@@ -171,8 +171,8 @@ public class BatestEngineGateTestCase {
                 ## a
 
                 ```babble
-                ;; babble large="demo"
-                ;; skip wasm: old
+                # babble large="demo"
+                # skip wasm: old
                 println(1)
                 ```
 
@@ -183,7 +183,7 @@ public class BatestEngineGateTestCase {
                 ```
 
                 ```babble
-                ;; babble module=m.ba
+                # babble module=m.ba
                 def v = 1
                 ```
 
@@ -207,10 +207,10 @@ public class BatestEngineGateTestCase {
         assertEquals("old", after.skipReason(after.cases().get(0), BatestEngine.COMPILER_WASM_O2));
         assertTrue(
                 blessed.contains(
-                        "```babble\n;; babble large=\"demo\"\n;; skip compiler-wasm-o0,"
+                        "```babble\n# babble large=\"demo\"\n# skip compiler-wasm-o0,"
                                 + " compiler-wasm-o2: old\nprintln(1)"),
                 blessed);
-        assertTrue(blessed.contains("```babble\n;; babble module=m.ba\ndef v = 1"), blessed);
+        assertTrue(blessed.contains("```babble\n# babble module=m.ba\ndef v = 1"), blessed);
         assertEquals("a".repeat(117) + "...", BatestSkipBlesser.shorten("a".repeat(130)));
     }
 
@@ -353,7 +353,7 @@ public class BatestEngineGateTestCase {
         String leanBlessed =
                 BatestSkipBlesser.blessFile(SPEC, file, lean, BatestEngine.parse("lean"));
         assertTrue(
-                leanBlessed.contains("## first\n\n```babble\n;; skip interpreter-lean: stuck\n"),
+                leanBlessed.contains("## first\n\n```babble\n# skip interpreter-lean: stuck\n"),
                 leanBlessed);
         assertFalse(leanBlessed.contains("verifier-lean"), leanBlessed);
         var failed =

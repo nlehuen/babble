@@ -7,8 +7,8 @@ Java generic factories (`Optional.of`, `List.of`, `Collections.unmodifiableList`
 `Optional.orElse`, and Java instance field viewpoint adaptation.
 
 ```babble
-;; babble preamble
-def Box = class (var v: int) ()
+# babble preamble
+def Box = class (var v: int)
 ```
 
 ```skip
@@ -427,7 +427,7 @@ def FIter of T = class (def fb: shared Box, def d: T) (
     )
 )
 def f: shared Box = freeze(Box(1))
-for x in FIter of (mut shared Box) (f, Box(2)) then (x.v = 999)
+for x in FIter of (mut shared Box) (f, Box(2)) do (x.v = 999)
 ```
 
 ```error

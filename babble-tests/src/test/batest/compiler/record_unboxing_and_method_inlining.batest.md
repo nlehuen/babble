@@ -3,7 +3,7 @@
 References: BIP014-I4, BIP007-I2, ScalarReplacePass, InlinePass
 
 ```babble
-;; babble module=vec_mod.ba
+# babble module=vec_mod.ba
 export def ExtVec = record (x: double, y: double) (
     def plus = fn (o: ExtVec): ExtVec -> ( ExtVec(this.x + o.x, this.y + o.y) )
     def neg = fn (): ExtVec -> ( ExtVec(-this.x, -this.y) )
@@ -12,13 +12,13 @@ export def ExtVec = record (x: double, y: double) (
 ```
 
 ```babble
-;; babble preamble
+# babble preamble
 def Vec3 = record (x: double, y: double, z: double) (
     def plus = fn (o: Vec3): Vec3 -> ( Vec3(this.x + o.x, this.y + o.y, this.z + o.z) )
     def dot = fn (o: Vec3): double -> ( this.x * o.x + this.y * o.y + this.z * o.z )
     def swap = fn (): Vec3 -> ( Vec3(this.y, this.x, this.z) )
 )
-def Holder = record (items: list of int, count: int) ()
+def Holder = record (items: list of int, count: int)
 ```
 
 ## Non-inlined (>35 HIR nodes) borrow record triggers $unboxed entry point
@@ -71,7 +71,7 @@ fn heavy (a:obj, b:obj) -> double {nothrow unique}
 ## Borrow param that escapes inside callee must not break $unboxed analysis
 
 ```babble
-;; skip interpreter-lean: unsupported: 'list'
+# skip interpreter-lean: unsupported: 'list'
 def keepFirst = fn (a: Vec3, b: Vec3): double -> (
     def xs = list(a)
     xs.get(0).x + b.y + b.z
@@ -146,7 +146,7 @@ fn run (x:int) -> int {nothrow unique}
 ## Cross-module record construction, field access, operator & method direct dispatch
 
 ```babble
-;; skip interpreter-lean: virtual modules
+# skip interpreter-lean: virtual modules
 def m = import("vec_mod.ba")
 def run = fn (n: int): double -> (
     def a = m.ExtVec(3.0, 4.0)
@@ -195,7 +195,7 @@ fn run (n:int) -> double {nothrow unique}
 ## Overloaded operator methods on a compiled record
 
 ```babble
-;; skip interpreter-lean: unsupported: 'overload'
+# skip interpreter-lean: unsupported: 'overload'
 def Num = record (v: int) (
     def plus = overload (
         fn (o: Num): Num -> ( Num(this.v + o.v) ),
@@ -240,15 +240,15 @@ fn run (x:int) -> int {nothrow unique}
 ## Unboxed borrow entry point with local vars, for-loop, try, and non-record scalar param
 
 ```babble
-;; skip babblebabble: expects front-end warnings
-;; skip interpreter-lean: unsupported: 'list'
+# skip babblebabble: expects front-end warnings
+# skip interpreter-lean: unsupported: 'list'
 def heavyLoop = fn (a: Vec3, s: int): double -> (
     var acc = 0.0
-    for k in list(1, 2) then (
+    for k in list(1, 2) do (
         def t = (a.x + double(k)) * double(s) + a.y * a.z
         acc = acc + t + a.x - a.y + a.z
     )
-    try ( if s < 0 then ( assert(false) ); acc + a.x * a.y * a.z ) catch e then ( 0.0 )
+    try ( if s < 0 then ( assert(false) ); acc + a.x * a.y * a.z ) catch e ( 0.0 )
 )
 assert(heavyLoop(Vec3(1.0, 2.0, 3.0), 2) == 32.0)
 ```
@@ -319,7 +319,7 @@ fn heavyLoop (a:obj, s:int) -> double {pure unique}
 ## Non-record compiled class method inlining vs named-arg call & self-recursive borrow fn
 
 ```babble
-;; skip interpreter-lean: unsupported: 'double'
+# skip interpreter-lean: unsupported: 'double'
 def C = class (def x: int) (
     def add = fn (a: int, b: int): int -> ( this.x + a + b )
 )
@@ -355,7 +355,7 @@ fn run () -> double {nothrow unique}
 ## Class method inlining with constructor statements: safe this.field init vs leaking this
 
 ```babble
-;; skip interpreter-lean: unsupported: 'list'
+# skip interpreter-lean: unsupported: 'list'
 def Safe = class (def x: int) (
     def y = this.x + 1
     def get = fn (): int -> ( this.y )
@@ -393,10 +393,10 @@ fn r () -> int {pure unique}
 ## Inlining with parameter reassignment, widening read, for loop, and move inside callee
 
 ```babble
-;; skip interpreter-lean: unsupported: 'list'
+# skip interpreter-lean: unsupported: 'list'
 def f = fn (var x: int): double -> (
     var s = 0
-    for k in list(1, 2) then ( s = s + k )
+    for k in list(1, 2) do ( s = s + k )
     x = x + s
     x + 0.5
 )

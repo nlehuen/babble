@@ -3,7 +3,7 @@
 References: BIP001, BIP014; targets CodeGenerator, HirBuilder, HirEmitter
 
 ```babble
-;; babble preamble
+# babble preamble
 def dynNum = fn (v: int | double): int | double -> ( v )
 ```
 
@@ -37,11 +37,11 @@ fn neg (a:int, b:double, c:obj) -> bool {pure unique}
 ## Widening return, as-cast, block/while double widening, and methodless object
 
 ```babble
-;; skip interpreter-lean: unsupported: 'as'
+# skip interpreter-lean: unsupported: 'as'
 def wf1 = fn (): double -> ( 1 )
 def wf2 = fn (flag: bool): double -> ( if flag then ( 1 ) else ( 2.5 ) )
 var k = 0
-def wd: double? = while k < 2 then ( k += 1; 42 )
+def wd: double? = while k < 2 do ( k += 1; 42 )
 def bd: double = ( def t = 3; t )
 def obj = object ( def k: int = 7 )
 assert(wf1() == 1.0 and wf2(true) == 1.0 and (1 as double) == 1.0 and ((1 + 2) as double) == 3.0)
@@ -137,9 +137,9 @@ top-level:
 ## Widening assignments on Java int field
 
 ```babble
-;; skip babblebabble: uses Java classes
-;; skip interpreter-lean: stuck: No such name: java
-;; skip wasm, native: not portable: java.io.StreamTokenizer
+# skip babblebabble: uses Java classes
+# skip interpreter-lean: stuck: No such name: java
+# skip wasm, native: not portable: java.io.StreamTokenizer
 def st = java.io.StreamTokenizer(java.io.StringReader("a"))
 def d7: double = (st.ttype = 4)
 def d8: double = (st.ttype += 2)
@@ -243,7 +243,7 @@ fn C.run () -> bool {mut unique}
 ## Boxed/fallback compound assignment on static union field
 
 ```babble
-def StaticBox = class () () static (
+def StaticBox = class () static (
     private var sx: int | double = 9
     def go = fn io (): int | double -> ( this.sx /= 2; this.sx )
 )
@@ -267,9 +267,9 @@ fn go () -> obj {io}
 ## Java long/float arg lowering, paren-wrapped static chain, and static field on non-pure Java receiver
 
 ```babble
-;; skip babblebabble: uses Java classes
-;; skip interpreter-lean: stuck: No such name: java
-;; skip wasm, native: not portable: java.lang.Long.sum
+# skip babblebabble: uses Java classes
+# skip interpreter-lean: stuck: No such name: java
+# skip wasm, native: not portable: java.lang.Long.sum
 def mkSt = fn io (): java.io.StreamTokenizer -> ( java.io.StreamTokenizer(java.io.StringReader("hi")) )
 assert(java.lang.Long.sum(3, 4) == 7)
 assert(java.lang.Float.sum(3, 4) == 7.0)

@@ -1,9 +1,9 @@
-;; Signed distance fields: smooth CSG, a twist and a torus, sphere-traced in raytracer.wasm.
+# Signed distance fields: smooth CSG, a twist and a torus, sphere-traced in raytracer.wasm.
 
 def rt = import("raytracer.ba")
 def Vec3 = rt.Vec3
 
-;; A rounded cube melting into a sphere, with a tunnel bored through it.
+# A rounded cube melting into a sphere, with a tunnel bored through it.
 def blob = rt.SdfSmoothUnion(
     rt.SdfRoundBox(Vec3(0.5, 0.5, 0.5), 0.08),
     rt.SdfSphere(Vec3(0.0, 0.85, 0.0), 0.5),

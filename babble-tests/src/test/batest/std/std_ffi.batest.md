@@ -47,7 +47,7 @@ def sub = s.slice(4, 4)
 def dst = array of byte(4)
 sub.copyTo(0, dst, 0, 4)
 var oob = ""
-try (sub.getByte(4)) catch e then (
+try (sub.getByte(4)) catch e (
     if e is ffi.FfiError then (oob = e.kind.toString())
 )
 print(sub.readI32Be(0), "|", dst.get(3), "|", oob)
@@ -82,9 +82,9 @@ def s = a.alloc(4)
 assert(s.size() == 4)
 a.close()
 var k1 = ""
-try (a.alloc(4)) catch e then (if e is ffi.FfiError then (k1 = e.kind.toString()))
+try (a.alloc(4)) catch e (if e is ffi.FfiError then (k1 = e.kind.toString()))
 var k2 = ""
-try (s.getByte(0)) catch e then (if e is ffi.FfiError then (k2 = e.kind.toString()))
+try (s.getByte(0)) catch e (if e is ffi.FfiError then (k2 = e.kind.toString()))
 print(a.isClosed(), "|", k1, "|", k2)
 ```
 

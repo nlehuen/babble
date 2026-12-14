@@ -3,7 +3,7 @@
 References: BIP001, BIP011; targets `ScriptClassWriter` (`getCommonSuperClass`, `isAssignable`, `commonSuperInterface`, `ancestorInterfaces`, `directParents`, `superclassOf`)
 
 ```babble
-;; babble preamble
+# babble preamble
 def Base = interface ( def tag: fn (): string )
 def AltBase = interface ( def alt: fn (): int )
 def Mid = interface extends Base ()
@@ -28,7 +28,7 @@ wasm: not portable: java.io.Closeable; not portable: java.lang.StringBuilder; no
 ## Babble interface diamond merges: 2-level LCA and subtype
 
 ```babble
-;; skip native: not portable: java.io.Closeable
+# skip native: not portable: java.io.Closeable
 def joinLR = fn (f: bool): any -> ( if f then ( (array of Left?)(0) ) else ( (array of Right?)(0) ) )
 def joinSub = fn (f: bool): any -> ( if f then ( (array of Leaf?)(0) ) else ( (array of Left?)(0) ) )
 assert(ok(joinLR(true)) and ok(joinLR(false)) and ok(joinSub(true)))
@@ -55,7 +55,7 @@ fn joinLR (f:bool) -> obj {nothrow unique}
 ## Babble interface merges: supertype, ambiguous 2-root diamond, and unrelated
 
 ```babble
-;; skip native: not portable: java.io.Closeable
+# skip native: not portable: java.io.Closeable
 def joinSup = fn (f: bool): any -> ( if f then ( (array of Mid?)(0) ) else ( (array of Leaf?)(0) ) )
 def joinAmbig = fn (f: bool): any -> ( if f then ( (array of Fork1?)(0) ) else ( (array of Fork2?)(0) ) )
 def joinDisj = fn (f: bool): any -> ( if f then ( (array of Left?)(0) ) else ( (array of AltBase?)(0) ) )
@@ -83,7 +83,7 @@ fn joinAmbig (f:bool) -> obj {nothrow unique}
 ## Fast record merges: Babble-Babble and Babble-Java class hierarchies
 
 ```babble
-;; skip native: not portable: java.lang.StringBuilder
+# skip native: not portable: java.lang.StringBuilder
 def joinRec = fn (f: bool): any -> ( if f then ( R1(1) ) else ( R2(2) ) )
 def joinRJ = fn io (f: bool): any -> ( if f then ( R1(1) ) else ( java.lang.StringBuilder("a") ) )
 def joinJR = fn io (f: bool): any -> ( if f then ( java.lang.StringBuilder("b") ) else ( R2(2) ) )
@@ -111,7 +111,7 @@ fn joinRec (f:bool) -> obj {nothrow unique}
 ## Mixed Babble record and implemented Babble interface in both orders
 
 ```babble
-;; skip native: not portable: java.io.Closeable
+# skip native: not portable: java.io.Closeable
 def implA = fn (f: bool): any -> ( if f then ( (array of R1?)(0) ) else ( (array of Base?)(0) ) )
 def implB = fn (f: bool): any -> ( if f then ( (array of Base?)(0) ) else ( (array of R1?)(0) ) )
 assert(ok(implA(true)) and ok(implA(false)) and ok(implB(true)))
@@ -138,7 +138,7 @@ fn implA (f:bool) -> obj {nothrow unique}
 ## Mixed Babble record and unrelated Babble interface in both orders
 
 ```babble
-;; skip native: not portable: java.io.Closeable
+# skip native: not portable: java.io.Closeable
 def unrA = fn (f: bool): any -> ( if f then ( (array of R1?)(0) ) else ( (array of AltBase?)(0) ) )
 def unrB = fn (f: bool): any -> ( if f then ( (array of AltBase?)(0) ) else ( (array of R1?)(0) ) )
 assert(ok(unrA(true)) and ok(unrA(false)) and ok(unrB(true)))
@@ -165,7 +165,7 @@ fn unrA (f:bool) -> obj {nothrow unique}
 ## Babble Closeable record and interface merged with Java AutoCloseable
 
 ```babble
-;; skip native: not portable: array of java.lang.AutoCloseable
+# skip native: not portable: array of java.lang.AutoCloseable
 def acRec = fn (f: bool): any -> ( if f then ( (array of java.lang.AutoCloseable?)(0) ) else ( (array of RC?)(0) ) )
 def acIf = fn (f: bool): any -> ( if f then ( (array of MyClose?)(0) ) else ( (array of java.lang.AutoCloseable?)(0) ) )
 assert(ok(acRec(true)) and ok(acIf(false)))
@@ -192,7 +192,7 @@ fn acRec (f:bool) -> obj {nothrow unique}
 ## Babble Closeable record merged with unrelated Java Runnable
 
 ```babble
-;; skip native: not portable: array of java.lang.Runnable
+# skip native: not portable: array of java.lang.Runnable
 def runA = fn (f: bool): any -> ( if f then ( (array of java.lang.Runnable?)(0) ) else ( (array of RC?)(0) ) )
 def runB = fn (f: bool): any -> ( if f then ( (array of RC?)(0) ) else ( (array of java.lang.Runnable?)(0) ) )
 assert(ok(runA(true)) and ok(runB(false)))
@@ -219,7 +219,7 @@ fn runA (f:bool) -> obj {nothrow unique}
 ## Babble interface extending Java interface merged with sibling and unrelated Java interfaces
 
 ```babble
-;; skip native: not portable: array of java.io.Flushable
+# skip native: not portable: array of java.io.Flushable
 def mixCh = fn (f: bool): any -> (
     if f then ( (array of MyClose?)(0) ) else ( (array of java.nio.channels.InterruptibleChannel?)(0) )
 )
@@ -250,7 +250,7 @@ fn mixCh (f:bool) -> obj {nothrow unique}
 ## Java interface diamond merges: ReadableByteChannel and WritableByteChannel
 
 ```babble
-;; skip native: not portable: array of java.nio.channels.ReadableByteChannel
+# skip native: not portable: array of java.nio.channels.ReadableByteChannel
 def rw = fn (f: bool): any -> (
     if f then ( (array of java.nio.channels.ReadableByteChannel?)(0) ) else ( (array of java.nio.channels.WritableByteChannel?)(0) )
 )
@@ -278,7 +278,7 @@ fn rw (f:bool) -> obj {nothrow unique}
 ## Java interface diamond merges: ByteChannel vs InterruptibleChannel and unrelated Closeable vs Flushable
 
 ```babble
-;; skip native: not portable: array of java.nio.channels.ByteChannel
+# skip native: not portable: array of java.nio.channels.ByteChannel
 def bi = fn (f: bool): any -> (
     if f then ( (array of java.nio.channels.ByteChannel?)(0) ) else ( (array of java.nio.channels.InterruptibleChannel?)(0) )
 )
@@ -307,7 +307,7 @@ fn bi (f:bool) -> obj {nothrow unique}
 ## Mixed Java class and unrelated Java interface merges in both orders
 
 ```babble
-;; skip native: not portable: array of java.lang.StringBuilder
+# skip native: not portable: array of java.lang.StringBuilder
 def ci = fn (f: bool): any -> ( if f then ( (array of java.lang.StringBuilder?)(0) ) else ( (array of java.io.Flushable?)(0) ) )
 def ic = fn (f: bool): any -> ( if f then ( (array of java.io.Flushable?)(0) ) else ( (array of java.lang.StringBuilder?)(0) ) )
 assert(ok(ci(true)) and ok(ic(false)))
@@ -334,11 +334,11 @@ fn ci (f:bool) -> obj {nothrow unique}
 ## Babble diamond Leaf merged with AltBase and loop back-edge record merge
 
 ```babble
-;; skip native: not portable: java.io.Closeable
+# skip native: not portable: java.io.Closeable
 def leafCheck = fn (f: bool): any -> ( if f then ( (array of Leaf?)(0) ) else ( (array of AltBase?)(0) ) )
 def loopJoin = fn (n: int): any -> (
     var cur: any = R1(0); var i = 0
-    while i < n then ( cur = if i == 0 then ( R1(i) ) else ( R2(i) ); i += 1 )
+    while i < n do ( cur = if i == 0 then ( R1(i) ) else ( R2(i) ); i += 1 )
     cur
 )
 assert(ok(leafCheck(true)) and ok(loopJoin(2)))

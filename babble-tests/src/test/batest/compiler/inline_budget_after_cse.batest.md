@@ -5,7 +5,7 @@ References: `BIP014-I2`, `BIP014-I4` (`InlinePass`, 35-node budget), `HirAeGraph
 At `-O2`, `HirAeGraphPass` runs before `InlinePass` and hoists each repeated subexpression of a callee into a `$cse` temporary: one `def`, then a read at every use. `InlinePass.scanCalleeBody` measures such a temporary as the expression it replaced (the `def` is free and each read costs the shared expression), so a callee measures the same before and after CSE, and `-O1` and `-O2` inline the same callees. Charging the temporaries as extra nodes made a 3D cross product, 28 nodes before CSE, measure 37 and stay a call at `-O2` only.
 
 ```babble
-;; babble module=vec_mod.ba
+# babble module=vec_mod.ba
 export def ExtVec = record (x: double, y: double, z: double) (
     def cross = fn (v: ExtVec): ExtVec -> (
         ExtVec(this.y * v.z - this.z * v.y, this.z * v.x - this.x * v.z, this.x * v.y - this.y * v.x)
@@ -14,20 +14,20 @@ export def ExtVec = record (x: double, y: double, z: double) (
 ```
 
 ```babble
-;; babble preamble
+# babble preamble
 def V = record (x: double, y: double, z: double) (
-    ;; 28 nodes; every field is read twice, so -O2 CSE gives it 6 temporaries.
+    # 28 nodes; every field is read twice, so -O2 CSE gives it 6 temporaries.
     def cross = fn (v: V): V -> (
         V(this.y * v.z - this.z * v.y, this.z * v.x - this.x * v.z, this.x * v.y - this.y * v.x)
     )
-    ;; 39 nodes: over the budget before CSE too.
+    # 39 nodes: over the budget before CSE too.
     def mix = fn (v: V): double -> (
         this.x * v.y + this.y * v.z + this.z * v.x + this.x * v.z +
             this.y * v.x + this.z * v.y + this.x * v.x + this.y * v.y
     )
 )
 
-;; Same 28-node shape as V.cross, with integer divisions that can throw.
+# Same 28-node shape as V.cross, with integer divisions that can throw.
 def I3 = record (x: int, y: int, z: int) (
     def ratio = fn (v: I3): I3 -> (
         I3(this.y // v.z - this.z // v.y, this.z // v.x - this.x // v.z, this.x // v.y - this.y // v.x)
@@ -73,7 +73,7 @@ fn crossZ (a:obj, b:obj) -> double {nothrow unique}
 Cross-module inlining exports the callee after its own module's CSE, and applies the same budget.
 
 ```babble
-;; skip interpreter-lean: virtual modules
+# skip interpreter-lean: virtual modules
 def ExtVec = import("vec_mod.ba").ExtVec
 def crossZ = fn (a: ExtVec, b: ExtVec): double -> (a.cross(b).z)
 assert(crossZ(ExtVec(2.0, 3.0, 5.0), ExtVec(7.0, 11.0, 13.0)) == 1.0)

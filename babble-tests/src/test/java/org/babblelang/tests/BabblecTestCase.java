@@ -274,7 +274,7 @@ public class BabblecTestCase {
                         + "a.next()\n"
                         + "def load = fn io (n: string): string -> ( import(\"lib/\" + n + \".ba\"); a.names.get(n) as string )\n"
                         + "var i = 0\n"
-                        + "while i < args.size() then ( println(load(args.get(i) as string)); i = i + 1 )\n");
+                        + "while i < args.size() do ( println(load(args.get(i) as string)); i = i + 1 )\n");
     }
 
     @Test
@@ -376,13 +376,13 @@ public class BabblecTestCase {
         Files.writeString(
                 directory.resolve("main.ba"),
                 """
-                def AppErr = record (code: int, msg: string) ()
+                def AppErr = record (code: int, msg: string)
                 def v = try (
                     java.lang.Integer.parseInt("bad")
-                ) catch: java.lang.NumberFormatException then (
+                ) catch: java.lang.NumberFormatException (
                     try (
                         throw AppErr(404, "missing")
-                    ) catch e: AppErr then (
+                    ) catch e: AppErr (
                         e.code
                     ) finally (
                         println("cleaned")
@@ -507,7 +507,7 @@ public class BabblecTestCase {
                     def iterator = fn (): Iterator of int -> (SingleIter())
                 )
                 var total = 0
-                for x in SingleBox() then (
+                for x in SingleBox() do (
                     total += x
                 )
                 println(total)

@@ -177,7 +177,7 @@ public class ReplTestCase {
         // The static checks know the interface of an earlier input.
         assertFails(
                 session,
-                "def Bad = class () implements Shape ()",
+                "def Bad = class () implements Shape",
                 "Bad does not implement Shape.area");
         assertFails(
                 session,
@@ -196,9 +196,7 @@ public class ReplTestCase {
         assertFails(session, "I = 3", "Cannot assign to def: I");
         session.eval("def id = fn (x: any): any -> ( x ); def J: any = id(I)");
         assertFails(
-                session,
-                "class () implements J ()",
-                "implements needs a statically known interface");
+                session, "class () implements J", "implements needs a statically known interface");
     }
 
     // ---------------------------------------------------------------- the type checker
@@ -233,7 +231,7 @@ public class ReplTestCase {
         assertFails(session, "def x: int = \"s\"", "Type error: expected int, got string");
         assertFails(session, "x", "No such name: x");
         // A class of an earlier input, as a type: checked statically, and at runtime.
-        session.eval("def P = class (def x: int) ()");
+        session.eval("def P = class (def x: int)");
         session.eval("def f = fn (p: P) -> ( p.x )");
         session.eval("def id = fn (v: any): any -> ( v )");
         Assertions.assertEquals(1, session.eval("f(P(1))"));
@@ -242,7 +240,7 @@ public class ReplTestCase {
         assertFails(session, "def q: Q = 1", "Unknown type: Q");
         // A new P is another type: f still takes the one it was written against.
         session.eval("def Old = P");
-        session.eval("def P = class (def x: int) ()");
+        session.eval("def P = class (def x: int)");
         assertFails(session, "f(P(1))", "Type error: expected P, got P");
         Assertions.assertEquals(2, session.eval("f(Old(2))"));
     }
@@ -264,7 +262,7 @@ public class ReplTestCase {
         assertFails(session, "f(1.5)", "Type error: expected int, got double");
         assertFails(session, "f(\"x\")", "Type error: expected int, got string");
         assertFails(session, "def uncalled = fn (x) -> ( x + 1 )", "Missing type: x");
-        Assertions.assertEquals(1, session.eval("def P = class (def x) ()\nP(1).x"));
+        Assertions.assertEquals(1, session.eval("def P = class (def x)\nP(1).x"));
         assertFails(session, "P(1.5)", "Type error: expected int, got double");
     }
 
@@ -281,7 +279,7 @@ public class ReplTestCase {
                         "f(1,\n 2)",
                         "def = 3",
                         "1 + )",
-                        "a # b",
+                        "a $ b",
                         "\"a\nb\"",
                         "\"abc",
                         "println(\"a\n",
@@ -308,6 +306,7 @@ public class ReplTestCase {
                         "if a then",
                         "if a then ( 1 ) else",
                         "f(",
+                        "#( unclosed",
                         "class () (\n def a = 1\n",
                         "a?.",
                         "\"\"\"",
@@ -327,7 +326,7 @@ public class ReplTestCase {
                     BabbleSession.Input.INCOMPLETE, BabbleSession.classify(incomplete), incomplete);
         }
         for (String empty :
-                List.of("", "\n", "  \n\n", ";; a comment\n", ";;( a\nlong comment ;;)\n", ";")) {
+                List.of("", "\n", "  \n\n", "# a comment\n", "#( a\nlong comment #)\n", ";")) {
             Assertions.assertEquals(
                     BabbleSession.Input.EMPTY, BabbleSession.classify(empty), empty);
         }
@@ -359,7 +358,7 @@ public class ReplTestCase {
                         "1 < 2",
                         "def f = fn () -> ( 1 )",
                         "fn () -> ( 1 )",
-                        "def P = record (x: int, y: int) ()",
+                        "def P = record (x: int, y: int)",
                         "P(1, 2)",
                         "def I = interface ()",
                         "def l: mut java.util.List of int = java.util.ArrayList(); l.add(1); l",
@@ -383,7 +382,7 @@ public class ReplTestCase {
                         "twice(fn (n: int): int -> ( n + 1 ), 5)",
                         "1 +",
                         "  2",
-                        ";; nothing",
+                        "# nothing",
                         "",
                         "\"\"\"",
                         "  a",
@@ -399,7 +398,7 @@ public class ReplTestCase {
                 transcript(
                         "nosuch",
                         "def = 3",
-                        "1 # 2",
+                        "1 $ 2",
                         "def a = (",
                         "  1 + true",
                         ")",
@@ -563,15 +562,15 @@ public class ReplTestCase {
                         "fn (f: fn (n: int): int, v: int): int",
                         "fn io (): null",
                         "int | string",
-                        "(list of int)?",
+                        "list? of int",
                         "Box of int",
                         "list of (int | string)"),
                 transcript(
-                        "def P = record (x: int, y: int) ()",
+                        "def P = record (x: int, y: int)",
                         "def twice = fn (f: fn (n: int): int, v: int): int -> ( f(f(v)) )",
                         "def hello = fn io () -> ( println(\"hi\") )",
                         "def m: P? = null",
-                        "def Box of T = class (def v: T) ()",
+                        "def Box of T = class (def v: T)",
                         ":type 1 + 2",
                         ":type \"a\"",
                         ":t 1.5",
@@ -588,7 +587,7 @@ public class ReplTestCase {
                         ":type twice",
                         ":type hello",
                         ":type def u: int | string = 1; u",
-                        ":type def nl: (list of int)? = null; nl",
+                        ":type def nl: list? of int = null; nl",
                         ":type Box(1)",
                         ":type def lu: list of (int | string) = list.of(); lu"));
     }
@@ -674,7 +673,7 @@ public class ReplTestCase {
                 failing,
                 "def before = 1\n\ndef bad = java.lang.Integer.parseInt(\"x\")\ndef after = 2");
         java.nio.file.Path empty = directory.resolve("empty.ba");
-        java.nio.file.Files.writeString(empty, ";; nothing\n");
+        java.nio.file.Files.writeString(empty, "# nothing\n");
         List<String> lines =
                 transcript(
                         ":load " + shapes,
@@ -719,10 +718,10 @@ public class ReplTestCase {
     public void testTypeCommandShowsPolymorphicAndBoundedFunctions() throws Exception {
         List<String> lines =
                 transcript(
-                        "def id = fn of T (t: T): T -> ( t )",
+                        "def id of T = fn (t: T): T -> ( t )",
                         "def Shape = interface ( def area: fn (): double )",
                         "def Named = interface ( def name: fn (): string )",
-                        "def show = fn of (T: Shape & Named) (x: T): string -> ( x.name() )",
+                        "def show of (T: Shape & Named) = fn (x: T): string -> ( x.name() )",
                         ":type id",
                         ":type show");
         Assertions.assertTrue(
@@ -771,9 +770,9 @@ public class ReplTestCase {
                 BabbleSession.Input.INCOMPLETE, BabbleSession.classify("try (\n    1\n)"));
         Assertions.assertEquals(
                 BabbleSession.Input.INCOMPLETE,
-                BabbleSession.classify("try (1) catch e: exception then"));
+                BabbleSession.classify("try (1) catch e: exception"));
         Assertions.assertEquals(
-                BabbleSession.Input.COMPLETE, BabbleSession.classify("try (1) catch then (0)"));
+                BabbleSession.Input.COMPLETE, BabbleSession.classify("try (1) catch (0)"));
         Assertions.assertEquals(
                 BabbleSession.Input.COMPLETE, BabbleSession.classify("try (1) finally (0)"));
 
@@ -799,8 +798,8 @@ public class ReplTestCase {
 
         List<String> lines =
                 transcript(
-                        "def Err = record (msg: string) ()",
-                        "try (throw Err(\"hi\")) catch e: Err then (e.msg)",
+                        "def Err = record (msg: string)",
+                        "try (throw Err(\"hi\")) catch e: Err (e.msg)",
                         ":type exception(\"x\")");
         Assertions.assertEquals("\"hi\"", lines.get(1), lines.toString());
         Assertions.assertEquals("exception", lines.get(2), lines.toString());
@@ -911,14 +910,16 @@ public class ReplTestCase {
     public void testBip031ReplClassifyAndCompletions() {
         Assertions.assertEquals(BabbleSession.Input.INCOMPLETE, BabbleSession.classify("1.."));
         Assertions.assertEquals(BabbleSession.Input.INCOMPLETE, BabbleSession.classify("1..<"));
-        Assertions.assertEquals(BabbleSession.Input.INCOMPLETE, BabbleSession.classify("10 mod"));
+        Assertions.assertEquals(BabbleSession.Input.INCOMPLETE, BabbleSession.classify("10 %"));
+        Assertions.assertEquals(BabbleSession.Input.INCOMPLETE, BabbleSession.classify("n %="));
         Assertions.assertEquals(BabbleSession.Input.INCOMPLETE, BabbleSession.classify("7 //"));
         Assertions.assertEquals(BabbleSession.Input.INCOMPLETE, BabbleSession.classify("n //="));
         Assertions.assertEquals(BabbleSession.Input.COMPLETE, BabbleSession.classify("1..10"));
         Assertions.assertEquals(BabbleSession.Input.COMPLETE, BabbleSession.classify("0..<10"));
-        Assertions.assertEquals(BabbleSession.Input.COMPLETE, BabbleSession.classify("10 mod 3"));
+        Assertions.assertEquals(BabbleSession.Input.COMPLETE, BabbleSession.classify("10 % 3"));
         Assertions.assertEquals(BabbleSession.Input.COMPLETE, BabbleSession.classify("7 // 2"));
         Assertions.assertEquals(BabbleSession.Input.COMPLETE, BabbleSession.classify("n //= 5"));
+        Assertions.assertEquals(BabbleSession.Input.COMPLETE, BabbleSession.classify("n %= 5"));
 
         BabbleSession session = session();
         Assertions.assertTrue(
@@ -926,7 +927,7 @@ public class ReplTestCase {
                         .candidates()
                         .contains("range"));
         Assertions.assertTrue(
-                org.babblelang.repl.Completions.at(session, "mo", 2).candidates().contains("mod"));
+                org.babblelang.repl.Completions.at(session, "do", 2).candidates().contains("do"));
     }
 
     @Test
@@ -953,7 +954,7 @@ public class ReplTestCase {
                 BabbleSession.classify("match x case 1 then (1) else (2)"));
         Assertions.assertEquals(
                 BabbleSession.Input.COMPLETE,
-                BabbleSession.classify("match x\n    case 1 then (1)\n    else def y then (y)"));
+                BabbleSession.classify("match x\n    case 1 then (1)\n    else def y (y)"));
 
         BabbleSession session = session();
         Assertions.assertTrue(

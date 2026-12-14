@@ -1,6 +1,6 @@
-;; Token kinds, source spans, and keyword classification for babblebabble (BIP035-I1).
-;; Covers the full 414-line Babble.g4 including BIP048 (literally/forever) and BIP051
-;; (bitwise operators, contextual io). Pure portable Babble (WASM_BARE-clean).
+# Token kinds, source spans, and keyword classification for babblebabble (BIP035-I1).
+# Covers the full 414-line Babble.g4 including BIP048 (literally/forever) and BIP051
+# (bitwise operators, contextual io). Pure portable Babble (WASM_BARE-clean).
 
 export def Span = record (
     line: int,
@@ -9,14 +9,14 @@ export def Span = record (
     end: int,
     endLine: int = 0,
     endCol: int = 0
-) ()
+)
 
 export def TokenKind = enum (
-    ;; Special tokens
+    # Special tokens
     def TK_EOF
     def TK_NL
 
-    ;; Literals & identifiers
+    # Literals & identifiers
     def TK_ID
     def TK_INT
     def TK_LONG
@@ -29,13 +29,15 @@ export def TokenKind = enum (
     def TK_RAW_MULTILINE_STRING
     def TK_BOOLEAN
 
-    ;; Operators & punctuation
+    # Operators & punctuation
     def TK_PLUS
     def TK_MINUS
     def TK_MUL
     def TK_DIV
     def TK_FLOOR_DIV
     def TK_FLOOR_DIV_ASSIGN
+    def TK_REM
+    def TK_REM_ASSIGN
     def TK_SHL
     def TK_SHR
     def TK_USHR
@@ -75,7 +77,7 @@ export def TokenKind = enum (
     def TK_RPAREN
     def TK_COMMA
 
-    ;; Control flow & expression keywords
+    # Control flow & expression keywords
     def TK_IF
     def TK_MATCH
     def TK_CASE
@@ -96,7 +98,7 @@ export def TokenKind = enum (
     def TK_WHILE
     def TK_FOR
     def TK_IN
-    def TK_MOD
+    def TK_DO
     def TK_AND
     def TK_OR
     def TK_NULL
@@ -124,7 +126,7 @@ export def TokenKind = enum (
     def TK_AXIOM
     def TK_ENUM
 
-    ;; Effect & capability modifiers
+    # Effect & capability modifiers
     def TK_PURE
     def TK_VOLATILE
     def TK_IO
@@ -141,7 +143,7 @@ export def TokenKind = enum (
     def TK_MONOTONE
     def TK_INJECTIVE
 
-    ;; Core scalar keywords (contiguous declaration order for isCoreScalarKeyword)
+    # Core scalar keywords (contiguous declaration order for isCoreScalarKeyword)
     def TK_BYTE
     def TK_SHORT
     def TK_INT_KW
@@ -152,7 +154,7 @@ export def TokenKind = enum (
     def TK_CHAR_KW
     def TK_STRING_KW
 
-    ;; Core collection & other core type keywords (TK_LIST..TK_ARRAY contiguous for isCoreCollectionKeyword)
+    # Core collection & other core type keywords (TK_LIST..TK_ARRAY contiguous for isCoreCollectionKeyword)
     def TK_LIST
     def TK_SET
     def TK_SORTEDSET
@@ -209,12 +211,12 @@ export def lookupKeyword = fn (word: string): TokenKind -> (
         case "while" then (TokenKind.TK_WHILE)
         case "for" then (TokenKind.TK_FOR)
         case "in" then (TokenKind.TK_IN)
-        case "mod" then (TokenKind.TK_MOD)
+        case "do" then (TokenKind.TK_DO)
         case "and" then (TokenKind.TK_AND)
         case "or" then (TokenKind.TK_OR)
         case "null" then (TokenKind.TK_NULL)
         case "not" then (TokenKind.TK_NOT)
-        case "true" | "false" then (TokenKind.TK_BOOLEAN)
+        case "true" or "false" then (TokenKind.TK_BOOLEAN)
         case "recurse" then (TokenKind.TK_RECURSE)
         case "object" then (TokenKind.TK_OBJECT)
         case "class" then (TokenKind.TK_CLASS)
@@ -276,12 +278,12 @@ export def lookupKeyword = fn (word: string): TokenKind -> (
         else (TokenKind.TK_ID)
 )
 
-;; Contextual identifier: ID | IO (BIP051-D13)
+# Contextual identifier: ID | IO (BIP051-D13)
 export def isIdent = fn (k: TokenKind): bool -> (
     k == TokenKind.TK_ID or k == TokenKind.TK_IO
 )
 
-;; Allowed binding names in def/var declarations (Babble.g4 memberName, BIP069-D10)
+# Allowed binding names in def/var declarations (Babble.g4 memberName, BIP069-D10)
 export def isDefName = fn (k: TokenKind): bool -> (
     isMemberName(k)
 )

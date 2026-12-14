@@ -4,7 +4,7 @@ References: BIP011 (core scalar types), Operators.compareNumbers
 Runtime arithmetic inputs go through mutable-state helpers so -O1 cannot constant-fold them away.
 
 ```babble
-;; babble preamble
+# babble preamble
 var _d = 0.0
 var _i = 0
 def rtD = fn io (x: double): double -> ( _d = x; _d )
@@ -14,8 +14,8 @@ def rtI = fn io (x: int): int -> ( _i = x; _i )
 ## Case 1
 
 ```babble
-;; skip babblebabble: uses Java classes
-;; skip interpreter-lean: unsupported: 'string'
+# skip babblebabble: uses Java classes
+# skip interpreter-lean: unsupported: 'string'
 def a = 0.5
 def b = 1.25E2
 def c = -2.5
@@ -28,7 +28,7 @@ assert(string(classof(b)) == "java.lang.Double")
 ## Error: Syntax error: unexpected '.'
 
 ```babble
-;; skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble, interpreter-lean: expects a front-end error
 def a = .5
 ```
 
@@ -39,7 +39,7 @@ Syntax error: unexpected '.'
 ## IEEE-754 signed zero equality and reciprocal sign distinction (-0.0 == +0.0)
 
 ```babble
-;; skip interpreter-lean: unsupported: 'string'
+# skip interpreter-lean: unsupported: 'string'
 def nz = rtD(-0.0)
 def pz = rtD(0.0)
 def inf = rtD(1.0) / pz
@@ -57,8 +57,8 @@ assert(string(ninf) == "-Infinity")
 ## IEEE-754 NaN scalar comparison semantics (all ordered/eq false, != true, same(nan, nan) true)
 
 ```babble
-;; skip babblebabble: expects front-end warnings
-;; skip interpreter-lean: stuck: No such name: java
+# skip babblebabble: expects front-end warnings
+# skip interpreter-lean: stuck: No such name: java
 def nan = rtD(0.0) / rtD(0.0)
 assert(java.lang.Double.isNaN(nan))
 assert(not (nan == nan))
@@ -78,8 +78,8 @@ Warning: Self-comparison using '!=' ('nan')
 ## Mixed int and double arithmetic always promotes to double
 
 ```babble
-;; skip babblebabble: uses Java classes
-;; skip interpreter-lean: unsupported: 'string'
+# skip babblebabble: uses Java classes
+# skip interpreter-lean: unsupported: 'string'
 assert(string(classof(rtI(1) + rtD(2.0))) == "java.lang.Double")
 assert(string(classof(rtD(2.0) - rtI(1))) == "java.lang.Double")
 assert(string(classof(rtI(3) * rtD(1.5))) == "java.lang.Double")

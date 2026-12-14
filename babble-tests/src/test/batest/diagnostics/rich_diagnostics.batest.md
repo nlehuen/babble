@@ -3,7 +3,7 @@
 References: BIP062 (structured diagnostics, multi-span rendering, provenance secondary spans, typo hints, and compiler warnings)
 
 ```babble
-;; babble module=defs.ba
+# babble module=defs.ba
 export def clamp = fn (n: int): int -> ( n )
 ```
 

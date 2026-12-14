@@ -1,4 +1,4 @@
-;; Oriented 3D ellipsoid primitive with exact tight AABB and closed-form ray intersection.
+# Oriented 3D ellipsoid primitive with exact tight AABB and closed-form ray intersection.
 
 def math = import("std/math")
 def Vec3 = import("../vec3.ba").Vec3
@@ -50,7 +50,7 @@ export def Ellipsoid = class (
         )
     )
 
-    ;; Secondary constructor for an axis-aligned ellipsoid.
+    # Secondary constructor for an axis-aligned ellipsoid.
     init (center: Vec3, rx: double, ry: double, rz: double, mat: shared Material) -> (
         this(center, Vec3(1.0, 0.0, 0.0), Vec3(0.0, 1.0, 0.0), Vec3(0.0, 0.0, 1.0), rx, ry, rz, mat)
     )

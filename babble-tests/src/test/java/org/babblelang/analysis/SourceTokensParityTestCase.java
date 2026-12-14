@@ -37,14 +37,14 @@ public class SourceTokensParityTestCase {
 
     @Test
     void textJoinsTheTokensInsideASpan() {
-        // a + NL b ;; c NL : tokens a, +, NL, b, NL
-        String src = "a +\n  b ;; c\n";
+        // a + NL b # c NL : tokens a, +, NL, b, NL
+        String src = "a +\n  b # c\n";
         SourceTokens tokens =
-                new SourceTokens(src, new int[] {0, 2, 3, 6, 12}, new int[] {0, 2, 3, 6, 12});
-        assertEquals("a+\nb\n", tokens.text(new SourceSpan(1, 1, 3, 1, 0, 12)));
+                new SourceTokens(src, new int[] {0, 2, 3, 6, 11}, new int[] {0, 2, 3, 6, 11});
+        assertEquals("a+\nb\n", tokens.text(new SourceSpan(1, 1, 3, 1, 0, 11)));
         assertEquals("+\nb", tokens.text(new SourceSpan(1, 3, 2, 3, 2, 6)));
         assertEquals("b", tokens.text(new SourceSpan(2, 3, 2, 3, 5, 6)));
-        assertEquals("", tokens.text(new SourceSpan(2, 5, 2, 9, 7, 11)));
+        assertEquals("", tokens.text(new SourceSpan(2, 5, 2, 8, 7, 10)));
         assertNull(tokens.text(null));
         assertNull(tokens.text(SourceSpan.UNKNOWN));
         assertEquals("", SourceTokens.EMPTY.text(new SourceSpan(1, 1, 1, 1, 0, 0)));
@@ -61,12 +61,12 @@ public class SourceTokensParityTestCase {
                 "tricky",
                 String.join(
                         "\r\n",
-                        "def s = r\"C:\\dir\\\" ;; raw string ending in a backslash",
+                        "def s = r\"C:\\dir\\\" # raw string ending in a backslash",
                         "def t = \"\"\"",
-                        "  a \"quoted\" ;; not a comment",
+                        "  a \"quoted\" # not a comment",
                         "  \"\"\"",
-                        "def u = 'c' + \"x // y\" ;;( block",
-                        "comment ;;) + \"z\"",
+                        "def u = 'c' + \"x // y\" #( block",
+                        "comment #) + \"z\"",
                         "def v = (1 +",
                         "    2) // 3"),
                 failures);

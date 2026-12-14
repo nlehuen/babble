@@ -1,8 +1,8 @@
 # Contextual `io` identifier (`BIP051-D13`)
 
 ```babble
-;; babble module=io_helper.ba
-export def Num = record (v: int) ()
+# babble module=io_helper.ba
+export def Num = record (v: int)
 export def make = fn (x: int): Num -> (Num(x))
 ```
 
@@ -41,15 +41,15 @@ assert(accept(io.make(10), fn (io: int): int -> (io * 2)) == 20)
 ## `io` in for, catch, match bindings, and calling clauses
 
 ```babble
-;; skip babblebabble: expects front-end warnings
+# skip babblebabble: expects front-end warnings
 var s = 0
-for io in 1..3 then (s += io)
+for io in 1..3 do (s += io)
 assert(s == 6)
 def m = match 9
     case def io if io > 5 then (io)
-    else def io then (io)
+    else def io (io)
 assert(m == 9)
-def c = try (throw exception("boom"); 0) catch io: exception then (io.getMessage()!.length())
+def c = try (throw exception("boom"); 0) catch io: exception (io.getMessage()!.length())
 assert(c == 4)
 def apply = fn calling io (io: fn (int): int, x: int): int -> (io(x))
 assert(apply(fn (n: int): int -> (n + 5), 3) == 8)
@@ -62,7 +62,7 @@ Warning: Unreachable statement after diverging control flow
 ## `io` effect modifier still enforced on fn and init
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def pureFn = fn (x: int): int -> (print(x); x)
 ```
 

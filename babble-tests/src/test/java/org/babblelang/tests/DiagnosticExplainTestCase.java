@@ -212,7 +212,7 @@ public class DiagnosticExplainTestCase {
             0x202A, 0x202B, 0x202C, 0x202D, 0x202E, 0x2066, 0x2067, 0x2068, 0x2069
         };
         for (int cp : bidiCodePoints) {
-            String src = ";; comment " + Character.toString(cp) + "\n1\n";
+            String src = "# comment " + Character.toString(cp) + "\n1\n";
             BabbleScriptEngine engine = newEngine();
             DiagnosticScriptException ex =
                     Assertions.assertThrows(

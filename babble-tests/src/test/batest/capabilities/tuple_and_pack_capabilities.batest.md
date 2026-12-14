@@ -3,9 +3,9 @@
 References: `BIP059` §2–§4, `BIP053` (deep immutability, stored positions, viewpoint adaptation, `BorrowLiveness`, pack capability transfer), `BIP017` (`calling` effect forwarding, pure-only `memo`/`memoFix`).
 
 ```babble
-;; babble preamble
+# babble preamble
 def func = import("std/func")
-def Box = class (var v: int) ()
+def Box = class (var v: int)
 ```
 
 ```skip
@@ -33,7 +33,7 @@ assert(b.v == 17 and t.get(0).v == 17)
 ## Const borrowed tuple view prevents mutating nested Box through get
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def readView = fn (t: tuple of (Box, int)): int -> (
     t.get(0).v = 99
     t.get(0).v
@@ -56,7 +56,7 @@ assert(readSum(mt) == 15)
 ## Freeze while tuple iterator is live is rejected by BorrowLiveness
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def b: mut shared Box = Box(1)
 def t: mut tuple of (mut Box, int) = tuple(b, 2)
 def it = t.iterator()
@@ -82,7 +82,7 @@ assert(first == 1 and f.size() == 2)
 ## Pack capability transfer passes shared Args to const borrowed target
 
 ```babble
-def holdAndCall = fn of (Args..., R) (f: fn (Args...): R, args: shared Args...): R -> (f(...args))
+def holdAndCall of (Args..., R) = fn (f: fn (Args...): R, args: shared Args...): R -> (f(...args))
 def readBox = fn (b: Box, k: int): int -> (b.v + k)
 def fb: shared Box = freeze(Box(10))
 assert(holdAndCall(readBox, fb, 5) == 15)
@@ -91,8 +91,8 @@ assert(holdAndCall(readBox, fb, 5) == 15)
 ## Pack capability transfer rejects passing shared Args to mut borrowed target
 
 ```babble
-;; skip babblebabble: expects a front-end error
-def badCall = fn of (Args..., R) (f: fn (Args...): R, args: shared Args...): R -> (f(...args))
+# skip babblebabble: expects a front-end error
+def badCall of (Args..., R) = fn (f: fn (Args...): R, args: shared Args...): R -> (f(...args))
 def bump = fn (b: mut Box): int -> (b.v += 1; b.v)
 badCall(bump, freeze(Box(1)))
 ```
@@ -117,7 +117,7 @@ assert(pureWork() == 29)
 ## Effectful io callback propagates io effect through compose
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def logAdd = fn io (a: int, b: int): int -> (print(a + b); a + b)
 def pureBad = fn (): int -> (
     def c = func.compose(logAdd, fn (x: int): int -> (x + 1))
@@ -133,7 +133,7 @@ def pureBad = fn (): int -> (
 ## Effectful io callback propagates io effect through partial
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def logAdd = fn io (a: int, b: int): int -> (print(a + b); a + b)
 def pureBad = fn (): int -> (
     def p = func.partial(logAdd, 1)
@@ -149,7 +149,7 @@ def pureBad = fn (): int -> (
 ## Memo rejects io callbacks at compile time
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def logDouble = fn io (x: int): int -> (print(x); x * 2)
 func.memo(logDouble)
 ```
@@ -162,7 +162,7 @@ func.memo(logDouble)
 ## MemoFix rejects io step callback at compile time
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 func.memoFix(fn io (self: fn (int): int, n: int): int -> (
     print(n)
     if n <= 1 then (n) else (self(n - 1))
@@ -190,8 +190,8 @@ assert(pureFib(10) == 155)
 ## Stored borrowed annotation inside tuple type is rejected
 
 ```babble
-;; skip babblebabble: expects a front-end error
-def Holder = class (def t: tuple of (borrowed Box, int)) ()
+# skip babblebabble: expects a front-end error
+def Holder = class (def t: tuple of (borrowed Box, int))
 ```
 
 ```error
@@ -202,8 +202,8 @@ def Holder = class (def t: tuple of (borrowed Box, int)) ()
 ## Single stored borrowed annotation inside tuple type is rejected
 
 ```babble
-;; skip babblebabble: expects a front-end error
-def Holder = class (def t: tuple of borrowed Box) ()
+# skip babblebabble: expects a front-end error
+def Holder = class (def t: tuple of borrowed Box)
 ```
 
 ```error
@@ -214,7 +214,7 @@ def Holder = class (def t: tuple of borrowed Box) ()
 ## Tuple toString and hashCode propagate custom element io effects
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def Log = record (n: int) (
     def toString = fn io (): string -> (print(this.n); "" + this.n)
 )
@@ -229,7 +229,7 @@ def bad = fn (a: tuple of (Log)): string -> (a.toString())
 ## Tuple hashCode on identity-hashed class element is volatile
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def pureBad = fn (a: tuple of (Box)): int -> (a.hashCode())
 ```
 

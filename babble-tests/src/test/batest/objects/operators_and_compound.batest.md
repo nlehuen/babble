@@ -3,7 +3,7 @@
 References: BIP002 (operator methods)
 
 ```babble
-;; babble preamble
+# babble preamble
 def Vec = record (x: double, y: double) (
     def plus = fn (o: Vec): Vec -> ( Vec(this.x + o.x, this.y + o.y) )
     def minus = fn (o: Vec): Vec -> ( Vec(this.x - o.x, this.y - o.y) )
@@ -12,7 +12,7 @@ def Vec = record (x: double, y: double) (
     def neg = fn (): Vec -> ( Vec(-this.x, -this.y) )
 )
 
-def Empty = class () ()
+def Empty = class ()
 ```
 
 ## Case 1
@@ -41,8 +41,8 @@ assert(v == Vec(1.0, 1.0))
 ## Division produces double, so compound /= on an int field fails type checking
 
 ```babble
-;; skip babblebabble, interpreter-lean: expects a front-end error
-def Box = class (var x: int) ()
+# skip babblebabble, interpreter-lean: expects a front-end error
+def Box = class (var x: int)
 var calls = 0
 def getBox = fn io (b: mut shared Box): mut shared Box -> ( calls += 1; b )
 def b = Box(10)
@@ -59,7 +59,7 @@ Type error: expected int, got double
 ## Compound assignment on a member field evaluates the receiver expression only once
 
 ```babble
-def Box = class (var x: double) ()
+def Box = class (var x: double)
 var calls = 0
 def getBox = fn io (b: mut shared Box): mut shared Box -> ( calls += 1; b )
 def b = Box(10.0)
@@ -74,7 +74,7 @@ assert(calls == 4)
 ## Error: No such member: plus
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def e = Empty()
 print(e + 1)
 ```
@@ -86,7 +86,7 @@ No such member: plus
 ## Error: No such member: neg
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def e = Empty()
 print(-e)
 ```
@@ -98,7 +98,7 @@ No such member: neg
 ## Error: Not a number: x
 
 ```babble
-;; skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble, interpreter-lean: expects a front-end error
 def dyn = fn (v: any): any -> ( v )
 var x: any = dyn(true)
 x += 1

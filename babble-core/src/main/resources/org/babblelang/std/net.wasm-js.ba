@@ -1,6 +1,6 @@
-;; Layer 3: WebAssembly/JS overlay for std/net (BIP051-D4, BIP051-D7, BIP051-D24).
-;; Exposes portable HttpClient backed by JSPI fetch() / Node worker_threads sync fallback.
-;; Raw TCP/UDP sockets are compile-time gated out on wasm-js (BIP051-D24).
+# Layer 3: WebAssembly/JS overlay for std/net (BIP051-D4, BIP051-D7, BIP051-D24).
+# Exposes portable HttpClient backed by JSPI fetch() / Node worker_threads sync fallback.
+# Raw TCP/UDP sockets are compile-time gated out on wasm-js (BIP051-D24).
 
 def core = import("./internal/net_core.ba")
 def text = import("std/text")
@@ -26,7 +26,7 @@ def decodeHexCopy = fn (hex: string): mut unique array of byte -> (
     if parsedBytes == null then (return array of byte (0))
     def out = array of byte (parsedBytes.size())
     var bi = 0
-    while bi < parsedBytes.size() then (
+    while bi < parsedBytes.size() do (
         out.set(bi, parsedBytes.get(bi))
         bi += 1
     )
@@ -40,7 +40,7 @@ def JsHttpClient = class () implements core.HttpClient (
         )
         def hb = text.StringBuilder()
         var first = true
-        for k in req.headers.keySet() then (
+        for k in req.headers.keySet() do (
             def v = req.headers.get(k)
             if v != null then (
                 if not first then (hb.append("\n"))
@@ -50,7 +50,7 @@ def JsHttpClient = class () implements core.HttpClient (
                 first = false
             )
         )
-        ;; Wire format: "<status>\u001F<headers>\u001F<bodyHex>" or "ERR\u001F<msg>"
+        # Wire format: "<status>\u001F<headers>\u001F<bodyHex>" or "ERR\u001F<msg>"
         def raw = wasm.babble_net.http_request(req.method, req.url, hb.toString(), req.body)
         def sep1 = raw.indexOf("\u001F")
         if sep1 < 0 then (throw core.NetError(core.NetErrorKind.HTTP_ERROR, raw, req.url))
@@ -68,7 +68,7 @@ def JsHttpClient = class () implements core.HttpClient (
         def hdrs = map of (string, string) ()
         var start = 0
         var i = 0
-        while i <= hdrText.length() then (
+        while i <= hdrText.length() do (
             if i == hdrText.length() or hdrText.charAt(i) == '\n' then (
                 if i > start then (
                     def line = hdrText.substring(start, i)

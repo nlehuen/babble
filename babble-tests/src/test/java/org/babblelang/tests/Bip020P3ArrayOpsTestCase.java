@@ -182,13 +182,13 @@ public class Bip020P3ArrayOpsTestCase {
     public void testArrayCreationAllFormsAndBytecode() throws Exception {
         String source =
                 """
-                def Point = record (x: int) ()
+                def Point = record (x: int)
                 def Shape = interface ( def area: fn (): int )
                 def Circle = class (def r: int) implements Shape ( def area = fn (): int -> ( this.r * this.r ) )
                 def Square = class (def s: int) implements Shape ( def area = fn (): int -> ( this.s * this.s ) )
                 def Ints = type array of int
 
-                ;; 1. (array of T)(n) across all 8 primitives + nullable refs
+                # 1. (array of T)(n) across all 8 primitives + nullable refs
                 def ab = (array of byte)(2)
                 def ash = (array of short)(2)
                 def ai = (array of int)(3)
@@ -204,13 +204,13 @@ public class Bip020P3ArrayOpsTestCase {
                 assert(af.get(0) == 0.0f and ad.get(0) == 0.0 and abo.get(0) == false and ach.get(0) == '\\0')
                 assert(astr.get(0) == null and apt.get(1) == null)
 
-                ;; 2. array(n) with expected type and transparent alias
+                # 2. array(n) with expected type and transparent alias
                 def expInts: array of int = array(4)
                 def aliasInts: Ints = array(3)
-                def optDoubles: (array of double)? = array(2)
+                def optDoubles: array? of double = array(2)
                 assert(expInts.size() == 4 and aliasInts.size() == 3 and optDoubles!.size() == 2)
 
-                ;; 3. .of(...) explicit, inferred, expected, widened, empty
+                # 3. .of(...) explicit, inferred, expected, widened, empty
                 def of1 = (array of int).of(10, 20, 30)
                 def of2 = array.of(1, 2.5)
                 def of3: array of double = array.of(3, 4)
@@ -224,7 +224,7 @@ public class Bip020P3ArrayOpsTestCase {
                 assert(of5.get(0).area() + of5.get(1).area() == 13)
                 assert(ofEmpty.size() == 0 and ofEmptyExp.size() == 0)
 
-                ;; 4. from: list, set, array, frozen array, numeric widening, nested arrays, local classes
+                # 4. from: list, set, array, frozen array, numeric widening, nested arrays, local classes
                 def fromList = (array of Point)(from: list(Point(7), Point(8)))
                 def fromSet = array(from: set("x", "y"))
                 def fromArr = (array of double)(from: of1)
@@ -233,7 +233,7 @@ public class Bip020P3ArrayOpsTestCase {
                 def fromFrz = array(from: frz)
                 def nested = (array of (mut array of Point)).of(fromList)
                 def mkLocal = fn (): int -> (
-                    def LocalBox = class (def v: int) ()
+                    def LocalBox = class (def v: int)
                     def la = (array of LocalBox).of(LocalBox(9))
                     la.get(0).v
                 )
@@ -241,7 +241,7 @@ public class Bip020P3ArrayOpsTestCase {
                 assert(fromArr.get(2) == 30.0 and fromBoxedWiden.get(1) == 2.0 and fromFrz.get(0) == 5)
                 assert(nested.get(0).get(0).x == 7 and mkLocal() == 9)
 
-                ;; 5. Generic reifiable array of (list of T)
+                # 5. Generic reifiable array of (list of T)
                 def mkLists of T = fn (): array of (list of T) -> ( (array of (list of T)).of() )
                 assert((mkLists of int)().size() == 0)
                 "ok"
@@ -281,7 +281,7 @@ public class Bip020P3ArrayOpsTestCase {
     public void testStaticRejectionsAndLengthRemoval() {
         assertDiagnostics(
                 """
-                def Point = class () ()
+                def Point = class ()
                 def a1 = (array of string)(10)
                 def a2 = (array of Point)(5)
                 def a3 = (array of any)(2)
@@ -344,15 +344,15 @@ public class Bip020P3ArrayOpsTestCase {
                 tasks.set(value: Task("zero"), index: 0)
                 tasks.get(0).run()
 
-                ;; Bound method values & safe navigation
+                # Bound method values & safe navigation
                 def nums = array.of(10, 20, 30)
                 def getter = nums.get
                 def sizer = nums.size
-                def maybeNums: (array of int)? = null
+                def maybeNums: array? of int = null
                 assert(getter(2) == 30 and sizer() == 3)
                 assert(maybeNums?.size() == null and maybeNums?.get(0) == null)
 
-                ;; Nested covariant Babble array store that succeeds (Circle[] into Shape[][])
+                # Nested covariant Babble array store that succeeds (Circle[] into Shape[][])
                 def Shape = interface ( def area: fn (): int )
                 def Circle = class (def r: int) implements Shape ( def area = fn (): int -> ( this.r ) )
                 def outer: mut array of (array of Shape) = (array of (array of Shape)).of((array of Shape).of(Circle(1)))
@@ -405,7 +405,7 @@ public class Bip020P3ArrayOpsTestCase {
     public void testContentEqualityHashCodeToStringPrintingRecordsAndCycles() {
         String source =
                 """
-                def Packet = record (tag: string, data: array of int) ()
+                def Packet = record (tag: string, data: array of int)
                 def a = array.of(1, 2, 3)
                 def b = array.of(1, 2, 3)
                 def c = array.of(1, 2, 4)
@@ -413,7 +413,7 @@ public class Bip020P3ArrayOpsTestCase {
                 assert(a.equals(b) and not a.equals(c) and a.hashCode() == b.hashCode())
                 assert(not same(a, b) and same(a, a))
 
-                ;; Numeric cross-type equality in Object[], NaN and signed zeros
+                # Numeric cross-type equality in Object[], NaN and signed zeros
                 def o1 = (array of any).of(1, "x")
                 def o2 = (array of any).of(1.0, "x")
                 assert(o1 == o2 and o1.hashCode() == o2.hashCode())
@@ -424,20 +424,20 @@ public class Bip020P3ArrayOpsTestCase {
                 def nz = array.of(-0.0)
                 assert(pz != nz)
 
-                ;; Records holding arrays compare, hash, and format by contents
+                # Records holding arrays compare, hash, and format by contents
                 def p1 = Packet("ok", array.of(7, 8))
                 def p2 = Packet("ok", array.of(7, 8))
                 assert(p1 == p2 and set(p1, p2).size() == 1)
                 assert(java.util.Objects.hashCode(p1 as java.lang.Object) == java.util.Objects.hashCode(p2 as java.lang.Object))
                 assert("" + p1 == "Packet(tag: ok, data: [7, 8])")
 
-                ;; Printing, string +, nested arrays, and cycle guard [...]
+                # Printing, string +, nested arrays, and cycle guard [...]
                 def nested = array.of(array.of(1, 2), array.of(3))
                 def cyc = (array of (mut any?))(1)
                 cyc.set(0, cyc)
                 println(a, "|", nested.toString(), "|", "cyc=" + cyc, "|", string(b))
 
-                ;; Java identity preserved in Java sets/maps and String.valueOf
+                # Java identity preserved in Java sets/maps and String.valueOf
                 def jStr = java.lang.String.valueOf(a as java.lang.Object)
                 def s = set(freeze(move(a)), freeze(move(b)))
                 assert(s.size() == 2 and jStr.startsWith("[I@"))
@@ -453,11 +453,11 @@ public class Bip020P3ArrayOpsTestCase {
     public void testArrayEffectsProvenanceAndFrozen() {
         String validEffects =
                 """
-                def Box = class (def v: int) ()
+                def Box = class (def v: int)
                 def outer = array.of(10, 20, 30)
                 def frzOuter = freeze(array.of(10, 20, 30))
 
-                ;; size() is pure deterministic nothrow even on captured non-reassigned outer array
+                # size() is pure deterministic nothrow even on captured non-reassigned outer array
                 def outerSize: fn nothrow (): int = fn nothrow (): int -> ( outer.size() )
                 def paramGet: fn (a: array of int): int = fn (a: array of int): int -> ( a.get(0) )
                 def frzGet: fn (): int = fn (): int -> ( frzOuter.get(0) )
@@ -466,7 +466,7 @@ public class Bip020P3ArrayOpsTestCase {
                 def outerEqVol: fn volatile (): bool = fn volatile (): bool -> ( outer == frzOuter )
                 def outerLoopVol: fn volatile (): int = fn volatile (): int -> (
                     var sum = 0
-                    for x in outer then ( sum += x )
+                    for x in outer do ( sum += x )
                     sum
                 )
                 def mkUnique: fn (): mut unique array of Box = fn (): mut unique array of Box -> ( array.of(Box(1)) )
@@ -487,17 +487,17 @@ public class Bip020P3ArrayOpsTestCase {
                 "def outer = array.of(1, 2)\ndef badStr: fn (): string = fn (): string -> ( \"\" + outer )",
                 "volatile");
         assertRejected(
-                "def outer = array.of(1, 2)\ndef badFor: fn (): int = fn (): int -> ( var s = 0; for x in outer then ( s += x ); s )",
+                "def outer = array.of(1, 2)\ndef badFor: fn (): int = fn (): int -> ( var s = 0; for x in outer do ( s += x ); s )",
                 "volatile");
         assertRejected("def badMutParam = fn (a: array of int) -> ( a.set(0, 5) )", "mut");
         assertRejected(
                 "def frz = freeze(array.of(1, 2))\ndef badFrzSet = fn () -> ( frz.set(0, 5) )",
                 "Cannot call mut method set on const shared value");
         assertRejected(
-                "def Box = class (var v: int) ()\ndef sharedBox = Box(1)\ndef badUnique: fn (): mut unique array of (mut Box) = fn (): mut unique array of (mut Box) -> ( (array of (mut Box)).of(sharedBox) )",
+                "def Box = class (var v: int)\ndef sharedBox = Box(1)\ndef badUnique: fn (): mut unique array of (mut Box) = fn (): mut unique array of (mut Box) -> ( (array of (mut Box)).of(sharedBox) )",
                 "unique");
         assertRejected(
-                "def Box = class (var v: int) ()\ndef badEscape = fn (b: Box) -> ( array.of(b) )",
+                "def Box = class (var v: int)\ndef badEscape = fn (b: Box) -> ( array.of(b) )",
                 "Cannot pass const borrowed value to const shared parameter");
     }
 }

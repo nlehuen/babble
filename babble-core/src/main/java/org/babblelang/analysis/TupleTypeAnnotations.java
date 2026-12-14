@@ -36,10 +36,16 @@ final class TupleTypeAnnotations {
             return false;
         }
         p = p.getParent();
-        if (!(p instanceof BabbleParser.BareTypeContext bt) || bt.nullableType().size() != 1) {
+        if (!(p instanceof BabbleParser.IntersectionTypeContext inter)
+                || inter.nullableType().size() != 1) {
             return false;
         }
-        p = bt.getParent();
+        p = inter.getParent();
+        if (!(p instanceof BabbleParser.UnionTypeContext union)
+                || union.intersectionType().size() != 1) {
+            return false;
+        }
+        p = union.getParent();
         if (!(p instanceof BabbleParser.TypeContext)) {
             return false;
         }
@@ -69,22 +75,23 @@ final class TupleTypeAnnotations {
             ann.checker.warn("Missing type arguments: tuple", simple);
             return Type.ERROR;
         }
-        if (simple.nonParenNullableType() != null) {
-            Type elem = ann.nonParenAnnotation(simple.nonParenNullableType(), scope, false);
+        BabbleParser.TypeArgumentsContext targCtx = simple.typeArguments();
+        if (targCtx.nonParenNullableType() != null) {
+            Type elem = ann.nonParenAnnotation(targCtx.nonParenNullableType(), scope, false);
             if (elem == Type.ERROR) {
                 return Type.ERROR;
             }
             Capability cap =
                     resolveSingleStoredCap(
                             ann,
-                            simple.capPrefix(),
-                            TypeAnnotations.extractSimpleType(simple.nonParenNullableType()),
-                            simple.nonParenNullableType(),
+                            targCtx.capPrefix(),
+                            TypeAnnotations.extractSimpleType(targCtx.nonParenNullableType()),
+                            targCtx.nonParenNullableType(),
                             elem,
                             scope);
             return new Type.Tuple(List.of(new Type.TupleElem(elem, cap, false)));
         }
-        List<BabbleParser.TypeArgContext> typeArgs = simple.typeArg();
+        List<BabbleParser.TypeArgContext> typeArgs = targCtx.typeArg();
         if (typeArgs.isEmpty()) {
             return Type.Tuple.EMPTY;
         }
@@ -186,10 +193,10 @@ final class TupleTypeAnnotations {
 
     private static boolean isSyntaxAligned(BabbleParser.SimpleTypeContext simple, Type.Tuple tup) {
         return simple != null
-                && simple.OF() != null
-                && (simple.nonParenNullableType() != null
+                && simple.typeArguments() != null
+                && (simple.typeArguments().nonParenNullableType() != null
                         ? tup.size() == 1
-                        : simple.typeArg().size() == tup.size());
+                        : simple.typeArguments().typeArg().size() == tup.size());
     }
 
     /**
@@ -268,7 +275,9 @@ final class TupleTypeAnnotations {
             Type.TypeVar tv = vars.get(i);
             Type arg = args.get(i);
             boolean hasPackEllipsis =
-                    simple.nonParenNullableType() == null && simple.typeArg(i).pack != null;
+                    simple.typeArguments() != null
+                            && simple.typeArguments().nonParenNullableType() == null
+                            && simple.typeArguments().typeArg(i).pack != null;
             if (hasPackEllipsis && !tv.isVariadic()) {
                 ann.checker.warn(
                         "Type error: cannot expand pack into non-variadic type parameter "

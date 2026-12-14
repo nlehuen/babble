@@ -1,4 +1,4 @@
-;; Core raytracer interfaces and hit/scatter records.
+# Core raytracer interfaces and hit/scatter records.
 
 def Rng = import("std/sys").Lcg32
 def Vec3 = import("vec3.ba").Vec3
@@ -12,22 +12,22 @@ export def Describable = interface (
     )
 )
 
-;; What a material does with a ray: optional scattered ray + attenuation, and optional
-;; emitted radiance. Returning null absorbs the ray completely (no emission, no bounce).
+# What a material does with a ray: optional scattered ray + attenuation, and optional
+# emitted radiance. Returning null absorbs the ray completely (no emission, no bounce).
 export def Scatter = record (
     attenuation: Vec3,
     scattered: Ray?,
     emission: Vec3 = Vec3.zero,
     isDiffuse: bool = false
-) () static (
-    ;; Pure emission: terminates the ray directly with constant radiance.
+) static (
+    # Pure emission: terminates the ray directly with constant radiance.
     def emit = fn (emission: Vec3): Scatter -> (
         this(Vec3.zero, null, emission, false)
     )
 )
 
-;; Planar parallelogram area light for direct light sampling (Next Event Estimation).
-;; Emits along the unit normal direction of `u.cross(v)`.
+# Planar parallelogram area light for direct light sampling (Next Event Estimation).
+# Emits along the unit normal direction of `u.cross(v)`.
 export def AreaLight = record (
     q: Vec3,
     u: Vec3,
@@ -59,7 +59,7 @@ export def HitRecord = record (
     mat: Material,
     t: double,
     frontFace: bool
-) () static (
+) static (
     def create = fn (r: Ray, p: Vec3, outwardNormal: Vec3, t: double, mat: shared Material): HitRecord -> (
         def frontFace: bool = r.dir.dot(outwardNormal) < 0.0
         def normal: Vec3 = if frontFace then (outwardNormal) else (-outwardNormal)
@@ -68,7 +68,7 @@ export def HitRecord = record (
 )
 
 export def Hittable = interface extends Describable, Send (
-    ;; Closest hit of the ray with tmin < t < tmax, or null.
+    # Closest hit of the ray with tmin < t < tmax, or null.
     def hit: fn (r: Ray, tmin: double, tmax: double): HitRecord?
     def boundingBox = fn (): AABB -> (AABB.empty)
     def kind = fn (): string -> ("hittable")

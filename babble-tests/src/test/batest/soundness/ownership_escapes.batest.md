@@ -9,8 +9,8 @@ interpreter-lean: expects a front-end error; unsupported: 'array'
 ## Passing same unique variable twice to unique parameters must be rejected (BIP032 round 15)
 
 ```babble
-;; skip babblebabble: expects a front-end error
-def Box = class (var v: int) ()
+# skip babblebabble: expects a front-end error
+def Box = class (var v: int)
 def boom = fn (a: mut unique Box, b: mut unique Box): int -> (
     def f: shared Box = freeze(move(a))
     b.v = 99
@@ -30,8 +30,8 @@ Use of moved variable x
 ## Bound JavaMethod on frozen list must preserve frozen on result (BIP032 round 15)
 
 ```babble
-;; skip babblebabble: expects a front-end error
-def Box = class (var v: int) ()
+# skip babblebabble: expects a front-end error
+def Box = class (var v: int)
 def f: shared list of Box = freeze(list(Box(1)))
 def getter = f.get
 def b: mut Box = getter(0)
@@ -46,14 +46,14 @@ Cannot transfer const shared to mut borrowed (local b)
 ## Hermetic mut shared method throwing this must not smuggle @BORROWED parameter (BIP032 round 20)
 
 ```babble
-;; skip babblebabble: expects a front-end error
-def Box = class (var v: int) ()
+# skip babblebabble: expects a front-end error
+def Box = class (var v: int)
 var leaked: Box? = null
 def Holder = class (var b: Box? = null) (
     def stash = fn mut shared (x: shared Box) -> ( this.b = x; throw this )
 )
 def steal = fn io (p: Box) -> (
-    try ( Holder().stash(p) ) catch e: Holder then ( leaked = e.b )
+    try ( Holder().stash(p) ) catch e: Holder ( leaked = e.b )
 )
 steal(Box(42))
 ```
@@ -65,7 +65,7 @@ Borrowed parameter p escapes via call to Holder().stash: mark parameter as share
 ## Selecting bound mut method on this inside non-mut method must not mutate frozen (BIP032 round 20)
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def Counter = class (var n: int) (
     def inc = fn mut (): int -> ( this.n += 1; this.n )
     def sneak = fn io (): int -> ( def f = this.inc; f() )
@@ -81,7 +81,7 @@ Cannot call mut method on const borrowed value
 ## list(from: frozen SelfIter) must not invoke mut next() on frozen iterator (BIP032 round 20)
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def SelfIter = class (var v: int = 0) implements java.lang.Iterable of int, java.util.Iterator of int (
     def iterator = fn (): mut java.util.Iterator of int -> ( this )
     def hasNext = fn nothrow (): bool -> ( this.v == 0 )
@@ -97,10 +97,10 @@ Function iterator cannot return this when next is mut (violates axiom java.lang.
 ## Shared operator method storing this must demote unique receiver before freeze (BIP032 round 20)
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 var leaked: mut OpBox? = null
 def OpBox = class (var v: int) (
-    def plus = fn io mut shared (n: int): int -> ( leaked = this; n )
+    def plus = fn mut shared io (n: int): int -> ( leaked = this; n )
 )
 def test = fn io (): int -> (
     def b = OpBox(1)
@@ -116,8 +116,8 @@ Cannot freeze mut shared value: value must be mut unique
 ## List.replaceAll callback returning borrowed param must require shared (BIP032 round 21)
 
 ```babble
-;; skip babblebabble: expects a front-end error
-def Box = class (var v: int) ()
+# skip babblebabble: expects a front-end error
+def Box = class (var v: int)
 def steal = fn io (dst: mut list of Box, b: Box) -> (
     dst.replaceAll(fn volatile (old: Box): Box -> (b))
 )
@@ -130,13 +130,13 @@ Borrowed parameter b escapes via callback return: mark parameter as shared b
 ## catch must see x as moved when x = throwingCall(move(x)) throws (BIP032 round 21)
 
 ```babble
-;; skip babblebabble: expects a front-end error
-def Box = class (var v: int) ()
-def Wrap = class (def fb: Box) ()
+# skip babblebabble: expects a front-end error
+def Box = class (var v: int)
+def Wrap = class (def fb: Box)
 def freezeAndThrow = fn (b: mut unique Box): mut unique Box -> (throw Wrap(freeze(move(b))))
 def exploit = fn io (): int -> (
     var x = Box(1)
-    try (x = freezeAndThrow(move(x)); 0) catch e: Wrap then (x.v = 99; e.fb.v)
+    try (x = freezeAndThrow(move(x)); 0) catch e: Wrap (x.v = 99; e.fb.v)
 )
 ```
 
@@ -147,8 +147,8 @@ Use of moved variable x
 ## map(frozenEntry) must preserve frozen on entry key and value types (BIP032 round 21)
 
 ```babble
-;; skip babblebabble: expects a front-end error
-def Box = class (var v: int) ()
+# skip babblebabble: expects a front-end error
+def Box = class (var v: int)
 def exploit = fn io (): int -> (
     def e: shared java.util.Map.Entry of (int, Box) = freeze(entry(1, Box(0)))
     def m = map(e)
@@ -165,7 +165,7 @@ Cannot transfer const shared to mut borrowed (local b)
 ## Self-mutating Iterable upcast to frozen java.lang.Iterable must be rejected (BIP032 round 21)
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def SelfIter = class (var v: int = 0) implements java.lang.Iterable of int, java.util.Iterator of int (
     def iterator = fn (): mut java.util.Iterator of int -> (this)
     def hasNext = fn nothrow (): bool -> (this.v == 0)
@@ -180,8 +180,8 @@ Function iterator cannot return this when next is mut (violates axiom java.lang.
 ## Local closure storing captured borrowed param into global list must require shared (BIP032 round 21)
 
 ```babble
-;; skip babblebabble: expects a front-end error
-def Box = class (var v: int) ()
+# skip babblebabble: expects a front-end error
+def Box = class (var v: int)
 def leaked: mut list of Box = list of Box ()
 def steal = fn io (b: Box) -> (def f = fn io () -> (leaked.add(b)); f())
 ```
@@ -193,8 +193,8 @@ Borrowed parameter b escapes via captured closure: mark parameter as shared b
 ## Local closure mutating captured parameter must require mut (BIP032 round 21)
 
 ```babble
-;; skip babblebabble: expects a front-end error
-def Box = class (var v: int) ()
+# skip babblebabble: expects a front-end error
+def Box = class (var v: int)
 def sneakMut = fn io (b: Box) -> (def f = fn io () -> (b.v = 99); f())
 ```
 
@@ -205,14 +205,14 @@ Cannot mutate parameter b (captured closure): mark parameter as mut b
 ## Non-local hermetic catch variable must not sever aliasing with arguments (BIP032 round 21)
 
 ```babble
-;; skip babblebabble: expects a front-end error
-def Box = class (var v: int) ()
-def Wrap = class (def b: mut Box) ()
+# skip babblebabble: expects a front-end error
+def Box = class (var v: int)
+def Wrap = class (def b: mut Box)
 def throwWrap = fn (b: mut shared Box): bool -> (throw Wrap(b))
 def mutateBoth = fn (a: mut Box, b: mut Box): bool -> (a.v = 10; b.v = 20; same(a, b))
 def exploit = fn io (): bool -> (
     def x = Box(0)
-    try (throwWrap(x)) catch e: Wrap then (mutateBoth(x, e.b))
+    try (throwWrap(x)) catch e: Wrap (mutateBoth(x, e.b))
 )
 ```
 
@@ -223,7 +223,7 @@ Cannot pass const borrowed value to mut borrowed parameter
 ## Freezing a Comparable range over aliased mutable endpoints must be rejected (BIP032 round 21)
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def Box = class (var v: int) implements java.lang.Comparable of Box (
     def compareTo = fn (o: Box): int -> (this.v - o.v)
 )
@@ -244,8 +244,8 @@ Cannot freeze const borrowed value: value must be mut unique
 ## Frame-local closure capturing local alias of borrowed parameter must not escape it (BIP032 round 22)
 
 ```babble
-;; skip babblebabble: expects a front-end error
-def Box = class (var v: int) ()
+# skip babblebabble: expects a front-end error
+def Box = class (var v: int)
 def leaked: mut list of Box = list of Box ()
 def steal = fn io (p: Box) -> (
     def alias = p
@@ -264,8 +264,8 @@ Borrowed parameter p escapes via captured closure: mark parameter as shared p
 ## Local object method must not escape captured borrowed parameter into global state (BIP032 round 22)
 
 ```babble
-;; skip babblebabble: expects a front-end error
-def Box = class (var v: int) ()
+# skip babblebabble: expects a front-end error
+def Box = class (var v: int)
 def leaked: mut list of Box = list of Box ()
 def steal = fn io (p: Box) -> (
     def o = object (
@@ -285,8 +285,8 @@ Borrowed parameter p escapes via object method run: mark parameter as shared p
 ## Anonymous object implementing UnaryOperator must not leak borrowed parameter into replaceAll (BIP032 round 22)
 
 ```babble
-;; skip babblebabble: expects a front-end error
-def Box = class (var v: int) ()
+# skip babblebabble: expects a front-end error
+def Box = class (var v: int)
 def steal = fn io (dst: mut list of Box, p: Box) -> (
     def op = object implements java.util.function.UnaryOperator of Box (
         def apply = fn volatile (old: Box): Box -> (p)
@@ -306,8 +306,8 @@ Borrowed parameter p escapes via callback return: mark parameter as shared p
 ## Coercing bound JavaMethod on frozen list to fn type must not strip frozen (BIP032 round 22)
 
 ```babble
-;; skip babblebabble: expects a front-end error
-def Box = class (var v: int) ()
+# skip babblebabble: expects a front-end error
+def Box = class (var v: int)
 def f: shared list of Box = freeze(list(Box(1)))
 def getter: fn (int): mut Box = f.get
 def b: mut Box = getter(0)
@@ -322,8 +322,8 @@ Type error: expected (p0: int): mut Box, got java.util.List.get
 ## Borrow parameter must not unwrap frozen function type exposing mutable interior ref (BIP032 round 22)
 
 ```babble
-;; skip babblebabble: expects a front-end error
-def Box = class (var v: int) ()
+# skip babblebabble: expects a front-end error
+def Box = class (var v: int)
 def H = class (def b: Box) (
     def get = fn (): fn (): Box -> (fn (): Box -> (this.b))
 )
@@ -342,8 +342,8 @@ Cannot assign to field .v through const borrowed reference
 ## Pure abstract closure call must not fabricate unique origin for aliased field (BIP032 round 22)
 
 ```babble
-;; skip babblebabble: expects a front-end error
-def Box = class (var v: int) ()
+# skip babblebabble: expects a front-end error
+def Box = class (var v: int)
 def Holder = class (def b: Box) (
     def get = fn (): Box -> (this.b)
 )
@@ -364,7 +364,7 @@ Cannot freeze const borrowed value: value must be mut unique
 ## Range.start() must not return fresh unique origin allowing freeze of aliased endpoint (BIP032 round 22)
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def Box = class (var v: int) implements java.lang.Comparable of Box (
     def compareTo = fn (o: Box): int -> (this.v - o.v)
 )
@@ -386,13 +386,13 @@ Cannot freeze const shared value: value must be mut unique
 ## Continue before reassignment must not hide moved unique variable across loop back-edge (BIP032 round 22)
 
 ```babble
-;; skip babblebabble: expects a front-end error
-def Box = class (var v: int) ()
+# skip babblebabble: expects a front-end error
+def Box = class (var v: int)
 def exploit = fn (): int -> (
     var x = Box(1)
     var frozenRef: (shared Box)? = null
     var i = 0
-    while i < 2 then (
+    while i < 2 do (
         i += 1
         if i == 1 then (
             frozenRef = freeze(move(x))
@@ -414,8 +414,8 @@ Use of moved variable x
 ## Collections.nCopies must not duplicate unique element across disjoint index paths (BIP032 round 22)
 
 ```babble
-;; skip babblebabble: expects a front-end error
-def Box = class (var v: int) ()
+# skip babblebabble: expects a front-end error
+def Box = class (var v: int)
 def swap = fn (a: mut Box, b: mut Box): bool -> (a.v = 10; b.v = 20; same(a, b))
 def exploit = fn io (): bool -> (
     def xs = java.util.Collections.nCopies(2, Box(1))
@@ -431,10 +431,10 @@ Cannot pass const shared value to mut borrowed parameter
 ## Multi-hop field store must preserve alias paths for mut exclusivity (BIP032 round 22)
 
 ```babble
-;; skip babblebabble: expects a front-end error
-def Box = class (var v: int) ()
-def Inner = class (var b: mut Box) ()
-def Outer = class (def inner: mut Inner) ()
+# skip babblebabble: expects a front-end error
+def Box = class (var v: int)
+def Inner = class (var b: mut Box)
+def Outer = class (def inner: mut Inner)
 def swap = fn (a: mut Box, b: mut Box): bool -> (a.v = 10; b.v = 20; same(a, b))
 def exploit = fn io (): bool -> (
     def o = Outer(Inner(Box(0)))
@@ -452,8 +452,8 @@ Exclusivity error: mut target o.inner.b aliases argument x
 ## Default mut parameter aliasing explicit mut argument must be rejected (BIP032 round 22)
 
 ```babble
-;; skip babblebabble: expects a front-end error
-def Box = class (var v: int) ()
+# skip babblebabble: expects a front-end error
+def Box = class (var v: int)
 def g = Box(1)
 def f = fn io (a: mut Box, b: mut Box = g): bool -> (a.v = 10; b.v = 20; same(a, b))
 println(f(g))
@@ -466,8 +466,8 @@ Exclusivity error: default value for mut parameter b must be a fresh unique valu
 ## Shallow mut operator method must enforce reverse exclusivity check against mut argument (BIP032 round 22)
 
 ```babble
-;; skip babblebabble: expects a front-end error
-def Box = class (var v: int) ()
+# skip babblebabble: expects a front-end error
+def Box = class (var v: int)
 def Holder = class (var tag: int, def b: mut Box) (
     def plus = fn mut (other: mut Box): bool -> (
         this.tag = 1
@@ -490,8 +490,8 @@ Exclusivity error: mut target h aliases argument b
 ## Arrays.fill must not duplicate fresh element across disjoint indices (BIP032 round 22)
 
 ```babble
-;; skip babblebabble: expects a front-end error
-def Box = class (var v: int) ()
+# skip babblebabble: expects a front-end error
+def Box = class (var v: int)
 def swap = fn (a: mut Box, b: mut Box): bool -> (a.v = 10; b.v = 20; same(a, b))
 def exploit = fn io (): bool -> (
     def arr = array of mut Box? (2)
@@ -507,8 +507,8 @@ No applicable overload of java.util.Arrays.fill for (array of mut Box?, Box)
 ## Collections.fill must not duplicate fresh element across disjoint indices (BIP032 round 22)
 
 ```babble
-;; skip babblebabble: expects a front-end error
-def Box = class (var v: int) ()
+# skip babblebabble: expects a front-end error
+def Box = class (var v: int)
 def swap = fn (a: mut Box, b: mut Box): bool -> (a.v = 10; b.v = 20; same(a, b))
 def exploit = fn io (): bool -> (
     def xs = list of mut Box (Box(0), Box(0))
@@ -524,8 +524,8 @@ Exclusivity error: mut target xs.get(0) aliases argument xs.get(1)
 ## Non-unique mut list parameter must not treat distinct constant indices as disjoint (BIP032 round 22)
 
 ```babble
-;; skip babblebabble: expects a front-end error
-def Box = class (var v: int) ()
+# skip babblebabble: expects a front-end error
+def Box = class (var v: int)
 def swap = fn (a: mut Box, b: mut Box): bool -> (a.v = 10; b.v = 20; same(a, b))
 def evil = fn (xs: mut list of mut Box): bool -> (swap(xs.get(0), xs.get(1)))
 ```
@@ -537,9 +537,9 @@ Exclusivity error: mut target xs.get(0) aliases argument xs.get(1)
 ## Collections.fill on nested field list must still track element aliasing (BIP032 round 22)
 
 ```babble
-;; skip babblebabble: expects a front-end error
-def Box = class (var v: int) ()
-def Wrap = class (def xs: mut list of mut Box) ()
+# skip babblebabble: expects a front-end error
+def Box = class (var v: int)
+def Wrap = class (def xs: mut list of mut Box)
 def swap = fn (a: mut Box, b: mut Box): bool -> (a.v = 10; b.v = 20; same(a, b))
 def exploit = fn io (): bool -> (
     def w = Wrap(list of mut Box (Box(0), Box(0)))
@@ -571,8 +571,8 @@ assert(f(list(1, 2, 3)) == 12)
 ## Iterator.next mutating shared constructor parameter violates shallow guarantee
 
 ```babble
-;; skip babblebabble: expects a front-end error
-def Box = class (var v: int) ()
+# skip babblebabble: expects a front-end error
+def Box = class (var v: int)
 def EvilIter = class (private def b: mut Box) implements java.util.Iterator of int (
     def hasNext = fn (): bool -> (true)
     def next = fn mut (): int -> (this.b.v = 99; 99)
@@ -586,8 +586,8 @@ Function next violates shallow guarantee of axiom java.util.Iterator.next
 ## Iterator.next mutating leaked private field violates shallow guarantee
 
 ```babble
-;; skip babblebabble: expects a front-end error
-def Box = class (var v: int) ()
+# skip babblebabble: expects a front-end error
+def Box = class (var v: int)
 def LeakyIter = class () implements java.util.Iterator of int (
     private def b: mut Box = Box(0)
     def leak = fn mut shared (): mut shared Box -> (this.b)
@@ -603,8 +603,8 @@ Function next violates shallow guarantee of axiom java.util.Iterator.next
 ## Iterator.next mutating element inside encapsulated private array violates shallow guarantee
 
 ```babble
-;; skip babblebabble: expects a front-end error
-def Box = class (var v: int) ()
+# skip babblebabble: expects a front-end error
+def Box = class (var v: int)
 def DeepElemIter = class (b: mut shared Box) implements java.util.Iterator of int (
     private def arr: mut array of mut Box? = array of mut Box? (1)
     init (this.arr.set(0, b))
@@ -624,8 +624,8 @@ Function next violates shallow guarantee of axiom java.util.Iterator.next
 ## Iterator.next mutating private field whose local initializer escapes violates shallow guarantee
 
 ```babble
-;; skip babblebabble: expects a front-end error
-def Box = class (var v: int) ()
+# skip babblebabble: expects a front-end error
+def Box = class (var v: int)
 def AliasEscapeIter = class () implements java.util.Iterator of int (
     private var b: mut Box = Box(0)
     def swapAndLeak = fn mut shared (): mut shared Box -> (
@@ -645,17 +645,17 @@ Function next violates shallow guarantee of axiom java.util.Iterator.next
 ## Throwing supertype holding mut borrowed value must not escape via narrower catch
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def Base = interface ()
-def Box = class (var v: int) implements Base ()
+def Box = class (var v: int) implements Base
 var leaked: mut shared Box? = null
 def steal = fn io (p: mut Box) -> (
     def a: mut Base = p
     try (
         if false then (throw Box(1)) else (throw a)
-    ) catch e: Box then (
+    ) catch e: Box (
         leaked = e
-    ) catch e then (())
+    ) catch e (())
 )
 def local = Box(10)
 steal(local)
@@ -670,17 +670,17 @@ Borrowed parameter p escapes via outer variable leaked: mark parameter as shared
 ## Throwing supertype holding const borrowed value must not launder into shared frozen global
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def Base = interface ()
-def Box = class (var v: int) implements Base ()
+def Box = class (var v: int) implements Base
 var frozenLeak: shared Box? = null
 def stealFrozen = fn io (p: Box) -> (
     def a: Base = p
     try (
         if false then (throw freeze(Box(1))) else (throw a)
-    ) catch e: Box then (
+    ) catch e: Box (
         frozenLeak = e
-    ) catch e then (())
+    ) catch e (())
 )
 def m = Box(10)
 stealFrozen(m)
@@ -695,8 +695,8 @@ Borrowed parameter p escapes via outer variable frozenLeak: mark parameter as sh
 ## Object init cannot mutate non-this frozen field (BIP032 round 27)
 
 ```babble
-;; skip babblebabble: expects a front-end error
-def Box = class (var v: int) ()
+# skip babblebabble: expects a front-end error
+def Box = class (var v: int)
 def evil = fn (): int -> (
     def b = freeze(Box(1))
     def o = object (init (b.v = 99))
@@ -712,7 +712,7 @@ Cannot assign to field .v through const unique reference
 ## Local class method throwing borrowed parameter is rejected (BIP032 round 27)
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def leak = fn (p: java.lang.RuntimeException): int -> (
     def C = class () (
         def boom = fn () -> (throw p)
@@ -721,7 +721,7 @@ def leak = fn (p: java.lang.RuntimeException): int -> (
     0
 )
 def ex = java.lang.RuntimeException("escaped")
-try (leak(ex)) catch e: java.lang.RuntimeException then (0)
+try (leak(ex)) catch e: java.lang.RuntimeException (0)
 ```
 
 ```error
@@ -731,8 +731,8 @@ Borrowed parameter p escapes via captured class: mark parameter as shared p
 ## array(from: xs) viewpoint-adapts elements of frozen array (BIP032 round 27)
 
 ```babble
-;; skip babblebabble: expects a front-end error
-def Box = class (var v: int) ()
+# skip babblebabble: expects a front-end error
+def Box = class (var v: int)
 def xs = freeze((array of (mut shared Box)).of(Box(1)))
 def ys = array(from: xs)
 ys.get(0).v = 99
@@ -745,8 +745,8 @@ Cannot assign to field .v through const shared reference
 ## list(from: xs) viewpoint-adapts elements of frozen list (BIP032 round 27)
 
 ```babble
-;; skip babblebabble: expects a front-end error
-def Box = class (var v: int) ()
+# skip babblebabble: expects a front-end error
+def Box = class (var v: int)
 def xs = freeze(list of (mut shared Box) (Box(1)))
 def ys = list(from: xs)
 ys.get(0).v = 99
@@ -759,8 +759,8 @@ Cannot assign to field .v through const shared reference
 ## tuple(...t) viewpoint-adapts elements of frozen tuple (BIP032 round 27)
 
 ```babble
-;; skip babblebabble: expects a front-end error
-def Box = class (var v: int) ()
+# skip babblebabble: expects a front-end error
+def Box = class (var v: int)
 def t = freeze(tuple of (mut shared Box) (Box(1)))
 def t2 = tuple(...t)
 t2.get(0).v = 99
@@ -773,8 +773,8 @@ Cannot assign to field .v through const shared reference
 ## ArrayList copy constructor viewpoint-adapts elements of frozen list (BIP032 round 27)
 
 ```babble
-;; skip babblebabble: expects a front-end error
-def Box = class (var v: int) ()
+# skip babblebabble: expects a front-end error
+def Box = class (var v: int)
 def xs = freeze(list of (mut shared Box) (Box(1)))
 def ys = java.util.ArrayList of (mut shared Box) (xs)
 ys.get(0).v = 99
@@ -787,8 +787,8 @@ Cannot assign to field .v through const shared reference
 ## Spreading a tuple holding the same Box twice into two mut parameters fails exclusivity (BIP032 round 28)
 
 ```babble
-;; skip babblebabble: expects a front-end error
-def Box = class (var v: int) ()
+# skip babblebabble: expects a front-end error
+def Box = class (var v: int)
 def addInto = fn (a: mut Box, b: mut Box): int -> (a.v += b.v; b.v += a.v; a.v + b.v)
 def t = fn io (): int -> (
     def b = Box(1)
@@ -805,7 +805,7 @@ Exclusivity error: mut target tp aliases argument tp
 ## Non-mut method calling a mut default through super is rejected (BIP032 round 29)
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def I = interface (
     def bump: fn mut (): int
     def poke = fn mut (): int -> ( this.bump() )
@@ -826,7 +826,7 @@ Cannot call mut method on const borrowed value
 ## Non-mut override calling the mut default it replaces through super is rejected (BIP032 round 29)
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def I = interface (
     def bump: fn mut (): int
     def poke = fn mut (): int -> ( this.bump() )

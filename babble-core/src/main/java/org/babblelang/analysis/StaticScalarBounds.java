@@ -164,14 +164,12 @@ final class StaticScalarBounds {
             IntBounds inner = evalBoundsRec(checker, bitNot.operand, activeDefs, depth + 1);
             return inner != null ? IntBounds.bitNot(inner, effKind) : null;
         }
-        if (expr instanceof BabbleParser.BitOrOpContext bitOr) {
-            PrimitiveKind effKind = IntBounds.isDiscreteIntegral(kind) ? kind : PrimitiveKind.INT;
-            IntBounds lb = evalBoundsRec(checker, bitOr.left, activeDefs, depth + 1);
-            IntBounds rb = evalBoundsRec(checker, bitOr.right, activeDefs, depth + 1);
-            return (lb != null && rb != null) ? IntBounds.bitOr(lb, rb, effKind) : null;
-        }
         if (expr instanceof BabbleParser.BinaryOpContext bin) {
-            if (!IntBounds.isDiscreteIntegral(kind)) {
+            PrimitiveKind effKind =
+                    IntBounds.isDiscreteIntegral(kind)
+                            ? kind
+                            : (bin.op.getType() == BabbleLexer.PIPE ? PrimitiveKind.INT : null);
+            if (effKind == null) {
                 return null;
             }
             IntBounds lb = evalBoundsRec(checker, bin.left, activeDefs, depth + 1);
@@ -180,16 +178,17 @@ final class StaticScalarBounds {
                 return null;
             }
             return switch (bin.op.getType()) {
-                case BabbleLexer.PLUS -> IntBounds.add(lb, rb, kind);
-                case BabbleLexer.MINUS -> IntBounds.sub(lb, rb, kind);
-                case BabbleLexer.MUL -> IntBounds.mul(lb, rb, kind);
-                case BabbleLexer.FLOOR_DIV -> IntBounds.floorDiv(lb, rb, kind);
-                case BabbleLexer.MOD -> IntBounds.floorMod(lb, rb, kind);
-                case BabbleLexer.AMP -> IntBounds.bitAnd(lb, rb, kind);
-                case BabbleLexer.CARET -> IntBounds.bitXor(lb, rb, kind);
-                case BabbleLexer.SHL -> IntBounds.shl(lb, rb, kind);
-                case BabbleLexer.SHR -> IntBounds.shr(lb, rb, kind);
-                case BabbleLexer.USHR -> IntBounds.ushr(lb, rb, kind);
+                case BabbleLexer.PLUS -> IntBounds.add(lb, rb, effKind);
+                case BabbleLexer.MINUS -> IntBounds.sub(lb, rb, effKind);
+                case BabbleLexer.MUL -> IntBounds.mul(lb, rb, effKind);
+                case BabbleLexer.FLOOR_DIV -> IntBounds.floorDiv(lb, rb, effKind);
+                case BabbleLexer.REM -> IntBounds.floorMod(lb, rb, effKind);
+                case BabbleLexer.AMP -> IntBounds.bitAnd(lb, rb, effKind);
+                case BabbleLexer.PIPE -> IntBounds.bitOr(lb, rb, effKind);
+                case BabbleLexer.CARET -> IntBounds.bitXor(lb, rb, effKind);
+                case BabbleLexer.SHL -> IntBounds.shl(lb, rb, effKind);
+                case BabbleLexer.SHR -> IntBounds.shr(lb, rb, effKind);
+                case BabbleLexer.USHR -> IntBounds.ushr(lb, rb, effKind);
                 default -> null;
             };
         }

@@ -3,7 +3,7 @@
 References: `BIP065-D1`–`BIP065-D4` (`JvmMethodNames`, `CallableHandles`, `MethodEntryEmitter`, `CallEmitter`, `ClassGen`, `InterfaceGen`).
 
 ```babble
-;; babble module=elide_deleg_mod.ba
+# babble module=elide_deleg_mod.ba
 def privStep = fn (x: int): int -> (x + 10)
 def DelegRec = record (a: int, b: int) (
     init (x: int) -> (
@@ -15,7 +15,7 @@ export def evalDeleg = fn (x: int): int -> (def d = DelegRec(x); d.a + d.b)
 ```
 
 ```babble
-;; babble module=elide_ns_mod.ba
+# babble module=elide_ns_mod.ba
 def privStep = fn (x: int): int -> (x + 1)
 if true then (
     def LocalC = class () (def g = fn (): int -> (privStep(9)))
@@ -26,7 +26,7 @@ def caught = try (
     def TryC = class () (def g = fn (): int -> (privStep(0)))
     assert(TryC().g() < 0)
     0
-) catch _ then (
+) catch _ (
     def CatchC = class () (def g = fn (): int -> (privStep(39)))
     CatchC().g()
 ) finally (
@@ -39,7 +39,7 @@ export def nsTotal: int = caught + finFlag
 ## Module private helper elision across delegating constructors and top-level namespace blocks
 
 ```babble
-;; skip interpreter-lean: virtual modules
+# skip interpreter-lean: virtual modules
 def m1 = import("elide_deleg_mod.ba")
 def m2 = import("elide_ns_mod.ba")
 assert(m1.evalDeleg(30) == 42 and m2.nsTotal == 42)
@@ -48,7 +48,7 @@ assert(m1.evalDeleg(30) == 42 and m2.nsTotal == 42)
 ## Class `toString` with optional parameter emits 0-arg `Object.toString()` bridge
 
 ```babble
-;; skip verifier-lean: Featherweight stuck on an operator on operands outside its types
+# skip verifier-lean: Featherweight stuck on an operator on operands outside its types
 def Tag = class (def x: int) (
     def toString = fn (prefix: string = "#"): string -> (prefix + this.x)
 )
@@ -59,8 +59,8 @@ assert("" + t == "#7" and t.toString() == "#7" and t.toString("v=") == "v=7")
 ## Class `toString` with 33 optional parameters emits `long` all-missing mask bridge
 
 ```babble
-;; babble large="intentional 33-optional-parameter long optMask toString bridge test"
-;; skip verifier-lean: outside the fragment: named arguments
+# babble large="intentional 33-optional-parameter long optMask toString bridge test"
+# skip verifier-lean: outside the fragment: named arguments
 def LongTs = class () (
     def toString = fn (
         p0: int = 1, p1: int = 1, p2: int = 1, p3: int = 1, p4: int = 1, p5: int = 1, p6: int = 1,
@@ -77,7 +77,7 @@ assert("" + v == "s=2" and v.toString() == "s=2" and v.toString(p0: 10, p32: 20)
 ## Non-string 0-arg `toString` on interface and class, plus overloaded `toString`
 
 ```babble
-;; skip interpreter-lean: unsupported: 'overload'
+# skip interpreter-lean: unsupported: 'overload'
 def NumI = interface (def toString: fn (): int)
 def NumC = class () implements NumI (def toString = fn (): int -> (42))
 def OvTs = class () (
@@ -89,9 +89,9 @@ assert(NumC().toString() == 42 and "" + OvTs() == "ov0" and OvTs().toString(3) =
 ## `io` `toString` on Java-interface-implementing class binds runtime safely
 
 ```babble
-;; skip babblebabble: uses Java classes
-;; skip interpreter-lean: unsupported: Java interfaces
-;; skip wasm, native: not portable: java.lang.Runnable
+# skip babblebabble: uses Java classes
+# skip interpreter-lean: unsupported: Java interfaces
+# skip wasm, native: not portable: java.lang.Runnable
 def IoRun = class () implements java.lang.Runnable (
     def run = fn () -> (null)
     def toString = fn io (): string -> ("io-ok")
@@ -115,7 +115,7 @@ assert(r.wait(4) == 5 and r.clone() == "c" and ResC().notify(5) == 10)
 ## Overloaded interface and class methods with colliding erased JVM parameter descriptors
 
 ```babble
-;; skip interpreter-lean: unsupported: char literal
+# skip interpreter-lean: unsupported: char literal
 def CollI = interface (
     def pick: overload (fn (x: int | char): int, fn (y: bool | string): int)
 )
@@ -132,7 +132,7 @@ assert(c.pick('a') == 11 and c.pick("b") == 22)
 ## Ancestor Babble interface optional-subset mismatch escapes and remaps ordinal mask
 
 ```babble
-;; skip verifier-lean: outside the fragment: default arguments
+# skip verifier-lean: outside the fragment: default arguments
 def ReqI = interface (def calc: fn (a: int, b: int = ...): int)
 def OptC = class () implements ReqI (
     def calc = fn (a: int = 10, b: int = 20): int -> (a + b)
@@ -144,7 +144,7 @@ assert(OptC().calc() == 30 and ri.calc(5) == 25 and ri.calc(5, 6) == 11)
 ## Ancestor overloaded Babble interface optional-subset mismatch escapes cleanly
 
 ```babble
-;; skip interpreter-lean: unsupported: 'overload'
+# skip interpreter-lean: unsupported: 'overload'
 def ReqOvI = interface (def calc: overload (fn (a: int, b: int = ...): int, fn (s: string): int))
 def OptOvC = class () implements ReqOvI (
     def calc = overload (
@@ -159,8 +159,8 @@ assert(OptOvC().calc() == 30 and ro.calc(3) == 23 and ro.calc("hi") == 2)
 ## 33-optional-parameter interface bridge, `int`-to-`long` mask widening, tail call, and dynamic call
 
 ```babble
-;; babble large="intentional 33-optional-parameter long optMask interface, bridge, tail-call, and dynamic call test"
-;; skip interpreter-lean: unsupported: spread arguments
+# babble large="intentional 33-optional-parameter long optMask interface, bridge, tail-call, and dynamic call test"
+# skip interpreter-lean: unsupported: spread arguments
 def IShort = interface (def f: fn (a0: int = ..., a1: int = ...): int)
 def I33 = interface (
     def f: fn (
@@ -199,13 +199,13 @@ def l: I33 = C33()
 def c33 = C33()
 def fRef: fn (a0: int = ..., a1: int = ...): int = c33.f
 assert(s.f(10) == 13 and l.f() == 4 and l.f(7) == 10 and tail33(3) == 11)
-assert(fRef(a0: 5, a1: 8) == 15 and fRef(a1: 8) == 11 and callSpr(fn (xs: int...): int -> (var r = 0; for x in xs then (r += c33.f(x)); r), list(6)) == 9)
+assert(fRef(a0: 5, a1: 8) == 15 and fRef(a1: 8) == 11 and callSpr(fn (xs: int...): int -> (var r = 0; for x in xs do (r += c33.f(x)); r), list(6)) == 9)
 ```
 
 ## 65-optional-parameter array-convention function and method across bridges, tail call, and `recurse`
 
 ```babble
-;; babble module=ext65.ba large="intentional 65-optional-parameter cross-module array-convention method test"
+# babble module=ext65.ba large="intentional 65-optional-parameter cross-module array-convention method test"
 export def Ext65 = class () (
     def sum = fn (
         a0: int = 1, a1: int = 1, a2: int = 1, a3: int = 1, a4: int = 1, a5: int = 1, a6: int = 1, a7: int = 1,
@@ -218,15 +218,15 @@ export def Ext65 = class () (
         a56: int = 1, a57: int = 1, a58: int = 1, a59: int = 1, a60: int = 1, a61: int = 1, a62: int = 1, a63: int = 1,
         a64: int = 2
     ): int -> (a0 + a1 + a64)
-    def pair = fn (xs: int...): int -> (var s = 0; for x in xs then (s += x); s)
+    def pair = fn (xs: int...): int -> (var s = 0; for x in xs do (s += x); s)
 )
 ```
 
 ```babble
-;; babble large="intentional 65-optional-parameter array-convention function, method, tail-call, recurse, and bridge test"
-;; skip babblebabble: uses Java classes
-;; skip interpreter-lean: virtual modules
-;; skip wasm, native: not portable: java.util.function.IntBinaryOperator.applyAsInt
+# babble large="intentional 65-optional-parameter array-convention function, method, tail-call, recurse, and bridge test"
+# skip babblebabble: uses Java classes
+# skip interpreter-lean: virtual modules
+# skip wasm, native: not portable: java.util.function.IntBinaryOperator.applyAsInt
 def ext = import("ext65.ba")
 def I65 = interface (def applyAsInt: fn (a: int, b: int): int)
 def C65 = class () implements I65, java.util.function.IntBinaryOperator (
@@ -271,7 +271,7 @@ def C65 = class () implements I65, java.util.function.IntBinaryOperator (
         if n <= 0 then (1) else (n * r(n - 1))
     )
     def spreadPair = fn (xs: list of int): int -> (this.pair(...xs))
-    def pair = fn (xs: int...): int -> (var s = 0; for x in xs then (s += x); s)
+    def pair = fn (xs: int...): int -> (var s = 0; for x in xs do (s += x); s)
 )
 def dynCall = fn (f: fn (int, int): int): int -> (f(10, 20))
 def o = C65()
@@ -287,7 +287,7 @@ assert(e.sum(2, 3) == 7 and e.sum(a0: 10, a64: 20) == 31 and o.spreadPair(xs) ==
 ## Capture-free static functions invoked through `CallCache` across `byte` and `short`
 
 ```babble
-;; skip interpreter-lean: unsupported: type byte
+# skip interpreter-lean: unsupported: type byte
 def fb = fn (x: byte): int -> (int(x) + 1)
 def fs = fn (x: short): int -> (int(x) + 2)
 def goB = fn (g: (fn (byte): int) | (fn (byte, byte = ...): int)): int -> (g(byte(3)))
@@ -298,7 +298,7 @@ assert(goB(fb) == 4 and goS(fs) == 6)
 ## Capture-free static functions invoked through `CallCache` across `float`
 
 ```babble
-;; skip interpreter-lean: unsupported: float literal
+# skip interpreter-lean: unsupported: float literal
 def ff = fn (x: float): double -> (double(x) + 0.5)
 def goF = fn (g: (fn (float): double) | (fn (float, float = ...): double)): double -> (g(1.5f))
 assert(goF(ff) == 2.0)
@@ -307,7 +307,7 @@ assert(goF(ff) == 2.0)
 ## Capture-free static functions invoked through `CallCache` across `char` and `bool`
 
 ```babble
-;; skip interpreter-lean: unsupported: char literal
+# skip interpreter-lean: unsupported: char literal
 def fc = fn (x: char): string -> ("" + x)
 def fz = fn (x: bool): int -> (if x then (1) else (0))
 def goC = fn (g: (fn (char): string) | (fn (char, char = ...): string)): string -> (g('Z'))
@@ -318,7 +318,7 @@ assert(goC(fc) == "Z" and goZ(fz) == 1)
 ## Capture-free optional static function invoked through `TypedCallCache` and `CallCache`
 
 ```babble
-;; skip verifier-lean: outside the fragment: default arguments
+# skip verifier-lean: outside the fragment: default arguments
 def fOpt = fn (a: int, b: int = 5): int -> (a + b)
 def invokeTyped = fn (g: fn (int): int, v: int): int -> (g(v))
 def invokeUnion = fn (g: (fn (int): int) | (fn (int, int = ...): int)): int -> (g(4))
@@ -328,8 +328,8 @@ assert(invokeTyped(fOpt, 10) == 15 and invokeUnion(fOpt) == 9)
 ## Capture-free variadic static function invoked through dynamic list spread
 
 ```babble
-;; skip interpreter-lean: unsupported: variadic parameters
-def fVar = fn (xs: int...): int -> (var s = 0; for x in xs then (s += x); s)
+# skip interpreter-lean: unsupported: variadic parameters
+def fVar = fn (xs: int...): int -> (var s = 0; for x in xs do (s += x); s)
 def invokeSpread = fn (g: fn (int...): int, xs: list of int): int -> (g(...xs))
 assert(invokeSpread(fVar, list(7, 5)) == 12)
 ```
@@ -337,8 +337,8 @@ assert(invokeSpread(fVar, list(7, 5)) == 12)
 ## `long`-mask interface bridges into mismatched 34-optional and 65-optional (`!hasSpec`) implementations
 
 ```babble
-;; babble large="intentional 33/34/65-optional-parameter long-mask remap and boxed-bridge-arg test"
-;; skip verifier-lean: outside the fragment: default arguments
+# babble large="intentional 33/34/65-optional-parameter long-mask remap and boxed-bridge-arg test"
+# skip verifier-lean: outside the fragment: default arguments
 def I33Req0 = interface (
     def f: fn (
         a0: int,
@@ -382,9 +382,9 @@ assert(x1.f(7) == 12 and x1.f(7, 8) == 19 and x2.f(7) == 19 and x2.f(7, 8) == 26
 ## Java `BooleanSupplier` bridge backed by overloaded Babble method
 
 ```babble
-;; skip babblebabble: uses Java classes
-;; skip interpreter-lean: unsupported: Java interfaces
-;; skip wasm, native: not portable: java.util.function.BooleanSupplier.getAsBoolean
+# skip babblebabble: uses Java classes
+# skip interpreter-lean: unsupported: Java interfaces
+# skip wasm, native: not portable: java.util.function.BooleanSupplier.getAsBoolean
 def JBool = class () implements java.util.function.BooleanSupplier (
     def getAsBoolean = overload (fn (): bool -> (true), fn (n: int): bool -> (n > 0))
 )
@@ -395,9 +395,9 @@ assert(jb.getAsBoolean())
 ## Java `LongSupplier` bridge backed by overloaded Babble method
 
 ```babble
-;; skip babblebabble: uses Java classes
-;; skip interpreter-lean: unsupported: Java interfaces
-;; skip wasm, native: not portable: java.util.function.LongSupplier.getAsLong
+# skip babblebabble: uses Java classes
+# skip interpreter-lean: unsupported: Java interfaces
+# skip wasm, native: not portable: java.util.function.LongSupplier.getAsLong
 def JLong = class () implements java.util.function.LongSupplier (
     def getAsLong = overload (fn (): long -> (99L), fn (n: long): long -> (n + 1L))
 )
@@ -408,8 +408,8 @@ assert(jl.getAsLong() == 99L)
 ## Top-level first-class `recurse` and `241`-slot positional non-tail `recurse`
 
 ```babble
-;; babble large="intentional 241-slot (1 int + 120 double) >240-slot array-convention recurse test"
-;; skip interpreter-lean: unsupported: 'int'
+# babble large="intentional 241-slot (1 int + 120 double) >240-slot array-convention recurse test"
+# skip interpreter-lean: unsupported: 'int'
 def topFirstRec = fn (n: int): int -> (
     def r: fn (int): int = recurse
     if n <= 1 then (1) else (n + r(n - 1))
@@ -455,10 +455,10 @@ assert(topFirstRec(4) == 10 and rec241(
 ## Babble fixed-arity interface implemented by variadic class method
 
 ```babble
-;; skip interpreter-lean: unsupported: variadic parameters
+# skip interpreter-lean: unsupported: variadic parameters
 def IFixed2 = interface (def sum2: fn (a: int, b: int): int)
 def CVarImpl = class () implements IFixed2 (
-    def sum2 = fn (xs: int...): int -> (var s = 0; for x in xs then (s += x); s)
+    def sum2 = fn (xs: int...): int -> (var s = 0; for x in xs do (s += x); s)
 )
 def v: IFixed2 = CVarImpl()
 assert(v.sum2(19, 23) == 42)
@@ -467,11 +467,11 @@ assert(v.sum2(19, 23) == 42)
 ## Java `IntBinaryOperator` implemented by variadic Babble class method
 
 ```babble
-;; skip babblebabble: uses Java classes
-;; skip interpreter-lean: unsupported: Java interfaces
-;; skip wasm, native: not portable: java.util.function.IntBinaryOperator.applyAsInt
+# skip babblebabble: uses Java classes
+# skip interpreter-lean: unsupported: Java interfaces
+# skip wasm, native: not portable: java.util.function.IntBinaryOperator.applyAsInt
 def JVarBin = class () implements java.util.function.IntBinaryOperator (
-    def applyAsInt = fn (xs: int...): int -> (var s = 0; for x in xs then (s = s * 10 + x); s)
+    def applyAsInt = fn (xs: int...): int -> (var s = 0; for x in xs do (s = s * 10 + x); s)
 )
 def op: mut shared java.util.function.IntBinaryOperator = JVarBin()
 assert(op.applyAsInt(4, 2) == 42)
@@ -480,7 +480,7 @@ assert(op.applyAsInt(4, 2) == 42)
 ## Sub-interface inheriting overloaded method with erased descriptor collision
 
 ```babble
-;; skip interpreter-lean: unsupported: char literal
+# skip interpreter-lean: unsupported: char literal
 def I0 = interface (def f: overload (fn (x: int | char): int, fn (y: bool | string): int))
 def I1 = interface extends I0 (def t: fn (): int)
 def C1 = class () implements I1 (
@@ -494,7 +494,7 @@ assert(s.f('a') + s.f("hi") == 42)
 ## Class `toString` with optional parameters emits `0`-mask `Object.toString` bridge
 
 ```babble
-;; skip interpreter-lean: unsupported: 'string'
+# skip interpreter-lean: unsupported: 'string'
 def OptStr = class (def n: int) (
     def toString = fn (prefix: string = "#"): string -> (prefix + string(this.n))
 )
@@ -504,7 +504,7 @@ assert(string(OptStr(7)) == "#7" and OptStr(7).toString("n=") == "n=7")
 ## First-class capture-free function `TypedCallCache`
 
 ```babble
-;; skip interpreter-lean: unsupported: 'string'
+# skip interpreter-lean: unsupported: 'string'
 def topAdd = fn (x: int): int -> (x + 2)
 def topTag = fn (x: int, s: string = "k"): string -> (string(x) + s)
 def applyTyped = fn (f: fn (int): int, g: fn (int, string = ...): string): string -> (g(f(40)))
@@ -523,9 +523,9 @@ assert(dm.m() == 42)
 ## Record parameter default referencing `this` and delegating constructor referencing private helper
 
 ```babble
-;; skip interpreter-lean: unsupported: explicit init constructors
+# skip interpreter-lean: unsupported: explicit init constructors
 def privBase = fn (): int -> (10)
-def SelfDefRec = record (a: int, b: int = 21, tag: string = "ok") ()
+def SelfDefRec = record (a: int, b: int = 21, tag: string = "ok")
 def DelegR = record (a: int, b: int) (
     init (x: int) -> (
         assert(privBase() == 10)
@@ -546,7 +546,7 @@ def tRes = try (
     def innerFn = fn (): int -> (privHelper(40))
     assert(innerFn() < 0)
     0
-) catch _ then (
+) catch _ (
     def recFn = fn (): int -> (privHelper(40))
     recFn()
 ) finally (
@@ -559,8 +559,8 @@ assert(tRes + finCount == 42)
 ## Anonymous `241`-slot `SelfTailCall` and non-tail `SelfRecurseCall`
 
 ```babble
-;; babble large="intentional 241-slot anonymous lambda SelfTailCall and SelfRecurseCall test"
-;; skip interpreter-lean: unsupported: 'int'
+# babble large="intentional 241-slot anonymous lambda SelfTailCall and SelfRecurseCall test"
+# skip interpreter-lean: unsupported: 'int'
 def runAnon241 = fn (): int -> (
     (fn (
         n: int,

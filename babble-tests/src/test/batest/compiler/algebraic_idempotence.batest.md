@@ -3,10 +3,10 @@
 References: BIP014-I2, org.babblelang.opt.hir.AlgebraicSimplifyPass
 
 ```babble
-;; babble preamble
+# babble preamble
 def clamp = fn axiom pure nothrow idempotent (x: int): int -> (if x < 0 then (0) else (x))
 
-;; try/finally prevents InlinePass from inlining bigClamp in round 1 while staying pure/nothrow
+# try/finally prevents InlinePass from inlining bigClamp in round 1 while staying pure/nothrow
 def bigClamp = fn axiom pure nothrow idempotent (x: int): int -> (
     def r = if x < 0 then (0) else (x)
     try (r) finally ()
@@ -66,7 +66,7 @@ fn checkIntIdem (x:int, ec:int, ea:int) -> bool {pure unique}
 ## Idempotent Math.floor preserving NaN and IEEE-754 -0.0 (checked by raw bits since +0.0 == -0.0)
 
 ```babble
-;; skip wasm, native: not portable: java.lang.Double.NaN
+# skip wasm, native: not portable: java.lang.Double.NaN
 def checkFloor = fn (d: double) -> (
     def fl = java.lang.Math.floor(java.lang.Math.floor(d))
     assert(if java.lang.Double.isNaN(d) then (java.lang.Double.isNaN(fl))
@@ -100,7 +100,7 @@ fn checkFloor (d:double) -> bool {pure unique}
 ## Idempotent String.trim and Character.toLowerCase calls
 
 ```babble
-;; skip wasm, native: not portable: java.*
+# skip wasm, native: not portable: java.*
 axiom java.lang.Character.toLowerCase: fn pure nothrow idempotent
 def checkStrIdem = fn (s: string, ch: char, es: string, ech: char) -> (
     assert(s.trim().trim() == es)

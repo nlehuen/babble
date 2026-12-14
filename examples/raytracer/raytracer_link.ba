@@ -1,4 +1,4 @@
-;;(
+#(
     Unified Babble Ray Tracer — linkable WebAssembly 3.0 scene library (BIP025-I4)
 
     Compiles the pure-Babble core to a standalone `raytracer.wasm` whose scalar `export def`
@@ -16,11 +16,11 @@
     Compile:
         java -jar babble-cli/target/babble-cli-1.0-SNAPSHOT.jar -compile -O2 -target wasm-js \
             examples/raytracer/raytracer_link.ba -o raytracer.wasm
-;;)
+#)
 
-axiom wasm.image.begin: fn io nothrow (width: int, height: int): null
-axiom wasm.image.setPixel: fn io nothrow (x: int, y: int, r: int, g: int, b: int): null
-axiom wasm.image.endRow: fn io nothrow (y: int): null
+axiom wasm.image.begin: fn io nothrow (width: int, height: int): void
+axiom wasm.image.setPixel: fn io nothrow (x: int, y: int, r: int, g: int, b: int): void
+axiom wasm.image.endRow: fn io nothrow (y: int): void
 
 def math = import("std/math")
 def core = import("core/core.ba")
@@ -32,20 +32,20 @@ def Hittable = core.Hittable
 def Sdf = core.Sdf
 
 def ImageSink = class () implements sink.PixelSink (
-    def begin = fn io mut (width: int, height: int): null -> (
+    def begin = fn mut io (width: int, height: int): void -> (
         wasm.image.begin(width, height)
     )
 
-    def setPixel = fn io mut (x: int, y: int, r: int, g: int, b: int): null -> (
+    def setPixel = fn mut io (x: int, y: int, r: int, g: int, b: int): void -> (
         wasm.image.setPixel(x, y, r, g, b)
     )
 
-    def endRow = fn io mut (y: int): null -> (
+    def endRow = fn mut io (y: int): void -> (
         wasm.image.endRow(y)
     )
 )
 
-;; --- Handle tables ---
+# --- Handle tables ---
 
 def materials = list of Material ()
 def shapes = list of Hittable ()
@@ -63,16 +63,16 @@ var focusDist: double = 10.0
 var orbitYaw: double = 0.0
 var orbitPitch: double = 0.0
 
-;; The settings of the last render, for `rerender` (`lastWidth` is 0 before the first one).
+# The settings of the last render, for `rerender` (`lastWidth` is 0 before the first one).
 var lastWidth: int = 0
 var lastAspectRatio: double = 1.0
 var lastSamples: int = 1
 var lastMaxDepth: int = 1
 var lastSeed: int = 0
 
-;; Renders sample adaptively: each pixel stops once its displayed color is known within ±1% at 95%
-;; confidence, after rounds of ADAPTIVE_MIN_SAMPLES samples and at most the requested count. A
-;; request at or below ADAPTIVE_MIN_SAMPLES (such as a one-sample drag preview) samples uniformly.
+# Renders sample adaptively: each pixel stops once its displayed color is known within ±1% at 95%
+# confidence, after rounds of ADAPTIVE_MIN_SAMPLES samples and at most the requested count. A
+# request at or below ADAPTIVE_MIN_SAMPLES (such as a one-sample drag preview) samples uniformly.
 def ADAPTIVE_TOLERANCE: double = 0.01
 def ADAPTIVE_MIN_SAMPLES: int = 16
 
@@ -95,7 +95,7 @@ def addSdf = fn io (s: shared Sdf): int -> (
     sdfs.size() - 1
 )
 
-;; Clears every table, the world, the background and the camera.
+# Clears every table, the world, the background and the camera.
 export def reset = fn io (): int -> (
     materials.clear()
     shapes.clear()
@@ -114,7 +114,7 @@ export def reset = fn io (): int -> (
     0
 )
 
-;; --- Materials ---
+# --- Materials ---
 
 export def lambertian = fn io (r: double, g: double, b: double): int -> (
     addMaterial(core.Lambertian(Vec3(r, g, b)))
@@ -150,7 +150,7 @@ export def toon = fn io (
     addMaterial(core.Toon(Vec3(r, g, b), Vec3(sr, sg, sb), Vec3(lx, ly, lz)))
 )
 
-;; --- Shapes ---
+# --- Shapes ---
 
 export def sphere = fn io (x: double, y: double, z: double, radius: double, mat: int): int -> (
     if not validMaterial(mat) then (return -1)
@@ -173,7 +173,7 @@ export def quad = fn io (
     addShape(core.Quad(Vec3(qx, qy, qz), Vec3(ux, uy, uz), Vec3(vx, vy, vz), materials.get(mat)))
 )
 
-;; A one-sided emissive quad that the camera also samples directly as an area light once added.
+# A one-sided emissive quad that the camera also samples directly as an area light once added.
 export def quadLight = fn io (
     qx: double,
     qy: double,
@@ -217,13 +217,13 @@ export def rotateY = fn io (shape: int, angleDeg: double): int -> (
     addShape(core.RotateY(shapes.get(shape), angleDeg))
 )
 
-;; A signed distance field rendered by sphere tracing.
+# A signed distance field rendered by sphere tracing.
 export def raymarch = fn io (sdf: int, mat: int): int -> (
     if not validSdf(sdf) or not validMaterial(mat) then (return -1)
     addShape(core.RaymarchedSdf(sdfs.get(sdf), materials.get(mat)))
 )
 
-;; --- Signed distance fields ---
+# --- Signed distance fields ---
 
 export def sdfSphere = fn io (x: double, y: double, z: double, radius: double): int -> (
     addSdf(core.SdfSphere(Vec3(x, y, z), radius))
@@ -335,7 +335,7 @@ export def sdfTwist = fn io (inner: int, rate: double): int -> (
     addSdf(core.SdfTwist(sdfs.get(inner), rate))
 )
 
-;; --- World, view and rendering ---
+# --- World, view and rendering ---
 
 export def add = fn io (shape: int): int -> (
     if not validShape(shape) then (return -1)
@@ -347,7 +347,7 @@ export def add = fn io (shape: int): int -> (
     world.size()
 )
 
-;; Empties the world and its lights, keeping every handle valid.
+# Empties the world and its lights, keeping every handle valid.
 export def clearWorld = fn io (): int -> (
     world.clear()
     lights.clear()
@@ -390,16 +390,16 @@ export def camera = fn io (
     0
 )
 
-;; Turns the camera around `lookAt`, by `yawDeg` about the vertical axis and `pitchDeg` up, on
-;; top of the position `camera` set.
+# Turns the camera around `lookAt`, by `yawDeg` about the vertical axis and `pitchDeg` up, on
+# top of the position `camera` set.
 export def orbit = fn io (yawDeg: double, pitchDeg: double): int -> (
     orbitYaw = yawDeg
     orbitPitch = pitchDeg
     0
 )
 
-;; `lookFrom` turned by the orbit angles, at the same distance from `lookAt` (pitch stays
-;; within 89 degrees of the horizon).
+# `lookFrom` turned by the orbit angles, at the same distance from `lookAt` (pitch stays
+# within 89 degrees of the horizon).
 def orbitedFrom = fn io (): Vec3 -> (
     def offset: Vec3 = lookFrom - lookAt
     def dist: double = offset.length()
@@ -413,8 +413,8 @@ def orbitedFrom = fn io (): Vec3 -> (
     lookAt + Vec3(flat * math.sin(yaw), dist * math.sin(pitch), flat * math.cos(yaw))
 )
 
-;; Renders the world with up to `samples` adaptive samples per pixel and returns the image height,
-;; or -1 for an invalid image size.
+# Renders the world with up to `samples` adaptive samples per pixel and returns the image height,
+# or -1 for an invalid image size.
 export def render = fn io (width: int, aspectRatio: double, samples: int, maxDepth: int, seed: int): int -> (
     if width < 1 or width > 4096 or aspectRatio <= 0.0 or samples < 1 or maxDepth < 1 then (
         return -1
@@ -427,8 +427,8 @@ export def render = fn io (width: int, aspectRatio: double, samples: int, maxDep
     trace(samples)
 )
 
-;; Renders the world again with the last render's settings and `samples` samples per pixel (the
-;; last render's count when `samples` < 1), or returns -1 before any render.
+# Renders the world again with the last render's settings and `samples` samples per pixel (the
+# last render's count when `samples` < 1), or returns -1 before any render.
 export def rerender = fn io (samples: int): int -> (
     if lastWidth == 0 then (
         return -1
@@ -438,11 +438,11 @@ export def rerender = fn io (samples: int): int -> (
 
 def trace = fn io (samples: int): int -> (
     def items = core.HittableList()
-    for h in world then (
+    for h in world do (
         items.add(h)
     )
     def lightList = list of core.AreaLight ()
-    for l in lights then (
+    for l in lights do (
         lightList.add(l)
     )
     def cam = core.Camera(

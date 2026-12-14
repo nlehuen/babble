@@ -3,7 +3,7 @@
 References: BIP042-I3, BIP014-I5, org.babblelang.opt.hir.PipelineRewritePass, org.babblelang.ir.egraph.PipelineRules
 
 ```babble
-;; babble preamble
+# babble preamble
 def encode = fn axiom pure nothrow monotone injective (x: int): double -> (
     def r = x * 10.0 + 5.0
     try (r) finally ()
@@ -15,7 +15,7 @@ def clampPos = fn axiom pure nothrow monotone (x: int): int -> (
 )
 
 def slowCheck = fn axiom pure nothrow (x: int): bool -> (
-    def r = (x * 7 + 3) mod 5 == 0
+    def r = (x * 7 + 3) % 5 == 0
     try (r) finally ()
 )
 ```
@@ -29,11 +29,11 @@ interpreter-lean: unsupported: 'list'; unsupported: 'set'
 ```babble
 def sumPipeline = fn (n: int): int -> (
     def evens = list of int ()
-    for x in 0..<n then ( if x mod 2 == 0 then ( evens.add(x) ) )
+    for x in 0..<n do ( if x % 2 == 0 then ( evens.add(x) ) )
     def mapped = list of int ()
-    for y in evens then ( mapped.add(y * 3 + 1) )
+    for y in evens do ( mapped.add(y * 3 + 1) )
     var total = 0
-    for z in mapped then ( total += z )
+    for z in mapped do ( total += z )
     total
 )
 assert(sumPipeline(0) == 0 and sumPipeline(1) == 1 and sumPipeline(10) == 65)
@@ -45,7 +45,7 @@ fn sumPipeline (n:int) -> int {pure unique}
   (def evens (core-new list))
   (for-range x ..< 0:int var(n)
     (block
-      (if (==:bool (mod:int var(x) 2:int) 0:int) (box (block (jcall List.add var(evens) var(x)))))))
+      (if (==:bool (%:int var(x) 2:int) 0:int) (box (block (jcall List.add var(evens) var(x)))))))
   (def mapped (core-new list))
   (for y in var(evens)
     (block
@@ -63,7 +63,7 @@ fn sumPipeline (n:int) -> int {pure unique}
   (def evens (core-new list))
   (for-range x ..< 0:int var(n)
     (block
-      (if (==:bool (mod:int var(x) 2:int) 0:int) (box (jcall List.add var(evens) var(x))))))
+      (if (==:bool (%:int var(x) 2:int) 0:int) (box (jcall List.add var(evens) var(x))))))
   (def mapped (core-new list))
   (for y in var(evens)
     (block
@@ -81,7 +81,7 @@ fn sumPipeline (n:int) -> int {pure unique}
   (def total 0:int)
   (for-range x ..< 0:int var(n)
     (block
-      (if (==:bool (mod:int var(x) 2:int) 0:int)
+      (if (==:bool (%:int var(x) 2:int) 0:int)
         (block
           (def z#0 (+:int (*:int var(x) 3:int) 1:int))
           (box (set total += var(z#0)))))))
@@ -93,7 +93,7 @@ fn sumPipeline (n:int) -> int {pure unique}
 ```babble
 def reorderFilters = fn (xs: list of int): int -> (
     var acc = 0
-    for x in xs then (
+    for x in xs do (
         if slowCheck(x) then ( if x > 0 then ( acc += x ) )
     )
     acc
@@ -118,7 +118,7 @@ fn reorderFilters (xs:obj) -> int {pure unique}
   (for x in var(xs)
     (block
       (if (>:bool var(x) 0:int) (if (block
-            (def r (==:bool (mod:int (+:int (*:int var(x) 7:int) 3:int) 5:int) 0:int))
+            (def r (==:bool (%:int (+:int (*:int var(x) 7:int) 3:int) 5:int) 0:int))
             var(r)) (box (set acc += var(x)))))))
   var(acc)
 ```
@@ -130,7 +130,7 @@ fn reorderFilters (xs:obj) -> int {pure unique}
   (for x in var(xs)
     (block
       (if (and (>:bool var(x) 0:int) (block
-            (def r (==:bool (mod:int (+:int (*:int var(x) 7:int) 3:int) 5:int) 0:int))
+            (def r (==:bool (%:int (+:int (*:int var(x) 7:int) 3:int) 5:int) 0:int))
             var(r))) (box (set acc += var(x))))))
   var(acc)
 ```
@@ -140,8 +140,8 @@ fn reorderFilters (xs:obj) -> int {pure unique}
 ```babble
 def guardedFilters = fn (xs: list of int, ss: list of string?): int -> (
     var acc = 0
-    for x in xs then ( if x != 0 then ( if 100 // x > 5 then ( acc += x ) ) )
-    for s in ss then ( if s != null then ( if s.length() > 1 then ( acc += s.length() ) ) )
+    for x in xs do ( if x != 0 then ( if 100 // x > 5 then ( acc += x ) ) )
+    for s in ss do ( if s != null then ( if s.length() > 1 then ( acc += s.length() ) ) )
     acc
 )
 assert(guardedFilters(list of int (0, 5, 10, 20), list of string? (null, "a", "hi", "abc")) == 20)
@@ -153,10 +153,10 @@ fn guardedFilters (xs:obj, ss:obj) -> int {pure unique}
   (def acc 0:int)
   (for x in var(xs)
     (block
-      (if (<>:bool var(x) 0:int) (block (if (>:bool (//:int 100:int var(x)) 5:int) (box (block (set acc += var(x)))))))))
+      (if (!=:bool var(x) 0:int) (block (if (>:bool (//:int 100:int var(x)) 5:int) (box (block (set acc += var(x)))))))))
   (for s in var(ss)
     (block
-      (if (<>:bool var(s) null) (block (if (>:bool (jcall String.length (narrow.nonnull var(s))) 1:int) (box (block (set acc += (jcall String.length (narrow.nonnull var(s)))))))))))
+      (if (!=:bool var(s) null) (block (if (>:bool (jcall String.length (narrow.nonnull var(s))) 1:int) (box (block (set acc += (jcall String.length (narrow.nonnull var(s)))))))))))
   var(acc)
 ```
 
@@ -166,10 +166,10 @@ fn guardedFilters (xs:obj, ss:obj) -> int {pure unique}
   (def acc 0:int)
   (for x in var(xs)
     (block
-      (if (<>:bool var(x) 0:int) (if (>:bool (//:int 100:int var(x)) 5:int) (box (set acc += var(x)))))))
+      (if (!=:bool var(x) 0:int) (if (>:bool (//:int 100:int var(x)) 5:int) (box (set acc += var(x)))))))
   (for s in var(ss)
     (block
-      (if (<>:bool var(s) null) (if (>:bool (jcall String.length (narrow.nonnull var(s))) 1:int) (box (set acc += (jcall String.length (narrow.nonnull var(s)))))))))
+      (if (!=:bool var(s) null) (if (>:bool (jcall String.length (narrow.nonnull var(s))) 1:int) (box (set acc += (jcall String.length (narrow.nonnull var(s)))))))))
   var(acc)
 ```
 
@@ -179,10 +179,10 @@ fn guardedFilters (xs:obj, ss:obj) -> int {pure unique}
   (def acc 0:int)
   (for x in var(xs)
     (block
-      (if (and (<>:bool var(x) 0:int) (>:bool (//:int 100:int var(x)) 5:int)) (box (set acc += var(x))))))
+      (if (and (!=:bool var(x) 0:int) (>:bool (//:int 100:int var(x)) 5:int)) (box (set acc += var(x))))))
   (for s in var(ss)
     (block
-      (if (and (<>:bool var(s) null) (>:bool (jcall String.length (narrow.nonnull var(s))) 1:int)) (box (set acc += (jcall String.length (narrow.nonnull var(s))))))))
+      (if (and (!=:bool var(s) null) (>:bool (jcall String.length (narrow.nonnull var(s))) 1:int)) (box (set acc += (jcall String.length (narrow.nonnull var(s))))))))
   var(acc)
 ```
 
@@ -191,7 +191,7 @@ fn guardedFilters (xs:obj, ss:obj) -> int {pure unique}
 ```babble
 def pushDownMap = fn (xs: list of int): double -> (
     var total = 0.0
-    for x in xs then (
+    for x in xs do (
         def y = encode(x)
         if x > 0 then ( total += y )
     )
@@ -247,7 +247,7 @@ fn pushDownMap (xs:obj) -> double {pure unique}
 def distinctPush = fn (xs: list of int): int -> (
     def seen = set of double ()
     def out = list of double ()
-    for x in xs then (
+    for x in xs do (
         def y = encode(x)
         if seen.add(y) then ( out.add(y) )
     )
@@ -306,10 +306,10 @@ fn distinctPush (xs:obj) -> int {pure unique}
 def distinctBailout = fn (xs: list of int): int -> (
     def s1 = set of int ()
     var c1 = 0
-    for x in xs then ( def y = clampPos(x); if s1.add(y) then ( c1 += 1 ) )
+    for x in xs do ( def y = clampPos(x); if s1.add(y) then ( c1 += 1 ) )
     def s2 = set of double ()
     var c2 = 0
-    for x in xs then ( def y = encode(x); if s2.add(y) then ( c2 += 1 ) )
+    for x in xs do ( def y = encode(x); if s2.add(y) then ( c2 += 1 ) )
     c1 + c2 + s2.size()
 )
 assert(distinctBailout(list of int (-5, -2, 0, 1, 1)) == 10)
@@ -386,12 +386,12 @@ fn distinctBailout (xs:obj) -> int {pure unique}
 ```babble
 def fusionEscAndMut = fn (xs: mut list of int): int -> (
     def esc = list of int ()
-    for x in xs then ( esc.add(x + 1) )
+    for x in xs do ( esc.add(x + 1) )
     var s1 = 0
-    for y in esc then ( s1 += y )
+    for y in esc do ( s1 += y )
     def copy = list of int ()
-    for x in xs then ( copy.add(x) )
-    for y in copy then ( xs.add(y * 10) )
+    for x in xs do ( copy.add(x) )
+    for y in copy do ( xs.add(y * 10) )
     s1 + esc.size() + xs.size()
 )
 assert(fusionEscAndMut(list of int (1, 2)) == 11)
@@ -467,9 +467,9 @@ def fusionMutVar = fn (initBias: int): int -> (
     var bias = initBias
     if initBias > 0 then ( bias += 1 )
     def shifted = list of int ()
-    for x in 0..<3 then ( shifted.add(x + bias) )
+    for x in 0..<3 do ( shifted.add(x + bias) )
     var s = 0
-    for y in shifted then (
+    for y in shifted do (
         bias += 100
         s += y
     )
@@ -534,9 +534,9 @@ fn fusionMutVar (initBias:int) -> int {pure unique}
 ```babble
 def revPushAndLogic = fn (n: int): double -> (
     def shifted = list of int ()
-    for x in 0..n then ( shifted.add(x - 1) )
+    for x in 0..n do ( shifted.add(x - 1) )
     var total = 0.0
-    for y in shifted then (
+    for y in shifted do (
         def s = encode(y)
         if encode(4) >= s and (not (y < 0) or y == -1) then ( total += -s )
     )
@@ -604,9 +604,9 @@ def sumMax = fn axiom pure nothrow associative (a: int, b: int): int -> (
 )
 def seqFold = fn (n: int): int -> (
     def tmp = list of int ()
-    for x in 0..n then ( tmp.add(x * 2) )
+    for x in 0..n do ( tmp.add(x * 2) )
     var best = -1
-    for y in tmp then ( if y <= 10 then ( best = sumMax(best, y) ) )
+    for y in tmp do ( if y <= 10 then ( best = sumMax(best, y) ) )
     best
 )
 assert(seqFold(20) == 10 and seqFold(3) == 6)
@@ -662,10 +662,10 @@ fn seqFold (n:int) -> int {pure unique}
 ```babble
 def listFuse = fn (xs: list of int): int -> (
     def tmp = list of int ()
-    for x in xs then ( tmp.add(x + 1) )
+    for x in xs do ( tmp.add(x + 1) )
     def out = list of int ()
     var s = 0
-    for y in tmp then ( out.add(y * 2); s += y )
+    for y in tmp do ( out.add(y * 2); s += y )
     out.size() + s
 )
 assert(listFuse((list of int).of(1, 2, 3)) == 12)
@@ -721,10 +721,10 @@ fn listFuse (xs:obj) -> int {pure unique}
 ```babble
 def listAliasBail = fn (xs: mut list of int): int -> (
     def tmp = list of int ()
-    for x in xs then ( tmp.add(x) )
-    for y in tmp then ( xs.add(y) )
+    for x in xs do ( tmp.add(x) )
+    for y in tmp do ( xs.add(y) )
     var s = 0
-    for k in (0..6).step(2) then ( if k <= 4 then ( s += k ) )
+    for k in (0..6).step(2) do ( if k <= 4 then ( s += k ) )
     xs.size() + s
 )
 def a = list of int ()
@@ -789,9 +789,9 @@ fn listAliasBail (xs:obj) -> int {unique}
 ```babble
 def strPipe = fn (a: string, b: string): int -> (
     def tmp = list of string ()
-    for i in 0..1 then ( tmp.add(if i == 0 then ( a ) else ( b )) )
+    for i in 0..1 do ( tmp.add(if i == 0 then ( a ) else ( b )) )
     var n = 0
-    for t in tmp then ( if t.trim() == "ok" then ( n += 1 ) )
+    for t in tmp do ( if t.trim() == "ok" then ( n += 1 ) )
     n
 )
 assert(strPipe(" ok ", "no") == 1 and strPipe("ok", " ok ") == 2)
@@ -841,9 +841,9 @@ fn strPipe (a:obj, b:obj) -> int {pure unique}
 ```babble
 def negNotPipe = fn (n: int): int -> (
     def negs = list of int ()
-    for x in 0..n then ( negs.add((-x) // 2) )
+    for x in 0..n do ( negs.add((-x) // 2) )
     var s = 0
-    for y in negs then ( if not slowCheck(y) and y >= -3 then ( s += y ) )
+    for y in negs do ( if not slowCheck(y) and y >= -3 then ( s += y ) )
     s
 )
 assert(negNotPipe(10) == -12)
@@ -874,7 +874,7 @@ fn negNotPipe (n:int) -> int {pure unique}
   (for y in var(negs)
     (block
       (if (and (>=:bool var(y) -3:int) (not (block
-              (def r (==:bool (mod:int (+:int (*:int var(y) 7:int) 3:int) 5:int) 0:int))
+              (def r (==:bool (%:int (+:int (*:int var(y) 7:int) 3:int) 5:int) 0:int))
               var(r)))) (box (set s += var(y))))))
   var(s)
 ```
@@ -887,7 +887,7 @@ fn negNotPipe (n:int) -> int {pure unique}
     (block
       (def y#0 (//:int (neg var(x)) 2:int))
       (if (and (>=:bool var(y#0) -3:int) (not (block
-              (def r (==:bool (mod:int (+:int (*:int var(y#0) 7:int) 3:int) 5:int) 0:int))
+              (def r (==:bool (%:int (+:int (*:int var(y#0) 7:int) 3:int) 5:int) 0:int))
               var(r)))) (box (set s += var(y#0))))))
   var(s)
 ```
@@ -897,12 +897,12 @@ fn negNotPipe (n:int) -> int {pure unique}
 ```babble
 def distNest = fn (n: int): double -> (
     def vs = list of double ()
-    for x in 0..n then ( if x < 5 then ( vs.add(encode(x)) ) )
+    for x in 0..n do ( if x < 5 then ( vs.add(encode(x)) ) )
     def seen = set of double ()
     var tot = 0.0
-    for y in vs then (
+    for y in vs do (
         if seen.add(y) then (
-            for j in 0..1 then ( def t = y + j; tot += t )
+            for j in 0..1 do ( def t = y + j; tot += t )
         )
     )
     tot

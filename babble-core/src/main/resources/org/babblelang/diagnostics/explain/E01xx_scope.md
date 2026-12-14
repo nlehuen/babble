@@ -121,14 +121,14 @@ A `def` or `var` declaration was placed in a forbidden context such as a `while`
 ### Failing example
 
 ```babble fail=E0107
-while def x = true then ( break )
+while def x = true do ( break )
 ```
 
 ### Fixed example
 
 ```babble ok
 var running = true
-while running then ( running = false )
+while running do ( running = false )
 ```
 
 ## E0108: Invalid overload declaration
@@ -247,7 +247,7 @@ A class, record, or object declared `implements` for an interface without implem
 
 ```babble fail=E0121
 def Shape = interface ( def area: fn (): double )
-def Square = class () implements Shape ()
+def Square = class () implements Shape
 ```
 
 ### Fixed example
@@ -340,14 +340,14 @@ An `export def` function, value, type alias, or nominal type signature exposes a
 ### Failing example
 
 ```babble fail=E0125
-def SecretToken = record (raw: string) ()
+def SecretToken = record (raw: string)
 export def mintToken = fn (s: string): SecretToken -> ( SecretToken(s) )
 ```
 
 ### Fixed example
 
 ```babble ok
-export def SecretToken = record (raw: string) ()
+export def SecretToken = record (raw: string)
 export def mintToken = fn (s: string): SecretToken -> ( SecretToken(s) )
 ```
 

@@ -46,9 +46,9 @@ class TypedTreeCoreTestCase {
     @Test
     void textOfRebuildsSpansFromKeptTokensAndExprLabelFallsBackWithoutOffsets() {
         // a // b NL : tokens a, //, b, NL
-        String src = "a // b ;; c\n";
+        String src = "a // b # c\n";
         SourceTokens tokens =
-                new SourceTokens(src, new int[] {0, 2, 5, 11}, new int[] {0, 3, 5, 11});
+                new SourceTokens(src, new int[] {0, 2, 5, 10}, new int[] {0, 3, 5, 10});
         TypedProgramTree tree =
                 new TypedProgramTree(
                         1,
@@ -70,7 +70,7 @@ class TypedTreeCoreTestCase {
         assertEquals(tokens, tree.sourceTokens());
         assertNull(tree.textOf(null));
         assertNull(tree.textOf(SourceSpan.UNKNOWN));
-        assertEquals("a//b\n", tree.textOf(new SourceSpan(1, 1, 2, 1, 0, 11)));
+        assertEquals("a//b\n", tree.textOf(new SourceSpan(1, 1, 2, 1, 0, 10)));
         assertEquals(
                 "a//b",
                 tree.exprLabel(
