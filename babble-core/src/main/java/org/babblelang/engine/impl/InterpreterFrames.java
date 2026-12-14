@@ -51,6 +51,25 @@ final class InterpreterFrames {
         return frames;
     }
 
+    /**
+     * Installs a fresh {@link InterpreterFrames} stack for an independent root evaluation or
+     * work-stolen {@code parallel} worker task, returning any outer thread-local stack to restore.
+     */
+    static InterpreterFrames enterIsolated() {
+        InterpreterFrames prev = CURRENT.get();
+        CURRENT.set(new InterpreterFrames());
+        return prev;
+    }
+
+    /** Restores an outer {@link InterpreterFrames} stack saved by {@link #enterIsolated()}. */
+    static void restoreIsolated(InterpreterFrames prev) {
+        if (prev == null) {
+            CURRENT.remove();
+        } else {
+            CURRENT.set(prev);
+        }
+    }
+
     static Object inFrame(
             Interpreter interpreter, String symbol, java.util.function.Supplier<Object> body) {
         push(interpreter, symbol);

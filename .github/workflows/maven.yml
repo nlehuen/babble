@@ -601,9 +601,9 @@ jobs:
         node examples/raytracer/target/raytracer-ppm.mjs > examples/raytracer/target/wasm.ppm
         cmp -s examples/raytracer/target/wasm.ppm examples/raytracer/assets/scene.ppm
         java -jar babble-cli/target/babble-cli-1.0-SNAPSHOT.jar -compile -O2 \
-          examples/raytracer/src/main/babble/raytracer_ppm.ba \
+          examples/raytracer/raytracer_ppm.ba \
           -target native -arch fat \
-          -root examples/raytracer/src/main/babble \
+          -root examples/raytracer \
           -o examples/raytracer/target/raytracer-ppm.com
         sh examples/raytracer/target/raytracer-ppm.com > examples/raytracer/target/native.ppm
         cmp -s examples/raytracer/target/native.ppm examples/raytracer/assets/scene.ppm
