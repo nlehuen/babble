@@ -391,6 +391,7 @@ final class CppNoGcChecker {
             case CppType.Scalar ignored -> {}
             case CppType.OptScalar ignored -> {}
             case CppType.PodRecord ignored -> {}
+            case CppType.OptPod ignored -> {}
             case CppType.UnitType ignored -> {}
             case CppType.Str ignored -> {}
             case CppType.HeapRef hr -> {
@@ -422,6 +423,7 @@ final class CppNoGcChecker {
             case CppType.Scalar ignored -> {}
             case CppType.OptScalar ignored -> {}
             case CppType.PodRecord ignored -> {}
+            case CppType.OptPod ignored -> {}
             case CppType.UnitType ignored -> {}
             case CppType.Str ignored -> {}
             case CppType.HeapRef hr -> checkHeapRefType(hr, line, where);

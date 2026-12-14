@@ -1018,6 +1018,8 @@ final class CppCallAndCoreEmitter {
                     CppVal v = fe.exprs.materializeForSeq(ctx, fe.exprs.eval(ctx, a.value()));
                     if (v.type() instanceof CppType.PodRecord pod) {
                         exprs.add(pod.boxStructName() + "::box(" + v.expr() + ")");
+                    } else if (v.type() instanceof CppType.OptPod op) {
+                        exprs.add(op.pod().boxStructName() + "::opt_to_str(" + v.expr() + ")");
                     } else {
                         exprs.add(v.expr());
                     }
@@ -1108,14 +1110,7 @@ final class CppCallAndCoreEmitter {
                                         + "u), true)",
                                 new CppType.Scalar(PrimitiveKind.BOOL));
                     }
-                    String detStr =
-                            det.type() instanceof CppType.PodRecord pod
-                                    ? "babble::bb_to_str("
-                                            + pod.boxStructName()
-                                            + "::box("
-                                            + det.expr()
-                                            + "))"
-                                    : "babble::bb_to_str(" + det.expr() + ")";
+                    String detStr = valueToStrExpr(det);
                     yield new CppVal(
                             "(babble::bb_assert("
                                     + cond.expr()
@@ -1194,12 +1189,7 @@ final class CppCallAndCoreEmitter {
                     yield new CppVal(fe.linker.internStringExpr(""), CppTypes.STR);
                 }
                 CppVal v = fe.exprs.eval(ctx, args.get(0).value());
-                if (v.type() instanceof CppType.PodRecord pod) {
-                    yield new CppVal(
-                            "babble::bb_to_str(" + pod.boxStructName() + "::box(" + v.expr() + "))",
-                            CppTypes.STR);
-                }
-                yield new CppVal("babble::bb_to_str(" + v.expr() + ")", CppTypes.STR);
+                yield new CppVal(valueToStrExpr(v), CppTypes.STR);
             }
             case "exception" ->
                     coreMethods.emitExceptionConstruct(
@@ -1218,5 +1208,15 @@ final class CppCallAndCoreEmitter {
 
     CppVal emitJavaMethodCall(EmitCtx ctx, HirExpr.JavaMethodCall c) {
         return coreMethods.emitJavaMethodCall(ctx, c);
+    }
+
+    static String valueToStrExpr(CppVal v) {
+        if (v.type() instanceof CppType.PodRecord pod) {
+            return pod.boxStructName() + "::pod_to_str(" + v.expr() + ")";
+        }
+        if (v.type() instanceof CppType.OptPod op) {
+            return op.pod().boxStructName() + "::opt_to_str(" + v.expr() + ")";
+        }
+        return "babble::bb_to_str(" + v.expr() + ")";
     }
 }

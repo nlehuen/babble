@@ -107,6 +107,7 @@ public final class CppTypes {
                     CppType.Str,
                     CppType.Exc,
                     CppType.PodRecord,
+                    CppType.OptPod,
                     CppType.HeapRef,
                     CppType.AnyRef,
                     CppType.UnitType,
@@ -194,13 +195,25 @@ public final class CppTypes {
         }
 
         /**
-         * Unboxed {@code <= 32} B pure-scalar Babble {@code record} passed in CPU/SIMD registers
-         * and stored inline on the stack and in {@code BabblePrimArray<PodStruct>} ({@code
-         * BIP050-D5}).
+         * Unboxed {@code <= 192} B value Babble {@code record} (scalars, {@code OptScalar}, and
+         * nested {@code PodRecord}/{@code OptPod} fields) stored inline on the stack, inside
+         * enclosing structs, and in {@code BabblePrimArray<PodStruct>} ({@code BIP050-D5}).
          */
         record PodRecord(
-                int runtimeTypeId, String babbleTypeId, String podStructName, String boxStructName)
+                int runtimeTypeId,
+                String babbleTypeId,
+                String podStructName,
+                String boxStructName,
+                int byteSize)
                 implements CppType {
+            public PodRecord(
+                    int runtimeTypeId,
+                    String babbleTypeId,
+                    String podStructName,
+                    String boxStructName) {
+                this(runtimeTypeId, babbleTypeId, podStructName, boxStructName, 24);
+            }
+
             @Override
             public String cppName() {
                 return podStructName;
@@ -214,6 +227,32 @@ public final class CppTypes {
             @Override
             public String defaultInitExpr() {
                 return podStructName + "{}";
+            }
+
+            public boolean passByConstRef() {
+                return byteSize > 32;
+            }
+        }
+
+        /** Stack-allocated nullable {@link PodRecord} ({@code babble::Opt<PodStruct>}). */
+        record OptPod(PodRecord pod) implements CppType {
+            @Override
+            public String cppName() {
+                return "babble::Opt<" + pod.podStructName() + ">";
+            }
+
+            @Override
+            public boolean isTriviallyDestructible() {
+                return true;
+            }
+
+            @Override
+            public String defaultInitExpr() {
+                return cppName() + "::none()";
+            }
+
+            public boolean passByConstRef() {
+                return pod.byteSize() > 24;
             }
         }
 
@@ -1030,16 +1069,8 @@ public final class CppTypes {
             case CppType.OptScalar o -> o;
             case CppType.Str ignored -> STR_NULLABLE;
             case CppType.Exc ignored -> new CppType.Exc(true);
-            case CppType.PodRecord pod ->
-                    CppType.HeapRef.userType(
-                            pod.runtimeTypeId(),
-                            pod.babbleTypeId(),
-                            pod.boxStructName(),
-                            Capability.CONST_SHARED,
-                            BorrowFlavor.NONE,
-                            true,
-                            true,
-                            true);
+            case CppType.PodRecord pod -> new CppType.OptPod(pod);
+            case CppType.OptPod optPod -> optPod;
             case CppType.HeapRef hr -> hr.asNullable(true);
             case CppType.AnyRef ignored -> ANY;
             case CppType.UnitType u -> u;

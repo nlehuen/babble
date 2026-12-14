@@ -48,7 +48,12 @@ final class CppObjectRuntimeEmitter {
                     p.var() != null
                             ? CppNameMangler.localVarName(p.name(), p.var().id())
                             : "p_" + CppNameMangler.sanitize(p.name()) + "_" + i;
-            parts.add(pt.cppName() + " " + pName);
+            boolean byConstRef =
+                    ci.isPodRecord
+                            && !ctor.hasOptMask()
+                            && ((pt instanceof CppType.PodRecord pod && pod.passByConstRef())
+                                    || (pt instanceof CppType.OptPod op && op.passByConstRef()));
+            parts.add((byConstRef ? "const " + pt.cppName() + "& " : pt.cppName() + " ") + pName);
         }
         if (ci.perEval) {
             parts.add("babble::BabbleAny _eval_cls");
@@ -390,33 +395,7 @@ final class CppObjectRuntimeEmitter {
                         + ctorParamListSig(ci, ctor)
                         + ")";
         if (ci.isPodRecord) {
-            EmitCtx ctx =
-                    new EmitCtx(ci.mod, null, ci.hir.displayName() + ".init", ctor.returnType());
-            ctx.ownerClass = ci;
-            registerCtorParamsAndDefaults(ctx, ci, ctor, null);
-            defSb.append(sig).append(" {\n");
-            defSb.append(ctx.prologue);
-            defSb.append(ctx.out);
-            defSb.append("    ").append(ci.podStructName).append(" _pod{};\n");
-            for (int i = 0; i < ctor.params().size(); i++) {
-                HirParam p = ctor.params().get(i);
-                FieldInfo fi =
-                        p.memberIndex() >= 0
-                                ? ci.fieldByMemberIdx.get(p.memberIndex())
-                                : ci.fieldByName.get(p.name());
-                if (fi != null) {
-                    String pCpp =
-                            p.var() != null
-                                    ? CppNameMangler.localVarName(p.name(), p.var().id())
-                                    : "p_" + CppNameMangler.sanitize(p.name()) + "_" + i;
-                    defSb.append("    _pod.")
-                            .append(fi.cppName())
-                            .append(" = ")
-                            .append(pCpp)
-                            .append(";\n");
-                }
-            }
-            defSb.append("    return _pod;\n}\n\n");
+            CppPodRecordPlanner.emitPodConstructor(fe, ci, ctor, sig, defSb);
             return;
         }
 
@@ -616,7 +595,7 @@ final class CppObjectRuntimeEmitter {
         defSb.append("}\n\n");
     }
 
-    private static boolean isSkippedClassBodyDef(ClassInfo ci, HirExpr s) {
+    static boolean isSkippedClassBodyDef(ClassInfo ci, HirExpr s) {
         if (!(s instanceof HirExpr.Def d)) {
             return false;
         }
@@ -647,7 +626,7 @@ final class CppObjectRuntimeEmitter {
         }
     }
 
-    private void registerCtorParamsAndDefaults(
+    void registerCtorParamsAndDefaults(
             EmitCtx ctx, ClassInfo ci, CtorInfo ctor, String selfRawPtr) {
         for (int i = 0; i < ctor.params().size(); i++) {
             HirParam p = ctor.params().get(i);
@@ -692,7 +671,7 @@ final class CppObjectRuntimeEmitter {
         }
     }
 
-    private static String readCtorParamExpr(ClassInfo ci, HirParam p, int idx) {
+    static String readCtorParamExpr(ClassInfo ci, HirParam p, int idx) {
         if (p.var() != null) {
             CaptureFieldInfo hcap = ci.captureByVarId.get(p.var().id());
             if (hcap != null && !hcap.isOuter()) {

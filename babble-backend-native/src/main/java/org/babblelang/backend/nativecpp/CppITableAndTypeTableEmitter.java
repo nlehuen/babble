@@ -42,7 +42,9 @@ final class CppITableAndTypeTableEmitter {
     static boolean isConstRefSlotParam(CppType pt) {
         return pt instanceof CppType.AnyRef
                 || pt instanceof CppType.Str
-                || pt instanceof CppType.Exc;
+                || pt instanceof CppType.Exc
+                || (pt instanceof CppType.PodRecord pod && pod.passByConstRef())
+                || (pt instanceof CppType.OptPod op && op.passByConstRef());
     }
 
     static String slotParamCppSig(CppType pt) {
@@ -53,6 +55,45 @@ final class CppITableAndTypeTableEmitter {
         return (spt.isTriviallyDestructible() || isConstRefSlotParam(spt))
                 ? new CppVal("a" + idx, spt)
                 : new CppVal("std::move(a" + idx + ")", spt, true);
+    }
+
+    private static void appendPodFieldTotalEq(StringBuilder sb, String fname, CppType ft) {
+        if (ft instanceof CppType.Scalar sc) {
+            if (sc.kind() == PrimitiveKind.DOUBLE) {
+                sb.append("babble::bb_f64_total_cmp(")
+                        .append(fname)
+                        .append(", o.")
+                        .append(fname)
+                        .append(") == 0");
+                return;
+            }
+            if (sc.kind() == PrimitiveKind.FLOAT) {
+                sb.append("babble::bb_f32_total_cmp(")
+                        .append(fname)
+                        .append(", o.")
+                        .append(fname)
+                        .append(") == 0");
+                return;
+            }
+        } else if (ft instanceof CppType.OptScalar os) {
+            if (os.kind() == PrimitiveKind.DOUBLE) {
+                sb.append("babble::bb_opt_f64_same(")
+                        .append(fname)
+                        .append(", o.")
+                        .append(fname)
+                        .append(')');
+                return;
+            }
+            if (os.kind() == PrimitiveKind.FLOAT) {
+                sb.append("babble::bb_opt_f32_same(")
+                        .append(fname)
+                        .append(", o.")
+                        .append(fname)
+                        .append(')');
+                return;
+            }
+        }
+        sb.append(fname).append(" == o.").append(fname);
     }
 
     static void emitStructsAndGlobals(CppObjectModel objects, StringBuilder sb) {
@@ -66,9 +107,14 @@ final class CppITableAndTypeTableEmitter {
         }
         sb.append('\n');
 
-        for (ClassInfo ci : objects.allClasses) {
+        List<ClassInfo> podOrder =
+                !objects.podClassesInTopoOrder.isEmpty()
+                        ? objects.podClassesInTopoOrder
+                        : objects.allClasses;
+        for (ClassInfo ci : podOrder) {
             if (!ci.isPodRecord) continue;
             sb.append("struct ").append(ci.podStructName).append(" {\n");
+            sb.append("    static constexpr bool kIsBabblePod = true;\n");
             for (FieldInfo fi : ci.fields) {
                 sb.append("    ")
                         .append(fi.type().cppName())
@@ -88,22 +134,7 @@ final class CppITableAndTypeTableEmitter {
                 for (int i = 0; i < ci.fields.size(); i++) {
                     if (i > 0) sb.append(" && ");
                     FieldInfo fi = ci.fields.get(i);
-                    PrimitiveKind pk = ((CppType.Scalar) fi.type()).kind();
-                    if (pk == PrimitiveKind.DOUBLE) {
-                        sb.append("babble::bb_f64_total_cmp(")
-                                .append(fi.cppName())
-                                .append(", o.")
-                                .append(fi.cppName())
-                                .append(") == 0");
-                    } else if (pk == PrimitiveKind.FLOAT) {
-                        sb.append("babble::bb_f32_total_cmp(")
-                                .append(fi.cppName())
-                                .append(", o.")
-                                .append(fi.cppName())
-                                .append(") == 0");
-                    } else {
-                        sb.append(fi.cppName()).append(" == o.").append(fi.cppName());
-                    }
+                    appendPodFieldTotalEq(sb, fi.cppName(), fi.type());
                 }
                 sb.append(";\n");
             }
@@ -187,6 +218,13 @@ final class CppITableAndTypeTableEmitter {
                         .append(">::adopt(b);\n    }\n    static babble::BabbleAny box_any(const ")
                         .append(ci.podStructName)
                         .append("& p) { return babble::BabbleAny(box(p)); }\n")
+                        .append("    static babble::RcStr pod_to_str(const ")
+                        .append(ci.podStructName)
+                        .append("& p) { return babble::bb_to_str(box(p)); }\n")
+                        .append("    static babble::RcStr opt_to_str(const babble::Opt<")
+                        .append(ci.podStructName)
+                        .append(
+                                ">& o) { return o.is_null() ? babble::RcStr::from_utf8(\"null\", 4) : babble::bb_to_str(box(o.val)); }\n")
                         .append(
                                 "    static babble::BabbleAny pod_arr_get(const babble::BabbleHeader* ah, int32_t idx, uint32_t site) {\n")
                         .append(

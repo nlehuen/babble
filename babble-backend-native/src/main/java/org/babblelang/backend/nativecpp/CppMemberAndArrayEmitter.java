@@ -50,6 +50,8 @@ final class CppMemberAndArrayEmitter {
             CppType rt = CppTypes.fromMeta(recv.meta(), objects);
             if (rt instanceof CppType.PodRecord pod) {
                 ci = objects.classByTypeId(pod.babbleTypeId());
+            } else if (rt instanceof CppType.OptPod op) {
+                ci = objects.classByTypeId(op.pod().babbleTypeId());
             } else if (rt instanceof CppType.HeapRef hr && hr.babbleTypeId() != null) {
                 ci = objects.classByTypeId(hr.babbleTypeId());
             }
@@ -112,12 +114,13 @@ final class CppMemberAndArrayEmitter {
                     fiExpr.meta().line(), "unresolved field init " + fiExpr.memberName());
             return new CppVal("babble::Unit{}", CppTypes.UNIT);
         }
+        String sep = ctx.thisType instanceof CppType.PodRecord ? "." : "->";
         CppVal val = fe.exprs.evalCoerced(ctx, fiExpr.value(), fi.type());
-        ctx.emitLine(ctx.thisExpr + "->" + fi.cppName() + " = " + val.expr() + ";");
+        ctx.emitLine(ctx.thisExpr + sep + fi.cppName() + " = " + val.expr() + ";");
         if (fi.needsDefFlag()) {
-            ctx.emitLine(ctx.thisExpr + "->" + fi.cppName() + "_def = true;");
+            ctx.emitLine(ctx.thisExpr + sep + fi.cppName() + "_def = true;");
         }
-        return new CppVal(ctx.thisExpr + "->" + fi.cppName(), fi.type());
+        return new CppVal(ctx.thisExpr + sep + fi.cppName(), fi.type());
     }
 
     CppVal emitThisFieldGet(EmitCtx ctx, HirExpr.ThisFieldGet fg) {
@@ -139,6 +142,18 @@ final class CppMemberAndArrayEmitter {
         int site = fe.recordSite(ctx, fg.meta());
         if (recv.type() instanceof CppType.PodRecord) {
             return new CppVal("(" + recv.expr() + "." + fi.cppName() + ")", fi.type());
+        }
+        if (recv.type() instanceof CppType.OptPod op
+                && op.pod().runtimeTypeId() == ci.runtimeTypeId) {
+            String podRef =
+                    "babble::bb_non_null("
+                            + recv.expr()
+                            + ", "
+                            + CppNameMangler.formatCStringLiteral(ci.shape.name())
+                            + ", "
+                            + site
+                            + "u)";
+            return new CppVal("(" + podRef + "." + fi.cppName() + ")", fi.type());
         }
         String ptrExpr = extractTypedStructPtr(ctx, recv, ci, false, site);
         if (fi.needsDefFlag() && !fg.definitelyDefined()) {
@@ -181,6 +196,19 @@ final class CppMemberAndArrayEmitter {
         }
         CppVal recv = fe.exprs.eval(ctx, fa.receiver());
         int site = fe.recordSite(ctx, fa.meta());
+        if (recv.type() instanceof CppType.PodRecord) {
+            String targetAccess = recv.expr() + "." + fi.cppName();
+            CppVal rhs =
+                    fe.exprs.computeAssignValue(
+                            ctx,
+                            new CppVal(targetAccess, fi.type()),
+                            fa.operator(),
+                            fa.value(),
+                            fa.meta());
+            CppVal coerced = fe.exprs.coerce(ctx, rhs, fi.type(), fa.meta().line());
+            ctx.emitLine(targetAccess + " = " + coerced.expr() + ";");
+            return new CppVal(targetAccess, fi.type());
+        }
         String ptrExpr = extractTypedStructPtr(ctx, recv, ci, true, site);
         if (fi.needsDefFlag() && !fa.definitelyDefined()) {
             ctx.emitLine(
@@ -311,6 +339,34 @@ final class CppMemberAndArrayEmitter {
 
         CppVal recv = fe.exprs.eval(ctx, ds.receiver());
         int site = fe.recordSite(ctx, ds.meta());
+        if (ds.safe() && recv.type() instanceof CppType.OptPod op) {
+            ClassInfo sci = objects.classByTypeId(op.pod().babbleTypeId());
+            FieldInfo sfi = sci != null ? sci.fieldByName.get(ds.memberName()) : null;
+            if (sfi != null) {
+                String rTmp =
+                        CppExprEmitter.isPlainIdentifier(recv.expr())
+                                ? recv.expr()
+                                : ctx.nextTemp("ds_op");
+                if (!rTmp.equals(recv.expr())) {
+                    ctx.emitLine(op.cppName() + " " + rTmp + " = " + recv.expr() + ";");
+                }
+                CppType outT = CppTypes.makeNullable(sfi.type(), objects);
+                String outV = ctx.nextTemp("ds_out");
+                ctx.emitLine(outT.cppName() + " " + outV + " = " + outT.defaultInitExpr() + ";");
+                ctx.emitLine("if (!" + rTmp + ".is_null()) {");
+                ctx.indent++;
+                CppVal fv =
+                        fe.exprs.coerce(
+                                ctx,
+                                new CppVal(rTmp + ".val." + sfi.cppName(), sfi.type()),
+                                outT,
+                                ds.meta().line());
+                ctx.emitLine(outV + " = " + fv.expr() + ";");
+                ctx.indent--;
+                ctx.emitLine("}");
+                return new CppVal(outV, outT);
+            }
+        }
         String anyExpr = fe.exprs.boxToAnyExpr(ctx, recv, ds.meta().line());
         String rTmp = ctx.nextTemp("ds_r");
         ctx.emitLine("babble::BabbleAny " + rTmp + " = " + anyExpr + ";");
@@ -625,7 +681,7 @@ final class CppMemberAndArrayEmitter {
             callArgs.add(bound.optMaskLiteral());
         }
         String rawCall = ctor.cppName() + "(" + String.join(", ", callArgs) + ")";
-        if (ci.isPodRecord) {
+        if (ci.isPodRecord && ci.hir.fastRecord()) {
             return new CppVal(rawCall, ctor.returnType());
         }
         return new CppVal(
@@ -737,14 +793,12 @@ final class CppMemberAndArrayEmitter {
                             + "u);");
             selfArg = "&" + rTmp + "->hdr";
         } else if (ci.isPodRecord) {
-            CppType podT =
-                    new CppType.PodRecord(
-                            ci.runtimeTypeId, ci.babbleTypeId, ci.podStructName, ci.structName);
+            CppType.PodRecord podT = ci.podType();
+            CppVal coerced = fe.exprs.coerce(ctx, recv, podT, mc.meta().line());
             selfArg =
-                    fe.exprs
-                            .materializeForSeq(
-                                    ctx, fe.exprs.coerce(ctx, recv, podT, mc.meta().line()))
-                            .expr();
+                    (podT.passByConstRef() && isDirectPodLvalue(ctx, mc.receiver(), coerced))
+                            ? coerced.expr()
+                            : fe.exprs.materializeForSeq(ctx, coerced).expr();
         } else {
             boolean mutRecv = target.hir().receiverCapability().isMut();
             selfArg = extractTypedStructPtr(ctx, recv, ci, mutRecv, site);
@@ -996,5 +1050,35 @@ final class CppMemberAndArrayEmitter {
 
     CppVal emitArrayOp(EmitCtx ctx, HirExpr.ArrayOp ao) {
         return arrays.emitArrayOp(ctx, ao);
+    }
+
+    private boolean isDirectPodLvalue(EmitCtx ctx, HirExpr recvExpr, CppVal coerced) {
+        if (fe.exprs.isPinnedArgExpr(coerced)) {
+            return true;
+        }
+        HirExpr cur = recvExpr;
+        while (cur instanceof HirExpr.Narrow n) cur = n.operand();
+        if (cur instanceof HirExpr.ThisFieldGet fg && ctx.function != null) {
+            ClassInfo oci =
+                    resolveClass(ctx, fg.classId(), null, fg.externalClassJvmName(), fg.receiver());
+            FieldInfo fi =
+                    oci != null
+                            ? (fg.memberIndex() >= 0
+                                    ? oci.fieldByMemberIdx.get(fg.memberIndex())
+                                    : oci.fieldByName.get(fg.memberName()))
+                            : null;
+            if (oci != null && fi != null && !fi.mutable()) {
+                HirExpr inner = fg.receiver();
+                while (inner instanceof HirExpr.Narrow n) inner = n.operand();
+                if (inner instanceof HirExpr.ThisRef) {
+                    return true;
+                }
+                if (inner instanceof HirExpr.VarRead vr && vr.var() != null) {
+                    var slot = ctx.locals.get(vr.var().id());
+                    return slot != null && slot.immutable();
+                }
+            }
+        }
+        return false;
     }
 }

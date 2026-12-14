@@ -516,6 +516,7 @@ final class CppExprTypeResolver {
         if (type == null) return CppTypes.ANY;
         return switch (type) {
             case CppType.OptScalar opt -> new CppType.Scalar(opt.kind());
+            case CppType.OptPod optP -> optP.pod();
             case CppType.Str ignored -> CppTypes.STR;
             case CppType.Exc ignored -> CppTypes.EXC;
             case CppType.HeapRef hr -> {

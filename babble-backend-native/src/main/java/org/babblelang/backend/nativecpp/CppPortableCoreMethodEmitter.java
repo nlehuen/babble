@@ -1044,7 +1044,7 @@ final class CppPortableCoreMethodEmitter {
                         ? msg.expr()
                         : (msg.type() instanceof CppType.UnitType
                                 ? "babble::RcStr()"
-                                : "babble::bb_to_str(" + msg.expr() + ")");
+                                : CppCallAndCoreEmitter.valueToStrExpr(msg));
         if (args.size() >= 2) {
             CppVal cause = fe.exprs.eval(ctx, args.get(1));
             String causeExpr =

@@ -156,10 +156,10 @@ struct Opt {
 
     constexpr Opt() noexcept = default;
     constexpr Opt(NullTag) noexcept : val{}, has(false) {}
-    constexpr Opt(T v) noexcept : val(v), has(true) {}
+    constexpr Opt(const T& v) noexcept : val(v), has(true) {}
 
     static constexpr Opt none() noexcept { return Opt(); }
-    static constexpr Opt some(T v) noexcept { return Opt(v); }
+    static constexpr Opt some(const T& v) noexcept { return Opt(v); }
 
     constexpr bool is_null() const noexcept { return !has; }
     constexpr bool operator==(NullTag) const noexcept { return !has; }
@@ -1548,6 +1548,26 @@ public:
     T& operator*() const noexcept { return *ptr_; }
     bool is_null() const noexcept { return ptr_ == nullptr; }
     bool is_owned() const noexcept { return owned_; }
+
+    shared_ptr<const MutableT> into_shared() && noexcept {
+        const MutableT* p = ptr_;
+        bool own = owned_;
+        ptr_ = nullptr;
+        owned_ = false;
+        return own
+            ? shared_ptr<const MutableT>::adopt(p)
+            : shared_ptr<const MutableT>::retain(p);
+    }
+
+    mut_shared_ptr<MutableT> into_mut_shared() && noexcept {
+        MutableT* p = const_cast<MutableT*>(ptr_);
+        bool own = owned_;
+        ptr_ = nullptr;
+        owned_ = false;
+        return own
+            ? mut_shared_ptr<MutableT>::adopt(p)
+            : mut_shared_ptr<MutableT>::retain(p);
+    }
 };
 
 // Uniform 8-byte polymorphic reference (`any` / `any?` / erased container element).

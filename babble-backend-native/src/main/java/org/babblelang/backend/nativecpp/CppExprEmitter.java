@@ -596,10 +596,11 @@ final class CppExprEmitter {
                 && ctx.thisExpr != null) {
             FieldInfo fi = ctx.ownerClass.fieldByMemberIdx.get(d.target().index());
             if (fi != null && d.value() != null) {
+                String sep = ctx.thisType instanceof CppType.PodRecord ? "." : "->";
                 CppVal v = evalCoerced(ctx, d.value(), fi.type());
-                ctx.emitLine(ctx.thisExpr + "->" + fi.cppName() + " = " + v.expr() + ";");
+                ctx.emitLine(ctx.thisExpr + sep + fi.cppName() + " = " + v.expr() + ";");
                 if (fi.needsDefFlag()) {
-                    ctx.emitLine(ctx.thisExpr + "->" + fi.cppName() + "_def = true;");
+                    ctx.emitLine(ctx.thisExpr + sep + fi.cppName() + "_def = true;");
                 }
                 if (d.var() != null) {
                     CaptureFieldInfo hcap = ctx.ownerClass.captureByVarId.get(d.var().id());
@@ -1158,6 +1159,17 @@ final class CppExprEmitter {
                             + site
                             + "u)",
                     new CppType.Scalar(opt.kind()));
+        }
+        if (op.type() instanceof CppType.OptPod optP) {
+            return new CppVal(
+                    "babble::bb_non_null("
+                            + op.expr()
+                            + ", "
+                            + CppNameMangler.formatCStringLiteral(expected)
+                            + ", "
+                            + site
+                            + "u)",
+                    optP.pod());
         }
         if (op.type() instanceof CppType.Str) {
             return new CppVal(

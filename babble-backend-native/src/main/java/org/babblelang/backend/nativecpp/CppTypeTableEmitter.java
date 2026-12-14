@@ -356,11 +356,17 @@ final class CppTypeTableEmitter {
                         .append(fe.linker.internStringExpr(prefix))
                         .append(");\n");
                 if (fi.type() instanceof CppType.PodRecord pod) {
-                    defSb.append("    acc = babble::bb_concat(acc, babble::bb_to_str(")
+                    defSb.append("    acc = babble::bb_concat(acc, ")
                             .append(pod.boxStructName())
-                            .append("::box(o->")
+                            .append("::pod_to_str(o->")
                             .append(fi.cppName())
-                            .append(")));\n");
+                            .append("));\n");
+                } else if (fi.type() instanceof CppType.OptPod op) {
+                    defSb.append("    acc = babble::bb_concat(acc, ")
+                            .append(op.pod().boxStructName())
+                            .append("::opt_to_str(o->")
+                            .append(fi.cppName())
+                            .append("));\n");
                 } else {
                     defSb.append("    acc = babble::bb_concat(acc, babble::bb_to_str(o->")
                             .append(fi.cppName())

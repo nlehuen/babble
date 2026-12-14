@@ -34,7 +34,16 @@ final class CppDescriptorCheckEmitter {
 
     String tryEmitSingleIsTargetTestExpr(CppVal val, LoweringTargets.IsTarget target) {
         if (target == null) return null;
-        if (val.type() instanceof CppType.PodRecord pod && target.arrayDims() == 0) {
+        if ((val.type() instanceof CppType.PodRecord || val.type() instanceof CppType.OptPod)
+                && target.arrayDims() == 0) {
+            CppType.PodRecord pod =
+                    val.type() instanceof CppType.PodRecord p
+                            ? p
+                            : ((CppType.OptPod) val.type()).pod();
+            String nonNullTrue =
+                    val.type() instanceof CppType.OptPod
+                            ? "(!(" + val.expr() + ").is_null())"
+                            : "true";
             ClassInfo ci = fe.linker.objects.classByTypeId(pod.babbleTypeId());
             if (target.kind() == ClassShape.Kind.INTERFACE) {
                 IfaceInfo ii = fe.linker.objects.ifaceByTypeId(target.typeId());
@@ -42,11 +51,13 @@ final class CppDescriptorCheckEmitter {
                     ii = fe.linker.objects.ifaceByJvmName(target.jvmInternalName());
                 }
                 if (ii != null) {
-                    return (ci != null && ci.implementedIfaces.contains(ii)) ? "true" : "false";
+                    return (ci != null && ci.implementedIfaces.contains(ii))
+                            ? nonNullTrue
+                            : "false";
                 }
                 return null;
             }
-            return pod.babbleTypeId().equals(target.typeId()) ? "true" : "false";
+            return pod.babbleTypeId().equals(target.typeId()) ? nonNullTrue : "false";
         }
         String anyExpr = CppExprEmitter.inlineBoxExpr(val);
         if (target.arrayDims() > 0) {
