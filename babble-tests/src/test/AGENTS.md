@@ -106,6 +106,7 @@ mvn -B package -PO2
 # Record one engine's outcomes and judge them against the specs' skip declarations (BIP067); add
 # -Dbatest.updateSkips=true to the gate to bless the declarations from the records, then review the diff
 mvn -q -pl babble-tests surefire:test@compiled-tests -Dtest=WasmBatestTestCase -Dbatest.record=/tmp/outcomes -Dbatest.filter=<pat>
+mvn -q -pl babble-tests surefire:test@compiled-tests -Dtest=NativeBatestTestCase -Dsurefire.jvmArgs="-Dbabble.native.cxx=g++" -Dbatest.record=/tmp/outcomes -Dbatest.filter=<pat>
 mvn -q -Pbatest -pl babble-tests exec:java@batest-engine-gate -Dbatest.engines=compiler-wasm-o1 -Dbatest.outcomes=/tmp/outcomes -Dbatest.filter=<pat>
 
 # Full 4-JVM 7-scope JaCoCo aggregate coverage gate (>= 80% line & branch per scope from .batest.md alone,
