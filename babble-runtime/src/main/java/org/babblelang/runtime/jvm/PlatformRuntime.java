@@ -4,9 +4,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.ServiceLoader;
 import java.util.concurrent.Callable;
-import java.util.concurrent.CancellationException;
 import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ForkJoinPool;
 import java.util.concurrent.ForkJoinTask;
 import java.util.concurrent.Future;
@@ -196,7 +194,7 @@ public interface PlatformRuntime {
                     handles.add(handle);
                 }
                 runBranch(branches[0], 0, results, cancelled, firstError, extraErrors);
-                awaitTasks(handles, cancelled, firstError, extraErrors);
+                awaitTasks(handles, cancelled, true);
             } else {
                 ForkJoinPool pool = ForkJoinPool.commonPool();
                 List<TaskHandle> handles = new ArrayList<>(n - 1);
@@ -219,7 +217,7 @@ public interface PlatformRuntime {
                     handles.add(handle);
                 }
                 runBranch(branches[0], 0, results, cancelled, firstError, extraErrors);
-                awaitTasks(handles, cancelled, firstError, extraErrors);
+                awaitTasks(handles, cancelled, false);
             }
 
             Throwable err = firstError.get();
@@ -284,7 +282,7 @@ public interface PlatformRuntime {
             if (threads > 0) {
                 // Dedicated bounded pool when caller explicitly requests `threads: N`.
                 try (BabblePool pool = new BabblePool(workers)) {
-                    submitWorkers(pool, workers, workerLoop, cancelled, firstError, extraErrors);
+                    submitWorkers(pool, workers, workerLoop, cancelled);
                 }
             } else if (inManagedPool()) {
                 List<TaskHandle> handles = new ArrayList<>(workers - 1);
@@ -295,15 +293,9 @@ public interface PlatformRuntime {
                     handles.add(handle);
                 }
                 workerLoop.run();
-                awaitTasks(handles, cancelled, firstError, extraErrors);
+                awaitTasks(handles, cancelled, true);
             } else {
-                submitWorkers(
-                        ForkJoinPool.commonPool(),
-                        workers,
-                        workerLoop,
-                        cancelled,
-                        firstError,
-                        extraErrors);
+                submitWorkers(ForkJoinPool.commonPool(), workers, workerLoop, cancelled);
             }
 
             Throwable err = firstError.get();
@@ -314,12 +306,7 @@ public interface PlatformRuntime {
         }
 
         private static void submitWorkers(
-                ForkJoinPool pool,
-                int workers,
-                Runnable workerLoop,
-                AtomicBoolean cancelled,
-                AtomicReference<Throwable> firstError,
-                List<Throwable> extraErrors) {
+                ForkJoinPool pool, int workers, Runnable workerLoop, AtomicBoolean cancelled) {
             List<TaskHandle> handles = new ArrayList<>(workers - 1);
             for (int w = 1; w < workers; w++) {
                 TaskHandle handle = new TaskHandle();
@@ -327,7 +314,7 @@ public interface PlatformRuntime {
                 handles.add(handle);
             }
             workerLoop.run();
-            awaitTasks(handles, cancelled, firstError, extraErrors);
+            awaitTasks(handles, cancelled, false);
         }
 
         private static Runnable wrapTracked(
@@ -369,29 +356,19 @@ public interface PlatformRuntime {
         }
 
         private static void awaitTasks(
-                List<TaskHandle> handles,
-                AtomicBoolean cancelled,
-                AtomicReference<Throwable> firstError,
-                List<Throwable> extraErrors) {
+                List<TaskHandle> handles, AtomicBoolean cancelled, boolean samePool) {
             boolean interrupted = Thread.interrupted();
             if (interrupted) {
                 cancelAll(handles, cancelled);
             }
             for (int i = handles.size() - 1; i >= 0; i--) {
                 TaskHandle h = handles.get(i);
-                while (true) {
-                    try {
-                        h.future.get();
-                        break;
-                    } catch (InterruptedException ie) {
-                        interrupted = true;
-                        cancelAll(handles, cancelled);
-                    } catch (CancellationException ce) {
-                        break;
-                    } catch (ExecutionException ee) {
-                        recordError(ee.getCause(), cancelled, firstError, extraErrors);
-                        break;
-                    }
+                if (samePool) {
+                    // Only invoke ForkJoinTask work-stealing join when `h.future` was forked onto
+                    // the current ForkJoinWorkerThread's own pool; cross-pool ForkJoinTask.get()
+                    // causes OpenJDK's awaitDone to steal unrelated tasks from a foreign caller
+                    // ForkJoinPool (such as JUnit Jupiter's test executor pool).
+                    ((ForkJoinTask<?>) h.future).quietlyJoin();
                 }
                 while (true) {
                     try {

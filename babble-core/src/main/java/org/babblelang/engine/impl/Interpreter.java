@@ -536,6 +536,8 @@ public class Interpreter extends BabbleBaseVisitor<Object> {
                         Namespace prevNs = st.namespace;
                         ParserRuleContext prevLast = st.last;
                         st.namespace = branchNs;
+                        InterpreterFrames prevFrames =
+                                onWorker ? InterpreterFrames.enterIsolated() : null;
                         InterpreterFrames.push(this, "<parallel>");
                         boolean failed = false;
                         try {
@@ -549,6 +551,9 @@ public class Interpreter extends BabbleBaseVisitor<Object> {
                             throw t;
                         } finally {
                             InterpreterFrames.pop();
+                            if (onWorker) {
+                                InterpreterFrames.restoreIsolated(prevFrames);
+                            }
                             st.namespace = prevNs;
                             if (!failed) {
                                 st.last = prevLast;

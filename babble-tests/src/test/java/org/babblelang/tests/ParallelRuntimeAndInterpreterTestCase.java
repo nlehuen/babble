@@ -1,5 +1,6 @@
 package org.babblelang.tests;
 
+import java.util.List;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -742,5 +743,131 @@ public class ParallelRuntimeAndInterpreterTestCase {
         Assertions.assertTrue(
                 pureRes.effects().isThreadsafe(),
                 "Pure arithmetic method should be inferred THREADSAFE");
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    public void foreignForkJoinPoolDoesNotStealCallerTasksAndIsolatesInterpreterFrames()
+            throws Exception {
+        // 1. A foreign 1-thread ForkJoinPool (such as JUnit Jupiter's test executor pool) invoking
+        //    PlatformRuntime.forkJoin must NOT steal queued sibling tasks re-entrantly on the same
+        //    foreign ForkJoinWorkerThread while blocked waiting for commonPool branches.
+        try (java.util.concurrent.ForkJoinPool foreignPool =
+                new java.util.concurrent.ForkJoinPool(1)) {
+            AtomicBoolean task1InFlight = new AtomicBoolean(false);
+            AtomicBoolean stolenReentrantly = new AtomicBoolean(false);
+            CountDownLatch branchEntered = new CountDownLatch(1);
+            CountDownLatch allowBranchFinish = new CountDownLatch(1);
+
+            java.util.concurrent.Future<Integer> f1 =
+                    foreignPool.submit(() -> {
+                        task1InFlight.set(true);
+                        try {
+                            Object[] res =
+                                    PlatformRuntime.current()
+                                            .forkJoin(
+                                                    new Callable[] {
+                                                        () -> 20,
+                                                        () -> {
+                                                            branchEntered.countDown();
+                                                            allowBranchFinish.await();
+                                                            return 22;
+                                                        }
+                                                    });
+                            return (int) res[0] + (int) res[1];
+                        } finally {
+                            task1InFlight.set(false);
+                        }
+                    });
+            Assertions.assertTrue(
+                    branchEntered.await(5, java.util.concurrent.TimeUnit.SECONDS),
+                    "commonPool branch did not start");
+            java.util.concurrent.Future<List<String>> f2 =
+                    foreignPool.submit(() -> {
+                        if (task1InFlight.get()) {
+                            stolenReentrantly.set(true);
+                        }
+                        BabbleScriptEngine inner =
+                                (BabbleScriptEngine)
+                                        new org.babblelang.engine.BabbleScriptEngineFactory()
+                                                .getScriptEngine();
+                        inner.put(BabbleScriptEngine.MODE, BabbleScriptEngine.Mode.INTERPRET);
+                        org.babblelang.engine.DiagnosticScriptException ex =
+                                Assertions.assertThrows(
+                                        org.babblelang.engine.DiagnosticScriptException.class,
+                                        () ->
+                                                inner.eval(
+                                                        """
+                                                        def Box = class (def v: int) (
+                                                            def run = fn (): int -> (
+                                                                (fn (): int -> ( 10 // this.v ))()
+                                                            )
+                                                        )
+                                                        Box(0).run()
+                                                        """));
+                        return ex.frames().stream()
+                                .map(org.babblelang.common.BabbleFrame::format)
+                                .toList();
+                    });
+            Thread.sleep(30);
+            allowBranchFinish.countDown();
+            Assertions.assertEquals(42, f1.get());
+            Assertions.assertFalse(
+                    stolenReentrantly.get(),
+                    "Foreign ForkJoinPool worker must not steal sibling tasks during forkJoin");
+            Assertions.assertEquals(
+                    List.of(
+                            "at run.<fn> (<input>:3)",
+                            "at Box.run (<input>:3)",
+                            "at <module> (<input>:6)"),
+                    f2.get());
+        }
+
+        // 2. Re-entrant independent BabbleScriptEngine.eval on the same thread (e.g. via a Java
+        //    host callback) and nested interpreted parallel (...) work-stealing in commonPool must
+        //    isolate InterpreterFrames across roots without leaking outer <module> frames.
+        Runnable nestedCallback =
+                () -> {
+                    BabbleScriptEngine inner =
+                            (BabbleScriptEngine)
+                                    new org.babblelang.engine.BabbleScriptEngineFactory()
+                                            .getScriptEngine();
+                    inner.put(BabbleScriptEngine.MODE, BabbleScriptEngine.Mode.INTERPRET);
+                    org.babblelang.engine.DiagnosticScriptException ex =
+                            Assertions.assertThrows(
+                                    org.babblelang.engine.DiagnosticScriptException.class,
+                                    () ->
+                                            inner.eval(
+                                                    """
+                                                    def Box = class (def v: int) (
+                                                        def run = fn (): int -> (
+                                                            (fn (): int -> ( 10 // this.v ))()
+                                                        )
+                                                    )
+                                                    Box(0).run()
+                                                    """));
+                    Assertions.assertEquals(
+                            List.of(
+                                    "at run.<fn> (<input>:3)",
+                                    "at Box.run (<input>:3)",
+                                    "at <module> (<input>:6)"),
+                            ex.frames().stream()
+                                    .map(org.babblelang.common.BabbleFrame::format)
+                                    .toList());
+                };
+        BabbleScriptEngine outer =
+                (BabbleScriptEngine)
+                        new org.babblelang.engine.BabbleScriptEngineFactory().getScriptEngine();
+        outer.put(BabbleScriptEngine.MODE, BabbleScriptEngine.Mode.INTERPRET);
+        outer.put("cb", nestedCallback);
+        outer.eval(
+                """
+                def r = cb as java.lang.Runnable
+                def res = parallel (
+                    def a = parallel (def p = 3; def q = 4) then (p + q)
+                    def b = parallel (def u = 5; def v = 6) then (u + v)
+                ) then (a + b)
+                r.run()
+                """);
     }
 }
