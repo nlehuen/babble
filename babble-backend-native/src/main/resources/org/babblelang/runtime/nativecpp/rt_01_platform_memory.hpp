@@ -918,6 +918,21 @@ BABBLE_NOINLINE inline void drain_drop_queue(BabbleHeader* first) noexcept {
     if (BABBLE_UNLIKELY(g_process_exiting || tls_destroyed_flag())) {
         return;
     }
+    uint16_t fflags = first->flags;
+    if (BABBLE_LIKELY(!(fflags & (kFlagInCycleRing | kFlagCyclicAlloc)))) {
+        uint16_t tid = first->type_id;
+        if (tid >= TypeIds::kFirstUser) {
+            const BabbleTypeDesc* d = user_desc(tid);
+            if (d != nullptr && d->destroy_fn == nullptr) {
+                bb_slab_free(first, fflags);
+                return;
+            }
+        } else if ((tid >= TypeIds::kBoxByte && tid <= TypeIds::kArrChar)
+                || tid == TypeIds::kArrPod) {
+            bb_slab_free(first, fflags);
+            return;
+        }
+    }
     ThreadGcState& st = tls_gc();
     st.drop_stack.push_back(first);
     if (st.draining_drops) {
@@ -946,6 +961,17 @@ BABBLE_NOINLINE inline void drain_drop_queue(BabbleHeader* first) noexcept {
 
 #endif // !BABBLE_NO_GC
 
+BABBLE_NOINLINE inline void bb_inc_ref_mt(BabbleHeader* mh) noexcept {
+    __atomic_add_fetch(&mh->rc, 1u, __ATOMIC_RELAXED);
+}
+
+BABBLE_NOINLINE inline void bb_dec_ref_mt(BabbleHeader* mh) noexcept {
+    if (BABBLE_UNLIKELY(g_process_exiting)) return;
+    if (__atomic_sub_fetch(&mh->rc, 1u, __ATOMIC_ACQ_REL) == 0u) {
+        drain_drop_queue(mh);
+    }
+}
+
 } // namespace detail
 
 inline void bb_register_type_descs(const BabbleTypeDesc* descs, uint32_t count) noexcept {
@@ -953,31 +979,32 @@ inline void bb_register_type_descs(const BabbleTypeDesc* descs, uint32_t count) 
     detail::g_user_type_desc_count = count;
 }
 
-inline void bb_inc_ref(const BabbleHeader* h) noexcept {
+BABBLE_ALWAYS_INLINE inline void bb_inc_ref(const BabbleHeader* h) noexcept {
     if (!h) return;
     uint32_t cur = __atomic_load_n(&h->rc, __ATOMIC_RELAXED);
     if (cur & kImmortalRc) return;
     auto* mh = const_cast<BabbleHeader*>(h);
     if (BABBLE_LIKELY(__atomic_load_n(&detail::g_active_threads, __ATOMIC_RELAXED) == 1u)) {
-        ++mh->rc;
+        mh->rc = cur + 1u;
     } else {
-        __atomic_add_fetch(&mh->rc, 1u, __ATOMIC_RELAXED);
+        detail::bb_inc_ref_mt(mh);
     }
 }
 
-inline void bb_dec_ref(const BabbleHeader* h) noexcept {
-    if (!h || BABBLE_UNLIKELY(detail::g_process_exiting)) return;
+BABBLE_ALWAYS_INLINE inline void bb_dec_ref(const BabbleHeader* h) noexcept {
+    if (!h) return;
     uint32_t cur = __atomic_load_n(&h->rc, __ATOMIC_RELAXED);
     if (cur & kImmortalRc) return;
     auto* mh = const_cast<BabbleHeader*>(h);
-    bool zero = false;
     if (BABBLE_LIKELY(__atomic_load_n(&detail::g_active_threads, __ATOMIC_RELAXED) == 1u)) {
-        zero = (--mh->rc == 0u);
+        if (BABBLE_UNLIKELY(detail::g_process_exiting)) return;
+        uint32_t next = cur - 1u;
+        mh->rc = next;
+        if (next == 0u) {
+            detail::drain_drop_queue(mh);
+        }
     } else {
-        zero = (__atomic_sub_fetch(&mh->rc, 1u, __ATOMIC_ACQ_REL) == 0u);
-    }
-    if (zero) {
-        detail::drain_drop_queue(mh);
+        detail::bb_dec_ref_mt(mh);
     }
 }
 
@@ -1542,6 +1569,12 @@ inline bool bb_implements_iface(uint16_t type_id, uint16_t iface_id) noexcept {
 
 inline bool bb_implements_iface(const BabbleHeader* h, uint16_t iface_id) noexcept {
     return h != nullptr && bb_implements_iface(h->type_id, iface_id);
+}
+
+template <typename ITableT>
+BABBLE_ALWAYS_INLINE inline const ITableT* bb_itable_direct(
+        const ITableT* const* table, const BabbleHeader* h) noexcept {
+    return table[h->type_id - TypeIds::kFirstUser];
 }
 
 template <typename ITableT>

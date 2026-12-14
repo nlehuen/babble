@@ -2,7 +2,6 @@ package org.babblelang.backend.nativecpp;
 
 import java.util.ArrayList;
 import java.util.List;
-import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.backend.nativecpp.CppFunctionEmitter.CppVal;
 import org.babblelang.backend.nativecpp.CppFunctionEmitter.EmitCtx;
@@ -10,7 +9,6 @@ import org.babblelang.backend.nativecpp.CppObjectModel.CaptureFieldInfo;
 import org.babblelang.backend.nativecpp.CppObjectModel.ClassInfo;
 import org.babblelang.backend.nativecpp.CppObjectModel.CtorInfo;
 import org.babblelang.backend.nativecpp.CppObjectModel.FieldInfo;
-import org.babblelang.backend.nativecpp.CppObjectModel.ITableSlot;
 import org.babblelang.backend.nativecpp.CppObjectModel.IfaceInfo;
 import org.babblelang.backend.nativecpp.CppProgramLinker.FunctionEntry;
 import org.babblelang.backend.nativecpp.CppTypes.CppType;
@@ -37,8 +35,7 @@ final class CppMemberAndArrayEmitter {
         this.superCalls = new CppSuperCallEmitter(fe, objects, this);
     }
 
-    private ClassInfo resolveClass(
-            EmitCtx ctx, int classId, String typeId, String jvmName, HirExpr recv) {
+    ClassInfo resolveClass(EmitCtx ctx, int classId, String typeId, String jvmName, HirExpr recv) {
         ClassInfo ci = objects.classByTypeId(typeId);
         if (ci == null && classId >= 0) {
             ci = objects.classInModule(ctx.module.index, classId);
@@ -851,144 +848,7 @@ final class CppMemberAndArrayEmitter {
     }
 
     CppVal emitInterfaceCall(EmitCtx ctx, HirExpr.InterfaceCall ic) {
-        IfaceInfo ii = objects.ifaceByTypeId(ic.interfaceTypeId());
-        ITableSlot slot = ii != null ? CppObjectModel.resolveInterfaceSlot(ii, ic) : null;
-        if (ii != null && slot == null) {
-            for (String supId : ii.allSuperIfaceIds) {
-                IfaceInfo sup = objects.ifaceByTypeId(supId);
-                if (sup != null) {
-                    ITableSlot s = CppObjectModel.resolveInterfaceSlot(sup, ic);
-                    if (s != null) {
-                        ii = sup;
-                        slot = s;
-                        break;
-                    }
-                }
-            }
-        }
-        if (ii == null || slot == null) {
-            CppVal sel =
-                    emitDynamicSelect(
-                            ctx,
-                            new HirExpr.DynamicSelect(
-                                    ic.receiver(),
-                                    ic.receiverText(),
-                                    ic.memberName(),
-                                    false,
-                                    ExprMeta.of(
-                                            ic.meta().line(),
-                                            org.babblelang.analysis.model.PrimitiveKind.NONE)));
-            List<CppVal> aVals =
-                    ic.args().stream()
-                            .map(a -> fe.exprs.materializeForSeq(ctx, fe.exprs.eval(ctx, a)))
-                            .toList();
-            String selAny = fe.exprs.boxToAnyExpr(ctx, sel, ic.meta().line());
-            return fe.calls.emitInvokeAnyValues(ctx, selAny, aVals, ic.binding(), ic.meta());
-        }
-
-        CppVal recv = fe.exprs.eval(ctx, ic.receiver());
-        int site = fe.recordSite(ctx, ic.meta());
-        String rTmp = ctx.nextTemp("if_r");
-        ctx.emitLine(
-                "babble::BabbleAny "
-                        + rTmp
-                        + " = "
-                        + fe.exprs.boxToAnyExpr(ctx, recv, ic.meta().line())
-                        + ";");
-        ctx.emitLine(
-                "if ("
-                        + rTmp
-                        + ".is_null()) babble::bb_throw_msg(\"java.lang.NullPointerException\", "
-                        + site
-                        + "u);");
-
-        List<CppVal> evalArgs = new ArrayList<>(ic.args().size());
-        for (HirExpr a : ic.args()) {
-            evalArgs.add(fe.exprs.materializeForSeq(ctx, fe.exprs.eval(ctx, a)));
-        }
-
-        LoweringTargets.ArgumentBinding binding = ic.binding();
-        int slotRest = slot.sig() != null ? slot.sig().restIndex() : -1;
-        List<String> callArgs = new ArrayList<>(slot.paramTypes().size() + 2);
-        callArgs.add("&" + rTmp + "->hdr");
-        long missingMask = 0L;
-        for (int p = 0; p < slot.paramTypes().size(); p++) {
-            CppType pt = slot.paramTypes().get(p);
-            String staged = ctx.nextTemp("if_a");
-            if (p == slotRest) {
-                int[] restArgIndices =
-                        (binding != null && binding.restParam() == p) ? binding.restArgs() : null;
-                boolean[] restSpreads =
-                        (binding != null && binding.restParam() == p)
-                                ? binding.restArgIsSpread()
-                                : null;
-                String vecVar = ctx.nextTemp("if_rv");
-                ctx.emitLine("std::vector<babble::BabbleAny> " + vecVar + ";");
-                if (restArgIndices != null) {
-                    for (int k = 0; k < restArgIndices.length; k++) {
-                        int ai = restArgIndices[k];
-                        if (ai < 0 || ai >= evalArgs.size()) continue;
-                        String boxed =
-                                fe.exprs.boxToAnyExpr(ctx, evalArgs.get(ai), ic.meta().line());
-                        boolean isSp =
-                                restSpreads != null && k < restSpreads.length && restSpreads[k];
-                        if (isSp) {
-                            ctx.emitLine(
-                                    "for (auto& _e : babble::bb_to_any_vec("
-                                            + boxed
-                                            + ", "
-                                            + site
-                                            + "u)) "
-                                            + vecVar
-                                            + ".push_back(std::move(_e));");
-                        } else {
-                            ctx.emitLine(vecVar + ".push_back(" + boxed + ");");
-                        }
-                    }
-                } else {
-                    for (int ai = p; ai < evalArgs.size(); ai++) {
-                        String boxed =
-                                fe.exprs.boxToAnyExpr(ctx, evalArgs.get(ai), ic.meta().line());
-                        ctx.emitLine(vecVar + ".push_back(" + boxed + ");");
-                    }
-                }
-                String built =
-                        fe.calls.buildRestContainerFromVectorExpr(
-                                ctx, vecVar, pt, false, ic.meta().line());
-                ctx.emitLine(pt.cppName() + " " + staged + " = " + built + ";");
-                callArgs.add(pt.isTriviallyDestructible() ? staged : "std::move(" + staged + ")");
-                continue;
-            }
-            int argIdx =
-                    binding != null && p < binding.paramToArg().length
-                            ? binding.paramToArg()[p]
-                            : (p < evalArgs.size() ? p : -1);
-            if (argIdx >= 0 && argIdx < evalArgs.size()) {
-                CppVal cv = fe.exprs.coerce(ctx, evalArgs.get(argIdx), pt, ic.meta().line());
-                ctx.emitLine(pt.cppName() + " " + staged + " = " + cv.expr() + ";");
-            } else {
-                missingMask |= (1L << p);
-                ctx.emitLine(pt.cppName() + " " + staged + " = " + pt.defaultInitExpr() + ";");
-            }
-            callArgs.add(pt.isTriviallyDestructible() ? staged : "std::move(" + staged + ")");
-        }
-        if (slot.hasOptMask()) {
-            callArgs.add("0x" + Long.toUnsignedString(missingMask, 16) + "ULL");
-        }
-        String rawCall =
-                "babble::bb_lookup_itable<"
-                        + ii.itableStructName
-                        + ">(&"
-                        + rTmp
-                        + "->hdr, "
-                        + ii.ifaceId
-                        + "u)->"
-                        + slot.cppFieldName()
-                        + "("
-                        + String.join(", ", callArgs)
-                        + ")";
-        String wrapped = "babble::bcall<" + site + "u>([&]() { return " + rawCall + "; })";
-        return new CppVal(wrapped, slot.returnType());
+        return superCalls.emitInterfaceCall(ctx, ic);
     }
 
     CppVal emitSuperCall(EmitCtx ctx, HirExpr.SuperCall sc) {

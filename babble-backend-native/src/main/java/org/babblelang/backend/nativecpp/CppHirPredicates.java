@@ -963,4 +963,101 @@ final class CppHirPredicates {
         var local = ctx.locals.get(cv.id());
         return local != null && !local.needsDefFlag();
     }
+
+    static boolean isConstRefParamEligible(CppType pt) {
+        if (pt instanceof CppType.AnyRef
+                || pt instanceof CppType.Str
+                || pt instanceof CppType.Exc) {
+            return true;
+        }
+        return pt instanceof CppType.HeapRef hr && (hr.isConstSharedPtr() || hr.isMutSharedPtr());
+    }
+
+    static void collectVarWriteCountsAndMoves(
+            List<HirExpr> body, Map<Integer, Integer> writeCounts, Set<Integer> movedVars) {
+        if (body == null) return;
+        for (HirExpr e : body) {
+            scanVarWritesAndMoves(e, writeCounts, movedVars);
+        }
+    }
+
+    private static void scanVarWritesAndMoves(
+            HirExpr expr, Map<Integer, Integer> writeCounts, Set<Integer> movedVars) {
+        if (expr == null) return;
+        switch (expr) {
+            case HirExpr.Def d -> {
+                if (d.var() != null) {
+                    writeCounts.merge(d.var().id(), 1, Integer::sum);
+                }
+            }
+            case HirExpr.VarAssign va -> {
+                if (va.var() != null) {
+                    writeCounts.merge(va.var().id(), 2, Integer::sum);
+                }
+            }
+            case HirExpr.For f -> {
+                if (f.loopVar() != null) {
+                    writeCounts.merge(f.loopVar().id(), 1, Integer::sum);
+                }
+            }
+            case HirExpr.Parallel p -> {
+                for (HirExpr.ParallelBranch br : p.branches()) {
+                    if (br.target() != null) {
+                        writeCounts.merge(br.target().id(), 1, Integer::sum);
+                    }
+                }
+            }
+            case HirExpr.Try t -> {
+                for (HirExpr.HirCatch hc : t.catches()) {
+                    if (hc.var() != null) {
+                        writeCounts.merge(hc.var().id(), 1, Integer::sum);
+                    }
+                }
+            }
+            case HirExpr.Match m -> {
+                for (HirExpr.MatchArm arm : m.arms()) {
+                    scanPatternVarWrites(arm.pattern(), writeCounts);
+                }
+            }
+            case HirExpr.Move mv -> markMovedOperandVar(mv.operand(), movedVars);
+            case HirExpr.Freeze fr -> markMovedOperandVar(fr.operand(), movedVars);
+            default -> {}
+        }
+        HirRewriter.rewriteChildren(
+                expr,
+                child -> {
+                    scanVarWritesAndMoves(child, writeCounts, movedVars);
+                    return child;
+                });
+    }
+
+    private static void markMovedOperandVar(HirExpr op, Set<Integer> movedVars) {
+        HirExpr cur = op;
+        while (cur instanceof HirExpr.Narrow n) cur = n.operand();
+        if (cur instanceof HirExpr.VarRead vr && vr.var() != null) {
+            movedVars.add(vr.var().id());
+        }
+    }
+
+    private static void scanPatternVarWrites(
+            org.babblelang.ir.hir.HirPattern pat, Map<Integer, Integer> writeCounts) {
+        if (pat == null) return;
+        switch (pat) {
+            case org.babblelang.ir.hir.HirPattern.Or o -> {
+                for (var alt : o.alternatives()) scanPatternVarWrites(alt, writeCounts);
+            }
+            case org.babblelang.ir.hir.HirPattern.Bind b -> {
+                if (b.var() != null) writeCounts.merge(b.var().id(), 1, Integer::sum);
+                scanPatternVarWrites(b.inner(), writeCounts);
+            }
+            case org.babblelang.ir.hir.HirPattern.SequenceDestructure sd -> {
+                if (sd.restVar() != null) writeCounts.merge(sd.restVar().id(), 1, Integer::sum);
+                for (var el : sd.elemPatterns()) scanPatternVarWrites(el, writeCounts);
+            }
+            case org.babblelang.ir.hir.HirPattern.RecordDestructure rd -> {
+                for (var fp : rd.fieldPatterns()) scanPatternVarWrites(fp, writeCounts);
+            }
+            default -> {}
+        }
+    }
 }

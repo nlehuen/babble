@@ -39,6 +39,22 @@ final class CppITableAndTypeTableEmitter {
         this.typeTables = new CppTypeTableEmitter(fe, objects);
     }
 
+    static boolean isConstRefSlotParam(CppType pt) {
+        return pt instanceof CppType.AnyRef
+                || pt instanceof CppType.Str
+                || pt instanceof CppType.Exc;
+    }
+
+    static String slotParamCppSig(CppType pt) {
+        return isConstRefSlotParam(pt) ? "const " + pt.cppName() + "&" : pt.cppName();
+    }
+
+    private static CppVal thunkSlotArg(int idx, CppType spt) {
+        return (spt.isTriviallyDestructible() || isConstRefSlotParam(spt))
+                ? new CppVal("a" + idx, spt)
+                : new CppVal("std::move(a" + idx + ")", spt, true);
+    }
+
     static void emitStructsAndGlobals(CppObjectModel objects, StringBuilder sb) {
         if (objects.allClasses.isEmpty() && objects.allIfaces.isEmpty()) return;
         for (ClassInfo ci : objects.allClasses) {
@@ -202,7 +218,7 @@ final class CppITableAndTypeTableEmitter {
                         .append(" (*")
                         .append(slot.cppFieldName())
                         .append(")(const babble::BabbleHeader*");
-                for (CppType pt : slot.paramTypes()) sb.append(", ").append(pt.cppName());
+                for (CppType pt : slot.paramTypes()) sb.append(", ").append(slotParamCppSig(pt));
                 if (slot.hasOptMask()) sb.append(", uint64_t");
                 sb.append(");\n");
             }
@@ -646,7 +662,10 @@ final class CppITableAndTypeTableEmitter {
                 .append(thunkName)
                 .append("(const babble::BabbleHeader* _self");
         for (int i = 0; i < slot.paramTypes().size(); i++) {
-            sig.append(", ").append(slot.paramTypes().get(i).cppName()).append(" a").append(i);
+            sig.append(", ")
+                    .append(slotParamCppSig(slot.paramTypes().get(i)))
+                    .append(" a")
+                    .append(i);
         }
         if (slot.hasOptMask()) {
             sig.append(", uint64_t _opt_mask");
@@ -788,11 +807,7 @@ final class CppITableAndTypeTableEmitter {
                 for (int i = 0; i < layouts.length; i++) {
                     LoweringTargets.UnboxParamLayout up = layouts[i];
                     if (up == null) {
-                        CppType spt = slot.paramTypes().get(flatIdx);
-                        CppVal srcArg =
-                                spt.isTriviallyDestructible()
-                                        ? new CppVal("a" + flatIdx, spt)
-                                        : new CppVal("std::move(a" + flatIdx + ")", spt, true);
+                        CppVal srcArg = thunkSlotArg(flatIdx, slot.paramTypes().get(flatIdx));
                         tctx.emitLine(
                                 "_iargs["
                                         + i
@@ -837,11 +852,7 @@ final class CppITableAndTypeTableEmitter {
             tctx.emitLine("babble::BabbleAny _iargs[" + Math.max(1, nParams) + "];");
             tctx.emitLine("int32_t _inargs = 0;");
             for (int i = 0; i < nParams; i++) {
-                CppType spt = slot.paramTypes().get(i);
-                CppVal srcArg =
-                        spt.isTriviallyDestructible()
-                                ? new CppVal("a" + i, spt)
-                                : new CppVal("std::move(a" + i + ")", spt, true);
+                CppVal srcArg = thunkSlotArg(i, slot.paramTypes().get(i));
                 if (slot.hasOptMask()) {
                     tctx.emitLine("if ((_opt_mask & (1ULL << " + i + ")) == 0ULL) {");
                     tctx.indent++;
@@ -878,11 +889,7 @@ final class CppITableAndTypeTableEmitter {
                 String vec = tctx.nextTemp("ith_v");
                 tctx.emitLine("std::vector<babble::BabbleAny> " + vec + ";");
                 for (int k = i; k < slot.paramTypes().size(); k++) {
-                    CppType spt = slot.paramTypes().get(k);
-                    CppVal sa =
-                            spt.isTriviallyDestructible()
-                                    ? new CppVal("a" + k, spt)
-                                    : new CppVal("std::move(a" + k + ")", spt, true);
+                    CppVal sa = thunkSlotArg(k, slot.paramTypes().get(k));
                     if (slot.hasOptMask()) {
                         tctx.emitLine(
                                 "if ((_opt_mask & (1ULL << "
@@ -905,11 +912,7 @@ final class CppITableAndTypeTableEmitter {
                                 tctx, vec, ipt, impl.hir().packRestIndex() >= 0, ci.hir.line());
                 callArgs.add(built);
             } else if (i < slot.paramTypes().size()) {
-                CppType spt = slot.paramTypes().get(i);
-                CppVal srcArg =
-                        spt.isTriviallyDestructible()
-                                ? new CppVal("a" + i, spt)
-                                : new CppVal("std::move(a" + i + ")", spt, true);
+                CppVal srcArg = thunkSlotArg(i, slot.paramTypes().get(i));
                 if (slot.hasOptMask()) {
                     String ia = tctx.nextTemp("ith_a");
                     tctx.emitLine(ipt.cppName() + " " + ia + " = " + ipt.defaultInitExpr() + ";");

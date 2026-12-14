@@ -85,6 +85,13 @@ final class CppObjectRuntimeEmitter {
             declSb.append("extern const babble::BabbleClassVal ")
                     .append(ii.classValName)
                     .append(";\n");
+            if (!ii.slots.isEmpty()) {
+                declSb.append("extern const ")
+                        .append(ii.itableStructName)
+                        .append("* const g_itable_i")
+                        .append(ii.ifaceId)
+                        .append("[];\n");
+            }
         }
         for (ClassInfo ci : objects.allClasses) {
             if (ci.hir.isEnum()) {
@@ -698,38 +705,59 @@ final class CppObjectRuntimeEmitter {
         return "p_" + CppNameMangler.sanitize(p.name()) + "_" + idx;
     }
 
-    private void emitClassHooksITablesAndClassVal(ClassInfo ci, StringBuilder defSb) {
-        String tag = ci.structName;
-        // 1. destroy
-        defSb.append("static void ")
-                .append(tag)
-                .append("_destroy(babble::BabbleHeader* h) noexcept {\n");
-        defSb.append("    auto* o = reinterpret_cast<").append(tag).append("*>(h); (void)o;\n");
-        if (ci.hir.isEnum()) {
-            defSb.append("    o->enum_name.~RcStr();\n");
-            if (ci.hir.enumInfo() != null
-                    && ci.hir.enumInfo().hasValue()
-                    && !ci.enumValueCppType.isTriviallyDestructible()) {
-                emitExplicitDestruct(defSb, "o->enum_value", ci.enumValueCppType);
-            }
-        } else {
-            for (FieldInfo fi : ci.fields) {
-                if (!fi.type().isTriviallyDestructible()) {
-                    emitExplicitDestruct(defSb, "o->" + fi.cppName(), fi.type());
-                }
-            }
-            for (CaptureFieldInfo cfi : ci.captures) {
-                if (cfi.isCell()) {
-                    defSb.append("    o->").append(cfi.cppName()).append(".~mut_shared_ptr();\n");
-                } else if (!cfi.storageType().isTriviallyDestructible()) {
-                    emitExplicitDestruct(defSb, "o->" + cfi.cppName(), cfi.storageType());
-                }
-            }
-            if (ci.perEval) {
-                defSb.append("    o->_eval_cls.~mut_shared_ptr();\n");
+    static boolean hasNonTrivialDestroy(ClassInfo ci) {
+        if (ci.hir.isEnum() || ci.perEval) {
+            return true;
+        }
+        for (FieldInfo fi : ci.fields) {
+            if (!fi.type().isTriviallyDestructible()) {
+                return true;
             }
         }
-        defSb.append("}\n\n");
+        for (CaptureFieldInfo cfi : ci.captures) {
+            if (cfi.isCell() || !cfi.storageType().isTriviallyDestructible()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private void emitClassHooksITablesAndClassVal(ClassInfo ci, StringBuilder defSb) {
+        String tag = ci.structName;
+        // 1. destroy (omitted for pointer-free classes so drain_drop_queue frees directly to slab)
+        if (hasNonTrivialDestroy(ci)) {
+            defSb.append("static void ")
+                    .append(tag)
+                    .append("_destroy(babble::BabbleHeader* h) noexcept {\n");
+            defSb.append("    auto* o = reinterpret_cast<").append(tag).append("*>(h); (void)o;\n");
+            if (ci.hir.isEnum()) {
+                defSb.append("    o->enum_name.~RcStr();\n");
+                if (ci.hir.enumInfo() != null
+                        && ci.hir.enumInfo().hasValue()
+                        && !ci.enumValueCppType.isTriviallyDestructible()) {
+                    emitExplicitDestruct(defSb, "o->enum_value", ci.enumValueCppType);
+                }
+            } else {
+                for (FieldInfo fi : ci.fields) {
+                    if (!fi.type().isTriviallyDestructible()) {
+                        emitExplicitDestruct(defSb, "o->" + fi.cppName(), fi.type());
+                    }
+                }
+                for (CaptureFieldInfo cfi : ci.captures) {
+                    if (cfi.isCell()) {
+                        defSb.append("    o->")
+                                .append(cfi.cppName())
+                                .append(".~mut_shared_ptr();\n");
+                    } else if (!cfi.storageType().isTriviallyDestructible()) {
+                        emitExplicitDestruct(defSb, "o->" + cfi.cppName(), cfi.storageType());
+                    }
+                }
+                if (ci.perEval) {
+                    defSb.append("    o->_eval_cls.~mut_shared_ptr();\n");
+                }
+            }
+            defSb.append("}\n\n");
+        }
 
         // 2. trace_mut & clear_mut (strictly for !ci.acyclic)
         if (!ci.acyclic) {

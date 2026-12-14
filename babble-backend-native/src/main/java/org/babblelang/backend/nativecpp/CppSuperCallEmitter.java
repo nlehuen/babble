@@ -10,12 +10,15 @@ import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.backend.nativecpp.CppFunctionEmitter.CppVal;
 import org.babblelang.backend.nativecpp.CppFunctionEmitter.EmitCtx;
 import org.babblelang.backend.nativecpp.CppObjectModel.ClassInfo;
+import org.babblelang.backend.nativecpp.CppObjectModel.FieldInfo;
+import org.babblelang.backend.nativecpp.CppObjectModel.ITableSlot;
 import org.babblelang.backend.nativecpp.CppObjectModel.IfaceInfo;
 import org.babblelang.backend.nativecpp.CppProgramLinker.FunctionEntry;
 import org.babblelang.backend.nativecpp.CppTypes.CppType;
 import org.babblelang.ir.hir.ExprMeta;
 import org.babblelang.ir.hir.HirCallArg;
 import org.babblelang.ir.hir.HirExpr;
+import org.babblelang.ir.hir.HirVar;
 
 /**
  * Lowers {@link HirExpr.SuperCall} to direct or overloaded interface default method calls,
@@ -345,5 +348,316 @@ final class CppSuperCallEmitter {
         return outT instanceof CppType.UnitType
                 ? new CppVal("babble::Unit{}", CppTypes.UNIT)
                 : new CppVal(resVar, outT);
+    }
+
+    CppVal emitInterfaceCall(EmitCtx ctx, HirExpr.InterfaceCall ic) {
+        IfaceInfo ii = objects.ifaceByTypeId(ic.interfaceTypeId());
+        ITableSlot slot = ii != null ? CppObjectModel.resolveInterfaceSlot(ii, ic) : null;
+        if (ii != null && slot == null) {
+            for (String supId : ii.allSuperIfaceIds) {
+                IfaceInfo sup = objects.ifaceByTypeId(supId);
+                if (sup != null) {
+                    ITableSlot s = CppObjectModel.resolveInterfaceSlot(sup, ic);
+                    if (s != null) {
+                        ii = sup;
+                        slot = s;
+                        break;
+                    }
+                }
+            }
+        }
+        if (ii == null || slot == null) {
+            CppVal sel =
+                    members.emitDynamicSelect(
+                            ctx,
+                            new HirExpr.DynamicSelect(
+                                    ic.receiver(),
+                                    ic.receiverText(),
+                                    ic.memberName(),
+                                    false,
+                                    ExprMeta.of(ic.meta().line(), PrimitiveKind.NONE)));
+            List<CppVal> aVals =
+                    ic.args().stream()
+                            .map(a -> fe.exprs.materializeForSeq(ctx, fe.exprs.eval(ctx, a)))
+                            .toList();
+            String selAny = fe.exprs.boxToAnyExpr(ctx, sel, ic.meta().line());
+            return fe.calls.emitInvokeAnyValues(ctx, selAny, aVals, ic.binding(), ic.meta());
+        }
+
+        int site = fe.recordSite(ctx, ic.meta());
+        String hdrExpr = tryEmitBorrowedInterfaceReceiverHdr(ctx, ic.receiver(), site);
+        if (hdrExpr == null) {
+            CppVal recv = fe.exprs.eval(ctx, ic.receiver());
+            String rTmp = ctx.nextTemp("if_r");
+            ctx.emitLine(
+                    "babble::BabbleAny "
+                            + rTmp
+                            + " = "
+                            + fe.exprs.boxToAnyExpr(ctx, recv, ic.meta().line())
+                            + ";");
+            ctx.emitLine(
+                    "if ("
+                            + rTmp
+                            + ".is_null()) babble::bb_throw_msg(\"java.lang.NullPointerException\", "
+                            + site
+                            + "u);");
+            hdrExpr = "&" + rTmp + "->hdr";
+        }
+
+        List<CppVal> evalArgs = new ArrayList<>(ic.args().size());
+        for (HirExpr a : ic.args()) {
+            evalArgs.add(fe.exprs.evalPinnedForSeq(ctx, a));
+        }
+
+        LoweringTargets.ArgumentBinding binding = ic.binding();
+        int slotRest = slot.sig() != null ? slot.sig().restIndex() : -1;
+        List<String> callArgs = new ArrayList<>(slot.paramTypes().size() + 2);
+        callArgs.add(hdrExpr);
+        long missingMask = 0L;
+        for (int p = 0; p < slot.paramTypes().size(); p++) {
+            CppType pt = slot.paramTypes().get(p);
+            boolean passByValOrConstRef =
+                    pt.isTriviallyDestructible()
+                            || CppITableAndTypeTableEmitter.isConstRefSlotParam(pt);
+            if (p == slotRest) {
+                String staged = ctx.nextTemp("if_a");
+                int[] restArgIndices =
+                        (binding != null && binding.restParam() == p) ? binding.restArgs() : null;
+                boolean[] restSpreads =
+                        (binding != null && binding.restParam() == p)
+                                ? binding.restArgIsSpread()
+                                : null;
+                String vecVar = ctx.nextTemp("if_rv");
+                ctx.emitLine("std::vector<babble::BabbleAny> " + vecVar + ";");
+                if (restArgIndices != null) {
+                    for (int k = 0; k < restArgIndices.length; k++) {
+                        int ai = restArgIndices[k];
+                        if (ai < 0 || ai >= evalArgs.size()) continue;
+                        String boxed =
+                                fe.exprs.boxToAnyExpr(ctx, evalArgs.get(ai), ic.meta().line());
+                        boolean isSp =
+                                restSpreads != null && k < restSpreads.length && restSpreads[k];
+                        if (isSp) {
+                            ctx.emitLine(
+                                    "for (auto& _e : babble::bb_to_any_vec("
+                                            + boxed
+                                            + ", "
+                                            + site
+                                            + "u)) "
+                                            + vecVar
+                                            + ".push_back(std::move(_e));");
+                        } else {
+                            ctx.emitLine(vecVar + ".push_back(" + boxed + ");");
+                        }
+                    }
+                } else {
+                    for (int ai = p; ai < evalArgs.size(); ai++) {
+                        String boxed =
+                                fe.exprs.boxToAnyExpr(ctx, evalArgs.get(ai), ic.meta().line());
+                        ctx.emitLine(vecVar + ".push_back(" + boxed + ");");
+                    }
+                }
+                String built =
+                        fe.calls.buildRestContainerFromVectorExpr(
+                                ctx, vecVar, pt, false, ic.meta().line());
+                ctx.emitLine(pt.cppName() + " " + staged + " = " + built + ";");
+                callArgs.add(passByValOrConstRef ? staged : "std::move(" + staged + ")");
+                continue;
+            }
+            int argIdx =
+                    binding != null && p < binding.paramToArg().length
+                            ? binding.paramToArg()[p]
+                            : (p < evalArgs.size() ? p : -1);
+            if (argIdx >= 0 && argIdx < evalArgs.size()) {
+                CppVal cv = fe.exprs.coerce(ctx, evalArgs.get(argIdx), pt, ic.meta().line());
+                if (passByValOrConstRef && fe.exprs.isPinnedArgExpr(cv)) {
+                    callArgs.add(cv.expr());
+                } else {
+                    String staged = ctx.nextTemp("if_a");
+                    ctx.emitLine(pt.cppName() + " " + staged + " = " + cv.expr() + ";");
+                    callArgs.add(passByValOrConstRef ? staged : "std::move(" + staged + ")");
+                }
+            } else {
+                missingMask |= (1L << p);
+                if (passByValOrConstRef) {
+                    callArgs.add(pt.defaultInitExpr());
+                } else {
+                    String staged = ctx.nextTemp("if_a");
+                    ctx.emitLine(pt.cppName() + " " + staged + " = " + pt.defaultInitExpr() + ";");
+                    callArgs.add("std::move(" + staged + ")");
+                }
+            }
+        }
+        if (slot.hasOptMask()) {
+            callArgs.add("0x" + Long.toUnsignedString(missingMask, 16) + "ULL");
+        }
+        String rawCall =
+                "babble::bb_itable_direct(g_itable_i"
+                        + ii.ifaceId
+                        + ", "
+                        + hdrExpr
+                        + ")->"
+                        + slot.cppFieldName()
+                        + "("
+                        + String.join(", ", callArgs)
+                        + ")";
+        String wrapped = "babble::bcall<" + site + "u>([&]() { return " + rawCall + "; })";
+        return new CppVal(wrapped, slot.returnType());
+    }
+
+    private static HirExpr unwrapBorrowedReceiver(HirExpr e) {
+        HirExpr cur = e;
+        while (true) {
+            if (cur instanceof HirExpr.Narrow n) cur = n.operand();
+            else if (cur instanceof HirExpr.TypeApply t) cur = t.inner();
+            else if (cur instanceof HirExpr.Literally l) cur = l.body();
+            else if (cur instanceof HirExpr.Block b && b.isTransparentSingleExpr())
+                cur = b.statements().get(0);
+            else return cur;
+        }
+    }
+
+    private String tryEmitBorrowedInterfaceReceiverHdr(EmitCtx ctx, HirExpr recvExpr, int site) {
+        HirExpr cur = unwrapBorrowedReceiver(recvExpr);
+        if (cur instanceof HirExpr.ThisRef tr && tr.var() == null) {
+            if (ctx.thisExpr != null
+                    && ctx.thisType instanceof CppType.HeapRef thr
+                    && thr.isRawPointer()) {
+                return "&(" + ctx.thisExpr + ")->hdr";
+            }
+            return null;
+        }
+        if (cur instanceof HirExpr.VarRead vr && vr.var() != null) {
+            if (vr.var().mutable() || vr.var().cell()) return null;
+            var slot = ctx.locals.get(vr.var().id());
+            if (slot != null) {
+                if (!slot.immutable()) return null;
+                return emitBorrowedHdrFromPinnedRef(ctx, slot.cppName(), slot.type(), site);
+            }
+            if (ctx.envExpr != null && ctx.function != null) {
+                for (HirVar cv : ctx.function.hir().capturedVars()) {
+                    if (cv.id() == vr.var().id() && !cv.cell()) {
+                        CppType capT = objects.resolveVarPayloadType(ctx.module, cv);
+                        return emitBorrowedHdrFromPinnedRef(
+                                ctx,
+                                ctx.envExpr
+                                        + "->"
+                                        + CppClosureAndOverloadEmitter.envCaptureFieldName(cv),
+                                capT,
+                                site);
+                    }
+                }
+            }
+            return null;
+        }
+        if (cur instanceof HirExpr.ThisFieldGet fg && ctx.function != null) {
+            ClassInfo ci =
+                    members.resolveClass(
+                            ctx, fg.classId(), null, fg.externalClassJvmName(), fg.receiver());
+            FieldInfo fi =
+                    ci != null
+                            ? (fg.memberIndex() >= 0
+                                    ? ci.fieldByMemberIdx.get(fg.memberIndex())
+                                    : ci.fieldByName.get(fg.memberName()))
+                            : null;
+            if (ci == null || fi == null || fi.mutable() || ci.isPodRecord) return null;
+            if (!(fi.type() instanceof CppType.AnyRef || fi.type() instanceof CppType.HeapRef)) {
+                return null;
+            }
+            String ownerPtr = tryResolvePinnedOwnerStructPtr(ctx, fg.receiver(), ci, site);
+            if (ownerPtr == null) return null;
+            if (fi.needsDefFlag() && !fg.definitelyDefined()) {
+                ctx.emitLine(
+                        "if (!"
+                                + ownerPtr
+                                + "->"
+                                + fi.cppName()
+                                + "_def) babble::bb_throw_msg("
+                                + CppNameMangler.formatCStringLiteral(
+                                        "Member used before definition: " + fi.name())
+                                + ", "
+                                + site
+                                + "u);");
+            }
+            return emitBorrowedHdrFromPinnedRef(
+                    ctx, ownerPtr + "->" + fi.cppName(), fi.type(), site);
+        }
+        return null;
+    }
+
+    private String tryResolvePinnedOwnerStructPtr(
+            EmitCtx ctx, HirExpr ownerExpr, ClassInfo ci, int site) {
+        HirExpr cur = unwrapBorrowedReceiver(ownerExpr);
+        if (cur instanceof HirExpr.ThisRef) {
+            if (ctx.ownerClass == ci
+                    && ctx.thisExpr != null
+                    && ctx.thisType instanceof CppType.HeapRef thr
+                    && thr.isRawPointer()) {
+                return ctx.thisExpr;
+            }
+            return null;
+        }
+        if (cur instanceof HirExpr.VarRead vr && vr.var() != null) {
+            var slot = ctx.locals.get(vr.var().id());
+            if (slot == null
+                    || !slot.immutable()
+                    || !(slot.type() instanceof CppType.HeapRef shr)
+                    || shr.runtimeTypeId() != ci.runtimeTypeId) {
+                return null;
+            }
+            String ptrTmp = ctx.nextTemp("if_o");
+            String raw = shr.isRawPointer() ? slot.cppName() : slot.cppName() + ".get()";
+            ctx.emitLine("const " + ci.structName + "* " + ptrTmp + " = " + raw + ";");
+            if (shr.nullable() || shr.isRawPointer()) {
+                ctx.emitLine(
+                        "if (!"
+                                + ptrTmp
+                                + ") babble::bb_throw_msg(\"java.lang.NullPointerException\", "
+                                + site
+                                + "u);");
+            }
+            return ptrTmp;
+        }
+        return null;
+    }
+
+    private static String emitBorrowedHdrFromPinnedRef(
+            EmitCtx ctx, String refExpr, CppType t, int site) {
+        if (t instanceof CppType.AnyRef) {
+            String hTmp = ctx.nextTemp("if_h");
+            ctx.emitLine(
+                    "const babble::BabbleHeader* "
+                            + hTmp
+                            + " = ("
+                            + refExpr
+                            + ").is_null() ? nullptr : &("
+                            + refExpr
+                            + ")->hdr;");
+            ctx.emitLine(
+                    "if (!"
+                            + hTmp
+                            + ") babble::bb_throw_msg(\"java.lang.NullPointerException\", "
+                            + site
+                            + "u);");
+            return hTmp;
+        }
+        if (t instanceof CppType.HeapRef hr) {
+            String hTmp = ctx.nextTemp("if_h");
+            String init =
+                    hr.isRawPointer()
+                            ? "(" + refExpr + " ? &(" + refExpr + ")->hdr : nullptr)"
+                            : "((" + refExpr + ").is_null() ? nullptr : &(" + refExpr + ")->hdr)";
+            ctx.emitLine("const babble::BabbleHeader* " + hTmp + " = " + init + ";");
+            if (hr.nullable() || hr.isRawPointer()) {
+                ctx.emitLine(
+                        "if (!"
+                                + hTmp
+                                + ") babble::bb_throw_msg(\"java.lang.NullPointerException\", "
+                                + site
+                                + "u);");
+            }
+            return hTmp;
+        }
+        return null;
     }
 }
