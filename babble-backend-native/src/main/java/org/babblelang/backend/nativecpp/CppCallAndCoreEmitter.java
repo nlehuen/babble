@@ -352,14 +352,24 @@ final class CppCallAndCoreEmitter {
                 ctx.function != null
                         && ctx.function.modIdx() == target.modIdx()
                         && ctx.function.fnId() == target.fnId();
-        String wrapped =
-                nonTailSelfRec
-                        ? "babble::bcall<"
-                                + site
-                                + "u>([&]() { auto _r = "
-                                + rawCall
-                                + "; BABBLE_NO_TAIL_ACCUM(); return _r; })"
-                        : "babble::bcall<" + site + "u>([&]() { return " + rawCall + "; })";
+        String wrapped;
+        if (target.nothrow()) {
+            wrapped =
+                    nonTailSelfRec
+                            ? "([&]() noexcept { auto _r = "
+                                    + rawCall
+                                    + "; BABBLE_NO_TAIL_ACCUM(); return _r; }())"
+                            : rawCall;
+        } else {
+            wrapped =
+                    nonTailSelfRec
+                            ? "babble::bcall<"
+                                    + site
+                                    + "u>([&]() { auto _r = "
+                                    + rawCall
+                                    + "; BABBLE_NO_TAIL_ACCUM(); return _r; })"
+                            : "babble::bcall<" + site + "u>([&]() { return " + rawCall + "; })";
+        }
         return new CppVal(wrapped, target.returnType(), true);
     }
 
@@ -509,12 +519,7 @@ final class CppCallAndCoreEmitter {
                                                 + ".get())");
                         continue;
                     }
-                    CppType holdT =
-                            hr.withCapAndBorrow(
-                                    hr.cap().isConst()
-                                            ? Capability.CONST_SHARED
-                                            : Capability.MUT_SHARED,
-                                    BorrowFlavor.NONE);
+                    CppType holdT = hr.withCapAndBorrow(hr.cap(), BorrowFlavor.LOAN);
                     CppVal hv = fe.exprs.coerce(ctx, src, holdT, line);
                     ctx.emitLine(holdT.cppName() + " " + hold + " = " + hv.expr() + ";");
                     out.add(

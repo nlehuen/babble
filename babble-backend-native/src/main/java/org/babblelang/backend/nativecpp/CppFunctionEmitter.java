@@ -163,7 +163,7 @@ final class CppFunctionEmitter {
         if (ctx.module.nullableVarIds.contains(v.id())) {
             t = CppTypes.makeNullable(t, linker.objects);
         }
-        if (v.cell() && t instanceof CppType.HeapRef hr && !hr.copyableValue()) {
+        if (v.cell() && t instanceof CppType.HeapRef hr && !hr.copyableValue() && !hr.isLoanPtr()) {
             t = hr.withCapAndBorrow(Capability.MUT_SHARED, BorrowFlavor.NONE);
         }
         String cppName = CppNameMangler.localVarName(v.name(), v.id());
@@ -310,14 +310,17 @@ final class CppFunctionEmitter {
                 String rawParam = baseCpp + "_in";
                 sigParams.add(pt.cppName() + " " + rawParam);
                 CppType cellT =
-                        (pt instanceof CppType.HeapRef hr
-                                        && (hr.isRawPointer() || !hr.copyableValue()))
-                                ? hr.withCapAndBorrow(
-                                        hr.cap().isConst()
-                                                ? Capability.CONST_SHARED
-                                                : Capability.MUT_SHARED,
-                                        BorrowFlavor.NONE)
-                                : pt;
+                        (pt instanceof CppType.HeapRef hr && hr.isRawPointer())
+                                ? hr.withCapAndBorrow(hr.cap(), BorrowFlavor.LOAN)
+                                : ((pt instanceof CppType.HeapRef hr
+                                                && !hr.copyableValue()
+                                                && !hr.isLoanPtr())
+                                        ? hr.withCapAndBorrow(
+                                                hr.cap().isConst()
+                                                        ? Capability.CONST_SHARED
+                                                        : Capability.MUT_SHARED,
+                                                BorrowFlavor.NONE)
+                                        : pt);
                 ctx.locals.put(
                         p.var().id(), new LocalSlot(p.var().id(), baseCpp, cellT, false, true));
                 String initExpr =
@@ -419,12 +422,7 @@ final class CppFunctionEmitter {
                         && !slot.isCell()
                         && slot.type() instanceof CppType.HeapRef hr
                         && hr.isRawPointer()) {
-                    CppType holdT =
-                            hr.withCapAndBorrow(
-                                    hr.cap().isConst()
-                                            ? Capability.CONST_SHARED
-                                            : Capability.MUT_SHARED,
-                                    BorrowFlavor.NONE);
+                    CppType holdT = hr.withCapAndBorrow(hr.cap(), BorrowFlavor.LOAN);
                     String holdVar = "_opt_hold_" + i;
                     optBorrowHolders.add("    " + holdT.cppName() + " " + holdVar + ";\n");
                     CppVal dv = exprs.evalCoerced(ctx, p.defaultValue(), holdT);

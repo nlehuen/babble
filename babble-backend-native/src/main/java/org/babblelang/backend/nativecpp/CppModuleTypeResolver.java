@@ -655,7 +655,10 @@ final class CppModuleTypeResolver implements CppTypes.TypeResolver {
             if (desc != null && !desc.isEmpty() && !"Ljava/lang/Object;".equals(desc)) {
                 Capability cap = hf.returnCapability();
                 BorrowFlavor borrow = cap.isBorrowed() ? BorrowFlavor.LOAN : BorrowFlavor.NONE;
-                return CppTypes.fromDescriptorAndChecked(null, desc, false, objects, cap, borrow);
+                CppType cycRet =
+                        CppTypes.fromDescriptorAndChecked(null, desc, false, objects, cap, borrow);
+                return CppTypes.collapseNonBorrowingCopyableReturn(
+                        hf, cycRet, objects.forModule(targetMod));
             }
             return CppTypes.UNIT;
         }

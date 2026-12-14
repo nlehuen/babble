@@ -106,13 +106,18 @@ final class CppObjectRuntimeEmitter {
                     declSb.append("static void ").append(ci.staticInitFnName).append("();\n");
                 }
                 for (CtorInfo ctor : ci.ctors) {
+                    boolean podNoexcept =
+                            ci.isPodRecord
+                                    && (ci.hir.fastRecord()
+                                            || CppPodRecordPlanner.isPodCtorNoexcept(
+                                                    fe.linker, ci, ctor));
                     declSb.append("static ")
                             .append(ctor.returnType().cppName())
                             .append(' ')
                             .append(ctor.cppName())
                             .append('(')
                             .append(ctorParamListSig(ci, ctor))
-                            .append(");\n");
+                            .append(podNoexcept ? ") noexcept;\n" : ");\n");
                 }
                 if (ci.hir.isObject() && !ci.perEval) {
                     CppType objT = ci.instanceType(Capability.MUT_SHARED, BorrowFlavor.NONE, false);
@@ -395,7 +400,11 @@ final class CppObjectRuntimeEmitter {
                         + ctorParamListSig(ci, ctor)
                         + ")";
         if (ci.isPodRecord) {
-            CppPodRecordPlanner.emitPodConstructor(fe, ci, ctor, sig, defSb);
+            boolean podNoexcept =
+                    ci.hir.fastRecord()
+                            || CppPodRecordPlanner.isPodCtorNoexcept(fe.linker, ci, ctor);
+            CppPodRecordPlanner.emitPodConstructor(
+                    fe, ci, ctor, podNoexcept ? sig + " noexcept" : sig, defSb);
             return;
         }
 

@@ -214,6 +214,7 @@ final class CppObjectModel implements CppTypes.TypeResolver {
         }
     }
 
+    final boolean rcHeap;
     final List<IfaceInfo> allIfaces = new ArrayList<>();
     final List<ClassInfo> allClasses = new ArrayList<>();
     List<ClassInfo> podClassesInTopoOrder = List.of();
@@ -230,7 +231,13 @@ final class CppObjectModel implements CppTypes.TypeResolver {
     private final Map<String, LoweringTargets.TypeHierarchyInfo> mergedHierarchies =
             new LinkedHashMap<>();
 
-    CppObjectModel() {}
+    CppObjectModel() {
+        this(true);
+    }
+
+    CppObjectModel(boolean rcHeap) {
+        this.rcHeap = rcHeap;
+    }
 
     static long key(int modIdx, int id) {
         return (((long) modIdx) << 32) | (id & 0xFFFFFFFFL);
@@ -425,7 +432,8 @@ final class CppObjectModel implements CppTypes.TypeResolver {
                                 && ((hc.acyclic() && !hasCellCap)
                                         || hc.shape().isValue()
                                         || hc.isEnum());
-                boolean copyable = hc.shape().isValue() || hc.isEnum();
+                boolean copyable =
+                        CppPodRecordPlanner.isDeeplyImmutableCopyable(hir, hc, perEval, rcHeap);
                 Map<Integer, Integer> mtdz = CppHirPredicates.methodTdzOrdinals(hc);
                 int rtid = 64 + allClasses.size();
                 ClassInfo ci =
@@ -614,6 +622,7 @@ final class CppObjectModel implements CppTypes.TypeResolver {
                 }
             }
         }
+        CppPodRecordPlanner.refineITableSlotReturnCapabilities(this);
     }
 
     void refineImmutableStaticFieldTypes() {
@@ -772,7 +781,7 @@ final class CppObjectModel implements CppTypes.TypeResolver {
         }
         CppType hint = mod.inferredVarTypes.get(v.id());
         if (hint != null && !(hint instanceof CppType.UnitType)) {
-            if (v.cell() && hint instanceof CppType.HeapRef hr) {
+            if (v.cell() && hint instanceof CppType.HeapRef hr && !hr.isLoanPtr()) {
                 return hr.withCapAndBorrow(
                         hr.copyableValue() ? Capability.CONST_SHARED : Capability.MUT_SHARED,
                         BorrowFlavor.NONE);
@@ -952,13 +961,16 @@ final class CppObjectModel implements CppTypes.TypeResolver {
                                         && ci.mod.nullableVarIds.contains(p.var().id()));
                 CppType pt = CppTypes.fromParam(p, this, allowNull);
                 if (pt instanceof CppType.HeapRef hr && hr.isRawPointer()) {
-                    // Constructor params stored or used inside init keep owned/shared handle
+                    // Non-field borrowed constructor params retain loan_ptr; owned/shared params
+                    // keep their owning/shared handle.
                     pt =
-                            hr.withCapAndBorrow(
-                                    p.capability().isConst()
-                                            ? Capability.CONST_SHARED
-                                            : Capability.MUT_SHARED,
-                                    BorrowFlavor.NONE);
+                            p.capability().isBorrowed()
+                                    ? hr.withCapAndBorrow(p.capability(), BorrowFlavor.LOAN)
+                                    : hr.withCapAndBorrow(
+                                            p.capability().isConst()
+                                                    ? Capability.CONST_SHARED
+                                                    : Capability.MUT_SHARED,
+                                            BorrowFlavor.NONE);
                 }
                 out.add(pt);
             }

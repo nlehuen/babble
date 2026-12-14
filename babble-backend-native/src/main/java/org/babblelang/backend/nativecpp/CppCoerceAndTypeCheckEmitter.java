@@ -336,8 +336,9 @@ final class CppCoerceAndTypeCheckEmitter {
             if (src.isUniquePtr() && rval && sameStruct) {
                 return new CppVal(dst.cppName() + "(std::move(" + val.expr() + "))", dst, true);
             }
-            if (src.isLoanPtr() && rval && sameStruct) {
-                return new CppVal("std::move(" + val.expr() + ").into_shared()", dst, true);
+            if (!dst.copyableValue() && (src.isLoanPtr() || src.isRawPointer())) {
+                throw new IllegalStateException(
+                        "Illegal borrowed -> const shared coercion: " + src + " -> " + dst);
             }
             return new CppVal(
                     dst.cppName()
@@ -354,8 +355,9 @@ final class CppCoerceAndTypeCheckEmitter {
         if (src.isUniquePtr() && rval && sameStruct) {
             return new CppVal(dst.cppName() + "(std::move(" + val.expr() + "))", dst, true);
         }
-        if (src.isLoanPtr() && rval && sameStruct) {
-            return new CppVal("std::move(" + val.expr() + ").into_mut_shared()", dst, true);
+        if (src.isLoanPtr() || src.isRawPointer()) {
+            throw new IllegalStateException(
+                    "Illegal borrowed -> mut shared coercion: " + src + " -> " + dst);
         }
         return new CppVal(
                 dst.cppName()
@@ -385,21 +387,28 @@ final class CppCoerceAndTypeCheckEmitter {
                     yield new CppVal("babble::Unit{}", CppTypes.UNIT);
                 }
                 String aTmp = ctx.nextTemp("us_p");
-                ctx.emitLine("babble::BabbleAny " + aTmp + " = " + anyExpr + ";");
-                yield new CppVal(
-                        fn
+                String vTmp = ctx.nextTemp("us_v");
+                ctx.emitLine("const babble::BabbleAny& " + aTmp + " = " + anyExpr + ";");
+                ctx.emitLine(
+                        "const "
+                                + sc.cppName()
+                                + " "
+                                + vTmp
+                                + " = "
+                                + fn
                                 + "("
                                 + aTmp
                                 + ".is_null() ? nullptr : &"
                                 + aTmp
                                 + "->hdr, "
                                 + siteExpr
-                                + ")",
-                        sc);
+                                + ");");
+                yield new CppVal(vTmp, sc);
             }
             case CppType.OptScalar opt -> {
                 String aTmp = ctx.nextTemp("ua");
-                ctx.emitLine("babble::BabbleAny " + aTmp + " = " + anyExpr + ";");
+                String vTmp = ctx.nextTemp("ua_v");
+                ctx.emitLine("const babble::BabbleAny& " + aTmp + " = " + anyExpr + ";");
                 String fn =
                         switch (opt.kind()) {
                             case BOOL -> "babble::bb_unbox_bool";
@@ -412,8 +421,12 @@ final class CppCoerceAndTypeCheckEmitter {
                             case DOUBLE -> "babble::bb_unbox_double";
                             case NONE -> "babble::bb_unbox_int";
                         };
-                yield new CppVal(
-                        "("
+                ctx.emitLine(
+                        "const "
+                                + opt.cppName()
+                                + " "
+                                + vTmp
+                                + " = ("
                                 + aTmp
                                 + ".is_null() ? "
                                 + opt.cppName()
@@ -425,27 +438,32 @@ final class CppCoerceAndTypeCheckEmitter {
                                 + aTmp
                                 + "->hdr, "
                                 + siteExpr
-                                + ")))",
-                        opt);
+                                + ")));");
+                yield new CppVal(vTmp, opt);
             }
             case CppType.Str st -> {
                 String aTmp = ctx.nextTemp("us");
-                ctx.emitLine("babble::BabbleAny " + aTmp + " = " + anyExpr + ";");
+                String vTmp = ctx.nextTemp("us_v");
+                ctx.emitLine("const babble::BabbleAny& " + aTmp + " = " + anyExpr + ";");
                 String fn = st.nullable() ? "babble::bb_unbox_str" : "babble::bb_unbox_str_nn";
-                yield new CppVal(
-                        fn
+                ctx.emitLine(
+                        "babble::RcStr "
+                                + vTmp
+                                + " = "
+                                + fn
                                 + "("
                                 + aTmp
                                 + ".is_null() ? nullptr : &"
                                 + aTmp
                                 + "->hdr, "
                                 + siteExpr
-                                + ")",
-                        st);
+                                + ");");
+                yield new CppVal(vTmp, st);
             }
             case CppType.Exc ex -> {
                 String aTmp = ctx.nextTemp("ue");
-                ctx.emitLine("babble::BabbleAny " + aTmp + " = " + anyExpr + ";");
+                String vTmp = ctx.nextTemp("ue_v");
+                ctx.emitLine("const babble::BabbleAny& " + aTmp + " = " + anyExpr + ";");
                 if (!ex.nullable()) {
                     ctx.emitLine(
                             "if ("
@@ -471,17 +489,20 @@ final class CppCoerceAndTypeCheckEmitter {
                                     + siteExpr
                                     + ");");
                 }
-                yield new CppVal(
-                        "("
+                ctx.emitLine(
+                        "babble::RcExc "
+                                + vTmp
+                                + " = ("
                                 + aTmp
                                 + ".is_null() ? babble::RcExc() : babble::RcExc::retain(reinterpret_cast<babble::BabbleExceptionObj*>(&"
                                 + aTmp
-                                + "->hdr)))",
-                        ex);
+                                + "->hdr)));");
+                yield new CppVal(vTmp, ex);
             }
             case CppType.PodRecord pod -> {
                 String aTmp = ctx.nextTemp("up");
-                ctx.emitLine("babble::BabbleAny " + aTmp + " = " + anyExpr + ";");
+                String vTmp = ctx.nextTemp("up_v");
+                ctx.emitLine("const babble::BabbleAny& " + aTmp + " = " + anyExpr + ";");
                 ClassInfo ci = fe.linker.objects.classByTypeId(pod.babbleTypeId());
                 String expected = ci != null ? ci.shape.name() : "record";
                 ctx.emitLine(
@@ -500,17 +521,22 @@ final class CppCoerceAndTypeCheckEmitter {
                                 + "->hdr, "
                                 + siteExpr
                                 + ");");
-                yield new CppVal(
-                        "reinterpret_cast<const "
+                ctx.emitLine(
+                        "const "
+                                + pod.cppName()
+                                + " "
+                                + vTmp
+                                + " = reinterpret_cast<const "
                                 + pod.boxStructName()
                                 + "*>(&"
                                 + aTmp
-                                + "->hdr)->to_pod()",
-                        pod);
+                                + "->hdr)->to_pod();");
+                yield new CppVal(vTmp, pod);
             }
             case CppType.OptPod optP -> {
                 String aTmp = ctx.nextTemp("uop");
-                ctx.emitLine("babble::BabbleAny " + aTmp + " = " + anyExpr + ";");
+                String vTmp = ctx.nextTemp("uop_v");
+                ctx.emitLine("const babble::BabbleAny& " + aTmp + " = " + anyExpr + ";");
                 ClassInfo ci = fe.linker.objects.classByTypeId(optP.pod().babbleTypeId());
                 String expected = (ci != null ? ci.shape.name() : "record") + "?";
                 ctx.emitLine(
@@ -527,8 +553,12 @@ final class CppCoerceAndTypeCheckEmitter {
                                 + "->hdr, "
                                 + siteExpr
                                 + ");");
-                yield new CppVal(
-                        "("
+                ctx.emitLine(
+                        "const "
+                                + optP.cppName()
+                                + " "
+                                + vTmp
+                                + " = ("
                                 + aTmp
                                 + ".is_null() ? "
                                 + optP.defaultInitExpr()
@@ -538,12 +568,25 @@ final class CppCoerceAndTypeCheckEmitter {
                                 + optP.pod().boxStructName()
                                 + "*>(&"
                                 + aTmp
-                                + "->hdr)->to_pod()))",
-                        optP);
+                                + "->hdr)->to_pod()));");
+                yield new CppVal(vTmp, optP);
             }
             case CppType.HeapRef hr -> {
                 String aTmp = ctx.nextTemp("uh");
-                ctx.emitLine("babble::BabbleAny " + aTmp + " = " + anyExpr + ";");
+                if (hr.isRawPointer()) {
+                    ctx.emitLine("babble::BabbleAny " + aTmp + " = " + anyExpr + ";");
+                    emitHeapRefUnboxCheck(ctx, aTmp, hr, siteExpr);
+                    String rawCast =
+                            "("
+                                    + aTmp
+                                    + ".is_null() ? nullptr : reinterpret_cast<"
+                                    + hr.structName()
+                                    + "*>(&"
+                                    + aTmp
+                                    + "->hdr))";
+                    yield new CppVal(rawCast, hr);
+                }
+                ctx.emitLine("const babble::BabbleAny& " + aTmp + " = " + anyExpr + ";");
                 emitHeapRefUnboxCheck(ctx, aTmp, hr, siteExpr);
                 String rawCast =
                         "("
@@ -553,15 +596,25 @@ final class CppCoerceAndTypeCheckEmitter {
                                 + "*>(&"
                                 + aTmp
                                 + "->hdr))";
-                if (hr.isRawPointer()) {
-                    yield new CppVal(rawCast, hr);
-                }
+                String vTmp = ctx.nextTemp("uh_v");
                 if (hr.isLoanPtr()) {
-                    yield new CppVal(hr.cppName() + "::retain_shared(" + rawCast + ")", hr, true);
+                    ctx.emitLine(
+                            hr.cppName()
+                                    + " "
+                                    + vTmp
+                                    + " = "
+                                    + hr.cppName()
+                                    + "::retain_shared("
+                                    + rawCast
+                                    + ");");
+                    yield new CppVal("std::move(" + vTmp + ")", hr, true);
                 }
                 if (hr.isUniquePtr()) {
-                    yield new CppVal(
-                            "("
+                    ctx.emitLine(
+                            hr.cppName()
+                                    + " "
+                                    + vTmp
+                                    + " = ("
                                     + aTmp
                                     + ".is_null() ? "
                                     + hr.cppName()
@@ -571,11 +624,19 @@ final class CppCoerceAndTypeCheckEmitter {
                                     + hr.cppName()
                                     + "("
                                     + rawCast
-                                    + ")))",
-                            hr,
-                            true);
+                                    + ")));");
+                    yield new CppVal("std::move(" + vTmp + ")", hr, true);
                 }
-                yield new CppVal(hr.cppName() + "::retain(" + rawCast + ")", hr);
+                ctx.emitLine(
+                        hr.cppName()
+                                + " "
+                                + vTmp
+                                + " = "
+                                + hr.cppName()
+                                + "::retain("
+                                + rawCast
+                                + ");");
+                yield new CppVal(vTmp, hr);
             }
             default -> new CppVal(target.defaultInitExpr(), target);
         };
@@ -822,6 +883,11 @@ final class CppCoerceAndTypeCheckEmitter {
         ctx.emitLine("}");
         CppVal rval = CppFunctionEmitter.rvalueTemp(tmp, op.type());
         CppType target = CppTypes.fromMeta(as.meta(), fe.linker.objects);
+        if (op.type() instanceof CppType.HeapRef srcHr
+                && (srcHr.isLoanPtr() || srcHr.isRawPointer())
+                && target instanceof CppType.HeapRef dstHr) {
+            target = dstHr.withCapAndBorrow(srcHr.cap(), BorrowFlavor.LOAN);
+        }
         if (target instanceof CppType.AnyRef && desc != null) {
             String anyBoxed = boxToAnyExpr(ctx, rval, as.meta().line());
             String widened = widenAnyNumericIfNeeded(ctx, anyBoxed, desc, site + "u");

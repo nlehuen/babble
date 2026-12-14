@@ -47,6 +47,7 @@ final class CppLoopTryAndPatternEmitter {
                         false,
                         true,
                         true);
+        boolean incl = r.inclusive();
         if (r.isEnum()) {
             ClassInfo ci = objects.classByTypeId(r.enumTypeId());
             if (ci != null) {
@@ -59,25 +60,12 @@ final class CppLoopTryAndPatternEmitter {
                 ctx.emitLine(enumT.cppName() + " " + ts + " = " + s.expr() + ";");
                 ctx.emitLine(enumT.cppName() + " " + te + " = " + e.expr() + ";");
                 ctx.emitLine(
-                        "if ("
-                                + ts
-                                + ".is_null() || "
-                                + te
-                                + ".is_null()) babble::bb_throw_msg(\"Range bounds cannot be null\", "
-                                + site
-                                + "u);");
+                        "if (%s.is_null() || %s.is_null()) babble::bb_throw_msg(\"Range bounds cannot be null\", %su);"
+                                .formatted(ts, te, site));
+                String ev = ci.enumValuesListName;
                 return new CppVal(
-                        "babble::BabbleRange::create_enum("
-                                + ts
-                                + "->enum_ordinal, "
-                                + te
-                                + "->enum_ordinal, "
-                                + (r.inclusive() ? "true" : "false")
-                                + ", 1, "
-                                + ci.enumValuesListName
-                                + "->elems.data(), "
-                                + ci.enumValuesListName
-                                + "->size())",
+                        "babble::BabbleRange::create_enum(%s->enum_ordinal, %s->enum_ordinal, %s, 1, %s->elems.data(), %s->size())"
+                                .formatted(ts, te, incl, ev, ev),
                         rngT);
             }
         }
@@ -85,15 +73,8 @@ final class CppLoopTryAndPatternEmitter {
             CppVal s = fe.exprs.evalCoerced(ctx, r.start(), CppTypes.STR_NULLABLE);
             CppVal e = fe.exprs.evalCoerced(ctx, r.end(), CppTypes.STR_NULLABLE);
             return new CppVal(
-                    "babble::BabbleRange::create_string("
-                            + s.expr()
-                            + ", "
-                            + e.expr()
-                            + ", "
-                            + (r.inclusive() ? "true" : "false")
-                            + ", "
-                            + site
-                            + "u)",
+                    "babble::BabbleRange::create_string(%s, %s, %s, %su)"
+                            .formatted(s.expr(), e.expr(), incl, site),
                     rngT);
         }
         if (r.elemKind() == PrimitiveKind.DOUBLE || r.elemKind() == PrimitiveKind.FLOAT) {
@@ -102,17 +83,8 @@ final class CppLoopTryAndPatternEmitter {
             CppVal e = fe.exprs.evalCoerced(ctx, r.end(), dT);
             int sub = r.elemKind() == PrimitiveKind.FLOAT ? 1 : 0;
             return new CppVal(
-                    "babble::BabbleRange::create_double("
-                            + s.expr()
-                            + ", "
-                            + e.expr()
-                            + ", "
-                            + (r.inclusive() ? "true" : "false")
-                            + ", "
-                            + site
-                            + "u, "
-                            + sub
-                            + "u)",
+                    "babble::BabbleRange::create_double(%s, %s, %s, %su, %su)"
+                            .formatted(s.expr(), e.expr(), incl, site, sub),
                     rngT);
         }
         if (r.elemKind() == PrimitiveKind.CHAR) {
@@ -120,13 +92,8 @@ final class CppLoopTryAndPatternEmitter {
             CppVal s = fe.exprs.evalCoerced(ctx, r.start(), cT);
             CppVal e = fe.exprs.evalCoerced(ctx, r.end(), cT);
             return new CppVal(
-                    "babble::BabbleRange::create_int(babble::RangeKind::kChar, static_cast<int64_t>("
-                            + s.expr()
-                            + "), static_cast<int64_t>("
-                            + e.expr()
-                            + "), "
-                            + (r.inclusive() ? "true" : "false")
-                            + ")",
+                    "babble::BabbleRange::create_int(babble::RangeKind::kChar, static_cast<int64_t>(%s), static_cast<int64_t>(%s), %s)"
+                            .formatted(s.expr(), e.expr(), incl),
                     rngT);
         }
         if (!r.elemKind().isPrimitive()) {
@@ -136,15 +103,8 @@ final class CppLoopTryAndPatternEmitter {
             ctx.emitLine("babble::BabbleAny " + sTmp + " = " + sAny + ";");
             String eAny = fe.exprs.boxToAnyExpr(ctx, fe.exprs.eval(ctx, r.end()), r.meta().line());
             return new CppVal(
-                    "babble::BabbleRange::create_comparable("
-                            + sTmp
-                            + ", "
-                            + eAny
-                            + ", "
-                            + (r.inclusive() ? "true" : "false")
-                            + ", "
-                            + site
-                            + "u)",
+                    "babble::BabbleRange::create_comparable(%s, %s, %s, %su)"
+                            .formatted(sTmp, eAny, incl, site),
                     rngT);
         }
         boolean isLong = r.elemKind() == PrimitiveKind.LONG;
@@ -157,17 +117,8 @@ final class CppLoopTryAndPatternEmitter {
         CppVal e = fe.exprs.evalCoerced(ctx, r.end(), iT);
         String rk = isLong ? "babble::RangeKind::kLong" : "babble::RangeKind::kInt";
         return new CppVal(
-                "babble::BabbleRange::create_int("
-                        + rk
-                        + ", static_cast<int64_t>("
-                        + s.expr()
-                        + "), static_cast<int64_t>("
-                        + e.expr()
-                        + "), "
-                        + (r.inclusive() ? "true" : "false")
-                        + ", 1, false, "
-                        + sub
-                        + "u)",
+                "babble::BabbleRange::create_int(%s, static_cast<int64_t>(%s), static_cast<int64_t>(%s), %s, 1, false, %su)"
+                        .formatted(rk, s.expr(), e.expr(), incl, sub),
                 rngT);
     }
 
@@ -370,42 +321,87 @@ final class CppLoopTryAndPatternEmitter {
 
         CppVal iterVal = fe.exprs.eval(ctx, f.iterable());
 
-        if (iterVal.type() instanceof CppType.HeapRef hr
-                && (hr.arrayElemKind().isPrimitive() || hr.podArrayElem() != null)) {
-            String rawPtr;
-            if (hr.isRawPointer()) {
-                rawPtr = iterVal.expr();
-            } else if (!iterVal.moved() && !iterVal.expr().endsWith(")")) {
-                rawPtr = "(" + iterVal.expr() + ").get()";
-            } else {
-                String hold = ctx.nextTemp("fah");
-                ctx.emitLine(hr.cppName() + " " + hold + " = " + iterVal.expr() + ";");
-                rawPtr = hold + ".get()";
-            }
+        boolean isDirectArray =
+                iterVal.type() instanceof CppType.HeapRef ahr
+                        && (ahr.arrayElemKind().isPrimitive()
+                                || ahr.podArrayElem() != null
+                                || ahr.runtimeTypeId() == 19);
+        boolean isIndexedList =
+                !isDirectArray
+                        && f.target() != null
+                        && f.target().indexedList()
+                        && iterVal.type() instanceof CppType.HeapRef lhr
+                        && "babble::BabbleList".equals(lhr.structName());
+        if ((isDirectArray || isIndexedList) && iterVal.type() instanceof CppType.HeapRef hr) {
+            String rawPtr = pinForLoopHeapRef(ctx, f.iterable(), iterVal, hr);
             String aPtr = ctx.nextTemp("fa");
             ctx.emitLine("const " + hr.structName() + "* " + aPtr + " = " + rawPtr + ";");
             ctx.emitLine(
                     "if (!" + aPtr + ") babble::bb_throw_msg(\"Null iterable\", " + site + "u);");
-            CppType elemT =
-                    hr.arrayElemKind().isPrimitive()
-                            ? new CppType.Scalar(hr.arrayElemKind())
-                            : hr.podArrayElem();
+            String lenV = ctx.nextTemp("fn");
             String idxV = ctx.nextTemp("fi");
+            CppType elemT;
+            String elemExpr;
+            if (isIndexedList) {
+                String dataV = ctx.nextTemp("fd");
+                ctx.emitLine("const int32_t " + lenV + " = " + aPtr + "->size();");
+                ctx.emitLine(
+                        "const babble::BabbleAny* "
+                                + dataV
+                                + " = "
+                                + aPtr
+                                + "->backing().data() + "
+                                + aPtr
+                                + "->view_offset;");
+                elemT = CppTypes.ANY;
+                elemExpr = dataV + "[" + idxV + "]";
+            } else if (hr.arrayElemKind().isPrimitive() || hr.podArrayElem() != null) {
+                ctx.emitLine("const int32_t " + lenV + " = " + aPtr + "->len;");
+                elemT =
+                        hr.arrayElemKind().isPrimitive()
+                                ? new CppType.Scalar(hr.arrayElemKind())
+                                : hr.podArrayElem();
+                elemExpr = aPtr + "->data[" + idxV + "]";
+            } else {
+                String isRefV = ctx.nextTemp("fir");
+                ctx.emitLine("const int32_t " + lenV + " = " + aPtr + "->len;");
+                ctx.emitLine(
+                        "const bool "
+                                + isRefV
+                                + " = ("
+                                + aPtr
+                                + "->hdr.type_id == babble::TypeIds::kArrRef);");
+                elemT = CppTypes.ANY;
+                elemExpr =
+                        "("
+                                + isRefV
+                                + " ? "
+                                + aPtr
+                                + "->data["
+                                + idxV
+                                + "] : babble::bb_any_arr_get(&"
+                                + aPtr
+                                + "->hdr, "
+                                + idxV
+                                + ", "
+                                + site
+                                + "u))";
+            }
             ctx.emitLine(
                     "for (int32_t "
                             + idxV
                             + " = 0; "
                             + idxV
                             + " < "
-                            + aPtr
-                            + "->len; ++"
+                            + lenV
+                            + "; ++"
                             + idxV
                             + ") {");
             ctx.indent++;
             bindForLoopElem(
                     ctx,
                     f.loopVar(),
-                    new CppVal(aPtr + "->data[" + idxV + "]", elemT),
+                    new CppVal(elemExpr, elemT),
                     f.meta().wideningRank(),
                     f.meta().line());
             emitForBodyWithLabels(ctx, f.body(), brkLbl, cntLbl, targetVar, targetType);
@@ -735,88 +731,25 @@ final class CppLoopTryAndPatternEmitter {
                 if (jt == null) continue;
                 switch (jt) {
                     case "org/babblelang/runtime/jvm/BabbleException" ->
-                            alts.add(
-                                    "("
-                                            + caughtVar
-                                            + ".nominal.is_null() && "
-                                            + caughtVar
-                                            + ".exc.get() && !"
-                                            + caughtVar
-                                            + ".exc.get()->is_java_runtime())");
+                            alts.add(javaExcCond(caughtVar, "!%s->is_java_runtime()"));
                     case "java/lang/ArithmeticException" ->
-                            alts.add(
-                                    "("
-                                            + caughtVar
-                                            + ".nominal.is_null() && "
-                                            + caughtVar
-                                            + ".exc.get() && "
-                                            + caughtVar
-                                            + ".exc.get()->java_kind == babble::JavaExcKind::kArithmetic)");
+                            alts.add(javaKindCond(caughtVar, "kArithmetic"));
                     case "java/lang/IndexOutOfBoundsException",
                             "java/lang/ArrayIndexOutOfBoundsException",
                             "java/lang/StringIndexOutOfBoundsException" ->
-                            alts.add(
-                                    "("
-                                            + caughtVar
-                                            + ".nominal.is_null() && "
-                                            + caughtVar
-                                            + ".exc.get() && "
-                                            + caughtVar
-                                            + ".exc.get()->java_kind == babble::JavaExcKind::kIndexOob)");
+                            alts.add(javaKindCond(caughtVar, "kIndexOob"));
                     case "java/lang/IllegalArgumentException", "java/lang/NumberFormatException" ->
-                            alts.add(
-                                    "("
-                                            + caughtVar
-                                            + ".nominal.is_null() && "
-                                            + caughtVar
-                                            + ".exc.get() && "
-                                            + caughtVar
-                                            + ".exc.get()->java_kind == babble::JavaExcKind::kIllegalArg)");
+                            alts.add(javaKindCond(caughtVar, "kIllegalArg"));
                     case "java/lang/NullPointerException" ->
-                            alts.add(
-                                    "("
-                                            + caughtVar
-                                            + ".nominal.is_null() && "
-                                            + caughtVar
-                                            + ".exc.get() && "
-                                            + caughtVar
-                                            + ".exc.get()->java_kind == babble::JavaExcKind::kNullPtr)");
+                            alts.add(javaKindCond(caughtVar, "kNullPtr"));
                     case "java/lang/ClassCastException" ->
-                            alts.add(
-                                    "("
-                                            + caughtVar
-                                            + ".nominal.is_null() && "
-                                            + caughtVar
-                                            + ".exc.get() && "
-                                            + caughtVar
-                                            + ".exc.get()->java_kind == babble::JavaExcKind::kClassCast)");
+                            alts.add(javaKindCond(caughtVar, "kClassCast"));
                     case "java/lang/ArrayStoreException" ->
-                            alts.add(
-                                    "("
-                                            + caughtVar
-                                            + ".nominal.is_null() && "
-                                            + caughtVar
-                                            + ".exc.get() && "
-                                            + caughtVar
-                                            + ".exc.get()->java_kind == babble::JavaExcKind::kArrayStore)");
+                            alts.add(javaKindCond(caughtVar, "kArrayStore"));
                     case "java/util/NoSuchElementException" ->
-                            alts.add(
-                                    "("
-                                            + caughtVar
-                                            + ".nominal.is_null() && "
-                                            + caughtVar
-                                            + ".exc.get() && "
-                                            + caughtVar
-                                            + ".exc.get()->java_kind == babble::JavaExcKind::kNoSuchElem)");
+                            alts.add(javaKindCond(caughtVar, "kNoSuchElem"));
                     case "java/lang/NegativeArraySizeException" ->
-                            alts.add(
-                                    "("
-                                            + caughtVar
-                                            + ".nominal.is_null() && "
-                                            + caughtVar
-                                            + ".exc.get() && "
-                                            + caughtVar
-                                            + ".exc.get()->java_kind == babble::JavaExcKind::kNegArraySize)");
+                            alts.add(javaKindCond(caughtVar, "kNegArraySize"));
                     case "java/lang/Throwable",
                             "java/lang/Exception",
                             "java/lang/RuntimeException" -> {
@@ -827,6 +760,46 @@ final class CppLoopTryAndPatternEmitter {
             }
         }
         return alts.isEmpty() ? "true" : String.join(" || ", alts);
+    }
+
+    private String pinForLoopHeapRef(
+            EmitCtx ctx, HirExpr iterable, CppVal iterVal, CppType.HeapRef hr) {
+        if (hr.isRawPointer()) {
+            return iterVal.expr();
+        }
+        if (CppExprEmitter.isPinnedImmutableReadExpr(ctx, iterable)
+                && fe.exprs.isPinnedArgExpr(iterVal)) {
+            return "(" + iterVal.expr() + ").get()";
+        }
+        String hold = ctx.nextTemp("fah");
+        if (hr.isUniquePtr() && !iterVal.moved() && !iterVal.expr().endsWith(")")) {
+            ctx.emitLine(
+                    "auto "
+                            + hold
+                            + " = babble::shared_ptr<const "
+                            + hr.structName()
+                            + ">::retain(("
+                            + iterVal.expr()
+                            + ").get());");
+        } else {
+            ctx.emitLine(hr.cppName() + " " + hold + " = " + iterVal.expr() + ";");
+        }
+        return hold + ".get()";
+    }
+
+    private static String javaKindCond(String caughtVar, String kind) {
+        return javaExcCond(caughtVar, "%s->java_kind == babble::JavaExcKind::" + kind);
+    }
+
+    private static String javaExcCond(String caughtVar, String predFmt) {
+        String exc = caughtVar + ".exc.get()";
+        return "("
+                + caughtVar
+                + ".nominal.is_null() && "
+                + exc
+                + " && "
+                + predFmt.formatted(exc)
+                + ")";
     }
 
     private void bindCatchVar(EmitCtx ctx, HirExpr.HirCatch hc, String caughtVar) {
