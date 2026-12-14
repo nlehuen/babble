@@ -296,7 +296,7 @@ final class CppMemberAndArrayEmitter {
                 emitStaticReceiverTdzIfNeeded(ctx, ds.receiver(), site);
                 String initFn =
                         staticCi.hir.isEnum() ? staticCi.enumInitFnName : staticCi.staticInitFnName;
-                ctx.emitLine("babble::bcall<" + site + "u>([&]() { " + initFn + "(); });");
+                emitLazyStaticInitCall(ctx, initFn, site);
                 String g = staticCi.staticFieldGlobals.get(ds.memberName());
                 CppType gt = staticCi.staticFieldTypes.get(ds.memberName());
                 ctx.emitLine(
@@ -316,12 +316,7 @@ final class CppMemberAndArrayEmitter {
                     && staticIi.staticFieldGlobals.containsKey(ds.memberName())) {
                 int site = fe.recordSite(ctx, ds.meta());
                 emitStaticReceiverTdzIfNeeded(ctx, ds.receiver(), site);
-                ctx.emitLine(
-                        "babble::bcall<"
-                                + site
-                                + "u>([&]() { "
-                                + staticIi.staticInitFnName
-                                + "(); });");
+                emitLazyStaticInitCall(ctx, staticIi.staticInitFnName, site);
                 String g = staticIi.staticFieldGlobals.get(ds.memberName());
                 CppType gt = staticIi.staticFieldTypes.get(ds.memberName());
                 ctx.emitLine(
@@ -545,7 +540,7 @@ final class CppMemberAndArrayEmitter {
             if (!ci.evaluatedOnce && CppEnumEmitter.hasDynamicEnumInit(ci)) {
                 ctx.emitLine(ci.enumInitFnName + "_reset();");
             }
-            ctx.emitLine("babble::bcall<" + site + "u>([&]() { " + ci.enumInitFnName + "(); });");
+            emitLazyStaticInitCall(ctx, ci.enumInitFnName, site);
             return new CppVal(
                     "babble::BabbleAny::retain(reinterpret_cast<babble::BabbleObj*>(const_cast<babble::BabbleClassVal*>(&"
                             + ci.classValName
@@ -555,7 +550,7 @@ final class CppMemberAndArrayEmitter {
         if (ci.perEval) {
             return emitPerEvalClassExpr(ctx, ci, ce.meta(), site);
         }
-        ctx.emitLine("babble::bcall<" + site + "u>([&]() { " + ci.staticInitFnName + "(); });");
+        emitLazyStaticInitCall(ctx, ci.staticInitFnName, site);
         if (ci.hir.isObject()) {
             CppType objT =
                     ci.instanceType(
@@ -591,7 +586,7 @@ final class CppMemberAndArrayEmitter {
         if (ii.perEval) {
             return emitPerEvalInterfaceExpr(ctx, ii, ie.meta());
         }
-        ctx.emitLine("babble::bcall<" + site + "u>([&]() { " + ii.staticInitFnName + "(); });");
+        emitLazyStaticInitCall(ctx, ii.staticInitFnName, site);
         return new CppVal(
                 "babble::BabbleAny::retain(reinterpret_cast<babble::BabbleObj*>(const_cast<babble::BabbleClassVal*>(&"
                         + ii.classValName
@@ -615,6 +610,17 @@ final class CppMemberAndArrayEmitter {
             }
         }
         return out;
+    }
+
+    private static void emitLazyStaticInitCall(EmitCtx ctx, String initFn, int site) {
+        ctx.emitLine(
+                "if (BABBLE_UNLIKELY("
+                        + initFn
+                        + "_state == 0)) babble::bcall<"
+                        + site
+                        + "u>([&]() { "
+                        + initFn
+                        + "(); });");
     }
 
     private String resolveCurrentEvalClsExpr(EmitCtx ctx, ClassInfo ci) {
@@ -658,7 +664,7 @@ final class CppMemberAndArrayEmitter {
         }
         int site = fe.recordSite(ctx, dn.meta());
         if (!ci.perEval && ci.hir.staticBlock() != null) {
-            ctx.emitLine("babble::bcall<" + site + "u>([&]() { " + ci.staticInitFnName + "(); });");
+            emitLazyStaticInitCall(ctx, ci.staticInitFnName, site);
         }
         int cIdx = Math.max(0, Math.min(dn.ctorIndex(), ci.ctors.size() - 1));
         CtorInfo ctor = ci.ctors.get(cIdx);
@@ -681,7 +687,9 @@ final class CppMemberAndArrayEmitter {
             callArgs.add(bound.optMaskLiteral());
         }
         String rawCall = ctor.cppName() + "(" + String.join(", ", callArgs) + ")";
-        if (ci.isPodRecord && ci.hir.fastRecord()) {
+        if (ci.isPodRecord
+                && (ci.hir.fastRecord()
+                        || CppPodRecordPlanner.isPodCtorNoexcept(fe.linker, ci, ctor))) {
             return new CppVal(rawCall, ctor.returnType());
         }
         return new CppVal(
@@ -963,7 +971,7 @@ final class CppMemberAndArrayEmitter {
             String g = stCi.staticFieldGlobals.get(memberName);
             if (!stCi.perEval) {
                 String initFn = stCi.hir.isEnum() ? stCi.enumInitFnName : stCi.staticInitFnName;
-                ctx.emitLine("babble::bcall<" + site + "u>([&]() { " + initFn + "(); });");
+                emitLazyStaticInitCall(ctx, initFn, site);
                 ctx.emitLine(
                         "if (!"
                                 + g
@@ -1000,12 +1008,7 @@ final class CppMemberAndArrayEmitter {
         if (stIi != null && stIi.staticFieldGlobals.containsKey(memberName)) {
             String g = stIi.staticFieldGlobals.get(memberName);
             if (!stIi.perEval) {
-                ctx.emitLine(
-                        "babble::bcall<"
-                                + site
-                                + "u>([&]() { "
-                                + stIi.staticInitFnName
-                                + "(); });");
+                emitLazyStaticInitCall(ctx, stIi.staticInitFnName, site);
                 ctx.emitLine(
                         "if (!"
                                 + g

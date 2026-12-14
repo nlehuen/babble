@@ -690,13 +690,42 @@ public final class CppTypes {
                         }
                     }
                     CppType withCap = applyCapAndBorrow(acc, cap, borrow);
-                    return allowNull ? makeNullable(withCap, resolver) : withCap;
+                    CppType res = allowNull ? makeNullable(withCap, resolver) : withCap;
+                    return collapseNonBorrowingCopyableReturn(fn, res, resolver);
                 }
             }
             return "Ljava/lang/Object;".equals(desc) ? ANY : UNIT;
         }
         CppType t = fromDescriptorAndChecked(null, desc, allowNull, resolver, cap, borrow);
-        return (t instanceof CppType.UnitType && !"V".equals(desc)) ? ANY : t;
+        CppType res = (t instanceof CppType.UnitType && !"V".equals(desc)) ? ANY : t;
+        return collapseNonBorrowingCopyableReturn(fn, res, resolver);
+    }
+
+    static CppType collapseNonBorrowingCopyableReturn(
+            HirFunction fn, CppType ret, TypeResolver resolver) {
+        if (!(ret instanceof CppType.HeapRef hr) || !hr.isLoanPtr() || !hr.copyableValue()) {
+            return ret;
+        }
+        if (fn.ownerClassId() >= 0) {
+            CppType selfT =
+                    resolver.resolveClassInCurrentModule(
+                            fn.ownerClassId(),
+                            Capability.CONST_BORROWED,
+                            BorrowFlavor.RAW_PTR,
+                            false);
+            if (selfT instanceof CppType.HeapRef sHr && sHr.structName().equals(hr.structName())) {
+                return ret;
+            }
+        }
+        for (HirParam p : fn.params()) {
+            CppType pt = fromParam(p, resolver, true);
+            if (pt instanceof CppType.AnyRef
+                    || (pt instanceof CppType.HeapRef pHr
+                            && pHr.structName().equals(hr.structName()))) {
+                return ret;
+            }
+        }
+        return hr.withCapAndBorrow(Capability.CONST_SHARED, BorrowFlavor.NONE);
     }
 
     public static CppType fromVar(HirVar v, CppType initType, TypeResolver resolver) {
@@ -704,16 +733,22 @@ public final class CppTypes {
             return new CppType.Scalar(v.primitiveKind());
         }
         Capability cap = v.capability();
+        if (initType instanceof CppType.HeapRef initHr
+                && (initHr.isLoanPtr() || initHr.isRawPointer())) {
+            cap = Capability.join(cap, initHr.cap());
+        }
         // Borrowed local bindings use loan_ptr<T> so both zero-RC borrows and owned loans work
-        // soundly across BorrowLiveness early moves and loop reassignments (BIP050-D2).
+        // soundly across BorrowLiveness early moves and loop reassignments (BIP050-D2). If the
+        // initializer is an already-collapsed §4.9 deeply immutable shared_ptr, keep shared_ptr.
         BorrowFlavor borrow =
-                (!v.mutable() && !v.cell() && cap.isBorrowed())
+                (cap.isBorrowed()
+                                && !(initType instanceof CppType.HeapRef ihr
+                                        && ihr.copyableValue()
+                                        && ihr.borrow() == BorrowFlavor.NONE))
                         ? BorrowFlavor.LOAN
                         : BorrowFlavor.NONE;
-        if (v.mutable() || v.cell()) {
-            if (cap.isUnique() || cap.isBorrowed()) {
-                cap = cap.isConst() ? Capability.CONST_SHARED : Capability.MUT_SHARED;
-            }
+        if ((v.mutable() || v.cell()) && cap.isUnique()) {
+            cap = cap.isConst() ? Capability.CONST_SHARED : Capability.MUT_SHARED;
         }
         if (initType != null && !(initType instanceof CppType.Unsupported)) {
             if (initType instanceof CppType.UnitType) {

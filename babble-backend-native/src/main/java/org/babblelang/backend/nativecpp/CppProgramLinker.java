@@ -55,7 +55,25 @@ public final class CppProgramLinker {
             boolean hasEnv,
             boolean hasOptMask,
             boolean nothrow,
-            HirFunction hir) {}
+            HirFunction hir) {
+        FunctionEntry withNothrow(boolean nextNothrow) {
+            return nothrow == nextNothrow
+                    ? this
+                    : new FunctionEntry(
+                            modIdx,
+                            modDisplayName,
+                            fnId,
+                            babbleName,
+                            frameSymbol,
+                            cppName,
+                            returnType,
+                            paramTypes,
+                            hasEnv,
+                            hasOptMask,
+                            nextNothrow,
+                            hir);
+        }
+    }
 
     record GlobalEntry(
             int modIdx, String name, String cppName, CppType type, boolean definitelyDefined) {}
@@ -100,7 +118,7 @@ public final class CppProgramLinker {
     private CppProgramLinker(NativeCompileOptions options) {
         this.options = options;
         this.siteTable = new CppSiteTable(options.debug());
-        this.objects = new CppObjectModel();
+        this.objects = new CppObjectModel("rc".equals(options.gc()));
     }
 
     public static LinkResult link(List<ModuleInput> inputs, NativeCompileOptions options) {
@@ -248,8 +266,9 @@ public final class CppProgramLinker {
         for (ModuleEntry me : modules) {
             discoverModuleFunctions(me);
         }
-        // Phase 3: Finalize closure/class captures and constructors
+        // Phase 3: Finalize closure/class captures, constructors, and cross-module C++ noexcept
         objects.resolveCapturesAndConstructors();
+        CppPodRecordPlanner.refineCrossModuleNothrowFunctions(this);
         CppNoGcChecker.check(this);
 
         if (!errors.isEmpty()) {

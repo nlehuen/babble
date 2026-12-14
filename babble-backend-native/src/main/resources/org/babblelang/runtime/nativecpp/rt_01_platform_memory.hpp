@@ -1205,9 +1205,9 @@ public:
         return *this;
     }
 
-    ~unique_ptr() { reset(); }
+    BABBLE_ALWAYS_INLINE ~unique_ptr() noexcept { reset(); }
 
-    void reset(T* p = nullptr) noexcept {
+    BABBLE_ALWAYS_INLINE void reset(T* p = nullptr) noexcept {
         if (ptr_) {
             // Unique owner: rc is statically 1 (unless immortal singleton); bypass atomic dec if 1
             auto* h = reinterpret_cast<BabbleHeader*>(const_cast<MutableT*>(ptr_));
@@ -1313,7 +1313,7 @@ public:
         return *this;
     }
 
-    ~shared_ptr() { bb_dec_ref(hdr(ptr_)); }
+    BABBLE_ALWAYS_INLINE ~shared_ptr() noexcept { bb_dec_ref(hdr(ptr_)); }
 
     const MutableT* get() const noexcept { return ptr_; }
     const MutableT* operator->() const noexcept { return ptr_; }
@@ -1423,14 +1423,14 @@ public:
         return *this;
     }
 
-    ~mut_shared_ptr() { bb_dec_ref(hdr(ptr_)); }
+    BABBLE_ALWAYS_INLINE ~mut_shared_ptr() noexcept { bb_dec_ref(hdr(ptr_)); }
 
     // Viewpoint adaptation (BIP053 §4.4): const receiver reading a mut_shared field -> const shared!
     shared_ptr<const T> as_const_shared() const noexcept {
         return shared_ptr<const T>::retain(ptr_);
     }
 
-    void reset(T* p = nullptr) noexcept {
+    BABBLE_ALWAYS_INLINE void reset(T* p = nullptr) noexcept {
         bb_dec_ref(hdr(ptr_));
         ptr_ = p;
         maybe_track(ptr_);
@@ -1533,9 +1533,9 @@ public:
         return *this;
     }
 
-    ~loan_ptr() { reset(); }
+    BABBLE_ALWAYS_INLINE ~loan_ptr() noexcept { reset(); }
 
-    void reset() noexcept {
+    BABBLE_ALWAYS_INLINE void reset() noexcept {
         if (owned_ && ptr_) {
             bb_dec_ref(reinterpret_cast<const BabbleHeader*>(const_cast<MutableT*>(ptr_)));
         }
@@ -1548,26 +1548,6 @@ public:
     T& operator*() const noexcept { return *ptr_; }
     bool is_null() const noexcept { return ptr_ == nullptr; }
     bool is_owned() const noexcept { return owned_; }
-
-    shared_ptr<const MutableT> into_shared() && noexcept {
-        const MutableT* p = ptr_;
-        bool own = owned_;
-        ptr_ = nullptr;
-        owned_ = false;
-        return own
-            ? shared_ptr<const MutableT>::adopt(p)
-            : shared_ptr<const MutableT>::retain(p);
-    }
-
-    mut_shared_ptr<MutableT> into_mut_shared() && noexcept {
-        MutableT* p = const_cast<MutableT*>(ptr_);
-        bool own = owned_;
-        ptr_ = nullptr;
-        owned_ = false;
-        return own
-            ? mut_shared_ptr<MutableT>::adopt(p)
-            : mut_shared_ptr<MutableT>::retain(p);
-    }
 };
 
 // Uniform 8-byte polymorphic reference (`any` / `any?` / erased container element).

@@ -168,6 +168,11 @@ final class CppExprEmitter {
             return inner;
         }
         CppType narrowed = CppTypes.fromMeta(n.meta(), fe.linker.objects);
+        if (inner.type() instanceof CppType.HeapRef srcHr
+                && (srcHr.isLoanPtr() || srcHr.isRawPointer())
+                && narrowed instanceof CppType.HeapRef dstHr) {
+            narrowed = dstHr.withCapAndBorrow(srcHr.cap(), BorrowFlavor.LOAN);
+        }
         if (narrowed instanceof CppType.UnitType
                 || narrowed instanceof CppType.Unsupported
                 || narrowed instanceof CppType.AnyRef
@@ -1018,7 +1023,7 @@ final class CppExprEmitter {
         return materializeForSeq(ctx, v);
     }
 
-    private static boolean isPinnedImmutableReadExpr(EmitCtx ctx, HirExpr expr) {
+    static boolean isPinnedImmutableReadExpr(EmitCtx ctx, HirExpr expr) {
         HirExpr cur = expr;
         while (true) {
             if (cur instanceof HirExpr.Narrow n) cur = n.operand();

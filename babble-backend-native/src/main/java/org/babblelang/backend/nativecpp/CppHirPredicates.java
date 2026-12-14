@@ -542,14 +542,20 @@ final class CppHirPredicates {
                     && java.util.Objects.equals(hA.podArrayElem(), hB.podArrayElem())) {
                 org.babblelang.analysis.model.Capability jc =
                         org.babblelang.analysis.model.Capability.join(hA.cap(), hB.cap());
-                if (jc.isUnique() || jc.isBorrowed()) {
+                if (jc.isUnique()) {
                     jc =
                             jc.isConst()
                                     ? org.babblelang.analysis.model.Capability.CONST_SHARED
                                     : org.babblelang.analysis.model.Capability.MUT_SHARED;
                 }
-                return hA.withCapAndBorrow(jc, CppTypes.BorrowFlavor.NONE)
-                        .asNullable(hA.nullable() || hB.nullable());
+                CppTypes.BorrowFlavor jb =
+                        (jc.isBorrowed()
+                                        && !(hA.copyableValue()
+                                                && hA.borrow() == CppTypes.BorrowFlavor.NONE
+                                                && hB.borrow() == CppTypes.BorrowFlavor.NONE))
+                                ? CppTypes.BorrowFlavor.LOAN
+                                : CppTypes.BorrowFlavor.NONE;
+                return hA.withCapAndBorrow(jc, jb).asNullable(hA.nullable() || hB.nullable());
             }
         }
         return CppTypes.ANY;
