@@ -3,14 +3,14 @@
 References: BIP007, BIP016, BIP017, BIP019, EffectChecker
 
 ```babble
-;; babble module=eff_mod.ba
+# babble module=eff_mod.ba
 export axiom java.lang.Math.abs: fn pure nothrow
 export axiom java.util.List.add: fn mut
 export def abs2 = java.lang.Math.abs
 ```
 
 ```babble
-;; babble preamble
+# babble preamble
 def Box = class (var v: int) (
     def mutThis = fn mut () -> ( this.v += 1 )
 )
@@ -23,8 +23,8 @@ babblebabble: expects a front-end error; uses Java classes
 ## Case 1
 
 ```babble
-;; skip interpreter-lean: virtual modules
-;; skip wasm, native: not portable: java.*
+# skip interpreter-lean: virtual modules
+# skip wasm, native: not portable: java.*
 def em = import("eff_mod.ba")
 axiom java.lang.Integer.bitCount: fn io
 def myAbs = java.lang.Math.abs
@@ -37,7 +37,7 @@ assert(ext(7) == 3)
 ## Error: pure is the default on functions: only use pure with axiom
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def f = fn pure (): int -> ( 1 )
 ```
 
@@ -48,7 +48,7 @@ pure is the default on functions: only use pure with axiom
 ## Error: axiom requires at least one effect modifier
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def f = fn axiom (): int -> ( 1 )
 ```
 
@@ -59,18 +59,17 @@ axiom requires at least one effect modifier
 ## Error: axiom must appear first before effect modifiers
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
 def f = fn nothrow axiom (): int -> ( 1 )
 ```
 
 ```error
-axiom must appear first before effect modifiers
+Syntax error: unexpected 'axiom'
 ```
 
 ## Error: axiom and io cannot be combined
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def f = fn axiom io (): int -> ( 1 )
 ```
 
@@ -81,29 +80,29 @@ axiom and io cannot be combined
 ## Error: io already implies volatile: use io alone
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def f = fn io volatile (): int -> ( 1 )
 ```
 
 ```error
-io already implies volatile: use io alone
+Syntax error: unexpected 'volatile'
 ```
 
 ## Error: Duplicate effect modifier: nothrow
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def f = fn nothrow nothrow (): int -> ( 1 )
 ```
 
 ```error
-Duplicate effect modifier: nothrow
+Syntax error: unexpected 'nothrow'
 ```
 
 ## Error: Duplicate parameter modifier: mut
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def f = fn (x: mut mut Box): int -> ( x.v )
 ```
 
@@ -114,7 +113,7 @@ Syntax error: unexpected 'mut'
 ## Error: Duplicate parameter modifier: shared
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def f = fn (x: shared shared Box): int -> ( 0 )
 ```
 
@@ -125,7 +124,7 @@ Syntax error: unexpected 'shared'
 ## Error: mut on a function requires a receiver (this): mark mutated parameter...
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def f = fn mut (): int -> ( 1 )
 ```
 
@@ -136,7 +135,7 @@ mut on a function requires a receiver (this): mark mutated parameters with mut
 ## Error: shared on a function requires a receiver (this): mark escaping param...
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def f = fn shared (): int -> ( 1 )
 ```
 
@@ -147,7 +146,7 @@ shared on a function requires a receiver (this): mark escaping parameters with s
 ## Error: axiom is not allowed in a function type
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def f: fn axiom pure (): int = fn (): int -> ( 1 )
 ```
 
@@ -169,7 +168,7 @@ ok
 ## pure + mut on parameter
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def f = fn axiom pure (x: mut int): int -> ( 1 )
 ```
 
@@ -180,9 +179,9 @@ pure and mut are mutually exclusive: use mut (or volatile mut)
 ## pure + mut on receiver (this)
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def C = class () (
-    def m = fn axiom pure mut (): int -> ( 1 )
+    def m = fn axiom mut pure (): int -> ( 1 )
 )
 ```
 
@@ -193,7 +192,7 @@ pure and mut are mutually exclusive: use mut (or volatile mut)
 ## axiom inside a verified constrained function
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def f = fn (): int -> (
     axiom java.lang.Math.abs: fn pure
     1
@@ -227,7 +226,7 @@ assert(monoD(3.0) == 6.0)
 ## Error: Function badComm declared commutative violates commutative guarantee
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def badComm = fn commutative (a: int, b: int): int -> ( a - b )
 ```
 
@@ -238,7 +237,7 @@ Function badComm declared commutative violates commutative guarantee
 ## Error: Function badAssoc declared associative violates associative guarantee
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def badAssoc = fn associative (a: string, b: string): string -> ( a + b + "!" )
 ```
 
@@ -249,7 +248,7 @@ Function badAssoc declared associative violates associative guarantee
 ## Error: Function badIdemp declared idempotent violates idempotent guarantee
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def badIdemp = fn idempotent (x: int): int -> ( x + 1 )
 ```
 
@@ -260,7 +259,7 @@ Function badIdemp declared idempotent violates idempotent guarantee
 ## Error: Function badInj declared injective violates injective guarantee
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def badInj = fn injective (x: int): int -> ( x * 0 )
 ```
 
@@ -271,7 +270,7 @@ Function badInj declared injective violates injective guarantee
 ## SAM callback propagation: io lambda inside pure-by-default function violates pure
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def l: mut java.util.List of int = java.util.ArrayList()
 l.add(1)
 def p = fn (xs: java.util.List of int) -> (
@@ -295,7 +294,7 @@ assert(C(4).escape()() == 4)
 ## Error: Borrowed parameter x escapes via outer variable sink: mark parameter...
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 var sink: Box? = null
 def leak = fn io (x: Box) -> ( sink = x )
 ```
@@ -307,7 +306,7 @@ Borrowed parameter x escapes via outer variable sink: mark parameter as shared x
 ## Error: Inner closure mutates this: enclosing function is not declared mut
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def C = class (var v: int) (
     def bad = fn () -> (
         def inner = fn mut () -> ( this.v += 1 )
@@ -323,7 +322,7 @@ Inner closure mutates this: enclosing function is not declared mut
 ## Error: Cannot mutate parameter b (mut method b.mutThis): mark parameter as ...
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def g = fn (b: Box) -> ( b.mutThis() )
 ```
 

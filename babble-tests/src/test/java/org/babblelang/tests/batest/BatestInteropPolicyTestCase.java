@@ -23,7 +23,7 @@ public class BatestInteropPolicyTestCase {
     private static final Pattern INTERNAL = Pattern.compile("org\\.babblelang\\.(?!tests\\b)\\w");
 
     /** A skip declaration ({@code BIP067-D2}): metadata whose reason may name a Java class. */
-    private static final Pattern SKIP_DECLARATION = Pattern.compile("^;;\\s*skip\\s");
+    private static final Pattern SKIP_DECLARATION = Pattern.compile("^#\\s*skip\\s");
 
     @Test
     public void specsDoNotReachBabbleInternalsThroughInterop() throws IOException {
@@ -48,7 +48,7 @@ public class BatestInteropPolicyTestCase {
                         "# References org.babblelang.opt.HirPurity in prose",
                         "",
                         "```babble",
-                        ";; skip wasm: not portable: org.babblelang.runtime.jvm.Tuple.size",
+                        "# skip wasm: not portable: org.babblelang.runtime.jvm.Tuple.size",
                         "def d = import(\"org.babblelang.tests\").JavaClassDemo",
                         "def x = org.babblelang.runtime.jvm.Values",
                         "```",

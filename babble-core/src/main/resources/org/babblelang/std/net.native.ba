@@ -1,5 +1,5 @@
-;; Layer 3: Native C++17 / Cosmopolitan overlay for std/net (BIP050-I3, BIP051-D4, BIP051-D7, BIP051-D24).
-;; Provides TCP/UDP sockets, DNS resolution, and HttpClient over Cosmopolitan's POSIX BSD socket PAL.
+# Layer 3: Native C++17 / Cosmopolitan overlay for std/net (BIP050-I3, BIP051-D4, BIP051-D7, BIP051-D24).
+# Provides TCP/UDP sockets, DNS resolution, and HttpClient over Cosmopolitan's POSIX BSD socket PAL.
 
 def core = import("./internal/net_core.ba")
 def time = import("std/time")
@@ -11,15 +11,15 @@ axiom native.rt.net_tcp_connect: fn io (host: string, port: int, timeoutMs: long
 axiom native.rt.net_tcp_listen: fn io (host: string, port: int): int
 axiom native.rt.net_tcp_accept: fn io (listenFd: int): int
 axiom native.rt.net_set_read_timeout: fn io (fd: int, timeoutMs: long): int
-axiom native.rt.net_local_addr: fn io (fd: int): tuple of (string, int)?
-axiom native.rt.net_peer_addr: fn io (fd: int): tuple of (string, int)?
+axiom native.rt.net_local_addr: fn io (fd: int): tuple? of (string, int)
+axiom native.rt.net_peer_addr: fn io (fd: int): tuple? of (string, int)
 axiom native.rt.net_sock_read: fn io (fd: int, buf: mut array of byte, offset: int, len: int): int
 axiom native.rt.net_sock_write: fn io (fd: int, buf: array of byte, offset: int, len: int): int
 axiom native.rt.net_sock_close: fn io nothrow (fd: int): int
 axiom native.rt.net_udp_bind: fn io (host: string, port: int): int
 axiom native.rt.net_udp_send_to: fn io (fd: int, data: array of byte, host: string, port: int): int
-axiom native.rt.net_udp_recv_from: fn io (fd: int, maxBytes: int): shared tuple of (shared array of byte, string, int)?
-axiom native.rt.net_dns_resolve: fn io (host: string): shared (list of string)?
+axiom native.rt.net_udp_recv_from: fn io (fd: int, maxBytes: int): shared tuple? of (shared array of byte, string, int)
+axiom native.rt.net_dns_resolve: fn io (host: string): shared list? of string
 axiom native.rt.net_http_request_raw: fn io (
     method: string,
     host: string,
@@ -27,7 +27,7 @@ axiom native.rt.net_http_request_raw: fn io (
     pathAndQuery: string,
     headers: map of (string, string),
     body: string?
-): shared tuple of (int, shared map of (string, string), shared array of byte)?
+): shared tuple? of (int, shared map of (string, string), shared array of byte)
 
 export def NetErrorKind = core.NetErrorKind
 export def NetError = core.NetError
@@ -54,7 +54,7 @@ def lastNetError = fn io (addr: string?): core.NetError -> (
 export def TcpStream = class (
     private def handleId: int
 ) implements io.Reader, io.Writer, Closer (
-    def read = fn io mut (buf: mut array of byte, offset: int = 0, len: int = -1): int -> (
+    def read = fn mut io (buf: mut array of byte, offset: int = 0, len: int = -1): int -> (
         def actualLen = if len < 0 then (buf.size() - offset) else (len)
         if actualLen == 0 then (return 0)
         def n = native.rt.net_sock_read(this.handleId, buf, offset, actualLen)
@@ -62,7 +62,7 @@ export def TcpStream = class (
         n
     )
 
-    def write = fn io mut (buf: array of byte, offset: int = 0, len: int = -1): int -> (
+    def write = fn mut io (buf: array of byte, offset: int = 0, len: int = -1): int -> (
         def actualLen = if len < 0 then (buf.size() - offset) else (len)
         if actualLen == 0 then (return 0)
         def n = native.rt.net_sock_write(this.handleId, buf, offset, actualLen)
@@ -70,7 +70,7 @@ export def TcpStream = class (
         n
     )
 
-    def flush = fn io mut (): null -> (null)
+    def flush = fn mut io (): void -> (null)
 
     def peerAddr = fn io (): core.SocketAddr -> (
         def t = native.rt.net_peer_addr(this.handleId)
@@ -78,13 +78,13 @@ export def TcpStream = class (
         core.SocketAddr(t.get(0), t.get(1))
     )
 
-    def setReadTimeout = fn io mut (d: time.Duration?): null -> (
+    def setReadTimeout = fn mut io (d: time.Duration?): void -> (
         def ms = if d == null then (0L) else (d.inMillis())
         if native.rt.net_set_read_timeout(this.handleId, ms) < 0 then (throw lastNetError(null))
         null
     )
 
-    def close = fn io mut (): null -> (
+    def close = fn mut io (): void -> (
         discard(native.rt.net_sock_close(this.handleId))
         null
     )
@@ -105,7 +105,7 @@ export def TcpListener = class (
         core.SocketAddr(t.get(0), t.get(1))
     )
 
-    def close = fn io mut (): null -> (
+    def close = fn mut io (): void -> (
         discard(native.rt.net_sock_close(this.handleId))
         null
     )
@@ -114,7 +114,7 @@ export def TcpListener = class (
 export def UdpPacket = record (
     data: array of byte,
     sender: core.SocketAddr
-) ()
+)
 
 export def UdpSocket = class (
     private def handleId: int
@@ -137,7 +137,7 @@ export def UdpSocket = class (
         UdpPacket(pkt.get(0), core.SocketAddr(pkt.get(1), pkt.get(2)))
     )
 
-    def close = fn io mut (): null -> (
+    def close = fn mut io (): void -> (
         discard(native.rt.net_sock_close(this.handleId))
         null
     )
@@ -175,7 +175,7 @@ def NativeNet = class () implements Net (
         if raw == null then (throw lastNetError(host))
         def out = list of core.IpAddr ()
         var i = 0
-        while i < raw.size() then (
+        while i < raw.size() do (
             def parsed = core.parseIp(raw.get(i))
             if parsed != null then (out.add(parsed))
             i += 1
@@ -205,7 +205,7 @@ def NativeHttpClient = class () implements core.HttpClient (
         def rawBytes = res.get(2)
         def bodyCopy = array of byte (rawBytes.size())
         var i = 0
-        while i < rawBytes.size() then (
+        while i < rawBytes.size() do (
             bodyCopy.set(i, rawBytes.get(i))
             i += 1
         )

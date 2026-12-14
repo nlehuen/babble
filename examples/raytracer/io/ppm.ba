@@ -1,5 +1,5 @@
-;; Portable ASCII P3 PPM pixel sink backed by std/io.BufferedWriter and std/text.StringBuilder.
-;; Works identically across interpret, JVM, AOT jar, and Wasm Node.js.
+# Portable ASCII P3 PPM pixel sink backed by std/io.BufferedWriter and std/text.StringBuilder.
+# Works identically across interpret, JVM, AOT jar, and Wasm Node.js.
 
 def io = import("std/io")
 def text = import("std/text")
@@ -9,26 +9,26 @@ export def PpmSink = class (out: mut shared io.Writer = io.stdout) implements Pi
     private def writer: mut io.BufferedWriter = io.BufferedWriter(out, 8192)
     private def rowBuf: mut text.StringBuilder = text.StringBuilder(2048)
 
-    def begin = fn io mut (width: int, height: int): null -> (
+    def begin = fn mut io (width: int, height: int): void -> (
         this.writer.writeLine("P3")
         this.writer.writeLine("" + width + " " + height)
         this.writer.writeLine("255")
         null
     )
 
-    def setPixel = fn io mut (x: int, y: int, r: int, g: int, b: int): null -> (
+    def setPixel = fn mut io (x: int, y: int, r: int, g: int, b: int): void -> (
         this.rowBuf.append("" + r + " " + g + " " + b)
         this.rowBuf.appendChar('\n')
         null
     )
 
-    def endRow = fn io mut (y: int): null -> (
+    def endRow = fn mut io (y: int): void -> (
         this.writer.writeString(this.rowBuf.toString())
         this.rowBuf.clear()
         null
     )
 
-    def finish = fn io mut (): null -> (
+    def finish = fn mut io (): void -> (
         this.writer.flush()
         null
     )

@@ -3,12 +3,12 @@
 Covers `BytesReader`, `BytesWriter`, `BufferedReader`, `BufferedWriter`, `copy`, `using`, `Path`, `parseIpv4`, `parseIp`, `parseUrl`, `Url.toString`, and `HttpResponse`.
 
 ```babble
-;; babble preamble
+# babble preamble
 def io = import("std/io")
 def text = import("std/text")
 def throws = fn io (g: fn io (): any?): bool -> (
     var ok = false
-    try (g()) catch _ then (ok = true)
+    try (g()) catch _ (ok = true)
     ok
 )
 ```
@@ -118,7 +118,7 @@ assert(io.IoErrorKind.NOT_FOUND.toString() == "NOT_FOUND")
 ```babble
 def K = io.IoErrorKind
 assert(K.values().size() == 10 and K.valueOf("NOPE") == null)
-for k in K.values() then (assert(K.valueOf(k.name) == k))
+for k in K.values() do (assert(K.valueOf(k.name) == k))
 ```
 
 ## `IoErrorKind` exhaustive `match`
@@ -127,9 +127,9 @@ for k in K.values() then (assert(K.valueOf(k.name) == k))
 def K = io.IoErrorKind
 def f = fn (k: io.IoErrorKind): int -> (
     match k
-    case K.NOT_FOUND | K.PERMISSION_DENIED | K.ALREADY_EXISTS then (1)
-    case K.IS_DIRECTORY | K.NOT_DIRECTORY | K.BROKEN_PIPE then (2)
-    case K.UNEXPECTED_EOF | K.INVALID_DATA | K.UNSUPPORTED | K.OTHER then (3)
+    case K.NOT_FOUND or K.PERMISSION_DENIED or K.ALREADY_EXISTS then (1)
+    case K.IS_DIRECTORY or K.NOT_DIRECTORY or K.BROKEN_PIPE then (2)
+    case K.UNEXPECTED_EOF or K.INVALID_DATA or K.UNSUPPORTED or K.OTHER then (3)
 )
 assert(f(K.NOT_FOUND) == 1 and f(K.BROKEN_PIPE) == 2 and f(K.OTHER) == 3)
 ```
@@ -192,7 +192,7 @@ resp.close()
 def net = import("std/net")
 def K = net.NetErrorKind
 assert(K.values().size() == 8 and K.valueOf("NOPE") == null)
-for k in K.values() then (assert(K.valueOf(k.name) == k))
+for k in K.values() do (assert(K.valueOf(k.name) == k))
 ```
 
 ## `NetErrorKind` exhaustive `match`
@@ -202,9 +202,9 @@ def net = import("std/net")
 def K = net.NetErrorKind
 def f = fn (k: net.NetErrorKind): int -> (
     match k
-    case K.CONNECTION_REFUSED | K.TIMED_OUT | K.DNS_FAILED then (1)
-    case K.INVALID_URL | K.HTTP_ERROR | K.ADDR_IN_USE then (2)
-    case K.UNSUPPORTED | K.OTHER then (3)
+    case K.CONNECTION_REFUSED or K.TIMED_OUT or K.DNS_FAILED then (1)
+    case K.INVALID_URL or K.HTTP_ERROR or K.ADDR_IN_USE then (2)
+    case K.UNSUPPORTED or K.OTHER then (3)
 )
 assert(f(K.CONNECTION_REFUSED) == 1 and f(K.HTTP_ERROR) == 2 and f(K.OTHER) == 3)
 ```

@@ -318,7 +318,7 @@ public class WasmWriterTestCase {
     public void fbipReuseSkipsRecordReuseOnWasmTargets() throws Exception {
         String code =
                 """
-                export def Box = record (n: int, arr: mut array of int) ()
+                export def Box = record (n: int, arr: mut array of int)
                 export def inc = fn (b: mut unique Box): Box -> (
                     Box(b.n + 1, b.arr)
                 )

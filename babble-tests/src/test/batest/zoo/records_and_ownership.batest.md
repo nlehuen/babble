@@ -11,7 +11,7 @@ The exhibits of [BIP045](../../../../../docs/design/05-reference/bip045_the-opti
 Exhibit [Z6.1](../../../../../docs/design/05-reference/bip045_the-optimization-zoo.md#Z6.1) of BIP045.
 
 ```babble
-def Pair = record (a: int, b: int) ()
+def Pair = record (a: int, b: int)
 
 def firstSum = fn (x: int, y: int): int -> (
     Pair(x + y, x - y).a
@@ -19,7 +19,7 @@ def firstSum = fn (x: int, y: int): int -> (
 ```
 
 ```babble
-;; babble equivalent fn=firstSum
+# babble equivalent fn=firstSum
 def firstSum = fn (x: int, y: int): int -> (
     x + y
 )
@@ -32,8 +32,8 @@ def firstSum = fn (x: int, y: int): int -> (
 Exhibit [Z6.2](../../../../../docs/design/05-reference/bip045_the-optimization-zoo.md#Z6.2) of BIP045.
 
 ```babble
-;; skip interpreter-lean: unsupported: 'match'
-def Point = record (x: int, y: int) ()
+# skip interpreter-lean: unsupported: 'match'
+def Point = record (x: int, y: int)
 
 def manhattan = fn (a: int, b: int): int -> (
     match Point(a, b)
@@ -84,7 +84,7 @@ def Vec2 = record (x: double, y: double) (
 
 def walk = fn (n: int): double -> (
     var p = Vec2(0.0, 0.0)
-    for _ in 0..<n then (
+    for _ in 0..<n do (
         p = p.plus(Vec2(1.0, 2.0))
     )
     p.x + p.y
@@ -127,7 +127,7 @@ The After program of exhibit [Z6.3](../../../../../docs/design/05-reference/bip0
 def walk = fn (n: int): double -> (
     var p_x = 0.0
     var p_y = 0.0
-    for _ in 0..<n then (
+    for _ in 0..<n do (
         p_x = p_x + 1.0
         p_y = p_y + 2.0
     )
@@ -142,11 +142,11 @@ def walk = fn (n: int): double -> (
 Exhibit [Z6.4](../../../../../docs/design/05-reference/bip045_the-optimization-zoo.md#Z6.4) of BIP045.
 
 ```babble
-def Vec3 = record (x: double, y: double, z: double) ()
+def Vec3 = record (x: double, y: double, z: double)
 
 def heavyScore = fn (a: Vec3, b: Vec3): double -> (
-    ;; Non-trailing return keeps heavyScore out of InlinePass;
-    ;; UnboxedBorrowSpecializer still flattens `a` and `b` into 6 scalar params:
+    # Non-trailing return keeps heavyScore out of InlinePass;
+    # UnboxedBorrowSpecializer still flattens `a` and `b` into 6 scalar params:
     if a.x < 0.0 then (return 0.0)
     a.x * b.x + a.y * b.y + a.z * b.z
 )
@@ -197,7 +197,7 @@ def caller = fn (t: double): double -> (
 Exhibit [Z6.5](../../../../../docs/design/05-reference/bip045_the-optimization-zoo.md#Z6.5) of BIP045.
 
 ```babble
-;; skip interpreter-lean: unsupported: 'list'
+# skip interpreter-lean: unsupported: 'list'
 def pushItem = fn (xs: mut unique list of int, v: int): mut unique list of int -> (
     def res = list(from: move(xs))
     res.add(v)
@@ -229,8 +229,8 @@ The After program of exhibit [Z6.5](../../../../../docs/design/05-reference/bip0
 
 ```babble
 def pushItem = fn (xs: mut unique list of int, v: int): mut unique list of int -> (
-    ;; `xs` is proven unaliased and dead after `move(xs)`:
-    ;; reuses `xs` directly in place (falling back to copy only for non-ArrayList inputs)
+    # `xs` is proven unaliased and dead after `move(xs)`:
+    # reuses `xs` directly in place (falling back to copy only for non-ArrayList inputs)
     xs.add(v)
     xs
 )
@@ -243,7 +243,7 @@ def pushItem = fn (xs: mut unique list of int, v: int): mut unique list of int -
 Exhibit [Z6.6](../../../../../docs/design/05-reference/bip045_the-optimization-zoo.md#Z6.6) of BIP045.
 
 ```babble
-def Bucket = record (items: list of int, count: int) ()
+def Bucket = record (items: list of int, count: int)
 
 def bump = fn (b: unique Bucket): Bucket -> (
     Bucket(b.items, b.count + 1)
@@ -269,13 +269,13 @@ fn bump (b:obj) -> obj {nothrow unique}
 The After program of exhibit [Z6.6](../../../../../docs/design/05-reference/bip045_the-optimization-zoo.md#Z6.6), which shows the work left at run time rather than an equivalent program, runs in every mode.
 
 ```babble
-def Bucket = record (items: list of int, count: int) ()
+def Bucket = record (items: list of int, count: int)
 
 def bump = fn (b: unique Bucket): Bucket -> (
-    ;; All new field values are computed first, then written into `b`'s fields in place:
+    # All new field values are computed first, then written into `b`'s fields in place:
     def newItems = b.items
     def newCount = b.count + 1
-    ;; (in-place reuse of `b` — zero Bucket allocation)
+    # (in-place reuse of `b` — zero Bucket allocation)
     Bucket(newItems, newCount)
 )
 ```

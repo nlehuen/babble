@@ -5,11 +5,11 @@ Promoted from `BIP032` quarantine (`opt_r4_licm_for_iterable_verify_error.batest
 ## For-loop with mutating iterable and loop-invariant body arithmetic verifies and matches interpret
 
 ```babble
-;; skip verifier-lean: outside the fragment: for over a non-range
+# skip verifier-lean: outside the fragment: for over a non-range
 def test = fn (n: int): int -> (
     var acc = 0
     var k = n
-    for i in (k = n + 10; 0..3) then (
+    for i in (k = n + 10; 0..3) do (
         acc += (k * 7 + 1) + i
     )
     acc
@@ -23,7 +23,7 @@ assert(test(1) == 318 and test(5) == 430)
 def test = fn (n: int): int -> (
     var acc = 0
     var k = 0
-    for i in 0..(k = n + 4; 3) then (
+    for i in 0..(k = n + 4; 3) do (
         acc += (k * 3) + i
     )
     acc
@@ -37,7 +37,7 @@ assert(test(2) == 78 and test(10) == 174)
 def safeLoop = fn (d: int): int -> (
     var i = 0
     var acc = 0
-    while d != 0 and i < 3 then (
+    while d != 0 and i < 3 do (
         acc += 12 // d
         i += 1
     )
@@ -60,7 +60,7 @@ assert(test() == 11)
 ## For-loop shift register longer than 32 must not constant-fold v0 to 0 at -O2
 
 ```babble
-;; babble large="shift register exceeding MAX_LOOP_FIXPOINT_ITERS (32)"
+# babble large="shift register exceeding MAX_LOOP_FIXPOINT_ITERS (32)"
 def shift34 = fn (): int -> (
     var v0 = 0
     var v1 = 0
@@ -96,7 +96,7 @@ def shift34 = fn (): int -> (
     var v31 = 0
     var v32 = 0
     var v33 = 1
-    for _ in 0..40 then (
+    for _ in 0..40 do (
         v0 = v1
         v1 = v2
         v2 = v3
@@ -140,7 +140,7 @@ assert(shift34() == 1)
 ## While-loop shift register longer than 32 preserves liveness and values across -O1 and -O2
 
 ```babble
-;; babble large="while-loop shift register exceeding MAX_LOOP_FIXPOINT_ITERS (32)"
+# babble large="while-loop shift register exceeding MAX_LOOP_FIXPOINT_ITERS (32)"
 def whileShift34 = fn (): int -> (
     var i = 0
     var v0 = 0
@@ -177,7 +177,7 @@ def whileShift34 = fn (): int -> (
     var v31 = 0
     var v32 = 0
     var v33 = 7
-    while i < 40 then (
+    while i < 40 do (
         v0 = v1
         v1 = v2
         v2 = v3
@@ -222,7 +222,7 @@ assert(whileShift34() == 7)
 ## Unique parameter field load must not be forwarded across mut call at -O2
 
 ```babble
-def Box = class (var v: int) ()
+def Box = class (var v: int)
 def bump = fn (b: mut Box) -> (b.v += 10)
 def test = fn (b: mut unique Box): int -> (
     def a = b.v
@@ -251,8 +251,8 @@ assert(test(Box(3)) == 313)
 ## Unique parameter aliased through local record field must not reuse stale load at -O2
 
 ```babble
-def Box = class (var v: int) ()
-def Wrap = class (def b: mut Box) ()
+def Box = class (var v: int)
+def Wrap = class (def b: mut Box)
 def test = fn io (b: mut unique Box): int -> (
     def a = b.v
     def w = Wrap(b)
@@ -266,7 +266,7 @@ assert(test(Box(3)) == 399)
 ## Nested branch scope must preserve prior impure memory barrier at -O2
 
 ```babble
-def Box = class (var v: int) ()
+def Box = class (var v: int)
 def swapWrite = fn (a: mut Box, b: mut Box) -> (
     a.v = 77
     b.v = 88
@@ -285,7 +285,7 @@ assert(test(Box(3), Box(4), true) == 377)
 Called directly, `byte(...)` quotes its operand on every backend; called through a variable it still differs on Wasm, a divergence declared in `runtime/backend_divergences.batest.md`.
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def f = fn (b: byte): byte -> (byte(b + 1))
 println(f(byte(127)))
 ```
@@ -297,7 +297,7 @@ Out of the byte range: b+1 = 128
 ## Repeated builtin conversions are not hoisted into a temp at -O2
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def f = fn (b: byte, c: byte): int -> (int(byte(b + 1)) + int(byte(c + 1)))
 println(f(byte(1), byte(127)))
 ```
@@ -309,7 +309,7 @@ Out of the byte range: c+1 = 128
 ## DoubleRange.contains agrees across all modes on -0.0 and NaN
 
 ```babble
-;; skip interpreter-lean: unsupported: range of double
+# skip interpreter-lean: unsupported: range of double
 def f = fn (x: double): bool -> ((0.0..1.0).contains(x))
 def g = fn (hi: double): bool -> ((0.0..hi).contains(1.0))
 assert(f(-0.0) and not g(0.0 / 0.0))
@@ -318,7 +318,7 @@ assert(f(-0.0) and not g(0.0 / 0.0))
 ## Comparing int with float does not lossily round int to float
 
 ```babble
-;; skip interpreter-lean: unsupported: type float
+# skip interpreter-lean: unsupported: type float
 def cmp = fn (a: int, b: float): bool -> (a == b)
 assert(not cmp(16777217, float(16777216)) and (16777217 > float(16777216)))
 ```
@@ -326,12 +326,12 @@ assert(not cmp(16777217, float(16777216)) and (16777217 > float(16777216)))
 ## Zero-trip while loop with early-exit null check must not hoist guarded field load
 
 ```babble
-;; skip verifier-lean: outside the fragment: comparison with null
-def Point = record (x: int) ()
+# skip verifier-lean: outside the fragment: comparison with null
+def Point = record (x: int)
 def test = fn (p: Point?, n: int): int -> (
     var s = 0
     var i = 0
-    while i < n then (
+    while i < n do (
         if p == null then (return s)
         s += p.x
         i += 1
@@ -344,16 +344,16 @@ assert(test(null, 0) == 0 and test(Point(5), 3) == 15)
 ## Early-exit reversed null and negated type-test guards prevent LICM hoisting
 
 ```babble
-;; skip interpreter-lean: unsupported: 'is'
-def Pt = record (x: int) ()
+# skip interpreter-lean: unsupported: 'is'
+def Pt = record (x: int)
 def g1 = fn (p: Pt?, n: int): int -> (
     var s = 0; var i = 0
-    while i < n then (if null == p then (return s); s += p.x; i += 1)
+    while i < n do (if null == p then (return s); s += p.x; i += 1)
     s
 )
 def g2 = fn (p: any, n: int): int -> (
     var s = 0; var i = 0
-    while i < n then (if not (p is Pt) then (return s); s += p.x; i += 1)
+    while i < n do (if not (p is Pt) then (return s); s += p.x; i += 1)
     s
 )
 assert(g1(null, 0) == 0 and g2(Pt(4), 2) == 8)
@@ -362,11 +362,11 @@ assert(g1(null, 0) == 0 and g2(Pt(4), 2) == 8)
 ## Early-exit match guard prevents LICM hoisting
 
 ```babble
-;; skip interpreter-lean: unsupported: 'match'
-def Pt = record (x: int) ()
+# skip interpreter-lean: unsupported: 'match'
+def Pt = record (x: int)
 def g3 = fn (p: Pt?, n: int): int -> (
     var s = 0; var i = 0
-    while i < n then (
+    while i < n do (
         def v = match p case null then (return s) case is Pt if p.x > 0 then (p.x) else (return s)
         s += v; i += 1
     )
@@ -378,11 +378,11 @@ assert(g3(null, 0) == 0 and g3(Pt(3), 2) == 6)
 ## Early-exit short-circuit null guard inside counted for-loop prevents LICM hoisting
 
 ```babble
-;; skip verifier-lean: outside the fragment: comparison with null
-def Pt = record (x: int) ()
+# skip verifier-lean: outside the fragment: comparison with null
+def Pt = record (x: int)
 def g4 = fn (p: Pt?, q: Pt?, n: int): int -> (
     var s = 0
-    for _ in 0..<n then (
+    for _ in 0..<n do (
         if p != null and q != null then (s += p.x + q.x) else (return s)
     )
     s
@@ -393,11 +393,11 @@ assert(g4(null, Pt(1), 0) == 0 and g4(Pt(2), Pt(3), 2) == 10)
 ## Early-exit null guard prevents LICM hoisting of guarded array size and compound field load
 
 ```babble
-;; skip interpreter-lean: unsupported: 'array'
-def Pt = record (x: int) ()
-def g5 = fn (a: (array of int)?, p: Pt?, n: int): int -> (
+# skip interpreter-lean: unsupported: 'array'
+def Pt = record (x: int)
+def g5 = fn (a: array? of int, p: Pt?, n: int): int -> (
     var s = 0; var i = 0
-    while i < n then (
+    while i < n do (
         if a == null or p == null then (return s)
         s += (a.size() + 1) + (p.x * 2)
         i += 1
@@ -411,10 +411,10 @@ assert(g5(null, null, 0) == 0 and g5(array.of(1, 2), Pt(5), 2) == 26)
 
 ```babble
 def C = class () (
-    var step: fn io mut (int): int = fn io mut (n: int): int -> (
+    var step: fn mut io (int): int = fn mut io (n: int): int -> (
         if n <= 0 then (0)
         else (
-            this.step = fn io mut (k: int): int -> (999)
+            this.step = fn mut io (k: int): int -> (999)
             this.step(n - 1)
         )
     )
@@ -427,12 +427,12 @@ assert(C().step(2) == 999)
 ```babble
 def up = fn (n: int): int -> (
     var lim = 2; var acc = 0
-    for x in 0..n then (if x <= lim then (acc += x; lim += 1))
+    for x in 0..n do (if x <= lim then (acc += x; lim += 1))
     acc
 )
 def ex = fn (n: int): int -> (
     var lim = 2; var acc = 0
-    for x in 0..<n then (if x < lim then (acc += x; lim += 1))
+    for x in 0..<n do (if x < lim then (acc += x; lim += 1))
     acc
 )
 assert(up(10) == 55 and ex(10) == 45)
@@ -443,7 +443,7 @@ assert(up(10) == 55 and ex(10) == 45)
 ```babble
 def f = fn (n: int): int -> (
     var lo = 0; var acc = 0
-    for x in 0..n then (if x >= lo then (acc += x; lo += 2))
+    for x in 0..n do (if x >= lo then (acc += x; lo += 2))
     acc
 )
 assert(f(10) == 30)
@@ -454,7 +454,7 @@ assert(f(10) == 30)
 ```babble
 def f = fn (n: long): long -> (
     var lim = 2L; var acc = 0L
-    for x in 0L..n then (if lim >= x then (acc += x; lim += 1L))
+    for x in 0L..n do (if lim >= x then (acc += x; lim += 1L))
     acc
 )
 assert(f(10L) == 55L)
@@ -466,12 +466,12 @@ assert(f(10L) == 55L)
 def viaFn = fn (n: int): int -> (
     var lim = 2; var acc = 0
     def bump = fn () -> (lim += 1)
-    for x in 0..n then (if x <= lim then (acc += x; bump()))
+    for x in 0..n do (if x <= lim then (acc += x; bump()))
     acc
 )
 def viaLoop = fn (n: int): int -> (
     var lim = 2; var acc = 0
-    for x in 0..n then (if x <= lim then (acc += x; for _ in 0..<1 then (lim += 1)))
+    for x in 0..n do (if x <= lim then (acc += x; for _ in 0..<1 do (lim += 1)))
     acc
 )
 assert(viaFn(10) == 55 and viaLoop(10) == 55)
@@ -480,10 +480,10 @@ assert(viaFn(10) == 55 and viaLoop(10) == 55)
 ## Range clamping must not hoist a bound reassigned in a match arm
 
 ```babble
-;; skip interpreter-lean: unsupported: 'match'
+# skip interpreter-lean: unsupported: 'match'
 def f = fn (n: int): int -> (
     var lim = 2; var acc = 0
-    for x in 0..n then (
+    for x in 0..n do (
         if x <= lim then (acc += x; match x case 0 then (0) else (lim += 1))
     )
     acc
@@ -494,13 +494,13 @@ assert(f(10) == 55)
 ## Fused producer and consumer must not hoist a bound the consumer reassigns
 
 ```babble
-;; skip interpreter-lean: unsupported: 'list'
+# skip interpreter-lean: unsupported: 'list'
 def f = fn (n: int): int -> (
     var lim = 1
     def tmp = list of int ()
-    for x in 0..n then (tmp.add(x))
+    for x in 0..n do (tmp.add(x))
     var acc = 0
-    for y in tmp then (if y <= lim then (acc += y; lim += 1))
+    for y in tmp do (if y <= lim then (acc += y; lim += 1))
     acc
 )
 assert(f(10) == 55)
@@ -511,7 +511,7 @@ assert(f(10) == 55)
 ```babble
 def f = fn (n: int): int -> (
     var lim = 4; var acc = 0
-    for x in 0..n then (if x <= lim then (acc += x))
+    for x in 0..n do (if x <= lim then (acc += x))
     lim = 0
     acc + lim
 )
@@ -521,7 +521,7 @@ assert(f(10) == 10 and f(2) == 3)
 ## Assigning an undeclared name fails as No such name
 
 ```babble
-;; skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble, interpreter-lean: expects a front-end error
 zz = 3
 ```
 
@@ -532,7 +532,7 @@ No such name: zz
 ## Assigning an undeclared name inside a call argument fails as No such name
 
 ```babble
-;; skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble, interpreter-lean: expects a front-end error
 def g = fn (a: int): int -> (a)
 println(g(zz = 3))
 ```
@@ -544,7 +544,7 @@ No such name: zz
 ## Match double range pattern agrees across all modes on -0.0 and NaN
 
 ```babble
-;; skip interpreter-lean: unsupported: float literal
+# skip interpreter-lean: unsupported: float literal
 def f = fn (x: double, hi: double): int -> (match x case 0.0..hi then (1) else (0))
 assert(f(-0.0, 1.0) == 1 and f(0.0 / 0.0, 0.0 / 0.0) == 0)
 assert((match -0.0 case 0.0..1.0 then (1) else (0)) == 1)
@@ -556,7 +556,7 @@ assert((match -0.0f case 0.0f..1.0f then (1) else (0)) == 1)
 ## Constant match folding parity across nulls, float/double ranges, and char stepped ranges
 
 ```babble
-;; skip interpreter-lean: unsupported: char literal
+# skip interpreter-lean: unsupported: char literal
 def z: int? = null
 def c = match z case < 5 then (1) case 0..5 then (2) else (3)
 def h = match 'c' case ('a'..'e').step(2) then (1) else (0)
@@ -568,9 +568,9 @@ assert(c + h + h2 + o == 4)
 ## Constant match folding parity with non-const pattern bounds and steps
 
 ```babble
-;; skip interpreter-lean: unsupported: 'match'
+# skip interpreter-lean: unsupported: 'match'
 def g = fn (k: int): int -> (
-    def a = match 1 case k | 2 then (1) else (0)
+    def a = match 1 case k or 2 then (1) else (0)
     def b = match 1 case < k then (1) else (0)
     def d = match 1 case 0..k then (1) else (0)
     def e = match 1 case (0..10).step(k) then (1) else (0)
@@ -582,8 +582,8 @@ assert(g(2) == 2)
 ## Match stepped int and long range patterns handle full-span widths without overflow
 
 ```babble
-;; skip babblebabble: a full-span stepped long range overflows
-;; skip interpreter-lean: unsupported: 'match'
+# skip babblebabble: a full-span stepped long range overflows
+# skip interpreter-lean: unsupported: 'match'
 def checkInt = fn (x: int): int -> (
     match x
         case ((-2147483647 - 1)..2147483647).step(3) then (1)
@@ -601,12 +601,12 @@ assert(checkLong(9223372036854775807L) == 1)
 ## Value-returning while loop without break must not fold to null at -O2
 
 ```babble
-;; skip interpreter-lean: unsupported: 'is'
-def Pt = record (x: int, y: string) ()
+# skip interpreter-lean: unsupported: 'is'
+def Pt = record (x: int, y: string)
 def test = fn (n: int): any? -> (
     var p = Pt(0, "init")
     var i = 0
-    def r = while i < n then (
+    def r = while i < n do (
         i += 1
         def z = p.x
         p = Pt(i + z, "hi")
@@ -633,12 +633,12 @@ assert(test(2, 3) == 340)
 ## Range clamping must not hoist heap-reading pure bound mutated in loop body
 
 ```babble
-def Box = class (var lim: int) ()
+def Box = class (var lim: int)
 def getLim = fn (b: Box): int -> (b.lim)
 def test = fn (n: int): int -> (
     def b = Box(2)
     var acc = 0
-    for x in 0..n then (
+    for x in 0..n do (
         if x <= getLim(b) then (
             acc += x
             b.lim += 1
@@ -652,9 +652,9 @@ assert(test(10) == 55)
 ## PipelineRewrite must not clamp a value-returning for loop
 
 ```babble
-;; skip verifier-lean: outside the fragment: comparison with null
+# skip verifier-lean: outside the fragment: comparison with null
 def f = fn (n: int): string? -> (
-    for x in 0..n then (
+    for x in 0..n do (
         if x <= 3 then ("v" + x)
     )
 )
@@ -664,7 +664,7 @@ assert(f(5) == null)
 ## String.isBlank matches Java Character.isWhitespace across JVM and Wasm
 
 ```babble
-;; skip interpreter-lean: unsupported: 'char'
+# skip interpreter-lean: unsupported: 'char'
 def nul = "" + char(0)
 def emSpace = "" + char(8195)
 assert(not nul.isBlank())
@@ -674,18 +674,18 @@ assert(emSpace.isBlank())
 ## String.split matches Java regex semantics across JVM and Wasm
 
 ```babble
-;; skip babblebabble: String.split takes a literal, not a regex
-;; skip interpreter-lean: unsupported: member split of string
-;; skip wasm, native: not portable: java.lang.String.split (regex)
+# skip babblebabble: String.split takes a literal, not a regex
+# skip interpreter-lean: unsupported: member split of string
+# skip wasm, native: not portable: java.lang.String.split (regex)
 assert("a.b".split(".").size() == 0)
 ```
 
 ## Subnormal doubles print the closest two-digit decimal in every backend
 
 ```babble
-;; skip babblebabble: expects front-end warnings
-;; skip interpreter-lean: unsupported: 'list'
-for x in list(5.0e-324, 1.0e-323, 1.0e-322, 1.5e-323, 1.0e21) then (println("" + x))
+# skip babblebabble: expects front-end warnings
+# skip interpreter-lean: unsupported: 'list'
+for x in list(5.0e-324, 1.0e-323, 1.0e-322, 1.5e-323, 1.0e21) do (println("" + x))
 ```
 
 ```stderr
@@ -705,9 +705,9 @@ Warning: Floating-point literal loses precision as double: rounds to '9.9E-323'
 ## Hexadecimal floating-point strings convert in every backend
 
 ```babble
-;; skip interpreter-lean: unsupported: 'double'
+# skip interpreter-lean: unsupported: 'double'
 println("" + double("0x1p3") + " " + float("0X1.8P1") + " " + double("-0x.8p-1d"))
-println(try ("" + double("0x1.8")) catch _ then ("ERR"))
+println(try ("" + double("0x1.8")) catch _ ("ERR"))
 ```
 
 ```stdout
@@ -718,7 +718,7 @@ ERR
 ## Unicode decimal digits convert to int and long in every backend
 
 ```babble
-;; skip interpreter-lean: unsupported: 'int'
+# skip interpreter-lean: unsupported: 'int'
 println("" + int("٣") + " " + long("١٢") + " " + int("-１２"))
 ```
 
@@ -729,7 +729,7 @@ println("" + int("٣") + " " + long("١٢") + " " + int("-１２"))
 ## Non-ASCII case mapping agrees in every backend
 
 ```babble
-;; skip interpreter-lean: unsupported: member toUpperCase of string
+# skip interpreter-lean: unsupported: member toUpperCase of string
 println("Héllo Wörld ß".toUpperCase() + " " + "ÀÖ İ".toLowerCase() + " " + "ǅ ΑΣ ﬁ".toUpperCase())
 println("ΑΣ".toLowerCase())
 ```
@@ -742,7 +742,7 @@ HÉLLO WÖRLD SS àö i̇ Ǆ ΑΣ FI
 ## Non-ASCII equalsIgnoreCase agrees in every backend
 
 ```babble
-;; skip interpreter-lean: unsupported: member equalsIgnoreCase of string
+# skip interpreter-lean: unsupported: member equalsIgnoreCase of string
 println("" + "ı".equalsIgnoreCase("I") + " " + "ǅ".equalsIgnoreCase("ǆ") + " " + "é".equalsIgnoreCase("É"))
 println("" + "ß".equalsIgnoreCase("SS") + " " + "K".equalsIgnoreCase("K"))
 ```
@@ -755,7 +755,7 @@ false true
 ## strip removes exactly the Character.isWhitespace characters in every backend
 
 ```babble
-;; skip interpreter-lean: unsupported: member strip of string
+# skip interpreter-lean: unsupported: member strip of string
 def s = " x "
 def t = "\u0001x "
 println("" + s.strip().length() + " " + s.trim().length() + " " + t.strip().length() + " " + t.trim().length())
@@ -768,11 +768,11 @@ println("" + s.strip().length() + " " + s.trim().length() + " " + t.strip().leng
 ## Const match with throwing first Or alternative must still throw (BIP032 round 14)
 
 ```babble
-;; skip babblebabble: expects front-end warnings
-;; skip interpreter-lean: unsupported: 'match'
+# skip babblebabble: expects front-end warnings
+# skip interpreter-lean: unsupported: 'match'
 def f = fn (): int -> (
     match 1
-    case (1 // 0) | 1 then (42)
+    case (1 // 0) or 1 then (42)
     else (0)
 )
 println(f())
@@ -789,7 +789,7 @@ java.lang.ArithmeticException: / by zero
 ## CSE must not hoist expression before same-statement mutation of variable it reads (BIP032 round 15)
 
 ```babble
-;; skip interpreter-lean: unsupported: 'export'
+# skip interpreter-lean: unsupported: 'export'
 export def test = fn (y: int): int -> (
     var x = 1
     def a = (x = y + 1; 0) + (x * 3) + (x * 3)
@@ -805,8 +805,8 @@ println(test(10))
 ## Array deep equality rejects mismatched array element types in Wasm and JVM (BIP032 round 15)
 
 ```babble
-;; skip babblebabble: array equality ignores element types
-;; skip interpreter-lean: unsupported: 'array'
+# skip babblebabble: array equality ignores element types
+# skip interpreter-lean: unsupported: 'array'
 def a: any = (array of int).of(1, 2)
 def b: any = (array of long).of(1L, 2L)
 def c: any = (array of any).of(1, 2)
@@ -820,7 +820,7 @@ false,false
 ## Array creation from range succeeds in Wasm and JVM (BIP032 round 15)
 
 ```babble
-;; skip interpreter-lean: unsupported: 'array'
+# skip interpreter-lean: unsupported: 'array'
 def a = (array of int)(from: 1..5)
 println(a)
 ```
@@ -832,8 +832,8 @@ println(a)
 ## String indexOf and lastIndexOf match supplementary code points in Wasm and JVM (BIP032 round 15)
 
 ```babble
-;; skip babblebabble: indexOf takes no code point argument
-;; skip interpreter-lean: unsupported: member indexOf of string
+# skip babblebabble: indexOf takes no code point argument
+# skip interpreter-lean: unsupported: member indexOf of string
 def s = "\uD83D\uDE00"
 println("" + s.indexOf(128512) + "," + s.lastIndexOf(128512))
 ```
@@ -845,8 +845,8 @@ println("" + s.indexOf(128512) + "," + s.lastIndexOf(128512))
 ## List equality uses Java Object.equals in Wasm and JVM (BIP032 round 15)
 
 ```babble
-;; skip babblebabble: int and long compare equal in collections
-;; skip interpreter-lean: unsupported: 'list'
+# skip babblebabble: int and long compare equal in collections
+# skip interpreter-lean: unsupported: 'list'
 def a: list of any = list of any(1)
 def b: list of any = list of any(1L)
 println(a == b)
@@ -861,7 +861,7 @@ false
 Deeply immutable top-level records and ranges compare by value under `same()`, so CSE/LICM on them preserves semantics.
 
 ```babble
-;; skip interpreter-lean: stuck: No such name: same
+# skip interpreter-lean: stuck: No such name: same
 def P = record (x: int) ( def twice = fn (): P -> ( P(this.x * 2) ) )
 def mkP = fn (a: int): P -> ( P(a) )
 def rg = fn (a: int): range of int -> ( 0..a )
@@ -879,13 +879,13 @@ true
 Mutable classes, `frozen` mutable collections, records holding a `frozen` mutable collection, and local generative records retain reference identity under `same()` and must never be value-numbered.
 
 ```babble
-;; skip interpreter-lean: unsupported: 'list'
-def C = class (def x: int) ()
-def Wrap = record (xs: list of int) ()
+# skip interpreter-lean: unsupported: 'list'
+def C = class (def x: int)
+def Wrap = record (xs: list of int)
 def mkC = fn (a: int): C -> ( C(a) )
 def mkW = fn (): Wrap -> ( Wrap(freeze(list(1))) )
 def fl = fn (): unique list of int -> ( freeze(list(1)) )
-def mkL = fn (a: int) -> ( def L = record (x: int) (); L(a) )
+def mkL = fn (a: int) -> ( def L = record (x: int); L(a) )
 println(same(fl(), fl()) or same(mkC(1), mkC(1)) or same(mkW(), mkW()) or same(mkL(1), mkL(1)))
 ```
 
@@ -896,11 +896,11 @@ false
 ## A loop-carried fresh reference object from a pure call is never the previous one at -O2 (BIP032 round 16)
 
 ```babble
-;; skip interpreter-lean: stuck: No such name: same
-def C = class (def x: int) ()
+# skip interpreter-lean: stuck: No such name: same
+def C = class (def x: int)
 def mkC = fn (a: int): C -> ( C(a) )
 var prev = mkC(0); var cnt = 0
-for _ in 0..<3 then (
+for _ in 0..<3 do (
     def cur = mkC(0)
     if same(cur, prev) then ( cnt += 1 )
     prev = cur
@@ -915,7 +915,7 @@ println(cnt)
 ## Every evaluation of an object literal is a new instance in Wasm and JVM (BIP032 round 16)
 
 ```babble
-;; skip interpreter-lean: stuck: No such name: same
+# skip interpreter-lean: stuck: No such name: same
 def I = interface ( def bump: fn mut (): int )
 def mk = fn (): mut unique I -> ( object implements I ( var n: int = 0; def bump = fn mut (): int -> ( this.n += 1; this.n ) ) )
 def a = mk()
@@ -933,10 +933,10 @@ false
 ## HirDcePass must not strip try-catch or dead block around throwing compound //= (BIP032 round 20)
 
 ```babble
-;; skip babblebabble: expects front-end warnings
-;; skip interpreter-lean: unsupported: 'export'
+# skip babblebabble: expects front-end warnings
+# skip interpreter-lean: unsupported: 'export'
 export def f = fn (d: int): int -> (
-    try ( var x = 10; x //= d; 1 ) catch _ then ( 99 )
+    try ( var x = 10; x //= d; 1 ) catch _ ( 99 )
 )
 def z = 0
 println(f(z))
@@ -953,8 +953,8 @@ Warning: Variable 'x' is assigned or updated, but its value is never read
 ## HirDcePass must not drop dead local block with throwing compound //= (BIP032 round 20)
 
 ```babble
-;; skip babblebabble: expects front-end warnings
-;; skip interpreter-lean: unsupported: 'export'
+# skip babblebabble: expects front-end warnings
+# skip interpreter-lean: unsupported: 'export'
 export def f = fn (d: int): int -> (
     def _ = ( var x = 10; x //= d; 1 )
     42
@@ -974,10 +974,10 @@ java.lang.ArithmeticException: / by zero
 ## Match pattern containing try/catch must pass JVM bytecode verification (BIP032 round 20)
 
 ```babble
-;; skip interpreter-lean: unsupported: 'export'
+# skip interpreter-lean: unsupported: 'export'
 export def f = fn (x: int): int -> (
     match x
-    case (try ( 10 // x ) catch _ then ( 0 )) then ( 1 )
+    case (try ( 10 // x ) catch _ ( 0 )) then ( 1 )
     else ( 2 )
 )
 def z = 0
@@ -991,12 +991,12 @@ println(f(z))
 ## HirLicmPass must not hoist fresh reference-identity allocation out of loop breaking same() (BIP032 round 20)
 
 ```babble
-;; skip interpreter-lean: unsupported: 'list'
-def W = record (xs: list of int) ()
+# skip interpreter-lean: unsupported: 'list'
+def W = record (xs: list of int)
 def mk = fn nothrow (a: int): W -> ( if a == -9 then ( return W(freeze(list())) ); W(freeze(list(a))) )
 export def test = fn (k: int): bool -> (
     var p: W? = null; var d = false; var i = 0
-    while i < 2 then (
+    while i < 2 do (
         def c = mk(k)
         if p != null and same(c, p) then ( d = true )
         p = c; i += 1
@@ -1028,7 +1028,7 @@ Member used before definition: m
 ## AeGraphBuilder must not hoist CSE expression across same-statement conditional mutation (BIP032 round 20)
 
 ```babble
-;; skip interpreter-lean: unsupported: 'export'
+# skip interpreter-lean: unsupported: 'export'
 export def test = fn (flag: bool): int -> (
     var x = 10
     def a = (if flag then ( x = 20 ) else ( 0 )) + (x * 3)

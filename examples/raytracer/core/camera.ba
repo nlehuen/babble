@@ -1,6 +1,6 @@
-;; Positionable thin-lens Camera with antialiasing, depth of field, pluggable Background,
-;; optional per-scanline adaptive sampling, and pure effect-polymorphic scanline rendering
-;; (BIP017 `fn calling emit`).
+# Positionable thin-lens Camera with antialiasing, depth of field, pluggable Background,
+# optional per-scanline adaptive sampling, and pure effect-polymorphic scanline rendering
+# (BIP017 `fn calling emit`).
 
 def math = import("std/math")
 def Rng = import("std/sys").Lcg32
@@ -14,18 +14,18 @@ def Background = import("background.ba").Background
 def SkyBackground = import("background.ba").SkyBackground
 def color = import("color.ba")
 
-;; Adaptive sampling (`adaptiveTolerance` > 0) spends samples where the image is still noisy.
-;; Each scanline is sampled in rounds of `adaptiveMinSamples` samples per pixel: a pixel takes
-;; another round while it, or any pixel within `ADAPTIVE_WINDOW` of it on the same row, has a 95%
-;; confidence half-width above `adaptiveTolerance` (a fraction of full scale measured after the
-;; gamma-2 display transform: 0.01 is about ±2.5 of 255 levels) in any channel, and it never takes
-;; more than `samplesPerPixel` samples. Consulting neighbors keeps a pixel whose first samples all
-;; missed a rare contribution (zero estimated variance) from stopping early in a noisy region.
-;; The default 0.0 takes exactly `samplesPerPixel` samples everywhere. Either way a row depends
-;; only on (seed, row), so output stays identical across thread counts and execution engines.
+# Adaptive sampling (`adaptiveTolerance` > 0) spends samples where the image is still noisy.
+# Each scanline is sampled in rounds of `adaptiveMinSamples` samples per pixel: a pixel takes
+# another round while it, or any pixel within `ADAPTIVE_WINDOW` of it on the same row, has a 95%
+# confidence half-width above `adaptiveTolerance` (a fraction of full scale measured after the
+# gamma-2 display transform: 0.01 is about ±2.5 of 255 levels) in any channel, and it never takes
+# more than `samplesPerPixel` samples. Consulting neighbors keeps a pixel whose first samples all
+# missed a rare contribution (zero estimated variance) from stopping early in a noisy region.
+# The default 0.0 takes exactly `samplesPerPixel` samples everywhere. Either way a row depends
+# only on (seed, row), so output stays identical across thread counts and execution engines.
 def ADAPTIVE_WINDOW: int = 2
 
-;; Square of the two-sided 95% normal quantile (1.96²) used by the adaptive stopping rule.
+# Square of the two-sided 95% normal quantile (1.96²) used by the adaptive stopping rule.
 def Z95_SQUARED: double = 3.8416
 
 export def Camera = class (
@@ -40,7 +40,7 @@ export def Camera = class (
     def defocusAngle: double = 0.6,
     def focusDist: double = 10.0,
     def background: Background = SkyBackground(),
-    def lights: (list of AreaLight)? = null,
+    def lights: list? of AreaLight = null,
     def adaptiveTolerance: double = 0.0,
     def adaptiveMinSamples: int = 16
 ) (
@@ -48,17 +48,17 @@ export def Camera = class (
     private def pixelSamplesScale: double
     private def center: Vec3
 
-    ;; Orthonormal camera basis vectors (u, v, w)
+    # Orthonormal camera basis vectors (u, v, w)
     def w: Vec3
     def u: Vec3
     def v: Vec3
 
-    ;; Pixel delta vectors and upper-left pixel location
+    # Pixel delta vectors and upper-left pixel location
     private def pixelDeltaU: Vec3
     private def pixelDeltaV: Vec3
     def pixel00Loc: Vec3
 
-    ;; Defocus disk basis vectors
+    # Defocus disk basis vectors
     private def defocusDiskU: Vec3
     private def defocusDiskV: Vec3
 
@@ -73,29 +73,29 @@ export def Camera = class (
         this.pixelSamplesScale = 1.0 / this.samplesPerPixel
         this.center = this.lookFrom
 
-        ;; Viewport dimensions
+        # Viewport dimensions
         def theta: double = math.toRadians(this.vfov)
         def h: double = math.tan(theta / 2.0)
         def viewportHeight: double = 2.0 * h * this.focusDist
         def viewportWidth: double = viewportHeight * (1.0 * this.imageWidth / this.imageHeight)
 
-        ;; Orthonormal camera basis vectors (u, v, w)
+        # Orthonormal camera basis vectors (u, v, w)
         this.w = (this.lookFrom - this.lookAt).unit()
         this.u = this.vup.cross(this.w).unit()
         this.v = this.w.cross(this.u)
 
-        ;; Viewport edge and pixel delta vectors
+        # Viewport edge and pixel delta vectors
         def viewportU: Vec3 = this.u * viewportWidth
         def viewportV: Vec3 = -this.v * viewportHeight
         this.pixelDeltaU = viewportU / (1.0 * this.imageWidth)
         this.pixelDeltaV = viewportV / (1.0 * this.imageHeight)
 
-        ;; Upper-left pixel location
+        # Upper-left pixel location
         def viewportUpperLeft: Vec3 = this.center - this.w * this.focusDist -
             viewportU / 2.0 - viewportV / 2.0
         this.pixel00Loc = viewportUpperLeft + (this.pixelDeltaU + this.pixelDeltaV) * 0.5
 
-        ;; Defocus disk basis vectors
+        # Defocus disk basis vectors
         def defocusRadius: double = this.focusDist * math.tan(math.toRadians(this.defocusAngle / 2.0))
         this.defocusDiskU = this.u * defocusRadius
         this.defocusDiskV = this.v * defocusRadius
@@ -123,8 +123,8 @@ export def Camera = class (
         Ray(rayOrigin, pixelSample - rayOrigin)
     )
 
-    ;; Recursive path tracer supporting scattering, emission, optional direct area-light
-    ;; sampling (Next Event Estimation), and pluggable backgrounds.
+    # Recursive path tracer supporting scattering, emission, optional direct area-light
+    # sampling (Next Event Estimation), and pluggable backgrounds.
     private def traceRay = fn (
         r: Ray,
         depth: int,
@@ -156,7 +156,7 @@ export def Camera = class (
             return emitted
         )
         var direct: Vec3 = Vec3.zero
-        for light in lights then (
+        for light in lights do (
             def lightPoint: Vec3 = light.samplePoint(rng)
             def toLight: Vec3 = lightPoint - rec.p
             def distSq: double = toLight.lengthSquared()
@@ -182,7 +182,7 @@ export def Camera = class (
         this.traceRay(r, depth, world, rng, true)
     )
 
-    ;; Returns a copy of this camera with adaptive sampling set (`tolerance` 0.0 disables it).
+    # Returns a copy of this camera with adaptive sampling set (`tolerance` 0.0 disables it).
     def withAdaptiveSampling = fn (tolerance: double, minSamples: int = 16): Camera -> (
         Camera(
             aspectRatio: this.aspectRatio,
@@ -202,10 +202,10 @@ export def Camera = class (
         )
     )
 
-    ;; How far pixel `i`'s estimate is from converged: <= 1.0 once every channel's display-space
-    ;; 95% half-width is within `adaptiveTolerance`. With the delta method, the half-width of
-    ;; sqrt(mean) is z·σ/(2·sqrt(n·mean)), so the ratio is z²·variance / (4·tol²·n·mean). An
-    ;; all-black pixel has zero variance: neighbors decide whether that is believable.
+    # How far pixel `i`'s estimate is from converged: <= 1.0 once every channel's display-space
+    # 95% half-width is within `adaptiveTolerance`. With the delta method, the half-width of
+    # sqrt(mean) is z·σ/(2·sqrt(n·mean)), so the ratio is z²·variance / (4·tol²·n·mean). An
+    # all-black pixel has zero variance: neighbors decide whether that is believable.
     private def errorRatio = fn (
         i: int,
         sums: array of double,
@@ -215,7 +215,7 @@ export def Camera = class (
         def n: int = samples.get(i)
         def scale: double = 4.0 * this.adaptiveTolerance * this.adaptiveTolerance * n
         var worst: double = 0.0
-        for c in 0..<3 then (
+        for c in 0..<3 do (
             def s: double = sums.get(3 * i + c)
             def mean: double = s / n
             def variance: double = (sumSquares.get(3 * i + c) - s * mean) / (n - 1.0)
@@ -231,41 +231,41 @@ export def Camera = class (
         worst
     )
 
-    ;; Samples scanline `j` adaptively, leaving each pixel's linear RGB mean in `colors`
-    ;; (3 per pixel) and its sample count in `samples`.
+    # Samples scanline `j` adaptively, leaving each pixel's linear RGB mean in `colors`
+    # (3 per pixel) and its sample count in `samples`.
     private def estimateRow = fn (
         j: int,
         world: Hittable,
         seed: int,
         colors: mut array of double,
         samples: mut array of int
-    ): null -> (
+    ): void -> (
         def width: int = this.imageWidth
         def rng = Rng.forRow(seed, j)
         def sumSquares = array of double (3 * width)
         def errors = array of double (width)
         def wanted = array of bool (width)
-        for i in 0..<width then (
+        for i in 0..<width do (
             errors.set(i, math.INFINITY)
         )
         var pending: bool = true
-        while pending then (
+        while pending do (
             pending = false
-            for i in 0..<width then (
+            for i in 0..<width do (
                 var windowError: double = 0.0
-                for k in math.max(0, i - ADAPTIVE_WINDOW)..math.min(width - 1, i + ADAPTIVE_WINDOW) then (
+                for k in math.max(0, i - ADAPTIVE_WINDOW)..math.min(width - 1, i + ADAPTIVE_WINDOW) do (
                     windowError = math.max(windowError, errors.get(k))
                 )
                 wanted.set(i, windowError > 1.0 and samples.get(i) < this.samplesPerPixel)
             )
-            for i in 0..<width then (
+            for i in 0..<width do (
                 if wanted.get(i) then (
                     pending = true
                     def batch: int = math.min(
                         this.adaptiveMinSamples,
                         this.samplesPerPixel - samples.get(i)
                     )
-                    for _ in 0..<batch then (
+                    for _ in 0..<batch do (
                         def c: Vec3 = this.rayColor(this.getRay(i, j, rng), this.maxDepth, world, rng)
                         colors.set(3 * i, colors.get(3 * i) + c.x)
                         colors.set(3 * i + 1, colors.get(3 * i + 1) + c.y)
@@ -279,20 +279,20 @@ export def Camera = class (
                 )
             )
         )
-        for k in 0..<(3 * width) then (
+        for k in 0..<(3 * width) do (
             colors.set(k, colors.get(k) / samples.get(k // 3))
         )
         null
     )
 
-    ;; Number of samples each pixel of scanline `j` takes: `samplesPerPixel` everywhere without
-    ;; adaptive sampling (useful to inspect where adaptive sampling spends its budget).
+    # Number of samples each pixel of scanline `j` takes: `samplesPerPixel` everywhere without
+    # adaptive sampling (useful to inspect where adaptive sampling spends its budget).
     def rowSampleCounts = fn (j: int, world: Hittable, seed: int): mut unique array of int -> (
         def samples = array of int (this.imageWidth)
         if this.isAdaptive() then (
             this.estimateRow(j, world, seed, array of double (3 * this.imageWidth), samples)
         ) else (
-            for i in 0..<this.imageWidth then (
+            for i in 0..<this.imageWidth do (
                 samples.set(i, this.samplesPerPixel)
             )
         )
@@ -303,29 +303,29 @@ export def Camera = class (
         this.adaptiveTolerance > 0.0 and this.samplesPerPixel > this.adaptiveMinSamples
     )
 
-    ;; Estimates pixel (i, j) with exactly `samplesPerPixel` samples (adaptive sampling is a
-    ;; per-scanline decision, made by `renderRow` and `renderRowRgb`).
+    # Estimates pixel (i, j) with exactly `samplesPerPixel` samples (adaptive sampling is a
+    # per-scanline decision, made by `renderRow` and `renderRowRgb`).
     def renderPixel = fn (i: int, j: int, world: Hittable, rng: mut Rng): Vec3 -> (
         var pixelColor: Vec3 = Vec3.zero
-        for _ in 0..<this.samplesPerPixel then (
+        for _ in 0..<this.samplesPerPixel do (
             def r: Ray = this.getRay(i, j, rng)
             pixelColor += this.rayColor(r, this.maxDepth, world, rng)
         )
         pixelColor * this.pixelSamplesScale
     )
 
-    ;; Renders one scanline deterministically from (seed, j) and streams gamma-2 8-bit RGB
-    ;; triples to `emit`. Pure when `emit` is pure, `io` when `emit` is `io` (BIP017).
+    # Renders one scanline deterministically from (seed, j) and streams gamma-2 8-bit RGB
+    # triples to `emit`. Pure when `emit` is pure, `io` when `emit` is `io` (BIP017).
     def renderRow = fn calling emit (
         j: int,
         world: Hittable,
         seed: int,
         emit: fn (x: int, y: int, r: int, g: int, b: int): any?
-    ): null -> (
+    ): void -> (
         if this.isAdaptive() then (
             def colors = array of double (3 * this.imageWidth)
             this.estimateRow(j, world, seed, colors, array of int (this.imageWidth))
-            for i in 0..<this.imageWidth then (
+            for i in 0..<this.imageWidth do (
                 emit(
                     i,
                     j,
@@ -334,24 +334,24 @@ export def Camera = class (
                     color.toByte(colors.get(3 * i + 2))
                 )
             )
-            return null
+            return
         )
         def rng = Rng.forRow(seed, j)
-        for i in 0..<this.imageWidth then (
+        for i in 0..<this.imageWidth do (
             def c: Vec3 = this.renderPixel(i, j, world, rng)
             emit(i, j, color.toByte(c.x), color.toByte(c.y), color.toByte(c.z))
         )
         null
     )
 
-    ;; Renders one scanline deterministically into a fresh packed-RGB int array.
-    ;; Pure and automatically threadsafe for zero-overhead std/parallel.map rendering (BIP043).
+    # Renders one scanline deterministically into a fresh packed-RGB int array.
+    # Pure and automatically threadsafe for zero-overhead std/parallel.map rendering (BIP043).
     def renderRowRgb = fn (j: int, world: Hittable, seed: int): mut unique array of int -> (
         def row = array of int (this.imageWidth)
         if this.isAdaptive() then (
             def colors = array of double (3 * this.imageWidth)
             this.estimateRow(j, world, seed, colors, array of int (this.imageWidth))
-            for i in 0..<this.imageWidth then (
+            for i in 0..<this.imageWidth do (
                 row.set(
                     i,
                     color.packRgb(
@@ -364,7 +364,7 @@ export def Camera = class (
             return row
         )
         def rng = Rng.forRow(seed, j)
-        for i in 0..<this.imageWidth then (
+        for i in 0..<this.imageWidth do (
             def c: Vec3 = this.renderPixel(i, j, world, rng)
             row.set(i, color.packRgb(color.toByte(c.x), color.toByte(c.y), color.toByte(c.z)))
         )

@@ -22,7 +22,7 @@ names the JVM backend gave that entity, `javap`-style (`JvmNamesListing`). Summa
 | script without a module key                                | `org.babblelang.generated.script_N.ScriptBa`                           |
 
 ```babble
-;; babble module=geo.ba large="one module holding every kind of entity whose JVM name the cases show"
+# babble module=geo.ba large="one module holding every kind of entity whose JVM name the cases show"
 export def Shape = interface (
     def area: fn (): double
     def describe = fn (): string -> ("area " + this.area())
@@ -74,7 +74,7 @@ export def nothing = object implements Shape (
 ## A module is a package, a holder class, and a nest
 
 ```babble
-;; skip interpreter-lean: virtual modules
+# skip interpreter-lean: virtual modules
 def geo = import("geo.ba")
 assert(geo.total(geo.Rect(1.0, 2.0), geo.square(3.0)) == 11.0)
 ```
@@ -95,7 +95,7 @@ public final class nothing implements Shape
 ## Top-level functions are static methods of the holder
 
 ```babble
-;; skip interpreter-lean: virtual modules
+# skip interpreter-lean: virtual modules
 def geo = import("geo.ba")
 assert(geo.adder(10)(5) == 15)
 assert(geo.greet("Ada") == "Hello, Ada")
@@ -121,7 +121,7 @@ public final class GeoBa
 ## An interface is a Java interface and its body a default method
 
 ```babble
-;; skip interpreter-lean: virtual modules
+# skip interpreter-lean: virtual modules
 def geo = import("geo.ba")
 assert(geo.Rect(2.0, 3.0).describe() == "area 6.0")
 ```
@@ -136,7 +136,7 @@ public interface Shape
 ## A record is a final class with final fields and static methods
 
 ```babble
-;; skip interpreter-lean: virtual modules
+# skip interpreter-lean: virtual modules
 def geo = import("geo.ba")
 def r = geo.Rect(1.0, 2.0)
 assert(r.scale(2.0) == geo.Rect(2.0, 4.0))
@@ -165,7 +165,7 @@ public final class Rect implements Shape
 ## A class keeps its var fields mutable and its init constructors as factories
 
 ```babble
-;; skip interpreter-lean: virtual modules
+# skip interpreter-lean: virtual modules
 def geo = import("geo.ba")
 def c = geo.Counter("ab")
 assert(c.bump() == 3)
@@ -186,7 +186,7 @@ public final class Counter
 ## An enum is a java.lang.Enum
 
 ```babble
-;; skip interpreter-lean: virtual modules
+# skip interpreter-lean: virtual modules
 def geo = import("geo.ba")
 assert(geo.Color.Green.ordinal == 1)
 assert(geo.Color.Red.name == "Red")
@@ -213,7 +213,7 @@ public enum Color
 ## A type declared inside a function is numbered
 
 ```babble
-;; skip interpreter-lean: virtual modules
+# skip interpreter-lean: virtual modules
 def geo = import("geo.ba")
 assert(geo.square(3.0).area() == 9.0)
 ```
@@ -233,7 +233,7 @@ public final class Square$0 implements Shape
 ## A top-level object literal takes its binding name
 
 ```babble
-;; skip interpreter-lean: virtual modules
+# skip interpreter-lean: virtual modules
 def geo = import("geo.ba")
 assert(geo.nothing.describe() == "area 0.0")
 ```
@@ -252,7 +252,7 @@ public final class nothing implements Shape
 ## Local named and anonymous object literals are numbered
 
 ```babble
-;; babble module=local_obj.ba
+# babble module=local_obj.ba
 export def HasVal = interface (
     def val: fn (): int
 )
@@ -270,7 +270,7 @@ export def makeAnon = fn (y: int): HasVal -> (
 ```
 
 ```babble
-;; skip interpreter-lean: virtual modules
+# skip interpreter-lean: virtual modules
 def m = import("local_obj.ba")
 assert(m.makeNamed(7).val() == 7)
 assert(m.makeAnon(9).val() == 9)
@@ -289,7 +289,7 @@ public final class object$1 implements HasVal
 ## Static methods on interfaces resolve collisions on the owning interface
 
 ```babble
-;; babble module=iface_statics.ba
+# babble module=iface_statics.ba
 export def Iface = interface (
     def ping: fn (int): int
 ) static (
@@ -306,7 +306,7 @@ export def Iface = interface (
 ```
 
 ```babble
-;; skip interpreter-lean: virtual modules
+# skip interpreter-lean: virtual modules
 def i = import("iface_statics.ba")
 assert(i.Iface.helper(4) == 5)
 assert(i.Iface.ping(4) == 6)
@@ -333,7 +333,7 @@ public interface Iface
 ## Static methods on classes and capturing local classes resolve collisions on the owning class
 
 ```babble
-;; babble module=class_statics.ba
+# babble module=class_statics.ba
 def Iface = interface (
     def ping: fn (int): int
 )
@@ -351,7 +351,7 @@ export def Box = class (def v: int) implements Iface (
     )
 )
 export def cap = fn (k: int): int -> (
-    def Local = class () () static (
+    def Local = class () static (
         def get = fn (): int -> (k)
     )
     Local.get()
@@ -359,7 +359,7 @@ export def cap = fn (k: int): int -> (
 ```
 
 ```babble
-;; skip interpreter-lean: virtual modules
+# skip interpreter-lean: virtual modules
 def s = import("class_statics.ba")
 assert(s.Box.sameSig(3) == 8)
 assert(s.Box.toString() == "Box")
@@ -399,7 +399,7 @@ public final class Local$0
 ## Static methods on enums escape Enum and constant collisions
 
 ```babble
-;; babble module=enum_statics.ba
+# babble module=enum_statics.ba
 export def Kind = enum (
     def A
     def B
@@ -413,7 +413,7 @@ export def Kind = enum (
 ```
 
 ```babble
-;; skip interpreter-lean: virtual modules
+# skip interpreter-lean: virtual modules
 def e = import("enum_statics.ba")
 assert(e.Kind.enumValues() == 2)
 assert(e.Kind.ordinal() == 3)
@@ -464,12 +464,12 @@ public final class ScriptBa
 ## Package segments are sanitized into Java identifiers
 
 ```babble
-;; babble module=my-lib/for.ba
+# babble module=my-lib/for.ba
 export def id = fn (x: int): int -> (x)
 ```
 
 ```babble
-;; skip interpreter-lean: virtual modules
+# skip interpreter-lean: virtual modules
 assert(import("my-lib/for.ba").id(3) == 3)
 ```
 
@@ -485,12 +485,12 @@ public final class ForBa
 ## A type named like the holder moves the holder to a dollar name
 
 ```babble
-;; babble module=clash.ba
-export def ClashBa = record (k: int) ()
+# babble module=clash.ba
+export def ClashBa = record (k: int)
 ```
 
 ```babble
-;; skip interpreter-lean: virtual modules
+# skip interpreter-lean: virtual modules
 assert(import("clash.ba").ClashBa(1).k == 1)
 ```
 
@@ -505,8 +505,8 @@ public final class ClashBa
 ## Capture-free static block methods omit CompiledFunction and Object
 
 ```babble
-;; babble module=sstatic.ba
-export def Pair = record (a: int, b: int) () static (
+# babble module=sstatic.ba
+export def Pair = record (a: int, b: int) static (
     def make = overload (
         fn (x: int): Pair -> (this(x, x)),
         fn (x: int, y: int, bias: int = 0): Pair -> (this(x + bias, y + bias))
@@ -517,7 +517,7 @@ export def Pair = record (a: int, b: int) () static (
 ```
 
 ```babble
-;; skip interpreter-lean: virtual modules; unsupported: 'overload'
+# skip interpreter-lean: virtual modules; unsupported: 'overload'
 def ss = import("sstatic.ba")
 def f = ss.Pair.make
 assert(ss.Pair.make(3) == ss.Pair(3, 3))
@@ -549,14 +549,14 @@ public final class Pair
 ## Invariant exports of a mixed module hoist BabbleClass while per-eval exports keep it
 
 ```babble
-;; babble module=mixmod.ba
+# babble module=mixmod.ba
 export def Measurable = interface (def measure: fn (): double)
-export def Pt = record (a: double, b: double) ()
+export def Pt = record (a: double, b: double)
 export def log: mut list of string = list of string ()
 ```
 
 ```babble
-;; babble module=usemix.ba
+# babble module=usemix.ba
 def math = import("std/math")
 def Rng = import("std/sys").Lcg32
 def mix = import("mixmod.ba")
@@ -571,7 +571,7 @@ export def LogBox = record (t: string) (
 ```
 
 ```babble
-;; skip interpreter-lean: virtual modules
+# skip interpreter-lean: virtual modules
 def u = import("usemix.ba")
 assert(u.NormVec(3.0, 4.0).measure() == 7.0 and u.LogBox("a").push() == 1)
 ```
@@ -602,14 +602,14 @@ public final class LogBox
 ## A top-level object named like the holder moves the holder to a dollar name
 
 ```babble
-;; babble module=clash_obj.ba
+# babble module=clash_obj.ba
 export def ClashObjBa = object (
     def k = 7
 )
 ```
 
 ```babble
-;; skip interpreter-lean: virtual modules
+# skip interpreter-lean: virtual modules
 assert(import("clash_obj.ba").ClashObjBa.k == 7)
 ```
 

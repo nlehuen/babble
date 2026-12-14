@@ -3,7 +3,7 @@
 References: `BIP063` §3.4D, §5.3, `BIP032`, `BIP062`, `JvmInlinePlanner`, `InlinePass`.
 
 ```babble
-;; babble preamble
+# babble preamble
 def Pt = record (x: int, y: int) (
     def mix = fn (k: int): int -> (this.x * k + this.y)
 )
@@ -62,7 +62,7 @@ def ot = fn io (n: int): int -> (
     def pt = Pt(inc(hv(rc("L", n))), bz(rc("R", 0), "arg"))
     p + pt.mix(2)
 )
-def err = try (string(ot(2))) catch e then (string(e))
+def err = try (string(ot(2))) catch e (string(e))
 assert(tr == "LR" and err.contains("zero:arg:99"))
 ```
 
@@ -79,7 +79,7 @@ def Acc = class (def x: int) (
     )
 )
 assert(Acc(3).tot() == 1965)
-assert(try (string(Acc(-2).tot())) catch e then (string(e)).contains("neg:228"))
+assert(try (string(Acc(-2).tot())) catch e (string(e)).contains("neg:228"))
 ```
 
 ## Trivial throwing helper inlined above 300 B preserves exception parity across modes
@@ -91,6 +91,6 @@ def aboveThrow = fn (n: int, d: int): int -> (
     divChk(p, d) + hv(n + 5)
 )
 assert(aboveThrow(2, 5) == 841)
-def dz = try (string(aboveThrow(2, 0))) catch _ then ("div0")
+def dz = try (string(aboveThrow(2, 0))) catch _ ("div0")
 assert(dz == "div0")
 ```

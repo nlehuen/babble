@@ -83,6 +83,9 @@ public final class Formatter {
 
     private final int[] trailingCommaClose;
 
+    /** Tokens of an empty {@code ()} body on a {@code record}/{@code class} omitted by D2. */
+    private final boolean[] omittedTokens;
+
     private final List<Line> lines = new ArrayList<>();
     private final Line[] lineOf;
 
@@ -122,6 +125,7 @@ public final class Formatter {
         trailingCommaClose = new int[tokens.size()];
         Arrays.fill(trailingCommaOpen, -1);
         Arrays.fill(trailingCommaClose, -1);
+        omittedTokens = new boolean[tokens.size()];
         lineOf = new Line[tokens.size()];
         if (file != null) {
             annotate(file);
@@ -200,6 +204,18 @@ public final class Formatter {
     // ---- What the tree says of the tokens
 
     private void annotate(ParseTree node) {
+        if (node instanceof BabbleParser.BlockContext blk
+                && blk.getParent() instanceof BabbleParser.ClassExpressionContext cls
+                && cls.classBlock == blk
+                && blk.expression().isEmpty()) {
+            int openIdx = blk.getStart().getTokenIndex();
+            int closeIdx = blk.getStop().getTokenIndex();
+            if (!hasCommentInTokenRange(openIdx, closeIdx)) {
+                omittedTokens[openIdx] = true;
+                omittedTokens[closeIdx] = true;
+                return;
+            }
+        }
         if (node instanceof TerminalNode terminal) {
             Token token = terminal.getSymbol();
             int index = token.getTokenIndex();
@@ -336,6 +352,15 @@ public final class Formatter {
         return CONTINUES;
     }
 
+    private boolean hasCommentInTokenRange(int fromIdx, int toIdx) {
+        for (int i = Math.max(0, fromIdx); i <= toIdx && i < tokens.size(); i++) {
+            if (isComment(tokens.get(i))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /** Whether a comment stands between the tokens a newline separates: it then keeps its lines. */
     private boolean commentAround(int newline) {
         for (int step = -1; step <= 1; step += 2) {
@@ -377,8 +402,10 @@ public final class Formatter {
                     }
                 }
                 default -> {
-                    current.items.add(token);
-                    lineOf[index] = current;
+                    if (!omittedTokens[index]) {
+                        current.items.add(token);
+                        lineOf[index] = current;
+                    }
                 }
             }
         }
@@ -696,6 +723,12 @@ public final class Formatter {
                                 : terminal.getText();
                 shape.append(type).append(':').append(text).append('\u0000');
             }
+        } else if (node instanceof BabbleParser.BlockContext blk
+                && blk.getParent() instanceof BabbleParser.ClassExpressionContext cls
+                && cls.classBlock == blk
+                && blk.expression().isEmpty()) {
+            // Optional empty `()` body on `record` / `class` (BIP069-D2).
+            return;
         } else if (!(node instanceof BabbleParser.SepContext)) {
             shape.append('<').append(node.getClass().getSimpleName()).append('\u0000');
             for (int i = 0; i < node.getChildCount(); i++) {

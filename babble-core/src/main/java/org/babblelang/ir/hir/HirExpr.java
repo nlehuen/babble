@@ -117,7 +117,7 @@ public sealed interface HirExpr
         MUL("*"),
         DIV("/"),
         FLOOR_DIV("//"),
-        MOD("mod"),
+        MOD("%"),
         BIT_AND("&"),
         BIT_OR("|"),
         BIT_XOR("^"),
@@ -127,7 +127,7 @@ public sealed interface HirExpr
         LT("<"),
         LTE("<="),
         EQ("=="),
-        NEQ("<>"),
+        NEQ("!="),
         GTE(">="),
         GT(">");
 

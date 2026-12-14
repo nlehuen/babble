@@ -3,7 +3,7 @@
 References: BIP014-I2, org.babblelang.opt.hir.ConstFoldPass
 
 ```babble
-;; babble preamble
+# babble preamble
 def idFn of T = fn (x: T): T -> (x)
 def recCount = fn (n: int): int -> (if n <= 0 then (0) else (recurse(n - 1) + 1))
 def widenSinkD = fn (v: double): double -> (v + 0.5)
@@ -12,7 +12,7 @@ def widenSinkD = fn (v: double): double -> (v + 0.5)
 ## Constant if-pruning and convertConstToKind widening
 
 ```babble
-;; skip interpreter-lean: unsupported: float literal
+# skip interpreter-lean: unsupported: float literal
 def f = fn (): bool -> (
   def e = if false then (1)
   def s: short = if true then (byte(7)) else (short(8))
@@ -52,7 +52,7 @@ fn f () -> bool {pure unique}
 ## Constant if-pruning with folded arithmetic branches and multi-statement blocks
 
 ```babble
-;; skip interpreter-lean: unsupported: float literal
+# skip interpreter-lean: unsupported: float literal
 def f = fn (): bool -> (
     def wL: long = if true then (5 + 1) else (2)
     def wF: float = if true then (3 + 1) else (2)
@@ -95,7 +95,7 @@ fn f () -> bool {nothrow unique}
 ## Constant if-pruning with literal/folded branches and target widening
 
 ```babble
-;; skip interpreter-lean: unsupported: float literal
+# skip interpreter-lean: unsupported: float literal
 def f = fn (): bool -> (
     def wL: long = if true then (4 + 2) else (1L)
     def wF: float = if true then (3 + 2) else (1.5f)
@@ -173,10 +173,10 @@ fn checkIf (p:int) -> bool {nothrow unique}
 ## Whitelisted foldable String and Math calls, plus non-folding Math.floorDiv
 
 ```babble
-;; skip babblebabble: uses Java classes
-;; skip interpreter-lean: unsupported: member trim of string
-;; skip compiler-wasm-o0: not portable: java.lang.Math.toDegrees
-;; skip native, compiler-wasm-o1, compiler-wasm-o2: not portable: java.lang.Math.floorDiv
+# skip babblebabble: uses Java classes
+# skip interpreter-lean: unsupported: member trim of string
+# skip compiler-wasm-o0: not portable: java.lang.Math.toDegrees
+# skip native, compiler-wasm-o1, compiler-wasm-o2: not portable: java.lang.Math.floorDiv
 def f = fn (): bool -> (
     "  babble  ".trim() == "babble" and "abcd".length() == 4 and "".isEmpty() and
     ("hello" + " world" == "hello world") and
@@ -207,8 +207,8 @@ fn f () -> bool {pure unique}
 ## Whitelisted foldable Math.abs/min/max across int, long, float, and double
 
 ```babble
-;; skip babblebabble: uses Java classes
-;; skip interpreter-lean: unsupported: float literal
+# skip babblebabble: uses Java classes
+# skip interpreter-lean: unsupported: float literal
 def f = fn (): bool -> (
     java.lang.Math.abs(-7) == 7 and java.lang.Math.abs(-9L) == 9L and
     java.lang.Math.abs(-2.5f) == 2.5f and java.lang.Math.abs(-3.5) == 3.5 and

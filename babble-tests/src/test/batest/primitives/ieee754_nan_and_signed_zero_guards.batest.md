@@ -5,7 +5,7 @@ A path tracer meets NaN and `-0.0` in ordinary code: normalizing a zero vector d
 Every property is checked twice: once on a value the optimizer cannot see (`vol`, a `volatile` identity) and once on a constant it can fold. Babble warns on `x != x` (`W0013`), so the guards test `math.isNaN`.
 
 ```babble
-;; babble preamble
+# babble preamble
 def math = import("std/math")
 
 def V = record (x: double, y: double, z: double) (
@@ -13,7 +13,7 @@ def V = record (x: double, y: double, z: double) (
     def unit = fn (): V -> (V(this.x / this.len(), this.y / this.len(), this.z / this.len()))
 )
 
-;; Hides a value from constant folding.
+# Hides a value from constant folding.
 def vol = fn volatile (x: double): double -> (x)
 
 def fix = fn (x: double): double -> (if math.isNaN(x) then (0.0) else (x))
@@ -89,7 +89,7 @@ assert(math.isNaN(math.sqrt(vol(-1.0))) and math.isNaN(math.clamp(0.0 / 0.0, 0.0
 ```babble
 def p = fn (x: double): bool -> (
     var s = 0.0
-    for _ in 0..<4 then (s += x * x)
+    for _ in 0..<4 do (s += x * x)
     s >= 0.0
 )
 assert(not p(vol(0.0) / vol(0.0)) and p(vol(1.0 / 0.0)) and p(2.0))
@@ -155,7 +155,7 @@ assert(V(vol(-0.0), 0.0, 0.0) != V(vol(0.0), 0.0, 0.0))
 
 ```babble
 var a = V(0.0, 0.0, 0.0)
-for _ in 0..<3 then (a = V(a.x + vol(0.0) / vol(0.0), 0.0, 0.0))
+for _ in 0..<3 do (a = V(a.x + vol(0.0) / vol(0.0), 0.0, 0.0))
 def b = V(a.x, 0.0, 0.0)
 assert(a == b and not (a.x == b.x))
 ```
@@ -165,7 +165,7 @@ assert(a == b and not (a.x == b.x))
 ```babble
 def run = fn (d: double): double -> (
     var sum = 0.0
-    for _ in 0..<3 then (
+    for _ in 0..<3 do (
         def w = 1.0 / d
         sum += if math.isNaN(w) then (100.0) else (w)
     )
@@ -181,7 +181,7 @@ Perfect importance sampling of `x²` on `[0, 2]` gives `8 / 3` per sample, excep
 
 ```babble
 var sum = 0.0
-for u in list(0.0, 0.25, 1.0) then (
+for u in list(0.0, 0.25, 1.0) do (
     def x = 2.0 * math.cbrt(u)
     sum += fix(x * x / (3.0 * x * x / 8.0))
 )

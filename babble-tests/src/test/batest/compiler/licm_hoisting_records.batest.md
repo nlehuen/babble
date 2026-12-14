@@ -4,7 +4,7 @@ References: BIP014-I2, org.babblelang.opt.hir.HirLicmPass, org.babblelang.opt.Hi
 try/finally prevents InlinePass from inlining in round 1 while HirPurity still sees pure/nothrow bodies
 
 ```babble
-;; babble preamble
+# babble preamble
 def bigByte = fn nothrow (x: byte): byte -> (try (x) finally ())
 def bigInt = fn nothrow (x: int): int -> (try (x) finally ())
 def bigFloat = fn nothrow (x: float): float -> (try (x) finally ())
@@ -24,7 +24,7 @@ wasm, native: not portable: java.lang.Math.sin
 ```babble
 def run = fn io (n: int, b: byte, f: bool): double -> (
   var a = 0.0; var i = 0; var c = 1; def bump = fn io (): int -> (c += 1; c)
-  while i < n then (
+  while i < n do (
     a += (byte(2) as double) + (def t = int(b) + 1; double(t))
     if f and false then (a += double(bump())); i += 1
   )
@@ -88,7 +88,7 @@ fn run (n:int, b:byte, f:bool) -> double {io}
 def RV = record (a: byte, i: int) (
   def run = fn (n: int): long -> (
     var r = 0L; var k = 0
-    while k < n then (
+    while k < n do (
       def hs: short = bigByte(this.a); def hi: int = bigByte(this.a); def hl: long = bigInt(this.i)
       r += long(hs) + long(hi) + hl; k += 1
     )
@@ -156,7 +156,7 @@ fn RV.run (n:int) -> long {nothrow unique}
 def RV = record (i: int, fl: float) (
   def run = fn (n: int): double -> (
     var r = 0.0; var k = 0
-    while k < n then (
+    while k < n do (
       def hf: float = bigInt(this.i); def hd: double = bigFloat(this.fl)
       r += double(hf) + hd; k += 1
     )
@@ -220,7 +220,7 @@ fn RV.run (n:int) -> double {nothrow unique}
 def RV = record (d: double, f: bool, xs: array of int) (
   def run = fn (n: int): double -> (
     var a = 0.0; var k = 0; def fnD = fn (v: double): double -> (java.lang.Math.sin(v))
-    while k < n then (a += fnD(this.d) + (if this.f and (this.xs.size() > 0) then (1.0) else (2.0)); k += 1); a
+    while k < n do (a += fnD(this.d) + (if this.f and (this.xs.size() > 0) then (1.0) else (2.0)); k += 1); a
   )
 )
 assert(java.lang.Math.round(RV(1.0, true, freeze(array.of(5))).run(2) * 100.0) == 368L)
@@ -277,7 +277,7 @@ fn RV.run (n:int) -> double {nothrow unique}
 def RV = record (d: double, arr: array of int) (
   def run = fn (): double -> (
     var a = 0.0
-    for e in this.arr then (a += java.lang.Math.sin(this.d) + double(e))
+    for e in this.arr do (a += java.lang.Math.sin(this.d) + double(e))
     a
   )
 )

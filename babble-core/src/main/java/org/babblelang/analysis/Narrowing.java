@@ -98,16 +98,23 @@ final class Narrowing {
         if (expr instanceof BabbleParser.BooleanNotContext notCtx) {
             return extractRefinement(notCtx.nonOrExpr()).invert();
         }
-        if (expr instanceof BabbleParser.BooleanOpContext opCtx) {
+        if (expr instanceof BabbleParser.BooleanAndOpContext opCtx) {
             TypeEnv.Refinement left = extractRefinement(opCtx.left);
             TypeEnv.Refinement right = extractRefinement(opCtx.right);
             Set<ParserRuleContext> rightAssigned = assignedLocals(opCtx.right);
             if (!rightAssigned.isEmpty()) {
                 left = left.without(rightAssigned);
             }
-            return opCtx.op.getType() == BabbleLexer.AND
-                    ? left.and(right, this::preferMoreSpecific)
-                    : left.or(right, this::preferMoreSpecific);
+            return left.and(right, this::preferMoreSpecific);
+        }
+        if (expr instanceof BabbleParser.BooleanOrOpContext opCtx) {
+            TypeEnv.Refinement left = extractRefinement(opCtx.left);
+            TypeEnv.Refinement right = extractRefinement(opCtx.right);
+            Set<ParserRuleContext> rightAssigned = assignedLocals(opCtx.right);
+            if (!rightAssigned.isEmpty()) {
+                left = left.without(rightAssigned);
+            }
+            return left.or(right, this::preferMoreSpecific);
         }
         if (expr instanceof BabbleParser.BinaryOpContext opCtx
                 && (opCtx.op.getType() == BabbleLexer.EQ

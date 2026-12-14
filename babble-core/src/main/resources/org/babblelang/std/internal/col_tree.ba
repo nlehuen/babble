@@ -1,5 +1,5 @@
-;; Internal Layer 1: Statically acyclic, parent-pointer-free AVL TreeMap & TreeSet (BIP051-D10, BIP051-D17).
-;; Index-addressed flat parallel arrays + explicit int stack for O(log N) ops and zero object cycles.
+# Internal Layer 1: Statically acyclic, parent-pointer-free AVL TreeMap & TreeSet (BIP051-D10, BIP051-D17).
+# Index-addressed flat parallel arrays + explicit int stack for O(log N) ops and zero object cycles.
 
 def colList = import("./col_list.ba")
 
@@ -32,8 +32,8 @@ def compareAny = fn (a: any?, b: any?): int -> (
         )
         else (
             if a is Comparable then (
-                ;; A raw is-test leaves Comparable's type argument unknown: the explicit raw cast
-                ;; asks for the dynamic natural-order comparison (BIP032 round 28)
+                # A raw is-test leaves Comparable's type argument unknown: the explicit raw cast
+                # asks for the dynamic natural-order comparison (BIP032 round 28)
                 (a as Comparable).compareTo(b)
             ) else (
                 throw exception("Not comparable")
@@ -45,7 +45,7 @@ def treeH = fn (height: array of int, idx: int): int -> (
     if idx < 0 then (0) else (height.get(idx))
 )
 
-def treeUpdateH = fn (left: array of int, right: array of int, height: mut array of int, idx: int): null -> (
+def treeUpdateH = fn (left: array of int, right: array of int, height: mut array of int, idx: int): void -> (
     def hl = treeH(height, left.get(idx))
     def hr = treeH(height, right.get(idx))
     height.set(idx, (if hl > hr then (hl) else (hr)) + 1)
@@ -99,8 +99,8 @@ def treeRebalance = fn (left: mut array of int, right: mut array of int, height:
 export def TreeMap of (K, V) = class (
     private def cmp: (fn (borrowed K, borrowed K): int)? = null
 ) implements Iterable of (colList.MapEntry of (K, V)) (
-    private var keys: mut array of ((colList.Box of K)?) = (array of ((colList.Box of K)?))(8)
-    private var vals: mut array of ((colList.Box of V)?) = (array of ((colList.Box of V)?))(8)
+    private var keys: mut array of (colList.Box? of K) = (array of (colList.Box? of K))(8)
+    private var vals: mut array of (colList.Box? of V) = (array of (colList.Box? of V))(8)
     private var left: mut array of int = array of int (8)
     private var right: mut array of int = array of int (8)
     private var height: mut array of int = array of int (8)
@@ -108,9 +108,9 @@ export def TreeMap of (K, V) = class (
     private var freeHead: int = -1
     private var root: int = -1
     private var count: int = 0
-    private var lastReplaced: (colList.Box of V)? = null
+    private var lastReplaced: colList.Box? of V = null
     private var inserted: bool = false
-    private var removedBox: (colList.Box of V)? = null
+    private var removedBox: colList.Box? of V = null
     private var didRemove: bool = false
     private def modCnt: mut colList.ModCounter = colList.ModCounter()
 
@@ -119,16 +119,16 @@ export def TreeMap of (K, V) = class (
         if c != null then (c(a, b)) else (compareAny(a, b))
     )
 
-    private def grow = fn mut (): null -> (
+    private def grow = fn mut (): void -> (
         def oldCap = this.keys.size()
         def newCap = oldCap * 2
-        def nKeys = (array of ((colList.Box of K)?))(newCap)
-        def nVals = (array of ((colList.Box of V)?))(newCap)
+        def nKeys = (array of (colList.Box? of K))(newCap)
+        def nVals = (array of (colList.Box? of V))(newCap)
         def nLeft = array of int (newCap)
         def nRight = array of int (newCap)
         def nHeight = array of int (newCap)
         var i = 0
-        while i < oldCap then (
+        while i < oldCap do (
             nKeys.set(i, this.keys.get(i))
             nVals.set(i, this.vals.get(i))
             nLeft.set(i, this.left.get(i))
@@ -162,7 +162,7 @@ export def TreeMap of (K, V) = class (
         idx
     )
 
-    private def freeNode = fn mut (idx: int): null -> (
+    private def freeNode = fn mut (idx: int): void -> (
         this.keys.set(idx, null)
         this.vals.set(idx, null)
         this.left.set(idx, this.freeHead)
@@ -195,7 +195,7 @@ export def TreeMap of (K, V) = class (
 
     private def minNode = fn (start: int): int -> (
         var cur = start
-        while this.left.get(cur) >= 0 then (
+        while this.left.get(cur) >= 0 do (
             cur = this.left.get(cur)
         )
         cur
@@ -241,7 +241,7 @@ export def TreeMap of (K, V) = class (
 
     private def findNode = fn (key: borrowed K): int -> (
         var cur = this.root
-        while cur >= 0 then (
+        while cur >= 0 do (
             def c = this.cmpKeys(key, this.keys.get(cur)!.value)
             if c < 0 then (cur = this.left.get(cur)) else if c > 0 then (cur = this.right.get(cur)) else (return cur)
         )
@@ -291,20 +291,20 @@ export def TreeMap of (K, V) = class (
     def firstKey = fn (): K -> (
         if this.root < 0 then (throw exception("NoSuchElementException"))
         var cur = this.root
-        while this.left.get(cur) >= 0 then (cur = this.left.get(cur))
+        while this.left.get(cur) >= 0 do (cur = this.left.get(cur))
         this.keys.get(cur)!.value
     )
 
     def lastKey = fn (): K -> (
         if this.root < 0 then (throw exception("NoSuchElementException"))
         var cur = this.root
-        while this.right.get(cur) >= 0 then (cur = this.right.get(cur))
+        while this.right.get(cur) >= 0 do (cur = this.right.get(cur))
         this.keys.get(cur)!.value
     )
 
-    def clear = fn mut (): null -> (
-        this.keys = (array of ((colList.Box of K)?))(8)
-        this.vals = (array of ((colList.Box of V)?))(8)
+    def clear = fn mut (): void -> (
+        this.keys = (array of (colList.Box? of K))(8)
+        this.vals = (array of (colList.Box? of V))(8)
         this.left = array of int (8)
         this.right = array of int (8)
         this.height = array of int (8)
@@ -321,8 +321,8 @@ export def TreeMap of (K, V) = class (
         def stack = array of int (64)
         var sp = 0
         var cur = this.root
-        while cur >= 0 or sp > 0 then (
-            while cur >= 0 then (
+        while cur >= 0 or sp > 0 do (
+            while cur >= 0 do (
                 stack.set(sp, cur)
                 sp += 1
                 cur = this.left.get(cur)
@@ -342,8 +342,8 @@ export def TreeMap of (K, V) = class (
         def stack = array of int (64)
         var sp = 0
         var cur = this.root
-        while cur >= 0 or sp > 0 then (
-            while cur >= 0 then (
+        while cur >= 0 or sp > 0 do (
+            while cur >= 0 do (
                 stack.set(sp, cur)
                 sp += 1
                 cur = this.left.get(cur)
@@ -368,9 +368,9 @@ export def TreeMap of (K, V) = class (
             private def stack: mut array of int = array of int (64)
             private var sp: int = 0
 
-            private def pushLeft = fn mut (start: int): null -> (
+            private def pushLeft = fn mut (start: int): void -> (
                 var cur = start
-                while cur >= 0 then (
+                while cur >= 0 do (
                     this.stack.set(this.sp, cur)
                     this.sp += 1
                     cur = left.get(cur)
@@ -410,9 +410,9 @@ export def TreeMap of (K, V) = class (
             private def stack: mut array of int = array of int (64)
             private var sp: int = 0
 
-            private def pushLeft = fn mut (start: int): null -> (
+            private def pushLeft = fn mut (start: int): void -> (
                 var cur = start
-                while cur >= 0 then (
+                while cur >= 0 do (
                     this.stack.set(this.sp, cur)
                     this.sp += 1
                     cur = left.get(cur)
@@ -464,7 +464,7 @@ export def TreeSet of T = class (
 
     def first = fn (): T -> (this.backing.firstKey())
     def last = fn (): T -> (this.backing.lastKey())
-    def clear = fn mut (): null -> (this.backing.clear())
+    def clear = fn mut (): void -> (this.backing.clear())
     def toList = fn (): mut unique list of T -> (this.backing.keyList())
 
     def iterator = fn (): mut borrowed Iterator of T -> (

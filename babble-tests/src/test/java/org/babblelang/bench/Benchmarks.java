@@ -59,9 +59,9 @@ public final class Benchmarks {
                 def scene: core.Scene = cover.build(imageWidth: 64, samplesPerPixel: 4, maxDepth: 12, gridRadius: 11, seed: 2026)
                 def cam = scene.camera
                 var sum: double = 0.0
-                for j in 0..<cam.imageHeight then (
+                for j in 0..<cam.imageHeight do (
                     def rng = Rng.forRow(scene.defaultSeed, j)
-                    for i in 0..<cam.imageWidth then (
+                    for i in 0..<cam.imageWidth do (
                         def c: core.Vec3 = cam.renderPixel(i, j, scene.world, rng)
                         sum += c.x + c.y + c.z
                     )
@@ -88,7 +88,7 @@ public final class Benchmarks {
             def guest = "def fib = fn (n: int): int -> (if n <= 1 then (n) else (recurse(n - 1) + recurse(n - 2)))\\n" +
                 "def Point = record (x: int, y: int) (def sum = fn (): int -> (this.x + this.y))\\n" +
                 "var acc = 0\\n" +
-                "for i in 1..20 then (acc += match Point(i, i * 2) case is Point(def a, def b) then (a + b) else (0))\\n" +
+                "for i in 1..20 do (acc += match Point(i, i * 2) case is Point(def a, def b) then (a + b) else (0))\\n" +
                 "fib(16) + acc"
             def res = api.run(guest)
             assert(res.ok)
@@ -100,7 +100,7 @@ public final class Benchmarks {
             def snippet = "def f = fn (x: int, y: int = 1): int -> (match x case 1..10 then (x * y + 2) else (x - y))\\n"
             var src = ""
             var i = 0
-            while i < 20 then (src = src + snippet; i += 1)
+            while i < 20 do (src = src + snippet; i += 1)
             def pr = api.parseFile(src)
             assert(pr.error == null)
             pr.file!.exprs.size()
@@ -113,7 +113,7 @@ public final class Benchmarks {
             """
             def zstd = import("zstd.ba")
             def data = array of byte(32768)
-            for i in 0..<data.size() then (
+            for i in 0..<data.size() do (
                 data.set(i, byte(((i * 37 + (i >> 5)) << 24) >> 24))
             )
             def frame = zstd.compress(data, level: 3, checksum: true)
@@ -138,14 +138,14 @@ public final class Benchmarks {
 
     private static final String STACK_SOURCE =
             """
-            ;;(
+            #(
                 Implementation of a simple LIFO stack
-            ;;)
-            def Node of T = class (def value: T, def next: (Node of T)?) ()
+            #)
+            def Node of T = class (def value: T, def next: Node? of T)
 
             def Stack of T = class () (
                 var size = 0
-                var head: (Node of T)? = null
+                var head: Node? of T = null
 
                 def push = fn mut (a: shared T) -> (
                     this.size = this.size + 1
@@ -173,10 +173,10 @@ public final class Benchmarks {
                     )
                 )
 
-                ;;(
+                #(
                     A recursive method: "recurse" evaluates to the method bound to the
                     receiver, so that "this" still designates it in the recursive call.
-                ;;)
+                #)
                 def clear = fn mut () -> (
                     if this.head == null then (
                         this.size
@@ -191,7 +191,7 @@ public final class Benchmarks {
                     var result = ""
                     var first = true
 
-                    while current then (
+                    while current do (
                         if first then (
                             first = false
                         ) else (
@@ -219,24 +219,24 @@ public final class Benchmarks {
                 "def fib = fn (n: int): int -> ( if n < 2 then ( n ) else ( fib(n - 1) + fib(n - 2) ) ); fib(25)");
         scripts.put(
                 "while loop: locals and while",
-                "def loop = fn (n: int): int -> ( var i = 0; var s = 0; while i < n then ( s = s + i; i = i + 1 ); s ); loop(300000)");
+                "def loop = fn (n: int): int -> ( var i = 0; var s = 0; while i < n do ( s = s + i; i = i + 1 ); s ); loop(300000)");
         scripts.put(
                 "tail-recursive sum: self tail calls (BIP024)",
                 "def sum = fn (n: int, acc: int): int -> ( if n == 0 then ( acc ) else ( sum(n - 1, acc + n) ) ); sum(300000, 0)");
         scripts.put(
                 "Counter.ba closure: captured variables",
                 "def counter = fn () -> ( var c = 0; fn () -> ( c = c + 1 ) ); def c = counter(); var i = 0\n"
-                        + "while i < 200000 then ( c(); i = i + 1 ); c()");
+                        + "while i < 200000 do ( c(); i = i + 1 ); c()");
         scripts.put(
                 "Stack.ba push/pop: objects and methods",
                 STACK_SOURCE
                         + "def l: mut Stack of int = create(); var i = 0\n"
-                        + "while i < 20000 then ( l.push(i); i = i + 1 )\n"
-                        + "while l.size > 0 then ( l.pop() )");
+                        + "while i < 20000 do ( l.push(i); i = i + 1 )\n"
+                        + "while l.size > 0 do ( l.pop() )");
         scripts.put(
                 "ArrayList add/get: Java interop",
-                "def l: mut java.util.ArrayList of int = java.util.ArrayList(); var i = 0; while i < 20000 then ( l.add(i); i = i + 1 )\n"
-                        + "var s = 0; i = 0; while i < 20000 then ( s = s + l.get(i); i = i + 1 ); s");
+                "def l: mut java.util.ArrayList of int = java.util.ArrayList(); var i = 0; while i < 20000 do ( l.add(i); i = i + 1 )\n"
+                        + "var s = 0; i = 0; while i < 20000 do ( s = s + l.get(i); i = i + 1 ); s");
         // BIP014 optimizer microbenchmarks
         scripts.put(
                 "opt: const fold + dead branch + algebraic",
@@ -244,7 +244,7 @@ public final class Benchmarks {
                         + "    def k = (2 + 3) * (10 - 4)\n"
                         + "    var i = 0\n"
                         + "    var s = 0\n"
-                        + "    while i < n then (\n"
+                        + "    while i < n do (\n"
                         + "        def d = if true then ( (i * 1 + 0) + k ) else ( i * 999 )\n"
                         + "        s = s + d\n"
                         + "        i = i + 1\n"
@@ -259,7 +259,7 @@ public final class Benchmarks {
                         + "def run = fn (n: int): int -> (\n"
                         + "    var i = 0\n"
                         + "    var s = 0\n"
-                        + "    while i < n then (\n"
+                        + "    while i < n do (\n"
                         + "        s = s + sq(inc(i))\n"
                         + "        i = i + 1\n"
                         + "    )\n"
@@ -274,7 +274,7 @@ public final class Benchmarks {
                         + "def run = fn (n: int, a: double): double -> (\n"
                         + "    var i = 0\n"
                         + "    var s = 0.0\n"
-                        + "    while i < n then (\n"
+                        + "    while i < n do (\n"
                         + "        s = s + heavy(a) + double(i)\n"
                         + "        i = i + 1\n"
                         + "    )\n"
@@ -292,7 +292,7 @@ public final class Benchmarks {
                         + "    def b = Vec3(0.5, -0.25, 0.125)\n"
                         + "    var i = 0\n"
                         + "    var s = 0.0\n"
-                        + "    while i < n then (\n"
+                        + "    while i < n do (\n"
                         + "        def c = a + b\n"
                         + "        s = s + c.dot(a)\n"
                         + "        i = i + 1\n"
@@ -308,7 +308,7 @@ public final class Benchmarks {
                         + "def run = fn (a: int, b: int, x: double): double -> (\n"
                         + "    var i = 0\n"
                         + "    var s = 0.0\n"
-                        + "    while i < a * b + 10000 then (\n"
+                        + "    while i < a * b + 10000 do (\n"
                         + "        def t = java.lang.Math.abs(java.lang.Math.abs(x))\n"
                         + "        if slow(x + i * 1.0) and (i < 10) then ( s = s + t )\n"
                         + "        i = i + 1\n"
@@ -325,7 +325,7 @@ public final class Benchmarks {
                         + "    var i = 0\n"
                         + "    var odd = false\n"
                         + "    var acc = 1.0\n"
-                        + "    while i < n then (\n"
+                        + "    while i < n do (\n"
                         + "        odd = not odd\n"
                         + "        def f: fn (double): double = if odd then ( a ) else ( b )\n"
                         + "        acc = f(acc) + f(acc + 0.25)\n"
@@ -339,10 +339,10 @@ public final class Benchmarks {
                 "def sqrt = fn (x: double): double -> (\n"
                         + "    if x <= 0.0 then ( return 0.0 )\n"
                         + "    var g = if x > 1.0 then ( x * 0.5 ) else ( 1.0 )\n"
-                        + "    while g * g > x * 16.0 then ( g = g * 0.25 )\n"
-                        + "    while g * g * 16.0 < x then ( g = g * 4.0 )\n"
+                        + "    while g * g > x * 16.0 do ( g = g * 0.25 )\n"
+                        + "    while g * g * 16.0 < x do ( g = g * 4.0 )\n"
                         + "    var i = 0\n"
-                        + "    while i < 10 then (\n"
+                        + "    while i < 10 do (\n"
                         + "        g = 0.5 * (g + x / g)\n"
                         + "        i = i + 1\n"
                         + "    )\n"
@@ -362,7 +362,7 @@ public final class Benchmarks {
                         + "def run = fn (n: int): double -> (\n"
                         + "    var i = 0\n"
                         + "    var s = 0.0\n"
-                        + "    while i < n then (\n"
+                        + "    while i < n do (\n"
                         + "        def x = 1.0 + (i - int(i / 17) * 17) * 0.37\n"
                         + "        if slab(0.0, x, 0.5, 4.0, 0.001, 100.0) then ( s = s + sqrt(x) )\n"
                         + "        i = i + 1\n"
@@ -372,13 +372,13 @@ public final class Benchmarks {
                         + "run(3000) + run(3000)");
         scripts.put(
                 "mir: BVH-style interface dispatch",
-                "def Interval = record (min: double, max: double) ()\n"
+                "def Interval = record (min: double, max: double)\n"
                         + "def Box = record (lo: double, hi: double) (\n"
                         + "    def hit = fn (x: double, rayT: Interval): bool -> (\n"
                         + "        x >= this.lo and x <= this.hi and rayT.max > rayT.min\n"
                         + "    )\n"
                         + ")\n"
-                        + "def Hit = record (t: double) ()\n"
+                        + "def Hit = record (t: double)\n"
                         + "def Hittable = interface ( def hit: fn (x: double, rayT: Interval): Hit? )\n"
                         + "def Leaf = class (def pos: double, def dist: double) implements Hittable (\n"
                         + "    def hit = fn (x: double, rayT: Interval): Hit? -> (\n"
@@ -408,7 +408,7 @@ public final class Benchmarks {
                         + "    def rayT = Interval(0.001, 100.0)\n"
                         + "    var i = 0\n"
                         + "    var s = 0.0\n"
-                        + "    while i < n then (\n"
+                        + "    while i < n do (\n"
                         + "        def h = root.hit((i - int(i / 32) * 32) * 1.0, rayT)\n"
                         + "        if h != null then ( s = s + h.t )\n"
                         + "        i = i + 1\n"
@@ -434,23 +434,21 @@ public final class Benchmarks {
                                 + ")\n"
                                 + "def run = fn (n: int): double -> (\n"
                                 + "    def evens = list of int ()\n"
-                                + "    for x in 0..<n then ( if x mod 2 == 0 then ( evens.add(x) ) )\n"
+                                + "    for x in 0..<n do ( if x % 2 == 0 then ( evens.add(x) ) )\n"
                                 + "    def mapped = list of int ()\n"
-                                + "    for y in evens then ( mapped.add(y * 3 + 1) )\n"
+                                + "    for y in evens do ( mapped.add(y * 3 + 1) )\n"
                                 + "    var s1 = 0\n"
-                                + "    for z in mapped then ( s1 += z )\n"
+                                + "    for z in mapped do ( s1 += z )\n"
                                 + "    def scores = list of double ()\n"
-                                + "    for x in 0..n then ( scores.add(encode(x)) )\n"
+                                + "    for x in 0..n do ( scores.add(encode(x)) )\n"
                                 + "    var s2 = 0.0\n"
-                                + "    for sc in scores then ( if sc <= encode(50) then ( s2 += sc ) )\n"
+                                + "    for sc in scores do ( if sc <= encode(50) then ( s2 += sc ) )\n"
                                 + "    var best = -1\n"
-                                + "    for i in 0..<n then ( best = combineMax(best, i) )\n"
+                                + "    for i in 0..<n do ( best = combineMax(best, i) )\n"
                                 + "    double(s1) + s2 + double(best)\n"
                                 + ")\n"
                                 + "run(50000)",
-                        null,
-                        false,
-                        false));
+                        null, false, false));
         // Too slow to interpret 70 times: compiled modes only.
         benches.put(
                 "argon ray tracer: 64x36, 4 samples per pixel",
@@ -759,7 +757,7 @@ public final class Benchmarks {
                 .append(" then (\n")
                 .append("    def __key = __times.get(__i)\n")
                 .append("    var __j = __i - 1\n")
-                .append("    while __j >= 0 and __times.get(__j) > __key then (\n")
+                .append("    while __j >= 0 and __times.get(__j) > __key do (\n")
                 .append("        __times.set(__j + 1, __times.get(__j))\n")
                 .append("        __j -= 1\n")
                 .append("    )\n")

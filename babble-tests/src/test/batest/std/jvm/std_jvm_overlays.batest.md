@@ -3,10 +3,10 @@
 Covers deterministic JVM overlay paths in `ffi/jvm.jvm.ba`, `time.jvm.ba`, `sys.jvm.ba`, and `io.jvm.ba`. Placed under `std/jvm/` so it runs only with JVM overlays (never under `forcePortable`).
 
 ```babble
-;; babble preamble
+# babble preamble
 def throws = fn io (g: fn io (): any?): bool -> (
     var ok = false
-    try (g()) catch _ then (ok = true)
+    try (g()) catch _ (ok = true)
     ok
 )
 def tmpDir = fn io (p: string): string -> (

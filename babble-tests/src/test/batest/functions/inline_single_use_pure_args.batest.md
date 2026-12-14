@@ -1,8 +1,8 @@
 # InlinePass single-use pure argument substitution across control flow and patterns (`BIP061-I2`)
 
 ```babble
-;; babble preamble
-def Pt = record (x: int, y: int) ()
+# babble preamble
+def Pt = record (x: int, y: int)
 def Box = class (def s: string) (def at = fn (p: int): char -> (this.s.charAt(p)))
 ```
 
@@ -35,7 +35,7 @@ assert(run(-3))
 
 ```babble
 def fM1 = fn (s: int, p: int): int -> (
-    match s case (p + 1) | (p + 2) then (10) case < p then (20) case p..(p + 5) then (30) else (0)
+    match s case (p + 1) or (p + 2) then (10) case < p then (20) case p..(p + 5) then (30) else (0)
 )
 def run = fn (a: int): bool -> (
     fM1(6, java.lang.Math.abs(a)) == 10 and fM1(2, java.lang.Math.abs(a)) == 20 and fM1(8, java.lang.Math.abs(a)) == 30
@@ -73,8 +73,8 @@ assert(run(-3, "hi"))
 ## Single-use pure Java arg across while and counted range for
 
 ```babble
-def fW = fn (p: int): int -> (var i = 0; while i < p then (i += 1); i)
-def fFR = fn (p: int): int -> (var s = 0; for i in 0..<p then (s += i); s)
+def fW = fn (p: int): int -> (var i = 0; while i < p do (i += 1); i)
+def fFR = fn (p: int): int -> (var s = 0; for i in 0..<p do (s += i); s)
 def run = fn (a: int): bool -> (fW(java.lang.Math.abs(a)) == 3 and fFR(java.lang.Math.abs(a)) == 3)
 assert(run(-3))
 ```
@@ -82,7 +82,7 @@ assert(run(-3))
 ## Single-use pure Java arg across iterable for and literally
 
 ```babble
-def fFI = fn (xs: const list of int, p: int): int -> (var s = 0; for x in xs then (s += x + p); s)
+def fFI = fn (xs: const list of int, p: int): int -> (var s = 0; for x in xs do (s += x + p); s)
 def fL = fn (p: int): int -> (literally (p + 1))
 def run = fn (a: int): bool -> (fFI(list.of(1, 2), java.lang.Math.abs(a)) == 9 and fL(java.lang.Math.abs(a)) == 4)
 assert(run(-3))

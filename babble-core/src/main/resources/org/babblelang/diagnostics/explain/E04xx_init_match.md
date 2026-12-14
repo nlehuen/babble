@@ -140,7 +140,7 @@ A `match` pattern uses an incompatible type, invalid destructuring arity, or uns
 ```babble fail=E0412
 def f = fn (x: int): int -> (
     match x
-        case 1 | def a then ( 1 )
+        case 1 or def a then ( 1 )
         else ( 0 )
 )
 ```
@@ -151,7 +151,7 @@ def f = fn (x: int): int -> (
 def f = fn (x: int): int -> (
     match x
         case 1 then ( 1 )
-        else def a then ( a )
+        else def a ( a )
 )
 f(2)
 ```

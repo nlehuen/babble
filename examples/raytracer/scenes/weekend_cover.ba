@@ -1,4 +1,4 @@
-;; Book 1 Chapter 14 cover scene ("Where Next?"): 22x22 randomized marble grid + 3 hero spheres.
+# Book 1 Chapter 14 cover scene ("Where Next?"): 22x22 randomized marble grid + 3 hero spheres.
 
 def Rng = import("std/sys").Lcg32
 def Vec3 = import("../core/vec3.ba").Vec3
@@ -16,15 +16,15 @@ export def buildList = fn (rng: mut Rng = Rng(2026), gridRadius: int = 11): mut 
 
     world.add(Sphere(Vec3(0.0, -1000.0, 0.0), 1000.0, Lambertian(Vec3(0.5, 0.5, 0.5))))
 
-    for a in -gridRadius..<gridRadius then (
-        for b in -gridRadius..<gridRadius then (
+    for a in -gridRadius..<gridRadius do (
+        for b in -gridRadius..<gridRadius do (
             def chooseMat: double = rng.nextDouble()
             def center: Vec3 = Vec3(
                 a + 0.9 * rng.nextDouble(),
                 0.2,
                 b + 0.9 * rng.nextDouble()
             )
-            ;; Keep clear of the big metal sphere
+            # Keep clear of the big metal sphere
             if (center - Vec3(4.0, 0.2, 0.0)).length() <= 0.9 then (
                 continue
             )

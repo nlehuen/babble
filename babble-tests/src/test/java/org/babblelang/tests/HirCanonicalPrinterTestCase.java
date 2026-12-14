@@ -109,7 +109,7 @@ public class HirCanonicalPrinterTestCase {
                         + "def sumScaled = fn (n: int, angle: double): double -> (\n"
                         + "    var i = 0\n"
                         + "    var acc = 0.0\n"
-                        + "    while i < n then (\n"
+                        + "    while i < n do (\n"
                         + "        acc += java.lang.Math.cos(angle) * 2.0\n"
                         + "        i += 1\n"
                         + "    )\n"
@@ -123,7 +123,7 @@ public class HirCanonicalPrinterTestCase {
                         + "def p2 = 20\n"
                         + "def helperA = fn (a: int, b: int): int -> ( def t = a + b; t * 2 )\n"
                         + "def helperB = fn (s: string): string -> ( s.trim() )\n"
-                        + "def Dummy = record (def x: double, def y: double) ()\n"
+                        + "def Dummy = record (def x: double, def y: double)\n"
                         + "assert(helperA(p1, p2) == 60)\n";
 
         IrTarget target = IrTarget.parse("fn=sumScaled");
@@ -328,11 +328,11 @@ public class HirCanonicalPrinterTestCase {
     public void testBabbleTypeDescriptorsStripGlobalTypeIds() throws Exception {
         String src =
                 ""
-                        + "def ErrA = class (def code: int) ()\n"
+                        + "def ErrA = class (def code: int)\n"
                         + "def run = fn (x: any): int -> (\n"
                         + "    try (\n"
                         + "        if x is ErrA then ( (x as ErrA).code ) else ( throw ErrA(7) )\n"
-                        + "    ) catch e: ErrA then ( e.code )\n"
+                        + "    ) catch e: ErrA ( e.code )\n"
                         + ")\n"
                         + "assert(run(ErrA(3)) == 3 and run(0) == 7)\n";
 

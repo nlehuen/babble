@@ -5,12 +5,12 @@ References: BIP050-I1, BIP050-D3, BIP050-D4, BIP050-D5, BIP024, BIP028, BIP061-I
 ## Two's-complement wrapping arithmetic and MIN_VALUE division edge cases (BIP050-I1)
 
 ```babble
-;; skip interpreter-lean: unsupported: 'long'
+# skip interpreter-lean: unsupported: 'long'
 def wrapOps = fn (minInt: int, maxInt: int, negOne: int): long -> (
     def negMin = -minInt
     def addWrap = maxInt + 1
     def divMin = minInt // negOne
-    def modMin = minInt mod negOne
+    def modMin = minInt % negOne
     long(negMin) + long(addWrap) + long(divMin) + long(modMin)
 )
 println(wrapOps(-2147483648, 2147483647, -1))
@@ -26,7 +26,7 @@ fn wrapOps (minInt:int, maxInt:int, negOne:int) -> long {pure unique}
   (def negMin (neg var(minInt)))
   (def addWrap (+:int var(maxInt) 1:int))
   (def divMin (//:int var(minInt) var(negOne)))
-  (def modMin (mod:int var(minInt) var(negOne)))
+  (def modMin (%:int var(minInt) var(negOne)))
   (+:long (+:long (+:long (proven-convert[long] var(negMin)) (proven-convert[long] var(addWrap))) (proven-convert[long] var(divMin))) (proven-convert[long] var(modMin)))
 ```
 
@@ -36,7 +36,7 @@ fn wrapOps (minInt:int, maxInt:int, negOne:int) -> long {pure unique}
   (def negMin (neg var(minInt)))
   (def addWrap (+:int var(maxInt) 1:int))
   (def divMin (//:int var(minInt) var(negOne)))
-  (def modMin (mod:int var(minInt) var(negOne)))
+  (def modMin (%:int var(minInt) var(negOne)))
   (+:long (+:long (+:long (proven-convert[long] var(negMin)) (proven-convert[long] var(addWrap))) (proven-convert[long] var(divMin))) (proven-convert[long] var(modMin)))
 ```
 
@@ -50,9 +50,9 @@ contains babble::bb_floormod<int32_t>
 ## Floored integer division and modulo across all sign quadrants (BIP050-I1)
 
 ```babble
-;; skip interpreter-lean: unsupported: 'string'
+# skip interpreter-lean: unsupported: 'string'
 def checkFloor = fn (a: int, b: int): string -> (
-    string(a // b) + ":" + string(a mod b)
+    string(a // b) + ":" + string(a % b)
 )
 println(checkFloor(7, 3), " ", checkFloor(-7, 3), " ", checkFloor(7, -3), " ", checkFloor(-7, -3))
 ```
@@ -64,7 +64,7 @@ println(checkFloor(7, 3), " ", checkFloor(-7, 3), " ", checkFloor(7, -3), " ", c
 ```hir
 ;; hir -O0,-O1,-O2 fn=checkFloor
 fn checkFloor (a:int, b:int) -> obj {pure unique}
-  (+:obj (+:obj (call name(string) (//:int var(a) var(b))) ":") (call name(string) (mod:int var(a) var(b))))
+  (+:obj (+:obj (call name(string) (//:int var(a) var(b))) ":") (call name(string) (%:int var(a) var(b))))
 ```
 
 ```cpp
@@ -77,11 +77,11 @@ contains babble::bb_concat
 ## Dual IEEE-754 floating-point comparison vs total ordering (BIP061-I5)
 
 ```babble
-;; skip interpreter-lean: unsupported: 'string'
+# skip interpreter-lean: unsupported: 'string'
 def fpCheck = fn (z: double, nanOther: double): string -> (
     def nan = z / z
     def negZero = -z
-    def ieee = (nan <> nanOther) and (negZero == z)
+    def ieee = (nan != nanOther) and (negZero == z)
     def totalNeg = not same(negZero, z)
     def totalNan = same(nan, nanOther)
     string(ieee) + ":" + string(totalNeg) + ":" + string(totalNan)
@@ -98,7 +98,7 @@ true:true:true
 fn fpCheck (z:double, nanOther:double) -> obj {nothrow unique}
   (def nan (/:double var(z) var(z)))
   (def negZero (neg var(z)))
-  (def ieee (and (<>:bool var(nan) var(nanOther)) (==:bool var(negZero) var(z))))
+  (def ieee (and (!=:bool var(nan) var(nanOther)) (==:bool var(negZero) var(z))))
   (def totalNeg (not (call name(same) var(negZero) var(z))))
   (def totalNan (call name(same) var(nan) var(nanOther)))
   (+:obj (+:obj (+:obj (+:obj (call name(string) var(ieee)) ":") (call name(string) var(totalNeg))) ":") (call name(string) var(totalNan)))
@@ -113,7 +113,7 @@ contains babble::bb_f64_total_cmp
 ## Constant-stack self tail call lowers to BABBLE_MUSTTAIL and noexcept (BIP024, BIP050-D3)
 
 ```babble
-;; skip verifier-lean: Featherweight out of fuel
+# skip verifier-lean: Featherweight out of fuel
 def sumTail = fn (n: int, acc: long): long -> (
     if n <= 0 then (acc) else (recurse(n - 1, acc + n))
 )
@@ -146,7 +146,7 @@ contains BABBLE_MUSTTAIL return
 ## Nullable Opt<T> scalars, bounded discrete scalar casts, and loops (BIP047-I7, BIP050-I1)
 
 ```babble
-;; skip interpreter-lean: unsupported: 'is'
+# skip interpreter-lean: unsupported: 'is'
 def probeOpt = fn (x: int?): int -> (
     if x is int(> 0, != 5) then (
         x + 10
@@ -155,7 +155,7 @@ def probeOpt = fn (x: int?): int -> (
     )
 )
 var total = 0
-for i in 0..6 then (
+for i in 0..6 do (
     total += probeOpt(i)
 )
 total += probeOpt(null)
@@ -187,7 +187,7 @@ contains noexcept
 ## UTF-8 BabbleString indexing and substring with astral UTF-16 code units (BIP050-D5)
 
 ```babble
-;; skip interpreter-lean: unsupported: 'string'
+# skip interpreter-lean: unsupported: 'string'
 def strOps = fn (s: string): string -> (
     string(s.length()) + ":" + s.substring(0, 2) + ":" + string(int(s.charAt(1)))
 )
@@ -214,7 +214,7 @@ contains babble::bb_str_char_at
 ## Throwing finally attaches suppressed exception to primary exception (BIP028-D5, BIP050-D4)
 
 ```babble
-;; skip babblebabble: expects front-end warnings
+# skip babblebabble: expects front-end warnings
 try (
     throw exception("primary")
 ) finally (
@@ -269,11 +269,11 @@ at <module> (<input>:7)
 ## Disjoint concrete pointer parameters emit BABBLE_RESTRICT (BIP050-I4)
 
 ```babble
-;; skip interpreter-lean: unsupported: 'array'
+# skip interpreter-lean: unsupported: 'array'
 export def scaleWeighted = fn (dst: mut array of double, weights: array of int): double -> (
     var sum = 0.0
     def n = dst.size()
-    for i in 0..<n then (
+    for i in 0..<n do (
         def v = dst.get(i) * double(weights.get(i))
         dst.set(i, v)
         sum += v

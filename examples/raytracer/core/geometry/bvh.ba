@@ -1,4 +1,4 @@
-;; Pure-Babble Bounding Volume Hierarchy (BVH) acceleration structure.
+# Pure-Babble Bounding Volume Hierarchy (BVH) acceleration structure.
 
 def func = import("std/func")
 def Ray = import("../ray.ba").Ray
@@ -30,7 +30,7 @@ export def BVHNode = class (def left: Hittable, def right: Hittable, def bbox: A
         this.build(items.toList())
     )
 
-    ;; Recursively partitions hittables into a balanced BVH tree
+    # Recursively partitions hittables into a balanced BVH tree
     def build = fn (items: list of shared Hittable): shared Hittable -> (
         if items.size() == 0 then (
             return emptyHittable
@@ -40,7 +40,7 @@ export def BVHNode = class (def left: Hittable, def right: Hittable, def bbox: A
         )
         var box: AABB = AABB.empty
         var cbox: AABB = AABB.empty
-        for item in items then (
+        for item in items do (
             box = AABB.enclose(box, item.boundingBox())
             cbox = cbox.expandPoint(item.boundingBox().center())
         )
@@ -57,12 +57,12 @@ export def BVHNode = class (def left: Hittable, def right: Hittable, def bbox: A
         var left: list of shared Hittable = split.first
         var right: list of shared Hittable = split.second
 
-        ;; Fallback even/odd partition when all centroids coincide
+        # Fallback even/odd partition when all centroids coincide
         if left.size() == 0 or right.size() == 0 then (
             def evenLeft = list of Hittable ()
             def evenRight = list of Hittable ()
             var goLeft: bool = true
-            for item in items then (
+            for item in items do (
                 if goLeft then (
                     evenLeft.add(item)
                 ) else (

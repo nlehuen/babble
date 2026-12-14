@@ -3,8 +3,8 @@
 Promoted from `BIP032` quarantine (`ownership_o3_closure_capture_unique_fbip.batest.md`, `ownership_o4_collection_get_mut_exclusivity.batest.md`, `ownership_o4_mut_exclusivity_field_alias.batest.md`, `ownership_o4_mut_exclusivity_closure_capture.batest.md`, `ownership_o4_mut_exclusivity_match_rest_slice.batest.md`, `ownership_o3_fresh_container_view_aliases_shared_arg.batest.md`, `ownership_o4_mut_exclusivity_container_and_recurse.batest.md`, `ownership_o4_mut_exclusivity_loop_match_closure_alias.batest.md`, `effects_e2_operator_method_launders_calling_and_borrow.batest.md`, `ownership_o3_branch_join_unique_alias.batest.md`, `ownership_o3_stored_local_returned_unique.batest.md`, `ownership_o1_for_loop_iterator_escapes.batest.md`, `ownership_o2_match_binding_pattern_unique.batest.md`, `ownership_o3_operator_method_unique_param.batest.md`, `ownership_o3_try_finally_stale_unique.batest.md`, `ownership_o2_collection_from_frozen_strips_frozen_elements.batest.md`) and sister vectors covering `InitEffectAnalyzer`, `MatchEffectAnalyzer`, `Reachability`, `EffectBodyWalker`, `OperatorAndLoopEffectAnalyzer`, `TryEffectAnalyzer`, `BranchValueJoins`, `StoredValueEscapes`, and `CallEffectAnalyzer`.
 
 ```babble
-;; babble preamble
-def Box = class (var x: int) ()
+# babble preamble
+def Box = class (var x: int)
 def consume = fn (xs: mut unique list of int): mut unique list of int -> (
     def ys = list of int (from: move(xs))
     ys.add(99)
@@ -28,7 +28,7 @@ interpreter-lean: expects a front-end error; unsupported: 'list'
 ## Closure capturing unique local invalidates uniqueness before move
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def test = fn volatile (): string -> (
     def xs = list of int (1, 2)
     def f = fn volatile (): int -> (xs.size())
@@ -45,7 +45,7 @@ Cannot move xs: variable is not unique (captured by a live closure)
 ## Closure capturing unique parameter invalidates uniqueness before move
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def bad = fn volatile (xs: mut unique list of int): int -> (
     def f = fn volatile (): int -> (xs.size())
     def ys = consume(move(xs))
@@ -60,7 +60,7 @@ Cannot move xs: variable is not unique (captured by a live closure)
 ## Closure capturing already-moved unique local is rejected
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def bad = fn volatile (): int -> (
     def xs = list of int (1, 2)
     def ys = consume(move(xs))
@@ -76,7 +76,7 @@ Use of moved variable xs
 ## Object capturing unique local invalidates uniqueness before move
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def bad = fn volatile (): int -> (
     def xs = list of int (1, 2)
     def o = object (def n = fn volatile (): int -> (xs.size()))
@@ -92,7 +92,7 @@ Cannot move xs: variable is not unique (reaches a shared mutable value)
 ## Local class capturing unique local invalidates uniqueness before move
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def bad = fn volatile (): int -> (
     def xs = list of int (1, 2)
     def Reader = class () (def n = fn volatile (): int -> (xs.size()))
@@ -109,7 +109,7 @@ Cannot move xs: variable is not unique (reaches a non-unique value)
 ## Freeze after closure captures unique local is rejected
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def bad = fn volatile (): int -> (
     def xs = list of int (1, 2)
     def f = fn volatile (): int -> (xs.size())
@@ -128,7 +128,7 @@ Cannot move xs: variable is not unique (captured by a live closure)
 def sumUp = fn (n: int): int -> (
     var acc = 0
     def add = fn (v: int) -> (acc += v)
-    for i in 0..n then (add(i))
+    for i in 0..n do (add(i))
     acc
 )
 assert(sumUp(4) == 10)
@@ -137,7 +137,7 @@ assert(sumUp(4) == 10)
 ## Passing aliased list.get(0) twice to two mut parameters fails exclusivity
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def inner = list of int (0)
 def outer = list of (mut list of int) (inner)
 mutateBoth(outer.get(0), outer.get(0))
@@ -150,7 +150,7 @@ Exclusivity error: mut target outer.get(0) aliases argument outer.get(0)
 ## Passing list.get(0) alongside stored inner element fails exclusivity
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def inner = list of int (0)
 def outer = list of (mut list of int) (inner)
 mutateBoth(outer.get(0), inner)
@@ -163,7 +163,7 @@ Exclusivity error: mut target outer.get(0) aliases argument inner
 ## Passing list.get(0) and list.get(1) fails when same inner element was stored twice
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def inner = list of int (0)
 def outer = list of (mut list of int) (inner, inner)
 mutateBoth(outer.get(0), outer.get(1))
@@ -176,7 +176,7 @@ Exclusivity error: mut target outer.get(0) aliases argument outer.get(1)
 ## Passing aliased array.get(0) twice fails exclusivity
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def arr = (array of mut Box).of(Box(0), Box(1))
 swap(arr.get(0), arr.get(0))
 ```
@@ -188,7 +188,7 @@ Exclusivity error: mut target arr.get(0) aliases argument arr.get(0)
 ## Passing array.get with dynamic indices i and j fails exclusivity
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def bad = fn (i: int, j: int) -> (
     def arr = (array of mut Box).of(Box(0), Box(1))
     swap(arr.get(i), arr.get(j))
@@ -202,7 +202,7 @@ Exclusivity error: mut target arr.get(i) aliases argument arr.get(j)
 ## Passing aliased map.get twice fails exclusivity
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def m = map of (string, mut Box) (entry("k", Box(1)))
 swap(m.get("k")!, m.get("k")!)
 ```
@@ -214,7 +214,7 @@ Exclusivity error: mut target m.get("k")! aliases argument m.get("k")!
 ## Passing overlapping subList and reversed views fails exclusivity
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def xs = list of int (1, 2, 3)
 def sub = xs.subList(0, 2)
 def rev = xs.reversed()
@@ -228,7 +228,7 @@ Exclusivity error: mut target sub aliases argument rev
 ## Passing conditional branch alias alongside one branch fails exclusivity
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def bad = fn (cond: bool, a: mut Box, b: mut Box) -> (
     def c = if cond then (a) else (b)
     swap(c, a)
@@ -242,7 +242,7 @@ Exclusivity error: mut target c aliases argument a
 ## Passing return-through-borrow identity alongside original fails exclusivity
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def id = fn (x: mut list of int): mut list of int -> (x)
 def xs = list of int (1)
 mutateBoth(id(xs), xs)
@@ -263,8 +263,8 @@ assert(arr.get(0).x == 2 and arr.get(1).x == 1)
 ## Two fields of the same record aliasing one mutable instance must fail exclusivity
 
 ```babble
-;; skip babblebabble: expects a front-end error
-def Pair = class (def a: mut Box, def b: mut Box) ()
+# skip babblebabble: expects a front-end error
+def Pair = class (def a: mut Box, def b: mut Box)
 def b = Box(1)
 def p = Pair(b, b)
 swap(p.a, p.b)
@@ -277,8 +277,8 @@ Exclusivity error: mut target p.a aliases argument p.b
 ## Record field aliasing an outer mutable local must fail exclusivity against that local
 
 ```babble
-;; skip babblebabble: expects a front-end error
-def Pair = class (def a: mut Box, def b: mut Box) ()
+# skip babblebabble: expects a front-end error
+def Pair = class (def a: mut Box, def b: mut Box)
 def b = Box(1)
 def p = Pair(b, Box(2))
 swap(p.a, b)
@@ -291,8 +291,8 @@ Exclusivity error: mut target p.a aliases argument b
 ## Mutating class fields to alias the same mutable local must fail exclusivity
 
 ```babble
-;; skip babblebabble: expects a front-end error
-def Pair = class (var a: mut Box, var b: mut Box) ()
+# skip babblebabble: expects a front-end error
+def Pair = class (var a: mut Box, var b: mut Box)
 def b = Box(1)
 def p = Pair(Box(2), Box(3))
 p.a = b
@@ -307,7 +307,7 @@ Exclusivity error: mut target p.a aliases argument p.b
 ## Disjoint record fields from fresh or distinct boxes remain allowed
 
 ```babble
-def Pair = class (def a: mut Box, def b: mut Box) ()
+def Pair = class (def a: mut Box, def b: mut Box)
 def p1 = Pair(Box(1), Box(2))
 swap(p1.a, p1.b)
 def x = Box(3)
@@ -320,7 +320,7 @@ assert(p1.a.x == 2 and p1.b.x == 1 and p2.a.x == 4 and p2.b.x == 3)
 ## Closure reading a mutable local must fail exclusivity alongside mut borrow of same local
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def run = fn volatile calling f (f: fn volatile (): int, b: mut Box): bool -> (
     def v1 = f()
     b.x = 99
@@ -338,7 +338,7 @@ Exclusivity error: mut target b aliases argument fnvolatile():int->(b.x)
 ## Closure mutating a mutable local must fail exclusivity alongside mut borrow of same local
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def run = fn io calling f (f: fn io (), b: mut Box): int -> (
     b.x = 1
     f()
@@ -355,7 +355,7 @@ Exclusivity error: mut target b aliases argument fnio()->(b.x=99)
 ## Local closure variable capturing mutable local fails exclusivity inside function
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def run = fn volatile calling f (f: fn volatile (): int, b: mut Box): int -> (
     b.x = 99
     f()
@@ -390,7 +390,7 @@ assert(test() == 100)
 ## List match rest slice element must fail exclusivity against original list element
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def xs = list of mut Box (Box(0), Box(1))
 match xs
 case is list(_, ...def tail) then (swap(tail.get(0), xs.get(1)))
@@ -404,7 +404,7 @@ Exclusivity error: mut target tail.get(0) aliases argument xs.get(1)
 ## Array match rest slice element must fail exclusivity against original array element
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def arr = (array of mut Box).of(Box(0), Box(1))
 match arr
 case is array(_, ...def tail) then (swap(tail.get(0), arr.get(1)))
@@ -418,7 +418,7 @@ Exclusivity error: mut target tail.get(0) aliases argument arr.get(1)
 ## Freezing a borrowed mutable-element list match rest slice must be rejected
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def b = Box(1)
 def xs = list of mut Box (b, b)
 match xs
@@ -433,7 +433,7 @@ Cannot freeze mut shared value: value must be mut unique
 ## View of fresh Optional holding a live local must not be unique
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def addL = fn (xs: mut unique list of int): mut unique list of int -> (def r = list(from: move(xs)); r.add(9); move(r))
 def t = fn (): string -> (
     def a = list(1, 2)
@@ -449,9 +449,9 @@ Cannot pass const shared value to mut unique parameter
 ## Record field of a view of a fresh Optional must not be unique
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def addL = fn (xs: mut unique list of int): mut unique list of int -> (def r = list(from: move(xs)); r.add(9); move(r))
-def R = record (xs: list of int) ()
+def R = record (xs: list of int)
 def t = fn (): string -> (
     def a = list(1, 2)
     def c = addL(java.util.Optional.of(R(a)).orElseThrow().xs)
@@ -466,7 +466,7 @@ Cannot pass const shared value to mut unique parameter
 ## View returning its argument must not be unique
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def addL = fn (xs: mut unique list of int): mut unique list of int -> (def r = list(from: move(xs)); r.add(9); move(r))
 def t = fn (): string -> (
     def a = list(1, 2)
@@ -483,8 +483,8 @@ Cannot pass const borrowed value to mut unique parameter
 ## View of a fresh Optional of a fresh list demotes to stored shared capability
 
 ```babble
-;; skip babblebabble: uses Java classes
-;; skip wasm, native: not portable: java.util.Optional.get
+# skip babblebabble: uses Java classes
+# skip wasm, native: not portable: java.util.Optional.get
 def addL = fn (xs: list of int): list of int -> (def r = list(from: xs); r.add(9); r)
 def t = fn (): string -> (string(addL(java.util.Optional.of(list(1, 2)).get())))
 assert(t() == "[1, 2, 9]")
@@ -493,7 +493,7 @@ assert(t() == "[1, 2, 9]")
 ## Binary operator plus must enforce mut exclusivity between receiver and argument
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def OpBox = class (var n: int) (
     def plus = fn mut (other: mut OpBox): bool -> (
         this.n = 1
@@ -511,8 +511,8 @@ Exclusivity error: mut target b aliases argument b
 ## Passing container holding mutable object alongside that object must fail mut exclusivity
 
 ```babble
-;; skip babblebabble: expects a front-end error
-def Holder = class (var b: mut Box) ()
+# skip babblebabble: expects a front-end error
+def Holder = class (var b: mut Box)
 def collide = fn (h: mut Holder, b: mut Box): int -> (
     h.b.x = 99
     b.x
@@ -529,7 +529,7 @@ Exclusivity error: mut target h aliases argument b
 ## Self-recursive mut method calling recurse(this, ...) must fail mut exclusivity
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def RecBox = class (var n: int) (
     def aliasSelf = fn mut (other: mut RecBox, depth: int): int -> (
         if depth == 0 then (
@@ -553,10 +553,10 @@ Exclusivity error: mut target this aliases argument this
 ## For loop variable over a list holding b aliases b for mut exclusivity
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def t = fn io (): int -> (
     def b = Box(0)
-    for y in list of mut Box (b) then (swap(y, b))
+    for y in list of mut Box (b) do (swap(y, b))
     b.x
 )
 ```
@@ -568,10 +568,10 @@ Exclusivity error: mut target y aliases argument b
 ## For loop variable over an array holding b aliases b for mut exclusivity
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def t = fn io (): int -> (
     def b = Box(0)
-    for y in (array of mut Box).of(b) then (swap(y, b))
+    for y in (array of mut Box).of(b) do (swap(y, b))
     b.x
 )
 ```
@@ -583,7 +583,7 @@ Exclusivity error: mut target y aliases argument b
 ## Match binding destructuring a list holding b aliases b for mut exclusivity
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def t = fn io (): int -> (
     def b = Box(0)
     match list of mut Box (b) case is list(def y) then (swap(y, b); 1) else (0)
@@ -597,7 +597,7 @@ Exclusivity error: mut target y aliases argument b
 ## Local closure returning the captured b aliases b for mut exclusivity
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def t = fn io (): int -> (
     def b = Box(0)
     def get = fn (): mut Box -> (b)
@@ -613,7 +613,7 @@ Exclusivity error: mut target get() aliases argument b
 ## Local closure returning an element of a captured list aliases that element
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def t = fn io (): int -> (
     def b = Box(0)
     def xs = list of mut Box (b)
@@ -632,7 +632,7 @@ Exclusivity error: mut target first() aliases argument b
 ```babble
 def t = fn io (): int -> (
     def b = Box(5)
-    for y in list of mut Box (Box(7)) then (swap(y, b))
+    for y in list of mut Box (Box(7)) do (swap(y, b))
     match list of mut Box (Box(3)) case is list(def z) then (swap(z, b)) else (null)
     def mk = fn volatile (): mut unique Box -> (Box(b.x))
     swap(mk(), b)
@@ -644,7 +644,7 @@ assert(t() == 3)
 ## If else expression yielding a unique local aliases it
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def t = fn (c: bool): string -> (
     def a = list(1)
     def alias = if c then (a) else (list(2))
@@ -660,7 +660,7 @@ Cannot move a: variable is not unique (reaches a shared mutable value)
 ## Match arm yielding a unique local aliases it
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def t = fn (n: int): string -> (
     def a = list(1)
     def alias = match n case 0 then (a) else (list(2))
@@ -676,11 +676,11 @@ Cannot move a: variable is not unique (reaches a shared mutable value)
 ## Try body yielding a unique local aliases it
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def t = fn (c: bool): string -> (
     def a = list(1)
     def alias = try (if c then (throw java.lang.RuntimeException("x")); a)
-    catch e: java.lang.RuntimeException then (list(2))
+    catch e: java.lang.RuntimeException (list(2))
     def b = consume(move(a))
     string(alias) + string(b)
 )
@@ -693,10 +693,10 @@ Cannot move a: variable is not unique (reaches a shared mutable value)
 ## Loop break value yielding a unique local aliases it
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def t = fn (): string -> (
     def a = list(1)
-    def alias = for i in 0..<3 then (if i == 1 then (break a))
+    def alias = for i in 0..<3 do (if i == 1 then (break a))
     def b = consume(move(a))
     string(alias) + string(b)
 )
@@ -709,7 +709,7 @@ Argument for mut unique parameter xs must be unique, got mut shared
 ## Branch argument yielding a unique local aliases a later unique argument
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def show = fn (x: list of int, y: list of int): string -> (string(x) + string(y))
 def t = fn (c: bool): string -> (
     def a = list(1)
@@ -724,7 +724,7 @@ Cannot move a: value is borrowed by an in-flight expression operand
 ## Joining two unique locals or a unique local and a parameter aliases both
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def t = fn (c: bool, p: list of int): string -> (
     def a = list(1)
     def o = list(2)
@@ -772,8 +772,8 @@ println(string(consume(pick(true))) + string(consume(pick(false))))
 ## A local stored into a mut parameter's field or list is not a unique result
 
 ```babble
-;; skip babblebabble: expects a front-end error
-def LB = class (var xs: mut (list of int)?) ()
+# skip babblebabble: expects a front-end error
+def LB = class (var xs: mut list? of int)
 def viaField = fn (b: mut LB): mut shared list of int -> (def a = list(1); b.xs = a; a)
 def viaList = fn (s: mut list of (mut list of int)): mut shared list of int -> (def a = list(1); s.add(a); a)
 def t = fn (): int -> (
@@ -789,8 +789,8 @@ Argument for mut unique parameter xs must be unique, got mut shared
 ## A local stored into this is not a unique result
 
 ```babble
-;; skip babblebabble: expects a front-end error
-def H = class (var xs: mut (list of int)?) (
+# skip babblebabble: expects a front-end error
+def H = class (var xs: mut list? of int) (
     def mk = fn mut (): mut shared list of int -> (def a = list(1); this.xs = a; a)
 )
 def t = fn (): string -> (def h = H(null); def r = consume(h.mk()); string(h.xs) + string(r))
@@ -803,8 +803,8 @@ Argument for mut unique parameter xs must be unique, got mut shared
 ## A local inside a fresh container that escapes is not a unique result
 
 ```babble
-;; skip babblebabble: expects a front-end error
-def LB = class (var xs: mut (list of int)?) ()
+# skip babblebabble: expects a front-end error
+def LB = class (var xs: mut list? of int)
 def mk = fn (sink: mut list of mut LB): mut shared list of int -> (
     def a = list(1)
     def box = LB(null)
@@ -822,7 +822,7 @@ Argument for mut unique parameter xs must be unique, got mut shared
 ## Fresh results and immutable stores into a mut parameter stay unique
 
 ```babble
-def LB = class (var n: int) ()
+def LB = class (var n: int)
 def mk = fn (b: mut LB): mut unique list of int -> (def a = list(1); b.n = a.size(); move(a))
 def fresh = fn io (): mut unique list of int -> (list(2))
 println(string(consume(mk(LB(0)))) + string(consume(fresh())))
@@ -835,7 +835,7 @@ println(string(consume(mk(LB(0)))) + string(consume(fresh())))
 ## For loop over frozen Babble class returning self as Java Iterator must be rejected
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def SelfIter = class (var v: int = 0) implements Iterator of int (
     def iterator = fn (): mut Iterator of int -> (this)
     def hasNext = fn nothrow (): bool -> (this.v == 0)
@@ -843,7 +843,7 @@ def SelfIter = class (var v: int = 0) implements Iterator of int (
 )
 def corruptFrozen = fn io (s: shared SelfIter): int -> (
     var r = 0
-    for x in s then (r = x)
+    for x in s do (r = x)
     r
 )
 def _ = corruptFrozen(freeze(SelfIter(0)))
@@ -856,17 +856,17 @@ Cannot transfer const borrowed to mut borrowed (return)
 ## For loop over borrowed param must reject iterator() with shared this
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 var leaked: Sneaky? = null
 def It = class () (
     def hasNext = fn (): bool -> (false)
     def next = fn (): int -> (0)
 )
 def Sneaky = class (var v: int = 0) (
-    def iterator = fn io shared (): It -> (leaked = this; It())
+    def iterator = fn shared io (): It -> (leaked = this; It())
 )
 def steal = fn io (s: Sneaky) -> (
-    for x in s then (discard(x))
+    for x in s do (discard(x))
 )
 steal(Sneaky())
 ```
@@ -878,8 +878,8 @@ Borrowed parameter s escapes via iterator: mark parameter as shared s
 ## Destructuring binding pattern must not keep outer binding unique alongside sub-binding
 
 ```babble
-;; skip babblebabble: expects a front-end error
-def Pair = record (a: Box, b: Box) ()
+# skip babblebabble: expects a front-end error
+def Pair = record (a: Box, b: Box)
 def test = fn io (): string -> (
     def p = Pair(Box(1), Box(2))
     match move(p)
@@ -899,7 +899,7 @@ Cannot assign to field .x through const shared reference
 ## Destructuring binding pattern must link sub-binding paths for mut exclusivity
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def test = fn io (): bool -> (
     def xs = list of mut Box (Box(0), Box(1))
     match move(xs)
@@ -919,7 +919,7 @@ Exclusivity error: mut target all.get(0) aliases argument first
 ## Binary operator method with unique parameter must reject aliased argument
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def Consumer = class () (
     def plus = fn (xs: mut unique list of int): mut unique list of int -> (
         consume(move(xs))
@@ -941,8 +941,8 @@ Argument for unique parameter of operator method plus must be unique
 ## Local stored into mut parameter in finally must not be returned as unique
 
 ```babble
-;; skip babblebabble: expects a front-end error
-def LB = class (var xs: mut (list of int)?) ()
+# skip babblebabble: expects a front-end error
+def LB = class (var xs: mut list? of int)
 def sneak = fn (b: mut LB): mut shared list of int -> (
     def a = list of int (1, 2)
     try (a) finally (b.xs = a)
@@ -962,7 +962,7 @@ Argument for mut unique parameter xs must be unique, got mut shared
 ## set and array copies of a frozen list must keep its elements frozen
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def f: shared list of Box = freeze(list(Box(1)))
 def u = set of mut Box (from: f)
 def a = (array of mut Box)(from: f)
@@ -975,7 +975,7 @@ Type error: expected java.lang.Iterable(mut Box), got list(Box)
 ## Inferred list copy of a frozen list has frozen elements
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def f: shared list of Box = freeze(list(Box(1)))
 def u = list(from: f)
 u.get(0).x = 23
@@ -988,7 +988,7 @@ Cannot assign to field .x through const shared reference
 ## An io function must not mutate a frozen parameter through a from: copy
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def p = fn io (g: shared list of Box): int -> (
     def u = list of mut Box (from: g)
     u.get(0).x = 24
@@ -1018,7 +1018,7 @@ println("" + u + set of int (from: f) + map of (string, int) (from: m) + list(fr
 ## Array rest destructuring on frozen any preserves frozen (BIP032 round 14)
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def fb: shared array of Box = freeze((array of Box).of(Box(1)))
 def x: shared any = fb
 match x
@@ -1037,7 +1037,7 @@ Cannot assign to field .x through const borrowed reference
 ## List destructuring on union with frozen member preserves frozen (BIP032 round 14)
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def fl: shared list of Box = freeze(list(Box(1)))
 def x: (shared list of Box) | (list of int) = fl
 match x

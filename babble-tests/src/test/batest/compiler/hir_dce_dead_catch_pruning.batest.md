@@ -3,12 +3,12 @@
 References: BIP014-I2, org.babblelang.opt.hir.InlinePass, org.babblelang.opt.hir.HirDcePass
 
 ```babble
-;; babble module=dce_mod.ba
+# babble module=dce_mod.ba
 export def val = 10
 ```
 
 ```babble
-;; babble preamble
+# babble preamble
 def addMul = fn (a: int, b: int): int -> (
     def s = a + b
     def d = a - b
@@ -21,11 +21,11 @@ def pick = fn (x: int): int -> (if x > 0 then (addMul(x, 1)) else (0))
 ## HirLicmPass & HirPurity.isDeterministic: loop-invariant ArrayOp.SIZE, As, TypeApply, Logic, and If
 
 ```babble
-;; skip interpreter-lean: unsupported: 'double'
+# skip interpreter-lean: unsupported: 'double'
 def idT of T = fn (x: T): T -> (x)
 def run = fn (arr: array of int, flag: bool, n: int): double -> (
   var i = 0; var acc = 0.0
-  while i < n then (
+  while i < n do (
     def k = double(arr.size()) + (if flag and true then (idT of double(1.0)) else (0.0)) + (1 as double)
     acc += k; i += 1
   )
@@ -76,10 +76,10 @@ fn run (arr:obj, flag:bool, n:int) -> double {pure unique}
 ## Canonical HIR golden: dead-catch elimination on pure nothrow try body
 
 ```babble
-;; skip babblebabble: expects front-end warnings
-;; skip verifier-lean: outside the fragment: typed catch
+# skip babblebabble: expects front-end warnings
+# skip verifier-lean: outside the fragment: typed catch
 def safeAdd = fn (x: int): int -> (
-    try (x + 1) catch: exception then (0)
+    try (x + 1) catch: exception (0)
 )
 assert(safeAdd(41) == 42)
 ```
@@ -113,12 +113,12 @@ fn safeAdd (x:int) -> int {nothrow unique}
 ## HirDcePass: pure try with dead catch and non-empty finally strips catch only
 
 ```babble
-;; skip babblebabble: expects front-end warnings
-;; skip interpreter-lean: stuck: No such name: java
-;; skip wasm, native: not portable: java.lang.StringBuilder
+# skip babblebabble: expects front-end warnings
+# skip interpreter-lean: stuck: No such name: java
+# skip wasm, native: not portable: java.lang.StringBuilder
 def log = java.lang.StringBuilder()
 def keepFinally = fn io (x: int): int -> (
-    try (x + 1) catch: exception then (0) finally (log.append("F"))
+    try (x + 1) catch: exception (0) finally (log.append("F"))
 )
 assert(keepFinally(41) == 42 and log.toString() == "F")
 ```
@@ -162,9 +162,9 @@ fn keepFinally (x:int) -> int {io}
 ## HirDcePass: top-level namespace try with dead catch
 
 ```babble
-;; skip babblebabble: expects front-end warnings
-;; skip verifier-lean: outside the fragment: typed catch
-def topTry = try (def t = 20; t + 22) catch: exception then (0)
+# skip babblebabble: expects front-end warnings
+# skip verifier-lean: outside the fragment: typed catch
+def topTry = try (def t = 20; t + 22) catch: exception (0)
 assert(topTry == 42)
 ```
 
@@ -213,14 +213,14 @@ top-level:
 ## HirDcePass: two catches with DCE and finally-only DCE
 
 ```babble
-;; skip babblebabble: expects front-end warnings
-;; skip interpreter-lean: stuck: No such name: java
-;; skip wasm, native: not portable: java.lang.StringBuilder
+# skip babblebabble: expects front-end warnings
+# skip interpreter-lean: stuck: No such name: java
+# skip wasm, native: not portable: java.lang.StringBuilder
 def log = java.lang.StringBuilder()
 def twoCatches = fn io (s: string): int -> (
     try (java.lang.Integer.parseInt(s))
-    catch: java.lang.NumberFormatException then (def d1 = 1 + 2; -1)
-    catch: exception then (def d2 = 3 + 4; -2)
+    catch: java.lang.NumberFormatException (def d1 = 1 + 2; -1)
+    catch: exception (def d2 = 3 + 4; -2)
     finally (def df = 5 + 6; log.append("X"))
 )
 assert(twoCatches("bad") == -1 and log.toString() == "X")

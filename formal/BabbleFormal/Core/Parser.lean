@@ -116,7 +116,7 @@ def effectWords : List String :=
    "idempotent", "commutative", "associative", "monotone", "injective", "axiom"]
 
 /-- The binary operator at the current token, with its precedence (higher binds tighter) and the
-number of tokens it spans. `in` and `not in` are encoded as `none` operators. -/
+number of tokens it spans. `in` and `not in` are encoded as `none` operators (`BIP069-D7`). -/
 def binOpAt : P (Option (Option BinOp × Bool × Nat × Nat)) := do
   let t ← peek
   if t.kind == .op then
@@ -124,23 +124,24 @@ def binOpAt : P (Option (Option BinOp × Bool × Nat × Nat)) := do
       | "*" => some (some .mul, false, 7, 1)
       | "/" => some (some .div, false, 7, 1)
       | "//" => some (some .floorDiv, false, 7, 1)
+      | "%" => some (some .mod, false, 7, 1)
       | "+" => some (some .add, false, 6, 1)
       | "-" => some (some .sub, false, 6, 1)
       | "<<" => some (some .shl, false, 5, 1)
       | ">>" => some (some .shr, false, 5, 1)
       | ">>>" => some (some .ushr, false, 5, 1)
-      | "<" => some (some .lt, false, 2, 1)
-      | "<=" => some (some .le, false, 2, 1)
-      | "==" => some (some .eq, false, 2, 1)
-      | "!=" | "<>" => some (some .ne, false, 2, 1)
-      | ">=" => some (some .ge, false, 2, 1)
-      | ">" => some (some .gt, false, 2, 1)
-      | "&" => some (some .bitAnd, false, 1, 1)
-      | "^" => some (some .bitXor, false, 0, 1)
+      | "&" => some (some .bitAnd, false, 4, 1)
+      | "^" => some (some .bitXor, false, 3, 1)
+      | "|" => some (some .bitOr, false, 2, 1)
+      | "<" => some (some .lt, false, 0, 1)
+      | "<=" => some (some .le, false, 0, 1)
+      | "==" => some (some .eq, false, 0, 1)
+      | "!=" => some (some .ne, false, 0, 1)
+      | ">=" => some (some .ge, false, 0, 1)
+      | ">" => some (some .gt, false, 0, 1)
       | _ => none
-  else if isKw t "mod" then return some (some .mod, false, 7, 1)
-  else if isKw t "in" then return some (none, false, 3, 1)
-  else if isKw t "not" && isKw (← peekAt 1) "in" then return some (none, true, 3, 2)
+  else if isKw t "in" then return some (none, false, 0, 1)
+  else if isKw t "not" && isKw (← peekAt 1) "in" then return some (none, true, 0, 2)
   else return none
 
 /-- Compound assignment operators. -/
@@ -152,6 +153,7 @@ def compoundOp (o : String) : Option (Option BinOp) :=
   | "*=" => some (some .mul)
   | "/=" => some (some .div)
   | "//=" => some (some .floorDiv)
+  | "%=" => some (some .mod)
   | "&=" => some (some .bitAnd)
   | "|=" => some (some .bitOr)
   | "^=" => some (some .bitXor)
@@ -172,6 +174,26 @@ def skipParens : P Unit := do
     if isOp t "(" then depth := depth + 1
     else if isOp t ")" then depth := depth - 1
 
+/-- Skip a canonical ordered `effectPrefix` (`BIP069-D2`). -/
+def skipEffectPrefix : P Unit := do
+  if ← atKw "axiom" then discard advance
+  if (← atKw "const") || (← atKw "mut") then
+    discard advance
+    if (← atKw "borrowed") || (← atKw "shared") then discard advance
+  else if (← atKw "borrowed") || (← atKw "shared") then
+    discard advance
+  if (← atKw "pure") || (← atKw "volatile") || (← atKw "io") then discard advance
+  if ← atKw "nothrow" then discard advance
+  if ← atKw "threadsafe" then discard advance
+  for _ in [0:(← read).size] do
+    let t ← peek
+    if ["idempotent", "commutative", "associative", "monotone", "injective"].any (isKw t ·) then
+      discard advance
+    else break
+  if ← atKw "calling" then
+    discard advance
+    if ← atOp "(" then skipParens else discard advance
+
 /-- Whether `(` starts a `scalarBounds` constraint list (`BIP047-I6`), not call arguments such as
 `Box of int (10)`. -/
 def startsScalarBounds : P Bool := do
@@ -181,7 +203,7 @@ def startsScalarBounds : P Bool := do
     else do
       discard advance; skipNL
       let t ← peek
-      if ["<", "<=", ">", ">=", "==", "!=", "<>"].any (isOp t ·) then pure true
+      if ["<", "<=", ">", ">=", "==", "!="].any (isOp t ·) then pure true
       else
         if isOp t "-" then discard advance
         let lit ← peek
@@ -201,6 +223,7 @@ def tyOfName (name : String) : P Ty :=
   | "bool" => pure .bool
   | "string" => pure .string
   | "exception" => pure .exception
+  | "void" => pure (.other "null")
   | "byte" | "short" | "float" | "char" => unsupported s!"type {name}"
   | n => pure (.other n)
 
@@ -273,13 +296,7 @@ def parseNullableType : Nat → P Ty
       if generic then
         discard advance
         if ← atOp "(" then skipParens else discard advance
-      for _ in [0:(← read).size] do
-        let t ← peek
-        if effectWords.any (isKw t ·) || isKw t "unique" || isOp t "..." then discard advance
-        else break
-      if ← atKw "calling" then
-        discard advance
-        if ← atOp "(" then skipParens else discard advance
+      skipEffectPrefix
       -- The parameters' types, when they are plain (`(x: T, ...)` or `(T, ...)`).
       let ps ← tryCatch (do pure (some (← parseFnTypeParams f))) fun _ => do
         skipParens; pure none
@@ -302,6 +319,7 @@ def parseNullableType : Nat → P Ty
       let mut ty ← if t.kind == .kw then tyOfName name else pure (.other name)
       if t.kind == .kw && ["byte", "short", "char", "int", "long", "float", "double", "bool", "string"].contains name then
         if ← startsScalarBounds then skipParens
+      if (← atOp "?") || (← atOp "!") then discard advance
       if ← atKw "of" then
         discard advance
         if ← atOp "(" then skipParens
@@ -311,7 +329,6 @@ def parseNullableType : Nat → P Ty
             if ["const", "mut", "unique", "borrowed", "shared"].any (isKw t ·) then discard advance
           discard (parseNullableType f)
         ty := .other name
-      if (← atOp "?") || (← atOp "!") then discard advance
       pure ty
     else fail s!"expected a type but found '{t.text}'"
 
@@ -345,17 +362,19 @@ def parseExpr : Nat → P Expr
         fail s!"expected a name after '{t.text}'"
       unless n.kind == .ident || isKw n "io" do
         fail s!"Keyword '{n.text}' cannot be used as a local variable name"
-      -- Type parameters only matter to the front end.
-      if ← atKw "of" then
-        discard advance
-        if ← atOp "(" then skipParens else discard advance
+      -- Type parameters only matter to the front end (`def` only, `BIP069-D2`).
+      let defGeneric ← if isKw t "def" && (← atKw "of") then do
+          discard advance
+          if ← atOp "(" then skipParens else discard advance
+          pure true
+        else pure false
       let ty ← if ← atOp ":" then do discard advance; some <$> parseType f else pure none
       declare n.text
       if ← atOp "=" then
         discard advance; skipNL
         let v ← parseExpr f
         let v := match v with
-          | .fn d => Expr.fn { d with name := some n.text }.markTailCalls
+          | .fn d => Expr.fn { d with name := some n.text, generic := d.generic || defGeneric }.markTailCalls
           | .classE c => .classE { c with name := n.text }
           | v => v
         pure (.decl (isKw t "var") n.text ty (some v))
@@ -391,11 +410,11 @@ def parseExpr : Nat → P Expr
         | _ => unsupported "assignment to this target"
       | none => pure lhs
 
-/-- `or` (level 0), `and` (level 1), `|` (level 2), all left-associative. -/
+/-- `or` (level 0) and `and` (level 1), both left-associative (`BIP069-D7`). -/
 def parseLogic : Nat → Nat → P Expr
   | 0, _ => fail "expression nested too deeply"
   | f + 1, lvl => do
-    if lvl ≥ 3 then parseBin f 0
+    if lvl ≥ 2 then parseNot f
     else
       let lhs ← parseLogic f (lvl + 1)
       parseLogicRest f lvl lhs
@@ -406,19 +425,25 @@ def parseLogicRest : Nat → Nat → Expr → P Expr
     let t ← peek
     let isHere := match lvl with
       | 0 => isKw t "or"
-      | 1 => isKw t "and"
-      | _ => isOp t "|"
+      | _ => isKw t "and"
     if isHere then
       discard advance; skipNL
       let rhs ← parseLogic f (lvl + 1)
       let e := match lvl with
         | 0 => Expr.or lhs rhs
-        | 1 => Expr.and lhs rhs
-        | _ => Expr.binary .bitOr lhs rhs
+        | _ => Expr.and lhs rhs
       parseLogicRest f lvl e
     else pure lhs
 
-/-- `nonOrExpr` binary operators by precedence climbing. -/
+/-- Prefix `not` binds looser than comparisons/predicates and tighter than `and` (`BIP069-D7`). -/
+def parseNot : Nat → P Expr
+  | 0 => fail "expression nested too deeply"
+  | f + 1 => do
+    if ← atKw "not" then
+      discard advance; pure (.unary .not (← parseNot f))
+    else parseBin f 0
+
+/-- `nonOrExpr` binary operators by precedence climbing (`BIP069-D7`). -/
 def parseBin : Nat → Nat → P Expr
   | 0, _ => fail "expression nested too deeply"
   | f + 1, minPrec => do
@@ -428,11 +453,13 @@ def parseBin : Nat → Nat → P Expr
 def parseBinRest : Nat → Nat → Expr → P Expr
   | 0, _, _ => fail "expression nested too deeply"
   | f + 1, minPrec, lhs => do
-    -- Range operators bind tightest of all binary operators.
     let t ← peek
-    if (isOp t ".." || isOp t "..<") && 8 ≥ minPrec then
+    if (isOp t ".." || isOp t "..<") && 1 ≥ minPrec then
       discard advance; skipNL
-      let rhs ← parseBin f 9
+      let rhs ← parseBin f 2
+      let next ← peek
+      if isOp next ".." || isOp next "..<" then
+        fail s!"Range operator '{next.text}' cannot be chained with '{t.text}'"
       parseBinRest f minPrec (.range lhs rhs (isOp t ".."))
     else if (isKw t "as" || isKw t "is") then unsupported s!"'{t.text}'"
     else match ← binOpAt with
@@ -444,11 +471,17 @@ def parseBinRest : Nat → Nat → Expr → P Expr
           let e := match op with
             | some op => Expr.binary op lhs rhs
             | none => Expr.isIn lhs rhs negated
-          parseBinRest f minPrec e
+          if prec == 0 then
+            let after ← binOpAt
+            if (match after with | some (_, _, 0, _) => true | _ => false) || (← atKw "is") then
+              fail "non-associative comparison chaining"
+            pure e
+          else
+            parseBinRest f minPrec e
         else pure lhs
       | none => pure lhs
 
-/-- Prefix `-`, `~` (tightest) and `not` (loosest of `nonOrExpr`). -/
+/-- Prefix `-` and `~` (tightest unary operators). -/
 def parseUnary : Nat → P Expr
   | 0 => fail "expression nested too deeply"
   | f + 1 => do
@@ -466,8 +499,6 @@ def parseUnary : Nat → P Expr
       else pure (.unary .neg (← parseUnary f))
     else if isOp t "~" then
       discard advance; pure (.unary .bitNot (← parseUnary f))
-    else if isKw t "not" then
-      discard advance; pure (.unary .not (← parseBin f 0))
     else
       let p ← parsePrimary f
       parsePostfixRest f p
@@ -560,7 +591,7 @@ def parsePrimary : Nat → P Expr
       | "while" =>
         discard advance
         let c ← parseExpr f
-        expectKw "then"; skipNL
+        expectKw "do"; skipNL
         pure (.while c (← parseBlock f))
       | "for" =>
         discard advance
@@ -570,7 +601,7 @@ def parsePrimary : Nat → P Expr
           discard advance; discard (parseType f)
         expectKw "in"; skipNL
         let it ← parseExpr f
-        expectKw "then"; skipNL
+        expectKw "do"; skipNL
         pure (.forIn n.text it (← parseBlock f))
       | "forever" | "literally" => discard advance; skipNL; parseBlock f
       | "try" => parseTry f
@@ -646,7 +677,7 @@ def parseCatches : Nat → List Catch → P (List Catch)
       let name ← if t.kind == .ident || isKw t "io" then do discard advance; pure (some t.text)
         else pure none
       let ty ← if ← atOp ":" then do discard advance; some <$> parseType f else pure none
-      expectKw "then"; skipNL
+      skipNL
       let handler ← parseBlock f
       parseCatches f (acc ++ [{ name, ty, handler }])
     else pure acc
@@ -660,12 +691,7 @@ def parseFn : Nat → P Expr
     if generic then
       discard advance
       if ← atOp "(" then skipParens else discard advance
-    for _ in [0:(← read).size] do
-      let t ← peek
-      if effectWords.any (isKw t ·) then discard advance else break
-    if ← atKw "calling" then
-      discard advance
-      if ← atOp "(" then skipParens else discard advance
+    skipEffectPrefix
     expectOp "("; skipNL
     let params ← if ← atOp ")" then pure [] else parseParams f []
     expectOp ")"
@@ -766,15 +792,17 @@ def parseMembers : Nat → Bool → Bool → List Member → Option Expr →
       discard advance
       let n ← advance
       unless n.kind == .ident || n.kind == .kw do fail "expected a member name"
-      if ← atKw "of" then
-        discard advance
-        if ← atOp "(" then skipParens else discard advance
+      let defGeneric ← if isKw t "def" && (← atKw "of") then do
+          discard advance
+          if ← atOp "(" then skipParens else discard advance
+          pure true
+        else pure false
       let ty ← if ← atOp ":" then do discard advance; some <$> parseType f else pure none
       let value ← if ← atOp "=" then do
           discard advance; skipNL
           let v ← parseExpr f
           pure (some (match v with
-            | .fn d => Expr.fn (d.markTailCalls (if selfMethods && isKw t "def" then some n.text else none))
+            | .fn d => Expr.fn ({ d with generic := d.generic || defGeneric }.markTailCalls (if selfMethods && isKw t "def" then some n.text else none))
             | .classE c => .classE { c with name := n.text }
             | v => v))
         else pure none
@@ -784,12 +812,7 @@ def parseMembers : Nat → Bool → Bool → List Member → Option Expr →
         (acc ++ [{ name := n.text, mutable := isKw t "var", priv, ty, value }]) init
     else if isKw t "init" && allowInit then
       discard advance
-      for _ in [0:(← read).size] do
-        let t ← peek
-        if effectWords.any (isKw t ·) then discard advance else break
-      if ← atKw "calling" then
-        discard advance
-        if ← atOp "(" then skipParens else discard advance
+      skipEffectPrefix
       -- `init (params) -> (...)` is an explicit constructor; `init (...)` the primary one's body.
       let save ← get
       skipParens
@@ -832,8 +855,7 @@ def parseClass : Nat → P Expr
     let parents ← if ← atKw "implements" then do
         discard advance; skipNL; parseTypeList f []
       else pure []
-    skipNL
-    let (members, init) ← parseBody f true true
+    let (members, init) ← if ← atOp "(" then parseBody f true true else pure ([], none)
     let statics ← parseStatics f
     pure (.classE { kind, name := "", params, parents, members, init, statics })
 

@@ -189,7 +189,7 @@ public class BabbleModulesTestCase extends BabbleTestBase {
     public void exportedClasses() throws Exception {
         file(
                 "lib.ba",
-                "export def Point = record (x: int, y: int) (); export def zero = Point(0, 0)\n"
+                "export def Point = record (x: int, y: int); export def zero = Point(0, 0)\n"
                         + "export def Counter = class () ( var n = 0; def next = fn mut () -> ( this.n = this.n + 1 ) ) static ( def start = fn () -> ( this() ) )");
         Assertions.assertEquals(
                 true, run("def lib = import(\"lib.ba\"); lib.zero == lib.Point(0, 0)"));
@@ -223,7 +223,7 @@ public class BabbleModulesTestCase extends BabbleTestBase {
 
     @Test
     public void typesFromModulesAreChecked() throws Exception {
-        file("lib.ba", "export def Circle = class (def r: int) ()");
+        file("lib.ba", "export def Circle = class (def r: int)");
         ScriptEngine engine = newEngine();
         ScriptContext context = new SimpleScriptContext();
         context.setAttribute(ScriptEngine.FILENAME, "main.ba", ScriptContext.ENGINE_SCOPE);
@@ -321,7 +321,7 @@ public class BabbleModulesTestCase extends BabbleTestBase {
         String message =
                 failure(
                         "println(\"started\")\ndef shapes = import(\"shapes.ba\")\n"
-                                + "def Empty = class () implements shapes.Shape ( )");
+                                + "def Empty = class () implements shapes.Shape");
         Assertions.assertTrue(message.contains("Empty does not implement Shape.area"), message);
         Assertions.assertTrue(message.endsWith("main.ba at line number 3"), message);
         Assertions.assertEquals("", output.toString());
@@ -435,7 +435,7 @@ public class BabbleModulesTestCase extends BabbleTestBase {
         // The module warns when it is analysed: the warnings count its analyses.
         file(
                 "lib.ba",
-                "def other = import(\"other.ba\")\nexport def P = record (def x: int) ()\nexport def f = fn () -> ( other.x )");
+                "def other = import(\"other.ba\")\nexport def P = record (def x: int)\nexport def f = fn () -> ( other.x )");
         file("other.ba", "export def x = 1");
         ScriptEngine engine = newEngine();
         run(engine, "import(\"lib.ba\")");
@@ -511,7 +511,7 @@ public class BabbleModulesTestCase extends BabbleTestBase {
             String script =
                     "def P = import(\"lib.ba\").P\n"
                             + "def read = fn (o: P): int -> ( o.open )\n"
-                            + "var i = 0; var s = 0; while i < 10000 then ( s = s + read(P()); i = i + 1 )\n";
+                            + "var i = 0; var s = 0; while i < 10000 do ( s = s + read(P()); i = i + 1 )\n";
             Assertions.assertEquals(10000, run(engine, script + "s"), mode);
             String peek =
                     "def P = import(\"lib.ba\").P\ndef peek = fn (o: P) -> ( o.secret )\npeek(P())";
@@ -553,7 +553,7 @@ public class BabbleModulesTestCase extends BabbleTestBase {
     private static final String LIB =
             "export def half = fn (n: int): double -> ( n / 2 )\n"
                     + "export def Circle = class (def r: int) ( def area = fn (): double -> ( 3.14 * this.r * this.r ) )\n"
-                    + "export def Square = class (def side: int) ()\n"
+                    + "export def Square = class (def side: int)\n"
                     + "export def count = 1\n";
 
     @Test
@@ -618,7 +618,7 @@ public class BabbleModulesTestCase extends BabbleTestBase {
                 typeErrors(
                         "def shapes = import(\"shapes.ba\")\n"
                                 + "def Sq = class () implements shapes.Shape ( def area = fn () -> ( 1.0 ) )\n"
-                                + "def Other = class () ()\n"
+                                + "def Other = class ()\n"
                                 + "def measure = fn (s: shapes.Shape): double -> ( s.area() )\n"
                                 + "measure(Other())\n"
                                 + "def d: string = measure(Sq())\n"
@@ -688,7 +688,7 @@ public class BabbleModulesTestCase extends BabbleTestBase {
      */
     @Test
     public void aModuleChangedAfterCompilationKeepsItsTypes() throws Exception {
-        file("lib.ba", "export def C = class () ()");
+        file("lib.ba", "export def C = class ()");
         ScriptEngine engine = newEngine();
         engine.put(ScriptEngine.FILENAME, "main.ba");
         javax.script.CompiledScript script =
@@ -696,15 +696,15 @@ public class BabbleModulesTestCase extends BabbleTestBase {
                         .compile(
                                 "def lib = import(\"lib.ba\")\ndef id = fn (x: any): any -> ( x )\ndef c: lib.C = id(lib.C()) as lib.C\n\"ok\"");
         Assertions.assertEquals("ok", script.eval());
-        file("lib.ba", "def Other = class () ()\nexport def C = class () ( def x = 1 )");
+        file("lib.ba", "def Other = class ()\nexport def C = class () ( def x = 1 )");
         Assertions.assertEquals("ok", script.eval());
     }
 
     /** Two classes of one name, from two modules: the type error names them by their ids. */
     @Test
     public void twoClassesOfOneNameAreToldApartByTheirIds() throws Exception {
-        file("a.ba", "export def C = class () ()");
-        file("b.ba", "export def C = class () ()");
+        file("a.ba", "export def C = class ()");
+        file("b.ba", "export def C = class ()");
         ScriptEngine engine = newEngine();
         ScriptException e =
                 Assertions.assertThrows(

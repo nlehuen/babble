@@ -1,4 +1,4 @@
-;; 3D vectors, points, and RGB colors.
+# 3D vectors, points, and RGB colors.
 
 def math = import("std/math")
 def Rng = import("std/sys").Lcg32
@@ -82,12 +82,12 @@ export def Vec3 = record (x: double, y: double, z: double) (
         Vec3(math.lerp(this.x, v.x, t), math.lerp(this.y, v.y, t), math.lerp(this.z, v.z, t))
     )
 
-    ;; Specular reflection of incident vector about unit normal n
+    # Specular reflection of incident vector about unit normal n
     def reflect = fn (n: Vec3): Vec3 -> (
         this - n * (2.0 * this.dot(n))
     )
 
-    ;; Snell's law refraction of unit incident vector about normal n
+    # Snell's law refraction of unit incident vector about normal n
     def refract = fn (n: Vec3, etaiOverEtat: double): Vec3 -> (
         def cosTheta: double = math.min((-this).dot(n), 1.0)
         def rOutPerp: Vec3 = (this + n * cosTheta) * etaiOverEtat
@@ -111,7 +111,7 @@ export def Vec3 = record (x: double, y: double, z: double) (
     )
 
     def randomUnitVector = fn (rng: mut Rng): Vec3 -> (
-        while true then (
+        while true do (
             def p: Vec3 = this.randomRange(rng, -1.0, 1.0)
             def lensq: double = p.lengthSquared()
             if lensq > 0.000000000001 and lensq <= 1.0 then (
@@ -130,7 +130,7 @@ export def Vec3 = record (x: double, y: double, z: double) (
         )
     )
 
-    ;; Direction around +z with density cos θ / π (Ray Tracing: The Rest of Your Life, chapter 7).
+    # Direction around +z with density cos θ / π (Ray Tracing: The Rest of Your Life, chapter 7).
     def randomCosineDirection = fn (rng: mut Rng): Vec3 -> (
         def phi: double = math.TAU * rng.nextDouble()
         def r2: double = rng.nextDouble()
@@ -139,7 +139,7 @@ export def Vec3 = record (x: double, y: double, z: double) (
     )
 
     def randomInUnitDisk = fn (rng: mut Rng): Vec3 -> (
-        while true then (
+        while true do (
             def p: Vec3 = this(
                 rng.nextRange(-1.0, 1.0),
                 rng.nextRange(-1.0, 1.0),
@@ -152,8 +152,8 @@ export def Vec3 = record (x: double, y: double, z: double) (
         this.zero
     )
 
-    ;; Converts 8-bit sRGB channels [0, 255] into gamma-2 linear color space
-    ;; (matching Color.linearToGamma's sqrt encoding).
+    # Converts 8-bit sRGB channels [0, 255] into gamma-2 linear color space
+    # (matching Color.linearToGamma's sqrt encoding).
     def srgb = fn (r: int, g: int, b: int): Vec3 -> (
         def rf: double = r / 255.0
         def gf: double = g / 255.0

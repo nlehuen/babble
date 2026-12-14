@@ -3,7 +3,7 @@
 References: `BIP027-D1`, `BIP027-I6`, `org.babblelang.ir.egraph.{EGraph,ENode,AlgebraicRules}`, `org.babblelang.opt.HirPurity`.
 
 ```babble
-;; babble module=ext_rec.ba
+# babble module=ext_rec.ba
 export def ExtRec = record (v: int) (
     def getPure = fn nothrow (): int -> (try (this.v) finally ())
     def getThrow = fn (): int -> (if this.v < 0 then (throw exception("neg")); try (this.v) finally ())
@@ -12,7 +12,7 @@ export def ExtRec = record (v: int) (
 ```
 
 ```babble
-;; babble preamble
+# babble preamble
 var tick = 0
 def bump = fn io (): int -> (tick += 1; tick)
 def bigInt = fn nothrow (x: int): int -> (try (x) finally ())
@@ -27,11 +27,11 @@ wasm, native: not portable: java.lang.System.lineSeparator
 ## HirPurity.isTryPureNothrowTerminating: pure/impure catch and finally before DCE strips catches
 
 ```babble
-;; skip verifier-lean: outside the fragment: typed catch
+# skip verifier-lean: outside the fragment: typed catch
 def run = fn io (x: int): int -> (
-    def a = (try (x + 1) catch: exception then (x + 2)) + 0
-    def b = (try (x + 1) catch: exception then (bump())) + 0
-    def c = (try (x + 1) catch: exception then (x + 2) finally (def z = x + 3; discard(z))) + 0
+    def a = (try (x + 1) catch: exception (x + 2)) + 0
+    def b = (try (x + 1) catch: exception (bump())) + 0
+    def c = (try (x + 1) catch: exception (x + 2) finally (def z = x + 3; discard(z))) + 0
     def d = (try (x + 1) finally (discard(bump()))) + 0
     a + b + c + d
 )
@@ -115,11 +115,11 @@ fn run (x:int) -> int {io}
 ## HirPurity: top-level namespace-scoped block, try, catch, and finally
 
 ```babble
-;; skip verifier-lean: outside the fragment: typed catch
+# skip verifier-lean: outside the fragment: typed catch
 discard((def tb = 1; tb))
 def r1 = (try (def ta = 1; ta) finally (discard(2))) + 0
 def r2 = (try (1) finally (def tf = 2; discard(tf))) + 0
-def r3 = (try (1) catch: exception then (def tc = 2; tc)) + 0
+def r3 = (try (1) catch: exception (def tc = 2; tc)) + 0
 assert(r1 == 1 and r2 == 1 and r3 == 1)
 ```
 
@@ -191,14 +191,14 @@ top-level:
 ## HirPurity.isDeterministic: volatile nothrow record and interface methods in while
 
 ```babble
-;; skip interpreter-lean: stuck: No such name: java
+# skip interpreter-lean: stuck: No such name: java
 def VI = interface (def vt: fn volatile nothrow (): int)
 def VR = record (k: int) implements VI (
     def vt = fn volatile nothrow (): int -> (def n = volLen(); try (this.k + n) finally ())
 )
 def run = fn volatile (n: int, vr: VR, vi: VI): int -> (
     var a = 0; var i = 0
-    while i < n then (a += vr.vt() + vi.vt(); i += 1); a
+    while i < n do (a += vr.vt() + vi.vt(); i += 1); a
 )
 assert(run(2, VR(1), VR(1)) >= 8)
 ```
@@ -256,10 +256,10 @@ fn run (n:int, vr:obj, vi:obj) -> int {volatile nothrow unique}
 ## HirPurity.isDeterministic: volatile nothrow fn, Java call, and nested volatile child in while
 
 ```babble
-;; skip interpreter-lean: stuck: No such name: java
+# skip interpreter-lean: stuck: No such name: java
 def run = fn volatile (n: int): int -> (
     var a = 0; var i = 0
-    while i < n then (
+    while i < n do (
         a += volLen() + java.lang.System.lineSeparator().length() + bigInt(volLen() + volLen())
         i += 1
     ); a
@@ -322,12 +322,12 @@ fn run (n:int) -> int {volatile nothrow unique}
 ## HirPurity: volatile and impure For loops inside blocks
 
 ```babble
-;; skip interpreter-lean: unsupported: 'array'
+# skip interpreter-lean: unsupported: 'array'
 def run = fn io (n: int, xs: shared array of int): int -> (
     var a = 0; var i = 0
-    while i < n then (
-        a += bigInt((for _ in xs then (discard(volLen())); 1))
-        def u = (for _ in xs then (discard(bump())); 1)
+    while i < n do (
+        a += bigInt((for _ in xs do (discard(volLen())); 1))
+        def u = (for _ in xs do (discard(bump())); 1)
         a += u; i += 1
     ); a
 )

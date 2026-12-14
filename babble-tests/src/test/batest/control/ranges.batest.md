@@ -3,20 +3,20 @@
 References: `BIP031` (`range of T`, `lo..hi`, `lo..<hi`, `.step(k)`, `.reversed()`, covariance, counted `for` lowering).
 
 ```babble
-;; babble preamble
+# babble preamble
 def expectEq of T = fn io (actual: T, expected: T) -> (
     assert(actual == expected, "expected " + expected + ", got " + actual)
 )
 
 def collectInt = fn io (r: range of int): list of int -> (
     def out = list of int()
-    for i in r then ( out.add(i) )
+    for i in r do ( out.add(i) )
     out
 )
 
 def collectLong = fn io (r: range of long): list of long -> (
     def out = list of long()
-    for i in r then ( out.add(i) )
+    for i in r do ( out.add(i) )
     out
 )
 ```
@@ -66,15 +66,15 @@ expectEq(collectInt((fn (n: int) -> (5..<n))(5).step(3).reversed()), list of int
 
 ```babble
 def a = list of int()
-for i in 1..4 then ( a.add(i) )
+for i in 1..4 do ( a.add(i) )
 expectEq(a, list of int(1, 2, 3, 4))
 
 def b = list of int()
-for i in (3..<10).step(5) then ( b.add(i) )
+for i in (3..<10).step(5) do ( b.add(i) )
 expectEq(b, list of int(3, 8))
 
 def c = list of int()
-for i in (1..7).step(2).reversed() then ( c.add(i) )
+for i in (1..7).step(2).reversed() do ( c.add(i) )
 expectEq(c, list of int(7, 5, 3, 1))
 ```
 
@@ -83,7 +83,7 @@ expectEq(c, list of int(7, 5, 3, 1))
 ```babble
 var k = 3
 def out = list of int()
-def res = for i in (0..<12).step(k) then (
+def res = for i in (0..<12).step(k) do (
     if i == 3 then ( continue )
     if i == 9 then ( break i * 10 )
     out.add(i)
@@ -98,11 +98,11 @@ expectEq(res, 90)
 ```babble
 def hi = 2147483647
 def a = list of int()
-for i in (hi - 2)..hi then ( a.add(i) )
+for i in (hi - 2)..hi do ( a.add(i) )
 expectEq(a, list of int(hi - 2, hi - 1, hi))
 
 def b = list of int()
-for i in ((hi - 4)..hi).step(2).reversed() then ( b.add(i) )
+for i in ((hi - 4)..hi).step(2).reversed() do ( b.add(i) )
 expectEq(b, list of int(hi, hi - 2, hi - 4))
 ```
 
@@ -119,11 +119,11 @@ assert(((lo..hi).step(2)).contains(lo) and not ((lo..hi).step(2)).contains(hi))
 
 ```babble
 def bs = list of byte()
-for b in byte(1)..byte(3) then ( bs.add(b) )
+for b in byte(1)..byte(3) do ( bs.add(b) )
 expectEq(bs, list of byte(byte(1), byte(2), byte(3)))
 
 def ss = list of short()
-for s in (short(10)..<short(16)).step(2) then ( ss.add(s) )
+for s in (short(10)..<short(16)).step(2) do ( ss.add(s) )
 expectEq(ss, list of short(short(10), short(12), short(14)))
 ```
 
@@ -131,7 +131,7 @@ expectEq(ss, list of short(short(10), short(12), short(14)))
 
 ```babble
 def cs = list of char()
-for ch in ('a'..'e').step(2).reversed() then ( cs.add(ch) )
+for ch in ('a'..'e').step(2).reversed() do ( cs.add(ch) )
 expectEq(cs, list of char('e', 'c', 'a'))
 assert(('a'..'z').contains('m') and not ('a'..'z').contains('A'))
 ```
@@ -141,7 +141,7 @@ assert(('a'..'z').contains('m') and not ('a'..'z').contains('A'))
 ```babble
 def hi = 9223372036854775807L
 def a = list of long()
-for x in (hi - 2L)..hi then ( a.add(x) )
+for x in (hi - 2L)..hi do ( a.add(x) )
 expectEq(a, list of long(hi - 2L, hi - 1L, hi))
 
 def r = (0L..<10L).step(3L).reversed()
@@ -198,7 +198,7 @@ expectEq("" + (3..<10).step(5).reversed(), "(3..<10).step(5).reversed()")
 ## Range covariance, is range, and as range
 
 ```babble
-;; skip babblebabble: uses Java classes
+# skip babblebabble: uses Java classes
 def r1 = 1..5
 def wide: range of any = r1
 def asNum: range of java.lang.Number = r1
@@ -211,11 +211,11 @@ expectEq(back.end(), 5)
 ## Range as Iterable and explicit iterator()
 
 ```babble
-;; skip babblebabble: uses Java classes
+# skip babblebabble: uses Java classes
 def sumIter = fn io (xs: shared java.lang.Iterable of int): int -> (
     var total = 0
     def it = xs.iterator()
-    while it.hasNext() then ( total += it.next() )
+    while it.hasNext() do ( total += it.next() )
     total
 )
 expectEq(sumIter(1..5), 15)
@@ -266,8 +266,8 @@ assert(not rs.contains("a") and rs.contains("c") and rb.contains(byte(2)) and no
 ## Contains through a range of any for short, int and non-final Comparable bounds
 
 ```babble
-;; skip babblebabble: uses Java classes
-;; skip wasm, native: not portable: java.*
+# skip babblebabble: uses Java classes
+# skip wasm, native: not portable: java.*
 def rh: range of any = short(1)..short(3)
 def ri: range of any = 1..3
 def big = java.math.BigInteger
@@ -289,11 +289,11 @@ assert(not li.hasNext())
 ## Exhausted range iterators throw NoSuchElementException
 
 ```babble
-;; skip babblebabble: uses Java classes
-;; skip wasm, native: not portable: java.util.NoSuchElementException
+# skip babblebabble: uses Java classes
+# skip wasm, native: not portable: java.util.NoSuchElementException
 def drained of T = fn io (it: mut java.util.Iterator of T): bool -> (
-    while it.hasNext() then (it.next())
-    try (it.next(); false) catch: java.util.NoSuchElementException then (true)
+    while it.hasNext() do (it.next())
+    try (it.next(); false) catch: java.util.NoSuchElementException (true)
 )
 assert(drained((1..3).iterator()) and drained(('a'..'b').iterator()) and drained((1L..2L).iterator()))
 ```
@@ -301,10 +301,10 @@ assert(drained((1..3).iterator()) and drained(('a'..'b').iterator()) and drained
 ## Empty range iterators throw NoSuchElementException
 
 ```babble
-;; skip babblebabble: uses Java classes
-;; skip wasm, native: not portable: java.util.NoSuchElementException
+# skip babblebabble: uses Java classes
+# skip wasm, native: not portable: java.util.NoSuchElementException
 def drained of T = fn io (it: mut java.util.Iterator of T): bool -> (
-    try (it.next(); false) catch: java.util.NoSuchElementException then (true)
+    try (it.next(); false) catch: java.util.NoSuchElementException (true)
 )
 def rxi = fn (n: int) -> (5..<n)
 def rxc = fn (c: char) -> ('c'..<c)
@@ -316,11 +316,11 @@ assert(drained(rxi(5).iterator()) and drained(rxc('c').iterator()) and drained(r
 
 ```babble
 def fns = list of fn (): int()
-for i in 1..(1 + 3) then (
+for i in 1..(1 + 3) do (
     fns.add(fn (): int -> ( i ))
 )
 def vals = list of int()
-for f in fns then ( vals.add(f()) )
+for f in fns do ( vals.add(f()) )
 expectEq(vals, list of int(1, 2, 3, 4))
 ```
 
@@ -338,7 +338,7 @@ Range step must be positive: 0
 
 ```babble
 var k = -2
-for _ in (1..10).step(k) then (
+for _ in (1..10).step(k) do (
     assert(false)
 )
 ```
@@ -361,7 +361,7 @@ Range step must be positive: -2
 
 ```babble
 var s = 0
-for _ in (1..10).step(s) then (
+for _ in (1..10).step(s) do (
     assert(false)
 )
 ```
@@ -373,7 +373,7 @@ Range step must be positive: 0
 ## Unparenthesized range with .step hints to parenthesize the range
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def r = 1..10.step(5)
 ```
 
@@ -384,8 +384,8 @@ No such member: step. Parenthesize the range: (1..10).step(5)
 ## Iterating over a non-discrete double range is a static error
 
 ```babble
-;; skip babblebabble: expects a front-end error
-for x in 0.0..1.0 then ( assert(x >= 0.0) )
+# skip babblebabble: expects a front-end error
+for x in 0.0..1.0 do ( assert(x >= 0.0) )
 ```
 
 ```error
@@ -395,7 +395,7 @@ Not iterable: range of double is not discrete
 ## Calling .step on a non-discrete double range is a static error
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def r = (0.0..1.0).step(2)
 ```
 
@@ -406,7 +406,7 @@ Not iterable: range of double is not discrete
 ## Calling .reversed on a non-discrete string range is a static error
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def r = ("a".."z").reversed()
 ```
 
@@ -419,11 +419,11 @@ Not iterable: range of string is not discrete
 ```babble
 def sumMod = fn (n: int, k: int): int -> (
     var s = 0
-    for i in 0..<n then ( s += (i mod 3) + (i // 3) )
-    for i in 0..n then ( s += i mod 5 )
-    for i in (0..<n).step(3) then ( s += i // 3 )
-    for i in (0..n).step(k) then ( s += i mod 3 )
-    for i in (-2)..n then ( s += i mod 3 )
+    for i in 0..<n do ( s += (i % 3) + (i // 3) )
+    for i in 0..n do ( s += i % 5 )
+    for i in (0..<n).step(3) do ( s += i // 3 )
+    for i in (0..n).step(k) do ( s += i % 3 )
+    for i in (-2)..n do ( s += i % 3 )
     s
 )
 assert(sumMod(6, 2) == 33)
@@ -434,10 +434,10 @@ assert(sumMod(6, 2) == 33)
 ```babble
 def sumLong = fn (n: long, k: long): long -> (
     var s = 0L
-    for i in 0L..<n then ( s += (i mod 3L) + (i // 3L) + (i mod 8L) + (i // 8L) )
-    for i in 0L..n then ( s += i mod 5L )
-    for i in (0L..<n).step(3L) then ( s += i // 3L )
-    for i in (0L..n).step(k) then ( s += i mod 3L )
+    for i in 0L..<n do ( s += (i % 3L) + (i // 3L) + (i % 8L) + (i // 8L) )
+    for i in 0L..n do ( s += i % 5L )
+    for i in (0L..<n).step(3L) do ( s += i // 3L )
+    for i in (0L..n).step(k) do ( s += i % 3L )
     s
 )
 assert(sumLong(6L, 2L) == 39L)
@@ -448,8 +448,8 @@ assert(sumLong(6L, 2L) == 39L)
 ```babble
 def sumChar = fn (hi: char, k: int): int -> (
     var s = 0
-    for ch in ('a'..hi).step(2) then ( s += int(ch) mod 5 )
-    for ch in ('a'..<hi).step(k) then ( s += int(ch) // 5 )
+    for ch in ('a'..hi).step(2) do ( s += int(ch) % 5 )
+    for ch in ('a'..<hi).step(k) do ( s += int(ch) // 5 )
     s
 )
 assert(sumChar('f', 2) == 65)
@@ -460,8 +460,8 @@ assert(sumChar('f', 2) == 65)
 ```babble
 def sumRev = fn (n: int, m: long): long -> (
     var s = 0L
-    for i in (0..n).step(2).reversed() then ( s += long(i mod 3) )
-    for j in (0L..m).step(2L).reversed() then ( s += j mod 3L )
+    for i in (0..n).step(2).reversed() do ( s += long(i % 3) )
+    for j in (0L..m).step(2L).reversed() do ( s += j % 3L )
     s
 )
 var f = sumRev
@@ -473,8 +473,8 @@ assert(f(6, 6L) == 6L)
 ```babble
 def sumRevChar = fn (hi: char, k: int): int -> (
     var s = 0
-    for ch in ('a'..hi).step(2).reversed() then ( s += int(ch) mod 5 )
-    for ch in ('a'..<hi).step(k).reversed() then ( s += int(ch) // 5 )
+    for ch in ('a'..hi).step(2).reversed() do ( s += int(ch) % 5 )
+    for ch in ('a'..<hi).step(k).reversed() do ( s += int(ch) // 5 )
     s
 )
 var f = sumRevChar
@@ -484,10 +484,10 @@ assert(f('f', 2) == 65)
 ## Constant floor-div and mod by zero in dead branches stay un-folded
 
 ```babble
-;; skip babblebabble: expects front-end warnings
+# skip babblebabble: expects front-end warnings
 def safeDiv = fn (c: bool): long -> (
-    def a = if c then ( 1 ) else ( (1 // 0) + (1 mod 0) )
-    def b = if c then ( 2L ) else ( (1L // 0L) + (1L mod 0L) )
+    def a = if c then ( 1 ) else ( (1 // 0) + (1 % 0) )
+    def b = if c then ( 2L ) else ( (1L // 0L) + (1L % 0L) )
     long(a) + b
 )
 assert(safeDiv(true) == 3L)

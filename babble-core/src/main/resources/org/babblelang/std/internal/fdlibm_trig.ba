@@ -1,8 +1,8 @@
-;; Pure-Babble fdlibm 5.3 trigonometric and inverse trigonometric functions (BIP051-D16).
-;; A faithful port of java.lang.FdLibm, so std/math returns StrictMath's bits on every target,
-;; including the Payne-Hanek reduction of huge arguments (BIP032 round 23).
-;; Uses native BIP051-I0 bitwise operators and IEEE-754 bit-reinterpretation intrinsics.
-;; Zero host imports; safe on JVM, wasm-js, wasm-bare, and native.
+# Pure-Babble fdlibm 5.3 trigonometric and inverse trigonometric functions (BIP051-D16).
+# A faithful port of java.lang.FdLibm, so std/math returns StrictMath's bits on every target,
+# including the Payne-Hanek reduction of huge arguments (BIP032 round 23).
+# Uses native BIP051-I0 bitwise operators and IEEE-754 bit-reinterpretation intrinsics.
+# Zero host imports; safe on JVM, wasm-js, wasm-bare, and native.
 
 def hiWord = fn axiom pure nothrow threadsafe (x: double): int -> (int(java.lang.Double.doubleToRawLongBits(x) >> 32))
 def loWord = fn axiom pure nothrow threadsafe (x: double): int -> (
@@ -14,7 +14,7 @@ def fromWords = fn axiom pure nothrow threadsafe (hi: int, lo: int): double -> (
 def setLo = fn axiom pure nothrow threadsafe (x: double, lo: int): double -> (fromWords(hiWord(x), lo))
 def isNaN = fn axiom pure nothrow threadsafe (x: double): bool -> (java.lang.Double.isNaN(x))
 def isZero = fn axiom pure nothrow threadsafe (x: double): bool -> (((hiWord(x) & 2147483647) | loWord(x)) == 0)
-;; 2^n for -1022 <= n <= 1023 (Math.scalb(1.0, n)).
+# 2^n for -1022 <= n <= 1023 (Math.scalb(1.0, n)).
 def pow2 = fn axiom pure nothrow threadsafe (n: int): double -> (fromWords((n + 1023) << 20, 0))
 
 def TWO24 = 16777216.0
@@ -27,7 +27,7 @@ def PIO2_2T = 2.0222662487959506e-21
 def PIO2_3 = 2.0222662487111665e-21
 def PIO2_3T = 8.4784276603689e-32
 
-;; 24-bit chunks of 2/pi (fdlibm e_rem_pio2.c two_over_pi).
+# 24-bit chunks of 2/pi (fdlibm e_rem_pio2.c two_over_pi).
 def TWO_OVER_PI: array of int = array.of(
     10680707, 7228996, 1387004, 2578385, 16069853, 12639074, 9804092, 4427841, 16666979, 11263675, 12935607, 2387514,
     4345298, 14681673, 3074569, 13734428, 16653803, 1880361, 10960616, 8533493, 3062596, 8710556, 7349940, 6258241,
@@ -36,20 +36,20 @@ def TWO_OVER_PI: array of int = array.of(
     5636912, 4652155, 7056368, 13614112, 10155062, 1944035, 9527646, 15080200, 6658437, 6231200, 6832269, 16767104,
     5075751, 3212806, 1398474, 7579849, 6349435, 12618859
 )
-;; High words of n * pi/2 for n = 1..32 (fdlibm e_rem_pio2.c npio2_hw).
+# High words of n * pi/2 for n = 1..32 (fdlibm e_rem_pio2.c npio2_hw).
 def NPIO2_HW: array of int = array.of(
     1073291771, 1074340347, 1074977148, 1075388923, 1075800698, 1076025724, 1076231611, 1076437499,
     1076643386, 1076849274, 1076971356, 1077074300, 1077177244, 1077280187, 1077383131, 1077486075,
     1077589019, 1077691962, 1077794906, 1077897850, 1077968460, 1078019932, 1078071404, 1078122876,
     1078174348, 1078225820, 1078277292, 1078328763, 1078380235, 1078431707, 1078483179, 1078534651
 )
-;; pi/2 in 24-bit pieces (fdlibm k_rem_pio2.c PIo2).
+# pi/2 in 24-bit pieces (fdlibm k_rem_pio2.c PIo2).
 def PIO2_PIECES: array of double = array.of(
     1.570796251296997, 7.549789415861596e-08, 5.390302529957765e-15, 3.282003415807913e-22,
     1.270655753080676e-29, 1.2293330898111133e-36, 2.7337005381646456e-44, 2.1674168387780482e-51
 )
 
-;; fdlibm k_sin.c
+# fdlibm k_sin.c
 def kernelSin = fn axiom pure nothrow threadsafe (x: double, y: double, iy: int): double -> (
     if (hiWord(x) & 2147483647) < 1044381696 and int(x) == 0 then (return x)
     def z = x * x
@@ -61,7 +61,7 @@ def kernelSin = fn axiom pure nothrow threadsafe (x: double, y: double, iy: int)
     x - ((z * (0.5 * y - v * r) - y) - v * -0.16666666666666632)
 )
 
-;; fdlibm k_cos.c
+# fdlibm k_cos.c
 def kernelCos = fn axiom pure nothrow threadsafe (x: double, y: double): double -> (
     def ix = hiWord(x) & 2147483647
     if ix < 1044381696 and int(x) == 0 then (return 1.0)
@@ -76,7 +76,7 @@ def kernelCos = fn axiom pure nothrow threadsafe (x: double, y: double): double 
     a - (hz - (z * r - x * y))
 )
 
-;; fdlibm k_tan.c
+# fdlibm k_tan.c
 def kernelTan = fn axiom pure nothrow threadsafe (x0: double, y0: double, iy: int): double -> (
     var x = x0
     var y = y0
@@ -124,10 +124,10 @@ def kernelTan = fn axiom pure nothrow threadsafe (x0: double, y0: double, iy: in
     t + a * (sz + t * vz)
 )
 
-;; x reduced to y0 + y1 in [-pi/4, pi/4] plus n quarter turns.
-def Reduced = record (n: int, y0: double, y1: double) ()
+# x reduced to y0 + y1 in [-pi/4, pi/4] plus n quarter turns.
+def Reduced = record (n: int, y0: double, y1: double)
 
-;; fdlibm k_rem_pio2.c (Payne-Hanek) at prec = 2: x holds the nx 24-bit chunks of |x| / 2^e0.
+# fdlibm k_rem_pio2.c (Payne-Hanek) at prec = 2: x holds the nx 24-bit chunks of |x| / 2^e0.
 def kernelRemPio2 = fn axiom pure nothrow threadsafe (x: array of double, e0: int, nx: int): Reduced -> (
     def jk = 4
     def jp = jk
@@ -141,16 +141,16 @@ def kernelRemPio2 = fn axiom pure nothrow threadsafe (x: array of double, e0: in
     var q0 = e0 - 24 * (jv + 1)
     var j = jv - jx
     var i = 0
-    while i <= jx + jk then (
+    while i <= jx + jk do (
         f.set(i, if j < 0 then (0.0) else (double(TWO_OVER_PI.get(j))))
         i += 1
         j += 1
     )
     i = 0
-    while i <= jk then (
+    while i <= jk do (
         var fw = 0.0
         j = 0
-        while j <= jx then (
+        while j <= jx do (
             fw += x.get(j) * f.get(jx + i - j)
             j += 1
         )
@@ -162,13 +162,13 @@ def kernelRemPio2 = fn axiom pure nothrow threadsafe (x: array of double, e0: in
     var n = 0
     var ih = 0
     var recompute = true
-    while recompute then (
+    while recompute do (
         recompute = false
-        ;; distill q[] into iq[] reversingly
+        # distill q[] into iq[] reversingly
         i = 0
         j = jz
         z = q.get(jz)
-        while j > 0 then (
+        while j > 0 do (
             def fw = double(int(TWON24 * z))
             iq.set(i, int(z - TWO24 * fw))
             z = q.get(j - 1) + fw
@@ -194,7 +194,7 @@ def kernelRemPio2 = fn axiom pure nothrow threadsafe (x: array of double, e0: in
             n += 1
             var carry = 0
             i = 0
-            while i < jz then (
+            while i < jz do (
                 j = iq.get(i)
                 if carry == 0 then (
                     if j != 0 then (
@@ -216,20 +216,20 @@ def kernelRemPio2 = fn axiom pure nothrow threadsafe (x: array of double, e0: in
         if isZero(z) then (
             j = 0
             i = jz - 1
-            while i >= jk then (
+            while i >= jk do (
                 j = j | iq.get(i)
                 i -= 1
             )
             if j == 0 then (
-                ;; need recomputation with k more terms
+                # need recomputation with k more terms
                 var k = 1
-                while iq.get(jk - k) == 0 then (k += 1)
+                while iq.get(jk - k) == 0 do (k += 1)
                 i = jz + 1
-                while i <= jz + k then (
+                while i <= jz + k do (
                     f.set(jx + i, double(TWO_OVER_PI.get(jv + i)))
                     var fw = 0.0
                     j = 0
-                    while j <= jx then (
+                    while j <= jx do (
                         fw += x.get(j) * f.get(jx + i - j)
                         j += 1
                     )
@@ -241,11 +241,11 @@ def kernelRemPio2 = fn axiom pure nothrow threadsafe (x: array of double, e0: in
             )
         )
     )
-    ;; chop off zero terms, or break z into 24-bit chunks
+    # chop off zero terms, or break z into 24-bit chunks
     if isZero(z) then (
         jz -= 1
         q0 -= 24
-        while iq.get(jz) == 0 then (
+        while iq.get(jz) == 0 do (
             jz -= 1
             q0 -= 24
         )
@@ -263,16 +263,16 @@ def kernelRemPio2 = fn axiom pure nothrow threadsafe (x: array of double, e0: in
     )
     var fw = pow2(q0)
     i = jz
-    while i >= 0 then (
+    while i >= 0 do (
         q.set(i, fw * double(iq.get(i)))
         fw *= TWON24
         i -= 1
     )
     i = jz
-    while i >= 0 then (
+    while i >= 0 do (
         fw = 0.0
         var k = 0
-        while k <= jp and k <= jz - i then (
+        while k <= jp and k <= jz - i do (
             fw += PIO2_PIECES.get(k) * q.get(i + k)
             k += 1
         )
@@ -281,27 +281,27 @@ def kernelRemPio2 = fn axiom pure nothrow threadsafe (x: array of double, e0: in
     )
     fw = 0.0
     i = jz
-    while i >= 0 then (
+    while i >= 0 do (
         fw += fq.get(i)
         i -= 1
     )
     def y0 = if ih == 0 then (fw) else (-fw)
     fw = fq.get(0) - fw
     i = 1
-    while i <= jz then (
+    while i <= jz do (
         fw += fq.get(i)
         i += 1
     )
     Reduced(n & 7, y0, if ih == 0 then (fw) else (-fw))
 )
 
-;; fdlibm e_rem_pio2.c
+# fdlibm e_rem_pio2.c
 def remPio2 = fn axiom pure nothrow threadsafe (x: double): Reduced -> (
     def hx = hiWord(x)
     def ix = hx & 2147483647
     if ix <= 1072243195 then (return Reduced(0, x, 0.0))
     if ix < 1073928572 then (
-        ;; |x| < 3pi/4: n = +-1
+        # |x| < 3pi/4: n = +-1
         if hx > 0 then (
             def z = x - PIO2_1
             if ix != 1073291771 then (
@@ -322,7 +322,7 @@ def remPio2 = fn axiom pure nothrow threadsafe (x: double): Reduced -> (
         return Reduced(-1, y0, (z2 - y0) + PIO2_2T)
     )
     if ix <= 1094263291 then (
-        ;; |x| ~<= 2^19 * pi/2: Cody-Waite with up to three iterations
+        # |x| ~<= 2^19 * pi/2: Cody-Waite with up to three iterations
         var t = java.lang.Math.abs(x)
         def n = int(t * INV_PIO2 + 0.5)
         def fnv = double(n)
@@ -352,24 +352,24 @@ def remPio2 = fn axiom pure nothrow threadsafe (x: double): Reduced -> (
         return if hx < 0 then (Reduced(-n, -y0, -y1)) else (Reduced(n, y0, y1))
     )
     if ix >= 2146435072 then (return Reduced(0, x - x, x - x))
-    ;; huge |x|: three 24-bit chunks of |x| / 2^e0 for Payne-Hanek
+    # huge |x|: three 24-bit chunks of |x| / 2^e0 for Payne-Hanek
     def e0 = (ix >> 20) - 1046
     var z = fromWords(ix - (e0 << 20), loWord(x))
     def tx = array of double (3)
     var i = 0
-    while i < 2 then (
+    while i < 2 do (
         tx.set(i, double(int(z)))
         z = (z - tx.get(i)) * TWO24
         i += 1
     )
     tx.set(2, z)
     var nx = 3
-    while isZero(tx.get(nx - 1)) then (nx -= 1)
+    while isZero(tx.get(nx - 1)) do (nx -= 1)
     def red = kernelRemPio2(tx, e0, nx)
     if hx < 0 then (Reduced(-red.n, -red.y0, -red.y1)) else (red)
 )
 
-;; fdlibm s_sin.c
+# fdlibm s_sin.c
 export def sin = fn axiom pure nothrow threadsafe (x: double): double -> (
     def ix = hiWord(x) & 2147483647
     if ix <= 1072243195 then (return kernelSin(x, 0.0, 0))
@@ -382,7 +382,7 @@ export def sin = fn axiom pure nothrow threadsafe (x: double): double -> (
         else (-kernelCos(red.y0, red.y1))
 )
 
-;; fdlibm s_cos.c
+# fdlibm s_cos.c
 export def cos = fn axiom pure nothrow threadsafe (x: double): double -> (
     def ix = hiWord(x) & 2147483647
     if ix <= 1072243195 then (return kernelCos(x, 0.0))
@@ -395,7 +395,7 @@ export def cos = fn axiom pure nothrow threadsafe (x: double): double -> (
         else (kernelSin(red.y0, red.y1, 1))
 )
 
-;; fdlibm s_tan.c
+# fdlibm s_tan.c
 export def tan = fn axiom pure nothrow threadsafe (x: double): double -> (
     def ix = hiWord(x) & 2147483647
     if ix <= 1072243195 then (return kernelTan(x, 0.0, 1))
@@ -404,7 +404,7 @@ export def tan = fn axiom pure nothrow threadsafe (x: double): double -> (
     kernelTan(red.y0, red.y1, 1 - ((red.n & 1) << 1))
 )
 
-;; fdlibm s_atan.c
+# fdlibm s_atan.c
 export def atan = fn axiom pure nothrow threadsafe (x: double): double -> (
     if isNaN(x) or isZero(x) then (return x)
     def hx = hiWord(x)
@@ -456,7 +456,7 @@ export def atan = fn axiom pure nothrow threadsafe (x: double): double -> (
     if hx < 0 then (-zRes) else (zRes)
 )
 
-;; fdlibm e_atan2.c
+# fdlibm e_atan2.c
 export def atan2 = fn axiom pure nothrow threadsafe (y: double, x: double): double -> (
     def pi = 3.141592653589793
     def tiny = 1.0e-300
@@ -471,11 +471,11 @@ export def atan2 = fn axiom pure nothrow threadsafe (y: double, x: double): doub
     def ly = loWord(y)
     if isNaN(x) or isNaN(y) then (return x + y)
     if ((hx - 1072693248) | lx) == 0 then (return atan(y))
-    ;; 2 * sign(x) + sign(y)
+    # 2 * sign(x) + sign(y)
     def m = ((hy >> 31) & 1) | ((hx >> 30) & 2)
     if (iy | ly) == 0 then (
         return match m
-            case 0 | 1 then (y)
+            case 0 or 1 then (y)
             case 2 then (pi + tiny)
             else (-pi - tiny)
     )
@@ -519,7 +519,7 @@ def asinQ = fn axiom pure nothrow threadsafe (t: double): double -> (
     1.0 + t * (-2.403394911734414 + t * (2.0209457602335057 + t * (-0.6882839716054533 + t * 0.07703815055590194)))
 )
 
-;; fdlibm e_asin.c
+# fdlibm e_asin.c
 export def asin = fn axiom pure nothrow threadsafe (x: double): double -> (
     def hx = hiWord(x)
     def ix = hx & 2147483647
@@ -548,7 +548,7 @@ export def asin = fn axiom pure nothrow threadsafe (x: double): double -> (
     if hx > 0 then (res) else (-res)
 )
 
-;; fdlibm e_acos.c
+# fdlibm e_acos.c
 export def acos = fn axiom pure nothrow threadsafe (x: double): double -> (
     def hx = hiWord(x)
     def ix = hx & 2147483647

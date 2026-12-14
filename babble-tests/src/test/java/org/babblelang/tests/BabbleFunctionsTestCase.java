@@ -148,7 +148,7 @@ public class BabbleFunctionsTestCase extends BabbleTestBase {
         Assertions.assertEquals(
                 3,
                 interpret(
-                        "def f = fn ():int -> ( var i = 0; while i < 10 then ( i = i + 1; if i == 3 then ( return i ) ); 0 - 1 ); f()"));
+                        "def f = fn ():int -> ( var i = 0; while i < 10 do ( i = i + 1; if i == 3 then ( return i ) ); 0 - 1 ); f()"));
 
         // ... and out of arbitrarily nested blocks, but only up to the innermost function.
         Assertions.assertEquals(1, interpret("def f = fn ():int -> ( ( ( return 1 ) ); 2 ); f()"));
@@ -204,9 +204,9 @@ public class BabbleFunctionsTestCase extends BabbleTestBase {
                         "def g = fn (a:int, b:int) -> ( a + b ); def f = fn ():int -> ( g(1, return 2) ); f()"));
         Assertions.assertEquals(5, interpret("def f = fn ():int -> ( 1 + ( return 5 ) ); f()"));
         Assertions.assertEquals(
-                7, interpret("def f = fn ():int -> ( while true then ( return 7 ); 0 ); f()"));
+                7, interpret("def f = fn ():int -> ( while true do ( return 7 ); 0 ); f()"));
         Assertions.assertEquals(
-                8, interpret("def f = fn ():int -> ( while return 8 then ( 1 ); 0 ); f()"));
+                8, interpret("def f = fn ():int -> ( while return 8 do ( 1 ); 0 ); f()"));
     }
 
     private void assertRejected(String script, String message, int line) {

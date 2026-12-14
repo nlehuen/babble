@@ -12,7 +12,7 @@ interpreter-lean: stuck: No such name: import; unsupported: 'list'
 def func = import("std/func")
 def run = fn (hi: int): int -> (
     func.seq(0..hi)
-        .filter(fn (x: int): bool -> (x mod 2 == 0))
+        .filter(fn (x: int): bool -> (x % 2 == 0))
         .map(fn (x: int): int -> (x * 3 + 1))
         .filter(fn (y: int): bool -> (y < 100))
         .reduce(0, fn associative (a: int, b: int): int -> (a + b))
@@ -39,7 +39,7 @@ fn run (hi:int) -> int {pure unique}
     (def $seqAcc#0 0:int)
     (for-range $seqEl#1 .. 0:int var(hi)
       (block
-        (if (==:bool (mod:int var($seqEl#1) 2:int) 0:int)
+        (if (==:bool (%:int var($seqEl#1) 2:int) 0:int)
           (block
             (def $seqMap#2 (+:int (*:int var($seqEl#1) 3:int) 1:int))
             (if (<:bool var($seqMap#2) 100:int) (set $seqAcc#0 (+:int var($seqAcc#0) var($seqMap#2))))))))
@@ -52,7 +52,7 @@ fn run (hi:int) -> int {pure unique}
 def func = import("std/func")
 def run = fn (): int -> (
     def a = func.seq(list(1, 2, 1, 3, 2, 4)).distinct().drop(1).take(2).toList()
-    def b = func.seq(0..<10).filter(fn (x: int): bool -> (x mod 2 == 0)).toSet()
+    def b = func.seq(0..<10).filter(fn (x: int): bool -> (x % 2 == 0)).toSet()
     def c = func.seq(1..20).dropWhile(fn (x: int): bool -> (x < 5)).takeWhile(fn (x: int): bool -> (x < 10)).count()
     a.size() + b.size() + c
 )
@@ -103,7 +103,7 @@ fn run () -> int {pure unique}
         (def $seqSet#6 (core-new set))
         (for-range $seqEl#7 ..< 0:int 10:int
           (block
-            (if (==:bool (mod:int var($seqEl#7) 2:int) 0:int) (jcall Set.add var($seqSet#6) (box var($seqEl#7))))))
+            (if (==:bool (%:int var($seqEl#7) 2:int) 0:int) (jcall Set.add var($seqSet#6) (box var($seqEl#7))))))
         var($seqSet#6)))
     (def c
       (block

@@ -3,7 +3,7 @@
 References: `BIP063-D1`–`BIP063-D6`, `JvmBytecodeEstimator`, `JvmInlinePlanner`, `InlinePass`.
 
 ```babble
-;; babble preamble
+# babble preamble
 def Pt = record (x: int, y: int, z: int) (
     def sum = fn (): int -> (this.x + this.y + this.z)
 )
@@ -34,7 +34,7 @@ def loopWins = fn (n: int): int -> (
     def p = stepB(n) + stepB(n + 1) + stepB(n + 2) + stepB(n + 3) + stepB(n + 4)
     var acc = p
     var i = 0
-    while i < 2 then (
+    while i < 2 do (
         acc = acc + stepA(i + n)
         i = i + 1
     )
@@ -80,7 +80,7 @@ fn loopWins (n:int) -> int {nothrow unique}
 ## Cold throw branch keeps error formatter out of line while hot path inlines
 
 ```babble
-;; skip interpreter-lean: unsupported: 'string'
+# skip interpreter-lean: unsupported: 'string'
 def errMsg = fn (c: int): string -> (
     def t = if c < 0 then ("neg") else ("bad")
     "e:" + t + ":" + string(c * 7 + 3)
@@ -90,7 +90,7 @@ def checkedWork = fn (x: int): int -> (
     inc(stepA(x))
 )
 assert(checkedWork(3) == 284)
-def caught = try (string(checkedWork(-2))) catch e then (string(e))
+def caught = try (string(checkedWork(-2))) catch e (string(e))
 assert(caught.contains("e:neg:-4"))
 ```
 
@@ -416,7 +416,7 @@ fn wasmInlines (n:int) -> int {nothrow unique}
 ## Enum constant initializers, match throw arms, and negated boolean const-fold
 
 ```babble
-;; skip interpreter-lean: unsupported: 'string'
+# skip interpreter-lean: unsupported: 'string'
 def Tag = enum of int (def A = inc(10); def B = inc(20))
 def et = fn (c: int): string -> ("b:" + string(c * 3 + 1))
 def nf = fn (v: int, s: bool): int -> (if not s then (v + 7) else (stepA(v)))
@@ -451,7 +451,7 @@ fn ct (x:int) -> int {pure unique}
 ## Escaping local record alias skips SROA discount above cliff
 
 ```babble
-def HoldPt = record (p: Pt) ()
+def HoldPt = record (p: Pt)
 def wrapPt = fn (p: Pt): HoldPt -> (HoldPt(p))
 def escAlias = fn (n: int): HoldPt -> (
     def s = stepB(n) + stepB(n + 1) + stepB(n + 2) + stepB(n + 3) + stepB(n + 4)
@@ -491,7 +491,7 @@ fn escAlias (n:int) -> obj {nothrow unique}
 ## Chained record methods and null/type guards scalarize completely
 
 ```babble
-;; skip interpreter-lean: unsupported: non-null assertion '!'
+# skip interpreter-lean: unsupported: non-null assertion '!'
 def P2 = record (x: int, y: int) (
     def sc = fn (k: int): P2 -> (P2(this.x * k, this.y * k))
     def sub = fn (o: P2): P2 -> (P2(this.x - o.x, this.y - o.y))
@@ -509,7 +509,7 @@ assert(chainSroa(P2(5, 8), P2(2, 3)) == 15)
 fn chainSroa (a:obj, b:obj) -> int {pure unique}
   (def pa (if (>:bool (get-field var(a).x) -9:int) (block (call-method var(a).sub var(b))) (block null)))
   (def dy (get-field (call-method (call-method (nonnull var(pa)).sc 3:int).sub var(b)).y))
-  (if (<>:bool var(pa) null) (block (+:int (get-field (narrow.nonnull var(pa)).x) var(dy))) (block 0:int))
+  (if (!=:bool var(pa) null) (block (+:int (get-field (narrow.nonnull var(pa)).x) var(dy))) (block 0:int))
 ```
 
 ```hir
@@ -522,7 +522,7 @@ fn chainSroa (a:obj, b:obj) -> int {pure unique}
         (def $this (nonnull var(pa)))
         (block (def $sr_$this_1 (*:int (get-field var($this).y) 3:int))))
       (-:int var($sr_$this_1) (get-field var(b).y))))
-  (if (<>:bool var(pa) null) (+:int (get-field (narrow.nonnull var(pa)).x) var(dy)) 0:int)
+  (if (!=:bool var(pa) null) (+:int (get-field (narrow.nonnull var(pa)).x) var(dy)) 0:int)
 ```
 
 ```hir
@@ -537,5 +537,5 @@ fn chainSroa (a:obj, b:obj) -> int {pure unique}
         (def $this (nonnull var(pa)))
         (def $sr_$this_1 (*:int (get-field var($this).y) 3:int)))
       (-:int var($sr_$this_1) (get-field var(b).y))))
-  (if (<>:bool var(pa) null) (+:int (get-field (narrow.nonnull var(pa)).x) var(dy)) 0:int)
+  (if (!=:bool var(pa) null) (+:int (get-field (narrow.nonnull var(pa)).x) var(dy)) 0:int)
 ```

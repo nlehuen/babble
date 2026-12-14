@@ -8,11 +8,11 @@ Each estimator runs thousands of iterations of `double` arithmetic in loops (`Hi
 - the estimate equals one exact `double`, so every mode (`interpret`, `-O0`, `-O1`, `-O2`, Wasm) must evaluate the same operations in the same order. Reassociating `double` additions or fusing a multiply-add changes the last digits.
 
 ```babble
-;; babble preamble
+# babble preamble
 def math = import("std/math")
 def Rng = import("std/sys").Lcg32
 
-;; Estimates the integral of f from n samples x = icdf(u), u uniform in [0, 1), of density pdf.
+# Estimates the integral of f from n samples x = icdf(u), u uniform in [0, 1), of density pdf.
 def integrate = fn (
     n: int,
     f: fn (double): double,
@@ -21,17 +21,17 @@ def integrate = fn (
 ): double -> (
     def rng = Rng(42)
     var sum = 0.0
-    for _ in 0..<n then (
+    for _ in 0..<n do (
         def x = icdf(rng.nextDouble())
         sum += f(x) / pdf(x)
     )
     sum / n
 )
 
-;; Four times the fraction of the points k in 0..<10000 for which inside(k) holds.
+# Four times the fraction of the points k in 0..<10000 for which inside(k) holds.
 def estimatePi = fn io (inside: fn io (int): bool): double -> (
     var count = 0
-    for k in 0..<10000 then (if inside(k) then (count += 1))
+    for k in 0..<10000 do (if inside(k) then (count += 1))
     4.0 * count / 10000
 )
 
@@ -124,7 +124,7 @@ The exact value is `4π / 3`. A uniform direction on the sphere has `z = cos θ 
 ```babble
 def rng = Rng(3)
 var sum = 0.0
-for _ in 0..<10000 then (
+for _ in 0..<10000 do (
     def z = 1.0 - 2.0 * rng.nextDouble()
     sum += z * z
 )
@@ -141,7 +141,7 @@ Adding `0.1` ten thousand times drifts from `1000`. Kahan's compensated sum reco
 var naive = 0.0
 var sum = 0.0
 var c = 0.0
-for _ in 0..<10000 then (
+for _ in 0..<10000 do (
     naive += 0.1
     def y = 0.1 - c
     def t = sum + y

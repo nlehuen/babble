@@ -3,16 +3,16 @@
 References: `BIP014-I4`, `BIP007-I2`, `ScalarReplacePass`, `FbipReusePass`.
 
 ```babble
-;; babble module=ext_rec.ba
-export def ExtVec = record (x: double, y: double) ()
-export def ExtHolder = record (items: mut list of int, count: int) ()
+# babble module=ext_rec.ba
+export def ExtVec = record (x: double, y: double)
+export def ExtHolder = record (items: mut list of int, count: int)
 ```
 
 ```babble
-;; babble preamble
-def Vec3 = record (x: double, y: double, z: double) ()
-def Pair = record (a: int, b: int) ()
-def Holder = record (items: mut list of int, count: int) ()
+# babble preamble
+def Vec3 = record (x: double, y: double, z: double)
+def Pair = record (a: int, b: int)
+def Holder = record (items: mut list of int, count: int)
 def mkVec = fn (x: double): Vec3 -> (
     if x < -999.0 then ( return Vec3(0.0, 0.0, 0.0) )
     Vec3(x, x + 1.0, 0.0)
@@ -30,7 +30,7 @@ interpreter-lean: unsupported: 'list'; unsupported: 'int'; virtual modules
 ## FBIP record reuse with two unique same-type params, non-unique reads/assigns, and plain class
 
 ```babble
-def Plain = class (def k: int) ()
+def Plain = class (def k: int)
 def merge = fn (a: mut unique Holder, b: mut unique Holder, v: Vec3): Holder -> (
     var c = a.count + b.count + int(v.x)
     c = c + 1
@@ -204,8 +204,8 @@ fn nonInitRef (h:obj) -> obj {volatile nothrow}
 ## FBIP record reuse classRef purity: impure block classRef bails out
 
 ```babble
-;; skip babblebabble: uses Java classes
-;; skip wasm, native: not portable: java.lang.StringBuilder
+# skip babblebabble: uses Java classes
+# skip wasm, native: not portable: java.lang.StringBuilder
 def log = java.lang.StringBuilder()
 def impureRef = fn io (h: mut unique Holder): Holder -> (
     ( log.append("H"); Holder )(h.items, h.count + 3)

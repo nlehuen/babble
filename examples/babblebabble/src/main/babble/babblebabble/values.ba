@@ -1,11 +1,11 @@
-;; Guest runtime value model, arena-backed mutable cells, flow control, and host interfaces
-;; for babblebabble (BIP035-I2/I3). Pure portable Babble (WASM_BARE-clean, zero java.* references).
+# Guest runtime value model, arena-backed mutable cells, flow control, and host interfaces
+# for babblebabble (BIP035-I2/I3). Pure portable Babble (WASM_BARE-clean, zero java.* references).
 
 def tok = import("token.ba")
 def ast = import("ast.ba")
 def diag = import("diagnostic.ba")
 
-;; --- Value kind tags ---
+# --- Value kind tags ---
 export def ValKind = enum (
     def VK_NULL
     def VK_BOOL
@@ -42,7 +42,7 @@ export def ValKind = enum (
     def VK_ADAPTED
 )
 
-;; --- Flow signal tags (zero-exception return/break/continue/tail-call) ---
+# --- Flow signal tags (zero-exception return/break/continue/tail-call) ---
 export def FlowSignal = enum (
     def NONE
     def RETURN
@@ -104,28 +104,28 @@ export def StringVal = record (v: string) implements Val (
     def kind = fn (): ValKind -> (ValKind.VK_STRING)
 )
 
-;; --- Environment handle interface (implemented by env.Env as deeply-immutable record(id)) ---
+# --- Environment handle interface (implemented by env.Env as deeply-immutable record(id)) ---
 
 export def EnvRef = interface (
     def envId: fn (): int
     def lookup: fn io (name: string): shared Val?
     def hasName: fn io (name: string): bool
     def getVal: fn io (name: string): shared Val
-    def setVal: fn io (name: string, v: shared Val): null
-    def defineVal: fn io (name: string, v: shared Val, isFinal: bool): null
+    def setVal: fn io (name: string, v: shared Val): void
+    def defineVal: fn io (name: string, v: shared Val, isFinal: bool): void
 )
 
-;; --- Output sink & module loader interfaces ---
+# --- Output sink & module loader interfaces ---
 
 export def OutputSink = interface (
-    def writeText: fn io shared (text: string): null
+    def writeText: fn shared io (text: string): void
 )
 
 def bufferHeap: mut map of (int, mut list of string) = map()
 var nextBufferId: int = 1
 
 export def BufferSink = record (id: int) implements OutputSink (
-    def writeText = fn io shared (text: string): null -> (
+    def writeText = fn shared io (text: string): void -> (
         if bufferHeap.containsKey(this.id) then (
             bufferHeap.get(this.id)!.add(text)
         )
@@ -135,20 +135,20 @@ export def BufferSink = record (id: int) implements OutputSink (
     def contents = fn io (): string -> (
         if not bufferHeap.containsKey(this.id) then (return "")
         var out = ""
-        for c in bufferHeap.get(this.id)! then (
+        for c in bufferHeap.get(this.id)! do (
             out = out + c
         )
         out
     )
 
-    def clear = fn io (): null -> (
+    def clear = fn io (): void -> (
         if bufferHeap.containsKey(this.id) then (
             bufferHeap.get(this.id)!.clear()
         )
         null
     )
 
-    def close = fn io (): null -> (
+    def close = fn io (): void -> (
         bufferHeap.remove(this.id)
         null
     )
@@ -164,22 +164,22 @@ export def newBufferSink = fn io (): BufferSink -> (
 export def LoadedModule = record (
     resolvedPath: string,
     source: string
-) ()
+)
 
 export def ModuleLoader = interface (
-    def loadSource: fn io shared (spec: string, fromPath: string?): LoadedModule?
+    def loadSource: fn shared io (spec: string, fromPath: string?): LoadedModule?
 )
 
 def mapLoaderHeap: mut map of (int, mut map of (string, string)) = map()
 var nextLoaderId: int = 1
 
 export def MapModuleLoader = record (id: int) implements ModuleLoader (
-    def put = fn io (path: string, source: string): null -> (
+    def put = fn io (path: string, source: string): void -> (
         mapLoaderHeap.get(this.id)!.put(path, source)
         null
     )
 
-    def loadSource = fn io shared (spec: string, fromPath: string?): LoadedModule? -> (
+    def loadSource = fn shared io (spec: string, fromPath: string?): LoadedModule? -> (
         def files = mapLoaderHeap.get(this.id)!
         def resolved = resolveRelative(spec, fromPath)
         if files.containsKey(resolved) then (
@@ -225,13 +225,13 @@ export def splitLiteral = fn (s: string, sep: string): list of string -> (
     def out = list of string ()
     if sep.isEmpty() then (
         var i = 0
-        while i < s.length() then (
+        while i < s.length() do (
             out.add(s.substring(i, i + 1))
             i += 1
         )
     ) else (
         var pos = 0
-        while true then (
+        while true do (
             def idx = s.indexOf(sep, pos)
             if idx < 0 then (
                 out.add(s.substring(pos))
@@ -248,7 +248,7 @@ export def normalizePath = fn (path: string): string -> (
     def parts = splitLiteral(path, "/")
     def stack = list of string ()
     var i = 0
-    while i < parts.size() then (
+    while i < parts.size() do (
         def p = parts.get(i)
         if p == "" or p == "." then (
             null
@@ -265,7 +265,7 @@ export def normalizePath = fn (path: string): string -> (
     )
     var out = ""
     var j = 0
-    while j < stack.size() then (
+    while j < stack.size() do (
         if j > 0 then (
             out = out + "/"
         )
@@ -275,7 +275,7 @@ export def normalizePath = fn (path: string): string -> (
     out
 )
 
-;; --- Guest Exception & Throw Carrier ---
+# --- Guest Exception & Throw Carrier ---
 
 export def ExceptionVal = class (
     def message: string,
@@ -295,7 +295,7 @@ export def GuestThrow = record (
     sourcePath: string?,
     code: string = "",
     frames: list of diag.BabbleFrame = list()
-) ()
+)
 
 export def runtimeError = fn (msg: string): shared Val -> (
     throw GuestThrow(ExceptionVal(msg, null, list()), null, null)
@@ -305,7 +305,7 @@ export def runtimeErrorAt = fn (msg: string, span: tok.Span?, path: string?): sh
     throw GuestThrow(ExceptionVal(msg, null, list()), span, path)
 )
 
-;; --- Call hook interface (implemented by eval.Evaluator) ---
+# --- Call hook interface (implemented by eval.Evaluator) ---
 
 export def CallHook = interface (
     def invoke: fn io (callee: shared Val, args: shared list of Val, names: list of string?): shared Val
@@ -317,10 +317,10 @@ export def CallHook = interface (
     def callLine: fn io (): int
 )
 
-;; --- Native / Sink / Module / Namespace / Type values ---
+# --- Native / Sink / Module / Namespace / Type values ---
 
 export def NativeFn = interface (
-    def call: fn io shared (args: shared list of Val, names: list of string?, hook: shared CallHook): shared Val
+    def call: fn shared io (args: shared list of Val, names: list of string?, hook: shared CallHook): shared Val
 )
 
 export def NativeVal = class (
@@ -395,7 +395,7 @@ export def TypeVal = class (
     def kind = fn (): ValKind -> (ValKind.VK_TYPE_VAL)
 )
 
-;; --- Function, BoundMethod, Overload values ---
+# --- Function, BoundMethod, Overload values ---
 
 export def FnVal = class (
     def name: string?,
@@ -432,7 +432,7 @@ export def AdaptedFnVal = class (
     def kind = fn (): ValKind -> (ValKind.VK_ADAPTED)
 )
 
-;; --- Class, Interface, Instance values (records GC'd directly, mutable classes use instHeap) ---
+# --- Class, Interface, Instance values (records GC'd directly, mutable classes use instHeap) ---
 
 export def FieldDecl = record (
     name: string,
@@ -441,12 +441,12 @@ export def FieldDecl = record (
     typeAnn: ast.TypeAst?,
     initExpr: ast.Expr?,
     fromHeader: bool
-) ()
+)
 
 export def InitDecl = record (
     isPrivate: bool,
     expr: ast.InitExpr
-) ()
+)
 
 def staticHeap: mut map of (int, mut map of (string, Val)) = map()
 var nextStaticId: int = 1
@@ -464,7 +464,7 @@ export def getStaticMap = fn io (staticId: int): mut shared map of (string, Val)
 
 def ifaceRegistry: mut map of (int, InterfaceVal) = map()
 
-export def registerInterface = fn io (iface: shared InterfaceVal): null -> (
+export def registerInterface = fn io (iface: shared InterfaceVal): void -> (
     ifaceRegistry.put(iface.id, iface)
     null
 )
@@ -490,7 +490,7 @@ export def InterfaceVal = class (
 
 def enumConstantsHeap: mut map of (int, list of Val) = map()
 
-export def registerEnumConstants = fn io (clsId: int, constants: shared list of Val): null -> (
+export def registerEnumConstants = fn io (clsId: int, constants: shared list of Val): void -> (
     enumConstantsHeap.put(clsId, constants)
     null
 )
@@ -533,7 +533,7 @@ def InstBox = class (
     def fieldSet: mut list of bool,
     var instEnv: EnvRef?,
     var initPos: int
-) ()
+)
 
 def instHeap: mut map of (int, mut InstBox) = map()
 var nextInstId: int = 1
@@ -554,7 +554,7 @@ export def newMutableInstance = fn io (cls: shared ClassVal, count: int): shared
     def fv = list of Val ()
     def fs = list of bool ()
     var i = 0
-    while i < count then (
+    while i < count do (
         fv.add(NULL_VAL)
         fs.add(false)
         i += 1
@@ -565,7 +565,7 @@ export def newMutableInstance = fn io (cls: shared ClassVal, count: int): shared
     InstanceVal(cls, id, list())
 )
 
-export def instSetEnv = fn io (inst: InstanceVal, env: shared EnvRef): null -> (
+export def instSetEnv = fn io (inst: InstanceVal, env: shared EnvRef): void -> (
     if inst.mutId >= 0 then (
         instHeap.get(inst.mutId)!.instEnv = env
     )
@@ -587,16 +587,16 @@ export def instGetField = fn io (inst: InstanceVal, idx: int): shared Val -> (
     instHeap.get(inst.mutId)!.fieldValues.get(idx)
 )
 
-export def instSetField = fn io (inst: InstanceVal, idx: int, v: shared Val): null -> (
+export def instSetField = fn io (inst: InstanceVal, idx: int, v: shared Val): void -> (
     def box = instHeap.get(inst.mutId)!
     box.fieldValues.set(idx, v)
     box.fieldSet.set(idx, true)
     null
 )
 
-;; How many fields, in body order, the constructor has reached: the body's methods declared
-;; before field `initPos` are defined, the others are not yet (`Member used before definition`).
-export def instSetInitPos = fn io (inst: InstanceVal, pos: int): null -> (
+# How many fields, in body order, the constructor has reached: the body's methods declared
+# before field `initPos` are defined, the others are not yet (`Member used before definition`).
+export def instSetInitPos = fn io (inst: InstanceVal, pos: int): void -> (
     if inst.mutId >= 0 then (
         instHeap.get(inst.mutId)!.initPos = pos
     )
@@ -612,7 +612,7 @@ export def instFieldCount = fn io (inst: InstanceVal): int -> (
     if inst.mutId < 0 then (inst.immValues.size()) else (instHeap.get(inst.mutId)!.fieldValues.size())
 )
 
-;; --- Arena-backed Mutable Collection Values (zero mut-param cascading) ---
+# --- Arena-backed Mutable Collection Values (zero mut-param cascading) ---
 
 def valListHeap: mut map of (int, mut list of Val) = map()
 var nextValListId: int = 1
@@ -678,7 +678,7 @@ export def SetVal = class (
     def heapId: int,
     def isSorted: bool,
     def comparator: Val?,
-    ;; The map a keySet() view removes through, as Java's key-set views do
+    # The map a keySet() view removes through, as Java's key-set views do
     def parentMap: MapVal? = null
 ) implements Val (
     def kind = fn (): ValKind -> (ValKind.VK_SET)
@@ -695,10 +695,10 @@ export def setItems = fn io (s: SetVal): mut shared list of Val -> (
 export def MapEntryPair = class (
     def key: Val,
     var value: Val,
-    ;; The key's hash when an insertion-ordered map stored it, as java.util.HashMap keeps it: a
-    ;; key changed afterwards is no longer found (null: not stored, compare keys only)
+    # The key's hash when an insertion-ordered map stored it, as java.util.HashMap keeps it: a
+    # key changed afterwards is no longer found (null: not stored, compare keys only)
     def hash: int? = null
-) ()
+)
 
 def mapHeap: mut map of (int, mut list of mut MapEntryPair) = map()
 var nextMapId: int = 1
@@ -763,8 +763,8 @@ export def RangeVal = class (
 )
 
 export def GuestIterator = interface (
-    def hasNext: fn io shared (): bool
-    def next: fn io shared (): shared Val
+    def hasNext: fn shared io (): bool
+    def next: fn shared io (): shared Val
 )
 
 export def IteratorVal = class (
@@ -781,7 +781,7 @@ export def EvalState = class () (
     var nextTypeId: int = 1
     var steps: long = 0L
 
-    def resetSignal = fn mut (): null -> (
+    def resetSignal = fn mut (): void -> (
         this.sig = FlowSignal.NONE
         this.sigVal = NULL_VAL
         null

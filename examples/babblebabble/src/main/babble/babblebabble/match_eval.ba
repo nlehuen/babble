@@ -1,5 +1,5 @@
-;; BIP038 pattern matching and destructuring engine for babblebabble (BIP035-I2/I3).
-;; Pure portable Babble (WASM_BARE-clean).
+# BIP038 pattern matching and destructuring engine for babblebabble (BIP035-I2/I3).
+# Pure portable Babble (WASM_BARE-clean).
 
 def ast = import("ast.ba")
 def vals = import("values.ba")
@@ -16,8 +16,8 @@ def CallHook = vals.CallHook
 
 def mergeMaps = fn (a: map of (string, shared Val), b: map of (string, shared Val)): mut unique map of (string, Val) -> (
     def out = map of (string, Val) ()
-    for e in a.entrySet() then (out.put(e.getKey(), e.getValue()))
-    for e in b.entrySet() then (out.put(e.getKey(), e.getValue()))
+    for e in a.entrySet() do (out.put(e.getKey(), e.getValue()))
+    for e in b.entrySet() do (out.put(e.getKey(), e.getValue()))
     out
 )
 
@@ -26,12 +26,12 @@ def matchDestructure = fn io (
     pargs: shared ast.PatternArgsAst,
     env: Env,
     hook: shared CallHook
-): shared (map of (string, Val))? -> (
+): shared map? of (string, Val) -> (
     def argPats = pargs.args
     def restPat = pargs.rest
     var acc: shared map of (string, Val) = map()
 
-    ;; 1. List destructuring: is list (a, b, ...rest)
+    # 1. List destructuring: is list (a, b, ...rest)
     if target is vals.ListVal then (
         def n = vals.listItems(target).size()
         def k = argPats.size()
@@ -41,7 +41,7 @@ def matchDestructure = fn io (
             if n < k then (return null)
         )
         var i = 0
-        while i < k then (
+        while i < k do (
             def pa = argPats.get(i)
             if pa.label != null then (return null)
             def sub = matchPattern(pa.pattern, vals.listItems(target).get(i), env, hook)
@@ -58,7 +58,7 @@ def matchDestructure = fn io (
         return acc
     )
 
-    ;; 1b. Tuple destructuring: is tuple (a, b, ...rest)
+    # 1b. Tuple destructuring: is tuple (a, b, ...rest)
     if target is vals.TupleVal then (
         def n = vals.tupleItems(target).size()
         def k = argPats.size()
@@ -68,7 +68,7 @@ def matchDestructure = fn io (
             if n < k then (return null)
         )
         var i = 0
-        while i < k then (
+        while i < k do (
             def pa = argPats.get(i)
             if pa.label != null then (return null)
             def sub = matchPattern(pa.pattern, vals.tupleItems(target).get(i), env, hook)
@@ -85,7 +85,7 @@ def matchDestructure = fn io (
         return acc
     )
 
-    ;; 2. Array destructuring: is array (a, b, ...rest)
+    # 2. Array destructuring: is array (a, b, ...rest)
     if target is vals.ArrayVal then (
         def n = vals.arrayItems(target).size()
         def k = argPats.size()
@@ -95,7 +95,7 @@ def matchDestructure = fn io (
             if n < k then (return null)
         )
         var i = 0
-        while i < k then (
+        while i < k do (
             def pa = argPats.get(i)
             if pa.label != null then (return null)
             def sub = matchPattern(pa.pattern, vals.arrayItems(target).get(i), env, hook)
@@ -112,7 +112,7 @@ def matchDestructure = fn io (
         return acc
     )
 
-    ;; 3. Record / class instance destructuring (positional + named fields)
+    # 3. Record / class instance destructuring (positional + named fields)
     if target is vals.InstanceVal then (
         if restPat != null and restPat.bindingName != null then (
             vals.runtimeError("Rest binding (...name) is only supported on list and array")
@@ -120,7 +120,7 @@ def matchDestructure = fn io (
         def cls = target.cls
         var posIdx = 0
         var i = 0
-        while i < argPats.size() then (
+        while i < argPats.size() do (
             def pa = argPats.get(i)
             def fieldVal: shared Val = if pa.label != null then (
                 def fname = pa.label!
@@ -151,9 +151,9 @@ export def matchPattern = fn io (
     scrutinee: shared Val,
     env: Env,
     hook: shared CallHook
-): shared (map of (string, Val))? -> (
+): shared map? of (string, Val) -> (
     if pat is ast.OrPattern then (
-        for alt in pat.alternatives then (
+        for alt in pat.alternatives do (
             def sub = matchPattern(alt, scrutinee, env, hook)
             if sub != null then (
                 return map()
@@ -175,16 +175,16 @@ export def matchPattern = fn io (
     if pat is ast.RelationalPattern then (
         def rhs = hook.evalExprIn(pat.rhs, env)
         if scrutinee is vals.NullVal or rhs is vals.NullVal then (
-            ;; Like the reference interpreter, `== x` and `!= x` compare null by equality.
+            # Like the reference interpreter, `== x` and `!= x` compare null by equality.
             def bothNull = scrutinee is vals.NullVal and rhs is vals.NullVal
             if pat.op == "==" then (return if bothNull then (map()) else (null))
-            if pat.op == "!=" or pat.op == "<>" then (return if bothNull then (null) else (map()))
+            if pat.op == "!=" then (return if bothNull then (null) else (map()))
             return null
         )
         try (
             def res = ops.evalBinary(pat.op, scrutinee, rhs, hook)
             return if ops.isTruthy(res) then (map()) else (null)
-        ) catch _: vals.GuestThrow then (
+        ) catch _: vals.GuestThrow (
             return null
         )
     )
@@ -231,7 +231,7 @@ export def evalMatchExpr = fn io (
 ): shared Val -> (
     scopes.validateMatchCases(m, sourcePath)
     def scrutinee = hook.evalExprIn(m.scrutinee, env)
-    for c in m.cases then (
+    for c in m.cases do (
         def matched = matchPattern(c.pattern, scrutinee, env, hook)
         if matched != null then (
             def caseEnv = envMod.childWithBindings(env, matched)

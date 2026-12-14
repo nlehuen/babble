@@ -5,7 +5,7 @@ References: `BIP040-D10` (unified HIR, direct JVM `<init>` with `ACC_FINAL` body
 ## Parameterless init initializes final body def field and enables dead read elimination
 
 ```babble
-;; skip babblebabble: expects front-end warnings
+# skip babblebabble: expects front-end warnings
 def Sphere = class (def r: double) (
     def rSq: double
     init (
@@ -52,7 +52,7 @@ fn run () -> double {nothrow unique}
 ## Overloaded and delegating init constructors lower to distinct typed constructor slots
 
 ```babble
-;; skip interpreter-lean: unsupported: explicit init constructors
+# skip interpreter-lean: unsupported: explicit init constructors
 def Point = class () (
     def x: int
     def y: int
@@ -102,7 +102,7 @@ fn run (a:int) -> int {nothrow unique}
 ## DirectNew plain class with defaults, post-delegation body, and identity preservation
 
 ```babble
-;; skip interpreter-lean: unsupported: explicit init constructors
+# skip interpreter-lean: unsupported: explicit init constructors
 def Counter = class () (
     var v: int
     init (start: int = 10, step: int = 1) -> (this.v = start + step)
@@ -112,7 +112,7 @@ def run = fn (): bool -> (
     def a = Counter()
     def b = Counter(5)
     def c = Counter("abcd")
-    a.v == 11 and b.v == 6 and c.v == 105 and Counter(1, 2) <> Counter(1, 2)
+    a.v == 11 and b.v == 6 and c.v == 105 and Counter(1, 2) != Counter(1, 2)
 )
 assert(run())
 ```
@@ -123,5 +123,5 @@ fn run () -> bool {nothrow unique}
   (def a (direct-new Counter))
   (def b (direct-new Counter 5:int))
   (def c (direct-new Counter#1 "abcd"))
-  (and (and (and (==:bool (get-field var(a).v) 11:int) (==:bool (get-field var(b).v) 6:int)) (==:bool (get-field var(c).v) 105:int)) (<>:bool (direct-new Counter 1:int 2:int) (direct-new Counter 1:int 2:int)))
+  (and (and (and (==:bool (get-field var(a).v) 11:int) (==:bool (get-field var(b).v) 6:int)) (==:bool (get-field var(c).v) 105:int)) (!=:bool (direct-new Counter 1:int 2:int) (direct-new Counter 1:int 2:int)))
 ```

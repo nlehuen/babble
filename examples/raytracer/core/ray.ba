@@ -1,4 +1,4 @@
-;; 3D ray with origin, direction, and precomputed reciprocal direction for branchless AABB slabs.
+# 3D ray with origin, direction, and precomputed reciprocal direction for branchless AABB slabs.
 
 def Vec3 = import("vec3.ba").Vec3
 

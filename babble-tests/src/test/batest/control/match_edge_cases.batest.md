@@ -3,10 +3,10 @@
 References: `BIP038` §4.1–§4.4, §7.3–§7.5 (membership and slicing across all primitive array types, typed/stepped/float/string ranges, relational ordering, `-O1` constant-scrutinee folding, multi-site inlining, and `ScalarReplacePass` SROA on `match RecordNew`).
 
 ```babble
-;; babble preamble
-def Circle = record (r: int) ()
-def Rect = record (w: int, h: int) ()
-def Pair = record (a: int, b: int) ()
+# babble preamble
+def Circle = record (r: int)
+def Rect = record (w: int, h: int)
+def Pair = record (a: int, b: int)
 ```
 
 ```skip
@@ -118,7 +118,7 @@ assert(inAny(7, array of int.of(7, 8)) and not inAny(9, array of int.of(7, 8)))
 `case 2..5` compares a `long` scrutinee numerically, but `in r` uses `range.contains`, whose Java equality never finds a `long` in a `range of int` (`ranges.batest.md`), so the type checker rejects the arm instead of letting it silently never match.
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def r = 2..5
 def f = fn volatile (v: long): int -> (match v case in r then (1) else (0))
 ```
@@ -131,7 +131,7 @@ def f = fn volatile (v: long): int -> (match v case in r then (1) else (0))
 ## Membership in a list of another numeric type is an impossible pattern
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def l = list of int(3)
 def f = fn volatile (v: long): int -> (match v case in l then (1) else (0))
 ```
@@ -194,7 +194,7 @@ assert(fold1() == 60)
 def fold2 = fn (): int -> (
     def d = match 'e' case ('a'..'g').step(2) then (40) else (0)
     def e = match "cat" case "a"..<"m" then (50) else (0)
-    def f = match 9 case 1 | 2 then (1) else def r then (r + 1)
+    def f = match 9 case 1 or 2 then (1) else def r (r + 1)
     def g = match (null as int?) case null then (1) else (0)
     d + e + f + g
 )
@@ -253,7 +253,7 @@ def tag = fn (v: int | string): int -> (
     match v
     case def n: int if n > 0 then (n * 2)
     case is int then (0)
-    else def s then (s.length())
+    else def s (s.length())
 )
 def tl = fn (xs: list of int): int -> (match xs case is list(_, ...def t) then (t.size()) else (0))
 assert(tag(5) + tag("hello") + tag(-3) + tl(list(1, 2, 3)) + tl(list(9)) == 17)
@@ -262,7 +262,7 @@ assert(tag(5) + tag("hello") + tag(-3) + tl(list(1, 2, 3)) + tl(list(9)) == 17)
 ## Non-switch OR patterns, nullable string switch, and byte switch
 
 ```babble
-def orP = fn (x: int): int -> (match x case < 0 | > 10 then (1) else (0))
+def orP = fn (x: int): int -> (match x case < 0 or > 10 then (1) else (0))
 def sN = fn (s: string?): int -> (match s case null then (-1) case "a" then (1) case "b" then (2) case "c" then (3) else (0))
 def bS = fn (b: byte): int -> (match b case 0 then (10) case 1 then (20) case 2 then (30) else (0))
 assert(orP(-1) == 1 and orP(5) == 0 and sN(null) == -1 and sN("b") == 2 and bS(2) == 30)
@@ -303,7 +303,7 @@ assert(f(list(1, 2, 3)) == 5 and f(array of int.of(4, 5)) == 5 and f(Circle(6)) 
 def dynStep = fn (x: int, k: int): bool -> (match x case (0..10).step(k) then (true) else (false))
 def orType = fn (v: Circle | Rect | int): int -> (
     match v
-    case is Circle | is Rect then (1)
+    case is Circle or is Rect then (1)
     case is int then (2)
 )
 assert(dynStep(6, 3) and not dynStep(5, 3))
@@ -332,7 +332,7 @@ assert(sA("a") == 1 and sA("b") == 2 and sA("c") == 3 and sA(9) == 0)
 def m = fn (x: int | double): int -> (match x case 1 then (1) case 2 then (2) case 3.5 then (3) else (0))
 def g = fn (x: int): int -> (match x case 1 then (1) case 2 then (2) case 3 if x > 0 then (3) else (0))
 def d = fn (x: int): int -> (match x case 0 then (throw Circle(7)) else (throw Circle(9)))
-assert(m(3.5) == 3 and g(3) == 3 and (try (d(0)) catch e: Circle then (e.r)) == 7)
+assert(m(3.5) == 3 and g(3) == 3 and (try (d(0)) catch e: Circle (e.r)) == 7)
 ```
 
 ## Type patterns of several kinds

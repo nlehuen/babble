@@ -12,7 +12,7 @@ import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
 /**
- * Parsing and checking of {@code ;; babble equivalent} blocks ({@code BIP029-D12}): the passing
+ * Parsing and checking of {@code # babble equivalent} blocks ({@code BIP029-D12}): the passing
  * specs live in {@code babble-tests/src/test/batest/compiler/babble_equivalent_blocks.batest.md};
  * this class covers what a passing spec cannot show, the rejected blocks and the detected
  * mismatches.
@@ -22,7 +22,7 @@ public class BatestEquivalenceTestCase {
     private static String spec(String code, String equivalent, String directive) {
         return "## Case\n\n```babble\n"
                 + code
-                + "\n```\n\n```babble\n;; babble "
+                + "\n```\n\n```babble\n# babble "
                 + directive
                 + "\n"
                 + equivalent
@@ -104,8 +104,8 @@ public class BatestEquivalenceTestCase {
                         .getMessage()
                         .contains("'babble equivalent' block exceeds 400 code characters"));
         String session =
-                "## Case\n\n```babble\n;; babble session\ndef x = 1\n```\n\n"
-                        + "```babble\n;; babble equivalent\ndef x = 1\n```\n";
+                "## Case\n\n```babble\n# babble session\ndef x = 1\n```\n\n"
+                        + "```babble\n# babble equivalent\ndef x = 1\n```\n";
         Assertions.assertTrue(
                 parseError(session, "eq.batest.md")
                         .getMessage()

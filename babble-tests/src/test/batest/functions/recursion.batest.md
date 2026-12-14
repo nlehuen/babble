@@ -3,17 +3,17 @@
 References: BIP001 (functions), BIP008 (return-type inference)
 
 ```babble
-;; babble preamble
-def Node of T = class (def v: T, def next: (Node of T)?) ()
+# babble preamble
+def Node of T = class (def v: T, def next: Node? of T)
 def Stack of T = class () (
-    var size = 0; var head: (Node of T)? = null
+    var size = 0; var head: Node? of T = null
     def push = fn mut (a: shared T) -> ( this.size += 1; this.head = Node(a, this.head) )
     def first = fn (): T? -> ( def h = this.head; if h == null then ( null ) else ( h.v ) )
     def pop = fn mut (): T? -> ( def h = this.head; if h == null then ( null ) else ( this.head = h.next; this.size -= 1; h.v ) )
     def clear = fn mut () -> ( if this.head == null then ( this.size ) else ( this.pop(); recurse() ) )
     def join = fn (sep = " ") -> (
         var c = this.head; var s = ""; var f = true
-        while c then ( if f then ( f = false ) else ( s = s + sep ); s = s + c.v; c = c.next )
+        while c do ( if f then ( f = false ) else ( s = s + sep ); s = s + c.v; c = c.next )
         s
     )
 )
@@ -66,7 +66,7 @@ assert(countDown(3) == 3)
 ## Self-recursive function with no non-recursive branch cannot infer return type
 
 ```babble
-;; skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble, interpreter-lean: expects a front-end error
 def spin = fn (n: int) -> ( spin(n - 1) )
 print(spin(1))
 ```
@@ -78,7 +78,7 @@ Missing type: spin (recursive)
 ## Error: recurse outside of a function
 
 ```babble
-;; skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble, interpreter-lean: expects a front-end error
 print(recurse)
 ```
 
@@ -101,7 +101,7 @@ assert(fib(0) == 1 and fib(1) == 1 and fib(5) == 8 and fib(8) == 34)
 ## Generic mutable Stack push, pop, and join with truthiness while loop
 
 ```babble
-;; skip verifier-lean: outside the fragment: default arguments
+# skip verifier-lean: outside the fragment: default arguments
 def create of T = fn (): mut unique Stack of T -> ( Stack() )
 def l: mut Stack of string = create()
 assert(l.size == 0)
@@ -113,7 +113,7 @@ assert(l.pop() == "hello" and l.size == 1 and l.pop() == "world" and l.size == 0
 ## Generic mutable Stack recursive clear method using recurse()
 
 ```babble
-;; skip verifier-lean: outside the fragment: comparison with null
+# skip verifier-lean: outside the fragment: comparison with null
 def l: mut Stack of string = Stack()
 l.push("c"); l.push("b"); l.push("a")
 assert(l.size == 3)

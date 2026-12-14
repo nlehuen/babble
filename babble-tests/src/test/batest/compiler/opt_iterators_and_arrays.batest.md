@@ -12,10 +12,10 @@ interpreter-lean: unsupported: float literal; unsupported: char literal; unsuppo
 ```babble
 def sumNum = fn (bs: array of byte, ss: array of short, ls: array of long, fs: array of float): double -> (
     var r = 0.0
-    for b in bs then (r += b)
-    for s in ss then (r += s)
-    for l in ls then (r += l)
-    for f in fs then (r += f)
+    for b in bs do (r += b)
+    for s in ss do (r += s)
+    for l in ls do (r += l)
+    for f in fs do (r += f)
     r
 )
 assert(sumNum((array of byte).of(byte(1)), (array of short).of(short(2)), (array of long).of(3L), (array of float).of(1.5f)) == 7.5)
@@ -83,9 +83,9 @@ fn sumNum (bs:obj, ss:obj, ls:obj, fs:obj) -> double {nothrow unique}
 ```babble
 def sumRef = fn (cs: array of char, ps: array of bool, ts: array of string): int -> (
     var r = 0
-    for c in cs then (if c == 'a' then (r += 1))
-    for p in ps then (if p then (r += 2))
-    for t in ts then (r += t.length())
+    for c in cs do (if c == 'a' then (r += 1))
+    for p in ps do (if p then (r += 2))
+    for t in ts do (r += t.length())
     r
 )
 assert(sumRef((array of char).of('a'), (array of bool).of(true), (array of string).of("hi")) == 5)
@@ -150,8 +150,8 @@ def Cnt = class (k: int) (
 def Rng = class (k: int) (def n = k; def iterator = fn (): Cnt -> (Cnt(this.n)))
 def sumCustom = fn (): int -> (
   var s = 0
-  for x in Rng(3) then (s += x)
-  for y in Cnt(3) then (s += y)
+  for x in Rng(3) do (s += x)
+  for y in Cnt(3) do (s += y)
   s
 )
 assert(sumCustom() == 6)
@@ -206,7 +206,7 @@ def initAndSwap = fn (flag: bool): int -> (
     var a = u
     var b = t.length()
     var k = 0
-    while k < 3 then (def tmp = a; a = b; b = tmp; k += 1)
+    while k < 3 do (def tmp = a; a = b; b = tmp; k += 1)
     a * 10 + b + r
 )
 assert(initAndSwap(true) == 32)

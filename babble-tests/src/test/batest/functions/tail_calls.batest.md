@@ -7,14 +7,14 @@ analysis.TailCalls, Function.invoke (interpreter), HirEmitter.emitSelfTailCall.
 Deep enough to overflow the stack in every mode without the optimization.
 
 ```babble
-;; babble preamble
+# babble preamble
 def deep = 1000000
 ```
 
 ## The default value is evaluated again for each activation: the last one has n == 0.
 
 ```babble
-;; skip verifier-lean: outside the fragment: default arguments
+# skip verifier-lean: outside the fragment: default arguments
 def f = fn (n: int, seen: int = n * 10): int -> (if n == 0 then (seen) else (recurse(n - 1)))
 assert(f(deep) == 0)
 assert(f(0, 7) == 7)
@@ -23,7 +23,7 @@ assert(f(0, 7) == 7)
 ## Case 2
 
 ```babble
-;; skip verifier-lean: outside the fragment: named arguments
+# skip verifier-lean: outside the fragment: named arguments
 def sum = fn (n: int, acc: int): int -> (if n == 0 then (acc) else (sum(acc: acc + 1, n: n - 1)))
 assert(sum(deep, 0) == deep)
 ```
@@ -50,7 +50,7 @@ assert(o.down(deep) == 42)
 ## An error in an optimized loop reports the activation that failed.
 
 ```babble
-;; skip verifier-lean: outside the fragment: assert with a computed message
+# skip verifier-lean: outside the fragment: assert with a computed message
 def f = fn (n: int): int -> (
     assert(n > 0, "reached " + n)
     recurse(n - 1)
@@ -65,8 +65,8 @@ reached 0
 ## Mutual recursion is not optimized (D1).
 
 ```babble
-;; skip babblebabble: expects a front-end error
-;; skip verifier-lean: Babble Core overflows its stack
+# skip babblebabble: expects a front-end error
+# skip verifier-lean: Babble Core overflows its stack
 def isEven = fn (n: int): bool -> (if n == 0 then (true) else (isOdd(n - 1)))
 def isOdd = fn (n: int): bool -> (if n == 0 then (false) else (isEven(n - 1)))
 isEven(deep)
@@ -79,7 +79,7 @@ Stack overflow
 ## Error: Recursion without a base case: f. If this is intended, wrap the expr...
 
 ```babble
-;; skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble, interpreter-lean: expects a front-end error
 def f = fn (n: int): int -> (if n > 0 then (recurse(n + 1)) else (f(1)))
 ```
 
@@ -97,11 +97,11 @@ def g = fn (n: int): int -> (forever (recurse(n + 1)))
 ## continue does not leave the loop, and break only leaves the inner one.
 
 ```babble
-;; skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble, interpreter-lean: expects a front-end error
 var x = 0
-while true then (
+while true do (
     x += 1
-    while true then (break)
+    while true do (break)
     continue
 )
 ```
@@ -127,7 +127,7 @@ assert(v == 6)
 ## forever requires a parenthesized block (BIP048-D10).
 
 ```babble
-;; skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble, interpreter-lean: expects a front-end error
 def g = fn (n: int): int -> (forever recurse(n + 1))
 ```
 
@@ -138,7 +138,7 @@ Syntax error: unexpected 'recurse'
 ## More than 8 parameters, reordered by name: the arguments go through an array.
 
 ```babble
-;; skip verifier-lean: outside the fragment: named arguments
+# skip verifier-lean: outside the fragment: named arguments
 def many = fn (n: int, a: int, b: int, c: int, d: int, e: int, f: int, g: int, h: int): int -> (
     if n == 0 then (a + h) else (recurse(h: h, g: g, f: f, e: e, d: d, c: c, b: b, a: a, n: n - 1))
 )
@@ -148,8 +148,8 @@ assert(many(deep, 1, 2, 3, 4, 5, 6, 7, 8) == 9)
 ## An omitted optional parameter of an unboxed signature: its mask is passed again, so the
 
 ```babble
-;; skip verifier-lean: outside the fragment: default arguments
-;; tail call takes the default step of 1 even after a first call with 3.
+# skip verifier-lean: outside the fragment: default arguments
+# tail call takes the default step of 1 even after a first call with 3.
 def f = fn (n: int, step: int = 1): int -> (if n <= 0 then (n) else (recurse(n - step)))
 assert(f(deep) == 0)
 assert(f(deep, 3) == 0)
@@ -163,7 +163,7 @@ def a = fn (n: int): int -> (if n > 0 then (return forever (recurse(n - 1))) els
 def b = fn (n: int): int -> (if n > 0 then (b(n)) else if n < 0 then (forever (b(n))) else (b(1)))
 def c = fn (): int -> (
     var i = 0
-    forever (while (true) then (i += 1))
+    forever (while (true) do (i += 1))
     i
 )
 ```
@@ -213,7 +213,7 @@ assert(f(deep) == 7)
 ## Early return that also self-recurses still lacks a base case
 
 ```babble
-;; skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble, interpreter-lean: expects a front-end error
 def f = fn (n: int): int -> (
     if n == 0 then ( return recurse(1) )
     recurse(n + 1)
@@ -227,7 +227,7 @@ Recursion without a base case: f. If this is intended, wrap the expression with 
 ## Early return wrapped in forever acknowledges endless recursion
 
 ```babble
-;; skip interpreter-lean: stuck: No such name: same
+# skip interpreter-lean: stuck: No such name: same
 def f = fn (n: int): int -> (
     if n == 0 then ( return forever (recurse(1)) )
     recurse(n + 1)
@@ -238,7 +238,7 @@ assert(not same(f, null))
 ## forever inside a parenthesized block and in the then branch acknowledges recursion
 
 ```babble
-;; skip interpreter-lean: stuck: No such name: same
+# skip interpreter-lean: stuck: No such name: same
 def a = fn (n: int): int -> ( ( forever (recurse(n + 1)) ) )
 def b = fn (n: int): int -> ( if n > 0 then ( forever (recurse(n + 1)) ) else ( recurse(n - 1) ) )
 assert(not same(a, null) and not same(b, null))
@@ -247,7 +247,7 @@ assert(not same(a, null) and not same(b, null))
 ## Nested function, class, object, and interface returns do not count as base cases
 
 ```babble
-;; skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble, interpreter-lean: expects a front-end error
 def f = fn (n: int): int -> (
     def h = fn (): int -> ( return 1 )
     def C = class () ( def m = fn (): int -> ( return 1 ) )
@@ -264,7 +264,7 @@ Recursion without a base case: f. If this is intended, wrap the expression with 
 ## Empty block or if without else does not trigger endless recursion error
 
 ```babble
-;; skip verifier-lean: outside the fragment: comparison with null
+# skip verifier-lean: outside the fragment: comparison with null
 def f = fn (n: int): any? -> ( if n > 0 then ( recurse(n - 1) ) )
 def g = fn (n: int): any? -> ( if n > 0 then ( () ) else ( recurse(n - 1) ) )
 assert(f(3) == null and g(1) == null)
@@ -274,7 +274,7 @@ assert(f(3) == null and g(1) == null)
 
 ```babble
 def f = fn (): int -> (
-    while true then ( return 9 )
+    while true do ( return 9 )
     0
 )
 assert(f() == 9)
@@ -283,11 +283,11 @@ assert(f() == 9)
 ## while true with break only inside an inner for loop or return inside nested fn has no exit
 
 ```babble
-;; skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble, interpreter-lean: expects a front-end error
 def f = fn () -> (
-    while true then (
+    while true do (
         def h = fn (): int -> ( return 1 )
-        for x in array.of(1, 2) then ( break )
+        for x in array.of(1, 2) do ( break )
     )
 )
 ```
@@ -299,9 +299,9 @@ Loop without an exit: while true. If this is intended, wrap the expression with 
 ## forever around multi-expression block does not acknowledge inner while true
 
 ```babble
-;; skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble, interpreter-lean: expects a front-end error
 var i = 0
-forever ( i += 1; while true then ( i += 1 ) )
+forever ( i += 1; while true do ( i += 1 ) )
 ```
 
 ```error
@@ -315,7 +315,7 @@ def f = fn (n: int): int -> (
     if n == 0 then ( 0 )
     else (
         try ( throw exception("next") )
-        catch _ then ( recurse(n - 1) )
+        catch _ ( recurse(n - 1) )
     )
 )
 assert(f(20000) == 0)
@@ -329,7 +329,7 @@ def f = fn io (n: int): int -> (
     if n == 0 then ( 0 )
     else (
         try ( throw exception("next") )
-        catch _ then ( recurse(n - 1) )
+        catch _ ( recurse(n - 1) )
         finally ( ticks += 1 )
     )
 )
@@ -339,8 +339,8 @@ assert(f(5) == 0 and ticks == 5)
 ## Variadic and spread self-calls bypass static tail-call binding
 
 ```babble
-;; skip interpreter-lean: unsupported: variadic parameters
-def vr = fn (n: int, xs: int...): int -> ( if n == 0 then ( var c = 0; for _ in xs then ( c += 1 ); c ) else ( recurse(n - 1, 1) ) )
+# skip interpreter-lean: unsupported: variadic parameters
+def vr = fn (n: int, xs: int...): int -> ( if n == 0 then ( var c = 0; for _ in xs do ( c += 1 ); c ) else ( recurse(n - 1, 1) ) )
 def sp = fn (n: int, xs: list of int): int -> ( if n == 0 then ( xs.size() ) else ( sp(n - 1, ...list(1, 2, 3)) ) )
 assert(vr(3, 1) == 1 and sp(3, list(1)) == 3)
 ```
@@ -348,9 +348,9 @@ assert(vr(3, 1) == 1 and sp(3, list(1)) == 3)
 ## Return self tail call inside while true loop
 
 ```babble
-;; skip verifier-lean: Featherweight out of fuel
+# skip verifier-lean: Featherweight out of fuel
 def firstOver = fn (n: int, limit: int): int -> (
-    while true then (
+    while true do (
         if n > limit then ( return n )
         return recurse(n + 1, limit)
     )
@@ -362,9 +362,9 @@ assert(firstOver(0, deep) == deep + 1)
 ## Return self tail call inside for loop
 
 ```babble
-;; skip interpreter-lean: unsupported: 'list'
+# skip interpreter-lean: unsupported: 'list'
 def skipAll = fn (n: int, xs: list of int): int -> (
-    for _ in xs then (
+    for _ in xs do (
         if n > 0 then ( return recurse(n - 1, xs) )
     )
     n
@@ -375,7 +375,7 @@ assert(skipAll(deep, list.of(1, 2)) == 0)
 ## Self tail call by function name with boxed nullable parameter
 
 ```babble
-;; skip verifier-lean: outside the fragment: comparison with null
+# skip verifier-lean: outside the fragment: comparison with null
 def countDown = fn (n: int?, seen: string): string -> (
     if n == null or n == 0 then ( seen ) else ( countDown(n - 1, "x") )
 )
@@ -397,7 +397,7 @@ assert(halve(3.0, deep, false) == 0)
 ## Fresh activation closures collected into a mutable list
 
 ```babble
-;; skip interpreter-lean: unsupported: 'list'
+# skip interpreter-lean: unsupported: 'list'
 def collect = fn (n: int, out: mut shared list of fn (): int): mut shared list of fn (): int -> (
     if n == 0 then ( out ) else (
         out.add(fn (): int -> ( n ))

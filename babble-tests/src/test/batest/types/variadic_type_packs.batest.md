@@ -3,11 +3,11 @@
 References: `BIP059` §2–§4 (`Args...`, `tuple of (Args...)`, `args: Args...`, `f(...args)`, `BIP021` interop, `std/func` `compose`, `partial`, `memo`, `memoFix`, `Memo`, `MemoFix`).
 
 ```babble
-;; babble preamble
+# babble preamble
 def func = import("std/func")
 def add2 = fn (a: int, b: int): int -> (a + b)
 def add3 = fn (a: int, b: int, c: int): int -> (a + b + c)
-def apply = fn of (Args..., R) (f: fn (Args...): R, args: Args...): R -> (f(...args))
+def apply of (Args..., R) = fn (f: fn (Args...): R, args: Args...): R -> (f(...args))
 ```
 
 ```skip
@@ -27,8 +27,8 @@ assert(apply(add2, 10, 32) == 42 and apply(fmt, 7, "ok", true) == "7:ok:true")
 ## Tuple types containing variadic packs in head and tail positions
 
 ```babble
-def pack = fn of (Args...) (args: shared Args...): tuple of (Args...) -> (args)
-def cons = fn of (H, Tail...) (h: shared H, tail: shared Tail...): tuple of (H, Tail...) -> (
+def pack of (Args...) = fn (args: shared Args...): tuple of (Args...) -> (args)
+def cons of (H, Tail...) = fn (h: shared H, tail: shared Tail...): tuple of (H, Tail...) -> (
     tuple(h, ...tail)
 )
 assert(pack() == tuple() and pack(1, "a") == tuple(1, "a") and cons("x", 1, 2) == tuple("x", 1, 2))
@@ -37,7 +37,7 @@ assert(pack() == tuple() and pack(1, "a") == tuple(1, "a") and cons("x", 1, 2) =
 ## Tuple types with leading pack and trailing element
 
 ```babble
-def snoc = fn of (Head..., L) (hd: shared tuple of (Head...), last: shared L): tuple of (Head..., L) -> (
+def snoc of (Head..., L) = fn (hd: shared tuple of (Head...), last: shared L): tuple of (Head..., L) -> (
     tuple(...hd, last)
 )
 assert(snoc(tuple(1, 2), "z") == tuple(1, 2, "z") and snoc(tuple(), "z") == tuple("z"))
@@ -46,7 +46,7 @@ assert(snoc(tuple(1, 2), "z") == tuple(1, 2, "z") and snoc(tuple(), "z") == tupl
 ## Multiple packs concatenated in one tuple type
 
 ```babble
-def concat = fn of (A..., B...) (a: shared tuple of (A...), b: shared tuple of (B...)): tuple of (A..., B...) -> (
+def concat of (A..., B...) = fn (a: shared tuple of (A...), b: shared tuple of (B...)): tuple of (A..., B...) -> (
     tuple(...a, ...b)
 )
 def r = concat(tuple(1, "a"), tuple(true, 2.5))
@@ -64,7 +64,7 @@ assert(r0 == 9 and r2 == 9)
 ## Non-tuple type argument for variadic type parameter is rejected
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 apply of (int, int) (add2, 1, 2)
 ```
 
@@ -75,8 +75,8 @@ Type error: variadic type parameter Args requires a tuple type argument, got int
 ## Bare variadic type parameter without ellipsis is rejected
 
 ```babble
-;; skip babblebabble: expects a front-end error
-def bad = fn of (Args...) (x: Args): int -> (0)
+# skip babblebabble: expects a front-end error
+def bad of (Args...) = fn (x: Args): int -> (0)
 ```
 
 ```error
@@ -86,15 +86,15 @@ Type error: variadic type parameter Args must be expanded with ...
 ## Bounded variadic type pack accepts matching elements and rejects violations
 
 ```babble
-def firstInt = fn of (Ns...: int) (xs: Ns...): int -> (xs.size())
+def firstInt of (Ns...: int) = fn (xs: Ns...): int -> (xs.size())
 assert(firstInt() == 0 and firstInt(1, 2, 3) == 3)
 ```
 
 ## Bounded variadic type pack rejects non-conforming argument
 
 ```babble
-;; skip babblebabble: expects a front-end error
-def allInts = fn of (Ns...: int) (xs: Ns...): int -> (xs.size())
+# skip babblebabble: expects a front-end error
+def allInts of (Ns...: int) = fn (xs: Ns...): int -> (xs.size())
 allInts(1, "nope")
 ```
 
@@ -105,8 +105,8 @@ Type error: type argument tuple of (int, string) does not satisfy bound int
 ## Non-trailing pack rest parameter is rejected
 
 ```babble
-;; skip babblebabble: expects a front-end error
-def bad = fn of (Args...) (xs: Args..., y: int): int -> (y)
+# skip babblebabble: expects a front-end error
+def bad of (Args...) = fn (xs: Args..., y: int): int -> (y)
 ```
 
 ```error
@@ -125,7 +125,7 @@ assert(tagged(...p) == "def:30" and tagged(...p, tag: "sum") == "sum:30")
 ## Spreading concrete tuple into fixed-arity function with wrong arity is rejected
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def p = tuple(1, 2, 3)
 add2(...p)
 ```
@@ -146,7 +146,7 @@ assert(apply(optKw, 6) == 12)
 ## BIP021 rejects function with required keyword-only parameter for pack parameter
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def reqKw = fn (a: int, ..., scale: int): int -> (a * scale)
 apply of (tuple of (int), int) (reqKw, 5)
 ```
@@ -217,12 +217,12 @@ assert(runPure() == 69)
 ## Pack-to-pack forwarding with fixed prefix and nested combinators
 
 ```babble
-def addPrefix = fn of (A, Rest..., R) (
+def addPrefix of (A, Rest..., R) = fn (
     f: fn (A, Rest...): R, a: shared A
 ): fn (Rest...): R -> (
     fn (rest: Rest...): R -> (f(a, ...rest))
 )
-def wrapMemo = fn of (A, Rest..., R) (
+def wrapMemo of (A, Rest..., R) = fn (
     f: shared fn (A, Rest...): shared R
 ): fn (shared A, shared Rest...): shared R -> (func.memo(f))
 assert(addPrefix(add3, 10)(2, 3) == 15 and wrapMemo(add3)(1, 2, 3) == 6)
@@ -232,19 +232,19 @@ assert(addPrefix(add3, 10)(2, 3) == 15 and wrapMemo(add3)(1, 2, 3) == 6)
 
 ```babble
 def accept2 = fn (f: fn (int, int): int): int -> (f(3, 4))
-def polySum = fn of (Xs...: int) (xs: Xs...): int -> (
+def polySum of (Xs...: int) = fn (xs: Xs...): int -> (
     var s = 0
-    for x in xs then (s += x)
+    for x in xs do (s += x)
     s
 )
-def fwd = fn of (Ns...: int) (xs: shared Ns...): int -> (polySum(...xs))
+def fwd of (Ns...: int) = fn (xs: shared Ns...): int -> (polySum(...xs))
 assert(accept2(polySum of (tuple of (int, int))) == 7 and fwd(1, 2, 3) == 6)
 ```
 
 ## Bounded comparable pack supports tuple comparison inside generic function
 
 ```babble
-def cmpPacks = fn of (Ks...: int) (
+def cmpPacks of (Ks...: int) = fn (
     a: tuple of (Ks...), b: tuple of (Ks...)
 ): bool -> (a < b)
 assert(cmpPacks(tuple(1, 2), tuple(1, 3)) and not cmpPacks(tuple(2, 1), tuple(1, 3)))
@@ -253,7 +253,7 @@ assert(cmpPacks(tuple(1, 2), tuple(1, 3)) and not cmpPacks(tuple(2, 1), tuple(1,
 ## Fixed prefix get and dynamic get on tuple with pack tail
 
 ```babble
-def headAndGet = fn of (Rest...) (t: tuple of (int, Rest...), idx: int): int -> (
+def headAndGet of (Rest...) = fn (t: tuple of (int, Rest...), idx: int): int -> (
     def h: int = t.get(0)
     def dyn = t.get(idx)
     h + (if dyn is int then (dyn) else (0))
@@ -265,7 +265,7 @@ assert(headAndGet(tuple(10, 5, "x"), 1) == 15 and headAndGet(tuple(10, "x"), 1) 
 
 ```babble
 def pair = tuple(10, 20)
-def idPair = fn of (A, B) (a: shared A, b: shared B): tuple of (A, B) -> (tuple(a, b))
+def idPair of (A, B) = fn (a: shared A, b: shared B): tuple of (A, B) -> (tuple(a, b))
 def withOpt = fn (a: int, b: int, c: int = 5): int -> (a + b + c)
 assert(idPair(...pair) == tuple(10, 20) and withOpt(...pair) == 35 and withOpt(...pair, 1) == 31)
 ```
@@ -275,7 +275,7 @@ assert(idPair(...pair) == tuple(10, 20) and withOpt(...pair) == 35 and withOpt(.
 ```babble
 def sumAll = fn (xs: int...): int -> (
     var s = 0
-    for x in xs then (s += x)
+    for x in xs do (s += x)
     s
 )
 assert(apply of (tuple of (int, int, int), int) (sumAll, 1, 2, 3) == 6)
@@ -285,8 +285,8 @@ assert(apply of (tuple of (), int) (sumAll) == 0)
 ## Unpinned homogeneous rest function cannot infer variadic pack
 
 ```babble
-;; skip babblebabble: expects a front-end error
-def sumAll = fn (xs: int...): int -> (var c = 0; for x in xs then (c += 1); c)
+# skip babblebabble: expects a front-end error
+def sumAll = fn (xs: int...): int -> (var c = 0; for x in xs do (c += 1); c)
 apply(sumAll, 1, 2)
 ```
 
@@ -297,7 +297,7 @@ Missing type: cannot infer type arguments for apply
 ## Spread argument after named argument is rejected
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def p = tuple(1, 2)
 add2(b: 3, ...p)
 ```
@@ -309,8 +309,8 @@ Missing parameter: a
 ## Spreading variadic pack into fixed-arity function is rejected
 
 ```babble
-;; skip babblebabble: expects a front-end error
-def bad = fn of (Args...) (args: Args...): int -> (add2(...args))
+# skip babblebabble: expects a front-end error
+def bad of (Args...) = fn (args: Args...): int -> (add2(...args))
 ```
 
 ```error
@@ -321,7 +321,7 @@ def bad = fn of (Args...) (args: Args...): int -> (add2(...args))
 ## Spreading non-tuple into pack rest parameter is rejected
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 apply(add2, ...list(1, 2))
 ```
 
@@ -333,7 +333,7 @@ apply(add2, ...list(1, 2))
 ## Spreading tuple with unknown named argument is rejected
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def p = tuple(1, 2)
 add2(...p, nope: 3)
 ```
@@ -345,7 +345,7 @@ No such parameter: nope
 ## Spreading tuple with duplicate named argument is rejected
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def tagged = fn (a: int, ..., tag: string = "x"): string -> (tag + a)
 tagged(...tuple(1), tag: "a", tag: "b")
 ```
@@ -357,7 +357,7 @@ Parameter given twice: tag
 ## Spreading tuple with missing required parameter is rejected
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 add3(...tuple(1, 2))
 ```
 
@@ -368,8 +368,8 @@ Missing parameter: c
 ## Pack type parameter rejects self-referential bound
 
 ```babble
-;; skip babblebabble: expects a front-end error
-def bad = fn of (Args...: Args) (xs: Args...): int -> (0)
+# skip babblebabble: expects a front-end error
+def bad of (Args...: Args) = fn (xs: Args...): int -> (0)
 ```
 
 ```error
@@ -380,7 +380,7 @@ def bad = fn of (Args...: Args) (xs: Args...): int -> (0)
 ## Non-variadic type cannot use ellipsis in tuple type
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def bad = fn (t: tuple of (int...)): int -> (t.size())
 ```
 
@@ -392,8 +392,8 @@ def bad = fn (t: tuple of (int...)): int -> (t.size())
 ## Optional variadic pack parameter ?... is rejected
 
 ```babble
-;; skip babblebabble: expects a front-end error
-def bad = fn of (Args...) (xs: Args?...): int -> (0)
+# skip babblebabble: expects a front-end error
+def bad of (Args...) = fn (xs: Args?...): int -> (0)
 ```
 
 ```error
@@ -403,8 +403,8 @@ Type error: variadic pack parameter cannot use ?...
 ## Multiple variadic pack parameters in one function are rejected
 
 ```babble
-;; skip babblebabble: expects a front-end error
-def bad = fn of (A..., B...) (a: A..., b: B...): int -> (0)
+# skip babblebabble: expects a front-end error
+def bad of (A..., B...) = fn (a: A..., b: B...): int -> (0)
 ```
 
 ```error
@@ -414,9 +414,9 @@ More than one variadic parameter: b
 ## Expanding pack into non-variadic generic class parameter is rejected
 
 ```babble
-;; skip babblebabble: expects a front-end error
-def Box of T = class (def v: T) ()
-def bad = fn of (Args...) (b: Box of (Args...)): int -> (0)
+# skip babblebabble: expects a front-end error
+def Box of T = class (def v: T)
+def bad of (Args...) = fn (b: Box of (Args...)): int -> (0)
 ```
 
 ```error
@@ -426,7 +426,7 @@ Type error: cannot expand pack into non-variadic type parameter T
 ## Non-tuple type argument for variadic class parameter in annotation is rejected
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def bad = fn (m: func.Memo of (int, int)): int -> (0)
 ```
 
@@ -437,8 +437,8 @@ Type error: variadic type parameter Args requires a tuple type argument, got int
 ## Variadic class type annotation rejects elements violating pack bound
 
 ```babble
-;; skip babblebabble: expects a front-end error
-def Bnd of (Ns...: int) = class () ()
+# skip babblebabble: expects a front-end error
+def Bnd of (Ns...: int) = class ()
 def bad = fn (b: Bnd of (tuple of (int, string))): int -> (0)
 ```
 
@@ -449,8 +449,8 @@ Type error: type argument tuple of (int, string) does not satisfy bound int
 ## Bare variadic type parameter in nullable, union, paren, and fn-type positions is rejected
 
 ```babble
-;; skip babblebabble: expects a front-end error
-def b1 = fn of (Args...) (x: Args?): int -> (0)
+# skip babblebabble: expects a front-end error
+def b1 of (Args...) = fn (x: Args?): int -> (0)
 ```
 
 ```error
@@ -460,8 +460,8 @@ Type error: variadic type parameter Args must be expanded with ...
 ## Bare variadic type parameter in union type is rejected
 
 ```babble
-;; skip babblebabble: expects a front-end error
-def b2 = fn of (Args...) (x: Args | int): int -> (0)
+# skip babblebabble: expects a front-end error
+def b2 of (Args...) = fn (x: Args | int): int -> (0)
 ```
 
 ```error
@@ -471,8 +471,8 @@ Type error: variadic type parameter Args must be expanded with ...
 ## Bare variadic type parameter in parenthesized type is rejected
 
 ```babble
-;; skip babblebabble: expects a front-end error
-def b3 = fn of (Args...) (x: (Args)): int -> (0)
+# skip babblebabble: expects a front-end error
+def b3 of (Args...) = fn (x: (Args)): int -> (0)
 ```
 
 ```error
@@ -482,8 +482,8 @@ Type error: variadic type parameter Args must be expanded with ...
 ## Bare variadic type parameter in single-arg generic type is rejected
 
 ```babble
-;; skip babblebabble: expects a front-end error
-def b4 = fn of (Args...) (x: list of Args): int -> (0)
+# skip babblebabble: expects a front-end error
+def b4 of (Args...) = fn (x: list of Args): int -> (0)
 ```
 
 ```error
@@ -493,9 +493,9 @@ Type error: variadic type parameter Args must be expanded with ...
 ## Pack expansion of non-variadic type variable in generic class arg is rejected
 
 ```babble
-;; skip babblebabble: expects a front-end error
-def PackHolder of (Args...) = class () ()
-def b5 = fn of (T) (h: PackHolder of (T...)): int -> (0)
+# skip babblebabble: expects a front-end error
+def PackHolder of (Args...) = class ()
+def b5 of (T) = fn (h: PackHolder of (T...)): int -> (0)
 ```
 
 ```error
@@ -505,8 +505,8 @@ Type error: pack expansion ... requires a variadic type parameter or tuple type,
 ## Bare variadic type parameter in function type without ellipsis is rejected
 
 ```babble
-;; skip babblebabble: expects a front-end error
-def b4 = fn of (Args...) (f: fn (Args): int): int -> (0)
+# skip babblebabble: expects a front-end error
+def b4 of (Args...) = fn (f: fn (Args): int): int -> (0)
 ```
 
 ```error
@@ -516,8 +516,8 @@ Type error: variadic type parameter Args must be expanded with ...
 ## Pack rest function call rejects named args
 
 ```babble
-;; skip babblebabble: expects a front-end error
-def bad = fn of (Args...) (f: fn (int, Args...): int, args: Args...): int -> (
+# skip babblebabble: expects a front-end error
+def bad of (Args...) = fn (f: fn (int, Args...): int, args: Args...): int -> (
     f(1, ...args, x: 2)
 )
 ```
@@ -529,8 +529,8 @@ No such parameter: x
 ## Pack rest function call rejects missing fixed prefix before spread
 
 ```babble
-;; skip babblebabble: expects a front-end error
-def bad = fn of (Args...) (f: fn (int, Args...): int, args: Args...): int -> (f(...args))
+# skip babblebabble: expects a front-end error
+def bad of (Args...) = fn (f: fn (int, Args...): int, args: Args...): int -> (f(...args))
 ```
 
 ```error
@@ -540,8 +540,8 @@ Missing parameter: p0
 ## Pack rest function call rejects concrete tail mismatching abstract pack
 
 ```babble
-;; skip babblebabble: expects a front-end error
-def bad = fn of (Args...) (f: fn (int, Args...): int): int -> (f(1, 2))
+# skip babblebabble: expects a front-end error
+def bad of (Args...) = fn (f: fn (int, Args...): int): int -> (f(1, 2))
 ```
 
 ```error
@@ -551,7 +551,7 @@ Type error: expected tuple of (Args...), got tuple of (int)
 ## Spreading concrete tuple into homogeneous rest function
 
 ```babble
-def sumAll = fn (xs: int...): int -> (var s = 0; for x in xs then (s += x); s)
+def sumAll = fn (xs: int...): int -> (var s = 0; for x in xs do (s += x); s)
 def p = tuple(10, 20, 30)
 assert(sumAll(...p) == 60 and sumAll(1, ...p, 2) == 63)
 ```
@@ -559,7 +559,7 @@ assert(sumAll(...p) == 60 and sumAll(1, ...p, 2) == 63)
 ## Explicit tuple factory with pack variable and invalid ellipsis rejection
 
 ```babble
-def mk = fn of (Args...) (args: shared Args...): tuple of (Args...) -> (
+def mk of (Args...) = fn (args: shared Args...): tuple of (Args...) -> (
     tuple of (Args...) (...args)
 )
 assert(mk(1, "a") == tuple(1, "a"))
@@ -568,7 +568,7 @@ assert(mk(1, "a") == tuple(1, "a"))
 ## Explicit tuple factory rejects ellipsis on non-variadic non-tuple type
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 tuple of (int...) (1)
 ```
 
@@ -580,8 +580,8 @@ tuple of (int...) (1)
 ## Valid bounded variadic class annotation and variadic forwarding
 
 ```babble
-def Bnd of (Ns...: int) = class (def xs: tuple of (Ns...)) ()
-def mkBnd = fn of (Ns...: int) (xs: shared Ns...): Bnd of (Ns...) -> (Bnd of (Ns...) (xs))
+def Bnd of (Ns...: int) = class (def xs: tuple of (Ns...))
+def mkBnd of (Ns...: int) = fn (xs: shared Ns...): Bnd of (Ns...) -> (Bnd of (Ns...) (xs))
 def b: Bnd of (tuple of (int, int)) = mkBnd(3, 4)
 assert(b.xs.size() == 2 and b.xs.get(1) == 4)
 ```
@@ -589,8 +589,8 @@ assert(b.xs.size() == 2 and b.xs.get(1) == 4)
 ## Bare variadic type parameter inside list and array type is rejected
 
 ```babble
-;; skip babblebabble: expects a front-end error
-def bad = fn of (Args...) (xs: list of Args): int -> (0)
+# skip babblebabble: expects a front-end error
+def bad of (Args...) = fn (xs: list of Args): int -> (0)
 ```
 
 ```error
@@ -600,8 +600,8 @@ Type error: variadic type parameter Args must be expanded with ...
 ## Bare variadic type parameter inside array type is rejected
 
 ```babble
-;; skip babblebabble: expects a front-end error
-def bad = fn of (Args...) (xs: array of Args): int -> (0)
+# skip babblebabble: expects a front-end error
+def bad of (Args...) = fn (xs: array of Args): int -> (0)
 ```
 
 ```error
@@ -611,8 +611,8 @@ Type error: variadic type parameter Args must be expanded with ...
 ## Literal index beyond fixed prefix on open pack tuple yields element union
 
 ```babble
-def getAt1 = fn of (Rest...) (t: tuple of (int, Rest...)): any? -> (t.get(1))
-def wrapTail = fn of (Rest...) (x: int, r: shared Rest...): tuple of (int, Rest..., int) -> (
+def getAt1 of (Rest...) = fn (t: tuple of (int, Rest...)): any? -> (t.get(1))
+def wrapTail of (Rest...) = fn (x: int, r: shared Rest...): tuple of (int, Rest..., int) -> (
     tuple(x, ...r, 99)
 )
 assert(getAt1(tuple(1, "hi")) == "hi" and wrapTail(1, "a", true) == tuple(1, "a", true, 99))
@@ -621,21 +621,21 @@ assert(getAt1(tuple(1, "hi")) == "hi" and wrapTail(1, "a", true) == tuple(1, "a"
 ## Spreading tuple into single-parameter list function preserves sequence spread
 
 ```babble
-def sumList = fn (xs: list of int): int -> (var s = 0; for x in xs then (s += x); s)
+def sumList = fn (xs: list of int): int -> (var s = 0; for x in xs do (s += x); s)
 assert(sumList(...tuple(1, 2, 3)) == 6)
 ```
 
 ## Comparable generic element type variable inside tuple
 
 ```babble
-def cmpT = fn of (T: int) (a: tuple of (T), b: tuple of (T)): bool -> (a < b)
+def cmpT of (T: int) = fn (a: tuple of (T), b: tuple of (T)): bool -> (a < b)
 assert(cmpT(tuple(1), tuple(2)) and not cmpT(tuple(3), tuple(2)))
 ```
 
 ## Mutable tuple splat type annotation and factory preserve mutable element capabilities
 
 ```babble
-def Box = class (var v: int) ()
+def Box = class (var v: int)
 def b: mut shared Box = Box(5)
 def t: mut tuple of (mut tuple of (Box, int)...) = tuple of (mut tuple of (Box, int)...) (b, 1)
 t.get(0).v += 2
@@ -645,8 +645,8 @@ assert(b.v == 7 and t.get(1) == 1)
 ## Explicit tuple factory rejects mismatch against abstract pack type
 
 ```babble
-;; skip babblebabble: expects a front-end error
-def bad = fn of (Args...) (): tuple of (Args...) -> (tuple of (Args...) (1, 2))
+# skip babblebabble: expects a front-end error
+def bad of (Args...) = fn (): tuple of (Args...) -> (tuple of (Args...) (1, 2))
 ```
 
 ```error
@@ -656,8 +656,8 @@ Type error: expected tuple of (Args...), got tuple of (int, int)
 ## Variadic class wrong type argument count is rejected
 
 ```babble
-;; skip babblebabble: expects a front-end error
-def Bnd of (Ns...: int, R) = class () ()
+# skip babblebabble: expects a front-end error
+def Bnd of (Ns...: int, R) = class ()
 def bad = fn (b: Bnd of (tuple of (int))): int -> (0)
 ```
 
@@ -670,24 +670,24 @@ def bad = fn (b: Bnd of (tuple of (int))): int -> (0)
 
 ```babble
 def take1 = fn (x: int): int -> (x + 1)
-def sumList = fn (xs: list of int): int -> (var s = 0; for x in xs then (s += x); s)
-def fwdList = fn of (Ns...: int) (xs: Ns...): int -> (sumList(...xs))
+def sumList = fn (xs: list of int): int -> (var s = 0; for x in xs do (s += x); s)
+def fwdList of (Ns...: int) = fn (xs: Ns...): int -> (sumList(...xs))
 assert(take1(...tuple(9)) == 10 and fwdList(1, 2, 3) == 6)
 ```
 
 ## Spreading tuple into packRest prefix and optional packRest prefix
 
 ```babble
-def optPack = fn of (Args...) (a: int = 10, xs: Args...): int -> (a + xs.size())
-def prefPack = fn of (Args...) (a: int, xs: Args...): int -> (a + xs.size())
+def optPack of (Args...) = fn (a: int = 10, xs: Args...): int -> (a + xs.size())
+def prefPack of (Args...) = fn (a: int, xs: Args...): int -> (a + xs.size())
 assert(optPack() == 10 and prefPack(...tuple(5, "a", true)) == 7)
 ```
 
 ## Missing required prefix argument in packRest call is rejected
 
 ```babble
-;; skip babblebabble: expects a front-end error
-def reqPack = fn of (Args...) (a: int, xs: Args...): int -> (a)
+# skip babblebabble: expects a front-end error
+def reqPack of (Args...) = fn (a: int, xs: Args...): int -> (a)
 reqPack()
 ```
 
@@ -698,8 +698,8 @@ Missing parameter: a
 ## Spreading non-tuple into packRest call is rejected
 
 ```babble
-;; skip babblebabble: expects a front-end error
-def reqPack = fn of (Args...) (a: int, xs: Args...): int -> (a)
+# skip babblebabble: expects a front-end error
+def reqPack of (Args...) = fn (a: int, xs: Args...): int -> (a)
 reqPack(1, ...list(2))
 ```
 
@@ -711,7 +711,7 @@ reqPack(1, ...list(2))
 ## Spreading tuple with extra positional argument and duplicate named parameter
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 add2(...tuple(1, 2), 3)
 ```
 
@@ -722,7 +722,7 @@ Too many parameters: 2 declared, 3 given
 ## Spreading tuple with named argument colliding with positional parameter is rejected
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 add2(...tuple(1, 2), a: 9)
 ```
 
@@ -733,7 +733,7 @@ Parameter given twice: a
 ## Spreading tuple into rest function rejects naming the rest parameter
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def r = fn (xs: int..., tag: string = "x"): string -> (tag)
 r(...tuple(1, 2), xs: 3)
 ```
@@ -745,8 +745,8 @@ No such parameter: xs
 ## Generic call with tuple spread, named keyword arg, and pack forwarding
 
 ```babble
-def genKw = fn of T (x: T, ..., tag: string = "a"): string -> (tag)
-def fwdApply = fn of (Args...) (f: fn (Args...): int, xs: Args...): int -> (apply(f, ...xs))
+def genKw of T = fn (x: T, ..., tag: string = "a"): string -> (tag)
+def fwdApply of (Args...) = fn (f: fn (Args...): int, xs: Args...): int -> (apply(f, ...xs))
 assert(genKw(...tuple(1), tag: "ok") == "ok" and fwdApply(add2, 3, 4) == 7)
 ```
 
@@ -764,8 +764,8 @@ assert(run() == 15)
 ## Unconstrained return type in generic pack call cannot be inferred
 
 ```babble
-;; skip babblebabble: expects a front-end error
-def uninf = fn of (Args..., R) (xs: Args...): R -> (throw exception("x"))
+# skip babblebabble: expects a front-end error
+def uninf of (Args..., R) = fn (xs: Args...): R -> (throw exception("x"))
 uninf(1, 2)
 ```
 
@@ -776,8 +776,8 @@ Missing type: cannot infer type arguments for uninf
 ## Bare variadic type parameter inside tuple type without ellipsis is rejected
 
 ```babble
-;; skip babblebabble: expects a front-end error
-def bad = fn of (Args...) (t: tuple of (Args)): int -> (0)
+# skip babblebabble: expects a front-end error
+def bad of (Args...) = fn (t: tuple of (Args)): int -> (0)
 ```
 
 ```error
@@ -787,7 +787,7 @@ Type error: variadic type parameter Args must be expanded with ...
 ## Tuple type alias in borrowed view and mixed capability tuple parameters
 
 ```babble
-def Box = class (var v: int) ()
+def Box = class (var v: int)
 def BoxPair = type tuple of (Box, int)
 def readPair = fn (p: BoxPair): int -> (p.get(0).v + p.get(1))
 def readMixed = fn (t: tuple of (mut Box, shared Box)): int -> (t.get(0).v + t.get(1).v)
@@ -799,8 +799,8 @@ assert(readPair(tuple(fb, 2)) == 6 and readMixed(tuple(b, fb)) == 7)
 ## Variadic class with mixed bounded and unbounded type parameters
 
 ```babble
-def Mix of (Ns...: int, T) = class (def xs: tuple of (Ns...), def v: T) ()
-def mkMix = fn of (Ms...: int) (xs: shared Ms...): Mix of (Ms..., string) -> (
+def Mix of (Ns...: int, T) = class (def xs: tuple of (Ns...), def v: T)
+def mkMix of (Ms...: int) = fn (xs: shared Ms...): Mix of (Ms..., string) -> (
     Mix of (Ms..., string) (xs, "ok")
 )
 def m = mkMix(1, 2)
@@ -810,8 +810,8 @@ assert(m.xs.size() == 2 and m.v == "ok")
 ## Variadic class with unknown bound reports unknown type
 
 ```babble
-;; skip babblebabble: expects a front-end error
-def Bad of (Ns...: NoSuchBound) = class () ()
+# skip babblebabble: expects a front-end error
+def Bad of (Ns...: NoSuchBound) = class ()
 def f = fn (b: Bad of (tuple of (int))): int -> (0)
 ```
 
@@ -822,8 +822,8 @@ Unknown type: NoSuchBound
 ## Non-generic packRest function type rejects non-tuple spread and missing required prefix
 
 ```babble
-;; skip babblebabble: expects a front-end error
-def bad = fn of (Args...) (f: fn (int, Args...): int): int -> (f(1, ...list(2)))
+# skip babblebabble: expects a front-end error
+def bad of (Args...) = fn (f: fn (int, Args...): int): int -> (f(1, ...list(2)))
 ```
 
 ```error
@@ -834,8 +834,8 @@ def bad = fn of (Args...) (f: fn (int, Args...): int): int -> (f(1, ...list(2)))
 ## Non-generic packRest function type rejects omitted optional prefix with empty abstract pack
 
 ```babble
-;; skip babblebabble: expects a front-end error
-def okOpt = fn of (Args...) (f: fn (a: int = ..., xs: Args...): int): int -> (f())
+# skip babblebabble: expects a front-end error
+def okOpt of (Args...) = fn (f: fn (a: int = ..., xs: Args...): int): int -> (f())
 ```
 
 ```error
@@ -845,8 +845,8 @@ Type error: expected tuple of (Args...), got tuple of ()
 ## Non-generic packRest function type rejects missing required prefix
 
 ```babble
-;; skip babblebabble: expects a front-end error
-def badReq = fn of (Args...) (f: fn (int, Args...): int): int -> (f())
+# skip babblebabble: expects a front-end error
+def badReq of (Args...) = fn (f: fn (int, Args...): int): int -> (f())
 ```
 
 ```error
@@ -856,8 +856,8 @@ Missing parameter: p0
 ## Non-variadic type parameter with ellipsis in tuple type is rejected
 
 ```babble
-;; skip babblebabble: expects a front-end error
-def bad = fn of T (t: tuple of (T...)): int -> (0)
+# skip babblebabble: expects a front-end error
+def bad of T = fn (t: tuple of (T...)): int -> (0)
 ```
 
 ```error
@@ -868,8 +868,8 @@ def bad = fn of T (t: tuple of (T...)): int -> (0)
 ## Single-element tuple of mutable class in borrowed view and stored field
 
 ```babble
-def Box = class (var v: int) ()
-def H = class (def t: tuple of Box) ()
+def Box = class (var v: int)
+def H = class (def t: tuple of Box)
 def read1 = fn (t: tuple of Box): int -> (t.get(0).v)
 def h = H(tuple(freeze(Box(8))))
 assert(read1(h.t) == 8)
@@ -878,11 +878,11 @@ assert(read1(h.t) == 8)
 ## Type alias to borrowed class in tuple type and stored borrowed tuple alias rejection
 
 ```babble
-;; skip babblebabble: expects a front-end error
-def Box = class (var v: int) ()
+# skip babblebabble: expects a front-end error
+def Box = class (var v: int)
 def BBox = type borrowed Box
 def BadPair = type tuple of (BBox, int)
-def H = class (def p: BadPair) ()
+def H = class (def p: BadPair)
 ```
 
 ```error

@@ -396,7 +396,7 @@ public class TypeCheckerTestCase {
                 "4:19 Not a scope: x",
                 "5:7 Type error: expected (x: int): int, got (x: int): string");
         assertDiagnostics(
-                "def Point = class (def x: int) ()\n"
+                "def Point = class (def x: int)\n"
                         + "var f: fn (p: Point): int = fn (p) -> ( p.x )\n"
                         + "def bad: fn (p: Point): int = fn (p) -> ( p.nope )\n"
                         + "f = fn (q) -> ( q.nope )\n"
@@ -405,14 +405,14 @@ public class TypeCheckerTestCase {
                         + "def badAdd: fn (a: int): fn (b: int): int = fn (a) -> ( fn (b) -> ( b.nope ) )\n"
                         + "def branch: fn (p: Point): int = if true then ( fn (p) -> ( p.x ) ) else ( fn (p) -> ( p.nope ) )\n"
                         + "def wrapped: fn (p: Point): int = ( fn (p) -> ( p.nope ) )\n"
-                        + "def Box = class (def cb: fn (x: int): int) (); Box(fn (x) -> ( x.nope ))",
+                        + "def Box = class (def cb: fn (x: int): int); Box(fn (x) -> ( x.nope ))",
                 "3:43 No such member: nope",
                 "4:17 No such member: nope",
                 "6:17 Type error: expected string, got int",
                 "7:69 Not a scope: b",
                 "8:88 No such member: nope",
                 "9:49 No such member: nope",
-                "10:64 Not a scope: x");
+                "10:61 Not a scope: x");
         assertDiagnostics(
                 "def ok1 = java.util.function.IntUnaryOperator(fn (x) -> ( x + 1 ))\n"
                         + "def n1: string = ok1.applyAsInt(2)\n"
@@ -426,7 +426,7 @@ public class TypeCheckerTestCase {
     @Test
     public void testIsTypeNarrowing() {
         assertDiagnostics(
-                "def Point = class (def x: int) ()\n"
+                "def Point = class (def x: int)\n"
                         + "def f = fn (p: any) -> (\n"
                         + "  def a: string = if p is Point then ( p.x ) else ( 0 )\n"
                         + "  def b = if not (p is Point) then ( 0 ) else ( p.x )\n"
@@ -436,7 +436,7 @@ public class TypeCheckerTestCase {
                         + "  def g = p is Point and p.nope > 0\n"
                         + "  def h = not (p is Point) or p.x > 0\n"
                         + "  def i = not (p is Point) or p.nope > 0\n"
-                        + "  while p is Point then ( p.nope )\n"
+                        + "  while p is Point do ( p.nope )\n"
                         + "  b\n)",
                 "3:38 Type error: expected string, got int",
                 "3:51 Type error: expected string, got int",
@@ -444,9 +444,9 @@ public class TypeCheckerTestCase {
                 "6:49 No such member: nope",
                 "8:26 No such member: nope",
                 "10:31 No such member: nope",
-                "11:27 No such member: nope");
+                "11:25 No such member: nope");
         assertDiagnostics(
-                "def Point = class (def x: int) ()\n"
+                "def Point = class (def x: int)\n"
                         + "def getX = fn (p: any?) -> (\n  if not (p is Point) then ( return 0 )\n  p.x\n)\n"
                         + "def s: string = getX(null)\n"
                         + "def bad = fn (p: any) -> (\n  if not (p is Point) then ( return 0 )\n  p.nope\n)\n"
@@ -493,7 +493,7 @@ public class TypeCheckerTestCase {
         assertDiagnostics(
                 "def l: mut java.util.List of any = java.util.ArrayList()\nl.removeIf(fn (v) -> ( v is int and v > 2 ))\n"
                         + "def R = class () implements java.lang.Runnable ( def run = fn () -> ( null ) )\njava.lang.Thread(R())\ndef r: java.lang.Runnable = R()\n"
-                        + "def P = class () ()\njava.lang.Thread(P())",
+                        + "def P = class ()\njava.lang.Thread(P())",
                 "7:1 No applicable overload of java.lang.Thread for (P)");
     }
 
@@ -601,7 +601,7 @@ public class TypeCheckerTestCase {
                 "6:38 Not a number: v",
                 "9:18 Type error: expected int, got string");
         assertDiagnostics(
-                "def Point = class (def x: int) ()\n"
+                "def Point = class (def x: int)\n"
                         + "def g1 = fn (v: any) -> (\n"
                         + "  def ok1 = v is int and v + 1 > 0\n"
                         + "  def ok2: string = if not (v is string) then ( \"no\" ) else ( v )\n"
@@ -618,8 +618,8 @@ public class TypeCheckerTestCase {
     @Test
     public void testAsCasts() {
         String decls =
-                "def P = class (def x: int) ()\n"
-                        + "def Q = class (def y: int) ()\n"
+                "def P = class (def x: int)\n"
+                        + "def Q = class (def y: int)\n"
                         + "def S = interface ( def area: fn (): double )\n"
                         + "def T = interface ( def tag: fn (): string )\n"
                         + "def C = class () implements S ( def area = fn () -> ( 1.0 ) )\n";
@@ -726,14 +726,14 @@ public class TypeCheckerTestCase {
                         + "def x: any = strs\n"
                         + "def w1 = x is array of string\n"
                         + "def w2 = x as array of Circle\n"
-                        + "def ns: (array of string)? = null\n"
-                        + "def okNullCast = ns as (array of int)?\n"
+                        + "def ns: array? of string = null\n"
+                        + "def okNullCast = ns as array? of int\n"
                         + "def badNonNullCast = strs as array of int\n"
                         + "def tests = import(\"org.babblelang.tests\")\n"
                         + "def BadImpl = class () implements tests.JavaClassDemo.ArrayTransformer of string (\n"
                         + "  def transform = fn (a: array of string): array of string -> ( a )\n"
                         + ")\n"
-                        + "def badIfaceArg: (tests.JavaClassDemo.ArrayTransformer of int)? = null";
+                        + "def badIfaceArg: tests.JavaClassDemo.ArrayTransformer? of int = null";
         assertDiagnostics(
                 source,
                 "8:37 Type error: expected array of string?, got array of string",
@@ -856,11 +856,11 @@ public class TypeCheckerTestCase {
         assertDiagnostics(
                 "def c = true\n"
                         + "if c then ( 1 ) else ( \"a\" )\n"
-                        + "while c then ( 1 )\n"
+                        + "while c do ( 1 )\n"
                         + "def a: any = if c then ( 1 ) else ( \"a\" )\n"
                         + "def b = if c then ( 1 ) else ( \"a\" )\n"
                         + "def d = if c then ( 1 )\n"
-                        + "def w = while c then ( 1 )\n"
+                        + "def w = while c do ( 1 )\n"
                         + "def f = fn (n: int) -> ( if n > 0 then ( return 1 ); \"s\" )\n"
                         + "def bCheck: int = b\n"
                         + "def dCheck: int = d\n"
@@ -953,7 +953,7 @@ public class TypeCheckerTestCase {
                         + "def s = fn (n: int): int -> ( if n > 0 then ( s(n - 1) ) else if n < 0 then ( return recurse(n + 1) ) else ( s(1) ) )\n"
                         + "def W = class () ( def walk = fn (n: int): int -> ( this.walk(n + 1) ) )\n"
                         + "def a = fn (n: int): int -> ( assert(n < 5); recurse(n + 1) )\n"
-                        + "def b = fn (n: int): int -> ( while n > 3 then ( return n ); recurse(n + 1) )\n"
+                        + "def b = fn (n: int): int -> ( while n > 3 do ( return n ); recurse(n + 1) )\n"
                         + "def c = fn (n: int): int -> ( 1 + recurse(n + 1) )\n"
                         + "def d = fn (n: int): int? -> ( if n > 0 then ( recurse(n - 1) ) )",
                 "1:31 Recursion without a base case: r. If this is intended, wrap the expression with forever (...)",
@@ -964,7 +964,7 @@ public class TypeCheckerTestCase {
                 "def r = fn (n: int): int -> ( forever (recurse(n + 1)) )\n"
                         + "def s = fn (n: int): int -> ( forever (if n > 0 then ( s(n - 1) ) else ( s(1) )) )\n"
                         + "def t = fn (n: int): int -> ( if n > 0 then ( t(n - 1) ) else ( forever (t(1)) ) )\n"
-                        + "def u = fn (var n: int) -> ( forever (while true then ( n += 1 )) )");
+                        + "def u = fn (var n: int) -> ( forever (while true do ( n += 1 )) )");
     }
 
     @Test
@@ -972,12 +972,12 @@ public class TypeCheckerTestCase {
         // BIP024-D8: while true with no break or return and nothing that can throw never ends.
         assertDiagnostics(
                 "var x = 0\n"
-                        + "while true then ( x += 1 )\n"
-                        + "def f = fn (): int -> ( var i = 0; while (true) then ( i += 1; while true then ( break ) ); i )\n"
-                        + "while true then ( if x > 3 then ( break ); x += 1 )\n"
-                        + "def g = fn (): int -> ( while true then ( return 1 ); 0 )\n"
-                        + "while true then ( assert(x < 9); x += 1 )\n"
-                        + "forever (while true then ( x += 1 ))",
+                        + "while true do ( x += 1 )\n"
+                        + "def f = fn (): int -> ( var i = 0; while (true) do ( i += 1; while true do ( break ) ); i )\n"
+                        + "while true do ( if x > 3 then ( break ); x += 1 )\n"
+                        + "def g = fn (): int -> ( while true do ( return 1 ); 0 )\n"
+                        + "while true do ( assert(x < 9); x += 1 )\n"
+                        + "forever (while true do ( x += 1 ))",
                 "2:1 Loop without an exit: while true. If this is intended, wrap the expression with forever (...)",
                 "3:36 Loop without an exit: while true. If this is intended, wrap the expression with forever (...)");
     }
@@ -1002,7 +1002,7 @@ public class TypeCheckerTestCase {
                                 "def b = import(\"b.ba\")\nexport def f = fn (n: int): int -> ( b.g(n) )\n")
                         .put(
                                 "b.ba",
-                                "def a = import(\"a.ba\")\nexport def g = fn (n: int): int -> ( a.f(n) )\nexport def C = class () ()\nexport def bad = fn (v: a.f) -> ( 1 )\nexport def x = a.f(1)\n");
+                                "def a = import(\"a.ba\")\nexport def g = fn (n: int): int -> ( a.f(n) )\nexport def C = class ()\nexport def bad = fn (v: a.f) -> ( 1 )\nexport def x = a.f(1)\n");
         BabbleScriptEngine engine =
                 (BabbleScriptEngine) BabbleScriptEngineFactory.INSTANCE.getScriptEngine();
         engine.put(BabbleScriptEngine.MODULE_SOURCE, source);
@@ -1149,8 +1149,8 @@ public class TypeCheckerTestCase {
         assertDiagnostics(
                 "def A = interface ( def a: fn (): int )\n"
                         + "def RA = record () implements A ( def a = fn (): int -> ( 1 ) )\n"
-                        + "def Box = class (def item: mut A) ()\n"
-                        + "def BoxG of T = class (def xs: mut list of T) ()\n"
+                        + "def Box = class (def item: mut A)\n"
+                        + "def BoxG of T = class (def xs: mut list of T)\n"
                         + "def OpMut = class () ( def plus = overload ( fn (x: mut A): int -> ( 1 ), fn (x: int): int -> ( 2 ) ) )\n"
                         + "def OpAlias = class () ( def plus = overload ( fn (x: mut shared A): Box -> ( Box(x) ), fn (x: int): Box -> ( Box(RA()) ) ) )\n"
                         + "def OpGen = class () ( def plus = overload ( fn of T (x: list of T): int -> ( x.size() ), fn (x: int): int -> ( x ) ) )\n"
@@ -1193,8 +1193,8 @@ public class TypeCheckerTestCase {
         assertDiagnostics(
                 "def OpNeg = class () ( def neg = overload ( fn of T (): T? -> ( null ), fn (x: int): int -> ( -x ) ) )\n"
                         + "def OpNegL = class () ( def neg = overload ( fn of T (): list of T -> ( list.of() ), fn (x: int): int -> ( -x ) ) )\n"
-                        + "def OpSingleNeg = class () ( def neg = fn of T (): T? -> ( null ) )\n"
-                        + "def OpSinglePlus = class () ( def plus = fn of T (x: T): T -> ( x ) )\n"
+                        + "def OpSingleNeg = class () ( def neg of T = fn (): T? -> ( null ) )\n"
+                        + "def OpSinglePlus = class () ( def plus of T = fn (x: T): T -> ( x ) )\n"
                         + "def badN1 = -OpNeg()\n"
                         + "def badN2 = -OpNegL()\n"
                         + "def badN3 = -OpSingleNeg()\n"
@@ -1281,7 +1281,7 @@ public class TypeCheckerTestCase {
         assertDiagnostics(
                 "def A = class (def tag: string = \"A\", def onlyA = 1) ( def plus = fn (k: int): int -> ( k ) )\n"
                         + "def B = class (def tag: string = \"B\") ( def plus = fn (k: int): int -> ( k * 2 ) )\n"
-                        + "def C = class (def tag: string = \"C\") ()\n"
+                        + "def C = class (def tag: string = \"C\")\n"
                         + "def f = fn (ab: A | B, abc: A | B | C, n: int | double, m: int | string) -> (\n"
                         + "  def t: string = ab.tag\n"
                         + "  def p: int = ab + 1\n"
@@ -1300,14 +1300,14 @@ public class TypeCheckerTestCase {
         // Subtraction narrowing (`else` after `is`), `== null`/`!= null`/truthiness, and
         // invalidation.
         assertDiagnostics(
-                "def N = class (def v: int, def next: N?) ()\n"
+                "def N = class (def v: int, def next: N?)\n"
                         + "def f = fn (x: int | string, y: string?, node: N?) -> (\n"
                         + "  def ok1: string = if x is int then ( \"\" + (x + 1) ) else ( x + \"!\" )\n"
                         + "  def ok2: string = if y is any then ( y + \"!\" ) else ( \"nil\" )\n"
                         + "  def ok3: string = if y == null then ( \"nil\" ) else ( y + \"!\" )\n"
                         + "  def ok4: int = if node then ( node.v ) else ( 0 )\n"
                         + "  var cur: N? = node\n"
-                        + "  while cur != null then ( def val: int = cur.v; cur = cur.next )\n"
+                        + "  while cur != null do ( def val: int = cur.v; cur = cur.next )\n"
                         + "  cur.v\n"
                         + ")\n"
                         + "def g = fn (var x: string?) -> (\n"
@@ -1389,8 +1389,8 @@ public class TypeCheckerTestCase {
                         + "def BadArity = class () implements I ( def area = fn (n: int): double -> ( 1.0 * n ); def count = 1 )\n"
                         + "def BadParam = interface ( def apply: fn (x: int): int )\n"
                         + "def BadParamImpl = class () implements BadParam ( def apply = fn (x: string): int -> ( 1 ) )\n"
-                        + "def BadVal = record (area: fn (): double, count: string) implements I ()\n"
-                        + "def BadHeader = class (def area: fn (): double, def count: bool) implements I ()\n"
+                        + "def BadVal = record (area: fn (): double, count: string) implements I\n"
+                        + "def BadHeader = class (def area: fn (): double, def count: bool) implements I\n"
                         + "def badObj = object implements I ( def area = fn () -> ( 1 ); def count = \"no\" )\n"
                         + "def Sub = interface extends I ( def area: fn (): int )",
                 "6:36 Type error: expected (): double, got (): int",
@@ -1412,7 +1412,7 @@ public class TypeCheckerTestCase {
         assertDiagnostics(
                 "def A = interface ( def m: fn (): double )\n"
                         + "def B = interface ( def m = fn () -> ( 1 ) )\n"
-                        + "def C = class () implements A, B ()\n"
+                        + "def C = class () implements A, B\n"
                         + "def J = interface extends A, B ()",
                 "3:9 Type error: expected (): double, got (): int",
                 "4:9 Type error: expected (): double, got (): int");
@@ -1421,7 +1421,7 @@ public class TypeCheckerTestCase {
         // cleanly.
         assertDiagnostics(
                 "def Base = interface ( def tag: string )\n"
-                        + "def Sub = class (def tag: string) implements Base ()\n"
+                        + "def Sub = class (def tag: string) implements Base\n"
                         + "def Service = interface (\n"
                         + "  def get: fn (): Base\n"
                         + "  def opt: fn (): string?\n"
@@ -1454,7 +1454,7 @@ public class TypeCheckerTestCase {
                         + "def bi: Box of int = Box(5)\n"
                         + "def bu: Box of (int | double) = bi\n"
                         + "def ba: Box of any = bi\n"
-                        + "def mb: (Box of int)? = bi\n"
+                        + "def mb: Box? of int = bi\n"
                         + "def narrowed: int = if mb is Box then ( mb.value ) else ( 0 )\n"
                         + "def rawCast: any = (\"hi\" as any)\n"
                         + "def jl: mut java.util.List of string = java.util.ArrayList()\n"
@@ -1465,7 +1465,7 @@ public class TypeCheckerTestCase {
         // Negative cases: missing type args, wrong arity, uninferred, bounds, covariance, as
         // targets, T vs any, static scope.
         assertDiagnostics(
-                "def Box of T = class (def value: T) () static ( def bad: T? = null )\n"
+                "def Box of T = class (def value: T) static ( def bad: T? = null )\n"
                         + "def id of T = fn (x: T): T -> ( x )\n"
                         + "def rawAnnot: java.util.List = java.util.List.of(1)\n"
                         + "def rawBabble: Box = Box(1)\n"
@@ -1487,7 +1487,7 @@ public class TypeCheckerTestCase {
                         + "def badElemCast = il.get(0) as string\n"
                         + "def ptList = java.util.List.of(object ())\n"
                         + "java.util.Collections.sort(ptList)",
-                "1:58 Unknown type: T",
+                "1:55 Unknown type: T",
                 "3:15 Missing type arguments: java.util.List",
                 "4:16 Missing type arguments: Box",
                 "5:15 Wrong number of type arguments: expected 1, got 2",
@@ -1527,13 +1527,13 @@ public class TypeCheckerTestCase {
                         + "def func: (fn (n: int): int)? = opt?.id\n"
                         + "def optCb: (fn (): int)? = opt?.cb\n"
                         + "def I = interface ( def k: int )\n"
-                        + "def C = class (def k: int) implements I ()\n"
-                        + "def D = class (def k: int) implements I ()\n"
+                        + "def C = class (def k: int) implements I\n"
+                        + "def D = class (def k: int) implements I\n"
                         + "def u: C | D | null = C(5)\n"
                         + "def k: int? = u?.k\n"
                         + "def iface: I? = u\n"
                         + "def ik: int? = iface?.k\n"
-                        + "def jl: (java.util.List of B)? = java.util.List.of(B(9))\n"
+                        + "def jl: java.util.List? of B = java.util.List.of(B(9))\n"
                         + "def jv: int? = jl?.get(0)?.v\n"
                         + "var late = A(4)\n"
                         + "def lateB: B? = late?.f()\n"
@@ -1587,8 +1587,8 @@ public class TypeCheckerTestCase {
 
         // Safe assignment a?.x = 1 is rejected as an invalid assignment target.
         assertDiagnostics(
-                "def A = class (def x: int) (); def a: A? = null; a?.x = 1",
-                "1:50 Cannot assign to expression");
+                "def A = class (def x: int); def a: A? = null; a?.x = 1",
+                "1:47 Cannot assign to expression");
     }
 
     @Test
@@ -1670,10 +1670,10 @@ public class TypeCheckerTestCase {
                         + "BabbleImpl().m(1)\n"
                         + "def JavaImpl = class () implements java.util.function.IntUnaryOperator ( def applyAsInt = fn (x) -> ( x ) )\n"
                         + "JavaImpl().applyAsInt(1)\n"
-                        + "def EscCls = class (x) ()\n"
+                        + "def EscCls = class (x)\n"
                         + "def Alias = EscCls\n"
                         + "EscCls(1)\n"
-                        + "def EscThis = class (x) () static ( def self = fn () -> ( this ) )\n"
+                        + "def EscThis = class (x) static ( def self = fn () -> ( this ) )\n"
                         + "EscThis(1)\n"
                         + "def never = fn (x) -> ( x )\n"
                         + "def onlyNull = fn (x) -> ( x )\n"
@@ -1724,7 +1724,7 @@ public class TypeCheckerTestCase {
     @Test
     public void testBip021P3GenericFunctionsAndBounds() {
         assertDiagnostics(
-                "def Plain = class () ()\n"
+                "def Plain = class ()\n"
                         + "def biggest of (T: java.lang.Comparable of T) = fn (a: T, b: T): T -> ( if a.compareTo(b) > 0 then ( a ) else ( b ) )\n"
                         + "biggest(3, 7)\n"
                         + "biggest(\"a\", \"b\")\n"
@@ -1737,8 +1737,8 @@ public class TypeCheckerTestCase {
                         + "def both = fn (f: fn of T (t: T): T): string -> ( \"\" + f(1) + f(\"a\") )\n"
                         + "both(fn (t: int): int -> ( t ))\n"
                         + "both(fn (t) -> ( t + 1 ))\n"
-                        + "def badDefault = fn of T (a: T, b: T = null): T -> ( b )\n"
-                        + "def optGen = fn of T (x: T? = null): T? -> ( x )\n"
+                        + "def badDefault of T = fn (a: T, b: T = null): T -> ( b )\n"
+                        + "def optGen of T = fn (x: T? = null): T? -> ( x )\n"
                         + "optGen()\n"
                         + "def okOptGen: int? = optGen()",
                 "5:1 Type error: type argument Plain does not satisfy bound java.lang.Comparable(Plain)",
@@ -1807,20 +1807,20 @@ public class TypeCheckerTestCase {
                 def a2: (any?)! = 1
                 def i2: (int?)! = 3
                 def arr1: array of string! = array.of("a")
-                def arr2: (array of int)! = array.of(1)
-                def arr3: ((array of int)?)! = array.of(1)
-                def m: java.util.Map of (string!, int!)! = java.util.HashMap()
+                def arr2: array! of int = array.of(1)
+                def arr3: (array? of int)! = array.of(1)
+                def m: java.util.Map! of (string!, int!) = java.util.HashMap()
                 def MaybeStr = type string?
                 def ms: MaybeStr! = "ok"
                 def MaybeUnion = type string | int | null
                 def mu: MaybeUnion! = "ok"
                 def G of T = type T?
-                def gs: (G of string)! = "ok"
+                def gs: G! of string = "ok"
                 def id1 of T = fn (v: T!): T -> ( v )
                 def id2 of T = fn (v: (T?)!): T -> ( v )
                 def r1: string = id1("a")
                 def r2: int = id2(7)
-                def C = class (def n: int) ()
+                def C = class (def n: int)
                 def fc1: shared C! = freeze(C(1))
                 def fc2: shared (C?)! = freeze(C(1))
                 def MaybeC = type C?
@@ -1923,9 +1923,9 @@ public class TypeCheckerTestCase {
                 def r4: range of double = 0.0..<1.0
                 def r5: range of string = "a".."z"
                 def q: int = -7 // 3
-                def m: int = -7 mod 3
+                def m: int = -7 % 3
                 def ql: long = -7L // 3
-                def ml: long = -7 mod 3L
+                def ml: long = -7 % 3L
                 var v: int = 17
                 v //= 4
                 """);
@@ -1938,12 +1938,12 @@ public class TypeCheckerTestCase {
                 """
                 def x: int? = null
                 def rBadNull = x..5
-                def C = class () ()
+                def C = class ()
                 def rBadCmp = C()..C()
-                for d in 0.0..1.0 then ( d )
+                for d in 0.0..1.0 do ( d )
                 def s1 = (0.0..1.0).step(2)
                 def s2 = ("a".."z").reversed()
-                def f1 = 1.5 mod 2
+                def f1 = 1.5 % 2
                 def f2 = 1.5 // 2
                 def f3 = (1..5) + 1
                 def f4 = 1..10.step(5)
@@ -1955,16 +1955,16 @@ public class TypeCheckerTestCase {
                 "7:10 Not iterable: range of string is not discrete",
                 "8:10 Not an integer: 1.5",
                 "9:10 Not an integer: 1.5",
-                "10:10 Operator +: range of int(1..5) and int. Parenthesize arithmetic range bounds",
+                "10:10 Operator +: range of int(1..5) and int",
                 "11:13 No such member: step. Parenthesize the range: (1..10).step(5)");
 
         // Literal-zero divisor warnings
         assertWarnings(
                 """
-                def f = fn (x: int): int -> ( (x mod 0) + (x // 0) )
+                def f = fn (x: int): int -> ( (x % 0) + (x // 0) )
                 """,
                 "1:32 Modulo by zero: always throws java.lang.ArithmeticException",
-                "1:44 Division by zero: always throws java.lang.ArithmeticException");
+                "1:42 Division by zero: always throws java.lang.ArithmeticException");
     }
 
     @Test
@@ -2004,8 +2004,8 @@ public class TypeCheckerTestCase {
         // Nested record + union missing witness & unreachable case diagnostics
         assertDiagnostics(
                 """
-                def A = record (x: bool) ()
-                def B = record (y: int) ()
+                def A = record (x: bool)
+                def B = record (y: int)
                 def f = fn (v: A | B): int -> (
                     match v
                     case is A(true) then (1)

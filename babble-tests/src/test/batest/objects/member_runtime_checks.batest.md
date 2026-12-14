@@ -6,7 +6,7 @@ References: `BIP002` (classes, records, objects, static blocks), `BIP046-P3` (Ba
 
 ```babble
 def Bad = class () ( def a = this.b; def b = 1 )
-def r = try ( Bad(); 0 ) catch then ( 7 )
+def r = try ( Bad(); 0 ) catch ( 7 )
 assert(r == 7)
 ```
 
@@ -29,8 +29,8 @@ Member used before definition: later
 ## Writing a def member
 
 ```babble
-;; skip babblebabble: expects a front-end error
-def C = class (def x: int) ()
+# skip babblebabble: expects a front-end error
+def C = class (def x: int)
 def c = C(1)
 c.x = 2
 ```
@@ -57,7 +57,7 @@ assert(C(21).x == 42)
 ## Assigning a method
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def C = class () ( def m = fn (): int -> ( 1 ) )
 def c = C()
 c.m = c.m
@@ -70,8 +70,8 @@ Cannot assign method: m
 ## Writing a missing member
 
 ```babble
-;; skip babblebabble: expects a front-end error
-def C = class () ()
+# skip babblebabble: expects a front-end error
+def C = class ()
 def c = C()
 c.zz = 1
 ```
@@ -83,8 +83,8 @@ No such member: zz
 ## Records are equal by value, class instances by identity
 
 ```babble
-def P = record (x: int, b: bool) ()
-def K = class (def x: int) ()
+def P = record (x: int, b: bool)
+def K = class (def x: int)
 def k = K(1)
 def k2 = k
 assert(P(1, true) == P(1, true) and P(1, true) != P(1, false))
@@ -95,8 +95,8 @@ assert(k == k2 and k != K(1))
 ## Nested records compare and print field by field
 
 ```babble
-def In = record (v: int) ()
-def Out = record (a: In, f: bool) ()
+def In = record (v: int)
+def Out = record (a: In, f: bool)
 def o = Out(In(3), false)
 assert(o == Out(In(3), false) and o != Out(In(4), false))
 println(o)
@@ -109,7 +109,7 @@ Out(a: In(v: 3), f: false)
 ## Printing a class and an interface
 
 ```babble
-def C = class () ()
+def C = class ()
 println(C)
 def I = interface ( def m: fn (): int )
 println(I)
@@ -123,7 +123,7 @@ interface I
 ## A static factory updates a private static counter
 
 ```babble
-def C = class (def v: int) () static (
+def C = class (def v: int) static (
     private var made = 0
     def make = fn io (v: int): C -> ( this.made += 1; this(v) )
     def count = fn io (): int -> ( this.made )
@@ -136,8 +136,8 @@ assert(a.v + b.v == 11 and C.count() == 2)
 ## Writing a static def member
 
 ```babble
-;; skip babblebabble: expects a front-end error
-def C = class () () static ( def k = 1 )
+# skip babblebabble: expects a front-end error
+def C = class () static ( def k = 1 )
 C.k = 2
 ```
 
@@ -148,7 +148,7 @@ Cannot assign to def member: k
 ## Static member used before its definition
 
 ```babble
-def C = class () () static ( def a = this.b; def b = 2 )
+def C = class () static ( def a = this.b; def b = 2 )
 ```
 
 ```error
@@ -181,7 +181,7 @@ assert(a.add(0) == 11 and b.add(0) == 102)
 ## The receiver of a compound assignment is evaluated once
 
 ```babble
-def Box = class (var x: int) ()
+def Box = class (var x: int)
 var calls = 0
 def b = Box(1)
 def get = fn io (): mut shared Box -> ( calls += 1; b )
@@ -195,7 +195,7 @@ assert(b.x == 12 and calls == 2)
 ```babble
 var leak = 0
 def C = class (var x: int) ( init io ( leak = 1; throw exception("boom") ) )
-def r = try ( C(1); 0 ) catch then ( 2 )
+def r = try ( C(1); 0 ) catch ( 2 )
 assert(leak == 1 and r == 2)
 ```
 
@@ -218,8 +218,8 @@ V(x: 5)
 ## A missing operator method
 
 ```babble
-;; skip babblebabble: expects a front-end error
-def E = class () ()
+# skip babblebabble: expects a front-end error
+def E = class ()
 print(E() + 1)
 ```
 

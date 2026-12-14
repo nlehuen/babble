@@ -1,6 +1,6 @@
-;; Pure-Babble Zstandard Dictionary Support (RFC 8878 §5, BIP060-I3).
-;; Supports raw content dictionaries and formatted 0xEC30A437 dictionaries with
-;; preloaded Huffman/FSE decode tables, Huffman encode table, and repeat offsets.
+# Pure-Babble Zstandard Dictionary Support (RFC 8878 §5, BIP060-I3).
+# Supports raw content dictionaries and formatted 0xEC30A437 dictionaries with
+# preloaded Huffman/FSE decode tables, Huffman encode table, and repeat offsets.
 
 def common = import("common.ba")
 def fse = import("fse.ba")
@@ -70,7 +70,7 @@ export def dictionary = fn (data: array of byte): Dictionary -> (
             r2,
             r3
         )
-    ) catch e: common.ZstdError then (
+    ) catch e: common.ZstdError (
         throw common.ZstdError(common.ZstdErrorKind.DICTIONARY_CORRUPT, "Corrupt formatted dictionary: " + e.message, e.offset)
     )
 )

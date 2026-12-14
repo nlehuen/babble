@@ -1,6 +1,6 @@
-;; Operators, JLS numeric promotion, BIP051 bitwise ops, equality, same(), truthiness,
-;; formatting, and scalar conversions for babblebabble (BIP035-I2).
-;; Pure portable Babble (WASM_BARE-clean).
+# Operators, JLS numeric promotion, BIP051 bitwise ops, equality, same(), truthiness,
+# formatting, and scalar conversions for babblebabble (BIP035-I2).
+# Pure portable Babble (WASM_BARE-clean).
 
 def math = import("std/math")
 def text = import("std/text")
@@ -21,7 +21,7 @@ def oneNullName = fn (): mut unique list of string? -> (
     r
 )
 
-;; --- Numeric rank: byte(0) < short(1) < int(2) < long(3) < float(4) < double(5) ---
+# --- Numeric rank: byte(0) < short(1) < int(2) < long(3) < float(4) < double(5) ---
 
 export def NumericRank = enum of int (
     def BYTE = 0
@@ -110,7 +110,7 @@ export def widenNumericToRank = fn (v: shared Val, targetRank: NumericRank): sha
         case NumericRank.DOUBLE then (vals.DoubleVal(asDouble(v)))
 )
 
-;; --- Truthiness (Truth.java) ---
+# --- Truthiness (Truth.java) ---
 
 export def isTruthy = fn io (v: Val): bool -> (
     if v is vals.NullVal then (return false)
@@ -119,9 +119,9 @@ export def isTruthy = fn io (v: Val): bool -> (
     true
 )
 
-;; --- Value description and formatting ---
+# --- Value description and formatting ---
 
-;; `array of array of int` reads as `array of (array of int)`, as Java names nested array types.
+# `array of array of int` reads as `array of (array of int)`, as Java names nested array types.
 def nestedArrayTag = fn (tag: string): string -> (
     if tag.startsWith("array of ") then ("(array of " + nestedArrayTag(tag.substring(9)) + ")") else (tag)
 )
@@ -169,9 +169,9 @@ def formatRange = fn io (v: shared vals.RangeVal, hook: shared CallHook?): strin
     def sep = if v.inclusive then ("..") else ("..<")
     def base = formatVal(v.startVal, hook) + sep + formatVal(v.endVal, hook)
     def hasStep = match v.rangeKind
-        case vals.RangeKind.INT | vals.RangeKind.CHAR | vals.RangeKind.ENUM then (asInt(v.stepVal) != 1)
+        case vals.RangeKind.INT or vals.RangeKind.CHAR or vals.RangeKind.ENUM then (asInt(v.stepVal) != 1)
         case vals.RangeKind.LONG then (asLong(v.stepVal) != 1L)
-        case vals.RangeKind.DOUBLE | vals.RangeKind.COMPARABLE then (false)
+        case vals.RangeKind.DOUBLE or vals.RangeKind.COMPARABLE then (false)
     if not hasStep and not v.reversed then (
         return base
     )
@@ -215,7 +215,7 @@ export def formatVal = fn io (v: shared Val, hook: shared CallHook?): string -> 
             sb.append("(")
             var shown = 0
             var i = 0
-            while i < v.cls.fieldDecls.size() then (
+            while i < v.cls.fieldDecls.size() do (
                 def fd = v.cls.fieldDecls.get(i)
                 if fd.fromHeader then (
                     if shown > 0 then (
@@ -242,7 +242,7 @@ export def formatVal = fn io (v: shared Val, hook: shared CallHook?): string -> 
             def sb = text.StringBuilder()
             sb.append("[")
             var i = 0
-            while i < items.size() then (
+            while i < items.size() do (
                 if i > 0 then (
                     sb.append(", ")
                 )
@@ -260,7 +260,7 @@ export def formatVal = fn io (v: shared Val, hook: shared CallHook?): string -> 
         def sb = text.StringBuilder()
         sb.append("tuple(")
         var i = 0
-        while i < items.size() then (
+        while i < items.size() do (
             if i > 0 then (
                 sb.append(", ")
             )
@@ -279,7 +279,7 @@ export def formatVal = fn io (v: shared Val, hook: shared CallHook?): string -> 
             def sb = text.StringBuilder()
             sb.append("[")
             var i = 0
-            while i < items.size() then (
+            while i < items.size() do (
                 if i > 0 then (
                     sb.append(", ")
                 )
@@ -301,7 +301,7 @@ export def formatVal = fn io (v: shared Val, hook: shared CallHook?): string -> 
             def sb = text.StringBuilder()
             sb.append("[")
             var i = 0
-            while i < items.size() then (
+            while i < items.size() do (
                 if i > 0 then (
                     sb.append(", ")
                 )
@@ -323,7 +323,7 @@ export def formatVal = fn io (v: shared Val, hook: shared CallHook?): string -> 
             def sb = text.StringBuilder()
             sb.append("{")
             var i = 0
-            while i < entries.size() then (
+            while i < entries.size() do (
                 if i > 0 then (
                     sb.append(", ")
                 )
@@ -346,7 +346,7 @@ export def formatVal = fn io (v: shared Val, hook: shared CallHook?): string -> 
     if v is vals.RangeVal then (
         return formatRange(v, hook)
     )
-    ;; `BabbleClass.toString` and `BabbleInterface.toString`.
+    # `BabbleClass.toString` and `BabbleInterface.toString`.
     if v is vals.ClassVal then (return "class " + v.name)
     if v is vals.InterfaceVal then (return "interface " + v.name)
     if v is vals.FnVal then (return if v.name != null then ("function " + v.name) else ("function"))
@@ -354,7 +354,7 @@ export def formatVal = fn io (v: shared Val, hook: shared CallHook?): string -> 
     describeVal(v)
 )
 
-;; --- Equality, hashing, ordering, and value-based same() ---
+# --- Equality, hashing, ordering, and value-based same() ---
 
 def truncInt = fn (x: long): int -> (
     def u = x & 4294967295L
@@ -383,7 +383,7 @@ export def valHash = fn io (v: shared Val, hook: shared CallHook?): int -> (
     if v is vals.StringVal then (
         var h = 0
         var i = 0
-        while i < v.v.length() then (
+        while i < v.v.length() do (
             h = 31 * h + int(v.v.charAt(i))
             i += 1
         )
@@ -391,35 +391,35 @@ export def valHash = fn io (v: shared Val, hook: shared CallHook?): int -> (
     )
     if v is vals.ArrayVal then (
         var h = 1
-        for item in vals.arrayItems(v) then (
+        for item in vals.arrayItems(v) do (
             h = 31 * h + valHash(item, hook)
         )
         return h
     )
     if v is vals.TupleVal then (
         var h = 1
-        for item in vals.tupleItems(v) then (
+        for item in vals.tupleItems(v) do (
             h = 31 * h + valHash(item, hook)
         )
         return h
     )
     if v is vals.ListVal then (
         var h = 1
-        for item in vals.listItems(v) then (
+        for item in vals.listItems(v) do (
             h = 31 * h + valHash(item, hook)
         )
         return h
     )
     if v is vals.SetVal then (
         var h = 0
-        for item in vals.setItems(v) then (
+        for item in vals.setItems(v) do (
             h += valHash(item, hook)
         )
         return h
     )
     if v is vals.MapVal then (
         var h = 0
-        for p in vals.mapEntries(v) then (
+        for p in vals.mapEntries(v) do (
             h += valHash(p.key, hook) ^ valHash(p.value, hook)
         )
         return h
@@ -442,7 +442,7 @@ export def valHash = fn io (v: shared Val, hook: shared CallHook?): int -> (
             var h = 1
             def cnt = vals.instFieldCount(v)
             var i = 0
-            while i < cnt then (
+            while i < cnt do (
                 h = 31 * h + valHash(vals.instGetField(v, i), hook)
                 i += 1
             )
@@ -464,8 +464,8 @@ def numKind = fn (v: shared Val): int -> (
     0
 )
 
-;; Java `equals` between collection keys and elements: numbers and chars of different types are
-;; different keys, and an array equals only itself.
+# Java `equals` between collection keys and elements: numbers and chars of different types are
+# different keys, and an array equals only itself.
 export def keyEqual = fn io (a: shared Val, b: shared Val, hook: shared CallHook?): bool -> (
     if a is vals.ArrayVal or b is vals.ArrayVal then (
         return a is vals.ArrayVal and b is vals.ArrayVal and a.heapId == b.heapId
@@ -475,8 +475,8 @@ export def keyEqual = fn io (a: shared Val, b: shared Val, hook: shared CallHook
     valEqual(a, b, hook)
 )
 
-;; The hash a map stores for a key: an array hashes by identity, as it compares, and an instance
-;; of a plain class by its class, since collections compare those by reference.
+# The hash a map stores for a key: an array hashes by identity, as it compares, and an instance
+# of a plain class by its class, since collections compare those by reference.
 export def keyHash = fn io (v: shared Val, hook: shared CallHook?): int -> (
     if v is vals.ArrayVal then (return v.heapId)
     if v is vals.InstanceVal and not v.cls.isRecord and not v.cls.isEnum then (return v.cls.id)
@@ -504,7 +504,7 @@ export def valEqual = fn io (a: shared Val, b: shared Val, hook: shared CallHook
         def bi = vals.arrayItems(b)
         if ai.size() != bi.size() then (return false)
         var i = 0
-        while i < ai.size() then (
+        while i < ai.size() do (
             def xa = ai.get(i)
             def xb = bi.get(i)
             if xa is vals.DoubleVal and xb is vals.DoubleVal then (
@@ -523,7 +523,7 @@ export def valEqual = fn io (a: shared Val, b: shared Val, hook: shared CallHook
         def bi = vals.tupleItems(b)
         if ai.size() != bi.size() then (return false)
         var i = 0
-        while i < ai.size() then (
+        while i < ai.size() do (
             if not valEqual(ai.get(i), bi.get(i), hook) then (return false)
             i += 1
         )
@@ -534,7 +534,7 @@ export def valEqual = fn io (a: shared Val, b: shared Val, hook: shared CallHook
         def bi = vals.listItems(b)
         if ai.size() != bi.size() then (return false)
         var i = 0
-        while i < ai.size() then (
+        while i < ai.size() do (
             if not valEqual(ai.get(i), bi.get(i), hook) then (return false)
             i += 1
         )
@@ -544,9 +544,9 @@ export def valEqual = fn io (a: shared Val, b: shared Val, hook: shared CallHook
         def ai = vals.setItems(a)
         def bi = vals.setItems(b)
         if ai.size() != bi.size() then (return false)
-        for x in ai then (
+        for x in ai do (
             var found = false
-            for y in bi then (
+            for y in bi do (
                 if valEqual(x, y, hook) then (
                     found = true
                     break
@@ -560,9 +560,9 @@ export def valEqual = fn io (a: shared Val, b: shared Val, hook: shared CallHook
         def ae = vals.mapEntries(a)
         def be = vals.mapEntries(b)
         if ae.size() != be.size() then (return false)
-        for ea in ae then (
+        for ea in ae do (
             var found = false
-            for eb in be then (
+            for eb in be do (
                 if valEqual(ea.key, eb.key, hook) then (
                     if not valEqual(ea.value, eb.value, hook) then (return false)
                     found = true
@@ -599,7 +599,7 @@ export def valEqual = fn io (a: shared Val, b: shared Val, hook: shared CallHook
             def cnt = vals.instFieldCount(a)
             if cnt != vals.instFieldCount(b) then (return false)
             var i = 0
-            while i < cnt then (
+            while i < cnt do (
                 if not valEqual(vals.instGetField(a, i), vals.instGetField(b, i), hook) then (
                     return false
                 )
@@ -656,7 +656,7 @@ export def valSame = fn io (a: shared Val, b: shared Val): bool -> (
         def bi = vals.tupleItems(b)
         if ai.size() != bi.size() then (return false)
         var i = 0
-        while i < ai.size() then (
+        while i < ai.size() do (
             if not valSame(ai.get(i), bi.get(i)) then (return false)
             i += 1
         )
@@ -678,7 +678,7 @@ export def valSame = fn io (a: shared Val, b: shared Val): bool -> (
             def cnt = vals.instFieldCount(a)
             if cnt != vals.instFieldCount(b) then (return false)
             var i = 0
-            while i < cnt then (
+            while i < cnt do (
                 if not valSame(vals.instGetField(a, i), vals.instGetField(b, i)) then (
                     return false
                 )
@@ -718,7 +718,7 @@ export def valCompare = fn io (a: shared Val, b: shared Val, hook: shared CallHo
         def bi = vals.tupleItems(b)
         def minLen = if ai.size() < bi.size() then (ai.size()) else (bi.size())
         var i = 0
-        while i < minLen then (
+        while i < minLen do (
             def cmp = valCompare(ai.get(i), bi.get(i), hook)
             if cmp != 0 then (return cmp)
             i += 1
@@ -741,7 +741,7 @@ export def valCompare = fn io (a: shared Val, b: shared Val, hook: shared CallHo
     0
 )
 
-;; --- Arithmetic, bitwise, and unary operators ---
+# --- Arithmetic, bitwise, and unary operators ---
 
 def operatorMethodName = fn (op: string): string? -> (
     match op
@@ -750,7 +750,7 @@ def operatorMethodName = fn (op: string): string? -> (
         case "*" then ("times")
         case "/" then ("div")
         case "//" then ("floorDiv")
-        case "mod" then ("mod")
+        case "%" then ("mod")
         case "&" then ("bitAnd")
         case "|" then ("bitOr")
         case "^" then ("bitXor")
@@ -778,14 +778,14 @@ def floorModInt = fn (a: int, b: int): int -> (
     if b == 0 then (
         vals.runtimeError("java.lang.ArithmeticException: / by zero")
     )
-    a mod b
+    a % b
 )
 
 def floorModLong = fn (a: long, b: long): long -> (
     if b == 0L then (
         vals.runtimeError("java.lang.ArithmeticException: / by zero")
     )
-    a mod b
+    a % b
 )
 
 export def evalUnaryNeg = fn io (v: shared Val, hook: shared CallHook?): shared Val -> (
@@ -829,9 +829,9 @@ def valScalarEqual = fn io (a: shared Val, b: shared Val, hook: shared CallHook?
 )
 
 export def evalBinary = fn io (op: string, a: shared Val, b: shared Val, hook: shared CallHook?): shared Val -> (
-    ;; 1. Equality and ordering
+    # 1. Equality and ordering
     if op == "==" then (return vals.boolVal(valScalarEqual(a, b, hook)))
-    if op == "!=" or op == "<>" then (return vals.boolVal(not valScalarEqual(a, b, hook)))
+    if op == "!=" then (return vals.boolVal(not valScalarEqual(a, b, hook)))
     if op == "<" or op == "<=" or op == ">" or op == ">=" then (
         if isNumber(a) and isNumber(b) then (
             def da = asDouble(a)
@@ -862,7 +862,7 @@ export def evalBinary = fn io (op: string, a: shared Val, b: shared Val, hook: s
             else (vals.boolVal(cmp >= 0))
     )
 
-    ;; 2. Operator methods on Babble instances first
+    # 2. Operator methods on Babble instances first
     if a is vals.InstanceVal and hook != null then (
         def mname = operatorMethodName(op)
         if mname != null then (
@@ -873,19 +873,19 @@ export def evalBinary = fn io (op: string, a: shared Val, b: shared Val, hook: s
         )
     )
 
-    ;; 3. String concatenation for +
+    # 3. String concatenation for +
     if op == "+" and (a is vals.StringVal or b is vals.StringVal) then (
         return vals.StringVal(formatVal(a, hook) + formatVal(b, hook))
     )
 
-    ;; 4. Boolean non-short-circuiting &, |, ^ (BIP051)
+    # 4. Boolean non-short-circuiting &, |, ^ (BIP051)
     if a is vals.BoolVal and b is vals.BoolVal then (
         if op == "&" then (return vals.boolVal(a.v & b.v))
         if op == "|" then (return vals.boolVal(a.v | b.v))
         if op == "^" then (return vals.boolVal(a.v ^ b.v))
     )
 
-    ;; 5. Bitwise and shift operators (BIP051)
+    # 5. Bitwise and shift operators (BIP051)
     if op == "&" or op == "|" or op == "^" then (
         if not isIntegral(a) or not isIntegral(b) then (
             vals.runtimeError("Bitwise operator " + op + " requires integral or bool operands")
@@ -924,7 +924,7 @@ export def evalBinary = fn io (op: string, a: shared Val, b: shared Val, hook: s
             else (vals.IntVal(ia >>> shift))
     )
 
-    ;; 6. Numeric arithmetic (+, -, *, /, //, mod)
+    # 6. Numeric arithmetic (+, -, *, /, //, mod)
     def ra = numericRank(a)
     def rb = numericRank(b)
     if ra == null or rb == null then (
@@ -936,7 +936,7 @@ export def evalBinary = fn io (op: string, a: shared Val, b: shared Val, hook: s
     )
     def mr = if ra! > rb! then (ra!) else (rb!)
 
-    ;; Division / always produces float (when both <= float and at least one is float) or double
+    # Division / always produces float (when both <= float and at least one is float) or double
     if op == "/" then (
         if mr == NumericRank.FLOAT then (
             return vals.FloatVal(asFloat(a) / asFloat(b))
@@ -950,7 +950,7 @@ export def evalBinary = fn io (op: string, a: shared Val, b: shared Val, hook: s
         vals.runtimeError("Not an integer: " + describeVal(if numericRank(a)! > NumericRank.LONG then (a) else (b)))
     )
 
-    if op == "mod" then (
+    if op == "%" then (
         if mr <= NumericRank.INT then (return vals.IntVal(floorModInt(asInt(a), asInt(b))))
         if mr == NumericRank.LONG then (return vals.LongVal(floorModLong(asLong(a), asLong(b))))
         vals.runtimeError("Not an integer: " + describeVal(if numericRank(a)! > NumericRank.LONG then (a) else (b)))
@@ -992,7 +992,7 @@ export def evalBinary = fn io (op: string, a: shared Val, b: shared Val, hook: s
         else (vals.runtimeError("Unknown operator: " + op))
 )
 
-;; --- Scalar conversion built-ins (byte, short, int, long, float, double, bool, char, string) ---
+# --- Scalar conversion built-ins (byte, short, int, long, float, double, bool, char, string) ---
 
 def excMsg = fn (e: exception, fallback: string): string -> (
     def m = e.getMessage()
@@ -1083,12 +1083,12 @@ export def convertScalar = fn io (target: string, v: shared Val, hook: shared Ca
                 vals.runtimeError("Cannot convert " + describeVal(v) + " to double")
             )
             else (vals.runtimeError("Unknown conversion: " + target))
-    ) catch e: exception then (
+    ) catch e: exception (
         vals.runtimeError(excMsg(e, "Conversion failed: " + target))
     )
 )
 
-;; --- Literal number parsing (handles decimal, 0x hex, 0b binary, _ separators, L/f/d suffixes) ---
+# --- Literal number parsing (handles decimal, 0x hex, 0b binary, _ separators, L/f/d suffixes) ---
 
 export def stripUnderscores = fn (raw: string): string -> (
     if not raw.contains("_") then (
@@ -1096,7 +1096,7 @@ export def stripUnderscores = fn (raw: string): string -> (
     )
     def sb = text.StringBuilder()
     var i = 0
-    while i < raw.length() then (
+    while i < raw.length() do (
         def c = raw.charAt(i)
         if c != '_' then (
             sb.appendChar(c)
@@ -1109,7 +1109,7 @@ export def stripUnderscores = fn (raw: string): string -> (
 def parseRadixLong = fn (digits: string, radix: int): long -> (
     var acc = 0L
     var i = 0
-    while i < digits.length() then (
+    while i < digits.length() do (
         def c = digits.charAt(i)
         def d = if c >= '0' and c <= '9' then (
             int(c) - int('0')
@@ -1140,7 +1140,7 @@ export def parseIntLit = fn (raw: string): shared Val -> (
     )
     try (
         vals.IntVal(int(clean))
-    ) catch e: exception then (
+    ) catch e: exception (
         vals.runtimeError(excMsg(e, "Invalid int literal: " + raw))
     )
 )
@@ -1161,13 +1161,13 @@ export def parseLongLit = fn (raw: string): shared Val -> (
     )
     try (
         vals.LongVal(long(clean))
-    ) catch e: exception then (
+    ) catch e: exception (
         vals.runtimeError(excMsg(e, "Invalid long literal: " + raw))
     )
 )
 
 def parseHexDoubleBody = fn (clean: string): double -> (
-    ;; clean starts with 0x/0X and contains p/P binary exponent (Wasm-portable IEEE hex float).
+    # clean starts with 0x/0X and contains p/P binary exponent (Wasm-portable IEEE hex float).
     var pIdx = clean.indexOf("p")
     if pIdx < 0 then (pIdx = clean.indexOf("P"))
     def mantPart = clean.substring(2, pIdx)
@@ -1178,7 +1178,7 @@ def parseHexDoubleBody = fn (clean: string): double -> (
     def allHex = intHex + fracHex
     var mant = 0.0
     var i = 0
-    while i < allHex.length() then (
+    while i < allHex.length() do (
         def c = allHex.charAt(i)
         def d = if c >= '0' and c <= '9' then (int(c) - int('0')) else if c >= 'a' and c <= 'f' then (10 + int(c) - int('a')) else (10 + int(c) - int('A'))
         mant = mant * 16.0 + double(d)
@@ -1190,19 +1190,19 @@ def parseHexDoubleBody = fn (clean: string): double -> (
     if exp > 2100 then (exp = 2100)
     if exp < -2100 then (exp = -2100)
     var scaled = mant
-    while exp >= 32 then (
+    while exp >= 32 do (
         scaled = scaled * 4294967296.0
         exp -= 32
     )
-    while exp > 0 then (
+    while exp > 0 do (
         scaled = scaled * 2.0
         exp -= 1
     )
-    while exp <= -32 then (
+    while exp <= -32 do (
         scaled = scaled / 4294967296.0
         exp += 32
     )
-    while exp < 0 then (
+    while exp < 0 do (
         scaled = scaled / 2.0
         exp += 1
     )
@@ -1219,7 +1219,7 @@ export def parseFloatLit = fn (raw: string): shared Val -> (
     )
     try (
         vals.FloatVal(float(clean))
-    ) catch e: exception then (
+    ) catch e: exception (
         vals.runtimeError(excMsg(e, "Invalid float literal: " + raw))
     )
 )
@@ -1234,7 +1234,7 @@ export def parseDoubleLit = fn (raw: string): shared Val -> (
     )
     try (
         vals.DoubleVal(double(clean))
-    ) catch e: exception then (
+    ) catch e: exception (
         vals.runtimeError(excMsg(e, "Invalid double literal: " + raw))
     )
 )

@@ -3,12 +3,12 @@
 References: BIP014-I2, org.babblelang.opt.hir.InlinePass, org.babblelang.opt.hir.HirDcePass
 
 ```babble
-;; babble module=dce_mod.ba
+# babble module=dce_mod.ba
 export def val = 10
 ```
 
 ```babble
-;; babble preamble
+# babble preamble
 def addMul = fn (a: int, b: int): int -> (
     def s = a + b
     def d = a - b
@@ -69,7 +69,7 @@ class Calc (n:int)
 ## InlinePass error line-number preservation (inlined cast failure vs interpreter)
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def toInt = fn (v: any?): int -> ( v as int )
 def caller = fn (v: any?): int -> ( toInt(v) )
 caller(null)
@@ -94,14 +94,14 @@ fn caller (v:obj) -> int {pure unique}
 ## InlinePass alpha-renaming across if/else inner defs, for loops, and small while loops
 
 ```babble
-;; skip interpreter-lean: unsupported: 'list'
+# skip interpreter-lean: unsupported: 'list'
 def inlBlocks = fn (n: int, xs: list of int): int -> (
     var res = 0
     if n > 0 then (def inner = n * 2; res += inner) else (res = 1)
-    for e in xs then (res += e)
+    for e in xs do (res += e)
     res
 )
-def smallWhile = fn (x: int): int -> (var i = x; while i < 3 then (i += 1); i)
+def smallWhile = fn (x: int): int -> (var i = x; while i < 3 do (i += 1); i)
 assert(inlBlocks(3, list(1, 2)) == 9 and inlBlocks(0, list(4)) == 5 and smallWhile(2) == 3)
 ```
 
@@ -231,7 +231,7 @@ fn passRec (n:int) -> int {nothrow unique}
 ## InlinePass.scanCalleeBody guards: local interface and block cell capture
 
 ```babble
-;; skip interpreter-lean: unsupported: 'is'
+# skip interpreter-lean: unsupported: 'is'
 def smallIface = fn (x: any): int -> (def LI = interface (); if x is LI then (0) else (1))
 def smallBlkCell = fn (x: int): int -> ((def c = x + 1; def f = fn (): int -> (c); f()))
 assert(smallIface(1) == 1 and smallBlkCell(4) == 5)
@@ -273,10 +273,10 @@ top-level:
 ## InlinePass.scanCalleeBody guard: for-loop cell capture
 
 ```babble
-;; skip interpreter-lean: unsupported: 'list'
+# skip interpreter-lean: unsupported: 'list'
 def smallForCell = fn (xs: list of int): int -> (
     def fs = (list of (fn (): int))()
-    for e in xs then (fs.add(fn (): int -> (e)))
+    for e in xs do (fs.add(fn (): int -> (e)))
     fs.get(0)()
 )
 assert(smallForCell(list(9, 10)) == 9)
@@ -340,7 +340,7 @@ fn run (v:int) -> int {io}
 ## InlinePass: isNoOpWidening across ranks 1/3/4/5 and alphaRename widened Const substitution
 
 ```babble
-;; skip interpreter-lean: unsupported: float literal
+# skip interpreter-lean: unsupported: float literal
 def wS = fn (x: byte): short -> (x)
 def wL = fn (x: int): long -> (x + 1L)
 def wF = fn (x: int): float -> (x + 1.5f)
@@ -373,7 +373,7 @@ fn run (b:byte, i:int, f:float) -> bool {pure unique}
 ## InlinePass: widened single-stmt inline call and trailing-return callee
 
 ```babble
-;; skip interpreter-lean: unsupported: 'double'
+# skip interpreter-lean: unsupported: 'double'
 def idI = fn (x: int): int -> (x)
 def idR = fn (x: int): int -> (return x)
 def run = fn (p: int): double -> (
@@ -407,7 +407,7 @@ fn run (p:int) -> double {nothrow monotone unique}
 ## Canonical HIR golden: small-function inlining and dead-code elimination (-O0 vs -O1)
 
 ```babble
-;; skip babblebabble: expects front-end warnings
+# skip babblebabble: expects front-end warnings
 def caller = fn (x: int): int -> (
     def dead = addMul(x, 1)
     discard(dead)

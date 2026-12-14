@@ -3,8 +3,8 @@
 References: `BIP001-I2`, `BIP014-I2`, `org.babblelang.opt.hir.HirTryNormalize`.
 
 ```babble
-;; babble preamble
-def parse = fn io (s: string): int -> (try (java.lang.Integer.parseInt(s)) catch then (throw exception("bad")))
+# babble preamble
+def parse = fn io (s: string): int -> (try (java.lang.Integer.parseInt(s)) catch (throw exception("bad")))
 def fail of T = fn io (f: bool, v: T): T -> (if f then (throw exception("e")) else (v))
 ```
 
@@ -19,8 +19,8 @@ wasm, native: not portable: java.lang.Integer.parseInt
 ```babble
 def addSh = fn io (a: short, b: short): int -> (a + b)
 def run = fn io (b: byte, sh: short, s: string): int -> (
-  def r1 = addSh(b, try (short(parse(s))) catch: exception then (short(1)))
-  def r2 = sh + (try (parse(s)) catch: exception then (1))
+  def r1 = addSh(b, try (short(parse(s))) catch: exception (short(1)))
+  def r2 = sh + (try (parse(s)) catch: exception (1))
   r1 + r2
 )
 assert(run(byte(2), short(3), "5") == 15 and run(byte(2), short(3), "x") == 7)
@@ -111,7 +111,7 @@ fn run (b:byte, sh:short, s:obj) -> int {io}
 
 ```babble
 def run = fn io (n: int, s: string): long -> (
-  n + (try (long(parse(s))) catch: exception then (1L))
+  n + (try (long(parse(s))) catch: exception (1L))
 )
 assert(run(4, "5") == 9L and run(4, "x") == 5L)
 ```
@@ -162,8 +162,8 @@ fn run (n:int, s:obj) -> long {io}
 
 ```babble
 def run = fn io (n: int, s: string): double -> (
-    def r4 = n + (try (float(parse(s))) catch: exception then (1.0f))
-    def r5 = n + (try (double(parse(s))) catch: exception then (1.0))
+    def r4 = n + (try (float(parse(s))) catch: exception (1.0f))
+    def r5 = n + (try (double(parse(s))) catch: exception (1.0))
     double(r4) + r5
 )
 assert(run(4, "5") == 18.0 and run(4, "x") == 10.0)
@@ -251,8 +251,8 @@ fn run (n:int, s:obj) -> double {io}
 
 ```babble
 def run = fn io (s: string, f: bool): int -> (
-    def i1 = if (try (parse(s) > 0) catch: exception then (false)) then (1) else (2)
-    def i2 = if f then (try (parse(s)) catch: exception then (3)) else (try (parse(s) + 1) catch: exception then (4))
+    def i1 = if (try (parse(s) > 0) catch: exception (false)) then (1) else (2)
+    def i2 = if f then (try (parse(s)) catch: exception (3)) else (try (parse(s) + 1) catch: exception (4))
     i1 + i2
 )
 assert(run("2", false) == 4 and run("bad", true) == 5)
@@ -333,8 +333,8 @@ fn run (s:obj, f:bool) -> int {io}
 
 ```babble
 def run = fn io (s: string): int -> (
-    var w = 0; while (try (parse(s) > w) catch: exception then (false)) then (w += 1)
-    var wb = 0; while wb < 1 then (wb += try (parse(s)) catch: exception then (1))
+    var w = 0; while (try (parse(s) > w) catch: exception (false)) do (w += 1)
+    var wb = 0; while wb < 1 do (wb += try (parse(s)) catch: exception (1))
     w + wb
 )
 assert(run("2") == 4 and run("bad") == 1)
@@ -406,13 +406,13 @@ fn run (s:obj) -> int {io}
 ## Control-flow containsTry: For (iterable, body) and RecordNew classRef
 
 ```babble
-def Pair = record (a: int, b: int) ()
+def Pair = record (a: int, b: int)
 def run = fn io (s: string, f: bool): int -> (
     var fs = 0
-    for e in (try (fail(f, list(1, 2))) catch: exception then (list(3))) then (
-        fs += e + (try (parse(s)) catch: exception then (0))
+    for e in (try (fail(f, list(1, 2))) catch: exception (list(3))) do (
+        fs += e + (try (parse(s)) catch: exception (0))
     )
-    def p = (try (fail(f, Pair)) catch: exception then (Pair))(1, 2)
+    def p = (try (fail(f, Pair)) catch: exception (Pair))(1, 2)
     fs + p.a + p.b
 )
 assert(run("2", false) == 10 and run("bad", true) == 6)

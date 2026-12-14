@@ -113,7 +113,7 @@ public class OwnershipTestCase {
         // Narrowing `shared any` (`const shared`) via `is Box` MUST NOT lose `const shared`!
         assertHasError(
                 """
-                def Box = class (var a: int) ()
+                def Box = class (var a: int)
                 def a: shared any = freeze(Box(5))
                 def b: mut Box? = if a is Box then ( a ) else ( null )
                 """,
@@ -122,7 +122,7 @@ public class OwnershipTestCase {
         // Positive case: narrowing `shared any` via `is Box` preserves `const shared`!
         String ok =
                 """
-                def Box = class (var a: int) ()
+                def Box = class (var a: int)
                 def a: shared any = freeze(Box(5))
                 def c: shared Box? = if a is Box then ( a ) else ( null )
                 if c != null then ( c.a ) else ( 0 )
@@ -133,7 +133,7 @@ public class OwnershipTestCase {
         // Direct `shared Box` cannot unwrap back to `mut Box` either!
         assertHasError(
                 """
-                def Box = class (var a: int) ()
+                def Box = class (var a: int)
                 def a: shared Box = freeze(Box(5))
                 def b: mut Box = a
                 """,
@@ -142,7 +142,7 @@ public class OwnershipTestCase {
         // `is <cap> T` is rejected statically (BIP053-I3)
         assertHasError(
                 """
-                def Box = class (var x: int) ()
+                def Box = class (var x: int)
                 def f = fn (x: any): bool -> ( x is shared Box )
                 """,
                 "Cannot test capability with 'is'");
@@ -158,7 +158,7 @@ public class OwnershipTestCase {
                 def Dog = class (var name: string) implements Animal (
                     def sound = fn (): string -> ( "woof:" + this.name )
                 )
-                def Holder of T = class (def item: T) ()
+                def Holder of T = class (def item: T)
                 def makeFrozenDogs = fn (): shared list of Dog -> (
                     def xs = list(Dog("rex"))
                     freeze(move(xs))
@@ -175,7 +175,7 @@ public class OwnershipTestCase {
         // Field write on const shared value is rejected
         assertHasError(
                 """
-                def Box = class (var x: int) ()
+                def Box = class (var x: int)
                 def f = fn (b: shared Box) -> ( b.x = 2 )
                 """,
                 "Cannot assign to field .x through const shared reference");
@@ -184,8 +184,8 @@ public class OwnershipTestCase {
         // (cannot mutate inner.v!)
         assertHasError(
                 """
-                def Inner = class (var v: int) ()
-                def Outer = class (def inner: mut Inner) ()
+                def Inner = class (var v: int)
+                def Outer = class (def inner: mut Inner)
                 def f = fn (o: shared Outer) -> (
                     def i = o.inner
                     i.v = 9
@@ -204,7 +204,7 @@ public class OwnershipTestCase {
                 "Cannot call mut method on const shared value");
         assertHasError(
                 """
-                def Box = class (var x: int) ()
+                def Box = class (var x: int)
                 def f = fn (xs: shared list of int) -> ( xs.add(1) )
                 """,
                 "Cannot call mut method add on const shared value");
@@ -212,7 +212,7 @@ public class OwnershipTestCase {
         // Built-ins `same`, `classof`, `discard` accept `const unique` / `const shared` (BIP007-D9)
         String builtins =
                 """
-                def Box = class (var x: int) ()
+                def Box = class (var x: int)
                 def f = fn (): bool -> (
                     def b = freeze(Box(1))
                     discard(classof(b))
@@ -261,7 +261,7 @@ public class OwnershipTestCase {
         // Explicit `move(x)` + use-after-move rejected
         assertHasError(
                 """
-                def Box = class (var x: int) ()
+                def Box = class (var x: int)
                 def f = fn (): int -> (
                     def b = Box(1)
                     def c = move(b)
@@ -274,7 +274,7 @@ public class OwnershipTestCase {
         // `move(x)` on a named binding
         assertHasError(
                 """
-                def Box = class (var x: int) ()
+                def Box = class (var x: int)
                 def f = fn (): int -> (
                     def b = Box(1)
                     def fb = freeze(move(b))
@@ -284,7 +284,7 @@ public class OwnershipTestCase {
                 "Use of moved variable b");
         assertHasError(
                 """
-                def Box = class (var x: int) ()
+                def Box = class (var x: int)
                 def f = fn (): int -> (
                     def b = Box(1)
                     def fb = freeze(b)
@@ -296,7 +296,7 @@ public class OwnershipTestCase {
         // Move on one branch of `if` makes variable @MOVED after merge until reassigned!
         assertHasError(
                 """
-                def Box = class (var x: int) ()
+                def Box = class (var x: int)
                 def f = fn (flag: bool): int -> (
                     def b = Box(1)
                     if flag then (
@@ -311,7 +311,7 @@ public class OwnershipTestCase {
         // Reassigning after move restores usability!
         String reassign =
                 """
-                def Box = class (var x: int) ()
+                def Box = class (var x: int)
                 def f = fn (flag: bool): int -> (
                     var b = Box(1)
                     var sum = 0
@@ -331,7 +331,7 @@ public class OwnershipTestCase {
         // Aliasing `def alias = b` without `move` demotes both to @EXTERNAL
         assertHasError(
                 """
-                def Box = class (var x: int) ()
+                def Box = class (var x: int)
                 def f = fn (): int -> (
                     def b = Box(1)
                     def alias = b
@@ -344,7 +344,7 @@ public class OwnershipTestCase {
         // Freezing a non-unique parameter is rejected
         assertHasError(
                 """
-                def Box = class (var x: int) ()
+                def Box = class (var x: int)
                 def f = fn (b: Box): shared Box -> ( freeze(b) )
                 """,
                 "Cannot freeze borrowed parameter b");
@@ -355,7 +355,7 @@ public class OwnershipTestCase {
         // Consuming `mut unique` param vs default `@BORROWED` param
         String uniqueParams =
                 """
-                def Box = class (var x: int) ()
+                def Box = class (var x: int)
                 def consume = fn (b: mut unique Box): mut unique Box -> (
                     b.x = b.x + 1
                     b
@@ -375,7 +375,7 @@ public class OwnershipTestCase {
         // Consuming `mut unique` param moves caller's variable -> use after call rejected!
         assertHasError(
                 """
-                def Box = class (var x: int) ()
+                def Box = class (var x: int)
                 def consume = fn (b: mut unique Box): int -> ( b.x )
                 def run = fn (): int -> (
                     def b = Box(10)
@@ -388,7 +388,7 @@ public class OwnershipTestCase {
         // `mut` param enforces exclusivity (aliasing two args rejected)
         assertHasError(
                 """
-                def Box = class (var x: int) ()
+                def Box = class (var x: int)
                 def both = fn (a: mut Box, b: Box): int -> ( a.x = a.x + b.x; a.x )
                 def run = fn (): int -> (
                     def b = Box(10)
@@ -400,7 +400,7 @@ public class OwnershipTestCase {
         // `: mut unique T` rejects returning non-unique param
         assertHasError(
                 """
-                def Box = class (var x: int) ()
+                def Box = class (var x: int)
                 def bad = fn (b: Box): mut unique Box -> ( b )
                 """,
                 "declared unique return violates unique guarantee");
@@ -408,7 +408,7 @@ public class OwnershipTestCase {
         // RM005 core collection `unique` constructors & mutators (BIP007-D6)
         String collections =
                 """
-                def Box = class (var x: int) ()
+                def Box = class (var x: int)
                 def build = fn (): shared list of mut Box -> (
                     def xs = (list of mut Box)(Box(1))
                     def b = Box(2)
@@ -431,7 +431,7 @@ public class OwnershipTestCase {
         // cannot freeze!
         assertHasError(
                 """
-                def Box = class (var x: int) ()
+                def Box = class (var x: int)
                 def bad = fn (src: list of mut Box): shared list of mut Box -> (
                     def cp = (list of mut Box)(from: src)
                     freeze(move(cp))
@@ -442,7 +442,7 @@ public class OwnershipTestCase {
         // Storing a `mut shared` param into a unique list demotes the list -> cannot freeze!
         assertHasError(
                 """
-                def Box = class (var x: int) ()
+                def Box = class (var x: int)
                 def bad = fn (s: mut shared Box): shared list of mut Box -> (
                     def xs = (list of mut Box)(Box(1))
                     xs.add(s)
@@ -486,7 +486,7 @@ public class OwnershipTestCase {
         // `const unique` / `const shared` passes directly to default read-only borrowed params
         String frozenBorrow =
                 """
-                def Box = class (var x: int) ()
+                def Box = class (var x: int)
                 def read = fn (b: Box): int -> ( b.x * 2 )
                 def run = fn (): int -> (
                     def fb = freeze(Box(21))
@@ -501,21 +501,21 @@ public class OwnershipTestCase {
         // parameters!
         assertHasError(
                 """
-                def Box = class (var x: int) ()
+                def Box = class (var x: int)
                 def keep = fn (b: mut shared Box): mut shared Box -> ( b )
                 def run = fn (): mut shared Box -> ( keep(freeze(Box(1))) )
                 """,
                 "Cannot pass const unique value to mut shared parameter");
         assertHasError(
                 """
-                def Box = class (var x: int) ()
+                def Box = class (var x: int)
                 def inc = fn (b: mut Box) -> ( b.x = b.x + 1 )
                 def run = fn () -> ( inc(freeze(Box(1))) )
                 """,
                 "Cannot pass const unique value to mut borrowed parameter");
         assertHasError(
                 """
-                def Box = class (var x: int) ()
+                def Box = class (var x: int)
                 def take = fn (b: mut unique Box): int -> ( b.x )
                 def run = fn (): int -> ( take(freeze(Box(1))) )
                 """,
@@ -524,7 +524,7 @@ public class OwnershipTestCase {
         // BIP016-D5: `io` is orthogonal to `unique`, `@BORROWED`, and `const shared`
         String ioOrtho =
                 """
-                def Box = class (var x: int) ()
+                def Box = class (var x: int)
                 def logAndFreeze = fn io (): shared Box -> (
                     def b = Box(7)
                     println(b.x)
@@ -541,7 +541,7 @@ public class OwnershipTestCase {
         // `io` still enforces `@BORROWED` store-escape on default parameters!
         assertHasError(
                 """
-                def Box = class (var x: int) ()
+                def Box = class (var x: int)
                 var sink: shared Box? = null
                 def bad = fn io (b: Box) -> ( println(b.x); sink = b )
                 """,
@@ -550,14 +550,14 @@ public class OwnershipTestCase {
         // Stored positions reject `unique` and `borrowed` capabilities (BIP053-I3)
         assertHasError(
                 """
-                def Box = class (var x: int) ()
-                def H = class (def b: unique Box) ()
+                def Box = class (var x: int)
+                def H = class (def b: unique Box)
                 """,
                 "Stored position cannot be unique");
         assertHasError(
                 """
-                def Box = class (var x: int) ()
-                def H = class (def b: borrowed Box) ()
+                def Box = class (var x: int)
+                def H = class (def b: borrowed Box)
                 """,
                 "Stored position cannot be borrowed");
     }
@@ -568,7 +568,7 @@ public class OwnershipTestCase {
         // callers!
         String idAndMin =
                 """
-                def Box = class (var x: int) ()
+                def Box = class (var x: int)
                 def id of T = fn (x: T): T -> ( x )
                 def min of T = fn (a: T, b: T, cmp: fn (x: T, y: T): int): T -> (
                     if cmp(a, b) < 0 then ( a ) else ( b )
@@ -601,7 +601,7 @@ public class OwnershipTestCase {
         // Soundness #1: mutating returned reference from borrowed params is rejected!
         assertHasError(
                 """
-                def Box = class (var x: int) ()
+                def Box = class (var x: int)
                 def id of T = fn (x: T): T -> ( x )
                 def bad = fn (b: Box) -> ( id(b).x = 99 )
                 """,
@@ -611,7 +611,7 @@ public class OwnershipTestCase {
         // rejected!
         assertHasError(
                 """
-                def Box = class (var x: int) ()
+                def Box = class (var x: int)
                 def id of T = fn (x: T): T -> ( x )
                 var sink: shared Box? = null
                 def bad = fn io (b: Box) -> ( sink = id(b) )
@@ -621,7 +621,7 @@ public class OwnershipTestCase {
         // Soundness #3 (Hole 1): live borrow `def alias = idMut(u)` prevents `freeze(move(u))`!
         assertHasError(
                 """
-                def Box = class (var x: int) ()
+                def Box = class (var x: int)
                 def idMut of T = fn (x: mut T): mut T -> ( x )
                 def exploit = fn (): shared Box -> (
                     def u = Box(1)
@@ -636,7 +636,7 @@ public class OwnershipTestCase {
         // Soundness #4 (Hole 1): `def alias = idMut(u); swap(u, alias)` is rejected by exclusivity!
         assertHasError(
                 """
-                def Box = class (var x: int) ()
+                def Box = class (var x: int)
                 def idMut of T = fn (x: mut T): mut T -> ( x )
                 def swap = fn (a: mut Box, b: mut Box) -> (
                     def t = a.x
@@ -655,7 +655,7 @@ public class OwnershipTestCase {
         // unfreeze `const shared Box` into `mut`!
         assertHasError(
                 """
-                def Box = class (var x: int) ()
+                def Box = class (var x: int)
                 def unwrap = fn (b: Box): Box -> ( b )
                 def exploit = fn (): int -> (
                     def fb: shared Box = freeze(Box(1))
@@ -667,7 +667,7 @@ public class OwnershipTestCase {
                 "Cannot transfer const borrowed to mut borrowed");
         assertHasError(
                 """
-                def Box = class (var x: int) ()
+                def Box = class (var x: int)
                 def id of T = fn (x: T): T -> ( x )
                 def exploit = fn (): mut shared Box -> (
                     def fb: shared Box = freeze(Box(1))
@@ -677,7 +677,7 @@ public class OwnershipTestCase {
                 "Cannot transfer const borrowed to mut shared");
         assertHasError(
                 """
-                def Box = class (var x: int) ()
+                def Box = class (var x: int)
                 def Mapper = interface ( def transform: fn (b: mut Box): mut Box )
                 def bad = fn (m: Mapper, fb: shared Box): mut Box -> ( m.transform(fb) )
                 """,
@@ -686,7 +686,7 @@ public class OwnershipTestCase {
         // Positive counterpart: `clone` and `: mut unique Box` interface ACCEPT `const shared Box`!
         String cloneFrozen =
                 """
-                def Box = class (var x: int) ()
+                def Box = class (var x: int)
                 def clone = fn (b: Box): mut unique Box -> ( Box(b.x + 1) )
                 def Cloner = interface ( def clone: fn (b: Box): mut unique Box )
                 def BoxCloner = class () implements Cloner (
@@ -731,7 +731,7 @@ public class OwnershipTestCase {
         // with 0 `mut`/`shared`!
         String localContainer =
                 """
-                def Box = class (def x: int) ()
+                def Box = class (def x: int)
                 def Bag = class (
                     var first: Box? = null,
                     var count: int = 0
@@ -756,7 +756,7 @@ public class OwnershipTestCase {
         // unique -> cannot freeze!
         assertHasError(
                 """
-                def Box = class (var x: int) ()
+                def Box = class (var x: int)
                 def bad = fn (a: mut shared Box): shared list of mut Box -> (
                     def xs = (list of mut Box)(a)
                     freeze(move(xs))
@@ -768,7 +768,7 @@ public class OwnershipTestCase {
         // pure fn!
         assertHasError(
                 """
-                def Box = class (var x: int) ()
+                def Box = class (var x: int)
                 def Bag = class (var first: mut Box? = null) (
                     def add = fn mut (b: mut shared Box) -> ( this.first = b )
                 )
@@ -785,7 +785,7 @@ public class OwnershipTestCase {
         // holding `a` is rejected!
         assertHasError(
                 """
-                def Box = class (var x: int) ()
+                def Box = class (var x: int)
                 def Holder = class (def inner: mut Box) (
                     def poke = fn mut () -> ( this.inner.x = 99 )
                 )
@@ -803,11 +803,11 @@ public class OwnershipTestCase {
         Analyzed analyzed =
                 analyzeFull(
                         """
-                        def Node = record (v: int, next: Node?) ()
+                        def Node = record (v: int, next: Node?)
                         def straight = fn (x: int): int -> ( x + 1 )
                         def loopy = fn (n: int): int -> (
                             var i = 0
-                            while i < n then ( i += 1 )
+                            while i < n do ( i += 1 )
                             i
                         )
                         def rec = fn (n: int): int -> (
@@ -829,12 +829,12 @@ public class OwnershipTestCase {
                         )
                         def sumList = fn (xs: list of int): int -> (
                             var s = 0
-                            for x in xs then ( s += x )
+                            for x in xs do ( s += x )
                             s
                         )
                         def mutFor = fn io (xs: mut list of int): int -> (
                             var s = 0
-                            for x in xs then ( xs.add(x); s += x )
+                            for x in xs do ( xs.add(x); s += x )
                             s
                         )
                         def evenGuarded = fn (n: int): bool -> ( if n <= 0 then ( true ) else ( oddGuarded(n - 1) ) )
@@ -903,7 +903,7 @@ public class OwnershipTestCase {
                 """
                 def sumArray = fn (xs: array of int): int -> (
                     var s = 0
-                    for x in xs then ( s += x )
+                    for x in xs do ( s += x )
                     s
                 )
                 def f = fn (xs: array of int): int -> (
@@ -953,7 +953,7 @@ public class OwnershipTestCase {
         assertHasError(
                 """
                 def MutA = class (var v: int) ( def inc = fn mut () -> ( this.v += 1 ) )
-                var sink: mut shared (list of mut MutA)? = null
+                var sink: mut shared list? of mut MutA = null
                 def leak = fn io (xs: mut shared list of mut MutA) -> ( sink = xs )
                 def exploit3 = fn io (): shared array of mut MutA -> (
                     def ma = (array of mut MutA).of(MutA(10))

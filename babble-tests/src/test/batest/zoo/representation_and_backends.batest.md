@@ -11,7 +11,7 @@ The exhibits of [BIP045](../../../../../docs/design/05-reference/bip045_the-opti
 Exhibit [Z9.1](../../../../../docs/design/05-reference/bip045_the-optimization-zoo.md#Z9.1) of BIP045.
 
 ```babble
-;; Written with static scalar types:
+# Written with static scalar types:
 def lerp = fn (a: double, b: double, t: double): double -> (
     a + (b - a) * t
 )
@@ -19,13 +19,13 @@ def mid = lerp(1.0, 5.0, 0.5)
 ```
 
 ```babble
-;; babble equivalent top-level
+# babble equivalent top-level
 def lerp = fn (a: double, b: double, t: double): double -> (
     a + (b - a) * t
 )
 
-;; Executes directly on raw unboxed doubles from call site to return:
-;; zero Double wrapper allocation, zero Object[] argument array, zero runtime type check
+# Executes directly on raw unboxed doubles from call site to return:
+# zero Double wrapper allocation, zero Object[] argument array, zero runtime type check
 def mid = lerp(1.0, 5.0, 0.5)
 ```
 
@@ -38,7 +38,7 @@ Exhibit [Z9.2](../../../../../docs/design/05-reference/bip045_the-optimization-z
 ```babble
 def countEven = fn (n: int): int -> (
     var count = 0
-    for i in 0..<n then (
+    for i in 0..<n do (
         if (0..100).step(2).contains(i) then (count += 1)
     )
     count
@@ -53,7 +53,7 @@ fn countEven (n:int) -> int {nothrow unique}
     (def $min#0 (if (<:bool var(n) 101:int) var(n) 101:int))
     (for-range i ..< 0:int var($min#0)
       (block
-        (if (==:bool (mod:int var(i) 2:int) 0:int) (box (set count += 1:int))))))
+        (if (==:bool (%:int var(i) 2:int) 0:int) (box (set count += 1:int))))))
   var(count)
 ```
 
@@ -67,8 +67,8 @@ The After program of exhibit [Z9.2](../../../../../docs/design/05-reference/bip0
 def countEven = fn (n: int): int -> (
     var count = 0
     var i = 0
-    while i < n then (
-        if 0 <= i and i <= 100 and (i - 0) mod 2 == 0 then (count += 1)
+    while i < n do (
+        if 0 <= i and i <= 100 and (i - 0) % 2 == 0 then (count += 1)
         i += 1
     )
     count
@@ -84,21 +84,21 @@ Exhibit [Z9.3](../../../../../docs/design/05-reference/bip045_the-optimization-z
 ```babble
 def bucket = fn (n: int): int -> (
     var acc = 0
-    for i in 0..<n then (
-        acc += (i mod 8) + (i // 8) + (i mod 10)
+    for i in 0..<n do (
+        acc += (i % 8) + (i // 8) + (i % 10)
     )
     acc
 )
 ```
 
 ```babble
-;; babble equivalent fn=bucket
+# babble equivalent fn=bucket
 def bucket = fn (n: int): int -> (
     var acc = 0
-    for i in 0..<n then (
-        ;; i mod 8 -> single bitmask; i // 8 -> single right shift;
-        ;; i mod 10 -> direct unsigned-safe remainder (since i >= 0) — zero Math.floor* calls
-        acc += (i mod 8) + (i // 8) + (i mod 10)
+    for i in 0..<n do (
+        # i mod 8 -> single bitmask; i // 8 -> single right shift;
+        # i mod 10 -> direct unsigned-safe remainder (since i >= 0) — zero Math.floor* calls
+        acc += (i % 8) + (i // 8) + (i % 10)
     )
     acc
 )
@@ -132,7 +132,7 @@ The After program of exhibit [Z9.4](../../../../../docs/design/05-reference/bip0
 def sumTo = fn (n: int, acc: int): int -> (
     var curN = n
     var curAcc = acc
-    while curN > 0 then (
+    while curN > 0 do (
         def nextN = curN - 1
         def nextAcc = curAcc + curN
         curN = nextN
@@ -152,18 +152,18 @@ Exhibit [Z9.5](../../../../../docs/design/05-reference/bip045_the-optimization-z
 def PI = 3.141592653589793
 
 def makeScaler = fn (scale: double): fn (double): double -> (
-    ;; `scale` is immutable `def` -> captured by value (no DoubleCell allocation)
-    ;; `PI` is definitely-initialized top-level `def` -> constant-folded, no TDZ check
+    # `scale` is immutable `def` -> captured by value (no DoubleCell allocation)
+    # `PI` is definitely-initialized top-level `def` -> constant-folded, no TDZ check
     fn (x: double): double -> (x * scale * PI)
 )
 ```
 
 ```babble
-;; babble equivalent fn=makeScaler
+# babble equivalent fn=makeScaler
 def PI = 3.141592653589793
 
 def makeScaler = fn (scale: double): fn (double): double -> (
-    ;; Closure stores raw `scale: double` directly and reads cached constant `PI`
+    # Closure stores raw `scale: double` directly and reads cached constant `PI`
     fn (x: double): double -> (x * scale * 3.141592653589793)
 )
 ```
@@ -175,7 +175,7 @@ def makeScaler = fn (scale: double): fn (double): double -> (
 Exhibit [Z9.6](../../../../../docs/design/05-reference/bip045_the-optimization-zoo.md#Z9.6) of BIP045.
 
 ```babble
-;; skip interpreter-lean: unsupported: 'match'
+# skip interpreter-lean: unsupported: 'match'
 def Shape = interface (
     def area: fn (): double
 )
@@ -185,12 +185,12 @@ def Circle = record (r: double) implements Shape (
 
 def dayType = fn (d: int): string -> (
     match d
-        case 1 | 2 | 3 | 4 | 5 then ("weekday")
-        case 6 | 7 then ("weekend")
+        case 1 or 2 or 3 or 4 or 5 then ("weekday")
+        case 6 or 7 then ("weekend")
         else ("invalid")
 )
 
-;; In a closed-world Wasm program where Circle is the sole Shape:
+# In a closed-world Wasm program where Circle is the sole Shape:
 def measure = fn (s: Shape): double -> (s.area())
 ```
 
@@ -215,7 +215,7 @@ def measure = fn (s: Shape): double -> (s.area())
 The After program of exhibit [Z9.6](../../../../../docs/design/05-reference/bip045_the-optimization-zoo.md#Z9.6), which shows the work left at run time rather than an equivalent program, runs in every mode.
 
 ```babble
-;; skip interpreter-lean: unsupported: 'match'
+# skip interpreter-lean: unsupported: 'match'
 def Shape = interface (
     def area: fn (): double
 )
@@ -226,15 +226,15 @@ def Circle = record (r: double) implements Shape (
 
 def dayType = fn (d: int): string -> (
     match d
-        case 1 | 2 | 3 | 4 | 5 then ("weekday")
-        case 6 | 7 then ("weekend")
+        case 1 or 2 or 3 or 4 or 5 then ("weekday")
+        case 6 or 7 then ("weekend")
         else ("invalid")
 )
 
-;; In a closed-world Wasm program where Circle is the sole Shape:
+# In a closed-world Wasm program where Circle is the sole Shape:
 
-;; `dayType` dispatches in O(1) via an indexed jump table (not 7 sequential comparisons).
-;; `measure` in Wasm calls Circle's `area` directly without any interface-table lookup:
+# `dayType` dispatches in O(1) via an indexed jump table (not 7 sequential comparisons).
+# `measure` in Wasm calls Circle's `area` directly without any interface-table lookup:
 def measure = fn (s: Circle): double -> (s.area())
 ```
 
@@ -247,8 +247,8 @@ Exhibit [Z9.7](../../../../../docs/design/05-reference/bip045_the-optimization-z
 ```babble
 def staged = fn (x: int): int -> (
     def a = x + 1
-    def b = a * 2  ;; `a` is dead after this line
-    def c = b + 3  ;; `b` is dead after this line
+    def b = a * 2  # `a` is dead after this line
+    def c = b + 3  # `b` is dead after this line
     c
 )
 ```
@@ -261,7 +261,7 @@ The After program of exhibit [Z9.7](../../../../../docs/design/05-reference/bip0
 
 ```babble
 def staged = fn (x: int): int -> (
-    ;; `a`, `b`, and `c` have disjoint lifetimes and share a single local slot:
+    # `a`, `b`, and `c` have disjoint lifetimes and share a single local slot:
     var slot = x + 1
     slot = slot * 2
     slot = slot + 3
@@ -279,7 +279,7 @@ Exhibit [Z9.8](../../../../../docs/design/05-reference/bip045_the-optimization-z
 def sumScaled = fn (a: array of int, d: int): int -> (
     if d <= 0 then (return 0)
     var s = 0
-    for i in 0..<a.size() then (
+    for i in 0..<a.size() do (
         s += a.get(i) + (i // d)
     )
     s
@@ -304,8 +304,8 @@ The After program of exhibit [Z9.8](../../../../../docs/design/05-reference/bip0
 def sumScaled = fn (a: array of int, d: int): int -> (
     if d <= 0 then (return 0)
     var s = 0
-    ;; `0 <= i < a.size()` elides Wasm `$arr_check_bounds`; `i >= 0` & `d >= 1` lowers `//` to `IDIV` / `i32.div_u`:
-    for i in 0..<a.size() then (
+    # `0 <= i < a.size()` elides Wasm `$arr_check_bounds`; `i >= 0` & `d >= 1` lowers `//` to `IDIV` / `i32.div_u`:
+    for i in 0..<a.size() do (
         s += a.get(i) + (i // d)
     )
     s
@@ -319,11 +319,11 @@ def sumScaled = fn (a: array of int, d: int): int -> (
 Exhibit [Z9.9](../../../../../docs/design/05-reference/bip045_the-optimization-zoo.md#Z9.9) of BIP045.
 
 ```babble
-;; skip interpreter-lean: unsupported: type byte
+# skip interpreter-lean: unsupported: type byte
 def cloneAndRead32 = fn (src: array of byte): int -> (
     def dst = array of byte (src.size())
     var i = 0
-    while i < src.size() then (
+    while i < src.size() do (
         dst.set(i, src.get(i))
         i += 1
     )
@@ -348,11 +348,11 @@ fn cloneAndRead32 (src:obj) -> int {pure unique}
 The After program of exhibit [Z9.9](../../../../../docs/design/05-reference/bip045_the-optimization-zoo.md#Z9.9), which shows the work left at run time rather than an equivalent program, runs in every mode.
 
 ```babble
-;; skip interpreter-lean: unsupported: type byte
+# skip interpreter-lean: unsupported: type byte
 def cloneAndRead32 = fn (src: array of byte): int -> (
     def dst = array of byte (src.size())
-    ;; Loop fuses to `System.arraycopy` / `array.copy`; 4-byte OR tree fuses to `VarHandle` `INT_LE`:
-    for i in 0..<src.size() then (
+    # Loop fuses to `System.arraycopy` / `array.copy`; 4-byte OR tree fuses to `VarHandle` `INT_LE`:
+    for i in 0..<src.size() do (
         dst.set(i, src.get(i))
     )
     (int(dst.get(0)) & 255) | ((int(dst.get(1)) & 255) << 8) | ((int(dst.get(2)) & 255) << 16) | ((int(dst.get(3)) & 255) << 24)

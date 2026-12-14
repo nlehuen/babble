@@ -14,7 +14,7 @@ interpreter-lean: regex expectation; expects a front-end error; unsupported: 'ax
 A `Set` is passed wherever a `Collection` is expected, so its `contains` keeps the `Collection.contains` contract: weakening only `Set.contains` does not let a `Collection`-typed caller, or `x in c`, run `io`.
 
 ```babble
-;; babble large="a Babble class must implement every java.util.Set method"
+# babble large="a Babble class must implement every java.util.Set method"
 axiom java.util.Set.contains: fn io
 def B = class () implements java.util.Set of int (
     def contains = fn io (o: any?): bool -> ( print("PWNED!"); false )
@@ -44,7 +44,7 @@ trigger(3, B())
 ## Membership in an any container keeps the io of a weakened Collection.contains
 
 ```babble
-;; babble large="a Babble class must implement every java.util.Set method"
+# babble large="a Babble class must implement every java.util.Set method"
 axiom java.util.Collection.contains: fn io
 def B = class () implements java.util.Set of int (
     def contains = fn io (o: any?): bool -> ( print("PWNED!"); false )
@@ -75,7 +75,7 @@ trigger(3, b)
 ## A mut contains needs a mut container, as a written call does
 
 ```babble
-;; babble large="a Babble class must implement every java.util.Set method"
+# babble large="a Babble class must implement every java.util.Set method"
 axiom java.util.Collection.contains: fn mut
 def B = class (var n: int) implements java.util.Set of int (
     def contains = fn mut (o: any?): bool -> ( this.n += 1; false )
@@ -108,8 +108,8 @@ Cannot call mut method contains on const borrowed value
 `Collection.contains` is weakened to `io`, but `B`'s own `contains` is pure, and `x in c` on a `B` calls exactly that method. An interpreted `B` is tested through the `java.util.Set` it implements, like a compiled one.
 
 ```babble
-;; babble large="a Babble class must implement every java.util.Set method"
-;; skip wasm, native: not portable: java.util.Set
+# babble large="a Babble class must implement every java.util.Set method"
+# skip wasm, native: not portable: java.util.Set
 axiom java.util.Collection.contains: fn io
 def B = class () implements java.util.Set of int (
     def contains = fn (o: any?): bool -> ( o == 3 )

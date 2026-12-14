@@ -1,4 +1,4 @@
-;; Color conversion helpers (gamma-2 encoding, 8-bit RGB packing, PPM formatting).
+# Color conversion helpers (gamma-2 encoding, 8-bit RGB packing, PPM formatting).
 
 def math = import("std/math")
 def Vec3 = import("vec3.ba").Vec3

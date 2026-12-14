@@ -4,17 +4,17 @@ References: BIP008 (generic inference, widening, unions), BIP021 (D20 polymorphi
 Note: core generic declarations, standalone `of`, covariance, and cast errors are in types/generics.batest
 
 ```babble
-;; babble preamble
+# babble preamble
 def id of T = fn (x: T): T -> ( x )
-def Box of T = class (def v: T) ()
+def Box of T = class (def v: T)
 ```
 
 ## Case 1
 
 ```babble
-;; skip babblebabble: uses Java classes
-;; skip interpreter-lean: stuck: No such name: java
-;; skip wasm, native: not portable: java.util.stream.IntStream.sum
+# skip babblebabble: uses Java classes
+# skip interpreter-lean: stuck: No such name: java
+# skip wasm, native: not portable: java.util.stream.IntStream.sum
 def intId: fn (x: int): int = id
 def strId: fn (x: string): string = id
 def s = java.util.stream.IntStream.range(1, 4).map(id).sum()
@@ -36,8 +36,8 @@ assert(k("ok") == "ok")
 ## Return-type and widening hints across primitives, unions, classes, and multi-param generics
 
 ```babble
-;; skip babblebabble: uses Java classes
-;; skip interpreter-lean: unsupported: 'string'
+# skip babblebabble: uses Java classes
+# skip interpreter-lean: unsupported: 'string'
 def mkPair of (A, B) = fn (a: A, b: B): A -> ( a )
 def d1: double = id(1)
 def u1: int | double = id(2)
@@ -52,9 +52,9 @@ assert(p == 2.0 and string(classof(p)) == "java.lang.Double")
 ## Deferred lambda parameter inference in Babble generic HOF and Java Optional.map
 
 ```babble
-;; skip babblebabble: uses Java classes
-;; skip interpreter-lean: stuck: No such name: java
-;; skip wasm, native: not portable: java.util.Optional.of
+# skip babblebabble: uses Java classes
+# skip interpreter-lean: stuck: No such name: java
+# skip wasm, native: not portable: java.util.Optional.of
 def apply of (A, B) = fn (x: A, f: fn (a: A): B): B -> ( f(x) )
 def r = apply(3, fn (x) -> ( x * 2.5 ))
 def opt: java.util.Optional of int = java.util.Optional.of(5)
@@ -66,9 +66,9 @@ assert(opt2.get() == 6)
 ## Case 5
 
 ```babble
-;; skip babblebabble: uses Java classes
-;; skip interpreter-lean: stuck: No such name: java
-;; skip wasm, native: not portable: java.util.Optional.get
+# skip babblebabble: uses Java classes
+# skip interpreter-lean: stuck: No such name: java
+# skip wasm, native: not portable: java.util.Optional.get
 def lenOpt = java.util.Optional.of("abc").map(fn (s) -> ( java.lang.StringBuilder(s).length() )).get()
 def func: mut shared java.util.function.Function of (string, int) = fn (s) -> ( java.lang.StringBuilder(s).length() )
 assert(lenOpt == 3)
@@ -78,9 +78,9 @@ assert(func.apply("hello") == 5)
 ## Case 6
 
 ```babble
-;; skip babblebabble: uses Java classes
-;; skip interpreter-lean: stuck: No such name: java
-;; skip wasm, native: not portable: java.util.ArrayList
+# skip babblebabble: uses Java classes
+# skip interpreter-lean: stuck: No such name: java
+# skip wasm, native: not portable: java.util.ArrayList
 def xs: mut java.util.List of string = java.util.ArrayList()
 xs.add("bb"); xs.add("a"); xs.add("ccc")
 java.util.Collections.sort(xs, fn (a, b) -> ( java.lang.StringBuilder(a).length() - java.lang.StringBuilder(b).length() ))
@@ -91,7 +91,7 @@ assert(xs.get(0) == "a:1" and xs.get(1) == "bb:2" and xs.get(2) == "ccc:3")
 ## Error: Missing type: cannot infer type arguments for java.util.function.Fun...
 
 ```babble
-;; skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble, interpreter-lean: expects a front-end error
 def func = java.util.function.Function(fn (s) -> ( s ))
 ```
 
@@ -102,7 +102,7 @@ Missing type: cannot infer type arguments for java.util.function.Function
 ## Case 8
 
 ```babble
-;; skip interpreter-lean: unsupported: 'list'
+# skip interpreter-lean: unsupported: 'list'
 def Base of A = interface (
     def get: fn (): shared A
     def pair = fn io (): list of A -> (list of A(this.get()))
@@ -116,7 +116,7 @@ assert(i.get() == "hi" and i.get2() == "hi" and i.pair().get(0) == "hi")
 ## Error: Wrong number of type arguments: expected 0, got 1
 
 ```babble
-;; skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble, interpreter-lean: expects a front-end error
 def x: int of int = 1
 ```
 
@@ -127,7 +127,7 @@ Wrong number of type arguments: expected 0, got 1
 ## Error: Wrong number of type arguments: expected 1, got 2
 
 ```babble
-;; skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble, interpreter-lean: expects a front-end error
 def b: Box of (int, string) = Box(1)
 ```
 
@@ -138,7 +138,7 @@ Wrong number of type arguments: expected 1, got 2
 ## Error: Missing type arguments: java.util.List
 
 ```babble
-;; skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble, interpreter-lean: expects a front-end error
 def l: java.util.List = java.util.ArrayList()
 ```
 
@@ -149,7 +149,7 @@ Missing type arguments: java.util.List
 ## Error: Wrong number of type arguments: expected 1, got 2 (2)
 
 ```babble
-;; skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble, interpreter-lean: expects a front-end error
 def l: java.util.List of (int, string) = java.util.ArrayList()
 ```
 
@@ -160,8 +160,8 @@ Wrong number of type arguments: expected 1, got 2
 ## Error: Type error: type argument string does not satisfy bound E of java.ut...
 
 ```babble
-;; skip babblebabble, interpreter-lean: expects a front-end error
-def e: (java.util.EnumSet of string)? = null
+# skip babblebabble, interpreter-lean: expects a front-end error
+def e: java.util.EnumSet? of string = null
 ```
 
 ```error
@@ -171,9 +171,9 @@ Type error: type argument string does not satisfy bound E of java.util.EnumSet
 ## Case 14
 
 ```babble
-;; skip babblebabble: uses Java classes
-;; skip interpreter-lean: stuck: No such name: import
-;; skip wasm, native: not portable: Java package import: java.util
+# skip babblebabble: uses Java classes
+# skip interpreter-lean: stuck: No such name: import
+# skip wasm, native: not portable: Java package import: java.util
 def ju = import("java.util")
 def xs: mut ju.List of string = ju.ArrayList()
 xs.add("ok")
@@ -183,7 +183,7 @@ assert(xs.get(0) == "ok")
 ## Error: Missing type: cannot infer type arguments for java.util.Optional.empty
 
 ```babble
-;; skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble, interpreter-lean: expects a front-end error
 def o = java.util.Optional.empty()
 ```
 
@@ -194,7 +194,7 @@ Missing type: cannot infer type arguments for java.util.Optional.empty
 ## Error: Missing type: cannot infer type arguments for java.util.ArrayList
 
 ```babble
-;; skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble, interpreter-lean: expects a front-end error
 def l = java.util.ArrayList()
 ```
 
@@ -205,7 +205,7 @@ Missing type: cannot infer type arguments for java.util.ArrayList
 ## Error: Missing type: f (recursive)
 
 ```babble
-;; skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble, interpreter-lean: expects a front-end error
 def f = fn (n: int) -> ( f(n - 1) )
 ```
 
@@ -223,7 +223,7 @@ assert(f(4) == 24)
 ## Error: Type error: expected int, got string
 
 ```babble
-;; skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble, interpreter-lean: expects a front-end error
 def f = fn (flag: bool): int -> (
     if flag then ( return 1 )
     return "no"
@@ -237,7 +237,7 @@ Type error: expected int, got string
 ## Error: Type error: expected int, got null
 
 ```babble
-;; skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble, interpreter-lean: expects a front-end error
 def f = fn (): int -> ( )
 ```
 
@@ -265,7 +265,7 @@ assert(pick(true) == 5 and pick(false) == 2.0)
 ## Error: f is not callable
 
 ```babble
-;; skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble, interpreter-lean: expects a front-end error
 def f: (fn (x: int): int)? = null
 f(1)
 ```
@@ -277,7 +277,7 @@ f is not callable
 ## Error: Type error: expected int, got double (x is double because of the ass...
 
 ```babble
-;; skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble, interpreter-lean: expects a front-end error
 var x = 1
 def takeInt = fn (n: int) -> ( n )
 takeInt(x)
@@ -291,7 +291,7 @@ Type error: expected int, got double (x is double because of the assignment)
 ## Error: Type error: expected int, got double (x is double because of the call)
 
 ```babble
-;; skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble, interpreter-lean: expects a front-end error
 def takeInt = fn (n: int) -> ( n )
 def f = fn (x) -> (
     discard(takeInt(x))
@@ -308,8 +308,8 @@ Type error: expected int, got double (x is double because of the call)
 ## Error: Type error: type argument Item does not satisfy bound T of java.util...
 
 ```babble
-;; skip babblebabble, interpreter-lean: expects a front-end error
-def Item = class (def x: int) ()
+# skip babblebabble, interpreter-lean: expects a front-end error
+def Item = class (def x: int)
 def xs: mut java.util.List of Item = java.util.ArrayList()
 xs.add(Item(1))
 println(java.util.Collections.max(xs))
@@ -322,11 +322,11 @@ Type error: type argument Item does not satisfy bound T of java.util.Collections
 ## Generic union rollback (ConstraintStore.reset) and class-to-SAM assignability
 
 ```babble
-;; skip babblebabble: uses Java classes
-;; skip interpreter-lean: unsupported: 'is'
-;; skip wasm, native: not portable: java.util.function.Function
-def ValBox of T = record (v: T) ()
-def Pair = record (v: int) ()
+# skip babblebabble: uses Java classes
+# skip interpreter-lean: unsupported: 'is'
+# skip wasm, native: not portable: java.util.function.Function
+def ValBox of T = record (v: T)
+def Pair = record (v: int)
 def wrap of T = fn (x: shared T): ValBox of T -> ( ValBox(x) )
 def u: string | ValBox of int = wrap(42)
 def f: mut shared java.util.function.Function of (int, Pair) = Pair

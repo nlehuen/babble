@@ -1,4 +1,4 @@
-;; Layer 2: JVM overlay for std/sys (BIP051-D4, BIP051-D7, BIP051-D23).
+# Layer 2: JVM overlay for std/sys (BIP051-D4, BIP051-D7, BIP051-D23).
 
 def core = import("./internal/sys_core.ba")
 def cliArgs = import("./internal/sys_jvm_args.ba")
@@ -25,7 +25,7 @@ export def runtimeInfo = fn io (): RuntimeInfo -> (
     RuntimeInfo("jvm", os, arch, cpus)
 )
 
-export def collectCycles = fn (): null -> (null)
+export def collectCycles = fn (): void -> (null)
 
 def JvmEnv = class () implements core.Env (
     def get = fn io (name: string): string? -> (java.lang.System.getenv(name))
@@ -33,7 +33,7 @@ def JvmEnv = class () implements core.Env (
     def all = fn io (): map of (string, string) -> (
         def raw = java.lang.System.getenv()
         def out = map of (string, string) ()
-        for k in raw.keySet() then (
+        for k in raw.keySet() do (
             if k != null then (
                 def v = raw.get(k)
                 if v != null then (out.put(k, v))
@@ -49,7 +49,7 @@ def readJavaStream = fn io (stream: mut shared java.io.InputStream?): string -> 
 )
 
 def JvmProcess = class () implements core.Process (
-    def exit = fn io (code: int): null -> (
+    def exit = fn io (code: int): void -> (
         java.lang.System.exit(code)
         null
     )
@@ -59,7 +59,7 @@ def JvmProcess = class () implements core.Process (
             throw core.SysError(core.SysErrorKind.INVALID_ARGUMENT, -1, "Empty command")
         )
         def argv = list of string ()
-        for arg in cmd then (argv.add(arg))
+        for arg in cmd do (argv.add(arg))
         try (
             def pb = java.lang.ProcessBuilder(freeze(move(argv)))
             def proc = pb.start()
@@ -67,7 +67,7 @@ def JvmProcess = class () implements core.Process (
             def err = readJavaStream(proc.getErrorStream())
             def code = proc.waitFor()
             core.ProcessResult(code, out, err)
-        ) catch e then (
+        ) catch e (
             throw core.SysError(core.SysErrorKind.EXEC_FAILED, -1, "" + e)
         )
     )
@@ -84,7 +84,7 @@ export def secureRandomBytes = fn io (n: int): mut unique array of byte -> (
     sr.nextBytes(tmp)
     def out = array of byte (n)
     var i = 0
-    while i < n then (
+    while i < n do (
         out.set(i, tmp.get(i))
         i += 1
     )

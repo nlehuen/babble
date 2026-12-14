@@ -10,9 +10,9 @@ interpreter-lean: stuck: Type error: cannot throw object; stuck: No such name: j
 ## Try/catch/finally lowering with Babble record, Java exception, and pinned local
 
 ```babble
-;; skip babblebabble: expects front-end warnings
-;; skip wasm, native: not portable: java.lang.Error
-def E = record (m: string) ()
+# skip babblebabble: expects front-end warnings
+# skip wasm, native: not portable: java.lang.Error
+def E = record (m: string)
 def handle = fn (k: int): int -> (
     var o = 0
     try (
@@ -20,8 +20,8 @@ def handle = fn (k: int): int -> (
         if k == 1 then (throw E("bad"))
         if k == 2 then (throw java.lang.Error("x"))
         o = 2
-    ) catch e: E then (o = e.m.length())
-      catch e: java.lang.Error then (o = 20)
+    ) catch e: E (o = e.m.length())
+      catch e: java.lang.Error (o = 20)
       finally (o += 100)
     o
 )
@@ -92,14 +92,14 @@ fn handle (k:int) -> int {pure unique}
 ## Try-finally abnormal unwind with addSuppressed
 
 ```babble
-;; skip babblebabble: expects front-end warnings
-;; skip wasm, native: not portable: java.lang.RuntimeException
+# skip babblebabble: expects front-end warnings
+# skip wasm, native: not portable: java.lang.RuntimeException
 def supTest = fn volatile (): int -> (
     var n = 0
     try (
         try (throw java.lang.RuntimeException("p"))
         finally (throw java.lang.IllegalArgumentException("s"))
-    ) catch e: java.lang.RuntimeException then (
+    ) catch e: java.lang.RuntimeException (
         n = e.getSuppressed().size()
     )
     n
@@ -162,7 +162,7 @@ fn supTest () -> int {volatile unique}
 ```babble
 def cellCap = fn (xs: list of int): int -> (
     def fs = (list of (fn (): int))()
-    for x in xs then (
+    for x in xs do (
         def c = x + 1
         fs.add(fn (): int -> (c))
     )

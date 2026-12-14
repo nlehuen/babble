@@ -29,7 +29,7 @@ RED
 ## Symbolic enum ordering, `compareTo`, `values`, and `valueOf`
 
 ```babble
-;; skip interpreter-lean: unsupported: enum values() list
+# skip interpreter-lean: unsupported: enum values() list
 def Color = enum ( def RED; def GREEN; def BLUE )
 println(Color.RED < Color.GREEN)
 println(Color.BLUE > Color.RED)
@@ -75,7 +75,7 @@ true
 ## Value-backed `bool`, `long`, and `char` enums
 
 ```babble
-;; skip interpreter-lean: unsupported: char literal
+# skip interpreter-lean: unsupported: char literal
 def Flag = enum of bool ( def OFF = false; def ON = true )
 def Key = enum of char ( def UP = 'u'; def DOWN = 'd' )
 def Big = enum of long ( def A = 10L; def B = 20L )
@@ -93,7 +93,7 @@ true
 ## Aliases share identity, canonical name, and ordinal
 
 ```babble
-;; skip interpreter-lean: unsupported: enum values() list
+# skip interpreter-lean: unsupported: enum values() list
 def Color = enum (
     def GRAY
     def GREY = GRAY
@@ -250,17 +250,17 @@ println(f(10))
 ## Discrete `EnumRange` (`..`, `..<`, `in`, `.step`, `.reversed`, `for`)
 
 ```babble
-;; skip interpreter-lean: unsupported: range of object
+# skip interpreter-lean: unsupported: range of object
 def Day = enum ( def MON; def TUE; def WED; def THU; def FRI; def SAT; def SUN )
 def work = Day.MON..Day.FRI
 println(Day.WED in work)
 println(Day.SAT in work)
 println(work.isEmpty())
 var a = ""
-for d in (Day.MON..Day.FRI).step(2) then ( a = a + d.name + "," )
+for d in (Day.MON..Day.FRI).step(2) do ( a = a + d.name + "," )
 println(a)
 var b = ""
-for d in (Day.MON..<Day.THU).reversed() then ( b = b + d.name + "," )
+for d in (Day.MON..<Day.THU).reversed() do ( b = b + d.name + "," )
 println(b)
 ```
 
@@ -275,7 +275,7 @@ WED,TUE,MON,
 ## Exhaustive `match` with aliases, ranges, and relational patterns
 
 ```babble
-;; skip interpreter-lean: unsupported: 'match'
+# skip interpreter-lean: unsupported: 'match'
 def Day = enum ( def MON; def TUE; def WED; def THU; def FRI; def SAT; def SUN; def MONDAY = MON )
 def kind = fn (d: Day): string -> (
     match d
@@ -300,7 +300,7 @@ wknd
 ## Exhaustive `match` switch table on enum constants
 
 ```babble
-;; skip interpreter-lean: unsupported: 'match'
+# skip interpreter-lean: unsupported: 'match'
 def Day = enum ( def MON; def TUE; def WED; def THU )
 def num = fn (d: Day): int -> (
     match d
@@ -323,12 +323,12 @@ println(num(Day.THU))
 ## Exhaustive `match` on nullable enum
 
 ```babble
-;; skip interpreter-lean: unsupported: 'match'
+# skip interpreter-lean: unsupported: 'match'
 def Day = enum ( def MON; def TUE; def WED; def THU )
 def opt = fn (d: Day?): string -> (
     match d
     case null then ("none")
-    case Day.MON | Day.THU then ("edge")
+    case Day.MON or Day.THU then ("edge")
     else (d.name)
 )
 println(opt(null))
@@ -345,7 +345,7 @@ TUE
 ## Dynamic `any`, `is`, `as`, and first-class static method values
 
 ```babble
-;; skip interpreter-lean: unsupported: 'is'
+# skip interpreter-lean: unsupported: 'is'
 def Suit = enum of string ( def HEARTS = "H"; def SPADES = "S" )
 def x: any = Suit.HEARTS
 println(x is Suit)
@@ -369,7 +369,7 @@ true
 ## Compile-time diagnostic: non-exhaustive `match`
 
 ```babble
-;; skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble, interpreter-lean: expects a front-end error
 def Color = enum ( def RED; def GREEN; def BLUE )
 def f = fn (c: Color): int -> (
     match c
@@ -385,7 +385,7 @@ Non-exhaustive match: missing Color.BLUE
 ## Compile-time diagnostic: `float` / `double` backing type rejected
 
 ```babble
-;; skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble, interpreter-lean: expects a front-end error
 def Bad = enum of double ( def A = 1.0 )
 ```
 
@@ -396,7 +396,7 @@ Enum backing type cannot be float or double: double
 ## Compile-time diagnostic: cross-integral duplicate literal
 
 ```babble
-;; skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble, interpreter-lean: expects a front-end error
 def Bad = enum of int | long (
     def A = 1
     def B = 1L
@@ -410,7 +410,7 @@ Duplicate enum value: 1 (already used by A). To define an alias, write 'def B = 
 ## Compile-time diagnostic: capture rejected
 
 ```babble
-;; skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble, interpreter-lean: expects a front-end error
 def make = fn (x: int) -> (
     def E = enum of int ( def A = x )
     E
@@ -424,7 +424,7 @@ Enum cannot capture enclosing variable: x
 ## Value-backed `byte` and `short` enums
 
 ```babble
-;; skip interpreter-lean: unsupported: type byte
+# skip interpreter-lean: unsupported: type byte
 def B = enum of byte ( def Z = byte(0); def O = byte(1) )
 def S = enum of short ( def LO = short(1); def HI = short(9) )
 assert(B.fromValue(byte(1)) == B.O and B.Z.value == byte(0))
@@ -434,8 +434,8 @@ assert(S.fromValue(short(9)) == S.HI and S.LO.value == short(1))
 ## Value-backed `record` and `list` enums
 
 ```babble
-;; skip interpreter-lean: unsupported: 'list'
-def Pt = record (x: int, y: int) ()
+# skip interpreter-lean: unsupported: 'list'
+def Pt = record (x: int, y: int)
 def V = enum of Pt ( def ORIGIN = Pt(0, 0); def UNIT = Pt(1, 0) )
 def L = enum of list of int ( def EMPTY = list(); def ONE = list(1) )
 assert(V.fromValue(Pt(1, 0)) == V.UNIT and V.fromValue(Pt(2, 2)) == null)
@@ -445,7 +445,7 @@ assert(L.fromValue(list(1)) == L.ONE and L.fromValue(list(2)) == null)
 ## Chained aliases, overloaded methods, and default interface methods
 
 ```babble
-;; skip interpreter-lean: unsupported: 'overload'
+# skip interpreter-lean: unsupported: 'overload'
 def Base = interface (
     def tag = fn (): string -> ( "base" )
 )
@@ -463,7 +463,7 @@ assert(E.A.fmt() == "A" and E.A.fmt("k") == "k:A" and E.A.tag() == "base")
 ## Cross-module exported enum with `match`, `fromValue`, and `EnumRange`
 
 ```babble
-;; babble module=colors.ba
+# babble module=colors.ba
 export def Color = enum of string (
     def RED = "#f00"
     def GREEN = "#0f0"
@@ -472,20 +472,20 @@ export def Color = enum of string (
 ```
 
 ```babble
-;; skip interpreter-lean: stuck: No such name: import
+# skip interpreter-lean: stuck: No such name: import
 def colors = import("colors.ba")
 def C = colors.Color
 assert(C.values().size() == 3)
 assert(C.fromValue("#0f0") == C.GREEN)
 var out = ""
-for c in C.RED..C.BLUE then ( out = out + c.name + ":" )
+for c in C.RED..C.BLUE do ( out = out + c.name + ":" )
 assert(out == "RED:GREEN:BLUE:")
 ```
 
 ## `EnumRange` inspection (`start`, `end`, `inclusive`, `equals`, `hashCode`, `toString`, empty)
 
 ```babble
-;; skip interpreter-lean: unsupported: range of object
+# skip interpreter-lean: unsupported: range of object
 def D = enum ( def A; def B; def C; def D )
 def r = D.A..D.C
 def r2 = (D.A..D.C).step(2).reversed()
@@ -499,9 +499,9 @@ assert((D.C..D.A).isEmpty() and (D.B..<D.B).isEmpty())
 ## Java interface implementation on an enum
 
 ```babble
-;; skip babblebabble: uses Java classes
-;; skip interpreter-lean: unsupported: Java interfaces
-;; skip wasm, native: not portable: java.util.function.IntUnaryOperator.applyAsInt
+# skip babblebabble: uses Java classes
+# skip interpreter-lean: unsupported: Java interfaces
+# skip wasm, native: not portable: java.util.function.IntUnaryOperator.applyAsInt
 def Op = enum of int implements java.util.function.IntUnaryOperator (
     def ADD1 = 1
     def ADD10 = 10
@@ -513,7 +513,7 @@ assert(Op.ADD1.andThen(Op.ADD10).applyAsInt(5) == 16)
 ## Compile-time diagnostic: empty enum rejected
 
 ```babble
-;; skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble, interpreter-lean: expects a front-end error
 def Empty = enum ()
 ```
 
@@ -524,7 +524,7 @@ Enum must declare at least one constant
 ## Compile-time diagnostic: `var` field in enum body rejected
 
 ```babble
-;; skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble, interpreter-lean: expects a front-end error
 def Bad = enum ( def A; var x = 1 )
 ```
 
@@ -535,7 +535,7 @@ Enum cannot declare mutable fields: x
 ## Compile-time diagnostic: `init` constructor in enum body rejected
 
 ```babble
-;; skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble, interpreter-lean: expects a front-end error
 def Bad = enum ( def A; init () -> ( null ) )
 ```
 
@@ -546,7 +546,7 @@ Enum cannot declare init constructors
 ## Compile-time diagnostic: `private` constant rejected
 
 ```babble
-;; skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble, interpreter-lean: expects a front-end error
 def Bad = enum ( private def A )
 ```
 
@@ -557,7 +557,7 @@ Enum constant cannot be private: A
 ## Compile-time diagnostic: type annotation on enum constant rejected
 
 ```babble
-;; skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble, interpreter-lean: expects a front-end error
 def Bad = enum of int ( def A: int = 1 )
 ```
 
@@ -568,7 +568,7 @@ Enum constant cannot have a type annotation: A
 ## Compile-time diagnostic: reserved member name rejected
 
 ```babble
-;; skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble, interpreter-lean: expects a front-end error
 def Bad = enum ( def ordinal )
 ```
 
@@ -579,7 +579,7 @@ Enum constant cannot use reserved member name: ordinal
 ## Compile-time diagnostic: overriding built-in `equals` rejected
 
 ```babble
-;; skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble, interpreter-lean: expects a front-end error
 def Bad = enum (
     def A
     def equals = fn (o: any?): bool -> ( false )
@@ -593,7 +593,7 @@ Cannot override built-in enum method: equals
 ## Compile-time diagnostic: `mut` method on enum rejected
 
 ```babble
-;; skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble, interpreter-lean: expects a front-end error
 def Bad = enum (
     def A
     def bump = fn mut (): int -> ( 1 )
@@ -607,7 +607,7 @@ Enum method cannot be mut: bump
 ## Compile-time diagnostic: forward reference to later constant rejected
 
 ```babble
-;; skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble, interpreter-lean: expects a front-end error
 def Bad = enum of int (
     def A = B.value
     def B = 2
@@ -621,7 +621,7 @@ Cannot reference enum constant before its declaration: B
 ## Compile-time diagnostic: mutable backing type rejected
 
 ```babble
-;; skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble, interpreter-lean: expects a front-end error
 def Bad = enum of mut list of int ( def A = list(1) )
 ```
 
@@ -632,7 +632,7 @@ Enum backing type must be const shared: mutlistofint
 ## Compile-time diagnostic: `any` backing type rejected
 
 ```babble
-;; skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble, interpreter-lean: expects a front-end error
 def Bad = enum of any ( def A = 1 )
 ```
 
@@ -643,7 +643,7 @@ Enum backing type must be deeply immutable: any
 ## Compile-time diagnostic: symbolic constant with value rejected
 
 ```babble
-;; skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble, interpreter-lean: expects a front-end error
 def Bad = enum ( def A = 1 )
 ```
 
@@ -654,7 +654,7 @@ Symbolic enum constant cannot have a value: A. Add 'of <type>' to the enum decla
 ## Compile-time diagnostic: value-backed constant without value rejected
 
 ```babble
-;; skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble, interpreter-lean: expects a front-end error
 def Bad = enum of int ( def A )
 ```
 
@@ -665,7 +665,7 @@ Enum constant A must specify a value of type int
 ## Compile-time diagnostic: direct enum instantiation rejected
 
 ```babble
-;; skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble, interpreter-lean: expects a front-end error
 def Color = enum ( def RED; def BLUE )
 def x = Color()
 ```
@@ -677,7 +677,7 @@ Cannot instantiate enum: Color. Use enum constants or Color.fromValue(...)
 ## Compile-time diagnostic: non-pure constant initializer rejected
 
 ```babble
-;; skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble, interpreter-lean: expects a front-end error
 def side = fn io (): int -> ( println("hi"); 1 )
 def Bad = enum of int ( def A = side() )
 ```

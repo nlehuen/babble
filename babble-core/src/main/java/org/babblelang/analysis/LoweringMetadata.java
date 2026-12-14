@@ -44,7 +44,7 @@ public final class LoweringMetadata {
             new HashMap<>();
     private final Map<BabbleParser.CatchClauseContext, LoweringTargets.CatchTarget> catchTargets =
             new IdentityHashMap<>();
-    private final Set<BabbleParser.BooleanOpContext> logicRightNarrowed =
+    private final Set<ParserRuleContext> logicRightNarrowed =
             Collections.newSetFromMap(new IdentityHashMap<>());
     private final Map<BabbleParser.RangeExpressionContext, LoweringTargets.RangeTarget>
             rangeTargets = new IdentityHashMap<>();
@@ -276,11 +276,11 @@ public final class LoweringMetadata {
         return catchTargets.get(ctx);
     }
 
-    void markLogicRightNarrowed(BabbleParser.BooleanOpContext ctx) {
+    void markLogicRightNarrowed(ParserRuleContext ctx) {
         logicRightNarrowed.add(ctx);
     }
 
-    public boolean isLogicRightNarrowed(BabbleParser.BooleanOpContext ctx) {
+    public boolean isLogicRightNarrowed(ParserRuleContext ctx) {
         return logicRightNarrowed.contains(ctx);
     }
 

@@ -5,7 +5,7 @@ References: BIP011 (§7 primitive unboxing), BIP001 (RM001/RM003 lowering)
 ## Generic Babble interface bridge unboxing for byte and short
 
 ```babble
-;; skip interpreter-lean: unsupported: type byte
+# skip interpreter-lean: unsupported: type byte
 def Box of T = interface ( def id: fn (x: T): T )
 def BB = class () implements Box of byte ( def id = fn (x: byte): byte -> ( x ) )
 def SB = class () implements Box of short ( def id = fn (x: short): short -> ( x ) )
@@ -32,7 +32,7 @@ class BB
 ## Generic Babble interface bridge unboxing for long and float
 
 ```babble
-;; skip interpreter-lean: unsupported: float literal
+# skip interpreter-lean: unsupported: float literal
 def Box of T = interface ( def id: fn (x: T): T )
 def LB = class () implements Box of long ( def id = fn (x: long): long -> ( x ) )
 def FB = class () implements Box of float ( def id = fn (x: float): float -> ( x ) )
@@ -59,7 +59,7 @@ class LB
 ## Generic Babble interface bridge unboxing for bool and char
 
 ```babble
-;; skip interpreter-lean: unsupported: char literal
+# skip interpreter-lean: unsupported: char literal
 def Box of T = interface ( def id: fn (x: T): T )
 def ZB = class () implements Box of bool ( def id = fn (x: bool): bool -> ( x ) )
 def CB = class () implements Box of char ( def id = fn (x: char): char -> ( x ) )
@@ -86,7 +86,7 @@ class ZB
 ## Babble interface bridge primitive adaptation across int, double, and boxed unions
 
 ```babble
-;; skip interpreter-lean: unsupported: 'is'
+# skip interpreter-lean: unsupported: 'is'
 def W = interface ( def a: fn (x: int): any; def b: fn (x: int): double? )
 def C = class () implements W (
     def a = fn (x: int | double): int -> ( if x is int then ( x ) else ( int(x) ) )
@@ -132,7 +132,7 @@ class C
 ## Optional union bridge null-guard adaptation into primitive double and default float
 
 ```babble
-;; skip interpreter-lean: unsupported: float literal
+# skip interpreter-lean: unsupported: float literal
 def OptU = interface ( def f: fn (x: int | double = ...): double )
 def C = class () implements OptU (
     def f = fn (x: double = 10.0, fl: float = 1.5f): double -> ( x + double(fl) )
@@ -160,7 +160,7 @@ class C
 ## Optional union bridge null-guard adaptation and non-optional boxed widening into nullable double
 
 ```babble
-;; skip verifier-lean: outside the fragment: default arguments
+# skip verifier-lean: outside the fragment: default arguments
 def OptN = interface ( def g: fn (x: int | double = ...): bool; def h: fn (x: int): bool )
 def C = class () implements OptN (
     def g = fn (x: double? = 10.0): bool -> ( x != null and x == 10.0 )
@@ -176,9 +176,9 @@ class C
   (def g (fn-ref C.g))
   (def h (fn-ref C.h))
   fn C.g (x:obj=10.0:double) -> bool {nothrow unique}
-    (and (<>:bool var(x) null) (==:bool (narrow.nonnull var(x)) 10.0:double))
+    (and (!=:bool var(x) null) (==:bool (narrow.nonnull var(x)) 10.0:double))
   fn C.h (x:obj) -> bool {nothrow unique}
-    (and (<>:bool var(x) null) (==:bool (narrow.nonnull var(x)) 5.0:double))
+    (and (!=:bool var(x) null) (==:bool (narrow.nonnull var(x)) 5.0:double))
 ```
 
 ```hir
@@ -187,17 +187,17 @@ class C
   (def g (fn-ref C.g))
   (def h (fn-ref C.h))
   fn C.g (x:obj=10.0:double) -> bool {nothrow unique}
-    (and (<>:bool var(x) null) (==:bool (narrow.nonnull var(x)) 10.0:double))
+    (and (!=:bool var(x) null) (==:bool (narrow.nonnull var(x)) 10.0:double))
   fn C.h (x:obj) -> bool {nothrow unique}
-    (and (<>:bool var(x) null) (==:bool (narrow.nonnull var(x)) 5.0:double))
+    (and (!=:bool var(x) null) (==:bool (narrow.nonnull var(x)) 5.0:double))
 ```
 
 ## Java bridge primitive and reference arguments widened into nullable numeric Babble params
 
 ```babble
-;; skip babblebabble: uses Java classes
-;; skip interpreter-lean: unsupported: Java interfaces
-;; skip wasm, native: not portable: Java package import: java.util.function
+# skip babblebabble: uses Java classes
+# skip interpreter-lean: unsupported: Java interfaces
+# skip wasm, native: not portable: Java package import: java.util.function
 def f = import("java.util.function")
 def PInt = class () implements f.IntPredicate ( def test = fn (x: long?): bool -> ( x == 7L ) )
 def PRef = class () implements f.Predicate of int ( def test = fn (x: long?): bool -> ( x == 7L ) )
@@ -224,13 +224,13 @@ class PInt
 ## Array for-loops over byte, bool, short, long, and float arrays
 
 ```babble
-;; skip interpreter-lean: unsupported: float literal
+# skip interpreter-lean: unsupported: float literal
 var s = 0
-for b in (array of byte).of(byte(1), byte(2)) then ( s += int(b) )
-for z in (array of bool).of(true, false, true) then ( if z then ( s += 10 ) )
-for sh in (array of short).of(short(3), short(4)) then ( s += int(sh) )
-for l in (array of long).of(5L, 6L) then ( s += int(l) )
-for f in (array of float).of(1.0f, 2.0f) then ( s += int(f) )
+for b in (array of byte).of(byte(1), byte(2)) do ( s += int(b) )
+for z in (array of bool).of(true, false, true) do ( if z then ( s += 10 ) )
+for sh in (array of short).of(short(3), short(4)) do ( s += int(sh) )
+for l in (array of long).of(5L, 6L) do ( s += int(l) )
+for f in (array of float).of(1.0f, 2.0f) do ( s += int(f) )
 assert(s == 44)
 ```
 
@@ -303,12 +303,12 @@ top-level:
 ## Capturing bool, byte, short, and char for-loop variables in closures
 
 ```babble
-;; skip interpreter-lean: unsupported: char literal
+# skip interpreter-lean: unsupported: char literal
 var s = 0
-for z in (array of bool).of(true) then ( def g = fn (): int -> ( if z then (1) else (0) ); s += g() )
-for b in (array of byte).of(byte(2)) then ( def g = fn (): int -> ( int(b) ); s += g() )
-for h in (array of short).of(short(3)) then ( def g = fn (): int -> ( int(h) ); s += g() )
-for c in (array of char).of('A') then ( def g = fn (): int -> ( int(c) ); s += g() )
+for z in (array of bool).of(true) do ( def g = fn (): int -> ( if z then (1) else (0) ); s += g() )
+for b in (array of byte).of(byte(2)) do ( def g = fn (): int -> ( int(b) ); s += g() )
+for h in (array of short).of(short(3)) do ( def g = fn (): int -> ( int(h) ); s += g() )
+for c in (array of char).of('A') do ( def g = fn (): int -> ( int(c) ); s += g() )
 assert(s == 71)
 ```
 
@@ -361,11 +361,11 @@ top-level:
 ## Capturing long, float, and double for-loop variables in closures
 
 ```babble
-;; skip interpreter-lean: unsupported: float literal
+# skip interpreter-lean: unsupported: float literal
 def fs = (list of (fn (): int))()
-for l in (array of long).of(4L) then ( fs.add(fn (): int -> ( int(l) )) )
-for f in (array of float).of(5.0f) then ( fs.add(fn (): int -> ( int(f) )) )
-for d in (array of double).of(6.0) then ( fs.add(fn (): int -> ( int(d) )) )
+for l in (array of long).of(4L) do ( fs.add(fn (): int -> ( int(l) )) )
+for f in (array of float).of(5.0f) do ( fs.add(fn (): int -> ( int(f) )) )
+for d in (array of double).of(6.0) do ( fs.add(fn (): int -> ( int(d) )) )
 assert(fs.get(0)() + fs.get(1)() + fs.get(2)() == 15)
 ```
 
@@ -420,7 +420,7 @@ top-level:
 ## Primitive array(from:) for byte, short, float, bool, and char
 
 ```babble
-;; skip interpreter-lean: unsupported: float literal
+# skip interpreter-lean: unsupported: float literal
 def ab = (array of byte)(from: list.of(byte(1), byte(2)))
 def as_ = (array of short)(from: list.of(short(3), short(4)))
 def af = (array of float)(from: list.of(1.5f, 2.5f))

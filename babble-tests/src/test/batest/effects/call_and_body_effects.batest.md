@@ -3,7 +3,7 @@
 References: `BIP007` (effects & purity), `BIP027` (`CallEffectAnalyzer`, `EffectBodyWalker`, `EffectSet`, `Purity`).
 
 ```babble
-;; babble module=eff_exports.ba
+# babble module=eff_exports.ba
 export def x = 1
 var mutCounter = 0
 mutCounter = 1
@@ -13,13 +13,13 @@ export def IoCons = class () implements java.util.function.Consumer of any (
 ```
 
 ```babble
-;; babble preamble
+# babble preamble
 def Box = class (var v: int) (
     def inc = fn mut (): int -> ( this.v += 1; this.v )
 )
 def ListPair = class (def xs: list of int, def ys: mut list of int) (
-    def copyInto = fn mut () -> ( for x in this.xs then ( this.ys.add(x) ) )
-    def addTo = fn (b: mut Box) -> ( for x in this.xs then ( b.v += x ) )
+    def copyInto = fn mut () -> ( for x in this.xs do ( this.ys.add(x) ) )
+    def addTo = fn (b: mut Box) -> ( for x in this.xs do ( b.v += x ) )
 )
 def gBox = Box(10)
 def gList1 = list(1, 2)
@@ -37,9 +37,9 @@ interpreter-lean: unsupported: 'list'; expects a front-end error; virtual module
 
 ```babble
 def sumAll = fn (xs: list of int, b: mut Box): int -> (
-    def tmp = Box(0); for x in xs then ( tmp.v += x )
-    def loc = list(1, 2); for x in loc then ( b.v += x )
-    for x in xs then ( b.v += x )
+    def tmp = Box(0); for x in xs do ( tmp.v += x )
+    def loc = list(1, 2); for x in loc do ( b.v += x )
+    for x in xs do ( b.v += x )
     tmp.v + b.v
 )
 def b = Box(0); def lp = ListPair(list(1, 2), list(3))
@@ -51,9 +51,9 @@ assert(sumAll(list(4, 5), b) == 24 and lp.ys.size() == 3)
 
 ```babble
 def ioLoops = fn io (xs: list of int, b: mut Box): int -> (
-    for x in gList1 then ( gList2.add(x) )
-    for x in gList1 then ( b.v += x )
-    for x in xs then ( println(x) )
+    for x in gList1 do ( gList2.add(x) )
+    for x in gList1 do ( b.v += x )
+    for x in xs do ( println(x) )
     b.v
 )
 def b = Box(0)
@@ -67,8 +67,8 @@ assert(ioLoops(list(9), b) == 3 and gList2.size() == 3)
 ## For-loop over Java Iterable with mut iterator axiom requires mut parameter
 
 ```babble
-axiom java.util.LinkedList.iterator: fn mut (): (java.util.Iterator of any!)!
-def bad = fn (xs: java.util.LinkedList of int): int -> ( var s = 0; for x in xs then ( s += x ); s )
+axiom java.util.LinkedList.iterator: fn mut (): java.util.Iterator! of any!
+def bad = fn (xs: java.util.LinkedList of int): int -> ( var s = 0; for x in xs do ( s += x ); s )
 ```
 
 ```error
@@ -78,9 +78,9 @@ Cannot mutate parameter xs (iterator): mark parameter as mut xs
 ## For-loop over Java Iterable with view volatile iterator axiom
 
 ```babble
-;; skip wasm, native: not portable: java.util.LinkedList
-axiom java.util.LinkedList.iterator: fn view volatile (): (java.util.Iterator of any!)!
-def f = fn volatile (xs: java.util.LinkedList of int): int -> ( var s = 0; for x in xs then ( s += x ); s )
+# skip wasm, native: not portable: java.util.LinkedList
+axiom java.util.LinkedList.iterator: fn view volatile (): java.util.Iterator! of any!
+def f = fn volatile (xs: java.util.LinkedList of int): int -> ( var s = 0; for x in xs do ( s += x ); s )
 def ll = java.util.LinkedList of int (); ll.add(3); ll.add(4)
 assert(f(ll) == 7)
 ```
@@ -95,7 +95,7 @@ def BIter = class (var n: int) (
 def BSeq = class (var n: int) (
     def iterator = fn mut (): BIter -> ( BIter(this.n) )
 )
-def bad = fn (it: BSeq): int -> ( var s = 0; for x in it then ( s += x ); s )
+def bad = fn (it: BSeq): int -> ( var s = 0; for x in it do ( s += x ); s )
 ```
 
 ```error
@@ -109,7 +109,7 @@ def BIter = class (var n: int) (
     def hasNext = fn mut (): bool -> ( this.n > 0 )
     def next = fn (): int -> ( this.n )
 )
-def bad = fn (it: BIter): int -> ( var s = 0; for x in it then ( s += x ); s )
+def bad = fn (it: BIter): int -> ( var s = 0; for x in it do ( s += x ); s )
 ```
 
 ```error
@@ -121,7 +121,7 @@ Cannot mutate const borrowed value via for loop
 ```babble
 def bad = fn (xs: list of int, p: Box) -> (
     def a0 = p; var a1: Box? = null; var a2: Box? = null; var a3: Box? = null
-    for x in xs then ( discard(x); a3 = a2; a2 = a1; a1 = a0 )
+    for x in xs do ( discard(x); a3 = a2; a2 = a1; a1 = a0 )
     if a3 != null then ( a3.v = 1 )
 )
 ```
@@ -235,7 +235,7 @@ Parameter in calling clause escapes via return: remove f from calling
 
 ```babble
 def wrap = fn (f: fn (int): int) -> (
-    fn calling f (a: int): int -> ( try ( f(a) ) catch then ( 0 ) )
+    fn calling f (a: int): int -> ( try ( f(a) ) catch ( 0 ) )
 )
 assert(wrap(fn (x: int): int -> ( x + 1 ))(4) == 5)
 ```
@@ -280,7 +280,7 @@ Cannot call mut method set on const shared value
 ## Core collections: sortedset and sortedmap with Babble and Java comparators
 
 ```babble
-;; skip wasm, native: not portable: java.util.Comparator
+# skip wasm, native: not portable: java.util.Comparator
 def f = fn (): int -> (
     def cmp = fn (a: int, b: int): int -> ( a - b )
     def s1 = (sortedset of int)(comparator: cmp, from: list(3, 1))
@@ -294,7 +294,7 @@ assert(f() == 3 and fJava() == 2)
 ## Core collections: sortedmap with comparator and typed java.util.List from
 
 ```babble
-;; skip wasm, native: not portable: java.util.Comparator
+# skip wasm, native: not portable: java.util.Comparator
 def m2 = (sortedmap of (string, int))(comparator: fn (a: string, b: string): int -> ( a.compareTo(b) ), from: map(entry("b", 2)))
 def rawFrom = fn (r: java.util.List of shared any): int -> ( (array of any)(from: r).size() + (list of any)(from: r).size() )
 assert(m2.size() == 1 and rawFrom(list(1, 2)) == 4)
@@ -311,7 +311,7 @@ assert(wide('A') == 195.0 and importe("hi") == 2)
 ## Sortedset with volatile comparator requires volatile caller
 
 ```babble
-;; skip wasm, native: not portable: java.util.Comparator
+# skip wasm, native: not portable: java.util.Comparator
 axiom java.util.Comparator.compare: fn volatile (o1: any!, o2: any!): int
 def makeVol = fn volatile (): sortedset of int -> (
     (sortedset of int)(comparator: fn volatile (a: int, b: int): int -> ( (a + gBox.v) - (b + gBox.v) ), from: list(2, 1))
@@ -322,8 +322,8 @@ assert(makeVol().size() == 2)
 ## Array from non-hermetic Java iterator marks construction non-terminating
 
 ```babble
-;; skip wasm, native: not portable: java.util.LinkedList
-axiom java.util.LinkedList.iterator: fn io (): (java.util.Iterator of any!)!
+# skip wasm, native: not portable: java.util.LinkedList
+axiom java.util.LinkedList.iterator: fn io (): java.util.Iterator! of any!
 def f = fn io (xs: java.util.LinkedList of int): int -> ( (array of int)(from: xs).size() )
 def ll = java.util.LinkedList of int (); ll.add(1)
 assert(f(ll) == 1)
@@ -332,7 +332,7 @@ assert(f(ll) == 1)
 ## Java deterministic return origin joins multiple mutable arguments and varargs Class array
 
 ```babble
-;; skip wasm, native: not portable: java.util.Objects.requireNonNullElse
+# skip wasm, native: not portable: java.util.Objects.requireNonNullElse
 axiom java.util.Objects.requireNonNullElse: fn of T pure (obj: T, defaultObj: T): T
 def pick = fn (a: Box, b: Box): Box -> ( java.util.Objects.requireNonNullElse(a, b) )
 def fmt = fn volatile (): string -> ( java.lang.String.format("%s", "ok") )
@@ -377,7 +377,7 @@ Function bad violates pure guarantee (performs I/O or external mutation): mark f
 ## Java SAM UnaryOperator argument to replaceAll succeeds in io function
 
 ```babble
-;; skip wasm, native: not portable: java.util.function.UnaryOperator
+# skip wasm, native: not portable: java.util.function.UnaryOperator
 def f = fn io (xs: mut list of int): int -> (
     def op: java.util.function.UnaryOperator of int = fn (x: int): int -> ( x + 1 )
     xs.replaceAll(op)
@@ -412,11 +412,11 @@ Cannot assign to an export: x
 ```babble
 def m = import("eff_exports.ba")
 def f = fn (): int -> (
-    def a = try ( m.x = 1; 1 ) catch then ( 0 )
+    def a = try ( m.x = 1; 1 ) catch ( 0 )
     def b = try (
         m.x = 1
         2
-    ) catch then ( 0 )
+    ) catch ( 0 )
     a + b
 )
 ```
@@ -479,7 +479,7 @@ var store: mut any? = null
 def C = class (var v: int) (
     def bump = fn mut () -> ( this.v += 1 )
     def bumpInner = fn mut () -> ( def h = fn mut () -> ( this.v += 1 ); h() )
-    def leak = fn io mut shared () -> ( store = this )
+    def leak = fn mut shared io () -> ( store = this )
 )
 def incP = fn (b) -> ( b.v += 1; b.v )
 def c = C(1); c.bump(); c.bumpInner(); c.leak()
@@ -492,7 +492,7 @@ assert(c.v == 3 and incP(Box(4)) == 5)
 def HasX = interface ( def x: int )
 def findBox = fn (flag: bool): Box? -> (
     ( def a = 1; discard(a) )
-    while true then ( if flag then ( break Box(1) ) else ( break Box(2) ) )
+    while true do ( if flag then ( break Box(1) ) else ( break Box(2) ) )
 )
 def callExt = fn volatile (f: fn (Box): int): int -> ( f(gBox) )
 assert((findBox(true)!).v == 1 and callExt(fn (b: Box): int -> ( b.v )) == 10)
@@ -538,7 +538,7 @@ assert(f2(true) == 20)
 def f3 = fn (c: bool, b: Box): int -> (
   def u1 = if c then ( fn (x: Box): Box -> ( Box(1) ) ) else ( fn (x: Box): Box -> ( x ) )
   def u2 = if c then ( fn (): Box -> ( Box(1) ) ) else ( fn (): Box -> ( Box(2) ) )
-  def nt = if c then ( fn (var n: int): int -> ( while n > 0 then ( n -= 1 ); n ) ) else ( fn (n: int): int -> ( n ) )
+  def nt = if c then ( fn (var n: int): int -> ( while n > 0 do ( n -= 1 ); n ) ) else ( fn (n: int): int -> ( n ) )
   u1(b).v + u2().v + nt(1)
 )
 assert(f3(true, Box(9)) == 2)
@@ -573,7 +573,7 @@ assert(runAll() == 23)
 def fPure = fn calling f (f: fn (): int): int -> ( f() )
 def runAll = fn volatile (): int -> (
     def c = fPure(fn volatile (): int -> ( gBox.v ))
-    def d = fPure(fn (): int -> ( var i = 1; while i > 0 then ( i -= 1 ); i ))
+    def d = fPure(fn (): int -> ( var i = 1; while i > 0 do ( i -= 1 ); i ))
     c + d
 )
 assert(runAll() == 10)
@@ -620,7 +620,7 @@ fn ntUniq () -> obj {nothrow unique}
 def mutThrowUniq = fn (b: mut Box, s: string): Box -> ( b.v = int(s); Box(b.v) )
 def mutThrowInt = fn (b: mut Box, s: string): int -> ( b.v = int(s); b.v )
 def SharedCls = class (var v: int) (
-    def leak = fn io shared (): SharedCls -> ( this )
+    def leak = fn shared io (): SharedCls -> ( this )
 )
 def b = Box(0)
 assert(mutThrowUniq(b, "4").v == 4 and mutThrowInt(b, "5") == 5 and SharedCls(2).leak().v == 2)
@@ -642,7 +642,7 @@ fn mutThrowInt (b:obj, s:obj) -> int {unique}
 
 ```hir
 ;; hir -O1 fn=SharedCls.leak
-fn SharedCls.leak () -> obj {io shared}
+fn SharedCls.leak () -> obj {shared io}
   this
 ```
 

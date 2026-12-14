@@ -1,4 +1,4 @@
-;; Cornell box: an area light the camera samples directly, and two rotated boxes.
+# Cornell box: an area light the camera samples directly, and two rotated boxes.
 
 def rt = import("raytracer.ba")
 def Vec3 = rt.Vec3

@@ -1,7 +1,7 @@
-;;(
+#(
     Pure-Babble self-verification suite for the unified raytracer core and scenes.
     Runs identically in interpret, JVM (-O0/-O1/-O2), and WebAssembly 3.0 (wasm-js/wasm-bare).
-;;)
+#)
 
 def math = import("std/math")
 def Rng = import("std/sys").Lcg32
@@ -22,10 +22,10 @@ def SplitYMaterialField = record (upper: core.Metal, lower: core.Lambertian) imp
 )
 
 def runTests = fn () -> (
-    ;; 1. Color conversion
+    # 1. Color conversion
     assert(color.toByte(0.0) == 0 and color.toByte(0.25) == 128 and color.toByte(2.0) == 255, "color.toByte failed")
 
-    ;; 2. Vec3 record semantics, operators, and sRGB helper
+    # 2. Vec3 record semantics, operators, and sRGB helper
     def v1: Vec3 = Vec3(1.0, 2.0, 3.0)
     def v2: Vec3 = Vec3(1, 2, 3)
     assert(v1 == v2, "Vec3 structural equality failed")
@@ -48,10 +48,10 @@ def runTests = fn () -> (
 
     assert(core.Axis.values().size() == 3, "Axis.values size failed")
     var axisCount: int = 0
-    for ax in core.Axis.X..core.Axis.Z then (
+    for ax in core.Axis.X..core.Axis.Z do (
         axisCount += 1
         def expectedCentroid: double = match ax
-            case core.Axis.X | core.Axis.Y then (0.0)
+            case core.Axis.X or core.Axis.Y then (0.0)
             case core.Axis.Z then (-2.0)
         assert(boxAabb.centroid(ax) == expectedCentroid, "AABB.centroid Axis match failed")
     )
@@ -60,7 +60,7 @@ def runTests = fn () -> (
     assert(AABB(-1.0, 1.0, -1.0, 5.0, -1.0, 1.0).longestAxis() == core.Axis.Y, "AABB.longestAxis Y failed")
     assert(AABB(-1.0, 1.0, -1.0, 1.0, -1.0, 5.0).longestAxis() == core.Axis.Z, "AABB.longestAxis Z failed")
 
-    ;; 3. Geometries: Sphere, Ellipsoid, RoundCone, SculptedLobe, and interface conformance
+    # 3. Geometries: Sphere, Ellipsoid, RoundCone, SculptedLobe, and interface conformance
     def r: Ray = Ray(Vec3(0.0, 0.0, 0.0), Vec3(0.0, 0.0, -1.0))
     def lamMat = core.Lambertian(Vec3(0.8, 0.3, 0.3))
     def sphere: core.Sphere = core.Sphere(Vec3(0.0, 0.0, -1.0), 0.5, lamMat)
@@ -99,7 +99,7 @@ def runTests = fn () -> (
     def boxHit: core.HitRecord? = movedBox.hit(r, 0.001, math.INFINITY)
     assert(boxHit != null and math.abs(boxHit.t - (3.0 - math.sqrt(0.5))) < 0.000001, "Translate/RotateY box hit failed")
 
-    ;; 4. All 6 core materials: Lambertian, Metal, Dielectric, Emissive, Toon, CosineLambertian
+    # 4. All 6 core materials: Lambertian, Metal, Dielectric, Emissive, Toon, CosineLambertian
     def rng = Rng(99)
     def sLam: core.Scatter? = lamMat.scatter(r, hit, rng)
     assert(sLam != null and sLam.attenuation == Vec3(0.8, 0.3, 0.3) and sLam.scattered != null, "Lambertian scatter failed")
@@ -126,8 +126,8 @@ def runTests = fn () -> (
     assert(sCos != null and sCos.isDiffuse and sCos.attenuation == Vec3(0.8, 0.3, 0.3), "CosineLambertian scatter failed")
     assert(cosRay != null and cosRay.dir.dot(hit.normal) >= 0.0, "CosineLambertian scattered below the surface")
 
-    ;; 4b. Orthonormal basis and cosine-weighted directions (Ray Tracing: The Rest of Your Life)
-    for n in list(Vec3(0.0, 0.0, 2.0), Vec3(1.0, 0.0, 0.0), Vec3(-0.3, 0.8, 0.5)) then (
+    # 4b. Orthonormal basis and cosine-weighted directions (Ray Tracing: The Rest of Your Life)
+    for n in list(Vec3(0.0, 0.0, 2.0), Vec3(1.0, 0.0, 0.0), Vec3(-0.3, 0.8, 0.5)) do (
         def uvw: core.Onb = core.Onb.fromNormal(n)
         def eps: double = 0.000000000001
         assert(math.abs(uvw.u.length() - 1.0) < eps and math.abs(uvw.v.length() - 1.0) < eps, "Onb unit axes failed")
@@ -135,11 +135,11 @@ def runTests = fn () -> (
         assert((uvw.u.cross(uvw.v) - uvw.w).length() < eps, "Onb handedness failed")
         assert((uvw.transform(Vec3(0.0, 0.0, 1.0)) - n.unit()).length() < eps, "Onb.transform of +z failed")
     )
-    ;; Under the cos θ / π density, E[cos θ] = 2/3 and π cos²θ estimates ∫ cos³θ dω = π/2.
+    # Under the cos θ / π density, E[cos θ] = 2/3 and π cos²θ estimates ∫ cos³θ dω = π/2.
     def cosRng = Rng(7)
     var cosSum: double = 0.0
     var cubeSum: double = 0.0
-    for _ in 0..<20000 then (
+    for _ in 0..<20000 do (
         def d: Vec3 = Vec3.randomCosineDirection(cosRng)
         assert(d.z >= 0.0 and math.abs(d.length() - 1.0) < 0.000000000001, "randomCosineDirection left the unit upper hemisphere")
         cosSum += d.z
@@ -148,17 +148,17 @@ def runTests = fn () -> (
     assert(math.abs(cosSum / 20000 - 2.0 / 3.0) < 0.01, "randomCosineDirection mean cosine failed")
     assert(math.abs(cubeSum / 20000 - math.PI / 2.0) < 0.02, "randomCosineDirection cosine-cubed integral failed")
 
-    ;; 5. HittableList, iterables, std/func pipelines, and BVHNode parity
+    # 5. HittableList, iterables, std/func pipelines, and BVHNode parity
     def sceneList = freeze(threeSpheres.buildList())
     assert(sceneList.size() == 5, "threeSpheres size failed")
 
     var spheres: int = 0
-    for h in sceneList then (
+    for h in sceneList do (
         if h is core.Sphere then (spheres += 1)
     )
     assert(spheres == 5, "for over HittableList failed")
 
-    def glass: core.Hittable? = for h in sceneList then (
+    def glass: core.Hittable? = for h in sceneList do (
         if h is core.Sphere and h.mat is core.Dielectric then (break h)
     )
     assert(glass != null and glass.describe() == "<sphere>(r=0.5)", "break with value failed")
@@ -171,11 +171,11 @@ def runTests = fn () -> (
     def bvh: core.Hittable = core.BVHNode.fromList(sceneList)
     assert(sceneList.hit(r, 0.001, math.INFINITY) == bvh.hit(r, 0.001, math.INFINITY), "BVH and HittableList diverged")
 
-    ;; 6. Color conversion & packing
+    # 6. Color conversion & packing
     assert(color.formatPpm(Vec3(0.0, 0.25, 1.0)) == "0 128 255", "color.formatPpm failed")
     assert(color.packRgb(1, 2, 3) == 66051, "color.packRgb failed")
 
-    ;; 7. Scene registry & pure scanline rendering (`fn calling emit`)
+    # 7. Scene registry & pure scanline rendering (`fn calling emit`)
     assert(registry.SceneId.values().size() == 5, "SceneId.values size failed")
     assert(registry.SceneId.parse("cover") == registry.SceneId.COVER, "SceneId.parse cover failed")
     assert(registry.SceneId.parse("weekend") == registry.SceneId.COVER, "SceneId.parse weekend alias failed")
@@ -213,8 +213,8 @@ def runTests = fn () -> (
     ))
     assert(cornellPixels == 16 and cornellLit > 0, "cornell-box renderRow failed")
 
-    ;; 7b. Adaptive sampling: flat rows stop at the minimum, noisy rows spend more, and both
-    ;; scanline renderers agree on the adaptive estimate
+    # 7b. Adaptive sampling: flat rows stop at the minimum, noisy rows spend more, and both
+    # scanline renderers agree on the adaptive estimate
     def fixedCounts = freeze(cornellScene.camera.rowSampleCounts(8, cornellScene.world, cornellScene.defaultSeed))
     assert(func.seqArray(fixedCounts).all(fn (n: int): bool -> (n == 2)), "fixed rowSampleCounts failed")
     def flatCam: core.Camera = core.Camera(
@@ -247,7 +247,7 @@ def runTests = fn () -> (
     ))
     assert(adaptivePixels == 16, "adaptive renderRow pixel count failed")
 
-    ;; 8. SDF primitives, CSG combinators, transforms, and sphere-tracing RaymarchedSdf
+    # 8. SDF primitives, CSG combinators, transforms, and sphere-tracing RaymarchedSdf
     def sdfSph = core.SdfSphere(Vec3.zero, 1.0)
     assert(math.abs(sdfSph.distance(Vec3(2.0, 0.0, 0.0)) - 1.0) < 0.0000001, "SdfSphere outside failed")
     assert(math.abs(sdfSph.distance(Vec3.zero) + 1.0) < 0.0000001, "SdfSphere inside failed")
@@ -291,7 +291,7 @@ def runTests = fn () -> (
     assert(math.abs(sdfRC.distance(Vec3(0.0, 2.25, 0.0))) < 0.0000001, "SdfRoundCone top cap failed")
     assert(sdfRC.distance(Vec3(0.0, 1.0, 0.0)) < -0.3 and sdfRC.distance(Vec3(1.0, 0.0, 0.0)) > 0.4, "SdfRoundCone inside/outside failed")
 
-    ;; CSG Boolean subtraction + smooth union + transforms
+    # CSG Boolean subtraction + smooth union + transforms
     def carved = core.SdfSubtraction(sdfBox, core.SdfSphere(Vec3.zero, 0.6))
     assert(carved.distance(Vec3.zero) > 0.5, "SdfSubtraction hollow center failed")
     assert(carved.distance(Vec3(0.85, 0.85, 0.85)) < 0.0, "SdfSubtraction solid corner failed")
@@ -306,7 +306,7 @@ def runTests = fn () -> (
     def rotBox = core.SdfRotateY(core.SdfBox(Vec3(1.0, 0.5, 0.5)), 90.0)
     assert(math.abs(rotBox.distance(Vec3(0.0, 0.0, 1.0))) < 0.0000001, "SdfRotateY failed")
 
-    ;; RaymarchedSdf: exterior hit, tetrahedral normal, interior exit hit (glass refraction), and MaterialField
+    # RaymarchedSdf: exterior hit, tetrahedral normal, interior exit hit (glass refraction), and MaterialField
     def sdfLamMat = core.Lambertian(Vec3(0.8, 0.3, 0.3))
     def sdfMetalMat = core.Metal(Vec3(0.7, 0.6, 0.5), 0.1)
     def marchedSphere: core.RaymarchedSdf = core.RaymarchedSdf(
@@ -323,17 +323,17 @@ def runTests = fn () -> (
     assert(math.abs(mHit.p.z - expectedZ) < 0.002, "RaymarchedSdf exterior hit point inaccurate")
     assert(mHit.normal.z > 0.95 and mHit.normal.y > 0.20, "RaymarchedSdf tetrahedral normal inaccurate")
 
-    ;; Interior exit hit for dielectric refraction
+    # Interior exit hit for dielectric refraction
     def exitHit: core.HitRecord? = marchedSphere.hit(Ray(Vec3(0.0, 0.0, -3.0), Vec3(0.0, 0.0, -1.0)), 0.001, math.INFINITY)
     if exitHit == null then (return assert(false, "RaymarchedSdf interior exit hit failed"))
     assert(not exitHit.frontFace, "RaymarchedSdf interior exit frontFace must be false")
     assert(math.abs(exitHit.t - 1.0) < 0.002, "RaymarchedSdf interior exit t inaccurate")
     assert(exitHit.normal.z > 0.99, "RaymarchedSdf interior exit flipped normal inaccurate")
 
-    ;; Bounding-box miss fast-path
+    # Bounding-box miss fast-path
     assert(marchedSphere.hit(Ray(Vec3(5.0, 0.0, 0.0), Vec3(0.0, 0.0, -1.0)), 0.001, math.INFINITY) == null, "RaymarchedSdf miss failed")
 
-    ;; View-independent 3D cartoon silhouette outlining on RaymarchedSdf
+    # View-independent 3D cartoon silhouette outlining on RaymarchedSdf
     def outlineInk = core.Emissive(Vec3(0.1, 0.05, 0.2))
     def outlinedSphere: core.RaymarchedSdf = core.RaymarchedSdf(
         core.SdfSphere(Vec3(0.0, 0.0, -3.0), 1.0),
@@ -346,10 +346,10 @@ def runTests = fn () -> (
     def grazeHit: core.HitRecord? = outlinedSphere.hit(Ray(Vec3(1.025, 0.0, 0.0), Vec3(0.0, 0.0, -1.0)), 0.001, math.INFINITY)
     assert(grazeHit != null and grazeHit.mat is core.Emissive and math.abs(grazeHit.t - 3.0) < 0.1, "RaymarchedSdf grazing silhouette hit failed")
     assert(outlinedSphere.hit(Ray(Vec3(1.20, 0.0, 0.0), Vec3(0.0, 0.0, -1.0)), 0.001, math.INFINITY) == null, "RaymarchedSdf far miss should not outline")
-    ;; Secondary AO bounce originating on the surface (d0 <= outlineWidth) must not self-outline
+    # Secondary AO bounce originating on the surface (d0 <= outlineWidth) must not self-outline
     assert(outlinedSphere.hit(Ray(Vec3(0.0, 0.0, -1.999), Vec3(0.0, 1.0, 0.0)), 0.001, math.INFINITY) == null, "RaymarchedSdf surface bounce falsely self-outlined")
 
-    ;; Sculpted CSG Cube demo scene via registry
+    # Sculpted CSG Cube demo scene via registry
     def sdfScene: core.Scene = registry.buildScene(registry.SceneId.SDF_CUBE, imageWidth: 16, samplesPerPixel: 2, maxDepth: 4)
     assert(sdfScene.camera.imageHeight == 9, "sdf-cube aspect ratio failed")
     var sdfPixels: int = 0

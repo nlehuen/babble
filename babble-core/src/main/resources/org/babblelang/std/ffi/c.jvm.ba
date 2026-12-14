@@ -1,7 +1,7 @@
-;; Layer 2: C ABI foreign interface on JVM (BIP051-D12, BIP051-D25).
-;; Provides the full typed C ABI surface (scalar aliases, Ptr, StructLayout, Signature, Symbol, Library).
-;; Under JDK 21 (BIP051-D25), Library.open throws FfiError(UNSUPPORTED); direct java.lang.foreign FFM
-;; wiring lands in BIP018-P2 (JDK 22+); Native & ESP32 backends wire directly to cosmopolitan.a / cosmo_dlopen in BIP050-I3.
+# Layer 2: C ABI foreign interface on JVM (BIP051-D12, BIP051-D25).
+# Provides the full typed C ABI surface (scalar aliases, Ptr, StructLayout, Signature, Symbol, Library).
+# Under JDK 21 (BIP051-D25), Library.open throws FfiError(UNSUPPORTED); direct java.lang.foreign FFM
+# wiring lands in BIP018-P2 (JDK 22+); Native & ESP32 backends wire directly to cosmopolitan.a / cosmo_dlopen in BIP050-I3.
 
 def ffi = import("std/ffi")
 
@@ -25,12 +25,12 @@ export def StructLayout = record (
     name: string,
     byteSize: int,
     alignment: int
-) ()
+)
 
 export def Signature = record (
     params: list of string,
     ret: string
-) ()
+)
 
 export def Symbol = class (
     def name: string,
@@ -56,7 +56,7 @@ export def Library = class (
         )
     )
 
-    def close = fn io mut (): null -> (null)
+    def close = fn mut io (): void -> (null)
 ) static (
     def open = fn io (name: string): mut unique Library -> (
         throw ffi.FfiError(

@@ -4,7 +4,7 @@ References: BIP014-I2, org.babblelang.opt.hir.HirLicmPass, org.babblelang.opt.Hi
 try/finally prevents InlinePass from inlining in round 1 while HirPurity still sees pure/nothrow bodies
 
 ```babble
-;; babble preamble
+# babble preamble
 def bigInt = fn nothrow (x: int): int -> (try (x) finally ())
 def bigSink = fn nothrow (x: double): double -> (try (x) finally ())
 ```
@@ -14,8 +14,8 @@ def bigSink = fn nothrow (x: double): double -> (try (x) finally ())
 ```babble
 def recWhile = fn (n: int): int -> (
   var i = 0; var s = 0
-  while i < 1 then (
-    var j = 0; while j < 2 then (j += 1)
+  while i < 1 do (
+    var j = 0; while j < 2 do (j += 1)
     if n > 0 then (s += recurse(n - 1) + 1); s += j; i += 1
   )
   s
@@ -74,11 +74,11 @@ fn recWhile (n:int) -> int {nothrow unique}
 ## HirLicmPass.checkOperandsInvariant & HirPurity.isDeterministic: Logic, Unary.NOT, Block, and ArrayOp.SIZE
 
 ```babble
-;; skip interpreter-lean: unsupported: 'array'
+# skip interpreter-lean: unsupported: 'array'
 def bigBool = fn nothrow (b: bool): int -> (def r = if b then (1) else (0); try (r) finally ())
 def run = fn (f: bool, i: int, arr: shared array of int): int -> (
   var a = 0; var k = 0
-  while k < 2 then (
+  while k < 2 do (
     a += bigBool(f and (i > 0)) + bigBool(not f) + bigInt((discard(i + 1); i + 2)) + bigInt(arr.size()); k += 1
   ); a
 )
@@ -150,11 +150,11 @@ fn run (f:bool, i:int, arr:obj) -> int {nothrow unique}
 ## HirLicmPass.checkOperandsInvariant: Block with declaredVars, As (checked & unchecked), NameRead, and Const...
 
 ```babble
-;; skip interpreter-lean: unsupported: type byte
+# skip interpreter-lean: unsupported: type byte
 def topRO = 4
 def run = fn (b: byte, raw: any): double -> (
   var a = 0.0; var k = 0
-  while k < 2 then (
+  while k < 2 do (
     a += bigSink(b as double) + double(bigInt(topRO) + bigInt((def t = int(b); t)) + bigInt(raw as int) + "  hi  ".trim().length()); k += 1
   ); a
 )
@@ -228,7 +228,7 @@ def C = class (def v: int) (
   def run = fn (n: int): int -> (
     def loc = fn nothrow (x: int): int -> (try (x + 1) finally ())
     var a = 0; var k = 0
-    while k < n then (a += loc(n) + this.v; k += 1); a
+    while k < n do (a += loc(n) + this.v; k += 1); a
   )
 )
 assert(C(3).run(2) == 12)
@@ -278,12 +278,12 @@ fn C.run (n:int) -> int {nothrow unique}
 ## LICM / HirPurity: loop-invariant as, TypeApply, array.size(), and pure overloaded helper
 
 ```babble
-;; skip interpreter-lean: unsupported: 'overload'
+# skip interpreter-lean: unsupported: 'overload'
 def id of T = fn (x: T): int -> (1)
 def ov = overload (fn (a: int): int -> (a + 1), fn (a: int, b: int): int -> (a + b))
 def run = fn (x: any, arr: array of int): int -> (
   var i = 0; var acc = 0
-  while i < 4 then (acc += (x as int) + (id of int)(x as int) + arr.size() + ov(2) + ov(1, 2); i += 1); acc
+  while i < 4 do (acc += (x as int) + (id of int)(x as int) + arr.size() + ov(2) + ov(1, 2); i += 1); acc
 )
 assert(run(5, array.of(10, 20, 30)) == 60)
 ```
@@ -327,12 +327,12 @@ fn run (x:obj, arr:obj) -> int {pure unique}
 ## LICM hoists pure loop-invariant `Block` with local `def`s and `DirectStaticMethodCall`
 
 ```babble
-def M = record (k: int) () static (
+def M = record (k: int) static (
     def f = fn (x: int): int -> (if x < 0 then (return 0); x * x + 1)
 )
 def run = fn (x: int, n: int): int -> (
     var i = 0; var acc = 0
-    while i < n then (
+    while i < n do (
         acc += (def t = x * 2 + 1; t * t + t) + M.f(x)
         i += 1
     )
@@ -392,7 +392,7 @@ fn run (x:int, n:int) -> int {nothrow unique}
 ```babble
 def run = fn (d: int, n: int): int -> (
     var i = 0; var acc = 0
-    while i < n then (
+    while i < n do (
         def m = (var v = d; v = v + 1; v * 2)
         def c = (def z = d + 1; def f = fn (): int -> (z); f())
         def g = if d != 0 then (def q = 10 // d; q + 1) else (0)
@@ -421,7 +421,7 @@ fn run (d:int, n:int) -> int {nothrow unique}
           (def f (fn-ref f))
           (call-fn f)))
       (def g
-        (if (<>:bool var(d) 0:int)
+        (if (!=:bool var(d) 0:int)
           (block
             (def q (//:int 10:int var(d)))
             (+:int var(q) 1:int))
@@ -449,7 +449,7 @@ fn run (d:int, n:int) -> int {nothrow unique}
           (def f (fn-ref f))
           (call-fn f)))
       (def g
-        (if (<>:bool var(d) 0:int)
+        (if (!=:bool var(d) 0:int)
           (block
             (def q (//:int 10:int var(d)))
             (+:int var(q) 1:int))
@@ -476,7 +476,7 @@ fn run (d:int, n:int) -> int {nothrow unique}
           (def f (fn-ref f))
           (call-fn f)))
       (def g
-        (if (<>:bool var(d) 0:int)
+        (if (!=:bool var(d) 0:int)
           (block
             (def q (//:int 10:int var(d)))
             (+:int var(q) 1:int))

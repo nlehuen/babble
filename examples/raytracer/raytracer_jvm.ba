@@ -1,4 +1,4 @@
-;;(
+#(
     Unified Babble Ray Tracer — Multi-Threaded JVM PNG Entrypoint
 
     Uses the pure-Babble core and scene library behind the thin JVM IO adapter
@@ -18,7 +18,7 @@
         java -jar target/babble-1.0-SNAPSHOT.jar examples/raytracer/raytracer_jvm.ba cornell-box cornell_box.png 400 256 16
         java -jar target/babble-1.0-SNAPSHOT.jar examples/raytracer/raytracer_jvm.ba cornell-box cornell_box.png 400 1024 16 0.01
         java -jar target/babble-1.0-SNAPSHOT.jar examples/raytracer/raytracer_jvm.ba sdf-cube sdf_cube.png 800 96 16
-;;)
+#)
 
 def func = import("std/func")
 def io = import("std/io")

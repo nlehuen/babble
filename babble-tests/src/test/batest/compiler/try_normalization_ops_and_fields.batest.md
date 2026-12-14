@@ -3,21 +3,21 @@
 References: `BIP001-I2`, `BIP014-I2`, `org.babblelang.opt.hir.HirTryNormalize`.
 
 ```babble
-;; babble preamble
-def parse = fn io (s: string): int -> (try (java.lang.Integer.parseInt(s)) catch then (throw exception("bad")))
+# babble preamble
+def parse = fn io (s: string): int -> (try (java.lang.Integer.parseInt(s)) catch (throw exception("bad")))
 def addIO = fn io (a: int, b: int): int -> (a + b)
 def fail of T = fn io (f: bool, v: mut T): mut T -> (if f then (throw exception("e")) else (v))
 def Box = class (var v: int) (
     def addIO = fn io (a: int, b: int): int -> (this.v + a + b)
     def bumpCompound = fn mut io (s: string): int -> (
-        this.v += try (parse(s)) catch: exception then (5)
+        this.v += try (parse(s)) catch: exception (5)
         this.v
     )
 )
 def Calc = interface (def calc = fn io (a: int, b: int): int -> (a + b))
 def SubCalc = class () implements Calc (
     def calc = fn io (a: int, b: int): int -> (
-        super.calc(a, try (parse("" + b)) catch: exception then (0)) + 1
+        super.calc(a, try (parse("" + b)) catch: exception (0)) + 1
     )
 )
 ```
@@ -32,10 +32,10 @@ wasm, native: not portable: java.lang.Integer.parseInt
 
 ```babble
 def lhsTry = fn io (s: string): int -> (
-    (try (parse(s)) catch: exception then (10)) + 1
+    (try (parse(s)) catch: exception (10)) + 1
 )
 def rhsTry = fn io (s: string): int -> (
-    10 + (try (parse(s)) catch: exception then (2))
+    10 + (try (parse(s)) catch: exception (2))
 )
 assert(lhsTry("4") == 5 and lhsTry("x") == 11 and rhsTry("3") == 13 and rhsTry("x") == 12)
 ```
@@ -106,8 +106,8 @@ fn rhsTry (s:obj) -> int {io}
 
 ```babble
 def logicTry = fn io (f: bool, s: string): bool -> (
-    def a = (try (parse(s) > 0) catch: exception then (false)) and f
-    def b = f and (try (parse(s) > 0) catch: exception then (false))
+    def a = (try (parse(s) > 0) catch: exception (false)) and f
+    def b = f and (try (parse(s) > 0) catch: exception (false))
     a and b
 )
 assert(logicTry(true, "1") and not logicTry(true, "x") and not logicTry(false, "x"))
@@ -166,7 +166,7 @@ fn logicTry (f:bool, s:obj) -> bool {io}
 ```babble
 var top = 10
 def bumpTop = fn io (s: string): int -> (
-    top += try (parse(s)) catch: exception then (5)
+    top += try (parse(s)) catch: exception (5)
     top
 )
 def b = Box(10)
@@ -201,9 +201,9 @@ fn bumpTop (s:obj) -> int {io}
 ```babble
 def run = fn io (s: string, f: bool): int -> (
     def pt = java.awt.Point(1, 2)
-    pt.x = try (parse(s)) catch: exception then (7)
-    pt.y += try (parse(s)) catch: exception then (3)
-    (try (fail(f, pt)) catch: exception then (pt)).x = 9
+    pt.x = try (parse(s)) catch: exception (7)
+    pt.y += try (parse(s)) catch: exception (3)
+    (try (fail(f, pt)) catch: exception (pt)).x = 9
     pt.x + pt.y
 )
 assert(run("5", false) == 16 and run("bad", true) == 14)
@@ -292,7 +292,7 @@ fn run (s:obj, f:bool) -> int {io}
 ```babble
 def run = fn io (s: string): int -> (
     def Demo = import("org.babblelang.tests").JavaClassDemo
-    Demo.counter = try (parse(s)) catch: exception then (4)
+    Demo.counter = try (parse(s)) catch: exception (4)
 )
 assert(run("5") == 5 and run("bad") == 4)
 ```
@@ -330,8 +330,8 @@ fn run (s:obj) -> int {io}
 ```babble
 def run = fn io (s: string, f: bool): int -> (
     def b = Box(10)
-    b.v += try (parse(s)) catch: exception then (2)
-    (try (fail(f, b)) catch: exception then (b)).v = b.v + 1
+    b.v += try (parse(s)) catch: exception (2)
+    (try (fail(f, b)) catch: exception (b)).v = b.v + 1
     b.v
 )
 assert(run("5", false) == 16 and run("x", true) == 13)

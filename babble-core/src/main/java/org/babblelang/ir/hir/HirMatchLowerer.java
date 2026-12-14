@@ -163,7 +163,7 @@ final class HirMatchLowerer {
                             case ">" -> HirExpr.BinaryOp.GT;
                             case ">=" -> HirExpr.BinaryOp.GTE;
                             case "==" -> HirExpr.BinaryOp.EQ;
-                            case "!=", "<>" -> HirExpr.BinaryOp.NEQ;
+                            case "!=" -> HirExpr.BinaryOp.NEQ;
                             default ->
                                     throw new IllegalStateException(
                                             "Unexpected relational op: " + rp.op());

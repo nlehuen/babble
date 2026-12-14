@@ -1,29 +1,29 @@
-;; WebAssembly 3.0 browser & Node.js playground wrapper for babblebabble (BIP035-I5 / M5).
-;; Compiles cleanly with `babblec -target wasm-js -O1/-O2`.
-;; Host JS supplies `wasm.playground.getSource()`, `wasm.playground.loadModule(spec)`,
-;; `wasm.playground.writeOut(s)`, `wasm.playground.writeResult(s)`, `wasm.playground.writeError(s)`,
-;; and links `wasm.raytracer.*` (`wasm_raytracer.ba`) to the exports of raytracer.wasm.
+# WebAssembly 3.0 browser & Node.js playground wrapper for babblebabble (BIP035-I5 / M5).
+# Compiles cleanly with `babblec -target wasm-js -O1/-O2`.
+# Host JS supplies `wasm.playground.getSource()`, `wasm.playground.loadModule(spec)`,
+# `wasm.playground.writeOut(s)`, `wasm.playground.writeResult(s)`, `wasm.playground.writeError(s)`,
+# and links `wasm.raytracer.*` (`wasm_raytracer.ba`) to the exports of raytracer.wasm.
 
 axiom wasm.playground.getSource: fn io (): string
 axiom wasm.playground.loadModule: fn io (spec: string): string?
-axiom wasm.playground.writeOut: fn io (text: string): null
-axiom wasm.playground.writeResult: fn io (text: string): null
-axiom wasm.playground.writeError: fn io (text: string): null
+axiom wasm.playground.writeOut: fn io (text: string): void
+axiom wasm.playground.writeResult: fn io (text: string): void
+axiom wasm.playground.writeError: fn io (text: string): void
 
 def api = import("api.ba")
 def raytracer = import("wasm_raytracer.ba")
 
 def HostSink = class () implements api.OutputSink (
-    def writeText = fn io shared (text: string): null -> (
+    def writeText = fn shared io (text: string): void -> (
         wasm.playground.writeOut(text)
         null
     )
 )
 
-;; Serves `import("raytracer")` and the playground's other guest modules from the page.
+# Serves `import("raytracer")` and the playground's other guest modules from the page.
 def HostLoader = class () implements api.ModuleLoader (
-    ;; A relative spec names a module next to the one importing it, as on the JVM host
-    def loadSource = fn io shared (spec: string, fromPath: string?): api.LoadedModule? -> (
+    # A relative spec names a module next to the one importing it, as on the JVM host
+    def loadSource = fn shared io (spec: string, fromPath: string?): api.LoadedModule? -> (
         def resolved = import("values.ba").resolveRelative(spec, fromPath)
         def path = if resolved.endsWith(".ba") then (resolved) else (resolved + ".ba")
         def source = wasm.playground.loadModule(path)
@@ -31,7 +31,7 @@ def HostLoader = class () implements api.ModuleLoader (
     )
 )
 
-export def runPlayground = fn io (): null -> (
+export def runPlayground = fn io (): void -> (
     def src = wasm.playground.getSource()
     def sink = HostSink()
     def sess = api.newSession(sink, sink, HostLoader(), list())

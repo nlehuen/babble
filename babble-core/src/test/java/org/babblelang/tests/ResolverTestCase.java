@@ -126,7 +126,7 @@ public class ResolverTestCase {
                         "loop DYNAMIC",
                         "println DYNAMIC"),
                 bindings(
-                        "def loop = fn (n) -> ( var i = 0; var s = 0; while i < n then ( s = s + i; i = i + 1 ); s ); loop(3); println(1)"));
+                        "def loop = fn (n) -> ( var i = 0; var s = 0; while i < n do ( s = s + i; i = i + 1 ); s ); loop(3); println(1)"));
     }
 
     @Test

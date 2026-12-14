@@ -3,7 +3,7 @@
 Covers `HirDeclLowerer.collectOwnExportedFunctions` (transitive imports, re-exports, local alias chains, interface static blocks) and `HirEmitter` enum ops on non-pure receivers at `-O0`.
 
 ```babble
-;; babble module=reexp_base.ba
+# babble module=reexp_base.ba
 export def E = enum (def A; def B)
 export def EVal = enum of int (def X = 10; def Y = 20)
 export def add1 = fn (x: int): int -> (x + 1)
@@ -17,7 +17,7 @@ export def IStat = interface (
 ```
 
 ```babble
-;; babble module=reexp_mid.ba
+# babble module=reexp_mid.ba
 def base = import("reexp_base.ba")
 def _ = 1
 def loc = fn (x: int): int -> (x + 3)
@@ -63,7 +63,7 @@ assert(base.E.A in r and base.E.B in r)
 
 ```babble
 def mk = fn (k: int): int -> (
-    def C = class () () static (
+    def C = class () static (
         def tag = 7
         def ov = overload (fn (x: int): int -> (x + k), fn (s: string): int -> (s.length() + k))
     )

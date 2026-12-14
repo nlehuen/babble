@@ -75,7 +75,7 @@ contains return_call
 ## Closed-world intersection bitset check uses single i64.and + i64.eq (BIP025-D7)
 
 ```babble
-;; skip interpreter-lean: unsupported: 'is'
+# skip interpreter-lean: unsupported: 'is'
 def A = interface (
     def a: fn (): int
 )
@@ -216,7 +216,7 @@ contains call $unbox_int
 ## Default parameters keep an adapting thunk (BIP025-D7)
 
 ```babble
-;; skip verifier-lean: outside the fragment: default arguments
+# skip verifier-lean: outside the fragment: default arguments
 def D = interface (
     def f: fn (n: int): int
 )
@@ -285,7 +285,7 @@ contains (param $$thisObj (ref $Object))
 ## Unboxed-record companions fill itable slots without a thunk (BIP025-D7, BIP061-I7)
 
 ```babble
-def V = record (x: double, y: double) ()
+def V = record (x: double, y: double)
 def S = interface (
     def d: fn (p: V): double
 )
@@ -312,7 +312,7 @@ count 2 (param $$thisObj (ref $Object))
 ## An escaping implementer keeps a boxing companion thunk (BIP025-D7, BIP061-I7)
 
 ```babble
-def V = record (x: double, y: double) ()
+def V = record (x: double, y: double)
 def S = interface (
     def d: fn io (p: V): double
 )
@@ -369,7 +369,7 @@ fn twice () -> int {pure}
 ## Matching default parameters need no adapting thunk (BIP025-D7)
 
 ```babble
-;; skip verifier-lean: outside the fragment: default arguments
+# skip verifier-lean: outside the fragment: default arguments
 def R = interface (
     def f: fn (n: int, k: int = ...): int
 )
@@ -463,7 +463,7 @@ fn pick (a:double, b:double, c:double) -> double {nothrow unique}
 ## Nothrow finally elides inner suppression handler (BIP025-D13, BIP028-D5)
 
 ```babble
-;; skip verifier-lean: outside the fragment: typed catch
+# skip verifier-lean: outside the fragment: typed catch
 var cleanup = 0
 def safeFinally = fn io (boom: bool): int -> (
     try (
@@ -478,7 +478,7 @@ assert(cleanup == 1)
 def caught = try (
     safeFinally(true)
     false
-) catch _: exception then (
+) catch _: exception (
     true
 )
 assert(caught)
@@ -527,26 +527,26 @@ contains try_table
 ## Power-of-two mod and floorDiv lower to bitmask and shift (BIP031)
 
 ```babble
-def pow2DivMod = fn (x: int): int -> ( (x // 8) + (x mod 8) )
+def pow2DivMod = fn (x: int): int -> ( (x // 8) + (x % 8) )
 assert(pow2DivMod(-7) == 0 and pow2DivMod(19) == 5)
 ```
 
 ```hir
 ;; hir -O0 fn=pow2DivMod
 fn pow2DivMod (x:int) -> int {nothrow unique}
-  (+:int (//:int var(x) 8:int) (mod:int var(x) 8:int))
+  (+:int (//:int var(x) 8:int) (%:int var(x) 8:int))
 ```
 
 ```hir
 ;; hir -O1 fn=pow2DivMod
 fn pow2DivMod (x:int) -> int {nothrow unique}
-  (+:int (//:int var(x) 8:int) (mod:int var(x) 8:int))
+  (+:int (//:int var(x) 8:int) (%:int var(x) 8:int))
 ```
 
 ```hir
 ;; hir -O2 fn=pow2DivMod
 fn pow2DivMod (x:int) -> int {nothrow unique}
-  (+:int (//:int var(x) 8:int) (mod:int var(x) 8:int))
+  (+:int (//:int var(x) 8:int) (%:int var(x) 8:int))
 ```
 
 ```wat
@@ -562,7 +562,7 @@ contains i32.and
 ```babble
 def sumCounted = fn (n: int): int -> (
     var acc = 0
-    for i in 0..<n then ( acc += i )
+    for i in 0..<n do ( acc += i )
     acc
 )
 assert(sumCounted(6) == 15 and sumCounted(0) == 0)
@@ -615,12 +615,12 @@ a `$M<n>_mod` module value and a `$M<n>_init` function; the entry module's init 
 `$M<module>_fn<id>_<name>`, with a `$generic` entry for first-class calls.
 
 ```babble
-;; babble module=lib.ba
+# babble module=lib.ba
 export def twice = fn (x: int): int -> (x * 2)
 ```
 
 ```babble
-;; skip interpreter-lean: stuck: No such name: import
+# skip interpreter-lean: stuck: No such name: import
 def lib = import("lib.ba")
 def n = 21
 println(lib.twice(n))
@@ -658,7 +658,7 @@ contains (export "_babble_error_js" (func $_babble_error_js))
 A top-level `export def` function of the entry module whose parameters and result are all scalars becomes a WebAssembly export with its unboxed signature, so the host or another Wasm module links to it directly. A `string` parameter or result, an optional parameter, a function that is not exported, and a name the loader already exports (`_start`) stay internal.
 
 ```babble
-;; skip interpreter-lean: unsupported: 'export'
+# skip interpreter-lean: unsupported: 'export'
 export def scale = fn (x: double, k: int): double -> (x * k)
 export def pos = fn (n: long): bool -> (n > 0)
 export def str = fn (s: string): string -> (s)

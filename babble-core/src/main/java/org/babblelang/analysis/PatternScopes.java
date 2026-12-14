@@ -84,15 +84,15 @@ final class PatternScopes {
                             "Pattern binding not allowed in OR-pattern: " + bp.name.getText(),
                             bp.name);
                 }
-                if (topLevel && bp.patternBindingType() == null && !hasGuard) {
+                if (topLevel && bp.type() == null && !hasGuard) {
                     throw BlockScopes.error(
                             "Unconditional binding in case: use else def "
                                     + bp.name.getText()
-                                    + " then (...) or add a type or guard",
+                                    + " (...) or add a type or guard",
                             bp);
                 }
-                if (bp.patternBindingType() != null) {
-                    pass.visit(bp.patternBindingType());
+                if (bp.type() != null) {
+                    pass.visit(bp.type());
                 }
                 if (!inOr) {
                     bindings.add(new PatternBinding(bp.name.getStart(), bp));
@@ -102,7 +102,7 @@ final class PatternScopes {
                 }
             }
             case BabbleParser.TypeOrDestructurePatternContext tp -> {
-                pass.visit(tp.patternType());
+                pass.visit(tp.type());
                 if (tp.patternArgs() != null) {
                     collectPatternArgs(pass, tp.patternArgs(), inOr, bindings);
                 }

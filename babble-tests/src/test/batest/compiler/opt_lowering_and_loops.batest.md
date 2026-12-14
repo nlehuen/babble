@@ -6,7 +6,7 @@ primitives, loops, swap cycles, narrowing anchors, tail calls, and non-lowered m
 ## All 8 primitive kinds, widening, and unary ops
 
 ```babble
-;; skip interpreter-lean: unsupported: char literal
+# skip interpreter-lean: unsupported: char literal
 def prims = fn (b: byte, s: short, i: int, l: long, f: float, d: double, c: char, p: bool): double -> (
     def r = (b + s + (-i) + (-l)) * 1.0 + (-f) + (-d)
     if (not p) and (c == 'a') then (r) else (r + 1.0)
@@ -39,10 +39,10 @@ fn prims (b:byte, s:short, i:int, l:long, f:float, d:double, c:char, p:bool) -> 
 ## Typed array for-loop with break and continue
 
 ```babble
-;; skip interpreter-lean: unsupported: 'array'
+# skip interpreter-lean: unsupported: 'array'
 def sumArr = fn (xs: array of int): int -> (
     var acc = 0
-    for x in xs then (
+    for x in xs do (
         if x < 0 then (continue)
         if x == 99 then (break)
         acc += x
@@ -91,10 +91,10 @@ fn sumArr (xs:obj) -> int {nothrow unique}
 ## Dynamic-union for-loop over array or list
 
 ```babble
-;; skip interpreter-lean: unsupported: 'array'
+# skip interpreter-lean: unsupported: 'array'
 def sumDyn = fn (xs: array of int | list of int): int -> (
     var s = 0
-    for v in xs then (s += v)
+    for v in xs do (s += v)
     s
 )
 assert(sumDyn((array of int).of(1, 2, 3)) == 6)
@@ -138,7 +138,7 @@ def fib = fn (n: int): int -> (
     var a = 0
     var b = 1
     var i = 0
-    while i < n then (
+    while i < n do (
         def t = a + b
         a = b
         b = t
@@ -197,12 +197,12 @@ fn fib (n:int) -> int {nothrow unique}
 ## Narrowing anchors on null check, is-check, and safe call
 
 ```babble
-;; skip interpreter-lean: unsupported: 'is'
+# skip interpreter-lean: unsupported: 'is'
 def narrowLen = fn (s: string?, v: int | string): int -> (
-    def a = if s <> null then (s.length()) else (0)
+    def a = if s != null then (s.length()) else (0)
     def b = if v is string then (v.length()) else (v)
     def c = s?.length()
-    a + b + (if c <> null then (c) else (0))
+    a + b + (if c != null then (c) else (0))
 )
 assert(narrowLen("abc", "xy") == 8 and narrowLen(null, 5) == 5)
 ```
@@ -210,28 +210,28 @@ assert(narrowLen("abc", "xy") == 8 and narrowLen(null, 5) == 5)
 ```hir
 ;; hir -O0 fn=narrowLen
 fn narrowLen (s:obj, v:obj) -> int {nothrow unique}
-  (def a (if (<>:bool var(s) null) (block (jcall String.length (narrow.nonnull var(s)))) (block 0:int)))
+  (def a (if (!=:bool var(s) null) (block (jcall String.length (narrow.nonnull var(s)))) (block 0:int)))
   (def b (if (is var(v) string) (block (jcall String.length (narrow.is[string] var(v)))) (block var(v))))
   (def c (safe-call var(s)?.length))
-  (+:int (+:int var(a) var(b)) (if (<>:bool var(c) null) (block (narrow.nonnull var(c))) (block 0:int)))
+  (+:int (+:int var(a) var(b)) (if (!=:bool var(c) null) (block (narrow.nonnull var(c))) (block 0:int)))
 ```
 
 ```hir
 ;; hir -O1 fn=narrowLen
 fn narrowLen (s:obj, v:obj) -> int {nothrow unique}
-  (def a (if (<>:bool var(s) null) (jcall String.length (narrow.nonnull var(s))) 0:int))
+  (def a (if (!=:bool var(s) null) (jcall String.length (narrow.nonnull var(s))) 0:int))
   (def b (if (is var(v) string) (jcall String.length (narrow.is[string] var(v))) var(v)))
   (def c (safe-call var(s)?.length))
-  (+:int (+:int var(a) var(b)) (if (<>:bool var(c) null) (narrow.nonnull var(c)) 0:int))
+  (+:int (+:int var(a) var(b)) (if (!=:bool var(c) null) (narrow.nonnull var(c)) 0:int))
 ```
 
 ```hir
 ;; hir -O2 fn=narrowLen
 fn narrowLen (s:obj, v:obj) -> int {nothrow unique}
-  (def a (if (<>:bool var(s) null) (jcall String.length (narrow.nonnull var(s))) 0:int))
+  (def a (if (!=:bool var(s) null) (jcall String.length (narrow.nonnull var(s))) 0:int))
   (def b (if (is var(v) string) (jcall String.length (narrow.is[string] var(v))) var(v)))
   (def c (safe-call var(s)?.length))
-  (+:int (+:int var(a) var(b)) (if (<>:bool var(c) null) (narrow.nonnull var(c)) 0:int))
+  (+:int (+:int var(a) var(b)) (if (!=:bool var(c) null) (narrow.nonnull var(c)) 0:int))
 ```
 
 ## Self tail call and non-lowered top-level marker

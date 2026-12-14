@@ -1,19 +1,19 @@
-;; Layer 1: Unified Functional Pipelines & Combinators (BIP051-D11, BIP053-D12, BIP053-D13).
-;; Pure portable Babble; works identically across JVM, wasm-js, wasm-bare, and native.
-;; At -O2, HirPipelineLifter fuses func.seq(...) chains and inlined top-level helpers into
-;; zero-allocation BIP042 PIPE_* loops.
+# Layer 1: Unified Functional Pipelines & Combinators (BIP051-D11, BIP053-D12, BIP053-D13).
+# Pure portable Babble; works identically across JVM, wasm-js, wasm-bare, and native.
+# At -O2, HirPipelineLifter fuses func.seq(...) chains and inlined top-level helpers into
+# zero-allocation BIP042 PIPE_* loops.
 
 export def Pair of (A, B) = record (
     first: A,
     second: B
-) ()
+)
 
 export def Indexed of T = record (
     index: int,
     value: T
-) ()
+)
 
-def Box of T = class (def value: T) ()
+def Box of T = class (def value: T)
 
 def EmptyIterator of T = class () implements Iterator of T (
     def hasNext = fn (): bool -> (false)
@@ -133,7 +133,7 @@ def detHash = fn (v: any?): int -> (
             var h = 0
             var i = 0
             def n = s.length()
-            while i < n then (
+            while i < n do (
                 h = h * 31 + int(s.charAt(i))
                 i += 1
             )
@@ -158,10 +158,10 @@ def detHash = fn (v: any?): int -> (
         else (0)
 )
 
-def chunkedOf = fn of T (xs: shared Iterable of T, chunkSize: int): mut unique list of (list of T) -> (
+def chunkedOf of T = fn (xs: shared Iterable of T, chunkSize: int): mut unique list of (list of T) -> (
     def chunks = list of (list of T) ()
     var cur = list of T ()
-    for x in xs then (
+    for x in xs do (
         cur.add(x)
         if cur.size() == chunkSize then (
             chunks.add(freeze(move(cur)))
@@ -172,7 +172,7 @@ def chunkedOf = fn of T (xs: shared Iterable of T, chunkSize: int): mut unique l
     chunks
 )
 
-;; Iterable implementations (BIP053-D12 local-class borrowed iterators)
+# Iterable implementations (BIP053-D12 local-class borrowed iterators)
 
 def IterableSource of T = class (private def xs: Iterable of T) implements Iterable of T (
     def iterator = fn (): mut borrowed Iterator of T -> (this.xs.iterator())
@@ -248,15 +248,15 @@ def FilterSource of T = class (
         def src = this.upstream.iterator()
         def pred = this.pred
         def Iter = class () implements Iterator of T (
-            private var slot: (Box of T)? = null
+            private var slot: Box? of T = null
 
-            private def advance = fn mut (): null -> (
+            private def advance = fn mut (): void -> (
                 this.slot = null
-                while src.hasNext() then (
+                while src.hasNext() do (
                     def v = src.next()
                     if pred(v) then (
                         this.slot = Box(v)
-                        return null
+                        return
                     )
                 )
                 null
@@ -285,21 +285,21 @@ def FlatMapSource of (T, R) = class (
     def iterator = fn (): mut borrowed Iterator of R -> (
         def src = this.upstream.iterator()
         def f = this.f
-        var inner: mut borrowed (Iterator of R)? = null
+        var inner: mut borrowed Iterator? of R = null
         def Iter = class () implements Iterator of R (
-            private var slot: (Box of R)? = null
+            private var slot: Box? of R = null
 
-            private def advance = fn mut (): null -> (
+            private def advance = fn mut (): void -> (
                 this.slot = null
-                while true then (
+                while true do (
                     def it = inner
                     if it != null and it.hasNext() then (
                         this.slot = Box(it.next())
-                        return null
+                        return
                     )
                     if not src.hasNext() then (
                         inner = null
-                        return null
+                        return
                     )
                     inner = f(src.next()).iterator()
                 )
@@ -331,9 +331,9 @@ def DistinctSource of T = class (
             private var keys: mut array of any? = array of any? (16)
             private var occupied: mut array of bool = array of bool (16)
             private var count: int = 0
-            private var slot: (Box of T)? = null
+            private var slot: Box? of T = null
 
-            private def grow = fn mut (): null -> (
+            private def grow = fn mut (): void -> (
                 def oldKeys = this.keys
                 def oldOcc = this.occupied
                 def newCap = oldKeys.size() * 2
@@ -341,11 +341,11 @@ def DistinctSource of T = class (
                 def newOcc = array of bool (newCap)
                 def mask = newCap - 1
                 var i = 0
-                while i < oldKeys.size() then (
+                while i < oldKeys.size() do (
                     if oldOcc.get(i) then (
                         def k = oldKeys.get(i)
                         var idx = detHash(k) & mask
-                        while newOcc.get(idx) then (
+                        while newOcc.get(idx) do (
                             idx = (idx + 1) & mask
                         )
                         newOcc.set(idx, true)
@@ -358,9 +358,9 @@ def DistinctSource of T = class (
                 null
             )
 
-            private def advance = fn mut (): null -> (
+            private def advance = fn mut (): void -> (
                 this.slot = null
-                while src.hasNext() then (
+                while src.hasNext() do (
                     def v = src.next()
                     if (this.count + 1) * 10 >= this.keys.size() * 7 then (
                         this.grow()
@@ -368,7 +368,7 @@ def DistinctSource of T = class (
                     def mask = this.keys.size() - 1
                     var idx = detHash(v) & mask
                     var found = false
-                    while this.occupied.get(idx) then (
+                    while this.occupied.get(idx) do (
                         if this.keys.get(idx) == v then (
                             found = true
                             break
@@ -380,7 +380,7 @@ def DistinctSource of T = class (
                         this.keys.set(idx, v)
                         this.count += 1
                         this.slot = Box(v)
-                        return null
+                        return
                     )
                 )
                 null
@@ -429,7 +429,7 @@ def DropSource of T = class (
     def iterator = fn (): mut borrowed Iterator of T -> (
         def src = this.upstream.iterator()
         var rem = this.n
-        while rem > 0 and src.hasNext() then (
+        while rem > 0 and src.hasNext() do (
             src.next()
             rem -= 1
         )
@@ -445,14 +445,14 @@ def TakeWhileSource of T = class (
         def src = this.upstream.iterator()
         def pred = this.pred
         def Iter = class () implements Iterator of T (
-            private var slot: (Box of T)? = null
+            private var slot: Box? of T = null
             private var done: bool = false
 
-            private def advance = fn mut (): null -> (
+            private def advance = fn mut (): void -> (
                 this.slot = null
                 if this.done or not src.hasNext() then (
                     this.done = true
-                    return null
+                    return
                 )
                 def v = src.next()
                 if pred(v) then (
@@ -487,10 +487,10 @@ def DropWhileSource of T = class (
         def src = this.upstream.iterator()
         def pred = this.pred
         def Iter = class () implements Iterator of T (
-            private var firstSlot: (Box of T)? = null
+            private var firstSlot: Box? of T = null
 
             init (
-                while src.hasNext() then (
+                while src.hasNext() do (
                     def v = src.next()
                     if not pred(v) then (
                         this.firstSlot = Box(v)
@@ -555,42 +555,42 @@ def ChunkedSource of T = class (
     )
 )
 
-;; Internal helpers for Seq terminal sinks (taking Iterable of T so `this` is never mutated)
+# Internal helpers for Seq terminal sinks (taking Iterable of T so `this` is never mutated)
 
-def toListOf = fn of T (xs: Iterable of shared T): mut unique list of T -> (
+def toListOf of T = fn (xs: Iterable of shared T): mut unique list of T -> (
     def out = list of T ()
-    for x in xs then (out.add(x))
+    for x in xs do (out.add(x))
     out
 )
 
-def toSetOf = fn of T (xs: Iterable of shared T): mut unique set of T -> (
+def toSetOf of T = fn (xs: Iterable of shared T): mut unique set of T -> (
     def out = set of T ()
-    for x in xs then (out.add(x))
+    for x in xs do (out.add(x))
     out
 )
 
-def countOf = fn of T (xs: Iterable of T): int -> (
+def countOf of T = fn (xs: Iterable of T): int -> (
     var n = 0
-    for _ in xs then (n += 1)
+    for _ in xs do (n += 1)
     n
 )
 
-def firstOf = fn of T (xs: Iterable of T): T? -> (
-    for x in xs then (return x)
+def firstOf of T = fn (xs: Iterable of T): T? -> (
+    for x in xs do (return x)
     null
 )
 
-def findOf = fn of T calling pred (xs: Iterable of T, pred: fn (T): bool): T? -> (
-    for x in xs then (
+def findOf of T = fn calling pred (xs: Iterable of T, pred: fn (T): bool): T? -> (
+    for x in xs do (
         if pred(x) then (return x)
     )
     null
 )
 
-def minByOf = fn of (T, K: Comparable of K) calling key (xs: Iterable of T, key: fn (T): K): T? -> (
+def minByOf of (T, K: Comparable of K) = fn calling key (xs: Iterable of T, key: fn (T): K): T? -> (
     var bestX: T? = null
     var bestK: K? = null
-    for x in xs then (
+    for x in xs do (
         def k = key(x)
         def bk = bestK
         if bk == null or k.compareTo(bk) < 0 then (
@@ -601,10 +601,10 @@ def minByOf = fn of (T, K: Comparable of K) calling key (xs: Iterable of T, key:
     bestX
 )
 
-def maxByOf = fn of (T, K: Comparable of K) calling key (xs: Iterable of T, key: fn (T): K): T? -> (
+def maxByOf of (T, K: Comparable of K) = fn calling key (xs: Iterable of T, key: fn (T): K): T? -> (
     var bestX: T? = null
     var bestK: K? = null
-    for x in xs then (
+    for x in xs do (
         def k = key(x)
         def bk = bestK
         if bk == null or k.compareTo(bk) > 0 then (
@@ -615,59 +615,59 @@ def maxByOf = fn of (T, K: Comparable of K) calling key (xs: Iterable of T, key:
     bestX
 )
 
-;; Top-level helpers (symmetric with std/parallel; inlineable into BIP042 loops)
+# Top-level helpers (symmetric with std/parallel; inlineable into BIP042 loops)
 
-export def map = fn of (T, R) calling f (xs: Iterable of T, f: fn (T): shared R): mut unique list of R -> (
+export def map of (T, R) = fn calling f (xs: Iterable of T, f: fn (T): shared R): mut unique list of R -> (
     def out = list of R ()
-    for x in xs then (
+    for x in xs do (
         out.add(f(x))
     )
     out
 )
 
-export def filter = fn of T calling pred (xs: Iterable of shared T, pred: fn (T): bool): mut unique list of T -> (
+export def filter of T = fn calling pred (xs: Iterable of shared T, pred: fn (T): bool): mut unique list of T -> (
     def out = list of T ()
-    for x in xs then (
+    for x in xs do (
         if pred(x) then (out.add(x))
     )
     out
 )
 
-export def flatMap = fn of (T, R) calling f (xs: Iterable of T, f: fn (T): Iterable of shared R): mut unique list of R -> (
+export def flatMap of (T, R) = fn calling f (xs: Iterable of T, f: fn (T): Iterable of shared R): mut unique list of R -> (
     def out = list of R ()
-    for x in xs then (
-        for y in f(x) then (
+    for x in xs do (
+        for y in f(x) do (
             out.add(y)
         )
     )
     out
 )
 
-export def reduce = fn of (T, R) calling op (xs: Iterable of T, initial: R, op: fn (R, T): R): R -> (
+export def reduce of (T, R) = fn calling op (xs: Iterable of T, initial: R, op: fn (R, T): R): R -> (
     var acc = initial
-    for x in xs then (
+    for x in xs do (
         acc = op(acc, x)
     )
     acc
 )
 
-export def fold = fn of (T, R) calling op (xs: Iterable of T, initial: R, op: fn (R, T): R): R -> (
+export def fold of (T, R) = fn calling op (xs: Iterable of T, initial: R, op: fn (R, T): R): R -> (
     var acc = initial
-    for x in xs then (
+    for x in xs do (
         acc = op(acc, x)
     )
     acc
 )
 
-export def forEach = fn of T calling f (xs: Iterable of T, f: fn (T): any?): null -> (
-    for x in xs then (
+export def forEach of T = fn calling f (xs: Iterable of T, f: fn (T): any?): void -> (
+    for x in xs do (
         f(x)
     )
     null
 )
 
-def anyOf = fn of T calling pred (xs: Iterable of T, pred: fn (T): bool): bool -> (
-    for x in xs then (
+def anyOf of T = fn calling pred (xs: Iterable of T, pred: fn (T): bool): bool -> (
+    for x in xs do (
         if pred(x) then (return true)
     )
     false
@@ -675,48 +675,48 @@ def anyOf = fn of T calling pred (xs: Iterable of T, pred: fn (T): bool): bool -
 
 export def any = anyOf
 
-export def all = fn of T calling pred (xs: Iterable of T, pred: fn (T): bool): bool -> (
-    for x in xs then (
+export def all of T = fn calling pred (xs: Iterable of T, pred: fn (T): bool): bool -> (
+    for x in xs do (
         if not pred(x) then (return false)
     )
     true
 )
 
-export def zip = fn of (A, B) (
+export def zip of (A, B) = fn (
     xs: Iterable of shared A,
     ys: Iterable of shared B
 ): mut unique list of (Pair of (A, B)) -> (
     def out = list of (Pair of (A, B)) ()
     def itA = xs.iterator()
     def itB = ys.iterator()
-    while itA.hasNext() and itB.hasNext() then (
+    while itA.hasNext() and itB.hasNext() do (
         out.add(Pair(itA.next(), itB.next()))
     )
     out
 )
 
-export def distinct = fn of T (xs: Iterable of shared T): mut unique list of T -> (
+export def distinct of T = fn (xs: Iterable of shared T): mut unique list of T -> (
     def seen = set of T ()
     def out = list of T ()
-    for x in xs then (
+    for x in xs do (
         if seen.add(x) then (out.add(x))
     )
     out
 )
 
-export def partition = fn of T calling pred (
+export def partition of T = fn calling pred (
     xs: Iterable of shared T,
     pred: fn (T): bool
 ): Pair of (list of T, list of T) -> (
     def yes = list of T ()
     def no = list of T ()
-    for x in xs then (
+    for x in xs do (
         if pred(x) then (yes.add(x)) else (no.add(x))
     )
     Pair(freeze(move(yes)), freeze(move(no)))
 )
 
-export def groupBy = fn of (T, K) calling keyFn (
+export def groupBy of (T, K) = fn calling keyFn (
     xs: Iterable of shared T,
     keyFn: fn (T): shared K
 ): mut unique map of (K, list of T) -> (
@@ -724,7 +724,7 @@ export def groupBy = fn of (T, K) calling keyFn (
     def prevIdx = list of int ()
     def keyOrder = list of K ()
     def head = map of (K, int) ()
-    for x in xs then (
+    for x in xs do (
         def k = keyFn(x)
         def idx = items.size()
         items.add(x)
@@ -738,16 +738,16 @@ export def groupBy = fn of (T, K) calling keyFn (
         head.put(k, idx)
     )
     def out = map of (K, list of T) ()
-    for k in keyOrder then (
+    for k in keyOrder do (
         def rev = list of T ()
         var cur = head.get(k)!
-        while cur >= 0 then (
+        while cur >= 0 do (
             rev.add(items.get(cur))
             cur = prevIdx.get(cur)
         )
         def bucket = list of T ()
         var i = rev.size() - 1
-        while i >= 0 then (
+        while i >= 0 do (
             bucket.add(rev.get(i))
             i -= 1
         )
@@ -756,31 +756,31 @@ export def groupBy = fn of (T, K) calling keyFn (
     out
 )
 
-export def flatten = fn of T (xs: Iterable of (list of T)): mut unique list of T -> (
+export def flatten of T = fn (xs: Iterable of (list of T)): mut unique list of T -> (
     def out = list of T ()
-    for inner in xs then (
-        for x in inner then (
+    for inner in xs do (
+        for x in inner do (
             out.add(x)
         )
     )
     out
 )
 
-export def compose = fn of (Args..., B, C) (
+export def compose of (Args..., B, C) = fn (
     f: fn (Args...): B,
     g: fn (B): C
 ): fn calling (f, g) (Args...): C -> (
     fn calling (f, g) (args: Args...): C -> (g(f(...args)))
 )
 
-export def partial = fn of (A, Rest..., R) (
+export def partial of (A, Rest..., R) = fn (
     f: fn (A, Rest...): R,
     first: shared A
 ): fn calling f (Rest...): R -> (
     fn calling f (rest: Rest...): R -> (f(first, ...rest))
 )
 
-export def memo = fn of (Args..., R) (
+export def memo of (Args..., R) = fn (
     f: shared fn (Args...): shared R
 ): mut shared fn (shared Args...): shared R -> (
     def cache = map of (tuple of (Args...), Box of R) ()
@@ -794,7 +794,7 @@ export def memo = fn of (Args..., R) (
     )
 )
 
-export def memoFix = fn of (Args..., R) (
+export def memoFix of (Args..., R) = fn (
     step: shared fn (fn (shared Args...): shared R, Args...): shared R
 ): mut shared fn (shared Args...): shared R -> (
     def cache = map of (tuple of (Args...), Box of R) ()
@@ -837,14 +837,14 @@ export def MemoFix of (Args..., R) = class (
     )
 )
 
-export def identity = fn of T (x: T): T -> (x)
+export def identity of T = fn (x: T): T -> (x)
 
 export def Seq of T = class (
     private def src: Iterable of T
 ) implements Iterable of T (
     def iterator = fn (): mut borrowed Iterator of T -> (this.src.iterator())
 
-    def map = fn of R (f: shared fn (borrowed T): R): shared Seq of R -> (
+    def map of R = fn (f: shared fn (borrowed T): R): shared Seq of R -> (
         Seq(MapSource(this.src, f))
     )
 
@@ -852,7 +852,7 @@ export def Seq of T = class (
         Seq(FilterSource(this.src, pred))
     )
 
-    def flatMap = fn of R (f: shared fn (borrowed T): Iterable of shared R): shared Seq of R -> (
+    def flatMap of R = fn (f: shared fn (borrowed T): Iterable of shared R): shared Seq of R -> (
         Seq(FlatMapSource(this.src, f))
     )
 
@@ -876,7 +876,7 @@ export def Seq of T = class (
         Seq(DropWhileSource(this.src, pred))
     )
 
-    def zip = fn of U (other: shared Iterable of U): shared Seq of (Pair of (T, U)) -> (
+    def zip of U = fn (other: shared Iterable of U): shared Seq of (Pair of (T, U)) -> (
         Seq(ZipSource(this.src, other))
     )
 
@@ -891,23 +891,23 @@ export def Seq of T = class (
 
     def toList = fn (): mut unique list of T -> (toListOf(this))
     def toSet = fn (): mut unique set of T -> (toSetOf(this))
-    def forEach = fn calling f (f: fn (borrowed T): any?): null -> (forEach(this, f))
-    def reduce = fn of R calling op (initial: R, op: fn (R, borrowed T): R): R -> (reduce(this, initial, op))
-    def fold = fn of R calling op (initial: R, op: fn (R, borrowed T): R): R -> (fold(this, initial, op))
+    def forEach = fn calling f (f: fn (borrowed T): any?): void -> (forEach(this, f))
+    def reduce of R = fn calling op (initial: R, op: fn (R, borrowed T): R): R -> (reduce(this, initial, op))
+    def fold of R = fn calling op (initial: R, op: fn (R, borrowed T): R): R -> (fold(this, initial, op))
     def any = fn calling pred (pred: fn (borrowed T): bool): bool -> (anyOf(this, pred))
     def all = fn calling pred (pred: fn (borrowed T): bool): bool -> (all(this, pred))
     def none = fn calling pred (pred: fn (borrowed T): bool): bool -> (not anyOf(this, pred))
     def count = fn (): int -> (countOf(this))
     def first = fn (): T? -> (firstOf(this))
     def find = fn calling pred (pred: fn (borrowed T): bool): T? -> (findOf(this, pred))
-    def minBy = fn of (K: Comparable of K) calling key (key: fn (borrowed T): K): T? -> (minByOf(this, key))
-    def maxBy = fn of (K: Comparable of K) calling key (key: fn (borrowed T): K): T? -> (maxByOf(this, key))
-    def groupBy = fn of K calling keyFn (keyFn: fn (borrowed T): shared K): mut unique map of (K, list of T) -> (groupBy(this, keyFn))
+    def minBy of (K: Comparable of K) = fn calling key (key: fn (borrowed T): K): T? -> (minByOf(this, key))
+    def maxBy of (K: Comparable of K) = fn calling key (key: fn (borrowed T): K): T? -> (maxByOf(this, key))
+    def groupBy of K = fn calling keyFn (keyFn: fn (borrowed T): shared K): mut unique map of (K, list of T) -> (groupBy(this, keyFn))
 )
 
-;; Seq constructors
+# Seq constructors
 
-export def seq = fn of T (xs: shared Iterable of T): shared Seq of T -> (
+export def seq of T = fn (xs: shared Iterable of T): shared Seq of T -> (
     Seq(IterableSource(xs))
 )
 
@@ -922,14 +922,14 @@ export def seqArray = overload (
     fn of T (xs: shared array of T): shared Seq of T -> (Seq(ArraySource(xs)))
 )
 
-export def empty = fn of T (): shared Seq of T -> (
+export def empty of T = fn (): shared Seq of T -> (
     Seq(EmptySource())
 )
 
-export def iterate = fn of T (seed: shared T, step: shared fn (T): shared T): shared Seq of T -> (
+export def iterate of T = fn (seed: shared T, step: shared fn (T): shared T): shared Seq of T -> (
     Seq(IterateSource(seed, step))
 )
 
-export def generate = fn of T (f: shared fn (): T): shared Seq of T -> (
+export def generate of T = fn (f: shared fn (): T): shared Seq of T -> (
     Seq(GenerateSource(f))
 )

@@ -105,7 +105,7 @@ public class JvmDebugMetadataTestCase {
         String source =
                 """
                 def boom = fn (x: int): int! -> (
-                    100 mod x
+                    100 % x
                 )
                 def outer = fn (n: int): int! -> ( boom(n) )
                 outer(1)
@@ -128,7 +128,7 @@ public class JvmDebugMetadataTestCase {
         String source =
                 """
                 def boom = fn (x: int): int! -> (
-                    100 mod x
+                    100 % x
                 )
                 def caller = fn (n: int): int! -> ( boom(n) )
                 caller(0)
@@ -168,17 +168,17 @@ public class JvmDebugMetadataTestCase {
         Files.writeString(
                 lib,
                 """
-                ;; pad line 1
-                ;; pad line 2
-                ;; pad line 3
-                ;; pad line 4
-                ;; pad line 5
-                ;; pad line 6
-                ;; pad line 7
-                ;; pad line 8
-                ;; pad line 9
+                # pad line 1
+                # pad line 2
+                # pad line 3
+                # pad line 4
+                # pad line 5
+                # pad line 6
+                # pad line 7
+                # pad line 8
+                # pad line 9
                 export def check = fn (x: int): int! -> (
-                    100 mod x
+                    100 % x
                 )
                 """,
                 StandardCharsets.UTF_8);
@@ -234,7 +234,7 @@ public class JvmDebugMetadataTestCase {
                 srcDir.resolve("app.ba"),
                 """
                 def boom = fn (x: int): int! -> (
-                    100 mod x
+                    100 % x
                 )
                 boom(1)
                 """,
@@ -266,7 +266,7 @@ public class JvmDebugMetadataTestCase {
         String source =
                 """
                 def countdown = fn (n: int): int! -> (
-                    if n == 0 then ( 100 mod n ) else ( recurse(n - 1) )
+                    if n == 0 then ( 100 % n ) else ( recurse(n - 1) )
                 )
                 countdown(200)
                 """;
@@ -299,7 +299,7 @@ public class JvmDebugMetadataTestCase {
                 export def compute = fn io (alpha: int, beta: int): int -> (
                     var total = 0
                     var i = 0
-                    while i < 2 then (
+                    while i < 2 do (
                         total = add(total, alpha + beta)
                         i = i + 1
                     )

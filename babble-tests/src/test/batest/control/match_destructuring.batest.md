@@ -3,12 +3,12 @@
 References: `BIP038` §4.3 (Babble record destructuring: positional, named, partial, nested, generic, `frozen` propagation), §4.4 (`list` and `array` destructuring, trailing `...` and `...def tail` fresh slices).
 
 ```babble
-;; babble preamble
-def Point = record (x: int, y: int) ()
-def Rect = record (origin: Point, w: int, h: int) ()
-def Box of T = record (value: T) ()
-def Pair of (A, B) = record (first: A, second: B) ()
-def Tag = class (_: int) ()
+# babble preamble
+def Point = record (x: int, y: int)
+def Rect = record (origin: Point, w: int, h: int)
+def Box of T = record (value: T)
+def Pair of (A, B) = record (first: A, second: B)
+def Tag = class (_: int)
 ```
 
 ```skip
@@ -70,8 +70,8 @@ assert(u(Box(41)) == "i:42" and u(Box("hi")) == "s:2" and sw(Pair(3, "ok")) == "
 ## Recursive ADT evaluation via nested record destructuring
 
 ```babble
-def Num = record (n: int) ()
-def Add = record (l: Num | Add, r: Num | Add) ()
+def Num = record (n: int)
+def Add = record (l: Num | Add, r: Num | Add)
 def eval = fn (e: Num | Add): int -> (
     match e
     case is Num(def n) then (n)
@@ -167,7 +167,7 @@ assert(h(array of int.of(1, 2, 3)) == "3+1" and h(array of int.of(1)) == "short"
 ## Frozen record and list destructuring preserves frozen
 
 ```babble
-def Holder = record (items: list of int) ()
+def Holder = record (items: list of int)
 def h: shared Holder = freeze(Holder(list(1, 2, 3)))
 def n = match h
 case is Holder(is list(def first, ...def rest)) then (first + rest.size())
@@ -178,7 +178,7 @@ assert(n == 3)
 ## Error: destructuring a non-record class rejected
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def t = Tag(1)
 match t
 case is Tag(def id) then (id)
@@ -193,7 +193,7 @@ else (0)
 ## Error: wrong arity in positional record pattern
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def p = Point(1, 2)
 match p
 case is Point(def x) then (x)
@@ -208,7 +208,7 @@ else (0)
 ## Error: unknown field in named record pattern
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def p = Point(1, 2)
 match p
 case is Point(z: 1) then (1)
@@ -223,7 +223,7 @@ else (0)
 ## Error: duplicate field in named record pattern
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def p = Point(1, 2)
 match p
 case is Point(x: 1, x: 2) then (1)
@@ -238,7 +238,7 @@ else (0)
 ## Error: positional after named in record pattern
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def p = Point(1, 2)
 match p
 case is Point(x: 1, 2) then (1)
@@ -253,7 +253,7 @@ else (0)
 ## Error: rest binding rejected in record pattern
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def p = Point(1, 2)
 match p
 case is Point(def x, ...def r) then (x)
@@ -294,7 +294,7 @@ one+twonone
 ## Range pattern rejects null lower bound
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def bad = fn (x: int, lo: int?): int -> (
     match x
         case lo..5 then (1)
@@ -309,7 +309,7 @@ Range bound cannot be null: int?
 ## Range pattern rejects null upper bound
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def bad = fn (x: int, hi: int?): int -> (
     match x
         case 1..hi then (1)
@@ -324,7 +324,7 @@ Range bound cannot be null: int?
 ## Range pattern with incompatible domain is impossible
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def bad = fn (x: int): int -> (
     match x
         case "a".."z" then (1)
@@ -339,7 +339,7 @@ Impossible pattern: int cannot match "a".."z"
 ## Range pattern rejects non-integral step
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def bad = fn (x: int): int -> (
     match x
         case (1..10).step(1.5) then (1)
@@ -354,7 +354,7 @@ Not an integer: 1.5
 ## Range pattern propagates undefined bound error
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def r = match 1
     case missing..5 then (1)
     else (0)
@@ -367,7 +367,7 @@ No such name: missing
 ## List destructure pattern on non-list is impossible
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def bad = fn (x: int): int -> (
     match x
         case is list(def a) then (1)
@@ -382,7 +382,7 @@ Impossible pattern: int cannot match is list(any?)
 ## List destructure pattern rejects named arguments
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def bad = fn (xs: list of int): int -> (
     match xs
         case is list(a: 1) then (1)
@@ -397,7 +397,7 @@ Named argument not allowed in sequence pattern
 ## List destructure pattern propagates element pattern error
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def bad = fn (xs: list of int): int -> (
     match xs
         case is list("nope") then (1)
@@ -423,7 +423,7 @@ assert(describe(list(1, 2)) == 2 and describe("abc") == 3)
 ## Array destructure pattern on non-array is impossible
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def bad = fn (x: int): int -> (
     match x
         case is array of int (def h) then (h)
@@ -449,7 +449,7 @@ assert(hasHead((array of int).of(10, 20, 30)) == 1 and hasHead(42) == 0)
 ## Impossible Babble record destructure pattern on unrelated type
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def bad = fn (n: int): int -> (
     match n
         case def p: Point(def x, def y) then (x + y)
@@ -464,7 +464,7 @@ Impossible pattern: int cannot match is Point
 ## Error: too many positional patterns in Babble record destructure
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def bad = fn (p: Point): int -> (
     match p
         case is Point(def x, def y, def z) then (x + y + z)
@@ -490,7 +490,7 @@ assert(extract(Box(41)) == 42 and extract("hi") == 2)
 ## Typed array destructuring with rest preserves mutable element capability
 
 ```babble
-def MutBox = class (var v: int) ()
+def MutBox = class (var v: int)
 def bumpFirst = fn (xs: mut array of mut MutBox): int -> (
     match xs
         case is array of mut MutBox (def first, ...def rest) then (first.v += 1; first.v + rest.size())
@@ -503,7 +503,7 @@ assert(bumpFirst(a) == 12 and a.get(0).v == 11)
 ## Error: array destructure propagates element pattern error
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def bad = fn (xs: array of int): int -> (
     match xs
         case is array("nope") then (1)
@@ -518,7 +518,7 @@ Impossible pattern: int cannot match "nope"
 ## Error: named argument not allowed in array destructure pattern
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def bad = fn (xs: array of int): int -> (
     match xs
         case is array(a: 1) then (1)
@@ -533,7 +533,7 @@ Named argument not allowed in sequence pattern
 ## List destructuring on borrowed view and mutable list preserves element capabilities
 
 ```babble
-def MutBox = class (var v: int) ()
+def MutBox = class (var v: int)
 def readHead = fn (xs: list of borrowed MutBox): int -> (
     match xs
         case is list(def h, ...) then (h.v)

@@ -129,7 +129,7 @@ public class StackTraceTestCase {
                 export def build = fn (n: int): Box -> (
                     try (
                         Box(n)
-                    ) catch e: exception then (
+                    ) catch e: exception (
                         throw e
                     )
                 )

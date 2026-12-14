@@ -1,20 +1,20 @@
-;; Pure-Babble Zstandard Block Literals & Sequences Decoder/Executor (RFC 8878 §3.1.1.3, BIP060-I4).
-;; Decodes Raw/RLE/Compressed/Treeless literals, FSE sequence tables, backward sequence
-;; bitstreams, repeat offsets (RFC 8878 §3.1.1.5), dictionary prefixes, and overlapping copies.
+# Pure-Babble Zstandard Block Literals & Sequences Decoder/Executor (RFC 8878 §3.1.1.3, BIP060-I4).
+# Decodes Raw/RLE/Compressed/Treeless literals, FSE sequence tables, backward sequence
+# bitstreams, repeat offsets (RFC 8878 §3.1.1.5), dictionary prefixes, and overlapping copies.
 
 def common = import("common.ba")
 def fse = import("fse.ba")
 def huff = import("huff.ba")
 def dict = import("dict.ba")
 
-;; Ring window retaining the last min(windowSize, maxWindowSize) decoded bytes of a frame.
+# Ring window retaining the last min(windowSize, maxWindowSize) decoded bytes of a frame.
 export def RingWindow = class () (
     private var buf: mut array of byte = array of byte (16)
     private var cap: int = 0
     private var writePos: int = 0
     private var filled: int = 0
 
-    def reset = fn mut (windowCap: int): null -> (
+    def reset = fn mut (windowCap: int): void -> (
         this.cap = windowCap
         this.writePos = 0
         this.filled = 0
@@ -24,19 +24,19 @@ export def RingWindow = class () (
         null
     )
 
-    def append = fn mut (src: array of byte, off: int, len: int): null -> (
-        if len <= 0 or this.cap <= 0 then (return null)
+    def append = fn mut (src: array of byte, off: int, len: int): void -> (
+        if len <= 0 or this.cap <= 0 then (return)
         if this.filled + len > this.buf.size() and this.buf.size() < this.cap then (
             var newSize = this.buf.size()
             if newSize < 4096 then (newSize = 4096)
             def target = if this.filled + len > this.cap then (this.cap) else (this.filled + len)
-            while newSize < target then (
+            while newSize < target do (
                 newSize = newSize * 2
             )
             if newSize > this.cap then (newSize = this.cap)
             def next = array of byte (newSize)
             var i = 0
-            while i < this.filled then (
+            while i < this.filled do (
                 next.set(i, this.buf.get(i))
                 i += 1
             )
@@ -46,22 +46,22 @@ export def RingWindow = class () (
         if len >= this.cap then (
             def start = off + len - this.cap
             var i = 0
-            while i < this.cap then (
+            while i < this.cap do (
                 this.buf.set(i, src.get(start + i))
                 i += 1
             )
             this.writePos = 0
             this.filled = this.cap
-            return null
+            return
         )
         def bSize = this.buf.size()
         var rem = len
         var sp = off
-        while rem > 0 then (
+        while rem > 0 do (
             def avail = bSize - this.writePos
             def chunk = if rem < avail then (rem) else (avail)
             var i = 0
-            while i < chunk then (
+            while i < chunk do (
                 this.buf.set(this.writePos + i, src.get(sp + i))
                 i += 1
             )
@@ -82,7 +82,7 @@ export def RingWindow = class () (
     )
 )
 
-;; Mutable per-frame decoder state shared across blocks of a frame.
+# Mutable per-frame decoder state shared across blocks of a frame.
 export def BlockState = class () (
     def llDefault: fse.FseDecodeTable = fse.llDefaultDecode()
     def mlDefault: fse.FseDecodeTable = fse.mlDefaultDecode()
@@ -95,7 +95,7 @@ export def BlockState = class () (
     var rep2: int = 4
     var rep3: int = 8
 
-    def reset = fn mut (d: dict.Dictionary?): null -> (
+    def reset = fn mut (d: dict.Dictionary?): void -> (
         if d != null and d.formatted then (
             this.huffTable = d.huffDecode
             this.llTable = d.llDecode
@@ -120,9 +120,9 @@ export def BlockState = class () (
 def LitDecodeResult = record (
     bytesConsumed: int,
     litLen: int
-) ()
+)
 
-;; Decode the Literals Section of a compressed block into litBuf[0 .. litLen).
+# Decode the Literals Section of a compressed block into litBuf[0 .. litLen).
 def decodeLiteralsSection = fn (
     src: array of byte,
     off: int,
@@ -139,7 +139,7 @@ def decodeLiteralsSection = fn (
     def sizeFormat = (b0 >>> 2) & 3
 
     match litType
-        case common.LiteralsBlockType.RAW | common.LiteralsBlockType.RLE then (
+        case common.LiteralsBlockType.RAW or common.LiteralsBlockType.RLE then (
             var headerSize = 1
             var regenSize = 0
             if sizeFormat == 0 or sizeFormat == 2 then (
@@ -172,14 +172,14 @@ def decodeLiteralsSection = fn (
                 )
                 def val = src.get(off + headerSize)
                 var i = 0
-                while i < regenSize then (
+                while i < regenSize do (
                     litBuf.set(i, val)
                     i += 1
                 )
                 LitDecodeResult(headerSize + 1, regenSize)
             )
         )
-        case common.LiteralsBlockType.COMPRESSED | common.LiteralsBlockType.TREELESS then (
+        case common.LiteralsBlockType.COMPRESSED or common.LiteralsBlockType.TREELESS then (
             var headerSize = 3
             var numStreams = 4
             var regenSize = 0
@@ -250,7 +250,7 @@ def decodeLiteralsSection = fn (
 def TableSelectResult = record (
     table: fse.FseDecodeTable,
     nextPos: int
-) ()
+)
 
 def resolveSeqTable = fn (
     mode: common.SymbolMode?,
@@ -291,7 +291,7 @@ def resolveSeqTable = fn (
         )
 )
 
-;; Decode and execute a complete RFC 8878 Compressed Block into outBuf[0 .. decodedLen).
+# Decode and execute a complete RFC 8878 Compressed Block into outBuf[0 .. decodedLen).
 export def decodeCompressedBlock = fn (
     src: array of byte,
     off: int,
@@ -377,7 +377,7 @@ export def decodeCompressedBlock = fn (
     var litPos = 0
     var outPos = 0
     var i = 0
-    while i < numSequences then (
+    while i < numSequences do (
         def llSym = llTable.symbols.get(llState)
         def ofSym = ofTable.symbols.get(ofState)
         def mlSym = mlTable.symbols.get(mlState)
@@ -385,20 +385,20 @@ export def decodeCompressedBlock = fn (
             throw common.ZstdError(common.ZstdErrorKind.CORRUPTION, "Sequence symbol code out of range", pos)
         )
 
-        ;; Extra bits read strictly in OF -> ML -> LL order (RFC 8878 §3.1.1.3.2.2)
+        # Extra bits read strictly in OF -> ML -> LL order (RFC 8878 §3.1.1.3.2.2)
         def ofExtra = if ofSym == 0 then (0L) else (long(reader.readBits(src, ofSym)) & 4294967295L)
         def ofValLong = (1L << ofSym) + ofExtra
         def ml = common.mlBaseline(mlSym) + reader.readBits(src, common.mlBits(mlSym))
         def ll = common.llBaseline(llSym) + reader.readBits(src, common.llBits(llSym))
 
-        ;; Update FSE states (except on last sequence) strictly in LL -> ML -> OF order
+        # Update FSE states (except on last sequence) strictly in LL -> ML -> OF order
         if i + 1 < numSequences then (
             llState = llTable.baselines.get(llState) + reader.readBits(src, llTable.numBits.get(llState))
             mlState = mlTable.baselines.get(mlState) + reader.readBits(src, mlTable.numBits.get(mlState))
             ofState = ofTable.baselines.get(ofState) + reader.readBits(src, ofTable.numBits.get(ofState))
         )
 
-        ;; Resolve repeat offsets (RFC 8878 §3.1.1.5)
+        # Resolve repeat offsets (RFC 8878 §3.1.1.5)
         var offset = 0
         if ofSym > 1 then (
             def rawOff = ofValLong - 3L
@@ -453,31 +453,31 @@ export def decodeCompressedBlock = fn (
             throw common.ZstdError(common.ZstdErrorKind.CORRUPTION, "Decoded block exceeds maximum block size", pos)
         )
 
-        ;; Copy literals
+        # Copy literals
         if ll > 0 then (
             common.copyBytes(litBuf, litPos, outBuf, outPos, ll)
             litPos += ll
             outPos += ll
         )
 
-        ;; Validate offset against frame window and dictionary history
+        # Validate offset against frame window and dictionary history
         def availFrame = totalFrameDecoded + long(outPos)
         def maxDist = if availFrame <= windowSize then (availFrame + long(dictLen)) else (windowSize)
         if long(offset) > maxDist then (
             throw common.ZstdError(common.ZstdErrorKind.CORRUPTION, "Match offset " + offset + " exceeds history " + maxDist, pos)
         )
 
-        ;; Execute match copy (fast path inside current block, fallback to ringWindow + dictionary)
+        # Execute match copy (fast path inside current block, fallback to ringWindow + dictionary)
         if offset <= outPos then (
             var k = 0
-            while k < ml then (
+            while k < ml do (
                 outBuf.set(outPos, outBuf.get(outPos - offset))
                 outPos += 1
                 k += 1
             )
         ) else (
             var k = 0
-            while k < ml then (
+            while k < ml do (
                 if offset <= outPos then (
                     outBuf.set(outPos, outBuf.get(outPos - offset))
                 ) else (

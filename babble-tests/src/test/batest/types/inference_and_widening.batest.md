@@ -9,7 +9,7 @@ interpreter-lean: unsupported: 'string'; expects a front-end error; unsupported:
 ## Reassignment to double widens the local across its entire scope (BIP008-D6)
 
 ```babble
-;; skip babblebabble: uses Java classes
+# skip babblebabble: uses Java classes
 var x = 1
 def asInt = x + 2
 x = 2.5
@@ -23,7 +23,7 @@ assert(string(classof(x)) == "java.lang.Double")
 ## Case 2
 
 ```babble
-;; skip babblebabble: uses Java classes
+# skip babblebabble: uses Java classes
 var x: int? = 3
 def y: double? = x
 def z: double? = 4
@@ -36,8 +36,8 @@ assert(string(classof(y)) == "java.lang.Double")
 ## Error: Type error: expected int, got double
 
 ```babble
-;; skip babblebabble: expects a front-end error
-def Box = class (var x: int) ()
+# skip babblebabble: expects a front-end error
+def Box = class (var x: int)
 def b = Box(1)
 b.x = 2.5
 ```
@@ -49,7 +49,7 @@ Type error: expected int, got double
 ## Case 4
 
 ```babble
-;; skip babblebabble: uses Java classes
+# skip babblebabble: uses Java classes
 def transform = fn (n, func: fn (k: int): double) -> ( func(n) )
 def res = transform(5, fn (k) -> ( k * 2.5 ))
 assert(res == 12.5)
@@ -59,7 +59,7 @@ assert(string(classof(res)) == "java.lang.Double")
 ## Error: Missing type: x
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def unused = fn (x) -> ( x + 1 )
 ```
 
@@ -70,7 +70,7 @@ Missing type: x
 ## Int to double widening on if and early return joins
 
 ```babble
-;; skip babblebabble: expects front-end warnings
+# skip babblebabble: expects front-end warnings
 def pickNumber = fn (c) -> ( if c then ( 1 ) else ( 2.0 ) )
 def w = pickNumber(true)
 assert(w is double and w + w == 2.0)
@@ -91,7 +91,7 @@ Warning: Redundant type test: double is always double
 ## Reassignment widening from null to int? and double?
 
 ```babble
-;; skip babblebabble: widens an inferred int to double from static types
+# skip babblebabble: widens an inferred int to double from static types
 var infInt = null
 infInt = 7
 assert(infInt == 7)

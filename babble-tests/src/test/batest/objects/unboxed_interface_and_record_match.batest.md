@@ -3,8 +3,8 @@
 Covers `InterfaceUnboxSpecializer` argument peeling (`move`/`freeze`), receiver stability (`ThisRef`, captured, reassigned), widening/nullable/disqualifier bailouts, and `RecordBetaReducer` static match reduction and field widening.
 
 ```babble
-;; babble preamble
-def Pt = record (x: double, y: double) ()
+# babble preamble
+def Pt = record (x: double, y: double)
 def Eval = interface (
     def eval: fn (p: Pt): double
 )
@@ -13,7 +13,7 @@ def Eval = interface (
 ## Interface call peeling move and freeze arguments
 
 ```babble
-;; skip interpreter-lean: stuck: No such name: move
+# skip interpreter-lean: stuck: No such name: move
 def Sum = class () implements Eval (
     def eval = fn (p: Pt): double -> (p.x + p.y)
 )
@@ -41,7 +41,7 @@ assert(A(5.0).go(2.0) == 17.0 and cap() == 5.0 and re == 4.0)
 ```babble
 def E2 = interface (def eval: fn (p: Pt, s: double): double)
 def M = class () implements E2 (def eval = fn (p: Pt, s: double): double -> ((p.x + p.y) * s))
-def H = class (var e: E2) ()
+def H = class (var e: E2)
 var n = 0
 def h = H(M())
 def w1 = h.e.eval(Pt(1.0, 2.0), 3)
@@ -78,8 +78,8 @@ assert(a3.eval(Pt(2.0, 1.0)) == 3.0)
 ## RecordBetaReducer match reduction, rejection, and widening projection
 
 ```babble
-;; skip interpreter-lean: unsupported: 'match'
-def Other = record (a: int) ()
+# skip interpreter-lean: unsupported: 'match'
+def Other = record (a: int)
 def asUnion = fn (x: Pt | Other): Pt | Other -> (x)
 def check = fn (i: int): double -> (
     def m1 = match asUnion(Pt(i, 2.0))

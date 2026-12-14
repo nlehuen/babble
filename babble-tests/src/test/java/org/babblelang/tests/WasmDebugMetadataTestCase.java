@@ -137,7 +137,7 @@ public class WasmDebugMetadataTestCase {
         Files.writeString(
                 main,
                 """
-                def fail = fn (x: int): int! -> ( 100 mod x )
+                def fail = fn (x: int): int! -> ( 100 % x )
                 fail(0)
                 """,
                 StandardCharsets.UTF_8);
@@ -183,7 +183,7 @@ public class WasmDebugMetadataTestCase {
                 main,
                 """
                 def boom = fn (x: int): int! -> (
-                    100 mod x
+                    100 % x
                 )
                 def middle = fn (n: int): int! -> (
                     def y = n

@@ -2,8 +2,8 @@
   BabbleFormal.Core.Lexer
   A total lexer for the tokens of `Babble.g4` that Babble Core uses (`BIP046-P3`).
 
-  Newlines are tokens (the grammar's `NL`); spaces, tabs and comments (`;; ...` and
-  `;;( ... ;;)`) are skipped. Every token keeps its raw source text, which the parser
+  Newlines are tokens (the grammar's `NL`); spaces, tabs and comments (`# ...` and
+  `#( ... #)`) are skipped. Every token keeps its raw source text, which the parser
   concatenates to reproduce ANTLR's `getText()` for `assert` messages.
 -/
 
@@ -27,7 +27,7 @@ structure Token where
 def keywords : List String :=
   ["if", "match", "case", "then", "else", "def", "var", "return", "forever", "literally",
    "parallel", "break", "continue", "try", "catch", "finally", "throw", "while", "for", "in",
-   "mod", "and", "or", "null", "not", "true", "false", "recurse", "object", "class", "record",
+   "do", "and", "or", "null", "not", "true", "false", "recurse", "object", "class", "record",
    "enum", "init", "type", "interface", "implements", "extends", "is", "as", "this", "super",
    "private", "static", "export", "fn", "overload", "of", "calling", "axiom", "pure", "volatile",
    "io", "const", "mut", "borrowed", "shared", "unique", "nothrow", "threadsafe", "idempotent",
@@ -37,9 +37,9 @@ def keywords : List String :=
 
 /-- Operators, longest first (ANTLR's longest-match rule). -/
 def operators : List String :=
-  [">>>=", "//=", "<<=", ">>=", "?...", ">>>", "..<", "...", "<<", ">>", "<=", ">=", "==", "<>",
-   "!=", "+=", "-=", "*=", "/=", "&=", "|=", "^=", "//", "..", "?.", "->", "+", "-", "*", "/",
-   "<", ">", "!", ":", ";", "=", ".", "|", "&", "^", "~", "?", "(", ")", ","]
+  [">>>=", "//=", "<<=", ">>=", "?...", ">>>", "..<", "...", "<<", ">>", "<=", ">=", "==",
+   "!=", "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=", "//", "..", "?.", "->", "+", "-", "*", "/",
+   "%", "<", ">", "!", ":", ";", "=", ".", "|", "&", "^", "~", "?", "(", ")", ","]
 
 private def isIdStart (c : Char) : Bool := c.isAlpha || c == '_'
 private def isIdChar (c : Char) : Bool := c.isAlphanum || c == '_'
@@ -204,12 +204,12 @@ private def lexNumber (cs : List Char) : Except String (TokKind × List Char × 
           else checkLeadingZero .int ds rest
         | [] => checkLeadingZero .int ds rest
 
-/-- Skip a `;;( ... ;;)` comment, counting lines. -/
+/-- Skip a `#( ... #)` comment, counting lines. -/
 private def skipBlockComment : Nat → List Char → Nat → Except String (List Char × Nat)
   | 0, _, _ => .error "comment too long"
-  | _ + 1, [], _ => .error "unterminated ;;( comment"
+  | _ + 1, [], _ => .error "unterminated #( comment"
   | fuel + 1, c :: cs, line =>
-    if c == ';' && startsWith cs ";)" then .ok (cs.drop 2, line)
+    if c == '#' && cs.head? == some ')' then .ok (cs.tail, line)
     else skipBlockComment fuel cs (if c == '\n' then line + 1 else line)
 
 private def lexAux : Nat → List Char → Nat → Nat → Array Token → Except String (Array Token)
@@ -224,11 +224,11 @@ private def lexAux : Nat → List Char → Nat → Nat → Array Token → Excep
       lexAux fuel cs (line + 1) 0 (acc.push { kind := .nl, text := "\n", line, col })
     else if c == '\r' && cs.head? == some '\n' then
       lexAux fuel cs.tail (line + 1) 0 (acc.push { kind := .nl, text := "\r\n", line, col })
-    else if c == ';' && startsWith cs ";(" then
-      match skipBlockComment (cs.length + 1) (cs.drop 2) line with
+    else if c == '#' && cs.head? == some '(' then
+      match skipBlockComment (cs.length + 1) cs.tail line with
       | .ok (rest, line') => lexAux fuel rest line' col acc
       | .error e => .error e
-    else if c == ';' && startsWith cs ";" then
+    else if c == '#' then
       lexAux fuel (cs.dropWhile (fun x => x != '\n' && x != '\r')) line col acc
     else if c == '"' then
       if startsWith cs "\"\"" then .error "unsupported in Babble Core: multiline string"

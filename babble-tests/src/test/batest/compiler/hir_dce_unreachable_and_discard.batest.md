@@ -3,12 +3,12 @@
 References: BIP014-I2, org.babblelang.opt.hir.InlinePass, org.babblelang.opt.hir.HirDcePass
 
 ```babble
-;; babble module=dce_mod.ba
+# babble module=dce_mod.ba
 export def val = 10
 ```
 
 ```babble
-;; babble preamble
+# babble preamble
 def addMul = fn (a: int, b: int): int -> (
     def s = a + b
     def d = a - b
@@ -21,9 +21,9 @@ def pick = fn (x: int): int -> (if x > 0 then (addMul(x, 1)) else (0))
 ## HirDcePass: dead pure bindings, discard(...), and unreachable code after return
 
 ```babble
-;; skip babblebabble: expects front-end warnings
-;; skip interpreter-lean: stuck: No such name: java
-;; skip wasm, native: not portable: java.lang.StringBuilder
+# skip babblebabble: expects front-end warnings
+# skip interpreter-lean: stuck: No such name: java
+# skip wasm, native: not portable: java.lang.StringBuilder
 def log = java.lang.StringBuilder()
 def step = fn io (t: string): int -> (log.append(t); 1)
 def run = fn io (): int -> (
@@ -67,14 +67,14 @@ fn run () -> int {io}
 ## HirDcePass: unreachable code after continue and break in a for loop
 
 ```babble
-;; skip babblebabble: expects front-end warnings
-;; skip interpreter-lean: unsupported: 'list'
-;; skip wasm, native: not portable: java.lang.StringBuilder
+# skip babblebabble: expects front-end warnings
+# skip interpreter-lean: unsupported: 'list'
+# skip wasm, native: not portable: java.lang.StringBuilder
 def log = java.lang.StringBuilder()
 def step = fn io (t: string): int -> (log.append(t); 1)
 def run = fn io (xs: list of int): int -> (
     var total = 0
-    for x in xs then (
+    for x in xs do (
         if x < 0 then (continue; step("C"))
         if x > 10 then (break; step("B"))
         total += x
@@ -132,8 +132,8 @@ fn run (xs:obj) -> int {io}
 ## HirDcePass & HirPurity: dead CoreCollectionRef, FunctionRef, TypeApply, As, and recursive-by-name bindings
 
 ```babble
-;; skip babblebabble: expects front-end warnings
-;; skip interpreter-lean: unsupported: 'list'
+# skip babblebabble: expects front-end warnings
+# skip interpreter-lean: unsupported: 'list'
 def idG of T = fn (x: T): T -> (x)
 def sRec = fn (n: int): int -> (if n <= 0 then (0) else (sRec(n - 1) + 1))
 def run = fn (x: int): int -> (
@@ -182,9 +182,9 @@ fn run (x:int) -> int {pure unique}
 The dead nested `Block` is deleted, but the inlined `sumL` loop stays: iterating a `list` is not `nothrow`, since a stale `subList` view throws `ConcurrentModificationException` (`BIP032` round 13).
 
 ```babble
-;; skip babblebabble: expects front-end warnings
-;; skip interpreter-lean: unsupported: 'list'
-def sumL = fn (xs: list of int): int -> (var s = 0; for e in xs then (s += e); s)
+# skip babblebabble: expects front-end warnings
+# skip interpreter-lean: unsupported: 'list'
+def sumL = fn (xs: list of int): int -> (var s = 0; for e in xs do (s += e); s)
 def run = fn (xs: list of int, p: int): int -> (
   def deadSum = sumL(xs)
   def deadBlk = (def a = p + 1; (def b = a + 2; b))
@@ -238,13 +238,13 @@ fn run (xs:obj, p:int) -> int {pure unique}
 ## HirPurity: dead mutable-arg call and throwing/non-terminating for loop stay preserved
 
 ```babble
-;; skip babblebabble: expects front-end warnings
-;; skip interpreter-lean: unsupported: 'list'
-def Box = class (var v: int) ()
+# skip babblebabble: expects front-end warnings
+# skip interpreter-lean: unsupported: 'list'
+def Box = class (var v: int)
 def touch = fn (b: mut Box): int -> (b.v += 1; b.v)
 def run = fn (b: mut Box, xs: list of int): int -> (
   def d1 = touch(b)
-  def d2 = for x in xs then (assert(x > 0); x)
+  def d2 = for x in xs do (assert(x > 0); x)
   b.v
 )
 assert(run(Box(0), list(1, 2)) == 1)
@@ -296,13 +296,13 @@ fn run (b:obj, xs:obj) -> int {unique}
 ## HirDcePass: unused uninitialized def and fn/class param defaults with dead code
 
 ```babble
-;; skip babblebabble: expects front-end warnings
-;; skip verifier-lean: outside the fragment: default arguments
+# skip babblebabble: expects front-end warnings
+# skip verifier-lean: outside the fragment: default arguments
 def fnDef = fn (a: int = (def d = 1; 1 + 2), b: int = (def e = 2; 3 + 4)): int -> (
     def unused: int? = null
     a + b
 )
-def ClsDef = class (def x: int = (def d = 1; 2 + 3)) ()
+def ClsDef = class (def x: int = (def d = 1; 2 + 3))
 assert(fnDef() == 10 and ClsDef().x == 5)
 ```
 
@@ -339,15 +339,15 @@ fn fnDef (a:int=3:int, b:int=7:int) -> int {nothrow commutative associative uniq
 ## HirDcePass: unreachable code after throw is eliminated
 
 ```babble
-;; skip babblebabble: expects front-end warnings
-;; skip interpreter-lean: stuck: No such name: java
-;; skip wasm, native: not portable: java.lang.StringBuilder
+# skip babblebabble: expects front-end warnings
+# skip interpreter-lean: stuck: No such name: java
+# skip wasm, native: not portable: java.lang.StringBuilder
 def log = java.lang.StringBuilder()
 def afterThrow = fn io (b: bool): int -> (
     if b then (throw exception("boom"); log.append("DEAD"))
     1
 )
-assert(afterThrow(false) == 1 and (try (afterThrow(true)) catch: exception then (9)) == 9 and log.toString() == "")
+assert(afterThrow(false) == 1 and (try (afterThrow(true)) catch: exception (9)) == 9 and log.toString() == "")
 ```
 
 ```stderr
@@ -381,7 +381,7 @@ fn afterThrow (b:bool) -> int {io}
 ## HirDcePass: named discard argument stays preserved
 
 ```babble
-;; skip interpreter-lean: unsupported: named arguments to discard
+# skip interpreter-lean: unsupported: named arguments to discard
 def runNamed = fn (x: int): int -> (discard(value: x + 1); x)
 assert(runNamed(5) == 5)
 ```
@@ -447,7 +447,7 @@ fn run (x:int) -> int {io}
 A `fn mut nothrow` method called on `this.field` mutates receiver state and must not be marked `PURE` by `EffectChecker.recordCallEffectsInExpr` or dropped by `HirDcePass` at `-O1`/`-O2`.
 
 ```babble
-;; skip interpreter-lean: virtual modules
+# skip interpreter-lean: virtual modules
 def text = import("std/text")
 def Accum = class () (
   private def sb: mut shared text.StringBuilder = text.StringBuilder()
@@ -527,7 +527,7 @@ assert(c.run() == 4)
 
 ```hir
 ;; hir -O0 fn=Counter.run
-fn Counter.run () -> int {nothrow mut unique}
+fn Counter.run () -> int {mut nothrow unique}
   (def s (+:int (call-method this.bump) (call-method this.bump)))
   (call-method this.reset)
   (+:int var(s) (call-method this.bump))
@@ -535,7 +535,7 @@ fn Counter.run () -> int {nothrow mut unique}
 
 ```hir
 ;; hir -O1 fn=Counter.run
-fn Counter.run () -> int {nothrow mut unique}
+fn Counter.run () -> int {mut nothrow unique}
   (def s (+:int (block
         (set-this-field n += 1:int)
         (get-this-field n)) (block
@@ -551,7 +551,7 @@ fn Counter.run () -> int {nothrow mut unique}
 
 ```hir
 ;; hir -O2 fn=Counter.run
-fn Counter.run () -> int {nothrow mut unique}
+fn Counter.run () -> int {mut nothrow unique}
   (def s (+:int (block
         (set-this-field n += 1:int)
         (get-this-field n)) (block

@@ -71,7 +71,7 @@ def rng = sys.Rng(1L)
 var caught = ""
 try (
     rng.nextIntBound(0)
-) catch e then (
+) catch e (
     if e is sys.SysError then (caught = e.kind.toString())
 )
 print(caught)

@@ -496,24 +496,24 @@ public class OptimizationZooTestCase {
                     n: int, _flag: bool, b1: mut unique Box, b2: mut unique Box, s: Shape
                 ): double -> (
                     def scores = list of double ()
-                    for x in 0..500 then (scores.add(encode(x)))
+                    for x in 0..500 do (scores.add(encode(x)))
                     var total = 0.0
-                    for s2 in scores then (
+                    for s2 in scores do (
                         if s2 <= encode(20) then (total += s2)
                     )
                     var m = 0
-                    for i in 0..<n then (m = combineMax(m, i * 3 + 1))
+                    for i in 0..<n do (m = combineMax(m, i * 3 + 1))
                     var pos = Vec2(0.0, 0.0)
-                    for i in 0..<n then (pos = pos.plus(Vec2(1.0, 2.0)))
+                    for i in 0..<n do (pos = pos.plus(Vec2(1.0, 2.0)))
                     def g = mix(n, 3) + mix(3, n)
                     def x0 = b1.v
                     b2.v = 20
                     def bv = x0 + b1.v + b2.setAndDouble(7)
                     def hd = heavyDot(Vec2(1.0, 2.0), Vec2(3.0, 4.0))
                     def tagCode = match n
-                        case 0 | 1 | 2 then (10)
-                        case 3 | 4 | 5 then (20)
-                        case 6 | 7 | 8 then (30)
+                        case 0 or 1 or 2 then (10)
+                        case 3 or 4 or 5 then (20)
+                        case 6 or 7 or 8 then (30)
                         else (40)
                     total + m + pos.dot(pos) + g + bv + hd + s.area() + tagCode
                 )

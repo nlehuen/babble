@@ -924,7 +924,7 @@ final class CppExprEmitter {
                     case "*" -> HirExpr.BinaryOp.MUL;
                     case "/" -> HirExpr.BinaryOp.DIV;
                     case "//" -> HirExpr.BinaryOp.FLOOR_DIV;
-                    case "mod" -> HirExpr.BinaryOp.MOD;
+                    case "%" -> HirExpr.BinaryOp.MOD;
                     case "&" -> HirExpr.BinaryOp.BIT_AND;
                     case "|" -> HirExpr.BinaryOp.BIT_OR;
                     case "^" -> HirExpr.BinaryOp.BIT_XOR;

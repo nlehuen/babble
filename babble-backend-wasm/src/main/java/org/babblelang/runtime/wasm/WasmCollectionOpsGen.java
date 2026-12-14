@@ -76,7 +76,8 @@ public final class WasmCollectionOpsGen {
     public final int fnColHash;
     public final int fnColFmt;
 
-    public WasmCollectionOpsGen(WasmModule mod, WasmTypeSystem ts, WasmRuntimeGen rt) {
+    public WasmCollectionOpsGen(
+            WasmModule mod, WasmTypeSystem ts, WasmRuntimeGen rt, WasmRangeOpsGen ranges) {
         this.mod = mod;
         this.ts = ts;
         this.rt = rt;
@@ -390,7 +391,7 @@ public final class WasmCollectionOpsGen {
         this.fnColFmt = dColFmt.funcIndex();
 
         // Emit bodies
-        WasmListOpsGen listOps = new WasmListOpsGen(this, ts, rt);
+        WasmListOpsGen listOps = new WasmListOpsGen(this, ts, rt, ranges);
         WasmHashIndexGen hashIndex = new WasmHashIndexGen(mod, ts, rt);
         WasmMapSetOpsGen mapSetOps = new WasmMapSetOpsGen(this, ts, rt, listOps, hashIndex);
         listOps.emitListOps(

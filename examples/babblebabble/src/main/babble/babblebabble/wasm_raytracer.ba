@@ -1,7 +1,7 @@
-;; Host side of the playground's raytracer demo (BIP035-I5): binds the guest namespace
-;; `wasm.raytracer` to the functions that the separately compiled raytracer.wasm exports
-;; (`examples/raytracer/raytracer_link.ba`). The host links each `axiom wasm.raytracer.*` import
-;; below to the export of the same name, so a guest call runs the compiled ray tracer directly.
+# Host side of the playground's raytracer demo (BIP035-I5): binds the guest namespace
+# `wasm.raytracer` to the functions that the separately compiled raytracer.wasm exports
+# (`examples/raytracer/raytracer_link.ba`). The host links each `axiom wasm.raytracer.*` import
+# below to the export of the same name, so a guest call runs the compiled ray tracer directly.
 
 axiom wasm.raytracer.reset: fn io (): int
 axiom wasm.raytracer.lambertian: fn io (r: double, g: double, b: double): int
@@ -48,7 +48,7 @@ axiom wasm.raytracer.render: fn io (width: int, aspectRatio: double, samples: in
 
 def vals = import("values.ba")
 
-;; The arguments of one guest call, read as the numbers or handles the export takes.
+# The arguments of one guest call, read as the numbers or handles the export takes.
 def Args = class (private def fnName: string, private def args: shared list of vals.Val) (
     def num = fn io (i: int): double -> (
         def v = this.args.get(i)
@@ -82,7 +82,7 @@ def HostFn = class (
     private def arity: int,
     private def body: fn io (a: Args): int
 ) implements vals.NativeFn (
-    def call = fn io shared (args: shared list of vals.Val, names: list of string?, hook: shared vals.CallHook): shared vals.Val -> (
+    def call = fn shared io (args: shared list of vals.Val, names: list of string?, hook: shared vals.CallHook): shared vals.Val -> (
         if args.size() != this.arity then (
             vals.runtimeError(this.fnName + " expects " + this.arity + " arguments, got " + args.size())
         )
@@ -95,7 +95,7 @@ def host = fn io (name: string, arity: int, body: shared fn io (a: Args): int): 
     vals.NativeVal(fullName, HostFn(fullName, arity, body))
 )
 
-;; The `wasm` global of a playground session: `wasm.raytracer.<name>` calls raytracer.wasm.
+# The `wasm` global of a playground session: `wasm.raytracer.<name>` calls raytracer.wasm.
 export def wasmNamespace = fn io (): vals.NamespaceVal -> (
     def m = map of (string, vals.Val) ()
     m.put("reset", host("reset", 0, fn io (a: Args): int -> (wasm.raytracer.reset())))

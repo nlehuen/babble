@@ -26,7 +26,7 @@ public class InterpreterInterruptTestCase {
                     () ->
                             engine.eval(
                                     "var n = 0\n"
-                                            + "for i in 0..<10 then ( try ( n += 1 ) catch e then ( n = 0 ) )\n"));
+                                            + "for i in 0..<10 do ( try ( n += 1 ) catch e ( n = 0 ) )\n"));
         } finally {
             // Clear the flag so the worker thread runs the next test normally.
             Thread.interrupted();

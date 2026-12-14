@@ -1,6 +1,6 @@
-;; Runtime type checks (is/as), BIP021 argument binding, dynamic overload dispatch,
-;; and class/record/interface/object member dispatch for babblebabble (BIP035-I3).
-;; Pure portable Babble (WASM_BARE-clean).
+# Runtime type checks (is/as), BIP021 argument binding, dynamic overload dispatch,
+# and class/record/interface/object member dispatch for babblebabble (BIP035-I3).
+# Pure portable Babble (WASM_BARE-clean).
 
 def ast = import("ast.ba")
 def vals = import("values.ba")
@@ -12,24 +12,24 @@ def Val = vals.Val
 def Env = envMod.Env
 def CallHook = vals.CallHook
 
-;; --- Interface hierarchy helpers ---
+# --- Interface hierarchy helpers ---
 
 export def ifaceExtends = fn (iface: vals.InterfaceVal, targetId: int): bool -> (
     if iface.id == targetId then (return true)
-    for p in iface.parents then (
+    for p in iface.parents do (
         if ifaceExtends(p, targetId) then (return true)
     )
     false
 )
 
 export def classImplements = fn (cls: vals.ClassVal, targetId: int): bool -> (
-    for iface in cls.interfaces then (
+    for iface in cls.interfaces do (
         if ifaceExtends(iface, targetId) then (return true)
     )
     false
 )
 
-;; --- Runtime type resolution and checking (is / as / parameter matching) ---
+# --- Runtime type resolution and checking (is / as / parameter matching) ---
 
 export def resolveNamedType = fn io (name: string, env: Env): shared Val? -> (
     def dot = name.indexOf(".")
@@ -39,7 +39,7 @@ export def resolveNamedType = fn io (name: string, env: Env): shared Val? -> (
     def parts = vals.splitLiteral(name, ".")
     var cur: shared Val? = env.lookupIfSet(parts.get(0))
     var i = 1
-    while i < parts.size() and cur != null then (
+    while i < parts.size() and cur != null do (
         def seg = parts.get(i)
         if cur is vals.ModuleVal then (
             def ex = vals.moduleExports(cur)
@@ -79,7 +79,7 @@ export def makeArrayCtor = fn io (elemType: shared ast.TypeAst, env: Env): vals.
 
 def isKnownBuiltinTypeName = fn (name: string): bool -> (
     match name
-        case "byte" | "short" | "int" | "long" | "float" | "double" | "bool" | "char" | "string" | "any" | "null" | "nothing" | "list" | "set" | "sortedset" | "map" | "sortedmap" | "entry" | "tuple" | "range" | "exception" | "array" then (true)
+        case "byte" or "short" or "int" or "long" or "float" or "double" or "bool" or "char" or "string" or "any" or "null" or "void" or "nothing" or "list" or "set" or "sortedset" or "map" or "sortedmap" or "entry" or "tuple" or "range" or "exception" or "array" then (true)
         else (false)
 )
 
@@ -97,13 +97,13 @@ export def checkType = fn io (v: Val, t: shared ast.TypeAst, env: Env): bool -> 
         return checkType(v, t.inner, env)
     )
     if t is ast.UnionTypeAst then (
-        for m in t.members then (
+        for m in t.members do (
             if checkType(v, m, env) then (return true)
         )
         return false
     )
     if t is ast.IntersectionTypeAst then (
-        for m in t.members then (
+        for m in t.members do (
             if not checkType(v, m, env) then (return false)
         )
         return true
@@ -116,18 +116,18 @@ export def checkType = fn io (v: Val, t: shared ast.TypeAst, env: Env): bool -> 
             return true
         )
         if v is vals.NullVal then (
-            return t.name == "null"
+            return t.name == "null" or t.name == "void"
         )
         def bounds = t.bounds
         if bounds != null then (
-            ;; `is int(> 0)` (BIP047-I7): the exact scalar kind, then a value inside the bounds.
+            # `is int(> 0)` (BIP047-I7): the exact scalar kind, then a value inside the bounds.
             def kindOnly = ast.SimpleTypeAst(t.name, list of ast.TypeAst (), ast.NullMod.NONE, t.span)
             if not checkType(v, kindOnly, env) then (return false)
             return inScalarBounds(bounds, scalarAsLong(v))
         )
         match t.name
             case "any" then (return true)
-            case "null" | "nothing" then (return false)
+            case "null" or "void" or "nothing" then (return false)
             case "byte" then (return v is vals.ByteVal)
             case "short" then (return v is vals.ShortVal)
             case "int" then (return v is vals.IntVal)
@@ -149,7 +149,7 @@ export def checkType = fn io (v: Val, t: shared ast.TypeAst, env: Env): bool -> 
                 def items = vals.tupleItems(v)
                 if items.size() != t.typeArgs.size() then (return false)
                 var ti = 0
-                while ti < items.size() then (
+                while ti < items.size() do (
                     if not checkType(items.get(ti), t.typeArgs.get(ti), env) then (return false)
                     ti += 1
                 )
@@ -171,7 +171,7 @@ export def checkType = fn io (v: Val, t: shared ast.TypeAst, env: Env): bool -> 
             else (
                 def resolved = resolveNamedType(t.name, env)
                 if resolved == null then (
-                    ;; Unbound type parameter (e.g., generic T): accept any non-null value dynamically
+                    # Unbound type parameter (e.g., generic T): accept any non-null value dynamically
                     return true
                 )
                 if resolved is vals.ClassVal then (
@@ -199,8 +199,8 @@ export def checkType = fn io (v: Val, t: shared ast.TypeAst, env: Env): bool -> 
     false
 )
 
-;; Canonical Layer 2 display (BIP047-I7), matching IntBounds.formatSurface: the outer hull, then
-;; one `!= gap` clause per hole, so error messages match the reference interpreter's.
+# Canonical Layer 2 display (BIP047-I7), matching IntBounds.formatSurface: the outer hull, then
+# one `!= gap` clause per hole, so error messages match the reference interpreter's.
 def boundKindMin = fn (n: string): long -> (
     match n
         case "byte" then (-128L)
@@ -223,7 +223,7 @@ def hex4 = fn (v: long): string -> (
     def digits = "0123456789abcdef"
     var out = ""
     var shift = 12
-    while shift >= 0 then (
+    while shift >= 0 do (
         def d = int((v >> shift) & 15L)
         out = out + digits.substring(d, d + 1)
         shift -= 4
@@ -268,7 +268,7 @@ def formatScalarBounds = fn (n: string, b: ast.ScalarBoundsAst): string -> (
         )
     )
     var i = 1
-    while i + 1 < iv.size() then (
+    while i + 1 < iv.size() do (
         def gapLo = iv.get(i) + 1L
         def gapHi = iv.get(i + 1) - 1L
         clauses.add(
@@ -278,7 +278,7 @@ def formatScalarBounds = fn (n: string, b: ast.ScalarBoundsAst): string -> (
     )
     var out = n + "("
     var k = 0
-    while k < clauses.size() then (
+    while k < clauses.size() do (
         if k > 0 then (out = out + ", ")
         out = out + clauses.get(k)
         k += 1
@@ -289,6 +289,7 @@ def formatScalarBounds = fn (n: string, b: ast.ScalarBoundsAst): string -> (
 export def typeDisplayName = fn (t: ast.TypeAst): string -> (
     if t is ast.NullTypeAst then (return "null")
     if t is ast.SimpleTypeAst then (
+        if t.name == "void" and t.nullMod == ast.NullMod.NONE then (return "null")
         var s = t.name
         def bounds = t.bounds
         if bounds != null then (s = formatScalarBounds(t.name, bounds))
@@ -301,7 +302,7 @@ export def typeDisplayName = fn (t: ast.TypeAst): string -> (
     if t is ast.UnionTypeAst then (
         var s = ""
         var i = 0
-        while i < t.members.size() then (
+        while i < t.members.size() do (
             if i > 0 then (s = s + " | ")
             s = s + typeDisplayName(t.members.get(i))
             i += 1
@@ -311,7 +312,7 @@ export def typeDisplayName = fn (t: ast.TypeAst): string -> (
     if t is ast.IntersectionTypeAst then (
         var s = ""
         var i = 0
-        while i < t.members.size() then (
+        while i < t.members.size() do (
             if i > 0 then (s = s + " & ")
             s = s + typeDisplayName(t.members.get(i))
             i += 1
@@ -322,7 +323,7 @@ export def typeDisplayName = fn (t: ast.TypeAst): string -> (
     "type"
 )
 
-;; How Java's `Types.check` names a value in a type error: classes and functions by their kind.
+# How Java's `Types.check` names a value in a type error: classes and functions by their kind.
 def typeErrorDescribe = fn (v: Val): string -> (
     if v is vals.ClassVal then (return "class " + v.name)
     if v is vals.FnVal or v is vals.BoundMethodVal or v is vals.OverloadVal or v is vals.NativeVal or v is vals.AdaptedFnVal then (
@@ -331,8 +332,8 @@ def typeErrorDescribe = fn (v: Val): string -> (
     ops.describeVal(v)
 )
 
-;; A Babble class or interface is named without its module qualifier; two distinct types that share
-;; a name are told apart by their modules, as Java's runtime does.
+# A Babble class or interface is named without its module qualifier; two distinct types that share
+# a name are told apart by their modules, as Java's runtime does.
 def castMismatch = fn io (v: shared Val, t: shared ast.TypeAst, env: Env): string -> (
     def got = typeErrorDescribe(v)
     if t is ast.SimpleTypeAst and t.name.indexOf(".") >= 0 and not isKnownBuiltinTypeName(t.name) then (
@@ -375,7 +376,7 @@ def scalarAsLong = fn (v: Val): long -> (
 
 def inScalarBounds = fn (b: ast.ScalarBoundsAst, x: long): bool -> (
     var i = 0
-    while i < b.intervals.size() then (
+    while i < b.intervals.size() do (
         if x >= b.intervals.get(i) and x <= b.intervals.get(i + 1) then (return true)
         i += 2
     )
@@ -386,12 +387,12 @@ export def castValue = fn io (v: shared Val, t: shared ast.TypeAst, env: Env): s
     if checkType(v, t, env) then (
         return v
     )
-    ;; Allow widening numeric cast (e.g., int as double) matching Values.widenNumeric / Types.check
+    # Allow widening numeric cast (e.g., int as double) matching Values.widenNumeric / Types.check
     def tr = targetNumericRank(t)
     def vr = ops.numericRank(v)
     if tr != null and vr != null and vr < tr then (
         def widened = ops.widenNumericToRank(v, tr)
-        ;; Bounded targets check the widened value too (BIP047-I7): byte(-1) as int(> 0) fails.
+        # Bounded targets check the widened value too (BIP047-I7): byte(-1) as int(> 0) fails.
         if not (t is ast.SimpleTypeAst and t.bounds != null) or checkType(widened, t, env) then (
             return widened
         )
@@ -399,12 +400,12 @@ export def castValue = fn io (v: shared Val, t: shared ast.TypeAst, env: Env): s
     vals.runtimeError(castMismatch(v, t, env))
 )
 
-;; --- BIP021 Argument Binding & Dynamic Overload Scoring ---
+# --- BIP021 Argument Binding & Dynamic Overload Scoring ---
 
 def findParamIndex = fn (params: list of ast.ParamAst, name: string): int -> (
     if name == "_" then (return -1)
     var i = 0
-    while i < params.size() then (
+    while i < params.size() do (
         if params.get(i).name == name then (return i)
         i += 1
     )
@@ -413,7 +414,7 @@ def findParamIndex = fn (params: list of ast.ParamAst, name: string): int -> (
 
 def findRestIndex = fn (params: list of ast.ParamAst): int -> (
     var i = 0
-    while i < params.size() then (
+    while i < params.size() do (
         if params.get(i).restKind != ast.RestKind.NONE then (return i)
         i += 1
     )
@@ -443,7 +444,7 @@ export def maybeWidenAnnotated = fn io (v: shared Val, t: shared ast.TypeAst, en
     if t is ast.UnionTypeAst then (
         if checkType(v, t, env) then (return v)
         if ops.isNumber(v) then (
-            for m in t.members then (
+            for m in t.members do (
                 def widened = maybeWidenAnnotated(v, m, env)
                 if not same(widened, v) then (
                     return widened
@@ -467,7 +468,7 @@ export def maybeWrapAdaptedFn = fn io (v: shared Val, t: shared ast.TypeAst, env
     )
     if t is ast.FnTypeAst and isCallableVal(v) then (
         var hasNamed = false
-        for p in t.params then (
+        for p in t.params do (
             if p.name != null then (
                 hasNamed = true
                 break
@@ -502,7 +503,7 @@ def unionSize = fn io (t: ast.TypeAst, env: Env): int -> (
     if t is ast.ParenTypeAst then (return unionSize(t.inner, env))
     if t is ast.UnionTypeAst then (
         var sum = 0
-        for m in t.members then (sum += unionSize(m, env))
+        for m in t.members do (sum += unionSize(m, env))
         return sum
     )
     if t is ast.SimpleTypeAst and not isKnownBuiltinTypeName(t.name) then (
@@ -522,7 +523,7 @@ def scoreArgType = fn io (v: Val, pt: shared ast.TypeAst?, env: Env): int -> (
     )
     if pt is ast.UnionTypeAst then (
         var best = -1
-        for m in pt.members then (
+        for m in pt.members do (
             def sc = scoreArgType(v, m, env)
             if sc > best then (best = sc)
         )
@@ -617,7 +618,7 @@ export def scoreCallFit = fn io (
     def restIdx = findRestIndex(params)
     def bound = list of int ()
     var i = 0
-    while i < n then (
+    while i < n do (
         bound.add(-1)
         i += 1
     )
@@ -625,7 +626,7 @@ export def scoreCallFit = fn io (
     var sawOutOfPos = false
     var totalScore = 0
     var j = 0
-    while j < args.size() then (
+    while j < args.size() do (
         def nm: string? = if j < names.size() then (names.get(j)) else (null)
         def arg = args.get(j)
         if nm == null then (
@@ -661,26 +662,26 @@ export def scoreCallFit = fn io (
         )
         j += 1
     )
-    ;; Check all required non-rest params are bound
+    # Check all required non-rest params are bound
     var k = 0
-    while k < n then (
+    while k < n do (
         if k != restIdx and bound.get(k) < 0 then (
             if params.get(k).defaultValue == null then (return -1)
         )
         k += 1
     )
-    ;; Slight preference for non-variadic over variadic
+    # Slight preference for non-variadic over variadic
     if restIdx < 0 then (totalScore * 10 + 5) else (totalScore * 10)
 )
 
 def findIfaceParamIndex = fn (iface: vals.InterfaceVal, methodName: string, paramName: string): int -> (
-    for stmt in iface.expr.body.exprs then (
+    for stmt in iface.expr.body.exprs do (
         if stmt is ast.DefExpr and stmt.name == methodName then (
             if stmt.typeAnn != null then (
                 def ta = stmt.typeAnn!
                 if ta is ast.FnTypeAst then (
                     var i = 0
-                    while i < ta.params.size() then (
+                    while i < ta.params.size() do (
                         def pn = ta.params.get(i).name
                         if pn != null and pn == paramName then (return i)
                         i += 1
@@ -696,7 +697,7 @@ def findIfaceParamIndex = fn (iface: vals.InterfaceVal, methodName: string, para
             )
         )
     )
-    for p in iface.parents then (
+    for p in iface.parents do (
         def idx = findIfaceParamIndex(p, methodName, paramName)
         if idx >= 0 then (return idx)
     )
@@ -705,7 +706,7 @@ def findIfaceParamIndex = fn (iface: vals.InterfaceVal, methodName: string, para
 
 def findClassIfaceParamIndex = fn (cls: vals.ClassVal?, methodName: string?, paramName: string): int -> (
     if cls == null or methodName == null then (return -1)
-    for iface in cls.interfaces then (
+    for iface in cls.interfaces do (
         def idx = findIfaceParamIndex(iface, methodName, paramName)
         if idx >= 0 then (return idx)
     )
@@ -728,11 +729,11 @@ export def createCallEnv = fn io (
     def n = params.size()
     def restIdx = findRestIndex(params)
 
-    ;; Fast path: exact positional call with no named args, no rest param, no kw-only
+    # Fast path: exact positional call with no named args, no rest param, no kw-only
     if restIdx < 0 and kwOnlyStart < 0 and args.size() == n then (
         var anyNamed = false
         var ni = 0
-        while ni < names.size() then (
+        while ni < names.size() do (
             if names.get(ni) != null then (anyNamed = true; break)
             ni += 1
         )
@@ -746,7 +747,7 @@ export def createCallEnv = fn io (
                 callEnv.defineLocal("recurse", recurseVal, true, false)
             )
             var k = 0
-            while k < n then (
+            while k < n do (
                 def p = params.get(k)
                 var v = args.get(k)
                 if p.paramType != null then (
@@ -762,7 +763,7 @@ export def createCallEnv = fn io (
 
     def bound = list of int ()
     var i = 0
-    while i < n then (
+    while i < n do (
         bound.add(-1)
         i += 1
     )
@@ -770,7 +771,7 @@ export def createCallEnv = fn io (
     var posIdx = 0
     var sawOutOfPos = false
     var j = 0
-    while j < args.size() then (
+    while j < args.size() do (
         def nm: string? = if j < names.size() then (names.get(j)) else (null)
         if nm == null then (
             if sawOutOfPos then (
@@ -822,7 +823,7 @@ export def createCallEnv = fn io (
         callEnv.defineLocal("recurse", recurseVal, true, false)
     )
     var k = 0
-    while k < n then (
+    while k < n do (
         def p = params.get(k)
         if k == restIdx then (
             if p.restKind == ast.RestKind.PACK_VARIADIC then (
@@ -908,13 +909,13 @@ export def tryAdaptSpreads = fn io (
     rawSpreads: list of bool,
     defEnv: Env,
     hook: shared CallHook
-): mut unique (list of Val)? -> (
+): mut unique list? of Val -> (
     if findRestIndex(params) >= 0 then (return null)
     if rawVals.size() > params.size() then (return null)
     def out = list of Val ()
     var posIdx = 0
     var j = 0
-    while j < rawVals.size() then (
+    while j < rawVals.size() do (
         def nm: string? = if j < rawNames.size() then (rawNames.get(j)) else (null)
         def pi = if nm != null then (findParamIndex(params, nm)) else (posIdx)
         if pi < 0 or pi >= params.size() then (return null)
@@ -941,7 +942,7 @@ export def countExactSpreadMatches = fn io (
     var bonus = 0
     var posIdx = 0
     var j = 0
-    while j < rawVals.size() then (
+    while j < rawVals.size() do (
         def nm: string? = if j < rawNames.size() then (rawNames.get(j)) else (null)
         def pi = if nm != null then (findParamIndex(params, nm)) else (posIdx)
         if nm == null then (posIdx += 1)
@@ -963,7 +964,7 @@ export def invokeAdaptedFn = fn io (
     hook: shared CallHook
 ): shared Val -> (
     var hasNamed = false
-    for nm in names then (
+    for nm in names do (
         if nm != null then (hasNamed = true; break)
     )
     if not hasNamed then (
@@ -982,20 +983,20 @@ export def invokeAdaptedFn = fn io (
         def iparams = innerFn.expr.params
         var fRestIdx = -1
         var ri = 0
-        while ri < n then (
+        while ri < n do (
             if fparams.get(ri).restKind != ast.RestKind.NONE then (fRestIdx = ri; break)
             ri += 1
         )
         def mappedNames = list of string? ()
         var j = 0
-        while j < args.size() then (
+        while j < args.size() do (
             def nm: string? = if j < names.size() then (names.get(j)) else (null)
             if nm == null then (
                 mappedNames.add(null)
             ) else (
                 var pi = -1
                 var k = 0
-                while k < n then (
+                while k < n do (
                     def pn = fparams.get(k).name
                     if pn != null and pn == nm then (pi = k; break)
                     k += 1
@@ -1018,14 +1019,14 @@ export def invokeAdaptedFn = fn io (
     def slotVals = list of Val ()
     def slotSet = list of bool ()
     var i = 0
-    while i < n then (
+    while i < n do (
         slotVals.add(vals.NULL_VAL)
         slotSet.add(false)
         i += 1
     )
     var posIdx = 0
     var j = 0
-    while j < args.size() then (
+    while j < args.size() do (
         def nm: string? = if j < names.size() then (names.get(j)) else (null)
         if nm == null then (
             if posIdx < n then (
@@ -1036,7 +1037,7 @@ export def invokeAdaptedFn = fn io (
         ) else (
             var pi = -1
             var k = 0
-            while k < n then (
+            while k < n do (
                 def pn = fparams.get(k).name
                 if pn != null and pn == nm then (pi = k; break)
                 k += 1
@@ -1051,13 +1052,13 @@ export def invokeAdaptedFn = fn io (
         j += 1
     )
     var lastSet = n - 1
-    while lastSet >= 0 and not slotSet.get(lastSet) then (
+    while lastSet >= 0 and not slotSet.get(lastSet) do (
         lastSet -= 1
     )
     def outArgs = list of Val ()
     def outNames = list of string? ()
     var m = 0
-    while m <= lastSet then (
+    while m <= lastSet do (
         outArgs.add(slotVals.get(m))
         outNames.add(null)
         m += 1
@@ -1069,7 +1070,7 @@ export def resolveOverload = fn io (ov: shared vals.OverloadVal, args: list of V
     var best: shared Val? = null
     var bestScore = -1
     var tied = false
-    for alt in ov.alts then (
+    for alt in ov.alts do (
         if alt is vals.FnVal then (
             def sc = scoreCallFit(alt.expr.params, alt.expr.kwOnlyStart, args, names, envMod.asEnv(alt.closure))
             if sc >= 0 then (
@@ -1094,7 +1095,7 @@ export def resolveOverload = fn io (ov: shared vals.OverloadVal, args: list of V
 
 def classParamsAsFnParams = fn (cparams: list of ast.ClassParamAst): mut unique list of ast.ParamAst -> (
     def out = list of ast.ParamAst ()
-    for cp in cparams then (
+    for cp in cparams do (
         out.add(ast.ParamAst(cp.isVar, cp.modifiers, cp.name, cp.paramType, ast.RestKind.NONE, cp.defaultValue, cp.span))
     )
     out
@@ -1115,7 +1116,7 @@ export def resolveCtorChoice = fn io (cls: shared vals.ClassVal, args: list of V
             bestIsPrimary = true
         )
     )
-    for decl in cls.inits then (
+    for decl in cls.inits do (
         def pList: list of ast.ParamAst = if decl.expr.params != null then (decl.expr.params!) else (list())
         def sc = scoreCallFit(pList, decl.expr.kwOnlyStart, args, names, defEnv)
         if sc >= 0 then (
@@ -1138,13 +1139,13 @@ export def resolveCtorChoice = fn io (cls: shared vals.ClassVal, args: list of V
     if bestIsPrimary then (null) else (best)
 )
 
-;; --- Method & Member Lookup for Class/Interface/Instance ---
+# --- Method & Member Lookup for Class/Interface/Instance ---
 
 export def findInterfaceMethod = fn (iface: vals.InterfaceVal, name: string): shared Val? -> (
     if iface.methods.containsKey(name) then (
         return iface.methods.get(name)
     )
-    for p in iface.parents then (
+    for p in iface.parents do (
         def m = findInterfaceMethod(p, name)
         if m != null then (return m)
     )
@@ -1155,7 +1156,7 @@ export def findClassMethod = fn (cls: vals.ClassVal, name: string): shared Val? 
     if cls.methods.containsKey(name) then (
         return cls.methods.get(name)
     )
-    for iface in cls.interfaces then (
+    for iface in cls.interfaces do (
         def m = findInterfaceMethod(iface, name)
         if m != null then (return m)
     )
@@ -1167,13 +1168,13 @@ export def findSuperMethod = fn (cls: vals.ClassVal, fromIface: vals.InterfaceVa
         return findInterfaceMethod(qual, name)
     )
     if fromIface != null then (
-        for p in fromIface.parents then (
+        for p in fromIface.parents do (
             def m = findInterfaceMethod(p, name)
             if m != null then (return m)
         )
         return null
     )
-    for iface in cls.interfaces then (
+    for iface in cls.interfaces do (
         def m = findInterfaceMethod(iface, name)
         if m != null then (return m)
     )
@@ -1212,7 +1213,7 @@ export def setInstanceMember = fn io (
     v: shared Val,
     callerClass: vals.ClassVal?,
     inInit: bool
-): null -> (
+): void -> (
     def isOwn = callerClass != null and callerClass.id == inst.cls.id
     if not isOwn and inst.cls.privateMembers.contains(name) then (
         vals.runtimeError(name + " is private")
@@ -1225,7 +1226,7 @@ export def setInstanceMember = fn io (
     )
     def idx = inst.cls.fieldIndex.get(name)!
     def fd = inst.cls.fieldDecls.get(idx)
-    ;; Only the class's own code may write a member its constructor has not reached yet.
+    # Only the class's own code may write a member its constructor has not reached yet.
     def ownInit = inInit and isOwn
     if fd.isVar and not ownInit and not vals.instIsFieldSet(inst, idx) then (
         vals.runtimeError("Member used before definition: " + name)
@@ -1233,14 +1234,14 @@ export def setInstanceMember = fn io (
     if not fd.isVar then (
         if ownInit and not vals.instIsFieldSet(inst, idx) then (
             vals.instSetField(inst, idx, v)
-            return null
+            return
         )
         if inst.cls.isRecord then (
             vals.runtimeError("Value members are read-only: " + name)
         )
         vals.runtimeError("Cannot assign to def member: " + name)
     )
-    ;; A value assigned to a typed member widens to its type, as at construction.
+    # A value assigned to a typed member widens to its type, as at construction.
     def wv = if fd.typeAnn != null then (
         maybeWidenAnnotated(v, fd.typeAnn!, envMod.asEnv(inst.cls.closure))
     ) else (v)
@@ -1248,7 +1249,7 @@ export def setInstanceMember = fn io (
     null
 )
 
-;; The `def` or `var` that declares static member `name` in `target`'s static block, if any.
+# The `def` or `var` that declares static member `name` in `target`'s static block, if any.
 def staticDecl = fn (target: Val, name: string): ast.DefExpr? -> (
     def body: ast.BlockExpr? = if target is vals.ClassVal then (
         if target.expr != null then (
@@ -1258,13 +1259,13 @@ def staticDecl = fn (target: Val, name: string): ast.DefExpr? -> (
         ) else (null)
     ) else if target is vals.InterfaceVal then (target.expr.staticBody) else (null)
     if body == null then (return null)
-    for stmt in body.exprs then (
+    for stmt in body.exprs do (
         if stmt is ast.DefExpr and stmt.name == name then (return stmt)
     )
     null
 )
 
-;; A static member that is declared but not yet in the static map has not been defined yet.
+# A static member that is declared but not yet in the static map has not been defined yet.
 def missingStatic = fn io (target: Val, name: string): shared Val -> (
     if staticDecl(target, name) != null then (
         vals.runtimeError("Member used before definition: " + name)
@@ -1272,8 +1273,8 @@ def missingStatic = fn io (target: Val, name: string): shared Val -> (
     vals.runtimeError("No such member: " + name)
 )
 
-;; Java's order of static write checks: existence, method, `def`, then definition.
-def checkStaticWrite = fn io (target: Val, present: bool, mutable: bool, name: string): null -> (
+# Java's order of static write checks: existence, method, `def`, then definition.
+def checkStaticWrite = fn io (target: Val, present: bool, mutable: bool, name: string): void -> (
     def decl = staticDecl(target, name)
     if not present and decl == null then (
         vals.runtimeError("No such member: " + name)
@@ -1299,7 +1300,7 @@ export def getStaticMember = fn io (target: Val, name: string): shared Val -> (
         if sm.containsKey(name) then (
             return sm.get(name)!
         )
-        for iface in target.interfaces then (
+        for iface in target.interfaces do (
             def ism = vals.getStaticMap(iface.staticId)
             if ism.containsKey(name) then (
                 return ism.get(name)!
@@ -1312,7 +1313,7 @@ export def getStaticMember = fn io (target: Val, name: string): shared Val -> (
         if sm.containsKey(name) then (
             return sm.get(name)!
         )
-        for p in target.parents then (
+        for p in target.parents do (
             def psm = vals.getStaticMap(p.staticId)
             if psm.containsKey(name) then (
                 return psm.get(name)!
@@ -1323,18 +1324,18 @@ export def getStaticMember = fn io (target: Val, name: string): shared Val -> (
     vals.runtimeError("No such member: " + name)
 )
 
-export def setStaticMember = fn io (target: Val, name: string, v: shared Val): null -> (
+export def setStaticMember = fn io (target: Val, name: string, v: shared Val): void -> (
     if target is vals.ClassVal then (
         def sm = vals.getStaticMap(target.staticId)
         checkStaticWrite(target, sm.containsKey(name), target.staticMut.contains(name), name)
         sm.put(name, v)
-        return null
+        return
     )
     if target is vals.InterfaceVal then (
         def sm = vals.getStaticMap(target.staticId)
         checkStaticWrite(target, sm.containsKey(name), target.staticMut.contains(name), name)
         sm.put(name, v)
-        return null
+        return
     )
     vals.runtimeError("Cannot assign to member: " + name)
     null

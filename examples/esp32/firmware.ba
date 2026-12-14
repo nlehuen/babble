@@ -1,18 +1,18 @@
-;; BIP050-I5 Level A (-target native-nogc -gc none):
-;; ESP32 firmware entry point combining Level B's zero-heap PID loop (pid_control.ba) with
-;; deterministic RAII unique_ptr buffers and zero-RC borrowed views (__restrict__).
+# BIP050-I5 Level A (-target native-nogc -gc none):
+# ESP32 firmware entry point combining Level B's zero-heap PID loop (pid_control.ba) with
+# deterministic RAII unique_ptr buffers and zero-RC borrowed views (__restrict__).
 
 def ctrl = import("pid_control.ba")
 
-;; Heap-allocated telemetry summary owned exclusively via babble::unique_ptr<Cls_TelemetrySummary>
-;; and freed deterministically at scope exit with 0 reference-counting operations.
+# Heap-allocated telemetry summary owned exclusively via babble::unique_ptr<Cls_TelemetrySummary>
+# and freed deterministically at scope exit with 0 reference-counting operations.
 def TelemetrySummary = class (
     var count: int,
     var minDuty: int,
     var maxDuty: int,
     var checksum: int
 ) (
-    def recordDuty = fn mut nothrow (duty: int): null -> (
+    def recordDuty = fn mut nothrow (duty: int): void -> (
         if this.count == 0 or duty < this.minDuty then (
             this.minDuty = duty
         )
@@ -25,29 +25,29 @@ def TelemetrySummary = class (
     )
 )
 
-;; Mutates a caller-owned unique array through a zero-RC mut borrowed pointer (T* __restrict__).
-def recordRingSample = fn (ring: mut array of int, idx: int, duty: int): null -> (
+# Mutates a caller-owned unique array through a zero-RC mut borrowed pointer (T* __restrict__).
+def recordRingSample = fn (ring: mut array of int, idx: int, duty: int): void -> (
     def slot = idx & (ring.size() - 1)
     ring.set(slot, duty)
     null
 )
 
-;; Reads a borrowed array through a zero-RC const borrowed pointer (const T*).
+# Reads a borrowed array through a zero-RC const borrowed pointer (const T*).
 def sumRingWindow = fn nothrow (ring: array of int): int -> (
     var acc = 0
-    for v in ring then (
+    for v in ring do (
         acc += v
     )
     acc
 )
 
 def runEsp32Firmware = fn io (): int -> (
-    ;; Deterministic unique_ptr allocations freed automatically when runEsp32Firmware returns.
+    # Deterministic unique_ptr allocations freed automatically when runEsp32Firmware returns.
     def ring: mut unique array of int = (array of int)(8)
     def summary: mut unique TelemetrySummary = TelemetrySummary(0, 0, 0, 0)
     var pid = ctrl.PidState(0.0, 0.0, 0)
 
-    for step in 0..<12 then (
+    for step in 0..<12 do (
         def imu = ctrl.sampleImu(step)
         def norm = java.lang.Math.sqrt(imu.magnitudeSq())
         def pitchRatio = imu.ax / (if norm < 0.001 then (1.0) else (norm))
@@ -73,7 +73,7 @@ def runEsp32Firmware = fn io (): int -> (
         summary.recordDuty(duty)
     )
 
-    ;; O(1) freeze(move(...)): mut unique -> const unique (babble::unique_ptr<const T>, 0 RC ops)
+    # O(1) freeze(move(...)): mut unique -> const unique (babble::unique_ptr<const T>, 0 RC ops)
     def frozenSummary: unique TelemetrySummary = freeze(move(summary))
     def windowSum = sumRingWindow(ring)
     println(

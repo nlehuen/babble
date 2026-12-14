@@ -30,7 +30,7 @@ import org.babblelang.ir.IrTier;
  */
 public final class BatestV2Parser {
     /** A case-level skip declaration at the top of a case's first {@code babble} block. */
-    public static final Pattern SKIP_LINE = Pattern.compile("^;;\\s*skip\\s+(.*)$");
+    public static final Pattern SKIP_LINE = Pattern.compile("^#\\s*skip\\s+(.*)$");
 
     private static final Pattern SKIP_FENCE = Pattern.compile("^ {0,3}`{3,}\\s*skip\\s*$");
 
@@ -128,7 +128,7 @@ public final class BatestV2Parser {
                                 sourceName
                                         + ":"
                                         + lineNum
-                                        + ": only 'babble' blocks with ';; babble preamble' or ';; babble module=<path>' are allowed before the first '##' case heading (got '"
+                                        + ": only 'babble' blocks with '# babble preamble' or '# babble module=<path>' are allowed before the first '##' case heading (got '"
                                         + kind
                                         + "')");
                     }
@@ -177,6 +177,7 @@ public final class BatestV2Parser {
                         if (firstLine.startsWith(wrongPrefix)
                                 && (";;".equals(commentTok)
                                         || "//".equals(commentTok)
+                                        || "babble".equals(kind)
                                         || "regex"
                                                 .equals(
                                                         firstLine
@@ -223,7 +224,7 @@ public final class BatestV2Parser {
                                 sourceName
                                         + ":"
                                         + lineNum
-                                        + ": only 'babble' blocks with ';; babble preamble' or ';; babble module=<path>' are allowed before the first '##' case heading (got '"
+                                        + ": only 'babble' blocks with '# babble preamble' or '# babble module=<path>' are allowed before the first '##' case heading (got '"
                                         + kind
                                         + "')");
                     }
@@ -271,7 +272,7 @@ public final class BatestV2Parser {
                                 sourceName
                                         + ":"
                                         + lineNum
-                                        + ": top-level 'babble' block before first '##' heading must start with ';; babble preamble' or ';; babble module=<path>'");
+                                        + ": top-level 'babble' block before first '##' heading must start with '# babble preamble' or '# babble module=<path>'");
                     }
                 } else {
                     handleCaseBlock(
@@ -407,9 +408,9 @@ public final class BatestV2Parser {
 
     private static String commentTokenFor(String kind) {
         return switch (kind) {
-            case "babble", "hir", "wat", "jvm" -> ";;";
+            case "hir", "wat", "jvm" -> ";;";
             case "cpp" -> "//";
-            case "stdout", "stderr", "error", "diagnostic", "stacktrace", "skip" -> "#";
+            case "babble", "stdout", "stderr", "error", "diagnostic", "stacktrace", "skip" -> "#";
             default -> null;
         };
     }
@@ -528,7 +529,7 @@ public final class BatestV2Parser {
                                 sourceName
                                         + ":"
                                         + headerLine
-                                        + ": cannot mix 'babble' and ';; babble session' blocks in the same case");
+                                        + ": cannot mix 'babble' and '# babble session' blocks in the same case");
                     }
                     c.session = true;
                     if (attrs.large) {
@@ -541,14 +542,14 @@ public final class BatestV2Parser {
                                 sourceName
                                         + ":"
                                         + headerLine
-                                        + ": cannot mix ';; babble session' and plain 'babble' blocks in the same case");
+                                        + ": cannot mix '# babble session' and plain 'babble' blocks in the same case");
                     }
                     if (!c.inputs.isEmpty()) {
                         throw new IllegalArgumentException(
                                 sourceName
                                         + ":"
                                         + headerLine
-                                        + ": multiple 'babble' blocks in one case require ';; babble session'");
+                                        + ": multiple 'babble' blocks in one case require '# babble session'");
                     }
                     if (attrs.large) {
                         c.allowLarge = true;

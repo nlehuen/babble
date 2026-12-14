@@ -1,5 +1,5 @@
-;; JVM host adapter bridge for org.babblelang.babblebabble.BabbleBabbleHost (BIP035-I4).
-;; Bridges java.io.Writer and a Java module-source callback to api.ba's portable interfaces.
+# JVM host adapter bridge for org.babblelang.babblebabble.BabbleBabbleHost (BIP035-I4).
+# Bridges java.io.Writer and a Java module-source callback to api.ba's portable interfaces.
 
 def api = import("api.ba")
 def vals = import("values.ba")
@@ -9,7 +9,7 @@ def writerHeap = map of (int, mut java.io.Writer) ()
 var nextWriterId: int = 1
 
 def WriterSink = record (id: int) implements api.OutputSink (
-    def writeText = fn io shared (text: string): null -> (
+    def writeText = fn shared io (text: string): void -> (
         def w = writerHeap.get(this.id)!
         w.write(text)
         w.flush()
@@ -24,11 +24,11 @@ def newWriterSink = fn io (w: mut shared java.io.Writer): WriterSink -> (
     WriterSink(id)
 )
 
-def resolverHeap = map of (int, mut (java.util.function.BiFunction of (string, string?, (array of string)?))) ()
+def resolverHeap = map of (int, mut (java.util.function.BiFunction of (string, string?, array? of string))) ()
 var nextResolverId: int = 1
 
 def CallbackLoader = record (id: int) implements api.ModuleLoader (
-    def loadSource = fn io shared (spec: string, fromPath: string?): api.LoadedModule? -> (
+    def loadSource = fn shared io (spec: string, fromPath: string?): api.LoadedModule? -> (
         def r = resolverHeap.get(this.id)!
         def pair = r.apply(spec, fromPath)
         if pair == null then (
@@ -39,7 +39,7 @@ def CallbackLoader = record (id: int) implements api.ModuleLoader (
 )
 
 def newCallbackLoader = fn io (
-    r: mut shared (java.util.function.BiFunction of (string, string?, (array of string)?))
+    r: mut shared (java.util.function.BiFunction of (string, string?, array? of string))
 ): CallbackLoader -> (
     def id = nextResolverId
     nextResolverId += 1
@@ -51,7 +51,7 @@ export def evalScript = fn io (
     source: string,
     sourcePath: string?,
     writer: mut shared java.io.Writer?,
-    resolver: mut shared (java.util.function.BiFunction of (string, string?, (array of string)?))?,
+    resolver: mut shared java.util.function.BiFunction? of (string, string?, array? of string),
     guestArgs: list of string
 ): api.EvalResult -> (
     def sink: shared WriterSink? = if writer != null then (newWriterSink(writer)) else (null)
@@ -66,7 +66,7 @@ export def evalScript = fn io (
 
 export def openSession = fn io (
     writer: mut shared java.io.Writer?,
-    resolver: mut shared (java.util.function.BiFunction of (string, string?, (array of string)?))?,
+    resolver: mut shared java.util.function.BiFunction? of (string, string?, array? of string),
     guestArgs: list of string
 ): api.Session -> (
     def sink: shared api.OutputSink? = if writer != null then (newWriterSink(writer)) else (null)
@@ -78,7 +78,7 @@ export def evalInSession = fn io (sess: api.Session, source: string, sourcePath:
     sess.eval(source, sourcePath)
 )
 
-export def closeSession = fn io (sess: api.Session): null -> (
+export def closeSession = fn io (sess: api.Session): void -> (
     sess.close()
 )
 
@@ -99,21 +99,21 @@ export def toJavaValue = fn io (v: shared vals.Val): shared any? -> (
     if v is vals.StringVal then (return v.v)
     if v is vals.ListVal then (
         def out = list of any? ()
-        for item in vals.listItems(v) then (
+        for item in vals.listItems(v) do (
             out.add(toJavaValue(item))
         )
         return freeze(move(out))
     )
     if v is vals.SetVal then (
         def out = set of any? ()
-        for item in vals.setItems(v) then (
+        for item in vals.setItems(v) do (
             out.add(toJavaValue(item))
         )
         return freeze(move(out))
     )
     if v is vals.MapVal then (
         def out = map of (any?, any?) ()
-        for p in vals.mapEntries(v) then (
+        for p in vals.mapEntries(v) do (
             out.put(toJavaValue(p.key), toJavaValue(p.value))
         )
         return freeze(move(out))
@@ -122,7 +122,7 @@ export def toJavaValue = fn io (v: shared vals.Val): shared any? -> (
         def items = vals.arrayItems(v)
         def out = array of any? (items.size())
         var i = 0
-        while i < items.size() then (
+        while i < items.size() do (
             out.set(i, toJavaValue(items.get(i)))
             i += 1
         )

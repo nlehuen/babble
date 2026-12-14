@@ -9,7 +9,7 @@ interpreter-lean: expects a front-end error; unsupported: 'list'; unsupported: '
 ## Case 1
 
 ```babble
-;; skip babblebabble: expects front-end warnings
+# skip babblebabble: expects front-end warnings
 def a = list of int ()
 a.add(10)
 a.add(20)
@@ -41,7 +41,7 @@ assert(ent.getKey() == "ans" and ent.getValue() == 42)
 ## Error: Missing type: cannot infer type arguments for list
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def xs = list()
 ```
 
@@ -86,7 +86,7 @@ java.lang.IllegalArgumentException: Illegal Capacity: -1
 ## Case 7
 
 ```babble
-;; skip babblebabble: uses Java classes
+# skip babblebabble: uses Java classes
 def Item = record (id: int) implements java.lang.Comparable of Item (
     def compareTo = fn (other: Item): int -> ( this.id - other.id )
 )
@@ -98,7 +98,7 @@ assert(ss1.first() == 1 and ss2.first().id == 1)
 ## Case 8
 
 ```babble
-;; skip wasm, native: not portable: java.util.Comparator
+# skip wasm, native: not portable: java.util.Comparator
 def desc = fn (x: int, y: int): int -> ( y - x )
 def ssDesc = sortedset(comparator: desc)
 ssDesc.add(1); ssDesc.add(3); ssDesc.add(2)
@@ -109,7 +109,7 @@ assert(ssDesc.first() == 3 and ssFrom.first() == 3)
 ## Case 9
 
 ```babble
-;; skip wasm, native: not portable: java.util.Comparator
+# skip wasm, native: not portable: java.util.Comparator
 def sm1 = sortedmap(entry("b", 2), entry("a", 1))
 def smDesc = sortedmap of (string, int) (comparator: fn (x: string, y: string): int -> ( y.compareTo(x) ))
 smDesc.put("a", 1)
@@ -120,7 +120,7 @@ assert(sm1.firstKey() == "a" and smDesc.firstKey() == "b")
 ## Static Comparable check rejects nullable keys when comparator: is omitted
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def ssNull = sortedset(1, null)
 ```
 
@@ -131,8 +131,8 @@ Type error: int? is not Comparable (pass comparator: ...)
 ## Static Comparable check rejects unordered class when comparator: is omitted
 
 ```babble
-;; skip babblebabble: expects a front-end error
-def Plain = class (def n: int) ()
+# skip babblebabble: expects a front-end error
+def Plain = class (def n: int)
 def smBad: sortedmap of (Plain, int) = sortedmap()
 ```
 
@@ -151,11 +151,11 @@ assert(smNullVal.containsKey("k") and smNullVal.get("k") == null)
 ## Case 13
 
 ```babble
-;; skip babblebabble: uses Java classes
-;; skip wasm, native: not portable: java.util.ArrayDeque
+# skip babblebabble: uses Java classes
+# skip wasm, native: not portable: java.util.ArrayDeque
 def dq = java.util.ArrayDeque of string ()
 dq.add("first")
-def Box of T = class (def value: T) ()
+def Box of T = class (def value: T)
 def bx = Box of (int | string) ("hi")
 def id of T = fn (x: T): T -> ( x )
 def d: double = id of double (1)
@@ -166,7 +166,7 @@ assert(dq.peek() == "first" and bx.value == "hi" and d == 1.0 and emp.size() == 
 ## Error: Wrong number of type arguments: expected 1, got 2
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def bad = list of (int, string) ()
 ```
 
@@ -177,7 +177,7 @@ Wrong number of type arguments: expected 1, got 2
 ## Mutable collection invariance (BIP011-D8)
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def xs: mut list of int = list(1, 2)
 def ys: mut list of int? = xs
 ```
@@ -189,8 +189,8 @@ Type error: expected list(int?), got list(int)
 ## Mutable generic class invariance (BIP011-D8)
 
 ```babble
-;; skip babblebabble: expects a front-end error
-def Box of T = class (var value: T) ()
+# skip babblebabble: expects a front-end error
+def Box of T = class (var value: T)
 def b1: mut Box of int = Box(1)
 def b2: mut Box of any = b1
 ```
@@ -202,9 +202,9 @@ Type error: expected Box(any), got Box(int)
 ## Covariance on immutable record, const shared entry, and java.util.Optional
 
 ```babble
-;; skip babblebabble: uses Java classes
-;; skip wasm, native: not portable: java.util.Optional.of
-def Pair of (A, B) = record (a: A, b: B) ()
+# skip babblebabble: uses Java classes
+# skip wasm, native: not portable: java.util.Optional.of
+def Pair of (A, B) = record (a: A, b: B)
 def p1: Pair of (int, string) = Pair(1, "ok")
 def p2: Pair of (any, any?) = p1
 def e1: entry of (string, int) = entry("k", 7)
@@ -217,7 +217,7 @@ assert(p2.a == 1 and e2.getValue() == 7 and o2.get() == "hi")
 ## Covariance on non-mut (borrowed) collection parameter
 
 ```babble
-;; skip babblebabble: expects front-end warnings
+# skip babblebabble: expects front-end warnings
 def checkBorrow = fn (xs: list of any?): bool -> ( xs == xs )
 def nums = list(1, 2, 3)
 assert(checkBorrow(nums))
@@ -230,7 +230,7 @@ Warning: Self-comparison using '==' ('xs')
 ## Case 19
 
 ```babble
-;; skip babblebabble: expects front-end warnings
+# skip babblebabble: expects front-end warnings
 def items: list of int | string = list(10, 20)
 def r1 = if items is list then ( items.get(0) ) else ( 0 )
 def s: any = sortedset(1, 2)
@@ -257,7 +257,7 @@ assert(hs.size() == 1 and hm.get("k") == 2 and ss1.first() == 1 and sm1.firstKey
 ## Case 21
 
 ```babble
-;; skip babblebabble: uses Java classes
+# skip babblebabble: uses Java classes
 def Score = record (n: int) implements java.lang.Comparable of Score (
     def compareTo = fn (other: Score): int -> (this.n - other.n)
 )
@@ -269,8 +269,8 @@ assert(ss.first() == Score(10) and sm.firstKey() == Score(1))
 ## Case 22
 
 ```babble
-;; skip babblebabble: uses Java classes
-;; skip wasm, native: not portable: java.*
+# skip babblebabble: uses Java classes
+# skip wasm, native: not portable: java.*
 def e1 = entry(value: 9, key: "k")
 def e2 = (entry of (string, int))("m", 7)
 def revInt = freeze(java.util.Comparator(fn (a: int, b: int): int -> (b - a)))
@@ -282,8 +282,8 @@ assert(e1.getKey() == "k" and e2.getValue() == 7 and ss1.first() == 3 and ss2.fi
 ## Case 23
 
 ```babble
-;; skip babblebabble: uses Java classes
-;; skip wasm, native: not portable: java.*
+# skip babblebabble: uses Java classes
+# skip wasm, native: not portable: java.*
 def revStr = freeze(java.util.Comparator(fn (a: string, b: string): int -> (b.compareTo(a))))
 def sm1 = (sortedmap of (string, int))(comparator: revStr); sm1.put("a", 1); sm1.put("z", 2)
 def sm2 = (sortedmap of (string, int))(comparator: revStr, from: map(entry("a", 1), entry("z", 2)))
@@ -293,7 +293,7 @@ assert(sm1.firstKey() == "z" and sm2.firstKey() == "z")
 ## Error: No such parameter: capacity
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 sortedmap(capacity: 4)
 ```
 
@@ -304,7 +304,7 @@ No such parameter: capacity
 ## Error: No such parameter: foo
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 entry(foo: 1, bar: 2)
 ```
 
@@ -315,7 +315,7 @@ No such parameter: foo
 ## Error: No such parameter: capacity (2)
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 sortedset(capacity: 4)
 ```
 
@@ -326,7 +326,7 @@ No such parameter: capacity
 ## Error: No such parameter: comparator
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 list(comparator: null)
 ```
 
@@ -337,7 +337,7 @@ No such parameter: comparator
 ## Error: No such parameter: comparator (2)
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 map(comparator: null)
 ```
 
@@ -348,7 +348,7 @@ No such parameter: comparator
 ## Error: Type error: expected map, got int
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 sortedmap(from: 123)
 ```
 
@@ -359,7 +359,7 @@ Type error: expected map, got int
 ## Error: Type error: expected java.lang.Iterable, got int
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 sortedset(from: 123)
 ```
 
@@ -370,7 +370,7 @@ Type error: expected java.lang.Iterable, got int
 ## Error: Missing parameter: key
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 entry()
 ```
 
@@ -381,7 +381,7 @@ Missing parameter: key
 ## Error: Missing parameter: value
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 entry(1)
 ```
 
@@ -392,7 +392,7 @@ Missing parameter: value
 ## Error: Too many parameters: 2 declared, 3 given
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 entry(1, 2, 3)
 ```
 
@@ -403,7 +403,7 @@ Too many parameters: 2 declared, 3 given
 ## Error: No such parameter: foo (2)
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 list(foo: 1)
 ```
 

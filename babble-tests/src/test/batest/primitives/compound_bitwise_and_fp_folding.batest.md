@@ -18,7 +18,7 @@ assert(compound())
 ## Compound shift on int and long locals and fields with long shift count
 
 ```babble
-;; skip interpreter-lean: unsupported: 'int'
+# skip interpreter-lean: unsupported: 'int'
 def C = class (var i: int, var l: long) (
     def run = fn mut (k: long): int -> (
         this.i <<= k; this.i >>= k; this.i >>>= k
@@ -33,8 +33,8 @@ assert(shiftL(2L) == 4 and C(16, 16L).run(2L) == 8)
 ## Constant float comparisons in e-graph folding (`<`, `<=`, `==`)
 
 ```babble
-;; skip babblebabble: expects front-end warnings
-;; skip interpreter-lean: unsupported: float literal
+# skip babblebabble: expects front-end warnings
+# skip interpreter-lean: unsupported: float literal
 def fCmp1 = fn (x: int): bool -> (
     ((x - x) + 0.0f < 1.0f) and not (1.0f < (x - x) + 0.0f) and
         ((x - x) + 0.0f <= 0.0f) and not (1.0f <= (x - x) + 0.0f) and
@@ -56,8 +56,8 @@ Warning: Identical operands on '-' ('x')
 ## Constant float comparisons in e-graph folding (`!=`, `>=`, `>`)
 
 ```babble
-;; skip babblebabble: expects front-end warnings
-;; skip interpreter-lean: unsupported: float literal
+# skip babblebabble: expects front-end warnings
+# skip interpreter-lean: unsupported: float literal
 def fCmp2 = fn (x: int): bool -> (
     ((x - x) + 0.0f != 1.0f) and not ((x - x) + 0.0f != 0.0f) and
         (1.0f >= (x - x) + 0.0f) and not ((x - x) + 0.0f >= 1.0f) and
@@ -79,7 +79,7 @@ Warning: Identical operands on '-' ('x')
 ## Constant double comparisons in e-graph folding (`<`, `<=`, `==`)
 
 ```babble
-;; skip babblebabble: expects front-end warnings
+# skip babblebabble: expects front-end warnings
 def dCmp1 = fn (x: int): bool -> (
     ((x - x) + 0.0 < 1.0) and not (1.0 < (x - x) + 0.0) and
         ((x - x) + 0.0 <= 0.0) and not (1.0 <= (x - x) + 0.0) and
@@ -101,7 +101,7 @@ Warning: Identical operands on '-' ('x')
 ## Constant double comparisons in e-graph folding (`!=`, `>=`, `>`)
 
 ```babble
-;; skip babblebabble: expects front-end warnings
+# skip babblebabble: expects front-end warnings
 def dCmp2 = fn (x: int): bool -> (
     ((x - x) + 0.0 != 1.0) and not ((x - x) + 0.0 != 0.0) and
         (1.0 >= (x - x) + 0.0) and not ((x - x) + 0.0 >= 1.0) and
@@ -123,11 +123,11 @@ Warning: Identical operands on '-' ('x')
 ## Non-negative int and long floor-div and mod with non-power-of-two positive divisor
 
 ```babble
-;; skip interpreter-lean: unsupported: 'long'
+# skip interpreter-lean: unsupported: 'long'
 def nonNegDivMod = fn (): long -> (
     var s: long = 0L
-    for i in 0..<10 then (s += long(i // 3 + i mod 3))
-    for j in 0L..<10L then (s += (j // 3L) + (j mod 3L))
+    for i in 0..<10 do (s += long(i // 3 + i % 3))
+    for j in 0L..<10L do (s += (j // 3L) + (j % 3L))
     s
 )
 assert(nonNegDivMod() == 42L)

@@ -3,7 +3,7 @@
 References: `BIP008` (typing & narrowing), `analysis.OperatorTypes`, `analysis.Narrowing`, `analysis.TypeChecker` (`visitNegate`, `visitNonNullAssertion`).
 
 ```babble
-;; babble preamble
+# babble preamble
 def Base = interface (def id: fn (): int)
 def Sub = interface extends Base (def sub: fn (): int)
 def Item = record (v: int) implements Sub (
@@ -13,7 +13,7 @@ def Item = record (v: int) implements Sub (
 def PlusOnly = record (v: int) (
     def plus = fn (n: int): int -> ( this.v + n )
 )
-def Plain = record (v: int) ()
+def Plain = record (v: int)
 ```
 
 ## Recursive return-type seeding across addition, division, and numeric union operands
@@ -29,12 +29,12 @@ assert(f1(3) == 7 and f2(3) == 7 and f3(2) == 2.0 and f4(2, 1.5) == 4.0)
 ## Java Number arithmetic, division, negation, and builtin functions
 
 ```babble
-;; skip babblebabble: uses Java classes
-;; skip interpreter-lean: unsupported: non-null assertion '!'
-;; skip wasm, native: not portable: java.math.BigDecimal.valueOf
+# skip babblebabble: uses Java classes
+# skip interpreter-lean: unsupported: non-null assertion '!'
+# skip wasm, native: not portable: java.math.BigDecimal.valueOf
 def n: java.lang.Number = java.math.BigDecimal.valueOf(6)!
 assert(n + 2 == 8.0 and 2 + n == 8.0 and n / 2 == 3.0 and -n == -6.0)
-def Box = class (def v: int) ()
+def Box = class (def v: int)
 def useBuiltins = fn () -> ( def b = Box(1); discard(freeze(move(b))) )
 useBuiltins()
 ```
@@ -42,7 +42,7 @@ useBuiltins()
 ## Non-Number Java object rejected in arithmetic
 
 ```babble
-;; skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble, interpreter-lean: expects a front-end error
 def sb = java.lang.StringBuilder("x")
 def bad = sb + 1
 ```
@@ -54,7 +54,7 @@ Not a number: sb
 ## Union of instances with missing plus method fails binary addition
 
 ```babble
-;; skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble, interpreter-lean: expects a front-end error
 def f = fn (x: PlusOnly | Plain) -> ( x + 1 )
 ```
 
@@ -65,7 +65,7 @@ No such member: plus
 ## Union of instances with missing neg method fails unary negation
 
 ```babble
-;; skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble, interpreter-lean: expects a front-end error
 def f = fn (x: PlusOnly | Plain) -> ( -x )
 ```
 
@@ -76,9 +76,9 @@ No such member: neg
 ## Comparable Java values and bottom-type comparison
 
 ```babble
-;; skip babblebabble: uses Java classes
-;; skip interpreter-lean: stuck: No such name: java
-;; skip wasm, native: not portable: java.math.BigInteger.valueOf
+# skip babblebabble: uses Java classes
+# skip interpreter-lean: stuck: No such name: java
+# skip wasm, native: not portable: java.math.BigInteger.valueOf
 def a = java.math.BigInteger.valueOf(3)
 def b = java.math.BigInteger.valueOf(5)
 def dead = fn io (flag: bool): bool -> (
@@ -90,9 +90,9 @@ assert(dead(false))
 ## Bottom-type operands in unary negation and non-null assertion
 
 ```babble
-;; skip babblebabble: uses Java classes
-;; skip interpreter-lean: unsupported: non-null assertion '!'
-;; skip wasm, native: not portable: java.lang.RuntimeException
+# skip babblebabble: uses Java classes
+# skip interpreter-lean: unsupported: non-null assertion '!'
+# skip wasm, native: not portable: java.lang.RuntimeException
 def dead2 = fn io (flag: bool): int -> (
     if flag then ( -(throw java.lang.RuntimeException("x")) ) else ( 1 )
 )
@@ -105,7 +105,7 @@ assert(dead2(false) == 1 and dead3(false) == 2)
 ## Mismatched Java Comparable classes are not comparable
 
 ```babble
-;; skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble, interpreter-lean: expects a front-end error
 def f = fn (a: java.math.BigInteger, b: string) -> ( a < b )
 ```
 
@@ -116,7 +116,7 @@ Not comparable: a and b
 ## Non-Comparable Java objects are not comparable
 
 ```babble
-;; skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble, interpreter-lean: expects a front-end error
 def f = fn (a: java.lang.Object, b: java.lang.Object) -> ( a < b )
 ```
 
@@ -127,8 +127,8 @@ Not comparable: a and b
 ## Narrowing prefers more specific type across conjunctive is checks
 
 ```babble
-;; skip babblebabble: expects front-end warnings
-;; skip interpreter-lean: unsupported: 'is'
+# skip babblebabble: expects front-end warnings
+# skip interpreter-lean: unsupported: 'is'
 def f = fn (x: any): int -> (
     def a = if x is Sub and x is Base then ( x.sub() ) else ( 0 )
     def b = if x is Base and x is Sub then ( x.sub() ) else ( 0 )
@@ -146,7 +146,7 @@ Warning: Redundant type test: Base is always Base
 ## Narrowing parenthesized expressions, parenthesized null, and always-null variables
 
 ```babble
-;; skip interpreter-lean: unsupported: 'is'
+# skip interpreter-lean: unsupported: 'is'
 def f = fn (x: int?): int -> (
     def n: null = null
     def r1 = if (x) != (null) then ( x + 1 ) else ( 0 )
@@ -161,8 +161,8 @@ assert(f(4) == 8)
 ## Narrowing redundant supertype check vs subtype refinement
 
 ```babble
-;; skip babblebabble: expects front-end warnings
-;; skip interpreter-lean: unsupported: 'is'
+# skip babblebabble: expects front-end warnings
+# skip interpreter-lean: unsupported: 'is'
 def f = fn (y: Base, s: Sub): int -> (
     def r5 = if s is Base then ( s.id() ) else ( 0 )
     def r6 = if y is Sub then ( y.sub() ) else ( y.id() )
@@ -178,16 +178,16 @@ Warning: Redundant type test: Sub is always Base
 ## Narrowing for-loop variables, catch variables, and assigned-local skipping in nested objects
 
 ```babble
-;; skip interpreter-lean: unsupported: 'list'
+# skip interpreter-lean: unsupported: 'list'
 var sum = 0
-for x in list of int?(1, null, 3) then (
+for x in list of int?(1, null, 3) do (
     if x != null then ( sum += x )
 )
-def caught = try ( throw Item(5) ) catch e then (
+def caught = try ( throw Item(5) ) catch e (
     if e is Item then ( e.v ) else ( 0 )
 )
 var done = false
-while not done then (
+while not done do (
     def o = object ( var k = 1; init ( this.k = 2 ) )
     done = true
 )
@@ -197,7 +197,7 @@ assert(sum == 4 and caught == 5)
 ## Reassigned local is not narrowable across closure boundary
 
 ```babble
-;; skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble, interpreter-lean: expects a front-end error
 var x: int? = 5
 def bad = fn volatile (): int -> ( if x != null then ( x + 1 ) else ( 0 ) )
 x = null

@@ -1,4 +1,4 @@
-;; Immutable bundle of a rendered scene: name, world acceleration structure, camera, and seed.
+# Immutable bundle of a rendered scene: name, world acceleration structure, camera, and seed.
 
 def Hittable = import("interfaces.ba").Hittable
 def Camera = import("camera.ba").Camera
@@ -8,4 +8,4 @@ export def Scene = record (
     world: Hittable,
     camera: Camera,
     defaultSeed: int = 2026
-) ()
+)

@@ -4,7 +4,7 @@ References: BIP014-I2, org.babblelang.opt.hir.HirLicmPass, org.babblelang.opt.Hi
 try/finally prevents InlinePass from inlining in round 1 while HirPurity still sees pure/nothrow bodies
 
 ```babble
-;; babble preamble
+# babble preamble
 def bigInt = fn nothrow (x: int): int -> (try (x) finally ())
 def bigSink = fn nothrow (x: double): double -> (try (x) finally ())
 ```
@@ -12,13 +12,13 @@ def bigSink = fn nothrow (x: double): double -> (try (x) finally ())
 ## HirLicmPass: DirectThisMethodCall on mutable/frozen class and non-pure-static Math.sin
 
 ```babble
-;; skip babblebabble: uses Java classes
-;; skip interpreter-lean: unsupported: 'double'
-;; skip wasm, native: not portable: java.*
+# skip babblebabble: uses Java classes
+# skip interpreter-lean: unsupported: 'double'
+# skip wasm, native: not portable: java.*
 def PC = class (def x: int) (def pm = fn nothrow (k: int): int -> (try (k + 2) finally ()))
 def run = fn (n: int, mc: PC, fmc: shared PC): double -> (
     def mCls = java.lang.Math; var a = 0.0; var i = 0
-    while i < n then (a += double(mc.pm(n) + fmc.pm(n)) + mCls.sin(0.0); i += 1); a
+    while i < n do (a += double(mc.pm(n) + fmc.pm(n)) + mCls.sin(0.0); i += 1); a
 )
 assert(run(2, PC(1), freeze(PC(1))) == 16.0)
 ```
@@ -70,13 +70,13 @@ fn run (n:int, mc:obj, fmc:obj) -> double {nothrow unique}
 ## HirLicmPass: InterfaceCall on mutable, frozen, and record receivers
 
 ```babble
-;; skip interpreter-lean: stuck: No such name: freeze
+# skip interpreter-lean: stuck: No such name: freeze
 def PI = interface (def m = fn nothrow (k: int): int -> (try (k + 1) finally ()))
-def PC = class () implements PI ()
-def PR = record (x: int) implements PI ()
+def PC = class () implements PI
+def PR = record (x: int) implements PI
 def run = fn (n: int, vi: PI, fvi: shared PI, pr: PR): int -> (
     var a = 0; var i = 0
-    while i < n then (a += vi.m(n) + fvi.m(n) + pr.m(n); i += 1); a
+    while i < n do (a += vi.m(n) + fvi.m(n) + pr.m(n); i += 1); a
 )
 assert(run(2, PC(), freeze(PC()), PR(1)) == 18)
 ```
@@ -120,13 +120,13 @@ fn run (n:int, vi:obj, fvi:obj, pr:obj) -> int {nothrow unique}
 ## HirLicmPass and HirPurity: Move, Freeze, and widened transparent Block inside while
 
 ```babble
-;; skip babblebabble: expects front-end warnings
-;; skip interpreter-lean: unsupported: 'list'
+# skip babblebabble: expects front-end warnings
+# skip interpreter-lean: unsupported: 'list'
 def bm = fn (s: list of int): int -> (return s.size(); 0)
 def bf = fn nothrow (s: shared array of int): int -> (return s.size(); 0)
 def run = fn (n: int, x: int): double -> (
   var a = 0.0; var i = 0
-  while i < n then (
+  while i < n do (
     def s = list(1); def r = array.of(1, 2)
     a += double(bm(move(s)) + bf(freeze(move(r)))) + bigSink((x + 1)); i += 1
   ); a
@@ -202,12 +202,12 @@ fn run (n:int, x:int) -> double {pure unique}
 ## HirLicmPass and HirPurity: unchecked As (x as any?) hoisted out of while
 
 ```babble
-;; skip babblebabble: expects front-end warnings
-;; skip interpreter-lean: unsupported: 'as'
+# skip babblebabble: expects front-end warnings
+# skip interpreter-lean: unsupported: 'as'
 def bigAny = fn nothrow (v: any?): int -> (if same(v, null) then (return 0); 1)
 def run = fn (n: int, x: int): int -> (
   var a = 0; var i = 0
-  while i < n then (a += bigAny(x as any?); i += 1); a
+  while i < n do (a += bigAny(x as any?); i += 1); a
 )
 assert(run(3, 5) == 3)
 ```
@@ -259,17 +259,17 @@ fn run (n:int, x:int) -> int {nothrow unique}
 ## HirPurity.collectModifiedVars: try with named/unnamed catch and finally defs inside while
 
 ```babble
-;; skip babblebabble: expects front-end warnings
-;; skip verifier-lean: outside the fragment: the name java as a value
-;; skip compiler-wasm-o0, compiler-wasm-o1, compiler-native-o1: not portable: java.lang.ArithmeticException
+# skip babblebabble: expects front-end warnings
+# skip verifier-lean: outside the fragment: the name java as a value
+# skip compiler-wasm-o0, compiler-wasm-o1, compiler-native-o1: not portable: java.lang.ArithmeticException
 def run = fn (n: int): int -> (
   var s = 0; var i = 0
-  while i < n then (
+  while i < n do (
     s += try (
       if i < 0 then (throw java.lang.ArithmeticException("x"))
       def t = i + 1; t
-    ) catch e: java.lang.ArithmeticException then (def c1 = 1; c1)
-      catch: exception then (def c2 = 2; c2)
+    ) catch e: java.lang.ArithmeticException (def c1 = 1; c1)
+      catch: exception (def c2 = 2; c2)
       finally (def f = 3; discard(f))
     i += 1
   ); s

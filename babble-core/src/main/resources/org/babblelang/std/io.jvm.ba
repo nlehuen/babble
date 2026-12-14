@@ -1,6 +1,6 @@
-;; Layer 3: JVM overlay for std/io (BIP051-D4, BIP051-D7, BIP051-D19).
-;; Uses thread-safe integer handle tables so FileReader/FileWriter are unique and borrow-clean
-;; for io.using() borrowed escape enforcement without weakening Java io soundness.
+# Layer 3: JVM overlay for std/io (BIP051-D4, BIP051-D7, BIP051-D19).
+# Uses thread-safe integer handle tables so FileReader/FileWriter are unique and borrow-clean
+# for io.using() borrowed escape enforcement without weakening Java io soundness.
 
 def core = import("./internal/io_core.ba")
 def text = import("std/text")
@@ -49,7 +49,7 @@ def classifyIoError = fn io (e: any?, p: string?): core.IoError -> (
 def copyArray = fn (src: array of byte, offset: int, len: int): mut unique array of byte -> (
     def out = array of byte (len)
     var i = 0
-    while i < len then (
+    while i < len do (
         out.set(i, src.get(offset + i))
         i += 1
     )
@@ -60,7 +60,7 @@ def JvmFileReader = class (
     private def handleId: int,
     private def pathStr: string
 ) implements core.FileReader (
-    def read = fn io mut (buf: mut array of byte, offset: int = 0, len: int = -1): int -> (
+    def read = fn mut io (buf: mut array of byte, offset: int = 0, len: int = -1): int -> (
         def actualLen = if len < 0 then (buf.size() - offset) else (len)
         if actualLen == 0 then (return 0)
         def stream = _readers.get(this.handleId)
@@ -70,22 +70,22 @@ def JvmFileReader = class (
             def n = stream.read(tmp, 0, actualLen)
             if n <= 0 then (return 0)
             var i = 0
-            while i < n then (
+            while i < n do (
                 buf.set(offset + i, tmp.get(i))
                 i += 1
             )
             n
-        ) catch e then (
+        ) catch e (
             throw classifyIoError(e, this.pathStr)
         )
     )
 
-    def close = fn io mut (): null -> (
+    def close = fn mut io (): void -> (
         def stream = _readers.remove(this.handleId)
         if stream != null then (
             try (
                 stream.close()
-            ) catch e then (
+            ) catch e (
                 throw classifyIoError(e, this.pathStr)
             )
         )
@@ -97,7 +97,7 @@ def JvmFileWriter = class (
     private def handleId: int,
     private def pathStr: string
 ) implements core.FileWriter (
-    def write = fn io mut (buf: array of byte, offset: int = 0, len: int = -1): int -> (
+    def write = fn mut io (buf: array of byte, offset: int = 0, len: int = -1): int -> (
         def actualLen = if len < 0 then (buf.size() - offset) else (len)
         if actualLen == 0 then (return 0)
         def stream = _writers.get(this.handleId)
@@ -106,29 +106,29 @@ def JvmFileWriter = class (
             def tmp = copyArray(buf, offset, actualLen)
             stream.write(tmp, 0, actualLen)
             actualLen
-        ) catch e then (
+        ) catch e (
             throw classifyIoError(e, this.pathStr)
         )
     )
 
-    def flush = fn io mut (): null -> (
+    def flush = fn mut io (): void -> (
         def stream = _writers.get(this.handleId)
         if stream != null then (
             try (
                 stream.flush()
-            ) catch e then (
+            ) catch e (
                 throw classifyIoError(e, this.pathStr)
             )
         )
         null
     )
 
-    def close = fn io mut (): null -> (
+    def close = fn mut io (): void -> (
         def stream = _writers.remove(this.handleId)
         if stream != null then (
             try (
                 stream.close()
-            ) catch e then (
+            ) catch e (
                 throw classifyIoError(e, this.pathStr)
             )
         )
@@ -143,7 +143,7 @@ def JvmFs = class () implements core.Fs (
             def id = _nextHandle.incrementAndGet()
             _readers.put(id, java.io.FileInputStream(ps))
             JvmFileReader(id, ps)
-        ) catch e then (
+        ) catch e (
             throw classifyIoError(e, ps)
         )
     )
@@ -154,7 +154,7 @@ def JvmFs = class () implements core.Fs (
             def id = _nextHandle.incrementAndGet()
             _writers.put(id, java.io.FileOutputStream(ps, append))
             JvmFileWriter(id, ps)
-        ) catch e then (
+        ) catch e (
             throw classifyIoError(e, ps)
         )
     )
@@ -164,7 +164,7 @@ def JvmFs = class () implements core.Fs (
         try (
             def raw = java.nio.file.Files.readAllBytes(java.nio.file.Path.of(ps))
             copyArray(raw, 0, raw.size())
-        ) catch e then (
+        ) catch e (
             throw classifyIoError(e, ps)
         )
     )
@@ -173,18 +173,18 @@ def JvmFs = class () implements core.Fs (
         text.decodeUtf8Lossy(this.readBytes(p))
     )
 
-    def writeBytes = fn io (p: core.Path | string, data: array of byte): null -> (
+    def writeBytes = fn io (p: core.Path | string, data: array of byte): void -> (
         def ps = core.pathString(p)
         try (
             def tmp = copyArray(data, 0, data.size())
             java.nio.file.Files.write(java.nio.file.Path.of(ps), tmp)
             null
-        ) catch e then (
+        ) catch e (
             throw classifyIoError(e, ps)
         )
     )
 
-    def writeText = fn io (p: core.Path | string, content: string): null -> (
+    def writeText = fn io (p: core.Path | string, content: string): void -> (
         this.writeBytes(p, text.encodeUtf8(content))
     )
 
@@ -209,7 +209,7 @@ def JvmFs = class () implements core.Fs (
         def out = list of string ()
         if names != null then (
             var i = 0
-            while i < names.size() then (
+            while i < names.size() do (
                 def item = names.get(i)
                 if item != null then (out.add(item))
                 i += 1
@@ -218,7 +218,7 @@ def JvmFs = class () implements core.Fs (
         out
     )
 
-    def mkdirs = fn io (p: core.Path | string): null -> (
+    def mkdirs = fn io (p: core.Path | string): void -> (
         def ps = core.pathString(p)
         def f = java.io.File(ps)
         if not f.exists() and not f.mkdirs() then (
@@ -231,7 +231,7 @@ def JvmFs = class () implements core.Fs (
         java.io.File(core.pathString(p)).delete()
     )
 
-    def rename = fn io (from: core.Path | string, to: core.Path | string): null -> (
+    def rename = fn io (from: core.Path | string, to: core.Path | string): void -> (
         def fs = core.pathString(from)
         def ts = core.pathString(to)
         def src = java.io.File(fs)
@@ -251,14 +251,14 @@ def JvmFs = class () implements core.Fs (
 )
 
 def JvmStdinReader = class () implements core.Reader (
-    def read = fn io mut (buf: mut array of byte, offset: int = 0, len: int = -1): int -> (
+    def read = fn mut io (buf: mut array of byte, offset: int = 0, len: int = -1): int -> (
         def actualLen = if len < 0 then (buf.size() - offset) else (len)
         if actualLen == 0 then (return 0)
         def tmp = array of byte (actualLen)
         def n = java.lang.System.in.read(tmp, 0, actualLen)
         if n <= 0 then (return 0)
         var i = 0
-        while i < n then (
+        while i < n do (
             buf.set(offset + i, tmp.get(i))
             i += 1
         )
@@ -269,7 +269,7 @@ def JvmStdinReader = class () implements core.Reader (
 def JvmPrintWriterAdapter = class (
     private def isErr: bool
 ) implements core.Writer (
-    def write = fn io mut (buf: array of byte, offset: int = 0, len: int = -1): int -> (
+    def write = fn mut io (buf: array of byte, offset: int = 0, len: int = -1): int -> (
         def actualLen = if len < 0 then (buf.size() - offset) else (len)
         if actualLen == 0 then (return 0)
         def slice = copyArray(buf, offset, actualLen)
@@ -278,7 +278,7 @@ def JvmPrintWriterAdapter = class (
         actualLen
     )
 
-    def flush = fn io mut (): null -> (
+    def flush = fn mut io (): void -> (
         if this.isErr then (STDERR.flush()) else (STDOUT.flush())
         null
     )
@@ -290,6 +290,6 @@ export def stdout: mut core.Writer = JvmPrintWriterAdapter(false)
 export def stderr: mut core.Writer = JvmPrintWriterAdapter(true)
 
 export def readText = fn io (p: core.Path | string, fsObj: core.Fs = fs): string -> (fsObj.readText(p))
-export def writeText = fn io (p: core.Path | string, content: string, fsObj: core.Fs = fs): null -> (
+export def writeText = fn io (p: core.Path | string, content: string, fsObj: core.Fs = fs): void -> (
     fsObj.writeText(p, content)
 )

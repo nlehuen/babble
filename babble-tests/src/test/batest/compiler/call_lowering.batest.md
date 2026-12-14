@@ -3,7 +3,7 @@
 References: BIP001, BIP002, BIP006, BIP011; targets `CallEmitter`, `HirBuilder`
 
 ```babble
-;; babble module=ext_ops.ba
+# babble module=ext_ops.ba
 export def Vec = record (x: int) (
     def plus = overload (
         fn (n: int): Vec -> ( Vec(this.x + n) ),
@@ -23,19 +23,19 @@ export def LateBox = class () (
 ```
 
 ```babble
-;; babble module=hier_base.ba
+# babble module=hier_base.ba
 export def A0 = interface ( def a0 = fn (): int -> ( 1 ) )
 ```
 
 ```babble
-;; babble module=hier_mid.ba
+# babble module=hier_mid.ba
 def b = import("hier_base.ba")
 def A1 = interface extends b.A0 ( def a1 = fn (): int -> ( 2 ) )
 export def A2 = interface extends A1 ( def a2 = fn (): int -> ( this.a0() + this.a1() ) )
 ```
 
 ```babble
-;; babble preamble
+# babble preamble
 def tests = import("org.babblelang.tests")
 def revInt = fn (a: int, b: int): int -> ( b - a )
 def revStr = fn (a: string, b: string): int -> ( b.compareTo(a) )
@@ -194,7 +194,7 @@ top-level:
 def eo = import("ext_ops.ba")
 def hm = import("hier_mid.ba")
 def lb = eo.LateBox()
-def Impl = class () implements hm.A2 ()
+def Impl = class () implements hm.A2
 assert(eo.Vec(7).x == 7 and lb.first == 1 and lb.late == 42 and Impl().a2() == 3)
 ```
 
@@ -336,8 +336,8 @@ fn run (u:obj) -> obj {nothrow unique}
 
 ```babble
 def g = overload (
-    fn (x: int, r: int...): int -> ( var s = x; for v in r then ( s += v ); s ),
-    fn (s: string, r: string...): string -> ( var o = s; for v in r then ( o += v ); o )
+    fn (x: int, r: int...): int -> ( var s = x; for v in r do ( s += v ); s ),
+    fn (s: string, r: string...): string -> ( var o = s; for v in r do ( o += v ); o )
 )
 def runG = fn (u: int | string): int | string -> ( g(u) )
 assert(runG(3) == 3 and runG("a") == "a")
@@ -361,7 +361,7 @@ fn runG (u:obj) -> obj {pure unique}
 def Box = class () (
     def m = overload (
         fn (x: int, a: int = 1, b: int = 2): int -> ( x + a + b ),
-        fn (s: string, r: string...): string -> ( var o = s; for v in r then ( o += v ); o )
+        fn (s: string, r: string...): string -> ( var o = s; for v in r do ( o += v ); o )
     )
 )
 def run = fn (bx: Box, u: int | string): int | string -> ( bx.m(u) )
@@ -414,7 +414,7 @@ def IOv = interface (
         fn (s: string): int -> ( s.length() )
     )
 )
-def C = class () implements IOv ()
+def C = class () implements IOv
 def iv: IOv = C(); def opt: C? = C()
 assert(iv.calc(x: 5) == 15 and iv.calc(5) == 15 and opt?.calc(x: 2) == 12)
 ```
@@ -445,7 +445,7 @@ interface IOv
 def IOv = interface (
     def plus = overload ( fn (n: int): int -> ( n + 1 ), fn (s: string): int -> ( s.length() ) )
 )
-def C = class () implements IOv ()
+def C = class () implements IOv
 def iv: IOv = C()
 assert((iv + 4) == 5 and (iv + "hi") == 2)
 ```
@@ -474,7 +474,7 @@ interface IOv
 
 ```babble
 def takeIt = fn io (xs: mut shared java.lang.Iterable of (mut shared tests.JavaClassDemo.HiddenIntSam)): int -> (
-    var n = 0; for x in xs then ( n += tests.JavaClassDemo.invokeHiddenSam(x, 4) ); n
+    var n = 0; for x in xs do ( n += tests.JavaClassDemo.invokeHiddenSam(x, 4) ); n
 )
 def fns = list(fn (x: int): int -> ( x + 1 ), fn (x: int): int -> ( x * 2 ))
 assert(takeIt(...fns) == 13)

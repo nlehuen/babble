@@ -3,8 +3,8 @@
 References: BIP053, BIP032, org.babblelang.analysis.CapabilityVerifier
 
 ```babble
-;; babble preamble
-def Box = class (var v: int) ()
+# babble preamble
+def Box = class (var v: int)
 ```
 
 ```skip
@@ -14,7 +14,7 @@ interpreter-lean: expects a front-end error; unsupported: 'list'; stuck: No such
 ## Frame-local closure rejects storing borrowed into shared outer var
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def f = fn (b: borrowed Box): shared Box -> (
     var s: shared Box = freeze(Box(0))
     def cl = fn () -> (s = b)
@@ -34,7 +34,7 @@ Cannot transfer const borrowed to const shared (variable s)
 ## Frame-local closure rejects storing mut unique into shared outer var without freeze
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def f = fn (): shared Box -> (
     var s: shared Box = freeze(Box(0))
     def m = Box(1)
@@ -53,7 +53,7 @@ Cannot transfer mut shared to const shared (variable s)
 ## Frame-local closure rejects storing const shared into mut shared outer var
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def f = fn (cs: shared Box): mut shared Box -> (
     var ms: mut shared Box = Box(0)
     def cl = fn () -> (ms = cs)
@@ -73,7 +73,7 @@ Cannot transfer const shared to mut shared (variable ms)
 ## Escaping closure rejects storing const shared into mut shared outer var
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def makeWriter = fn (cs: shared Box): fn io (): mut shared Box -> (
     var ms: mut shared Box = Box(0)
     def cl = fn io (): mut shared Box -> (ms = cs; ms)
@@ -92,12 +92,12 @@ Cannot transfer const shared to mut shared (variable ms)
 ## Catching a thrown local shared object does not allow mutation
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def s: shared Box = freeze(Box(1))
 def r = try (
     throw s
     0
-) catch c: Box then (
+) catch c: Box (
     c.v = 99
     c.v
 )
@@ -111,13 +111,13 @@ Cannot assign to field .v through const shared reference
 ## Catching a shared object thrown through a helper does not allow mutation
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def g = fn (s: shared Box) -> (throw s)
 def s: shared Box = freeze(Box(1))
 def r = try (
     g(s)
     0
-) catch c: Box then (
+) catch c: Box (
     c.v = 99
     c.v
 )
@@ -131,7 +131,7 @@ Cannot assign to field .v through const borrowed reference
 ## Sequence rest destructuring on frozen list does not grant mutability
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def xs = list of mut Box (Box(1), Box(2))
 def fxs = freeze(move(xs))
 def r = match fxs
@@ -150,7 +150,7 @@ Cannot assign to field .v through const shared reference
 ## Sequence rest destructuring on frozen array does not grant mutability
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def xs = (array of mut Box).of(Box(1), Box(2))
 def fxs = freeze(move(xs))
 def r = match fxs
@@ -169,7 +169,7 @@ Cannot assign to field .v through const shared reference
 ## Reassigning a narrowed var to mut shared inside if-then prevents freeze
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def g = fn (): mut shared array of any -> (
     def a = (array of any).of(Box(2))
     def b = a; discard(b); a
@@ -194,15 +194,15 @@ Cannot freeze mut shared value: value must be mut unique
 ## Nullable list parameter supports read-only covariance like non-nullable list
 
 ```babble
-def f = fn (xs: (list of Box)?): int -> (0)
+def f = fn (xs: list? of Box): int -> (0)
 assert(f(list of (mut Box)(Box(1))) == 0)
 ```
 
 ## Shared nullable list rejects borrowed element type argument
 
 ```babble
-;; skip babblebabble: expects a front-end error
-def bad: shared (list of borrowed Box)? = null
+# skip babblebabble: expects a front-end error
+def bad: shared list? of borrowed Box = null
 ```
 
 ```error
@@ -212,8 +212,8 @@ Stored position cannot be borrowed: Box
 ## Class field nullable list rejects borrowed element type argument
 
 ```babble
-;; skip babblebabble: expects a front-end error
-def Holder = class (def bad: (list of borrowed Box)?) ()
+# skip babblebabble: expects a front-end error
+def Holder = class (def bad: list? of borrowed Box)
 ```
 
 ```error
@@ -223,7 +223,7 @@ Stored position cannot be borrowed: Box
 ## Nested list of list of borrowed Box is rejected
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def f = fn (xs: list of (list of borrowed Box)): int -> (0)
 ```
 
@@ -234,7 +234,7 @@ Stored position cannot be borrowed: Box
 ## Plain constructor parameter shadowing a stored body field preserves field capability
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def A = class (b: mut Box) (
     def b: Box = freeze(Box(1))
 )
@@ -286,7 +286,7 @@ assert(f() == 14)
 ## Type alias with shared prefix rejects unmoved mut unique argument
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def SharedBox = type shared Box
 def f = fn (b: SharedBox): int -> (b.v)
 def m = Box(1)
@@ -300,9 +300,9 @@ Cannot implicitly freeze named binding m; use freeze(move(m))
 ## Type alias with borrowed prefix is rejected in stored position
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def BBox = type borrowed Box
-def Holder = class (def b: BBox) ()
+def Holder = class (def b: BBox)
 ```
 
 ```error
@@ -323,7 +323,7 @@ assert(f(xs).v == 7 and f(3).v == 3)
 ## Creating const shared array of Box from mut Box array is rejected
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def mutArr = (array of mut Box).of(Box(1))
 def roArr = (array of Box)(from: mutArr)
 mutArr.get(0).v = 99

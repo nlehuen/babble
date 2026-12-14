@@ -3,7 +3,7 @@
 Covers IEEE-754 special values (NaN, infinities, signed zeros, subnormals, overflow, underflow), range-reduction quadrants, and primitive overloads across both `std/math.jvm.ba` and pure-Babble `fdlibm`.
 
 ```babble
-;; babble preamble
+# babble preamble
 def m = import("std/math")
 def INF = m.INFINITY
 def NINF = m.NEG_INFINITY

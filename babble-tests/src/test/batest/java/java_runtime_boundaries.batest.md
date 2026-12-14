@@ -3,7 +3,7 @@
 References: `BIP001` (Java interop), `BIP008` (nullability & unboxing), `JavaTypes`, `JavaClass`, `JavaLinker`.
 
 ```babble
-;; babble preamble
+# babble preamble
 def tests = import("org.babblelang.tests")
 def Demo = tests.JavaClassDemo
 def dyn = fn (v: any): any -> ( v )
@@ -170,7 +170,7 @@ java.lang.IllegalArgumentException: Illegal Capacity: -1
 ## JavaClass.call reports Babble class name via JavaTypes.describe for non-callable
 
 ```babble
-def Foo = class () ()
+def Foo = class ()
 java.lang.Runnable(dyn(Foo()))
 ```
 
@@ -204,7 +204,7 @@ assert(call0(sb.length) == 3 and call0(sb.length) == 3 and call0(sb.capacity) >=
 def eq = fn io (f: fn io (a: any?, b: any?): bool, x: any?, y: any?): bool -> ( f(x, y) )
 def oeq = java.util.Objects.equals
 assert(eq(oeq, null, null) and eq(oeq, null, null) and not eq(oeq, "a", null))
-def Box = class () ()
+def Box = class ()
 def xs: mut java.util.List of any = java.util.ArrayList()
 def add = xs.add
 add(Box); add(fn (x: int): int -> ( x ))

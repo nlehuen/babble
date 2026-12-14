@@ -3,7 +3,7 @@
 ## Implicit prelude `Closer` without explicit import
 
 ```babble
-;; skip interpreter-lean: stuck: No such name: Closer
+# skip interpreter-lean: stuck: No such name: Closer
 var closed = false
 def Handle = class () implements Closer (
     def close = fn io (): null -> (closed = true; null)
@@ -16,10 +16,10 @@ assert(closed)
 ## Implicit prelude `Iterable`, `Iterator`, `Appendable`
 
 ```babble
-;; skip interpreter-lean: unsupported: 'list'
+# skip interpreter-lean: unsupported: 'list'
 def sum = fn (xs: Iterable of int): int -> (
     var acc = 0
-    for x in xs then (acc += x)
+    for x in xs do (acc += x)
     acc
 )
 assert(sum(list(1, 2, 3, 4)) == 10)
@@ -36,7 +36,7 @@ ok
 ## Implicit prelude `STDERR` is an `Appendable` distinct from `STDOUT`
 
 ```babble
-;; skip interpreter-lean: stuck: No such name: STDERR
+# skip interpreter-lean: stuck: No such name: STDERR
 def err: Appendable = STDERR
 assert(not same(STDOUT, err))
 ```
@@ -44,7 +44,7 @@ assert(not same(STDOUT, err))
 ## User declaration shadows implicit prelude names
 
 ```babble
-def Closer = record (tag: string) ()
+def Closer = record (tag: string)
 def c = Closer("mine")
 assert(c.tag == "mine")
 ```
@@ -52,7 +52,7 @@ assert(c.tag == "mine")
 ## Explicit `import("std/atoms")` shares canonical `Closer` with prelude
 
 ```babble
-;; skip interpreter-lean: unsupported: Java interfaces
+# skip interpreter-lean: unsupported: Java interfaces
 def atoms = import("std/atoms")
 var closed = false
 def H = class () implements atoms.Closer (

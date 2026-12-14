@@ -5,16 +5,16 @@ Covers `InlineSubstHelper.alphaRename`, `checkArgVarsSafe`, and `isSafeSingleUse
 ## Inlined helpers with while and for loops
 
 ```babble
-def sumLoop = fn (n: int): int -> (var s = 0; var i = 0; while i < n then (s += i; i += 1); s)
-def sumFor = fn (n: int): int -> (var s = 0; for x in 1..n then (s += x); s)
+def sumLoop = fn (n: int): int -> (var s = 0; var i = 0; while i < n do (s += i; i += 1); s)
+def sumFor = fn (n: int): int -> (var s = 0; for x in 1..n do (s += x); s)
 assert(sumLoop(4) == 6 and sumFor(4) == 10)
 ```
 
 ## Inlined helpers with try/catch and match bindings
 
 ```babble
-;; skip interpreter-lean: unsupported: 'match'
-def safeDiv = fn (a: int, b: int): int -> (try (a // b) catch _ then (-1))
+# skip interpreter-lean: unsupported: 'match'
+def safeDiv = fn (a: int, b: int): int -> (try (a // b) catch _ (-1))
 def matchBind = fn (x: int): int -> (match x case def v: int then (v * 2))
 assert(safeDiv(6, 2) == 3 and safeDiv(6, 0) == -1 and matchBind(5) == 10)
 ```
@@ -50,8 +50,8 @@ assert(run(3) == 21)
 ## Inlined helper with block, array, and record projection
 
 ```babble
-;; skip interpreter-lean: unsupported: 'array'
-def Pair = record (a: int, b: int) ()
+# skip interpreter-lean: unsupported: 'array'
+def Pair = record (a: int, b: int)
 def pack = fn (x: int, y: int): int -> (
     def p = Pair(x, y)
     def arr = (array of int).of(p.a, p.b)

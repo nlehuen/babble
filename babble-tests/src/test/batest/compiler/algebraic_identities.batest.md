@@ -3,10 +3,10 @@
 References: BIP014-I2, org.babblelang.opt.hir.AlgebraicSimplifyPass
 
 ```babble
-;; babble preamble
+# babble preamble
 def clamp = fn axiom pure nothrow idempotent (x: int): int -> (if x < 0 then (0) else (x))
 
-;; try/finally prevents InlinePass from inlining bigClamp in round 1 while staying pure/nothrow
+# try/finally prevents InlinePass from inlining bigClamp in round 1 while staying pure/nothrow
 def bigClamp = fn axiom pure nothrow idempotent (x: int): int -> (
     def r = if x < 0 then (0) else (x)
     try (r) finally ()
@@ -34,10 +34,10 @@ checkBool(false)
 ;; hir -O0 fn=checkBool
 fn checkBool (b:bool) -> bool {pure unique}
   (call name(assert) (==:bool (not (not var(b))) var(b)))
-  (call name(assert) (and (==:bool (==:bool var(b) true:bool) var(b)) (==:bool (<>:bool var(b) true:bool) (not var(b)))))
-  (call name(assert) (and (==:bool (==:bool var(b) false:bool) (not var(b))) (==:bool (<>:bool var(b) false:bool) var(b))))
+  (call name(assert) (and (==:bool (==:bool var(b) true:bool) var(b)) (==:bool (!=:bool var(b) true:bool) (not var(b)))))
+  (call name(assert) (and (==:bool (==:bool var(b) false:bool) (not var(b))) (==:bool (!=:bool var(b) false:bool) var(b))))
   (call name(assert) (and (==:bool (==:bool true:bool var(b)) var(b)) (==:bool (==:bool false:bool var(b)) (not var(b)))))
-  (call name(assert) (and (==:bool (<>:bool true:bool var(b)) (not var(b))) (==:bool (<>:bool false:bool var(b)) var(b))))
+  (call name(assert) (and (==:bool (!=:bool true:bool var(b)) (not var(b))) (==:bool (!=:bool false:bool var(b)) var(b))))
 ```
 
 ```hir
@@ -63,7 +63,7 @@ fn checkBool (b:bool) -> bool {pure unique}
 ## Case 2
 
 ```babble
-;; skip babblebabble: expects front-end warnings
+# skip babblebabble: expects front-end warnings
 def checkInt = fn (x: int, eAdd0: int, eAddC: int, eMul: int) -> (
     assert((x + 0) + (0 + x) == eAdd0)
     assert((5 + x) + ((x + 1) + 2) == eAddC)
@@ -110,7 +110,7 @@ fn checkInt (x:int, eAdd0:int, eAddC:int, eMul:int) -> bool {pure unique}
 ## Case 3
 
 ```babble
-;; skip babblebabble: expects front-end warnings
+# skip babblebabble: expects front-end warnings
 def checkLong = fn (lx: long, eAdd0: long, eAddC: long, eMul: long) -> (
     assert((lx + 0L) + (0L + lx) == eAdd0)
     assert((5L + lx) + ((lx + 1L) + 2L) == eAddC)
@@ -157,9 +157,9 @@ fn checkLong (lx:long, eAdd0:long, eAddC:long, eMul:long) -> bool {pure unique}
 ## String reassociation and IEEE-754 preservation (NaN * 0.0 != 0.0, no float/double reassociation)
 
 ```babble
-;; skip babblebabble: uses Java classes
-;; skip interpreter-lean: stuck: No such name: java
-;; skip wasm, native: not portable: java.lang.Double.NaN
+# skip babblebabble: uses Java classes
+# skip interpreter-lean: stuck: No such name: java
+# skip wasm, native: not portable: java.lang.Double.NaN
 def checkStrIeee = fn (s: string, d: double, expStr: string, expNan: bool) -> (
     assert((s + "a") + "b" == expStr)
     assert(java.lang.Double.isNaN((d * 0.0) + 0.0) == expNan)

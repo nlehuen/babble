@@ -9,13 +9,13 @@ babblebabble, interpreter-lean: expects a front-end error
 ```babble
 def io = import("std/io")
 def Res = class () implements Closer (
-    def close = fn io mut (): null -> (null)
+    def close = fn mut io (): null -> (null)
 )
 def leak = io.using(Res(), fn (r: mut Res): Res -> (r))
 ```
 
 ```error
-Type error: expected io mut (p0: mut Res): mut unique Res, got (r: mut Res): Res
+Type error: expected mut io (p0: mut Res): mut unique Res, got (r: mut Res): Res
 ```
 
 ## io.using rejects returning @BORROWED resource handle (unique lambda)
@@ -23,7 +23,7 @@ Type error: expected io mut (p0: mut Res): mut unique Res, got (r: mut Res): Res
 ```babble
 def io = import("std/io")
 def Res = class () implements Closer (
-    def close = fn io mut (): null -> (null)
+    def close = fn mut io (): null -> (null)
 )
 def leak = io.using(Res(), fn (r: mut Res): unique Res -> (r))
 ```
@@ -37,7 +37,7 @@ Function declared unique return violates unique guarantee
 ```babble
 def io = import("std/io")
 def Res = class () implements Closer (
-    def close = fn io mut (): null -> (null)
+    def close = fn mut io (): null -> (null)
 )
 def stolen: mut list of mut Res = list of mut Res ()
 def x: int = io.using(Res(), fn io (r: mut Res): int -> (stolen.add(r); 0))
@@ -52,7 +52,7 @@ Borrowed parameter r escapes via Java call argument: mark parameter as shared r
 ```babble
 def io = import("std/io")
 def Res = class () implements Closer (
-    def close = fn io mut (): null -> (null)
+    def close = fn mut io (): null -> (null)
     def ping = fn (): int -> (1)
 )
 def f = fn io (): int -> (

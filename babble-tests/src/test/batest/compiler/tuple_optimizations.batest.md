@@ -3,7 +3,7 @@
 References: `BIP059` §3–§4 (`HirConstFolder.tryFoldCoreMethodCall`, `HirCallLowerer` zero-allocation direct concrete-tuple spread unpacking, side-effect preservation).
 
 ```babble
-;; babble preamble
+# babble preamble
 def add2 = fn (a: int, b: int): int -> (a + b)
 def add3 = fn (a: int, b: int, c: int): int -> (a + b + c)
 ```

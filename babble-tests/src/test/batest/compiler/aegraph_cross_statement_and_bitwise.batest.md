@@ -123,7 +123,7 @@ fn crossBool (a:int, b:int, flag:bool) -> bool {nothrow unique}
 ```hir
 ;; hir -O2 fn=crossBool
 fn crossBool (a:int, b:int, flag:bool) -> bool {nothrow unique}
-  (def neq (<>:bool var(a) var(b)))
+  (def neq (!=:bool var(a) var(b)))
   (and var(neq) var(flag))
 ```
 
@@ -145,7 +145,7 @@ assert(c.storeAlg(42) == 42 and c.v == 42)
 
 ```hir
 ;; hir -O0 fn=Cell.storeAlg
-fn Cell.storeAlg (x:int) -> int {nothrow mut unique}
+fn Cell.storeAlg (x:int) -> int {mut nothrow unique}
   (set-this-field v (+:int var(x) 1:int))
   (def r1 (-:int (get-this-field v) 1:int))
   (set-this-field v var(x))
@@ -154,7 +154,7 @@ fn Cell.storeAlg (x:int) -> int {nothrow mut unique}
 
 ```hir
 ;; hir -O1 fn=Cell.storeAlg
-fn Cell.storeAlg (x:int) -> int {nothrow mut unique}
+fn Cell.storeAlg (x:int) -> int {mut nothrow unique}
   (set-this-field v (+:int var(x) 1:int))
   (def r1 (-:int (get-this-field v) 1:int))
   (set-this-field v var(x))
@@ -163,7 +163,7 @@ fn Cell.storeAlg (x:int) -> int {nothrow mut unique}
 
 ```hir
 ;; hir -O2 fn=Cell.storeAlg
-fn Cell.storeAlg (x:int) -> int {nothrow mut unique}
+fn Cell.storeAlg (x:int) -> int {mut nothrow unique}
   (set-this-field v (+:int var(x) 1:int))
   (set-this-field v var(x))
   var(x)
@@ -194,19 +194,19 @@ fn checkInjNeg (a:int, b:int) -> bool {nothrow commutative unique}
 fn checkInjNeg (a:int, b:int) -> bool {nothrow commutative unique}
   (def ea (+:int (*:int var(a) 3:int) 1:int))
   (def eb (+:int (*:int var(b) 3:int) 1:int))
-  (<>:bool var(ea) var(eb))
+  (!=:bool var(ea) var(eb))
 ```
 
 ```hir
 ;; hir -O2 fn=checkInjNeg
 fn checkInjNeg (a:int, b:int) -> bool {nothrow commutative unique}
-  (<>:bool var(a) var(b))
+  (!=:bool var(a) var(b))
 ```
 
 ## Bitwise identities, complement laws, and constant gathering
 
 ```babble
-;; skip babblebabble: expects front-end warnings
+# skip babblebabble: expects front-end warnings
 def bitLaws = fn (x: int, y: int): int -> (
     def a = (x & 0) + (x & -1) + (x & x) + (x & ~x)
     def b = (x | 0) + (x | x) + (x | ~x)
@@ -256,7 +256,7 @@ fn bitLaws (x:int, y:int) -> int {nothrow unique}
 ## Long bitwise identities, shift-zero/masking, and boolean bitwise laws
 
 ```babble
-;; skip interpreter-lean: unsupported: 'long'
+# skip interpreter-lean: unsupported: 'long'
 def shI = fn (v: int, s: int): int -> (v << s)
 def shL = fn (v: long, s: int): long -> (v << s)
 def shiftLaws = fn (x: int, lx: long): long -> (
@@ -294,7 +294,7 @@ fn shiftLaws (x:int, lx:long) -> long {nothrow unique}
 ## Boolean bitwise identities (`&`, `|`, `^`)
 
 ```babble
-;; skip babblebabble: expects front-end warnings
+# skip babblebabble: expects front-end warnings
 def boolBitLaws = fn (p: bool): bool -> (
     (p & true) and (p | false) and (p ^ false) and (p & p) and (p | p) and not (p ^ p) and not (p & false) and (p | true)
 )
@@ -341,8 +341,8 @@ assert(branchEq(5, 5) == 0 and branchEq(1, 2) == 8)
 ;; hir -O0 fn=branchEq
 fn branchEq (a:int, b:int) -> int {nothrow unique}
   (def r1 (if (==:bool var(a) var(b)) (block (-:int var(a) var(b))) (block 1:int)))
-  (def r2 (if (<>:bool var(a) var(b)) (block 2:int) (block (-:int var(a) var(b)))))
-  (def r3 (if (not (<>:bool var(a) var(b))) (block (-:int var(a) var(b))) (block 5:int)))
+  (def r2 (if (!=:bool var(a) var(b)) (block 2:int) (block (-:int var(a) var(b)))))
+  (def r3 (if (not (!=:bool var(a) var(b))) (block (-:int var(a) var(b))) (block 5:int)))
   (+:int (+:int var(r1) var(r2)) var(r3))
 ```
 
@@ -350,7 +350,7 @@ fn branchEq (a:int, b:int) -> int {nothrow unique}
 ;; hir -O1 fn=branchEq
 fn branchEq (a:int, b:int) -> int {nothrow unique}
   (def r1 (if (==:bool var(a) var(b)) (-:int var(a) var(b)) 1:int))
-  (def r2 (if (<>:bool var(a) var(b)) 2:int (-:int var(a) var(b))))
+  (def r2 (if (!=:bool var(a) var(b)) 2:int (-:int var(a) var(b))))
   (def r3 (if (==:bool var(a) var(b)) (-:int var(a) var(b)) 5:int))
   (+:int (+:int var(r1) var(r2)) var(r3))
 ```
@@ -361,7 +361,7 @@ fn branchEq (a:int, b:int) -> int {nothrow unique}
   (block
     (def $cse0 (==:bool var(a) var(b)))
     (def r1 (if var($cse0) 0:int 1:int))
-    (def r2 (if (<>:bool var(a) var(b)) 2:int 0:int))
+    (def r2 (if (!=:bool var(a) var(b)) 2:int 0:int))
     (def r3 (if var($cse0) 0:int 5:int)))
   (+:int (+:int var(r1) var(r2)) var(r3))
 ```
@@ -383,7 +383,7 @@ assert(branchEqChain(5, 5, 5) == 16 and branchEqChain(1, 2, 3) == 10)
 fn branchEqChain (a:int, b:int, c:int) -> int {nothrow unique}
   (def r1 (if (and (==:bool var(a) var(b)) (==:bool var(b) var(c))) (block (-:int var(a) var(c))) (block 3:int)))
   (def r2 (if (and (==:bool var(a) var(b)) (==:bool var(a) 5:int)) (block (+:int var(a) var(b))) (block 4:int)))
-  (def r3 (if (or (<>:bool var(a) 1:int) (<>:bool var(b) 2:int)) (block 6:int) (block (+:int var(a) var(b)))))
+  (def r3 (if (or (!=:bool var(a) 1:int) (!=:bool var(b) 2:int)) (block 6:int) (block (+:int var(a) var(b)))))
   (+:int (+:int var(r1) var(r2)) var(r3))
 ```
 
@@ -392,7 +392,7 @@ fn branchEqChain (a:int, b:int, c:int) -> int {nothrow unique}
 fn branchEqChain (a:int, b:int, c:int) -> int {nothrow unique}
   (def r1 (if (and (==:bool var(a) var(b)) (==:bool var(b) var(c))) (-:int var(a) var(c)) 3:int))
   (def r2 (if (and (==:bool var(a) var(b)) (==:bool var(a) 5:int)) (+:int var(a) var(b)) 4:int))
-  (def r3 (if (or (<>:bool var(a) 1:int) (<>:bool var(b) 2:int)) 6:int (+:int var(a) var(b))))
+  (def r3 (if (or (!=:bool var(a) 1:int) (!=:bool var(b) 2:int)) 6:int (+:int var(a) var(b))))
   (+:int (+:int var(r1) var(r2)) var(r3))
 ```
 
@@ -403,7 +403,7 @@ fn branchEqChain (a:int, b:int, c:int) -> int {nothrow unique}
     (def $cse0 (==:bool var(a) var(b)))
     (def r1 (if (and var($cse0) (==:bool var(b) var(c))) 0:int 3:int))
     (def r2 (if (and var($cse0) (==:bool var(a) 5:int)) 10:int 4:int)))
-  (def r3 (if (or (<>:bool var(a) 1:int) (<>:bool var(b) 2:int)) 6:int 3:int))
+  (def r3 (if (or (!=:bool var(a) 1:int) (!=:bool var(b) 2:int)) 6:int 3:int))
   (+:int (+:int var(r1) var(r2)) var(r3))
 ```
 
@@ -437,7 +437,7 @@ fn branchEqStr (s1:obj, s2:obj) -> int {nothrow commutative unique}
 ## Cross-statement conversion, widening chain, and box/unbox elimination
 
 ```babble
-;; skip interpreter-lean: unsupported: type byte
+# skip interpreter-lean: unsupported: type byte
 def convChain = fn (b: byte, x: int): double -> (
     def s: short = b
     def i: int = s
@@ -485,7 +485,7 @@ fn convChain (b:byte, x:int) -> double {pure unique}
 ## Cascading int and bool constant folding after algebraic identities
 
 ```babble
-;; skip babblebabble: expects front-end warnings
+# skip babblebabble: expects front-end warnings
 def cascadeInt = fn (x: int, p: bool): int -> (
     def a = ~(x ^ ~x) + ((x - x) << 2) + ((x - x) >> 2) + ((x - x) >>> 2)
     def b = ((x - x) // 3) + (if (p == p) ^ (p != p) then (7) else (0))
@@ -507,7 +507,7 @@ Warning: Self-comparison using '!=' ('p')
 ;; hir -O0 fn=cascadeInt
 fn cascadeInt (x:int, p:bool) -> int {nothrow unique}
   (def a (+:int (+:int (+:int (bitnot (^:int var(x) (bitnot var(x)))) (<<:int (-:int var(x) var(x)) 2:int)) (>>:int (-:int var(x) var(x)) 2:int)) (>>>:int (-:int var(x) var(x)) 2:int)))
-  (def b (+:int (//:int (-:int var(x) var(x)) 3:int) (if (^:bool (==:bool var(p) var(p)) (<>:bool var(p) var(p))) (block 7:int) (block 0:int))))
+  (def b (+:int (//:int (-:int var(x) var(x)) 3:int) (if (^:bool (==:bool var(p) var(p)) (!=:bool var(p) var(p))) (block 7:int) (block 0:int))))
   (+:int var(a) var(b))
 ```
 
@@ -526,11 +526,11 @@ fn cascadeInt (x:int, p:bool) -> int {nothrow unique}
 ## Cascading long bitwise, shift, and division constant folding
 
 ```babble
-;; skip babblebabble: expects front-end warnings
+# skip babblebabble: expects front-end warnings
 def cascadeLong = fn (y: long): long -> (
     ~(y ^ ~y) + ((y - y) & 3L) + ((y - y) | 5L) + ((y - y) ^ 6L) +
         ((y - y) << 2) + ((y - y) >> 2) + ((y - y) >>> 2) +
-        ((y - y) // 3L) + ((y - y) mod 3L)
+        ((y - y) // 3L) + ((y - y) % 3L)
 )
 assert(cascadeLong(11L) == 11L)
 ```
@@ -549,7 +549,7 @@ Warning: Identical operands on '-' ('y')
 ```hir
 ;; hir -O0 fn=cascadeLong
 fn cascadeLong (y:long) -> long {nothrow unique}
-  (+:long (+:long (+:long (+:long (+:long (+:long (+:long (+:long (bitnot (^:long var(y) (bitnot var(y)))) (&:long (-:long var(y) var(y)) 3:long)) (|:long (-:long var(y) var(y)) 5:long)) (^:long (-:long var(y) var(y)) 6:long)) (<<:long (-:long var(y) var(y)) 2:int)) (>>:long (-:long var(y) var(y)) 2:int)) (>>>:long (-:long var(y) var(y)) 2:int)) (//:long (-:long var(y) var(y)) 3:long)) (mod:long (-:long var(y) var(y)) 3:long))
+  (+:long (+:long (+:long (+:long (+:long (+:long (+:long (+:long (bitnot (^:long var(y) (bitnot var(y)))) (&:long (-:long var(y) var(y)) 3:long)) (|:long (-:long var(y) var(y)) 5:long)) (^:long (-:long var(y) var(y)) 6:long)) (<<:long (-:long var(y) var(y)) 2:int)) (>>:long (-:long var(y) var(y)) 2:int)) (>>>:long (-:long var(y) var(y)) 2:int)) (//:long (-:long var(y) var(y)) 3:long)) (%:long (-:long var(y) var(y)) 3:long))
 ```
 
 ```hir
@@ -567,7 +567,7 @@ fn cascadeLong (y:long) -> long {nothrow unique}
 ## Narrow-origin factor cancellation and constant-pair difference folding
 
 ```babble
-;; skip interpreter-lean: unsupported: type short
+# skip interpreter-lean: unsupported: type short
 def narrowMulDiv = fn (s: short, n: int, nz: int): long -> (
     def a: int = (s * 6) // 6
     def b: long = (n * 10L) // 10L
@@ -584,7 +584,7 @@ fn narrowMulDiv (s:short, n:int, nz:int) -> long {nothrow unique}
   (def a (//:int (*:int (convert[int] var(s)) 6:int) 6:int))
   (def b (//:long (*:long (convert[long] var(n)) 10:long) 10:long))
   (def c (+:int (+:int (+:int (+:int var(n) 5:int) -5:int) (-:int (+:int var(n) 5:int) 5:int)) (-:int (-:int 5:int var(n)) 5:int)))
-  (def d (if (<>:bool var(nz) 0:int) (block (//:int 0:int var(nz))) (block 0:int)))
+  (def d (if (!=:bool var(nz) 0:int) (block (//:int 0:int var(nz))) (block 0:int)))
   (+:long (+:long (+:long (convert[long] var(a)) var(b)) (convert[long] var(c))) (convert[long] var(d)))
 ```
 
@@ -594,7 +594,7 @@ fn narrowMulDiv (s:short, n:int, nz:int) -> long {nothrow unique}
   (def a (convert[int] var(s)))
   (def b (convert[long] var(n)))
   (def c var(n))
-  (def d (if (<>:bool var(nz) 0:int) (//:int 0:int var(nz)) 0:int))
+  (def d (if (!=:bool var(nz) 0:int) (//:int 0:int var(nz)) 0:int))
   (+:long (+:long (+:long (convert[long] var(a)) var(b)) (convert[long] var(c))) (convert[long] var(d)))
 ```
 
@@ -608,7 +608,7 @@ fn narrowMulDiv (s:short, n:int, nz:int) -> long {nothrow unique}
 ## Cross-statement arithmetic `convert` widening chain collapse
 
 ```babble
-;; skip interpreter-lean: unsupported: type byte
+# skip interpreter-lean: unsupported: type byte
 def convStep = fn (b: byte, s: short): double -> (
     def bi = b + 0
     def bl = bi + 0L

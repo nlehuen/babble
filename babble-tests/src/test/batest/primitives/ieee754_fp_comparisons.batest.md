@@ -3,10 +3,10 @@
 All six scalar comparison operators (`<`, `<=`, `>`, `>=`, `==`, `!=`) on `float` and `double` follow IEEE-754 (`NaN` compares `false` except `!=`, `-0.0 == +0.0`), whereas structural equality (`same()`, records, tuples, `match`, array `in`, hash collections) keeps `Double.compare` total order.
 
 ```babble
-;; babble preamble
-def BoxD = record (v: double) ()
-def BoxAny = record (v: any) ()
-def PairD = record (x: double, f: float) ()
+# babble preamble
+def BoxD = record (v: double)
+def BoxAny = record (v: any)
+def PairD = record (x: double, f: float)
 
 def maskD = fn (a: double, b: double): int -> (
     (if a < b then (1) else (0)) + (if not (a < b) then (2) else (0)) +
@@ -70,7 +70,7 @@ assert((0.0f / 0.0f) != (0.0f / 0.0f) and -0.0 == 0.0 and not (-0.0 < 0.0))
 ## Boxed union and any comparisons preserve IEEE-754 on numbers
 
 ```babble
-;; skip babblebabble: expects front-end warnings
+# skip babblebabble: expects front-end warnings
 def bCmp = fn (a: int | long | float | double, b: int | long | float | double): int -> (
     (if a < b then (1) else (0)) + (if a <= b then (2) else (0)) +
     (if a > b then (4) else (0)) + (if a >= b then (8) else (0))
@@ -146,7 +146,7 @@ assert(s.size() == 3)
 ## Boxed non-comparable types still throw Not comparable
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def a: any = "abc"
 def b: any = 1
 a < b

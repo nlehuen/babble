@@ -3,14 +3,14 @@
 References: BIP001, BIP011, BIP020, BIP028; targets `ControlAndOpEmitter`, `AssignAndMemberEmitter`, `HirExpr$Block`
 
 ```babble
-;; babble module=ext_rec.ba
-export def Pt = record (x: int, y: int) ()
+# babble module=ext_rec.ba
+export def Pt = record (x: int, y: int)
 ```
 
 ```babble
-;; babble preamble
-def TopErrA = class (def code: int) ()
-def TopErrB = class (def code: int) ()
+# babble preamble
+def TopErrA = class (def code: int)
+def TopErrB = class (def code: int)
 ```
 
 ## Non-transparent block expressions in conditions (multi-statement and local-def blocks)
@@ -103,7 +103,7 @@ fn check (x:int, y:int, s1:obj, s2:obj) -> int {nothrow unique}
 ## Negated long, float, and double truthiness exercises branchIfTrue in emitCondition
 
 ```babble
-;; skip interpreter-lean: unsupported: float literal
+# skip interpreter-lean: unsupported: float literal
 def check = fn (l0: long, l1: long, f0: float, f1: float, d0: double, d1: double): int -> (
     var r = 0
     if not l0 then ( r += 1 )
@@ -159,7 +159,7 @@ fn check (l0:long, l1:long, f0:float, f1:float, d0:double, d1:double) -> int {no
 ## Char compared with any exercises canLowerComparison non-char right operand
 
 ```babble
-;; skip interpreter-lean: unsupported: char literal
+# skip interpreter-lean: unsupported: char literal
 def eq = fn (c: char, a: any): bool -> ( c == a )
 assert(eq('a', 'a') and not eq('a', "a"))
 ```
@@ -179,8 +179,8 @@ fn eq (c:char, a:obj) -> bool {pure unique}
 ## Runtime is any? lowers with null descriptor to constant true
 
 ```babble
-;; skip babblebabble: expects front-end warnings
-;; skip interpreter-lean: unsupported: 'is'
+# skip babblebabble: expects front-end warnings
+# skip interpreter-lean: unsupported: 'is'
 def check = fn (x: int?): bool -> ( x is any? )
 assert(check(1) and check(null))
 ```
@@ -204,8 +204,8 @@ fn check (x:obj) -> bool {nothrow unique}
 ## Redundant cast to any? lowers with null targetDescriptor and no SAM target
 
 ```babble
-;; skip babblebabble: expects front-end warnings
-;; skip interpreter-lean: unsupported: 'as'
+# skip babblebabble: expects front-end warnings
+# skip interpreter-lean: unsupported: 'as'
 def x: int = 7
 assert((x as any?) == 7)
 ```
@@ -244,13 +244,13 @@ top-level:
 ## Empty finally block and early return inside try-catch without finally
 
 ```babble
-;; skip babblebabble: expects front-end warnings
-;; skip verifier-lean: outside the fragment: typed catch
+# skip babblebabble: expects front-end warnings
+# skip verifier-lean: outside the fragment: typed catch
 def f = fn (flag: bool): int -> (
     try (
         if flag then ( return 10 )
         20
-    ) catch: java.lang.RuntimeException then ( 30 )
+    ) catch: java.lang.RuntimeException ( 30 )
 )
 def g = try ( 42 ) finally ()
 assert(f(true) == 10 and f(false) == 20 and g == 42)
@@ -296,17 +296,17 @@ fn f (flag:bool) -> int {nothrow unique}
 ## Multiple consecutive top-level Babble catch clauses and nameless catch with local def
 
 ```babble
-;; skip babblebabble: uses Java classes
-;; skip interpreter-lean: stuck: Type error: cannot throw object
-;; skip wasm, native: not portable: java.io.IOException
+# skip babblebabble: uses Java classes
+# skip interpreter-lean: stuck: Type error: cannot throw object
+# skip wasm, native: not portable: java.io.IOException
 def run = fn (k: int): int -> (
     try (
         if k == 1 then ( throw TopErrA(11) )
         else if k == 2 then ( throw TopErrB(22) )
         else ( throw java.io.IOException("x") )
-    ) catch a: TopErrA then ( a.code )
-      catch b: TopErrB then ( b.code )
-      catch: java.io.IOException then ( def r = 33; r )
+    ) catch a: TopErrA ( a.code )
+      catch b: TopErrB ( b.code )
+      catch: java.io.IOException ( def r = 33; r )
 )
 assert(run(1) == 11 and run(2) == 22 and run(3) == 33)
 ```
@@ -357,14 +357,14 @@ fn run (k:int) -> int {pure unique}
 ## Function-local Babble exception catch falls back to Types.matches descriptor check
 
 ```babble
-;; skip interpreter-lean: stuck: Type error: cannot throw object
+# skip interpreter-lean: stuck: Type error: cannot throw object
 def run = fn (flag: bool): string -> (
-    def LocalA = class (def msg: string) ()
-    def LocalB = class (def msg: string) ()
+    def LocalA = class (def msg: string)
+    def LocalB = class (def msg: string)
     try (
         if flag then ( throw LocalA("a") ) else ( throw LocalB("b") )
-    ) catch e: LocalA then ( e.msg )
-      catch e: LocalB then ( e.msg )
+    ) catch e: LocalA ( e.msg )
+      catch e: LocalB ( e.msg )
 )
 assert(run(true) == "a" and run(false) == "b")
 ```
@@ -414,9 +414,9 @@ fn run (flag:bool) -> obj {pure unique}
 ## Java boolean, long-from-int, and float-from-int instance field assignments
 
 ```babble
-;; skip babblebabble: uses Java classes
-;; skip interpreter-lean: unsupported: float literal
-;; skip wasm, native: not portable: java.sql.DriverPropertyInfo
+# skip babblebabble: uses Java classes
+# skip interpreter-lean: unsupported: float literal
+# skip wasm, native: not portable: java.sql.DriverPropertyInfo
 def dpi = java.sql.DriverPropertyInfo("k", "v")
 dpi.required = true
 def n: int = 42
@@ -475,9 +475,9 @@ top-level:
 ## Static Java field non-pure receiver and fallback compound assign with byte RHS
 
 ```babble
-;; skip babblebabble: uses Babble's own Java classes
-;; skip interpreter-lean: virtual modules
-;; skip wasm, native: not portable: org.babblelang.tests.BytecodeEffectAnalyzerTestCase$SampleHelpers.mutableCounter
+# skip babblebabble: uses Babble's own Java classes
+# skip interpreter-lean: virtual modules
+# skip wasm, native: not portable: org.babblelang.tests.BytecodeEffectAnalyzerTestCase$SampleHelpers.mutableCounter
 def getS = fn io () -> ( import("org.babblelang.tests").BytecodeEffectAnalyzerTestCase.SampleHelpers )
 def before = getS().mutableCounter
 getS().mutableCounter += byte(0)
@@ -521,9 +521,9 @@ top-level:
 ## External module primitive record field get, array.toString(), and Java interface array set
 
 ```babble
-;; skip babblebabble: uses Java classes
-;; skip interpreter-lean: virtual modules
-;; skip wasm, native: not portable: array of java.util.function.IntUnaryOperator
+# skip babblebabble: uses Java classes
+# skip interpreter-lean: virtual modules
+# skip wasm, native: not portable: array of java.util.function.IntUnaryOperator
 def m = import("ext_rec.ba")
 def p = m.Pt(3, 4)
 assert(p.x == 3 and p.y == 4)

@@ -121,7 +121,7 @@ def msg = try (
         def a = 1 + 2
         def b = throw exception("branch failed")
     ) then (a + b)
-) catch e: exception then (
+) catch e: exception (
     e.getMessage()
 )
 assert(msg == "branch failed")
@@ -130,7 +130,7 @@ assert(msg == "branch failed")
 ## Sibling branches cannot see each other's bindings
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 parallel (
     def a = 1
     def b = a + 1
@@ -144,7 +144,7 @@ No such name: a
 ## Duplicate branch binding rejected
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 parallel (
     def a = 1
     def a = 2
@@ -158,7 +158,7 @@ Duplicate parallel branch name: a
 ## Var binding not allowed in parallel branch
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 parallel (
     var a = 1
     def b = 2
@@ -172,7 +172,7 @@ var is not allowed as a parallel branch binding: use def
 ## Return out of parallel branch rejected
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def f = fn (): int -> (
     parallel (
         def a = (return 1)
@@ -189,8 +189,8 @@ Cannot return out of a parallel branch
 ## Break out of parallel branch rejected
 
 ```babble
-;; skip babblebabble: expects a front-end error
-while true then (
+# skip babblebabble: expects a front-end error
+while true do (
     parallel (
         def a = (break; 1)
         def b = 2
@@ -261,11 +261,11 @@ assert(make(10)(2) == 33)
 ## Parallel branches containing for, try, match, nested closure, and widening
 
 ```babble
-;; skip babblebabble: expects front-end warnings
+# skip babblebabble: expects front-end warnings
 def k = 3
 def res = parallel (
-    def a: double = (var s = 0; for i in 0..<k then (s += i); s)
-    def b = try (if k < 0 then (throw exception("neg")) else (match k case 1 then (1) else (k + 10))) catch _: exception then (0) finally (var z = 0; z += 1)
+    def a: double = (var s = 0; for i in 0..<k do (s += i); s)
+    def b = try (if k < 0 then (throw exception("neg")) else (match k case 1 then (1) else (k + 10))) catch _: exception (0) finally (var z = 0; z += 1)
     def c = (def g = fn (): int -> (k * 2); g())
 ) then (a + double(b + c))
 assert(res == 22.0)
@@ -357,7 +357,7 @@ assert(res == 82)
 
 ```babble
 def res = parallel (
-    def a = try (throw exception("local")) catch e: exception then (if e.getMessage() == "local" then (5) else (0))
+    def a = try (throw exception("local")) catch e: exception (if e.getMessage() == "local" then (5) else (0))
     def b = 10
 ) then (a + b)
 assert(res == 15)
@@ -390,7 +390,7 @@ assert(rec(2) == 5)
 ```babble
 def noop = fn io threadsafe (): null -> (null)
 def r = parallel (
-    def a = try (throw exception("x")) catch : exception then (match true case true then (2) case false then (0))
+    def a = try (throw exception("x")) catch : exception (match true case true then (2) case false then (0))
     def b = parallel (noop(); def p = 3) then (p)
 ) then (a + b)
 assert(r == 5)

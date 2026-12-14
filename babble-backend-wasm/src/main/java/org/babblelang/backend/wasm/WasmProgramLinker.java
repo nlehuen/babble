@@ -230,8 +230,8 @@ public final class WasmProgramLinker {
         this.ops = new WasmRuntimeOpsGen(mod, ts, rt, target);
         this.arrOps = new WasmArrayOpsGen(mod, ts, rt, ops);
         this.strOps = new WasmStringOpsGen(mod, ts, rt, arrOps);
-        this.colOps = new WasmCollectionOpsGen(mod, ts, rt);
         this.rangeOps = new WasmRangeOpsGen(mod, ts, rt);
+        this.colOps = new WasmCollectionOpsGen(mod, ts, rt, rangeOps);
         this.tupleOps = new org.babblelang.runtime.wasm.WasmTupleOpsGen(mod, ts, rt, colOps);
         this.ops.setCollections(colOps);
         this.ops.setTuples(tupleOps);

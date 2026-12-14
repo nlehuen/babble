@@ -3,10 +3,10 @@
 References: BIP014-I2, org.babblelang.opt.hir.AlgebraicSimplifyPass
 
 ```babble
-;; babble preamble
+# babble preamble
 def clamp = fn axiom pure nothrow idempotent (x: int): int -> (if x < 0 then (0) else (x))
 
-;; try/finally prevents InlinePass from inlining bigClamp in round 1 while staying pure/nothrow
+# try/finally prevents InlinePass from inlining bigClamp in round 1 while staying pure/nothrow
 def bigClamp = fn axiom pure nothrow idempotent (x: int): int -> (
     def r = if x < 0 then (0) else (x)
     try (r) finally ()
@@ -19,7 +19,7 @@ def bump = fn io (): int -> (tick += 1; tick)
 ## Canonical HIR golden: algebraic identities and integer reassociation (-O0 vs -O1)
 
 ```babble
-;; skip babblebabble: expects front-end warnings
+# skip babblebabble: expects front-end warnings
 def simplify = fn (x: int): int -> ( (x + 0) * 1 + (x - x) )
 def reassoc = fn (x: int): int -> ( (x + 1) + 2 )
 assert(simplify(7) == 7 and reassoc(5) == 8)
@@ -56,8 +56,8 @@ fn reassoc (x:int) -> int {nothrow injective unique}
 ## Canonical HIR golden: idempotent collapse and stage=after:HirEGraphSimplify
 
 ```babble
-;; skip babblebabble: uses Java classes
-;; skip interpreter-lean: stuck: No such name: java
+# skip babblebabble: uses Java classes
+# skip interpreter-lean: stuck: No such name: java
 def norm = fn (x: int): int -> (
     bigClamp(bigClamp(java.lang.Math.abs(java.lang.Math.abs(x))))
 )
@@ -110,9 +110,9 @@ fn clean (s:obj) -> obj {nothrow idempotent unique}
 ## Canonical HIR golden: strict IEEE-754 double preservation (-O0,-O1)
 
 ```babble
-;; skip babblebabble: uses Java classes
-;; skip interpreter-lean: stuck: No such name: java
-;; skip wasm, native: not portable: java.lang.Double.NaN
+# skip babblebabble: uses Java classes
+# skip interpreter-lean: stuck: No such name: java
+# skip wasm, native: not portable: java.lang.Double.NaN
 def add3 = fn (x: double): double -> ( x + 1.0 + 2.0 )
 assert(add3(1.0) == 4.0 and java.lang.Double.isNaN(add3(java.lang.Double.NaN)))
 ```
@@ -132,7 +132,7 @@ fn add3 (x:double) -> double {nothrow monotone unique}
 ## Double integer negation and byte/short unary negation in E-graph
 
 ```babble
-;; skip interpreter-lean: unsupported: type byte
+# skip interpreter-lean: unsupported: type byte
 def dblNegI = fn (x: int): int -> ( -(-x) )
 def dblNegL = fn (x: long): long -> ( -(-x) )
 def negNarrow = fn (b: byte, s: short): int -> ( ((-b) + 0) + ((-s) + 0) )
@@ -172,7 +172,7 @@ fn negNarrow (b:byte, s:short) -> int {nothrow unique}
 ## E-graph rebuild of boolean EQ/NEQ and non-static String.trim receiver
 
 ```babble
-;; skip interpreter-lean: unsupported: member trim of string
+# skip interpreter-lean: unsupported: member trim of string
 def eqSimp = fn (a: bool, b: bool): bool -> ( (not (not a)) == b )
 def neqSimp = fn (a: bool, b: bool): bool -> ( (not (not a)) != b )
 def trimCat = fn (s: string): string -> ( ((s + "a") + "b").trim() )
@@ -194,13 +194,13 @@ fn eqSimp (a:bool, b:bool) -> bool {nothrow commutative unique}
 ```hir
 ;; hir -O0 fn=neqSimp
 fn neqSimp (a:bool, b:bool) -> bool {nothrow commutative unique}
-  (<>:bool (not (not var(a))) var(b))
+  (!=:bool (not (not var(a))) var(b))
 ```
 
 ```hir
 ;; hir -O1 fn=neqSimp
 fn neqSimp (a:bool, b:bool) -> bool {nothrow commutative unique}
-  (<>:bool var(a) var(b))
+  (!=:bool var(a) var(b))
 ```
 
 ```hir
@@ -263,7 +263,7 @@ top-level:
   (def bumpL (fn-ref bumpL))
   (def b1 (call-fn bumpBool))
   (def b2 (not (not (call-fn bumpOpt))))
-  (def b3 (<>:bool (neg (call-fn bump)) 0:int))
+  (def b3 (!=:bool (neg (call-fn bump)) 0:int))
   (def lv (+:long (+:long (-:long (+:long (+:long (call-fn bumpL) (call-fn bumpL)) (call-fn bumpL)) (call-fn bumpL)) (call-fn bumpL)) (call-fn bumpL)))
   (call name(assert) (and (and (and (and name(b1) name(b2)) name(b3)) (==:bool name(lv) 8:long)) (==:bool name(tick) 9:int)))
 ```
@@ -280,7 +280,7 @@ top-level:
   (def bumpL (fn-ref bumpL))
   (def b1 (call-fn bumpBool))
   (def b2 (not (not (call-fn bumpOpt))))
-  (def b3 (<>:bool (neg (call-fn bump)) 0:int))
+  (def b3 (!=:bool (neg (call-fn bump)) 0:int))
   (def lv (+:long (+:long (-:long (+:long (+:long (call-fn bumpL) (call-fn bumpL)) (call-fn bumpL)) (call-fn bumpL)) (call-fn bumpL)) (call-fn bumpL)))
   (call name(assert) (and (and (and (and name(b1) name(b2)) name(b3)) (==:bool name(lv) 8:long)) (==:bool name(tick) 9:int)))
 ```
@@ -288,9 +288,9 @@ top-level:
 ## Idempotent Java eligibility guards: axiom String.toUpperCase and String.toLowerCase with arg
 
 ```babble
-;; skip babblebabble: uses Java classes
-;; skip interpreter-lean: unsupported: 'axiom'
-;; skip wasm, native: not portable: java.util.Locale.ROOT
+# skip babblebabble: uses Java classes
+# skip interpreter-lean: unsupported: 'axiom'
+# skip wasm, native: not portable: java.util.Locale.ROOT
 axiom java.lang.String.toUpperCase: fn pure nothrow idempotent
 axiom java.lang.String.toLowerCase: fn pure nothrow idempotent
 def f = fn (s: string): bool -> (
@@ -314,8 +314,8 @@ fn f (s:obj) -> bool {pure unique}
 ## Mismatched nested static and instance idempotent Java calls on impure args
 
 ```babble
-;; skip babblebabble: uses Java classes
-;; skip interpreter-lean: unsupported: 'axiom'
+# skip babblebabble: uses Java classes
+# skip interpreter-lean: unsupported: 'axiom'
 axiom java.lang.String.toUpperCase: fn pure nothrow idempotent
 def bumpD = fn io (): double -> (tick += 1; -2.5)
 def bumpS = fn io (): string -> (tick += 1; "  ab ")
@@ -340,7 +340,7 @@ fn f () -> bool {io}
 ## Widened E-graph roots and children inside idempotent Babble calls
 
 ```babble
-;; skip babblebabble: expects front-end warnings
+# skip babblebabble: expects front-end warnings
 def bigClampD = fn axiom pure nothrow idempotent (v: double): double -> (
     def r = if v < 0.0 then (0.0) else (v); return r; r
 )
@@ -401,9 +401,9 @@ fn f (x:int, y:int) -> double {nothrow unique}
 ## Reflexive equality (a == a -> true, a != a -> false) on exact primitives and strings; floats/doubles stay un-folded
 
 ```babble
-;; skip babblebabble: expects front-end warnings
-;; skip interpreter-lean: unsupported: type float
-;; skip wasm, native: not portable: java.lang.Double.NaN
+# skip babblebabble: expects front-end warnings
+# skip interpreter-lean: unsupported: type float
+# skip wasm, native: not portable: java.lang.Double.NaN
 def reflEq = fn (b: bool, x: int, s: string): bool -> (
     (b == b) and not (b != b) and ((x + 1) == (1 + x)) and not (x != x) and
     (s == s) and not (((s + "a") + "b") != (s + "ab"))
@@ -428,13 +428,13 @@ Warning: Self-comparison using '!=' ('f')
 ```hir
 ;; hir -O0 fn=reflEq
 fn reflEq (b:bool, x:int, s:obj) -> bool {nothrow unique}
-  (and (and (and (and (and (==:bool var(b) var(b)) (not (<>:bool var(b) var(b)))) (==:bool (+:int var(x) 1:int) (+:int 1:int var(x)))) (not (<>:bool var(x) var(x)))) (==:bool var(s) var(s))) (not (<>:bool (+:obj (+:obj var(s) "a") "b") (+:obj var(s) "ab"))))
+  (and (and (and (and (and (==:bool var(b) var(b)) (not (!=:bool var(b) var(b)))) (==:bool (+:int var(x) 1:int) (+:int 1:int var(x)))) (not (!=:bool var(x) var(x)))) (==:bool var(s) var(s))) (not (!=:bool (+:obj (+:obj var(s) "a") "b") (+:obj var(s) "ab"))))
 ```
 
 ```hir
 ;; hir -O0 fn=reflFloat
 fn reflFloat (d:double, f:float) -> bool {nothrow unique}
-  (and (and (and (not (==:bool var(d) var(d))) (<>:bool var(d) var(d))) (not (==:bool var(f) var(f)))) (<>:bool var(f) var(f)))
+  (and (and (and (not (==:bool var(d) var(d))) (!=:bool var(d) var(d))) (not (==:bool var(f) var(f)))) (!=:bool var(f) var(f)))
 ```
 
 ```hir
@@ -446,7 +446,7 @@ fn reflEq (b:bool, x:int, s:obj) -> bool {nothrow unique}
 ```hir
 ;; hir -O1 fn=reflFloat
 fn reflFloat (d:double, f:float) -> bool {nothrow unique}
-  (and (and (and (<>:bool var(d) var(d)) (<>:bool var(d) var(d))) (<>:bool var(f) var(f))) (<>:bool var(f) var(f)))
+  (and (and (and (!=:bool var(d) var(d)) (!=:bool var(d) var(d))) (!=:bool var(f) var(f))) (!=:bool var(f) var(f)))
 ```
 
 ```hir
@@ -459,16 +459,16 @@ fn reflEq (b:bool, x:int, s:obj) -> bool {nothrow unique}
 ;; hir -O2 fn=reflFloat
 fn reflFloat (d:double, f:float) -> bool {nothrow unique}
   (block
-    (def $cse0 (<>:bool var(d) var(d)))
-    (and (and (and var($cse0) var($cse0)) (<>:bool var(f) var(f))) (<>:bool var(f) var(f))))
+    (def $cse0 (!=:bool var(d) var(d)))
+    (and (and (and var($cse0) var($cse0)) (!=:bool var(f) var(f))) (!=:bool var(f) var(f))))
 ```
 
 ## Reflexive equality must not rewrite arbitrary any or impure operands
 
 ```babble
-;; skip babblebabble: expects front-end warnings
-;; skip interpreter-lean: stuck: No such name: java
-;; skip wasm, native: not portable: java.lang.Object
+# skip babblebabble: expects front-end warnings
+# skip interpreter-lean: stuck: No such name: java
+# skip wasm, native: not portable: java.lang.Object
 def checkNoRefl = fn io (a: any): bool -> (
     (a == a) and not (a != a) and not (bump() == bump()) and (bump() != bump())
 )
@@ -483,19 +483,19 @@ Warning: Self-comparison using '!=' ('a')
 ```hir
 ;; hir -O0 fn=checkNoRefl
 fn checkNoRefl (a:obj) -> bool {io}
-  (and (and (and (==:bool var(a) var(a)) (not (<>:bool var(a) var(a)))) (not (==:bool (call-fn bump) (call-fn bump)))) (<>:bool (call-fn bump) (call-fn bump)))
+  (and (and (and (==:bool var(a) var(a)) (not (!=:bool var(a) var(a)))) (not (==:bool (call-fn bump) (call-fn bump)))) (!=:bool (call-fn bump) (call-fn bump)))
 ```
 
 ```hir
 ;; hir -O1 fn=checkNoRefl
 fn checkNoRefl (a:obj) -> bool {io}
-  (and (and (and (==:bool var(a) var(a)) (==:bool var(a) var(a))) (<>:bool (call-fn bump) (call-fn bump))) (<>:bool (call-fn bump) (call-fn bump)))
+  (and (and (and (==:bool var(a) var(a)) (==:bool var(a) var(a))) (!=:bool (call-fn bump) (call-fn bump))) (!=:bool (call-fn bump) (call-fn bump)))
 ```
 
 ```hir
 ;; hir -O2 fn=checkNoRefl
 fn checkNoRefl (a:obj) -> bool {io}
-  (and (and (and (==:bool var(a) var(a)) (==:bool var(a) var(a))) (<>:bool (call-fn bump) (call-fn bump))) (<>:bool (call-fn bump) (call-fn bump)))
+  (and (and (and (==:bool var(a) var(a)) (==:bool var(a) var(a))) (!=:bool (call-fn bump) (call-fn bump))) (!=:bool (call-fn bump) (call-fn bump)))
 ```
 
 ## Negated comparison rewrites (not (a == b) -> a != b, etc.) and E-graph equivalence
@@ -513,7 +513,7 @@ assert(checkNegCmp(2, 5, "a", "b") and checkNegCmp(3, 3, "a", "a"))
 ```hir
 ;; hir -O0 fn=checkNegCmp
 fn checkNegCmp (x:int, y:int, s:obj, t:obj) -> bool {nothrow unique}
-  (and (and (and (and (and (and (and (==:bool (not (==:bool var(x) var(y))) (<>:bool var(x) var(y))) (==:bool (not (<>:bool var(x) var(y))) (==:bool var(x) var(y)))) (==:bool (not (<:bool var(x) var(y))) (>=:bool var(x) var(y)))) (==:bool (not (<=:bool var(x) var(y))) (>:bool var(x) var(y)))) (==:bool (not (>:bool var(x) var(y))) (<=:bool var(x) var(y)))) (==:bool (not (>=:bool var(x) var(y))) (<:bool var(x) var(y)))) (==:bool (not (==:bool var(s) var(t))) (<>:bool var(s) var(t)))) (==:bool (not (<>:bool var(s) var(t))) (==:bool var(s) var(t))))
+  (and (and (and (and (and (and (and (==:bool (not (==:bool var(x) var(y))) (!=:bool var(x) var(y))) (==:bool (not (!=:bool var(x) var(y))) (==:bool var(x) var(y)))) (==:bool (not (<:bool var(x) var(y))) (>=:bool var(x) var(y)))) (==:bool (not (<=:bool var(x) var(y))) (>:bool var(x) var(y)))) (==:bool (not (>:bool var(x) var(y))) (<=:bool var(x) var(y)))) (==:bool (not (>=:bool var(x) var(y))) (<:bool var(x) var(y)))) (==:bool (not (==:bool var(s) var(t))) (!=:bool var(s) var(t)))) (==:bool (not (!=:bool var(s) var(t))) (==:bool var(s) var(t))))
 ```
 
 ```hir

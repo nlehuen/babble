@@ -1,8 +1,8 @@
-;; Curated axioms for java.util.function (BIP019-I6)
-;; The generic interfaces' type variables are parametric, as JSpecify's annotated JDK bounds them
-;; (T extends @Nullable Object): Function of (any?, any?) takes and returns any?, Function of
-;; (string, string) neither. Their abstract methods state it (`...` keeps the inferred effects);
-;; an unannotated type variable of a class notnull is otherwise non-null (List.of rejects null).
+# Curated axioms for java.util.function (BIP019-I6)
+# The generic interfaces' type variables are parametric, as JSpecify's annotated JDK bounds them
+# (T extends @Nullable Object): Function of (any?, any?) takes and returns any?, Function of
+# (string, string) neither. Their abstract methods state it (`...` keeps the inferred effects);
+# an unannotated type variable of a class notnull is otherwise non-null (List.of rejects null).
 
 axiom java.util.function.BiConsumer of (T, U): class notnull (
     def accept: fn ... (t: T, u: U)

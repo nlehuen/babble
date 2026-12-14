@@ -3,14 +3,14 @@
 References: BIP001, BIP011, BIP020; targets `ClassGen`, `InterfaceGen`, `BridgeHelpers`, `JvmPrimitives`
 
 ```babble
-;; babble module=ext_calc.ba
+# babble module=ext_calc.ba
 export def ExtCalc = class (def base: int) (
     def add = fn (x: int, y: int = 10): int -> ( this.base + x + y )
 )
 ```
 
 ```babble
-;; babble module=java_fixtures.ba
+# babble module=java_fixtures.ba
 def AT = type java.lang.reflect.AnnotatedType
 def Ann = type java.lang.annotation.Annotation
 export def MyAAT = class () implements java.lang.reflect.AnnotatedType, java.lang.reflect.AnnotatedArrayType (
@@ -24,7 +24,7 @@ export def MyAAT = class () implements java.lang.reflect.AnnotatedType, java.lan
 ```
 
 ```babble
-;; babble module=java_typed_cb.ba
+# babble module=java_typed_cb.ba
 def t = import("org.babblelang.tests")
 export def Cb = class () implements t.JavaClassDemo.TypedCallback (
     def acceptInt = fn (v: int?): int -> ( (v!) + 1 )
@@ -36,7 +36,7 @@ export def Cb = class () implements t.JavaClassDemo.TypedCallback (
 ```
 
 ```babble
-;; babble preamble
+# babble preamble
 def t = import("org.babblelang.tests")
 def extCalc = import("ext_calc.ba")
 def jFix = import("java_fixtures.ba")
@@ -62,7 +62,7 @@ def BC = interface ( def f: fn (x: int): any? )
 def ReAbs = interface extends BC ( def f: fn (x: int): int )
 def SubOv = interface extends BC ( def f = overload ( fn (x: int): int -> ( x + 1 ), fn (s: string): string -> ( s ) ) )
 def r: BC = (class () implements ReAbs ( def f = fn (x: int): int -> ( x ) ))()
-def s: BC = (class () implements SubOv ())()
+def s: BC = (class () implements SubOv)()
 assert(r.f(3) == 3 and s.f(3) == 4)
 ```
 
@@ -93,7 +93,7 @@ def BO = interface ( def f: overload (fn (x: int): any?, fn (s: string): any?) )
 def SO = interface extends BO (
     def f = overload ( fn (x: int): int -> ( x + 2 ), fn (s: string): string -> ( s + "!" ) )
 )
-def s: BO = (class () implements SO ())()
+def s: BO = (class () implements SO)()
 assert(s.f(3) == 5 and s.f("a") == "a!")
 ```
 
@@ -122,7 +122,7 @@ interface SO
 ```babble
 def BReq = interface ( def f: fn (x: int, y: int): int )
 def SReq = interface extends BReq ( def f = fn (x: int, y: int = 10): int -> ( x + y ) )
-def c: BReq = (class () implements SReq ())()
+def c: BReq = (class () implements SReq)()
 assert(c.f(2, 3) == 5)
 ```
 
@@ -147,7 +147,7 @@ interface SReq
 ```babble
 def BOpt = interface ( def f: fn (x: int, y: int = ...): any? )
 def SOpt = interface extends BOpt ( def f = fn (x: int, y: int = 10): int -> ( x + y ) )
-def c: BOpt = (class () implements SOpt ())()
+def c: BOpt = (class () implements SOpt)()
 assert(c.f(2) == 12 and c.f(2, 4) == 6)
 ```
 
@@ -172,7 +172,7 @@ interface SOpt
 ```babble
 def BS = interface ( def f: fn (x: string): string )
 def SS = interface extends BS ( def f = fn (x: string, z: string = "!"): string -> ( x + z ) )
-def c: BS = (class () implements SS ())()
+def c: BS = (class () implements SS)()
 assert(c.f("ok") == "ok!")
 ```
 
@@ -196,8 +196,8 @@ interface SS
 
 ```babble
 def BP = interface ( def f: fn (a: int, b: int): int )
-def SR = interface extends BP ( def f = fn (xs: int...): int -> ( var s = 0; for x in xs then ( s += x ); s ) )
-def c: BP = (class () implements SR ())()
+def SR = interface extends BP ( def f = fn (xs: int...): int -> ( var s = 0; for x in xs do ( s += x ); s ) )
+def c: BP = (class () implements SR)()
 assert(c.f(3, 4) == 7)
 ```
 
@@ -256,7 +256,7 @@ def R0 = interface ( def m: fn (): int )
 def L0 = interface extends R0 (); def R1 = interface extends R0 ()
 def D0 = interface extends L0, R1 (); def Prov = interface ( def m = fn (): int -> ( 7 ) )
 def Join = interface extends D0, Prov ()
-def j: Join = (class () implements Join ())()
+def j: Join = (class () implements Join)()
 assert(j.m() == 7)
 ```
 
@@ -283,7 +283,7 @@ def R = interface ( def f: fn (x: int, y: int): int )
 def O = interface ( def f: fn (x: int, y: int = ...): any? )
 def P = interface ( def f = fn (x: int, y: int = 10): int -> ( x + y ) )
 def S1 = interface extends R, P (); def S2 = interface extends O, P ()
-def c1: R = (class () implements S1 ())(); def c2: O = (class () implements S2 ())()
+def c1: R = (class () implements S1)(); def c2: O = (class () implements S2)()
 assert(c1.f(2, 3) == 5 and c2.f(2) == 12)
 ```
 
@@ -309,7 +309,7 @@ interface P
 def B1 = interface ( def f: fn (x: int): int )
 def P1 = interface ( def f = fn (x: int, y: int = 10): int -> ( x + y ) )
 def S1 = interface extends B1, P1 ()
-def c: B1 = (class () implements S1 ())()
+def c: B1 = (class () implements S1)()
 assert(c.f(3) == 13)
 ```
 
@@ -335,7 +335,7 @@ interface P1
 def BO = interface ( def f: overload (fn (x: int): int, fn (s: string): string) )
 def PO = interface ( def f = overload ( fn (x: int, y: int = 5): int -> ( x + y ), fn (s: string): string -> ( s + "!" ) ) )
 def S2 = interface extends BO, PO ()
-def c: BO = (class () implements S2 ())()
+def c: BO = (class () implements S2)()
 assert(c.f(3) == 8 and c.f("a") == "a!")
 ```
 

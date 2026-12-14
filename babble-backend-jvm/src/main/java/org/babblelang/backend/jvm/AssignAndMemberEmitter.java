@@ -193,12 +193,12 @@ final class AssignAndMemberEmitter {
                 mv.visitInsn(L2I);
             }
         }
-        if ("//".equals(op)) {
+        if ("//".equals(op) || "%".equals(op)) {
             c.line(rhsExpr.meta().line());
             mv.visitMethodInsn(
                     INVOKESTATIC,
                     "java/lang/Math",
-                    "floorDiv",
+                    "//".equals(op) ? "floorDiv" : "floorMod",
                     kind == PrimitiveKind.LONG ? "(JJ)J" : "(II)I",
                     false);
             c.stackKind = kind;

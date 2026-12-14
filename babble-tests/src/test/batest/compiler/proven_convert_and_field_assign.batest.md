@@ -5,7 +5,7 @@ References: `BIP064` (`HirExpr.ProvenConvert`, `HirTryNormalize`, `HirBuilder.lo
 ## Sign-extension shift-pair elision and mask bounds promote Convert to ProvenConvert
 
 ```babble
-;; skip interpreter-lean: unsupported: type byte
+# skip interpreter-lean: unsupported: type byte
 def narrowOps = fn (x: int, lx: long, y: int): int -> (
     def b: byte = byte((x << 24) >> 24)
     def lo: int = int((lx << 32) >> 32)
@@ -50,7 +50,7 @@ fn narrowOps (x:int, lx:long, y:int) -> int {pure unique}
 
 ```babble
 def addLoop = fn (base: int, n: int): int -> (
-    base + (var i = 0; var s = 0; while i < n then (s += i; i += 1); s)
+    base + (var i = 0; var s = 0; while i < n do (s += i; i += 1); s)
 )
 assert(addLoop(10, 4) == 16)
 ```

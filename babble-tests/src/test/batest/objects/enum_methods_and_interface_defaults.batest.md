@@ -47,7 +47,7 @@ assert(V.C.value == 31 and V.fromValue(30) == V.B and V.fromValue(10) == V.A)
 
 ```babble
 def same = fn (x: int): int -> ( x )
-def r = try ( enum of int ( def A = same(4); def B = same(4) ); 0 ) catch then ( 1 )
+def r = try ( enum of int ( def A = same(4); def B = same(4) ); 0 ) catch ( 1 )
 assert(r == 1)
 ```
 
@@ -72,7 +72,7 @@ assert(S.last == S.Y and S.count == 2)
 ## Enum fields are read-only
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def E = enum ( def A )
 E.A.ordinal = 3
 ```
@@ -85,7 +85,7 @@ Cannot assign to def member: ordinal
 
 ```babble
 def Suit = enum ( def HEARTS; def SPADES )
-def Card = record (rank: int, suit: Suit) ()
+def Card = record (rank: int, suit: Suit)
 println(Card(3, Suit.SPADES))
 println(Suit.HEARTS.name)
 println(Suit.SPADES.toString())
@@ -132,7 +132,7 @@ assert(D().v() == 112)
 ```babble
 def A = interface ( def one = fn (): int -> ( 1 ) )
 def B = interface extends A ( def two = fn (): int -> ( this.one() + 1 ) )
-def K = class () implements B ()
+def K = class () implements B
 assert(K().two() == 2 and K().one() == 1)
 ```
 
@@ -141,7 +141,7 @@ assert(K().two() == 2 and K().one() == 1)
 ```babble
 def make = fn (n: int): int -> (
     def I = interface ( def get = fn (): int -> ( n ) )
-    def K = class () implements I ()
+    def K = class () implements I
     K().get()
 )
 assert(make(1) == 1 and make(2) == 2)
@@ -150,9 +150,9 @@ assert(make(1) == 1 and make(2) == 2)
 ## Assigning an inherited default method
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def I = interface ( def m = fn (): int -> ( 1 ) )
-def K = class () implements I ()
+def K = class () implements I
 def k = K()
 k.m = k.m
 ```

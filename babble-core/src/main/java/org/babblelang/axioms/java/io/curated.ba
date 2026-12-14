@@ -1,31 +1,29 @@
-;; Curated axioms for java.io (BIP019-I6, BIP030-I2, BIP051-I5)
+# Curated axioms for java.io (BIP019-I6, BIP030-I2, BIP051-I5)
 
-axiom java.io.FileInputStream: class (
-) static (
+axiom java.io.FileInputStream: class static (
     def new: fn io (name: string!)
 )
 
-axiom java.io.FileOutputStream: class (
-) static (
+axiom java.io.FileOutputStream: class static (
     def new: fn io (name: string!, append: bool)
 )
 
 axiom java.io.InputStream: class (
-    def close: fn io (): null
-    def read: fn io (b: mut (array of byte)!, off: int, len: int): int
-    def readAllBytes: fn io (): (array of byte)!
+    def close: fn io (): void
+    def read: fn io (b: mut array! of byte, off: int, len: int): int
+    def readAllBytes: fn io (): array! of byte
 )
 
 axiom java.io.OutputStream: class (
-    def close: fn io (): null
-    def flush: fn io (): null
-    def write: fn io (b: (array of byte)!): null
-    def write: fn io (b: (array of byte)!, off: int, len: int): null
+    def close: fn io (): void
+    def flush: fn io (): void
+    def write: fn io (b: array! of byte): void
+    def write: fn io (b: array! of byte, off: int, len: int): void
 )
 
 axiom java.io.PrintStream: class send sync (
-    def print: fn io threadsafe (x: any?): null
-    def println: fn io threadsafe (x: any?): null
+    def print: fn io threadsafe (x: any?): void
+    def println: fn io threadsafe (x: any?): void
 )
 
 axiom java.io.StringWriter: class (

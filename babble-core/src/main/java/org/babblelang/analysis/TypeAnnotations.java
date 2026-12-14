@@ -361,22 +361,13 @@ final class TypeAnnotations {
                 return cached;
             }
         }
-        // '&' binds tighter than '|': the operands between two '|' form one intersection
-        // (BIP022-D2).
-        BabbleParser.BareTypeContext bare = type.bareType();
-        List<Type> members = new ArrayList<>();
-        List<BabbleParser.NullableTypeContext> group = new ArrayList<>();
-        for (int i = 0; i < bare.getChildCount(); i++) {
-            ParseTree child = bare.getChild(i);
-            if (child instanceof BabbleParser.NullableTypeContext part) {
-                group.add(part);
-            } else if (child instanceof TerminalNode terminal
-                    && terminal.getSymbol().getType() == BabbleLexer.PIPE) {
-                members.add(groupAnnotation(group, scope, allowRaw));
-                group = new ArrayList<>();
-            }
+        // '&' binds tighter than '|': each intersectionType is one union arm (BIP022-D2,
+        // BIP069-D5).
+        BabbleParser.UnionTypeContext union = type.unionType();
+        List<Type> members = new ArrayList<>(union.intersectionType().size());
+        for (BabbleParser.IntersectionTypeContext inter : union.intersectionType()) {
+            members.add(groupAnnotation(inter.nullableType(), scope, allowRaw));
         }
-        members.add(groupAnnotation(group, scope, allowRaw));
         if (members.contains(Type.ERROR)) {
             if (!allowRaw) {
                 annotations.put(type, Type.ERROR);
@@ -447,8 +438,10 @@ final class TypeAnnotations {
                 outerPrefix != null
                         ? resolveCapOrReport(outerPrefix, pos, type)
                         : resolvePrefixOrAliasCap(null, singleSimpleType(type), scope, pos, type);
-        BabbleParser.BareTypeContext bare = type.bareType();
-        if (bare == null || (bare.capPrefix().isEmpty() && bare.nullableType().size() <= 1)) {
+        BabbleParser.UnionTypeContext union = type.unionType();
+        if (union == null
+                || (union.intersectionType().size() == 1
+                        && union.intersectionType(0).nullableType().size() <= 1)) {
             // BIP053-D11: inside a generic type G of T, a bare parameter of type T (or T?)
             // with no explicit capPrefix expects cap(T) (CONST_SHARED inside G, substituted
             // to the concrete type-arg capability at call sites); explicit `borrowed T` has
@@ -465,32 +458,40 @@ final class TypeAnnotations {
         Capability agreedNonImm = null;
         boolean sawExplicitArm = false;
         BabbleParser.CapPrefixContext pendingPrefix = outerPrefix;
-        for (int i = 0; i < bare.getChildCount(); i++) {
-            ParseTree child = bare.getChild(i);
-            if (child instanceof BabbleParser.CapPrefixContext cp) {
+        for (int i = 0; i < union.getChildCount(); i++) {
+            ParseTree uChild = union.getChild(i);
+            if (uChild instanceof BabbleParser.CapPrefixContext cp) {
                 pendingPrefix = cp;
                 sawExplicitArm = true;
-            } else if (child instanceof BabbleParser.NullableTypeContext nt) {
-                Type armType = nullableAnnotation(nt, scope, false);
-                BabbleParser.SimpleTypeContext armSimple = unwrapNullableSimpleType(nt);
-                if (pendingPrefix == null && aliasCapability(armSimple, scope) != null) {
-                    sawExplicitArm = true;
-                }
-                Capability armCap =
-                        resolvePrefixOrAliasCap(pendingPrefix, armSimple, scope, pos, nt);
-                pendingPrefix = outerPrefix;
-                if (armType != Type.ERROR && !checker.isDeeplyImmutable(armType)) {
-                    if (agreedNonImm == null) {
-                        agreedNonImm = armCap;
-                    } else if (agreedNonImm != armCap) {
-                        checker.warn(
-                                "Conflicting capabilities in union type: "
-                                        + agreedNonImm.display()
-                                        + " and "
-                                        + armCap.display()
-                                        + " (write a single capability prefix on the whole union)",
-                                type);
-                        return Capability.CONST_BORROWED;
+            } else if (uChild instanceof BabbleParser.IntersectionTypeContext inter) {
+                for (int j = 0; j < inter.getChildCount(); j++) {
+                    ParseTree iChild = inter.getChild(j);
+                    if (iChild instanceof BabbleParser.CapPrefixContext cp) {
+                        pendingPrefix = cp;
+                        sawExplicitArm = true;
+                    } else if (iChild instanceof BabbleParser.NullableTypeContext nt) {
+                        Type armType = nullableAnnotation(nt, scope, false);
+                        BabbleParser.SimpleTypeContext armSimple = unwrapNullableSimpleType(nt);
+                        if (pendingPrefix == null && aliasCapability(armSimple, scope) != null) {
+                            sawExplicitArm = true;
+                        }
+                        Capability armCap =
+                                resolvePrefixOrAliasCap(pendingPrefix, armSimple, scope, pos, nt);
+                        pendingPrefix = outerPrefix;
+                        if (armType != Type.ERROR && !checker.isDeeplyImmutable(armType)) {
+                            if (agreedNonImm == null) {
+                                agreedNonImm = armCap;
+                            } else if (agreedNonImm != armCap) {
+                                checker.warn(
+                                        "Conflicting capabilities in union type: "
+                                                + agreedNonImm.display()
+                                                + " and "
+                                                + armCap.display()
+                                                + " (write a single capability prefix on the whole union)",
+                                        type);
+                                return Capability.CONST_BORROWED;
+                            }
+                        }
                     }
                 }
             }
@@ -708,15 +709,17 @@ final class TypeAnnotations {
 
     private BabbleParser.SimpleTypeContext findMatchingSimpleType(
             BabbleParser.TypeContext type, Type target, ScopeNode scope) {
-        if (type == null || type.bareType() == null || target == Type.NULL) {
+        if (type == null || type.unionType() == null || target == Type.NULL) {
             return null;
         }
-        for (BabbleParser.NullableTypeContext part : type.bareType().nullableType()) {
-            BabbleParser.SimpleTypeContext s = unwrapNullableSimpleType(part);
-            if (s != null) {
-                Type resolved = Type.withoutNull(nullableAnnotation(part, scope, false));
-                if (resolved.equals(target)) {
-                    return s;
+        for (BabbleParser.IntersectionTypeContext inter : type.unionType().intersectionType()) {
+            for (BabbleParser.NullableTypeContext part : inter.nullableType()) {
+                BabbleParser.SimpleTypeContext s = unwrapNullableSimpleType(part);
+                if (s != null) {
+                    Type resolved = Type.withoutNull(nullableAnnotation(part, scope, false));
+                    if (resolved.equals(target)) {
+                        return s;
+                    }
                 }
             }
         }
@@ -724,10 +727,14 @@ final class TypeAnnotations {
     }
 
     static BabbleParser.SimpleTypeContext singleSimpleType(BabbleParser.TypeContext type) {
-        if (type == null || type.bareType() == null) {
+        if (type == null || type.unionType() == null) {
             return null;
         }
-        List<BabbleParser.NullableTypeContext> parts = type.bareType().nullableType();
+        List<BabbleParser.IntersectionTypeContext> inters = type.unionType().intersectionType();
+        if (inters.size() != 1) {
+            return null;
+        }
+        List<BabbleParser.NullableTypeContext> parts = inters.get(0).nullableType();
         if (parts.size() != 1) {
             return null;
         }
@@ -750,14 +757,15 @@ final class TypeAnnotations {
 
     static BabbleParser.CapPrefixContext simpleTypeArgCapPrefix(
             BabbleParser.SimpleTypeContext simple, int index) {
-        if (simple.OF() == null) {
+        BabbleParser.TypeArgumentsContext ta = simple.typeArguments();
+        if (ta == null) {
             return null;
         }
-        if (simple.nonParenNullableType() != null) {
-            return index == 0 ? simple.capPrefix() : null;
+        if (ta.nonParenNullableType() != null) {
+            return index == 0 ? ta.capPrefix() : null;
         }
-        return index >= 0 && index < simple.typeArg().size()
-                ? simple.typeArg(index).type().capPrefix()
+        return index >= 0 && index < ta.typeArg().size()
+                ? ta.typeArg(index).type().capPrefix()
                 : null;
     }
 
@@ -768,40 +776,36 @@ final class TypeAnnotations {
 
     /** Resolves the type of a Babble value axiom ({@code axiom name: T}). */
     Type axiomValueAnnotation(BabbleParser.AxiomValueTypeContext avt, ScopeNode scope) {
-        List<Type> members = new ArrayList<>();
-        List<Type> group = new ArrayList<>();
-        List<ParserRuleContext> groupNodes = new ArrayList<>();
-        Type headType = axiomValueHeadAnnotation(avt.axiomValueHead(), scope);
+        List<Type> members = new ArrayList<>(1 + avt.intersectionType().size());
+        BabbleParser.AxiomIntersectionTypeContext firstInter = avt.axiomIntersectionType();
+        Type headType = axiomValueHeadAnnotation(firstInter.axiomValueHead(), scope);
         if (headType == Type.ERROR) {
             return Type.ERROR;
         }
-        group.add(headType);
-        groupNodes.add(avt.axiomValueHead());
-        for (int i = 1; i < avt.getChildCount(); i++) {
-            ParseTree child = avt.getChild(i);
-            if (child instanceof BabbleParser.NullableTypeContext part) {
-                Type operand = nullableAnnotation(part, scope, false);
-                if (operand == Type.ERROR) {
-                    return Type.ERROR;
-                }
-                group.add(operand);
-                groupNodes.add(part);
-            } else if (child instanceof TerminalNode terminal
-                    && terminal.getSymbol().getType() == BabbleLexer.PIPE) {
-                Type combined = combineIntersectionGroup(group, groupNodes);
-                if (combined == Type.ERROR) {
-                    return Type.ERROR;
-                }
-                members.add(combined);
-                group = new ArrayList<>();
-                groupNodes = new ArrayList<>();
+        List<Type> firstGroup = new ArrayList<>(1 + firstInter.nullableType().size());
+        List<ParserRuleContext> firstNodes = new ArrayList<>(1 + firstInter.nullableType().size());
+        firstGroup.add(headType);
+        firstNodes.add(firstInter.axiomValueHead());
+        for (BabbleParser.NullableTypeContext part : firstInter.nullableType()) {
+            Type operand = nullableAnnotation(part, scope, false);
+            if (operand == Type.ERROR) {
+                return Type.ERROR;
             }
+            firstGroup.add(operand);
+            firstNodes.add(part);
         }
-        Type last = combineIntersectionGroup(group, groupNodes);
-        if (last == Type.ERROR) {
+        Type firstCombined = combineIntersectionGroup(firstGroup, firstNodes);
+        if (firstCombined == Type.ERROR) {
             return Type.ERROR;
         }
-        members.add(last);
+        members.add(firstCombined);
+        for (BabbleParser.IntersectionTypeContext inter : avt.intersectionType()) {
+            Type arm = groupAnnotation(inter.nullableType(), scope, false);
+            if (arm == Type.ERROR) {
+                return Type.ERROR;
+            }
+            members.add(arm);
+        }
         return Type.union(members);
     }
 
@@ -1152,16 +1156,34 @@ final class TypeAnnotations {
     }
 
     private static int simpleTypeArgCount(BabbleParser.SimpleTypeContext simple) {
-        if (simple.OF() == null) {
+        BabbleParser.TypeArgumentsContext ta = simple.typeArguments();
+        if (ta == null) {
             return 0;
         }
-        return simple.nonParenNullableType() != null ? 1 : simple.typeArg().size();
+        return ta.nonParenNullableType() != null ? 1 : ta.typeArg().size();
     }
 
     static ParserRuleContext simpleTypeArgNode(BabbleParser.SimpleTypeContext simple, int index) {
-        return simple.nonParenNullableType() != null
-                ? simple.nonParenNullableType()
-                : simple.typeArg(index).type();
+        return typeArgumentNode(simple.typeArguments(), index);
+    }
+
+    private static ParserRuleContext climbSingleTypeParent(ParserRuleContext node) {
+        ParserRuleContext p = node.getParent();
+        if (p instanceof BabbleParser.NonParenTypeContext) {
+            p = p.getParent();
+        }
+        if (p instanceof BabbleParser.IntersectionTypeContext inter
+                && inter.nullableType().size() == 1) {
+            p = p.getParent();
+        }
+        if (p instanceof BabbleParser.UnionTypeContext union
+                && union.intersectionType().size() == 1) {
+            p = p.getParent();
+        }
+        if (p instanceof BabbleParser.TypeContext) {
+            p = p.getParent();
+        }
+        return p;
     }
 
     private static boolean isDirectInterfaceMethodType(
@@ -1169,42 +1191,15 @@ final class TypeAnnotations {
         if (scope == null || scope.kind != ScopeNode.Kind.INTERFACE_BODY) {
             return false;
         }
-        ParserRuleContext p = fn.getParent();
-        if (p instanceof BabbleParser.NonParenTypeContext) {
-            p = p.getParent();
-        }
-        if (p instanceof BabbleParser.BareTypeContext) {
-            p = p.getParent();
-        }
-        if (p instanceof BabbleParser.TypeContext) {
-            p = p.getParent();
-        }
-        if (p instanceof BabbleParser.OverloadTypeContext) {
-            p = p.getParent();
-            if (p instanceof BabbleParser.NonParenTypeContext) {
-                p = p.getParent();
-            }
-            if (p instanceof BabbleParser.BareTypeContext) {
-                p = p.getParent();
-            }
-            if (p instanceof BabbleParser.TypeContext) {
-                p = p.getParent();
-            }
+        ParserRuleContext p = climbSingleTypeParent(fn);
+        if (p instanceof BabbleParser.OverloadTypeContext ov) {
+            p = climbSingleTypeParent(ov);
         }
         return p instanceof BabbleParser.DefExpressionContext def && def.value == null;
     }
 
     private static String overloadTypeOwnerName(BabbleParser.OverloadTypeContext overload) {
-        ParserRuleContext p = overload.getParent();
-        if (p instanceof BabbleParser.NonParenTypeContext) {
-            p = p.getParent();
-        }
-        if (p instanceof BabbleParser.BareTypeContext) {
-            p = p.getParent();
-        }
-        if (p instanceof BabbleParser.TypeContext) {
-            p = p.getParent();
-        }
+        ParserRuleContext p = climbSingleTypeParent(overload);
         if (p instanceof BabbleParser.DefExpressionContext def) {
             return def.name.getText();
         }
@@ -1407,15 +1402,16 @@ final class TypeAnnotations {
     }
 
     private List<Type> resolveTypeArguments(BabbleParser.SimpleTypeContext type, ScopeNode scope) {
-        if (type.OF() == null) {
+        BabbleParser.TypeArgumentsContext ta = type.typeArguments();
+        if (ta == null) {
             return null;
         }
-        if (type.nonParenNullableType() != null) {
-            Type resolved = nonParenAnnotation(type.nonParenNullableType(), scope, false);
+        if (ta.nonParenNullableType() != null) {
+            Type resolved = nonParenAnnotation(ta.nonParenNullableType(), scope, false);
             return resolved == Type.ERROR ? null : List.of(resolved);
         }
-        List<Type> args = new ArrayList<>(type.typeArg().size());
-        for (BabbleParser.TypeArgContext arg : type.typeArg()) {
+        List<Type> args = new ArrayList<>(ta.typeArg().size());
+        for (BabbleParser.TypeArgContext arg : ta.typeArg()) {
             Type resolved = TupleTypeAnnotations.resolveTypeArg(this, arg, scope);
             if (resolved == Type.ERROR) {
                 return null;

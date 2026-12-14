@@ -3,7 +3,7 @@
 References: `BIP001` (object model & JVM interfaces), `BabbleObjects`, `BabbleClass`, `BabbleInterface`, `InterpretedInstance`, `Members`, `JavaDefaultCall`.
 
 ```babble
-;; babble preamble
+# babble preamble
 def dyn = fn (v: any?): any? -> ( v )
 def coerce of _T = fn io (x: shared any?): _T -> (
     def l: mut shared java.util.List of _T = java.util.ArrayList()
@@ -50,15 +50,15 @@ assert(f1(dbl).applyAsInt(4) == 10 and f2(dbl).applyAsInt(4) == 24)
 
 ```babble
 def R1 = record (x: int, private p: int = 9) (def _p = fn (): int -> (this.p))
-def R2 = record (x: int) ()
+def R2 = record (x: int)
 assert("" + R1(1) == "R1(x: 1)" and dyn(R1(1)) != dyn(R2(1)))
 ```
 
 ## Polymorphic union field read checks primitive definedness across classes
 
 ```babble
-def A = class (var x: int) ()
-def B = class (var x: int) ()
+def A = class (var x: int)
+def B = class (var x: int)
 def readX = fn (o: A | B): int -> ( o.x )
 assert(readX(A(10)) == 10 and readX(B(20)) == 20)
 ```
@@ -66,7 +66,7 @@ assert(readX(A(10)) == 10 and readX(B(20)) == 20)
 ## Mutable class fields update cleanly and non-value class toString formats class name
 
 ```babble
-def Box = class (var x: int) ()
+def Box = class (var x: int)
 def b = Box(1)
 b.x = 42
 assert(b.x == 42 and ("" + b).startsWith("Box@"))
@@ -75,7 +75,7 @@ assert(b.x == 42 and ("" + b).startsWith("Box@"))
 ## Polymorphic union field read detects primitive member used before definition
 
 ```babble
-def Other = class (var x: int) ()
+def Other = class (var x: int)
 def readX = fn (o: Bad | Other): int -> ( o.x )
 def Bad = class () (
     def y = readX(this)
@@ -112,7 +112,7 @@ assert(toStr(Box(1)) == "B1" and toStr(java.lang.StringBuilder("hi")) == "hi")
 ## Dynamic named constructor rejects missing required class parameter
 
 ```babble
-def Pair = class (def a: int, def b: int = 2) ()
+def Pair = class (def a: int, def b: int = 2)
 def DynB = type (fn (b: int = ..., z: int = ...): Pair) | (fn (z: int = ..., b: int = ...): Pair)
 def mk: DynB = coerce of (fn (b: int = ..., z: int = ...): Pair)(Pair)
 mk(b: 5)

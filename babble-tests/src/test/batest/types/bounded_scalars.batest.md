@@ -19,7 +19,7 @@ assert(a + b + c + d + e + f + g == 115 and h == 4L)
 ## Byte, short, and char bounds
 
 ```babble
-;; skip interpreter-lean: unsupported: char literal
+# skip interpreter-lean: unsupported: char literal
 def b: byte(0..<128) = 127
 def s: short(-10..10) = -10
 def c: char('a'..'z') = 'q'
@@ -29,7 +29,7 @@ assert(int(b) + int(s) == 117 and c == 'q')
 ## Type aliases name bounded scalars
 
 ```babble
-;; skip interpreter-lean: unsupported: 'type'
+# skip interpreter-lean: unsupported: 'type'
 def Pos = type int(> 0)
 def Percent = type int(0..100)
 def half = fn (p: Percent): Pos -> (p // 2 + 1)
@@ -39,7 +39,7 @@ assert(half(100) == 51 and half(0) == 1)
 ## A constant outside the bound is rejected
 
 ```babble
-;; skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble, interpreter-lean: expects a front-end error
 def x: int(> 0) = 0
 ```
 
@@ -50,7 +50,7 @@ Type error: expected int(> 0), got int
 ## Contradictory constraints are an empty bound
 
 ```babble
-;; skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble, interpreter-lean: expects a front-end error
 def x: int(> 10, < 5) = 7
 ```
 
@@ -61,7 +61,7 @@ Empty scalar bound: int(> 10, < 5)
 ## Bound literals must fit the base scalar
 
 ```babble
-;; skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble, interpreter-lean: expects a front-end error
 def x: byte(0..300) = 1
 ```
 
@@ -72,7 +72,7 @@ Invalid scalar bound: literal 300 is out of range for byte (-128..127)
 ## Scalar bounds require a discrete scalar
 
 ```babble
-;; skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble, interpreter-lean: expects a front-end error
 def x: float(0..10) = 1.0f
 ```
 
@@ -83,7 +83,7 @@ Scalar bounds require a discrete scalar type (byte, short, char, int, long), got
 ## Statically empty discrete range literals are rejected
 
 ```babble
-;; skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble, interpreter-lean: expects a front-end error
 def z = 5..<5
 ```
 
@@ -94,7 +94,7 @@ Empty discrete range: 5..<5
 ## Reversed inclusive range literal is empty
 
 ```babble
-;; skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble, interpreter-lean: expects a front-end error
 def z = 'z'..'a'
 ```
 
@@ -105,7 +105,7 @@ Empty discrete range: 'z'..'a'
 ## Unconstrained arguments do not satisfy a bounded parameter
 
 ```babble
-;; skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble, interpreter-lean: expects a front-end error
 def f = fn (x: int(> 0)): int -> (x)
 def g = fn (n: int): int -> (f(n))
 ```
@@ -133,8 +133,8 @@ assert(f(n) == 3)
 ## Bounded byte widens to an equally bounded int
 
 ```babble
-;; skip interpreter-lean: outside the fragment: bounded scalar types
-;; skip verifier-lean: Babble Core does not pass this case
+# skip interpreter-lean: outside the fragment: bounded scalar types
+# skip verifier-lean: Babble Core does not pass this case
 def f = fn (x: int(> 0)): int -> (x)
 def b: byte(> 0) = byte(3)
 assert(f(b) == 3)
@@ -143,7 +143,7 @@ assert(f(b) == 3)
 ## Unbounded byte does not widen to a bounded int
 
 ```babble
-;; skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble, interpreter-lean: expects a front-end error
 def f = fn (x: int(> 0)): int -> (x)
 def g = fn (b: byte): int -> (f(b))
 ```
@@ -163,7 +163,7 @@ assert(narrow(15) == 15)
 ## Wider bounds are not subtypes of narrower bounds
 
 ```babble
-;; skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble, interpreter-lean: expects a front-end error
 def narrow = fn (y: int(10..20)): int -> (y)
 def wide = fn (x: int(0..100)): int -> (narrow(x))
 ```
@@ -175,7 +175,7 @@ Type error: expected int(10..20), got int(0..100)
 ## Disjoint bounded scalars form a union
 
 ```babble
-;; skip interpreter-lean: unsupported: 'type'
+# skip interpreter-lean: unsupported: 'type'
 def Code = type int(0..9) | int(20..29)
 def bucket = fn (c: Code): int -> (if c < 10 then (1) else (2))
 assert(bucket(3) == 1 and bucket(25) == 2)
@@ -184,7 +184,7 @@ assert(bucket(3) == 1 and bucket(25) == 2)
 ## Overloads differing only in scalar bounds collide
 
 ```babble
-;; skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble, interpreter-lean: expects a front-end error
 def f = fn (x: int(> 0)): int -> (1)
 def g = fn (x: int(< 0)): int -> (2)
 def o = overload (f, g)
@@ -197,7 +197,7 @@ Ambiguous overloads of o: o(int) fits fn (x: int(> 0)): int and fn (x: int(< 0))
 ## Arrays of bounded scalars need 0 as default element
 
 ```babble
-;; skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble, interpreter-lean: expects a front-end error
 def a = array of int(> 0) (3)
 ```
 
@@ -208,7 +208,7 @@ No default element: array of int(> 0) does not include 0
 ## Arrays of bounded scalars including 0 zero-fill
 
 ```babble
-;; skip interpreter-lean: unsupported: 'array'
+# skip interpreter-lean: unsupported: 'array'
 def a = array of int(>= 0) (3)
 a.set(1, 7)
 assert(a.get(0) == 0 and a.get(1) == 7)
@@ -228,8 +228,8 @@ assert(v + w == -2)
 ## String length is a non-negative int
 
 ```babble
-;; skip interpreter-lean: outside the fragment: bounded scalar types
-;; skip verifier-lean: Babble Core does not pass this case
+# skip interpreter-lean: outside the fragment: bounded scalar types
+# skip verifier-lean: Babble Core does not pass this case
 def n: int(>= 0) = "hello".length()
 assert(n == 5)
 ```
@@ -238,14 +238,14 @@ assert(n == 5)
 
 ```babble
 def low = fn (n: int): int(0..255) -> (n & 255)
-def m: int(0..9) = 1234 mod 10
+def m: int(0..9) = 1234 % 10
 assert(low(-1) == 255 and low(256) == 0 and m == 4)
 ```
 
 ## Scalar conversions of constants carry their bounds
 
 ```babble
-;; skip interpreter-lean: unsupported: char literal
+# skip interpreter-lean: unsupported: char literal
 def b: byte(<= -1) = byte(-100)
 def c: char('A'..'Z') = char(65 + 2)
 assert(int(b) == -100 and c == 'C')
@@ -270,8 +270,8 @@ assert(ops(5) == 58)
 ## Conditional expressions and conversions satisfy their bounds
 
 ```babble
-;; skip interpreter-lean: outside the fragment: bounded scalar types
-;; skip verifier-lean: Babble Core does not pass this case
+# skip interpreter-lean: outside the fragment: bounded scalar types
+# skip verifier-lean: Babble Core does not pass this case
 def pick = fn (f: bool, n: int): int -> (
     def i: int(1..2) = if f then (1) else (2)
     def j: int(0..3) = if f then (n & 1) else (n & 3)
@@ -285,8 +285,8 @@ assert(pick(true, 5) == 12 and pick(false, 7) == 19)
 ## Overloads mixing a bounded scalar and another type
 
 ```babble
-;; skip interpreter-lean: outside the fragment: bounded scalar types
-;; skip verifier-lean: Babble Core does not pass this case
+# skip interpreter-lean: outside the fragment: bounded scalar types
+# skip verifier-lean: Babble Core does not pass this case
 def f = fn (x: int(> 0)): int -> (1)
 def g = fn (s: string): int -> (2)
 def o = overload (f, g)
@@ -296,8 +296,8 @@ assert(o(5) + o("a") == 3)
 ## Overloads mixing a bounded int and a long
 
 ```babble
-;; skip interpreter-lean: outside the fragment: bounded scalar types
-;; skip verifier-lean: Babble Core does not pass this case
+# skip interpreter-lean: outside the fragment: bounded scalar types
+# skip verifier-lean: Babble Core does not pass this case
 def f = fn (x: int(> 0)): int -> (1)
 def g = fn (x: long): int -> (2)
 def o = overload (f, g)
@@ -318,8 +318,8 @@ assert(h(true) == 10 and h(false) == 20)
 ## Overloads with disjoint bounded scalars of different widths
 
 ```babble
-;; skip interpreter-lean: outside the fragment: bounded scalar types
-;; skip verifier-lean: Babble Core does not pass this case
+# skip interpreter-lean: outside the fragment: bounded scalar types
+# skip verifier-lean: Babble Core does not pass this case
 def f = fn (x: int(> 0)): int -> (1)
 def g = fn (x: long(< 0)): int -> (2)
 def o = overload (f, g)
@@ -329,7 +329,7 @@ assert(o(5) + o(-5L) == 3)
 ## Overloads differing only in char bounds collide
 
 ```babble
-;; skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble, interpreter-lean: expects a front-end error
 def f = fn (c: char('a'..'m')): int -> (1)
 def g = fn (c: char('n'..'z')): int -> (2)
 def o = overload (f, g)
@@ -342,7 +342,7 @@ Ambiguous overloads of o: o(char) fits fn (c: char('a'..'m')): int and fn (c: ch
 ## Overloads accept a bounded byte argument
 
 ```babble
-;; skip interpreter-lean: unsupported: type byte
+# skip interpreter-lean: unsupported: type byte
 def f = fn (x: byte(> 0)): int -> (1)
 def g = fn (s: string): int -> (2)
 def o = overload (f, g)
@@ -353,7 +353,7 @@ assert(o(b) + o("z") == 3)
 ## Conversion from double carries no bound
 
 ```babble
-;; skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble, interpreter-lean: expects a front-end error
 def x: int(0..9) = int(2.5)
 ```
 
@@ -375,8 +375,8 @@ assert(h(-5) == 1 and h(0) == 2 and h(9) == 3)
 ## Overloads widen an int argument to a bounded long
 
 ```babble
-;; skip interpreter-lean: outside the fragment: bounded scalar types
-;; skip verifier-lean: Babble Core does not pass this case
+# skip interpreter-lean: outside the fragment: bounded scalar types
+# skip verifier-lean: Babble Core does not pass this case
 def f = fn (x: long(> 0L)): int -> (1)
 def g = fn (s: string): int -> (2)
 def o = overload (f, g)
@@ -386,8 +386,8 @@ assert(o(5) + o(5L) + o("a") == 4)
 ## Collection literals take bounded element hints
 
 ```babble
-;; skip interpreter-lean: outside the fragment: bounded scalar types
-;; skip verifier-lean: Babble Core does not pass this case
+# skip interpreter-lean: outside the fragment: bounded scalar types
+# skip verifier-lean: Babble Core does not pass this case
 def xs: list of int(> 0) = list(1, 2, 3)
 def ys = list of int(0..9)(4, 5)
 def zs: set of int(0..9) = set(1, 2)
@@ -397,8 +397,8 @@ assert(xs.size() + ys.size() + zs.size() == 7)
 ## Bounded operands mix with long arithmetic
 
 ```babble
-;; skip interpreter-lean: outside the fragment: bounded scalar types
-;; skip verifier-lean: Babble Core does not pass this case
+# skip interpreter-lean: outside the fragment: bounded scalar types
+# skip verifier-lean: Babble Core does not pass this case
 def f = fn (x: int(0..9)): long -> (long(x) & 255L)
 def g = fn (x: long(0L..9L)): long -> (x << 2)
 def h = fn (x: int(0..9)): long -> (x * 1000000L)
@@ -415,7 +415,7 @@ assert(not f(3))
 ## Out-of-range equality on a bounded byte is reported
 
 ```babble
-;; skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble, interpreter-lean: expects a front-end error
 def f = fn (b: byte(0..9)): bool -> (b == 300)
 ```
 
@@ -426,7 +426,7 @@ Out-of-range comparison: byte(0..9) (range -128..127) compared with 300 using '=
 ## A string argument does not satisfy a bounded parameter
 
 ```babble
-;; skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble, interpreter-lean: expects a front-end error
 def f = fn (x: int(> 0)): int -> (x)
 f("a")
 ```

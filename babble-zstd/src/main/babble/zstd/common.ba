@@ -1,26 +1,26 @@
-;; Pure-Babble Zstandard (RFC 8878) common types, constants, wire enums, LE I/O,
-;; backward bitstreams, and RFC 8878 sequence code tables (BIP060-I1).
-;; Imports only std/math; zero host dependencies (wasm-bare clean).
+# Pure-Babble Zstandard (RFC 8878) common types, constants, wire enums, LE I/O,
+# backward bitstreams, and RFC 8878 sequence code tables (BIP060-I1).
+# Imports only std/math; zero host dependencies (wasm-bare clean).
 
 def math = import("std/math")
 
-;; Public constants
+# Public constants
 export def MIN_LEVEL: int = 1
 export def DEFAULT_LEVEL: int = 3
 export def MAX_LEVEL: int = 19
 export def MAX_BLOCK_SIZE: int = 131072
-export def DEFAULT_MAX_WINDOW_SIZE: int = 134217728  ;; 128 MiB (windowLog 27, matching libzstd)
-export def DEFAULT_MAX_OUTPUT_SIZE: int = 268435456  ;; 256 MiB (one-shot decompress default)
+export def DEFAULT_MAX_WINDOW_SIZE: int = 134217728  # 128 MiB (windowLog 27, matching libzstd)
+export def DEFAULT_MAX_OUTPUT_SIZE: int = 268435456  # 256 MiB (one-shot decompress default)
 
-;; RFC 8878 magic numbers (signed two's-complement decimal; Babble has decimal literals only)
-export def ZSTD_MAGIC: int = -47205080            ;; 0xFD2FB528
-export def SKIPPABLE_MAGIC_BASE: int = 407710288  ;; 0x184D2A50
-export def SKIPPABLE_MAGIC_MASK: int = -16        ;; 0xFFFFFFF0
-export def DICT_MAGIC: int = -332356553           ;; 0xEC30A437
+# RFC 8878 magic numbers (signed two's-complement decimal; Babble has decimal literals only)
+export def ZSTD_MAGIC: int = -47205080            # 0xFD2FB528
+export def SKIPPABLE_MAGIC_BASE: int = 407710288  # 0x184D2A50
+export def SKIPPABLE_MAGIC_MASK: int = -16        # 0xFFFFFFF0
+export def DICT_MAGIC: int = -332356553           # 0xEC30A437
 
-;; Codec limits
-export def MAX_ENCODER_WINDOW_LOG: int = 23  ;; 8 MiB encoder window cap (BIP060-D4)
-export def MIN_WINDOW_LOG: int = 10          ;; 1 KiB
+# Codec limits
+export def MAX_ENCODER_WINDOW_LOG: int = 23  # 8 MiB encoder window cap (BIP060-D4)
+export def MIN_WINDOW_LOG: int = 10          # 1 KiB
 export def MAX_HUFF_BITS: int = 11
 export def MAX_LL_CODE: int = 35
 export def MAX_ML_CODE: int = 52
@@ -30,7 +30,7 @@ export def ML_MAX_ACC_LOG: int = 9
 export def OF_MAX_ACC_LOG: int = 8
 export def HUF_WEIGHT_MAX_ACC_LOG: int = 6
 
-;; Public BIP056 symbolic enums
+# Public BIP056 symbolic enums
 export def ZstdErrorKind = enum (
     def CORRUPTION
     def TRUNCATED
@@ -47,7 +47,7 @@ export def FrameKind = enum (
     def SKIPPABLE
 )
 
-;; Declaration-ordered strategy tiers (FAST < DFAST < GREEDY < LAZY < LAZY2)
+# Declaration-ordered strategy tiers (FAST < DFAST < GREEDY < LAZY < LAZY2)
 export def CompressionStrategy = enum (
     def FAST
     def DFAST
@@ -56,7 +56,7 @@ export def CompressionStrategy = enum (
     def LAZY2
 )
 
-;; Internal RFC 8878 wire tags & state machine enums (BIP060-D8)
+# Internal RFC 8878 wire tags & state machine enums (BIP060-D8)
 export def BlockType = enum of int (
     def RAW = 0
     def RLE = 1
@@ -87,12 +87,12 @@ export def DecoderState = enum (
     def FRAME_DONE
 )
 
-;; Public records
+# Public records
 export def ZstdError = record (
     kind: ZstdErrorKind,
     message: string,
     offset: int = -1
-) ()
+)
 
 export def FrameInfo = record (
     kind: FrameKind,
@@ -102,15 +102,15 @@ export def FrameInfo = record (
     hasChecksum: bool,
     dictId: int,
     headerSize: int
-) ()
+)
 
 export def StepResult = record (
     consumed: int,
     produced: int,
     done: bool
-) ()
+)
 
-;; Signed byte / bit helpers
+# Signed byte / bit helpers
 export def u8 = fn axiom pure nothrow (v: int): byte -> (byte((v << 24) >> 24))
 
 export def low32 = fn axiom pure nothrow (v: long): int -> (int((v << 32) >> 32))
@@ -127,7 +127,7 @@ export def u64Gt = fn nothrow (a: long, b: long): bool -> (
     (a ^ (1L << 63)) > (b ^ (1L << 63))
 )
 
-;; Strategy and utility functions
+# Strategy and utility functions
 export def strategyForLevel = fn (level: int): CompressionStrategy -> (
     if level < MIN_LEVEL or level > MAX_LEVEL then (
         throw ZstdError(ZstdErrorKind.INVALID_ARGUMENT, "Compression level out of range (1..19): " + level)
@@ -164,9 +164,9 @@ export def validateSlice = fn (size: int, offset: int, len: int, label: string):
     actualLen
 )
 
-export def copyBytes = fn (src: array of byte, srcOff: int, dst: mut array of byte, dstOff: int, len: int): null -> (
+export def copyBytes = fn (src: array of byte, srcOff: int, dst: mut array of byte, dstOff: int, len: int): void -> (
     var i = 0
-    while i < len then (
+    while i < len do (
         dst.set(dstOff + i, src.get(srcOff + i))
         i += 1
     )
@@ -176,14 +176,14 @@ export def copyBytes = fn (src: array of byte, srcOff: int, dst: mut array of by
 export def sliceBytes = fn (src: array of byte, offset: int, len: int): mut unique array of byte -> (
     def out = array of byte (len)
     var i = 0
-    while i < len then (
+    while i < len do (
         out.set(i, src.get(offset + i))
         i += 1
     )
     out
 )
 
-;; Little-endian integer reads
+# Little-endian integer reads
 export def readU16LE = fn (buf: array of byte, off: int): int -> (
     (int(buf.get(off)) & 255) | ((int(buf.get(off + 1)) & 255) << 8)
 )
@@ -206,21 +206,21 @@ export def readI64LE = fn (buf: array of byte, off: int): long -> (
     lo | hi
 )
 
-;; Little-endian integer writes
-export def writeU16LE = fn (dst: mut array of byte, off: int, v: int): null -> (
+# Little-endian integer writes
+export def writeU16LE = fn (dst: mut array of byte, off: int, v: int): void -> (
     dst.set(off, u8(v))
     dst.set(off + 1, u8(v >>> 8))
     null
 )
 
-export def writeU24LE = fn (dst: mut array of byte, off: int, v: int): null -> (
+export def writeU24LE = fn (dst: mut array of byte, off: int, v: int): void -> (
     dst.set(off, u8(v))
     dst.set(off + 1, u8(v >>> 8))
     dst.set(off + 2, u8(v >>> 16))
     null
 )
 
-export def writeI32LE = fn (dst: mut array of byte, off: int, v: int): null -> (
+export def writeI32LE = fn (dst: mut array of byte, off: int, v: int): void -> (
     dst.set(off, u8(v))
     dst.set(off + 1, u8(v >>> 8))
     dst.set(off + 2, u8(v >>> 16))
@@ -228,7 +228,7 @@ export def writeI32LE = fn (dst: mut array of byte, off: int, v: int): null -> (
     null
 )
 
-export def writeI64LE = fn (dst: mut array of byte, off: int, v: long): null -> (
+export def writeI64LE = fn (dst: mut array of byte, off: int, v: long): void -> (
     dst.set(off, u8(int(v & 255L)))
     dst.set(off + 1, u8(int((v >>> 8) & 255L)))
     dst.set(off + 2, u8(int((v >>> 16) & 255L)))
@@ -252,19 +252,19 @@ export def writeSkippableFrame = fn (payload: array of byte, variant: int = 0): 
     out
 )
 
-;; Growable byte buffer (pure portable)
+# Growable byte buffer (pure portable)
 export def ByteBuf = class (initialCapacity: int = 256) (
     private var buf: mut array of byte = array of byte (if initialCapacity < 16 then (16) else (initialCapacity))
     private var len: int = 0
 
-    def ensure = fn mut (extra: int): null -> (
+    def ensure = fn mut (extra: int): void -> (
         def needed = this.len + extra
-        if needed <= this.buf.size() then (return null)
+        if needed <= this.buf.size() then (return)
         var newCap = this.buf.size() * 2
         if newCap < needed then (newCap = needed)
         def next = array of byte (newCap)
         var i = 0
-        while i < this.len then (
+        while i < this.len do (
             next.set(i, this.buf.get(i))
             i += 1
         )
@@ -272,25 +272,25 @@ export def ByteBuf = class (initialCapacity: int = 256) (
         null
     )
 
-    def writeByte = fn mut (b: int): null -> (
+    def writeByte = fn mut (b: int): void -> (
         this.ensure(1)
         this.buf.set(this.len, u8(b))
         this.len += 1
         null
     )
 
-    def writeRawByte = fn mut (b: byte): null -> (
+    def writeRawByte = fn mut (b: byte): void -> (
         this.ensure(1)
         this.buf.set(this.len, b)
         this.len += 1
         null
     )
 
-    def writeBytes = fn mut (src: array of byte, off: int, count: int): null -> (
-        if count <= 0 then (return null)
+    def writeBytes = fn mut (src: array of byte, off: int, count: int): void -> (
+        if count <= 0 then (return)
         this.ensure(count)
         var i = 0
-        while i < count then (
+        while i < count do (
             this.buf.set(this.len + i, src.get(off + i))
             i += 1
         )
@@ -298,28 +298,28 @@ export def ByteBuf = class (initialCapacity: int = 256) (
         null
     )
 
-    def writeU16LE = fn mut (v: int): null -> (
+    def writeU16LE = fn mut (v: int): void -> (
         this.ensure(2)
         writeU16LE(this.buf, this.len, v)
         this.len += 2
         null
     )
 
-    def writeU24LE = fn mut (v: int): null -> (
+    def writeU24LE = fn mut (v: int): void -> (
         this.ensure(3)
         writeU24LE(this.buf, this.len, v)
         this.len += 3
         null
     )
 
-    def writeI32LE = fn mut (v: int): null -> (
+    def writeI32LE = fn mut (v: int): void -> (
         this.ensure(4)
         writeI32LE(this.buf, this.len, v)
         this.len += 4
         null
     )
 
-    def writeI64LE = fn mut (v: long): null -> (
+    def writeI64LE = fn mut (v: long): void -> (
         this.ensure(8)
         writeI64LE(this.buf, this.len, v)
         this.len += 8
@@ -330,12 +330,12 @@ export def ByteBuf = class (initialCapacity: int = 256) (
 
     def get = fn (idx: int): byte -> (this.buf.get(idx))
 
-    def set = fn mut (idx: int, v: byte): null -> (
+    def set = fn mut (idx: int, v: byte): void -> (
         this.buf.set(idx, v)
         null
     )
 
-    def reset = fn mut (): null -> (
+    def reset = fn mut (): void -> (
         this.len = 0
         null
     )
@@ -345,8 +345,8 @@ export def ByteBuf = class (initialCapacity: int = 256) (
     )
 )
 
-;; RFC 8878 Backward Bitstream Reader (reads MSB-to-LSB starting below sentinel 1-bit in last byte).
-;; Keeps src borrowed per call so callers never need shared arrays (BIP053).
+# RFC 8878 Backward Bitstream Reader (reads MSB-to-LSB starting below sentinel 1-bit in last byte).
+# Keeps src borrowed per call so callers never need shared arrays (BIP053).
 export def BackBitReader = class (
     private def start: int,
     private def length: int
@@ -355,7 +355,7 @@ export def BackBitReader = class (
     private var bitsCount: int = 0
     private var bytePos: int = 0
 
-    def open = fn mut (src: array of byte): null -> (
+    def open = fn mut (src: array of byte): void -> (
         if this.length <= 0 then (
             throw ZstdError(ZstdErrorKind.CORRUPTION, "Empty backward bitstream", this.start)
         )
@@ -372,8 +372,8 @@ export def BackBitReader = class (
         null
     )
 
-    def refill = fn mut (src: array of byte): null -> (
-        while this.bitsCount <= 56 and this.bytePos >= this.start then (
+    def refill = fn mut (src: array of byte): void -> (
+        while this.bitsCount <= 56 and this.bytePos >= this.start do (
             def b = int(src.get(this.bytePos)) & 255
             this.bits = (this.bits << 8) | long(b)
             this.bitsCount += 8
@@ -405,8 +405,8 @@ export def BackBitReader = class (
         )
     )
 
-    def consumeBits = fn mut (src: array of byte, n: int): null -> (
-        if n == 0 then (return null)
+    def consumeBits = fn mut (src: array of byte, n: int): void -> (
+        if n == 0 then (return)
         if this.bitsCount < n then (this.refill(src))
         if this.bitsCount < n then (
             throw ZstdError(ZstdErrorKind.CORRUPTION, "Backward bitstream underflow", this.start)
@@ -423,7 +423,7 @@ export def BackBitReader = class (
         this.bitsCount == 0 and this.bytePos < this.start
     )
 
-    def verifyConsumed = fn (): null -> (
+    def verifyConsumed = fn (): void -> (
         if not this.isEmpty() then (
             throw ZstdError(ZstdErrorKind.CORRUPTION, "Backward bitstream has unconsumed bits: " + this.remainingBits(), this.start)
         )
@@ -431,14 +431,14 @@ export def BackBitReader = class (
     )
 )
 
-;; RFC 8878 Backward Bitstream Writer (packs LSB-first and appends sentinel 1-bit)
+# RFC 8878 Backward Bitstream Writer (packs LSB-first and appends sentinel 1-bit)
 export def BackBitWriter = class (initialCapacity: int = 256) (
     private def out: mut ByteBuf = ByteBuf(initialCapacity)
     private var container: long = 0L
     private var bitPos: int = 0
 
-    def flushBytes = fn mut (): null -> (
-        while this.bitPos >= 8 then (
+    def flushBytes = fn mut (): void -> (
+        while this.bitPos >= 8 do (
             this.out.writeByte(int(this.container & 255L))
             this.container = this.container >>> 8
             this.bitPos -= 8
@@ -446,8 +446,8 @@ export def BackBitWriter = class (initialCapacity: int = 256) (
         null
     )
 
-    def writeBits = fn mut (value: int, nbBits: int): null -> (
-        if nbBits == 0 then (return null)
+    def writeBits = fn mut (value: int, nbBits: int): void -> (
+        if nbBits == 0 then (return)
         if this.bitPos + nbBits > 56 then (this.flushBytes())
         def mask = (1L << nbBits) - 1L
         this.container = this.container | ((long(value) & mask) << this.bitPos)
@@ -460,7 +460,7 @@ export def BackBitWriter = class (initialCapacity: int = 256) (
         this.flushBytes()
         this.container = this.container | (1L << this.bitPos)
         this.bitPos += 1
-        while this.bitPos > 0 then (
+        while this.bitPos > 0 do (
             this.out.writeByte(int(this.container & 255L))
             this.container = this.container >>> 8
             this.bitPos -= 8
@@ -470,7 +470,7 @@ export def BackBitWriter = class (initialCapacity: int = 256) (
         this.out.toBytes()
     )
 
-    def reset = fn mut (): null -> (
+    def reset = fn mut (): void -> (
         this.out.reset()
         this.container = 0L
         this.bitPos = 0
@@ -478,7 +478,7 @@ export def BackBitWriter = class (initialCapacity: int = 256) (
     )
 )
 
-;; RFC 8878 §3.1.1.3.2.1.1 Literal Length Code tables (codes 0..35)
+# RFC 8878 §3.1.1.3.2.1.1 Literal Length Code tables (codes 0..35)
 export def llBaseline = fn nothrow (code: int): int -> (
     match code
         case 0..15 then (code)
@@ -526,7 +526,7 @@ export def llBits = fn nothrow (code: int): int -> (
         else (0)
 )
 
-;; RFC 8878 §3.1.1.3.2.1.2 Match Length Code tables (codes 0..52)
+# RFC 8878 §3.1.1.3.2.1.2 Match Length Code tables (codes 0..52)
 export def mlBaseline = fn nothrow (code: int): int -> (
     match code
         case 0..31 then (code + 3)

@@ -1,36 +1,36 @@
-;; Layer 3: Structured Parallel Combinators (BIP043-I5).
-;; Pure portable sequential implementation (WASM_JS, WASM_BARE, babblebabble, forcePortable).
-;; JVM and Interpreter load std/parallel.jvm.ba for multi-threaded execution via PlatformRuntime.
+# Layer 3: Structured Parallel Combinators (BIP043-I5).
+# Pure portable sequential implementation (WASM_JS, WASM_BARE, babblebabble, forcePortable).
+# JVM and Interpreter load std/parallel.jvm.ba for multi-threaded execution via PlatformRuntime.
 
-;; --- map ---
+# --- map ---
 
-def mapRange = fn of (U: Send) threadsafe calling f (
+def mapRange of (U: Send) = fn threadsafe calling f (
     r: range of int,
     f: fn threadsafe (int): shared U,
     threads: int = 0,
     chunkSize: int = 0
 ): mut unique list of U -> (
     def out = list of U ()
-    for x in r then (
+    for x in r do (
         out.add(f(x))
     )
     out
 )
 
-def mapLongRange = fn of (U: Send) threadsafe calling f (
+def mapLongRange of (U: Send) = fn threadsafe calling f (
     r: range of long,
     f: fn threadsafe (long): shared U,
     threads: int = 0,
     chunkSize: int = 0
 ): mut unique list of U -> (
     def out = list of U ()
-    for x in r then (
+    for x in r do (
         out.add(f(x))
     )
     out
 )
 
-def mapList = fn of (T: Sync, U: Send) threadsafe calling f (
+def mapList of (T: Sync, U: Send) = fn threadsafe calling f (
     xs: list of T,
     f: fn threadsafe (T): shared U,
     threads: int = 0,
@@ -39,14 +39,14 @@ def mapList = fn of (T: Sync, U: Send) threadsafe calling f (
     def out = list of U ()
     var i = 0
     def n = xs.size()
-    while i < n then (
+    while i < n do (
         out.add(f(xs.get(i)))
         i += 1
     )
     out
 )
 
-def mapArray = fn of (T: Sync, U: Send) threadsafe calling f (
+def mapArray of (T: Sync, U: Send) = fn threadsafe calling f (
     arr: array of T,
     f: fn threadsafe (T): shared U,
     threads: int = 0,
@@ -55,14 +55,14 @@ def mapArray = fn of (T: Sync, U: Send) threadsafe calling f (
     def out = list of U ()
     var i = 0
     def n = arr.size()
-    while i < n then (
+    while i < n do (
         out.add(f(arr.get(i)))
         i += 1
     )
     out
 )
 
-def mapIntArray = fn of (U: Send) threadsafe calling f (
+def mapIntArray of (U: Send) = fn threadsafe calling f (
     arr: array of int,
     f: fn threadsafe (int): shared U,
     threads: int = 0,
@@ -71,14 +71,14 @@ def mapIntArray = fn of (U: Send) threadsafe calling f (
     def out = list of U ()
     var i = 0
     def n = arr.size()
-    while i < n then (
+    while i < n do (
         out.add(f(arr.get(i)))
         i += 1
     )
     out
 )
 
-def mapLongArray = fn of (U: Send) threadsafe calling f (
+def mapLongArray of (U: Send) = fn threadsafe calling f (
     arr: array of long,
     f: fn threadsafe (long): shared U,
     threads: int = 0,
@@ -87,14 +87,14 @@ def mapLongArray = fn of (U: Send) threadsafe calling f (
     def out = list of U ()
     var i = 0
     def n = arr.size()
-    while i < n then (
+    while i < n do (
         out.add(f(arr.get(i)))
         i += 1
     )
     out
 )
 
-def mapDoubleArray = fn of (U: Send) threadsafe calling f (
+def mapDoubleArray of (U: Send) = fn threadsafe calling f (
     arr: array of double,
     f: fn threadsafe (double): shared U,
     threads: int = 0,
@@ -103,7 +103,7 @@ def mapDoubleArray = fn of (U: Send) threadsafe calling f (
     def out = list of U ()
     var i = 0
     def n = arr.size()
-    while i < n then (
+    while i < n do (
         out.add(f(arr.get(i)))
         i += 1
     )
@@ -114,7 +114,7 @@ export def mapLong = mapLongRange
 
 export def map = overload (mapRange, mapList, mapArray, mapIntArray, mapLongArray, mapDoubleArray)
 
-;; --- filter ---
+# --- filter ---
 
 def filterRange = fn threadsafe calling pred (
     r: range of int,
@@ -123,7 +123,7 @@ def filterRange = fn threadsafe calling pred (
     chunkSize: int = 0
 ): mut unique list of int -> (
     def out = list of int ()
-    for x in r then (
+    for x in r do (
         if pred(x) then (
             out.add(x)
         )
@@ -131,7 +131,7 @@ def filterRange = fn threadsafe calling pred (
     out
 )
 
-def filterList = fn of (T: Send & Sync) threadsafe calling pred (
+def filterList of (T: Send & Sync) = fn threadsafe calling pred (
     xs: list of shared T,
     pred: fn threadsafe (T): bool,
     threads: int = 0,
@@ -140,7 +140,7 @@ def filterList = fn of (T: Send & Sync) threadsafe calling pred (
     def out = list of T ()
     var i = 0
     def n = xs.size()
-    while i < n then (
+    while i < n do (
         def item = xs.get(i)
         if pred(item) then (
             out.add(item)
@@ -150,7 +150,7 @@ def filterList = fn of (T: Send & Sync) threadsafe calling pred (
     out
 )
 
-def filterArray = fn of (T: Send & Sync) threadsafe calling pred (
+def filterArray of (T: Send & Sync) = fn threadsafe calling pred (
     arr: array of shared T,
     pred: fn threadsafe (T): bool,
     threads: int = 0,
@@ -159,7 +159,7 @@ def filterArray = fn of (T: Send & Sync) threadsafe calling pred (
     def out = list of T ()
     var i = 0
     def n = arr.size()
-    while i < n then (
+    while i < n do (
         def item = arr.get(i)
         if pred(item) then (
             out.add(item)
@@ -178,7 +178,7 @@ def filterIntArray = fn threadsafe calling pred (
     def out = list of int ()
     var i = 0
     def n = arr.size()
-    while i < n then (
+    while i < n do (
         def item = arr.get(i)
         if pred(item) then (
             out.add(item)
@@ -197,7 +197,7 @@ def filterLongArray = fn threadsafe calling pred (
     def out = list of long ()
     var i = 0
     def n = arr.size()
-    while i < n then (
+    while i < n do (
         def item = arr.get(i)
         if pred(item) then (
             out.add(item)
@@ -216,7 +216,7 @@ def filterDoubleArray = fn threadsafe calling pred (
     def out = list of double ()
     var i = 0
     def n = arr.size()
-    while i < n then (
+    while i < n do (
         def item = arr.get(i)
         if pred(item) then (
             out.add(item)
@@ -235,7 +235,7 @@ export def filter = overload (
     filterDoubleArray
 )
 
-;; --- reduce ---
+# --- reduce ---
 
 def reduceRangeDirect = fn threadsafe calling combine (
     r: range of int,
@@ -245,13 +245,13 @@ def reduceRangeDirect = fn threadsafe calling combine (
     chunkSize: int = 0
 ): int -> (
     var acc = seed
-    for x in r then (
+    for x in r do (
         acc = combine(acc, x)
     )
     acc
 )
 
-def reduceListDirect = fn of (T: Send & Sync) threadsafe calling combine (
+def reduceListDirect of (T: Send & Sync) = fn threadsafe calling combine (
     xs: list of T,
     seed: T,
     combine: fn threadsafe associative (T, T): T,
@@ -261,14 +261,14 @@ def reduceListDirect = fn of (T: Send & Sync) threadsafe calling combine (
     var acc = seed
     var i = 0
     def n = xs.size()
-    while i < n then (
+    while i < n do (
         acc = combine(acc, xs.get(i))
         i += 1
     )
     acc
 )
 
-def reduceArrayDirect = fn of (T: Send & Sync) threadsafe calling combine (
+def reduceArrayDirect of (T: Send & Sync) = fn threadsafe calling combine (
     arr: array of T,
     seed: T,
     combine: fn threadsafe associative (T, T): T,
@@ -278,7 +278,7 @@ def reduceArrayDirect = fn of (T: Send & Sync) threadsafe calling combine (
     var acc = seed
     var i = 0
     def n = arr.size()
-    while i < n then (
+    while i < n do (
         acc = combine(acc, arr.get(i))
         i += 1
     )
@@ -295,7 +295,7 @@ def reduceIntArrayDirect = fn threadsafe calling combine (
     var acc = seed
     var i = 0
     def n = arr.size()
-    while i < n then (
+    while i < n do (
         acc = combine(acc, arr.get(i))
         i += 1
     )
@@ -312,7 +312,7 @@ def reduceLongArrayDirect = fn threadsafe calling combine (
     var acc = seed
     var i = 0
     def n = arr.size()
-    while i < n then (
+    while i < n do (
         acc = combine(acc, arr.get(i))
         i += 1
     )
@@ -329,14 +329,14 @@ def reduceDoubleArrayDirect = fn threadsafe calling combine (
     var acc = seed
     var i = 0
     def n = arr.size()
-    while i < n then (
+    while i < n do (
         acc = combine(acc, arr.get(i))
         i += 1
     )
     acc
 )
 
-def reduceRange = fn of (R: Send) threadsafe calling (mapper, combine) (
+def reduceRange of (R: Send) = fn threadsafe calling (mapper, combine) (
     r: range of int,
     seed: R,
     mapper: fn threadsafe (int): R,
@@ -345,13 +345,13 @@ def reduceRange = fn of (R: Send) threadsafe calling (mapper, combine) (
     chunkSize: int = 0
 ): R -> (
     var acc = seed
-    for x in r then (
+    for x in r do (
         acc = combine(acc, mapper(x))
     )
     acc
 )
 
-def reduceList = fn of (T: Sync, R: Send) threadsafe calling (mapper, combine) (
+def reduceList of (T: Sync, R: Send) = fn threadsafe calling (mapper, combine) (
     xs: list of T,
     seed: R,
     mapper: fn threadsafe (T): R,
@@ -362,14 +362,14 @@ def reduceList = fn of (T: Sync, R: Send) threadsafe calling (mapper, combine) (
     var acc = seed
     var i = 0
     def n = xs.size()
-    while i < n then (
+    while i < n do (
         acc = combine(acc, mapper(xs.get(i)))
         i += 1
     )
     acc
 )
 
-def reduceArray = fn of (T: Sync, R: Send) threadsafe calling (mapper, combine) (
+def reduceArray of (T: Sync, R: Send) = fn threadsafe calling (mapper, combine) (
     arr: array of T,
     seed: R,
     mapper: fn threadsafe (T): R,
@@ -380,14 +380,14 @@ def reduceArray = fn of (T: Sync, R: Send) threadsafe calling (mapper, combine) 
     var acc = seed
     var i = 0
     def n = arr.size()
-    while i < n then (
+    while i < n do (
         acc = combine(acc, mapper(arr.get(i)))
         i += 1
     )
     acc
 )
 
-def reduceIntArray = fn of (R: Send) threadsafe calling (mapper, combine) (
+def reduceIntArray of (R: Send) = fn threadsafe calling (mapper, combine) (
     arr: array of int,
     seed: R,
     mapper: fn threadsafe (int): R,
@@ -398,14 +398,14 @@ def reduceIntArray = fn of (R: Send) threadsafe calling (mapper, combine) (
     var acc = seed
     var i = 0
     def n = arr.size()
-    while i < n then (
+    while i < n do (
         acc = combine(acc, mapper(arr.get(i)))
         i += 1
     )
     acc
 )
 
-def reduceLongArray = fn of (R: Send) threadsafe calling (mapper, combine) (
+def reduceLongArray of (R: Send) = fn threadsafe calling (mapper, combine) (
     arr: array of long,
     seed: R,
     mapper: fn threadsafe (long): R,
@@ -416,14 +416,14 @@ def reduceLongArray = fn of (R: Send) threadsafe calling (mapper, combine) (
     var acc = seed
     var i = 0
     def n = arr.size()
-    while i < n then (
+    while i < n do (
         acc = combine(acc, mapper(arr.get(i)))
         i += 1
     )
     acc
 )
 
-def reduceDoubleArray = fn of (R: Send) threadsafe calling (mapper, combine) (
+def reduceDoubleArray of (R: Send) = fn threadsafe calling (mapper, combine) (
     arr: array of double,
     seed: R,
     mapper: fn threadsafe (double): R,
@@ -434,7 +434,7 @@ def reduceDoubleArray = fn of (R: Send) threadsafe calling (mapper, combine) (
     var acc = seed
     var i = 0
     def n = arr.size()
-    while i < n then (
+    while i < n do (
         acc = combine(acc, mapper(arr.get(i)))
         i += 1
     )
@@ -456,44 +456,44 @@ export def reduce = overload (
     reduceDoubleArray
 )
 
-;; --- forEach ---
+# --- forEach ---
 
 def forEachRange = fn io threadsafe calling f (
     r: range of int,
     f: fn io threadsafe (int): any?,
     threads: int = 0,
     chunkSize: int = 0
-): null -> (
-    for x in r then (
+): void -> (
+    for x in r do (
         f(x)
     )
     null
 )
 
-def forEachList = fn of (T: Sync) io threadsafe calling f (
+def forEachList of (T: Sync) = fn io threadsafe calling f (
     xs: list of T,
     f: fn io threadsafe (T): any?,
     threads: int = 0,
     chunkSize: int = 0
-): null -> (
+): void -> (
     var i = 0
     def n = xs.size()
-    while i < n then (
+    while i < n do (
         f(xs.get(i))
         i += 1
     )
     null
 )
 
-def forEachArray = fn of (T: Sync) io threadsafe calling f (
+def forEachArray of (T: Sync) = fn io threadsafe calling f (
     arr: array of T,
     f: fn io threadsafe (T): any?,
     threads: int = 0,
     chunkSize: int = 0
-): null -> (
+): void -> (
     var i = 0
     def n = arr.size()
-    while i < n then (
+    while i < n do (
         f(arr.get(i))
         i += 1
     )
@@ -505,10 +505,10 @@ def forEachIntArray = fn io threadsafe calling f (
     f: fn io threadsafe (int): any?,
     threads: int = 0,
     chunkSize: int = 0
-): null -> (
+): void -> (
     var i = 0
     def n = arr.size()
-    while i < n then (
+    while i < n do (
         f(arr.get(i))
         i += 1
     )
@@ -520,10 +520,10 @@ def forEachLongArray = fn io threadsafe calling f (
     f: fn io threadsafe (long): any?,
     threads: int = 0,
     chunkSize: int = 0
-): null -> (
+): void -> (
     var i = 0
     def n = arr.size()
-    while i < n then (
+    while i < n do (
         f(arr.get(i))
         i += 1
     )
@@ -535,10 +535,10 @@ def forEachDoubleArray = fn io threadsafe calling f (
     f: fn io threadsafe (double): any?,
     threads: int = 0,
     chunkSize: int = 0
-): null -> (
+): void -> (
     var i = 0
     def n = arr.size()
-    while i < n then (
+    while i < n do (
         f(arr.get(i))
         i += 1
     )
@@ -554,32 +554,32 @@ export def forEach = overload (
     forEachDoubleArray
 )
 
-;; --- fill ---
+# --- fill ---
 
-def fillList = fn of (T: Send) threadsafe calling f (
+def fillList of (T: Send) = fn threadsafe calling f (
     dst: mut list of T,
     f: fn threadsafe (int): shared T,
     threads: int = 0,
     chunkSize: int = 0
-): null -> (
+): void -> (
     var i = 0
     def n = dst.size()
-    while i < n then (
+    while i < n do (
         dst.set(i, f(i))
         i += 1
     )
     null
 )
 
-def fillArray = fn of (T: Send) threadsafe calling f (
+def fillArray of (T: Send) = fn threadsafe calling f (
     dst: mut array of T,
     f: fn threadsafe (int): shared T,
     threads: int = 0,
     chunkSize: int = 0
-): null -> (
+): void -> (
     var i = 0
     def n = dst.size()
-    while i < n then (
+    while i < n do (
         dst.set(i, f(i))
         i += 1
     )
@@ -591,10 +591,10 @@ def fillIntArray = fn threadsafe calling f (
     f: fn threadsafe (int): int,
     threads: int = 0,
     chunkSize: int = 0
-): null -> (
+): void -> (
     var i = 0
     def n = dst.size()
-    while i < n then (
+    while i < n do (
         dst.set(i, f(i))
         i += 1
     )
@@ -606,10 +606,10 @@ def fillLongArray = fn threadsafe calling f (
     f: fn threadsafe (int): long,
     threads: int = 0,
     chunkSize: int = 0
-): null -> (
+): void -> (
     var i = 0
     def n = dst.size()
-    while i < n then (
+    while i < n do (
         dst.set(i, f(i))
         i += 1
     )
@@ -621,10 +621,10 @@ def fillDoubleArray = fn threadsafe calling f (
     f: fn threadsafe (int): double,
     threads: int = 0,
     chunkSize: int = 0
-): null -> (
+): void -> (
     var i = 0
     def n = dst.size()
-    while i < n then (
+    while i < n do (
         dst.set(i, f(i))
         i += 1
     )
@@ -633,32 +633,32 @@ def fillDoubleArray = fn threadsafe calling f (
 
 export def fill = overload (fillList, fillArray, fillIntArray, fillLongArray, fillDoubleArray)
 
-;; --- mapInPlace ---
+# --- mapInPlace ---
 
-def mapInPlaceList = fn of (T: Send & Sync) threadsafe calling f (
+def mapInPlaceList of (T: Send & Sync) = fn threadsafe calling f (
     xs: mut list of T,
     f: fn threadsafe (T): shared T,
     threads: int = 0,
     chunkSize: int = 0
-): null -> (
+): void -> (
     var i = 0
     def n = xs.size()
-    while i < n then (
+    while i < n do (
         xs.set(i, f(xs.get(i)))
         i += 1
     )
     null
 )
 
-def mapInPlaceArray = fn of (T: Send & Sync) threadsafe calling f (
+def mapInPlaceArray of (T: Send & Sync) = fn threadsafe calling f (
     xs: mut array of T,
     f: fn threadsafe (T): shared T,
     threads: int = 0,
     chunkSize: int = 0
-): null -> (
+): void -> (
     var i = 0
     def n = xs.size()
-    while i < n then (
+    while i < n do (
         xs.set(i, f(xs.get(i)))
         i += 1
     )
@@ -670,10 +670,10 @@ def mapInPlaceIntArray = fn threadsafe calling f (
     f: fn threadsafe (int): int,
     threads: int = 0,
     chunkSize: int = 0
-): null -> (
+): void -> (
     var i = 0
     def n = xs.size()
-    while i < n then (
+    while i < n do (
         xs.set(i, f(xs.get(i)))
         i += 1
     )
@@ -685,10 +685,10 @@ def mapInPlaceLongArray = fn threadsafe calling f (
     f: fn threadsafe (long): long,
     threads: int = 0,
     chunkSize: int = 0
-): null -> (
+): void -> (
     var i = 0
     def n = xs.size()
-    while i < n then (
+    while i < n do (
         xs.set(i, f(xs.get(i)))
         i += 1
     )
@@ -700,10 +700,10 @@ def mapInPlaceDoubleArray = fn threadsafe calling f (
     f: fn threadsafe (double): double,
     threads: int = 0,
     chunkSize: int = 0
-): null -> (
+): void -> (
     var i = 0
     def n = xs.size()
-    while i < n then (
+    while i < n do (
         xs.set(i, f(xs.get(i)))
         i += 1
     )
@@ -718,9 +718,9 @@ export def mapInPlace = overload (
     mapInPlaceDoubleArray
 )
 
-;; --- forEachMut ---
+# --- forEachMut ---
 
-def forEachMutList = fn of (T: Send) threadsafe calling f (
+def forEachMutList of (T: Send) = fn threadsafe calling f (
     xs: mut unique list of mut T,
     f: fn threadsafe (mut T): any?,
     threads: int = 0,
@@ -728,14 +728,14 @@ def forEachMutList = fn of (T: Send) threadsafe calling f (
 ): mut shared list of mut T -> (
     var i = 0
     def n = xs.size()
-    while i < n then (
+    while i < n do (
         f(xs.get(i))
         i += 1
     )
     xs
 )
 
-def forEachMutArray = fn of (T: Send) threadsafe calling f (
+def forEachMutArray of (T: Send) = fn threadsafe calling f (
     xs: mut unique array of mut T,
     f: fn threadsafe (mut T): any?,
     threads: int = 0,
@@ -743,7 +743,7 @@ def forEachMutArray = fn of (T: Send) threadsafe calling f (
 ): mut shared array of mut T -> (
     var i = 0
     def n = xs.size()
-    while i < n then (
+    while i < n do (
         f(xs.get(i))
         i += 1
     )

@@ -1,4 +1,4 @@
-;; Standalone zstd-like CLI packaged into babble-zstd-cli.jar via babble:package-jar (BIP060-I6).
+# Standalone zstd-like CLI packaged into babble-zstd-cli.jar via babble:package-jar (BIP060-I6).
 
 def io = import("std/io")
 def sys = import("std/sys")
@@ -22,7 +22,7 @@ def parseIntStrict = fn (s: string): int -> (
     )
     var val = 0
     var i = 0
-    while i < s.length() then (
+    while i < s.length() do (
         def ch = s.charAt(i)
         if ch < '0' or ch > '9' then (
             throw zstd.ZstdError(zstd.ZstdErrorKind.INVALID_ARGUMENT, "Invalid integer: " + s)
@@ -36,11 +36,11 @@ def parseIntStrict = fn (s: string): int -> (
     val
 )
 
-def writeStdoutBytes = fn io (buf: array of byte, off: int, len: int): null -> (
-    if len <= 0 then (return null)
+def writeStdoutBytes = fn io (buf: array of byte, off: int, len: int): void -> (
+    if len <= 0 then (return)
     def tmp = array of byte (len)
     var i = 0
-    while i < len then (
+    while i < len do (
         tmp.set(i, buf.get(off + i))
         i += 1
     )
@@ -53,15 +53,15 @@ def readStdinChunk = fn io (buf: mut array of byte): int -> (
     def n = java.lang.System.in.read(tmp, 0, tmp.size())
     if n <= 0 then (return 0)
     var i = 0
-    while i < n then (
+    while i < n do (
         buf.set(i, tmp.get(i))
         i += 1
     )
     n
 )
 
-def writeOutput = fn io (writer: mut io.FileWriter?, toStdout: bool, discard: bool, buf: array of byte, len: int): null -> (
-    if discard or len <= 0 then (return null)
+def writeOutput = fn io (writer: mut io.FileWriter?, toStdout: bool, discard: bool, buf: array of byte, len: int): void -> (
+    if discard or len <= 0 then (return)
     if toStdout then (
         writeStdoutBytes(buf, 0, len)
     ) else if writer != null then (
@@ -70,7 +70,7 @@ def writeOutput = fn io (writer: mut io.FileWriter?, toStdout: bool, discard: bo
     null
 )
 
-def main = fn io (): null -> (
+def main = fn io (): void -> (
     def argv = sys.args
     var decompressMode = false
     var level = zstd.DEFAULT_LEVEL
@@ -84,12 +84,12 @@ def main = fn io (): null -> (
     var inPath: string? = null
 
     var i = 0
-    while i < argv.size() then (
+    while i < argv.size() do (
         def arg = argv.get(i)
         if arg == "-h" or arg == "--help" then (
             STDOUT.write(usageText)
             STDOUT.flush()
-            return null
+            return
         ) else if arg == "-d" or arg == "--decompress" then (
             decompressMode = true
         ) else if arg == "-C" or arg == "--check" then (
@@ -167,7 +167,7 @@ def main = fn io (): null -> (
                     STDOUT.write("dictId=" + info.dictId + "\n")
                 )
             STDOUT.flush()
-            return null
+            return
         )
 
         var dictObj: zstd.Dictionary? = null
@@ -224,11 +224,11 @@ def main = fn io (): null -> (
 
             if decompressMode then (
                 def dec = zstd.decoder(dictObj)
-                while true then (
+                while true do (
                     def n = if fileReader != null then (fileReader.read(inBuf, 0, inBuf.size())) else (readStdinChunk(inBuf))
                     if n <= 0 then (break)
                     var pos = 0
-                    while pos < n or dec.hasPendingOutput() then (
+                    while pos < n or dec.hasPendingOutput() do (
                         def r = dec.step(inBuf, pos, n - pos, outBuf, 0, outBuf.size())
                         if r.produced > 0 then (
                             writeOutput(fileWriter, toStdout, testMode, outBuf, r.produced)
@@ -243,11 +243,11 @@ def main = fn io (): null -> (
                 )
             ) else (
                 def enc = zstd.encoder(level, checksum, dictObj)
-                while true then (
+                while true do (
                     def n = if fileReader != null then (fileReader.read(inBuf, 0, inBuf.size())) else (readStdinChunk(inBuf))
                     if n <= 0 then (break)
                     var pos = 0
-                    while pos < n or enc.hasPendingOutput() then (
+                    while pos < n or enc.hasPendingOutput() do (
                         def r = enc.step(inBuf, pos, n - pos, outBuf, 0, outBuf.size())
                         if r.produced > 0 then (
                             writeOutput(fileWriter, toStdout, testMode, outBuf, r.produced)
@@ -256,7 +256,7 @@ def main = fn io (): null -> (
                         if r.consumed == 0 and r.produced == 0 then (break)
                     )
                 )
-                while true then (
+                while true do (
                     def r = enc.finishStep(outBuf, 0, outBuf.size())
                     if r.produced > 0 then (
                         writeOutput(fileWriter, toStdout, testMode, outBuf, r.produced)
@@ -274,11 +274,11 @@ def main = fn io (): null -> (
             if fileReader != null then (fileReader.close())
             if fileWriter != null then (fileWriter.close())
         )
-    ) catch e: zstd.ZstdError then (
+    ) catch e: zstd.ZstdError (
         STDERR.write("Error [" + e.kind.name + "]: " + e.message + "\n")
         STDERR.flush()
         sys.process.exit(1)
-    ) catch e: io.IoError then (
+    ) catch e: io.IoError (
         STDERR.write("I/O Error [" + e.kind.name + "]: " + e.message + "\n")
         STDERR.flush()
         sys.process.exit(1)

@@ -3,7 +3,7 @@
 References: `BIP001` (lowering), `BIP008` (classes & interfaces), `BIP026` (overloads), `analysis.LoweringAnalyzer`, `analysis.TypeChecks`, `analysis.ScopeAnalysis`, `analysis.BlockScopes`, `analysis.LoweringTargets`, `analysis.Resolver`, `analysis.PrimitiveKind`.
 
 ```babble
-;; babble preamble
+# babble preamble
 def BaseI = interface (
     def tag: fn (): string
     def greet = fn (): string -> ( "hi" )
@@ -43,10 +43,10 @@ assert(r.x == 1 and not same(r.m, null))
 ## Fast record bailouts: Java SAM field and more than eight parameters
 
 ```babble
-;; skip babblebabble: uses Java classes
-;; skip wasm, native: not portable: java.util.Comparator
-def RSam = record (cmp: java.util.Comparator of int) ()
-def R9 = record (a: int, b: int, c: int, d: int, e: int, f: int, g: int, h: int, i: int) ()
+# skip babblebabble: uses Java classes
+# skip wasm, native: not portable: java.util.Comparator
+def RSam = record (cmp: java.util.Comparator of int)
+def R9 = record (a: int, b: int, c: int, d: int, e: int, f: int, g: int, h: int, i: int)
 assert(RSam(fn (a: int, b: int): int -> ( a - b )).cmp.compare(5, 2) == 3 and R9(1, 2, 3, 4, 5, 6, 7, 8, 9).i == 9)
 ```
 
@@ -66,10 +66,10 @@ assert(s.work(4) == 8 and o1.pick(3) == "i:3" and o2.pick("a") == "s:a")
 ## Overloaded method bridging diamond Java interfaces and inherited Babble default
 
 ```babble
-;; skip babblebabble: uses Java classes
-;; skip wasm, native: not portable: java.lang.Runnable.run
+# skip babblebabble: uses Java classes
+# skip wasm, native: not portable: java.lang.Runnable.run
 def J = interface (def run = overload(fn io (): void -> (()), fn (x: int): int -> (x)))
-def C = class () implements J, java.lang.Runnable ()
+def C = class () implements J, java.lang.Runnable
 def r: mut shared java.lang.Runnable = C()
 r.run()
 def D = class () implements java.lang.AutoCloseable, java.io.Closeable (
@@ -82,7 +82,7 @@ c.close()
 ## Java method lowering on bounded TypeVar and array toString
 
 ```babble
-;; skip babblebabble: uses Java classes
+# skip babblebabble: uses Java classes
 def lenOf of (T: java.lang.CharSequence) = fn io (s: shared T): int -> ( s.length() )
 def arr: array of int = array.of(1, 2)
 assert(lenOf("abc") == 3 and arr.toString().length() > 0)
@@ -91,8 +91,8 @@ assert(lenOf("abc") == 3 and arr.toString().length() > 0)
 ## Java method lowering on intersection of Babble and Java interfaces
 
 ```babble
-;; skip babblebabble: uses Java classes
-;; skip wasm, native: not portable: java.lang.Runnable.run
+# skip babblebabble: uses Java classes
+# skip wasm, native: not portable: java.lang.Runnable.run
 def RunImpl = class () implements BaseI, java.lang.Runnable (
     def tag = fn (): string -> ( "ok" )
     def run = fn () -> ( () )
@@ -114,8 +114,8 @@ assert(callU(true) == 10 and callU(false) == 20)
 ## SAM parameter unions with Babble fn, second Java SAM, and non-SAM
 
 ```babble
-;; skip babblebabble: uses Java classes
-;; skip wasm, native: not portable: java.lang.Runnable
+# skip babblebabble: uses Java classes
+# skip wasm, native: not portable: java.lang.Runnable
 def p1 = fn (x: java.lang.Runnable | fn (): any?): bool -> ( not same(x, null) )
 def p2 = fn (x: java.lang.Runnable | java.util.concurrent.Callable of int): bool -> ( not same(x, null) )
 def p3 = fn (x: java.lang.Runnable | int): bool -> ( not same(x, null) )
@@ -125,7 +125,7 @@ assert(p1(fn () -> (())) and p2(fn () -> (())) and p3(1))
 ## Babble interface extending Java interface calls inherited Java method via this
 
 ```babble
-;; skip babblebabble: uses Java classes
+# skip babblebabble: uses Java classes
 def CmpI = interface extends java.lang.Comparable of int (
     def isZero = fn (): bool -> ( this.compareTo(0) == 0 )
 )
@@ -138,7 +138,7 @@ assert(Num(0).isZero() and not Num(5).isZero())
 ## Babble interface extending Java interface rejects unknown this member
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def BadI = interface extends java.lang.Runnable (
     def helper = fn () -> ( this.noSuchJavaMethod() )
 )
@@ -151,20 +151,20 @@ noSuchJavaMethod is not a member of BadI
 ## Interface alias, parenthesized implements, and javax interface
 
 ```babble
-;; skip babblebabble: uses Java classes
-;; skip wasm, native: not portable: javax.security.auth.Destroyable.isDestroyed
+# skip babblebabble: uses Java classes
+# skip wasm, native: not portable: javax.security.auth.Destroyable.isDestroyed
 def AliasI = BaseI
 def C1 = class () implements AliasI ( def tag = fn (): string -> ( "a" ) )
 def C2 = class () implements (BaseI) ( def tag = fn (): string -> ( "b" ) )
-def C3 = class () implements javax.security.auth.Destroyable ()
+def C3 = class () implements javax.security.auth.Destroyable
 assert(C1().tag() == "a" and C2().tag() == "b" and not C3().isDestroyed())
 ```
 
 ## implements rejects union type
 
 ```babble
-;; skip babblebabble: expects a front-end error
-def C = class () implements BaseI | OvBase ()
+# skip babblebabble: expects a front-end error
+def C = class () implements BaseI | OvBase
 ```
 
 ```error
@@ -174,8 +174,8 @@ implements needs a statically known interface
 ## implements rejects nullable interface type
 
 ```babble
-;; skip babblebabble: expects a front-end error
-def C = class () implements BaseI? ()
+# skip babblebabble: expects a front-end error
+def C = class () implements BaseI?
 ```
 
 ```error
@@ -185,8 +185,8 @@ implements needs a statically known interface
 ## implements rejects parenthesized nullable interface type
 
 ```babble
-;; skip babblebabble: expects a front-end error
-def C = class () implements (BaseI)? ()
+# skip babblebabble: expects a front-end error
+def C = class () implements (BaseI)?
 ```
 
 ```error
@@ -196,8 +196,8 @@ implements needs a statically known interface
 ## implements rejects function type
 
 ```babble
-;; skip babblebabble: expects a front-end error
-def C = class () implements fn (): int ()
+# skip babblebabble: expects a front-end error
+def C = class () implements fn (): int
 ```
 
 ```error
@@ -207,10 +207,10 @@ implements needs a statically known interface
 ## implements rejects reassigned interface variable
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 var I = BaseI
 I = OvBase
-def C = class () implements I ()
+def C = class () implements I
 ```
 
 ```error
@@ -220,8 +220,8 @@ implements needs a statically known interface
 ## implements rejects parameter name
 
 ```babble
-;; skip babblebabble: expects a front-end error
-def mk = fn (x: any) -> ( class () implements x () )
+# skip babblebabble: expects a front-end error
+def mk = fn (x: any) -> ( class () implements x )
 ```
 
 ```error
@@ -231,8 +231,8 @@ implements needs a statically known interface
 ## implements rejects unknown Java interface
 
 ```babble
-;; skip babblebabble: expects a front-end error
-def C = class () implements java.NoSuchIface ()
+# skip babblebabble: expects a front-end error
+def C = class () implements java.NoSuchIface
 ```
 
 ```error
@@ -242,8 +242,8 @@ implements needs a statically known interface
 ## Variadic Babble method satisfies Java interface arity
 
 ```babble
-;; skip babblebabble: uses Java classes
-;; skip wasm, native: not portable: java.lang.Runnable
+# skip babblebabble: uses Java classes
+# skip wasm, native: not portable: java.lang.Runnable
 def R = class () implements java.lang.Runnable (
     def run = fn (xs: any?...) -> ( () )
 )
@@ -253,7 +253,7 @@ R().run()
 ## Variadic Babble method with too many required params fails Java interface arity
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def R = class () implements java.lang.Runnable (
     def run = fn (a: any?, b: any?, xs: any?...) -> ( () )
 )
@@ -266,7 +266,7 @@ R.run takes at least 2 arguments, but Runnable.run() passes 0
 ## Optional-param Babble method fails Java interface arity with range wording
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def R = class () implements java.lang.Runnable (
     def run = fn (a: any?, b: any? = 1) -> ( () )
 )
@@ -279,7 +279,7 @@ R.run takes 1 to 2 arguments, but Runnable.run() passes 0
 ## Qualified super call to undeclared member reports No default
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def C = class () implements BaseI (
     def tag = fn (): string -> ( super(BaseI).missing() )
 )
@@ -292,7 +292,7 @@ No default missing to call
 ## Safe navigation on super is rejected
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def C = class () implements BaseI (
     def tag = fn (): string -> ( super?.greet() )
 )
@@ -305,7 +305,7 @@ super must be called directly
 ## super inside a class field initializer is rejected
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def C = class () implements BaseI (
     def tag = fn (): string -> ( "ok" )
     def x = super.greet()
@@ -319,7 +319,7 @@ super outside of a method
 ## super inside a static method is rejected
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def C = class () implements BaseI (
     def tag = fn (): string -> ( "ok" )
 ) static (
@@ -338,7 +338,7 @@ def x = 10
 def R = record (x: int = x) (
     def doubled = this.x * 2
 )
-def C = class (def a: int = 1, ..., def b: int) () static (
+def C = class (def a: int = 1, ..., def b: int) static (
     def selfCls = this
     def tag = "C"
 )
@@ -348,7 +348,7 @@ assert(R().doubled == 20 and C(b: 3).a == 1 and C.selfCls.tag == "C")
 ## Calling method on this during record construction rejects escape
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def R = record (x: int) (
     def helper = fn (): int -> ( this.x )
     def y = this.helper()
@@ -362,8 +362,8 @@ this cannot escape a value class under construction
 ## Required class parameter after optional positional parameter is rejected
 
 ```babble
-;; skip babblebabble: expects a front-end error
-def Bad = class (def a: int = 1, def b: int) ()
+# skip babblebabble: expects a front-end error
+def Bad = class (def a: int = 1, def b: int)
 ```
 
 ```error
@@ -382,7 +382,7 @@ assert(C().f(2) == 3 and C().f("hi") == 2)
 ## Interface default with nested non-literal overload is rejected
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def g = fn (x: int): int -> ( x )
 def BadI = interface (
     def f = overload(overload(g), fn (s: string): int -> ( 0 ))
@@ -396,7 +396,7 @@ An interface default must be a function literal: f
 ## Private member on immediately-invoked class literal is rejected statically
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 (class () ( private def secret = 1 ))().secret
 ```
 
@@ -407,7 +407,7 @@ secret is private
 ## Deep alias chain beyond staticClassOf depth still enforces privacy
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def C = class () ( private def secret = 1 )
 def a0 = C(); def a1 = a0; def a2 = a1; def a3 = a2; def a4 = a3
 def a5 = a4; def a6 = a5; def a7 = a6; def a8 = a7; def a9 = a8
@@ -421,17 +421,17 @@ secret is private
 ## Spread into borrowed and shared int rest parameters
 
 ```babble
-def sB = fn (xs: int...): int -> ( var s = 0; for x in xs then ( s += x ); s )
-def sS = fn (xs: shared int...): int -> ( var s = 0; for x in xs then ( s += x ); s )
+def sB = fn (xs: int...): int -> ( var s = 0; for x in xs do ( s += x ); s )
+def sS = fn (xs: shared int...): int -> ( var s = 0; for x in xs do ( s += x ); s )
 assert(sB(1, ...list(2, 3)) == 6 and sS(1, ...list(2, 3)) == 6)
 ```
 
 ## Spread into shared Java SAM rest parameter
 
 ```babble
-;; skip babblebabble: uses Java classes
-;; skip wasm, native: not portable: java.lang.Runnable
-def runAll = fn io (rs: mut shared java.lang.Runnable...) -> ( for r in rs then ( r.run() ) )
+# skip babblebabble: uses Java classes
+# skip wasm, native: not portable: java.lang.Runnable
+def runAll = fn io (rs: mut shared java.lang.Runnable...) -> ( for r in rs do ( r.run() ) )
 var c = 0; def inc = fn io () -> ( c += 1 )
 runAll(...list(inc, inc))
 assert(c == 2)
@@ -440,8 +440,8 @@ assert(c == 2)
 ## Constant-foldable Java calls across byte, short, and bool returns
 
 ```babble
-;; skip babblebabble: uses Java classes
-;; skip wasm, native: not portable: java.lang.Byte.parseByte
+# skip babblebabble: uses Java classes
+# skip wasm, native: not portable: java.lang.Byte.parseByte
 axiom java.lang.Byte.parseByte: fn pure nothrow foldable
 axiom java.lang.Short.parseShort: fn pure nothrow foldable
 def b: byte = java.lang.Byte.parseByte("5")
@@ -453,8 +453,8 @@ assert("".isEmpty() and i == 5 and s == 7)
 ## Constant-foldable Java calls across char and string returns
 
 ```babble
-;; skip babblebabble: uses Java classes
-;; skip wasm, native: not portable: java.*
+# skip babblebabble: uses Java classes
+# skip wasm, native: not portable: java.*
 axiom java.lang.Character.toUpperCase: fn pure nothrow foldable
 assert(" ok ".trim() == "ok" and java.lang.Character.toUpperCase('a') == 'A')
 ```

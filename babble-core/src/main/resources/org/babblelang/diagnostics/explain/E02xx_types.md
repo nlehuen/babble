@@ -57,14 +57,14 @@ A generic type or function was instantiated with a different number of type argu
 ### Failing example
 
 ```babble fail=E0204
-def Box of T = record (v: T) ()
+def Box of T = record (v: T)
 def b: Box of (int, string) = Box of int (1)
 ```
 
 ### Fixed example
 
 ```babble ok
-def Box of T = record (v: T) ()
+def Box of T = record (v: T)
 def b: Box of int = Box of int (1)
 ```
 
@@ -167,14 +167,14 @@ A field or method selection `.name` does not exist on the static type of the rec
 ### Failing example
 
 ```babble fail=E0210
-def Pt = record (x: int, y: int) ()
+def Pt = record (x: int, y: int)
 Pt(1, 2).z
 ```
 
 ### Fixed example
 
 ```babble ok
-def Pt = record (x: int, y: int) ()
+def Pt = record (x: int, y: int)
 Pt(1, 2).x
 ```
 
@@ -185,7 +185,7 @@ A `private` field or method was accessed from outside its declaring class or obj
 ### Failing example
 
 ```babble fail=E0211
-def Secret = class (private var code: int) ()
+def Secret = class (private var code: int)
 Secret(7).code
 ```
 
@@ -223,7 +223,7 @@ Code attempted to assign to an immutable `record` field, `def` field, or `final`
 ### Failing example
 
 ```babble fail=E0213
-def Pt = record (x: int) ()
+def Pt = record (x: int)
 def p = Pt(1)
 p.x = 2
 ```
@@ -231,7 +231,7 @@ p.x = 2
 ### Fixed example
 
 ```babble ok
-def Pt = class (var x: int) ()
+def Pt = class (var x: int)
 def p = Pt(1)
 p.x = 2
 p.x
@@ -347,8 +347,8 @@ throw 42
 ### Fixed example
 
 ```babble ok
-def Err = record (msg: string) ()
-try ( throw Err("boom") ) catch e: Err then ( e.msg )
+def Err = record (msg: string)
+try ( throw Err("boom") ) catch e: Err ( e.msg )
 ```
 
 ## E0232: Invalid collection, range, or array expression

@@ -179,7 +179,7 @@ public class BabbleJavaObjectsTestCase extends BabbleTestBase {
     private static final String LOG =
             "def Log = class () implements java.lang.Appendable (\n"
                     + "    private def sb: mut java.lang.StringBuilder = java.lang.StringBuilder()\n"
-                    + "    def append = fn io mut shared (s: mut shared any?, start: any? = null, end: any? = null): mut shared java.lang.Appendable -> (\n"
+                    + "    def append = fn mut shared io (s: mut shared any?, start: any? = null, end: any? = null): mut shared java.lang.Appendable -> (\n"
                     + "        if s is java.lang.Character then ( this.sb.append(\"'\" + s + \"'\") )\n"
                     + "        else ( if start == null then ( this.sb.append(s as java.lang.CharSequence) ) else ( this.sb.append(s as java.lang.CharSequence, start as int, end as int) ) )\n"
                     + "        this\n"
@@ -218,7 +218,7 @@ public class BabbleJavaObjectsTestCase extends BabbleTestBase {
                 "C does not implement java.lang.Runnable.run",
                 1);
         assertFails(
-                "def C = class () implements java.util.ArrayList ()",
+                "def C = class () implements java.util.ArrayList",
                 "Babble classes can only implement Java interfaces",
                 1);
     }
@@ -241,7 +241,7 @@ public class BabbleJavaObjectsTestCase extends BabbleTestBase {
                         "def Countdown = class (private var n: int) implements java.util.Iterator of int (\n"
                                 + "    def hasNext = fn (): bool -> ( this.n > 0 )\n"
                                 + "    def next = fn mut (): int -> ( this.n = this.n - 1; this.n + 1 )\n"
-                                + "    def forEachRemaining = fn io mut shared (f: mut shared java.util.function.Consumer of any?): any? -> ( print(\"[\"); super(java.util.Iterator).forEachRemaining(f); print(\"]\") )\n"
+                                + "    def forEachRemaining = fn mut shared io (f: mut shared java.util.function.Consumer of any?): any? -> ( print(\"[\"); super(java.util.Iterator).forEachRemaining(f); print(\"]\") )\n"
                                 + ")\n"
                                 + "Countdown(3).forEachRemaining(java.util.function.Consumer(fn io (v: any?) -> ( print(v) )))"));
     }
@@ -274,7 +274,7 @@ public class BabbleJavaObjectsTestCase extends BabbleTestBase {
                 2);
         // Completeness through a default, or through a class method.
         assertFails(
-                "def O = interface extends java.lang.Comparable of any? ()\ndef C = class () implements O ()",
+                "def O = interface extends java.lang.Comparable of any? ()\ndef C = class () implements O",
                 "C does not implement java.lang.Comparable.compareTo",
                 2);
         Assertions.assertDoesNotThrow(() ->
@@ -297,7 +297,7 @@ public class BabbleJavaObjectsTestCase extends BabbleTestBase {
                 "[1]",
                 output(
                         "def Loud = interface extends java.util.Iterator of int (\n"
-                                + "    def forEachRemaining = fn io mut shared (f: mut shared java.util.function.Consumer of any?): any? -> ( print(\"[\"); super(java.util.Iterator).forEachRemaining(f); print(\"]\") )\n"
+                                + "    def forEachRemaining = fn mut shared io (f: mut shared java.util.function.Consumer of any?): any? -> ( print(\"[\"); super(java.util.Iterator).forEachRemaining(f); print(\"]\") )\n"
                                 + ")\n"
                                 + "def One = class () implements Loud ( var done = false; def hasNext = fn (): bool -> ( not this.done ); def next = fn mut (): int -> ( this.done = true; 1 ) )\n"
                                 + "One().forEachRemaining(java.util.function.Consumer(fn io (v: any?) -> ( print(v) )))"));
@@ -307,7 +307,7 @@ public class BabbleJavaObjectsTestCase extends BabbleTestBase {
     public void testJavaDefaultBoxedReturnChecksNull() throws Exception {
         String base =
                 "def tests = import(\"org.babblelang.tests\")\n"
-                        + "def C = class () implements tests.JavaClassDemo.BoxedDefault ()\n";
+                        + "def C = class () implements tests.JavaClassDemo.BoxedDefault\n";
         Assertions.assertEquals(7, interpret(base + "C().getBoxedDefault(true)"));
         assertFails(base + "C().getBoxedDefault(false)!", "Type error: expected int, got null", 3);
     }
@@ -384,7 +384,7 @@ public class BabbleJavaObjectsTestCase extends BabbleTestBase {
         String cls =
                 DEMO
                         + "axiom org.babblelang.tests.JavaClassDemo.setMemberRaw: fn io (target: any?, name: string!, value: any?): null; "
-                        + "def C = class (var x: double = 0.0) () static ( def s: int = 1 )\n";
+                        + "def C = class (var x: double = 0.0) static ( def s: int = 1 )\n";
         Assertions.assertEquals(
                 2.0, interpret(cls + "def c = C(); Demo.setMemberRaw(c, \"x\", 2); c.x"));
         assertFails(

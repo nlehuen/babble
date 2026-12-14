@@ -4,7 +4,7 @@ References: BIP014-I2, org.babblelang.opt.hir.HirLicmPass, org.babblelang.opt.Hi
 try/finally prevents InlinePass from inlining in round 1 while HirPurity still sees pure/nothrow bodies
 
 ```babble
-;; babble preamble
+# babble preamble
 def bigInt = fn nothrow (x: int): int -> (try (x) finally ())
 def bigSink = fn nothrow (x: double): double -> (try (x) finally ())
 ```
@@ -12,15 +12,15 @@ def bigSink = fn nothrow (x: double): double -> (try (x) finally ())
 ## HirPurity.collectModifiedVars: array.set, field/Java writes, and nested for loop
 
 ```babble
-;; skip babblebabble: uses Java classes
-;; skip interpreter-lean: unsupported: 'array'
-;; skip wasm, native: not portable: java.awt.Point
-def Sub = class (var f: int) ()
+# skip babblebabble: uses Java classes
+# skip interpreter-lean: unsupported: 'array'
+# skip wasm, native: not portable: java.awt.Point
+def Sub = class (var f: int)
 def run = fn io (): int -> (
   var a = 0; def s = Sub(4); def pt = java.awt.Point(2, 3); var i = 0
-  while i < 2 then (
+  while i < 2 do (
     def a1 = (array of int)(2); a1.set(0, i + 1); s.f = 5; pt.x = 7
-    for v in a1 then (a += v)
+    for v in a1 do (a += v)
     a += pt.x + s.f; i += 1
   ); a
 )
@@ -75,9 +75,9 @@ fn run () -> int {io}
 def I = interface (def g = fn (x: int): int -> (x + 1))
 def S = class (var f: int) implements I (
   def m = fn (x: int): int -> (this.f + x)
-  def s = fn (x: int): int -> (var a = 0; var i = 0; while i < 2 then (a += super.g(x) + this.m(x); i += 1); a)
+  def s = fn (x: int): int -> (var a = 0; var i = 0; while i < 2 do (a += super.g(x) + this.m(x); i += 1); a)
 )
-def r = fn (v: I): int -> (var a = 0; var i = 0; while i < 2 then (a += v.g(1); i += 1); a)
+def r = fn (v: I): int -> (var a = 0; var i = 0; while i < 2 do (a += v.g(1); i += 1); a)
 assert(S(5).s(1) == 16 and r(S(5)) == 4)
 ```
 
@@ -120,12 +120,12 @@ fn S.s (x:int) -> int {nothrow unique}
 ## HirPurity.collectModifiedVars: is, as, and safe-nav (?.) inside while
 
 ```babble
-;; skip babblebabble: expects front-end warnings
-;; skip interpreter-lean: unsupported: 'as'
+# skip babblebabble: expects front-end warnings
+# skip interpreter-lean: unsupported: 'as'
 def S = class (var f: int) (def m = fn (x: int): int -> (this.f + x))
 def run = fn (s: S, o: S?, d: any): int -> (
   var a = 0; var i = 0
-  while i < 2 then (a += (d as S).m(1) + (if (s is S) and (o?.m(1) != null) then (1) else (0)); i += 1); a
+  while i < 2 do (a += (d as S).m(1) + (if (s is S) and (o?.m(1) != null) then (1) else (0)); i += 1); a
 )
 assert(run(S(5), S(5), S(5)) == 14)
 ```
@@ -141,7 +141,7 @@ fn run (s:obj, o:obj, d:obj) -> int {pure unique}
   (def i 0:int)
   (while (<:bool var(i) 2:int)
     (block
-      (set a += (+:int (call-method (as var(d) babble|S).m 1:int) (if (and (is var(s) S) (<>:bool (safe-call var(o)?.m 1:int) null)) (block 1:int) (block 0:int))))
+      (set a += (+:int (call-method (as var(d) babble|S).m 1:int) (if (and (is var(s) S) (!=:bool (safe-call var(o)?.m 1:int) null)) (block 1:int) (block 0:int))))
       (set i += 1:int)))
   var(a)
 ```
@@ -155,7 +155,7 @@ fn run (s:obj, o:obj, d:obj) -> int {pure unique}
     (block
       (set a += (+:int (block
             (def $this (as var(d) babble|S))
-            (+:int (get-field var($this).f) 1:int)) (if (and (is var(s) S) (<>:bool (safe-call var(o)?.m 1:int) null)) 1:int 0:int)))
+            (+:int (get-field var($this).f) 1:int)) (if (and (is var(s) S) (!=:bool (safe-call var(o)?.m 1:int) null)) 1:int 0:int)))
       (set i += 1:int)))
   var(a)
 ```
@@ -169,7 +169,7 @@ fn run (s:obj, o:obj, d:obj) -> int {pure unique}
     (block
       (set a += (+:int (block
             (def $this (as var(d) babble|S))
-            (+:int (get-field var($this).f) 1:int)) (if (and (is var(s) S) (<>:bool (safe-call var(o)?.m 1:int) null)) 1:int 0:int)))
+            (+:int (get-field var($this).f) 1:int)) (if (and (is var(s) S) (!=:bool (safe-call var(o)?.m 1:int) null)) 1:int 0:int)))
       (set i += 1:int)))
   var(a)
 ```
@@ -177,13 +177,13 @@ fn run (s:obj, o:obj, d:obj) -> int {pure unique}
 ## HirPurity.collectModifiedVars: top-level/this writes, !, generic TypeApply
 
 ```babble
-;; skip interpreter-lean: unsupported: non-null assertion '!'
+# skip interpreter-lean: unsupported: non-null assertion '!'
 var topM = 0; topM = 1
 def bigId of T = fn nothrow (x: T): T -> (def f = fn (): int -> (0); discard(f); x)
 def MC = class (var mf: int) (
   def run = fn mut io (n: int): int -> (
     var i = 0; var s = 0
-    while i < n then (
+    while i < n do (
       topM += 1; this.mf += 1; def os: string? = "ab"
       s += this.mf + os!.length() + (bigId of int)(4); i += 1
     ); s + topM
@@ -194,7 +194,7 @@ assert(MC(1).run(2) == 20)
 
 ```hir
 ;; hir -O0 fn=MC.run
-fn MC.run (n:int) -> int {io mut}
+fn MC.run (n:int) -> int {mut io}
   (def i 0:int)
   (def s 0:int)
   (while (<:bool var(i) var(n))
@@ -209,7 +209,7 @@ fn MC.run (n:int) -> int {io mut}
 
 ```hir
 ;; hir -O1 fn=MC.run
-fn MC.run (n:int) -> int {io mut}
+fn MC.run (n:int) -> int {mut io}
   (def i 0:int)
   (def s 0:int)
   (while (<:bool var(i) var(n))
@@ -223,7 +223,7 @@ fn MC.run (n:int) -> int {io mut}
 
 ```hir
 ;; hir -O2 fn=MC.run
-fn MC.run (n:int) -> int {io mut}
+fn MC.run (n:int) -> int {mut io}
   (def i 0:int)
   (def s 0:int)
   (while (<:bool var(i) var(n))
@@ -238,14 +238,14 @@ fn MC.run (n:int) -> int {io mut}
 ## HirPurity.collectModifiedVars: nested fn, class, interface, StringBuilder, list, and is check inside while
 
 ```babble
-;; skip babblebabble: uses Java classes
-;; skip interpreter-lean: unsupported: 'list'
-;; skip wasm, native: not portable: java.lang.StringBuilder
+# skip babblebabble: uses Java classes
+# skip interpreter-lean: unsupported: 'list'
+# skip wasm, native: not portable: java.lang.StringBuilder
 def run = fn io (): int -> (
   var i = 0; var s = 0
-  while i < 2 then (
+  while i < 2 do (
     def sb = java.lang.StringBuilder("x"); def fnL = fn (z: int): int -> (z + 1)
-    def ClsL = class (def v: int) (); def IfcL = interface (); def av: any = sb
+    def ClsL = class (def v: int); def IfcL = interface (); def av: any = sb
     s += sb.length() + list(1, 2).size() + fnL(1) + ClsL(3).v + (if av is IfcL then (1) else (0)); i += 1
   ); s
 )

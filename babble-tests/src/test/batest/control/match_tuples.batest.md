@@ -3,8 +3,8 @@
 References: `BIP059` §2–§3 (`case is tuple(...)`, nested destructuring, `...def tail` narrowed suffix tuple, Maranget product exhaustiveness, guards, OR-patterns, and `any` scrutinees).
 
 ```babble
-;; babble preamble
-def Pair = record (x: int, y: int) ()
+# babble preamble
+def Pair = record (x: int, y: int)
 ```
 
 ```skip
@@ -77,7 +77,7 @@ assert(empty.size() == 0 and empty == tuple())
 ## Product exhaustiveness over bool pairs needs no else branch
 
 ```babble
-;; skip babblebabble: expects front-end warnings
+# skip babblebabble: expects front-end warnings
 def xor = fn (p: tuple of (bool, bool)): bool -> (
     match p
     case is tuple(true, true) then (false)
@@ -96,7 +96,7 @@ Warning: Duplicate adjacent match arms: body is identical to previous arm (combi
 ## Non-exhaustive bool pair match reports missing witness
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def bad = fn (p: tuple of (bool, bool)): int -> (
     match p
     case is tuple(true, true) then (1)
@@ -112,7 +112,7 @@ Non-exhaustive match: missing tuple(false, false)
 ## Exhaustive tuple match warns on redundant else branch
 
 ```babble
-;; skip babblebabble: expects front-end warnings
+# skip babblebabble: expects front-end warnings
 def f = fn (p: tuple of (bool, bool)): int -> (
     match p
     case is tuple(true, _) then (1)
@@ -130,7 +130,7 @@ Warning: Redundant else: match is already exhaustive
 ## Exact tuple arity mismatch is rejected at compile time
 
 ```babble
-;; skip babblebabble: expects a front-end error
+# skip babblebabble: expects a front-end error
 def f = fn (p: tuple of (int, string)): int -> (
     match p
     case is tuple(def a, def b, def c) then (a)
@@ -145,7 +145,7 @@ Wrong number of tuple pattern elements: expected 2, got 3
 ## Matching tuples from any scrutinee distinguishes arities and non-tuples
 
 ```babble
-;; skip wasm, native: not portable: org.babblelang.runtime.jvm.Tuple.size
+# skip wasm, native: not portable: org.babblelang.runtime.jvm.Tuple.size
 def cls = fn (v: any): string -> (
     match v
     case is tuple() then ("e")
@@ -163,7 +163,7 @@ assert(cls(tuple("a", 1, 2)) == "m:2" and cls(42) == "o")
 ```babble
 def f = fn (t: tuple of (int, Pair)): string -> (
     match t
-    case is tuple(1 | 2, is Pair(0, def y)) then ("small:" + y)
+    case is tuple(1 or 2, is Pair(0, def y)) then ("small:" + y)
     case is tuple(> 10, is Pair(def x, _)) then ("big:" + x)
     case is tuple(def n, is Pair(def x, def y)) then ("" + n + ":" + (x + y))
 )
@@ -175,7 +175,7 @@ assert(f(tuple(5, Pair(3, 4))) == "5:7")
 ## Rest tuple pattern rejects tuples shorter than fixed prefix
 
 ```babble
-;; skip wasm, native: not portable: org.babblelang.runtime.jvm.Tuple.size
+# skip wasm, native: not portable: org.babblelang.runtime.jvm.Tuple.size
 def f = fn (v: any): string -> (
     match v
     case is tuple(def a: int, def b: string, ...def rest) then (b + a + ":" + rest.size())

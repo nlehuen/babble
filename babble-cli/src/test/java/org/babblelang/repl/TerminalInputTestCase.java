@@ -102,7 +102,7 @@ public class TerminalInputTestCase {
         StringWriter output = new StringWriter();
         BabbleSession session = session(output);
         session.eval("var made = 0");
-        session.eval("def Box = record (v: int) ()");
+        session.eval("def Box = record (v: int)");
         session.eval("def make = fn io (): Box -> ( made = made + 1; println(\"made\"); Box(1) )");
         Assertions.assertEquals(List.of(), complete(session, "make()."));
         Assertions.assertEquals(List.of(), complete(session, "make."));

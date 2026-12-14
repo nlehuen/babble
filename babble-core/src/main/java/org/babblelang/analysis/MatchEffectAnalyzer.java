@@ -366,7 +366,7 @@ final class MatchEffectAnalyzer {
                 w.evalIgnored(rp.rhs());
                 Type rhsType = w.effectiveType(rp.rhs());
                 String op = rp.op();
-                if ("==".equals(op) || "!=".equals(op) || "<>".equals(op)) {
+                if ("==".equals(op) || "!=".equals(op)) {
                     w.applyEffects(w.ec.javaResolver.equalityProfile(scrutType, rhsType));
                 } else {
                     w.applyEffects(

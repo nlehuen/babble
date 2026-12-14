@@ -1247,6 +1247,22 @@ public class BabbleScriptEngine extends AbstractScriptEngine implements Compilab
                                                     err.invalidCodePoint()));
                                 }
                             }
+                            case BabbleLexer.UNTERMINATED_MULTILINECOMMENT -> {
+                                String msg =
+                                        "Lexical error at line "
+                                                + token.getLine()
+                                                + ":"
+                                                + token.getCharPositionInLine()
+                                                + ": unterminated multiline comment";
+                                throw new ParseFailure(
+                                        msg,
+                                        token.getLine(),
+                                        token.getCharPositionInLine() + 1,
+                                        true,
+                                        true,
+                                        SyntaxDiagnostics.unterminatedCommentDiagnostic(
+                                                token, msg));
+                            }
                             case BabbleLexer.UNTERMINATED_MULTILINE_STRING,
                                     BabbleLexer.UNTERMINATED_RAW_MULTILINE_STRING -> {
                                 boolean raw =
@@ -1293,13 +1309,17 @@ public class BabbleScriptEngine extends AbstractScriptEngine implements Compilab
         parser.setErrorHandler(new BailErrorStrategy());
         parser.getInterpreter().setPredictionMode(org.antlr.v4.runtime.atn.PredictionMode.SLL);
         try {
-            return parser.file();
+            BabbleParser.FileContext file = parser.file();
+            SyntaxDiagnostics.checkNonAssociativeOperators(file);
+            return file;
         } catch (ParseCancellationException sllFailure) {
             tokens.seek(0);
             parser.reset();
             parser.getInterpreter().setPredictionMode(org.antlr.v4.runtime.atn.PredictionMode.LL);
             try {
-                return parser.file();
+                BabbleParser.FileContext file = parser.file();
+                SyntaxDiagnostics.checkNonAssociativeOperators(file);
+                return file;
             } catch (ParseCancellationException e) {
                 RecognitionException recognition =
                         e.getCause() instanceof RecognitionException r ? r : null;

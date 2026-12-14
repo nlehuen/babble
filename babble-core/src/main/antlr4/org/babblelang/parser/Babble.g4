@@ -1,12 +1,12 @@
 grammar Babble;
 
-// Zero @parser::members. Zero semantic predicates. Single bracket type: ().
+// Zero @parser::members. Zero @lexer::members. Zero semantic predicates. Single bracket type: ().
 
 file: sep? expression (sep expression)* sep? EOF;
 
 // Statements are separated by newlines or semicolons.
 // Newlines are ignored only after tokens that require a continuation
-// (operators, commas, '=', '->', 'then', ...), never between an
+// (operators, commas, '=', '->', 'then', 'do', ...), never between an
 // expression and a following '(': that would be ambiguous with a call.
 sep: (';' | NL)+;
 
@@ -20,17 +20,31 @@ coreTypeKeyword: coreScalarKeyword | coreCollectionKeyword | RANGE_KW | EXCEPTIO
 // while remaining an effect keyword after 'fn', 'init', and 'axiom ...: fn'.
 ident: ID | IO;
 
+receiverCap: (CONST | MUT) (BORROWED | SHARED)?
+           | BORROWED
+           | SHARED
+           ;
+
+purityMod: PURE | VOLATILE | IO;
+
+algebraicMod: IDEMPOTENT | COMMUTATIVE | ASSOCIATIVE | MONOTONE | INJECTIVE;
+
 effectModifier: PURE | VOLATILE | IO | CONST | MUT | BORROWED | SHARED | NOTHROW | THREADSAFE
-              | IDEMPOTENT | COMMUTATIVE | ASSOCIATIVE | MONOTONE | INJECTIVE;
+              | algebraicMod;
 
-memberName: ID | coreTypeKeyword | effectModifier | AXIOM | RECORD | ENUM | OF | UNIQUE | IN | BREAK | CONTINUE | CALLING | TYPE | OVERLOAD | AND | OR | NOT | FOREVER | LITERALLY | PARALLEL | TRY | CATCH | FINALLY | THROW | VAR | MOD | MATCH | CASE | INIT | IF | THEN | ELSE | WHILE | FOR | DEF | RETURN | CLASS | INTERFACE | OBJECT | IMPLEMENTS | EXTENDS | IS | AS | THIS | SUPER | PRIVATE | STATIC | EXPORT | FN | NULL | BOOLEAN | RECURSE;
+memberName: ID | coreTypeKeyword | effectModifier | AXIOM | RECORD | ENUM | OF | UNIQUE | IN | BREAK | CONTINUE | CALLING | TYPE | OVERLOAD | AND | OR | NOT | FOREVER | LITERALLY | PARALLEL | TRY | CATCH | FINALLY | THROW | VAR | DO | MATCH | CASE | INIT | IF | THEN | ELSE | WHILE | FOR | DEF | RETURN | CLASS | INTERFACE | OBJECT | IMPLEMENTS | EXTENDS | IS | AS | THIS | SUPER | PRIVATE | STATIC | EXPORT | FN | NULL | BOOLEAN | RECURSE;
 
-effectPrefix: effectWord+ callingClause?
-            | callingClause;
+effectPrefix
+    : AXIOM receiverCap? purityMod? NOTHROW? THREADSAFE? algebraicMod* callingClause?
+    | receiverCap purityMod? NOTHROW? THREADSAFE? algebraicMod* callingClause?
+    | purityMod NOTHROW? THREADSAFE? algebraicMod* callingClause?
+    | NOTHROW THREADSAFE? algebraicMod* callingClause?
+    | THREADSAFE algebraicMod* callingClause?
+    | algebraicMod+ callingClause?
+    | callingClause
+    ;
 
 callingClause: CALLING (ident | '(' NL* ident (NL* ',' NL* ident)* (NL* ',')? NL* ')');
-
-effectWord: AXIOM | effectModifier;
 
 axiomTarget: (ident | coreScalarKeyword) ('.' memberName)*;
 
@@ -40,10 +54,13 @@ axiomEffectPrefix: axiomEffectWord+ callingClause?
                  | callingClause;
 
 axiomType: FN (OF typeParameters)? axiomEffectPrefix? fnTypeParameters? (':' type)?
-         | CLASS classWords+=ID* NL* '(' axiomMembers ')' (NL* STATIC NL* '(' axiomMembers ')')?
+         | CLASS classWords+=ID* ( NL* '(' instanceMembers=axiomMembers ')' (NL* STATIC NL* '(' staticMembers=axiomMembers ')')?
+                                 | NL* STATIC NL* '(' staticMembers=axiomMembers ')' )
          | axiomValueType;
 
-axiomValueType: capPrefix? axiomValueHead (('|' | '&') NL* capPrefix? nullableType)*;
+axiomValueType: capPrefix? axiomIntersectionType ('|' NL* capPrefix? intersectionType)*;
+
+axiomIntersectionType: axiomValueHead ('&' NL* capPrefix? nullableType)*;
 
 axiomValueHead: simpleType
               | '(' NL* type NL* ')' nullMod=('?' | '!')?
@@ -56,119 +73,116 @@ axiomMembers: sep? (axiomMember (sep axiomMember)* sep?)?;
 axiomMember: DEF (memberName | '*') ':' axiomType;
 
 expression:
-          (EXPORT | PRIVATE)? (DEF | VAR) name=memberName (OF typeParameters)? (':' type)?
-                     ('=' NL* value=expression)?   # defExpression
+          (EXPORT | PRIVATE)? ( DEF name=memberName (OF typeParameters)?
+                              | VAR name=memberName ) (':' type)?
+                     ('=' NL* value=expression)?                                # defExpression
           | PRIVATE? INIT effectPrefix? (fnParameters '->')? NL* initBlock=block   # initExpression
           | EXPORT? AXIOM target=axiomTarget (OF typeParameters)? ':' axiomType   # axiomExpression
-          | TYPE NL* aliased=type                             # typeAliasExpression
-          | nonOrExpr                                         # valueExpression
-          | left=expression op='|' NL* right=expression       # bitOrOp
-          | left=expression op=AND NL* right=expression       # booleanOp
-          | left=expression op=OR NL* right=expression        # booleanOp
-          // Compound assignment: "x += v" is "x = x + v" (and -=, *=, /=, //=, &=, |=, ^=, <<=, >>=, >>>=),
+          | TYPE NL* aliased=type                                               # typeAliasExpression
+          | nonOrExpr                                                           # valueExpression
+          | left=expression op=OR NL* right=expression                          # booleanOrOp
+          // Compound assignment: "x += v" is "x = x + v" (and -=, *=, /=, //=, %=, &=, |=, ^=, <<=, >>=, >>>=),
           // with the target's receiver evaluated once.
           | <assoc=right> lhs=expression op=('=' | '+=' | '-=' | '*=' | '/=' | FLOOR_DIV_ASSIGN
-                         | AMP_ASSIGN | PIPE_ASSIGN | CARET_ASSIGN
+                         | REM_ASSIGN | AMP_ASSIGN | PIPE_ASSIGN | CARET_ASSIGN
                          | SHL_ASSIGN | SHR_ASSIGN | USHR_ASSIGN) NL* value=expression # assignExpression
           // "return" and "break" are prefix alternatives, so their operands are parsed at this
           // alternative's precedence. They must therefore come last, or "return a + b" / "break a + b"
           // would parse as "(return a) + b".
-          | RETURN expression?                                # returnExpression
-          | BREAK expression?                                 # breakExpression
-          | CONTINUE                                          # continueExpression
-          | THROW expression                                  # throwExpression
+          | RETURN expression?                                                  # returnExpression
+          | BREAK expression?                                                   # breakExpression
+          | CONTINUE                                                            # continueExpression
+          | THROW expression                                                    # throwExpression
           ;
 
-// Expressions that cannot contain an unparenthesized '|' (bitwise OR), so match OR-patterns
-// ("case 1 | 2 then (...)") stay unambiguous in pure SLL (BIP051-D21).
+// Expressions that cannot contain an unparenthesized boolean 'or', so match OR-patterns
+// ("case 1 or 2 then (...)") stay unambiguous in pure SLL (BIP069-D4).
 nonOrExpr:
-          ifExpr                                              # ifExpression
+          ifExpr                                                                # ifExpression
           | MATCH NL* scrutinee=expression
             (NL* caseClause)+
-            (NL* elseClause)?                                 # matchExpression
-          | WHILE test=expression THEN NL* whileBlock=block   # whileExpression
-          | FOR name=ident (':' type)? IN NL* iterable=expression THEN NL* forBlock=block # forExpression
+            (NL* elseClause)?                                                   # matchExpression
+          | WHILE test=expression DO NL* whileBlock=block                       # whileExpression
+          | FOR name=ident (':' type)? IN NL* iterable=expression DO NL* forBlock=block # forExpression
           // "forever (...)" acknowledges a block that never ends (a loop or a recursion
           // without an exit, BIP024): its value is the block's.
-          | FOREVER NL* block                                 # foreverExpression
+          | FOREVER NL* block                                                   # foreverExpression
           // "literally (...)" keeps its block at its -O0 HIR under -O1/-O2 and makes its value
           // opaque to the optimizer (BIP048).
-          | LITERALLY NL* block                               # literallyExpression
+          | LITERALLY NL* block                                                 # literallyExpression
           // Structured K-way fork-join parallelism (BIP043-D4).
-          | PARALLEL NL* parallelBlock=block (NL* THEN NL* joinBlock=block)? # parallelExpression
+          | PARALLEL NL* parallelBlock=block (NL* THEN NL* joinBlock=block)?    # parallelExpression
           | TRY NL* tryBlock=block
             ( (NL* catchClause)+ (NL* FINALLY NL* finallyBlock=block)?
             | NL* FINALLY NL* finallyBlock=block
-            )                                                 # tryExpression
-          | (CLASS | RECORD) classParameters (IMPLEMENTS typeList)? NL* classBlock=block
-                (NL* STATIC NL* staticBlock=block)?           # classExpression
-          | INTERFACE (EXTENDS typeList)? NL* interfaceBlock=block
-                (NL* STATIC NL* staticBlock=block)?           # interfaceExpression
-          | OBJECT (IMPLEMENTS typeList)? NL* createBlock=block   # objectExpression
-          | ENUM (OF NL* valueType=type)? (IMPLEMENTS typeList)? NL* enumBlock=block
-                (NL* STATIC NL* staticBlock=block)?           # enumExpression
-          | FN (OF typeParameters)? effectPrefix? fnParameters (':' type)? '->' NL* functionBlock=block  # functionLiteral
-          | OVERLOAD '(' NL* expression (NL* ',' NL* expression)* (NL* ',')? NL* ')'   # overloadExpression
-          | THIS                                              # thisExpression
-          | SUPER ('(' NL* qualifier=type NL* ')')?           # superExpression
+            )                                                                   # tryExpression
+          | (CLASS | RECORD) classParameters (IMPLEMENTS NL* typeList)? classBlock=block?
+                (NL* STATIC NL* staticBlock=block)?                             # classExpression
+          | INTERFACE (EXTENDS NL* typeList)? NL* interfaceBlock=block
+                (NL* STATIC NL* staticBlock=block)?                             # interfaceExpression
+          | OBJECT (IMPLEMENTS NL* typeList)? NL* createBlock=block             # objectExpression
+          | ENUM (OF NL* valueType=type)? (IMPLEMENTS NL* typeList)? NL* enumBlock=block
+                (NL* STATIC NL* staticBlock=block)?                             # enumExpression
+          | FN (OF typeParameters)? effectPrefix? fnParameters (':' type)? '->' NL* functionBlock=block # functionLiteral
+          | OVERLOAD '(' NL* expression (NL* ',' NL* expression)* (NL* ',')? NL* ')' # overloadExpression
+          | THIS                                                                # thisExpression
+          | SUPER ('(' NL* qualifier=type NL* ')')?                             # superExpression
           // A newline may come before the dot: a chain of calls can go on the next lines.
-          | nonOrExpr NL* ('.' | safe='?.') memberName        # selector
-          | ident                                             # selector
-          | nonOrExpr '!'                                     # nonNullAssertion
-          | coreCollectionKeyword                             # coreCollection
-          | coreScalarKeyword                                 # coreScalarRef
-          | EXCEPTION                                         # coreExceptionRef
-          | nonOrExpr OF typeArguments                        # typeApply
-          | nonOrExpr callParameters                          # call
-          | block                                             # blockExpression
+          | nonOrExpr NL* ('.' | safe='?.') memberName                          # selector
+          | ident                                                               # selector
+          | nonOrExpr '!'                                                       # nonNullAssertion
+          | coreCollectionKeyword                                               # coreCollection
+          | coreScalarKeyword                                                   # coreScalarRef
+          | EXCEPTION                                                           # coreExceptionRef
+          | nonOrExpr OF typeArguments                                          # typeApply
+          | nonOrExpr callParameters                                            # call
+          | block                                                               # blockExpression
           // Unary minus and bitwise complement bind tighter than any binary operator: "-a * b" is
           // "(-a) * b", "~a & b" is "(~a) & b". A newline before them separates statements.
-          | '-' operand=nonOrExpr                             # negate
-          | '~' operand=nonOrExpr                             # bitNot
-          | left=nonOrExpr AS NL* right=type                  # asExpression
-          | left=nonOrExpr op=(RANGE | RANGE_EXCL) NL* right=nonOrExpr # rangeExpression
-          | left=nonOrExpr op=('*' | '/' | FLOOR_DIV | MOD) NL* right=nonOrExpr # binaryOp
-          | left=nonOrExpr op=('+' | '-') NL* right=nonOrExpr # binaryOp
-          | left=nonOrExpr op=(SHL | SHR | USHR) NL* right=nonOrExpr # binaryOp
-          | left=nonOrExpr IS NL* right=type                  # isExpression
+          | '-' operand=nonOrExpr                                               # negate
+          | '~' operand=nonOrExpr                                               # bitNot
+          | left=nonOrExpr AS NL* right=type                                    # asExpression
+          | left=nonOrExpr op=('*' | '/' | FLOOR_DIV | '%') NL* right=nonOrExpr # binaryOp
+          | left=nonOrExpr op=('+' | '-') NL* right=nonOrExpr                   # binaryOp
+          | left=nonOrExpr op=(SHL | SHR | USHR) NL* right=nonOrExpr            # binaryOp
+          | left=nonOrExpr op='&' NL* right=nonOrExpr                           # binaryOp
+          | left=nonOrExpr op='^' NL* right=nonOrExpr                           # binaryOp
+          | left=nonOrExpr op='|' NL* right=nonOrExpr                           # binaryOp
+          | left=nonOrExpr op=(RANGE | RANGE_EXCL) NL* right=nonOrExpr          # rangeExpression
+          | left=nonOrExpr IS NL* right=type                                    # isExpression
           // Membership: "x in c" is "match x case in c then (true) else (false)", "x not in c"
           // its negation (BIP038).
-          | left=nonOrExpr negated=NOT? IN NL* right=nonOrExpr # inExpression
+          | left=nonOrExpr negated=NOT? IN NL* right=nonOrExpr                  # inExpression
           | left=nonOrExpr op=('<' | '<=' | '==' | NEQ
-                       | '>=' | '>') NL* right=nonOrExpr      # binaryOp
-          | left=nonOrExpr op='&' NL* right=nonOrExpr         # binaryOp
-          | left=nonOrExpr op='^' NL* right=nonOrExpr         # binaryOp
-          | NOT nonOrExpr                                     # booleanNot
-          | NULL                                              # null
-          | BOOLEAN                                           # boolean
-          | RECURSE                                           # recurse
-          | LONG_LIT                                          # longLiteral
-          | INT                                               # integer
-          | FLOAT_LIT                                         # floatLiteral
-          | DOUBLE_LIT                                        # double
-          | CHAR_LIT                                          # charLiteral
-          | (STRING | MULTILINE_STRING | RAW_STRING | RAW_MULTILINE_STRING) # string
+                       | '>=' | '>') NL* right=nonOrExpr                        # binaryOp
+          | NOT nonOrExpr                                                       # booleanNot
+          | left=nonOrExpr op=AND NL* right=nonOrExpr                           # booleanAndOp
+          | NULL                                                                # null
+          | BOOLEAN                                                             # boolean
+          | RECURSE                                                             # recurse
+          | LONG_LIT                                                            # longLiteral
+          | INT                                                                 # integer
+          | FLOAT_LIT                                                           # floatLiteral
+          | DOUBLE_LIT                                                          # double
+          | CHAR_LIT                                                            # charLiteral
+          | (STRING | MULTILINE_STRING | RAW_STRING | RAW_MULTILINE_STRING)     # string
           ;
 
-catchClause: CATCH (NL* name=ident)? (':' type)? THEN NL* catchBlock=block;
+catchClause: CATCH (NL* name=ident)? (':' type)? NL* catchBlock=block;
 
 caseClause: CASE NL* pattern (NL* IF NL* guard=expression)? NL* THEN NL* armBlock=block;
 
-elseClause: ELSE (NL* DEF name=ident NL* THEN)? NL* elseBlock=block;
+elseClause: ELSE (NL* DEF name=ident)? NL* elseBlock=block;
 
-pattern: atomicPattern ('|' NL* atomicPattern)*;
+pattern: atomicPattern (OR NL* atomicPattern)*;
 
 atomicPattern
-    : DEF name=ident (':' patternBindingType patternArgs?)?     # bindingPattern
-    | IS NL* patternType patternArgs?                           # typeOrDestructurePattern
+    : DEF name=ident (':' type patternArgs?)?                   # bindingPattern
+    | IS NL* type patternArgs?                                  # typeOrDestructurePattern
     | op=('<' | '<=' | '>' | '>=' | '==' | NEQ) NL* rhs=nonOrExpr # relationalPattern
     | IN NL* container=nonOrExpr                                # membershipPattern
     | expr=nonOrExpr                                            # valuePattern
     ;
-
-patternType: capPrefix? nullableType ('&' NL* capPrefix? nullableType)*;
-
-patternBindingType: type;
 
 patternArgs
     : '(' NL* ')'
@@ -230,10 +244,12 @@ callParameter: (memberName ':')? spread=ELLIPSIS? expression;
 
 typeList: type (NL* ',' NL* type)*;
 
-// '&' (intersection, BIP022) binds tighter than '|' (union): TypeAnnotations groups the operands.
-type: capPrefix? bareType;
+// '&' (intersection, BIP022) binds tighter than '|' (union, BIP069-D5).
+type: capPrefix? unionType;
 
-bareType: nullableType (('|' | '&') NL* capPrefix? nullableType)*;
+unionType: intersectionType ('|' NL* capPrefix? intersectionType)*;
+
+intersectionType: nullableType ('&' NL* capPrefix? nullableType)*;
 
 nullableType: nonParenNullableType                                                    # nonParenType
             | '(' NL* type NL* ')' nullMod=('?' | '!')?                               # parenType
@@ -241,17 +257,13 @@ nullableType: nonParenNullableType                                              
 
 nonParenNullableType: simpleType                                                      # nonParenSimple
                     | FN (OF typeParameters)? effectPrefix? fnTypeParameters (':' type)? # functionType
-                    | OVERLOAD '(' NL* type (NL* ',' NL* type)* (NL* ',')? NL* ')'               # overloadType
+                    | OVERLOAD '(' NL* type (NL* ',' NL* type)* (NL* ',')? NL* ')'    # overloadType
                     | NULL                                                            # nullType
                     ;
 
 simpleType
-    : scalar=coreScalarKeyword ( OF ( '(' NL* (typeArg (NL* ',' NL* typeArg)* (NL* ',')?)? NL* ')' nullMod=('?' | '!')?
-                                    | capPrefix? nonParenNullableType )
-                               | scalarBounds? nullMod=('?' | '!')? )
-    | typeName ( OF ( '(' NL* (typeArg (NL* ',' NL* typeArg)* (NL* ',')?)? NL* ')' nullMod=('?' | '!')?
-                    | capPrefix? nonParenNullableType )
-               | nullMod=('?' | '!')? )
+    : scalar=coreScalarKeyword scalarBounds? nullMod=('?' | '!')? (OF typeArguments)?
+    | typeName nullMod=('?' | '!')? (OF typeArguments)?
     ;
 
 typeName: coreCollectionKeyword
@@ -358,6 +370,8 @@ MUL: '*';
 FLOOR_DIV_ASSIGN: '//=';
 FLOOR_DIV: '//';
 DIV: '/';
+REM_ASSIGN: '%=';
+REM: '%';
 USHR_ASSIGN: '>>>=';
 SHL_ASSIGN: '<<=';
 SHR_ASSIGN: '>>=';
@@ -367,7 +381,7 @@ SHR: '>>';
 LT: '<';
 LTE: '<=';
 EQ: '==';
-NEQ: '<>' | '!=';
+NEQ: '!=';
 GTE: '>=';
 GT: '>';
 BANG: '!';
@@ -400,6 +414,7 @@ IF: 'if';
 MATCH: 'match';
 CASE: 'case';
 THEN: 'then';
+DO: 'do';
 ELSE: 'else';
 DEF: 'def';
 VAR: 'var';
@@ -416,7 +431,6 @@ THROW: 'throw';
 WHILE: 'while';
 FOR: 'for';
 IN: 'in';
-MOD: 'mod';
 AND: 'and';
 OR: 'or';
 NULL: 'null';
@@ -482,7 +496,8 @@ ANY: 'any';
 VOID: 'void';
 ID: [_a-zA-Z] [_a-zA-Z0-9]*;
 // Comments are kept, on the hidden channel: the parser does not see them, the formatter does.
-MULTILINECOMMENT: ';;(' .*? ';;)' -> channel(HIDDEN);
-COMMENT: ';;' (~[(\r\n] ~[\r\n]*)? -> channel(HIDDEN);
+MULTILINECOMMENT: '#(' .*? '#)' -> channel(HIDDEN);
+UNTERMINATED_MULTILINECOMMENT: '#(' ( ~[#] | '#' ~[)] )* '#'?;
+COMMENT: '#' ( ~[\r\n(] ~[\r\n]* )? -> channel(HIDDEN);
 NL: '\r'? '\n';
 WS: [ \t]+ -> skip;

@@ -165,7 +165,7 @@ error\[E0301\]: Function longFn violates pure guarantee.*
 ## Large gap between secondary and primary span shows ellipsis
 
 ```babble
-def Box = class (var n: int) ()
+def Box = class (var n: int)
 def take = fn (b: unique Box): int -> ( b.n )
 def b: unique Box = Box(1)
 def v1 = take(move(b))
@@ -215,7 +215,7 @@ error\[E0201\]: Type error: expected int, got string.*
 ## Member typo suggestion via Levenshtein
 
 ```babble
-def Pt = record (width: int, height: int) ()
+def Pt = record (width: int, height: int)
 Pt(1, 2).widht
 ```
 
@@ -281,7 +281,7 @@ error\[E0010\]: Syntax error: unexpected '=='.*
 .*help: use '=' for definitions, not '==' \(comparison\)
 ```
 
-## Missing then after while condition shows expected then
+## Missing do after while condition shows expected do
 
 ```babble
 while true ( 1 )
@@ -290,7 +290,7 @@ while true ( 1 )
 ```diagnostic
 # diagnostic regex
 error\[E0010\]: Syntax error:.*
-.*expected 'then'.*
+.*expected 'do'.*
 ```
 
 ## Expected expression after binary operator
@@ -334,7 +334,7 @@ error\[E0111\]: No such export: sinn.*
 ## Static class member typo suggestion via Levenshtein
 
 ```babble
-def C = class () () static (
+def C = class () static (
     def make = fn (): int -> ( 1 )
 )
 C.mak()

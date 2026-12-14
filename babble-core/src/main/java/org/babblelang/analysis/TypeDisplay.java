@@ -6,9 +6,8 @@ import org.babblelang.analysis.model.Type;
 
 /**
  * Types as Babble source writes them (BIP012): {@code list of int}, {@code map of (string, int)},
- * {@code fn io (n: int): string}, {@code (list of int)?}. What {@code :type} shows in the
- * interactive mode (BIP004 §9). Diagnostics keep {@code Type.toString()}, which their wording
- * relies on.
+ * {@code fn io (n: int): string}, {@code list? of int}. What {@code :type} shows in the interactive
+ * mode (BIP004 §9). Diagnostics keep {@code Type.toString()}, which their wording relies on.
  */
 final class TypeDisplay {
     private TypeDisplay() {}
@@ -66,7 +65,24 @@ final class TypeDisplay {
         List<Type> members = union.members();
         if (members.size() == 2 && members.get(1) == Type.NULL) {
             Type base = members.get(0);
-            return (simple(base) ? display(base) : "(" + display(base) + ")") + "?";
+            return switch (base) {
+                case Type.Array array ->
+                        "array?" + of(List.of(array.element()), List.of(array.elementCapability()));
+                case Type.Tuple tuple -> "tuple?" + tuple(tuple).substring("tuple".length());
+                case Type.Instance instance when !instance.typeArguments().isEmpty() ->
+                        instance.descriptor().name
+                                + "?"
+                                + of(instance.typeArguments(), instance.typeArgCapabilities());
+                case Type.CoreCollection collection when !collection.typeArguments().isEmpty() ->
+                        collection.kind()
+                                + "?"
+                                + of(collection.typeArguments(), collection.typeArgCapabilities());
+                case Type.JavaInstance instance when !instance.typeArguments().isEmpty() ->
+                        javaName(instance)
+                                + "?"
+                                + of(instance.typeArguments(), instance.typeArgCapabilities());
+                default -> (simple(base) ? display(base) : "(" + display(base) + ")") + "?";
+            };
         }
         return members.stream()
                 .map(m ->

@@ -3,13 +3,13 @@
 Covers `Trie of V`, `MutableTrie of V`, `DaTrie of V`, `trie`, and `trieFrom`: CESU-8 encoding, `BASE`/`CHECK`/`TAIL` splits, relocation, pruning, auto-compaction, `compact()`, prefix and longest/common-prefix queries, Unicode/NUL/empty-string edge cases, nullable values, and fail-fast lazy iteration.
 
 ```babble
-;; babble preamble
+# babble preamble
 def col = import("std/collections")
-def throws = fn io (f: fn io (): any?): bool -> (var ok = false; try (f()) catch _ then (ok = true); ok)
-def keysOf = fn (xs: Iterable of string): mut unique list of string -> (def out = list of string (); for k in xs then (out.add(k)); out)
-def eKeys = fn of V (xs: Iterable of (col.MapEntry of (string, V))): mut unique list of string -> (def out = list of string (); for e in xs then (out.add(e.key)); out)
-def eVals = fn of V (xs: Iterable of (col.MapEntry of (string, V))): mut unique list of V -> (def out = list of V (); for e in xs then (out.add(e.value)); out)
-def mkTrie = fn (ks: list of string): mut shared col.DaTrie of int -> (def t = col.trie of int(); var i = 0; for k in ks then (t.put(k, i); i += 1); t)
+def throws = fn io (f: fn io (): any?): bool -> (var ok = false; try (f()) catch _ (ok = true); ok)
+def keysOf = fn (xs: Iterable of string): mut unique list of string -> (def out = list of string (); for k in xs do (out.add(k)); out)
+def eKeys of V = fn (xs: Iterable of (col.MapEntry of (string, V))): mut unique list of string -> (def out = list of string (); for e in xs do (out.add(e.key)); out)
+def eVals of V = fn (xs: Iterable of (col.MapEntry of (string, V))): mut unique list of V -> (def out = list of V (); for e in xs do (out.add(e.value)); out)
+def mkTrie = fn (ks: list of string): mut shared col.DaTrie of int -> (def t = col.trie of int(); var i = 0; for k in ks do (t.put(k, i); i += 1); t)
 ```
 
 ```skip
@@ -55,7 +55,7 @@ assert(eKeys(t) == list("a", "ab", "abc", "abcdef", "abcx", "abcxy", "abcxyz", "
 def t = mkTrie(list("a", "ab", "abc", "abcdef", "abcx", "abcxy", "abcxyz", "z"))
 assert(t.remove("miss") == null and t.remove("a")! == 0 and t.firstKey()! == "ab")
 assert(t.remove("z")! == 7 and t.lastKey()! == "abcxyz")
-for p in list("abcx", "abcxy", "abcxyz", "abcdef", "abc", "ab") then (assert(t.remove(p) != null))
+for p in list("abcx", "abcxy", "abcxyz", "abcdef", "abc", "ab") do (assert(t.remove(p) != null))
 assert(t.isEmpty() and t.put("ok", 9) == null and t.get("ok")! == 9)
 ```
 
@@ -179,15 +179,15 @@ def ks = list("\ud83d\ude80", "\udfff", "\ud800", "\ud800a", "\uffff", "ä¸­", "Î
 def t = mkTrie(ks)
 def got = eKeys(t)
 assert(got.size() == ks.size() and t.firstKey()! == got.get(0) and t.lastKey()! == got.get(got.size() - 1))
-var i = 1; while i < got.size() then (assert(got.get(i - 1).compareTo(got.get(i)) < 0); i += 1)
-for k in ks then (assert(t.containsKey(k)))
+var i = 1; while i < got.size() do (assert(got.get(i - 1).compareTo(got.get(i)) < 0); i += 1)
+for k in ks do (assert(t.containsKey(k)))
 ```
 
 ## Deep keys (> 50 bytes) growing DFS stack, key buffer, and boundary buffers
 
 ```babble
 def t = col.trie of int()
-var deep = ""; var i = 0; while i < 50 then (deep = deep + "a"; i += 1)
+var deep = ""; var i = 0; while i < 50 do (deep = deep + "a"; i += 1)
 t.put(deep, 0)
 assert(t.firstKey()! == deep and t.lastKey()! == deep and keysOf(t.keysWithPrefix(deep)) == list(deep))
 t.put(deep + "1", 1); t.put(deep + "2", 2)
@@ -199,8 +199,8 @@ assert(eKeys(t) == list(deep, deep + "1", deep + "2") and t.longestPrefixOf(deep
 ```babble
 def t = col.trie of int()
 def pf = list("alpha", "beta", "gamma", "delta", "eps", "zeta", "eta", "theta")
-var n = 0; while n < 90 then (t.put(pf.get(n mod 8) + "_" + string(n) + "_t", n); n += 1)
-n = 0; while n < 90 then (if (n mod 2) == 0 then (t.remove(pf.get(n mod 8) + "_" + string(n) + "_t")); n += 1)
+var n = 0; while n < 90 do (t.put(pf.get(n % 8) + "_" + string(n) + "_t", n); n += 1)
+n = 0; while n < 90 do (if (n % 2) == 0 then (t.remove(pf.get(n % 8) + "_" + string(n) + "_t")); n += 1)
 def b = eKeys(t); t.compact(); assert(t.size() == b.size() and eKeys(t) == b)
 ```
 
@@ -208,9 +208,9 @@ def b = eKeys(t); t.compact(); assert(t.size() == b.size() and eKeys(t) == b)
 
 ```babble
 def t = col.trie of int()
-var n = 0; while n < 60 then (t.put("p_" + string(n) + "_long_suffix_payload_" + string(n), n); n += 1)
-n = 0; while n < 50 then (t.remove("p_" + string(n) + "_long_suffix_payload_" + string(n)); n += 1)
-n = 60; while n < 120 then (t.put("q_" + string(n) + "_more_long_suffix_data", n); n += 1)
+var n = 0; while n < 60 do (t.put("p_" + string(n) + "_long_suffix_payload_" + string(n), n); n += 1)
+n = 0; while n < 50 do (t.remove("p_" + string(n) + "_long_suffix_payload_" + string(n)); n += 1)
+n = 60; while n < 120 do (t.put("q_" + string(n) + "_more_long_suffix_data", n); n += 1)
 assert(t.size() == 70 and t.get("q_119_more_long_suffix_data")! == 119)
 ```
 
@@ -219,7 +219,7 @@ assert(t.size() == 70 and t.get("q_119_more_long_suffix_data")! == 119)
 ```babble
 def es: mut list of (col.MapEntry of (string, int)) = list()
 assert(col.trieFrom(es).isEmpty() and col.trieFrom(list(col.MapEntry("one", 1))).get("one")! == 1)
-var i = 19; while i >= 0 then (es.add(col.MapEntry("k_" + string(i), i)); i -= 1)
+var i = 19; while i >= 0 do (es.add(col.MapEntry("k_" + string(i), i)); i -= 1)
 es.add(col.MapEntry("k_5", 555)); es.add(col.MapEntry("", -1))
 def b = col.trieFrom(es); assert(b.size() == 21 and b.get("k_5")! == 555 and b.get("")! == -1)
 ```
@@ -228,7 +228,7 @@ def b = col.trieFrom(es); assert(b.size() == 21 and b.get("k_5")! == 555 and b.g
 
 ```babble
 def es: mut list of (col.MapEntry of (string, int)) = list()
-var i = 0; while i < 20 then (def p = string(char(97 + i)); es.add(col.MapEntry(p + "1", i)); es.add(col.MapEntry(p + "2", i)); i += 1)
+var i = 0; while i < 20 do (def p = string(char(97 + i)); es.add(col.MapEntry(p + "1", i)); es.add(col.MapEntry(p + "2", i)); i += 1)
 def b = col.trieFrom(es)
 assert(b.size() == 40 and b.firstKey()! == "a1" and b.lastKey()! == "t2" and eKeys(col.trieFrom(b)) == eKeys(b))
 ```
@@ -247,7 +247,7 @@ def it3 = t.commonPrefixesOf("ab").iterator(); t.compact(); assert(throws(fn io 
 
 ```babble
 def t = mkTrie(list("a", "ab"))
-def it = t.iterator(); while it.hasNext() then (it.next())
+def it = t.iterator(); while it.hasNext() do (it.next())
 assert(not it.hasNext() and throws(fn io (): any? -> (it.next())))
 def kit = t.keysWithPrefix("z").iterator()
 assert(not kit.hasNext() and throws(fn io (): any? -> (kit.next())))

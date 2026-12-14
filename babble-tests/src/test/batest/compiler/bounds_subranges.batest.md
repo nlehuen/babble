@@ -5,12 +5,12 @@ References: `BIP047-I5`, `BIP047-D18`, `BIP047-D19`, `BIP047-D20`, `org.babblela
 ## Discrete value set {1, 42, 1337} prunes comparisons and match else
 
 ```babble
-;; skip interpreter-lean: unsupported: 'match'
+# skip interpreter-lean: unsupported: 'match'
 def classifyCode = fn (a: bool, b: bool): int -> (
     def code = if a then (1) else if b then (42) else (1337)
     if code == 10 then (return -999)
     match code
-        case 1 | 42 | 1337 then (code + 1)
+        case 1 or 42 or 1337 then (code + 1)
         else (-888)
 )
 assert(classifyCode(true, false) == 2)
@@ -48,14 +48,14 @@ fn classifyCode (a:bool, b:bool) -> int {nothrow unique}
 ## Wide excluded range in match fallback proves non-zero and hoists division
 
 ```babble
-;; skip interpreter-lean: unsupported: 'match'
+# skip interpreter-lean: unsupported: 'match'
 def sumOutsideHundred = fn (n: int, x: int): int -> (
     match x
         case 0..100 then (x)
         else (
             if x == 50 then (return -999)
             var s = 0
-            for _ in 0..<n then (
+            for _ in 0..<n do (
                 s += 1000 // x
             )
             s
@@ -112,10 +112,10 @@ fn sumOutsideHundred (n:int, x:int) -> int {nothrow unique}
 ## Stepped range with 5 elements represents {0, 5, 10, 15, 20} exactly
 
 ```babble
-;; skip interpreter-lean: unsupported: member step of range
+# skip interpreter-lean: unsupported: member step of range
 def sumFives = fn (): int -> (
     var s = 0
-    for i in (0..20).step(5) then (
+    for i in (0..20).step(5) do (
         if i == 3 then (return -999)
         s += i
     )
@@ -208,8 +208,8 @@ fn wrapAddSafe (x:int) -> int {nothrow unique}
 ## Symmetric discrete set collapses Math.abs to a compile-time constant
 
 ```babble
-;; skip babblebabble: uses Java classes
-;; skip interpreter-lean: stuck: No such name: java
+# skip babblebabble: uses Java classes
+# skip interpreter-lean: stuck: No such name: java
 def absSign = fn (flag: bool): int -> (
     def s = if flag then (-5) else (5)
     java.lang.Math.abs(s)
@@ -243,8 +243,8 @@ fn absSign (flag:bool) -> int {nothrow unique}
 ```babble
 def modGap = fn (): int -> (
     var s = 0
-    for i in 8..12 then (
-        def m = i mod 10
+    for i in 8..12 do (
+        def m = i % 10
         if m == 5 then (return -999)
         s += m
     )
@@ -259,7 +259,7 @@ fn modGap () -> int {nothrow unique}
   (def s 0:int)
   (for-range i .. 8:int 12:int
     (block
-      (def m (mod:int var(i) 10:int))
+      (def m (%:int var(i) 10:int))
       (if (==:bool var(m) 5:int) (block (return -999:int)))
       (set s += var(m))))
   var(s)
@@ -271,7 +271,7 @@ fn modGap () -> int {nothrow unique}
   (def s 0:int)
   (for-range i .. 8:int 12:int
     (block
-      (def m (mod:int var(i) 10:int))
+      (def m (%:int var(i) 10:int))
       (if (==:bool var(m) 5:int) (return -999:int))
       (set s += var(m))))
   var(s)
@@ -283,7 +283,7 @@ fn modGap () -> int {nothrow unique}
   (def s 0:int)
   (for-range i .. 8:int 12:int
     (block
-      (def m (mod:int var(i) 10:int))
+      (def m (%:int var(i) 10:int))
       (set s += var(m))))
   var(s)
 ```

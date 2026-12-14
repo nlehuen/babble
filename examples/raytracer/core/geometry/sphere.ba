@@ -1,4 +1,4 @@
-;; Analytic 3D sphere primitive.
+# Analytic 3D sphere primitive.
 
 def math = import("std/math")
 def Vec3 = import("../vec3.ba").Vec3

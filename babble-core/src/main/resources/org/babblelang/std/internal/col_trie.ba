@@ -1,7 +1,7 @@
-;; Internal Layer 1: Pure portable Trie, MutableTrie, and Double-Array DaTrie (BIP051-D10).
-;; Statically acyclic Aoe (1989) / libdatrie reduced double-array (BASE/CHECK + flat TAIL pool)
-;; over byte-encoded UTF-16 (CESU-8, codes 1..256 + terminal code 0) for exact string.compareTo
-;; and string.startsWith parity with zero host dependencies.
+# Internal Layer 1: Pure portable Trie, MutableTrie, and Double-Array DaTrie (BIP051-D10).
+# Statically acyclic Aoe (1989) / libdatrie reduced double-array (BASE/CHECK + flat TAIL pool)
+# over byte-encoded UTF-16 (CESU-8, codes 1..256 + terminal code 0) for exact string.compareTo
+# and string.startsWith parity with zero host dependencies.
 
 def colList = import("./col_list.ba")
 def tc = import("./col_trie_core.ba")
@@ -17,43 +17,43 @@ export def Trie of V = interface extends Iterable of (colList.MapEntry of (strin
     def hasPrefix: fn (prefix: string): bool
     def entriesWithPrefix: fn (prefix: string): Iterable of (colList.MapEntry of (string, V))
     def keysWithPrefix: fn (prefix: string): Iterable of string
-    def longestPrefixOf: fn (text: string): (colList.MapEntry of (string, V))?
+    def longestPrefixOf: fn (text: string): colList.MapEntry? of (string, V)
     def commonPrefixesOf: fn (text: string): Iterable of (colList.MapEntry of (string, V))
 )
 
 export def MutableTrie of V = interface extends Trie of V (
     def put: fn mut (key: string, value: V): V?
     def remove: fn mut (key: string): V?
-    def clear: fn mut (): null
+    def clear: fn mut (): void
 )
 
-;; Scratch state for walkPrefix: state >= 0 if found, usedLen = prefix bytes consumed before state
+# Scratch state for walkPrefix: state >= 0 if found, usedLen = prefix bytes consumed before state
 def WalkResult = record (
     state: int,
     usedLen: int
-) ()
+)
 
 export def DaTrie of V = class (
-    entries: (Iterable of (colList.MapEntry of (string, V)))? = null
+    entries: Iterable? of (colList.MapEntry of (string, V)) = null
 ) implements MutableTrie of V (
-    ;; Double-array tables: slot 0 = free-list header, slot 1 = ROOT (check[1]=1, base[1]>=2)
+    # Double-array tables: slot 0 = free-list header, slot 1 = ROOT (check[1]=1, base[1]>=2)
     private var base: mut array of int = tc.initBase(16)
     private var check: mut array of int = tc.initCheck(16)
     private var bounds: mut array of int = tc.initBounds(16)
-    ;; Flat TAIL suffix pool + parallel per-tail-ID metadata
+    # Flat TAIL suffix pool + parallel per-tail-ID metadata
     private var tailData: mut array of byte = array of byte (64)
     private var tailDataLen: int = 0
     private var tailDeadBytes: int = 0
     private var tailOff: mut array of int = array of int (16)
     private var tailLen: mut array of int = array of int (16)
-    private var tailVals: mut array of ((colList.Box of V)?) = (array of ((colList.Box of V)?))(16)
+    private var tailVals: mut array of (colList.Box? of V) = (array of (colList.Box? of V))(16)
     private var tailNextFree: mut array of int = array of int (16)
     private var tailCount: int = 0
     private var tailFreeHead: int = -1
     private var entryCount: int = 0
     private def modCnt: mut colList.ModCounter = colList.ModCounter()
 
-    private def initArrays = fn mut (daCap: int, tailCap: int, dataCap: int): null -> (
+    private def initArrays = fn mut (daCap: int, tailCap: int, dataCap: int): void -> (
         this.base = tc.initBase(daCap)
         this.check = tc.initCheck(daCap)
         this.bounds = tc.initBounds(daCap)
@@ -62,14 +62,14 @@ export def DaTrie of V = class (
         this.tailDeadBytes = 0
         this.tailOff = array of int (tailCap)
         this.tailLen = array of int (tailCap)
-        this.tailVals = (array of ((colList.Box of V)?))(tailCap)
+        this.tailVals = (array of (colList.Box? of V))(tailCap)
         this.tailNextFree = array of int (tailCap)
         this.tailCount = 0
         this.tailFreeHead = -1
         null
     )
 
-    private def unlinkFree = fn mut (s: int): null -> (
+    private def unlinkFree = fn mut (s: int): void -> (
         def prev = -this.base.get(s)
         def next = -this.check.get(s)
         this.check.set(prev, -next)
@@ -77,7 +77,7 @@ export def DaTrie of V = class (
         null
     )
 
-    private def prependFree = fn mut (s: int): null -> (
+    private def prependFree = fn mut (s: int): void -> (
         def first = -this.check.get(0)
         this.base.set(s, 0)
         this.check.set(s, -first)
@@ -86,10 +86,10 @@ export def DaTrie of V = class (
         null
     )
 
-    private def appendFreeRange = fn mut (oldCap: int, newCap: int): null -> (
+    private def appendFreeRange = fn mut (oldCap: int, newCap: int): void -> (
         def last = -this.base.get(0)
         var i = oldCap
-        while i < newCap then (
+        while i < newCap do (
             def prev = if i == oldCap then (last) else (i - 1)
             def next = if i + 1 < newCap then (i + 1) else (0)
             this.base.set(i, -prev)
@@ -102,11 +102,11 @@ export def DaTrie of V = class (
         null
     )
 
-    private def ensureDaSize = fn mut (needed: int): null -> (
+    private def ensureDaSize = fn mut (needed: int): void -> (
         def oldCap = this.base.size()
-        if needed <= oldCap then (return null)
+        if needed <= oldCap then (return)
         var newCap = oldCap * 2
-        while newCap < needed then (newCap *= 2)
+        while newCap < needed do (newCap *= 2)
         this.base = tc.growIntArray(this.base, newCap)
         this.check = tc.growIntArray(this.check, newCap)
         this.bounds = tc.growIntArray(this.bounds, newCap)
@@ -114,7 +114,7 @@ export def DaTrie of V = class (
         null
     )
 
-    private def addChildBound = fn mut (s: int, code: int): null -> (
+    private def addChildBound = fn mut (s: int, code: int): void -> (
         def b = this.bounds.get(s)
         if b < 0 then (
             this.bounds.set(s, (code << 9) | code)
@@ -128,19 +128,19 @@ export def DaTrie of V = class (
         null
     )
 
-    private def removeChildBound = fn mut (s: int, code: int): null -> (
+    private def removeChildBound = fn mut (s: int, code: int): void -> (
         def b = this.bounds.get(s)
         var minC = b >>> 9
         var maxC = b & 511
         if minC == maxC then (
             this.bounds.set(s, -1)
-            return null
+            return
         )
         def sb = this.base.get(s)
         def cap = this.base.size()
         if code == minC then (
             var k = minC + 1
-            while k <= maxC then (
+            while k <= maxC do (
                 def t = sb + k
                 if t < cap and this.check.get(t) == s then (
                     minC = k
@@ -150,7 +150,7 @@ export def DaTrie of V = class (
             )
         ) else if code == maxC then (
             var k = maxC - 1
-            while k >= minC then (
+            while k >= minC do (
                 def t = sb + k
                 if t < cap and this.check.get(t) == s then (
                     maxC = k
@@ -172,7 +172,7 @@ export def DaTrie of V = class (
         def cap = this.base.size()
         var cnt = 0
         var c = minC
-        while c <= maxC then (
+        while c <= maxC do (
             def t = sb + c
             if t < cap and this.check.get(t) == s then (
                 out.set(cnt, c)
@@ -190,12 +190,12 @@ export def DaTrie of V = class (
         def cap = this.base.size()
         var s = -this.check.get(0)
         var probes = 0
-        while s != 0 and probes < tc.MAX_FREE_PROBES then (
+        while s != 0 and probes < tc.MAX_FREE_PROBES do (
             if s >= minSlot then (
                 def candBase = s - c0
                 var ok = true
                 var j = 1
-                while j < cnt then (
+                while j < cnt do (
                     def tj = candBase + codes.get(j)
                     if tj < cap and this.check.get(tj) > 0 then (
                         ok = false
@@ -229,11 +229,11 @@ export def DaTrie of V = class (
         this.findFreeBase(a, 2)
     )
 
-    private def relocate = fn mut (s: int, newBase: int, childCodes: array of int, cnt: int): null -> (
+    private def relocate = fn mut (s: int, newBase: int, childCodes: array of int, cnt: int): void -> (
         def oldBase = this.base.get(s)
         def cap = this.base.size()
         var i = 0
-        while i < cnt then (
+        while i < cnt do (
             def c = childCodes.get(i)
             def oldChild = oldBase + c
             def newChild = newBase + c
@@ -247,7 +247,7 @@ export def DaTrie of V = class (
                 def gMin = childBounds >>> 9
                 def gMax = childBounds & 511
                 var gc = gMin
-                while gc <= gMax then (
+                while gc <= gMax do (
                     def grand = childBase + gc
                     if grand < cap and this.check.get(grand) == oldChild then (
                         this.check.set(grand, newChild)
@@ -282,14 +282,14 @@ export def DaTrie of V = class (
             )
             if not relocatedOther then (
                 var ins = sCnt
-                while ins > 0 and sCodes.get(ins - 1) > code then (
+                while ins > 0 and sCodes.get(ins - 1) > code do (
                     sCodes.set(ins, sCodes.get(ins - 1))
                     ins -= 1
                 )
                 sCodes.set(ins, code)
                 def newBase = this.findFreeBase(sCodes, sCnt + 1)
                 var k = ins
-                while k < sCnt then (
+                while k < sCnt do (
                     sCodes.set(k, sCodes.get(k + 1))
                     k += 1
                 )
@@ -304,19 +304,19 @@ export def DaTrie of V = class (
         t
     )
 
-    private def compactTailPool = fn mut (extraNeeded: int): null -> (
+    private def compactTailPool = fn mut (extraNeeded: int): void -> (
         def liveBytes = this.tailDataLen - this.tailDeadBytes
         var newCap = this.tailData.size()
-        while newCap < liveBytes + extraNeeded then (newCap *= 2)
+        while newCap < liveBytes + extraNeeded do (newCap *= 2)
         def newData = array of byte (newCap)
         var pos = 0
         var i = 0
-        while i < this.tailCount then (
+        while i < this.tailCount do (
             def off = this.tailOff.get(i)
             def tLen = this.tailLen.get(i)
             if off >= 0 and tLen > 0 then (
                 var k = 0
-                while k < tLen then (
+                while k < tLen do (
                     newData.set(pos + k, this.tailData.get(off + k))
                     k += 1
                 )
@@ -347,9 +347,9 @@ export def DaTrie of V = class (
                 this.tailOff = tc.growIntArray(this.tailOff, newCap)
                 this.tailLen = tc.growIntArray(this.tailLen, newCap)
                 this.tailNextFree = tc.growIntArray(this.tailNextFree, newCap)
-                def nextVals = (array of ((colList.Box of V)?))(newCap)
+                def nextVals = (array of (colList.Box? of V))(newCap)
                 var i = 0
-                while i < this.tailCount then (
+                while i < this.tailCount do (
                     nextVals.set(i, this.tailVals.get(i))
                     i += 1
                 )
@@ -365,7 +365,7 @@ export def DaTrie of V = class (
             )
             off = this.tailDataLen
             var k = 0
-            while k < len then (
+            while k < len do (
                 this.tailData.set(off + k, src.get(srcOff + k))
                 k += 1
             )
@@ -377,7 +377,7 @@ export def DaTrie of V = class (
         tid
     )
 
-    private def freeTailId = fn mut (tid: int): null -> (
+    private def freeTailId = fn mut (tid: int): void -> (
         this.tailDeadBytes += this.tailLen.get(tid)
         this.tailOff.set(tid, -1)
         this.tailLen.set(tid, 0)
@@ -401,9 +401,9 @@ export def DaTrie of V = class (
                 this.tailDeadBytes = 0
                 this.tailOff = b.tailOff
                 this.tailLen = b.tailLen
-                def tv = (array of ((colList.Box of V)?))(b.tailOff.size())
+                def tv = (array of (colList.Box? of V))(b.tailOff.size())
                 var tid = 0
-                while tid < b.tailCount then (
+                while tid < b.tailCount do (
                     tv.set(tid, sorted.vals.get(b.tailSrcIdx.get(tid)))
                     tid += 1
                 )
@@ -420,7 +420,7 @@ export def DaTrie of V = class (
         def n = key.length()
         var s = tc.ROOT
         var ci = 0
-        while ci < n then (
+        while ci < n do (
             def u = int(key.charAt(ci))
             ci += 1
             def step = tc.stepChar(this.base, this.check, s, u)
@@ -452,7 +452,7 @@ export def DaTrie of V = class (
         def cap = this.base.size()
         var s = tc.ROOT
         var i = 0
-        while i < pLen then (
+        while i < pLen do (
             def c = (int(pBytes.get(i)) & 255) + 1
             def t = this.base.get(s) + c
             if t >= cap or this.check.get(t) != s then (return WalkResult(-1, 0))
@@ -466,7 +466,7 @@ export def DaTrie of V = class (
                 def rem = pLen - (i + 1)
                 if rem > tLen then (return WalkResult(-1, 0))
                 var k = 0
-                while k < rem then (
+                while k < rem do (
                     if pBytes.get(i + 1 + k) != this.tailData.get(tOff + k) then (
                         return WalkResult(-1, 0)
                     )
@@ -502,7 +502,7 @@ export def DaTrie of V = class (
         var buf = array of byte (32)
         var len = 0
         var s = tc.ROOT
-        while true then (
+        while true do (
             def b = this.bounds.get(s)
             def c = if pickMax then (b & 511) else (b >>> 9)
             def t = this.base.get(s) + c
@@ -516,11 +516,11 @@ export def DaTrie of V = class (
                 def tLen = this.tailLen.get(tid)
                 if len + tLen > buf.size() then (
                     var newCap = buf.size() * 2
-                    while newCap < len + tLen then (newCap *= 2)
+                    while newCap < len + tLen do (newCap *= 2)
                     buf = tc.growByteArray(buf, len, newCap)
                 )
                 var k = 0
-                while k < tLen then (
+                while k < tLen do (
                     buf.set(len + k, this.tailData.get(tOff + k))
                     k += 1
                 )
@@ -580,7 +580,7 @@ export def DaTrie of V = class (
         tc.newKeyIterable(this.entriesWithPrefix(prefix))
     )
 
-    def longestPrefixOf = fn (text: string): (colList.MapEntry of (string, V))? -> (
+    def longestPrefixOf = fn (text: string): colList.MapEntry? of (string, V) -> (
         if this.entryCount == 0 then (return null)
         def cap = this.base.size()
         var bestEnd = -1
@@ -593,7 +593,7 @@ export def DaTrie of V = class (
         var s = tc.ROOT
         var ci = 0
         def n = text.length()
-        while ci < n then (
+        while ci < n do (
             def u = int(text.charAt(ci))
             ci += 1
             def step = tc.stepChar(this.base, this.check, s, u)
@@ -647,7 +647,7 @@ export def DaTrie of V = class (
         def n = bytes.size()
         var s = tc.ROOT
         var idx = 0
-        while true then (
+        while true do (
             def c = tc.codeAt(bytes, idx)
             def t = this.base.get(s) + c
             if t >= this.base.size() or this.check.get(t) != s then (
@@ -676,7 +676,7 @@ export def DaTrie of V = class (
                 def remLen = n - remStart
                 def minLen = if oldLen < remLen then (oldLen) else (remLen)
                 var common = 0
-                while common < minLen and this.tailData.get(oldOff + common) == bytes.get(remStart + common) then (
+                while common < minLen and this.tailData.get(oldOff + common) == bytes.get(remStart + common) do (
                     common += 1
                 )
                 if common == oldLen and common == remLen then (
@@ -686,7 +686,7 @@ export def DaTrie of V = class (
                 )
                 var cur = t
                 var k = 0
-                while k < common then (
+                while k < common do (
                     def mc = (int(this.tailData.get(oldOff + k)) & 255) + 1
                     def nextBase = this.findFreeBase1(mc)
                     this.base.set(cur, nextBase)
@@ -743,7 +743,7 @@ export def DaTrie of V = class (
         def prev = this.tailVals.get(tid)!.value
         this.freeTailId(tid)
         var cur = leaf
-        while cur != tc.ROOT then (
+        while cur != tc.ROOT do (
             def parent = this.check.get(cur)
             def code = cur - this.base.get(parent)
             this.bounds.set(cur, -1)
@@ -757,25 +757,25 @@ export def DaTrie of V = class (
         prev
     )
 
-    def clear = fn mut (): null -> (
+    def clear = fn mut (): void -> (
         this.initArrays(16, 16, 64)
         this.entryCount = 0
         this.modCnt.value += 1
         null
     )
 
-    def compact = fn mut (): null -> (
+    def compact = fn mut (): void -> (
         if this.entryCount == 0 then (
             this.initArrays(16, 16, 64)
             this.modCnt.value += 1
-            return null
+            return
         )
         def n = this.entryCount
-        def keys = (array of ((array of byte)?))(n)
-        def vals = (array of ((colList.Box of V)?))(n)
+        def keys = (array of (array? of byte))(n)
+        def vals = (array of (colList.Box? of V))(n)
         var outIdx = 0
         def it = this.newEntryIter("")
-        while it.hasNext() then (
+        while it.hasNext() do (
             def e = it.next()
             keys.set(outIdx, tc.encodeCesu8(e.key))
             vals.set(outIdx, colList.Box(e.value))
@@ -791,9 +791,9 @@ export def DaTrie of V = class (
         this.tailDeadBytes = 0
         this.tailOff = b.tailOff
         this.tailLen = b.tailLen
-        def tv = (array of ((colList.Box of V)?))(b.tailOff.size())
+        def tv = (array of (colList.Box? of V))(b.tailOff.size())
         var tid = 0
-        while tid < b.tailCount then (
+        while tid < b.tailCount do (
             tv.set(tid, vals.get(b.tailSrcIdx.get(tid)))
             tid += 1
         )
@@ -811,8 +811,8 @@ export def DaTrie of V = class (
     )
 )
 
-export def trie = fn of V (): mut unique DaTrie of V -> (DaTrie())
+export def trie of V = fn (): mut unique DaTrie of V -> (DaTrie())
 
-export def trieFrom = fn of V (entries: Iterable of (colList.MapEntry of (string, V))): mut unique DaTrie of V -> (
+export def trieFrom of V = fn (entries: Iterable of (colList.MapEntry of (string, V))): mut unique DaTrie of V -> (
     DaTrie(entries)
 )

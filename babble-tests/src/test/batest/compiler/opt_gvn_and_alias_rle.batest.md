@@ -45,8 +45,8 @@ fn cseComm (a:int, b:int, flag:bool) -> int {nothrow unique}
 ## GVN collapses idempotent pure calls and ArrayLen
 
 ```babble
-;; skip babblebabble: uses Java classes
-;; skip interpreter-lean: unsupported: 'array'
+# skip babblebabble: uses Java classes
+# skip interpreter-lean: unsupported: 'array'
 def absTwice = fn (x: double, xs: array of int): double -> (
     def a = java.lang.Math.abs(x)
     def b = java.lang.Math.abs(a)
@@ -91,7 +91,7 @@ def Box = class (v0: int) (
         this.v + this.v
     )
 )
-def Pt = record (x: int) ()
+def Pt = record (x: int)
 def frozenAcrossWrite = fn (p: Pt, b: mut Box, k: int): int -> (
     def a = p.x
     b.setAndRead(k)
@@ -103,21 +103,21 @@ assert(bx.setAndRead(7) == 14 and frozenAcrossWrite(Pt(5), bx, 9) == 10)
 
 ```hir
 ;; hir -O0 fn=Box.setAndRead
-fn Box.setAndRead (nv:int) -> int {nothrow mut unique}
+fn Box.setAndRead (nv:int) -> int {mut nothrow unique}
   (set-this-field v var(nv))
   (+:int (get-this-field v) (get-this-field v))
 ```
 
 ```hir
 ;; hir -O1 fn=Box.setAndRead
-fn Box.setAndRead (nv:int) -> int {nothrow mut unique}
+fn Box.setAndRead (nv:int) -> int {mut nothrow unique}
   (set-this-field v var(nv))
   (+:int (get-this-field v) (get-this-field v))
 ```
 
 ```hir
 ;; hir -O2 fn=Box.setAndRead
-fn Box.setAndRead (nv:int) -> int {nothrow mut unique}
+fn Box.setAndRead (nv:int) -> int {mut nothrow unique}
   (set-this-field v var(nv))
   (+:int var(nv) var(nv))
 ```
@@ -171,8 +171,8 @@ fn disjointUnique (a:obj, b:obj) -> int {nothrow unique}
 ## GVN collapses commutative Math.max and idempotent non-inlined Babble calls
 
 ```babble
-;; skip babblebabble: uses Java classes
-;; skip interpreter-lean: stuck: No such name: java
+# skip babblebabble: uses Java classes
+# skip interpreter-lean: stuck: No such name: java
 def clamp0 = fn (x: int): int -> (
     var r = x
     if r < 0 then (r = 0)
@@ -280,7 +280,7 @@ fn condWrite (flag:bool, b:obj) -> int {nothrow unique}
 ## Convert simplification: unbox(box(a)) -> a through CheckCast and Narrow (with IEEE-754 -0.0)
 
 ```babble
-;; skip interpreter-lean: unsupported: 'as'
+# skip interpreter-lean: unsupported: 'as'
 def roundTrip = fn (x: int, d: double): double -> (
     def a: any = x; def b: int? = x; def c: any = d
     def r1: int = a as int
@@ -298,7 +298,7 @@ fn roundTrip (x:int, d:double) -> double {pure unique}
   (def b (box var(x)))
   (def c (box var(d)))
   (def r1 (as var(a) int|int|))
-  (def r2 (if (<>:bool var(b) null) (block (+:int (narrow.nonnull var(b)) 1:int)) (block 0:int)))
+  (def r2 (if (!=:bool var(b) null) (block (+:int (narrow.nonnull var(b)) 1:int)) (block 0:int)))
   (def r3 (if (is var(c) double) (block (narrow.is[double] var(c))) (block 0.0:double)))
   (+:double var(r3) (convert[double] (+:int var(r1) var(r2))))
 ```
@@ -310,7 +310,7 @@ fn roundTrip (x:int, d:double) -> double {pure unique}
   (def b (box var(x)))
   (def c (box var(d)))
   (def r1 (as var(a) int|int|))
-  (def r2 (if (<>:bool var(b) null) (+:int (narrow.nonnull var(b)) 1:int) 0:int))
+  (def r2 (if (!=:bool var(b) null) (+:int (narrow.nonnull var(b)) 1:int) 0:int))
   (def r3 (if (is var(c) double) (narrow.is[double] var(c)) 0.0:double))
   (+:double var(r3) (convert[double] (+:int var(r1) var(r2))))
 ```
@@ -320,7 +320,7 @@ fn roundTrip (x:int, d:double) -> double {pure unique}
 fn roundTrip (x:int, d:double) -> double {pure unique}
   (def a (box var(x)))
   (def c (box var(d)))
-  (def r2 (if (<>:bool var(a) null) (+:int var(x) 1:int) 0:int))
+  (def r2 (if (!=:bool var(a) null) (+:int var(x) 1:int) 0:int))
   (def r3 (if (is var(c) double) var(d) 0.0:double))
   (+:double var(r3) (convert[double] (+:int var(x) var(r2))))
 ```
@@ -328,7 +328,7 @@ fn roundTrip (x:int, d:double) -> double {pure unique}
 ## Convert simplification: sound box(unbox(a)) -> a on CheckCast, Narrow, and NonNull
 
 ```babble
-;; skip interpreter-lean: unsupported: 'is'
+# skip interpreter-lean: unsupported: 'is'
 def rbCheck = fn (xs: list of int): any -> (def y: int = xs.get(0); y)
 def rbNarrow = fn (x: int?, z: any?): any? -> (
     if x != null then (def y: int = x; y) else if z is double then (def d: double = z; d) else (null)
@@ -361,7 +361,7 @@ fn rbCheck (xs:obj) -> obj {pure unique}
 ```hir
 ;; hir -O2 fn=rbNarrow
 fn rbNarrow (x:obj, z:obj) -> obj {nothrow unique}
-  (if (<>:bool var(x) null) (narrow.nonnull var(x)) (if (is var(z) double) (narrow.is[double] var(z)) null))
+  (if (!=:bool var(x) null) (narrow.nonnull var(x)) (if (is var(z) double) (narrow.is[double] var(z)) null))
 ```
 
 ```hir
@@ -374,8 +374,8 @@ fn rbNN (x:obj) -> obj {pure unique}
 ## Convert simplification: box(nonnull(null)) still throws expected int error
 
 ```babble
-;; skip babblebabble: words a null error from the static type
-;; skip interpreter-lean: expects a front-end error
+# skip babblebabble: words a null error from the static type
+# skip interpreter-lean: expects a front-end error
 def rbNN = fn (x: int?): any -> (def y: int = x!; y)
 rbNN(null)
 ```
@@ -387,7 +387,7 @@ Type error: expected int, got null
 ## Convert simplification: cross-pass AliasRLE + GVN unbox(narrow(box(x))) -> x
 
 ```babble
-;; skip interpreter-lean: unsupported: 'is'
+# skip interpreter-lean: unsupported: 'is'
 def Holder = class (var v: any) (
     def setAndRead = fn mut (x: int): int -> (
         this.v = x
@@ -400,7 +400,7 @@ assert(Holder("init").setAndRead(5) == 15)
 
 ```hir
 ;; hir -O0 fn=Holder.setAndRead
-fn Holder.setAndRead (x:int) -> int {nothrow mut unique}
+fn Holder.setAndRead (x:int) -> int {mut nothrow unique}
   (set-this-field v var(x))
   (def cur (get-this-field v))
   (if (is var(cur) int) (block (+:int (narrow.is[int] var(cur)) 10:int)) (block 0:int))
@@ -408,7 +408,7 @@ fn Holder.setAndRead (x:int) -> int {nothrow mut unique}
 
 ```hir
 ;; hir -O1 fn=Holder.setAndRead
-fn Holder.setAndRead (x:int) -> int {nothrow mut unique}
+fn Holder.setAndRead (x:int) -> int {mut nothrow unique}
   (set-this-field v var(x))
   (def cur (get-this-field v))
   (if (is var(cur) int) (+:int (narrow.is[int] var(cur)) 10:int) 0:int)
@@ -416,7 +416,7 @@ fn Holder.setAndRead (x:int) -> int {nothrow mut unique}
 
 ```hir
 ;; hir -O2 fn=Holder.setAndRead
-fn Holder.setAndRead (x:int) -> int {nothrow mut unique}
+fn Holder.setAndRead (x:int) -> int {mut nothrow unique}
   (set-this-field v var(x))
   (def cur (box var(x)))
   (if (is var(cur) int) (+:int var(x) 10:int) 0:int)
@@ -425,12 +425,12 @@ fn Holder.setAndRead (x:int) -> int {nothrow mut unique}
 ## Convert simplification: soundness guards (lossy int->float->double, NonNull Narrow + CheckCast, int as double)
 
 ```babble
-;; skip interpreter-lean: unsupported: type float
+# skip interpreter-lean: unsupported: type float
 def lossy = fn (x: int): double -> (def f: float = x; def d: double = f; d)
 def widenAs = fn (x: int): any -> (x as double)
 def nc = fn (x: any?): int -> (if x != null then (x as int) else (-1))
 assert(lossy(16777217) == 16777216.0 and widenAs(3) is double and nc(4) == 4 and nc(null) == -1)
-var bad = false; try (nc("oops")) catch _: exception then (bad = true); assert(bad)
+var bad = false; try (nc("oops")) catch _: exception (bad = true); assert(bad)
 ```
 
 ```hir
@@ -466,14 +466,14 @@ fn widenAs (x:int) -> obj {injective unique}
 ```hir
 ;; hir -O2 fn=nc
 fn nc (x:obj) -> int {pure unique}
-  (if (<>:bool var(x) null) (as (narrow.nonnull var(x)) int|int|) -1:int)
+  (if (!=:bool var(x) null) (as (narrow.nonnull var(x)) int|int|) -1:int)
 ```
 
 ## InterfaceCall GVN: pure primitive and string calls on frozen receiver CSE across writes
 
 ```babble
-;; skip interpreter-lean: stuck: No such name: freeze
-def B = class (var v: int) ()
+# skip interpreter-lean: stuck: No such name: freeze
+def B = class (var v: int)
 def M = interface (def f: fn (x: int): int; def s: fn (): string)
 def L = record (k: int) implements M (def f = fn (x: int): int -> (this.k * x); def s = fn (): string -> ("ok"))
 def run = fn (m: shared M, x: int, b: mut B): int -> (
@@ -511,12 +511,12 @@ fn run (m:obj, x:int, b:obj) -> int {unique}
 ## InterfaceCall GVN: exception order preserved when two throwing calls share a statement
 
 ```babble
-;; skip interpreter-lean: stuck: No such name: freeze
-def E = record (t: int) ()
+# skip interpreter-lean: stuck: No such name: freeze
+def E = record (t: int)
 def Bomb = interface (def f: fn (t: int): int)
 def Impl = record () implements Bomb (def f = fn (t: int): int -> (throw E(t)))
 def run = fn (b: shared Bomb): int -> (
-    try (def x = b.f(1) + b.f(2); x + b.f(2)) catch e: E then (e.t)
+    try (def x = b.f(1) + b.f(2); x + b.f(2)) catch e: E (e.t)
 )
 assert(run(freeze(Impl())) == 1)
 ```
@@ -557,7 +557,7 @@ fn run (b:obj) -> int {pure unique}
 ## InterfaceCall GVN: mutable receiver and mutable argument calls are not CSE'd across writes
 
 ```babble
-def C = class (var v: int) ()
+def C = class (var v: int)
 def G = interface (def get: fn (): int; def peek: fn (c: C): int)
 def B = class (var x: int) implements G (def get = fn (): int -> (this.x); def peek = fn (c: C): int -> (c.v))
 def run = fn (b: mut B, c: mut C): int -> (
@@ -601,8 +601,8 @@ fn run (b:obj, c:obj) -> int {unique}
 ## InterfaceCall GVN: reference-identity class-returning and mut interface calls are not CSE'd
 
 ```babble
-;; skip interpreter-lean: stuck: No such name: freeze
-def P = class (def x: int) ()
+# skip interpreter-lean: stuck: No such name: freeze
+def P = class (def x: int)
 def M = interface (def mk: fn (): P; def inc: fn mut (): int)
 def I = class (var n: int) implements M (def mk = fn (): P -> (P(1)); def inc = fn mut (): int -> (this.n += 1; this.n))
 def run = fn (m: shared M, c: mut M): int -> (
@@ -632,8 +632,8 @@ fn run (m:obj, c:obj) -> int {unique}
 ## InterfaceCall GVN: deeply immutable record-returning interface call on frozen receiver is CSE'd at -O2
 
 ```babble
-;; skip interpreter-lean: stuck: No such name: freeze
-def P = record (x: int, y: int) ()
+# skip interpreter-lean: stuck: No such name: freeze
+def P = record (x: int, y: int)
 def M = interface (def mk: fn (a: int): P)
 def I = class (def k: int) implements M (def mk = fn (a: int): P -> (P(a + this.k, a - this.k)))
 def run = fn (m: shared M, a: int): int -> (
@@ -665,13 +665,13 @@ fn run (m:obj, a:int) -> int {pure unique}
 ## Value-identity record and range calls are CSE'd at -O2 and hoisted by LICM
 
 ```babble
-def Vec = record (x: double, y: double) ()
+def Vec = record (x: double, y: double)
 def scale = fn nothrow (v: Vec, k: double): Vec -> (
     if k == -9.0 then ( return Vec(0.0, 0.0) ); Vec(v.x * k, v.y * k)
 )
 def run = fn (v: Vec, k: double, n: int): double -> (
     var acc = 0.0; var i = 0
-    while i < n then (
+    while i < n do (
         acc += scale(v, k).x + scale(v, k).y
         i += 1
     )
@@ -728,7 +728,7 @@ fn run (v:obj, k:double, n:int) -> double {nothrow unique}
 ## InterfaceCall GVN: unannotated interface default body must not leak commutativity at -O2
 
 ```babble
-;; skip interpreter-lean: stuck: No such name: freeze
+# skip interpreter-lean: stuck: No such name: freeze
 def DefOp = interface (def combine = fn (a: int, b: int): int -> (a + b))
 def Sub = record () implements DefOp (def combine = fn (a: int, b: int): int -> (a - b))
 def noCse = fn (o: shared DefOp): int -> (o.combine(3, 10) * 100 + o.combine(10, 3))
@@ -744,7 +744,7 @@ fn noCse (o:obj) -> int {pure unique}
 ## InterfaceCall GVN: abstract interface declared commutative CSEs swapped args at -O2
 
 ```babble
-;; skip interpreter-lean: stuck: No such name: freeze
+# skip interpreter-lean: stuck: No such name: freeze
 def CommOp = interface (def combine: fn commutative (a: int, b: int): int)
 def Add = record () implements CommOp (def combine = fn commutative (a: int, b: int): int -> (a + b))
 def doCse = fn (o: shared CommOp): int -> (o.combine(3, 10) * 100 + o.combine(10, 3))
@@ -768,7 +768,7 @@ fn doCse (o:obj) -> int {pure unique}
 ## AEGraph convert simplification: preserves local VarAssign inside box(set local (narrow ...)) at -O2
 
 ```babble
-;; skip verifier-lean: outside the fragment: comparison with null
+# skip verifier-lean: outside the fragment: comparison with null
 def f = fn (s: bool, k: int, v: long): long -> (
     var w = 0L; if not s then (w = 1024L)
     var c: long? = null; if k == 1 then (c = v) else if k == 2 then (c = v + 256L)
@@ -785,7 +785,7 @@ fn f (s:bool, k:int, v:long) -> long {nothrow unique}
   (if (not var(s)) (box (block (set w 1024:long))))
   (def c null)
   (if (==:bool var(k) 1:int) (box (block (set c (box var(v))))) (if (==:bool var(k) 2:int) (box (block (set c (box (+:long var(v) 256:long)))))))
-  (if (and var(s) (<>:bool var(c) null)) (box (block (set w (narrow.nonnull var(c))))))
+  (if (and var(s) (!=:bool var(c) null)) (box (block (set w (narrow.nonnull var(c))))))
   var(w)
 ```
 
@@ -796,7 +796,7 @@ fn f (s:bool, k:int, v:long) -> long {nothrow unique}
   (if (not var(s)) (box (set w 1024:long)))
   (def c null)
   (if (==:bool var(k) 1:int) (box (set c (box var(v)))) (if (==:bool var(k) 2:int) (box (set c (box (+:long var(v) 256:long))))))
-  (if (and var(s) (<>:bool var(c) null)) (box (set w (narrow.nonnull var(c)))))
+  (if (and var(s) (!=:bool var(c) null)) (box (set w (narrow.nonnull var(c)))))
   var(w)
 ```
 
@@ -807,6 +807,6 @@ fn f (s:bool, k:int, v:long) -> long {nothrow unique}
   (if (not var(s)) (box (set w 1024:long)))
   (def c null)
   (if (==:bool var(k) 1:int) (box (set c (box var(v)))) (if (==:bool var(k) 2:int) (box (set c (box (+:long var(v) 256:long))))))
-  (if (and var(s) (<>:bool var(c) null)) (box (set w (narrow.nonnull var(c)))))
+  (if (and var(s) (!=:bool var(c) null)) (box (set w (narrow.nonnull var(c)))))
   var(w)
 ```

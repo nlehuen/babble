@@ -78,11 +78,15 @@ final class AxiomBuiltinParser {
             return null;
         }
         BabbleParser.AxiomValueTypeContext avt = ctx.axiomType().axiomValueType();
-        BabbleParser.AxiomValueHeadContext head = avt != null ? avt.axiomValueHead() : null;
+        BabbleParser.AxiomIntersectionTypeContext firstInter =
+                avt != null ? avt.axiomIntersectionType() : null;
+        BabbleParser.AxiomValueHeadContext head =
+                firstInter != null ? firstInter.axiomValueHead() : null;
         if (head == null
                 || head.OVERLOAD() == null
                 || avt.capPrefix(0) != null
-                || !avt.nullableType().isEmpty()) {
+                || !firstInter.nullableType().isEmpty()
+                || !avt.intersectionType().isEmpty()) {
             errors.report("Built-in prelude axiom must be a function: " + name, ctx);
             return null;
         }
@@ -178,7 +182,9 @@ final class AxiomBuiltinParser {
         return buildFunctionType(
                 typeVars,
                 typeCtx.axiomEffectPrefix() != null
-                        ? typeCtx.axiomEffectPrefix().axiomEffectWord()
+                        ? typeCtx.axiomEffectPrefix().axiomEffectWord().stream()
+                                .map(ParserRuleContext::getStart)
+                                .toList()
                         : List.of(),
                 typeCtx.axiomEffectPrefix() != null
                         ? typeCtx.axiomEffectPrefix().callingClause()
@@ -186,17 +192,19 @@ final class AxiomBuiltinParser {
                 name,
                 typeCtx.fnTypeParameters(),
                 typeCtx.type(),
+                ctx,
                 typeResolver,
                 errors);
     }
 
     private static Type.Function buildFunctionType(
             List<Type.TypeVar> typeVars,
-            List<? extends ParserRuleContext> effectWords,
+            List<Token> effectWords,
             BabbleParser.CallingClauseContext callingClause,
             String babbleAxiomName,
             BabbleParser.FnTypeParametersContext fnParams,
             BabbleParser.TypeContext retTypeCtx,
+            ParserRuleContext ownerCtx,
             java.util.function.Function<BabbleParser.TypeContext, Type> typeResolver,
             AxiomData.ErrorSink errors) {
         boolean io = false;
@@ -209,7 +217,7 @@ final class AxiomBuiltinParser {
                 ScopeAnalysis.resolveCapPrefix(retCapCtx, Capability.Position.RETURN);
         boolean uniqueRet = returnCap.isUnique();
         EnumSet<Effect> explicit = EnumSet.noneOf(Effect.class);
-        for (ParserRuleContext w : effectWords) {
+        for (Token w : effectWords) {
             switch (w.getText()) {
                 case "io" -> io = true;
                 case "volatile" -> explicitVolatile = true;
@@ -235,8 +243,8 @@ final class AxiomBuiltinParser {
                                         + w.getText()
                                         + "' is not valid on a Babble name axiom: "
                                         + babbleAxiomName,
-                                w);
-                default -> errors.report("Unknown effect word in axiom: " + w.getText(), w);
+                                ownerCtx);
+                default -> errors.report("Unknown effect word in axiom: " + w.getText(), ownerCtx);
             }
         }
 
@@ -348,32 +356,23 @@ final class AxiomBuiltinParser {
 
     /** Standalone type resolver for {@code builtins.ba} (no {@link TypeChecker} required). */
     static Type resolveStandaloneType(BabbleParser.TypeContext ctx, AxiomData.ErrorSink errors) {
-        if (ctx == null || ctx.bareType() == null) {
+        if (ctx == null || ctx.unionType() == null) {
             return Type.NULLABLE_ANY;
         }
-        BabbleParser.BareTypeContext bare = ctx.bareType();
-        List<BabbleParser.NullableTypeContext> parts = bare.nullableType();
-        if (parts.size() == 1) {
-            return resolveStandaloneNullable(parts.get(0), errors);
-        }
-        // Group '&' tighter than '|' (same precedence as TypeAnnotations).
-        List<Type> unionMembers = new ArrayList<>();
-        List<Type> currentInter = new ArrayList<>();
-        for (int i = 0; i < bare.getChildCount(); i++) {
-            org.antlr.v4.runtime.tree.ParseTree child = bare.getChild(i);
-            if (child instanceof BabbleParser.NullableTypeContext nt) {
-                currentInter.add(resolveStandaloneNullable(nt, errors));
-            } else if (child instanceof org.antlr.v4.runtime.tree.TerminalNode tn
-                    && tn.getSymbol().getType() == BabbleLexer.PIPE) {
-                unionMembers.add(
-                        currentInter.size() == 1
-                                ? currentInter.get(0)
-                                : Type.intersection(currentInter));
-                currentInter = new ArrayList<>();
+        BabbleParser.UnionTypeContext union = ctx.unionType();
+        List<Type> unionMembers = new ArrayList<>(union.intersectionType().size());
+        for (BabbleParser.IntersectionTypeContext inter : union.intersectionType()) {
+            List<BabbleParser.NullableTypeContext> parts = inter.nullableType();
+            if (parts.size() == 1) {
+                unionMembers.add(resolveStandaloneNullable(parts.get(0), errors));
+            } else {
+                List<Type> currentInter = new ArrayList<>(parts.size());
+                for (BabbleParser.NullableTypeContext nt : parts) {
+                    currentInter.add(resolveStandaloneNullable(nt, errors));
+                }
+                unionMembers.add(Type.intersection(currentInter));
             }
         }
-        unionMembers.add(
-                currentInter.size() == 1 ? currentInter.get(0) : Type.intersection(currentInter));
         return unionMembers.size() == 1 ? unionMembers.get(0) : Type.union(unionMembers);
     }
 
@@ -441,14 +440,18 @@ final class AxiomBuiltinParser {
                             case "any" -> Type.ANY;
                             case "void" -> Type.NULL;
                             case "array" -> {
+                                BabbleParser.TypeArgumentsContext ta = simple.typeArguments();
                                 Type elem =
-                                        simple.nonParenNullableType() != null
-                                                ? resolveStandaloneNonParen(
-                                                        simple.nonParenNullableType(), errors)
-                                                : !simple.typeArg().isEmpty()
-                                                        ? resolveStandaloneType(
-                                                                simple.typeArg(0).type(), errors)
-                                                        : Type.NULLABLE_ANY;
+                                        ta == null
+                                                ? Type.NULLABLE_ANY
+                                                : ta.nonParenNullableType() != null
+                                                        ? resolveStandaloneNonParen(
+                                                                ta.nonParenNullableType(), errors)
+                                                        : !ta.typeArg().isEmpty()
+                                                                ? resolveStandaloneType(
+                                                                        ta.typeArg(0).type(),
+                                                                        errors)
+                                                                : Type.NULLABLE_ANY;
                                 yield new Type.Array(elem);
                             }
                             default -> null;
@@ -463,14 +466,13 @@ final class AxiomBuiltinParser {
                 Class<?> cls = JavaTypeBridge.loadClass(String.join(".", path));
                 if (cls != null) {
                     List<Type> args = new ArrayList<>();
-                    if (simple.OF() != null) {
-                        if (simple.nonParenNullableType() != null) {
-                            args.add(
-                                    resolveStandaloneNonParen(
-                                            simple.nonParenNullableType(), errors));
+                    BabbleParser.TypeArgumentsContext ta = simple.typeArguments();
+                    if (ta != null) {
+                        if (ta.nonParenNullableType() != null) {
+                            args.add(resolveStandaloneNonParen(ta.nonParenNullableType(), errors));
                         } else {
-                            for (BabbleParser.TypeArgContext ta : simple.typeArg()) {
-                                args.add(resolveStandaloneType(ta.type(), errors));
+                            for (BabbleParser.TypeArgContext arg : ta.typeArg()) {
+                                args.add(resolveStandaloneType(arg.type(), errors));
                             }
                         }
                     }
@@ -494,11 +496,12 @@ final class AxiomBuiltinParser {
             BabbleParser.FunctionTypeContext fnCtx, AxiomData.ErrorSink errors) {
         return buildFunctionType(
                 List.of(),
-                fnCtx.effectPrefix() != null ? fnCtx.effectPrefix().effectWord() : List.of(),
+                EffectModifiers.effectPrefixTokens(fnCtx.effectPrefix()),
                 fnCtx.effectPrefix() != null ? fnCtx.effectPrefix().callingClause() : null,
                 "<builtin>",
                 fnCtx.fnTypeParameters(),
                 fnCtx.type(),
+                fnCtx,
                 t -> resolveStandaloneType(t, errors),
                 errors);
     }

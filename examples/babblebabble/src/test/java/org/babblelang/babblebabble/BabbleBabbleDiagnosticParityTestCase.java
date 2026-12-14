@@ -158,7 +158,7 @@ public class BabbleBabbleDiagnosticParityTestCase {
                 def d = import("diagnostic.ba")
                 var src = ""
                 var i = 1
-                while i <= 12 then (
+                while i <= 12 do (
                     src = src + "line " + string(i) + "\\n"
                     i += 1
                 )

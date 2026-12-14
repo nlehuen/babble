@@ -10,15 +10,15 @@ def tick = fn io (v: int): int -> (ticks += 1; v)
 assert((tick(9) * 0) == 0)
 assert((0 * tick(9)) == 0)
 assert((tick(9) - tick(9)) == 0)
-assert((tick(9) mod 1) == 0)
-assert((tick(9) mod -1) == 0)
+assert((tick(9) % 1) == 0)
+assert((tick(9) % -1) == 0)
 assert(ticks == 6)
 ```
 
 ## Side effects in cancelled bitwise and shift operations must execute
 
 ```babble
-;; skip babblebabble: expects front-end warnings
+# skip babblebabble: expects front-end warnings
 var ticks = 0
 def tick = fn io (v: int): int -> (ticks += 1; v)
 def tickL = fn io (v: long): long -> (ticks += 1; v)
@@ -48,7 +48,7 @@ assert(mutVarReassign(10) == 108)
 ## Branch equality preserves IEEE-754 double `NaN`, `Infinity`, and `-0.0` semantics
 
 ```babble
-;; skip babblebabble: expects front-end warnings
+# skip babblebabble: expects front-end warnings
 def checkFloatEq = fn (a: double, b: double): double -> (
     if a == b then (a - b) else (2.0)
 )
@@ -68,8 +68,8 @@ Warning: Self-comparison using '!=' ('infRes')
 ## Branch equality preserves IEEE-754 float `NaN`, `Infinity`, and `-0.0f` semantics
 
 ```babble
-;; skip babblebabble: expects front-end warnings
-;; skip interpreter-lean: unsupported: float literal
+# skip babblebabble: expects front-end warnings
+# skip interpreter-lean: unsupported: float literal
 def checkFloatEqF = fn (a: float, b: float): float -> (
     if a == b then (a - b) else (2.0f)
 )
@@ -95,7 +95,7 @@ def branchMutAndScope = fn (a0: int, b0: int, n: int): int -> (
     a = a0; b = b0
     if a == b then (
         var i = 0
-        while i < n then (b += 1; i += 1)
+        while i < n do (b += 1; i += 1)
         res += (b - a)
     )
     res
@@ -117,7 +117,7 @@ assert(branchCapturedVar(5, 5) == 45)
 ## Branch equality never conflates distinct objects of user classes or `any`
 
 ```babble
-def Box = class (def id: int, def tag: int) ()
+def Box = class (def id: int, def tag: int)
 def checkObjBranch = fn (a: Box, b: Box): int -> (
     if a == b then (a.tag + b.tag) else (a.tag - b.tag)
 )
@@ -143,7 +143,7 @@ assert(sharedAlias() == 20)
 ## Shift masking and non-combining chained shifts preserve exact bit semantics
 
 ```babble
-;; skip interpreter-lean: unsupported: 'long'
+# skip interpreter-lean: unsupported: 'long'
 def shI = fn (v: int, s: int): int -> (v << s)
 def shL = fn (v: long, s: int): long -> (v << s)
 def shiftEdge = fn (x: int, lx: long): long -> (
@@ -155,7 +155,7 @@ assert(shiftEdge(1, 1L) == 4L and shiftEdge(5, 3L) == 18L)
 ## Two's-complement wraparound at MIN_VALUE and multiplication-division overflow guard
 
 ```babble
-;; skip interpreter-lean: unsupported: 'long'
+# skip interpreter-lean: unsupported: 'long'
 def wrapEdges = fn (x: int, lx: long): long -> (
     def minI = -2147483648
     def minL = -9223372036854775808L
@@ -173,13 +173,13 @@ def rightEff = fn io (): int -> (ranRight = true; 7)
 def divGuard = fn (d: int): int -> (if d != 0 then (100 // d + (100 // d)) else (-1))
 def divZeroOrder = fn io (a: int): int -> ((10 // a) * 0 + rightEff())
 assert(divGuard(0) == -1 and divGuard(4) == 50)
-assert(try (divZeroOrder(0); false) catch _ then (not ranRight))
+assert(try (divZeroOrder(0); false) catch _ (not ranRight))
 ```
 
 ## Fresh mutable allocations never CSE across identical calls (`same`)
 
 ```babble
-;; skip interpreter-lean: stuck: No such name: same
+# skip interpreter-lean: stuck: No such name: same
 def Counter = class (v0: int) (var v = v0)
 def mkPair = fn (): bool -> (
     def a = Counter(1); def b = Counter(1); a.v = 2
@@ -214,37 +214,37 @@ assert(litBarrier(5) == 15)
 ## Scoped NonNull does not leak out of `try`, branch, or short-circuit `or`
 
 ```babble
-;; skip interpreter-lean: unsupported: non-null assertion '!'
+# skip interpreter-lean: unsupported: non-null assertion '!'
 def nonNullTry = fn (s: string?): string -> (
-    try (def a = s!; a) catch _ then ("c")
+    try (def a = s!; a) catch _ ("c")
     "" + s!
 )
 def nonNullShort = fn (x: int, s: string?): string -> (
     def ok = (x == 1) or (("" + s!) == "x")
     if ok then ("" + s!) else ("no")
 )
-assert(try (nonNullTry(null); false) catch _ then (true))
-assert(try (nonNullShort(1, null); false) catch _ then (true))
+assert(try (nonNullTry(null); false) catch _ (true))
+assert(try (nonNullShort(1, null); false) catch _ (true))
 ```
 
 ## Scoped NonNull invalidates across reassignment and captured closure mutation
 
 ```babble
-;; skip interpreter-lean: unsupported: non-null assertion '!'
+# skip interpreter-lean: unsupported: non-null assertion '!'
 def nonNullMut = fn (s0: string?): string -> (
     var s: string? = s0; def a = s!; s = null; a + ("" + s!)
 )
 def nonNullCap = fn (): bool -> (
     var s: string? = "hi"; def clear = fn () -> (s = null); def a = s!; clear()
-    try (def b = "" + s!; a + b == "never") catch _ then (true)
+    try (def b = "" + s!; a + b == "never") catch _ (true)
 )
-assert(try (nonNullMut("hi"); false) catch _ then (true) and nonNullCap())
+assert(try (nonNullMut("hi"); false) catch _ (true) and nonNullCap())
 ```
 
 ## Lossy int/long to float to double conversion chains must not collapse
 
 ```babble
-;; skip interpreter-lean: unsupported: 'float'
+# skip interpreter-lean: unsupported: 'float'
 def lossyFloat = fn (i: int, l: long): bool -> (
     def dfI: double = float(i); def dfL: double = float(l)
     dfI == 16777216.0 and double(i) == 16777217.0 and dfL == 16777216.0 and double(l) == 16777217.0
@@ -265,7 +265,7 @@ assert(rightShiftChain(-1, -1L))
 
 ```babble
 def minDivMod = fn (x: int, l: long): bool -> (
-    (x // -1) == -2147483648 and (x mod -1) == 0 and (l // -1L) == -9223372036854775808L and (l mod -1L) == 0L
+    (x // -1) == -2147483648 and (x % -1) == 0 and (l // -1L) == -9223372036854775808L and (l % -1L) == 0L
 )
 assert(minDivMod(-2147483648, -9223372036854775808L))
 ```
@@ -287,7 +287,7 @@ assert(rI == 2 and rL == 1L and log == "abcdef")
 var log = ""
 def t = fn io (s: string, v: int): int -> (log = log + s; v)
 def throwFirst = fn io (z: int): int -> (-(100 // z) + t("X", 9))
-assert(try (throwFirst(0); false) catch _ then (log == ""))
+assert(try (throwFirst(0); false) catch _ (log == ""))
 ```
 
 ## Mid-expression `VarAssign` never retroactively aliases or drops earlier sibling operands
@@ -301,25 +301,25 @@ def midDrop = fn io (z: int): int -> (
     t("A") + ((100 // z) + ((t("B") + (d = (x = 100 // z) * 0)) - x))
 )
 assert(midVal(5) == 18)
-assert(try (midDrop(0); false) catch _ then (log == "A"))
+assert(try (midDrop(0); false) catch _ (log == "A"))
 ```
 
 ## Mid-expression `VarAssign` preserves pure left-to-right exception precedence
 
 ```babble
-;; skip interpreter-lean: unsupported: non-null assertion '!'
+# skip interpreter-lean: unsupported: non-null assertion '!'
 def purePrec = fn (z: int, s: string?): int -> (
     var x = 0; var d = 0
     (1 // (z + 1)) + ((100 // z) + ((("" + s!).length() + (d = (x = 100 // z) * 0)) - x))
 )
-def msg = try ("" + purePrec(0, null)) catch e then ("" + e)
+def msg = try ("" + purePrec(0, null)) catch e ("" + e)
 assert(not msg.contains("string"))
 ```
 
 ## Guarded `is string` narrowing on `any` never leaks across numeric equality
 
 ```babble
-;; skip interpreter-lean: unsupported: 'is'
+# skip interpreter-lean: unsupported: 'is'
 def noStrLeakNum = fn (a: any, b: any): bool -> (
     def eq = (a == b); var n = 0
     if a is string then (n += a.length()); if b is string then (n += b.length())
@@ -331,7 +331,7 @@ assert(not noStrLeakNum(1, 1.0))
 ## Guarded `is string` narrowing on `any` never leaks across distinct equal arrays
 
 ```babble
-;; skip interpreter-lean: unsupported: 'is'
+# skip interpreter-lean: unsupported: 'is'
 def noStrLeakArr = fn (a: any, b: any): bool -> (
     def eq = (a == b); var n = 0
     if a is string then (n += a.length()); if b is string then (n += b.length())

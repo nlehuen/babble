@@ -1,6 +1,6 @@
-;; Public embeddable API for babblebabble (BIP035-I4).
-;; Single entry point used by JVM host adapter, CLI, Wasm 3.0 playground, and meta-circular self-hosting.
-;; Pure portable Babble (WASM_BARE-clean, zero java.* references).
+# Public embeddable API for babblebabble (BIP035-I4).
+# Single entry point used by JVM host adapter, CLI, Wasm 3.0 playground, and meta-circular self-hosting.
+# Pure portable Babble (WASM_BARE-clean, zero java.* references).
 
 def parser = import("parser.ba")
 def vals = import("values.ba")
@@ -65,7 +65,7 @@ export def runWith = fn io (
     )
 )
 
-;; --- Value inspection helpers for host adapters (JVM / Wasm / JS) ---
+# --- Value inspection helpers for host adapters (JVM / Wasm / JS) ---
 
 export def valKind = fn (v: Val): int -> (v.kind().ordinal)
 export def isNull = fn (v: Val): bool -> (v is vals.NullVal)

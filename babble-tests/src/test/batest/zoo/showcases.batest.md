@@ -11,16 +11,16 @@ The exhibits of [BIP045](../../../../../docs/design/05-reference/bip045_the-opti
 Exhibit [Showcase A](../../../../../docs/design/05-reference/bip045_the-optimization-zoo.md#Showcase-A) of BIP045.
 
 ```babble
-;; skip interpreter-lean: unsupported: 'list'
+# skip interpreter-lean: unsupported: 'list'
 def encode = fn axiom pure nothrow monotone injective (x: int): double -> (
     x * 10.0 + 5.0
 )
 
 def jointSat = fn (): double -> (
     def scores = list of double ()
-    for x in 0..5000 then (scores.add(encode(x)))
+    for x in 0..5000 do (scores.add(encode(x)))
     var total = 0.0
-    for s in scores then (
+    for s in scores do (
         if s <= encode(50) then (total += s)
     )
     total
@@ -28,11 +28,11 @@ def jointSat = fn (): double -> (
 ```
 
 ```babble
-;; babble equivalent fn=jointSat
+# babble equivalent fn=jointSat
 def jointSat = fn (): double -> (
     var total = 0.0
-    ;; Zero list allocation, zero filter branch, 51 iterations instead of 5,001!
-    for x in 0..50 then (
+    # Zero list allocation, zero filter branch, 51 iterations instead of 5,001!
+    for x in 0..50 do (
         def s = x * 10.0 + 5.0
         total += s
     )
@@ -47,8 +47,8 @@ def jointSat = fn (): double -> (
 Exhibit [Showcase B](../../../../../docs/design/05-reference/bip045_the-optimization-zoo.md#Showcase-B) of BIP045.
 
 ```babble
-;; babble large="BIP045 exhibit kept verbatim"
-;; skip babblebabble: uses Java classes
+# babble large="BIP045 exhibit kept verbatim"
+# skip babblebabble: uses Java classes
 def Vec2 = record (x: double, y: double) (
     def plus = fn (o: Vec2): Vec2 -> (Vec2(this.x + o.x, this.y + o.y))
     def scale = fn (k: double): Vec2 -> (Vec2(this.x * k, this.y * k))
@@ -56,7 +56,7 @@ def Vec2 = record (x: double, y: double) (
 
 def march = fn (n: int, k: double): double -> (
     var pos = Vec2(0.0, 0.0)
-    for _ in 0..<n then (
+    for _ in 0..<n do (
         def step = Vec2(1.0, 2.0).scale(java.lang.Math.sqrt(k))
         pos = pos.plus(step)
     )
@@ -103,12 +103,12 @@ fn march (n:int, k:double) -> double {nothrow unique}
 The After program of exhibit [Showcase B](../../../../../docs/design/05-reference/bip045_the-optimization-zoo.md#Showcase-B), which shows the work left at run time rather than an equivalent program, runs in every mode.
 
 ```babble
-;; skip babblebabble: uses Java classes
+# skip babblebabble: uses Java classes
 def march = fn (n: int, k: double): double -> (
     var pos_x = 0.0
     var pos_y = 0.0
     def licm0 = java.lang.Math.sqrt(k)
-    for _ in 0..<n then (
+    for _ in 0..<n do (
         pos_x = pos_x + 1.0 * licm0
         pos_y = pos_y + 2.0 * licm0
     )

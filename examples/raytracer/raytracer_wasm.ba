@@ -1,4 +1,4 @@
-;;(
+#(
     Unified Babble Ray Tracer — WebAssembly 3.0 Browser Canvas Entrypoint (BIP025)
 
     Compiles the pure-Babble core and all scenes (cover, three-spheres, triceratops, cornell-box, sdf-cube)
@@ -13,7 +13,7 @@
     Serve over HTTP (with proper .html/.js/.mjs/.wasm MIME types):
         java -jar target/babble-1.0-SNAPSHOT.jar -dev-server -d examples/raytracer -p 8080
     Then open http://127.0.0.1:8080/wasm_canvas.html.
-;;)
+#)
 
 def func = import("std/func")
 def text = import("std/text")

@@ -3,19 +3,19 @@
 Covers scalarized record passing across `INVOKEINTERFACE` (`bm$<name>$u0`) and Wasm `$ITable_I`, expression-block unwrapping, multi-module `RecordLayout` (`classId == -1`), fallback boxing for escaping/inherited/field-function implementors, diamond inheritance, nullable/mixed params, left-to-right side effects, and TDZ guards.
 
 ```babble
-;; babble module=u0_vec.ba
+# babble module=u0_vec.ba
 export def Vec3 = record (x: double, y: double, z: double) (
     def plus = fn (o: Vec3): Vec3 -> ( Vec3(this.x + o.x, this.y + o.y, this.z + o.z) )
     def times = fn (s: double): Vec3 -> ( Vec3(this.x * s, this.y * s, this.z * s) )
 )
 
-export def Pt = record (x: double, y: double = 2.0) ()
+export def Pt = record (x: double, y: double = 2.0)
 
-export def Big7 = record (a: int, b: int, c: int, d: int, e: int, f: int, g: int) ()
+export def Big7 = record (a: int, b: int, c: int, d: int, e: int, f: int, g: int)
 ```
 
 ```babble
-;; babble module=u0_sdf.ba
+# babble module=u0_sdf.ba
 def vec = import("u0_vec.ba")
 def Vec3 = vec.Vec3
 
@@ -29,7 +29,7 @@ export def Sphere = class (def r: double) implements Sdf (
 ```
 
 ```babble
-;; babble module=u0_ext.ba
+# babble module=u0_ext.ba
 def vec = import("u0_vec.ba")
 def sdf = import("u0_sdf.ba")
 def Vec3 = vec.Vec3
@@ -52,7 +52,7 @@ export def EscapingSdf = class (def bias: double) implements sdf.Sdf (
 ```
 
 ```babble
-;; babble module=u0_mix.ba
+# babble module=u0_mix.ba
 def vec = import("u0_vec.ba")
 def Vec3 = vec.Vec3
 
@@ -72,7 +72,7 @@ export def MixEsc = class () implements Mix (
     )
 )
 
-export def MixDef = class () implements Mix ()
+export def MixDef = class () implements Mix
 
 def fldFn: fn (p: Vec3): double = fn (p: Vec3): double -> ( p.x - p.z )
 
@@ -82,7 +82,7 @@ export def MixField = class () implements Mix (
 ```
 
 ```babble
-;; babble module=u0_diamond.ba
+# babble module=u0_diamond.ba
 def vec = import("u0_vec.ba")
 def Vec3 = vec.Vec3
 
@@ -99,7 +99,7 @@ export def DE = class () implements Left, Right (
 ```
 
 ```babble
-;; babble module=u0_ops.ba
+# babble module=u0_ops.ba
 def vec = import("u0_vec.ba")
 def Vec3 = vec.Vec3
 
@@ -115,7 +115,7 @@ export def PC = class () implements PI ( def join = fn (a: Vec3, b: Vec3): doubl
 ```
 
 ```babble
-;; babble preamble
+# babble preamble
 def vec = import("u0_vec.ba")
 def Vec3 = vec.Vec3
 

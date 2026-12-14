@@ -67,7 +67,7 @@ def isClosingFence (line : String) (n : Nat) : Bool :=
 
 /-- Split a fenced body into its directive tokens (`;; kind opts` / `# kind opts`) and its text. -/
 def splitDirective (kind : String) (body : List String) : List String × String :=
-  let tok := if kind == "babble" || kind == "hir" || kind == "wat" then ";;" else "#"
+  let tok := if kind == "hir" || kind == "wat" || kind == "jvm" then ";;" else "#"
   let pre := s!"{tok} {kind} "
   match body with
   | first :: rest =>
@@ -76,10 +76,10 @@ def splitDirective (kind : String) (body : List String) : List String × String 
     else ([], "\n".intercalate body)
   | [] => ([], "")
 
-/-- A case's program without its leading `;; skip <engines>: <reason>` declarations (`BIP067-D2`),
+/-- A case's program without its leading `# skip <engines>: <reason>` declarations (`BIP067-D2`),
 which are metadata, as `BatestV2Parser` drops them. -/
 def stripSkipLines (text : String) : String :=
-  let rest := (text.splitOn "\n").dropWhile (fun l => l.startsWith ";; skip ")
+  let rest := (text.splitOn "\n").dropWhile (fun l => l.startsWith "# skip ")
   ("\n".intercalate rest).trimAscii.toString
 
 /-- Parse a `.batest.md` file. -/

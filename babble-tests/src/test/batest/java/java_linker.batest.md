@@ -11,7 +11,7 @@ interpreter-lean: stuck: No such name: java; expects a front-end error; unsuppor
 ## Case 1
 
 ```babble
-;; skip wasm, native: not portable: java.*
+# skip wasm, native: not portable: java.*
 def absFn = java.lang.Math.abs
 def parseFn = java.lang.Integer.parseInt
 def eqFn = java.util.Objects.equals
@@ -25,7 +25,7 @@ assert(not eqFn("a", null))
 ## Case 2
 
 ```babble
-;; skip wasm, native: not portable: java.lang.StringBuilder
+# skip wasm, native: not portable: java.lang.StringBuilder
 def sb = java.lang.StringBuilder("hi")
 def app = sb.append
 app("!")
@@ -42,7 +42,7 @@ assert(xs.size() == 1)
 ## Case 3
 
 ```babble
-;; skip wasm, native: not portable: java.*
+# skip wasm, native: not portable: java.*
 def intVal = java.lang.Integer.valueOf
 def dblVal = java.lang.Double.valueOf
 def boolVal = java.lang.Boolean.valueOf
@@ -54,11 +54,11 @@ assert(boolVal(true))
 ## Case 4
 
 ```babble
-;; skip wasm, native: not portable: java.lang.StringBuilder
+# skip wasm, native: not portable: java.lang.StringBuilder
 def sb: mut shared java.lang.StringBuilder? = java.lang.StringBuilder("ab")
 def noneSb: java.lang.StringBuilder? = null
-def raw: (java.util.List of int)? = java.util.List.of(10, 20)
-def noneRaw: (java.util.List of int)? = null
+def raw: java.util.List? of int = java.util.List.of(10, 20)
+def noneRaw: java.util.List? of int = null
 assert(sb?.append("c")?.toString() == "abc")
 assert(noneSb?.toString() == null)
 assert(raw?.get(1) == 20)
@@ -68,8 +68,8 @@ assert(noneRaw?.size() == null)
 ## Case 5
 
 ```babble
-;; skip wasm, native: not portable: java.util.ArrayList
-def Box = class (def n: int) ()
+# skip wasm, native: not portable: java.util.ArrayList
+def Box = class (def n: int)
 def xs: mut java.util.List of any = java.util.ArrayList()
 def add = xs.add
 add(Box(1))
@@ -79,7 +79,7 @@ assert(xs.size() == 1)
 ## Megamorphic JavaLinker select & call across 6 distinct List implementations
 
 ```babble
-;; skip wasm, native: not portable: java.util.ArrayList
+# skip wasm, native: not portable: java.util.ArrayList
 def L = type java.util.List of int
 def cols: list of (mut shared L) = list(
     (java.util.ArrayList of int)(), (java.util.LinkedList of int)(),
@@ -87,8 +87,8 @@ def cols: list of (mut shared L) = list(
     java.util.List.of(1, 2), java.util.Collections.singletonList(9)
 )
 var sum = 0
-for _ in list.of(0, 1) then (
-    for c in cols then ( def o: L? = c; sum += o?.size()! )
+for _ in list.of(0, 1) do (
+    for c in cols do ( def o: L? = c; sum += o?.size()! )
 )
 assert(sum == 6)
 ```
@@ -96,7 +96,7 @@ assert(sum == 6)
 ## Error: java.lang.NumberFormatException: For input string: "bad"
 
 ```babble
-;; skip wasm, native: not portable: java.*
+# skip wasm, native: not portable: java.*
 def parseFn = java.lang.Integer.parseInt
 parseFn("bad")
 ```
@@ -120,7 +120,7 @@ No applicable overload of java.lang.StringBuilder.append for ()
 ## Case 9
 
 ```babble
-;; skip wasm, native: not portable: java.lang.Thread.getStackTrace
+# skip wasm, native: not portable: java.lang.Thread.getStackTrace
 def frames = java.lang.Thread.currentThread().getStackTrace()
 assert(frames.size() > 0)
 assert(java.lang.Byte.parseByte("7") == 7)
@@ -133,7 +133,7 @@ assert(java.lang.Float.parseFloat("2.5") == 2.5f)
 ## Case 10
 
 ```babble
-;; skip wasm, native: not portable: java.util.ArrayList
+# skip wasm, native: not portable: java.util.ArrayList
 def arr: mut java.util.List of int = java.util.ArrayList()
 arr.add(1)
 arr.clear()
@@ -146,7 +146,7 @@ assert(java.lang.Boolean.valueOf(true))
 ## Error: Type error: expected int, got null
 
 ```babble
-;; skip wasm, native: not portable: java.lang.Integer.getInteger
+# skip wasm, native: not portable: java.lang.Integer.getInteger
 def x: int = java.lang.Integer.getInteger("babble.nonexistent.prop")!
 ```
 
@@ -157,7 +157,7 @@ Type error: expected int, got null
 ## Case 12
 
 ```babble
-;; skip wasm, native: not portable: java.awt.geom.Point2D$Double
+# skip wasm, native: not portable: java.awt.geom.Point2D$Double
 def p2d = java.awt.geom.Point2D.Double(1.0, 2.0)
 p2d.x = 3
 p2d.x += 1.5
@@ -173,7 +173,7 @@ assert(p2f.x == 5.0f)
 ## Case 13
 
 ```babble
-;; skip wasm, native: not portable: java.awt.Event
+# skip wasm, native: not portable: java.awt.Event
 def ev = java.awt.Event("src", java.lang.Long.parseLong("10"), 1, 2, 3, 4, 5, "init")
 ev.when = java.lang.Long.parseLong("200")
 ev.arg = "updated"
@@ -191,7 +191,7 @@ assert(st.sval == "custom" and st.nval == 10.0)
 ## Case 14
 
 ```babble
-;; skip wasm, native: not portable: java.io.StringWriter
+# skip wasm, native: not portable: java.io.StringWriter
 def sw = java.io.StringWriter()
 print("hello", " world", to: sw)
 assert(sw.toString() == "hello world")
@@ -204,7 +204,7 @@ assert(sw2.getBuffer().length() > 5)
 ## Case 15
 
 ```babble
-;; skip wasm, native: not portable: java.util.HashSet
+# skip wasm, native: not portable: java.util.HashSet
 def C = class (def x: int) (
     def m = fn (): int -> ( this.x )
 )
@@ -222,7 +222,7 @@ assert(classof(java.lang.StringBuilder()) == java.lang.StringBuilder)
 ## Case 16
 
 ```babble
-;; skip wasm, native: not portable: java.awt.geom.Point2D$Float
+# skip wasm, native: not portable: java.awt.geom.Point2D$Float
 def pf = java.awt.geom.Point2D.Float(3, 4)
 pf.x = java.lang.Float.parseFloat("5")
 def ev = java.awt.Event("s", java.lang.Long.numberOfLeadingZeros(8), 1, 2, 3, 4, 5, "a")

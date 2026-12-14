@@ -1,6 +1,6 @@
-;; Layer 3: JVM overlay for std/net (BIP051-D4, BIP051-D7, BIP051-D24).
-;; Provides TCP/UDP sockets, DNS resolution, and HttpClient over java.base (java.net.*)
-;; using thread-safe handle tables so sockets are unique and borrow-clean for io.using().
+# Layer 3: JVM overlay for std/net (BIP051-D4, BIP051-D7, BIP051-D24).
+# Provides TCP/UDP sockets, DNS resolution, and HttpClient over java.base (java.net.*)
+# using thread-safe handle tables so sockets are unique and borrow-clean for io.using().
 
 def core = import("./internal/net_core.ba")
 def text = import("std/text")
@@ -34,7 +34,7 @@ def classifyNetError = fn io (e: any?, addr: string?): core.NetError -> (
 def copyBytes = fn (src: array of byte, offset: int, len: int): mut unique array of byte -> (
     def out = array of byte (len)
     var i = 0
-    while i < len then (
+    while i < len do (
         out.set(i, src.get(offset + i))
         i += 1
     )
@@ -44,7 +44,7 @@ def copyBytes = fn (src: array of byte, offset: int, len: int): mut unique array
 export def TcpStream = class (
     private def handleId: int
 ) implements io.Reader, io.Writer, Closer (
-    def read = fn io mut (buf: mut array of byte, offset: int = 0, len: int = -1): int -> (
+    def read = fn mut io (buf: mut array of byte, offset: int = 0, len: int = -1): int -> (
         def actualLen = if len < 0 then (buf.size() - offset) else (len)
         if actualLen == 0 then (return 0)
         def sock = _sockets.get(this.handleId)
@@ -54,17 +54,17 @@ export def TcpStream = class (
             def n = sock.getInputStream().read(tmp, 0, actualLen)
             if n <= 0 then (return 0)
             var i = 0
-            while i < n then (
+            while i < n do (
                 buf.set(offset + i, tmp.get(i))
                 i += 1
             )
             n
-        ) catch e then (
+        ) catch e (
             throw classifyNetError(e, null)
         )
     )
 
-    def write = fn io mut (buf: array of byte, offset: int = 0, len: int = -1): int -> (
+    def write = fn mut io (buf: array of byte, offset: int = 0, len: int = -1): int -> (
         def actualLen = if len < 0 then (buf.size() - offset) else (len)
         if actualLen == 0 then (return 0)
         def sock = _sockets.get(this.handleId)
@@ -73,17 +73,17 @@ export def TcpStream = class (
             def tmp = copyBytes(buf, offset, actualLen)
             sock.getOutputStream().write(tmp, 0, actualLen)
             actualLen
-        ) catch e then (
+        ) catch e (
             throw classifyNetError(e, null)
         )
     )
 
-    def flush = fn io mut (): null -> (
+    def flush = fn mut io (): void -> (
         def sock = _sockets.get(this.handleId)
         if sock != null then (
             try (
                 sock.getOutputStream().flush()
-            ) catch e then (
+            ) catch e (
                 throw classifyNetError(e, null)
             )
         )
@@ -96,7 +96,7 @@ export def TcpStream = class (
         core.SocketAddr(sock.getInetAddress().getHostAddress(), sock.getPort())
     )
 
-    def setReadTimeout = fn io mut (d: time.Duration?): null -> (
+    def setReadTimeout = fn mut io (d: time.Duration?): void -> (
         def sock = _sockets.get(this.handleId)
         if sock == null then (throw core.NetError(core.NetErrorKind.OTHER, "Socket closed"))
         def ms = if d == null then (0) else (int(d.inMillis()))
@@ -104,12 +104,12 @@ export def TcpStream = class (
         null
     )
 
-    def close = fn io mut (): null -> (
+    def close = fn mut io (): void -> (
         def sock = _sockets.remove(this.handleId)
         if sock != null then (
             try (
                 sock.close()
-            ) catch e then (
+            ) catch e (
                 throw classifyNetError(e, null)
             )
         )
@@ -127,7 +127,7 @@ export def TcpListener = class (
             def id = _nextHandle.incrementAndGet()
             _sockets.put(id, server.accept())
             TcpStream(id)
-        ) catch e then (
+        ) catch e (
             throw classifyNetError(e, null)
         )
     )
@@ -138,12 +138,12 @@ export def TcpListener = class (
         core.SocketAddr(server.getInetAddress().getHostAddress(), server.getLocalPort())
     )
 
-    def close = fn io mut (): null -> (
+    def close = fn mut io (): void -> (
         def server = _servers.remove(this.handleId)
         if server != null then (
             try (
                 server.close()
-            ) catch e then (
+            ) catch e (
                 throw classifyNetError(e, null)
             )
         )
@@ -154,7 +154,7 @@ export def TcpListener = class (
 export def UdpPacket = record (
     data: array of byte,
     sender: core.SocketAddr
-) ()
+)
 
 export def UdpSocket = class (
     private def handleId: int
@@ -174,7 +174,7 @@ export def UdpSocket = class (
             def pkt = java.net.DatagramPacket(tmp, tmp.size(), ia, addr.port)
             sock.send(pkt)
             data.size()
-        ) catch e then (
+        ) catch e (
             throw classifyNetError(e, addr.toString())
         )
     )
@@ -191,12 +191,12 @@ export def UdpSocket = class (
             UdpPacket(
                 freeze(move(out)),
                 core.SocketAddr(pkt.getAddress().getHostAddress(), pkt.getPort()))
-        ) catch e then (
+        ) catch e (
             throw classifyNetError(e, null)
         )
     )
 
-    def close = fn io mut (): null -> (
+    def close = fn mut io (): void -> (
         def sock = _udps.remove(this.handleId)
         if sock != null then (sock.close())
         null
@@ -220,7 +220,7 @@ def JvmNet = class () implements Net (
             def id = _nextHandle.incrementAndGet()
             _sockets.put(id, sock)
             TcpStream(id)
-        ) catch e then (
+        ) catch e (
             throw classifyNetError(e, addr.toString())
         )
     )
@@ -233,7 +233,7 @@ def JvmNet = class () implements Net (
             def id = _nextHandle.incrementAndGet()
             _servers.put(id, ss)
             TcpListener(id)
-        ) catch e then (
+        ) catch e (
             throw classifyNetError(e, addr.toString())
         )
     )
@@ -244,7 +244,7 @@ def JvmNet = class () implements Net (
             def id = _nextHandle.incrementAndGet()
             _udps.put(id, ds)
             UdpSocket(id)
-        ) catch e then (
+        ) catch e (
             throw classifyNetError(e, addr.toString())
         )
     )
@@ -254,14 +254,14 @@ def JvmNet = class () implements Net (
             def addrs = java.net.InetAddress.getAllByName(host)
             def out = list of core.IpAddr ()
             var i = 0
-            while i < addrs.size() then (
+            while i < addrs.size() do (
                 def ia = addrs.get(i)
                 def parsed = core.parseIp(ia.getHostAddress())
                 if parsed != null then (out.add(parsed))
                 i += 1
             )
             out
-        ) catch e then (
+        ) catch e (
             throw classifyNetError(e, host)
         )
     )
@@ -278,7 +278,7 @@ def JvmHttpClient = class () implements core.HttpClient (
             conn.setRequestMethod(req.method)
             conn.setConnectTimeout(15000)
             conn.setReadTimeout(15000)
-            for k in req.headers.keySet() then (
+            for k in req.headers.keySet() do (
                 def v = req.headers.get(k)
                 if v != null then (conn.setRequestProperty(k, v))
             )
@@ -293,7 +293,7 @@ def JvmHttpClient = class () implements core.HttpClient (
             def status = conn.getResponseCode()
             def respHeaders = map of (string, string) ()
             def rawHdrs = conn.getHeaderFields()
-            for hk in rawHdrs.keySet() then (
+            for hk in rawHdrs.keySet() do (
                 if hk != null then (
                     def vals = rawHdrs.get(hk)
                     if vals != null and not vals.isEmpty() then (
@@ -308,7 +308,7 @@ def JvmHttpClient = class () implements core.HttpClient (
             conn.disconnect()
             def bodyCopy = copyBytes(rawBytes, 0, rawBytes.size())
             core.HttpResponse(status, freeze(move(respHeaders)), freeze(move(bodyCopy)))
-        ) catch e then (
+        ) catch e (
             if e is core.NetError then (throw e)
             throw classifyNetError(e, req.url)
         )

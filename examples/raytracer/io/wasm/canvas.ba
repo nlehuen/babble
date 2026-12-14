@@ -1,19 +1,19 @@
-;; Thin WebAssembly 3.0 browser canvas adapter (`axiom wasm.canvas.*`, BIP025-D9).
-;; This is the only module in the raytracer that declares Wasm host imports.
+# Thin WebAssembly 3.0 browser canvas adapter (`axiom wasm.canvas.*`, BIP025-D9).
+# This is the only module in the raytracer that declares Wasm host imports.
 
-axiom wasm.canvas.setPixel: fn io nothrow (x: int, y: int, r: int, g: int, b: int): null
-axiom wasm.canvas.present: fn io nothrow (row: int): null
+axiom wasm.canvas.setPixel: fn io nothrow (x: int, y: int, r: int, g: int, b: int): void
+axiom wasm.canvas.present: fn io nothrow (row: int): void
 
 def PixelSink = import("../sink.ba").PixelSink
 
 export def CanvasSink = class () implements PixelSink (
-    def begin = fn io mut (width: int, height: int): null -> (null)
+    def begin = fn mut io (width: int, height: int): void -> (null)
 
-    def setPixel = fn io mut (x: int, y: int, r: int, g: int, b: int): null -> (
+    def setPixel = fn mut io (x: int, y: int, r: int, g: int, b: int): void -> (
         wasm.canvas.setPixel(x, y, r, g, b)
     )
 
-    def endRow = fn io mut (y: int): null -> (
+    def endRow = fn mut io (y: int): void -> (
         wasm.canvas.present(y)
     )
 )

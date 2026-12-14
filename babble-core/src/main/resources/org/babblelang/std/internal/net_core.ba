@@ -1,5 +1,5 @@
-;; Internal Layer 3: Portable value types and HttpClient for std/net (BIP051-D7, BIP051-D15, BIP051-D24).
-;; Zero host dependencies; safe on JVM, wasm-js, wasm-bare, and native.
+# Internal Layer 3: Portable value types and HttpClient for std/net (BIP051-D7, BIP051-D15, BIP051-D24).
+# Zero host dependencies; safe on JVM, wasm-js, wasm-bare, and native.
 
 def text = import("std/text")
 def io = import("std/io")
@@ -19,7 +19,7 @@ export def NetError = record (
     kind: NetErrorKind,
     message: string,
     addr: string? = null
-) ()
+)
 
 export def Ipv4 = record (
     a: int,
@@ -43,13 +43,13 @@ export def parseIpv4 = fn (s: string): Ipv4? -> (
     var part = 0
     var start = 0
     var i = 0
-    while i <= s.length() then (
+    while i <= s.length() do (
         if i == s.length() or s.charAt(i) == '.' then (
             if part >= 4 or i == start then (return null)
             def seg = s.substring(start, i)
             if seg.length() > 3 then (return null)
             var j = 0
-            while j < seg.length() then (
+            while j < seg.length() do (
                 if not text.isAsciiDigit(seg.charAt(j)) then (return null)
                 j += 1
             )
@@ -70,7 +70,7 @@ export def parseIp = fn (s: string): IpAddr? -> (
     if v4 != null then (return v4)
     if s.indexOf(":") >= 0 and s.length() >= 2 then (
         var i = 0
-        while i < s.length() then (
+        while i < s.length() do (
             def c = s.charAt(i)
             if c != ':' and c != '.' and not text.isAsciiHexDigit(c) then (return null)
             i += 1
@@ -179,7 +179,7 @@ export def HttpRequest = record (
     url: string,
     headers: map of (string, string) = map(),
     body: string? = null
-) ()
+)
 
 export def HttpResponse = class (
     def status: int,
@@ -191,7 +191,7 @@ export def HttpResponse = class (
     def bytes = fn (): mut unique array of byte -> (
         def out = array of byte (this.rawBody.size())
         var i = 0
-        while i < this.rawBody.size() then (
+        while i < this.rawBody.size() do (
             out.set(i, this.rawBody.get(i))
             i += 1
         )
@@ -199,7 +199,7 @@ export def HttpResponse = class (
     )
 
     def text = fn (): string -> (text.decodeUtf8Lossy(this.rawBody))
-    def close = fn io mut (): null -> (null)
+    def close = fn mut io (): void -> (null)
 )
 
 export def HttpClient = interface (

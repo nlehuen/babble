@@ -1,5 +1,5 @@
-;; Axis-Aligned Bounding Box (AABB) with flat 6-double layout for zero nested
-;; allocations in BVH traversal.
+# Axis-Aligned Bounding Box (AABB) with flat 6-double layout for zero nested
+# allocations in BVH traversal.
 
 def math = import("std/math")
 def Vec3 = import("vec3.ba").Vec3
@@ -11,7 +11,7 @@ export def Axis = enum (
     def Z
 )
 
-export def Interval = record (min: double, max: double) ()
+export def Interval = record (min: double, max: double)
 
 export def AABB = record (
     minX: double, maxX: double,
@@ -97,7 +97,7 @@ export def AABB = record (
         )
     )
 
-    ;; Pads any degenerate (zero-thickness) axis so planar primitives have safe BVH slabs.
+    # Pads any degenerate (zero-thickness) axis so planar primitives have safe BVH slabs.
     def padToMinimums = fn (): AABB -> (
         def delta: double = 0.0001
         def halfDelta: double = 0.00005

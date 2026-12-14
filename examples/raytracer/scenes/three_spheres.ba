@@ -1,4 +1,4 @@
-;; Book 1 Chapter 13 scene: hollow glass sphere, matte Lambertian center, brushed metal right.
+# Book 1 Chapter 13 scene: hollow glass sphere, matte Lambertian center, brushed metal right.
 
 def Vec3 = import("../core/vec3.ba").Vec3
 def Lambertian = import("../core/materials.ba").Lambertian

@@ -29,7 +29,7 @@ def t = tuple(1, 2)
 def e = tuple(...t, 3).size()
 def g = tuple(bump(), 7).size() + tuple(bump(), 8).get(1)
 def idx = 4 + 5
-var oob = false; try (tuple(1, 2).get(idx)) catch _ then (oob = true)
+var oob = false; try (tuple(1, 2).get(idx)) catch _ (oob = true)
 assert(e == 3 and g == 10 and ticks == 2 and oob)
 ```
 
@@ -37,7 +37,7 @@ assert(e == 3 and g == 10 and ticks == 2 and oob)
 
 ```babble
 def m1 = match 3 case def v: int then (v + 1)
-def m2 = match 3 case 1 then (0) else def v then (v + 2)
+def m2 = match 3 case 1 then (0) else def v (v + 2)
 def partial = fn (x: int, fl: bool): int -> (
     def a = match 3 case 1 then (0) case (x + 1) then (1) else (2)
     def b = match 3 case 3 if fl then (10) else (20)
@@ -62,8 +62,8 @@ assert(r1 + r2 + r3 + r4 + r5 == 31)
 
 ```babble
 def mOr = fn (x: int): int -> (
-    def r6 = match 3 case (x) | 3 then (32) else (0)
-    def r7 = match 3 case (x) | 1 then (64) else (0)
+    def r6 = match 3 case (x) or 3 then (32) else (0)
+    def r7 = match 3 case (x) or 1 then (64) else (0)
     r6 + r7
 )
 assert(mOr(3) == 96 and mOr(9) == 32)

@@ -105,14 +105,14 @@ public class WasmCompilerTestCase {
                 """
                 var sum = 0
                 var i = 0
-                while i < 10 then (
+                while i < 10 do (
                     i += 1
                     if i == 5 then (continue)
                     sum += i
                 )
                 assert(sum == 50)
 
-                def found = while true then (
+                def found = while true do (
                     if sum > 40 then (break sum * 2)
                 )
                 assert(found == 100)
@@ -220,7 +220,7 @@ public class WasmCompilerTestCase {
                             trace += "T"
                             throw exception("boom")
                             "never"
-                        ) catch e: exception then (
+                        ) catch e: exception (
                             trace += "C:" + e.getMessage()
                             "caught"
                         ) finally (
@@ -259,7 +259,7 @@ public class WasmCompilerTestCase {
                 runWasm(
                         """
                         var brkFin = 0
-                        def brkVal = while true then (
+                        def brkVal = while true do (
                             try (
                                 break 77
                             ) finally (
@@ -281,7 +281,7 @@ public class WasmCompilerTestCase {
                         def root = exception("root-cause")
                         def caused = try (
                             throw exception("wrapper", root)
-                        ) catch e: exception then (
+                        ) catch e: exception (
                             "" + e.getMessage() + ":" + (e.getCause() as exception).getMessage()
                         )
                         assert(caused == "wrapper:root-cause")
@@ -301,7 +301,7 @@ public class WasmCompilerTestCase {
                             ) finally (
                                 throw exception("secondary")
                             )
-                        ) catch e: exception then (
+                        ) catch e: exception (
                             e.getMessage()
                         )
                         assert(suppMsg == "primary")
@@ -421,7 +421,7 @@ public class WasmCompilerTestCase {
                 assert((a * 3.0) == Vec2(3.0, 6.0))
                 assert((-a) == Vec2(-1.0, -2.0))
                 assert(a.dot(c) == 11.0)
-                ;; Dynamic constructor via first-class class value
+                # Dynamic constructor via first-class class value
                 def ctor: fn (double, double): Vec2 = Vec2
                 def d = ctor(5.0, 6.0)
                 assert(d == Vec2(5.0, 6.0))
@@ -474,14 +474,14 @@ public class WasmCompilerTestCase {
                 assert(c2.inc() == 1)
                 assert(c1 != c2)
                 assert(c1 == c1)
-                ;; Bound method passed as first-class function
+                # Bound method passed as first-class function
                 def f = c1.inc
                 assert(f(5) == 20)
                 assert(c1.value == 20)
-                ;; Object singleton identity
+                # Object singleton identity
                 assert(same(Singleton, Singleton))
                 assert(Singleton.greet("wasm") == "only-one:wasm")
-                ;; Capturing class inside a function
+                # Capturing class inside a function
                 def makeBox = fn io (base: int): int -> (
                     var acc = base
                     def Adder = class (def step: int) (
@@ -577,7 +577,7 @@ public class WasmCompilerTestCase {
                 def ds = (array of double).of(1.5, 2.5)
                 assert(ds.get(0) + ds.get(1) == 4.0)
 
-                def Point = record (x: int, y: int) ()
+                def Point = record (x: int, y: int)
                 def pts = (array of Point?)(2)
                 pts.set(0, Point(1, 2))
                 pts.set(1, Point(3, 4))
@@ -587,7 +587,7 @@ public class WasmCompilerTestCase {
                 def oobCaught = try (
                     a.get(99)
                     false
-                ) catch then (
+                ) catch (
                     true
                 )
                 assert(oobCaught)
@@ -595,7 +595,7 @@ public class WasmCompilerTestCase {
                 def negCaught = try (
                     (array of int)(-1)
                     false
-                ) catch then (
+                ) catch (
                     true
                 )
                 assert(negCaught)
@@ -622,9 +622,9 @@ public class WasmCompilerTestCase {
                 def c1 = try (
                     throw NotFound(7)
                     0
-                ) catch e: Denied then (
+                ) catch e: Denied (
                     -1
-                ) catch e: NotFound then (
+                ) catch e: NotFound (
                     e.id
                 )
                 assert(c1 == 7)
@@ -632,7 +632,7 @@ public class WasmCompilerTestCase {
                 def c2 = try (
                     throw Denied("guest")
                     0
-                ) catch e: DomainErr then (
+                ) catch e: DomainErr (
                     e.code()
                 )
                 assert(c2 == 403)
@@ -830,30 +830,30 @@ public class WasmCompilerTestCase {
         String code =
                 """
                 var arrSum = 0
-                for x in (array of int).of(10, 20, 30, 40) then (
+                for x in (array of int).of(10, 20, 30, 40) do (
                     if x == 20 then (continue)
                     arrSum += x
                 )
                 assert(arrSum == 80)
 
                 var dSum = 0.0
-                for d in (array of double).of(1.5, 2.5, 3.0) then (
+                for d in (array of double).of(1.5, 2.5, 3.0) do (
                     dSum += d
                 )
                 assert(dSum == 7.0)
 
                 var listSum = 0
-                for v in list(1, 2, 3, 4, 5) then (
+                for v in list(1, 2, 3, 4, 5) do (
                     listSum += v
                 )
                 assert(listSum == 15)
 
-                def found = for v in list(3, 7, 11, 15) then (
+                def found = for v in list(3, 7, 11, 15) do (
                     if v > 10 then (break v * 2)
                 )
                 assert(found == 22)
 
-                ;; Custom Babble iterable (like Argon's Range)
+                # Custom Babble iterable (like Argon's Range)
                 def RangeCursor = class (private var cur: int, private def stop: int) (
                     def hasNext = fn (): bool -> (this.cur < this.stop)
                     def next = fn mut (): int -> (def v = this.cur; this.cur += 1; v)
@@ -862,14 +862,14 @@ public class WasmCompilerTestCase {
                     def iterator = fn (): RangeCursor -> (RangeCursor(this.start, this.stop))
                 )
                 var rSum = 0
-                for i in Range(1, 6) then (
+                for i in Range(1, 6) do (
                     rSum += i
                 )
                 assert(rSum == 15)
 
-                ;; Closure capturing loop variable gets a fresh cell per iteration
+                # Closure capturing loop variable gets a fresh cell per iteration
                 def fns: mut list of (fn (): int) = list()
-                for i in Range(0, 3) then (
+                for i in Range(0, 3) do (
                     fns.add(fn (): int -> (i * 10))
                 )
                 def f0 = fns.get(0)
@@ -889,15 +889,15 @@ public class WasmCompilerTestCase {
                 def Sink = class () implements java.lang.Appendable (
                     var out = ""
                     def append = overload (
-                        fn io mut (csq: java.lang.CharSequence?): java.lang.Appendable -> (
+                        fn mut io (csq: java.lang.CharSequence?): java.lang.Appendable -> (
                             this.out += string(csq)
                             this
                         ),
-                        fn io mut (csq: java.lang.CharSequence?, start: int, end: int): java.lang.Appendable -> (
+                        fn mut io (csq: java.lang.CharSequence?, start: int, end: int): java.lang.Appendable -> (
                             this.out += string(csq).substring(start, end)
                             this
                         ),
-                        fn io mut (c: char): java.lang.Appendable -> (
+                        fn mut io (c: char): java.lang.Appendable -> (
                             this.out += string(c)
                             this
                         )
@@ -1111,7 +1111,7 @@ public class WasmCompilerTestCase {
                 script,
                 """
                 println("count=", args.size())
-                for a in args then (
+                for a in args do (
                     println("arg=", a)
                 )
                 """,
@@ -1335,7 +1335,7 @@ public class WasmCompilerTestCase {
                 var caught = false
                 try (
                     run(true)
-                ) catch e then (
+                ) catch e (
                     caught = (string(e).contains("kaboom"))
                 )
                 assert(caught)
@@ -1379,12 +1379,12 @@ public class WasmCompilerTestCase {
                 assert(nested is (array of (array of int)))
                 assert(nested.get(0).get(1) == 99)
 
-                ;; Covariant RefArray store check rejects wrong runtime element type
+                # Covariant RefArray store check rejects wrong runtime element type
                 var badStoreFailed = false
                 try (
                     def cov: mut array of any = sa
                     cov.set(0, 123)
-                ) catch e then (
+                ) catch e (
                     badStoreFailed = true
                 )
                 assert(badStoreFailed)
@@ -1409,12 +1409,12 @@ public class WasmCompilerTestCase {
                 def nb: Box? = null
                 assert(nb?.combine(b: 2, a: 5) == null)
 
-                def st: (set of int)? = set(1, 2, 3)
+                def st: set? of int = set(1, 2, 3)
                 assert(st?.size() == 3)
-                def mp: (map of (string, int))? = map(entry("a", 1))
+                def mp: map? of (string, int) = map(entry("a", 1))
                 assert(mp?.size() == 1 and mp?.isEmpty() == false)
 
-                ;; Optional-default closure shares the parameter capture cell
+                # Optional-default closure shares the parameter capture cell
                 def mk = fn volatile (var x: int = 1, reader: fn volatile (): int = fn volatile (): int -> (x)): int -> (
                     x = x + 10
                     reader()
@@ -1422,7 +1422,7 @@ public class WasmCompilerTestCase {
                 assert(mk(5) == 15)
                 assert(mk() == 11)
 
-                ;; Same for class constructor field + closure
+                # Same for class constructor field + closure
                 def Holder = class (var x: int = 2) (
                     init (
                         this.x = this.x + 20
@@ -1480,7 +1480,7 @@ public class WasmCompilerTestCase {
                 var caught = false
                 try (
                     bad()
-                ) catch e then (
+                ) catch e (
                     caught = true
                 )
                 def later = fn (): int -> (99)
@@ -1497,14 +1497,14 @@ public class WasmCompilerTestCase {
     public void stringSplitAndCollectionSafetyInvariants() throws Exception {
         String code =
                 """
-                ;; String.split parity: empty delimiter, limit == 0, limit > 0, limit < 0
+                # String.split parity: empty delimiter, limit == 0, limit > 0, limit < 0
                 assert("ab".split("") == (array of string).of("a", "b"))
                 assert("a,b,,".split(",") == (array of string).of("a", "b"))
                 assert("a,b,,".split(",", -1) == (array of string).of("a", "b", "", ""))
                 assert("a,b,c".split(",", 2) == (array of string).of("a", "b,c"))
                 assert("".split(",") == (array of string).of(""))
 
-                ;; Self-referential collection cycle formatting (2-node cycle respects mut exclusivity)
+                # Self-referential collection cycle formatting (2-node cycle respects mut exclusivity)
                 def cyc: mut shared list of mut any = list()
                 def cyc2: mut shared list of mut any = list()
                 cyc.add(cyc2)
@@ -1517,7 +1517,7 @@ public class WasmCompilerTestCase {
                 cm2.put("self", cm)
                 assert(string(cm) == "{next={self=(this Map)}}")
 
-                ;; Array format recovers depth after element toString throws
+                # Array format recovers depth after element toString throws
                 def Boom = class () (
                     def toString = fn (): string -> (throw exception("boomFmt"))
                 )
@@ -1525,50 +1525,50 @@ public class WasmCompilerTestCase {
                 var threw = false
                 try (
                     string(badArr)
-                ) catch e then (
+                ) catch e (
                     threw = (string(e).contains("boomFmt"))
                 )
                 assert(threw)
                 assert(string((array of int).of(1, 2)) == "[1, 2]")
 
-                ;; list.remove(byte(0)) removes by index
+                # list.remove(byte(0)) removes by index
                 def xs = list(10, 20, 30)
                 assert(xs.remove(byte(0)) == 10)
                 assert(xs == list(20, 30))
 
-                ;; keySet.add throws, entry.setValue updates backing map
+                # keySet.add throws, entry.setValue updates backing map
                 def m = map(entry("k", 1))
                 def ks = m.keySet()
                 var ksThrew = false
                 try (
                     ks.add("z")
-                ) catch e then (
+                ) catch e (
                     ksThrew = true
                 )
                 assert(ksThrew)
-                for e in m.entrySet() then (
+                for e in m.entrySet() do (
                     def prev = e.setValue(42)
                     assert(prev == 1)
                 )
                 assert(m.get("k") == 42)
 
-                ;; set(from: m.keySet()) must not reuse/corrupt the backing map keySet view
+                # set(from: m.keySet()) must not reuse/corrupt the backing map keySet view
                 def ksCopy = set(from: m.keySet())
                 ksCopy.add("other")
                 assert(m.size() == 1 and ksCopy.size() == 2)
 
-                ;; sortedset natural ordering from list
+                # sortedset natural ordering from list
                 def asc = (sortedset of int)(from: list(3, 1, 2))
                 assert(string(asc) == "[1, 2, 3]")
 
-                ;; subList reuse must not corrupt parent list
+                # subList reuse must not corrupt parent list
                 def base = list(1, 2, 3, 4)
                 def sub = base.subList(1, 3)
                 def copied = list(from: sub)
                 copied.set(0, 99)
                 assert(base == list(1, 2, 3, 4))
 
-                ;; STDOUT.append returns Appendable and writes output
+                # STDOUT.append returns Appendable and writes output
                 STDOUT.append("ok")
                 m.get("k")
                 """;

@@ -10,7 +10,7 @@ def sumQuot = fn (n: int, x: int): int -> (
         5 * n
     ) else (
         var s = 0
-        for _ in 0..<n then (
+        for _ in 0..<n do (
             s += 100 // (x - 1)
         )
         s
@@ -68,7 +68,7 @@ fn sumQuot (n:int, x:int) -> int {pure unique}
 ```babble
 def guardedLoop = fn (n: int, d: int): int -> (
     var s = 0
-    for _ in 0..<n then (
+    for _ in 0..<n do (
         if d != 0 then (
             s += 100 // d
         )
@@ -85,7 +85,7 @@ fn guardedLoop (n:int, d:int) -> int {nothrow unique}
   (def s 0:int)
   (for-range _ ..< 0:int var(n)
     (block
-      (if (<>:bool var(d) 0:int) (box (block (set s += (//:int 100:int var(d))))))))
+      (if (!=:bool var(d) 0:int) (box (block (set s += (//:int 100:int var(d))))))))
   var(s)
 ```
 
@@ -95,7 +95,7 @@ fn guardedLoop (n:int, d:int) -> int {nothrow unique}
   (def s 0:int)
   (for-range _ ..< 0:int var(n)
     (block
-      (if (<>:bool var(d) 0:int) (box (set s += (//:int 100:int var(d)))))))
+      (if (!=:bool var(d) 0:int) (box (set s += (//:int 100:int var(d)))))))
   var(s)
 ```
 
@@ -105,17 +105,17 @@ fn guardedLoop (n:int, d:int) -> int {nothrow unique}
   (def s 0:int)
   (for-range _ ..< 0:int var(n)
     (block
-      (if (<>:bool var(d) 0:int) (box (set s += (//:int 100:int var(d)))))))
+      (if (!=:bool var(d) 0:int) (box (set s += (//:int 100:int var(d)))))))
   var(s)
 ```
 
 ## Match arm pruning on bounded loop variable
 
 ```babble
-;; skip interpreter-lean: unsupported: 'match'
+# skip interpreter-lean: unsupported: 'match'
 def boundedMatch = fn (n: int): int -> (
     var s = 0
-    for x in 0..<n then (
+    for x in 0..<n do (
         s += match x
             case < 0 then (-999)
             case 0..9 then (x)
@@ -171,7 +171,7 @@ fn boundedMatch (n:int) -> int {nothrow unique}
 ## Match else arm accumulates holes from prior cases
 
 ```babble
-;; skip interpreter-lean: unsupported: 'match'
+# skip interpreter-lean: unsupported: 'match'
 def classify = fn (x: int): int -> (
     match x
         case 0 then (10)
@@ -219,10 +219,10 @@ fn classify (x:int) -> int {pure unique}
 ## Empty discrete range loop folds away and end() preserves raw upper bound
 
 ```babble
-;; skip interpreter-lean: unsupported: member end of range
+# skip interpreter-lean: unsupported: member end of range
 def emptyLoopAt = fn (hi: int): int -> (
     var s = 0
-    for i in 5..<hi then (s += i)
+    for i in 5..<hi do (s += i)
     s
 )
 def emptyLoop = fn (): int -> (emptyLoopAt(5))
@@ -262,10 +262,10 @@ fn emptyLoop () -> int {nothrow unique}
 ## Stepped range with odd start and even step proves zero-hole
 
 ```babble
-;; skip interpreter-lean: unsupported: member step of range
+# skip interpreter-lean: unsupported: member step of range
 def oddStepDiv = fn (n: int): int -> (
     var s = 0
-    for x in (-1..<n).step(2) then (
+    for x in (-1..<n).step(2) do (
         if x == 0 then (s += 9999) else (s += 100 // x)
     )
     s
@@ -307,11 +307,11 @@ fn oddStepDiv (n:int) -> int {nothrow unique}
 ## Math.abs folding on non-negative bounds and INT_MIN soundness
 
 ```babble
-;; skip babblebabble: uses Java classes
-;; skip interpreter-lean: stuck: No such name: java
+# skip babblebabble: uses Java classes
+# skip interpreter-lean: stuck: No such name: java
 def absNonNeg = fn (n: int): int -> (
     var s = 0
-    for i in 0..<n then (
+    for i in 0..<n do (
         s += java.lang.Math.abs(i)
     )
     s
@@ -357,7 +357,7 @@ fn absNonNeg (n:int) -> int {nothrow unique}
 ```babble
 def smallRangeArith = fn (x: int): int -> (
     if 0 <= x and x < 10 then (
-        def a = x mod 10
+        def a = x % 10
         def b = x // 10
         def c = (x * 3) // 3
         a + b + c
@@ -375,7 +375,7 @@ assert(smallRangeArith(10) == 0)
 fn smallRangeArith (x:int) -> int {nothrow unique}
   (if (and (<=:bool 0:int var(x)) (<:bool var(x) 10:int))
     (block
-      (def a (mod:int var(x) 10:int))
+      (def a (%:int var(x) 10:int))
       (def b (//:int var(x) 10:int))
       (def c (//:int (*:int var(x) 3:int) 3:int))
       (+:int (+:int var(a) var(b)) var(c)))
@@ -387,7 +387,7 @@ fn smallRangeArith (x:int) -> int {nothrow unique}
 fn smallRangeArith (x:int) -> int {nothrow unique}
   (if (and (<=:bool 0:int var(x)) (<:bool var(x) 10:int))
     (block
-      (def a (mod:int var(x) 10:int))
+      (def a (%:int var(x) 10:int))
       (def b (//:int var(x) 10:int))
       (def c (//:int (*:int var(x) 3:int) 3:int))
       (+:int (+:int var(a) var(b)) var(c)))
@@ -403,10 +403,10 @@ fn smallRangeArith (x:int) -> int {nothrow unique}
 ## Symbolic array BCE in counted for-loop
 
 ```babble
-;; skip interpreter-lean: unsupported: 'array'
+# skip interpreter-lean: unsupported: 'array'
 def sumArrayFor = fn (a: array of int): int -> (
     var s = 0
-    for i in 0..<a.size() then (
+    for i in 0..<a.size() do (
         s += a.get(i)
     )
     s
@@ -452,11 +452,11 @@ fn sumArrayFor (a:obj) -> int {pure unique}
 ## Symbolic array BCE in while-loop
 
 ```babble
-;; skip interpreter-lean: unsupported: 'array'
+# skip interpreter-lean: unsupported: 'array'
 def sumArrayWhile = fn (a: array of int): int -> (
     var i = 0
     var s = 0
-    while i < a.size() then (
+    while i < a.size() do (
         s += a.get(i)
         i += 1
     )
@@ -509,10 +509,10 @@ fn sumArrayWhile (a:obj) -> int {pure unique}
 ## Same-size array copy elides negative-size check and bounds checks
 
 ```babble
-;; skip interpreter-lean: unsupported: 'array'
+# skip interpreter-lean: unsupported: 'array'
 def copySameSize = fn (a: array of int): array of int -> (
     def dst = (array of int)(a.size())
-    for i in 0..<a.size() then (
+    for i in 0..<a.size() do (
         dst.set(i, a.get(i))
     )
     dst
@@ -560,9 +560,9 @@ fn copySameSize (a:obj) -> obj {pure unique}
 ## Modulo-wrapped array index proves in-bounds when array is non-empty
 
 ```babble
-;; skip interpreter-lean: unsupported: 'array'
+# skip interpreter-lean: unsupported: 'array'
 def modWrap = fn (a: array of int, k: int): int -> (
-    if a.size() > 0 then (a.get(k mod a.size())) else (0)
+    if a.size() > 0 then (a.get(k % a.size())) else (0)
 )
 def xs = (array of int).of(10, 20, 30, 40)
 assert(modWrap(xs, -1) == 40 and modWrap(xs, 6) == 30)
@@ -572,13 +572,13 @@ assert(modWrap((array of int)(0), 5) == 0)
 ```hir
 ;; hir -O0 fn=modWrap
 fn modWrap (a:obj, k:int) -> int {pure unique}
-  (if (>:bool (array-op SIZE var(a)) 0:int) (block (array-op GET var(a) (mod:int var(k) (array-op SIZE var(a))))) (block 0:int))
+  (if (>:bool (array-op SIZE var(a)) 0:int) (block (array-op GET var(a) (%:int var(k) (array-op SIZE var(a))))) (block 0:int))
 ```
 
 ```hir
 ;; hir -O1 fn=modWrap
 fn modWrap (a:obj, k:int) -> int {pure unique}
-  (if (>:bool (array-op SIZE var(a)) 0:int) (array-op GET var(a) (mod:int var(k) (array-op SIZE var(a)))) 0:int)
+  (if (>:bool (array-op SIZE var(a)) 0:int) (array-op GET var(a) (%:int var(k) (array-op SIZE var(a)))) 0:int)
 ```
 
 ```hir
@@ -586,7 +586,7 @@ fn modWrap (a:obj, k:int) -> int {pure unique}
 fn modWrap (a:obj, k:int) -> int {pure unique}
   (block
     (def $cse0 (array-op SIZE var(a)))
-    (if (>:bool var($cse0) 0:int) (array-op GET var(a) (mod:int var(k) var($cse0))) 0:int))
+    (if (>:bool var($cse0) 0:int) (array-op GET var(a) (%:int var(k) var($cse0))) 0:int))
 ```
 
 ```wat
@@ -597,7 +597,7 @@ fn modWrap (a:obj, k:int) -> int {pure unique}
 ## Array out-of-bounds still throws when upper bound is not proven
 
 ```babble
-;; skip interpreter-lean: unsupported: 'array'
+# skip interpreter-lean: unsupported: 'array'
 def badGet = fn (a: array of int): int -> (a.get(a.size()))
 badGet((array of int).of(1, 2, 3))
 ```
@@ -629,7 +629,7 @@ fn badGet (a:obj) -> int {pure unique}
 ```babble
 def fastDivMod = fn (x: int, d: int): int -> (
     if x >= 0 and d > 0 then (
-        (x // d) + (x mod d)
+        (x // d) + (x % d)
     ) else (
         0
     )
@@ -641,19 +641,19 @@ assert(fastDivMod(-1, 5) == 0)
 ```hir
 ;; hir -O0 fn=fastDivMod
 fn fastDivMod (x:int, d:int) -> int {nothrow unique}
-  (if (and (>=:bool var(x) 0:int) (>:bool var(d) 0:int)) (block (+:int (//:int var(x) var(d)) (mod:int var(x) var(d)))) (block 0:int))
+  (if (and (>=:bool var(x) 0:int) (>:bool var(d) 0:int)) (block (+:int (//:int var(x) var(d)) (%:int var(x) var(d)))) (block 0:int))
 ```
 
 ```hir
 ;; hir -O1 fn=fastDivMod
 fn fastDivMod (x:int, d:int) -> int {nothrow unique}
-  (if (and (>=:bool var(x) 0:int) (>:bool var(d) 0:int)) (+:int (//:int var(x) var(d)) (mod:int var(x) var(d))) 0:int)
+  (if (and (>=:bool var(x) 0:int) (>:bool var(d) 0:int)) (+:int (//:int var(x) var(d)) (%:int var(x) var(d))) 0:int)
 ```
 
 ```hir
 ;; hir -O2 fn=fastDivMod
 fn fastDivMod (x:int, d:int) -> int {nothrow unique}
-  (if (and (>=:bool var(x) 0:int) (>:bool var(d) 0:int)) (+:int (//:int var(x) var(d)) (mod:int var(x) var(d))) 0:int)
+  (if (and (>=:bool var(x) 0:int) (>:bool var(d) 0:int)) (+:int (//:int var(x) var(d)) (%:int var(x) var(d))) 0:int)
 ```
 
 ```wat
@@ -667,11 +667,11 @@ contains i32.rem_u
 ## Positive step elides runtime validateStep call
 
 ```babble
-;; skip interpreter-lean: unsupported: member step of range
+# skip interpreter-lean: unsupported: member step of range
 def fastStep = fn (n: int, k: int): int -> (
     if k > 0 then (
         var s = 0
-        for i in (0..<n).step(k) then (s += i)
+        for i in (0..<n).step(k) do (s += i)
         s
     ) else (
         0
@@ -728,8 +728,8 @@ fn fastStep (n:int, k:int) -> int {nothrow unique}
 ## Axiom nonneg return bounds and intra-module inferred return bounds
 
 ```babble
-;; skip babblebabble: expects front-end warnings
-;; skip interpreter-lean: unsupported: 'array'
+# skip babblebabble: expects front-end warnings
+# skip interpreter-lean: unsupported: 'array'
 def clampNonNeg = fn (x: int): int -> (
     if x < 0 then (return 0)
     x
@@ -777,12 +777,12 @@ fn checkNonNeg (s:obj, xs:obj, x:int) -> bool {nothrow unique}
 ## Equal length survives a branch that leaves both arrays alone
 
 ```babble
-;; skip interpreter-lean: unsupported: 'array'
+# skip interpreter-lean: unsupported: 'array'
 def copyAfterIf = fn (a: array of int, c: bool): array of int -> (
     def dst = (array of int)(a.size())
     var s = 0
     if c then (s = 1) else (s = 2)
-    for i in 0..<a.size() then ( dst.set(i, a.get(i) + s) )
+    for i in 0..<a.size() do ( dst.set(i, a.get(i) + s) )
     dst
 )
 assert(copyAfterIf((array of int).of(1, 2), true).get(1) == 3)
@@ -832,11 +832,11 @@ fn copyAfterIf (a:obj, c:bool) -> obj {pure unique}
 ## An array rebuilt at its own size keeps indexing by its new length
 
 ```babble
-;; skip interpreter-lean: unsupported: 'array'
+# skip interpreter-lean: unsupported: 'array'
 def regrow = fn (a: mut array of int): int -> (
     var d = a
     d = (array of int)(d.size())
-    for i in 0..<d.size() then ( d.set(i, i) )
+    for i in 0..<d.size() do ( d.set(i, i) )
     d.get(d.size() - 1)
 )
 assert(regrow((array of int).of(5, 6, 7)) == 2)

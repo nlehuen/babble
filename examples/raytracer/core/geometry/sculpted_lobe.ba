@@ -1,7 +1,7 @@
-;; 3D Fourier-contoured star-convex cushion primitive:
-;;   f(x, y, z) = (r / R(theta))^2 + ((z - cz) / rz)^2 - 1 <= 0
-;; Uses angle-addition recurrence (zero trig calls per ray step) for smooth 3D organic
-;; silhouettes with optional contour ink borders and pastel rim highlight bands.
+# 3D Fourier-contoured star-convex cushion primitive:
+#   f(x, y, z) = (r / R(theta))^2 + ((z - cz) / rz)^2 - 1 <= 0
+# Uses angle-addition recurrence (zero trig calls per ray step) for smooth 3D organic
+# silhouettes with optional contour ink borders and pastel rim highlight bands.
 
 def math = import("std/math")
 def Vec3 = import("../vec3.ba").Vec3
@@ -51,7 +51,7 @@ export def SculptedLobe = class (
         var sum: double = this.coeffs.get(0)
         var ck: double = c1
         var sk: double = s1
-        for k in 1..this.kCount then (
+        for k in 1..this.kCount do (
             def idx: int = 2 * k - 1
             sum += this.coeffs.get(idx) * ck + this.coeffs.get(idx + 1) * sk
             def nextC: double = ck * c1 - sk * s1
@@ -69,7 +69,7 @@ export def SculptedLobe = class (
         var dSum: double = 0.0
         var ck: double = c1
         var sk: double = s1
-        for k in 1..this.kCount then (
+        for k in 1..this.kCount do (
             def idx: int = 2 * k - 1
             dSum += k * (-this.coeffs.get(idx) * sk + this.coeffs.get(idx + 1) * ck)
             def nextC: double = ck * c1 - sk * s1
@@ -93,7 +93,7 @@ export def SculptedLobe = class (
     def hit = fn (r: Ray, tmin: double, tmax: double): HitRecord? -> (
         if not this.bbox.hit(r, tmin, tmax) then (return null)
 
-        ;; Intersect z-slab [cz - rz, cz + rz]
+        # Intersect z-slab [cz - rz, cz + rz]
         var t0: double = tmin
         var t1: double = tmax
         if math.abs(r.dir.z) > 0.0000001 then (
@@ -110,7 +110,7 @@ export def SculptedLobe = class (
         )
         if t1 <= t0 then (return null)
 
-        ;; Bracket first crossing f(tA) > 0 -> f(tB) <= 0 along the slab
+        # Bracket first crossing f(tA) > 0 -> f(tB) <= 0 along the slab
         def steps: int = 8
         def dt: double = (t1 - t0) / steps
         var prevT: double = t0
@@ -120,7 +120,7 @@ export def SculptedLobe = class (
         var found: bool = false
         var lo: double = prevT
         var hi: double = prevT
-        for s in 1..steps then (
+        for s in 1..steps do (
             def curT: double = t0 + s * dt
             def curF: double = this.evalF(r.at(curT))
             if curF <= 0.0 then (
@@ -134,8 +134,8 @@ export def SculptedLobe = class (
         )
         if not found then (return null)
 
-        ;; Refine intersection by 7 bisection steps
-        for _ in 0..<7 then (
+        # Refine intersection by 7 bisection steps
+        for _ in 0..<7 do (
             def mid: double = 0.5 * (lo + hi)
             if this.evalF(r.at(mid)) <= 0.0 then (
                 hi = mid
@@ -157,7 +157,7 @@ export def SculptedLobe = class (
         def ratio: double = dR / R
         def dPerp: double = (R - rad) / math.sqrt(1.0 + ratio * ratio)
 
-        ;; Smooth 3D surface normal via gradient of f(x, y, z)
+        # Smooth 3D surface normal via gradient of f(x, y, z)
         def nx: double = (dx * this.invScale) / (R * R)
         def ny: double = (dy * this.invScale) / (R * R)
         def nz: double = (p.z - this.center.z) * this.invRz * this.invRz

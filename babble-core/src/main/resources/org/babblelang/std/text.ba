@@ -1,5 +1,5 @@
-;; Layer 1: Pure Portable Text, StringBuilder, UTF-8, Parsing, and Codecs (BIP051-D1).
-;; Zero host imports; 100% portable across JVM, wasm-js, wasm-bare, and native.
+# Layer 1: Pure Portable Text, StringBuilder, UTF-8, Parsing, and Codecs (BIP051-D1).
+# Zero host imports; 100% portable across JVM, wasm-js, wasm-bare, and native.
 
 def fromChars = fn (buf: array of char, offset: int, count: int): string -> (
     java.lang.String.copyValueOf(buf, offset, count)
@@ -7,19 +7,19 @@ def fromChars = fn (buf: array of char, offset: int, count: int): string -> (
 
 def u8 = fn axiom pure nothrow threadsafe (v: int): byte -> (byte((v << 24) >> 24))
 
-;; Mutable O(n) char-buffer StringBuilder
+# Mutable O(n) char-buffer StringBuilder
 export def StringBuilder = class (initialCapacity: int = 16) (
     var buf: mut array of char = array of char (if initialCapacity > 0 then (initialCapacity) else (16))
     var len: int = 0
 
-    private def ensure = fn mut (extra: int): null -> (
+    private def ensure = fn mut (extra: int): void -> (
         def needed = this.len + extra
-        if needed <= this.buf.size() then (return null)
+        if needed <= this.buf.size() then (return)
         var nextCap: int = this.buf.size() * 2
         if nextCap < needed then (nextCap = needed)
         def next = array of char (nextCap)
         var i: int = 0
-        while i < this.len then (
+        while i < this.len do (
             next.set(i, this.buf.get(i))
             i += 1
         )
@@ -30,24 +30,24 @@ export def StringBuilder = class (initialCapacity: int = 16) (
     def length = fn nothrow (): int -> (this.len)
     def isEmpty = fn nothrow (): bool -> (this.len == 0)
 
-    def clear = fn mut nothrow (): null -> (
+    def clear = fn mut nothrow (): void -> (
         this.len = 0
         null
     )
 
-    def appendChar = fn mut (c: char): null -> (
+    def appendChar = fn mut (c: char): void -> (
         this.ensure(1)
         this.buf.set(this.len, c)
         this.len += 1
         null
     )
 
-    def append = fn mut (s: string): null -> (
+    def append = fn mut (s: string): void -> (
         def n = s.length()
         if n > 0 then (
             this.ensure(n)
             var i: int = 0
-            while i < n then (
+            while i < n do (
                 this.buf.set(this.len + i, s.charAt(i))
                 i += 1
             )
@@ -56,7 +56,7 @@ export def StringBuilder = class (initialCapacity: int = 16) (
         null
     )
 
-    def appendLine = fn mut (s: string = ""): null -> (
+    def appendLine = fn mut (s: string = ""): void -> (
         this.append(s)
         this.appendChar('\n')
     )
@@ -68,7 +68,7 @@ export def stringBuilder = fn (initialCapacity: int = 16): mut unique StringBuil
     StringBuilder(initialCapacity)
 )
 
-;; ASCII and whitespace character predicates (zero Unicode table overhead)
+# ASCII and whitespace character predicates (zero Unicode table overhead)
 export def isAsciiDigit = fn nothrow (c: char): bool -> (c >= '0' and c <= '9')
 export def isAsciiLower = fn nothrow (c: char): bool -> (c >= 'a' and c <= 'z')
 export def isAsciiUpper = fn nothrow (c: char): bool -> (c >= 'A' and c <= 'Z')
@@ -85,12 +85,12 @@ def digitValue = fn nothrow (c: char): int -> (
     if c >= '0' and c <= '9' then (int(c) - 48) else if c >= 'a' and c <= 'z' then (int(c) - 87) else if c >= 'A' and c <= 'Z' then (int(c) - 55) else (-1)
 )
 
-;; UTF-8 encoding and decoding
+# UTF-8 encoding and decoding
 export def utf8Length = fn axiom pure nothrow threadsafe (s: string): int -> (
     def n = s.length()
     var bytes: int = 0
     var i: int = 0
-    while i < n then (
+    while i < n do (
         def c = int(s.charAt(i))
         if c < 128 then (
             bytes += 1
@@ -116,7 +116,7 @@ export def encodeUtf8Into = fn (s: string, dst: mut array of byte, offset: int =
     def n = s.length()
     var pos: int = offset
     var i: int = 0
-    while i < n then (
+    while i < n do (
         def c = int(s.charAt(i))
         if c < 128 then (
             dst.set(pos, u8(c))
@@ -172,7 +172,7 @@ def decodeUtf8Core = fn (bytes: array of byte, offset: int, len: int, lossy: boo
     var outLen: int = 0
     var i: int = offset
     def end = offset + len
-    while i < end then (
+    while i < end do (
         def b0 = int(bytes.get(i)) & 255
         if b0 < 128 then (
             chars.set(outLen, char(b0))
@@ -264,7 +264,7 @@ export def decodeUtf8Lossy = fn (bytes: array of byte, offset: int = 0, len: int
     if r == null then ("") else (r)
 )
 
-;; Safe nothrow scalar parsers (T?)
+# Safe nothrow scalar parsers (T?)
 export def parseLong = fn axiom pure nothrow threadsafe (s: string, radix: int = 10): long? -> (
     if radix < 2 or radix > 36 then (return null)
     def n = s.length()
@@ -283,7 +283,7 @@ export def parseLong = fn axiom pure nothrow threadsafe (s: string, radix: int =
     def rLong = long(radix)
     def multmin: long = limit // rLong
     var acc: long = 0L
-    while i < n then (
+    while i < n do (
         def d = digitValue(s.charAt(i))
         if d < 0 or d >= radix then (return null)
         if acc < multmin then (return null)
@@ -305,24 +305,24 @@ export def parseInt = fn axiom pure nothrow threadsafe (s: string, radix: int = 
 export def parseDouble = fn axiom pure nothrow threadsafe (s: string): double? -> (
     def trimmed = s.trim()
     if trimmed.isEmpty() then (return null)
-    try (double(trimmed)) catch _: exception then (null)
+    try (double(trimmed)) catch _: exception (null)
 )
 
 export def parseFloat = fn axiom pure nothrow threadsafe (s: string): float? -> (
     def trimmed = s.trim()
     if trimmed.isEmpty() then (return null)
-    try (float(trimmed)) catch _: exception then (null)
+    try (float(trimmed)) catch _: exception (null)
 )
 
 export def parseBool = fn nothrow (s: string): bool? -> (
     if s == "true" then (true) else if s == "false" then (false) else (null)
 )
 
-;; Formatting and string utilities
+# Formatting and string utilities
 export def join = fn (items: Iterable of string, sep: string): string -> (
     def sb = StringBuilder()
     var first: bool = true
-    for item in items then (
+    for item in items do (
         if not first then (sb.append(sep))
         sb.append(item)
         first = false
@@ -340,7 +340,7 @@ export def padLeft = fn (s: string, width: int, pad: char = ' '): string -> (
     if rem <= 0 then (return s)
     def sb = StringBuilder(width)
     var i: int = 0
-    while i < rem then (
+    while i < rem do (
         sb.appendChar(pad)
         i += 1
     )
@@ -354,7 +354,7 @@ export def padRight = fn (s: string, width: int, pad: char = ' '): string -> (
     def sb = StringBuilder(width)
     sb.append(s)
     var i: int = 0
-    while i < rem then (
+    while i < rem do (
         sb.appendChar(pad)
         i += 1
     )
@@ -374,8 +374,8 @@ export def formatIntInto = fn (n: int, dst: mut array of byte, offset: int = 0, 
         count = 1
     ) else (
         def rLong = long(radix)
-        while v > 0L then (
-            def rem = int(v mod rLong)
+        while v > 0L do (
+            def rem = int(v % rLong)
             tmp.set(count, u8(int(digits.charAt(rem))))
             count += 1
             v = v // rLong
@@ -387,7 +387,7 @@ export def formatIntInto = fn (n: int, dst: mut array of byte, offset: int = 0, 
         pos += 1
     )
     var i: int = count - 1
-    while i >= 0 then (
+    while i >= 0 do (
         dst.set(pos, tmp.get(i))
         pos += 1
         i -= 1
@@ -395,13 +395,13 @@ export def formatIntInto = fn (n: int, dst: mut array of byte, offset: int = 0, 
     pos - offset
 )
 
-;; Hexadecimal codec
+# Hexadecimal codec
 export def encodeHex = fn (bytes: array of byte): string -> (
     def hex = "0123456789abcdef"
     def n = bytes.size()
     def chars = array of char (n * 2)
     var i: int = 0
-    while i < n then (
+    while i < n do (
         def b = int(bytes.get(i)) & 255
         chars.set(i * 2, hex.charAt(b >>> 4))
         chars.set(i * 2 + 1, hex.charAt(b & 15))
@@ -410,12 +410,12 @@ export def encodeHex = fn (bytes: array of byte): string -> (
     fromChars(chars, 0, n * 2)
 )
 
-export def decodeHex = fn (s: string): mut unique (array of byte)? -> (
+export def decodeHex = fn (s: string): mut unique array? of byte -> (
     def n = s.length()
     if (n & 1) != 0 then (return null)
     def out = array of byte (n >>> 1)
     var i: int = 0
-    while i < n then (
+    while i < n do (
         def hi = digitValue(s.charAt(i))
         def lo = digitValue(s.charAt(i + 1))
         if hi < 0 or hi >= 16 or lo < 0 or lo >= 16 then (return null)
@@ -425,7 +425,7 @@ export def decodeHex = fn (s: string): mut unique (array of byte)? -> (
     out
 )
 
-;; Standard RFC 4648 Base64 codec
+# Standard RFC 4648 Base64 codec
 export def encodeBase64 = fn (bytes: array of byte): string -> (
     def alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
     def n = bytes.size()
@@ -434,7 +434,7 @@ export def encodeBase64 = fn (bytes: array of byte): string -> (
     def chars = array of char (outLen)
     var i: int = 0
     var o: int = 0
-    while i < n then (
+    while i < n do (
         def b0 = int(bytes.get(i)) & 255
         def has1 = i + 1 < n
         def has2 = i + 2 < n
@@ -455,7 +455,7 @@ def base64Val = fn nothrow (c: char): int -> (
     if c >= 'A' and c <= 'Z' then (int(c) - 65) else if c >= 'a' and c <= 'z' then (int(c) - 71) else if c >= '0' and c <= '9' then (int(c) + 4) else if c == '+' then (62) else if c == '/' then (63) else (-1)
 )
 
-export def decodeBase64 = fn (s: string): mut unique (array of byte)? -> (
+export def decodeBase64 = fn (s: string): mut unique array? of byte -> (
     def n = s.length()
     if n == 0 then (return array of byte (0))
     if (n & 3) != 0 then (return null)
@@ -466,7 +466,7 @@ export def decodeBase64 = fn (s: string): mut unique (array of byte)? -> (
     def out = array of byte (outLen)
     var i: int = 0
     var o: int = 0
-    while i < n then (
+    while i < n do (
         def c0 = s.charAt(i)
         def c1 = s.charAt(i + 1)
         def c2 = s.charAt(i + 2)

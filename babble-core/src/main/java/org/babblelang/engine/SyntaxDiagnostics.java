@@ -116,6 +116,139 @@ final class SyntaxDiagnostics {
         return b.build();
     }
 
+    /** Builds a structured lexical {@link Diagnostic} for an unterminated `#( ... #)` comment. */
+    static Diagnostic unterminatedCommentDiagnostic(Token token, String formattedMessage) {
+        SourceSpan openSpan =
+                SourceSpan.point(null, token.getLine(), token.getCharPositionInLine() + 1);
+        return Diagnostic.error(DiagnosticCode.E0002, formattedMessage, openSpan)
+                .primaryLabel("unterminated multiline comment starting here")
+                .help("close the multiline comment with '#)'")
+                .build();
+    }
+
+    /**
+     * Enforces {@code BIP069-D7} non-associativity on range operators ({@code ..}, {@code ..<}) and
+     * predicate operators ({@code <}, {@code <=}, {@code ==}, {@code !=}, {@code >=}, {@code >},
+     * {@code is}, {@code in}, {@code not in}), throwing {@link ParseFailure} ({@code E0006}) on
+     * unparenthesized direct chaining.
+     */
+    static void checkNonAssociativeOperators(org.antlr.v4.runtime.tree.ParseTree node) {
+        for (int i = 0; i < node.getChildCount(); i++) {
+            checkNonAssociativeOperators(node.getChild(i));
+        }
+        if (node instanceof BabbleParser.RangeExpressionContext r) {
+            if (r.left instanceof BabbleParser.RangeExpressionContext leftR) {
+                throw nonAssocFailure(leftR.op, r.op, leftR.op.getText(), r.op.getText(), true);
+            }
+            if (r.right instanceof BabbleParser.RangeExpressionContext rightR) {
+                throw nonAssocFailure(r.op, rightR.op, r.op.getText(), rightR.op.getText(), true);
+            }
+        } else if (isPredicateNode(node)) {
+            org.antlr.v4.runtime.ParserRuleContext prc =
+                    (org.antlr.v4.runtime.ParserRuleContext) node;
+            org.antlr.v4.runtime.ParserRuleContext left = predicateLeft(prc);
+            if (isPredicateNode(left)) {
+                throw nonAssocFailure(
+                        predicateOpToken(left),
+                        predicateOpToken(prc),
+                        predicateOpText(left),
+                        predicateOpText(prc),
+                        false);
+            }
+            org.antlr.v4.runtime.ParserRuleContext right = predicateRight(prc);
+            if (isPredicateNode(right)) {
+                throw nonAssocFailure(
+                        predicateOpToken(prc),
+                        predicateOpToken(right),
+                        predicateOpText(prc),
+                        predicateOpText(right),
+                        false);
+            }
+        }
+    }
+
+    private static boolean isPredicateNode(org.antlr.v4.runtime.tree.ParseTree node) {
+        if (node instanceof BabbleParser.IsExpressionContext
+                || node instanceof BabbleParser.InExpressionContext) {
+            return true;
+        }
+        if (node instanceof BabbleParser.BinaryOpContext bin) {
+            int t = bin.op.getType();
+            return t == BabbleLexer.LT
+                    || t == BabbleLexer.LTE
+                    || t == BabbleLexer.EQ
+                    || t == BabbleLexer.NEQ
+                    || t == BabbleLexer.GTE
+                    || t == BabbleLexer.GT;
+        }
+        return false;
+    }
+
+    private static org.antlr.v4.runtime.ParserRuleContext predicateLeft(
+            org.antlr.v4.runtime.ParserRuleContext node) {
+        if (node instanceof BabbleParser.IsExpressionContext isCtx) {
+            return isCtx.left;
+        }
+        if (node instanceof BabbleParser.InExpressionContext inCtx) {
+            return inCtx.left;
+        }
+        return ((BabbleParser.BinaryOpContext) node).left;
+    }
+
+    private static org.antlr.v4.runtime.ParserRuleContext predicateRight(
+            org.antlr.v4.runtime.ParserRuleContext node) {
+        if (node instanceof BabbleParser.InExpressionContext inCtx) {
+            return inCtx.right;
+        }
+        if (node instanceof BabbleParser.BinaryOpContext bin) {
+            return bin.right;
+        }
+        return null;
+    }
+
+    private static Token predicateOpToken(org.antlr.v4.runtime.ParserRuleContext node) {
+        if (node instanceof BabbleParser.IsExpressionContext isCtx) {
+            return isCtx.IS().getSymbol();
+        }
+        if (node instanceof BabbleParser.InExpressionContext inCtx) {
+            return inCtx.negated != null ? inCtx.negated : inCtx.IN().getSymbol();
+        }
+        return ((BabbleParser.BinaryOpContext) node).op;
+    }
+
+    private static String predicateOpText(org.antlr.v4.runtime.ParserRuleContext node) {
+        if (node instanceof BabbleParser.IsExpressionContext) {
+            return "is";
+        }
+        if (node instanceof BabbleParser.InExpressionContext inCtx) {
+            return inCtx.negated != null ? "not in" : "in";
+        }
+        return ((BabbleParser.BinaryOpContext) node).op.getText();
+    }
+
+    private static ParseFailure nonAssocFailure(
+            Token op1, Token op2, String op1Text, String op2Text, boolean isRange) {
+        String msg =
+                "Syntax error: operators '"
+                        + op1Text
+                        + "' and '"
+                        + op2Text
+                        + "' cannot be chained without parentheses";
+        Diagnostic.Builder b =
+                Diagnostic.error(DiagnosticCode.E0006, msg, AstSpans.of(op2))
+                        .primaryLabel(
+                                "cannot chain '" + op2Text + "' directly after '" + op1Text + "'")
+                        .secondary(AstSpans.of(op1), "first operator '" + op1Text + "' here");
+        if (!isRange) {
+            b.help(
+                    "combine conditions with 'and' / 'or' (e.g. 'a < b and b < c'), or add parentheses");
+        } else {
+            b.help("parenthesize range endpoints explicitly");
+        }
+        return new ParseFailure(
+                msg, op2.getLine(), op2.getCharPositionInLine() + 1, false, false, b.build());
+    }
+
     /** Builds a structured lexical {@link Diagnostic} for leading-zero decimal literals (E0007). */
     static Diagnostic leadingZeroDiagnostic(
             Token token, String formattedMessage, String rawMessage) {
@@ -314,7 +447,72 @@ final class SyntaxDiagnostics {
                     && (prev2.getType() == BabbleLexer.DEF || prev2.getType() == BabbleLexer.VAR)) {
                 builder.help("use '=' for definitions, not '==' (comparison)");
             }
+        } else if (isFnEffectModifier(offending.getType())) {
+            Token prev1 = prevDefaultToken(tokens, idx);
+            if (prev1 != null
+                    && (prev1.getType() == BabbleLexer.AXIOM
+                            || isFnEffectModifier(prev1.getType()))) {
+                builder.help(
+                        "write function/init modifiers in canonical BIP044 order: [const|mut] [borrowed|shared] [pure|volatile|io] [nothrow] [threadsafe] [algebraic...] [calling ...]");
+            }
+        } else if (offending.getType() == BabbleLexer.THEN) {
+            if (isAfterLoopHeader(tokens, idx)) {
+                builder.help(
+                        "use 'do' before a 'while' or 'for' loop body: 'while <cond> do ( ... )'");
+            }
         }
+    }
+
+    private static boolean isFnEffectModifier(int type) {
+        return switch (type) {
+            case BabbleLexer.CONST,
+                    BabbleLexer.MUT,
+                    BabbleLexer.BORROWED,
+                    BabbleLexer.SHARED,
+                    BabbleLexer.PURE,
+                    BabbleLexer.VOLATILE,
+                    BabbleLexer.IO,
+                    BabbleLexer.NOTHROW,
+                    BabbleLexer.THREADSAFE,
+                    BabbleLexer.IDEMPOTENT,
+                    BabbleLexer.COMMUTATIVE,
+                    BabbleLexer.ASSOCIATIVE,
+                    BabbleLexer.MONOTONE,
+                    BabbleLexer.INJECTIVE ->
+                    true;
+            default -> false;
+        };
+    }
+
+    private static boolean isAfterLoopHeader(CommonTokenStream tokens, int beforeIdx) {
+        int depth = 0;
+        for (int i = beforeIdx - 1; i >= 0; i--) {
+            Token t = tokens.get(i);
+            if (t.getChannel() != Token.DEFAULT_CHANNEL) {
+                continue;
+            }
+            int type = t.getType();
+            if (type == BabbleLexer.RPAREN) {
+                depth++;
+            } else if (type == BabbleLexer.LPAREN) {
+                if (depth == 0) {
+                    return false;
+                }
+                depth--;
+            } else if (depth == 0) {
+                if (type == BabbleLexer.WHILE || type == BabbleLexer.FOR) {
+                    return true;
+                }
+                if (type == BabbleLexer.IF
+                        || type == BabbleLexer.CASE
+                        || type == BabbleLexer.PARALLEL
+                        || type == BabbleLexer.DO
+                        || type == BabbleLexer.SEMICOLON) {
+                    return false;
+                }
+            }
+        }
+        return false;
     }
 
     private static Token prevDefaultToken(CommonTokenStream tokens, int beforeIndex) {

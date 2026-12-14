@@ -264,7 +264,7 @@ public class BytecodeEffectAnalyzerTestCase {
                 org.babblelang.analysis.AxiomDumper.dumpClass(
                         Math.class, org.babblelang.analysis.BuiltinAxioms.standard());
         Assertions.assertTrue(
-                mathDump.startsWith("axiom java.lang.Math: class (\n) static (\n"), mathDump);
+                mathDump.startsWith("axiom java.lang.Math: class static (\n"), mathDump);
         Assertions.assertTrue(
                 mathDump.contains("def abs: fn nothrow idempotent foldable (p0: double): double"),
                 mathDump);
@@ -287,7 +287,7 @@ public class BytecodeEffectAnalyzerTestCase {
         // Not nothrow: the curated Collection contract covers stale subList views (BIP032 J2)
         Assertions.assertTrue(listDump.contains("def isEmpty: fn (): bool"), listDump);
         Assertions.assertTrue(
-                listDump.contains("def iterator: fn view (): (java.util.Iterator of any?)!"),
+                listDump.contains("def iterator: fn view (): java.util.Iterator! of any?"),
                 listDump);
         Assertions.assertEquals(
                 java.util.List.of(),
@@ -422,7 +422,7 @@ public class BytecodeEffectAnalyzerTestCase {
                 org.babblelang.analysis.AxiomDumper.dumpClass(java.io.StringWriter.class, std);
         Assertions.assertTrue(
                 swDump.contains(
-                        ";; curated nullness, inferred effects\n    def getBuffer: fn nothrow view (): java.lang.StringBuffer!"),
+                        "# curated nullness, inferred effects\n    def getBuffer: fn nothrow view (): java.lang.StringBuffer!"),
                 swDump);
         Assertions.assertEquals(
                 java.util.List.of(),
@@ -446,7 +446,7 @@ public class BytecodeEffectAnalyzerTestCase {
                 org.babblelang.analysis.AxiomDumper.dumpClass(StatefulBox.class, freshCurated);
         Assertions.assertTrue(
                 freshDump.contains(
-                        ";; curated, inferred the same\n    def freshCopy: fn nothrow fresh ():"),
+                        "# curated, inferred the same\n    def freshCopy: fn nothrow fresh ():"),
                 freshDump);
 
         org.babblelang.analysis.BuiltinAxioms ioNonNull =
@@ -461,9 +461,9 @@ public class BytecodeEffectAnalyzerTestCase {
                 org.babblelang.analysis.AxiomDumper.dumpClass(
                         java.io.StringWriter.class, ioNonNull);
         Assertions.assertTrue(
-                ioDump.contains(";; curated\n    def getBuffer: fn io (): java.lang.StringBuffer!"),
+                ioDump.contains("# curated\n    def getBuffer: fn io (): java.lang.StringBuffer!"),
                 ioDump);
         Assertions.assertFalse(
-                ioDump.contains(";; curated, inferred the same\n    def getBuffer:"), ioDump);
+                ioDump.contains("# curated, inferred the same\n    def getBuffer:"), ioDump);
     }
 }

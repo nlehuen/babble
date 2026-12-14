@@ -163,7 +163,7 @@ public class BabbleExpressionsTestCase extends BabbleTestBase {
     @Test
     public void testMixedNumberComp() throws Exception {
         Assertions.assertEquals(true, interpret(" 1 == 1.0 "));
-        Assertions.assertEquals(false, interpret(" 1 <> 1.0 "));
+        Assertions.assertEquals(false, interpret(" 1 != 1.0 "));
         Assertions.assertEquals(true, interpret(" 1 < 1.5 "));
         Assertions.assertEquals(true, interpret(" 1.5 > 1 "));
         Assertions.assertEquals(true, interpret(" 2 >= 2.0 "));
@@ -189,18 +189,18 @@ public class BabbleExpressionsTestCase extends BabbleTestBase {
         // Dynamic equality is total: incomparable runtime values are simply not equal, while
         // statically disjoint equality is rejected at compile time (BIP066-I1, E0234).
         Assertions.assertEquals(false, interpret(" def a: any = 1; a == \"x\" "));
-        Assertions.assertEquals(true, interpret(" def a: any = 1; a <> \"x\" "));
+        Assertions.assertEquals(true, interpret(" def a: any = 1; a != \"x\" "));
         Assertions.assertEquals(false, interpret(" def a: any = \"x\"; a == 1 "));
         Assertions.assertEquals(false, interpret(" def a: any = 1; a == true "));
-        Assertions.assertEquals(true, interpret(" def a: any = 1; a <> true "));
+        Assertions.assertEquals(true, interpret(" def a: any = 1; a != true "));
 
         Assertions.assertEquals(true, interpret(" null == null "));
-        Assertions.assertEquals(false, interpret(" null <> null "));
+        Assertions.assertEquals(false, interpret(" null != null "));
         Assertions.assertEquals(false, interpret(" def a: any? = null; a == 1 "));
-        Assertions.assertEquals(true, interpret(" def a: any? = 1; a <> null "));
+        Assertions.assertEquals(true, interpret(" def a: any? = 1; a != null "));
 
         Assertions.assertThrows(ScriptException.class, () -> interpret(" 1 == \"x\" "));
-        Assertions.assertThrows(ScriptException.class, () -> interpret(" 1 <> null "));
+        Assertions.assertThrows(ScriptException.class, () -> interpret(" 1 != null "));
     }
 
     @Test
@@ -243,7 +243,7 @@ public class BabbleExpressionsTestCase extends BabbleTestBase {
     @Test
     public void testBip012P1SyntaxAndAssignments() throws Exception {
         // Multiline comment on a single line must not be swallowed by COMMENT.
-        Assertions.assertEquals(1, interpret(";;( ok ;;) def x = 1; x"));
+        Assertions.assertEquals(1, interpret("#( ok #) def x = 1; x"));
         // Invalid assignment targets are rejected in BlockScopes.
         ScriptException litAssign =
                 Assertions.assertThrows(ScriptException.class, () -> interpret("1 = 2"));

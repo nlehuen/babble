@@ -3,7 +3,7 @@
 References: BIP001, BIP002, BIP021; targets CodeGenerator, InterfaceGen, HirBuilder, HirEmitter
 
 ```babble
-;; babble preamble
+# babble preamble
 def Vec = class (def n: int) (
     def neg = fn (): Vec -> ( Vec(-this.n) )
     def plus = fn (o: any): Vec -> ( Vec(this.n + (o as int)) )
@@ -120,7 +120,7 @@ fn sumDown (n:int, step:int=2:int) -> int {nothrow unique}
 def make = fn (start: double) -> (
     var outer = start
     def C = class (p: double) (
-        def bump = fn io mut (): double -> ( outer += 1.0; outer + p )
+        def bump = fn mut io (): double -> ( outer += 1.0; outer + p )
     )
     C(2.0)
 )
@@ -131,14 +131,14 @@ assert(inst.bump() == 14.0)
 
 ```hir
 ;; hir -O0,-O1 fn=C.bump
-fn C.bump () -> double {io mut}
+fn C.bump () -> double {mut io}
   (set outer += 1.0:double)
   (+:double var(outer) var(p))
 ```
 
 ```hir
 ;; hir -O2 fn=C.bump
-fn C.bump () -> double {io mut}
+fn C.bump () -> double {mut io}
   (set outer += 1.0:double)
   (+:double var(outer) var(p))
 ```
@@ -179,7 +179,7 @@ def Box = ( class (def v: int) (
     def fact = fn (n: int): int -> ( if n <= 1 then ( 1 ) else ( n * recurse(n - 1) ) )
 ) )
 def IWithConst = interface ( def get = fn (): int -> ( 3 ) )
-def Impl = class () implements IWithConst ()
+def Impl = class () implements IWithConst
 assert(Box(5).fact(4) == 24)
 assert(Impl().get() == 3)
 ```
@@ -407,11 +407,11 @@ top-level:
 ## Record fast-class disqualifiers: >8 fields, captured outer cell, and Java SAM param
 
 ```babble
-;; skip babblebabble: uses Java classes
-;; skip wasm, native: not portable: java.util.Comparator
-def R9 = record (a:int, b:int, c:int, d:int, e:int, f:int, g:int, h:int, i:int) ()
+# skip babblebabble: uses Java classes
+# skip wasm, native: not portable: java.util.Comparator
+def R9 = record (a:int, b:int, c:int, d:int, e:int, f:int, g:int, h:int, i:int)
 def k = 3; def CellRec = record (x: int) ( def get = fn (): int -> ( this.x + k ) )
-def SamRec = record (c: java.util.Comparator of int) ()
+def SamRec = record (c: java.util.Comparator of int)
 def sr = SamRec(fn (a: int, b: int): int -> ( a - b ))
 assert(R9(1, 2, 3, 4, 5, 6, 7, 8, 9).i == 9 and CellRec(4).get() == 7 and sr.c.compare(5, 3) == 2)
 ```
@@ -522,7 +522,7 @@ class C
 ## Defaulted fast-record constructor lowers to RecordNew
 
 ```babble
-def R = record (x: int, y: int = 10, z: double? = 2) ()
+def R = record (x: int, y: int = 10, z: double? = 2)
 def f = fn (a: int): int -> (
     def r1 = R(a)
     def r2 = R(a, 5, 3.5)
@@ -564,12 +564,12 @@ fn f (a:int) -> int {nothrow unique}
 
 ```babble
 def boom = fn (k: int): int -> ( assert(k > 0); k )
-def D = record (x: int, y: int = boom(0)) ()
-def Box = record (xs: array of int, k: int = 10) ()
+def D = record (x: int, y: int = boom(0))
+def Box = record (xs: array of int, k: int = 10)
 def f = fn (n: int): int -> (
     var s = 0
     var i = 0
-    while i < n then ( s += D(i).x; i += 1 )
+    while i < n do ( s += D(i).x; i += 1 )
     def b = Box((array of int).of(10))
     s + D(n, 7).y + b.xs.get(0)
 )
@@ -618,9 +618,9 @@ fn f (n:int) -> int {pure unique}
 ## Defaulted fast-record throwing default in dead def is not eliminated
 
 ```babble
-;; skip babblebabble: expects front-end warnings
+# skip babblebabble: expects front-end warnings
 def boom = fn (k: int): int -> ( assert(k > 0); k )
-def D = record (x: int, y: int = boom(0)) ()
+def D = record (x: int, y: int = boom(0))
 def f = fn (n: int): int -> (
     def r = D(n)
     n + 1
@@ -690,7 +690,7 @@ fn f (a:double) -> double {nothrow unique}
 ## Fast-record delegating init and multi-hop delegation lower to indexed RecordNew
 
 ```babble
-;; skip babblebabble: expects front-end warnings
+# skip babblebabble: expects front-end warnings
 def S = record (lo: int, hi: int, pad: int = 0) (
     def w: int = this.hi - this.lo + this.pad
     def sc = fn (k: int): int -> ( this.w * k )
@@ -737,7 +737,7 @@ fn f (x:int) -> int {nothrow unique}
 ## Throwing derived body def is never DCEd or bypassed by SROA
 
 ```babble
-;; skip babblebabble: expects front-end warnings
+# skip babblebabble: expects front-end warnings
 def Inv = record (x: int) (
     def q: int = 100 // this.x
 )

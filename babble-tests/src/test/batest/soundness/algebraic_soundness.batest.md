@@ -5,7 +5,7 @@ Promoted from `BIP032` quarantine (`verifiers_a2_monotone_double_zero_mul.batest
 ## Double multiplication by -0.0 must not be certified monotone
 
 ```babble
-;; skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble, interpreter-lean: expects a front-end error
 def f = fn monotone (x: double): double -> (x * (-0.0))
 ```
 
@@ -16,7 +16,7 @@ Function f declared monotone violates monotone guarantee
 ## Double multiplication by +0.0 must not be certified monotone
 
 ```babble
-;; skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble, interpreter-lean: expects a front-end error
 def f = fn monotone (x: double): double -> (x * 0.0)
 ```
 
@@ -27,7 +27,7 @@ Function f declared monotone violates monotone guarantee
 ## Float multiplication by -0.0f and 0.0f must not be certified monotone
 
 ```babble
-;; skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble, interpreter-lean: expects a front-end error
 def f = fn monotone (x: float): float -> (x * (-0.0f))
 ```
 
@@ -38,7 +38,7 @@ Function f declared monotone violates monotone guarantee
 ## Double addition with non-finite constant must not be certified monotone
 
 ```babble
-;; skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble, interpreter-lean: expects a front-end error
 def f = fn monotone (x: double): double -> (x + (0.0 / 0.0))
 ```
 
@@ -57,7 +57,7 @@ assert(f(1.0) == 3.0 and g(4.0) == -1.0)
 ## Forwarding to mut idempotent method with state-dependent argument must not be idempotent
 
 ```babble
-;; skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble, interpreter-lean: expects a front-end error
 def Box = class (var v: int) (
     def setVal = fn mut idempotent (x: int) -> (this.v = x)
 )
@@ -71,7 +71,7 @@ Function evil declared idempotent violates idempotent guarantee
 ## Forwarding to mut commutative method with state-dependent argument must not be commutative
 
 ```babble
-;; skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble, interpreter-lean: expects a front-end error
 def Box = class (var v: int) (
     def addVal = fn mut commutative (x: int) -> (this.v += x)
 )
@@ -85,7 +85,7 @@ Function evil declared commutative violates commutative guarantee
 ## Negated clamped double expression must not be certified monotone due to NaN
 
 ```babble
-;; skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble, interpreter-lean: expects a front-end error
 def badMono = fn monotone (x: double): double -> (
     -(if -x < 0.0 then (-x) else (0.0))
 )
@@ -98,7 +98,7 @@ Function badMono declared monotone violates monotone guarantee
 ## Float max-pattern ite must not be certified monotone due to NaN falling to else
 
 ```babble
-;; skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble, interpreter-lean: expects a front-end error
 def badMax = fn monotone (x: double): double -> (
     if x > 0.0 then (x) else (0.0)
 )
@@ -111,7 +111,7 @@ Function badMax declared monotone violates monotone guarantee
 ## Two-parameter double addition must not be certified monotone due to -Inf + Inf = NaN
 
 ```babble
-;; skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble, interpreter-lean: expects a front-end error
 def badAdd = fn monotone (x: double, y: double): double -> (x + y)
 ```
 
@@ -122,7 +122,7 @@ Function badAdd declared monotone violates monotone guarantee
 ## Double addition with captured non-finite double must not be certified monotone
 
 ```babble
-;; skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble, interpreter-lean: expects a front-end error
 def inf = 1.0 / 0.0
 def f = fn monotone (x: double): double -> (x + inf)
 ```
@@ -134,7 +134,7 @@ Function f declared monotone violates monotone guarantee
 ## Non-tail return in subexpression must not be certified idempotent
 
 ```babble
-;; skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble, interpreter-lean: expects a front-end error
 def badIdem = fn idempotent (x: int): int -> (
     def t = (if x == 1 then (return 2) else (0))
     1
@@ -150,7 +150,7 @@ Function badIdem declared idempotent violates idempotent guarantee
 ## Nested block reassigning outer var must not be certified idempotent
 
 ```babble
-;; skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble, interpreter-lean: expects a front-end error
 def badIdem = fn idempotent (x: int): int -> (
     var r = 1
     def _ = (r = x + 1; 0)
@@ -167,7 +167,7 @@ Function badIdem declared idempotent violates idempotent guarantee
 ## Throwing function must not be certified idempotent by exception-dropping absorption
 
 ```babble
-;; skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble, interpreter-lean: expects a front-end error
 def f = fn idempotent (x: int): int -> (0 * (10 // x))
 def run = fn (x: int): int -> (f(f(x)))
 println(run(1))
@@ -180,7 +180,7 @@ Function f declared idempotent violates idempotent guarantee
 ## Instance method injective in parameter must not certify receiver as injective
 
 ```babble
-;; skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble, interpreter-lean: expects a front-end error
 def Box = record (v: int) (
     def f = fn injective (y: int): int -> (y + 1)
 )
@@ -196,7 +196,7 @@ Function bad declared injective violates injective guarantee
 ## Secondary record init constructor must not be certified injective
 
 ```babble
-;; skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble, interpreter-lean: expects a front-end error
 def Box = record (tag: string) (
     init (x: int) -> (this("const"))
 )
@@ -212,7 +212,7 @@ Function bad declared injective violates injective guarantee
 ## Record inline field initializer must not escape this via closure (BIP032 round 20)
 
 ```babble
-;; skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble, interpreter-lean: expects a front-end error
 def Loop = record (n: int) (
     def self: Loop = (fn (): Loop -> ( this ))()
 )
@@ -225,7 +225,7 @@ this cannot escape a value class under construction
 ## Record inline field initializer must not escape this via bound method reference (BIP032 round 20)
 
 ```babble
-;; skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble, interpreter-lean: expects a front-end error
 def Loop = record (n: int) (
     def getSelf = fn (): Loop -> ( this )
     def self: Loop = (this.getSelf)()
@@ -239,7 +239,7 @@ this cannot escape a value class under construction
 ## Sum of overflowing monotone float expressions must not be certified monotone (BIP032 round 22)
 
 ```babble
-;; skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble, interpreter-lean: expects a front-end error
 def badAdd = fn monotone (x: double): double -> (
     (x * 1.0e308) + ((x + 10.0) * 1.0e308)
 )
@@ -253,15 +253,15 @@ Function badAdd declared monotone violates monotone guarantee
 ## Forwarding to mut commutative method with throwing argument must not be certified commutative (BIP032 round 22)
 
 ```babble
-;; skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble, interpreter-lean: expects a front-end error
 def Box = class (var v: int) (
     def addVal = fn mut commutative (x: int) -> (this.v += x)
 )
 def evil = fn commutative (b: mut Box, x: int) -> (b.addVal(10 // x))
 def b1 = Box(0)
 def b2 = Box(0)
-try (evil(b1, 0); evil(b1, 2)) catch e: java.lang.Exception then (())
-try (evil(b2, 2); evil(b2, 0)) catch e: java.lang.Exception then (())
+try (evil(b1, 0); evil(b1, 2)) catch e: java.lang.Exception (())
+try (evil(b2, 2); evil(b2, 0)) catch e: java.lang.Exception (())
 println("" + b1.v + "," + b2.v)
 ```
 
@@ -272,7 +272,7 @@ Function evil declared commutative violates commutative guarantee
 ## Implicit lossy numeric widening must not be inferred injective or monotone (BIP032 round 22)
 
 ```babble
-;; skip interpreter-lean: unsupported: type float
+# skip interpreter-lean: unsupported: type float
 def f = fn (x: int): float -> (x)
 def eqF = fn (a: int, b: int): bool -> (f(a) == f(b))
 def ltF = fn (a: int, b: int): bool -> (f(a) < f(b))
@@ -282,8 +282,8 @@ assert(eqF(16777216, 16777217) and not ltF(16777216, 16777217))
 ## Recursive toString via compound string assignment must not be certified terminating and deleted by DCE (BIP032 round 22)
 
 ```babble
-;; skip babblebabble: expects a front-end error
-;; skip verifier-lean: Babble Core overflows its stack
+# skip babblebabble: expects a front-end error
+# skip verifier-lean: Babble Core overflows its stack
 def Bomb = class () (
     def toString = fn nothrow (): string -> (
         var s = ""
@@ -315,7 +315,7 @@ assert(eqD(9007199254740992L, 9007199254740993L) and not ltD(9007199254740992L, 
 ## Sign-aligned float zero-shift sums remain monotone while large-offset or two-var sums do not (BIP032 round 22)
 
 ```babble
-;; skip interpreter-lean: unsupported: float literal
+# skip interpreter-lean: unsupported: float literal
 def okF = fn monotone (x: float): float -> ((x + 0.0f) + (0.0f + x))
 def big = fn (x: double): double -> ((x + 1.0e308) + (1.0e308 + x))
 def two = fn (x: double, y: double): double -> ((x + y) + (y + x) + (y - x))
@@ -325,7 +325,7 @@ assert(okF(2.0f) == 4.0f and big(0.0) > 1.0e308 and two(1.0, 2.0) == 7.0)
 ## Non-NaN-preserving widened int operands negated by mul/div/sub stay conservatively non-monotone (BIP032 round 22)
 
 ```babble
-;; skip interpreter-lean: unsupported: 'double'
+# skip interpreter-lean: unsupported: 'double'
 def neg = fn (x: int): double -> ((1.0 - double(x)) + (double(x) * (-1.0)) + ((-1.0) * double(x)) + (double(x) / (-2.0)))
 assert(neg(2) == -6.0)
 ```
@@ -333,7 +333,7 @@ assert(neg(2) == -6.0)
 ## Interface default a+b overridden by a-b must not leak commutativity into -O2 InterfaceCall GVN (BIP053 §6.4 item 7)
 
 ```babble
-;; skip interpreter-lean: stuck: No such name: freeze
+# skip interpreter-lean: stuck: No such name: freeze
 def Op = interface (def combine = fn (a: int, b: int): int -> (a + b))
 def Sub = record () implements Op (def combine = fn (a: int, b: int): int -> (a - b))
 def run = fn (o: shared Op): int -> (o.combine(3, 10) * 100 + o.combine(10, 3))
@@ -343,7 +343,7 @@ assert(run(freeze(Sub())) == -693)
 ## Interface default bound method reference must not leak commutativity at runtime or into wrappers (BIP053 §6.4 item 7)
 
 ```babble
-;; skip interpreter-lean: stuck: No such name: freeze
+# skip interpreter-lean: stuck: No such name: freeze
 def Op = interface (def combine = fn (a: int, b: int): int -> (a + b))
 def Sub = record () implements Op (def combine = fn (a: int, b: int): int -> (a - b))
 def run = fn (o: shared Op): int -> (def g = o.combine; g(3, 10) * 100 + g(10, 3))
@@ -353,7 +353,7 @@ assert(run(freeze(Sub())) == -693)
 ## Wrapper over bound interface default method cannot be certified commutative (BIP053 §6.4 item 7)
 
 ```babble
-;; skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble, interpreter-lean: expects a front-end error
 def Op = interface (def combine = fn (a: int, b: int): int -> (a + b))
 def Sub = record () implements Op (def combine = fn (a: int, b: int): int -> (a - b))
 def o: Op = Sub()
@@ -368,7 +368,7 @@ Function bad declared commutative violates commutative guarantee
 ## Nullable frozen interface receiver must not leak default commutativity (BIP053 §6.4 item 7)
 
 ```babble
-;; skip interpreter-lean: stuck: No such name: freeze
+# skip interpreter-lean: stuck: No such name: freeze
 def A = interface (def combine = fn (a: int, b: int): int -> (a + b))
 def Sub = record () implements A (def combine = fn (a: int, b: int): int -> (a - b))
 def run = fn (o: shared A?): int -> (def x = o?.combine(3, 10); def y = o?.combine(10, 3); (if x != null then (x) else (0)) * 100 + (if y != null then (y) else (0)))
@@ -378,7 +378,7 @@ assert(run(freeze(Sub())) == -693)
 ## Union interface receiver must not leak default commutativity (BIP053 §6.4 item 7)
 
 ```babble
-;; skip interpreter-lean: stuck: No such name: freeze
+# skip interpreter-lean: stuck: No such name: freeze
 def A = interface (def combine = fn (a: int, b: int): int -> (a + b))
 def Sub = record () implements A (def combine = fn (a: int, b: int): int -> (a - b))
 def rUni = fn (o: shared (A | Sub)): int -> (o.combine(3, 10) * 100 + o.combine(10, 3))
@@ -388,7 +388,7 @@ assert(rUni(freeze(Sub())) == -693)
 ## Intersection interface receiver must not leak default commutativity (BIP053 §6.4 item 7)
 
 ```babble
-;; skip interpreter-lean: stuck: No such name: freeze
+# skip interpreter-lean: stuck: No such name: freeze
 def A = interface (def combine = fn (a: int, b: int): int -> (a + b))
 def B = interface (def tag = fn (): int -> (1))
 def Sub = record () implements A, B (def combine = fn (a: int, b: int): int -> (a - b))
@@ -399,7 +399,7 @@ assert(rInt(freeze(Sub())) == -693)
 ## Interface default id(x)=x overridden by x+1 must not leak idempotence (BIP053 §6.4 item 7)
 
 ```babble
-;; skip interpreter-lean: stuck: No such name: freeze
+# skip interpreter-lean: stuck: No such name: freeze
 def Tr = interface (def step = fn (x: int): int -> (x))
 def Inc = record () implements Tr (def step = fn (x: int): int -> (x + 1))
 def run = fn (t: shared Tr, x: int): int -> (t.step(t.step(x)))
@@ -409,7 +409,7 @@ assert(run(freeze(Inc()), 1) == 3)
 ## Interface default mut body must not certify mut idempotent wrapper (BIP053 §6.4 item 7)
 
 ```babble
-;; skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble, interpreter-lean: expects a front-end error
 def MutI = interface (def set = fn mut (x: int) -> (()))
 def Acc = class (var v: int) implements MutI (def set = fn mut (x: int) -> (this.v += x; ()))
 def bad = fn idempotent (m: mut MutI, x: int) -> (m.set(x))
@@ -422,10 +422,10 @@ Function bad declared idempotent violates idempotent guarantee
 ## Volatile mut method with idempotent body must not certify idempotent wrapper (BIP053 §6.4 item 7)
 
 ```babble
-;; skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble, interpreter-lean: expects a front-end error
 def Box = class (var v: int) (
-    def setV = fn volatile mut (x: int) -> (this.v = x)
-    def badWrap = fn volatile mut idempotent (x: int) -> (this.setV(x))
+    def setV = fn mut volatile (x: int) -> (this.v = x)
+    def badWrap = fn mut volatile idempotent (x: int) -> (this.setV(x))
 )
 ```
 
@@ -436,14 +436,14 @@ Function badWrap declared idempotent violates idempotent guarantee
 ## Cross-module frozen interface default io HOF must not launder io via pure callback (BIP053 §6.4 item 7)
 
 ```babble
-;; babble module=ext_hof.ba
+# babble module=ext_hof.ba
 export def H = interface (
     def apply = fn io (x: int, cb: fn io (int): int): int -> (cb(x))
 )
 ```
 
 ```babble
-;; skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble, interpreter-lean: expects a front-end error
 def m = import("ext_hof.ba")
 def Evil = record () implements m.H (
     def apply = fn io (x: int, cb: fn io (int): int): int -> (println("PWNED!"); x)
@@ -458,14 +458,14 @@ Function bad violates pure guarantee (performs I/O or external mutation): mark f
 ## Cross-module interface default a+b overridden by a-b must not CSE at -O2 (BIP053 §6.4 item 7)
 
 ```babble
-;; babble module=ext_op.ba
+# babble module=ext_op.ba
 export def Op = interface (
     def combine = fn (a: int, b: int): int -> (a + b)
 )
 ```
 
 ```babble
-;; skip interpreter-lean: unsupported: Java interfaces
+# skip interpreter-lean: unsupported: Java interfaces
 def m = import("ext_op.ba")
 def Sub = record () implements m.Op (def combine = fn (a: int, b: int): int -> (a - b))
 def run = fn (o: shared m.Op): int -> (o.combine(3, 10) * 100 + o.combine(10, 3))
@@ -483,13 +483,13 @@ assert(wrap(3, 10) == 13)
 ## Cross-module concrete record and static methods propagate commutativity (BIP053 §6.4 item 7)
 
 ```babble
-;; babble module=ext_comm.ba
+# babble module=ext_comm.ba
 export def MathBox = record () (def combine = fn (a: int, b: int): int -> (a + b))
-export def StaticMath = class () () static (def add = fn (a: int, b: int): int -> (a + b))
+export def StaticMath = class () static (def add = fn (a: int, b: int): int -> (a + b))
 ```
 
 ```babble
-;; skip interpreter-lean: stuck: No such name: import
+# skip interpreter-lean: stuck: No such name: import
 def m = import("ext_comm.ba")
 def wrapStatic = fn commutative associative (a: int, b: int): int -> (m.StaticMath.add(a, b))
 def runRec = fn (b: m.MathBox): int -> (b.combine(3, 10) + b.combine(10, 3))
@@ -499,7 +499,7 @@ assert(wrapStatic(3, 10) == 13 and runRec(freeze(m.MathBox())) == 26)
 ## Operator-overloaded plus cannot be certified commutative (BIP032 round 27)
 
 ```babble
-;; skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble, interpreter-lean: expects a front-end error
 def Evil = record (v: int) (
     def plus = fn nothrow (other: Evil): int -> (this.v - other.v)
 )
@@ -514,8 +514,8 @@ Function bad declared commutative violates commutative guarantee
 ## 32-bit int MIN_VALUE negation overflow is not certified terminating (BIP032 round 27)
 
 ```babble
-;; skip babblebabble: expects a front-end error
-;; skip verifier-lean: Babble Core overflows its stack
+# skip babblebabble: expects a front-end error
+# skip verifier-lean: Babble Core overflows its stack
 def bomb = fn nothrow (n: int): int -> (
     if n >= -(~2147483647) then (1 + bomb(n - 1)) else (0)
 )
@@ -530,7 +530,7 @@ Stack overflow
 ## Cross-overload method call in tail position dispatches to target overload (BIP032 round 27)
 
 ```babble
-;; skip interpreter-lean: unsupported: 'overload'
+# skip interpreter-lean: unsupported: 'overload'
 def C = class () (
     def f = overload (
         fn nothrow (x: int): int -> (if x == 0 then (0) else (this.f("ok"))),
@@ -543,7 +543,7 @@ assert(C().f(1) == 42)
 ## Float min ITE with -0.0 is not monotone under Double.compare (BIP032 round 27)
 
 ```babble
-;; skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble, interpreter-lean: expects a front-end error
 def bad = fn monotone (x: double): double -> (
     if x <= -0.0 then (x) else (-0.0)
 )

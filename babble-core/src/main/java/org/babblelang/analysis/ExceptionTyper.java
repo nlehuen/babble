@@ -334,13 +334,20 @@ final class ExceptionTyper {
     }
 
     private boolean validateCatchTypeAst(BabbleParser.TypeContext typeCtx, ScopeNode scope) {
-        if (typeCtx.capPrefix() != null) {
+        if (typeCtx.capPrefix() != null || !typeCtx.unionType().capPrefix().isEmpty()) {
             checker.warn("Cannot catch capability-qualified type: " + typeCtx.getText(), typeCtx);
             return false;
         }
-        for (BabbleParser.NullableTypeContext nt : typeCtx.bareType().nullableType()) {
-            if (!validateCatchNullableAst(nt, scope)) {
+        for (BabbleParser.IntersectionTypeContext inter : typeCtx.unionType().intersectionType()) {
+            if (!inter.capPrefix().isEmpty()) {
+                checker.warn(
+                        "Cannot catch capability-qualified type: " + typeCtx.getText(), typeCtx);
                 return false;
+            }
+            for (BabbleParser.NullableTypeContext nt : inter.nullableType()) {
+                if (!validateCatchNullableAst(nt, scope)) {
+                    return false;
+                }
             }
         }
         return true;

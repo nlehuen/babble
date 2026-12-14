@@ -1,8 +1,8 @@
-;; Internal Layer 1: Statically acyclic pure-Babble ArrayList & collection primitives (BIP051-D10, BIP051-D17).
+# Internal Layer 1: Statically acyclic pure-Babble ArrayList & collection primitives (BIP051-D10, BIP051-D17).
 
-export def Box of T = class (def value: T) ()
+export def Box of T = class (def value: T)
 
-export def ModCounter = class (var value: int = 0) ()
+export def ModCounter = class (var value: int = 0)
 
 export def detHash = fn (v: any?): int -> (
     match v
@@ -11,7 +11,7 @@ export def detHash = fn (v: any?): int -> (
             var h = 0
             var i = 0
             def n = s.length()
-            while i < n then (
+            while i < n do (
                 h = h * 31 + int(s.charAt(i))
                 i += 1
             )
@@ -38,8 +38,8 @@ export def detHash = fn (v: any?): int -> (
         else (0)
 )
 
-;; Element equality of java.util collections (Object.equals): numbers of different kinds differ, as
-;; do 0.0 and -0.0, while NaN equals NaN; other values compare with == (BIP032 round 23).
+# Element equality of java.util collections (Object.equals): numbers of different kinds differ, as
+# do 0.0 and -0.0, while NaN equals NaN; other values compare with == (BIP032 round 23).
 export def keyEq = fn (a: any?, b: any?): bool -> (
     match a
         case def x: int then (match b case def y: int then (x == y) else (false))
@@ -59,7 +59,7 @@ export def keyEq = fn (a: any?, b: any?): bool -> (
         case def x: char then (match b case def y: char then (x == y) else (false))
         else (
             match b
-                case is int | long | double | float | short | byte | char then (false)
+                case is int or long or double or float or short or byte or char then (false)
                 else (a == b)
         )
 )
@@ -73,17 +73,17 @@ export def MapEntry of (K, V) = record (
 )
 
 export def ArrayList of T = class (initialCapacity: int = 8) implements Iterable of T (
-    private var data: mut array of ((Box of T)?) = (array of ((Box of T)?))(if initialCapacity < 4 then (4) else (initialCapacity))
+    private var data: mut array of (Box? of T) = (array of (Box? of T))(if initialCapacity < 4 then (4) else (initialCapacity))
     private var len: int = 0
     private def modCnt: mut ModCounter = ModCounter()
 
-    private def ensureCapacity = fn mut (needed: int): null -> (
-        if needed <= this.data.size() then (return null)
+    private def ensureCapacity = fn mut (needed: int): void -> (
+        if needed <= this.data.size() then (return)
         var newCap = this.data.size() * 2
         if newCap < needed then (newCap = needed)
-        def next = (array of ((Box of T)?))(newCap)
+        def next = (array of (Box? of T))(newCap)
         var i = 0
-        while i < this.len then (
+        while i < this.len do (
             next.set(i, this.data.get(i))
             i += 1
         )
@@ -119,13 +119,13 @@ export def ArrayList of T = class (initialCapacity: int = 8) implements Iterable
         true
     )
 
-    def addAt = fn mut (index: int, value: T): null -> (
+    def addAt = fn mut (index: int, value: T): void -> (
         if index < 0 or index > this.len then (
             throw exception("Index out of bounds: " + index)
         )
         this.ensureCapacity(this.len + 1)
         var i = this.len
-        while i > index then (
+        while i > index do (
             this.data.set(i, this.data.get(i - 1))
             i -= 1
         )
@@ -141,7 +141,7 @@ export def ArrayList of T = class (initialCapacity: int = 8) implements Iterable
         )
         def removed = this.data.get(index)!.value
         var i = index
-        while i + 1 < this.len then (
+        while i + 1 < this.len do (
             this.data.set(i, this.data.get(i + 1))
             i += 1
         )
@@ -155,7 +155,7 @@ export def ArrayList of T = class (initialCapacity: int = 8) implements Iterable
 
     def indexOf = fn (value: any?): int -> (
         var i = 0
-        while i < this.len then (
+        while i < this.len do (
             if keyEq(this.data.get(i)!.value, value) then (return i)
             i += 1
         )
@@ -164,7 +164,7 @@ export def ArrayList of T = class (initialCapacity: int = 8) implements Iterable
 
     def lastIndexOf = fn (value: any?): int -> (
         var i = this.len - 1
-        while i >= 0 then (
+        while i >= 0 do (
             if keyEq(this.data.get(i)!.value, value) then (return i)
             i -= 1
         )
@@ -180,9 +180,9 @@ export def ArrayList of T = class (initialCapacity: int = 8) implements Iterable
         true
     )
 
-    def clear = fn mut (): null -> (
+    def clear = fn mut (): void -> (
         var i = 0
-        while i < this.len then (
+        while i < this.len do (
             this.data.set(i, null)
             i += 1
         )
@@ -194,7 +194,7 @@ export def ArrayList of T = class (initialCapacity: int = 8) implements Iterable
     def toList = fn (): mut unique list of T -> (
         def out = list of T ()
         var i = 0
-        while i < this.len then (
+        while i < this.len do (
             out.add(this.data.get(i)!.value)
             i += 1
         )

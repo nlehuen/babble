@@ -3,7 +3,7 @@
 References: `BIP008` (typing & object model), `BIP022` (intersections), `analysis.MemberTypes`.
 
 ```babble
-;; babble preamble
+# babble preamble
 def tests = import("org.babblelang.tests")
 def HasVal = interface ( def x: int )
 def SubHasVal = interface extends HasVal ()
@@ -26,7 +26,7 @@ interpreter-lean: expects a front-end error; unsupported: 'list'; unsupported: '
 ## Array toString() and Object.getClass() resolve through MemberTypes
 
 ```babble
-;; skip wasm, native: not portable: Java package import: org.babblelang.tests
+# skip wasm, native: not portable: Java package import: org.babblelang.tests
 def a = array.of(1, 2)
 assert(a.toString() == "[1, 2]" and a.getClass().isArray())
 ```
@@ -65,7 +65,7 @@ No such name in array: foo
 ## Intersection of List and Collection resolves overloaded generic toArray
 
 ```babble
-;; skip wasm, native: not portable: Java package import: org.babblelang.tests
+# skip wasm, native: not portable: Java package import: org.babblelang.tests
 def run = fn io (xs: mut shared (java.util.List of string & java.util.Collection of string)): int -> ( xs.toArray().size() )
 assert(run(list("a", "b")) == 2)
 ```
@@ -73,7 +73,7 @@ assert(run(list("a", "b")) == 2)
 ## Intersection with Java interface public constant field resolves via getField
 
 ```babble
-;; skip wasm, native: not portable: Java package import: org.babblelang.tests
+# skip wasm, native: not portable: Java package import: org.babblelang.tests
 def readMagic = fn (x: java.io.ObjectStreamConstants & java.lang.Runnable): short -> ( x.STREAM_MAGIC )
 assert(not same(readMagic, null))
 ```
@@ -81,7 +81,7 @@ assert(not same(readMagic, null))
 ## Reading field inherited through sub-interface and bounded TypeVar
 
 ```babble
-;; skip wasm, native: not portable: Java package import: org.babblelang.tests
+# skip wasm, native: not portable: Java package import: org.babblelang.tests
 def getSub = fn (s: SubHasVal): int -> ( s.x )
 def getBound of (T: HasVal) = fn (t: T): int -> ( t.x )
 def h = Holder(1, 9)
@@ -102,7 +102,7 @@ Cannot assign to def member: x
 ## Assigning unannotated inferred field of generic class from outside checks substituted type
 
 ```babble
-;; skip wasm, native: not portable: Java package import: org.babblelang.tests
+# skip wasm, native: not portable: Java package import: org.babblelang.tests
 def b = GenBox(1)
 b.val = 5
 assert(b.val == 5)
@@ -144,7 +144,7 @@ Not a scope: n
 ## Overloaded method implementing two Java interfaces with same abstract signature deduplicates check
 
 ```babble
-;; skip wasm, native: not portable: Java package import: org.babblelang.tests
+# skip wasm, native: not portable: Java package import: org.babblelang.tests
 def RunWrap = interface extends java.lang.Runnable ()
 def Both = class (var n: int) implements RunWrap, tests.JavaClassDemo.SameSigRunnable (
     def run = overload ( fn mut (): void -> ( this.n += 1; () ), fn mut (k: int): void -> ( this.n += k; () ) )
@@ -156,11 +156,11 @@ assert(b.n == 5)
 ## Babble interface provides overloaded default method for Java interface
 
 ```babble
-;; skip wasm, native: not portable: Java package import: org.babblelang.tests
+# skip wasm, native: not portable: Java package import: org.babblelang.tests
 def RunDef = interface extends java.lang.Runnable (
     def run = overload ( fn (): null -> ( null ), fn (k: int): null -> ( null ) )
 )
-def Impl = class () implements RunDef ()
+def Impl = class () implements RunDef
 def r: mut shared java.lang.Runnable = Impl(); r.run()
 assert(not same(r, null))
 ```
@@ -170,7 +170,7 @@ assert(not same(r, null))
 ```babble
 def Need = interface ( def m: fn (): int )
 def BadDef = interface ( def m = fn (): string -> ( "no" ) )
-def C = class () implements Need, BadDef ()
+def C = class () implements Need, BadDef
 ```
 
 ```error
@@ -180,25 +180,25 @@ Type error: expected (): int, got (): string
 ## For loop over bounded TypeVar and frozen TypeVar
 
 ```babble
-;; skip wasm, native: not portable: Java package import: org.babblelang.tests
-def sumT of (T: java.lang.Iterable of int) = fn (xs: T): int -> ( var s = 0; for x in xs then ( s += x ); s )
-def sumF of (T: java.lang.Iterable of int) = fn (xs: shared T): int -> ( var s = 0; for x in xs then ( s += x ); s )
+# skip wasm, native: not portable: Java package import: org.babblelang.tests
+def sumT of (T: java.lang.Iterable of int) = fn (xs: T): int -> ( var s = 0; for x in xs do ( s += x ); s )
+def sumF of (T: java.lang.Iterable of int) = fn (xs: shared T): int -> ( var s = 0; for x in xs do ( s += x ); s )
 assert(sumT(list(1, 2, 3)) == 6 and sumF(freeze(list(4, 5))) == 9)
 ```
 
 ## For loop over intersection finds iterable second member mutable and frozen
 
 ```babble
-;; skip wasm, native: not portable: Java package import: org.babblelang.tests
-def sumI = fn (xs: java.io.Serializable & java.util.List of int): int -> ( var s = 0; for x in xs then ( s += x ); s )
-def sumFI = fn (xs: shared (java.io.Serializable & java.util.List of int)): int -> ( var s = 0; for x in xs then ( s += x ); s )
+# skip wasm, native: not portable: Java package import: org.babblelang.tests
+def sumI = fn (xs: java.io.Serializable & java.util.List of int): int -> ( var s = 0; for x in xs do ( s += x ); s )
+def sumFI = fn (xs: shared (java.io.Serializable & java.util.List of int)): int -> ( var s = 0; for x in xs do ( s += x ); s )
 assert(sumI(java.util.ArrayList(list(2, 3))) == 5 and sumFI(freeze(java.util.ArrayList(list(4, 5)))) == 9)
 ```
 
 ## For loop over non-iterable intersection reports error
 
 ```babble
-def bad = fn (x: java.lang.Runnable & java.io.Serializable) -> ( for v in x then ( null ) )
+def bad = fn (x: java.lang.Runnable & java.io.Serializable) -> ( for v in x do ( null ) )
 ```
 
 ```error
@@ -208,28 +208,28 @@ Not iterable: java.lang.Runnable & java.io.Serializable
 ## For loop over union of Java iterables and union of Java iterators
 
 ```babble
-;; skip wasm, native: not portable: Java package import: org.babblelang.tests
-def sumJI = fn (u: list of int | set of int): int -> ( var s = 0; for x in u then ( s += x ); s )
-def sumIt = fn (u: mut java.util.Iterator of int | java.util.ListIterator of int): int -> ( var s = 0; for x in u then ( s += x ); s )
+# skip wasm, native: not portable: Java package import: org.babblelang.tests
+def sumJI = fn (u: list of int | set of int): int -> ( var s = 0; for x in u do ( s += x ); s )
+def sumIt = fn (u: mut java.util.Iterator of int | java.util.ListIterator of int): int -> ( var s = 0; for x in u do ( s += x ); s )
 assert(sumJI(list(1, 2)) == 3 and sumIt(list(3, 4).iterator()) == 7)
 ```
 
 ## For loop over frozen union mixing list and array
 
 ```babble
-;; skip wasm, native: not portable: Java package import: org.babblelang.tests
-def sumMix = fn (u: shared (list of int | array of int)): int -> ( var s = 0; for x in u then ( s += x ); s )
+# skip wasm, native: not portable: Java package import: org.babblelang.tests
+def sumMix = fn (u: shared (list of int | array of int)): int -> ( var s = 0; for x in u do ( s += x ); s )
 assert(sumMix(freeze(array.of(5, 6))) == 11)
 ```
 
 ## For loop over Babble-to-Java iterator wrapper, direct Babble iterator, and Java Iterator
 
 ```babble
-;; skip wasm, native: not portable: Java package import: org.babblelang.tests
-var s1 = 0; for x in JavaIterWrap(list(10, 20)) then ( s1 += x )
-var s2 = 0; for x in CntIter(0) then ( s2 += x )
+# skip wasm, native: not portable: Java package import: org.babblelang.tests
+var s1 = 0; for x in JavaIterWrap(list(10, 20)) do ( s1 += x )
+var s2 = 0; for x in CntIter(0) do ( s2 += x )
 def it = list(1, 2).iterator()
-var c = 0; for _ in it then ( c += 1 )
+var c = 0; for _ in it do ( c += 1 )
 assert(s1 == 30 and s2 == 3 and c == 2)
 ```
 
@@ -237,7 +237,7 @@ assert(s1 == 30 and s2 == 3 and c == 2)
 
 ```babble
 def Priv = class () ( private def iterator = fn (): CntIter -> ( CntIter(0) ) )
-for x in Priv() then ( null )
+for x in Priv() do ( null )
 ```
 
 ```error
@@ -248,7 +248,7 @@ Not iterable: Priv
 
 ```babble
 def BadNext = class () ( def hasNext = fn (): int -> ( 0 ); def next = fn (): int -> ( 1 ) )
-for x in BadNext() then ( null )
+for x in BadNext() do ( null )
 ```
 
 ```error

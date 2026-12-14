@@ -481,6 +481,12 @@ public final class EffectSet {
             boolean showShared,
             boolean showThreadsafe) {
         StringJoiner joiner = new StringJoiner(" ");
+        if (showMut) {
+            joiner.add("mut");
+        }
+        if (showShared) {
+            joiner.add("shared");
+        }
         if (showIO) {
             joiner.add("io");
         } else if (showVolatile) {
@@ -491,12 +497,6 @@ public final class EffectSet {
         }
         if (showThreadsafe && set.contains(Effect.THREADSAFE)) {
             joiner.add("threadsafe");
-        }
-        if (showMut) {
-            joiner.add("mut");
-        }
-        if (showShared) {
-            joiner.add("shared");
         }
         for (Effect effect : ALGEBRAIC_ORDER) {
             if (set.contains(effect)) {

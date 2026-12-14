@@ -37,12 +37,14 @@ final class InterpretedClassBody implements ClassBody {
                 ctx instanceof BabbleParser.ClassExpressionContext c
                         ? c.classBlock
                         : ((BabbleParser.ObjectExpressionContext) ctx).createBlock;
-        for (BabbleParser.ExpressionContext stmt : bodyBlock.expression()) {
-            if (stmt instanceof BabbleParser.InitExpressionContext initCtx) {
-                if (initCtx.fnParameters() == null) {
-                    pInit = initCtx;
-                } else {
-                    eInits.add(initCtx);
+        if (bodyBlock != null) {
+            for (BabbleParser.ExpressionContext stmt : bodyBlock.expression()) {
+                if (stmt instanceof BabbleParser.InitExpressionContext initCtx) {
+                    if (initCtx.fnParameters() == null) {
+                        pInit = initCtx;
+                    } else {
+                        eInits.add(initCtx);
+                    }
                 }
             }
         }
@@ -206,6 +208,9 @@ final class InterpretedClassBody implements ClassBody {
     }
 
     private void runClassFieldAndMethodDefs(Namespace scope, BabbleParser.BlockContext block) {
+        if (block == null) {
+            return;
+        }
         Namespace before = interpreter.namespace();
         interpreter.setNamespace(scope);
         try {

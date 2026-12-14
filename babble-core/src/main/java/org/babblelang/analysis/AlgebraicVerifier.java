@@ -99,7 +99,7 @@ final class AlgebraicVerifier {
             case ">" -> "<=";
             case ">=" -> "<";
             case "==" -> "!=";
-            case "!=", "<>" -> "==";
+            case "!=" -> "==";
             default -> null;
         };
     }
@@ -110,7 +110,7 @@ final class AlgebraicVerifier {
             case "<=" -> ">=";
             case ">" -> "<";
             case ">=" -> "<=";
-            case "==", "!=", "<>" -> op;
+            case "==", "!=" -> op;
             default -> null;
         };
     }

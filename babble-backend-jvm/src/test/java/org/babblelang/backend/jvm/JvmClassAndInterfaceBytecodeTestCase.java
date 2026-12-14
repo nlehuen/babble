@@ -142,8 +142,8 @@ public class JvmClassAndInterfaceBytecodeTestCase {
         CompiledBabbleScript script =
                 compile(
                         """
-                        def Plain = class (def x: int) ()
-                        def Rec = record (x: int) ()
+                        def Plain = class (def x: int)
+                        def Rec = record (x: int)
                         def Obj = object (def x = 42)
                         def Iface = interface (def value: fn (): int)
                         def WithIface = class (def x: int) implements Iface (
@@ -477,7 +477,7 @@ public class JvmClassAndInterfaceBytecodeTestCase {
                             def compute = fn (n: int, x: double): double -> (
                                 var acc = 0.0
                                 var i = 0
-                                while i < n then (
+                                while i < n do (
                                     acc = acc + x * this.scale
                                     i = i + 1
                                 )

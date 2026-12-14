@@ -13,7 +13,7 @@ xs.add(10); xs.add(20); xs.add(30)
 xs.set(1, 25)
 def removed = xs.remove(int(0))
 var sum = 0
-for x in xs then (sum += x)
+for x in xs do (sum += x)
 print(removed, xs.size(), xs.get(0), sum)
 ```
 
@@ -26,7 +26,7 @@ print(removed, xs.size(), xs.get(0), sum)
 ```babble
 def col = import("std/collections")
 def xs: mut col.ArrayList of int = col.arrayList()
-for i in 0..19 then (xs.add(i))
+for i in 0..19 do (xs.add(i))
 def n = xs.size()
 def last = xs.get(19)
 xs.clear()
@@ -46,7 +46,7 @@ s.add("b"); s.add("a"); s.add("c"); s.add("a")
 s.remove("a")
 s.add("a")
 var out = ""
-for x in s then (out += x)
+for x in s do (out += x)
 print(s.size(), s.contains("b"), out)
 ```
 
@@ -59,7 +59,7 @@ print(s.size(), s.contains("b"), out)
 ```babble
 def col = import("std/collections")
 def m: mut col.LinkedHashMap of (string, int) = col.linkedHashMap()
-for i in 0..19 then (m.put("k" + i, i))
+for i in 0..19 do (m.put("k" + i, i))
 def old = m.put("k5", 500)
 def rem = m.remove("k0")
 print(m.size(), old, rem, m.get("k5"), m.containsKey("k0"))
@@ -74,13 +74,13 @@ print(m.size(), old, rem, m.get("k5"), m.containsKey("k0"))
 ```babble
 def col = import("std/collections")
 def s: mut col.TreeSet of int = col.treeSet()
-for v in list(5, 1, 9, 3, 7, 1) then (s.add(v))
+for v in list(5, 1, 9, 3, 7, 1) do (s.add(v))
 var asc = ""
-for x in s then (asc += "" + x)
+for x in s do (asc += "" + x)
 def desc: mut col.TreeSet of int = col.treeSet(fn (a: int, b: int): int -> (b - a))
-for v in list(2, 8, 4) then (desc.add(v))
+for v in list(2, 8, 4) do (desc.add(v))
 var d = ""
-for x in desc then (d += "" + x)
+for x in desc do (d += "" + x)
 print(asc, ":", d)
 ```
 
@@ -96,7 +96,7 @@ def m: mut col.TreeMap of (int, string) = col.treeMap()
 m.put(3, "c"); m.put(1, "a"); m.put(4, "d"); m.put(2, "b")
 def rem = m.remove(2)
 var out = ""
-for k in m.keySet() then (out += m.get(k)!)
+for k in m.keySet() do (out += m.get(k)!)
 print(m.size(), rem, out)
 ```
 
@@ -112,10 +112,10 @@ def xs: mut col.ArrayList of int = col.arrayList()
 xs.add(1); xs.add(2); xs.add(3)
 var caught = false
 try (
-    for x in xs then (
+    for x in xs do (
         if x == 1 then (xs.add(4))
     )
-) catch _ then (
+) catch _ (
     caught = true
 )
 print(caught)
@@ -130,13 +130,13 @@ true
 ```babble
 def col = import("std/collections")
 def dq: mut col.Deque of int = col.Deque()
-for i in 0..9 then (dq.pushLast(i))
+for i in 0..9 do (dq.pushLast(i))
 def a = dq.popFirst()
 def b = dq.popFirst()
 dq.pushFirst(99)
 def c = dq.popLast()
 var sum = 0
-for x in dq then (sum += x)
+for x in dq do (sum += x)
 print(a, b, c, dq.size(), sum)
 ```
 
@@ -149,11 +149,11 @@ print(a, b, c, dq.size(), sum)
 ```babble
 def col = import("std/collections")
 def pq: mut col.PriorityQueue of int = col.PriorityQueue()
-for v in list(5, 2, 8, 1, 4) then (pq.push(v))
+for v in list(5, 2, 8, 1, 4) do (pq.push(v))
 var asc = ""
-while not pq.isEmpty() then (asc += "" + pq.pop()!)
+while not pq.isEmpty() do (asc += "" + pq.pop()!)
 def mx: mut col.PriorityQueue of int = col.PriorityQueue(fn (a: int, b: int): int -> (b - a))
-for v in list(5, 2, 8) then (mx.push(v))
+for v in list(5, 2, 8) do (mx.push(v))
 print(asc, ":", mx.pop(), mx.pop(), mx.pop())
 ```
 

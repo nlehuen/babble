@@ -3,13 +3,13 @@
 References: BIP002, RM003-P3 (Java interface bridges & super default dispatch)
 
 ```babble
-;; babble preamble
+# babble preamble
 def jl = import("java.lang")
 def CS = type jl.CharSequence
 def C = type java.util.function.Consumer of any?
 def Buf = class () implements jl.Appendable, jl.CharSequence (
 def b: mut jl.StringBuilder = jl.StringBuilder()
-def append = fn io mut shared (v: mut shared any?, s: int = -1, e: int = -1): mut shared jl.Appendable -> (
+def append = fn mut shared io (v: mut shared any?, s: int = -1, e: int = -1): mut shared jl.Appendable -> (
   if v is jl.Character then (this.b.append("[" + v + "]"))
   else if s < 0 then (this.b.append(v as CS)) else (this.b.append(v as CS, s, e)); this
 )
@@ -46,7 +46,7 @@ assert(sup.getAsInt() == 15)
 class Counter (n:int)
   (def run (fn-ref Counter.run))
   (def getAsInt (fn-ref Counter.getAsInt))
-  fn Counter.run () -> obj {nothrow mut unique}
+  fn Counter.run () -> obj {mut nothrow unique}
     (set-this-field n += 10:int)
     null
   fn Counter.getAsInt () -> int {nothrow unique}
@@ -58,7 +58,7 @@ class Counter (n:int)
 class Counter (n:int)
   (def run (fn-ref Counter.run))
   (def getAsInt (fn-ref Counter.getAsInt))
-  fn Counter.run () -> obj {nothrow mut unique}
+  fn Counter.run () -> obj {mut nothrow unique}
     (set-this-field n += 10:int)
     null
   fn Counter.getAsInt () -> int {nothrow unique}
@@ -227,7 +227,7 @@ top-level:
 
 ```babble
 def W = interface extends java.util.Iterator of int (
-  def forEachRemaining = fn io shared (a: shared C): any? -> (
+  def forEachRemaining = fn shared io (a: shared C): any? -> (
     print("<"); super(java.util.Iterator).forEachRemaining(a); print(">")
   )
 )
@@ -246,7 +246,7 @@ R(1).forEachRemaining(mkC())
 ;; hir -O0,-O1 interface=W
 interface W
   (def forEachRemaining (fn-ref forEachRemaining))
-  fn forEachRemaining (a:obj) -> obj {io shared}
+  fn forEachRemaining (a:obj) -> obj {shared io}
     (call name(print) "<")
     (super.forEachRemaining var(a))
     (call name(print) ">")
@@ -256,7 +256,7 @@ interface W
 ;; hir -O2 interface=W
 interface W
   (def forEachRemaining (fn-ref forEachRemaining))
-  fn forEachRemaining (a:obj) -> obj {io shared}
+  fn forEachRemaining (a:obj) -> obj {shared io}
     (call name(print) "<")
     (super.forEachRemaining var(a))
     (call name(print) ">")

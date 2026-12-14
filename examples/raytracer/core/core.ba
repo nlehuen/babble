@@ -1,4 +1,4 @@
-;; Facade module re-exporting the entire pure-Babble raytracer core library.
+# Facade module re-exporting the entire pure-Babble raytracer core library.
 
 export def Vec3 = import("vec3.ba").Vec3
 export def Onb = import("onb.ba").Onb

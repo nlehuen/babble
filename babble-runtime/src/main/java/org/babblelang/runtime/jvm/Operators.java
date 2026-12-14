@@ -120,7 +120,7 @@ public final class Operators {
             case "*" -> "times";
             case "/" -> "div";
             case "//" -> "floorDiv";
-            case "mod" -> "mod";
+            case "%" -> "mod";
             case "&" -> "bitAnd";
             case "|" -> "bitOr";
             case "^" -> "bitXor";
@@ -143,6 +143,7 @@ public final class Operators {
             case "*=" -> "*";
             case "/=" -> "/";
             case "//=" -> "//";
+            case "%=" -> "%";
             case "&=" -> "&";
             case "|=" -> "|";
             case "^=" -> "^";
@@ -161,7 +162,7 @@ public final class Operators {
             case "*" -> mul(a, b, site);
             case "/" -> div(a, b, site);
             case "//" -> floorDiv(a, b, site);
-            case "mod" -> mod(a, b, site);
+            case "%" -> mod(a, b, site);
             case "&" -> bitAnd(a, b, site);
             case "|" -> bitOr(a, b, site);
             case "^" -> bitXor(a, b, site);

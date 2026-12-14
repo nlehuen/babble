@@ -1,4 +1,4 @@
-;; Planar quadrilateral primitive (Quad) and 6-sided axis-aligned box (Box).
+# Planar quadrilateral primitive (Quad) and 6-sided axis-aligned box (Box).
 
 def math = import("std/math")
 def Vec3 = import("../vec3.ba").Vec3
@@ -58,13 +58,13 @@ export def Quad = class (
 
     def kind = fn (): string -> ("quad")
 ) static (
-    ;; Builds an emissive Quad matching an AreaLight's exact geometry and orientation.
+    # Builds an emissive Quad matching an AreaLight's exact geometry and orientation.
     def fromLight = fn (light: AreaLight, oneSided: bool = true): Quad -> (
         this(light.q, light.u, light.v, Emissive(light.emission, oneSided))
     )
 )
 
-;; Axis-aligned 3D box composed of six outward-facing Quads between corners `a` and `b`.
+# Axis-aligned 3D box composed of six outward-facing Quads between corners `a` and `b`.
 export def Box = class (
     def a: Vec3,
     def b: Vec3,

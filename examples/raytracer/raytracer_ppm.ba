@@ -1,4 +1,4 @@
-;;(
+#(
     Unified Babble Ray Tracer — Portable PPM Entrypoint
 
     100% pure Babble (zero java.*, zero axiom wasm.*). Runs identically across:
@@ -14,7 +14,7 @@
     A `tolerance` > 0 turns on adaptive sampling with `samples` as the per-pixel cap (see core/camera.ba).
 
     Scenes: cover (default), three-spheres, triceratops, cornell-box, sdf-cube.
-;;)
+#)
 
 def func = import("std/func")
 def text = import("std/text")

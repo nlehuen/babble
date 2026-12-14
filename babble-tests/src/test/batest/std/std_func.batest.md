@@ -9,7 +9,7 @@ interpreter-lean: unsupported: 'list'; stuck: No such name: import; unsupported:
 ```babble
 def func = import("std/func")
 def total = func.seq(0..10)
-    .filter(fn (x: int): bool -> (x mod 2 == 0))
+    .filter(fn (x: int): bool -> (x % 2 == 0))
     .map(fn (x: int): int -> (x * 3 + 1))
     .reduce(0, fn associative (a: int, b: int): int -> (a + b))
 assert(total == 96)
@@ -89,9 +89,9 @@ def f = import("std/func")
 def ws = freeze(list("hi", "world", "a"))
 assert(f.seq(ws).minBy(fn (s: string): int -> (s.length())) == "a")
 assert(f.seq(ws).maxBy(fn (s: string): int -> (s.length())) == "world")
-assert(f.seq(1..4).groupBy(fn (x: int): int -> (x mod 2)).get(0) == list(2, 4))
+assert(f.seq(1..4).groupBy(fn (x: int): int -> (x % 2)).get(0) == list(2, 4))
 var acc = 0
-for x in f.seq(1..3).map(fn (n: int): int -> (n * 2)) then (acc += x)
+for x in f.seq(1..3).map(fn (n: int): int -> (n * 2)) do (acc += x)
 assert(acc == 12)
 ```
 
@@ -101,7 +101,7 @@ assert(acc == 12)
 def func = import("std/func")
 def sq = func.map(1..4, fn (x: int): int -> (x * x))
 assert(sq == list(1, 4, 9, 16))
-assert(func.filter(sq, fn (x: int): bool -> (x mod 2 == 0)) == list(4, 16))
+assert(func.filter(sq, fn (x: int): bool -> (x % 2 == 0)) == list(4, 16))
 assert(func.flatMap(1..2, fn (x: int): Iterable of int -> (list(x, -x))) == list(1, -1, 2, -2))
 ```
 
@@ -130,9 +130,9 @@ assert(z.get(0).first == 1 and z.get(1).second == "y")
 
 ```babble
 def func = import("std/func")
-def p = func.partition(1..5, fn (x: int): bool -> (x mod 2 == 0))
+def p = func.partition(1..5, fn (x: int): bool -> (x % 2 == 0))
 assert(p.first == list(2, 4) and p.second == list(1, 3, 5))
-assert(func.groupBy(1..4, fn (x: int): int -> (x mod 2)).get(1) == list(1, 3))
+assert(func.groupBy(1..4, fn (x: int): int -> (x % 2)).get(1) == list(1, 3))
 assert(func.flatten(list(list(1, 2), list(3))) == list(1, 2, 3))
 ```
 

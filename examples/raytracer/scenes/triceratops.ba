@@ -1,11 +1,11 @@
-;; Baby Triceratops — 100% pure-Babble 360°-solid Toon SDF scene (`WASM_BARE`-clean).
-;;
-;; Sculpted entirely from true 3D Signed Distance Fields (`SdfEllipsoid`, `SdfRoundCone`,
-;; `SdfSphere`, `SdfTorus`, custom 5-petal fluted scalloped frill `Sdf`, and smooth/exact CSG)
-;; with view-independent 3D cartoon inking:
-;;   - Near-miss grazing & self-overlap silhouette outlines (`RaymarchedSdf.outlineMat` / `outlineWidth`)
-;;   - Procedural 3D CSG seam, fold, & tangent-plane facial inking (`MaterialField`)
-;;   - Directional two-band `Toon` cel shading over a crisp white studio backdrop
+# Baby Triceratops — 100% pure-Babble 360°-solid Toon SDF scene (`WASM_BARE`-clean).
+#
+# Sculpted entirely from true 3D Signed Distance Fields (`SdfEllipsoid`, `SdfRoundCone`,
+# `SdfSphere`, `SdfTorus`, custom 5-petal fluted scalloped frill `Sdf`, and smooth/exact CSG)
+# with view-independent 3D cartoon inking:
+#   - Near-miss grazing & self-overlap silhouette outlines (`RaymarchedSdf.outlineMat` / `outlineWidth`)
+#   - Procedural 3D CSG seam, fold, & tangent-plane facial inking (`MaterialField`)
+#   - Directional two-band `Toon` cel shading over a crisp white studio backdrop
 
 def math = import("std/math")
 def Vec3 = import("../core/vec3.ba").Vec3
@@ -34,7 +34,7 @@ def SolidBackground = import("../core/background.ba").SolidBackground
 def Camera = import("../core/camera.ba").Camera
 def Scene = import("../core/scene.ba").Scene
 
-;; ---------------------------------------------------------------- Palette (sRGB -> gamma-2 linear)
+# ---------------------------------------------------------------- Palette (sRGB -> gamma-2 linear)
 
 def srgb = Vec3.srgb
 
@@ -59,10 +59,10 @@ def colEyeWhite: Vec3 = srgb(244, 240, 248)
 def colEyeDark: Vec3 = srgb(46, 18, 82)
 def colSoftCrease: Vec3 = srgb(124, 52, 144)
 
-;; ---------------------------------------------------------------- Shared Head-Frame Transform Helpers
+# ---------------------------------------------------------------- Shared Head-Frame Transform Helpers
 
-;; Head local frame: +Z forward (snout), +Y up, +X dino's left side.
-;; Body stands in 3/4 view while the baby dino turns and playfully tilts its head toward the viewer.
+# Head local frame: +Z forward (snout), +Y up, +X dino's left side.
+# Body stands in 3/4 view while the baby dino turns and playfully tilts its head toward the viewer.
 def headCenter: Vec3 = Vec3(0.350, 0.068, 0.165)
 def headYawDeg: double = 29.0
 def headPitchDeg: double = 2.0
@@ -78,7 +78,7 @@ def hSinX: double = math.sin(headPitchRad)
 def hCosZ: double = math.cos(headRollRad)
 def hSinZ: double = math.sin(headRollRad)
 
-;; Maps a world-space point into head-local coordinates (inverse of Translate -> RotateY -> RotateX -> RotateZ).
+# Maps a world-space point into head-local coordinates (inverse of Translate -> RotateY -> RotateX -> RotateZ).
 def worldToHead = fn (p: Vec3): Vec3 -> (
     def d: Vec3 = p - headCenter
     def rx: double = hCosY * d.x - hSinY * d.z
@@ -88,7 +88,7 @@ def worldToHead = fn (p: Vec3): Vec3 -> (
     Vec3(hCosZ * rx + hSinZ * py, -hSinZ * rx + hCosZ * py, pz)
 )
 
-;; Places a head-local SDF into world space.
+# Places a head-local SDF into world space.
 def placeInHead = fn (inner: shared Sdf): SdfTranslate -> (
     SdfTranslate(
         SdfRotateY(SdfRotateX(SdfRotateZ(inner, headRollDeg), headPitchDeg), headYawDeg),
@@ -96,11 +96,11 @@ def placeInHead = fn (inner: shared Sdf): SdfTranslate -> (
     )
 )
 
-;; ---------------------------------------------------------------- True 3D Fluted 5-Petal Scalloped Frill SDF
+# ---------------------------------------------------------------- True 3D Fluted 5-Petal Scalloped Frill SDF
 
-;; Broad curved 3D 5-petal cloud-scalloped shield in frill-local coordinates (x, y in fan plane, z normal).
-;; Uses |sin(3*theta)| via zero-trig angle-addition recurrence so the 5 visible petals peak at
-;; 210, 150, 90, 30, -30 deg with crisp pinched valleys & subtle 3D fluted grooves at 180, 120, 60, 0 deg.
+# Broad curved 3D 5-petal cloud-scalloped shield in frill-local coordinates (x, y in fan plane, z normal).
+# Uses |sin(3*theta)| via zero-trig angle-addition recurrence so the 5 visible petals peak at
+# 210, 150, 90, 30, -30 deg with crisp pinched valleys & subtle 3D fluted grooves at 180, 120, 60, 0 deg.
 def FrillShieldSdf = record (
     rx: double,
     ry: double,
@@ -119,7 +119,7 @@ def FrillShieldSdf = record (
         this.bbox = AABB(-maxX, maxX, -maxY, maxY, -maxZ, maxZ)
     )
 
-    ;; Returns the puffy cloud-petal factor in [0, ~0.80] for unit direction (c1, s1).
+    # Returns the puffy cloud-petal factor in [0, ~0.80] for unit direction (c1, s1).
     def evalPetal = fn (c1: double, s1: double): double -> (
         def c2: double = c1 * c1 - s1 * s1
         def s2: double = 2.0 * s1 * c1
@@ -127,7 +127,7 @@ def FrillShieldSdf = record (
         math.sqrt(math.abs(s3) + 0.05) - 0.2236
     )
 
-    ;; Evaluates the scalloped outer radius along unit direction (c1, s1) in fan coordinates.
+    # Evaluates the scalloped outer radius along unit direction (c1, s1) in fan coordinates.
     def evalScallopRadius = fn (c1: double, s1: double): double -> (
         def c2: double = c1 * c1 - s1 * s1
         def base: double = 0.5 * (this.rx + this.ry) + 0.5 * (this.rx - this.ry) * c2
@@ -142,7 +142,7 @@ def FrillShieldSdf = record (
         def s1: double = if rad < 0.000001 then (0.0) else (p.y / rad)
         def petal: double = this.evalPetal(c1, s1)
         def rEdge: double = this.evalScallopRadius(c1, s1)
-        ;; Gentle 3D fluting dips slightly into each petal valley so cel shading models the folds
+        # Gentle 3D fluting dips slightly into each petal valley so cel shading models the folds
         def fluteMask: double = math.smoothstep(0.18, 0.38, rad)
         def fluteDip: double = 0.010 * (0.80 - petal) * fluteMask
         def zCurved: double = p.z - this.cupCurvature * rad * rad + fluteDip
@@ -158,11 +158,11 @@ def FrillShieldSdf = record (
     def kind = fn (): string -> ("frill_shield_sdf")
 )
 
-;; ---------------------------------------------------------------- 3D MaterialFields (Zero-Allocation Per-Hit)
+# ---------------------------------------------------------------- 3D MaterialFields (Zero-Allocation Per-Hit)
 
-;; Shades the body + tail + 4 legs + 12 toes:
-;; plump purple cel body, pale-lavender rounded chest/belly crescent/under-tail with crisp 3D ink seams,
-;; leg tuck/thigh creases, and 12 cute cream pebble toes with crisp ink borders.
+# Shades the body + tail + 4 legs + 12 toes:
+# plump purple cel body, pale-lavender rounded chest/belly crescent/under-tail with crisp 3D ink seams,
+# leg tuck/thigh creases, and 12 cute cream pebble toes with crisp ink borders.
 def BodyMaterialField = record (
     torsoAndTail: Sdf,
     legs: Sdf,
@@ -189,14 +189,14 @@ def BodyMaterialField = record (
         def dBelly: double = this.bellyRegion.distance(p)
         def dTorso: double = this.torsoAndTail.distance(p)
 
-        ;; Crisp 3D ink crease along the inner/outer sides of the legs (open at top shoulder/hip)
+        # Crisp 3D ink crease along the inner/outer sides of the legs (open at top shoulder/hip)
         if dLegs < 0.013 and dTorso < 0.013 and p.y < -0.28 and p.y > -0.54 then (
             if math.abs(dLegs - dTorso) < 0.008 then (
                 return this.matInk
             )
         )
 
-        ;; Pale-lavender rounded chest, curved lower belly crescent, & sleek under-tail with crisp ink seam
+        # Pale-lavender rounded chest, curved lower belly crescent, & sleek under-tail with crisp ink seam
         if dLegs > 0.015 then (
             def seamW: double = if p.x < -0.44 then (0.0055) else (0.009)
             if math.abs(dBelly) < seamW and p.x < 0.36 then (
@@ -211,7 +211,7 @@ def BodyMaterialField = record (
     )
 )
 
-;; Shades the curved 3D 5-petal frill + 9 cream osteoderm studs + pastel rim highlight + 4 valley fold creases.
+# Shades the curved 3D 5-petal frill + 9 cream osteoderm studs + pastel rim highlight + 4 valley fold creases.
 def FrillMaterialField = record (
     shield: FrillShieldSdf,
     osteoderms: Sdf,
@@ -258,7 +258,7 @@ def FrillMaterialField = record (
         def rEdge: double = this.shield.evalScallopRadius(c1, s1)
         def distFromRim: double = rEdge - rad
 
-        ;; 4 radial fold creases tucked cleanly into the 4 pinched petal valleys (180, 120, 60, 0 deg)
+        # 4 radial fold creases tucked cleanly into the 4 pinched petal valleys (180, 120, 60, 0 deg)
         if fl.z > 0.0 and rad > 0.28 and rad < rEdge - 0.016 then (
             def d180: double = math.abs(fl.y)
             def d120: double = math.abs(fl.x * 0.8660254 + fl.y * 0.5)
@@ -272,7 +272,7 @@ def FrillMaterialField = record (
             )
         )
 
-        ;; Soft pastel inner highlight band tracing the scalloped petals on the front face
+        # Soft pastel inner highlight band tracing the scalloped petals on the front face
         if fl.z > -0.01 and distFromRim < 0.025 and distFromRim > -0.016 then (
             return this.matFrillRim
         )
@@ -281,8 +281,8 @@ def FrillMaterialField = record (
     )
 )
 
-;; Shades the 3D head in head-local coordinates: tangent-plane distortion-free eyes looking straight
-;; at the camera, arched eyebrows, rosy cheeks, nostrils, and happy dimpled smile—all flush in 3D!
+# Shades the 3D head in head-local coordinates: tangent-plane distortion-free eyes looking straight
+# at the camera, arched eyebrows, rosy cheeks, nostrils, and happy dimpled smile—all flush in 3D!
 def HeadMaterialField = record (
     matHead: Toon,
     matCheek: Emissive,
@@ -296,7 +296,7 @@ def HeadMaterialField = record (
         if h.z > 0.06 then (
             def ax: double = math.abs(h.x)
 
-            ;; 1. Upright tangent-plane cartoon eyes looking directly at the front camera
+            # 1. Upright tangent-plane cartoon eyes looking directly at the front camera
             def isRight: bool = h.x >= 0.0
             def eyeCx: double = if isRight then (0.125) else (-0.125)
             def eyeCz: double = 0.212
@@ -308,21 +308,21 @@ def HeadMaterialField = record (
             def ey: double = vEye / 0.058
             def eyeR2: double = ex * ex + ey * ey
             if eyeR2 <= 1.26 then (
-                ;; Slightly thicker upper eyelid lash arc for expressive cartoon eyes
+                # Slightly thicker upper eyelid lash arc for expressive cartoon eyes
                 def rimThresh: double = if vEye > 0.015 then (0.88) else (0.95)
                 if eyeR2 > rimThresh then (
                     return this.matInk
                 )
-                ;; Shift irises cleanly toward -uEye (camera direction) to counteract head yaw
+                # Shift irises cleanly toward -uEye (camera direction) to counteract head yaw
                 def gazeU: double = if isRight then (-0.012) else (-0.014)
                 def gazeV: double = -0.003
-                ;; Primary glossy catchlight (upper-left inside iris)
+                # Primary glossy catchlight (upper-left inside iris)
                 def c1x: double = (uEye - (gazeU - 0.008)) / 0.013
                 def c1y: double = (vEye - (gazeV + 0.015)) / 0.013
                 if c1x * c1x + c1y * c1y <= 1.0 then (
                     return this.matWhite
                 )
-                ;; Secondary tiny sparkle (lower-right inside iris)
+                # Secondary tiny sparkle (lower-right inside iris)
                 def c2x: double = (uEye - (gazeU + 0.011)) / 0.0055
                 def c2y: double = (vEye - (gazeV - 0.016)) / 0.0055
                 if c2x * c2x + c2y * c2y <= 1.0 then (
@@ -336,7 +336,7 @@ def HeadMaterialField = record (
                 return this.matWhite
             )
 
-            ;; 2. Cute arched eyebrows clearly visible above the eyes
+            # 2. Cute arched eyebrows clearly visible above the eyes
             def bx: double = uEye
             if math.abs(bx) < 0.034 then (
                 def browY: double = 0.178 - 5.2 * bx * bx
@@ -345,14 +345,14 @@ def HeadMaterialField = record (
                 )
             )
 
-            ;; 3. Symmetric rosy pink cheek ovals on the chubby cheeks
+            # 3. Symmetric rosy pink cheek ovals on the chubby cheeks
             def rcx: double = (ax - 0.184) / 0.042
             def rcy: double = (h.y + 0.006) / 0.020
             if rcx * rcx + rcy * rcy <= 1.0 then (
                 return this.matCheek
             )
 
-            ;; 4. Symmetric cute nostril dots on the snout tip
+            # 4. Symmetric cute nostril dots on the snout tip
             if h.z > 0.22 then (
                 def nx: double = (ax - 0.048) / 0.011
                 def ny: double = (h.y + 0.048) / 0.0085
@@ -361,7 +361,7 @@ def HeadMaterialField = record (
                 )
             )
 
-            ;; 5. Happy curved smile line + cute corner dimple arcs
+            # 5. Happy curved smile line + cute corner dimple arcs
             if h.z > 0.13 and ax < 0.178 then (
                 def smileY: double = -0.148 + 2.45 * ax * ax
                 if math.abs(h.y - smileY) < 0.0085 then (
@@ -377,7 +377,7 @@ def HeadMaterialField = record (
     )
 )
 
-;; Shades the bright lime-green pacifier (butterfly shield, crisp center button, hollow 3D pull ring).
+# Shades the bright lime-green pacifier (butterfly shield, crisp center button, hollow 3D pull ring).
 def PacifierMaterialField = record (
     ringSdf: Sdf,
     buttonSdf: Sdf,
@@ -404,14 +404,14 @@ def PacifierMaterialField = record (
     )
 )
 
-;; ---------------------------------------------------------------- Helper: Glass-Smooth Curved 3D Horn Builder
+# ---------------------------------------------------------------- Helper: Glass-Smooth Curved 3D Horn Builder
 
 def makeCurvedHorn = fn (
     p0: Vec3, r0: double,
     p1: Vec3, r1: double,
     p2: Vec3, r2: double
 ): SdfUnion -> (
-    ;; Sample quadratic Bezier at t = 0, 1/3, 2/3, 1 for a sleek, bulge-free tapered curved cone
+    # Sample quadratic Bezier at t = 0, 1/3, 2/3, 1 for a sleek, bulge-free tapered curved cone
     def q = fn (t: double): Vec3 -> (
         def u: double = 1.0 - t
         p0 * (u * u) + p1 * (2.0 * u * t) + p2 * (t * t)
@@ -433,7 +433,7 @@ def makeCurvedHorn = fn (
     )
 )
 
-;; ---------------------------------------------------------------- Scene Builder
+# ---------------------------------------------------------------- Scene Builder
 
 export def buildList = fn (): mut unique HittableList -> (
     def lightBody: Vec3 = Vec3(0.18, 0.68, 0.71)
@@ -441,7 +441,7 @@ export def buildList = fn (): mut unique HittableList -> (
     def lightFrill: Vec3 = Vec3(-0.12, 0.46, 0.88)
     def lightHorn: Vec3 = Vec3(-0.48, 0.52, 0.71)
 
-    ;; Crisp noise-free two-tone cel shading (aoProb = 0.0, tight cel step for illustration sharpness)
+    # Crisp noise-free two-tone cel shading (aoProb = 0.0, tight cel step for illustration sharpness)
     def matBody = Toon(colBody, colBodyShadow, lightBody, 0.0, -0.02, 0.14)
     def matHead = Toon(colBody, colBodyShadow, lightHead, 0.0, -0.04, 0.12)
     def matBelly = Toon(colBelly, colBellyShadow, Vec3(0.02, 0.85, 0.52), 0.0, -0.02, 0.14)
@@ -459,9 +459,9 @@ export def buildList = fn (): mut unique HittableList -> (
 
     def world = HittableList()
 
-    ;; ================================================================
-    ;; 1. PLUMP POT-BELLY TORSO + SLEEK CURVED TAIL + 4 CHUBBY LEGS + 12 PEBBLE TOES
-    ;; ================================================================
+    # ================================================================
+    # 1. PLUMP POT-BELLY TORSO + SLEEK CURVED TAIL + 4 CHUBBY LEGS + 12 PEBBLE TOES
+    # ================================================================
     def torsoCore = SdfRoundCone(
         Vec3(-0.34, -0.14, -0.12),
         Vec3(0.18, -0.17, 0.04),
@@ -488,14 +488,14 @@ export def buildList = fn (): mut unique HittableList -> (
         0.08
     )
 
-    ;; Sleek, graceful upturned 3D tapered tail (sweeps smoothly down then curls up to a fine tip)
+    # Sleek, graceful upturned 3D tapered tail (sweeps smoothly down then curls up to a fine tip)
     def tail1 = SdfRoundCone(Vec3(-0.36, -0.15, -0.12), Vec3(-0.53, -0.33, -0.18), 0.155, 0.078)
     def tail2 = SdfRoundCone(Vec3(-0.53, -0.33, -0.18), Vec3(-0.67, -0.35, -0.22), 0.078, 0.038)
     def tail3 = SdfRoundCone(Vec3(-0.67, -0.35, -0.22), Vec3(-0.76, -0.26, -0.23), 0.038, 0.015)
     def tail = SdfSmoothUnion(tail1, SdfSmoothUnion(tail2, tail3, 0.050), 0.070)
     def torsoAndTail = SdfSmoothUnion(torso, tail, 0.085)
 
-    ;; Four cute, slightly tapered chubby 3D legs flowing smoothly out of the torso
+    # Four cute, slightly tapered chubby 3D legs flowing smoothly out of the torso
     def legFL = SdfRoundCone(Vec3(-0.005, -0.24, 0.195), Vec3(0.018, -0.635, 0.215), 0.118, 0.098)
     def legFR = SdfRoundCone(Vec3(0.385, -0.25, -0.015), Vec3(0.420, -0.605, -0.015), 0.112, 0.095)
     def legBL = SdfRoundCone(Vec3(-0.360, -0.24, 0.115), Vec3(-0.345, -0.585, 0.130), 0.116, 0.094)
@@ -512,7 +512,7 @@ export def buildList = fn (): mut unique HittableList -> (
         0.022
     )
 
-    ;; 12 cute cream pebble toes (compact & neatly tucked along the front rim of each foot)
+    # 12 cute cream pebble toes (compact & neatly tucked along the front rim of each foot)
     def toesFL = SdfUnion(
         SdfSphere(Vec3(-0.032, -0.678, 0.283), 0.025),
         SdfUnion(
@@ -545,7 +545,7 @@ export def buildList = fn (): mut unique HittableList -> (
 
     def bodyShape = SdfUnion(SdfSmoothUnion(torsoAndTail, legsFlat, 0.046), allToes)
 
-    ;; 3D pale-lavender rounded chest, graceful pot-belly crescent, and sleek thin under-tail stripe
+    # 3D pale-lavender rounded chest, graceful pot-belly crescent, and sleek thin under-tail stripe
     def chestBellyMask = SdfTranslate(
         SdfRotateZ(SdfEllipsoid(Vec3(0.27, 0.28, 0.26)), 8.0),
         Vec3(0.30, -0.34, 0.11)
@@ -586,15 +586,15 @@ export def buildList = fn (): mut unique HittableList -> (
         outlineWidth: 0.017
     ))
 
-    ;; ================================================================
-    ;; 2. CURVED 3D 5-PETAL FLUTED SCALLOPED FRILL + 9 OSTEODERM STUDS
-    ;; ================================================================
+    # ================================================================
+    # 2. CURVED 3D 5-PETAL FLUTED SCALLOPED FRILL + 9 OSTEODERM STUDS
+    # ================================================================
     def frillOffset: Vec3 = Vec3(0.010, 0.134, -0.100)
     def frillYawRelDeg: double = -18.0
     def frillPitchDeg: double = -12.0
     def frillShield = FrillShieldSdf(0.415, 0.405, 0.068, 0.022, 0.022, 0.125)
 
-    ;; 9 cute cream osteoderm studs seated along the 5 cloud petals and shoulders
+    # 9 cute cream osteoderm studs seated along the 5 cloud petals and shoulders
     def placeOst = fn (angleDeg: double, rx: double, ry: double): SdfTranslate -> (
         def a: double = math.toRadians(angleDeg)
         def ca: double = math.cos(a)
@@ -656,9 +656,9 @@ export def buildList = fn (): mut unique HittableList -> (
         outlineWidth: 0.017
     ))
 
-    ;; ================================================================
-    ;; 3. PLUMP SQUISHY 3D BABY HEAD + LOW CHUBBY CHEEKS + ROUND SNOUT
-    ;; ================================================================
+    # ================================================================
+    # 3. PLUMP SQUISHY 3D BABY HEAD + LOW CHUBBY CHEEKS + ROUND SNOUT
+    # ================================================================
     def cranium = SdfEllipsoid(Vec3(0.258, 0.245, 0.248))
     def cheekL = SdfSphere(Vec3(-0.172, -0.078, 0.075), 0.158)
     def cheekR = SdfSphere(Vec3(0.172, -0.078, 0.075), 0.158)
@@ -682,9 +682,9 @@ export def buildList = fn (): mut unique HittableList -> (
         outlineWidth: 0.016
     ))
 
-    ;; ================================================================
-    ;; 4. THREE SILKY-SMOOTH CURVED 3D CREAM-YELLOW HORNS (SYMMETRIC)
-    ;; ================================================================
+    # ================================================================
+    # 4. THREE SILKY-SMOOTH CURVED 3D CREAM-YELLOW HORNS (SYMMETRIC)
+    # ================================================================
     def hornLeft = makeCurvedHorn(
         Vec3(-0.138, 0.212, 0.058), 0.049,
         Vec3(-0.142, 0.292, 0.125), 0.033,
@@ -710,9 +710,9 @@ export def buildList = fn (): mut unique HittableList -> (
         outlineWidth: 0.015
     ))
 
-    ;; ================================================================
-    ;; 5. TRUE 3D BRIGHT LIME-GREEN PACIFIER (WITH REAL SdfTorus RING)
-    ;; ================================================================
+    # ================================================================
+    # 5. TRUE 3D BRIGHT LIME-GREEN PACIFIER (WITH REAL SdfTorus RING)
+    # ================================================================
     def pacLobeL = SdfTranslate(
         SdfRotateZ(SdfEllipsoid(Vec3(0.064, 0.054, 0.028)), -18.0),
         Vec3(-0.050, -0.156, 0.326)

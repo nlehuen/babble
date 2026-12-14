@@ -3,7 +3,7 @@
 References: `BIP064-I4`, `HirArrayIdiomPass`, `ByteArrayLittleEndian`, `ArraySupport`, `WasmBulkArrayOpsGen`.
 
 ```babble
-;; babble preamble
+# babble preamble
 def u8 = fn (v: int): byte -> (byte((v << 24) >> 24))
 def r32 = fn (b: array of byte, o: int): int -> (
     (int(b.get(o)) & 255) | ((int(b.get(o + 1)) & 255) << 8) | ((int(b.get(o + 2)) & 255) << 16) | (int(b.get(o + 3)) << 24)
@@ -20,8 +20,8 @@ interpreter-lean: unsupported: type byte
 def copyAndFill = fn (s: array of byte, p: byte): array of byte -> (
     def o = array of byte (s.size() + 3)
     var i = 0
-    while i < s.size() then (o.set(i + 1, s.get(i)); i = i + 1)
-    for k in 0..<2 then (o.set(k, p))
+    while i < s.size() do (o.set(i + 1, s.get(i)); i = i + 1)
+    for k in 0..<2 do (o.set(k, p))
     o
 )
 def r = copyAndFill((array of byte).of(byte(10), byte(20)), byte(9))
@@ -83,9 +83,9 @@ def Tables = class () (
     def l: mut array of long = array of long (3)
     def reset = fn mut () -> (
         var i = 0
-        while i < 3 then (this.s.set(i, short(5)); i += 1)
+        while i < 3 do (this.s.set(i, short(5)); i += 1)
         i = 0
-        while i < 3 then (this.l.set(i, 99L); i += 1)
+        while i < 3 do (this.l.set(i, 99L); i += 1)
         ()
     )
 )

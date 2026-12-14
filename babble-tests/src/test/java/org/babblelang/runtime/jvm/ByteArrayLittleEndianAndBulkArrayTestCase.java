@@ -226,10 +226,10 @@ public class ByteArrayLittleEndianAndBulkArrayTestCase {
         String src =
                 """
                 def exprFill = fn (a: mut array of byte): any? -> (
-                    for i in 0..<a.size() then (a.set(i, byte(3)))
+                    for i in 0..<a.size() do (a.set(i, byte(3)))
                 )
                 def exprCopy = fn (d: mut array of byte, s: array of byte): any? -> (
-                    for i in 0..<s.size() then (d.set(i, s.get(i)))
+                    for i in 0..<s.size() do (d.set(i, s.get(i)))
                 )
                 def exprSet32 = fn (d: mut array of byte, v: int): any? -> (
                     d.set(0, byte(v & 255)); d.set(1, byte((v >>> 8) & 255))

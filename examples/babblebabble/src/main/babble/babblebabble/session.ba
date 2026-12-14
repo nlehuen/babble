@@ -1,5 +1,5 @@
-;; Persistent REPL/script session and multi-line input classification for babblebabble (BIP035-I4).
-;; Pure portable Babble (WASM_BARE-clean).
+# Persistent REPL/script session and multi-line input classification for babblebabble (BIP035-I4).
+# Pure portable Babble (WASM_BARE-clean).
 
 def lexMod = import("lexer.ba")
 def parser = import("parser.ba")
@@ -39,7 +39,7 @@ export def EvalResult = record (
     diagnostic: diag.Diagnostic? = null,
     frames: list of diag.BabbleFrame = list(),
     renderedError: string = ""
-) ()
+)
 
 def buildParseDiagnostic = fn (err: pt.ParseError, sourcePath: string?): diag.Diagnostic -> (
     def file = if sourcePath != null then (sourcePath) else ("<input>")
@@ -106,7 +106,7 @@ def SessionState = class (
     def outSink: vals.OutputSink,
     def bufSink: vals.BufferSink?,
     var closed: bool
-) ()
+)
 
 def sessionTable = map of (int, mut SessionState) ()
 var nextSessionId: int = 1
@@ -130,7 +130,7 @@ export def Session = record (id: int) (
             def formatted = ops.formatVal(v, st.ev)
             def out = if st.bufSink != null then (st.bufSink!.contents()) else ("")
             EvalResult(true, v, formatted, out, null, 0, 0, false)
-        ) catch gt: vals.GuestThrow then (
+        ) catch gt: vals.GuestThrow (
             def msg = formatGuestError(gt, st.ev)
             def d = buildGuestDiagnostic(gt, st.ev, sourcePath)
             def srcs = evalMod.getSourceTexts(st.ev)
@@ -142,9 +142,9 @@ export def Session = record (id: int) (
         )
     )
 
-    ;; Binds a host value, such as the `wasm` namespace of a host's linked imports, in the root scope
-    ;; that the session and every module it imports see.
-    def defineGlobal = fn io (name: string, value: shared vals.Val): null -> (
+    # Binds a host value, such as the `wasm` namespace of a host's linked imports, in the root scope
+    # that the session and every module it imports see.
+    def defineGlobal = fn io (name: string, value: shared vals.Val): void -> (
         def st = sessionTable.get(this.id)!
         evalMod.getRootEnv(st.ev).defineLocal(name, value, true, false)
     )
@@ -154,13 +154,13 @@ export def Session = record (id: int) (
         if st.bufSink != null then (st.bufSink!.contents()) else ("")
     )
 
-    def clearOutput = fn io (): null -> (
+    def clearOutput = fn io (): void -> (
         def st = sessionTable.get(this.id)!
         if st.bufSink != null then (st.bufSink!.clear())
         null
     )
 
-    def close = fn io (): null -> (
+    def close = fn io (): void -> (
         if sessionTable.containsKey(this.id) then (
             def st = sessionTable.get(this.id)!
             if not st.closed then (

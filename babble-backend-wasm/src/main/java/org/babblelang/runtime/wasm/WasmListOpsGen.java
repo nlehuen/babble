@@ -14,11 +14,17 @@ final class WasmListOpsGen {
     private final WasmCollectionOpsGen col;
     private final WasmTypeSystem ts;
     private final WasmRuntimeGen rt;
+    private final WasmRangeOpsGen ranges;
 
-    WasmListOpsGen(WasmCollectionOpsGen col, WasmTypeSystem ts, WasmRuntimeGen rt) {
+    WasmListOpsGen(
+            WasmCollectionOpsGen col,
+            WasmTypeSystem ts,
+            WasmRuntimeGen rt,
+            WasmRangeOpsGen ranges) {
         this.col = col;
         this.ts = ts;
         this.rt = rt;
+        this.ranges = ranges;
     }
 
     // ---------------------------------------------------------------- List
@@ -781,6 +787,41 @@ final class WasmListOpsGen {
                 i,
                 changed);
 
+        // From $RangeBase
+        int rIt = fn.addLocal("rIt", WasmValType.refNull(ts.rangeIterType), 3);
+        c.localGet(1)
+                .refTest(ts.rangeBaseType)
+                .if_()
+                .localGet(1)
+                .refCast(ts.rangeBaseType)
+                .localGet(2)
+                .call(ranges.fnRangeIter)
+                .localSet(rIt)
+                .loop()
+                .localGet(rIt)
+                .refAsNonNull()
+                .call(ranges.fnRangeIterHasNext)
+                .if_()
+                .localGet(0)
+                .localGet(rIt)
+                .refAsNonNull()
+                .localGet(2)
+                .call(ranges.fnRangeIterNext);
+        if (isList) {
+            c.call(col.fnListAdd);
+        } else {
+            c.localGet(2).call(col.fnSetAdd);
+        }
+        c.localGet(changed)
+                .op(WasmInstr.SimpleOp.I32_OR)
+                .localSet(changed)
+                .br(1)
+                .end()
+                .end()
+                .localGet(changed)
+                .return_()
+                .end();
+
         // From Babble $Object implementing iterator()
         int itAny = fn.addLocal("itAny", ts.anyRef(), 3);
         int fnTmp = fn.addLocal("fnTmp", WasmValType.refNull(ts.fnBaseType), 3);
@@ -821,6 +862,34 @@ final class WasmListOpsGen {
                 .refCast(ts.collectionIterType)
                 .localGet(2)
                 .call(col.fnIterNext);
+        if (isList) {
+            c.call(col.fnListAdd);
+        } else {
+            c.localGet(2).call(col.fnSetAdd);
+        }
+        c.localGet(changed)
+                .op(WasmInstr.SimpleOp.I32_OR)
+                .localSet(changed)
+                .br(1)
+                .end()
+                .end()
+                .localGet(changed)
+                .return_()
+                .end();
+        // If iterator is $RangeIter
+        c.localGet(itAny)
+                .refTest(ts.rangeIterType)
+                .if_()
+                .loop()
+                .localGet(itAny)
+                .refCast(ts.rangeIterType)
+                .call(ranges.fnRangeIterHasNext)
+                .if_()
+                .localGet(0)
+                .localGet(itAny)
+                .refCast(ts.rangeIterType)
+                .localGet(2)
+                .call(ranges.fnRangeIterNext);
         if (isList) {
             c.call(col.fnListAdd);
         } else {

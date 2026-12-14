@@ -7,14 +7,14 @@ predicate reordering and negative narrowing-safety tests).
 ## LICM hoists loop-invariant frozen record read and pure arithmetic out of while loop
 
 ```babble
-;; skip babblebabble: uses Java classes
-;; skip interpreter-lean: stuck: No such name: java
-;; skip wasm, native: not portable: java.lang.Math.cos
-def Scale = record (k: double) ()
+# skip babblebabble: uses Java classes
+# skip interpreter-lean: stuck: No such name: java
+# skip wasm, native: not portable: java.lang.Math.cos
+def Scale = record (k: double)
 def sumScaled = fn (s: Scale, angle: double, n: int): double -> (
     var i = 0
     var acc = 0.0
-    while i < n then (
+    while i < n do (
         def factor = s.k * java.lang.Math.cos(angle)
         acc += factor
         i += 1
@@ -69,11 +69,11 @@ fn sumScaled (s:obj, angle:double, n:int) -> double {nothrow unique}
 ## MIR LICM hoists loop-invariant while-condition computation out of loop header
 
 ```babble
-def Limit = record (k: int) ()
+def Limit = record (k: int)
 def sumToBound = fn (lim: Limit, a: int, b: int): int -> (
     var i = 0
     var acc = 0
-    while i < a * b + lim.k then (
+    while i < a * b + lim.k do (
         acc += i
         i += 1
     )
@@ -125,13 +125,13 @@ fn sumToBound (lim:obj, a:int, b:int) -> int {nothrow unique}
 ## LICM inserts a preheader when a loop is inside an if branch and never hoists above Narrow
 
 ```babble
-;; skip interpreter-lean: unsupported: member length of string
+# skip interpreter-lean: unsupported: member length of string
 def guardedLoop = fn (flag: bool, s: string?, n: int): int -> (
     var acc = 0
     if flag then (
         var i = 0
-        while i < n then (
-            if s <> null then (acc += s.length())
+        while i < n do (
+            if s != null then (acc += s.length())
             i += 1
         )
     )
@@ -149,7 +149,7 @@ fn guardedLoop (flag:bool, s:obj, n:int) -> int {nothrow unique}
       (def i 0:int)
       (while (<:bool var(i) var(n))
         (block
-          (if (<>:bool var(s) null) (box (block (set acc += (jcall String.length (narrow.nonnull var(s)))))))
+          (if (!=:bool var(s) null) (box (block (set acc += (jcall String.length (narrow.nonnull var(s)))))))
           (set i += 1:int)))))
   var(acc)
 ```
@@ -163,7 +163,7 @@ fn guardedLoop (flag:bool, s:obj, n:int) -> int {nothrow unique}
       (def i 0:int)
       (while (<:bool var(i) var(n))
         (block
-          (if (<>:bool var(s) null) (box (set acc += (jcall String.length (narrow.nonnull var(s))))))
+          (if (!=:bool var(s) null) (box (set acc += (jcall String.length (narrow.nonnull var(s))))))
           (set i += 1:int)))))
   var(acc)
 ```
@@ -177,7 +177,7 @@ fn guardedLoop (flag:bool, s:obj, n:int) -> int {nothrow unique}
       (def i 0:int)
       (while (<:bool var(i) var(n))
         (block
-          (if (<>:bool var(s) null) (box (set acc += (jcall String.length (narrow.nonnull var(s))))))
+          (if (!=:bool var(s) null) (box (set acc += (jcall String.length (narrow.nonnull var(s))))))
           (set i += 1:int)))))
   var(acc)
 ```
@@ -185,9 +185,9 @@ fn guardedLoop (flag:bool, s:obj, n:int) -> int {nothrow unique}
 ## PredicateReorder moves cheap scalar test ahead of expensive pure call
 
 ```babble
-;; skip babblebabble: uses Java classes
-;; skip interpreter-lean: stuck: No such name: java
-;; skip wasm, native: not portable: java.lang.Math.sin
+# skip babblebabble: uses Java classes
+# skip interpreter-lean: stuck: No such name: java
+# skip wasm, native: not portable: java.lang.Math.sin
 def expensive = fn nothrow (x: double): bool -> (
     java.lang.Math.sin(x) + java.lang.Math.cos(x) > 0.0
 )
@@ -218,9 +218,9 @@ fn reorderPure (x:double, limit:int) -> int {nothrow unique}
 ## PredicateReorder NEVER moves a narrowed dereference ahead of its null guard
 
 ```babble
-;; skip interpreter-lean: unsupported: member length of string
+# skip interpreter-lean: unsupported: member length of string
 def keepGuard = fn (s: string?, limit: int): int -> (
-    if (s <> null) and (s.length() > limit) then (1) else (0)
+    if (s != null) and (s.length() > limit) then (1) else (0)
 )
 assert(keepGuard("hello", 3) == 1 and keepGuard(null, 3) == 0)
 ```
@@ -228,27 +228,27 @@ assert(keepGuard("hello", 3) == 1 and keepGuard(null, 3) == 0)
 ```hir
 ;; hir -O0 fn=keepGuard
 fn keepGuard (s:obj, limit:int) -> int {nothrow unique}
-  (if (and (<>:bool var(s) null) (>:bool (jcall String.length (narrow.nonnull var(s))) var(limit))) (block 1:int) (block 0:int))
+  (if (and (!=:bool var(s) null) (>:bool (jcall String.length (narrow.nonnull var(s))) var(limit))) (block 1:int) (block 0:int))
 ```
 
 ```hir
 ;; hir -O1 fn=keepGuard
 fn keepGuard (s:obj, limit:int) -> int {nothrow unique}
-  (if (and (<>:bool var(s) null) (>:bool (jcall String.length (narrow.nonnull var(s))) var(limit))) 1:int 0:int)
+  (if (and (!=:bool var(s) null) (>:bool (jcall String.length (narrow.nonnull var(s))) var(limit))) 1:int 0:int)
 ```
 
 ```hir
 ;; hir -O2 fn=keepGuard
 fn keepGuard (s:obj, limit:int) -> int {nothrow unique}
-  (if (and (<>:bool var(s) null) (>:bool (jcall String.length (narrow.nonnull var(s))) var(limit))) 1:int 0:int)
+  (if (and (!=:bool var(s) null) (>:bool (jcall String.length (narrow.nonnull var(s))) var(limit))) 1:int 0:int)
 ```
 
 ## PredicateReorder moves cheap scalar test ahead of expensive pure call in short-circuit or
 
 ```babble
-;; skip babblebabble: uses Java classes
-;; skip interpreter-lean: stuck: No such name: java
-;; skip wasm, native: not portable: java.lang.Math.sin
+# skip babblebabble: uses Java classes
+# skip interpreter-lean: stuck: No such name: java
+# skip wasm, native: not portable: java.lang.Math.sin
 def slowOr = fn nothrow (x: double): bool -> (
     java.lang.Math.sin(x) + java.lang.Math.cos(x) > 1.5
 )
@@ -279,7 +279,7 @@ fn reorderOr (x:double, limit:int) -> int {nothrow unique}
 ## PredicateReorder ranks record load and array read heavier than scalar compare
 
 ```babble
-def Pt = record (x: int) ()
+def Pt = record (x: int)
 def rankCost = fn (p: Pt, lim: int): int -> (
     if (p.x > 0) and (lim > 0) then (1) else (0)
 )
@@ -311,7 +311,7 @@ def guardedCond = fn (flag: bool, a: int, b: int): int -> (
     var i = 0
     var acc = 0
     if flag then (
-        while i < a * b + 1 then (
+        while i < a * b + 1 do (
             acc += i
             i += 1
         )

@@ -131,8 +131,8 @@ fn guarded (n:int) -> int {nothrow unique}
 ## Inlined match on fresh record SROA eliminates allocation
 
 ```babble
-def Circle = record (r: int) ()
-def Rect = record (w: int, h: int) ()
+def Circle = record (r: int)
+def Rect = record (w: int, h: int)
 def area = fn (s: Circle | Rect): int -> (
     match s
     case is Circle(def r) then (r * r * 3)
@@ -169,7 +169,7 @@ fn circleArea (r:int) -> int {nothrow unique}
 ## Direct match on RecordNew folds without allocation
 
 ```babble
-def Point = record (x: int, y: int) ()
+def Point = record (x: int, y: int)
 def sumPt = fn (a: int, b: int): int -> (
     match Point(a, b)
     case is Point(def x, def y) then (x + y)

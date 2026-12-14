@@ -4,16 +4,16 @@ References: BIP002 (object model), BIP008 (static typing), BIP011 (core types)
 Anti-folding helper: erases static type to `any` so runtime paths execute under -O1
 
 ```babble
-;; babble preamble
+# babble preamble
 def dyn = fn (v: any): any -> ( v )
 ```
 
 ## Case 1
 
 ```babble
-;; skip babblebabble: uses Java classes
-;; skip interpreter-lean: unsupported: char literal
-;; skip wasm, native: not portable: java.util.HashMap
+# skip babblebabble: uses Java classes
+# skip interpreter-lean: unsupported: char literal
+# skip wasm, native: not portable: java.util.HashMap
 def box: mut java.util.Map of (string, any?) = java.util.HashMap()
 box.put("k", 42)
 assert(box.get("k") == 42)
@@ -23,9 +23,9 @@ assert(java.lang.String("abc").charAt(0) == 'a')
 ## Error: Type error: expected int, got null
 
 ```babble
-;; skip babblebabble: uses Java classes
-;; skip interpreter-lean: expects a front-end error
-;; skip wasm, native: not portable: java.lang.Integer.getInteger
+# skip babblebabble: uses Java classes
+# skip interpreter-lean: expects a front-end error
+# skip wasm, native: not portable: java.lang.Integer.getInteger
 def v: int = java.lang.Integer.getInteger("babble.nonexistent.prop")!
 assert(v == 0)
 ```
@@ -37,9 +37,9 @@ Type error: expected int, got null
 ## Error: java.lang.NullPointerException
 
 ```babble
-;; skip babblebabble: uses Java classes
-;; skip interpreter-lean: stuck: No such name: java
-;; skip wasm, native: not portable: java.util.Objects.requireNonNull
+# skip babblebabble: uses Java classes
+# skip interpreter-lean: stuck: No such name: java
+# skip wasm, native: not portable: java.util.Objects.requireNonNull
 def bad = fn io () -> ( java.util.Objects.requireNonNull(null) )
 bad()
 ```
@@ -51,9 +51,9 @@ java.lang.NullPointerException
 ## Error: java.lang.NumberFormatException: For input string: "notanumber"
 
 ```babble
-;; skip babblebabble: uses Java classes
-;; skip interpreter-lean: stuck: No such name: java
-;; skip wasm, native: not portable: java.lang.Integer.parseInt
+# skip babblebabble: uses Java classes
+# skip interpreter-lean: stuck: No such name: java
+# skip wasm, native: not portable: java.lang.Integer.parseInt
 def bad = fn io () -> ( java.lang.Integer.parseInt("notanumber") )
 bad()
 ```
@@ -65,8 +65,8 @@ java.lang.NumberFormatException: For input string: "notanumber"
 ## Error: Not comparable: dyn(C()) and dyn(C())
 
 ```babble
-;; skip babblebabble, interpreter-lean: expects a front-end error
-def C = class () ()
+# skip babblebabble, interpreter-lean: expects a front-end error
+def C = class ()
 dyn(C()) < dyn(C())
 ```
 
@@ -77,7 +77,7 @@ Not comparable: dyn(C()) and dyn(C())
 ## Error: Not a number: dyn("abc")
 
 ```babble
-;; skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble, interpreter-lean: expects a front-end error
 -dyn("abc")
 ```
 
@@ -88,7 +88,7 @@ Not a number: dyn("abc")
 ## Error: Not comparable: dyn(1) and dyn(2)
 
 ```babble
-;; skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble, interpreter-lean: expects a front-end error
 dyn(1) < dyn(2)
 ```
 
@@ -99,11 +99,11 @@ Not comparable: dyn(1) and dyn(2)
 ## Case 8
 
 ```babble
-;; skip babblebabble: expects front-end warnings
-;; skip interpreter-lean: stuck: No such name: java
-;; skip wasm, native: not portable: java.lang.StringBuilder
-def A = class () ()
-def B = class () ()
+# skip babblebabble: expects front-end warnings
+# skip interpreter-lean: stuck: No such name: java
+# skip wasm, native: not portable: java.lang.StringBuilder
+def A = class ()
+def B = class ()
 def o1 = java.lang.StringBuilder("a")
 def o2 = java.lang.StringBuilder("a")
 assert(A == A)
@@ -124,9 +124,9 @@ Warning: Self-comparison using '==' ('java.lang.String')
 ## Case 9
 
 ```babble
-;; skip babblebabble: uses Java classes
-;; skip interpreter-lean: stuck: No such name: java
-;; skip wasm, native: not portable: java.lang.StringBuilder
+# skip babblebabble: uses Java classes
+# skip interpreter-lean: stuck: No such name: java
+# skip wasm, native: not portable: java.lang.StringBuilder
 def sb = java.lang.StringBuilder("hello")
 def getLen: fn io (): int = sb.length
 def appStr: fn io (s: string): java.lang.StringBuilder = sb.append
@@ -139,9 +139,9 @@ assert(getLen() == 7 and sb.toString() == "hello!7")
 ## Case 10
 
 ```babble
-;; skip babblebabble: uses Java classes
-;; skip interpreter-lean: stuck: No such name: java
-;; skip wasm, native: not portable: java.lang.StringBuilder
+# skip babblebabble: uses Java classes
+# skip interpreter-lean: stuck: No such name: java
+# skip wasm, native: not portable: java.lang.StringBuilder
 def sb = java.lang.StringBuilder("a")
 def appBool: fn io (b: bool): java.lang.StringBuilder = sb.append
 def appDbl: fn io (d: double): java.lang.StringBuilder = sb.append
@@ -153,9 +153,9 @@ assert(sb.toString() == "atrue2.5")
 ## Case 11
 
 ```babble
-;; skip babblebabble: uses Java classes
-;; skip interpreter-lean: unsupported: 'string'
-;; skip wasm, native: not portable: java.util.ArrayList
+# skip babblebabble: uses Java classes
+# skip interpreter-lean: unsupported: 'string'
+# skip wasm, native: not portable: java.util.ArrayList
 def C = class (def n: int) (
     def toString = fn (): string -> ( "C" + this.n )
 )
@@ -170,9 +170,9 @@ assert(objList.size() == 3)
 ## Error: Type error: expected string, got int
 
 ```babble
-;; skip babblebabble: uses Java classes
-;; skip interpreter-lean: expects a front-end error
-;; skip wasm, native: not portable: java.*
+# skip babblebabble: uses Java classes
+# skip interpreter-lean: expects a front-end error
+# skip wasm, native: not portable: java.*
 def parse: fn io (s: string): int = java.lang.Integer.parseInt
 def s = dyn(123)
 parse(s as string)
@@ -185,9 +185,9 @@ Type error: expected string, got int
 ## Case 13
 
 ```babble
-;; skip babblebabble: uses Java classes
-;; skip interpreter-lean: stuck: No such name: java
-;; skip wasm, native: not portable: java.io.StreamTokenizer
+# skip babblebabble: uses Java classes
+# skip interpreter-lean: stuck: No such name: java
+# skip wasm, native: not portable: java.io.StreamTokenizer
 def tk = java.io.StreamTokenizer(java.io.StringReader("1"))
 assert(java.io.StreamTokenizer.TT_EOF == -1)
 assert(tk.TT_WORD == -3)
@@ -196,7 +196,7 @@ assert(tk.TT_WORD == -3)
 ## Case 14
 
 ```babble
-;; skip interpreter-lean: unsupported: 'double'
+# skip interpreter-lean: unsupported: 'double'
 assert(double(42) == 42.0)
 assert(int("99") == 99)
 assert(int(3.9) == 3)
@@ -205,9 +205,9 @@ assert(int(3.9) == 3)
 ## Case 17
 
 ```babble
-;; skip babblebabble: uses Java classes
-;; skip interpreter-lean: stuck: No such name: java
-;; skip wasm, native: not portable: java.io.StreamTokenizer
+# skip babblebabble: uses Java classes
+# skip interpreter-lean: stuck: No such name: java
+# skip wasm, native: not portable: java.io.StreamTokenizer
 def st = java.io.StreamTokenizer(java.io.StringReader("1"))
 st.nval = 3.5
 st.sval = "abc"
@@ -218,7 +218,7 @@ assert(st.sval == "abc")
 ## Error: Not a scope: x
 
 ```babble
-;; skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble, interpreter-lean: expects a front-end error
 def x = dyn(42)
 x.foo
 ```
@@ -245,7 +245,7 @@ Member used before definition: v
 ## Megamorphic TypedCallCache fallback: >4 distinct functions at one typed call site
 
 ```babble
-;; skip interpreter-lean: unsupported: 'list'
+# skip interpreter-lean: unsupported: 'list'
 def fs = list.of(
     fn (x: int): int -> ( x + 0 ),
     fn (x: int): int -> ( x + 1 ),
@@ -255,18 +255,18 @@ def fs = list.of(
     fn (x: int): int -> ( x + 5 )
 )
 var sum = 0
-for f in fs then ( sum += f(10) )
+for f in fs do ( sum += f(10) )
 assert(sum == 75)
 ```
 
 ## Case 21
 
 ```babble
-;; skip babblebabble: expects front-end warnings
-;; skip interpreter-lean: stuck: No such name: java
-;; skip wasm, native: not portable: java.*
-def A = class (_: int) ()
-def B = class (_: int) ()
+# skip babblebabble: expects front-end warnings
+# skip interpreter-lean: stuck: No such name: java
+# skip wasm, native: not portable: java.*
+def A = class (_: int)
+def B = class (_: int)
 def a = A(1)
 def b = B(1)
 def aAny: any = a
@@ -287,9 +287,9 @@ Warning: Self-comparison using '==' ('java.lang.String')
 ## Error: Type error: expected string, got Foo
 
 ```babble
-;; skip babblebabble: uses Java classes
-;; skip interpreter-lean: expects a front-end error
-def Foo = class () ()
+# skip babblebabble: uses Java classes
+# skip interpreter-lean: expects a front-end error
+def Foo = class ()
 def s: java.lang.String = dyn(Foo()) as java.lang.String
 ```
 
@@ -300,8 +300,8 @@ Type error: expected string, got Foo
 ## Error: Value members are read-only: x
 
 ```babble
-;; skip babblebabble: expects a front-end error
-def Pt = record (def x: int) ()
+# skip babblebabble: expects a front-end error
+def Pt = record (def x: int)
 def pt = Pt(3)
 pt.x = 4
 ```
@@ -313,7 +313,7 @@ Value members are read-only: x
 ## Error: Cannot assign final field: java.lang.Integer.MAX_VALUE
 
 ```babble
-;; skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble, interpreter-lean: expects a front-end error
 java.lang.Integer.MAX_VALUE = 1
 ```
 
@@ -337,7 +337,7 @@ assert(d == 2.5)
 ## Error: No applicable overload of java.lang.Boolean.logicalAnd for (any, bool)
 
 ```babble
-;; skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble, interpreter-lean: expects a front-end error
 java.lang.Boolean.logicalAnd(dyn("bad"), true)
 ```
 
@@ -348,7 +348,7 @@ No applicable overload of java.lang.Boolean.logicalAnd for (any, bool)
 ## Error: No applicable overload of java.lang.Integer.parseInt for (any)
 
 ```babble
-;; skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble, interpreter-lean: expects a front-end error
 java.lang.Integer.parseInt(dyn(123))
 ```
 
@@ -359,10 +359,10 @@ No applicable overload of java.lang.Integer.parseInt for (any)
 ## Case 28
 
 ```babble
-;; skip babblebabble: uses Java classes
-;; skip interpreter-lean: stuck: No such name: java
-;; skip wasm, native: not portable: java.util.HashSet
-def V = record (d: double, n: any?) ()
+# skip babblebabble: uses Java classes
+# skip interpreter-lean: stuck: No such name: java
+# skip wasm, native: not portable: java.util.HashSet
+def V = record (d: double, n: any?)
 def uniq: mut java.util.Set of V = java.util.HashSet()
 uniq.add(V(3.5, null))
 uniq.add(V(2.0, null))
@@ -379,8 +379,8 @@ assert(same(null, null))
 ## Case 29
 
 ```babble
-;; skip babblebabble: expects front-end warnings
-;; skip interpreter-lean: unsupported: 'is'
+# skip babblebabble: expects front-end warnings
+# skip interpreter-lean: unsupported: 'is'
 def a: any = 3.5
 def b: any = true
 def n: any? = null
@@ -394,9 +394,9 @@ Warning: Redundant type test: double is always any
 ## Case 30
 
 ```babble
-;; skip babblebabble: expects front-end warnings
-;; skip interpreter-lean: unsupported: Java interfaces
-;; skip wasm, native: not portable: java.util.ArrayList
+# skip babblebabble: expects front-end warnings
+# skip interpreter-lean: unsupported: Java interfaces
+# skip wasm, native: not portable: java.util.ArrayList
 def I = interface ( def id: fn (): int )
 def C = class (def v: int) implements I, java.lang.Runnable (
     def id = fn (): int -> ( this.v )
@@ -415,7 +415,7 @@ Warning: Redundant type test: C is always java.lang.Runnable
 ## Error: Cannot cast to a function type
 
 ```babble
-;; skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble, interpreter-lean: expects a front-end error
 def fnAny: any = fn (x: int): int -> ( x + 1 )
 def fnCast = fnAny as fn (x: int): int
 ```
@@ -427,13 +427,13 @@ Cannot cast to a function type
 ## Error: Type error: expected P, got P (expected T#, got T#)
 
 ```babble
-;; skip babblebabble: type errors do not name type parameters
-;; skip interpreter-lean: expects a front-end error
+# skip babblebabble: type errors do not name type parameters
+# skip interpreter-lean: expects a front-end error
 def make = fn (): any -> (
-    def P = class (def x: int) ()
+    def P = class (def x: int)
     P(1)
 )
-def P = class (def x: int) ()
+def P = class (def x: int)
 def v: any = make()
 def bad: P = v as P
 ```

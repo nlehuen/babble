@@ -1,5 +1,5 @@
-;; Layer 3: Native C++17 / Cosmopolitan overlay for std/io (BIP050-I3, BIP051-D4, BIP051-D7).
-;; Supports POSIX files, directories, console streams, and Cosmopolitan /zip/... virtual paths.
+# Layer 3: Native C++17 / Cosmopolitan overlay for std/io (BIP050-I3, BIP051-D4, BIP051-D7).
+# Supports POSIX files, directories, console streams, and Cosmopolitan /zip/... virtual paths.
 
 def core = import("./internal/io_core.ba")
 def text = import("std/text")
@@ -16,7 +16,7 @@ axiom native.rt.io_exists: fn io nothrow (path: string): bool
 axiom native.rt.io_is_file: fn io nothrow (path: string): bool
 axiom native.rt.io_is_dir: fn io nothrow (path: string): bool
 axiom native.rt.io_stat_raw: fn io (path: string): tuple of (bool, long, bool, bool, long)
-axiom native.rt.io_list_dir_raw: fn io (path: string): shared (list of string)?
+axiom native.rt.io_list_dir_raw: fn io (path: string): shared list? of string
 axiom native.rt.io_mkdirs: fn io (path: string): int
 axiom native.rt.io_remove: fn io nothrow (path: string): bool
 axiom native.rt.io_rename: fn io (from: string, to: string): int
@@ -55,7 +55,7 @@ def NativeFileReader = class (
     private def handleId: int,
     private def pathStr: string
 ) implements core.FileReader (
-    def read = fn io mut (buf: mut array of byte, offset: int = 0, len: int = -1): int -> (
+    def read = fn mut io (buf: mut array of byte, offset: int = 0, len: int = -1): int -> (
         def actualLen = if len < 0 then (buf.size() - offset) else (len)
         if actualLen == 0 then (return 0)
         def n = native.rt.io_read_fd(this.handleId, buf, offset, actualLen)
@@ -63,7 +63,7 @@ def NativeFileReader = class (
         n
     )
 
-    def close = fn io mut (): null -> (
+    def close = fn mut io (): void -> (
         if native.rt.io_close_fd(this.handleId) < 0 then (throw lastIoError(this.pathStr))
         null
     )
@@ -73,7 +73,7 @@ def NativeFileWriter = class (
     private def handleId: int,
     private def pathStr: string
 ) implements core.FileWriter (
-    def write = fn io mut (buf: array of byte, offset: int = 0, len: int = -1): int -> (
+    def write = fn mut io (buf: array of byte, offset: int = 0, len: int = -1): int -> (
         def actualLen = if len < 0 then (buf.size() - offset) else (len)
         if actualLen == 0 then (return 0)
         def n = native.rt.io_write_fd(this.handleId, buf, offset, actualLen)
@@ -81,12 +81,12 @@ def NativeFileWriter = class (
         n
     )
 
-    def flush = fn io mut (): null -> (
+    def flush = fn mut io (): void -> (
         discard(native.rt.io_flush_fd(this.handleId))
         null
     )
 
-    def close = fn io mut (): null -> (
+    def close = fn mut io (): void -> (
         if native.rt.io_close_fd(this.handleId) < 0 then (throw lastIoError(this.pathStr))
         null
     )
@@ -117,14 +117,14 @@ def NativeFs = class () implements core.Fs (
         text.decodeUtf8Lossy(this.readBytes(p))
     )
 
-    def writeBytes = fn io (p: core.Path | string, data: array of byte): null -> (
+    def writeBytes = fn io (p: core.Path | string, data: array of byte): void -> (
         core.using(this.openWrite(p, false), fn io (w: mut core.FileWriter): int -> (
             w.write(data, 0, data.size())
         ))
         null
     )
 
-    def writeText = fn io (p: core.Path | string, content: string): null -> (
+    def writeText = fn io (p: core.Path | string, content: string): void -> (
         this.writeBytes(p, text.encodeUtf8(content))
     )
 
@@ -139,7 +139,7 @@ def NativeFs = class () implements core.Fs (
         res
     )
 
-    def mkdirs = fn io (p: core.Path | string): null -> (
+    def mkdirs = fn io (p: core.Path | string): void -> (
         def ps = core.pathString(p)
         if native.rt.io_mkdirs(ps) < 0 then (throw lastIoError(ps))
         null
@@ -147,7 +147,7 @@ def NativeFs = class () implements core.Fs (
 
     def remove = fn io (p: core.Path | string): bool -> (native.rt.io_remove(core.pathString(p)))
 
-    def rename = fn io (from: core.Path | string, to: core.Path | string): null -> (
+    def rename = fn io (from: core.Path | string, to: core.Path | string): void -> (
         def fsStr = core.pathString(from)
         def tsStr = core.pathString(to)
         if native.rt.io_rename(fsStr, tsStr) < 0 then (throw lastIoError(fsStr))
@@ -163,7 +163,7 @@ def NativeFs = class () implements core.Fs (
 )
 
 def NativeStdinReader = class () implements core.Reader (
-    def read = fn io mut (buf: mut array of byte, offset: int = 0, len: int = -1): int -> (
+    def read = fn mut io (buf: mut array of byte, offset: int = 0, len: int = -1): int -> (
         def actualLen = if len < 0 then (buf.size() - offset) else (len)
         if actualLen == 0 then (return 0)
         def n = native.rt.io_read_fd(0, buf, offset, actualLen)
@@ -173,7 +173,7 @@ def NativeStdinReader = class () implements core.Reader (
 )
 
 def NativeStdWriter = class (private def fd: int) implements core.Writer (
-    def write = fn io mut (buf: array of byte, offset: int = 0, len: int = -1): int -> (
+    def write = fn mut io (buf: array of byte, offset: int = 0, len: int = -1): int -> (
         def actualLen = if len < 0 then (buf.size() - offset) else (len)
         if actualLen == 0 then (return 0)
         def n = native.rt.io_write_fd(this.fd, buf, offset, actualLen)
@@ -181,7 +181,7 @@ def NativeStdWriter = class (private def fd: int) implements core.Writer (
         n
     )
 
-    def flush = fn io mut (): null -> (
+    def flush = fn mut io (): void -> (
         discard(native.rt.io_flush_fd(this.fd))
         null
     )
@@ -193,6 +193,6 @@ export def stdout: mut core.Writer = NativeStdWriter(1)
 export def stderr: mut core.Writer = NativeStdWriter(2)
 
 export def readText = fn io (p: core.Path | string, fsObj: core.Fs = fs): string -> (fsObj.readText(p))
-export def writeText = fn io (p: core.Path | string, content: string, fsObj: core.Fs = fs): null -> (
+export def writeText = fn io (p: core.Path | string, content: string, fsObj: core.Fs = fs): void -> (
     fsObj.writeText(p, content)
 )

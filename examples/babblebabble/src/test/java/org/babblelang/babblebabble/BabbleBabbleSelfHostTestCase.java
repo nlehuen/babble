@@ -100,7 +100,7 @@ public class BabbleBabbleSelfHostTestCase {
                 var caught = ""
                 try (
                     throw exception("boom")
-                ) catch e: exception then (
+                ) catch e: exception (
                     caught = e.getMessage()!
                 )
                 def bits = ((240 & 60) | 5) ^ 1

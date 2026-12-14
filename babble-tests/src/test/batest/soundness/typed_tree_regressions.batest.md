@@ -19,9 +19,9 @@ println(inc(inc(10)))
 ## Record destructuring with wildcard `_` is pure, deterministic, and lowers cleanly
 
 ```babble
-;; skip interpreter-lean: unsupported: 'match'
-def A = record (x: bool) ()
-def B = record (y: int) ()
+# skip interpreter-lean: unsupported: 'match'
+def A = record (x: bool)
+def B = record (y: int)
 def classify = fn (v: A | B): int -> (
     match v
     case is A(true) then (10)
@@ -38,7 +38,7 @@ println(classify(A(true)) + classify(A(false)) + classify(B(99)))
 ## Nested object method calling enclosing `calling` param must not satisfy pure interface
 
 ```babble
-;; skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble, interpreter-lean: expects a front-end error
 def Runner = interface (
     def run: fn (): int
 )
@@ -81,7 +81,7 @@ println(calls)
 ## Safe call on null short-circuits arguments across all modes
 
 ```babble
-;; skip interpreter-lean: stuck: Not a function: null
+# skip interpreter-lean: stuck: Not a function: null
 def Box = class (def v: int) (
     def add = fn (d: int): int -> (this.v + d)
 )
@@ -105,14 +105,14 @@ null
 ## Secondary constructor delegation and named/spread arguments preserve parity
 
 ```babble
-;; skip interpreter-lean: unsupported: explicit init constructors
+# skip interpreter-lean: unsupported: explicit init constructors
 def Pair = class (def a: int, def b: int) (
     init (x: int) -> (this(x, x * 2))
     init () -> (this(3))
 )
 def sum = fn (a: int, b: int = 10, rest: int...): int -> (
     var acc = a * 100 + b
-    for x in rest then (acc += x)
+    for x in rest do (acc += x)
     acc
 )
 def p = Pair()
@@ -131,7 +131,7 @@ println(sum(b: 4, a: 1))
 ## Match-arm self-tail recursion and try-body non-tail call preserve `finally`
 
 ```babble
-;; skip interpreter-lean: unsupported: 'match'
+# skip interpreter-lean: unsupported: 'match'
 def countdown = fn (n: int, acc: int): int -> (
     match n
     case 0 then (acc)
@@ -159,7 +159,7 @@ println(finCount)
 ## Logic short-circuit narrowing and frame-local borrow closure mutation
 
 ```babble
-;; skip interpreter-lean: unsupported: member length of string
+# skip interpreter-lean: unsupported: member length of string
 def lenOrZero = fn (s: string?): int -> (
     if s != null and s.length() > 3 then (s.length()) else (0)
 )
@@ -185,7 +185,7 @@ println(pureAccum(10))
 ## Bound `mut` method on frozen receiver inside `io` function is rejected
 
 ```babble
-;; skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble, interpreter-lean: expects a front-end error
 def Box = class () (
     var x: int = 1
     def bump = fn mut (): int -> (this.x += 1; this.x)
@@ -204,7 +204,7 @@ Cannot call mut method on const shared value
 ## Operator method `mut` receiver on frozen union value is rejected
 
 ```babble
-;; skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble, interpreter-lean: expects a front-end error
 def Acc = class () (
     var n: int = 1
     def plus = fn mut (k: int): int -> (this.n += k; this.n)
@@ -223,7 +223,7 @@ Cannot call mut method plus on const borrowed value
 ## Operator method `mut` receiver and `mut` parameter reject same-alias argument
 
 ```babble
-;; skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble, interpreter-lean: expects a front-end error
 def Acc = class () (
     var n: int = 1
     def plus = fn mut (other: mut Acc): int -> (this.n += other.n; other.n += 1; this.n)
@@ -239,8 +239,8 @@ Exclusivity error: mut target a aliases argument a
 ## Operator method `unique` parameter rejects shared non-unique argument
 
 ```babble
-;; skip babblebabble, interpreter-lean: expects a front-end error
-def Box = class (var v: int) ()
+# skip babblebabble, interpreter-lean: expects a front-end error
+def Box = class (var v: int)
 def Sink = class () (
     var saved: mut Box? = null
     def plus = fn mut (b: mut unique Box): int -> (def v = b.v; this.saved = move(b); v)
@@ -258,8 +258,8 @@ Argument for unique parameter of operator method plus must be unique
 ## Operator method `unique` parameter consumes unique local
 
 ```babble
-;; skip interpreter-lean: stuck: No such name: move
-def Box = class (var v: int) ()
+# skip interpreter-lean: stuck: No such name: move
+def Box = class (var v: int)
 def Sink = class () (
     var saved: mut Box? = null
     def plus = fn mut (b: mut unique Box): int -> (def v = b.v; this.saved = move(b); v)
@@ -279,7 +279,7 @@ println(ok())
 ## Operator method with `shared` parameter demotes unique argument and runs cleanly
 
 ```babble
-def Box = class (var v: int) ()
+def Box = class (var v: int)
 def Holder = class () (
     var saved: mut Box? = null
     def plus = fn mut (b: mut shared Box): int -> (this.saved = b; b.v)
@@ -313,8 +313,8 @@ println(pureAdd(6))
 ## Operator method `unique` parameter rejects moving borrowed parameter
 
 ```babble
-;; skip babblebabble, interpreter-lean: expects a front-end error
-def Box = class (var v: int) ()
+# skip babblebabble, interpreter-lean: expects a front-end error
+def Box = class (var v: int)
 def Sink = class () (
     var saved: mut Box? = null
     def plus = fn mut (b: mut unique Box): int -> (def v = b.v; this.saved = move(b); v)
@@ -330,8 +330,8 @@ Borrowed parameter b escapes via operator method plus: mark parameter as shared 
 ## Terminating recursion with match record destructuring pattern
 
 ```babble
-;; skip interpreter-lean: unsupported: 'match'
-def Node = record (v: int, next: Node?) ()
+# skip interpreter-lean: unsupported: 'match'
+def Node = record (v: int, next: Node?)
 def depth = fn (n: Node?): int -> (
     match n
     case null then (0)
@@ -347,7 +347,7 @@ println(depth(Node(1, Node(2, Node(3, null)))))
 ## Terminating recursion with relational, range, and value match patterns
 
 ```babble
-;; skip interpreter-lean: unsupported: 'match'
+# skip interpreter-lean: unsupported: 'match'
 def f = fn (n: int): int -> (
     match n
     case <= 0 then (0)
@@ -365,7 +365,7 @@ println(f(5))
 ## Match patterns with `case in`, stepped range, and relational ops
 
 ```babble
-;; skip interpreter-lean: unsupported: 'match'
+# skip interpreter-lean: unsupported: 'match'
 def f = fn (x: int, xs: list of int): int -> (
     match x
     case in xs then (100)
@@ -385,12 +385,12 @@ println(f(7, xs) + f(4, xs) + f(-3, xs) + f(15, xs))
 ## Match nested record destructuring and `|` patterns
 
 ```babble
-;; skip interpreter-lean: unsupported: 'match'
-def P = record (a: int, b: int) ()
+# skip interpreter-lean: unsupported: 'match'
+def P = record (a: int, b: int)
 def f = fn (p: P): int -> (
     match p
     case is P(1, def y) then (y)
-    case is P(2, _) | is P(3, _) then (99)
+    case is P(2, _) or is P(3, _) then (99)
     else (p.a + p.b)
 )
 println(f(P(1, 42)) + f(P(2, 0)) + f(P(5, 6)))
@@ -403,8 +403,8 @@ println(f(P(1, 42)) + f(P(2, 0)) + f(P(5, 6)))
 ## A binding type pattern from any warns that the array element nullness is unchecked (BIP032 round 29)
 
 ```babble
-;; skip babblebabble: expects front-end warnings
-;; skip interpreter-lean: unsupported: 'match'
+# skip babblebabble: expects front-end warnings
+# skip interpreter-lean: unsupported: 'match'
 def f = fn (x: any): int -> (
     match x
     case def a: array of string then (a.get(0).length())
@@ -420,8 +420,8 @@ Warning: Unchecked cast: array of string
 ## An is pattern from any warns that the array element nullness is unchecked (BIP032 round 29)
 
 ```babble
-;; skip babblebabble: expects front-end warnings
-;; skip interpreter-lean: unsupported: 'match'
+# skip babblebabble: expects front-end warnings
+# skip interpreter-lean: unsupported: 'match'
 def f = fn (x: any): int -> (
     match x
     case is array of string then (x.get(0).length())
@@ -437,8 +437,8 @@ Warning: Unchecked cast: array of string
 ## A binding type pattern on an array of string? scrutinee warns that the narrowing is unchecked (BIP032 round 29)
 
 ```babble
-;; skip babblebabble: expects front-end warnings
-;; skip interpreter-lean: unsupported: 'match'
+# skip babblebabble: expects front-end warnings
+# skip interpreter-lean: unsupported: 'match'
 def f = fn (x: array of string?): int -> (
     match x
     case def a: array of string then (a.get(0).length())
@@ -454,9 +454,9 @@ Warning: Unchecked cast: array of string
 ## A nested binding in a record destructuring pattern warns that the narrowing is unchecked (BIP032 round 29)
 
 ```babble
-;; skip babblebabble: expects front-end warnings
-;; skip interpreter-lean: unsupported: 'match'
-def R = record (v: any) ()
+# skip babblebabble: expects front-end warnings
+# skip interpreter-lean: unsupported: 'match'
+def R = record (v: any)
 def f = fn (r: R): int -> (
     match r
     case is R(def a: array of string) then (a.get(0).length())
@@ -474,8 +474,8 @@ Warning: Unchecked cast: array of string
 Unchecked, `g(a.get(0))` on `array of string? (1)` would pass a `null` as `any`: interpret failed with "Type error: expected any, got null" while O0/O1/O2 and Wasm returned `"o"`.
 
 ```babble
-;; skip babblebabble: expects front-end warnings
-;; skip interpreter-lean: unsupported: 'match'
+# skip babblebabble: expects front-end warnings
+# skip interpreter-lean: unsupported: 'match'
 def g = fn (v: any): string -> (match v case is string then ("s") else ("o"))
 def f = fn (x: any): string -> (
     match x

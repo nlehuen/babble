@@ -245,8 +245,35 @@ final class EffectModifiers {
         return parsed;
     }
 
-    private static List<Token> effectPrefixTokens(BabbleParser.EffectPrefixContext prefix) {
-        return prefix.effectWord().stream().map(ParserRuleContext::getStart).toList();
+    static List<Token> effectPrefixTokens(BabbleParser.EffectPrefixContext prefix) {
+        if (prefix == null) {
+            return List.of();
+        }
+        List<Token> tokens = new ArrayList<>();
+        if (prefix.AXIOM() != null) {
+            tokens.add(prefix.AXIOM().getSymbol());
+        }
+        if (prefix.receiverCap() != null) {
+            for (int i = 0; i < prefix.receiverCap().getChildCount(); i++) {
+                if (prefix.receiverCap().getChild(i)
+                        instanceof org.antlr.v4.runtime.tree.TerminalNode tn) {
+                    tokens.add(tn.getSymbol());
+                }
+            }
+        }
+        if (prefix.purityMod() != null) {
+            tokens.add(prefix.purityMod().getStart());
+        }
+        if (prefix.NOTHROW() != null) {
+            tokens.add(prefix.NOTHROW().getSymbol());
+        }
+        if (prefix.THREADSAFE() != null) {
+            tokens.add(prefix.THREADSAFE().getSymbol());
+        }
+        for (BabbleParser.AlgebraicModContext alg : prefix.algebraicMod()) {
+            tokens.add(alg.getStart());
+        }
+        return List.copyOf(tokens);
     }
 
     EffectChecker.ParsedPrefix parseFunctionTypePrefix(

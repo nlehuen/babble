@@ -95,15 +95,15 @@ An explicit `throw` expression was not caught by any enclosing `try ... catch` b
 ### Failing example
 
 ```babble fail=E0606
-def Err = record (msg: string) ()
+def Err = record (msg: string)
 throw Err("boom")
 ```
 
 ### Fixed example
 
 ```babble ok
-def Err = record (msg: string) ()
-try ( throw Err("boom") ) catch e: Err then ( e.msg )
+def Err = record (msg: string)
+try ( throw Err("boom") ) catch e: Err ( e.msg )
 ```
 
 ## E0607: Runtime arithmetic or range error

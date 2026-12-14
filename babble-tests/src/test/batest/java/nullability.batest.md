@@ -3,7 +3,7 @@
 References: BIP011 (§6.1-6.4, BIP011-D6..D7), BIP019 (curated java.base nullability axioms)
 
 ```babble
-;; babble preamble
+# babble preamble
 def Demo = import("org.babblelang.tests").JavaClassDemo
 ```
 
@@ -15,7 +15,7 @@ interpreter-lean: expects a front-end error; stuck: No such name: import; unsupp
 ## Unannotated Java returns are T?; System.getProperty 2-arg overload is non-null via axioms
 
 ```babble
-;; skip wasm, native: not portable: Java package import: org.babblelang.tests
+# skip wasm, native: not portable: Java package import: org.babblelang.tests
 def maybeInt: int? = Demo.boxedInt(false)
 def maybeOk: int? = Demo.boxedInt(true)
 def mustInt: int = maybeOk!
@@ -27,7 +27,7 @@ assert(maybeInt == null and mustInt == 42 and prop == null and defProp == "fallb
 ## Error: Type error: expected int, got null
 
 ```babble
-;; skip wasm, native: not portable: Java package import: org.babblelang.tests
+# skip wasm, native: not portable: Java package import: org.babblelang.tests
 Demo.boxedInt(false)!
 ```
 
@@ -38,7 +38,7 @@ Type error: expected int, got null
 ## Case 3
 
 ```babble
-;; skip wasm, native: not portable: Java package import: org.babblelang.tests
+# skip wasm, native: not portable: Java package import: org.babblelang.tests
 def xs: mut java.util.List of string = java.util.ArrayList()
 xs.add("alpha")
 def first: string = xs.get(0)
@@ -50,7 +50,7 @@ assert(first == "alpha" and first.startsWith("al") and optVal == "ok")
 ## Case 4
 
 ```babble
-;; skip wasm, native: not portable: Java package import: org.babblelang.tests
+# skip wasm, native: not portable: Java package import: org.babblelang.tests
 def m: mut java.util.Map of (string, int) = java.util.HashMap()
 m.put("a", 7)
 def hit: int? = m.get("a")
@@ -84,7 +84,7 @@ Type error: expected string, got string?
 ## Defensive runtime check catches null element in raw-polluted List of int
 
 ```babble
-;; skip wasm, native: not portable: Java package import: org.babblelang.tests
+# skip wasm, native: not portable: Java package import: org.babblelang.tests
 def xs: mut java.util.List of int = java.util.ArrayList()
 def raw = xs as java.util.List
 raw.add(null)
@@ -98,7 +98,7 @@ Type error: expected int, got null
 ## Defensive runtime check catches wrong element type in raw-polluted List of int
 
 ```babble
-;; skip wasm, native: not portable: Java package import: org.babblelang.tests
+# skip wasm, native: not portable: Java package import: org.babblelang.tests
 def xs: mut java.util.List of int = java.util.ArrayList()
 def raw = xs as java.util.List
 raw.add("oops")
@@ -114,7 +114,7 @@ Type error: expected int, got string
 `java.util.function`'s type variables are parametric (JSpecify bounds them `T extends @Nullable Object`): a `Function of (string?, string?)` takes and returns a `string?`, so a lambda returning one fits and `apply(null)` is accepted.
 
 ```babble
-;; skip wasm, native: not portable: Java package import: org.babblelang.tests
+# skip wasm, native: not portable: Java package import: org.babblelang.tests
 def f: mut shared java.util.function.Function of (string?, string?) = fn (a: string?): string? -> ( a )
 def p: mut shared java.util.function.Predicate of (string?) = fn (a: string?): bool -> ( a == null )
 def s: mut shared java.util.function.Supplier of (string?) = fn (): string? -> ( null )

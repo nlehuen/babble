@@ -101,13 +101,12 @@ final class ExpressionTyper {
             }
             case BabbleParser.BinaryOpContext c ->
                     checker.operators.binaryOp(c, checker.synth(c.left), checker.synth(c.right));
-            case BabbleParser.BitOrOpContext c ->
-                    checker.operators.bitOrOp(c, checker.synth(c.left), checker.synth(c.right));
             case BabbleParser.RangeExpressionContext c -> visitRangeExpression(c, expected);
             case BabbleParser.IsExpressionContext c -> visitIsExpression(c);
             case BabbleParser.InExpressionContext c -> checker.matchTyper.typeInExpression(c);
             case BabbleParser.AsExpressionContext c -> visitAsExpression(c);
-            case BabbleParser.BooleanOpContext c -> visitBooleanOp(c);
+            case BabbleParser.BooleanAndOpContext c -> visitBooleanOp(c, c.op, c.left, c.right);
+            case BabbleParser.BooleanOrOpContext c -> visitBooleanOp(c, c.op, c.left, c.right);
             case BabbleParser.FunctionLiteralContext c -> visitFunctionLiteral(c, expected);
             case BabbleParser.OverloadExpressionContext c -> visitOverloadExpression(c);
             case BabbleParser.AssignExpressionContext c -> visitAssignExpression(c);
@@ -1207,25 +1206,29 @@ final class ExpressionTyper {
         return target;
     }
 
-    private Type visitBooleanOp(BabbleParser.BooleanOpContext ctx) {
-        Type leftType = checker.synth(ctx.left);
+    private Type visitBooleanOp(
+            ParserRuleContext ctx,
+            org.antlr.v4.runtime.Token op,
+            ParserRuleContext left,
+            ParserRuleContext right) {
+        Type leftType = checker.synth(left);
         TypeEnv saved = checker.walk.env;
-        TypeEnv.Refinement leftRef = checker.narrowing.extractRefinement(ctx.left);
+        TypeEnv.Refinement leftRef = checker.narrowing.extractRefinement(left);
         Map<ParserRuleContext, Type> rightGuard =
-                ctx.op.getType() == BabbleLexer.AND ? leftRef.whenTrue() : leftRef.whenFalse();
+                op.getType() == BabbleLexer.AND ? leftRef.whenTrue() : leftRef.whenFalse();
         if (!StaticScalarBounds.isBoundsOnlyRefinement(checker, rightGuard, saved)
                 && checker.inFile(ctx)) {
             checker.pass.analysis.lowering().markLogicRightNarrowed(ctx);
         }
         checker.walk.env = saved.apply(rightGuard);
         try {
-            checker.synth(ctx.right);
+            checker.synth(right);
         } finally {
             checker.walk.env =
                     TypeEnv.joinBranches(saved, checker.walk.env, saved, checker.algebra);
         }
         NumericAndBitwiseBugChecker.checkOperatorPrecedence(
-                checker, ctx.op.getType(), ctx, ctx.left, ctx.right, leftType);
+                checker, op.getType(), ctx, left, right, leftType);
         return Type.BOOL;
     }
 
