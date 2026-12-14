@@ -52,6 +52,50 @@ public final class CppTypes {
             return null;
         }
 
+        default CppType resolveFunctionInCurrentModule(int functionId) {
+            return null;
+        }
+
+        default CppType resolveDirectThisMethodCall(
+                org.babblelang.ir.hir.HirExpr.DirectThisMethodCall call) {
+            return null;
+        }
+
+        default CppType resolveDirectStaticMethodCall(
+                org.babblelang.ir.hir.HirExpr.DirectStaticMethodCall call) {
+            return null;
+        }
+
+        default CppType resolveInterfaceCall(org.babblelang.ir.hir.HirExpr.InterfaceCall call) {
+            return null;
+        }
+
+        default CppType resolveFieldGet(org.babblelang.ir.hir.HirExpr.ThisFieldGet fg) {
+            return null;
+        }
+
+        default CppType resolveDynamicSelect(org.babblelang.ir.hir.HirExpr.DynamicSelect ds) {
+            return null;
+        }
+
+        default CppType resolveGlobalRead(String name) {
+            return null;
+        }
+
+        default CppType resolveModuleExportGet(org.babblelang.ir.hir.HirExpr.ModuleExportGet eg) {
+            return null;
+        }
+
+        default CppType resolveUserBinaryOp(
+                org.babblelang.ir.hir.HirExpr.BinaryOp op, CppType lhsType, CppType rhsType) {
+            return null;
+        }
+
+        default CppType resolveUserUnaryOp(
+                org.babblelang.ir.hir.HirExpr.UnaryOp op, CppType operandType) {
+            return null;
+        }
+
         default CppType resolveLocalVar(HirVar v) {
             return null;
         }
@@ -514,214 +558,7 @@ public final class CppTypes {
     }
 
     public static CppType fromExpr(org.babblelang.ir.hir.HirExpr expr, TypeResolver resolver) {
-        if (expr == null) {
-            return UNIT;
-        }
-        return switch (expr) {
-            case org.babblelang.ir.hir.HirExpr.FunctionRef ignored -> ANY_NON_NULL;
-            case org.babblelang.ir.hir.HirExpr.MakeOverloadSet ignored -> ANY_NON_NULL;
-            case org.babblelang.ir.hir.HirExpr.ClassExpr ce ->
-                    (ce.meta() != null
-                                    && ce.meta().checkedType() != null
-                                    && ce.meta().checkedType().startsWith("babble|"))
-                            ? fromMeta(ce.meta(), resolver)
-                            : ANY_NON_NULL;
-            case org.babblelang.ir.hir.HirExpr.InterfaceExpr ignored -> ANY_NON_NULL;
-            case org.babblelang.ir.hir.HirExpr.CoreCollectionRef ignored -> ANY_NON_NULL;
-            case org.babblelang.ir.hir.HirExpr.ArrayCreate ac -> {
-                Capability acCap =
-                        ac.meta() != null && ac.meta().frozen()
-                                ? Capability.CONST_UNIQUE
-                                : Capability.MUT_UNIQUE;
-                if (("SIZE".equals(ac.kind().name())
-                                && !(ac.elementType() instanceof HirArrayElementType.Primitive))
-                        || (ac.meta() != null
-                                && ac.meta().checkedType() != null
-                                && ac.meta().checkedType().startsWith("array|"))) {
-                    CppType byMeta = fromMeta(ac.meta(), resolver);
-                    if (byMeta instanceof CppType.HeapRef mhr) {
-                        yield mhr.withCapAndBorrow(acCap, BorrowFlavor.NONE);
-                    }
-                    yield CppType.HeapRef.refArray(acCap, BorrowFlavor.NONE, false);
-                }
-                yield arrayTypeForElement(
-                        ac.elementType(), resolver, acCap, BorrowFlavor.NONE, false);
-            }
-            case org.babblelang.ir.hir.HirExpr.DirectNew dn -> {
-                Capability cap =
-                        dn.plainRecord() || (dn.meta() != null && dn.meta().frozen())
-                                ? Capability.CONST_SHARED
-                                : Capability.MUT_UNIQUE;
-                if (dn.classTypeId() != null && !dn.classTypeId().isEmpty()) {
-                    CppType user =
-                            resolver.resolveByTypeId(
-                                    dn.classTypeId(), cap, BorrowFlavor.NONE, false);
-                    if (user != null) yield user;
-                }
-                if (dn.classId() >= 0) {
-                    CppType local =
-                            resolver.resolveClassInCurrentModule(
-                                    dn.classId(), cap, BorrowFlavor.NONE, false);
-                    if (local != null) yield local;
-                }
-                if (dn.classJvmName() != null && !dn.classJvmName().isEmpty()) {
-                    String jvmDesc =
-                            dn.classJvmName().startsWith("L")
-                                    ? dn.classJvmName()
-                                    : "L" + dn.classJvmName() + ";";
-                    CppType user =
-                            resolver.resolveByJvmDescriptor(jvmDesc, cap, BorrowFlavor.NONE, false);
-                    if (user != null) yield user;
-                }
-                yield fromMeta(dn.meta(), resolver);
-            }
-            case org.babblelang.ir.hir.HirExpr.RecordReuse rr -> {
-                Capability cap = Capability.CONST_SHARED;
-                if (rr.classTypeId() != null && !rr.classTypeId().isEmpty()) {
-                    CppType user =
-                            resolver.resolveByTypeId(
-                                    rr.classTypeId(), cap, BorrowFlavor.NONE, false);
-                    if (user != null) yield user;
-                }
-                if (rr.classId() >= 0) {
-                    CppType local =
-                            resolver.resolveClassInCurrentModule(
-                                    rr.classId(), cap, BorrowFlavor.NONE, false);
-                    if (local != null) yield local;
-                }
-                yield fromMeta(rr.meta(), resolver);
-            }
-            case org.babblelang.ir.hir.HirExpr.EnumConstRef ecr -> {
-                CppType et =
-                        resolver.resolveByTypeId(
-                                ecr.typeId(), Capability.CONST_SHARED, BorrowFlavor.NONE, false);
-                if (et == null && ecr.classId() >= 0 && ecr.externalEnumJvmName() == null) {
-                    et =
-                            resolver.resolveClassInCurrentModule(
-                                    ecr.classId(),
-                                    Capability.CONST_SHARED,
-                                    BorrowFlavor.NONE,
-                                    false);
-                }
-                yield et != null ? et : fromMeta(ecr.meta(), resolver);
-            }
-            case org.babblelang.ir.hir.HirExpr.VarRead vr -> {
-                if (vr.meta() != null && vr.meta().kind() != PrimitiveKind.NONE) {
-                    yield new CppType.Scalar(vr.meta().kind());
-                }
-                CppType vt = resolver.resolveLocalVar(vr.var());
-                yield (vt != null
-                                && !(vt instanceof CppType.UnitType)
-                                && !(vt instanceof CppType.AnyRef))
-                        ? vt
-                        : fromMeta(vr.meta(), resolver);
-            }
-            case org.babblelang.ir.hir.HirExpr.DirectBabbleCall dbc -> {
-                if (dbc.meta() != null && dbc.meta().kind() != PrimitiveKind.NONE) {
-                    yield new CppType.Scalar(dbc.meta().kind());
-                }
-                CppType rt = resolver.resolveDirectBabbleCall(dbc);
-                yield (rt != null
-                                && !(rt instanceof CppType.UnitType)
-                                && !(rt instanceof CppType.Unsupported)
-                                && !(rt instanceof CppType.AnyRef))
-                        ? rt
-                        : fromMeta(dbc.meta(), resolver);
-            }
-            case org.babblelang.ir.hir.HirExpr.DynamicCall dc -> {
-                Capability cap =
-                        dc.meta() != null && dc.meta().frozen()
-                                ? Capability.CONST_UNIQUE
-                                : Capability.MUT_UNIQUE;
-                CppType ctor = resolver.resolveDynamicCtorCall(dc, cap, BorrowFlavor.NONE, false);
-                if (ctor != null) yield ctor;
-                yield fromMeta(dc.meta(), resolver);
-            }
-            case org.babblelang.ir.hir.HirExpr.Is ignored -> new CppType.Scalar(PrimitiveKind.BOOL);
-            case org.babblelang.ir.hir.HirExpr.Throw ignored -> UNIT;
-            case org.babblelang.ir.hir.HirExpr.Return ignored -> UNIT;
-            case org.babblelang.ir.hir.HirExpr.Break ignored -> UNIT;
-            case org.babblelang.ir.hir.HirExpr.Continue ignored -> UNIT;
-            case org.babblelang.ir.hir.HirExpr.Move m -> fromExpr(m.operand(), resolver);
-            case org.babblelang.ir.hir.HirExpr.TypeApply t -> fromExpr(t.inner(), resolver);
-            case org.babblelang.ir.hir.HirExpr.Literally l -> fromExpr(l.body(), resolver);
-            case org.babblelang.ir.hir.HirExpr.Freeze f -> {
-                CppType inner = fromExpr(f.operand(), resolver);
-                if (inner instanceof CppType.HeapRef hr) {
-                    yield hr.withCapAndBorrow(
-                            hr.cap().isUnique() ? Capability.CONST_UNIQUE : Capability.CONST_SHARED,
-                            hr.borrow());
-                }
-                yield inner;
-            }
-            case org.babblelang.ir.hir.HirExpr.Narrow n -> {
-                org.babblelang.ir.hir.HirExpr inner = n.operand();
-                while (inner instanceof org.babblelang.ir.hir.HirExpr.Narrow nn) {
-                    inner = nn.operand();
-                }
-                if (inner instanceof org.babblelang.ir.hir.HirExpr.FunctionRef
-                        || inner instanceof org.babblelang.ir.hir.HirExpr.MakeOverloadSet
-                        || inner instanceof org.babblelang.ir.hir.HirExpr.ClassExpr
-                        || inner instanceof org.babblelang.ir.hir.HirExpr.InterfaceExpr) {
-                    yield ANY_NON_NULL;
-                }
-                yield fromMeta(n.meta(), resolver);
-            }
-            case org.babblelang.ir.hir.HirExpr.Widen w -> {
-                CppType inner = fromExpr(w.operand(), resolver);
-                PrimitiveKind tk = PrimitiveKind.ofNumericRank(w.wideningRank());
-                if (tk != PrimitiveKind.NONE) {
-                    if (inner instanceof CppType.Scalar sc
-                            && sc.kind().isNumeric()
-                            && sc.kind().numericRank() < w.wideningRank()) {
-                        yield new CppType.Scalar(tk);
-                    }
-                    if (inner instanceof CppType.OptScalar opt
-                            && opt.kind().isNumeric()
-                            && opt.kind().numericRank() < w.wideningRank()) {
-                        yield new CppType.OptScalar(tk);
-                    }
-                }
-                yield inner;
-            }
-            case org.babblelang.ir.hir.HirExpr.Convert cv -> {
-                if (cv.targetKind() != PrimitiveKind.NONE) {
-                    yield new CppType.Scalar(cv.targetKind());
-                }
-                if (!cv.isChecked()) {
-                    yield fromExpr(cv.operand(), resolver);
-                }
-                yield fromMeta(cv.meta(), resolver);
-            }
-            case org.babblelang.ir.hir.HirExpr.Block b ->
-                    b.statements().isEmpty()
-                            ? UNIT
-                            : fromExpr(b.statements().get(b.statements().size() - 1), resolver);
-            case org.babblelang.ir.hir.HirExpr.If i -> {
-                if (i.elseBranch() == null) {
-                    yield makeNullable(fromExpr(i.thenBranch(), resolver), resolver);
-                }
-                CppType tT = fromExpr(i.thenBranch(), resolver);
-                CppType eT = fromExpr(i.elseBranch(), resolver);
-                if (tT instanceof CppType.UnitType || isNullBranch(i.thenBranch())) {
-                    yield makeNullable(eT, resolver);
-                }
-                if (eT instanceof CppType.UnitType || isNullBranch(i.elseBranch())) {
-                    yield makeNullable(tT, resolver);
-                }
-                if (tT.equals(eT)) yield tT;
-                yield fromMeta(i.meta(), resolver);
-            }
-            default -> fromMeta(expr.meta(), resolver);
-        };
-    }
-
-    private static boolean isNullBranch(org.babblelang.ir.hir.HirExpr e) {
-        while (e instanceof org.babblelang.ir.hir.HirExpr.Block b && b.statements().size() == 1) {
-            e = b.statements().get(0);
-        }
-        while (e instanceof org.babblelang.ir.hir.HirExpr.Narrow n) e = n.operand();
-        return e instanceof org.babblelang.ir.hir.HirExpr.Const c && c.value() == null;
+        return CppExprTypeResolver.fromExpr(expr, resolver);
     }
 
     public static CppType fromMeta(ExprMeta meta, TypeResolver resolver) {
@@ -770,39 +607,20 @@ public final class CppTypes {
     }
 
     public static boolean exprGuaranteesNonNull(org.babblelang.ir.hir.HirExpr e) {
-        if (e == null) {
-            return false;
-        }
-        if (e.meta() != null && e.meta().nonNull()) {
-            return true;
-        }
-        return switch (e) {
-            case org.babblelang.ir.hir.HirExpr.Block b ->
-                    !b.statements().isEmpty()
-                            && exprGuaranteesNonNull(b.statements().get(b.statements().size() - 1));
-            case org.babblelang.ir.hir.HirExpr.If i ->
-                    i.elseBranch() != null
-                            && exprGuaranteesNonNull(i.thenBranch())
-                            && exprGuaranteesNonNull(i.elseBranch());
-            case org.babblelang.ir.hir.HirExpr.Return ignored -> true;
-            case org.babblelang.ir.hir.HirExpr.Throw ignored -> true;
-            default -> false;
-        };
+        return CppExprTypeResolver.exprGuaranteesNonNull(e, TypeResolver.NONE);
+    }
+
+    public static boolean exprGuaranteesNonNull(
+            org.babblelang.ir.hir.HirExpr e, TypeResolver resolver) {
+        return CppExprTypeResolver.exprGuaranteesNonNull(e, resolver);
     }
 
     public static boolean functionMayReturnNull(HirFunction fn) {
-        if (fn.returnKind().isPrimitive()) {
-            return false;
-        }
-        if (fn.body().isEmpty()) {
-            return true;
-        }
-        for (org.babblelang.ir.hir.HirExpr s : fn.body()) {
-            if (CppHirPredicates.containsNullableReturn(s)) {
-                return true;
-            }
-        }
-        return !exprGuaranteesNonNull(fn.body().get(fn.body().size() - 1));
+        return CppExprTypeResolver.functionMayReturnNull(fn, TypeResolver.NONE);
+    }
+
+    public static boolean functionMayReturnNull(HirFunction fn, TypeResolver resolver) {
+        return CppExprTypeResolver.functionMayReturnNull(fn, resolver);
     }
 
     public static CppType fromFunctionReturn(HirFunction fn, TypeResolver resolver) {
@@ -811,7 +629,7 @@ public final class CppTypes {
         }
         Capability cap = fn.returnCapability();
         BorrowFlavor borrow = cap.isBorrowed() ? BorrowFlavor.LOAN : BorrowFlavor.NONE;
-        boolean allowNull = functionMayReturnNull(fn);
+        boolean allowNull = functionMayReturnNull(fn, resolver);
         String desc = fn.returnNominalDescriptor();
         if (desc == null || desc.isEmpty() || "Ljava/lang/Object;".equals(desc)) {
             if (!fn.body().isEmpty()) {

@@ -874,18 +874,7 @@ final class CppNoGcChecker {
     }
 
     private ClassInfo resolveDynamicConstructedClass(ModuleEntry me, HirExpr cal) {
-        if (cal instanceof HirExpr.ClassExpr ce) {
-            return linker.objects.classInModule(me.index, ce.classId());
-        }
-        if (cal instanceof HirExpr.VarRead vr
-                && me.localClassAliasVars.containsKey(vr.var().id())) {
-            return linker.objects.classInModule(
-                    me.index, me.localClassAliasVars.get(vr.var().id()));
-        }
-        if (cal instanceof HirExpr.NameRead nr && me.topLevelClassBindings.containsKey(nr.name())) {
-            return linker.objects.classInModule(me.index, me.topLevelClassBindings.get(nr.name()));
-        }
-        return null;
+        return linker.objects.forModule(me).resolveStaticClassExpr(cal);
     }
 
     private void collectImmortalLocalVarsFromModule(ModuleEntry me) {

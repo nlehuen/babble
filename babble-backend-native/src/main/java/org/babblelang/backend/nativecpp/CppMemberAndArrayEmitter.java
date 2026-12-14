@@ -268,6 +268,7 @@ final class CppMemberAndArrayEmitter {
                     && !staticCi.perEval
                     && staticCi.staticFieldGlobals.containsKey(ds.memberName())) {
                 int site = fe.recordSite(ctx, ds.meta());
+                emitStaticReceiverTdzIfNeeded(ctx, ds.receiver(), site);
                 String initFn =
                         staticCi.hir.isEnum() ? staticCi.enumInitFnName : staticCi.staticInitFnName;
                 ctx.emitLine("babble::bcall<" + site + "u>([&]() { " + initFn + "(); });");
@@ -289,6 +290,7 @@ final class CppMemberAndArrayEmitter {
                     && !staticIi.perEval
                     && staticIi.staticFieldGlobals.containsKey(ds.memberName())) {
                 int site = fe.recordSite(ctx, ds.meta());
+                emitStaticReceiverTdzIfNeeded(ctx, ds.receiver(), site);
                 ctx.emitLine(
                         "babble::bcall<"
                                 + site
@@ -392,30 +394,88 @@ final class CppMemberAndArrayEmitter {
                 da.meta().line());
     }
 
-    private ClassInfo resolveDirectClassValueExpr(EmitCtx ctx, HirExpr e) {
-        if (e instanceof HirExpr.ClassExpr ce) {
-            return objects.classInModule(ctx.module.index, ce.classId());
+    private void emitStaticReceiverTdzIfNeeded(EmitCtx ctx, HirExpr recv, int site) {
+        HirExpr raw = CppHirPredicates.unwrapCallee(recv);
+        if (raw instanceof HirExpr.NameRead nr && !nr.definitelyDefined()) {
+            var ge = ctx.module.globals.get(nr.name());
+            if (ge != null) {
+                ctx.emitLine(
+                        "if (!"
+                                + ge.cppName()
+                                + "_def) babble::bb_throw_msg("
+                                + CppNameMangler.formatCStringLiteral(
+                                        "Name used before definition: " + nr.name())
+                                + ", "
+                                + site
+                                + "u);");
+            }
+        } else if (raw instanceof HirExpr.VarRead vr && !vr.var().definitelyDefined()) {
+            fe.exprs.readVarOrCaptureValue(ctx, vr.var(), vr.meta());
+        } else if (raw instanceof HirExpr.ModuleExportGet eg) {
+            fe.emitStmt(ctx, eg.receiver());
+            if (eg.target() != null && !eg.target().definitelyInitialized()) {
+                var ext =
+                        fe.linker.findExternalModule(
+                                ctx.module, eg.target().moduleKey(), eg.target().moduleName());
+                var exp = ext != null ? ext.globals.get(eg.target().name()) : null;
+                if (exp != null) {
+                    ctx.emitLine(
+                            "if (!"
+                                    + exp.cppName()
+                                    + "_def) babble::bb_throw_msg("
+                                    + CppNameMangler.formatCStringLiteral(
+                                            "Member used before definition: " + eg.target().name())
+                                    + ", "
+                                    + site
+                                    + "u);");
+                }
+            }
+        } else if (raw instanceof HirExpr.ClassExpr ce) {
+            for (HirVar tv : ce.typeRefVars()) {
+                fe.exprs.readVarOrCaptureValue(ctx, tv, ce.meta());
+            }
+        } else if (raw instanceof HirExpr.InterfaceExpr ie) {
+            for (HirVar tv : ie.typeRefVars()) {
+                fe.exprs.readVarOrCaptureValue(ctx, tv, ie.meta());
+            }
         }
-        if (e instanceof HirExpr.NameRead nr) {
-            Integer cid = ctx.module.topLevelClassBindings.get(nr.name());
-            if (cid != null) {
-                return objects.classInModule(ctx.module.index, cid);
+    }
+
+    private ClassInfo resolveDirectClassValueExpr(EmitCtx ctx, HirExpr e) {
+        HirExpr raw = CppHirPredicates.unwrapCallee(e);
+        if (raw instanceof HirExpr.NameRead nr && isShadowedInNsScope(ctx, nr.name())) {
+            return null;
+        }
+        ClassInfo resolved = objects.forModule(ctx.module).resolveStaticClassExpr(raw);
+        if (resolved != null) {
+            return resolved;
+        }
+        if (raw instanceof HirExpr.ThisRef tr
+                && tr.enclosingClassId() >= 0
+                && (ctx.thisExpr == null || ctx.thisType instanceof CppType.AnyRef)) {
+            ClassInfo ci = objects.classInModule(ctx.module.index, tr.enclosingClassId());
+            if (ci != null && !ci.hir.isObject()) {
+                return ci;
             }
         }
         return null;
     }
 
     private IfaceInfo resolveDirectIfaceValueExpr(EmitCtx ctx, HirExpr e) {
-        if (e instanceof HirExpr.InterfaceExpr ie) {
-            return objects.ifaceInModule(ctx.module.index, ie.interfaceId());
+        HirExpr raw = CppHirPredicates.unwrapCallee(e);
+        if (raw instanceof HirExpr.NameRead nr && isShadowedInNsScope(ctx, nr.name())) {
+            return null;
         }
-        if (e instanceof HirExpr.NameRead nr) {
-            Integer iid = ctx.module.topLevelIfaceBindings.get(nr.name());
-            if (iid != null) {
-                return objects.ifaceInModule(ctx.module.index, iid);
+        return objects.forModule(ctx.module).resolveStaticIfaceExpr(raw);
+    }
+
+    private static boolean isShadowedInNsScope(EmitCtx ctx, String name) {
+        for (int i = ctx.nsScopes.size() - 1; i >= 0; i--) {
+            if (ctx.nsScopes.get(i).containsKey(name)) {
+                return true;
             }
         }
-        return null;
+        return false;
     }
 
     CppVal emitClassExpr(EmitCtx ctx, HirExpr.ClassExpr ce) {
@@ -792,12 +852,12 @@ final class CppMemberAndArrayEmitter {
 
     CppVal emitInterfaceCall(EmitCtx ctx, HirExpr.InterfaceCall ic) {
         IfaceInfo ii = objects.ifaceByTypeId(ic.interfaceTypeId());
-        ITableSlot slot = ii != null ? resolveInterfaceSlot(ii, ic) : null;
+        ITableSlot slot = ii != null ? CppObjectModel.resolveInterfaceSlot(ii, ic) : null;
         if (ii != null && slot == null) {
             for (String supId : ii.allSuperIfaceIds) {
                 IfaceInfo sup = objects.ifaceByTypeId(supId);
                 if (sup != null) {
-                    ITableSlot s = resolveInterfaceSlot(sup, ic);
+                    ITableSlot s = CppObjectModel.resolveInterfaceSlot(sup, ic);
                     if (s != null) {
                         ii = sup;
                         slot = s;
@@ -929,24 +989,6 @@ final class CppMemberAndArrayEmitter {
                         + ")";
         String wrapped = "babble::bcall<" + site + "u>([&]() { return " + rawCall + "; })";
         return new CppVal(wrapped, slot.returnType());
-    }
-
-    private static ITableSlot resolveInterfaceSlot(IfaceInfo ii, HirExpr.InterfaceCall ic) {
-        ITableSlot exact = ii.slotByKey.get(ic.memberName());
-        if (exact != null) return exact;
-        String jvmName = ic.signature() != null ? ic.signature().jvmMethodName() : null;
-        if (jvmName != null) {
-            String stripped = jvmName.startsWith("bm$") ? jvmName.substring(3) : jvmName;
-            ITableSlot byJvm = ii.slotByKey.get(stripped);
-            if (byJvm != null) return byJvm;
-        }
-        for (ITableSlot s : ii.slots) {
-            if (s.memberName().equals(ic.memberName())
-                    && s.paramTypes().size() == ic.signature().parameterKinds().length) {
-                return s;
-            }
-        }
-        return null;
     }
 
     CppVal emitSuperCall(EmitCtx ctx, HirExpr.SuperCall sc) {

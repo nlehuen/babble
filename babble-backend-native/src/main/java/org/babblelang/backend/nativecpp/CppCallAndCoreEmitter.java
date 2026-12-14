@@ -660,7 +660,11 @@ final class CppCallAndCoreEmitter {
             }
         }
         if (callee instanceof HirExpr.ClassExpr ce && !hasSpreadsInCallArgs(c.args())) {
-            CppVal constructed = tryEmitLocalOrTopClassNew(ctx, ce.classId(), c);
+            CppVal constructed =
+                    tryEmitLocalOrTopClassNew(
+                            ctx,
+                            fe.linker.objects.classInModule(ctx.module.index, ce.classId()),
+                            c);
             if (constructed != null) {
                 return constructed;
             }
@@ -783,8 +787,8 @@ final class CppCallAndCoreEmitter {
                 ctx, rawRes, CppTypes.fromMeta(c.meta(), fe.linker.objects), c.meta().line());
     }
 
-    private CppVal tryEmitLocalOrTopClassNew(EmitCtx ctx, int cid, HirExpr.DynamicCall c) {
-        CppObjectModel.ClassInfo ci = fe.linker.objects.classInModule(ctx.module.index, cid);
+    private CppVal tryEmitLocalOrTopClassNew(
+            EmitCtx ctx, CppObjectModel.ClassInfo ci, HirExpr.DynamicCall c) {
         if (ci == null || ci.hir.isObject() || ci.hir.isEnum()) {
             return null;
         }
@@ -797,9 +801,9 @@ final class CppCallAndCoreEmitter {
         return fe.members.emitDirectNew(
                 ctx,
                 new HirExpr.DirectNew(
-                        cid,
-                        null,
-                        null,
+                        ci.mod.index == ctx.module.index ? ci.hir.id() : -1,
+                        ci.jvmName,
+                        ci.babbleTypeId,
                         ctorIdx,
                         false,
                         c.callee(),

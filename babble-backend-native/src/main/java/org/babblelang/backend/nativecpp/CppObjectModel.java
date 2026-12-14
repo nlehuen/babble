@@ -205,8 +205,8 @@ final class CppObjectModel implements CppTypes.TypeResolver {
 
     final List<IfaceInfo> allIfaces = new ArrayList<>();
     final List<ClassInfo> allClasses = new ArrayList<>();
-    private List<ModuleEntry> discoveredModules = List.of();
-    private final Set<Long> resolvingFnReturns = new java.util.HashSet<>();
+    List<ModuleEntry> discoveredModules = List.of();
+    final Set<Long> resolvingFnReturns = new java.util.HashSet<>();
     private final Map<Long, IfaceInfo> ifaceByModAndId = new HashMap<>();
     private final Map<String, IfaceInfo> ifaceByTypeId = new HashMap<>();
     private final Map<String, IfaceInfo> ifaceByJvm = new HashMap<>();
@@ -220,7 +220,7 @@ final class CppObjectModel implements CppTypes.TypeResolver {
 
     CppObjectModel() {}
 
-    private static long key(int modIdx, int id) {
+    static long key(int modIdx, int id) {
         return (((long) modIdx) << 32) | (id & 0xFFFFFFFFL);
     }
 
@@ -313,110 +313,61 @@ final class CppObjectModel implements CppTypes.TypeResolver {
         return null;
     }
 
-    CppTypes.TypeResolver forModule(ModuleEntry me) {
-        return new CppTypes.TypeResolver() {
-            @Override
-            public CppType resolveByTypeId(
-                    String typeId, Capability cap, BorrowFlavor borrow, boolean nullable) {
-                return CppObjectModel.this.resolveByTypeId(typeId, cap, borrow, nullable);
-            }
+    CppModuleTypeResolver forModule(ModuleEntry me) {
+        return new CppModuleTypeResolver(this, me);
+    }
 
-            @Override
-            public CppType resolveByJvmDescriptor(
-                    String jvmDesc, Capability cap, BorrowFlavor borrow, boolean nullable) {
-                return CppObjectModel.this.resolveByJvmDescriptor(jvmDesc, cap, borrow, nullable);
-            }
+    ModuleEntry findModule(ModuleEntry caller, String moduleKey, String moduleName) {
+        return CppModuleTypeResolver.findModule(discoveredModules, caller, moduleKey, moduleName);
+    }
 
-            @Override
-            public CppType resolveClassInCurrentModule(
-                    int classId, Capability cap, BorrowFlavor borrow, boolean nullable) {
-                ClassInfo ci = classInModule(me.index, classId);
-                return ci != null ? ci.instanceType(cap, borrow, nullable) : null;
-            }
+    ClassInfo userClassOfType(CppType t) {
+        if (t instanceof CppType.PodRecord pod) {
+            return classByTypeId(pod.babbleTypeId());
+        }
+        if (t instanceof CppType.HeapRef hr && hr.babbleTypeId() != null) {
+            return classByTypeId(hr.babbleTypeId());
+        }
+        return null;
+    }
 
-            @Override
-            public CppType resolveDynamicCtorCall(
-                    HirExpr.DynamicCall dc, Capability cap, BorrowFlavor borrow, boolean nullable) {
-                HirExpr cal = dc.callee();
-                while (cal instanceof HirExpr.Narrow n) cal = n.operand();
-                Integer cid = null;
-                if (cal instanceof HirExpr.ClassExpr ce) {
-                    cid = ce.classId();
-                } else if (cal instanceof HirExpr.VarRead vr) {
-                    cid = me.localClassAliasVars.get(vr.var().id());
-                } else if (cal instanceof HirExpr.NameRead nr) {
-                    cid = me.topLevelClassBindings.get(nr.name());
+    ITableSlot findInterfaceCallSlot(HirExpr.InterfaceCall ic) {
+        IfaceInfo ii = ifaceByTypeId(ic.interfaceTypeId());
+        if (ii == null) {
+            return null;
+        }
+        ITableSlot slot = resolveInterfaceSlot(ii, ic);
+        if (slot != null) {
+            return slot;
+        }
+        for (String supId : ii.allSuperIfaceIds) {
+            IfaceInfo sup = ifaceByTypeId(supId);
+            if (sup != null) {
+                ITableSlot s = resolveInterfaceSlot(sup, ic);
+                if (s != null) {
+                    return s;
                 }
-                if (cid != null) {
-                    ClassInfo ci = classInModule(me.index, cid);
-                    if (ci != null && !ci.hir.isObject() && !ci.hir.isEnum()) {
-                        return ci.instanceType(cap, borrow, nullable);
-                    }
-                }
-                return null;
             }
+        }
+        return null;
+    }
 
-            @Override
-            public CppType resolveDirectBabbleCall(HirExpr.DirectBabbleCall call) {
-                ModuleEntry targetMod = null;
-                int fnId = -1;
-                if (call.targetFunctionId() >= 0) {
-                    targetMod = me;
-                    fnId = call.targetFunctionId();
-                } else if (call.externalTarget() != null) {
-                    LoweringTargets.ExportedFunctionTarget ext = call.externalTarget();
-                    Integer extIdx =
-                            ext.moduleName() != null
-                                    ? me.staticImportTargets.get(ext.moduleName())
-                                    : null;
-                    if (extIdx != null && extIdx >= 0 && extIdx < discoveredModules.size()) {
-                        targetMod = discoveredModules.get(extIdx);
-                    } else {
-                        for (ModuleEntry cand : discoveredModules) {
-                            if ((ext.moduleKey() != null
-                                            && ext.moduleKey().equals(cand.input.key()))
-                                    || (ext.moduleName() != null
-                                            && ext.moduleName().equals(cand.input.displayName()))) {
-                                targetMod = cand;
-                                break;
-                            }
-                        }
-                    }
-                    if (targetMod != null) {
-                        fnId = ext.targetFunctionId();
-                        if (fnId < 0 && ext.exportName() != null) {
-                            Integer bound = targetMod.topLevelFnBindings.get(ext.exportName());
-                            if (bound != null) fnId = bound;
-                        }
-                    }
-                }
-                if (targetMod == null || fnId < 0) {
-                    return null;
-                }
-                var existing = targetMod.functions.get(fnId);
-                if (existing != null) {
-                    return existing.returnType();
-                }
-                HirFunction hf = targetMod.input.hir().functions().get(fnId);
-                if (hf == null) {
-                    return null;
-                }
-                long k = key(targetMod.index, fnId);
-                if (!resolvingFnReturns.add(k)) {
-                    return null;
-                }
-                try {
-                    return CppTypes.fromFunctionReturn(hf, forModule(targetMod));
-                } finally {
-                    resolvingFnReturns.remove(k);
-                }
+    static ITableSlot resolveInterfaceSlot(IfaceInfo ii, HirExpr.InterfaceCall ic) {
+        ITableSlot exact = ii.slotByKey.get(ic.memberName());
+        if (exact != null) return exact;
+        String jvmName = ic.signature() != null ? ic.signature().jvmMethodName() : null;
+        if (jvmName != null) {
+            String stripped = jvmName.startsWith("bm$") ? jvmName.substring(3) : jvmName;
+            ITableSlot byJvm = ii.slotByKey.get(stripped);
+            if (byJvm != null) return byJvm;
+        }
+        for (ITableSlot s : ii.slots) {
+            if (s.memberName().equals(ic.memberName())
+                    && s.paramTypes().size() == ic.signature().parameterKinds().length) {
+                return s;
             }
-
-            @Override
-            public CppType resolveLocalVar(HirVar v) {
-                return v != null ? resolveVarPayloadType(me, v) : null;
-            }
-        };
+        }
+        return null;
     }
 
     void discoverAll(List<ModuleEntry> modules) {
@@ -556,10 +507,10 @@ final class CppObjectModel implements CppTypes.TypeResolver {
         return totalAligned <= 32 ? Math.max(1, totalAligned) : -1;
     }
 
-    void resolveLayoutsAndITables() {
+    void preResolveFieldAndSlotTypes() {
         int ifaceWordCount = (allIfaces.size() + 63) >>> 6;
 
-        // 1. Interface super-hierarchy & $ITable slot layouts
+        // 1. Interface super-hierarchy, $ITable slot layouts, and static fields
         for (IfaceInfo ii : allIfaces) {
             LoweringTargets.TypeHierarchyInfo thi =
                     ii.babbleTypeId != null ? mergedHierarchies.get(ii.babbleTypeId) : null;
@@ -570,7 +521,6 @@ final class CppObjectModel implements CppTypes.TypeResolver {
                 ii.allSuperIfaceIds.add(ii.babbleTypeId);
             }
             buildInterfaceSlots(ii, thi);
-            collectInterfaceCaptures(ii);
             populateStaticFields(
                     ii.hir.shape(),
                     ii.perEval ? "sf" : "g_istatic_m" + ii.mod.index + "_i" + ii.hir.id(),
@@ -579,7 +529,7 @@ final class CppObjectModel implements CppTypes.TypeResolver {
                     ii.staticFieldMutable);
         }
 
-        // 2. Class fields, captures, constructors, enum backing types, and interface bitsets
+        // 2. Class static fields, instance fields, enum backing types, and interface bitsets
         for (ClassInfo ci : allClasses) {
             HirClass hc = ci.hir;
             ClassShape shape = ci.shape;
@@ -650,6 +600,48 @@ final class CppObjectModel implements CppTypes.TypeResolver {
                 }
             }
 
+            // Transitive implemented interfaces & bitset words
+            LoweringTargets.TypeHierarchyInfo thi =
+                    ci.babbleTypeId != null ? mergedHierarchies.get(ci.babbleTypeId) : null;
+            if (thi != null && thi.allBabbleInterfaceIds() != null) {
+                for (String iid : thi.allBabbleInterfaceIds()) {
+                    IfaceInfo ii = ifaceByTypeId.get(iid);
+                    if (ii != null) {
+                        ci.implementedIfaces.add(ii);
+                    }
+                }
+            }
+            for (String iJvm : hc.implementedJvmInterfaces()) {
+                IfaceInfo ii = ifaceByJvmName(iJvm);
+                if (ii != null) {
+                    ci.implementedIfaces.add(ii);
+                    for (String supId : ii.allSuperIfaceIds) {
+                        IfaceInfo sup = ifaceByTypeId.get(supId);
+                        if (sup != null) {
+                            ci.implementedIfaces.add(sup);
+                        }
+                    }
+                }
+            }
+            if (ifaceWordCount > 0 && !ci.implementedIfaces.isEmpty()) {
+                ci.ifaceWords = new long[ifaceWordCount];
+                for (IfaceInfo ii : ci.implementedIfaces) {
+                    ci.ifaceWords[ii.ifaceId >>> 6] |= (1L << (ii.ifaceId & 63));
+                }
+            }
+        }
+    }
+
+    void refineImmutableStaticFieldTypes() {
+        CppModuleTypeResolver.refineImmutableStaticFieldTypes(this);
+    }
+
+    void resolveCapturesAndConstructors() {
+        for (IfaceInfo ii : allIfaces) {
+            collectInterfaceCaptures(ii);
+        }
+        for (ClassInfo ci : allClasses) {
+            HirClass hc = ci.hir;
             Set<Integer> seenCapIds = new LinkedHashSet<>();
             for (HirVar cv : hc.capturedVars()) {
                 if (!seenCapIds.add(cv.id())) continue;
@@ -691,36 +683,6 @@ final class CppObjectModel implements CppTypes.TypeResolver {
                                     false);
                     ci.captures.add(cfi);
                     ci.captureByVarId.put(hv.id(), cfi);
-                }
-            }
-
-            // Transitive implemented interfaces & bitset words
-            LoweringTargets.TypeHierarchyInfo thi =
-                    ci.babbleTypeId != null ? mergedHierarchies.get(ci.babbleTypeId) : null;
-            if (thi != null && thi.allBabbleInterfaceIds() != null) {
-                for (String iid : thi.allBabbleInterfaceIds()) {
-                    IfaceInfo ii = ifaceByTypeId.get(iid);
-                    if (ii != null) {
-                        ci.implementedIfaces.add(ii);
-                    }
-                }
-            }
-            for (String iJvm : hc.implementedJvmInterfaces()) {
-                IfaceInfo ii = ifaceByJvmName(iJvm);
-                if (ii != null) {
-                    ci.implementedIfaces.add(ii);
-                    for (String supId : ii.allSuperIfaceIds) {
-                        IfaceInfo sup = ifaceByTypeId.get(supId);
-                        if (sup != null) {
-                            ci.implementedIfaces.add(sup);
-                        }
-                    }
-                }
-            }
-            if (ifaceWordCount > 0 && !ci.implementedIfaces.isEmpty()) {
-                ci.ifaceWords = new long[ifaceWordCount];
-                for (IfaceInfo ii : ci.implementedIfaces) {
-                    ci.ifaceWords[ii.ifaceId >>> 6] |= (1L << (ii.ifaceId & 63));
                 }
             }
 
@@ -993,7 +955,8 @@ final class CppObjectModel implements CppTypes.TypeResolver {
             } else {
                 boolean allowNull =
                         (p.defaultValue() != null
-                                        && !CppTypes.exprGuaranteesNonNull(p.defaultValue()))
+                                        && !CppTypes.exprGuaranteesNonNull(
+                                                p.defaultValue(), forModule(ci.mod)))
                                 || (p.var() != null
                                         && ci.mod.nullableVarIds.contains(p.var().id()));
                 CppType pt = CppTypes.fromParam(p, this, allowNull);

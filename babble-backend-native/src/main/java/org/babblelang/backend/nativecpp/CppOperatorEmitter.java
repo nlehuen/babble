@@ -110,7 +110,7 @@ final class CppOperatorEmitter {
         return null;
     }
 
-    private static String operatorMethodName(HirExpr.BinaryOp op) {
+    static String operatorMethodName(HirExpr.BinaryOp op) {
         return switch (op) {
             case ADD -> "plus";
             case SUB -> "minus";
