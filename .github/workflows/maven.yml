@@ -500,13 +500,14 @@ jobs:
         if-no-files-found: error
 
   native-engines:
-    name: Native C++17 engines (${{ matrix.shard }}/8)
+    name: Native C++17 -${{ matrix.opt }} (${{ matrix.shard }}/4)
     needs: build
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        shard: [0, 1, 2, 3, 4, 5, 6, 7]
+        opt: [O1, O2]
+        shard: [0, 1, 2, 3]
     steps:
     - uses: actions/checkout@v7
     - name: Set up JDK 21
@@ -524,29 +525,30 @@ jobs:
       run: |
         mkdir -p ~/.m2/repository/org
         cp -a target/m2-babble/babblelang ~/.m2/repository/org/
-    - name: Run shard ${{ matrix.shard }}/8 on compiler-native-o1 with JaCoCo (BIP050, BIP067)
+    - name: Run shard ${{ matrix.shard }}/4 on compiler-native (-${{ matrix.opt }}) with JaCoCo (BIP050, BIP067)
       run: |
+        set -euo pipefail
         mkdir -p native-outcomes
-        mvn -B -Pbatest -pl babble-tests --file pom.xml \
-          org.jacoco:jacoco-maven-plugin:prepare-agent@prepare-agent-compiler-native-o1 \
-          org.apache.maven.plugins:maven-surefire-plugin:test@compiled-tests \
+        if [ "${{ matrix.opt }}" = "O2" ]; then
+          PROFILES="batest,O2"
+          ENGINE="compiler-native-o2"
+          EXEC_ID="compiled-tests-O2"
+        else
+          PROFILES="batest"
+          ENGINE="compiler-native-o1"
+          EXEC_ID="compiled-tests"
+        fi
+        mvn -B -P"${PROFILES}" -pl babble-tests --file pom.xml \
+          org.jacoco:jacoco-maven-plugin:prepare-agent@prepare-agent-"${ENGINE}" \
+          org.apache.maven.plugins:maven-surefire-plugin:test@"${EXEC_ID}" \
           -Dtest=NativeBatestTestCase \
           -Dbatest.record="${{ github.workspace }}/native-outcomes" \
-          -Dbatest.shard="${{ matrix.shard }}/8"
-        cp babble-tests/target/jacoco-compiler-native-o1.exec native-outcomes/
-    - name: Run shard ${{ matrix.shard }}/8 on compiler-native-o2 with JaCoCo (BIP050, BIP067)
-      run: |
-        mvn -B -Pbatest,O2 -pl babble-tests --file pom.xml \
-          org.jacoco:jacoco-maven-plugin:prepare-agent@prepare-agent-compiler-native-o2 \
-          org.apache.maven.plugins:maven-surefire-plugin:test@compiled-tests-O2 \
-          -Dtest=NativeBatestTestCase \
-          -Dbatest.record="${{ github.workspace }}/native-outcomes" \
-          -Dbatest.shard="${{ matrix.shard }}/8"
-        cp babble-tests/target/jacoco-compiler-native-o2.exec native-outcomes/
+          -Dbatest.shard="${{ matrix.shard }}/4"
+        cp "babble-tests/target/jacoco-${ENGINE}.exec" native-outcomes/
     - name: Upload native engine outcomes and coverage
       uses: actions/upload-artifact@v7
       with:
-        name: batest-outcomes-native-${{ matrix.shard }}
+        name: batest-outcomes-native-${{ matrix.opt }}-${{ matrix.shard }}
         path: native-outcomes/
         if-no-files-found: error
         retention-days: 1
