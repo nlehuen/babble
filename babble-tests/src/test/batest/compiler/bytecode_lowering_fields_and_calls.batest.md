@@ -594,7 +594,6 @@ fn sumRest (a:int, b:int, c:int, d:int, e:int, f:int, g:int, h:int, xs:obj) -> i
 ## Specialized function with widened boxed optional parameter default
 
 ```babble
-# skip babblebabble: widens an int argument to a double parameter from static types
 # skip interpreter-lean: unsupported: 'double'
 def f = fn (x: int, d: double? = 1): double -> (
     double(x) + (if d is double then ( d ) else ( 0.0 ))
