@@ -77,7 +77,7 @@ def countEven = fn (n: int): int -> (
 
 <a id="Z9.3"></a>
 
-## Z9.3 — Power-of-Two & Non-Negative Floored `mod` / `//` Strength Reduction
+## Z9.3 — Power-of-Two & Non-Negative Floored `%` / `//` Strength Reduction
 
 Exhibit [Z9.3](../../../../../docs/design/05-reference/bip045_the-optimization-zoo.md#Z9.3) of BIP045.
 

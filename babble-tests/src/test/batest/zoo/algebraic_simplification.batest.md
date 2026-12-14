@@ -33,7 +33,7 @@ def arith = fn (x: int, y: int): int -> (
 
 <a id="Z2.2"></a>
 
-## Z2.2 — Floored Division (`//`) & Modulo (`mod`) Algebraic Laws
+## Z2.2 — Floored Division (`//`) & Modulo (`%`) Algebraic Laws
 
 Exhibit [Z2.2](../../../../../docs/design/05-reference/bip045_the-optimization-zoo.md#Z2.2) of BIP045.
 

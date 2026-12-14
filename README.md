@@ -51,41 +51,41 @@ What does it look like ?
 ------------------------
 
 ```
-;; comments
+# comments
 
-;;(
+#(
     multi-line
     comments
-;;)
+#)
 
-def add = fn (a: int, b: int) -> ( ;;
-    a + b                          ;; function literal
-)                                  ;;
+def add = fn (a: int, b: int) -> ( #
+    a + b                          # function literal
+)                                  #
 
-;; explicit return type
+# explicit return type
 def add2 = fn (a: int, b: int): int -> (
     a + b
 )
 
-;; function as first-type objects
-;; closure support
+# function as first-type objects
+# closure support
 def adder = fn (a: int): fn (b: int): int -> (
     return fn (b: int): int -> (
         a + b
     )
 )
 
-;; loops (`def` bindings are immutable; use `var` when a binding is reassigned)
+# loops (`def` bindings are immutable; use `var` when a binding is reassigned)
 def fac2 = fn (var n: int): int -> (
     var result = 1
-    while n > 1 then (
-        ;; use ";" to put several statements on one line
+    while n > 1 do (
+        # use ";" to put several statements on one line
         result = result * n; n = n - 1
     )
     return result
 )
 
-;; recursion
+# recursion
 def fac = fn (n: int): int -> (
     if n < 2 then (
         1
@@ -94,23 +94,23 @@ def fac = fn (n: int): int -> (
      )
 )
 
-;; a call of a function to itself in tail position is a loop: no stack overflow
+# a call of a function to itself in tail position is a loop: no stack overflow
 def sumTo = fn (n: int, acc: int): int -> (
     if n == 0 then (acc) else (recurse(n - 1, acc + n))
 )
-sumTo(1000000, 0)
+sumTo(1_000_000, 0)
 
-;; code that can never end and cannot throw is an error, unless forever says it is intended
+# code that can never end and cannot throw is an error, unless forever says it is intended
 def spin = fn (n: int): int -> (forever (recurse(n + 1)))
 
-;; literally (...) keeps the -O1/-O2 optimizer out: the block is compiled as at -O0,
-;; and its value is opaque to the code around it (never folded, shared, hoisted or dropped)
+# literally (...) keeps the -O1/-O2 optimizer out: the block is compiled as at -O0,
+# and its value is opaque to the code around it (never folded, shared, hoisted or dropped)
 def bench = fn (): int -> (literally (3 + 4) + 1)
 
-;; default values, including function literals
+# default values, including function literals
 def apply = fn (a: int, f: fn (v: int): int = fn (v) -> (v)) -> ( f(a) )
 
-;; closures
+# closures
 def counter = fn () -> (
     var c = 0
 
@@ -122,14 +122,14 @@ def counter = fn () -> (
 def main = fn () -> (
     def local = "world !"
 
-    ;; println is a native function
+    # println is a native function
     println ("Hello, ", local)
 
-    ;; positional parameters
+    # positional parameters
     println("0+1=", add(0,1))
-    ;; named parameters
+    # named parameters
     println("1+2=", add(a:1,b:2))
-    ;; named parameters can have their order changed
+    # named parameters can have their order changed
     println("2+3=", add2(b:3,a:2))
 
     def result = adder(2)(2)
@@ -137,7 +137,7 @@ def main = fn () -> (
     return "ok:" + result + ":" + fac(5) + ":" + fac2(6)
 )
 
-;; Assertions
+# Assertions
 assert (1 < 2, "Something is wrong")
 
 assert (test1.apply(1) == 1, "apply is broken")
@@ -145,7 +145,7 @@ assert (test1.apply(1, fn (v) -> (v+1)) == 2, "apply is broken")
 
 assert("ok:4:120:720" == main(), "Test failed")
 
-;; testing counter
+# testing counter
 def c = test1.counter()
 assert(1 == c())
 def c2 = test1.counter()
@@ -153,10 +153,10 @@ assert(2 == c())
 assert(1 == c2())
 assert(3 == c())
 
-;; using Java classes from Babble
+# using Java classes from Babble
 def list: java.util.List of int = java.util.ArrayList()
 list.add(3); list.add(1); list.add(2)
-list.sort(fn (a, b) -> ( a - b ))  ;; a Babble function passed as a Comparator
+list.sort(fn (a, b) -> ( a - b ))  # a Babble function passed as a Comparator
 assert(list.get(0) == 1)
 ```
 
@@ -173,15 +173,16 @@ without `else` is `null` when the test fails, and `while` is worth its last iter
 def sign = fn (n: int) -> ( if n > 0 then ( "positive" ) else if n < 0 then ( "negative" ) else ( "zero" ) )
 assert(sign(-3) == "negative")
 
-def i = 0
-def last = while i < 3 then ( i = i + 1; i * 10 )
+var i = 0
+def last = while i < 3 do ( i = i + 1; i * 10 )
 assert(last == 30)
 ```
 
 ### Strings
 
 Plain `"..."` and raw `r"..."` strings are strictly single-line (`r"..."` treats backslashes
-literally, so trailing backslashes like `r"C:\dir\"` work without escaping). Multiline `"""..."""`
+literally, so trailing backslashes like `r"C:\dir\"` work without escaping; `"..."` and `'...'`
+support `\xHH` hex byte escapes and `\uXXXX` / `\u{1..10FFFF}` Unicode code point escapes). Multiline `"""..."""`
 and raw multiline `r"""..."""` blocks require a line break after the opening delimiter and strip
 incidental leading indentation at compile time anchored on the closing `"""` (Java JEP 378 rules,
 rejecting mixed leading tabs and spaces and stripping trailing horizontal whitespace; `"""..."""`
@@ -189,6 +190,7 @@ also supports `\s` and `\<newline>`). See [BIP026](docs/design/03-in-progress/bi
 
 ```
 def path = r"C:\Users\ada\"
+def rocket = "\x42:\u{1F680}"
 def query = """
     SELECT id, name
         FROM users \
@@ -201,41 +203,42 @@ def pattern = r"""
 
 ### Numbers
 
-Numbers are `int`s (32 bits) or `double`s. `+`, `-` and `*` on two `int`s give an `int`, wrapping
-on overflow; any other mix gives a `double`. `/` always gives a `double`, even between two `int`s,
-and dividing by zero gives an infinity or `NaN` rather than an error. Comparisons and `==`
+Numbers cover `byte`, `short`, `int` (32 bits), `long` (64 bits, uppercase `L` suffix), `float` (`f` suffix), and `double`, with `0x` hexadecimal, `0b` binary, `0o` octal, IEEE-754 hex-float (`0x1.8p1f`), and `_` digit separators (`0xFD2F_B528`, `1_000_000`; leading zeros on decimal literals like `0755` are rejected in favor of `0o755`). `+`, `-` and `*` on two `int`s give an `int`, wrapping
+on overflow; any other mix gives the wider numeric type. `/` always gives a `double`, even between two `int`s,
+and dividing by zero gives an infinity or `NaN` rather than an error. Comparisons and `==` / `!=`
 compare an `int` and a `double` by value. (On instances, these operators call methods: see
 *Records* below.)
 
 ```
 assert(7 / 2 == 3.5)
-assert(4 / 2 == 2)              ;; 2.0, equal to 2
-assert(1 / 0 == 1.0 / 0)        ;; Infinity
-assert(2147483647 + 1 == -2147483648)
+assert(4 / 2 == 2)              # 2.0, equal to 2
+assert(1 / 0 == 1.0 / 0)        # Infinity
+assert(2_147_483_647 + 1 == -2_147_483_648)
+assert(0xFF == 255 and 0b1010_0101 == 165 and 0o755 == 493)
 ```
 
 `int(x)` and `double(x)` convert: `int` truncates a `double` towards zero, and fails on one
 out of the `int` range, an infinity or `NaN`; `double` widens an `int`. Both parse a string.
-`//` and `mod` perform floored integer division and modulo (`Math.floorDiv` and `Math.floorMod`
-semantics, so `a == b * (a // b) + a mod b` and `a mod b` takes the divisor's sign) on integral
-scalars (`byte`/`short`/`int` → `int`, `long` → `long`), and `//=` is the compound assignment.
+`//` and `%` perform floored integer division and modulo (`Math.floorDiv` and `Math.floorMod`
+semantics, so `a == b * (a // b) + a % b` and `a % b` takes the divisor's sign) on integral
+scalars (`byte`/`short`/`int` → `int`, `long` → `long`), and `//=` and `%=` are the compound assignments.
 
 ```
 assert(int(2.7) == 2 and int(-2.7) == -2)
 assert(7 // 2 == 3 and -7 // 2 == -4)
-assert(10 mod 3 == 1 and -1 mod 5 == 4)
+assert(10 % 3 == 1 and -1 % 5 == 4)
 assert(int("42") + double("0.5") == 42.5)
 ```
 
 Compound assignment applies an operator to a variable or a member: `x += v` is `x = x + v`,
-and so are `-=`, `*=`, `/=` and `//=`. The target is read before `v` is evaluated, and the receiver of
+and so are `-=`, `*=`, `/=`, `//=`, `%=`, `&=`, `|=`, `^=`, `<<=`, `>>=`, and `>>>=`. The target is read before `v` is evaluated, and the receiver of
 `obj.x += v` is evaluated once. Its value is the value assigned, checked against the target's
 declared type as any assignment's is: `var n: int = 1; n /= 2` is a type error.
 
 ```
 var total = 0
 var i = 0
-while i < 4 then (
+while i < 4 do (
     i += 1
     total += i
 )
@@ -251,12 +254,12 @@ Discrete ranges (`byte`, `short`, `int`, `long`, `char`, and native `enum`s) are
 compiles to an allocation-free counted primitive loop on both the JVM and WebAssembly 3.0
 (see [BIP031](docs/design/04-implemented/bip031_ranges.md)). `x in c` and `x not in c` test membership in a
 range, collection, map (its keys) or array, as the pattern `case in c` does
-([BIP038](docs/design/04-implemented/bip038_pattern-matching.md) §4.7): `3l in 2..5` is a compile error, since a
+([BIP038](docs/design/04-implemented/bip038_pattern-matching.md) §4.7): `3L in 2..5` is a compile error, since a
 `range of int` never holds a `long`.
 
 ```
 var sum = 0
-for i in 0..<10 then (
+for i in 0..<10 do (
     sum += i
 )
 assert(sum == 45)
@@ -271,10 +274,10 @@ Blocks, `if` branches and `while` bodies are scopes. A name defined in a scope i
 in the whole scope, but using it before its `def` has run is an error.
 
 ```
-def total = 0
-def i = 0
-while i < 3 then (
-    def square = i * i      ;; a new variable on every iteration
+var total = 0
+var i = 0
+while i < 3 do (
+    def square = i * i      # a new variable on every iteration
     total = total + square
     i = i + 1
 )
@@ -283,10 +286,10 @@ assert(total == 5)
 
 ### Exception handling
 
-`try`, `catch`, `finally`, and `throw` are expressions. `catch` uses Babble's union types `A | B` for multi-catch, omits the variable name when unused (`catch: T then (...)`), and provides an untyped non-`Error` catch-all (`catch e then (...)` or `catch then (...)`). Any Java `Throwable`, Babble's core `exception` type (`BabbleException`), or any custom Babble class/record/interface value may be thrown and caught; `finally` runs on every exit and attaches secondary exceptions with `addSuppressed`.
+`try`, `catch`, `finally`, and `throw` are expressions. `catch` uses Babble's union types `A | B` for multi-catch, omits the variable name when unused (`catch: T (...)`), and provides an untyped non-`Error` catch-all (`catch e (...)` or `catch (...)`). Any Java `Throwable`, Babble's core `exception` type (`BabbleException`), or any custom Babble class/record/interface value may be thrown and caught; `finally` runs on every exit and attaches secondary exceptions with `addSuppressed`.
 
 ```
-def ParseError = record (line: int, message: string) ()
+def ParseError = record (line: int, message: string)
 
 def parsePort = fn io nothrow (text: string): int -> (
     try (
@@ -295,9 +298,9 @@ def parsePort = fn io nothrow (text: string): int -> (
             throw exception("port out of range: " + text)
         )
         n
-    ) catch: java.lang.NumberFormatException | exception then (
+    ) catch: java.lang.NumberFormatException | exception (
         8080
-    ) catch then (
+    ) catch (
         8080
     )
 )
@@ -305,10 +308,10 @@ assert(parsePort("80") == 80 and parsePort("bad") == 8080)
 
 def r = try (
     throw ParseError(4, "expected int")
-) catch e: ParseError then (
+) catch e: ParseError (
     "line " + e.line + ": " + e.message
 ) finally (
-    ;; cleanup runs on normal exit, exception, return, break, or continue
+    # cleanup runs on normal exit, exception, return, break, or continue
 )
 assert(r == "line 4: expected int")
 ```
@@ -324,8 +327,8 @@ as fields). An empty header `class ()` can also define explicit or overloaded `[
 [BIP040](docs/design/04-implemented/bip040_constructors.md)).
 
 ```
-def Account = class (def owner: string, var balance = 0) (     ;; "def"/"var": the parameter is also a member
-    private def history: java.util.List of int = java.util.ArrayList()        ;; private: only reachable as this.history
+def Account = class (def owner: string, var balance = 0) (     # "def"/"var": the parameter is also a member
+    private def history: java.util.List of int = java.util.ArrayList()        # private: only reachable as this.history
 
     init (
         assert(this.balance >= 0)
@@ -338,7 +341,7 @@ def Account = class (def owner: string, var balance = 0) (     ;; "def"/"var": t
     def operations = fn () -> ( this.history.size() )
 )
 static (
-    def open = fn (owner: string) -> ( this(owner) )           ;; in a static block, this is the class
+    def open = fn (owner: string) -> ( this(owner) )           # in a static block, this is the class
 )
 
 def a = Account.open("ann")
@@ -346,7 +349,7 @@ a.deposit(5); a.deposit(10)
 assert(a.balance == 15 and a.operations() == 2)
 assert(a is Account and classof(a) == Account)
 
-;; an object literal is the single instance of an anonymous class
+# an object literal is the single instance of an anonymous class
 def origin = object (
     def x = 0
     def y = 0
@@ -356,9 +359,9 @@ assert(origin.x == 0)
 
 ### Records
 
-A record compares by value, prints its fields, and its members are read-only. On any
-instance, the arithmetic operators call methods: `a + b` is `a.plus(b)`, and `-`, `*`, `/` and
-unary `-` call `minus`, `times`, `div` and `neg`, and so do `+=`, `-=`, `*=` and `/=`: `p += q`
+A record compares by value, prints its fields, and its members are read-only (a record without methods needs no trailing `()`). On any
+instance, the arithmetic operators call methods: `a + b` is `a.plus(b)`, and `-`, `*`, `/`, `//`, `%`, and
+unary `-` call `minus`, `times`, `div`, `floorDiv`, `mod`, and `neg`, and so do `+=`, `-=`, `*=`, `/=`, `//=`, and `%=`: `p += q`
 is `p = p.plus(q)`. The left operand decides: `2 * p` is an error.
 
 ```
@@ -373,8 +376,8 @@ def Point = record (x: double, y: double) (
 assert(Point(1, 2).plus(Point(3, 4)) == Point(4, 6))
 assert(Point(1, 2) + Point(3, 4) * 2 == Point(7, 10))
 assert(Point(2, 3) * Point(4, 5) == Point(8, 15))
-assert(Point(1, 2) == Point(1.0, 2.0))        ;; ints widen to double
-assert(same(Point(1, 2), Point(1, 2)))        ;; same() is value-based on records and ranges
+assert(Point(1, 2) == Point(1.0, 2.0))        # ints widen to double
+assert(same(Point(1, 2), Point(1, 2)))        # same() is value-based on records and ranges
 assert("" + Point(1, 2) == "Point(x: 1.0, y: 2.0)")
 ```
 
@@ -395,7 +398,7 @@ def Status = enum of int | string (
     def PENDING = 0
     def OK = "ok"
     def FAILED = -1
-    def SUCCESS = OK                        ;; alias of Status.OK
+    def SUCCESS = OK                        # alias of Status.OK
     def isDone = fn (): bool -> ( this != Status.PENDING )
 )
 
@@ -421,7 +424,7 @@ runtime class (see [BIP021](docs/design/04-implemented/bip021_optional-variadic-
 ```
 def join = fn (parts: string..., sep: string = ", "): string -> (
     def sb = java.lang.StringBuilder()
-    for p in parts then ( if sb.length() > 0 then ( sb.append(sep) ); sb.append(p) )
+    for p in parts do ( if sb.length() > 0 then ( sb.append(sep) ); sb.append(p) )
     sb.toString()
 )
 assert(join("a", "b", "c") == "a, b, c")
@@ -443,8 +446,8 @@ it replaces with `super`.
 
 ```
 def Shape = interface (
-    def area: fn (): double                                ;; required
-    def describe = fn () -> ( "area " + this.area() )        ;; a default method
+    def area: fn (): double                                # required
+    def describe = fn () -> ( "area " + this.area() )        # a default method
 )
 
 def Square = class (def side: int) implements Shape (
@@ -479,7 +482,7 @@ point.x = point.x + 10
 
 def list: java.util.List of int = java.util.ArrayList()
 list.add(3); list.add(1); list.add(2)
-list.removeIf(fn (v) -> ( v > 2 ))          ;; a Predicate
+list.removeIf(fn (v) -> ( v > 2 ))          # a Predicate
 assert(list.size() == 2)
 
 def Countdown = class (private var n: int) implements java.util.Iterator of int (
@@ -487,7 +490,7 @@ def Countdown = class (private var n: int) implements java.util.Iterator of int 
     def next = fn mut () -> ( this.n = this.n - 1; this.n + 1 )
 )
 def seen: java.util.List of int = java.util.ArrayList()
-Countdown(3).forEachRemaining(fn (v) -> ( seen.add(v) ))   ;; a Java default method
+Countdown(3).forEachRemaining(fn (v) -> ( seen.add(v) ))   # a Java default method
 assert(seen.toString() == "[3, 2, 1]")
 
 def Money = record (cents: int) implements java.lang.Comparable of Money (
@@ -495,10 +498,10 @@ def Money = record (cents: int) implements java.lang.Comparable of Money (
 )
 def wallet: java.util.List of Money = java.util.ArrayList()
 wallet.add(Money(500)); wallet.add(Money(20))
-java.util.Collections.sort(wallet)                 ;; Java calls Money.compareTo
+java.util.Collections.sort(wallet)                 # Java calls Money.compareTo
 assert(wallet.get(0) == Money(20))
 
-;; Java varargs methods are resolved directly (BIP021-I2)
+# Java varargs methods are resolved directly (BIP021-I2)
 assert(java.lang.String.format("%s=%d", "n", 7) == "n=7")
 assert(java.util.Arrays.asList("a", "b").size() == 2)
 ```
@@ -509,8 +512,8 @@ A file is a module: `export` marks the definitions it shares, and `import("file.
 the file and gives its exports. The path is relative to the importing file.
 
 ```
-;; shapes.ba
-def pi = 3.14159                                   ;; not exported: private to this file
+# shapes.ba
+def pi = 3.14159                                   # not exported: private to this file
 export def Shape = interface (
     def area: fn (): double
 )
@@ -521,12 +524,12 @@ export def unit = Circle(1)
 ```
 
 ```
-;; main.ba
+# main.ba
 def shapes = import("shapes.ba")
-def Circle = shapes.Circle                         ;; a local name for an export
+def Circle = shapes.Circle                         # a local name for an export
 
 assert(Circle(2).area() > shapes.unit.area())
-assert(same(import("shapes.ba"), shapes))          ;; a file runs once, however often it is imported
+assert(same(import("shapes.ba"), shapes))          # a file runs once, however often it is imported
 ```
 
 A module has its own top-level names: it sees neither the names of the scripts importing it
@@ -539,7 +542,7 @@ script is compiled, so a missing or broken file, or a missing export, is reporte
 runs, and classes can implement the interfaces it exports:
 
 ```
-;; square.ba
+# square.ba
 def shapes = import("shapes.ba")
 export def Square = class (def side: double) implements shapes.Shape (
     def area = fn () -> ( this.side * this.side )
@@ -562,14 +565,14 @@ the script runs:
 
 ```
 def area = fn (w, h) -> ( w * h )
-area(2, 3)      ;; infers w: int, h: int
-area(2, "3")    ;; Error: Type error: expected int, got string ... at line number 3, column 9
-area(2)         ;; Error: Missing parameter: h ...
+area(2, 3)      # infers w: int, h: int
+area(2, "3")    # Error: Type error: expected int, got string ... at line number 3, column 9
+area(2)         # Error: Missing parameter: h ...
 ```
 
 `any` is the sound non-null top type for values whose static type is unknown (such as Java `Object`
 returns like `list.get(0)` or script bindings), with `any?` as its nullable counterpart (plain
-types are non-nullable; `T?` is shorthand for `T | null`, and `A | B` forms a union type).
+types are non-nullable; `T?` is shorthand for `T | null`, `list? of T` / `Box? of T` marks a generic container itself nullable, and `A | B` forms a union type).
 Nothing can be called, selected or computed on an `any`, `T?` or mixed union until it is
 narrowed (with `is`, `!= null`, or truthiness) or checked at runtime with `as` — or navigated
 with `?.`, which short-circuits to `null` when the receiver is `null` (and is rejected when the
@@ -578,7 +581,7 @@ receiver is provably non-null):
 ```
 def id = fn (x: any?): any? -> ( x )
 def half = fn (n: int): double -> ( n / 2 )
-half(id("4") as int)   ;; Type error: expected int, got string, at line number 3
+half(id("4") as int)   # Type error: expected int, got string, at line number 3
 ```
 
 Since `T?` is `T | null`, the value `null` belongs to every nullable type: `null is T?` is
@@ -588,12 +591,12 @@ only when the two types share no value, and `null` is one they share once both a
 
 ```
 def d: Disk? = null
-d is Named?            ;; true
-d as Named?            ;; null
-d is Named             ;; false
+d is Named?            # true
+d as Named?            # null
+d is Named             # false
 def i: int? = null
-i as string?           ;; null: int? and string? share null
-i as string            ;; Type error: expected string, got int?, before running
+i as string?           # null: int? and string? share null
+i as string            # Type error: expected string, got int?, before running
 ```
 
 Functions, classes and interfaces can also take type parameters with `of` — Babble never uses
@@ -612,7 +615,7 @@ def names: java.util.List of string = java.util.ArrayList()
 def biggest of (T: java.lang.Comparable of T) = fn (a: T, b: T): T -> (
     if a.compareTo(b) > 0 then ( a ) else ( b )
 )
-def id = fn of T (t: T): T -> ( t )                  ;; fn of T (t : T) : T
+def id = fn of T (t: T): T -> ( t )                  # fn of T (t : T) : T
 def both = fn (f: fn of T (t: T): T): string -> ( "" + f(1) + f("a") )
 assert(biggest(3, 7) == 7 and both(id) == "1a")
 ```
@@ -633,7 +636,7 @@ what it knew (see [BIP022](docs/design/04-implemented/bip022_intersection-types.
 ```
 def describe = fn (x: Shape & Named): string -> ( x.name() + " " + x.area() )
 def s: Shape = pick()
-if s is Named then ( describe(s) )      ;; s: Shape & Named
+if s is Named then ( describe(s) )      # s: Shape & Named
 def maybe: (Shape & Named)? = null
 ```
 
@@ -663,7 +666,7 @@ def axis = fn (k: int(0..2)): string -> (
     case 1 then ("y")
     case 2 then ("z")
 )
-for i in 0..<3 then ( assert(safeRatio(12, i + 1) > 0 and axis(i) != "") )
+for i in 0..<3 do ( assert(safeRatio(12, i + 1) > 0 and axis(i) != "") )
 assert((5 as any) is int(> 0) and not ((0 as any) is int(> 0)))
 ```
 
@@ -676,12 +679,12 @@ def scores: array of int = (array of int)(3)
 scores.set(0, 10); scores.set(1, 20)
 assert(scores.size() == 3 and scores.get(1) == 20)
 
-def words = array.of("alpha", "beta")               ;; array of string
-def copied = (array of double)(from: scores)         ;; array of double: [10.0, 20.0, 0.0]
-assert(scores == array.of(10, 20, 0))                ;; == and printing inspect contents
+def words = array.of("alpha", "beta")               # array of string
+def copied = (array of double)(from: scores)         # array of double: [10.0, 20.0, 0.0]
+assert(scores == array.of(10, 20, 0))                # == and printing inspect contents
 assert("" + words == "[alpha, beta]")
 
-def parts: array of string = "a,b,c".split(",")      ;; Java arrays pass directly both ways
+def parts: array of string = "a,b,c".split(",")      # Java arrays pass directly both ways
 java.util.Arrays.sort(parts)
 ```
 
@@ -700,14 +703,14 @@ def hypot = fn nothrow (x: double, y: double): double -> (
     java.lang.Math.sqrt(x * x + y * y)
 )
 
-def Counter = class (def value: int = 0) (
+def Counter = class (var value: int = 0) (
     def addFrom = fn mut (other: Counter) -> (
         this.value += other.value
     )
 )
 def a = Counter(10); def b = Counter(5)
 a.addFrom(b)
-;; a.addFrom(a)   ;; Error: Exclusivity error: mut target a aliases argument a
+# a.addFrom(a)   # Error: Exclusivity error: mut target a aliases argument a
 ```
 
 `axiom Target: fn ...`, `axiom Target: class notnull ( ... )`, and `axiom name: T` declare trusted contracts on Java
@@ -728,8 +731,8 @@ with `assumeEffects` / `allowAxioms(false)`, which become axioms of the engine; 
 
 `java -jar babble-cli/target/babble-cli-1.0-SNAPSHOT.jar` reads an input, evaluates it, prints its value, and
 starts again. An input continues on the next line while it is incomplete: inside
-parentheses, inside an unfinished `"""..."""` or `r"""..."""` multiline string, or after an
-operator, a comma, `=`, `->`, `then` or `else` (while unclosed single-line `"..."` and `r"..."`
+parentheses, inside an unfinished `#( ... #)` comment or `"""..."""` / `r"""..."""` multiline string, or after an
+operator, a comma, `=`, `->`, `then`, `do`, or `else` (while unclosed single-line `"..."` and `r"..."`
 literals fail immediately on line 1).
 
 ```
@@ -743,7 +746,7 @@ function twice
 "world"
 >> println("Hello, ", name)
 Hello, world
->> def Point = record (x: int, y: int) ()
+>> def Point = record (x: int, y: int)
 class Point
 >> Point(1, 2)
 Point(x: 1, y: 2)
@@ -856,9 +859,9 @@ java -jar babble-cli/target/babble-cli-1.0-SNAPSHOT.jar -keep-alive script.ba ..
 A script finds its arguments in `args`, a `java.util.List of string`:
 
 ```
-;; hello.ba
-def i = 0
-while i < args.size() then (
+# hello.ba
+var i = 0
+while i < args.size() do (
     println("Hello, ", args.get(i))
     i = i + 1
 )
@@ -938,8 +941,8 @@ It keeps your line breaks, and settles the rest:
 ```
 def fac=fn(n:int):int->(          def fac = fn (n: int): int -> (
   if n<2 then                         if n < 2 then (
-  (                                       1  ;; done
-    1 ;; done                         ) else (
+  (                                       1  # done
+    1 # done                          ) else (
   )                                       n * recurse(n - 1)
   else (                              )
       n*recurse( n-1 );           )
@@ -953,7 +956,7 @@ def fac=fn(n:int):int->(          def fac = fn (n: int): int -> (
 - multiline `"""..."""` and `r"""..."""` blocks re-indent uniformly to one indent level past their
   opening line (`(line.indent + 1) * 4` spaces), preserving intentional extra indentation and their
   dedented string value;
-- one space around binary operators (`+`, `-`, `*`, `/`, `//`, `mod`, ...), `=` (and `+=`, `-=`, `*=`, `/=`, `//=`) and `->`, after `,` and `:`, none around `..`/`..<` or inside parentheses
+- one space around binary operators (`+`, `-`, `*`, `/`, `//`, `%`, ...), `=` (and `+=`, `-=`, `*=`, `/=`, `//=`, `%=`, ...) and `->`, after `,` and `:`, none around `..`/`..<` or inside parentheses
   nor before a call's;
 - a block's `(` comes back on the line of its `if`, `while`, function, class..., as do `else` and
   `static`;
@@ -1048,21 +1051,21 @@ Language features:
 
 - [x] no C-style brackets ! Those are nasty to type on most keyboards, especially on Apple keyboards.
 - [x] in fact, there is only one type of brackets in Babble: parentheses `( )`. The grammar is predicate-free LL(1)/LL(2) (`BIP012`, `RM006`) and parses in ANTLR4's fast `PredictionMode.SLL`.
-- [x] no semicolons at end of line: newlines are significant and end the current statement, except after tokens that call for a continuation (operators, `,`, `=`, `->`, `then`, ...). Semicolons are only needed to separate multiple statements on the same line.
+- [x] no semicolons at end of line: newlines are significant and end the current statement, except after tokens that call for a continuation (operators, `,`, `=`, `->`, `then`, `do`, `or`, ...). Semicolons are only needed to separate multiple statements on the same line, and optional trailing commas are accepted across all parenthesized comma-separated lists ([BIP069](docs/design/04-implemented/bip069_grammar-consistency-and-readability.md)).
 - [x] everything is an expression, including blocks, `if`, `match`, `while`, `for`, `try`/`catch`/`finally`, and `throw`.
 - [x] block scope: blocks, `if` branches, `match` `case`/`else` arms, `while` bodies, `for` bodies, and `try`/`catch`/`finally` blocks are scopes, and names are hoisted to the start of their scope.
-- [x] pattern matching (`RM024`, see [BIP038](docs/design/04-implemented/bip038_pattern-matching.md)): expression-oriented `match x case <pattern> [if <guard>] then (...) else [def rest then] (...)` with explicit `def` bindings (`def x`, `def x: T`), value/constant, binding-free OR (`p1 | p2`), relational (`<`/`<=`/`>`/`>=`/`==`/`!=`), `BIP031` range (`lo..hi`/`lo..<hi`), and `in container` membership patterns (also the `x in c` / `x not in c` operators, `BIP038-I6`), positional/named/partial Babble & Java `record` destructuring, `is list(...)` / `is array(...)` sequence destructuring with fresh `...def tail` slices, mandatory compile-time Maranget exhaustiveness & reachability (`bool`, `T?`, unions, Java `enum`/`sealed`, nested records, sequence lengths) with counterexample witnesses & redundant-`else` warnings, pure (side-effect-free) `case` pattern expressions and `if` guards, `borrowed`/`@UNIQUE` ownership & `SizeChangeTermination` structural descent, JVM `TABLESWITCH`/`LOOKUPSWITCH`/string hash-switch/AOT enum switch-map lowering, `-O1` constant folding & `ScalarReplacePass` SROA on `match RecordNew(...)`, `-O2` `HirSccpPass` constant-branch folding, and WebAssembly 3.0 `br_table`/`ref.test`/`struct.get` lowering.
+- [x] pattern matching (`RM024`, see [BIP038](docs/design/04-implemented/bip038_pattern-matching.md)): expression-oriented `match x case <pattern> [if <guard>] then (...) else [def rest] (...)` with explicit `def` bindings (`def x`, `def x: T`), value/constant, binding-free OR (`p1 or p2`), union type (`is A | B`), relational (`<`/`<=`/`>`/`>=`/`==`/`!=`), `BIP031` range (`lo..hi`/`lo..<hi`), and `in container` membership patterns (also the `x in c` / `x not in c` operators, `BIP038-I6`), positional/named/partial Babble & Java `record` destructuring, `is list(...)` / `is array(...)` sequence destructuring with fresh `...def tail` slices, mandatory compile-time Maranget exhaustiveness & reachability (`bool`, `T?`, unions, Java `enum`/`sealed`, nested records, sequence lengths) with counterexample witnesses & redundant-`else` warnings, pure (side-effect-free) `case` pattern expressions and `if` guards, `borrowed`/`@UNIQUE` ownership & `SizeChangeTermination` structural descent, JVM `TABLESWITCH`/`LOOKUPSWITCH`/string hash-switch/AOT enum switch-map lowering, `-O1` constant folding & `ScalarReplacePass` SROA on `match RecordNew(...)`, `-O2` `HirSccpPass` constant-branch folding, and WebAssembly 3.0 `br_table`/`ref.test`/`struct.get` lowering.
 - [x] immutable `def` and mutable `var` bindings ([BIP034](docs/design/04-implemented/bip034_immutable-def-and-mutable-var.md)), plus generalized unnamed `_` discard bindings (`def _ = expr`, `for _ in xs`, `fn (_, x)`, `init (_, x)`, `catch _: Ex`, `else def _`, [BIP066](docs/design/04-implemented/bip066_static-bug-and-hygiene-checks.md)): `def` bindings (including `export`s, `interface` members, public `static` members, `record` fields, and function parameters by default) cannot be reassigned, while `var` explicitly opts into reassignment on locals, module-private top-level bindings, `class`/`object` fields, `private var` static fields, and optional `fn (var ...)` parameters; enables pure function/class `NameRead`s (`name_read Pair {pure}`), per-field `def` immutability (`READ_FROZEN` and `ACC_FINAL` typed `<init>` constructors), value-capture without `Cell` allocation, and constant-folding inline caches in `Bootstrap.NameCache`/`SelectCache`.
-- [x] exception handling: expression-oriented `try (...) catch [e] [: A | B] then (...) finally (...)`, `throw` (`Type.NOTHING`), lowercase core `exception` type (`BabbleException`), direct JVM `Throwable` propagation, open nominal Babble exceptions via `ThrownException` isolated from Java `Exception`/`RuntimeException` catches, untyped non-`Error` catch-all, forbidden escaping `return`/`break`/`continue` in `finally` with automatic `addSuppressed`, `nothrow` restoration & dead-catch warnings, intra-procedural local-catch `borrowed` provenance, JVM `exception_table` + inline `finally` duplication with `try`-range splitting, and `-O1` dead-catch elimination (see [BIP028](docs/design/04-implemented/bip028_exception-handling.md)).
-- [x] first-class iterators, `for ... in ... then (...)` loops, and uniform `break [expr]` / `continue` across `while` and `for` loops, plus parameterized static factories `(list of int).of(...)` / `list.of(...)` (`RM009`, see [BIP013](docs/design/04-implemented/bip013_iterators.md)).
-- [x] first-class ranges, modulo and integer division (`RM019`, see [BIP031](docs/design/04-implemented/bip031_ranges.md)): immutable covariant `range of T` (`lo..hi`, `lo..<hi`), discrete progressions with `(lo..hi).step(k)` and `.reversed()`, floored `mod`, `//`, and `//=` (`-1 mod 5 == 4`, `-7 // 2 == -4`, `def mod`/`def floorDiv` operator methods), `@TERMINATING` certification, allocation-free counted `for` loops and `.contains()` deforestation across JVM (`-O0`/`-O1`/`-O2`) and WebAssembly 3.0, power-of-two bitmask/shift and non-negative-dividend `IREM`/`IDIV` lowering, and E-graph algebraic laws.
-- [x] functions (`fn (...) -> (...)`), supporting recursion (`recurse`) and closures.
+- [x] exception handling: expression-oriented `try (...) catch [e] [: A | B] (...) finally (...)`, `throw` (`Type.NOTHING`), lowercase core `exception` type (`BabbleException`), direct JVM `Throwable` propagation, open nominal Babble exceptions via `ThrownException` isolated from Java `Exception`/`RuntimeException` catches, untyped non-`Error` catch-all, forbidden escaping `return`/`break`/`continue` in `finally` with automatic `addSuppressed`, `nothrow` restoration & dead-catch warnings, intra-procedural local-catch `borrowed` provenance, JVM `exception_table` + inline `finally` duplication with `try`-range splitting, and `-O1` dead-catch elimination (see [BIP028](docs/design/04-implemented/bip028_exception-handling.md)).
+- [x] first-class iterators, `for ... in ... do (...)` loops, and uniform `break [expr]` / `continue` across `while` and `for` loops, plus parameterized static factories `(list of int).of(...)` / `list.of(...)` (`RM009`, see [BIP013](docs/design/04-implemented/bip013_iterators.md)).
+- [x] first-class ranges, modulo and integer division (`RM019`, see [BIP031](docs/design/04-implemented/bip031_ranges.md)): immutable covariant `range of T` (`lo..hi`, `lo..<hi`), discrete progressions with `(lo..hi).step(k)` and `.reversed()`, floored `%`, `%=`, `//`, and `//=` (`-1 % 5 == 4`, `-7 // 2 == -4`, `def mod`/`def floorDiv` operator methods), `@TERMINATING` certification, allocation-free counted `for` loops and `.contains()` deforestation across JVM (`-O0`/`-O1`/`-O2`) and WebAssembly 3.0, power-of-two bitmask/shift and non-negative-dividend `IREM`/`IDIV` lowering, and E-graph algebraic laws.
+- [x] functions (`fn (...) -> (...)`), supporting `: void` unit returns, bare `return`, recursion (`recurse`), and closures.
 - [x] self tail calls (`recurse(...)`, a function's own `def`, `this.m(...)`) run in constant stack space in every mode, and code that never ends must say so with `forever (...)` (`docs/design/04-implemented/bip024_tail-calls.md`).
 - [x] the `literally (...)` optimization barrier (`RM026`, see [BIP048](docs/design/04-implemented/bip048_literally-optimization-guard.md)): its block keeps its `-O0` HIR under `-O1`/`-O2` and is an opaque value to the code around it, transparent to types and effects, printed as `(literally ...)` in `hir` goldens, with no run-time cost in any backend.
 - [x] first-class function objects, functions are stored in variables and can be passed around as parameters.
 - [x] positional, statically bound named, optional (`= ...` in function types & interfaces, with `$spec` missing-argument masks), keyword-only (`...`), and variadic rest (`xs: T...`, a generic `Iterable of T` backed by `ArgumentsView` and primitive variants) parameters, plus `...e` spread arguments into any sequence parameter (`BIP021-I1`, `BIP021-I4`, see [BIP021](docs/design/04-implemented/bip021_optional-variadic-overloaded-arguments.md)).
 - [x] closed overload sets (`overload (f, g, ...)`) and set types (`overload (fn ..., fn ...)`): static ambiguity checking with witnesses where sets are built, most-specific resolution with numeric widening ranks, union/nullable runtime splits, overloaded class/record/object/static/interface methods, Java interface overload bridges, and overloaded operator methods (`BIP021-I5`–`I6`, see [BIP021](docs/design/04-implemented/bip021_optional-variadic-overloaded-arguments.md)).
-- [x] basic types: `byte`, `short`, `int`, `long`, `float`, `double`, `bool`, `char`, `string`, `null`, bounded discrete scalars (`int(> 0, != 5)`, `int(0..<100)`, `char('a'..'z')` over canonical disjoint closed intervals, erasing to unboxed primitives with `is`/`as` runtime checks, derived `range of int(lo..hi)` literals, `nothrow` `//`/`mod`/`.step(k)`/`array(n)` proofs, exhaustive `match`, and `-O2` CVRP seeding, [BIP047](docs/design/04-implemented/bip047_scalar-bounds.md)), `array of T` over plain JVM arrays (`(array of int)(100)`, `.of(...)`, `from:`, `size()`/`get`/`set`, content equality and printing, [BIP020](docs/design/04-implemented/bip020_array-types.md)), fixed-arity immutable structural `tuple of (T0, ..., Tn-1)` (`tuple(...)` with `...t` spread splicing, literal-index narrowed `t.get(k)`, `t.size()`, `Iterable`/`Comparable`, `is`/`as`, and `match` destructuring with `...def tail`) and variadic type parameter packs (`fn of (Args..., R)`, `tuple of (Args...)`, `args: Args...`, `f(...args)`, [BIP059](docs/design/04-implemented/bip059_tuples-and-variadic-type-packs.md)), covariant `range of T` ([BIP031](docs/design/04-implemented/bip031_ranges.md)), core collections (`list`, `set`, `sortedset`, `map`, `sortedmap`, `entry` mapped to `java.util`), functions (`fn (...): R`) and polymorphic function types (`fn of T (...): R`), overload set types (`overload (fn ..., fn ...)`), union types (`A | B`), intersection types of interfaces (`A & B`), type aliases (`def T = type A | B`), nullable types (`T?`, postfix `e!`), `any` / `any?`, and generic/parameterized types with upper bounds (`Box of (T: B)`, `list of int`, `java.util.List of string`).
+- [x] basic types: `byte`, `short`, `int`, `long`, `float`, `double`, `bool`, `char`, `string`, `null` (with `0x`/`0b`/`0o`/hex-float/`_` numeric literals and `\xHH`/`\u{...}` escapes, [BIP069](docs/design/04-implemented/bip069_grammar-consistency-and-readability.md)), bounded discrete scalars (`int(> 0, != 5)`, `int(0..<100)`, `char('a'..'z')` over canonical disjoint closed intervals, erasing to unboxed primitives with `is`/`as` runtime checks, derived `range of int(lo..hi)` literals, `nothrow` `//`/`%`/`.step(k)`/`array(n)` proofs, exhaustive `match`, and `-O2` CVRP seeding, [BIP047](docs/design/04-implemented/bip047_scalar-bounds.md)), `array of T` over plain JVM arrays (`(array of int)(100)`, `.of(...)`, `from:`, `size()`/`get`/`set`, content equality and printing, [BIP020](docs/design/04-implemented/bip020_array-types.md)), fixed-arity immutable structural `tuple of (T0, ..., Tn-1)` (`tuple(...)` with `...t` spread splicing, literal-index narrowed `t.get(k)`, `t.size()`, `Iterable`/`Comparable`, `is`/`as`, and `match` destructuring with `...def tail`) and variadic type parameter packs (`fn of (Args..., R)`, `tuple of (Args...)`, `args: Args...`, `f(...args)`, [BIP059](docs/design/04-implemented/bip059_tuples-and-variadic-type-packs.md)), covariant `range of T` ([BIP031](docs/design/04-implemented/bip031_ranges.md)), core collections (`list`, `set`, `sortedset`, `map`, `sortedmap`, `entry` mapped to `java.util`), functions (`fn (...): R`) and polymorphic function types (`fn of T (...): R`), overload set types (`overload (fn ..., fn ...)`), union types (`A | B`), intersection types of interfaces (`A & B`), type aliases (`def T = type A | B`), nullable types (`T?`, `list? of T`, postfix `e!`), `any` / `any?`, and generic/parameterized types with upper bounds (`Box of (T: B)`, `list of int`, `java.util.List of string`).
 - [x] multiline & raw string literals: strictly single-line `"..."`, strict JEP 378 `"""..."""` with compile-time closing-delimiter dedenting (`\s`, `\<newline>`, no mixed tabs/spaces, uniform trailing-space stripping), and minimal raw `r"..."` / `r"""..."""` (`BIP026-I1`, see [BIP026](docs/design/03-in-progress/bip026_multiline-strings-and-string-templates.md)).
 - [x] modules: a file exports some of its definitions with `export`, and another gets them with `import("file.ba")`.
 - [x] object model: classes, object literals, interfaces with default methods, overloaded members, and generic interface methods, records (`record`), private and static members, dedicated `init` constructors (`[private] init [effects] [(params) ->] (...)`, declarative bodies, uninitialized `def`/`var` fields with static definite/single-assignment `FieldInitAnalysis`, closed `BIP021` constructor overloading, `this(...)` delegation with pre-delegation locals, pure-by-default constructor effects, direct JVM `<init>` with `ACC_FINAL` on all `def` fields, and WasmGC local-staged immutable `struct.new`), `is`, `same` and `classof` (see [BIP002](docs/design/04-implemented/bip002_object-model.md), [BIP012](docs/design/06-archived/bip012_grammar-improvements.md), [BIP021](docs/design/04-implemented/bip021_optional-variadic-overloaded-arguments.md), and [BIP040](docs/design/04-implemented/bip040_constructors.md)).
@@ -1070,7 +1073,7 @@ Language features:
 - [x] Java interop both ways: Java classes, generic types, multi-bound Java `TypeVariable`s (`BIP022-I2`), and Java varargs calls (`BIP021-I2`, Phase 3 resolution and direct `NEWARRAY`/`ANEWARRAY` lowering) used directly from Babble, Babble functions eagerly converted to Java functional interfaces and SAM+marker intersections (`Runnable & Serializable`) via `LambdaMetafactory.altMetafactory` (`FLAG_MARKERS`), Babble classes implementing Java (including generic and overloaded) interfaces, and Java nullability alignment (`@NotNull`/`@Nullable`/JSpecify, mapped `java.base` parametric nullness, and defensive boundary checks, see [BIP011](docs/design/04-implemented/bip011_core-types.md), [BIP021](docs/design/04-implemented/bip021_optional-variadic-overloaded-arguments.md), and [BIP022](docs/design/04-implemented/bip022_intersection-types.md)).
 - [x] static type checking: call-site parameter inference for non-exported/non-escaping callables, required annotations on exports, escapes, interfaces and uncalled functions, bidirectional local inference, generic function literals (`fn of T`), bounded type parameters (`of (T: B)` including F-bounds and `A & B` intersection bounds), polymorphic function types (`BIP021-I3`), generic call/constructor inference (`C of T (...)` and inferred `C(...)`), strict non-nullability with `T?`, `T!` (`T! == T` everywhere, projecting `null` off nullable types/aliases, enforced on concrete reference types in Java axioms per [BIP030](docs/design/04-implemented/bip030_axiom-nullability-and-inferred-effects.md)), and `e!`, union types (`A | B`), safe navigation (`?.`), invariant mutable generics with covariant `record`/`entry`/`borrow` parameters, flow-sensitive narrowing (`is`, intersecting interfaces, `else` subtraction, `== null`/`!= null`/truthiness), checked `as` casts and sound top type `any` / `any?`, and runtime checks at casts and Java boundaries (see [BIP003](docs/design/06-archived/bip003_type-system.md), [BIP008](docs/design/04-implemented/bip008_static-typing.md), [BIP011](docs/design/04-implemented/bip011_core-types.md), [BIP021](docs/design/04-implemented/bip021_optional-variadic-overloaded-arguments.md), and [BIP030](docs/design/04-implemented/bip030_axiom-nullability-and-inferred-effects.md)).
 - [x] static function effects, 2×3 reference capabilities, algebraic contracts, termination, and HOF forwarding (`RM002`, `RM007`, `RM008`, `RM009`, `RM012`, `RM036`): pure-by-default opt-out surface syntax (`io`, `volatile`, `mut`, `shared`, `unique`, optional `borrowed` and `const`, opt-in `nothrow`, `axiom pure`, `fn calling f`), unified 2×3 `{const, mut} × {unique, borrowed, shared}` reference capability grid (`BIP053-I3`) with type-side capability words (`x: mut T`, `x: shared T`, `x: unique T`, `x: borrowed K`), viewpoint adaptation, intra-procedural `BorrowLiveness`, `AliasHeap`-gated `freeze`/`move`/`discard`, `ModalKindTable` deep immutability, Bourdoncle WTO fixed-point inference and verification of internal orthogonal traits, E-graph & partial-derivative sign-domain algebraic property verification (`idempotent`, `commutative`, `associative`, `monotone`, `injective`), prefix-overlap static `mut` exclusivity, polynomial Size-Change Termination (`SCP`) + curated finite-collection `for`-loop `@TERMINATING` certification, unused pure expression checks (`BIP007-D8`, `BIP027-D8`), single-pass cross-module/interface/first-class callback-effect forwarding (`fn calling f`), `axiom` Java contracts (`axiom Target: fn pure`, `class notnull`, `fn ...: T!` / `fn ... (…): T!` keeping bytecode-inferred effects while stating nullability per [BIP030](docs/design/04-implemented/bip030_axiom-nullability-and-inferred-effects.md)), `org.babblelang.effects` host annotations (`@Pure`, `@Volatile`, `@Shared`, `@IO`, `@Mut`, `@Unique`, `@Nothrow`), default-on ASM bytecode effect analysis, property-based `babble.checkAxioms` fuzzing, and built-in core type effect profiles (see [BIP007](docs/design/06-archived/bip007_effects.md), [BIP011](docs/design/04-implemented/bip011_core-types.md), [BIP016](docs/design/06-archived/bip016_consolidating-effect-annotations.md), [BIP017](docs/design/04-implemented/bip017_higher-order-function-effects.md), [BIP019](docs/design/04-implemented/bip019_refactoring-axioms.md), [BIP027](docs/design/06-archived/bip027_tackling-complexity-in-the-compiler.md), [BIP030](docs/design/04-implemented/bip030_axiom-nullability-and-inferred-effects.md), and [BIP053](docs/design/04-implemented/bip053_unified-capabilities-alias-heap-and-typed-tree.md)).
-- [x] native C/Java bitwise operators (`~`, `<<`, `>>`, `>>>`, `&`, `^`, `|`, plus compound `&=`, `|=`, `^=`, `<<=`, `>>=`, `>>>=`): Java/C precedence preserving pure-`SLL` `match` OR-patterns, integral (`int`/`long`, masked shifts) and non-short-circuiting `bool` semantics, overloadable class operator methods (`bitNot`, `bitAnd`, `bitOr`, `bitXor`, `shl`, `shr`, `ushr`), `-O2` `HirSccpBounds` range tightening, and direct JVM/Wasm lowering (`RM031`, [BIP051](docs/design/04-implemented/bip051_standard-library.md)).
+- [x] native C/Java bitwise operators (`~`, `<<`, `>>`, `>>>`, `&`, `^`, `|`, plus compound `&=`, `|=`, `^=`, `<<=`, `>>=`, `>>>=`): modern bitwise-above-comparison precedence (`<<`/`>>`/`>>>` > `&` > `^` > `|` > non-associative `..`/`..<` > non-associative predicates, [BIP069](docs/design/04-implemented/bip069_grammar-consistency-and-readability.md)) preserving pure-`SLL` `match` `or`-patterns, integral (`int`/`long`, masked shifts) and non-short-circuiting `bool` semantics, overloadable class operator methods (`bitNot`, `bitAnd`, `bitOr`, `bitXor`, `shl`, `shr`, `ushr`), `-O2` `HirSccpBounds` range tightening, and direct JVM/Wasm lowering (`RM031`, [BIP051](docs/design/04-implemented/bip051_standard-library.md)).
 - [x] portable standard library (`import("std/...")`) and module search path (`-I` / `-path` / `babble.path` / `--no-std-override`, `RM031`, [BIP051](docs/design/04-implemented/bip051_standard-library.md)): strictly acyclic 4-layer DAG across `std/atoms` (auto-imported prelude with `Iterable`/`Iterator`/`Comparable`/`Comparator`/`Appendable`/`Closer`/`MemoryBuffer`/`Allocator` plus `STDERR`), `std/math` (bit-exact `fdlibm`/`StrictMath`, used by `examples/raytracer`), `std/text` (`StringBuilder`, UTF-8, `nothrow` `parse*`, hex/base64), `std/func` (lazy `Seq` + top-level helpers lifted to `-O2` `BIP042` zero-allocation loops, plus variadic-pack `compose`, `partial`, `memo`, `memoFix`, `Memo`, and `MemoFix` per [BIP059](docs/design/04-implemented/bip059_tuples-and-variadic-type-packs.md)), `std/collections` (statically acyclic `ArrayList`/`LinkedHashSet`/`LinkedHashMap`/`TreeSet`/`TreeMap`, zero-wrapper `java.util.*` JVM overlay, `Deque`/`PriorityQueue`/`BitSet`/`LruCache`/`Trie`/`MutableTrie`/`DaTrie`/algorithms), `std/sys` (`Rng`/`Lcg32`/`Env`/`Process`/`SystemAllocator`/`BumpArena`), `std/time` (`Duration`/`Instant`/`Clock`/`FakeClock`), `std/io` (contextual `io` keyword, `Reader`/`Writer`/`Seeker`/`Buffered*`/`Bytes*`/`Path`/`Fs`/`using`), `std/net` (`IpAddr`/`SocketAddr`/`Url`/`HttpClient` across JVM & Node `wasm-js`, JVM TCP/UDP sockets), and `std/ffi` (`ByteSlice` LE/BE codecs, `borrowed` `withArena`, plus target-gated `std/ffi/jvm`, `std/ffi/js`, `std/ffi/c`).
 - [x] verified structured parallelism ([BIP043](docs/design/04-implemented/bip043_parallelism.md), verified in Lean 4 under [`formal/`](formal/README.md) per `BIP046-I4`): structural erased `Send` and `Sync` marker interfaces (`ModalKindTable`, `const` + `Send` → `Sync`, curated Java `send`/`sync`/`threadsafe` axioms), pure-by-default `@THREADSAFE` inference with explicit `io`/`volatile`/`mut` opt-in, `calling` forwarding, and pure methods on `Send`/`Sync` interfaces defaulting to `threadsafe`, structured `parallel (def ...) [then (...)]` fork-join with disjoint `move(...)` and non-escaping scoped borrowing of outer `unique` collections, portable `std/parallel` combinators (`map`, `mapLong`, `filter`, `reduce` requiring `associative`, `forEach`, `fill`, `mapInPlace`, `forEachMut` gated by `AliasHeap.isDeeplyUnique`) backed by `java.base`-only `PlatformRuntime` adaptive chunking on JVM/Interpreter and deterministic sequential lowering on WebAssembly 3.0, and dogfooded in `examples/raytracer/`.
 - [x] "native" functions: `print`/`println`, `assert` (or `suppose`), `import` (Java packages, `std/...`, and Babble `.ba` modules), `same`, `classof`, `move`, `freeze`, `discard`, all 9 scalar conversions (`byte`..`string`), and core collection/array/tuple factories (`array`, `list`, `set`, `sortedset`, `map`, `sortedmap`, `entry`, `tuple`).
@@ -1080,7 +1083,7 @@ Implementation features:
 - [x] thread-safe interpreted mode running on the parse tree (`BIP043-I1`): no longer the default, it is the reference implementation the compiler is tested against, and supports multi-threaded `parallel (...)`, `std/parallel`, and `examples/raytracer/raytracer_jvm.ba` renders with per-evaluation stack frames and audited runtime caches.
 - [x] compiled mode, the default: scripts lower from the parse tree into a unified enriched typed `HIR` (`org.babblelang.ir.hir`, with `IrEffect`/`AliasClass`, `Narrow`, `Convert`, and `Widen`) decoupled from the parsed AST, pass through a `BIP007`/`BIP016`-gated Nanopass optimizer (`-O1` default, `-O0` to disable: `HirEGraphSimplifyPass` over `org.babblelang.ir.egraph` combining constant folding, strict IEEE-754 algebraic, `idempotent`, and `injective`/`monotone` comparison simplification, intra-module and `babblec` AOT cross-module function/`record`-method & `borrow`-lambda inlining, `ScalarReplacePass` projection beta-reduction / `$unboxed` `borrow` entry points / non-escaping local `record` SROA, `FbipReusePass` in-place reuse for `unique` + `move(...)` collections and mutable `record`s, backward-liveness `@TERMINATING`-aware `HirDcePass`, alias-aware header+body `HirLicmPass`, and `HirPredicateReorderPass`; at `-O2`, `HirSccpPass` (conditional value-range propagation over `[min, max] \ holes` with discrete range-literal derivation, symbolic `0 <= i < arr.size()` array BCE, axiom `nonneg`/`positive`/`nonzero` and intra-/cross-module inferred return bounds, and bounds-driven JVM/WebAssembly 3.0 `div`/`rem`/`validateStep`/bounds-check lowering; [BIP047](docs/design/04-implemented/bip047_scalar-bounds.md)), dominator-scoped `HirAeGraphPass` (backed by a true Cranelift-style acyclic e-graph `AeGraph` + `ScopedHashMap` + `BitwiseRules` + `ConversionRules`, unifying cross-statement algebraic/bitwise rules, `injective`/`monotone` cancellation, GVN/CSE, `idempotent` collapse, `Convert`/`Narrow` folding, alias-aware store-to-load forwarding, and scoped path-sensitive branch equality; [BIP057](docs/design/04-implemented/bip057_cranelift-style-acyclic-egraph.md)), and `PipelineRewritePass` lifting `for`/`list`/`set`/counted-range pipelines into `org.babblelang.ir.egraph` `PIPE_*` E-nodes for joint stream fusion, filter fusion/reordering, map–filter push-down, `injective` `distinct` push-down, `monotone` range clamping/early-exit/whole-range pruning, and `associative` pairwise loop reduction directly on structured `HIR`, shared by both JVM and WebAssembly 3.0; `RM010`/`RM012`/`RM013`/`RM015`, [BIP014](docs/design/06-archived/bip014_optimization-passes.md), [BIP027](docs/design/06-archived/bip027_tackling-complexity-in-the-compiler.md), [BIP039](docs/design/06-archived/bip039_mir-deorbitation.md), [BIP042](docs/design/04-implemented/bip042_egraph-pipeline-rewrites.md), [BIP045](docs/design/05-reference/bip045_the-optimization-zoo.md), and [BIP061](docs/design/04-implemented/bip061_profile-guided-sroa-inlining-and-jvm-codegen.md) / [BIP064](docs/design/04-implemented/bip064_zstd-profile-guided-hir-and-jvm-optimizations.md) — retiring stale `checkedType` on static bindings, transitive SROA `classRef` forwarding, HotSpot C2 `< 325 B` codegen tightening & `ExprMeta.nonNull`, nominal JVM descriptors on TDZ-safe `def` and `var` fields + external `ThisFieldAssign` + zero-`unwrap`/void-`null` typed `ArrayOp` (`BIP064-I3`), empty-stack loop OSR normalization (`HirTryNormalize` on `While`/`For`) + `run$N` chunking/`NameCache` + same-module immutable `def` constant folding (`BIP064-I1`), unboxed `Convert` / `IntBounds`-proven `ProvenConvert` + `builtins.ba` `nothrow` conversion overloads + throwing cross-module inlining (`BIP064-I2`), IEEE-754 scalar floating-point comparisons, indexed `for`-over-`list` + `BabbleCompiledObject` + direct `instanceof`, and automatic `$u0` unboxed-record interface/method bridges across JVM & Wasm 3.0) before emitting compact JVM bytecode via `HirEmitter` + `HirSlotAllocator` with [ASM](https://asm.ow2.io/) (with name reads through caching `invokedynamic` sites from `-O1`, statement-position `valueNeeded` dead-result suppression, `IFNULL`/`IFNONNULL` null-comparison lowering, and `record` methods kept as per-class constants rather than instance fields), behind the same API. Names are resolved at compile time, so variables are JVM locals, compiled classes, records and objects are plain JVM classes extending `java.lang.Object` directly without a runtime base class (`BIP020-D18`) with direct `$new` factories and direct field/method dispatch (`BIP014-I4`), and interfaces are real JVM interfaces with direct `INVOKEINTERFACE` dispatch and exact-signature Java `implements` bridges (`RM003`, §20), other calls and member accesses are `invokedynamic` sites with inline caches (phases 1 to 3 of the [bytecode compiler design](docs/design/06-archived/bip001_bytecode-compiler.md)), Java functional-interface callbacks use cached `LambdaMetafactory` adapters (`RM003`), and static types from `BIP008`/`BIP011` lower all 8 non-nullable JVM primitives (`byte`, `short`, `int`, `long`, `float`, `double`, `bool`, `char`) across locals, closure cells, class fields, arithmetic, comparisons, `$spec` calls, module exports, arrays (`NEWARRAY`/`ANEWARRAY`/`ARRAYLENGTH`/`<X>ALOAD`/`<X>ASTORE`), and resolved Java calls/fields directly to unboxed JVM instructions (`RM001`/`RM005`, §19): up to 6,600x faster than the interpreter in the benchmarks.
 - [x] errors found before running: redefined names, misplaced `return`, `this` or `super`, incomplete or conflicting interface implementations, private members reached from outside.
-- [x] clean, predicate-free ANTLR4 grammar with zero embedded target-language code and `PredictionMode.SLL` fast-path parsing (see [Babble.g4](babble-core/src/main/antlr4/org/babblelang/parser/Babble.g4) and [BIP012](docs/design/06-archived/bip012_grammar-improvements.md)).
+- [x] clean, predicate-free ANTLR4 grammar with zero embedded target-language code and `PredictionMode.SLL` fast-path parsing (see [Babble.g4](babble-core/src/main/antlr4/org/babblelang/parser/Babble.g4), [BIP012](docs/design/06-archived/bip012_grammar-improvements.md), and [BIP069](docs/design/04-implemented/bip069_grammar-consistency-and-readability.md)).
 - [x] clean separation between grammar and implementation thanks to ANTLR4's parse tree & Visitor support. This allows the grammar to be reused in other contexts (IDEs ?) or by other languages (C# implementation ?).
 - [x] [JSR 223](http://www.jcp.org/en/jsr/detail?id=223) support: `javax.script` compatible API.
 - [x] interactive mode: a read-eval-print loop over sessions, in both modes and with the type checker, with line editing, history and completion on a terminal, `:type` and `:load` (see [BIP004](docs/design/04-implemented/bip004_repl.md)).
@@ -1092,7 +1095,7 @@ Implementation features:
 - [x] ErrorProne-inspired static bug & hygiene checks ([BIP066](docs/design/04-implemented/bip066_static-bug-and-hygiene-checks.md), `BIP066-I1`–`I5`): 25 native front-end checks split into provably impossible/spoofing compile errors (`E0005` Unicode bidi control characters, `E0125` `ExposedPrivateType`, `E0234` disjoint `==`/`!=` & `ImpossibleNullComparison`, `E0235` `CollectionIncompatibleType` & `ModifyingCollectionWithItself`, `E0236` `EqualsNaN`, `E0237` `BadShiftAmount`, `E0238` `ComparisonOutOfRange` & `ConstantOverflow`, `E0314` `DeadException` & unused pure expression) and semantic-opt-out hygiene warnings (`W0004` redundant `is`/`?.`/size `>= 0` or `< 0`, `W0006` `ListRemoveAmbiguous`, `W0007` `DuplicateMapKeys`, `W0008` `-0`/`-0L`, `W0009` float literal precision loss, `W0010` `IntLongMath`, `W0011` erroneous bitmask & `XorPower`, `W0012` mixed `and`/`or` & bitwise precedence, `W0013` self-comparison/identity binary/self-assignment with IEEE-754 float exemptions, `W0014` `DuplicateBranches`, `W0015` unreachable code/`finally` throw/uncommented `EmptyCatch`, `W0016`–`W0020` unused/write-only/never-reassigned `var`/unused private/unused generic type parameters, `W0021` `TypeParameterShadowing`, `W0022` `HidingField`, `W0023` swapped positional call arguments & ignored delegating `init` parameters) with zero `@SuppressWarnings` annotations.
 - [x] a code formatter: `java -jar babble-cli/target/babble-cli-1.0-SNAPSHOT.jar -format`.
 - [x] `.batest.md` specifications run in every mode (interpret, `-O0`, `-O1`, `-O2`, WebAssembly 3.0), with canonical `HIR` and `wat` goldens, `jvm` names listings (the Java packages, classes, and members a module compiles to), and `babble equivalent` blocks, which state an optimization's result as a hand-written Babble program compiling to the same `HIR` (see [BIP029](docs/design/04-implemented/bip029_batest-v2-and-ir-goldens.md) §3.7).
-- [x] the thirteen-engine `.batest.md` matrix ([BIP067](docs/design/04-implemented/bip067_eleven-engine-batest-matrix.md), [BIP050](docs/design/04-implemented/bip050_compiling-to-native.md) `BIP050-I3`): CI runs every case on the Java interpreter, the JVM and Wasm compilers at `-O0`, `-O1` and `-O2`, the Native C++17 compiler at `-O1` and `-O2`, `babblebabble` compiled at `-O2` for the JVM and for Wasm, and the Lean Babble Core interpreter and Featherweight verifier, sharded across jobs, with JaCoCo on every engine hosted on the JVM. A case an engine cannot judge declares it in the spec (`;; skip <engines>: <reason>`), and `BatestEngineGate` fails on any failure, undeclared or stale skip, or pass count below its ratcheted floor.
+- [x] the thirteen-engine `.batest.md` matrix ([BIP067](docs/design/04-implemented/bip067_eleven-engine-batest-matrix.md), [BIP050](docs/design/04-implemented/bip050_compiling-to-native.md) `BIP050-I3`): CI runs every case on the Java interpreter, the JVM and Wasm compilers at `-O0`, `-O1` and `-O2`, the Native C++17 compiler at `-O1` and `-O2`, `babblebabble` compiled at `-O2` for the JVM and for Wasm, and the Lean Babble Core interpreter and Featherweight verifier, sharded across jobs, with JaCoCo on every engine hosted on the JVM. A case an engine cannot judge declares it in the spec (`# skip <engines>: <reason>`), and `BatestEngineGate` fails on any failure, undeclared or stale skip, or pass count below its ratcheted floor.
 - [x] a fast, isolated HTTP `.batest.md` runner: standalone `java -jar babble-crib/target/babble-crib-1.0-SNAPSHOT.jar` serves `POST /crib?<options>`, `GET /health`, and `POST /recycle` over `jdk.httpserver` backed by a warm, poison-audited, killable worker JVM pool (~10–50 ms per 4-mode verified trial with automatic cross-mode parity diffing and optional isolated `wasm-O1`/`wasm-O2` execution; see [BIP041](docs/design/04-implemented/bip041_crib-server.md)).
 - [x] fast coverage probes & suite baselines in `-crib`: `POST /crib?probe=Class:line` (also `File.java:line`, `Class::method`, `Class:line:br`, and `babble.std.<mod>.ba:line[:br]`) reports in milliseconds whether each case reached given Java or stdlib source lines, methods, or branch arms, in each mode, and whether the `-Pbatest` coverage gate would credit them, through non-suspending one-shot JDWP breakpoints; optional `probeBaseline=<glob>` (relative to `--root`, backed by a file-fingerprinted cache cleared on `POST /recycle`) credits `:br` probes strictly over suite-missed arms and flags already-covered targets (see [BIP041](docs/design/04-implemented/bip041_crib-server.md) §9, `BIP041-I5`–`I6`).
 - [x] a static HTTP dev server: `java -jar babble-cli/target/babble-cli-1.0-SNAPSHOT.jar -dev-server [-b addr] [-p port] [-d dir] [-o none|info|verbose] [dir]` wraps JDK 21's `SimpleFileServer` (`jdk.httpserver`), accepting relative directories and serving `.html`, `.js`, `.mjs`, `.wasm`, and other web assets with proper MIME types for browser WebAssembly demos.
