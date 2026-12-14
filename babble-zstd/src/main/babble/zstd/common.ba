@@ -8,15 +8,15 @@ def math = import("std/math")
 export def MIN_LEVEL: int = 1
 export def DEFAULT_LEVEL: int = 3
 export def MAX_LEVEL: int = 19
-export def MAX_BLOCK_SIZE: int = 131072
-export def DEFAULT_MAX_WINDOW_SIZE: int = 134217728  # 128 MiB (windowLog 27, matching libzstd)
-export def DEFAULT_MAX_OUTPUT_SIZE: int = 268435456  # 256 MiB (one-shot decompress default)
+export def MAX_BLOCK_SIZE: int = 131_072
+export def DEFAULT_MAX_WINDOW_SIZE: int = 134_217_728  # 128 MiB (windowLog 27, matching libzstd)
+export def DEFAULT_MAX_OUTPUT_SIZE: int = 268_435_456  # 256 MiB (one-shot decompress default)
 
-# RFC 8878 magic numbers (signed two's-complement decimal; Babble has decimal literals only)
-export def ZSTD_MAGIC: int = -47205080            # 0xFD2FB528
-export def SKIPPABLE_MAGIC_BASE: int = 407710288  # 0x184D2A50
-export def SKIPPABLE_MAGIC_MASK: int = -16        # 0xFFFFFFF0
-export def DICT_MAGIC: int = -332356553           # 0xEC30A437
+# RFC 8878 magic numbers (32-bit unsigned hex literals, BIP069-D8)
+export def ZSTD_MAGIC: int = 0xFD2F_B528
+export def SKIPPABLE_MAGIC_BASE: int = 0x184D_2A50
+export def SKIPPABLE_MAGIC_MASK: int = 0xFFFF_FFF0
+export def DICT_MAGIC: int = 0xEC30_A437
 
 # Codec limits
 export def MAX_ENCODER_WINDOW_LOG: int = 23  # 8 MiB encoder window cap (BIP060-D4)
@@ -149,7 +149,7 @@ export def compressBound = fn (srcSize: int): int -> (
     if srcSize < 0 then (
         throw ZstdError(ZstdErrorKind.INVALID_ARGUMENT, "Negative source size: " + srcSize)
     )
-    if srcSize > 2139095000 then (
+    if srcSize > 2_139_095_000 then (
         throw ZstdError(ZstdErrorKind.LIMIT_EXCEEDED, "Source size exceeds compressBound limit: " + srcSize)
     )
     def margin = if srcSize < MAX_BLOCK_SIZE then ((MAX_BLOCK_SIZE - srcSize) >>> 11) else (0)
@@ -185,23 +185,23 @@ export def sliceBytes = fn (src: array of byte, offset: int, len: int): mut uniq
 
 # Little-endian integer reads
 export def readU16LE = fn (buf: array of byte, off: int): int -> (
-    (int(buf.get(off)) & 255) | ((int(buf.get(off + 1)) & 255) << 8)
+    (int(buf.get(off)) & 0xFF) | ((int(buf.get(off + 1)) & 0xFF) << 8)
 )
 
 export def readU24LE = fn (buf: array of byte, off: int): int -> (
-    (int(buf.get(off)) & 255) | ((int(buf.get(off + 1)) & 255) << 8) | ((int(buf.get(off + 2)) & 255) << 16)
+    (int(buf.get(off)) & 0xFF) | ((int(buf.get(off + 1)) & 0xFF) << 8) | ((int(buf.get(off + 2)) & 0xFF) << 16)
 )
 
 export def readI32LE = fn (buf: array of byte, off: int): int -> (
-    (int(buf.get(off)) & 255) | ((int(buf.get(off + 1)) & 255) << 8) | ((int(buf.get(off + 2)) & 255) << 16) | ((int(buf.get(off + 3)) & 255) << 24)
+    (int(buf.get(off)) & 0xFF) | ((int(buf.get(off + 1)) & 0xFF) << 8) | ((int(buf.get(off + 2)) & 0xFF) << 16) | ((int(buf.get(off + 3)) & 0xFF) << 24)
 )
 
 export def readU32LE = fn (buf: array of byte, off: int): long -> (
-    long(readI32LE(buf, off)) & 4294967295L
+    long(readI32LE(buf, off)) & 0xFFFF_FFFFL
 )
 
 export def readI64LE = fn (buf: array of byte, off: int): long -> (
-    def lo = long(readI32LE(buf, off)) & 4294967295L
+    def lo = long(readI32LE(buf, off)) & 0xFFFF_FFFFL
     def hi = long(readI32LE(buf, off + 4)) << 32
     lo | hi
 )
@@ -229,15 +229,14 @@ export def writeI32LE = fn (dst: mut array of byte, off: int, v: int): void -> (
 )
 
 export def writeI64LE = fn (dst: mut array of byte, off: int, v: long): void -> (
-    dst.set(off, u8(int(v & 255L)))
-    dst.set(off + 1, u8(int((v >>> 8) & 255L)))
-    dst.set(off + 2, u8(int((v >>> 16) & 255L)))
-    dst.set(off + 3, u8(int((v >>> 24) & 255L)))
-    dst.set(off + 4, u8(int((v >>> 32) & 255L)))
-    dst.set(off + 5, u8(int((v >>> 40) & 255L)))
-    dst.set(off + 6, u8(int((v >>> 48) & 255L)))
-    dst.set(off + 7, u8(int((v >>> 56) & 255L)))
-    null
+    dst.set(off, u8(int(v & 0xFFL)))
+    dst.set(off + 1, u8(int((v >>> 8) & 0xFFL)))
+    dst.set(off + 2, u8(int((v >>> 16) & 0xFFL)))
+    dst.set(off + 3, u8(int((v >>> 24) & 0xFFL)))
+    dst.set(off + 4, u8(int((v >>> 32) & 0xFFL)))
+    dst.set(off + 5, u8(int((v >>> 40) & 0xFFL)))
+    dst.set(off + 6, u8(int((v >>> 48) & 0xFFL)))
+    dst.set(off + 7, u8(int((v >>> 56) & 0xFFL)))
 )
 
 export def writeSkippableFrame = fn (payload: array of byte, variant: int = 0): mut unique array of byte -> (

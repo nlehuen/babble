@@ -14,7 +14,7 @@ export def inspectFrame = fn (data: array of byte, offset: int = 0, len: int = -
         throw common.ZstdError(common.ZstdErrorKind.TRUNCATED, "Truncated frame magic", offset)
     )
     def magic = common.readI32LE(data, offset)
-    if (magic & common.SKIPPABLE_MAGIC_MASK) == common.SKIPPABLE_MAGIC_BASE then (
+    if magic & common.SKIPPABLE_MAGIC_MASK == common.SKIPPABLE_MAGIC_BASE then (
         if actualLen < 8 then (
             throw common.ZstdError(common.ZstdErrorKind.TRUNCATED, "Truncated skippable frame header", offset)
         )
@@ -27,15 +27,15 @@ export def inspectFrame = fn (data: array of byte, offset: int = 0, len: int = -
     if actualLen < 5 then (
         throw common.ZstdError(common.ZstdErrorKind.TRUNCATED, "Truncated frame header descriptor", offset + 4)
     )
-    def fhd = int(data.get(offset + 4)) & 255
-    if (fhd & 8) != 0 or (fhd & 16) != 0 then (
+    def fhd = int(data.get(offset + 4)) & 0xFF
+    if fhd & 0x08 != 0 or fhd & 0x10 != 0 then (
         throw common.ZstdError(common.ZstdErrorKind.CORRUPTION, "Reserved or unused frame header bit is set", offset + 4)
     )
-    def dictIdFlag = fhd & 3
+    def dictIdFlag = fhd & 0x03
     def dictIdBytes = if dictIdFlag == 0 then (0) else if dictIdFlag == 1 then (1) else if dictIdFlag == 2 then (2) else (4)
-    def hasChecksum = (fhd & 4) != 0
-    def singleSegment = (fhd & 32) != 0
-    def fcsFlag = (fhd >>> 6) & 3
+    def hasChecksum = fhd & 0x04 != 0
+    def singleSegment = fhd & 0x20 != 0
+    def fcsFlag = (fhd >>> 6) & 0x03
     def fcsBytes = if fcsFlag == 0 then (if singleSegment then (1) else (0)) else if fcsFlag == 1 then (2) else if fcsFlag == 2 then (4) else (8)
     def winBytes = if singleSegment then (0) else (1)
     def headerSize = 5 + winBytes + dictIdBytes + fcsBytes
@@ -46,17 +46,17 @@ export def inspectFrame = fn (data: array of byte, offset: int = 0, len: int = -
     var p = offset + 5
     var windowSize = 0L
     if not singleSegment then (
-        def wd = int(data.get(p)) & 255
+        def wd = int(data.get(p)) & 0xFF
         p += 1
         def exp = wd >>> 3
-        def mant = wd & 7
+        def mant = wd & 0x07
         def base = 1L << (10 + exp)
         windowSize = base + (base >>> 3) * long(mant)
     )
 
     var dictId = 0
     if dictIdBytes == 1 then (
-        dictId = int(data.get(p)) & 255
+        dictId = int(data.get(p)) & 0xFF
         p += 1
     ) else if dictIdBytes == 2 then (
         dictId = common.readU16LE(data, p)
@@ -68,7 +68,7 @@ export def inspectFrame = fn (data: array of byte, offset: int = 0, len: int = -
 
     var contentSize: long? = null
     if fcsBytes == 1 then (
-        contentSize = long(int(data.get(p)) & 255)
+        contentSize = long(int(data.get(p)) & 0xFF)
     ) else if fcsBytes == 2 then (
         contentSize = long(common.readU16LE(data, p)) + 256L
     ) else if fcsBytes == 4 then (
@@ -86,10 +86,10 @@ export def inspectFrame = fn (data: array of byte, offset: int = 0, len: int = -
 
 # Compute how many total header bytes are required given the first 5 bytes of a standard frame.
 def standardHeaderLength = fn (fhd: int): int -> (
-    def dictIdFlag = fhd & 3
+    def dictIdFlag = fhd & 0x03
     def dictIdBytes = if dictIdFlag == 0 then (0) else if dictIdFlag == 1 then (1) else if dictIdFlag == 2 then (2) else (4)
-    def singleSegment = (fhd & 32) != 0
-    def fcsFlag = (fhd >>> 6) & 3
+    def singleSegment = fhd & 0x20 != 0
+    def fcsFlag = (fhd >>> 6) & 0x03
     def fcsBytes = if fcsFlag == 0 then (if singleSegment then (1) else (0)) else if fcsFlag == 1 then (2) else if fcsFlag == 2 then (4) else (8)
     def winBytes = if singleSegment then (0) else (1)
     5 + winBytes + dictIdBytes + fcsBytes
@@ -387,7 +387,7 @@ export def Decoder = class (
 
                     if this.hdrLen == 4 then (
                         def magic = common.readI32LE(this.hdrBuf, 0)
-                        if (magic & common.SKIPPABLE_MAGIC_MASK) == common.SKIPPABLE_MAGIC_BASE then (
+                        if magic & common.SKIPPABLE_MAGIC_MASK == common.SKIPPABLE_MAGIC_BASE then (
                             this.hdrNeeded = 8
                         ) else if magic == common.ZSTD_MAGIC then (
                             this.hdrNeeded = 5
