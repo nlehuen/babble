@@ -215,3 +215,74 @@ fn rleExpand (seed:byte) -> int {pure unique}
 contains babble::bb_prim_arr_fill
 contains babble::bb_prim_arr_copy
 ```
+
+## Sibling closure direct calls with transitive per-eval class capture (BIP050-I2, BIP050-I4)
+
+```babble
+;; skip interpreter-lean: unsupported: 'export'
+export def evalBvh = fn (k: int): int -> (
+    def N = interface (def f: fn (x: int): int)
+    def L = class (def v: int) implements N (def f = fn (x: int): int -> (this.v + x + k))
+    def build = fn (lo: int, hi: int): N -> (
+        if hi - lo <= 1 then (L(lo)) else (recurse(lo, (lo + hi) // 2))
+    )
+    def run = fn (): int -> (build(3, 7).f(5))
+    run()
+)
+println(evalBvh(10))
+```
+
+```stdout
+18
+```
+
+```hir
+;; hir -O0,-O1,-O2 fn=evalBvh
+fn evalBvh (k:int) -> int {pure unique}
+  (def N (iface-ref N))
+  (def L (class-ref L))
+  (def build (fn-ref build))
+  (def run (fn-ref run))
+  (call-fn run)
+```
+
+```cpp
+// cpp -O2 check module
+contains reinterpret_cast<const Env_
+```
+
+## Sibling closure calling local per-eval static method and overload set (BIP050-I2, BIP050-I4)
+
+```babble
+;; skip interpreter-lean: unsupported: 'export'
+export def evalSib = fn (k: int): int -> (
+    def C = class (def v: int) () static (
+        def bonus = fn (): int -> (k * 2)
+    )
+    def ov = overload(
+        fn (n: int): int -> (C(n).v + k),
+        fn (s: string): int -> (s.length() + k)
+    )
+    def run = fn (x: int | string): int -> (C.bonus() + ov(4) + ov(x))
+    run("ab")
+)
+println(evalSib(10))
+```
+
+```stdout
+46
+```
+
+```hir
+;; hir -O0,-O1,-O2 fn=evalSib
+fn evalSib (k:int) -> int {nothrow unique}
+  (def C (class-ref C))
+  (def ov (overload (fn-ref ov#1) (fn-ref ov#2)))
+  (def run (fn-ref run))
+  (call-fn run "ab")
+```
+
+```cpp
+// cpp -O2 check module
+contains babble::TypeIds::kOverloadSet
+```

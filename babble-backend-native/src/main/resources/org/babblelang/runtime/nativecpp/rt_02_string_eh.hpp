@@ -27,12 +27,17 @@ struct BabbleString {
     bool is_ascii() const noexcept { return utf8_len == utf16_len; }
 
     static uint32_t compute_utf16_len(const char* s, uint32_t n) noexcept {
-        uint32_t u16 = 0;
-        uint32_t i = 0;
+        const auto* bytes = reinterpret_cast<const uint8_t*>(s);
+        uint32_t i = simd::ascii_prefix_len(bytes, n);
+        if (BABBLE_LIKELY(i == n)) return n;
+        uint32_t u16 = i;
         while (i < n) {
-            uint8_t c = static_cast<uint8_t>(s[i]);
-            if (c < 0x80u) { u16 += 1; i += 1; }
-            else if ((c & 0xE0u) == 0xC0u) { u16 += 1; i += 2; }
+            uint8_t c = bytes[i];
+            if (c < 0x80u) {
+                uint32_t run = simd::ascii_prefix_len(bytes + i, n - i);
+                u16 += run;
+                i += run;
+            } else if ((c & 0xE0u) == 0xC0u) { u16 += 1; i += 2; }
             else if ((c & 0xF0u) == 0xE0u) { u16 += 1; i += 3; }
             else { u16 += 2; i += 4; }
         }
@@ -85,11 +90,12 @@ struct BabbleString {
     }
 
     static BabbleString* alloc_uninit(uint32_t utf8_n) {
-        void* mem = std::malloc(sizeof(BabbleString) + utf8_n);
+        uint16_t slab_flag = 0u;
+        void* mem = detail::bb_slab_alloc(sizeof(BabbleString) + utf8_n, &slab_flag);
         if (BABBLE_UNLIKELY(!mem)) std::abort();
         auto* str = static_cast<BabbleString*>(mem);
         str->hdr.rc = 1u;
-        str->hdr.flags = 0u;
+        str->hdr.flags = slab_flag;
         str->hdr.type_id = TypeIds::kString;
         str->utf8_len = utf8_n;
         str->utf16_len = utf8_n;
@@ -1082,9 +1088,7 @@ inline int32_t bb_str_hash_code(const RcStr& s, uint32_t site) {
     if (ch != 0 || p->utf8_len == 0) return ch;
     uint32_t h = 0;
     if (p->is_ascii()) {
-        for (uint32_t i = 0; i < p->utf8_len; ++i) {
-            h = 31u * h + static_cast<uint8_t>(p->data[i]);
-        }
+        h = simd::hash_ascii_31(reinterpret_cast<const uint8_t*>(p->data), p->utf8_len);
     } else {
         uint32_t len16 = p->utf16_len;
         for (uint32_t i = 0; i < len16; ++i) {

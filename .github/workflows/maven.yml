@@ -600,11 +600,6 @@ jobs:
         cmp -s examples/raytracer/target/jar.ppm examples/raytracer/assets/scene.ppm
         node examples/raytracer/target/raytracer-ppm.mjs > examples/raytracer/target/wasm.ppm
         cmp -s examples/raytracer/target/wasm.ppm examples/raytracer/assets/scene.ppm
-        java -jar babble-cli/target/babble-cli-1.0-SNAPSHOT.jar -compile -O2 \
-          examples/raytracer/raytracer_ppm.ba \
-          -target native -arch fat \
-          -root examples/raytracer \
-          -o examples/raytracer/target/raytracer-ppm.com
         sh examples/raytracer/target/raytracer-ppm.com > examples/raytracer/target/native.ppm
         cmp -s examples/raytracer/target/native.ppm examples/raytracer/assets/scene.ppm
     - name: Build and verify standalone examples/babblebabble via babble-maven-plugin

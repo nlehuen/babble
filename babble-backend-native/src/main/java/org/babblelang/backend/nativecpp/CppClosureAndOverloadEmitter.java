@@ -1024,7 +1024,12 @@ final class CppClosureAndOverloadEmitter {
             List<CppVal> branchArgVals =
                     adaptBranchArgs(ctx, argVals, br.binding(), site, od.meta().line());
             if (br.directFunctionId() >= 0
-                    && ctx.module.functions.containsKey(br.directFunctionId())) {
+                    && ctx.module.functions.containsKey(br.directFunctionId())
+                    && CppHirPredicates.canSynthesizeStackEnv(
+                            ctx,
+                            fe.linker.objects,
+                            ctx.module.functions.get(br.directFunctionId()),
+                            null)) {
                 FunctionEntry target = ctx.module.functions.get(br.directFunctionId());
                 CppCallAndCoreEmitter.BoundCall bound =
                         fe.calls.bindEvaluatedArgsWithOptMask(

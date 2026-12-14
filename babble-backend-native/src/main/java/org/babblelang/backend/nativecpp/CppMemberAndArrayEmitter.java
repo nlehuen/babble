@@ -3,6 +3,7 @@ package org.babblelang.backend.nativecpp;
 import java.util.ArrayList;
 import java.util.List;
 import org.babblelang.analysis.model.LoweringTargets;
+import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.backend.nativecpp.CppFunctionEmitter.CppVal;
 import org.babblelang.backend.nativecpp.CppFunctionEmitter.EmitCtx;
 import org.babblelang.backend.nativecpp.CppObjectModel.CaptureFieldInfo;
@@ -731,6 +732,32 @@ final class CppMemberAndArrayEmitter {
             target = ctx.module.functions.get(sc.targetFunctionId());
         } else if (sc.externalTarget() != null) {
             target = fe.linker.resolveExternalStaticOrTopFunction(ctx.module, sc.externalTarget());
+        }
+        if (target != null
+                && !CppHirPredicates.canSynthesizeStackEnv(
+                        ctx, objects, target, sc.receiver() != null ? "_" : null)) {
+            HirExpr sel =
+                    new HirExpr.DynamicSelect(
+                            sc.receiver(),
+                            null,
+                            sc.memberName(),
+                            false,
+                            ExprMeta.of(sc.meta().line(), PrimitiveKind.NONE));
+            HirExpr dynCallee =
+                    sc.overloadAltIndex() >= 0
+                            ? new HirExpr.OverloadSelect(
+                                    sel,
+                                    sc.overloadAltIndex(),
+                                    "",
+                                    true,
+                                    ExprMeta.of(sc.meta().line(), PrimitiveKind.NONE))
+                            : sel;
+            List<HirCallArg> callArgs =
+                    sc.args().stream().map(a -> new HirCallArg(null, a, false)).toList();
+            return fe.calls.emitDynamicCall(
+                    ctx,
+                    new HirExpr.DynamicCall(
+                            dynCallee, callArgs, sc.binding(), null, null, sc.meta()));
         }
         String explicitStaticThis = null;
         if (target != null && objects.isPerEvalStaticFn(target.modIdx(), target.fnId())) {

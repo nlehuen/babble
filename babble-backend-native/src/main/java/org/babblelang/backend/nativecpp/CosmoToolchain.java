@@ -146,6 +146,7 @@ public final class CosmoToolchain {
             cmd.add("-O0");
         } else {
             cmd.add("-O2");
+            cmd.add("-foptimize-sibling-calls");
         }
         if (options.debug() || hasSanitizer) {
             cmd.add("-g");
@@ -160,11 +161,7 @@ public final class CosmoToolchain {
         if (!compiler.isClangLike() && !hasSanitizer && !osName.contains("mac")) {
             cmd.add("-freorder-blocks-and-partition");
         }
-        if ("x86-64-v3".equals(options.cpu())) {
-            cmd.add("-march=x86-64-v3");
-        } else if ("native".equals(options.cpu()) && !compiler.isCosmo()) {
-            cmd.add("-march=native");
-        }
+        appendCpuFlags(cmd, compiler, options.cpu());
         if (!compiler.isCosmo()) {
             cmd.add("-pthread");
         }
@@ -215,10 +212,45 @@ public final class CosmoToolchain {
         return new EmitBundle(cppPath, headerPath, scriptPath);
     }
 
+    private static void appendCpuFlags(List<String> cmd, ResolvedCompiler compiler, String cpu) {
+        if (cpu == null || "baseline".equals(cpu)) {
+            return;
+        }
+        boolean dualArchCosmo =
+                compiler.isCosmo() && !compiler.executable().contains("-unknown-cosmo-");
+        if (dualArchCosmo) {
+            if ("x86-64-v3".equals(cpu) || "native".equals(cpu)) {
+                cmd.add("-Xx86_64-march=x86-64-v3");
+                cmd.add("-Xaarch64-march=armv8.2-a+simd");
+            }
+            return;
+        }
+        String osArch = System.getProperty("os.arch", "").toLowerCase(Locale.ROOT);
+        boolean isArm64 =
+                compiler.executable().contains("aarch64")
+                        || osArch.contains("aarch64")
+                        || osArch.contains("arm64");
+        if ("x86-64-v3".equals(cpu)) {
+            cmd.add(isArm64 ? "-march=armv8.2-a+simd" : "-march=x86-64-v3");
+        } else if ("native".equals(cpu)) {
+            cmd.add(
+                    compiler.isCosmo()
+                            ? (isArm64 ? "-march=armv8.2-a+simd" : "-march=x86-64-v3")
+                            : "-march=native");
+        }
+    }
+
     private static String buildCompileShellScript(NativeCompileOptions options) {
-        String optFlag = options.optLevel() == 0 ? "-O0" : "-O2";
+        String optFlag = options.optLevel() == 0 ? "-O0" : "-O2 -foptimize-sibling-calls";
         String dbgFlag = options.debug() ? " -g" : "";
-        String cpuFlag = "x86-64-v3".equals(options.cpu()) ? " -march=x86-64-v3" : "";
+        String cosmoCpuFlag =
+                ("x86-64-v3".equals(options.cpu()) || "native".equals(options.cpu()))
+                        ? " -Xx86_64-march=x86-64-v3 -Xaarch64-march=armv8.2-a+simd"
+                        : "";
+        String hostCpuFlag =
+                "x86-64-v3".equals(options.cpu())
+                        ? " -march=x86-64-v3"
+                        : ("native".equals(options.cpu()) ? " -march=native" : "");
         return """
         #!/usr/bin/env sh
         set -eu
@@ -227,32 +259,46 @@ public final class CosmoToolchain {
           COMPILER="$CXX"
           OUT="${1:-$DIR/program}"
           EXTRA_LIBS="-pthread"
+          CPU_FLAGS="%s"
         elif [ -n "${COSMOCC_HOME:-}" ] && [ -x "$COSMOCC_HOME/bin/cosmoc++" ]; then
           COMPILER="$COSMOCC_HOME/bin/cosmoc++"
           OUT="${1:-$DIR/program.com}"
           EXTRA_LIBS=""
+          CPU_FLAGS="%s"
         elif [ -x "${HOME:-}/.local/cosmocc/bin/cosmoc++" ]; then
           COMPILER="$HOME/.local/cosmocc/bin/cosmoc++"
           OUT="${1:-$DIR/program.com}"
           EXTRA_LIBS=""
+          CPU_FLAGS="%s"
         elif command -v cosmoc++ >/dev/null 2>&1; then
           COMPILER="cosmoc++"
           OUT="${1:-$DIR/program.com}"
           EXTRA_LIBS=""
+          CPU_FLAGS="%s"
         elif command -v g++ >/dev/null 2>&1; then
           COMPILER="g++"
           OUT="${1:-$DIR/program}"
           EXTRA_LIBS="-pthread"
+          CPU_FLAGS="%s"
         else
           COMPILER="clang++"
           OUT="${1:-$DIR/program}"
           EXTRA_LIBS="-pthread"
+          CPU_FLAGS="%s"
         fi
-        exec "$COMPILER" -std=c++17 %s%s -fwrapv -ffp-contract=off -fno-rtti%s $EXTRA_LIBS \\
+        exec "$COMPILER" -std=c++17 %s%s -fwrapv -ffp-contract=off -fno-rtti $CPU_FLAGS $EXTRA_LIBS \\
           -Wno-unused-variable -Wno-unused-function -Wno-unused-but-set-variable \\
           -I "$DIR" "$DIR/program.cpp" -o "$OUT"
         """
-                .formatted(optFlag, dbgFlag, cpuFlag);
+                .formatted(
+                        hostCpuFlag,
+                        cosmoCpuFlag,
+                        cosmoCpuFlag,
+                        cosmoCpuFlag,
+                        hostCpuFlag,
+                        hostCpuFlag,
+                        optFlag,
+                        dbgFlag);
     }
 
     /** Compiles {@code cppSource} into an executable at {@code outputExe}. */

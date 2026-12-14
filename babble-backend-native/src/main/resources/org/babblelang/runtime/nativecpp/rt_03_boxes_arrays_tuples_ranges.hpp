@@ -805,6 +805,14 @@ inline void bb_prim_arr_fill(
     if (off >= 0 && count <= arr->len - off) {
         if constexpr (sizeof(T) == 1) {
             std::memset(arr->data + off, static_cast<uint8_t>(val), static_cast<size_t>(count));
+        } else if constexpr (sizeof(T) == 4) {
+            uint32_t bits = 0;
+            __builtin_memcpy(&bits, &val, 4);
+            simd::fill_u32(reinterpret_cast<uint32_t*>(arr->data + off), static_cast<size_t>(count), bits);
+        } else if constexpr (sizeof(T) == 8) {
+            uint64_t bits = 0;
+            __builtin_memcpy(&bits, &val, 8);
+            simd::fill_u64(reinterpret_cast<uint64_t*>(arr->data + off), static_cast<size_t>(count), bits);
         } else {
             for (int32_t i = 0; i < count; ++i) {
                 arr->data[off + i] = val;

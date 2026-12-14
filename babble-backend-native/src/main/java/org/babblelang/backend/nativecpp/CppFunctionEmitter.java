@@ -194,7 +194,9 @@ final class CppFunctionEmitter {
         HirFunction fn = fe.hir();
         EmitCtx ctx = new EmitCtx(me, fe, fe.frameSymbol(), fe.returnType());
 
+        boolean hasSelfTail = CppHirPredicates.containsSelfTailCall(fn.body());
         List<String> sigParams = new ArrayList<>();
+        int selfSigIdx = -1;
         if (fn.ownerClassId() >= 0) {
             ClassInfo ci = linker.objects.classInModule(me.index, fn.ownerClassId());
             ctx.ownerClass = ci;
@@ -224,6 +226,7 @@ final class CppFunctionEmitter {
                                     false,
                                     ci.acyclic,
                                     ci.copyableValue);
+                    selfSigIdx = sigParams.size();
                     sigParams.add(selfT.cppName() + " _self");
                     ctx.thisExpr = "_self";
                     ctx.thisType = selfT;
@@ -263,6 +266,11 @@ final class CppFunctionEmitter {
             ctx.envExpr = "_env";
         }
 
+        boolean[] restrictFlags =
+                CppHirPredicates.computeRestrictFlags(fe, ctx.thisType, hasSelfTail);
+        if (selfSigIdx >= 0 && restrictFlags[0]) {
+            sigParams.set(selfSigIdx, ctx.thisType.cppName() + " BABBLE_RESTRICT _self");
+        }
         List<HirParam> params = fn.params();
         List<String> cellParamInits = new ArrayList<>();
         for (int i = 0; i < params.size(); i++) {
@@ -302,7 +310,8 @@ final class CppFunctionEmitter {
                                 + initExpr
                                 + ");");
             } else {
-                sigParams.add(pt.cppName() + " " + baseCpp);
+                String qual = restrictFlags[1 + i] ? " BABBLE_RESTRICT " : " ";
+                sigParams.add(pt.cppName() + qual + baseCpp);
                 if (p.var() != null) {
                     ctx.locals.put(
                             p.var().id(), new LocalSlot(p.var().id(), baseCpp, pt, false, false));
@@ -326,7 +335,6 @@ final class CppFunctionEmitter {
         }
         String decl = sig + ";";
 
-        boolean hasSelfTail = CppHirPredicates.containsSelfTailCall(fn.body());
         boolean hasTry = CppHirPredicates.containsTry(fn.body());
         boolean allTrivial =
                 fe.nothrow()
@@ -342,7 +350,7 @@ final class CppFunctionEmitter {
         if (allTrivial && CppHirPredicates.containsNonTrivialDef(linker.objects, fn.body())) {
             allTrivial = false;
         }
-        ctx.useMustTail = hasSelfTail && allTrivial && !hasTry;
+        ctx.useMustTail = linker.options.optLevel() > 0 && hasSelfTail && allTrivial && !hasTry;
         ctx.useTailLoop = false;
 
         // Function-entry setup (cell parameter boxing & initial _opt_mask defaults) must run ONCE

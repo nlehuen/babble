@@ -6,11 +6,14 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import org.babblelang.analysis.model.LoweringTargets;
+import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.analysis.model.VariableKind;
 import org.babblelang.backend.nativecpp.CppTypes.CppType;
+import org.babblelang.ir.hir.HirCaptureFreeAnalysis;
 import org.babblelang.ir.hir.HirClass;
 import org.babblelang.ir.hir.HirExpr;
 import org.babblelang.ir.hir.HirModule;
+import org.babblelang.ir.hir.HirVar;
 import org.babblelang.opt.HirRewriter;
 
 /**
@@ -652,5 +655,304 @@ final class CppHirPredicates {
                     return child;
                 });
         return hit[0];
+    }
+
+    /**
+     * Computes {@code BABBLE_RESTRICT} eligibility flags ({@code [0]} = {@code _self}, {@code [1 +
+     * i]} = parameter {@code i}) for raw-pointer parameters proven alias-free ({@code BIP050-I4}).
+     *
+     * <p>In Babble's {@code BIP044} hierarchy, concrete classes and typed primitive arrays have no
+     * class-to-class subtyping. A concrete raw-pointer parameter {@code S*} cannot alias any other
+     * root when (1) the function has no closure {@code _env}, self-tail loop, or {@code _opt_mask}
+     * holder rebinding, (2) the parameter binding is never reassigned, (3) no other parameter or
+     * {@code _self} can hold {@code S} (or erased {@code BabbleObj}/{@code BabbleHeader}), and (4)
+     * the function body is local-only (does not touch module globals or invoke external functions
+     * that might reach {@code *p} via a shared global).
+     */
+    static boolean[] computeRestrictFlags(
+            CppProgramLinker.FunctionEntry fe, CppType selfType, boolean hasSelfTail) {
+        var fn = fe.hir();
+        int n = fn.params().size();
+        boolean[] flags = new boolean[1 + n];
+        if (fe.hasEnv() || hasSelfTail || fe.hasOptMask()) {
+            return flags;
+        }
+        Set<Integer> assignedVars = new HashSet<>();
+        for (HirExpr s : fn.body()) {
+            if (!scanLocalRestrictBody(s, assignedVars)) {
+                return flags;
+            }
+        }
+        List<CppType> allSigTypes = new java.util.ArrayList<>(1 + n);
+        if (selfType != null) {
+            allSigTypes.add(selfType);
+        }
+        allSigTypes.addAll(fe.paramTypes());
+        if (isRestrictEligibleType(selfType, allSigTypes)) {
+            flags[0] = true;
+        }
+        for (int i = 0; i < n; i++) {
+            var p = fn.params().get(i);
+            if (p.var() != null && (p.var().cell() || assignedVars.contains(p.var().id()))) {
+                continue;
+            }
+            if (isRestrictEligibleType(fe.paramTypes().get(i), allSigTypes)) {
+                flags[1 + i] = true;
+            }
+        }
+        return flags;
+    }
+
+    private static boolean isRestrictEligibleType(CppType candidate, List<CppType> allSigTypes) {
+        if (!(candidate instanceof CppType.HeapRef hr) || !hr.isRawPointer()) {
+            return false;
+        }
+        String s = hr.structName();
+        if ("babble::BabbleObj".equals(s) || "babble::BabbleHeader".equals(s)) {
+            return false;
+        }
+        int potentialAliases = 0;
+        for (CppType other : allSigTypes) {
+            if (other instanceof CppType.AnyRef) {
+                return false;
+            }
+            if (other instanceof CppType.HeapRef ohr) {
+                String os = ohr.structName();
+                if (s.equals(os)
+                        || "babble::BabbleObj".equals(os)
+                        || "babble::BabbleHeader".equals(os)) {
+                    potentialAliases++;
+                }
+            }
+        }
+        return potentialAliases == 1;
+    }
+
+    private static boolean scanLocalRestrictBody(HirExpr expr, Set<Integer> assignedVars) {
+        if (expr == null) {
+            return true;
+        }
+        switch (expr) {
+            case HirExpr.VarAssign va -> assignedVars.add(va.var().id());
+            case HirExpr.NameRead ignored -> {
+                return false;
+            }
+            case HirExpr.NameAssign ignored -> {
+                return false;
+            }
+            case HirExpr.ModuleExportGet ignored -> {
+                return false;
+            }
+            case HirExpr.DirectBabbleCall ignored -> {
+                return false;
+            }
+            case HirExpr.DirectThisMethodCall ignored -> {
+                return false;
+            }
+            case HirExpr.DirectStaticMethodCall ignored -> {
+                return false;
+            }
+            case HirExpr.InterfaceCall ignored -> {
+                return false;
+            }
+            case HirExpr.SuperCall ignored -> {
+                return false;
+            }
+            case HirExpr.SafeCall ignored -> {
+                return false;
+            }
+            case HirExpr.DynamicCall ignored -> {
+                return false;
+            }
+            case HirExpr.DynamicSelect ignored -> {
+                return false;
+            }
+            case HirExpr.SelfRecurseCall ignored -> {
+                return false;
+            }
+            default -> {}
+        }
+        boolean[] ok = {true};
+        HirRewriter.rewriteChildren(
+                expr,
+                child -> {
+                    if (ok[0] && !scanLocalRestrictBody(child, assignedVars)) {
+                        ok[0] = false;
+                    }
+                    return child;
+                });
+        return ok[0];
+    }
+
+    static HirExpr unwrapCallee(HirExpr e) {
+        while (true) {
+            if (e instanceof HirExpr.Narrow n) e = n.operand();
+            else if (e instanceof HirExpr.Move m) e = m.operand();
+            else if (e instanceof HirExpr.Freeze f) e = f.operand();
+            else if (e instanceof HirExpr.TypeApply t) e = t.inner();
+            else if (e instanceof HirExpr.Literally l) e = l.body();
+            else if (e instanceof HirExpr.Convert cv
+                    && !cv.isChecked()
+                    && cv.targetKind() == PrimitiveKind.NONE) e = cv.operand();
+            else return e;
+        }
+    }
+
+    static boolean isPureDefinedCallee(HirExpr rawCallee) {
+        if (rawCallee == null) {
+            return true;
+        }
+        if (rawCallee.meta() != null && rawCallee.meta().checkedType() != null) {
+            return false;
+        }
+        HirExpr e = unwrapCallee(rawCallee);
+        if (e.meta() != null && e.meta().checkedType() != null) {
+            return false;
+        }
+        if (e instanceof HirExpr.FunctionRef) {
+            return true;
+        }
+        if (e instanceof HirExpr.VarRead vr) {
+            return vr.var().definitelyDefined() || !vr.var().mayBeUndefined();
+        }
+        return HirCaptureFreeAnalysis.isPureDefinedStaticCallee(e);
+    }
+
+    static boolean isBorrowableClosureLvalue(
+            CppFunctionEmitter.EmitCtx ctx, CppObjectModel objects, HirExpr rawCallee) {
+        if (rawCallee == null
+                || (rawCallee.meta() != null && rawCallee.meta().checkedType() != null)) {
+            return false;
+        }
+        HirExpr e = unwrapCallee(rawCallee);
+        if (!(e instanceof HirExpr.VarRead vr)
+                || (e.meta() != null && e.meta().checkedType() != null)) {
+            return false;
+        }
+        HirVar v = vr.var();
+        if (v.mutable()
+                || v.cell()
+                || (!v.definitelyDefined() && v.mayBeUndefined())
+                || ctx.module.localFnAliasVars.containsKey(v.id())) {
+            return false;
+        }
+        if (ctx.envExpr != null && ctx.function != null) {
+            for (HirVar ecv : ctx.function.hir().capturedVars()) {
+                if (ecv.id() == v.id()) {
+                    return !ecv.cell()
+                            && objects.resolveVarPayloadType(ctx.module, ecv)
+                                    instanceof CppType.AnyRef;
+                }
+            }
+        }
+        if (ctx.ownerClass != null && ctx.thisExpr != null && !ctx.locals.containsKey(v.id())) {
+            var cfi = ctx.ownerClass.captureByVarId.get(v.id());
+            if (cfi != null) {
+                return !cfi.isCell() && cfi.storageType() instanceof CppType.AnyRef;
+            }
+        }
+        if (ctx.ownerIface != null && !ctx.locals.containsKey(v.id())) {
+            var cfi = ctx.ownerIface.captureByVarId.get(v.id());
+            if (cfi != null) {
+                return !cfi.isCell() && cfi.storageType() instanceof CppType.AnyRef;
+            }
+        }
+        var slot = ctx.locals.get(v.id());
+        return slot != null
+                && !slot.isCell()
+                && !slot.needsDefFlag()
+                && slot.type() instanceof CppType.AnyRef;
+    }
+
+    static boolean canSynthesizeStackEnv(
+            CppFunctionEmitter.EmitCtx ctx,
+            CppObjectModel objects,
+            CppProgramLinker.FunctionEntry target,
+            String explicitStaticThisExpr) {
+        if (target == null || !target.hasEnv()) {
+            return true;
+        }
+        if (ctx.function != null
+                && ctx.function.modIdx() == target.modIdx()
+                && ctx.function.fnId() == target.fnId()
+                && ctx.envExpr != null
+                && explicitStaticThisExpr == null) {
+            return true;
+        }
+        if (target.modIdx() != ctx.module.index) {
+            return false;
+        }
+        for (HirVar cv : target.hir().capturedVars()) {
+            if (!isCaptureVarAvailableInCtx(ctx, cv)) {
+                return false;
+            }
+        }
+        if (objects.isPerEvalStaticFn(target.modIdx(), target.fnId())) {
+            return explicitStaticThisExpr != null
+                    || ctx.perEvalClassValExpr != null
+                    || (ctx.function != null
+                            && ctx.envExpr != null
+                            && objects.isPerEvalStaticFn(
+                                    ctx.function.modIdx(), ctx.function.fnId()));
+        }
+        return true;
+    }
+
+    private static boolean isCaptureVarAvailableInCtx(CppFunctionEmitter.EmitCtx ctx, HirVar cv) {
+        if (cv.cell()) {
+            var local = ctx.locals.get(cv.id());
+            if (local != null && local.isCell()) {
+                return true;
+            }
+            if (ctx.envExpr != null && ctx.function != null) {
+                for (HirVar ecv : ctx.function.hir().capturedVars()) {
+                    if (ecv.id() == cv.id() && ecv.cell()) {
+                        return true;
+                    }
+                }
+            }
+            if (ctx.ownerClass != null && ctx.thisExpr != null) {
+                var cfi = ctx.ownerClass.captureByVarId.get(cv.id());
+                if (cfi != null && cfi.isCell()) {
+                    return true;
+                }
+            }
+            if (ctx.ownerIface != null) {
+                var cfi = ctx.ownerIface.captureByVarId.get(cv.id());
+                if (cfi != null && cfi.isCell()) {
+                    return true;
+                }
+            }
+            return false;
+        }
+        if (ctx.module.localFnAliasVars.containsKey(cv.id())) {
+            return true;
+        }
+        if (ctx.envExpr != null && ctx.function != null) {
+            for (HirVar ecv : ctx.function.hir().capturedVars()) {
+                if (ecv.id() == cv.id()) {
+                    return true;
+                }
+            }
+        }
+        if (ctx.ownerClass != null
+                && ctx.thisExpr != null
+                && !ctx.locals.containsKey(cv.id())
+                && ctx.ownerClass.captureByVarId.containsKey(cv.id())) {
+            return true;
+        }
+        if (ctx.ownerIface != null
+                && !ctx.locals.containsKey(cv.id())
+                && ctx.ownerIface.captureByVarId.containsKey(cv.id())) {
+            return true;
+        }
+        if (ctx.thisExpr != null
+                && ctx.thisType != null
+                && !ctx.locals.containsKey(cv.id())
+                && ("this".equals(cv.name()) || cv.kind() == VariableKind.THIS)) {
+            return true;
+        }
+        var local = ctx.locals.get(cv.id());
+        return local != null && !local.needsDefFlag();
     }
 }

@@ -265,3 +265,71 @@ at deepCall (<input>:5)
 at deepCall (<input>:5)
 at <module> (<input>:7)
 ```
+
+## Disjoint concrete pointer parameters emit BABBLE_RESTRICT (BIP050-I4)
+
+```babble
+;; skip interpreter-lean: unsupported: 'array'
+export def scaleWeighted = fn (dst: mut array of double, weights: array of int): double -> (
+    var sum = 0.0
+    def n = dst.size()
+    for i in 0..<n then (
+        def v = dst.get(i) * double(weights.get(i))
+        dst.set(i, v)
+        sum += v
+    )
+    sum
+)
+def xs = (array of double).of(1.5, 2.5, 3.0)
+def ws = (array of int).of(2, 4, 5)
+println(scaleWeighted(xs, ws))
+```
+
+```stdout
+28.0
+```
+
+```hir
+;; hir -O0 fn=scaleWeighted
+fn scaleWeighted (dst:obj, weights:obj) -> double {unique}
+  (def sum 0.0:double)
+  (def n (array-op SIZE var(dst)))
+  (for-range i ..< 0:int var(n)
+    (block
+      (def v (*:double (array-op GET var(dst) var(i)) (proven-convert[double] (array-op GET var(weights) var(i)))))
+      (array-op SET var(dst) var(i) var(v))
+      (set sum += var(v))))
+  var(sum)
+```
+
+```hir
+;; hir -O1 fn=scaleWeighted
+fn scaleWeighted (dst:obj, weights:obj) -> double {unique}
+  (def sum 0.0:double)
+  (def n (array-op SIZE var(dst)))
+  (for-range i ..< 0:int var(n)
+    (block
+      (def v (*:double (array-op GET var(dst) var(i)) (proven-convert[double] (array-op GET var(weights) var(i)))))
+      (array-op SET var(dst) var(i) var(v))
+      (set sum += var(v))))
+  var(sum)
+```
+
+```hir
+;; hir -O2 fn=scaleWeighted
+fn scaleWeighted (dst:obj, weights:obj) -> double {unique}
+  (def sum 0.0:double)
+  (def n (array-op SIZE var(dst)))
+  (for-range i ..< 0:int var(n)
+    (block
+      (def v (*:double (array-op GET var(dst) var(i)) (proven-convert[double] (array-op GET var(weights) var(i)))))
+      (array-op SET var(dst) var(i) var(v))
+      (set sum += var(v))))
+  var(sum)
+```
+
+```cpp
+// cpp -O1,-O2 check fn=scaleWeighted
+contains babble::BabbleDoubleArray* BABBLE_RESTRICT
+contains const babble::BabbleIntArray* BABBLE_RESTRICT
+```

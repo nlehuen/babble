@@ -78,9 +78,6 @@ final class CppCallAndCoreEmitter {
             target = ctx.module.functions.get(c.targetFunctionId());
         } else if (c.externalTarget() != null) {
             target = fe.linker.resolveExternalStaticOrTopFunction(ctx.module, c.externalTarget());
-            if (c.callee() != null) {
-                fe.emitStmt(ctx, c.callee());
-            }
         }
         if (target == null) {
             if (c.callee() != null) {
@@ -94,6 +91,49 @@ final class CppCallAndCoreEmitter {
             fe.linker.reportUnsupported(c.meta().line(), "unresolved direct function call");
             return new CppVal("babble::Unit{}", CppTypes.UNIT);
         }
+        String explicitEnvPtr = null;
+        if (target.hasEnv()) {
+            boolean isSelfEnv =
+                    ctx.function != null
+                            && ctx.function.modIdx() == target.modIdx()
+                            && ctx.function.fnId() == target.fnId()
+                            && ctx.envExpr != null;
+            boolean isInlineLambda =
+                    CppHirPredicates.unwrapCallee(c.callee()) instanceof HirExpr.FunctionRef
+                            && CppHirPredicates.canSynthesizeStackEnv(
+                                    ctx, fe.linker.objects, target, null);
+            if (isSelfEnv) {
+                if (c.callee() != null && !CppHirPredicates.isPureDefinedCallee(c.callee())) {
+                    fe.emitStmt(ctx, c.callee());
+                }
+                explicitEnvPtr = ctx.envExpr;
+            } else if (!isInlineLambda && c.callee() != null) {
+                String envName = CppClosureAndOverloadEmitter.envStructName(target);
+                CppVal calleeVal = fe.exprs.evalCoerced(ctx, c.callee(), CppTypes.ANY);
+                if (CppHirPredicates.isBorrowableClosureLvalue(
+                        ctx, fe.linker.objects, c.callee())) {
+                    String cenvPtr = ctx.nextTemp("cenv");
+                    ctx.emitLine(
+                            "const "
+                                    + envName
+                                    + "* "
+                                    + cenvPtr
+                                    + " = reinterpret_cast<const "
+                                    + envName
+                                    + "*>(&("
+                                    + calleeVal.expr()
+                                    + ")->hdr);");
+                    explicitEnvPtr = cenvPtr;
+                } else {
+                    String closHold = ctx.nextTemp("cenv");
+                    ctx.emitLine("babble::BabbleAny " + closHold + " = " + calleeVal.expr() + ";");
+                    explicitEnvPtr =
+                            "reinterpret_cast<const " + envName + "*>(&" + closHold + "->hdr)";
+                }
+            }
+        } else if (c.callee() != null && !CppHirPredicates.isPureDefinedCallee(c.callee())) {
+            fe.emitStmt(ctx, c.callee());
+        }
         BoundCall bound =
                 bindArgsWithRestAndOptMask(
                         ctx,
@@ -105,6 +145,10 @@ final class CppCallAndCoreEmitter {
                         c.args(),
                         c.binding(),
                         c.meta().line());
+        if (explicitEnvPtr != null) {
+            return emitMethodOrFnCallWithPrefix(
+                    ctx, target, List.of(explicitEnvPtr), bound, c.meta());
+        }
         return emitFunctionInvocation(ctx, target, bound, c.meta());
     }
 
@@ -232,6 +276,7 @@ final class CppCallAndCoreEmitter {
         List<String> prefix = new ArrayList<>();
         if (target.hasEnv()) {
             if (ctx.function != null
+                    && ctx.function.modIdx() == target.modIdx()
                     && ctx.function.fnId() == target.fnId()
                     && ctx.envExpr != null
                     && explicitStaticThisExpr == null) {
@@ -596,7 +641,9 @@ final class CppCallAndCoreEmitter {
         // 1. Direct lambda/function-ref or inline class-expr invocation
         if (callee instanceof HirExpr.FunctionRef fr && !hasSpreadsInCallArgs(c.args())) {
             FunctionEntry target = ctx.module.functions.get(fr.functionId());
-            if (target != null) {
+            if (target != null
+                    && CppHirPredicates.canSynthesizeStackEnv(
+                            ctx, fe.linker.objects, target, null)) {
                 List<HirExpr> rawArgs = c.args().stream().map(HirCallArg::value).toList();
                 BoundCall bound =
                         bindArgsWithRestAndOptMask(

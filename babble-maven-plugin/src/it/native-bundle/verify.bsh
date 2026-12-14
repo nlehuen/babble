@@ -1,0 +1,44 @@
+import java.io.File;
+import java.nio.file.Files;
+import java.util.ArrayList;
+import java.util.List;
+
+int waitFor(Process proc) {
+    return ((Integer) Process.class.getMethod("waitFor", new Class[0])
+            .invoke(proc, new Object[0])).intValue();
+}
+
+File cppDir = new File(basedir, "target/cpp-src");
+File cppFile = new File(cppDir, "program.cpp");
+File hdrFile = new File(cppDir, "babble_rt.hpp");
+File shFile = new File(cppDir, "compile.sh");
+if (!cppFile.isFile() || !hdrFile.isFile() || !shFile.isFile()) {
+    throw new RuntimeException("Missing --emit-cpp bundle files under: " + cppDir);
+}
+
+File exe = new File(basedir, "target/native-bundle-app");
+if (!exe.isFile()) {
+    throw new RuntimeException("Missing native executable: " + exe);
+}
+
+byte[] head = Files.readAllBytes(exe.toPath());
+boolean isApe = head.length >= 2 && head[0] == (byte) 'M' && head[1] == (byte) 'Z';
+List cmd = new ArrayList();
+if (isApe) {
+    cmd.add("sh");
+}
+cmd.add(exe.getAbsolutePath());
+
+File outFile = new File(basedir, "target/verify-native.out");
+Process proc = new ProcessBuilder(cmd)
+        .redirectErrorStream(true)
+        .redirectOutput(outFile)
+        .start();
+int rc = waitFor(proc);
+String out = new String(Files.readAllBytes(outFile.toPath()), "UTF-8");
+if (rc != 0) {
+    throw new RuntimeException("native binary failed (exit " + rc + "): " + out);
+}
+if (!"Native sum: 55".equals(out.trim())) {
+    throw new RuntimeException("Unexpected output: " + out);
+}
