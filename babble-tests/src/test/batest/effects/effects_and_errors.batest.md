@@ -59,6 +59,7 @@ axiom requires at least one effect modifier
 ## Error: axiom must appear first before effect modifiers
 
 ```babble
+# skip interpreter-lean: expects a front-end error
 def f = fn nothrow axiom (): int -> ( 1 )
 ```
 

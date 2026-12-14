@@ -103,12 +103,14 @@ export def coerceArrayElem = fn (elemTag: string, elemTypeVal: Val?, nestedDims:
         case ArrayElemTag.BYTE then (
             if v is vals.ByteVal then (return v)
             if v is vals.IntVal and v.v >= -128 and v.v <= 127 then (return vals.ByteVal(byte(v.v)))
+            if v is vals.IntVal and v.v >= 128 and v.v <= 255 then (return vals.ByteVal(byte(v.v - 256)))
             vals.runtimeError("Array element type error: expected byte, got " + ops.describeVal(v))
         )
         case ArrayElemTag.SHORT then (
             if v is vals.ShortVal then (return v)
             if v is vals.ByteVal then (return vals.ShortVal(short(v.v)))
             if v is vals.IntVal and v.v >= -32768 and v.v <= 32767 then (return vals.ShortVal(short(v.v)))
+            if v is vals.IntVal and v.v >= 32768 and v.v <= 65535 then (return vals.ShortVal(short(v.v - 65536)))
             vals.runtimeError("Array element type error: expected short, got " + ops.describeVal(v))
         )
         case ArrayElemTag.INT then (

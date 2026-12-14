@@ -67,7 +67,7 @@ error\[E0239\]: Invalid scalar bound: literal 0x100 is out of range for byte.*
 ## Negative hex zero integer literal emits W0008 warning
 
 ```babble
-# skip babblebabble, interpreter-lean: front-end warning
+# skip babblebabble: front-end warning
 def z = -0x0
 assert(z == 0)
 ```
@@ -91,6 +91,8 @@ Warning: Floating-point literal loses precision as float: rounds to '0x1.0p0f'
 ## Leading zero on decimal int literal fails with E0007 and octal hint
 
 ```babble
+# skip babblebabble: expects a front-end error
+# skip interpreter-lean: expects a compile-time diagnostic
 def mode = 0755
 ```
 
@@ -103,6 +105,8 @@ error\[E0007\]: Lexical error.*leading zeros are not allowed on decimal literals
 ## Leading zero on decimal long literal fails with E0007
 
 ```babble
+# skip babblebabble: expects a front-end error
+# skip interpreter-lean: expects a compile-time diagnostic
 def z = 00L
 ```
 
@@ -193,6 +197,8 @@ error\[E0008\]: Lexical error.*invalid Unicode code point escape: \\u\{110000\}.
 ## Unterminated multiline comment fails with E0002 and closing hint
 
 ```babble
+# skip babblebabble: expects a front-end error
+# skip interpreter-lean: expects a compile-time diagnostic
 def x = 1
 #( unclosed comment
 ```
@@ -206,6 +212,8 @@ error\[E0002\]: Lexical error.*unterminated multiline comment.*
 ## Non-associative range chaining fails with E0006
 
 ```babble
+# skip babblebabble: expects a front-end error
+# skip interpreter-lean: expects a compile-time diagnostic
 def r = 1..2..3
 ```
 
@@ -218,6 +226,8 @@ error\[E0006\]: Syntax error: operators '\.\.' and '\.\.' cannot be chained with
 ## Non-associative predicate chaining fails with E0006
 
 ```babble
+# skip babblebabble: expects a front-end error
+# skip interpreter-lean: expects a compile-time diagnostic
 def f = fn (x: int): bool -> (0 <= x < 10)
 ```
 
@@ -230,6 +240,8 @@ error\[E0006\]: Syntax error: operators '<=' and '<' cannot be chained without p
 ## Non-associative right-hand is/in predicate chaining fails with E0006
 
 ```babble
+# skip babblebabble: expects a front-end error
+# skip interpreter-lean: expects a compile-time diagnostic
 def x: any = 1
 def bad = true == x is int
 ```
@@ -242,6 +254,8 @@ error\[E0006\]: Syntax error: operators '==' and 'is' cannot be chained without 
 ## Non-associative right-hand in predicate chaining fails with E0006
 
 ```babble
+# skip babblebabble: expects a front-end error
+# skip interpreter-lean: expects a compile-time diagnostic
 def bad = true == 1 in list(1)
 ```
 
@@ -253,6 +267,8 @@ error\[E0006\]: Syntax error: operators '==' and 'in' cannot be chained without 
 ## Non-associative right-hand not-in predicate chaining fails with E0006
 
 ```babble
+# skip babblebabble: expects a front-end error
+# skip interpreter-lean: expects a compile-time diagnostic
 def bad = true == 1 not in list(1)
 ```
 
@@ -264,6 +280,8 @@ error\[E0006\]: Syntax error: operators '==' and 'not in' cannot be chained with
 ## Legacy while-then syntax emits E0010 help pointing to do
 
 ```babble
+# skip babblebabble: expects a front-end error
+# skip interpreter-lean: expects a compile-time diagnostic
 var x = 0
 while (x < 3) #( inline comment #) then (x += 1)
 ```
@@ -277,6 +295,8 @@ error\[E0010\]: Syntax error: unexpected 'then'.*
 ## Legacy for-then syntax emits E0010 help pointing to do
 
 ```babble
+# skip babblebabble: expects a front-end error
+# skip interpreter-lean: expects a compile-time diagnostic
 for x in 0..3 then (discard(x))
 ```
 
@@ -289,6 +309,8 @@ error\[E0010\]: Syntax error: unexpected 'then'.*
 ## Misplaced then inside parenthesized expression fails with E0010
 
 ```babble
+# skip babblebabble: expects a front-end error
+# skip interpreter-lean: expects a compile-time diagnostic
 def bad = (1 then 2)
 ```
 
@@ -300,6 +322,8 @@ error\[E0010\]: Syntax error: unexpected 'then'.*
 ## Misplaced then at start of input fails with E0010
 
 ```babble
+# skip babblebabble: expects a front-end error
+# skip interpreter-lean: expects a compile-time diagnostic
 then
 ```
 
@@ -311,6 +335,8 @@ error\[E0010\]: Syntax error: unexpected 'then'.*
 ## Misplaced then after completed while-do body fails with E0010
 
 ```babble
+# skip babblebabble: expects a front-end error
+# skip interpreter-lean: expects a compile-time diagnostic
 while false do (1) then
 ```
 
@@ -322,6 +348,8 @@ error\[E0010\]: Syntax error: unexpected 'then'.*
 ## Out-of-order function effect modifiers emit canonical BIP044 order hint
 
 ```babble
+# skip babblebabble: expects a front-end error
+# skip interpreter-lean: expects a compile-time diagnostic
 def f = fn threadsafe mut () -> ()
 ```
 
@@ -334,6 +362,8 @@ error\[E0010\]: Syntax error: unexpected 'mut'.*
 ## Duplicate axiom modifier in function header emits canonical BIP044 order hint
 
 ```babble
+# skip babblebabble: expects a front-end error
+# skip interpreter-lean: expects a compile-time diagnostic
 def f = fn axiom axiom () -> ()
 ```
 
@@ -346,6 +376,8 @@ error\[E0010\]: Syntax error: unexpected 'axiom'.*
 ## Invalid identifier suffix on long literal fails with E0004
 
 ```babble
+# skip babblebabble: expects a front-end error
+# skip interpreter-lean: expects a compile-time diagnostic
 def bad = 10Lfoo
 ```
 
@@ -357,6 +389,8 @@ error\[E0004\]: Syntax error: unexpected 'foo'.*
 ## Invalid identifier suffix on float literal fails with E0004
 
 ```babble
+# skip babblebabble: expects a front-end error
+# skip interpreter-lean: expects a compile-time diagnostic
 def bad = 1.5ffoo
 ```
 
@@ -368,6 +402,8 @@ error\[E0004\]: Syntax error: unexpected 'foo'.*
 ## Unclosed parenthesis before top-level def declaration fails with E0011
 
 ```babble
+# skip babblebabble: expects a front-end error
+# skip interpreter-lean: expects a compile-time diagnostic
 def f: fn (int,
 def b = 3
 ```
@@ -381,6 +417,8 @@ error\[E0011\]: Syntax error: unexpected 'def'.*
 ## Unclosed parenthesis before top-level var declaration fails with E0011
 
 ```babble
+# skip babblebabble: expects a front-end error
+# skip interpreter-lean: expects a compile-time diagnostic
 def f: fn (int,
 var b = 3
 ```
@@ -394,6 +432,8 @@ error\[E0011\]: Syntax error: unexpected 'var'.*
 ## Unclosed parenthesis before top-level export declaration fails with E0011
 
 ```babble
+# skip babblebabble: expects a front-end error
+# skip interpreter-lean: expects a compile-time diagnostic
 def f: fn (int,
 export def b = 3
 ```
@@ -425,7 +465,7 @@ assert(p.first == 1 and p.second == 3)
 ## Reserved keywords allowed as member definitions and dot selectors
 
 ```babble
-# skip interpreter-lean: unsupported: 'object'
+# skip verifier-lean: outside the fragment: named arguments
 def api = object (
     def do = 10
     def catch = 5
@@ -437,7 +477,7 @@ assert(api.match(a: api.do, b: api.catch,) == 15)
 ## Nullable tuple shorthand with union and function elements
 
 ```babble
-# skip interpreter-lean: unsupported: 'tuple'
+# skip verifier-lean: outside the fragment: comparison with null
 def t: tuple? of (int | string, fn (): int,) = null
 assert(t == null)
 t

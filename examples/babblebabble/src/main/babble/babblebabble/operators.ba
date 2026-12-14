@@ -1106,22 +1106,53 @@ export def stripUnderscores = fn (raw: string): string -> (
     sb.toString()
 )
 
-def parseRadixLong = fn (digits: string, radix: int): long -> (
+def digitInRadix = fn (c: char, radix: int, raw: string): int -> (
+    def d = if c >= '0' and c <= '9' then (
+        int(c) - int('0')
+    ) else if c >= 'a' and c <= 'f' then (
+        10 + int(c) - int('a')
+    ) else if c >= 'A' and c <= 'F' then (
+        10 + int(c) - int('A')
+    ) else (
+        vals.runtimeError("Invalid digit in literal: " + raw)
+        0
+    )
+    if d < 0 or d >= radix then (
+        vals.runtimeError("Invalid digit in literal: " + raw)
+    )
+    d
+)
+
+def parseUnsignedInt32 = fn (digits: string, radix: int, raw: string): int -> (
+    if digits.isEmpty() then (
+        vals.runtimeError("Integer out of range: " + raw)
+    )
     var acc = 0L
     var i = 0
     while i < digits.length() do (
-        def c = digits.charAt(i)
-        def d = if c >= '0' and c <= '9' then (
-            int(c) - int('0')
-        ) else if c >= 'a' and c <= 'f' then (
-            10 + int(c) - int('a')
-        ) else if c >= 'A' and c <= 'F' then (
-            10 + int(c) - int('A')
-        ) else (
-            vals.runtimeError("Invalid digit in literal: " + digits)
-            0
-        )
+        def d = digitInRadix(digits.charAt(i), radix, raw)
         acc = acc * long(radix) + long(d)
+        if acc > 0xFFFF_FFFFL then (
+            vals.runtimeError("Integer out of range: " + raw)
+        )
+        i += 1
+    )
+    if acc >= 0x8000_0000L then (int(acc - 0x1_0000_0000L)) else (int(acc))
+)
+
+def parseUnsignedInt64 = fn (digits: string, radix: int, raw: string): long -> (
+    if digits.isEmpty() then (
+        vals.runtimeError("Out of long range: " + raw)
+    )
+    def shift = if radix == 16 then (60) else if radix == 8 then (61) else (63)
+    var acc = 0L
+    var i = 0
+    while i < digits.length() do (
+        def d = digitInRadix(digits.charAt(i), radix, raw)
+        if (acc >>> shift) != 0L then (
+            vals.runtimeError("Out of long range: " + raw)
+        )
+        acc = (acc << (64 - shift)) | long(d)
         i += 1
     )
     acc
@@ -1130,13 +1161,13 @@ def parseRadixLong = fn (digits: string, radix: int): long -> (
 export def parseIntLit = fn (raw: string): shared Val -> (
     def clean = stripUnderscores(raw)
     if clean.startsWith("0x") or clean.startsWith("0X") then (
-        return vals.IntVal(int(parseRadixLong(clean.substring(2), 16)))
+        return vals.IntVal(parseUnsignedInt32(clean.substring(2), 16, raw))
     )
     if clean.startsWith("0b") or clean.startsWith("0B") then (
-        return vals.IntVal(int(parseRadixLong(clean.substring(2), 2)))
+        return vals.IntVal(parseUnsignedInt32(clean.substring(2), 2, raw))
     )
     if clean.startsWith("0o") or clean.startsWith("0O") then (
-        return vals.IntVal(int(parseRadixLong(clean.substring(2), 8)))
+        return vals.IntVal(parseUnsignedInt32(clean.substring(2), 8, raw))
     )
     try (
         vals.IntVal(int(clean))
@@ -1147,17 +1178,17 @@ export def parseIntLit = fn (raw: string): shared Val -> (
 
 export def parseLongLit = fn (raw: string): shared Val -> (
     var clean = stripUnderscores(raw)
-    if clean.endsWith("L") then (
+    if clean.endsWith("L") or clean.endsWith("l") then (
         clean = clean.substring(0, clean.length() - 1)
     )
     if clean.startsWith("0x") or clean.startsWith("0X") then (
-        return vals.LongVal(parseRadixLong(clean.substring(2), 16))
+        return vals.LongVal(parseUnsignedInt64(clean.substring(2), 16, raw))
     )
     if clean.startsWith("0b") or clean.startsWith("0B") then (
-        return vals.LongVal(parseRadixLong(clean.substring(2), 2))
+        return vals.LongVal(parseUnsignedInt64(clean.substring(2), 2, raw))
     )
     if clean.startsWith("0o") or clean.startsWith("0O") then (
-        return vals.LongVal(parseRadixLong(clean.substring(2), 8))
+        return vals.LongVal(parseUnsignedInt64(clean.substring(2), 8, raw))
     )
     try (
         vals.LongVal(long(clean))
