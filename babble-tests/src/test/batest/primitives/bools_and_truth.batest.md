@@ -67,6 +67,18 @@ assert(truthy(dyn("")))
 assert(truthy(dyn("hi")))
 ```
 
+## Truthiness of unboxed nullable scalars (`int?`, `bool?`, `double?`)
+
+```babble
+;; skip verifier-lean: Featherweight stuck on a condition that is not a boolean
+def truthyOpt = fn (xi: int?, xb: bool?, xd: double?): int -> (
+    (if xi then (1) else (0)) + (if xb then (10) else (0)) + (if xd then (100) else (0))
+)
+assert(truthyOpt(null, null, null) == 0)
+assert(truthyOpt(0, false, 0.0) == 0)
+assert(truthyOpt(7, true, 0.25) == 111)
+```
+
 ## Error: Assertion failed: 1==2
 
 ```babble

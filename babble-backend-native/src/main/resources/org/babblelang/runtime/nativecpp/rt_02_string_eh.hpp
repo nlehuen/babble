@@ -1662,7 +1662,7 @@ inline bool bb_truth(Unit) noexcept { return false; }
 inline bool bb_truth(const RcStr& s) noexcept { return !s.is_null(); }
 inline bool bb_truth(const RcExc& e) noexcept { return !e.is_null(); }
 template <typename T>
-inline bool bb_truth(const Opt<T>& o) noexcept { return o.has; }
+inline bool bb_truth(const Opt<T>& o) noexcept { return o.has && bb_truth(o.val); }
 template <typename T>
 inline bool bb_truth(const unique_ptr<T>& p) noexcept { return !p.is_null(); }
 template <typename T>
