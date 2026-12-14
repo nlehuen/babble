@@ -21,16 +21,16 @@ p.norm2() + sumTail(10, 0)`,
     fn (x: int): int -> (base + x)
 )
 def add10 = makeAdder(10)
-def mask = ((240 & 60) | 5) ^ 1
+def mask = ((0xF0 & 0x3C) | 0x05) ^ 0x01
 println("add10(32)=", add10(32))
 println("mask=", mask)
 println("shifted=", mask << 2)
 add10(mask)`,
-  exceptions: `var log = list()
+  exceptions: `def log = list of string ()
 try (
     log.add("try")
     throw exception("handled in Wasm!")
-) catch e: exception then (
+) catch e: exception (
     log.add("catch:" + e.getMessage())
 ) finally (
     log.add("finally")
