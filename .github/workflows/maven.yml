@@ -500,14 +500,14 @@ jobs:
         if-no-files-found: error
 
   native-engines:
-    name: Native C++17 -${{ matrix.opt }} (${{ matrix.shard }}/4)
+    name: Native C++17 -${{ matrix.opt }} (${{ matrix.shard }}/8)
     needs: build
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
         opt: [O2, O1]
-        shard: [0, 1, 2, 3]
+        shard: [0, 1, 2, 3, 4, 5, 6, 7]
     steps:
     - uses: actions/checkout@v7
     - name: Set up JDK 21
@@ -525,7 +525,7 @@ jobs:
       run: |
         mkdir -p ~/.m2/repository/org
         cp -a target/m2-babble/babblelang ~/.m2/repository/org/
-    - name: Run shard ${{ matrix.shard }}/4 on compiler-native (-${{ matrix.opt }}) with JaCoCo (BIP050, BIP067)
+    - name: Run shard ${{ matrix.shard }}/8 on compiler-native (-${{ matrix.opt }}) with JaCoCo (BIP050, BIP067)
       run: |
         set -euo pipefail
         mkdir -p native-outcomes
@@ -543,7 +543,7 @@ jobs:
           org.apache.maven.plugins:maven-surefire-plugin:test@"${EXEC_ID}" \
           -Dtest=NativeBatestTestCase \
           -Dbatest.record="${{ github.workspace }}/native-outcomes" \
-          -Dbatest.shard="${{ matrix.shard }}/4"
+          -Dbatest.shard="${{ matrix.shard }}/8"
         cp "babble-tests/target/jacoco-${ENGINE}.exec" native-outcomes/
     - name: Upload native engine outcomes and coverage
       uses: actions/upload-artifact@v7
