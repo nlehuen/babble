@@ -51,22 +51,31 @@ final class InterpreterFrames {
         return frames;
     }
 
+    private static final InterpreterFrames SHARED_SCOPE = new InterpreterFrames();
+
     /**
-     * Installs a fresh {@link InterpreterFrames} stack for an independent root evaluation or
-     * work-stolen {@code parallel} worker task, returning any outer thread-local stack to restore.
+     * Enters a fresh {@link InterpreterFrames} stack when {@code isolate} is {@code true} (for an
+     * independent root evaluation or work-stolen {@code parallel} worker task), returning a token
+     * for {@link #leave(InterpreterFrames)}.
      */
-    static InterpreterFrames enterIsolated() {
+    static InterpreterFrames enter(boolean isolate) {
+        if (!isolate) {
+            return SHARED_SCOPE;
+        }
         InterpreterFrames prev = CURRENT.get();
         CURRENT.set(new InterpreterFrames());
         return prev;
     }
 
-    /** Restores an outer {@link InterpreterFrames} stack saved by {@link #enterIsolated()}. */
-    static void restoreIsolated(InterpreterFrames prev) {
-        if (prev == null) {
+    /** Restores the thread-local {@link InterpreterFrames} state saved by {@link #enter}. */
+    static void leave(InterpreterFrames saved) {
+        if (saved == SHARED_SCOPE) {
+            return;
+        }
+        if (saved == null) {
             CURRENT.remove();
         } else {
-            CURRENT.set(prev);
+            CURRENT.set(saved);
         }
     }
 
