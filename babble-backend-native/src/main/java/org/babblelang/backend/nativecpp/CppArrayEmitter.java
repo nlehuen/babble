@@ -28,7 +28,7 @@ final class CppArrayEmitter {
     CppVal emitArrayCreate(EmitCtx ctx, HirExpr.ArrayCreate ac) {
         int site = fe.recordSite(ctx, ac.meta());
         Capability cap = ac.meta().frozen() ? Capability.CONST_UNIQUE : Capability.MUT_UNIQUE;
-        CppType arrType = CppTypes.fromExpr(ac, objects);
+        CppType arrType = CppTypes.fromExpr(ac, objects.forModule(ctx.module));
         CppType.HeapRef hr =
                 arrType instanceof CppType.HeapRef h
                         ? h
@@ -451,7 +451,7 @@ final class CppArrayEmitter {
                                         ao.elemKind(), rCap, BorrowFlavor.RAW_PTR, true),
                                 ao.meta().line());
             } else if (ao.elementType() instanceof HirArrayElementType.BabbleType) {
-                CppType recvInf = CppTypes.fromExpr(ao.receiver(), objects);
+                CppType recvInf = CppTypes.fromExpr(ao.receiver(), objects.forModule(ctx.module));
                 CppType targetCoerce =
                         (recvInf instanceof CppType.HeapRef rhr && rhr.podArrayElem() != null)
                                 ? rhr.withCapAndBorrow(rCap, BorrowFlavor.RAW_PTR).asNullable(true)
@@ -460,7 +460,8 @@ final class CppArrayEmitter {
             } else if (ao.arrayClass() != null
                     && ao.arrayClass().isArray()
                     && !ao.arrayClass().getComponentType().isPrimitive()) {
-                CppType recvInferred = CppTypes.fromExpr(ao.receiver(), objects);
+                CppType recvInferred =
+                        CppTypes.fromExpr(ao.receiver(), objects.forModule(ctx.module));
                 if (recvInferred instanceof CppType.HeapRef rhr
                         && (rhr.arrayElemKind().isPrimitive() || rhr.podArrayElem() != null)) {
                     recv =
@@ -482,7 +483,7 @@ final class CppArrayEmitter {
                 } else if (ao.kind()
                                 == org.babblelang.analysis.model.LoweringTargets.ArrayOpKind.SET
                         && ao.args().size() >= 2
-                        && CppTypes.fromExpr(ao.args().get(1), objects)
+                        && CppTypes.fromExpr(ao.args().get(1), objects.forModule(ctx.module))
                                 instanceof CppType.PodRecord pod) {
                     recv =
                             fe.exprs.coerce(

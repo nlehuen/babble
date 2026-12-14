@@ -68,15 +68,17 @@ public final class CppProgramLinker {
         final Map<String, GlobalEntry> globals = new LinkedHashMap<>();
         final Map<Integer, FunctionEntry> functions = new LinkedHashMap<>();
         final Map<String, Integer> topLevelFnBindings = new HashMap<>();
-        final Map<String, Integer> topLevelClassBindings = new HashMap<>();
-        final Map<String, Integer> topLevelIfaceBindings = new HashMap<>();
+        final Map<String, ClassInfo> topLevelClassBindings = new HashMap<>();
+        final Map<String, IfaceInfo> topLevelIfaceBindings = new HashMap<>();
         final Map<String, Integer> staticImportTargets = new HashMap<>();
         final Map<Integer, PrimitiveKind> inferredOptVars = new HashMap<>();
         final Map<Integer, CppType> inferredVarTypes = new HashMap<>();
         final Set<Integer> nullableVarIds = new HashSet<>();
         final Map<Integer, Integer> localFnAliasVars = new HashMap<>();
-        final Map<Integer, Integer> localClassAliasVars = new HashMap<>();
+        final Map<Integer, ClassInfo> localClassAliasVars = new HashMap<>();
         final Map<Integer, String> localBuiltinAliasVars = new HashMap<>();
+        final Set<String> reassignedGlobalNames = new HashSet<>();
+        final Set<String> innerNamespaceDefNames = new HashSet<>();
 
         ModuleEntry(int index, ModuleInput input) {
             this.index = index;
@@ -228,19 +230,26 @@ public final class CppProgramLinker {
             }
         }
 
-        // Phase 1: Closed-world class/record/interface/enum ID discovery
+        // Phase 1: Closed-world class/record/interface/enum ID discovery & field/$ITable slot types
         objects.discoverAll(modules);
+        objects.preResolveFieldAndSlotTypes();
 
-        // Phase 2: Pre-scan module variables, globals, and functions using closed-world
-        // TypeResolver
+        // Phase 2a: Pre-scan namespace/reassignments, cross-module type aliases, and static defs
+        for (ModuleEntry me : modules) {
+            CppModuleTypeResolver.preScanNamespaceAndReassignments(me);
+        }
+        CppModuleTypeResolver.discoverAllTopLevelBindings(this);
+        objects.refineImmutableStaticFieldTypes();
+
+        // Phase 2b: Pre-scan module variables, globals, and functions using closed-world resolver
         for (ModuleEntry me : modules) {
             discoverModuleGlobalsAndVars(me);
         }
         for (ModuleEntry me : modules) {
             discoverModuleFunctions(me);
         }
-        // Phase 3: Finalize field layouts, constructors, interface bitsets, and $ITable slots
-        objects.resolveLayoutsAndITables();
+        // Phase 3: Finalize closure/class captures and constructors
+        objects.resolveCapturesAndConstructors();
         CppNoGcChecker.check(this);
 
         if (!errors.isEmpty()) {
@@ -337,36 +346,14 @@ public final class CppProgramLinker {
         }
         if (stmt instanceof HirExpr.Def d && d.var() == null) {
             HirExpr rawVal = d.value() != null ? unwrapZeroCost(d.value()) : null;
-            if (!me.globals.containsKey(d.name())) {
-                if (rawVal instanceof HirExpr.FunctionRef fr) {
-                    HirFunction targetFn = hir.functions().get(fr.functionId());
-                    if (targetFn != null
-                            && targetFn.capturedVars().isEmpty()
-                            && !objects.isPerEvalStaticFn(me.index, fr.functionId())) {
-                        me.topLevelFnBindings.put(d.name(), fr.functionId());
-                    }
-                } else if (rawVal instanceof HirExpr.ClassExpr ce) {
-                    ClassInfo ci = objects.classInModule(me.index, ce.classId());
-                    if (ci != null && !ci.hir.isObject() && !ci.perEval) {
-                        me.topLevelClassBindings.put(d.name(), ce.classId());
-                    }
-                } else if (rawVal instanceof HirExpr.InterfaceExpr ie) {
-                    CppObjectModel.IfaceInfo ii = objects.ifaceInModule(me.index, ie.interfaceId());
-                    if (ii != null && !ii.perEval) {
-                        me.topLevelIfaceBindings.put(d.name(), ie.interfaceId());
-                    }
-                }
-            } else {
-                me.topLevelFnBindings.remove(d.name());
-                me.topLevelClassBindings.remove(d.name());
-                me.topLevelIfaceBindings.remove(d.name());
-            }
-
             CppType gType;
             if (d.value() instanceof HirExpr.FunctionRef
                     || (rawVal instanceof HirExpr.ClassExpr ce
                             && !objects.classInModule(me.index, ce.classId()).hir.isObject())
-                    || rawVal instanceof HirExpr.InterfaceExpr) {
+                    || rawVal instanceof HirExpr.InterfaceExpr
+                    || me.topLevelFnBindings.containsKey(d.name())
+                    || me.topLevelClassBindings.containsKey(d.name())
+                    || me.topLevelIfaceBindings.containsKey(d.name())) {
                 gType = CppTypes.ANY;
             } else {
                 gType =
@@ -475,7 +462,8 @@ public final class CppProgramLinker {
                 HirParam p = fn.params().get(i);
                 boolean allowNull =
                         (p.defaultValue() != null
-                                        && !CppTypes.exprGuaranteesNonNull(p.defaultValue()))
+                                        && !CppTypes.exprGuaranteesNonNull(
+                                                p.defaultValue(), objects.forModule(me)))
                                 || (p.var() != null && me.nullableVarIds.contains(p.var().id()));
                 CppType pt;
                 if (i == restIdx && fn.packRestIndex() >= 0) {
@@ -498,7 +486,17 @@ public final class CppProgramLinker {
                     pt = new CppType.OptScalar(me.inferredOptVars.get(p.var().id()));
                 }
                 if (p.var() != null) {
-                    me.inferredVarTypes.putIfAbsent(p.var().id(), pt);
+                    if (allowNull) {
+                        final CppType finalPt = pt;
+                        me.inferredVarTypes.compute(
+                                p.var().id(),
+                                (id, cur) ->
+                                        cur != null
+                                                ? CppTypes.makeNullable(cur, objects)
+                                                : finalPt);
+                    } else {
+                        me.inferredVarTypes.putIfAbsent(p.var().id(), pt);
+                    }
                 }
                 paramTypes.add(pt);
             }
@@ -572,8 +570,31 @@ public final class CppProgramLinker {
             scanExprVars(me, hir, e);
         }
         for (HirFunction fn : hir.functions().values()) {
-            for (HirParam p : fn.params()) {
+            int restIdx = fn.effectiveRestIndex();
+            for (int i = 0; i < fn.params().size(); i++) {
+                HirParam p = fn.params().get(i);
                 if (p.defaultValue() != null) scanExprVars(me, hir, p.defaultValue());
+                if (p.var() != null) {
+                    boolean allowNull =
+                            (p.defaultValue() != null
+                                            && !CppTypes.exprGuaranteesNonNull(
+                                                    p.defaultValue(), objects.forModule(me)))
+                                    || me.nullableVarIds.contains(p.var().id());
+                    CppType pt =
+                            (i == restIdx && fn.packRestIndex() >= 0)
+                                    ? CppType.HeapRef.coreObj(
+                                            20,
+                                            "babble::BabbleTuple",
+                                            Capability.CONST_SHARED,
+                                            BorrowFlavor.NONE,
+                                            false,
+                                            true,
+                                            true)
+                                    : CppTypes.fromParam(p, objects, allowNull);
+                    if (CppExprTypeResolver.isConcreteType(pt)) {
+                        me.inferredVarTypes.putIfAbsent(p.var().id(), pt);
+                    }
+                }
             }
             for (HirExpr e : fn.body()) {
                 scanExprVars(me, hir, e);
@@ -736,16 +757,14 @@ public final class CppProgramLinker {
                             }
                         }
                     }
-                    if (!CppTypes.exprGuaranteesNonNull(d.value())) {
+                    if (!CppTypes.exprGuaranteesNonNull(d.value(), objects.forModule(me))) {
                         me.nullableVarIds.add(d.var().id());
                     }
                     HirExpr rawInit = unwrapZeroCost(d.value());
-                    if (!d.var().mutable()
-                            && !d.var().cell()
-                            && rawInit instanceof HirExpr.ClassExpr ce) {
-                        ClassInfo ci = objects.classInModule(me.index, ce.classId());
-                        if (ci != null && !ci.hir.isObject()) {
-                            me.localClassAliasVars.put(d.var().id(), ce.classId());
+                    if (!d.var().mutable() && !d.var().cell()) {
+                        ClassInfo aliasCi = objects.forModule(me).resolveStaticClassExpr(d.value());
+                        if (aliasCi != null && !aliasCi.hir.isObject() && !aliasCi.perEval) {
+                            me.localClassAliasVars.put(d.var().id(), aliasCi);
                         }
                     }
                     if (!(rawInit instanceof HirExpr.Const cst && cst.value() == null)) {
@@ -792,9 +811,12 @@ public final class CppProgramLinker {
                                             ge.definitelyDefined()));
                         }
                     } else {
+                        HirExpr.BinaryOp compOp =
+                                CppExprTypeResolver.compoundBinaryOp(a.operator());
                         CppType rhsT =
-                                (a.operator() != null && !"=".equals(a.operator()))
-                                        ? CppTypes.fromMeta(a.meta(), objects)
+                                compOp != null
+                                        ? inferCompoundAssignType(
+                                                me, ge.type(), compOp, a.value(), a.meta())
                                         : CppTypes.fromExpr(a.value(), objects.forModule(me));
                         CppType joined = unifyVarRepresentations(ge.type(), rhsT);
                         if (!joined.equals(ge.type())) {
@@ -812,21 +834,36 @@ public final class CppProgramLinker {
                 scanExprVars(me, hir, a.value());
             }
             case HirExpr.VarAssign a -> {
-                if (!CppTypes.exprGuaranteesNonNull(a.value())) {
-                    me.nullableVarIds.add(a.var().id());
-                    me.inferredVarTypes.computeIfPresent(
-                            a.var().id(), (id, cur) -> CppTypes.makeNullable(cur, objects));
-                }
-                if (a.value() != null) {
-                    HirExpr rawVal = unwrapZeroCost(a.value());
-                    if (!(rawVal instanceof HirExpr.Const cst && cst.value() == null)) {
-                        CppType baseRhs =
-                                (a.operator() != null && !"=".equals(a.operator()))
-                                        ? CppTypes.fromMeta(a.meta(), objects)
-                                        : CppTypes.fromExpr(a.value(), objects.forModule(me));
-                        CppType rhsT = CppTypes.fromVar(a.var(), baseRhs, objects);
-                        if (!(rhsT instanceof CppType.UnitType)) {
-                            joinInferredVarType(me, a.var(), rhsT);
+                CppModuleTypeResolver modResolver = objects.forModule(me);
+                HirExpr.BinaryOp compOp = CppExprTypeResolver.compoundBinaryOp(a.operator());
+                if (compOp != null) {
+                    CppType curT = me.inferredVarTypes.getOrDefault(a.var().id(), CppTypes.ANY);
+                    CppType baseRhs =
+                            inferCompoundAssignType(me, curT, compOp, a.value(), a.meta());
+                    if (!CppExprTypeResolver.isTypeGuaranteedNonNull(baseRhs)
+                            && !CppTypes.exprGuaranteesNonNull(a.value(), modResolver)) {
+                        me.nullableVarIds.add(a.var().id());
+                        me.inferredVarTypes.computeIfPresent(
+                                a.var().id(), (id, cur) -> CppTypes.makeNullable(cur, objects));
+                    }
+                    CppType rhsT = CppTypes.fromVar(a.var(), baseRhs, objects);
+                    if (!(rhsT instanceof CppType.UnitType)) {
+                        joinInferredVarType(me, a.var(), rhsT);
+                    }
+                } else {
+                    if (!CppTypes.exprGuaranteesNonNull(a.value(), modResolver)) {
+                        me.nullableVarIds.add(a.var().id());
+                        me.inferredVarTypes.computeIfPresent(
+                                a.var().id(), (id, cur) -> CppTypes.makeNullable(cur, objects));
+                    }
+                    if (a.value() != null) {
+                        HirExpr rawVal = unwrapZeroCost(a.value());
+                        if (!(rawVal instanceof HirExpr.Const cst && cst.value() == null)) {
+                            CppType baseRhs = CppTypes.fromExpr(a.value(), modResolver);
+                            CppType rhsT = CppTypes.fromVar(a.var(), baseRhs, objects);
+                            if (!(rhsT instanceof CppType.UnitType)) {
+                                joinInferredVarType(me, a.var(), rhsT);
+                            }
                         }
                     }
                 }
@@ -899,20 +936,24 @@ public final class CppProgramLinker {
                 scanExprVars(me, hir, b.right());
             }
             case HirExpr.DirectBabbleCall c -> {
-                if (c.targetFunctionId() >= 0) {
-                    HirFunction targetFn = hir.functions().get(c.targetFunctionId());
-                    if (targetFn != null) {
-                        for (int i = 0; i < c.args().size() && i < targetFn.params().size(); i++) {
-                            HirParam p = targetFn.params().get(i);
-                            if (p.var() != null
-                                    && !CppTypes.exprGuaranteesNonNull(c.args().get(i))) {
-                                me.nullableVarIds.add(p.var().id());
-                            }
-                        }
-                    }
-                }
+                markNullableCallArgs(me, hir, c.targetFunctionId(), c.args());
                 scanExprVars(me, hir, c.callee());
                 for (HirExpr a : c.args()) scanExprVars(me, hir, a);
+            }
+            case HirExpr.SelfRecurseCall src -> {
+                markNullableCallArgs(me, hir, src.functionId(), src.args());
+                for (HirExpr a : src.args()) scanExprVars(me, hir, a);
+            }
+            case HirExpr.SelfTailCall stc -> {
+                markNullableCallArgs(
+                        me,
+                        hir,
+                        stc.functionId(),
+                        stc.args().stream().map(org.babblelang.ir.hir.HirCallArg::value).toList());
+                for (var a : stc.args()) scanExprVars(me, hir, a.value());
+            }
+            case HirExpr.SuperCall sc -> {
+                for (var a : sc.args()) scanExprVars(me, hir, a.value());
             }
             case HirExpr.DirectThisMethodCall mc -> {
                 scanExprVars(me, hir, mc.receiver());
@@ -1029,6 +1070,20 @@ public final class CppProgramLinker {
                 for (HirExpr a : od.args()) scanExprVars(me, hir, a);
             }
             case HirExpr.SpreadAdapt sa -> scanExprVars(me, hir, sa.value());
+            case HirExpr.As as -> scanExprVars(me, hir, as.left());
+            case HirExpr.TypeApply ta -> scanExprVars(me, hir, ta.inner());
+            case HirExpr.ModuleExportGet meg -> scanExprVars(me, hir, meg.receiver());
+            case HirExpr.EnumOp eo -> {
+                scanExprVars(me, hir, eo.receiver());
+                scanExprVars(me, hir, eo.arg());
+            }
+            case HirExpr.JavaMethodCall jmc -> {
+                scanExprVars(me, hir, jmc.receiver());
+                for (HirExpr a : jmc.args()) scanExprVars(me, hir, a);
+            }
+            case HirExpr.JavaConstructorCall jcc -> {
+                for (HirExpr a : jcc.args()) scanExprVars(me, hir, a);
+            }
             case HirExpr.Literally l -> scanExprVars(me, hir, l.body());
             case HirExpr.Match m -> {
                 scanExprVars(me, hir, m.scrutinee());
@@ -1039,6 +1094,37 @@ public final class CppProgramLinker {
                 if (m.elseArm() != null) scanExprVars(me, hir, m.elseArm().body());
             }
             default -> {}
+        }
+    }
+
+    private CppType inferCompoundAssignType(
+            ModuleEntry me,
+            CppType lhsType,
+            HirExpr.BinaryOp binOp,
+            HirExpr rhsExpr,
+            org.babblelang.ir.hir.ExprMeta meta) {
+        CppModuleTypeResolver resolver = objects.forModule(me);
+        CppType byMeta = CppTypes.fromMeta(meta, resolver);
+        if (CppExprTypeResolver.isConcreteType(byMeta)) {
+            return byMeta;
+        }
+        CppType rhsType = CppTypes.fromExpr(rhsExpr, resolver);
+        return CppExprTypeResolver.resolveBinaryType(binOp, lhsType, rhsType, meta, resolver);
+    }
+
+    private void markNullableCallArgs(
+            ModuleEntry me, HirModule hir, int targetFnId, List<HirExpr> args) {
+        if (targetFnId < 0) return;
+        HirFunction targetFn = hir.functions().get(targetFnId);
+        if (targetFn == null) return;
+        CppModuleTypeResolver resolver = objects.forModule(me);
+        for (int i = 0; i < args.size() && i < targetFn.params().size(); i++) {
+            HirParam p = targetFn.params().get(i);
+            if (p.var() != null && !CppTypes.exprGuaranteesNonNull(args.get(i), resolver)) {
+                me.nullableVarIds.add(p.var().id());
+                me.inferredVarTypes.computeIfPresent(
+                        p.var().id(), (id, cur) -> CppTypes.makeNullable(cur, objects));
+            }
         }
     }
 }

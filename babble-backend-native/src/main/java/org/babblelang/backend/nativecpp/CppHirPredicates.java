@@ -419,34 +419,39 @@ final class CppHirPredicates {
     }
 
     static boolean containsNullableReturn(HirExpr e) {
+        return containsNullableReturn(e, CppTypes.TypeResolver.NONE);
+    }
+
+    static boolean containsNullableReturn(HirExpr e, CppTypes.TypeResolver resolver) {
         if (e == null) return false;
         return switch (e) {
             case HirExpr.Return r ->
-                    r.value() == null || !CppTypes.exprGuaranteesNonNull(r.value());
+                    r.value() == null || !CppTypes.exprGuaranteesNonNull(r.value(), resolver);
             case HirExpr.Block b ->
-                    b.statements().stream().anyMatch(CppHirPredicates::containsNullableReturn);
+                    b.statements().stream().anyMatch(s -> containsNullableReturn(s, resolver));
             case HirExpr.If i ->
-                    containsNullableReturn(i.cond())
-                            || containsNullableReturn(i.thenBranch())
-                            || containsNullableReturn(i.elseBranch());
+                    containsNullableReturn(i.cond(), resolver)
+                            || containsNullableReturn(i.thenBranch(), resolver)
+                            || containsNullableReturn(i.elseBranch(), resolver);
             case HirExpr.While w ->
-                    containsNullableReturn(w.cond()) || containsNullableReturn(w.body());
+                    containsNullableReturn(w.cond(), resolver)
+                            || containsNullableReturn(w.body(), resolver);
             case HirExpr.For f ->
-                    f.body().stream().anyMatch(CppHirPredicates::containsNullableReturn);
+                    f.body().stream().anyMatch(s -> containsNullableReturn(s, resolver));
             case HirExpr.Try t ->
-                    t.tryBody().stream().anyMatch(CppHirPredicates::containsNullableReturn)
+                    t.tryBody().stream().anyMatch(s -> containsNullableReturn(s, resolver))
                             || t.catches().stream()
                                     .anyMatch(c ->
                                             c.body().stream()
-                                                    .anyMatch(
-                                                            CppHirPredicates
-                                                                    ::containsNullableReturn))
+                                                    .anyMatch(s ->
+                                                            containsNullableReturn(s, resolver)))
                             || t.finallyBody().stream()
-                                    .anyMatch(CppHirPredicates::containsNullableReturn);
+                                    .anyMatch(s -> containsNullableReturn(s, resolver));
             case HirExpr.Match m ->
-                    m.arms().stream().anyMatch(a -> containsNullableReturn(a.body()))
-                            || (m.elseArm() != null && containsNullableReturn(m.elseArm().body()));
-            case HirExpr.Literally l -> containsNullableReturn(l.body());
+                    m.arms().stream().anyMatch(a -> containsNullableReturn(a.body(), resolver))
+                            || (m.elseArm() != null
+                                    && containsNullableReturn(m.elseArm().body(), resolver));
+            case HirExpr.Literally l -> containsNullableReturn(l.body(), resolver);
             default -> false;
         };
     }
@@ -593,6 +598,9 @@ final class CppHirPredicates {
             }
             case HirExpr.Throw ignored -> {
                 return true;
+            }
+            case HirExpr.Try t -> {
+                if (!t.catches().isEmpty()) return true;
             }
             case HirExpr.NameRead nr -> {
                 if (moduleGlobals.contains(nr.name()) && !nr.definitelyDefined()) return true;

@@ -87,7 +87,10 @@ final class CppExprEmitter {
                         if (b.isTransparentSingleExpr()) {
                             yield eval(ctx, b.statements().get(0));
                         }
-                        yield fe.hoistControlExpr(ctx, b, CppTypes.fromExpr(b, fe.linker.objects));
+                        yield fe.hoistControlExpr(
+                                ctx,
+                                b,
+                                CppTypes.fromExpr(b, fe.linker.objects.forModule(ctx.module)));
                     }
                     case HirExpr.If i -> emitIfExpr(ctx, i);
                     case HirExpr.While w ->
@@ -105,11 +108,20 @@ final class CppExprEmitter {
                                             CppTypes.fromMeta(f.meta(), fe.linker.objects),
                                             fe.linker.objects));
                     case HirExpr.Parallel p ->
-                            fe.hoistControlExpr(ctx, p, CppTypes.fromExpr(p, fe.linker.objects));
+                            fe.hoistControlExpr(
+                                    ctx,
+                                    p,
+                                    CppTypes.fromExpr(p, fe.linker.objects.forModule(ctx.module)));
                     case HirExpr.Try t ->
-                            fe.hoistControlExpr(ctx, t, CppTypes.fromExpr(t, fe.linker.objects));
+                            fe.hoistControlExpr(
+                                    ctx,
+                                    t,
+                                    CppTypes.fromExpr(t, fe.linker.objects.forModule(ctx.module)));
                     case HirExpr.Match m ->
-                            fe.hoistControlExpr(ctx, m, CppTypes.fromExpr(m, fe.linker.objects));
+                            fe.hoistControlExpr(
+                                    ctx,
+                                    m,
+                                    CppTypes.fromExpr(m, fe.linker.objects.forModule(ctx.module)));
                     case HirExpr.Break b -> fe.hoistControlExpr(ctx, b, CppTypes.UNIT);
                     case HirExpr.Continue c -> fe.hoistControlExpr(ctx, c, CppTypes.UNIT);
                     case HirExpr.Return r -> fe.hoistControlExpr(ctx, r, CppTypes.UNIT);
@@ -1086,7 +1098,7 @@ final class CppExprEmitter {
     }
 
     private CppVal emitIfExpr(EmitCtx ctx, HirExpr.If i) {
-        CppType resType = CppTypes.fromExpr(i, fe.linker.objects);
+        CppType resType = CppTypes.fromExpr(i, fe.linker.objects.forModule(ctx.module));
         return fe.hoistControlExpr(ctx, i, resType);
     }
 
