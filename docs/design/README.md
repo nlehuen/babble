@@ -91,10 +91,11 @@ Whenever a BIP is added, changes status, or adds a dependency/amendment/superses
 
 ### Decided (`02-decided/`)
 
-|    BIP     |                                     Title                                     |    Date    |                                                        Status                                                        |                                                                                                                                                                                                                                                    Summary                                                                                                                                                                                                                                                    |
-|------------|-------------------------------------------------------------------------------|------------|----------------------------------------------------------------------------------------------------------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| **BIP018** | [Tracking Java improvements](02-decided/bip018_tracking-java-improvements.md) | 2026-11-20 | Decided (`BIP018-P0`–`P4` planned; `BIP018-D8` superseded by `BIP020-D18`; `BIP018-P1` split superseded by `BIP055`) | Multi-JDK CI (`BIP018-P0`, `RM045`), Babble editions (`Babble 21`/`25` extending landed `PlatformRuntime` from `BIP043-I2`, with zero-ASM `babble-backend-classfile` ~35%–40% smaller thanks to landed `BIP065`, `ScopedValue` backing `ScriptRuntime.current()` & `scoped def`, `const shared`+`Sync` `lazy def`/`scoped def`, and `std/ffi/c` FFM in `RM048`), and `Babble 28` (`StructuredTaskScope`, Leyden AOT) + Valhalla (`JEP 401`/`539` over `BIP065-I3`'s landed payload-only `record`s) (`RM050`). |
-| **BIP033** | [Tensors as core types with dimensional safety](02-decided/bip033_tensors.md) | 2026-11-25 | Decided (`BIP033-P1`–`P6` planned)                                                                                   | Core `float16`/`bfloat16` scalars (sharing `BIP061-I5` IEEE-754 scalar FP comparisons) and immutable `tensor of (DType, ...)` types with static/symbolic/dynamic/labeled shapes, postfix `Batch...` unified with `BIP059`, E-graph algebraic dim solving, scalar + labeled-subset broadcasting, `matmul`/`einsum`, non-collapsing `const unique` FBIP reuse (`BIP053`) & `Send & Sync` (`BIP043`), and a `java.base` strided runtime behind `TensorBackend` SPI in `babble-runtime` (`RM052`).                |
+|    BIP     |                                                     Title                                                     |    Date    |                                                        Status                                                        |                                                                                                                                                                                                                                                                                                              Summary                                                                                                                                                                                                                                                                                                               |
+|------------|---------------------------------------------------------------------------------------------------------------|------------|----------------------------------------------------------------------------------------------------------------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| **BIP018** | [Tracking Java improvements](02-decided/bip018_tracking-java-improvements.md)                                 | 2026-11-20 | Decided (`BIP018-P0`–`P4` planned; `BIP018-D8` superseded by `BIP020-D18`; `BIP018-P1` split superseded by `BIP055`) | Multi-JDK CI (`BIP018-P0`, `RM045`), Babble editions (`Babble 21`/`25` extending landed `PlatformRuntime` from `BIP043-I2`, with zero-ASM `babble-backend-classfile` ~35%–40% smaller thanks to landed `BIP065`, `ScopedValue` backing `ScriptRuntime.current()` & `scoped def`, `const shared`+`Sync` `lazy def`/`scoped def`, and `std/ffi/c` FFM in `RM048`), and `Babble 28` (`StructuredTaskScope`, Leyden AOT) + Valhalla (`JEP 401`/`539` over `BIP065-I3`'s landed payload-only `record`s) (`RM050`).                                                                                                                      |
+| **BIP033** | [Tensors as core types with dimensional safety](02-decided/bip033_tensors.md)                                 | 2026-11-25 | Decided (`BIP033-P1`–`P6` planned)                                                                                   | Core `float16`/`bfloat16` scalars (sharing `BIP061-I5` IEEE-754 scalar FP comparisons) and immutable `tensor of (DType, ...)` types with static/symbolic/dynamic/labeled shapes, postfix `Batch...` unified with `BIP059`, E-graph algebraic dim solving, scalar + labeled-subset broadcasting, `matmul`/`einsum`, non-collapsing `const unique` FBIP reuse (`BIP053`) & `Send & Sync` (`BIP043`), and a `java.base` strided runtime behind `TensorBackend` SPI in `babble-runtime` (`RM052`).                                                                                                                                     |
+| **BIP069** | [Grammar consistency and human-readability refresh](02-decided/bip069_grammar-consistency-and-readability.md) | 2026-12-14 | Decided (`BIP069-D1`–`D11` settled; `BIP069-P1`–`P5` planned)                                                        | Holistic pure-`SLL`, single-bracket `()` grammar and lexical refresh across `Babble.g4`, `babblebabble`, and Lean 4 Babble Core: `#` / `#( ... #)` comments, `0x`/`0b`/`0o`/hex-float/`_` literals, `\xHH`/`\u{...}` escapes & trailing commas, `while`/`for ... do` & bare `catch`/`else def`, `match` `or` + union `case is`, local `list? of T` + grammar `unionType`, bodyless `record`/`class` without `()`, canonical `def ... of T` & `BIP044` `fn` headers + `: void` + bare `return`, `%`/`%=` + `!=` + modern `&`/`^`/`\|` > non-assoc `..` > non-assoc comparisons precedence, and full-keyword `memberName` (`RM055`). |
 
 ### In progress (`03-in-progress/`)
 
@@ -259,6 +260,7 @@ flowchart BT
     BIP066["BIP066\nStatic bug & hygiene checks"]
     BIP067["BIP067\nEleven-engine batest matrix"]
     BIP068["BIP068\nWasm multi-value record returns"]
+    BIP069["BIP069\nGrammar consistency refresh"]
 
     %% Supersedes
     BIP008 ==>|supersedes| BIP003
@@ -357,6 +359,18 @@ flowchart BT
     BIP066 -.->|amends| BIP038
     BIP066 -.->|amends| BIP062
     BIP067 -.->|amends| BIP029
+    BIP069 -.->|amends| BIP002
+    BIP069 -.->|amends| BIP008
+    BIP069 -.->|amends| BIP011
+    BIP069 -.->|amends| BIP013
+    BIP069 -.->|amends| BIP028
+    BIP069 -.->|amends| BIP029
+    BIP069 -.->|amends| BIP030
+    BIP069 -.->|amends| BIP031
+    BIP069 -.->|amends| BIP038
+    BIP069 -.->|amends| BIP051
+    BIP069 -.->|amends| BIP066
+    BIP069 -.->|amends| BIP067
 
     %% Depends on (transitively reduced)
     BIP002 --> BIP001
@@ -467,6 +481,9 @@ flowchart BT
     BIP068 --> BIP014
     BIP068 --> BIP025
     BIP068 --> BIP061
+    BIP069 --> BIP047
+    BIP069 --> BIP059
+    BIP069 --> BIP062
 
     %% Status color classes
     classDef implemented fill:#d4edda,stroke:#2e7d32,stroke-width:1.5px,color:#1b4332
@@ -477,7 +494,7 @@ flowchart BT
     classDef reference fill:#d6e9f8,stroke:#1565c0,stroke-width:1.5px,color:#0d3c61
     class BIP002,BIP004,BIP005,BIP006,BIP008,BIP011,BIP013,BIP017,BIP019,BIP020,BIP021,BIP022,BIP023,BIP024,BIP025,BIP028,BIP029,BIP030,BIP031,BIP034,BIP038,BIP040,BIP041,BIP042,BIP043,BIP047,BIP048,BIP050,BIP051,BIP052,BIP053,BIP055,BIP056,BIP057,BIP059,BIP060,BIP061,BIP062,BIP063,BIP064,BIP065,BIP066,BIP067 implemented
     class BIP026,BIP032,BIP035,BIP036,BIP046 partial
-    class BIP018,BIP033 decided
+    class BIP018,BIP033,BIP069 decided
     class BIP015,BIP054 draft
     class BIP001,BIP003,BIP007,BIP009,BIP010,BIP012,BIP014,BIP016,BIP027,BIP037,BIP039,BIP049,BIP058,BIP068 archived
     class BIP044,BIP045 reference
@@ -551,6 +568,7 @@ flowchart BT
     click BIP066 "04-implemented/bip066_static-bug-and-hygiene-checks.md"
     click BIP067 "04-implemented/bip067_eleven-engine-batest-matrix.md"
     click BIP068 "06-archived/bip068_wasm-multi-value-record-returns.md"
+    click BIP069 "02-decided/bip069_grammar-consistency-and-readability.md"
 ```
 
 ## Milestones done
@@ -751,13 +769,13 @@ Delivered [BIP050](04-implemented/bip050_compiling-to-native.md) (`BIP050-D1`–
 
 ## Roadmap
 
-The milestones below (`RM045`–`RM050`, `RM052`–`RM054`, rebuilt after landing `RM033` / `BIP055`, `RM036` / `BIP053`, `RM037` / `BIP056`, `RM039` / `BIP062`, `RM042` / `BIP043` + `BIP046-I4`, `RM044` / `BIP047-I6`–`I7`, `RM051` / `BIP050-I1`–`I5`, and direct deliveries `BIP057`, `BIP059`, `BIP060`, `BIP061` + `BIP036-I8`, `BIP063`–`BIP067`, and `BIP046` Babble Core + Featherweight Babble) sequence all **28** remaining planned BIP phases plus `BIP015` in execution order across five waves: `BIP015-Q1`/`BIP015-Q3`–`Q8`, `BIP018-P0`–`P4`, `BIP026-P2`–`P5`, `BIP032-P1`–`P4`, `BIP033-P1`–`P6`, `BIP035-P6` (optional), `BIP036-P9` (`AxiomData`), `BIP046-P1`–`P3`, and `BIP054-P1`–`P4`. Work that no BIP specifies yet is in the [backlog](#backlog-awaiting-a-bip); a milestone that needs one of those items starts by writing its BIP.
+The milestones below (`RM045`–`RM050`, `RM052`–`RM055`, rebuilt after landing `RM033` / `BIP055`, `RM036` / `BIP053`, `RM037` / `BIP056`, `RM039` / `BIP062`, `RM042` / `BIP043` + `BIP046-I4`, `RM044` / `BIP047-I6`–`I7`, `RM051` / `BIP050-I1`–`I5`, and direct deliveries `BIP057`, `BIP059`, `BIP060`, `BIP061` + `BIP036-I8`, `BIP063`–`BIP067`, and `BIP046` Babble Core + Featherweight Babble) sequence all **33** remaining planned BIP phases plus `BIP015` in execution order across five waves: `BIP015-Q1`/`BIP015-Q3`–`Q8`, `BIP018-P0`–`P4`, `BIP026-P2`–`P5`, `BIP032-P1`–`P4`, `BIP033-P1`–`P6`, `BIP035-P6` (optional), `BIP036-P9` (`AxiomData`), `BIP046-P1`–`P3`, `BIP054-P1`–`P4`, and `BIP069-P1`–`P5`. Work that no BIP specifies yet is in the [backlog](#backlog-awaiting-a-bip); a milestone that needs one of those items starts by writing its BIP.
 
 Every milestone ends with `./src/tools/ci_gate.sh --full` green across all 13 `BatestEngine`s (`BIP067`, `BIP050-I3`: `interpreter-java-jvm`, `compiler-jvm-o0`/`-o1`/`-o2`, `compiler-wasm-o0`/`-o1`/`-o2`, `compiler-native-o1`/`-o2`, `interpreter-babble-jvm-o2`, `interpreter-babble-wasm-o2`, `interpreter-lean`, and `verifier-lean`), plugin ITs, and standalone `examples/raytracer/pom.xml`, `examples/babblebabble/pom.xml`, and `babble-zstd/pom.xml`, `ParserGrammarTestCase`, `RuntimeBoundaryTestCase`, `ArchitectureBoundaryTestCase`, `AxiomsTestCase`, `./formal/verify.sh`, `-format -check`, `mvn spotless:check`, the 7-scope `-Pbatest` coverage gate + `BatestEngineGate` support floors, and a byte-identical render of `examples/raytracer/assets/scene.ppm`. The exit criteria below list only what each milestone adds.
 
 ### Sequencing principles
 
-- **Wave 1 — Zero-blocker hygiene & push-button SMT rule verification (`RM045`–`RM046`).** Both milestones in Wave 1 have **zero remaining prerequisites** and can run immediately in parallel: `RM045` lands `BIP018-P0` (JDK 25/27 CI legs with `JEP 472`/`JEP 500` flags and axioms) and `BIP054-P1` (`BIP036-P9` `AxiomParser`/`AxiomData` AST split + declarative `unordered`/`aliasesElements` JDK axioms + bytecode-inferred `throwsJavaError`, closing `BIP036` completely). In parallel, because `BIP047-I1`–`I7`, `BIP057`, `BIP061-I5` (IEEE-754 scalar FP comparisons), and `BIP064-I2` (`IntBounds` `Convert` → `ProvenConvert` promotion) have all landed, `RM046` (`BIP046-P2`) immediately verifies the full shipped optimizer, verifier, and `IntBounds` rule suite via push-button SMT / bitvector checking.
+- **Wave 1 — Zero-blocker hygiene, surface grammar refresh & push-button SMT rule verification (`RM045`–`RM046`, `RM055`).** All three milestones in Wave 1 have **zero remaining prerequisites**: `RM045` lands `BIP018-P0` (JDK 25/27 CI legs with `JEP 472`/`JEP 500` flags and axioms) and `BIP054-P1` (`BIP036-P9` `AxiomParser`/`AxiomData` AST split + declarative `unordered`/`aliasesElements` JDK axioms + bytecode-inferred `throwsJavaError`, closing `BIP036` completely); `RM055` (`BIP069-P1`–`P5`, decided) refreshes Babble's pure-`SLL` single-bracket `()` surface grammar and `.ba`/`.batest.md` corpus across `Babble.g4`, `babblebabble`, and Lean 4 Babble Core ahead of new syntax work (`RM053`, `RM054`); and in parallel, because `BIP047-I1`–`I7`, `BIP057`, `BIP061-I5` (IEEE-754 scalar FP comparisons), and `BIP064-I2` (`IntBounds` `Convert` → `ProvenConvert` promotion) have all landed, `RM046` (`BIP046-P2`) verifies the full shipped optimizer, verifier, and `IntBounds` rule suite via push-button SMT / bitvector checking.
 - **Wave 2 — Sound Java interop (`RM047`).** On top of `RM045`'s `BIP054-P1` (`AxiomData` AST split & zero hardcoded JDK whitelists), landed `BIP053` 2×3 capabilities, landed `BIP043` `Send`/`Sync`, landed `BIP065` `$`-free `babble.<path>.<stem>` compiled-class ABI, landed `BIP047-I7` bounded scalar boundary checks, and landed `BIP062` `Diagnostic.notes()`, `RM047` (`BIP054-P2`–`P4`) delivers tiered `VERIFIED`/`TRUSTED` Java contracts, top-contract-by-default for unverified Java callees, and verification pockets.
 - **Wave 3 — JDK 21/25 editions & mechanized core soundness (`RM048`–`RM049`).** With `PlatformRuntime` (`RM042`), `BIP062` debug metadata (`RM039`), `BIP061` nominal/`$u0` shapes, and `BIP065-I1`–`I5` (`ScriptRuntime.current()`, ~65%–67% wrapper deletion, `babble.<path>.<stem>` packages, `V21` `NestHost`, and `module.debug`) all landed, `RM048` (`BIP018-P1` remainder + `BIP018-P2`) writes `babble-backend-classfile` (`java.lang.classfile`, zero ASM) once at ~35%–40% smaller scope, upgrades `ScriptRuntime.current()` in one line to `JEP 506` `ScopedValue` on `babble-runtime-jdk25`, and delivers `Babble 21`/`Babble 25` (`const shared`+`Sync` `lazy def`/`scoped def`, `std/ffi/c` FFM). In parallel, `RM049` (`BIP032-P1`–`P4` + remaining `BIP046-P1`, `BIP046-P3`) completes `-Pescape` and extends Lean 4 `formal/BabbleFormal/` (on top of landed `BIP046-I4`, Babble Core, and Featherweight Babble) to `SymbolicEffectSummary`, `CallContract`, static `AliasHeap` → runtime `freezeObj` implication, `TypeVariance`/`TypeAlgebra`, and the Babble Core ↔ Featherweight simulation theorem.
 - **Wave 4 — Frontier JDK 28 & Valhalla (`RM050`).** `RM050` (`BIP018-P3`–`P4`) layers JDK 28 `StructuredTaskScope` (`babble-runtime-jdk28`), Leyden AOT benchmarks, and Valhalla `value class` / `ACC_STRICT_INIT` (`babble-backend-valhalla` directly exploiting `BIP065-I3`'s already-landed payload-only `record`s) onto `RM048` (`RM051` / `BIP050-I1`–`I5` native `cosmoc++` APE & `ESP32` compilation has already landed).
@@ -765,9 +783,10 @@ Every milestone ends with `./src/tools/ci_gate.sh --full` green across all 13 `B
 
 ```mermaid
 flowchart LR
-    subgraph W1["Wave 1: Hygiene & SMT Rule Proofs"]
+    subgraph W1["Wave 1: Hygiene, Grammar Refresh & SMT Rule Proofs"]
         RM045["RM045\nBIP018-P0 / BIP054-P1 / BIP036-P9\nMulti-JDK CI & AxiomData Split"]
         RM046["RM046\nBIP046-P2\nSMT Opt & ProvenConvert Bounds"]
+        RM055["RM055\nBIP069-P1..P5\nGrammar Consistency Refresh"]
     end
 
     subgraph W2["Wave 2: Sound Java Interop"]
@@ -793,6 +812,8 @@ flowchart LR
     RM045 --> RM048
     RM046 -.-> RM049
     RM048 --> RM050
+    RM055 -.-> RM053
+    RM055 -.-> RM054
 ```
 
 *(Solid arrows denote hard technical dependencies; the dashed arrow indicates `RM046`'s SMT harness complementing `RM049`'s mechanized core & `-Pescape` campaign. Milestones without incoming solid arrows have zero remaining prerequisites.)*
@@ -803,6 +824,7 @@ flowchart LR
 |-------|-----------|---------------------------------------------------------------------------|-------------------------------------------------------------------------------------|----------------------------------------------------------------------------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | **1** | **RM045** | Multi-JDK CI & `AxiomData` zero-blocker hygiene                           | `BIP018-P0`, `BIP054-P1` (`BIP036-P9` `AxiomData`)                                  | —                                                                                      | Ready now: JDK 25/27 CI legs (`JEP 472`/`JEP 500`), `AxiomParser` AST split (`AxiomData` `1,838` LOC → `AST_FREE_ANALYSIS_CORES`), declarative `unordered`/`aliasesElements` axioms, and `throwsJavaError`, closing `BIP036`.                                                                                                       |
 | **1** | **RM046** | SMT / bitvector verification of optimizer & bounds rules                  | `BIP046-P2`                                                                         | — *(`BIP047`, `BIP057`, `BIP061-I5` FP & `BIP064-I2` `ProvenConvert` all landed)*      | Ready now: push-button SMT verification of `AlgebraicRules`, `BitwiseRules`, `ConversionRules`, `VerifierRules`, `AlgebraicVerifier`, `BIP042` `PipelineRules R1`–`R8`, and `BIP047`/`BIP064-I2` `IntBounds`/`IntBoundsArithmetic`.                                                                                                 |
+| **1** | **RM055** | Grammar consistency & human-readability refresh                           | `BIP069-P1`–`P5`                                                                    | —                                                                                      | **Decided.** Pure-`SLL` single-bracket `()` grammar & AST-driven corpus refresh across `Babble.g4`, `babblebabble`, and Lean 4 Babble Core (`#` comments, `0x`/`0b`/`0o`/hex-float/`_` literals, `do` loops, bare `catch`/`else def`, `match` `or`, `list? of T`, bodyless `record`, `: void` + bare `return`, `%`/`%=` + `!=`).    |
 | **2** | **RM047** | Java interop on the sound core                                            | `BIP054-Q1`–`Q8` → `BIP054-P2`–`P4`                                                 | `RM045` (`BIP054-P1`)                                                                  | Tiered `VERIFIED`/`TRUSTED` contracts, top-contract-by-default for unverified Java callees, and verification pockets over `BIP053` capabilities, `BIP043` `Send`/`Sync`, `BIP065`'s `$`-free `babble.<path>.<stem>` ABI, `BIP047-I7` bounded scalars, and `BIP062` `Diagnostic.notes()`.                                            |
 | **3** | **RM048** | `Babble 21` & `Babble 25` editions                                        | `BIP018-P1` *(edition remainder)*, `BIP018-P2`                                      | `RM045` (`BIP018-P0`) *(`BIP061`, `BIP062` & `BIP065` JVM ABI all landed)*             | **Decided.** Extends landed `PlatformRuntime` (`RM042`) with `TargetProfile`, `BytecodeInspector`, `babblec -target N`, `babble-21`, and zero-ASM `babble-25` (`babble-backend-classfile` ~35%–40% smaller thanks to landed `BIP065`, `ScopedValue` backing `ScriptRuntime.current()` & `scoped def`, `lazy def`, `std/ffi/c` FFM). |
 | **3** | **RM049** | Adversarial soundness (*The Great Escape*) & mechanized core completion   | `BIP032-P1` *(remaining)*, `BIP032-P2`–`P4`; `BIP046-P1`, `BIP046-P3` *(remaining)* | — *(`BIP041-I6`, `BIP046-I4`, Babble Core, Featherweight & `BIP067` all landed)*       | Completes `TypeAlgebraPropertyTestCase`, `AxiomSoundnessTestCase`, and `-Pescape` delta-minimizing fuzzer; finishes Lean 4 `BIP046-P1` lattices (`CallContract`, `AliasHeap` → `freezeObj` proof, `TypeVariance`/`TypeAlgebra`) and `BIP046-P3` typed objects/default-args & simulation theorem.                                    |
@@ -913,6 +935,18 @@ Deliver optional `BIP035-P6` from [BIP035](03-in-progress/bip035_babblebabble.md
 - **Depends on:** nothing remaining (`RM033` `examples/babblebabble/` extraction, `RM036` 2×3 surface syntax, `RM037` `enum`, `RM039` `diagnostic.ba`, `RM042` `Send`/`Sync`, `RM044` bounded scalar types, `BIP059` `tuple`/packs, `BIP066` type-error bug checks, and `BIP067` `interpreter-babble-jvm-o2`/`interpreter-babble-wasm-o2` engines have all landed).
 - **Deliverables:** `BIP035-P6`: portable pure-Babble `typechecker.ba` checking Hierarchy 1 data types, bounded scalars (`BIP047-I6`–`I7`), narrowing, generics, variadic type packs & tuples, unions/intersections, `match` exhaustiveness, `enum`s, and `BIP066` type-error checks, emitting `BIP062`-compatible diagnostics via `diagnostic.ba` and retiring the static-type-error skip declarations on `interpreter-babble-jvm-o2` and `interpreter-babble-wasm-o2` (`BIP067`).
 - **Exit criteria:** `examples/babblebabble/` builds cleanly with `babble-maven-plugin`, stays `WASM_BARE`-clean, and raises `interpreter-babble-jvm-o2` / `interpreter-babble-wasm-o2` support floors across portable `.batest.md` type-error diagnostic specs.
+
+### RM055 — Grammar consistency & human-readability refresh (`BIP069-P1`–`P5`)
+
+Deliver [BIP069](02-decided/bip069_grammar-consistency-and-readability.md) (`BIP069-D1`–`D11` settled; `BIP069-P1`–`P5`), harmonizing Babble's predicate-free pure-`SLL`, single-bracket `()` grammar and `.ba` / `.batest.md` corpus across all three front ends (`Babble.g4`, `examples/babblebabble/`, and Lean 4 `formal/BabbleFormal/Core/`).
+
+- **Spans:** `BIP069`, `BIP002`, `BIP008`, `BIP011`, `BIP012`, `BIP013`, `BIP019`, `BIP021`, `BIP022`, `BIP026`, `BIP028`, `BIP029`, `BIP030`, `BIP031`, `BIP035`, `BIP038`, `BIP040`, `BIP044`, `BIP046`, `BIP047`, `BIP051`, `BIP053`, `BIP059`, `BIP060`, `BIP062`, `BIP066`, `BIP067`
+- **Depends on:** nothing remaining (recommended ahead of `RM053` and `RM054` so string templates, any `BIP015` parser port, and `babblebabble`'s `typechecker.ba` target the final surface grammar once).
+- **Deliverables:**
+  - `BIP069-P1`: additive lexical & list extensions (`0x`/`0b`/`0o`/hex-float/`_` literals + `E0007`, `\xHH`/`\u{1..10FFFF}` escapes + `E0008`, optional trailing commas, bare `RETURN expression?`, `ident` deduplication, and full-keyword `memberName` + `E0126`).
+  - `BIP069-P2`: one-shot AST + token-stream migrator rewriting all `.ba`, `axioms/`, `diagnostics/explain/`, and `.batest.md` sources and atomically switching `Babble.g4`, `BatestV2Parser`, `Formatter`, `BabbleSession`, front-end analyzers, `BIP066` `W0012`, `babblebabble`, and Lean `BabbleFormal/Core` to `#` / `#( ... #)` comments (`E0002`), `do` loops, bare `catch` & `else def`, `match` `or` + union `case is`, local `list? of T` + grammar `unionType`, bodyless `record`/`class`, canonical `def ... of T` & `BIP044` `effectPrefix`, `: void`, and `%`/`%=` + `!=` + modern `&`/`^`/`|` > non-assoc `..` > non-assoc comparisons (`E0006`).
+  - `BIP069-P3`–`P5`: idiomatic dogfood cleanup (`std/internal/col_list.ba`, `babble-zstd`, `fdlibm`, `examples/`, `axioms/`), `ParserGrammarTestCase` pure-`SLL` invariants, `-crib` `>= 90%` positive + `BIP032` adversarial `.batest.md` specs & `--explain` doctests, docs refresh (`README.md`, `AGENTS.md`, `docs/ARCHITECTURE.md`, `BIP044`, `BIP045`), and full 13-engine CI verification.
+- **Exit criteria:** 100% pure-`SLL` parsing across all migrated sources (`ParserGrammarTestCase`), `-format -check` clean, `./formal/verify.sh` green, 13-engine `BatestEngineGate` + 7-scope JaCoCo coverage gate green, and byte-identical `examples/raytracer/assets/scene.ppm`.
 
 ### Backlog awaiting a BIP
 
