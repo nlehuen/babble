@@ -757,7 +757,7 @@ final class TypedDeclEmitter {
             return v;
         }
         try {
-            return Integer.parseInt(ctx.getText());
+            return org.babblelang.parser.NumericLiterals.parseInt(ctx.getText(), false);
         } catch (NumberFormatException ignored) {
             return null;
         }
@@ -768,9 +768,8 @@ final class TypedDeclEmitter {
         if (v != null) {
             return v;
         }
-        String s = ctx.getText();
         try {
-            return Long.parseLong(s.substring(0, s.length() - 1));
+            return org.babblelang.parser.NumericLiterals.parseLong(ctx.getText(), false);
         } catch (NumberFormatException ignored) {
             return null;
         }
@@ -781,9 +780,8 @@ final class TypedDeclEmitter {
         if (v != null) {
             return v;
         }
-        String s = ctx.getText();
         try {
-            return Float.parseFloat(s.substring(0, s.length() - 1));
+            return org.babblelang.parser.NumericLiterals.parseFloat(ctx.getText(), false);
         } catch (NumberFormatException ignored) {
             return null;
         }
@@ -795,7 +793,7 @@ final class TypedDeclEmitter {
             return v;
         }
         try {
-            return Double.parseDouble(ctx.getText());
+            return org.babblelang.parser.NumericLiterals.parseDouble(ctx.getText(), false);
         } catch (NumberFormatException ignored) {
             return null;
         }

@@ -512,7 +512,9 @@ final class TypedTreeEmitter {
                     new TypedExpr.Return(
                             nextNodeId++,
                             currentCallableId(),
-                            buildExpr(c.expression()),
+                            c.expression() != null
+                                    ? buildExpr(c.expression())
+                                    : literal(c, TypedExpr.LiteralKind.NULL, null),
                             Type.NOTHING,
                             span(c),
                             origin(c));
@@ -1215,7 +1217,7 @@ final class TypedTreeEmitter {
                 String negText = "-" + lit.getText();
                 Integer parsed = null;
                 try {
-                    parsed = Integer.parseInt(negText);
+                    parsed = org.babblelang.parser.NumericLiterals.parseInt(lit.getText(), true);
                 } catch (NumberFormatException ignored) {
                     // Handled by IntParseFallback in HirBuilder.
                 }

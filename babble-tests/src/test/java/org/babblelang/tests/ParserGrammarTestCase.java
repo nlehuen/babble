@@ -759,9 +759,12 @@ public class ParserGrammarTestCase extends BabbleTestBase {
         Assertions.assertNotNull(privIoInit.effectPrefix());
         Assertions.assertNotNull(privIoInit.fnParameters());
 
-        // `def init = 1` is rejected as a syntax error (reserved keyword).
-        Assertions.assertThrows(
-                ParseCancellationException.class, () -> parsePureSll("def init = 1"));
+        // Bare `init` in expression position is rejected as a syntax error, while `def init = 1`
+        // parses via `memberName` (`BIP069-D10`, rejected locally by `BlockScopes` with `E0126`).
+        Assertions.assertThrows(ParseCancellationException.class, () -> parsePureSll("init + 1"));
+        BabbleParser.FileContext defInitFile = parsePureSll("def init = 1");
+        Assertions.assertInstanceOf(
+                BabbleParser.DefExpressionContext.class, defInitFile.expression(0));
     }
 
     @Test

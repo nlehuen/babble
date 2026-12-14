@@ -90,6 +90,40 @@ def s = "rtl: \u202eabc"
 s.length()
 ```
 
+## E0007: Leading zero on decimal literal
+
+Multi-digit decimal integer and long literals cannot begin with `0` (such as `0755` or `00`), preventing confusion with C-style octal notation. Write an explicit `0o...` prefix for octal or remove the leading zero for decimal.
+
+### Failing example
+
+```babble fail=E0007
+def mode = 0755
+```
+
+### Fixed example
+
+```babble ok
+def mode = 0o755
+mode
+```
+
+## E0008: Invalid Unicode code point escape
+
+A `\u{...}` Unicode escape must contain 1 to 6 hexadecimal digits representing a valid non-surrogate Unicode scalar value (`0x0..0xD7FF` or `0xE000..0x10FFFF`), and character literals (`'...'`) are restricted to 16-bit BMP code points (`<= 0xFFFF`).
+
+### Failing example
+
+```babble fail=E0008
+def bad = "\u{110000}"
+```
+
+### Fixed example
+
+```babble ok
+def rocket = "\u{1F680}"
+rocket
+```
+
 ## E0010: Unexpected token
 
 The parser encountered a token that is not valid in the current grammatical position. Common mistakes include using `==` instead of `=` in definitions, or omitting `then` in `if` / `while`.

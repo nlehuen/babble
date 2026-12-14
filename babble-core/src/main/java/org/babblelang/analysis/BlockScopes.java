@@ -429,6 +429,11 @@ public final class BlockScopes extends BabbleBaseVisitor<Void> {
     }
 
     /** Declares a lexical name in the current scope (or records an unnamed {@code _} discard). */
+    void declare(ParserRuleContext name, ParserRuleContext declaration, boolean hoisted) {
+        declare(name.getStart(), declaration, hoisted);
+    }
+
+    /** Declares a lexical name in the current scope (or records an unnamed {@code _} discard). */
     void declare(Token name, ParserRuleContext declaration, boolean hoisted) {
         ScopeNode scope = current();
         String text = name.getText();
@@ -456,6 +461,37 @@ public final class BlockScopes extends BabbleBaseVisitor<Void> {
             scope.declared.add(text);
             scope.declaredFinals.add(!ScopeAnalysis.isVar(declaration));
         }
+    }
+
+    TypeNode.Member addMember(
+            TypeNode owner,
+            boolean isStatic,
+            ParserRuleContext name,
+            int flags,
+            ParserRuleContext declaration,
+            BabbleParser.FunctionLiteralContext function) {
+        return addMember(
+                owner, isStatic, name.getStart(), flags, declaration, function, false, List.of());
+    }
+
+    TypeNode.Member addMember(
+            TypeNode owner,
+            boolean isStatic,
+            ParserRuleContext name,
+            int flags,
+            ParserRuleContext declaration,
+            BabbleParser.FunctionLiteralContext function,
+            boolean isOverload,
+            List<BabbleParser.FunctionLiteralContext> overloadFunctions) {
+        return addMember(
+                owner,
+                isStatic,
+                name.getStart(),
+                flags,
+                declaration,
+                function,
+                isOverload,
+                overloadFunctions);
     }
 
     TypeNode.Member addMember(
@@ -1206,11 +1242,17 @@ public final class BlockScopes extends BabbleBaseVisitor<Void> {
 
     // ---------------------------------------------------------------- definitions
 
+    private static boolean isLocalIdentName(BabbleParser.MemberNameContext name) {
+        return name.ID() != null
+                || (name.effectModifier() != null && name.effectModifier().IO() != null);
+    }
+
     /** {@code export def}: only for the top-level {@code def} names of the file itself. */
     private void export(
             org.antlr.v4.runtime.tree.TerminalNode export,
-            Token name,
+            ParserRuleContext nameCtx,
             BabbleParser.DefExpressionContext ctx) {
+        Token name = nameCtx.getStart();
         if (export == null) {
             return;
         }
@@ -1408,6 +1450,14 @@ public final class BlockScopes extends BabbleBaseVisitor<Void> {
                     throw error(
                             "Declaration requires an initializer: " + ctx.name.getText(), ctx.name);
                 }
+                if (!(ctx.EXPORT() != null && scope.kind == ScopeNode.Kind.FILE)
+                        && !isLocalIdentName(ctx.name)) {
+                    recordError(
+                            "Keyword '"
+                                    + ctx.name.getText()
+                                    + "' cannot be used as a local variable name",
+                            ctx.name);
+                }
                 if ("_".equals(ctx.name.getText())) {
                     if (isVar) {
                         recordError(
@@ -1503,6 +1553,13 @@ public final class BlockScopes extends BabbleBaseVisitor<Void> {
                     if (def.value == null) {
                         throw error(
                                 "Declaration requires an initializer: " + def.name.getText(),
+                                def.name);
+                    }
+                    if (!isLocalIdentName(def.name)) {
+                        throw error(
+                                "Keyword '"
+                                        + def.name.getText()
+                                        + "' cannot be used as a local variable name",
                                 def.name);
                     }
                     if ("_".equals(def.name.getText())) {
@@ -1615,7 +1672,9 @@ public final class BlockScopes extends BabbleBaseVisitor<Void> {
                 if (inFinally) {
                     recordError("Cannot return from a finally block", ctx);
                 }
-                visit(ctx.expression());
+                if (ctx.expression() != null) {
+                    visit(ctx.expression());
+                }
             }
         }
         return null;

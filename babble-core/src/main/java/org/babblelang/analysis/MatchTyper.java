@@ -1056,16 +1056,18 @@ final class MatchTyper {
         if (cur instanceof BabbleParser.IntegerContext lit) {
             try {
                 return new LoweringTargets.PatternConst(
-                        Integer.parseInt(lit.getText()), null, null, PrimitiveKind.INT);
+                        org.babblelang.parser.NumericLiterals.parseInt(lit.getText(), false),
+                        null,
+                        null,
+                        PrimitiveKind.INT);
             } catch (NumberFormatException ignored) {
                 return null;
             }
         }
         if (cur instanceof BabbleParser.LongLiteralContext lit) {
             try {
-                String t = lit.getText();
                 return new LoweringTargets.PatternConst(
-                        Long.parseLong(t.substring(0, t.length() - 1)),
+                        org.babblelang.parser.NumericLiterals.parseLong(lit.getText(), false),
                         null,
                         null,
                         PrimitiveKind.LONG);
@@ -1075,9 +1077,8 @@ final class MatchTyper {
         }
         if (cur instanceof BabbleParser.FloatLiteralContext lit) {
             try {
-                String t = lit.getText();
                 return new LoweringTargets.PatternConst(
-                        Float.parseFloat(t.substring(0, t.length() - 1)),
+                        org.babblelang.parser.NumericLiterals.parseFloat(lit.getText(), false),
                         null,
                         null,
                         PrimitiveKind.FLOAT);
@@ -1088,7 +1089,10 @@ final class MatchTyper {
         if (cur instanceof BabbleParser.DoubleContext lit) {
             try {
                 return new LoweringTargets.PatternConst(
-                        Double.parseDouble(lit.getText()), null, null, PrimitiveKind.DOUBLE);
+                        org.babblelang.parser.NumericLiterals.parseDouble(lit.getText(), false),
+                        null,
+                        null,
+                        PrimitiveKind.DOUBLE);
             } catch (NumberFormatException ignored) {
                 return null;
             }

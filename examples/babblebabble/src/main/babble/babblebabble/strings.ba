@@ -30,6 +30,12 @@ export def hexValue = fn (c: char): int -> (
     )
 )
 
+export def parseHex2 = fn (s: string, start: int): char -> (
+    def d0 = hexValue(s.charAt(start))
+    def d1 = hexValue(s.charAt(start + 1))
+    char((d0 << 4) | d1)
+)
+
 export def parseHex4 = fn (s: string, start: int): char -> (
     def d0 = hexValue(s.charAt(start))
     def d1 = hexValue(s.charAt(start + 1))
@@ -116,9 +122,9 @@ def endsWithOddBackslashes = fn (s: string): bool -> (
     (count & 1) == 1
 )
 
-def unicodeSnippet = fn (s: string, start: int): string -> (
+def hexSnippet = fn (s: string, start: int, maxLen: int): string -> (
     def len = s.length()
-    def maxEnd = if start + 4 < len then (start + 4) else (len)
+    def maxEnd = if start + maxLen < len then (start + maxLen) else (len)
     var end = start
     while end < maxEnd then (
         def c = s.charAt(end)
@@ -128,6 +134,10 @@ def unicodeSnippet = fn (s: string, start: int): string -> (
         end += 1
     )
     s.substring(start, end)
+)
+
+def unicodeSnippet = fn (s: string, start: int): string -> (
+    hexSnippet(s, start, 4)
 )
 
 def computeMinIndent = fn (lines: list of string, blank: mut array of bool): int -> (
@@ -186,7 +196,7 @@ def dedent = fn (lines: list of string, blank: array of bool, minIndent: int): s
     out.toString()
 )
 
-export def findEscapeError = fn (body: string, multiline: bool, allowUnfinishedAtEof: bool): string? -> (
+export def findEscapeError = fn (body: string, multiline: bool, allowUnfinishedAtEof: bool, isChar: bool = false): string? -> (
     def len = body.length()
     var i = 0
     while i < len then (
@@ -210,23 +220,81 @@ export def findEscapeError = fn (body: string, multiline: bool, allowUnfinishedA
                     return "unknown escape sequence: \\" + desc
                 )
             )
-            case 'u' then (
+            case 'x' then (
                 def available = len - 1 - i
-                def check = if available < 4 then (available) else (4)
+                def check = if available < 2 then (available) else (2)
                 var k = 1
                 while k <= check then (
                     if not isHexDigit(body.charAt(i + k)) then (
-                        return "unknown escape sequence: \\u" + unicodeSnippet(body, i + 1)
+                        return "unknown escape sequence: \\x" + hexSnippet(body, i + 1, 2)
                     )
                     k += 1
                 )
-                if available < 4 then (
+                if available < 2 then (
                     if allowUnfinishedAtEof then (
                         return null
                     )
-                    return "unknown escape sequence: \\u" + unicodeSnippet(body, i + 1)
+                    return "unknown escape sequence: \\x" + hexSnippet(body, i + 1, 2)
                 )
-                i += 4
+                i += 2
+            )
+            case 'u' then (
+                if i + 1 < len and body.charAt(i + 1) == '{' then (
+                    def openBrace = i + 1
+                    var closeBrace = -1
+                    var j = openBrace + 1
+                    while j < len then (
+                        def ch = body.charAt(j)
+                        if ch == '}' then (
+                            closeBrace = j
+                            break
+                        )
+                        if not isHexDigit(ch) then (
+                            return "unknown escape sequence: \\u{" + hexSnippet(body, openBrace + 1, 8)
+                        )
+                        j += 1
+                    )
+                    if closeBrace < 0 then (
+                        if allowUnfinishedAtEof then (
+                            return null
+                        )
+                        return "unknown escape sequence: \\u{" + hexSnippet(body, openBrace + 1, 8)
+                    )
+                    def hex = body.substring(openBrace + 1, closeBrace)
+                    if hex.isEmpty() or hex.length() > 6 then (
+                        return "invalid Unicode code point escape: \\u{" + hex + "}"
+                    )
+                    var cp = 0
+                    var h = 0
+                    while h < hex.length() then (
+                        cp = (cp << 4) | hexValue(hex.charAt(h))
+                        h += 1
+                    )
+                    if cp > 1114111 or (cp >= 55296 and cp <= 57343) then (
+                        return "invalid Unicode code point escape: \\u{" + hex + "}"
+                    )
+                    if isChar and cp > 65535 then (
+                        return "character literal code point exceeds 16-bit char range: \\u{" + hex + "}"
+                    )
+                    i = closeBrace
+                ) else (
+                    def available = len - 1 - i
+                    def check = if available < 4 then (available) else (4)
+                    var k = 1
+                    while k <= check then (
+                        if not isHexDigit(body.charAt(i + k)) then (
+                            return "unknown escape sequence: \\u" + unicodeSnippet(body, i + 1)
+                        )
+                        k += 1
+                    )
+                    if available < 4 then (
+                        if allowUnfinishedAtEof then (
+                            return null
+                        )
+                        return "unknown escape sequence: \\u" + unicodeSnippet(body, i + 1)
+                    )
+                    i += 4
+                )
             )
             else (
                 return "unknown escape sequence: \\" + string(next)
@@ -278,12 +346,47 @@ export def translateEscapes = fn (body: string, multiline: bool): string -> (
                     throw exception("Unknown escape sequence: \\newline")
                 )
             )
-            case 'u' then (
-                if i + 4 >= len then (
-                    throw exception("Unknown escape sequence: \\u" + unicodeSnippet(body, i + 1))
+            case 'x' then (
+                if i + 2 >= len then (
+                    throw exception("Unknown escape sequence: \\x" + hexSnippet(body, i + 1, 2))
                 )
-                out.appendChar(parseHex4(body, i + 1))
-                i += 4
+                out.appendChar(parseHex2(body, i + 1))
+                i += 2
+            )
+            case 'u' then (
+                if i + 1 < len and body.charAt(i + 1) == '{' then (
+                    def closeBrace = body.indexOf("}", i + 2)
+                    if closeBrace < 0 then (
+                        throw exception("Unknown escape sequence: \\u{" + hexSnippet(body, i + 2, 8))
+                    )
+                    def hex = body.substring(i + 2, closeBrace)
+                    if hex.isEmpty() or hex.length() > 6 then (
+                        throw exception("Invalid Unicode code point escape: \\u{" + hex + "}")
+                    )
+                    var cp = 0
+                    var h = 0
+                    while h < hex.length() then (
+                        cp = (cp << 4) | hexValue(hex.charAt(h))
+                        h += 1
+                    )
+                    if cp > 1114111 or (cp >= 55296 and cp <= 57343) then (
+                        throw exception("Invalid Unicode code point escape: \\u{" + hex + "}")
+                    )
+                    if cp <= 65535 then (
+                        out.appendChar(char(cp))
+                    ) else (
+                        def u = cp - 65536
+                        out.appendChar(char(55296 + (u >> 10)))
+                        out.appendChar(char(56320 + (u & 1023)))
+                    )
+                    i = closeBrace
+                ) else (
+                    if i + 4 >= len then (
+                        throw exception("Unknown escape sequence: \\u" + unicodeSnippet(body, i + 1))
+                    )
+                    out.appendChar(parseHex4(body, i + 1))
+                    i += 4
+                )
             )
             else (
                 throw exception("Unknown escape sequence: \\" + string(next))
@@ -315,8 +418,19 @@ export def validateMultiline = fn (tokenText: string, line: int, col: int, raw: 
         def dedented = dedent(lines, blank, minIndent)
         def escapeError = findEscapeError(dedented, true, false)
         if escapeError != null then (
-            return LexError(escapeError, line, col, false)
+            def isCp = escapeError.startsWith("invalid Unicode code point") or escapeError.startsWith("character literal code point")
+            return LexError(escapeError, line, col, false, if isCp then ("E0008") else ("E0003"))
         )
+    )
+    null
+)
+
+export def validateSingleLine = fn (tokenText: string, line: int, col: int, isChar: bool): LexError? -> (
+    def body = tokenText.substring(1, tokenText.length() - 1)
+    def escapeError = findEscapeError(body, false, false, isChar)
+    if escapeError != null then (
+        def isCp = escapeError.startsWith("invalid Unicode code point") or escapeError.startsWith("character literal code point")
+        return LexError(escapeError, line, col, false, if isCp then ("E0008") else ("E0003"))
     )
     null
 )

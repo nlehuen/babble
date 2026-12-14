@@ -332,19 +332,10 @@ final class OperatorTypes {
             return isLiteralZero(neg.operand);
         }
         if (expr instanceof BabbleParser.IntegerContext lit) {
-            try {
-                return Long.parseLong(lit.getText()) == 0L;
-            } catch (NumberFormatException ignored) {
-                return false;
-            }
+            return org.babblelang.parser.NumericLiterals.isZeroInteger(lit.getText());
         }
         if (expr instanceof BabbleParser.LongLiteralContext lit) {
-            String text = lit.getText();
-            try {
-                return Long.parseLong(text.substring(0, text.length() - 1)) == 0L;
-            } catch (NumberFormatException ignored) {
-                return false;
-            }
+            return org.babblelang.parser.NumericLiterals.isZeroInteger(lit.getText());
         }
         return false;
     }

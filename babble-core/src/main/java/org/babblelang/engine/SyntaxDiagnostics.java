@@ -89,22 +89,41 @@ final class SyntaxDiagnostics {
         return b.build();
     }
 
-    /** Builds a structured lexical {@link Diagnostic} for multiline string validation errors. */
+    /** Builds a structured lexical {@link Diagnostic} for multiline or scalar-escape errors. */
     static Diagnostic multilineLexicalDiagnostic(
-            Token token, String formattedMessage, String rawMessage, boolean unterminated) {
+            Token token,
+            String formattedMessage,
+            String rawMessage,
+            boolean unterminated,
+            boolean invalidCodePoint) {
         SourceSpan openSpan =
                 SourceSpan.point(null, token.getLine(), token.getCharPositionInLine() + 1);
-        DiagnosticCode code = classifyLexical(rawMessage, unterminated);
+        DiagnosticCode code =
+                invalidCodePoint ? DiagnosticCode.E0008 : classifyLexical(rawMessage, unterminated);
         Diagnostic.Builder b = Diagnostic.error(code, formattedMessage, openSpan);
         if (code == DiagnosticCode.E0002) {
             b.primaryLabel("unterminated multiline string starting here");
             b.help("close the multiline string with '\"\"\"'");
+        } else if (code == DiagnosticCode.E0008) {
+            b.primaryLabel(rawMessage);
+            b.help(
+                    "Unicode escapes '\\u{...}' take 1 to 6 hex digits in 0x0..0x10FFFF (non-surrogate, <= 0xFFFF for char)");
         } else if (code == DiagnosticCode.E0003) {
             b.primaryLabel("invalid escape sequence in multiline string");
         } else {
             b.primaryLabel(rawMessage);
         }
         return b.build();
+    }
+
+    /** Builds a structured lexical {@link Diagnostic} for leading-zero decimal literals (E0007). */
+    static Diagnostic leadingZeroDiagnostic(
+            Token token, String formattedMessage, String rawMessage) {
+        SourceSpan span = AstSpans.of(token);
+        return Diagnostic.error(DiagnosticCode.E0007, formattedMessage, span)
+                .primaryLabel("leading zero on decimal literal")
+                .help(rawMessage)
+                .build();
     }
 
     /**
@@ -170,7 +189,10 @@ final class SyntaxDiagnostics {
     private static DiagnosticCode classifySyntaxCode(CommonTokenStream tokens, Token offending) {
         Token prev = prevDefaultToken(tokens, offending.getTokenIndex());
         if (prev != null) {
-            if ((prev.getType() == BabbleLexer.INT || prev.getType() == BabbleLexer.DOUBLE_LIT)
+            if ((prev.getType() == BabbleLexer.INT
+                            || prev.getType() == BabbleLexer.LONG_LIT
+                            || prev.getType() == BabbleLexer.FLOAT_LIT
+                            || prev.getType() == BabbleLexer.DOUBLE_LIT)
                     && offending.getType() == BabbleLexer.ID
                     && prev.getStopIndex() + 1 == offending.getStartIndex()) {
                 return DiagnosticCode.E0004;

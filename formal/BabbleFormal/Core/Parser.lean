@@ -204,9 +204,34 @@ def tyOfName (name : String) : P Ty :=
   | "byte" | "short" | "float" | "char" => unsupported s!"type {name}"
   | n => pure (.other n)
 
-/-- The value a decimal literal token denotes. -/
-def natOfDigits (s : String) : Nat :=
-  s.foldl (fun acc c => if c.isDigit then acc * 10 + (c.toNat - '0'.toNat) else acc) 0
+/-- Decode an integer or long literal (`0x`, `0b`, `0o` two's-complement bit pattern or signed
+decimal, with `_` separators; `BIP069-D8`). -/
+def parseIntToken (s : String) (isLong negated : Bool) : P Int := do
+  let cs := s.toList.filter (fun c => c != '_' && c != 'L' && c != 'l')
+  let digitVal := fun (c : Char) =>
+    if c.isDigit then c.toNat - '0'.toNat
+    else if 'a' ≤ c && c ≤ 'f' then c.toNat - 'a'.toNat + 10
+    else if 'A' ≤ c && c ≤ 'F' then c.toNat - 'A'.toNat + 10
+    else 0
+  let (radix, body) := match cs with
+    | '0' :: 'x' :: rest | '0' :: 'X' :: rest => (16, rest)
+    | '0' :: 'b' :: rest | '0' :: 'B' :: rest => (2, rest)
+    | '0' :: 'o' :: rest | '0' :: 'O' :: rest => (8, rest)
+    | _ => (10, cs)
+  let mag : Nat := body.foldl (fun acc c => acc * radix + digitVal c) 0
+  if radix == 10 then
+    pure (if negated then -(mag : Int) else (mag : Int))
+  else if !isLong then
+    if mag > 0xFFFFFFFF then fail s!"Integer out of range: {if negated then "-" else ""}{s}"
+    let signed32 : Int := if mag ≥ 0x80000000 then (mag : Int) - 0x100000000 else (mag : Int)
+    let raw := if negated then -signed32 else signed32
+    pure (if raw == 0x80000000 then -0x80000000 else raw)
+  else
+    if mag > 0xFFFFFFFFFFFFFFFF then fail s!"Out of long range: {if negated then "-" else ""}{s}"
+    let signed64 : Int :=
+      if mag ≥ 0x8000000000000000 then (mag : Int) - 0x10000000000000000 else (mag : Int)
+    let raw := if negated then -signed64 else signed64
+    pure (if raw == 0x8000000000000000 then -0x8000000000000000 else raw)
 
 mutual
 
@@ -316,8 +341,10 @@ def parseExpr : Nat → P Expr
     if isKw t "def" || isKw t "var" then
       discard advance
       let n ← advance
-      unless n.kind == .ident || ["mod", "io", "map", "set", "any", "and", "or"].any (isKw n ·) do
+      unless n.kind == .ident || n.kind == .kw do
         fail s!"expected a name after '{t.text}'"
+      unless n.kind == .ident || isKw n "io" do
+        fail s!"Keyword '{n.text}' cannot be used as a local variable name"
       -- Type parameters only matter to the front end.
       if ← atKw "of" then
         discard advance
@@ -334,7 +361,10 @@ def parseExpr : Nat → P Expr
         pure (.decl (isKw t "var") n.text ty (some v))
       else pure (.decl (isKw t "var") n.text ty none)
     else if isKw t "return" then
-      discard advance; pure (.ret (← parseExpr f))
+      discard advance
+      let n ← peek
+      if n.kind == .nl || n.kind == .eof || isOp n ";" || isOp n ")" then pure (.ret (.lit .null))
+      else pure (.ret (← parseExpr f))
     else if isKw t "throw" then
       discard advance; pure (.throw (← parseExpr f))
     else if isKw t "break" then
@@ -429,10 +459,10 @@ def parseUnary : Nat → P Expr
       -- `-2147483648` and `-9223372036854775808L` are literals (`resolvedLiteral`).
       if n.kind == .int then
         discard advance
-        parsePostfixRest f (.lit (.int (-(natOfDigits n.text : Int))))
+        parsePostfixRest f (.lit (.int (← parseIntToken n.text false true)))
       else if n.kind == .long then
         discard advance
-        parsePostfixRest f (.lit (.long (-(natOfDigits n.text : Int))))
+        parsePostfixRest f (.lit (.long (← parseIntToken n.text true true)))
       else pure (.unary .neg (← parseUnary f))
     else if isOp t "~" then
       discard advance; pure (.unary .bitNot (← parseUnary f))
@@ -495,7 +525,9 @@ def parseArgList : Nat → List Arg → List String → P (List Arg × List Stri
     skipNL
     if ← atOp "," then
       discard advance; skipNL
-      parseArgList f acc texts
+      if ← atOp ")" then
+        discard advance; pure (acc, texts)
+      else parseArgList f acc texts
     else
       expectOp ")"
       pure (acc, texts)
@@ -505,8 +537,8 @@ def parsePrimary : Nat → P Expr
   | f + 1 => do
     let t ← peek
     match t.kind with
-    | .int => discard advance; pure (.lit (.int (natOfDigits t.text)))
-    | .long => discard advance; pure (.lit (.long (natOfDigits t.text)))
+    | .int => discard advance; pure (.lit (.int (← parseIntToken t.text false false)))
+    | .long => discard advance; pure (.lit (.long (← parseIntToken t.text true false)))
     | .double =>
       discard advance
       match Double.parseLiteral t.text with
@@ -656,7 +688,7 @@ def parseParams : Nat → List Param → P (List Param)
     skipNL
     if ← atOp "," then
       discard advance; skipNL
-      parseParams f acc
+      if ← atOp ")" then pure acc else parseParams f acc
     else pure acc
 
 /-- `super.name(args)` or `super(Qualifier).name(args)`. -/
@@ -715,7 +747,7 @@ def parseClassParams : Nat → List ClassParam → P (List ClassParam)
     skipNL
     if ← atOp "," then
       discard advance; skipNL
-      parseClassParams f acc
+      if ← atOp ")" then pure acc else parseClassParams f acc
     else pure acc
 
 /-- The members of a class, object, interface or `static` block, up to its `)`: `private? def|var`

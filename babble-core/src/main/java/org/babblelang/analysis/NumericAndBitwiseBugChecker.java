@@ -54,15 +54,9 @@ final class NumericAndBitwiseBugChecker {
     // ---------------------------------------------------------------- W0008 & W0009: Literals
 
     static boolean isAllZeroDigits(String digits) {
-        if (digits == null || digits.isEmpty()) {
-            return false;
-        }
-        for (int i = 0; i < digits.length(); i++) {
-            if (digits.charAt(i) != '0') {
-                return false;
-            }
-        }
-        return true;
+        return digits != null
+                && !digits.isEmpty()
+                && org.babblelang.parser.NumericLiterals.isZeroInteger(digits);
     }
 
     static void checkNegativeZeroInt(TypeChecker checker, ParserRuleContext ctx, boolean isLong) {
@@ -100,9 +94,35 @@ final class NumericAndBitwiseBugChecker {
                 || Float.isInfinite(val)) {
             return;
         }
+        String clean = org.babblelang.parser.NumericLiterals.stripUnderscores(fullDigits);
+        String unsignedClean = clean.startsWith("-") ? clean.substring(1) : clean;
+        if (org.babblelang.parser.NumericLiterals.isHexFloat(unsignedClean)) {
+            double asDouble;
+            try {
+                asDouble = Double.parseDouble(clean);
+            } catch (NumberFormatException e) {
+                return;
+            }
+            if (!Double.isInfinite(asDouble) && asDouble != (double) val) {
+                String src = checker.pass.analysis.sourceName();
+                SourceSpan span = AstSpans.of(src, ctx);
+                String replacement = Float.toHexString(val) + (explicitSuffix ? "f" : "");
+                String msg =
+                        "Floating-point literal loses precision as float: rounds to '"
+                                + replacement
+                                + "'";
+                checker.diagSink.addWarning(
+                        Diagnostic.warning(DiagnosticCode.W0009, msg, span)
+                                .primaryLabel(
+                                        "cannot be represented with this precision in 32-bit float")
+                                .help("write '" + replacement + "' (or use a double literal)")
+                                .build());
+            }
+            return;
+        }
         BigDecimal written;
         try {
-            written = new BigDecimal(fullDigits);
+            written = new BigDecimal(clean);
         } catch (NumberFormatException e) {
             return;
         }
@@ -136,9 +156,10 @@ final class NumericAndBitwiseBugChecker {
                 || Double.isInfinite(val)) {
             return;
         }
+        String clean = org.babblelang.parser.NumericLiterals.stripUnderscores(fullDigits);
         BigDecimal written;
         try {
-            written = new BigDecimal(fullDigits);
+            written = new BigDecimal(clean);
         } catch (NumberFormatException e) {
             return;
         }
@@ -688,15 +709,18 @@ final class NumericAndBitwiseBugChecker {
     private static ConstInt parseDirectDecimalLiteral(ParserRuleContext node) {
         if (node instanceof BabbleParser.IntegerContext lit) {
             try {
-                return new ConstInt(Integer.parseInt(lit.getText()), false);
+                return new ConstInt(
+                        org.babblelang.parser.NumericLiterals.parseInt(lit.getText(), false),
+                        false);
             } catch (NumberFormatException e) {
                 return null;
             }
         }
         if (node instanceof BabbleParser.LongLiteralContext lit) {
-            String t = lit.getText();
             try {
-                return new ConstInt(Long.parseLong(t.substring(0, t.length() - 1)), true);
+                return new ConstInt(
+                        org.babblelang.parser.NumericLiterals.parseLong(lit.getText(), false),
+                        true);
             } catch (NumberFormatException e) {
                 return null;
             }
@@ -903,11 +927,10 @@ final class NumericAndBitwiseBugChecker {
     static boolean isSimpleZeroLiteral(ParserRuleContext expr) {
         ParserRuleContext cur = unwrapParensAndValue(expr);
         if (cur instanceof BabbleParser.IntegerContext lit) {
-            return isAllZeroDigits(lit.getText());
+            return org.babblelang.parser.NumericLiterals.isZeroInteger(lit.getText());
         }
         if (cur instanceof BabbleParser.LongLiteralContext lit) {
-            String t = lit.getText();
-            return isAllZeroDigits(t.substring(0, t.length() - 1));
+            return org.babblelang.parser.NumericLiterals.isZeroInteger(lit.getText());
         }
         return false;
     }
@@ -945,19 +968,24 @@ final class NumericAndBitwiseBugChecker {
             return new ConstInt(b, false);
         }
         if (cur instanceof BabbleParser.IntegerContext lit) {
+            String raw = lit.getText();
             try {
-                if (Type.unrefined(nodeType) == Type.LONG) {
-                    return new ConstInt(Long.parseLong(lit.getText()), true);
+                boolean isLongTarget = Type.unrefined(nodeType) == Type.LONG;
+                if (isLongTarget && !org.babblelang.parser.NumericLiterals.isNonDecimal(raw)) {
+                    return new ConstInt(
+                            org.babblelang.parser.NumericLiterals.parseLong(raw, false), true);
                 }
-                return new ConstInt(Integer.parseInt(lit.getText()), false);
+                return new ConstInt(
+                        org.babblelang.parser.NumericLiterals.parseInt(raw, false), isLongTarget);
             } catch (NumberFormatException e) {
                 return null;
             }
         }
         if (cur instanceof BabbleParser.LongLiteralContext lit) {
-            String t = lit.getText();
             try {
-                return new ConstInt(Long.parseLong(t.substring(0, t.length() - 1)), true);
+                return new ConstInt(
+                        org.babblelang.parser.NumericLiterals.parseLong(lit.getText(), false),
+                        true);
             } catch (NumberFormatException e) {
                 return null;
             }

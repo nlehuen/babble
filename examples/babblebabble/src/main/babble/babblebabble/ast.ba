@@ -449,7 +449,7 @@ export def CharLit = record (value: char, span: Span) implements Expr ()
 
 export def StringLit = record (value: string, span: Span) implements Expr ()
 
-export def ReturnExpr = record (value: Expr, span: Span) implements Expr ()
+export def ReturnExpr = record (value: Expr?, span: Span) implements Expr ()
 
 export def BreakExpr = record (value: Expr?, span: Span) implements Expr ()
 

@@ -1543,14 +1543,15 @@ final class ExpressionTyper {
 
     private Type checkIntLiteral(
             ParserRuleContext ctx, String digits, boolean negated, Type expected) {
-        if (negated && NumericAndBitwiseBugChecker.isAllZeroDigits(digits)) {
+        if (negated && org.babblelang.parser.NumericLiterals.isZeroInteger(digits)) {
             NumericAndBitwiseBugChecker.checkNegativeZeroInt(checker, ctx, false);
         }
         String full = negated ? "-" + digits : digits;
         Type target = contextualNumericTarget(expected);
         if (target == Type.BYTE) {
             try {
-                checker.walk.resolvedLiterals.put(ctx, Byte.parseByte(full));
+                checker.walk.resolvedLiterals.put(
+                        ctx, org.babblelang.parser.NumericLiterals.parseByte(digits, negated));
             } catch (NumberFormatException e) {
                 checker.warn("Out of byte range: " + full, ctx);
             }
@@ -1558,22 +1559,33 @@ final class ExpressionTyper {
         }
         if (target == Type.SHORT) {
             try {
-                checker.walk.resolvedLiterals.put(ctx, Short.parseShort(full));
+                checker.walk.resolvedLiterals.put(
+                        ctx, org.babblelang.parser.NumericLiterals.parseShort(digits, negated));
             } catch (NumberFormatException e) {
                 checker.warn("Out of short range: " + full, ctx);
             }
             return Type.SHORT;
         }
         if (target == Type.LONG) {
-            try {
-                checker.walk.resolvedLiterals.put(ctx, Long.parseLong(full));
-            } catch (NumberFormatException e) {
-                checker.warn("Out of long range: " + full, ctx);
+            if (org.babblelang.parser.NumericLiterals.isNonDecimal(digits)) {
+                try {
+                    int intVal = org.babblelang.parser.NumericLiterals.parseInt(digits, negated);
+                    checker.walk.resolvedLiterals.put(ctx, (long) intVal);
+                } catch (NumberFormatException e) {
+                    checker.warn("Integer out of range: " + full, ctx);
+                }
+            } else {
+                try {
+                    checker.walk.resolvedLiterals.put(
+                            ctx, org.babblelang.parser.NumericLiterals.parseLong(digits, negated));
+                } catch (NumberFormatException e) {
+                    checker.warn("Out of long range: " + full, ctx);
+                }
             }
             return Type.LONG;
         }
         try {
-            int val = Integer.parseInt(full);
+            int val = org.babblelang.parser.NumericLiterals.parseInt(digits, negated);
             if (negated) {
                 checker.walk.resolvedLiterals.put(ctx, val);
             }
@@ -1584,10 +1596,8 @@ final class ExpressionTyper {
     }
 
     private Type checkLongLiteral(ParserRuleContext ctx, String raw, boolean negated) {
-        String digits = raw.substring(0, raw.length() - 1);
-        String full = negated ? "-" + digits : digits;
         try {
-            long val = Long.parseLong(full);
+            long val = org.babblelang.parser.NumericLiterals.parseLong(raw, negated);
             if (negated) {
                 checker.walk.resolvedLiterals.put(ctx, val);
                 if (val == 0L) {
@@ -1601,9 +1611,11 @@ final class ExpressionTyper {
     }
 
     private Type checkFloatLiteral(ParserRuleContext ctx, String raw, boolean negated) {
-        String digits = raw.substring(0, raw.length() - 1);
+        String digits =
+                org.babblelang.parser.NumericLiterals.stripUnderscores(
+                        raw.substring(0, raw.length() - 1));
         String full = negated ? "-" + digits : digits;
-        float val = Float.parseFloat(full);
+        float val = org.babblelang.parser.NumericLiterals.parseFloat(raw, negated);
         if (Float.isInfinite(val)) {
             checker.warn("Out of float range: " + (negated ? "-" : "") + raw, ctx);
         } else {
@@ -1618,10 +1630,12 @@ final class ExpressionTyper {
     private Type checkDoubleLiteral(
             ParserRuleContext ctx, String raw, boolean negated, Type expected) {
         boolean explicitDouble = raw.endsWith("d") || raw.endsWith("D");
-        String digits = explicitDouble ? raw.substring(0, raw.length() - 1) : raw;
+        String digits =
+                org.babblelang.parser.NumericLiterals.stripUnderscores(
+                        explicitDouble ? raw.substring(0, raw.length() - 1) : raw);
         String full = negated ? "-" + digits : digits;
         if (!explicitDouble && contextualNumericTarget(expected) == Type.FLOAT) {
-            float fv = Float.parseFloat(full);
+            float fv = org.babblelang.parser.NumericLiterals.parseFloat(raw, negated);
             if (Float.isInfinite(fv)) {
                 checker.warn("Out of float range: " + (negated ? "-" : "") + raw, ctx);
             } else {
@@ -1630,7 +1644,7 @@ final class ExpressionTyper {
             }
             return Type.FLOAT;
         }
-        double dv = Double.parseDouble(full);
+        double dv = org.babblelang.parser.NumericLiterals.parseDouble(raw, negated);
         if (Double.isInfinite(dv)) {
             checker.warn("Out of double range: " + (negated ? "-" : "") + raw, ctx);
         } else {

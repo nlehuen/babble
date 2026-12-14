@@ -86,6 +86,9 @@ def parseFnParameters = fn volatile (c: mut Cursor): FnParamsResult -> (
             c.skipNls()
             c.advance()
             c.skipNls()
+            if c.curKind() == tok.TokenKind.TK_RPAREN and not params.isEmpty() then (
+                break
+            )
             params.add(parseFnParam(c))
         )
         c.skipNls()
@@ -95,6 +98,9 @@ def parseFnParameters = fn volatile (c: mut Cursor): FnParamsResult -> (
         while c.curKind() == tok.TokenKind.TK_COMMA then (
             c.advance()
             c.skipNls()
+            if c.curKind() == tok.TokenKind.TK_RPAREN and (kwOnlyStart < 0 or params.size() > kwOnlyStart) then (
+                break
+            )
             if c.curKind() == tok.TokenKind.TK_ELLIPSIS then (
                 if kwOnlyStart >= 0 then (
                     c.failAt(c.cur())
@@ -164,6 +170,9 @@ def parseClassParameters = fn volatile (c: mut Cursor): ClassParamsResult -> (
             c.skipNls()
             c.advance()
             c.skipNls()
+            if c.curKind() == tok.TokenKind.TK_RPAREN and not params.isEmpty() then (
+                break
+            )
             params.add(parseClassParam(c))
         )
         c.skipNls()
@@ -173,6 +182,9 @@ def parseClassParameters = fn volatile (c: mut Cursor): ClassParamsResult -> (
         while c.curKind() == tok.TokenKind.TK_COMMA then (
             c.advance()
             c.skipNls()
+            if c.curKind() == tok.TokenKind.TK_RPAREN and (kwOnlyStart < 0 or params.size() > kwOnlyStart) then (
+                break
+            )
             if c.curKind() == tok.TokenKind.TK_ELLIPSIS then (
                 if kwOnlyStart >= 0 then (
                     c.failAt(c.cur())
@@ -238,6 +250,9 @@ def parseCallParameters = fn volatile (c: mut Cursor): CallParamsSpan -> (
         while c.curKind() == tok.TokenKind.TK_COMMA then (
             c.advance()
             c.skipNls()
+            if c.curKind() == tok.TokenKind.TK_RPAREN then (
+                break
+            )
             args.add(parseCallParam(c))
             c.skipNls()
         )
@@ -343,15 +358,26 @@ def parsePatternArgs = fn volatile (c: mut Cursor): ast.PatternArgsAst -> (
     if c.curKind() == tok.TokenKind.TK_ELLIPSIS then (
         rest = parseRestPattern(c)
         c.skipNls()
+        if c.curKind() == tok.TokenKind.TK_COMMA then (
+            c.advance()
+            c.skipNls()
+        )
     ) else if c.curKind() != tok.TokenKind.TK_RPAREN then (
         args.add(parsePatternArg(c))
         c.skipNls()
         while c.curKind() == tok.TokenKind.TK_COMMA then (
             c.advance()
             c.skipNls()
+            if c.curKind() == tok.TokenKind.TK_RPAREN then (
+                break
+            )
             if c.curKind() == tok.TokenKind.TK_ELLIPSIS then (
                 rest = parseRestPattern(c)
                 c.skipNls()
+                if c.curKind() == tok.TokenKind.TK_COMMA then (
+                    c.advance()
+                    c.skipNls()
+                )
                 break
             )
             args.add(parsePatternArg(c))
@@ -694,6 +720,9 @@ def parseOverloadExpr = fn volatile (c: mut Cursor): ast.OverloadExpr -> (
     while c.curKind() == tok.TokenKind.TK_COMMA then (
         c.advance()
         c.skipNls()
+        if c.curKind() == tok.TokenKind.TK_RPAREN then (
+            break
+        )
         alts.add(parseExpr(c))
         c.skipNls()
     )
@@ -855,8 +884,11 @@ def parsePrefix = fn volatile (c: mut Cursor, allowExprLevel: bool): shared ast.
             )
             case tok.TokenKind.TK_RETURN then (
                 c.advance()
-                def val = parseExpr(c)
-                return ast.ReturnExpr(val, pt.spanFrom(t.span(), val.span))
+                if canStartExpression(c.curKind()) then (
+                    def val = parseExpr(c)
+                    return ast.ReturnExpr(val, pt.spanFrom(t.span(), val.span))
+                )
+                return ast.ReturnExpr(null, t.span())
             )
             case tok.TokenKind.TK_BREAK then (
                 c.advance()

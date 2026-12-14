@@ -95,7 +95,7 @@ final class PatternScopes {
                     pass.visit(bp.patternBindingType());
                 }
                 if (!inOr) {
-                    bindings.add(new PatternBinding(bp.name, bp));
+                    bindings.add(new PatternBinding(bp.name.getStart(), bp));
                 }
                 if (bp.patternArgs() != null) {
                     collectPatternArgs(pass, bp.patternArgs(), inOr, bindings);
@@ -140,7 +140,7 @@ final class PatternScopes {
             collectPattern(pass, arg.pattern(), false, false, inOr, bindings);
         }
         if (args.restPattern() != null && args.restPattern().name != null) {
-            Token name = args.restPattern().name;
+            Token name = args.restPattern().name.getStart();
             if (inOr && !"_".equals(name.getText())) {
                 throw BlockScopes.error(
                         "Pattern binding not allowed in OR-pattern: " + name.getText(), name);

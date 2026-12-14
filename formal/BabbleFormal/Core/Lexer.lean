@@ -53,6 +53,29 @@ private def hexVal (c : Char) : Option Nat :=
   else if 'A' ≤ c && c ≤ 'F' then some (c.toNat - 'A'.toNat + 10)
   else none
 
+private def isHexChar (c : Char) : Bool := (hexVal c).isSome
+private def isBinChar (c : Char) : Bool := c == '0' || c == '1'
+private def isOctChar (c : Char) : Bool := '0' ≤ c && c ≤ '7'
+
+/-- Consume `D ([D_]* D)?` where `D` satisfies `pred`. -/
+private def spanDigits (pred : Char → Bool) (cs : List Char) : Option (List Char × List Char) :=
+  match cs with
+  | c :: _ =>
+    if !pred c then none
+    else
+      let (chunk, after) := cs.span (fun x => pred x || x == '_')
+      let trailing := chunk.reverse.takeWhile (· == '_')
+      let digits := chunk.take (chunk.length - trailing.length)
+      if digits.isEmpty then none else some (digits, trailing.reverse ++ after)
+  | [] => none
+
+private def parseHexNat : List Char → Option Nat
+  | [] => none
+  | cs =>
+    cs.foldlM (fun acc c => do
+      let d ← hexVal c
+      pure (acc * 16 + d)) 0
+
 /-- Decode the body of a `"..."` literal (`StringLiterals.decode`). Returns the decoded text and
 the raw characters consumed, up to and including the closing quote. -/
 private def lexString : Nat → List Char → String → List Char → Except String (String × List Char)
@@ -72,6 +95,23 @@ private def lexString : Nat → List Char → String → List Char → Except St
       | '\'' :: r => lexString fuel r (acc.push '\'') (raw ++ ['\\', '\''])
       | '\\' :: r => lexString fuel r (acc.push '\\') (raw ++ ['\\', '\\'])
       | '0' :: r => lexString fuel r (acc.push (Char.ofNat 0)) (raw ++ ['\\', '0'])
+      | 'x' :: a :: b :: r =>
+        match hexVal a, hexVal b with
+        | some x, some y =>
+          lexString fuel r (acc.push (Char.ofNat (x * 16 + y))) (raw ++ ['\\', 'x', a, b])
+        | _, _ => .error "bad \\x escape"
+      | 'u' :: '{' :: r =>
+        let (hs, rest) := r.span (· != '}')
+        match rest with
+        | '}' :: r' =>
+          if hs.isEmpty || hs.length > 6 then .error "invalid Unicode code point escape"
+          else match parseHexNat hs with
+            | some cp =>
+              if cp ≤ 0x10FFFF && !(0xD800 ≤ cp && cp ≤ 0xDFFF) then
+                lexString fuel r' (acc.push (Char.ofNat cp)) (raw ++ ['\\', 'u', '{'] ++ hs ++ ['}'])
+              else .error "invalid Unicode code point escape"
+            | none => .error "bad \\u{...} escape"
+        | _ => .error "unterminated \\u{...} escape"
       | 'u' :: a :: b :: c' :: d :: r =>
         match hexVal a, hexVal b, hexVal c', hexVal d with
         | some x, some y, some z, some w =>
@@ -81,47 +121,88 @@ private def lexString : Nat → List Char → String → List Char → Except St
       | _ => .error "bad escape in string literal"
     else lexString fuel cs (acc.push c) (raw ++ [c])
 
-/-- Classify a number starting at `cs` (a digit): `INT`, `LONG_LIT` or `DOUBLE_LIT`. -/
+/-- Classify a number starting at `cs` (a digit): `INT`, `LONG_LIT` or `DOUBLE_LIT` (`BIP069-D8`). -/
 private def lexNumber (cs : List Char) : Except String (TokKind × List Char × List Char) :=
-  let (ds, rest) := cs.span Char.isDigit
-  let expPart := fun (r : List Char) =>
+  let expPart := fun (eLo eHi : Char) (r : List Char) =>
     match r with
     | e :: r' =>
-      if e == 'e' || e == 'E' then
+      if e == eLo || e == eHi then
         let (sign, r'') := match r' with
           | '+' :: x => (['+'], x)
           | '-' :: x => (['-'], x)
           | x => ([], x)
-        let (eds, r''') := r''.span Char.isDigit
-        if eds.isEmpty then none else some (e :: sign ++ eds, r''')
+        match spanDigits Char.isDigit r'' with
+        | some (eds, r''') => some (e :: sign ++ eds, r''')
+        | none => none
       else none
     | [] => none
-  let suffix := fun (body rest : List Char) =>
+  let floatSuffix := fun (body rest : List Char) =>
     match rest with
     | c :: r =>
       if c == 'd' || c == 'D' then .ok (TokKind.double, body ++ [c], r)
       else if c == 'f' || c == 'F' then .error "unsupported in Babble Core: float literal"
       else .ok (TokKind.double, body, rest)
     | [] => .ok (TokKind.double, body, rest)
-  match rest with
-  | 'L' :: r => .ok (.long, ds ++ ['L'], r)
-  | '.' :: d :: r =>
-    if d.isDigit then
-      let (fs, r') := (d :: r).span Char.isDigit
-      match expPart r' with
-      | some (ex, r'') => suffix (ds ++ ['.'] ++ fs ++ ex) r''
-      | none => suffix (ds ++ ['.'] ++ fs) r'
-    else .ok (.int, ds, rest)
-  | _ =>
-    match expPart rest with
-    | some (ex, r') => suffix (ds ++ ex) r'
-    | none =>
-      match rest with
-      | c :: r =>
-        if c == 'd' || c == 'D' then .ok (.double, ds ++ [c], r)
-        else if c == 'f' || c == 'F' then .error "unsupported in Babble Core: float literal"
-        else .ok (.int, ds, rest)
-      | [] => .ok (.int, ds, rest)
+  let finishRadixInt := fun (prefixChars digits after : List Char) =>
+    match after with
+    | 'L' :: r => .ok (TokKind.long, prefixChars ++ digits ++ ['L'], r)
+    | _ => .ok (TokKind.int, prefixChars ++ digits, after)
+  -- Check `0x`/`0b`/`0o` prefixes first; fall back to decimal (`0`) if no valid digit follows.
+  let radixAttempt : Option (Except String (TokKind × List Char × List Char)) :=
+    match cs with
+    | '0' :: p :: rest =>
+      if p == 'x' || p == 'X' then
+        match spanDigits isHexChar rest with
+        | some (hds, afterHex) =>
+          let hexBody := ['0', p] ++ hds
+          match afterHex with
+          | '.' :: afterDot =>
+            match spanDigits isHexChar afterDot with
+            | some (hfs, afterFrac) =>
+              match expPart 'p' 'P' afterFrac with
+              | some (bex, afterExp) => some (floatSuffix (hexBody ++ ['.'] ++ hfs ++ bex) afterExp)
+              | none => some (finishRadixInt ['0', p] hds afterHex)
+            | none => some (finishRadixInt ['0', p] hds afterHex)
+          | _ =>
+            match expPart 'p' 'P' afterHex with
+            | some (bex, afterExp) => some (floatSuffix (hexBody ++ bex) afterExp)
+            | none => some (finishRadixInt ['0', p] hds afterHex)
+        | none => none
+      else if p == 'b' || p == 'B' then
+        (spanDigits isBinChar rest).map fun (bds, after) => finishRadixInt ['0', p] bds after
+      else if p == 'o' || p == 'O' then
+        (spanDigits isOctChar rest).map fun (ods, after) => finishRadixInt ['0', p] ods after
+      else none
+    | _ => none
+  match radixAttempt with
+  | some res => res
+  | none =>
+    let (ds, rest) := match spanDigits Char.isDigit cs with
+      | some p => p
+      | none => ([], cs)
+    let checkLeadingZero := fun (k : TokKind) (raw after : List Char) =>
+      if ds.length ≥ 2 && ds.head? == some '0' then
+        .error s!"leading zeros are not allowed on decimal literals: {String.ofList raw}"
+      else .ok (k, raw, after)
+    match rest with
+    | 'L' :: r => checkLeadingZero .long (ds ++ ['L']) r
+    | '.' :: afterDot =>
+      match spanDigits Char.isDigit afterDot with
+      | some (fs, r') =>
+        match expPart 'e' 'E' r' with
+        | some (ex, r'') => floatSuffix (ds ++ ['.'] ++ fs ++ ex) r''
+        | none => floatSuffix (ds ++ ['.'] ++ fs) r'
+      | none => checkLeadingZero .int ds rest
+    | _ =>
+      match expPart 'e' 'E' rest with
+      | some (ex, r') => floatSuffix (ds ++ ex) r'
+      | none =>
+        match rest with
+        | c :: r =>
+          if c == 'd' || c == 'D' then floatSuffix (ds ++ [c]) r
+          else if c == 'f' || c == 'F' then .error "unsupported in Babble Core: float literal"
+          else checkLeadingZero .int ds rest
+        | [] => checkLeadingZero .int ds rest
 
 /-- Skip a `;;( ... ;;)` comment, counting lines. -/
 private def skipBlockComment : Nat → List Char → Nat → Except String (List Char × Nat)

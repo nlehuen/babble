@@ -109,13 +109,50 @@ def ofRat (neg : Bool) (q : Q) : Float :=
 /-- `x` as a binary64 (Java's `(double) x` for `int` and `long`). -/
 def ofInt (x : Int) : Float := ofRat (x < 0) ⟨x.natAbs, 1⟩
 
-/-- Parse a Babble/Java floating-point literal body (`digits[.digits][(e|E)[+-]digits]`, with an
-optional trailing `d`/`D`), correctly rounded as `Double.parseDouble` does. -/
+private def hexDigitVal (c : Char) : Option Nat :=
+  if c.isDigit then some (c.toNat - '0'.toNat)
+  else if 'a' ≤ c && c ≤ 'f' then some (c.toNat - 'a'.toNat + 10)
+  else if 'A' ≤ c && c ≤ 'F' then some (c.toNat - 'A'.toNat + 10)
+  else none
+
+/-- Parse a Babble/Java floating-point literal body (decimal `digits[.digits][(e|E)[+-]digits]` or
+hexadecimal `0x<hex>[.<hex>](p|P)[+-]<digits>`, with `_` digit separators and an optional trailing
+`d`/`D`), correctly rounded as `Double.parseDouble` does. -/
 def parseLiteral (text : String) : Option Float := do
-  let cs := text.toList
+  let cs := text.toList.filter (· != '_')
   let cs := match cs.reverse with
     | c :: rest => if c == 'd' || c == 'D' then rest.reverse else cs
     | [] => cs
+  match cs with
+  | '0' :: x :: hexRest =>
+    if x == 'x' || x == 'X' then
+      let (mantissa, expPart) := hexRest.span (fun c => c != 'p' && c != 'P')
+      let (intPart, fracPart) := mantissa.span (· != '.')
+      let fracDigits ← match fracPart with
+        | [] => some []
+        | '.' :: ds => if ds.isEmpty then none else some ds
+        | _ => none
+      let digits := intPart ++ fracDigits
+      if digits.isEmpty then none
+      let mant ← digits.foldlM (fun acc c => do
+        let d ← hexDigitVal c
+        pure (acc * 16 + d)) 0
+      let exp : Int ← match expPart with
+        | _ :: rest =>
+          let (sign, ds) := match rest with
+            | '-' :: ds => (-1, ds)
+            | '+' :: ds => (1, ds)
+            | ds => (1, ds)
+          if ds.isEmpty || !ds.all Char.isDigit then none
+          else some (sign * (ds.foldl (fun acc c => acc * 10 + (c.toNat - '0'.toNat)) 0 : Nat))
+        | [] => none
+      let e2 : Int := exp - 4 * (fracDigits.length : Int)
+      if mant == 0 then return encode false 0 0
+      else if e2 + (mant.log2 : Int) > 2100 then return posInf
+      else if e2 + (mant.log2 : Int) < -2100 then return encode false 0 0
+      else return ofRat false (Q.ofDyadic mant e2)
+    else pure ()
+  | _ => pure ()
   let (mantissa, expPart) := cs.span (fun c => c != 'e' && c != 'E')
   let (intPart, fracPart) := mantissa.span (· != '.')
   let fracDigits := match fracPart with

@@ -1185,6 +1185,48 @@ public class BabbleScriptEngine extends AbstractScriptEngine implements Compilab
                     public Token nextToken() {
                         Token token = super.nextToken();
                         switch (token.getType()) {
+                            case BabbleLexer.INT, BabbleLexer.LONG_LIT -> {
+                                String err =
+                                        org.babblelang.parser.NumericLiterals.leadingZeroError(
+                                                token.getText());
+                                if (err != null) {
+                                    String msg =
+                                            "Lexical error at line "
+                                                    + token.getLine()
+                                                    + ":"
+                                                    + token.getCharPositionInLine()
+                                                    + ": "
+                                                    + err;
+                                    throw new ParseFailure(
+                                            msg,
+                                            token.getLine(),
+                                            token.getCharPositionInLine() + 1,
+                                            true,
+                                            false,
+                                            SyntaxDiagnostics.leadingZeroDiagnostic(
+                                                    token, msg, err));
+                                }
+                            }
+                            case BabbleLexer.STRING, BabbleLexer.CHAR_LIT -> {
+                                boolean isChar = token.getType() == BabbleLexer.CHAR_LIT;
+                                org.babblelang.parser.StringLiterals.LexicalError err =
+                                        org.babblelang.parser.StringLiterals.validateSingleLine(
+                                                token, isChar);
+                                if (err != null) {
+                                    throw new ParseFailure(
+                                            err.formattedMessage(),
+                                            err.line(),
+                                            err.charPositionInLine() + 1,
+                                            true,
+                                            false,
+                                            SyntaxDiagnostics.multilineLexicalDiagnostic(
+                                                    token,
+                                                    err.formattedMessage(),
+                                                    err.message(),
+                                                    false,
+                                                    err.invalidCodePoint()));
+                                }
+                            }
                             case BabbleLexer.MULTILINE_STRING, BabbleLexer.RAW_MULTILINE_STRING -> {
                                 boolean raw = token.getType() == BabbleLexer.RAW_MULTILINE_STRING;
                                 org.babblelang.parser.StringLiterals.LexicalError err =
@@ -1201,7 +1243,8 @@ public class BabbleScriptEngine extends AbstractScriptEngine implements Compilab
                                                     token,
                                                     err.formattedMessage(),
                                                     err.message(),
-                                                    false));
+                                                    false,
+                                                    err.invalidCodePoint()));
                                 }
                             }
                             case BabbleLexer.UNTERMINATED_MULTILINE_STRING,
@@ -1222,7 +1265,8 @@ public class BabbleScriptEngine extends AbstractScriptEngine implements Compilab
                                                 token,
                                                 err.formattedMessage(),
                                                 err.message(),
-                                                true));
+                                                true,
+                                                err.invalidCodePoint()));
                             }
                             default -> {}
                         }
