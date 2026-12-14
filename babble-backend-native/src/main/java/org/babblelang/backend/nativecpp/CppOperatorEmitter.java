@@ -7,7 +7,6 @@ import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.backend.nativecpp.CppFunctionEmitter.CppVal;
 import org.babblelang.backend.nativecpp.CppFunctionEmitter.EmitCtx;
 import org.babblelang.backend.nativecpp.CppObjectModel.ClassInfo;
-import org.babblelang.backend.nativecpp.CppObjectModel.FieldInfo;
 import org.babblelang.backend.nativecpp.CppTypes.BorrowFlavor;
 import org.babblelang.backend.nativecpp.CppTypes.CppType;
 import org.babblelang.ir.hir.ExprMeta;
@@ -35,9 +34,7 @@ final class CppOperatorEmitter {
             return new CppVal("(!" + b.expr() + ")", new CppType.Scalar(PrimitiveKind.BOOL));
         }
         String opMethod = u.op() == HirExpr.UnaryOp.NEGATE ? "neg" : "bitNot";
-        if (!(op.type() instanceof CppType.Scalar)
-                && !(op.type() instanceof CppType.OptScalar)
-                && u.meta().kind() == PrimitiveKind.NONE) {
+        if (!(op.type() instanceof CppType.Scalar) && !(op.type() instanceof CppType.OptScalar)) {
             ClassInfo ci = resolveUserClassOfType(op.type());
             if (ci != null) {
                 var target = fe.linker.objects.findClassOrDefaultMethod(ci, opMethod, -1, null);
@@ -256,7 +253,7 @@ final class CppOperatorEmitter {
                 (lhs.type() instanceof CppType.Scalar || lhs.type() instanceof CppType.OptScalar)
                         && (rhs.type() instanceof CppType.Scalar
                                 || rhs.type() instanceof CppType.OptScalar);
-        if (!bothScalar && (meta == null || meta.kind() == PrimitiveKind.NONE)) {
+        if (!bothScalar) {
             String opMethod = operatorMethodName(op);
             ClassInfo ci = resolveUserClassOfType(lhs.type());
             if (ci != null && opMethod != null) {
@@ -512,25 +509,52 @@ final class CppOperatorEmitter {
             }
             return "(" + lhs.expr() + " " + cppOp + " " + rhs.expr() + ")";
         }
-        if (lhs.type() instanceof CppType.OptScalar oL && rhs.type() instanceof CppType.Scalar) {
-            String rOpt =
-                    oL.cppName()
-                            + "::some(static_cast<"
-                            + CppTypes.primitiveCppName(oL.kind())
-                            + ">("
-                            + rhs.expr()
-                            + "))";
-            return "(" + lhs.expr() + " " + cppOp + " " + rOpt + ")";
+        if (lhs.type() instanceof CppType.OptScalar oL
+                && rhs.type() instanceof CppType.OptScalar oR) {
+            if (oL.kind().isNumeric() && oR.kind().isNumeric() && oL.kind() != oR.kind()) {
+                PrimitiveKind cmpK = PrimitiveKind.comparisonKind(oL.kind(), oR.kind());
+                String t = CppTypes.primitiveCppName(cmpK);
+                return "(babble::bb_opt_cast<"
+                        + t
+                        + ">("
+                        + lhs.expr()
+                        + ") "
+                        + cppOp
+                        + " babble::bb_opt_cast<"
+                        + t
+                        + ">("
+                        + rhs.expr()
+                        + "))";
+            }
+            return "(" + lhs.expr() + " " + cppOp + " " + rhs.expr() + ")";
         }
-        if (lhs.type() instanceof CppType.Scalar && rhs.type() instanceof CppType.OptScalar oR) {
+        if (lhs.type() instanceof CppType.OptScalar oL && rhs.type() instanceof CppType.Scalar sR) {
+            PrimitiveKind cmpK =
+                    (oL.kind().isNumeric() && sR.kind().isNumeric())
+                            ? PrimitiveKind.comparisonKind(oL.kind(), sR.kind())
+                            : oL.kind();
+            String t = CppTypes.primitiveCppName(cmpK);
             String lOpt =
-                    oR.cppName()
-                            + "::some(static_cast<"
-                            + CppTypes.primitiveCppName(oR.kind())
-                            + ">("
-                            + lhs.expr()
-                            + "))";
-            return "(" + lOpt + " " + cppOp + " " + rhs.expr() + ")";
+                    oL.kind() == cmpK
+                            ? lhs.expr()
+                            : "babble::bb_opt_cast<" + t + ">(" + lhs.expr() + ")";
+            String rOpt =
+                    "babble::Opt<" + t + ">::some(static_cast<" + t + ">(" + rhs.expr() + "))";
+            return "(" + lOpt + " " + cppOp + " " + rOpt + ")";
+        }
+        if (lhs.type() instanceof CppType.Scalar sL && rhs.type() instanceof CppType.OptScalar oR) {
+            PrimitiveKind cmpK =
+                    (sL.kind().isNumeric() && oR.kind().isNumeric())
+                            ? PrimitiveKind.comparisonKind(sL.kind(), oR.kind())
+                            : oR.kind();
+            String t = CppTypes.primitiveCppName(cmpK);
+            String lOpt =
+                    "babble::Opt<" + t + ">::some(static_cast<" + t + ">(" + lhs.expr() + "))";
+            String rOpt =
+                    oR.kind() == cmpK
+                            ? rhs.expr()
+                            : "babble::bb_opt_cast<" + t + ">(" + rhs.expr() + ")";
+            return "(" + lOpt + " " + cppOp + " " + rOpt + ")";
         }
         if (lhs.type() instanceof CppType.Str && rhs.type() instanceof CppType.Str) {
             if (op == HirExpr.BinaryOp.EQ || op == HirExpr.BinaryOp.NEQ) {
@@ -550,21 +574,13 @@ final class CppOperatorEmitter {
                 && (op == HirExpr.BinaryOp.EQ || op == HirExpr.BinaryOp.NEQ)) {
             ClassInfo ci = fe.linker.objects.classByTypeId(pL.babbleTypeId());
             if (ci != null && fe.linker.objects.findMethodFunction(ci, "equals", -1) == null) {
-                List<String> eqs = new ArrayList<>();
-                for (FieldInfo fi : ci.fields) {
-                    eqs.add(
-                            "(("
-                                    + lhs.expr()
-                                    + ")."
-                                    + fi.cppName()
-                                    + " == ("
-                                    + rhs.expr()
-                                    + ")."
-                                    + fi.cppName()
-                                    + ")");
-                }
-                String joined = eqs.isEmpty() ? "true" : "(" + String.join(" && ", eqs) + ")";
-                return op == HirExpr.BinaryOp.NEQ ? "(!" + joined + ")" : joined;
+                return "(("
+                        + lhs.expr()
+                        + ") "
+                        + (op == HirExpr.BinaryOp.NEQ ? "!=" : "==")
+                        + " ("
+                        + rhs.expr()
+                        + "))";
             }
         }
         String aAny = inlineBoxExpr(lhs);
@@ -614,6 +630,13 @@ final class CppOperatorEmitter {
                 return "(babble::bb_f32_total_cmp(" + a.expr() + ", " + b.expr() + ") == 0)";
             }
             if (sA.kind() != sB.kind()) {
+                if (sA.kind().isNumeric() && sB.kind().isNumeric()) {
+                    return "babble::bb_any_equals("
+                            + inlineBoxExpr(a)
+                            + ", "
+                            + inlineBoxExpr(b)
+                            + ", true, 0u)";
+                }
                 return "false";
             }
             return "(" + a.expr() + " == " + b.expr() + ")";

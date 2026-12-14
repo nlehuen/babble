@@ -28,10 +28,13 @@ final class CppArrayEmitter {
     CppVal emitArrayCreate(EmitCtx ctx, HirExpr.ArrayCreate ac) {
         int site = fe.recordSite(ctx, ac.meta());
         Capability cap = ac.meta().frozen() ? Capability.CONST_UNIQUE : Capability.MUT_UNIQUE;
-        CppType arrType =
-                CppTypes.arrayTypeForElement(
-                        ac.elementType(), objects, cap, BorrowFlavor.NONE, false);
-        CppType.HeapRef hr = (CppType.HeapRef) arrType;
+        CppType arrType = CppTypes.fromExpr(ac, objects);
+        CppType.HeapRef hr =
+                arrType instanceof CppType.HeapRef h
+                        ? h
+                        : (CppType.HeapRef)
+                                CppTypes.arrayTypeForElement(
+                                        ac.elementType(), objects, cap, BorrowFlavor.NONE, false);
 
         return switch (ac.kind()) {
             case SIZE -> {
@@ -65,6 +68,8 @@ final class CppArrayEmitter {
                                     + nVal.expr()
                                     + ", "
                                     + site
+                                    + "u, "
+                                    + hr.podArrayElem().runtimeTypeId()
                                     + "u)";
                     yield fe.exprs.coerce(
                             ctx,
@@ -116,6 +121,8 @@ final class CppArrayEmitter {
                                     + count
                                     + ", "
                                     + site
+                                    + "u, "
+                                    + hr.podArrayElem().runtimeTypeId()
                                     + "u);");
                     for (int i = 0; i < count; i++) {
                         CppVal ev = fe.exprs.evalCoerced(ctx, ac.args().get(i), elemT);
@@ -146,13 +153,24 @@ final class CppArrayEmitter {
             case FROM -> {
                 CppVal src = fe.exprs.eval(ctx, ac.args().get(0));
                 String srcAny = fe.exprs.boxToAnyExpr(ctx, src, ac.meta().line());
-                yield buildArrayFromIterableAnyExpr(ctx, srcAny, hr, site, ac.meta().line());
+                yield buildArrayFromIterableAnyExpr(
+                        ctx, srcAny, hr, ac.elementType(), site, ac.meta().line());
             }
         };
     }
 
     CppVal buildArrayFromIterableAnyExpr(
             EmitCtx ctx, String iterableAnyExpr, CppType targetArrT, int site, int line) {
+        return buildArrayFromIterableAnyExpr(ctx, iterableAnyExpr, targetArrT, null, site, line);
+    }
+
+    CppVal buildArrayFromIterableAnyExpr(
+            EmitCtx ctx,
+            String iterableAnyExpr,
+            CppType targetArrT,
+            HirArrayElementType elemType,
+            int site,
+            int line) {
         CppType.HeapRef hr =
                 targetArrT instanceof CppType.HeapRef h
                         ? h
@@ -202,6 +220,8 @@ final class CppArrayEmitter {
                             + szExpr
                             + ", "
                             + site
+                            + "u, "
+                            + hr.podArrayElem().runtimeTypeId()
                             + "u);");
             ctx.emitLine("for (int32_t _i = 0; _i < " + szExpr + "; ++_i) {");
             ctx.indent++;
@@ -211,22 +231,37 @@ final class CppArrayEmitter {
             ctx.indent--;
             ctx.emitLine("}");
         } else {
-            ctx.emitLine(
-                    "auto "
-                            + aTmp
-                            + " = babble::BabbleRefArray::create("
-                            + szExpr
-                            + ", babble::ArrayElemConstraint::kAny, 0u, "
-                            + site
-                            + "u);");
+            String createCall =
+                    elemType != null
+                            ? createRefArrayExpr(elemType, szExpr, site)
+                            : "babble::BabbleRefArray::create("
+                                    + szExpr
+                                    + ", babble::ArrayElemConstraint::kAny, 0u, "
+                                    + site
+                                    + "u)";
+            ctx.emitLine("auto " + aTmp + " = " + createCall + ";");
+            String elemExpr = "std::move(" + vecTmp + "[_i])";
+            if (elemType instanceof HirArrayElementType.BoxedPrimitive bp
+                    && bp.kind().isNumeric()) {
+                elemExpr =
+                        "babble::bb_widen_any_numeric("
+                                + vecTmp
+                                + "[_i], "
+                                + bp.kind().numericRank()
+                                + ", "
+                                + site
+                                + "u)";
+            }
             ctx.emitLine(
                     "for (int32_t _i = 0; _i < "
                             + szExpr
                             + "; ++_i) "
                             + aTmp
-                            + "->set_unchecked(_i, std::move("
-                            + vecTmp
-                            + "[_i]));");
+                            + "->set_checked(_i, "
+                            + elemExpr
+                            + ", "
+                            + site
+                            + "u);");
         }
         return fe.exprs.coerce(
                 ctx,
@@ -238,9 +273,31 @@ final class CppArrayEmitter {
     }
 
     private String createRefArrayExpr(HirArrayElementType elemType, String lenExpr, int site) {
+        int dims = 1;
+        HirArrayElementType leaf = elemType;
+        while (leaf instanceof HirArrayElementType.Array nested) {
+            dims++;
+            leaf = nested.element();
+        }
         String constraint = "babble::ArrayElemConstraint::kAny";
         int targetId = 0;
-        switch (elemType) {
+        String customNm = "nullptr";
+        switch (leaf) {
+            case HirArrayElementType.Primitive p -> {
+                constraint = "babble::ArrayElemConstraint::kPrimArray";
+                targetId =
+                        switch (p.kind()) {
+                            case BYTE -> 11;
+                            case SHORT -> 12;
+                            case INT -> 13;
+                            case LONG -> 14;
+                            case FLOAT -> 15;
+                            case DOUBLE -> 16;
+                            case BOOL -> 17;
+                            case CHAR -> 18;
+                            case NONE -> 0;
+                        };
+            }
             case HirArrayElementType.BoxedPrimitive bp -> {
                 constraint = "babble::ArrayElemConstraint::kExactTypeId";
                 targetId =
@@ -264,18 +321,99 @@ final class CppArrayEmitter {
                 constraint = "babble::ArrayElemConstraint::kExactTypeId";
                 targetId = 2;
             }
+            case HirArrayElementType.CoreCollection cc -> {
+                switch (cc.kind()) {
+                    case "tuple" -> {
+                        constraint = "babble::ArrayElemConstraint::kExactTypeId";
+                        targetId = 20;
+                    }
+                    case "range" -> {
+                        constraint = "babble::ArrayElemConstraint::kExactTypeId";
+                        targetId = 21;
+                    }
+                    case "list" -> {
+                        constraint = "babble::ArrayElemConstraint::kExactTypeId";
+                        targetId = 22;
+                    }
+                    case "set" -> {
+                        constraint = "babble::ArrayElemConstraint::kExactTypeId";
+                        targetId = 23;
+                    }
+                    case "sortedset" -> constraint = "babble::ArrayElemConstraint::kSortedSet";
+                    case "map" -> {
+                        constraint = "babble::ArrayElemConstraint::kExactTypeId";
+                        targetId = 24;
+                    }
+                    case "sortedmap" -> constraint = "babble::ArrayElemConstraint::kSortedMap";
+                    case "entry" -> {
+                        constraint = "babble::ArrayElemConstraint::kExactTypeId";
+                        targetId = 25;
+                    }
+                    default -> {}
+                }
+            }
             case HirArrayElementType.BabbleType bt -> {
                 if (bt.isInterface()) {
                     IfaceInfo ii = objects.ifaceByTypeId(bt.typeId());
                     if (ii != null) {
                         constraint = "babble::ArrayElemConstraint::kInterfaceId";
                         targetId = ii.ifaceId;
+                        customNm = CppNameMangler.formatCStringLiteral(ii.hir.shape().name());
                     }
                 } else {
                     ClassInfo ci = objects.classByTypeId(bt.typeId());
                     if (ci != null) {
                         constraint = "babble::ArrayElemConstraint::kExactTypeId";
                         targetId = ci.runtimeTypeId;
+                    }
+                }
+            }
+            case HirArrayElementType.JavaClass jc -> {
+                if (jc.cls() != null) {
+                    switch (jc.cls().getName()) {
+                        case "java.lang.String" -> {
+                            constraint = "babble::ArrayElemConstraint::kExactTypeId";
+                            targetId = 1;
+                        }
+                        case "org.babblelang.runtime.jvm.BabbleException" -> {
+                            constraint = "babble::ArrayElemConstraint::kExactTypeId";
+                            targetId = 2;
+                        }
+                        case "org.babblelang.runtime.jvm.Tuple" -> {
+                            constraint = "babble::ArrayElemConstraint::kExactTypeId";
+                            targetId = 20;
+                        }
+                        case "org.babblelang.runtime.jvm.Range",
+                                "org.babblelang.runtime.jvm.IntRange",
+                                "org.babblelang.runtime.jvm.LongRange",
+                                "org.babblelang.runtime.jvm.CharRange",
+                                "org.babblelang.runtime.jvm.DoubleRange",
+                                "org.babblelang.runtime.jvm.EnumRange",
+                                "org.babblelang.runtime.jvm.ComparableRange" -> {
+                            constraint = "babble::ArrayElemConstraint::kExactTypeId";
+                            targetId = 21;
+                        }
+                        case "java.util.List", "java.util.ArrayList" -> {
+                            constraint = "babble::ArrayElemConstraint::kExactTypeId";
+                            targetId = 22;
+                        }
+                        case "java.util.Set", "java.util.LinkedHashSet" -> {
+                            constraint = "babble::ArrayElemConstraint::kExactTypeId";
+                            targetId = 23;
+                        }
+                        case "java.util.SortedSet", "java.util.NavigableSet", "java.util.TreeSet" ->
+                                constraint = "babble::ArrayElemConstraint::kSortedSet";
+                        case "java.util.Map", "java.util.LinkedHashMap" -> {
+                            constraint = "babble::ArrayElemConstraint::kExactTypeId";
+                            targetId = 24;
+                        }
+                        case "java.util.SortedMap", "java.util.NavigableMap", "java.util.TreeMap" ->
+                                constraint = "babble::ArrayElemConstraint::kSortedMap";
+                        case "java.util.Map$Entry" -> {
+                            constraint = "babble::ArrayElemConstraint::kExactTypeId";
+                            targetId = 25;
+                        }
+                        default -> {}
                     }
                 }
             }
@@ -289,7 +427,11 @@ final class CppArrayEmitter {
                 + targetId
                 + "u, "
                 + site
-                + "u)";
+                + "u, "
+                + dims
+                + "u, "
+                + customNm
+                + ")";
     }
 
     CppVal emitArrayOp(EmitCtx ctx, HirExpr.ArrayOp ao) {
@@ -309,17 +451,12 @@ final class CppArrayEmitter {
                                         ao.elemKind(), rCap, BorrowFlavor.RAW_PTR, true),
                                 ao.meta().line());
             } else if (ao.elementType() instanceof HirArrayElementType.BabbleType) {
-                recv =
-                        fe.exprs.coerce(
-                                ctx,
-                                recv,
-                                CppTypes.arrayTypeForElement(
-                                        ao.elementType(),
-                                        objects,
-                                        rCap,
-                                        BorrowFlavor.RAW_PTR,
-                                        true),
-                                ao.meta().line());
+                CppType recvInf = CppTypes.fromExpr(ao.receiver(), objects);
+                CppType targetCoerce =
+                        (recvInf instanceof CppType.HeapRef rhr && rhr.podArrayElem() != null)
+                                ? rhr.withCapAndBorrow(rCap, BorrowFlavor.RAW_PTR).asNullable(true)
+                                : CppType.HeapRef.refArray(rCap, BorrowFlavor.RAW_PTR, true);
+                recv = fe.exprs.coerce(ctx, recv, targetCoerce, ao.meta().line());
             } else if (ao.arrayClass() != null
                     && ao.arrayClass().isArray()
                     && !ao.arrayClass().getComponentType().isPrimitive()) {
@@ -425,11 +562,9 @@ final class CppArrayEmitter {
                     yield new CppVal(
                             "babble::bb_any_equals(&"
                                     + rTmp
-                                    + "->hdr, ("
+                                    + "->hdr, babble::bb_hdr_of("
                                     + oAny
-                                    + ").is_null() ? nullptr : &("
-                                    + oAny
-                                    + ")->hdr, false, "
+                                    + "), false, "
                                     + site
                                     + "u)",
                             new CppType.Scalar(PrimitiveKind.BOOL));
@@ -486,10 +621,22 @@ final class CppArrayEmitter {
                                     : aPtr + "->get_checked(" + idx.expr() + ", " + site + "u)";
                     yield new CppVal(call, hr.podArrayElem());
                 }
+                String idxTmp = ctx.nextTemp("ai");
+                ctx.emitLine("int32_t " + idxTmp + " = " + idx.expr() + ";");
                 String call =
-                        ao.inBounds()
-                                ? aPtr + "->get_unchecked(" + idx.expr() + ")"
-                                : aPtr + "->get_checked(" + idx.expr() + ", " + site + "u)";
+                        "("
+                                + aPtr
+                                + "->hdr.type_id == babble::TypeIds::kArrRef ? "
+                                + (ao.inBounds()
+                                        ? aPtr + "->get_unchecked(" + idxTmp + ")"
+                                        : aPtr + "->get_checked(" + idxTmp + ", " + site + "u)")
+                                + " : babble::bb_any_arr_get(&"
+                                + aPtr
+                                + "->hdr, "
+                                + idxTmp
+                                + ", "
+                                + site
+                                + "u))";
                 yield fe.exprs.coerce(
                         ctx,
                         new CppVal(call, CppTypes.ANY),
@@ -786,11 +933,9 @@ final class CppArrayEmitter {
                 yield new CppVal(
                         "babble::bb_any_equals(reinterpret_cast<const babble::BabbleHeader*>("
                                 + aPtr
-                                + "), ("
+                                + "), babble::bb_hdr_of("
                                 + oAny
-                                + ").is_null() ? nullptr : &("
-                                + oAny
-                                + ")->hdr, false, "
+                                + "), false, "
                                 + site
                                 + "u)",
                         new CppType.Scalar(PrimitiveKind.BOOL));

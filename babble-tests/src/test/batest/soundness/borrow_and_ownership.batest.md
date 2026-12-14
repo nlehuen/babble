@@ -484,7 +484,7 @@ Cannot pass const borrowed value to mut unique parameter
 
 ```babble
 ;; skip babblebabble: uses Java classes
-;; skip wasm: not portable: java.util.Optional.get
+;; skip wasm, native: not portable: java.util.Optional.get
 def addL = fn (xs: list of int): list of int -> (def r = list(from: xs); r.add(9); r)
 def t = fn (): string -> (string(addL(java.util.Optional.of(list(1, 2)).get())))
 assert(t() == "[1, 2, 9]")

@@ -24,7 +24,9 @@ public enum BatestEngine {
     COMPILER_JVM_O2("compiler-jvm-o2"),
     COMPILER_WASM_O0("compiler-wasm-o0"),
     COMPILER_WASM_O1("compiler-wasm-o1"),
-    COMPILER_WASM_O2("compiler-wasm-o2");
+    COMPILER_WASM_O2("compiler-wasm-o2"),
+    COMPILER_NATIVE_O1("compiler-native-o1"),
+    COMPILER_NATIVE_O2("compiler-native-o2");
 
     private static final Map<String, Set<BatestEngine>> BY_NAME = new LinkedHashMap<>();
 
@@ -33,6 +35,7 @@ public enum BatestEngine {
             BY_NAME.put(e.id, EnumSet.of(e));
         }
         BY_NAME.put("wasm", EnumSet.of(COMPILER_WASM_O0, COMPILER_WASM_O1, COMPILER_WASM_O2));
+        BY_NAME.put("native", EnumSet.of(COMPILER_NATIVE_O1, COMPILER_NATIVE_O2));
         BY_NAME.put(
                 "babblebabble", EnumSet.of(INTERPRETER_BABBLE_JVM_O2, INTERPRETER_BABBLE_WASM_O2));
         BY_NAME.put("lean", EnumSet.of(INTERPRETER_LEAN, VERIFIER_LEAN));
@@ -100,6 +103,11 @@ public enum BatestEngine {
             case 2 -> COMPILER_WASM_O2;
             default -> COMPILER_WASM_O1;
         };
+    }
+
+    /** The Native C++17 compiler engine at {@code optLevel} ({@code 1} or {@code 2}). */
+    public static BatestEngine forNative(int optLevel) {
+        return optLevel == 2 ? COMPILER_NATIVE_O2 : COMPILER_NATIVE_O1;
     }
 
     /**

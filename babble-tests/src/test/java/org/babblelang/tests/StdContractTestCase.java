@@ -17,6 +17,9 @@ import javax.script.ScriptContext;
 import javax.script.SimpleScriptContext;
 import org.babblelang.Main;
 import org.babblelang.analysis.CompilationTarget;
+import org.babblelang.backend.nativecpp.CppProgramLinker;
+import org.babblelang.backend.nativecpp.NativeAotCompiler;
+import org.babblelang.backend.nativecpp.NativeCompileOptions;
 import org.babblelang.backend.wasm.WasmCompiler;
 import org.babblelang.backend.wasm.WasmProgramLinker;
 import org.babblelang.compiler.Babblec;
@@ -414,6 +417,42 @@ public class StdContractTestCase {
         engine.eval("println(\"to-out\"); println(\"to-err\", to: STDERR)");
         Assertions.assertEquals("to-out\n", out.toString().replace("\r\n", "\n"));
         Assertions.assertEquals("to-err\n", err.toString().replace("\r\n", "\n"));
+    }
+
+    @Test
+    public void testNativeStdOverlaysExportParityAndLinkCleanly() throws Exception {
+        List<String> overlaidModules =
+                List.of("std/sys", "std/time", "std/io", "std/net", "std/parallel", "std/ffi/c");
+        for (String mod : overlaidModules) {
+            BabbleScriptEngine jvmEngine = newCompileEngine();
+            List<BabbleScriptEngine.HirProgramModule> jvmMods =
+                    jvmEngine.compileProgramToHir(
+                            new MapModuleSource(), mod, CompilationTarget.JVM);
+            Set<String> jvmExports = new LinkedHashSet<>(List.of(jvmMods.get(0).exports()));
+
+            BabbleScriptEngine nativeEngine = newCompileEngine();
+            List<BabbleScriptEngine.HirProgramModule> nativeMods =
+                    nativeEngine.compileProgramToHir(
+                            new MapModuleSource(), mod, CompilationTarget.NATIVE);
+            Assertions.assertFalse(nativeMods.isEmpty(), mod + " on native");
+            Set<String> nativeExports = new LinkedHashSet<>(List.of(nativeMods.get(0).exports()));
+
+            Assertions.assertEquals(
+                    jvmExports, nativeExports, "Native overlay export mismatch for " + mod);
+
+            CppProgramLinker.LinkResult linked =
+                    NativeAotCompiler.compileInMemory(
+                            "def _m = import(\"" + mod + "\")\n",
+                            "<input>",
+                            Map.of(),
+                            new SimpleScriptContext(),
+                            NativeCompileOptions.defaults(1, false));
+            Assertions.assertTrue(
+                    linked.ok(), mod + " failed native C++ linking: " + linked.errors());
+            Assertions.assertNotNull(linked.model());
+            Assertions.assertTrue(
+                    linked.model().fullTranslationUnit().contains("#include \"babble_rt.hpp\""));
+        }
     }
 
     private static Set<String> discoverTopLevelStdModules() throws IOException {

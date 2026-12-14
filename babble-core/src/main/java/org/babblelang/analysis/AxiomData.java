@@ -1800,6 +1800,28 @@ final class AxiomData {
     }
 
     /**
+     * Whether {@code ctx} is a native C / runtime PAL import axiom ({@code axiom native.<ns>.<sym>:
+     * fn ...}, {@code BIP050-D8}, {@code BIP051-D20}).
+     */
+    static boolean isNativeImportAxiom(BabbleParser.AxiomExpressionContext ctx) {
+        return ctx != null
+                && ctx.axiomType() != null
+                && ctx.axiomType().FN() != null
+                && ctx.target != null
+                && ctx.target.ident() != null
+                && "native".equals(ctx.target.ident().getText())
+                && ctx.target.memberName().size() == 2;
+    }
+
+    static String nativeImportNamespace(BabbleParser.AxiomExpressionContext ctx) {
+        return isNativeImportAxiom(ctx) ? ctx.target.memberName(0).getText() : null;
+    }
+
+    static String nativeImportSymbol(BabbleParser.AxiomExpressionContext ctx) {
+        return isNativeImportAxiom(ctx) ? ctx.target.memberName(1).getText() : null;
+    }
+
+    /**
      * Returns the Babble name of a single-segment axiom target (identifier or core scalar keyword).
      */
     static String babbleName(BabbleParser.AxiomExpressionContext ctx) {
@@ -1820,7 +1842,15 @@ final class AxiomData {
             BabbleParser.AxiomExpressionContext ctx,
             java.util.function.Function<BabbleParser.TypeContext, Type> typeResolver,
             ErrorSink errors) {
-        return AxiomBuiltinParser.parseBabbleAxiomFunction(ctx, typeResolver, errors);
+        return AxiomBuiltinParser.parseBabbleAxiomFunction(ctx, List.of(), typeResolver, errors);
+    }
+
+    static Type.Function parseBabbleAxiomFunction(
+            BabbleParser.AxiomExpressionContext ctx,
+            List<Type.TypeVar> typeVars,
+            java.util.function.Function<BabbleParser.TypeContext, Type> typeResolver,
+            ErrorSink errors) {
+        return AxiomBuiltinParser.parseBabbleAxiomFunction(ctx, typeVars, typeResolver, errors);
     }
 
     /** Standalone type resolver for {@code builtins.ba} (no {@link TypeChecker} required). */

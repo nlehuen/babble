@@ -305,6 +305,7 @@ Type alias must be declared with def: Num
 ;; skip interpreter-babble-jvm-o2: expects a front-end error
 ;; skip wasm, interpreter-babble-wasm-o2: session case (no Wasm REPL)
 ;; skip interpreter-lean: session
+;; skip native: session case (no native REPL)
 def x = 1
 var y = 10
 ```

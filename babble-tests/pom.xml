@@ -330,6 +330,51 @@
                                     </excludes>
                                 </configuration>
                             </execution>
+                            <!-- BIP067-D8 & BIP050-I3: compiler-native-o1 / -o2 record their own profiles; explicit-only. -->
+                            <execution>
+                                <id>prepare-agent-compiler-native-o1</id>
+                                <phase>none</phase>
+                                <goals>
+                                    <goal>prepare-agent</goal>
+                                </goals>
+                                <configuration>
+                                    <propertyName>jacocoCompileArgLine</propertyName>
+                                    <destFile>${project.build.directory}/jacoco-compiler-native-o1.exec</destFile>
+                                    <append>false</append>
+                                    <includes>
+                                        <include>org.babblelang.*</include>
+                                    </includes>
+                                    <excludes>
+                                        <exclude>org.babblelang.generated.*</exclude>
+                                        <exclude>org.babblelang.parser.*</exclude>
+                                        <exclude>org.babblelang.batest.*</exclude>
+                                        <exclude>org.babblelang.crib.*</exclude>
+                                        <exclude>org.babblelang.devserver.*</exclude>
+                                    </excludes>
+                                </configuration>
+                            </execution>
+                            <execution>
+                                <id>prepare-agent-compiler-native-o2</id>
+                                <phase>none</phase>
+                                <goals>
+                                    <goal>prepare-agent</goal>
+                                </goals>
+                                <configuration>
+                                    <propertyName>jacocoCompileO2ArgLine</propertyName>
+                                    <destFile>${project.build.directory}/jacoco-compiler-native-o2.exec</destFile>
+                                    <append>false</append>
+                                    <includes>
+                                        <include>org.babblelang.*</include>
+                                    </includes>
+                                    <excludes>
+                                        <exclude>org.babblelang.generated.*</exclude>
+                                        <exclude>org.babblelang.parser.*</exclude>
+                                        <exclude>org.babblelang.batest.*</exclude>
+                                        <exclude>org.babblelang.crib.*</exclude>
+                                        <exclude>org.babblelang.devserver.*</exclude>
+                                    </excludes>
+                                </configuration>
+                            </execution>
                             <execution>
                                 <id>prepare-agent-unit</id>
                                 <phase>process-test-classes</phase>
@@ -466,6 +511,7 @@
                                                 <include>jacoco-compile-O0.exec</include>
                                                 <include>jacoco-compile-O2.exec</include>
                                                 <include>**/jacoco-compiler-wasm-*.exec</include>
+                                                <include>**/jacoco-compiler-native-*.exec</include>
                                                 <include>**/jacoco-interpreter-babble-jvm-o2.exec</include>
                                             </includes>
                                         </fileSet>
@@ -1053,6 +1099,7 @@
                                     <excludes>
                                         <exclude>**/BatestTestCase.java</exclude>
                                         <exclude>**/WasmBatestTestCase.java</exclude>
+                                        <exclude>**/NativeBatestTestCase.java</exclude>
                                     </excludes>
                                     <testFailureIgnore>true</testFailureIgnore>
                                     <systemPropertyVariables>

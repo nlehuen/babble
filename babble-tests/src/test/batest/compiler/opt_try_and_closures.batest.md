@@ -11,7 +11,7 @@ interpreter-lean: stuck: Type error: cannot throw object; stuck: No such name: j
 
 ```babble
 ;; skip babblebabble: expects front-end warnings
-;; skip wasm: not portable: java.lang.Error
+;; skip wasm, native: not portable: java.lang.Error
 def E = record (m: string) ()
 def handle = fn (k: int): int -> (
     var o = 0
@@ -93,7 +93,7 @@ fn handle (k:int) -> int {pure unique}
 
 ```babble
 ;; skip babblebabble: expects front-end warnings
-;; skip wasm: not portable: java.lang.RuntimeException
+;; skip wasm, native: not portable: java.lang.RuntimeException
 def supTest = fn volatile (): int -> (
     var n = 0
     try (

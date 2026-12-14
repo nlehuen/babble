@@ -145,7 +145,7 @@ Wrong number of tuple pattern elements: expected 2, got 3
 ## Matching tuples from any scrutinee distinguishes arities and non-tuples
 
 ```babble
-;; skip wasm: not portable: org.babblelang.runtime.jvm.Tuple.size
+;; skip wasm, native: not portable: org.babblelang.runtime.jvm.Tuple.size
 def cls = fn (v: any): string -> (
     match v
     case is tuple() then ("e")
@@ -175,7 +175,7 @@ assert(f(tuple(5, Pair(3, 4))) == "5:7")
 ## Rest tuple pattern rejects tuples shorter than fixed prefix
 
 ```babble
-;; skip wasm: not portable: org.babblelang.runtime.jvm.Tuple.size
+;; skip wasm, native: not portable: org.babblelang.runtime.jvm.Tuple.size
 def f = fn (v: any): string -> (
     match v
     case is tuple(def a: int, def b: string, ...def rest) then (b + a + ":" + rest.size())

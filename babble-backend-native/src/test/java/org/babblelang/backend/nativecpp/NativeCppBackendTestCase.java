@@ -28,9 +28,12 @@ public class NativeCppBackendTestCase {
 
     private record ExecResult(int exitCode, String stdout, String stderr) {}
 
-    private static ExecResult runBinary(Path binary, Map<String, String> extraEnv)
-            throws Exception {
-        ProcessBuilder pb = new ProcessBuilder(binary.toAbsolutePath().toString());
+    private static ExecResult runBinary(
+            Path binary, Map<String, String> extraEnv, String... cliArgs) throws Exception {
+        List<String> cmd = new java.util.ArrayList<>();
+        cmd.add(binary.toAbsolutePath().toString());
+        cmd.addAll(List.of(cliArgs));
+        ProcessBuilder pb = new ProcessBuilder(cmd);
         if (extraEnv != null) {
             pb.environment().putAll(extraEnv);
         }
@@ -680,5 +683,320 @@ public class NativeCppBackendTestCase {
         ExecResult res = runBinary(outExe, Map.of("ASAN_OPTIONS", "detect_leaks=1"));
         Assertions.assertEquals(0, res.exitCode(), res.stderr());
         Assertions.assertEquals("PORTABLE_CORE_OK\n", res.stdout());
+    }
+
+    @Test
+    public void testStaticCFfiAndDynamicDltrampFfi(@TempDir Path tmp) throws Exception {
+        Path mainBa = tmp.resolve("ffi_demo.ba");
+        Files.writeString(
+                mainBa,
+                """
+                def c = import("std/ffi/c")
+                def ffi = import("std/ffi")
+                axiom native.c.cos: fn nothrow (x: double): double
+                axiom native.c.strlen: fn nothrow (s: string): long
+
+                assert(native.c.cos(0.0) == 1.0)
+                assert(native.c.strlen("héllo") == 6L)
+
+                ;; StructLayout + Ptr value types
+                def layout = c.StructLayout("Pair", 16, 8)
+                assert(layout.byteSize == 16 and layout.alignment == 8)
+                def p0 = c.Ptr(1024L)
+                assert(p0.address == 1024L and not p0.isNull() and c.Ptr.NULL.isNull())
+
+                ;; Dynamic host library lookup via cosmo_dlopen / dlopen ("self")
+                def lib = c.Library.open("self")
+                def absSym = lib.lookup("labs", c.Signature(list("long"), "long"))
+                assert(absSym.callI64(list(-42L)) == 42L)
+                var missingFailed = false
+                try (
+                    lib.lookup("__babble_nonexistent_sym_999__", c.Signature(list(), "int"))
+                ) catch e: ffi.FfiError then (
+                    missingFailed = (e.kind == ffi.FfiErrorKind.SYMBOL_NOT_FOUND)
+                )
+                assert(missingFailed)
+                lib.close()
+                println("FFI_OK")
+                """,
+                StandardCharsets.UTF_8);
+
+        // Verify --emit-cpp emits BABBLE_ASM_CSYM for static C FFI axioms
+        Path cppDir = tmp.resolve("ffi_cpp");
+        Babblec.compileNative(
+                mainBa,
+                tmp,
+                cppDir,
+                true,
+                new SimpleScriptContext(),
+                2,
+                false,
+                true,
+                List.of(),
+                null,
+                new AotRequest.NativeOptions("host", "baseline", "rc", null, null));
+        String cppText = Files.readString(cppDir.resolve("program.cpp"), StandardCharsets.UTF_8);
+        Assertions.assertTrue(cppText.contains("BABBLE_ASM_CSYM(\"cos\")"));
+        Assertions.assertTrue(cppText.contains("BABBLE_ASM_CSYM(\"strlen\")"));
+
+        String sanCxx = probeSanitizerCompiler(tmp);
+        Path outExe = tmp.resolve("ffi_bin");
+        Babblec.compileNative(
+                mainBa,
+                tmp,
+                outExe,
+                false,
+                new SimpleScriptContext(),
+                2,
+                false,
+                true,
+                List.of(),
+                null,
+                new AotRequest.NativeOptions("host", "baseline", "rc", sanCxx, null));
+        ExecResult res = runBinary(outExe, Map.of("ASAN_OPTIONS", "detect_leaks=1"));
+        Assertions.assertEquals(0, res.exitCode(), res.stderr());
+        Assertions.assertEquals("FFI_OK\n", res.stdout());
+    }
+
+    @Test
+    public void testParallelForkJoinAndStdParallelUnderSanitizers(@TempDir Path tmp)
+            throws Exception {
+        Path mainBa = tmp.resolve("par_demo.ba");
+        Files.writeString(
+                mainBa,
+                """
+                def par = import("std/parallel")
+                def Pt = record (x: int, y: int) ()
+
+                ;; 1. Structured parallel (...) then (...) + nested parallel (...)
+                def total = parallel (
+                    def a = parallel (
+                        def x = 10 + 20
+                        def y = 30 + 40
+                    ) then (x + y)
+                    def b = 100 + 200
+                    def s = "shared" + "-ok"
+                ) then (
+                    assert(s == "shared-ok")
+                    a + b
+                )
+                assert(total == 400)
+
+                ;; 2. Exception propagation & deterministic suppressed error aggregation
+                def errMsg = try (
+                    parallel (
+                        def bad1: int = throw exception("boom-1")
+                        def bad2: int = throw exception("boom-2")
+                    ) then (bad1 + bad2)
+                    "none"
+                ) catch e: exception then (
+                    "" + e.getMessage()
+                )
+                assert(errMsg == "boom-1" or errMsg == "boom-2")
+
+                ;; 3. std/parallel data-parallel combinators across ranges, lists, and POD record arrays
+                def sqs = par.map(1..64, fn (x: int): int -> (x * x), threads: 4, chunkSize: 5)
+                assert(sqs.size() == 64 and sqs.get(0) == 1 and sqs.get(63) == 4096)
+
+                def longs = par.mapLong(1L..10L, fn (x: long): long -> (x * 10L), threads: 3)
+                assert(longs.size() == 10 and longs.get(9) == 100L)
+
+                def evens = par.filter(1..50, fn (x: int): bool -> (x mod 2 == 0), threads: 4, chunkSize: 7)
+                assert(evens.size() == 25 and evens.get(0) == 2 and evens.get(24) == 50)
+
+                ;; Non-identity seed applied once across multi-chunk reduction
+                def sumPlusSeed = par.reduce(
+                    1..100,
+                    1000,
+                    fn (a: int, b: int): int -> (a + b),
+                    threads: 4,
+                    chunkSize: 9
+                )
+                assert(sumPlusSeed == 6050)
+
+                def arr = (array of int)(32)
+                par.fill(arr, fn (i: int): int -> (i + 1), threads: 4, chunkSize: 6)
+                par.mapInPlace(arr, fn (v: int): int -> (v * 2), threads: 4, chunkSize: 6)
+                assert(arr.get(0) == 2 and arr.get(31) == 64)
+
+                ;; Unboxed POD record array through polymorphic std/parallel
+                def pts = (array of Pt).of(Pt(1, 2), Pt(3, 4), Pt(5, 6), Pt(7, 8))
+                par.mapInPlace(pts, fn (p: Pt): Pt -> (Pt(p.x * 10, p.y * 10)), threads: 2, chunkSize: 1)
+                def sums = par.map(pts, fn (p: Pt): int -> (p.x + p.y), threads: 2, chunkSize: 1)
+                assert(sums == list(30, 70, 110, 150))
+
+                println("PARALLEL_OK")
+                """,
+                StandardCharsets.UTF_8);
+
+        String sanCxx = probeSanitizerCompiler(tmp);
+        Path outExe = tmp.resolve("par_bin");
+        Babblec.compileNative(
+                mainBa,
+                tmp,
+                outExe,
+                false,
+                new SimpleScriptContext(),
+                2,
+                false,
+                true,
+                List.of(),
+                null,
+                new AotRequest.NativeOptions("host", "baseline", "rc", sanCxx, null));
+        ExecResult res = runBinary(outExe, Map.of("ASAN_OPTIONS", "detect_leaks=1"));
+        Assertions.assertEquals(0, res.exitCode(), res.stderr());
+        Assertions.assertEquals("PARALLEL_OK\n", res.stdout());
+    }
+
+    @Test
+    public void testNativeStdOverlaysTimeSysIoNetAndZipAssets(@TempDir Path tmp) throws Exception {
+        Path workDir = tmp.resolve("work");
+        Files.createDirectories(workDir);
+        Path zipAssets = tmp.resolve("assets");
+        Files.createDirectories(zipAssets);
+        Files.writeString(zipAssets.resolve("hello.txt"), "zipped-asset", StandardCharsets.UTF_8);
+
+        com.sun.net.httpserver.HttpServer httpSrv =
+                com.sun.net.httpserver.HttpServer.create(
+                        new java.net.InetSocketAddress("127.0.0.1", 0), 0);
+        httpSrv.createContext(
+                "/ping",
+                ex -> {
+                    byte[] body = "pong-ok".getBytes(StandardCharsets.UTF_8);
+                    ex.getResponseHeaders().add("Content-Type", "text/plain");
+                    ex.sendResponseHeaders(200, body.length);
+                    try (java.io.OutputStream os = ex.getResponseBody()) {
+                        os.write(body);
+                    }
+                });
+        httpSrv.createContext(
+                "/missing",
+                ex -> {
+                    byte[] body = "nope".getBytes(StandardCharsets.UTF_8);
+                    ex.sendResponseHeaders(404, body.length);
+                    try (java.io.OutputStream os = ex.getResponseBody()) {
+                        os.write(body);
+                    }
+                });
+        httpSrv.start();
+        int httpPort = httpSrv.getAddress().getPort();
+
+        try {
+            Path mainBa = tmp.resolve("std_pal_demo.ba");
+            Files.writeString(
+                    mainBa,
+                    """
+                    def time = import("std/time")
+                    def sys = import("std/sys")
+                    def io = import("std/io")
+                    def netMod = import("std/net")
+                    def text = import("std/text")
+
+                    ;; 1. std/time
+                    def t0 = time.clock.now()
+                    time.clock.sleep(time.Duration.millis(2L))
+                    def t1 = time.clock.now()
+                    assert(t1.since(t0).inNanos() >= 0L)
+                    assert(time.clock.epochMillis() > 1700000000000L)
+
+                    ;; 2. std/sys
+                    def ri = sys.runtimeInfo()
+                    assert(ri.target == "native" and ri.cpuCount >= 1 and ri.os.length() > 0)
+                    sys.collectCycles()
+                    assert(sys.env.get("BABBLE_TEST_ENV") == "hello-native")
+                    assert(sys.env.all().get("BABBLE_TEST_ENV") == "hello-native")
+                    assert(sys.args.size() == 3 and sys.args.get(0) == "--alpha")
+                    def rnd = sys.secureRandomBytes(16)
+                    assert(rnd.size() == 16)
+                    def pr = sys.process.exec(list("/bin/echo", "subproc-hi"))
+                    assert(pr.exitCode == 0 and pr.stdout.trim() == "subproc-hi")
+
+                    ;; 3. std/io
+                    def base = sys.args.get(1)
+                    def sub = io.Path(base).join("nested").raw
+                    io.fs.mkdirs(sub)
+                    def fpath = io.Path(sub).join("msg.txt").raw
+                    io.writeText(fpath, "bonjour native")
+                    assert(io.readText(fpath) == "bonjour native")
+                    def st = io.fs.stat(fpath)
+                    assert(st.isFile and not st.isDir and st.size == 14L)
+                    assert(io.fs.listDir(sub).contains("msg.txt"))
+                    def moved = io.Path(sub).join("moved.txt").raw
+                    io.fs.rename(fpath, moved)
+                    assert(io.fs.exists(moved) and not io.fs.exists(fpath))
+                    assert(io.fs.remove(moved))
+
+                    ;; 4. std/net: DNS, UDP loopback, TCP loopback, and HTTP/1.1 loopback
+                    assert(netMod.net.resolve("127.0.0.1").size() >= 1)
+
+                    def udpSrv = netMod.net.bindUdp(netMod.SocketAddr("127.0.0.1", 0))
+                    def udpCli = netMod.net.bindUdp(netMod.SocketAddr("127.0.0.1", 0))
+                    def pingBytes = text.encodeUtf8("ping")
+                    assert(udpCli.sendTo(pingBytes, udpSrv.localAddr()) == 4)
+                    def pkt = udpSrv.recvFrom(64)
+                    assert(text.decodeUtf8(pkt.data) == "ping" and pkt.sender.port == udpCli.localAddr().port)
+                    udpCli.close()
+                    udpSrv.close()
+
+                    ;; TCP listener + client handshake
+                    def listener = netMod.net.listen(netMod.SocketAddr("127.0.0.1", 0))
+                    def lAddr = listener.localAddr()
+                    def tcpCli = netMod.net.connect(lAddr, time.Duration.millis(2000L))
+                    def tcpSrv = listener.accept()
+                    assert(tcpCli.write(pingBytes) == 4)
+                    tcpCli.flush()
+                    def tcpBuf = (array of byte)(4)
+                    assert(tcpSrv.read(tcpBuf) == 4 and text.decodeUtf8(tcpBuf) == "ping")
+                    tcpCli.close()
+                    tcpSrv.close()
+                    listener.close()
+
+                    ;; HTTP/1.1 GET 200, POST 200, and GET 404
+                    def httpBase = "http://127.0.0.1:" + sys.args.get(2)
+                    def r200 = netMod.http.get(httpBase + "/ping")
+                    assert(r200.status == 200 and r200.text() == "pong-ok")
+                    def hdrs = map of (string, string) (entry("X-Babble", "native"))
+                    def rPost = netMod.http.send(netMod.HttpRequest("POST", httpBase + "/ping", freeze(move(hdrs)), "payload"))
+                    assert(rPost.status == 200 and rPost.text() == "pong-ok")
+                    def r404 = netMod.http.get(httpBase + "/missing")
+                    assert(r404.status == 404 and r404.text() == "nope")
+                    println("STD_PAL_OK")
+                    """,
+                    StandardCharsets.UTF_8);
+
+            String sanCxx = probeSanitizerCompiler(tmp);
+            Path outExe = tmp.resolve("std_pal_bin");
+            Babblec.compileNative(
+                    mainBa,
+                    tmp,
+                    outExe,
+                    false,
+                    new SimpleScriptContext(),
+                    2,
+                    false,
+                    true,
+                    List.of(),
+                    null,
+                    new AotRequest.NativeOptions("host", "baseline", "rc", sanCxx, zipAssets));
+            byte[] exeBytes = Files.readAllBytes(outExe);
+            Assertions.assertTrue(
+                    new String(exeBytes, StandardCharsets.ISO_8859_1).contains("hello.txt"),
+                    "Expected -zip asset trailer in native executable");
+            ExecResult res =
+                    runBinary(
+                            outExe,
+                            Map.of(
+                                    "ASAN_OPTIONS",
+                                    "detect_leaks=1",
+                                    "BABBLE_TEST_ENV",
+                                    "hello-native"),
+                            "--alpha",
+                            workDir.toAbsolutePath().toString(),
+                            Integer.toString(httpPort));
+            Assertions.assertEquals(0, res.exitCode(), res.stderr());
+            Assertions.assertEquals("STD_PAL_OK\n", res.stdout());
+        } finally {
+            httpSrv.stop(0);
+        }
     }
 }

@@ -1,6 +1,5 @@
 package org.babblelang.backend.nativecpp;
 
-import java.nio.charset.StandardCharsets;
 import java.util.Locale;
 import java.util.Set;
 
@@ -178,12 +177,44 @@ public final class CppNameMangler {
         return "fn_m" + moduleIndex + "_" + functionId;
     }
 
-    /** Formats a UTF-8 C string literal escaping control bytes and non-ASCII bytes in hex/octal. */
+    /** Encodes a Java UTF-16 String into WTF-8 bytes (preserving lone surrogates losslessly). */
+    public static byte[] encodeWtf8(String value) {
+        int n = value.length();
+        java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream(n + 4);
+        for (int i = 0; i < n; i++) {
+            int cp = value.charAt(i);
+            if (cp >= 0xD800 && cp <= 0xDBFF && i + 1 < n) {
+                int lo = value.charAt(i + 1);
+                if (lo >= 0xDC00 && lo <= 0xDFFF) {
+                    cp = 0x10000 + (((cp - 0xD800) << 10) | (lo - 0xDC00));
+                    i++;
+                }
+            }
+            if (cp < 0x80) {
+                out.write(cp);
+            } else if (cp < 0x800) {
+                out.write(0xC0 | (cp >> 6));
+                out.write(0x80 | (cp & 0x3F));
+            } else if (cp < 0x10000) {
+                out.write(0xE0 | (cp >> 12));
+                out.write(0x80 | ((cp >> 6) & 0x3F));
+                out.write(0x80 | (cp & 0x3F));
+            } else {
+                out.write(0xF0 | (cp >> 18));
+                out.write(0x80 | ((cp >> 12) & 0x3F));
+                out.write(0x80 | ((cp >> 6) & 0x3F));
+                out.write(0x80 | (cp & 0x3F));
+            }
+        }
+        return out.toByteArray();
+    }
+
+    /** Formats a WTF-8 C string literal escaping control bytes and non-ASCII bytes in octal. */
     public static String formatCStringLiteral(String value) {
         if (value == null) {
             return "nullptr";
         }
-        byte[] utf8 = value.getBytes(StandardCharsets.UTF_8);
+        byte[] utf8 = encodeWtf8(value);
         StringBuilder sb = new StringBuilder(utf8.length + 8);
         sb.append('"');
         for (int i = 0; i < utf8.length; i++) {
@@ -208,9 +239,9 @@ public final class CppNameMangler {
         return sb.toString();
     }
 
-    /** Computes exact UTF-8 byte length of a Java String. */
+    /** Computes exact WTF-8 byte length of a Java String. */
     public static int utf8Length(String value) {
-        return value.getBytes(StandardCharsets.UTF_8).length;
+        return encodeWtf8(value).length;
     }
 
     public static String formatInt32(int v) {

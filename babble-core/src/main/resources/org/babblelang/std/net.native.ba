@@ -1,0 +1,221 @@
+;; Layer 3: Native C++17 / Cosmopolitan overlay for std/net (BIP050-I3, BIP051-D4, BIP051-D7, BIP051-D24).
+;; Provides TCP/UDP sockets, DNS resolution, and HttpClient over Cosmopolitan's POSIX BSD socket PAL.
+
+def core = import("./internal/net_core.ba")
+def time = import("std/time")
+def io = import("std/io")
+
+axiom native.rt.net_last_err_kind: fn io nothrow (): int
+axiom native.rt.net_last_err_msg: fn io (): string
+axiom native.rt.net_tcp_connect: fn io (host: string, port: int, timeoutMs: long): int
+axiom native.rt.net_tcp_listen: fn io (host: string, port: int): int
+axiom native.rt.net_tcp_accept: fn io (listenFd: int): int
+axiom native.rt.net_set_read_timeout: fn io (fd: int, timeoutMs: long): int
+axiom native.rt.net_local_addr: fn io (fd: int): tuple of (string, int)?
+axiom native.rt.net_peer_addr: fn io (fd: int): tuple of (string, int)?
+axiom native.rt.net_sock_read: fn io (fd: int, buf: mut array of byte, offset: int, len: int): int
+axiom native.rt.net_sock_write: fn io (fd: int, buf: array of byte, offset: int, len: int): int
+axiom native.rt.net_sock_close: fn io nothrow (fd: int): int
+axiom native.rt.net_udp_bind: fn io (host: string, port: int): int
+axiom native.rt.net_udp_send_to: fn io (fd: int, data: array of byte, host: string, port: int): int
+axiom native.rt.net_udp_recv_from: fn io (fd: int, maxBytes: int): shared tuple of (shared array of byte, string, int)?
+axiom native.rt.net_dns_resolve: fn io (host: string): shared (list of string)?
+axiom native.rt.net_http_request_raw: fn io (
+    method: string,
+    host: string,
+    port: int,
+    pathAndQuery: string,
+    headers: map of (string, string),
+    body: string?
+): shared tuple of (int, shared map of (string, string), shared array of byte)?
+
+export def NetErrorKind = core.NetErrorKind
+export def NetError = core.NetError
+export def Ipv4 = core.Ipv4
+export def Ipv6 = core.Ipv6
+export def IpAddr = type core.IpAddr
+export def parseIpv4 = core.parseIpv4
+export def parseIp = core.parseIp
+export def SocketAddr = core.SocketAddr
+export def Url = core.Url
+export def parseUrl = core.parseUrl
+export def HttpRequest = core.HttpRequest
+export def HttpResponse = core.HttpResponse
+export def HttpClient = core.HttpClient
+
+def kindFromOrd = fn (ord: int): core.NetErrorKind -> (
+    if ord == 0 then (core.NetErrorKind.CONNECTION_REFUSED) else if ord == 1 then (core.NetErrorKind.TIMED_OUT) else if ord == 2 then (core.NetErrorKind.DNS_FAILED) else if ord == 3 then (core.NetErrorKind.INVALID_URL) else if ord == 4 then (core.NetErrorKind.HTTP_ERROR) else if ord == 5 then (core.NetErrorKind.ADDR_IN_USE) else if ord == 6 then (core.NetErrorKind.UNSUPPORTED) else (core.NetErrorKind.OTHER)
+)
+
+def lastNetError = fn io (addr: string?): core.NetError -> (
+    core.NetError(kindFromOrd(native.rt.net_last_err_kind()), native.rt.net_last_err_msg(), addr)
+)
+
+export def TcpStream = class (
+    private def handleId: int
+) implements io.Reader, io.Writer, Closer (
+    def read = fn io mut (buf: mut array of byte, offset: int = 0, len: int = -1): int -> (
+        def actualLen = if len < 0 then (buf.size() - offset) else (len)
+        if actualLen == 0 then (return 0)
+        def n = native.rt.net_sock_read(this.handleId, buf, offset, actualLen)
+        if n < 0 then (throw lastNetError(null))
+        n
+    )
+
+    def write = fn io mut (buf: array of byte, offset: int = 0, len: int = -1): int -> (
+        def actualLen = if len < 0 then (buf.size() - offset) else (len)
+        if actualLen == 0 then (return 0)
+        def n = native.rt.net_sock_write(this.handleId, buf, offset, actualLen)
+        if n < 0 then (throw lastNetError(null))
+        n
+    )
+
+    def flush = fn io mut (): null -> (null)
+
+    def peerAddr = fn io (): core.SocketAddr -> (
+        def t = native.rt.net_peer_addr(this.handleId)
+        if t == null then (throw lastNetError(null))
+        core.SocketAddr(t.get(0), t.get(1))
+    )
+
+    def setReadTimeout = fn io mut (d: time.Duration?): null -> (
+        def ms = if d == null then (0L) else (d.inMillis())
+        if native.rt.net_set_read_timeout(this.handleId, ms) < 0 then (throw lastNetError(null))
+        null
+    )
+
+    def close = fn io mut (): null -> (
+        discard(native.rt.net_sock_close(this.handleId))
+        null
+    )
+)
+
+export def TcpListener = class (
+    private def handleId: int
+) implements Closer (
+    def accept = fn io (): mut unique TcpStream -> (
+        def cfd = native.rt.net_tcp_accept(this.handleId)
+        if cfd < 0 then (throw lastNetError(null))
+        TcpStream(cfd)
+    )
+
+    def localAddr = fn io (): core.SocketAddr -> (
+        def t = native.rt.net_local_addr(this.handleId)
+        if t == null then (throw lastNetError(null))
+        core.SocketAddr(t.get(0), t.get(1))
+    )
+
+    def close = fn io mut (): null -> (
+        discard(native.rt.net_sock_close(this.handleId))
+        null
+    )
+)
+
+export def UdpPacket = record (
+    data: array of byte,
+    sender: core.SocketAddr
+) ()
+
+export def UdpSocket = class (
+    private def handleId: int
+) implements Closer (
+    def localAddr = fn io (): core.SocketAddr -> (
+        def t = native.rt.net_local_addr(this.handleId)
+        if t == null then (throw lastNetError(null))
+        core.SocketAddr(t.get(0), t.get(1))
+    )
+
+    def sendTo = fn io (data: array of byte, addr: core.SocketAddr): int -> (
+        def n = native.rt.net_udp_send_to(this.handleId, data, addr.host, addr.port)
+        if n < 0 then (throw lastNetError(addr.toString()))
+        n
+    )
+
+    def recvFrom = fn io (maxBytes: int = 65535): UdpPacket -> (
+        def pkt = native.rt.net_udp_recv_from(this.handleId, maxBytes)
+        if pkt == null then (throw lastNetError(null))
+        UdpPacket(pkt.get(0), core.SocketAddr(pkt.get(1), pkt.get(2)))
+    )
+
+    def close = fn io mut (): null -> (
+        discard(native.rt.net_sock_close(this.handleId))
+        null
+    )
+)
+
+export def Net = interface (
+    def connect: fn io (addr: core.SocketAddr, timeout: time.Duration? = ...): mut unique TcpStream
+    def listen: fn io (addr: core.SocketAddr): mut unique TcpListener
+    def bindUdp: fn io (addr: core.SocketAddr): mut unique UdpSocket
+    def resolve: fn io (host: string): list of core.IpAddr
+)
+
+def NativeNet = class () implements Net (
+    def connect = fn io (addr: core.SocketAddr, timeout: time.Duration? = null): mut unique TcpStream -> (
+        def ms = if timeout == null then (0L) else (timeout.inMillis())
+        def fd = native.rt.net_tcp_connect(addr.host, addr.port, ms)
+        if fd < 0 then (throw lastNetError(addr.toString()))
+        TcpStream(fd)
+    )
+
+    def listen = fn io (addr: core.SocketAddr): mut unique TcpListener -> (
+        def fd = native.rt.net_tcp_listen(addr.host, addr.port)
+        if fd < 0 then (throw lastNetError(addr.toString()))
+        TcpListener(fd)
+    )
+
+    def bindUdp = fn io (addr: core.SocketAddr): mut unique UdpSocket -> (
+        def fd = native.rt.net_udp_bind(addr.host, addr.port)
+        if fd < 0 then (throw lastNetError(addr.toString()))
+        UdpSocket(fd)
+    )
+
+    def resolve = fn io (host: string): list of core.IpAddr -> (
+        def raw = native.rt.net_dns_resolve(host)
+        if raw == null then (throw lastNetError(host))
+        def out = list of core.IpAddr ()
+        var i = 0
+        while i < raw.size() then (
+            def parsed = core.parseIp(raw.get(i))
+            if parsed != null then (out.add(parsed))
+            i += 1
+        )
+        out
+    )
+)
+
+def NativeHttpClient = class () implements core.HttpClient (
+    def send = fn io (req: core.HttpRequest): mut unique core.HttpResponse -> (
+        def u = core.parseUrl(req.url)
+        if u == null then (
+            throw core.NetError(core.NetErrorKind.INVALID_URL, "Invalid URL", req.url)
+        )
+        if u.scheme != "http" then (
+            throw core.NetError(
+                core.NetErrorKind.UNSUPPORTED,
+                "Unsupported HTTP scheme on bare sockets: " + u.scheme,
+                req.url
+            )
+        )
+        def port = if u.port != null then (u.port!) else (80)
+        def pathPart = if u.path.length() == 0 then ("/") else (u.path)
+        def target = if u.query != null then (pathPart + "?" + u.query!) else (pathPart)
+        def res = native.rt.net_http_request_raw(req.method, u.host, port, target, req.headers, req.body)
+        if res == null then (throw lastNetError(req.url))
+        def rawBytes = res.get(2)
+        def bodyCopy = array of byte (rawBytes.size())
+        var i = 0
+        while i < rawBytes.size() then (
+            bodyCopy.set(i, rawBytes.get(i))
+            i += 1
+        )
+        core.HttpResponse(res.get(0), res.get(1), freeze(move(bodyCopy)))
+    )
+
+    def get = fn io (url: string): mut unique core.HttpResponse -> (
+        this.send(core.HttpRequest("GET", url, map(), null))
+    )
+)
+
+export def net: Net = NativeNet()
+export def http: core.HttpClient = NativeHttpClient()

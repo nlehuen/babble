@@ -20,6 +20,7 @@
 #include <cstring>
 #include <exception>
 #include <limits>
+#include <mutex>
 #include <new>
 #include <string>
 #include <type_traits>
@@ -62,6 +63,18 @@
 #define BABBLE_MUSTTAIL
 #endif
 
+#if defined(__APPLE__) && !defined(__COSMOPOLITAN__)
+#define BABBLE_ASM_CSYM(sym) __asm__("_" sym)
+#else
+#define BABBLE_ASM_CSYM(sym) __asm__(sym)
+#endif
+
+#if defined(__GNUC__) || defined(__clang__)
+#define BABBLE_NO_TAIL_ACCUM() __asm__ volatile("")
+#else
+#define BABBLE_NO_TAIL_ACCUM() ((void)0)
+#endif
+
 namespace babble {
 
 inline const char* rt_platform() noexcept {
@@ -87,6 +100,7 @@ inline const char* rt_platform() noexcept {
 struct NullTag {
     constexpr bool operator==(NullTag) const noexcept { return true; }
     constexpr bool operator!=(NullTag) const noexcept { return false; }
+    constexpr bool operator!() const noexcept { return true; }
 };
 inline constexpr NullTag kNull{};
 
@@ -98,6 +112,7 @@ struct Unit {
     constexpr bool operator!=(Unit) const noexcept { return false; }
     constexpr bool operator==(NullTag) const noexcept { return true; }
     constexpr bool operator!=(NullTag) const noexcept { return false; }
+    constexpr bool operator!() const noexcept { return true; }
 };
 
 template <typename T>
@@ -120,6 +135,18 @@ struct Opt {
         return !has || val == o.val;
     }
     constexpr bool operator!=(const Opt<T>& o) const noexcept { return !(*this == o); }
+    constexpr bool operator<(const Opt<T>& o) const noexcept {
+        return has && o.has && val < o.val;
+    }
+    constexpr bool operator<=(const Opt<T>& o) const noexcept {
+        return has && o.has && val <= o.val;
+    }
+    constexpr bool operator>(const Opt<T>& o) const noexcept {
+        return has && o.has && val > o.val;
+    }
+    constexpr bool operator>=(const Opt<T>& o) const noexcept {
+        return has && o.has && val >= o.val;
+    }
 };
 
 // ---------------------------------------------------------------- Intrusive Header & Type IDs
@@ -164,8 +191,18 @@ inline constexpr uint16_t kClassVal    = 30;
 inline constexpr uint16_t kModuleVal   = 31;
 inline constexpr uint16_t kCell        = 32;
 inline constexpr uint16_t kArrPod      = 33;
+inline constexpr uint16_t kHostStream  = 34;
 inline constexpr uint16_t kFirstUser   = 64;
 } // namespace TypeIds
+
+namespace JavaIfaceFlags {
+inline constexpr uint8_t kIterable   = 1u << 0;
+inline constexpr uint8_t kIterator   = 1u << 1;
+inline constexpr uint8_t kCharSeq    = 1u << 2;
+inline constexpr uint8_t kAppendable = 1u << 3;
+inline constexpr uint8_t kComparable = 1u << 4;
+inline constexpr uint8_t kRunnable   = 1u << 5;
+} // namespace JavaIfaceFlags
 
 struct BabbleHeader {
     uint32_t rc;
@@ -220,6 +257,9 @@ using ToStrFn     = RcStr (*)(const BabbleHeader* self, uint32_t site);
 using CompareFn   = int32_t (*)(const BabbleHeader* a, const BabbleHeader* b, uint32_t site);
 using GetMemberFn = mut_shared_ptr<BabbleObj> (*)(const BabbleHeader* self, const char* member, uint32_t site, bool* out_found);
 using SetMemberFn = void (*)(BabbleHeader* self, const char* member, const mut_shared_ptr<BabbleObj>& val, uint32_t site);
+using PodArrGetFn = mut_shared_ptr<BabbleObj> (*)(const BabbleHeader* arr_hdr, int32_t idx, uint32_t site);
+using PodArrSetFn = void (*)(BabbleHeader* arr_hdr, int32_t idx, const mut_shared_ptr<BabbleObj>& val, uint32_t site);
+using ClassOfFn   = mut_shared_ptr<BabbleObj> (*)(const BabbleHeader* self);
 
 struct BabbleITableEntry {
     uint16_t iface_id;
@@ -245,11 +285,18 @@ struct BabbleTypeDesc {
     GetMemberFn get_member_fn{nullptr};
     SetMemberFn set_member_fn{nullptr};
     const void* class_val_obj{nullptr};
+    PodArrGetFn pod_arr_get_fn{nullptr};
+    PodArrSetFn pod_arr_set_fn{nullptr};
+    ClassOfFn classof_fn{nullptr};
+    const char* babble_type_id{nullptr};
+    uint8_t java_iface_mask{0};
+    uint32_t pod_elem_size{0};
 };
 
 namespace detail {
 
 inline uint32_t g_active_threads = 1u;
+inline std::atomic<bool> g_ring_spin{false};
 inline bool g_process_exiting = false;
 inline thread_local bool g_tls_destroyed = false;
 inline const BabbleTypeDesc* g_user_type_descs = nullptr;
@@ -366,9 +413,15 @@ BABBLE_NOINLINE inline void drain_drop_queue(BabbleHeader* first) noexcept {
         BabbleHeader* cur = st.drop_stack.back();
         st.drop_stack.pop_back();
         if (cur->flags & kFlagInCycleRing) {
-            RingHead::unlink(bb_prefix_of(cur));
+            if (BABBLE_UNLIKELY(__atomic_load_n(&g_active_threads, __ATOMIC_RELAXED) > 1u)) {
+                while (g_ring_spin.exchange(true, std::memory_order_acquire)) {}
+                RingHead::unlink(bb_prefix_of(cur));
+                g_ring_spin.store(false, std::memory_order_release);
+            } else {
+                RingHead::unlink(bb_prefix_of(cur));
+                if (st.gen0_net_allocs > 0) --st.gen0_net_allocs;
+            }
             cur->flags = static_cast<uint16_t>(cur->flags & ~kFlagInCycleRing);
-            if (st.gen0_net_allocs > 0) --st.gen0_net_allocs;
         }
         dispatch_destroy(cur);
         free_raw_object(cur);
@@ -385,10 +438,10 @@ inline void bb_register_type_descs(const BabbleTypeDesc* descs, uint32_t count) 
 
 inline void bb_inc_ref(const BabbleHeader* h) noexcept {
     if (!h) return;
-    uint32_t cur = h->rc;
+    uint32_t cur = __atomic_load_n(&h->rc, __ATOMIC_RELAXED);
     if (cur & kImmortalRc) return;
     auto* mh = const_cast<BabbleHeader*>(h);
-    if (BABBLE_LIKELY(detail::g_active_threads == 1u)) {
+    if (BABBLE_LIKELY(__atomic_load_n(&detail::g_active_threads, __ATOMIC_RELAXED) == 1u)) {
         ++mh->rc;
     } else {
         __atomic_add_fetch(&mh->rc, 1u, __ATOMIC_RELAXED);
@@ -397,11 +450,11 @@ inline void bb_inc_ref(const BabbleHeader* h) noexcept {
 
 inline void bb_dec_ref(const BabbleHeader* h) noexcept {
     if (!h || BABBLE_UNLIKELY(detail::g_process_exiting || detail::g_tls_destroyed)) return;
-    uint32_t cur = h->rc;
+    uint32_t cur = __atomic_load_n(&h->rc, __ATOMIC_RELAXED);
     if (cur & kImmortalRc) return;
     auto* mh = const_cast<BabbleHeader*>(h);
     bool zero = false;
-    if (BABBLE_LIKELY(detail::g_active_threads == 1u)) {
+    if (BABBLE_LIKELY(__atomic_load_n(&detail::g_active_threads, __ATOMIC_RELAXED) == 1u)) {
         zero = (--mh->rc == 0u);
     } else {
         zero = (__atomic_sub_fetch(&mh->rc, 1u, __ATOMIC_ACQ_REL) == 0u);
@@ -415,6 +468,7 @@ inline void bb_collect_cycles(bool full = true) noexcept;
 
 inline void bb_link_cycle_ring(BabbleHeader* h) noexcept {
     if (!h) return;
+    if (BABBLE_UNLIKELY(__atomic_load_n(&detail::g_active_threads, __ATOMIC_RELAXED) != 1u)) return;
     if (!(h->flags & kFlagCyclicAlloc) || (h->flags & kFlagInCycleRing)) return;
     if (h->rc & kImmortalRc) return;
     detail::ThreadGcState& st = detail::tls_gc();
@@ -427,6 +481,7 @@ inline void bb_link_cycle_ring(BabbleHeader* h) noexcept {
 
 // Generational trial-count cycle collector strictly over !kIsAcyclic mut_shared ring (BIP050-D3).
 inline void bb_collect_cycles(bool full) noexcept {
+    if (BABBLE_UNLIKELY(__atomic_load_n(&detail::g_active_threads, __ATOMIC_RELAXED) != 1u)) return;
     detail::ThreadGcState& st = detail::tls_gc();
     if (st.collecting) return;
     st.collecting = true;

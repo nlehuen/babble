@@ -62,7 +62,7 @@ final class ExpressionTyper {
             case BabbleParser.WhileExpressionContext c -> visitWhileExpression(c, expected, role);
             case BabbleParser.TypeAliasExpressionContext c -> visitTypeAlias(c);
             case BabbleParser.AxiomExpressionContext c -> {
-                if (AxiomData.isWasmImportAxiom(c)) {
+                if (AxiomData.isWasmImportAxiom(c) || AxiomData.isNativeImportAxiom(c)) {
                     checker.parseBabbleAxiom(c, checker.scopeOf(c), checker.checkingEffects);
                 } else if (AxiomData.isBabbleNameAxiom(c) && checker.checkingEffects) {
                     checker.parseBabbleAxiom(c, checker.scopeOf(c), true);
@@ -648,6 +648,12 @@ final class ExpressionTyper {
                 Type wasmNs = checker.resolveWasmNamespace(scope);
                 if (wasmNs != null) {
                     return wasmNs;
+                }
+            }
+            if ("native".equals(name)) {
+                Type nativeNs = checker.resolveNativeNamespace(scope);
+                if (nativeNs != null) {
+                    return nativeNs;
                 }
             }
             Type implicit = checker.operators.implicitType(name);
@@ -1361,6 +1367,7 @@ final class ExpressionTyper {
                 return new LValue.Implicit(Type.ERROR);
             }
             if (("wasm".equals(name) && checker.resolveWasmNamespace(scope) != null)
+                    || ("native".equals(name) && checker.resolveNativeNamespace(scope) != null)
                     || checker.operators.implicitType(name) != null) {
                 checker.warn("Cannot assign to def: " + name, ctx.lhs);
                 return new LValue.Implicit(Type.ERROR);

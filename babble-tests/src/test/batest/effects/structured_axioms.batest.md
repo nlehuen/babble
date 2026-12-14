@@ -22,7 +22,7 @@ babblebabble: expects a front-end error; uses Java classes
 
 ```babble
 ;; skip interpreter-lean: virtual modules
-;; skip wasm: not portable: Java package import: java.lang
+;; skip wasm, native: not portable: Java package import: java.lang
 def ax = import("axmod.ba")
 def jl = import("java.lang")
 axiom jl.Integer.highestOneBit: fn pure nothrow (i: int): int
@@ -37,7 +37,7 @@ assert(sb.toString() == "ok")
 
 ```babble
 ;; skip interpreter-lean: unsupported: 'axiom'
-;; skip wasm: not portable: java.lang.String.valueOf
+;; skip wasm, native: not portable: java.lang.String.valueOf
 axiom java.lang.String: class exact notnull immutable (
     def length: fn pure nothrow (): int
     def isEmpty: fn pure nothrow (): bool
@@ -103,7 +103,7 @@ axiom java.lang.Iterable of T: class (
 
 ```babble
 ;; skip interpreter-lean: unsupported: 'axiom'
-;; skip wasm: not portable: java.util.Objects.isNull
+;; skip wasm, native: not portable: java.util.Objects.isNull
 axiom java.util.Objects: class () static (
     def isNull: fn pure nothrow (obj: any?): bool
     def nonNull: fn pure nothrow (obj: (any)?): bool
@@ -117,7 +117,7 @@ assert(java.util.Objects.nonNull("x"))
 
 ```babble
 ;; skip interpreter-lean: unsupported: 'axiom'
-;; skip wasm: not portable: java.util.Arrays.copyOf
+;; skip wasm, native: not portable: java.util.Arrays.copyOf
 axiom java.util.Arrays: class () static (
     def toString: fn pure nothrow (a: (array of int)!): string!
     def deepToString: fn pure nothrow (a: array of ((array of string!)!)!): string!
@@ -171,7 +171,7 @@ axiom java.lang.String.valueOf: fn pure nothrow (c: char): string!
 
 ```babble
 ;; skip interpreter-lean: unsupported: 'axiom'
-;; skip wasm: not portable: java.*
+;; skip wasm, native: not portable: java.*
 axiom java.lang.Math: class () static (
     def abs: fn pure nothrow idempotent foldable (a: int): int
     def min: fn pure nothrow commutative associative foldable (a: int, b: int): int
@@ -200,7 +200,7 @@ assert(int(java.lang.Math.floor(3.9)) == 3)
 
 ```babble
 ;; skip interpreter-lean: unsupported: 'axiom'
-;; skip wasm: not portable: java.util.ArrayList
+;; skip wasm, native: not portable: java.util.ArrayList
 axiom java.util.ArrayList of E: class (
     def clone: fn shallow (): any!
     def subList: fn view (from: int, to: int): (list of E)!
@@ -546,7 +546,7 @@ Type error: parameter other cannot be mut when implementing Comparable.compareTo
 
 ```babble
 ;; skip interpreter-lean: stuck: No such name: java
-;; skip wasm: not portable: java.util.Collections.emptyList
+;; skip wasm, native: not portable: java.util.Collections.emptyList
 def empty: list of string = java.util.Collections.emptyList()
 def it: java.util.Iterator of string = java.util.Collections.emptyIterator()
 def pair: entry of (string, int) = java.util.Map.entry("k", 7)
@@ -632,7 +632,7 @@ axiom java.util.Objects: class () static (
 
 ```babble
 ;; skip interpreter-lean: unsupported: 'axiom'
-;; skip wasm: not portable: java.util.Objects.equals
+;; skip wasm, native: not portable: java.util.Objects.equals
 axiom java.util.Objects: class () static (
     def hashCode: fn pure nothrow (o: java.lang.CharSequence! & java.io.Serializable!): int
     def equals: fn pure nothrow (a: null, b: string! | int): bool
@@ -662,7 +662,7 @@ assert(lenPure("hello") == 5)
 
 ```babble
 ;; skip interpreter-lean: unsupported: 'axiom'
-;; skip wasm: not portable: java.util.ArrayList
+;; skip wasm, native: not portable: java.util.ArrayList
 axiom java.util.Collections.reverse: fn mut (l: (list of any?)!): void
 def rev = fn (xs: mut list of int): int -> (
     java.util.Collections.reverse(xs)
@@ -762,7 +762,7 @@ assert(getLen("abcdefg") == 7)
 
 ```babble
 ;; skip interpreter-lean: unsupported: 'axiom'
-;; skip wasm: not portable: java.util.ArrayList
+;; skip wasm, native: not portable: java.util.ArrayList
 axiom java.util.Collections.reverse: fn mut
 def rev2 = fn (xs: mut list of int): int -> (
     java.util.Collections.reverse(xs)
@@ -778,7 +778,7 @@ assert(rev2(l) == 20)
 
 ```babble
 ;; skip interpreter-lean: unsupported: 'axiom'
-;; skip wasm: not portable: java.lang.StringBuilder
+;; skip wasm, native: not portable: java.lang.StringBuilder
 axiom java.lang.StringBuilder: class notnull (
     def toString: fn pure nothrow (): string!
 ) static (
@@ -797,7 +797,7 @@ assert(make() == "hi")
 
 ```babble
 ;; skip interpreter-lean: unsupported: 'axiom'
-;; skip wasm: not portable: java.awt.Point
+;; skip wasm, native: not portable: java.awt.Point
 axiom java.awt.Point: class notnull ()
 def px = fn (p: java.awt.Point): int -> (p.x)
 assert(px(java.awt.Point(4, 9)) == 4)
@@ -826,7 +826,7 @@ assert(probe("cat") == "cat1")
 
 ```babble
 ;; skip interpreter-lean: unsupported: 'axiom'
-;; skip wasm: not portable: java.lang.String.valueOf
+;; skip wasm, native: not portable: java.lang.String.valueOf
 axiom java.lang.String: class (
     def valueOf: fn volatile
 ) static (
@@ -840,7 +840,7 @@ assert(fmtInt(42) == "42")
 
 ```babble
 ;; skip interpreter-lean: unsupported: 'axiom'
-;; skip wasm: not portable: java.lang.StringBuilder
+;; skip wasm, native: not portable: java.lang.StringBuilder
 axiom java.lang.Enum of E: class ()
 axiom java.lang.String of X: class ()
 axiom java.lang.StringBuilder: class (
@@ -860,7 +860,7 @@ axiom java.lang.StringBuilder: class (
 
 ```babble
 ;; skip interpreter-lean: unsupported: 'axiom'
-;; skip wasm: not portable: java.util.Arrays.equals
+;; skip wasm, native: not portable: java.util.Arrays.equals
 axiom java.util.Collections.reverse: fn (l: mut (list of any?)!): void
 axiom java.util.List.add: fn mut (e: mut unique any?): bool
 axiom java.util.Arrays: class () static (
@@ -985,7 +985,7 @@ pure cannot be combined with mut or volatile in axiom: java.lang.Math.abs
 
 ```babble
 ;; skip interpreter-lean: virtual modules
-;; skip wasm: not portable: Java package import: java.lang
+;; skip wasm, native: not portable: Java package import: java.lang
 def jl = import("java.lang")
 axiom jl.Object.toString: fn pure
 axiom jl.CharSequence.toString: fn volatile

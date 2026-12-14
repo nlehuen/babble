@@ -21,7 +21,7 @@ def volLen = fn volatile nothrow (): int -> (def n = java.lang.System.lineSepara
 
 ```skip
 babblebabble: uses Java classes; expects front-end warnings
-wasm: not portable: java.lang.System.lineSeparator
+wasm, native: not portable: java.lang.System.lineSeparator
 ```
 
 ## HirPurity.isTryPureNothrowTerminating: pure/impure catch and finally before DCE strips catches

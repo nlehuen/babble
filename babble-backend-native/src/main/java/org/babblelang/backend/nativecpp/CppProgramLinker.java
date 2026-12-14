@@ -1,6 +1,5 @@
 package org.babblelang.backend.nativecpp;
 
-import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -86,19 +85,12 @@ public final class CppProgramLinker {
             this.initCppName = CppNameMangler.moduleInitName(index);
             this.moduleValName = "g_modval_m" + index;
         }
-
-        boolean isStdSysModule() {
-            String dn = input.displayName();
-            String k = input.key();
-            return "std/sys".equals(dn)
-                    || "std/sys".equals(k)
-                    || (k != null && k.endsWith("/std/sys.native.ba"));
-        }
     }
 
     final NativeCompileOptions options;
     final CppSiteTable siteTable;
     final CppObjectModel objects;
+    final CppFfiEmitter ffi = new CppFfiEmitter();
     final List<ModuleEntry> modules = new ArrayList<>();
     final Map<String, Integer> moduleIndexByKey = new HashMap<>();
     final Map<String, Integer> stringPool = new LinkedHashMap<>();
@@ -265,6 +257,8 @@ public final class CppProgramLinker {
         StringBuilder typeTableSb = new StringBuilder(1024);
 
         objects.emitStructsAndGlobals(structSb);
+        ffi.registerModules(modules);
+        ffi.emitExternCDeclarations(declSb);
         fnEmitter.closures.emitClosureEnvStructsAndForwardDecls(structSb, declSb);
         fnEmitter.objectRuntime.emitForwardDeclarations(declSb);
 
@@ -300,24 +294,13 @@ public final class CppProgramLinker {
             discoverTopLevelDefs(me, hir, stmt);
         }
         for (String name : hir.topLevelDeclaredNames()) {
-            CppType gType =
-                    me.isStdSysModule() && "args".equals(name)
-                            ? CppType.HeapRef.coreObj(
-                                    22,
-                                    "babble::BabbleList",
-                                    Capability.MUT_SHARED,
-                                    BorrowFlavor.NONE,
-                                    false,
-                                    false,
-                                    false)
-                            : CppTypes.ANY;
             me.globals.putIfAbsent(
                     name,
                     new GlobalEntry(
                             me.index,
                             name,
                             CppNameMangler.moduleGlobalName(me.index, name),
-                            gType,
+                            CppTypes.ANY,
                             false));
         }
         for (String exp : hir.exports()) {
@@ -347,32 +330,33 @@ public final class CppProgramLinker {
         }
         if (stmt instanceof HirExpr.Def d && d.var() == null) {
             HirExpr rawVal = d.value() != null ? unwrapZeroCost(d.value()) : null;
-            if (rawVal instanceof HirExpr.FunctionRef fr) {
-                HirFunction targetFn = hir.functions().get(fr.functionId());
-                if (targetFn != null && targetFn.capturedVars().isEmpty()) {
-                    me.topLevelFnBindings.put(d.name(), fr.functionId());
+            if (!me.globals.containsKey(d.name())) {
+                if (rawVal instanceof HirExpr.FunctionRef fr) {
+                    HirFunction targetFn = hir.functions().get(fr.functionId());
+                    if (targetFn != null
+                            && targetFn.capturedVars().isEmpty()
+                            && !objects.isPerEvalStaticFn(me.index, fr.functionId())) {
+                        me.topLevelFnBindings.put(d.name(), fr.functionId());
+                    }
+                } else if (rawVal instanceof HirExpr.ClassExpr ce) {
+                    ClassInfo ci = objects.classInModule(me.index, ce.classId());
+                    if (ci != null && !ci.hir.isObject() && !ci.perEval) {
+                        me.topLevelClassBindings.put(d.name(), ce.classId());
+                    }
+                } else if (rawVal instanceof HirExpr.InterfaceExpr ie) {
+                    CppObjectModel.IfaceInfo ii = objects.ifaceInModule(me.index, ie.interfaceId());
+                    if (ii != null && !ii.perEval) {
+                        me.topLevelIfaceBindings.put(d.name(), ie.interfaceId());
+                    }
                 }
-            } else if (rawVal instanceof HirExpr.ClassExpr ce) {
-                ClassInfo ci = objects.classInModule(me.index, ce.classId());
-                if (ci != null && !ci.hir.isObject()) {
-                    me.topLevelClassBindings.put(d.name(), ce.classId());
-                }
-            } else if (rawVal instanceof HirExpr.InterfaceExpr ie) {
-                me.topLevelIfaceBindings.put(d.name(), ie.interfaceId());
+            } else {
+                me.topLevelFnBindings.remove(d.name());
+                me.topLevelClassBindings.remove(d.name());
+                me.topLevelIfaceBindings.remove(d.name());
             }
 
             CppType gType;
-            if (me.isStdSysModule() && "args".equals(d.name())) {
-                gType =
-                        CppType.HeapRef.coreObj(
-                                22,
-                                "babble::BabbleList",
-                                Capability.MUT_SHARED,
-                                BorrowFlavor.NONE,
-                                false,
-                                false,
-                                false);
-            } else if (d.value() instanceof HirExpr.FunctionRef
+            if (d.value() instanceof HirExpr.FunctionRef
                     || (rawVal instanceof HirExpr.ClassExpr ce
                             && !objects.classInModule(me.index, ce.classId()).hir.isObject())
                     || rawVal instanceof HirExpr.InterfaceExpr) {
@@ -423,6 +407,33 @@ public final class CppProgramLinker {
             }
         }
 
+        Map<Integer, String> staticOwnerNames = new HashMap<>();
+        for (HirClass hc : hir.classes().values()) {
+            if (hc.staticBlock() != null) {
+                java.util.Set<Integer> fnIds = new java.util.HashSet<>();
+                CppHirPredicates.collectStaticFnIds(hc.staticBlock().body(), fnIds);
+                for (int fnId : fnIds) staticOwnerNames.put(fnId, hc.displayName());
+            }
+        }
+        for (HirInterface hi : hir.interfaces().values()) {
+            if (hi.staticBlock() != null) {
+                java.util.Set<Integer> fnIds = new java.util.HashSet<>();
+                CppHirPredicates.collectStaticFnIds(hi.staticBlock().body(), fnIds);
+                for (int fnId : fnIds) staticOwnerNames.put(fnId, hi.displayName());
+            }
+        }
+        Map<Integer, String> defaultIfaceOwnerNames = new HashMap<>();
+        for (HirInterface hi : hir.interfaces().values()) {
+            for (int fnId : hi.defaultFunctionIds().values()) {
+                defaultIfaceOwnerNames.put(fnId, hi.displayName());
+            }
+            for (List<Integer> fnIds : hi.defaultOverloadFunctionIds().values()) {
+                for (int fnId : fnIds) defaultIfaceOwnerNames.put(fnId, hi.displayName());
+            }
+        }
+
+        java.util.Set<Integer> cxxNothrowIds =
+                CppHirPredicates.computeCxxNothrowFunctionIds(hir, me.globals.keySet());
         for (HirFunction fn : hir.functions().values()) {
             String bName =
                     fn.name() != null && !fn.name().isEmpty()
@@ -430,7 +441,20 @@ public final class CppProgramLinker {
                             : (fn.memberName() != null && !fn.memberName().isEmpty()
                                     ? fn.memberName()
                                     : boundFnNames.get(fn.id()));
-            String frameSym = computeFrameSymbol(me.input.displayName(), fn, bName);
+            String ownerDisp = null;
+            if (fn.ownerClassId() >= 0) {
+                HirClass oc = hir.classes().get(fn.ownerClassId());
+                if (oc != null) ownerDisp = oc.displayName();
+            } else if (fn.isInterfaceDefault()) {
+                ownerDisp = defaultIfaceOwnerNames.get(fn.id());
+            }
+            String frameSym =
+                    CppHirPredicates.computeFrameSymbol(
+                            me.input.displayName(),
+                            fn,
+                            bName,
+                            ownerDisp,
+                            staticOwnerNames.get(fn.id()));
             String cppName = CppNameMangler.functionCppName(me.index, fn.id(), bName);
             CppType retType = CppTypes.fromFunctionReturn(fn, objects.forModule(me));
             if (retType instanceof CppType.Unsupported u) {
@@ -472,11 +496,11 @@ public final class CppProgramLinker {
                 paramTypes.add(pt);
             }
             boolean hasEnv =
-                    !fn.capturedVars().isEmpty()
+                    (!fn.capturedVars().isEmpty() || objects.isPerEvalStaticFn(me.index, fn.id()))
                             && fn.ownerClassId() < 0
                             && !fn.isInterfaceDefault();
             boolean hasOptMask = fn.params().stream().anyMatch(p -> p.defaultValue() != null);
-            boolean nothrow = fn.effects().isNothrow();
+            boolean nothrow = cxxNothrowIds.contains(fn.id());
             me.functions.put(
                     fn.id(),
                     new FunctionEntry(
@@ -522,7 +546,9 @@ public final class CppProgramLinker {
                 defSb.append("        return ").append(boxed).append(";\n    }\n");
             }
             defSb.append(
-                    "    babble::bb_throw_str(babble::bb_concat(babble::RcStr::from_cstr(\"No such export: \"), babble::RcStr::from_cstr(member)), site);\n}\n\n");
+                            "    babble::bb_throw_str(babble::bb_concat(babble::RcStr::from_cstr(\"No such export: \"), babble::bb_concat(babble::RcStr::from_cstr(member), babble::RcStr::from_cstr(")
+                    .append(CppNameMangler.formatCStringLiteral(" in " + me.input.displayName()))
+                    .append("))), site);\n}\n\n");
 
             defSb.append("const babble::BabbleModuleVal ")
                     .append(me.moduleValName)
@@ -595,11 +621,13 @@ public final class CppProgramLinker {
         }
     }
 
-    private static Integer resolveCaptureFreeFnAlias(ModuleEntry me, HirModule hir, HirExpr e) {
+    private Integer resolveCaptureFreeFnAlias(ModuleEntry me, HirModule hir, HirExpr e) {
         e = unwrapZeroCost(e);
         if (e instanceof HirExpr.FunctionRef fr) {
             HirFunction target = hir.functions().get(fr.functionId());
-            if (target != null && target.capturedVars().isEmpty()) {
+            if (target != null
+                    && target.capturedVars().isEmpty()
+                    && !objects.isPerEvalStaticFn(me.index, fr.functionId())) {
                 return fr.functionId();
             }
             return null;
@@ -667,8 +695,9 @@ public final class CppProgramLinker {
                         : candidate;
         CppType existing = me.inferredVarTypes.get(v.id());
         if (existing == null) {
-            if (!(effective instanceof CppType.AnyRef) || v.mutable() || v.cell()) {
-                me.inferredVarTypes.put(v.id(), effective);
+            me.inferredVarTypes.put(v.id(), effective);
+            if (effective instanceof CppType.AnyRef) {
+                me.inferredOptVars.remove(v.id());
             }
             return;
         }
@@ -680,41 +709,7 @@ public final class CppProgramLinker {
     }
 
     private CppType unifyVarRepresentations(CppType a, CppType b) {
-        if (a.equals(b)) return a;
-        if (a instanceof CppType.UnitType) return CppTypes.makeNullable(b, objects);
-        if (b instanceof CppType.UnitType) return CppTypes.makeNullable(a, objects);
-        if (a instanceof CppType.AnyRef || b instanceof CppType.AnyRef) return CppTypes.ANY;
-        if (a instanceof CppType.Scalar sA && b instanceof CppType.OptScalar oB) {
-            return sA.kind() == oB.kind() ? oB : CppTypes.ANY;
-        }
-        if (a instanceof CppType.OptScalar oA && b instanceof CppType.Scalar sB) {
-            return oA.kind() == sB.kind() ? oA : CppTypes.ANY;
-        }
-        if (a instanceof CppType.Str sA && b instanceof CppType.Str sB) {
-            return (sA.nullable() || sB.nullable()) ? CppTypes.STR_NULLABLE : CppTypes.STR;
-        }
-        if (a instanceof CppType.Exc eA && b instanceof CppType.Exc eB) {
-            return new CppType.Exc(eA.nullable() || eB.nullable());
-        }
-        if (a instanceof CppType.PodRecord pA && b instanceof CppType.HeapRef hB) {
-            return pA.boxStructName().equals(hB.structName()) ? hB.asNullable(true) : CppTypes.ANY;
-        }
-        if (a instanceof CppType.HeapRef hA && b instanceof CppType.PodRecord pB) {
-            return hA.structName().equals(pB.boxStructName()) ? hA.asNullable(true) : CppTypes.ANY;
-        }
-        if (a instanceof CppType.HeapRef hA && b instanceof CppType.HeapRef hB) {
-            if (hA.structName().equals(hB.structName())
-                    && hA.arrayElemKind() == hB.arrayElemKind()
-                    && java.util.Objects.equals(hA.podArrayElem(), hB.podArrayElem())) {
-                Capability jc = Capability.join(hA.cap(), hB.cap());
-                if (jc.isUnique() || jc.isBorrowed()) {
-                    jc = jc.isConst() ? Capability.CONST_SHARED : Capability.MUT_SHARED;
-                }
-                return hA.withCapAndBorrow(jc, BorrowFlavor.NONE)
-                        .asNullable(hA.nullable() || hB.nullable());
-            }
-        }
-        return CppTypes.ANY;
+        return CppHirPredicates.unifyVarRepresentations(a, b, objects);
     }
 
     private void scanExprVars(ModuleEntry me, HirModule hir, HirExpr expr) {
@@ -771,6 +766,9 @@ public final class CppProgramLinker {
                 scanExprVars(me, hir, d.value());
             }
             case HirExpr.NameAssign a -> {
+                me.topLevelFnBindings.remove(a.name());
+                me.topLevelClassBindings.remove(a.name());
+                me.topLevelIfaceBindings.remove(a.name());
                 GlobalEntry ge = me.globals.get(a.name());
                 if (ge != null && a.value() != null) {
                     HirExpr rawVal = unwrapZeroCost(a.value());
@@ -838,7 +836,9 @@ public final class CppProgramLinker {
             case HirExpr.Convert cv -> {
                 if (!cv.isChecked() && cv.targetKind() != PrimitiveKind.NONE) {
                     var v = unwrapReadVar(cv.operand());
-                    if (v != null && v.primitiveKind() == PrimitiveKind.NONE) {
+                    if (v != null
+                            && v.primitiveKind() == PrimitiveKind.NONE
+                            && !(me.inferredVarTypes.get(v.id()) instanceof CppType.AnyRef)) {
                         me.inferredOptVars.putIfAbsent(v.id(), cv.targetKind());
                     }
                 }
@@ -869,7 +869,9 @@ public final class CppProgramLinker {
                             k = scalarKindOfName(payload.substring(0, colon));
                         }
                     }
-                    if (k != PrimitiveKind.NONE && me.nullableVarIds.contains(v.id())) {
+                    if (k != PrimitiveKind.NONE
+                            && me.nullableVarIds.contains(v.id())
+                            && !(me.inferredVarTypes.get(v.id()) instanceof CppType.AnyRef)) {
                         me.inferredOptVars.putIfAbsent(v.id(), k);
                     }
                 }
@@ -986,7 +988,16 @@ public final class CppProgramLinker {
                 scanExprVars(me, hir, l.left());
                 scanExprVars(me, hir, l.right());
             }
-            case HirExpr.Narrow n -> scanExprVars(me, hir, n.operand());
+            case HirExpr.Narrow n -> {
+                var nv = unwrapReadVar(n.operand());
+                if (nv != null && nv.primitiveKind() == PrimitiveKind.NONE && n.meta() != null) {
+                    CppType nt = CppTypes.fromMeta(n.meta(), objects);
+                    if (!(nt instanceof CppType.UnitType) && !(nt instanceof CppType.Unsupported)) {
+                        joinInferredVarType(me, nv, nt);
+                    }
+                }
+                scanExprVars(me, hir, n.operand());
+            }
             case HirExpr.Move m -> scanExprVars(me, hir, m.operand());
             case HirExpr.Freeze f -> scanExprVars(me, hir, f.operand());
             case HirExpr.Widen w -> scanExprVars(me, hir, w.operand());
@@ -1022,27 +1033,6 @@ public final class CppProgramLinker {
             }
             default -> {}
         }
-    }
-
-    private static String computeFrameSymbol(
-            String displayName, HirFunction fn, String resolvedName) {
-        if (resolvedName != null && !resolvedName.isEmpty()) {
-            return resolvedName;
-        }
-        if (fn.jvmMethodName() != null && fn.jvmMethodName().startsWith("lambda$")) {
-            String rest = fn.jvmMethodName().substring("lambda$".length());
-            int lastDollar = rest.lastIndexOf('$');
-            String enc = lastDollar > 0 ? rest.substring(0, lastDollar) : "";
-            if (!enc.isEmpty()) {
-                return enc + ".<fn>";
-            }
-        } else if (fn.jvmMethodName() != null && fn.jvmMethodName().contains("$fn$")) {
-            return fn.jvmMethodName().substring(0, fn.jvmMethodName().indexOf("$fn$")) + ".<fn>";
-        }
-        if (fn.line() > 0) {
-            return "<fn at " + displayName + ":" + fn.line() + ">";
-        }
-        return "<fn>";
     }
 
     private String assembleCanonicalBody(
@@ -1093,7 +1083,7 @@ public final class CppProgramLinker {
             for (Map.Entry<String, Integer> e : stringPool.entrySet()) {
                 String text = e.getKey();
                 int idx = e.getValue();
-                int utf8Len = text.getBytes(StandardCharsets.UTF_8).length;
+                int utf8Len = CppNameMangler.utf8Length(text);
                 int utf16Len = text.length();
                 sb.append("static const babble::StaticBabbleString<")
                         .append(utf8Len + 1)
@@ -1118,7 +1108,7 @@ public final class CppProgramLinker {
 
         // 4. Module init states and top-level globals
         for (ModuleEntry me : modules) {
-            sb.append("static uint8_t g_m").append(me.index).append("_state = 0;\n");
+            sb.append("static uint8_t g_bb_mstate_").append(me.index).append(" = 0;\n");
             for (GlobalEntry ge : me.globals.values()) {
                 sb.append("static ")
                         .append(ge.type().cppName())
@@ -1153,6 +1143,7 @@ public final class CppProgramLinker {
 
         // 7. Deterministic global teardown & entry point main()
         sb.append("static void bb_shutdown_program() noexcept {\n");
+        sb.append("    babble::rt::shutdown_parallel_pool();\n");
         for (int i = modules.size() - 1; i >= 0; i--) {
             ModuleEntry me = modules.get(i);
             for (GlobalEntry ge : me.globals.values()) {
@@ -1166,7 +1157,7 @@ public final class CppProgramLinker {
             }
         }
         for (CppObjectModel.ClassInfo ci : objects.allClasses) {
-            if (ci.hir.isObject() && ci.objectSingletonName != null) {
+            if (ci.hir.isObject() && !ci.perEval && ci.objectSingletonName != null) {
                 sb.append("    ").append(ci.objectSingletonName).append(" = babble::kNull;\n");
             }
             if (ci.hir.isEnum() && ci.hir.enumInfo() != null) {
@@ -1180,6 +1171,7 @@ public final class CppProgramLinker {
                             .append("] = babble::kNull;\n");
                 }
             }
+            if (ci.perEval) continue;
             for (Map.Entry<String, String> sf : ci.staticFieldGlobals.entrySet()) {
                 CppType sft = ci.staticFieldTypes.get(sf.getKey());
                 if (sft != null && !sft.isTriviallyDestructible()) {
@@ -1192,6 +1184,10 @@ public final class CppProgramLinker {
             }
         }
         for (CppObjectModel.IfaceInfo ii : objects.allIfaces) {
+            if (!ii.captures.isEmpty()) {
+                sb.append("    g_last_ev_if_").append(ii.ifaceId).append(" = babble::kNull;\n");
+            }
+            if (ii.perEval) continue;
             for (Map.Entry<String, String> sf : ii.staticFieldGlobals.entrySet()) {
                 CppType sft = ii.staticFieldTypes.get(sf.getKey());
                 if (sft != null && !sft.isTriviallyDestructible()) {
@@ -1210,6 +1206,7 @@ public final class CppProgramLinker {
 
         String mainInit = modules.isEmpty() ? null : modules.get(0).initCppName;
         sb.append("int main(int argc, char** argv) {\n");
+        sb.append("    babble::rt::install_stack_overflow_guard();\n");
         if (!objects.allClasses.isEmpty()) {
             sb.append("    babble::bb_register_type_descs(g_user_type_descs, ")
                     .append(objects.allClasses.size())

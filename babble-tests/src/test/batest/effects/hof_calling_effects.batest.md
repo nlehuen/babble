@@ -247,7 +247,7 @@ Type error: expected (f: io (x: int): int, v: int): int, got calling f (f: (x: i
 
 ```babble
 ;; skip babblebabble: uses Java classes
-;; skip wasm: not portable: java.time.LocalDate.with
+;; skip wasm, native: not portable: java.time.LocalDate.with
 def with = 30
 def d = java.time.LocalDate.of(2026, 1, 15).with(java.time.DayOfWeek.MONDAY)
 assert(with + d.getDayOfMonth() == 42)
@@ -366,7 +366,7 @@ assert(c.applySelf(inc) == 11 and applyGlobal(inc) == 2)
 
 ```babble
 ;; skip babblebabble: uses Java classes
-;; skip wasm: not portable: java.lang.StringBuilder
+;; skip wasm, native: not portable: java.lang.StringBuilder
 def sink: mut list of mut java.lang.StringBuilder = (list of mut java.lang.StringBuilder)()
 def passTo = fn calling f (b: mut shared java.lang.StringBuilder, f: fn io (mut shared java.lang.StringBuilder)) -> (f(b))
 def keep = fn io (b: mut shared java.lang.StringBuilder) -> (sink.add(b); null)

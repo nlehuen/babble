@@ -226,7 +226,7 @@ fn runScaler (sc:obj) -> double {pure unique}
 
 ```babble
 ;; skip babblebabble: uses Java classes
-;; skip wasm: not portable: java.util.function.LongUnaryOperator
+;; skip wasm, native: not portable: java.util.function.LongUnaryOperator
 def op: mut shared java.util.function.LongUnaryOperator = fn (x: long): long -> ( x * 3L + 1L )
 assert(op.applyAsLong(10L) == 31L)
 def func: mut shared java.util.function.ToLongFunction of string = fn (s: string): long -> ( long(s.length()) * 100L )

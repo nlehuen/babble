@@ -205,7 +205,7 @@ fn nonInitRef (h:obj) -> obj {volatile nothrow}
 
 ```babble
 ;; skip babblebabble: uses Java classes
-;; skip wasm: not portable: java.lang.StringBuilder
+;; skip wasm, native: not portable: java.lang.StringBuilder
 def log = java.lang.StringBuilder()
 def impureRef = fn io (h: mut unique Holder): Holder -> (
     ( log.append("H"); Holder )(h.items, h.count + 3)

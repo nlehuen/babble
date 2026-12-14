@@ -205,7 +205,7 @@ Wrong number of type arguments: expected 0, got 1
 
 ```babble
 ;; skip babblebabble: uses Java classes
-;; skip wasm: not portable: java.lang.ProcessBuilder$Redirect.type
+;; skip wasm, native: not portable: java.lang.ProcessBuilder$Redirect.type
 assert(string(java.lang.ProcessBuilder.Redirect.INHERIT.type()) == "INHERIT")
 ```
 

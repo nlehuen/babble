@@ -79,6 +79,7 @@ public final class TypedLoweringData {
     private final Set<Integer> exprUnique = new HashSet<>();
     private final Set<Integer> logicRightNarrowed = new HashSet<>();
     private List<LoweringTargets.WasmImportSpec> wasmImports = List.of();
+    private List<LoweringTargets.NativeImportSpec> nativeImports = List.of();
     private final Map<Integer, Integer> numericWidenings = new HashMap<>();
     private final Map<Integer, Object> resolvedLiterals = new HashMap<>();
     private final Map<Integer, String> checkedTypes = new HashMap<>();
@@ -249,6 +250,14 @@ public final class TypedLoweringData {
 
     public List<LoweringTargets.WasmImportSpec> wasmImports() {
         return wasmImports;
+    }
+
+    public void setNativeImports(List<LoweringTargets.NativeImportSpec> imports) {
+        this.nativeImports = TypedTreeWalk.copyList(imports);
+    }
+
+    public List<LoweringTargets.NativeImportSpec> nativeImports() {
+        return nativeImports;
     }
 
     public void setNumericWidening(int nodeId, int rank) {

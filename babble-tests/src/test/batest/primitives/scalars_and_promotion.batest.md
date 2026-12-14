@@ -10,7 +10,7 @@ interpreter-lean: unsupported: float literal; unsupported: char literal; expects
 
 ```babble
 ;; skip babblebabble: uses Java classes
-;; skip wasm: not portable: java.*
+;; skip wasm, native: not portable: java.*
 def b: byte = 127
 def bMin: byte = -128
 def s: short = 32767
@@ -25,7 +25,7 @@ assert(classof(sMin) == java.lang.Short and sMin == -32768)
 
 ```babble
 ;; skip babblebabble: uses Java classes
-;; skip wasm: not portable: java.*
+;; skip wasm, native: not portable: java.*
 def i: int = 2147483647
 def iMin: int = -2147483648
 assert(classof(i) == java.lang.Integer and i == 2147483647)
@@ -36,7 +36,7 @@ assert(classof(iMin) == java.lang.Integer and iMin == -2147483648)
 
 ```babble
 ;; skip babblebabble: uses Java classes
-;; skip wasm: not portable: java.*
+;; skip wasm, native: not portable: java.*
 def l: long = 9223372036854775807L
 def lMin: long = -9223372036854775808L
 def lCtx: long = 9223372036854775807
@@ -49,7 +49,7 @@ assert(classof(lMin) == java.lang.Long and lCtxMin == lMin)
 
 ```babble
 ;; skip babblebabble: uses Java classes
-;; skip wasm: not portable: java.*
+;; skip wasm, native: not portable: java.*
 def f: float = 1.5f
 def fCtx: float = 1.5
 def d: double = 2.5
@@ -61,7 +61,7 @@ assert(classof(d) == java.lang.Double and d == 2.5)
 
 ```babble
 ;; skip babblebabble: uses Java classes
-;; skip wasm: not portable: java.*
+;; skip wasm, native: not portable: java.*
 def flag: bool = true
 def ch: char = 'Z'
 def str: string = "hello"
@@ -150,7 +150,7 @@ Type error: expected float, got double
 
 ```babble
 ;; skip babblebabble: uses Java classes
-;; skip wasm: not portable: java.*
+;; skip wasm, native: not portable: java.*
 def b: byte = byte(42)
 def s: short = short(1000)
 def i: int = int(3.9)
@@ -165,7 +165,7 @@ assert(classof(l) == java.lang.Long and l == 9000000000L)
 
 ```babble
 ;; skip babblebabble: uses Java classes
-;; skip wasm: not portable: java.*
+;; skip wasm, native: not portable: java.*
 def f: float = float("2.5")
 def d: double = double(7L)
 assert(classof(f) == java.lang.Float and f == 2.5f)
@@ -190,7 +190,7 @@ assert(s1 == "123" and s2 == "!")
 
 ```babble
 ;; skip babblebabble: uses Java classes
-;; skip wasm: not portable: java.*
+;; skip wasm, native: not portable: java.*
 def check = fn (b1: byte, b2: byte, s1: short, s2: short) -> (
     def rBB = b1 + b2; def rSS = s1 + s2
     assert(classof(rBB) == java.lang.Integer and rBB == 30)
@@ -203,7 +203,7 @@ check(byte(10), byte(20), short(100), short(200))
 
 ```babble
 ;; skip babblebabble: uses Java classes
-;; skip wasm: not portable: java.*
+;; skip wasm, native: not portable: java.*
 def check = fn (i1: int, l1: long, f1: float, d1: double) -> (
     def rIL = i1 + l1; def rLF = l1 + f1; def rFD = f1 + d1
     assert(classof(rIL) == java.lang.Long and rIL == 15L)
@@ -217,7 +217,7 @@ check(5, 10L, 5.0f, 2.0)
 
 ```babble
 ;; skip babblebabble: uses Java classes
-;; skip wasm: not portable: java.*
+;; skip wasm, native: not portable: java.*
 def check = fn (i1: int, l1: long, f1: float) -> (
     def rFI = f1 / 2; def rFF = f1 / 2.0f; def rII = i1 / 2; def rLF = l1 / 2.0f
     assert(classof(rFI) == java.lang.Float and rFI == 2.5f)
@@ -232,7 +232,7 @@ check(5, 10L, 5.0f)
 
 ```babble
 ;; skip babblebabble: uses Java classes
-;; skip wasm: not portable: java.*
+;; skip wasm, native: not portable: java.*
 def check = fn (b1: byte, l1: long, f1: float) -> (
     def nb = -b1; def nl = -l1; def nf = -f1
     assert(classof(nb) == java.lang.Integer and nb == -10)
@@ -246,7 +246,7 @@ check(byte(10), 10L, 5.0f)
 
 ```babble
 ;; skip babblebabble: uses Java classes
-;; skip wasm: not portable: java.*
+;; skip wasm, native: not portable: java.*
 def b: byte = 7
 def s: short = b
 def i: int = s
@@ -262,7 +262,7 @@ assert(classof(f) == java.lang.Float and classof(d) == java.lang.Double and d ==
 
 ```babble
 ;; skip babblebabble: uses Java classes
-;; skip wasm: not portable: java.*
+;; skip wasm, native: not portable: java.*
 def b: byte = 7
 def pick = fn (c: bool) -> ( if c then ( 1 ) else ( 2L ) )
 def picked = pick(true)
@@ -335,7 +335,7 @@ Not a scope: 'a'
 
 ```babble
 ;; skip babblebabble: uses Java classes
-;; skip wasm: not portable: java.*
+;; skip wasm, native: not portable: java.*
 def dyn = fn (v: any?): any? -> ( v )
 assert(dyn(byte(1)) is byte and dyn(short(2)) is short and dyn(3L) is long)
 assert(dyn(1.5f) is float and dyn('x') is char)

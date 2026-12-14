@@ -88,7 +88,7 @@ export only applies to the top-level definitions of a file: bad
 
 ```babble
 ;; skip babblebabble: uses Java classes
-;; skip wasm: not portable: Java package import: java.util
+;; skip wasm, native: not portable: Java package import: java.util
 def util = import("java.util")
 def xs: mut java.util.List of string = util.ArrayList()
 xs.add("hi")

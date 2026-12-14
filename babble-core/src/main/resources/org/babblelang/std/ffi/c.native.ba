@@ -1,0 +1,97 @@
+;; Layer 2: C ABI foreign interface on Native / Cosmopolitan (BIP050-D8, BIP050-I3, BIP051-D12).
+;; Backed by cosmo_dlopen / cosmo_dlsym / cosmo_dltramp (SysV <-> MS x64 ABI thunks on Windows)
+;; with POSIX dlopen / dlsym fallback on host toolchains.
+
+def ffi = import("std/ffi")
+
+axiom native.rt.ffi_dlopen: fn io (name: string): long
+axiom native.rt.ffi_dlerror: fn io (): string
+axiom native.rt.ffi_dl_is_open: fn io (handleId: long): bool
+axiom native.rt.ffi_dlsym_tramp: fn io (handleId: long, symbol: string): long
+axiom native.rt.ffi_dlclose: fn io (handleId: long): null
+axiom native.rt.ffi_call_i64: fn io (addr: long, args: list of long): long
+
+export def c_char = type byte
+export def c_short = type short
+export def c_int = type int
+export def c_long = type long
+export def c_size = type long
+export def c_float = type float
+export def c_double = type double
+
+export def Ptr = record (
+    address: long
+) (
+    def isNull = fn (): bool -> (this.address == 0L)
+) static (
+    def NULL: Ptr = this(0L)
+)
+
+export def StructLayout = record (
+    name: string,
+    byteSize: int,
+    alignment: int
+) ()
+
+export def Signature = record (
+    params: list of string,
+    ret: string
+) ()
+
+export def Symbol = class (
+    def name: string,
+    def signature: Signature,
+    private def fnAddr: long = 0L
+) (
+    def address = fn (): Ptr -> (Ptr(this.fnAddr))
+
+    def callI64 = fn io (args: list of long): long -> (
+        if this.fnAddr == 0L then (
+            throw ffi.FfiError(ffi.FfiErrorKind.SYMBOL_NOT_FOUND, this.name, "Null symbol address")
+        )
+        if args.size() != this.signature.params.size() then (
+            throw ffi.FfiError(
+                ffi.FfiErrorKind.INVALID_SIGNATURE,
+                this.name,
+                "Expected " + this.signature.params.size() + " arguments, got " + args.size()
+            )
+        )
+        if args.size() > 8 then (
+            throw ffi.FfiError(
+                ffi.FfiErrorKind.UNSUPPORTED,
+                this.name,
+                "Symbol.callI64 supports at most 8 arguments"
+            )
+        )
+        native.rt.ffi_call_i64(this.fnAddr, args)
+    )
+)
+
+export def Library = class (
+    def name: string,
+    private def handleId: long = 0L
+) implements Closer (
+    def lookup = fn io (symbol: string, sig: Signature): Symbol -> (
+        if not native.rt.ffi_dl_is_open(this.handleId) then (
+            throw ffi.FfiError(ffi.FfiErrorKind.OTHER, symbol, "Library is closed: " + this.name)
+        )
+        def addr = native.rt.ffi_dlsym_tramp(this.handleId, symbol)
+        if addr == 0L then (
+            throw ffi.FfiError(ffi.FfiErrorKind.SYMBOL_NOT_FOUND, symbol, native.rt.ffi_dlerror())
+        )
+        Symbol(symbol, sig, addr)
+    )
+
+    def close = fn io mut (): null -> (
+        if this.handleId != 0L then (native.rt.ffi_dlclose(this.handleId))
+        null
+    )
+) static (
+    def open = fn io (name: string): mut unique Library -> (
+        def h = native.rt.ffi_dlopen(name)
+        if h == 0L then (
+            throw ffi.FfiError(ffi.FfiErrorKind.LIBRARY_NOT_FOUND, name, native.rt.ffi_dlerror())
+        )
+        this(name, h)
+    )
+)

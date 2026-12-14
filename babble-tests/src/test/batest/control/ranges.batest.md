@@ -267,7 +267,7 @@ assert(not rs.contains("a") and rs.contains("c") and rb.contains(byte(2)) and no
 
 ```babble
 ;; skip babblebabble: uses Java classes
-;; skip wasm: not portable: java.*
+;; skip wasm, native: not portable: java.*
 def rh: range of any = short(1)..short(3)
 def ri: range of any = 1..3
 def big = java.math.BigInteger
@@ -290,7 +290,7 @@ assert(not li.hasNext())
 
 ```babble
 ;; skip babblebabble: uses Java classes
-;; skip wasm: not portable: java.util.NoSuchElementException
+;; skip wasm, native: not portable: java.util.NoSuchElementException
 def drained of T = fn io (it: mut java.util.Iterator of T): bool -> (
     while it.hasNext() then (it.next())
     try (it.next(); false) catch: java.util.NoSuchElementException then (true)
@@ -302,7 +302,7 @@ assert(drained((1..3).iterator()) and drained(('a'..'b').iterator()) and drained
 
 ```babble
 ;; skip babblebabble: uses Java classes
-;; skip wasm: not portable: java.util.NoSuchElementException
+;; skip wasm, native: not portable: java.util.NoSuchElementException
 def drained of T = fn io (it: mut java.util.Iterator of T): bool -> (
     try (it.next(); false) catch: java.util.NoSuchElementException then (true)
 )

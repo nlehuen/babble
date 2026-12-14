@@ -16,7 +16,7 @@ def nonPureThrow = fn (x: int): double -> (def q = 10 / x; try (double(q)) final
 ```skip
 babblebabble: uses Java classes; expects front-end warnings
 interpreter-lean: unsupported: type byte; unsupported: float literal
-wasm: not portable: java.lang.Math.sin; not portable: java.lang.Math.floorDiv
+wasm, native: not portable: java.lang.Math.sin; not portable: java.lang.Math.floorDiv
 ```
 
 ## While loop hoisting: record fields, Math.hypot, unary negate, logic + array.size, if, and block

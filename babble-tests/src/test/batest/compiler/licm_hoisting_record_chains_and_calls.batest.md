@@ -16,7 +16,7 @@ def nonPureThrow = fn (x: int): double -> (def q = 10 / x; try (double(q)) final
 ```skip
 babblebabble: uses Java classes; expects front-end warnings
 interpreter-lean: unsupported: type byte
-wasm: not portable: java.lang.Math.sin
+wasm, native: not portable: java.lang.Math.sin
 ```
 
 ## Record-based LICM: String chain, As, and DIV

@@ -1,11 +1,11 @@
 package org.babblelang.backend.nativecpp;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import org.babblelang.analysis.model.Capability;
 import org.babblelang.analysis.model.LoweringTargets;
-import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.backend.nativecpp.CppFunctionEmitter.CppVal;
 import org.babblelang.backend.nativecpp.CppFunctionEmitter.EmitCtx;
 import org.babblelang.backend.nativecpp.CppFunctionEmitter.LocalSlot;
@@ -13,10 +13,12 @@ import org.babblelang.backend.nativecpp.CppObjectModel.CaptureFieldInfo;
 import org.babblelang.backend.nativecpp.CppObjectModel.ClassInfo;
 import org.babblelang.backend.nativecpp.CppObjectModel.CtorInfo;
 import org.babblelang.backend.nativecpp.CppObjectModel.FieldInfo;
+import org.babblelang.backend.nativecpp.CppObjectModel.ITableSlot;
 import org.babblelang.backend.nativecpp.CppObjectModel.IfaceInfo;
 import org.babblelang.backend.nativecpp.CppProgramLinker.FunctionEntry;
 import org.babblelang.backend.nativecpp.CppTypes.BorrowFlavor;
 import org.babblelang.backend.nativecpp.CppTypes.CppType;
+import org.babblelang.common.ClassShape;
 import org.babblelang.ir.hir.HirCallArg;
 import org.babblelang.ir.hir.HirConstructor;
 import org.babblelang.ir.hir.HirExpr;
@@ -48,15 +50,19 @@ final class CppObjectRuntimeEmitter {
                             : "p_" + CppNameMangler.sanitize(p.name()) + "_" + i;
             parts.add(pt.cppName() + " " + pName);
         }
-        for (CaptureFieldInfo cfi : ci.captures) {
-            if (!cfi.isOuter()) continue;
-            String capT =
-                    cfi.isCell()
-                            ? "babble::mut_shared_ptr<babble::BabbleCell<"
-                                    + cfi.storageType().cppName()
-                                    + ">>"
-                            : cfi.storageType().cppName();
-            parts.add(capT + " " + cfi.cppName());
+        if (ci.perEval) {
+            parts.add("babble::BabbleAny _eval_cls");
+        } else {
+            for (CaptureFieldInfo cfi : ci.captures) {
+                if (!cfi.isOuter()) continue;
+                String capT =
+                        cfi.isCell()
+                                ? "babble::mut_shared_ptr<babble::BabbleCell<"
+                                        + cfi.storageType().cppName()
+                                        + ">>"
+                                : cfi.storageType().cppName();
+                parts.add(capT + " " + cfi.cppName());
+            }
         }
         if (ctor.hasOptMask()) {
             parts.add("uint64_t _opt_mask");
@@ -65,11 +71,17 @@ final class CppObjectRuntimeEmitter {
     }
 
     void emitForwardDeclarations(StringBuilder declSb) {
+        itables.emitEvalForwardDecls(declSb);
         for (IfaceInfo ii : objects.allIfaces) {
+            if (ii.perEval) continue;
             declSb.append("static void ").append(ii.staticInitFnName).append("();\n");
             declSb.append("static babble::BabbleAny ")
                     .append(ii.staticInitFnName)
                     .append("_sget(const babble::BabbleHeader*, const char*, uint32_t);\n");
+            declSb.append("static void ")
+                    .append(ii.staticInitFnName)
+                    .append(
+                            "_sset(babble::BabbleHeader*, const char*, const babble::BabbleAny&, uint32_t);\n");
             declSb.append("extern const babble::BabbleClassVal ")
                     .append(ii.classValName)
                     .append(";\n");
@@ -78,7 +90,9 @@ final class CppObjectRuntimeEmitter {
             if (ci.hir.isEnum()) {
                 declSb.append("static void ").append(ci.enumInitFnName).append("();\n");
             } else {
-                declSb.append("static void ").append(ci.staticInitFnName).append("();\n");
+                if (!ci.perEval) {
+                    declSb.append("static void ").append(ci.staticInitFnName).append("();\n");
+                }
                 for (CtorInfo ctor : ci.ctors) {
                     declSb.append("static ")
                             .append(ctor.returnType().cppName())
@@ -88,7 +102,7 @@ final class CppObjectRuntimeEmitter {
                             .append(ctorParamListSig(ci, ctor))
                             .append(");\n");
                 }
-                if (ci.hir.isObject()) {
+                if (ci.hir.isObject() && !ci.perEval) {
                     CppType objT = ci.instanceType(Capability.MUT_SHARED, BorrowFlavor.NONE, false);
                     declSb.append("static ")
                             .append(objT.cppName())
@@ -97,9 +111,11 @@ final class CppObjectRuntimeEmitter {
                             .append("();\n");
                 }
             }
-            declSb.append("extern const babble::BabbleClassVal ")
-                    .append(ci.classValName)
-                    .append(";\n");
+            if (!ci.perEval) {
+                declSb.append("extern const babble::BabbleClassVal ")
+                        .append(ci.classValName)
+                        .append(";\n");
+            }
         }
     }
 
@@ -108,17 +124,23 @@ final class CppObjectRuntimeEmitter {
             return;
         }
         for (IfaceInfo ii : objects.allIfaces) {
-            emitInterfaceInitAndClassVal(ii, defSb);
+            if (ii.perEval) {
+                itables.emitEvalInterfaceHooks(ii, defSb);
+            } else {
+                emitInterfaceInitAndClassVal(ii, defSb);
+            }
         }
         for (ClassInfo ci : objects.allClasses) {
             if (ci.hir.isEnum()) {
                 fe.enums.emitEnumDeclsAndDefs(ci, declSb, defSb);
             } else {
-                emitClassStaticInit(ci, defSb);
+                if (!ci.perEval) {
+                    emitClassStaticInit(ci, defSb);
+                }
                 for (CtorInfo ctor : ci.ctors) {
                     emitConstructor(ci, ctor, defSb);
                 }
-                if (ci.hir.isObject()) {
+                if (ci.hir.isObject() && !ci.perEval) {
                     emitObjectInit(ci, defSb);
                 }
             }
@@ -162,9 +184,31 @@ final class CppObjectRuntimeEmitter {
                         "_sget(const babble::BabbleHeader*, const char* member, uint32_t site) {\n");
         defSb.append("    ").append(ii.staticInitFnName).append("();\n");
         emitStaticGetterCases(
-                defSb, ii.mod, ii.hir.displayName(), ii.staticFieldGlobals, ii.staticFieldTypes);
+                defSb,
+                ii.mod,
+                ii.hir.displayName(),
+                "",
+                ii.staticFieldGlobals,
+                ii.staticFieldTypes);
         defSb.append(
-                "    babble::bb_throw_str(babble::bb_concat(babble::RcStr::from_cstr(\"No such static member: \"), babble::RcStr::from_cstr(member)), site);\n}\n\n");
+                "    babble::bb_throw_str(babble::bb_concat(babble::RcStr::from_cstr(\"No such member: \"), babble::RcStr::from_cstr(member)), site);\n}\n\n");
+
+        defSb.append("static void ")
+                .append(ii.staticInitFnName)
+                .append(
+                        "_sset(babble::BabbleHeader*, const char* member, const babble::BabbleAny& val, uint32_t site) {\n");
+        defSb.append("    (void)val;\n");
+        defSb.append("    ").append(ii.staticInitFnName).append("();\n");
+        emitStaticSetterCases(
+                defSb,
+                ii.mod,
+                ii.hir.displayName(),
+                ii.hir.shape(),
+                "",
+                ii.staticFieldGlobals,
+                ii.staticFieldTypes);
+        defSb.append(
+                "    babble::bb_throw_str(babble::bb_concat(babble::RcStr::from_cstr(\"No such member: \"), babble::RcStr::from_cstr(member)), site);\n}\n\n");
 
         defSb.append("const babble::BabbleClassVal ")
                 .append(ii.classValName)
@@ -174,7 +218,9 @@ final class CppObjectRuntimeEmitter {
                 .append(CppNameMangler.formatCStringLiteral(ii.hir.displayName()))
                 .append(", nullptr, &")
                 .append(ii.staticInitFnName)
-                .append("_sget};\n\n");
+                .append("_sget, &")
+                .append(ii.staticInitFnName)
+                .append("_sset};\n\n");
     }
 
     private void emitClassStaticInit(ClassInfo ci, StringBuilder defSb) {
@@ -212,14 +258,23 @@ final class CppObjectRuntimeEmitter {
             Map<String, String> staticGlobals,
             Map<String, CppType> staticTypes,
             HirExpr.Def d) {
+        emitStaticMemberDef(ctx, "", staticGlobals, staticTypes, d);
+    }
+
+    void emitStaticMemberDef(
+            EmitCtx ctx,
+            String accessPrefix,
+            Map<String, String> staticGlobals,
+            Map<String, CppType> staticTypes,
+            HirExpr.Def d) {
         String gName = staticGlobals.get(d.name());
         CppType gType = staticTypes.get(d.name());
         if (gName != null && gType != null) {
             if (d.value() != null) {
                 CppVal v = fe.exprs.evalCoerced(ctx, d.value(), gType);
-                ctx.emitLine(gName + " = " + v.expr() + ";");
+                ctx.emitLine(accessPrefix + gName + " = " + v.expr() + ";");
             }
-            ctx.emitLine(gName + "_def = true;");
+            ctx.emitLine(accessPrefix + gName + "_def = true;");
         } else if (d.value() != null) {
             fe.emitStmt(ctx, d.value());
         }
@@ -245,12 +300,12 @@ final class CppObjectRuntimeEmitter {
             StringBuilder sb,
             CppProgramLinker.ModuleEntry mod,
             String ownerName,
+            String accessPrefix,
             Map<String, String> globals,
             Map<String, CppType> types) {
-        int site = fe.linker.siteTable.recordDirect(mod.input.displayName(), ownerName, 0);
         for (Map.Entry<String, String> e : globals.entrySet()) {
             String mName = e.getKey();
-            String gVar = e.getValue();
+            String gVar = accessPrefix + e.getValue();
             CppType gT = types.get(mName);
             sb.append("    if (std::strcmp(member, ")
                     .append(CppNameMangler.formatCStringLiteral(mName))
@@ -263,9 +318,53 @@ final class CppObjectRuntimeEmitter {
                                     "Member used before definition: " + mName))
                     .append(", site);\n");
             EmitCtx dummy = new EmitCtx(mod, null, ownerName, CppTypes.ANY);
-            String boxed = fe.exprs.boxToAnyExpr(dummy, new CppVal(gVar, gT), site);
+            dummy.indent = 2;
+            String boxed = fe.exprs.boxToAnyExpr(dummy, new CppVal(gVar, gT), 0);
             sb.append(dummy.out);
             sb.append("        return ").append(boxed).append(";\n    }\n");
+        }
+    }
+
+    void emitStaticSetterCases(
+            StringBuilder sb,
+            CppProgramLinker.ModuleEntry mod,
+            String ownerName,
+            ClassShape shape,
+            String accessPrefix,
+            Map<String, String> globals,
+            Map<String, CppType> types) {
+        if (shape == null) return;
+        for (int s = 0; s < shape.staticCount(); s++) {
+            String mName = shape.staticMember(s);
+            sb.append("    if (std::strcmp(member, ")
+                    .append(CppNameMangler.formatCStringLiteral(mName))
+                    .append(") == 0) {\n");
+            if (shape.isStaticMethod(s)) {
+                sb.append("        babble::bb_throw_msg(")
+                        .append(
+                                CppNameMangler.formatCStringLiteral(
+                                        "Cannot assign method: " + mName))
+                        .append(", site);\n");
+            } else if (!shape.isStaticMutable(s)) {
+                sb.append("        babble::bb_throw_msg(")
+                        .append(
+                                CppNameMangler.formatCStringLiteral(
+                                        "Cannot assign to def member: " + mName))
+                        .append(", site);\n");
+            } else {
+                String gVar = accessPrefix + globals.get(mName);
+                CppType gT = types.get(mName);
+                EmitCtx sctx = new EmitCtx(mod, null, ownerName, CppTypes.UNIT);
+                sctx.indent = 2;
+                CppVal unb =
+                        fe.exprs.coercions.emitCheckedConvertFromAny(
+                                sctx, "val", shape.staticType(s), gT, "site", 0);
+                sb.append(sctx.out);
+                sb.append("        ").append(gVar).append(" = ").append(unb.expr()).append(";\n");
+                sb.append("        ").append(gVar).append("_def = true;\n");
+                sb.append("        return;\n");
+            }
+            sb.append("    }\n");
         }
     }
 
@@ -279,7 +378,8 @@ final class CppObjectRuntimeEmitter {
                         + ctorParamListSig(ci, ctor)
                         + ")";
         if (ci.isPodRecord) {
-            EmitCtx ctx = new EmitCtx(ci.mod, null, ci.shape.name() + ".<init>", ctor.returnType());
+            EmitCtx ctx =
+                    new EmitCtx(ci.mod, null, ci.hir.displayName() + ".init", ctor.returnType());
             ctx.ownerClass = ci;
             registerCtorParamsAndDefaults(ctx, ci, ctor, null);
             defSb.append(sig).append(" {\n");
@@ -308,7 +408,7 @@ final class CppObjectRuntimeEmitter {
             return;
         }
 
-        EmitCtx ctx = new EmitCtx(ci.mod, null, ci.shape.name() + ".<init>", ctor.returnType());
+        EmitCtx ctx = new EmitCtx(ci.mod, null, ci.hir.displayName() + ".init", ctor.returnType());
         ctx.ownerClass = ci;
         ctx.thisExpr = "_self_raw";
         ctx.thisType =
@@ -340,8 +440,12 @@ final class CppObjectRuntimeEmitter {
                             hc.delegateBinding(),
                             hc.line());
             List<String> callArgs = new ArrayList<>(bound.args());
-            for (CaptureFieldInfo cfi : ci.captures) {
-                if (cfi.isOuter()) callArgs.add(cfi.cppName());
+            if (ci.perEval) {
+                callArgs.add("std::move(_eval_cls)");
+            } else {
+                for (CaptureFieldInfo cfi : ci.captures) {
+                    if (cfi.isOuter()) callArgs.add(cfi.cppName());
+                }
             }
             if (target.hasOptMask()) {
                 callArgs.add(bound.optMaskLiteral());
@@ -392,6 +496,13 @@ final class CppObjectRuntimeEmitter {
                     ctx.emitLine("_self_raw->" + fi.cppName() + "_def = false;");
                 }
             }
+            if (!ci.methodTdzOrdinals.isEmpty()) {
+                ctx.emitLine("_self_raw->_mdef = 0;");
+            }
+            if (ci.perEval) {
+                ctx.emitLine(
+                        "new (&_self_raw->_eval_cls) babble::BabbleAny(std::move(_eval_cls));");
+            }
             for (CaptureFieldInfo cfi : ci.captures) {
                 String capT =
                         cfi.isCell()
@@ -400,14 +511,21 @@ final class CppObjectRuntimeEmitter {
                                         + ">>"
                                 : cfi.storageType().cppName();
                 if (cfi.isOuter()) {
+                    String srcExpr =
+                            ci.perEval
+                                    ? "reinterpret_cast<const "
+                                            + ci.evalStructName
+                                            + "*>(&_self_raw->_eval_cls->hdr)->"
+                                            + cfi.cppName()
+                                    : "std::move(" + cfi.cppName() + ")";
                     ctx.emitLine(
                             "new (&_self_raw->"
                                     + cfi.cppName()
                                     + ") "
                                     + capT
-                                    + "(std::move("
-                                    + cfi.cppName()
-                                    + "));");
+                                    + "("
+                                    + srcExpr
+                                    + ");");
                 } else if (!cfi.isCell() && cfi.storageType().isTriviallyDestructible()) {
                     ctx.emitLine(
                             "_self_raw->"
@@ -456,8 +574,16 @@ final class CppObjectRuntimeEmitter {
                 }
             }
 
-            // Execute inline class body statements (skipping static and method defs)
+            // Execute inline class body statements (skipping static and method defs, while
+            // advancing method TDZ ordinals)
             for (HirExpr s : ci.hir.body()) {
+                if (!ci.methodTdzOrdinals.isEmpty()
+                        && CppHirPredicates.isCompiledMethodDef(ci.hir, s)) {
+                    Integer ord = ci.methodTdzOrdinals.get(((HirExpr.Def) s).target().index());
+                    if (ord != null) {
+                        ctx.emitLine("_self_raw->_mdef = " + ord + ";");
+                    }
+                }
                 if (isSkippedClassBodyDef(ci, s)) {
                     continue;
                 }
@@ -615,6 +741,9 @@ final class CppObjectRuntimeEmitter {
                     emitExplicitDestruct(defSb, "o->" + cfi.cppName(), cfi.storageType());
                 }
             }
+            if (ci.perEval) {
+                defSb.append("    o->_eval_cls.~mut_shared_ptr();\n");
+            }
         }
         defSb.append("}\n\n");
 
@@ -645,6 +774,9 @@ final class CppObjectRuntimeEmitter {
                             .append(".get()), ctx);\n");
                 }
             }
+            if (ci.perEval) {
+                defSb.append("    if (!o->_eval_cls.is_null()) visit(&o->_eval_cls->hdr, ctx);\n");
+            }
             defSb.append("}\n\n");
 
             defSb.append("static void ")
@@ -661,11 +793,14 @@ final class CppObjectRuntimeEmitter {
                     defSb.append("    o->").append(cfi.cppName()).append(" = babble::kNull;\n");
                 }
             }
+            if (ci.perEval) {
+                defSb.append("    o->_eval_cls = babble::kNull;\n");
+            }
             defSb.append("}\n\n");
         }
 
         // 3. equals_fn, hash_fn, to_str_fn, compare_fn, get_member_fn, set_member_fn
-        emitEqualityHashToStrCompareHooks(ci, defSb);
+        itables.emitEqualityHashToStrCompareHooks(ci, defSb);
         emitDynamicMemberHooks(ci, defSb);
 
         // 4. Interface bitset words & $ITable thunks
@@ -675,7 +810,7 @@ final class CppObjectRuntimeEmitter {
         itables.emitClassValSingleton(ci, defSb);
     }
 
-    private static boolean isMutableSharedEdge(CppType t) {
+    static boolean isMutableSharedEdge(CppType t) {
         if (t instanceof CppType.AnyRef) return true;
         if (t instanceof CppType.HeapRef hr) {
             return hr.isMutSharedPtr();
@@ -683,7 +818,7 @@ final class CppObjectRuntimeEmitter {
         return false;
     }
 
-    private static void emitExplicitDestruct(StringBuilder sb, String access, CppType t) {
+    static void emitExplicitDestruct(StringBuilder sb, String access, CppType t) {
         String dtor =
                 switch (t) {
                     case CppType.Str ignored -> "~RcStr()";
@@ -702,224 +837,6 @@ final class CppObjectRuntimeEmitter {
         if (dtor != null) {
             sb.append("    ").append(access).append('.').append(dtor).append(";\n");
         }
-    }
-
-    private void emitEqualityHashToStrCompareHooks(ClassInfo ci, StringBuilder defSb) {
-        String tag = ci.structName;
-        // equals
-        defSb.append("static bool ")
-                .append(tag)
-                .append(
-                        "_equals(const babble::BabbleHeader* a, const babble::BabbleHeader* b, bool total_same, uint32_t site) {\n");
-        defSb.append("    (void)site;\n");
-        defSb.append("    if (a == b && !total_same) return true;\n");
-        FunctionEntry customEq = objects.findMethodFunction(ci, "equals", -1);
-        if (customEq != null && customEq.hir().params().size() == 1) {
-            defSb.append("    if (!total_same) {\n");
-            String selfArg = selfArgFromHeader(ci, "a", customEq);
-            EmitCtx ectx = new EmitCtx(ci.mod, null, ci.shape.name() + ".equals", CppTypes.UNIT);
-            CppVal bAny =
-                    new CppVal(
-                            "babble::BabbleAny::retain(const_cast<babble::BabbleObj*>(reinterpret_cast<const babble::BabbleObj*>(b)))",
-                            CppTypes.ANY);
-            CppVal arg0 = fe.exprs.coerce(ectx, bAny, customEq.paramTypes().get(0), ci.hir.line());
-            defSb.append(ectx.out);
-            String extraMask = customEq.hasOptMask() ? ", 0ULL" : "";
-            String call = customEq.cppName() + "(" + selfArg + ", " + arg0.expr() + extraMask + ")";
-            if (customEq.returnType() instanceof CppType.Scalar sc
-                    && sc.kind() == PrimitiveKind.BOOL) {
-                defSb.append("        return ").append(call).append(";\n");
-            } else {
-                defSb.append("        auto _eqr = ")
-                        .append(call)
-                        .append("; return !_eqr.is_null();\n");
-            }
-            defSb.append("    }\n");
-        }
-        if (ci.shape.isValue() && !ci.hir.isEnum()) {
-            defSb.append("    if (!b || b->type_id != ")
-                    .append(ci.runtimeTypeId)
-                    .append(") return false;\n");
-            defSb.append("    auto* x = reinterpret_cast<const ").append(tag).append("*>(a);\n");
-            defSb.append("    auto* y = reinterpret_cast<const ").append(tag).append("*>(b);\n");
-            defSb.append("    (void)x; (void)y;\n");
-            for (FieldInfo fi : ci.fields) {
-                CppVal fx = new CppVal("x->" + fi.cppName(), fi.type());
-                CppVal fy = new CppVal("y->" + fi.cppName(), fi.type());
-                defSb.append("    if (total_same ? !(")
-                        .append(fe.exprs.emitSameExpr(fx, fy))
-                        .append(") : !(")
-                        .append(fe.exprs.emitEqualsExpr(fx, fy))
-                        .append(")) return false;\n");
-            }
-            defSb.append("    return true;\n");
-        } else {
-            defSb.append("    return a == b;\n");
-        }
-        defSb.append("}\n\n");
-
-        // hashCode
-        defSb.append("static int32_t ")
-                .append(tag)
-                .append("_hash(const babble::BabbleHeader* h, uint32_t site) {\n");
-        defSb.append("    (void)site;\n");
-        FunctionEntry customHash = objects.findMethodFunction(ci, "hashCode", -1);
-        if (customHash != null && customHash.hir().params().isEmpty()) {
-            String selfArg = selfArgFromHeader(ci, "h", customHash);
-            String extraMask = customHash.hasOptMask() ? ", 0ULL" : "";
-            defSb.append("    return static_cast<int32_t>(")
-                    .append(customHash.cppName())
-                    .append('(')
-                    .append(selfArg)
-                    .append(extraMask)
-                    .append("));\n}\n\n");
-        } else if (ci.hir.isEnum()) {
-            defSb.append("    return reinterpret_cast<const ")
-                    .append(tag)
-                    .append("*>(h)->enum_ordinal;\n}\n\n");
-        } else if (ci.shape.isValue()) {
-            defSb.append("    auto* o = reinterpret_cast<const ")
-                    .append(tag)
-                    .append("*>(h); (void)o;\n");
-            defSb.append("    uint32_t acc = 1u;\n");
-            EmitCtx hctx = new EmitCtx(ci.mod, null, ci.shape.name() + ".hashCode", CppTypes.UNIT);
-            for (FieldInfo fi : ci.fields) {
-                String boxed =
-                        fe.exprs.boxToAnyExpr(hctx, new CppVal("o->" + fi.cppName(), fi.type()), 0);
-                defSb.append(hctx.out);
-                hctx.out.setLength(0);
-                defSb.append("    { babble::BabbleAny _fv = ").append(boxed).append(";\n");
-                defSb.append(
-                        "      acc = 31u * acc + static_cast<uint32_t>(babble::bb_any_hash(_fv.is_null() ? nullptr : &_fv->hdr, site)); }\n");
-            }
-            defSb.append("    return static_cast<int32_t>(acc);\n}\n\n");
-        } else {
-            defSb.append("    uintptr_t p = reinterpret_cast<uintptr_t>(h);\n");
-            defSb.append("    return static_cast<int32_t>((p >> 4) ^ (p >> 20));\n}\n\n");
-        }
-
-        // toString
-        defSb.append("static babble::RcStr ")
-                .append(tag)
-                .append("_to_str(const babble::BabbleHeader* h, uint32_t site) {\n");
-        defSb.append("    (void)site;\n");
-        FunctionEntry customTs = objects.findClassOrDefaultMethod(ci, "toString", -1, null);
-        if (customTs != null && acceptsZeroArgs(customTs.hir())) {
-            String selfArg = selfArgFromHeader(ci, "h", customTs);
-            String optMask =
-                    customTs.hasOptMask()
-                            ? ", " + allOptionalMaskLiteral(customTs.hir().params().size())
-                            : "";
-            String rawCall =
-                    customTs.hir().params().isEmpty()
-                            ? customTs.cppName() + "(" + selfArg + optMask + ")"
-                            : emitZeroArgCallWithDefaults(ci, "h", customTs);
-            if (customTs.returnType() instanceof CppType.Str) {
-                defSb.append("    return ").append(rawCall).append(";\n}\n\n");
-            } else {
-                defSb.append("    return babble::bb_to_str(").append(rawCall).append(");\n}\n\n");
-            }
-        } else if (ci.hir.isEnum()) {
-            defSb.append("    return reinterpret_cast<const ")
-                    .append(tag)
-                    .append("*>(h)->enum_name;\n}\n\n");
-        } else if (ci.shape.isValue()) {
-            defSb.append("    auto* o = reinterpret_cast<const ")
-                    .append(tag)
-                    .append("*>(h); (void)o;\n");
-            defSb.append("    babble::RcStr acc = ")
-                    .append(fe.linker.internStringExpr(ci.shape.name() + "("))
-                    .append(";\n");
-            for (int i = 0; i < ci.fields.size(); i++) {
-                FieldInfo fi = ci.fields.get(i);
-                String prefix = (i > 0 ? ", " : "") + fi.name() + ": ";
-                defSb.append("    acc = babble::bb_concat(acc, ")
-                        .append(fe.linker.internStringExpr(prefix))
-                        .append(");\n");
-                if (fi.type() instanceof CppType.PodRecord pod) {
-                    defSb.append("    acc = babble::bb_concat(acc, babble::bb_to_str(")
-                            .append(pod.boxStructName())
-                            .append("::box(o->")
-                            .append(fi.cppName())
-                            .append(")));\n");
-                } else {
-                    defSb.append("    acc = babble::bb_concat(acc, babble::bb_to_str(o->")
-                            .append(fi.cppName())
-                            .append("));\n");
-                }
-            }
-            defSb.append("    return babble::bb_concat(acc, ")
-                    .append(fe.linker.internStringExpr(")"))
-                    .append(");\n}\n\n");
-        } else {
-            defSb.append("    return ")
-                    .append(fe.linker.internStringExpr(ci.shape.name()))
-                    .append(";\n}\n\n");
-        }
-
-        // compareTo (optional)
-        FunctionEntry customCmp = objects.findClassOrDefaultMethod(ci, "compareTo", -1, null);
-        if ((customCmp != null && customCmp.hir().params().size() == 1) || ci.hir.isEnum()) {
-            defSb.append("static int32_t ")
-                    .append(tag)
-                    .append(
-                            "_compare(const babble::BabbleHeader* a, const babble::BabbleHeader* b, uint32_t site) {\n");
-            defSb.append("    (void)site;\n");
-            if (ci.hir.isEnum()) {
-                defSb.append("    return reinterpret_cast<const ")
-                        .append(tag)
-                        .append("*>(a)->enum_ordinal - reinterpret_cast<const ")
-                        .append(tag)
-                        .append("*>(b)->enum_ordinal;\n}\n\n");
-            } else {
-                String selfArg = selfArgFromHeader(ci, "a", customCmp);
-                EmitCtx cctx =
-                        new EmitCtx(ci.mod, null, ci.shape.name() + ".compareTo", CppTypes.UNIT);
-                CppVal bAny =
-                        new CppVal(
-                                "babble::BabbleAny::retain(const_cast<babble::BabbleObj*>(reinterpret_cast<const babble::BabbleObj*>(b)))",
-                                CppTypes.ANY);
-                CppVal arg0 =
-                        fe.exprs.coerce(cctx, bAny, customCmp.paramTypes().get(0), ci.hir.line());
-                defSb.append(cctx.out);
-                String extra = customCmp.hasOptMask() ? ", 0ULL" : "";
-                defSb.append("    return static_cast<int32_t>(")
-                        .append(customCmp.cppName())
-                        .append('(')
-                        .append(selfArg)
-                        .append(", ")
-                        .append(arg0.expr())
-                        .append(extra)
-                        .append("));\n}\n\n");
-            }
-        }
-    }
-
-    private static boolean acceptsZeroArgs(org.babblelang.ir.hir.HirFunction fn) {
-        for (int i = 0; i < fn.params().size(); i++) {
-            if (i == fn.effectiveRestIndex()) continue;
-            if (fn.params().get(i).defaultValue() == null) return false;
-        }
-        return true;
-    }
-
-    private static String allOptionalMaskLiteral(int paramCount) {
-        if (paramCount <= 0) return "0ULL";
-        long mask = paramCount >= 64 ? -1L : ((1L << paramCount) - 1L);
-        return "0x" + Long.toHexString(mask) + "ULL";
-    }
-
-    private static String emitZeroArgCallWithDefaults(
-            ClassInfo ci, String hdrExpr, FunctionEntry fn) {
-        List<String> args = new ArrayList<>();
-        args.add(selfArgFromHeader(ci, hdrExpr, fn));
-        for (CppType pt : fn.paramTypes()) {
-            args.add(pt.defaultInitExpr());
-        }
-        if (fn.hasOptMask()) {
-            args.add(allOptionalMaskLiteral(fn.paramTypes().size()));
-        }
-        return fn.cppName() + "(" + String.join(", ", args) + ")";
     }
 
     static String selfArgFromHeader(ClassInfo ci, String hdrExpr, FunctionEntry fn) {
@@ -958,6 +875,65 @@ final class CppObjectRuntimeEmitter {
                 String bmName =
                         tag + "_bm_" + mfn.fnId() + "_" + CppNameMangler.sanitize(oe.getKey());
                 fe.closures.emitBoundMethodTrampoline(ci, mfn, bmName, defSb);
+            }
+        }
+
+        // Inherited interface default methods not overridden on `ci`
+        Map<String, List<FunctionEntry>> inheritedDefaults = new LinkedHashMap<>();
+        java.util.function.BiConsumer<String, FunctionEntry> addInherited =
+                (mName, dfn) -> {
+                    if (dfn == null) return;
+                    List<FunctionEntry> list =
+                            inheritedDefaults.computeIfAbsent(mName, k -> new ArrayList<>());
+                    if (list.stream()
+                            .noneMatch(e -> e.fnId() == dfn.fnId() && e.modIdx() == dfn.modIdx())) {
+                        list.add(dfn);
+                        String bmName =
+                                tag
+                                        + "_bm_def_"
+                                        + dfn.modIdx()
+                                        + "_"
+                                        + dfn.fnId()
+                                        + "_"
+                                        + CppNameMangler.sanitize(mName);
+                        fe.closures.emitBoundMethodTrampoline(ci, dfn, bmName, defSb);
+                    }
+                };
+        for (IfaceInfo ii : ci.implementedIfaces) {
+            for (ITableSlot slot : ii.slots) {
+                if (slot.unboxedCompanion() != null) continue;
+                String mName = slot.memberName();
+                if (ci.hir.methodFunctionIds().containsKey(mName)
+                        || ci.hir.overloadMethodFunctionIds().containsKey(mName)
+                        || ci.fieldByName.containsKey(mName)) {
+                    continue;
+                }
+                addInherited.accept(
+                        mName,
+                        objects.findClassOrDefaultMethod(
+                                ci, mName, slot.overloadAltIndex(), slot.sig()));
+            }
+            for (String mName : ii.hir.defaultFunctionIds().keySet()) {
+                if (ii.hir.defaultOverloadFunctionIds().containsKey(mName)
+                        || ci.hir.methodFunctionIds().containsKey(mName)
+                        || ci.hir.overloadMethodFunctionIds().containsKey(mName)
+                        || ci.fieldByName.containsKey(mName)) {
+                    continue;
+                }
+                addInherited.accept(mName, objects.findClassOrDefaultMethod(ci, mName, -1, null));
+            }
+            for (Map.Entry<String, List<Integer>> oe :
+                    ii.hir.defaultOverloadFunctionIds().entrySet()) {
+                String mName = oe.getKey();
+                if (ci.hir.methodFunctionIds().containsKey(mName)
+                        || ci.hir.overloadMethodFunctionIds().containsKey(mName)
+                        || ci.fieldByName.containsKey(mName)) {
+                    continue;
+                }
+                for (int a = 0; a < oe.getValue().size(); a++) {
+                    addInherited.accept(
+                            mName, objects.findClassOrDefaultMethod(ci, mName, a, null));
+                }
             }
         }
 
@@ -1011,7 +987,10 @@ final class CppObjectRuntimeEmitter {
             String bmName = tag + "_bm_" + mfn.fnId() + "_" + CppNameMangler.sanitize(me.getKey());
             defSb.append("    if (std::strcmp(member, ")
                     .append(CppNameMangler.formatCStringLiteral(me.getKey()))
+                    .append(") == 0 || std::strcmp(member, ")
+                    .append(CppNameMangler.formatCStringLiteral(me.getKey() + "$0"))
                     .append(") == 0) {\n");
+            emitMethodTdzCheckInGetter(defSb, ci, me.getKey());
             defSb.append(
                             "        return babble::BabbleAny(babble::BabbleBoundMethod::create(babble::BabbleAny::retain(const_cast<babble::BabbleObj*>(reinterpret_cast<const babble::BabbleObj*>(h))), &")
                     .append(bmName)
@@ -1021,9 +1000,26 @@ final class CppObjectRuntimeEmitter {
         }
         for (Map.Entry<String, List<Integer>> oe : ci.hir.overloadMethodFunctionIds().entrySet()) {
             List<Integer> ids = oe.getValue();
+            for (int i = 0; i < ids.size(); i++) {
+                FunctionEntry mfn = ci.mod.functions.get(ids.get(i));
+                if (mfn == null) continue;
+                String bmName =
+                        tag + "_bm_" + mfn.fnId() + "_" + CppNameMangler.sanitize(oe.getKey());
+                defSb.append("    if (std::strcmp(member, ")
+                        .append(CppNameMangler.formatCStringLiteral(oe.getKey() + "$" + i))
+                        .append(") == 0) {\n");
+                emitMethodTdzCheckInGetter(defSb, ci, oe.getKey());
+                defSb.append(
+                                "        return babble::BabbleAny(babble::BabbleBoundMethod::create(babble::BabbleAny::retain(const_cast<babble::BabbleObj*>(reinterpret_cast<const babble::BabbleObj*>(h))), &")
+                        .append(bmName)
+                        .append(", ")
+                        .append(CppNameMangler.formatCStringLiteral(oe.getKey()))
+                        .append("));\n    }\n");
+            }
             defSb.append("    if (std::strcmp(member, ")
                     .append(CppNameMangler.formatCStringLiteral(oe.getKey()))
                     .append(") == 0) {\n");
+            emitMethodTdzCheckInGetter(defSb, ci, oe.getKey());
             defSb.append("        auto _ov = babble::BabbleOverloadSet::create(")
                     .append(ids.size())
                     .append(");\n");
@@ -1041,9 +1037,86 @@ final class CppObjectRuntimeEmitter {
                         .append(CppNameMangler.formatCStringLiteral(oe.getKey()))
                         .append("));\n");
                 fe.closures.populateOverloadAltArityFromFn(
-                        defSb, "_ov->alts[" + i + "]", mfn.hir());
+                        defSb, ci.mod, "_ov->alts[" + i + "]", mfn.hir());
             }
             defSb.append("        return babble::BabbleAny(_ov);\n    }\n");
+        }
+        for (Map.Entry<String, List<FunctionEntry>> de : inheritedDefaults.entrySet()) {
+            List<FunctionEntry> dfns = de.getValue();
+            if (dfns.size() == 1) {
+                FunctionEntry dfn = dfns.get(0);
+                String bmName =
+                        tag
+                                + "_bm_def_"
+                                + dfn.modIdx()
+                                + "_"
+                                + dfn.fnId()
+                                + "_"
+                                + CppNameMangler.sanitize(de.getKey());
+                defSb.append("    if (std::strcmp(member, ")
+                        .append(CppNameMangler.formatCStringLiteral(de.getKey()))
+                        .append(") == 0 || std::strcmp(member, ")
+                        .append(CppNameMangler.formatCStringLiteral(de.getKey() + "$0"))
+                        .append(") == 0) {\n");
+                defSb.append(
+                                "        return babble::BabbleAny(babble::BabbleBoundMethod::create(babble::BabbleAny::retain(const_cast<babble::BabbleObj*>(reinterpret_cast<const babble::BabbleObj*>(h))), &")
+                        .append(bmName)
+                        .append(", ")
+                        .append(CppNameMangler.formatCStringLiteral(de.getKey()))
+                        .append("));\n    }\n");
+            } else {
+                for (int i = 0; i < dfns.size(); i++) {
+                    FunctionEntry dfn = dfns.get(i);
+                    String bmName =
+                            tag
+                                    + "_bm_def_"
+                                    + dfn.modIdx()
+                                    + "_"
+                                    + dfn.fnId()
+                                    + "_"
+                                    + CppNameMangler.sanitize(de.getKey());
+                    defSb.append("    if (std::strcmp(member, ")
+                            .append(CppNameMangler.formatCStringLiteral(de.getKey() + "$" + i))
+                            .append(") == 0) {\n")
+                            .append(
+                                    "        return babble::BabbleAny(babble::BabbleBoundMethod::create(babble::BabbleAny::retain(const_cast<babble::BabbleObj*>(reinterpret_cast<const babble::BabbleObj*>(h))), &")
+                            .append(bmName)
+                            .append(", ")
+                            .append(CppNameMangler.formatCStringLiteral(de.getKey()))
+                            .append("));\n    }\n");
+                }
+                defSb.append("    if (std::strcmp(member, ")
+                        .append(CppNameMangler.formatCStringLiteral(de.getKey()))
+                        .append(") == 0) {\n")
+                        .append("        auto _ov = babble::BabbleOverloadSet::create(")
+                        .append(dfns.size())
+                        .append(");\n");
+                for (int i = 0; i < dfns.size(); i++) {
+                    FunctionEntry dfn = dfns.get(i);
+                    String bmName =
+                            tag
+                                    + "_bm_def_"
+                                    + dfn.modIdx()
+                                    + "_"
+                                    + dfn.fnId()
+                                    + "_"
+                                    + CppNameMangler.sanitize(de.getKey());
+                    defSb.append("        _ov->alts[")
+                            .append(i)
+                            .append(
+                                    "].target = babble::BabbleAny(babble::BabbleBoundMethod::create(babble::BabbleAny::retain(const_cast<babble::BabbleObj*>(reinterpret_cast<const babble::BabbleObj*>(h))), &")
+                            .append(bmName)
+                            .append(", ")
+                            .append(CppNameMangler.formatCStringLiteral(de.getKey()))
+                            .append("));\n");
+                    fe.closures.populateOverloadAltArityFromFn(
+                            defSb,
+                            fe.linker.modules.get(dfn.modIdx()),
+                            "_ov->alts[" + i + "]",
+                            dfn.hir());
+                }
+                defSb.append("        return babble::BabbleAny(_ov);\n    }\n");
+            }
         }
         defSb.append("    if (out_found) { *out_found = false; return babble::BabbleAny(); }\n");
         defSb.append(
@@ -1057,15 +1130,50 @@ final class CppObjectRuntimeEmitter {
         defSb.append("    auto* o = reinterpret_cast<")
                 .append(tag)
                 .append("*>(h); (void)o; (void)val;\n");
+        if (ci.hir.isEnum()) {
+            defSb.append(
+                    "    babble::bb_throw_msg(\"Enum constants are immutable\", site);\n}\n\n");
+            return;
+        }
         for (FieldInfo fi : ci.fields) {
-            if (!fi.mutable()) continue;
             defSb.append("    if (std::strcmp(member, ")
                     .append(CppNameMangler.formatCStringLiteral(fi.name()))
                     .append(") == 0) {\n");
+            if (ci.shape.isValue()) {
+                defSb.append("        babble::bb_throw_msg(")
+                        .append(
+                                CppNameMangler.formatCStringLiteral(
+                                        "Value members are read-only: " + fi.name()))
+                        .append(", site);\n    }\n");
+                continue;
+            }
+            if (!fi.mutable()) {
+                defSb.append("        babble::bb_throw_msg(")
+                        .append(
+                                CppNameMangler.formatCStringLiteral(
+                                        "Cannot assign to def member: " + fi.name()))
+                        .append(", site);\n    }\n");
+                continue;
+            }
+            if (fi.needsDefFlag()) {
+                defSb.append("        if (!o->")
+                        .append(fi.cppName())
+                        .append("_def) babble::bb_throw_msg(")
+                        .append(
+                                CppNameMangler.formatCStringLiteral(
+                                        "Member used before definition: " + fi.name()))
+                        .append(", site);\n");
+            }
             EmitCtx sctx = new EmitCtx(ci.mod, null, ci.shape.name(), CppTypes.UNIT);
+            sctx.indent = 2;
             CppVal unboxed =
-                    fe.exprs.coerce(
-                            sctx, new CppVal("val", CppTypes.ANY), fi.type(), ci.hir.line());
+                    fe.exprs.coercions.emitCheckedConvertFromAny(
+                            sctx,
+                            "val",
+                            ci.shape.memberType(fi.memberIndex()),
+                            fi.type(),
+                            "site",
+                            ci.hir.line());
             defSb.append(sctx.out);
             defSb.append("        o->")
                     .append(fi.cppName())
@@ -1077,7 +1185,39 @@ final class CppObjectRuntimeEmitter {
             }
             defSb.append("        return;\n    }\n");
         }
+        for (int m = 0; m < ci.shape.memberCount(); m++) {
+            if (!ci.shape.isMethod(m)) continue;
+            String mName = ci.shape.member(m);
+            defSb.append("    if (std::strcmp(member, ")
+                    .append(CppNameMangler.formatCStringLiteral(mName))
+                    .append(") == 0) babble::bb_throw_msg(")
+                    .append(CppNameMangler.formatCStringLiteral("Cannot assign method: " + mName))
+                    .append(", site);\n");
+        }
+        for (String mName : inheritedDefaults.keySet()) {
+            defSb.append("    if (std::strcmp(member, ")
+                    .append(CppNameMangler.formatCStringLiteral(mName))
+                    .append(") == 0) babble::bb_throw_msg(")
+                    .append(CppNameMangler.formatCStringLiteral("Cannot assign method: " + mName))
+                    .append(", site);\n");
+        }
         defSb.append(
-                "    babble::bb_throw_str(babble::bb_concat(babble::RcStr::from_cstr(\"No such writable member: \"), babble::RcStr::from_cstr(member)), site);\n}\n\n");
+                "    babble::bb_throw_str(babble::bb_concat(babble::RcStr::from_cstr(\"No such member: \"), babble::RcStr::from_cstr(member)), site);\n}\n\n");
+    }
+
+    private static void emitMethodTdzCheckInGetter(
+            StringBuilder defSb, ClassInfo ci, String memberName) {
+        if (ci.methodTdzOrdinals.isEmpty()) return;
+        int mIdx = ci.shape.memberIndex(memberName);
+        Integer ord = mIdx >= 0 ? ci.methodTdzOrdinals.get(mIdx) : null;
+        if (ord != null) {
+            defSb.append("        if (o->_mdef < ")
+                    .append(ord)
+                    .append(") babble::bb_throw_msg(")
+                    .append(
+                            CppNameMangler.formatCStringLiteral(
+                                    "Member used before definition: " + memberName))
+                    .append(", site);\n");
+        }
     }
 }

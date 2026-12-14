@@ -109,6 +109,7 @@ public final class CribEvaluator {
         boolean needsAsmVerify =
                 verify
                         && !mode.isWasm()
+                        && !mode.isNative()
                         && mode != CribMode.INTERPRET
                         && mode != CribMode.BABBLEBABBLE;
         if (needsAsmVerify && !isAsmVerifyAvailable()) {
@@ -329,6 +330,7 @@ public final class CribEvaluator {
                         && req.modes().stream()
                                 .anyMatch(m ->
                                         !m.isWasm()
+                                                && !m.isNative()
                                                 && m != CribMode.INTERPRET
                                                 && m != CribMode.BABBLEBABBLE);
         if (needsAsmVerify && !isAsmVerifyAvailable()) {
@@ -571,6 +573,9 @@ public final class CribEvaluator {
         long startNanos = System.nanoTime();
         if (mode.isWasm()) {
             return executeWasmMode(file, testCase, mode, req, startNanos);
+        }
+        if (mode.isNative()) {
+            return CribNativeRunner.execute(file, testCase, mode, req, startNanos);
         }
 
         ThreadGroup group = new ThreadGroup("crib-trial-" + TRIAL_GROUP_SEQ.incrementAndGet());
@@ -994,7 +999,7 @@ public final class CribEvaluator {
         }
     }
 
-    private static CribProtocol.ModeVerdict toModeVerdict(
+    static CribProtocol.ModeVerdict toModeVerdict(
             BatestFile.BatestCase testCase,
             BatestRunner.CaseOutcome outcome,
             List<String> irErrors,
@@ -1161,11 +1166,11 @@ public final class CribEvaluator {
         return sb.toString();
     }
 
-    private static long nanosToMs(long nanos) {
+    static long nanosToMs(long nanos) {
         return Math.max(0L, nanos / 1_000_000L);
     }
 
-    private static String stackTrace(Throwable t) {
+    static String stackTrace(Throwable t) {
         if (t == null) {
             return "";
         }

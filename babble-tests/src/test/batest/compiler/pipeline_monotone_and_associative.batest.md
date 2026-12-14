@@ -697,7 +697,7 @@ fn javaFold (n:int) -> int {nothrow unique}
 ```babble
 ;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: unsupported: 'axiom'
-;; skip wasm: not portable: java.lang.Math.exp
+;; skip wasm, native: not portable: java.lang.Math.exp
 axiom java.lang.Math.exp: fn pure nothrow monotone injective (double): double
 def expPipe = fn (k: int): double -> (
     def vals = list of double ()

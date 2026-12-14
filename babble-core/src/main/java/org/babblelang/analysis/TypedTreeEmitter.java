@@ -206,6 +206,7 @@ final class TypedTreeEmitter {
                         boundCallableIds,
                         typingFacts);
         tree.lowering().setWasmImports(pass.analysis.lowering().wasmImports());
+        tree.lowering().setNativeImports(pass.analysis.lowering().nativeImports());
         if (session != null && !session.declarationCapabilities.isEmpty()) {
             Map<BindingId, org.babblelang.analysis.model.Capability> sessionCaps =
                     new java.util.HashMap<>();

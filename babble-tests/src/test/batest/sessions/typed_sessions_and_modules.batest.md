@@ -17,6 +17,7 @@ export def SubTag = interface extends base.Tag ( def name = fn (): string -> ( "
 ```skip
 wasm, interpreter-babble-wasm-o2: session case (no Wasm REPL)
 interpreter-lean: session
+native: session case (no native REPL)
 ```
 
 ## Generic class, static members, and interface hierarchy persisted across session inputs

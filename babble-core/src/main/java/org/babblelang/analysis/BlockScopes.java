@@ -1193,6 +1193,12 @@ public final class BlockScopes extends BabbleBaseVisitor<Void> {
                     .computeIfAbsent(
                             AxiomData.wasmImportModule(ctx), k -> new java.util.LinkedHashMap<>())
                     .put(AxiomData.wasmImportName(ctx), ctx);
+        } else if (AxiomData.isNativeImportAxiom(ctx)) {
+            scope.nativeAxioms
+                    .computeIfAbsent(
+                            AxiomData.nativeImportNamespace(ctx),
+                            k -> new java.util.LinkedHashMap<>())
+                    .put(AxiomData.nativeImportSymbol(ctx), ctx);
         }
         axiomExpressions.add(new PendingAxiomExpr(ctx, scope));
         return null;

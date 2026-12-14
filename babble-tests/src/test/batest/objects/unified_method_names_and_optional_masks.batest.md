@@ -91,7 +91,7 @@ assert(NumC().toString() == 42 and "" + OvTs() == "ov0" and OvTs().toString(3) =
 ```babble
 ;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: unsupported: Java interfaces
-;; skip wasm: not portable: java.lang.Runnable
+;; skip wasm, native: not portable: java.lang.Runnable
 def IoRun = class () implements java.lang.Runnable (
     def run = fn () -> (null)
     def toString = fn io (): string -> ("io-ok")
@@ -226,7 +226,7 @@ export def Ext65 = class () (
 ;; babble large="intentional 65-optional-parameter array-convention function, method, tail-call, recurse, and bridge test"
 ;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: virtual modules
-;; skip wasm: not portable: java.util.function.IntBinaryOperator.applyAsInt
+;; skip wasm, native: not portable: java.util.function.IntBinaryOperator.applyAsInt
 def ext = import("ext65.ba")
 def I65 = interface (def applyAsInt: fn (a: int, b: int): int)
 def C65 = class () implements I65, java.util.function.IntBinaryOperator (
@@ -384,7 +384,7 @@ assert(x1.f(7) == 12 and x1.f(7, 8) == 19 and x2.f(7) == 19 and x2.f(7, 8) == 26
 ```babble
 ;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: unsupported: Java interfaces
-;; skip wasm: not portable: java.util.function.BooleanSupplier.getAsBoolean
+;; skip wasm, native: not portable: java.util.function.BooleanSupplier.getAsBoolean
 def JBool = class () implements java.util.function.BooleanSupplier (
     def getAsBoolean = overload (fn (): bool -> (true), fn (n: int): bool -> (n > 0))
 )
@@ -397,7 +397,7 @@ assert(jb.getAsBoolean())
 ```babble
 ;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: unsupported: Java interfaces
-;; skip wasm: not portable: java.util.function.LongSupplier.getAsLong
+;; skip wasm, native: not portable: java.util.function.LongSupplier.getAsLong
 def JLong = class () implements java.util.function.LongSupplier (
     def getAsLong = overload (fn (): long -> (99L), fn (n: long): long -> (n + 1L))
 )
@@ -469,7 +469,7 @@ assert(v.sum2(19, 23) == 42)
 ```babble
 ;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: unsupported: Java interfaces
-;; skip wasm: not portable: java.util.function.IntBinaryOperator.applyAsInt
+;; skip wasm, native: not portable: java.util.function.IntBinaryOperator.applyAsInt
 def JVarBin = class () implements java.util.function.IntBinaryOperator (
     def applyAsInt = fn (xs: int...): int -> (var s = 0; for x in xs then (s = s * 10 + x); s)
 )

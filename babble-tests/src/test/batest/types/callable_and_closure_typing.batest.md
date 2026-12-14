@@ -27,7 +27,7 @@ implements needs a statically known interface
 ```babble
 ;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: unsupported: Java interfaces
-;; skip wasm: not portable: java.util.Map$Entry
+;; skip wasm, native: not portable: java.util.Map$Entry
 def Entry = class (def k: any, var v: any) implements java.util.Map.Entry of (any, any) (
     def getKey = fn () -> ( this.k )
     def getValue = fn () -> ( this.v )
@@ -262,7 +262,7 @@ Type error: expected (v: string): null, got io threadsafe (values: any?..., to: 
 ```babble
 ;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: unsupported: 'axiom'
-;; skip wasm: not portable: java.*
+;; skip wasm, native: not portable: java.*
 axiom java.lang.Integer.bitCount: fn pure
 def fBit: fn (x: int): int = java.lang.Integer.bitCount
 assert(fBit(7) == 3)
@@ -296,7 +296,7 @@ Type error: expected (x: any): Holder, got class Holder
 ```babble
 ;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: stuck: No such name: java
-;; skip wasm: not portable: java.*
+;; skip wasm, native: not portable: java.*
 def ctor: fn (v: int): Box = Box
 def parse: fn io (s: string): int = java.lang.Integer.parseInt
 def pr: fn io (v: string): null = print
@@ -321,7 +321,7 @@ Type error: expected (p: java.util.ArrayList(int)): MutBox, got class MutBox
 ```babble
 ;; skip babblebabble: uses Babble's own Java classes
 ;; skip interpreter-lean: stuck: No such name: import
-;; skip wasm: not portable: Java package import: org.babblelang.tests
+;; skip wasm, native: not portable: Java package import: org.babblelang.tests
 def tests = import("org.babblelang.tests")
 def HF = tests.EffectsTestCase.HostFixtures
 def mkBox: fn (v: int): Box = Box
@@ -347,7 +347,7 @@ Type error: expected (x: int): int, got org.babblelang.tests.EffectsTestCase$Hos
 ```babble
 ;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: stuck: No such name: java
-;; skip wasm: not portable: java.lang.StringBuilder
+;; skip wasm, native: not portable: java.lang.StringBuilder
 def fnPrint: fn io (s: string): null = println
 def fnAppend: fn io (c: shared java.lang.CharSequence): java.lang.StringBuilder = java.lang.StringBuilder().append
 def samFn: mut shared java.util.function.Function of (int, double) = java.util.function.Function(fn (x) -> ( x + 1 ))

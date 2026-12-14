@@ -1,7 +1,7 @@
 ;; Layer 2: C ABI foreign interface on JVM (BIP051-D12, BIP051-D25).
 ;; Provides the full typed C ABI surface (scalar aliases, Ptr, StructLayout, Signature, Symbol, Library).
 ;; Under JDK 21 (BIP051-D25), Library.open throws FfiError(UNSUPPORTED); direct java.lang.foreign FFM
-;; wiring lands in BIP018-P2 (JDK 22+); Native & ESP32 backends wire directly to cosmopolitan.a / cosmo_dlopen in BIP050-P3.
+;; wiring lands in BIP018-P2 (JDK 22+); Native & ESP32 backends wire directly to cosmopolitan.a / cosmo_dlopen in BIP050-I3.
 
 def ffi = import("std/ffi")
 
@@ -40,7 +40,7 @@ export def Symbol = class (
         throw ffi.FfiError(
             ffi.FfiErrorKind.UNSUPPORTED,
             this.name,
-            "Native C FFM downcalls require JDK 22+ (BIP018-P2) or Native target (BIP050-P3)"
+            "Native C FFM downcalls require JDK 22+ (BIP018-P2) or Native target (BIP050-I3)"
         )
     )
 )
@@ -52,7 +52,7 @@ export def Library = class (
         throw ffi.FfiError(
             ffi.FfiErrorKind.UNSUPPORTED,
             symbol,
-            "Native C FFM lookup requires JDK 22+ (BIP018-P2) or Native target (BIP050-P3)"
+            "Native C FFM lookup requires JDK 22+ (BIP018-P2) or Native target (BIP050-I3)"
         )
     )
 
@@ -62,7 +62,7 @@ export def Library = class (
         throw ffi.FfiError(
             ffi.FfiErrorKind.UNSUPPORTED,
             name,
-            "Native C FFM Library.open requires JDK 22+ (BIP018-P2) or Native target (BIP050-P3)"
+            "Native C FFM Library.open requires JDK 22+ (BIP018-P2) or Native target (BIP050-I3)"
         )
     )
 )

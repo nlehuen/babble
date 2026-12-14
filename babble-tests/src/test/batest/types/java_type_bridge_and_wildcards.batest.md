@@ -108,7 +108,7 @@ No applicable overload of java.util.List.addAll for (list(int)?)
 ## Generic Java class hierarchy scan inspects public generic fields on ANTLR Pair
 
 ```babble
-;; skip wasm: not portable: Java package import: org.babblelang.tests
+;; skip wasm, native: not portable: Java package import: org.babblelang.tests
 def misc = import("org.antlr.v4.runtime.misc")
 def p: misc.Pair of (int, string) = misc.Pair(7, "ok")
 assert(p.a == 7 and p.b == "ok")
@@ -117,7 +117,7 @@ assert(p.a == 7 and p.b == "ok")
 ## Overload set passed to generic Java Optional.map matches SAM arity
 
 ```babble
-;; skip wasm: not portable: Java package import: org.babblelang.tests
+;; skip wasm, native: not portable: Java package import: org.babblelang.tests
 def ov = overload ( fn (): int -> ( 0 ), fn (s: string): int -> ( s.length() ) )
 def r = java.util.Optional.of("abcd").map(ov).orElse(0)
 assert(r == 4)
@@ -167,7 +167,7 @@ Ambiguous call to java.util.concurrent.ExecutorService.submit for ((): int)
 ## Deferred untyped lambda inference on generic Java spread method and TreeSet comparator
 
 ```babble
-;; skip wasm: not portable: Java package import: org.babblelang.tests
+;; skip wasm, native: not portable: Java package import: org.babblelang.tests
 def ts: mut java.util.TreeSet of string = java.util.TreeSet(fn (a: string, b: string): int -> ( b.compareTo(a) ))
 ts.add("a"); ts.add("z")
 def out: (array of string)? = Demo.invokeArrayTransformer(fn (arr) -> ( arr ), ...list("x", "y"))
@@ -217,7 +217,7 @@ Type error: type argument int cannot be a primitive in array of T
 ## Spreading callable list into Java SAM array and array into Java List
 
 ```babble
-;; skip wasm: not portable: Java package import: org.babblelang.tests
+;; skip wasm, native: not portable: Java package import: org.babblelang.tests
 var n = 0
 def fns = list(fn (x: int): int -> ( x + 1 ), fn (x: int): int -> ( x * 3 ))
 def r = Demo.vaRunAll(...fns)
@@ -270,7 +270,7 @@ No applicable overload of org.babblelang.tests.JavaClassDemo.vaSumDoubles for (.
 ## Nullable byte, bool, and char arrays, frozen Java arg, and Cloneable array arg
 
 ```babble
-;; skip wasm: not portable: Java package import: org.babblelang.tests
+;; skip wasm, native: not portable: Java package import: org.babblelang.tests
 def ab = (array of byte?).of(byte(1), null)
 def abo = (array of bool?).of(true, null)
 def ac = (array of char?).of('a', null)
@@ -337,7 +337,7 @@ Type error: expected int, got any
 ## Static final null Java field remains nullable without nullmarked
 
 ```babble
-;; skip wasm: not portable: Java package import: org.babblelang.tests
+;; skip wasm, native: not portable: Java package import: org.babblelang.tests
 def sf: int? = Demo.STATIC_FINAL_NULL_INT
 assert(sf == null)
 ```
@@ -345,7 +345,7 @@ assert(sf == null)
 ## Local notnull axiom treats Java instance field as non-null
 
 ```babble
-;; skip wasm: not portable: Java package import: org.babblelang.tests
+;; skip wasm, native: not portable: Java package import: org.babblelang.tests
 axiom org.babblelang.tests.JavaClassDemo: class notnull ()
 def d = Demo()
 d.instanceBoxedInt = 7
@@ -356,7 +356,7 @@ assert(v == 7)
 ## Local axioms with array and varargs method and constructor exercise parameterElementNullness
 
 ```babble
-;; skip wasm: not portable: Java package import: org.babblelang.tests
+;; skip wasm, native: not portable: Java package import: org.babblelang.tests
 axiom org.babblelang.tests.JavaClassDemo: class () static (
     def vaPick: fn io (xs: any!...): string!
 )

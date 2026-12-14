@@ -537,15 +537,25 @@ public final class CppTypes {
                             : ANY_NON_NULL;
             case org.babblelang.ir.hir.HirExpr.InterfaceExpr ignored -> ANY_NON_NULL;
             case org.babblelang.ir.hir.HirExpr.CoreCollectionRef ignored -> ANY_NON_NULL;
-            case org.babblelang.ir.hir.HirExpr.ArrayCreate ac ->
-                    arrayTypeForElement(
-                            ac.elementType(),
-                            resolver,
-                            ac.meta() != null && ac.meta().frozen()
-                                    ? Capability.CONST_UNIQUE
-                                    : Capability.MUT_UNIQUE,
-                            BorrowFlavor.NONE,
-                            false);
+            case org.babblelang.ir.hir.HirExpr.ArrayCreate ac -> {
+                Capability acCap =
+                        ac.meta() != null && ac.meta().frozen()
+                                ? Capability.CONST_UNIQUE
+                                : Capability.MUT_UNIQUE;
+                if (("SIZE".equals(ac.kind().name())
+                                && !(ac.elementType() instanceof HirArrayElementType.Primitive))
+                        || (ac.meta() != null
+                                && ac.meta().checkedType() != null
+                                && ac.meta().checkedType().startsWith("array|"))) {
+                    CppType byMeta = fromMeta(ac.meta(), resolver);
+                    if (byMeta instanceof CppType.HeapRef mhr) {
+                        yield mhr.withCapAndBorrow(acCap, BorrowFlavor.NONE);
+                    }
+                    yield CppType.HeapRef.refArray(acCap, BorrowFlavor.NONE, false);
+                }
+                yield arrayTypeForElement(
+                        ac.elementType(), resolver, acCap, BorrowFlavor.NONE, false);
+            }
             case org.babblelang.ir.hir.HirExpr.DirectNew dn -> {
                 Capability cap =
                         dn.plainRecord() || (dn.meta() != null && dn.meta().frozen())
@@ -628,6 +638,23 @@ public final class CppTypes {
                     yield ANY_NON_NULL;
                 }
                 yield fromMeta(n.meta(), resolver);
+            }
+            case org.babblelang.ir.hir.HirExpr.Widen w -> {
+                CppType inner = fromExpr(w.operand(), resolver);
+                PrimitiveKind tk = PrimitiveKind.ofNumericRank(w.wideningRank());
+                if (tk != PrimitiveKind.NONE) {
+                    if (inner instanceof CppType.Scalar sc
+                            && sc.kind().isNumeric()
+                            && sc.kind().numericRank() < w.wideningRank()) {
+                        yield new CppType.Scalar(tk);
+                    }
+                    if (inner instanceof CppType.OptScalar opt
+                            && opt.kind().isNumeric()
+                            && opt.kind().numericRank() < w.wideningRank()) {
+                        yield new CppType.OptScalar(tk);
+                    }
+                }
+                yield inner;
             }
             case org.babblelang.ir.hir.HirExpr.Convert cv -> {
                 if (cv.targetKind() != PrimitiveKind.NONE) {
@@ -723,36 +750,6 @@ public final class CppTypes {
         };
     }
 
-    private static boolean containsNullableReturn(org.babblelang.ir.hir.HirExpr e) {
-        if (e == null) return false;
-        return switch (e) {
-            case org.babblelang.ir.hir.HirExpr.Return r ->
-                    r.value() == null || !exprGuaranteesNonNull(r.value());
-            case org.babblelang.ir.hir.HirExpr.Block b ->
-                    b.statements().stream().anyMatch(CppTypes::containsNullableReturn);
-            case org.babblelang.ir.hir.HirExpr.If i ->
-                    containsNullableReturn(i.cond())
-                            || containsNullableReturn(i.thenBranch())
-                            || containsNullableReturn(i.elseBranch());
-            case org.babblelang.ir.hir.HirExpr.While w ->
-                    containsNullableReturn(w.cond()) || containsNullableReturn(w.body());
-            case org.babblelang.ir.hir.HirExpr.For f ->
-                    f.body().stream().anyMatch(CppTypes::containsNullableReturn);
-            case org.babblelang.ir.hir.HirExpr.Try t ->
-                    t.tryBody().stream().anyMatch(CppTypes::containsNullableReturn)
-                            || t.catches().stream()
-                                    .anyMatch(c ->
-                                            c.body().stream()
-                                                    .anyMatch(CppTypes::containsNullableReturn))
-                            || t.finallyBody().stream().anyMatch(CppTypes::containsNullableReturn);
-            case org.babblelang.ir.hir.HirExpr.Match m ->
-                    m.arms().stream().anyMatch(a -> containsNullableReturn(a.body()))
-                            || (m.elseArm() != null && containsNullableReturn(m.elseArm().body()));
-            case org.babblelang.ir.hir.HirExpr.Literally l -> containsNullableReturn(l.body());
-            default -> false;
-        };
-    }
-
     public static boolean functionMayReturnNull(HirFunction fn) {
         if (fn.returnKind().isPrimitive()) {
             return false;
@@ -761,7 +758,7 @@ public final class CppTypes {
             return true;
         }
         for (org.babblelang.ir.hir.HirExpr s : fn.body()) {
-            if (containsNullableReturn(s)) {
+            if (CppHirPredicates.containsNullableReturn(s)) {
                 return true;
             }
         }
@@ -778,9 +775,24 @@ public final class CppTypes {
         String desc = fn.returnNominalDescriptor();
         if (desc == null || desc.isEmpty() || "Ljava/lang/Object;".equals(desc)) {
             if (!fn.body().isEmpty()) {
-                CppType inferred = fromExpr(fn.body().get(fn.body().size() - 1), resolver);
-                if (!(inferred instanceof CppType.Unsupported)) {
-                    CppType withCap = applyCapAndBorrow(inferred, cap, borrow);
+                java.util.List<CppType> retTypes = new java.util.ArrayList<>();
+                for (org.babblelang.ir.hir.HirExpr s : fn.body()) {
+                    CppHirPredicates.collectExplicitReturnTypes(s, resolver, retTypes);
+                }
+                CppType tail = fromExpr(fn.body().get(fn.body().size() - 1), resolver);
+                if (!(tail instanceof CppType.UnitType) && !(tail instanceof CppType.Unsupported)) {
+                    retTypes.add(tail);
+                }
+                if (!retTypes.isEmpty()) {
+                    CppType acc = retTypes.get(0);
+                    for (int i = 1; i < retTypes.size(); i++) {
+                        CppType next = retTypes.get(i);
+                        if (!acc.equals(next)) {
+                            acc = ANY;
+                            break;
+                        }
+                    }
+                    CppType withCap = applyCapAndBorrow(acc, cap, borrow);
                     return allowNull ? makeNullable(withCap, resolver) : withCap;
                 }
             }

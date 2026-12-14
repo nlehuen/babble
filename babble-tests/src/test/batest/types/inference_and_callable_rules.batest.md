@@ -29,7 +29,7 @@ assert(Exp(3).run() == 8)
 ```babble
 ;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: unsupported: Java interfaces
-;; skip wasm: not portable: java.lang.Runnable
+;; skip wasm, native: not portable: java.lang.Runnable
 def Local = class () implements IMid, java.lang.Runnable (
     def greet = fn (n: int): int -> ( this.extra(n) )
     def run = fn () -> ( null )
@@ -180,7 +180,7 @@ Type error: expected function, got int
 ```babble
 ;; skip babblebabble: expects front-end warnings
 ;; skip interpreter-lean: unsupported: 'as'
-;; skip wasm: not portable: java.lang.Runnable
+;; skip wasm, native: not portable: java.lang.Runnable
 def f = fn () -> ( null )
 def u1: java.lang.Runnable | int = f
 def u2: java.lang.Runnable | (fn (): null) = f
@@ -233,7 +233,7 @@ assert(f(7, 8) == 7 and g(true) == 1.0 and g(false) == null)
 ```babble
 ;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: unsupported: 'list'
-;; skip wasm: not portable: java.lang.Runnable.run
+;; skip wasm, native: not portable: java.lang.Runnable.run
 def fns = list of (fn (): null)(fn () -> ( null ))
 var n = 0
 for r: mut java.lang.Runnable in fns then ( r.run(); n += 1 )

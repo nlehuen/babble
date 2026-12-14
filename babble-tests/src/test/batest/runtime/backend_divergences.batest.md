@@ -85,6 +85,7 @@ A Wasm exception holds one message string (`BIP032` round 13, `opt_r5_wasm_throw
 ```babble
 ;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: unsupported: 'list'
+;; skip native: native exceptions carry structured kind and message
 def div = fn (n: int, z: int): int -> (n // z)
 println(try ("" + div(7, 0)) catch t: java.lang.Throwable then ("" + t.getMessage()))
 println(try (throw exception("boom")) catch t: exception then ("" + t))

@@ -128,7 +128,7 @@ assert(join("hi") == "hi!" and join("yo", "?") == "yo?" and repeat("a") == "aa")
 ```babble
 ;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: stuck: No such name: java
-;; skip wasm: not portable: java.lang.StringBuilder.length
+;; skip wasm, native: not portable: java.lang.StringBuilder.length
 def noPrimRec = fn io (s: string): string -> (
     if java.lang.StringBuilder(s).length() >= 3 then ( s ) else ( recurse(s + "x") )
 )

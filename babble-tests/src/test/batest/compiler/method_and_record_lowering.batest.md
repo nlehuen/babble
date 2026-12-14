@@ -408,7 +408,7 @@ top-level:
 
 ```babble
 ;; skip babblebabble: uses Java classes
-;; skip wasm: not portable: java.util.Comparator
+;; skip wasm, native: not portable: java.util.Comparator
 def R9 = record (a:int, b:int, c:int, d:int, e:int, f:int, g:int, h:int, i:int) ()
 def k = 3; def CellRec = record (x: int) ( def get = fn (): int -> ( this.x + k ) )
 def SamRec = record (c: java.util.Comparator of int) ()

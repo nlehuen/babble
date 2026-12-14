@@ -528,7 +528,7 @@ Function listDestr declared nothrow violates nothrow guarantee
 ```babble
 ;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: unsupported: 'match'
-;; skip wasm: not portable: java.lang.Class.getSimpleName
+;; skip wasm, native: not portable: java.lang.Class.getSimpleName
 def f = fn (xs: list of int): int -> (
     def _ = match xs
     case is list(def _, ...) then (1)

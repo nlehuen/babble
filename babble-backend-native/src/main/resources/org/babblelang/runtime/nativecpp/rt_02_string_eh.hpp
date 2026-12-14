@@ -221,6 +221,18 @@ struct BabbleSiteSpan {
     uint16_t frame_count;
 };
 
+enum class JavaExcKind : uint8_t {
+    kBabble = 0,
+    kArithmetic = 1,
+    kIndexOob = 2,
+    kIllegalArg = 3,
+    kNullPtr = 4,
+    kClassCast = 5,
+    kArrayStore = 6,
+    kNoSuchElem = 7,
+    kNegArraySize = 8
+};
+
 struct BabbleExceptionObj {
     static constexpr bool kIsAcyclic = true;
     BabbleHeader hdr;
@@ -230,8 +242,17 @@ struct BabbleExceptionObj {
     uint32_t suppressed_len{0};
     uint32_t suppressed_cap{0};
     bool is_java_arith{false};
+    JavaExcKind java_kind{JavaExcKind::kBabble};
 
-    static BabbleExceptionObj* create(RcStr msg, BabbleExceptionObj* c = nullptr, bool java_arith = false) {
+    bool is_java_runtime() const noexcept {
+        return is_java_arith || java_kind != JavaExcKind::kBabble;
+    }
+
+    static BabbleExceptionObj* create(
+        RcStr msg,
+        BabbleExceptionObj* c = nullptr,
+        bool java_arith = false,
+        JavaExcKind jkind = JavaExcKind::kBabble) {
         auto* p = bb_alloc_raw<BabbleExceptionObj>(TypeIds::kException);
         new (&p->message) RcStr(std::move(msg));
         p->cause = c;
@@ -239,7 +260,8 @@ struct BabbleExceptionObj {
         p->suppressed = nullptr;
         p->suppressed_len = 0;
         p->suppressed_cap = 0;
-        p->is_java_arith = java_arith;
+        p->is_java_arith = java_arith || (jkind == JavaExcKind::kArithmetic);
+        p->java_kind = java_arith ? JavaExcKind::kArithmetic : jkind;
         return p;
     }
 
@@ -276,8 +298,12 @@ public:
     constexpr RcExc(NullTag) noexcept : ptr_(nullptr) {}
     explicit constexpr RcExc(BabbleExceptionObj* adopt) noexcept : ptr_(adopt) {}
 
-    static RcExc create(RcStr msg, const RcExc& cause = RcExc(), bool java_arith = false) {
-        return RcExc(BabbleExceptionObj::create(std::move(msg), cause.ptr_, java_arith));
+    static RcExc create(
+        RcStr msg,
+        const RcExc& cause = RcExc(),
+        bool java_arith = false,
+        JavaExcKind jkind = JavaExcKind::kBabble) {
+        return RcExc(BabbleExceptionObj::create(std::move(msg), cause.ptr_, java_arith, jkind));
     }
 
     static RcExc retain(BabbleExceptionObj* p) noexcept {
@@ -349,6 +375,8 @@ struct BabbleThrown {
     uint32_t sites[kMaxSites]{};
     uint16_t count{0};
     uint16_t overflow{0};
+
+    BabbleThrown() noexcept = default;
 
     BabbleThrown(RcExc e, uint32_t site) noexcept
         : exc(std::move(e)), nominal(), origin_site(site) {}
@@ -427,6 +455,16 @@ inline RcStr bb_any_to_str(const BabbleHeader* h, uint32_t site = 0u);
 [[noreturn]] BABBLE_NOINLINE BABBLE_COLD inline void bb_throw_str(
     RcStr msg, uint32_t site, bool java_arith = false) {
     throw BabbleThrown(RcExc::create(std::move(msg), RcExc(), java_arith), site);
+}
+
+[[noreturn]] BABBLE_NOINLINE BABBLE_COLD inline void bb_throw_java_msg(
+    JavaExcKind jkind, const char* msg, uint32_t site) {
+    throw BabbleThrown(RcExc::create(RcStr::from_cstr(msg), RcExc(), jkind == JavaExcKind::kArithmetic, jkind), site);
+}
+
+[[noreturn]] BABBLE_NOINLINE BABBLE_COLD inline void bb_throw_java_str(
+    JavaExcKind jkind, RcStr msg, uint32_t site) {
+    throw BabbleThrown(RcExc::create(std::move(msg), RcExc(), jkind == JavaExcKind::kArithmetic, jkind), site);
 }
 
 [[noreturn]] BABBLE_NOINLINE BABBLE_COLD inline void bb_throw_exc(const RcExc& exc, uint32_t site) {
@@ -533,8 +571,9 @@ inline RcStr format_fp_java(double v, bool is_f32) {
 
     char ebuf[64];
     int max_sig = is_f32 ? 9 : 17;
+    int min_sig = (av >= 1e-3 && av < 1e7) ? 1 : 2;
     int chosen_sig = max_sig;
-    for (int sig = 1; sig <= max_sig; ++sig) {
+    for (int sig = min_sig; sig <= max_sig; ++sig) {
         std::snprintf(ebuf, sizeof(ebuf), "%.*e", sig - 1, av);
         if (is_f32) {
             float parsed = std::strtof(ebuf, nullptr);
@@ -608,6 +647,23 @@ inline RcStr bb_to_str(const Opt<T>& opt) {
 inline RcStr bb_to_str(const RcExc& e) {
     if (e.is_null()) return RcStr::from_utf8("null", 4);
     RcStr msg = e.get_message();
+    if (e.get()->is_java_runtime()) {
+        const char* cls = "java.lang.RuntimeException";
+        switch (e.get()->java_kind) {
+            case JavaExcKind::kArithmetic: cls = "java.lang.ArithmeticException"; break;
+            case JavaExcKind::kIndexOob: cls = "java.lang.IndexOutOfBoundsException"; break;
+            case JavaExcKind::kIllegalArg: cls = "java.lang.IllegalArgumentException"; break;
+            case JavaExcKind::kNullPtr: cls = "java.lang.NullPointerException"; break;
+            case JavaExcKind::kClassCast: cls = "java.lang.ClassCastException"; break;
+            case JavaExcKind::kArrayStore: cls = "java.lang.ArrayStoreException"; break;
+            case JavaExcKind::kNoSuchElem: cls = "java.util.NoSuchElementException"; break;
+            case JavaExcKind::kNegArraySize: cls = "java.lang.NegativeArraySizeException"; break;
+            default: break;
+        }
+        if (msg.is_null() || msg.utf8_len() == 0) return RcStr::from_cstr(cls);
+        if (msg.utf8_len() >= 5 && std::memcmp(msg.c_str(), "java.", 5) == 0) return msg;
+        return bb_concat(RcStr::from_cstr(cls), bb_concat(RcStr::from_utf8(": ", 2), msg));
+    }
     if (msg.is_null()) return RcStr::from_utf8("exception", 9);
     return bb_concat(RcStr::from_utf8("exception: ", 11), msg);
 }
@@ -624,13 +680,270 @@ inline bool bb_str_is_empty(const RcStr& s, uint32_t site) {
     return s.utf8_len() == 0u;
 }
 
+namespace detail {
+inline uint32_t decode_utf8_at(const char* d, uint32_t len, uint32_t& i) noexcept {
+    uint8_t c = static_cast<uint8_t>(d[i]);
+    if (c < 0x80u) { i += 1u; return c; }
+    if ((c & 0xE0u) == 0xC0u && i + 1u < len) {
+        uint32_t cp = ((c & 0x1Fu) << 6) | (static_cast<uint8_t>(d[i + 1u]) & 0x3Fu);
+        i += 2u;
+        return cp;
+    }
+    if ((c & 0xF0u) == 0xE0u && i + 2u < len) {
+        uint32_t cp = ((c & 0x0Fu) << 12)
+            | ((static_cast<uint8_t>(d[i + 1u]) & 0x3Fu) << 6)
+            | (static_cast<uint8_t>(d[i + 2u]) & 0x3Fu);
+        i += 3u;
+        return cp;
+    }
+    if (i + 3u < len) {
+        uint32_t cp = ((c & 0x07u) << 18)
+            | ((static_cast<uint8_t>(d[i + 1u]) & 0x3Fu) << 12)
+            | ((static_cast<uint8_t>(d[i + 2u]) & 0x3Fu) << 6)
+            | (static_cast<uint8_t>(d[i + 3u]) & 0x3Fu);
+        i += 4u;
+        return cp;
+    }
+    i += 1u;
+    return c;
+}
+
+inline void append_utf8_cp(std::vector<char>& out, uint32_t cp) {
+    if (cp < 0x80u) {
+        out.push_back(static_cast<char>(cp));
+    } else if (cp < 0x800u) {
+        out.push_back(static_cast<char>(0xC0u | (cp >> 6)));
+        out.push_back(static_cast<char>(0x80u | (cp & 0x3Fu)));
+    } else if (cp < 0x10000u) {
+        out.push_back(static_cast<char>(0xE0u | (cp >> 12)));
+        out.push_back(static_cast<char>(0x80u | ((cp >> 6) & 0x3Fu)));
+        out.push_back(static_cast<char>(0x80u | (cp & 0x3Fu)));
+    } else {
+        out.push_back(static_cast<char>(0xF0u | (cp >> 18)));
+        out.push_back(static_cast<char>(0x80u | ((cp >> 12) & 0x3Fu)));
+        out.push_back(static_cast<char>(0x80u | ((cp >> 6) & 0x3Fu)));
+        out.push_back(static_cast<char>(0x80u | (cp & 0x3Fu)));
+    }
+}
+
+inline constexpr bool is_java_whitespace(uint32_t cp) noexcept {
+    return (cp >= 0x09u && cp <= 0x0Du)
+        || (cp >= 0x1Cu && cp <= 0x20u)
+        || cp == 0x1680u
+        || (cp >= 0x2000u && cp <= 0x2006u)
+        || (cp >= 0x2008u && cp <= 0x200Au)
+        || cp == 0x2028u || cp == 0x2029u
+        || cp == 0x205Fu || cp == 0x3000u;
+}
+
+inline constexpr uint32_t kNonAsciiDecimalZeros[] = {
+    0x660u,0x6F0u,0x7C0u,0x966u,0x9E6u,0xA66u,0xAE6u,0xB66u,0xBE6u,0xC66u,
+    0xCE6u,0xD66u,0xDE6u,0xE50u,0xED0u,0xF20u,0x1040u,0x1090u,0x17E0u,0x1810u,
+    0x1946u,0x19D0u,0x1A80u,0x1A90u,0x1B50u,0x1BB0u,0x1C40u,0x1C50u,0xA620u,0xA8D0u,
+    0xA900u,0xA9D0u,0xA9F0u,0xAA50u,0xABF0u,0xFF10u,0x104A0u,0x10D30u,0x10D40u,0x11066u,
+    0x110F0u,0x11136u,0x111D0u,0x112F0u,0x11450u,0x114D0u,0x11650u,0x116C0u,0x116D0u,0x116DAu,
+    0x11730u,0x118E0u,0x11950u,0x11BF0u,0x11C50u,0x11D50u,0x11DA0u,0x11DE0u,0x11F50u,0x16130u,
+    0x16A60u,0x16AC0u,0x16B50u,0x16D70u,0x1CCF0u,0x1D7CEu,0x1D7D8u,0x1D7E2u,0x1D7ECu,0x1D7F6u,
+    0x1E140u,0x1E2F0u,0x1E4F0u,0x1E5F1u,0x1E950u,0x1FBF0u,
+};
+
+inline int32_t unicode_decimal_digit(uint32_t cp) noexcept {
+    if (cp >= '0' && cp <= '9') return static_cast<int32_t>(cp - '0');
+    if (cp < 0x660u) return -1;
+    for (uint32_t z : kNonAsciiDecimalZeros) {
+        if (cp < z) return -1;
+        if (cp <= z + 9u) return static_cast<int32_t>(cp - z);
+    }
+    return -1;
+}
+
+struct BmpCaseRun { uint16_t start; uint16_t end; uint8_t step; int32_t delta; };
+inline constexpr BmpCaseRun kBmpUpperRuns[] = {
+    {0x00B5u,0x00B5u,1u,743}, {0x00E0u,0x00F6u,1u,-32}, {0x00F8u,0x00FEu,1u,-32}, {0x00FFu,0x00FFu,1u,121},
+    {0x0101u,0x012Fu,2u,-1}, {0x0131u,0x0131u,1u,-232}, {0x0133u,0x0137u,2u,-1}, {0x013Au,0x0148u,2u,-1},
+    {0x014Bu,0x0177u,2u,-1}, {0x017Au,0x017Eu,2u,-1}, {0x017Fu,0x017Fu,1u,-300}, {0x0180u,0x0180u,1u,195},
+    {0x0183u,0x0185u,2u,-1}, {0x0188u,0x0188u,1u,-1}, {0x018Cu,0x018Cu,1u,-1}, {0x0192u,0x0192u,1u,-1},
+    {0x0195u,0x0195u,1u,97}, {0x0199u,0x0199u,1u,-1}, {0x019Au,0x019Au,1u,163}, {0x019Bu,0x019Bu,1u,42561},
+    {0x019Eu,0x019Eu,1u,130}, {0x01A1u,0x01A5u,2u,-1}, {0x01A8u,0x01A8u,1u,-1}, {0x01ADu,0x01ADu,1u,-1},
+    {0x01B0u,0x01B0u,1u,-1}, {0x01B4u,0x01B6u,2u,-1}, {0x01B9u,0x01B9u,1u,-1}, {0x01BDu,0x01BDu,1u,-1},
+    {0x01BFu,0x01BFu,1u,56}, {0x01C5u,0x01C5u,1u,-1}, {0x01C6u,0x01C6u,1u,-2}, {0x01C8u,0x01C8u,1u,-1},
+    {0x01C9u,0x01C9u,1u,-2}, {0x01CBu,0x01CBu,1u,-1}, {0x01CCu,0x01CCu,1u,-2}, {0x01CEu,0x01DCu,2u,-1},
+    {0x01DDu,0x01DDu,1u,-79}, {0x01DFu,0x01EFu,2u,-1}, {0x01F2u,0x01F2u,1u,-1}, {0x01F3u,0x01F3u,1u,-2},
+    {0x01F5u,0x01F5u,1u,-1}, {0x01F9u,0x021Fu,2u,-1}, {0x0223u,0x0233u,2u,-1}, {0x023Cu,0x023Cu,1u,-1},
+    {0x023Fu,0x0240u,1u,10815}, {0x0242u,0x0242u,1u,-1}, {0x0247u,0x024Fu,2u,-1}, {0x0250u,0x0250u,1u,10783},
+    {0x0251u,0x0251u,1u,10780}, {0x0252u,0x0252u,1u,10782}, {0x0253u,0x0253u,1u,-210}, {0x0254u,0x0254u,1u,-206},
+    {0x0256u,0x0257u,1u,-205}, {0x0259u,0x0259u,1u,-202}, {0x025Bu,0x025Bu,1u,-203}, {0x025Cu,0x025Cu,1u,42319},
+    {0x0260u,0x0260u,1u,-205}, {0x0261u,0x0261u,1u,42315}, {0x0263u,0x0263u,1u,-207}, {0x0264u,0x0264u,1u,42343},
+    {0x0265u,0x0265u,1u,42280}, {0x0266u,0x0266u,1u,42308}, {0x0268u,0x0268u,1u,-209}, {0x0269u,0x0269u,1u,-211},
+    {0x026Au,0x026Au,1u,42308}, {0x026Bu,0x026Bu,1u,10743}, {0x026Cu,0x026Cu,1u,42305}, {0x026Fu,0x026Fu,1u,-211},
+    {0x0271u,0x0271u,1u,10749}, {0x0272u,0x0272u,1u,-213}, {0x0275u,0x0275u,1u,-214}, {0x027Du,0x027Du,1u,10727},
+    {0x0280u,0x0280u,1u,-218}, {0x0282u,0x0282u,1u,42307}, {0x0283u,0x0283u,1u,-218}, {0x0287u,0x0287u,1u,42282},
+    {0x0288u,0x0288u,1u,-218}, {0x0289u,0x0289u,1u,-69}, {0x028Au,0x028Bu,1u,-217}, {0x028Cu,0x028Cu,1u,-71},
+    {0x0292u,0x0292u,1u,-219}, {0x029Du,0x029Du,1u,42261}, {0x029Eu,0x029Eu,1u,42258}, {0x0345u,0x0345u,1u,84},
+    {0x0371u,0x0373u,2u,-1}, {0x0377u,0x0377u,1u,-1}, {0x037Bu,0x037Du,1u,130}, {0x03ACu,0x03ACu,1u,-38},
+    {0x03ADu,0x03AFu,1u,-37}, {0x03B1u,0x03C1u,1u,-32}, {0x03C2u,0x03C2u,1u,-31}, {0x03C3u,0x03CBu,1u,-32},
+    {0x03CCu,0x03CCu,1u,-64}, {0x03CDu,0x03CEu,1u,-63}, {0x03D0u,0x03D0u,1u,-62}, {0x03D1u,0x03D1u,1u,-57},
+    {0x03D5u,0x03D5u,1u,-47}, {0x03D6u,0x03D6u,1u,-54}, {0x03D7u,0x03D7u,1u,-8}, {0x03D9u,0x03EFu,2u,-1},
+    {0x03F0u,0x03F0u,1u,-86}, {0x03F1u,0x03F1u,1u,-80}, {0x03F2u,0x03F2u,1u,7}, {0x03F3u,0x03F3u,1u,-116},
+    {0x03F5u,0x03F5u,1u,-96}, {0x03F8u,0x03F8u,1u,-1}, {0x03FBu,0x03FBu,1u,-1}, {0x0430u,0x044Fu,1u,-32},
+    {0x0450u,0x045Fu,1u,-80}, {0x0461u,0x0481u,2u,-1}, {0x048Bu,0x04BFu,2u,-1}, {0x04C2u,0x04CEu,2u,-1},
+    {0x04CFu,0x04CFu,1u,-15}, {0x04D1u,0x052Fu,2u,-1}, {0x0561u,0x0586u,1u,-48}, {0x10D0u,0x10FAu,1u,3008},
+    {0x10FDu,0x10FFu,1u,3008}, {0x13F8u,0x13FDu,1u,-8}, {0x1C80u,0x1C80u,1u,-6254}, {0x1C81u,0x1C81u,1u,-6253},
+    {0x1C82u,0x1C82u,1u,-6244}, {0x1C83u,0x1C84u,1u,-6242}, {0x1C85u,0x1C85u,1u,-6243}, {0x1C86u,0x1C86u,1u,-6236},
+    {0x1C87u,0x1C87u,1u,-6181}, {0x1C88u,0x1C88u,1u,35266}, {0x1C8Au,0x1C8Au,1u,-1}, {0x1D79u,0x1D79u,1u,35332},
+    {0x1D7Du,0x1D7Du,1u,3814}, {0x1D8Eu,0x1D8Eu,1u,35384}, {0x1E01u,0x1E95u,2u,-1}, {0x1E9Bu,0x1E9Bu,1u,-59},
+    {0x1EA1u,0x1EFFu,2u,-1}, {0x1F00u,0x1F07u,1u,8}, {0x1F10u,0x1F15u,1u,8}, {0x1F20u,0x1F27u,1u,8},
+    {0x1F30u,0x1F37u,1u,8}, {0x1F40u,0x1F45u,1u,8}, {0x1F51u,0x1F57u,2u,8}, {0x1F60u,0x1F67u,1u,8},
+    {0x1F70u,0x1F71u,1u,74}, {0x1F72u,0x1F75u,1u,86}, {0x1F76u,0x1F77u,1u,100}, {0x1F78u,0x1F79u,1u,128},
+    {0x1F7Au,0x1F7Bu,1u,112}, {0x1F7Cu,0x1F7Du,1u,126}, {0x1F80u,0x1F87u,1u,8}, {0x1F90u,0x1F97u,1u,8},
+    {0x1FA0u,0x1FA7u,1u,8}, {0x1FB0u,0x1FB1u,1u,8}, {0x1FB3u,0x1FB3u,1u,9}, {0x1FBEu,0x1FBEu,1u,-7205},
+    {0x1FC3u,0x1FC3u,1u,9}, {0x1FD0u,0x1FD1u,1u,8}, {0x1FE0u,0x1FE1u,1u,8}, {0x1FE5u,0x1FE5u,1u,7},
+    {0x1FF3u,0x1FF3u,1u,9}, {0x214Eu,0x214Eu,1u,-28}, {0x2170u,0x217Fu,1u,-16}, {0x2184u,0x2184u,1u,-1},
+    {0x24D0u,0x24E9u,1u,-26}, {0x2C30u,0x2C5Fu,1u,-48}, {0x2C61u,0x2C61u,1u,-1}, {0x2C65u,0x2C65u,1u,-10795},
+    {0x2C66u,0x2C66u,1u,-10792}, {0x2C68u,0x2C6Cu,2u,-1}, {0x2C73u,0x2C73u,1u,-1}, {0x2C76u,0x2C76u,1u,-1},
+    {0x2C81u,0x2CE3u,2u,-1}, {0x2CECu,0x2CEEu,2u,-1}, {0x2CF3u,0x2CF3u,1u,-1}, {0x2D00u,0x2D25u,1u,-7264},
+    {0x2D27u,0x2D27u,1u,-7264}, {0x2D2Du,0x2D2Du,1u,-7264}, {0xA641u,0xA66Du,2u,-1}, {0xA681u,0xA69Bu,2u,-1},
+    {0xA723u,0xA72Fu,2u,-1}, {0xA733u,0xA76Fu,2u,-1}, {0xA77Au,0xA77Cu,2u,-1}, {0xA77Fu,0xA787u,2u,-1},
+    {0xA78Cu,0xA78Cu,1u,-1}, {0xA791u,0xA793u,2u,-1}, {0xA794u,0xA794u,1u,48}, {0xA797u,0xA7A9u,2u,-1},
+    {0xA7B5u,0xA7C3u,2u,-1}, {0xA7C8u,0xA7CAu,2u,-1}, {0xA7CDu,0xA7DBu,2u,-1}, {0xA7F6u,0xA7F6u,1u,-1},
+    {0xAB53u,0xAB53u,1u,-928}, {0xAB70u,0xABBFu,1u,-38864}, {0xFF41u,0xFF5Au,1u,-32},
+};
+inline constexpr BmpCaseRun kBmpLowerRuns[] = {
+    {0x00C0u,0x00D6u,1u,32}, {0x00D8u,0x00DEu,1u,32}, {0x0100u,0x012Eu,2u,1}, {0x0130u,0x0130u,1u,-199},
+    {0x0132u,0x0136u,2u,1}, {0x0139u,0x0147u,2u,1}, {0x014Au,0x0176u,2u,1}, {0x0178u,0x0178u,1u,-121},
+    {0x0179u,0x017Du,2u,1}, {0x0181u,0x0181u,1u,210}, {0x0182u,0x0184u,2u,1}, {0x0186u,0x0186u,1u,206},
+    {0x0187u,0x0187u,1u,1}, {0x0189u,0x018Au,1u,205}, {0x018Bu,0x018Bu,1u,1}, {0x018Eu,0x018Eu,1u,79},
+    {0x018Fu,0x018Fu,1u,202}, {0x0190u,0x0190u,1u,203}, {0x0191u,0x0191u,1u,1}, {0x0193u,0x0193u,1u,205},
+    {0x0194u,0x0194u,1u,207}, {0x0196u,0x0196u,1u,211}, {0x0197u,0x0197u,1u,209}, {0x0198u,0x0198u,1u,1},
+    {0x019Cu,0x019Cu,1u,211}, {0x019Du,0x019Du,1u,213}, {0x019Fu,0x019Fu,1u,214}, {0x01A0u,0x01A4u,2u,1},
+    {0x01A6u,0x01A6u,1u,218}, {0x01A7u,0x01A7u,1u,1}, {0x01A9u,0x01A9u,1u,218}, {0x01ACu,0x01ACu,1u,1},
+    {0x01AEu,0x01AEu,1u,218}, {0x01AFu,0x01AFu,1u,1}, {0x01B1u,0x01B2u,1u,217}, {0x01B3u,0x01B5u,2u,1},
+    {0x01B7u,0x01B7u,1u,219}, {0x01B8u,0x01B8u,1u,1}, {0x01BCu,0x01BCu,1u,1}, {0x01C4u,0x01C4u,1u,2},
+    {0x01C5u,0x01C5u,1u,1}, {0x01C7u,0x01C7u,1u,2}, {0x01C8u,0x01C8u,1u,1}, {0x01CAu,0x01CAu,1u,2},
+    {0x01CBu,0x01DBu,2u,1}, {0x01DEu,0x01EEu,2u,1}, {0x01F1u,0x01F1u,1u,2}, {0x01F2u,0x01F4u,2u,1},
+    {0x01F6u,0x01F6u,1u,-97}, {0x01F7u,0x01F7u,1u,-56}, {0x01F8u,0x021Eu,2u,1}, {0x0220u,0x0220u,1u,-130},
+    {0x0222u,0x0232u,2u,1}, {0x023Au,0x023Au,1u,10795}, {0x023Bu,0x023Bu,1u,1}, {0x023Du,0x023Du,1u,-163},
+    {0x023Eu,0x023Eu,1u,10792}, {0x0241u,0x0241u,1u,1}, {0x0243u,0x0243u,1u,-195}, {0x0244u,0x0244u,1u,69},
+    {0x0245u,0x0245u,1u,71}, {0x0246u,0x024Eu,2u,1}, {0x0370u,0x0372u,2u,1}, {0x0376u,0x0376u,1u,1},
+    {0x037Fu,0x037Fu,1u,116}, {0x0386u,0x0386u,1u,38}, {0x0388u,0x038Au,1u,37}, {0x038Cu,0x038Cu,1u,64},
+    {0x038Eu,0x038Fu,1u,63}, {0x0391u,0x03A1u,1u,32}, {0x03A3u,0x03ABu,1u,32}, {0x03CFu,0x03CFu,1u,8},
+    {0x03D8u,0x03EEu,2u,1}, {0x03F4u,0x03F4u,1u,-60}, {0x03F7u,0x03F7u,1u,1}, {0x03F9u,0x03F9u,1u,-7},
+    {0x03FAu,0x03FAu,1u,1}, {0x03FDu,0x03FFu,1u,-130}, {0x0400u,0x040Fu,1u,80}, {0x0410u,0x042Fu,1u,32},
+    {0x0460u,0x0480u,2u,1}, {0x048Au,0x04BEu,2u,1}, {0x04C0u,0x04C0u,1u,15}, {0x04C1u,0x04CDu,2u,1},
+    {0x04D0u,0x052Eu,2u,1}, {0x0531u,0x0556u,1u,48}, {0x10A0u,0x10C5u,1u,7264}, {0x10C7u,0x10C7u,1u,7264},
+    {0x10CDu,0x10CDu,1u,7264}, {0x13A0u,0x13EFu,1u,38864}, {0x13F0u,0x13F5u,1u,8}, {0x1C89u,0x1C89u,1u,1},
+    {0x1C90u,0x1CBAu,1u,-3008}, {0x1CBDu,0x1CBFu,1u,-3008}, {0x1E00u,0x1E94u,2u,1}, {0x1E9Eu,0x1E9Eu,1u,-7615},
+    {0x1EA0u,0x1EFEu,2u,1}, {0x1F08u,0x1F0Fu,1u,-8}, {0x1F18u,0x1F1Du,1u,-8}, {0x1F28u,0x1F2Fu,1u,-8},
+    {0x1F38u,0x1F3Fu,1u,-8}, {0x1F48u,0x1F4Du,1u,-8}, {0x1F59u,0x1F5Fu,2u,-8}, {0x1F68u,0x1F6Fu,1u,-8},
+    {0x1F88u,0x1F8Fu,1u,-8}, {0x1F98u,0x1F9Fu,1u,-8}, {0x1FA8u,0x1FAFu,1u,-8}, {0x1FB8u,0x1FB9u,1u,-8},
+    {0x1FBAu,0x1FBBu,1u,-74}, {0x1FBCu,0x1FBCu,1u,-9}, {0x1FC8u,0x1FCBu,1u,-86}, {0x1FCCu,0x1FCCu,1u,-9},
+    {0x1FD8u,0x1FD9u,1u,-8}, {0x1FDAu,0x1FDBu,1u,-100}, {0x1FE8u,0x1FE9u,1u,-8}, {0x1FEAu,0x1FEBu,1u,-112},
+    {0x1FECu,0x1FECu,1u,-7}, {0x1FF8u,0x1FF9u,1u,-128}, {0x1FFAu,0x1FFBu,1u,-126}, {0x1FFCu,0x1FFCu,1u,-9},
+    {0x2126u,0x2126u,1u,-7517}, {0x212Au,0x212Au,1u,-8383}, {0x212Bu,0x212Bu,1u,-8262}, {0x2132u,0x2132u,1u,28},
+    {0x2160u,0x216Fu,1u,16}, {0x2183u,0x2183u,1u,1}, {0x24B6u,0x24CFu,1u,26}, {0x2C00u,0x2C2Fu,1u,48},
+    {0x2C60u,0x2C60u,1u,1}, {0x2C62u,0x2C62u,1u,-10743}, {0x2C63u,0x2C63u,1u,-3814}, {0x2C64u,0x2C64u,1u,-10727},
+    {0x2C67u,0x2C6Bu,2u,1}, {0x2C6Du,0x2C6Du,1u,-10780}, {0x2C6Eu,0x2C6Eu,1u,-10749}, {0x2C6Fu,0x2C6Fu,1u,-10783},
+    {0x2C70u,0x2C70u,1u,-10782}, {0x2C72u,0x2C72u,1u,1}, {0x2C75u,0x2C75u,1u,1}, {0x2C7Eu,0x2C7Fu,1u,-10815},
+    {0x2C80u,0x2CE2u,2u,1}, {0x2CEBu,0x2CEDu,2u,1}, {0x2CF2u,0x2CF2u,1u,1}, {0xA640u,0xA66Cu,2u,1},
+    {0xA680u,0xA69Au,2u,1}, {0xA722u,0xA72Eu,2u,1}, {0xA732u,0xA76Eu,2u,1}, {0xA779u,0xA77Bu,2u,1},
+    {0xA77Du,0xA77Du,1u,-35332}, {0xA77Eu,0xA786u,2u,1}, {0xA78Bu,0xA78Bu,1u,1}, {0xA78Du,0xA78Du,1u,-42280},
+    {0xA790u,0xA792u,2u,1}, {0xA796u,0xA7A8u,2u,1}, {0xA7AAu,0xA7AAu,1u,-42308}, {0xA7ABu,0xA7ABu,1u,-42319},
+    {0xA7ACu,0xA7ACu,1u,-42315}, {0xA7ADu,0xA7ADu,1u,-42305}, {0xA7AEu,0xA7AEu,1u,-42308}, {0xA7B0u,0xA7B0u,1u,-42258},
+    {0xA7B1u,0xA7B1u,1u,-42282}, {0xA7B2u,0xA7B2u,1u,-42261}, {0xA7B3u,0xA7B3u,1u,928}, {0xA7B4u,0xA7C2u,2u,1},
+    {0xA7C4u,0xA7C4u,1u,-48}, {0xA7C5u,0xA7C5u,1u,-42307}, {0xA7C6u,0xA7C6u,1u,-35384}, {0xA7C7u,0xA7C9u,2u,1},
+    {0xA7CBu,0xA7CBu,1u,-42343}, {0xA7CCu,0xA7DAu,2u,1}, {0xA7DCu,0xA7DCu,1u,-42561}, {0xA7F5u,0xA7F5u,1u,1},
+    {0xFF21u,0xFF3Au,1u,32},
+};
+struct BmpSpecialUpper { uint16_t cp; const char* utf8; uint8_t utf8_len; uint8_t utf16_len; };
+inline constexpr BmpSpecialUpper kBmpSpecialUpper[] = {
+    {0x00DFu, "\x53\x53", 2u, 2u}, {0x0149u, "\xCA\xBC\x4E", 3u, 2u}, {0x01F0u, "\x4A\xCC\x8C", 3u, 2u},
+    {0x0390u, "\xCE\x99\xCC\x88\xCC\x81", 6u, 3u}, {0x03B0u, "\xCE\xA5\xCC\x88\xCC\x81", 6u, 3u}, {0x0587u, "\xD4\xB5\xD5\x92", 4u, 2u},
+    {0x1E96u, "\x48\xCC\xB1", 3u, 2u}, {0x1E97u, "\x54\xCC\x88", 3u, 2u}, {0x1E98u, "\x57\xCC\x8A", 3u, 2u},
+    {0x1E99u, "\x59\xCC\x8A", 3u, 2u}, {0x1E9Au, "\x41\xCA\xBE", 3u, 2u}, {0x1F50u, "\xCE\xA5\xCC\x93", 4u, 2u},
+    {0x1F52u, "\xCE\xA5\xCC\x93\xCC\x80", 6u, 3u}, {0x1F54u, "\xCE\xA5\xCC\x93\xCC\x81", 6u, 3u}, {0x1F56u, "\xCE\xA5\xCC\x93\xCD\x82", 6u, 3u},
+    {0x1F80u, "\xE1\xBC\x88\xCE\x99", 5u, 2u}, {0x1F81u, "\xE1\xBC\x89\xCE\x99", 5u, 2u}, {0x1F82u, "\xE1\xBC\x8A\xCE\x99", 5u, 2u},
+    {0x1F83u, "\xE1\xBC\x8B\xCE\x99", 5u, 2u}, {0x1F84u, "\xE1\xBC\x8C\xCE\x99", 5u, 2u}, {0x1F85u, "\xE1\xBC\x8D\xCE\x99", 5u, 2u},
+    {0x1F86u, "\xE1\xBC\x8E\xCE\x99", 5u, 2u}, {0x1F87u, "\xE1\xBC\x8F\xCE\x99", 5u, 2u}, {0x1F88u, "\xE1\xBC\x88\xCE\x99", 5u, 2u},
+    {0x1F89u, "\xE1\xBC\x89\xCE\x99", 5u, 2u}, {0x1F8Au, "\xE1\xBC\x8A\xCE\x99", 5u, 2u}, {0x1F8Bu, "\xE1\xBC\x8B\xCE\x99", 5u, 2u},
+    {0x1F8Cu, "\xE1\xBC\x8C\xCE\x99", 5u, 2u}, {0x1F8Du, "\xE1\xBC\x8D\xCE\x99", 5u, 2u}, {0x1F8Eu, "\xE1\xBC\x8E\xCE\x99", 5u, 2u},
+    {0x1F8Fu, "\xE1\xBC\x8F\xCE\x99", 5u, 2u}, {0x1F90u, "\xE1\xBC\xA8\xCE\x99", 5u, 2u}, {0x1F91u, "\xE1\xBC\xA9\xCE\x99", 5u, 2u},
+    {0x1F92u, "\xE1\xBC\xAA\xCE\x99", 5u, 2u}, {0x1F93u, "\xE1\xBC\xAB\xCE\x99", 5u, 2u}, {0x1F94u, "\xE1\xBC\xAC\xCE\x99", 5u, 2u},
+    {0x1F95u, "\xE1\xBC\xAD\xCE\x99", 5u, 2u}, {0x1F96u, "\xE1\xBC\xAE\xCE\x99", 5u, 2u}, {0x1F97u, "\xE1\xBC\xAF\xCE\x99", 5u, 2u},
+    {0x1F98u, "\xE1\xBC\xA8\xCE\x99", 5u, 2u}, {0x1F99u, "\xE1\xBC\xA9\xCE\x99", 5u, 2u}, {0x1F9Au, "\xE1\xBC\xAA\xCE\x99", 5u, 2u},
+    {0x1F9Bu, "\xE1\xBC\xAB\xCE\x99", 5u, 2u}, {0x1F9Cu, "\xE1\xBC\xAC\xCE\x99", 5u, 2u}, {0x1F9Du, "\xE1\xBC\xAD\xCE\x99", 5u, 2u},
+    {0x1F9Eu, "\xE1\xBC\xAE\xCE\x99", 5u, 2u}, {0x1F9Fu, "\xE1\xBC\xAF\xCE\x99", 5u, 2u}, {0x1FA0u, "\xE1\xBD\xA8\xCE\x99", 5u, 2u},
+    {0x1FA1u, "\xE1\xBD\xA9\xCE\x99", 5u, 2u}, {0x1FA2u, "\xE1\xBD\xAA\xCE\x99", 5u, 2u}, {0x1FA3u, "\xE1\xBD\xAB\xCE\x99", 5u, 2u},
+    {0x1FA4u, "\xE1\xBD\xAC\xCE\x99", 5u, 2u}, {0x1FA5u, "\xE1\xBD\xAD\xCE\x99", 5u, 2u}, {0x1FA6u, "\xE1\xBD\xAE\xCE\x99", 5u, 2u},
+    {0x1FA7u, "\xE1\xBD\xAF\xCE\x99", 5u, 2u}, {0x1FA8u, "\xE1\xBD\xA8\xCE\x99", 5u, 2u}, {0x1FA9u, "\xE1\xBD\xA9\xCE\x99", 5u, 2u},
+    {0x1FAAu, "\xE1\xBD\xAA\xCE\x99", 5u, 2u}, {0x1FABu, "\xE1\xBD\xAB\xCE\x99", 5u, 2u}, {0x1FACu, "\xE1\xBD\xAC\xCE\x99", 5u, 2u},
+    {0x1FADu, "\xE1\xBD\xAD\xCE\x99", 5u, 2u}, {0x1FAEu, "\xE1\xBD\xAE\xCE\x99", 5u, 2u}, {0x1FAFu, "\xE1\xBD\xAF\xCE\x99", 5u, 2u},
+    {0x1FB2u, "\xE1\xBE\xBA\xCE\x99", 5u, 2u}, {0x1FB3u, "\xCE\x91\xCE\x99", 4u, 2u}, {0x1FB4u, "\xCE\x86\xCE\x99", 4u, 2u},
+    {0x1FB6u, "\xCE\x91\xCD\x82", 4u, 2u}, {0x1FB7u, "\xCE\x91\xCD\x82\xCE\x99", 6u, 3u}, {0x1FBCu, "\xCE\x91\xCE\x99", 4u, 2u},
+    {0x1FC2u, "\xE1\xBF\x8A\xCE\x99", 5u, 2u}, {0x1FC3u, "\xCE\x97\xCE\x99", 4u, 2u}, {0x1FC4u, "\xCE\x89\xCE\x99", 4u, 2u},
+    {0x1FC6u, "\xCE\x97\xCD\x82", 4u, 2u}, {0x1FC7u, "\xCE\x97\xCD\x82\xCE\x99", 6u, 3u}, {0x1FCCu, "\xCE\x97\xCE\x99", 4u, 2u},
+    {0x1FD2u, "\xCE\x99\xCC\x88\xCC\x80", 6u, 3u}, {0x1FD3u, "\xCE\x99\xCC\x88\xCC\x81", 6u, 3u}, {0x1FD6u, "\xCE\x99\xCD\x82", 4u, 2u},
+    {0x1FD7u, "\xCE\x99\xCC\x88\xCD\x82", 6u, 3u}, {0x1FE2u, "\xCE\xA5\xCC\x88\xCC\x80", 6u, 3u}, {0x1FE3u, "\xCE\xA5\xCC\x88\xCC\x81", 6u, 3u},
+    {0x1FE4u, "\xCE\xA1\xCC\x93", 4u, 2u}, {0x1FE6u, "\xCE\xA5\xCD\x82", 4u, 2u}, {0x1FE7u, "\xCE\xA5\xCC\x88\xCD\x82", 6u, 3u},
+    {0x1FF2u, "\xE1\xBF\xBA\xCE\x99", 5u, 2u}, {0x1FF3u, "\xCE\xA9\xCE\x99", 4u, 2u}, {0x1FF4u, "\xCE\x8F\xCE\x99", 4u, 2u},
+    {0x1FF6u, "\xCE\xA9\xCD\x82", 4u, 2u}, {0x1FF7u, "\xCE\xA9\xCD\x82\xCE\x99", 6u, 3u}, {0x1FFCu, "\xCE\xA9\xCE\x99", 4u, 2u},
+    {0xFB00u, "\x46\x46", 2u, 2u}, {0xFB01u, "\x46\x49", 2u, 2u}, {0xFB02u, "\x46\x4C", 2u, 2u},
+    {0xFB03u, "\x46\x46\x49", 3u, 3u}, {0xFB04u, "\x46\x46\x4C", 3u, 3u}, {0xFB05u, "\x53\x54", 2u, 2u},
+    {0xFB06u, "\x53\x54", 2u, 2u}, {0xFB13u, "\xD5\x84\xD5\x86", 4u, 2u}, {0xFB14u, "\xD5\x84\xD4\xB5", 4u, 2u},
+    {0xFB15u, "\xD5\x84\xD4\xBB", 4u, 2u}, {0xFB16u, "\xD5\x8E\xD5\x86", 4u, 2u}, {0xFB17u, "\xD5\x84\xD4\xBD", 4u, 2u},
+};
+
+inline uint32_t apply_bmp_runs(uint32_t cp, const BmpCaseRun* runs, size_t n) noexcept {
+    size_t lo = 0, hi = n;
+    while (lo < hi) {
+        size_t mid = lo + ((hi - lo) >> 1);
+        if (runs[mid].end < cp) lo = mid + 1;
+        else hi = mid;
+    }
+    for (size_t k = lo; k < n && runs[k].start <= cp; ++k) {
+        if (cp <= runs[k].end && ((cp - runs[k].start) % runs[k].step) == 0u) {
+            return static_cast<uint32_t>(static_cast<int32_t>(cp) + runs[k].delta);
+        }
+    }
+    return cp;
+}
+
+inline uint32_t char_to_upper(uint32_t cp) noexcept {
+    if (cp < 0x80u) return (cp >= 'a' && cp <= 'z') ? (cp - 32u) : cp;
+    if (cp > 0xFFFFu) return cp;
+    return apply_bmp_runs(cp, kBmpUpperRuns, sizeof(kBmpUpperRuns) / sizeof(kBmpUpperRuns[0]));
+}
+
+inline uint32_t char_to_lower(uint32_t cp) noexcept {
+    if (cp < 0x80u) return (cp >= 'A' && cp <= 'Z') ? (cp + 32u) : cp;
+    if (cp > 0xFFFFu) return cp;
+    return apply_bmp_runs(cp, kBmpLowerRuns, sizeof(kBmpLowerRuns) / sizeof(kBmpLowerRuns[0]));
+}
+
+inline const BmpSpecialUpper* find_special_upper(uint32_t cp) noexcept {
+    if (cp < 0x00DFu || cp > 0xFB17u) return nullptr;
+    constexpr size_t N = sizeof(kBmpSpecialUpper) / sizeof(kBmpSpecialUpper[0]);
+    size_t lo = 0, hi = N;
+    while (lo < hi) {
+        size_t mid = lo + ((hi - lo) >> 1);
+        if (kBmpSpecialUpper[mid].cp < cp) lo = mid + 1;
+        else hi = mid;
+    }
+    return (lo < N && kBmpSpecialUpper[lo].cp == cp) ? &kBmpSpecialUpper[lo] : nullptr;
+}
+
+inline bool is_cased_cp(uint32_t cp) noexcept {
+    if (cp < 0x80u) return (cp >= 'A' && cp <= 'Z') || (cp >= 'a' && cp <= 'z');
+    return char_to_upper(cp) != cp || char_to_lower(cp) != cp || find_special_upper(cp) != nullptr;
+}
+} // namespace detail
+
 inline bool bb_str_is_blank(const RcStr& s, uint32_t site) {
     if (BABBLE_UNLIKELY(s.is_null())) bb_throw_msg("Null receiver", site);
     const BabbleString* p = s.get();
-    for (uint32_t i = 0; i < p->utf8_len; ++i) {
-        uint8_t c = static_cast<uint8_t>(p->data[i]);
-        if (c > 0x20u) return false;
-        if (c != ' ' && c != '\t' && c != '\n' && c != '\r' && c != '\f' && c != '\v') return false;
+    uint32_t i = 0;
+    while (i < p->utf8_len) {
+        uint32_t cp = detail::decode_utf8_at(p->data, p->utf8_len, i);
+        if (!detail::is_java_whitespace(cp)) return false;
     }
     return true;
 }
@@ -835,8 +1148,19 @@ inline int32_t bb_str_index_of(const RcStr& s, const RcStr& sub, uint32_t site) 
 
 inline int32_t bb_str_index_of_ch(const RcStr& s, int32_t ch, int32_t from_u16, uint32_t site) {
     if (BABBLE_UNLIKELY(s.is_null())) bb_throw_msg("Null receiver", site);
+    if (ch < 0 || ch > 0x10FFFF) return -1;
     int32_t len16 = static_cast<int32_t>(s.utf16_len());
     if (from_u16 < 0) from_u16 = 0;
+    if (from_u16 >= len16) return -1;
+    if (ch >= 0x10000) {
+        uint32_t u = static_cast<uint32_t>(ch - 0x10000);
+        char16_t hi = static_cast<char16_t>(0xD800u + (u >> 10));
+        char16_t lo = static_cast<char16_t>(0xDC00u + (u & 0x3FFu));
+        for (int32_t i = from_u16; i + 1 < len16; ++i) {
+            if (bb_str_char_at(s, i, site) == hi && bb_str_char_at(s, i + 1, site) == lo) return i;
+        }
+        return -1;
+    }
     for (int32_t i = from_u16; i < len16; ++i) {
         if (static_cast<int32_t>(bb_str_char_at(s, i, site)) == ch) return i;
     }
@@ -870,7 +1194,18 @@ inline int32_t bb_str_last_index_of(const RcStr& s, const RcStr& sub, uint32_t s
 
 inline int32_t bb_str_last_index_of_ch(const RcStr& s, int32_t ch, int32_t from_u16, uint32_t site) {
     if (BABBLE_UNLIKELY(s.is_null())) bb_throw_msg("Null receiver", site);
+    if (ch < 0 || ch > 0x10FFFF) return -1;
     int32_t len16 = static_cast<int32_t>(s.utf16_len());
+    if (ch >= 0x10000) {
+        if (from_u16 > len16 - 2) from_u16 = len16 - 2;
+        uint32_t u = static_cast<uint32_t>(ch - 0x10000);
+        char16_t hi = static_cast<char16_t>(0xD800u + (u >> 10));
+        char16_t lo = static_cast<char16_t>(0xDC00u + (u & 0x3FFu));
+        for (int32_t i = from_u16; i >= 0; --i) {
+            if (bb_str_char_at(s, i, site) == hi && bb_str_char_at(s, i + 1, site) == lo) return i;
+        }
+        return -1;
+    }
     if (from_u16 >= len16) from_u16 = len16 - 1;
     for (int32_t i = from_u16; i >= 0; --i) {
         if (static_cast<int32_t>(bb_str_char_at(s, i, site)) == ch) return i;
@@ -894,41 +1229,152 @@ inline RcStr bb_str_trim_impl(const RcStr& s, bool left, bool right, uint32_t si
 inline RcStr bb_str_trim(const RcStr& s, uint32_t site) {
     return bb_str_trim_impl(s, true, true, site);
 }
+
+inline RcStr bb_str_strip_impl(const RcStr& s, bool left, bool right, uint32_t site) {
+    if (BABBLE_UNLIKELY(s.is_null())) bb_throw_msg("Null receiver", site);
+    const char* d = s.c_str();
+    uint32_t len = s.utf8_len();
+    uint32_t b = 0, e = len;
+    if (left) {
+        while (b < e) {
+            uint32_t next = b;
+            uint32_t cp = detail::decode_utf8_at(d, e, next);
+            if (!detail::is_java_whitespace(cp)) break;
+            b = next;
+        }
+    }
+    if (right && e > b) {
+        uint32_t cur = b;
+        uint32_t last_non_ws_end = b;
+        while (cur < e) {
+            uint32_t next = cur;
+            uint32_t cp = detail::decode_utf8_at(d, e, next);
+            if (!detail::is_java_whitespace(cp)) last_non_ws_end = next;
+            cur = next;
+        }
+        e = last_non_ws_end;
+    }
+    if (b == 0 && e == len) return s;
+    return RcStr::from_utf8(d + b, e - b);
+}
+
+inline RcStr bb_str_strip(const RcStr& s, uint32_t site) {
+    return bb_str_strip_impl(s, true, true, site);
+}
 inline RcStr bb_str_strip_leading(const RcStr& s, uint32_t site) {
-    return bb_str_trim_impl(s, true, false, site);
+    return bb_str_strip_impl(s, true, false, site);
 }
 inline RcStr bb_str_strip_trailing(const RcStr& s, uint32_t site) {
-    return bb_str_trim_impl(s, false, true, site);
+    return bb_str_strip_impl(s, false, true, site);
 }
 
 inline RcStr bb_str_to_lower(const RcStr& s, uint32_t site) {
     if (BABBLE_UNLIKELY(s.is_null())) bb_throw_msg("Null receiver", site);
-    BabbleString* out = BabbleString::alloc_uninit(s.utf8_len());
-    const char* src = s.c_str();
-    for (uint32_t i = 0; i < s.utf8_len(); ++i) {
-        char c = src[i];
-        out->data[i] = (c >= 'A' && c <= 'Z') ? static_cast<char>(c + 32) : c;
+    if (s.get()->is_ascii()) {
+        BabbleString* out = BabbleString::alloc_uninit(s.utf8_len());
+        const char* src = s.c_str();
+        for (uint32_t i = 0; i < s.utf8_len(); ++i) {
+            char c = src[i];
+            out->data[i] = (c >= 'A' && c <= 'Z') ? static_cast<char>(c + 32) : c;
+        }
+        out->utf16_len = s.utf16_len();
+        return RcStr::adopt(out);
     }
-    out->utf16_len = s.utf16_len();
-    return RcStr::adopt(out);
+    const char* d = s.c_str();
+    uint32_t len = s.utf8_len();
+    std::vector<uint32_t> cps;
+    cps.reserve(s.utf16_len());
+    uint32_t idx = 0;
+    while (idx < len) cps.push_back(detail::decode_utf8_at(d, len, idx));
+    std::vector<char> buf;
+    buf.reserve(len + 8u);
+    for (size_t k = 0; k < cps.size(); ++k) {
+        uint32_t cp = cps[k];
+        if (cp == 0x0130u) {
+            buf.push_back('i');
+            buf.push_back(static_cast<char>(0xCC));
+            buf.push_back(static_cast<char>(0x87));
+        } else if (cp == 0x03A3u) {
+            bool prev_cased = false;
+            for (size_t p = k; p > 0; --p) {
+                if (detail::is_cased_cp(cps[p - 1])) { prev_cased = true; break; }
+                if (detail::is_java_whitespace(cps[p - 1]) || cps[p - 1] < 0x80u) break;
+            }
+            bool next_cased = false;
+            for (size_t n = k + 1; n < cps.size(); ++n) {
+                if (detail::is_cased_cp(cps[n])) { next_cased = true; break; }
+                if (detail::is_java_whitespace(cps[n]) || cps[n] < 0x80u) break;
+            }
+            detail::append_utf8_cp(buf, (prev_cased && !next_cased) ? 0x03C2u : 0x03C3u);
+        } else {
+            detail::append_utf8_cp(buf, detail::char_to_lower(cp));
+        }
+    }
+    return RcStr::from_utf8(buf.data(), static_cast<uint32_t>(buf.size()));
 }
 
 inline RcStr bb_str_to_upper(const RcStr& s, uint32_t site) {
     if (BABBLE_UNLIKELY(s.is_null())) bb_throw_msg("Null receiver", site);
-    BabbleString* out = BabbleString::alloc_uninit(s.utf8_len());
-    const char* src = s.c_str();
-    for (uint32_t i = 0; i < s.utf8_len(); ++i) {
-        char c = src[i];
-        out->data[i] = (c >= 'a' && c <= 'z') ? static_cast<char>(c - 32) : c;
+    if (s.get()->is_ascii()) {
+        BabbleString* out = BabbleString::alloc_uninit(s.utf8_len());
+        const char* src = s.c_str();
+        for (uint32_t i = 0; i < s.utf8_len(); ++i) {
+            char c = src[i];
+            out->data[i] = (c >= 'a' && c <= 'z') ? static_cast<char>(c - 32) : c;
+        }
+        out->utf16_len = s.utf16_len();
+        return RcStr::adopt(out);
     }
-    out->utf16_len = s.utf16_len();
-    return RcStr::adopt(out);
+    const char* d = s.c_str();
+    uint32_t len = s.utf8_len();
+    std::vector<char> buf;
+    buf.reserve(len + 8u);
+    uint32_t i = 0;
+    while (i < len) {
+        uint32_t cp = detail::decode_utf8_at(d, len, i);
+        if (const auto* sp = detail::find_special_upper(cp)) {
+            buf.insert(buf.end(), sp->utf8, sp->utf8 + sp->utf8_len);
+        } else {
+            detail::append_utf8_cp(buf, detail::char_to_upper(cp));
+        }
+    }
+    return RcStr::from_utf8(buf.data(), static_cast<uint32_t>(buf.size()));
 }
 
 inline bool bb_str_equals_ignore_case(const RcStr& a, const RcStr& b, uint32_t site) {
     if (BABBLE_UNLIKELY(a.is_null())) bb_throw_msg("Null receiver", site);
     if (b.is_null()) return false;
-    return bb_str_to_lower(a, site) == bb_str_to_lower(b, site);
+    if (a.get() == b.get()) return true;
+    if (a.utf16_len() != b.utf16_len()) return false;
+    if (a.get()->is_ascii() && b.get()->is_ascii()) {
+        const char* da = a.c_str();
+        const char* db = b.c_str();
+        uint32_t n = a.utf8_len();
+        for (uint32_t i = 0; i < n; ++i) {
+            uint8_t ca = static_cast<uint8_t>(da[i]);
+            uint8_t cb = static_cast<uint8_t>(db[i]);
+            if (ca == cb) continue;
+            if (ca >= 'A' && ca <= 'Z') ca += 32u;
+            if (cb >= 'A' && cb <= 'Z') cb += 32u;
+            if (ca != cb) return false;
+        }
+        return true;
+    }
+    const char* da = a.c_str();
+    const char* db = b.c_str();
+    uint32_t la = a.utf8_len(), lb = b.utf8_len();
+    uint32_t ia = 0, ib = 0;
+    while (ia < la && ib < lb) {
+        uint32_t xa = detail::decode_utf8_at(da, la, ia);
+        uint32_t xb = detail::decode_utf8_at(db, lb, ib);
+        if (xa == xb) continue;
+        uint32_t ua = detail::char_to_upper(xa);
+        uint32_t ub = detail::char_to_upper(xb);
+        if (ua == ub) continue;
+        if (detail::char_to_lower(ua) == detail::char_to_lower(ub)) continue;
+        return false;
+    }
+    return ia == la && ib == lb;
 }
 
 inline int32_t bb_str_compare_to(const RcStr& a, const RcStr& b, uint32_t site) {
@@ -1123,7 +1569,7 @@ inline bool bb_truth(int8_t v) noexcept { return v != 0; }
 inline bool bb_truth(int16_t v) noexcept { return v != 0; }
 inline bool bb_truth(int32_t v) noexcept { return v != 0; }
 inline bool bb_truth(int64_t v) noexcept { return v != 0; }
-inline bool bb_truth(char16_t v) noexcept { return v != 0; }
+inline bool bb_truth(char16_t) noexcept { return true; }
 inline bool bb_truth(float v) noexcept { return v != 0.0f; }
 inline bool bb_truth(double v) noexcept { return v != 0.0; }
 inline bool bb_truth(NullTag) noexcept { return false; }
@@ -1287,9 +1733,20 @@ inline void bb_assert(bool cond, uint32_t site) {
     }
 }
 
+inline void bb_assert_at(bool cond, int32_t line, const char* expr_text, uint32_t site) {
+    if (BABBLE_UNLIKELY(!cond)) {
+        RcStr msg = bb_concat(
+            RcStr::from_utf8("Assertion failed at line ", 25),
+            bb_concat(
+                bb_to_str(line),
+                bb_concat(RcStr::from_utf8(": ", 2), RcStr::from_cstr(expr_text ? expr_text : ""))));
+        bb_throw_str(std::move(msg), site);
+    }
+}
+
 inline void bb_assert(bool cond, const RcStr& detail_msg, uint32_t site) {
     if (BABBLE_UNLIKELY(!cond)) {
-        bb_throw_str(bb_concat(RcStr::from_utf8("Assertion failed: ", 18), detail_msg), site);
+        bb_throw_str(detail_msg.is_null() ? RcStr::from_utf8("Assertion failed", 16) : detail_msg, site);
     }
 }
 

@@ -21,7 +21,7 @@ def volLen = fn volatile nothrow (): int -> (def n = java.lang.System.lineSepara
 
 ```skip
 babblebabble: expects front-end warnings; uses Java classes
-wasm: not portable: java.lang.System.lineSeparator; not portable: java.lang.Integer.valueOf
+wasm, native: not portable: java.lang.System.lineSeparator; not portable: java.lang.Integer.valueOf
 ```
 
 ## HirPurity.allArgsPrimitiveOrImmutable: String.equals on immutable String vs mutable Point

@@ -197,7 +197,7 @@ class C
 ```babble
 ;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: unsupported: Java interfaces
-;; skip wasm: not portable: Java package import: java.util.function
+;; skip wasm, native: not portable: Java package import: java.util.function
 def f = import("java.util.function")
 def PInt = class () implements f.IntPredicate ( def test = fn (x: long?): bool -> ( x == 7L ) )
 def PRef = class () implements f.Predicate of int ( def test = fn (x: long?): bool -> ( x == 7L ) )

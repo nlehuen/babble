@@ -428,9 +428,15 @@ public class BatestEngineGateTestCase {
         assertEquals(BatestEngine.COMPILER_JVM_O2, BatestEngine.forJvm(false, 2));
         assertEquals(BatestEngine.COMPILER_WASM_O0, BatestEngine.forWasm(0));
         assertEquals(BatestEngine.COMPILER_WASM_O2, BatestEngine.forWasm(2));
+        assertEquals(BatestEngine.COMPILER_NATIVE_O1, BatestEngine.forNative(1));
+        assertEquals(BatestEngine.COMPILER_NATIVE_O2, BatestEngine.forNative(2));
         assertEquals(BatestEngine.COMPILER_WASM_O1, BatestEngine.byId("compiler-wasm-o1"));
+        assertEquals(BatestEngine.COMPILER_NATIVE_O1, BatestEngine.byId("compiler-native-o1"));
         assertThrows(IllegalArgumentException.class, () -> BatestEngine.byId("nope"));
-        assertEquals(11, BatestEngine.values().length);
+        assertEquals(13, BatestEngine.values().length);
+        assertEquals(
+                Set.of(BatestEngine.COMPILER_NATIVE_O1, BatestEngine.COMPILER_NATIVE_O2),
+                BatestEngineGate.parseEngines("native"));
         assertEquals(
                 Set.of(BatestEngine.INTERPRETER_LEAN, BatestEngine.VERIFIER_LEAN),
                 BatestEngineGate.parseEngines("lean"));

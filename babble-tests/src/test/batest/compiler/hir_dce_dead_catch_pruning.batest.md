@@ -115,7 +115,7 @@ fn safeAdd (x:int) -> int {nothrow unique}
 ```babble
 ;; skip babblebabble: expects front-end warnings
 ;; skip interpreter-lean: stuck: No such name: java
-;; skip wasm: not portable: java.lang.StringBuilder
+;; skip wasm, native: not portable: java.lang.StringBuilder
 def log = java.lang.StringBuilder()
 def keepFinally = fn io (x: int): int -> (
     try (x + 1) catch: exception then (0) finally (log.append("F"))
@@ -215,7 +215,7 @@ top-level:
 ```babble
 ;; skip babblebabble: expects front-end warnings
 ;; skip interpreter-lean: stuck: No such name: java
-;; skip wasm: not portable: java.lang.StringBuilder
+;; skip wasm, native: not portable: java.lang.StringBuilder
 def log = java.lang.StringBuilder()
 def twoCatches = fn io (s: string): int -> (
     try (java.lang.Integer.parseInt(s))

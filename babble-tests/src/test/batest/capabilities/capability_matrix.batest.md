@@ -677,7 +677,7 @@ assert(run() == 10)
 ```babble
 ;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: stuck: No such name: java
-;; skip wasm: not portable: java.util.ArrayList
+;; skip wasm, native: not portable: java.util.ArrayList
 def run = fn (): int -> (
     def outer: mut java.util.List of (mut java.util.List of mut Box) = java.util.ArrayList()
     def inner: mut shared java.util.List of mut Box = java.util.ArrayList()

@@ -42,7 +42,7 @@ assert(en == 3 and ed == 5.0 and es == "q" and m.n == 7 and m.d == 6.0)
 
 ```babble
 ;; skip babblebabble: uses Java classes
-;; skip wasm: not portable: java.awt.Point
+;; skip wasm, native: not portable: java.awt.Point
 def p = java.awt.Point(1, 2)
 p.x = 10
 def vx = (p.x = 12)
@@ -55,7 +55,7 @@ assert(p.x == 12 and vx == 12 and p.y == 10 and vy == 10)
 
 ```babble
 ;; skip babblebabble: uses Java classes
-;; skip wasm: not portable: java.util.function.DoubleBinaryOperator.applyAsDouble
+;; skip wasm, native: not portable: java.util.function.DoubleBinaryOperator.applyAsDouble
 def DAdd = class () implements java.util.function.DoubleBinaryOperator (
     def applyAsDouble = fn (a: double, b: double, c: double = 1.0): double -> (a + b + c)
 )
@@ -67,7 +67,7 @@ assert(d.applyAsDouble(2.0, 3.0) == 6.0)
 
 ```babble
 ;; skip babblebabble: uses Java classes
-;; skip wasm: not portable: java.util.function.LongUnaryOperator.applyAsLong
+;; skip wasm, native: not portable: java.util.function.LongUnaryOperator.applyAsLong
 def LInc = class () implements java.util.function.LongUnaryOperator (
     def applyAsLong = fn (x: long): long -> (x + 2L)
 )
@@ -91,7 +91,7 @@ assert(c.compare(1, 2) == 0)
 
 ```babble
 ;; skip babblebabble: uses Java classes
-;; skip wasm: not portable: java.util.function.IntUnaryOperator.applyAsInt
+;; skip wasm, native: not portable: java.util.function.IntUnaryOperator.applyAsInt
 def RestRun = class () implements java.util.function.IntUnaryOperator (
     def applyAsInt = fn (xs: int...): int -> (var s = 0; for x in xs then (s += x); s)
 )
@@ -103,7 +103,7 @@ assert(r.applyAsInt(9) == 9)
 
 ```babble
 ;; skip babblebabble: uses Java classes
-;; skip wasm: not portable: java.*
+;; skip wasm, native: not portable: java.*
 def may = fn (b: bool): int -> (if b then (throw exception("x")) else (0))
 def Scan1 = class () (
     def run = fn io (): int -> (
@@ -134,7 +134,7 @@ assert(Scan2().run() == 6)
 
 ```babble
 ;; skip babblebabble: uses Java classes
-;; skip wasm: not portable: java.*
+;; skip wasm, native: not portable: java.*
 def getMath = fn () -> (java.lang.Math)
 def run = fn io (): int -> (
     def a = (java.lang.Math).abs(-3)
@@ -152,7 +152,7 @@ assert(run() == 13)
 
 ```babble
 ;; skip babblebabble: uses Java classes
-;; skip wasm: not portable: java.util.ArrayList
+;; skip wasm, native: not portable: java.util.ArrayList
 def f = fn io (): int -> (
     def a1 = (array of java.util.ArrayList of int).of(java.util.ArrayList())
     def a2 = (array of java.util.TreeSet of int).of(java.util.TreeSet())
@@ -166,7 +166,7 @@ assert(f() == 3)
 
 ```babble
 ;; skip babblebabble: uses Java classes
-;; skip wasm: not portable: java.util.TreeMap
+;; skip wasm, native: not portable: java.util.TreeMap
 def f = fn io (): int -> (
     def a4 = (array of java.util.TreeMap of (string, int)).of(java.util.TreeMap())
     def a5 = (array of java.util.LinkedHashMap of (string, int)).of(java.util.LinkedHashMap())
@@ -180,7 +180,7 @@ assert(f() == 3)
 
 ```babble
 ;; skip babblebabble: uses Java classes
-;; skip wasm: not portable: java.lang.Runnable
+;; skip wasm, native: not portable: java.lang.Runnable
 def B = class () implements java.lang.Runnable, java.io.Closeable (
     def run = fn () -> ()
     def close = fn () -> ()
