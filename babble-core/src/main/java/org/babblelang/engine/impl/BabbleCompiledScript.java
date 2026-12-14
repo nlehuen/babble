@@ -40,8 +40,7 @@ public class BabbleCompiledScript extends BabbleScript {
         Interpreter interpreter = new Interpreter(runtime, scopes, sourceName);
         InterpreterState prev = interpreter.pushState(runtime.root());
         ScriptRuntime prevRuntime = ScriptRuntime.enter(runtime);
-        boolean isolatedFrames = prevRuntime != runtime;
-        InterpreterFrames prevFrames = isolatedFrames ? InterpreterFrames.enterIsolated() : null;
+        InterpreterFrames prevFrames = InterpreterFrames.enter(true);
         InterpreterFrames.push(interpreter, "<module>");
         try {
             return interpreter.visitFile(file);
@@ -61,9 +60,7 @@ public class BabbleCompiledScript extends BabbleScript {
                     snap.frames());
         } finally {
             InterpreterFrames.pop();
-            if (isolatedFrames) {
-                InterpreterFrames.restoreIsolated(prevFrames);
-            }
+            InterpreterFrames.leave(prevFrames);
             ScriptRuntime.restore(prevRuntime);
             interpreter.popState(prev);
             BabbleScriptEngine.flush(runtime.writer());

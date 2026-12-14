@@ -22,10 +22,7 @@
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
-
-#ifndef __COSMOPOLITAN__
 #include <dlfcn.h>
-#endif
 
 #if defined(__APPLE__) && !defined(__COSMOPOLITAN__)
 extern "C" char*** _NSGetEnviron(void);
