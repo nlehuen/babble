@@ -5,6 +5,10 @@
 
 #pragma once
 
+#if !defined(BABBLE_NO_EXCEPTIONS) && !defined(__cpp_exceptions) && !defined(__EXCEPTIONS)
+#define BABBLE_NO_EXCEPTIONS 1
+#endif
+
 #ifdef __COSMOPOLITAN__
 #include <cosmo.h>
 #include <libc/nexgen32e/x86feature.h>
@@ -21,7 +25,9 @@
 #include <cstring>
 #include <exception>
 #include <limits>
+#ifndef BABBLE_NO_GC
 #include <mutex>
+#endif
 #include <new>
 #include <string>
 #include <type_traits>
@@ -589,6 +595,7 @@ inline bool g_process_exiting = false;
 inline const BabbleTypeDesc* g_user_type_descs = nullptr;
 inline uint32_t g_user_type_desc_count = 0u;
 
+#ifndef BABBLE_NO_GC
 BABBLE_TLS_ACCESSOR inline bool& tls_destroyed_flag() noexcept {
     thread_local bool destroyed = false;
     return destroyed;
@@ -641,6 +648,7 @@ inline constexpr uint32_t kGen0SweepThreshold = 4096u;
 inline constexpr uint32_t kGcUnvisited = 0u;
 inline constexpr uint32_t kGcCandidate = 1u;
 inline constexpr uint32_t kGcLive      = 2u;
+#endif // !BABBLE_NO_GC
 
 inline void destroy_builtin(BabbleHeader* h) noexcept;
 inline void trace_mut_builtin(BabbleHeader* h, void (*visit)(BabbleHeader*, void*), void* ctx) noexcept;
@@ -684,6 +692,35 @@ inline void dispatch_clear_mut(BabbleHeader* h) noexcept {
 // Upper byte of BabbleHeader::flags (`flags >> 8`) encodes the slab size class (`0` = large malloc / ASAN,
 // `1..10` = 16-byte-aligned size classes `32..512` B), keeping zero per-object memory overhead while enabling
 // 3-instruction zero-atomic thread-local alloc/free and lock-free MPSC cross-thread frees (`remote_free`).
+// Under `BABBLE_NO_GC` (`-target native-nogc`, `BIP050-I5`), slab pages and TLS cycle rings are omitted so
+// embedded MCUs (`ESP32` ~320 KB SRAM) never reserve 64 KiB slab pages or TLS cycle vectors.
+
+#ifdef BABBLE_NO_GC
+
+inline void* bb_slab_alloc(size_t total_bytes, uint16_t* out_class_flag) noexcept {
+    *out_class_flag = 0u;
+    return std::malloc(total_bytes);
+}
+
+inline void bb_slab_free(void* base, uint16_t hdr_flags) noexcept {
+    (void)hdr_flags;
+    std::free(base);
+}
+
+inline void free_raw_object(BabbleHeader* h) noexcept {
+    void* base = (h->flags & kFlagCyclicAlloc)
+        ? static_cast<void*>(bb_prefix_of(h))
+        : static_cast<void*>(h);
+    std::free(base);
+}
+
+inline void drain_drop_queue(BabbleHeader* first) noexcept {
+    if (BABBLE_UNLIKELY(g_process_exiting)) return;
+    dispatch_destroy(first);
+    free_raw_object(first);
+}
+
+#else // !BABBLE_NO_GC
 
 inline constexpr uint16_t kSlabClassShift = 8u;
 inline constexpr size_t kSlabMaxBytes = 512u;
@@ -907,6 +944,8 @@ BABBLE_NOINLINE inline void drain_drop_queue(BabbleHeader* first) noexcept {
     st.draining_drops = false;
 }
 
+#endif // !BABBLE_NO_GC
+
 } // namespace detail
 
 inline void bb_register_type_descs(const BabbleTypeDesc* descs, uint32_t count) noexcept {
@@ -944,6 +983,10 @@ inline void bb_dec_ref(const BabbleHeader* h) noexcept {
 
 inline void bb_collect_cycles(bool full = true) noexcept;
 
+#ifdef BABBLE_NO_GC
+inline void bb_link_cycle_ring(BabbleHeader*) noexcept {}
+inline void bb_collect_cycles(bool) noexcept {}
+#else
 inline void bb_link_cycle_ring(BabbleHeader* h) noexcept {
     if (!h) return;
     if (BABBLE_UNLIKELY(__atomic_load_n(&detail::g_active_threads, __ATOMIC_RELAXED) != 1u)) return;
@@ -1052,6 +1095,7 @@ inline void bb_collect_cycles(bool full) noexcept {
         bb_dec_ref(h);
     }
 }
+#endif // !BABBLE_NO_GC
 
 template <typename T>
 inline T* bb_alloc_raw(uint16_t type_id, size_t extra_bytes = 0) {

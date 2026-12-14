@@ -227,6 +227,30 @@ struct BabbleSiteSpan {
     uint16_t frame_count;
 };
 
+namespace detail {
+inline const BabbleSiteSpan* g_active_sites = nullptr;
+inline uint32_t g_active_site_count = 0u;
+inline const BabbleSiteFrame* g_active_frames = nullptr;
+
+[[noreturn]] BABBLE_NOINLINE BABBLE_COLD inline void abort_trap(
+    const char* msg, uint32_t site) noexcept {
+    std::fputs("Error: ", stderr);
+    std::fputs(msg ? msg : "trap", stderr);
+    if (g_active_sites && g_active_frames && site > 0u && site < g_active_site_count) {
+        const BabbleSiteSpan& sp = g_active_sites[site];
+        if (sp.frame_count > 0u) {
+            const BabbleSiteFrame& fr = g_active_frames[sp.first_frame];
+            if (fr.module_name && fr.line > 0) {
+                std::fprintf(stderr, " (at %s:%d)", fr.module_name, static_cast<int>(fr.line));
+            }
+        }
+    }
+    std::fputc('\n', stderr);
+    std::fflush(stderr);
+    std::abort();
+}
+} // namespace detail
+
 enum class JavaExcKind : uint8_t {
     kBabble = 0,
     kArithmetic = 1,
@@ -413,12 +437,16 @@ struct BabbleThrown {
 
 template <uint32_t Site, typename F>
 BABBLE_ALWAYS_INLINE inline decltype(auto) bcall(F&& fn) {
+#ifdef BABBLE_NO_EXCEPTIONS
+    return fn();
+#else
     try {
         return fn();
     } catch (BabbleThrown& e) {
         e.push_cold(Site);
         throw;
     }
+#endif
 }
 
 template <typename F>
@@ -436,6 +464,10 @@ inline FinallyGuard<std::decay_t<F>> make_finally(F&& fn) noexcept {
 template <typename F>
 struct ThrowingFinallyGuard {
     F fn;
+#ifdef BABBLE_NO_EXCEPTIONS
+    explicit ThrowingFinallyGuard(F f) noexcept : fn(std::move(f)) {}
+    ~ThrowingFinallyGuard() { fn(); }
+#else
     int uncaught_at_entry;
     explicit ThrowingFinallyGuard(F f) noexcept
         : fn(std::move(f)), uncaught_at_entry(std::uncaught_exceptions()) {}
@@ -444,6 +476,7 @@ struct ThrowingFinallyGuard {
             fn();
         }
     }
+#endif
 };
 
 template <typename F>
@@ -455,40 +488,69 @@ inline RcStr bb_any_to_str(const BabbleHeader* h, uint32_t site = 0u);
 
 [[noreturn]] BABBLE_NOINLINE BABBLE_COLD inline void bb_throw_msg(
     const char* msg, uint32_t site, bool java_arith = false) {
+#ifdef BABBLE_NO_EXCEPTIONS
+    (void)java_arith;
+    detail::abort_trap(msg, site);
+#else
     throw BabbleThrown(RcExc::create(RcStr::from_cstr(msg), RcExc(), java_arith), site);
+#endif
 }
 
 [[noreturn]] BABBLE_NOINLINE BABBLE_COLD inline void bb_throw_str(
     RcStr msg, uint32_t site, bool java_arith = false) {
+#ifdef BABBLE_NO_EXCEPTIONS
+    (void)java_arith;
+    detail::abort_trap(msg.is_null() ? "null" : msg.c_str(), site);
+#else
     throw BabbleThrown(RcExc::create(std::move(msg), RcExc(), java_arith), site);
+#endif
 }
 
 [[noreturn]] BABBLE_NOINLINE BABBLE_COLD inline void bb_throw_java_msg(
     JavaExcKind jkind, const char* msg, uint32_t site) {
+#ifdef BABBLE_NO_EXCEPTIONS
+    (void)jkind;
+    detail::abort_trap(msg, site);
+#else
     throw BabbleThrown(RcExc::create(RcStr::from_cstr(msg), RcExc(), jkind == JavaExcKind::kArithmetic, jkind), site);
+#endif
 }
 
 [[noreturn]] BABBLE_NOINLINE BABBLE_COLD inline void bb_throw_java_str(
     JavaExcKind jkind, RcStr msg, uint32_t site) {
+#ifdef BABBLE_NO_EXCEPTIONS
+    (void)jkind;
+    detail::abort_trap(msg.is_null() ? "null" : msg.c_str(), site);
+#else
     throw BabbleThrown(RcExc::create(std::move(msg), RcExc(), jkind == JavaExcKind::kArithmetic, jkind), site);
+#endif
 }
 
 [[noreturn]] BABBLE_NOINLINE BABBLE_COLD inline void bb_throw_exc(const RcExc& exc, uint32_t site) {
     if (exc.is_null()) {
         bb_throw_msg("Cannot throw null", site);
     }
+#ifdef BABBLE_NO_EXCEPTIONS
+    RcStr m = exc.get_message();
+    detail::abort_trap(m.is_null() ? "BabbleException" : m.c_str(), site);
+#else
     throw BabbleThrown(exc, site);
+#endif
 }
 
 [[noreturn]] BABBLE_NOINLINE BABBLE_COLD inline void bb_throw_any(const BabbleAny& val, uint32_t site) {
     if (val.is_null()) {
         bb_throw_msg("Cannot throw null", site);
     }
+#ifdef BABBLE_NO_EXCEPTIONS
+    detail::abort_trap("Uncaught thrown value", site);
+#else
     if (val->hdr.type_id == TypeIds::kException) {
         throw BabbleThrown(RcExc::retain(reinterpret_cast<BabbleExceptionObj*>(val.get())), site);
     }
     RcStr rendered = bb_any_to_str(&val->hdr, site);
     throw BabbleThrown(val, RcExc::create(std::move(rendered)), site);
+#endif
 }
 
 inline void bb_attach_suppressed(BabbleThrown& primary, const BabbleThrown& secondary) {
@@ -561,15 +623,29 @@ inline RcStr bb_to_str(char16_t ch) {
 }
 
 namespace detail {
-// Shortest round-trip formatter matching java.lang.Double.toString / Float.toString:
+// Shortest round-trip formatter matching java.lang.Double.toString / Float.toString into a
+// caller-supplied 64-byte stack buffer (`0` heap allocations):
 // plain decimal for 1e-3 <= |v| < 1e7, scientific '<d>.<rest>E<exp>' outside.
-inline RcStr format_fp_java(double v, bool is_f32) {
-    if (std::isnan(v)) return RcStr::from_utf8("NaN", 3);
+inline uint32_t format_fp_java_buf(double v, bool is_f32, char (&out)[64]) noexcept {
+    if (std::isnan(v)) {
+        std::memcpy(out, "NaN", 3);
+        return 3u;
+    }
     if (std::isinf(v)) {
-        return std::signbit(v) ? RcStr::from_utf8("-Infinity", 9) : RcStr::from_utf8("Infinity", 8);
+        if (std::signbit(v)) {
+            std::memcpy(out, "-Infinity", 9);
+            return 9u;
+        }
+        std::memcpy(out, "Infinity", 8);
+        return 8u;
     }
     if (v == 0.0) {
-        return std::signbit(v) ? RcStr::from_utf8("-0.0", 4) : RcStr::from_utf8("0.0", 3);
+        if (std::signbit(v)) {
+            std::memcpy(out, "-0.0", 4);
+            return 4u;
+        }
+        std::memcpy(out, "0.0", 3);
+        return 3u;
     }
     bool neg = std::signbit(v);
     double av = neg ? -v : v;
@@ -606,7 +682,6 @@ inline RcStr format_fp_java(double v, bool is_f32) {
         --ndig;
     }
 
-    char out[64];
     int pos = 0;
     if (neg) out[pos++] = '-';
 
@@ -638,7 +713,13 @@ inline RcStr format_fp_java(double v, bool is_f32) {
         out[pos++] = 'E';
         pos += std::snprintf(out + pos, sizeof(out) - static_cast<size_t>(pos), "%d", exp10);
     }
-    return RcStr::from_utf8(out, static_cast<uint32_t>(pos));
+    return static_cast<uint32_t>(pos);
+}
+
+inline RcStr format_fp_java(double v, bool is_f32) {
+    char out[64];
+    uint32_t len = format_fp_java_buf(v, is_f32, out);
+    return RcStr::from_utf8(out, len);
 }
 } // namespace detail
 

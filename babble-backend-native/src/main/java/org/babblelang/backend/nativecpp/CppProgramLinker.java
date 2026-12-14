@@ -7,7 +7,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import org.babblelang.analysis.CompilationTarget;
 import org.babblelang.analysis.model.Capability;
 import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.analysis.model.PrimitiveKind;
@@ -110,7 +109,7 @@ public final class CppProgramLinker {
                                         m.hir(), m.staticImports().keySet()))
                         .toList();
         List<PortabilityChecker.Diagnostic> portErrors =
-                PortabilityChecker.checkInputs(portInputs, CompilationTarget.NATIVE);
+                PortabilityChecker.checkInputs(portInputs, options.target());
         if (!portErrors.isEmpty()) {
             return new LinkResult(false, portErrors, null);
         }
@@ -129,8 +128,7 @@ public final class CppProgramLinker {
         return "babble::RcStr::immortal(kStrLit_" + idx + ".as_str())";
     }
 
-    private ModuleEntry findExternalModule(
-            ModuleEntry caller, String moduleKey, String moduleName) {
+    ModuleEntry findExternalModule(ModuleEntry caller, String moduleKey, String moduleName) {
         Integer targetModIdx = moduleKey != null ? moduleIndexByKey.get(moduleKey) : null;
         if (targetModIdx == null && moduleName != null && caller != null) {
             targetModIdx = caller.staticImportTargets.get(moduleName);
@@ -243,6 +241,7 @@ public final class CppProgramLinker {
         }
         // Phase 3: Finalize field layouts, constructors, interface bitsets, and $ITable slots
         objects.resolveLayoutsAndITables();
+        CppNoGcChecker.check(this);
 
         if (!errors.isEmpty()) {
             return new LinkResult(false, List.copyOf(errors), null);
@@ -278,10 +277,18 @@ public final class CppProgramLinker {
             return new LinkResult(false, List.copyOf(errors), null);
         }
 
-        String canonicalBody = assembleCanonicalBody(structSb, renderedFuncs, renderedInits);
+        String canonicalBody =
+                CppTranslationUnitAssembler.assembleCanonicalBody(
+                        this, structSb, renderedFuncs, renderedInits);
         String fullTu =
-                assembleFullTranslationUnit(
-                        structSb, declSb, runtimeDefSb, typeTableSb, renderedFuncs, renderedInits);
+                CppTranslationUnitAssembler.assembleFullTranslationUnit(
+                        this,
+                        structSb,
+                        declSb,
+                        runtimeDefSb,
+                        typeTableSb,
+                        renderedFuncs,
+                        renderedInits);
         return new LinkResult(
                 true,
                 List.of(),
@@ -716,6 +723,7 @@ public final class CppProgramLinker {
         if (expr == null) return;
         switch (expr) {
             case HirExpr.Def d -> {
+                scanExprVars(me, hir, d.value());
                 if (d.var() != null && d.value() != null) {
                     if (!d.var().mutable() && !d.var().cell() && !d.var().capturedByValue()) {
                         Integer fnTarget = resolveCaptureFreeFnAlias(me, hir, d.value());
@@ -763,7 +771,6 @@ public final class CppProgramLinker {
                         }
                     }
                 }
-                scanExprVars(me, hir, d.value());
             }
             case HirExpr.NameAssign a -> {
                 me.topLevelFnBindings.remove(a.name());
@@ -1033,204 +1040,5 @@ public final class CppProgramLinker {
             }
             default -> {}
         }
-    }
-
-    private String assembleCanonicalBody(
-            StringBuilder structSb,
-            List<CppModuleModel.RenderedFunc> funcs,
-            List<CppModuleModel.RenderedInit> inits) {
-        StringBuilder sb = new StringBuilder(2048);
-        if (!structSb.isEmpty()) {
-            sb.append(structSb).append('\n');
-        }
-        for (ModuleEntry me : modules) {
-            for (GlobalEntry ge : me.globals.values()) {
-                sb.append("static ")
-                        .append(ge.type().cppName())
-                        .append(' ')
-                        .append(ge.cppName())
-                        .append(" = ")
-                        .append(ge.type().defaultInitExpr())
-                        .append(";\n");
-            }
-        }
-        if (!sb.isEmpty()) {
-            sb.append('\n');
-        }
-        for (CppModuleModel.RenderedFunc fn : funcs) {
-            sb.append(fn.definition()).append("\n\n");
-        }
-        for (CppModuleModel.RenderedInit init : inits) {
-            sb.append(init.definition()).append("\n\n");
-        }
-        return sb.toString().strip();
-    }
-
-    private String assembleFullTranslationUnit(
-            StringBuilder structSb,
-            StringBuilder declSb,
-            StringBuilder runtimeDefSb,
-            StringBuilder typeTableSb,
-            List<CppModuleModel.RenderedFunc> funcs,
-            List<CppModuleModel.RenderedInit> inits) {
-        StringBuilder sb = new StringBuilder(8192);
-        sb.append("// Generated by babblec -target native (BIP050-I2)\n");
-        sb.append("#include \"babble_rt.hpp\"\n\n");
-
-        // 1. Immortal static UTF-8 string literals (rendered after all bodies interned their
-        // literals!)
-        if (!stringPool.isEmpty()) {
-            for (Map.Entry<String, Integer> e : stringPool.entrySet()) {
-                String text = e.getKey();
-                int idx = e.getValue();
-                int utf8Len = CppNameMangler.utf8Length(text);
-                int utf16Len = text.length();
-                sb.append("static const babble::StaticBabbleString<")
-                        .append(utf8Len + 1)
-                        .append("> kStrLit_")
-                        .append(idx)
-                        .append(" = {{babble::kImmortalRc, 0, 1}, ")
-                        .append(utf8Len)
-                        .append("u, ")
-                        .append(utf16Len)
-                        .append("u, 0, nullptr, ")
-                        .append(CppNameMangler.formatCStringLiteral(text))
-                        .append("};\n");
-            }
-            sb.append('\n');
-        }
-
-        // 2. BIP062 site & [inlined] frame tables
-        siteTable.emitCppTables(sb);
-
-        // 3. POD structs, heap class structs, $ITables, closure envs, and class/enum globals
-        sb.append(structSb);
-
-        // 4. Module init states and top-level globals
-        for (ModuleEntry me : modules) {
-            sb.append("static uint8_t g_bb_mstate_").append(me.index).append(" = 0;\n");
-            for (GlobalEntry ge : me.globals.values()) {
-                sb.append("static ")
-                        .append(ge.type().cppName())
-                        .append(' ')
-                        .append(ge.cppName())
-                        .append(" = ")
-                        .append(ge.type().defaultInitExpr())
-                        .append(";\n");
-                sb.append("static bool ").append(ge.cppName()).append("_def = false;\n");
-            }
-        }
-        sb.append('\n');
-
-        // 5. Forward declarations
-        for (ModuleEntry me : modules) {
-            sb.append("static void ").append(me.initCppName).append("();\n");
-        }
-        for (CppModuleModel.RenderedFunc fn : funcs) {
-            sb.append(fn.declaration()).append('\n');
-        }
-        sb.append(declSb).append('\n');
-
-        // 6. Function, constructor, runtime hook, $ITable, and module init definitions
-        for (CppModuleModel.RenderedFunc fn : funcs) {
-            sb.append(fn.definition()).append("\n\n");
-        }
-        sb.append(runtimeDefSb);
-        sb.append(typeTableSb);
-        for (CppModuleModel.RenderedInit init : inits) {
-            sb.append(init.definition()).append("\n\n");
-        }
-
-        // 7. Deterministic global teardown & entry point main()
-        sb.append("static void bb_shutdown_program() noexcept {\n");
-        sb.append("    babble::rt::shutdown_parallel_pool();\n");
-        for (int i = modules.size() - 1; i >= 0; i--) {
-            ModuleEntry me = modules.get(i);
-            for (GlobalEntry ge : me.globals.values()) {
-                if (!ge.type().isTriviallyDestructible()) {
-                    sb.append("    ")
-                            .append(ge.cppName())
-                            .append(" = ")
-                            .append(ge.type().defaultInitExpr())
-                            .append(";\n");
-                }
-            }
-        }
-        for (CppObjectModel.ClassInfo ci : objects.allClasses) {
-            if (ci.hir.isObject() && !ci.perEval && ci.objectSingletonName != null) {
-                sb.append("    ").append(ci.objectSingletonName).append(" = babble::kNull;\n");
-            }
-            if (ci.hir.isEnum() && ci.hir.enumInfo() != null) {
-                sb.append("    ").append(ci.enumValuesListName).append(" = babble::kNull;\n");
-                int n = ci.hir.enumInfo().constants().size();
-                for (int k = 0; k < n; k++) {
-                    sb.append("    ")
-                            .append(ci.enumConstArrayName)
-                            .append('[')
-                            .append(k)
-                            .append("] = babble::kNull;\n");
-                }
-            }
-            if (ci.perEval) continue;
-            for (Map.Entry<String, String> sf : ci.staticFieldGlobals.entrySet()) {
-                CppType sft = ci.staticFieldTypes.get(sf.getKey());
-                if (sft != null && !sft.isTriviallyDestructible()) {
-                    sb.append("    ")
-                            .append(sf.getValue())
-                            .append(" = ")
-                            .append(sft.defaultInitExpr())
-                            .append(";\n");
-                }
-            }
-        }
-        for (CppObjectModel.IfaceInfo ii : objects.allIfaces) {
-            if (!ii.captures.isEmpty()) {
-                sb.append("    g_last_ev_if_").append(ii.ifaceId).append(" = babble::kNull;\n");
-            }
-            if (ii.perEval) continue;
-            for (Map.Entry<String, String> sf : ii.staticFieldGlobals.entrySet()) {
-                CppType sft = ii.staticFieldTypes.get(sf.getKey());
-                if (sft != null && !sft.isTriviallyDestructible()) {
-                    sb.append("    ")
-                            .append(sf.getValue())
-                            .append(" = ")
-                            .append(sft.defaultInitExpr())
-                            .append(";\n");
-                }
-            }
-        }
-        sb.append("    babble::detail::cli_args_holder() = babble::kNull;\n");
-        sb.append("    babble::bb_collect_cycles(true);\n");
-        sb.append("    babble::detail::g_process_exiting = true;\n");
-        sb.append("}\n\n");
-
-        String mainInit = modules.isEmpty() ? null : modules.get(0).initCppName;
-        sb.append("int main(int argc, char** argv) {\n");
-        sb.append("    babble::rt::install_stack_overflow_guard();\n");
-        if (!objects.allClasses.isEmpty()) {
-            sb.append("    babble::bb_register_type_descs(g_user_type_descs, ")
-                    .append(objects.allClasses.size())
-                    .append("u);\n");
-        }
-        sb.append("    babble::bb_init_cli_args(argc, argv);\n");
-        if (mainInit != null) {
-            sb.append("    try {\n");
-            sb.append("        ").append(mainInit).append("();\n");
-            sb.append("        std::fflush(stdout);\n");
-            sb.append("        bb_shutdown_program();\n");
-            sb.append("        return 0;\n");
-            sb.append("    } catch (const babble::BabbleThrown& e) {\n");
-            sb.append("        std::fflush(stdout);\n");
-            sb.append(
-                    "        int _ec = babble::bb_report_uncaught(e, g_babble_sites, kBabbleSiteCount, g_babble_frames);\n");
-            sb.append("        bb_shutdown_program();\n");
-            sb.append("        return _ec;\n");
-            sb.append("    }\n");
-        } else {
-            sb.append("    bb_shutdown_program();\n");
-            sb.append("    return 0;\n");
-        }
-        sb.append("}\n");
-        return sb.toString();
     }
 }

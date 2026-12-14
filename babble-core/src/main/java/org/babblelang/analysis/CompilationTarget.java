@@ -24,7 +24,12 @@ public enum CompilationTarget {
      * Native Cosmopolitan C++17 / APE executable and C++17 source backend ({@code babblec -target
      * native}, {@code BIP050-I1}).
      */
-    NATIVE("native", List.of(".native.ba", ".ba"));
+    NATIVE("native", List.of(".native.ba", ".ba")),
+    /**
+     * Static GC-free / exception-free restricted C++17 backend for embedded and bare-metal targets
+     * such as {@code ESP32} ({@code babblec -target native-nogc}, {@code BIP050-I5}).
+     */
+    NATIVE_NOGC("native-nogc", List.of(".native-nogc.ba", ".native.ba", ".ba"));
 
     private final String cliName;
     private final List<String> overlaySuffixes;
@@ -59,7 +64,11 @@ public enum CompilationTarget {
     }
 
     public boolean isNative() {
-        return this == NATIVE;
+        return this == NATIVE || this == NATIVE_NOGC;
+    }
+
+    public boolean isNativeNoGc() {
+        return this == NATIVE_NOGC;
     }
 
     /**
@@ -77,6 +86,7 @@ public enum CompilationTarget {
             case "wasm-js", "wasm_js" -> WASM_JS;
             case "wasm-bare", "wasm_bare" -> WASM_BARE;
             case "native" -> NATIVE;
+            case "native-nogc", "native_nogc" -> NATIVE_NOGC;
             case "wasm-wasi", "wasm_wasi" ->
                     throw new IllegalArgumentException(
                             "Target wasm-wasi is deferred until the WasmGC Component Model Canonical ABI stabilizes (BIP025-D8)");
@@ -84,7 +94,7 @@ public enum CompilationTarget {
                     throw new IllegalArgumentException(
                             "Unknown compilation target: "
                                     + raw
-                                    + " (expected jvm, wasm-js, wasm-bare, or native)");
+                                    + " (expected jvm, wasm-js, wasm-bare, native, or native-nogc)");
         };
     }
 }

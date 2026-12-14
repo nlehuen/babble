@@ -61,12 +61,13 @@ public final class Main {
               --deny-warnings        treat compiler warnings (W00xx) as fatal errors (alias: -Werror)
               --explain CODE         show detailed documentation and examples for a diagnostic code
               -help                  this text
-            Or: java -jar babble.jar -compile main.ba [-target jvm|wasm-js|wasm-bare|native] [-o app.jar|app.wasm|app.com|cpp_dir] [-root dir] [-I dir]... [-path dirs] [--no-std-override] [-O0|-O1|-O2] [-dbg] [--no-embed-sources] [-wasm-opt] [--emit-cpp] [-arch fat|host] [-cpu baseline|x86-64-v3|native] [-gc rc|none] [-cxx compiler] [-zip dir] [--error-format=rich|plain|json] [--color=auto|always|never] [--max-errors=N] [--deny-warnings]
+            Or: java -jar babble.jar -compile main.ba [-target jvm|wasm-js|wasm-bare|native|native-nogc] [-o app.jar|app.wasm|app.com|cpp_dir] [-root dir] [-I dir]... [-path dirs] [--no-std-override] [-O0|-O1|-O2] [-dbg] [--no-embed-sources] [-wasm-opt] [--emit-cpp] [-arch fat|host] [-cpu baseline|x86-64-v3|native] [-gc rc|none|zero] [-cxx compiler] [-zip dir] [--error-format=rich|plain|json] [--color=auto|always|never] [--max-errors=N] [--deny-warnings]
               Compiles a program, main.ba and the modules it imports, into a jar that runs on a plain JRE
               (java -jar app.jar [arguments...]), a WebAssembly 3.0 module (-target wasm-js writes app.wasm
               and a Node.js/browser app.mjs loader; -target wasm-bare writes a standalone app.wasm), or a
-              native Cosmopolitan APE / C++17 executable (-target native; pass --emit-cpp to dump the
-              generated restricted C++17 translation unit, babble_rt.hpp, and compile.sh for inspection).
+              native Cosmopolitan APE / C++17 executable (-target native, or -target native-nogc with -gc
+              none|zero for embedded / ESP32 -fno-exceptions targets; pass --emit-cpp to dump the generated
+              restricted C++17 translation unit, babble_rt.hpp, and compile.sh for inspection).
               Modules are under -root, by default main.ba's directory; -dbg keeps full debug metadata
               (JVM LocalVariableTable, SMAP, .debug sidecars; Wasm full name section & .wasm.map; Native
               #line directives, unstripped symbols & [inlined] frames); --no-embed-sources omits
@@ -523,29 +524,30 @@ public final class Main {
                 out.println(
                         "Wrote " + output + ": " + count + (count == 1 ? " module" : " modules"));
             } else if (target.isNative()) {
-                org.babblelang.compiler.AotRequest.NativeOptions nativeOpts;
+                int count;
                 try {
-                    nativeOpts =
+                    org.babblelang.compiler.AotRequest.NativeOptions nativeOpts =
                             new org.babblelang.compiler.AotRequest.NativeOptions(
                                     nativeArch, nativeCpu, nativeGc, nativeCxx, nativeZipDir);
+                    count =
+                            org.babblelang.compiler.Babblec.compileNative(
+                                    target,
+                                    main,
+                                    root,
+                                    output,
+                                    emitCpp,
+                                    context,
+                                    optLevel,
+                                    debug,
+                                    embedSourcesContent,
+                                    searchPath,
+                                    allowStdOverride,
+                                    nativeOpts);
                 } catch (IllegalArgumentException e) {
                     err.println("Error: " + e.getMessage());
                     err.flush();
                     return USAGE_ERROR;
                 }
-                int count =
-                        org.babblelang.compiler.Babblec.compileNative(
-                                main,
-                                root,
-                                output,
-                                emitCpp,
-                                context,
-                                optLevel,
-                                debug,
-                                embedSourcesContent,
-                                searchPath,
-                                allowStdOverride,
-                                nativeOpts);
                 out.println(
                         "Wrote " + output + ": " + count + (count == 1 ? " module" : " modules"));
             } else {

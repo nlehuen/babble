@@ -53,18 +53,20 @@ public record AotRequest(
     }
 
     /**
-     * Target-specific options for {@link CompilationTarget#NATIVE} ({@code BIP050-I1}).
+     * Target-specific options for {@link CompilationTarget#NATIVE} and {@link
+     * CompilationTarget#NATIVE_NOGC} ({@code BIP050-I1}, {@code BIP050-I5}).
      *
      * @param arch {@code "fat"} (default APE fat binary) or {@code "host"}
      * @param cpu {@code "baseline"} (default), {@code "x86-64-v3"}, or {@code "native"}
-     * @param gc {@code "rc"} (default) or {@code "none"}
+     * @param gc {@code "rc"} (default on {@code native}), {@code "none"} (default on {@code
+     *     native-nogc}, deterministic {@code unique} heap), or {@code "zero"} (zero-heap embedded)
      * @param cxxCompiler optional explicit C++17 compiler binary/path override ({@code -cxx})
      * @param zipDir optional {@code /zip/...} asset directory to bundle into APE ({@code -zip})
      */
     public record NativeOptions(
             String arch, String cpu, String gc, String cxxCompiler, Path zipDir) {
         public static final NativeOptions DEFAULTS =
-                new NativeOptions("fat", "baseline", "rc", null, null);
+                new NativeOptions("fat", "baseline", null, null, null);
     }
 
     public AotRequest {
@@ -295,8 +297,40 @@ public record AotRequest(
             List<Path> searchPaths,
             Boolean allowStdOverride,
             NativeOptions nativeOptions) {
-        return new AotRequest(
+        return nativeTarget(
                 CompilationTarget.NATIVE,
+                mainScript,
+                sourceRoot,
+                outputPath,
+                emitCpp,
+                context,
+                optLevel,
+                debug,
+                embedSourcesContent,
+                searchPaths,
+                allowStdOverride,
+                nativeOptions);
+    }
+
+    /**
+     * Creates a native ({@link CompilationTarget#NATIVE} or {@link CompilationTarget#NATIVE_NOGC})
+     * executable or C++17 source emission request ({@code BIP050-I1}, {@code BIP050-I5}).
+     */
+    public static AotRequest nativeTarget(
+            CompilationTarget target,
+            Path mainScript,
+            Path sourceRoot,
+            Path outputPath,
+            boolean emitCpp,
+            ScriptContext context,
+            Integer optLevel,
+            boolean debug,
+            boolean embedSourcesContent,
+            List<Path> searchPaths,
+            Boolean allowStdOverride,
+            NativeOptions nativeOptions) {
+        return new AotRequest(
+                target != null ? target : CompilationTarget.NATIVE,
                 emitCpp ? Mode.CPP_SOURCE : Mode.NATIVE_EXECUTABLE,
                 mainScript,
                 sourceRoot,

@@ -8,9 +8,13 @@ import org.babblelang.compiler.AotBackend;
 import org.babblelang.compiler.AotRequest;
 import org.babblelang.compiler.AotResult;
 
-/** {@link AotBackend} service provider for {@link CompilationTarget#NATIVE} ({@code BIP050-I1}). */
+/**
+ * {@link AotBackend} service provider for {@link CompilationTarget#NATIVE} and {@link
+ * CompilationTarget#NATIVE_NOGC} ({@code BIP050-I1}, {@code BIP050-I5}).
+ */
 public final class NativeAotBackend implements AotBackend {
-    private static final Set<CompilationTarget> TARGETS = Set.of(CompilationTarget.NATIVE);
+    private static final Set<CompilationTarget> TARGETS =
+            Set.of(CompilationTarget.NATIVE, CompilationTarget.NATIVE_NOGC);
 
     @Override
     public Set<CompilationTarget> supportedTargets() {

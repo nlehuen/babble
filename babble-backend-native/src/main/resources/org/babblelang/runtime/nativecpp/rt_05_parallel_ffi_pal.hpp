@@ -5,6 +5,15 @@
 
 #pragma once
 
+#if defined(BABBLE_NO_EXCEPTIONS) || defined(ESP_PLATFORM)
+namespace babble {
+namespace rt {
+inline void install_stack_overflow_guard() noexcept {}
+inline void shutdown_parallel_pool() noexcept {}
+} // namespace rt
+} // namespace babble
+#else
+
 #include <arpa/inet.h>
 #include <csignal>
 #include <dirent.h>
@@ -1829,3 +1838,5 @@ inline BabbleAny net_http_request_raw(
 
 } // namespace rt
 } // namespace babble
+
+#endif // !BABBLE_NO_EXCEPTIONS && !ESP_PLATFORM

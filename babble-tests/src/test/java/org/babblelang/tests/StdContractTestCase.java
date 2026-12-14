@@ -115,6 +115,10 @@ public class StdContractTestCase {
         Assertions.assertEquals("native", CompilationTarget.NATIVE.cliName());
         Assertions.assertEquals(
                 List.of(".native.ba", ".ba"), CompilationTarget.NATIVE.overlaySuffixes());
+        Assertions.assertEquals("native-nogc", CompilationTarget.NATIVE_NOGC.cliName());
+        Assertions.assertEquals(
+                List.of(".native-nogc.ba", ".native.ba", ".ba"),
+                CompilationTarget.NATIVE_NOGC.overlaySuffixes());
     }
 
     @Test

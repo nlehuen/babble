@@ -141,7 +141,7 @@ final class CppObjectRuntimeEmitter {
                     emitConstructor(ci, ctor, defSb);
                 }
                 if (ci.hir.isObject() && !ci.perEval) {
-                    emitObjectInit(ci, defSb);
+                    itables.typeTables.emitObjectInit(ci, defSb);
                 }
             }
             emitClassHooksITablesAndClassVal(ci, defSb);
@@ -280,18 +280,23 @@ final class CppObjectRuntimeEmitter {
         }
     }
 
-    private static void emitGuardedInitFn(StringBuilder defSb, String fnName, EmitCtx ctx) {
+    private void emitGuardedInitFn(StringBuilder defSb, String fnName, EmitCtx ctx) {
         defSb.append("static void ").append(fnName).append("() {\n");
         defSb.append("    if (").append(fnName).append("_state != 0) return;\n");
         defSb.append("    ").append(fnName).append("_state = 1;\n");
         if (ctx.out.length() > 0 || ctx.prologue.length() > 0) {
-            defSb.append("    try {\n");
-            defSb.append(ctx.prologue);
-            defSb.append(ctx.out);
-            defSb.append("    } catch (...) {\n");
-            defSb.append("        ").append(fnName).append("_state = 0;\n");
-            defSb.append("        throw;\n");
-            defSb.append("    }\n");
+            if (fe.linker.options.isNoGc()) {
+                defSb.append(ctx.prologue);
+                defSb.append(ctx.out);
+            } else {
+                defSb.append("    try {\n");
+                defSb.append(ctx.prologue);
+                defSb.append(ctx.out);
+                defSb.append("    } catch (...) {\n");
+                defSb.append("        ").append(fnName).append("_state = 0;\n");
+                defSb.append("        throw;\n");
+                defSb.append("    }\n");
+            }
         }
         defSb.append("    ").append(fnName).append("_state = 2;\n}\n\n");
     }
@@ -691,27 +696,6 @@ final class CppObjectRuntimeEmitter {
             return CppNameMangler.localVarName(p.name(), p.var().id());
         }
         return "p_" + CppNameMangler.sanitize(p.name()) + "_" + idx;
-    }
-
-    private void emitObjectInit(ClassInfo ci, StringBuilder defSb) {
-        CppType objT = ci.instanceType(Capability.MUT_SHARED, BorrowFlavor.NONE, false);
-        CtorInfo ctor = ci.ctors.get(0);
-        defSb.append("static ")
-                .append(objT.cppName())
-                .append(' ')
-                .append(ci.objectInitFnName)
-                .append("() {\n");
-        defSb.append("    if (")
-                .append(ci.objectInitFnName)
-                .append("_state == 2) return ")
-                .append(ci.objectSingletonName)
-                .append(";\n");
-        defSb.append("    ").append(ci.staticInitFnName).append("();\n");
-        defSb.append("    ").append(ci.objectInitFnName).append("_state = 1;\n");
-        defSb.append("    auto _inst = ").append(ctor.cppName()).append("();\n");
-        defSb.append("    ").append(ci.objectSingletonName).append(" = std::move(_inst);\n");
-        defSb.append("    ").append(ci.objectInitFnName).append("_state = 2;\n");
-        defSb.append("    return ").append(ci.objectSingletonName).append(";\n}\n\n");
     }
 
     private void emitClassHooksITablesAndClassVal(ClassInfo ci, StringBuilder defSb) {
@@ -1129,7 +1113,7 @@ final class CppObjectRuntimeEmitter {
                         "_set_member(babble::BabbleHeader* h, const char* member, const babble::BabbleAny& val, uint32_t site) {\n");
         defSb.append("    auto* o = reinterpret_cast<")
                 .append(tag)
-                .append("*>(h); (void)o; (void)val;\n");
+                .append("*>(h); (void)o; (void)member; (void)val;\n");
         if (ci.hir.isEnum()) {
             defSb.append(
                     "    babble::bb_throw_msg(\"Enum constants are immutable\", site);\n}\n\n");

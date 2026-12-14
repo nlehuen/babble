@@ -29,7 +29,7 @@ final class CppITableAndTypeTableEmitter {
     private final CppFunctionEmitter fe;
     private final CppObjectModel objects;
     private final CppObjectRuntimeEmitter runtimeEmitter;
-    private final CppTypeTableEmitter typeTables;
+    final CppTypeTableEmitter typeTables;
 
     CppITableAndTypeTableEmitter(
             CppFunctionEmitter fe, CppObjectModel objects, CppObjectRuntimeEmitter runtimeEmitter) {

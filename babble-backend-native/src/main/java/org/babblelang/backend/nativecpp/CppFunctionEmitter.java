@@ -477,13 +477,18 @@ final class CppFunctionEmitter {
         full.append("    if (g_bb_mstate_").append(me.index).append(" != 0) return;\n");
         full.append("    g_bb_mstate_").append(me.index).append(" = 1;\n");
         if (!stmts.isEmpty()) {
-            full.append("    try {\n");
-            full.append(ctx.prologue);
-            full.append(ctx.out);
-            full.append("    } catch (...) {\n");
-            full.append("        g_bb_mstate_").append(me.index).append(" = 0;\n");
-            full.append("        throw;\n");
-            full.append("    }\n");
+            if (linker.options.isNoGc()) {
+                full.append(ctx.prologue);
+                full.append(ctx.out);
+            } else {
+                full.append("    try {\n");
+                full.append(ctx.prologue);
+                full.append(ctx.out);
+                full.append("    } catch (...) {\n");
+                full.append("        g_bb_mstate_").append(me.index).append(" = 0;\n");
+                full.append("        throw;\n");
+                full.append("    }\n");
+            }
         }
         full.append("    g_bb_mstate_").append(me.index).append(" = 2;\n");
         full.append('}');

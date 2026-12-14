@@ -234,6 +234,9 @@ public final class PortabilityChecker {
     private PortabilityChecker() {}
 
     public static String targetLabel(CompilationTarget target) {
+        if (target == CompilationTarget.NATIVE_NOGC) {
+            return "native-nogc";
+        }
         if (target != null && target.isNative()) {
             return "native";
         }

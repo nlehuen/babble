@@ -10,16 +10,7 @@ import org.babblelang.ir.hir.HirFunction;
 import org.babblelang.ir.hir.HirParam;
 import org.babblelang.ir.hir.HirVar;
 
-/**
- * Restricted C++17 static type representation for {@code BIP050-I1} and {@code BIP050-I2}.
- *
- * <p>Covers all 8 unboxed scalar primitives, {@code babble::Opt<T>} for nullable scalars, {@code <=
- * 32} B unboxed POD {@code record} structs ({@code BIP050-D5}), {@code babble::RcStr}, {@code
- * babble::RcExc}, uniform 8-byte intrusive 2x3 capability smart pointers ({@code unique_ptr},
- * cycle-free {@code shared_ptr<const T>}, {@code mut_shared_ptr<T>}, raw pointer borrows, and
- * {@code loan_ptr<T>}, {@code BIP050-D2}), typed primitive/POD/reference arrays, core collections,
- * tuples, ranges, closures, and polymorphic {@code babble::BabbleAny}.
- */
+/** Restricted C++17 static type representation for {@code BIP050-I1}..{@code BIP050-I5}. */
 public final class CppTypes {
     private CppTypes() {}
 
@@ -31,26 +22,17 @@ public final class CppTypes {
 
     /** Callback lookup supplied by {@link CppObjectModel} during closed-world linking. */
     public interface TypeResolver {
-        TypeResolver NONE =
-                new TypeResolver() {
-                    @Override
-                    public CppType resolveByTypeId(
-                            String typeId, Capability cap, BorrowFlavor borrow, boolean nullable) {
-                        return null;
-                    }
+        TypeResolver NONE = new TypeResolver() {};
 
-                    @Override
-                    public CppType resolveByJvmDescriptor(
-                            String jvmDesc, Capability cap, BorrowFlavor borrow, boolean nullable) {
-                        return null;
-                    }
-                };
+        default CppType resolveByTypeId(
+                String typeId, Capability cap, BorrowFlavor borrow, boolean nullable) {
+            return null;
+        }
 
-        CppType resolveByTypeId(
-                String typeId, Capability cap, BorrowFlavor borrow, boolean nullable);
-
-        CppType resolveByJvmDescriptor(
-                String jvmDesc, Capability cap, BorrowFlavor borrow, boolean nullable);
+        default CppType resolveByJvmDescriptor(
+                String jvmDesc, Capability cap, BorrowFlavor borrow, boolean nullable) {
+            return null;
+        }
 
         default CppType resolveClassInCurrentModule(
                 int classId, Capability cap, BorrowFlavor borrow, boolean nullable) {
@@ -62,6 +44,15 @@ public final class CppTypes {
                 Capability cap,
                 BorrowFlavor borrow,
                 boolean nullable) {
+            return null;
+        }
+
+        default CppType resolveDirectBabbleCall(
+                org.babblelang.ir.hir.HirExpr.DirectBabbleCall call) {
+            return null;
+        }
+
+        default CppType resolveLocalVar(HirVar v) {
             return null;
         }
     }
@@ -600,6 +591,43 @@ public final class CppTypes {
                 }
                 yield fromMeta(rr.meta(), resolver);
             }
+            case org.babblelang.ir.hir.HirExpr.EnumConstRef ecr -> {
+                CppType et =
+                        resolver.resolveByTypeId(
+                                ecr.typeId(), Capability.CONST_SHARED, BorrowFlavor.NONE, false);
+                if (et == null && ecr.classId() >= 0 && ecr.externalEnumJvmName() == null) {
+                    et =
+                            resolver.resolveClassInCurrentModule(
+                                    ecr.classId(),
+                                    Capability.CONST_SHARED,
+                                    BorrowFlavor.NONE,
+                                    false);
+                }
+                yield et != null ? et : fromMeta(ecr.meta(), resolver);
+            }
+            case org.babblelang.ir.hir.HirExpr.VarRead vr -> {
+                if (vr.meta() != null && vr.meta().kind() != PrimitiveKind.NONE) {
+                    yield new CppType.Scalar(vr.meta().kind());
+                }
+                CppType vt = resolver.resolveLocalVar(vr.var());
+                yield (vt != null
+                                && !(vt instanceof CppType.UnitType)
+                                && !(vt instanceof CppType.AnyRef))
+                        ? vt
+                        : fromMeta(vr.meta(), resolver);
+            }
+            case org.babblelang.ir.hir.HirExpr.DirectBabbleCall dbc -> {
+                if (dbc.meta() != null && dbc.meta().kind() != PrimitiveKind.NONE) {
+                    yield new CppType.Scalar(dbc.meta().kind());
+                }
+                CppType rt = resolver.resolveDirectBabbleCall(dbc);
+                yield (rt != null
+                                && !(rt instanceof CppType.UnitType)
+                                && !(rt instanceof CppType.Unsupported)
+                                && !(rt instanceof CppType.AnyRef))
+                        ? rt
+                        : fromMeta(dbc.meta(), resolver);
+            }
             case org.babblelang.ir.hir.HirExpr.DynamicCall dc -> {
                 Capability cap =
                         dc.meta() != null && dc.meta().frozen()
@@ -675,13 +703,25 @@ public final class CppTypes {
                 }
                 CppType tT = fromExpr(i.thenBranch(), resolver);
                 CppType eT = fromExpr(i.elseBranch(), resolver);
-                if (tT instanceof CppType.UnitType) yield makeNullable(eT, resolver);
-                if (eT instanceof CppType.UnitType) yield makeNullable(tT, resolver);
+                if (tT instanceof CppType.UnitType || isNullBranch(i.thenBranch())) {
+                    yield makeNullable(eT, resolver);
+                }
+                if (eT instanceof CppType.UnitType || isNullBranch(i.elseBranch())) {
+                    yield makeNullable(tT, resolver);
+                }
                 if (tT.equals(eT)) yield tT;
                 yield fromMeta(i.meta(), resolver);
             }
             default -> fromMeta(expr.meta(), resolver);
         };
+    }
+
+    private static boolean isNullBranch(org.babblelang.ir.hir.HirExpr e) {
+        while (e instanceof org.babblelang.ir.hir.HirExpr.Block b && b.statements().size() == 1) {
+            e = b.statements().get(0);
+        }
+        while (e instanceof org.babblelang.ir.hir.HirExpr.Narrow n) e = n.operand();
+        return e instanceof org.babblelang.ir.hir.HirExpr.Const c && c.value() == null;
     }
 
     public static CppType fromMeta(ExprMeta meta, TypeResolver resolver) {

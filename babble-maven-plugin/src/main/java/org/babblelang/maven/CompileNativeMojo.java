@@ -14,6 +14,7 @@ import org.apache.maven.plugin.MojoFailureException;
 import org.apache.maven.plugins.annotations.LifecyclePhase;
 import org.apache.maven.plugins.annotations.Mojo;
 import org.apache.maven.plugins.annotations.Parameter;
+import org.babblelang.analysis.CompilationTarget;
 import org.babblelang.compiler.AotRequest;
 import org.babblelang.compiler.AotResult;
 import org.babblelang.compiler.Babblec;
@@ -55,9 +56,13 @@ public final class CompileNativeMojo extends AbstractBabbleMojo {
     @Parameter(property = "babble.nativeCpu", defaultValue = "baseline")
     private String cpu = "baseline";
 
-    /** Memory management mode ({@code rc} default, or {@code none}). */
-    @Parameter(property = "babble.nativeGc", defaultValue = "rc")
-    private String gc = "rc";
+    /** Native target profile ({@code native} default, or {@code native-nogc}). */
+    @Parameter(property = "babble.nativeTarget", defaultValue = "native")
+    private String target = "native";
+
+    /** Memory management mode ({@code rc}, {@code none}, or {@code zero}). */
+    @Parameter(property = "babble.nativeGc")
+    private String gc;
 
     /** Optional explicit C++17 compiler command/path ({@code -cxx}). */
     @Parameter(property = "babble.nativeCxx")
@@ -96,10 +101,17 @@ public final class CompileNativeMojo extends AbstractBabbleMojo {
             if (outTarget.getParent() != null) {
                 Files.createDirectories(outTarget.getParent());
             }
+            CompilationTarget resolvedTarget = CompilationTarget.parse(target);
+            if (!resolvedTarget.isNative()) {
+                throw new IllegalArgumentException(
+                        "babble:compile-native requires target 'native' or 'native-nogc', got: "
+                                + target);
+            }
             AotRequest.NativeOptions nativeOpts =
                     new AotRequest.NativeOptions(arch, cpu, gc, cxx, zipPath);
             AotRequest request =
                     AotRequest.nativeTarget(
+                            resolvedTarget,
                             mainPath,
                             sourceRoot,
                             outTarget,

@@ -154,26 +154,34 @@ public final class CosmoToolchain {
         cmd.add("-fno-strict-aliasing");
         cmd.add("-fwrapv");
         cmd.add("-ffp-contract=off");
-        if (!hasSanitizer) {
+        if (options.isNoGc()) {
+            cmd.add("-fno-exceptions");
+            cmd.add("-fno-rtti");
+        } else if (!hasSanitizer) {
             cmd.add("-fno-rtti");
         }
         String osName = System.getProperty("os.name", "").toLowerCase(Locale.ROOT);
-        if (!compiler.isClangLike() && !hasSanitizer && !osName.contains("mac")) {
+        if (!options.isNoGc()
+                && !compiler.isClangLike()
+                && !hasSanitizer
+                && !osName.contains("mac")) {
             cmd.add("-freorder-blocks-and-partition");
         }
         appendCpuFlags(cmd, compiler, options.cpu());
-        if (!compiler.isCosmo()) {
+        if (!compiler.isCosmo() && !options.isNoGc()) {
             cmd.add("-pthread");
         }
         cmd.add("-Wno-unused-variable");
         cmd.add("-Wno-unused-function");
         cmd.add("-Wno-unused-but-set-variable");
+        cmd.add("-Wno-unused-label");
+        cmd.add("-Wno-unused-parameter");
         cmd.add("-I");
         cmd.add(includeDir.toAbsolutePath().toString());
         cmd.add(cppFile.toAbsolutePath().toString());
         cmd.add("-o");
         cmd.add(outExe.toAbsolutePath().toString());
-        if (!compiler.isCosmo() && osName.contains("linux")) {
+        if (!compiler.isCosmo() && !options.isNoGc() && osName.contains("linux")) {
             cmd.add("-ldl");
         }
         return List.copyOf(cmd);
@@ -243,6 +251,8 @@ public final class CosmoToolchain {
     private static String buildCompileShellScript(NativeCompileOptions options) {
         String optFlag = options.optLevel() == 0 ? "-O0" : "-O2 -foptimize-sibling-calls";
         String dbgFlag = options.debug() ? " -g" : "";
+        String ehFlag = options.isNoGc() ? " -fno-exceptions" : "";
+        String hostLibs = options.isNoGc() ? "" : "-pthread";
         String cosmoCpuFlag =
                 ("x86-64-v3".equals(options.cpu()) || "native".equals(options.cpu()))
                         ? " -Xx86_64-march=x86-64-v3 -Xaarch64-march=armv8.2-a+simd"
@@ -258,7 +268,7 @@ public final class CosmoToolchain {
         if [ -n "${CXX:-}" ]; then
           COMPILER="$CXX"
           OUT="${1:-$DIR/program}"
-          EXTRA_LIBS="-pthread"
+          EXTRA_LIBS="%s"
           CPU_FLAGS="%s"
         elif [ -n "${COSMOCC_HOME:-}" ] && [ -x "$COSMOCC_HOME/bin/cosmoc++" ]; then
           COMPILER="$COSMOCC_HOME/bin/cosmoc++"
@@ -278,27 +288,31 @@ public final class CosmoToolchain {
         elif command -v g++ >/dev/null 2>&1; then
           COMPILER="g++"
           OUT="${1:-$DIR/program}"
-          EXTRA_LIBS="-pthread"
+          EXTRA_LIBS="%s"
           CPU_FLAGS="%s"
         else
           COMPILER="clang++"
           OUT="${1:-$DIR/program}"
-          EXTRA_LIBS="-pthread"
+          EXTRA_LIBS="%s"
           CPU_FLAGS="%s"
         fi
-        exec "$COMPILER" -std=c++17 %s%s -fwrapv -ffp-contract=off -fno-rtti $CPU_FLAGS $EXTRA_LIBS \\
-          -Wno-unused-variable -Wno-unused-function -Wno-unused-but-set-variable \\
+        exec "$COMPILER" -std=c++17 %s%s -fwrapv -ffp-contract=off -fno-rtti%s $CPU_FLAGS $EXTRA_LIBS \\
+          -Wno-unused-variable -Wno-unused-function -Wno-unused-but-set-variable -Wno-unused-label -Wno-unused-parameter \\
           -I "$DIR" "$DIR/program.cpp" -o "$OUT"
         """
                 .formatted(
+                        hostLibs,
                         hostCpuFlag,
                         cosmoCpuFlag,
                         cosmoCpuFlag,
                         cosmoCpuFlag,
+                        hostLibs,
                         hostCpuFlag,
+                        hostLibs,
                         hostCpuFlag,
                         optFlag,
-                        dbgFlag);
+                        dbgFlag,
+                        ehFlag);
     }
 
     /** Compiles {@code cppSource} into an executable at {@code outputExe}. */
