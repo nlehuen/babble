@@ -229,13 +229,12 @@ final class CppFunctionEmitter {
             ctx.ownerClass = ci;
             if (ci != null) {
                 if (ci.isPodRecord) {
-                    CppType podT =
-                            new CppType.PodRecord(
-                                    ci.runtimeTypeId,
-                                    ci.babbleTypeId,
-                                    ci.podStructName,
-                                    ci.structName);
-                    sigParams.add(podT.cppName() + " _self");
+                    CppType.PodRecord podT = ci.podType();
+                    String selfSig =
+                            (!hasSelfTail && podT.passByConstRef())
+                                    ? "const " + podT.cppName() + "& _self"
+                                    : podT.cppName() + " _self";
+                    sigParams.add(selfSig);
                     ctx.thisExpr = "_self";
                     ctx.thisType = podT;
                 } else {

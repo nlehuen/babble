@@ -111,8 +111,8 @@ final class CppObjectModel implements CppTypes.TypeResolver {
         final String babbleTypeId;
         final String jvmName;
         final String structName;
-        final String podStructName; // non-null iff isPodRecord
-        final boolean isPodRecord;
+        String podStructName; // non-null iff isPodRecord
+        boolean isPodRecord;
         final boolean acyclic;
         final boolean copyableValue;
         final boolean perEval;
@@ -182,10 +182,21 @@ final class CppObjectModel implements CppTypes.TypeResolver {
             }
         }
 
+        void promoteToPod(int byteSize) {
+            this.isPodRecord = true;
+            this.podByteSize = Math.max(1, byteSize);
+            this.podStructName = "Pod_" + this.structName.substring(4);
+        }
+
+        CppType.PodRecord podType() {
+            return new CppType.PodRecord(
+                    runtimeTypeId, babbleTypeId, podStructName, structName, podByteSize);
+        }
+
         CppType instanceType(Capability cap, BorrowFlavor borrow, boolean nullable) {
-            if (isPodRecord && !nullable) {
-                return new CppType.PodRecord(
-                        runtimeTypeId, babbleTypeId, podStructName, structName);
+            if (isPodRecord) {
+                CppType.PodRecord pod = podType();
+                return nullable ? new CppType.OptPod(pod) : pod;
             }
             Capability effCap = cap;
             if (hir.isObject() && borrow == BorrowFlavor.NONE) {
@@ -205,6 +216,7 @@ final class CppObjectModel implements CppTypes.TypeResolver {
 
     final List<IfaceInfo> allIfaces = new ArrayList<>();
     final List<ClassInfo> allClasses = new ArrayList<>();
+    List<ClassInfo> podClassesInTopoOrder = List.of();
     List<ModuleEntry> discoveredModules = List.of();
     final Set<Long> resolvingFnReturns = new java.util.HashSet<>();
     private final Map<Long, IfaceInfo> ifaceByModAndId = new HashMap<>();
@@ -405,8 +417,6 @@ final class CppObjectModel implements CppTypes.TypeResolver {
             for (HirClass hc : hir.classes().values()) {
                 boolean evalOnce = onceClasses.contains(hc.id());
                 boolean perEval = !hc.isEnum() && (!evalOnce || !hc.capturedVars().isEmpty());
-                int podSz = !perEval ? computePodRecordByteSize(hc) : -1;
-                boolean pod = podSz >= 0;
                 boolean hasCellCap =
                         hc.params().stream().anyMatch(p -> p.var() != null && p.var().cell())
                                 || hc.declaredVars().stream().anyMatch(HirVar::cell);
@@ -420,8 +430,7 @@ final class CppObjectModel implements CppTypes.TypeResolver {
                 int rtid = 64 + allClasses.size();
                 ClassInfo ci =
                         new ClassInfo(
-                                rtid, me, hc, pod, acyclic, copyable, perEval, evalOnce, mtdz);
-                ci.podByteSize = Math.max(0, podSz);
+                                rtid, me, hc, false, acyclic, copyable, perEval, evalOnce, mtdz);
                 allClasses.add(ci);
                 classByModAndId.put(key(me.index, hc.id()), ci);
                 if (ci.babbleTypeId != null) {
@@ -444,9 +453,10 @@ final class CppObjectModel implements CppTypes.TypeResolver {
                 }
             }
         }
+        this.podClassesInTopoOrder = CppPodRecordPlanner.resolvePodRecords(this);
     }
 
-    private static boolean hasInternalMethodCaptures(HirClass hc) {
+    static boolean hasInternalMethodCaptures(HirClass hc) {
         for (HirParam p : hc.params()) {
             if (p.var() != null && (p.var().cell() || p.var().capturedByValue())) {
                 return true;
@@ -479,32 +489,6 @@ final class CppObjectModel implements CppTypes.TypeResolver {
             }
         }
         return false;
-    }
-
-    private static int computePodRecordByteSize(HirClass hc) {
-        if (!hc.shape().isValue()
-                || hc.isEnum()
-                || hc.isObject()
-                || !hc.fastRecord()
-                || !hc.capturedVars().isEmpty()
-                || hasInternalMethodCaptures(hc)
-                || hc.constructors().size() > 1) {
-            return -1;
-        }
-        ClassShape shape = hc.shape();
-        PrimitiveKind[] kinds = hc.memberKinds();
-        int offset = 0;
-        int maxAlign = 1;
-        for (int m = 0; m < shape.memberCount(); m++) {
-            if (shape.isMethod(m)) continue;
-            PrimitiveKind k = m < kinds.length ? kinds[m] : PrimitiveKind.NONE;
-            if (!k.isPrimitive()) return -1;
-            int sz = CppTypes.scalarByteSize(k);
-            maxAlign = Math.max(maxAlign, sz);
-            offset = ((offset + (sz - 1)) & ~(sz - 1)) + sz;
-        }
-        int totalAligned = (offset + (maxAlign - 1)) & ~(maxAlign - 1);
-        return totalAligned <= 32 ? Math.max(1, totalAligned) : -1;
     }
 
     void preResolveFieldAndSlotTypes() {
@@ -637,6 +621,7 @@ final class CppObjectModel implements CppTypes.TypeResolver {
     }
 
     void resolveCapturesAndConstructors() {
+        CppPodRecordPlanner.refineITablePodParameters(this);
         for (IfaceInfo ii : allIfaces) {
             collectInterfaceCaptures(ii);
         }
@@ -912,9 +897,7 @@ final class CppObjectModel implements CppTypes.TypeResolver {
         }
         CppType ctorRet;
         if (ci.isPodRecord) {
-            ctorRet =
-                    new CppType.PodRecord(
-                            ci.runtimeTypeId, ci.babbleTypeId, ci.podStructName, ci.structName);
+            ctorRet = ci.podType();
         } else if (hc.isObject()) {
             ctorRet = ci.instanceType(Capability.MUT_SHARED, BorrowFlavor.NONE, false);
         } else if (ci.copyableValue) {

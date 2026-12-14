@@ -927,6 +927,10 @@ final class CppLoopTryAndPatternEmitter {
                 && pod.runtimeTypeId() != ci.runtimeTypeId) {
             return "false";
         }
+        if (scrut.type() instanceof CppType.OptPod op
+                && op.pod().runtimeTypeId() != ci.runtimeTypeId) {
+            return "false";
+        }
 
         String okVar = ctx.nextTemp("rd_ok");
         String typeCond =
@@ -945,14 +949,16 @@ final class CppLoopTryAndPatternEmitter {
         ctx.indent++;
 
         List<CppVal> fieldVals = new ArrayList<>(rd.fieldPatterns().size());
-        if (scrut.type() instanceof CppType.PodRecord) {
+        if (scrut.type() instanceof CppType.PodRecord || scrut.type() instanceof CppType.OptPod) {
+            String baseExpr =
+                    scrut.type() instanceof CppType.OptPod ? scrut.expr() + ".val" : scrut.expr();
             for (int i = 0; i < rd.fieldPatterns().size(); i++) {
                 int mIdx = i < rd.babbleMemberIndices().length ? rd.babbleMemberIndices()[i] : i;
                 FieldInfo fi =
                         mIdx >= 0
                                 ? ci.fieldByMemberIdx.get(mIdx)
                                 : ci.fieldByName.get(rd.fieldNames().get(i));
-                fieldVals.add(new CppVal("(" + scrut.expr() + "." + fi.cppName() + ")", fi.type()));
+                fieldVals.add(new CppVal("(" + baseExpr + "." + fi.cppName() + ")", fi.type()));
             }
         } else {
             String anyExpr = fe.exprs.boxToAnyExpr(ctx, scrut, rd.line());

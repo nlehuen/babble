@@ -38,6 +38,12 @@ final class CppCoerceAndTypeCheckEmitter {
             case CppType.Str ignored -> "(" + val.expr() + ").to_any()";
             case CppType.Exc ignored -> "(" + val.expr() + ").to_any()";
             case CppType.PodRecord pod -> pod.boxStructName() + "::box_any(" + val.expr() + ")";
+            case CppType.OptPod op ->
+                    "([&](const auto& _op) { return _op.is_null() ? babble::BabbleAny() : "
+                            + op.pod().boxStructName()
+                            + "::box_any(_op.val); })("
+                            + val.expr()
+                            + ")";
             case CppType.HeapRef hr -> {
                 if (hr.isRawPointer()) {
                     yield "babble::bb_any_retain_raw(" + val.expr() + ")";
@@ -80,6 +86,9 @@ final class CppCoerceAndTypeCheckEmitter {
         if (val.type() instanceof CppType.UnitType) {
             if (target instanceof CppType.OptScalar optT) {
                 return new CppVal(optT.cppName() + "::none()", optT);
+            }
+            if (target instanceof CppType.OptPod optP) {
+                return new CppVal(optP.defaultInitExpr(), optP);
             }
             if (target instanceof CppType.Str
                     || target instanceof CppType.Exc
@@ -162,7 +171,30 @@ final class CppCoerceAndTypeCheckEmitter {
             return new CppVal(val.expr(), target);
         }
 
-        // PodRecord <-> HeapRef box
+        // PodRecord <-> OptPod <-> HeapRef box
+        if (val.type() instanceof CppType.PodRecord pod
+                && target instanceof CppType.OptPod optP
+                && pod.podStructName().equals(optP.pod().podStructName())) {
+            return new CppVal(optP.cppName() + "::some(" + val.expr() + ")", optP);
+        }
+        if (val.type() instanceof CppType.OptPod optP
+                && target instanceof CppType.PodRecord pod
+                && optP.pod().podStructName().equals(pod.podStructName())) {
+            int site =
+                    fe.linker.siteTable.recordDirect(
+                            ctx.module.input.displayName(), ctx.frameSymbol, line);
+            ClassInfo ci = fe.linker.objects.classByTypeId(pod.babbleTypeId());
+            String expected = ci != null ? ci.shape.name() : "record";
+            return new CppVal(
+                    "babble::bb_non_null("
+                            + val.expr()
+                            + ", "
+                            + CppNameMangler.formatCStringLiteral(expected)
+                            + ", "
+                            + site
+                            + "u)",
+                    pod);
+        }
         if (val.type() instanceof CppType.PodRecord pod
                 && target instanceof CppType.HeapRef hr
                 && hr.structName().equals(pod.boxStructName())) {
@@ -204,6 +236,7 @@ final class CppCoerceAndTypeCheckEmitter {
                 || val.type() instanceof CppType.Str
                 || val.type() instanceof CppType.Exc
                 || val.type() instanceof CppType.PodRecord
+                || val.type() instanceof CppType.OptPod
                 || val.type() instanceof CppType.HeapRef) {
             int site =
                     fe.linker.siteTable.recordDirect(
@@ -303,6 +336,9 @@ final class CppCoerceAndTypeCheckEmitter {
             if (src.isUniquePtr() && rval && sameStruct) {
                 return new CppVal(dst.cppName() + "(std::move(" + val.expr() + "))", dst, true);
             }
+            if (src.isLoanPtr() && rval && sameStruct) {
+                return new CppVal("std::move(" + val.expr() + ").into_shared()", dst, true);
+            }
             return new CppVal(
                     dst.cppName()
                             + "::retain("
@@ -317,6 +353,9 @@ final class CppCoerceAndTypeCheckEmitter {
         }
         if (src.isUniquePtr() && rval && sameStruct) {
             return new CppVal(dst.cppName() + "(std::move(" + val.expr() + "))", dst, true);
+        }
+        if (src.isLoanPtr() && rval && sameStruct) {
+            return new CppVal("std::move(" + val.expr() + ").into_mut_shared()", dst, true);
         }
         return new CppVal(
                 dst.cppName()
@@ -468,6 +507,39 @@ final class CppCoerceAndTypeCheckEmitter {
                                 + aTmp
                                 + "->hdr)->to_pod()",
                         pod);
+            }
+            case CppType.OptPod optP -> {
+                String aTmp = ctx.nextTemp("uop");
+                ctx.emitLine("babble::BabbleAny " + aTmp + " = " + anyExpr + ";");
+                ClassInfo ci = fe.linker.objects.classByTypeId(optP.pod().babbleTypeId());
+                String expected = (ci != null ? ci.shape.name() : "record") + "?";
+                ctx.emitLine(
+                        "if (!"
+                                + aTmp
+                                + ".is_null() && "
+                                + aTmp
+                                + "->hdr.type_id != "
+                                + optP.pod().runtimeTypeId()
+                                + "u) babble::bb_throw_type_err("
+                                + CppNameMangler.formatCStringLiteral(expected)
+                                + ", &"
+                                + aTmp
+                                + "->hdr, "
+                                + siteExpr
+                                + ");");
+                yield new CppVal(
+                        "("
+                                + aTmp
+                                + ".is_null() ? "
+                                + optP.defaultInitExpr()
+                                + " : "
+                                + optP.cppName()
+                                + "::some(reinterpret_cast<const "
+                                + optP.pod().boxStructName()
+                                + "*>(&"
+                                + aTmp
+                                + "->hdr)->to_pod()))",
+                        optP);
             }
             case CppType.HeapRef hr -> {
                 String aTmp = ctx.nextTemp("uh");

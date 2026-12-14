@@ -95,8 +95,29 @@ final class CppOperatorEmitter {
     }
 
     CppVal emitBinary(EmitCtx ctx, HirExpr.Binary b) {
-        CppVal lhs = fe.exprs.materializeForSeq(ctx, fe.exprs.eval(ctx, b.left()));
-        CppVal rhs = fe.exprs.materializeForSeq(ctx, fe.exprs.eval(ctx, b.right()));
+        if ((b.op() == HirExpr.BinaryOp.EQ || b.op() == HirExpr.BinaryOp.NEQ)
+                && b.right() instanceof HirExpr.Const c
+                && c.value() == null) {
+            CppVal lhs = fe.exprs.eval(ctx, b.left());
+            String isN = emitIsNullExpr(lhs);
+            return new CppVal(
+                    b.op() == HirExpr.BinaryOp.NEQ ? "(!" + isN + ")" : isN,
+                    new CppType.Scalar(PrimitiveKind.BOOL));
+        }
+        if ((b.op() == HirExpr.BinaryOp.EQ || b.op() == HirExpr.BinaryOp.NEQ)
+                && b.left() instanceof HirExpr.Const c
+                && c.value() == null) {
+            CppVal rhs = fe.exprs.eval(ctx, b.right());
+            String isN = emitIsNullExpr(rhs);
+            return new CppVal(
+                    b.op() == HirExpr.BinaryOp.NEQ ? "(!" + isN + ")" : isN,
+                    new CppType.Scalar(PrimitiveKind.BOOL));
+        }
+        CppVal lhs = fe.exprs.evalPinnedForSeq(ctx, b.left());
+        CppVal rhs =
+                b.right() instanceof HirExpr.Const
+                        ? fe.exprs.eval(ctx, b.right())
+                        : fe.exprs.evalPinnedForSeq(ctx, b.right());
         return emitBinaryValues(ctx, b.op(), lhs, rhs, b.meta());
     }
 
@@ -139,9 +160,7 @@ final class CppOperatorEmitter {
         int site = fe.recordSite(ctx, meta);
         String selfArg;
         if (ci.isPodRecord) {
-            CppType podT =
-                    new CppType.PodRecord(
-                            ci.runtimeTypeId, ci.babbleTypeId, ci.podStructName, ci.structName);
+            CppType podT = ci.podType();
             selfArg = fe.exprs.materializeForSeq(ctx, fe.exprs.coerce(ctx, lhs, podT, line)).expr();
         } else {
             Capability rCap =
@@ -568,19 +587,12 @@ final class CppOperatorEmitter {
                     + cppOp
                     + " 0)";
         }
-        if (lhs.type() instanceof CppType.PodRecord pL
-                && rhs.type() instanceof CppType.PodRecord pR
-                && pL.podStructName().equals(pR.podStructName())
-                && (op == HirExpr.BinaryOp.EQ || op == HirExpr.BinaryOp.NEQ)) {
-            ClassInfo ci = fe.linker.objects.classByTypeId(pL.babbleTypeId());
-            if (ci != null && fe.linker.objects.findMethodFunction(ci, "equals", -1) == null) {
-                return "(("
-                        + lhs.expr()
-                        + ") "
-                        + (op == HirExpr.BinaryOp.NEQ ? "!=" : "==")
-                        + " ("
-                        + rhs.expr()
-                        + "))";
+        if (op == HirExpr.BinaryOp.EQ || op == HirExpr.BinaryOp.NEQ) {
+            CppType.PodRecord pL = extractPodIfDefaultEq(lhs.type());
+            CppType.PodRecord pR = extractPodIfDefaultEq(rhs.type());
+            if (pL != null && pR != null && pL.podStructName().equals(pR.podStructName())) {
+                String eq = emitPodOrOptEqExpr(lhs, rhs);
+                return op == HirExpr.BinaryOp.NEQ ? "(!" + eq + ")" : eq;
             }
         }
         String aAny = inlineBoxExpr(lhs);
@@ -601,6 +613,12 @@ final class CppOperatorEmitter {
             case CppType.Str ignored -> "(" + v.expr() + ").to_any()";
             case CppType.Exc ignored -> "(" + v.expr() + ").to_any()";
             case CppType.PodRecord pod -> pod.boxStructName() + "::box_any(" + v.expr() + ")";
+            case CppType.OptPod op ->
+                    "([&](const auto& _op) { return _op.is_null() ? babble::BabbleAny() : "
+                            + op.pod().boxStructName()
+                            + "::box_any(_op.val); })("
+                            + v.expr()
+                            + ")";
             case CppType.HeapRef hr -> {
                 if (hr.isRawPointer()) {
                     yield "babble::bb_any_retain_raw(" + v.expr() + ")";
@@ -653,10 +671,16 @@ final class CppOperatorEmitter {
             }
             return "(" + a.expr() + " == " + b.expr() + ")";
         }
-        if (a.type() instanceof CppType.PodRecord pA
-                && b.type() instanceof CppType.PodRecord pB
-                && pA.podStructName().equals(pB.podStructName())) {
-            return "((" + a.expr() + ") == (" + b.expr() + "))";
+        CppType.PodRecord pA =
+                a.type() instanceof CppType.PodRecord p
+                        ? p
+                        : (a.type() instanceof CppType.OptPod op ? op.pod() : null);
+        CppType.PodRecord pB =
+                b.type() instanceof CppType.PodRecord p
+                        ? p
+                        : (b.type() instanceof CppType.OptPod op ? op.pod() : null);
+        if (pA != null && pB != null && pA.podStructName().equals(pB.podStructName())) {
+            return emitPodOrOptEqExpr(a, b);
         }
         String aAny = inlineBoxExpr(a);
         String bAny = inlineBoxExpr(b);
@@ -674,5 +698,32 @@ final class CppOperatorEmitter {
             return "(" + v.expr() + " == nullptr)";
         }
         return "((" + v.expr() + ").is_null())";
+    }
+
+    private CppType.PodRecord extractPodIfDefaultEq(CppType t) {
+        CppType.PodRecord pod =
+                t instanceof CppType.PodRecord p
+                        ? p
+                        : (t instanceof CppType.OptPod op ? op.pod() : null);
+        if (pod == null) return null;
+        ClassInfo ci = fe.linker.objects.classByTypeId(pod.babbleTypeId());
+        return (ci != null && fe.linker.objects.findMethodFunction(ci, "equals", -1) == null)
+                ? pod
+                : null;
+    }
+
+    private static String emitPodOrOptEqExpr(CppVal lhs, CppVal rhs) {
+        boolean lOpt = lhs.type() instanceof CppType.OptPod;
+        boolean rOpt = rhs.type() instanceof CppType.OptPod;
+        if (lOpt == rOpt) {
+            return "((" + lhs.expr() + ") == (" + rhs.expr() + "))";
+        }
+        String optE = lOpt ? lhs.expr() : rhs.expr();
+        String podE = lOpt ? rhs.expr() : lhs.expr();
+        return "([&](const auto& _o, const auto& _p) { return !_o.is_null() && (_o.val == _p); })("
+                + optE
+                + ", "
+                + podE
+                + ")";
     }
 }

@@ -1661,6 +1661,8 @@ inline bool bb_truth(NullTag) noexcept { return false; }
 inline bool bb_truth(Unit) noexcept { return false; }
 inline bool bb_truth(const RcStr& s) noexcept { return !s.is_null(); }
 inline bool bb_truth(const RcExc& e) noexcept { return !e.is_null(); }
+template <typename T, typename = std::enable_if_t<T::kIsBabblePod>>
+inline bool bb_truth(const T&) noexcept { return true; }
 template <typename T>
 inline bool bb_truth(const Opt<T>& o) noexcept { return o.has && bb_truth(o.val); }
 template <typename T>

@@ -514,6 +514,22 @@ final class CppHirPredicates {
         if (a instanceof CppType.Exc eA && b instanceof CppType.Exc eB) {
             return new CppType.Exc(eA.nullable() || eB.nullable());
         }
+        if (a instanceof CppType.PodRecord pA && b instanceof CppType.OptPod oB) {
+            return pA.podStructName().equals(oB.pod().podStructName()) ? oB : CppTypes.ANY;
+        }
+        if (a instanceof CppType.OptPod oA && b instanceof CppType.PodRecord pB) {
+            return oA.pod().podStructName().equals(pB.podStructName()) ? oA : CppTypes.ANY;
+        }
+        if (a instanceof CppType.OptPod oA && b instanceof CppType.HeapRef hB) {
+            return oA.pod().boxStructName().equals(hB.structName())
+                    ? hB.asNullable(true)
+                    : CppTypes.ANY;
+        }
+        if (a instanceof CppType.HeapRef hA && b instanceof CppType.OptPod oB) {
+            return hA.structName().equals(oB.pod().boxStructName())
+                    ? hA.asNullable(true)
+                    : CppTypes.ANY;
+        }
         if (a instanceof CppType.PodRecord pA && b instanceof CppType.HeapRef hB) {
             return pA.boxStructName().equals(hB.structName()) ? hB.asNullable(true) : CppTypes.ANY;
         }
@@ -968,6 +984,12 @@ final class CppHirPredicates {
         if (pt instanceof CppType.AnyRef
                 || pt instanceof CppType.Str
                 || pt instanceof CppType.Exc) {
+            return true;
+        }
+        if (pt instanceof CppType.PodRecord pod && pod.passByConstRef()) {
+            return true;
+        }
+        if (pt instanceof CppType.OptPod op && op.passByConstRef()) {
             return true;
         }
         return pt instanceof CppType.HeapRef hr && (hr.isConstSharedPtr() || hr.isMutSharedPtr());

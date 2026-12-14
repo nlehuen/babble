@@ -1038,9 +1038,12 @@ public final class CppProgramLinker {
             }
             case HirExpr.Narrow n -> {
                 var nv = unwrapReadVar(n.operand());
-                if (nv != null && nv.primitiveKind() == PrimitiveKind.NONE && n.meta() != null) {
+                if (nv != null
+                        && nv.primitiveKind() == PrimitiveKind.NONE
+                        && n.meta() != null
+                        && !me.inferredVarTypes.containsKey(nv.id())) {
                     CppType nt = CppTypes.fromMeta(n.meta(), objects);
-                    if (!(nt instanceof CppType.UnitType) && !(nt instanceof CppType.Unsupported)) {
+                    if (CppExprTypeResolver.isConcreteType(nt)) {
                         joinInferredVarType(me, nv, nt);
                     }
                 }
