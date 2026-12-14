@@ -281,11 +281,9 @@ export def isIdent = fn (k: TokenKind): bool -> (
     k == TokenKind.TK_ID or k == TokenKind.TK_IO
 )
 
-;; Allowed binding names in def/var declarations (Babble.g4 line 59)
+;; Allowed binding names in def/var declarations (Babble.g4 memberName, BIP069-D10)
 export def isDefName = fn (k: TokenKind): bool -> (
-    k == TokenKind.TK_ID or k == TokenKind.TK_MOD or k == TokenKind.TK_IO or
-        k == TokenKind.TK_MAP or k == TokenKind.TK_SET or k == TokenKind.TK_ANY or
-        k == TokenKind.TK_AND or k == TokenKind.TK_OR
+    isMemberName(k)
 )
 
 export def isCoreCollectionKeyword = fn (k: TokenKind): bool -> (
@@ -304,8 +302,9 @@ export def isCoreTypeKeyword = fn (k: TokenKind): bool -> (
 
 export def isEffectModifier = fn (k: TokenKind): bool -> (
     k == TokenKind.TK_PURE or k == TokenKind.TK_VOLATILE or k == TokenKind.TK_IO or
-        k == TokenKind.TK_MUT or k == TokenKind.TK_SHARED or k == TokenKind.TK_NOTHROW or
-        k == TokenKind.TK_THREADSAFE or
+        k == TokenKind.TK_CONST or k == TokenKind.TK_MUT or
+        k == TokenKind.TK_BORROWED or k == TokenKind.TK_SHARED or
+        k == TokenKind.TK_NOTHROW or k == TokenKind.TK_THREADSAFE or
         k == TokenKind.TK_IDEMPOTENT or k == TokenKind.TK_COMMUTATIVE or
         k == TokenKind.TK_ASSOCIATIVE or k == TokenKind.TK_MONOTONE or
         k == TokenKind.TK_INJECTIVE
@@ -325,17 +324,6 @@ export def isCapWord = fn (k: TokenKind): bool -> (
 )
 
 export def isMemberName = fn (k: TokenKind): bool -> (
-    k == TokenKind.TK_ID or
-        isCoreTypeKeyword(k) or
-        isEffectModifier(k) or
-        k == TokenKind.TK_AXIOM or k == TokenKind.TK_RECORD or k == TokenKind.TK_ENUM or
-        k == TokenKind.TK_OF or k == TokenKind.TK_UNIQUE or k == TokenKind.TK_CONST or
-        k == TokenKind.TK_BORROWED or k == TokenKind.TK_IN or k == TokenKind.TK_BREAK or
-        k == TokenKind.TK_CONTINUE or k == TokenKind.TK_CALLING or k == TokenKind.TK_TYPE or
-        k == TokenKind.TK_OVERLOAD or k == TokenKind.TK_AND or k == TokenKind.TK_OR or
-        k == TokenKind.TK_NOT or k == TokenKind.TK_FOREVER or k == TokenKind.TK_LITERALLY or
-        k == TokenKind.TK_PARALLEL or
-        k == TokenKind.TK_TRY or k == TokenKind.TK_CATCH or k == TokenKind.TK_FINALLY or
-        k == TokenKind.TK_THROW or k == TokenKind.TK_VAR or k == TokenKind.TK_MOD or
-        k == TokenKind.TK_MATCH or k == TokenKind.TK_CASE or k == TokenKind.TK_INIT
+    k == TokenKind.TK_ID or k == TokenKind.TK_BOOLEAN or
+        (k >= TokenKind.TK_IF and k <= TokenKind.TK_VOID)
 )

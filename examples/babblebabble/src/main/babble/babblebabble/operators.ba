@@ -1090,7 +1090,7 @@ export def convertScalar = fn io (target: string, v: shared Val, hook: shared Ca
 
 ;; --- Literal number parsing (handles decimal, 0x hex, 0b binary, _ separators, L/f/d suffixes) ---
 
-def stripUnderscores = fn (raw: string): string -> (
+export def stripUnderscores = fn (raw: string): string -> (
     if not raw.contains("_") then (
         return raw
     )
@@ -1135,6 +1135,9 @@ export def parseIntLit = fn (raw: string): shared Val -> (
     if clean.startsWith("0b") or clean.startsWith("0B") then (
         return vals.IntVal(int(parseRadixLong(clean.substring(2), 2)))
     )
+    if clean.startsWith("0o") or clean.startsWith("0O") then (
+        return vals.IntVal(int(parseRadixLong(clean.substring(2), 8)))
+    )
     try (
         vals.IntVal(int(clean))
     ) catch e: exception then (
@@ -1153,6 +1156,9 @@ export def parseLongLit = fn (raw: string): shared Val -> (
     if clean.startsWith("0b") or clean.startsWith("0B") then (
         return vals.LongVal(parseRadixLong(clean.substring(2), 2))
     )
+    if clean.startsWith("0o") or clean.startsWith("0O") then (
+        return vals.LongVal(parseRadixLong(clean.substring(2), 8))
+    )
     try (
         vals.LongVal(long(clean))
     ) catch e: exception then (
@@ -1160,10 +1166,56 @@ export def parseLongLit = fn (raw: string): shared Val -> (
     )
 )
 
+def parseHexDoubleBody = fn (clean: string): double -> (
+    ;; clean starts with 0x/0X and contains p/P binary exponent (Wasm-portable IEEE hex float).
+    var pIdx = clean.indexOf("p")
+    if pIdx < 0 then (pIdx = clean.indexOf("P"))
+    def mantPart = clean.substring(2, pIdx)
+    def expPart = clean.substring(pIdx + 1)
+    def dotIdx = mantPart.indexOf(".")
+    def intHex = if dotIdx >= 0 then (mantPart.substring(0, dotIdx)) else (mantPart)
+    def fracHex = if dotIdx >= 0 then (mantPart.substring(dotIdx + 1)) else ("")
+    def allHex = intHex + fracHex
+    var mant = 0.0
+    var i = 0
+    while i < allHex.length() then (
+        def c = allHex.charAt(i)
+        def d = if c >= '0' and c <= '9' then (int(c) - int('0')) else if c >= 'a' and c <= 'f' then (10 + int(c) - int('a')) else (10 + int(c) - int('A'))
+        mant = mant * 16.0 + double(d)
+        i += 1
+    )
+    if mant == 0.0 then (return 0.0)
+    def expStr = if expPart.startsWith("+") then (expPart.substring(1)) else (expPart)
+    var exp = int(expStr) - 4 * fracHex.length()
+    if exp > 2100 then (exp = 2100)
+    if exp < -2100 then (exp = -2100)
+    var scaled = mant
+    while exp >= 32 then (
+        scaled = scaled * 4294967296.0
+        exp -= 32
+    )
+    while exp > 0 then (
+        scaled = scaled * 2.0
+        exp -= 1
+    )
+    while exp <= -32 then (
+        scaled = scaled / 4294967296.0
+        exp += 32
+    )
+    while exp < 0 then (
+        scaled = scaled / 2.0
+        exp += 1
+    )
+    scaled
+)
+
 export def parseFloatLit = fn (raw: string): shared Val -> (
     var clean = stripUnderscores(raw)
     if clean.endsWith("f") or clean.endsWith("F") then (
         clean = clean.substring(0, clean.length() - 1)
+    )
+    if clean.startsWith("0x") or clean.startsWith("0X") then (
+        return vals.FloatVal(float(parseHexDoubleBody(clean)))
     )
     try (
         vals.FloatVal(float(clean))
@@ -1176,6 +1228,9 @@ export def parseDoubleLit = fn (raw: string): shared Val -> (
     var clean = stripUnderscores(raw)
     if clean.endsWith("d") or clean.endsWith("D") then (
         clean = clean.substring(0, clean.length() - 1)
+    )
+    if clean.startsWith("0x") or clean.startsWith("0X") then (
+        return vals.DoubleVal(parseHexDoubleBody(clean))
     )
     try (
         vals.DoubleVal(double(clean))

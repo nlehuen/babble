@@ -17,6 +17,8 @@ public enum DiagnosticCode {
     E0003(Severity.ERROR, DiagnosticCategory.LEX, "Invalid escape sequence"),
     E0004(Severity.ERROR, DiagnosticCategory.LEX, "Malformed numeric literal"),
     E0005(Severity.ERROR, DiagnosticCategory.LEX, "Bidirectional Unicode control character"),
+    E0007(Severity.ERROR, DiagnosticCategory.LEX, "Leading zero on decimal literal"),
+    E0008(Severity.ERROR, DiagnosticCategory.LEX, "Invalid Unicode code point escape"),
     E0010(Severity.ERROR, DiagnosticCategory.PARSE, "Unexpected token"),
     E0011(Severity.ERROR, DiagnosticCategory.PARSE, "Unclosed delimiter"),
     E0012(Severity.ERROR, DiagnosticCategory.PARSE, "Expected expression"),
@@ -51,6 +53,7 @@ public enum DiagnosticCode {
             Severity.ERROR,
             DiagnosticCategory.SCOPE,
             "Exported signature exposes non-exported local type"),
+    E0126(Severity.ERROR, DiagnosticCategory.SCOPE, "Keyword used as local variable name"),
 
     // ---------------------------------------------------------------- E0200–E0299: Types,
     // Generics, Members, Overloads

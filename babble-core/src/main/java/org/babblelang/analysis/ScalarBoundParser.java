@@ -187,32 +187,66 @@ final class ScalarBoundParser {
                         lit);
                 return null;
             }
-            String digits = lit.LONG_LIT().getText();
-            digits = digits.substring(0, digits.length() - 1);
             try {
-                return Long.parseLong(neg ? "-" + digits : digits);
+                return org.babblelang.parser.NumericLiterals.parseLong(
+                        lit.LONG_LIT().getText(), neg);
             } catch (NumberFormatException e) {
                 errorSink.accept("Invalid scalar bound: literal " + raw + " overflows long", lit);
                 return null;
             }
         }
         String digits = lit.INT().getText();
+        long kMin = IntBounds.minValue(kind);
+        long kMax = IntBounds.maxValue(kind);
         long value;
-        try {
-            value = Long.parseLong(neg ? "-" + digits : digits);
-        } catch (NumberFormatException e) {
-            errorSink.accept(
-                    "Invalid scalar bound: literal "
-                            + raw
-                            + " overflows "
-                            + IntBounds.surfaceKindName(kind),
-                    lit);
-            return null;
+        if (org.babblelang.parser.NumericLiterals.isNonDecimal(digits)) {
+            try {
+                if (!neg) {
+                    long unsignedMag =
+                            org.babblelang.parser.NumericLiterals.parseUnsignedIntMagnitude(digits);
+                    if (isExclusiveUpperPlusOne(kind, unsignedMag, lit)) {
+                        return unsignedMag;
+                    }
+                }
+                value =
+                        switch (kind) {
+                            case BYTE ->
+                                    org.babblelang.parser.NumericLiterals.parseByte(digits, neg);
+                            case SHORT ->
+                                    org.babblelang.parser.NumericLiterals.parseShort(digits, neg);
+                            case INT, LONG ->
+                                    org.babblelang.parser.NumericLiterals.parseInt(digits, neg);
+                            default -> throw new NumberFormatException();
+                        };
+            } catch (NumberFormatException e) {
+                errorSink.accept(
+                        "Invalid scalar bound: literal "
+                                + raw
+                                + " is out of range for "
+                                + IntBounds.surfaceKindName(kind)
+                                + " ("
+                                + kMin
+                                + ".."
+                                + kMax
+                                + ")",
+                        lit);
+                return null;
+            }
+        } else {
+            try {
+                value = org.babblelang.parser.NumericLiterals.parseLong(digits, neg);
+            } catch (NumberFormatException e) {
+                errorSink.accept(
+                        "Invalid scalar bound: literal "
+                                + raw
+                                + " overflows "
+                                + IntBounds.surfaceKindName(kind),
+                        lit);
+                return null;
+            }
         }
         // The exclusive upper bound of `..<` may be one past the base maximum: byte(0..<128),
         // short(0..<32768), int(0..<2147483648).
-        long kMin = IntBounds.minValue(kind);
-        long kMax = IntBounds.maxValue(kind);
         if (value < kMin || value > kMax) {
             if (isExclusiveUpperPlusOne(kind, value, lit)) {
                 return value;

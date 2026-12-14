@@ -171,7 +171,7 @@ export def Cursor = class (def tokens: list of Token, def source: string) (
             secSpan = unclosed!.span()
             secLabel = "'(' opened here"
         ) else if prev != null then (
-            if (prev.kind == tok.TokenKind.TK_INT or prev.kind == tok.TokenKind.TK_DOUBLE) and t.kind == tok.TokenKind.TK_ID and prev.end == t.start then (
+            if (prev.kind == tok.TokenKind.TK_INT or prev.kind == tok.TokenKind.TK_LONG or prev.kind == tok.TokenKind.TK_FLOAT or prev.kind == tok.TokenKind.TK_DOUBLE) and t.kind == tok.TokenKind.TK_ID and prev.end == t.start then (
                 code = "E0004"
             ) else if prev.kind == tok.TokenKind.TK_COLON then (
                 code = "E0013"
@@ -456,6 +456,9 @@ def parseOverloadType = fn (c: mut Cursor): ast.OverloadTypeAst -> (
     while c.curKind() == tok.TokenKind.TK_COMMA then (
         c.advance()
         c.skipNls()
+        if c.curKind() == tok.TokenKind.TK_RPAREN then (
+            break
+        )
         alts.add(parseType(c))
         c.skipNls()
     )
@@ -483,6 +486,9 @@ def parseSimpleType = fn (c: mut Cursor): ast.SimpleTypeAst -> (
                 while c.curKind() == tok.TokenKind.TK_COMMA then (
                     c.advance()
                     c.skipNls()
+                    if c.curKind() == tok.TokenKind.TK_RPAREN then (
+                        break
+                    )
                     args.add(parseType(c))
                     if c.curKind() == tok.TokenKind.TK_ELLIPSIS then (c.advance())
                     c.skipNls()
@@ -574,19 +580,37 @@ def kindMax = fn (n: string): long -> (
 )
 
 def scalarLit = fn (c: mut Cursor): long -> (
-    var sign = ""
+    var neg = false
     if c.curKind() == tok.TokenKind.TK_MINUS then (
         c.advance()
-        sign = "-"
+        neg = true
     )
     def t = c.advance()
     if t.kind == tok.TokenKind.TK_CHAR then (
         return long(int(strs.decodeChar(t.text)))
     )
     if t.kind != tok.TokenKind.TK_INT and t.kind != tok.TokenKind.TK_LONG then (c.failAt(t))
-    def digits = if t.kind == tok.TokenKind.TK_LONG then (t.text.substring(0, t.text.length() - 1)) else (t.text)
-    ;; Out-of-range literals still parse, as in Babble.g4; the host type checker reports them.
-    try (long(sign + digits)) catch then (0L)
+    def raw = if t.kind == tok.TokenKind.TK_LONG then (t.text.substring(0, t.text.length() - 1)) else (t.text)
+    var rdx = 10
+    var start = 0
+    if raw.length() > 2 and raw.charAt(0) == '0' then (
+        def p = raw.charAt(1)
+        if p == 'x' or p == 'X' then (rdx = 16; start = 2) else if p == 'b' or p == 'B' then (rdx = 2; start = 2) else if p == 'o' or p == 'O' then (rdx = 8; start = 2)
+    )
+    var acc = 0L
+    var i = start
+    while i < raw.length() then (
+        def ch = raw.charAt(i)
+        if ch != '_' then (
+            acc = acc * long(rdx) + long(strs.hexValue(ch))
+        )
+        i += 1
+    )
+    if rdx != 10 and t.kind == tok.TokenKind.TK_INT then (
+        def iv = int(acc)
+        return if neg then (-long(iv)) else (long(iv))
+    )
+    if neg then (-acc) else (acc)
 )
 
 ;; Intersection of two sorted disjoint interval lists.
@@ -652,6 +676,9 @@ def parseScalarBounds = fn (c: mut Cursor, name: string): ParsedBounds -> (
         if c.curKind() == tok.TokenKind.TK_COMMA then (
             c.advance()
             c.skipNls()
+            if c.curKind() == tok.TokenKind.TK_RPAREN then (
+                more = false
+            )
         ) else (
             more = false
         )
@@ -704,6 +731,9 @@ export def parseTypeParameters = fn (c: mut Cursor): mut unique list of ast.Type
         while c.curKind() == tok.TokenKind.TK_COMMA then (
             c.advance()
             c.skipNls()
+            if c.curKind() == tok.TokenKind.TK_RPAREN then (
+                break
+            )
             params.add(parseTypeParam(c))
             c.skipNls()
         )
@@ -745,6 +775,9 @@ export def parseTypeArguments = fn (c: mut Cursor): unique TypeArgsSpan -> (
             while c.curKind() == tok.TokenKind.TK_COMMA then (
                 c.advance()
                 c.skipNls()
+                if c.curKind() == tok.TokenKind.TK_RPAREN then (
+                    break
+                )
                 args.add(parseType(c))
                 if c.curKind() == tok.TokenKind.TK_ELLIPSIS then (c.advance())
                 c.skipNls()
@@ -785,6 +818,9 @@ export def tryParseEffectPrefix = fn (c: mut Cursor): unique ast.EffectPrefixAst
             while c.curKind() == tok.TokenKind.TK_COMMA then (
                 c.advance()
                 c.skipNls()
+                if c.curKind() == tok.TokenKind.TK_RPAREN then (
+                    break
+                )
                 callingNames.add(c.expectIdent().text)
                 c.skipNls()
             )
@@ -832,6 +868,9 @@ def skipCallingClause = fn (c: mut Cursor): Span -> (
         while c.curKind() == tok.TokenKind.TK_COMMA then (
             c.advance()
             c.skipNls()
+            if c.curKind() == tok.TokenKind.TK_RPAREN then (
+                break
+            )
             c.expectIdent()
             c.skipNls()
         )
@@ -944,6 +983,9 @@ def parseFnTypeParameters = fn (c: mut Cursor): FnTypeParamsResult -> (
             c.skipNls()
             c.advance()
             c.skipNls()
+            if c.curKind() == tok.TokenKind.TK_RPAREN and not params.isEmpty() then (
+                break
+            )
             params.add(parseFnTypeParam(c))
         )
         c.skipNls()
@@ -953,6 +995,9 @@ def parseFnTypeParameters = fn (c: mut Cursor): FnTypeParamsResult -> (
         while c.curKind() == tok.TokenKind.TK_COMMA then (
             c.advance()
             c.skipNls()
+            if c.curKind() == tok.TokenKind.TK_RPAREN and (kwOnlyStart < 0 or params.size() > kwOnlyStart) then (
+                break
+            )
             if c.curKind() == tok.TokenKind.TK_ELLIPSIS then (
                 if kwOnlyStart >= 0 then (
                     c.failAt(c.cur())

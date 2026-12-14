@@ -476,16 +476,29 @@ final class EnumChecker {
         }
         if (unwrapped instanceof BabbleParser.IntegerContext ic) {
             try {
-                int v = Integer.parseInt(ic.getText());
+                if (org.babblelang.parser.NumericLiterals.isNonDecimal(ic.getText())) {
+                    if (backingType == Type.BYTE) {
+                        byte bv =
+                                org.babblelang.parser.NumericLiterals.parseByte(
+                                        ic.getText(), false);
+                        return new ConstEval(bv, PrimitiveKind.BYTE, false);
+                    }
+                    if (backingType == Type.SHORT) {
+                        short sv =
+                                org.babblelang.parser.NumericLiterals.parseShort(
+                                        ic.getText(), false);
+                        return new ConstEval(sv, PrimitiveKind.SHORT, false);
+                    }
+                }
+                int v = org.babblelang.parser.NumericLiterals.parseInt(ic.getText(), false);
                 return widenIntegralConst(v, PrimitiveKind.INT, backingType);
             } catch (NumberFormatException e) {
                 return null;
             }
         }
         if (unwrapped instanceof BabbleParser.LongLiteralContext lc) {
-            String raw = lc.getText();
             try {
-                long v = Long.parseLong(raw.substring(0, raw.length() - 1));
+                long v = org.babblelang.parser.NumericLiterals.parseLong(lc.getText(), false);
                 return new ConstEval(v, PrimitiveKind.LONG, false);
             } catch (NumberFormatException e) {
                 return null;
@@ -504,17 +517,14 @@ final class EnumChecker {
             ParserRuleContext op = ScopeAnalysis.unwrap(neg.operand);
             if (op instanceof BabbleParser.IntegerContext ic) {
                 try {
-                    long lv = Long.parseLong("-" + ic.getText());
-                    if (lv >= Integer.MIN_VALUE && lv <= Integer.MAX_VALUE) {
-                        return widenIntegralConst((int) lv, PrimitiveKind.INT, backingType);
-                    }
+                    int iv = org.babblelang.parser.NumericLiterals.parseInt(ic.getText(), true);
+                    return widenIntegralConst(iv, PrimitiveKind.INT, backingType);
                 } catch (NumberFormatException e) {
                     return null;
                 }
             } else if (op instanceof BabbleParser.LongLiteralContext lc) {
-                String raw = lc.getText();
                 try {
-                    long lv = Long.parseLong("-" + raw.substring(0, raw.length() - 1));
+                    long lv = org.babblelang.parser.NumericLiterals.parseLong(lc.getText(), true);
                     return new ConstEval(lv, PrimitiveKind.LONG, false);
                 } catch (NumberFormatException e) {
                     return null;

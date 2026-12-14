@@ -454,7 +454,7 @@ public class Interpreter extends BabbleBaseVisitor<Object> {
     @Override
     public Object visitReturnExpression(BabbleParser.ReturnExpressionContext ctx) {
         setLast(ctx);
-        Object value = visit(ctx.expression());
+        Object value = ctx.expression() != null ? visit(ctx.expression()) : null;
         setLast(ctx);
         value = widen(ctx, value);
         throw new ReturnException(value);
@@ -1449,8 +1449,7 @@ public class Interpreter extends BabbleBaseVisitor<Object> {
     @Override
     public Object visitLongLiteral(BabbleParser.LongLiteralContext ctx) {
         setLast(ctx);
-        String text = ctx.getText();
-        return Long.parseLong(text.substring(0, text.length() - 1));
+        return org.babblelang.parser.NumericLiterals.parseLong(ctx.getText(), false);
     }
 
     @Override
@@ -1460,14 +1459,13 @@ public class Interpreter extends BabbleBaseVisitor<Object> {
         if (resolved != null) {
             return resolved;
         }
-        return Integer.parseInt(ctx.getText());
+        return org.babblelang.parser.NumericLiterals.parseInt(ctx.getText(), false);
     }
 
     @Override
     public Object visitFloatLiteral(BabbleParser.FloatLiteralContext ctx) {
         setLast(ctx);
-        String text = ctx.getText();
-        return Float.parseFloat(text.substring(0, text.length() - 1));
+        return org.babblelang.parser.NumericLiterals.parseFloat(ctx.getText(), false);
     }
 
     @Override
@@ -1477,7 +1475,7 @@ public class Interpreter extends BabbleBaseVisitor<Object> {
         if (resolved != null) {
             return resolved;
         }
-        return Double.parseDouble(ctx.getText());
+        return org.babblelang.parser.NumericLiterals.parseDouble(ctx.getText(), false);
     }
 
     @Override

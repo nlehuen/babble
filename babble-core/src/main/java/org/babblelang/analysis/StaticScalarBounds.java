@@ -137,19 +137,23 @@ final class StaticScalarBounds {
             PrimitiveKind kind,
             Set<ParserRuleContext> activeDefs,
             int depth) {
-        if (expr instanceof BabbleParser.IntegerContext
-                || expr instanceof BabbleParser.LongLiteralContext) {
-            return literalBounds(expr.getText(), false);
+        if (expr instanceof BabbleParser.IntegerContext) {
+            return intLiteralBounds(expr.getText(), false, kind);
+        }
+        if (expr instanceof BabbleParser.LongLiteralContext) {
+            return longLiteralBounds(expr.getText(), false);
         }
         if (expr instanceof BabbleParser.CharLiteralContext lit) {
             return IntBounds.exact(StringLiterals.decodeChar(lit.getText()));
         }
         if (expr instanceof BabbleParser.NegateContext neg) {
             ParserRuleContext op = unwrapParens(neg.operand);
-            if (op instanceof BabbleParser.IntegerContext
-                    || op instanceof BabbleParser.LongLiteralContext) {
+            if (op instanceof BabbleParser.IntegerContext) {
                 // Negated literals such as -2147483648 only fit once the sign is applied.
-                return literalBounds(op.getText(), true);
+                return intLiteralBounds(op.getText(), true, kind);
+            }
+            if (op instanceof BabbleParser.LongLiteralContext) {
+                return longLiteralBounds(op.getText(), true);
             }
             PrimitiveKind effKind = IntBounds.isDiscreteIntegral(kind) ? kind : PrimitiveKind.INT;
             IntBounds inner = evalBoundsRec(checker, op, activeDefs, depth + 1);
@@ -575,11 +579,34 @@ final class StaticScalarBounds {
         return checker.walk.types.get(unwrapped);
     }
 
-    /** Exact bounds of a decimal {@code INT} or {@code LONG_LIT} token, or null on overflow. */
-    private static IntBounds literalBounds(String text, boolean negate) {
-        String digits = text.endsWith("L") ? text.substring(0, text.length() - 1) : text;
+    /** Exact bounds of an {@code INT} token under contextual {@code kind}, or null on overflow. */
+    private static IntBounds intLiteralBounds(String text, boolean negate, PrimitiveKind kind) {
         try {
-            return IntBounds.exact(Long.parseLong(negate ? "-" + digits : digits));
+            if (org.babblelang.parser.NumericLiterals.isNonDecimal(text)) {
+                long v =
+                        switch (kind) {
+                            case BYTE ->
+                                    org.babblelang.parser.NumericLiterals.parseByte(text, negate);
+                            case SHORT ->
+                                    org.babblelang.parser.NumericLiterals.parseShort(text, negate);
+                            default -> org.babblelang.parser.NumericLiterals.parseInt(text, negate);
+                        };
+                return IntBounds.exact(v);
+            }
+            if (kind == PrimitiveKind.LONG) {
+                return IntBounds.exact(
+                        org.babblelang.parser.NumericLiterals.parseLong(text, negate));
+            }
+            return IntBounds.exact(org.babblelang.parser.NumericLiterals.parseInt(text, negate));
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
+
+    /** Exact bounds of a {@code LONG_LIT} token, or null on overflow. */
+    private static IntBounds longLiteralBounds(String text, boolean negate) {
+        try {
+            return IntBounds.exact(org.babblelang.parser.NumericLiterals.parseLong(text, negate));
         } catch (NumberFormatException e) {
             return null;
         }

@@ -349,7 +349,7 @@ final class TupleTypeChecker {
         ParserRuleContext unwrapped = ScopeAnalysis.unwrap(expr);
         if (unwrapped instanceof BabbleParser.IntegerContext ic) {
             try {
-                return Integer.parseInt(ic.getText());
+                return org.babblelang.parser.NumericLiterals.parseInt(ic.getText(), false);
             } catch (NumberFormatException e) {
                 return null;
             }
@@ -358,10 +358,7 @@ final class TupleTypeChecker {
             ParserRuleContext inner = ScopeAnalysis.unwrap(nc.operand);
             if (inner instanceof BabbleParser.IntegerContext ic) {
                 try {
-                    long v = -Long.parseLong(ic.getText());
-                    if (v >= Integer.MIN_VALUE && v <= Integer.MAX_VALUE) {
-                        return (int) v;
-                    }
+                    return org.babblelang.parser.NumericLiterals.parseInt(ic.getText(), true);
                 } catch (NumberFormatException e) {
                     return null;
                 }

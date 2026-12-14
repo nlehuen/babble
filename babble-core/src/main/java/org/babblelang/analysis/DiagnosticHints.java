@@ -77,6 +77,13 @@ public final class DiagnosticHints {
             attachTypeMismatchProvenance(at, checker, sourceName, b);
         } else if (code == DiagnosticCode.E0410) {
             attachMatchHelp(message, b);
+        } else if (code == DiagnosticCode.E0238 && message.startsWith("Integer out of range: ")) {
+            String raw = message.substring("Integer out of range: ".length()).trim();
+            boolean neg = raw.startsWith("-");
+            String unsigned = neg ? raw.substring(1) : raw;
+            if (org.babblelang.parser.NumericLiterals.fitsInLong(unsigned, neg)) {
+                b.help("append 'L' for a 64-bit long literal: " + raw + "L");
+            }
         }
 
         return b.build();
@@ -397,7 +404,14 @@ public final class DiagnosticHints {
         if (message.startsWith("Shift distance ")) {
             return DiagnosticCode.E0237;
         }
-        if (startsWithAny(message, "Out-of-range comparison:", "Constant integer overflow")) {
+        if (startsWithAny(
+                message,
+                "Out-of-range comparison:",
+                "Constant integer overflow",
+                "Integer out of range:",
+                "Out of long range:",
+                "Out of byte range:",
+                "Out of short range:")) {
             return DiagnosticCode.E0238;
         }
         if (startsWithAny(
@@ -451,6 +465,10 @@ public final class DiagnosticHints {
         }
         if (startsWithAny(message, "this ", "super ")) {
             return DiagnosticCode.E0106;
+        }
+        if (message.startsWith("Keyword '")
+                && message.contains("cannot be used as a local variable name")) {
+            return DiagnosticCode.E0126;
         }
         if (startsWithAny(
                 message,

@@ -2,6 +2,7 @@ package org.babblelang.format;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Deque;
 import java.util.List;
 import javax.script.ScriptException;
@@ -74,6 +75,14 @@ public final class Formatter {
     /** For each "(", the token whose line gives the indentation of what it encloses. */
     private final int[] anchors;
 
+    /**
+     * For each trailing "," before ")" in a comma-separated list, the token index of its enclosing
+     * "(" and ")", or {@code -1} when not a trailing comma.
+     */
+    private final int[] trailingCommaOpen;
+
+    private final int[] trailingCommaClose;
+
     private final List<Line> lines = new ArrayList<>();
     private final Line[] lineOf;
 
@@ -109,6 +118,10 @@ public final class Formatter {
         restEllipsis = new boolean[tokens.size()];
         spreadEllipsis = new boolean[tokens.size()];
         anchors = new int[tokens.size()];
+        trailingCommaOpen = new int[tokens.size()];
+        trailingCommaClose = new int[tokens.size()];
+        Arrays.fill(trailingCommaOpen, -1);
+        Arrays.fill(trailingCommaClose, -1);
         lineOf = new Line[tokens.size()];
         if (file != null) {
             annotate(file);
@@ -193,6 +206,16 @@ public final class Formatter {
             ParseTree parent = terminal.getParent();
             if (token.getType() == BabbleLexer.NL) {
                 newlines[index] = newline(parent);
+            } else if (token.getType() == BabbleLexer.COMMA
+                    && parent instanceof ParserRuleContext prc) {
+                TerminalNode closeNode = trailingCommaClosingParen(prc, terminal);
+                if (closeNode != null) {
+                    TerminalNode openNode = precedingOpenParen(prc, terminal);
+                    if (openNode != null) {
+                        trailingCommaOpen[index] = openNode.getSymbol().getTokenIndex();
+                        trailingCommaClose[index] = closeNode.getSymbol().getTokenIndex();
+                    }
+                }
             } else if (token.getType() == BabbleLexer.MINUS) {
                 unaryMinus[index] =
                         parent instanceof BabbleParser.NegateContext
@@ -360,7 +383,55 @@ public final class Formatter {
             }
         }
         finish(current);
+        stripSingleLineTrailingCommas();
         return render();
+    }
+
+    private void stripSingleLineTrailingCommas() {
+        for (Line line : lines) {
+            line.items.removeIf(tok -> {
+                int idx = tok.getTokenIndex();
+                if (idx < 0 || idx >= trailingCommaOpen.length) {
+                    return false;
+                }
+                int openIdx = trailingCommaOpen[idx];
+                int closeIdx = trailingCommaClose[idx];
+                return openIdx >= 0
+                        && closeIdx >= 0
+                        && lineOf[openIdx] != null
+                        && lineOf[openIdx] == lineOf[closeIdx];
+            });
+        }
+    }
+
+    private static TerminalNode trailingCommaClosingParen(
+            ParserRuleContext parent, TerminalNode comma) {
+        int pos = parent.children.indexOf(comma);
+        if (pos < 0) {
+            return null;
+        }
+        for (int i = pos + 1; i < parent.getChildCount(); i++) {
+            ParseTree child = parent.getChild(i);
+            if (child instanceof TerminalNode tn) {
+                int t = tn.getSymbol().getType();
+                if (t == BabbleLexer.NL) {
+                    continue;
+                }
+                return t == CLOSE ? tn : null;
+            }
+            return null;
+        }
+        return null;
+    }
+
+    private static TerminalNode precedingOpenParen(ParserRuleContext parent, TerminalNode comma) {
+        int pos = parent.children.indexOf(comma);
+        for (int i = pos - 1; i >= 0; i--) {
+            if (parent.getChild(i) instanceof TerminalNode tn && tn.getSymbol().getType() == OPEN) {
+                return tn;
+            }
+        }
+        return null;
     }
 
     /** Indents a line, from the parentheses open where it starts. */
@@ -612,6 +683,11 @@ public final class Formatter {
     private static void shape(ParseTree node, StringBuilder shape) {
         if (node instanceof TerminalNode terminal) {
             int type = terminal.getSymbol().getType();
+            if (type == BabbleLexer.COMMA
+                    && terminal.getParent() instanceof ParserRuleContext prc
+                    && trailingCommaClosingParen(prc, terminal) != null) {
+                return;
+            }
             if (type != BabbleLexer.NL && type != BabbleLexer.SEMICOLON) {
                 String text =
                         (type == BabbleLexer.MULTILINE_STRING

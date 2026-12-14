@@ -625,8 +625,11 @@ def evalExpr = fn io (rtId: int, e: shared ast.Expr, env: Env, nameHint: string?
     )
 
     if e is ast.ReturnExpr then (
-        def v = evalExpr(rtId, e.value, env, null)
-        if rt.state.sig != vals.FlowSignal.NONE then (return v)
+        var v: shared Val = vals.NULL_VAL
+        if e.value != null then (
+            v = evalExpr(rtId, e.value!, env, null)
+            if rt.state.sig != vals.FlowSignal.NONE then (return v)
+        )
         rt.state.sig = vals.FlowSignal.RETURN
         rt.state.sigVal = v
         return v
@@ -742,10 +745,10 @@ def evalExpr = fn io (rtId: int, e: shared ast.Expr, env: Env, nameHint: string?
 
     if e is ast.NegateExpr then (
         def op = e.operand
-        if op is ast.IntLit and op.text == "2147483648" then (
+        if op is ast.IntLit and ops.stripUnderscores(op.text) == "2147483648" then (
             return vals.IntVal(-2147483647 - 1)
         )
-        if op is ast.LongLit and op.text == "9223372036854775808L" then (
+        if op is ast.LongLit and ops.stripUnderscores(op.text) == "9223372036854775808L" then (
             return vals.LongVal(-9223372036854775807L - 1L)
         )
         def v = evalExpr(rtId, op, env, null)

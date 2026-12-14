@@ -350,3 +350,26 @@ export def mintToken = fn (s: string): SecretToken -> ( SecretToken(s) )
 export def SecretToken = record (raw: string) ()
 export def mintToken = fn (s: string): SecretToken -> ( SecretToken(s) )
 ```
+
+## E0126: Keyword used as local variable name
+
+Class, interface, object, and `export def` members may define keyword member names (such as `def set`, `def map`, or `def match`, which callers access via `.set(...)`, `.map(...)`, or `.match(...)`), whereas local `def` and `var` bindings are restricted to normal identifiers (`ID` or contextual `io`).
+
+### Failing example
+
+```babble fail=E0126
+def f = fn (): int -> (
+    def and = 1
+    0
+)
+```
+
+### Fixed example
+
+```babble ok
+def f = fn (): int -> (
+    def both = 1
+    both
+)
+f()
+```

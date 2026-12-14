@@ -12,9 +12,19 @@ public final class StringLiterals {
     private StringLiterals() {}
 
     /**
-     * A lexical failure detected when validating a multiline string token (closed or unterminated).
+     * A lexical failure detected when validating a string or character literal token (closed or
+     * unterminated).
      */
-    public record LexicalError(String message, int line, int charPositionInLine, boolean atEnd) {
+    public record LexicalError(
+            String message,
+            int line,
+            int charPositionInLine,
+            boolean atEnd,
+            boolean invalidCodePoint) {
+        public LexicalError(String message, int line, int charPositionInLine, boolean atEnd) {
+            this(message, line, charPositionInLine, atEnd, false);
+        }
+
         public String formattedMessage() {
             return "Lexical error at line " + line + ":" + charPositionInLine + ": " + message;
         }
@@ -51,7 +61,31 @@ public final class StringLiterals {
 
     /** Decodes a quoted single-line {@code '...'} character literal. */
     public static char decodeChar(String literal) {
-        return unescape(literal).charAt(0);
+        String decoded = unescape(literal);
+        if (decoded.length() != 1) {
+            throw new IllegalArgumentException(
+                    "Character literal code point exceeds 16-bit char range: " + literal);
+        }
+        return decoded.charAt(0);
+    }
+
+    /**
+     * Validates a closed single-line {@code STRING} or {@code CHAR_LIT} token for braced Unicode
+     * scalar range and 16-bit {@code char} width ({@code BIP069-D11}, {@code E0008}).
+     */
+    public static LexicalError validateSingleLine(Token token, boolean isChar) {
+        String text = token.getText();
+        String body = text.substring(1, text.length() - 1);
+        EscapeError err = findEscapeError(body, false, false, isChar);
+        if (err != null) {
+            return new LexicalError(
+                    err.message(),
+                    token.getLine(),
+                    token.getCharPositionInLine(),
+                    false,
+                    err.invalidCodePoint());
+        }
+        return null;
     }
 
     /**
@@ -82,10 +116,14 @@ public final class StringLiterals {
         }
         if (!raw) {
             String dedented = dedent(lines, blank, minIndent);
-            String escapeError = findEscapeError(dedented, true, false);
+            EscapeError escapeError = findEscapeError(dedented, true, false, false);
             if (escapeError != null) {
                 return new LexicalError(
-                        escapeError, token.getLine(), token.getCharPositionInLine(), false);
+                        escapeError.message(),
+                        token.getLine(),
+                        token.getCharPositionInLine(),
+                        false,
+                        escapeError.invalidCodePoint());
             }
         }
         return null;
@@ -163,10 +201,15 @@ public final class StringLiterals {
                             endsWithOddBackslashes(strippedLast) ? strippedLast : lines[i]);
                 }
             }
-            String escapeError = findEscapeError(normalizedCompleted.toString(), true, true);
+            EscapeError escapeError =
+                    findEscapeError(normalizedCompleted.toString(), true, true, false);
             if (escapeError != null) {
                 return new LexicalError(
-                        escapeError, token.getLine(), token.getCharPositionInLine(), false);
+                        escapeError.message(),
+                        token.getLine(),
+                        token.getCharPositionInLine(),
+                        false,
+                        escapeError.invalidCodePoint());
             }
         }
         return new LexicalError(
@@ -298,8 +341,10 @@ public final class StringLiterals {
         return out.toString();
     }
 
-    private static String findEscapeError(
-            String body, boolean multiline, boolean allowUnfinishedAtEof) {
+    private record EscapeError(String message, boolean invalidCodePoint) {}
+
+    private static EscapeError findEscapeError(
+            String body, boolean multiline, boolean allowUnfinishedAtEof, boolean isChar) {
         for (int i = 0; i < body.length(); i++) {
             if (body.charAt(i) != '\\') {
                 continue;
@@ -308,34 +353,103 @@ public final class StringLiterals {
                 if (allowUnfinishedAtEof) {
                     return null;
                 }
-                return "unknown escape sequence: \\";
+                return new EscapeError("unknown escape sequence: \\", false);
             }
             char next = body.charAt(++i);
             switch (next) {
                 case 'b', 't', 'n', 'f', 'r', '"', '\'', '\\', '0' -> {}
                 case 's', '\n' -> {
                     if (!multiline) {
-                        return "unknown escape sequence: \\" + (next == '\n' ? "newline" : next);
+                        return new EscapeError(
+                                "unknown escape sequence: \\" + (next == '\n' ? "newline" : next),
+                                false);
                     }
                 }
+                case 'x' -> {
+                    int available = body.length() - 1 - i;
+                    int check = Math.min(2, available);
+                    for (int k = 1; k <= check; k++) {
+                        if (!isHexDigit(body.charAt(i + k))) {
+                            return new EscapeError(
+                                    "unknown escape sequence: \\x" + hexSnippet(body, i + 1, 2),
+                                    false);
+                        }
+                    }
+                    if (available < 2) {
+                        if (allowUnfinishedAtEof) {
+                            return null;
+                        }
+                        return new EscapeError(
+                                "unknown escape sequence: \\x" + hexSnippet(body, i + 1, 2), false);
+                    }
+                    i += 2;
+                }
                 case 'u' -> {
+                    if (i + 1 < body.length() && body.charAt(i + 1) == '{') {
+                        int openBrace = i + 1;
+                        int closeBrace = -1;
+                        for (int j = openBrace + 1; j < body.length(); j++) {
+                            char ch = body.charAt(j);
+                            if (ch == '}') {
+                                closeBrace = j;
+                                break;
+                            }
+                            if (!isHexDigit(ch)) {
+                                return new EscapeError(
+                                        "unknown escape sequence: \\u{"
+                                                + hexSnippet(body, openBrace + 1, 8),
+                                        false);
+                            }
+                        }
+                        if (closeBrace < 0) {
+                            if (allowUnfinishedAtEof) {
+                                return null;
+                            }
+                            return new EscapeError(
+                                    "unknown escape sequence: \\u{"
+                                            + hexSnippet(body, openBrace + 1, 8),
+                                    false);
+                        }
+                        String hex = body.substring(openBrace + 1, closeBrace);
+                        if (hex.isEmpty() || hex.length() > 6) {
+                            return new EscapeError(
+                                    "invalid Unicode code point escape: \\u{" + hex + "}", true);
+                        }
+                        int cp = Integer.parseInt(hex, 16);
+                        if (cp > 0x10FFFF || (cp >= 0xD800 && cp <= 0xDFFF)) {
+                            return new EscapeError(
+                                    "invalid Unicode code point escape: \\u{" + hex + "}", true);
+                        }
+                        if (isChar && cp > 0xFFFF) {
+                            return new EscapeError(
+                                    "character literal code point exceeds 16-bit char range: \\u{"
+                                            + hex
+                                            + "}",
+                                    true);
+                        }
+                        i = closeBrace;
+                        break;
+                    }
                     int available = body.length() - 1 - i;
                     int check = Math.min(4, available);
                     for (int k = 1; k <= check; k++) {
                         if (!isHexDigit(body.charAt(i + k))) {
-                            return "unknown escape sequence: \\u" + unicodeSnippet(body, i + 1);
+                            return new EscapeError(
+                                    "unknown escape sequence: \\u" + hexSnippet(body, i + 1, 4),
+                                    false);
                         }
                     }
                     if (available < 4) {
                         if (allowUnfinishedAtEof) {
                             return null;
                         }
-                        return "unknown escape sequence: \\u" + unicodeSnippet(body, i + 1);
+                        return new EscapeError(
+                                "unknown escape sequence: \\u" + hexSnippet(body, i + 1, 4), false);
                     }
                     i += 4;
                 }
                 default -> {
-                    return "unknown escape sequence: \\" + next;
+                    return new EscapeError("unknown escape sequence: \\" + next, false);
                 }
             }
         }
@@ -379,15 +493,53 @@ public final class StringLiterals {
                     }
                     // Line continuation suppresses the newline.
                 }
+                case 'x' -> {
+                    if (i + 2 >= body.length()
+                            || !isHexDigit(body.charAt(i + 1))
+                            || !isHexDigit(body.charAt(i + 2))) {
+                        throw new IllegalArgumentException(
+                                "Unknown escape sequence: \\x" + hexSnippet(body, i + 1, 2));
+                    }
+                    out.append((char) Integer.parseInt(body.substring(i + 1, i + 3), 16));
+                    i += 2;
+                }
                 case 'u' -> {
+                    if (i + 1 < body.length() && body.charAt(i + 1) == '{') {
+                        int openBrace = i + 1;
+                        int closeBrace = body.indexOf('}', openBrace + 1);
+                        if (closeBrace < 0) {
+                            throw new IllegalArgumentException(
+                                    "Unknown escape sequence: \\u{"
+                                            + hexSnippet(body, openBrace + 1, 8));
+                        }
+                        String hex = body.substring(openBrace + 1, closeBrace);
+                        if (hex.isEmpty() || hex.length() > 6) {
+                            throw new IllegalArgumentException(
+                                    "Invalid Unicode code point escape: \\u{" + hex + "}");
+                        }
+                        for (int k = 0; k < hex.length(); k++) {
+                            if (!isHexDigit(hex.charAt(k))) {
+                                throw new IllegalArgumentException(
+                                        "Unknown escape sequence: \\u{" + hex + "}");
+                            }
+                        }
+                        int cp = Integer.parseInt(hex, 16);
+                        if (cp > 0x10FFFF || (cp >= 0xD800 && cp <= 0xDFFF)) {
+                            throw new IllegalArgumentException(
+                                    "Invalid Unicode code point escape: \\u{" + hex + "}");
+                        }
+                        out.appendCodePoint(cp);
+                        i = closeBrace;
+                        break;
+                    }
                     if (i + 4 >= body.length()) {
                         throw new IllegalArgumentException(
-                                "Unknown escape sequence: \\u" + unicodeSnippet(body, i + 1));
+                                "Unknown escape sequence: \\u" + hexSnippet(body, i + 1, 4));
                     }
                     for (int k = 1; k <= 4; k++) {
                         if (!isHexDigit(body.charAt(i + k))) {
                             throw new IllegalArgumentException(
-                                    "Unknown escape sequence: \\u" + unicodeSnippet(body, i + 1));
+                                    "Unknown escape sequence: \\u" + hexSnippet(body, i + 1, 4));
                         }
                     }
                     out.append((char) Integer.parseInt(body.substring(i + 1, i + 5), 16));
@@ -399,9 +551,9 @@ public final class StringLiterals {
         return out.toString();
     }
 
-    private static String unicodeSnippet(String s, int start) {
-        int end = Math.min(s.length(), start + 4);
-        StringBuilder sb = new StringBuilder(4);
+    private static String hexSnippet(String s, int start, int maxLen) {
+        int end = Math.min(s.length(), start + maxLen);
+        StringBuilder sb = new StringBuilder(maxLen);
         for (int i = start; i < end; i++) {
             char c = s.charAt(i);
             if (c == '\n' || c == '\r') {

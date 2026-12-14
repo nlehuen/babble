@@ -23,12 +23,12 @@ ident: ID | IO;
 effectModifier: PURE | VOLATILE | IO | CONST | MUT | BORROWED | SHARED | NOTHROW | THREADSAFE
               | IDEMPOTENT | COMMUTATIVE | ASSOCIATIVE | MONOTONE | INJECTIVE;
 
-memberName: ID | coreTypeKeyword | effectModifier | AXIOM | RECORD | ENUM | OF | UNIQUE | IN | BREAK | CONTINUE | CALLING | TYPE | OVERLOAD | AND | OR | NOT | FOREVER | LITERALLY | PARALLEL | TRY | CATCH | FINALLY | THROW | VAR | MOD | MATCH | CASE | INIT;
+memberName: ID | coreTypeKeyword | effectModifier | AXIOM | RECORD | ENUM | OF | UNIQUE | IN | BREAK | CONTINUE | CALLING | TYPE | OVERLOAD | AND | OR | NOT | FOREVER | LITERALLY | PARALLEL | TRY | CATCH | FINALLY | THROW | VAR | MOD | MATCH | CASE | INIT | IF | THEN | ELSE | WHILE | FOR | DEF | RETURN | CLASS | INTERFACE | OBJECT | IMPLEMENTS | EXTENDS | IS | AS | THIS | SUPER | PRIVATE | STATIC | EXPORT | FN | NULL | BOOLEAN | RECURSE;
 
 effectPrefix: effectWord+ callingClause?
             | callingClause;
 
-callingClause: CALLING (ident | '(' NL* ident (NL* ',' NL* ident)* NL* ')');
+callingClause: CALLING (ident | '(' NL* ident (NL* ',' NL* ident)* (NL* ',')? NL* ')');
 
 effectWord: AXIOM | effectModifier;
 
@@ -47,7 +47,7 @@ axiomValueType: capPrefix? axiomValueHead (('|' | '&') NL* capPrefix? nullableTy
 
 axiomValueHead: simpleType
               | '(' NL* type NL* ')' nullMod=('?' | '!')?
-              | OVERLOAD '(' NL* type (NL* ',' NL* type)* NL* ')'
+              | OVERLOAD '(' NL* type (NL* ',' NL* type)* (NL* ',')? NL* ')'
               | NULL
               ;
 
@@ -56,7 +56,7 @@ axiomMembers: sep? (axiomMember (sep axiomMember)* sep?)?;
 axiomMember: DEF (memberName | '*') ':' axiomType;
 
 expression:
-          (EXPORT | PRIVATE)? (DEF | VAR) name=(ID | MOD | IO | MAP | SET | ANY | AND | OR) (OF typeParameters)? (':' type)?
+          (EXPORT | PRIVATE)? (DEF | VAR) name=memberName (OF typeParameters)? (':' type)?
                      ('=' NL* value=expression)?   # defExpression
           | PRIVATE? INIT effectPrefix? (fnParameters '->')? NL* initBlock=block   # initExpression
           | EXPORT? AXIOM target=axiomTarget (OF typeParameters)? ':' axiomType   # axiomExpression
@@ -73,7 +73,7 @@ expression:
           // "return" and "break" are prefix alternatives, so their operands are parsed at this
           // alternative's precedence. They must therefore come last, or "return a + b" / "break a + b"
           // would parse as "(return a) + b".
-          | RETURN expression                                 # returnExpression
+          | RETURN expression?                                # returnExpression
           | BREAK expression?                                 # breakExpression
           | CONTINUE                                          # continueExpression
           | THROW expression                                  # throwExpression
@@ -87,7 +87,7 @@ nonOrExpr:
             (NL* caseClause)+
             (NL* elseClause)?                                 # matchExpression
           | WHILE test=expression THEN NL* whileBlock=block   # whileExpression
-          | FOR name=(ID | IO) (':' type)? IN NL* iterable=expression THEN NL* forBlock=block # forExpression
+          | FOR name=ident (':' type)? IN NL* iterable=expression THEN NL* forBlock=block # forExpression
           // "forever (...)" acknowledges a block that never ends (a loop or a recursion
           // without an exit, BIP024): its value is the block's.
           | FOREVER NL* block                                 # foreverExpression
@@ -108,7 +108,7 @@ nonOrExpr:
           | ENUM (OF NL* valueType=type)? (IMPLEMENTS typeList)? NL* enumBlock=block
                 (NL* STATIC NL* staticBlock=block)?           # enumExpression
           | FN (OF typeParameters)? effectPrefix? fnParameters (':' type)? '->' NL* functionBlock=block  # functionLiteral
-          | OVERLOAD '(' NL* expression (NL* ',' NL* expression)* NL* ')'   # overloadExpression
+          | OVERLOAD '(' NL* expression (NL* ',' NL* expression)* (NL* ',')? NL* ')'   # overloadExpression
           | THIS                                              # thisExpression
           | SUPER ('(' NL* qualifier=type NL* ')')?           # superExpression
           // A newline may come before the dot: a chain of calls can go on the next lines.
@@ -150,16 +150,16 @@ nonOrExpr:
           | (STRING | MULTILINE_STRING | RAW_STRING | RAW_MULTILINE_STRING) # string
           ;
 
-catchClause: CATCH (NL* name=(ID | IO))? (':' type)? THEN NL* catchBlock=block;
+catchClause: CATCH (NL* name=ident)? (':' type)? THEN NL* catchBlock=block;
 
 caseClause: CASE NL* pattern (NL* IF NL* guard=expression)? NL* THEN NL* armBlock=block;
 
-elseClause: ELSE (NL* DEF name=(ID | IO) NL* THEN)? NL* elseBlock=block;
+elseClause: ELSE (NL* DEF name=ident NL* THEN)? NL* elseBlock=block;
 
 pattern: atomicPattern ('|' NL* atomicPattern)*;
 
 atomicPattern
-    : DEF name=(ID | IO) (':' patternBindingType patternArgs?)? # bindingPattern
+    : DEF name=ident (':' patternBindingType patternArgs?)?     # bindingPattern
     | IS NL* patternType patternArgs?                           # typeOrDestructurePattern
     | op=('<' | '<=' | '>' | '>=' | '==' | NEQ) NL* rhs=nonOrExpr # relationalPattern
     | IN NL* container=nonOrExpr                                # membershipPattern
@@ -172,13 +172,13 @@ patternBindingType: type;
 
 patternArgs
     : '(' NL* ')'
-    | '(' NL* patternArg (NL* ',' NL* patternArg)* (NL* ',' NL* restPattern)? NL* ')'
-    | '(' NL* restPattern NL* ')'
+    | '(' NL* patternArg (NL* ',' NL* patternArg)* (NL* ',' NL* restPattern)? (NL* ',')? NL* ')'
+    | '(' NL* restPattern (NL* ',')? NL* ')'
     ;
 
 patternArg: (memberName ':')? pattern;
 
-restPattern: ELLIPSIS (DEF name=(ID | IO))?;
+restPattern: ELLIPSIS (DEF name=ident)?;
 
 ifExpr: IF test=expression THEN NL* thenBlock=block
         (NL* ELSE NL* (elseIf=ifExpr | elseBlock=block))?;
@@ -186,20 +186,23 @@ ifExpr: IF test=expression THEN NL* thenBlock=block
 block: '(' sep? ')'
      | '(' sep? expression (sep expression)* sep? ')';
 
-classParameters: '(' NL* classParam (NL* ',' NL* classParam)* (NL* ',' NL* kwSep=ELLIPSIS (NL* ',' NL* kwParam+=classParam)*)? NL* ')'
-               | '(' NL* kwSep=ELLIPSIS (NL* ',' NL* kwParam+=classParam)* NL* ')'
+classParameters: '(' NL* classParam (NL* ',' NL* classParam)*
+                     (NL* ',' (NL* kwSep=ELLIPSIS ((NL* ',' NL* kwParam+=classParam)+ (NL* ',')?)?)?)? NL* ')'
+               | '(' NL* kwSep=ELLIPSIS ((NL* ',' NL* kwParam+=classParam)+ (NL* ',')?)? NL* ')'
                | '(' NL* ')';
 
 classParam: PRIVATE? (DEF | VAR)? ident (':' type)? ('=' NL* defaultValue=expression)?;
 
-fnParameters: '(' NL* fnParam (NL* ',' NL* fnParam)* (NL* ',' NL* kwSep=ELLIPSIS (NL* ',' NL* kwParam+=fnParam)*)? NL* ')'
-            | '(' NL* kwSep=ELLIPSIS (NL* ',' NL* kwParam+=fnParam)* NL* ')'
+fnParameters: '(' NL* fnParam (NL* ',' NL* fnParam)*
+                  (NL* ',' (NL* kwSep=ELLIPSIS ((NL* ',' NL* kwParam+=fnParam)+ (NL* ',')?)?)?)? NL* ')'
+            | '(' NL* kwSep=ELLIPSIS ((NL* ',' NL* kwParam+=fnParam)+ (NL* ',')?)? NL* ')'
             | '(' NL* ')';
 
 fnParam: VAR? ident (':' type rest=(ELLIPSIS | Q_ELLIPSIS)?)? ('=' NL* defaultValue=expression)?;
 
-fnTypeParameters: '(' NL* fnTypeParam (NL* ',' NL* fnTypeParam)* (NL* ',' NL* kwSep=ELLIPSIS (NL* ',' NL* kwParam+=fnTypeParam)*)? NL* ')'
-                | '(' NL* kwSep=ELLIPSIS (NL* ',' NL* kwParam+=fnTypeParam)* NL* ')'
+fnTypeParameters: '(' NL* fnTypeParam (NL* ',' NL* fnTypeParam)*
+                      (NL* ',' (NL* kwSep=ELLIPSIS ((NL* ',' NL* kwParam+=fnTypeParam)+ (NL* ',')?)?)?)? NL* ')'
+                | '(' NL* kwSep=ELLIPSIS ((NL* ',' NL* kwParam+=fnTypeParam)+ (NL* ',')?)? NL* ')'
                 | '(' NL* ')';
 
 fnTypeParam: (ident ':')? type rest=(ELLIPSIS | Q_ELLIPSIS)? ('=' NL* optional=ELLIPSIS)?;
@@ -211,16 +214,16 @@ capPrefix: (CONST | MUT) (UNIQUE | BORROWED | SHARED)?
          ;
 
 typeParameters: ID
-              | '(' NL* typeParam (NL* ',' NL* typeParam)* NL* ')';
+              | '(' NL* typeParam (NL* ',' NL* typeParam)* (NL* ',')? NL* ')';
 
 typeParam: ID rest=ELLIPSIS? (':' type)?;
 
 typeArg: type pack=ELLIPSIS?;
 
-typeArguments: '(' NL* (typeArg (NL* ',' NL* typeArg)*)? NL* ')'
+typeArguments: '(' NL* (typeArg (NL* ',' NL* typeArg)* (NL* ',')?)? NL* ')'
              | capPrefix? nonParenNullableType;
 
-callParameters: '(' NL* callParameter (NL* ',' NL* callParameter)* NL* ')'
+callParameters: '(' NL* callParameter (NL* ',' NL* callParameter)* (NL* ',')? NL* ')'
               | '(' NL* ')';
 
 callParameter: (memberName ':')? spread=ELLIPSIS? expression;
@@ -238,15 +241,15 @@ nullableType: nonParenNullableType                                              
 
 nonParenNullableType: simpleType                                                      # nonParenSimple
                     | FN (OF typeParameters)? effectPrefix? fnTypeParameters (':' type)? # functionType
-                    | OVERLOAD '(' NL* type (NL* ',' NL* type)* NL* ')'               # overloadType
+                    | OVERLOAD '(' NL* type (NL* ',' NL* type)* (NL* ',')? NL* ')'               # overloadType
                     | NULL                                                            # nullType
                     ;
 
 simpleType
-    : scalar=coreScalarKeyword ( OF ( '(' NL* (typeArg (NL* ',' NL* typeArg)*)? NL* ')' nullMod=('?' | '!')?
+    : scalar=coreScalarKeyword ( OF ( '(' NL* (typeArg (NL* ',' NL* typeArg)* (NL* ',')?)? NL* ')' nullMod=('?' | '!')?
                                     | capPrefix? nonParenNullableType )
                                | scalarBounds? nullMod=('?' | '!')? )
-    | typeName ( OF ( '(' NL* (typeArg (NL* ',' NL* typeArg)*)? NL* ')' nullMod=('?' | '!')?
+    | typeName ( OF ( '(' NL* (typeArg (NL* ',' NL* typeArg)* (NL* ',')?)? NL* ')' nullMod=('?' | '!')?
                     | capPrefix? nonParenNullableType )
                | nullMod=('?' | '!')? )
     ;
@@ -259,7 +262,7 @@ typeName: coreCollectionKeyword
         | ident ('.' memberName)*
         ;
 
-scalarBounds: '(' NL* scalarConstraint (NL* ',' NL* scalarConstraint)* NL* ')';
+scalarBounds: '(' NL* scalarConstraint (NL* ',' NL* scalarConstraint)* (NL* ',')? NL* ')';
 
 scalarConstraint
     : NEQ NL* lo=constScalarLit (rangeOp=(RANGE | RANGE_EXCL) NL* hi=constScalarLit)?
@@ -273,15 +276,47 @@ constScalarLit
     ;
 
 // Tokens
-LONG_LIT: [0-9]+ 'L';
-FLOAT_LIT: ([0-9]+ '.' [0-9]+ ([eE] [+-]? [0-9]+)? | [0-9]+ ([eE] [+-]? [0-9]+)) [fF]
-         | [0-9]+ [fF];
-DOUBLE_LIT: [0-9]+ '.' [0-9]+ ([eE] [+-]? [0-9]+)? [dD]?
-          | [0-9]+ [eE] [+-]? [0-9]+ [dD]?
-          | [0-9]+ [dD];
-INT: [0-9]+;
-CHAR_LIT: '\'' ( ~['\\\r\n] | '\\' ( [btnfr"'\\0] | 'u' [0-9a-fA-F] [0-9a-fA-F] [0-9a-fA-F] [0-9a-fA-F] ) ) '\'';
-STRING: '"' ( ~[\\"\r\n] | '\\' ( [btnfr"'\\0] | 'u' [0-9a-fA-F] [0-9a-fA-F] [0-9a-fA-F] [0-9a-fA-F] ) )* '"';
+fragment DEC_DIGITS: [0-9] ([0-9_]* [0-9])?;
+fragment HEX_DIGITS: [0-9a-fA-F] ([0-9a-fA-F_]* [0-9a-fA-F])?;
+fragment BIN_DIGITS: [01] ([01_]* [01])?;
+fragment OCT_DIGITS: [0-7] ([0-7_]* [0-7])?;
+fragment DEC_EXP: [eE] [+-]? DEC_DIGITS;
+fragment BIN_EXP: [pP] [+-]? DEC_DIGITS;
+fragment ESC_SEQ
+    : '\\' ( [btnfr"'\\0]
+           | 'x' [0-9a-fA-F] [0-9a-fA-F]
+           | 'u' [0-9a-fA-F] [0-9a-fA-F] [0-9a-fA-F] [0-9a-fA-F]
+           | 'u{' [0-9a-fA-F]* '}'
+           )
+    ;
+
+LONG_LIT
+    : ( '0' [xX] HEX_DIGITS
+      | '0' [bB] BIN_DIGITS
+      | '0' [oO] OCT_DIGITS
+      | DEC_DIGITS
+      ) 'L'
+    ;
+FLOAT_LIT
+    : ( DEC_DIGITS '.' DEC_DIGITS DEC_EXP?
+      | DEC_DIGITS DEC_EXP?
+      | '0' [xX] HEX_DIGITS ('.' HEX_DIGITS)? BIN_EXP
+      ) [fF]
+    ;
+DOUBLE_LIT
+    : DEC_DIGITS '.' DEC_DIGITS DEC_EXP? [dD]?
+    | DEC_DIGITS DEC_EXP [dD]?
+    | DEC_DIGITS [dD]
+    | '0' [xX] HEX_DIGITS ('.' HEX_DIGITS)? BIN_EXP [dD]?
+    ;
+INT
+    : '0' [xX] HEX_DIGITS
+    | '0' [bB] BIN_DIGITS
+    | '0' [oO] OCT_DIGITS
+    | DEC_DIGITS
+    ;
+CHAR_LIT: '\'' ( ~['\\\r\n] | ESC_SEQ ) '\'';
+STRING: '"' ( ~[\\"\r\n] | ESC_SEQ )* '"';
 RAW_STRING: 'r"' ~["\r\n]* '"';
 MULTILINE_STRING
     : '"""'

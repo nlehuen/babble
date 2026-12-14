@@ -467,19 +467,16 @@ final class CollectionLookupChecker {
         }
         if (cur instanceof BabbleParser.IntegerContext lit) {
             try {
-                long raw = Long.parseLong(lit.getText()) * sign;
-                if (raw >= Integer.MIN_VALUE && raw <= Integer.MAX_VALUE) {
-                    return new ConstKey("int", (int) raw, (sign < 0 ? "-" : "") + lit.getText());
-                }
+                int val = org.babblelang.parser.NumericLiterals.parseInt(lit.getText(), sign < 0);
+                return new ConstKey("int", val, (sign < 0 ? "-" : "") + lit.getText());
             } catch (NumberFormatException ignored) {
                 return null;
             }
         }
         if (cur instanceof BabbleParser.LongLiteralContext lit) {
             String t = lit.getText();
-            String digits = t.substring(0, t.length() - 1);
             try {
-                long val = sign < 0 ? Long.parseLong("-" + digits) : Long.parseLong(digits);
+                long val = org.babblelang.parser.NumericLiterals.parseLong(t, sign < 0);
                 return new ConstKey("long", val, (sign < 0 ? "-" : "") + t);
             } catch (NumberFormatException ignored) {
                 return null;
