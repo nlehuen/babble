@@ -894,7 +894,15 @@ final class CppObjectModel implements CppTypes.TypeResolver {
         CppType t =
                 CppTypes.parseJvmDescriptor(
                         pDesc, true, this, Capability.MUT_SHARED, BorrowFlavor.NONE);
-        return (t == null || t instanceof CppType.UnitType) ? CppTypes.ANY : t;
+        if (t == null || t instanceof CppType.UnitType) {
+            return CppTypes.ANY;
+        }
+        if (idx != sig.restIndex() && t instanceof CppType.HeapRef hr) {
+            Capability bCap =
+                    hr.copyableValue() ? Capability.CONST_BORROWED : Capability.MUT_BORROWED;
+            return hr.withCapAndBorrow(bCap, BorrowFlavor.RAW_PTR);
+        }
+        return t;
     }
 
     private void buildClassConstructors(ClassInfo ci) {

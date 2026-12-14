@@ -1009,6 +1009,45 @@ final class CppExprEmitter {
         return null;
     }
 
+    CppVal evalPinnedForSeq(EmitCtx ctx, HirExpr expr) {
+        CppVal v = eval(ctx, expr);
+        if (isPinnedImmutableReadExpr(ctx, expr) && isPinnedArgExpr(v)) {
+            return v;
+        }
+        return materializeForSeq(ctx, v);
+    }
+
+    private static boolean isPinnedImmutableReadExpr(EmitCtx ctx, HirExpr expr) {
+        HirExpr cur = expr;
+        while (true) {
+            if (cur instanceof HirExpr.Narrow n) cur = n.operand();
+            else if (cur instanceof HirExpr.TypeApply t) cur = t.inner();
+            else if (cur instanceof HirExpr.Literally l) cur = l.body();
+            else if (cur instanceof HirExpr.Block b && b.isTransparentSingleExpr())
+                cur = b.statements().get(0);
+            else break;
+        }
+        if (cur instanceof HirExpr.VarRead vr && vr.var() != null) {
+            if (vr.var().mutable() || vr.var().cell()) {
+                return false;
+            }
+            LocalSlot slot = ctx.locals.get(vr.var().id());
+            if (slot != null) {
+                return slot.immutable();
+            }
+            return true;
+        }
+        return cur instanceof HirExpr.ThisRef;
+    }
+
+    boolean isPinnedArgExpr(CppVal v) {
+        if (v.moved()) {
+            return false;
+        }
+        String e = v.expr();
+        return isPlainIdentifier(e) || e.startsWith("_env->cap_") || e.startsWith("_self->cap_");
+    }
+
     CppVal materializeForSeq(EmitCtx ctx, CppVal v) {
         if (v.type() instanceof CppType.UnitType) {
             if (!"babble::Unit{}".equals(v.expr()) && !"babble::kNull".equals(v.expr())) {
@@ -1032,7 +1071,7 @@ final class CppExprEmitter {
         return new CppVal(moveOut ? "std::move(" + tmp + ")" : tmp, v.type(), moveOut);
     }
 
-    private static boolean isPlainIdentifier(String e) {
+    static boolean isPlainIdentifier(String e) {
         if (e == null || e.isEmpty()) return false;
         for (int i = 0; i < e.length(); i++) {
             char c = e.charAt(i);

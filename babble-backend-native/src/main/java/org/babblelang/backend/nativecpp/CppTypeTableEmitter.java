@@ -74,94 +74,130 @@ final class CppTypeTableEmitter {
     }
 
     void emitTypeDescriptorTable(StringBuilder sb) {
-        if (objects.allClasses.isEmpty()) {
-            return;
-        }
-        sb.append("static const babble::BabbleTypeDesc g_user_type_descs[] = {\n");
-        for (int i = 0; i < objects.allClasses.size(); i++) {
-            ClassInfo ci = objects.allClasses.get(i);
-            String tag = ci.structName;
-            String kindEnum =
-                    ci.hir.isEnum()
-                            ? "babble::TypeKind::kEnum"
-                            : (ci.hir.isObject()
-                                    ? "babble::TypeKind::kObject"
-                                    : (ci.shape.isValue()
-                                            ? "babble::TypeKind::kRecord"
-                                            : "babble::TypeKind::kClass"));
-            String ifaceWordsPtr = ci.ifaceWords.length > 0 ? tag + "_iface_words" : "nullptr";
-            int ifaceWordCnt = ci.ifaceWords.length;
-            String itablesPtr = !ci.implementedIfaces.isEmpty() ? tag + "_itables" : "nullptr";
-            int itableCnt = ci.implementedIfaces.size();
-            String tracePtr = ci.acyclic ? "nullptr" : "&" + tag + "_trace_mut";
-            String clearPtr = ci.acyclic ? "nullptr" : "&" + tag + "_clear_mut";
-            FunctionEntry customCmp = objects.findClassOrDefaultMethod(ci, "compareTo", -1, null);
-            String cmpPtr =
-                    ((customCmp != null && customCmp.hir().params().size() == 1) || ci.hir.isEnum())
-                            ? "&" + tag + "_compare"
-                            : "nullptr";
-            String clsValPtr = ci.perEval ? "nullptr" : "&" + ci.classValName;
-            String clsOfPtr = ci.perEval ? "&" + tag + "_classof" : "nullptr";
-            String btidLit =
-                    ci.babbleTypeId != null
-                            ? CppNameMangler.formatCStringLiteral(ci.babbleTypeId)
-                            : "nullptr";
+        if (!objects.allClasses.isEmpty()) {
+            sb.append("static const babble::BabbleTypeDesc g_user_type_descs[] = {\n");
+            for (int i = 0; i < objects.allClasses.size(); i++) {
+                ClassInfo ci = objects.allClasses.get(i);
+                String tag = ci.structName;
+                String kindEnum =
+                        ci.hir.isEnum()
+                                ? "babble::TypeKind::kEnum"
+                                : (ci.hir.isObject()
+                                        ? "babble::TypeKind::kObject"
+                                        : (ci.shape.isValue()
+                                                ? "babble::TypeKind::kRecord"
+                                                : "babble::TypeKind::kClass"));
+                String ifaceWordsPtr = ci.ifaceWords.length > 0 ? tag + "_iface_words" : "nullptr";
+                int ifaceWordCnt = ci.ifaceWords.length;
+                String itablesPtr = !ci.implementedIfaces.isEmpty() ? tag + "_itables" : "nullptr";
+                int itableCnt = ci.implementedIfaces.size();
+                String destroyPtr =
+                        CppObjectRuntimeEmitter.hasNonTrivialDestroy(ci)
+                                ? "&" + tag + "_destroy"
+                                : "nullptr";
+                String tracePtr = ci.acyclic ? "nullptr" : "&" + tag + "_trace_mut";
+                String clearPtr = ci.acyclic ? "nullptr" : "&" + tag + "_clear_mut";
+                FunctionEntry customCmp =
+                        objects.findClassOrDefaultMethod(ci, "compareTo", -1, null);
+                String cmpPtr =
+                        ((customCmp != null && customCmp.hir().params().size() == 1)
+                                        || ci.hir.isEnum())
+                                ? "&" + tag + "_compare"
+                                : "nullptr";
+                String clsValPtr = ci.perEval ? "nullptr" : "&" + ci.classValName;
+                String clsOfPtr = ci.perEval ? "&" + tag + "_classof" : "nullptr";
+                String btidLit =
+                        ci.babbleTypeId != null
+                                ? CppNameMangler.formatCStringLiteral(ci.babbleTypeId)
+                                : "nullptr";
 
-            int javaMask = CppHirPredicates.computeJavaIfaceMask(ci, customCmp);
-            sb.append("    {")
-                    .append(ci.runtimeTypeId)
-                    .append("u, ")
-                    .append(kindEnum)
-                    .append(", ")
-                    .append(ci.acyclic ? "true" : "false")
-                    .append(", ")
-                    .append(CppNameMangler.formatCStringLiteral(ci.shape.name()))
-                    .append(", ")
-                    .append(ifaceWordsPtr)
-                    .append(", ")
-                    .append(ifaceWordCnt)
-                    .append("u, ")
-                    .append(itablesPtr)
-                    .append(", ")
-                    .append(itableCnt)
-                    .append("u, &")
-                    .append(tag)
-                    .append("_destroy, ")
-                    .append(tracePtr)
-                    .append(", ")
-                    .append(clearPtr)
-                    .append(", &")
-                    .append(tag)
-                    .append("_equals, &")
-                    .append(tag)
-                    .append("_hash, &")
-                    .append(tag)
-                    .append("_to_str, ")
-                    .append(cmpPtr)
-                    .append(", &")
-                    .append(tag)
-                    .append("_get_member, &")
-                    .append(tag)
-                    .append("_set_member, ")
-                    .append(clsValPtr)
-                    .append(", ")
-                    .append(
-                            ci.isPodRecord
-                                    ? "&" + tag + "::pod_arr_get, &" + tag + "::pod_arr_set"
-                                    : "nullptr, nullptr")
-                    .append(", ")
-                    .append(clsOfPtr)
-                    .append(", ")
-                    .append(btidLit)
-                    .append(", ")
-                    .append(javaMask)
-                    .append("u, ")
-                    .append(ci.podByteSize)
-                    .append("u}");
-            if (i + 1 < objects.allClasses.size()) sb.append(',');
-            sb.append('\n');
+                int javaMask = CppHirPredicates.computeJavaIfaceMask(ci, customCmp);
+                sb.append("    {")
+                        .append(ci.runtimeTypeId)
+                        .append("u, ")
+                        .append(kindEnum)
+                        .append(", ")
+                        .append(ci.acyclic ? "true" : "false")
+                        .append(", ")
+                        .append(CppNameMangler.formatCStringLiteral(ci.shape.name()))
+                        .append(", ")
+                        .append(ifaceWordsPtr)
+                        .append(", ")
+                        .append(ifaceWordCnt)
+                        .append("u, ")
+                        .append(itablesPtr)
+                        .append(", ")
+                        .append(itableCnt)
+                        .append("u, ")
+                        .append(destroyPtr)
+                        .append(", ")
+                        .append(tracePtr)
+                        .append(", ")
+                        .append(clearPtr)
+                        .append(", &")
+                        .append(tag)
+                        .append("_equals, &")
+                        .append(tag)
+                        .append("_hash, &")
+                        .append(tag)
+                        .append("_to_str, ")
+                        .append(cmpPtr)
+                        .append(", &")
+                        .append(tag)
+                        .append("_get_member, &")
+                        .append(tag)
+                        .append("_set_member, ")
+                        .append(clsValPtr)
+                        .append(", ")
+                        .append(
+                                ci.isPodRecord
+                                        ? "&" + tag + "::pod_arr_get, &" + tag + "::pod_arr_set"
+                                        : "nullptr, nullptr")
+                        .append(", ")
+                        .append(clsOfPtr)
+                        .append(", ")
+                        .append(btidLit)
+                        .append(", ")
+                        .append(javaMask)
+                        .append("u, ")
+                        .append(ci.podByteSize)
+                        .append("u}");
+                if (i + 1 < objects.allClasses.size()) sb.append(',');
+                sb.append('\n');
+            }
+            sb.append("};\n\n");
         }
-        sb.append("};\n\n");
+        boolean emittedDirect = false;
+        for (CppObjectModel.IfaceInfo ii : objects.allIfaces) {
+            if (ii.slots.isEmpty()) continue;
+            emittedDirect = true;
+            int nCls = Math.max(1, objects.allClasses.size());
+            sb.append("const ")
+                    .append(ii.itableStructName)
+                    .append("* const g_itable_i")
+                    .append(ii.ifaceId)
+                    .append('[')
+                    .append(nCls)
+                    .append("] = {");
+            if (objects.allClasses.isEmpty()) {
+                sb.append("nullptr");
+            } else {
+                for (int i = 0; i < objects.allClasses.size(); i++) {
+                    if (i > 0) sb.append(", ");
+                    ClassInfo ci = objects.allClasses.get(i);
+                    if (ci.implementedIfaces.contains(ii)) {
+                        sb.append("&kITbl_c")
+                                .append(ci.runtimeTypeId)
+                                .append("_i")
+                                .append(ii.ifaceId);
+                    } else {
+                        sb.append("nullptr");
+                    }
+                }
+            }
+            sb.append("};\n");
+        }
+        if (emittedDirect) sb.append('\n');
     }
 
     void emitEqualityHashToStrCompareHooks(ClassInfo ci, StringBuilder defSb) {

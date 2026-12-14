@@ -33,7 +33,17 @@ final class CppFunctionEmitter {
         }
     }
 
-    record LocalSlot(int id, String cppName, CppType type, boolean needsDefFlag, boolean isCell) {}
+    record LocalSlot(
+            int id,
+            String cppName,
+            CppType type,
+            boolean needsDefFlag,
+            boolean isCell,
+            boolean immutable) {
+        LocalSlot(int id, String cppName, CppType type, boolean needsDefFlag, boolean isCell) {
+            this(id, cppName, type, needsDefFlag, isCell, false);
+        }
+    }
 
     record LoopCtx(String breakLabel, String continueLabel, String resultVar, CppType resultType) {}
 
@@ -53,6 +63,7 @@ final class CppFunctionEmitter {
         String perEvalClassValExpr;
         boolean useMustTail;
         boolean useTailLoop;
+        java.util.Set<Integer> singleWriteVars;
         int tempCounter = 0;
         int indent = 1;
         int lastDebugLine = -1;
@@ -157,7 +168,13 @@ final class CppFunctionEmitter {
         }
         String cppName = CppNameMangler.localVarName(v.name(), v.id());
         boolean needsDef = !v.cell() && v.mayBeUndefined() && !v.definitelyDefined();
-        LocalSlot slot = new LocalSlot(v.id(), cppName, t, needsDef, v.cell());
+        boolean imm =
+                !v.mutable()
+                        && !v.cell()
+                        && !needsDef
+                        && ctx.singleWriteVars != null
+                        && ctx.singleWriteVars.contains(v.id());
+        LocalSlot slot = new LocalSlot(v.id(), cppName, t, needsDef, v.cell(), imm);
         ctx.locals.put(v.id(), slot);
         if (declareNow) {
             String pad = ctx.useTailLoop ? "        " : "    ";
@@ -195,6 +212,16 @@ final class CppFunctionEmitter {
         EmitCtx ctx = new EmitCtx(me, fe, fe.frameSymbol(), fe.returnType());
 
         boolean hasSelfTail = CppHirPredicates.containsSelfTailCall(fn.body());
+        Map<Integer, Integer> varWriteCounts = new java.util.HashMap<>();
+        java.util.Set<Integer> movedVarIds = new java.util.HashSet<>();
+        CppHirPredicates.collectVarWriteCountsAndMoves(fn.body(), varWriteCounts, movedVarIds);
+        java.util.Set<Integer> singleWrites = new java.util.HashSet<>();
+        for (Map.Entry<Integer, Integer> we : varWriteCounts.entrySet()) {
+            if (we.getValue() == 1 && !movedVarIds.contains(we.getKey())) {
+                singleWrites.add(we.getKey());
+            }
+        }
+        ctx.singleWriteVars = singleWrites;
         List<String> sigParams = new ArrayList<>();
         int selfSigIdx = -1;
         if (fn.ownerClassId() >= 0) {
@@ -310,11 +337,24 @@ final class CppFunctionEmitter {
                                 + initExpr
                                 + ");");
             } else {
+                boolean paramImmutable =
+                        !hasSelfTail
+                                && !fe.hasOptMask()
+                                && p.defaultValue() == null
+                                && p.var() != null
+                                && !p.var().mutable()
+                                && varWriteCounts.getOrDefault(p.var().id(), 0) == 0
+                                && !movedVarIds.contains(p.var().id());
+                String sigType =
+                        (paramImmutable && CppHirPredicates.isConstRefParamEligible(pt))
+                                ? "const " + pt.cppName() + "&"
+                                : pt.cppName();
                 String qual = restrictFlags[1 + i] ? " BABBLE_RESTRICT " : " ";
-                sigParams.add(pt.cppName() + qual + baseCpp);
+                sigParams.add(sigType + qual + baseCpp);
                 if (p.var() != null) {
                     ctx.locals.put(
-                            p.var().id(), new LocalSlot(p.var().id(), baseCpp, pt, false, false));
+                            p.var().id(),
+                            new LocalSlot(p.var().id(), baseCpp, pt, false, false, paramImmutable));
                 }
             }
         }

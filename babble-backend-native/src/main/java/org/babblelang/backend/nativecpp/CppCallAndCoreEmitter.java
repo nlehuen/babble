@@ -2,7 +2,6 @@ package org.babblelang.backend.nativecpp;
 
 import java.util.ArrayList;
 import java.util.List;
-import org.babblelang.analysis.CoreRuntimeTypes;
 import org.babblelang.analysis.model.Capability;
 import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.analysis.model.PrimitiveKind;
@@ -390,7 +389,7 @@ final class CppCallAndCoreEmitter {
             int line) {
         List<CppVal> evaluated = new ArrayList<>(rawArgs.size());
         for (HirExpr a : rawArgs) {
-            evaluated.add(fe.exprs.materializeForSeq(ctx, fe.exprs.eval(ctx, a)));
+            evaluated.add(fe.exprs.evalPinnedForSeq(ctx, a));
         }
         return bindEvaluatedArgsWithOptMask(
                 ctx, params, paramTypes, restIdx, isPackRest, hasOptMask, evaluated, binding, line);
@@ -487,8 +486,8 @@ final class CppCallAndCoreEmitter {
                     String hold = ctx.nextTemp("bh");
                     if (src.type() instanceof CppType.HeapRef sHr
                             && sHr.structName().equals(hr.structName())) {
-                        if (sHr.isUniquePtr() && !src.moved() && !src.expr().endsWith(")")) {
-                            // Local unique_ptr slot is already alive across the call!
+                        if (!sHr.isRawPointer() && fe.exprs.isPinnedArgExpr(src)) {
+                            // Pinned local/capture smart-pointer slot stays alive across the call!
                             out.add(
                                     hr.cap().isConst()
                                             ? "(" + src.expr() + ").get()"
@@ -525,6 +524,12 @@ final class CppCallAndCoreEmitter {
                     continue;
                 }
                 CppVal cv = fe.exprs.coerce(ctx, src, pt, line);
+                if (fe.exprs.isPinnedArgExpr(cv)
+                        && !(pt instanceof CppType.HeapRef uhr
+                                && (uhr.isUniquePtr() || uhr.isLoanPtr()))) {
+                    out.add(cv.expr());
+                    continue;
+                }
                 String tmp = ctx.nextTemp("arg");
                 ctx.emitLine(pt.cppName() + " " + tmp + " = " + cv.expr() + ";");
                 out.add(moveIfUnique(tmp, pt));
@@ -777,7 +782,8 @@ final class CppCallAndCoreEmitter {
         }
         // 3. Core exception constructor `exception("msg"[, cause])`
         if (callee instanceof HirExpr.CoreExceptionRef) {
-            return emitExceptionConstruct(ctx, c.args().stream().map(HirCallArg::value).toList());
+            return coreMethods.emitExceptionConstruct(
+                    ctx, c.args().stream().map(HirCallArg::value).toList());
         }
         // 4. General first-class callable / closure / bound method / overload set / ClassVal call
         CppVal calVal = fe.exprs.eval(ctx, c.callee());
@@ -1196,49 +1202,14 @@ final class CppCallAndCoreEmitter {
                 yield new CppVal("babble::bb_to_str(" + v.expr() + ")", CppTypes.STR);
             }
             case "exception" ->
-                    emitExceptionConstruct(ctx, args.stream().map(HirCallArg::value).toList());
+                    coreMethods.emitExceptionConstruct(
+                            ctx, args.stream().map(HirCallArg::value).toList());
             default -> null;
         };
     }
 
-    private CppVal emitExceptionConstruct(EmitCtx ctx, List<HirExpr> args) {
-        if (args.isEmpty()) {
-            return new CppVal("babble::RcExc::create(babble::RcStr())", CppTypes.EXC);
-        }
-        CppVal msg = fe.exprs.materializeForSeq(ctx, fe.exprs.eval(ctx, args.get(0)));
-        String msgStr =
-                msg.type() instanceof CppType.Str
-                        ? msg.expr()
-                        : (msg.type() instanceof CppType.UnitType
-                                ? "babble::RcStr()"
-                                : "babble::bb_to_str(" + msg.expr() + ")");
-        if (args.size() >= 2) {
-            CppVal cause = fe.exprs.eval(ctx, args.get(1));
-            String causeExpr =
-                    cause.type() instanceof CppType.Exc ? cause.expr() : "babble::RcExc()";
-            return new CppVal(
-                    "babble::RcExc::create(" + msgStr + ", " + causeExpr + ")", CppTypes.EXC);
-        }
-        return new CppVal("babble::RcExc::create(" + msgStr + ")", CppTypes.EXC);
-    }
-
     CppVal emitJavaConstructorCall(EmitCtx ctx, HirExpr.JavaConstructorCall c) {
-        Class<?> decl = c.target().constructor().getDeclaringClass();
-        if (decl == ArithmeticException.class) {
-            String msg =
-                    c.args().isEmpty()
-                            ? fe.linker.internStringExpr("java.lang.ArithmeticException")
-                            : "babble::bb_concat(babble::RcStr::from_cstr(\"java.lang.ArithmeticException: \"), babble::bb_to_str("
-                                    + fe.exprs.eval(ctx, c.args().get(0)).expr()
-                                    + "))";
-            return new CppVal(
-                    "babble::RcExc::create(" + msg + ", babble::RcExc(), true)", CppTypes.EXC);
-        }
-        if (CoreRuntimeTypes.isException(decl)) {
-            return emitExceptionConstruct(ctx, c.args());
-        }
-        fe.linker.reportUnsupported(c.meta().line(), decl.getName());
-        return new CppVal("babble::Unit{}", CppTypes.UNIT);
+        return coreMethods.emitJavaConstructorCall(ctx, c);
     }
 
     CppVal emitCoreMethodCall(EmitCtx ctx, HirExpr.CoreMethodCall c) {
