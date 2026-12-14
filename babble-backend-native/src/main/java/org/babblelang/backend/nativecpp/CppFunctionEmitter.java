@@ -39,9 +39,20 @@ final class CppFunctionEmitter {
             CppType type,
             boolean needsDefFlag,
             boolean isCell,
-            boolean immutable) {
+            boolean immutable,
+            boolean borrowedAnyPtr) {
         LocalSlot(int id, String cppName, CppType type, boolean needsDefFlag, boolean isCell) {
-            this(id, cppName, type, needsDefFlag, isCell, false);
+            this(id, cppName, type, needsDefFlag, isCell, false, false);
+        }
+
+        LocalSlot(
+                int id,
+                String cppName,
+                CppType type,
+                boolean needsDefFlag,
+                boolean isCell,
+                boolean immutable) {
+            this(id, cppName, type, needsDefFlag, isCell, immutable, false);
         }
     }
 
@@ -64,6 +75,7 @@ final class CppFunctionEmitter {
         boolean useMustTail;
         boolean useTailLoop;
         java.util.Set<Integer> singleWriteVars;
+        java.util.Set<Integer> borrowedAnyVars;
         int tempCounter = 0;
         int indent = 1;
         int lastDebugLine = -1;
@@ -174,35 +186,16 @@ final class CppFunctionEmitter {
                         && !needsDef
                         && ctx.singleWriteVars != null
                         && ctx.singleWriteVars.contains(v.id());
-        LocalSlot slot = new LocalSlot(v.id(), cppName, t, needsDef, v.cell(), imm);
+        boolean borrowedAny =
+                imm
+                        && !v.capturedByValue()
+                        && t instanceof CppType.AnyRef
+                        && ctx.borrowedAnyVars != null
+                        && ctx.borrowedAnyVars.contains(v.id());
+        LocalSlot slot = new LocalSlot(v.id(), cppName, t, needsDef, v.cell(), imm, borrowedAny);
         ctx.locals.put(v.id(), slot);
         if (declareNow) {
-            String pad = ctx.useTailLoop ? "        " : "    ";
-            if (v.cell()) {
-                ctx.prologue
-                        .append(pad)
-                        .append("babble::mut_shared_ptr<babble::BabbleCell<")
-                        .append(t.cppName())
-                        .append(">> ")
-                        .append(cppName)
-                        .append(" = babble::BabbleCell<")
-                        .append(t.cppName())
-                        .append(">::create(")
-                        .append(t.defaultInitExpr())
-                        .append(", false);\n");
-            } else {
-                ctx.prologue
-                        .append(pad)
-                        .append(t.cppName())
-                        .append(' ')
-                        .append(cppName)
-                        .append(" = ")
-                        .append(t.defaultInitExpr())
-                        .append(";\n");
-            }
-            if (needsDef) {
-                ctx.prologue.append(pad).append("bool ").append(cppName).append("_def = false;\n");
-            }
+            CppSuperCallEmitter.appendLocalPrologueDecl(ctx, slot);
         }
         return slot;
     }
@@ -291,6 +284,9 @@ final class CppFunctionEmitter {
             sigParams.add("const " + envName + "* _env");
             ctx.envExpr = "_env";
         }
+        ctx.borrowedAnyVars =
+                CppSuperCallEmitter.collectBorrowedAnyLocalVars(
+                        fn, ctx.ownerClass, linker.objects, me, singleWrites, hasSelfTail);
 
         boolean[] restrictFlags =
                 CppHirPredicates.computeRestrictFlags(fe, ctx.thisType, hasSelfTail);

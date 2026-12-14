@@ -532,6 +532,24 @@ final class CppSuperCallEmitter {
             var slot = ctx.locals.get(vr.var().id());
             if (slot != null) {
                 if (!slot.immutable()) return null;
+                if (slot.borrowedAnyPtr()) {
+                    String hTmp = ctx.nextTemp("if_h");
+                    ctx.emitLine(
+                            "const babble::BabbleHeader* "
+                                    + hTmp
+                                    + " = "
+                                    + slot.cppName()
+                                    + " ? &"
+                                    + slot.cppName()
+                                    + "->hdr : nullptr;");
+                    ctx.emitLine(
+                            "if (!"
+                                    + hTmp
+                                    + ") babble::bb_throw_msg(\"java.lang.NullPointerException\", "
+                                    + site
+                                    + "u);");
+                    return hTmp;
+                }
                 return emitBorrowedHdrFromPinnedRef(ctx, slot.cppName(), slot.type(), site);
             }
             if (ctx.envExpr != null && ctx.function != null) {
@@ -587,8 +605,8 @@ final class CppSuperCallEmitter {
 
     private String tryResolvePinnedOwnerStructPtr(
             EmitCtx ctx, HirExpr ownerExpr, ClassInfo ci, int site) {
-        HirExpr cur = unwrapBorrowedReceiver(ownerExpr);
-        if (cur instanceof HirExpr.ThisRef) {
+        HirExpr cur = ownerExpr == null ? null : unwrapBorrowedReceiver(ownerExpr);
+        if (cur == null || cur instanceof HirExpr.ThisRef) {
             if (ctx.ownerClass == ci
                     && ctx.thisExpr != null
                     && ctx.thisType instanceof CppType.HeapRef thr
@@ -659,5 +677,494 @@ final class CppSuperCallEmitter {
             return hTmp;
         }
         return null;
+    }
+
+    static void appendLocalPrologueDecl(EmitCtx ctx, CppFunctionEmitter.LocalSlot slot) {
+        String pad = ctx.useTailLoop ? "        " : "    ";
+        CppType t = slot.type();
+        String cppName = slot.cppName();
+        if (slot.isCell()) {
+            ctx.prologue
+                    .append(pad)
+                    .append("babble::mut_shared_ptr<babble::BabbleCell<")
+                    .append(t.cppName())
+                    .append(">> ")
+                    .append(cppName)
+                    .append(" = babble::BabbleCell<")
+                    .append(t.cppName())
+                    .append(">::create(")
+                    .append(t.defaultInitExpr())
+                    .append(", false);\n");
+        } else if (slot.borrowedAnyPtr()) {
+            ctx.prologue
+                    .append(pad)
+                    .append("const babble::BabbleObj* ")
+                    .append(cppName)
+                    .append(" = nullptr;\n");
+        } else {
+            ctx.prologue
+                    .append(pad)
+                    .append(t.cppName())
+                    .append(' ')
+                    .append(cppName)
+                    .append(" = ")
+                    .append(t.defaultInitExpr())
+                    .append(";\n");
+        }
+        if (slot.needsDefFlag()) {
+            ctx.prologue.append(pad).append("bool ").append(cppName).append("_def = false;\n");
+        }
+    }
+
+    static void emitBorrowedAnyLocalWrite(
+            EmitCtx ctx, CppExprEmitter exprs, CppFunctionEmitter.LocalSlot slot, HirExpr rhsExpr) {
+        HirExpr unw = unwrapSimpleBorrowExpr(rhsExpr);
+        if (unw instanceof HirExpr.VarRead vr && vr.var() != null) {
+            var src = ctx.locals.get(vr.var().id());
+            if (src != null && src.borrowedAnyPtr()) {
+                ctx.emitLine(slot.cppName() + " = " + src.cppName() + ";");
+                return;
+            }
+        }
+        CppVal val = exprs.eval(ctx, rhsExpr);
+        String ptr =
+                val.type() instanceof CppType.AnyRef
+                        ? "(" + val.expr() + ").get()"
+                        : (val.type() instanceof CppType.HeapRef hr
+                                ? "reinterpret_cast<const babble::BabbleObj*>("
+                                        + (hr.isRawPointer()
+                                                ? val.expr()
+                                                : "(" + val.expr() + ").get()")
+                                        + ")"
+                                : "nullptr");
+        ctx.emitLine(slot.cppName() + " = " + ptr + ";");
+    }
+
+    static Set<Integer> collectBorrowedAnyLocalVars(
+            org.babblelang.ir.hir.HirFunction fn,
+            ClassInfo ownerClass,
+            CppObjectModel objects,
+            CppProgramLinker.ModuleEntry me,
+            Set<Integer> singleWrites,
+            boolean hasSelfTail) {
+        if (hasSelfTail || fn.body() == null || singleWrites.isEmpty()) return Set.of();
+        Set<Integer> pinned = new HashSet<>();
+        for (org.babblelang.ir.hir.HirParam p : fn.params()) {
+            if (p.var() != null
+                    && !p.var().mutable()
+                    && !p.var().cell()
+                    && p.defaultValue() == null) {
+                pinned.add(p.var().id());
+            }
+        }
+        Set<Integer> cands = new HashSet<>();
+        java.util.Map<Integer, HirExpr> candInits = new java.util.LinkedHashMap<>();
+        collectPinnedDefStatements(
+                fn.body(),
+                ownerClass,
+                objects,
+                me,
+                singleWrites,
+                pinned,
+                cands,
+                candInits,
+                fn.ownerClassId() >= 0);
+        if (cands.isEmpty()) return Set.of();
+        boolean changed = true;
+        while (changed && !cands.isEmpty()) {
+            changed = false;
+            Set<Integer> allowedReads = new HashSet<>();
+            countAllowedBorrowedAnyReads(fn.body(), objects, cands, candInits, allowedReads);
+            Set<Integer> totalReads = new HashSet<>();
+            Set<Integer> badReads = new HashSet<>();
+            findDisallowedBorrowedAnyReads(
+                    fn.body(), objects, cands, candInits, totalReads, badReads);
+            if (!badReads.isEmpty()) {
+                changed = cands.removeAll(badReads);
+            }
+            for (var it = cands.iterator(); it.hasNext(); ) {
+                int id = it.next();
+                if (!allowedReads.contains(id)) {
+                    it.remove();
+                    changed = true;
+                }
+            }
+        }
+        return cands;
+    }
+
+    private static HirExpr unwrapSimpleBorrowExpr(HirExpr e) {
+        HirExpr cur = e;
+        while (cur != null) {
+            if (cur instanceof HirExpr.Narrow n) cur = n.operand();
+            else if (cur instanceof HirExpr.Block b && b.isTransparentSingleExpr())
+                cur = b.statements().get(0);
+            else return cur;
+        }
+        return null;
+    }
+
+    private static void collectPinnedDefStatements(
+            List<HirExpr> stmts,
+            ClassInfo ownerClass,
+            CppObjectModel objects,
+            CppProgramLinker.ModuleEntry me,
+            Set<Integer> singleWrites,
+            Set<Integer> pinned,
+            Set<Integer> cands,
+            java.util.Map<Integer, HirExpr> candInits,
+            boolean hasInstanceSelf) {
+        if (stmts == null) return;
+        for (HirExpr s : stmts) {
+            scanPinnedDefsInExpr(
+                    s,
+                    true,
+                    ownerClass,
+                    objects,
+                    me,
+                    singleWrites,
+                    pinned,
+                    cands,
+                    candInits,
+                    hasInstanceSelf);
+        }
+    }
+
+    private static void scanPinnedDefsInExpr(
+            HirExpr expr,
+            boolean isStmtPos,
+            ClassInfo ownerClass,
+            CppObjectModel objects,
+            CppProgramLinker.ModuleEntry me,
+            Set<Integer> singleWrites,
+            Set<Integer> pinned,
+            Set<Integer> cands,
+            java.util.Map<Integer, HirExpr> candInits,
+            boolean hasInstanceSelf) {
+        if (expr == null) return;
+        if (isStmtPos
+                && expr instanceof HirExpr.Def d
+                && d.var() != null
+                && d.value() != null
+                && (d.target() == null
+                        || (d.target().kind() != LoweringTargets.DefKind.REQUIRED
+                                && d.target().kind() != LoweringTargets.DefKind.STATIC
+                                && d.target().kind() != LoweringTargets.DefKind.MEMBER))) {
+            HirVar v = d.var();
+            if (!v.mutable()
+                    && !v.cell()
+                    && !v.capturedByValue()
+                    && (!v.mayBeUndefined() || v.definitelyDefined())
+                    && singleWrites.contains(v.id())
+                    && isPinnedImmutableBorrowExpr(
+                            d.value(), ownerClass, objects, me, pinned, hasInstanceSelf)) {
+                pinned.add(v.id());
+                cands.add(v.id());
+                candInits.put(v.id(), d.value());
+            }
+        }
+        if (expr instanceof HirExpr.Block b) {
+            List<HirExpr> bs = b.statements();
+            for (int i = 0; i < bs.size(); i++) {
+                boolean childStmt = isStmtPos || i + 1 < bs.size();
+                scanPinnedDefsInExpr(
+                        bs.get(i),
+                        childStmt,
+                        ownerClass,
+                        objects,
+                        me,
+                        singleWrites,
+                        pinned,
+                        cands,
+                        candInits,
+                        hasInstanceSelf);
+            }
+            return;
+        }
+        if (expr instanceof HirExpr.For f) {
+            scanPinnedDefsInExpr(
+                    f.iterable(),
+                    false,
+                    ownerClass,
+                    objects,
+                    me,
+                    singleWrites,
+                    pinned,
+                    cands,
+                    candInits,
+                    hasInstanceSelf);
+            collectPinnedDefStatements(
+                    f.body(),
+                    ownerClass,
+                    objects,
+                    me,
+                    singleWrites,
+                    pinned,
+                    cands,
+                    candInits,
+                    hasInstanceSelf);
+            return;
+        }
+        if (expr instanceof HirExpr.While w) {
+            scanPinnedDefsInExpr(
+                    w.cond(),
+                    false,
+                    ownerClass,
+                    objects,
+                    me,
+                    singleWrites,
+                    pinned,
+                    cands,
+                    candInits,
+                    hasInstanceSelf);
+            scanPinnedDefsInExpr(
+                    w.body(),
+                    true,
+                    ownerClass,
+                    objects,
+                    me,
+                    singleWrites,
+                    pinned,
+                    cands,
+                    candInits,
+                    hasInstanceSelf);
+            return;
+        }
+        if (expr instanceof HirExpr.Try t) {
+            collectPinnedDefStatements(
+                    t.tryBody(),
+                    ownerClass,
+                    objects,
+                    me,
+                    singleWrites,
+                    pinned,
+                    cands,
+                    candInits,
+                    hasInstanceSelf);
+            for (var c : t.catches())
+                collectPinnedDefStatements(
+                        c.body(),
+                        ownerClass,
+                        objects,
+                        me,
+                        singleWrites,
+                        pinned,
+                        cands,
+                        candInits,
+                        hasInstanceSelf);
+            collectPinnedDefStatements(
+                    t.finallyBody(),
+                    ownerClass,
+                    objects,
+                    me,
+                    singleWrites,
+                    pinned,
+                    cands,
+                    candInits,
+                    hasInstanceSelf);
+            return;
+        }
+        if (expr instanceof HirExpr.If i) {
+            scanPinnedDefsInExpr(
+                    i.cond(),
+                    false,
+                    ownerClass,
+                    objects,
+                    me,
+                    singleWrites,
+                    pinned,
+                    cands,
+                    candInits,
+                    hasInstanceSelf);
+            scanPinnedDefsInExpr(
+                    i.thenBranch(),
+                    isStmtPos,
+                    ownerClass,
+                    objects,
+                    me,
+                    singleWrites,
+                    pinned,
+                    cands,
+                    candInits,
+                    hasInstanceSelf);
+            scanPinnedDefsInExpr(
+                    i.elseBranch(),
+                    isStmtPos,
+                    ownerClass,
+                    objects,
+                    me,
+                    singleWrites,
+                    pinned,
+                    cands,
+                    candInits,
+                    hasInstanceSelf);
+            return;
+        }
+        org.babblelang.opt.HirRewriter.rewriteChildren(
+                expr,
+                child -> {
+                    scanPinnedDefsInExpr(
+                            child,
+                            false,
+                            ownerClass,
+                            objects,
+                            me,
+                            singleWrites,
+                            pinned,
+                            cands,
+                            candInits,
+                            hasInstanceSelf);
+                    return child;
+                });
+    }
+
+    private static boolean isPinnedImmutableBorrowExpr(
+            HirExpr expr,
+            ClassInfo ownerClass,
+            CppObjectModel objects,
+            CppProgramLinker.ModuleEntry me,
+            Set<Integer> pinned,
+            boolean hasInstanceSelf) {
+        HirExpr cur = unwrapSimpleBorrowExpr(expr);
+        if (cur instanceof HirExpr.VarRead vr && vr.var() != null) {
+            return pinned.contains(vr.var().id());
+        }
+        if (cur instanceof HirExpr.ThisFieldGet fg) {
+            ClassInfo ci =
+                    fg.classId() >= 0
+                            ? objects.classInModule(me.index, fg.classId())
+                            : (fg.externalClassJvmName() != null
+                                    ? objects.classByJvmName(fg.externalClassJvmName())
+                                    : ownerClass);
+            if (ci == null || ci.isPodRecord) return false;
+            FieldInfo fi =
+                    fg.memberIndex() >= 0
+                            ? ci.fieldByMemberIdx.get(fg.memberIndex())
+                            : ci.fieldByName.get(fg.memberName());
+            if (fi == null || fi.mutable() || (fi.needsDefFlag() && !fg.definitelyDefined()))
+                return false;
+            HirExpr recv = unwrapSimpleBorrowExpr(fg.receiver());
+            if (recv == null) {
+                return hasInstanceSelf && ownerClass == ci;
+            }
+            if (recv instanceof HirExpr.ThisRef tr) {
+                return hasInstanceSelf
+                        && ownerClass == ci
+                        && (tr.var() == null || !tr.var().cell());
+            }
+            if (recv instanceof HirExpr.VarRead rvr && rvr.var() != null) {
+                return pinned.contains(rvr.var().id())
+                        || (hasInstanceSelf
+                                && ownerClass == ci
+                                && !rvr.var().cell()
+                                && (rvr.var().kind()
+                                                == org.babblelang.analysis.model.VariableKind.THIS
+                                        || "this".equals(rvr.var().name())));
+            }
+        }
+        return false;
+    }
+
+    private static void countAllowedBorrowedAnyReads(
+            List<HirExpr> list,
+            CppObjectModel objects,
+            Set<Integer> cands,
+            java.util.Map<Integer, HirExpr> candInits,
+            Set<Integer> allowed) {
+        if (list == null) return;
+        for (HirExpr e : list) scanAllowedReads(e, objects, cands, candInits, allowed);
+    }
+
+    private static void scanAllowedReads(
+            HirExpr e,
+            CppObjectModel objects,
+            Set<Integer> cands,
+            java.util.Map<Integer, HirExpr> candInits,
+            Set<Integer> allowed) {
+        if (e == null) return;
+        if (e instanceof HirExpr.InterfaceCall ic
+                && objects.ifaceByTypeId(ic.interfaceTypeId()) != null) {
+            HirExpr r = unwrapSimpleBorrowExpr(ic.receiver());
+            if (r instanceof HirExpr.VarRead vr
+                    && vr.var() != null
+                    && cands.contains(vr.var().id())) {
+                allowed.add(vr.var().id());
+            }
+        } else if (e instanceof HirExpr.Def d
+                && d.var() != null
+                && cands.contains(d.var().id())
+                && candInits.get(d.var().id()) == d.value()) {
+            HirExpr r = unwrapSimpleBorrowExpr(d.value());
+            if (r instanceof HirExpr.VarRead vr
+                    && vr.var() != null
+                    && cands.contains(vr.var().id())) {
+                allowed.add(vr.var().id());
+            }
+        }
+        org.babblelang.opt.HirRewriter.rewriteChildren(
+                e,
+                child -> {
+                    scanAllowedReads(child, objects, cands, candInits, allowed);
+                    return child;
+                });
+    }
+
+    private static void findDisallowedBorrowedAnyReads(
+            List<HirExpr> list,
+            CppObjectModel objects,
+            Set<Integer> cands,
+            java.util.Map<Integer, HirExpr> candInits,
+            Set<Integer> total,
+            Set<Integer> bad) {
+        if (list == null) return;
+        for (HirExpr e : list) scanDisallowedReads(e, false, objects, cands, candInits, total, bad);
+    }
+
+    private static void scanDisallowedReads(
+            HirExpr e,
+            boolean okSlot,
+            CppObjectModel objects,
+            Set<Integer> cands,
+            java.util.Map<Integer, HirExpr> candInits,
+            Set<Integer> total,
+            Set<Integer> bad) {
+        if (e == null) return;
+        if (e instanceof HirExpr.VarRead vr && vr.var() != null && cands.contains(vr.var().id())) {
+            total.add(vr.var().id());
+            if (!okSlot) bad.add(vr.var().id());
+            return;
+        }
+        if (okSlot
+                && (e instanceof HirExpr.Narrow
+                        || (e instanceof HirExpr.Block b && b.isTransparentSingleExpr()))) {
+            org.babblelang.opt.HirRewriter.rewriteChildren(
+                    e,
+                    child -> {
+                        scanDisallowedReads(child, true, objects, cands, candInits, total, bad);
+                        return child;
+                    });
+            return;
+        }
+        if (e instanceof HirExpr.InterfaceCall ic
+                && objects.ifaceByTypeId(ic.interfaceTypeId()) != null) {
+            scanDisallowedReads(ic.receiver(), true, objects, cands, candInits, total, bad);
+            for (HirExpr a : ic.args()) {
+                scanDisallowedReads(a, false, objects, cands, candInits, total, bad);
+            }
+            return;
+        }
+        if (e instanceof HirExpr.Def d
+                && d.var() != null
+                && cands.contains(d.var().id())
+                && candInits.get(d.var().id()) == d.value()) {
+            scanDisallowedReads(d.value(), true, objects, cands, candInits, total, bad);
+            return;
+        }
+        org.babblelang.opt.HirRewriter.rewriteChildren(
+                e,
+                child -> {
+                    scanDisallowedReads(child, false, objects, cands, candInits, total, bad);
+                    return child;
+                });
     }
 }

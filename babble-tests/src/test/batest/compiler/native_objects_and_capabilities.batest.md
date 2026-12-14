@@ -286,3 +286,156 @@ fn evalSib (k:int) -> int {nothrow unique}
 // cpp -O2 check module
 contains babble::TypeIds::kOverloadSet
 ```
+
+## Nested <= 192 B POD records, stack Opt<Pod>, and const-ref noexcept lowering (BIP050-D5)
+
+```babble
+# skip interpreter-lean: unsupported: 'export'
+export def V3 = record (x: double, y: double, z: double)
+export def Ray = record (o: V3, dx: double) (def ix: double = 1.0 / this.dx)
+export def Hit = record (a: V3, r: Ray?)
+export def hitX = fn (h: Hit?): double -> (
+    def r = h?.r
+    if r != null then (r.o.x + r.ix) else (-1.0)
+)
+def r = Ray(V3(3.0, 0.0, 0.0), 0.5)
+assert(hitX(Hit(V3(1.0, 0.0, 0.0), r)) == 5.0 and hitX(null) == -1.0)
+```
+
+```hir
+;; hir -O0 fn=hitX
+fn hitX (h:obj) -> double {nothrow unique}
+  (def r (safe-select var(h).r))
+  (if (!=:bool var(r) null) (block (+:double (get-field (get-field (narrow.nonnull var(r)).o).x) (get-field (narrow.nonnull var(r)).ix))) (block -1.0:double))
+```
+
+```hir
+;; hir -O1,-O2 fn=hitX
+fn hitX (h:obj) -> double {nothrow unique}
+  (def r (safe-select var(h).r))
+  (if (!=:bool var(r) null) (+:double (get-field (get-field (narrow.nonnull var(r)).o).x) (get-field (narrow.nonnull var(r)).ix)) -1.0:double)
+```
+
+```cpp
+// cpp -O1,-O2 check module
+contains babble::Opt<Pod_
+contains const babble::Opt<Pod_
+```
+
+## Direct ITable dispatch and capability-aligned loan_ptr interface return (BIP050-D2, BIP053)
+
+```babble
+# skip interpreter-lean: unsupported: 'export'
+export def Box = class (var n: int)
+export def Src = interface (def pick: fn (f: bool, b: Box): borrowed Box)
+def S1 = class () implements Src (
+    def pick = fn (f: bool, b: Box): borrowed Box -> (if f then (Box(9)) else (b))
+)
+export def runSrc = fn io (s: Src, b: Box): int -> (s.pick(false, b).n + s.pick(true, b).n)
+assert(runSrc(S1(), Box(2)) == 11)
+```
+
+```hir
+;; hir -O0 fn=runSrc
+fn runSrc (s:obj, b:obj) -> int {io}
+  (+:int (get-field (call-iface var(s).pick false:bool var(b)).n) (get-field (call-iface var(s).pick true:bool var(b)).n))
+```
+
+```hir
+;; hir -O1,-O2 fn=runSrc
+fn runSrc (s:obj, b:obj) -> int {io}
+  (+:int (get-field (call-iface var(s).pick false:bool var(b)).n) (get-field (call-iface var(s).pick true:bool var(b)).n))
+```
+
+```cpp
+// cpp -O1,-O2 check module
+contains babble::bb_itable_direct(g_itable_i
+contains babble::loan_ptr<
+```
+
+## SelfTailCall borrowed heap parameter lifetime via loan_ptr (BIP050-D2, BIP053)
+
+```babble
+# skip interpreter-lean: unsupported: 'export'
+export def Box = class (var n: int)
+export def walk = fn (k: int, b: Box, a: int): int -> (
+    if k <= 0 then (a) else (recurse(k - 1, Box(b.n + 1), a + b.n))
+)
+assert(walk(3, Box(2), 0) == 9)
+```
+
+```hir
+;; hir -O0 fn=walk
+fn walk (k:int, b:obj, a:int) -> int {nothrow unique}
+  (if (<=:bool var(k) 0:int) (block var(a)) (block (tail-call walk (-:int var(k) 1:int) (direct-new Box (+:int (get-field var(b).n) 1:int)) (+:int var(a) (get-field var(b).n)))))
+```
+
+```hir
+;; hir -O1,-O2 fn=walk
+fn walk (k:int, b:obj, a:int) -> int {nothrow unique}
+  (if (<=:bool var(k) 0:int) var(a) (tail-call walk (-:int var(k) 1:int) (direct-new Box (+:int (get-field var(b).n) 1:int)) (+:int var(a) (get-field var(b).n))))
+```
+
+```cpp
+// cpp -O1,-O2 check module
+contains babble::loan_ptr<
+```
+
+## Certified indexed BabbleList subList and covariant POD-array for-loop lowering (BIP050-I2)
+
+```babble
+# skip interpreter-lean: unsupported: 'export'
+def Pair = record (u: int, v: int)
+export def sumAll = fn (xs: list of int, a: array of any): int -> (
+    var s = 0
+    for x in xs.subList(1, 3) do (s += x)
+    for p in a do (if p is Pair then (s += p.u * 10 + p.v))
+    s
+)
+assert(sumAll(list(10, 20, 30, 40), (array of Pair).of(Pair(3, 4), Pair(5, 6))) == 140)
+```
+
+```hir
+;; hir -O0 fn=sumAll
+fn sumAll (xs:obj, a:obj) -> int {pure unique}
+  (def s 0:int)
+  (for x in (jcall List.subList var(xs) 1:int 3:int)
+    (block
+      (set s += var(x))))
+  (for p in var(a)
+    (block
+      (if (is var(p) Pair) (box (block (set s += (+:int (*:int (get-field (narrow.is[Pair] var(p)).u) 10:int) (get-field (narrow.is[Pair] var(p)).v))))))))
+  var(s)
+```
+
+```hir
+;; hir -O1 fn=sumAll
+fn sumAll (xs:obj, a:obj) -> int {pure unique}
+  (def s 0:int)
+  (for x in (jcall List.subList var(xs) 1:int 3:int)
+    (block
+      (set s += var(x))))
+  (for p in var(a)
+    (block
+      (if (is var(p) Pair) (box (set s += (+:int (*:int (get-field (narrow.is[Pair] var(p)).u) 10:int) (get-field (narrow.is[Pair] var(p)).v)))))))
+  var(s)
+```
+
+```hir
+;; hir -O2 fn=sumAll
+fn sumAll (xs:obj, a:obj) -> int {pure unique}
+  (def s 0:int)
+  (for x in (jcall List.subList var(xs) 1:int 3:int)
+    (block
+      (set s += var(x))))
+  (for p in var(a)
+    (block
+      (if (is var(p) Pair) (box (set s += (+:int (*:int (get-field (narrow.is[Pair] var(p)).u) 10:int) (get-field (narrow.is[Pair] var(p)).v)))))))
+  var(s)
+```
+
+```cpp
+// cpp -O1,-O2 check fn=sumAll
+contains view_offset
+contains babble::bb_any_arr_get
+```

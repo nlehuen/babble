@@ -78,6 +78,13 @@ final class CppObjectRuntimeEmitter {
     void emitForwardDeclarations(StringBuilder declSb) {
         itables.emitEvalForwardDecls(declSb);
         for (IfaceInfo ii : objects.allIfaces) {
+            if (!ii.slots.isEmpty()) {
+                declSb.append("extern const ")
+                        .append(ii.itableStructName)
+                        .append("* const g_itable_i")
+                        .append(ii.ifaceId)
+                        .append("[];\n");
+            }
             if (ii.perEval) continue;
             declSb.append("static void ").append(ii.staticInitFnName).append("();\n");
             declSb.append("static babble::BabbleAny ")
@@ -90,13 +97,6 @@ final class CppObjectRuntimeEmitter {
             declSb.append("extern const babble::BabbleClassVal ")
                     .append(ii.classValName)
                     .append(";\n");
-            if (!ii.slots.isEmpty()) {
-                declSb.append("extern const ")
-                        .append(ii.itableStructName)
-                        .append("* const g_itable_i")
-                        .append(ii.ifaceId)
-                        .append("[];\n");
-            }
         }
         for (ClassInfo ci : objects.allClasses) {
             if (ci.hir.isEnum()) {
