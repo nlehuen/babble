@@ -218,6 +218,17 @@ final class TypeAnnotations {
         return typeVarsFor(fnType, "fn", fnType.typeParameters(), scope);
     }
 
+    List<Type.TypeVar> typeVarsOf(BabbleParser.AxiomExpressionContext ax, ScopeNode scope) {
+        if (ax == null) {
+            return List.of();
+        }
+        BabbleParser.TypeParametersContext tp =
+                ax.typeParameters() != null
+                        ? ax.typeParameters()
+                        : (ax.axiomType() != null ? ax.axiomType().typeParameters() : null);
+        return tp != null ? typeVarsFor(ax, "axiom", tp, scope) : List.of();
+    }
+
     List<Type.TypeVar> typeVarsOf(TypeNode node) {
         return node != null ? typeVarsOf(node.descriptor) : List.of();
     }
@@ -251,6 +262,15 @@ final class TypeAnnotations {
                 } else if (p instanceof BabbleParser.FunctionLiteralContext lit
                         && lit.typeParameters() != null) {
                     for (Type.TypeVar tv : typeVarsOf(lit)) {
+                        if (tv.name().equals(name)) {
+                            return tv;
+                        }
+                    }
+                } else if (p instanceof BabbleParser.AxiomExpressionContext ax
+                        && (ax.typeParameters() != null
+                                || (ax.axiomType() != null
+                                        && ax.axiomType().typeParameters() != null))) {
+                    for (Type.TypeVar tv : typeVarsOf(ax, scope)) {
                         if (tv.name().equals(name)) {
                             return tv;
                         }

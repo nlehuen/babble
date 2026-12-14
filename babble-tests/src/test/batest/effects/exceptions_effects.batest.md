@@ -23,7 +23,7 @@ babblebabble: expects a front-end error; uses Java classes; expects front-end wa
 
 ```babble
 ;; skip interpreter-lean: stuck: No such name: java
-;; skip wasm: not portable: java.lang.NumberFormatException
+;; skip wasm, native: not portable: java.lang.NumberFormatException
 def safeParse = fn nothrow (s: string): int -> (
     try (
         parse(s)
@@ -38,7 +38,7 @@ assert(safeParse("12") == 12 and safeParse("x") == 0)
 
 ```babble
 ;; skip interpreter-lean: stuck: No such name: java
-;; skip wasm: not portable: java.lang.NumberFormatException
+;; skip wasm, native: not portable: java.lang.NumberFormatException
 def safeParse = fn nothrow (s: string): int -> (
     try (
         parse(s)
@@ -105,7 +105,7 @@ Function bad declared nothrow violates nothrow guarantee
 ## Non-fatal warning when try block is statically nothrow with catch clauses (BIP028-D7)
 
 ```babble
-;; skip wasm: not portable: java.lang.NumberFormatException
+;; skip wasm, native: not portable: java.lang.NumberFormatException
 def v = try (
     1 + 2
 ) catch then (
@@ -122,7 +122,7 @@ Warning: try block cannot throw; catch clause is unreachable
 
 ```babble
 ;; skip interpreter-lean: stuck: No such name: java
-;; skip wasm: not portable: java.lang.NumberFormatException
+;; skip wasm, native: not portable: java.lang.NumberFormatException
 def wrap = fn calling f (f: fn (): int): int -> (
     try (f()) catch then (-1)
 )
@@ -133,7 +133,7 @@ assert(wrap(fn (): int -> (parse("x"))) == -1)
 ## try (nothrowExpr) finally (...) without catch emits NO warning
 
 ```babble
-;; skip wasm: not portable: java.lang.NumberFormatException
+;; skip wasm, native: not portable: java.lang.NumberFormatException
 def f = fn (): int -> (
     var n = 0
     def v = try (1 + 2) finally (n += 1)
@@ -146,7 +146,7 @@ assert(f() == 4)
 
 ```babble
 ;; skip interpreter-lean: stuck: No such name: java
-;; skip wasm: not portable: java.lang.NumberFormatException
+;; skip wasm, native: not portable: java.lang.NumberFormatException
 def pureTry = fn (s: string): int -> (
     try (parse(s)) catch: java.lang.NumberFormatException then (0)
 )
@@ -198,7 +198,7 @@ Borrowed parameter b escapes via throw: mark parameter as shared b
 
 ```babble
 ;; skip interpreter-lean: stuck: Type error: cannot throw object
-;; skip wasm: not portable: java.lang.NumberFormatException
+;; skip wasm, native: not portable: java.lang.NumberFormatException
 def ok = fn (b: shared Box): int -> (
     throw b
 )
@@ -210,7 +210,7 @@ assert(v == 7)
 
 ```babble
 ;; skip interpreter-lean: stuck: Type error: cannot throw object
-;; skip wasm: not portable: java.lang.NumberFormatException
+;; skip wasm, native: not portable: java.lang.NumberFormatException
 def localOk = fn (b: Box): int -> (
     try (
         throw b
@@ -303,7 +303,7 @@ Use of moved variable b
 
 ```babble
 ;; skip interpreter-lean: stuck: Type error: cannot throw object
-;; skip wasm: not portable: java.lang.NumberFormatException
+;; skip wasm, native: not portable: java.lang.NumberFormatException
 def run = fn (n: int): int -> (
     var i = 0
     while true then (

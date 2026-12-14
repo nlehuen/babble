@@ -52,7 +52,7 @@ def fmtStr = fn (s: string): string -> ( "s:" + s )
 ```skip
 babblebabble: uses Java classes
 interpreter-lean: virtual modules
-wasm: not portable: Java package import: org.babblelang.tests
+wasm, native: not portable: Java package import: org.babblelang.tests
 ```
 
 ## InterfaceGen: sub-interface re-abstracting covariant method and overriding with overloaded defaults

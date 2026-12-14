@@ -329,6 +329,7 @@ Type error: type argument Plain does not satisfy bound java.lang.Comparable(Plai
 ;; babble session
 ;; skip interpreter-lean: session
 ;; skip wasm: session case (no Wasm REPL)
+;; skip native: session case (no native REPL)
 def maxOf = fn of (T: java.lang.Comparable of T) (a: T, b: T): T -> (
     if a.compareTo(b) > 0 then ( a ) else ( b )
 )

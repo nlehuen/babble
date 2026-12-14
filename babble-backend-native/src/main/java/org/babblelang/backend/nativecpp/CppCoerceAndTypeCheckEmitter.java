@@ -1,6 +1,5 @@
 package org.babblelang.backend.nativecpp;
 
-import java.util.ArrayList;
 import java.util.List;
 import org.babblelang.analysis.model.Capability;
 import org.babblelang.analysis.model.LoweringTargets;
@@ -8,23 +7,23 @@ import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.backend.nativecpp.CppFunctionEmitter.CppVal;
 import org.babblelang.backend.nativecpp.CppFunctionEmitter.EmitCtx;
 import org.babblelang.backend.nativecpp.CppObjectModel.ClassInfo;
-import org.babblelang.backend.nativecpp.CppObjectModel.IfaceInfo;
 import org.babblelang.backend.nativecpp.CppTypes.BorrowFlavor;
 import org.babblelang.backend.nativecpp.CppTypes.CppType;
-import org.babblelang.common.ClassShape;
 import org.babblelang.ir.hir.HirExpr;
 
 /**
  * Emits 2x3 capability smart-pointer coercions, boxing/unboxing, scalar conversions, and {@code
- * is}/{@code as} runtime type checks ({@code BIP050-I1}, {@code BIP050-I2}).
+ * is}/{@code as} runtime type checks ({@code BIP050-I1}–{@code BIP050-I3}).
  */
 final class CppCoerceAndTypeCheckEmitter {
     private final CppFunctionEmitter fe;
     private final CppExprEmitter exprs;
+    final CppDescriptorCheckEmitter descriptors;
 
     CppCoerceAndTypeCheckEmitter(CppFunctionEmitter fe, CppExprEmitter exprs) {
         this.fe = fe;
         this.exprs = exprs;
+        this.descriptors = new CppDescriptorCheckEmitter(fe, exprs);
     }
 
     String boxToAnyExpr(EmitCtx ctx, CppVal val, int line) {
@@ -87,6 +86,14 @@ final class CppCoerceAndTypeCheckEmitter {
                     || target instanceof CppType.HeapRef) {
                 return new CppVal(target.defaultInitExpr(), target);
             }
+            if ("babble::kNull".equals(val.expr())) {
+                int site =
+                        fe.linker.siteTable.recordDirect(
+                                ctx.module.input.displayName(), ctx.frameSymbol, line);
+                return unboxFromAny(ctx, "babble::BabbleAny()", target, site + "u");
+            }
+            return new CppVal(
+                    "((void)(" + val.expr() + "), " + target.defaultInitExpr() + ")", target);
         }
 
         // Unbox from BabbleAny -> concrete target
@@ -94,7 +101,7 @@ final class CppCoerceAndTypeCheckEmitter {
             int site =
                     fe.linker.siteTable.recordDirect(
                             ctx.module.input.displayName(), ctx.frameSymbol, line);
-            return unboxFromAny(ctx, val.expr(), target, site);
+            return unboxFromAny(ctx, val.expr(), target, site + "u");
         }
 
         // Scalar <-> OptScalar
@@ -123,6 +130,9 @@ final class CppCoerceAndTypeCheckEmitter {
         if (target instanceof CppType.Scalar scT) {
             if (val.type() instanceof CppType.Scalar scFrom) {
                 if (scFrom.kind() == scT.kind()) return val;
+                if (scT.kind() == PrimitiveKind.BOOL && scFrom.kind() == PrimitiveKind.CHAR) {
+                    return new CppVal("((void)(" + val.expr() + "), true)", scT);
+                }
                 return new CppVal("static_cast<" + scT.cppName() + ">(" + val.expr() + ")", scT);
             }
             if (val.type() instanceof CppType.OptScalar optFrom) {
@@ -133,7 +143,8 @@ final class CppCoerceAndTypeCheckEmitter {
                         "babble::bb_non_null("
                                 + val.expr()
                                 + ", "
-                                + CppNameMangler.formatCStringLiteral(kindLabel(scT.kind()))
+                                + CppNameMangler.formatCStringLiteral(
+                                        CppDescriptorCheckEmitter.kindLabel(scT.kind()))
                                 + ", "
                                 + site
                                 + "u)";
@@ -170,10 +181,14 @@ final class CppCoerceAndTypeCheckEmitter {
             String tmp = ctx.nextTemp("ub_pod");
             ctx.emitLine(hr.cppName() + " " + tmp + " = " + val.expr() + ";");
             String nullCond = hr.isRawPointer() ? "!" + tmp : tmp + ".is_null()";
+            ClassInfo ci = fe.linker.objects.classByTypeId(pod.babbleTypeId());
+            String expected = ci != null ? ci.shape.name() : "record";
             ctx.emitLine(
                     "if ("
                             + nullCond
-                            + ") babble::bb_throw_msg(\"java.lang.NullPointerException\", "
+                            + ") babble::bb_throw_type_err("
+                            + CppNameMangler.formatCStringLiteral(expected)
+                            + ", nullptr, "
                             + site
                             + "u);");
             return new CppVal(tmp + "->to_pod()", pod);
@@ -184,7 +199,8 @@ final class CppCoerceAndTypeCheckEmitter {
             return coerceHeapRef(ctx, val, src, dst);
         }
 
-        if (val.type() instanceof CppType.OptScalar
+        if (val.type() instanceof CppType.Scalar
+                || val.type() instanceof CppType.OptScalar
                 || val.type() instanceof CppType.Str
                 || val.type() instanceof CppType.Exc
                 || val.type() instanceof CppType.PodRecord
@@ -192,7 +208,7 @@ final class CppCoerceAndTypeCheckEmitter {
             int site =
                     fe.linker.siteTable.recordDirect(
                             ctx.module.input.displayName(), ctx.frameSymbol, line);
-            return unboxFromAny(ctx, boxToAnyExpr(ctx, val, line), target, site);
+            return unboxFromAny(ctx, boxToAnyExpr(ctx, val, line), target, site + "u");
         }
         return val;
     }
@@ -310,8 +326,9 @@ final class CppCoerceAndTypeCheckEmitter {
                 dst);
     }
 
-    private CppVal unboxFromAny(EmitCtx ctx, String anyExpr, CppType target, int site) {
+    private CppVal unboxFromAny(EmitCtx ctx, String anyExpr, CppType target, String siteExpr) {
         return switch (target) {
+            case CppType.AnyRef ar -> new CppVal(anyExpr, ar);
             case CppType.Scalar sc -> {
                 String fn =
                         switch (sc.kind()) {
@@ -325,14 +342,37 @@ final class CppCoerceAndTypeCheckEmitter {
                             case DOUBLE -> "babble::bb_unbox_double";
                             case NONE -> null;
                         };
-                yield fn == null
-                        ? new CppVal("babble::Unit{}", CppTypes.UNIT)
-                        : new CppVal(fn + "(" + anyExpr + ", " + site + "u)", sc);
+                if (fn == null) {
+                    yield new CppVal("babble::Unit{}", CppTypes.UNIT);
+                }
+                String aTmp = ctx.nextTemp("us_p");
+                ctx.emitLine("babble::BabbleAny " + aTmp + " = " + anyExpr + ";");
+                yield new CppVal(
+                        fn
+                                + "("
+                                + aTmp
+                                + ".is_null() ? nullptr : &"
+                                + aTmp
+                                + "->hdr, "
+                                + siteExpr
+                                + ")",
+                        sc);
             }
             case CppType.OptScalar opt -> {
                 String aTmp = ctx.nextTemp("ua");
                 ctx.emitLine("babble::BabbleAny " + aTmp + " = " + anyExpr + ";");
-                CppVal inner = unboxFromAny(ctx, aTmp, new CppType.Scalar(opt.kind()), site);
+                String fn =
+                        switch (opt.kind()) {
+                            case BOOL -> "babble::bb_unbox_bool";
+                            case CHAR -> "babble::bb_unbox_char";
+                            case BYTE -> "babble::bb_unbox_byte";
+                            case SHORT -> "babble::bb_unbox_short";
+                            case INT -> "babble::bb_unbox_int";
+                            case LONG -> "babble::bb_unbox_long";
+                            case FLOAT -> "babble::bb_unbox_float";
+                            case DOUBLE -> "babble::bb_unbox_double";
+                            case NONE -> "babble::bb_unbox_int";
+                        };
                 yield new CppVal(
                         "("
                                 + aTmp
@@ -341,32 +381,57 @@ final class CppCoerceAndTypeCheckEmitter {
                                 + "::none() : "
                                 + opt.cppName()
                                 + "::some("
-                                + inner.expr()
-                                + "))",
+                                + fn
+                                + "(&"
+                                + aTmp
+                                + "->hdr, "
+                                + siteExpr
+                                + ")))",
                         opt);
             }
             case CppType.Str st -> {
                 String aTmp = ctx.nextTemp("us");
                 ctx.emitLine("babble::BabbleAny " + aTmp + " = " + anyExpr + ";");
-                if (!st.nullable()) {
-                    ctx.emitLine(
-                            "if ("
-                                    + aTmp
-                                    + ".is_null()) babble::bb_throw_msg(\"Type error: expected string, got null\", "
-                                    + site
-                                    + "u);");
-                }
+                String fn = st.nullable() ? "babble::bb_unbox_str" : "babble::bb_unbox_str_nn";
                 yield new CppVal(
-                        "("
+                        fn
+                                + "("
                                 + aTmp
-                                + ".is_null() ? babble::RcStr() : babble::RcStr::retain(reinterpret_cast<const babble::BabbleString*>(&"
+                                + ".is_null() ? nullptr : &"
                                 + aTmp
-                                + "->hdr)))",
+                                + "->hdr, "
+                                + siteExpr
+                                + ")",
                         st);
             }
             case CppType.Exc ex -> {
                 String aTmp = ctx.nextTemp("ue");
                 ctx.emitLine("babble::BabbleAny " + aTmp + " = " + anyExpr + ";");
+                if (!ex.nullable()) {
+                    ctx.emitLine(
+                            "if ("
+                                    + aTmp
+                                    + ".is_null() || "
+                                    + aTmp
+                                    + "->hdr.type_id != babble::TypeIds::kException) babble::bb_throw_type_err(\"exception\", "
+                                    + aTmp
+                                    + ".is_null() ? nullptr : &"
+                                    + aTmp
+                                    + "->hdr, "
+                                    + siteExpr
+                                    + ");");
+                } else {
+                    ctx.emitLine(
+                            "if (!"
+                                    + aTmp
+                                    + ".is_null() && "
+                                    + aTmp
+                                    + "->hdr.type_id != babble::TypeIds::kException) babble::bb_throw_type_err(\"exception?\", &"
+                                    + aTmp
+                                    + "->hdr, "
+                                    + siteExpr
+                                    + ");");
+                }
                 yield new CppVal(
                         "("
                                 + aTmp
@@ -378,12 +443,24 @@ final class CppCoerceAndTypeCheckEmitter {
             case CppType.PodRecord pod -> {
                 String aTmp = ctx.nextTemp("up");
                 ctx.emitLine("babble::BabbleAny " + aTmp + " = " + anyExpr + ";");
+                ClassInfo ci = fe.linker.objects.classByTypeId(pod.babbleTypeId());
+                String expected = ci != null ? ci.shape.name() : "record";
                 ctx.emitLine(
                         "if ("
                                 + aTmp
-                                + ".is_null()) babble::bb_throw_msg(\"java.lang.NullPointerException\", "
-                                + site
-                                + "u);");
+                                + ".is_null() || "
+                                + aTmp
+                                + "->hdr.type_id != "
+                                + pod.runtimeTypeId()
+                                + "u) babble::bb_throw_type_err("
+                                + CppNameMangler.formatCStringLiteral(expected)
+                                + ", "
+                                + aTmp
+                                + ".is_null() ? nullptr : &"
+                                + aTmp
+                                + "->hdr, "
+                                + siteExpr
+                                + ");");
                 yield new CppVal(
                         "reinterpret_cast<const "
                                 + pod.boxStructName()
@@ -395,6 +472,7 @@ final class CppCoerceAndTypeCheckEmitter {
             case CppType.HeapRef hr -> {
                 String aTmp = ctx.nextTemp("uh");
                 ctx.emitLine("babble::BabbleAny " + aTmp + " = " + anyExpr + ";");
+                emitHeapRefUnboxCheck(ctx, aTmp, hr, siteExpr);
                 String rawCast =
                         "("
                                 + aTmp
@@ -431,13 +509,122 @@ final class CppCoerceAndTypeCheckEmitter {
         };
     }
 
+    private void emitHeapRefUnboxCheck(
+            EmitCtx ctx, String aTmp, CppType.HeapRef hr, String siteExpr) {
+        int rtid = hr.runtimeTypeId();
+        if (rtid <= 0) return;
+        String expected = expectedHeapRefLabel(hr);
+        String typeCond =
+                rtid == 19
+                        ? "("
+                                + aTmp
+                                + "->hdr.type_id == babble::TypeIds::kArrRef || "
+                                + aTmp
+                                + "->hdr.type_id == babble::TypeIds::kArrPod)"
+                        : "(" + aTmp + "->hdr.type_id == " + rtid + "u)";
+        if (!hr.nullable()) {
+            ctx.emitLine(
+                    "if ("
+                            + aTmp
+                            + ".is_null() || !"
+                            + typeCond
+                            + ") babble::bb_throw_type_err("
+                            + CppNameMangler.formatCStringLiteral(expected)
+                            + ", "
+                            + aTmp
+                            + ".is_null() ? nullptr : &"
+                            + aTmp
+                            + "->hdr, "
+                            + siteExpr
+                            + ");");
+        } else {
+            ctx.emitLine(
+                    "if (!"
+                            + aTmp
+                            + ".is_null() && !"
+                            + typeCond
+                            + ") babble::bb_throw_type_err("
+                            + CppNameMangler.formatCStringLiteral(expected + "?")
+                            + ", &"
+                            + aTmp
+                            + "->hdr, "
+                            + siteExpr
+                            + ");");
+        }
+    }
+
+    private String expectedHeapRefLabel(CppType.HeapRef hr) {
+        if (hr.babbleTypeId() != null) {
+            ClassInfo ci = fe.linker.objects.classByTypeId(hr.babbleTypeId());
+            if (ci != null) return ci.shape.name();
+        }
+        return switch (hr.runtimeTypeId()) {
+            case 11 -> "array of byte";
+            case 12 -> "array of short";
+            case 13 -> "array of int";
+            case 14 -> "array of long";
+            case 15 -> "array of float";
+            case 16 -> "array of double";
+            case 17 -> "array of bool";
+            case 18 -> "array of char";
+            case 19, 33 -> "array";
+            case 20 -> "tuple";
+            case 21 -> "range";
+            case 22 -> "list";
+            case 23 -> "set";
+            case 24 -> "map";
+            case 25 -> "entry";
+            case 26 -> "iterator";
+            default -> "object";
+        };
+    }
+
+    CppVal emitCheckedConvertFromAny(
+            EmitCtx ctx,
+            String anyExpr,
+            String checkedDesc,
+            CppType target,
+            String siteExpr,
+            int line) {
+        if (checkedDesc == null || checkedDesc.isEmpty()) {
+            return unboxFromAny(ctx, anyExpr, target, siteExpr);
+        }
+        String aTmp = ctx.nextTemp("chk_a");
+        ctx.emitLine("babble::BabbleAny " + aTmp + " = " + anyExpr + ";");
+        CppVal anyVal = new CppVal(aTmp, CppTypes.ANY);
+        String ok = descriptors.emitRuntimeDescriptorCheck(ctx, anyVal, checkedDesc, line, true);
+        emitTypeMismatchThrowBlock(ctx, ok, aTmp, checkedDesc, siteExpr);
+        if (target instanceof CppType.AnyRef) {
+            return new CppVal(widenAnyNumericIfNeeded(ctx, aTmp, checkedDesc, siteExpr), target);
+        }
+        return unboxFromAny(ctx, aTmp, target, siteExpr);
+    }
+
     static CppVal widenToRank(CppVal v, int rank) {
         if (rank < 0) return v;
         PrimitiveKind targetKind = PrimitiveKind.ofNumericRank(rank);
         if (targetKind == PrimitiveKind.NONE) return v;
-        if (v.type() instanceof CppType.Scalar sc && sc.kind() != targetKind) {
+        if (v.type() instanceof CppType.Scalar sc
+                && sc.kind().isNumeric()
+                && sc.kind().numericRank() < rank) {
             CppType target = new CppType.Scalar(targetKind);
             return new CppVal("static_cast<" + target.cppName() + ">(" + v.expr() + ")", target);
+        }
+        if (v.type() instanceof CppType.OptScalar opt
+                && opt.kind().isNumeric()
+                && opt.kind().numericRank() < rank) {
+            CppType.OptScalar target = new CppType.OptScalar(targetKind);
+            return new CppVal(
+                    "babble::bb_opt_cast<"
+                            + CppTypes.primitiveCppName(targetKind)
+                            + ">("
+                            + v.expr()
+                            + ")",
+                    target);
+        }
+        if (v.type() instanceof CppType.AnyRef) {
+            return new CppVal(
+                    "babble::bb_widen_any_numeric(" + v.expr() + ", " + rank + ", 0u)", v.type());
         }
         return v;
     }
@@ -451,6 +638,14 @@ final class CppCoerceAndTypeCheckEmitter {
                     return new CppVal(optT.cppName() + "::some(" + op.expr() + ")", optT);
                 }
                 return op;
+            }
+            if (cv.targetKind() == PrimitiveKind.BOOL) {
+                if (op.type() instanceof CppType.Scalar sc && sc.kind() == PrimitiveKind.BOOL) {
+                    return op;
+                }
+                return new CppVal(
+                        "babble::bb_truth(" + op.expr() + ")",
+                        new CppType.Scalar(PrimitiveKind.BOOL));
             }
             return coerce(ctx, op, new CppType.Scalar(cv.targetKind()), cv.meta().line());
         }
@@ -502,104 +697,7 @@ final class CppCoerceAndTypeCheckEmitter {
     }
 
     String emitSingleIsTargetTestExpr(CppVal val, LoweringTargets.IsTarget target) {
-        String maybe = tryEmitSingleIsTargetTestExpr(val, target);
-        return maybe != null ? maybe : "false";
-    }
-
-    private String tryEmitSingleIsTargetTestExpr(CppVal val, LoweringTargets.IsTarget target) {
-        if (target == null) return null;
-        if (val.type() instanceof CppType.PodRecord pod) {
-            ClassInfo ci = fe.linker.objects.classByTypeId(pod.babbleTypeId());
-            if (target.kind() == ClassShape.Kind.INTERFACE) {
-                IfaceInfo ii = fe.linker.objects.ifaceByTypeId(target.typeId());
-                if (ii == null && target.jvmInternalName() != null) {
-                    ii = fe.linker.objects.ifaceByJvmName(target.jvmInternalName());
-                }
-                if (ii != null) {
-                    return (ci != null && ci.implementedIfaces.contains(ii)) ? "true" : "false";
-                }
-                return null;
-            }
-            return pod.babbleTypeId().equals(target.typeId()) ? "true" : "false";
-        }
-        String anyExpr = CppExprEmitter.inlineBoxExpr(val);
-        if (target.arrayDims() > 0) {
-            return "([&](const babble::BabbleAny& _ist) { return !_ist.is_null() && ((_ist->hdr.type_id >= babble::TypeIds::kArrByte && _ist->hdr.type_id <= babble::TypeIds::kArrRef) || _ist->hdr.type_id == babble::TypeIds::kArrPod); })("
-                    + anyExpr
-                    + ")";
-        }
-        if (target.jvmInternalName() != null) {
-            String coreBody =
-                    switch (target.jvmInternalName()) {
-                        case "java/util/List", "java/util/ArrayList" ->
-                                "_ist->hdr.type_id == babble::TypeIds::kList";
-                        case "java/util/Set", "java/util/LinkedHashSet" ->
-                                "_ist->hdr.type_id == babble::TypeIds::kSet";
-                        case "java/util/SortedSet", "java/util/NavigableSet", "java/util/TreeSet" ->
-                                "_ist->hdr.type_id == babble::TypeIds::kSet && reinterpret_cast<const babble::BabbleSet*>(&_ist->hdr)->is_sorted";
-                        case "java/util/Collection" ->
-                                "(_ist->hdr.type_id == babble::TypeIds::kList || _ist->hdr.type_id == babble::TypeIds::kSet)";
-                        case "java/util/Map", "java/util/LinkedHashMap" ->
-                                "_ist->hdr.type_id == babble::TypeIds::kMap";
-                        case "java/util/SortedMap", "java/util/NavigableMap", "java/util/TreeMap" ->
-                                "_ist->hdr.type_id == babble::TypeIds::kMap && reinterpret_cast<const babble::BabbleMap*>(&_ist->hdr)->is_sorted";
-                        case "java/util/Map$Entry" ->
-                                "_ist->hdr.type_id == babble::TypeIds::kEntry";
-                        case "java/util/Iterator" ->
-                                "_ist->hdr.type_id == babble::TypeIds::kIterator";
-                        case "java/lang/Iterable" ->
-                                "babble::bb_is_builtin_iterable_type(_ist->hdr.type_id)";
-                        case "java/lang/String", "java/lang/CharSequence" ->
-                                "_ist->hdr.type_id == babble::TypeIds::kString";
-                        case "org/babblelang/runtime/BabbleTuple" ->
-                                "_ist->hdr.type_id == babble::TypeIds::kTuple";
-                        case "org/babblelang/runtime/BabbleRange",
-                                "org/babblelang/runtime/BabbleIntRange",
-                                "org/babblelang/runtime/BabbleLongRange",
-                                "org/babblelang/runtime/BabbleCharRange",
-                                "org/babblelang/runtime/BabbleDoubleRange",
-                                "org/babblelang/runtime/BabbleStringRange",
-                                "org/babblelang/runtime/BabbleEnumRange" ->
-                                "_ist->hdr.type_id == babble::TypeIds::kRange";
-                        case "org/babblelang/runtime/jvm/BabbleException",
-                                "java/lang/Throwable",
-                                "java/lang/Exception",
-                                "java/lang/RuntimeException" ->
-                                "_ist->hdr.type_id == babble::TypeIds::kException";
-                        case "java/lang/Number" ->
-                                "(_ist->hdr.type_id >= babble::TypeIds::kBoxByte && _ist->hdr.type_id <= babble::TypeIds::kBoxDouble)";
-                        default -> null;
-                    };
-            if (coreBody != null) {
-                return "([&](const babble::BabbleAny& _ist) { return !_ist.is_null() && ("
-                        + coreBody
-                        + "); })("
-                        + anyExpr
-                        + ")";
-            }
-        }
-        if (target.kind() == ClassShape.Kind.INTERFACE) {
-            IfaceInfo ii = fe.linker.objects.ifaceByTypeId(target.typeId());
-            if (ii == null && target.jvmInternalName() != null) {
-                ii = fe.linker.objects.ifaceByJvmName(target.jvmInternalName());
-            }
-            if (ii == null) return null;
-            return "([&](const babble::BabbleAny& _ist) { return !_ist.is_null() && babble::bb_implements_iface(&_ist->hdr, "
-                    + ii.ifaceId
-                    + "u); })("
-                    + anyExpr
-                    + ")";
-        }
-        ClassInfo ci = fe.linker.objects.classByTypeId(target.typeId());
-        if (ci == null && target.jvmInternalName() != null) {
-            ci = fe.linker.objects.classByJvmName(target.jvmInternalName());
-        }
-        if (ci == null) return null;
-        return "([&](const babble::BabbleAny& _ist) { return !_ist.is_null() && _ist->hdr.type_id == "
-                + ci.runtimeTypeId
-                + "u; })("
-                + anyExpr
-                + ")";
+        return descriptors.emitSingleIsTargetTestExpr(val, target);
     }
 
     String emitDescriptorTestExpr(
@@ -610,540 +708,171 @@ final class CppCoerceAndTypeCheckEmitter {
             List<LoweringTargets.IsTarget> intersectionTargets,
             String descriptor,
             int line) {
-        val = exprs.materializeForSeq(ctx, val);
-        if ("null".equals(builtin) || (descriptor != null && descriptor.startsWith("null|"))) {
-            return exprs.emitIsNullExpr(val);
-        }
-        if ("any".equals(builtin) && (descriptor == null || descriptor.startsWith("any|"))) {
-            return "(!(" + exprs.emitIsNullExpr(val) + "))";
-        }
-        if (intersectionTargets != null && !intersectionTargets.isEmpty()) {
-            String tmp = ctx.nextTemp("is_it");
-            ctx.emitLine("babble::BabbleAny " + tmp + " = " + boxToAnyExpr(ctx, val, line) + ";");
-            CppVal av = new CppVal(tmp, CppTypes.ANY);
-            List<String> parts = new ArrayList<>();
-            for (LoweringTargets.IsTarget t : intersectionTargets) {
-                parts.add(emitSingleIsTargetTestExpr(av, t));
-            }
-            return "(" + String.join(" && ", parts) + ")";
-        }
-        if (target != null) {
-            String tmp = ctx.nextTemp("is_t");
-            ctx.emitLine("babble::BabbleAny " + tmp + " = " + boxToAnyExpr(ctx, val, line) + ";");
-            String direct = tryEmitSingleIsTargetTestExpr(new CppVal(tmp, CppTypes.ANY), target);
-            if (direct != null) {
-                return direct;
-            }
-        }
-        if (descriptor != null && descriptor.startsWith("bounded|")) {
-            return emitBoundedCheckExpr(ctx, val, descriptor, line);
-        }
-        if (descriptor != null && !descriptor.isEmpty()) {
-            return emitRuntimeDescriptorCheck(ctx, val, descriptor, line);
-        }
-        if (builtin != null) {
-            return emitRuntimeDescriptorCheck(ctx, val, builtin, line);
-        }
-        return "(!(" + exprs.emitIsNullExpr(val) + "))";
-    }
-
-    private String emitRuntimeDescriptorCheck(
-            EmitCtx ctx, CppVal val, String descriptor, int line) {
-        int first = descriptor.indexOf('|');
-        int last = descriptor.lastIndexOf('|');
-        String kind = first < 0 ? descriptor : descriptor.substring(0, first);
-        String payload = (first >= 0 && last > first) ? descriptor.substring(last + 1) : "";
-        if ("null".equals(kind)) return exprs.emitIsNullExpr(val);
-        if ("nullable_any".equals(kind)) return "true";
-        if ("any".equals(kind)) return "(!(" + exprs.emitIsNullExpr(val) + "))";
-        if ("bounded".equals(kind)) return emitBoundedCheckExpr(ctx, val, descriptor, line);
-        if ("union".equals(kind)) {
-            String[] parts = payload.split(",", -1);
-            List<String> alts = new ArrayList<>(parts.length);
-            for (String p : parts) {
-                alts.add(
-                        "("
-                                + emitRuntimeDescriptorCheck(ctx, val, CppTypes.decodeDesc(p), line)
-                                + ")");
-            }
-            return "(" + String.join(" || ", alts) + ")";
-        }
-        if ("inter".equals(kind) || "intersection".equals(kind)) {
-            String[] parts = payload.split(",", -1);
-            List<String> conj = new ArrayList<>(parts.length);
-            for (String p : parts) {
-                conj.add(
-                        "("
-                                + emitRuntimeDescriptorCheck(ctx, val, CppTypes.decodeDesc(p), line)
-                                + ")");
-            }
-            return "(" + String.join(" && ", conj) + ")";
-        }
-        if (val.type() instanceof CppType.Scalar sc) {
-            return kindLabel(sc.kind()).equals(kind) ? "true" : "false";
-        }
-        if (val.type() instanceof CppType.OptScalar opt) {
-            return kindLabel(opt.kind()).equals(kind)
-                    ? "(!(" + val.expr() + ").is_null())"
-                    : "false";
-        }
-        String aTmp = ctx.nextTemp("rd_a");
-        ctx.emitLine("babble::BabbleAny " + aTmp + " = " + boxToAnyExpr(ctx, val, line) + ";");
-        return switch (kind) {
-            case "byte" ->
-                    "(!"
-                            + aTmp
-                            + ".is_null() && "
-                            + aTmp
-                            + "->hdr.type_id == babble::TypeIds::kBoxByte)";
-            case "short" ->
-                    "(!"
-                            + aTmp
-                            + ".is_null() && "
-                            + aTmp
-                            + "->hdr.type_id == babble::TypeIds::kBoxShort)";
-            case "int" ->
-                    "(!"
-                            + aTmp
-                            + ".is_null() && "
-                            + aTmp
-                            + "->hdr.type_id == babble::TypeIds::kBoxInt)";
-            case "long" ->
-                    "(!"
-                            + aTmp
-                            + ".is_null() && "
-                            + aTmp
-                            + "->hdr.type_id == babble::TypeIds::kBoxLong)";
-            case "float" ->
-                    "(!"
-                            + aTmp
-                            + ".is_null() && "
-                            + aTmp
-                            + "->hdr.type_id == babble::TypeIds::kBoxFloat)";
-            case "double" ->
-                    "(!"
-                            + aTmp
-                            + ".is_null() && "
-                            + aTmp
-                            + "->hdr.type_id == babble::TypeIds::kBoxDouble)";
-            case "bool" ->
-                    "(!"
-                            + aTmp
-                            + ".is_null() && "
-                            + aTmp
-                            + "->hdr.type_id == babble::TypeIds::kBoxBool)";
-            case "char" ->
-                    "(!"
-                            + aTmp
-                            + ".is_null() && "
-                            + aTmp
-                            + "->hdr.type_id == babble::TypeIds::kBoxChar)";
-            case "string" ->
-                    "(!"
-                            + aTmp
-                            + ".is_null() && "
-                            + aTmp
-                            + "->hdr.type_id == babble::TypeIds::kString)";
-            case "exception" ->
-                    "(!"
-                            + aTmp
-                            + ".is_null() && "
-                            + aTmp
-                            + "->hdr.type_id == babble::TypeIds::kException)";
-            case "list" ->
-                    "(!"
-                            + aTmp
-                            + ".is_null() && "
-                            + aTmp
-                            + "->hdr.type_id == babble::TypeIds::kList)";
-            case "set" ->
-                    "(!"
-                            + aTmp
-                            + ".is_null() && "
-                            + aTmp
-                            + "->hdr.type_id == babble::TypeIds::kSet)";
-            case "sortedset" ->
-                    "(!"
-                            + aTmp
-                            + ".is_null() && "
-                            + aTmp
-                            + "->hdr.type_id == babble::TypeIds::kSet && reinterpret_cast<const babble::BabbleSet*>(&"
-                            + aTmp
-                            + "->hdr)->is_sorted)";
-            case "map" ->
-                    "(!"
-                            + aTmp
-                            + ".is_null() && "
-                            + aTmp
-                            + "->hdr.type_id == babble::TypeIds::kMap)";
-            case "sortedmap" ->
-                    "(!"
-                            + aTmp
-                            + ".is_null() && "
-                            + aTmp
-                            + "->hdr.type_id == babble::TypeIds::kMap && reinterpret_cast<const babble::BabbleMap*>(&"
-                            + aTmp
-                            + "->hdr)->is_sorted)";
-            case "entry" ->
-                    "(!"
-                            + aTmp
-                            + ".is_null() && "
-                            + aTmp
-                            + "->hdr.type_id == babble::TypeIds::kEntry)";
-            case "tuple" -> {
-                if (first < 0) {
-                    yield "(!"
-                            + aTmp
-                            + ".is_null() && "
-                            + aTmp
-                            + "->hdr.type_id == babble::TypeIds::kTuple)";
-                }
-                if (payload.isEmpty()) {
-                    yield "(!"
-                            + aTmp
-                            + ".is_null() && "
-                            + aTmp
-                            + "->hdr.type_id == babble::TypeIds::kTuple && reinterpret_cast<const babble::BabbleTuple*>(&"
-                            + aTmp
-                            + "->hdr)->len == 0)";
-                }
-                String[] parts = payload.split(",", -1);
-                String tupOk = ctx.nextTemp("tp_ok");
-                ctx.emitLine(
-                        "bool "
-                                + tupOk
-                                + " = (!"
-                                + aTmp
-                                + ".is_null() && "
-                                + aTmp
-                                + "->hdr.type_id == babble::TypeIds::kTuple && reinterpret_cast<const babble::BabbleTuple*>(&"
-                                + aTmp
-                                + "->hdr)->len == "
-                                + parts.length
-                                + ");");
-                ctx.emitLine("if (" + tupOk + ") {");
-                ctx.indent++;
-                for (int i = 0; i < parts.length; i++) {
-                    ctx.emitLine("if (" + tupOk + ") {");
-                    ctx.indent++;
-                    String elemCheck =
-                            emitRuntimeDescriptorCheck(
-                                    ctx,
-                                    new CppVal(
-                                            "reinterpret_cast<const babble::BabbleTuple*>(&"
-                                                    + aTmp
-                                                    + "->hdr)->items["
-                                                    + i
-                                                    + "]",
-                                            CppTypes.ANY),
-                                    CppTypes.decodeDesc(parts[i]),
-                                    line);
-                    ctx.emitLine(tupOk + " = (" + elemCheck + ");");
-                    ctx.indent--;
-                    ctx.emitLine("}");
-                }
-                ctx.indent--;
-                ctx.emitLine("}");
-                yield tupOk;
-            }
-            case "range" ->
-                    "(!"
-                            + aTmp
-                            + ".is_null() && "
-                            + aTmp
-                            + "->hdr.type_id == babble::TypeIds::kRange)";
-            case "array", "babble_array" -> {
-                if ("array".equals(kind) && !payload.isEmpty()) {
-                    String elemDesc = CppTypes.decodeDesc(payload);
-                    String primArrId =
-                            switch (elemDesc) {
-                                case "byte" -> "babble::TypeIds::kArrByte";
-                                case "short" -> "babble::TypeIds::kArrShort";
-                                case "int" -> "babble::TypeIds::kArrInt";
-                                case "long" -> "babble::TypeIds::kArrLong";
-                                case "float" -> "babble::TypeIds::kArrFloat";
-                                case "double" -> "babble::TypeIds::kArrDouble";
-                                case "bool" -> "babble::TypeIds::kArrBool";
-                                case "char" -> "babble::TypeIds::kArrChar";
-                                default -> null;
-                            };
-                    if (primArrId != null) {
-                        yield "(!"
-                                + aTmp
-                                + ".is_null() && "
-                                + aTmp
-                                + "->hdr.type_id == "
-                                + primArrId
-                                + ")";
-                    }
-                }
-                yield "(!"
-                        + aTmp
-                        + ".is_null() && (("
-                        + aTmp
-                        + "->hdr.type_id >= babble::TypeIds::kArrByte && "
-                        + aTmp
-                        + "->hdr.type_id <= babble::TypeIds::kArrRef) || "
-                        + aTmp
-                        + "->hdr.type_id == babble::TypeIds::kArrPod))";
-            }
-            case "fn", "overload" ->
-                    "(!"
-                            + aTmp
-                            + ".is_null() && ("
-                            + aTmp
-                            + "->hdr.type_id == babble::TypeIds::kClosure || "
-                            + aTmp
-                            + "->hdr.type_id == babble::TypeIds::kBoundMethod || "
-                            + aTmp
-                            + "->hdr.type_id == babble::TypeIds::kOverloadSet || "
-                            + aTmp
-                            + "->hdr.type_id == babble::TypeIds::kClassVal))";
-            case "babble", "instance" -> {
-                int semi = payload.indexOf(';');
-                String btid = semi >= 0 ? payload.substring(0, semi) : payload;
-                ClassInfo ci = fe.linker.objects.classByTypeId(btid);
-                if (ci != null) {
-                    yield "(!"
-                            + aTmp
-                            + ".is_null() && "
-                            + aTmp
-                            + "->hdr.type_id == "
-                            + ci.runtimeTypeId
-                            + "u)";
-                }
-                IfaceInfo ii = fe.linker.objects.ifaceByTypeId(btid);
-                if (ii != null) {
-                    yield "(!"
-                            + aTmp
-                            + ".is_null() && babble::bb_implements_iface(&"
-                            + aTmp
-                            + "->hdr, "
-                            + ii.ifaceId
-                            + "u))";
-                }
-                yield "false";
-            }
-            case "java" -> emitJavaPayloadRuntimeCheck(aTmp, payload);
-            default -> "(!" + aTmp + ".is_null())";
-        };
-    }
-
-    private String emitBoundedCheckExpr(EmitCtx ctx, CppVal val, String descriptor, int line) {
-        int last = descriptor.lastIndexOf('|');
-        String payload = last >= 0 ? descriptor.substring(last + 1) : "";
-        int colon = payload.indexOf(':');
-        if (colon < 0) return "true";
-        String baseName = payload.substring(0, colon);
-        String valExpr;
-        String prefix;
-        String suffix;
-        if (val.type() instanceof CppType.Scalar) {
-            valExpr = val.expr();
-            prefix = "(";
-            suffix = ")";
-        } else if (val.type() instanceof CppType.OptScalar) {
-            valExpr = "(" + val.expr() + ".val)";
-            prefix = "(" + val.expr() + ".has && (";
-            suffix = "))";
-        } else {
-            String baseOk = emitRuntimeDescriptorCheck(ctx, val, baseName, line);
-            String aTmp = ctx.nextTemp("bd_a");
-            ctx.emitLine("babble::BabbleAny " + aTmp + " = " + boxToAnyExpr(ctx, val, line) + ";");
-            valExpr = "babble::detail::box_as_i64(&" + aTmp + "->hdr)";
-            prefix = "((" + baseOk + ") && (";
-            suffix = "))";
-        }
-        String[] parts = payload.substring(colon + 1).split(";", -1);
-        StringBuilder sb = new StringBuilder(prefix);
-        for (int i = 0; i < parts.length; i++) {
-            int dots = parts[i].indexOf("..", 1);
-            long lo = Long.parseLong(parts[i].substring(0, dots));
-            long hi = Long.parseLong(parts[i].substring(dots + 2));
-            if (i > 0) sb.append(" || ");
-            sb.append("(static_cast<int64_t>(")
-                    .append(valExpr)
-                    .append(") >= ")
-                    .append(CppNameMangler.formatInt64(lo))
-                    .append(" && static_cast<int64_t>(")
-                    .append(valExpr)
-                    .append(") <= ")
-                    .append(CppNameMangler.formatInt64(hi))
-                    .append(')');
-        }
-        sb.append(suffix);
-        return sb.toString();
-    }
-
-    private static String emitJavaPayloadRuntimeCheck(String aTmp, String payload) {
-        return switch (payload) {
-            case "java.lang.String" ->
-                    "(!"
-                            + aTmp
-                            + ".is_null() && "
-                            + aTmp
-                            + "->hdr.type_id == babble::TypeIds::kString)";
-            case "org.babblelang.runtime.jvm.BabbleException",
-                    "java.lang.Throwable",
-                    "java.lang.Exception",
-                    "java.lang.RuntimeException" ->
-                    "(!"
-                            + aTmp
-                            + ".is_null() && "
-                            + aTmp
-                            + "->hdr.type_id == babble::TypeIds::kException)";
-            case "java.lang.ArithmeticException" ->
-                    "(!"
-                            + aTmp
-                            + ".is_null() && "
-                            + aTmp
-                            + "->hdr.type_id == babble::TypeIds::kException && reinterpret_cast<const babble::BabbleExceptionObj*>(&"
-                            + aTmp
-                            + "->hdr)->is_java_arith)";
-            case "[B" ->
-                    "(!"
-                            + aTmp
-                            + ".is_null() && "
-                            + aTmp
-                            + "->hdr.type_id == babble::TypeIds::kArrByte)";
-            case "[S" ->
-                    "(!"
-                            + aTmp
-                            + ".is_null() && "
-                            + aTmp
-                            + "->hdr.type_id == babble::TypeIds::kArrShort)";
-            case "[I" ->
-                    "(!"
-                            + aTmp
-                            + ".is_null() && "
-                            + aTmp
-                            + "->hdr.type_id == babble::TypeIds::kArrInt)";
-            case "[J" ->
-                    "(!"
-                            + aTmp
-                            + ".is_null() && "
-                            + aTmp
-                            + "->hdr.type_id == babble::TypeIds::kArrLong)";
-            case "[F" ->
-                    "(!"
-                            + aTmp
-                            + ".is_null() && "
-                            + aTmp
-                            + "->hdr.type_id == babble::TypeIds::kArrFloat)";
-            case "[D" ->
-                    "(!"
-                            + aTmp
-                            + ".is_null() && "
-                            + aTmp
-                            + "->hdr.type_id == babble::TypeIds::kArrDouble)";
-            case "[Z" ->
-                    "(!"
-                            + aTmp
-                            + ".is_null() && "
-                            + aTmp
-                            + "->hdr.type_id == babble::TypeIds::kArrBool)";
-            case "[C" ->
-                    "(!"
-                            + aTmp
-                            + ".is_null() && "
-                            + aTmp
-                            + "->hdr.type_id == babble::TypeIds::kArrChar)";
-            case "java.util.List", "java.util.ArrayList" ->
-                    "(!"
-                            + aTmp
-                            + ".is_null() && "
-                            + aTmp
-                            + "->hdr.type_id == babble::TypeIds::kList)";
-            case "java.util.SortedSet", "java.util.NavigableSet", "java.util.TreeSet" ->
-                    "(!"
-                            + aTmp
-                            + ".is_null() && "
-                            + aTmp
-                            + "->hdr.type_id == babble::TypeIds::kSet && reinterpret_cast<const babble::BabbleSet*>(&"
-                            + aTmp
-                            + "->hdr)->is_sorted)";
-            case "java.util.Set", "java.util.LinkedHashSet" ->
-                    "(!"
-                            + aTmp
-                            + ".is_null() && "
-                            + aTmp
-                            + "->hdr.type_id == babble::TypeIds::kSet)";
-            case "java.util.SortedMap", "java.util.NavigableMap", "java.util.TreeMap" ->
-                    "(!"
-                            + aTmp
-                            + ".is_null() && "
-                            + aTmp
-                            + "->hdr.type_id == babble::TypeIds::kMap && reinterpret_cast<const babble::BabbleMap*>(&"
-                            + aTmp
-                            + "->hdr)->is_sorted)";
-            case "java.util.Map", "java.util.LinkedHashMap" ->
-                    "(!"
-                            + aTmp
-                            + ".is_null() && "
-                            + aTmp
-                            + "->hdr.type_id == babble::TypeIds::kMap)";
-            case "java.util.Map$Entry" ->
-                    "(!"
-                            + aTmp
-                            + ".is_null() && "
-                            + aTmp
-                            + "->hdr.type_id == babble::TypeIds::kEntry)";
-            case "org.babblelang.runtime.BabbleTuple", "org.babblelang.runtime.Tuple" ->
-                    "(!"
-                            + aTmp
-                            + ".is_null() && "
-                            + aTmp
-                            + "->hdr.type_id == babble::TypeIds::kTuple)";
-            case "org.babblelang.runtime.BabbleRange",
-                    "org.babblelang.runtime.BabbleIntRange",
-                    "org.babblelang.runtime.BabbleLongRange",
-                    "org.babblelang.runtime.BabbleCharRange",
-                    "org.babblelang.runtime.BabbleDoubleRange",
-                    "org.babblelang.runtime.BabbleStringRange",
-                    "org.babblelang.runtime.BabbleEnumRange" ->
-                    "(!"
-                            + aTmp
-                            + ".is_null() && "
-                            + aTmp
-                            + "->hdr.type_id == babble::TypeIds::kRange)";
-            default ->
-                    payload.startsWith("[")
-                            ? "(!"
-                                    + aTmp
-                                    + ".is_null() && "
-                                    + aTmp
-                                    + "->hdr.type_id == babble::TypeIds::kArrRef)"
-                            : "(!" + aTmp + ".is_null())";
-        };
+        return descriptors.emitDescriptorTestExpr(
+                ctx, val, builtin, target, intersectionTargets, descriptor, line, false);
     }
 
     CppVal emitAs(EmitCtx ctx, HirExpr.As as) {
         CppVal op = exprs.eval(ctx, as.left());
         String desc = as.targetDescriptor();
+        if ((desc == null || desc.isEmpty()) && as.target() != null) {
+            desc =
+                    as.target().arrayDims() > 0
+                            ? "babble_array|"
+                                    + as.target().typeId()
+                                    + "|"
+                                    + as.target().arrayDims()
+                                    + ":"
+                                    + as.target().typeId()
+                            : "babble|" + as.target().typeId() + "|" + as.target().typeId();
+        }
         int site = fe.recordSite(ctx, as.meta());
-        String display = extractDescriptorDisplay(desc);
         String tmp = ctx.nextTemp("as_v");
-        ctx.emitLine(op.type().cppName() + " " + tmp + " = " + op.expr() + ";");
-        CppVal tmpVal = new CppVal(tmp, op.type(), true);
+        String initExpr =
+                (op.type() instanceof CppType.HeapRef hr
+                                && hr.isUniquePtr()
+                                && !op.moved()
+                                && !isTemporaryCExpr(op.expr()))
+                        ? "std::move(" + op.expr() + ")"
+                        : op.expr();
+        ctx.emitLine(op.type().cppName() + " " + tmp + " = " + initExpr + ";");
+        CppVal lval = new CppVal(tmp, op.type());
         String ok =
-                emitDescriptorTestExpr(
-                        ctx, tmpVal, null, as.target(), List.of(), desc, as.meta().line());
+                descriptors.emitDescriptorTestExpr(
+                        ctx, lval, null, as.target(), List.of(), desc, as.meta().line(), true);
+        String gotAnyTmp = ctx.nextTemp("as_any");
         ctx.emitLine("if (!(" + ok + ")) {");
         ctx.indent++;
-        String gotAny = boxToAnyExpr(ctx, new CppVal(tmp, op.type()), as.meta().line());
+        String gotAny = boxToAnyExpr(ctx, lval, as.meta().line());
+        ctx.emitLine("babble::BabbleAny " + gotAnyTmp + " = " + gotAny + ";");
+        emitThrowTypeErrorForDesc(ctx, gotAnyTmp, desc, site + "u");
+        ctx.indent--;
+        ctx.emitLine("}");
+        CppVal rval = CppFunctionEmitter.rvalueTemp(tmp, op.type());
+        CppType target = CppTypes.fromMeta(as.meta(), fe.linker.objects);
+        if (target instanceof CppType.AnyRef && desc != null) {
+            String anyBoxed = boxToAnyExpr(ctx, rval, as.meta().line());
+            String widened = widenAnyNumericIfNeeded(ctx, anyBoxed, desc, site + "u");
+            return new CppVal(widened, target);
+        }
+        return coerce(ctx, rval, target, as.meta().line());
+    }
+
+    private void emitTypeMismatchThrowBlock(
+            EmitCtx ctx, String okCond, String gotAnyVar, String desc, String siteExpr) {
+        ctx.emitLine("if (!(" + okCond + ")) {");
+        ctx.indent++;
+        emitThrowTypeErrorForDesc(ctx, gotAnyVar, desc, siteExpr);
+        ctx.indent--;
+        ctx.emitLine("}");
+    }
+
+    private void emitThrowTypeErrorForDesc(
+            EmitCtx ctx, String gotAnyVar, String desc, String siteExpr) {
+        String display = extractDescriptorDisplay(desc);
+        String gotTmp = ctx.nextTemp("te_got");
+        ctx.emitLine(
+                "babble::RcStr "
+                        + gotTmp
+                        + " = babble::bb_describe_type("
+                        + gotAnyVar
+                        + ".is_null() ? nullptr : &"
+                        + gotAnyVar
+                        + "->hdr);");
+        if (desc != null && desc.startsWith("babble|")) {
+            int last = desc.lastIndexOf('|');
+            String expectedId = last > 0 ? desc.substring(last + 1) : "";
+            int semi = expectedId.indexOf(';');
+            if (semi >= 0) expectedId = expectedId.substring(0, semi);
+            if (!expectedId.isEmpty()) {
+                ctx.emitLine(
+                        "if (!"
+                                + gotAnyVar
+                                + ".is_null() && "
+                                + gotAnyVar
+                                + "->hdr.type_id >= babble::TypeIds::kFirstUser && "
+                                + gotTmp
+                                + " == babble::RcStr::from_cstr("
+                                + CppNameMangler.formatCStringLiteral(display)
+                                + ")) {");
+                ctx.indent++;
+                ctx.emitLine(
+                        "const babble::BabbleTypeDesc* _td = babble::detail::user_desc("
+                                + gotAnyVar
+                                + "->hdr.type_id);");
+                ctx.emitLine(
+                        "if (_td && _td->babble_type_id) "
+                                + gotTmp
+                                + " = babble::bb_concat("
+                                + gotTmp
+                                + ", babble::bb_concat(babble::RcStr::from_cstr("
+                                + CppNameMangler.formatCStringLiteral(
+                                        " (expected " + expectedId + ", got ")
+                                + "), babble::bb_concat(babble::RcStr::from_cstr(_td->babble_type_id), babble::RcStr::from_cstr(\")\"))));");
+                ctx.indent--;
+                ctx.emitLine("}");
+            }
+        }
         ctx.emitLine(
                 "babble::bb_throw_str(babble::bb_concat(babble::RcStr::from_cstr("
                         + CppNameMangler.formatCStringLiteral(
                                 "Type error: expected " + display + ", got ")
-                        + "), babble::bb_to_str("
-                        + gotAny
-                        + ")), "
-                        + site
-                        + "u);");
+                        + "), "
+                        + gotTmp
+                        + "), "
+                        + siteExpr
+                        + ");");
+    }
+
+    private static String widenAnyNumericIfNeeded(
+            EmitCtx ctx, String anyExpr, String desc, String siteExpr) {
+        int[] ranks = CppDescriptorCheckEmitter.numericTargetRanks(desc);
+        if (ranks.length == 0) return anyExpr;
+        if (ranks.length == 1) {
+            return ranks[0] <= 0
+                    ? anyExpr
+                    : "babble::bb_widen_any_numeric("
+                            + anyExpr
+                            + ", "
+                            + ranks[0]
+                            + ", "
+                            + siteExpr
+                            + ")";
+        }
+        String wTmp = ctx.nextTemp("wn_a");
+        String rTmp = ctx.nextTemp("wn_r");
+        ctx.emitLine("babble::BabbleAny " + wTmp + " = " + anyExpr + ";");
+        ctx.emitLine(
+                "int32_t "
+                        + rTmp
+                        + " = babble::bb_num_rank_of("
+                        + wTmp
+                        + ".is_null() ? nullptr : &"
+                        + wTmp
+                        + "->hdr);");
+        ctx.emitLine("if (" + rTmp + " >= 0) {");
+        ctx.indent++;
+        for (int i = 0; i < ranks.length; i++) {
+            String prefix =
+                    i == 0
+                            ? "if (" + rTmp + " <= " + ranks[i] + ") "
+                            : (i + 1 < ranks.length
+                                    ? "else if (" + rTmp + " <= " + ranks[i] + ") "
+                                    : "else ");
+            ctx.emitLine(
+                    prefix
+                            + wTmp
+                            + " = babble::bb_widen_any_numeric("
+                            + wTmp
+                            + ", "
+                            + ranks[i]
+                            + ", "
+                            + siteExpr
+                            + ");");
+        }
         ctx.indent--;
         ctx.emitLine("}");
-        CppType target = CppTypes.fromMeta(as.meta(), fe.linker.objects);
-        return coerce(ctx, tmpVal, target, as.meta().line());
+        return wTmp;
     }
 
     private static String extractDescriptorDisplay(String desc) {
@@ -1154,19 +883,5 @@ final class CppCoerceAndTypeCheckEmitter {
             return desc.substring(first + 1, last);
         }
         return desc;
-    }
-
-    private static String kindLabel(PrimitiveKind kind) {
-        return switch (kind) {
-            case BYTE -> "byte";
-            case SHORT -> "short";
-            case INT -> "int";
-            case LONG -> "long";
-            case FLOAT -> "float";
-            case DOUBLE -> "double";
-            case BOOL -> "bool";
-            case CHAR -> "char";
-            case NONE -> "any";
-        };
     }
 }

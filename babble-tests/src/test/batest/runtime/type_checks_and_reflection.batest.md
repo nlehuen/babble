@@ -49,7 +49,7 @@ Type error: expected int, got class java.lang.String
 ```babble
 ;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: stuck: No such name: java
-;; skip wasm: not portable: java.*
+;; skip wasm, native: not portable: java.*
 def Pair of (A, B) = class (def a: A, def b: B) ()
 def optPair: Pair of (int, double)? = Pair(1, 2.5)
 def optNull: Pair of (int, double)? = null
@@ -65,7 +65,7 @@ assert(optNull == null)
 ```babble
 ;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: stuck: No such name: java
-;; skip wasm: not portable: java.util.AbstractMap$SimpleEntry
+;; skip wasm, native: not portable: java.util.AbstractMap$SimpleEntry
 def e = java.util.AbstractMap.SimpleEntry("a", 1)
 def p1 = java.awt.Point(1, 2)
 def p2 = java.awt.Point(1, 2)
@@ -80,7 +80,7 @@ assert(java.util.Objects.hashCode(p1) == java.util.Objects.hashCode(p2))
 ```babble
 ;; skip babblebabble: expects front-end warnings
 ;; skip interpreter-lean: unsupported: Java interfaces
-;; skip wasm: not portable: java.*
+;; skip wasm, native: not portable: java.*
 def IList = interface extends java.util.Collection of any ()
 def Dummy = class () ()
 def d: any = Dummy()
@@ -97,7 +97,7 @@ Warning: Self-comparison using '==' ('java.lang.String')
 ```babble
 ;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: stuck: No such name: java
-;; skip wasm: not portable: java.util.TreeMap
+;; skip wasm, native: not portable: java.util.TreeMap
 def tm: java.util.TreeMap of (java.lang.Object, int) = java.util.TreeMap()
 def r = tm.get(null)
 ```
@@ -111,7 +111,7 @@ java.lang.NullPointerException
 ```babble
 ;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: unsupported: 'int'
-;; skip wasm: not portable: javax.swing.SwingConstants.CENTER
+;; skip wasm, native: not portable: javax.swing.SwingConstants.CENTER
 def c = javax.swing.SwingConstants.CENTER
 def s = java.lang.String.valueOf(true)
 assert("" + int == "int")
@@ -127,7 +127,7 @@ assert("" + classof("hi") == "java.lang.String")
 ```babble
 ;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: expects a front-end error
-;; skip wasm: not portable: Java package import: java.util
+;; skip wasm, native: not portable: Java package import: java.util
 def u = import("java.util")
 classof(u)
 ```
@@ -141,7 +141,7 @@ classof: a package has no class
 ```babble
 ;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: expects a front-end error
-;; skip wasm: not portable: java.*
+;; skip wasm, native: not portable: java.*
 classof(java.lang.String)
 ```
 
@@ -154,7 +154,7 @@ classof: a class has no class
 ```babble
 ;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: unsupported: 'as'
-;; skip wasm: not portable: java.lang.Runnable
+;; skip wasm, native: not portable: java.lang.Runnable
 def fnOpt: (fn (a: int, b: int): int)? = fn (a: int, b: int): int -> ( a + b )
 def optVal: (fn (a: int, b: int): int)? = null
 def f = fnOpt
@@ -170,7 +170,7 @@ assert(optVal == null)
 ```babble
 ;; skip babblebabble: expects front-end warnings
 ;; skip interpreter-lean: unsupported: Java interfaces
-;; skip wasm: not portable: java.lang.Runnable
+;; skip wasm, native: not portable: java.lang.Runnable
 def IP = interface ( def p = fn (): int -> ( 42 ) )
 def IC = interface extends IP, java.lang.Runnable ( def c: fn (): int )
 def IO = interface ( def o: fn (): int )
@@ -208,7 +208,7 @@ assert("" + Val(3) == "Val(x: 3)")
 ```babble
 ;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: unsupported: Java interfaces
-;; skip wasm: not portable: java.awt.Point
+;; skip wasm, native: not portable: java.awt.Point
 def MyCmp = class (def sign: int) implements java.util.Comparator of java.awt.Point (
     def compare = fn (a: java.awt.Point, b: java.awt.Point): int -> ( (a.x - b.x) * this.sign )
     def makeRev = fn io shared () -> ( super.reversed() )
@@ -225,7 +225,7 @@ assert(mc.makeRev().compare(p1, p2) > 0)
 ```babble
 ;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: stuck: No such name: java
-;; skip wasm: not portable: java.*
+;; skip wasm, native: not portable: java.*
 def dPred = java.util.function.DoublePredicate(fn (d: double): bool -> ( d > 0.0 ))
 def bPred = java.util.function.Predicate(fn (b: bool): bool -> ( b ))
 def sPred = java.util.function.Predicate(fn (s: string): bool -> ( s == "ok" ))
@@ -239,7 +239,7 @@ assert(sPred.test("ok"))
 ```babble
 ;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: stuck: No such name: java
-;; skip wasm: not portable: java.*
+;; skip wasm, native: not portable: java.*
 var seen = 0
 def pCons = java.util.function.Consumer(fn io (p: java.awt.Point) -> ( seen = p.x ))
 def Holder = class (def x: int) ()
@@ -253,7 +253,7 @@ assert(not same(java.lang.String.valueOf(Holder), null))
 ```babble
 ;; skip babblebabble: expects front-end warnings
 ;; skip interpreter-lean: unsupported: 'is'
-;; skip wasm: not portable: java.awt.Point
+;; skip wasm, native: not portable: java.awt.Point
 def p: any = java.awt.Point(1, 2)
 def arr = java.util.regex.Pattern.compile(",").split("a,b")
 def it = java.util.Collections.singletonList("a").iterator()
@@ -274,7 +274,7 @@ Warning: Impossible type test: int can never be double
 ```babble
 ;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: stuck: No such name: java
-;; skip wasm: not portable: java.util.Objects.hashCode
+;; skip wasm, native: not portable: java.util.Objects.hashCode
 assert(java.util.Objects.hashCode(dyn(3.0)) != java.util.Objects.hashCode(dyn(3)))
 assert(java.util.Objects.hashCode(dyn(java.lang.Double.MAX_VALUE)) == java.util.Objects.hashCode(dyn(java.lang.Double.MAX_VALUE)))
 ```

@@ -44,7 +44,7 @@ def revStr = fn (a: string, b: string): int -> ( b.compareTo(a) )
 ```skip
 babblebabble: uses Babble's own Java classes; uses Java classes
 interpreter-lean: virtual modules
-wasm: not portable: Java package import: org.babblelang.tests
+wasm, native: not portable: Java package import: org.babblelang.tests
 ```
 
 ## Core sortedset and sortedmap from-copy factories

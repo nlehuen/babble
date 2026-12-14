@@ -298,7 +298,7 @@ fn f (flag:bool) -> int {nothrow unique}
 ```babble
 ;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: stuck: Type error: cannot throw object
-;; skip wasm: not portable: java.io.IOException
+;; skip wasm, native: not portable: java.io.IOException
 def run = fn (k: int): int -> (
     try (
         if k == 1 then ( throw TopErrA(11) )
@@ -416,7 +416,7 @@ fn run (flag:bool) -> obj {pure unique}
 ```babble
 ;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: unsupported: float literal
-;; skip wasm: not portable: java.sql.DriverPropertyInfo
+;; skip wasm, native: not portable: java.sql.DriverPropertyInfo
 def dpi = java.sql.DriverPropertyInfo("k", "v")
 dpi.required = true
 def n: int = 42
@@ -477,7 +477,7 @@ top-level:
 ```babble
 ;; skip babblebabble: uses Babble's own Java classes
 ;; skip interpreter-lean: virtual modules
-;; skip wasm: not portable: org.babblelang.tests.BytecodeEffectAnalyzerTestCase$SampleHelpers.mutableCounter
+;; skip wasm, native: not portable: org.babblelang.tests.BytecodeEffectAnalyzerTestCase$SampleHelpers.mutableCounter
 def getS = fn io () -> ( import("org.babblelang.tests").BytecodeEffectAnalyzerTestCase.SampleHelpers )
 def before = getS().mutableCounter
 getS().mutableCounter += byte(0)
@@ -523,7 +523,7 @@ top-level:
 ```babble
 ;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: virtual modules
-;; skip wasm: not portable: array of java.util.function.IntUnaryOperator
+;; skip wasm, native: not portable: array of java.util.function.IntUnaryOperator
 def m = import("ext_rec.ba")
 def p = m.Pt(3, 4)
 assert(p.x == 3 and p.y == 4)

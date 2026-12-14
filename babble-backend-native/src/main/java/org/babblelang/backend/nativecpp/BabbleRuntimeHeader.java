@@ -17,7 +17,8 @@ public final class BabbleRuntimeHeader {
                     "/org/babblelang/runtime/nativecpp/rt_01_platform_memory.hpp",
                     "/org/babblelang/runtime/nativecpp/rt_02_string_eh.hpp",
                     "/org/babblelang/runtime/nativecpp/rt_03_boxes_arrays_tuples_ranges.hpp",
-                    "/org/babblelang/runtime/nativecpp/rt_04_collections_callables_math.hpp");
+                    "/org/babblelang/runtime/nativecpp/rt_04_collections_callables_math.hpp",
+                    "/org/babblelang/runtime/nativecpp/rt_05_parallel_ffi_pal.hpp");
 
     private static volatile String cachedHeader;
 

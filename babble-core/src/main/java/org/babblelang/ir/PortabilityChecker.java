@@ -249,10 +249,17 @@ public final class PortabilityChecker {
             List<ModuleInput> modules, CompilationTarget target) {
         List<Diagnostic> diagnostics = new ArrayList<>();
         Map<String, LoweringTargets.WasmImportSpec> seenWasmImports = new LinkedHashMap<>();
+        Map<String, LoweringTargets.NativeImportSpec> seenNativeImports = new LinkedHashMap<>();
         String label = targetLabel(target);
         for (ModuleInput mi : modules) {
             checkModule(
-                    mi.hir(), target, label, mi.staticImportPaths(), seenWasmImports, diagnostics);
+                    mi.hir(),
+                    target,
+                    label,
+                    mi.staticImportPaths(),
+                    seenWasmImports,
+                    seenNativeImports,
+                    diagnostics);
         }
         return diagnostics;
     }
@@ -261,9 +268,10 @@ public final class PortabilityChecker {
     public static List<Diagnostic> check(List<HirModule> modules, CompilationTarget target) {
         List<Diagnostic> diagnostics = new ArrayList<>();
         Map<String, LoweringTargets.WasmImportSpec> seenWasmImports = new LinkedHashMap<>();
+        Map<String, LoweringTargets.NativeImportSpec> seenNativeImports = new LinkedHashMap<>();
         String label = targetLabel(target);
         for (HirModule mod : modules) {
-            checkModule(mod, target, label, null, seenWasmImports, diagnostics);
+            checkModule(mod, target, label, null, seenWasmImports, seenNativeImports, diagnostics);
         }
         return diagnostics;
     }
@@ -415,7 +423,55 @@ public final class PortabilityChecker {
             String label,
             Set<String> staticImports,
             Map<String, LoweringTargets.WasmImportSpec> seenWasmImports,
+            Map<String, LoweringTargets.NativeImportSpec> seenNativeImports,
             List<Diagnostic> out) {
+        for (LoweringTargets.NativeImportSpec spec : mod.nativeImports()) {
+            String key = spec.namespace() + "." + spec.symbol();
+            if (!target.isNative()) {
+                out.add(
+                        new Diagnostic(
+                                spec.line(),
+                                "native." + key + " (disallowed on " + label + ")",
+                                label));
+                continue;
+            }
+            LoweringTargets.NativeImportSpec prev = seenNativeImports.putIfAbsent(key, spec);
+            if (prev != null && !prev.sameSignature(spec)) {
+                out.add(
+                        new Diagnostic(
+                                spec.line(),
+                                "conflicting native import signature: native." + key,
+                                label));
+            }
+            if (!"c".equals(spec.namespace()) && !"rt".equals(spec.namespace())) {
+                out.add(
+                        new Diagnostic(
+                                spec.line(),
+                                "unsupported native import namespace: native." + key,
+                                label));
+            } else if ("c".equals(spec.namespace())) {
+                boolean badAbi = false;
+                for (int i = 0; i < spec.paramKinds().length; i++) {
+                    if (spec.paramKinds()[i] == PrimitiveKind.NONE && !spec.paramIsString()[i]) {
+                        badAbi = true;
+                        break;
+                    }
+                }
+                if (!badAbi
+                        && !spec.returnIsVoid()
+                        && spec.returnKind() == PrimitiveKind.NONE
+                        && !spec.returnIsString()) {
+                    badAbi = true;
+                }
+                if (badAbi) {
+                    out.add(
+                            new Diagnostic(
+                                    spec.line(),
+                                    "unsupported native C import ABI type: native." + key,
+                                    label));
+                }
+            }
+        }
         for (LoweringTargets.WasmImportSpec spec : mod.wasmImports()) {
             String key = spec.module() + "." + spec.name();
             if (target.isNative()) {
@@ -581,6 +637,10 @@ public final class PortabilityChecker {
                         && "wasm".equals(nr.name())
                         && !ctx.topLevelDefined.contains("wasm")) {
                     ctx.add(line, "wasm.* (disallowed on native)");
+                } else if (!ctx.target.isNative()
+                        && "native".equals(nr.name())
+                        && !ctx.topLevelDefined.contains("native")) {
+                    ctx.add(line, "native.* (disallowed on " + ctx.label + ")");
                 }
             }
             case HirExpr.JavaFieldGet g -> {
@@ -1052,6 +1112,8 @@ public final class PortabilityChecker {
         if (type instanceof HirArrayElementType.Array a) {
             return containsNonPortableJava(a.element());
         }
-        return type instanceof HirArrayElementType.JavaClass jc && jc.cls() != Appendable.class;
+        return type instanceof HirArrayElementType.JavaClass jc
+                && jc.cls() != Appendable.class
+                && jc.cls() != Throwable.class;
     }
 }

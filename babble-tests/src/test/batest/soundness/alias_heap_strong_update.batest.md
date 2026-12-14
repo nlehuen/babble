@@ -301,6 +301,7 @@ Cannot mutate collection while iterating over it
 ;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: unsupported: 'list'
 ;; skip wasm: Wasm list runtime has no modCount check (backend_divergences.batest.md)
+;; skip native: not portable: java.util.ConcurrentModificationException
 def loopAppend = fn (xs: list of int, ys: mut list of int) -> (
     for x in xs then (ys.add(x))
 )
@@ -316,6 +317,7 @@ assert(threw)
 ;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: unsupported: 'list'
 ;; skip wasm: Wasm list runtime has no modCount check (backend_divergences.batest.md)
+;; skip native: not portable: java.util.ConcurrentModificationException
 def ListPair = class (def a: mut list of int, def b: mut list of int) ()
 def loopPair = fn (p: mut ListPair) -> (
     for x in p.a then (p.b.add(x))
@@ -331,6 +333,7 @@ assert(threw)
 ;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: unsupported: 'list'
 ;; skip wasm: Wasm list runtime has no modCount check (backend_divergences.batest.md)
+;; skip native: not portable: java.util.ConcurrentModificationException
 var leaked: mut (list of int)? = null
 def bad = fn io () -> (
     def xs = list(1, 2)

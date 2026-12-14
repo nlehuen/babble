@@ -151,7 +151,7 @@ fn f (a:int, b:int) -> double {nothrow unique}
 ```babble
 ;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: stuck: No such name: java
-;; skip wasm: not portable: java.lang.StringBuilder
+;; skip wasm, native: not portable: java.lang.StringBuilder
 def log = java.lang.StringBuilder()
 def emit = fn io (tag: string, v: double): double -> ( log.append(tag); v )
 def run = fn io (): double -> (
@@ -570,7 +570,7 @@ Inlining a record method into another leaves the `RecordNew` at the end of neste
 ```babble
 ;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: stuck: No such name: java
-;; skip wasm: not portable: java.lang.StringBuilder
+;; skip wasm, native: not portable: java.lang.StringBuilder
 def log = java.lang.StringBuilder()
 def emit = fn io (tag: string, v: double): double -> (log.append(tag); v)
 def run = fn io (): double -> (

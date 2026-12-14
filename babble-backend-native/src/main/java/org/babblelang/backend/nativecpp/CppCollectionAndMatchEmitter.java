@@ -36,42 +36,30 @@ final class CppCollectionAndMatchEmitter {
                 CppTypes.ANY_NON_NULL);
     }
 
+    private static HirExpr findNamedArg(List<HirCallArg> args, String name) {
+        for (HirCallArg a : args) {
+            if (name.equals(a.name())) return a.value();
+        }
+        return null;
+    }
+
     CppVal emitCoreCollectionCall(EmitCtx ctx, HirExpr.CoreCollectionCall c) {
         int site = fe.recordSite(ctx, c.meta());
         Capability cap = c.meta().frozen() ? Capability.CONST_UNIQUE : Capability.MUT_UNIQUE;
         String kind = c.collectionKind();
+        List<HirCallArg> args = c.args();
+        CppType intT = new CppType.Scalar(PrimitiveKind.INT);
         return switch (kind) {
-            case "list", "list$reuse" -> {
-                String lVar = ctx.nextTemp("lst");
-                int startArg = "list$reuse".equals(kind) && !c.args().isEmpty() ? 1 : 0;
-                if (startArg == 1) {
-                    fe.emitStmt(ctx, c.args().get(0).value());
-                }
-                ctx.emitLine(
-                        "auto "
-                                + lVar
-                                + " = babble::BabbleList::create("
-                                + Math.max(0, c.args().size() - startArg)
-                                + ", "
-                                + site
-                                + "u);");
-                for (int i = startArg; i < c.args().size(); i++) {
-                    HirCallArg a = c.args().get(i);
-                    CppVal av = fe.exprs.eval(ctx, a.value());
-                    String boxed = fe.exprs.boxToAnyExpr(ctx, av, c.meta().line());
-                    if (a.spread()) {
-                        ctx.emitLine(
-                                "for (auto& _e : babble::bb_to_any_vec("
-                                        + boxed
-                                        + ", "
-                                        + site
-                                        + "u)) "
-                                        + lVar
-                                        + "->add(std::move(_e));");
-                    } else {
-                        ctx.emitLine(lVar + "->add(" + boxed + ");");
-                    }
-                }
+            case "list$reuse" -> {
+                CppType mutUniqueL =
+                        CppType.HeapRef.coreObj(
+                                22,
+                                "babble::BabbleList",
+                                Capability.MUT_UNIQUE,
+                                BorrowFlavor.NONE,
+                                false,
+                                false,
+                                false);
                 CppType resT =
                         CppType.HeapRef.coreObj(
                                 22,
@@ -81,53 +69,145 @@ final class CppCollectionAndMatchEmitter {
                                 false,
                                 false,
                                 false);
+                HirExpr src = findNamedArg(args, "from");
+                if (src == null && !args.isEmpty()) src = args.get(0).value();
+                if (src == null) {
+                    yield fe.exprs.coerce(
+                            ctx,
+                            new CppVal("babble::BabbleList::create(4, " + site + "u)", mutUniqueL),
+                            resT,
+                            c.meta().line());
+                }
+                String srcAny =
+                        fe.exprs.boxToAnyExpr(ctx, fe.exprs.eval(ctx, src), c.meta().line());
+                String sTmp = ctx.nextTemp("lr_s");
+                String lVar = ctx.nextTemp("lr_o");
+                ctx.emitLine("babble::BabbleAny " + sTmp + " = " + srcAny + ";");
+                ctx.emitLine("babble::unique_ptr<babble::BabbleList> " + lVar + ";");
+                ctx.emitLine(
+                        "if (!"
+                                + sTmp
+                                + ".is_null() && "
+                                + sTmp
+                                + "->hdr.type_id == babble::TypeIds::kList && "
+                                + sTmp
+                                + "->hdr.rc == 1u && !reinterpret_cast<const babble::BabbleList*>(&"
+                                + sTmp
+                                + "->hdr)->is_view()) {");
+                ctx.indent++;
+                ctx.emitLine(
+                        lVar
+                                + " = babble::unique_ptr<babble::BabbleList>(reinterpret_cast<babble::BabbleList*>("
+                                + sTmp
+                                + ".release()));");
+                ctx.indent--;
+                ctx.emitLine("} else {");
+                ctx.indent++;
+                ctx.emitLine(lVar + " = babble::BabbleList::create(4, " + site + "u);");
+                ctx.emitLine(
+                        "for (auto& _e : babble::bb_to_any_vec("
+                                + sTmp
+                                + ", "
+                                + site
+                                + "u)) "
+                                + lVar
+                                + "->add(std::move(_e));");
+                ctx.indent--;
+                ctx.emitLine("}");
                 yield fe.exprs.coerce(
                         ctx,
-                        new CppVal(
-                                "std::move(" + lVar + ")",
-                                CppType.HeapRef.coreObj(
-                                        22,
-                                        "babble::BabbleList",
-                                        Capability.MUT_UNIQUE,
-                                        BorrowFlavor.NONE,
-                                        false,
-                                        false,
-                                        false)),
+                        new CppVal("std::move(" + lVar + ")", mutUniqueL),
                         resT,
                         c.meta().line());
             }
-            case "set", "sortedset", "set$reuse" -> {
-                boolean sorted = "sortedset".equals(kind);
-                int startArg = "set$reuse".equals(kind) && !c.args().isEmpty() ? 1 : 0;
-                if (startArg == 1) {
-                    fe.emitStmt(ctx, c.args().get(0).value());
-                }
-                String sVar = ctx.nextTemp("set");
-                ctx.emitLine(
-                        "auto "
-                                + sVar
-                                + " = babble::BabbleSet::create("
-                                + (sorted ? "true" : "false")
-                                + ");");
-                for (int i = startArg; i < c.args().size(); i++) {
-                    HirCallArg a = c.args().get(i);
-                    CppVal av = fe.exprs.eval(ctx, a.value());
-                    String boxed = fe.exprs.boxToAnyExpr(ctx, av, c.meta().line());
-                    if (a.spread()) {
-                        ctx.emitLine(
-                                "for (auto& _e : babble::bb_to_any_vec("
-                                        + boxed
-                                        + ", "
-                                        + site
-                                        + "u)) "
-                                        + sVar
-                                        + "->add(std::move(_e), "
-                                        + site
-                                        + "u);");
-                    } else {
-                        ctx.emitLine(sVar + "->add(" + boxed + ", " + site + "u);");
+            case "list" -> {
+                CppType mutUniqueL =
+                        CppType.HeapRef.coreObj(
+                                22,
+                                "babble::BabbleList",
+                                Capability.MUT_UNIQUE,
+                                BorrowFlavor.NONE,
+                                false,
+                                false,
+                                false);
+                CppType resT =
+                        CppType.HeapRef.coreObj(
+                                22,
+                                "babble::BabbleList",
+                                cap,
+                                BorrowFlavor.NONE,
+                                false,
+                                false,
+                                false);
+                HirExpr fromArg = findNamedArg(args, "from");
+                HirExpr capArg = findNamedArg(args, "capacity");
+                String lVar = ctx.nextTemp("lst");
+                if (fromArg != null) {
+                    String fAny =
+                            fe.exprs.boxToAnyExpr(
+                                    ctx, fe.exprs.eval(ctx, fromArg), c.meta().line());
+                    ctx.emitLine(
+                            "auto " + lVar + " = babble::BabbleList::create(4, " + site + "u);");
+                    ctx.emitLine(
+                            "for (auto& _e : babble::bb_to_any_vec("
+                                    + fAny
+                                    + ", "
+                                    + site
+                                    + "u)) "
+                                    + lVar
+                                    + "->add(std::move(_e));");
+                } else if (capArg != null) {
+                    CppVal cv = fe.exprs.evalCoerced(ctx, capArg, intT);
+                    ctx.emitLine(
+                            "auto "
+                                    + lVar
+                                    + " = babble::BabbleList::create("
+                                    + cv.expr()
+                                    + ", "
+                                    + site
+                                    + "u);");
+                } else {
+                    ctx.emitLine(
+                            "auto "
+                                    + lVar
+                                    + " = babble::BabbleList::create("
+                                    + args.size()
+                                    + ", "
+                                    + site
+                                    + "u);");
+                    for (HirCallArg a : args) {
+                        CppVal av = fe.exprs.eval(ctx, a.value());
+                        String boxed = fe.exprs.boxToAnyExpr(ctx, av, c.meta().line());
+                        if (a.spread()) {
+                            ctx.emitLine(
+                                    "for (auto& _e : babble::bb_to_any_vec("
+                                            + boxed
+                                            + ", "
+                                            + site
+                                            + "u)) "
+                                            + lVar
+                                            + "->add(std::move(_e));");
+                        } else {
+                            ctx.emitLine(lVar + "->add(" + boxed + ");");
+                        }
                     }
                 }
+                yield fe.exprs.coerce(
+                        ctx,
+                        new CppVal("std::move(" + lVar + ")", mutUniqueL),
+                        resT,
+                        c.meta().line());
+            }
+            case "set$reuse" -> {
+                CppType mutUniqueS =
+                        CppType.HeapRef.coreObj(
+                                23,
+                                "babble::BabbleSet",
+                                Capability.MUT_UNIQUE,
+                                BorrowFlavor.NONE,
+                                false,
+                                false,
+                                false);
                 CppType resT =
                         CppType.HeapRef.coreObj(
                                 23,
@@ -137,98 +217,158 @@ final class CppCollectionAndMatchEmitter {
                                 false,
                                 false,
                                 false);
+                HirExpr src = findNamedArg(args, "from");
+                if (src == null && !args.isEmpty()) src = args.get(0).value();
+                if (src == null) {
+                    yield fe.exprs.coerce(
+                            ctx,
+                            new CppVal("babble::BabbleSet::create(false)", mutUniqueS),
+                            resT,
+                            c.meta().line());
+                }
+                String srcAny =
+                        fe.exprs.boxToAnyExpr(ctx, fe.exprs.eval(ctx, src), c.meta().line());
+                String sTmp = ctx.nextTemp("sr_s");
+                String sVar = ctx.nextTemp("sr_o");
+                ctx.emitLine("babble::BabbleAny " + sTmp + " = " + srcAny + ";");
+                ctx.emitLine("babble::unique_ptr<babble::BabbleSet> " + sVar + ";");
+                ctx.emitLine(
+                        "if (!"
+                                + sTmp
+                                + ".is_null() && "
+                                + sTmp
+                                + "->hdr.type_id == babble::TypeIds::kSet && "
+                                + sTmp
+                                + "->hdr.rc == 1u && !reinterpret_cast<const babble::BabbleSet*>(&"
+                                + sTmp
+                                + "->hdr)->is_sorted) {");
+                ctx.indent++;
+                ctx.emitLine(
+                        sVar
+                                + " = babble::unique_ptr<babble::BabbleSet>(reinterpret_cast<babble::BabbleSet*>("
+                                + sTmp
+                                + ".release()));");
+                ctx.indent--;
+                ctx.emitLine("} else {");
+                ctx.indent++;
+                ctx.emitLine(sVar + " = babble::BabbleSet::create(false);");
+                ctx.emitLine(
+                        "for (auto& _e : babble::bb_to_any_vec("
+                                + sTmp
+                                + ", "
+                                + site
+                                + "u)) "
+                                + sVar
+                                + "->add(std::move(_e), "
+                                + site
+                                + "u);");
+                ctx.indent--;
+                ctx.emitLine("}");
                 yield fe.exprs.coerce(
                         ctx,
-                        new CppVal(
-                                "std::move(" + sVar + ")",
-                                CppType.HeapRef.coreObj(
-                                        23,
-                                        "babble::BabbleSet",
-                                        Capability.MUT_UNIQUE,
-                                        BorrowFlavor.NONE,
-                                        false,
-                                        false,
-                                        false)),
+                        new CppVal("std::move(" + sVar + ")", mutUniqueS),
                         resT,
                         c.meta().line());
             }
-            case "map", "sortedmap", "map$reuse" -> {
-                boolean sorted = "sortedmap".equals(kind);
-                int startArg = "map$reuse".equals(kind) && !c.args().isEmpty() ? 1 : 0;
-                if (startArg == 1) {
-                    fe.emitStmt(ctx, c.args().get(0).value());
-                }
-                String mVar = ctx.nextTemp("map");
-                ctx.emitLine(
-                        "auto "
-                                + mVar
-                                + " = babble::BabbleMap::create("
-                                + (sorted ? "true" : "false")
-                                + ");");
-                for (int i = startArg; i < c.args().size(); i++) {
-                    HirCallArg a = c.args().get(i);
-                    CppVal av = fe.exprs.eval(ctx, a.value());
-                    String boxed = fe.exprs.boxToAnyExpr(ctx, av, c.meta().line());
-                    if (a.name() != null && !a.name().isEmpty()) {
-                        ctx.emitLine(
-                                mVar
-                                        + "->put("
-                                        + fe.linker.internStringExpr(a.name())
-                                        + ".to_any(), "
-                                        + boxed
-                                        + ", "
-                                        + site
-                                        + "u);");
-                    } else if (a.spread()) {
-                        String spTmp = ctx.nextTemp("mp_s");
-                        ctx.emitLine("babble::BabbleAny " + spTmp + " = " + boxed + ";");
-                        ctx.emitLine(
-                                "if (!"
-                                        + spTmp
-                                        + ".is_null() && "
-                                        + spTmp
-                                        + "->hdr.type_id == babble::TypeIds::kMap) {");
-                        ctx.indent++;
-                        ctx.emitLine(
-                                "for (const auto& _kv : reinterpret_cast<const babble::BabbleMap*>(&"
-                                        + spTmp
-                                        + "->hdr)->entries) "
-                                        + mVar
-                                        + "->put(_kv.first, _kv.second, "
-                                        + site
-                                        + "u);");
-                        ctx.indent--;
-                        ctx.emitLine("} else {");
-                        ctx.indent++;
-                        ctx.emitLine(
-                                "for (auto& _e : babble::bb_to_any_vec("
-                                        + spTmp
-                                        + ", "
-                                        + site
-                                        + "u)) { if (!_e.is_null() && _e->hdr.type_id == babble::TypeIds::kEntry) { auto* _en = reinterpret_cast<const babble::BabbleEntry*>(&_e->hdr); "
-                                        + mVar
-                                        + "->put(_en->key, _en->value, "
-                                        + site
-                                        + "u); } }");
-                        ctx.indent--;
-                        ctx.emitLine("}");
-                    } else {
-                        String enTmp = ctx.nextTemp("mp_e");
-                        ctx.emitLine("babble::BabbleAny " + enTmp + " = " + boxed + ";");
-                        ctx.emitLine(
-                                "if (!"
-                                        + enTmp
-                                        + ".is_null() && "
-                                        + enTmp
-                                        + "->hdr.type_id == babble::TypeIds::kEntry) { auto* _en = reinterpret_cast<const babble::BabbleEntry*>(&"
-                                        + enTmp
-                                        + "->hdr); "
-                                        + mVar
-                                        + "->put(_en->key, _en->value, "
-                                        + site
-                                        + "u); }");
+            case "set", "sortedset" -> {
+                boolean sorted = "sortedset".equals(kind);
+                CppType mutUniqueS =
+                        CppType.HeapRef.coreObj(
+                                23,
+                                "babble::BabbleSet",
+                                Capability.MUT_UNIQUE,
+                                BorrowFlavor.NONE,
+                                false,
+                                false,
+                                false);
+                CppType resT =
+                        CppType.HeapRef.coreObj(
+                                23,
+                                "babble::BabbleSet",
+                                cap,
+                                BorrowFlavor.NONE,
+                                false,
+                                false,
+                                false);
+                HirExpr fromArg = findNamedArg(args, "from");
+                HirExpr capArg = findNamedArg(args, "capacity");
+                String sVar = ctx.nextTemp("set");
+                if (capArg != null) {
+                    CppVal cv = fe.exprs.evalCoerced(ctx, capArg, intT);
+                    ctx.emitLine(
+                            "if ("
+                                    + cv.expr()
+                                    + " < 0) babble::bb_throw_msg(\"Illegal Capacity\", "
+                                    + site
+                                    + "u);");
+                    ctx.emitLine(
+                            "auto "
+                                    + sVar
+                                    + " = babble::BabbleSet::create("
+                                    + (sorted ? "true" : "false")
+                                    + ");");
+                } else if (fromArg != null) {
+                    String fAny =
+                            fe.exprs.boxToAnyExpr(
+                                    ctx, fe.exprs.eval(ctx, fromArg), c.meta().line());
+                    ctx.emitLine(
+                            "auto "
+                                    + sVar
+                                    + " = babble::BabbleSet::create("
+                                    + (sorted ? "true" : "false")
+                                    + ");");
+                    ctx.emitLine(
+                            "for (auto& _e : babble::bb_to_any_vec("
+                                    + fAny
+                                    + ", "
+                                    + site
+                                    + "u)) "
+                                    + sVar
+                                    + "->add(std::move(_e), "
+                                    + site
+                                    + "u);");
+                } else {
+                    ctx.emitLine(
+                            "auto "
+                                    + sVar
+                                    + " = babble::BabbleSet::create("
+                                    + (sorted ? "true" : "false")
+                                    + ");");
+                    for (HirCallArg a : args) {
+                        CppVal av = fe.exprs.eval(ctx, a.value());
+                        String boxed = fe.exprs.boxToAnyExpr(ctx, av, c.meta().line());
+                        if (a.spread()) {
+                            ctx.emitLine(
+                                    "for (auto& _e : babble::bb_to_any_vec("
+                                            + boxed
+                                            + ", "
+                                            + site
+                                            + "u)) "
+                                            + sVar
+                                            + "->add(std::move(_e), "
+                                            + site
+                                            + "u);");
+                        } else {
+                            ctx.emitLine(sVar + "->add(" + boxed + ", " + site + "u);");
+                        }
                     }
                 }
+                yield fe.exprs.coerce(
+                        ctx,
+                        new CppVal("std::move(" + sVar + ")", mutUniqueS),
+                        resT,
+                        c.meta().line());
+            }
+            case "map$reuse" -> {
+                CppType mutUniqueM =
+                        CppType.HeapRef.coreObj(
+                                24,
+                                "babble::BabbleMap",
+                                Capability.MUT_UNIQUE,
+                                BorrowFlavor.NONE,
+                                false,
+                                false,
+                                false);
                 CppType resT =
                         CppType.HeapRef.coreObj(
                                 24,
@@ -238,37 +378,204 @@ final class CppCollectionAndMatchEmitter {
                                 false,
                                 false,
                                 false);
+                HirExpr src = findNamedArg(args, "from");
+                if (src == null && !args.isEmpty()) src = args.get(0).value();
+                if (src == null) {
+                    yield fe.exprs.coerce(
+                            ctx,
+                            new CppVal("babble::BabbleMap::create(false)", mutUniqueM),
+                            resT,
+                            c.meta().line());
+                }
+                String srcAny =
+                        fe.exprs.boxToAnyExpr(ctx, fe.exprs.eval(ctx, src), c.meta().line());
+                String sTmp = ctx.nextTemp("mr_s");
+                String mVar = ctx.nextTemp("mr_o");
+                ctx.emitLine("babble::BabbleAny " + sTmp + " = " + srcAny + ";");
+                ctx.emitLine("babble::unique_ptr<babble::BabbleMap> " + mVar + ";");
+                ctx.emitLine(
+                        "if (!"
+                                + sTmp
+                                + ".is_null() && "
+                                + sTmp
+                                + "->hdr.type_id == babble::TypeIds::kMap && "
+                                + sTmp
+                                + "->hdr.rc == 1u && !reinterpret_cast<const babble::BabbleMap*>(&"
+                                + sTmp
+                                + "->hdr)->is_sorted) {");
+                ctx.indent++;
+                ctx.emitLine(
+                        mVar
+                                + " = babble::unique_ptr<babble::BabbleMap>(reinterpret_cast<babble::BabbleMap*>("
+                                + sTmp
+                                + ".release()));");
+                ctx.indent--;
+                ctx.emitLine("} else {");
+                ctx.indent++;
+                ctx.emitLine(mVar + " = babble::BabbleMap::create(false);");
+                ctx.emitLine(
+                        "babble::detail::put_all_into_map("
+                                + mVar
+                                + ".get(), "
+                                + sTmp
+                                + ", "
+                                + site
+                                + "u);");
+                ctx.indent--;
+                ctx.emitLine("}");
                 yield fe.exprs.coerce(
                         ctx,
-                        new CppVal(
-                                "std::move(" + mVar + ")",
-                                CppType.HeapRef.coreObj(
-                                        24,
-                                        "babble::BabbleMap",
-                                        Capability.MUT_UNIQUE,
-                                        BorrowFlavor.NONE,
-                                        false,
-                                        false,
-                                        false)),
+                        new CppVal("std::move(" + mVar + ")", mutUniqueM),
+                        resT,
+                        c.meta().line());
+            }
+            case "map", "sortedmap", "map$of", "sortedmap$of" -> {
+                boolean sorted = "sortedmap".equals(kind) || "sortedmap$of".equals(kind);
+                boolean pairMode = kind.endsWith("$of");
+                CppType mutUniqueM =
+                        CppType.HeapRef.coreObj(
+                                24,
+                                "babble::BabbleMap",
+                                Capability.MUT_UNIQUE,
+                                BorrowFlavor.NONE,
+                                false,
+                                false,
+                                false);
+                CppType resT =
+                        CppType.HeapRef.coreObj(
+                                24,
+                                "babble::BabbleMap",
+                                cap,
+                                BorrowFlavor.NONE,
+                                false,
+                                false,
+                                false);
+                HirExpr fromArg = pairMode ? null : findNamedArg(args, "from");
+                HirExpr capArg = pairMode ? null : findNamedArg(args, "capacity");
+                String mVar = ctx.nextTemp("map");
+                if (pairMode) {
+                    ctx.emitLine(
+                            "auto "
+                                    + mVar
+                                    + " = babble::BabbleMap::create("
+                                    + (sorted ? "true" : "false")
+                                    + ");");
+                    for (int i = 0; i + 1 < args.size(); i += 2) {
+                        String kB =
+                                fe.exprs.boxToAnyExpr(
+                                        ctx,
+                                        fe.exprs.eval(ctx, args.get(i).value()),
+                                        c.meta().line());
+                        String kTmp = ctx.nextTemp("mok");
+                        ctx.emitLine("babble::BabbleAny " + kTmp + " = " + kB + ";");
+                        String vB =
+                                fe.exprs.boxToAnyExpr(
+                                        ctx,
+                                        fe.exprs.eval(ctx, args.get(i + 1).value()),
+                                        c.meta().line());
+                        ctx.emitLine(mVar + "->put(" + kTmp + ", " + vB + ", " + site + "u);");
+                    }
+                } else if (capArg != null) {
+                    CppVal cv = fe.exprs.evalCoerced(ctx, capArg, intT);
+                    ctx.emitLine(
+                            "if ("
+                                    + cv.expr()
+                                    + " < 0) babble::bb_throw_msg(\"Illegal Capacity\", "
+                                    + site
+                                    + "u);");
+                    ctx.emitLine(
+                            "auto "
+                                    + mVar
+                                    + " = babble::BabbleMap::create("
+                                    + (sorted ? "true" : "false")
+                                    + ");");
+                } else if (fromArg != null && args.size() == 1) {
+                    String fAny =
+                            fe.exprs.boxToAnyExpr(
+                                    ctx, fe.exprs.eval(ctx, fromArg), c.meta().line());
+                    ctx.emitLine(
+                            "auto "
+                                    + mVar
+                                    + " = babble::BabbleMap::create("
+                                    + (sorted ? "true" : "false")
+                                    + ");");
+                    ctx.emitLine(
+                            "babble::detail::put_all_into_map("
+                                    + mVar
+                                    + ".get(), "
+                                    + fAny
+                                    + ", "
+                                    + site
+                                    + "u);");
+                } else {
+                    ctx.emitLine(
+                            "auto "
+                                    + mVar
+                                    + " = babble::BabbleMap::create("
+                                    + (sorted ? "true" : "false")
+                                    + ");");
+                    for (HirCallArg a : args) {
+                        CppVal av = fe.exprs.eval(ctx, a.value());
+                        String boxed = fe.exprs.boxToAnyExpr(ctx, av, c.meta().line());
+                        if (a.name() != null && !a.name().isEmpty()) {
+                            ctx.emitLine(
+                                    mVar
+                                            + "->put("
+                                            + fe.linker.internStringExpr(a.name())
+                                            + ".to_any(), "
+                                            + boxed
+                                            + ", "
+                                            + site
+                                            + "u);");
+                        } else if (a.spread()) {
+                            ctx.emitLine(
+                                    "babble::detail::put_all_into_map("
+                                            + mVar
+                                            + ".get(), "
+                                            + boxed
+                                            + ", "
+                                            + site
+                                            + "u);");
+                        } else {
+                            String enTmp = ctx.nextTemp("mp_e");
+                            ctx.emitLine("babble::BabbleAny " + enTmp + " = " + boxed + ";");
+                            ctx.emitLine(
+                                    "if (!"
+                                            + enTmp
+                                            + ".is_null() && "
+                                            + enTmp
+                                            + "->hdr.type_id == babble::TypeIds::kEntry) { auto* _en = reinterpret_cast<const babble::BabbleEntry*>(&"
+                                            + enTmp
+                                            + "->hdr); "
+                                            + mVar
+                                            + "->put(_en->key, _en->value, "
+                                            + site
+                                            + "u); }");
+                        }
+                    }
+                }
+                yield fe.exprs.coerce(
+                        ctx,
+                        new CppVal("std::move(" + mVar + ")", mutUniqueM),
                         resT,
                         c.meta().line());
             }
             case "entry" -> {
+                HirExpr keyExpr = findNamedArg(args, "key");
+                HirExpr valExpr = findNamedArg(args, "value");
+                if (keyExpr == null && args.size() >= 1) keyExpr = args.get(0).value();
+                if (valExpr == null && args.size() >= 2) valExpr = args.get(1).value();
                 String kTmp = ctx.nextTemp("ek");
                 String kAny =
-                        c.args().size() >= 1
+                        keyExpr != null
                                 ? fe.exprs.boxToAnyExpr(
-                                        ctx,
-                                        fe.exprs.eval(ctx, c.args().get(0).value()),
-                                        c.meta().line())
+                                        ctx, fe.exprs.eval(ctx, keyExpr), c.meta().line())
                                 : "babble::BabbleAny()";
                 ctx.emitLine("babble::BabbleAny " + kTmp + " = " + kAny + ";");
                 String vAny =
-                        c.args().size() >= 2
+                        valExpr != null
                                 ? fe.exprs.boxToAnyExpr(
-                                        ctx,
-                                        fe.exprs.eval(ctx, c.args().get(1).value()),
-                                        c.meta().line())
+                                        ctx, fe.exprs.eval(ctx, valExpr), c.meta().line())
                                 : "babble::BabbleAny()";
                 yield new CppVal(
                         "babble::BabbleEntry::create(" + kTmp + ", " + vAny + ")",
@@ -361,271 +668,6 @@ final class CppCollectionAndMatchEmitter {
         CppType boolT = new CppType.Scalar(PrimitiveKind.BOOL);
         CppType outT = CppTypes.fromMeta(meta, objects);
 
-        if ("string".equals(kind)) {
-            CppVal recv =
-                    fe.exprs.materializeForSeq(
-                            ctx, fe.exprs.evalCoerced(ctx, receiver, CppTypes.STR_NULLABLE));
-            return switch (name) {
-                case "isBlank" ->
-                        new CppVal(
-                                "babble::bb_str_is_blank(" + recv.expr() + ", " + site + "u)",
-                                boolT);
-                case "codePointAt" -> {
-                    CppVal i = fe.exprs.evalCoerced(ctx, args.get(0), intT);
-                    yield new CppVal(
-                            "babble::bb_str_code_point_at("
-                                    + recv.expr()
-                                    + ", "
-                                    + i.expr()
-                                    + ", "
-                                    + site
-                                    + "u)",
-                            intT);
-                }
-                case "indexOf" -> {
-                    HirExpr a0 = args.get(0);
-                    if (a0.meta().kind() == PrimitiveKind.CHAR
-                            || a0.meta().kind() == PrimitiveKind.INT) {
-                        CppVal ch =
-                                fe.exprs.materializeForSeq(
-                                        ctx, fe.exprs.evalCoerced(ctx, a0, intT));
-                        CppVal from =
-                                args.size() >= 2
-                                        ? fe.exprs.evalCoerced(ctx, args.get(1), intT)
-                                        : new CppVal("0", intT);
-                        yield new CppVal(
-                                "babble::bb_str_index_of_ch("
-                                        + recv.expr()
-                                        + ", "
-                                        + ch.expr()
-                                        + ", "
-                                        + from.expr()
-                                        + ", "
-                                        + site
-                                        + "u)",
-                                intT);
-                    }
-                    CppVal sub =
-                            fe.exprs.materializeForSeq(
-                                    ctx, fe.exprs.evalCoerced(ctx, a0, CppTypes.STR_NULLABLE));
-                    CppVal from =
-                            args.size() >= 2
-                                    ? fe.exprs.evalCoerced(ctx, args.get(1), intT)
-                                    : new CppVal("0", intT);
-                    yield new CppVal(
-                            "babble::bb_str_index_of("
-                                    + recv.expr()
-                                    + ", "
-                                    + sub.expr()
-                                    + ", "
-                                    + from.expr()
-                                    + ", "
-                                    + site
-                                    + "u)",
-                            intT);
-                }
-                case "lastIndexOf" -> {
-                    HirExpr a0 = args.get(0);
-                    if (a0.meta().kind() == PrimitiveKind.CHAR
-                            || a0.meta().kind() == PrimitiveKind.INT) {
-                        CppVal ch =
-                                fe.exprs.materializeForSeq(
-                                        ctx, fe.exprs.evalCoerced(ctx, a0, intT));
-                        CppVal from =
-                                args.size() >= 2
-                                        ? fe.exprs.evalCoerced(ctx, args.get(1), intT)
-                                        : new CppVal("0x7fffffff", intT);
-                        yield new CppVal(
-                                "babble::bb_str_last_index_of_ch("
-                                        + recv.expr()
-                                        + ", "
-                                        + ch.expr()
-                                        + ", "
-                                        + from.expr()
-                                        + ", "
-                                        + site
-                                        + "u)",
-                                intT);
-                    }
-                    CppVal sub =
-                            fe.exprs.materializeForSeq(
-                                    ctx, fe.exprs.evalCoerced(ctx, a0, CppTypes.STR_NULLABLE));
-                    if (args.size() >= 2) {
-                        CppVal from = fe.exprs.evalCoerced(ctx, args.get(1), intT);
-                        yield new CppVal(
-                                "babble::bb_str_last_index_of("
-                                        + recv.expr()
-                                        + ", "
-                                        + sub.expr()
-                                        + ", "
-                                        + from.expr()
-                                        + ", "
-                                        + site
-                                        + "u)",
-                                intT);
-                    }
-                    yield new CppVal(
-                            "babble::bb_str_last_index_of("
-                                    + recv.expr()
-                                    + ", "
-                                    + sub.expr()
-                                    + ", "
-                                    + site
-                                    + "u)",
-                            intT);
-                }
-                case "trim", "strip" ->
-                        new CppVal(
-                                "babble::bb_str_trim(" + recv.expr() + ", " + site + "u)",
-                                CppTypes.STR);
-                case "stripLeading" ->
-                        new CppVal(
-                                "babble::bb_str_strip_leading(" + recv.expr() + ", " + site + "u)",
-                                CppTypes.STR);
-                case "stripTrailing" ->
-                        new CppVal(
-                                "babble::bb_str_strip_trailing(" + recv.expr() + ", " + site + "u)",
-                                CppTypes.STR);
-                case "toLowerCase" ->
-                        new CppVal(
-                                "babble::bb_str_to_lower(" + recv.expr() + ", " + site + "u)",
-                                CppTypes.STR);
-                case "toUpperCase" ->
-                        new CppVal(
-                                "babble::bb_str_to_upper(" + recv.expr() + ", " + site + "u)",
-                                CppTypes.STR);
-                case "equalsIgnoreCase" -> {
-                    CppVal o = fe.exprs.evalCoerced(ctx, args.get(0), CppTypes.STR_NULLABLE);
-                    yield new CppVal(
-                            "babble::bb_str_equals_ignore_case("
-                                    + recv.expr()
-                                    + ", "
-                                    + o.expr()
-                                    + ", "
-                                    + site
-                                    + "u)",
-                            boolT);
-                }
-                case "repeat" -> {
-                    CppVal n = fe.exprs.evalCoerced(ctx, args.get(0), intT);
-                    yield new CppVal(
-                            "babble::bb_str_repeat("
-                                    + recv.expr()
-                                    + ", "
-                                    + n.expr()
-                                    + ", "
-                                    + site
-                                    + "u)",
-                            CppTypes.STR);
-                }
-                case "replace" -> {
-                    if (args.get(0).meta().kind() == PrimitiveKind.CHAR) {
-                        CppType chT = new CppType.Scalar(PrimitiveKind.CHAR);
-                        CppVal a = fe.exprs.evalCoerced(ctx, args.get(0), chT);
-                        CppVal b = fe.exprs.evalCoerced(ctx, args.get(1), chT);
-                        yield new CppVal(
-                                "babble::bb_str_replace_ch("
-                                        + recv.expr()
-                                        + ", "
-                                        + a.expr()
-                                        + ", "
-                                        + b.expr()
-                                        + ", "
-                                        + site
-                                        + "u)",
-                                CppTypes.STR);
-                    }
-                    CppVal a = fe.exprs.evalCoerced(ctx, args.get(0), CppTypes.STR_NULLABLE);
-                    CppVal b = fe.exprs.evalCoerced(ctx, args.get(1), CppTypes.STR_NULLABLE);
-                    yield new CppVal(
-                            "babble::bb_str_replace("
-                                    + recv.expr()
-                                    + ", "
-                                    + a.expr()
-                                    + ", "
-                                    + b.expr()
-                                    + ", "
-                                    + site
-                                    + "u)",
-                            CppTypes.STR);
-                }
-                case "split" -> {
-                    CppVal sep = fe.exprs.evalCoerced(ctx, args.get(0), CppTypes.STR_NULLABLE);
-                    CppVal lim =
-                            args.size() >= 2
-                                    ? fe.exprs.evalCoerced(ctx, args.get(1), intT)
-                                    : new CppVal("0", intT);
-                    yield fe.exprs.coerce(
-                            ctx,
-                            new CppVal(
-                                    "babble::bb_str_split("
-                                            + recv.expr()
-                                            + ", "
-                                            + sep.expr()
-                                            + ", "
-                                            + lim.expr()
-                                            + ", "
-                                            + site
-                                            + "u)",
-                                    CppType.HeapRef.refArray(
-                                            Capability.MUT_UNIQUE, BorrowFlavor.NONE, false)),
-                            outT,
-                            meta.line());
-                }
-                case "lines" ->
-                        fe.exprs.coerce(
-                                ctx,
-                                new CppVal(
-                                        "babble::bb_str_lines(" + recv.expr() + ", " + site + "u)",
-                                        CppType.HeapRef.coreObj(
-                                                22,
-                                                "babble::BabbleList",
-                                                Capability.MUT_SHARED,
-                                                BorrowFlavor.NONE,
-                                                false,
-                                                false,
-                                                false)),
-                                outT,
-                                meta.line());
-                case "getBytes" ->
-                        fe.exprs.coerce(
-                                ctx,
-                                new CppVal(
-                                        "babble::bb_str_get_bytes("
-                                                + recv.expr()
-                                                + ", "
-                                                + site
-                                                + "u)",
-                                        CppType.HeapRef.primArray(
-                                                PrimitiveKind.BYTE,
-                                                Capability.MUT_UNIQUE,
-                                                BorrowFlavor.NONE,
-                                                false)),
-                                outT,
-                                meta.line());
-                case "toCharArray" ->
-                        fe.exprs.coerce(
-                                ctx,
-                                new CppVal(
-                                        "babble::bb_str_to_char_array("
-                                                + recv.expr()
-                                                + ", "
-                                                + site
-                                                + "u)",
-                                        CppType.HeapRef.primArray(
-                                                PrimitiveKind.CHAR,
-                                                Capability.MUT_UNIQUE,
-                                                BorrowFlavor.NONE,
-                                                false)),
-                                outT,
-                                meta.line());
-                default -> {
-                    fe.linker.reportUnsupported(meta.line(), "String." + name);
-                    yield new CppVal("babble::RcStr()", CppTypes.STR);
-                }
-            };
-        }
-
         // Universal Object/Comparable/Iterable helpers
         if ("toString".equals(name) && args.isEmpty()) {
             CppVal r = fe.exprs.eval(ctx, receiver);
@@ -636,15 +678,14 @@ final class CppCollectionAndMatchEmitter {
                             + " = "
                             + fe.exprs.boxToAnyExpr(ctx, r, meta.line())
                             + ";");
-            return new CppVal(
-                    "babble::bb_any_to_str("
+            ctx.emitLine(
+                    "if ("
                             + t
-                            + ".is_null() ? nullptr : &"
-                            + t
-                            + "->hdr, "
+                            + ".is_null()) babble::bb_throw_java_msg(babble::JavaExcKind::kNullPtr, \"java.lang.NullPointerException\", "
                             + site
-                            + "u)",
-                    CppTypes.STR);
+                            + "u);");
+            return new CppVal(
+                    "babble::bb_any_to_str(&" + t + "->hdr, " + site + "u)", CppTypes.STR);
         }
         if ("hashCode".equals(name) && args.isEmpty()) {
             CppVal r = fe.exprs.eval(ctx, receiver);
@@ -655,15 +696,13 @@ final class CppCollectionAndMatchEmitter {
                             + " = "
                             + fe.exprs.boxToAnyExpr(ctx, r, meta.line())
                             + ";");
-            return new CppVal(
-                    "babble::bb_any_hash("
+            ctx.emitLine(
+                    "if ("
                             + t
-                            + ".is_null() ? nullptr : &"
-                            + t
-                            + "->hdr, "
+                            + ".is_null()) babble::bb_throw_java_msg(babble::JavaExcKind::kNullPtr, \"java.lang.NullPointerException\", "
                             + site
-                            + "u)",
-                    intT);
+                            + "u);");
+            return new CppVal("babble::bb_any_hash(&" + t + "->hdr, " + site + "u)", intT);
         }
         if ("equals".equals(name) && args.size() == 1) {
             CppVal r = fe.exprs.materializeForSeq(ctx, fe.exprs.eval(ctx, receiver));
@@ -677,21 +716,25 @@ final class CppCollectionAndMatchEmitter {
                             + fe.exprs.boxToAnyExpr(ctx, r, meta.line())
                             + ";");
             ctx.emitLine(
+                    "if ("
+                            + ta
+                            + ".is_null()) babble::bb_throw_java_msg(babble::JavaExcKind::kNullPtr, \"java.lang.NullPointerException\", "
+                            + site
+                            + "u);");
+            ctx.emitLine(
                     "babble::BabbleAny "
                             + tb
                             + " = "
                             + fe.exprs.boxToAnyExpr(ctx, o, meta.line())
                             + ";");
             return new CppVal(
-                    "babble::bb_any_equals("
-                            + ta
-                            + ".is_null() ? nullptr : &"
+                    "babble::bb_java_equals(&"
                             + ta
                             + "->hdr, "
                             + tb
                             + ".is_null() ? nullptr : &"
                             + tb
-                            + "->hdr, false, "
+                            + "->hdr, "
                             + site
                             + "u)",
                     boolT);
@@ -729,19 +772,20 @@ final class CppCollectionAndMatchEmitter {
         }
 
         return switch (kind) {
-            case "list", "collection" ->
-                    emitListMethod(ctx, name, receiver, args, outT, site, meta.line());
+            case "list" -> emitListMethod(ctx, name, receiver, args, outT, site, meta.line());
             case "set", "sortedset" ->
                     emitSetMethod(ctx, name, receiver, args, outT, site, meta.line());
             case "map", "sortedmap" ->
                     emitMapMethod(ctx, name, receiver, args, outT, site, meta.line());
-            case "entry" -> emitEntryMethod(ctx, name, receiver, outT, site, meta.line());
+            case "entry" ->
+                    control.emitEntryMethod(ctx, name, receiver, args, outT, site, meta.line());
             case "tuple" ->
                     control.emitTupleMethod(ctx, name, receiver, args, outT, site, meta.line());
             case "range" ->
                     control.emitRangeMethod(ctx, name, receiver, args, outT, site, meta.line());
             case "iterator", "iterable" ->
-                    emitIteratorOrIterableMethod(ctx, name, receiver, outT, site, meta.line());
+                    control.emitIteratorOrIterableMethod(
+                            ctx, name, receiver, outT, site, meta.line());
             default -> {
                 fe.linker.reportUnsupported(meta.line(), kind + "." + name);
                 yield new CppVal(outT.defaultInitExpr(), outT);
@@ -815,6 +859,18 @@ final class CppCollectionAndMatchEmitter {
         return switch (name) {
             case "size" -> new CppVal(lp + "->size()", intT);
             case "isEmpty" -> new CppVal("(" + lp + "->size() == 0)", boolT);
+            case "getFirst" ->
+                    fe.exprs.coerce(
+                            ctx,
+                            new CppVal(lp + "->get_first(" + site + "u)", CppTypes.ANY),
+                            outT,
+                            line);
+            case "getLast" ->
+                    fe.exprs.coerce(
+                            ctx,
+                            new CppVal(lp + "->get_last(" + site + "u)", CppTypes.ANY),
+                            outT,
+                            line);
             case "get" -> {
                 CppVal idx = fe.exprs.evalCoerced(ctx, args.get(0), intT);
                 yield fe.exprs.coerce(
@@ -939,7 +995,8 @@ final class CppCollectionAndMatchEmitter {
                         line);
             }
             case "iterator" ->
-                    emitIteratorOrIterableMethod(ctx, "iterator", receiver, outT, site, line);
+                    control.emitIteratorOrIterableMethod(
+                            ctx, "iterator", receiver, outT, site, line);
             default -> {
                 fe.linker.reportUnsupported(line, "list." + name);
                 yield new CppVal(outT.defaultInitExpr(), outT);
@@ -1000,20 +1057,21 @@ final class CppCollectionAndMatchEmitter {
                 ctx.emitLine(sp + "->clear();");
                 yield new CppVal("babble::Unit{}", CppTypes.UNIT);
             }
-            case "first" ->
+            case "first", "getFirst" ->
                     fe.exprs.coerce(
                             ctx,
                             new CppVal(sp + "->first(" + site + "u)", CppTypes.ANY),
                             outT,
                             line);
-            case "last" ->
+            case "last", "getLast" ->
                     fe.exprs.coerce(
                             ctx,
                             new CppVal(sp + "->last(" + site + "u)", CppTypes.ANY),
                             outT,
                             line);
             case "iterator" ->
-                    emitIteratorOrIterableMethod(ctx, "iterator", receiver, outT, site, line);
+                    control.emitIteratorOrIterableMethod(
+                            ctx, "iterator", receiver, outT, site, line);
             default -> {
                 fe.linker.reportUnsupported(line, "set." + name);
                 yield new CppVal(outT.defaultInitExpr(), outT);
@@ -1086,6 +1144,11 @@ final class CppCollectionAndMatchEmitter {
                                 CppTypes.ANY),
                         outT,
                         line);
+            }
+            case "putAll" -> {
+                String src = fe.exprs.boxToAnyExpr(ctx, fe.exprs.eval(ctx, args.get(0)), line);
+                ctx.emitLine(mp + "->put_all(" + src + ", " + site + "u);");
+                yield new CppVal("babble::Unit{}", CppTypes.UNIT);
             }
             case "remove" -> {
                 String k = fe.exprs.boxToAnyExpr(ctx, fe.exprs.eval(ctx, args.get(0)), line);
@@ -1161,70 +1224,6 @@ final class CppCollectionAndMatchEmitter {
                 yield new CppVal(outT.defaultInitExpr(), outT);
             }
         };
-    }
-
-    private CppVal emitEntryMethod(
-            EmitCtx ctx, String name, HirExpr receiver, CppType outT, int site, int line) {
-        String ep = evalCheckedCorePtr(ctx, receiver, "babble::BabbleEntry", false, site, line);
-        return switch (name) {
-            case "getKey", "key" ->
-                    fe.exprs.coerce(ctx, new CppVal(ep + "->key", CppTypes.ANY), outT, line);
-            case "getValue", "value" ->
-                    fe.exprs.coerce(ctx, new CppVal(ep + "->value", CppTypes.ANY), outT, line);
-            default -> {
-                fe.linker.reportUnsupported(line, "entry." + name);
-                yield new CppVal(outT.defaultInitExpr(), outT);
-            }
-        };
-    }
-
-    CppVal emitIteratorOrIterableMethod(
-            EmitCtx ctx, String name, HirExpr receiver, CppType outT, int site, int line) {
-        CppVal r = fe.exprs.eval(ctx, receiver);
-        String rAny = fe.exprs.boxToAnyExpr(ctx, r, line);
-        if ("iterator".equals(name)) {
-            return fe.exprs.coerce(
-                    ctx,
-                    new CppVal(
-                            "babble::bcall<"
-                                    + site
-                                    + "u>([&]() { return babble::bb_iter_open("
-                                    + rAny
-                                    + ", true, "
-                                    + site
-                                    + "u); })",
-                            CppTypes.ANY_NON_NULL),
-                    outT,
-                    line);
-        }
-        if ("hasNext".equals(name)) {
-            return new CppVal(
-                    "babble::bcall<"
-                            + site
-                            + "u>([&]() { return babble::bb_iter_has_next("
-                            + rAny
-                            + ", "
-                            + site
-                            + "u); })",
-                    new CppType.Scalar(PrimitiveKind.BOOL));
-        }
-        if ("next".equals(name)) {
-            return fe.exprs.coerce(
-                    ctx,
-                    new CppVal(
-                            "babble::bcall<"
-                                    + site
-                                    + "u>([&]() { return babble::bb_iter_next("
-                                    + rAny
-                                    + ", "
-                                    + site
-                                    + "u); })",
-                            CppTypes.ANY),
-                    outT,
-                    line);
-        }
-        fe.linker.reportUnsupported(line, "iterator." + name);
-        return new CppVal(outT.defaultInitExpr(), outT);
     }
 
     void emitGeneralForLoop(EmitCtx ctx, HirExpr.For f, String targetVar, CppType targetType) {

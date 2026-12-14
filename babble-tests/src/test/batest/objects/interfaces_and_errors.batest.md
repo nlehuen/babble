@@ -61,7 +61,7 @@ Warning: Redundant type test: C is always LocalI
 ```babble
 ;; skip babblebabble: expects front-end warnings
 ;; skip interpreter-lean: virtual modules
-;; skip wasm: not portable: Java package import: java.util
+;; skip wasm, native: not portable: Java package import: java.util
 def jutil = import("java.util")
 def Entry = java.util.Map.Entry
 def Runner = class (def n: int) implements java.lang.Runnable (
@@ -84,7 +84,7 @@ Warning: Redundant type test: Runner is always java.lang.Runnable
 ```babble
 ;; skip babblebabble: expects front-end warnings
 ;; skip interpreter-lean: unsupported: Java interfaces
-;; skip wasm: not portable: java.util.function.IntPredicate
+;; skip wasm, native: not portable: java.util.function.IntPredicate
 def SubI = interface extends java.util.function.IntPredicate (
     def test = fn (x: int): bool -> ( x > 0 )
     def alt = fn io mut shared (x: int): bool -> ( super(java.util.function.IntPredicate).negate().test(x) )

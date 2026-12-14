@@ -45,6 +45,13 @@ final class ScopeNode {
     final Map<String, Map<String, BabbleParser.AxiomExpressionContext>> wasmAxioms =
             new LinkedHashMap<>();
 
+    /**
+     * Scoped native C / runtime PAL import axioms ({@code axiom native.<ns>.<sym>: fn ...}) ({@code
+     * BIP050-D8}, {@code BIP051-D20}).
+     */
+    final Map<String, Map<String, BabbleParser.AxiomExpressionContext>> nativeAxioms =
+            new LinkedHashMap<>();
+
     /** The names defined here, declared when the scope is entered (hoisting). */
     final List<String> declared = new ArrayList<>();
 

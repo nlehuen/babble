@@ -58,7 +58,7 @@ Cannot import ../../missing.ba: no such module
 ```babble
 ;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: virtual modules
-;; skip wasm: not portable: Java package import: java.lang
+;; skip wasm, native: not portable: Java package import: java.lang
 assert(string(import("java.lang")) == "package java.lang")
 ```
 
@@ -67,7 +67,7 @@ assert(string(import("java.lang")) == "package java.lang")
 ```babble
 ;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: stuck: No such name: java
-;; skip wasm: not portable: java.lang.StringBuilder
+;; skip wasm, native: not portable: java.lang.StringBuilder
 def out = java.lang.StringBuilder()
 print("ok", to: out)
 assert(out.toString() == "ok")
@@ -116,7 +116,7 @@ boom
 ```babble
 ;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: unsupported: 'is'
-;; skip wasm: not portable: java.lang.Object
+;; skip wasm, native: not portable: java.lang.Object
 assert(not same(1, java.lang.Object()))
 assert(same("a", "a"))
 assert(same(1.0, 1))
@@ -130,7 +130,7 @@ assert(not (dyn(null) is any))
 ```babble
 ;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: stuck: No such name: classof
-;; skip wasm: not portable: java.lang.StringBuilder
+;; skip wasm, native: not portable: java.lang.StringBuilder
 def obj = object ( def k = 7 )
 def Box = class (def x: int) ()
 assert(classof(obj) != null)
@@ -248,7 +248,7 @@ Out of the int range: 0.0/0.0 = NaN
 ```babble
 ;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: expects a front-end error
-;; skip wasm: not portable: java.lang.Integer.getInteger
+;; skip wasm, native: not portable: java.lang.Integer.getInteger
 java.lang.Integer.getInteger("babble.nonexistent.prop.xyz")!
 ```
 
@@ -330,7 +330,7 @@ Type error: expected C, got string
 ```babble
 ;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: expects a front-end error
-;; skip wasm: not portable: java.lang.Runnable
+;; skip wasm, native: not portable: java.lang.Runnable
 def C = class () ()
 dyn(C()) as java.lang.Runnable
 ```
@@ -344,7 +344,7 @@ Type error: expected java.lang.Runnable, got C
 ```babble
 ;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: expects a front-end error
-;; skip wasm: not portable: java.lang.Runnable
+;; skip wasm, native: not portable: java.lang.Runnable
 def o = object ( def x = 1 )
 dyn(o) as java.lang.Runnable
 ```
@@ -597,7 +597,7 @@ Type error: expected string, got array of (array of int)
 ```babble
 ;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: expects a front-end error
-;; skip wasm: not portable: array of java.awt.Point
+;; skip wasm, native: not portable: array of java.awt.Point
 dyn((array of java.awt.Point).of(java.awt.Point(1, 2))) as string
 ```
 

@@ -3,6 +3,7 @@ package org.babblelang.backend.nativecpp;
 import java.util.List;
 import java.util.Map;
 import org.babblelang.analysis.model.Capability;
+import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.backend.nativecpp.CppFunctionEmitter.CppVal;
 import org.babblelang.backend.nativecpp.CppFunctionEmitter.EmitCtx;
@@ -43,6 +44,7 @@ final class CppEnumEmitter {
         String ptrType = "babble::shared_ptr<const " + ci.structName + ">";
 
         declSb.append("static void ").append(ci.enumInitFnName).append("();\n");
+        declSb.append("static void ").append(ci.enumInitFnName).append("_reset();\n");
         declSb.append("static ")
                 .append(ptrType)
                 .append(' ')
@@ -60,6 +62,12 @@ final class CppEnumEmitter {
 
         // 1. enum_init_<tag>()
         EmitCtx ctx = new EmitCtx(ci.mod, null, ci.shape.name() + ".<enum>", CppTypes.UNIT);
+        ctx.ownerClass = ci;
+        ctx.thisExpr =
+                "babble::BabbleAny::retain(reinterpret_cast<babble::BabbleObj*>(const_cast<babble::BabbleClassVal*>(&"
+                        + ci.classValName
+                        + ")))";
+        ctx.thisType = CppTypes.ANY_NON_NULL;
         ctx.indent = 2;
         for (int i = 0; i < n; i++) {
             HirEnumInfo.HirEnumConstant ec = consts.get(i);
@@ -204,13 +212,52 @@ final class CppEnumEmitter {
             }
         }
 
+        // Built-in static method closures: values, valueOf, fromValue
+        String valsClos = ci.enumInitFnName + "_clos_values";
+        String valOfClos = ci.enumInitFnName + "_clos_valueOf";
+        String fromValClos = ci.enumInitFnName + "_clos_fromValue";
+        declSb.append("extern const babble::BabbleClosure ").append(valsClos).append(";\n");
+        declSb.append("extern const babble::BabbleClosure ").append(valOfClos).append(";\n");
+        if (ei.hasValue()) {
+            declSb.append("extern const babble::BabbleClosure ").append(fromValClos).append(";\n");
+        }
+        bindEnumStaticMethodClosure(ctx, ci, "values", valsClos);
+        bindEnumStaticMethodClosure(ctx, ci, "valueOf", valOfClos);
+        if (ei.hasValue()) {
+            bindEnumStaticMethodClosure(ctx, ci, "fromValue", fromValClos);
+        }
+
+        for (HirExpr s : ci.hir.body()) {
+            if (s instanceof HirExpr.Def d
+                    && d.target() != null
+                    && d.target().kind() == LoweringTargets.DefKind.STATIC) {
+                fe.objectRuntime.emitStaticMemberDef(
+                        ctx, ci.staticFieldGlobals, ci.staticFieldTypes, d);
+            }
+        }
         if (ci.hir.staticBlock() != null) {
             for (HirExpr s : ci.hir.staticBlock().body()) {
-                fe.emitStmt(ctx, s);
+                if (s instanceof HirExpr.Def d
+                        && d.target() != null
+                        && d.target().kind() == LoweringTargets.DefKind.STATIC) {
+                    fe.objectRuntime.emitStaticMemberDef(
+                            ctx, ci.staticFieldGlobals, ci.staticFieldTypes, d);
+                } else {
+                    fe.emitStmt(ctx, s);
+                }
             }
         }
 
+        defSb.append("static std::recursive_mutex ").append(ci.enumInitFnName).append("_mtx;\n");
+        defSb.append("static void ").append(ci.enumInitFnName).append("_reset() {\n");
+        defSb.append("    std::lock_guard<std::recursive_mutex> _lk(")
+                .append(ci.enumInitFnName)
+                .append("_mtx);\n");
+        defSb.append("    ").append(ci.enumInitFnName).append("_state = 0;\n}\n");
         defSb.append("static void ").append(ci.enumInitFnName).append("() {\n");
+        defSb.append("    std::lock_guard<std::recursive_mutex> _lk(")
+                .append(ci.enumInitFnName)
+                .append("_mtx);\n");
         defSb.append("    if (").append(ci.enumInitFnName).append("_state != 0) return;\n");
         defSb.append("    ").append(ci.enumInitFnName).append("_state = 1;\n");
         defSb.append("    try {\n");
@@ -222,6 +269,8 @@ final class CppEnumEmitter {
         defSb.append("    }\n");
         defSb.append("    ").append(ci.enumInitFnName).append("_state = 2;\n");
         defSb.append("}\n\n");
+
+        emitEnumStaticClosureDefs(ci, ei, valsClos, valOfClos, fromValClos, defSb);
 
         // 2. valueOf(name)
         defSb.append("static ")
@@ -276,6 +325,108 @@ final class CppEnumEmitter {
                         .append("];\n");
             }
             defSb.append("    return ").append(ptrType).append("();\n}\n\n");
+        }
+    }
+
+    static boolean hasDynamicEnumInit(ClassInfo ci) {
+        if (ci.hir.staticBlock() != null) return true;
+        if (ci.hir.enumInfo() != null) {
+            for (HirEnumInfo.HirEnumConstant ec : ci.hir.enumInfo().constants()) {
+                if (ec.initExpr() != null) return true;
+            }
+        }
+        return false;
+    }
+
+    private void bindEnumStaticMethodClosure(
+            EmitCtx ctx, ClassInfo ci, String memberName, String closGlobal) {
+        String g = ci.staticFieldGlobals.get(memberName);
+        if (g == null) return;
+        CppType gt = ci.staticFieldTypes.get(memberName);
+        CppVal closVal =
+                new CppVal(
+                        "babble::BabbleAny::retain(reinterpret_cast<babble::BabbleObj*>(const_cast<babble::BabbleClosure*>(&"
+                                + closGlobal
+                                + ")))",
+                        CppTypes.ANY_NON_NULL);
+        ctx.emitLine(g + " = " + fe.exprs.coerce(ctx, closVal, gt, ci.hir.line()).expr() + ";");
+        ctx.emitLine(g + "_def = true;");
+    }
+
+    private void emitEnumStaticClosureDefs(
+            ClassInfo ci,
+            HirEnumInfo ei,
+            String valsClos,
+            String valOfClos,
+            String fromValClos,
+            StringBuilder defSb) {
+        String valsTramp = ci.enumInitFnName + "_gen_values";
+        defSb.append("static babble::BabbleAny ")
+                .append(valsTramp)
+                .append(
+                        "(const babble::BabbleHeader*, const babble::BabbleAny*, const babble::RcStr*, int32_t _n, uint32_t _site) {\n");
+        defSb.append(
+                "    if (_n != 0) babble::bb_throw_msg(\"Too many positional arguments\", _site);\n");
+        defSb.append("    ").append(ci.enumInitFnName).append("();\n");
+        defSb.append("    return babble::BabbleAny(")
+                .append(ci.enumValuesListName)
+                .append(");\n}\n");
+        defSb.append("const babble::BabbleClosure ")
+                .append(valsClos)
+                .append(" = {{babble::kImmortalRc, 0, babble::TypeIds::kClosure}, &")
+                .append(valsTramp)
+                .append(", nullptr, nullptr, nullptr, \"values\"};\n\n");
+
+        String valOfTramp = ci.enumInitFnName + "_gen_valueOf";
+        defSb.append("static babble::BabbleAny ")
+                .append(valOfTramp)
+                .append(
+                        "(const babble::BabbleHeader*, const babble::BabbleAny* _a, const babble::RcStr*, int32_t _n, uint32_t _site) {\n");
+        defSb.append(
+                "    if (_n < 1) babble::bb_throw_msg(\"Missing required argument: name\", _site);\n");
+        defSb.append(
+                "    if (_n > 1) babble::bb_throw_msg(\"Too many positional arguments\", _site);\n");
+        defSb.append("    if (!_a[0].is_null() && _a[0]->hdr.type_id != babble::TypeIds::kString) ")
+                .append("babble::bb_throw_type_err(\"string\", &_a[0]->hdr, _site);\n");
+        defSb.append("    babble::RcStr _nm = _a[0].is_null() ? babble::RcStr() : ")
+                .append(
+                        "babble::RcStr::retain(reinterpret_cast<const babble::BabbleString*>(&_a[0]->hdr));\n");
+        defSb.append("    auto _r = ").append(valueOfFnName(ci)).append("(_nm);\n");
+        defSb.append("    return _r.is_null() ? babble::BabbleAny() : babble::BabbleAny(_r);\n}\n");
+        defSb.append("const babble::BabbleClosure ")
+                .append(valOfClos)
+                .append(" = {{babble::kImmortalRc, 0, babble::TypeIds::kClosure}, &")
+                .append(valOfTramp)
+                .append(", nullptr, nullptr, nullptr, \"valueOf\"};\n\n");
+
+        if (ei.hasValue()) {
+            String fvTramp = ci.enumInitFnName + "_gen_fromValue";
+            defSb.append("static babble::BabbleAny ")
+                    .append(fvTramp)
+                    .append(
+                            "(const babble::BabbleHeader*, const babble::BabbleAny* _a, const babble::RcStr*, int32_t _n, uint32_t _site) {\n");
+            defSb.append(
+                    "    if (_n < 1) babble::bb_throw_msg(\"Missing required argument: value\", _site);\n");
+            defSb.append(
+                    "    if (_n > 1) babble::bb_throw_msg(\"Too many positional arguments\", _site);\n");
+            EmitCtx fctx = new EmitCtx(ci.mod, null, ci.shape.name() + ".fromValue", CppTypes.ANY);
+            fctx.indent = 1;
+            CppVal unb =
+                    fe.exprs.coercions.emitCheckedConvertFromAny(
+                            fctx, "_a[0]", null, ci.enumValueCppType, "_site", ci.hir.line());
+            defSb.append(fctx.out);
+            defSb.append("    auto _r = ")
+                    .append(fromValueFnName(ci))
+                    .append('(')
+                    .append(unb.expr())
+                    .append(");\n");
+            defSb.append(
+                    "    return _r.is_null() ? babble::BabbleAny() : babble::BabbleAny(_r);\n}\n");
+            defSb.append("const babble::BabbleClosure ")
+                    .append(fromValClos)
+                    .append(" = {{babble::kImmortalRc, 0, babble::TypeIds::kClosure}, &")
+                    .append(fvTramp)
+                    .append(", nullptr, nullptr, nullptr, \"fromValue\"};\n\n");
         }
     }
 

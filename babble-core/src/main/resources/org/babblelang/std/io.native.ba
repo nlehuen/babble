@@ -1,7 +1,25 @@
-;; Layer 3: Native C++17 / Cosmopolitan console stream overlay for std/io (BIP050-I2, BIP051-D4).
+;; Layer 3: Native C++17 / Cosmopolitan overlay for std/io (BIP050-I3, BIP051-D4, BIP051-D7).
+;; Supports POSIX files, directories, console streams, and Cosmopolitan /zip/... virtual paths.
 
 def core = import("./internal/io_core.ba")
 def text = import("std/text")
+
+axiom native.rt.io_last_err_kind: fn io nothrow (): int
+axiom native.rt.io_last_err_msg: fn io (): string
+axiom native.rt.io_open_read: fn io (path: string): int
+axiom native.rt.io_open_write: fn io (path: string, append: bool): int
+axiom native.rt.io_read_fd: fn io (fd: int, buf: mut array of byte, offset: int, len: int): int
+axiom native.rt.io_write_fd: fn io (fd: int, buf: array of byte, offset: int, len: int): int
+axiom native.rt.io_flush_fd: fn io nothrow (fd: int): int
+axiom native.rt.io_close_fd: fn io (fd: int): int
+axiom native.rt.io_exists: fn io nothrow (path: string): bool
+axiom native.rt.io_is_file: fn io nothrow (path: string): bool
+axiom native.rt.io_is_dir: fn io nothrow (path: string): bool
+axiom native.rt.io_stat_raw: fn io (path: string): tuple of (bool, long, bool, bool, long)
+axiom native.rt.io_list_dir_raw: fn io (path: string): shared (list of string)?
+axiom native.rt.io_mkdirs: fn io (path: string): int
+axiom native.rt.io_remove: fn io nothrow (path: string): bool
+axiom native.rt.io_rename: fn io (from: string, to: string): int
 
 export def IoErrorKind = core.IoErrorKind
 export def IoError = core.IoError
@@ -25,28 +43,156 @@ export def FileReader = core.FileReader
 export def FileWriter = core.FileWriter
 export def Fs = core.Fs
 
-def NativeEmptyStdin = class () implements core.Reader (
-    def read = fn io mut (buf: mut array of byte, offset: int = 0, len: int = -1): int -> (0)
+def kindFromOrd = fn (ord: int): core.IoErrorKind -> (
+    if ord == 0 then (core.IoErrorKind.NOT_FOUND) else if ord == 1 then (core.IoErrorKind.PERMISSION_DENIED) else if ord == 2 then (core.IoErrorKind.ALREADY_EXISTS) else if ord == 3 then (core.IoErrorKind.IS_DIRECTORY) else if ord == 4 then (core.IoErrorKind.NOT_DIRECTORY) else if ord == 5 then (core.IoErrorKind.BROKEN_PIPE) else if ord == 6 then (core.IoErrorKind.UNEXPECTED_EOF) else if ord == 7 then (core.IoErrorKind.INVALID_DATA) else if ord == 8 then (core.IoErrorKind.UNSUPPORTED) else (core.IoErrorKind.OTHER)
 )
 
-def NativeStdWriter = class (private def isErr: bool) implements core.Writer (
+def lastIoError = fn io (path: string?): core.IoError -> (
+    core.IoError(kindFromOrd(native.rt.io_last_err_kind()), native.rt.io_last_err_msg(), path)
+)
+
+def NativeFileReader = class (
+    private def handleId: int,
+    private def pathStr: string
+) implements core.FileReader (
+    def read = fn io mut (buf: mut array of byte, offset: int = 0, len: int = -1): int -> (
+        def actualLen = if len < 0 then (buf.size() - offset) else (len)
+        if actualLen == 0 then (return 0)
+        def n = native.rt.io_read_fd(this.handleId, buf, offset, actualLen)
+        if n < 0 then (throw lastIoError(this.pathStr))
+        n
+    )
+
+    def close = fn io mut (): null -> (
+        if native.rt.io_close_fd(this.handleId) < 0 then (throw lastIoError(this.pathStr))
+        null
+    )
+)
+
+def NativeFileWriter = class (
+    private def handleId: int,
+    private def pathStr: string
+) implements core.FileWriter (
     def write = fn io mut (buf: array of byte, offset: int = 0, len: int = -1): int -> (
         def actualLen = if len < 0 then (buf.size() - offset) else (len)
         if actualLen == 0 then (return 0)
-        def slice = array of byte (actualLen)
-        var i = 0
-        while i < actualLen then (
-            slice.set(i, buf.get(offset + i))
-            i += 1
-        )
-        def s = text.decodeUtf8Lossy(slice)
-        if this.isErr then (print(s, to: STDERR)) else (print(s))
-        actualLen
+        def n = native.rt.io_write_fd(this.handleId, buf, offset, actualLen)
+        if n < 0 then (throw lastIoError(this.pathStr))
+        n
     )
 
-    def flush = fn io mut (): null -> (null)
+    def flush = fn io mut (): null -> (
+        discard(native.rt.io_flush_fd(this.handleId))
+        null
+    )
+
+    def close = fn io mut (): null -> (
+        if native.rt.io_close_fd(this.handleId) < 0 then (throw lastIoError(this.pathStr))
+        null
+    )
 )
 
-export def stdin: mut core.Reader = NativeEmptyStdin()
-export def stdout: mut core.Writer = NativeStdWriter(false)
-export def stderr: mut core.Writer = NativeStdWriter(true)
+def NativeFs = class () implements core.Fs (
+    def openRead = fn io (p: core.Path | string): mut unique core.FileReader -> (
+        def ps = core.pathString(p)
+        def fd = native.rt.io_open_read(ps)
+        if fd < 0 then (throw lastIoError(ps))
+        NativeFileReader(fd, ps)
+    )
+
+    def openWrite = fn io (p: core.Path | string, append: bool = false): mut unique core.FileWriter -> (
+        def ps = core.pathString(p)
+        def fd = native.rt.io_open_write(ps, append)
+        if fd < 0 then (throw lastIoError(ps))
+        NativeFileWriter(fd, ps)
+    )
+
+    def readBytes = fn io (p: core.Path | string): mut unique array of byte -> (
+        core.using(this.openRead(p), fn io (r: mut core.FileReader): mut unique array of byte -> (
+            core.readAllBytes(r)
+        ))
+    )
+
+    def readText = fn io (p: core.Path | string): string -> (
+        text.decodeUtf8Lossy(this.readBytes(p))
+    )
+
+    def writeBytes = fn io (p: core.Path | string, data: array of byte): null -> (
+        core.using(this.openWrite(p, false), fn io (w: mut core.FileWriter): int -> (
+            w.write(data, 0, data.size())
+        ))
+        null
+    )
+
+    def writeText = fn io (p: core.Path | string, content: string): null -> (
+        this.writeBytes(p, text.encodeUtf8(content))
+    )
+
+    def exists = fn io (p: core.Path | string): bool -> (native.rt.io_exists(core.pathString(p)))
+    def isFile = fn io (p: core.Path | string): bool -> (native.rt.io_is_file(core.pathString(p)))
+    def isDir = fn io (p: core.Path | string): bool -> (native.rt.io_is_dir(core.pathString(p)))
+
+    def listDir = fn io (p: core.Path | string): list of string -> (
+        def ps = core.pathString(p)
+        def res = native.rt.io_list_dir_raw(ps)
+        if res == null then (throw lastIoError(ps))
+        res
+    )
+
+    def mkdirs = fn io (p: core.Path | string): null -> (
+        def ps = core.pathString(p)
+        if native.rt.io_mkdirs(ps) < 0 then (throw lastIoError(ps))
+        null
+    )
+
+    def remove = fn io (p: core.Path | string): bool -> (native.rt.io_remove(core.pathString(p)))
+
+    def rename = fn io (from: core.Path | string, to: core.Path | string): null -> (
+        def fsStr = core.pathString(from)
+        def tsStr = core.pathString(to)
+        if native.rt.io_rename(fsStr, tsStr) < 0 then (throw lastIoError(fsStr))
+        null
+    )
+
+    def stat = fn io (p: core.Path | string): core.Metadata -> (
+        def ps = core.pathString(p)
+        def st = native.rt.io_stat_raw(ps)
+        if not st.get(0) then (throw lastIoError(ps))
+        core.Metadata(st.get(1), st.get(2), st.get(3), st.get(4))
+    )
+)
+
+def NativeStdinReader = class () implements core.Reader (
+    def read = fn io mut (buf: mut array of byte, offset: int = 0, len: int = -1): int -> (
+        def actualLen = if len < 0 then (buf.size() - offset) else (len)
+        if actualLen == 0 then (return 0)
+        def n = native.rt.io_read_fd(0, buf, offset, actualLen)
+        if n < 0 then (throw lastIoError(null))
+        n
+    )
+)
+
+def NativeStdWriter = class (private def fd: int) implements core.Writer (
+    def write = fn io mut (buf: array of byte, offset: int = 0, len: int = -1): int -> (
+        def actualLen = if len < 0 then (buf.size() - offset) else (len)
+        if actualLen == 0 then (return 0)
+        def n = native.rt.io_write_fd(this.fd, buf, offset, actualLen)
+        if n < 0 then (throw lastIoError(null))
+        n
+    )
+
+    def flush = fn io mut (): null -> (
+        discard(native.rt.io_flush_fd(this.fd))
+        null
+    )
+)
+
+export def fs: core.Fs = NativeFs()
+export def stdin: mut core.Reader = NativeStdinReader()
+export def stdout: mut core.Writer = NativeStdWriter(1)
+export def stderr: mut core.Writer = NativeStdWriter(2)
+
+export def readText = fn io (p: core.Path | string, fsObj: core.Fs = fs): string -> (fsObj.readText(p))
+export def writeText = fn io (p: core.Path | string, content: string, fsObj: core.Fs = fs): null -> (
+    fsObj.writeText(p, content)
+)

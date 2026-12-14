@@ -176,7 +176,7 @@ No such export: missingExport in ce_mod_a.ba
 ## Case 8
 
 ```babble
-;; skip wasm: not portable: java.lang.Runnable
+;; skip wasm, native: not portable: java.lang.Runnable
 def m = import("ce_mod_a.ba")
 def ec = m.ExportCls(5)
 var out = 0
@@ -226,7 +226,7 @@ Type error: expected Dup, got Dup (expected ce_mod_b.ba#Dup, got ce_mod_a.ba#Dup
 ## Case 12
 
 ```babble
-;; skip wasm: not portable: Java package import: java.lang
+;; skip wasm, native: not portable: Java package import: java.lang
 def m = import("mod_tc_infer.ba")
 def b: m.Box of int = m.Box(9)
 def f: fn (v: int): int = m.id
@@ -240,7 +240,7 @@ assert(f(8) == 8)
 ## Case 13
 
 ```babble
-;; skip wasm: not portable: Java package import: java.lang
+;; skip wasm, native: not portable: Java package import: java.lang
 def lang = import("java.lang")
 def MyRun = class (var ran: bool) implements lang.Runnable (
     def run = fn mut () -> ( this.ran = true )
@@ -255,7 +255,7 @@ assert(r.ran and sb.toString() == "hi" and not it.hasNext())
 ## Case 14
 
 ```babble
-;; skip wasm: not portable: java.util.AbstractMap$SimpleEntry.getValue
+;; skip wasm, native: not portable: java.util.AbstractMap$SimpleEntry.getValue
 def m = import("ec_mod.ba")
 assert(m.exportedNum == 42)
 assert(m.exportedPair.getValue() == 7)
@@ -264,7 +264,7 @@ assert(m.exportedPair.getValue() == 7)
 ## Case 15
 
 ```babble
-;; skip wasm: not portable: java.lang.Runnable
+;; skip wasm, native: not portable: java.lang.Runnable
 def I = interface ( def f: fn (): int )
 def ma = import("/fe_mod_a.ba")
 def C2 = class (def n: int) implements I, ma.sub.IB, java.lang.Runnable (

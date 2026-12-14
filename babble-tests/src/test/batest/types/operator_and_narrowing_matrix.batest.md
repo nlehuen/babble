@@ -31,7 +31,7 @@ assert(f1(3) == 7 and f2(3) == 7 and f3(2) == 2.0 and f4(2, 1.5) == 4.0)
 ```babble
 ;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: unsupported: non-null assertion '!'
-;; skip wasm: not portable: java.math.BigDecimal.valueOf
+;; skip wasm, native: not portable: java.math.BigDecimal.valueOf
 def n: java.lang.Number = java.math.BigDecimal.valueOf(6)!
 assert(n + 2 == 8.0 and 2 + n == 8.0 and n / 2 == 3.0 and -n == -6.0)
 def Box = class (def v: int) ()
@@ -78,7 +78,7 @@ No such member: neg
 ```babble
 ;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: stuck: No such name: java
-;; skip wasm: not portable: java.math.BigInteger.valueOf
+;; skip wasm, native: not portable: java.math.BigInteger.valueOf
 def a = java.math.BigInteger.valueOf(3)
 def b = java.math.BigInteger.valueOf(5)
 def dead = fn io (flag: bool): bool -> (
@@ -92,7 +92,7 @@ assert(dead(false))
 ```babble
 ;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: unsupported: non-null assertion '!'
-;; skip wasm: not portable: java.lang.RuntimeException
+;; skip wasm, native: not portable: java.lang.RuntimeException
 def dead2 = fn io (flag: bool): int -> (
     if flag then ( -(throw java.lang.RuntimeException("x")) ) else ( 1 )
 )

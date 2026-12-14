@@ -5,7 +5,7 @@
 ```babble
 ;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: stuck: No such name: import
-;; skip wasm: not portable: Java package import: java.lang
+;; skip wasm, native: not portable: Java package import: java.lang
 def jl = import("java.lang")
 def Vec2 = record (x: double, y: double) () static (
     def zero = this(0.0, 0.0)
@@ -252,7 +252,7 @@ fn Counter.run (n:int) -> int {nothrow mut unique}
 ```babble
 ;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: stuck: No such name: java
-;; skip wasm: not portable: java.lang.StringBuilder
+;; skip wasm, native: not portable: java.lang.StringBuilder
 def log = java.lang.StringBuilder()
 def kick = fn io (): int -> ( log.append("k"); 1 )
 def _ran = kick()

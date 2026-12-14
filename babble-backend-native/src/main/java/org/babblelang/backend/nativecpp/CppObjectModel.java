@@ -76,22 +76,30 @@ final class CppObjectModel implements CppTypes.TypeResolver {
         final String itableStructName;
         final String classValName;
         final String staticInitFnName;
+        final boolean perEval;
+        final String evalStructName;
         final List<ITableSlot> slots = new ArrayList<>();
         final Map<String, ITableSlot> slotByKey = new LinkedHashMap<>();
         final Set<String> allSuperIfaceIds = new LinkedHashSet<>();
+        final List<CaptureFieldInfo> captures = new ArrayList<>();
+        final Map<Integer, CaptureFieldInfo> captureByVarId = new LinkedHashMap<>();
         final Map<String, String> staticFieldGlobals = new LinkedHashMap<>();
         final Map<String, CppType> staticFieldTypes = new LinkedHashMap<>();
+        final Map<String, Boolean> staticFieldMutable = new LinkedHashMap<>();
 
-        IfaceInfo(int ifaceId, ModuleEntry mod, HirInterface hir) {
+        IfaceInfo(int ifaceId, ModuleEntry mod, HirInterface hir, boolean perEval) {
             this.ifaceId = ifaceId;
             this.mod = mod;
             this.hir = hir;
             this.babbleTypeId = hir.typeId();
             this.jvmName = hir.jvmName();
+            this.perEval = perEval;
             String clean = CppNameMangler.sanitize(hir.displayName());
-            this.itableStructName = "ITable_m" + mod.index + "_i" + hir.id() + "_" + clean;
-            this.classValName = "g_ifaceval_m" + mod.index + "_i" + hir.id() + "_" + clean;
-            this.staticInitFnName = "iface_sinit_m" + mod.index + "_i" + hir.id() + "_" + clean;
+            String tag = "m" + mod.index + "_i" + hir.id() + "_" + clean;
+            this.itableStructName = "ITable_" + tag;
+            this.classValName = "g_ifaceval_" + tag;
+            this.staticInitFnName = "iface_sinit_" + tag;
+            this.evalStructName = "EvalIface_" + tag;
         }
     }
 
@@ -107,6 +115,11 @@ final class CppObjectModel implements CppTypes.TypeResolver {
         final boolean isPodRecord;
         final boolean acyclic;
         final boolean copyableValue;
+        final boolean perEval;
+        final boolean evaluatedOnce;
+        int podByteSize;
+        final String evalStructName;
+        final Map<Integer, Integer> methodTdzOrdinals;
         final String classValName;
         final String staticInitFnName;
         final String objectSingletonName;
@@ -123,6 +136,7 @@ final class CppObjectModel implements CppTypes.TypeResolver {
 
         final Map<String, String> staticFieldGlobals = new LinkedHashMap<>();
         final Map<String, CppType> staticFieldTypes = new LinkedHashMap<>();
+        final Map<String, Boolean> staticFieldMutable = new LinkedHashMap<>();
 
         // Enum metadata (populated when hir.isEnum())
         String enumInitFnName;
@@ -136,7 +150,10 @@ final class CppObjectModel implements CppTypes.TypeResolver {
                 HirClass hir,
                 boolean isPodRecord,
                 boolean acyclic,
-                boolean copyableValue) {
+                boolean copyableValue,
+                boolean perEval,
+                boolean evaluatedOnce,
+                Map<Integer, Integer> methodTdzOrdinals) {
             this.runtimeTypeId = runtimeTypeId;
             this.mod = mod;
             this.hir = hir;
@@ -146,10 +163,14 @@ final class CppObjectModel implements CppTypes.TypeResolver {
             this.isPodRecord = isPodRecord;
             this.acyclic = acyclic;
             this.copyableValue = copyableValue;
+            this.perEval = perEval;
+            this.evaluatedOnce = evaluatedOnce;
+            this.methodTdzOrdinals = methodTdzOrdinals;
             String clean = CppNameMangler.sanitize(hir.displayName());
             String tag = "m" + mod.index + "_c" + hir.id() + "_" + clean;
             this.structName = "Cls_" + tag;
             this.podStructName = isPodRecord ? "Pod_" + tag : null;
+            this.evalStructName = "EvalCls_" + tag;
             this.classValName = "g_clsval_" + tag;
             this.staticInitFnName = "cls_sinit_" + tag;
             this.objectSingletonName = hir.isObject() ? "g_obj_" + tag : null;
@@ -253,6 +274,13 @@ final class CppObjectModel implements CppTypes.TypeResolver {
         return staticFnOwnerIface.get(key(modIdx, fnId));
     }
 
+    boolean isPerEvalStaticFn(int modIdx, int fnId) {
+        ClassInfo ci = staticOwnerClassForFn(modIdx, fnId);
+        if (ci != null && ci.perEval) return true;
+        IfaceInfo ii = staticOwnerIfaceForFn(modIdx, fnId);
+        return ii != null && ii.perEval;
+    }
+
     @Override
     public CppType resolveByTypeId(
             String typeId, Capability cap, BorrowFlavor borrow, boolean nullable) {
@@ -332,8 +360,12 @@ final class CppObjectModel implements CppTypes.TypeResolver {
         for (ModuleEntry me : modules) {
             HirModule hir = me.input.hir();
             mergedHierarchies.putAll(hir.typeHierarchies());
+            Set<Integer> onceClasses = CppHirPredicates.evaluatedOnceClassIds(hir);
+            Set<Integer> onceIfaces = CppHirPredicates.evaluatedOnceIfaceIds(hir);
             for (HirInterface hi : hir.interfaces().values()) {
-                IfaceInfo ii = new IfaceInfo(allIfaces.size(), me, hi);
+                boolean hasDefaultCap = hasCapturingInterfaceDefault(hir, hi);
+                boolean perEval = !onceIfaces.contains(hi.id()) || hasDefaultCap;
+                IfaceInfo ii = new IfaceInfo(allIfaces.size(), me, hi, perEval);
                 allIfaces.add(ii);
                 ifaceByModAndId.put(key(me.index, hi.id()), ii);
                 if (ii.babbleTypeId != null) {
@@ -342,17 +374,39 @@ final class CppObjectModel implements CppTypes.TypeResolver {
                 if (ii.jvmName != null) {
                     ifaceByJvm.putIfAbsent(stripJvmDesc(ii.jvmName), ii);
                 }
+                for (HirExpr s : hi.body()) {
+                    if (s instanceof HirExpr.Def d
+                            && d.target() != null
+                            && d.target().kind() == LoweringTargets.DefKind.STATIC) {
+                        markStaticOwnerExpr(me, d.value(), null, ii);
+                    }
+                }
+                if (hi.staticBlock() != null) {
+                    for (HirExpr s : hi.staticBlock().body()) {
+                        markStaticOwnerExpr(me, s, null, ii);
+                    }
+                }
             }
             for (HirClass hc : hir.classes().values()) {
-                boolean pod = qualifiesAsPodRecord(hc);
+                boolean evalOnce = onceClasses.contains(hc.id());
+                boolean perEval = !hc.isEnum() && (!evalOnce || !hc.capturedVars().isEmpty());
+                int podSz = !perEval ? computePodRecordByteSize(hc) : -1;
+                boolean pod = podSz >= 0;
                 boolean hasCellCap =
                         hc.params().stream().anyMatch(p -> p.var() != null && p.var().cell())
                                 || hc.declaredVars().stream().anyMatch(HirVar::cell);
                 boolean acyclic =
-                        (hc.acyclic() && !hasCellCap) || hc.shape().isValue() || hc.isEnum();
+                        !perEval
+                                && ((hc.acyclic() && !hasCellCap)
+                                        || hc.shape().isValue()
+                                        || hc.isEnum());
                 boolean copyable = hc.shape().isValue() || hc.isEnum();
+                Map<Integer, Integer> mtdz = CppHirPredicates.methodTdzOrdinals(hc);
                 int rtid = 64 + allClasses.size();
-                ClassInfo ci = new ClassInfo(rtid, me, hc, pod, acyclic, copyable);
+                ClassInfo ci =
+                        new ClassInfo(
+                                rtid, me, hc, pod, acyclic, copyable, perEval, evalOnce, mtdz);
+                ci.podByteSize = Math.max(0, podSz);
                 allClasses.add(ci);
                 classByModAndId.put(key(me.index, hc.id()), ci);
                 if (ci.babbleTypeId != null) {
@@ -360,6 +414,18 @@ final class CppObjectModel implements CppTypes.TypeResolver {
                 }
                 if (ci.jvmName != null) {
                     classByJvm.putIfAbsent(stripJvmDesc(ci.jvmName), ci);
+                }
+                for (HirExpr s : hc.body()) {
+                    if (s instanceof HirExpr.Def d
+                            && d.target() != null
+                            && d.target().kind() == LoweringTargets.DefKind.STATIC) {
+                        markStaticOwnerExpr(me, d.value(), ci, null);
+                    }
+                }
+                if (hc.staticBlock() != null) {
+                    for (HirExpr s : hc.staticBlock().body()) {
+                        markStaticOwnerExpr(me, s, ci, null);
+                    }
                 }
             }
         }
@@ -386,7 +452,21 @@ final class CppObjectModel implements CppTypes.TypeResolver {
         return false;
     }
 
-    private static boolean qualifiesAsPodRecord(HirClass hc) {
+    private static boolean hasCapturingInterfaceDefault(HirModule hir, HirInterface hi) {
+        for (int fnId : hi.defaultFunctionIds().values()) {
+            HirFunction f = hir.functions().get(fnId);
+            if (f != null && !f.capturedVars().isEmpty()) return true;
+        }
+        for (List<Integer> ids : hi.defaultOverloadFunctionIds().values()) {
+            for (int fnId : ids) {
+                HirFunction f = hir.functions().get(fnId);
+                if (f != null && !f.capturedVars().isEmpty()) return true;
+            }
+        }
+        return false;
+    }
+
+    private static int computePodRecordByteSize(HirClass hc) {
         if (!hc.shape().isValue()
                 || hc.isEnum()
                 || hc.isObject()
@@ -394,27 +474,22 @@ final class CppObjectModel implements CppTypes.TypeResolver {
                 || !hc.capturedVars().isEmpty()
                 || hasInternalMethodCaptures(hc)
                 || hc.constructors().size() > 1) {
-            return false;
+            return -1;
         }
         ClassShape shape = hc.shape();
         PrimitiveKind[] kinds = hc.memberKinds();
         int offset = 0;
         int maxAlign = 1;
         for (int m = 0; m < shape.memberCount(); m++) {
-            if (shape.isMethod(m)) {
-                continue;
-            }
+            if (shape.isMethod(m)) continue;
             PrimitiveKind k = m < kinds.length ? kinds[m] : PrimitiveKind.NONE;
-            if (!k.isPrimitive()) {
-                return false;
-            }
+            if (!k.isPrimitive()) return -1;
             int sz = CppTypes.scalarByteSize(k);
             maxAlign = Math.max(maxAlign, sz);
-            offset = (offset + (sz - 1)) & ~(sz - 1);
-            offset += sz;
+            offset = ((offset + (sz - 1)) & ~(sz - 1)) + sz;
         }
         int totalAligned = (offset + (maxAlign - 1)) & ~(maxAlign - 1);
-        return totalAligned <= 32;
+        return totalAligned <= 32 ? Math.max(1, totalAligned) : -1;
     }
 
     void resolveLayoutsAndITables() {
@@ -431,11 +506,13 @@ final class CppObjectModel implements CppTypes.TypeResolver {
                 ii.allSuperIfaceIds.add(ii.babbleTypeId);
             }
             buildInterfaceSlots(ii, thi);
+            collectInterfaceCaptures(ii);
             populateStaticFields(
                     ii.hir.shape(),
-                    "g_istatic_m" + ii.mod.index + "_i" + ii.hir.id(),
+                    ii.perEval ? "sf" : "g_istatic_m" + ii.mod.index + "_i" + ii.hir.id(),
                     ii.staticFieldGlobals,
-                    ii.staticFieldTypes);
+                    ii.staticFieldTypes,
+                    ii.staticFieldMutable);
         }
 
         // 2. Class fields, captures, constructors, enum backing types, and interface bitsets
@@ -444,9 +521,10 @@ final class CppObjectModel implements CppTypes.TypeResolver {
             ClassShape shape = ci.shape;
             populateStaticFields(
                     shape,
-                    "g_cstatic_m" + ci.mod.index + "_c" + hc.id(),
+                    ci.perEval ? "sf" : "g_cstatic_m" + ci.mod.index + "_c" + hc.id(),
                     ci.staticFieldGlobals,
-                    ci.staticFieldTypes);
+                    ci.staticFieldTypes,
+                    ci.staticFieldMutable);
 
             if (hc.isEnum() && hc.enumInfo() != null && hc.enumInfo().hasValue()) {
                 HirEnumInfo ei = hc.enumInfo();
@@ -492,7 +570,7 @@ final class CppObjectModel implements CppTypes.TypeResolver {
                         }
                     }
                     boolean mutable = shape.isMutable(m);
-                    boolean needsDef = !hc.allDefFieldsFinalSafe() && !ci.isPodRecord;
+                    boolean needsDef = (!hc.allDefFieldsFinalSafe() || mutable) && !ci.isPodRecord;
                     FieldInfo fi =
                             new FieldInfo(
                                     m,
@@ -584,28 +662,28 @@ final class CppObjectModel implements CppTypes.TypeResolver {
 
             // Constructors
             buildClassConstructors(ci);
-
-            // Index static-method & static-block functions (and nested lambdas) for static `this`
-            for (HirExpr s : hc.body()) {
-                if (s instanceof HirExpr.Def d
-                        && d.target() != null
-                        && d.target().kind() == LoweringTargets.DefKind.STATIC) {
-                    markStaticOwnerExpr(ci.mod, d.value(), ci, null);
-                }
-            }
-            if (hc.staticBlock() != null) {
-                for (HirExpr s : hc.staticBlock().body()) {
-                    markStaticOwnerExpr(ci.mod, s, ci, null);
-                }
-            }
         }
-        for (IfaceInfo ii : allIfaces) {
-            for (HirExpr s : ii.hir.body()) {
-                if (s instanceof HirExpr.Def d
-                        && d.target() != null
-                        && d.target().kind() == LoweringTargets.DefKind.STATIC) {
-                    markStaticOwnerExpr(ii.mod, d.value(), null, ii);
-                }
+    }
+
+    private void collectInterfaceCaptures(IfaceInfo ii) {
+        HirModule hir = ii.mod.input.hir();
+        List<Integer> fnIds = new ArrayList<>(ii.hir.defaultFunctionIds().values());
+        ii.hir.defaultOverloadFunctionIds().values().forEach(fnIds::addAll);
+        for (int fnId : fnIds) {
+            HirFunction f = hir.functions().get(fnId);
+            if (f == null) continue;
+            for (HirVar cv : f.capturedVars()) {
+                if (ii.captureByVarId.containsKey(cv.id())) continue;
+                CppType baseT = resolveVarPayloadType(ii.mod, cv);
+                CaptureFieldInfo cfi =
+                        new CaptureFieldInfo(
+                                cv,
+                                "cap_" + cv.id() + "_" + CppNameMangler.sanitize(cv.name()),
+                                baseT,
+                                cv.cell(),
+                                true);
+                ii.captures.add(cfi);
+                ii.captureByVarId.put(cv.id(), cfi);
             }
         }
     }
@@ -649,7 +727,8 @@ final class CppObjectModel implements CppTypes.TypeResolver {
             ClassShape shape,
             String prefix,
             Map<String, String> globalsOut,
-            Map<String, CppType> typesOut) {
+            Map<String, CppType> typesOut,
+            Map<String, Boolean> mutOut) {
         if (shape == null) return;
         for (int s = 0; s < shape.staticCount(); s++) {
             String sName = shape.staticMember(s);
@@ -669,6 +748,7 @@ final class CppObjectModel implements CppTypes.TypeResolver {
             }
             globalsOut.put(sName, prefix + "_" + s + "_" + CppNameMangler.sanitize(sName));
             typesOut.put(sName, st);
+            mutOut.put(sName, shape.isStaticMutable(s));
         }
     }
 
@@ -698,7 +778,7 @@ final class CppObjectModel implements CppTypes.TypeResolver {
         for (Map.Entry<String, LoweringTargets.MemberSpec> e : thi.interfaceMembers().entrySet()) {
             String mName = e.getKey();
             LoweringTargets.MemberSpec ms = e.getValue();
-            if (!ms.callable()) {
+            if (!ms.callable() && !ms.isOverloaded()) {
                 continue;
             }
             if (ms.isOverloaded()) {
@@ -869,244 +949,38 @@ final class CppObjectModel implements CppTypes.TypeResolver {
     }
 
     void emitStructsAndGlobals(StringBuilder sb) {
-        if (allClasses.isEmpty() && allIfaces.isEmpty()) {
-            return;
-        }
-        // 1. Forward declarations
-        for (ClassInfo ci : allClasses) {
-            if (ci.isPodRecord) {
-                sb.append("struct ").append(ci.podStructName).append(";\n");
-            }
-            sb.append("struct ").append(ci.structName).append(";\n");
-        }
-        for (IfaceInfo ii : allIfaces) {
-            sb.append("struct ").append(ii.itableStructName).append(";\n");
-        }
-        sb.append('\n');
-
-        // 2. <= 32B POD record value structs (topologically ordered so nested POD fields precede
-        // outer structs, though POD records contain only primitive scalars so all are independent!)
-        for (ClassInfo ci : allClasses) {
-            if (!ci.isPodRecord) continue;
-            sb.append("struct ").append(ci.podStructName).append(" {\n");
-            for (FieldInfo fi : ci.fields) {
-                sb.append("    ")
-                        .append(fi.type().cppName())
-                        .append(' ')
-                        .append(fi.cppName())
-                        .append('{')
-                        .append(fi.type().defaultInitExpr())
-                        .append("};\n");
-            }
-            sb.append("    bool operator==(const ")
-                    .append(ci.podStructName)
-                    .append("& o) const noexcept {\n");
-            if (ci.fields.isEmpty()) {
-                sb.append("        (void)o; return true;\n");
-            } else {
-                sb.append("        return ");
-                for (int i = 0; i < ci.fields.size(); i++) {
-                    if (i > 0) sb.append(" && ");
-                    FieldInfo fi = ci.fields.get(i);
-                    PrimitiveKind pk = ((CppType.Scalar) fi.type()).kind();
-                    if (pk == PrimitiveKind.DOUBLE) {
-                        sb.append("babble::bb_f64_total_cmp(")
-                                .append(fi.cppName())
-                                .append(", o.")
-                                .append(fi.cppName())
-                                .append(") == 0");
-                    } else if (pk == PrimitiveKind.FLOAT) {
-                        sb.append("babble::bb_f32_total_cmp(")
-                                .append(fi.cppName())
-                                .append(", o.")
-                                .append(fi.cppName())
-                                .append(") == 0");
-                    } else {
-                        sb.append(fi.cppName()).append(" == o.").append(fi.cppName());
-                    }
-                }
-                sb.append(";\n");
-            }
-            sb.append("    }\n");
-            sb.append("    bool operator!=(const ")
-                    .append(ci.podStructName)
-                    .append("& o) const noexcept { return !(*this == o); }\n");
-            sb.append("};\n\n");
-        }
-
-        // 3. Heap class/record/object/enum structs (topologically emit any class embedding a
-        // PodRecord after step 2, which is already complete!)
-        for (ClassInfo ci : allClasses) {
-            sb.append("struct ").append(ci.structName).append(" {\n");
-            sb.append("    static constexpr bool kIsAcyclic = ")
-                    .append(ci.acyclic ? "true" : "false")
-                    .append(";\n");
-            sb.append("    babble::BabbleHeader hdr;\n");
-            if (ci.hir.isEnum()) {
-                sb.append("    babble::RcStr enum_name;\n");
-                sb.append("    int32_t enum_ordinal{0};\n");
-                if (ci.hir.enumInfo() != null && ci.hir.enumInfo().hasValue()) {
-                    sb.append("    ")
-                            .append(ci.enumValueCppType.cppName())
-                            .append(" enum_value{")
-                            .append(ci.enumValueCppType.defaultInitExpr())
-                            .append("};\n");
-                }
-            } else {
-                for (FieldInfo fi : ci.fields) {
-                    sb.append("    ")
-                            .append(fi.type().cppName())
-                            .append(' ')
-                            .append(fi.cppName())
-                            .append('{')
-                            .append(fi.type().defaultInitExpr())
-                            .append("};\n");
-                    if (fi.needsDefFlag()) {
-                        sb.append("    bool ").append(fi.cppName()).append("_def{false};\n");
-                    }
-                }
-                for (CaptureFieldInfo cfi : ci.captures) {
-                    String capType =
-                            cfi.isCell()
-                                    ? "babble::mut_shared_ptr<babble::BabbleCell<"
-                                            + cfi.storageType().cppName()
-                                            + ">>"
-                                    : cfi.storageType().cppName();
-                    sb.append("    ")
-                            .append(capType)
-                            .append(' ')
-                            .append(cfi.cppName())
-                            .append("{};\n");
-                }
-            }
-            if (ci.isPodRecord) {
-                sb.append("    ").append(ci.podStructName).append(" to_pod() const noexcept {\n");
-                sb.append("        return ").append(ci.podStructName).append("{");
-                for (int i = 0; i < ci.fields.size(); i++) {
-                    if (i > 0) sb.append(", ");
-                    sb.append(ci.fields.get(i).cppName());
-                }
-                sb.append("};\n    }\n");
-                sb.append("    static babble::shared_ptr<const ")
-                        .append(ci.structName)
-                        .append("> box(const ")
-                        .append(ci.podStructName)
-                        .append("& p) {\n");
-                sb.append("        auto* b = babble::bb_alloc_raw<")
-                        .append(ci.structName)
-                        .append(">(")
-                        .append(ci.runtimeTypeId)
-                        .append(");\n");
-                for (FieldInfo fi : ci.fields) {
-                    sb.append("        b->")
-                            .append(fi.cppName())
-                            .append(" = p.")
-                            .append(fi.cppName())
-                            .append(";\n");
-                }
-                sb.append("        return babble::shared_ptr<const ")
-                        .append(ci.structName)
-                        .append(">::adopt(b);\n    }\n");
-                sb.append("    static babble::BabbleAny box_any(const ")
-                        .append(ci.podStructName)
-                        .append("& p) {\n");
-                sb.append("        return babble::BabbleAny(box(p));\n    }\n");
-            }
-            sb.append("};\n\n");
-        }
-
-        // 4. $ITable structs
-        for (IfaceInfo ii : allIfaces) {
-            sb.append("struct ").append(ii.itableStructName).append(" {\n");
-            for (ITableSlot slot : ii.slots) {
-                sb.append("    ")
-                        .append(slot.returnType().cppName())
-                        .append(" (*")
-                        .append(slot.cppFieldName())
-                        .append(")(const babble::BabbleHeader*");
-                for (CppType pt : slot.paramTypes()) {
-                    sb.append(", ").append(pt.cppName());
-                }
-                if (slot.hasOptMask()) {
-                    sb.append(", uint64_t");
-                }
-                sb.append(");\n");
-            }
-            sb.append("};\n\n");
-        }
-
-        // 5. Class/interface static globals, singleton globals, enum globals, and BabbleClassVal
-        // singletons
-        for (IfaceInfo ii : allIfaces) {
-            sb.append("static uint8_t ").append(ii.staticInitFnName).append("_state = 0;\n");
-            for (Map.Entry<String, String> se : ii.staticFieldGlobals.entrySet()) {
-                CppType st = ii.staticFieldTypes.get(se.getKey());
-                sb.append("static ")
-                        .append(st.cppName())
-                        .append(' ')
-                        .append(se.getValue())
-                        .append(" = ")
-                        .append(st.defaultInitExpr())
-                        .append(";\n");
-                sb.append("static bool ").append(se.getValue()).append("_def = false;\n");
-            }
-        }
-        for (ClassInfo ci : allClasses) {
-            sb.append("static uint8_t ").append(ci.staticInitFnName).append("_state = 0;\n");
-            for (Map.Entry<String, String> se : ci.staticFieldGlobals.entrySet()) {
-                CppType st = ci.staticFieldTypes.get(se.getKey());
-                sb.append("static ")
-                        .append(st.cppName())
-                        .append(' ')
-                        .append(se.getValue())
-                        .append(" = ")
-                        .append(st.defaultInitExpr())
-                        .append(";\n");
-                sb.append("static bool ").append(se.getValue()).append("_def = false;\n");
-            }
-            if (ci.hir.isObject()) {
-                CppType objT = ci.instanceType(Capability.MUT_SHARED, BorrowFlavor.NONE, true);
-                sb.append("static uint8_t ").append(ci.objectInitFnName).append("_state = 0;\n");
-                sb.append("static ")
-                        .append(objT.cppName())
-                        .append(' ')
-                        .append(ci.objectSingletonName)
-                        .append(" = ")
-                        .append(objT.defaultInitExpr())
-                        .append(";\n");
-            }
-            if (ci.hir.isEnum()) {
-                int count = ci.hir.enumInfo() != null ? ci.hir.enumInfo().constants().size() : 0;
-                sb.append("static uint8_t ").append(ci.enumInitFnName).append("_state = 0;\n");
-                sb.append("static babble::shared_ptr<const ")
-                        .append(ci.structName)
-                        .append("> ")
-                        .append(ci.enumConstArrayName)
-                        .append('[')
-                        .append(Math.max(1, count))
-                        .append("];\n");
-                sb.append("static babble::mut_shared_ptr<babble::BabbleList> ")
-                        .append(ci.enumValuesListName)
-                        .append(";\n");
-            }
-        }
-        sb.append('\n');
+        CppITableAndTypeTableEmitter.emitStructsAndGlobals(this, sb);
     }
 
     FunctionEntry findMethodFunction(ClassInfo ci, String memberName, int overloadAltIndex) {
-        if (overloadAltIndex >= 0) {
-            List<Integer> ovs = ci.hir.overloadMethodFunctionIds().get(memberName);
-            if (ovs != null && overloadAltIndex < ovs.size()) {
-                return ci.mod.functions.get(ovs.get(overloadAltIndex));
+        return findMethodFunction(ci, memberName, overloadAltIndex, null);
+    }
+
+    FunctionEntry findMethodFunction(
+            ClassInfo ci,
+            String memberName,
+            int overloadAltIndex,
+            LoweringTargets.FunctionSignature sig) {
+        boolean hasOverloads = ci.hir.overloadMethodFunctionIds().containsKey(memberName);
+        if (overloadAltIndex < 0 && !hasOverloads) {
+            Integer fnId = ci.hir.methodFunctionIds().get(memberName);
+            if (fnId != null) {
+                return ci.mod.functions.get(fnId);
+            }
+            Integer unbId = ci.hir.unboxedMethodFunctionIds().get(memberName);
+            if (unbId != null) {
+                return ci.mod.functions.get(unbId);
             }
         }
-        Integer fnId = ci.hir.methodFunctionIds().get(memberName);
-        if (fnId != null) {
-            return ci.mod.functions.get(fnId);
+        List<Integer> ovs = ci.hir.overloadMethodFunctionIds().get(memberName);
+        if (ovs != null && !ovs.isEmpty()) {
+            return matchOverloadCandidate(ci.mod, ovs, overloadAltIndex, sig);
         }
-        Integer unbId = ci.hir.unboxedMethodFunctionIds().get(memberName);
-        if (unbId != null) {
-            return ci.mod.functions.get(unbId);
+        if (overloadAltIndex >= 0 && !hasOverloads) {
+            Integer fnId = ci.hir.methodFunctionIds().get(memberName);
+            if (fnId != null) {
+                return ci.mod.functions.get(fnId);
+            }
         }
         return null;
     }
@@ -1116,11 +990,13 @@ final class CppObjectModel implements CppTypes.TypeResolver {
             String memberName,
             int overloadAltIndex,
             LoweringTargets.FunctionSignature sig) {
-        FunctionEntry own = findMethodFunction(ci, memberName, overloadAltIndex);
+        FunctionEntry own = findMethodFunction(ci, memberName, overloadAltIndex, sig);
         if (own != null) {
             return own;
         }
-        // Search implemented interfaces in reverse / specificity order for default method
+        if (overloadAltIndex < 0 && ci.fieldByName.containsKey(memberName)) {
+            return null;
+        }
         IfaceInfo bestIface = null;
         FunctionEntry bestFn = null;
         for (IfaceInfo cand : ci.implementedIfaces) {
@@ -1141,23 +1017,71 @@ final class CppObjectModel implements CppTypes.TypeResolver {
             String memberName,
             int overloadAltIndex,
             LoweringTargets.FunctionSignature sig) {
-        if (overloadAltIndex >= 0) {
-            List<Integer> ovs = ii.hir.defaultOverloadFunctionIds().get(memberName);
-            if (ovs != null && overloadAltIndex < ovs.size()) {
-                return ii.mod.functions.get(ovs.get(overloadAltIndex));
+        boolean hasOverloads = ii.hir.defaultOverloadFunctionIds().containsKey(memberName);
+        if (overloadAltIndex < 0 && !hasOverloads) {
+            Integer fnId = ii.hir.defaultFunctionIds().get(memberName);
+            if (fnId != null) {
+                return ii.mod.functions.get(fnId);
             }
         }
-        Integer fnId = ii.hir.defaultFunctionIds().get(memberName);
-        if (fnId != null) {
-            return ii.mod.functions.get(fnId);
-        }
         List<Integer> ovs = ii.hir.defaultOverloadFunctionIds().get(memberName);
-        if (ovs != null && sig != null) {
-            for (int id : ovs) {
-                FunctionEntry fe = ii.mod.functions.get(id);
-                if (fe != null && fe.hir().params().size() == sig.parameterKinds().length) {
-                    return fe;
+        if (ovs != null && !ovs.isEmpty()) {
+            return matchOverloadCandidate(ii.mod, ovs, overloadAltIndex, sig);
+        }
+        if (overloadAltIndex >= 0 && !hasOverloads) {
+            Integer fnId = ii.hir.defaultFunctionIds().get(memberName);
+            if (fnId != null) {
+                return ii.mod.functions.get(fnId);
+            }
+        }
+        return null;
+    }
+
+    private static FunctionEntry matchOverloadCandidate(
+            ModuleEntry mod,
+            List<Integer> fnIds,
+            int overloadAltIndex,
+            LoweringTargets.FunctionSignature targetSig) {
+        if (overloadAltIndex >= 0 && overloadAltIndex < fnIds.size()) {
+            int id = fnIds.get(overloadAltIndex);
+            if (id >= 0) {
+                FunctionEntry fi = mod.functions.get(id);
+                if (fi != null) return fi;
+            }
+        }
+        if (targetSig != null) {
+            PrimitiveKind[] tParams = targetSig.parameterKinds();
+            for (int id : fnIds) {
+                if (id < 0) continue;
+                FunctionEntry fi = mod.functions.get(id);
+                if (fi == null || fi.hir().params().size() != tParams.length) continue;
+                boolean exact = true;
+                for (int i = 0; i < tParams.length; i++) {
+                    if (fi.hir().params().get(i).kind() != tParams[i]) {
+                        exact = false;
+                        break;
+                    }
                 }
+                if (exact) return fi;
+            }
+            for (int id : fnIds) {
+                if (id < 0) continue;
+                FunctionEntry fi = mod.functions.get(id);
+                if (fi == null) continue;
+                int req = fi.hir().requiredParams();
+                int max =
+                        fi.hir().effectiveRestIndex() >= 0
+                                ? Integer.MAX_VALUE
+                                : fi.hir().params().size();
+                if (tParams.length >= req && tParams.length <= max) {
+                    return fi;
+                }
+            }
+        }
+        for (int id : fnIds) {
+            if (id >= 0) {
+                FunctionEntry fi = mod.functions.get(id);
+                if (fi != null) return fi;
             }
         }
         return null;

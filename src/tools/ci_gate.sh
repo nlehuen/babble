@@ -49,8 +49,8 @@
 #   --test <pat>         Run only Java unit test class(es)/method(s) matching <pat> (implies
 #                        --unit-only unless --batest-filter is also given; no coverage gate).
 #   --mode <modes>       Comma-separated subset of modes to run: interpret, O0, O1, O2, wasm-O0,
-#                        wasm-O1, wasm-O2 (aliases: jvm, wasm). Great for tight inner-loop iteration
-#                        (e.g., --mode interpret --batest-filter foo --skip-spotless).
+#                        wasm-O1, wasm-O2, native-O1, native-O2 (aliases: jvm, wasm, native). Great
+#                        for tight inner-loop iteration (e.g., --mode native-O1 --batest-filter foo).
 #   --modules <pl>       Comma-separated Maven reactor modules for Phase 1 build (and --test),
 #                        e.g. --modules babble-core,babble-tests (skips full 9-module install).
 #   --skip-build         Skip Phase 1 build/Spotless/Babblefmt/file-size check (reuse compiled jars).
@@ -127,6 +127,7 @@ REFRESH_UNIT_COVERAGE=0
 RUN_PLUGIN_ITS=0
 RUN_DOGFOOD=0
 SKIP_WASM=0
+SKIP_NATIVE=0
 PROTECT_BATEST=0
 RUN_ARGON=0
 FORMAT_APPLY=0
@@ -222,7 +223,7 @@ while [[ $# -gt 0 ]]; do
             ;;
         --mode)
             if [[ $# -lt 2 ]]; then
-                echo "Error: --mode requires a comma-separated list of modes (interpret,O0,O1,O2,wasm-O0,wasm-O1,wasm-O2,jvm,wasm)" >&2
+                echo "Error: --mode requires a comma-separated list of modes (interpret,O0,O1,O2,wasm-O0,wasm-O1,wasm-O2,native-O1,native-O2,jvm,wasm,native)" >&2
                 exit 2
             fi
             if [[ -n "${MODE_FILTER}" ]]; then
@@ -307,6 +308,11 @@ while [[ $# -gt 0 ]]; do
             ;;
         --skip-wasm)
             SKIP_WASM=1
+            FORWARD_ARGS+=("$1")
+            shift
+            ;;
+        --skip-native)
+            SKIP_NATIVE=1
             FORWARD_ARGS+=("$1")
             shift
             ;;
@@ -728,7 +734,7 @@ if [[ -n "${MODE_FILTER}" ]]; then
     IFS=',' read -r -a _raw_modes <<< "${MODE_FILTER}"
     for _m in "${_raw_modes[@]}"; do
         case "${_m}" in
-            interpret|O0|O1|O2|wasm-O0|wasm-O1|wasm-O2)
+            interpret|O0|O1|O2|wasm-O0|wasm-O1|wasm-O2|native-O1|native-O2)
                 ALLOWED_MODES["${_m}"]=1
                 ;;
             jvm)
@@ -742,8 +748,12 @@ if [[ -n "${MODE_FILTER}" ]]; then
                 ALLOWED_MODES[wasm-O1]=1
                 ALLOWED_MODES[wasm-O2]=1
                 ;;
+            native)
+                ALLOWED_MODES[native-O1]=1
+                ALLOWED_MODES[native-O2]=1
+                ;;
             *)
-                echo "Error: unknown --mode '${_m}' (expected interpret, O0, O1, O2, wasm-O0, wasm-O1, wasm-O2, jvm, or wasm)" >&2
+                echo "Error: unknown --mode '${_m}' (expected interpret, O0, O1, O2, wasm-O0, wasm-O1, wasm-O2, native-O1, native-O2, jvm, wasm, or native)" >&2
                 exit 2
                 ;;
         esac
@@ -874,6 +884,10 @@ if [[ "${REPORT_ONLY}" -eq 0 ]]; then
                 mode_enabled wasm-O2 && PLANNED_JOBS+=(batest-compiler-wasm-O2)
                 mode_enabled wasm-O1 && PLANNED_JOBS+=(batest-compiler-wasm-O1)
                 mode_enabled wasm-O0 && PLANNED_JOBS+=(batest-compiler-wasm-O0)
+            fi
+            if [[ "${SKIP_NATIVE}" -eq 0 ]]; then
+                mode_enabled native-O2 && PLANNED_JOBS+=(batest-compiler-native-O2)
+                mode_enabled native-O1 && PLANNED_JOBS+=(batest-compiler-native-O1)
             fi
         else
             # Fast local mode: compile -O2/-O1 + interpret + Wasm -O1 (skips -O0 and wasm-O2).
@@ -1099,7 +1113,7 @@ FAILED_JOBS=()
 if [[ "${REPORT_ONLY}" -eq 0 ]]; then
 banner "Phase 2: Running ${TOTAL_JOBS} test job(s) in parallel (max ${MAX_CONCURRENT} concurrent)"
 
-UNIT_EXCLUDES="!BatestTestCase,!WasmBatestTestCase"
+UNIT_EXCLUDES="!BatestTestCase,!WasmBatestTestCase,!NativeBatestTestCase"
 if [[ "${SKIP_WASM}" -eq 1 ]]; then
     UNIT_EXCLUDES="${UNIT_EXCLUDES},!WasmCompilerTestCase"
 fi
@@ -1236,6 +1250,23 @@ run_job_cmd() {
             "${MVN_BASE[@]}" "${wasm_profiles[@]}" -pl babble-tests "${wasm_agent[@]}" \
                 "${SUREFIRE_PLUGIN}:test@${wasm_exec}" \
                 "${sf_tmp}" -Dtest=WasmBatestTestCase \
+                -Dbatest.filter="${BATEST_FILTER}" \
+                -Dsurefire.jvmArgs="${SUREFIRE_JVM_ARGS}" >"${log}" 2>&1 || rc=$?
+            ;;
+        batest-compiler-native-O1|batest-compiler-native-O2)
+            local native_level="${job##*-}"
+            local native_exec=compiled-tests native_profiles=()
+            case "${native_level}" in
+                O2) native_exec=compiled-tests-O2; native_profiles=(-PO2) ;;
+            esac
+            local native_agent=()
+            if [[ "${RUN_COVERAGE}" -eq 1 ]]; then
+                native_profiles=("-Pbatest${native_profiles[0]:+,O2}")
+                native_agent=("${JACOCO_PLUGIN}:prepare-agent@prepare-agent-compiler-native-${native_level,,}")
+            fi
+            "${MVN_BASE[@]}" "${native_profiles[@]}" -pl babble-tests "${native_agent[@]}" \
+                "${SUREFIRE_PLUGIN}:test@${native_exec}" \
+                "${sf_tmp}" -Dtest=NativeBatestTestCase \
                 -Dbatest.filter="${BATEST_FILTER}" \
                 -Dsurefire.jvmArgs="${SUREFIRE_JVM_ARGS}" >"${log}" 2>&1 || rc=$?
             ;;

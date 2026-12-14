@@ -1024,17 +1024,25 @@ final class BabbleCallContracts {
         boolean[] bp = new boolean[n];
         boolean[] up = new boolean[n];
         boolean[] rp = new boolean[n];
+        java.util.BitSet retParams = new java.util.BitSet(n);
         for (int i = 0; i < n; i++) {
             Type.Parameter p = fn.parameters().get(i);
             mp[i] = p.mut();
             bp[i] = p.borrow();
             up[i] = p.unique();
-            rp[i] = !ec.javaResolver.isDeeplyImmutable(p.type());
+            boolean mayEscape =
+                    !fn.forwardedEffectParams().contains(i)
+                            && !ec.javaResolver.isDeeplyImmutable(p.type());
+            rp[i] = mayEscape;
+            if (mayEscape) {
+                retParams.set(i);
+            }
         }
         EffectSet effects =
                 fn.capturedCallings().isEmpty() ? fn.effects() : withCapturedCallbackEffects(fn);
         boolean isStaticReceiver =
                 receiverExpr != null && w.effectiveType(receiverExpr) instanceof Type.ClassValue;
+        boolean knownSigFlow = !fn.forwardedEffectParams().isEmpty();
         EffectChecker.CallableSummary sigSum =
                 new EffectChecker.CallableSummary(
                         effects,
@@ -1044,10 +1052,10 @@ final class BabbleCallContracts {
                         Set.of(),
                         Set.of(),
                         effects.mutThis(),
-                        EffectChecker.EMPTY_SUMMARY_BITS,
-                        false,
-                        false,
-                        false,
+                        knownSigFlow ? retParams : EffectChecker.EMPTY_SUMMARY_BITS,
+                        knownSigFlow && receiverExpr != null && !isStaticReceiver,
+                        knownSigFlow,
+                        knownSigFlow,
                         EffectChecker.EMPTY_SUMMARY_BITS,
                         rp,
                         !isStaticReceiver,

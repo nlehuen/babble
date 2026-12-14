@@ -125,7 +125,9 @@ public final class AnalysisSession {
         if (file.names.isEmpty()) {
             // Keep scoped Babble/Wasm axioms visible to following inputs without opening a runtime
             // namespace.
-            if (!file.babbleAxioms.isEmpty() || !file.wasmAxioms.isEmpty()) {
+            if (!file.babbleAxioms.isEmpty()
+                    || !file.wasmAxioms.isEmpty()
+                    || !file.nativeAxioms.isEmpty()) {
                 scope = file;
             }
             return false;

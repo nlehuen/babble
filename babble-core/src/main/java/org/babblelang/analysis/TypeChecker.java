@@ -864,7 +864,8 @@ final class TypeChecker {
     Type parseBabbleAxiom(
             BabbleParser.AxiomExpressionContext ctx, ScopeNode scope, boolean reportErrors) {
         boolean isWasm = AxiomData.isWasmImportAxiom(ctx);
-        if (!AxiomData.isBabbleNameAxiom(ctx) && !isWasm) {
+        boolean isNative = AxiomData.isNativeImportAxiom(ctx);
+        if (!AxiomData.isBabbleNameAxiom(ctx) && !isWasm && !isNative) {
             return null;
         }
         if (!reportErrors && walk.babbleAxiomTypes.containsKey(ctx)) {
@@ -893,75 +894,32 @@ final class TypeChecker {
         }
         AxiomData.ErrorSink sink = reportErrors ? this::warn : (msg, at) -> {};
         Type.Function fn =
-                AxiomData.parseBabbleAxiomFunction(ctx, t -> annotator.annotation(t, scope), sink);
+                AxiomData.parseBabbleAxiomFunction(
+                        ctx,
+                        annotator.typeVarsOf(ctx, scope),
+                        t -> annotator.annotation(t, scope),
+                        sink);
         if (fn != null) {
             walk.babbleAxiomTypes.put(ctx, fn);
             if (isWasm) {
-                recordWasmImportSpec(ctx, fn);
+                AxiomBuiltinParser.recordWasmImportSpec(
+                        ctx, fn, pass.analysis.lowering(), this::warn);
+            } else if (isNative) {
+                AxiomBuiltinParser.recordNativeImportSpec(
+                        ctx, fn, pass.analysis.lowering(), this::warn);
             }
         }
         return fn;
     }
 
-    private void recordWasmImportSpec(BabbleParser.AxiomExpressionContext ctx, Type.Function fn) {
-        String mod = AxiomData.wasmImportModule(ctx);
-        String name = AxiomData.wasmImportName(ctx);
-        int n = fn.parameters().size();
-        PrimitiveKind[] pKinds = new PrimitiveKind[n];
-        boolean[] pStrings = new boolean[n];
-        for (int i = 0; i < n; i++) {
-            Type pt = fn.parameters().get(i).type();
-            pKinds[i] = PrimitiveKind.of(pt);
-            pStrings[i] = pt == Type.STRING || Type.withoutNull(pt) == Type.STRING;
-        }
-        Type rt = fn.result();
-        PrimitiveKind rKind = PrimitiveKind.of(rt);
-        boolean rStr = rt == Type.STRING || Type.withoutNull(rt) == Type.STRING;
-        boolean rVoid = rt == Type.NULL;
-        int line = ctx.getStart() != null ? ctx.getStart().getLine() : 0;
-        LoweringTargets.WasmImportSpec spec =
-                new LoweringTargets.WasmImportSpec(
-                        mod, name, pKinds, pStrings, rKind, rStr, rVoid, line);
-        LoweringTargets.WasmImportSpec existing = pass.analysis.lowering().wasmImport(mod, name);
-        if (existing != null && !existing.sameSignature(spec)) {
-            warn("Conflicting wasm import signature: wasm." + mod + "." + name, ctx);
-            return;
-        }
-        pass.analysis.lowering().addWasmImport(spec);
+    Type resolveWasmNamespace(ScopeNode scope) {
+        return AxiomBuiltinParser.resolveHostAxiomNamespace(
+                "wasm", scope, false, (ax, s) -> parseBabbleAxiom(ax, s, false));
     }
 
-    /**
-     * Resolves {@code wasm} to a synthetic typed module namespace populated from scoped {@code
-     * axiom wasm.<mod>.<name>} declarations ({@code BIP025-D9}).
-     */
-    Type resolveWasmNamespace(ScopeNode scope) {
-        Map<String, Map<String, Type>> mods = new java.util.LinkedHashMap<>();
-        for (ScopeNode s = scope; s != null; s = s.parent) {
-            for (var modEntry : s.wasmAxioms.entrySet()) {
-                Map<String, Type> fnMap =
-                        mods.computeIfAbsent(
-                                modEntry.getKey(), k -> new java.util.LinkedHashMap<>());
-                for (var fnEntry : modEntry.getValue().entrySet()) {
-                    if (!fnMap.containsKey(fnEntry.getKey())) {
-                        if (parseBabbleAxiom(fnEntry.getValue(), s, false)
-                                instanceof Type.Function fn) {
-                            fnMap.put(fnEntry.getKey(), fn);
-                        }
-                    }
-                }
-            }
-        }
-        if (mods.isEmpty()) {
-            return null;
-        }
-        Map<String, Type> topMembers = new java.util.LinkedHashMap<>();
-        for (var e : mods.entrySet()) {
-            topMembers.put(
-                    e.getKey(),
-                    new Type.Module(
-                            ModuleDescriptor.synthetic("wasm." + e.getKey(), e.getValue())));
-        }
-        return new Type.Module(ModuleDescriptor.synthetic("wasm", topMembers));
+    Type resolveNativeNamespace(ScopeNode scope) {
+        return AxiomBuiltinParser.resolveHostAxiomNamespace(
+                "native", scope, true, (ax, s) -> parseBabbleAxiom(ax, s, false));
     }
 
     /**

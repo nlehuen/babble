@@ -281,7 +281,7 @@ Type error: expected java.util.function.IntUnaryOperator, got fn of T (s: string
 
 ```babble
 ;; skip babblebabble: uses Java classes
-;; skip wasm: not portable: java.util.function.Function
+;; skip wasm, native: not portable: java.util.function.Function
 def Base = interface (
     def apply = overload (
         fn (s: string): int -> (s.length()),
@@ -546,7 +546,7 @@ Type error: expected string, got string?
 
 ```babble
 ;; skip babblebabble: uses Java classes
-;; skip wasm: not portable: java.util.stream.IntStream.sum
+;; skip wasm, native: not portable: java.util.stream.IntStream.sum
 def S = class () implements java.util.function.IntSupplier (
     def getAsInt = fn (): int -> (
         def c = class () implements Closer (def close = fn mut () -> (()))

@@ -44,7 +44,9 @@ final class CppExprEmitter {
                     case HirExpr.IntParseFallback f -> emitIntParseFallback(ctx, f);
                     case HirExpr.CoreCollectionRef r -> fe.collections.emitCoreCollectionRef(r);
                     case HirExpr.CoreExceptionRef ignored ->
-                            new CppVal("babble::Unit{}", CppTypes.UNIT);
+                            new CppVal(
+                                    "babble::bb_builtin_fn_ref(\"exception\")",
+                                    CppTypes.ANY_NON_NULL);
                     case HirExpr.VarRead v -> emitVarRead(ctx, v);
                     case HirExpr.NameRead nr -> emitNameRead(ctx, nr);
                     case HirExpr.ThisRef tr -> fe.members.emitThisRef(ctx, tr);
@@ -73,7 +75,7 @@ final class CppExprEmitter {
                     case HirExpr.Widen w ->
                             CppCoerceAndTypeCheckEmitter.widenToRank(
                                     eval(ctx, w.operand()), w.wideningRank());
-                    case HirExpr.Narrow n -> eval(ctx, n.operand());
+                    case HirExpr.Narrow n -> emitNarrow(ctx, n);
                     case HirExpr.Move m -> emitMove(ctx, m);
                     case HirExpr.Freeze f -> emitFreeze(ctx, f);
                     case HirExpr.TypeApply t -> eval(ctx, t.inner());
@@ -148,6 +150,21 @@ final class CppExprEmitter {
         return raw;
     }
 
+    private CppVal emitNarrow(EmitCtx ctx, HirExpr.Narrow n) {
+        CppVal inner = eval(ctx, n.operand());
+        if (n.meta() == null) {
+            return inner;
+        }
+        CppType narrowed = CppTypes.fromMeta(n.meta(), fe.linker.objects);
+        if (narrowed instanceof CppType.UnitType
+                || narrowed instanceof CppType.Unsupported
+                || narrowed instanceof CppType.AnyRef
+                || narrowed.equals(inner.type())) {
+            return inner;
+        }
+        return coerce(ctx, inner, narrowed, n.meta().line());
+    }
+
     private CppVal emitMove(EmitCtx ctx, HirExpr.Move m) {
         HirExpr inner = m.operand();
         while (inner instanceof HirExpr.Narrow n) {
@@ -205,7 +222,12 @@ final class CppExprEmitter {
     }
 
     CppVal evalAsBool(EmitCtx ctx, HirExpr expr) {
-        return evalCoerced(ctx, expr, new CppType.Scalar(PrimitiveKind.BOOL));
+        CppVal v = eval(ctx, expr);
+        if (v.type() instanceof CppType.Scalar sc && sc.kind() == PrimitiveKind.BOOL) {
+            return v;
+        }
+        return new CppVal(
+                "babble::bb_truth(" + v.expr() + ")", new CppType.Scalar(PrimitiveKind.BOOL));
     }
 
     String boxToAnyExpr(EmitCtx ctx, CppVal val, int line) {
@@ -309,7 +331,17 @@ final class CppExprEmitter {
                     CppType payload = fe.linker.objects.resolveVarPayloadType(ctx.module, cv);
                     String fName = CppClosureAndOverloadEmitter.envCaptureFieldName(cv);
                     if (cv.cell()) {
-                        return new CppVal(ctx.envExpr + "->" + fName + "->value", payload);
+                        int site = fe.recordSite(ctx, meta);
+                        return new CppVal(
+                                ctx.envExpr
+                                        + "->"
+                                        + fName
+                                        + "->get_checked("
+                                        + CppNameMangler.formatCStringLiteral(v.name())
+                                        + ", "
+                                        + site
+                                        + "u)",
+                                payload);
                     }
                     return new CppVal(ctx.envExpr + "->" + fName, payload);
                 }
@@ -320,10 +352,38 @@ final class CppExprEmitter {
             CaptureFieldInfo cfi = ctx.ownerClass.captureByVarId.get(v.id());
             if (cfi != null) {
                 if (cfi.isCell()) {
+                    int site = fe.recordSite(ctx, meta);
                     return new CppVal(
-                            ctx.thisExpr + "->" + cfi.cppName() + "->value", cfi.storageType());
+                            ctx.thisExpr
+                                    + "->"
+                                    + cfi.cppName()
+                                    + "->get_checked("
+                                    + CppNameMangler.formatCStringLiteral(v.name())
+                                    + ", "
+                                    + site
+                                    + "u)",
+                            cfi.storageType());
                 }
                 return new CppVal(ctx.thisExpr + "->" + cfi.cppName(), cfi.storageType());
+            }
+        }
+        // 3.2. Interface default method capture (`_if_env->cap_*`)
+        if (ctx.ownerIface != null && !ctx.locals.containsKey(v.id())) {
+            CaptureFieldInfo cfi = ctx.ownerIface.captureByVarId.get(v.id());
+            if (cfi != null) {
+                if (cfi.isCell()) {
+                    int site = fe.recordSite(ctx, meta);
+                    return new CppVal(
+                            "_if_env->"
+                                    + cfi.cppName()
+                                    + "->get_checked("
+                                    + CppNameMangler.formatCStringLiteral(v.name())
+                                    + ", "
+                                    + site
+                                    + "u)",
+                            cfi.storageType());
+                }
+                return new CppVal("_if_env->" + cfi.cppName(), cfi.storageType());
             }
         }
         // 3.5. Implicit `this` variable read inside instance/static context
@@ -349,6 +409,17 @@ final class CppExprEmitter {
                             + "u);");
         }
         if (slot.isCell()) {
+            if (!v.definitelyDefined()) {
+                int site = fe.recordSite(ctx, meta);
+                return new CppVal(
+                        slot.cppName()
+                                + "->get_checked("
+                                + CppNameMangler.formatCStringLiteral(v.name())
+                                + ", "
+                                + site
+                                + "u)",
+                        slot.type());
+            }
             return new CppVal(slot.cppName() + "->value", slot.type());
         }
         return new CppVal(slot.cppName(), slot.type());
@@ -357,7 +428,7 @@ final class CppExprEmitter {
     void writeLocalSlot(EmitCtx ctx, LocalSlot slot, CppVal val, int line) {
         CppVal coerced = coerce(ctx, val, slot.type(), line);
         if (slot.isCell()) {
-            ctx.emitLine(slot.cppName() + "->value = " + coerced.expr() + ";");
+            ctx.emitLine(slot.cppName() + "->define(" + coerced.expr() + ");");
         } else {
             ctx.emitLine(slot.cppName() + " = " + coerced.expr() + ";");
         }
@@ -405,6 +476,19 @@ final class CppExprEmitter {
             }
             return new CppVal(ge.cppName(), ge.type());
         }
+        if ("STDOUT".equals(nr.name())) {
+            return new CppVal("babble::bb_host_stream_ref(false)", CppTypes.ANY_NON_NULL);
+        }
+        if ("STDERR".equals(nr.name())) {
+            return new CppVal("babble::bb_host_stream_ref(true)", CppTypes.ANY_NON_NULL);
+        }
+        if (isFirstClassBuiltinFn(nr.name())) {
+            return new CppVal(
+                    "babble::bb_builtin_fn_ref("
+                            + CppNameMangler.formatCStringLiteral(nr.name())
+                            + ")",
+                    CppTypes.ANY_NON_NULL);
+        }
         int site = fe.recordSite(ctx, nr.meta());
         String msg = "No such name: " + nr.name();
         ctx.emitLine(
@@ -420,6 +504,35 @@ final class CppExprEmitter {
         return new CppVal(fallback.defaultInitExpr(), fallback);
     }
 
+    private static boolean isFirstClassBuiltinFn(String name) {
+        return switch (name) {
+            case "byte",
+                    "short",
+                    "int",
+                    "long",
+                    "float",
+                    "double",
+                    "bool",
+                    "char",
+                    "string",
+                    "exception",
+                    "print",
+                    "affiche",
+                    "println",
+                    "afficherc",
+                    "same",
+                    "classof",
+                    "classed",
+                    "move",
+                    "freeze",
+                    "discard",
+                    "assert",
+                    "suppose" ->
+                    true;
+            default -> false;
+        };
+    }
+
     void emitDefStmt(EmitCtx ctx, HirExpr.Def d) {
         // Class/interface member or static def inside class/interface body!
         if (d.target() != null && d.target().kind() == LoweringTargets.DefKind.REQUIRED) {
@@ -428,15 +541,41 @@ final class CppExprEmitter {
         if (d.target() != null
                 && d.target().kind() == LoweringTargets.DefKind.STATIC
                 && ctx.ownerClass != null) {
-            fe.objectRuntime.emitStaticMemberDef(
-                    ctx, ctx.ownerClass.staticFieldGlobals, ctx.ownerClass.staticFieldTypes, d);
+            if (ctx.perEvalClassValExpr != null) {
+                fe.objectRuntime.emitStaticMemberDef(
+                        ctx,
+                        "reinterpret_cast<"
+                                + ctx.ownerClass.evalStructName
+                                + "*>(&"
+                                + ctx.perEvalClassValExpr
+                                + "->hdr)->",
+                        ctx.ownerClass.staticFieldGlobals,
+                        ctx.ownerClass.staticFieldTypes,
+                        d);
+            } else {
+                fe.objectRuntime.emitStaticMemberDef(
+                        ctx, ctx.ownerClass.staticFieldGlobals, ctx.ownerClass.staticFieldTypes, d);
+            }
             return;
         }
         if (d.target() != null
                 && d.target().kind() == LoweringTargets.DefKind.STATIC
                 && ctx.ownerIface != null) {
-            fe.objectRuntime.emitStaticMemberDef(
-                    ctx, ctx.ownerIface.staticFieldGlobals, ctx.ownerIface.staticFieldTypes, d);
+            if (ctx.perEvalClassValExpr != null) {
+                fe.objectRuntime.emitStaticMemberDef(
+                        ctx,
+                        "reinterpret_cast<"
+                                + ctx.ownerIface.evalStructName
+                                + "*>(&"
+                                + ctx.perEvalClassValExpr
+                                + "->hdr)->",
+                        ctx.ownerIface.staticFieldGlobals,
+                        ctx.ownerIface.staticFieldTypes,
+                        d);
+            } else {
+                fe.objectRuntime.emitStaticMemberDef(
+                        ctx, ctx.ownerIface.staticFieldGlobals, ctx.ownerIface.staticFieldTypes, d);
+            }
             return;
         }
         if (d.target() != null
@@ -464,9 +603,7 @@ final class CppExprEmitter {
                                     ctx.thisExpr
                                             + "->"
                                             + hcap.cppName()
-                                            + " = babble::BabbleCell<"
-                                            + hcap.storageType().cppName()
-                                            + ">::create("
+                                            + "->define("
                                             + cv.expr()
                                             + ");");
                         } else {
@@ -497,9 +634,7 @@ final class CppExprEmitter {
                                 ctx.thisExpr
                                         + "->"
                                         + hcap.cppName()
-                                        + " = babble::BabbleCell<"
-                                        + hcap.storageType().cppName()
-                                        + ">::create("
+                                        + "->define("
                                         + v.expr()
                                         + ");");
                     } else {
@@ -543,9 +678,7 @@ final class CppExprEmitter {
         }
         GlobalEntry ge = ctx.module.globals.get(d.name());
         if (ge != null) {
-            if (ctx.module.isStdSysModule() && "args".equals(d.name())) {
-                ctx.emitLine(ge.cppName() + " = babble::bb_cli_args();");
-            } else if (d.value() != null) {
+            if (d.value() != null) {
                 CppVal val = evalCoerced(ctx, d.value(), ge.type());
                 ctx.emitLine(ge.cppName() + " = " + val.expr() + ";");
             }
@@ -575,26 +708,36 @@ final class CppExprEmitter {
     }
 
     private CppVal emitVarAssign(EmitCtx ctx, HirExpr.VarAssign a) {
+        int site = fe.recordSite(ctx, a.meta());
+        String varNameLit = CppNameMangler.formatCStringLiteral(a.var().name());
         // Check closure env cell capture first!
         if (ctx.envExpr != null && ctx.function != null) {
             for (HirVar cv : ctx.function.hir().capturedVars()) {
                 if (cv.id() == a.var().id() && cv.cell()) {
                     CppType payload = fe.linker.objects.resolveVarPayloadType(ctx.module, cv);
-                    String cellVal =
+                    String cellPtr =
                             ctx.envExpr
                                     + "->"
-                                    + CppClosureAndOverloadEmitter.envCaptureFieldName(cv)
-                                    + "->value";
+                                    + CppClosureAndOverloadEmitter.envCaptureFieldName(cv);
+                    String readExpr = cellPtr + "->get_checked(" + varNameLit + ", " + site + "u)";
                     CppVal rhs =
                             computeAssignValue(
                                     ctx,
-                                    new CppVal(cellVal, payload),
+                                    new CppVal(readExpr, payload),
                                     a.operator(),
                                     a.value(),
                                     a.meta());
                     CppVal coerced = coerce(ctx, rhs, payload, a.meta().line());
-                    ctx.emitLine(cellVal + " = " + coerced.expr() + ";");
-                    return new CppVal(cellVal, payload);
+                    ctx.emitLine(
+                            cellPtr
+                                    + "->set_checked("
+                                    + coerced.expr()
+                                    + ", "
+                                    + varNameLit
+                                    + ", "
+                                    + site
+                                    + "u);");
+                    return new CppVal(cellPtr + "->value", payload);
                 }
             }
         }
@@ -604,24 +747,58 @@ final class CppExprEmitter {
                 && !ctx.locals.containsKey(a.var().id())) {
             CaptureFieldInfo cfi = ctx.ownerClass.captureByVarId.get(a.var().id());
             if (cfi != null && cfi.isCell()) {
-                String cellVal = ctx.thisExpr + "->" + cfi.cppName() + "->value";
+                String cellPtr = ctx.thisExpr + "->" + cfi.cppName();
+                String readExpr = cellPtr + "->get_checked(" + varNameLit + ", " + site + "u)";
                 CppVal rhs =
                         computeAssignValue(
                                 ctx,
-                                new CppVal(cellVal, cfi.storageType()),
+                                new CppVal(readExpr, cfi.storageType()),
                                 a.operator(),
                                 a.value(),
                                 a.meta());
                 CppVal coerced = coerce(ctx, rhs, cfi.storageType(), a.meta().line());
-                ctx.emitLine(cellVal + " = " + coerced.expr() + ";");
-                return new CppVal(cellVal, cfi.storageType());
+                ctx.emitLine(
+                        cellPtr
+                                + "->set_checked("
+                                + coerced.expr()
+                                + ", "
+                                + varNameLit
+                                + ", "
+                                + site
+                                + "u);");
+                return new CppVal(cellPtr + "->value", cfi.storageType());
+            }
+        }
+        // Check interface default method outer cell capture (`_if_env->cap_*`)
+        if (ctx.ownerIface != null && !ctx.locals.containsKey(a.var().id())) {
+            CaptureFieldInfo cfi = ctx.ownerIface.captureByVarId.get(a.var().id());
+            if (cfi != null && cfi.isCell()) {
+                String cellPtr = "_if_env->" + cfi.cppName();
+                String readExpr = cellPtr + "->get_checked(" + varNameLit + ", " + site + "u)";
+                CppVal rhs =
+                        computeAssignValue(
+                                ctx,
+                                new CppVal(readExpr, cfi.storageType()),
+                                a.operator(),
+                                a.value(),
+                                a.meta());
+                CppVal coerced = coerce(ctx, rhs, cfi.storageType(), a.meta().line());
+                ctx.emitLine(
+                        cellPtr
+                                + "->set_checked("
+                                + coerced.expr()
+                                + ", "
+                                + varNameLit
+                                + ", "
+                                + site
+                                + "u);");
+                return new CppVal(cellPtr + "->value", cfi.storageType());
             }
         }
 
         LocalSlot slot =
                 fe.ensureLocal(ctx, a.var(), CppTypes.fromMeta(a.meta(), fe.linker.objects), true);
         if (slot.needsDefFlag() && !a.var().definitelyDefined()) {
-            int site = fe.recordSite(ctx, a.meta());
             String msg = "Name used before definition: " + a.var().name();
             ctx.emitLine(
                     "if (!"
@@ -632,7 +809,35 @@ final class CppExprEmitter {
                             + site
                             + "u);");
         }
-        String curExpr = slot.isCell() ? slot.cppName() + "->value" : slot.cppName();
+        if (slot.isCell()) {
+            String readExpr =
+                    a.var().definitelyDefined()
+                            ? slot.cppName() + "->value"
+                            : slot.cppName() + "->get_checked(" + varNameLit + ", " + site + "u)";
+            CppVal rhs =
+                    computeAssignValue(
+                            ctx,
+                            new CppVal(readExpr, slot.type()),
+                            a.operator(),
+                            a.value(),
+                            a.meta());
+            CppVal coerced = coerce(ctx, rhs, slot.type(), a.meta().line());
+            if (a.var().definitelyDefined()) {
+                ctx.emitLine(slot.cppName() + "->value = " + coerced.expr() + ";");
+            } else {
+                ctx.emitLine(
+                        slot.cppName()
+                                + "->set_checked("
+                                + coerced.expr()
+                                + ", "
+                                + varNameLit
+                                + ", "
+                                + site
+                                + "u);");
+            }
+            return new CppVal(slot.cppName() + "->value", slot.type());
+        }
+        String curExpr = slot.cppName();
         CppVal rhs =
                 computeAssignValue(
                         ctx, new CppVal(curExpr, slot.type()), a.operator(), a.value(), a.meta());
@@ -728,6 +933,7 @@ final class CppExprEmitter {
                     case ">>>" -> HirExpr.BinaryOp.USHR;
                     default -> null;
                 };
+        current = materializeForSeq(ctx, current);
         CppVal rhs = eval(ctx, valueExpr);
         if (binOp == null) {
             return rhs;
@@ -765,11 +971,9 @@ final class CppExprEmitter {
         int site = fe.recordSite(ctx, g.meta());
         String rAny = boxToAnyExpr(ctx, recv, g.meta().line());
         String call =
-                "babble::bb_dynamic_get_member(("
+                "babble::bb_dynamic_get_member(babble::bb_hdr_of("
                         + rAny
-                        + ").is_null() ? nullptr : &("
-                        + rAny
-                        + ")->hdr, "
+                        + "), "
                         + CppNameMangler.formatCStringLiteral(g.target().name())
                         + ", false, "
                         + site
@@ -916,11 +1120,19 @@ final class CppExprEmitter {
                     CppTypes.STR);
         }
         String tmp = ctx.nextTemp("nn");
-        ctx.emitLine(op.type().cppName() + " " + tmp + " = " + op.expr() + ";");
-        CppVal tmpVal = new CppVal(tmp, op.type(), true);
+        String initExpr =
+                (op.type() instanceof CppType.HeapRef hr
+                                && hr.isUniquePtr()
+                                && !op.moved()
+                                && !op.expr().endsWith(")")
+                                && !op.expr().startsWith("std::move("))
+                        ? "std::move(" + op.expr() + ")"
+                        : op.expr();
+        ctx.emitLine(op.type().cppName() + " " + tmp + " = " + initExpr + ";");
+        CppVal lval = new CppVal(tmp, op.type());
         ctx.emitLine(
                 "if ("
-                        + emitIsNullExpr(tmpVal)
+                        + emitIsNullExpr(lval)
                         + ") babble::bb_throw_msg("
                         + CppNameMangler.formatCStringLiteral(
                                 "Type error: expected " + expected + ", got null")
@@ -934,8 +1146,8 @@ final class CppExprEmitter {
                         tmp + "->to_pod()",
                         ci.instanceType(Capability.CONST_SHARED, BorrowFlavor.NONE, false));
             }
-            return new CppVal(tmp, hr.asNullable(false), true);
+            return CppFunctionEmitter.rvalueTemp(tmp, hr.asNullable(false));
         }
-        return tmpVal;
+        return CppFunctionEmitter.rvalueTemp(tmp, op.type());
     }
 }

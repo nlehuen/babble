@@ -1,0 +1,656 @@
+package org.babblelang.backend.nativecpp;
+
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import org.babblelang.analysis.model.LoweringTargets;
+import org.babblelang.analysis.model.VariableKind;
+import org.babblelang.backend.nativecpp.CppTypes.CppType;
+import org.babblelang.ir.hir.HirClass;
+import org.babblelang.ir.hir.HirExpr;
+import org.babblelang.ir.hir.HirModule;
+import org.babblelang.opt.HirRewriter;
+
+/**
+ * Pure static HIR structural predicates for tail-call lowering, method temporal dead zones, and
+ * single-evaluation top-level class/interface detection ({@code BIP050-I2}, {@code BIP050-I3}).
+ */
+final class CppHirPredicates {
+    private CppHirPredicates() {}
+
+    static boolean containsNonTrivialDef(CppObjectModel objects, List<HirExpr> list) {
+        for (HirExpr e : list) {
+            if (containsNonTrivialDefExpr(objects, e)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean containsNonTrivialDefExpr(CppObjectModel objects, HirExpr e) {
+        if (e == null) return false;
+        if (e.meta() != null) {
+            CppType et = CppTypes.fromMeta(e.meta(), objects);
+            if (!et.isTriviallyDestructible()) {
+                return true;
+            }
+        }
+        return switch (e) {
+            case HirExpr.Def d -> {
+                if (d.var() != null && d.var().cell()) yield true;
+                if (d.value() != null) {
+                    CppType dt = CppTypes.fromExpr(d.value(), objects);
+                    if (!dt.isTriviallyDestructible()) yield true;
+                }
+                yield containsNonTrivialDefExpr(objects, d.value());
+            }
+            case HirExpr.Binary b -> {
+                if (b.meta() != null && b.meta().stringType()) yield true;
+                yield containsNonTrivialDefExpr(objects, b.left())
+                        || containsNonTrivialDefExpr(objects, b.right());
+            }
+            case HirExpr.Block b -> containsNonTrivialDef(objects, b.statements());
+            case HirExpr.If i ->
+                    containsNonTrivialDefExpr(objects, i.cond())
+                            || containsNonTrivialDefExpr(objects, i.thenBranch())
+                            || containsNonTrivialDefExpr(objects, i.elseBranch());
+            case HirExpr.While w ->
+                    containsNonTrivialDefExpr(objects, w.cond())
+                            || containsNonTrivialDefExpr(objects, w.body());
+            case HirExpr.For f ->
+                    f.countedRange() == null || containsNonTrivialDef(objects, f.body());
+            case HirExpr.Match m -> {
+                if (!CppTypes.fromExpr(m.scrutinee(), objects).isTriviallyDestructible())
+                    yield true;
+                for (HirExpr.MatchArm arm : m.arms()) {
+                    if (containsNonTrivialDefExpr(objects, arm.body())) yield true;
+                }
+                yield m.elseArm() != null && containsNonTrivialDefExpr(objects, m.elseArm().body());
+            }
+            case HirExpr.ArrayCreate ignored -> true;
+            case HirExpr.CoreCollectionCall ignored -> true;
+            case HirExpr.Range ignored -> true;
+            case HirExpr.MakeOverloadSet ignored -> true;
+            case HirExpr.DirectNew ignored -> true;
+            case HirExpr.DirectBabbleCall c -> containsNonTrivialDef(objects, c.args());
+            case HirExpr.DirectThisMethodCall c ->
+                    containsNonTrivialDefExpr(objects, c.receiver())
+                            || c.args().stream()
+                                    .anyMatch(a -> containsNonTrivialDefExpr(objects, a.value()));
+            case HirExpr.DirectStaticMethodCall c ->
+                    containsNonTrivialDefExpr(objects, c.receiver())
+                            || containsNonTrivialDef(objects, c.args());
+            case HirExpr.InterfaceCall c ->
+                    containsNonTrivialDefExpr(objects, c.receiver())
+                            || containsNonTrivialDef(objects, c.args());
+            case HirExpr.SuperCall c ->
+                    c.args().stream().anyMatch(a -> containsNonTrivialDefExpr(objects, a.value()));
+            case HirExpr.SafeCall c ->
+                    containsNonTrivialDefExpr(objects, c.receiver())
+                            || c.args().stream()
+                                    .anyMatch(a -> containsNonTrivialDefExpr(objects, a.value()));
+            case HirExpr.CoreMethodCall c ->
+                    containsNonTrivialDefExpr(objects, c.receiver())
+                            || containsNonTrivialDef(objects, c.args());
+            case HirExpr.JavaMethodCall c ->
+                    containsNonTrivialDefExpr(objects, c.receiver())
+                            || containsNonTrivialDef(objects, c.args());
+            case HirExpr.SelfRecurseCall c -> containsNonTrivialDef(objects, c.args());
+            case HirExpr.SelfTailCall c ->
+                    c.args().stream().anyMatch(a -> containsNonTrivialDefExpr(objects, a.value()));
+            case HirExpr.DynamicCall c ->
+                    containsNonTrivialDefExpr(objects, c.callee())
+                            || c.args().stream()
+                                    .anyMatch(a -> containsNonTrivialDefExpr(objects, a.value()));
+            case HirExpr.Unary u -> containsNonTrivialDefExpr(objects, u.operand());
+            case HirExpr.Logic l ->
+                    containsNonTrivialDefExpr(objects, l.left())
+                            || containsNonTrivialDefExpr(objects, l.right());
+            case HirExpr.Convert cv -> containsNonTrivialDefExpr(objects, cv.operand());
+            case HirExpr.ProvenConvert pv -> containsNonTrivialDefExpr(objects, pv.operand());
+            case HirExpr.Widen w -> containsNonTrivialDefExpr(objects, w.operand());
+            case HirExpr.Narrow n -> containsNonTrivialDefExpr(objects, n.operand());
+            case HirExpr.NonNull n -> containsNonTrivialDefExpr(objects, n.operand());
+            case HirExpr.Return r -> containsNonTrivialDefExpr(objects, r.value());
+            case HirExpr.Throw ignored -> true;
+            case HirExpr.Parallel ignored -> true;
+            case HirExpr.Literally l -> containsNonTrivialDefExpr(objects, l.body());
+            default -> false;
+        };
+    }
+
+    static boolean containsSelfTailCall(List<HirExpr> list) {
+        for (HirExpr e : list) {
+            if (containsSelfTailCallExpr(e)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean containsSelfTailCallExpr(HirExpr e) {
+        if (e == null) return false;
+        return switch (e) {
+            case HirExpr.SelfTailCall ignored -> true;
+            case HirExpr.Return r -> containsSelfTailCallExpr(r.value());
+            case HirExpr.Block b -> containsSelfTailCall(b.statements());
+            case HirExpr.If i ->
+                    containsSelfTailCallExpr(i.thenBranch())
+                            || containsSelfTailCallExpr(i.elseBranch());
+            case HirExpr.While w -> containsSelfTailCallExpr(w.body());
+            case HirExpr.For f -> containsSelfTailCall(f.body());
+            case HirExpr.Match m -> {
+                for (HirExpr.MatchArm arm : m.arms()) {
+                    if (containsSelfTailCallExpr(arm.body())) yield true;
+                }
+                yield m.elseArm() != null && containsSelfTailCallExpr(m.elseArm().body());
+            }
+            case HirExpr.Try t ->
+                    containsSelfTailCall(t.tryBody())
+                            || t.catches().stream().anyMatch(c -> containsSelfTailCall(c.body()))
+                            || containsSelfTailCall(t.finallyBody());
+            case HirExpr.Literally l -> containsSelfTailCallExpr(l.body());
+            default -> false;
+        };
+    }
+
+    static boolean hasDirectNamespaceDef(List<HirExpr> stmts) {
+        for (HirExpr s : stmts) {
+            if (s instanceof HirExpr.Def d && d.var() == null) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    static boolean containsTry(List<HirExpr> list) {
+        for (HirExpr e : list) {
+            if (containsTryExpr(e)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean containsTryExpr(HirExpr e) {
+        if (e == null) return false;
+        return switch (e) {
+            case HirExpr.Try ignored -> true;
+            case HirExpr.Block b -> containsTry(b.statements());
+            case HirExpr.If i ->
+                    containsTryExpr(i.cond())
+                            || containsTryExpr(i.thenBranch())
+                            || containsTryExpr(i.elseBranch());
+            case HirExpr.While w -> containsTryExpr(w.cond()) || containsTryExpr(w.body());
+            case HirExpr.For f -> containsTry(f.body());
+            case HirExpr.Match m -> {
+                if (containsTryExpr(m.scrutinee())) yield true;
+                for (HirExpr.MatchArm arm : m.arms()) {
+                    if (containsTryExpr(arm.guard()) || containsTryExpr(arm.body())) yield true;
+                }
+                yield m.elseArm() != null && containsTryExpr(m.elseArm().body());
+            }
+            case HirExpr.Def d -> containsTryExpr(d.value());
+            case HirExpr.Literally l -> containsTryExpr(l.body());
+            default -> false;
+        };
+    }
+
+    static Set<Integer> evaluatedOnceClassIds(HirModule hir) {
+        Set<Integer> once = new HashSet<>();
+        for (HirExpr stmt : hir.topLevelStatements()) {
+            HirExpr v = stmt instanceof HirExpr.Def d ? d.value() : stmt;
+            while (v instanceof HirExpr.TypeApply ta) {
+                v = ta.inner();
+            }
+            if (v instanceof HirExpr.ClassExpr ce) {
+                once.add(ce.classId());
+            }
+        }
+        return once;
+    }
+
+    static Set<Integer> evaluatedOnceIfaceIds(HirModule hir) {
+        Set<Integer> once = new HashSet<>();
+        for (HirExpr stmt : hir.topLevelStatements()) {
+            HirExpr v = stmt instanceof HirExpr.Def d ? d.value() : stmt;
+            while (v instanceof HirExpr.TypeApply ta) {
+                v = ta.inner();
+            }
+            if (v instanceof HirExpr.InterfaceExpr ie) {
+                once.add(ie.interfaceId());
+            }
+        }
+        return once;
+    }
+
+    static Map<Integer, Integer> methodTdzOrdinals(HirClass hc) {
+        if (hc.shape().isValue()) {
+            return Map.of();
+        }
+        Map<Integer, Integer> ordinals = new LinkedHashMap<>();
+        boolean reaching = false;
+        boolean needed = false;
+        for (HirExpr stmt : hc.body()) {
+            if (isCompiledMethodDef(hc, stmt)) {
+                ordinals.put(((HirExpr.Def) stmt).target().index(), ordinals.size() + 1);
+                needed |= reaching;
+            } else if (!reaching
+                    && (stmtEscapesThisOutsideFields(stmt, hc.id())
+                            || readsMethodMember(stmt, hc))) {
+                reaching = true;
+            }
+        }
+        return needed ? ordinals : Map.of();
+    }
+
+    static boolean isCompiledMethodDef(HirClass hc, HirExpr stmt) {
+        if (!(stmt instanceof HirExpr.Def d)
+                || d.target() == null
+                || d.target().kind() != LoweringTargets.DefKind.MEMBER) {
+            return false;
+        }
+        int idx = d.target().index();
+        if (idx < 0 || idx >= hc.shape().memberCount() || !hc.shape().isMethod(idx)) {
+            return false;
+        }
+        String mname = hc.shape().member(idx);
+        List<Integer> ovIds = hc.overloadMethodFunctionIds().get(mname);
+        return hc.methodFunctionIds().containsKey(mname)
+                || (ovIds != null && !ovIds.isEmpty() && ovIds.stream().allMatch(id -> id >= 0));
+    }
+
+    private static boolean readsMethodMember(HirExpr expr, HirClass hc) {
+        if (expr == null) return false;
+        if (expr instanceof HirExpr.ThisFieldGet g
+                && g.classId() == hc.id()
+                && g.memberIndex() >= 0
+                && g.memberIndex() < hc.shape().memberCount()
+                && hc.shape().isMethod(g.memberIndex())) {
+            return true;
+        }
+        boolean[] found = {false};
+        HirRewriter.rewriteChildren(
+                expr,
+                child -> {
+                    if (!found[0] && readsMethodMember(child, hc)) {
+                        found[0] = true;
+                    }
+                    return child;
+                });
+        return found[0];
+    }
+
+    private static boolean stmtEscapesThisOutsideFields(HirExpr expr, int classId) {
+        if (expr == null) return false;
+        switch (expr) {
+            case HirExpr.ThisRef t -> {
+                return t.enclosingClassId() == classId || t.enclosingClassId() < 0;
+            }
+            case HirExpr.VarRead v -> {
+                return v.var() != null
+                        && (v.var().kind() == VariableKind.THIS || "this".equals(v.var().name()));
+            }
+            case HirExpr.ThisFieldInit a -> {
+                return stmtEscapesThisOutsideFields(a.value(), classId);
+            }
+            case HirExpr.ThisFieldGet g -> {
+                if (g.receiver() instanceof HirExpr.ThisRef t
+                        && (t.enclosingClassId() == classId || t.enclosingClassId() < 0)
+                        && g.classId() == classId
+                        && g.memberIndex() >= 0) {
+                    return false;
+                }
+                return stmtEscapesThisOutsideFields(g.receiver(), classId);
+            }
+            case HirExpr.ThisFieldAssign a -> {
+                if (a.receiver() instanceof HirExpr.ThisRef t
+                        && (t.enclosingClassId() == classId || t.enclosingClassId() < 0)
+                        && a.classId() == classId
+                        && a.memberIndex() >= 0) {
+                    return stmtEscapesThisOutsideFields(a.value(), classId);
+                }
+                return stmtEscapesThisOutsideFields(a.receiver(), classId)
+                        || stmtEscapesThisOutsideFields(a.value(), classId);
+            }
+            case HirExpr.FunctionRef ignored -> {
+                return true;
+            }
+            default -> {}
+        }
+        boolean[] escaped = {false};
+        HirRewriter.rewriteChildren(
+                expr,
+                child -> {
+                    if (!escaped[0] && stmtEscapesThisOutsideFields(child, classId)) {
+                        escaped[0] = true;
+                    }
+                    return child;
+                });
+        return escaped[0];
+    }
+
+    static void collectStaticFnIds(List<HirExpr> exprs, Set<Integer> out) {
+        if (exprs == null) return;
+        for (HirExpr e : exprs) {
+            collectStaticFnIdsFromExpr(e, out);
+        }
+    }
+
+    private static void collectStaticFnIdsFromExpr(HirExpr e, Set<Integer> out) {
+        if (e == null) return;
+        switch (e) {
+            case HirExpr.FunctionRef fr -> out.add(fr.functionId());
+            case HirExpr.Def d -> collectStaticFnIdsFromExpr(d.value(), out);
+            case HirExpr.Block b -> collectStaticFnIds(b.statements(), out);
+            case HirExpr.If i -> {
+                collectStaticFnIdsFromExpr(i.cond(), out);
+                collectStaticFnIdsFromExpr(i.thenBranch(), out);
+                collectStaticFnIdsFromExpr(i.elseBranch(), out);
+            }
+            case HirExpr.MakeOverloadSet mos -> collectStaticFnIds(mos.operands(), out);
+            default -> {}
+        }
+    }
+
+    static String computeFrameSymbol(
+            String displayName,
+            org.babblelang.ir.hir.HirFunction fn,
+            String resolvedName,
+            String ownerDisplay,
+            String staticOwnerDisplay) {
+        if (ownerDisplay != null && fn.memberName() != null && !fn.memberName().isEmpty()) {
+            return ownerDisplay + "." + fn.memberName();
+        }
+        if (staticOwnerDisplay != null && fn.name() != null && !fn.name().isEmpty()) {
+            return staticOwnerDisplay + "." + fn.name();
+        }
+        if (resolvedName != null && !resolvedName.isEmpty()) {
+            return resolvedName;
+        }
+        if (fn.jvmMethodName() != null && fn.jvmMethodName().startsWith("lambda$")) {
+            String rest = fn.jvmMethodName().substring("lambda$".length());
+            int lastDollar = rest.lastIndexOf('$');
+            String enc = lastDollar > 0 ? rest.substring(0, lastDollar) : "";
+            if (!enc.isEmpty()) {
+                return enc + ".<fn>";
+            }
+        } else if (fn.jvmMethodName() != null && fn.jvmMethodName().contains("$fn$")) {
+            return fn.jvmMethodName().substring(0, fn.jvmMethodName().indexOf("$fn$")) + ".<fn>";
+        }
+        if (fn.line() > 0) {
+            return "<fn at " + displayName + ":" + fn.line() + ">";
+        }
+        return "<fn>";
+    }
+
+    static int computeJavaIfaceMask(
+            CppObjectModel.ClassInfo ci, CppProgramLinker.FunctionEntry customCmp) {
+        int mask = 0;
+        if (ci.hir.isEnum() || (customCmp != null && customCmp.hir().params().size() == 1)) {
+            mask |= 16; // kComparable
+        }
+        for (String j : ci.hir.implementedJvmInterfaces()) {
+            mask |= javaIfaceBit(j);
+        }
+        for (CppObjectModel.IfaceInfo ii : ci.implementedIfaces) {
+            for (String j : ii.hir.extendedJvmInterfaces()) {
+                mask |= javaIfaceBit(j);
+            }
+        }
+        return mask;
+    }
+
+    private static int javaIfaceBit(String j) {
+        return switch (j.replace('.', '/')) {
+            case "java/lang/Iterable" -> 1;
+            case "java/util/Iterator" -> 2;
+            case "java/lang/CharSequence" -> 4;
+            case "java/lang/Appendable" -> 8;
+            case "java/lang/Comparable" -> 16;
+            case "java/lang/Runnable" -> 32;
+            default -> 0;
+        };
+    }
+
+    static boolean containsNullableReturn(HirExpr e) {
+        if (e == null) return false;
+        return switch (e) {
+            case HirExpr.Return r ->
+                    r.value() == null || !CppTypes.exprGuaranteesNonNull(r.value());
+            case HirExpr.Block b ->
+                    b.statements().stream().anyMatch(CppHirPredicates::containsNullableReturn);
+            case HirExpr.If i ->
+                    containsNullableReturn(i.cond())
+                            || containsNullableReturn(i.thenBranch())
+                            || containsNullableReturn(i.elseBranch());
+            case HirExpr.While w ->
+                    containsNullableReturn(w.cond()) || containsNullableReturn(w.body());
+            case HirExpr.For f ->
+                    f.body().stream().anyMatch(CppHirPredicates::containsNullableReturn);
+            case HirExpr.Try t ->
+                    t.tryBody().stream().anyMatch(CppHirPredicates::containsNullableReturn)
+                            || t.catches().stream()
+                                    .anyMatch(c ->
+                                            c.body().stream()
+                                                    .anyMatch(
+                                                            CppHirPredicates
+                                                                    ::containsNullableReturn))
+                            || t.finallyBody().stream()
+                                    .anyMatch(CppHirPredicates::containsNullableReturn);
+            case HirExpr.Match m ->
+                    m.arms().stream().anyMatch(a -> containsNullableReturn(a.body()))
+                            || (m.elseArm() != null && containsNullableReturn(m.elseArm().body()));
+            case HirExpr.Literally l -> containsNullableReturn(l.body());
+            default -> false;
+        };
+    }
+
+    static void collectExplicitReturnTypes(
+            HirExpr e, CppTypes.TypeResolver resolver, List<CppType> out) {
+        if (e == null) return;
+        switch (e) {
+            case HirExpr.Return r -> {
+                if (r.value() != null) {
+                    CppType rt = CppTypes.fromExpr(r.value(), resolver);
+                    if (!(rt instanceof CppType.UnitType) && !(rt instanceof CppType.Unsupported)) {
+                        out.add(rt);
+                    }
+                }
+            }
+            case HirExpr.Block b ->
+                    b.statements().forEach(s -> collectExplicitReturnTypes(s, resolver, out));
+            case HirExpr.If i -> {
+                collectExplicitReturnTypes(i.thenBranch(), resolver, out);
+                collectExplicitReturnTypes(i.elseBranch(), resolver, out);
+            }
+            case HirExpr.While w -> collectExplicitReturnTypes(w.body(), resolver, out);
+            case HirExpr.For f ->
+                    f.body().forEach(s -> collectExplicitReturnTypes(s, resolver, out));
+            case HirExpr.Try t -> {
+                t.tryBody().forEach(s -> collectExplicitReturnTypes(s, resolver, out));
+                t.catches()
+                        .forEach(c ->
+                                c.body()
+                                        .forEach(
+                                                s -> collectExplicitReturnTypes(s, resolver, out)));
+                t.finallyBody().forEach(s -> collectExplicitReturnTypes(s, resolver, out));
+            }
+            case HirExpr.Match m -> {
+                m.arms().forEach(a -> collectExplicitReturnTypes(a.body(), resolver, out));
+                if (m.elseArm() != null) {
+                    collectExplicitReturnTypes(m.elseArm().body(), resolver, out);
+                }
+            }
+            case HirExpr.Literally l -> collectExplicitReturnTypes(l.body(), resolver, out);
+            default -> {}
+        }
+    }
+
+    static CppType unifyVarRepresentations(CppType a, CppType b, CppTypes.TypeResolver objects) {
+        if (a.equals(b)) return a;
+        if (a instanceof CppType.UnitType) return CppTypes.makeNullable(b, objects);
+        if (b instanceof CppType.UnitType) return CppTypes.makeNullable(a, objects);
+        if (a instanceof CppType.AnyRef || b instanceof CppType.AnyRef) return CppTypes.ANY;
+        if (a instanceof CppType.Scalar sA && b instanceof CppType.OptScalar oB) {
+            return sA.kind() == oB.kind() ? oB : CppTypes.ANY;
+        }
+        if (a instanceof CppType.OptScalar oA && b instanceof CppType.Scalar sB) {
+            return oA.kind() == sB.kind() ? oA : CppTypes.ANY;
+        }
+        if (a instanceof CppType.Str sA && b instanceof CppType.Str sB) {
+            return (sA.nullable() || sB.nullable()) ? CppTypes.STR_NULLABLE : CppTypes.STR;
+        }
+        if (a instanceof CppType.Exc eA && b instanceof CppType.Exc eB) {
+            return new CppType.Exc(eA.nullable() || eB.nullable());
+        }
+        if (a instanceof CppType.PodRecord pA && b instanceof CppType.HeapRef hB) {
+            return pA.boxStructName().equals(hB.structName()) ? hB.asNullable(true) : CppTypes.ANY;
+        }
+        if (a instanceof CppType.HeapRef hA && b instanceof CppType.PodRecord pB) {
+            return hA.structName().equals(pB.boxStructName()) ? hA.asNullable(true) : CppTypes.ANY;
+        }
+        if (a instanceof CppType.HeapRef hA && b instanceof CppType.HeapRef hB) {
+            if (hA.structName().equals(hB.structName())
+                    && hA.arrayElemKind() == hB.arrayElemKind()
+                    && java.util.Objects.equals(hA.podArrayElem(), hB.podArrayElem())) {
+                org.babblelang.analysis.model.Capability jc =
+                        org.babblelang.analysis.model.Capability.join(hA.cap(), hB.cap());
+                if (jc.isUnique() || jc.isBorrowed()) {
+                    jc =
+                            jc.isConst()
+                                    ? org.babblelang.analysis.model.Capability.CONST_SHARED
+                                    : org.babblelang.analysis.model.Capability.MUT_SHARED;
+                }
+                return hA.withCapAndBorrow(jc, CppTypes.BorrowFlavor.NONE)
+                        .asNullable(hA.nullable() || hB.nullable());
+            }
+        }
+        return CppTypes.ANY;
+    }
+
+    static Set<Integer> computeCxxNothrowFunctionIds(
+            org.babblelang.ir.hir.HirModule hir, Set<String> moduleGlobals) {
+        Set<Integer> safe = new java.util.HashSet<>();
+        for (org.babblelang.ir.hir.HirFunction fn : hir.functions().values()) {
+            if (fn.effects().isNothrow() && !fnHasDirectRuntimeThrow(fn, moduleGlobals)) {
+                safe.add(fn.id());
+            }
+        }
+        boolean changed = true;
+        while (changed) {
+            changed = false;
+            var it = safe.iterator();
+            while (it.hasNext()) {
+                int id = it.next();
+                org.babblelang.ir.hir.HirFunction fn = hir.functions().get(id);
+                if (fn != null && fnCallsNonSafeBabbleFn(fn, safe)) {
+                    it.remove();
+                    changed = true;
+                }
+            }
+        }
+        return safe;
+    }
+
+    private static boolean fnHasDirectRuntimeThrow(
+            org.babblelang.ir.hir.HirFunction fn, Set<String> moduleGlobals) {
+        for (var cv : fn.capturedVars()) {
+            if (cv.cell() && !cv.definitelyDefined()) {
+                return true;
+            }
+        }
+        for (var p : fn.params()) {
+            if (p.defaultValue() != null && exprMayThrowTdz(p.defaultValue(), moduleGlobals)) {
+                return true;
+            }
+        }
+        for (HirExpr s : fn.body()) {
+            if (exprMayThrowTdz(s, moduleGlobals)) return true;
+        }
+        return false;
+    }
+
+    private static boolean exprMayThrowTdz(HirExpr expr, Set<String> moduleGlobals) {
+        if (expr == null) return false;
+        switch (expr) {
+            case HirExpr.DirectStaticMethodCall ignored -> {
+                return true;
+            }
+            case HirExpr.DirectThisMethodCall ignored -> {
+                return true;
+            }
+            case HirExpr.DynamicSelect ignored -> {
+                return true;
+            }
+            case HirExpr.NameAssign ignored -> {
+                return true;
+            }
+            case HirExpr.Throw ignored -> {
+                return true;
+            }
+            case HirExpr.NameRead nr -> {
+                if (moduleGlobals.contains(nr.name()) && !nr.definitelyDefined()) return true;
+            }
+            case HirExpr.VarRead vr -> {
+                if ((vr.var().cell() || vr.var().mayBeUndefined())
+                        && !vr.var().definitelyDefined()) {
+                    return true;
+                }
+            }
+            case HirExpr.VarAssign va -> {
+                if ((va.var().cell() || va.var().mayBeUndefined())
+                        && !va.var().definitelyDefined()) {
+                    return true;
+                }
+            }
+            case HirExpr.ThisFieldGet fg -> {
+                if (!fg.definitelyDefined()) return true;
+            }
+            case HirExpr.ThisFieldAssign fa -> {
+                if (!fa.definitelyDefined()) return true;
+            }
+            case HirExpr.ModuleExportGet eg -> {
+                if (!eg.target().definitelyInitialized()) return true;
+            }
+            default -> {}
+        }
+        boolean[] hit = {false};
+        HirRewriter.rewriteChildren(
+                expr,
+                child -> {
+                    if (!hit[0] && exprMayThrowTdz(child, moduleGlobals)) hit[0] = true;
+                    return child;
+                });
+        return hit[0];
+    }
+
+    private static boolean fnCallsNonSafeBabbleFn(
+            org.babblelang.ir.hir.HirFunction fn, Set<Integer> safe) {
+        for (var p : fn.params()) {
+            if (p.defaultValue() != null && exprCallsNonSafe(p.defaultValue(), safe)) return true;
+        }
+        for (HirExpr s : fn.body()) {
+            if (exprCallsNonSafe(s, safe)) return true;
+        }
+        return false;
+    }
+
+    private static boolean exprCallsNonSafe(HirExpr expr, Set<Integer> safe) {
+        if (expr == null) return false;
+        if (expr instanceof HirExpr.DirectBabbleCall dbc
+                && !safe.contains(dbc.targetFunctionId())) {
+            return true;
+        }
+        boolean[] hit = {false};
+        HirRewriter.rewriteChildren(
+                expr,
+                child -> {
+                    if (!hit[0] && exprCallsNonSafe(child, safe)) hit[0] = true;
+                    return child;
+                });
+        return hit[0];
+    }
+}

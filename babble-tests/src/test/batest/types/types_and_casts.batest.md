@@ -38,7 +38,7 @@ Warning: Redundant cast: int
 ```babble
 ;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: unsupported: 'as'
-;; skip wasm: not portable: java.lang.Thread.getStackTrace
+;; skip wasm, native: not portable: java.lang.Thread.getStackTrace
 def i1 = pickI1(true)
 def cBack = i1 as C
 assert(cBack.x == 4)
@@ -314,7 +314,7 @@ Type error: expected string?, got (x: int): int
 ```babble
 ;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: stuck: No such name: java
-;; skip wasm: not portable: java.lang.Thread
+;; skip wasm, native: not portable: java.lang.Thread
 def r: shared fn () = fn () -> ( )
 def holder = java.lang.Thread(r)
 assert(not same(holder, null))

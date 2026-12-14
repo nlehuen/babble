@@ -145,7 +145,8 @@ inline const char* bb_type_name_of(const BabbleHeader* h) noexcept {
         case TypeIds::kArrDouble: return "array(double)";
         case TypeIds::kArrBool: return "array(bool)";
         case TypeIds::kArrChar: return "array(char)";
-        case TypeIds::kArrRef: return "array";
+        case TypeIds::kArrRef:
+        case TypeIds::kArrPod: return "array";
         case TypeIds::kTuple: return "tuple";
         case TypeIds::kRange: return "range";
         case TypeIds::kList: return "list";
@@ -154,7 +155,7 @@ inline const char* bb_type_name_of(const BabbleHeader* h) noexcept {
         case TypeIds::kEntry: return "entry";
         case TypeIds::kClosure:
         case TypeIds::kOverloadSet:
-        case TypeIds::kBoundMethod: return "fn";
+        case TypeIds::kBoundMethod: return "function";
         default: {
             if (const BabbleTypeDesc* d = detail::user_desc(h->type_id)) {
                 return d->name ? d->name : "object";
@@ -164,9 +165,11 @@ inline const char* bb_type_name_of(const BabbleHeader* h) noexcept {
     }
 }
 
+inline RcStr bb_describe_type(const BabbleHeader* h);
+
 [[noreturn]] BABBLE_NOINLINE BABBLE_COLD inline void bb_throw_type_err(
     const char* expected, const BabbleHeader* actual, uint32_t site) {
-    RcStr got = actual ? bb_any_to_str(actual, site) : RcStr::from_utf8("null", 4);
+    RcStr got = bb_describe_type(actual);
     RcStr msg = bb_concat(
         RcStr::from_utf8("Type error: expected ", 21),
         bb_concat(RcStr::from_cstr(expected), bb_concat(RcStr::from_utf8(", got ", 6), got)));
@@ -243,6 +246,29 @@ inline RcStr bb_unbox_str(const BabbleHeader* h, uint32_t site) {
     }
     bb_throw_type_err("string", h, site);
 }
+inline RcStr bb_unbox_str_nn(const BabbleHeader* h, uint32_t site) {
+    if (BABBLE_LIKELY(h && h->type_id == TypeIds::kString)) {
+        return RcStr::retain(reinterpret_cast<const BabbleString*>(h));
+    }
+    bb_throw_type_err("string", h, site);
+}
+inline int32_t bb_num_rank_of(const BabbleHeader* h) noexcept {
+    if (!h || h->type_id < TypeIds::kBoxByte || h->type_id > TypeIds::kBoxDouble) return -1;
+    return static_cast<int32_t>(h->type_id - TypeIds::kBoxByte); // 0=byte..5=double
+}
+inline BabbleAny bb_widen_any_numeric(const BabbleAny& v, int32_t target_rank, uint32_t site) {
+    const BabbleHeader* h = v.is_null() ? nullptr : &v->hdr;
+    int32_t r = bb_num_rank_of(h);
+    if (r < 0 || r >= target_rank) return v;
+    switch (target_rank) {
+        case 1: return bb_box(bb_unbox_short(h, site));
+        case 2: return bb_box(bb_unbox_int(h, site));
+        case 3: return bb_box(bb_unbox_long(h, site));
+        case 4: return bb_box(bb_unbox_float(h, site));
+        case 5: return bb_box(bb_unbox_double(h, site));
+        default: return v;
+    }
+}
 inline RcStr bb_unbox_str_nonnull(const BabbleHeader* h, uint32_t site) {
     if (BABBLE_LIKELY(h && h->type_id == TypeIds::kString)) {
         return RcStr::retain(reinterpret_cast<const BabbleString*>(h));
@@ -284,7 +310,6 @@ inline bool bb_any_truth(const BabbleHeader* h) noexcept {
         case TypeIds::kBoxShort: return reinterpret_cast<const BoxShort*>(h)->value != 0;
         case TypeIds::kBoxInt: return reinterpret_cast<const BoxInt*>(h)->value != 0;
         case TypeIds::kBoxLong: return reinterpret_cast<const BoxLong*>(h)->value != 0;
-        case TypeIds::kBoxChar: return reinterpret_cast<const BoxChar*>(h)->value != 0;
         case TypeIds::kBoxFloat: return reinterpret_cast<const BoxFloat*>(h)->value != 0.0f;
         case TypeIds::kBoxDouble: return reinterpret_cast<const BoxDouble*>(h)->value != 0.0;
         default: return true;
@@ -363,7 +388,7 @@ inline Opt<Dst> bb_opt_cast(const Opt<Src>& o) noexcept {
     RcStr msg = bb_concat(
         RcStr::from_utf8("java.lang.ArrayIndexOutOfBoundsException: Index ", 48),
         bb_concat(bb_to_str(idx), bb_concat(RcStr::from_utf8(" out of bounds for length ", 26), bb_to_str(len))));
-    bb_throw_str(std::move(msg), site);
+    bb_throw_java_str(JavaExcKind::kIndexOob, std::move(msg), site);
 }
 
 template <typename T>
@@ -387,16 +412,18 @@ struct BabblePrimArray {
     int32_t pad_;
     T data[1];
 
-    static unique_ptr<BabblePrimArray<T>> create(uint16_t tid, int32_t n, uint32_t site) {
+    static unique_ptr<BabblePrimArray<T>> create(
+        uint16_t tid, int32_t n, uint32_t site, uint16_t elem_tid = 0u) {
         if (BABBLE_UNLIKELY(n < 0)) {
-            bb_throw_str(
+            bb_throw_java_str(
+                JavaExcKind::kNegArraySize,
                 bb_concat(RcStr::from_utf8("java.lang.NegativeArraySizeException: ", 38), bb_to_str(n)),
                 site);
         }
         size_t extra = n > 1 ? static_cast<size_t>(n - 1) * sizeof(T) : 0u;
         auto* arr = bb_alloc_raw<BabblePrimArray<T>>(tid, extra);
         arr->len = n;
-        arr->pad_ = 0;
+        arr->pad_ = static_cast<int32_t>(elem_tid);
         if (n > 0) {
             std::memset(arr->data, 0, static_cast<size_t>(n) * sizeof(T));
         }
@@ -439,21 +466,30 @@ enum class RefArrayCheck : uint8_t {
     kInterface = 3,
     kBoxedPrim = 4,
     kString = 5,
-    kException = 6
+    kException = 6,
+    kSortedSet = 7,
+    kSortedMap = 8,
+    kPrimArray = 9
 };
 
 enum class ArrayElemConstraint : uint8_t {
     kAny = 0,
     kExactTypeId = 1,
-    kInterfaceId = 2
+    kInterfaceId = 2,
+    kSortedSet = 3,
+    kSortedMap = 4,
+    kPrimArray = 5
 };
+
+inline bool bb_matches_ref_array(const BabbleHeader* h, uint8_t req_dims, RefArrayCheck req_ck, uint16_t req_tid) noexcept;
+inline RcStr bb_array_store_type_name(const BabbleHeader* h);
 
 struct BabbleRefArray {
     static constexpr bool kIsAcyclic = false;
     BabbleHeader hdr;
     int32_t len;
     RefArrayCheck check_kind;
-    uint8_t pad_;
+    uint8_t array_dims;
     uint16_t elem_type_id;
     const char* elem_name;
     BabbleAny data[1];
@@ -463,9 +499,11 @@ struct BabbleRefArray {
         RefArrayCheck ck,
         uint16_t elem_tid,
         const char* elem_nm,
-        uint32_t site) {
+        uint32_t site,
+        uint8_t dims = 1u) {
         if (BABBLE_UNLIKELY(n < 0)) {
-            bb_throw_str(
+            bb_throw_java_str(
+                JavaExcKind::kNegArraySize,
                 bb_concat(RcStr::from_utf8("java.lang.NegativeArraySizeException: ", 38), bb_to_str(n)),
                 site);
         }
@@ -473,7 +511,7 @@ struct BabbleRefArray {
         auto* arr = bb_alloc_raw<BabbleRefArray>(TypeIds::kArrRef, extra);
         arr->len = n;
         arr->check_kind = ck;
-        arr->pad_ = 0;
+        arr->array_dims = dims == 0u ? 1u : dims;
         arr->elem_type_id = elem_tid;
         arr->elem_name = elem_nm;
         int32_t slots = n > 0 ? n : 1;
@@ -487,22 +525,30 @@ struct BabbleRefArray {
         int32_t n,
         ArrayElemConstraint ac,
         uint16_t elem_tid,
-        uint32_t site) {
+        uint32_t site,
+        uint8_t dims = 1u,
+        const char* custom_nm = nullptr) {
         RefArrayCheck ck = RefArrayCheck::kAny;
         const char* nm = "any";
         if (ac == ArrayElemConstraint::kExactTypeId) {
             ck = RefArrayCheck::kExactType;
             switch (elem_tid) {
                 case TypeIds::kString: ck = RefArrayCheck::kString; nm = "string"; break;
-                case TypeIds::kException: ck = RefArrayCheck::kException; nm = "Exception"; break;
-                case TypeIds::kBoxByte: ck = RefArrayCheck::kBoxedPrim; nm = "byte"; break;
-                case TypeIds::kBoxShort: ck = RefArrayCheck::kBoxedPrim; nm = "short"; break;
-                case TypeIds::kBoxInt: ck = RefArrayCheck::kBoxedPrim; nm = "int"; break;
-                case TypeIds::kBoxLong: ck = RefArrayCheck::kBoxedPrim; nm = "long"; break;
-                case TypeIds::kBoxFloat: ck = RefArrayCheck::kBoxedPrim; nm = "float"; break;
-                case TypeIds::kBoxDouble: ck = RefArrayCheck::kBoxedPrim; nm = "double"; break;
-                case TypeIds::kBoxBool: ck = RefArrayCheck::kBoxedPrim; nm = "bool"; break;
-                case TypeIds::kBoxChar: ck = RefArrayCheck::kBoxedPrim; nm = "char"; break;
+                case TypeIds::kException: ck = RefArrayCheck::kException; nm = "exception"; break;
+                case TypeIds::kBoxByte: ck = RefArrayCheck::kBoxedPrim; nm = "byte?"; break;
+                case TypeIds::kBoxShort: ck = RefArrayCheck::kBoxedPrim; nm = "short?"; break;
+                case TypeIds::kBoxInt: ck = RefArrayCheck::kBoxedPrim; nm = "int?"; break;
+                case TypeIds::kBoxLong: ck = RefArrayCheck::kBoxedPrim; nm = "long?"; break;
+                case TypeIds::kBoxFloat: ck = RefArrayCheck::kBoxedPrim; nm = "float?"; break;
+                case TypeIds::kBoxDouble: ck = RefArrayCheck::kBoxedPrim; nm = "double?"; break;
+                case TypeIds::kBoxBool: ck = RefArrayCheck::kBoxedPrim; nm = "bool?"; break;
+                case TypeIds::kBoxChar: ck = RefArrayCheck::kBoxedPrim; nm = "char?"; break;
+                case TypeIds::kList: nm = "list"; break;
+                case TypeIds::kSet: nm = "set"; break;
+                case TypeIds::kMap: nm = "map"; break;
+                case TypeIds::kEntry: nm = "entry"; break;
+                case TypeIds::kTuple: nm = "tuple"; break;
+                case TypeIds::kRange: nm = "range"; break;
                 default: {
                     const BabbleTypeDesc* d = detail::user_desc(elem_tid);
                     nm = (d && d->name) ? d->name : "object";
@@ -512,8 +558,18 @@ struct BabbleRefArray {
         } else if (ac == ArrayElemConstraint::kInterfaceId) {
             ck = RefArrayCheck::kInterface;
             nm = "interface";
+        } else if (ac == ArrayElemConstraint::kSortedSet) {
+            ck = RefArrayCheck::kSortedSet;
+            nm = "sortedset";
+        } else if (ac == ArrayElemConstraint::kSortedMap) {
+            ck = RefArrayCheck::kSortedMap;
+            nm = "sortedmap";
+        } else if (ac == ArrayElemConstraint::kPrimArray) {
+            ck = RefArrayCheck::kPrimArray;
+            nm = "array";
         }
-        return create(n, ck, elem_tid, nm, site);
+        if (custom_nm) nm = custom_nm;
+        return create(n, ck, elem_tid, nm, site, dims);
     }
 
     BabbleAny get_unchecked(int32_t idx) const noexcept { return data[idx]; }
@@ -535,26 +591,48 @@ struct BabbleRefArray {
     }
 
     void check_store(const BabbleAny& v, uint32_t site) const {
-        if (check_kind == RefArrayCheck::kAny) return;
+        if (check_kind == RefArrayCheck::kAny && array_dims <= 1u) return;
         if (v.is_null()) {
-            if (check_kind == RefArrayCheck::kNonNullAny) {
+            if (check_kind == RefArrayCheck::kNonNullAny && array_dims <= 1u) {
                 bb_throw_type_err(elem_name ? elem_name : "any", nullptr, site);
             }
             return;
         }
         const BabbleHeader* h = &v->hdr;
         bool ok = true;
-        switch (check_kind) {
-            case RefArrayCheck::kAny:
-            case RefArrayCheck::kNonNullAny: ok = true; break;
-            case RefArrayCheck::kExactType:
-            case RefArrayCheck::kBoxedPrim: ok = (h->type_id == elem_type_id); break;
-            case RefArrayCheck::kInterface: ok = bb_implements_iface(h, elem_type_id); break;
-            case RefArrayCheck::kString: ok = (h->type_id == TypeIds::kString); break;
-            case RefArrayCheck::kException: ok = (h->type_id == TypeIds::kException); break;
+        if (array_dims > 1u) {
+            ok = bb_matches_ref_array(h, static_cast<uint8_t>(array_dims - 1u), check_kind, elem_type_id);
+        } else {
+            switch (check_kind) {
+                case RefArrayCheck::kAny:
+                case RefArrayCheck::kNonNullAny: ok = true; break;
+                case RefArrayCheck::kExactType: {
+                    if (elem_type_id == TypeIds::kSet) ok = (h->type_id == TypeIds::kSet);
+                    else if (elem_type_id == TypeIds::kMap) ok = (h->type_id == TypeIds::kMap);
+                    else ok = (h->type_id == elem_type_id);
+                    break;
+                }
+                case RefArrayCheck::kBoxedPrim: ok = (h->type_id == elem_type_id); break;
+                case RefArrayCheck::kInterface: ok = bb_implements_iface(h, elem_type_id); break;
+                case RefArrayCheck::kString: ok = (h->type_id == TypeIds::kString); break;
+                case RefArrayCheck::kException:
+                    ok = (h->type_id == TypeIds::kException
+                        && !reinterpret_cast<const BabbleExceptionObj*>(h)->is_java_runtime());
+                    break;
+                case RefArrayCheck::kSortedSet:
+                case RefArrayCheck::kSortedMap:
+                    ok = bb_matches_ref_array(h, 0u, check_kind, elem_type_id);
+                    break;
+                case RefArrayCheck::kPrimArray:
+                    ok = (h->type_id == elem_type_id);
+                    break;
+            }
         }
         if (BABBLE_UNLIKELY(!ok)) {
-            bb_throw_type_err(elem_name ? elem_name : "element", h, site);
+            bb_throw_java_str(
+                JavaExcKind::kArrayStore,
+                bb_concat(RcStr::from_utf8("java.lang.ArrayStoreException: ", 31), bb_array_store_type_name(h)),
+                site);
         }
     }
 
@@ -580,6 +658,20 @@ struct BabbleRefArray {
         }
     }
 };
+
+inline unique_ptr<BabbleRefArray> bb_exc_get_suppressed(const RcExc& e, uint32_t site) {
+    if (BABBLE_UNLIKELY(e.is_null())) {
+        bb_throw_java_msg(JavaExcKind::kNullPtr, "java.lang.NullPointerException", site);
+    }
+    const BabbleExceptionObj* p = e.get();
+    int32_t n = static_cast<int32_t>(p->suppressed_len);
+    auto arr = BabbleRefArray::create(n, RefArrayCheck::kAny, 0u, "any", site);
+    for (int32_t i = 0; i < n; ++i) {
+        arr->set_unchecked(
+            i, BabbleAny::retain(reinterpret_cast<BabbleObj*>(p->suppressed[i])));
+    }
+    return arr;
+}
 
 template <typename ArrT>
 inline int32_t bb_arr_size(const ArrT* arr, uint32_t site) {
@@ -641,6 +733,12 @@ inline BabbleAny bb_any_arr_get(const BabbleHeader* h, int32_t idx, uint32_t sit
         case TypeIds::kArrBool: return bb_box(bb_prim_arr_get(reinterpret_cast<const BabblePrimArray<bool>*>(h), idx, false, site));
         case TypeIds::kArrChar: return bb_box(bb_prim_arr_get(reinterpret_cast<const BabblePrimArray<char16_t>*>(h), idx, false, site));
         case TypeIds::kArrRef: return bb_ref_arr_get(reinterpret_cast<const BabbleRefArray*>(h), idx, false, site);
+        case TypeIds::kArrPod: {
+            uint16_t etid = static_cast<uint16_t>(reinterpret_cast<const BabblePrimArray<int8_t>*>(h)->pad_);
+            const BabbleTypeDesc* d = detail::user_desc(etid);
+            if (BABBLE_UNLIKELY(!d || !d->pod_arr_get_fn)) bb_throw_msg("Invalid POD array descriptor", site);
+            return d->pod_arr_get_fn(h, idx, site);
+        }
         default: bb_throw_msg("Not an array", site);
     }
 }
@@ -658,6 +756,13 @@ inline void bb_any_arr_set(BabbleHeader* h, int32_t idx, const BabbleAny& val, u
         case TypeIds::kArrBool: bb_prim_arr_set(reinterpret_cast<BabblePrimArray<bool>*>(h), idx, bb_unbox_bool(vh, site), false, site); break;
         case TypeIds::kArrChar: bb_prim_arr_set(reinterpret_cast<BabblePrimArray<char16_t>*>(h), idx, bb_unbox_char(vh, site), false, site); break;
         case TypeIds::kArrRef: bb_ref_arr_set(reinterpret_cast<BabbleRefArray*>(h), idx, val, false, site); break;
+        case TypeIds::kArrPod: {
+            uint16_t etid = static_cast<uint16_t>(reinterpret_cast<const BabblePrimArray<int8_t>*>(h)->pad_);
+            const BabbleTypeDesc* d = detail::user_desc(etid);
+            if (BABBLE_UNLIKELY(!d || !d->pod_arr_set_fn)) bb_throw_msg("Invalid POD array descriptor", site);
+            d->pod_arr_set_fn(h, idx, val, site);
+            break;
+        }
         default: bb_throw_msg("Not an array", site);
     }
 }
@@ -725,7 +830,8 @@ inline void bb_ref_arr_fill(
 inline void bb_check_le_span(const BabblePrimArray<int8_t>* arr, int32_t off, int32_t width, bool in_bounds, uint32_t site) {
     if (BABBLE_UNLIKELY(!arr)) bb_throw_msg("Null receiver", site);
     if (!in_bounds && BABBLE_UNLIKELY(off < 0 || static_cast<int64_t>(off) + width > arr->len)) {
-        bb_throw_arr_oob(off, arr->len, site);
+        int32_t bad_idx = off < 0 ? off : (off >= arr->len ? off : arr->len);
+        bb_throw_arr_oob(bad_idx, arr->len, site);
     }
 }
 
@@ -760,17 +866,37 @@ inline int64_t bb_arr_get_i64_le(const BabblePrimArray<int8_t>* arr, int32_t off
     return v;
 }
 inline void bb_arr_set_i16_le(BabblePrimArray<int8_t>* arr, int32_t off, int32_t val, bool in_bounds, uint32_t site) {
-    bb_check_le_span(arr, off, 2, in_bounds, site);
+    if (BABBLE_UNLIKELY(!arr)) bb_throw_msg("Null receiver", site);
     uint16_t u = static_cast<uint16_t>(val);
-    std::memcpy(arr->data + off, &u, 2);
+    if (in_bounds || (off >= 0 && static_cast<int64_t>(off) + 2 <= arr->len)) {
+        std::memcpy(arr->data + off, &u, 2);
+        return;
+    }
+    for (int32_t i = 0; i < 2; ++i) {
+        arr->set_checked(off + i, static_cast<int8_t>((u >> (i * 8)) & 0xFFu), site);
+    }
 }
 inline void bb_arr_set_i32_le(BabblePrimArray<int8_t>* arr, int32_t off, int32_t val, bool in_bounds, uint32_t site) {
-    bb_check_le_span(arr, off, 4, in_bounds, site);
-    std::memcpy(arr->data + off, &val, 4);
+    if (BABBLE_UNLIKELY(!arr)) bb_throw_msg("Null receiver", site);
+    uint32_t u = static_cast<uint32_t>(val);
+    if (in_bounds || (off >= 0 && static_cast<int64_t>(off) + 4 <= arr->len)) {
+        std::memcpy(arr->data + off, &u, 4);
+        return;
+    }
+    for (int32_t i = 0; i < 4; ++i) {
+        arr->set_checked(off + i, static_cast<int8_t>((u >> (i * 8)) & 0xFFu), site);
+    }
 }
 inline void bb_arr_set_i64_le(BabblePrimArray<int8_t>* arr, int32_t off, int64_t val, bool in_bounds, uint32_t site) {
-    bb_check_le_span(arr, off, 8, in_bounds, site);
-    std::memcpy(arr->data + off, &val, 8);
+    if (BABBLE_UNLIKELY(!arr)) bb_throw_msg("Null receiver", site);
+    uint64_t u = static_cast<uint64_t>(val);
+    if (in_bounds || (off >= 0 && static_cast<int64_t>(off) + 8 <= arr->len)) {
+        std::memcpy(arr->data + off, &u, 8);
+        return;
+    }
+    for (int32_t i = 0; i < 8; ++i) {
+        arr->set_checked(off + i, static_cast<int8_t>((u >> (i * 8)) & 0xFFu), site);
+    }
 }
 
 // ---------------------------------------------------------------- Tuples (BIP059)
@@ -824,7 +950,8 @@ enum class RangeKind : uint8_t {
     kChar = 2,
     kDouble = 3,
     kString = 4,
-    kEnum = 5
+    kEnum = 5,
+    kComparable = 6
 };
 
 struct BabbleRange {
@@ -834,27 +961,34 @@ struct BabbleRange {
     bool inclusive;
     bool has_step;
     bool reversed_flag;
+    uint8_t elem_subkind{0}; // kInt: 0=int, 1=byte, 2=short; kDouble: 0=double, 1=float
     int64_t i_start{0};
     int64_t i_end{0};
-    int64_t i_step{1};
+    int64_t i_step{1}; // always >= 1 for discrete ranges; direction is in reversed_flag
     double d_start{0.0};
     double d_end{0.0};
     RcStr s_start;
     RcStr s_end;
+    BabbleAny c_start;
+    BabbleAny c_end;
     const BabbleAny* enum_values{nullptr}; // static array of canonical enum constants
     int32_t enum_total_count{0};
 
-    static shared_ptr<const BabbleRange> create_int(RangeKind rk, int64_t s, int64_t e, bool inc, int64_t st = 1) {
+    static shared_ptr<const BabbleRange> create_int(
+        RangeKind rk, int64_t s, int64_t e, bool inc, int64_t st = 1, bool rev = false, uint8_t sub = 0) {
         auto* r = bb_alloc_raw<BabbleRange>(TypeIds::kRange);
         new (&r->s_start) RcStr();
         new (&r->s_end) RcStr();
+        new (&r->c_start) BabbleAny();
+        new (&r->c_end) BabbleAny();
         r->kind = rk;
         r->inclusive = inc;
         r->has_step = true;
-        r->reversed_flag = (st < 0);
+        r->reversed_flag = rev || (st < 0);
+        r->elem_subkind = sub;
         r->i_start = s;
         r->i_end = e;
-        r->i_step = st;
+        r->i_step = st < 0 ? -st : (st == 0 ? 1 : st);
         r->d_start = 0.0;
         r->d_end = 0.0;
         r->enum_values = nullptr;
@@ -862,18 +996,20 @@ struct BabbleRange {
         return shared_ptr<const BabbleRange>::adopt(r);
     }
 
-    static shared_ptr<const BabbleRange> create_double(double s, double e, bool inc, uint32_t site) {
-        if (BABBLE_UNLIKELY(std::isnan(s) || std::isnan(e))) {
-            bb_throw_msg("Range bounds cannot be NaN", site);
-        }
+    static shared_ptr<const BabbleRange> create_double(
+        double s, double e, bool inc, uint32_t site, uint8_t sub = 0) {
+        (void)site;
         auto* r = bb_alloc_raw<BabbleRange>(TypeIds::kRange);
         new (&r->s_start) RcStr();
         new (&r->s_end) RcStr();
+        new (&r->c_start) BabbleAny();
+        new (&r->c_end) BabbleAny();
         r->kind = RangeKind::kDouble;
         r->inclusive = inc;
         r->has_step = false;
         r->reversed_flag = false;
-        r->i_start = 0; r->i_end = 0; r->i_step = 0;
+        r->elem_subkind = sub;
+        r->i_start = 0; r->i_end = 0; r->i_step = 1;
         r->d_start = s;
         r->d_end = e;
         r->enum_values = nullptr;
@@ -888,11 +1024,37 @@ struct BabbleRange {
         auto* r = bb_alloc_raw<BabbleRange>(TypeIds::kRange);
         new (&r->s_start) RcStr(std::move(s));
         new (&r->s_end) RcStr(std::move(e));
+        new (&r->c_start) BabbleAny();
+        new (&r->c_end) BabbleAny();
         r->kind = RangeKind::kString;
         r->inclusive = inc;
         r->has_step = false;
         r->reversed_flag = false;
-        r->i_start = 0; r->i_end = 0; r->i_step = 0;
+        r->elem_subkind = 0;
+        r->i_start = 0; r->i_end = 0; r->i_step = 1;
+        r->d_start = 0.0; r->d_end = 0.0;
+        r->enum_values = nullptr;
+        r->enum_total_count = 0;
+        return shared_ptr<const BabbleRange>::adopt(r);
+    }
+
+    static shared_ptr<const BabbleRange> create_comparable(
+        BabbleAny s, BabbleAny e, bool inc, uint32_t site) {
+        if (BABBLE_UNLIKELY(s.is_null() || e.is_null())) {
+            bb_throw_msg("Range bounds cannot be null", site);
+        }
+        (void)bb_any_compare(&s->hdr, &e->hdr, site);
+        auto* r = bb_alloc_raw<BabbleRange>(TypeIds::kRange);
+        new (&r->s_start) RcStr();
+        new (&r->s_end) RcStr();
+        new (&r->c_start) BabbleAny(std::move(s));
+        new (&r->c_end) BabbleAny(std::move(e));
+        r->kind = RangeKind::kComparable;
+        r->inclusive = inc;
+        r->has_step = false;
+        r->reversed_flag = false;
+        r->elem_subkind = 0;
+        r->i_start = 0; r->i_end = 0; r->i_step = 1;
         r->d_start = 0.0; r->d_end = 0.0;
         r->enum_values = nullptr;
         r->enum_total_count = 0;
@@ -901,17 +1063,20 @@ struct BabbleRange {
 
     static shared_ptr<const BabbleRange> create_enum(
         int32_t start_ord, int32_t end_ord, bool inc, int32_t st,
-        const BabbleAny* vals, int32_t total) {
+        const BabbleAny* vals, int32_t total, bool rev = false) {
         auto* r = bb_alloc_raw<BabbleRange>(TypeIds::kRange);
         new (&r->s_start) RcStr();
         new (&r->s_end) RcStr();
+        new (&r->c_start) BabbleAny();
+        new (&r->c_end) BabbleAny();
         r->kind = RangeKind::kEnum;
         r->inclusive = inc;
         r->has_step = true;
-        r->reversed_flag = (st < 0);
+        r->reversed_flag = rev || (st < 0);
+        r->elem_subkind = 0;
         r->i_start = start_ord;
         r->i_end = end_ord;
-        r->i_step = st;
+        r->i_step = st < 0 ? -st : (st == 0 ? 1 : st);
         r->d_start = 0.0; r->d_end = 0.0;
         r->enum_values = vals;
         r->enum_total_count = total;
@@ -922,37 +1087,33 @@ struct BabbleRange {
         auto* r = reinterpret_cast<BabbleRange*>(h);
         r->s_start.~RcStr();
         r->s_end.~RcStr();
+        r->c_start.~BabbleAny();
+        r->c_end.~BabbleAny();
     }
 
     bool is_empty(uint32_t site = 0u) const {
         if (kind == RangeKind::kDouble) {
-            return inclusive ? (d_start > d_end) : (d_start >= d_end);
+            return inclusive ? !(d_start <= d_end) : !(d_start < d_end);
         }
         if (kind == RangeKind::kString) {
             int32_t cmp = bb_str_compare_to(s_start, s_end, site);
             return inclusive ? (cmp > 0) : (cmp >= 0);
         }
-        if (i_step > 0) {
-            return inclusive ? (i_start > i_end) : (i_start >= i_end);
-        } else {
-            return inclusive ? (i_start < i_end) : (i_start <= i_end);
+        if (kind == RangeKind::kComparable) {
+            int32_t cmp = bb_any_compare(&c_start->hdr, &c_end->hdr, site);
+            return inclusive ? (cmp > 0) : (cmp >= 0);
         }
+        return inclusive ? (i_start > i_end) : (i_start >= i_end);
     }
 
     int64_t discrete_count() const noexcept {
-        if (kind == RangeKind::kDouble || kind == RangeKind::kString) return 0;
-        if (i_step > 0) {
-            if (inclusive ? (i_start > i_end) : (i_start >= i_end)) return 0;
-            uint64_t diff = static_cast<uint64_t>(i_end) - static_cast<uint64_t>(i_start);
-            if (!inclusive) --diff;
-            return static_cast<int64_t>(diff / static_cast<uint64_t>(i_step) + 1u);
-        } else {
-            if (inclusive ? (i_start < i_end) : (i_start <= i_end)) return 0;
-            uint64_t diff = static_cast<uint64_t>(i_start) - static_cast<uint64_t>(i_end);
-            if (!inclusive) --diff;
-            uint64_t abs_step = static_cast<uint64_t>(-(i_step + 1)) + 1u;
-            return static_cast<int64_t>(diff / abs_step + 1u);
+        if (kind == RangeKind::kDouble || kind == RangeKind::kString || kind == RangeKind::kComparable) {
+            return 0;
         }
+        if (inclusive ? (i_start > i_end) : (i_start >= i_end)) return 0;
+        uint64_t diff = static_cast<uint64_t>(i_end) - static_cast<uint64_t>(i_start);
+        if (!inclusive) --diff;
+        return static_cast<int64_t>(diff / static_cast<uint64_t>(i_step) + 1u);
     }
 
     int64_t discrete_last() const noexcept {
@@ -963,18 +1124,19 @@ struct BabbleRange {
             + static_cast<uint64_t>(cnt - 1) * static_cast<uint64_t>(i_step));
     }
 
+    int64_t iter_first() const noexcept {
+        return reversed_flag ? discrete_last() : i_start;
+    }
+
+    int64_t iter_delta() const noexcept {
+        return reversed_flag ? -i_step : i_step;
+    }
+
     bool contains_int(int64_t x) const noexcept {
-        if (discrete_count() <= 0) return false;
-        if (i_step > 0) {
-            if (x < i_start || (inclusive ? (x > i_end) : (x >= i_end))) return false;
-            uint64_t diff = static_cast<uint64_t>(x) - static_cast<uint64_t>(i_start);
-            return (diff % static_cast<uint64_t>(i_step)) == 0u;
-        } else {
-            if (x > i_start || (inclusive ? (x < i_end) : (x <= i_end))) return false;
-            uint64_t diff = static_cast<uint64_t>(i_start) - static_cast<uint64_t>(x);
-            uint64_t abs_step = static_cast<uint64_t>(-(i_step + 1)) + 1u;
-            return (diff % abs_step) == 0u;
-        }
+        if (x < i_start || (inclusive ? (x > i_end) : (x >= i_end))) return false;
+        if (i_step == 1) return true;
+        uint64_t diff = static_cast<uint64_t>(x) - static_cast<uint64_t>(i_start);
+        return (diff % static_cast<uint64_t>(i_step)) == 0u;
     }
 
     bool contains_double(double x) const noexcept {
@@ -991,35 +1153,89 @@ struct BabbleRange {
         return inclusive ? (c2 <= 0) : (c2 < 0);
     }
 
+    bool contains_comparable(const BabbleAny& x, uint32_t site) const {
+        if (x.is_null() || c_start.is_null() || x->hdr.type_id != c_start->hdr.type_id) return false;
+        if (is_empty(site)) return false;
+        int32_t c1 = bb_any_compare(&x->hdr, &c_start->hdr, site);
+        if (c1 < 0) return false;
+        int32_t c2 = bb_any_compare(&x->hdr, &c_end->hdr, site);
+        return inclusive ? (c2 <= 0) : (c2 < 0);
+    }
+
     shared_ptr<const BabbleRange> with_step(int64_t k, uint32_t site) const {
         if (BABBLE_UNLIKELY(k <= 0)) {
             bb_throw_str(
-                bb_concat(RcStr::from_utf8("Step must be positive, got ", 27), bb_to_str(k)),
+                bb_concat(RcStr::from_utf8("Range step must be positive: ", 29), bb_to_str(k)),
                 site);
         }
-        int64_t next_step = (i_step < 0) ? -k : k;
         if (kind == RangeKind::kEnum) {
             return create_enum(static_cast<int32_t>(i_start), static_cast<int32_t>(i_end),
-                               inclusive, static_cast<int32_t>(next_step), enum_values, enum_total_count);
+                               inclusive, static_cast<int32_t>(k), enum_values, enum_total_count, reversed_flag);
         }
-        return create_int(kind, i_start, i_end, inclusive, next_step);
+        return create_int(kind, i_start, i_end, inclusive, k, reversed_flag, elem_subkind);
     }
 
     shared_ptr<const BabbleRange> reversed() const {
-        if (discrete_count() <= 0) {
-            if (kind == RangeKind::kEnum) {
-                return create_enum(0, -1, true, 1, enum_values, enum_total_count);
-            }
-            return create_int(kind, 1, 0, true, 1);
-        }
-        int64_t last_val = discrete_last();
-        int64_t neg_step = -i_step;
         if (kind == RangeKind::kEnum) {
-            return create_enum(static_cast<int32_t>(last_val), static_cast<int32_t>(i_start),
-                               true, static_cast<int32_t>(neg_step), enum_values, enum_total_count);
+            return create_enum(static_cast<int32_t>(i_start), static_cast<int32_t>(i_end),
+                               inclusive, static_cast<int32_t>(i_step), enum_values, enum_total_count, !reversed_flag);
         }
-        return create_int(kind, last_val, i_start, true, neg_step);
+        return create_int(kind, i_start, i_end, inclusive, i_step, !reversed_flag, elem_subkind);
+    }
+
+    BabbleAny boxed_start() const {
+        switch (kind) {
+            case RangeKind::kInt:
+                if (elem_subkind == 1) return bb_box(static_cast<int8_t>(i_start));
+                if (elem_subkind == 2) return bb_box(static_cast<int16_t>(i_start));
+                return bb_box(static_cast<int32_t>(i_start));
+            case RangeKind::kLong: return bb_box(i_start);
+            case RangeKind::kChar: return bb_box(static_cast<char16_t>(i_start));
+            case RangeKind::kDouble:
+                return elem_subkind == 1 ? bb_box(static_cast<float>(d_start)) : bb_box(d_start);
+            case RangeKind::kString: return s_start.to_any();
+            case RangeKind::kEnum:
+                return (enum_values && i_start >= 0 && i_start < enum_total_count)
+                    ? enum_values[i_start] : BabbleAny();
+            case RangeKind::kComparable: return c_start;
+        }
+        return BabbleAny();
+    }
+
+    BabbleAny boxed_end() const {
+        switch (kind) {
+            case RangeKind::kInt:
+                if (elem_subkind == 1) return bb_box(static_cast<int8_t>(i_end));
+                if (elem_subkind == 2) return bb_box(static_cast<int16_t>(i_end));
+                return bb_box(static_cast<int32_t>(i_end));
+            case RangeKind::kLong: return bb_box(i_end);
+            case RangeKind::kChar: return bb_box(static_cast<char16_t>(i_end));
+            case RangeKind::kDouble:
+                return elem_subkind == 1 ? bb_box(static_cast<float>(d_end)) : bb_box(d_end);
+            case RangeKind::kString: return s_end.to_any();
+            case RangeKind::kEnum:
+                return (enum_values && i_end >= 0 && i_end < enum_total_count)
+                    ? enum_values[i_end] : BabbleAny();
+            case RangeKind::kComparable: return c_end;
+        }
+        return BabbleAny();
     }
 };
+
+struct BabbleHostStream {
+    static constexpr bool kIsAcyclic = true;
+    BabbleHeader hdr;
+    bool is_stderr;
+};
+
+namespace detail {
+inline const BabbleHostStream kHostStdout = {{kImmortalRc, 0, TypeIds::kHostStream}, false};
+inline const BabbleHostStream kHostStderr = {{kImmortalRc, 0, TypeIds::kHostStream}, true};
+} // namespace detail
+
+inline BabbleAny bb_host_stream_ref(bool is_stderr) noexcept {
+    const BabbleHostStream* p = is_stderr ? &detail::kHostStderr : &detail::kHostStdout;
+    return BabbleAny::retain(reinterpret_cast<BabbleObj*>(const_cast<BabbleHostStream*>(p)));
+}
 
 } // namespace babble

@@ -70,7 +70,7 @@ Function sneaky declared nothrow violates nothrow guarantee
 ```babble
 ;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: stuck: No such name: java
-;; skip wasm: not portable: java.lang.Error
+;; skip wasm, native: not portable: java.lang.Error
 def helper = fn (): int -> (throw java.lang.Error("caught"))
 def catchAll = fn nothrow (): int -> (
     try (helper()) catch: java.lang.Throwable then (1)
@@ -223,7 +223,7 @@ Function bad violates deterministic guarantee: mark function as volatile (or io)
 ```babble
 ;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: stuck: No such name: java
-;; skip wasm: not portable: java.lang.StringBuilder
+;; skip wasm, native: not portable: java.lang.StringBuilder
 def Good = class (def tag: string) (
     def toString = fn (): string -> (this.tag)
 )

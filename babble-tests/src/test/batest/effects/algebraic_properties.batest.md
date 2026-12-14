@@ -475,7 +475,7 @@ value class BadV3 constructor must be deterministic
 ```babble
 ;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: stuck: No such name: java
-;; skip wasm: not portable: java.lang.String
+;; skip wasm, native: not portable: java.lang.String
 def Custom = class (def x: int) (
     def toString = fn (): string -> ( "C" )
 )
@@ -494,7 +494,7 @@ assert(("arr=" + arr) != "")
 ```babble
 ;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: stuck: No such name: java
-;; skip wasm: not portable: java.lang.Integer.valueOf
+;; skip wasm, native: not portable: java.lang.Integer.valueOf
 def pCmp = fn (x: int, ia: java.lang.Integer, ib: java.lang.Integer): bool -> (
     (Val(x) == Val(x)) and (Box(x) != Box(x)) and ("abc" < "def") and (ia < ib)
 )
@@ -651,7 +651,7 @@ assert(run(true) == 4 and run(false) == "3")
 ```babble
 ;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: stuck: No such name: java
-;; skip wasm: not portable: java.*
+;; skip wasm, native: not portable: java.*
 def applyJ = fn calling f (x: int, f: fn (int): int): int -> (f(x))
 assert(applyJ(-4, java.lang.Math.abs) == 4)
 ```
@@ -681,6 +681,7 @@ assert(wrap(3, inc, fn (n: int): int -> (n * 2)) == 10 and direct(inc, 5) == 6)
 ;; babble session
 ;; skip wasm, interpreter-babble-wasm-o2: session case (no Wasm REPL)
 ;; skip interpreter-lean: session
+;; skip native: session case (no native REPL)
 def sAdd = fn (a: int, b: int): int -> (a + b)
 ```
 

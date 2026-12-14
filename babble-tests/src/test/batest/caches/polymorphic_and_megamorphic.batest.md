@@ -77,7 +77,7 @@ assert(s == 21)
 
 ```babble
 ;; skip babblebabble: uses Java classes
-;; skip wasm: not portable: java.util.ArrayList
+;; skip wasm, native: not portable: java.util.ArrayList
 def items: list of (mut shared java.util.Collection of int) = list(
     java.util.ArrayList(), java.util.LinkedList(), java.util.Vector(),
     java.util.Stack(), java.util.ArrayDeque()
@@ -118,7 +118,7 @@ assert(s == 18)
 
 ```babble
 ;; skip babblebabble: uses Java classes
-;; skip wasm: not portable: java.io.StreamTokenizer.TT_EOF
+;; skip wasm, native: not portable: java.io.StreamTokenizer.TT_EOF
 var total = 0; var i = 0
 while i < 3 then (
     total += java.io.StreamTokenizer(java.io.StringReader("x")).TT_EOF
@@ -131,7 +131,7 @@ assert(total == -3)
 
 ```babble
 ;; skip babblebabble: uses Java classes
-;; skip wasm: not portable: java.lang.StringBuilder
+;; skip wasm, native: not portable: java.lang.StringBuilder
 def Z = class () ()
 def makeZ: fn (): Z = Z
 assert(classof(makeZ()) == Z)
@@ -241,7 +241,7 @@ assert(run4(c1.m, c2.m, fn (x: int): int -> ( x + 1 ), fn (x: int): int -> ( x +
 
 ```babble
 ;; skip babblebabble: uses Java classes
-;; skip wasm: not portable: java.util.Comparator.reversed
+;; skip wasm, native: not portable: java.util.Comparator.reversed
 def Cmp = class () implements java.util.Comparator of int (
     def compare = fn (a: int, b: int): int -> ( a - b )
 )
@@ -347,7 +347,7 @@ assert(call(c.d, 1) + call(c.m, 1) + call(f, 1) + call(c.d, 2) + call(c.m, 2) + 
 
 ```babble
 ;; skip babblebabble: expects front-end warnings
-;; skip wasm: not portable: Java package import: org.babblelang.tests
+;; skip wasm, native: not portable: Java package import: org.babblelang.tests
 def sCls = import("org.babblelang.tests").BytecodeEffectAnalyzerTestCase.SampleHelpers
 assert(sCls.mutableCounter is int)
 def P1 = class (def x: int) ()

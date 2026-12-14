@@ -45,7 +45,7 @@ assert(r == null)
 ```babble
 ;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: stuck: No such name: java
-;; skip wasm: not portable: java.*
+;; skip wasm, native: not portable: java.*
 def xs = (java.util.List of int).of(2, 4, 6)
 var total = 0
 for v in xs then ( total += v )
@@ -238,7 +238,7 @@ assert(sumFrozen(f) == 12)
 ```babble
 ;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: stuck: No such name: same
-;; skip wasm: not portable: java.lang.System.in
+;; skip wasm, native: not portable: java.lang.System.in
 assert(not same(java.lang.System.in, null))
 ```
 
@@ -421,7 +421,7 @@ assert(skipped == 1 and hit == 77)
 ```babble
 ;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: unsupported: 'list'
-;; skip wasm: not portable: java.util.ArrayList
+;; skip wasm, native: not portable: java.util.ArrayList
 def sumInter = fn (xs: java.lang.Iterable of int & java.io.Serializable): int -> (
     var s = 0; for v in xs then ( s += v ); s
 )
@@ -433,7 +433,7 @@ assert(sumInter(java.util.ArrayList of int (list(2, 3))) == 5)
 ```babble
 ;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: unsupported: 'list'
-;; skip wasm: not portable: java.util.ArrayList
+;; skip wasm, native: not portable: java.util.ArrayList
 def sumBound of (T: java.lang.Iterable of int) = fn (xs: shared T): int -> (
     var s = 0; for v in xs then ( s += v ); s
 )

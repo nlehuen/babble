@@ -12,6 +12,7 @@ import org.babblelang.backend.nativecpp.CppFunctionEmitter.LocalSlot;
 import org.babblelang.backend.nativecpp.CppProgramLinker.FunctionEntry;
 import org.babblelang.backend.nativecpp.CppTypes.BorrowFlavor;
 import org.babblelang.backend.nativecpp.CppTypes.CppType;
+import org.babblelang.common.CallSite;
 import org.babblelang.ir.hir.ExprMeta;
 import org.babblelang.ir.hir.HirCallArg;
 import org.babblelang.ir.hir.HirExpr;
@@ -25,9 +26,41 @@ import org.babblelang.ir.hir.HirVar;
  * ({@code BIP050-I1}, {@code BIP050-I2}).
  */
 final class CppCallAndCoreEmitter {
-    record BoundCall(List<String> args, long optMask) {
+    record BoundCall(List<String> args, long optMask, long[] optMasks) {
+        BoundCall(List<String> args, long optMask) {
+            this(args, optMask, null);
+        }
+
         String optMaskLiteral() {
             return "0x" + Long.toUnsignedString(optMask, 16) + "ULL";
+        }
+
+        String emitOptMaskArg(EmitCtx ctx) {
+            if (optMasks == null) {
+                return optMaskLiteral();
+            }
+            String arr = ctx.nextTemp("om");
+            List<String> words = new ArrayList<>(optMasks.length);
+            for (long w : optMasks) {
+                words.add("0x" + Long.toUnsignedString(w, 16) + "ULL");
+            }
+            ctx.emitLine(
+                    "const uint64_t "
+                            + arr
+                            + "["
+                            + optMasks.length
+                            + "] = {"
+                            + String.join(", ", words)
+                            + "};");
+            return arr;
+        }
+
+        boolean isBitMissing(int idx) {
+            if (optMasks != null) {
+                int w = idx >>> 6;
+                return w < optMasks.length && (optMasks[w] & (1L << (idx & 63))) != 0L;
+            }
+            return idx < 64 && (optMask & (1L << idx)) != 0L;
         }
     }
 
@@ -127,7 +160,7 @@ final class CppCallAndCoreEmitter {
             }
             allArgs.addAll(bound.args());
             if (target.hasOptMask()) {
-                allArgs.add(bound.optMaskLiteral());
+                allArgs.add(bound.emitOptMaskArg(ctx));
             }
             ctx.emitLine(
                     "BABBLE_MUSTTAIL return "
@@ -175,25 +208,33 @@ final class CppCallAndCoreEmitter {
         if (target.hasOptMask()) {
             for (int i = 0; i < params.size(); i++) {
                 HirParam p = params.get(i);
-                if (p.defaultValue() != null
-                        && p.var() != null
-                        && (bound.optMask() & (1L << i)) != 0L) {
+                if (p.defaultValue() != null && p.var() != null && bound.isBitMissing(i)) {
                     LocalSlot slot = ctx.locals.get(p.var().id());
                     CppVal dv = fe.exprs.eval(ctx, p.defaultValue());
                     fe.exprs.writeLocalSlot(ctx, slot, dv, p.line());
                 }
             }
         }
-        ctx.emitLine("continue;");
+        ctx.emitLine("goto _bb_tail_entry;");
     }
 
     CppVal emitFunctionInvocation(
             EmitCtx ctx, FunctionEntry target, BoundCall bound, ExprMeta callMeta) {
+        return emitFunctionInvocation(ctx, target, bound, callMeta, null);
+    }
+
+    CppVal emitFunctionInvocation(
+            EmitCtx ctx,
+            FunctionEntry target,
+            BoundCall bound,
+            ExprMeta callMeta,
+            String explicitStaticThisExpr) {
         List<String> prefix = new ArrayList<>();
         if (target.hasEnv()) {
             if (ctx.function != null
                     && ctx.function.fnId() == target.fnId()
-                    && ctx.envExpr != null) {
+                    && ctx.envExpr != null
+                    && explicitStaticThisExpr == null) {
                 prefix.add(ctx.envExpr);
             } else {
                 // Zero-heap-allocation stack closure environment for direct local calls!
@@ -222,6 +263,28 @@ final class CppCallAndCoreEmitter {
                                         + ";");
                     }
                 }
+                if (fe.linker.objects.isPerEvalStaticFn(target.modIdx(), target.fnId())) {
+                    String stExpr = explicitStaticThisExpr;
+                    if (stExpr == null) {
+                        if (ctx.perEvalClassValExpr != null) {
+                            stExpr = ctx.perEvalClassValExpr;
+                        } else if (ctx.function != null
+                                && ctx.envExpr != null
+                                && fe.linker.objects.isPerEvalStaticFn(
+                                        ctx.function.modIdx(), ctx.function.fnId())) {
+                            stExpr = ctx.envExpr + "->_static_this";
+                        } else if (ctx.thisExpr != null && ctx.thisType != null) {
+                            stExpr =
+                                    fe.exprs.boxToAnyExpr(
+                                            ctx,
+                                            new CppVal(ctx.thisExpr, ctx.thisType),
+                                            callMeta.line());
+                        }
+                    }
+                    if (stExpr != null) {
+                        ctx.emitLine(stackEnv + "._static_this = " + stExpr + ";");
+                    }
+                }
                 prefix.add("&" + stackEnv);
             }
         }
@@ -237,14 +300,22 @@ final class CppCallAndCoreEmitter {
         List<String> callArgs = new ArrayList<>(prefixArgs);
         callArgs.addAll(bound.args());
         if (target.hasOptMask()) {
-            callArgs.add(bound.optMaskLiteral());
+            callArgs.add(bound.emitOptMaskArg(ctx));
         }
         String rawCall = target.cppName() + "(" + String.join(", ", callArgs) + ")";
-        if (target.nothrow()) {
-            return new CppVal(rawCall, target.returnType(), true);
-        }
         int site = fe.recordSite(ctx, callMeta);
-        String wrapped = "babble::bcall<" + site + "u>([&]() { return " + rawCall + "; })";
+        boolean nonTailSelfRec =
+                ctx.function != null
+                        && ctx.function.modIdx() == target.modIdx()
+                        && ctx.function.fnId() == target.fnId();
+        String wrapped =
+                nonTailSelfRec
+                        ? "babble::bcall<"
+                                + site
+                                + "u>([&]() { auto _r = "
+                                + rawCall
+                                + "; BABBLE_NO_TAIL_ACCUM(); return _r; })"
+                        : "babble::bcall<" + site + "u>([&]() { return " + rawCall + "; })";
         return new CppVal(wrapped, target.returnType(), true);
     }
 
@@ -292,6 +363,7 @@ final class CppCallAndCoreEmitter {
             int line) {
         List<String> out = new ArrayList<>(params.size());
         long missingMask = 0L;
+        long[] missingMasks = params.size() > 64 ? new long[(params.size() + 63) >>> 6] : null;
         int site =
                 fe.linker.siteTable.recordDirect(
                         ctx.module.input.displayName(), ctx.frameSymbol, line);
@@ -299,8 +371,12 @@ final class CppCallAndCoreEmitter {
         for (int p = 0; p < params.size(); p++) {
             CppType pt = paramTypes.get(p);
             if (p == restIdx) {
-                int[] restArgIndices = binding != null ? binding.restArgs() : null;
-                boolean[] restSpreads = binding != null ? binding.restArgIsSpread() : null;
+                int[] restArgIndices =
+                        (binding != null && binding.restParam() == p) ? binding.restArgs() : null;
+                boolean[] restSpreads =
+                        (binding != null && binding.restParam() == p)
+                                ? binding.restArgIsSpread()
+                                : null;
                 String vecVar = ctx.nextTemp("ra_v");
                 ctx.emitLine("std::vector<babble::BabbleAny> " + vecVar + ";");
                 if (restArgIndices != null) {
@@ -322,6 +398,13 @@ final class CppCallAndCoreEmitter {
                         } else {
                             ctx.emitLine(vecVar + ".push_back(" + boxed + ");");
                         }
+                    }
+                } else if (binding != null && binding.paramToArg().length >= p) {
+                    for (int k = p; k < binding.paramToArg().length; k++) {
+                        int ai = binding.paramToArg()[k];
+                        if (ai < 0 || ai >= evaluated.size()) continue;
+                        String boxed = fe.exprs.boxToAnyExpr(ctx, evaluated.get(ai), line);
+                        ctx.emitLine(vecVar + ".push_back(" + boxed + ");");
                     }
                 } else {
                     for (int ai = p; ai < evaluated.size(); ai++) {
@@ -401,7 +484,11 @@ final class CppCallAndCoreEmitter {
                 ctx.emitLine(pt.cppName() + " " + tmp + " = " + cv.expr() + ";");
                 out.add(moveIfUnique(tmp, pt));
             } else if (hasOptMask) {
-                missingMask |= (1L << p);
+                if (missingMasks != null) {
+                    missingMasks[p >>> 6] |= (1L << (p & 63));
+                } else {
+                    missingMask |= (1L << p);
+                }
                 out.add(pt.defaultInitExpr());
             } else if (params.get(p).defaultValue() != null) {
                 CppVal dv = fe.exprs.evalCoerced(ctx, params.get(p).defaultValue(), pt);
@@ -412,7 +499,7 @@ final class CppCallAndCoreEmitter {
                 out.add(pt.defaultInitExpr());
             }
         }
-        return new BoundCall(out, missingMask);
+        return new BoundCall(out, missingMask, missingMasks);
     }
 
     private static String moveIfUnique(String localTmp, CppType pt) {
@@ -499,6 +586,13 @@ final class CppCallAndCoreEmitter {
 
     CppVal emitDynamicCall(EmitCtx ctx, HirExpr.DynamicCall c) {
         HirExpr callee = unwrapCallee(c.callee());
+        // 0. Static C FFI (`native.c.<sym>`) & runtime PAL (`native.rt.<sym>`) (BIP050-D8, P3)
+        if (!hasSpreadsInCallArgs(c.args())) {
+            CppVal nativeFfi = fe.linker.ffi.tryEmitNativeAxiomCall(fe, ctx, callee, c);
+            if (nativeFfi != null) {
+                return nativeFfi;
+            }
+        }
         // 1. Direct lambda/function-ref or inline class-expr invocation
         if (callee instanceof HirExpr.FunctionRef fr && !hasSpreadsInCallArgs(c.args())) {
             FunctionEntry target = ctx.module.functions.get(fr.functionId());
@@ -559,6 +653,7 @@ final class CppCallAndCoreEmitter {
                                 ctx,
                                 ctx.module.localBuiltinAliasVars.get(vr.var().id()),
                                 c.args(),
+                                c.callSite(),
                                 c.meta());
                 if (builtin != null) {
                     return builtin;
@@ -595,6 +690,18 @@ final class CppCallAndCoreEmitter {
                 }
             }
         }
+        // 1d. Direct `.of(...)` on core collections (`list.of(...)`, `set.of(...)`, `map.of(...)`)
+        if (callee instanceof HirExpr.DynamicSelect ds
+                && !ds.safe()
+                && "of".equals(ds.memberName())
+                && unwrapCallee(ds.receiver()) instanceof HirExpr.CoreCollectionRef cr) {
+            String ck = cr.collectionKind();
+            if ("map".equals(ck) || "sortedmap".equals(ck)) {
+                ck = ck + "$of";
+            }
+            return fe.collections.emitCoreCollectionCall(
+                    ctx, new HirExpr.CoreCollectionCall(ck, c.args(), c.meta()));
+        }
         // 2. Built-ins and static import("...")
         if (callee instanceof HirExpr.NameRead nr && !ctx.module.globals.containsKey(nr.name())) {
             String name = nr.name();
@@ -612,7 +719,7 @@ final class CppCallAndCoreEmitter {
                             CppTypes.ANY_NON_NULL);
                 }
             }
-            CppVal builtin = emitBuiltinCall(ctx, name, c.args(), c.meta());
+            CppVal builtin = emitBuiltinCall(ctx, name, c.args(), c.callSite(), c.meta());
             if (builtin != null) {
                 return builtin;
             }
@@ -648,7 +755,7 @@ final class CppCallAndCoreEmitter {
                         null,
                         ctorIdx,
                         false,
-                        null,
+                        c.callee(),
                         false,
                         new PrimitiveKind[0],
                         0,
@@ -814,8 +921,34 @@ final class CppCallAndCoreEmitter {
         return new CppVal(call, CppTypes.ANY, true);
     }
 
-    private CppVal emitBuiltinCall(EmitCtx ctx, String name, List<HirCallArg> args, ExprMeta meta) {
+    private CppVal emitBuiltinCall(
+            EmitCtx ctx, String name, List<HirCallArg> args, CallSite callSite, ExprMeta meta) {
         return switch (name) {
+            case "byte", "short", "int", "long", "float", "double", "bool", "char" -> {
+                if (args.size() != 1) {
+                    yield null;
+                }
+                PrimitiveKind pk =
+                        switch (name) {
+                            case "byte" -> PrimitiveKind.BYTE;
+                            case "short" -> PrimitiveKind.SHORT;
+                            case "int" -> PrimitiveKind.INT;
+                            case "long" -> PrimitiveKind.LONG;
+                            case "float" -> PrimitiveKind.FLOAT;
+                            case "double" -> PrimitiveKind.DOUBLE;
+                            case "bool" -> PrimitiveKind.BOOL;
+                            default -> PrimitiveKind.CHAR;
+                        };
+                String argText =
+                        callSite != null
+                                        && callSite.argTexts() != null
+                                        && callSite.argTexts().length > 0
+                                ? callSite.argTexts()[0]
+                                : name;
+                yield fe.exprs.coercions.emitConvert(
+                        ctx,
+                        new HirExpr.Convert(args.get(0).value(), pk, argText, meta.withKind(pk)));
+            }
             case "print", "affiche", "println", "afficherc" -> {
                 boolean newline = "println".equals(name) || "afficherc".equals(name);
                 HirExpr toTarget = null;
@@ -881,13 +1014,43 @@ final class CppCallAndCoreEmitter {
             case "assert", "suppose" -> {
                 int site = fe.recordSite(ctx, meta);
                 if (args.isEmpty()) {
-                    yield new CppVal("babble::Unit{}", CppTypes.UNIT);
+                    ctx.emitLine(
+                            "babble::bb_throw_msg(\"assert() called without parameters\", "
+                                    + site
+                                    + "u);");
+                    yield new CppVal("false", new CppType.Scalar(PrimitiveKind.BOOL));
+                }
+                if (args.size() > 2) {
+                    ctx.emitLine(
+                            "babble::bb_throw_msg(\"assert() called with too many parameters\", "
+                                    + site
+                                    + "u);");
+                    yield new CppVal("false", new CppType.Scalar(PrimitiveKind.BOOL));
                 }
                 CppVal cond =
                         fe.exprs.materializeForSeq(
                                 ctx, fe.exprs.evalAsBool(ctx, args.get(0).value()));
+                String expr0 =
+                        callSite != null
+                                        && callSite.argTexts() != null
+                                        && callSite.argTexts().length > 0
+                                ? callSite.argTexts()[0]
+                                : "";
                 if (args.size() >= 2) {
                     CppVal det = fe.exprs.eval(ctx, args.get(1).value());
+                    if (det.type() instanceof CppType.UnitType) {
+                        yield new CppVal(
+                                "(babble::bb_assert_at("
+                                        + cond.expr()
+                                        + ", "
+                                        + meta.line()
+                                        + ", "
+                                        + CppNameMangler.formatCStringLiteral(expr0)
+                                        + ", "
+                                        + site
+                                        + "u), true)",
+                                new CppType.Scalar(PrimitiveKind.BOOL));
+                    }
                     String detStr =
                             det.type() instanceof CppType.PodRecord pod
                                     ? "babble::bb_to_str("
@@ -897,11 +1060,26 @@ final class CppCallAndCoreEmitter {
                                             + "))"
                                     : "babble::bb_to_str(" + det.expr() + ")";
                     yield new CppVal(
-                            "babble::bb_assert(" + cond.expr() + ", " + detStr + ", " + site + "u)",
-                            CppTypes.UNIT);
+                            "(babble::bb_assert("
+                                    + cond.expr()
+                                    + ", "
+                                    + detStr
+                                    + ", "
+                                    + site
+                                    + "u), true)",
+                            new CppType.Scalar(PrimitiveKind.BOOL));
                 }
                 yield new CppVal(
-                        "babble::bb_assert(" + cond.expr() + ", " + site + "u)", CppTypes.UNIT);
+                        "(babble::bb_assert_at("
+                                + cond.expr()
+                                + ", "
+                                + meta.line()
+                                + ", "
+                                + CppNameMangler.formatCStringLiteral(expr0)
+                                + ", "
+                                + site
+                                + "u), true)",
+                        new CppType.Scalar(PrimitiveKind.BOOL));
             }
             case "same" -> {
                 if (args.size() != 2) {

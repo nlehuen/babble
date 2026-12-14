@@ -165,6 +165,9 @@ public final class CosmoToolchain {
         } else if ("native".equals(options.cpu()) && !compiler.isCosmo()) {
             cmd.add("-march=native");
         }
+        if (!compiler.isCosmo()) {
+            cmd.add("-pthread");
+        }
         cmd.add("-Wno-unused-variable");
         cmd.add("-Wno-unused-function");
         cmd.add("-Wno-unused-but-set-variable");
@@ -173,6 +176,9 @@ public final class CosmoToolchain {
         cmd.add(cppFile.toAbsolutePath().toString());
         cmd.add("-o");
         cmd.add(outExe.toAbsolutePath().toString());
+        if (!compiler.isCosmo() && osName.contains("linux")) {
+            cmd.add("-ldl");
+        }
         return List.copyOf(cmd);
     }
 
@@ -220,23 +226,29 @@ public final class CosmoToolchain {
         if [ -n "${CXX:-}" ]; then
           COMPILER="$CXX"
           OUT="${1:-$DIR/program}"
+          EXTRA_LIBS="-pthread"
         elif [ -n "${COSMOCC_HOME:-}" ] && [ -x "$COSMOCC_HOME/bin/cosmoc++" ]; then
           COMPILER="$COSMOCC_HOME/bin/cosmoc++"
           OUT="${1:-$DIR/program.com}"
+          EXTRA_LIBS=""
         elif [ -x "${HOME:-}/.local/cosmocc/bin/cosmoc++" ]; then
           COMPILER="$HOME/.local/cosmocc/bin/cosmoc++"
           OUT="${1:-$DIR/program.com}"
+          EXTRA_LIBS=""
         elif command -v cosmoc++ >/dev/null 2>&1; then
           COMPILER="cosmoc++"
           OUT="${1:-$DIR/program.com}"
+          EXTRA_LIBS=""
         elif command -v g++ >/dev/null 2>&1; then
           COMPILER="g++"
           OUT="${1:-$DIR/program}"
+          EXTRA_LIBS="-pthread"
         else
           COMPILER="clang++"
           OUT="${1:-$DIR/program}"
+          EXTRA_LIBS="-pthread"
         fi
-        exec "$COMPILER" -std=c++17 %s%s -fwrapv -ffp-contract=off -fno-rtti%s \\
+        exec "$COMPILER" -std=c++17 %s%s -fwrapv -ffp-contract=off -fno-rtti%s $EXTRA_LIBS \\
           -Wno-unused-variable -Wno-unused-function -Wno-unused-but-set-variable \\
           -I "$DIR" "$DIR/program.cpp" -o "$OUT"
         """
@@ -282,7 +294,7 @@ public final class CosmoToolchain {
             }
             Files.move(tmpOut, outAbs, StandardCopyOption.REPLACE_EXISTING);
             makeExecutableBestEffort(outAbs);
-            if (options.zipDir() != null && compiler.isCosmo()) {
+            if (options.zipDir() != null) {
                 bundleZipAssets(outAbs, options.zipDir());
             }
             return compiler;
@@ -291,32 +303,115 @@ public final class CosmoToolchain {
         }
     }
 
-    private static void bundleZipAssets(Path apeExe, Path zipDir) throws IOException {
+    public static void bundleZipAssets(Path apeExe, Path zipDir) throws IOException {
         if (!Files.isDirectory(zipDir)) {
             throw new IOException("Asset directory for -zip does not exist: " + zipDir);
         }
+        Path targetAbs = apeExe.toAbsolutePath().normalize();
         Path zipCmd = findOnPath("zip");
-        if (zipCmd == null) {
-            throw new IOException("Cannot bundle -zip assets: 'zip' utility not found on PATH");
+        if (zipCmd != null && hasZipEocd(targetAbs)) {
+            // Existing Cosmopolitan APE /zip directory: use a .zip symlink so Info-ZIP never
+            // renames extensionless output binaries to <name>.zip.
+            Path linkDir = Files.createTempDirectory("babble-zip-link-");
+            try {
+                Path zipLink = linkDir.resolve("bundle.zip");
+                Files.createSymbolicLink(zipLink, targetAbs);
+                ProcessBuilder pb =
+                        new ProcessBuilder(zipCmd.toString(), "-qr", zipLink.toString(), ".");
+                pb.directory(zipDir.toFile());
+                pb.redirectErrorStream(true);
+                Process proc = pb.start();
+                String out;
+                try (InputStream in = proc.getInputStream()) {
+                    out = new String(in.readAllBytes(), StandardCharsets.UTF_8);
+                }
+                int code;
+                try {
+                    code = proc.waitFor();
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    throw new IOException("Interrupted while bundling -zip assets", e);
+                }
+                if (code != 0) {
+                    throw new IOException(
+                            "Failed to bundle -zip assets into " + apeExe + ":\n" + out);
+                }
+                return;
+            } finally {
+                deleteRecursivelyBestEffort(linkDir);
+            }
         }
-        ProcessBuilder pb = new ProcessBuilder(zipCmd.toString(), "-qr", apeExe.toString(), ".");
-        pb.directory(zipDir.toFile());
-        pb.redirectErrorStream(true);
-        Process proc = pb.start();
-        String out;
-        try (InputStream in = proc.getInputStream()) {
-            out = new String(in.readAllBytes(), StandardCharsets.UTF_8);
+        // Pure-Java SFX ZIP trailer (adjusts central-directory & EOCD offsets by executable size)
+        Path root = zipDir.toAbsolutePath().normalize();
+        List<Path> entries;
+        try (Stream<Path> walk = Files.walk(root)) {
+            entries = walk.filter(Files::isRegularFile).sorted().toList();
         }
-        int code;
-        try {
-            code = proc.waitFor();
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw new IOException("Interrupted while bundling -zip assets", e);
+        java.io.ByteArrayOutputStream baos = new java.io.ByteArrayOutputStream();
+        try (var zos = new java.util.zip.ZipOutputStream(baos, StandardCharsets.UTF_8)) {
+            for (Path file : entries) {
+                String rel = root.relativize(file).toString().replace('\\', '/');
+                zos.putNextEntry(new java.util.zip.ZipEntry(rel));
+                Files.copy(file, zos);
+                zos.closeEntry();
+            }
         }
-        if (code != 0) {
-            throw new IOException("Failed to bundle -zip assets into " + apeExe + ":\n" + out);
+        byte[] zipBytes = relocateZipOffsets(baos.toByteArray(), Files.size(targetAbs));
+        Files.write(targetAbs, zipBytes, java.nio.file.StandardOpenOption.APPEND);
+    }
+
+    private static boolean hasZipEocd(Path file) throws IOException {
+        long size = Files.size(file);
+        if (size < 22) {
+            return false;
         }
+        int inspect = (int) Math.min(size, 65557L);
+        byte[] tail = new byte[inspect];
+        try (var ch = Files.newByteChannel(file, java.nio.file.StandardOpenOption.READ)) {
+            ch.position(size - inspect);
+            java.nio.ByteBuffer buf = java.nio.ByteBuffer.wrap(tail);
+            while (buf.hasRemaining()) {
+                if (ch.read(buf) < 0) break;
+            }
+        }
+        return findEocdOffset(tail) >= 0;
+    }
+
+    private static int findEocdOffset(byte[] buf) {
+        for (int i = buf.length - 22; i >= 0; i--) {
+            if (buf[i] == 0x50 && buf[i + 1] == 0x4b && buf[i + 2] == 0x05 && buf[i + 3] == 0x06) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    private static byte[] relocateZipOffsets(byte[] zipBytes, long baseOffset) {
+        if (baseOffset == 0 || baseOffset > 0xFFFF_FFFFL) {
+            return zipBytes;
+        }
+        int eocd = findEocdOffset(zipBytes);
+        if (eocd < 0) {
+            return zipBytes;
+        }
+        java.nio.ByteBuffer bb =
+                java.nio.ByteBuffer.wrap(zipBytes).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+        int totalEntries = Short.toUnsignedInt(bb.getShort(eocd + 10));
+        int cdOffset = bb.getInt(eocd + 16);
+        int pos = cdOffset;
+        for (int i = 0; i < totalEntries && pos + 46 <= eocd; i++) {
+            if (bb.getInt(pos) != 0x02014b50) {
+                break;
+            }
+            long oldLocalOff = Integer.toUnsignedLong(bb.getInt(pos + 42));
+            bb.putInt(pos + 42, (int) (oldLocalOff + baseOffset));
+            int nameLen = Short.toUnsignedInt(bb.getShort(pos + 28));
+            int extraLen = Short.toUnsignedInt(bb.getShort(pos + 30));
+            int commentLen = Short.toUnsignedInt(bb.getShort(pos + 32));
+            pos += 46 + nameLen + extraLen + commentLen;
+        }
+        bb.putInt(eocd + 16, (int) (Integer.toUnsignedLong(cdOffset) + baseOffset));
+        return zipBytes;
     }
 
     private static void makeExecutableBestEffort(Path path) {

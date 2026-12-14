@@ -31,7 +31,7 @@ babblebabble: uses Java classes; expects a front-end error; expects front-end wa
 
 ```babble
 ;; skip interpreter-lean: stuck: No such name: java
-;; skip wasm: not portable: java.lang.NumberFormatException
+;; skip wasm, native: not portable: java.lang.NumberFormatException
 def a = try (parse("42")) catch: java.lang.NumberFormatException then (-1)
 def b = try (parse("bad")) catch: java.lang.NumberFormatException then (-1)
 assert(a == 42)
@@ -42,7 +42,7 @@ assert(b == -1)
 
 ```babble
 ;; skip interpreter-lean: stuck: No such name: java
-;; skip wasm: not portable: java.io.IOException
+;; skip wasm, native: not portable: java.io.IOException
 def msg = try (
     throwIO("disk full")
     "ok"
@@ -56,7 +56,7 @@ assert(msg == "disk full")
 
 ```babble
 ;; skip interpreter-lean: unsupported: 'array'
-;; skip wasm: not portable: java.lang.ArrayIndexOutOfBoundsException
+;; skip wasm, native: not portable: java.lang.ArrayIndexOutOfBoundsException
 def a = (array of int).of(1, 2)
 def oob = try (a.get(5)) catch: java.lang.ArrayIndexOutOfBoundsException then (-1)
 assert(oob == -1)
@@ -69,7 +69,7 @@ assert(npe == "Type error: expected string, got null")
 
 ```babble
 ;; skip interpreter-lean: unsupported: 'is'
-;; skip wasm: not portable: java.io.IOException
+;; skip wasm, native: not portable: java.io.IOException
 def E = exception
 def ex = E("boom")
 assert(ex is exception)
@@ -91,7 +91,7 @@ Warning: Redundant type test: exception is always java.lang.RuntimeException
 
 ```babble
 ;; skip interpreter-lean: unsupported: member getMessage of exception
-;; skip wasm: not portable: java.lang.Integer.parseInt
+;; skip wasm, native: not portable: java.lang.Integer.parseInt
 def msg = try (
     assert(false, "broken")
     "ok"
@@ -105,7 +105,7 @@ assert(msg == "broken")
 
 ```babble
 ;; skip interpreter-lean: unsupported: 'as'
-;; skip wasm: not portable: java.lang.Integer.parseInt
+;; skip wasm, native: not portable: java.lang.Integer.parseInt
 def x: any = "hello"
 def caught = try (
     x as int
@@ -120,7 +120,7 @@ assert(caught)
 
 ```babble
 ;; skip interpreter-lean: stuck: No such name: java
-;; skip wasm: not portable: java.io.Writer.nullWriter
+;; skip wasm, native: not portable: java.io.Writer.nullWriter
 def w = java.io.Writer.nullWriter()
 w.close()
 assert(try (println("hi", to: w); false) catch: java.io.IOException then (true))
@@ -130,7 +130,7 @@ assert(try (println("hi", to: w); false) catch: java.io.IOException then (true))
 
 ```babble
 ;; skip interpreter-lean: stuck: Type error: cannot throw object
-;; skip wasm: not portable: java.lang.Integer.parseInt
+;; skip wasm, native: not portable: java.lang.Integer.parseInt
 def r1 = try (throw ParseError(3, "bad")) catch e: ParseError then (e.line * 10 + e.code())
 def r2 = try (throw NotFound("u1")) catch e: AppError then (e.code())
 assert(r1 == 430)
@@ -141,7 +141,7 @@ assert(r2 == 404)
 
 ```babble
 ;; skip interpreter-lean: stuck: Type error: cannot throw object
-;; skip wasm: not portable: java.lang.Integer.parseInt
+;; skip wasm, native: not portable: java.lang.Integer.parseInt
 def r = try (
     throw ParseError(7, "x")
 ) catch: java.lang.Exception then (
@@ -156,7 +156,7 @@ assert(r == 7)
 
 ```babble
 ;; skip interpreter-lean: stuck: Type error: cannot throw object
-;; skip wasm: not portable: java.lang.Integer.parseInt
+;; skip wasm, native: not portable: java.lang.Integer.parseInt
 def r = try (
     throw ParseError(9, "x")
 ) catch: java.lang.RuntimeException then (
@@ -171,7 +171,7 @@ assert(r == 9)
 
 ```babble
 ;; skip interpreter-lean: stuck: Type error: cannot throw object
-;; skip wasm: not portable: java.lang.Integer.parseInt
+;; skip wasm, native: not portable: java.lang.Integer.parseInt
 var ran = false
 def outer = try (
     try (
@@ -192,7 +192,7 @@ assert(outer == 5)
 
 ```babble
 ;; skip interpreter-lean: stuck: Type error: cannot throw object
-;; skip wasm: not portable: java.lang.Integer.parseInt
+;; skip wasm, native: not portable: java.lang.Integer.parseInt
 def msg = try (
     throw ParseError(2, "hi")
 ) catch e: java.lang.Throwable then (
@@ -205,7 +205,7 @@ assert(msg == "ParseError(line: 2, msg: hi)")
 
 ```babble
 ;; skip interpreter-lean: expects a front-end error
-;; skip wasm: not portable: java.lang.Integer.parseInt
+;; skip wasm, native: not portable: java.lang.Integer.parseInt
 throw ParseError(4, "nope")
 ```
 
@@ -217,7 +217,7 @@ ParseError(line: 4, msg: nope)
 
 ```babble
 ;; skip interpreter-lean: unsupported: 'is'
-;; skip wasm: not portable: java.lang.Integer.parseInt
+;; skip wasm, native: not portable: java.lang.Integer.parseInt
 def f = fn (w: int): string -> (
   try (
     if w == 0 then (throw ParseError(1, "p"))
@@ -237,7 +237,7 @@ assert(f(0) + f(1) + f(2) == "P1NkIx")
 
 ```babble
 ;; skip interpreter-lean: stuck: No such name: java
-;; skip wasm: not portable: java.lang.Integer.parseInt
+;; skip wasm, native: not portable: java.lang.Integer.parseInt
 def f = fn io (k: int): int -> (
   try (
     try (
@@ -256,7 +256,7 @@ assert(f(0) == 10 and f(1) == 20 and f(2) == 404)
 
 ```babble
 ;; skip interpreter-lean: stuck: No such name: java
-;; skip wasm: not portable: java.lang.AssertionError
+;; skip wasm, native: not portable: java.lang.AssertionError
 def r = try (
     try (
         throw java.lang.AssertionError("fatal")
@@ -273,7 +273,7 @@ assert(r == 2)
 
 ```babble
 ;; skip interpreter-lean: stuck: No such name: java
-;; skip wasm: not portable: java.lang.AssertionError
+;; skip wasm, native: not portable: java.lang.AssertionError
 def r = try (
     throw java.lang.AssertionError("boom")
 ) catch then (
@@ -288,7 +288,7 @@ assert(r == 2)
 
 ```babble
 ;; skip interpreter-lean: stuck: No such name: java
-;; skip wasm: not portable: java.lang.NumberFormatException
+;; skip wasm, native: not portable: java.lang.NumberFormatException
 def d: double = try (parse("3")) catch: java.lang.NumberFormatException then (1.5)
 def d2: double = try (parse("x")) catch: java.lang.NumberFormatException then (1.5)
 assert(d == 3.0 and d2 == 1.5)
@@ -298,7 +298,7 @@ assert(d == 3.0 and d2 == 1.5)
 
 ```babble
 ;; skip interpreter-lean: stuck: No such name: java
-;; skip wasm: not portable: java.io.IOException
+;; skip wasm, native: not portable: java.io.IOException
 def add = fn (a: int, b: int, c: int): int -> (a + b + c)
 def x = 10 + try (parse("x")) catch then (5)
 def y = add(1, try (parse("2")) catch then (0), try (parse("x")) catch then (3))
@@ -310,7 +310,7 @@ assert(x == 15 and y == 6 and p.msg == "b")
 
 ```babble
 ;; skip interpreter-lean: stuck: No such name: java
-;; skip wasm: not portable: java.lang.NumberFormatException
+;; skip wasm, native: not portable: java.lang.NumberFormatException
 def Box = class (var v: int) ()
 def b = Box(10)
 b.v = try (parse("bad")) catch: java.lang.NumberFormatException then (20)
@@ -324,7 +324,7 @@ assert(b.v == 25 and z == null)
 
 ```babble
 ;; skip interpreter-lean: stuck: No such name: java
-;; skip wasm: not portable: java.lang.Integer.parseInt
+;; skip wasm, native: not portable: java.lang.Integer.parseInt
 def makeReader = fn io (s: string): fn volatile (): string -> (
     try (
         parse(s)
@@ -341,7 +341,7 @@ assert(makeReader("x")() == "err:NumberFormatException")
 
 ```babble
 ;; skip interpreter-lean: unsupported: 'list'
-;; skip wasm: not portable: java.lang.Integer.parseInt
+;; skip wasm, native: not portable: java.lang.Integer.parseInt
 def log = list of string()
 var v = try (
     log.add("try")
@@ -355,7 +355,7 @@ assert(v == 99 and log == list("try", "finally"))
 ## return evaluates its expression BEFORE finally runs (BIP028-D6)
 
 ```babble
-;; skip wasm: not portable: java.lang.Integer.parseInt
+;; skip wasm, native: not portable: java.lang.Integer.parseInt
 def f = fn (): int -> (
     var x = 10
     try (
@@ -371,7 +371,7 @@ assert(f() == 10)
 
 ```babble
 ;; skip interpreter-lean: unsupported: 'list'
-;; skip wasm: not portable: java.lang.Integer.parseInt
+;; skip wasm, native: not portable: java.lang.Integer.parseInt
 def log = list of string()
 def f = fn io (): int -> (
     try (
@@ -392,7 +392,7 @@ assert(f() == 7 and log == list("body", "inner", "outer"))
 
 ```babble
 ;; skip interpreter-lean: unsupported: 'list'
-;; skip wasm: not portable: java.lang.Integer.parseInt
+;; skip wasm, native: not portable: java.lang.Integer.parseInt
 def log = list of string()
 def f = fn io (): int -> (
     try (
@@ -418,7 +418,7 @@ Warning: Throwing an exception from a 'finally' block discards any active except
 
 ```babble
 ;; skip interpreter-lean: unsupported: 'list'
-;; skip wasm: not portable: java.lang.Integer.parseInt
+;; skip wasm, native: not portable: java.lang.Integer.parseInt
 def log = list of string()
 def res = try (
     var i = 0
@@ -441,7 +441,7 @@ assert(res == 42 and log == list("fin1", "fin2", "outer"))
 
 ```babble
 ;; skip interpreter-lean: stuck: No such name: java
-;; skip wasm: not portable: java.io.IOException
+;; skip wasm, native: not portable: java.io.IOException
 def info = try (
     try (
         throw java.io.IOException("primary")
@@ -463,7 +463,7 @@ Warning: Throwing an exception from a 'finally' block discards any active except
 
 ```babble
 ;; skip interpreter-lean: stuck: No such name: java
-;; skip wasm: not portable: java.io.IOException
+;; skip wasm, native: not portable: java.io.IOException
 def err = java.io.IOException("same")
 def count = try (
     try (
@@ -485,7 +485,7 @@ Warning: Throwing an exception from a 'finally' block discards any active except
 
 ```babble
 ;; skip interpreter-lean: unsupported: member getMessage of exception
-;; skip wasm: not portable: java.lang.Integer.parseInt
+;; skip wasm, native: not portable: java.lang.Integer.parseInt
 def msg = try (
     try (
         42
@@ -507,7 +507,7 @@ Warning: Unreachable statement after diverging control flow
 ## Nested fn or inner loop inside finally may return / break locally
 
 ```babble
-;; skip wasm: not portable: java.lang.Integer.parseInt
+;; skip wasm, native: not portable: java.lang.Integer.parseInt
 def f = fn (): int -> (
     var s = 0
     try (
@@ -531,7 +531,7 @@ assert(f() == 8)
 
 ```babble
 ;; skip interpreter-lean: stuck: Type error: cannot throw object
-;; skip wasm: not portable: java.lang.Integer.parseInt
+;; skip wasm, native: not portable: java.lang.Integer.parseInt
 def loop = fn (n: int): int -> (
     if n <= 0 then (0)
     else (
@@ -549,7 +549,7 @@ assert(loop(5000) == 0)
 
 ```babble
 ;; skip interpreter-lean: stuck: No such name: java
-;; skip wasm: not portable: java.io.IOException
+;; skip wasm, native: not portable: java.io.IOException
 def info = try (
     try (
         throw ParseError(1, "p")
@@ -805,7 +805,7 @@ Type error: expected int, got string
 
 ```babble
 ;; skip interpreter-lean: stuck: Type error: cannot throw object
-;; skip wasm: not portable: java.lang.Integer.parseInt
+;; skip wasm, native: not portable: java.lang.Integer.parseInt
 def ErrA = record (v: int) ()
 def ErrB = record (v: int) ()
 def f = fn io (x: int): int -> (
@@ -826,7 +826,7 @@ finally
 
 ```babble
 ;; skip interpreter-lean: stuck: No such name: java
-;; skip wasm: not portable: java.lang.Throwable
+;; skip wasm, native: not portable: java.lang.Throwable
 throw java.lang.Throwable("boom")
 ```
 

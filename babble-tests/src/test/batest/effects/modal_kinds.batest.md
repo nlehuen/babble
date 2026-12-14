@@ -63,7 +63,7 @@ Cannot assign to field .v through const borrowed reference
 
 ```babble
 ;; skip babblebabble: uses Java classes
-;; skip wasm: not portable: java.util.Optional.of
+;; skip wasm, native: not portable: java.util.Optional.of
 def keep = fn (h: mut Holder, o: java.util.Optional of int) -> ( h.x = o )
 def hh = Holder(null)
 keep(hh, java.util.Optional.of(1))

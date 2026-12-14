@@ -185,7 +185,8 @@ public final class HirBuilder {
                 ownExportedFunctions,
                 nextVarId,
                 nextOwnerId,
-                lowering.wasmImports());
+                lowering.wasmImports(),
+                lowering.nativeImports());
     }
 
     int ownerIdOf(BindingInfo bi) {

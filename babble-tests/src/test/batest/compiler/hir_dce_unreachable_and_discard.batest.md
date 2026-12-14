@@ -23,7 +23,7 @@ def pick = fn (x: int): int -> (if x > 0 then (addMul(x, 1)) else (0))
 ```babble
 ;; skip babblebabble: expects front-end warnings
 ;; skip interpreter-lean: stuck: No such name: java
-;; skip wasm: not portable: java.lang.StringBuilder
+;; skip wasm, native: not portable: java.lang.StringBuilder
 def log = java.lang.StringBuilder()
 def step = fn io (t: string): int -> (log.append(t); 1)
 def run = fn io (): int -> (
@@ -69,7 +69,7 @@ fn run () -> int {io}
 ```babble
 ;; skip babblebabble: expects front-end warnings
 ;; skip interpreter-lean: unsupported: 'list'
-;; skip wasm: not portable: java.lang.StringBuilder
+;; skip wasm, native: not portable: java.lang.StringBuilder
 def log = java.lang.StringBuilder()
 def step = fn io (t: string): int -> (log.append(t); 1)
 def run = fn io (xs: list of int): int -> (
@@ -341,7 +341,7 @@ fn fnDef (a:int=3:int, b:int=7:int) -> int {nothrow commutative associative uniq
 ```babble
 ;; skip babblebabble: expects front-end warnings
 ;; skip interpreter-lean: stuck: No such name: java
-;; skip wasm: not portable: java.lang.StringBuilder
+;; skip wasm, native: not portable: java.lang.StringBuilder
 def log = java.lang.StringBuilder()
 def afterThrow = fn io (b: bool): int -> (
     if b then (throw exception("boom"); log.append("DEAD"))

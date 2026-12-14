@@ -1251,4 +1251,34 @@ public final class LoweringTargets {
                     && returnIsVoid == other.returnIsVoid;
         }
     }
+
+    /**
+     * Declared native C / runtime PAL import signature from {@code axiom native.<ns>.<sym>: fn ...}
+     * ({@code BIP050-D8}, {@code BIP051-D20}).
+     */
+    public record NativeImportSpec(
+            String namespace,
+            String symbol,
+            PrimitiveKind[] paramKinds,
+            boolean[] paramIsString,
+            PrimitiveKind returnKind,
+            boolean returnIsString,
+            boolean returnIsVoid,
+            boolean nothrow,
+            int line) {
+        public NativeImportSpec {
+            paramKinds = paramKinds != null ? paramKinds.clone() : new PrimitiveKind[0];
+            paramIsString = paramIsString != null ? paramIsString.clone() : new boolean[0];
+        }
+
+        public boolean sameSignature(NativeImportSpec other) {
+            return other != null
+                    && java.util.Arrays.equals(paramKinds, other.paramKinds)
+                    && java.util.Arrays.equals(paramIsString, other.paramIsString)
+                    && returnKind == other.returnKind
+                    && returnIsString == other.returnIsString
+                    && returnIsVoid == other.returnIsVoid
+                    && nothrow == other.nothrow;
+        }
+    }
 }

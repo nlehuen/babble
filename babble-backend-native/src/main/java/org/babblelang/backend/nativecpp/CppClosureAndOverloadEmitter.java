@@ -10,7 +10,6 @@ import org.babblelang.backend.nativecpp.CppFunctionEmitter.LocalSlot;
 import org.babblelang.backend.nativecpp.CppObjectModel.CaptureFieldInfo;
 import org.babblelang.backend.nativecpp.CppObjectModel.ClassInfo;
 import org.babblelang.backend.nativecpp.CppObjectModel.CtorInfo;
-import org.babblelang.backend.nativecpp.CppObjectModel.IfaceInfo;
 import org.babblelang.backend.nativecpp.CppProgramLinker.FunctionEntry;
 import org.babblelang.backend.nativecpp.CppTypes.BorrowFlavor;
 import org.babblelang.backend.nativecpp.CppTypes.CppType;
@@ -74,6 +73,9 @@ final class CppClosureAndOverloadEmitter {
                                 .append(envCaptureFieldName(cv))
                                 .append("{};\n");
                     }
+                    if (fe.linker.objects.isPerEvalStaticFn(me.index, fn.fnId())) {
+                        structSb.append("    babble::BabbleAny _static_this{};\n");
+                    }
                     structSb.append("};\n\n");
                     declSb.append("static void ")
                             .append(envName)
@@ -129,6 +131,7 @@ final class CppClosureAndOverloadEmitter {
                 .append(envName)
                 .append("_destroy(babble::BabbleHeader* h) noexcept {\n");
         defSb.append("    auto* e = reinterpret_cast<").append(envName).append("*>(h); (void)e;\n");
+        boolean hasStaticThis = fe.linker.objects.isPerEvalStaticFn(me.index, fn.fnId());
         for (HirVar cv : fn.hir().capturedVars()) {
             String f = "e->" + envCaptureFieldName(cv);
             if (cv.cell()) {
@@ -137,6 +140,9 @@ final class CppClosureAndOverloadEmitter {
                 CppType payload = fe.linker.objects.resolveVarPayloadType(me, cv);
                 emitDestructField(defSb, f, payload);
             }
+        }
+        if (hasStaticThis) {
+            defSb.append("    e->_static_this.~mut_shared_ptr();\n");
         }
         defSb.append("}\n\n");
 
@@ -158,6 +164,10 @@ final class CppClosureAndOverloadEmitter {
                         .append(".get()), ctx);\n");
             }
         }
+        if (hasStaticThis) {
+            defSb.append(
+                    "    if (!e->_static_this.is_null()) visit(&e->_static_this->hdr, ctx);\n");
+        }
         defSb.append("}\n\n");
 
         defSb.append("static void ")
@@ -170,6 +180,9 @@ final class CppClosureAndOverloadEmitter {
             if (cv.cell() || isMutSharedType(payload)) {
                 defSb.append("    ").append(f).append(" = babble::kNull;\n");
             }
+        }
+        if (hasStaticThis) {
+            defSb.append("    e->_static_this = babble::kNull;\n");
         }
         defSb.append("}\n\n");
     }
@@ -264,6 +277,11 @@ final class CppClosureAndOverloadEmitter {
             defSb.append("    babble::bb_throw_msg(\"Type has no constructors\", _site);\n}\n\n");
             return;
         }
+        List<String> extraArgs =
+                ci.perEval
+                        ? List.of(
+                                "babble::BabbleAny::retain(const_cast<babble::BabbleObj*>(reinterpret_cast<const babble::BabbleObj*>(_self)))")
+                        : List.of();
         if (ci.ctors.size() == 1) {
             CtorInfo ctor = ci.ctors.get(0);
             int restIdx = ctor.hir() != null ? ctor.hir().restIndex() : -1;
@@ -273,6 +291,7 @@ final class CppClosureAndOverloadEmitter {
                     ci.shape.name() + ".<init>",
                     ctor.cppName(),
                     List.of(),
+                    extraArgs,
                     ctor.params(),
                     ctor.paramTypes(),
                     restIdx,
@@ -283,38 +302,74 @@ final class CppClosureAndOverloadEmitter {
             defSb.append("}\n\n");
             return;
         }
-        for (int cIdx = 0; cIdx < ci.ctors.size(); cIdx++) {
-            CtorInfo ctor = ci.ctors.get(cIdx);
-            int req = ctor.hir() != null ? ctor.hir().requiredParams() : ctor.params().size();
-            int max =
-                    (ctor.hir() != null && ctor.hir().restIndex() >= 0)
-                            ? Integer.MAX_VALUE
-                            : ctor.params().size();
-            boolean isLast = (cIdx + 1 == ci.ctors.size());
-            if (!isLast) {
+        for (int pass = 2; pass >= 1; pass--) {
+            for (int cIdx = 0; cIdx < ci.ctors.size(); cIdx++) {
+                CtorInfo ctor = ci.ctors.get(cIdx);
+                int req = ctor.hir() != null ? ctor.hir().requiredParams() : ctor.params().size();
+                int restIdx = ctor.hir() != null ? ctor.hir().restIndex() : -1;
+                int max = restIdx >= 0 ? Integer.MAX_VALUE : ctor.params().size();
+                EmitCtx mctx = new EmitCtx(ci.mod, null, ci.shape.name() + ".<init>", CppTypes.ANY);
+                mctx.indent = 2;
+                List<String> pConds = new ArrayList<>();
+                for (int p = 0; p < ctor.params().size(); p++) {
+                    if (p == restIdx) break;
+                    String desc = ctor.params().get(p).checkedType();
+                    if (desc != null && !desc.isEmpty()) {
+                        String chk =
+                                fe.exprs.coercions.descriptors.emitRuntimeDescriptorCheck(
+                                        mctx,
+                                        new CppVal(
+                                                "(_nargs > "
+                                                        + p
+                                                        + " ? _args["
+                                                        + p
+                                                        + "] : babble::BabbleAny())",
+                                                CppTypes.ANY),
+                                        desc,
+                                        ci.hir.line(),
+                                        pass == 1);
+                        pConds.add("(_nargs <= " + p + " || (" + chk + "))");
+                    }
+                }
                 defSb.append("    if (_nargs >= ")
                         .append(req)
                         .append(max == Integer.MAX_VALUE ? "" : " && _nargs <= " + max)
-                        .append(") {\n");
-            }
-            int restIdx = ctor.hir() != null ? ctor.hir().restIndex() : -1;
-            emitDynamicParamUnpackAndInvoke(
-                    defSb,
-                    ci.mod,
-                    ci.shape.name() + ".<init>",
-                    ctor.cppName(),
-                    List.of(),
-                    ctor.params(),
-                    ctor.paramTypes(),
-                    restIdx,
-                    false,
-                    ctor.hasOptMask(),
-                    ctor.returnType(),
-                    ci.hir.line());
-            if (!isLast) {
-                defSb.append("    }\n");
+                        .append(" && (!_names || _nargs == 0 || _names[0].is_null())) {\n");
+                defSb.append(mctx.out);
+                String guard = pConds.isEmpty() ? "true" : String.join(" && ", pConds);
+                defSb.append("        if (").append(guard).append(") {\n");
+                emitDynamicParamUnpackAndInvoke(
+                        defSb,
+                        ci.mod,
+                        ci.shape.name() + ".<init>",
+                        ctor.cppName(),
+                        List.of(),
+                        extraArgs,
+                        ctor.params(),
+                        ctor.paramTypes(),
+                        restIdx,
+                        false,
+                        ctor.hasOptMask(),
+                        ctor.returnType(),
+                        ci.hir.line());
+                defSb.append("        }\n    }\n");
             }
         }
+        CtorInfo fallback = ci.ctors.get(ci.ctors.size() - 1);
+        emitDynamicParamUnpackAndInvoke(
+                defSb,
+                ci.mod,
+                ci.shape.name() + ".<init>",
+                fallback.cppName(),
+                List.of(),
+                extraArgs,
+                fallback.params(),
+                fallback.paramTypes(),
+                fallback.hir() != null ? fallback.hir().restIndex() : -1,
+                false,
+                fallback.hasOptMask(),
+                fallback.returnType(),
+                ci.hir.line());
         defSb.append("}\n\n");
     }
 
@@ -331,15 +386,65 @@ final class CppClosureAndOverloadEmitter {
             boolean hasOptMask,
             CppType returnType,
             int line) {
+        emitDynamicParamUnpackAndInvoke(
+                sb,
+                mod,
+                frameSym,
+                targetCppFn,
+                prefixArgs,
+                List.of(),
+                params,
+                paramTypes,
+                restIdx,
+                isPackRest,
+                hasOptMask,
+                returnType,
+                line);
+    }
+
+    private void emitDynamicParamUnpackAndInvoke(
+            StringBuilder sb,
+            CppProgramLinker.ModuleEntry mod,
+            String frameSym,
+            String targetCppFn,
+            List<String> prefixArgs,
+            List<String> preOptMaskSuffixArgs,
+            List<HirParam> params,
+            List<CppType> paramTypes,
+            int restIdx,
+            boolean isPackRest,
+            boolean hasOptMask,
+            CppType returnType,
+            int line) {
         int pCount = params.size();
-        sb.append("    uint64_t _mask = ")
-                .append(
-                        pCount == 0
-                                ? "0ULL"
-                                : ((pCount >= 64 ? -1L : ((1L << pCount) - 1L)) + "ULL"))
-                .append(";\n");
-        if (restIdx >= 0 && restIdx < pCount) {
-            sb.append("    _mask &= ~(1ULL << ").append(restIdx).append(");\n");
+        boolean multiMask = pCount > 64;
+        int maskWords = multiMask ? ((pCount + 63) >>> 6) : 1;
+        if (multiMask) {
+            sb.append("    uint64_t _masks[").append(maskWords).append("];\n");
+            for (int w = 0; w < maskWords; w++) {
+                int rem = pCount - w * 64;
+                long init = rem >= 64 ? -1L : ((1L << rem) - 1L);
+                sb.append("    _masks[")
+                        .append(w)
+                        .append("] = 0x")
+                        .append(Long.toUnsignedString(init, 16))
+                        .append("ULL;\n");
+            }
+            if (restIdx >= 0 && restIdx < pCount) {
+                sb.append("    _masks[")
+                        .append(restIdx >>> 6)
+                        .append("] &= ~(1ULL << ")
+                        .append(restIdx & 63)
+                        .append(");\n");
+            }
+        } else {
+            long init = pCount == 0 ? 0L : (pCount == 64 ? -1L : ((1L << pCount) - 1L));
+            sb.append("    uint64_t _mask = 0x")
+                    .append(Long.toUnsignedString(init, 16))
+                    .append("ULL;\n");
+            if (restIdx >= 0 && restIdx < pCount) {
+                sb.append("    _mask &= ~(1ULL << ").append(restIdx).append(");\n");
+            }
         }
         sb.append("    babble::BabbleAny _bound[").append(Math.max(1, pCount)).append("];\n");
         sb.append("    std::vector<babble::BabbleAny> _rest_items;\n");
@@ -349,36 +454,52 @@ final class CppClosureAndOverloadEmitter {
         sb.append("            bool _matched = false;\n");
         for (int p = 0; p < pCount; p++) {
             if (p == restIdx) continue;
+            String clr =
+                    multiMask
+                            ? "_masks[" + (p >>> 6) + "] &= ~(1ULL << " + (p & 63) + ")"
+                            : "_mask &= ~(1ULL << " + p + ")";
             sb.append("            if (!_matched && _names[_i] == ")
                     .append(fe.linker.internStringExpr(params.get(p).name()))
                     .append(") { _bound[")
                     .append(p)
-                    .append("] = _args[_i]; _mask &= ~(1ULL << ")
-                    .append(p)
-                    .append("); _matched = true; }\n");
+                    .append("] = _args[_i]; ")
+                    .append(clr)
+                    .append("; _matched = true; }\n");
         }
         sb.append(
                 "            if (!_matched) babble::bb_throw_str(babble::bb_concat(babble::RcStr::from_cstr(\"Unknown argument name: \"), _names[_i]), _site);\n");
         sb.append("        } else {\n");
+        String clrPos =
+                multiMask
+                        ? "_masks[_pos >> 6] &= ~(1ULL << (_pos & 63))"
+                        : "_mask &= ~(1ULL << _pos)";
         if (restIdx >= 0) {
             sb.append("            if (_pos < ")
                     .append(restIdx)
-                    .append(") { _bound[_pos] = _args[_i]; _mask &= ~(1ULL << _pos); ++_pos; }\n");
+                    .append(") { _bound[_pos] = _args[_i]; ")
+                    .append(clrPos)
+                    .append("; ++_pos; }\n");
             sb.append("            else { _rest_items.push_back(_args[_i]); }\n");
         } else {
             sb.append("            if (_pos >= ")
                     .append(pCount)
                     .append(") babble::bb_throw_msg(\"Too many positional arguments\", _site);\n");
-            sb.append("            _bound[_pos] = _args[_i]; _mask &= ~(1ULL << _pos); ++_pos;\n");
+            sb.append("            _bound[_pos] = _args[_i]; ")
+                    .append(clrPos)
+                    .append("; ++_pos;\n");
         }
         sb.append("        }\n    }\n");
 
         // Validate required parameters
         for (int p = 0; p < pCount; p++) {
             if (p == restIdx || params.get(p).defaultValue() != null) continue;
-            sb.append("    if ((_mask & (1ULL << ")
-                    .append(p)
-                    .append(")) != 0ULL) babble::bb_throw_msg(")
+            String tst =
+                    multiMask
+                            ? "(_masks[" + (p >>> 6) + "] & (1ULL << " + (p & 63) + ")) != 0ULL"
+                            : "(_mask & (1ULL << " + p + ")) != 0ULL";
+            sb.append("    if (")
+                    .append(tst)
+                    .append(") babble::bb_throw_msg(")
                     .append(
                             CppNameMangler.formatCStringLiteral(
                                     "Missing required argument: " + params.get(p).name()))
@@ -413,11 +534,20 @@ final class CppClosureAndOverloadEmitter {
                                 + " = "
                                 + holderT.defaultInitExpr()
                                 + ";");
-                uctx.emitLine("if ((_mask & (1ULL << " + p + ")) == 0ULL) {");
+                String bitPresent =
+                        multiMask
+                                ? "(_masks[" + (p >>> 6) + "] & (1ULL << " + (p & 63) + ")) == 0ULL"
+                                : "(_mask & (1ULL << " + p + ")) == 0ULL";
+                uctx.emitLine("if (" + bitPresent + ") {");
                 uctx.indent++;
                 CppVal unb =
-                        fe.exprs.coerce(
-                                uctx, new CppVal("_bound[" + p + "]", CppTypes.ANY), holderT, line);
+                        fe.exprs.coercions.emitCheckedConvertFromAny(
+                                uctx,
+                                "_bound[" + p + "]",
+                                params.get(p).checkedType(),
+                                holderT,
+                                "_site",
+                                line);
                 uctx.emitLine(localArg + " = " + unb.expr() + ";");
                 uctx.indent--;
                 uctx.emitLine("}");
@@ -429,8 +559,9 @@ final class CppClosureAndOverloadEmitter {
                                     : "std::move(" + localArg + ")")
                             : localArg + ".get()");
         }
+        callArgs.addAll(preOptMaskSuffixArgs);
         if (hasOptMask) {
-            callArgs.add("_mask");
+            callArgs.add(multiMask ? "_masks" : "_mask");
         }
         String rawCall = targetCppFn + "(" + String.join(", ", callArgs) + ")";
         String resVar = "_cres";
@@ -503,6 +634,27 @@ final class CppClosureAndOverloadEmitter {
                                 + ");");
             }
         }
+        if (fe.linker.objects.isPerEvalStaticFn(ctx.module.index, fn.fnId())) {
+            String stExpr = ctx.perEvalClassValExpr;
+            if (stExpr == null
+                    && ctx.function != null
+                    && ctx.envExpr != null
+                    && fe.linker.objects.isPerEvalStaticFn(
+                            ctx.function.modIdx(), ctx.function.fnId())) {
+                stExpr = ctx.envExpr + "->_static_this";
+            }
+            if (stExpr == null && ctx.thisExpr != null && ctx.thisType != null) {
+                stExpr =
+                        fe.exprs.boxToAnyExpr(
+                                ctx, new CppVal(ctx.thisExpr, ctx.thisType), fr.meta().line());
+            }
+            ctx.emitLine(
+                    "new (&"
+                            + tmp
+                            + "->_static_this) babble::BabbleAny("
+                            + (stExpr != null ? stExpr : "")
+                            + ");");
+        }
         return new CppVal(
                 "babble::BabbleAny::adopt(reinterpret_cast<babble::BabbleObj*>(" + tmp + "))",
                 CppTypes.ANY_NON_NULL);
@@ -526,11 +678,21 @@ final class CppClosureAndOverloadEmitter {
                 return ctx.thisExpr + "->" + cfi.cppName();
             }
         }
+        if (ctx.ownerIface != null) {
+            CaptureFieldInfo cfi = ctx.ownerIface.captureByVarId.get(cv.id());
+            if (cfi != null && cfi.isCell()) {
+                return "_if_env->" + cfi.cppName();
+            }
+        }
+        if (cv.cell()) {
+            LocalSlot hoisted = fe.ensureLocal(ctx, cv, payload, true);
+            return hoisted.cppName();
+        }
         return "babble::BabbleCell<"
                 + payload.cppName()
                 + ">::create("
                 + payload.defaultInitExpr()
-                + ")";
+                + ", false)";
     }
 
     CppVal emitRecurseRef(EmitCtx ctx, HirExpr.RecurseRef rr) {
@@ -574,9 +736,12 @@ final class CppClosureAndOverloadEmitter {
                 CppTypes.ANY_NON_NULL);
     }
 
-    void populateOverloadAltArityFromFn(StringBuilder sb, String altExpr, HirFunction fn) {
+    void populateOverloadAltArityFromFn(
+            StringBuilder sb, CppProgramLinker.ModuleEntry mod, String altExpr, HirFunction fn) {
         int req = 0;
+        String[] descs = new String[fn.params().size()];
         for (int i = 0; i < fn.params().size(); i++) {
+            descs[i] = fn.params().get(i).checkedType();
             if (i != fn.effectiveRestIndex() && fn.params().get(i).defaultValue() == null) {
                 req++;
             }
@@ -584,82 +749,181 @@ final class CppClosureAndOverloadEmitter {
         int max = fn.effectiveRestIndex() >= 0 ? -1 : fn.params().size();
         sb.append("        ").append(altExpr).append(".min_arity = ").append(req).append(";\n");
         sb.append("        ").append(altExpr).append(".max_arity = ").append(max).append(";\n");
+        sb.append("        ")
+                .append(altExpr)
+                .append(".match_fn = ")
+                .append(buildOverloadMatchLambda(mod, descs, fn.effectiveRestIndex(), fn.line()))
+                .append(";\n");
     }
 
     CppVal emitMakeOverloadSet(EmitCtx ctx, HirExpr.MakeOverloadSet mos) {
-        int n = mos.operands().size();
-        String ovVar = ctx.nextTemp("ov");
-        ctx.emitLine("auto " + ovVar + " = babble::BabbleOverloadSet::create(" + n + ");");
-        for (int i = 0; i < n; i++) {
+        String tgtsVec = ctx.nextTemp("ov_tv");
+        ctx.emitLine("std::vector<babble::BabbleAny> " + tgtsVec + ";");
+        for (int i = 0; i < mos.operands().size(); i++) {
             CppVal altVal = fe.exprs.eval(ctx, mos.operands().get(i));
             String altAny = fe.exprs.boxToAnyExpr(ctx, altVal, mos.meta().line());
-            ctx.emitLine(ovVar + "->alts[" + i + "].target = " + altAny + ";");
-            if (i < mos.metas().size() && mos.metas().get(i) != null) {
-                LoweringTargets.OverloadAltMetaInfo mi = mos.metas().get(i);
-                int maxArity = mi.restIndex() >= 0 ? -1 : mi.maxArity();
-                ctx.emitLine(ovVar + "->alts[" + i + "].min_arity = " + mi.minArity() + ";");
-                ctx.emitLine(ovVar + "->alts[" + i + "].max_arity = " + maxArity + ";");
-                if (mi.paramDescriptors() != null && mi.paramDescriptors().length > 0) {
-                    emitOverloadParamTagArrays(ctx, ovVar, i, mi.paramDescriptors());
-                }
-            } else {
-                ctx.emitLine(ovVar + "->alts[" + i + "].min_arity = 0;");
-                ctx.emitLine(ovVar + "->alts[" + i + "].max_arity = -1;");
+            String opTmp = ctx.nextTemp("ov_op");
+            ctx.emitLine("babble::BabbleAny " + opTmp + " = " + altAny + ";");
+            ctx.emitLine(
+                    "if (!"
+                            + opTmp
+                            + ".is_null() && "
+                            + opTmp
+                            + "->hdr.type_id == babble::TypeIds::kOverloadSet) { auto* _sub = reinterpret_cast<const babble::BabbleOverloadSet*>(&"
+                            + opTmp
+                            + "->hdr); for (int32_t _k = 0; _k < _sub->count; ++_k) "
+                            + tgtsVec
+                            + ".push_back(_sub->alts[_k].target); } else { "
+                            + tgtsVec
+                            + ".push_back(std::move("
+                            + opTmp
+                            + ")); }");
+        }
+        String sigDisp = extractOverloadDisplay(mos);
+        String ovVar = ctx.nextTemp("ov");
+        ctx.emitLine(
+                "auto "
+                        + ovVar
+                        + " = babble::BabbleOverloadSet::create(static_cast<int32_t>("
+                        + tgtsVec
+                        + ".size()), "
+                        + CppNameMangler.formatCStringLiteral(sigDisp)
+                        + ");");
+        ctx.emitLine(
+                "for (size_t _k = 0; _k < "
+                        + tgtsVec
+                        + ".size(); ++_k) { "
+                        + ovVar
+                        + "->alts[_k].target = std::move("
+                        + tgtsVec
+                        + "[_k]); "
+                        + ovVar
+                        + "->alts[_k].min_arity = 0; "
+                        + ovVar
+                        + "->alts[_k].max_arity = -1; }");
+        for (int i = 0; i < mos.metas().size(); i++) {
+            LoweringTargets.OverloadAltMetaInfo mi = mos.metas().get(i);
+            if (mi == null) continue;
+            int maxArity = mi.restIndex() >= 0 ? -1 : mi.maxArity();
+            ctx.emitLine("if (" + i + " < " + ovVar + "->count) {");
+            ctx.indent++;
+            ctx.emitLine(ovVar + "->alts[" + i + "].min_arity = " + mi.minArity() + ";");
+            ctx.emitLine(ovVar + "->alts[" + i + "].max_arity = " + maxArity + ";");
+            if (mi.paramDescriptors() != null && mi.paramDescriptors().length > 0) {
+                ctx.emitLine(
+                        ovVar
+                                + "->alts["
+                                + i
+                                + "].match_fn = "
+                                + buildOverloadMatchLambda(
+                                        ctx.module,
+                                        mi.paramDescriptors(),
+                                        mi.restIndex(),
+                                        mos.meta().line())
+                                + ";");
             }
+            ctx.indent--;
+            ctx.emitLine("}");
         }
         return new CppVal("babble::BabbleAny(" + ovVar + ")", CppTypes.ANY_NON_NULL);
     }
 
-    private void emitOverloadParamTagArrays(
-            EmitCtx ctx, String ovVar, int altIdx, String[] paramDescs) {
-        List<String> tags = new ArrayList<>(paramDescs.length);
-        List<String> tids = new ArrayList<>(paramDescs.length);
-        for (String d : paramDescs) {
-            int tag = 0;
-            int tid = 0;
-            if (d != null) {
-                int bar = d.indexOf('|');
-                int last = d.lastIndexOf('|');
-                String kind = bar < 0 ? d : d.substring(0, bar);
-                String payload = (bar >= 0 && last > bar) ? d.substring(last + 1) : "";
-                switch (kind) {
-                    case "byte" -> tag = 1;
-                    case "short" -> tag = 2;
-                    case "int" -> tag = 3;
-                    case "long" -> tag = 4;
-                    case "float" -> tag = 5;
-                    case "double" -> tag = 6;
-                    case "bool" -> tag = 7;
-                    case "char" -> tag = 8;
-                    case "string" -> tag = 9;
-                    case "instance" -> {
-                        int semi = payload.indexOf(';');
-                        String btid = semi >= 0 ? payload.substring(0, semi) : payload;
-                        ClassInfo ci = fe.linker.objects.classByTypeId(btid);
-                        if (ci != null) {
-                            tag = 10;
-                            tid = ci.runtimeTypeId;
-                        } else {
-                            IfaceInfo ii = fe.linker.objects.ifaceByTypeId(btid);
-                            if (ii != null) {
-                                tag = 11;
-                                tid = ii.ifaceId;
-                            }
-                        }
-                    }
-                    default -> {}
-                }
+    private static String extractOverloadDisplay(HirExpr.MakeOverloadSet mos) {
+        String ct = mos.meta() != null ? mos.meta().checkedType() : null;
+        if (ct != null) {
+            int first = ct.indexOf('|');
+            int last = ct.lastIndexOf('|');
+            if (first > 0 && last > first) {
+                return ct.substring(first + 1, last);
             }
-            tags.add(tag + "u");
-            tids.add(tid + "u");
         }
-        String tArr = ctx.nextTemp("ov_pt");
-        String idArr = ctx.nextTemp("ov_pi");
-        ctx.emitLine("static const uint8_t " + tArr + "[] = {" + String.join(", ", tags) + "};");
-        ctx.emitLine("static const uint16_t " + idArr + "[] = {" + String.join(", ", tids) + "};");
-        ctx.emitLine(ovVar + "->alts[" + altIdx + "].param_tags = " + tArr + ";");
-        ctx.emitLine(ovVar + "->alts[" + altIdx + "].param_type_ids = " + idArr + ";");
-        ctx.emitLine(ovVar + "->alts[" + altIdx + "].param_count = " + paramDescs.length + ";");
+        if (!mos.metas().isEmpty()) {
+            List<String> parts = new ArrayList<>();
+            for (LoweringTargets.OverloadAltMetaInfo mi : mos.metas()) {
+                if (mi != null && mi.display() != null) parts.add(mi.display());
+            }
+            if (!parts.isEmpty()) {
+                return "overload (" + String.join(", ", parts) + ")";
+            }
+        }
+        return null;
+    }
+
+    private static boolean isTopWildcardDescriptor(String d) {
+        return d == null
+                || d.isEmpty()
+                || "any".equals(d)
+                || d.startsWith("any|")
+                || "nullable_any".equals(d)
+                || d.startsWith("nullable_any|");
+    }
+
+    private String buildOverloadMatchLambda(
+            CppProgramLinker.ModuleEntry mod, String[] paramDescs, int restIdx, int line) {
+        if (paramDescs == null || paramDescs.length == 0) {
+            return "nullptr";
+        }
+        EmitCtx ectx = new EmitCtx(mod, null, "<overload>", CppTypes.ANY);
+        ectx.indent = 3;
+        EmitCtx wctx = new EmitCtx(mod, null, "<overload>", CppTypes.ANY);
+        wctx.indent = 3;
+        List<String> exactConds = new ArrayList<>();
+        List<String> wideConds = new ArrayList<>();
+        boolean hasConcreteParam = false;
+        int fixedEnd = restIdx >= 0 ? Math.min(restIdx, paramDescs.length) : paramDescs.length;
+        for (int p = 0; p < fixedEnd; p++) {
+            String d = paramDescs[p];
+            if (d == null || d.isEmpty()) continue;
+            if (!isTopWildcardDescriptor(d)) {
+                hasConcreteParam = true;
+            }
+            String ec =
+                    fe.exprs.coercions.descriptors.emitRuntimeDescriptorCheck(
+                            ectx,
+                            new CppVal(
+                                    "(_nargs > " + p + " ? _args[" + p + "] : babble::BabbleAny())",
+                                    CppTypes.ANY),
+                            d,
+                            line,
+                            false);
+            String wc =
+                    fe.exprs.coercions.descriptors.emitRuntimeDescriptorCheck(
+                            wctx,
+                            new CppVal(
+                                    "(_nargs > " + p + " ? _args[" + p + "] : babble::BabbleAny())",
+                                    CppTypes.ANY),
+                            d,
+                            line,
+                            true);
+            exactConds.add("(_nargs <= " + p + " || (" + ec + "))");
+            wideConds.add("(_nargs <= " + p + " || (" + wc + "))");
+        }
+        if (exactConds.isEmpty() && restIdx < 0) {
+            return "nullptr";
+        }
+        int exactScore = hasConcreteParam ? 3 : 1;
+        int wideScore = hasConcreteParam ? 2 : 1;
+        StringBuilder sb = new StringBuilder();
+        sb.append("[](const babble::BabbleAny* _args, int32_t _nargs) -> int {\n");
+        sb.append("            (void)_args; (void)_nargs;\n");
+        sb.append("            {\n").append(ectx.out);
+        String eGuard = exactConds.isEmpty() ? "true" : String.join(" && ", exactConds);
+        sb.append("                if (")
+                .append(eGuard)
+                .append(") return ")
+                .append(exactScore)
+                .append(";\n            }\n");
+        if (wideScore != exactScore) {
+            sb.append("            {\n").append(wctx.out);
+            String wGuard = wideConds.isEmpty() ? "true" : String.join(" && ", wideConds);
+            sb.append("                if (")
+                    .append(wGuard)
+                    .append(") return ")
+                    .append(wideScore)
+                    .append(";\n            }\n");
+        }
+        sb.append("            return 0;\n        }");
+        return sb.toString();
     }
 
     CppVal emitOverloadSelect(EmitCtx ctx, HirExpr.OverloadSelect os) {
@@ -676,24 +940,26 @@ final class CppClosureAndOverloadEmitter {
                         + "u);");
         String res = ctx.nextTemp("ov_sel");
         ctx.emitLine("babble::BabbleAny " + res + " = " + tmp + ";");
-        ctx.emitLine("if (" + tmp + "->hdr.type_id == babble::TypeIds::kOverloadSet) {");
-        ctx.indent++;
-        ctx.emitLine(
-                "auto* _s = reinterpret_cast<const babble::BabbleOverloadSet*>(&"
-                        + tmp
-                        + "->hdr);");
-        ctx.emitLine(
-                "if ("
-                        + os.index()
-                        + " >= 0 && "
-                        + os.index()
-                        + " < _s->count) "
-                        + res
-                        + " = _s->alts["
-                        + os.index()
-                        + "].target;");
-        ctx.indent--;
-        ctx.emitLine("}");
+        if (os.exactSet()) {
+            ctx.emitLine("if (" + tmp + "->hdr.type_id == babble::TypeIds::kOverloadSet) {");
+            ctx.indent++;
+            ctx.emitLine(
+                    "auto* _s = reinterpret_cast<const babble::BabbleOverloadSet*>(&"
+                            + tmp
+                            + "->hdr);");
+            ctx.emitLine(
+                    "if ("
+                            + os.index()
+                            + " >= 0 && "
+                            + os.index()
+                            + " < _s->count) "
+                            + res
+                            + " = _s->alts["
+                            + os.index()
+                            + "].target;");
+            ctx.indent--;
+            ctx.emitLine("}");
+        }
         return new CppVal(res, CppTypes.ANY_NON_NULL);
     }
 
@@ -748,13 +1014,15 @@ final class CppClosureAndOverloadEmitter {
                                         + ")");
                     }
                     if (!alts.isEmpty()) {
-                        conds.add("(" + String.join(" || ", alts) + ")");
+                        conds.add("(" + String.join(" && ", alts) + ")");
                     }
                 }
             }
             String guard = conds.isEmpty() ? "true" : String.join(" && ", conds);
             ctx.emitLine("if (" + guard + ") {");
             ctx.indent++;
+            List<CppVal> branchArgVals =
+                    adaptBranchArgs(ctx, argVals, br.binding(), site, od.meta().line());
             if (br.directFunctionId() >= 0
                     && ctx.module.functions.containsKey(br.directFunctionId())) {
                 FunctionEntry target = ctx.module.functions.get(br.directFunctionId());
@@ -766,7 +1034,7 @@ final class CppClosureAndOverloadEmitter {
                                 target.hir().effectiveRestIndex(),
                                 target.hir().packRestIndex() >= 0,
                                 target.hasOptMask(),
-                                argVals,
+                                branchArgVals,
                                 br.binding(),
                                 od.meta().line());
                 CppVal callRes = fe.calls.emitFunctionInvocation(ctx, target, bound, od.meta());
@@ -775,7 +1043,7 @@ final class CppClosureAndOverloadEmitter {
             } else {
                 String targetAny = ctx.nextTemp("ov_tgt");
                 ctx.emitLine("babble::BabbleAny " + targetAny + " = " + calleeAny + ";");
-                if (br.altIndex() >= 0) {
+                if (br.exactSet() && br.altIndex() >= 0) {
                     ctx.emitLine(
                             "if (!"
                                     + calleeAny
@@ -800,7 +1068,7 @@ final class CppClosureAndOverloadEmitter {
                 }
                 CppVal dynRes =
                         fe.calls.emitInvokeAnyValues(
-                                ctx, targetAny, argVals, br.binding(), od.meta());
+                                ctx, targetAny, branchArgVals, br.binding(), od.meta());
                 CppVal coerced = fe.exprs.coerce(ctx, dynRes, resType, od.meta().line());
                 ctx.emitLine(resVar + " = " + coerced.expr() + ";");
             }
@@ -814,19 +1082,50 @@ final class CppClosureAndOverloadEmitter {
             ctx.indent--;
             ctx.emitLine("}");
         }
-        return new CppVal(resVar, resType);
+        return CppFunctionEmitter.rvalueTemp(resVar, resType);
+    }
+
+    private List<CppVal> adaptBranchArgs(
+            EmitCtx ctx,
+            List<CppVal> argVals,
+            LoweringTargets.ArgumentBinding binding,
+            int site,
+            int line) {
+        if (binding == null) return argVals;
+        List<CppVal> out = null;
+        for (int i = 0; i < argVals.size(); i++) {
+            LoweringTargets.SpreadAdapt adapt = binding.adaptForArg(i);
+            if (adapt != null
+                    && adapt.kind() != LoweringTargets.SpreadKind.NONE
+                    && adapt.kind() != LoweringTargets.SpreadKind.AS_IS) {
+                if (out == null) out = new ArrayList<>(argVals);
+                out.set(i, applySpreadAdapt(ctx, argVals.get(i), adapt, CppTypes.ANY, site, line));
+            }
+        }
+        return out != null ? out : argVals;
     }
 
     CppVal emitSpreadAdapt(EmitCtx ctx, HirExpr.SpreadAdapt sa) {
         CppVal v = fe.exprs.eval(ctx, sa.value());
-        if (sa.adapt() == null
-                || sa.adapt().kind() == LoweringTargets.SpreadKind.NONE
-                || sa.adapt().kind() == LoweringTargets.SpreadKind.AS_IS) {
+        int site = fe.recordSite(ctx, sa.meta());
+        CppType metaTarget = CppTypes.fromMeta(sa.meta(), fe.linker.objects);
+        return applySpreadAdapt(ctx, v, sa.adapt(), metaTarget, site, sa.meta().line());
+    }
+
+    private CppVal applySpreadAdapt(
+            EmitCtx ctx,
+            CppVal v,
+            LoweringTargets.SpreadAdapt adapt,
+            CppType metaTarget,
+            int site,
+            int line) {
+        if (adapt == null
+                || adapt.kind() == LoweringTargets.SpreadKind.NONE
+                || adapt.kind() == LoweringTargets.SpreadKind.AS_IS) {
             return v;
         }
-        int site = fe.recordSite(ctx, sa.meta());
-        String anyExpr = fe.exprs.boxToAnyExpr(ctx, v, sa.meta().line());
-        return switch (sa.adapt().kind()) {
+        String anyExpr = fe.exprs.boxToAnyExpr(ctx, v, line);
+        return switch (adapt.kind()) {
             case TO_LIST_BORROWED, TO_LIST_COPY, TO_ITERABLE -> {
                 String lst = ctx.nextTemp("sp_lst");
                 ctx.emitLine("auto " + lst + " = babble::BabbleList::create(4);");
@@ -850,9 +1149,66 @@ final class CppClosureAndOverloadEmitter {
                                 false));
             }
             case TO_ARRAY -> {
-                CppType targetArrT = CppTypes.fromMeta(sa.meta(), fe.linker.objects);
+                CppType targetArrT = metaTarget;
+                if ((targetArrT instanceof CppType.UnitType || targetArrT instanceof CppType.AnyRef)
+                        && adapt.arrayComponentType() != null
+                        && adapt.arrayComponentType().isPrimitive()) {
+                    Class<?> ct = adapt.arrayComponentType();
+                    org.babblelang.analysis.model.PrimitiveKind pk =
+                            ct == byte.class
+                                    ? org.babblelang.analysis.model.PrimitiveKind.BYTE
+                                    : (ct == short.class
+                                            ? org.babblelang.analysis.model.PrimitiveKind.SHORT
+                                            : (ct == int.class
+                                                    ? org.babblelang.analysis.model.PrimitiveKind
+                                                            .INT
+                                                    : (ct == long.class
+                                                            ? org.babblelang.analysis.model
+                                                                    .PrimitiveKind.LONG
+                                                            : (ct == float.class
+                                                                    ? org.babblelang.analysis.model
+                                                                            .PrimitiveKind.FLOAT
+                                                                    : (ct == double.class
+                                                                            ? org.babblelang
+                                                                                    .analysis.model
+                                                                                    .PrimitiveKind
+                                                                                    .DOUBLE
+                                                                            : (ct == boolean.class
+                                                                                    ? org.babblelang
+                                                                                            .analysis
+                                                                                            .model
+                                                                                            .PrimitiveKind
+                                                                                            .BOOL
+                                                                                    : org.babblelang
+                                                                                            .analysis
+                                                                                            .model
+                                                                                            .PrimitiveKind
+                                                                                            .CHAR))))));
+                    targetArrT =
+                            CppType.HeapRef.primArray(
+                                    pk, Capability.MUT_UNIQUE, BorrowFlavor.NONE, false);
+                }
+                if ((targetArrT instanceof CppType.UnitType || targetArrT instanceof CppType.AnyRef)
+                        && adapt.arrayComponentNominalDesc() != null) {
+                    CppType parsed =
+                            CppTypes.parseJvmDescriptor(
+                                    "[" + adapt.arrayComponentNominalDesc(),
+                                    false,
+                                    fe.linker.objects,
+                                    Capability.MUT_UNIQUE,
+                                    BorrowFlavor.NONE);
+                    if (parsed != null && !(parsed instanceof CppType.UnitType)) {
+                        targetArrT = parsed;
+                    }
+                }
+                if ((targetArrT instanceof CppType.UnitType || targetArrT instanceof CppType.AnyRef)
+                        && adapt.arrayComponentType() != null) {
+                    targetArrT =
+                            CppType.HeapRef.refArray(
+                                    Capability.MUT_UNIQUE, BorrowFlavor.NONE, false);
+                }
                 yield fe.members.buildArrayFromIterableAnyExpr(
-                        ctx, anyExpr, targetArrT, site, sa.meta().line());
+                        ctx, anyExpr, targetArrT, site, line);
             }
             default -> v;
         };

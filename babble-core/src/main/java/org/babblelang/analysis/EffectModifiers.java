@@ -543,7 +543,7 @@ final class EffectModifiers {
                 sink.report("axiom declarations are disabled on this engine", ctx);
                 continue;
             }
-            if (AxiomData.isWasmImportAxiom(ctx)) {
+            if (AxiomData.isWasmImportAxiom(ctx) || AxiomData.isNativeImportAxiom(ctx)) {
                 continue;
             }
             AxiomData.ClassResolver resolver = path -> resolveAxiomClassPath(path, scope);

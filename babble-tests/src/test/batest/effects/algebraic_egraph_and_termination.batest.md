@@ -256,7 +256,7 @@ assert(gcdSub(48, 18) == 6)
 ```babble
 ;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: unsupported: 'int'
-;; skip wasm: not portable: java.lang.Math.floorMod
+;; skip wasm, native: not portable: java.lang.Math.floorMod
 def gcdMod = fn (a: int, b: int): int -> (
     if b <= 0 then ( a ) else ( gcdMod(b, java.lang.Math.floorMod(a, b)) )
 )
@@ -295,7 +295,7 @@ assert(ok(3) == 3)
 ```babble
 ;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: stuck: No such name: java
-;; skip wasm: not portable: java.lang.Math.floorDiv
+;; skip wasm, native: not portable: java.lang.Math.floorDiv
 def halving = fn (n: int): int -> (
     if n <= 0 then ( 0 ) else ( 1 + halving(java.lang.Math.floorDiv(n, 2)) )
 )

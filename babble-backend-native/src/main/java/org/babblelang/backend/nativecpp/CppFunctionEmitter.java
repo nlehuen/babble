@@ -50,6 +50,7 @@ final class CppFunctionEmitter {
         String thisExpr;
         CppType thisType;
         String envExpr;
+        String perEvalClassValExpr;
         boolean useMustTail;
         boolean useTailLoop;
         int tempCounter = 0;
@@ -155,7 +156,7 @@ final class CppFunctionEmitter {
             t = hr.withCapAndBorrow(Capability.MUT_SHARED, BorrowFlavor.NONE);
         }
         String cppName = CppNameMangler.localVarName(v.name(), v.id());
-        boolean needsDef = v.mayBeUndefined() && !v.definitelyDefined();
+        boolean needsDef = !v.cell() && v.mayBeUndefined() && !v.definitelyDefined();
         LocalSlot slot = new LocalSlot(v.id(), cppName, t, needsDef, v.cell());
         ctx.locals.put(v.id(), slot);
         if (declareNow) {
@@ -171,7 +172,7 @@ final class CppFunctionEmitter {
                         .append(t.cppName())
                         .append(">::create(")
                         .append(t.defaultInitExpr())
-                        .append(");\n");
+                        .append(", false);\n");
             } else {
                 ctx.prologue
                         .append(pad)
@@ -239,15 +240,19 @@ final class CppFunctionEmitter {
             IfaceInfo stIi = linker.objects.staticOwnerIfaceForFn(me.index, fe.fnId());
             if (stCi != null) {
                 ctx.thisExpr =
-                        "babble::BabbleAny::retain(reinterpret_cast<babble::BabbleObj*>(const_cast<babble::BabbleClassVal*>(&"
-                                + stCi.classValName
-                                + ")))";
+                        stCi.perEval
+                                ? "_env->_static_this"
+                                : "babble::BabbleAny::retain(reinterpret_cast<babble::BabbleObj*>(const_cast<babble::BabbleClassVal*>(&"
+                                        + stCi.classValName
+                                        + ")))";
                 ctx.thisType = CppTypes.ANY_NON_NULL;
             } else if (stIi != null) {
                 ctx.thisExpr =
-                        "babble::BabbleAny::retain(reinterpret_cast<babble::BabbleObj*>(const_cast<babble::BabbleClassVal*>(&"
-                                + stIi.classValName
-                                + ")))";
+                        stIi.perEval
+                                ? "_env->_static_this"
+                                : "babble::BabbleAny::retain(reinterpret_cast<babble::BabbleObj*>(const_cast<babble::BabbleClassVal*>(&"
+                                        + stIi.classValName
+                                        + ")))";
                 ctx.thisType = CppTypes.ANY_NON_NULL;
             }
         }
@@ -305,7 +310,7 @@ final class CppFunctionEmitter {
             }
         }
         if (fe.hasOptMask()) {
-            sigParams.add("uint64_t _opt_mask");
+            sigParams.add(params.size() > 64 ? "const uint64_t* _opt_masks" : "uint64_t _opt_mask");
         }
 
         StringBuilder sig = new StringBuilder();
@@ -321,27 +326,11 @@ final class CppFunctionEmitter {
         }
         String decl = sig + ";";
 
-        // std/sys.collectCycles() intrinsic hook
-        if (me.isStdSysModule() && "collectCycles".equals(fe.babbleName())) {
-            String full =
-                    sig
-                            + " {\n    babble::bb_collect_cycles(true);\n    return "
-                            + fe.returnType().defaultInitExpr()
-                            + ";\n}";
-            return new CppModuleModel.RenderedFunc(
-                    me.index,
-                    me.input.displayName(),
-                    fe.fnId(),
-                    fe.babbleName(),
-                    fe.cppName(),
-                    decl,
-                    full);
-        }
-
-        boolean hasSelfTail = containsSelfTailCall(fn.body());
-        boolean hasTry = containsTry(fn.body());
+        boolean hasSelfTail = CppHirPredicates.containsSelfTailCall(fn.body());
+        boolean hasTry = CppHirPredicates.containsTry(fn.body());
         boolean allTrivial =
-                !fe.hasEnv()
+                fe.nothrow()
+                        && !fe.hasEnv()
                         && cellParamInits.isEmpty()
                         && fe.returnType().isTriviallyDestructible();
         for (CppType pt : fe.paramTypes()) {
@@ -350,14 +339,76 @@ final class CppFunctionEmitter {
                 break;
             }
         }
-        if (allTrivial && containsNonTrivialDef(me, fn.body())) {
+        if (allTrivial && CppHirPredicates.containsNonTrivialDef(linker.objects, fn.body())) {
             allTrivial = false;
         }
         ctx.useMustTail = hasSelfTail && allTrivial && !hasTry;
-        ctx.useTailLoop = hasSelfTail && !ctx.useMustTail;
+        ctx.useTailLoop = false;
 
+        // Function-entry setup (cell parameter boxing & initial _opt_mask defaults) must run ONCE
+        // before any `for (;;) {` tail-call loop so subsequent tail-loop iterations do not clobber
+        // updated parameters or cell captures with entry arguments!
         for (String ciLine : cellParamInits) {
             ctx.emitLine(ciLine);
+        }
+        List<String> optBorrowHolders = new ArrayList<>();
+        if (fe.hasOptMask()) {
+            boolean wideMask = params.size() > 64;
+            for (int i = 0; i < params.size(); i++) {
+                HirParam p = params.get(i);
+                if (p.defaultValue() == null || p.var() == null) continue;
+                LocalSlot slot = ctx.locals.get(p.var().id());
+                String maskTest =
+                        wideMask
+                                ? "((_opt_masks["
+                                        + (i >>> 6)
+                                        + "] & (1ULL << "
+                                        + (i & 63)
+                                        + ")) != 0ULL)"
+                                : "((_opt_mask & (1ULL << " + i + ")) != 0ULL)";
+                ctx.emitLine("if (" + maskTest + ") {");
+                ctx.indent++;
+                if (slot != null
+                        && !slot.isCell()
+                        && slot.type() instanceof CppType.HeapRef hr
+                        && hr.isRawPointer()) {
+                    CppType holdT =
+                            hr.withCapAndBorrow(
+                                    hr.cap().isConst()
+                                            ? Capability.CONST_SHARED
+                                            : Capability.MUT_SHARED,
+                                    BorrowFlavor.NONE);
+                    String holdVar = "_opt_hold_" + i;
+                    optBorrowHolders.add("    " + holdT.cppName() + " " + holdVar + ";\n");
+                    CppVal dv = exprs.evalCoerced(ctx, p.defaultValue(), holdT);
+                    ctx.emitLine(holdVar + " = " + dv.expr() + ";");
+                    ctx.emitLine(
+                            slot.cppName()
+                                    + " = "
+                                    + (hr.cap().isConst()
+                                            ? holdVar + ".get()"
+                                            : "const_cast<"
+                                                    + hr.structName()
+                                                    + "*>("
+                                                    + holdVar
+                                                    + ".get())")
+                                    + ";");
+                } else {
+                    CppVal dv = exprs.eval(ctx, p.defaultValue());
+                    exprs.writeLocalSlot(ctx, slot, dv, p.line());
+                }
+                ctx.indent--;
+                ctx.emitLine("}");
+            }
+        }
+        String entryPrologue = String.join("", optBorrowHolders) + ctx.prologue.toString();
+        String entryOut = ctx.out.toString();
+        ctx.prologue.setLength(0);
+        ctx.out.setLength(0);
+
+        ctx.useTailLoop = hasSelfTail && !ctx.useMustTail;
+        if (ctx.useTailLoop) {
+            ctx.indent = 2;
         }
         if (ctx.thisExpr != null && ctx.thisType != null) {
             for (HirVar dv : fn.declaredVars()) {
@@ -370,25 +421,22 @@ final class CppFunctionEmitter {
                 }
             }
         }
-        if (fe.hasOptMask()) {
-            for (int i = 0; i < params.size(); i++) {
-                HirParam p = params.get(i);
-                if (p.defaultValue() == null || p.var() == null) continue;
-                LocalSlot slot = ctx.locals.get(p.var().id());
-                ctx.emitLine("if ((_opt_mask & (1ULL << " + i + ")) != 0ULL) {");
-                ctx.indent++;
-                CppVal dv = exprs.eval(ctx, p.defaultValue());
-                exprs.writeLocalSlot(ctx, slot, dv, p.line());
-                ctx.indent--;
-                ctx.emitLine("}");
-            }
-        }
 
         StringBuilder full = new StringBuilder();
         full.append(sig).append(" {\n");
+        if (fn.isInterfaceDefault()
+                && ctx.ownerIface != null
+                && !ctx.ownerIface.captures.isEmpty()) {
+            full.append("    const ")
+                    .append(ctx.ownerIface.evalStructName)
+                    .append("* _if_env = get_ev_if_")
+                    .append(ctx.ownerIface.ifaceId)
+                    .append("(_self); (void)_if_env;\n");
+        }
+        full.append(entryPrologue);
+        full.append(entryOut);
         if (ctx.useTailLoop) {
-            full.append("    for (;;) {\n");
-            ctx.indent = 2;
+            full.append("    for (;;) {\n        _bb_tail_entry:;\n");
         }
         emitBodyForReturn(ctx, fn.body(), fe.returnType());
         full.append(ctx.prologue);
@@ -418,18 +466,18 @@ final class CppFunctionEmitter {
         }
         StringBuilder full = new StringBuilder();
         full.append("static void ").append(me.initCppName).append("() {\n");
-        full.append("    if (g_m").append(me.index).append("_state != 0) return;\n");
-        full.append("    g_m").append(me.index).append("_state = 1;\n");
+        full.append("    if (g_bb_mstate_").append(me.index).append(" != 0) return;\n");
+        full.append("    g_bb_mstate_").append(me.index).append(" = 1;\n");
         if (!stmts.isEmpty()) {
             full.append("    try {\n");
             full.append(ctx.prologue);
             full.append(ctx.out);
             full.append("    } catch (...) {\n");
-            full.append("        g_m").append(me.index).append("_state = 0;\n");
+            full.append("        g_bb_mstate_").append(me.index).append(" = 0;\n");
             full.append("        throw;\n");
             full.append("    }\n");
         }
-        full.append("    g_m").append(me.index).append("_state = 2;\n");
+        full.append("    g_bb_mstate_").append(me.index).append(" = 2;\n");
         full.append('}');
         return new CppModuleModel.RenderedInit(
                 me.index, me.input.displayName(), me.initCppName, full.toString());
@@ -457,7 +505,8 @@ final class CppFunctionEmitter {
                     ctx.emitLine("return " + expectedReturn.defaultInitExpr() + ";");
                 } else {
                     boolean pushNs =
-                            b.opensNamespaceScope() && hasDirectNamespaceDef(b.statements());
+                            b.opensNamespaceScope()
+                                    && CppHirPredicates.hasDirectNamespaceDef(b.statements());
                     if (pushNs) ctx.nsScopes.add(new LinkedHashMap<>());
                     try {
                         ctx.emitLine("{");
@@ -503,15 +552,17 @@ final class CppFunctionEmitter {
         switch (expr) {
             case HirExpr.Const ignored -> {}
             case HirExpr.VarRead v -> {
-                if (v.var().mayBeUndefined() && !v.var().definitelyDefined()) {
-                    exprs.eval(ctx, expr);
+                if (v.var().cell() || (v.var().mayBeUndefined() && !v.var().definitelyDefined())) {
+                    CppVal ev = exprs.eval(ctx, expr);
+                    ctx.emitLine("(void)" + ev.expr() + ";");
                 }
             }
             case HirExpr.FunctionRef ignored -> {}
             case HirExpr.Block b -> {
                 if (!b.statements().isEmpty()) {
                     boolean pushNs =
-                            b.opensNamespaceScope() && hasDirectNamespaceDef(b.statements());
+                            b.opensNamespaceScope()
+                                    && CppHirPredicates.hasDirectNamespaceDef(b.statements());
                     if (pushNs) ctx.nsScopes.add(new LinkedHashMap<>());
                     try {
                         ctx.emitLine("{");
@@ -597,7 +648,9 @@ final class CppFunctionEmitter {
             case HirExpr.Continue ignored -> emitContinueStmt(ctx);
             case HirExpr.SelfTailCall stc -> calls.emitSelfTailCall(ctx, stc);
             case HirExpr.Block b -> {
-                boolean pushNs = b.opensNamespaceScope() && hasDirectNamespaceDef(b.statements());
+                boolean pushNs =
+                        b.opensNamespaceScope()
+                                && CppHirPredicates.hasDirectNamespaceDef(b.statements());
                 if (pushNs) ctx.nsScopes.add(new LinkedHashMap<>());
                 try {
                     ctx.emitLine("{");
@@ -633,9 +686,18 @@ final class CppFunctionEmitter {
             case HirExpr.Literally l -> emitExprInto(ctx, l.body(), targetVar, targetType);
             default -> {
                 CppVal val = exprs.evalCoerced(ctx, expr, targetType);
-                ctx.emitLine(targetVar + " = " + val.expr() + ";");
+                if (val.type().equals(targetType)) {
+                    ctx.emitLine(targetVar + " = " + val.expr() + ";");
+                } else {
+                    ctx.emitLine("(void)(" + val.expr() + ");");
+                }
             }
         }
+    }
+
+    static CppVal rvalueTemp(String tmp, CppType t) {
+        boolean moveOut = t instanceof CppType.HeapRef hr && (hr.isUniquePtr() || hr.isLoanPtr());
+        return new CppVal(moveOut ? "std::move(" + tmp + ")" : tmp, t, moveOut);
     }
 
     CppVal hoistControlExpr(EmitCtx ctx, HirExpr expr, CppType resultType) {
@@ -646,7 +708,7 @@ final class CppFunctionEmitter {
         String tmp = ctx.nextTemp("t");
         ctx.emitLine(resultType.cppName() + " " + tmp + " = " + resultType.defaultInitExpr() + ";");
         emitExprInto(ctx, expr, tmp, resultType);
-        return new CppVal(tmp, resultType, true);
+        return rvalueTemp(tmp, resultType);
     }
 
     private void emitWhile(EmitCtx ctx, HirExpr.While w, String targetVar, CppType targetType) {
@@ -663,7 +725,7 @@ final class CppFunctionEmitter {
         try {
             ctx.emitLine("{");
             ctx.indent++;
-            emitStmt(ctx, w.body());
+            emitExprInto(ctx, w.body(), targetVar, targetType);
             ctx.indent--;
             ctx.emitLine("}");
         } finally {
@@ -714,7 +776,9 @@ final class CppFunctionEmitter {
             ctx.emitLine(
                     "if ("
                             + vStep
-                            + " <= 0) babble::bb_throw_msg(\"Range step must be > 0\", "
+                            + " <= 0) babble::bb_throw_str(babble::bb_concat(babble::RcStr::from_utf8(\"Range step must be positive: \", 29), babble::bb_to_str("
+                            + vStep
+                            + ")), "
                             + site
                             + "u);");
         }
@@ -781,9 +845,7 @@ final class CppFunctionEmitter {
         try {
             ctx.emitLine("{");
             ctx.indent++;
-            for (HirExpr s : f.body()) {
-                emitStmt(ctx, s);
-            }
+            emitStmtListInto(ctx, f.body(), targetVar, targetType);
             ctx.indent--;
             ctx.emitLine("}");
         } finally {
@@ -830,7 +892,15 @@ final class CppFunctionEmitter {
         } else {
             sVar = ctx.nextTemp("scrut");
             sType = scrut.type();
-            ctx.emitLine(sType.cppName() + " " + sVar + " = " + scrut.expr() + ";");
+            String sInit =
+                    (sType instanceof CppType.HeapRef hr
+                                    && hr.isUniquePtr()
+                                    && !scrut.moved()
+                                    && !scrut.expr().endsWith(")")
+                                    && !scrut.expr().startsWith("std::move("))
+                            ? "std::move(" + scrut.expr() + ")"
+                            : scrut.expr();
+            ctx.emitLine(sType.cppName() + " " + sVar + " = " + sInit + ";");
         }
         CppVal scrutVal = new CppVal(sVar, sType);
         String doneLbl = ctx.nextTemp("m_done");
@@ -921,25 +991,68 @@ final class CppFunctionEmitter {
                     LocalSlot slot = ensureLocal(ctx, b.var(), bt, true);
                     ctx.emitLine("if (" + condTmp + ") {");
                     ctx.indent++;
-                    exprs.writeLocalSlot(ctx, slot, scrut, b.line());
+                    CppVal bindVal =
+                            (!scrut.type().equals(slot.type())
+                                            && !(scrut.type() instanceof CppType.AnyRef)
+                                            && !(slot.type() instanceof CppType.AnyRef))
+                                    ? new CppVal(
+                                            exprs.boxToAnyExpr(ctx, scrut, b.line()), CppTypes.ANY)
+                                    : scrut;
+                    exprs.writeLocalSlot(ctx, slot, bindVal, b.line());
                     ctx.indent--;
                     ctx.emitLine("}");
                 }
                 yield condTmp;
             }
             case HirPattern.Or o -> {
-                List<String> parts = new ArrayList<>(o.alternatives().size());
-                for (HirPattern alt : o.alternatives()) {
-                    parts.add("(" + emitPatternTest(ctx, scrut, alt) + ")");
+                if (o.alternatives().isEmpty()) {
+                    yield "false";
                 }
-                yield parts.isEmpty() ? "false" : String.join(" || ", parts);
+                String orTmp = ctx.nextTemp("or_ok");
+                ctx.emitLine("bool " + orTmp + " = false;");
+                for (HirPattern alt : o.alternatives()) {
+                    ctx.emitLine("if (!" + orTmp + ") {");
+                    ctx.indent++;
+                    String c = emitPatternTest(ctx, scrut, alt);
+                    ctx.emitLine(orTmp + " = (" + c + ");");
+                    ctx.indent--;
+                    ctx.emitLine("}");
+                }
+                yield orTmp;
             }
             case HirPattern.Relational r -> {
-                CppVal rhs = exprs.eval(ctx, r.rhs());
+                CppVal rhs = exprs.materializeForSeq(ctx, exprs.eval(ctx, r.rhs()));
+                if (r.op() != HirExpr.BinaryOp.EQ && r.op() != HirExpr.BinaryOp.NEQ) {
+                    boolean scrutNullable = !(scrut.type() instanceof CppType.Scalar);
+                    boolean rhsNullable = !(rhs.type() instanceof CppType.Scalar);
+                    if (scrutNullable || rhsNullable) {
+                        List<String> guards = new ArrayList<>(3);
+                        if (scrutNullable) guards.add("!(" + exprs.emitIsNullExpr(scrut) + ")");
+                        if (rhsNullable) guards.add("!(" + exprs.emitIsNullExpr(rhs) + ")");
+                        CppVal s2 =
+                                scrut.type() instanceof CppType.OptScalar oS
+                                        ? new CppVal(
+                                                "(" + scrut.expr() + ").val",
+                                                new CppType.Scalar(oS.kind()))
+                                        : scrut;
+                        CppVal r2 =
+                                rhs.type() instanceof CppType.OptScalar oR
+                                        ? new CppVal(
+                                                "(" + rhs.expr() + ").val",
+                                                new CppType.Scalar(oR.kind()))
+                                        : rhs;
+                        guards.add("(" + exprs.emitComparisonOp(r.op(), s2, r2) + ")");
+                        yield "(" + String.join(" && ", guards) + ")";
+                    }
+                }
                 yield exprs.emitComparisonOp(r.op(), scrut, rhs);
             }
             case HirPattern.RangeTest rt -> {
-                if (rt.isEnum() || rt.stringElement() || rt.elemKind() == PrimitiveKind.DOUBLE) {
+                if (rt.isEnum()
+                        || rt.stringElement()
+                        || rt.elemKind() == PrimitiveKind.DOUBLE
+                        || rt.step() != null
+                        || !(scrut.type() instanceof CppType.Scalar)) {
                     CppVal rng =
                             collections.emitRange(
                                     ctx,
@@ -1012,6 +1125,8 @@ final class CppFunctionEmitter {
             } else {
                 emitStmt(ctx, b.value());
             }
+        } else if (loop.resultVar() != null) {
+            ctx.emitLine(loop.resultVar() + " = " + loop.resultType().defaultInitExpr() + ";");
         }
         ctx.emitLine("goto " + loop.breakLabel() + ";");
     }
@@ -1061,130 +1176,5 @@ final class CppFunctionEmitter {
             String anyExpr = exprs.boxToAnyExpr(ctx, v, t.meta().line());
             ctx.emitLine("babble::bb_throw_any(" + anyExpr + ", " + site + "u);");
         }
-    }
-
-    private boolean containsNonTrivialDef(ModuleEntry me, List<HirExpr> list) {
-        for (HirExpr e : list) {
-            if (containsNonTrivialDefExpr(me, e)) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    private boolean containsNonTrivialDefExpr(ModuleEntry me, HirExpr e) {
-        if (e == null) return false;
-        return switch (e) {
-            case HirExpr.Def d -> {
-                if (d.var() != null && d.var().cell()) yield true;
-                if (d.value() != null) {
-                    CppType dt = CppTypes.fromExpr(d.value(), linker.objects);
-                    if (!dt.isTriviallyDestructible()) yield true;
-                }
-                yield containsNonTrivialDefExpr(me, d.value());
-            }
-            case HirExpr.Binary b -> {
-                if (b.meta() != null && b.meta().stringType()) yield true;
-                yield containsNonTrivialDefExpr(me, b.left())
-                        || containsNonTrivialDefExpr(me, b.right());
-            }
-            case HirExpr.Block b -> containsNonTrivialDef(me, b.statements());
-            case HirExpr.If i ->
-                    containsNonTrivialDefExpr(me, i.cond())
-                            || containsNonTrivialDefExpr(me, i.thenBranch())
-                            || containsNonTrivialDefExpr(me, i.elseBranch());
-            case HirExpr.While w ->
-                    containsNonTrivialDefExpr(me, w.cond())
-                            || containsNonTrivialDefExpr(me, w.body());
-            case HirExpr.For f -> f.countedRange() == null || containsNonTrivialDef(me, f.body());
-            case HirExpr.Match m -> {
-                if (!CppTypes.fromExpr(m.scrutinee(), linker.objects).isTriviallyDestructible())
-                    yield true;
-                for (HirExpr.MatchArm arm : m.arms()) {
-                    if (containsNonTrivialDefExpr(me, arm.body())) yield true;
-                }
-                yield m.elseArm() != null && containsNonTrivialDefExpr(me, m.elseArm().body());
-            }
-            case HirExpr.ArrayCreate ignored -> true;
-            case HirExpr.CoreCollectionCall ignored -> true;
-            case HirExpr.Range ignored -> true;
-            case HirExpr.MakeOverloadSet ignored -> true;
-            case HirExpr.Literally l -> containsNonTrivialDefExpr(me, l.body());
-            default -> false;
-        };
-    }
-
-    private static boolean containsSelfTailCall(List<HirExpr> list) {
-        for (HirExpr e : list) {
-            if (containsSelfTailCallExpr(e)) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    private static boolean containsSelfTailCallExpr(HirExpr e) {
-        if (e == null) return false;
-        return switch (e) {
-            case HirExpr.SelfTailCall ignored -> true;
-            case HirExpr.Block b -> containsSelfTailCall(b.statements());
-            case HirExpr.If i ->
-                    containsSelfTailCallExpr(i.thenBranch())
-                            || containsSelfTailCallExpr(i.elseBranch());
-            case HirExpr.Match m -> {
-                for (HirExpr.MatchArm arm : m.arms()) {
-                    if (containsSelfTailCallExpr(arm.body())) yield true;
-                }
-                yield m.elseArm() != null && containsSelfTailCallExpr(m.elseArm().body());
-            }
-            case HirExpr.Try t ->
-                    containsSelfTailCall(t.tryBody())
-                            || t.catches().stream().anyMatch(c -> containsSelfTailCall(c.body()))
-                            || containsSelfTailCall(t.finallyBody());
-            case HirExpr.Literally l -> containsSelfTailCallExpr(l.body());
-            default -> false;
-        };
-    }
-
-    private static boolean hasDirectNamespaceDef(List<HirExpr> stmts) {
-        for (HirExpr s : stmts) {
-            if (s instanceof HirExpr.Def d && d.var() == null) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    private static boolean containsTry(List<HirExpr> list) {
-        for (HirExpr e : list) {
-            if (containsTryExpr(e)) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    private static boolean containsTryExpr(HirExpr e) {
-        if (e == null) return false;
-        return switch (e) {
-            case HirExpr.Try ignored -> true;
-            case HirExpr.Block b -> containsTry(b.statements());
-            case HirExpr.If i ->
-                    containsTryExpr(i.cond())
-                            || containsTryExpr(i.thenBranch())
-                            || containsTryExpr(i.elseBranch());
-            case HirExpr.While w -> containsTryExpr(w.cond()) || containsTryExpr(w.body());
-            case HirExpr.For f -> containsTry(f.body());
-            case HirExpr.Match m -> {
-                if (containsTryExpr(m.scrutinee())) yield true;
-                for (HirExpr.MatchArm arm : m.arms()) {
-                    if (containsTryExpr(arm.guard()) || containsTryExpr(arm.body())) yield true;
-                }
-                yield m.elseArm() != null && containsTryExpr(m.elseArm().body());
-            }
-            case HirExpr.Def d -> containsTryExpr(d.value());
-            case HirExpr.Literally l -> containsTryExpr(l.body());
-            default -> false;
-        };
     }
 }

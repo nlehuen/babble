@@ -128,7 +128,7 @@ Borrowed parameter b escapes via callback return: mark parameter as shared b
 ```babble
 ;; skip babblebabble: lists have no replaceAll
 ;; skip interpreter-lean: unsupported: 'list'
-;; skip wasm: not portable: java.util.List.replaceAll
+;; skip wasm, native: not portable: java.util.List.replaceAll
 def Box = class (var x: int) ()
 def ok = fn (xs: mut list of Box): int -> (
     xs.replaceAll(fn (e: Box): Box -> ( e ))
@@ -216,7 +216,7 @@ Exclusivity error: mut target b aliases argument b
 ```babble
 ;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: stuck: No such name: java
-;; skip wasm: not portable: java.util.ArrayList
+;; skip wasm, native: not portable: java.util.ArrayList
 def run = fn calling f (xs: java.util.ArrayList of int, f: fn (int): bool): int -> ( f(1); xs.size() )
 def ok = fn (a: mut java.util.ArrayList of int, b: java.util.ArrayList of int): int -> (
     def addFn = a.add
@@ -502,7 +502,7 @@ Cannot move u: variable is not unique (reaches a shared mutable value)
 ```babble
 ;; skip babblebabble: lists have no removeIf
 ;; skip interpreter-lean: unsupported: 'list'
-;; skip wasm: not portable: java.util.Collection.removeIf
+;; skip wasm, native: not portable: java.util.Collection.removeIf
 def ok = fn (): int -> (
     def xs = list of int(1, 2, 3, 4)
     xs.removeIf(fn (x: int): bool -> ( x mod 2 == 0 ))
@@ -578,7 +578,7 @@ Function bad violates pure guarantee (performs I/O or external mutation): mark f
 ```babble
 ;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: unsupported: 'array'
-;; skip wasm: not portable: java.lang.String.join
+;; skip wasm, native: not portable: java.lang.String.join
 def j1 = fn io (): string -> ( java.lang.String.join(",", (array of java.lang.CharSequence).of("a", "b")) )
 def j2 = fn io (): string -> ( java.lang.String.join(",", list of java.lang.CharSequence("c", "d")) )
 assert(j1() == "a,b" and j2() == "c,d")
@@ -600,7 +600,7 @@ assert(pick(map of (string, Box)(), Box(5)).x == 5)
 ```babble
 ;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: stuck: No such name: java
-;; skip wasm: not portable: java.util.ArrayList
+;; skip wasm, native: not portable: java.util.ArrayList
 def makeAdder = fn (xs: mut shared java.util.ArrayList of int): fn io (int): bool -> ( xs.add )
 def ok = fn io (xs: mut shared java.util.ArrayList of int): bool -> (
     def addFn = makeAdder(xs)
@@ -648,7 +648,7 @@ Function bad violates pure guarantee (performs I/O or external mutation): mark f
 ```babble
 ;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: unsupported: 'sortedset'
-;; skip wasm: not portable: java.lang.StringBuilder
+;; skip wasm, native: not portable: java.lang.StringBuilder
 def ok = fn (xs: list of mut java.lang.StringBuilder): int -> (
     (sortedset of mut java.lang.StringBuilder)(from: xs, comparator: fn (a: java.lang.StringBuilder, b: java.lang.StringBuilder): int -> ( 0 )).size()
 )

@@ -108,7 +108,7 @@ fn joinIface (flag:bool, a:obj, b:obj) -> obj {pure unique}
 ```babble
 ;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: stuck: No such name: java
-;; skip wasm: not portable: java.util.Objects.toString
+;; skip wasm, native: not portable: java.util.Objects.toString
 def pickBuf = fn io (flag: bool): any -> (
     if flag then ( java.lang.StringBuilder("a") ) else ( java.lang.StringBuffer("bc") )
 )
@@ -139,7 +139,7 @@ fn pickBuf (flag:bool) -> obj {io}
 ```babble
 ;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: stuck: No such name: java
-;; skip wasm: not portable: java.lang.StringBuilder
+;; skip wasm, native: not portable: java.lang.StringBuilder
 def joinBuf = fn io (flag: bool): int -> (
     def xs = if flag then ( java.lang.StringBuilder("a") ) else ( java.lang.StringBuffer("bc") )
     xs.length()
@@ -174,7 +174,7 @@ fn joinBuf (flag:bool) -> int {io}
 ```babble
 ;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: stuck: No such name: classof
-;; skip wasm: not portable: java.util.ArrayList
+;; skip wasm, native: not portable: java.util.ArrayList
 def pickList = fn (flag: bool): any -> (
     def a: java.util.ArrayList of int = java.util.ArrayList()
     def b: java.util.LinkedList of int = java.util.LinkedList()
@@ -213,7 +213,7 @@ fn pickList (flag:bool) -> obj {pure unique}
 ```babble
 ;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: stuck: No such name: java
-;; skip wasm: not portable: java.util.Collections.singletonList
+;; skip wasm, native: not portable: java.util.Collections.singletonList
 def joinCol = fn io (c: bool): java.util.Collection of string -> (
     if c then ( java.util.Collections.singletonList("a") ) else ( java.util.Collections.singleton("b") )
 )

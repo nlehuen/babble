@@ -2,11 +2,16 @@ package org.babblelang.analysis;
 
 import java.util.ArrayList;
 import java.util.EnumSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import org.antlr.v4.runtime.ParserRuleContext;
 import org.antlr.v4.runtime.Token;
 import org.babblelang.analysis.model.Capability;
 import org.babblelang.analysis.model.EffectSet;
+import org.babblelang.analysis.model.LoweringTargets;
+import org.babblelang.analysis.model.ModuleDescriptor;
+import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.analysis.model.Type;
 import org.babblelang.analysis.model.TypeDescriptor;
 import org.babblelang.effects.Effect;
@@ -124,13 +129,26 @@ final class AxiomBuiltinParser {
             BabbleParser.AxiomExpressionContext ctx,
             java.util.function.Function<BabbleParser.TypeContext, Type> typeResolver,
             AxiomData.ErrorSink errors) {
+        return parseBabbleAxiomFunction(ctx, List.of(), typeResolver, errors);
+    }
+
+    static Type.Function parseBabbleAxiomFunction(
+            BabbleParser.AxiomExpressionContext ctx,
+            List<Type.TypeVar> typeVars,
+            java.util.function.Function<BabbleParser.TypeContext, Type> typeResolver,
+            AxiomData.ErrorSink errors) {
         String name =
                 AxiomData.isWasmImportAxiom(ctx)
                         ? "wasm."
                                 + AxiomData.wasmImportModule(ctx)
                                 + "."
                                 + AxiomData.wasmImportName(ctx)
-                        : AxiomData.babbleName(ctx);
+                        : AxiomData.isNativeImportAxiom(ctx)
+                                ? "native."
+                                        + AxiomData.nativeImportNamespace(ctx)
+                                        + "."
+                                        + AxiomData.nativeImportSymbol(ctx)
+                                : AxiomData.babbleName(ctx);
         if (name == null) {
             return null;
         }
@@ -139,6 +157,10 @@ final class AxiomBuiltinParser {
             return null;
         }
         BabbleParser.AxiomTypeContext typeCtx = ctx.axiomType();
+        if (ctx.typeParameters() != null && typeCtx.typeParameters() != null) {
+            errors.report("Type parameters declared twice: " + name, typeCtx);
+            return null;
+        }
         if (typeCtx.axiomEffectPrefix() != null) {
             for (BabbleParser.AxiomEffectWordContext w :
                     typeCtx.axiomEffectPrefix().axiomEffectWord()) {
@@ -154,9 +176,13 @@ final class AxiomBuiltinParser {
         }
 
         return buildFunctionType(
+                typeVars,
                 typeCtx.axiomEffectPrefix() != null
                         ? typeCtx.axiomEffectPrefix().axiomEffectWord()
                         : List.of(),
+                typeCtx.axiomEffectPrefix() != null
+                        ? typeCtx.axiomEffectPrefix().callingClause()
+                        : null,
                 name,
                 typeCtx.fnTypeParameters(),
                 typeCtx.type(),
@@ -165,7 +191,9 @@ final class AxiomBuiltinParser {
     }
 
     private static Type.Function buildFunctionType(
+            List<Type.TypeVar> typeVars,
             List<? extends ParserRuleContext> effectWords,
+            BabbleParser.CallingClauseContext callingClause,
             String babbleAxiomName,
             BabbleParser.FnTypeParametersContext fnParams,
             BabbleParser.TypeContext retTypeCtx,
@@ -290,14 +318,32 @@ final class AxiomBuiltinParser {
                                 false);
             }
         }
+        java.util.Set<Integer> callingParams = java.util.Set.of();
+        if (callingClause != null) {
+            List<BabbleParser.FnTypeParamContext> ps = fnParams.fnTypeParam();
+            java.util.Set<Integer> idxs = new java.util.HashSet<>();
+            for (BabbleParser.IdentContext id : callingClause.ident()) {
+                boolean matched = false;
+                for (int i = 0; i < ps.size(); i++) {
+                    if (ps.get(i).ident() != null
+                            && ps.get(i).ident().getText().equals(id.getText())) {
+                        idxs.add(i);
+                        matched = true;
+                    }
+                }
+                if (!matched) {
+                    errors.report(
+                            "Unknown parameter in calling clause: "
+                                    + id.getText()
+                                    + " on "
+                                    + babbleAxiomName,
+                            id);
+                }
+            }
+            callingParams = java.util.Set.copyOf(idxs);
+        }
         return new Type.Function(
-                List.of(),
-                params,
-                retType,
-                returnCap,
-                effectSet,
-                java.util.Set.of(),
-                java.util.Set.of());
+                typeVars, params, retType, returnCap, effectSet, callingParams, java.util.Set.of());
     }
 
     /** Standalone type resolver for {@code builtins.ba} (no {@link TypeChecker} required). */
@@ -447,11 +493,111 @@ final class AxiomBuiltinParser {
     private static Type.Function parseStandaloneFunctionType(
             BabbleParser.FunctionTypeContext fnCtx, AxiomData.ErrorSink errors) {
         return buildFunctionType(
+                List.of(),
                 fnCtx.effectPrefix() != null ? fnCtx.effectPrefix().effectWord() : List.of(),
+                fnCtx.effectPrefix() != null ? fnCtx.effectPrefix().callingClause() : null,
                 "<builtin>",
                 fnCtx.fnTypeParameters(),
                 fnCtx.type(),
                 t -> resolveStandaloneType(t, errors),
                 errors);
+    }
+
+    static void recordWasmImportSpec(
+            BabbleParser.AxiomExpressionContext ctx,
+            Type.Function fn,
+            LoweringMetadata lowering,
+            AxiomData.ErrorSink errors) {
+        String mod = AxiomData.wasmImportModule(ctx);
+        String name = AxiomData.wasmImportName(ctx);
+        int n = fn.parameters().size();
+        PrimitiveKind[] pKinds = new PrimitiveKind[n];
+        boolean[] pStrings = new boolean[n];
+        for (int i = 0; i < n; i++) {
+            Type pt = fn.parameters().get(i).type();
+            pKinds[i] = PrimitiveKind.of(pt);
+            pStrings[i] = pt == Type.STRING || Type.withoutNull(pt) == Type.STRING;
+        }
+        Type rt = fn.result();
+        PrimitiveKind rKind = PrimitiveKind.of(rt);
+        boolean rStr = rt == Type.STRING || Type.withoutNull(rt) == Type.STRING;
+        boolean rVoid = rt == Type.NULL;
+        int line = ctx.getStart() != null ? ctx.getStart().getLine() : 0;
+        LoweringTargets.WasmImportSpec spec =
+                new LoweringTargets.WasmImportSpec(
+                        mod, name, pKinds, pStrings, rKind, rStr, rVoid, line);
+        LoweringTargets.WasmImportSpec existing = lowering.wasmImport(mod, name);
+        if (existing != null && !existing.sameSignature(spec)) {
+            errors.report("Conflicting wasm import signature: wasm." + mod + "." + name, ctx);
+            return;
+        }
+        lowering.addWasmImport(spec);
+    }
+
+    static void recordNativeImportSpec(
+            BabbleParser.AxiomExpressionContext ctx,
+            Type.Function fn,
+            LoweringMetadata lowering,
+            AxiomData.ErrorSink errors) {
+        String ns = AxiomData.nativeImportNamespace(ctx);
+        String sym = AxiomData.nativeImportSymbol(ctx);
+        int n = fn.parameters().size();
+        PrimitiveKind[] pKinds = new PrimitiveKind[n];
+        boolean[] pStrings = new boolean[n];
+        for (int i = 0; i < n; i++) {
+            Type pt = fn.parameters().get(i).type();
+            pKinds[i] = PrimitiveKind.of(pt);
+            pStrings[i] = pt == Type.STRING || Type.withoutNull(pt) == Type.STRING;
+        }
+        Type rt = fn.result();
+        PrimitiveKind rKind = PrimitiveKind.of(rt);
+        boolean rStr = rt == Type.STRING || Type.withoutNull(rt) == Type.STRING;
+        boolean rVoid = rt == Type.NULL;
+        boolean nothrow = fn.effects() != null && fn.effects().isNothrow();
+        int line = ctx.getStart() != null ? ctx.getStart().getLine() : 0;
+        LoweringTargets.NativeImportSpec spec =
+                new LoweringTargets.NativeImportSpec(
+                        ns, sym, pKinds, pStrings, rKind, rStr, rVoid, nothrow, line);
+        LoweringTargets.NativeImportSpec existing = lowering.nativeImport(ns, sym);
+        if (existing != null && !existing.sameSignature(spec)) {
+            errors.report("Conflicting native import signature: native." + ns + "." + sym, ctx);
+            return;
+        }
+        lowering.addNativeImport(spec);
+    }
+
+    static Type resolveHostAxiomNamespace(
+            String rootName,
+            ScopeNode scope,
+            boolean nativeNs,
+            java.util.function.BiFunction<BabbleParser.AxiomExpressionContext, ScopeNode, Type>
+                    parser) {
+        Map<String, Map<String, Type>> mods = new LinkedHashMap<>();
+        for (ScopeNode s = scope; s != null; s = s.parent) {
+            Map<String, Map<String, BabbleParser.AxiomExpressionContext>> table =
+                    nativeNs ? s.nativeAxioms : s.wasmAxioms;
+            for (var modEntry : table.entrySet()) {
+                Map<String, Type> fnMap =
+                        mods.computeIfAbsent(modEntry.getKey(), k -> new LinkedHashMap<>());
+                for (var fnEntry : modEntry.getValue().entrySet()) {
+                    if (!fnMap.containsKey(fnEntry.getKey())) {
+                        if (parser.apply(fnEntry.getValue(), s) instanceof Type.Function fn) {
+                            fnMap.put(fnEntry.getKey(), fn);
+                        }
+                    }
+                }
+            }
+        }
+        if (mods.isEmpty()) {
+            return null;
+        }
+        Map<String, Type> topMembers = new LinkedHashMap<>();
+        for (var e : mods.entrySet()) {
+            topMembers.put(
+                    e.getKey(),
+                    new Type.Module(
+                            ModuleDescriptor.synthetic(rootName + "." + e.getKey(), e.getValue())));
+        }
+        return new Type.Module(ModuleDescriptor.synthetic(rootName, topMembers));
     }
 }

@@ -44,7 +44,7 @@ fn make (k:int) -> int {nothrow unique}
 ```babble
 ;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: unsupported: member applyAsInt of function
-;; skip wasm: not portable: java.util.function.IntUnaryOperator.applyAsInt
+;; skip wasm, native: not portable: java.util.function.IntUnaryOperator.applyAsInt
 def applyOp = fn io (x: int, op: mut shared java.util.function.IntUnaryOperator): int -> (op.applyAsInt(x))
 def run = fn io (n: int): int -> (applyOp(n, fn (v: int): int -> (v * 2)))
 assert(run(6) == 12)

@@ -18,7 +18,7 @@ interpreter-lean: stuck: No such name: import; expects a front-end error; unsupp
 ## Case 1
 
 ```babble
-;; skip wasm: not portable: Java package import: org.babblelang.tests
+;; skip wasm, native: not portable: Java package import: org.babblelang.tests
 def fPure = fn (x: int): int -> ( HF.pureCalc(x) + APC.helper(x) )
 def fNothrow = fn nothrow (x: int): int -> ( HF.pureCalc(x) )
 assert(fPure(2) == 17)
@@ -28,7 +28,7 @@ assert(fNothrow(2) == 5)
 ## Case 2
 
 ```babble
-;; skip wasm: not portable: Java package import: org.babblelang.tests
+;; skip wasm, native: not portable: Java package import: org.babblelang.tests
 def fIdemp = fn idempotent (x: double): double -> ( HF.clampUnit(x) )
 def fAssocComm = fn associative commutative (a: int, b: int): int -> ( HF.bitXor(a, b) )
 def swapXor = fn commutative (a: int, b: int): int -> ( HF.bitXor(b, a) )
@@ -40,7 +40,7 @@ assert(swapXor(3, 5) == 6)
 ## Case 3
 
 ```babble
-;; skip wasm: not portable: Java package import: org.babblelang.tests
+;; skip wasm, native: not portable: Java package import: org.babblelang.tests
 def fMono = fn monotone (x: double): double -> ( HF.expStep(x) )
 def fInj = fn injective (x: int): string -> ( HF.hexKey(x) )
 assert(fMono(0.0) == 1.0)
@@ -50,7 +50,7 @@ assert(fInj(255) == "ff")
 ## Case 4
 
 ```babble
-;; skip wasm: not portable: Java package import: org.babblelang.tests
+;; skip wasm, native: not portable: Java package import: org.babblelang.tests
 def fHerm = fn (d: int): int -> (
     def h1 = MH(10)
     def h2 = MH(5)
@@ -101,7 +101,7 @@ Function countPure violates pure guarantee (performs I/O or external mutation): 
 ## BIP019 structured Java axiom overrides
 
 ```babble
-;; skip wasm: not portable: Java package import: org.babblelang.tests
+;; skip wasm, native: not portable: Java package import: org.babblelang.tests
 axiom java.lang.StringBuilder.append: fn mut shared
 axiom java.lang.Math.abs: fn pure nothrow
 def sb = java.lang.StringBuilder()
