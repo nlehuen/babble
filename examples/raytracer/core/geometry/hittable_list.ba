@@ -36,7 +36,7 @@ export def HittableList = class () implements Hittable, Iterable of Hittable (
         out
     )
 
-    # Iterable: `for item in list then (...)` and `std/func` pipelines
+    # Iterable: `for item in list do (...)` and `std/func` pipelines
     def iterator = fn (): mut borrowed Iterator of Hittable -> (
         this.items.iterator()
     )

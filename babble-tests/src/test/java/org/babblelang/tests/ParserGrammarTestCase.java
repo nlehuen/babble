@@ -55,6 +55,8 @@ public class ParserGrammarTestCase extends BabbleTestBase {
         for (Path root :
                 List.of(
                         RepoPaths.resolve("examples"),
+                        RepoPaths.resolve("babble-zstd/src/main/babble"),
+                        RepoPaths.resolve("babble-core/src/main/java/org/babblelang/axioms"),
                         RepoPaths.resolve("babble-core/src/main/resources/org/babblelang/std"),
                         RepoPaths.resolve("babble-tests/src/main/babble"))) {
             if (!Files.exists(root)) {
@@ -62,7 +64,10 @@ public class ParserGrammarTestCase extends BabbleTestBase {
             }
             try (Stream<Path> stream = Files.walk(root)) {
                 for (Path file :
-                        stream.filter(p -> p.toString().endsWith(".ba")).sorted().toList()) {
+                        stream.filter(p -> p.toString().endsWith(".ba"))
+                                .filter(p -> !p.toString().replace('\\', '/').contains("/target/"))
+                                .sorted()
+                                .toList()) {
                     checked++;
                     String source = Files.readString(file, StandardCharsets.UTF_8);
                     try {
@@ -816,6 +821,118 @@ public class ParserGrammarTestCase extends BabbleTestBase {
                 Assertions.assertInstanceOf(
                         BabbleParser.AxiomExpressionContext.class, file.expression(11));
         Assertions.assertNotNull(clsAx.axiomType().CLASS());
+    }
+
+    @Test
+    public void testBip069PrecedenceNonAssociativityMemberKeywordsAndComments() throws Exception {
+        // 1. D7 precedence: `&` > `^` > `|` > `..`/`..<` > predicates > `not` > `and` > `or`
+        Assertions.assertEquals(true, interpret("def b0 = 0xC3; b0 & 0xE0 == 0xC0"));
+        Assertions.assertEquals(false, interpret("not true | true"));
+        Assertions.assertEquals(
+                List.of(2, 3, 4),
+                interpret("def off = 2; def len = 3; list(from: off..<off + len)"));
+
+        // 2. D7 non-associative ranges and predicates fail with E0006
+        for (String chained :
+                List.of(
+                        "1..2..3",
+                        "1..<2..3",
+                        "0 <= 1 < 2",
+                        "1 == 1 == true",
+                        "1 != 2 != true",
+                        "def x: any = 1; x is int == true",
+                        "def x: any = 1; true == x is int",
+                        "1 in list(1, 2) == true",
+                        "true == 1 in list(1, 2)",
+                        "3 not in list(1, 2) != false")) {
+            javax.script.ScriptException ex =
+                    Assertions.assertThrows(
+                            javax.script.ScriptException.class, () -> interpret(chained), chained);
+            Assertions.assertTrue(
+                    ex.getMessage().contains("cannot be chained without parentheses"),
+                    chained + " -> " + ex.getMessage());
+        }
+
+        // 3. D5 nullable generic & type precedence (`A & B | C` == `(A & B) | C`)
+        BabbleParser.FileContext typePrec =
+                parsePureSll(
+                        """
+                        def u: A & B | C = x
+                        def xs: list? of int = null
+                        def m: map? of (string, Box? of int) = null
+                        def t: tuple? of (int, string,) = null
+                        def b: int(0..<100,)? = null
+                        """);
+        BabbleParser.DefExpressionContext uDef =
+                Assertions.assertInstanceOf(
+                        BabbleParser.DefExpressionContext.class, typePrec.expression(0));
+        Assertions.assertEquals(2, uDef.type().unionType().intersectionType().size());
+        Assertions.assertEquals(
+                2, uDef.type().unionType().intersectionType(0).nullableType().size());
+
+        // 4. D10 memberName accepts every alphabetic keyword in BabbleLexer.VOCABULARY in pure SLL
+        for (int tok = 1; tok <= BabbleLexer.VOCABULARY.getMaxTokenType(); tok++) {
+            String lit = BabbleLexer.VOCABULARY.getLiteralName(tok);
+            if (lit != null && lit.length() > 2) {
+                String word = lit.substring(1, lit.length() - 1);
+                if (word.chars().allMatch(Character::isLetter)) {
+                    parsePureSll("def r = recv." + word + " + call(" + word + ": 1)");
+                }
+            }
+        }
+
+        // 5. D9 `#` / `#( ... #)` maximal munch and E0002 unclosed `#(`
+        Assertions.assertEquals(
+                42,
+                interpret(
+                        """
+                        ### banner line comment
+                        # ( space before paren is a line comment, not a block comment!
+                        def s = "# not a comment #( either"
+                        def c = '#'
+                        def x = 40 #( inline
+                        multiline comment #) + 2
+                        x
+                        """));
+        javax.script.ScriptException unclosed =
+                Assertions.assertThrows(
+                        javax.script.ScriptException.class,
+                        () -> interpret("def x = 1\n#( unclosed comment\ndef y = 2"));
+        Assertions.assertTrue(
+                unclosed.getMessage().contains("unterminated multiline comment"),
+                unclosed.getMessage());
+    }
+
+    @Test
+    public void testPlaygroundPresetsParseFormatAndRunCleanly() throws Exception {
+        Path playgroundJs = RepoPaths.resolve("examples/babblebabble/playground.js");
+        String js = Files.readString(playgroundJs);
+        java.util.regex.Matcher matcher =
+                java.util.regex.Pattern.compile("(?s)\\b([a-zA-Z_][a-zA-Z0-9_]*):\\s*`([^`]+)`")
+                        .matcher(js);
+        int count = 0;
+        while (matcher.find()) {
+            String presetName = matcher.group(1);
+            String code = matcher.group(2);
+            count++;
+            Assertions.assertDoesNotThrow(
+                    () -> parsePureSll(code), "Pure SLL failed on playground preset " + presetName);
+            String formatted = org.babblelang.format.Formatter.format(code);
+            Assertions.assertEquals(
+                    code + "\n",
+                    formatted,
+                    "Playground preset '" + presetName + "' is not formatted cleanly");
+            Assertions.assertDoesNotThrow(
+                    () -> {
+                        javax.script.ScriptEngine eng =
+                                org.babblelang.engine.BabbleScriptEngineFactory.INSTANCE
+                                        .getScriptEngine();
+                        eng.getContext().setWriter(new java.io.StringWriter());
+                        eng.eval(code);
+                    },
+                    "Execution failed on playground preset " + presetName);
+        }
+        Assertions.assertTrue(count >= 3, "Expected >= 3 presets in playground.js, found " + count);
     }
 
     private void assertTypeCheckFails(String source, String expectedMessage) {

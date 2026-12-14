@@ -29,6 +29,11 @@ A string (`"..."`, `"""..."""`, `r"..."`), character (`'...'`), or block comment
 def msg = "hello
 ```
 
+```babble fail=E0002
+#( unclosed block comment
+def x = 1
+```
+
 ### Fixed example
 
 ```babble ok
@@ -142,7 +147,7 @@ rocket
 
 ## E0010: Unexpected token
 
-The parser encountered a token that is not valid in the current grammatical position. Common mistakes include using `==` instead of `=` in definitions, or omitting `then` in `if` / `while`.
+The parser encountered a token that is not valid in the current grammatical position. Common mistakes include using `==` instead of `=` in definitions, or omitting `then` in `if` or `do` in `while` / `for`.
 
 ### Failing example
 

@@ -140,9 +140,6 @@ final class SyntaxDiagnostics {
             if (r.left instanceof BabbleParser.RangeExpressionContext leftR) {
                 throw nonAssocFailure(leftR.op, r.op, leftR.op.getText(), r.op.getText(), true);
             }
-            if (r.right instanceof BabbleParser.RangeExpressionContext rightR) {
-                throw nonAssocFailure(r.op, rightR.op, r.op.getText(), rightR.op.getText(), true);
-            }
         } else if (isPredicateNode(node)) {
             org.antlr.v4.runtime.ParserRuleContext prc =
                     (org.antlr.v4.runtime.ParserRuleContext) node;
@@ -447,13 +444,14 @@ final class SyntaxDiagnostics {
                     && (prev2.getType() == BabbleLexer.DEF || prev2.getType() == BabbleLexer.VAR)) {
                 builder.help("use '=' for definitions, not '==' (comparison)");
             }
-        } else if (isFnEffectModifier(offending.getType())) {
+        } else if (offending.getType() == BabbleLexer.AXIOM
+                || isFnEffectModifier(offending.getType())) {
             Token prev1 = prevDefaultToken(tokens, idx);
             if (prev1 != null
                     && (prev1.getType() == BabbleLexer.AXIOM
                             || isFnEffectModifier(prev1.getType()))) {
                 builder.help(
-                        "write function/init modifiers in canonical BIP044 order: [const|mut] [borrowed|shared] [pure|volatile|io] [nothrow] [threadsafe] [algebraic...] [calling ...]");
+                        "write function/init modifiers in canonical BIP044 order: [axiom] [const|mut] [borrowed|shared] [pure|volatile|io] [nothrow] [threadsafe] [algebraic...] [calling ...]");
             }
         } else if (offending.getType() == BabbleLexer.THEN) {
             if (isAfterLoopHeader(tokens, idx)) {

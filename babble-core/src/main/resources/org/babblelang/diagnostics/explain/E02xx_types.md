@@ -473,7 +473,7 @@ isAllOnes(byte(-1))
 ### Fixed example
 
 ```babble ok
-def isAllOnes = fn (b: byte): bool -> ( (int(b) & 255) == 255 )
+def isAllOnes = fn (b: byte): bool -> ( int(b) & 0xFF == 0xFF )
 isAllOnes(byte(-1))
 ```
 
