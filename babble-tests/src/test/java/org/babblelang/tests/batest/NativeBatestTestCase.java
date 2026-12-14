@@ -17,7 +17,6 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.regex.Matcher;
@@ -71,9 +70,9 @@ import org.junit.jupiter.api.TestFactory;
 public class NativeBatestTestCase {
 
     private static final long CASE_EXEC_TIMEOUT_MS = 15_000L;
-    private static final int MAX_GROUP_CASES = 40;
-    private static final int MAX_BATCH_CPP_CHARS = 400_000;
-    private static final int MAX_BATCH_CASES = 25;
+    private static final int MAX_GROUP_CASES = 24;
+    private static final int MAX_BATCH_CPP_CHARS = 240_000;
+    private static final int MAX_BATCH_CASES = 20;
     private static final int PREPARE_CONCURRENCY = computePrepareConcurrency();
     private static final int MAX_LOOKAHEAD_BATCHES = PREPARE_CONCURRENCY * 2;
     private static final Semaphore PREPARE_PERMITS = new Semaphore(PREPARE_CONCURRENCY);
@@ -352,8 +351,9 @@ public class NativeBatestTestCase {
     }
 
     /**
-     * Coordinates cross-file batch preparation so JUnit worker threads waiting on an in-flight
-     * {@code g++} compile cooperatively prepare upcoming batches instead of idling.
+     * Coordinates fine-grained per-case front-end compilation and per-chunk {@code g++} builds
+     * across cross-file batches so JUnit worker threads never block idle or get trapped in a slow
+     * monolithic batch while waiting on their own case.
      */
     private static final class BatchScheduler {
         private final List<CrossFileBatch> batches = new ArrayList<>();
@@ -370,24 +370,18 @@ public class NativeBatestTestCase {
             }
         }
 
-        boolean tryHelpPrepareNext(int callerBatchIndex) {
-            if (!PREPARE_PERMITS.tryAcquire()) {
+        boolean tryHelpOneUnitAhead(int callerBatchIndex) {
+            if (PREPARE_PERMITS.availablePermits() == 0) {
                 return false;
             }
-            try {
-                int limit = Math.min(batches.size(), callerBatchIndex + 1 + MAX_LOOKAHEAD_BATCHES);
-                for (int i = 0; i < limit; i++) {
-                    CrossFileBatch candidate = batches.get(i);
-                    if (candidate.readyLatch.getCount() > 0
-                            && candidate.claimed.compareAndSet(false, true)) {
-                        candidate.prepareWithAcquiredPermit();
-                        return true;
-                    }
+            int limit = Math.min(batches.size(), callerBatchIndex + 1 + MAX_LOOKAHEAD_BATCHES);
+            for (int i = 0; i < limit; i++) {
+                CrossFileBatch candidate = batches.get(i);
+                if (candidate.tryWorkOneUnit()) {
+                    return true;
                 }
-                return false;
-            } finally {
-                PREPARE_PERMITS.release();
             }
+            return false;
         }
     }
 
@@ -396,21 +390,37 @@ public class NativeBatestTestCase {
         final int batchIndex;
         final List<CaseEntry> entries = new ArrayList<>(MAX_GROUP_CASES);
         final int activeOpt;
-        final boolean needsDebug;
+        final NativeCompileOptions options;
         final AtomicInteger remainingSlots = new AtomicInteger();
-        final AtomicBoolean claimed = new AtomicBoolean(false);
         final CountDownLatch readyLatch = new CountDownLatch(1);
+
+        private final AtomicInteger nextPrepSlot = new AtomicInteger(0);
+        private final AtomicInteger finishedPrepSlots = new AtomicInteger(0);
+        private final AtomicInteger nextCompileChunk = new AtomicInteger(0);
+        private final AtomicInteger finishedCompileChunks = new AtomicInteger(0);
+        private final AtomicReference<Throwable> prepareFailure = new AtomicReference<>();
 
         private volatile PreparedCase[] slots;
         private volatile Path batchDir;
-        private volatile Throwable prepareFailure;
+        private volatile Path pchIncludeDir;
+        private volatile List<List<Integer>> chunks;
 
         CrossFileBatch(
                 BatchScheduler scheduler, int batchIndex, int activeOpt, boolean needsDebug) {
             this.scheduler = scheduler;
             this.batchIndex = batchIndex;
             this.activeOpt = activeOpt;
-            this.needsDebug = needsDebug;
+            this.options =
+                    new NativeCompileOptions(
+                            false,
+                            needsDebug,
+                            true,
+                            activeOpt,
+                            "host",
+                            "baseline",
+                            "rc",
+                            CXX_OVERRIDE,
+                            null);
         }
 
         int addCase(CaseEntry entry) {
@@ -424,7 +434,12 @@ public class NativeBatestTestCase {
         }
 
         void seal() {
-            remainingSlots.set(entries.size());
+            int n = entries.size();
+            remainingSlots.set(n);
+            slots = new PreparedCase[n];
+            if (n == 0) {
+                readyLatch.countDown();
+            }
         }
 
         String executeSlot(int slot) {
@@ -487,6 +502,7 @@ public class NativeBatestTestCase {
             } finally {
                 if (remainingSlots.decrementAndGet() == 0) {
                     slots = null;
+                    chunks = null;
                     Path dir = batchDir;
                     if (dir != null) {
                         ACTIVE_BATCH_DIRS.remove(dir);
@@ -497,19 +513,17 @@ public class NativeBatestTestCase {
         }
 
         private void ensurePrepared() {
-            if (readyLatch.getCount() > 0) {
-                if (claimed.compareAndSet(false, true)) {
-                    acquirePermitAndPrepare();
-                } else {
-                    while (readyLatch.getCount() > 0) {
-                        if (!scheduler.tryHelpPrepareNext(batchIndex)) {
-                            awaitReady();
-                            break;
-                        }
-                    }
+            while (readyLatch.getCount() > 0) {
+                if (tryWorkOneUnit()) {
+                    continue;
                 }
+                if (scheduler.tryHelpOneUnitAhead(batchIndex)) {
+                    continue;
+                }
+                awaitReadyBriefly();
             }
-            Throwable failure = prepareFailure;
+            awaitReady();
+            Throwable failure = prepareFailure.get();
             if (failure != null) {
                 if (failure instanceof Error err) {
                     throw err;
@@ -518,6 +532,18 @@ public class NativeBatestTestCase {
                     throw re;
                 }
                 throw new RuntimeException(failure);
+            }
+        }
+
+        private void awaitReadyBriefly() {
+            try {
+                boolean ignored = readyLatch.await(15, TimeUnit.MILLISECONDS);
+                if (ignored) {
+                    // Ready signal arrived before timeout.
+                }
+            } catch (InterruptedException ie) {
+                Thread.currentThread().interrupt();
+                throw new RuntimeException(ie);
             }
         }
 
@@ -530,192 +556,133 @@ public class NativeBatestTestCase {
             }
         }
 
-        private void acquirePermitAndPrepare() {
-            try {
-                PREPARE_PERMITS.acquire();
-            } catch (InterruptedException ie) {
-                Thread.currentThread().interrupt();
-                prepareFailure = new RuntimeException(ie);
-                readyLatch.countDown();
-                return;
+        boolean tryWorkOneUnit() {
+            if (!hasClaimableUnit()) {
+                return false;
+            }
+            if (!PREPARE_PERMITS.tryAcquire()) {
+                return false;
             }
             try {
-                prepareWithAcquiredPermit();
+                return executeOneClaimedUnit();
             } finally {
                 PREPARE_PERMITS.release();
             }
         }
 
-        void prepareWithAcquiredPermit() {
-            try {
-                prepareUnderPermit();
-            } catch (Throwable t) {
-                prepareFailure = t;
-            } finally {
-                readyLatch.countDown();
+        private boolean hasClaimableUnit() {
+            if (readyLatch.getCount() == 0) {
+                return false;
             }
+            if (nextPrepSlot.get() < entries.size()) {
+                return true;
+            }
+            List<List<Integer>> c = chunks;
+            return c != null && nextCompileChunk.get() < c.size();
         }
 
-        private void prepareUnderPermit() {
-            PreparedCase[] curSlots = new PreparedCase[entries.size()];
-            NativeCompileOptions options =
-                    new NativeCompileOptions(
-                            false,
-                            needsDebug,
-                            true,
-                            activeOpt,
-                            "host",
-                            "baseline",
-                            "rc",
-                            CXX_OVERRIDE,
-                            null);
+        private boolean executeOneClaimedUnit() {
+            if (readyLatch.getCount() == 0) {
+                return false;
+            }
+            int n = entries.size();
+            PreparedCase[] curSlots = slots;
+            if (curSlots == null) {
+                return false;
+            }
+            if (nextPrepSlot.get() < n) {
+                int slotIdx = nextPrepSlot.getAndIncrement();
+                if (slotIdx < n) {
+                    try {
+                        PreparedCase pc = new PreparedCase();
+                        prepareSingleCaseHirAndCpp(entries.get(slotIdx), options, pc);
+                        curSlots[slotIdx] = pc;
+                        if (finishedPrepSlots.incrementAndGet() == n) {
+                            finishPhase1AndPublishChunks(curSlots);
+                        }
+                    } catch (Throwable t) {
+                        recordFailure(t);
+                    }
+                    return true;
+                }
+            }
+            List<List<Integer>> c = chunks;
+            if (c != null && nextCompileChunk.get() < c.size()) {
+                int cIdx = nextCompileChunk.getAndIncrement();
+                if (cIdx < c.size()) {
+                    try {
+                        List<Integer> chunk = c.get(cIdx);
+                        compileChunk(curSlots, batchDir, chunk, cIdx, pchIncludeDir, options);
+                        for (int sIdx : chunk) {
+                            curSlots[sIdx].fullTu = null;
+                        }
+                        if (finishedCompileChunks.incrementAndGet() == c.size()) {
+                            readyLatch.countDown();
+                        }
+                    } catch (Throwable t) {
+                        recordFailure(t);
+                    }
+                    return true;
+                }
+            }
+            return false;
+        }
 
+        private void recordFailure(Throwable t) {
+            prepareFailure.compareAndSet(null, t);
+            readyLatch.countDown();
+        }
+
+        private void finishPhase1AndPublishChunks(PreparedCase[] curSlots) throws IOException {
             List<Integer> runtimeSlots = new ArrayList<>();
             int totalChars = 0;
-            for (int i = 0; i < entries.size(); i++) {
-                CaseEntry entry = entries.get(i);
-                PreparedCase pc = new PreparedCase();
-                curSlots[i] = pc;
-                prepareSingleCaseHirAndCpp(entry, options, pc);
+            for (int i = 0; i < curSlots.length; i++) {
+                PreparedCase pc = curSlots[i];
                 if (pc.skipReason == null && pc.earlyFailure == null && !pc.frontendCompleted) {
                     runtimeSlots.add(i);
                     totalChars += pc.fullTu.length();
                 }
             }
-            slots = curSlots;
-
             if (runtimeSlots.isEmpty()) {
+                readyLatch.countDown();
                 return;
             }
-
-            try {
-                Path dir = Files.createTempDirectory("babble-nbatch-");
-                ACTIVE_BATCH_DIRS.add(dir);
-                batchDir = dir;
-                Path pchIncludeDir = ensurePrecompiledHeaderDir(options);
-                // Partition runtimeSlots across .batest.md files into balanced C++ chunks so no
-                // single translation unit exceeds ~400 KB and tail 1-case links are avoided.
-                List<List<Integer>> chunks = new ArrayList<>();
-                int pos = 0;
-                int remChars = totalChars;
-                int r = runtimeSlots.size();
-                while (pos < r) {
-                    int remCases = r - pos;
-                    int estRemChunks =
-                            Math.max(
-                                    (remCases + MAX_BATCH_CASES - 1) / MAX_BATCH_CASES,
-                                    Math.max(
-                                            1,
-                                            (remChars + MAX_BATCH_CPP_CHARS - 1)
-                                                    / MAX_BATCH_CPP_CHARS));
-                    int targetCases =
-                            Math.min(MAX_BATCH_CASES, (remCases + estRemChunks - 1) / estRemChunks);
-                    List<Integer> chunk = new ArrayList<>(targetCases);
-                    int chars = 0;
-                    while (pos < r && chunk.size() < targetCases) {
-                        int sIdx = runtimeSlots.get(pos);
-                        int len = curSlots[sIdx].fullTu.length();
-                        if (!chunk.isEmpty() && chars + len > MAX_BATCH_CPP_CHARS) {
-                            break;
-                        }
-                        chunk.add(sIdx);
-                        chars += len;
-                        remChars -= len;
-                        pos++;
+            Path dir = Files.createTempDirectory("babble-nbatch-");
+            ACTIVE_BATCH_DIRS.add(dir);
+            Path pchDir = ensurePrecompiledHeaderDir(options);
+            List<List<Integer>> partitioned = new ArrayList<>();
+            int pos = 0;
+            int remChars = totalChars;
+            int r = runtimeSlots.size();
+            while (pos < r) {
+                int remCases = r - pos;
+                int estRemChunks =
+                        Math.max(
+                                (remCases + MAX_BATCH_CASES - 1) / MAX_BATCH_CASES,
+                                Math.max(
+                                        1,
+                                        (remChars + MAX_BATCH_CPP_CHARS - 1)
+                                                / MAX_BATCH_CPP_CHARS));
+                int targetCases =
+                        Math.min(MAX_BATCH_CASES, (remCases + estRemChunks - 1) / estRemChunks);
+                List<Integer> chunk = new ArrayList<>(targetCases);
+                int chars = 0;
+                while (pos < r && chunk.size() < targetCases) {
+                    int sIdx = runtimeSlots.get(pos);
+                    int len = curSlots[sIdx].fullTu.length();
+                    if (!chunk.isEmpty() && chars + len > MAX_BATCH_CPP_CHARS) {
+                        break;
                     }
-                    chunks.add(chunk);
+                    chunk.add(sIdx);
+                    chars += len;
+                    remChars -= len;
+                    pos++;
                 }
-                compileChunksConcurrently(curSlots, dir, chunks, pchIncludeDir, options);
-            } catch (IOException ioEx) {
-                throw new RuntimeException("Failed to prepare native batch directory", ioEx);
+                partitioned.add(List.copyOf(chunk));
             }
-        }
-
-        private void compileChunksConcurrently(
-                PreparedCase[] curSlots,
-                Path dir,
-                List<List<Integer>> chunks,
-                Path pchIncludeDir,
-                NativeCompileOptions options) {
-            if (chunks.size() == 1) {
-                List<Integer> only = chunks.get(0);
-                compileChunk(curSlots, dir, only, 0, pchIncludeDir, options);
-                for (int sIdx : only) {
-                    curSlots[sIdx].fullTu = null;
-                }
-                return;
-            }
-            AtomicInteger nextChunk = new AtomicInteger(0);
-            AtomicReference<Throwable> firstError = new AtomicReference<>();
-            int helperCount = Math.min(chunks.size() - 1, Math.max(0, PREPARE_CONCURRENCY - 1));
-            List<Thread> helpers = new ArrayList<>(helperCount);
-            for (int h = 0; h < helperCount; h++) {
-                helpers.add(
-                        Thread.ofVirtual()
-                                .start(() -> {
-                                    while (nextChunk.get() < chunks.size()
-                                            && firstError.get() == null) {
-                                        boolean acquired;
-                                        try {
-                                            acquired =
-                                                    PREPARE_PERMITS.tryAcquire(
-                                                            25, TimeUnit.MILLISECONDS);
-                                        } catch (InterruptedException ie) {
-                                            Thread.currentThread().interrupt();
-                                            return;
-                                        }
-                                        if (!acquired) {
-                                            continue;
-                                        }
-                                        try {
-                                            int cIdx = nextChunk.getAndIncrement();
-                                            if (cIdx >= chunks.size()) {
-                                                break;
-                                            }
-                                            List<Integer> c = chunks.get(cIdx);
-                                            compileChunk(
-                                                    curSlots, dir, c, cIdx, pchIncludeDir, options);
-                                            for (int sIdx : c) {
-                                                curSlots[sIdx].fullTu = null;
-                                            }
-                                        } catch (Throwable t) {
-                                            firstError.compareAndSet(null, t);
-                                            break;
-                                        } finally {
-                                            PREPARE_PERMITS.release();
-                                        }
-                                    }
-                                }));
-            }
-            while (firstError.get() == null) {
-                int cIdx = nextChunk.getAndIncrement();
-                if (cIdx >= chunks.size()) {
-                    break;
-                }
-                List<Integer> c = chunks.get(cIdx);
-                compileChunk(curSlots, dir, c, cIdx, pchIncludeDir, options);
-                for (int sIdx : c) {
-                    curSlots[sIdx].fullTu = null;
-                }
-            }
-            for (Thread helper : helpers) {
-                try {
-                    helper.join();
-                } catch (InterruptedException ie) {
-                    Thread.currentThread().interrupt();
-                    throw new RuntimeException(ie);
-                }
-            }
-            Throwable err = firstError.get();
-            if (err != null) {
-                if (err instanceof Error e) {
-                    throw e;
-                }
-                if (err instanceof RuntimeException re) {
-                    throw re;
-                }
-                throw new RuntimeException(err);
-            }
+            this.batchDir = dir;
+            this.pchIncludeDir = pchDir;
+            this.chunks = List.copyOf(partitioned);
         }
 
         private void compileChunk(
