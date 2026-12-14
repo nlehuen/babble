@@ -1808,6 +1808,13 @@ inline void append_rcstr(std::vector<char>& buf, const RcStr& s) {
 } // namespace detail
 
 
+namespace detail {
+BABBLE_TLS_ACCESSOR inline std::vector<const BabbleHeader*>& tls_active_to_str() noexcept {
+    thread_local std::vector<const BabbleHeader*> active;
+    return active;
+}
+} // namespace detail
+
 inline RcStr bb_any_to_str(const BabbleHeader* h, uint32_t site) {
     if (!h) return RcStr::from_utf8("null", 4);
     switch (h->type_id) {
@@ -1835,7 +1842,7 @@ inline RcStr bb_any_to_str(const BabbleHeader* h, uint32_t site) {
     }
 
     // Cycle-safe recursive formatting guard for built-in mutable containers
-    thread_local std::vector<const BabbleHeader*> active;
+    auto& active = detail::tls_active_to_str();
     for (const BabbleHeader* cur : active) {
         if (cur == h) {
             if ((h->type_id >= TypeIds::kArrByte && h->type_id <= TypeIds::kArrRef)

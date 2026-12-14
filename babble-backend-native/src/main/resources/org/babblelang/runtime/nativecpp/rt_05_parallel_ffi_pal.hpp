@@ -40,7 +40,10 @@ inline int32_t hw_cpu_count() noexcept {
     return n > 0 ? static_cast<int32_t>(n) : 1;
 }
 
-inline thread_local std::string g_last_dl_err;
+BABBLE_TLS_ACCESSOR inline std::string& tls_last_dl_err() noexcept {
+    thread_local std::string err;
+    return err;
+}
 
 inline void capture_dl_err(const char* fallback) {
 #ifdef __COSMOPOLITAN__
@@ -48,7 +51,7 @@ inline void capture_dl_err(const char* fallback) {
 #else
     const char* e = ::dlerror();
 #endif
-    g_last_dl_err = (e && *e) ? e : (fallback ? fallback : "dlopen/dlsym error");
+    tls_last_dl_err() = (e && *e) ? e : (fallback ? fallback : "dlopen/dlsym error");
 }
 
 struct DlHandleTable {
@@ -99,11 +102,12 @@ inline DlHandleTable& dl_handles() noexcept {
 }
 
 inline RcStr ffi_dlerror(uint32_t) {
-    return RcStr::from_utf8(g_last_dl_err.data(), static_cast<uint32_t>(g_last_dl_err.size()));
+    const std::string& e = tls_last_dl_err();
+    return RcStr::from_utf8(e.data(), static_cast<uint32_t>(e.size()));
 }
 
 inline int64_t ffi_dlopen(const RcStr& name, uint32_t) {
-    g_last_dl_err.clear();
+    tls_last_dl_err().clear();
     const char* cname = (name.is_null() || name.utf8_len() == 0 || std::strcmp(name.c_str(), "self") == 0)
         ? nullptr
         : name.c_str();
@@ -123,14 +127,14 @@ inline int64_t ffi_dlopen(const RcStr& name, uint32_t) {
 }
 
 inline int64_t ffi_dlsym_tramp(int64_t handle_id, const RcStr& sym, uint32_t) {
-    g_last_dl_err.clear();
+    tls_last_dl_err().clear();
     if (handle_id <= 0 || sym.is_null()) {
-        g_last_dl_err = "Invalid library handle or symbol name";
+        tls_last_dl_err() = "Invalid library handle or symbol name";
         return 0;
     }
     void* raw_h = nullptr;
     if (!dl_handles().lookup(handle_id, &raw_h)) {
-        g_last_dl_err = "Library is closed";
+        tls_last_dl_err() = "Library is closed";
         return 0;
     }
 #ifdef __COSMOPOLITAN__
@@ -373,15 +377,20 @@ inline void shutdown_parallel_pool() noexcept {
 // without masking null-pointer or heap faults (checks faulting address against thread stack range).
 namespace stack_guard_detail {
 inline uint8_t g_alt_stack_mem[65536];
-inline thread_local uintptr_t g_thread_stack_top = 0;
+
+BABBLE_TLS_ACCESSOR inline uintptr_t& tls_thread_stack_top() noexcept {
+    thread_local uintptr_t top = 0;
+    return top;
+}
 
 inline void segv_handler(int sig, siginfo_t* info, void*) noexcept {
-    if (info && info->si_addr && g_thread_stack_top != 0) {
+    uintptr_t stack_top = tls_thread_stack_top();
+    if (info && info->si_addr && stack_top != 0) {
         uintptr_t fault = reinterpret_cast<uintptr_t>(info->si_addr);
         constexpr uintptr_t kMaxStackSpan = 64ULL << 20; // 64 MiB below thread stack top
         if (fault > 65536u
-                && fault < g_thread_stack_top
-                && (g_thread_stack_top - fault) <= kMaxStackSpan) {
+                && fault < stack_top
+                && (stack_top - fault) <= kMaxStackSpan) {
 #if !defined(__SANITIZE_ADDRESS__)
             const char msg[] = "Error: Stack overflow\n";
             ssize_t _w = ::write(STDERR_FILENO, msg, sizeof(msg) - 1);
@@ -399,7 +408,7 @@ inline void segv_handler(int sig, siginfo_t* info, void*) noexcept {
 
 inline void record_thread_stack_top() noexcept {
     volatile uintptr_t anchor = 0;
-    stack_guard_detail::g_thread_stack_top = reinterpret_cast<uintptr_t>(&anchor);
+    stack_guard_detail::tls_thread_stack_top() = reinterpret_cast<uintptr_t>(&anchor);
 }
 
 inline void install_stack_overflow_guard() noexcept {
@@ -1051,13 +1060,21 @@ inline int32_t classify_io_errno(int err) noexcept {
     }
 }
 
-inline thread_local int32_t g_last_io_kind = 9;
-inline thread_local std::string g_last_io_msg;
+BABBLE_TLS_ACCESSOR inline int32_t& last_io_kind() noexcept {
+    thread_local int32_t k = 9;
+    return k;
+}
+BABBLE_TLS_ACCESSOR inline std::string& last_io_msg() noexcept {
+    thread_local std::string m;
+    return m;
+}
+inline void set_io_err(int32_t k, const char* m) {
+    last_io_kind() = k;
+    last_io_msg() = m ? m : "I/O error";
+}
 
 inline void record_io_errno(int err) {
-    g_last_io_kind = classify_io_errno(err);
-    const char* s = std::strerror(err);
-    g_last_io_msg = s ? s : "I/O error";
+    set_io_err(classify_io_errno(err), std::strerror(err));
 }
 
 struct FdHandleTable {
@@ -1111,13 +1128,14 @@ inline FdHandleTable& fd_handles() noexcept {
     return tbl;
 }
 
-inline int32_t io_last_err_kind(uint32_t) noexcept { return g_last_io_kind; }
+inline int32_t io_last_err_kind(uint32_t) noexcept { return last_io_kind(); }
 inline RcStr io_last_err_msg(uint32_t) {
-    return RcStr::from_utf8(g_last_io_msg.data(), static_cast<uint32_t>(g_last_io_msg.size()));
+    const std::string& m = last_io_msg();
+    return RcStr::from_utf8(m.data(), static_cast<uint32_t>(m.size()));
 }
 
 inline int32_t io_open_read(const RcStr& path, uint32_t) {
-    if (path.is_null()) { g_last_io_kind = 7; g_last_io_msg = "Null path"; return -1; }
+    if (path.is_null()) { set_io_err(7, "Null path"); return -1; }
     int fd = ::open(path.c_str(), O_RDONLY);
     if (fd < 0) { record_io_errno(errno); return -1; }
     struct stat st{};
@@ -1130,7 +1148,7 @@ inline int32_t io_open_read(const RcStr& path, uint32_t) {
 }
 
 inline int32_t io_open_write(const RcStr& path, bool append, uint32_t) {
-    if (path.is_null()) { g_last_io_kind = 7; g_last_io_msg = "Null path"; return -1; }
+    if (path.is_null()) { set_io_err(7, "Null path"); return -1; }
     int flags = O_WRONLY | O_CREAT | (append ? O_APPEND : O_TRUNC);
     int fd = ::open(path.c_str(), flags, 0666);
     if (fd < 0) { record_io_errno(errno); return -1; }
@@ -1143,15 +1161,13 @@ inline int32_t io_read_fd(int32_t handle_id, const BabbleAny& buf_any, int32_t o
     }
     auto* buf = reinterpret_cast<BabblePrimArray<int8_t>*>(&buf_any->hdr);
     if (offset < 0 || len < 0 || offset + len > buf->len) {
-        g_last_io_kind = 7;
-        g_last_io_msg = "Invalid buffer range";
+        set_io_err(7, "Invalid buffer range");
         return -1;
     }
     if (len == 0) return 0;
     int fd = fd_handles().lookup(handle_id);
     if (fd < 0) {
-        g_last_io_kind = 9;
-        g_last_io_msg = "Stream closed";
+        set_io_err(9, "Stream closed");
         return -1;
     }
     while (true) {
@@ -1169,15 +1185,13 @@ inline int32_t io_write_fd(int32_t handle_id, const BabbleAny& buf_any, int32_t 
     }
     const auto* buf = reinterpret_cast<const BabblePrimArray<int8_t>*>(&buf_any->hdr);
     if (offset < 0 || len < 0 || offset + len > buf->len) {
-        g_last_io_kind = 7;
-        g_last_io_msg = "Invalid buffer range";
+        set_io_err(7, "Invalid buffer range");
         return -1;
     }
     if (len == 0) return 0;
     int fd = fd_handles().lookup(handle_id);
     if (fd < 0) {
-        g_last_io_kind = 9;
-        g_last_io_msg = "Stream closed";
+        set_io_err(9, "Stream closed");
         return -1;
     }
     if (fd == STDOUT_FILENO || fd == STDERR_FILENO) {
@@ -1261,7 +1275,7 @@ inline BabbleAny io_stat_raw(const RcStr& path, uint32_t) {
 
 inline BabbleAny io_list_dir_raw(const RcStr& path, uint32_t) {
     if (path.is_null()) {
-        g_last_io_kind = 7; g_last_io_msg = "Null path";
+        set_io_err(7, "Null path");
         return BabbleAny();
     }
     struct stat st{};
@@ -1289,7 +1303,7 @@ inline BabbleAny io_list_dir_raw(const RcStr& path, uint32_t) {
 
 inline int32_t io_mkdirs(const RcStr& path, uint32_t) {
     if (path.is_null() || path.utf8_len() == 0) {
-        g_last_io_kind = 7; g_last_io_msg = "Empty path";
+        set_io_err(7, "Empty path");
         return -1;
     }
     std::string p(path.c_str(), path.utf8_len());
@@ -1322,7 +1336,7 @@ inline bool io_remove(const RcStr& path, uint32_t) noexcept {
 
 inline int32_t io_rename(const RcStr& from, const RcStr& to, uint32_t) {
     if (from.is_null() || to.is_null()) {
-        g_last_io_kind = 7; g_last_io_msg = "Null path";
+        set_io_err(7, "Null path");
         return -1;
     }
     struct stat st{};
@@ -1356,18 +1370,27 @@ inline int32_t classify_net_errno(int err) noexcept {
     }
 }
 
-inline thread_local int32_t g_last_net_kind = 7;
-inline thread_local std::string g_last_net_msg;
-
-inline void record_net_errno(int err) {
-    g_last_net_kind = classify_net_errno(err);
-    const char* s = std::strerror(err);
-    g_last_net_msg = s ? s : "Network error";
+BABBLE_TLS_ACCESSOR inline int32_t& last_net_kind() noexcept {
+    thread_local int32_t k = 7;
+    return k;
+}
+BABBLE_TLS_ACCESSOR inline std::string& last_net_msg() noexcept {
+    thread_local std::string m;
+    return m;
+}
+inline void set_net_err(int32_t k, const char* m) {
+    last_net_kind() = k;
+    last_net_msg() = m ? m : "Network error";
 }
 
-inline int32_t net_last_err_kind(uint32_t) noexcept { return g_last_net_kind; }
+inline void record_net_errno(int err) {
+    set_net_err(classify_net_errno(err), std::strerror(err));
+}
+
+inline int32_t net_last_err_kind(uint32_t) noexcept { return last_net_kind(); }
 inline RcStr net_last_err_msg(uint32_t) {
-    return RcStr::from_utf8(g_last_net_msg.data(), static_cast<uint32_t>(g_last_net_msg.size()));
+    const std::string& m = last_net_msg();
+    return RcStr::from_utf8(m.data(), static_cast<uint32_t>(m.size()));
 }
 
 inline bool resolve_sockaddr(
@@ -1384,8 +1407,7 @@ inline bool resolve_sockaddr(
     struct addrinfo* res = nullptr;
     int rc = ::getaddrinfo(clean_host.c_str(), port_s.c_str(), &hints, &res);
     if (rc != 0 || !res) {
-        g_last_net_kind = 2; // DNS_FAILED
-        g_last_net_msg = ::gai_strerror(rc);
+        set_net_err(2, ::gai_strerror(rc)); // DNS_FAILED
         if (res) ::freeaddrinfo(res);
         return false;
     }
@@ -1477,7 +1499,7 @@ inline int32_t net_tcp_listen(const RcStr& host, int32_t port, uint32_t) {
 
 inline int32_t net_tcp_accept(int32_t listen_handle, uint32_t) {
     int listen_fd = fd_handles().lookup(listen_handle);
-    if (listen_fd < 0) { g_last_net_kind = 7; g_last_net_msg = "Listener closed"; return -1; }
+    if (listen_fd < 0) { set_net_err(7, "Listener closed"); return -1; }
     sockaddr_storage ss{};
     socklen_t slen = sizeof(ss);
     while (true) {
@@ -1491,7 +1513,7 @@ inline int32_t net_tcp_accept(int32_t listen_handle, uint32_t) {
 
 inline int32_t net_set_read_timeout(int32_t handle_id, int64_t timeout_ms, uint32_t) {
     int fd = fd_handles().lookup(handle_id);
-    if (fd < 0) { g_last_net_kind = 7; g_last_net_msg = "Socket closed"; return -1; }
+    if (fd < 0) { set_net_err(7, "Socket closed"); return -1; }
     struct timeval tv{};
     if (timeout_ms > 0) {
         tv.tv_sec = static_cast<time_t>(timeout_ms / 1000LL);
@@ -1506,7 +1528,7 @@ inline int32_t net_set_read_timeout(int32_t handle_id, int64_t timeout_ms, uint3
 
 inline BabbleAny net_local_addr(int32_t handle_id, uint32_t) {
     int fd = fd_handles().lookup(handle_id);
-    if (fd < 0) { g_last_net_kind = 7; g_last_net_msg = "Socket closed"; return BabbleAny(); }
+    if (fd < 0) { set_net_err(7, "Socket closed"); return BabbleAny(); }
     sockaddr_storage ss{};
     socklen_t slen = sizeof(ss);
     if (::getsockname(fd, reinterpret_cast<sockaddr*>(&ss), &slen) != 0) {
@@ -1518,7 +1540,7 @@ inline BabbleAny net_local_addr(int32_t handle_id, uint32_t) {
 
 inline BabbleAny net_peer_addr(int32_t handle_id, uint32_t) {
     int fd = fd_handles().lookup(handle_id);
-    if (fd < 0) { g_last_net_kind = 7; g_last_net_msg = "Socket closed"; return BabbleAny(); }
+    if (fd < 0) { set_net_err(7, "Socket closed"); return BabbleAny(); }
     sockaddr_storage ss{};
     socklen_t slen = sizeof(ss);
     if (::getpeername(fd, reinterpret_cast<sockaddr*>(&ss), &slen) != 0) {
@@ -1534,12 +1556,12 @@ inline int32_t net_sock_read(int32_t handle_id, const BabbleAny& buf_any, int32_
     }
     auto* buf = reinterpret_cast<BabblePrimArray<int8_t>*>(&buf_any->hdr);
     if (offset < 0 || len < 0 || offset + len > buf->len) {
-        g_last_net_kind = 7; g_last_net_msg = "Invalid buffer range";
+        set_net_err(7, "Invalid buffer range");
         return -1;
     }
     if (len == 0) return 0;
     int fd = fd_handles().lookup(handle_id);
-    if (fd < 0) { g_last_net_kind = 7; g_last_net_msg = "Socket closed"; return -1; }
+    if (fd < 0) { set_net_err(7, "Socket closed"); return -1; }
     while (true) {
         ssize_t n = ::recv(fd, buf->data + offset, static_cast<size_t>(len), 0);
         if (n >= 0) return static_cast<int32_t>(n);
@@ -1555,12 +1577,12 @@ inline int32_t net_sock_write(int32_t handle_id, const BabbleAny& buf_any, int32
     }
     const auto* buf = reinterpret_cast<const BabblePrimArray<int8_t>*>(&buf_any->hdr);
     if (offset < 0 || len < 0 || offset + len > buf->len) {
-        g_last_net_kind = 7; g_last_net_msg = "Invalid buffer range";
+        set_net_err(7, "Invalid buffer range");
         return -1;
     }
     if (len == 0) return 0;
     int fd = fd_handles().lookup(handle_id);
-    if (fd < 0) { g_last_net_kind = 7; g_last_net_msg = "Socket closed"; return -1; }
+    if (fd < 0) { set_net_err(7, "Socket closed"); return -1; }
     int32_t total = 0;
     int flags = 0;
 #ifdef MSG_NOSIGNAL
@@ -1601,7 +1623,7 @@ inline int32_t net_udp_send_to(int32_t handle_id, const BabbleAny& data_any, con
         bb_throw_msg("Expected byte array", site);
     }
     int fd = fd_handles().lookup(handle_id);
-    if (fd < 0) { g_last_net_kind = 7; g_last_net_msg = "UDP socket closed"; return -1; }
+    if (fd < 0) { set_net_err(7, "UDP socket closed"); return -1; }
     const auto* buf = reinterpret_cast<const BabblePrimArray<int8_t>*>(&data_any->hdr);
     sockaddr_storage ss{};
     socklen_t slen = 0;
@@ -1620,7 +1642,7 @@ inline int32_t net_udp_send_to(int32_t handle_id, const BabbleAny& data_any, con
 // Returns tuple (bytes: array of byte, host: string, port: int) or null on error
 inline BabbleAny net_udp_recv_from(int32_t handle_id, int32_t max_bytes, uint32_t site) {
     int fd = fd_handles().lookup(handle_id);
-    if (fd < 0) { g_last_net_kind = 7; g_last_net_msg = "UDP socket closed"; return BabbleAny(); }
+    if (fd < 0) { set_net_err(7, "UDP socket closed"); return BabbleAny(); }
     int32_t cap = std::max<int32_t>(0, max_bytes);
     std::vector<int8_t> tmp(static_cast<size_t>(cap > 0 ? cap : 1));
     sockaddr_storage ss{};
@@ -1643,7 +1665,7 @@ inline BabbleAny net_udp_recv_from(int32_t handle_id, int32_t max_bytes, uint32_
 
 inline BabbleAny net_dns_resolve(const RcStr& host, uint32_t) {
     if (host.is_null() || host.utf8_len() == 0) {
-        g_last_net_kind = 2; g_last_net_msg = "Empty host";
+        set_net_err(2, "Empty host");
         return BabbleAny();
     }
     struct addrinfo hints{};
@@ -1652,8 +1674,7 @@ inline BabbleAny net_dns_resolve(const RcStr& host, uint32_t) {
     struct addrinfo* res = nullptr;
     int rc = ::getaddrinfo(host.c_str(), nullptr, &hints, &res);
     if (rc != 0 || !res) {
-        g_last_net_kind = 2;
-        g_last_net_msg = ::gai_strerror(rc);
+        set_net_err(2, ::gai_strerror(rc));
         if (res) ::freeaddrinfo(res);
         return BabbleAny();
     }
@@ -1757,8 +1778,7 @@ inline BabbleAny net_http_request_raw(
         sep_len = 2;
     }
     if (hdr_end == std::string::npos) {
-        g_last_net_kind = 4; // HTTP_ERROR
-        g_last_net_msg = "Malformed HTTP response";
+        set_net_err(4, "Malformed HTTP response"); // HTTP_ERROR
         return BabbleAny();
     }
 

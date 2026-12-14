@@ -576,20 +576,15 @@ jobs:
       run: |
         mkdir -p ~/.m2/repository/org
         cp -a target/m2-babble/babblelang ~/.m2/repository/org/
-    - name: Cache Cosmopolitan C++ toolchain (cosmocc 4.0.2)
+    - name: Cache Cosmopolitan C++ toolchain (cosmocc 5.1.0)
       id: cache-cosmocc
       uses: actions/cache@v5
       with:
         path: ~/.local/cosmocc
-        key: cosmocc-4.0.2-linux-x64
+        key: cosmocc-5.1.0-r1-linux-x64
     - name: Install Cosmopolitan C++ toolchain if cache missed
       if: steps.cache-cosmocc.outputs.cache-hit != 'true'
-      run: |
-        set -euo pipefail
-        mkdir -p ~/.local/cosmocc
-        curl -fsSL https://cosmo.zip/pub/cosmocc/cosmocc-4.0.2.zip -o /tmp/cosmocc.zip
-        unzip -q /tmp/cosmocc.zip -d ~/.local/cosmocc
-        rm -f /tmp/cosmocc.zip
+      run: ./src/tools/install_cosmocc.sh ~/.local/cosmocc
     - name: Build examples/raytracer via babble-maven-plugin and verify scene.ppm byte identity (JVM + Wasm + Native Cosmopolitan APE)
       run: |
         set -euo pipefail
