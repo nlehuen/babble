@@ -9,12 +9,12 @@ def loWord = fn axiom pure nothrow threadsafe (x: double): int -> (
     int((java.lang.Double.doubleToRawLongBits(x) << 32) >> 32)
 )
 def fromWords = fn axiom pure nothrow threadsafe (hi: int, lo: int): double -> (
-    java.lang.Double.longBitsToDouble((long(hi) << 32) | (long(lo) & 4294967295L))
+    java.lang.Double.longBitsToDouble((long(hi) << 32) | (long(lo) & 0xFFFF_FFFFL))
 )
 def setHi = fn axiom pure nothrow threadsafe (x: double, hi: int): double -> (fromWords(hi, loWord(x)))
 def setLo = fn axiom pure nothrow threadsafe (x: double, lo: int): double -> (fromWords(hiWord(x), lo))
 def isNaN = fn axiom pure nothrow threadsafe (x: double): bool -> (java.lang.Double.isNaN(x))
-def isZero = fn axiom pure nothrow threadsafe (x: double): bool -> (((hiWord(x) & 2147483647) | loWord(x)) == 0)
+def isZero = fn axiom pure nothrow threadsafe (x: double): bool -> ((hiWord(x) & 0x7FFF_FFFF) | loWord(x) == 0)
 def toInt = fn axiom pure nothrow threadsafe (x: double): int -> (int(x))
 def toLong = fn axiom pure nothrow threadsafe (x: double): long -> (long(x))
 
@@ -29,12 +29,12 @@ export def scalbn = fn axiom pure nothrow threadsafe (x: double, n: int): double
     var v: double = x
     var k: int = n
     while k > 1023 do (
-        v *= 8.98846567431158e307
+        v *= 0x1.0p1023
         k -= 1023
         if java.lang.Double.isInfinite(v) then (return v)
     )
     while k < -1022 do (
-        v *= 2.2250738585072014e-308
+        v *= 0x1.0p-1022
         k += 1022
         if v == 0.0 then (return v)
     )
@@ -52,10 +52,10 @@ export def exp = fn axiom pure nothrow threadsafe (x: double): double -> (
     if isNaN(x) then (return x)
     def hx = hiWord(x)
     def xsb = (hx >>> 31) & 1
-    def hxAbs = hx & 2147483647
-    if hxAbs >= 1082534824 then (
-        if hxAbs >= 2146435072 then (
-            if ((hxAbs & 1048575) | loWord(x)) != 0 then (return x + x)
+    def hxAbs = hx & 0x7FFF_FFFF
+    if hxAbs >= 0x4086_2BA8 then (
+        if hxAbs >= 0x7FF0_0000 then (
+            if (hxAbs & 0x000F_FFFF) | loWord(x) != 0 then (return x + x)
             return if xsb == 0 then (x) else (0.0)
         )
         if x > 709.782712893384 then (return 1.0e300 * 1.0e300)
@@ -68,8 +68,8 @@ export def exp = fn axiom pure nothrow threadsafe (x: double): double -> (
     var hi: double = 0.0
     var lo: double = 0.0
     var r: double = x
-    if hxAbs > 1070996226 then (
-        if hxAbs < 1072734898 then (
+    if hxAbs > 0x3FD6_1B02 then (
+        if hxAbs < 0x3FF0_A2B2 then (
             hi = if xsb == 0 then (x - ln2Hi) else (x + ln2Hi)
             lo = if xsb == 0 then (ln2Lo) else (-ln2Lo)
             k = 1 - xsb - xsb
@@ -81,7 +81,7 @@ export def exp = fn axiom pure nothrow threadsafe (x: double): double -> (
             lo = t * ln2Lo
         )
         r = hi - lo
-    ) else if hxAbs < 1043333120 then (
+    ) else if hxAbs < 0x3E30_0000 then (
         if 1.0e300 + x > 1.0 then (return 1.0 + x)
     )
     def t = r * r

@@ -4,12 +4,12 @@
 def math = import("std/math")
 def common = import("common.ba")
 
-# XXH64 primes as verified signed 64-bit two's-complement decimal literals
-def PRIME64_1: long = -7046029288634856825L  # 0x9E3779B185EBCA87
-def PRIME64_2: long = -4417276706812531889L  # 0xC2B2AE3D27D4EB4F
-def PRIME64_3: long = 1609587929392839161L   # 0x165667B19E3779F9
-def PRIME64_4: long = -8796714831421723037L  # 0x85EBCA77C2B2AE63
-def PRIME64_5: long = 2870177450012600261L   # 0x27D4EB2F165667C5
+# XXH64 primes as 64-bit unsigned hex literals (BIP069-D8)
+def PRIME64_1: long = 0x9E37_79B1_85EB_CA87L
+def PRIME64_2: long = 0xC2B2_AE3D_27D4_EB4FL
+def PRIME64_3: long = 0x1656_67B1_9E37_79F9L
+def PRIME64_4: long = 0x85EB_CA77_C2B2_AE63L
+def PRIME64_5: long = 0x27D4_EB2F_1656_67C5L
 
 def round = fn nothrow (acc: long, input: long): long -> (
     math.rotateLeft(acc + input * PRIME64_2, 31) * PRIME64_1
@@ -40,7 +40,7 @@ def finalizeTail = fn (h0: long, buf: array of byte, off: int, len: int): long -
         p += 4
     )
     while p < end do (
-        h = math.rotateLeft(h ^ (long(int(buf.get(p)) & 255) * PRIME64_5), 11) * PRIME64_1
+        h = math.rotateLeft(h ^ (long(int(buf.get(p)) & 0xFF) * PRIME64_5), 11) * PRIME64_1
         p += 1
     )
     avalanche(h)

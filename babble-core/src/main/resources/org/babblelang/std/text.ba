@@ -92,13 +92,13 @@ export def utf8Length = fn axiom pure nothrow threadsafe (s: string): int -> (
     var i: int = 0
     while i < n do (
         def c = int(s.charAt(i))
-        if c < 128 then (
+        if c < 0x80 then (
             bytes += 1
-        ) else if c < 2048 then (
+        ) else if c < 0x800 then (
             bytes += 2
-        ) else if c >= 55296 and c <= 56319 and i + 1 < n then (
+        ) else if c >= 0xD800 and c <= 0xDBFF and i + 1 < n then (
             def c2 = int(s.charAt(i + 1))
-            if c2 >= 56320 and c2 <= 57343 then (
+            if c2 >= 0xDC00 and c2 <= 0xDFFF then (
                 bytes += 4
                 i += 1
             ) else (
@@ -118,38 +118,38 @@ export def encodeUtf8Into = fn (s: string, dst: mut array of byte, offset: int =
     var i: int = 0
     while i < n do (
         def c = int(s.charAt(i))
-        if c < 128 then (
+        if c < 0x80 then (
             dst.set(pos, u8(c))
             pos += 1
-        ) else if c < 2048 then (
-            dst.set(pos, u8(192 | (c >>> 6)))
-            dst.set(pos + 1, u8(128 | (c & 63)))
+        ) else if c < 0x800 then (
+            dst.set(pos, u8(0xC0 | (c >>> 6)))
+            dst.set(pos + 1, u8(0x80 | (c & 0x3F)))
             pos += 2
-        ) else if c >= 55296 and c <= 56319 and i + 1 < n then (
+        ) else if c >= 0xD800 and c <= 0xDBFF and i + 1 < n then (
             def c2 = int(s.charAt(i + 1))
-            if c2 >= 56320 and c2 <= 57343 then (
-                def cp = 65536 + (((c - 55296) << 10) | (c2 - 56320))
-                dst.set(pos, u8(240 | (cp >>> 18)))
-                dst.set(pos + 1, u8(128 | ((cp >>> 12) & 63)))
-                dst.set(pos + 2, u8(128 | ((cp >>> 6) & 63)))
-                dst.set(pos + 3, u8(128 | (cp & 63)))
+            if c2 >= 0xDC00 and c2 <= 0xDFFF then (
+                def cp = 0x1_0000 + (((c - 0xD800) << 10) | (c2 - 0xDC00))
+                dst.set(pos, u8(0xF0 | (cp >>> 18)))
+                dst.set(pos + 1, u8(0x80 | ((cp >>> 12) & 0x3F)))
+                dst.set(pos + 2, u8(0x80 | ((cp >>> 6) & 0x3F)))
+                dst.set(pos + 3, u8(0x80 | (cp & 0x3F)))
                 pos += 4
                 i += 1
             ) else (
-                dst.set(pos, u8(239))
-                dst.set(pos + 1, u8(191))
-                dst.set(pos + 2, u8(189))
+                dst.set(pos, u8(0xEF))
+                dst.set(pos + 1, u8(0xBF))
+                dst.set(pos + 2, u8(0xBD))
                 pos += 3
             )
-        ) else if c >= 55296 and c <= 57343 then (
-            dst.set(pos, u8(239))
-            dst.set(pos + 1, u8(191))
-            dst.set(pos + 2, u8(189))
+        ) else if c >= 0xD800 and c <= 0xDFFF then (
+            dst.set(pos, u8(0xEF))
+            dst.set(pos + 1, u8(0xBF))
+            dst.set(pos + 2, u8(0xBD))
             pos += 3
         ) else (
-            dst.set(pos, u8(224 | (c >>> 12)))
-            dst.set(pos + 1, u8(128 | ((c >>> 6) & 63)))
-            dst.set(pos + 2, u8(128 | (c & 63)))
+            dst.set(pos, u8(0xE0 | (c >>> 12)))
+            dst.set(pos + 1, u8(0x80 | ((c >>> 6) & 0x3F)))
+            dst.set(pos + 2, u8(0x80 | (c & 0x3F)))
             pos += 3
         )
         i += 1
@@ -173,21 +173,21 @@ def decodeUtf8Core = fn (bytes: array of byte, offset: int, len: int, lossy: boo
     var i: int = offset
     def end = offset + len
     while i < end do (
-        def b0 = int(bytes.get(i)) & 255
-        if b0 < 128 then (
+        def b0 = int(bytes.get(i)) & 0xFF
+        if b0 < 0x80 then (
             chars.set(outLen, char(b0))
             outLen += 1
             i += 1
-        ) else if (b0 & 224) == 192 then (
+        ) else if b0 & 0xE0 == 0xC0 then (
             if i + 1 >= end then (
                 if not lossy then (return null)
                 chars.set(outLen, '\ufffd')
                 outLen += 1
                 i += 1
             ) else (
-                def b1 = int(bytes.get(i + 1)) & 255
-                def cp = ((b0 & 31) << 6) | (b1 & 63)
-                if (b1 & 192) != 128 or cp < 128 then (
+                def b1 = int(bytes.get(i + 1)) & 0xFF
+                def cp = ((b0 & 0x1F) << 6) | (b1 & 0x3F)
+                if b1 & 0xC0 != 0x80 or cp < 0x80 then (
                     if not lossy then (return null)
                     chars.set(outLen, '\ufffd')
                     outLen += 1
@@ -198,17 +198,17 @@ def decodeUtf8Core = fn (bytes: array of byte, offset: int, len: int, lossy: boo
                     i += 2
                 )
             )
-        ) else if (b0 & 240) == 224 then (
+        ) else if b0 & 0xF0 == 0xE0 then (
             if i + 2 >= end then (
                 if not lossy then (return null)
                 chars.set(outLen, '\ufffd')
                 outLen += 1
                 i += 1
             ) else (
-                def b1 = int(bytes.get(i + 1)) & 255
-                def b2 = int(bytes.get(i + 2)) & 255
-                def cp = ((b0 & 15) << 12) | ((b1 & 63) << 6) | (b2 & 63)
-                if (b1 & 192) != 128 or (b2 & 192) != 128 or cp < 2048 or (cp >= 55296 and cp <= 57343) then (
+                def b1 = int(bytes.get(i + 1)) & 0xFF
+                def b2 = int(bytes.get(i + 2)) & 0xFF
+                def cp = ((b0 & 0x0F) << 12) | ((b1 & 0x3F) << 6) | (b2 & 0x3F)
+                if b1 & 0xC0 != 0x80 or b2 & 0xC0 != 0x80 or cp < 0x800 or (cp >= 0xD800 and cp <= 0xDFFF) then (
                     if not lossy then (return null)
                     chars.set(outLen, '\ufffd')
                     outLen += 1
@@ -219,26 +219,26 @@ def decodeUtf8Core = fn (bytes: array of byte, offset: int, len: int, lossy: boo
                     i += 3
                 )
             )
-        ) else if (b0 & 248) == 240 then (
+        ) else if b0 & 0xF8 == 0xF0 then (
             if i + 3 >= end then (
                 if not lossy then (return null)
                 chars.set(outLen, '\ufffd')
                 outLen += 1
                 i += 1
             ) else (
-                def b1 = int(bytes.get(i + 1)) & 255
-                def b2 = int(bytes.get(i + 2)) & 255
-                def b3 = int(bytes.get(i + 3)) & 255
-                def cp = ((b0 & 7) << 18) | ((b1 & 63) << 12) | ((b2 & 63) << 6) | (b3 & 63)
-                if (b1 & 192) != 128 or (b2 & 192) != 128 or (b3 & 192) != 128 or cp < 65536 or cp > 1114111 then (
+                def b1 = int(bytes.get(i + 1)) & 0xFF
+                def b2 = int(bytes.get(i + 2)) & 0xFF
+                def b3 = int(bytes.get(i + 3)) & 0xFF
+                def cp = ((b0 & 0x07) << 18) | ((b1 & 0x3F) << 12) | ((b2 & 0x3F) << 6) | (b3 & 0x3F)
+                if b1 & 0xC0 != 0x80 or b2 & 0xC0 != 0x80 or b3 & 0xC0 != 0x80 or cp < 0x1_0000 or cp > 0x10_FFFF then (
                     if not lossy then (return null)
                     chars.set(outLen, '\ufffd')
                     outLen += 1
                     i += 1
                 ) else (
-                    def u = cp - 65536
-                    chars.set(outLen, char(55296 + (u >>> 10)))
-                    chars.set(outLen + 1, char(56320 + (u & 1023)))
+                    def u = cp - 0x1_0000
+                    chars.set(outLen, char(0xD800 + (u >>> 10)))
+                    chars.set(outLen + 1, char(0xDC00 + (u & 0x3FF)))
                     outLen += 2
                     i += 4
                 )

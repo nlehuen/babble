@@ -59,7 +59,7 @@ export def keyEq = fn (a: any?, b: any?): bool -> (
         case def x: char then (match b case def y: char then (x == y) else (false))
         else (
             match b
-                case is int or long or double or float or short or byte or char then (false)
+                case is int | long | double | float | short | byte | char then (false)
                 else (a == b)
         )
 )
@@ -73,7 +73,7 @@ export def MapEntry of (K, V) = record (
 )
 
 export def ArrayList of T = class (initialCapacity: int = 8) implements Iterable of T (
-    private var data: mut array of (Box? of T) = (array of (Box? of T))(if initialCapacity < 4 then (4) else (initialCapacity))
+    private var data: mut array of Box? of T = array of Box? of T (if initialCapacity < 4 then (4) else (initialCapacity))
     private var len: int = 0
     private def modCnt: mut ModCounter = ModCounter()
 
@@ -81,7 +81,7 @@ export def ArrayList of T = class (initialCapacity: int = 8) implements Iterable
         if needed <= this.data.size() then (return)
         var newCap = this.data.size() * 2
         if newCap < needed then (newCap = needed)
-        def next = (array of (Box? of T))(newCap)
+        def next = array of Box? of T (newCap)
         var i = 0
         while i < this.len do (
             next.set(i, this.data.get(i))
