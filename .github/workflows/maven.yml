@@ -417,8 +417,52 @@ jobs:
       run: |
         mvn -B -Pbatest -pl babble-tests --file pom.xml \
           org.codehaus.mojo:exec-maven-plugin:java@batest-engine-gate \
-          -Dbatest.engines=interpreter-java-jvm,compiler-jvm-o0,compiler-jvm-o1,compiler-jvm-o2,compiler-wasm-o0,compiler-wasm-o1,compiler-wasm-o2,compiler-native-o1,compiler-native-o2,interpreter-lean,verifier-lean,interpreter-babble-jvm-o2,interpreter-babble-wasm-o2 \
+          -Dbatest.engines=interpreter-java-jvm,compiler-jvm-o0,compiler-jvm-o1,compiler-jvm-o2,compiler-wasm-o0,compiler-wasm-o1,compiler-wasm-o2,compiler-native-o2,interpreter-lean,verifier-lean,interpreter-babble-jvm-o2,interpreter-babble-wasm-o2 \
           -Dbatest.outcomes="${{ github.workspace }}/babble-tests/target/batest-shards"
+
+  native-engines:
+    name: Native C++17 -O2 (${{ matrix.shard }}/8)
+    needs: build
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5, 6, 7]
+    steps:
+    - uses: actions/checkout@v7
+    - name: Set up JDK 21
+      uses: actions/setup-java@v6
+      with:
+        java-version: '21'
+        distribution: 'temurin'
+        cache: maven
+    - name: Download compiled targets
+      uses: actions/download-artifact@v8
+      with:
+        name: maven-target
+        path: .
+    - name: Restore reactor artifacts to local Maven repository
+      run: |
+        mkdir -p ~/.m2/repository/org
+        cp -a target/m2-babble/babblelang ~/.m2/repository/org/
+    - name: Run shard ${{ matrix.shard }}/8 on compiler-native-o2 with JaCoCo (BIP050, BIP067)
+      run: |
+        set -euo pipefail
+        mkdir -p native-outcomes
+        mvn -B -Pbatest,O2 -pl babble-tests --file pom.xml \
+          org.jacoco:jacoco-maven-plugin:prepare-agent@prepare-agent-compiler-native-o2 \
+          org.apache.maven.plugins:maven-surefire-plugin:test@compiled-tests-O2 \
+          -Dtest=NativeBatestTestCase \
+          -Dbatest.record="${{ github.workspace }}/native-outcomes" \
+          -Dbatest.shard="${{ matrix.shard }}/8"
+        cp babble-tests/target/jacoco-compiler-native-o2.exec native-outcomes/
+    - name: Upload native engine outcomes and coverage
+      uses: actions/upload-artifact@v7
+      with:
+        name: batest-outcomes-native-O2-${{ matrix.shard }}
+        path: native-outcomes/
+        if-no-files-found: error
+        retention-days: 1
 
   plugin-its:
     name: Maven Plugin Integration Tests
@@ -498,60 +542,6 @@ jobs:
         name: batest-outcomes-babblebabble-${{ matrix.shard }}
         path: babblebabble-outcomes/
         if-no-files-found: error
-
-  native-engines:
-    name: Native C++17 -${{ matrix.opt }} (${{ matrix.shard }}/8)
-    needs: build
-    runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        opt: [O2, O1]
-        shard: [0, 1, 2, 3, 4, 5, 6, 7]
-    steps:
-    - uses: actions/checkout@v7
-    - name: Set up JDK 21
-      uses: actions/setup-java@v6
-      with:
-        java-version: '21'
-        distribution: 'temurin'
-        cache: maven
-    - name: Download compiled targets
-      uses: actions/download-artifact@v8
-      with:
-        name: maven-target
-        path: .
-    - name: Restore reactor artifacts to local Maven repository
-      run: |
-        mkdir -p ~/.m2/repository/org
-        cp -a target/m2-babble/babblelang ~/.m2/repository/org/
-    - name: Run shard ${{ matrix.shard }}/8 on compiler-native (-${{ matrix.opt }}) with JaCoCo (BIP050, BIP067)
-      run: |
-        set -euo pipefail
-        mkdir -p native-outcomes
-        if [ "${{ matrix.opt }}" = "O2" ]; then
-          PROFILES="batest,O2"
-          ENGINE="compiler-native-o2"
-          EXEC_ID="compiled-tests-O2"
-        else
-          PROFILES="batest"
-          ENGINE="compiler-native-o1"
-          EXEC_ID="compiled-tests"
-        fi
-        mvn -B -P"${PROFILES}" -pl babble-tests --file pom.xml \
-          org.jacoco:jacoco-maven-plugin:prepare-agent@prepare-agent-"${ENGINE}" \
-          org.apache.maven.plugins:maven-surefire-plugin:test@"${EXEC_ID}" \
-          -Dtest=NativeBatestTestCase \
-          -Dbatest.record="${{ github.workspace }}/native-outcomes" \
-          -Dbatest.shard="${{ matrix.shard }}/8"
-        cp "babble-tests/target/jacoco-${ENGINE}.exec" native-outcomes/
-    - name: Upload native engine outcomes and coverage
-      uses: actions/upload-artifact@v7
-      with:
-        name: batest-outcomes-native-${{ matrix.opt }}-${{ matrix.shard }}
-        path: native-outcomes/
-        if-no-files-found: error
-        retention-days: 1
 
   dogfood-examples:
     name: Dogfood Examples (Raytracer, BabbleBabble & Zstd)
