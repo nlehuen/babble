@@ -773,7 +773,7 @@ final class CppCallAndCoreEmitter {
             return null;
         }
         LoweringTargets.ArgumentBinding targetBinding =
-                CppHirPredicates.bindDynamicCallToTarget(target.hir(), c.args(), c.binding());
+                CppExprTypeResolver.bindDynamicCallToTarget(target.hir(), c.args(), c.binding());
         if (targetBinding == null) {
             return null;
         }
