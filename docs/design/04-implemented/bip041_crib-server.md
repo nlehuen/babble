@@ -35,7 +35,7 @@ The result is **~15–30 seconds per trial** — even for a 10-line probe that r
 
 ```bash
 # Start once after `mvn package`
-java -jar target/babble-1.0-SNAPSHOT.jar -crib --port 7331
+java -jar babble-crib/target/babble-crib-1.0-SNAPSHOT.jar --port 7331
 ```
 
 Once running, any adversarial agent, script, or `curl` invocation posts a `.batest.md` document directly over loopback HTTP:
@@ -195,7 +195,7 @@ Like `BIP032-D5`, `-crib` is a **local developer and red-team agent soundness to
 `-crib` is dispatched in [`Main.run`](../../../babble-cli/src/main/java/org/babblelang/Main.java#L98) alongside `-compile`, `-format`, and `-axioms`:
 
 ```text
-java -jar target/babble-1.0-SNAPSHOT.jar -crib [options]
+java -jar babble-crib/target/babble-crib-1.0-SNAPSHOT.jar [options]
   Starts a fast, isolated HTTP .batest.md runner for adversarial testing (BIP041).
   --host <addr>                    bind address (default: 127.0.0.1)
   --port <n>                       listen port, 0 for ephemeral (default: 7331)
@@ -412,7 +412,7 @@ src/test/java/org/babblelang/tests/
 - **`RuntimeBoundaryTestCase` (`java.base`-only runtime):** `org.babblelang.batest` and `org.babblelang.crib` live strictly outside `org.babblelang.runtime` and `org.babblelang.engine.impl.natives`, so `babble-1.0-SNAPSHOT-runtime.jar` and `babblec` AOT jars incur **zero** extra classes or JDK modules.
 - **`ArchitectureBoundaryTestCase`:** Neither `analysis`, `ir`, `opt`, `compiler`, nor `wasm` references `org.babblelang.batest` or `org.babblelang.crib`. Every new file stays well below the 1,250-line soft limit (and 2,000-line hard limit).
 - **One small dependency, for JSON:** HTTP uses JDK's built-in `jdk.httpserver` (`com.sun.net.httpserver.HttpServer`, standard on JDK 21 and JDK 27). JSON (HTTP responses, worker frames, and the Node.js Wasm worker's protocol in `WasmExecWorker`) goes through Jackson jr (`jackson-jr-objects` and its one dependency `jackson-core`, about 700 KB together, no reflection-based data binding): the JDK has no JSON API yet (`JEP 540` is incubating, see `BIP018`), and a hand-written parser was one more thing for hostile input to probe. Both jars are copied into `target/lib/` for the main jar; `RuntimeBoundaryTestCase` keeps them out of the runtime, so neither `babble-1.0-SNAPSHOT-runtime.jar` nor `babblec` output carries them.
-- **`asm-util` availability:** `pom.xml` copies `asm-util` into `target/lib/` alongside `target/babble-1.0-SNAPSHOT.jar`. If `-crib` is ever launched on a custom classpath missing `org.objectweb.asm.util.CheckClassAdapter`, `GET /health` reports `asmVerifyAvailable: false` and requests with `verify=true` fail fast with a clear diagnostic rather than an obscure `NoClassDefFoundError`.
+- **`asm-util` availability:** `pom.xml` copies `asm-util` into `target/lib/` alongside `babble-crib/target/babble-crib-1.0-SNAPSHOT.jar`. If `-crib` is ever launched on a custom classpath missing `org.objectweb.asm.util.CheckClassAdapter`, `GET /health` reports `asmVerifyAvailable: false` and requests with `verify=true` fail fast with a clear diagnostic rather than an obscure `NoClassDefFoundError`.
 - **`-Pbatest` JaCoCo scopes:** `org/babblelang/batest/**` and `org/babblelang/crib/**` are developer tooling (like `Main` and `Babblefmt`) and should be excluded from the interpreter/compiler/optimizer `-Pbatest` coverage gates in `pom.xml` (or explicitly scoped) so moving `batest` into `src/main` does not artificially skew compiler/interpreter coverage metrics.
 
 ---

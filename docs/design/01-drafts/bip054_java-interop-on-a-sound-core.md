@@ -18,7 +18,7 @@
 This BIP specifies the provider. Its starting point is that **Java is not verified**. An unknown Java method gets the **top contract** (§2): it may retain, mutate, and alias everything it is given, touch any external state, throw anything, and call its callbacks at any time. Precision comes back only through explicit **pockets** (§3), and every fact a pocket adds is labelled with how Babble knows it:
 
 - **Verified** — established by Babble: the class was compiled from Babble, bytecode analysis proves the fact on the code that runs, or a runtime check at the boundary enforces it.
-- **Trusted** — asserted, not verified: a curated axiom in `src/main/java/org/babblelang/axioms/`, reviewable and attackable (`BIP032`), but taken on faith.
+- **Trusted** — asserted, not verified: a curated axiom in `babble-core/src/main/java/org/babblelang/axioms/`, reviewable and attackable (`BIP032`), but taken on faith.
 
 ### 1.1 What Changes From Today
 
@@ -117,12 +117,12 @@ A trusted fact never overrides a verified one. Each remains reviewable as one ax
 
 `AxiomsTestCase` enforces that `BuiltinAxioms.EMPTY` with bytecode analysis disabled knows nothing about Java classes — yet four JDK assumptions were still hardcoded in Java analysis code to close `BIP032` escapes:
 
-1. [`JavaEffectResolver.java`](../../../babble-core/src/main/java/org/babblelang/analysis/JavaEffectResolver.java) (`unorderedHashKeyType`, lines 479–515): hardcodes `HashSet`, `HashMap`, `Hashtable`, `ConcurrentHashMap`, `ConcurrentHashMap.KeySetView`, `IdentityHashMap`, and `WeakHashMap` (expanded in PR #277) to detect hash-iteration-order nondeterminism (`volatile`).
-2. [`JavaEffectResolver.java`](../../../babble-core/src/main/java/org/babblelang/analysis/JavaEffectResolver.java) (`isCollectionFactoryMethod`, lines 789–815): hardcodes `List.of`/`copyOf`, `Set.of`/`copyOf`, `Map.of`/`copyOf`, `Arrays.asList`, and `Collections.nCopies`/`singleton*`/`empty*` so elements stored via static factory methods taint the returned collection's element provenance.
-3. [`JavaCallLowering.java`](../../../babble-core/src/main/java/org/babblelang/analysis/JavaCallLowering.java) (line 1115): hardcodes `owner == Collections.class && "nCopies".equals(methodName)` to set the `CallContract.ReturnRecipe.Fresh.aliasesElements` flag added in PR #277.
-4. [`JavaCallLowering.java`](../../../babble-core/src/main/java/org/babblelang/analysis/JavaCallLowering.java) (lines 481–492): hardcodes `Collections`, `Arrays`, `Collection`, `Map`, and `Optional` (expanded in PR #277) alongside `isInterface()`/`isAbstract()` to estimate whether a Java call may throw a `java.lang.Error` (which Babble `catch (e: exception)` does not intercept).
+1. [`JavaEffectResolver.java`](../../../babble-core/src/main/java/org/babblelang/analysis/JavaEffectResolver.java) (`unorderedHashKeyType`, lines 504–519): hardcodes `HashSet`, `HashMap`, `Hashtable`, `ConcurrentHashMap`, `ConcurrentHashMap.KeySetView`, `IdentityHashMap`, and `WeakHashMap` (expanded in PR #277) to detect hash-iteration-order nondeterminism (`volatile`).
+2. [`JavaEffectResolver.java`](../../../babble-core/src/main/java/org/babblelang/analysis/JavaEffectResolver.java) (`isCollectionFactoryMethod`, lines 779–801): hardcodes `List.of`/`copyOf`, `Set.of`/`copyOf`, `Map.of`/`copyOf`, `Arrays.asList`, and `Collections.nCopies`/`singleton*`/`empty*` so elements stored via static factory methods taint the returned collection's element provenance.
+3. [`JavaCallLowering.java`](../../../babble-core/src/main/java/org/babblelang/analysis/JavaCallLowering.java) (line 1428): hardcodes `owner == Collections.class && "nCopies".equals(methodName)` to set the `CallContract.ReturnRecipe.Fresh.aliasesElements` flag added in PR #277.
+4. [`JavaCallLowering.java`](../../../babble-core/src/main/java/org/babblelang/analysis/JavaCallLowering.java) (lines 503–513): hardcodes `Collections`, `Arrays`, `Collection`, `Map`, and `Optional` (expanded in PR #277) alongside `isInterface()`/`isAbstract()` to estimate whether a Java call may throw a `java.lang.Error` (which Babble `catch (e: exception)` does not intercept).
 
-Simultaneously, [`AxiomData.java`](../../../babble-core/src/main/java/org/babblelang/analysis/AxiomData.java) (1,756 LOC after `AxiomBuiltinParser.java` was extracted in PR #306 and `BIP043` added `send`/`sync`/`threadsafe` axioms) still embeds ANTLR4 parse-tree traversal alongside the immutable `AxiomTable` lookup model, blocking its admission to `ArchitectureBoundaryTestCase.AST_FREE_ANALYSIS_CORES` (`BIP036-P9`).
+Simultaneously, [`AxiomData.java`](../../../babble-core/src/main/java/org/babblelang/analysis/AxiomData.java) (1,829 LOC after `AxiomBuiltinParser.java` was extracted in PR #306 and `BIP043` added `send`/`sync`/`threadsafe` axioms) still embeds ANTLR4 parse-tree traversal alongside the immutable `AxiomTable` lookup model, blocking its admission to `ArchitectureBoundaryTestCase.AST_FREE_ANALYSIS_CORES` (`BIP036-P9`).
 
 ### 6.2 `BIP054-D1`: `unordered`, `aliasesElements`, and `AxiomParser` Split
 
@@ -161,7 +161,7 @@ No new `throwsError` axiom keyword is added to `curated.ba`. Instead, `BytecodeE
   - If a curated axiom declares `nothrow`, `throwsJavaError = false`.
   - Otherwise, if the resolved owner is an interface or `abstract` method without bytecode proof, default `throwsJavaError = true`.
 - **Purpose and scope of the bit:** `throwsJavaError` is accumulated through call summaries (`CallTransfer`, `SymbolicEffectSummary`) so that `TryEffectAnalyzer` does not let a `try` whose catches do not accept `java.lang.Error` make the region `nothrow` (`BIP028`: untyped and `exception` catches skip `Error`s). Asynchronous `java.lang.VirtualMachineError`s that any call can raise (`StackOverflowError`, `OutOfMemoryError`, `InternalError`) are excluded, consistent with `nothrow`'s scope in `BIP032`. Otherwise the bit would be `true` on every call and carry no information. Open dispatch sets it because user callbacks (`Comparator`, `hashCode`) can `throw` an `Error` deliberately.
-- **Deletion in `JavaCallLowering`:** Replace lines 481–492 (`Collections`/`Arrays`/`Collection`/`Map`/`Optional` whitelist) with simply `profile.throwsJavaError()`.
+- **Deletion in `JavaCallLowering`:** Replace lines 503–513 (`Collections`/`Arrays`/`Collection`/`Map`/`Optional` whitelist) with simply `profile.throwsJavaError()`.
 
 ---
 

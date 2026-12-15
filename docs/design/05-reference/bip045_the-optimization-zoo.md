@@ -152,7 +152,7 @@ Evaluates whitelisted `foldable` pure deterministic JDK methods (`java.lang.Math
 
 **Before / After:** [`zoo/constant_evaluation.batest.md` § Z1.3](../../../babble-tests/src/test/batest/zoo/constant_evaluation.batest.md#Z1.3)
 
-> *Soundness boundary:* Only methods explicitly annotated `foldable` in `src/main/java/org/babblelang/axioms/` are folded — never arbitrary Java reflection calls.
+> *Soundness boundary:* Only methods explicitly annotated `foldable` in `babble-core/src/main/java/org/babblelang/axioms/` are folded — never arbitrary Java reflection calls.
 
 ---
 

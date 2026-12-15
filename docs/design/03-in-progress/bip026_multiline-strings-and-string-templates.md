@@ -1,16 +1,16 @@
 # BIP026: Multiline strings and string templates
 
-|                |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
-|----------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| **BIP**        | 026                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| **Date**       | 2026-11-22                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| **Status**     | Partially implemented (`BIP026-I1` implemented under `BIP026-D1`–`D3`; Open Questions `BIP026-Q4`–`Q10` remain for `BIP026-P2`–`P5`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
-| **Depends on** | object model & JVM interfaces ([bip002_object-model.md](../04-implemented/bip002_object-model.md), `RM003`), interactive mode ([bip004_repl.md](../04-implemented/bip004_repl.md)), `java.base`-only runtime boundary ([bip006_module-sources-and-aot.md](../04-implemented/bip006_module-sources-and-aot.md)), static typing, unions, nullables & generics ([bip008_static-typing.md](../04-implemented/bip008_static-typing.md)), core types & transparent `string` ([bip011_core-types.md](../04-implemented/bip011_core-types.md)), predicate-free single-bracket `()` grammar ([bip012_grammar-improvements.md](../06-archived/bip012_grammar-improvements.md)), `for` loops & iterables ([bip013_iterators.md](../04-implemented/bip013_iterators.md)), typed `HIR` & Nanopass optimizer ([bip014_optimization-passes.md](../06-archived/bip014_optimization-passes.md)), parser dependency analysis ([bip015_ast-in-the-front-end.md](../01-drafts/bip015_ast-in-the-front-end.md)), pure-by-default effects & callback-effect forwarding ([bip016_consolidating-effect-annotations.md](../06-archived/bip016_consolidating-effect-annotations.md), [bip017_higher-order-function-effects.md](../04-implemented/bip017_higher-order-function-effects.md)), axioms ([bip019_refactoring-axioms.md](../04-implemented/bip019_refactoring-axioms.md)), array types ([bip020_array-types.md](../04-implemented/bip020_array-types.md)), optional/generic/overloaded calls ([bip021_optional-variadic-overloaded-arguments.md](../04-implemented/bip021_optional-variadic-overloaded-arguments.md)), intersection types ([bip022_intersection-types.md](../04-implemented/bip022_intersection-types.md)), type aliases ([bip023_type-aliases.md](../04-implemented/bip023_type-aliases.md)) |
-| **Scope**      | Multiline and raw string literals with compile-time indentation handling; first-class string templates evaluating to a structured template object of static string fragments and placeholders backed by lazily memoized callbacks; a plug-in evaluation policy model (built-in string concatenation plus user/library policies such as SQL `PreparedStatement`, HTML escaping, and lazy structured logging); integration with Babble's single-bracket `()` grammar, `Formatter`, REPL `BabbleSession`, static types, `BIP016`/`BIP017` effects, `BIP019` axioms, both execution backends, and `BIP014` `-O1` deforestation                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+|                |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+|----------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| **BIP**        | 026                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| **Date**       | 2026-11-22 (refreshed 2026-12-15)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| **Status**     | Partially implemented (`BIP026-I1` implemented under `BIP026-D1`–`D3`; Open Questions `BIP026-Q4`–`Q10` remain for `BIP026-P2`–`P5`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| **Depends on** | object model & JVM interfaces ([bip002_object-model.md](../04-implemented/bip002_object-model.md), `RM003`), interactive mode ([bip004_repl.md](../04-implemented/bip004_repl.md)), `java.base`-only runtime boundary ([bip006_module-sources-and-aot.md](../04-implemented/bip006_module-sources-and-aot.md)), static typing, unions, nullables & generics ([bip008_static-typing.md](../04-implemented/bip008_static-typing.md)), core types & transparent `string` ([bip011_core-types.md](../04-implemented/bip011_core-types.md)), predicate-free single-bracket `()` grammar & escape refresh ([bip012_grammar-improvements.md](../06-archived/bip012_grammar-improvements.md), [bip069_grammar-consistency-and-readability.md](../04-implemented/bip069_grammar-consistency-and-readability.md), `RM055`), `for` loops & iterables ([bip013_iterators.md](../04-implemented/bip013_iterators.md)), typed `HIR` & Nanopass optimizer ([bip014_optimization-passes.md](../06-archived/bip014_optimization-passes.md)), parser dependency analysis ([bip015_ast-in-the-front-end.md](../01-drafts/bip015_ast-in-the-front-end.md)), pure-by-default effects & callback-effect forwarding ([bip016_consolidating-effect-annotations.md](../06-archived/bip016_consolidating-effect-annotations.md), [bip017_higher-order-function-effects.md](../04-implemented/bip017_higher-order-function-effects.md)), axioms ([bip019_refactoring-axioms.md](../04-implemented/bip019_refactoring-axioms.md)), array types ([bip020_array-types.md](../04-implemented/bip020_array-types.md)), optional/generic/overloaded calls ([bip021_optional-variadic-overloaded-arguments.md](../04-implemented/bip021_optional-variadic-overloaded-arguments.md)), intersection types ([bip022_intersection-types.md](../04-implemented/bip022_intersection-types.md)), type aliases ([bip023_type-aliases.md](../04-implemented/bip023_type-aliases.md)), 2×3 capabilities ([bip053_unified-capabilities-alias-heap-and-typed-tree.md](../04-implemented/bip053_unified-capabilities-alias-heap-and-typed-tree.md)), diagnostics ([bip062_diagnostics-stack-traces-and-debug-info.md](../04-implemented/bip062_diagnostics-stack-traces-and-debug-info.md)), and 11-engine `.batest.md` parity ([bip067_eleven-engine-batest-matrix.md](../04-implemented/bip067_eleven-engine-batest-matrix.md)) |
+| **Scope**      | Multiline and raw string literals with compile-time indentation handling; first-class string templates evaluating to a structured template object of static string fragments and placeholders backed by lazily memoized callbacks; a plug-in evaluation policy model (built-in string concatenation plus user/library policies such as SQL `PreparedStatement`, HTML escaping, and lazy structured logging); integration with Babble's single-bracket `()` grammar, `Formatter`, REPL `BabbleSession`, static types, `BIP016`/`BIP017` effects, `BIP019` axioms, both execution backends, and `BIP014` `-O1` deforestation                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 
 ---
 
-> **Alignment note (2026-12-06):** `BIP026-I1` (`"""..."""`, `r"..."`, `r"""..."""`, `StringLiterals`) is implemented. Before settling `BIP026-Q4`–`Q10` and executing `BIP026-P2`–`P5`, first settle [`BIP015`](../01-drafts/bip015_ast-in-the-front-end.md) (Option 1 split ANTLR4 `BabbleLexer.g4`/`BabbleParser.g4` vs. Option 6 port `babblebabble`'s hand-written lexer/Pratt parser to Java) so template lexing is written once, and apply five architectural updates landed since `BIP026` was drafted: (1) portable `template` and `placeholder` must lower across **WebAssembly 3.0** ([`BIP025`](../04-implemented/bip025_compile-to-wasm.md)) and **`examples/babblebabble/`** ([`BIP035`](bip035_babblebabble.md)), verified across all 6+ modes and the 7-scope `80%`/`90%` `-Pbatest` gate + `examples/raytracer/assets/scene.ppm` + `babble-zstd`; (2) mutable loop counters in examples use `var` ([`BIP034`](../04-implemented/bip034_immutable-def-and-mutable-var.md)) and portable `std/text.StringBuilder` ([`BIP051`](../04-implemented/bip051_standard-library.md)); (3) `org.babblelang.runtime.jvm.{Template, Placeholder}` live in `babble-runtime` ([`BIP055`](../04-implemented/bip055_multi-module-maven-and-babble-plugin.md)); (4) `TypedTree` (`org.babblelang.analysis.typed`) sits between `TypeChecker` and `CoreEffectAnalyzer`/`HirBuilder`, and `BIP053`'s 2×3 capability grid (`const list`, `CallContract`, `CaptureInfo`) plus [`BIP043`](../04-implemented/bip043_parallelism.md)'s `Send`/`Sync` replace `frozen list` and `BIP017-D6` in `BIP026-P3`–`P4` (compare [`BIP059-D11`](../04-implemented/bip059_tuples-and-variadic-type-packs.md)'s pure-only `memo` precedent for `Placeholder.value()`); and (5) template syntax/type errors register semantic `DiagnosticCode`s + `SyntaxDiagnostics` multi-span delimiter tracking under landed [`BIP062`](../04-implemented/bip062_diagnostics-stack-traces-and-debug-info.md).
+> **Alignment note (2026-12-15):** `BIP026-I1` (`"""..."""`, `r"..."`, `r"""..."""`, `StringLiterals`) is implemented. Before settling `BIP026-Q4`–`Q10` and executing `BIP026-P2`–`P5`, first settle [`BIP015`](../01-drafts/bip015_ast-in-the-front-end.md) (Option 1 split ANTLR4 `BabbleLexer.g4`/`BabbleParser.g4` vs. Option 6 port `babblebabble`'s hand-written lexer/Pratt parser to Java) so template lexing is written once, and apply seven architectural updates landed since `BIP026` was drafted: (1) portable `template` and `placeholder` must lower across **WebAssembly 3.0** ([`BIP025`](../04-implemented/bip025_compile-to-wasm.md)) and **`examples/babblebabble/`** ([`BIP035`](bip035_babblebabble.md)), verified across all 11 engines and the 7-scope `80%`/`90%` `-Pbatest` gate + `examples/raytracer/assets/scene.ppm` + `babble-zstd`; (2) mutable loop counters in examples use `var` ([`BIP034`](../04-implemented/bip034_immutable-def-and-mutable-var.md)) and portable `std/text.StringBuilder` ([`BIP051`](../04-implemented/bip051_standard-library.md)); (3) `org.babblelang.runtime.jvm.{Template, Placeholder}` live in `babble-runtime` ([`BIP055`](../04-implemented/bip055_multi-module-maven-and-babble-plugin.md)); (4) `TypedTree` (`org.babblelang.analysis.typed`) sits between `TypeChecker` and `CoreEffectAnalyzer`/`HirBuilder`, and `BIP053`'s 2×3 capability grid (`const shared list`, `CallContract`, `CaptureInfo`) plus [`BIP043`](../04-implemented/bip043_parallelism.md)'s `Send`/`Sync` replace `frozen list` and `BIP017-D6` in `BIP026-P3`–`P4` (compare [`BIP059-D11`](../04-implemented/bip059_tuples-and-variadic-type-packs.md)'s pure-only `memo` precedent for `Placeholder.value()`); (5) template syntax/type errors register semantic `DiagnosticCode`s + `SyntaxDiagnostics` multi-span delimiter tracking under landed [`BIP062`](../04-implemented/bip062_diagnostics-stack-traces-and-debug-info.md); (6) [`BIP067`](../04-implemented/bip067_eleven-engine-batest-matrix.md) checks every `.batest.md` case across the 11-engine matrix (`# skip` declarations & ratcheted `engine-support.properties` floors); and (7) [`BIP069`](../04-implemented/bip069_grammar-consistency-and-readability.md) (`RM055`) switched comments to `#`, `for`/`while` loops to `do`, optional trailing commas to all parenthesized lists, and already landed `\xHH` / `\u{1..10FFFF}` escapes in `StringLiterals` (updating template examples below accordingly).
 
 ## 1. Summary & Motivation
 
@@ -41,19 +41,19 @@ This BIP proposes two closely connected features tailored to Babble's idioms (si
 Any **evaluation policy** can consume a template object — the built-in policy performs standard string concatenation, while domain-specific policies can inspect the static fragments first, cache compiled forms, skip evaluation altogether, or bind typed parameters safely:
 
 ```babble
-;; (Illustrative — using the recommended option package from §3 & §8)
+# (Illustrative — using the recommended option package from §3 & §8)
 
-;; 1. Multiline string (compile-time dedented to the closing """)
+# 1. Multiline string (compile-time dedented to the closing """)
 def banner = """
     Welcome to "Babble"
       - single bracket type ()
       - pure by default
     """
 
-;; 2. String template evaluated with the default concatenation policy
+# 2. String template evaluated with the default concatenation policy
 def msg: string = t"Hello, $(name)! You have $(items.size()) item(s).".render()
 
-;; 3. The exact same template mechanism driving a SQL PreparedStatement policy
+# 3. The exact same template mechanism driving a SQL PreparedStatement policy
 def query: template = t"""
     SELECT id, email
     FROM users
@@ -62,7 +62,7 @@ def query: template = t"""
     """
 def stmt: java.sql.PreparedStatement = query.eval(SqlPolicy(conn).evaluate)
 
-;; 4. Lazy logging: expensiveStats() never runs when DEBUG is disabled
+# 4. Lazy logging: expensiveStats() never runs when DEBUG is disabled
 log.debug(t"Frame $(frameNo): $(computeExpensiveStats(world))")
 ```
 
@@ -223,7 +223,7 @@ Each axis presents concrete Babble-friendly options with trade-offs and a recomm
 Adopt triple double-quotes `"""..."""` for multiline strings using **Java JEP 378's closing-delimiter dedenting algorithm**, paired with a `r` prefix for raw strings (`r"..."` and `r"""..."""`):
 
 ```babble
-;; Escaped multiline block: leading indent stripped to closing """
+# Escaped multiline block: leading indent stripped to closing """
 def html = """
     <div class="card">
         <p>Line 1\s
@@ -232,11 +232,11 @@ def html = """
     </div>
     """
 
-;; Raw single-line string: backslashes are literal (regexes, Windows paths)
+# Raw single-line string: backslashes are literal (regexes, Windows paths)
 def pattern = r"\d{4}-\d{2}-\d{2}"
 def winPath = r"C:\Users\ada\babble"
 
-;; Raw multiline block: literal backslashes AND compile-time dedenting
+# Raw multiline block: literal backslashes AND compile-time dedenting
 def regexBlock = r"""
     ^\s*([a-zA-Z_]\w*)\s*=\s*"([^"]*)"\s*$
     """
@@ -287,10 +287,10 @@ Babble's hard syntactic invariant (`README.md`, `BIP012` §2, `Babble.g4` line 3
 #### Option B1 *(Recommended)* — `t"..."` / `t"""..."""` (and `rt"..."` / `rt"""..."""`) with `$(expr)` + Optional Multi-Dollar `t$$"""..."""`
 
 ```babble
-;; Single-line template
+# Single-line template
 def greeting = t"Hello, $(user.name)! Score: $(score * 100)%"
 
-;; Multiline template (dedented to closing """)
+# Multiline template (dedented to closing """)
 def sql = t"""
     SELECT id, title
     FROM articles
@@ -298,13 +298,13 @@ def sql = t"""
       AND status = $(if published then ("live") else ("draft"))
     """
 
-;; Nested templates work naturally because parentheses balance
+# Nested templates work naturally because parentheses balance
 def nested = t"Outer: $(t"Inner($(x + 1))")"
 
-;; Raw template: backslashes are literal, $(...) still interpolates
+# Raw template: backslashes are literal, $(...) still interpolates
 def regexTpl = rt"^\s*$(prefix)_\d+\s*$"
 
-;; Multi-dollar escalation (Kotlin 2.2 KEEP-380 style): single $ stays literal!
+# Multi-dollar escalation (Kotlin 2.2 KEEP-380 style): single $ stays literal!
 def jsonSchema = rt$$"""
     {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -375,25 +375,25 @@ This is the core architectural contract requested for BIP026: **a template liter
 Represented in `org.babblelang.runtime` (`java.base` only, zero front-end or third-party dependencies, `RuntimeBoundaryTestCase` clean) and typed in Babble as built-in core types (`template` and `placeholder`, or `Template` and `Placeholder` — see `BIP026-Q6`; shown lowercase below to match `string`, `list`, `entry`, `array` per `BIP011`/`BIP020`):
 
 ```babble
-;; Conceptual public contract (declared via BIP019 axioms in org/babblelang/axioms/)
+# Conceptual public contract (declared via BIP019 axioms in babble-core/src/main/java/org/babblelang/axioms/)
 
-;; A single placeholder inside a template, backed by a lazily memoized callback.
-;; Conceptually:
-;;   p.value():       any?     ;; forces the memoized callback on first call, returns cached result thereafter
-;;   p.isEvaluated(): bool     ;; true once value() has been computed (does NOT force evaluation)
-;;   p.expression():  string   ;; compile-time source text of the placeholder expression, e.g. "user.id"
-;;   p.format():      string   ;; optional format hint ("" when omitted; only if BIP026-Q9 adopts specs)
+# A single placeholder inside a template, backed by a lazily memoized callback.
+# Conceptually:
+#   p.value():       any?     # forces the memoized callback on first call, returns cached result thereafter
+#   p.isEvaluated(): bool     # true once value() has been computed (does NOT force evaluation)
+#   p.expression():  string   # compile-time source text of the placeholder expression, e.g. "user.id"
+#   p.format():      string   # optional format hint ("" when omitted; only if BIP026-Q9 adopts specs)
 
-;; A structured string template: N + 1 static literal fragments interleaved with N placeholders.
-;; Conceptually:
-;;   tmpl.strings():      frozen list of string       ;; immutable list of length N + 1
-;;   tmpl.placeholders(): frozen list of placeholder  ;; immutable list of length N
-;;   tmpl.size():         int                         ;; number of placeholders (N)
-;;   tmpl.parts():        java.lang.Iterable of (string | placeholder)  ;; alternating segments for `for` loops
-;;   tmpl.render():       string                      ;; shortcut for default concatenation policy
-;;   tmpl.eval(policy):   R                           ;; applies an evaluation policy (TemplatePolicy of R or fn)
-;;   tmpl.materialize():  template                    ;; forces all placeholders now and returns this template
-;;   tmpl.plus(other):    template                    ;; operator `+`: safe template + template composition
+# A structured string template: N + 1 static literal fragments interleaved with N placeholders.
+# Conceptually:
+#   tmpl.strings():      const shared list of string       # immutable list of length N + 1
+#   tmpl.placeholders(): const shared list of placeholder  # immutable list of length N
+#   tmpl.size():         int                               # number of placeholders (N)
+#   tmpl.parts():        java.lang.Iterable of (string | placeholder)  # alternating segments for `for` loops
+#   tmpl.render():       string                            # shortcut for default concatenation policy
+#   tmpl.eval(policy):   R                                 # applies an evaluation policy (TemplatePolicy of R or fn)
+#   tmpl.materialize():  template                          # forces all placeholders now and returns this template
+#   tmpl.plus(other):    template                          # operator `+`: safe template + template composition
 ```
 
 **Structural invariants:**
@@ -404,10 +404,10 @@ Represented in `org.babblelang.runtime` (`java.base` only, zero front-end or thi
 * `t"a=$(a)"` → `strings = ["a=", ""]`, `placeholders = [p_a]`.
 2. **Static fragment sharing:** The `String[]` backing `strings()` is allocated **once per literal site** (as a `private static final String[]` in compiled bytecode, and cached in `ParseTreeProperty` in `Interpreter`), never re-allocated when a template literal executes in a loop.
 * *Bonus for SQL/HTML policies:* Two executions of the same template literal share the **exact same `strings()` array reference**, enabling $O(1)$ identity-keyed (`IdentityHashMap` / `ClassValue`-style) or equality-keyed caching of compiled SQL strings or parsed HTML skeletons!
-3. **Iteration (`BIP013`):** Iterating `for part in tmpl.parts() then (...)` (or directly `for part in tmpl then (...)` if `template` implements `Iterable<Object>` typed as `Iterable of (string | placeholder)`) yields alternating non-empty `string` fragments and `placeholder` objects, letting any custom policy be written concisely with `is` narrowing:
+3. **Iteration (`BIP013`, `BIP069-D3`):** Iterating `for part in tmpl.parts() do (...)` (or directly `for part in tmpl do (...)` if `template` implements `Iterable<Object>` typed as `Iterable of (string | placeholder)`) yields alternating non-empty `string` fragments and `placeholder` objects, letting any custom policy be written concisely with `is` narrowing:
 
 ```babble
-for part in tmpl.parts() then (
+for part in tmpl.parts() do (
     if part is string then (
         out.append(part)
     ) else (
@@ -447,7 +447,7 @@ UNSET  ──(first value() call)──▶  EVALUATING  ──(normal return v)�
   def x = 1
   def tmpl = t"x = $(x)"
   x = 2
-  println(tmpl.render())    ;; prints "x = 2", NOT "x = 1"
+  println(tmpl.render())    # prints "x = 2", NOT "x = 1"
   ```
 
   This is identical to `def f = fn () -> (x); x = 2; f()` — and it is the exact reason Python PEP 750 chose eager evaluation (§2.2). In Babble, this trade-off is much cleaner because:
@@ -466,11 +466,11 @@ How are evaluation policies defined, composed, and invoked on a `template`?
 Following Brian Goetz's 2024 insight (§2.3) and Python PEP 750 (§2.2), **template capture (`t"..."`) and template evaluation (`policy`) are completely decoupled**, with **no special processor call syntax**:
 
 ```babble
-;; On `template` — effect-polymorphic via BIP017 `calling`!
-;; Pure policy -> pure eval(); io policy -> io eval(); bound mut method -> forwarded mut!
+# On `template` — effect-polymorphic via BIP017 `calling`!
+# Pure policy -> pure eval(); io policy -> io eval(); bound mut method -> forwarded mut!
 def eval of R = fn calling policy (policy: fn (tmpl: template): R): R -> (policy(this))
 
-;; Optional named interface for OO/Java-interop policies (pure or io):
+# Optional named interface for OO/Java-interop policies (pure or io):
 def TemplatePolicy of R = interface (
     def evaluate: fn io (tmpl: template): R
 )
@@ -491,21 +491,21 @@ Notice how cleanly **`BIP017` (`fn calling policy`)** solves the pure-vs-`io` po
 ```babble
 def SqlPolicy = class (private def conn: java.sql.Connection) implements TemplatePolicy of java.sql.PreparedStatement (
     def evaluate = fn io (tmpl: template): java.sql.PreparedStatement -> (
-        ;; Pass 1: inspect & assemble static SQL BEFORE evaluating any placeholder!
+        # Pass 1: inspect & assemble static SQL BEFORE evaluating any placeholder!
         def sql = java.lang.StringBuilder()
         def frags = tmpl.strings()
-        def i = 0
-        while i < frags.size() then (
+        var i = 0
+        while i < frags.size() do (
             if i > 0 then ( sql.append("?") )
             sql.append(frags.get(i))
             i += 1
         )
-        ;; Prepare statement (could also cache sql.toString() keyed on frags!)
+        # Prepare statement (could also cache sql.toString() keyed on frags!)
         def stmt = this.conn.prepareStatement(sql.toString())!
 
-        ;; Pass 2: lazily force & bind each placeholder with its real static/runtime type
-        def idx = 1
-        for p in tmpl.placeholders() then (
+        # Pass 2: lazily force & bind each placeholder with its real static/runtime type
+        var idx = 1
+        for p in tmpl.placeholders() do (
             def v = p.value()
             if v == null then (
                 stmt.setObject(idx, null)
@@ -528,7 +528,7 @@ def SqlPolicy = class (private def conn: java.sql.Connection) implements Templat
     )
 )
 
-;; Usage — completely immune to SQL injection!
+# Usage — completely immune to SQL injection!
 def userInput = "admin' OR '1'='1"
 def q = t"""
     SELECT id, role
@@ -536,15 +536,15 @@ def q = t"""
     WHERE username = $(userInput)
       AND active = $(true)
     """
-def stmt = q.eval(SqlPolicy(conn).evaluate)    ;; or SqlPolicy(conn).evaluate(q)
+def stmt = q.eval(SqlPolicy(conn).evaluate)    # or SqlPolicy(conn).evaluate(q)
 ```
 
 Notice what memoization adds here: if a debugging wrapper logs the bound query after `SqlPolicy` runs:
 
 ```babble
-def logQuery = fn io (q: template) -> (
-    for p in q.placeholders() then (
-        println("  param ", p.expression(), " = ", p.value())  ;; reads cached value — ZERO re-execution!
+def logQuery = fn io (q: template): void -> (
+    for p in q.placeholders() do (
+        println("  param ", p.expression(), " = ", p.value())  # reads cached value — ZERO re-execution!
     )
 )
 ```
@@ -555,11 +555,11 @@ Each placeholder expression runs **at most once**, even across multiple passes o
 
 ```babble
 def Logger = class (private def debugEnabled: bool) (
-    def debug = fn io (msg: template) -> (
+    def debug = fn io (msg: template): void -> (
         if this.debugEnabled then (
             println("[DEBUG] ", msg.render())
         )
-        ;; When debugEnabled is false, no placeholder callback is ever invoked!
+        # When debugEnabled is false, no placeholder callback is ever invoked!
     )
 )
 ```
@@ -578,7 +578,7 @@ def escapeHtml = fn (s: string): string -> (
 
 def html = fn (tmpl: template): SafeHtml -> (
     def out = java.lang.StringBuilder()
-    for part in tmpl.parts() then (
+    for part in tmpl.parts() do (
         if part is string then (
             out.append(part)
         ) else (
@@ -676,8 +676,8 @@ Treat a `template` like a zero-argument closure bundle:
 Require every `$(expr)` inside a template literal to be **pure** (`{@HERMETIC, @DETERMINISTIC}`). Impure or volatile values must be bound to a local variable *before* the template:
 
 ```babble
-def now = java.lang.System.currentTimeMillis()    ;; volatile call happens eagerly here
-def tmpl = t"Timestamp: $(now)"                   ;; template itself is always 100% pure!
+def now = java.lang.System.currentTimeMillis()    # volatile call happens eagerly here
+def tmpl = t"Timestamp: $(now)"                   # template itself is always 100% pure!
 ```
 
 * **Pros:**
@@ -708,7 +708,7 @@ Just as default parameter expressions (`BIP001-D3`) and closures forbid non-loca
 [`ParserGrammarTestCase`](../../../babble-tests/src/test/java/org/babblelang/tests/ParserGrammarTestCase.java) enforces three strict parser invariants from `BIP012`:
 1. **Zero `@parser::members`** in the parser grammar.
 2. **Zero semantic predicates (`}?`)** in the parser grammar.
-3. **100% pure `PredictionMode.SLL`** parsing across all `.ba` and `.batest` files.
+3. **100% pure `PredictionMode.SLL`** parsing across all `.ba` and `.batest.md` files.
 
 Supporting arbitrary Babble expressions (including nested string literals, parenthesized calls, blocks, and nested templates) inside `$(...)` requires **lexer modes** (`pushMode` / `popMode`) so the lexer switches from template-text scanning into normal Babble tokenizing on `$(` and switches back on the matching `)`.
 
@@ -799,7 +799,7 @@ All runtime support lives in `org.babblelang.runtime`, keeping `RuntimeBoundaryT
 | `org.babblelang.runtime.Placeholder`     | Wraps a lazy thunk (`Supplier<Object>` or `org.babblelang.runtime.Callable`), `private final String expression`, optional `private final String format`, and thread-safe memoization (`UNSET` / `EVALUATING` / cached value). Provides `value()`, `isEvaluated()`, `expression()`.                             |
 | `org.babblelang.runtime.TemplateSupport` | Static helpers for default concatenation (`concat(Template)` using `ArraySupport.format` for `BIP020` array parity), `Template.plus` boundary merging, and `eval` dispatch (accepting either a `TemplatePolicy` implementation or a Babble `fn`).                                                              |
 
-* **Axioms (`BIP019`):** All signatures, nullability, immutability, and effect contracts for `Template`, `Placeholder`, and `TemplatePolicy` live in `src/main/java/org/babblelang/axioms/` — never hardcoded in `TypeChecker`, `EffectChecker`, or `HirPurity`.
+* **Axioms (`BIP019`):** All signatures, nullability, immutability, and effect contracts for `Template`, `Placeholder`, and `TemplatePolicy` live in `babble-core/src/main/java/org/babblelang/axioms/` — never hardcoded in `TypeChecker`, `EffectChecker`, or `HirPurity`.
 
 ### 6.2 Dual-Mode Lowering (`Interpreter` & `HIR` Compiler)
 
@@ -887,15 +887,15 @@ Putting the settled decisions (`BIP026-D1`–`D3`) and recommended template defa
 
 ## 9. Phased Implementation Plan (`BIP026-I1`, `BIP026-P2`–`P5`)
 
-Implementation proceeds in five incremental phases (`BIP026-I1` is implemented under `BIP026-D1`–`D3`; `BIP026-P2`–`P5` wait on `BIP026-Q4`–`Q10`), each keeping `mvn -B package` (all three Surefire modes: `interpret`, `compile -O1`, `compile -O0`), `ParserGrammarTestCase`, `RuntimeBoundaryTestCase`, `AxiomsTestCase`, `FormatterTestCase`, `-Pbatest` (`>= 75%` branch gate), and `examples/raytracer-argon/scene.ppm` green:
+Implementation proceeds in five incremental phases (`BIP026-I1` is implemented under `BIP026-D1`–`D3`; `BIP026-P2`–`P5` wait on `BIP026-Q4`–`Q10`), each keeping `mvn -B package` (all JVM Surefire modes and `BIP067` 11-engine `.batest.md` parity), `ParserGrammarTestCase`, `RuntimeBoundaryTestCase`, `AxiomsTestCase`, `FormatterTestCase`, 7-scope `-Pbatest` (`>= 80%` `.batest.md` / `>= 90%` combined), and `examples/raytracer/assets/scene.ppm` green:
 
-|                                       Phase                                        |                                                                                                                                                                                                                                                                    Scope & Deliverables                                                                                                                                                                                                                                                                     |                                                                                                                    Key Verification                                                                                                                    |
-|------------------------------------------------------------------------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| **`BIP026-I1` *(implemented)*: Multiline & Raw String Literals**                   | Audit existing `.ba`/`.batest` for multiline `"..."`; tighten `"..."` (`BIP026-D1`), add `"""..."""`, `r"..."`, `r"""..."""` (`BIP026-D2`/`D3`, zero `@lexer::members`) and shared compile-time dedenter/unescaper (`StringLiterals`, used by `BabbleScriptEngine`, `Interpreter`, `HirBuilder`, `analysis`, and `Formatter`); update `Formatter` (canonical `(line.indent + 1) * 4` block shifting + semantic dedented `shape()` check) and `BabbleSession.classify` (`INCOMPLETE` for unfinished `"""`/`r"""`, `COMPLETE` for unclosed `"..."`/`r"..."`). | `src/test/babble/MultilineStrings.ba`, `babble-tests/src/test/batest/primitives/multiline_and_raw_strings.batest`, `FormatterTestCase`, `ReplTestCase`, `TerminalInputTestCase`, `BabbleLexerErrorTestCase`, and `ParserGrammarTestCase`.              |
-| **`BIP026-P2`: Split ANTLR4 Grammar & Template Syntax**                            | Split `Babble.g4` into `BabbleLexer.g4` + `BabbleParser.g4` with lexer modes and paren-depth stack (zero `@parser::members`, zero parser predicates, pure `SLL`); add `t"..."`, `t"""..."""`, `rt"..."`, `rt"""..."""`, multi-dollar escalation, and `$(expr)` (including nested templates); update `Formatter` for template token spacing and embedded expression formatting.                                                                                                                                                                              | `ParserGrammarTestCase` (pure `SLL` across all files + nested template grammar tests), `FormatterTestCase` template round-trips, `ReplTestCase` unfinished template `INCOMPLETE` classification.                                                       |
-| **`BIP026-P3`: Runtime `Template`/`Placeholder`, Core Types & Dual-Mode Lowering** | Implement `org.babblelang.runtime.Template`, `Placeholder` (lazy `UNSET`/`EVALUATING` memoization, thread safety), and `TemplateSupport` (`java.base`-only); register `template`/`placeholder` types and `BIP019` axioms; wire `BlockScopes`, `Resolver`, `TypeChecker` (forbidding `void` placeholders and `template + string`), `Interpreter`, and `HirExpr.TemplateLiteral` (`HirBuilder`/`HirVerifier`/`HirPrinter`/`HirEmitter`).                                                                                                                      | `RuntimeBoundaryTestCase`, `AxiomsTestCase`, `DifferentialTestCase` + `.batest` specs for lazy memoization (`null`, side-effect count = 1, cycles, exceptions, nested templates, `materialize()`, `t1 + t2`, `.render()`).                             |
-| **`BIP026-P4`: Plug-in Evaluation Policies & Effect Integration**                  | Add `TemplatePolicy of R` + `tmpl.eval(policy)` (supporting both interface implementations and functions); integrate `BIP016`/`BIP017` effect tracking (`Q8`), `BIP017-D6` closure provenance (no viral `shared` for borrowed captures), and `unique`/`move` rejection inside lazy placeholders; add end-to-end policy tests (SQL `PreparedStatement` with an in-memory/mock JDBC `Connection`, HTML auto-escaping, guarded lazy logger).                                                                                                                   | `EffectsTestCase`, `src/test/babble/StringTemplates.ba`, `babble-tests/src/test/batest/strings/templates_and_policies.batest` (3-mode parity + JaCoCo coverage gate).                                                                                  |
-| **`BIP026-P5`: `-O1` Deforestation & Documentation**                               | Add constant template folding (`ConstFoldPass`) and direct `.render()` deforestation (`TemplateDeforestPass` → `StringConcatFactory.makeConcatWithConstants` with unboxed primitives); add `Benchmarks` entries comparing `t"...".render()` at `-O0` vs `-O1` vs `"..." + ...`; update `README.md`, `AGENTS.md`, and `docs/design/README.md`.                                                                                                                                                                                                               | `OptimizerTestCase` (bytecode inspection verifying zero `Template`/`Placeholder` allocation on direct `.render()`), full 3-mode `mvn -B package`, `mvn -q verify -Pbatest`, `-format -check`, and byte-identical `examples/raytracer-argon/scene.ppm`. |
+|                                       Phase                                        |                                                                                                                                                                                                                                                                      Scope & Deliverables                                                                                                                                                                                                                                                                      |                                                                                                             Key Verification                                                                                                              |
+|------------------------------------------------------------------------------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| **`BIP026-I1` *(implemented)*: Multiline & Raw String Literals**                   | Audit existing `.ba`/`.batest.md` for multiline `"..."`; tighten `"..."` (`BIP026-D1`), add `"""..."""`, `r"..."`, `r"""..."""` (`BIP026-D2`/`D3`, zero `@lexer::members`) and shared compile-time dedenter/unescaper (`StringLiterals`, used by `BabbleScriptEngine`, `Interpreter`, `HirBuilder`, `analysis`, and `Formatter`); update `Formatter` (canonical `(line.indent + 1) * 4` block shifting + semantic dedented `shape()` check) and `BabbleSession.classify` (`INCOMPLETE` for unfinished `"""`/`r"""`, `COMPLETE` for unclosed `"..."`/`r"..."`). | `babble-tests/src/test/batest/primitives/multiline_and_raw_strings.batest.md`, `FormatterTestCase`, `ReplTestCase`, `TerminalInputTestCase`, `BabbleLexerErrorTestCase`, and `ParserGrammarTestCase`.                                     |
+| **`BIP026-P2`: Split ANTLR4 Grammar & Template Syntax**                            | Split `Babble.g4` into `BabbleLexer.g4` + `BabbleParser.g4` with lexer modes and paren-depth stack (zero `@parser::members`, zero parser predicates, pure `SLL`); add `t"..."`, `t"""..."""`, `rt"..."`, `rt"""..."""`, multi-dollar escalation, and `$(expr)` (including nested templates); update `Formatter` for template token spacing and embedded expression formatting.                                                                                                                                                                                 | `ParserGrammarTestCase` (pure `SLL` across all files + nested template grammar tests), `FormatterTestCase` template round-trips, `ReplTestCase` unfinished template `INCOMPLETE` classification.                                          |
+| **`BIP026-P3`: Runtime `Template`/`Placeholder`, Core Types & Dual-Mode Lowering** | Implement `org.babblelang.runtime.jvm.Template`, `Placeholder` (lazy `UNSET`/`EVALUATING` memoization, thread safety), and `TemplateSupport` (`java.base`-only); register `template`/`placeholder` types and `BIP019` axioms; wire `BlockScopes`, `Resolver`, `TypeChecker` (forbidding `void` placeholders and `template + string`), `Interpreter`, and `HirExpr.TemplateLiteral` (`HirBuilder`/`HirVerifier`/`HirPrinter`/`HirEmitter`).                                                                                                                     | `RuntimeBoundaryTestCase`, `AxiomsTestCase`, `DifferentialTestCase` + `.batest.md` specs for lazy memoization (`null`, side-effect count = 1, cycles, exceptions, nested templates, `materialize()`, `t1 + t2`, `.render()`).             |
+| **`BIP026-P4`: Plug-in Evaluation Policies & Effect Integration**                  | Add `TemplatePolicy of R` + `tmpl.eval(policy)` (supporting both interface implementations and functions); integrate `BIP016`/`BIP052`/`BIP053` effect & capability tracking (`Q8`, `CallContract`, `Send`/`Sync`), and `unique`/`move` rejection inside lazy placeholders; add end-to-end policy tests (SQL `PreparedStatement` with an in-memory/mock JDBC `Connection`, HTML auto-escaping, guarded lazy logger).                                                                                                                                           | `EffectsTestCase`, `babble-tests/src/test/batest/strings/templates_and_policies.batest.md` (multi-mode parity + 7-scope JaCoCo coverage gate).                                                                                            |
+| **`BIP026-P5`: `-O1` Deforestation & Documentation**                               | Add constant template folding (`ConstFoldPass`) and direct `.render()` deforestation (`TemplateDeforestPass` → `StringConcatFactory.makeConcatWithConstants` with unboxed primitives); add `Benchmarks` entries comparing `t"...".render()` at `-O0` vs `-O1` vs `"..." + ...`; update `README.md`, `AGENTS.md`, and `docs/design/README.md`.                                                                                                                                                                                                                  | `OptimizerTestCase` (bytecode inspection verifying zero `Template`/`Placeholder` allocation on direct `.render()`), full CI matrix, `mvn -q verify -Pbatest`, `-format -check`, and byte-identical `examples/raytracer/assets/scene.ppm`. |
 
 ---
 

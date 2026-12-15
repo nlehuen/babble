@@ -10,7 +10,7 @@
 
 ## 1. Summary
 
-`java -jar target/babble-1.0-SNAPSHOT.jar` starts a read-eval-print loop: it reads an input,
+`java -jar babble-cli/target/babble-cli-1.0-SNAPSHOT.jar` starts a read-eval-print loop: it reads an input,
 evaluates it, prints its value, and starts again.
 
 ```

@@ -498,10 +498,10 @@ axiom wasm.math.sqrt: fn nothrow (x: double): double
 
 ```bash
 # Compile a Babble program to WebAssembly (browser / Node.js)
-java -jar target/babble-1.0-SNAPSHOT.jar -compile -target wasm-js main.ba -o app.wasm [-root dir] [-O0|-O1|-O2]
+java -jar babble-cli/target/babble-cli-1.0-SNAPSHOT.jar -compile -target wasm-js main.ba -o app.wasm [-root dir] [-O0|-O1|-O2]
 
 # Compile pure compute library (zero host imports)
-java -jar target/babble-1.0-SNAPSHOT.jar -compile -target wasm-bare lib.ba -o lib.wasm [-root dir] [-O0|-O1|-O2]
+java -jar babble-cli/target/babble-cli-1.0-SNAPSHOT.jar -compile -target wasm-bare lib.ba -o lib.wasm [-root dir] [-O0|-O1|-O2]
 
 # Debugging switches (mirroring babble.dumpIr / babble.trace / babble.verify)
 -Dbabble.dumpWasm=wat        # prints human-readable WAT disassembly to stderr (also feeds BIP029 .batest.md `wat` blocks)
@@ -529,7 +529,7 @@ Babble's engineering discipline rests on **continuous differential verification*
 4. **Flagship End-to-End Acceptance Milestone — `examples/raytracer-argon`:**
 
    ```bash
-   java -jar target/babble-1.0-SNAPSHOT.jar -compile -target wasm-js \
+   java -jar babble-cli/target/babble-cli-1.0-SNAPSHOT.jar -compile -target wasm-js \
        examples/raytracer-argon/raytracer.ba -o target/argon.wasm
    node target/argon.mjs > target/argon-wasm.ppm
    cmp examples/raytracer-argon/scene.ppm target/argon-wasm.ppm   # 1,021,340 bytes, 0 diff!
