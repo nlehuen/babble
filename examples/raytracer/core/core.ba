@@ -1,5 +1,6 @@
 # Facade module re-exporting the entire pure-Babble raytracer core library.
 
+export def Rng = import("std/sys").Lcg32
 export def Vec3 = import("vec3.ba").Vec3
 export def Onb = import("onb.ba").Onb
 export def Ray = import("ray.ba").Ray
@@ -59,6 +60,15 @@ export def SdfRotateZ = import("geometry/sdf_ops.ba").SdfRotateZ
 export def SdfScale = import("geometry/sdf_ops.ba").SdfScale
 export def SdfTwist = import("geometry/sdf_ops.ba").SdfTwist
 export def MaterialField = import("geometry/raymarched_sdf.ba").MaterialField
+export def SolidMaterialField = import("geometry/material_fields.ba").SolidMaterialField
+export def TileFloorMaterialField = import("geometry/material_fields.ba").TileFloorMaterialField
+export def SdfThresholdMaterialField = import("geometry/material_fields.ba").SdfThresholdMaterialField
+export def LocalFrame = import("geometry/toon_character.ba").LocalFrame
+export def FrillShieldSdf = import("geometry/toon_character.ba").FrillShieldSdf
+export def ToonBodyMaterialField = import("geometry/toon_character.ba").ToonBodyMaterialField
+export def ToonFrillMaterialField = import("geometry/toon_character.ba").ToonFrillMaterialField
+export def ToonFaceMaterialField = import("geometry/toon_character.ba").ToonFaceMaterialField
+export def ToonPacifierMaterialField = import("geometry/toon_character.ba").ToonPacifierMaterialField
 export def RaymarchedSdf = import("geometry/raymarched_sdf.ba").RaymarchedSdf
 export def HittableList = import("geometry/hittable_list.ba").HittableList
 export def BVHNode = import("geometry/bvh.ba").BVHNode

@@ -783,8 +783,8 @@ rays, flat AABBs, BVH, six immutable `record` materials (`Lambertian`, `CosineLa
 `RotateY` transforms, oriented `Ellipsoid`, tapered `RoundCone` + Bezier tubes, Fourier-contoured
 `SculptedLobe`, and Signed Distance Fields with sphere-tracing `RaymarchedSdf` & 3D cartoon
 silhouette outlining following Inigo Quilez's [Raymarching Distance Fields](https://iquilezles.org/articles/raymarchingdf/)),
-optional direct area-light sampling (`AreaLight`), and five pure scenes (*Weekend Cover*, *Three Spheres*,
-*Baby Triceratops* — a 360°-solid Toon SDF character, *Cornell Box*, and *Sculpted SDF Cube*) — with only a thin target-specific IO
+optional direct area-light sampling (`AreaLight`), and six pure scenes (*Weekend Cover*, *Three Spheres*,
+*Baby Triceratops* — a 360°-solid Toon SDF character, *Cornell Box*, *Sculpted SDF Cube*, and *SDF Sculpture*, all shared directly with the [`babblebabble` playground](examples/babblebabble/README.md)) — with only a thin target-specific IO
 layer bridging to the JVM (`io/jvm/png.ba`) or WebAssembly (`io/wasm/canvas.ba`).
 
 ![The final scene of Ray Tracing in One Weekend, rendered by Babble](examples/raytracer/assets/scene.png)
@@ -810,7 +810,7 @@ For portable PPM output (`raytracer_ppm.ba`), the exact same script runs on the 
 ahead of time into a standalone jar (`babblec`), or compiles directly to **WebAssembly 3.0**
 (`WasmGC`) for Node.js — producing the exact same `examples/raytracer/assets/scene.ppm` byte for
 byte (and [examples/raytracer/wasm_canvas.html](examples/raytracer/wasm_canvas.html) renders any of
-the five scenes live to an HTML `<canvas>`):
+the six scenes live to an HTML `<canvas>`):
 
 ```
 java -jar babble-cli/target/babble-cli-1.0-SNAPSHOT.jar -compile examples/raytracer/raytracer_ppm.ba -o raytracer.jar

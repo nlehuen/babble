@@ -1,0 +1,59 @@
+# Composable pure-Babble MaterialField implementations for multi-material SDFs and procedural floors.
+
+def math = import("std/math")
+def Vec3 = import("../vec3.ba").Vec3
+def Material = import("../interfaces.ba").Material
+def Sdf = import("sdf.ba").Sdf
+def MaterialField = import("raymarched_sdf.ba").MaterialField
+
+# Constant MaterialField returning `mat` at every surface hit.
+export def SolidMaterialField = record (mat: Material) implements MaterialField (
+    def sample = fn (p: Vec3, normal: Vec3): shared Material -> (
+        this.mat
+    )
+)
+
+# Procedural XZ checkerboard tile floor with grout seams along tile boundaries.
+export def TileFloorMaterialField = record (
+    matDark: Material,
+    matLight: Material,
+    matGrout: Material,
+    tileSize: double = 1.0,
+    groutWidth: double = 0.025
+) implements MaterialField (
+    private def groutHi: double
+
+    init (
+        this.groutHi = 1.0 - this.groutWidth
+    )
+
+    def sample = fn (p: Vec3, normal: Vec3): shared Material -> (
+        def sx: double = if this.tileSize == 1.0 then (p.x) else (p.x / this.tileSize)
+        def sz: double = if this.tileSize == 1.0 then (p.z) else (p.z / this.tileSize)
+        def gx: double = math.floor(sx)
+        def gz: double = math.floor(sz)
+        def fx: double = sx - gx
+        def fz: double = sz - gz
+        if fx < this.groutWidth or fx > this.groutHi or fz < this.groutWidth or fz > this.groutHi then (
+            return this.matGrout
+        )
+        def parity: int = (int(gx) + int(gz)) % 2
+        if parity == 0 then (this.matDark) else (this.matLight)
+    )
+)
+
+# Selects `insideMat` where `sdf.distance(p) <= threshold`, delegating to `outsideField` otherwise.
+export def SdfThresholdMaterialField = record (
+    sdf: Sdf,
+    threshold: double,
+    insideMat: Material,
+    outsideField: MaterialField
+) implements MaterialField (
+    def sample = fn (p: Vec3, normal: Vec3): shared Material -> (
+        if this.sdf.distance(p) <= this.threshold then (
+            this.insideMat
+        ) else (
+            this.outsideField.sample(p, normal)
+        )
+    )
+)

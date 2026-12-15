@@ -5,13 +5,14 @@
     functions are WebAssembly exports. Another Wasm module links them by importing
     `axiom wasm.raytracer.<name>`, as the babblebabble playground does for its raytracer demo.
 
-    Materials, shapes and signed distance fields live in handle tables: every constructor returns
-    the new handle, or -1 when a handle it was given is invalid. `add` puts a shape in the world
-    and `clearWorld` empties it; `camera`, `skyBackground` and `solidBackground` set up the view;
+    Materials, material fields, coordinate frames, shapes and signed distance fields live in
+    handle tables: every constructor returns the new handle, or -1 when a handle it was given is
+    invalid. `add` puts a shape in the world, `addAreaLight` registers a direct-sampled area light,
+    and `clearWorld` empties both; `camera`, `skyBackground` and `solidBackground` set up the view;
     `render` streams pixels through `axiom wasm.image.*` and returns the image height, sampling
-    adaptively (see core/camera.ba) with its sample count as the per-pixel cap. `orbit`
-    turns the camera around its target and `rerender` traces the same world again, so a host can
-    let its user drag the view without rebuilding the scene.
+    adaptively (see core/camera.ba) with its sample count as the per-pixel cap. `orbit` turns the
+    camera around its target and `rerender` traces the same world again, so a host can let its user
+    drag the view without rebuilding the scene.
 
     Compile:
         java -jar babble-cli/target/babble-cli-1.0-SNAPSHOT.jar -compile -O2 -target wasm-js \
@@ -28,6 +29,8 @@ def sink = import("io/sink.ba")
 
 def Vec3 = core.Vec3
 def Material = core.Material
+def MaterialField = core.MaterialField
+def LocalFrame = core.LocalFrame
 def Hittable = core.Hittable
 def Sdf = core.Sdf
 
@@ -48,6 +51,8 @@ def ImageSink = class () implements sink.PixelSink (
 # --- Handle tables ---
 
 def materials = list of Material ()
+def fields = list of MaterialField ()
+def frames = list of LocalFrame ()
 def shapes = list of Hittable ()
 def sdfs = list of Sdf ()
 def world = list of Hittable ()
@@ -57,6 +62,7 @@ def lights = list of core.AreaLight ()
 var background: shared core.Background = core.SkyBackground()
 var lookFrom: Vec3 = Vec3(13.0, 2.0, 3.0)
 var lookAt: Vec3 = Vec3(0.0, 0.0, 0.0)
+var vup: Vec3 = Vec3(0.0, 1.0, 0.0)
 var vfov: double = 20.0
 var defocusAngle: double = 0.0
 var focusDist: double = 10.0
@@ -77,12 +83,24 @@ def ADAPTIVE_TOLERANCE: double = 0.01
 def ADAPTIVE_MIN_SAMPLES: int = 16
 
 def validMaterial = fn io (h: int): bool -> (h >= 0 and h < materials.size())
+def validField = fn io (h: int): bool -> (h >= 0 and h < fields.size())
+def validFrame = fn io (h: int): bool -> (h >= 0 and h < frames.size())
 def validShape = fn io (h: int): bool -> (h >= 0 and h < shapes.size())
 def validSdf = fn io (h: int): bool -> (h >= 0 and h < sdfs.size())
 
 def addMaterial = fn io (m: shared Material): int -> (
     materials.add(m)
     materials.size() - 1
+)
+
+def addField = fn io (f: shared MaterialField): int -> (
+    fields.add(f)
+    fields.size() - 1
+)
+
+def addFrame = fn io (f: LocalFrame): int -> (
+    frames.add(f)
+    frames.size() - 1
 )
 
 def addShape = fn io (s: shared Hittable): int -> (
@@ -98,6 +116,8 @@ def addSdf = fn io (s: shared Sdf): int -> (
 # Clears every table, the world, the background and the camera.
 export def reset = fn io (): int -> (
     materials.clear()
+    fields.clear()
+    frames.clear()
     shapes.clear()
     sdfs.clear()
     lightOf.clear()
@@ -105,6 +125,7 @@ export def reset = fn io (): int -> (
     background = core.SkyBackground()
     lookFrom = Vec3(13.0, 2.0, 3.0)
     lookAt = Vec3(0.0, 0.0, 0.0)
+    vup = Vec3(0.0, 1.0, 0.0)
     vfov = 20.0
     defocusAngle = 0.0
     focusDist = 10.0
@@ -132,8 +153,8 @@ export def dielectric = fn io (refractionIndex: double): int -> (
     addMaterial(core.Dielectric(refractionIndex))
 )
 
-export def emissive = fn io (r: double, g: double, b: double): int -> (
-    addMaterial(core.Emissive(Vec3(r, g, b)))
+export def emissive = fn io (r: double, g: double, b: double, oneSided: int): int -> (
+    addMaterial(core.Emissive(Vec3(r, g, b), oneSided != 0))
 )
 
 export def toon = fn io (
@@ -145,9 +166,25 @@ export def toon = fn io (
     sb: double,
     lx: double,
     ly: double,
-    lz: double
+    lz: double,
+    aoProb: double,
+    rampLow: double,
+    rampHigh: double
 ): int -> (
-    addMaterial(core.Toon(Vec3(r, g, b), Vec3(sr, sg, sb), Vec3(lx, ly, lz)))
+    addMaterial(core.Toon(Vec3(r, g, b), Vec3(sr, sg, sb), Vec3(lx, ly, lz), aoProb, rampLow, rampHigh))
+)
+
+# --- Coordinate frames ---
+
+export def localFrame = fn io (
+    cx: double,
+    cy: double,
+    cz: double,
+    yawDeg: double,
+    pitchDeg: double,
+    rollDeg: double
+): int -> (
+    addFrame(core.LocalFrame(Vec3(cx, cy, cz), yawDeg, pitchDeg, rollDeg))
 )
 
 # --- Shapes ---
@@ -217,10 +254,38 @@ export def rotateY = fn io (shape: int, angleDeg: double): int -> (
     addShape(core.RotateY(shapes.get(shape), angleDeg))
 )
 
-# A signed distance field rendered by sphere tracing.
-export def raymarch = fn io (sdf: int, mat: int): int -> (
+# A signed distance field rendered by sphere tracing (`field` and `outlineMat` may be -1 for null).
+export def raymarch = fn io (
+    sdf: int,
+    mat: int,
+    field: int,
+    maxSteps: int,
+    hitEps: double,
+    normalEps: double,
+    stepScale: double,
+    bboxPadding: double,
+    outlineMat: int,
+    outlineWidth: double
+): int -> (
     if not validSdf(sdf) or not validMaterial(mat) then (return -1)
-    addShape(core.RaymarchedSdf(sdfs.get(sdf), materials.get(mat)))
+    if field != -1 and not validField(field) then (return -1)
+    if outlineMat != -1 and not validMaterial(outlineMat) then (return -1)
+    def mf: shared MaterialField? = if field == -1 then (null) else (fields.get(field))
+    def om: shared Material? = if outlineMat == -1 then (null) else (materials.get(outlineMat))
+    addShape(
+        core.RaymarchedSdf(
+            sdfs.get(sdf),
+            materials.get(mat),
+            materialField: mf,
+            maxSteps: maxSteps,
+            hitEps: hitEps,
+            normalEps: normalEps,
+            stepScale: stepScale,
+            bboxPadding: bboxPadding,
+            outlineMat: om,
+            outlineWidth: outlineWidth
+        )
+    )
 )
 
 # --- Signed distance fields ---
@@ -263,6 +328,56 @@ export def sdfCylinder = fn io (radius: double, halfHeight: double): int -> (
 
 export def sdfOctahedron = fn io (size: double): int -> (
     addSdf(core.SdfOctahedron(size))
+)
+
+export def sdfEllipsoid = fn io (rx: double, ry: double, rz: double): int -> (
+    addSdf(core.SdfEllipsoid(Vec3(rx, ry, rz)))
+)
+
+export def sdfRoundCone = fn io (
+    ax: double,
+    ay: double,
+    az: double,
+    bx: double,
+    by: double,
+    bz: double,
+    r1: double,
+    r2: double
+): int -> (
+    addSdf(core.SdfRoundCone(Vec3(ax, ay, az), Vec3(bx, by, bz), r1, r2))
+)
+
+export def sdfFrillShield = fn io (
+    rx: double,
+    ry: double,
+    lobeAmp: double,
+    halfThick: double,
+    edgeRadius: double,
+    cupCurvature: double
+): int -> (
+    addSdf(core.FrillShieldSdf(rx, ry, lobeAmp, halfThick, edgeRadius, cupCurvature))
+)
+
+export def sdfFrillStud = fn io (
+    shield: int,
+    angleDeg: double,
+    rx: double,
+    ry: double,
+    rz: double,
+    radialOffset: double
+): int -> (
+    if not validSdf(shield) then (return -1)
+    def s = sdfs.get(shield)
+    if s is core.FrillShieldSdf then (
+        addSdf(s.stud(angleDeg, Vec3(rx, ry, rz), radialOffset))
+    ) else (
+        -1
+    )
+)
+
+export def sdfPlaceInFrame = fn io (frame: int, inner: int): int -> (
+    if not validFrame(frame) or not validSdf(inner) then (return -1)
+    addSdf(frames.get(frame).place(sdfs.get(inner)))
 )
 
 export def sdfUnion = fn io (a: int, b: int): int -> (
@@ -335,6 +450,164 @@ export def sdfTwist = fn io (inner: int, rate: double): int -> (
     addSdf(core.SdfTwist(sdfs.get(inner), rate))
 )
 
+# --- Material fields ---
+
+export def fieldSolid = fn io (mat: int): int -> (
+    if not validMaterial(mat) then (return -1)
+    addField(core.SolidMaterialField(materials.get(mat)))
+)
+
+export def fieldTileFloor = fn io (
+    matDark: int,
+    matLight: int,
+    matGrout: int,
+    tileSize: double,
+    groutWidth: double
+): int -> (
+    if not validMaterial(matDark) or not validMaterial(matLight) or not validMaterial(matGrout) then (
+        return -1
+    )
+    addField(
+        core.TileFloorMaterialField(
+            materials.get(matDark),
+            materials.get(matLight),
+            materials.get(matGrout),
+            tileSize,
+            groutWidth
+        )
+    )
+)
+
+export def fieldSdfThreshold = fn io (
+    sdf: int,
+    threshold: double,
+    insideMat: int,
+    outsideField: int
+): int -> (
+    if not validSdf(sdf) or not validMaterial(insideMat) or not validField(outsideField) then (
+        return -1
+    )
+    addField(
+        core.SdfThresholdMaterialField(
+            sdfs.get(sdf),
+            threshold,
+            materials.get(insideMat),
+            fields.get(outsideField)
+        )
+    )
+)
+
+export def fieldToonBody = fn io (
+    torsoAndTail: int,
+    legs: int,
+    toes: int,
+    bellyRegion: int,
+    matBody: int,
+    matBelly: int,
+    matCream: int,
+    matInk: int
+): int -> (
+    if not validSdf(torsoAndTail) or not validSdf(legs) or not validSdf(toes) or
+        not validSdf(bellyRegion) or not validMaterial(matBody) or not validMaterial(matBelly) or
+        not validMaterial(matCream) or not validMaterial(matInk) then (
+        return -1
+    )
+    addField(
+        core.ToonBodyMaterialField(
+            sdfs.get(torsoAndTail),
+            sdfs.get(legs),
+            sdfs.get(toes),
+            sdfs.get(bellyRegion),
+            materials.get(matBody),
+            materials.get(matBelly),
+            materials.get(matCream),
+            materials.get(matInk)
+        )
+    )
+)
+
+export def fieldToonFrill = fn io (
+    shield: int,
+    osteoderms: int,
+    headFrame: int,
+    frillFrame: int,
+    matFrill: int,
+    matFrillRim: int,
+    matCream: int,
+    matSoftCrease: int,
+    matInk: int
+): int -> (
+    if not validSdf(shield) or not validSdf(osteoderms) or not validFrame(headFrame) or
+        not validFrame(frillFrame) or not validMaterial(matFrill) or not validMaterial(matFrillRim) or
+        not validMaterial(matCream) or not validMaterial(matSoftCrease) or not validMaterial(matInk) then (
+        return -1
+    )
+    def sh = sdfs.get(shield)
+    if sh is core.FrillShieldSdf then (
+        addField(
+            core.ToonFrillMaterialField(
+                sh,
+                sdfs.get(osteoderms),
+                frames.get(headFrame),
+                frames.get(frillFrame),
+                materials.get(matFrill),
+                materials.get(matFrillRim),
+                materials.get(matCream),
+                materials.get(matSoftCrease),
+                materials.get(matInk)
+            )
+        )
+    ) else (
+        -1
+    )
+)
+
+export def fieldToonFace = fn io (
+    headFrame: int,
+    matHead: int,
+    matCheek: int,
+    matWhite: int,
+    matEyeDark: int,
+    matInk: int
+): int -> (
+    if not validFrame(headFrame) or not validMaterial(matHead) or not validMaterial(matCheek) or
+        not validMaterial(matWhite) or not validMaterial(matEyeDark) or not validMaterial(matInk) then (
+        return -1
+    )
+    addField(
+        core.ToonFaceMaterialField(
+            frames.get(headFrame),
+            materials.get(matHead),
+            materials.get(matCheek),
+            materials.get(matWhite),
+            materials.get(matEyeDark),
+            materials.get(matInk)
+        )
+    )
+)
+
+export def fieldToonPacifier = fn io (
+    ringSdf: int,
+    buttonSdf: int,
+    matPacifier: int,
+    matPacifierDark: int,
+    matInk: int
+): int -> (
+    if not validSdf(ringSdf) or not validSdf(buttonSdf) or not validMaterial(matPacifier) or
+        not validMaterial(matPacifierDark) or not validMaterial(matInk) then (
+        return -1
+    )
+    addField(
+        core.ToonPacifierMaterialField(
+            sdfs.get(ringSdf),
+            sdfs.get(buttonSdf),
+            materials.get(matPacifier),
+            materials.get(matPacifierDark),
+            materials.get(matInk)
+        )
+    )
+)
+
 # --- World, view and rendering ---
 
 export def add = fn io (shape: int): int -> (
@@ -345,6 +618,24 @@ export def add = fn io (shape: int): int -> (
         lights.add(light)
     )
     world.size()
+)
+
+export def addAreaLight = fn io (
+    qx: double,
+    qy: double,
+    qz: double,
+    ux: double,
+    uy: double,
+    uz: double,
+    vx: double,
+    vy: double,
+    vz: double,
+    r: double,
+    g: double,
+    b: double
+): int -> (
+    lights.add(core.AreaLight(Vec3(qx, qy, qz), Vec3(ux, uy, uz), Vec3(vx, vy, vz), Vec3(r, g, b)))
+    lights.size()
 )
 
 # Empties the world and its lights, keeping every handle valid.
@@ -378,12 +669,16 @@ export def camera = fn io (
     atX: double,
     atY: double,
     atZ: double,
+    upX: double,
+    upY: double,
+    upZ: double,
     fov: double,
     aperture: double,
     focus: double
 ): int -> (
     lookFrom = Vec3(fromX, fromY, fromZ)
     lookAt = Vec3(atX, atY, atZ)
+    vup = Vec3(upX, upY, upZ)
     vfov = fov
     defocusAngle = aperture
     focusDist = focus
@@ -453,7 +748,7 @@ def trace = fn io (samples: int): int -> (
         vfov: vfov,
         lookFrom: orbitedFrom(),
         lookAt: lookAt,
-        vup: Vec3(0.0, 1.0, 0.0),
+        vup: vup,
         defocusAngle: defocusAngle,
         focusDist: focusDist,
         background: background,

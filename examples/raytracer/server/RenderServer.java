@@ -510,7 +510,7 @@ public final class RenderServer implements Closeable {
             }
             return normalized;
         }
-        if (source.contains("import(\"../core/")) {
+        if (source.contains("import(\"../core/") || source.contains("import(\"raytracer.ba\")")) {
             return "scenes/__client__.ba";
         }
         return "__client__.ba";
