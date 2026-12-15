@@ -39,7 +39,7 @@ Parallel branch must be threadsafe: captures non-Sync variable 'sb'
 
 ```babble
 # skip babblebabble: uses Java classes
-# skip wasm, native: not portable: java.util.concurrent.atomic.AtomicInteger
+# skip wasm: not portable: java.util.concurrent.atomic.AtomicInteger
 def par = import("std/parallel")
 def counter = java.util.concurrent.atomic.AtomicInteger(0)
 def cmap = java.util.concurrent.ConcurrentHashMap of (int, int) ()
@@ -55,7 +55,7 @@ assert(counter.get() == 16 and cmap.size() == 16 and cmap.get(7) == 49)
 
 ```babble
 # skip babblebabble: uses Java classes
-# skip wasm, native: not portable: java.lang.StringBuffer
+# skip wasm: not portable: java.lang.StringBuffer
 def buf = java.lang.StringBuffer()
 parallel (
     def a = (buf.append("a"); 1)
@@ -69,7 +69,7 @@ parallel (
 
 ```babble
 # skip babblebabble: expects front-end warnings
-# skip wasm, native: not portable: java.util.concurrent.atomic.AtomicInteger
+# skip wasm: not portable: java.util.concurrent.atomic.AtomicInteger
 def ai = java.util.concurrent.atomic.AtomicInteger(10)
 def out = parallel (
     def a = (ai.addAndGet(5); ai)
@@ -86,7 +86,7 @@ Warning: Identical operands on '-' ('b')
 
 ```babble
 # skip babblebabble: uses Java classes
-# skip wasm, native: not portable: java.util.concurrent.atomic.AtomicInteger
+# skip wasm: not portable: java.util.concurrent.atomic.AtomicInteger
 def MutHold of T = record (x: mut T)
 def okSync of (U: Sync) = fn (v: U): int -> (1)
 assert(okSync(MutHold(java.util.concurrent.atomic.AtomicInteger(1))) == 1)
@@ -109,7 +109,7 @@ Type error: type argument MutHold(list(int)) does not satisfy bound Sync
 
 ```babble
 # skip babblebabble: uses Java classes
-# skip wasm, native: not portable: java.io.IOException
+# skip wasm: not portable: java.io.IOException
 def ok = try (
     parallel (
         def _a = (throw java.io.IOException("io-fail"))

@@ -32,8 +32,7 @@ public record HirModule(
         Map<String, LoweringTargets.ExportedFunctionTarget> ownExportedFunctions,
         int nextVarId,
         int nextOwnerId,
-        List<LoweringTargets.WasmImportSpec> wasmImports,
-        List<LoweringTargets.NativeImportSpec> nativeImports)
+        List<LoweringTargets.WasmImportSpec> wasmImports)
         implements IrDumpable {
     public HirModule {
         exports = exports != null ? exports.clone() : new String[0];
@@ -57,50 +56,6 @@ public record HirModule(
                         ? Collections.unmodifiableMap(new LinkedHashMap<>(ownExportedFunctions))
                         : Map.of();
         wasmImports = wasmImports != null ? List.copyOf(wasmImports) : List.of();
-        nativeImports = nativeImports != null ? List.copyOf(nativeImports) : List.of();
-    }
-
-    public HirModule(
-            String className,
-            String sourceName,
-            int startLine,
-            String[] exports,
-            String[] topLevelDeclaredNames,
-            boolean[] topLevelDeclaredFinals,
-            List<HirExpr> topLevelStatements,
-            Map<Integer, HirFunction> functions,
-            Map<Integer, HirClass> classes,
-            Map<Integer, HirInterface> interfaces,
-            Map<String, LoweringTargets.TypeHierarchyInfo> typeHierarchies,
-            Map<String, String> allInterfaceJvmNames,
-            Map<String, String> allClassJvmNames,
-            Map<String, String> ownInterfaceJvmNames,
-            Map<String, String> ownClassJvmNames,
-            Map<String, LoweringTargets.ExportedFunctionTarget> ownExportedFunctions,
-            int nextVarId,
-            int nextOwnerId,
-            List<LoweringTargets.WasmImportSpec> wasmImports) {
-        this(
-                className,
-                sourceName,
-                startLine,
-                exports,
-                topLevelDeclaredNames,
-                topLevelDeclaredFinals,
-                topLevelStatements,
-                functions,
-                classes,
-                interfaces,
-                typeHierarchies,
-                allInterfaceJvmNames,
-                allClassJvmNames,
-                ownInterfaceJvmNames,
-                ownClassJvmNames,
-                ownExportedFunctions,
-                nextVarId,
-                nextOwnerId,
-                wasmImports,
-                List.of());
     }
 
     /** Target-neutral module identifier ({@code BIP025-D3}). */
@@ -163,8 +118,7 @@ public record HirModule(
                 ownExportedFunctions,
                 newNextVarId,
                 newNextOwnerId,
-                wasmImports,
-                nativeImports);
+                wasmImports);
     }
 
     public HirModule withOwnExportedFunctions(
@@ -188,8 +142,7 @@ public record HirModule(
                 newExportedFunctions,
                 nextVarId,
                 nextOwnerId,
-                wasmImports,
-                nativeImports);
+                wasmImports);
     }
 
     @Override

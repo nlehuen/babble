@@ -377,7 +377,7 @@ fn longOps (flag:bool, x:int) -> long {nothrow unique}
 ```babble
 # skip babblebabble: uses Java classes
 # skip verifier-lean: outside the fragment: typed catch
-# skip wasm, native: not portable: java.lang.ArithmeticException
+# skip wasm: not portable: java.lang.ArithmeticException
 var ticks = 0
 def bump = fn io (): int -> (ticks += 1; ticks)
 def runDiv = fn io (): int -> (

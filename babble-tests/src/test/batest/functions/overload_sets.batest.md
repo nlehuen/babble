@@ -147,7 +147,7 @@ assert(use(general) == "gen:1/gen:a")
 
 ```babble
 # skip interpreter-lean: unsupported: 'overload'
-# skip wasm, native: not portable: java.util.List.sort
+# skip wasm: not portable: java.util.List.sort
 def cmp = overload ( fn (a: int, b: int): int -> ( b - a ), fn (a: string, b: string): int -> ( a.compareTo(b) ) )
 def nums = list(3, 1, 2); nums.sort(cmp)
 def words = list("pear", "apple", "fig"); words.sort(cmp)
@@ -159,7 +159,7 @@ assert(nums == list(3, 2, 1) and words == list("apple", "fig", "pear"))
 ```babble
 # skip babblebabble: uses Java classes
 # skip interpreter-lean: unsupported: 'overload'
-# skip wasm, native: not portable: java.util.function.Function
+# skip wasm: not portable: java.util.function.Function
 def fnOv = overload ( fn (s: string): int -> ( s.length() ), fn (n: int): int -> ( n * 10 ) )
 def mapper: mut shared java.util.function.Function of (string, int) = fnOv
 assert(mapper.apply("hello") == 5)
@@ -212,7 +212,7 @@ assert(consume(...list(1, 2)) == "list:2" and consume(...array.of(3, 4, 5)) == "
 ```babble
 # skip babblebabble: uses Java classes
 # skip interpreter-lean: unsupported: 'overload'
-# skip wasm, native: not portable: java.io.StringWriter
+# skip wasm: not portable: java.io.StringWriter
 def sw = java.io.StringWriter()
 def action = overload (
     fn (n: int): int -> ( n + 1 ),
@@ -327,7 +327,7 @@ assert(ovEntry(entry(7, "k")) == "ei:7" and ovEntry(entry("k", 7)) == "es:k")
 ```babble
 # skip babblebabble: uses Java classes
 # skip interpreter-lean: unsupported: 'overload'
-# skip wasm, native: not portable: java.lang.StringBuilder
+# skip wasm: not portable: java.lang.StringBuilder
 def ovJava = overload ( fn io (c: java.lang.CharSequence): string -> ( "cs:" + c.length() ), fn (s: string): string -> ( "s:" + s ) )
 def ovRest = overload ( fn (h: int, xs: int...): string -> ( "ri" ), fn (h: string, xs: string...): string -> ( "rs" ) )
 assert(ovJava(java.lang.StringBuilder("abc")) == "cs:3" and ovJava("ok") == "s:ok" and ovRest(1, 2) == "ri" and ovRest("a", "b") == "rs")
@@ -411,7 +411,7 @@ assert(ovComp(CompCls(7)) == "cls:7")
 ```babble
 # skip babblebabble: uses Java classes
 # skip interpreter-lean: unsupported: 'type'
-# skip wasm, native: not portable: java.util.ArrayList
+# skip wasm: not portable: java.util.ArrayList
 def AL = type java.util.ArrayList of int
 def ov = overload ( fn (xs: AL): string -> ( "al:" + xs.size() ), fn (xs: list of int): string -> ( "l:" + xs.size() ), fn (xs: java.lang.Iterable of int): string -> ( "it" ) )
 def al: mut AL = java.util.ArrayList(); al.add(1); def li: list of int = al; def it: java.lang.Iterable of int = al
@@ -423,7 +423,7 @@ assert(ov(al) == "al:1" and ov(li) == "l:1" and ov(it) == "it")
 ```babble
 # skip babblebabble: uses Java classes
 # skip interpreter-lean: unsupported: 'overload'
-# skip wasm, native: not portable: array of java.lang.CharSequence
+# skip wasm: not portable: array of java.lang.CharSequence
 def ovArrCov = overload (
     fn (xs: array of string): string -> ( "as:" + xs.size() ),
     fn (xs: array of java.lang.CharSequence): string -> ( "acs:" + xs.size() )
@@ -483,7 +483,6 @@ assert(area(shapes.Circle(2.0)) == 12.0 and area(5) == 5.0 and area(Square(4.0))
 # babble session
 # skip wasm, interpreter-babble-wasm-o2: session case (no Wasm REPL)
 # skip interpreter-lean: session
-# skip native: session case (no native REPL)
 def f = overload ( fn (n: int): string -> ( "i:" + n ), fn (s: string): string -> ( "s:" + s ) )
 assert(f(1) == "i:1" and f("a") == "s:a")
 ```
@@ -800,7 +799,7 @@ println(g(5) + g("ab"))
 ```babble
 # skip babblebabble: uses Java classes
 # skip interpreter-lean: unsupported: variadic parameters
-# skip wasm, native: not portable: java.util.function.IntUnaryOperator.applyAsInt
+# skip wasm: not portable: java.util.function.IntUnaryOperator.applyAsInt
 def run = fn io (a: int, ops: mut shared java.util.function.IntUnaryOperator...): int -> (
     var v = a
     for op in ops do ( v = op.applyAsInt(v) )

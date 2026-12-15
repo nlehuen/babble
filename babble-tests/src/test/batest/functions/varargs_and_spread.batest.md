@@ -53,7 +53,7 @@ assert(sumF(1.5f, 2.5f) == 4.0f and sumD(1, 2.5, 3) == 6.5)
 
 ```babble
 # skip babblebabble: uses Java classes
-# skip wasm, native: not portable: java.*
+# skip wasm: not portable: java.*
 def cntT = fn (xs: bool...): int -> ( var c = 0; for x in xs do ( if x then ( c += 1 ) ); c )
 def catC = fn (xs: char...): string -> ( var s = ""; for x in xs do ( s = s + java.lang.String.valueOf(x) ); s )
 assert(cntT(true, false, true) == 2 and catC('h', 'i', '!') == "hi!")
@@ -166,7 +166,7 @@ assert(fwd(6, 7) == 8)
 
 ```babble
 # skip babblebabble: uses Java classes
-# skip wasm, native: not portable: java.util.Arrays.asList
+# skip wasm: not portable: java.util.Arrays.asList
 def listed: list of int = java.util.Arrays.asList(...array.of(10, 20, 30))
 assert(java.lang.String.format("%s-%s", ...list("hello", "world")) == "hello-world")
 assert(java.lang.String.format("%s:%s", ...array.of("foo", "bar")) == "foo:bar")
@@ -177,7 +177,7 @@ assert(listed.size() == 3 and listed.get(1) == 20)
 
 ```babble
 # skip babblebabble: uses Java classes
-# skip wasm, native: not portable: java.util.stream.IntStream.sum
+# skip wasm: not portable: java.util.stream.IntStream.sum
 assert(java.util.stream.IntStream.of(...list(2, 3, 5)).sum() == 10)
 assert(java.nio.file.Path.of("src", ...list("main", "java")).getNameCount() == 3)
 assert(java.lang.String.valueOf(...list('o', 'k')) == "ok")
@@ -213,7 +213,7 @@ assert(oneList(list(10, 20, 30)) == 3)
 
 ```babble
 # skip babblebabble: uses Java classes
-# skip wasm, native: not portable: java.io.StringWriter
+# skip wasm: not portable: java.io.StringWriter
 def xs = listOf(1, 2, ...list(3, 4))
 def empty: list of string = listOf()
 def sw = java.io.StringWriter()
@@ -382,7 +382,7 @@ Cannot call mut method on const shared value
 
 ```babble
 # skip babblebabble: uses Java classes
-# skip wasm, native: not portable: java.io.StringWriter
+# skip wasm: not portable: java.io.StringWriter
 def sw = java.io.StringWriter()
 print("v=", ...list(1, 2, 3), to: sw)
 assert(sw.toString() == "v=123")
@@ -392,7 +392,7 @@ assert(sw.toString() == "v=123")
 
 ```babble
 # skip babblebabble: uses Java classes
-# skip wasm, native: not portable: java.util.function.IntUnaryOperator
+# skip wasm: not portable: java.util.function.IntUnaryOperator
 def run = fn io (ops: mut shared java.util.function.IntUnaryOperator...): int -> (
     var v = 1
     for op in ops do ( v = op.applyAsInt(v) )

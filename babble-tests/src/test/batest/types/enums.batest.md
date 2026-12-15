@@ -501,7 +501,7 @@ assert((D.C..D.A).isEmpty() and (D.B..<D.B).isEmpty())
 ```babble
 # skip babblebabble: uses Java classes
 # skip interpreter-lean: unsupported: Java interfaces
-# skip wasm, native: not portable: java.util.function.IntUnaryOperator.applyAsInt
+# skip wasm: not portable: java.util.function.IntUnaryOperator.applyAsInt
 def Op = enum of int implements java.util.function.IntUnaryOperator (
     def ADD1 = 1
     def ADD10 = 10

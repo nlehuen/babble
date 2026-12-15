@@ -104,7 +104,7 @@ assert(cls(f(one)) == "java.lang.Short")
 
 ```babble
 # skip babblebabble: uses Java classes
-# skip wasm, native: not portable: java.lang.Long.valueOf
+# skip wasm: not portable: java.lang.Long.valueOf
 def big: java.lang.Number = java.lang.Long.valueOf(100000)
 def one: byte = 1
 def pick = fn volatile (flag: bool): byte | java.lang.Number -> ( if flag then (one) else (big) )

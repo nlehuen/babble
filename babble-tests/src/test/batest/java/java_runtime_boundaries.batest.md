@@ -20,7 +20,7 @@ def Cb = class () implements tests.JavaClassDemo.TypedCallback (
 ```skip
 babblebabble: expects a front-end error; uses Java classes
 interpreter-lean: expects a front-end error; unsupported: Java interfaces
-wasm, native: not portable: Java package import: org.babblelang.tests
+wasm: not portable: Java package import: org.babblelang.tests
 ```
 
 ## Unboxing null Java Double fails with expected double error

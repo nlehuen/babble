@@ -9,7 +9,7 @@ Promoted from `BIP032` round 17 quarantine (`interop_j3_interpreter_natural_orde
 ```babble
 # skip babblebabble: uses Java classes
 # skip interpreter-lean: stuck: No such name: java
-# skip wasm, native: not portable: java.util.Comparator.naturalOrder
+# skip wasm: not portable: java.util.Comparator.naturalOrder
 def nat: java.util.Comparator of int = java.util.Comparator.naturalOrder()
 println(nat.compare(1, 2))
 ```
@@ -23,7 +23,7 @@ println(nat.compare(1, 2))
 ```babble
 # skip babblebabble: uses Java classes
 # skip interpreter-lean: stuck: No such name: java
-# skip wasm, native: not portable: java.util.Collections.reverseOrder
+# skip wasm: not portable: java.util.Collections.reverseOrder
 def r: java.util.Comparator of int = java.util.Collections.reverseOrder()
 println(java.lang.String.CASE_INSENSITIVE_ORDER.compare("a", "B"))
 println(r.compare(1, 2))
@@ -307,7 +307,7 @@ false
 ```babble
 # skip babblebabble: uses Java classes
 # skip interpreter-lean: unsupported: Java interfaces
-# skip wasm, native: not portable: range of Comparable
+# skip wasm: not portable: range of Comparable
 def Box = class (def v: int) implements java.lang.Comparable of Box (
     def compareTo = fn (o: Box): int -> (this.v - o.v)
 )
@@ -384,7 +384,7 @@ assert(not test(1, 4294967297L))
 ```babble
 # skip babblebabble: uses Java classes
 # skip interpreter-lean: unsupported: Java interfaces
-# skip wasm, native: not portable: java.lang.Error
+# skip wasm: not portable: java.lang.Error
 def C = class () implements java.lang.Comparable of C (
     def compareTo = fn (o: C): int -> (throw java.lang.Error("boom"))
 )
@@ -401,7 +401,7 @@ assert(res == "ERR:boom")
 ```babble
 # skip babblebabble: uses Java classes
 # skip interpreter-lean: unsupported: Java interfaces
-# skip wasm, native: not portable: java.util.Map$Entry
+# skip wasm: not portable: java.util.Map$Entry
 def MyEntry = class (def k: int, def v: int) implements java.util.Map.Entry of (int, int) (
     def getKey = fn nothrow (): int -> (this.k)
     def getValue = fn nothrow (): int -> (this.v)
@@ -416,7 +416,7 @@ assert(m.get(1) == 10)
 ```babble
 # skip babblebabble: uses Java classes
 # skip interpreter-lean: unsupported: Java interfaces
-# skip wasm, native: not portable: java.util.Map$Entry
+# skip wasm: not portable: java.util.Map$Entry
 def MyEntry = class (def k: int, def v: int) implements java.util.Map.Entry of (int, int) (
     def getKey = fn nothrow (): int -> (this.k)
     def getValue = fn nothrow (): int -> (this.v)
@@ -785,7 +785,7 @@ ConcurrentModificationException
 ```babble
 # skip babblebabble: uses Java classes
 # skip interpreter-lean: unsupported: Java interfaces
-# skip wasm, native: not portable: java.util.Arrays.sort
+# skip wasm: not portable: java.util.Arrays.sort
 def A = record (n: int) implements java.lang.Comparable of A (
     def compareTo = fn (o: A): int -> (this.n - o.n)
 )
@@ -802,7 +802,7 @@ assert(f() == "A(n: 1)1")
 ```babble
 # skip babblebabble: uses Java classes
 # skip interpreter-lean: unsupported: Java interfaces
-# skip wasm, native: not portable: java.util.Arrays.asList
+# skip wasm: not portable: java.util.Arrays.asList
 def A = record (n: int) implements java.lang.Comparable of A (
     def compareTo = fn (o: A): int -> (this.n - o.n)
 )
@@ -821,7 +821,7 @@ assert(f() == "A(n: 1)A(n: 7)")
 ```babble
 # skip babblebabble: uses Java classes
 # skip interpreter-lean: unsupported: Java interfaces
-# skip wasm, native: not portable: java.lang.Runnable
+# skip wasm: not portable: java.lang.Runnable
 def P = record (n: int) implements java.lang.Runnable (
     def run = fn () -> ()
 )
@@ -936,7 +936,7 @@ assert(r == "outer")
 ```babble
 # skip babblebabble: uses Java classes
 # skip interpreter-lean: stuck: No such name: java
-# skip wasm, native: not portable: java.lang.String.valueOf
+# skip wasm: not portable: java.lang.String.valueOf
 def f = fn volatile (x: any?): string -> (java.lang.String.valueOf(x))
 println(f(null))
 println(f(1))
@@ -952,7 +952,7 @@ null
 ```babble
 # skip babblebabble: uses Java classes
 # skip interpreter-lean: stuck: No such name: java
-# skip wasm, native: not portable: java.lang.String.valueOf
+# skip wasm: not portable: java.lang.String.valueOf
 def x: string? = null
 println(java.lang.String.valueOf(x))
 ```

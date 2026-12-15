@@ -21,7 +21,7 @@ def jlr = import("java.lang.reflect")
 ```skip
 babblebabble: uses Java classes; expects front-end warnings; expects a front-end error
 interpreter-lean: unsupported: non-null assertion '!'; expects a front-end error; unsupported: float literal; unsupported: char literal
-wasm, native: not portable: Java package import: java.util
+wasm: not portable: Java package import: java.util
 ```
 
 ## Java default overload matching across any? and any parameters

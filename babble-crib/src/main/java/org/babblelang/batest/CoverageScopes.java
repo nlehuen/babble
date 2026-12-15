@@ -145,8 +145,6 @@ public final class CoverageScopes {
                 || qualifiedClass.startsWith("org.babblelang.devserver.")
                 || qualifiedClass.startsWith("org.babblelang.backend.wasm.")
                 || qualifiedClass.startsWith("org.babblelang.runtime.wasm.")
-                || qualifiedClass.startsWith("org.babblelang.backend.nativecpp.")
-                || qualifiedClass.startsWith("org.babblelang.runtime.nativecpp.")
                 || EXCLUDED_CLASSES.contains(topClass)) {
             return Scope.EXCLUDED;
         }

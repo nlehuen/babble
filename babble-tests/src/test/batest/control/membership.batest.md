@@ -94,7 +94,7 @@ assert(small(3) and not small(4) and not small(10))
 ```babble
 # skip babblebabble: uses Java classes
 # skip interpreter-lean: stuck: No such name: java
-# skip wasm, native: not portable: java.*
+# skip wasm: not portable: java.*
 def c = java.util.Collections
 assert(3 not in c.EMPTY_LIST and "k" not in c.EMPTY_MAP and 4 not in c.EMPTY_SET)
 ```
@@ -104,7 +104,7 @@ assert(3 not in c.EMPTY_LIST and "k" not in c.EMPTY_MAP and 4 not in c.EMPTY_SET
 ```babble
 # skip babblebabble: uses Java classes
 # skip interpreter-lean: stuck: No such name: java
-# skip wasm, native: not portable: java.util.HashSet
+# skip wasm: not portable: java.util.HashSet
 def inSet = fn (x: int, c: java.util.Set of int & java.io.Serializable): bool -> (x in c)
 def inMap = fn (k: string, m: java.util.Map of (string, int) & java.io.Serializable): bool -> (k not in m)
 def s = java.util.HashSet of int()
@@ -119,7 +119,7 @@ The operand that throws is evaluated in order, so the membership test itself nev
 ```babble
 # skip babblebabble: uses Java classes
 # skip interpreter-lean: unsupported: 'match'
-# skip wasm, native: not portable: java.*
+# skip wasm: not portable: java.*
 def oops = java.lang.IllegalStateException
 def a = fn (): bool -> (1 in (throw oops("container")))
 def b = fn (x: int): bool -> (match x case in (throw oops("pattern")) then (true) else (false))

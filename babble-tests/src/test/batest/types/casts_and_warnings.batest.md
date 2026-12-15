@@ -117,7 +117,7 @@ Warning: Redundant cast: R
 ```babble
 # skip babblebabble: expects front-end warnings
 # skip interpreter-lean: unsupported: 'is'
-# skip wasm, native: not portable: java.io.Serializable
+# skip wasm: not portable: java.io.Serializable
 def IA = interface (def a = fn (): int -> (1))
 def IB = interface (def b = fn (): int -> (2))
 def Impl = class () implements IA, IB

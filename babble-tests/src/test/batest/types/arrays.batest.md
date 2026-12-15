@@ -196,7 +196,7 @@ java.lang.ArrayStoreException: array of Square
 
 ```babble
 # skip babblebabble: uses Java classes
-# skip wasm, native: not portable: array of java.lang.Comparable
+# skip wasm: not portable: array of java.lang.Comparable
 def Circle = record (r: int) implements java.lang.Comparable of Circle (
     def compareTo = fn (o: Circle): int -> (this.r - o.r)
 )
@@ -289,7 +289,7 @@ assert(mat.get(1).get(0) == 3.0 and "" + mat == "[[1.0, 2.0], [3.0, 4.0]]")
 
 ```babble
 # skip babblebabble: uses Java classes
-# skip wasm, native: not portable: java.util.Arrays.sort
+# skip wasm: not portable: java.util.Arrays.sort
 def unsorted = array.of(9, 3, 7, 1)
 java.util.Arrays.sort(unsorted)
 assert(unsorted == array.of(1, 3, 7, 9))
@@ -301,7 +301,7 @@ assert(fromList == array.of("p", "q"))
 
 ```babble
 # skip babblebabble: uses Java classes
-# skip wasm, native: not portable: java.util.Arrays.asList
+# skip wasm: not portable: java.util.Arrays.asList
 def single = java.util.Arrays.asList(array.of("only"))
 assert(single.size() == 1 and single.get(0) == "only")
 assert(java.lang.String.format("%s=%d", (array of any).of("x", 7)) == "x=7")

@@ -86,7 +86,7 @@ Callback kept by java.util.stream.Stream.map violates pure guarantee of axiom ja
 ## Pure keys a Comparator or a Stream keeps are accepted
 
 ```babble
-# skip wasm, native: not portable: java.util.Comparator.comparing
+# skip wasm: not portable: java.util.Comparator.comparing
 def c = freeze(java.util.Comparator.comparing(fn (s: string): int -> ( s.length() )))
 def s = sortedset(from: list("ccc", "a", "bb"), comparator: c)
 println(s.first() + java.util.List.of(1, 2).stream().map(fn (x: int): int -> ( x * 10 )).toList())
@@ -99,7 +99,7 @@ a[10, 20]
 ## io callbacks Java runs at once, returns a final value from, or keeps in a Thread are accepted
 
 ```babble
-# skip wasm, native: not portable: java.util.HashMap
+# skip wasm: not portable: java.util.HashMap
 def m: mut shared java.util.Map of (int, int) = java.util.HashMap()
 def t = java.lang.Thread(fn io () -> ( print("T") ))
 t.start()
@@ -115,7 +115,7 @@ TC2M1
 ## Java Comparator objects a Comparator keeps hold their own curated contract
 
 ```babble
-# skip wasm, native: not portable: java.util.Comparator.naturalOrder
+# skip wasm: not portable: java.util.Comparator.naturalOrder
 def nat: mut shared java.util.Comparator of int = java.util.Comparator.naturalOrder()
 def d: mut shared java.util.Comparator of int = java.util.Collections.reverseOrder(java.util.Comparator.nullsFirst(nat))
 println(java.util.Comparator.comparing(fn (a: int): int -> ( -a ), d).compare(1, 2))
@@ -130,7 +130,7 @@ println(java.util.Comparator.comparing(fn (a: int): int -> ( -a ), d).compare(1,
 `Stream.of`, `Stream.empty` and `Stream.ofNullable` are curated pure, so a `flatMap` callback that only builds a stream is pure.
 
 ```babble
-# skip wasm, native: not portable: java.*
+# skip wasm: not portable: java.*
 def S = java.util.stream.Stream
 println(S.of("g", "i").flatMap(fn (x: string): java.util.stream.Stream of string -> ( S.of(x, x) )).toList())
 ```

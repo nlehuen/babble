@@ -676,7 +676,7 @@ assert(emSpace.isBlank())
 ```babble
 # skip babblebabble: String.split takes a literal, not a regex
 # skip interpreter-lean: unsupported: member split of string
-# skip wasm, native: not portable: java.lang.String.split (regex)
+# skip wasm: not portable: java.lang.String.split (regex)
 assert("a.b".split(".").size() == 0)
 ```
 

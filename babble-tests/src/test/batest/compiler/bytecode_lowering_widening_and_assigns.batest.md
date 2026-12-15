@@ -139,7 +139,7 @@ top-level:
 ```babble
 # skip babblebabble: uses Java classes
 # skip interpreter-lean: stuck: No such name: java
-# skip wasm, native: not portable: java.io.StreamTokenizer
+# skip wasm: not portable: java.io.StreamTokenizer
 def st = java.io.StreamTokenizer(java.io.StringReader("a"))
 def d7: double = (st.ttype = 4)
 def d8: double = (st.ttype += 2)
@@ -269,7 +269,7 @@ fn go () -> obj {io}
 ```babble
 # skip babblebabble: uses Java classes
 # skip interpreter-lean: stuck: No such name: java
-# skip wasm, native: not portable: java.lang.Long.sum
+# skip wasm: not portable: java.lang.Long.sum
 def mkSt = fn io (): java.io.StreamTokenizer -> ( java.io.StreamTokenizer(java.io.StringReader("hi")) )
 assert(java.lang.Long.sum(3, 4) == 7)
 assert(java.lang.Float.sum(3, 4) == 7.0)

@@ -146,7 +146,6 @@ Lexical error: token recognition error at: '"'
 # babble session
 # skip wasm, interpreter-babble-wasm-o2: session case (no Wasm REPL)
 # skip interpreter-lean: session
-# skip native: session case (no native REPL)
 def header = """
     SELECT *
     FROM t

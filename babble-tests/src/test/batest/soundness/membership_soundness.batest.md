@@ -109,7 +109,7 @@ Cannot call mut method contains on const borrowed value
 
 ```babble
 # babble large="a Babble class must implement every java.util.Set method"
-# skip wasm, native: not portable: java.util.Set
+# skip wasm: not portable: java.util.Set
 axiom java.util.Collection.contains: fn io
 def B = class () implements java.util.Set of int (
     def contains = fn (o: any?): bool -> ( o == 3 )

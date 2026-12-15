@@ -25,13 +25,11 @@ public final class CliIrDumper {
                         : spec;
         String baseLower = baseSpec.toLowerCase(Locale.ROOT);
         if (baseLower.equals("mir") || baseLower.startsWith("mir:")) {
-            throw new IllegalArgumentException(
-                    "Unknown IR tier: mir (expected hir, wat, jvm, or cpp)");
+            throw new IllegalArgumentException("Unknown IR tier: mir (expected hir, wat, or jvm)");
         }
         boolean hirOnly = baseLower.startsWith("hir");
         boolean watOnly = baseLower.startsWith("wat");
         boolean jvmOnly = baseLower.startsWith("jvm");
-        boolean cppOnly = baseLower.startsWith("cpp");
         boolean beforeOnly = baseLower.endsWith(":before");
         String afterPrefix =
                 baseLower.contains(":after:")
@@ -47,9 +45,6 @@ public final class CliIrDumper {
                     return false;
                 }
                 if (jvmOnly && tier != IrTier.JVM) {
-                    return false;
-                }
-                if (cppOnly && tier != IrTier.CPP) {
                     return false;
                 }
                 if (afterPrefix != null) {
@@ -93,8 +88,7 @@ public final class CliIrDumper {
                 || "canonical".equals(lower)
                 || lower.startsWith("hir")
                 || lower.startsWith("wat")
-                || lower.startsWith("jvm")
-                || lower.startsWith("cpp")) {
+                || lower.startsWith("jvm")) {
             System.err.println("=== " + phase + ": " + internalName + " ===");
             System.err.println(text);
             return;

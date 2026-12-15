@@ -189,7 +189,6 @@ Function p violates pure guarantee (performs I/O or external mutation): mark fun
 # babble session
 # skip wasm, interpreter-babble-wasm-o2: session case (no Wasm REPL)
 # skip interpreter-lean: session
-# skip native: session case (no native REPL)
 def loud: fn io (x: int): int = compose(ioId, fn (y: int): int -> (y * 3))
 ```
 

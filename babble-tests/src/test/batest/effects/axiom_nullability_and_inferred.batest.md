@@ -54,7 +54,7 @@ Cannot make null non-nullable: null
 
 ```babble
 # skip babblebabble: uses Java classes
-# skip wasm, native: not portable: java.io.StringWriter
+# skip wasm: not portable: java.io.StringWriter
 def sameBuf = fn nothrow (sw: java.io.StringWriter!): bool -> (
     def b1: java.lang.StringBuffer = sw.getBuffer()
     def b2: java.lang.StringBuffer = sw.getBuffer()
@@ -67,7 +67,7 @@ assert(sameBuf(java.io.StringWriter()))
 
 ```babble
 # skip babblebabble: uses Java classes
-# skip wasm, native: not portable: java.lang.Runtime.availableProcessors
+# skip wasm: not portable: java.lang.Runtime.availableProcessors
 def rt = fn nothrow (): mut shared java.lang.Runtime! -> (java.lang.Runtime.getRuntime())
 def tn = fn nothrow (t: java.lang.Thread!): string! -> (t.getName())
 assert(rt().availableProcessors() > 0)
@@ -78,7 +78,7 @@ assert(tn(java.lang.Thread.currentThread()).length() > 0)
 
 ```babble
 # skip babblebabble: uses Java classes
-# skip wasm, native: not portable: java.util.Optional.ofNullable
+# skip wasm: not portable: java.util.Optional.ofNullable
 def pick = fn nothrow (s: string?): string? -> (
     def o: java.util.Optional of string? = java.util.Optional.ofNullable(s)
     o.orElse("def")
@@ -91,7 +91,7 @@ assert(pick(null) == "def" and pick("v") == "v")
 ```babble
 # skip babblebabble: uses Java classes
 # skip compiler-wasm-o0: not portable: java.util.Optional.ofNullable
-# skip native, compiler-wasm-o1, compiler-wasm-o2: not portable: java.util.Optional.orElseThrow
+# skip compiler-wasm-o1, compiler-wasm-o2: not portable: java.util.Optional.orElseThrow
 def unwrap = fn (o: java.util.Optional of string?): string! -> (o.get())
 def make = fn (): string! -> (java.util.Optional.of("ok").orElseThrow())
 assert(make() == "ok" and unwrap(java.util.Optional.ofNullable("x")) == "x")
@@ -113,7 +113,7 @@ Type error: expected string, got string?
 
 ```babble
 # skip babblebabble: uses Java classes
-# skip wasm, native: not portable: java.*
+# skip wasm: not portable: java.*
 def work = fn (): int -> (
     def C = java.util.Collections
     def e: list of string = C.emptyList()
@@ -129,7 +129,7 @@ assert(work() == 4)
 
 ```babble
 # skip babblebabble: uses Java classes
-# skip wasm, native: not portable: java.util.StringTokenizer
+# skip wasm: not portable: java.util.StringTokenizer
 def countToks = fn (csv: string!): int -> (
     def st = java.util.StringTokenizer(csv, ",")
     var n = 0
@@ -146,7 +146,7 @@ assert(countToks("a,bb,ccc") == 6)
 
 ```babble
 # skip babblebabble: uses Java classes
-# skip wasm, native: not portable: java.util.TreeMap
+# skip wasm: not portable: java.util.TreeMap
 def floorVal = fn (k: int): string! -> (
     def m: mut java.util.TreeMap of (int, string) = java.util.TreeMap()
     m.put(10, "ten")
@@ -160,7 +160,7 @@ assert(floorVal(15) == "ten" and floorVal(1) == "none")
 
 ```babble
 # skip babblebabble: uses Java classes
-# skip wasm, native: not portable: java.io.File
+# skip wasm: not portable: java.io.File
 axiom java.io.File: class notnull (
     def getParent: fn ...: string?
 )
@@ -174,7 +174,7 @@ assert(name == "onlyname" and parent == null)
 
 ```babble
 # skip babblebabble: uses Java classes
-# skip wasm, native: not portable: java.io.StringWriter
+# skip wasm: not portable: java.io.StringWriter
 axiom java.lang.String.trim: fn ...: string!
 axiom java.io.StringWriter.getBuffer: fn ...: java.lang.StringBuffer!
 def clean = fn nothrow (s: string!): string! -> (s.trim())
@@ -201,7 +201,7 @@ assert(tail == "ello" and mid == "ell")
 
 ```babble
 # skip babblebabble: uses Java classes
-# skip wasm, native: not portable: java.util.function.Supplier.get
+# skip wasm: not portable: java.util.function.Supplier.get
 axiom java.util.function.Supplier.get: fn ...: any!
 var n = 0
 def S = class () implements java.util.function.Supplier of string (

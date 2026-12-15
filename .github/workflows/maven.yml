@@ -164,7 +164,6 @@ jobs:
           babble-core/target/
           babble-backend-jvm/target/
           babble-backend-wasm/target/
-          babble-backend-native/target/
           babble-cli/target/
           babble-crib/target/
           babble-maven-plugin/target/
@@ -221,7 +220,7 @@ jobs:
       run: |
         mvn -B ${{ matrix.profile }} ${{ matrix.modules }} --file pom.xml \
           org.apache.maven.plugins:maven-surefire-plugin:test@${{ matrix.execution }} \
-          -Dtest='!BatestTestCase,!WasmBatestTestCase,!NativeBatestTestCase'
+          -Dtest='!BatestTestCase,!WasmBatestTestCase'
 
   batest:
     name: Batest (${{ matrix.shard }}/8)
@@ -328,10 +327,9 @@ jobs:
         cp -a target/m2-babble/babblelang ~/.m2/repository/org/
     - name: Run Java unit tests with JaCoCo across in-scope reactor modules
       run: |
-        mvn -B -Pbatest -pl babble-runtime,babble-core,babble-backend-jvm,babble-backend-wasm,babble-backend-native --file pom.xml \
+        mvn -B -Pbatest -pl babble-runtime,babble-core,babble-backend-jvm,babble-backend-wasm --file pom.xml \
           org.jacoco:jacoco-maven-plugin:prepare-agent@prepare-agent-unit \
           org.apache.maven.plugins:maven-surefire-plugin:test@default-test \
-          -Dtest='!NativeCppBackendTestCase' \
           -Dsurefire.failIfNoSpecifiedTests=false
         mvn -B -Pbatest -pl babble-cli,babble-tests --file pom.xml \
           org.jacoco:jacoco-maven-plugin:prepare-agent@prepare-agent-unit \
@@ -345,7 +343,6 @@ jobs:
           babble-core/target/jacoco-unit-part.exec
           babble-backend-jvm/target/jacoco-unit-part.exec
           babble-backend-wasm/target/jacoco-unit-part.exec
-          babble-backend-native/target/jacoco-unit-part.exec
           babble-cli/target/jacoco-unit-part.exec
           babble-tests/target/jacoco-unit-part.exec
         if-no-files-found: error
@@ -353,7 +350,7 @@ jobs:
 
   batest-report:
     name: Batest Coverage & Parity Gate
-    needs: [formal, build, batest, babblebabble-engines, native-engines, unit-coverage]
+    needs: [formal, build, batest, babblebabble-engines, unit-coverage]
     runs-on: ubuntu-latest
     steps:
     - uses: actions/checkout@v7
@@ -394,12 +391,6 @@ jobs:
         pattern: batest-outcomes-babblebabble-*
         path: babble-tests/target/batest-shards/babblebabble
         merge-multiple: false
-    - name: Download native engine outcomes and coverage
-      uses: actions/download-artifact@v8
-      with:
-        pattern: batest-outcomes-native-*
-        path: babble-tests/target/batest-shards/native
-        merge-multiple: false
     - name: Merge outcomes and every engine's JaCoCo coverage across shards and unit-test shards
       run: |
         set -euo pipefail
@@ -418,52 +409,8 @@ jobs:
       run: |
         mvn -B -Pbatest -pl babble-tests --file pom.xml \
           org.codehaus.mojo:exec-maven-plugin:java@batest-engine-gate \
-          -Dbatest.engines=interpreter-java-jvm,compiler-jvm-o0,compiler-jvm-o1,compiler-jvm-o2,compiler-wasm-o0,compiler-wasm-o1,compiler-wasm-o2,compiler-native-o2,interpreter-lean,verifier-lean,interpreter-babble-jvm-o2,interpreter-babble-wasm-o2 \
+          -Dbatest.engines=interpreter-java-jvm,compiler-jvm-o0,compiler-jvm-o1,compiler-jvm-o2,compiler-wasm-o0,compiler-wasm-o1,compiler-wasm-o2,interpreter-lean,verifier-lean,interpreter-babble-jvm-o2,interpreter-babble-wasm-o2 \
           -Dbatest.outcomes="${{ github.workspace }}/babble-tests/target/batest-shards"
-
-  native-engines:
-    name: Native C++17 -O2 (${{ matrix.shard }}/8)
-    needs: build
-    runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [0, 1, 2, 3, 4, 5, 6, 7]
-    steps:
-    - uses: actions/checkout@v7
-    - name: Set up JDK 21
-      uses: actions/setup-java@v6
-      with:
-        java-version: '21'
-        distribution: 'temurin'
-        cache: maven
-    - name: Download compiled targets
-      uses: actions/download-artifact@v8
-      with:
-        name: maven-target
-        path: .
-    - name: Restore reactor artifacts to local Maven repository
-      run: |
-        mkdir -p ~/.m2/repository/org
-        cp -a target/m2-babble/babblelang ~/.m2/repository/org/
-    - name: Run shard ${{ matrix.shard }}/8 on compiler-native-o2 with JaCoCo (BIP050, BIP067)
-      run: |
-        set -euo pipefail
-        mkdir -p native-outcomes
-        mvn -B -Pbatest,O2 -pl babble-tests --file pom.xml \
-          org.jacoco:jacoco-maven-plugin:prepare-agent@prepare-agent-compiler-native-o2 \
-          org.apache.maven.plugins:maven-surefire-plugin:test@compiled-tests-O2 \
-          -Dtest=NativeBatestTestCase \
-          -Dbatest.record="${{ github.workspace }}/native-outcomes" \
-          -Dbatest.shard="${{ matrix.shard }}/8"
-        cp babble-tests/target/jacoco-compiler-native-o2.exec native-outcomes/
-    - name: Upload native engine outcomes and coverage
-      uses: actions/upload-artifact@v7
-      with:
-        name: batest-outcomes-native-O2-${{ matrix.shard }}
-        path: native-outcomes/
-        if-no-files-found: error
-        retention-days: 1
 
   plugin-its:
     name: Maven Plugin Integration Tests
@@ -569,27 +516,14 @@ jobs:
       run: |
         mkdir -p ~/.m2/repository/org
         cp -a target/m2-babble/babblelang ~/.m2/repository/org/
-    - name: Cache Cosmopolitan C++ toolchain (cosmocc 5.1.0)
-      id: cache-cosmocc
-      uses: actions/cache@v5
-      with:
-        path: ~/.local/cosmocc
-        key: cosmocc-5.1.0-r1-linux-x64
-    - name: Install Cosmopolitan C++ toolchain if cache missed
-      if: steps.cache-cosmocc.outputs.cache-hit != 'true'
-      run: ./src/tools/install_cosmocc.sh ~/.local/cosmocc
-    - name: Build examples/raytracer via babble-maven-plugin and verify scene.ppm byte identity (JVM + Wasm + Native Cosmopolitan APE)
+    - name: Build examples/raytracer via babble-maven-plugin and verify scene.ppm byte identity (JVM + Wasm)
       run: |
         set -euo pipefail
-        export COSMOCC_HOME="$HOME/.local/cosmocc"
-        export PATH="$COSMOCC_HOME/bin:$PATH"
         mvn -B -f examples/raytracer/pom.xml package
         java -jar examples/raytracer/target/raytracer-ppm.jar > examples/raytracer/target/jar.ppm
         cmp -s examples/raytracer/target/jar.ppm examples/raytracer/assets/scene.ppm
         node examples/raytracer/target/raytracer-ppm.mjs > examples/raytracer/target/wasm.ppm
         cmp -s examples/raytracer/target/wasm.ppm examples/raytracer/assets/scene.ppm
-        sh examples/raytracer/target/raytracer-ppm.com > examples/raytracer/target/native.ppm
-        cmp -s examples/raytracer/target/native.ppm examples/raytracer/assets/scene.ppm
     - name: Build and verify standalone examples/babblebabble via babble-maven-plugin
       run: |
         mvn -B -f examples/babblebabble/pom.xml package
@@ -601,7 +535,7 @@ jobs:
 
   ci:
     name: CI Gate
-    needs: [changes, docs-only-check, formal, build, unit-tests, batest, babblebabble-engines, native-engines, unit-coverage, batest-report, plugin-its, dogfood-examples]
+    needs: [changes, docs-only-check, formal, build, unit-tests, batest, babblebabble-engines, unit-coverage, batest-report, plugin-its, dogfood-examples]
     if: always()
     runs-on: ubuntu-latest
     steps:
@@ -615,7 +549,6 @@ jobs:
         UNIT_TESTS_RESULT: ${{ needs.unit-tests.result }}
         BATEST_RESULT: ${{ needs.batest.result }}
         BABBLEBABBLE_ENGINES_RESULT: ${{ needs.babblebabble-engines.result }}
-        NATIVE_ENGINES_RESULT: ${{ needs.native-engines.result }}
         UNIT_COVERAGE_RESULT: ${{ needs.unit-coverage.result }}
         BATEST_REPORT_RESULT: ${{ needs.batest-report.result }}
         PLUGIN_ITS_RESULT: ${{ needs.plugin-its.result }}
@@ -628,7 +561,6 @@ jobs:
         echo "unit-tests:       $UNIT_TESTS_RESULT"
         echo "batest:           $BATEST_RESULT"
         echo "babblebabble-engines: $BABBLEBABBLE_ENGINES_RESULT"
-        echo "native-engines:   $NATIVE_ENGINES_RESULT"
         echo "unit-coverage:    $UNIT_COVERAGE_RESULT"
         echo "batest-report:    $BATEST_REPORT_RESULT"
         echo "plugin-its:       $PLUGIN_ITS_RESULT"
@@ -645,7 +577,7 @@ jobs:
           echo "Docs-only change detected — Spotless passed, skipping build, unit tests, and batest."
           exit 0
         fi
-        if [ "$FORMAL_RESULT" != "success" ] || [ "$BUILD_RESULT" != "success" ] || [ "$UNIT_TESTS_RESULT" != "success" ] || [ "$BATEST_RESULT" != "success" ] || [ "$BABBLEBABBLE_ENGINES_RESULT" != "success" ] || [ "$NATIVE_ENGINES_RESULT" != "success" ] || [ "$UNIT_COVERAGE_RESULT" != "success" ] || [ "$BATEST_REPORT_RESULT" != "success" ] || [ "$PLUGIN_ITS_RESULT" != "success" ] || [ "$DOGFOOD_RESULT" != "success" ]; then
+        if [ "$FORMAL_RESULT" != "success" ] || [ "$BUILD_RESULT" != "success" ] || [ "$UNIT_TESTS_RESULT" != "success" ] || [ "$BATEST_RESULT" != "success" ] || [ "$BABBLEBABBLE_ENGINES_RESULT" != "success" ] || [ "$UNIT_COVERAGE_RESULT" != "success" ] || [ "$BATEST_REPORT_RESULT" != "success" ] || [ "$PLUGIN_ITS_RESULT" != "success" ] || [ "$DOGFOOD_RESULT" != "success" ]; then
           echo "::error::One or more CI jobs failed."
           exit 1
         fi

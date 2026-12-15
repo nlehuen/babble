@@ -21,7 +21,7 @@ def args17 = fn io (a: shared any?, b: shared any?, c: shared any?, d: shared an
 ```skip
 babblebabble: uses Java classes; expects a front-end error
 interpreter-lean: unsupported: 'axiom'; expects a front-end error
-wasm, native: not portable: Java package import: org.babblelang.tests
+wasm: not portable: Java package import: org.babblelang.tests
 ```
 
 ## Multi-abstract Compilable SAM hits bridge collection and falls back to Proxy

@@ -10,7 +10,7 @@ interpreter-lean: expects a front-end error; stuck: No such name: java; unsuppor
 ## Case 1
 
 ```babble
-# skip wasm, native: not portable: java.lang.StringBuilder
+# skip wasm: not portable: java.lang.StringBuilder
 def sb = java.lang.StringBuilder("hello")
 sb.append(" world")
 assert(sb.toString() == "hello world")
@@ -21,7 +21,7 @@ assert(java.lang.Integer.MAX_VALUE == 2147483647)
 ## Case 2
 
 ```babble
-# skip wasm, native: not portable: java.*
+# skip wasm: not portable: java.*
 def Math = java.lang.Math
 def pair = java.util.Map.entry("k", 42)
 def asEntry: java.util.Map.Entry of (string, int) = pair
@@ -65,7 +65,7 @@ No applicable overload of java.lang.Math for ()
 ## An any-typed callable still converts to a functional interface at run time
 
 ```babble
-# skip wasm, native: not portable: java.*
+# skip wasm: not portable: java.*
 def f: any = fn (): int -> ( 1 )
 def r = java.lang.Runnable(f)
 assert(r is java.lang.Runnable)
@@ -78,7 +78,7 @@ Warning: Redundant type test: java.lang.Runnable is always java.lang.Runnable
 ## A functional interface built from a value that is never produced is never built
 
 ```babble
-# skip wasm, native: not portable: java.*
+# skip wasm: not portable: java.*
 def f = fn (x: int) -> ( java.lang.Runnable(return x) )
 def n: int = f(1)
 assert(n == 1)
@@ -118,7 +118,7 @@ java.lang.NoSuchClassHere is not callable
 ## Non-java package root, static inner classes, null argument, and java.sql
 
 ```babble
-# skip wasm, native: not portable: Java package import: org
+# skip wasm: not portable: Java package import: org
 def org = import("org")
 def fac = org.antlr.v4.runtime.CharStreams.fromString("x")
 def Demo = org.babblelang.tests.JavaClassDemo

@@ -24,7 +24,7 @@ assert(fScalar(byte(2), 'A') == 68.5 and fEntry("hi", 5) == 7)
 
 ```babble
 # skip babblebabble: uses Java classes
-# skip wasm, native: not portable: java.util.Locale.ROOT
+# skip wasm: not portable: java.util.Locale.ROOT
 def fStr = fn nothrow (s: string, l: java.util.Locale): int -> (
     def t = s.trim().toUpperCase(l)
     if t.isEmpty() or t.isBlank() then ( 0 )
@@ -271,7 +271,7 @@ assert(copyArr(list of mut Box (b), freeze((array of Box).of(Box(7)))) == 2)
 ## list(from:) with frozen and mutable sources, plus sortedset(comparator:)
 
 ```babble
-# skip wasm, native: not portable: java.util.Comparator
+# skip wasm: not portable: java.util.Comparator
 def Box = class (var v: int)
 def run = fn (xs: list of shared Box, fxs: shared list of int): int -> (
     def c1 = (list of Box)(from: xs)

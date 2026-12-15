@@ -250,7 +250,7 @@ Missing type: cannot infer type arguments for sortedmap
 ## sortedset with null comparator uses natural ordering and accepts swapped from:
 
 ```babble
-# skip wasm, native: not portable: java.util.Comparator
+# skip wasm: not portable: java.util.Comparator
 def s1 = (sortedset of int)(from: list(2, 1), comparator: null)
 def s2 = sortedset(comparator: null, from: list(3, 1, 2))
 def s3 = sortedset(comparator: fn (a: int, b: int): int -> ( b - a ), from: list(1, 3, 2))
@@ -313,7 +313,7 @@ assert(sb.first() == byte(1) and ss.first() == short(1) and sl.first() == 1L and
 
 ```babble
 # skip babblebabble: uses Java classes
-# skip wasm, native: not portable: java.math.BigInteger.TEN
+# skip wasm: not portable: java.math.BigInteger.TEN
 def sbo = sortedset(true, false)
 def sc = sortedset('b', 'a')
 def sbi = (sortedset of mut java.math.BigInteger)(java.math.BigInteger.TEN, java.math.BigInteger.ONE)

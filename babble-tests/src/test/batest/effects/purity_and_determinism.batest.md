@@ -76,7 +76,7 @@ assert(uStr("ok") == "ok")
 ```babble
 # skip babblebabble: uses Java classes
 # skip interpreter-lean: stuck: No such name: java
-# skip wasm, native: not portable: java.awt.Point
+# skip wasm: not portable: java.awt.Point
 def useJavaOk = fn (p: java.awt.Point): string -> ( "p=" + p.x )
 def useJavaStr = fn volatile (p: java.awt.Point): string -> ( "p=" + p )
 def pt = java.awt.Point(1, 2)
@@ -100,7 +100,7 @@ Function badRegDet violates deterministic guarantee: mark function as volatile (
 ```babble
 # skip babblebabble: uses Java classes
 # skip interpreter-lean: unsupported: 'axiom'
-# skip wasm, native: not portable: java.util.Collections.singletonList
+# skip wasm: not portable: java.util.Collections.singletonList
 axiom java.util.Collections.singletonList: fn pure
 axiom java.lang.Iterable.forEach: fn pure
 axiom java.util.List.size: fn pure
@@ -118,7 +118,7 @@ assert(okSam() == 1)
 ```babble
 # skip babblebabble: uses Java classes
 # skip interpreter-lean: unsupported: 'axiom'
-# skip wasm, native: not portable: java.lang.Iterable.forEach
+# skip wasm: not portable: java.lang.Iterable.forEach
 axiom java.util.Collections.singletonList: fn pure
 axiom java.lang.Iterable.forEach: fn pure
 def GoodCons = class () implements java.util.function.Consumer of any (
@@ -241,7 +241,7 @@ Type error: expected commutative (a: int, b: int): int, got (a: int, b: int): in
 ```babble
 # skip babblebabble: uses Java classes
 # skip interpreter-lean: unsupported: 'axiom'
-# skip wasm, native: not portable: java.nio.file.Path.toString
+# skip wasm: not portable: java.nio.file.Path.toString
 axiom java.nio.file.Path.normalize: fn pure idempotent
 def normWrap = fn (p: java.nio.file.Path): java.nio.file.Path -> ( p.normalize() )
 def pIdem: fn idempotent (p: java.nio.file.Path): java.nio.file.Path = normWrap
@@ -500,7 +500,7 @@ static block inside deterministic function violates deterministic guarantee
 ```babble
 # skip babblebabble: expects front-end warnings
 # skip interpreter-lean: unsupported: 'axiom'
-# skip wasm, native: not portable: java.lang.System.nanoTime
+# skip wasm: not portable: java.lang.System.nanoTime
 axiom java.lang.System.nanoTime: fn io
 def f = fn io (): int -> ( 1 )
 def t = java.lang.System.nanoTime()
@@ -551,7 +551,7 @@ assert(inspectBox(box) == 15)
 ```babble
 # skip babblebabble: uses Java classes
 # skip interpreter-lean: unsupported: 'axiom'
-# skip wasm, native: not portable: java.util.ArrayList
+# skip wasm: not portable: java.util.ArrayList
 axiom java.lang.Math.abs: fn pure nothrow
 axiom java.util.List.add: fn mut
 axiom java.util.List.size: fn pure

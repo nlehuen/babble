@@ -30,13 +30,12 @@ import org.babblelang.ir.hir.HirParam;
 import org.babblelang.ir.hir.HirPattern;
 
 /**
- * Target-neutral portability checker shared by non-JVM AOT backends ({@link
- * CompilationTarget#WASM_JS}, {@link CompilationTarget#WASM_BARE}, and {@link
- * CompilationTarget#NATIVE}) ({@code BIP025-I0}, {@code BIP050-I1}).
+ * Target-neutral portability checker for non-JVM AOT backends ({@link CompilationTarget#WASM_JS}
+ * and {@link CompilationTarget#WASM_BARE}) ({@code BIP025-I0}).
  *
  * <p>Rejects JVM-only constructs ({@code java.*}/{@code javax.*}/{@code jdk.*} calls, Java
  * interface implementations, dynamic {@code import(expr)}, and non-portable JDK methods) with clean
- * {@code Error: Not supported on target <wasm|native>: ...} diagnostics.
+ * {@code Error: Not supported on target wasm: ...} diagnostics.
  */
 public final class PortabilityChecker {
     private static final Set<String> PORTABLE_STRING_METHODS =
@@ -234,12 +233,6 @@ public final class PortabilityChecker {
     private PortabilityChecker() {}
 
     public static String targetLabel(CompilationTarget target) {
-        if (target == CompilationTarget.NATIVE_NOGC) {
-            return "native-nogc";
-        }
-        if (target != null && target.isNative()) {
-            return "native";
-        }
         return "wasm";
     }
 
@@ -252,17 +245,10 @@ public final class PortabilityChecker {
             List<ModuleInput> modules, CompilationTarget target) {
         List<Diagnostic> diagnostics = new ArrayList<>();
         Map<String, LoweringTargets.WasmImportSpec> seenWasmImports = new LinkedHashMap<>();
-        Map<String, LoweringTargets.NativeImportSpec> seenNativeImports = new LinkedHashMap<>();
         String label = targetLabel(target);
         for (ModuleInput mi : modules) {
             checkModule(
-                    mi.hir(),
-                    target,
-                    label,
-                    mi.staticImportPaths(),
-                    seenWasmImports,
-                    seenNativeImports,
-                    diagnostics);
+                    mi.hir(), target, label, mi.staticImportPaths(), seenWasmImports, diagnostics);
         }
         return diagnostics;
     }
@@ -271,10 +257,9 @@ public final class PortabilityChecker {
     public static List<Diagnostic> check(List<HirModule> modules, CompilationTarget target) {
         List<Diagnostic> diagnostics = new ArrayList<>();
         Map<String, LoweringTargets.WasmImportSpec> seenWasmImports = new LinkedHashMap<>();
-        Map<String, LoweringTargets.NativeImportSpec> seenNativeImports = new LinkedHashMap<>();
         String label = targetLabel(target);
         for (HirModule mod : modules) {
-            checkModule(mod, target, label, null, seenWasmImports, seenNativeImports, diagnostics);
+            checkModule(mod, target, label, null, seenWasmImports, diagnostics);
         }
         return diagnostics;
     }
@@ -426,63 +411,9 @@ public final class PortabilityChecker {
             String label,
             Set<String> staticImports,
             Map<String, LoweringTargets.WasmImportSpec> seenWasmImports,
-            Map<String, LoweringTargets.NativeImportSpec> seenNativeImports,
             List<Diagnostic> out) {
-        for (LoweringTargets.NativeImportSpec spec : mod.nativeImports()) {
-            String key = spec.namespace() + "." + spec.symbol();
-            if (!target.isNative()) {
-                out.add(
-                        new Diagnostic(
-                                spec.line(),
-                                "native." + key + " (disallowed on " + label + ")",
-                                label));
-                continue;
-            }
-            LoweringTargets.NativeImportSpec prev = seenNativeImports.putIfAbsent(key, spec);
-            if (prev != null && !prev.sameSignature(spec)) {
-                out.add(
-                        new Diagnostic(
-                                spec.line(),
-                                "conflicting native import signature: native." + key,
-                                label));
-            }
-            if (!"c".equals(spec.namespace()) && !"rt".equals(spec.namespace())) {
-                out.add(
-                        new Diagnostic(
-                                spec.line(),
-                                "unsupported native import namespace: native." + key,
-                                label));
-            } else if ("c".equals(spec.namespace())) {
-                boolean badAbi = false;
-                for (int i = 0; i < spec.paramKinds().length; i++) {
-                    if (spec.paramKinds()[i] == PrimitiveKind.NONE && !spec.paramIsString()[i]) {
-                        badAbi = true;
-                        break;
-                    }
-                }
-                if (!badAbi
-                        && !spec.returnIsVoid()
-                        && spec.returnKind() == PrimitiveKind.NONE
-                        && !spec.returnIsString()) {
-                    badAbi = true;
-                }
-                if (badAbi) {
-                    out.add(
-                            new Diagnostic(
-                                    spec.line(),
-                                    "unsupported native C import ABI type: native." + key,
-                                    label));
-                }
-            }
-        }
         for (LoweringTargets.WasmImportSpec spec : mod.wasmImports()) {
             String key = spec.module() + "." + spec.name();
-            if (target.isNative()) {
-                out.add(
-                        new Diagnostic(
-                                spec.line(), "wasm." + key + " (disallowed on native)", label));
-                continue;
-            }
             if (target.isWasmBare()) {
                 out.add(
                         new Diagnostic(
@@ -636,14 +567,6 @@ public final class PortabilityChecker {
                         && WASM_BARE_FORBIDDEN_NAMES.contains(nr.name())
                         && !ctx.topLevelDefined.contains(nr.name())) {
                     ctx.add(line, nr.name() + " (disallowed on wasm-bare)");
-                } else if (ctx.target.isNative()
-                        && "wasm".equals(nr.name())
-                        && !ctx.topLevelDefined.contains("wasm")) {
-                    ctx.add(line, "wasm.* (disallowed on native)");
-                } else if (!ctx.target.isNative()
-                        && "native".equals(nr.name())
-                        && !ctx.topLevelDefined.contains("native")) {
-                    ctx.add(line, "native.* (disallowed on " + ctx.label + ")");
                 }
             }
             case HirExpr.JavaFieldGet g -> {

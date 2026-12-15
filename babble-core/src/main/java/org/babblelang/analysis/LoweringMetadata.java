@@ -57,8 +57,6 @@ public final class LoweringMetadata {
     private final Map<ParserRuleContext, LoweringTargets.SequenceDestructureTarget>
             sequenceDestructureTargets = new IdentityHashMap<>();
     private final Map<String, LoweringTargets.WasmImportSpec> wasmImports = new LinkedHashMap<>();
-    private final Map<String, LoweringTargets.NativeImportSpec> nativeImports =
-            new LinkedHashMap<>();
 
     /**
      * AST-level range-membership pattern decomposition for {@code case lo..hi} / {@code
@@ -294,17 +292,5 @@ public final class LoweringMetadata {
 
     public List<LoweringTargets.WasmImportSpec> wasmImports() {
         return List.copyOf(wasmImports.values());
-    }
-
-    void addNativeImport(LoweringTargets.NativeImportSpec spec) {
-        nativeImports.put(spec.namespace() + "." + spec.symbol(), spec);
-    }
-
-    public LoweringTargets.NativeImportSpec nativeImport(String namespace, String symbol) {
-        return nativeImports.get(namespace + "." + symbol);
-    }
-
-    public List<LoweringTargets.NativeImportSpec> nativeImports() {
-        return List.copyOf(nativeImports.values());
     }
 }

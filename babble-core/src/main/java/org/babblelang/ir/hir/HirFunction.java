@@ -1,14 +1,12 @@
 package org.babblelang.ir.hir;
 
 import java.util.List;
-import java.util.Objects;
-import org.babblelang.analysis.model.Capability;
 import org.babblelang.analysis.model.EffectSet;
 import org.babblelang.analysis.model.PrimitiveKind;
 
 /**
  * Compiled function literal, class/object method, or interface default method in {@link HirModule}
- * (BIP014-I1, BIP065-D3, BIP050-I2).
+ * (BIP014-I1, BIP065-D3).
  */
 public record HirFunction(
         int id,
@@ -35,9 +33,7 @@ public record HirFunction(
         boolean isInterfaceDefault,
         int ownerInterfaceId,
         String lambdaOwnerJvmName,
-        boolean lambdaOwnerIsInterface,
-        Capability receiverCapability,
-        Capability returnCapability) {
+        boolean lambdaOwnerIsInterface) {
     /** Maximum spread arity for untyped {@code Bootstrap.call} {@code invokedynamic} sites. */
     public static final int MAX_SPREAD = 8;
 
@@ -67,65 +63,6 @@ public record HirFunction(
                 returnNominalDescriptor != null
                         ? returnNominalDescriptor
                         : org.babblelang.analysis.model.NominalRefTypes.primitiveDesc(returnKind);
-        receiverCapability =
-                Objects.requireNonNullElse(receiverCapability, Capability.CONST_BORROWED);
-        returnCapability = Objects.requireNonNullElse(returnCapability, Capability.CONST_SHARED);
-    }
-
-    public HirFunction(
-            int id,
-            String name,
-            String jvmMethodName,
-            int ownerClassId,
-            String memberName,
-            boolean namespaceScope,
-            String[] declaredNames,
-            List<HirVar> declaredVars,
-            List<HirVar> capturedVars,
-            List<HirParam> params,
-            int requiredParams,
-            int keywordOnlyStart,
-            int restIndex,
-            int packRestIndex,
-            PrimitiveKind returnKind,
-            int bodyWideningRank,
-            EffectSet effects,
-            List<HirExpr> body,
-            int line,
-            String sourceModule,
-            String returnNominalDescriptor,
-            boolean isInterfaceDefault,
-            int ownerInterfaceId,
-            String lambdaOwnerJvmName,
-            boolean lambdaOwnerIsInterface) {
-        this(
-                id,
-                name,
-                jvmMethodName,
-                ownerClassId,
-                memberName,
-                namespaceScope,
-                declaredNames,
-                declaredVars,
-                capturedVars,
-                params,
-                requiredParams,
-                keywordOnlyStart,
-                restIndex,
-                packRestIndex,
-                returnKind,
-                bodyWideningRank,
-                effects,
-                body,
-                line,
-                sourceModule,
-                returnNominalDescriptor,
-                isInterfaceDefault,
-                ownerInterfaceId,
-                lambdaOwnerJvmName,
-                lambdaOwnerIsInterface,
-                Capability.CONST_BORROWED,
-                Capability.CONST_SHARED);
     }
 
     public HirFunction(
@@ -290,9 +227,7 @@ public record HirFunction(
                 isInterfaceDefault,
                 ownerInterfaceId,
                 lambdaOwnerJvmName,
-                lambdaOwnerIsInterface,
-                receiverCapability,
-                returnCapability);
+                lambdaOwnerIsInterface);
     }
 
     public HirFunction withSourceIdentity(String newName, String newSourceModule) {
@@ -321,9 +256,7 @@ public record HirFunction(
                 isInterfaceDefault,
                 ownerInterfaceId,
                 lambdaOwnerJvmName,
-                lambdaOwnerIsInterface,
-                receiverCapability,
-                returnCapability);
+                lambdaOwnerIsInterface);
     }
 
     public HirFunction withBodyAndDeclaredVars(
@@ -353,9 +286,7 @@ public record HirFunction(
                 isInterfaceDefault,
                 ownerInterfaceId,
                 lambdaOwnerJvmName,
-                lambdaOwnerIsInterface,
-                receiverCapability,
-                returnCapability);
+                lambdaOwnerIsInterface);
     }
 
     public HirFunction withParamsAndBody(List<HirParam> newParams, List<HirExpr> newBody) {
@@ -389,8 +320,6 @@ public record HirFunction(
                 isInterfaceDefault,
                 ownerInterfaceId,
                 lambdaOwnerJvmName,
-                lambdaOwnerIsInterface,
-                receiverCapability,
-                returnCapability);
+                lambdaOwnerIsInterface);
     }
 }

@@ -127,16 +127,6 @@
                             <wasmTarget>wasm-js</wasmTarget>
                         </configuration>
                     </execution>
-                    <execution>
-                        <id>compile-native-ppm</id>
-                        <goals>
-                            <goal>compile-native</goal>
-                        </goals>
-                        <configuration>
-                            <mainScript>raytracer_ppm.ba</mainScript>
-                            <outputFile>${project.build.directory}/raytracer-ppm.com</outputFile>
-                        </configuration>
-                    </execution>
                 </executions>
             </plugin>
         </plugins>

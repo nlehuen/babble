@@ -13,7 +13,7 @@ def RestI = interface (def sum: fn (head: int, tail: int...): int)
 ```skip
 babblebabble: uses Babble's own Java classes; uses Java classes
 interpreter-lean: unsupported: 'type'; unsupported: 'array'; stuck: No such name: import; unsupported: 'list'; unsupported: variadic pa...
-wasm, native: not portable: Java package import: org.babblelang.tests
+wasm: not portable: Java package import: org.babblelang.tests
 ```
 
 ## NominalRefTypes: type aliases and generic array descriptors

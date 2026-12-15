@@ -24,10 +24,6 @@
             <artifactId>babble-backend-wasm</artifactId>
         </dependency>
         <dependency>
-            <groupId>org.babblelang</groupId>
-            <artifactId>babble-backend-native</artifactId>
-        </dependency>
-        <dependency>
             <groupId>com.fasterxml.jackson.jr</groupId>
             <artifactId>jackson-jr-objects</artifactId>
         </dependency>

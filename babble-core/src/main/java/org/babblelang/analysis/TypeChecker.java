@@ -864,8 +864,7 @@ final class TypeChecker {
     Type parseBabbleAxiom(
             BabbleParser.AxiomExpressionContext ctx, ScopeNode scope, boolean reportErrors) {
         boolean isWasm = AxiomData.isWasmImportAxiom(ctx);
-        boolean isNative = AxiomData.isNativeImportAxiom(ctx);
-        if (!AxiomData.isBabbleNameAxiom(ctx) && !isWasm && !isNative) {
+        if (!AxiomData.isBabbleNameAxiom(ctx) && !isWasm) {
             return null;
         }
         if (!reportErrors && walk.babbleAxiomTypes.containsKey(ctx)) {
@@ -894,18 +893,11 @@ final class TypeChecker {
         }
         AxiomData.ErrorSink sink = reportErrors ? this::warn : (msg, at) -> {};
         Type.Function fn =
-                AxiomData.parseBabbleAxiomFunction(
-                        ctx,
-                        annotator.typeVarsOf(ctx, scope),
-                        t -> annotator.annotation(t, scope),
-                        sink);
+                AxiomData.parseBabbleAxiomFunction(ctx, t -> annotator.annotation(t, scope), sink);
         if (fn != null) {
             walk.babbleAxiomTypes.put(ctx, fn);
             if (isWasm) {
                 AxiomBuiltinParser.recordWasmImportSpec(
-                        ctx, fn, pass.analysis.lowering(), this::warn);
-            } else if (isNative) {
-                AxiomBuiltinParser.recordNativeImportSpec(
                         ctx, fn, pass.analysis.lowering(), this::warn);
             }
         }
@@ -913,13 +905,8 @@ final class TypeChecker {
     }
 
     Type resolveWasmNamespace(ScopeNode scope) {
-        return AxiomBuiltinParser.resolveHostAxiomNamespace(
-                "wasm", scope, false, (ax, s) -> parseBabbleAxiom(ax, s, false));
-    }
-
-    Type resolveNativeNamespace(ScopeNode scope) {
-        return AxiomBuiltinParser.resolveHostAxiomNamespace(
-                "native", scope, true, (ax, s) -> parseBabbleAxiom(ax, s, false));
+        return AxiomBuiltinParser.resolveWasmNamespace(
+                scope, (ax, s) -> parseBabbleAxiom(ax, s, false));
     }
 
     /**

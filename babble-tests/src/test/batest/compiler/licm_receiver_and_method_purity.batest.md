@@ -158,7 +158,7 @@ fn run (p:byte) -> bool {pure unique}
 ```babble
 # skip babblebabble: uses Java classes
 # skip interpreter-lean: stuck: No such name: java
-# skip wasm, native: not portable: java.lang.Math.cos
+# skip wasm: not portable: java.lang.Math.cos
 def sumScaled = fn (n: int, angle: double): double -> (
     var i = 0
     var acc = 0.0

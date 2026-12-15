@@ -41,7 +41,7 @@ Unreachable case: already matched by earlier case
 ```babble
 # skip babblebabble: a range pattern matches a double scalar
 # skip interpreter-lean: unsupported: 'match'
-# skip wasm, native: not portable: range of Comparable
+# skip wasm: not portable: range of Comparable
 def f = fn (x: int | double, hi: int): int -> (
     match x
     case 0..10 then (1)

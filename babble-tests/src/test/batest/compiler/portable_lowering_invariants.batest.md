@@ -1,8 +1,8 @@
-# Native C++17 (Cosmopolitan) lowering invariants
+# Portable HIR lowering and runtime parity invariants
 
-References: BIP050-I1, BIP050-D3, BIP050-D4, BIP050-D5, BIP024, BIP028, BIP061-I5, BIP062
+References: BIP024, BIP028, BIP061-I5, BIP062
 
-## Two's-complement wrapping arithmetic and MIN_VALUE division edge cases (BIP050-I1)
+## Two's-complement wrapping arithmetic and MIN_VALUE division edge cases
 
 ```babble
 # skip interpreter-lean: unsupported: 'long'
@@ -40,14 +40,7 @@ fn wrapOps (minInt:int, maxInt:int, negOne:int) -> long {pure unique}
   (+:long (+:long (+:long (proven-convert[long] var(negMin)) (proven-convert[long] var(addWrap))) (proven-convert[long] var(divMin))) (proven-convert[long] var(modMin)))
 ```
 
-```cpp
-// cpp -O1,-O2 check fn=wrapOps
-contains babble::bb_floordiv<int32_t>
-contains babble::bb_floormod<int32_t>
-!contains noexcept
-```
-
-## Floored integer division and modulo across all sign quadrants (BIP050-I1)
+## Floored integer division and modulo across all sign quadrants
 
 ```babble
 # skip interpreter-lean: unsupported: 'string'
@@ -65,13 +58,6 @@ println(checkFloor(7, 3), " ", checkFloor(-7, 3), " ", checkFloor(7, -3), " ", c
 ;; hir -O0,-O1,-O2 fn=checkFloor
 fn checkFloor (a:int, b:int) -> obj {pure unique}
   (+:obj (+:obj (call name(string) (//:int var(a) var(b))) ":") (call name(string) (%:int var(a) var(b))))
-```
-
-```cpp
-// cpp -O1,-O2 check fn=checkFloor
-contains babble::bb_floordiv<int32_t>
-contains babble::bb_floormod<int32_t>
-contains babble::bb_concat
 ```
 
 ## Dual IEEE-754 floating-point comparison vs total ordering (BIP061-I5)
@@ -104,13 +90,7 @@ fn fpCheck (z:double, nanOther:double) -> obj {nothrow unique}
   (+:obj (+:obj (+:obj (+:obj (call name(string) var(ieee)) ":") (call name(string) var(totalNeg))) ":") (call name(string) var(totalNan)))
 ```
 
-```cpp
-// cpp -O1,-O2 check fn=fpCheck
-contains noexcept
-contains babble::bb_f64_total_cmp
-```
-
-## Constant-stack self tail call lowers to BABBLE_MUSTTAIL and noexcept (BIP024, BIP050-D3)
+## Constant-stack self tail call parity and IR lowering (BIP024)
 
 ```babble
 # skip verifier-lean: Featherweight out of fuel
@@ -136,14 +116,7 @@ fn sumTail (n:int, acc:long) -> long {nothrow unique}
   (if (<=:bool var(n) 0:int) var(acc) (tail-call sumTail (-:int var(n) 1:int) (+:long var(acc) (convert[long] var(n)))))
 ```
 
-```cpp
-// cpp -O1,-O2 check fn=sumTail
-contains noexcept
-contains BABBLE_MUSTTAIL return
-!contains bcall
-```
-
-## Nullable Opt<T> scalars, bounded discrete scalar casts, and loops (BIP047-I7, BIP050-I1)
+## Nullable scalars, bounded discrete scalar casts, and loops (BIP047-I7)
 
 ```babble
 # skip interpreter-lean: unsupported: 'is'
@@ -178,13 +151,7 @@ fn probeOpt (x:obj) -> int {nothrow unique}
   (if (is var(x) bounded|int(> 0, != 5)|int:1..4;6..2147483647) (+:int (narrow.is[bounded|int(> 0, != 5)|int:1..4;6..2147483647] var(x)) 10:int) -1:int)
 ```
 
-```cpp
-// cpp -O1,-O2 check fn=probeOpt
-contains babble::Opt<int32_t>
-contains noexcept
-```
-
-## UTF-8 BabbleString indexing and substring with astral UTF-16 code units (BIP050-D5)
+## UTF-8 string indexing and substring with astral UTF-16 code units
 
 ```babble
 # skip interpreter-lean: unsupported: 'string'
@@ -204,14 +171,7 @@ fn strOps (s:obj) -> obj {pure unique}
   (+:obj (+:obj (+:obj (+:obj (call name(string) (jcall String.length var(s))) ":") (jcall String.substring var(s) 0:int 2:int)) ":") (call name(string) (proven-convert[int] (jcall String.charAt var(s) 1:int))))
 ```
 
-```cpp
-// cpp -O1,-O2 check fn=strOps
-contains babble::bb_str_length
-contains babble::bb_str_substring
-contains babble::bb_str_char_at
-```
-
-## Throwing finally attaches suppressed exception to primary exception (BIP028-D5, BIP050-D4)
+## Throwing finally attaches suppressed exception to primary exception (BIP028-D5)
 
 ```babble
 # skip babblebabble: expects front-end warnings
@@ -230,7 +190,7 @@ primary
 Warning: Throwing an exception from a 'finally' block discards any active exception from the 'try' block
 ```
 
-## Zero-hot-cost bcall cold unwind and [inlined] stacktrace parity (BIP050-D4, BIP062)
+## Division-by-zero unwind and [inlined] stacktrace parity (BIP062)
 
 ```babble
 def leafFail = fn (z: int): int -> (100 // z)
@@ -266,7 +226,7 @@ at deepCall (<input>:5)
 at <module> (<input>:7)
 ```
 
-## Disjoint concrete pointer parameters emit BABBLE_RESTRICT (BIP050-I4)
+## Disjoint array parameters weighted scaling parity
 
 ```babble
 # skip interpreter-lean: unsupported: 'array'
@@ -326,10 +286,4 @@ fn scaleWeighted (dst:obj, weights:obj) -> double {unique}
       (array-op SET var(dst) var(i) var(v))
       (set sum += var(v))))
   var(sum)
-```
-
-```cpp
-// cpp -O1,-O2 check fn=scaleWeighted
-contains babble::BabbleDoubleArray* BABBLE_RESTRICT
-contains const babble::BabbleIntArray* BABBLE_RESTRICT
 ```

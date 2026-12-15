@@ -14,7 +14,7 @@ def Box of T = class (def v: T)
 ```babble
 # skip babblebabble: uses Java classes
 # skip interpreter-lean: stuck: No such name: java
-# skip wasm, native: not portable: java.util.stream.IntStream.sum
+# skip wasm: not portable: java.util.stream.IntStream.sum
 def intId: fn (x: int): int = id
 def strId: fn (x: string): string = id
 def s = java.util.stream.IntStream.range(1, 4).map(id).sum()
@@ -54,7 +54,7 @@ assert(p == 2.0 and string(classof(p)) == "java.lang.Double")
 ```babble
 # skip babblebabble: uses Java classes
 # skip interpreter-lean: stuck: No such name: java
-# skip wasm, native: not portable: java.util.Optional.of
+# skip wasm: not portable: java.util.Optional.of
 def apply of (A, B) = fn (x: A, f: fn (a: A): B): B -> ( f(x) )
 def r = apply(3, fn (x) -> ( x * 2.5 ))
 def opt: java.util.Optional of int = java.util.Optional.of(5)
@@ -68,7 +68,7 @@ assert(opt2.get() == 6)
 ```babble
 # skip babblebabble: uses Java classes
 # skip interpreter-lean: stuck: No such name: java
-# skip wasm, native: not portable: java.util.Optional.get
+# skip wasm: not portable: java.util.Optional.get
 def lenOpt = java.util.Optional.of("abc").map(fn (s) -> ( java.lang.StringBuilder(s).length() )).get()
 def func: mut shared java.util.function.Function of (string, int) = fn (s) -> ( java.lang.StringBuilder(s).length() )
 assert(lenOpt == 3)
@@ -80,7 +80,7 @@ assert(func.apply("hello") == 5)
 ```babble
 # skip babblebabble: uses Java classes
 # skip interpreter-lean: stuck: No such name: java
-# skip wasm, native: not portable: java.util.ArrayList
+# skip wasm: not portable: java.util.ArrayList
 def xs: mut java.util.List of string = java.util.ArrayList()
 xs.add("bb"); xs.add("a"); xs.add("ccc")
 java.util.Collections.sort(xs, fn (a, b) -> ( java.lang.StringBuilder(a).length() - java.lang.StringBuilder(b).length() ))
@@ -173,7 +173,7 @@ Type error: type argument string does not satisfy bound E of java.util.EnumSet
 ```babble
 # skip babblebabble: uses Java classes
 # skip interpreter-lean: stuck: No such name: import
-# skip wasm, native: not portable: Java package import: java.util
+# skip wasm: not portable: Java package import: java.util
 def ju = import("java.util")
 def xs: mut ju.List of string = ju.ArrayList()
 xs.add("ok")
@@ -324,7 +324,7 @@ Type error: type argument Item does not satisfy bound T of java.util.Collections
 ```babble
 # skip babblebabble: uses Java classes
 # skip interpreter-lean: unsupported: 'is'
-# skip wasm, native: not portable: java.util.function.Function
+# skip wasm: not portable: java.util.function.Function
 def ValBox of T = record (v: T)
 def Pair = record (v: int)
 def wrap of T = fn (x: shared T): ValBox of T -> ( ValBox(x) )

@@ -386,48 +386,4 @@ public class MainTestCase {
         Assertions.assertEquals(Main.FAILED, compileDenied.status());
         Assertions.assertFalse(Files.exists(outJar));
     }
-
-    @Test
-    public void testNativeNoGcCliFlagsAndEmitCpp() throws Exception {
-        String fw =
-                script(
-                        "fw_cli.ba",
-                        "def Pt = record (x: int, y: int)\ndef p = Pt(3, 4)\nprintln(p.x + p.y)");
-        Path outCpp = directory.resolve("fw_cli.cpp");
-        Run ok =
-                run(
-                        "",
-                        "-compile",
-                        "-target",
-                        "native-nogc",
-                        "-gc",
-                        "zero",
-                        "-O2",
-                        "--emit-cpp",
-                        fw,
-                        "-o",
-                        outCpp.toString());
-        Assertions.assertEquals(0, ok.status(), ok.err().toString());
-        Assertions.assertTrue(Files.isRegularFile(outCpp));
-        String cppText = Files.readString(outCpp);
-        Assertions.assertTrue(cppText.contains("#define BABBLE_NO_EXCEPTIONS 1"));
-        Assertions.assertTrue(cppText.contains("#define BABBLE_NO_GC 1"));
-
-        Run badGc =
-                run(
-                        "",
-                        "-compile",
-                        "-target",
-                        "native-nogc",
-                        "-gc",
-                        "rc",
-                        "--emit-cpp",
-                        fw,
-                        "-o",
-                        outCpp.toString());
-        Assertions.assertEquals(Main.USAGE_ERROR, badGc.status());
-        Assertions.assertTrue(
-                String.join("\n", badGc.err()).contains("does not allow -gc rc"),
-                badGc.err().toString());
-    }
 }

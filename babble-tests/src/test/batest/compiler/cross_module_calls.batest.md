@@ -344,7 +344,7 @@ fn f (a:double) -> double {nothrow unique}
 
 ```babble
 # skip interpreter-lean: virtual modules
-# skip wasm, native: not portable: dynamic import
+# skip wasm: not portable: dynamic import
 def dyn = import("dyn_mod.ba")
 def f = fn (a: double): double -> ( dyn.bigSq(a) )
 assert(f(3.0) == 9.0)
@@ -544,7 +544,7 @@ fn f () -> double {nothrow unique}
 
 ```babble
 # skip interpreter-lean: virtual modules
-# skip wasm, native: not portable: dynamic import
+# skip wasm: not portable: dynamic import
 def geo = import("geo.ba")
 def dyn = import("dyn_mod.ba")
 def f = fn io (): int -> (

@@ -9,7 +9,7 @@ predicate reordering and negative narrowing-safety tests).
 ```babble
 # skip babblebabble: uses Java classes
 # skip interpreter-lean: stuck: No such name: java
-# skip wasm, native: not portable: java.lang.Math.cos
+# skip wasm: not portable: java.lang.Math.cos
 def Scale = record (k: double)
 def sumScaled = fn (s: Scale, angle: double, n: int): double -> (
     var i = 0
@@ -187,7 +187,7 @@ fn guardedLoop (flag:bool, s:obj, n:int) -> int {nothrow unique}
 ```babble
 # skip babblebabble: uses Java classes
 # skip interpreter-lean: stuck: No such name: java
-# skip wasm, native: not portable: java.lang.Math.sin
+# skip wasm: not portable: java.lang.Math.sin
 def expensive = fn nothrow (x: double): bool -> (
     java.lang.Math.sin(x) + java.lang.Math.cos(x) > 0.0
 )
@@ -248,7 +248,7 @@ fn keepGuard (s:obj, limit:int) -> int {nothrow unique}
 ```babble
 # skip babblebabble: uses Java classes
 # skip interpreter-lean: stuck: No such name: java
-# skip wasm, native: not portable: java.lang.Math.sin
+# skip wasm: not portable: java.lang.Math.sin
 def slowOr = fn nothrow (x: double): bool -> (
     java.lang.Math.sin(x) + java.lang.Math.cos(x) > 1.5
 )

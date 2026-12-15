@@ -1,8 +1,0 @@
-def sum = fn (n: int): int -> (
-    var acc = 0
-    for i in 1..n do (
-        acc = acc + i
-    )
-    acc
-)
-print("Native sum: " + sum(10))

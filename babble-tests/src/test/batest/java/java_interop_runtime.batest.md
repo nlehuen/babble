@@ -13,7 +13,7 @@ def dyn = fn (v: any): any -> ( v )
 ```babble
 # skip babblebabble: uses Java classes
 # skip interpreter-lean: unsupported: char literal
-# skip wasm, native: not portable: java.util.HashMap
+# skip wasm: not portable: java.util.HashMap
 def box: mut java.util.Map of (string, any?) = java.util.HashMap()
 box.put("k", 42)
 assert(box.get("k") == 42)
@@ -25,7 +25,7 @@ assert(java.lang.String("abc").charAt(0) == 'a')
 ```babble
 # skip babblebabble: uses Java classes
 # skip interpreter-lean: expects a front-end error
-# skip wasm, native: not portable: java.lang.Integer.getInteger
+# skip wasm: not portable: java.lang.Integer.getInteger
 def v: int = java.lang.Integer.getInteger("babble.nonexistent.prop")!
 assert(v == 0)
 ```
@@ -39,7 +39,7 @@ Type error: expected int, got null
 ```babble
 # skip babblebabble: uses Java classes
 # skip interpreter-lean: stuck: No such name: java
-# skip wasm, native: not portable: java.util.Objects.requireNonNull
+# skip wasm: not portable: java.util.Objects.requireNonNull
 def bad = fn io () -> ( java.util.Objects.requireNonNull(null) )
 bad()
 ```
@@ -53,7 +53,7 @@ java.lang.NullPointerException
 ```babble
 # skip babblebabble: uses Java classes
 # skip interpreter-lean: stuck: No such name: java
-# skip wasm, native: not portable: java.lang.Integer.parseInt
+# skip wasm: not portable: java.lang.Integer.parseInt
 def bad = fn io () -> ( java.lang.Integer.parseInt("notanumber") )
 bad()
 ```
@@ -101,7 +101,7 @@ Not comparable: dyn(1) and dyn(2)
 ```babble
 # skip babblebabble: expects front-end warnings
 # skip interpreter-lean: stuck: No such name: java
-# skip wasm, native: not portable: java.lang.StringBuilder
+# skip wasm: not portable: java.lang.StringBuilder
 def A = class ()
 def B = class ()
 def o1 = java.lang.StringBuilder("a")
@@ -126,7 +126,7 @@ Warning: Self-comparison using '==' ('java.lang.String')
 ```babble
 # skip babblebabble: uses Java classes
 # skip interpreter-lean: stuck: No such name: java
-# skip wasm, native: not portable: java.lang.StringBuilder
+# skip wasm: not portable: java.lang.StringBuilder
 def sb = java.lang.StringBuilder("hello")
 def getLen: fn io (): int = sb.length
 def appStr: fn io (s: string): java.lang.StringBuilder = sb.append
@@ -141,7 +141,7 @@ assert(getLen() == 7 and sb.toString() == "hello!7")
 ```babble
 # skip babblebabble: uses Java classes
 # skip interpreter-lean: stuck: No such name: java
-# skip wasm, native: not portable: java.lang.StringBuilder
+# skip wasm: not portable: java.lang.StringBuilder
 def sb = java.lang.StringBuilder("a")
 def appBool: fn io (b: bool): java.lang.StringBuilder = sb.append
 def appDbl: fn io (d: double): java.lang.StringBuilder = sb.append
@@ -155,7 +155,7 @@ assert(sb.toString() == "atrue2.5")
 ```babble
 # skip babblebabble: uses Java classes
 # skip interpreter-lean: unsupported: 'string'
-# skip wasm, native: not portable: java.util.ArrayList
+# skip wasm: not portable: java.util.ArrayList
 def C = class (def n: int) (
     def toString = fn (): string -> ( "C" + this.n )
 )
@@ -172,7 +172,7 @@ assert(objList.size() == 3)
 ```babble
 # skip babblebabble: uses Java classes
 # skip interpreter-lean: expects a front-end error
-# skip wasm, native: not portable: java.*
+# skip wasm: not portable: java.*
 def parse: fn io (s: string): int = java.lang.Integer.parseInt
 def s = dyn(123)
 parse(s as string)
@@ -187,7 +187,7 @@ Type error: expected string, got int
 ```babble
 # skip babblebabble: uses Java classes
 # skip interpreter-lean: stuck: No such name: java
-# skip wasm, native: not portable: java.io.StreamTokenizer
+# skip wasm: not portable: java.io.StreamTokenizer
 def tk = java.io.StreamTokenizer(java.io.StringReader("1"))
 assert(java.io.StreamTokenizer.TT_EOF == -1)
 assert(tk.TT_WORD == -3)
@@ -207,7 +207,7 @@ assert(int(3.9) == 3)
 ```babble
 # skip babblebabble: uses Java classes
 # skip interpreter-lean: stuck: No such name: java
-# skip wasm, native: not portable: java.io.StreamTokenizer
+# skip wasm: not portable: java.io.StreamTokenizer
 def st = java.io.StreamTokenizer(java.io.StringReader("1"))
 st.nval = 3.5
 st.sval = "abc"
@@ -264,7 +264,7 @@ assert(sum == 75)
 ```babble
 # skip babblebabble: expects front-end warnings
 # skip interpreter-lean: stuck: No such name: java
-# skip wasm, native: not portable: java.*
+# skip wasm: not portable: java.*
 def A = class (_: int)
 def B = class (_: int)
 def a = A(1)
@@ -361,7 +361,7 @@ No applicable overload of java.lang.Integer.parseInt for (any)
 ```babble
 # skip babblebabble: uses Java classes
 # skip interpreter-lean: stuck: No such name: java
-# skip wasm, native: not portable: java.util.HashSet
+# skip wasm: not portable: java.util.HashSet
 def V = record (d: double, n: any?)
 def uniq: mut java.util.Set of V = java.util.HashSet()
 uniq.add(V(3.5, null))
@@ -396,7 +396,7 @@ Warning: Redundant type test: double is always any
 ```babble
 # skip babblebabble: expects front-end warnings
 # skip interpreter-lean: unsupported: Java interfaces
-# skip wasm, native: not portable: java.util.ArrayList
+# skip wasm: not portable: java.util.ArrayList
 def I = interface ( def id: fn (): int )
 def C = class (def v: int) implements I, java.lang.Runnable (
     def id = fn (): int -> ( this.v )

@@ -80,7 +80,7 @@ assert(mathInt(3, 15) == 25 and mathInt(-4, 2) == 2 and mathInt(-2147483648, 0) 
 ```babble
 # skip babblebabble: uses Java classes
 # skip interpreter-lean: stuck: No such name: java
-# skip wasm, native: not portable: java.*
+# skip wasm: not portable: java.*
 def M = java.lang.Math
 def mathLong = fn (a: long, b: long): long -> (
     if 0L <= a and a <= 5L and 10L <= b and b <= 20L then (
@@ -460,7 +460,7 @@ assert(widenInv(true, 2) == 2 + 6 + 2 + 2)
 ```babble
 # skip babblebabble: uses Java classes
 # skip interpreter-lean: stuck: No such name: java
-# skip wasm, native: not portable: java.*
+# skip wasm: not portable: java.*
 def M = java.lang.Math
 def mo = fn (a: int, b: int): int -> (
     def r1 = if -10 <= a and a <= 10 and -5 <= b and b <= 15 then (M.min(a, b) + M.max(a, b) + M.abs(a)) else (0)

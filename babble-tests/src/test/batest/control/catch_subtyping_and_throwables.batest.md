@@ -72,7 +72,7 @@ assert(f1(ErrB(5)) == 15 and f2(ErrA(4)) == 4)
 
 ```babble
 # skip babblebabble: uses Java classes
-# skip wasm, native: not portable: java.io.IOException
+# skip wasm: not portable: java.io.IOException
 def f3 = fn (x: java.io.IOException | java.lang.IllegalStateException): int -> (
     try ( throw x ) catch _ ( 7 )
 )
@@ -83,7 +83,7 @@ assert(f3(java.io.IOException("a")) == 7)
 
 ```babble
 # skip babblebabble: uses Java classes
-# skip wasm, native: not portable: java.lang.AssertionError
+# skip wasm: not portable: java.lang.AssertionError
 def f = fn io (b: bool): int -> (
     def e: java.lang.AssertionError | java.io.IOException =
         if b then ( java.lang.AssertionError("boom") ) else ( java.io.IOException("io") )
@@ -109,7 +109,7 @@ assert(f() == 7)
 
 ```babble
 # skip babblebabble: uses Java classes
-# skip wasm, native: not portable: java.io.Serializable
+# skip wasm: not portable: java.io.Serializable
 def f = fn (b: bool): int -> (
     try ( if b then ( throw ErrA(1) ) else ( 1 ) )
     catch _: IBase & java.io.Serializable ( 2 )
