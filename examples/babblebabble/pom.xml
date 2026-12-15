@@ -96,6 +96,36 @@
         <plugins>
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-resources-plugin</artifactId>
+                <version>3.5.0</version>
+                <executions>
+                    <!-- Copy the shared raytracer scenes into target/scenes/ so `-dev-server -d examples/babblebabble` serves them. -->
+                    <execution>
+                        <id>copy-raytracer-scenes</id>
+                        <phase>process-resources</phase>
+                        <goals>
+                            <goal>copy-resources</goal>
+                        </goals>
+                        <configuration>
+                            <outputDirectory>${project.build.directory}/scenes</outputDirectory>
+                            <resources>
+                                <resource>
+                                    <directory>${project.basedir}/../raytracer/scenes</directory>
+                                    <includes>
+                                        <include>*.ba</include>
+                                    </includes>
+                                    <excludes>
+                                        <exclude>registry.ba</exclude>
+                                        <exclude>raytracer.ba</exclude>
+                                    </excludes>
+                                </resource>
+                            </resources>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-compiler-plugin</artifactId>
                 <version>3.16.0</version>
             </plugin>

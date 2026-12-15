@@ -139,31 +139,67 @@ public class BabbleBabbleWasmTestCase {
 
     /**
      * The raytracer demo: links the playground's {@code wasm.raytracer.*} imports to the exports
-     * of {@code raytracer.wasm} ({@code examples/raytracer/raytracer_link.ba}), interprets {@code
-     * guest/spheres.ba} through {@code guest/raytracer.ba}, and checks that the same scene compiled
-     * to Wasm and linked to the same exports renders the same pixels, then orbits the camera.
+     * of {@code raytracer.wasm} ({@code examples/raytracer/raytracer_link.ba}), interprets all six
+     * shared scenes from {@code examples/raytracer/scenes/} through {@code guest/raytracer.ba},
+     * verifies that each scene compiled directly to Wasm and linked to the same exports renders the
+     * exact same pixels, and checks camera orbiting.
      */
     @Test
     public void rendersGuestSceneThroughLinkedRaytracerWasm(@TempDir Path tmp) throws Exception {
         Assumptions.assumeTrue(isNodeAvailable(), "Node.js with Wasm 3.0 required");
         Path raytracerEntry = BabbleBabblePaths.resolve("examples/raytracer/raytracer_link.ba");
-        Path guestDir = BabbleBabblePaths.resolve("examples/babblebabble/guest");
+        Path scenesDir = BabbleBabblePaths.resolve("examples/raytracer/scenes");
+        Path guestFacade = BabbleBabblePaths.resolve("examples/babblebabble/guest/raytracer.ba");
         Path bbWasm = compileWasm(PLAYGROUND_ENTRY, tmp.resolve("bb.wasm"));
         Path rtWasm = compileWasm(raytracerEntry, tmp.resolve("raytracer.wasm"));
-        String scene =
-                Files.readString(guestDir.resolve("spheres.ba"), StandardCharsets.UTF_8)
-                        .replace("width: 320", "width: 48,\n    samples: 20");
-        Files.writeString(tmp.resolve("scene.ba"), scene, StandardCharsets.UTF_8);
-        Files.copy(guestDir.resolve("raytracer.ba"), tmp.resolve("raytracer.ba"));
-        Path sceneWasm = compileWasm(tmp.resolve("scene.ba"), tmp.resolve("scene.wasm"));
+        Files.copy(guestFacade, tmp.resolve("raytracer.ba"));
 
+        String[][] cases = {
+            {
+                "three_spheres",
+                "rt.render(build(imageWidth: 48, samplesPerPixel: 20))",
+                "48x27"
+            },
+            {
+                "weekend_cover",
+                "rt.render(build(imageWidth: 32, samplesPerPixel: 4, maxDepth: 6, gridRadius: 2))",
+                "32x18"
+            },
+            {
+                "triceratops",
+                "rt.render(build(imageWidth: 24, samplesPerPixel: 2, maxDepth: 4))",
+                "24x24"
+            },
+            {
+                "cornell_box",
+                "rt.render(build(imageWidth: 24, samplesPerPixel: 4, maxDepth: 6))",
+                "24x24"
+            },
+            {
+                "sdf_cube",
+                "rt.render(build(imageWidth: 24, samplesPerPixel: 2, maxDepth: 4))",
+                "24x13"
+            },
+            {
+                "sdf_sculpture",
+                "rt.render(build(imageWidth: 32, samplesPerPixel: 4, maxDepth: 6))",
+                "32x18"
+            },
+        };
+
+        List<String> nodeArgs = new ArrayList<>();
+        nodeArgs.add("-e");
         String runnerJs =
                 """
                 const fs = require('fs');
-                const [bbWasm, rtWasm, sceneWasm, facadePath, scenePath] = process.argv.slice(1);
+                const [bbWasm, rtWasm, facadePath, ...triples] = process.argv.slice(1);
                 const mjs = (wasm) => require('url').pathToFileURL(wasm.replace(/\\.wasm$/, '.mjs')).href;
                 (async () => {
+                  const bbMod = await import(mjs(bbWasm));
+                  const bbBytes = fs.readFileSync(bbWasm);
                   const rtMod = await import(mjs(rtWasm));
+                  const rtBytes = fs.readFileSync(rtWasm);
+                  const facadeSrc = fs.readFileSync(facadePath, 'utf8');
                   let pixels = null, width = 0;
                   const image = {
                     begin(w, h) { width = w; pixels = new Uint8Array(w * h * 3); },
@@ -176,51 +212,82 @@ public class BabbleBabbleWasmTestCase {
                     return h.toString(16);
                   };
                   const link = async () => {
-                    const rt = await rtMod.instantiateBabble(fs.readFileSync(rtWasm), { imports: { image } });
+                    const rt = await rtMod.instantiateBabble(rtBytes, { imports: { image } });
                     rt.exports._start();
                     return rt.exports;
                   };
                   const out = [];
-                  const interpreted = await link();
-                  await (await import(mjs(bbWasm))).runWasmBytes(fs.readFileSync(bbWasm), {
-                    host: {
-                      raytracer: interpreted,
-                      playground: {
-                        getSource: () => fs.readFileSync(scenePath, 'utf8'),
-                        loadModule: (spec) => spec === 'raytracer.ba' ? fs.readFileSync(facadePath, 'utf8') : null,
-                        writeOut: (s) => out.push(s),
-                        writeResult: (s) => out.push('RES:' + s),
-                        writeError: (s) => out.push('ERR:' + s),
+                  let firstInterpreted = null;
+                  let firstHash = null;
+                  for (let i = 0; i < triples.length; i += 3) {
+                    const name = triples[i];
+                    const scenePath = triples[i + 1];
+                    const sceneWasm = triples[i + 2];
+                    const interpreted = await link();
+                    let res = '';
+                    await bbMod.runWasmBytes(bbBytes, {
+                      host: {
+                        raytracer: interpreted,
+                        playground: {
+                          getSource: () => fs.readFileSync(scenePath, 'utf8'),
+                          loadModule: (spec) => spec === 'raytracer.ba' ? facadeSrc : null,
+                          writeOut: (s) => out.push('OUT:' + s),
+                          writeResult: (s) => { res = s; },
+                          writeError: (s) => { throw new Error(name + ': ' + s); },
+                        },
                       },
-                    },
-                  });
-                  const interpretedHash = hash();
-                  await (await import(mjs(sceneWasm))).runWasmBytes(fs.readFileSync(sceneWasm), {
-                    host: { raytracer: await link() },
-                  });
-                  out.push(interpretedHash === hash() ? 'SAME' : 'DIFFERENT');
-                  interpreted.orbit(90.0, 10.0);
-                  out.push('H:' + interpreted.rerender(1));
-                  out.push(hash() === interpretedHash ? 'UNMOVED' : 'ORBITED');
+                    });
+                    const interpretedHash = hash();
+                    if (firstInterpreted === null) {
+                      firstInterpreted = interpreted;
+                      firstHash = interpretedHash;
+                    }
+                    await (await import(mjs(sceneWasm))).runWasmBytes(fs.readFileSync(sceneWasm), {
+                      host: { raytracer: await link() },
+                    });
+                    out.push(name + ':' + res + ':' + (interpretedHash === hash() ? 'SAME' : 'DIFFERENT'));
+                  }
+                  firstInterpreted.orbit(90.0, 10.0);
+                  out.push('H:' + firstInterpreted.rerender(1));
+                  out.push(hash() === firstHash ? 'UNMOVED' : 'ORBITED');
                   out.push('NONE:' + (await link()).rerender(1));
                   process.stdout.write(out.join('\\n'));
                 })().catch((e) => { console.error(e); process.exit(1); });
                 """;
-        Process p =
-                nodeProcess(
-                                "-e",
-                                runnerJs,
-                                bbWasm.toString(),
-                                rtWasm.toString(),
-                                sceneWasm.toString(),
-                                guestDir.resolve("raytracer.ba").toString(),
-                                tmp.resolve("scene.ba").toString())
-                        .start();
+        nodeArgs.add(runnerJs);
+        nodeArgs.add(bbWasm.toString());
+        nodeArgs.add(rtWasm.toString());
+        nodeArgs.add(guestFacade.toString());
+
+        List<String> expectedLines = new ArrayList<>();
+        for (String[] c : cases) {
+            String name = c[0];
+            String call = c[1];
+            String expectedSize = c[2];
+            String sceneSrc =
+                    Files.readString(scenesDir.resolve(name + ".ba"), StandardCharsets.UTF_8)
+                            + "\n"
+                            + call
+                            + "\n";
+            Path sceneBa = tmp.resolve(name + "_guest.ba");
+            Path sceneWasm = tmp.resolve(name + "_guest.wasm");
+            Files.writeString(sceneBa, sceneSrc, StandardCharsets.UTF_8);
+            compileWasm(sceneBa, sceneWasm);
+            nodeArgs.add(name);
+            nodeArgs.add(sceneBa.toString());
+            nodeArgs.add(sceneWasm.toString());
+            expectedLines.add(name + ":" + expectedSize + ":SAME");
+        }
+        expectedLines.add("H:27");
+        expectedLines.add("ORBITED");
+        expectedLines.add("NONE:-1");
+
+        Process p = nodeProcess(nodeArgs.toArray(String[]::new)).start();
         String stdout = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
         String stderr = new String(p.getErrorStream().readAllBytes(), StandardCharsets.UTF_8);
         Assertions.assertEquals(0, p.waitFor(), "raytracer demo failed: " + stderr + stdout);
         Assertions.assertEquals(
-                "RES:48x27\nSAME\nH:27\nORBITED\nNONE:-1", stdout, "stderr: " + stderr);
+                String.join("\n", expectedLines), stdout, "stderr: " + stderr);
     }
 
     private static Path compileWasm(Path entry, Path outWasm) throws Exception {
@@ -301,6 +368,48 @@ public class BabbleBabbleWasmTestCase {
                                 .orElse("")
                                 .contains("javascript"),
                         "Expected JS Content-Type for " + jsFile);
+            }
+
+            HttpResponse<String> facadeResp =
+                    client.send(
+                            HttpRequest.newBuilder(URI.create(server.url() + "guest/raytracer.ba"))
+                                    .GET()
+                                    .build(),
+                            HttpResponse.BodyHandlers.ofString());
+            Assertions.assertEquals(200, facadeResp.statusCode());
+            Assertions.assertTrue(facadeResp.body().contains("export def render"));
+
+            Path sharedScenesDir = BabbleBabblePaths.resolve("examples/raytracer/scenes");
+            Path copiedScenesDir = PLAYGROUND_HTML_DIR.resolve("target/scenes");
+            for (String sceneName :
+                    List.of(
+                            "weekend_cover",
+                            "three_spheres",
+                            "triceratops",
+                            "cornell_box",
+                            "sdf_cube",
+                            "sdf_sculpture")) {
+                Assertions.assertTrue(
+                        resp.body().contains("value=\"" + sceneName + "\""),
+                        "playground.html should list preset " + sceneName);
+                Assertions.assertTrue(
+                        Files.exists(sharedScenesDir.resolve(sceneName + ".ba")),
+                        "Missing shared scene " + sceneName + ".ba");
+                if (Files.isDirectory(copiedScenesDir)) {
+                    HttpResponse<String> sceneResp =
+                            client.send(
+                                    HttpRequest.newBuilder(
+                                                    URI.create(
+                                                            server.url()
+                                                                    + "target/scenes/"
+                                                                    + sceneName
+                                                                    + ".ba"))
+                                            .GET()
+                                            .build(),
+                                    HttpResponse.BodyHandlers.ofString());
+                    Assertions.assertEquals(200, sceneResp.statusCode());
+                    Assertions.assertTrue(sceneResp.body().contains("import(\"raytracer.ba\")"));
+                }
             }
         }
     }

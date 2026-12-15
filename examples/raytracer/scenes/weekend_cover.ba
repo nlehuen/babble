@@ -1,20 +1,13 @@
 # Book 1 Chapter 14 cover scene ("Where Next?"): 22x22 randomized marble grid + 3 hero spheres.
 
-def Rng = import("std/sys").Lcg32
-def Vec3 = import("../core/vec3.ba").Vec3
-def Lambertian = import("../core/materials.ba").Lambertian
-def Metal = import("../core/materials.ba").Metal
-def Dielectric = import("../core/materials.ba").Dielectric
-def Sphere = import("../core/geometry/sphere.ba").Sphere
-def HittableList = import("../core/geometry/hittable_list.ba").HittableList
-def BVHNode = import("../core/geometry/bvh.ba").BVHNode
-def Camera = import("../core/camera.ba").Camera
-def Scene = import("../core/scene.ba").Scene
+def rt = import("raytracer.ba")
+def Rng = rt.Rng
+def Vec3 = rt.Vec3
 
-export def buildList = fn (rng: mut Rng = Rng(2026), gridRadius: int = 11): mut unique HittableList -> (
-    def world = HittableList()
+export def buildList = fn (rng: mut Rng = Rng(2026), gridRadius: int = 11): mut unique rt.HittableList -> (
+    def world = rt.HittableList()
 
-    world.add(Sphere(Vec3(0.0, -1000.0, 0.0), 1000.0, Lambertian(Vec3(0.5, 0.5, 0.5))))
+    world.add(rt.Sphere(Vec3(0.0, -1000.0, 0.0), 1000.0, rt.Lambertian(Vec3(0.5, 0.5, 0.5))))
 
     for a in -gridRadius..<gridRadius do (
         for b in -gridRadius..<gridRadius do (
@@ -31,20 +24,20 @@ export def buildList = fn (rng: mut Rng = Rng(2026), gridRadius: int = 11): mut 
 
             if chooseMat < 0.8 then (
                 def albedo: Vec3 = Vec3.random(rng) * Vec3.random(rng)
-                world.add(Sphere(center, 0.2, Lambertian(albedo)))
+                world.add(rt.Sphere(center, 0.2, rt.Lambertian(albedo)))
             ) else if chooseMat < 0.95 then (
                 def albedo: Vec3 = Vec3.randomRange(rng, 0.5, 1.0)
                 def fuzz: double = rng.nextRange(0.0, 0.5)
-                world.add(Sphere(center, 0.2, Metal(albedo, fuzz)))
+                world.add(rt.Sphere(center, 0.2, rt.Metal(albedo, fuzz)))
             ) else (
-                world.add(Sphere(center, 0.2, Dielectric(1.5)))
+                world.add(rt.Sphere(center, 0.2, rt.Dielectric(1.5)))
             )
         )
     )
 
-    world.add(Sphere(Vec3(0.0, 1.0, 0.0), 1.0, Dielectric(1.5)))
-    world.add(Sphere(Vec3(-4.0, 1.0, 0.0), 1.0, Lambertian(Vec3(0.4, 0.2, 0.1))))
-    world.add(Sphere(Vec3(4.0, 1.0, 0.0), 1.0, Metal(Vec3(0.7, 0.6, 0.5), 0.0)))
+    world.add(rt.Sphere(Vec3(0.0, 1.0, 0.0), 1.0, rt.Dielectric(1.5)))
+    world.add(rt.Sphere(Vec3(-4.0, 1.0, 0.0), 1.0, rt.Lambertian(Vec3(0.4, 0.2, 0.1))))
+    world.add(rt.Sphere(Vec3(4.0, 1.0, 0.0), 1.0, rt.Metal(Vec3(0.7, 0.6, 0.5), 0.0)))
 
     world
 )
@@ -55,10 +48,10 @@ export def build = fn (
     maxDepth: int = 12,
     gridRadius: int = 11,
     seed: int = 2026
-): Scene -> (
+): rt.Scene -> (
     def rng = Rng(seed)
     def worldList = buildList(rng: rng, gridRadius: gridRadius)
-    def camera: Camera = Camera(
+    def camera: rt.Camera = rt.Camera(
         aspectRatio: 16.0 / 9.0,
         imageWidth: imageWidth,
         samplesPerPixel: samplesPerPixel,
@@ -70,7 +63,7 @@ export def build = fn (
         defocusAngle: 0.6,
         focusDist: 10.0
     )
-    Scene("cover", BVHNode.fromList(worldList), camera, seed)
+    rt.Scene("cover", rt.BVHNode.fromList(worldList), camera, seed)
 )
 
-export def scene = fn (): Scene -> (build())
+export def scene = fn (): rt.Scene -> (build())

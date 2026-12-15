@@ -13,7 +13,7 @@
 
     A `tolerance` > 0 turns on adaptive sampling with `samples` as the per-pixel cap (see core/camera.ba).
 
-    Scenes: cover (default), three-spheres, triceratops, cornell-box, sdf-cube.
+    Scenes: cover (default), three-spheres, triceratops, cornell-box, sdf-cube, sdf-sculpture.
 #)
 
 def func = import("std/func")

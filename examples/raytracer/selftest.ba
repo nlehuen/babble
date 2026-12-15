@@ -176,11 +176,13 @@ def runTests = fn () -> (
     assert(color.packRgb(1, 2, 3) == 66051, "color.packRgb failed")
 
     # 7. Scene registry & pure scanline rendering (`fn calling emit`)
-    assert(registry.SceneId.values().size() == 5, "SceneId.values size failed")
+    assert(registry.SceneId.values().size() == 6, "SceneId.values size failed")
     assert(registry.SceneId.parse("cover") == registry.SceneId.COVER, "SceneId.parse cover failed")
     assert(registry.SceneId.parse("weekend") == registry.SceneId.COVER, "SceneId.parse weekend alias failed")
+    assert(registry.SceneId.parse("spheres") == registry.SceneId.THREE_SPHERES, "SceneId.parse spheres alias failed")
     assert(registry.SceneId.parse("cornell") == registry.SceneId.CORNELL_BOX, "SceneId.parse cornell alias failed")
     assert(registry.SceneId.parse("cube") == registry.SceneId.SDF_CUBE, "SceneId.parse cube alias failed")
+    assert(registry.SceneId.parse("sculpture") == registry.SceneId.SDF_SCULPTURE, "SceneId.parse sculpture alias failed")
     assert(registry.SceneId.fromValue("three-spheres") == registry.SceneId.THREE_SPHERES, "SceneId.fromValue failed")
     assert(registry.SceneId.parse("unknown") == null, "SceneId.parse unknown should return null")
 
@@ -349,7 +351,7 @@ def runTests = fn () -> (
     # Secondary AO bounce originating on the surface (d0 <= outlineWidth) must not self-outline
     assert(outlinedSphere.hit(Ray(Vec3(0.0, 0.0, -1.999), Vec3(0.0, 1.0, 0.0)), 0.001, math.INFINITY) == null, "RaymarchedSdf surface bounce falsely self-outlined")
 
-    # Sculpted CSG Cube demo scene via registry
+    # Sculpted CSG Cube & SDF Sculpture demo scenes via registry
     def sdfScene: core.Scene = registry.buildScene(registry.SceneId.SDF_CUBE, imageWidth: 16, samplesPerPixel: 2, maxDepth: 4)
     assert(sdfScene.camera.imageHeight == 9, "sdf-cube aspect ratio failed")
     var sdfPixels: int = 0
@@ -358,6 +360,15 @@ def runTests = fn () -> (
         sdfPixels += 1
     ))
     assert(sdfPixels == 16, "sdf-cube renderRow pixel count failed")
+
+    def sculpScene: core.Scene = registry.buildScene(registry.SceneId.SDF_SCULPTURE, imageWidth: 16, samplesPerPixel: 2, maxDepth: 4)
+    assert(sculpScene.camera.imageHeight == 9, "sdf-sculpture aspect ratio failed")
+    var sculpPixels: int = 0
+    sculpScene.camera.renderRow(4, sculpScene.world, sculpScene.defaultSeed, fn (x: int, y: int, cr: int, cg: int, cb: int) -> (
+        assert(cr >= 0 and cr <= 255 and cg >= 0 and cg <= 255 and cb >= 0 and cb <= 255, "sdf-sculpture RGB out of range")
+        sculpPixels += 1
+    ))
+    assert(sculpPixels == 16, "sdf-sculpture renderRow pixel count failed")
 
     "selftest-ok"
 )

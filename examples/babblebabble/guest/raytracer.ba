@@ -1,20 +1,21 @@
 #(
-    Scene-description API of the playground's raytracer demo (BIP035-I5), served to
-    `import("raytracer")`.
+    Pure-Babble scene-description API of the playground's raytracer demo (BIP035-I5), served to
+    `import("raytracer.ba")` and matching `examples/raytracer/scenes/raytracer.ba`.
 
-    babblebabble interprets this module, but the ray tracer itself is the pure-Babble core
-    compiled separately to raytracer.wasm (`examples/raytracer/raytracer_link.ba`): every
-    constructor below hands plain numbers to a `wasm.raytracer.*` export, which builds the
-    material, shape or distance field and returns its handle, and `render` traces the world inside
-    raytracer.wasm and streams its pixels to the playground's canvas.
+    Scene constructors (`Vec3`, `Rng`, materials, material fields, coordinate frames, shapes,
+    signed distance fields, `HittableList`, `BVHNode`, `Camera`, and `Scene`) are pure immutable
+    records/classes so every scene in `examples/raytracer/scenes/` runs unmodified in both the
+    standalone raytracer and the WebAssembly playground. Calling `render(...)` lowers the scene
+    graph into `wasm.raytracer.*` handles and traces it inside the compiled `raytracer.wasm`.
 #)
 
+axiom wasm.raytracer.reset: fn io (): int
 axiom wasm.raytracer.clearWorld: fn io (): int
 axiom wasm.raytracer.lambertian: fn io (r: double, g: double, b: double): int
 axiom wasm.raytracer.cosineLambertian: fn io (r: double, g: double, b: double): int
 axiom wasm.raytracer.metal: fn io (r: double, g: double, b: double, fuzz: double): int
 axiom wasm.raytracer.dielectric: fn io (refractionIndex: double): int
-axiom wasm.raytracer.emissive: fn io (r: double, g: double, b: double): int
+axiom wasm.raytracer.emissive: fn io (r: double, g: double, b: double, oneSided: int): int
 axiom wasm.raytracer.toon: fn io (
     r: double,
     g: double,
@@ -24,7 +25,18 @@ axiom wasm.raytracer.toon: fn io (
     sb: double,
     lx: double,
     ly: double,
-    lz: double
+    lz: double,
+    aoProb: double,
+    rampLow: double,
+    rampHigh: double
+): int
+axiom wasm.raytracer.localFrame: fn io (
+    cx: double,
+    cy: double,
+    cz: double,
+    yawDeg: double,
+    pitchDeg: double,
+    rollDeg: double
 ): int
 axiom wasm.raytracer.sphere: fn io (x: double, y: double, z: double, radius: double, mat: int): int
 axiom wasm.raytracer.quad: fn io (
@@ -64,7 +76,18 @@ axiom wasm.raytracer.box: fn io (
 ): int
 axiom wasm.raytracer.translate: fn io (shape: int, dx: double, dy: double, dz: double): int
 axiom wasm.raytracer.rotateY: fn io (shape: int, angleDeg: double): int
-axiom wasm.raytracer.raymarch: fn io (sdf: int, mat: int): int
+axiom wasm.raytracer.raymarch: fn io (
+    sdf: int,
+    mat: int,
+    field: int,
+    maxSteps: int,
+    hitEps: double,
+    normalEps: double,
+    stepScale: double,
+    bboxPadding: double,
+    outlineMat: int,
+    outlineWidth: double
+): int
 axiom wasm.raytracer.sdfSphere: fn io (x: double, y: double, z: double, radius: double): int
 axiom wasm.raytracer.sdfBox: fn io (hx: double, hy: double, hz: double): int
 axiom wasm.raytracer.sdfRoundBox: fn io (hx: double, hy: double, hz: double, radius: double): int
@@ -81,6 +104,34 @@ axiom wasm.raytracer.sdfCapsule: fn io (
 ): int
 axiom wasm.raytracer.sdfCylinder: fn io (radius: double, halfHeight: double): int
 axiom wasm.raytracer.sdfOctahedron: fn io (size: double): int
+axiom wasm.raytracer.sdfEllipsoid: fn io (rx: double, ry: double, rz: double): int
+axiom wasm.raytracer.sdfRoundCone: fn io (
+    ax: double,
+    ay: double,
+    az: double,
+    bx: double,
+    by: double,
+    bz: double,
+    r1: double,
+    r2: double
+): int
+axiom wasm.raytracer.sdfFrillShield: fn io (
+    rx: double,
+    ry: double,
+    lobeAmp: double,
+    halfThick: double,
+    edgeRadius: double,
+    cupCurvature: double
+): int
+axiom wasm.raytracer.sdfFrillStud: fn io (
+    shield: int,
+    angleDeg: double,
+    rx: double,
+    ry: double,
+    rz: double,
+    radialOffset: double
+): int
+axiom wasm.raytracer.sdfPlaceInFrame: fn io (frame: int, inner: int): int
 axiom wasm.raytracer.sdfUnion: fn io (a: int, b: int): int
 axiom wasm.raytracer.sdfIntersection: fn io (a: int, b: int): int
 axiom wasm.raytracer.sdfSubtraction: fn io (base: int, cut: int): int
@@ -95,7 +146,71 @@ axiom wasm.raytracer.sdfRotateY: fn io (inner: int, angleDeg: double): int
 axiom wasm.raytracer.sdfRotateZ: fn io (inner: int, angleDeg: double): int
 axiom wasm.raytracer.sdfScale: fn io (inner: int, factor: double): int
 axiom wasm.raytracer.sdfTwist: fn io (inner: int, rate: double): int
+axiom wasm.raytracer.fieldSolid: fn io (mat: int): int
+axiom wasm.raytracer.fieldTileFloor: fn io (
+    matDark: int,
+    matLight: int,
+    matGrout: int,
+    tileSize: double,
+    groutWidth: double
+): int
+axiom wasm.raytracer.fieldSdfThreshold: fn io (
+    sdf: int,
+    threshold: double,
+    insideMat: int,
+    outsideField: int
+): int
+axiom wasm.raytracer.fieldToonBody: fn io (
+    torsoAndTail: int,
+    legs: int,
+    toes: int,
+    bellyRegion: int,
+    matBody: int,
+    matBelly: int,
+    matCream: int,
+    matInk: int
+): int
+axiom wasm.raytracer.fieldToonFrill: fn io (
+    shield: int,
+    osteoderms: int,
+    headFrame: int,
+    frillFrame: int,
+    matFrill: int,
+    matFrillRim: int,
+    matCream: int,
+    matSoftCrease: int,
+    matInk: int
+): int
+axiom wasm.raytracer.fieldToonFace: fn io (
+    headFrame: int,
+    matHead: int,
+    matCheek: int,
+    matWhite: int,
+    matEyeDark: int,
+    matInk: int
+): int
+axiom wasm.raytracer.fieldToonPacifier: fn io (
+    ringSdf: int,
+    buttonSdf: int,
+    matPacifier: int,
+    matPacifierDark: int,
+    matInk: int
+): int
 axiom wasm.raytracer.add: fn io (shape: int): int
+axiom wasm.raytracer.addAreaLight: fn io (
+    qx: double,
+    qy: double,
+    qz: double,
+    ux: double,
+    uy: double,
+    uz: double,
+    vx: double,
+    vy: double,
+    vz: double,
+    r: double,
+    g: double,
+    b: double
+): int
 axiom wasm.raytracer.skyBackground: fn io (
     br: double,
     bg: double,
@@ -112,22 +227,329 @@ axiom wasm.raytracer.camera: fn io (
     atX: double,
     atY: double,
     atZ: double,
+    upX: double,
+    upY: double,
+    upZ: double,
     fov: double,
     aperture: double,
     focus: double
 ): int
-axiom wasm.raytracer.render: fn io (width: int, aspectRatio: double, samples: int, maxDepth: int, seed: int): int
+axiom wasm.raytracer.render: fn io (
+    width: int,
+    aspectRatio: double,
+    samples: int,
+    maxDepth: int,
+    seed: int
+): int
 
-export def Vec3 = record (x: double, y: double, z: double) (
-    def plus = fn (v: Vec3): Vec3 -> (Vec3(this.x + v.x, this.y + v.y, this.z + v.z))
-    def minus = fn (v: Vec3): Vec3 -> (Vec3(this.x - v.x, this.y - v.y, this.z - v.z))
-    def times = fn (t: double): Vec3 -> (Vec3(this.x * t, this.y * t, this.z * t))
+# --- Deterministic 32-bit LCG PRNG (matches std/sys.Lcg32 bit-for-bit) ---
+
+export def Rng = class (private var seed: int = 1337) (
+    def nextInt = fn mut (): int -> (
+        this.seed = this.seed * 1664525 + 1013904223
+        this.seed
+    )
+
+    def nextDouble = fn mut (): double -> (
+        def s: int = this.nextInt()
+        def u: double = if s < 0 then (s + 2147483648.0) else (1.0 * s)
+        u / 2147483648.0
+    )
+
+    def nextRange = fn mut (minVal: double, maxVal: double): double -> (
+        minVal + (maxVal - minVal) * this.nextDouble()
+    )
 )
 
-# A material, shape or signed distance field held by raytracer.wasm.
-export def Material = record (handle: int)
-export def Hittable = record (handle: int)
-export def Sdf = record (handle: int)
+# --- 3D vector & color ---
+
+export def Vec3 = record (x: double, y: double, z: double) (
+    def neg = fn (): Vec3 -> (Vec3(-this.x, -this.y, -this.z))
+    def plus = fn (v: Vec3): Vec3 -> (Vec3(this.x + v.x, this.y + v.y, this.z + v.z))
+    def minus = fn (v: Vec3): Vec3 -> (Vec3(this.x - v.x, this.y - v.y, this.z - v.z))
+
+    def times = overload (
+        fn (t: double): Vec3 -> (Vec3(this.x * t, this.y * t, this.z * t)),
+        fn (v: Vec3): Vec3 -> (Vec3(this.x * v.x, this.y * v.y, this.z * v.z))
+    )
+
+    def div = fn (t: double): Vec3 -> (this * (1.0 / t))
+    def dot = fn (v: Vec3): double -> (this.x * v.x + this.y * v.y + this.z * v.z)
+
+    def cross = fn (v: Vec3): Vec3 -> (
+        Vec3(
+            this.y * v.z - this.z * v.y,
+            this.z * v.x - this.x * v.z,
+            this.x * v.y - this.y * v.x
+        )
+    )
+
+    def lengthSquared = fn (): double -> (this.x * this.x + this.y * this.y + this.z * this.z)
+    def length = fn (): double -> (java.lang.Math.sqrt(this.lengthSquared()))
+    def unit = fn (): Vec3 -> (this / this.length())
+) static (
+    def zero: Vec3 = this(0.0, 0.0, 0.0)
+    def one: Vec3 = this(1.0, 1.0, 1.0)
+
+    def random = fn (rng: mut Rng): Vec3 -> (
+        this(rng.nextDouble(), rng.nextDouble(), rng.nextDouble())
+    )
+
+    def randomRange = fn (rng: mut Rng, minVal: double, maxVal: double): Vec3 -> (
+        this(
+            rng.nextRange(minVal, maxVal),
+            rng.nextRange(minVal, maxVal),
+            rng.nextRange(minVal, maxVal)
+        )
+    )
+
+    def srgb = fn (r: int, g: int, b: int): Vec3 -> (
+        def rf: double = r / 255.0
+        def gf: double = g / 255.0
+        def bf: double = b / 255.0
+        this(rf * rf, gf * gf, bf * bf)
+    )
+)
+
+export def AreaLight = record (q: Vec3, u: Vec3, v: Vec3, emission: Vec3)
+
+# --- Pure scene-graph interfaces & records ---
+
+export def Material = interface ()
+export def MaterialField = interface ()
+export def Hittable = interface ()
+export def Sdf = interface ()
+export def Background = interface ()
+
+# Materials
+export def Lambertian = record (albedo: Vec3) implements Material
+export def CosineLambertian = record (albedo: Vec3) implements Material
+export def Metal = record (albedo: Vec3, fuzz: double = 0.0) implements Material
+export def Dielectric = record (refractionIndex: double) implements Material
+export def Emissive = record (color: Vec3, oneSided: bool = false) implements Material
+export def Toon = record (
+    baseColor: Vec3,
+    shadowColor: Vec3,
+    lightDir: Vec3,
+    aoProb: double = 0.08,
+    rampLow: double = -0.25,
+    rampHigh: double = 0.70
+) implements Material
+
+# Rigid local coordinate frame
+export def SdfPlaceInFrame = record (frame: LocalFrame, inner: Sdf) implements Sdf
+
+export def LocalFrame = record (
+    center: Vec3,
+    yawDeg: double = 0.0,
+    pitchDeg: double = 0.0,
+    rollDeg: double = 0.0
+) (
+    def place = fn (inner: shared Sdf): SdfPlaceInFrame -> (
+        SdfPlaceInFrame(this, inner)
+    )
+)
+
+# Signed distance fields
+export def SdfSphere = record (center: Vec3, radius: double) implements Sdf static (
+    def atOrigin = fn (radius: double): SdfSphere -> (this(Vec3.zero, radius))
+)
+export def SdfBox = record (halfExtents: Vec3) implements Sdf
+
+def clampPos = fn (x: double): double -> (if x > 0.0 then (x) else (0.0))
+
+export def SdfRoundBox = record (halfExtents: Vec3, radius: double) implements Sdf static (
+    def fromOuter = fn (outerHalfExtents: Vec3, radius: double): SdfRoundBox -> (
+        def r: double = clampPos(radius)
+        this(
+            Vec3(
+                clampPos(outerHalfExtents.x - r),
+                clampPos(outerHalfExtents.y - r),
+                clampPos(outerHalfExtents.z - r)
+            ),
+            r
+        )
+    )
+)
+export def SdfBoxFrame = record (halfExtents: Vec3, thickness: double) implements Sdf
+export def SdfTorus = record (majorRadius: double, minorRadius: double) implements Sdf
+export def SdfCapsule = record (a: Vec3, b: Vec3, radius: double) implements Sdf
+export def SdfCylinder = record (radius: double, halfHeight: double) implements Sdf
+export def SdfOctahedron = record (size: double) implements Sdf
+export def SdfEllipsoid = record (radii: Vec3) implements Sdf
+export def SdfRoundCone = record (a: Vec3, b: Vec3, r1: double, r2: double) implements Sdf
+
+export def SdfFrillStud = record (
+    shield: FrillShieldSdf,
+    angleDeg: double,
+    radii: Vec3,
+    radialOffset: double
+) implements Sdf
+
+export def FrillShieldSdf = record (
+    rx: double,
+    ry: double,
+    lobeAmp: double,
+    halfThick: double,
+    edgeRadius: double,
+    cupCurvature: double
+) implements Sdf (
+    def stud = fn (angleDeg: double, radii: Vec3, radialOffset: double = 0.016): SdfFrillStud -> (
+        SdfFrillStud(this, angleDeg, radii, radialOffset)
+    )
+)
+
+export def SdfUnion = record (a: Sdf, b: Sdf) implements Sdf
+export def SdfIntersection = record (a: Sdf, b: Sdf) implements Sdf
+export def SdfSubtraction = record (base: Sdf, cut: Sdf) implements Sdf
+export def SdfSmoothUnion = record (a: Sdf, b: Sdf, k: double) implements Sdf
+export def SdfSmoothSubtraction = record (base: Sdf, cut: Sdf, k: double) implements Sdf
+export def SdfSmoothIntersection = record (a: Sdf, b: Sdf, k: double) implements Sdf
+export def SdfRound = record (inner: Sdf, radius: double) implements Sdf
+export def SdfOnion = record (inner: Sdf, thickness: double) implements Sdf
+export def SdfTranslate = record (inner: Sdf, offset: Vec3) implements Sdf
+export def SdfRotateX = record (inner: Sdf, angleDeg: double) implements Sdf
+export def SdfRotateY = record (inner: Sdf, angleDeg: double) implements Sdf
+export def SdfRotateZ = record (inner: Sdf, angleDeg: double) implements Sdf
+export def SdfScale = record (inner: Sdf, factor: double) implements Sdf
+export def SdfTwist = record (inner: Sdf, rate: double) implements Sdf
+
+# Material fields
+export def SolidMaterialField = record (mat: Material) implements MaterialField
+export def TileFloorMaterialField = record (
+    matDark: Material,
+    matLight: Material,
+    matGrout: Material,
+    tileSize: double = 1.0,
+    groutWidth: double = 0.025
+) implements MaterialField
+export def SdfThresholdMaterialField = record (
+    sdf: Sdf,
+    threshold: double,
+    insideMat: Material,
+    outsideField: MaterialField
+) implements MaterialField
+export def ToonBodyMaterialField = record (
+    torsoAndTail: Sdf,
+    legs: Sdf,
+    toes: Sdf,
+    bellyRegion: Sdf,
+    matBody: Material,
+    matBelly: Material,
+    matCream: Material,
+    matInk: Material
+) implements MaterialField
+export def ToonFrillMaterialField = record (
+    shield: FrillShieldSdf,
+    osteoderms: Sdf,
+    headFrame: LocalFrame,
+    frillFrame: LocalFrame,
+    matFrill: Material,
+    matFrillRim: Material,
+    matCream: Material,
+    matSoftCrease: Material,
+    matInk: Material
+) implements MaterialField
+export def ToonFaceMaterialField = record (
+    headFrame: LocalFrame,
+    matHead: Material,
+    matCheek: Material,
+    matWhite: Material,
+    matEyeDark: Material,
+    matInk: Material
+) implements MaterialField
+export def ToonPacifierMaterialField = record (
+    ringSdf: Sdf,
+    buttonSdf: Sdf,
+    matPacifier: Material,
+    matPacifierDark: Material,
+    matInk: Material
+) implements MaterialField
+
+# Shapes & containers
+export def Sphere = record (center: Vec3, radius: double, mat: Material) implements Hittable
+export def Quad = record (q: Vec3, u: Vec3, v: Vec3, mat: Material) implements Hittable static (
+    def fromLight = fn (light: AreaLight, oneSided: bool = true): Quad -> (
+        this(light.q, light.u, light.v, Emissive(light.emission, oneSided))
+    )
+)
+export def QuadLight = record (q: Vec3, u: Vec3, v: Vec3, emission: Vec3) implements Hittable
+export def Box = record (a: Vec3, b: Vec3, mat: Material) implements Hittable
+export def Translate = record (target: Hittable, offset: Vec3) implements Hittable
+export def RotateY = record (target: Hittable, angleDeg: double) implements Hittable
+export def RaymarchedSdf = record (
+    sdf: Sdf,
+    mat: Material,
+    materialField: MaterialField? = null,
+    maxSteps: int = 128,
+    hitEps: double = 0.0005,
+    normalEps: double = 0.00025,
+    stepScale: double = 1.0,
+    bboxPadding: double = 0.01,
+    outlineMat: Material? = null,
+    outlineWidth: double = 0.0
+) implements Hittable
+
+export def HittableList = class () implements Hittable (
+    private def items: mut list of Hittable = list of Hittable ()
+
+    def size = fn (): int -> (this.items.size())
+
+    def add = fn mut (item: shared Hittable): void -> (
+        this.items.add(item)
+        null
+    )
+
+    def get = fn (index: int): shared Hittable -> (this.items.get(index))
+
+    def toList = fn (): mut unique list of Hittable -> (
+        def out = list of Hittable ()
+        for h in this.items do (
+            out.add(h)
+        )
+        out
+    )
+)
+
+export def HittableGroup = record (items: list of Hittable) implements Hittable
+
+export def BVHNode = class () static (
+    def fromList = fn (items: HittableList): HittableGroup -> (
+        HittableGroup(freeze(items.toList()))
+    )
+)
+
+# View, background and scene
+export def SkyBackground = record (
+    bottom: Vec3 = Vec3(1.0, 1.0, 1.0),
+    top: Vec3 = Vec3(0.5, 0.7, 1.0)
+) implements Background
+
+export def SolidBackground = record (color: Vec3) implements Background
+
+export def Camera = record (
+    aspectRatio: double = 16.0 / 9.0,
+    imageWidth: int = 320,
+    samplesPerPixel: int = 64,
+    maxDepth: int = 10,
+    vfov: double = 20.0,
+    lookFrom: Vec3 = Vec3(13.0, 2.0, 3.0),
+    lookAt: Vec3 = Vec3(0.0, 0.0, 0.0),
+    vup: Vec3 = Vec3(0.0, 1.0, 0.0),
+    defocusAngle: double = 0.0,
+    focusDist: double = 10.0,
+    background: Background = SkyBackground(),
+    lights: list? of AreaLight = null
+)
+
+export def Scene = record (
+    name: string,
+    world: Hittable,
+    camera: Camera,
+    defaultSeed: int = 2026
+)
+
+# --- Lowering to raytracer.wasm handles ---
 
 def checked = fn (what: string, handle: int): int -> (
     if handle < 0 then (
@@ -136,206 +558,341 @@ def checked = fn (what: string, handle: int): int -> (
     handle
 )
 
-def material = fn (handle: int): Material -> (Material(checked("a material", handle)))
-def shape = fn (handle: int): Hittable -> (Hittable(checked("a shape", handle)))
-def sdf = fn (handle: int): Sdf -> (Sdf(checked("a distance field", handle)))
-
-# --- Materials ---
-
-export def Lambertian = fn io (albedo: Vec3): Material -> (
-    material(wasm.raytracer.lambertian(albedo.x, albedo.y, albedo.z))
+def lowerFrame = fn io (f: LocalFrame): int -> (
+    def c = f.center
+    checked("a coordinate frame", wasm.raytracer.localFrame(c.x, c.y, c.z, f.yawDeg, f.pitchDeg, f.rollDeg))
 )
 
-export def CosineLambertian = fn io (albedo: Vec3): Material -> (
-    material(wasm.raytracer.cosineLambertian(albedo.x, albedo.y, albedo.z))
+def lowerMaterial = fn io (m: Material): int -> (
+    if m is Lambertian then (
+        def a = m.albedo
+        checked("a material", wasm.raytracer.lambertian(a.x, a.y, a.z))
+    ) else if m is CosineLambertian then (
+        def a = m.albedo
+        checked("a material", wasm.raytracer.cosineLambertian(a.x, a.y, a.z))
+    ) else if m is Metal then (
+        def a = m.albedo
+        checked("a material", wasm.raytracer.metal(a.x, a.y, a.z, m.fuzz))
+    ) else if m is Dielectric then (
+        checked("a material", wasm.raytracer.dielectric(m.refractionIndex))
+    ) else if m is Emissive then (
+        def c = m.color
+        checked("a material", wasm.raytracer.emissive(c.x, c.y, c.z, if m.oneSided then (1) else (0)))
+    ) else if m is Toon then (
+        def b = m.baseColor
+        def s = m.shadowColor
+        def l = m.lightDir
+        checked(
+            "a material",
+            wasm.raytracer.toon(b.x, b.y, b.z, s.x, s.y, s.z, l.x, l.y, l.z, m.aoProb, m.rampLow, m.rampHigh)
+        )
+    ) else (
+        throw exception("Unsupported Material in raytracer.wasm")
+    )
 )
 
-export def Metal = fn io (albedo: Vec3, fuzz: double = 0.0): Material -> (
-    material(wasm.raytracer.metal(albedo.x, albedo.y, albedo.z, fuzz))
+def lowerSdf = fn io (s: Sdf): int -> (
+    if s is SdfSphere then (
+        def c = s.center
+        checked("a distance field", wasm.raytracer.sdfSphere(c.x, c.y, c.z, s.radius))
+    ) else if s is SdfBox then (
+        def h = s.halfExtents
+        checked("a distance field", wasm.raytracer.sdfBox(h.x, h.y, h.z))
+    ) else if s is SdfRoundBox then (
+        def h = s.halfExtents
+        checked("a distance field", wasm.raytracer.sdfRoundBox(h.x, h.y, h.z, s.radius))
+    ) else if s is SdfBoxFrame then (
+        def h = s.halfExtents
+        checked("a distance field", wasm.raytracer.sdfBoxFrame(h.x, h.y, h.z, s.thickness))
+    ) else if s is SdfTorus then (
+        checked("a distance field", wasm.raytracer.sdfTorus(s.majorRadius, s.minorRadius))
+    ) else if s is SdfCapsule then (
+        def a = s.a
+        def b = s.b
+        checked("a distance field", wasm.raytracer.sdfCapsule(a.x, a.y, a.z, b.x, b.y, b.z, s.radius))
+    ) else if s is SdfCylinder then (
+        checked("a distance field", wasm.raytracer.sdfCylinder(s.radius, s.halfHeight))
+    ) else if s is SdfOctahedron then (
+        checked("a distance field", wasm.raytracer.sdfOctahedron(s.size))
+    ) else if s is SdfEllipsoid then (
+        def r = s.radii
+        checked("a distance field", wasm.raytracer.sdfEllipsoid(r.x, r.y, r.z))
+    ) else if s is SdfRoundCone then (
+        def a = s.a
+        def b = s.b
+        checked("a distance field", wasm.raytracer.sdfRoundCone(a.x, a.y, a.z, b.x, b.y, b.z, s.r1, s.r2))
+    ) else if s is FrillShieldSdf then (
+        checked(
+            "a distance field",
+            wasm.raytracer.sdfFrillShield(s.rx, s.ry, s.lobeAmp, s.halfThick, s.edgeRadius, s.cupCurvature)
+        )
+    ) else if s is SdfFrillStud then (
+        def sh = lowerSdf(s.shield)
+        def r = s.radii
+        checked("a distance field", wasm.raytracer.sdfFrillStud(sh, s.angleDeg, r.x, r.y, r.z, s.radialOffset))
+    ) else if s is SdfPlaceInFrame then (
+        checked("a distance field", wasm.raytracer.sdfPlaceInFrame(lowerFrame(s.frame), lowerSdf(s.inner)))
+    ) else if s is SdfUnion then (
+        checked("a distance field", wasm.raytracer.sdfUnion(lowerSdf(s.a), lowerSdf(s.b)))
+    ) else if s is SdfIntersection then (
+        checked("a distance field", wasm.raytracer.sdfIntersection(lowerSdf(s.a), lowerSdf(s.b)))
+    ) else if s is SdfSubtraction then (
+        checked("a distance field", wasm.raytracer.sdfSubtraction(lowerSdf(s.base), lowerSdf(s.cut)))
+    ) else if s is SdfSmoothUnion then (
+        checked("a distance field", wasm.raytracer.sdfSmoothUnion(lowerSdf(s.a), lowerSdf(s.b), s.k))
+    ) else if s is SdfSmoothSubtraction then (
+        checked("a distance field", wasm.raytracer.sdfSmoothSubtraction(lowerSdf(s.base), lowerSdf(s.cut), s.k))
+    ) else if s is SdfSmoothIntersection then (
+        checked("a distance field", wasm.raytracer.sdfSmoothIntersection(lowerSdf(s.a), lowerSdf(s.b), s.k))
+    ) else if s is SdfRound then (
+        checked("a distance field", wasm.raytracer.sdfRound(lowerSdf(s.inner), s.radius))
+    ) else if s is SdfOnion then (
+        checked("a distance field", wasm.raytracer.sdfOnion(lowerSdf(s.inner), s.thickness))
+    ) else if s is SdfTranslate then (
+        def d = s.offset
+        checked("a distance field", wasm.raytracer.sdfTranslate(lowerSdf(s.inner), d.x, d.y, d.z))
+    ) else if s is SdfRotateX then (
+        checked("a distance field", wasm.raytracer.sdfRotateX(lowerSdf(s.inner), s.angleDeg))
+    ) else if s is SdfRotateY then (
+        checked("a distance field", wasm.raytracer.sdfRotateY(lowerSdf(s.inner), s.angleDeg))
+    ) else if s is SdfRotateZ then (
+        checked("a distance field", wasm.raytracer.sdfRotateZ(lowerSdf(s.inner), s.angleDeg))
+    ) else if s is SdfScale then (
+        checked("a distance field", wasm.raytracer.sdfScale(lowerSdf(s.inner), s.factor))
+    ) else if s is SdfTwist then (
+        checked("a distance field", wasm.raytracer.sdfTwist(lowerSdf(s.inner), s.rate))
+    ) else (
+        throw exception("Unsupported Sdf in raytracer.wasm")
+    )
 )
 
-export def Dielectric = fn io (refractionIndex: double): Material -> (
-    material(wasm.raytracer.dielectric(refractionIndex))
+def lowerField = fn io (f: MaterialField): int -> (
+    if f is SolidMaterialField then (
+        checked("a material field", wasm.raytracer.fieldSolid(lowerMaterial(f.mat)))
+    ) else if f is TileFloorMaterialField then (
+        checked(
+            "a material field",
+            wasm.raytracer.fieldTileFloor(
+                lowerMaterial(f.matDark),
+                lowerMaterial(f.matLight),
+                lowerMaterial(f.matGrout),
+                f.tileSize,
+                f.groutWidth
+            )
+        )
+    ) else if f is SdfThresholdMaterialField then (
+        checked(
+            "a material field",
+            wasm.raytracer.fieldSdfThreshold(
+                lowerSdf(f.sdf),
+                f.threshold,
+                lowerMaterial(f.insideMat),
+                lowerField(f.outsideField)
+            )
+        )
+    ) else if f is ToonBodyMaterialField then (
+        checked(
+            "a material field",
+            wasm.raytracer.fieldToonBody(
+                lowerSdf(f.torsoAndTail),
+                lowerSdf(f.legs),
+                lowerSdf(f.toes),
+                lowerSdf(f.bellyRegion),
+                lowerMaterial(f.matBody),
+                lowerMaterial(f.matBelly),
+                lowerMaterial(f.matCream),
+                lowerMaterial(f.matInk)
+            )
+        )
+    ) else if f is ToonFrillMaterialField then (
+        checked(
+            "a material field",
+            wasm.raytracer.fieldToonFrill(
+                lowerSdf(f.shield),
+                lowerSdf(f.osteoderms),
+                lowerFrame(f.headFrame),
+                lowerFrame(f.frillFrame),
+                lowerMaterial(f.matFrill),
+                lowerMaterial(f.matFrillRim),
+                lowerMaterial(f.matCream),
+                lowerMaterial(f.matSoftCrease),
+                lowerMaterial(f.matInk)
+            )
+        )
+    ) else if f is ToonFaceMaterialField then (
+        checked(
+            "a material field",
+            wasm.raytracer.fieldToonFace(
+                lowerFrame(f.headFrame),
+                lowerMaterial(f.matHead),
+                lowerMaterial(f.matCheek),
+                lowerMaterial(f.matWhite),
+                lowerMaterial(f.matEyeDark),
+                lowerMaterial(f.matInk)
+            )
+        )
+    ) else if f is ToonPacifierMaterialField then (
+        checked(
+            "a material field",
+            wasm.raytracer.fieldToonPacifier(
+                lowerSdf(f.ringSdf),
+                lowerSdf(f.buttonSdf),
+                lowerMaterial(f.matPacifier),
+                lowerMaterial(f.matPacifierDark),
+                lowerMaterial(f.matInk)
+            )
+        )
+    ) else (
+        throw exception("Unsupported MaterialField in raytracer.wasm")
+    )
 )
 
-export def Emissive = fn io (color: Vec3): Material -> (
-    material(wasm.raytracer.emissive(color.x, color.y, color.z))
+def lowerShape = fn io (h: Hittable): int -> (
+    if h is Sphere then (
+        def c = h.center
+        checked("a shape", wasm.raytracer.sphere(c.x, c.y, c.z, h.radius, lowerMaterial(h.mat)))
+    ) else if h is Quad then (
+        def q = h.q
+        def u = h.u
+        def v = h.v
+        checked("a shape", wasm.raytracer.quad(q.x, q.y, q.z, u.x, u.y, u.z, v.x, v.y, v.z, lowerMaterial(h.mat)))
+    ) else if h is QuadLight then (
+        def q = h.q
+        def u = h.u
+        def v = h.v
+        def e = h.emission
+        checked("a shape", wasm.raytracer.quadLight(q.x, q.y, q.z, u.x, u.y, u.z, v.x, v.y, v.z, e.x, e.y, e.z))
+    ) else if h is Box then (
+        def a = h.a
+        def b = h.b
+        checked("a shape", wasm.raytracer.box(a.x, a.y, a.z, b.x, b.y, b.z, lowerMaterial(h.mat)))
+    ) else if h is Translate then (
+        def d = h.offset
+        checked("a shape", wasm.raytracer.translate(lowerShape(h.target), d.x, d.y, d.z))
+    ) else if h is RotateY then (
+        checked("a shape", wasm.raytracer.rotateY(lowerShape(h.target), h.angleDeg))
+    ) else if h is RaymarchedSdf then (
+        def mf = h.materialField
+        def om = h.outlineMat
+        checked(
+            "a shape",
+            wasm.raytracer.raymarch(
+                lowerSdf(h.sdf),
+                lowerMaterial(h.mat),
+                if mf != null then (lowerField(mf)) else (-1),
+                h.maxSteps,
+                h.hitEps,
+                h.normalEps,
+                h.stepScale,
+                h.bboxPadding,
+                if om != null then (lowerMaterial(om)) else (-1),
+                h.outlineWidth
+            )
+        )
+    ) else (
+        throw exception("Unsupported Hittable shape in raytracer.wasm")
+    )
 )
 
-export def Toon = fn io (baseColor: Vec3, shadowColor: Vec3, lightDir: Vec3): Material -> (
-    def b = baseColor
-    def s = shadowColor
-    def l = lightDir
-    material(wasm.raytracer.toon(b.x, b.y, b.z, s.x, s.y, s.z, l.x, l.y, l.z))
+def addHittable = fn io (h: Hittable): void -> (
+    if h is HittableGroup then (
+        for item in h.items do (
+            addHittable(item)
+        )
+    ) else if h is HittableList then (
+        var i = 0
+        while i < h.size() do (
+            addHittable(h.get(i))
+            i += 1
+        )
+    ) else (
+        checked("a shape", wasm.raytracer.add(lowerShape(h)))
+    )
+    null
 )
 
-# --- Shapes ---
-
-export def Sphere = fn io (center: Vec3, radius: double, mat: Material): Hittable -> (
-    shape(wasm.raytracer.sphere(center.x, center.y, center.z, radius, mat.handle))
-)
-
-export def Quad = fn io (q: Vec3, u: Vec3, v: Vec3, mat: Material): Hittable -> (
-    shape(wasm.raytracer.quad(q.x, q.y, q.z, u.x, u.y, u.z, v.x, v.y, v.z, mat.handle))
-)
-
-# A one-sided emissive quad that the camera also samples directly as an area light.
-export def QuadLight = fn io (q: Vec3, u: Vec3, v: Vec3, emission: Vec3): Hittable -> (
-    def e = emission
-    shape(wasm.raytracer.quadLight(q.x, q.y, q.z, u.x, u.y, u.z, v.x, v.y, v.z, e.x, e.y, e.z))
-)
-
-export def Box = fn io (a: Vec3, b: Vec3, mat: Material): Hittable -> (
-    shape(wasm.raytracer.box(a.x, a.y, a.z, b.x, b.y, b.z, mat.handle))
-)
-
-export def Translate = fn io (target: Hittable, offset: Vec3): Hittable -> (
-    shape(wasm.raytracer.translate(target.handle, offset.x, offset.y, offset.z))
-)
-
-export def RotateY = fn io (target: Hittable, angleDeg: double): Hittable -> (
-    shape(wasm.raytracer.rotateY(target.handle, angleDeg))
-)
-
-# Renders a signed distance field by sphere tracing.
-export def RaymarchedSdf = fn io (field: Sdf, mat: Material): Hittable -> (
-    shape(wasm.raytracer.raymarch(field.handle, mat.handle))
-)
-
-# --- Signed distance fields ---
-
-export def SdfSphere = fn io (center: Vec3, radius: double): Sdf -> (
-    sdf(wasm.raytracer.sdfSphere(center.x, center.y, center.z, radius))
-)
-
-export def SdfBox = fn io (halfExtents: Vec3): Sdf -> (
-    sdf(wasm.raytracer.sdfBox(halfExtents.x, halfExtents.y, halfExtents.z))
-)
-
-export def SdfRoundBox = fn io (halfExtents: Vec3, radius: double): Sdf -> (
-    def h = halfExtents
-    sdf(wasm.raytracer.sdfRoundBox(h.x, h.y, h.z, radius))
-)
-
-export def SdfBoxFrame = fn io (halfExtents: Vec3, thickness: double): Sdf -> (
-    def h = halfExtents
-    sdf(wasm.raytracer.sdfBoxFrame(h.x, h.y, h.z, thickness))
-)
-
-export def SdfTorus = fn io (majorRadius: double, minorRadius: double): Sdf -> (
-    sdf(wasm.raytracer.sdfTorus(majorRadius, minorRadius))
-)
-
-export def SdfCapsule = fn io (a: Vec3, b: Vec3, radius: double): Sdf -> (
-    sdf(wasm.raytracer.sdfCapsule(a.x, a.y, a.z, b.x, b.y, b.z, radius))
-)
-
-export def SdfCylinder = fn io (radius: double, halfHeight: double): Sdf -> (
-    sdf(wasm.raytracer.sdfCylinder(radius, halfHeight))
-)
-
-export def SdfOctahedron = fn io (size: double): Sdf -> (
-    sdf(wasm.raytracer.sdfOctahedron(size))
-)
-
-export def SdfUnion = fn io (a: Sdf, b: Sdf): Sdf -> (
-    sdf(wasm.raytracer.sdfUnion(a.handle, b.handle))
-)
-
-export def SdfIntersection = fn io (a: Sdf, b: Sdf): Sdf -> (
-    sdf(wasm.raytracer.sdfIntersection(a.handle, b.handle))
-)
-
-export def SdfSubtraction = fn io (base: Sdf, cut: Sdf): Sdf -> (
-    sdf(wasm.raytracer.sdfSubtraction(base.handle, cut.handle))
-)
-
-export def SdfSmoothUnion = fn io (a: Sdf, b: Sdf, k: double): Sdf -> (
-    sdf(wasm.raytracer.sdfSmoothUnion(a.handle, b.handle, k))
-)
-
-export def SdfSmoothSubtraction = fn io (base: Sdf, cut: Sdf, k: double): Sdf -> (
-    sdf(wasm.raytracer.sdfSmoothSubtraction(base.handle, cut.handle, k))
-)
-
-export def SdfSmoothIntersection = fn io (a: Sdf, b: Sdf, k: double): Sdf -> (
-    sdf(wasm.raytracer.sdfSmoothIntersection(a.handle, b.handle, k))
-)
-
-export def SdfRound = fn io (inner: Sdf, radius: double): Sdf -> (
-    sdf(wasm.raytracer.sdfRound(inner.handle, radius))
-)
-
-export def SdfOnion = fn io (inner: Sdf, thickness: double): Sdf -> (
-    sdf(wasm.raytracer.sdfOnion(inner.handle, thickness))
-)
-
-export def SdfTranslate = fn io (inner: Sdf, offset: Vec3): Sdf -> (
-    sdf(wasm.raytracer.sdfTranslate(inner.handle, offset.x, offset.y, offset.z))
-)
-
-export def SdfRotateX = fn io (inner: Sdf, angleDeg: double): Sdf -> (
-    sdf(wasm.raytracer.sdfRotateX(inner.handle, angleDeg))
-)
-
-export def SdfRotateY = fn io (inner: Sdf, angleDeg: double): Sdf -> (
-    sdf(wasm.raytracer.sdfRotateY(inner.handle, angleDeg))
-)
-
-export def SdfRotateZ = fn io (inner: Sdf, angleDeg: double): Sdf -> (
-    sdf(wasm.raytracer.sdfRotateZ(inner.handle, angleDeg))
-)
-
-export def SdfScale = fn io (inner: Sdf, factor: double): Sdf -> (
-    sdf(wasm.raytracer.sdfScale(inner.handle, factor))
-)
-
-export def SdfTwist = fn io (inner: Sdf, rate: double): Sdf -> (
-    sdf(wasm.raytracer.sdfTwist(inner.handle, rate))
-)
-
-# --- View and rendering ---
-
-export def Camera = record (
-    lookFrom: Vec3 = Vec3(13.0, 2.0, 3.0),
-    lookAt: Vec3 = Vec3(0.0, 0.0, 0.0),
-    vfov: double = 20.0,
-    defocusAngle: double = 0.0,
-    focusDist: double = 10.0
-)
-
-# Vertical gradient sky, or a uniform backdrop.
-export def SkyBackground = record (bottom: Vec3 = Vec3(1.0, 1.0, 1.0), top: Vec3 = Vec3(0.5, 0.7, 1.0))
-export def SolidBackground = record (color: Vec3)
-
-# Traces `world` in raytracer.wasm, drawing it on the playground's canvas, and returns its size.
+# Traces a `Scene` (or a `Hittable` / `HittableList` / `list of Hittable`) in raytracer.wasm,
+# streaming rendered rows to the playground's canvas, and returns `<width>x<height>`.
 # `samples` caps the samples per pixel: raytracer.wasm samples adaptively, stopping early where
 # the image has converged (in rounds of 16, so 16 or fewer samples every pixel uniformly).
 export def render = fn io (
-    world: list of Hittable,
-    camera: Camera = Camera(),
-    background: SkyBackground | SolidBackground = SkyBackground(),
-    width: int = 320,
-    aspectRatio: double = 16.0 / 9.0,
-    samples: int = 64,
-    maxDepth: int = 10,
-    seed: int = 2026
+    target: Scene | Hittable | list of Hittable,
+    camera: Camera? = null,
+    background: Background? = null,
+    width: int = 0,
+    aspectRatio: double = 0.0,
+    samples: int = 0,
+    maxDepth: int = 0,
+    seed: int = -1
 ): string -> (
-    wasm.raytracer.clearWorld()
-    for h in world do (
-        checked("a shape", wasm.raytracer.add(h.handle))
-    )
-    if background is SolidBackground then (
-        def c = background.color
-        wasm.raytracer.solidBackground(c.x, c.y, c.z)
+    wasm.raytracer.reset()
+
+    if target is Scene then (
+        addHittable(target.world)
+    ) else if target is Hittable then (
+        addHittable(target)
     ) else (
-        def b = background.bottom
-        def t = background.top
+        for h in target do (
+            addHittable(h)
+        )
+    )
+
+    def baseCam: Camera = if camera != null then (
+        camera
+    ) else if target is Scene then (
+        target.camera
+    ) else (
+        Camera()
+    )
+
+    def effBg: Background = if background != null then (background) else (baseCam.background)
+    if effBg is SolidBackground then (
+        def c = effBg.color
+        wasm.raytracer.solidBackground(c.x, c.y, c.z)
+    ) else if effBg is SkyBackground then (
+        def b = effBg.bottom
+        def t = effBg.top
         wasm.raytracer.skyBackground(b.x, b.y, b.z, t.x, t.y, t.z)
     )
-    def from = camera.lookFrom
-    def at = camera.lookAt
-    wasm.raytracer.camera(from.x, from.y, from.z, at.x, at.y, at.z, camera.vfov, camera.defocusAngle, camera.focusDist)
-    def height = checked("the image size", wasm.raytracer.render(width, aspectRatio, samples, maxDepth, seed))
-    "" + width + "x" + height
+
+    def camLights = baseCam.lights
+    if camLights != null then (
+        for l in camLights do (
+            def q = l.q
+            def u = l.u
+            def v = l.v
+            def e = l.emission
+            wasm.raytracer.addAreaLight(q.x, q.y, q.z, u.x, u.y, u.z, v.x, v.y, v.z, e.x, e.y, e.z)
+        )
+    )
+
+    def from = baseCam.lookFrom
+    def at = baseCam.lookAt
+    def up = baseCam.vup
+    wasm.raytracer.camera(
+        from.x, from.y, from.z,
+        at.x, at.y, at.z,
+        up.x, up.y, up.z,
+        baseCam.vfov,
+        baseCam.defocusAngle,
+        baseCam.focusDist
+    )
+
+    def effWidth: int = if width > 0 then (width) else (baseCam.imageWidth)
+    def effAspect: double = if aspectRatio > 0.0 then (aspectRatio) else (baseCam.aspectRatio)
+    def effSamples: int = if samples > 0 then (samples) else (baseCam.samplesPerPixel)
+    def effDepth: int = if maxDepth > 0 then (maxDepth) else (baseCam.maxDepth)
+    def effSeed: int = if seed >= 0 then (
+        seed
+    ) else if target is Scene then (
+        target.defaultSeed
+    ) else (
+        2026
+    )
+
+    def height = checked(
+        "the image size",
+        wasm.raytracer.render(effWidth, effAspect, effSamples, effDepth, effSeed)
+    )
+    "" + effWidth + "x" + height
 )

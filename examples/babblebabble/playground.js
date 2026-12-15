@@ -39,12 +39,62 @@ println(log)
 log.size()`,
 };
 
-// Raytracer presets: scene descriptions under ./guest/, fetched on demand.
-const SCENE_FILES = {
-  spheres: './guest/spheres.ba',
-  sdf_sculpture: './guest/sdf_sculpture.ba',
-  cornell_box: './guest/cornell_box.ba',
+// Raytracer presets: shared scene modules from examples/raytracer/scenes/, fetched on demand
+// with an interactive `rt.render(build(...))` entry call appended for the playground editor.
+const SCENE_PRESETS = {
+  weekend_cover: {
+    file: 'weekend_cover.ba',
+    call: 'rt.render(build(imageWidth: 320, samplesPerPixel: 64))',
+  },
+  three_spheres: {
+    file: 'three_spheres.ba',
+    call: 'rt.render(build(imageWidth: 320, samplesPerPixel: 64))',
+  },
+  triceratops: {
+    file: 'triceratops.ba',
+    call: 'rt.render(build(imageWidth: 240, samplesPerPixel: 16))',
+  },
+  cornell_box: {
+    file: 'cornell_box.ba',
+    call: 'rt.render(build(imageWidth: 200, samplesPerPixel: 64))',
+  },
+  sdf_cube: {
+    file: 'sdf_cube.ba',
+    call: 'rt.render(build(imageWidth: 240, samplesPerPixel: 32))',
+  },
+  sdf_sculpture: {
+    file: 'sdf_sculpture.ba',
+    call: 'rt.render(build(imageWidth: 320, samplesPerPixel: 64))',
+  },
 };
+
+async function fetchSceneSource(presetDef) {
+  const candidates = [
+    './scenes/' + presetDef.file,
+    './target/scenes/' + presetDef.file,
+    '../raytracer/scenes/' + presetDef.file,
+  ];
+  let lastErr = null;
+  for (const url of candidates) {
+    try {
+      const resp = await fetch(url);
+      if (!resp.ok) {
+        lastErr = new Error('HTTP ' + resp.status + ' fetching ' + url);
+        continue;
+      }
+      const text = (await resp.text()).trimEnd();
+      return (
+        text +
+        '\n\n# Render in raytracer.wasm (drag the image to orbit, double-click to reset)\n' +
+        presetDef.call +
+        '\n'
+      );
+    } catch (err) {
+      lastErr = err;
+    }
+  }
+  throw lastErr;
+}
 
 // Modules the guest can import, fetched at start-up (imports run synchronously inside Wasm).
 const GUEST_MODULES = {
@@ -69,9 +119,7 @@ preset.addEventListener('change', async () => {
     return;
   }
   try {
-    const resp = await fetch(SCENE_FILES[name]);
-    if (!resp.ok) throw new Error('HTTP ' + resp.status + ' fetching ' + SCENE_FILES[name]);
-    const text = await resp.text();
+    const text = await fetchSceneSource(SCENE_PRESETS[name]);
     if (preset.value === name) editor.value = text;
   } catch (err) {
     output.textContent = String(err);

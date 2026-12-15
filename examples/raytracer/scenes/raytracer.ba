@@ -1,0 +1,65 @@
+# Pure-Babble scene-description API shared by all scenes in `examples/raytracer/scenes/`.
+# In `examples/raytracer`, this module re-exports the pure `core` types directly (`WASM_BARE`-clean);
+# in the `babblebabble` playground, `import("raytracer.ba")` resolves to the Wasm-linked facade.
+
+def core = import("../core/core.ba")
+
+export def Rng = core.Rng
+export def Vec3 = core.Vec3
+export def AreaLight = core.AreaLight
+export def Material = core.Material
+export def Hittable = core.Hittable
+export def Background = core.Background
+export def SkyBackground = core.SkyBackground
+export def SolidBackground = core.SolidBackground
+export def Lambertian = core.Lambertian
+export def CosineLambertian = core.CosineLambertian
+export def Metal = core.Metal
+export def Dielectric = core.Dielectric
+export def Emissive = core.Emissive
+export def Toon = core.Toon
+export def Sphere = core.Sphere
+export def Quad = core.Quad
+export def Box = core.Box
+export def Translate = core.Translate
+export def RotateY = core.RotateY
+export def Sdf = core.Sdf
+export def SdfSphere = core.SdfSphere
+export def SdfBox = core.SdfBox
+export def SdfRoundBox = core.SdfRoundBox
+export def SdfBoxFrame = core.SdfBoxFrame
+export def SdfTorus = core.SdfTorus
+export def SdfCapsule = core.SdfCapsule
+export def SdfCylinder = core.SdfCylinder
+export def SdfOctahedron = core.SdfOctahedron
+export def SdfEllipsoid = core.SdfEllipsoid
+export def SdfRoundCone = core.SdfRoundCone
+export def SdfUnion = core.SdfUnion
+export def SdfIntersection = core.SdfIntersection
+export def SdfSubtraction = core.SdfSubtraction
+export def SdfSmoothUnion = core.SdfSmoothUnion
+export def SdfSmoothSubtraction = core.SdfSmoothSubtraction
+export def SdfSmoothIntersection = core.SdfSmoothIntersection
+export def SdfRound = core.SdfRound
+export def SdfOnion = core.SdfOnion
+export def SdfTranslate = core.SdfTranslate
+export def SdfRotateX = core.SdfRotateX
+export def SdfRotateY = core.SdfRotateY
+export def SdfRotateZ = core.SdfRotateZ
+export def SdfScale = core.SdfScale
+export def SdfTwist = core.SdfTwist
+export def MaterialField = core.MaterialField
+export def SolidMaterialField = core.SolidMaterialField
+export def TileFloorMaterialField = core.TileFloorMaterialField
+export def SdfThresholdMaterialField = core.SdfThresholdMaterialField
+export def LocalFrame = core.LocalFrame
+export def FrillShieldSdf = core.FrillShieldSdf
+export def ToonBodyMaterialField = core.ToonBodyMaterialField
+export def ToonFrillMaterialField = core.ToonFrillMaterialField
+export def ToonFaceMaterialField = core.ToonFaceMaterialField
+export def ToonPacifierMaterialField = core.ToonPacifierMaterialField
+export def RaymarchedSdf = core.RaymarchedSdf
+export def HittableList = core.HittableList
+export def BVHNode = core.BVHNode
+export def Camera = core.Camera
+export def Scene = core.Scene

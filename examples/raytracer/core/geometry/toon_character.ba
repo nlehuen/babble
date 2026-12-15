@@ -1,0 +1,357 @@
+# Pure-Babble 3D character SDF and Toon MaterialField primitives (fluted scalloped shield SDF,
+# local rigid coordinate frame, CSG seam/crease inking, and tangent-plane cartoon facial features).
+
+def math = import("std/math")
+def Vec3 = import("../vec3.ba").Vec3
+def AABB = import("../aabb.ba").AABB
+def Material = import("../interfaces.ba").Material
+def Sdf = import("sdf.ba").Sdf
+def SdfEllipsoid = import("sdf.ba").SdfEllipsoid
+def SdfTranslate = import("sdf_ops.ba").SdfTranslate
+def SdfRotateX = import("sdf_ops.ba").SdfRotateX
+def SdfRotateY = import("sdf_ops.ba").SdfRotateY
+def SdfRotateZ = import("sdf_ops.ba").SdfRotateZ
+def MaterialField = import("raymarched_sdf.ba").MaterialField
+
+# Rigid local coordinate frame (Translate -> RotateY -> RotateX -> RotateZ) supporting both
+# forward SDF placement (`place`) and inverse world-to-local point projection (`toLocal`).
+export def LocalFrame = record (
+    center: Vec3,
+    yawDeg: double = 0.0,
+    pitchDeg: double = 0.0,
+    rollDeg: double = 0.0
+) (
+    private def cosY: double
+    private def sinY: double
+    private def cosX: double
+    private def sinX: double
+    private def cosZ: double
+    private def sinZ: double
+
+    init (
+        def ry: double = math.toRadians(this.yawDeg)
+        def rx: double = math.toRadians(this.pitchDeg)
+        def rz: double = math.toRadians(this.rollDeg)
+        this.cosY = math.cos(ry)
+        this.sinY = math.sin(ry)
+        this.cosX = math.cos(rx)
+        this.sinX = math.sin(rx)
+        this.cosZ = math.cos(rz)
+        this.sinZ = math.sin(rz)
+    )
+
+    def toLocal = fn (p: Vec3): Vec3 -> (
+        def d: Vec3 = p - this.center
+        def rx: double = this.cosY * d.x - this.sinY * d.z
+        def rz: double = this.sinY * d.x + this.cosY * d.z
+        def py: double = this.cosX * d.y + this.sinX * rz
+        def pz: double = -this.sinX * d.y + this.cosX * rz
+        if this.rollDeg == 0.0 then (
+            Vec3(rx, py, pz)
+        ) else (
+            Vec3(this.cosZ * rx + this.sinZ * py, -this.sinZ * rx + this.cosZ * py, pz)
+        )
+    )
+
+    def place = fn (inner: shared Sdf): SdfTranslate -> (
+        if this.rollDeg == 0.0 then (
+            SdfTranslate(SdfRotateY(SdfRotateX(inner, this.pitchDeg), this.yawDeg), this.center)
+        ) else (
+            SdfTranslate(
+                SdfRotateY(SdfRotateX(SdfRotateZ(inner, this.rollDeg), this.pitchDeg), this.yawDeg),
+                this.center
+            )
+        )
+    )
+)
+
+# Broad curved 3D 5-petal cloud-scalloped shield in frill-local coordinates (x, y in fan plane, z normal).
+# Uses |sin(3*theta)| via zero-trig angle-addition recurrence so the 5 visible petals peak at
+# 210, 150, 90, 30, -30 deg with crisp pinched valleys & subtle 3D fluted grooves at 180, 120, 60, 0 deg.
+export def FrillShieldSdf = record (
+    rx: double,
+    ry: double,
+    lobeAmp: double,
+    halfThick: double,
+    edgeRadius: double,
+    cupCurvature: double
+) implements Sdf (
+    private def bbox: AABB
+
+    init (
+        def maxX: double = this.rx + this.lobeAmp + this.edgeRadius + 0.09
+        def maxY: double = this.ry + this.lobeAmp + this.edgeRadius + 0.09
+        def maxR: double = math.max(maxX, maxY)
+        def maxZ: double = this.halfThick + this.edgeRadius + this.cupCurvature * maxR * maxR + 0.07
+        this.bbox = AABB(-maxX, maxX, -maxY, maxY, -maxZ, maxZ)
+    )
+
+    # Returns the puffy cloud-petal factor in [0, ~0.80] for unit direction (c1, s1).
+    def evalPetal = fn (c1: double, s1: double): double -> (
+        def c2: double = c1 * c1 - s1 * s1
+        def s2: double = 2.0 * s1 * c1
+        def s3: double = s2 * c1 + c2 * s1
+        math.sqrt(math.abs(s3) + 0.05) - 0.2236
+    )
+
+    # Evaluates the scalloped outer radius along unit direction (c1, s1) in fan coordinates.
+    def evalScallopRadius = fn (c1: double, s1: double): double -> (
+        def c2: double = c1 * c1 - s1 * s1
+        def base: double = 0.5 * (this.rx + this.ry) + 0.5 * (this.rx - this.ry) * c2
+        def crown: double = 0.012 * s1
+        def petal: double = this.evalPetal(c1, s1)
+        math.max(0.14, base + crown + this.lobeAmp * petal)
+    )
+
+    # Places an ellipsoid osteoderm stud seated along the scalloped outer rim at `angleDeg`.
+    def stud = fn (angleDeg: double, radii: Vec3, radialOffset: double = 0.016): SdfTranslate -> (
+        def a: double = math.toRadians(angleDeg)
+        def ca: double = math.cos(a)
+        def sa: double = math.sin(a)
+        def rEdge: double = this.evalScallopRadius(ca, sa) + radialOffset
+        def ox: double = ca * rEdge
+        def oy: double = sa * rEdge
+        def oz: double = this.cupCurvature * rEdge * rEdge
+        SdfTranslate(
+            SdfRotateZ(SdfEllipsoid(radii), angleDeg - 90.0),
+            Vec3(ox, oy, oz)
+        )
+    )
+
+    def distance = fn (p: Vec3): double -> (
+        def rad: double = math.sqrt(p.x * p.x + p.y * p.y)
+        def c1: double = if rad < 0.000001 then (1.0) else (p.x / rad)
+        def s1: double = if rad < 0.000001 then (0.0) else (p.y / rad)
+        def petal: double = this.evalPetal(c1, s1)
+        def rEdge: double = this.evalScallopRadius(c1, s1)
+        def fluteMask: double = math.smoothstep(0.18, 0.38, rad)
+        def fluteDip: double = 0.010 * (0.80 - petal) * fluteMask
+        def zCurved: double = p.z - this.cupCurvature * rad * rad + fluteDip
+        def dRad: double = rad - rEdge
+        def dZ: double = math.abs(zCurved) - this.halfThick
+        def ox: double = math.max(dRad, 0.0)
+        def oy: double = math.max(dZ, 0.0)
+        (math.sqrt(ox * ox + oy * oy) + math.min(math.max(dRad, dZ), 0.0) - this.edgeRadius) * 0.90
+    )
+
+    def boundingBox = fn (): AABB -> (this.bbox)
+
+    def kind = fn (): string -> ("frill_shield_sdf")
+)
+
+# Shades a plump quadruped cel body + tail + legs + pebble toes + lower belly mask with 3D ink seams.
+export def ToonBodyMaterialField = record (
+    torsoAndTail: Sdf,
+    legs: Sdf,
+    toes: Sdf,
+    bellyRegion: Sdf,
+    matBody: Material,
+    matBelly: Material,
+    matCream: Material,
+    matInk: Material
+) implements MaterialField (
+    def sample = fn (p: Vec3, normal: Vec3): shared Material -> (
+        def dToes: double = this.toes.distance(p)
+        def dLegs: double = this.legs.distance(p)
+        if dToes <= 0.003 then (
+            if math.abs(dToes - dLegs) < 0.008 then (
+                return this.matInk
+            )
+            return this.matCream
+        )
+        if dToes < 0.011 and dLegs <= 0.007 then (
+            return this.matInk
+        )
+
+        def dBelly: double = this.bellyRegion.distance(p)
+        def dTorso: double = this.torsoAndTail.distance(p)
+
+        if dLegs < 0.013 and dTorso < 0.013 and p.y < -0.28 and p.y > -0.54 then (
+            if math.abs(dLegs - dTorso) < 0.008 then (
+                return this.matInk
+            )
+        )
+
+        if dLegs > 0.015 then (
+            def seamW: double = if p.x < -0.44 then (0.0055) else (0.009)
+            if math.abs(dBelly) < seamW and p.x < 0.36 then (
+                return this.matInk
+            )
+            if dBelly < 0.0 then (
+                return this.matBelly
+            )
+        )
+
+        this.matBody
+    )
+)
+
+# Shades a curved 3D 5-petal frill + osteoderm studs + pastel rim highlight + 4 valley fold creases.
+export def ToonFrillMaterialField = record (
+    shield: FrillShieldSdf,
+    osteoderms: Sdf,
+    headFrame: LocalFrame,
+    frillFrame: LocalFrame,
+    matFrill: Material,
+    matFrillRim: Material,
+    matCream: Material,
+    matSoftCrease: Material,
+    matInk: Material
+) implements MaterialField (
+    def sample = fn (p: Vec3, normal: Vec3): shared Material -> (
+        def dOst: double = this.osteoderms.distance(p)
+        if dOst <= 0.004 then (
+            return this.matCream
+        )
+        if dOst < 0.013 then (
+            return this.matInk
+        )
+
+        def h: Vec3 = this.headFrame.toLocal(p)
+        def fl: Vec3 = this.frillFrame.toLocal(h)
+        def rad: double = math.sqrt(fl.x * fl.x + fl.y * fl.y)
+        def c1: double = if rad > 0.000001 then (fl.x / rad) else (1.0)
+        def s1: double = if rad > 0.000001 then (fl.y / rad) else (0.0)
+        def rEdge: double = this.shield.evalScallopRadius(c1, s1)
+        def distFromRim: double = rEdge - rad
+
+        if fl.z > 0.0 and rad > 0.28 and rad < rEdge - 0.016 then (
+            def d180: double = math.abs(fl.y)
+            def d120: double = math.abs(fl.x * 0.8660254 + fl.y * 0.5)
+            def d60: double = math.abs(fl.x * 0.8660254 - fl.y * 0.5)
+            def creaseW: double = 0.0055 * math.smoothstep(0.27, 0.36, rad)
+            if (c1 < -0.5 and d180 < creaseW) or
+                (c1 < -0.05 and s1 > 0.35 and d120 < creaseW) or
+                (c1 > 0.05 and s1 > 0.35 and d60 < creaseW) or
+                (c1 > 0.5 and d180 < creaseW) then (
+                return this.matSoftCrease
+            )
+        )
+
+        if fl.z > -0.01 and distFromRim < 0.025 and distFromRim > -0.016 then (
+            return this.matFrillRim
+        )
+
+        this.matFrill
+    )
+)
+
+# Shades a 3D cartoon head in `headFrame` coordinates: tangent-plane eyes with catchlights,
+# arched eyebrows, rosy cheeks, nostrils, and dimpled smile.
+export def ToonFaceMaterialField = record (
+    headFrame: LocalFrame,
+    matHead: Material,
+    matCheek: Material,
+    matWhite: Material,
+    matEyeDark: Material,
+    matInk: Material
+) implements MaterialField (
+    def sample = fn (p: Vec3, normal: Vec3): shared Material -> (
+        def h: Vec3 = this.headFrame.toLocal(p)
+
+        if h.z > 0.06 then (
+            def ax: double = math.abs(h.x)
+
+            # 1. Upright tangent-plane cartoon eyes
+            def isRight: bool = h.x >= 0.0
+            def eyeCx: double = if isRight then (0.125) else (-0.125)
+            def eyeCz: double = 0.212
+            def dx: double = h.x - eyeCx
+            def dz: double = h.z - eyeCz
+            def uEye: double = 0.94 * dx + (if isRight then (-0.34) else (0.34)) * dz
+            def vEye: double = h.y - 0.088
+            def ex: double = uEye / 0.044
+            def ey: double = vEye / 0.058
+            def eyeR2: double = ex * ex + ey * ey
+            if eyeR2 <= 1.26 then (
+                def rimThresh: double = if vEye > 0.015 then (0.88) else (0.95)
+                if eyeR2 > rimThresh then (
+                    return this.matInk
+                )
+                def gazeU: double = if isRight then (-0.012) else (-0.014)
+                def gazeV: double = -0.003
+                def c1x: double = (uEye - (gazeU - 0.008)) / 0.013
+                def c1y: double = (vEye - (gazeV + 0.015)) / 0.013
+                if c1x * c1x + c1y * c1y <= 1.0 then (
+                    return this.matWhite
+                )
+                def c2x: double = (uEye - (gazeU + 0.011)) / 0.0055
+                def c2y: double = (vEye - (gazeV - 0.016)) / 0.0055
+                if c2x * c2x + c2y * c2y <= 1.0 then (
+                    return this.matWhite
+                )
+                def px: double = (uEye - gazeU) / 0.032
+                def py: double = (vEye - gazeV) / 0.044
+                if px * px + py * py <= 1.0 then (
+                    return this.matEyeDark
+                )
+                return this.matWhite
+            )
+
+            # 2. Cute arched eyebrows
+            def bx: double = uEye
+            if math.abs(bx) < 0.034 then (
+                def browY: double = 0.178 - 5.2 * bx * bx
+                if math.abs(h.y - browY) < 0.0085 then (
+                    return this.matInk
+                )
+            )
+
+            # 3. Symmetric rosy pink cheek ovals
+            def rcx: double = (ax - 0.184) / 0.042
+            def rcy: double = (h.y + 0.006) / 0.020
+            if rcx * rcx + rcy * rcy <= 1.0 then (
+                return this.matCheek
+            )
+
+            # 4. Symmetric nostril dots
+            if h.z > 0.22 then (
+                def nx: double = (ax - 0.048) / 0.011
+                def ny: double = (h.y + 0.048) / 0.0085
+                if nx * nx + ny * ny <= 1.0 then (
+                    return this.matInk
+                )
+            )
+
+            # 5. Happy curved smile line + corner dimple arcs
+            if h.z > 0.13 and ax < 0.178 then (
+                def smileY: double = -0.148 + 2.45 * ax * ax
+                if math.abs(h.y - smileY) < 0.0085 then (
+                    return this.matInk
+                )
+                if ax > 0.156 and ax < 0.184 and math.abs(h.y - (-0.072 + 0.45 * (ax - 0.170))) < 0.0075 then (
+                    return this.matInk
+                )
+            )
+        )
+
+        this.matHead
+    )
+)
+
+# Shades a 3D pacifier (butterfly shield, center button seam, and hollow pull ring).
+export def ToonPacifierMaterialField = record (
+    ringSdf: Sdf,
+    buttonSdf: Sdf,
+    matPacifier: Material,
+    matPacifierDark: Material,
+    matInk: Material
+) implements MaterialField (
+    def sample = fn (p: Vec3, normal: Vec3): shared Material -> (
+        def dRing: double = this.ringSdf.distance(p)
+        def dBtn: double = this.buttonSdf.distance(p)
+        if dBtn <= 0.004 then (
+            return this.matPacifier
+        )
+        if dBtn < 0.012 and dRing > 0.009 then (
+            return this.matInk
+        )
+        if dRing <= 0.004 and dBtn <= 0.011 then (
+            return this.matInk
+        )
+        if dRing > 0.008 and dBtn < 0.036 and normal.y < -0.35 then (
+            return this.matPacifierDark
+        )
+        this.matPacifier
+    )
+)
