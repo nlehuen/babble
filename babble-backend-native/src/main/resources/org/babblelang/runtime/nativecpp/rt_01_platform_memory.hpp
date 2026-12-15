@@ -79,7 +79,7 @@
 #define BABBLE_TRIVIAL_ABI
 #endif
 
-#if defined(__has_cpp_attribute)
+#if !BABBLE_HAS_ASAN && defined(__has_cpp_attribute)
 #if __has_cpp_attribute(gnu::musttail)
 #define BABBLE_MUSTTAIL [[gnu::musttail]]
 #elif __has_cpp_attribute(clang::musttail)

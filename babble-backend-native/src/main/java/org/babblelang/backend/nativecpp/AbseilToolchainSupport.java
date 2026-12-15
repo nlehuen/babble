@@ -19,6 +19,7 @@ import java.util.ArrayList;
 import java.util.Enumeration;
 import java.util.List;
 import java.util.Locale;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.jar.JarEntry;
 import java.util.jar.JarFile;
 import java.util.stream.Stream;
@@ -57,6 +58,8 @@ final class AbseilToolchainSupport {
             """;
 
     private static volatile Path cachedSourceDir;
+    private static final ConcurrentHashMap<Path, Object> OBJ_BUILD_LOCKS =
+            new ConcurrentHashMap<>();
 
     private AbseilToolchainSupport() {}
 
@@ -244,7 +247,15 @@ final class AbseilToolchainSupport {
     static Path ensureCompiledObject(
             CosmoToolchain.ResolvedCompiler compiler, NativeCompileOptions options)
             throws IOException {
-        Path srcDir = ensureExtractedSourceDir();
+        return ensureCompiledObject(compiler, options, cacheBaseDir(), ensureExtractedSourceDir());
+    }
+
+    static Path ensureCompiledObject(
+            CosmoToolchain.ResolvedCompiler compiler,
+            NativeCompileOptions options,
+            Path baseDir,
+            Path srcDir)
+            throws IOException {
         int effOpt = options.optLevel() == 0 ? 0 : 2;
         String rawExe = compiler.executable();
         boolean hasSanitizer = rawExe.contains("-fsanitize");
@@ -270,69 +281,77 @@ final class AbseilToolchainSupport {
                         + "\nos="
                         + osName;
         String digest = shortSha256Hex(configKey);
-        Path objDir = cacheBaseDir().resolve("obj").resolve(digest);
+        Path objDir = baseDir.resolve("obj").resolve(digest).toAbsolutePath().normalize();
         Path objPath = objDir.resolve(OBJ_NAME);
         if (isObjCacheReady(objDir, objPath, configKey, dualArchCosmo)) {
             return objPath;
         }
-        Files.createDirectories(objDir);
-        Path lockFile = objDir.resolve(".build.lock");
-        try (FileChannel ch =
-                        FileChannel.open(
-                                lockFile, StandardOpenOption.CREATE, StandardOpenOption.WRITE);
-                FileLock ignored = ch.lock()) {
+        // Serialize same-JVM threads before taking the OS FileLock so concurrent JUnit workers
+        // do not trigger OverlappingFileLockException on a cold object cache.
+        Object jvmLock = OBJ_BUILD_LOCKS.computeIfAbsent(objDir, ignored -> new Object());
+        synchronized (jvmLock) {
             if (isObjCacheReady(objDir, objPath, configKey, dualArchCosmo)) {
                 return objPath;
             }
-            List<String> cmd = new ArrayList<>();
-            CosmoToolchain.appendCompilerTokens(cmd, compiler, options);
-            cmd.add("-std=c++17");
-            cmd.add(effOpt == 0 ? "-O0" : "-O2");
-            if (options.debug() || hasSanitizer) {
-                cmd.add("-g");
-            }
-            cmd.add("-fno-strict-aliasing");
-            cmd.add("-fwrapv");
-            cmd.add("-ffp-contract=off");
-            if (!hasSanitizer) {
-                cmd.add("-fno-rtti");
-            }
-            CosmoToolchain.appendCpuFlags(cmd, compiler, options.cpu());
-            if (!compiler.isCosmo()) {
-                cmd.add("-pthread");
-            }
-            cmd.add("-w");
-            cmd.add("-I");
-            cmd.add(srcDir.toAbsolutePath().toString());
-            cmd.add("-c");
-            cmd.add(srcDir.resolve(UNITY_CPP_NAME).toAbsolutePath().toString());
-            cmd.add("-o");
-            cmd.add(objPath.toAbsolutePath().toString());
+            Files.createDirectories(objDir);
+            Path lockFile = objDir.resolve(".build.lock");
+            try (FileChannel ch =
+                            FileChannel.open(
+                                    lockFile, StandardOpenOption.CREATE, StandardOpenOption.WRITE);
+                    FileLock ignored = ch.lock()) {
+                if (isObjCacheReady(objDir, objPath, configKey, dualArchCosmo)) {
+                    return objPath;
+                }
+                List<String> cmd = new ArrayList<>();
+                CosmoToolchain.appendCompilerTokens(cmd, compiler, options);
+                cmd.add("-std=c++17");
+                cmd.add(effOpt == 0 ? "-O0" : "-O2");
+                if (options.debug() || hasSanitizer) {
+                    cmd.add("-g");
+                }
+                cmd.add("-fno-strict-aliasing");
+                cmd.add("-fwrapv");
+                cmd.add("-ffp-contract=off");
+                if (!hasSanitizer) {
+                    cmd.add("-fno-rtti");
+                }
+                CosmoToolchain.appendCpuFlags(cmd, compiler, options.cpu());
+                if (!compiler.isCosmo()) {
+                    cmd.add("-pthread");
+                }
+                cmd.add("-w");
+                cmd.add("-I");
+                cmd.add(srcDir.toAbsolutePath().toString());
+                cmd.add("-c");
+                cmd.add(srcDir.resolve(UNITY_CPP_NAME).toAbsolutePath().toString());
+                cmd.add("-o");
+                cmd.add(objPath.toAbsolutePath().toString());
 
-            ProcessBuilder pb = new ProcessBuilder(cmd).redirectErrorStream(true);
-            Process proc = pb.start();
-            String output;
-            try (InputStream in = proc.getInputStream()) {
-                output = new String(in.readAllBytes(), StandardCharsets.UTF_8);
+                ProcessBuilder pb = new ProcessBuilder(cmd).redirectErrorStream(true);
+                Process proc = pb.start();
+                String output;
+                try (InputStream in = proc.getInputStream()) {
+                    output = new String(in.readAllBytes(), StandardCharsets.UTF_8);
+                }
+                int exit;
+                try {
+                    exit = proc.waitFor();
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    throw new IOException("Interrupted while compiling Abseil runtime object", e);
+                }
+                if (exit != 0) {
+                    throw new IOException(
+                            "Failed to compile Abseil runtime object ("
+                                    + rawExe
+                                    + " exited with "
+                                    + exit
+                                    + "):\n"
+                                    + output);
+                }
+                Files.writeString(objDir.resolve(".ready"), configKey, StandardCharsets.UTF_8);
+                return objPath;
             }
-            int exit;
-            try {
-                exit = proc.waitFor();
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                throw new IOException("Interrupted while compiling Abseil runtime object", e);
-            }
-            if (exit != 0) {
-                throw new IOException(
-                        "Failed to compile Abseil runtime object ("
-                                + rawExe
-                                + " exited with "
-                                + exit
-                                + "):\n"
-                                + output);
-            }
-            Files.writeString(objDir.resolve(".ready"), configKey, StandardCharsets.UTF_8);
-            return objPath;
         }
     }
 

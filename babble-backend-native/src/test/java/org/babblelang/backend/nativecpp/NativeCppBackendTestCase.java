@@ -1473,6 +1473,74 @@ public class NativeCppBackendTestCase {
         Assertions.assertEquals("IF_ONLY_OK\n", ifOnlyRes.stdout());
     }
 
+    @Test
+    public void testConcurrentAbseilObjectBuildAndSanitizerTailLoop(@TempDir Path tmp)
+            throws Exception {
+        NativeCompileOptions opts = NativeCompileOptions.defaults(2, false);
+        CosmoToolchain.ResolvedCompiler compiler = CosmoToolchain.resolveCompiler(opts);
+        Path srcDir = AbseilToolchainSupport.ensureExtractedSourceDir();
+        Path coldCache = tmp.resolve("cold_absl_cache");
+        int workers = 12;
+        var ready = new java.util.concurrent.CountDownLatch(workers);
+        var go = new java.util.concurrent.CountDownLatch(1);
+        var pool = java.util.concurrent.Executors.newFixedThreadPool(workers);
+        try {
+            List<java.util.concurrent.Future<Path>> futures = new java.util.ArrayList<>(workers);
+            for (int i = 0; i < workers; i++) {
+                futures.add(
+                        pool.submit(() -> {
+                            ready.countDown();
+                            go.await();
+                            return AbseilToolchainSupport.ensureCompiledObject(
+                                    compiler, opts, coldCache, srcDir);
+                        }));
+            }
+            ready.await();
+            go.countDown();
+            Path expected = futures.get(0).get();
+            Assertions.assertTrue(Files.isRegularFile(expected));
+            for (java.util.concurrent.Future<Path> f : futures) {
+                Assertions.assertEquals(expected, f.get());
+            }
+        } finally {
+            pool.shutdownNow();
+        }
+
+        // Sanitizer builds use tail-loop lowering instead of BABBLE_MUSTTAIL so Clang ASan
+        // use-after-scope cleanups do not reject tail calls inside nested scopes.
+        NativeCompileOptions sanDesignOpts =
+                new NativeCompileOptions(
+                        false,
+                        false,
+                        false,
+                        2,
+                        "host",
+                        "baseline",
+                        "rc",
+                        "clang++ -fsanitize=address,leak,undefined",
+                        null);
+        CppProgramLinker.LinkResult sanLink =
+                NativeAotCompiler.compileInMemory(
+                        """
+                        def tailSumLoop = fn (n: int, acc: int): int -> (
+                            def step = n * 2
+                            if n <= 0 then (acc) else (
+                                def nextAcc = acc + step
+                                recurse(n - 1, nextAcc)
+                            )
+                        )
+                        println(tailSumLoop(20000, 0))
+                        """,
+                        "san_tail.ba",
+                        Map.of(),
+                        null,
+                        sanDesignOpts);
+        Assertions.assertTrue(sanLink.ok(), () -> sanLink.errors().toString());
+        String sanFn = sanLink.model().printCanonical(new IrTarget.Fn("tailSumLoop"));
+        Assertions.assertFalse(sanFn.contains("BABBLE_MUSTTAIL"), sanFn);
+        Assertions.assertTrue(sanFn.contains("_bb_tail_entry:"), sanFn);
+    }
+
     private static String extractCppFnDef(String cpp, String nameWithParen) {
         int pos = 0;
         while (true) {
