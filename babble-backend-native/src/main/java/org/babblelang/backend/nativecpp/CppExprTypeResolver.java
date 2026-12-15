@@ -139,19 +139,21 @@ final class CppExprTypeResolver {
                     CppType vt = resolver.resolveLocalVar(tr.var());
                     if (isConcreteType(vt)) yield vt;
                 }
+                Capability tCap = resolver.resolveActiveThisCapability(tr);
                 if (tr.enclosingClassId() >= 0
                         && (tr.meta() == null
                                 || tr.meta().checkedType() == null
                                 || !tr.meta().checkedType().startsWith("class|"))) {
                     CppType ct =
                             resolver.resolveClassInCurrentModule(
-                                    tr.enclosingClassId(),
-                                    Capability.CONST_SHARED,
-                                    BorrowFlavor.NONE,
-                                    false);
+                                    tr.enclosingClassId(), tCap, BorrowFlavor.RAW_PTR, false);
                     if (ct != null) yield ct;
                 }
-                yield CppTypes.fromMeta(tr.meta(), resolver);
+                CppType byMeta = CppTypes.fromMeta(tr.meta(), resolver);
+                if (byMeta instanceof CppType.HeapRef hr) {
+                    yield hr.withCapAndBorrow(tCap, BorrowFlavor.RAW_PTR);
+                }
+                yield byMeta;
             }
             case HirExpr.ThisFieldGet fg -> {
                 if (fg.meta() != null && fg.meta().kind() != PrimitiveKind.NONE) {
@@ -237,18 +239,32 @@ final class CppExprTypeResolver {
             case HirExpr.Logic ignored -> new CppType.Scalar(PrimitiveKind.BOOL);
             case HirExpr.Is ignored -> new CppType.Scalar(PrimitiveKind.BOOL);
             case HirExpr.As as -> {
-                if (as.targetDescriptor() != null && !as.targetDescriptor().isEmpty()) {
+                CppType opT = fromExpr(as.left(), resolver);
+                boolean frozen = as.meta() != null && as.meta().frozen();
+                Capability cap =
+                        as.meta() != null && as.meta().unique()
+                                ? (frozen ? Capability.CONST_UNIQUE : Capability.MUT_UNIQUE)
+                                : (frozen ? Capability.CONST_SHARED : Capability.MUT_SHARED);
+                BorrowFlavor borrow = BorrowFlavor.NONE;
+                if (opT instanceof CppType.HeapRef srcHr && srcHr.cap().isBorrowed()) {
+                    cap = frozen ? Capability.CONST_BORROWED : srcHr.cap();
+                    borrow = BorrowFlavor.LOAN;
+                }
+                CppType target = CppTypes.fromMeta(as.meta(), resolver);
+                if (!isConcreteType(target)
+                        && as.targetDescriptor() != null
+                        && !as.targetDescriptor().isEmpty()) {
                     CppType parsed =
                             CppTypes.parseRuntimeTypeDescriptor(
-                                    as.targetDescriptor(),
-                                    resolver,
-                                    Capability.CONST_SHARED,
-                                    BorrowFlavor.NONE);
+                                    as.targetDescriptor(), resolver, cap, borrow);
                     if (parsed != null && !(parsed instanceof CppType.Unsupported)) {
-                        yield parsed;
+                        target = parsed;
                     }
                 }
-                yield CppTypes.fromMeta(as.meta(), resolver);
+                if (target instanceof CppType.HeapRef dstHr && borrow == BorrowFlavor.LOAN) {
+                    yield dstHr.withCapAndBorrow(cap, BorrowFlavor.LOAN);
+                }
+                yield target;
             }
             case HirExpr.NonNull nn -> {
                 CppType opT = fromExpr(nn.operand(), resolver);

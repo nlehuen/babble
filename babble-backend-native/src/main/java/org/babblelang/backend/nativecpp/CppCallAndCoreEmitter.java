@@ -654,19 +654,10 @@ final class CppCallAndCoreEmitter {
             if (target != null
                     && CppHirPredicates.canSynthesizeStackEnv(
                             ctx, fe.linker.objects, target, null)) {
-                List<HirExpr> rawArgs = c.args().stream().map(HirCallArg::value).toList();
-                BoundCall bound =
-                        bindArgsWithRestAndOptMask(
-                                ctx,
-                                target.hir().params(),
-                                target.paramTypes(),
-                                target.hir().effectiveRestIndex(),
-                                target.hir().packRestIndex() >= 0,
-                                target.hasOptMask(),
-                                rawArgs,
-                                c.binding(),
-                                c.meta().line());
-                return emitFunctionInvocation(ctx, target, bound, c.meta());
+                CppVal direct = tryEmitDirectBoundFnCall(ctx, target, c);
+                if (direct != null) {
+                    return direct;
+                }
             }
         }
         if (callee instanceof HirExpr.ClassExpr ce && !hasSpreadsInCallArgs(c.args())) {
@@ -684,20 +675,9 @@ final class CppCallAndCoreEmitter {
             if (ctx.module.localFnAliasVars.containsKey(vr.var().id())) {
                 FunctionEntry target =
                         ctx.module.functions.get(ctx.module.localFnAliasVars.get(vr.var().id()));
-                if (target != null) {
-                    List<HirExpr> rawArgs = c.args().stream().map(HirCallArg::value).toList();
-                    BoundCall bound =
-                            bindArgsWithRestAndOptMask(
-                                    ctx,
-                                    target.hir().params(),
-                                    target.paramTypes(),
-                                    target.hir().effectiveRestIndex(),
-                                    target.hir().packRestIndex() >= 0,
-                                    target.hasOptMask(),
-                                    rawArgs,
-                                    c.binding(),
-                                    c.meta().line());
-                    return emitFunctionInvocation(ctx, target, bound, c.meta());
+                CppVal direct = tryEmitDirectBoundFnCall(ctx, target, c);
+                if (direct != null) {
+                    return direct;
                 }
             }
             if (ctx.module.localClassAliasVars.containsKey(vr.var().id())) {
@@ -726,20 +706,9 @@ final class CppCallAndCoreEmitter {
             if (ctx.module.topLevelFnBindings.containsKey(nr.name())) {
                 FunctionEntry target =
                         ctx.module.functions.get(ctx.module.topLevelFnBindings.get(nr.name()));
-                if (target != null) {
-                    List<HirExpr> rawArgs = c.args().stream().map(HirCallArg::value).toList();
-                    BoundCall bound =
-                            bindArgsWithRestAndOptMask(
-                                    ctx,
-                                    target.hir().params(),
-                                    target.paramTypes(),
-                                    target.hir().effectiveRestIndex(),
-                                    target.hir().packRestIndex() >= 0,
-                                    target.hasOptMask(),
-                                    rawArgs,
-                                    c.binding(),
-                                    c.meta().line());
-                    return emitFunctionInvocation(ctx, target, bound, c.meta());
+                CppVal direct = tryEmitDirectBoundFnCall(ctx, target, c);
+                if (direct != null) {
+                    return direct;
                 }
             }
             if (ctx.module.topLevelClassBindings.containsKey(nr.name())) {
@@ -796,6 +765,31 @@ final class CppCallAndCoreEmitter {
         CppVal rawRes = emitInvokeAnyCallArgs(ctx, calAny, c.args(), c.meta());
         return fe.exprs.coerce(
                 ctx, rawRes, CppTypes.fromMeta(c.meta(), fe.linker.objects), c.meta().line());
+    }
+
+    private CppVal tryEmitDirectBoundFnCall(
+            EmitCtx ctx, FunctionEntry target, HirExpr.DynamicCall c) {
+        if (target == null) {
+            return null;
+        }
+        LoweringTargets.ArgumentBinding targetBinding =
+                CppHirPredicates.bindDynamicCallToTarget(target.hir(), c.args(), c.binding());
+        if (targetBinding == null) {
+            return null;
+        }
+        List<HirExpr> rawArgs = c.args().stream().map(HirCallArg::value).toList();
+        BoundCall bound =
+                bindArgsWithRestAndOptMask(
+                        ctx,
+                        target.hir().params(),
+                        target.paramTypes(),
+                        target.hir().effectiveRestIndex(),
+                        target.hir().packRestIndex() >= 0,
+                        target.hasOptMask(),
+                        rawArgs,
+                        targetBinding,
+                        c.meta().line());
+        return emitFunctionInvocation(ctx, target, bound, c.meta());
     }
 
     private CppVal tryEmitLocalOrTopClassNew(

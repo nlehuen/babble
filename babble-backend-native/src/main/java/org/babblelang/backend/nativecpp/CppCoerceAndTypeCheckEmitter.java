@@ -340,7 +340,7 @@ final class CppCoerceAndTypeCheckEmitter {
             if (src.isUniquePtr() && rval && sameStruct) {
                 return new CppVal(dst.cppName() + "(std::move(" + val.expr() + "))", dst, true);
             }
-            if (!dst.copyableValue() && (src.isLoanPtr() || src.isRawPointer())) {
+            if (!dst.copyableValue() && src.cap().isBorrowed()) {
                 throw new IllegalStateException(
                         "Illegal borrowed -> const shared coercion: " + src + " -> " + dst);
             }
@@ -369,7 +369,7 @@ final class CppCoerceAndTypeCheckEmitter {
         if (src.isUniquePtr() && rval && sameStruct) {
             return new CppVal(dst.cppName() + "(std::move(" + val.expr() + "))", dst, true);
         }
-        if (src.isLoanPtr() || src.isRawPointer()) {
+        if (src.cap().isBorrowed()) {
             throw new IllegalStateException(
                     "Illegal borrowed -> mut shared coercion: " + src + " -> " + dst);
         }
@@ -898,9 +898,13 @@ final class CppCoerceAndTypeCheckEmitter {
         CppVal rval = CppFunctionEmitter.rvalueTemp(tmp, op.type());
         CppType target = CppTypes.fromMeta(as.meta(), fe.linker.objects);
         if (op.type() instanceof CppType.HeapRef srcHr
-                && (srcHr.isLoanPtr() || srcHr.isRawPointer())
+                && srcHr.cap().isBorrowed()
                 && target instanceof CppType.HeapRef dstHr) {
-            target = dstHr.withCapAndBorrow(srcHr.cap(), BorrowFlavor.LOAN);
+            Capability asCap =
+                    as.meta() != null && as.meta().frozen()
+                            ? Capability.CONST_BORROWED
+                            : srcHr.cap();
+            target = dstHr.withCapAndBorrow(asCap, BorrowFlavor.LOAN);
         }
         if (target instanceof CppType.AnyRef && desc != null) {
             String anyBoxed = boxToAnyExpr(ctx, rval, as.meta().line());

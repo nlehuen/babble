@@ -108,9 +108,7 @@ final class CppObjectRuntimeEmitter {
                 for (CtorInfo ctor : ci.ctors) {
                     boolean podNoexcept =
                             ci.isPodRecord
-                                    && (ci.hir.fastRecord()
-                                            || CppPodRecordPlanner.isPodCtorNoexcept(
-                                                    fe.linker, ci, ctor));
+                                    && CppPodRecordPlanner.isPodCtorNoexcept(fe.linker, ci, ctor);
                     declSb.append("static ")
                             .append(ctor.returnType().cppName())
                             .append(' ')
@@ -400,9 +398,7 @@ final class CppObjectRuntimeEmitter {
                         + ctorParamListSig(ci, ctor)
                         + ")";
         if (ci.isPodRecord) {
-            boolean podNoexcept =
-                    ci.hir.fastRecord()
-                            || CppPodRecordPlanner.isPodCtorNoexcept(fe.linker, ci, ctor);
+            boolean podNoexcept = CppPodRecordPlanner.isPodCtorNoexcept(fe.linker, ci, ctor);
             CppPodRecordPlanner.emitPodConstructor(
                     fe, ci, ctor, podNoexcept ? sig + " noexcept" : sig, defSb);
             return;

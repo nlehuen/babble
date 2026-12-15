@@ -231,10 +231,10 @@ final class CppFunctionEmitter {
                     ctx.thisExpr = "_self";
                     ctx.thisType = podT;
                 } else {
-                    Capability rCap =
-                            fn.receiverCapability().isConst()
-                                    ? Capability.CONST_BORROWED
-                                    : Capability.MUT_BORROWED;
+                    Capability rCap = fn.receiverCapability();
+                    if (rCap.isUnique()) {
+                        rCap = rCap.isConst() ? Capability.CONST_SHARED : Capability.MUT_SHARED;
+                    }
                     CppType selfT =
                             CppType.HeapRef.userType(
                                     ci.runtimeTypeId,
@@ -479,7 +479,15 @@ final class CppFunctionEmitter {
         if (ctx.useTailLoop) {
             full.append("    for (;;) {\n        _bb_tail_entry:;\n");
         }
-        emitBodyForReturn(ctx, fn.body(), fe.returnType());
+        Capability prevThisCap = me.activeThisCap;
+        if (ctx.thisType instanceof CppType.HeapRef selfHr) {
+            me.activeThisCap = selfHr.cap();
+        }
+        try {
+            emitBodyForReturn(ctx, fn.body(), fe.returnType());
+        } finally {
+            me.activeThisCap = prevThisCap;
+        }
         full.append(ctx.prologue);
         full.append(ctx.out);
         if (ctx.useTailLoop) {

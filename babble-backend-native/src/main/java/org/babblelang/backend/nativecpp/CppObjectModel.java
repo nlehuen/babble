@@ -781,10 +781,19 @@ final class CppObjectModel implements CppTypes.TypeResolver {
         }
         CppType hint = mod.inferredVarTypes.get(v.id());
         if (hint != null && !(hint instanceof CppType.UnitType)) {
-            if (v.cell() && hint instanceof CppType.HeapRef hr && !hr.isLoanPtr()) {
-                return hr.withCapAndBorrow(
-                        hr.copyableValue() ? Capability.CONST_SHARED : Capability.MUT_SHARED,
-                        BorrowFlavor.NONE);
+            if ((v.cell() || v.capturedByValue())
+                    && hint instanceof CppType.HeapRef hr
+                    && !hr.isLoanPtr()) {
+                if (v.cell()) {
+                    return hr.withCapAndBorrow(
+                            hr.copyableValue() ? Capability.CONST_SHARED : Capability.MUT_SHARED,
+                            BorrowFlavor.NONE);
+                }
+                if (hr.isUniquePtr()) {
+                    return hr.withCapAndBorrow(
+                            hr.cap().isConst() ? Capability.CONST_SHARED : Capability.MUT_SHARED,
+                            BorrowFlavor.NONE);
+                }
             }
             return hint;
         }
