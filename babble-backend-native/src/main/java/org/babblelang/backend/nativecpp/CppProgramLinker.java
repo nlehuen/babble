@@ -97,6 +97,7 @@ public final class CppProgramLinker {
         final Map<Integer, String> localBuiltinAliasVars = new HashMap<>();
         final Set<String> reassignedGlobalNames = new HashSet<>();
         final Set<String> innerNamespaceDefNames = new HashSet<>();
+        Capability activeThisCap;
 
         ModuleEntry(int index, ModuleInput input) {
             this.index = index;
@@ -382,14 +383,19 @@ public final class CppProgramLinker {
                 if (gType instanceof CppType.UnitType) {
                     gType = CppTypes.ANY;
                 }
-                if (gType instanceof CppType.HeapRef hr
-                        && (hr.isRawPointer() || hr.isLoanPtr() || hr.isUniquePtr())) {
-                    gType =
-                            hr.withCapAndBorrow(
-                                    hr.cap().isConst()
-                                            ? Capability.CONST_SHARED
-                                            : Capability.MUT_SHARED,
-                                    BorrowFlavor.NONE);
+                if (gType instanceof CppType.HeapRef hr) {
+                    if (hr.isUniquePtr()
+                            || (!hr.cap().isBorrowed() && hr.isRawPointer())
+                            || (hr.cap().isBorrowed() && hr.copyableValue())) {
+                        gType =
+                                hr.withCapAndBorrow(
+                                        hr.cap().isConst()
+                                                ? Capability.CONST_SHARED
+                                                : Capability.MUT_SHARED,
+                                        BorrowFlavor.NONE);
+                    } else if (hr.isRawPointer()) {
+                        gType = hr.withCapAndBorrow(hr.cap(), BorrowFlavor.LOAN);
+                    }
                 }
             }
             // If `d.name()` is re-defined or conditionally defined across multiple top-level defs,
@@ -626,8 +632,20 @@ public final class CppProgramLinker {
                     }
                 }
             }
-            for (HirExpr e : fn.body()) {
-                scanExprVars(me, hir, e);
+            Capability prevThisCap = me.activeThisCap;
+            if (fn.ownerClassId() >= 0) {
+                Capability rc = fn.receiverCapability();
+                me.activeThisCap =
+                        rc.isUnique()
+                                ? (rc.isConst() ? Capability.CONST_SHARED : Capability.MUT_SHARED)
+                                : rc;
+            }
+            try {
+                for (HirExpr e : fn.body()) {
+                    scanExprVars(me, hir, e);
+                }
+            } finally {
+                me.activeThisCap = prevThisCap;
             }
         }
         for (HirClass hc : hir.classes().values()) {
@@ -1067,14 +1085,17 @@ public final class CppProgramLinker {
                 scanExprVars(me, hir, l.right());
             }
             case HirExpr.Narrow n -> {
-                var nv = unwrapReadVar(n.operand());
-                if (nv != null
-                        && nv.primitiveKind() == PrimitiveKind.NONE
-                        && n.meta() != null
-                        && !me.inferredVarTypes.containsKey(nv.id())) {
-                    CppType nt = CppTypes.fromMeta(n.meta(), objects);
-                    if (CppExprTypeResolver.isConcreteType(nt)) {
-                        joinInferredVarType(me, nv, nt);
+                if (n.narrowKind() == HirExpr.NarrowKind.NON_NULL) {
+                    var nv = unwrapReadVar(n.operand());
+                    if (nv != null
+                            && nv.primitiveKind() == PrimitiveKind.NONE
+                            && n.meta() != null
+                            && !me.inferredVarTypes.containsKey(nv.id())) {
+                        CppType nt = CppTypes.fromMeta(n.meta(), objects);
+                        if (!(nt instanceof CppType.UnitType)
+                                && !(nt instanceof CppType.Unsupported)) {
+                            joinInferredVarType(me, nv, CppTypes.makeNullable(nt, objects));
+                        }
                     }
                 }
                 scanExprVars(me, hir, n.operand());

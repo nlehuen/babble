@@ -115,7 +115,21 @@ final class CppMemberAndArrayEmitter {
             return new CppVal("babble::Unit{}", CppTypes.UNIT);
         }
         String sep = ctx.thisType instanceof CppType.PodRecord ? "." : "->";
-        CppVal val = fe.exprs.evalCoerced(ctx, fiExpr.value(), fi.type());
+        CppVal val;
+        if ("->".equals(sep)
+                && isDirectSelfThisExpr(ctx, fiExpr.value())
+                && fi.type() instanceof CppType.HeapRef dstHr
+                && (dstHr.isConstSharedPtr() || dstHr.isMutSharedPtr())
+                && ctx.thisType instanceof CppType.HeapRef selfHr
+                && selfHr.structName().equals(dstHr.structName())) {
+            String ptr =
+                    dstHr.isMutSharedPtr()
+                            ? "const_cast<" + dstHr.structName() + "*>(" + ctx.thisExpr + ")"
+                            : ctx.thisExpr;
+            val = new CppVal(dstHr.cppName() + "::retain(" + ptr + ")", dstHr);
+        } else {
+            val = fe.exprs.evalCoerced(ctx, fiExpr.value(), fi.type());
+        }
         ctx.emitLine(ctx.thisExpr + sep + fi.cppName() + " = " + val.expr() + ";");
         if (fi.needsDefFlag()) {
             ctx.emitLine(ctx.thisExpr + sep + fi.cppName() + "_def = true;");
@@ -230,12 +244,43 @@ final class CppMemberAndArrayEmitter {
                         fa.operator(),
                         fa.value(),
                         fa.meta());
-        CppVal coerced = fe.exprs.coerce(ctx, rhs, fi.type(), fa.meta().line());
+        CppVal coerced;
+        if ("=".equals(fa.operator())
+                && isDirectSelfThisExpr(ctx, fa.receiver())
+                && isDirectSelfThisExpr(ctx, fa.value())
+                && fi.type() instanceof CppType.HeapRef dstHr
+                && (dstHr.isConstSharedPtr() || dstHr.isMutSharedPtr())
+                && rhs.type() instanceof CppType.HeapRef rhsHr
+                && rhsHr.structName().equals(dstHr.structName())) {
+            coerced = new CppVal(dstHr.cppName() + "::retain(" + ptrExpr + ")", dstHr);
+        } else {
+            coerced = fe.exprs.coerce(ctx, rhs, fi.type(), fa.meta().line());
+        }
         ctx.emitLine(ptrExpr + "->" + fi.cppName() + " = " + coerced.expr() + ";");
         if (fi.needsDefFlag()) {
             ctx.emitLine(ptrExpr + "->" + fi.cppName() + "_def = true;");
         }
         return new CppVal(ptrExpr + "->" + fi.cppName(), fi.type());
+    }
+
+    private static boolean isDirectSelfThisExpr(EmitCtx ctx, HirExpr expr) {
+        if (ctx.thisExpr == null) {
+            return false;
+        }
+        if (expr == null) {
+            return true;
+        }
+        HirExpr e = CppHirPredicates.unwrapCallee(expr);
+        if (e instanceof HirExpr.ThisRef tr) {
+            return tr.var() == null
+                    || "this".equals(tr.var().name())
+                    || tr.var().kind() == org.babblelang.analysis.model.VariableKind.THIS;
+        }
+        return e instanceof HirExpr.VarRead vr
+                && vr.var() != null
+                && !ctx.locals.containsKey(vr.var().id())
+                && ("this".equals(vr.var().name())
+                        || vr.var().kind() == org.babblelang.analysis.model.VariableKind.THIS);
     }
 
     private String extractTypedStructPtr(
@@ -687,9 +732,7 @@ final class CppMemberAndArrayEmitter {
             callArgs.add(bound.optMaskLiteral());
         }
         String rawCall = ctor.cppName() + "(" + String.join(", ", callArgs) + ")";
-        if (ci.isPodRecord
-                && (ci.hir.fastRecord()
-                        || CppPodRecordPlanner.isPodCtorNoexcept(fe.linker, ci, ctor))) {
+        if (ci.isPodRecord && CppPodRecordPlanner.isPodCtorNoexcept(fe.linker, ci, ctor)) {
             return new CppVal(rawCall, ctor.returnType());
         }
         return new CppVal(

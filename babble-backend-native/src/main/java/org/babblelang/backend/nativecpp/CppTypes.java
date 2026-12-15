@@ -99,6 +99,12 @@ public final class CppTypes {
         default CppType resolveLocalVar(HirVar v) {
             return null;
         }
+
+        default Capability resolveActiveThisCapability(org.babblelang.ir.hir.HirExpr.ThisRef tr) {
+            return tr != null && tr.meta() != null && tr.meta().frozen()
+                    ? Capability.CONST_BORROWED
+                    : Capability.MUT_BORROWED;
+        }
     }
 
     public sealed interface CppType
@@ -630,6 +636,11 @@ public final class CppTypes {
             return new CppType.Scalar(param.kind());
         }
         Capability cap = param.capability();
+        if (param.var() != null
+                && (param.var().mutable() || param.var().cell() || param.var().capturedByValue())
+                && cap.isUnique()) {
+            cap = cap.isConst() ? Capability.CONST_SHARED : Capability.MUT_SHARED;
+        }
         BorrowFlavor borrow = cap.isBorrowed() ? BorrowFlavor.RAW_PTR : BorrowFlavor.NONE;
         CppType resolved =
                 fromDescriptorAndChecked(
@@ -734,8 +745,11 @@ public final class CppTypes {
         }
         Capability cap = v.capability();
         if (initType instanceof CppType.HeapRef initHr
-                && (initHr.isLoanPtr() || initHr.isRawPointer())) {
-            cap = Capability.join(cap, initHr.cap());
+                && (initHr.isLoanPtr() || initHr.isRawPointer() || initHr.cap().isBorrowed())) {
+            cap =
+                    (!initHr.copyableValue() && initHr.cap().isBorrowed() && !cap.isBorrowed())
+                            ? initHr.cap()
+                            : Capability.join(cap, initHr.cap());
         }
         // Borrowed local bindings use loan_ptr<T> so both zero-RC borrows and owned loans work
         // soundly across BorrowLiveness early moves and loop reassignments (BIP050-D2). If the
@@ -747,7 +761,7 @@ public final class CppTypes {
                                         && ihr.borrow() == BorrowFlavor.NONE))
                         ? BorrowFlavor.LOAN
                         : BorrowFlavor.NONE;
-        if ((v.mutable() || v.cell()) && cap.isUnique()) {
+        if ((v.mutable() || v.cell() || v.capturedByValue()) && cap.isUnique()) {
             cap = cap.isConst() ? Capability.CONST_SHARED : Capability.MUT_SHARED;
         }
         if (initType != null && !(initType instanceof CppType.Unsupported)) {

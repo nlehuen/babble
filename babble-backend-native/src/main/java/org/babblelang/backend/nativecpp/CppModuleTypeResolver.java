@@ -634,6 +634,16 @@ final class CppModuleTypeResolver implements CppTypes.TypeResolver {
         return v != null ? objects.resolveVarPayloadType(me, v) : null;
     }
 
+    @Override
+    public Capability resolveActiveThisCapability(HirExpr.ThisRef tr) {
+        if (me.activeThisCap != null) {
+            return me.activeThisCap;
+        }
+        return tr != null && tr.meta() != null && tr.meta().frozen()
+                ? Capability.CONST_BORROWED
+                : Capability.MUT_BORROWED;
+    }
+
     private CppType resolveFunctionReturnType(ModuleEntry targetMod, int fnId) {
         if (targetMod == null || fnId < 0) {
             return null;

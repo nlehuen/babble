@@ -67,7 +67,9 @@ final class CppOperatorEmitter {
                                 ? u.meta().kind()
                                 : (op.type() instanceof CppType.Scalar sc
                                         ? sc.kind()
-                                        : PrimitiveKind.INT);
+                                        : (op.type() instanceof CppType.OptScalar os
+                                                ? os.kind()
+                                                : PrimitiveKind.INT));
                 CppType resT = new CppType.Scalar(resK);
                 CppVal num = fe.exprs.coerce(ctx, op, resT, u.meta().line());
                 if (resK == PrimitiveKind.FLOAT || resK == PrimitiveKind.DOUBLE) {
@@ -311,8 +313,18 @@ final class CppOperatorEmitter {
             }
         }
 
-        PrimitiveKind kL = lhs.type() instanceof CppType.Scalar s ? s.kind() : PrimitiveKind.INT;
-        PrimitiveKind kR = rhs.type() instanceof CppType.Scalar s ? s.kind() : PrimitiveKind.INT;
+        PrimitiveKind kL =
+                lhs.type() instanceof CppType.Scalar s
+                        ? s.kind()
+                        : (lhs.type() instanceof CppType.OptScalar o
+                                ? o.kind()
+                                : PrimitiveKind.INT);
+        PrimitiveKind kR =
+                rhs.type() instanceof CppType.Scalar s
+                        ? s.kind()
+                        : (rhs.type() instanceof CppType.OptScalar o
+                                ? o.kind()
+                                : PrimitiveKind.INT);
         PrimitiveKind resKind =
                 (meta != null && meta.kind() != PrimitiveKind.NONE)
                         ? meta.kind()
@@ -526,6 +538,15 @@ final class CppOperatorEmitter {
                                 : "static_cast<" + t + ">(" + rhs.expr() + ")";
                 return "(" + l + " " + cppOp + " " + r + ")";
             }
+            if (sL.kind() != sR.kind()) {
+                return "((void)("
+                        + lhs.expr()
+                        + "), (void)("
+                        + rhs.expr()
+                        + "), "
+                        + (op == HirExpr.BinaryOp.NEQ ? "true" : "false")
+                        + ")";
+            }
             return "(" + lhs.expr() + " " + cppOp + " " + rhs.expr() + ")";
         }
         if (lhs.type() instanceof CppType.OptScalar oL
@@ -545,9 +566,23 @@ final class CppOperatorEmitter {
                         + rhs.expr()
                         + "))";
             }
+            if (oL.kind() != oR.kind()) {
+                String bothNull =
+                        "((" + lhs.expr() + ").is_null() && (" + rhs.expr() + ").is_null())";
+                return op == HirExpr.BinaryOp.NEQ ? "(!" + bothNull + ")" : bothNull;
+            }
             return "(" + lhs.expr() + " " + cppOp + " " + rhs.expr() + ")";
         }
         if (lhs.type() instanceof CppType.OptScalar oL && rhs.type() instanceof CppType.Scalar sR) {
+            if (oL.kind() != sR.kind() && !(oL.kind().isNumeric() && sR.kind().isNumeric())) {
+                return "((void)("
+                        + lhs.expr()
+                        + "), (void)("
+                        + rhs.expr()
+                        + "), "
+                        + (op == HirExpr.BinaryOp.NEQ ? "true" : "false")
+                        + ")";
+            }
             PrimitiveKind cmpK =
                     (oL.kind().isNumeric() && sR.kind().isNumeric())
                             ? PrimitiveKind.comparisonKind(oL.kind(), sR.kind())
@@ -562,6 +597,15 @@ final class CppOperatorEmitter {
             return "(" + lOpt + " " + cppOp + " " + rOpt + ")";
         }
         if (lhs.type() instanceof CppType.Scalar sL && rhs.type() instanceof CppType.OptScalar oR) {
+            if (sL.kind() != oR.kind() && !(sL.kind().isNumeric() && oR.kind().isNumeric())) {
+                return "((void)("
+                        + lhs.expr()
+                        + "), (void)("
+                        + rhs.expr()
+                        + "), "
+                        + (op == HirExpr.BinaryOp.NEQ ? "true" : "false")
+                        + ")";
+            }
             PrimitiveKind cmpK =
                     (sL.kind().isNumeric() && oR.kind().isNumeric())
                             ? PrimitiveKind.comparisonKind(sL.kind(), oR.kind())
