@@ -8,7 +8,6 @@ Covers `TypeChecker` wasm import specs and namespace resolution, `OperatorTypes`
 # skip babblebabble: declares Wasm axioms
 # skip interpreter-lean: unsupported: 'axiom'
 # skip wasm: not portable: unsupported wasm import ABI type: wasm.env.noop
-# skip native: not portable: wasm.env.add (disallowed on native)
 axiom wasm.env.add: fn (int, string, string?): string?
 axiom wasm.env.add: fn (int, string, string?): string?
 axiom wasm.env.noop: fn ()

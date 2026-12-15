@@ -18,7 +18,7 @@ def apply of (A, B) = fn (x: A, f: fn (a: A): B): B -> ( f(x) )
 ```babble
 # skip babblebabble: uses Java classes
 # skip interpreter-lean: stuck: No such name: java
-# skip wasm, native: not portable: java.util.ArrayList
+# skip wasm: not portable: java.util.ArrayList
 def xs: mut shared java.util.ArrayList of string = java.util.ArrayList()
 xs.add("c"); xs.add("a"); xs.add("b")
 assert(java.util.Collections.max(xs) == "c")
@@ -30,7 +30,7 @@ assert(java.util.List.copyOf(xs).size() == 3)
 ```babble
 # skip babblebabble: uses Java classes
 # skip interpreter-lean: stuck: No such name: java
-# skip wasm, native: not portable: java.util.ArrayList
+# skip wasm: not portable: java.util.ArrayList
 def xs: mut shared java.util.ArrayList of string = java.util.ArrayList()
 xs.add("bbb"); xs.add("a"); xs.add("cc")
 def cmp = fn io (a: mut shared java.lang.CharSequence, b: mut shared java.lang.CharSequence): int -> (
@@ -70,7 +70,7 @@ Type error: type argument java.awt.Point does not satisfy bound T of java.util.C
 ```babble
 # skip babblebabble: uses Java classes
 # skip interpreter-lean: stuck: No such name: java
-# skip wasm, native: not portable: java.util.ArrayList
+# skip wasm: not portable: java.util.ArrayList
 def intList: mut shared java.util.ArrayList of java.lang.Integer = java.util.ArrayList()
 intList.add(3)
 intList.add(7)
@@ -84,7 +84,7 @@ assert(java.util.Collections.max(intList) == 7 and not it.hasNext() and lst.size
 ```babble
 # skip babblebabble: uses Java classes
 # skip interpreter-lean: stuck: No such name: java
-# skip wasm, native: not portable: java.util.EnumMap
+# skip wasm: not portable: java.util.EnumMap
 def em: java.util.EnumMap of (java.nio.file.AccessMode, int) = java.util.EnumMap(java.util.Collections.singletonMap(java.nio.file.AccessMode.READ, 5))
 assert(em.get(java.nio.file.AccessMode.READ) == 5)
 ```
@@ -94,7 +94,7 @@ assert(em.get(java.nio.file.AccessMode.READ) == 5)
 ```babble
 # skip babblebabble: uses Java classes
 # skip interpreter-lean: stuck: No such name: java
-# skip wasm, native: not portable: java.util.EnumSet.of
+# skip wasm: not portable: java.util.EnumSet.of
 def modes: java.util.EnumSet of java.nio.file.AccessMode = java.util.EnumSet.of(java.nio.file.AccessMode.READ)
 assert(modes.size() == 1)
 ```
@@ -126,7 +126,7 @@ Type error: type argument string does not satisfy bound E of java.util.EnumSet
 ```babble
 # skip babblebabble: uses Java classes
 # skip interpreter-lean: stuck: No such name: java
-# skip wasm, native: not portable: java.util.Collections.emptyIterator
+# skip wasm: not portable: java.util.Collections.emptyIterator
 def sub = java.util.List.of(10, 20, 30).subList(1, 3)
 def emptyIt: java.util.Iterator of string = java.util.Collections.emptyIterator()
 def setView = java.util.Collections.singleton("hi")
@@ -138,7 +138,7 @@ assert(sub.get(0) == 20 and not emptyIt.hasNext() and setView.contains("hi"))
 ```babble
 # skip babblebabble: uses Java classes
 # skip interpreter-lean: stuck: No such name: java
-# skip wasm, native: not portable: java.util.regex.Pattern.split
+# skip wasm: not portable: java.util.regex.Pattern.split
 def parts = java.util.regex.Pattern.compile(",").split("a,b,c")
 def takeArr = fn (arr: list of string): int -> ( arr.size() )
 def asList = java.util.Arrays.asList(parts)
@@ -150,7 +150,7 @@ assert(takeArr(asList) == 3 and parts.size() == 3)
 ```babble
 # skip babblebabble: uses Java classes
 # skip interpreter-lean: unsupported: 'is'
-# skip wasm, native: not portable: java.util.ArrayList
+# skip wasm: not portable: java.util.ArrayList
 def listCtor = java.util.ArrayList(java.util.List.of(4, 5))
 def mapCtor = java.util.HashMap(java.util.Map.of("k", 9))
 def rev: java.util.Comparator of int = java.util.Collections.reverseOrder()
@@ -175,7 +175,7 @@ Type error: expected list(string), got java.util.ArrayList(int)
 ```babble
 # skip babblebabble: uses Java classes
 # skip interpreter-lean: stuck: No such name: java
-# skip wasm, native: not portable: java.util.stream.Stream.toList
+# skip wasm: not portable: java.util.stream.Stream.toList
 def toAny of T = fn (x: T): any? -> (
     def _: any? = x
     def z: T | int = x
@@ -198,7 +198,7 @@ assert(b1.v == 7 and unwrap(b2).v == 9)
 ```babble
 # skip babblebabble: uses Java classes
 # skip interpreter-lean: stuck: No such name: java
-# skip wasm, native: not portable: java.util.function.Function
+# skip wasm: not portable: java.util.function.Function
 def fSam: mut shared java.util.function.Function of (int, int) = id
 def opt: java.util.Optional of int = java.util.Optional.of(5)
 def emptyL: java.util.List of string = java.util.Collections.emptyList()
@@ -223,7 +223,7 @@ assert(wrapOpt(1) == 1 and firstElem(java.util.List.of("k")) == "k")
 ```babble
 # skip babblebabble: uses Java classes
 # skip interpreter-lean: stuck: No such name: java
-# skip wasm, native: not portable: java.util.Collections.singletonList
+# skip wasm: not portable: java.util.Collections.singletonList
 def first of T = fn (xs: java.util.List of T): T? -> ( xs.get(0) )
 def orDefault of T = fn (x: T?, d: T): any? -> ( if x != null then ( x ) else ( d ) )
 def xs = java.util.Collections.singletonList("hi")
@@ -242,7 +242,7 @@ assert(unwrap(Box(3)) == 3 and id(u) == 7 and apply(5, fn (n: int): int -> ( n +
 ```babble
 # skip babblebabble: uses Java classes
 # skip interpreter-lean: stuck: No such name: java
-# skip wasm, native: not portable: java.util.Optional.map
+# skip wasm: not portable: java.util.Optional.map
 def runSam of T = fn io (f: mut shared java.util.function.Function of (T, int), x: shared T): int? -> ( f.apply(x) )
 def opt = java.util.Optional.of(5).map(fn (x: int) -> ( x + 1 ))
 assert(apply(10, fn (n) -> ( n + 1 )) == 11)
@@ -263,7 +263,7 @@ assert(dWid == 1.0)
 ```babble
 # skip babblebabble: uses Java classes
 # skip interpreter-lean: stuck: No such name: java
-# skip wasm, native: not portable: java.util.Objects.requireNonNullElse
+# skip wasm: not portable: java.util.Objects.requireNonNullElse
 def r = java.util.Objects.requireNonNullElse(1, 2.5)
 assert(r == 1.0)
 ```

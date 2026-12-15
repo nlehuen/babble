@@ -12,7 +12,7 @@ def dynNum = fn (v: int | double): int | double -> ( v )
 ```babble
 # skip babblebabble: uses Java classes
 # skip interpreter-lean: stuck: No such name: java
-# skip wasm, native: not portable: java.awt.geom.Point2D$Float
+# skip wasm: not portable: java.awt.geom.Point2D$Float
 def pf = java.awt.geom.Point2D.Float()
 pf.x = java.lang.Float.valueOf(3)
 pf.y = java.lang.Float.valueOf(4)
@@ -88,7 +88,7 @@ top-level:
 ```babble
 # skip babblebabble: uses Java classes
 # skip interpreter-lean: stuck: No such name: java
-# skip wasm, native: not portable: java.io.StreamTokenizer
+# skip wasm: not portable: java.io.StreamTokenizer
 def st = java.io.StreamTokenizer(java.io.StringReader("x"))
 st.nval = 3; st.nval += 2; st.nval -= 1.5; st.nval *= 2.0; st.nval /= 7; st.nval += dynNum(2)
 st.ttype = 10; st.ttype += 5; st.ttype -= 3; st.ttype *= 2
@@ -158,7 +158,7 @@ top-level:
 ```babble
 # skip babblebabble: uses Java classes
 # skip interpreter-lean: stuck: No such name: java
-# skip wasm, native: not portable: java.awt.geom.Rectangle2D$Double
+# skip wasm: not portable: java.awt.geom.Rectangle2D$Double
 def r = java.awt.geom.Rectangle2D.Double(1.0, 2.0, 3.0, 4.0)
 r.x += 2.0; r.y -= 0.5; r.width *= 2.0; r.height /= 2.0
 def pd = java.awt.geom.Point2D.Double(10.0, 20.0)
@@ -230,7 +230,7 @@ top-level:
 ```babble
 # skip babblebabble: uses Java classes
 # skip interpreter-lean: unsupported: non-null assertion '!'
-# skip wasm, native: not portable: org.babblelang.tests.JavaClassDemo
+# skip wasm: not portable: org.babblelang.tests.JavaClassDemo
 def demo = import("org.babblelang.tests").JavaClassDemo()
 demo.nonNullLabel = "a"; demo.nonNullLabel += "b"
 def gbc = java.awt.GridBagConstraints()
@@ -272,7 +272,7 @@ top-level:
 ```babble
 # skip babblebabble: uses Java classes
 # skip interpreter-lean: stuck: No such name: java
-# skip wasm, native: not portable: java.awt.Event
+# skip wasm: not portable: java.awt.Event
 def ev = java.awt.Event(null, 0, null)
 ev.arg = "ok"
 def s = ev.arg
@@ -307,7 +307,7 @@ top-level:
 ```babble
 # skip babblebabble: uses Babble's own Java classes
 # skip interpreter-lean: stuck: No such name: import
-# skip wasm, native: not portable: Java package import: org.babblelang.tests
+# skip wasm: not portable: Java package import: org.babblelang.tests
 def HF = import("org.babblelang.tests").EffectsTestCase.HostFixtures
 def saved = HF.mutableStatic
 HF.mutableStatic = 10
@@ -354,7 +354,7 @@ top-level:
 ```babble
 # skip babblebabble: uses Java classes
 # skip interpreter-lean: stuck: No such name: java
-# skip wasm, native: not portable: java.lang.Integer.parseInt
+# skip wasm: not portable: java.lang.Integer.parseInt
 java.lang.Integer.parseInt("bad_num")
 ```
 
@@ -374,7 +374,7 @@ top-level:
 ```babble
 # skip babblebabble: uses Java classes
 # skip interpreter-lean: stuck: No such name: java
-# skip wasm, native: not portable: java.io.FileReader
+# skip wasm: not portable: java.io.FileReader
 java.io.FileReader("nonexistent_batest_file_xyz.txt")
 ```
 
@@ -394,7 +394,7 @@ top-level:
 ```babble
 # skip babblebabble: uses Java classes
 # skip interpreter-lean: stuck: No such name: import
-# skip wasm, native: not portable: Java package import: org.babblelang.tests
+# skip wasm: not portable: Java package import: org.babblelang.tests
 def SH = import("org.babblelang.tests").BytecodeEffectAnalyzerTestCase.SampleHelpers
 def fwd = fn (): int -> ( def g = fn (): int -> ( M.abs(-5) ); def M = java.lang.Math; g() )
 (discard(1); SH).mutableCounter = 0
@@ -624,7 +624,7 @@ fn f (x:int, d:obj=1:int) -> double {nothrow unique}
 ```babble
 # skip babblebabble: uses Java classes
 # skip interpreter-lean: unsupported: variadic parameters
-# skip wasm, native: not portable: java.util.function.IntUnaryOperator
+# skip wasm: not portable: java.util.function.IntUnaryOperator
 def C = class () ( def m = fn (x: int, xs: int...): int -> ( x + 10 ) )
 def op1: mut shared java.util.function.IntUnaryOperator = fn (x: int, xs: int...): int -> ( x + 1 )
 def op2: mut shared java.util.function.IntUnaryOperator = C().m
@@ -658,7 +658,7 @@ class C
 ```babble
 # skip babblebabble: uses Java classes
 # skip interpreter-lean: unsupported: 'array'
-# skip wasm, native: not portable: java.lang.ArrayIndexOutOfBoundsException
+# skip wasm: not portable: java.lang.ArrayIndexOutOfBoundsException
 def e = java.lang.ArrayIndexOutOfBoundsException("no-frames")
 e.setStackTrace((array of java.lang.StackTraceElement).of())
 throw e

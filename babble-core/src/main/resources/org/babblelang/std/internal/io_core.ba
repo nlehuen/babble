@@ -1,5 +1,5 @@
 # Internal Layer 3: Portable streams, Path, and Fs interfaces for std/io (BIP051-D7, BIP051-D15).
-# Zero host dependencies; safe on JVM, wasm-js, wasm-bare, and native.
+# Zero host dependencies; safe on JVM, wasm-js, and wasm-bare.
 
 def text = import("std/text")
 

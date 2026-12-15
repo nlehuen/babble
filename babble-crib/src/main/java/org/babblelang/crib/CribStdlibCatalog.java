@@ -38,7 +38,7 @@ final class CribStdlibCatalog {
 
     private static final String RESOURCE_PREFIX = StdModuleSource.STD_RESOURCE_PREFIX + "/";
     private static final List<String> NON_JVM_OVERLAY_SUFFIXES =
-            List.of(".wasm-js.ba", ".wasm-bare.ba", ".native.ba");
+            List.of(".wasm-js.ba", ".wasm-bare.ba");
     private static final String JVM_OVERLAY_SUFFIX = ".jvm.ba";
     private static final String BASE_SUFFIX = ".ba";
 

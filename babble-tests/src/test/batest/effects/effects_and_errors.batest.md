@@ -24,7 +24,7 @@ babblebabble: expects a front-end error; uses Java classes
 
 ```babble
 # skip interpreter-lean: virtual modules
-# skip wasm, native: not portable: java.*
+# skip wasm: not portable: java.*
 def em = import("eff_mod.ba")
 axiom java.lang.Integer.bitCount: fn io
 def myAbs = java.lang.Math.abs

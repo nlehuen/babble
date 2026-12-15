@@ -71,7 +71,7 @@ fn run (n:int, k:int) -> double {pure unique}
 ```babble
 # skip babblebabble: uses Java classes
 # skip interpreter-lean: unsupported: 'double'
-# skip wasm, native: not portable: java.lang.StringBuilder
+# skip wasm: not portable: java.lang.StringBuilder
 def run = fn io (): double -> (
     def log = java.lang.StringBuilder()
     def a = ( log.append("C"); Vec3 )(1.0, 2.0, 3.0).y
@@ -141,7 +141,7 @@ fn run () -> double {io}
 ```babble
 # skip babblebabble: uses Java classes
 # skip interpreter-lean: virtual modules
-# skip wasm, native: not portable: java.lang.StringBuilder
+# skip wasm: not portable: java.lang.StringBuilder
 def m = import("ext_rec.ba")
 def run = fn io (): double -> (
     def log = java.lang.StringBuilder()
@@ -285,7 +285,7 @@ fn run () -> int {pure unique}
 ```babble
 # skip babblebabble: uses Java classes
 # skip interpreter-lean: stuck: No such name: java
-# skip wasm, native: not portable: java.lang.StringBuilder
+# skip wasm: not portable: java.lang.StringBuilder
 def id = fn (x: double): double -> (if x < -999.0 then (return 0.0); x)
 def run = fn io (a: Vec3, b: Vec3): double -> (
   def lg = java.lang.StringBuilder()

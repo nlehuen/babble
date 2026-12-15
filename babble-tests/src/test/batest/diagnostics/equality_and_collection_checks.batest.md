@@ -404,7 +404,7 @@ Warning: Redundant size comparison: t.size() is always >= 0
 ```babble
 # skip babblebabble: uses Java classes
 # skip interpreter-lean: unsupported: 'int'
-# skip wasm, native: not portable: java.util.ArrayList
+# skip wasm: not portable: java.util.ArrayList
 def jl: mut java.util.List of int = java.util.ArrayList()
 discard(jl.add(10))
 discard(jl.add(20))

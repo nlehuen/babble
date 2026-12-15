@@ -266,7 +266,7 @@ Cannot call .*method capacity on const shared value
 # skip babblebabble: uses Java classes
 # skip interpreter-lean: unsupported: 'axiom'
 # skip compiler-wasm-o0: not portable: java.lang.StringBuilder.capacity
-# skip native, compiler-wasm-o1, compiler-wasm-o2: not portable: java.lang.StringBuilder
+# skip compiler-wasm-o1, compiler-wasm-o2: not portable: java.lang.StringBuilder
 axiom java.lang.StringBuilder.new: fn pure fresh (s: string!)
 axiom java.lang.StringBuilder.capacity: fn shared pure (): int
 def f = fn (sb: shared java.lang.StringBuilder): int -> ( sb.capacity() )
@@ -350,7 +350,7 @@ Cannot pass const borrowed value to mut unique parameter
 ```babble
 # skip babblebabble: uses Java classes
 # skip interpreter-lean: unsupported: 'axiom'
-# skip wasm, native: not portable: java.util.Objects.requireNonNull
+# skip wasm: not portable: java.util.Objects.requireNonNull
 axiom java.util.Objects.requireNonNull: fn of T (obj: mut unique T): T
 def ok = fn volatile (): int -> (
     def b = java.util.Objects.requireNonNull(Box(5))

@@ -7,8 +7,7 @@ import org.babblelang.ir.PortabilityChecker;
 import org.babblelang.ir.hir.HirModule;
 
 /**
- * WebAssembly facade over the shared target-neutral {@link PortabilityChecker} ({@code BIP025-I0},
- * {@code BIP050-I1}).
+ * WebAssembly facade over the shared target-neutral {@link PortabilityChecker} ({@code BIP025-I0}).
  */
 public final class WasmPortabilityChecker {
     public record Diagnostic(int line, String detail) {

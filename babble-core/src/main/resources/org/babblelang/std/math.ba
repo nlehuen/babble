@@ -1,6 +1,6 @@
 # Layer 1: Pure Portable Math Library (BIP051-D1, BIP051-D16).
 # Uses IEEE-754 exact intrinsics (single instruction on Wasm/JVM) + pure-Babble fdlibm 5.3.
-# Zero host imports; safe on JVM (-Dbabble.std.forcePortable=true), wasm-js, wasm-bare, native.
+# Zero host imports; safe on JVM (-Dbabble.std.forcePortable=true), wasm-js, and wasm-bare.
 
 def fexp = import("internal/fdlibm_exp.ba")
 def ftrig = import("internal/fdlibm_trig.ba")

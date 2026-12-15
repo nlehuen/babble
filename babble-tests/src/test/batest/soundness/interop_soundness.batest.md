@@ -44,7 +44,7 @@ Function pureDet violates deterministic guarantee: mark function as volatile (or
 
 ```babble
 # skip babblebabble: uses Java classes
-# skip wasm, native: not portable: java.lang.String.format
+# skip wasm: not portable: java.lang.String.format
 def fmt = fn volatile (x: shared any): string -> (
     java.lang.String.format("%s", x) + "|" + "%s".formatted(x)
 )
@@ -55,7 +55,7 @@ assert(fmt("ok") == "ok|ok")
 
 ```babble
 # skip babblebabble: uses Java classes
-# skip wasm, native: not portable: java.lang.String.format
+# skip wasm: not portable: java.lang.String.format
 println(java.lang.String.format("%s", (array of any?).of("hello")))
 println(java.lang.String.format("%s-%s", (array of any?).of("a", 42)))
 println("%s".formatted((array of any?).of("world")))
@@ -93,7 +93,7 @@ Function down violates deterministic guarantee: mark function as volatile (or io
 
 ```babble
 # skip babblebabble: uses Java classes
-# skip wasm, native: not portable: java.util.Locale.ROOT
+# skip wasm: not portable: java.util.Locale.ROOT
 def up = fn (s: string, l: java.util.Locale): string -> (s.toUpperCase(l))
 def down = fn volatile (s: string): string -> (s.toLowerCase())
 assert(up("abc", java.util.Locale.ROOT) == "ABC" and down("ABC") == "abc")
@@ -130,7 +130,7 @@ Type error: expected string, got string?
 
 ```babble
 # skip babblebabble: uses Java classes
-# skip wasm, native: not portable: java.util.List.toArray
+# skip wasm: not portable: java.util.List.toArray
 def a = list of string? ("p", null).toArray()
 assert(a.get(1) == null and a.get(0) == "p")
 def parts = "a,b".split(",")
@@ -208,7 +208,7 @@ Function next violates hermetic guarantee of axiom java.util.Iterator.next
 
 ```babble
 # skip babblebabble: uses Java classes
-# skip wasm, native: not portable: java.util.HashMap
+# skip wasm: not portable: java.util.HashMap
 def m = java.util.HashMap of (string, string) ()
 println(m.compute("missing", fn (k: string, v: string): string -> ("" + v.length())))
 ```
@@ -458,7 +458,7 @@ Type error: expected (p0: int, p1: list(int)): null, got (k: int, xs: mut unique
 
 ```babble
 # skip babblebabble: uses Java classes
-# skip wasm, native: not portable: java.lang.Iterable.forEach
+# skip wasm: not portable: java.lang.Iterable.forEach
 def C = class () implements java.util.function.Consumer of (list of int) (
     def accept = fn io (xs: list of int) -> (println(string(xs.size())))
 )
@@ -578,7 +578,7 @@ Cannot call mut method on const shared value
 
 ```babble
 # skip babblebabble: uses Java classes
-# skip wasm, native: not portable: java.util.HashMap
+# skip wasm: not portable: java.util.HashMap
 def MyBF = interface (
     def apply = fn (k: string, v: string): string -> ("" + v.length())
 )
@@ -811,7 +811,7 @@ Function f declared nothrow violates nothrow guarantee
 
 ```babble
 # skip babblebabble: uses Java classes
-# skip wasm, native: not portable: java.util.ArrayList
+# skip wasm: not portable: java.util.ArrayList
 def l: mut java.util.List of int = java.util.ArrayList()
 l.add(1)
 def v = l.subList(0, 1)
@@ -955,7 +955,7 @@ The conversion site knows nothing of the function, so the adapter checks the arg
 
 ```babble
 # skip babblebabble: uses Java classes
-# skip wasm, native: not portable: java.util.function.IntUnaryOperator.applyAsInt
+# skip wasm: not portable: java.util.function.IntUnaryOperator.applyAsInt
 def x: any = fn (a: string): string -> ( a + "!" )
 print(java.util.function.IntUnaryOperator(x).applyAsInt(1))
 ```
@@ -968,7 +968,7 @@ Type error: expected string, got int
 
 ```babble
 # skip babblebabble: uses Java classes
-# skip wasm, native: not portable: java.util.function.IntUnaryOperator.applyAsInt
+# skip wasm: not portable: java.util.function.IntUnaryOperator.applyAsInt
 def C = class () ( def m = fn (a: string): string -> ( a + "!" ) )
 def x: any = C().m
 print(java.util.function.IntUnaryOperator(x).applyAsInt(1))
@@ -982,7 +982,7 @@ Type error: expected string, got int
 
 ```babble
 # skip babblebabble: uses Java classes
-# skip wasm, native: not portable: java.*
+# skip wasm: not portable: java.*
 def P = record (v: int)
 def x: any = P
 def f = java.util.function.Function(x)
@@ -997,7 +997,7 @@ Type error: expected int, got string
 
 ```babble
 # skip babblebabble: uses Java classes
-# skip wasm, native: not portable: java.*
+# skip wasm: not portable: java.*
 def k = 3
 def x: any = fn (a: int, b: int = 10): int -> ( a + b + k )
 def y: any = fn (a: double): double -> ( a * 2.0 )

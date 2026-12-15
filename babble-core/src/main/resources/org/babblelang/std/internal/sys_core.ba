@@ -1,5 +1,5 @@
 # Internal Layer 2: Portable core definitions for std/sys (BIP051-D2, BIP051-D15, BIP051-D23).
-# Zero host dependencies; safe on JVM, wasm-js, wasm-bare, and native.
+# Zero host dependencies; safe on JVM, wasm-js, and wasm-bare.
 
 export def SysErrorKind = enum (
     def PERMISSION_DENIED

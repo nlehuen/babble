@@ -112,7 +112,7 @@ fn clean (s:obj) -> obj {nothrow idempotent unique}
 ```babble
 # skip babblebabble: uses Java classes
 # skip interpreter-lean: stuck: No such name: java
-# skip wasm, native: not portable: java.lang.Double.NaN
+# skip wasm: not portable: java.lang.Double.NaN
 def add3 = fn (x: double): double -> ( x + 1.0 + 2.0 )
 assert(add3(1.0) == 4.0 and java.lang.Double.isNaN(add3(java.lang.Double.NaN)))
 ```
@@ -290,7 +290,7 @@ top-level:
 ```babble
 # skip babblebabble: uses Java classes
 # skip interpreter-lean: unsupported: 'axiom'
-# skip wasm, native: not portable: java.util.Locale.ROOT
+# skip wasm: not portable: java.util.Locale.ROOT
 axiom java.lang.String.toUpperCase: fn pure nothrow idempotent
 axiom java.lang.String.toLowerCase: fn pure nothrow idempotent
 def f = fn (s: string): bool -> (
@@ -403,7 +403,7 @@ fn f (x:int, y:int) -> double {nothrow unique}
 ```babble
 # skip babblebabble: expects front-end warnings
 # skip interpreter-lean: unsupported: type float
-# skip wasm, native: not portable: java.lang.Double.NaN
+# skip wasm: not portable: java.lang.Double.NaN
 def reflEq = fn (b: bool, x: int, s: string): bool -> (
     (b == b) and not (b != b) and ((x + 1) == (1 + x)) and not (x != x) and
     (s == s) and not (((s + "a") + "b") != (s + "ab"))
@@ -468,7 +468,7 @@ fn reflFloat (d:double, f:float) -> bool {nothrow unique}
 ```babble
 # skip babblebabble: expects front-end warnings
 # skip interpreter-lean: stuck: No such name: java
-# skip wasm, native: not portable: java.lang.Object
+# skip wasm: not portable: java.lang.Object
 def checkNoRefl = fn io (a: any): bool -> (
     (a == a) and not (a != a) and not (bump() == bump()) and (bump() != bump())
 )

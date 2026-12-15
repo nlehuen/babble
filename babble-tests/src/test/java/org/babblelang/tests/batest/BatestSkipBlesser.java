@@ -39,7 +39,7 @@ final class BatestSkipBlesser {
     private static final Map<String, Set<BatestEngine>> GROUPS = new LinkedHashMap<>();
 
     static {
-        for (String group : List.of("wasm", "native", "babblebabble", "lean")) {
+        for (String group : List.of("wasm", "babblebabble", "lean")) {
             GROUPS.put(group, BatestEngine.parse(group));
         }
     }

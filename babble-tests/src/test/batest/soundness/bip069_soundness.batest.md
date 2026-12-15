@@ -122,7 +122,7 @@ assert(rocket.length() == 2)
 assert(int(rocket.charAt(0)) == 0xD83D and int(rocket.charAt(1)) == 0xDE80)
 ```
 
-## list(from: range) and set(from: range) with arithmetic range bounds match across JVM, Wasm, and Native
+## list(from: range) and set(from: range) with arithmetic range bounds match across JVM and Wasm
 
 ```babble
 # skip interpreter-lean: unsupported: 'list'

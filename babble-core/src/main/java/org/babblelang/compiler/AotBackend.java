@@ -8,10 +8,9 @@ import org.babblelang.analysis.CompilationTarget;
 /**
  * {@link java.util.ServiceLoader} SPI for ahead-of-time compilation backends ({@code BIP055-D2}).
  *
- * <p>Implemented by {@code babble-backend-jvm} (for {@link CompilationTarget#JVM}), {@code
+ * <p>Implemented by {@code babble-backend-jvm} (for {@link CompilationTarget#JVM}) and {@code
  * babble-backend-wasm} (for {@link CompilationTarget#WASM_JS} and {@link
- * CompilationTarget#WASM_BARE}), and {@code babble-backend-native} (for {@link
- * CompilationTarget#NATIVE}, {@code BIP050-I1}).
+ * CompilationTarget#WASM_BARE}).
  */
 public interface AotBackend {
     /** The compilation targets supported by this backend. */

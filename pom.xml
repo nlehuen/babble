@@ -20,7 +20,6 @@
         <module>babble-core</module>
         <module>babble-backend-jvm</module>
         <module>babble-backend-wasm</module>
-        <module>babble-backend-native</module>
         <module>babble-cli</module>
         <module>babble-crib</module>
         <module>babble-maven-plugin</module>
@@ -44,8 +43,6 @@
         <jar.plugin.version>3.5.1</jar.plugin.version>
         <dependency.plugin.version>3.11.0</dependency.plugin.version>
         <exec.plugin.version>3.7.0</exec.plugin.version>
-        <abseil.version>20260817.0</abseil.version>
-        <download.plugin.version>1.10.0</download.plugin.version>
         <batest.filter></batest.filter>
         <batest.shard></batest.shard>
         <batest.inspect></batest.inspect>
@@ -139,11 +136,6 @@
             <dependency>
                 <groupId>org.babblelang</groupId>
                 <artifactId>babble-backend-wasm</artifactId>
-                <version>${project.version}</version>
-            </dependency>
-            <dependency>
-                <groupId>org.babblelang</groupId>
-                <artifactId>babble-backend-native</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>
@@ -297,11 +289,6 @@
                     <groupId>org.codehaus.mojo</groupId>
                     <artifactId>exec-maven-plugin</artifactId>
                     <version>${exec.plugin.version}</version>
-                </plugin>
-                <plugin>
-                    <groupId>com.googlecode.maven-download-plugin</groupId>
-                    <artifactId>download-maven-plugin</artifactId>
-                    <version>${download.plugin.version}</version>
                 </plugin>
                 <plugin>
                     <groupId>com.diffplug.spotless</groupId>

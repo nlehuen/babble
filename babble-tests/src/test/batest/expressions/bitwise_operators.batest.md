@@ -329,7 +329,7 @@ assert(sl(3) == 8 and sr(1) == 4L)
 ```babble
 # skip babblebabble: uses Java classes
 # skip interpreter-lean: stuck: No such name: java
-# skip wasm, native: not portable: java.lang.Boolean.TRUE
+# skip wasm: not portable: java.lang.Boolean.TRUE
 def bt = java.lang.Boolean.TRUE
 def bf = java.lang.Boolean.FALSE
 def lv = java.lang.Long.valueOf(8L)

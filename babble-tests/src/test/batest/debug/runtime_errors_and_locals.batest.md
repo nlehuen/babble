@@ -159,7 +159,7 @@ error\[E0607\]:.*
 ## Runtime E0609 dynamic import failure diagnostic
 
 ```babble
-# skip wasm, native: not portable: dynamic import
+# skip wasm: not portable: dynamic import
 def name = "missing_" + "mod.ba"
 import(name)
 ```
@@ -487,7 +487,7 @@ at <module> (<input>:2)
 
 ```babble
 # skip babblebabble: uses Java classes
-# skip wasm, native: not portable: java.lang.Integer.parseInt
+# skip wasm: not portable: java.lang.Integer.parseInt
 def parse = fn io (s: string): int -> ( java.lang.Integer.parseInt(s) )
 parse("abc")
 ```
@@ -501,7 +501,7 @@ error\[E0607\]:.*NumberFormatException.*
 
 ```babble
 # skip babblebabble: uses Java classes
-# skip wasm, native: not portable: java.util.ArrayList
+# skip wasm: not portable: java.util.ArrayList
 def fail = fn io (): null -> (
     def it = java.util.ArrayList of int ().iterator()
     it.remove()
@@ -519,7 +519,7 @@ error\[E0608\]:.*IllegalStateException.*
 
 ```babble
 # skip babblebabble: uses Java classes
-# skip wasm, native: not portable: java.lang.System.arraycopy
+# skip wasm: not portable: java.lang.System.arraycopy
 def badStore = fn io (): null -> (
     def src = array of int (1)
     def dst = array of string? (1)

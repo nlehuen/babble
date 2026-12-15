@@ -212,7 +212,7 @@ Warning: Type parameter 'Item' shadows in-scope type 'Item'
 ```babble
 # skip babblebabble: expects front-end warnings
 # skip interpreter-lean: unsupported: Java interfaces
-# skip wasm, native: not portable: java.io.ObjectStreamConstants
+# skip wasm: not portable: java.io.ObjectStreamConstants
 def HasId = interface (def id: int) static (def K = 1)
 def Sub = class (def K: int, def id: int) implements HasId
 def JSub = class (def STREAM_MAGIC: int) implements java.io.ObjectStreamConstants
@@ -478,7 +478,7 @@ Exported declaration 'BadAlias' exposes non-exported type 'PrivI' in its public 
 ```babble
 # skip babblebabble: expects front-end warnings
 # skip interpreter-lean: unsupported: 'type'
-# skip wasm, native: not portable: java.*
+# skip wasm: not portable: java.*
 def AliasT = type int
 def JCls = java.awt.Point
 var NotAType = 1

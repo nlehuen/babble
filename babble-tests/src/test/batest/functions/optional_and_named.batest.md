@@ -182,7 +182,7 @@ assert(f(b: 5, a: 6) == 11)
 ```babble
 # skip babblebabble: uses Java classes
 # skip interpreter-lean: stuck: No such name: java
-# skip wasm, native: not portable: java.lang.StringBuilder
+# skip wasm: not portable: java.lang.StringBuilder
 def sb = java.lang.StringBuilder()
 def log = fn io (s: string, v: int): int -> ( sb.append(s); v )
 def calc = fn (a: int, b: int, c: int = 0): int -> ( a * 100 + b * 10 + c )
@@ -211,7 +211,6 @@ assert(m.helper(5, b: 7) == 12)
 # babble session
 # skip wasm, interpreter-babble-wasm-o2: session case (no Wasm REPL)
 # skip interpreter-lean: session
-# skip native: session case (no native REPL)
 def f = fn (a: int, b: int = 10, ..., c: int = 100): int -> ( a + b + c )
 ```
 

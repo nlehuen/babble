@@ -73,7 +73,6 @@ for n in nums do (println(n))
 ```babble
 # skip babblebabble: uses Java classes
 # skip wasm: Java java.util.LinkedList and List.of interop
-# skip native: not portable: java.util.LinkedList
 def linked: mut java.util.List of int = java.util.LinkedList()
 linked.add(4)
 linked.add(5)
@@ -92,7 +91,6 @@ assert(immSum == 24)
 ```babble
 # skip babblebabble: uses Java classes
 # skip wasm: Java ArrayList.subList ConcurrentModificationException interop
-# skip native: not portable: java.util.ConcurrentModificationException
 def l = list(10, 20, 30)
 def sub = l.subList(1, 3)
 var s = 0; for x in sub do (s += x); assert(s == 50)
@@ -107,7 +105,6 @@ assert(cme)
 ```babble
 # skip babblebabble: uses Java classes
 # skip wasm: Wasm list runtime has no ConcurrentModificationException modCount check
-# skip native: not portable: java.util.ConcurrentModificationException
 def directAlias = fn (xs: list of int, ys: mut list of int) -> (
     for x in xs do (ys.add(x))
 )
@@ -123,7 +120,6 @@ assert(threw)
 ```babble
 # skip babblebabble: uses Java classes
 # skip wasm: Wasm list runtime has no ConcurrentModificationException modCount check
-# skip native: not portable: java.util.ConcurrentModificationException
 def B = class (def a: mut list of int, def b: mut list of int)
 def push = fn (b: mut B, v: int) -> (b.b.add(v))
 def go = fn (b: mut B) -> (for x in b.a do (push(b, x)))

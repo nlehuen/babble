@@ -176,7 +176,7 @@ fn checkIf (p:int) -> bool {nothrow unique}
 # skip babblebabble: uses Java classes
 # skip interpreter-lean: unsupported: member trim of string
 # skip compiler-wasm-o0: not portable: java.lang.Math.toDegrees
-# skip native, compiler-wasm-o1, compiler-wasm-o2: not portable: java.lang.Math.floorDiv
+# skip compiler-wasm-o1, compiler-wasm-o2: not portable: java.lang.Math.floorDiv
 def f = fn (): bool -> (
     "  babble  ".trim() == "babble" and "abcd".length() == 4 and "".isEmpty() and
     ("hello" + " world" == "hello world") and

@@ -5,7 +5,6 @@ References: BIP004 (sessions & REPL)
 ```skip
 wasm, interpreter-babble-wasm-o2: session case (no Wasm REPL)
 interpreter-lean: session
-native: session case (no native REPL)
 ```
 
 ## Case 1

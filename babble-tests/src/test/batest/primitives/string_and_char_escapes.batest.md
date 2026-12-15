@@ -10,7 +10,7 @@ interpreter-lean: unsupported: char literal; stuck: No such name: java; expects 
 
 ```babble
 # skip babblebabble: uses Java classes
-# skip wasm, native: not portable: java.util.ArrayList
+# skip wasm: not portable: java.util.ArrayList
 def xs: mut java.util.ArrayList of int = java.util.ArrayList()
 xs.add(1)
 xs.set(0, 7)

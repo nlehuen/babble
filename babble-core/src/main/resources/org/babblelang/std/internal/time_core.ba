@@ -1,5 +1,5 @@
 # Internal Layer 2: Portable value types and Clock capability for std/time (BIP051-D7).
-# Pure immutable records; safe on JVM, wasm-js, wasm-bare, and native.
+# Pure immutable records; safe on JVM, wasm-js, and wasm-bare.
 
 export def Duration = record (
     nanos: long

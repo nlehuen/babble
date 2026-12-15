@@ -101,7 +101,6 @@ assert(q(7, 2) == 31 and q(0, 5) == 0 and q(2147483647, 2147483647) == 10 and r(
 ```babble
 # skip wasm, babblebabble: uses Java classes
 # skip interpreter-lean: unsupported: 'as'
-# skip native: not portable: java.util.function.IntUnaryOperator
 def f = fn nothrow (x: int(> 0)): int -> (100 // x)
 def d: any = f
 def op = d as java.util.function.IntUnaryOperator
@@ -117,7 +116,6 @@ Type error: expected int(> 0), got int
 ```babble
 # skip wasm, babblebabble: uses Java classes
 # skip interpreter-lean: unsupported: 'class'
-# skip native: not portable: java.util.function.IntUnaryOperator
 def C = class () (
     def m = fn nothrow (x: int(> 0)): int -> (100 // x)
 )
@@ -135,7 +133,6 @@ Type error: expected int(> 0), got int
 ```babble
 # skip wasm, babblebabble: uses Java classes
 # skip interpreter-lean: unsupported: '...'
-# skip native: not portable: java.util.function.IntUnaryOperator
 def f = fn nothrow (x: int(> 0), ..., k: int = 1): int -> (100 // x + k)
 def d: any = f
 def op = d as java.util.function.IntUnaryOperator

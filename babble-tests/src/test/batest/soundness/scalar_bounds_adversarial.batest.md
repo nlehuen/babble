@@ -119,7 +119,7 @@ java.lang.ArrayIndexOutOfBoundsException: Index 1 out of bounds for length 0
 ```babble
 # skip babblebabble: expects front-end warnings
 # skip interpreter-lean: unsupported: char literal
-# skip wasm, native: not portable: java.lang.CharSequence
+# skip wasm: not portable: java.lang.CharSequence
 def BadSeq = class () implements java.lang.CharSequence (
     def length = fn (): int -> (-1)
     def charAt = fn (i: int): char -> ('a')
@@ -168,7 +168,7 @@ assert(eBrk(0, 0) == 0 and eBrk(5, 0) == 0 and eBrk(3, 5) == 60)
 ```babble
 # skip babblebabble: uses Java classes
 # skip interpreter-lean: stuck: No such name: java
-# skip wasm, native: not portable: java.lang.RuntimeException
+# skip wasm: not portable: java.lang.RuntimeException
 def throwGuard = fn (n: int, d: int): int -> (
     var s = 0
     for _ in 0..<n do (
@@ -221,7 +221,7 @@ assert(tryDivCatch(0) == 42 and tryDivCatch(5) == 20)
 ```babble
 # skip babblebabble: uses Java classes
 # skip interpreter-lean: stuck: No such name: java
-# skip wasm, native: not portable: java.*
+# skip wasm: not portable: java.*
 def M = java.lang.Math
 def naMin = fn (x: int, l: long): int -> (
     def a = if x < 0 then (if -x > 0 then (1) else (2)) else (0)

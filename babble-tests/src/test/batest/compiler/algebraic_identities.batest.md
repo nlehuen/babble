@@ -159,7 +159,7 @@ fn checkLong (lx:long, eAdd0:long, eAddC:long, eMul:long) -> bool {pure unique}
 ```babble
 # skip babblebabble: uses Java classes
 # skip interpreter-lean: stuck: No such name: java
-# skip wasm, native: not portable: java.lang.Double.NaN
+# skip wasm: not portable: java.lang.Double.NaN
 def checkStrIeee = fn (s: string, d: double, expStr: string, expNan: bool) -> (
     assert((s + "a") + "b" == expStr)
     assert(java.lang.Double.isNaN((d * 0.0) + 0.0) == expNan)

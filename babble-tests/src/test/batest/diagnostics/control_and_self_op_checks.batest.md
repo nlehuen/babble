@@ -49,7 +49,7 @@ assert(mk("ok").getMessage() == "ok")
 ```babble
 # skip babblebabble: expects front-end warnings
 # skip interpreter-lean: stuck: No such name: java
-# skip wasm, native: not portable: java.awt.Point
+# skip wasm: not portable: java.awt.Point
 def Box = class (var v: int) (
     def touch = fn mut () -> (this.v = this.v)
 )
@@ -322,7 +322,7 @@ Warning: Duplicate if/else branches: 'then' and 'else' have identical bodies
 ```babble
 # skip babblebabble: expects front-end warnings
 # skip interpreter-lean: stuck: No such name: java
-# skip wasm, native: not portable: java.awt.Point
+# skip wasm: not portable: java.awt.Point
 def C = class (def a: int) (
     def chk = fn io (p: java.awt.Point, b: bool): bool -> (
         (this == this) and (this.a == this.a) and (p.x == p.x) and ((-this.a) == (-this.a)) and ((not b) == (not b))
@@ -366,7 +366,7 @@ Warning: Throwing an exception from a 'finally' block discards any active except
 ```babble
 # skip babblebabble: expects front-end warnings
 # skip interpreter-lean: unsupported: 'is'
-# skip wasm, native: not portable: java.awt.Point
+# skip wasm: not portable: java.awt.Point
 def chk = fn io (p: mut java.awt.Point, raw: any, u: int | double, num: java.lang.Number, c: bool): int -> (
     p.x = p.x
     def ok = not (u != u) and not (num != num)

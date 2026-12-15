@@ -8,7 +8,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import org.babblelang.analysis.model.Capability;
 import org.babblelang.analysis.model.EffectSet;
 import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.analysis.model.PrimitiveKind;
@@ -59,7 +58,6 @@ public final class HirBuilder {
     final Map<Integer, Integer> initIds = new HashMap<>();
     final Map<Integer, String> methodMemberNames = new HashMap<>();
     final Map<Integer, String> functionJvmNames = new HashMap<>();
-    final Map<BindingId, Capability> bindingCapabilities = new HashMap<>();
     private final Map<BindingId, HirVar> vars = new HashMap<>();
 
     final List<Integer> orderedInterfaces = new ArrayList<>();
@@ -185,8 +183,7 @@ public final class HirBuilder {
                 ownExportedFunctions,
                 nextVarId,
                 nextOwnerId,
-                lowering.wasmImports(),
-                lowering.nativeImports());
+                lowering.wasmImports());
     }
 
     int ownerIdOf(BindingInfo bi) {
@@ -246,12 +243,6 @@ public final class HirBuilder {
                 bid -> {
                     PrimitiveKind pk = lowering.bindingKind(bid);
                     boolean defDef = lowering.isDefinitelyDefinedBinding(bid);
-                    Capability cap =
-                            bindingCapabilities.getOrDefault(
-                                    bid,
-                                    (bi.isVar() || bi.isCell())
-                                            ? Capability.MUT_SHARED
-                                            : Capability.CONST_SHARED);
                     return new HirVar(
                             nextVarId++,
                             bid.name(),
@@ -263,8 +254,7 @@ public final class HirBuilder {
                             bi.mayBeUndefined(),
                             defDef,
                             bi.isVar(),
-                            bi.isCapturedByValue(),
-                            cap);
+                            bi.isCapturedByValue());
                 });
     }
 
@@ -306,35 +296,6 @@ public final class HirBuilder {
 
     ExprMeta metaOf(TypedExpr expr) {
         return metaOf(expr, EffectSet.EMPTY);
-    }
-
-    private void recordLocalDeclCapability(TypedExpr.LocalDecl def) {
-        if (def.binding() == null) {
-            return;
-        }
-        if (def.declaredCapability() != null) {
-            bindingCapabilities.put(def.binding(), def.declaredCapability());
-            return;
-        }
-        BindingInfo bi = tree.bindingInfo(def.binding());
-        if (bi != null && (bi.isCell() || bi.isVar())) {
-            bindingCapabilities.putIfAbsent(def.binding(), Capability.MUT_SHARED);
-            return;
-        }
-        if (def.init() != null) {
-            int nid = def.init().nodeId();
-            boolean imm =
-                    lowering.isExprFrozen(nid)
-                            || lowering.isExprDeeplyImmutable(nid)
-                            || lowering.exprKind(nid).isPrimitive();
-            if (lowering.isExprUnique(nid) && (bi == null || !bi.isCapturedByValue())) {
-                bindingCapabilities.putIfAbsent(
-                        def.binding(), imm ? Capability.CONST_UNIQUE : Capability.MUT_UNIQUE);
-            } else {
-                bindingCapabilities.putIfAbsent(
-                        def.binding(), imm ? Capability.CONST_SHARED : Capability.MUT_SHARED);
-            }
-        }
     }
 
     ExprMeta metaOf(TypedExpr expr, EffectSet effects) {
@@ -491,7 +452,6 @@ public final class HirBuilder {
             case TypedExpr.Literally lit ->
                     new HirExpr.Literally(lowerExpr(lit.body()), metaOf(lit).withoutBounds());
             case TypedExpr.LocalDecl def -> {
-                recordLocalDeclCapability(def);
                 HirVar hv = hirVar(def.binding());
                 HirExpr initExpr =
                         def.init() != null
@@ -1117,18 +1077,12 @@ public final class HirBuilder {
     }
 
     private HirExpr lowerFieldRead(TypedExpr.FieldRead fr) {
-        String ifaceTypeId =
-                !fr.isStatic() && fr.ownerType() != null && fr.ownerType().isInterface()
-                        ? fr.ownerType().id
-                        : null;
         if (fr.safeNull()) {
             return new HirExpr.DynamicSelect(
                     lowerExpr(fr.receiver()),
                     tree.textOf(fr.receiverSpan()),
                     fr.fieldName(),
                     true,
-                    -1,
-                    ifaceTypeId,
                     metaOf(fr));
         }
         LoweringTargets.JavaFieldTarget javaField = lowering.javaFieldTarget(fr.nodeId());
@@ -1241,7 +1195,6 @@ public final class HirBuilder {
                         fr.fieldName(),
                         false,
                         staticFieldSlot,
-                        ifaceTypeId,
                         metaOf(fr));
         if (fr.isPublicStaticDef()) {
             publicStaticDefSelects.add(ds);

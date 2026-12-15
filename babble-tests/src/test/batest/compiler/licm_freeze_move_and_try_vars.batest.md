@@ -14,7 +14,7 @@ def bigSink = fn nothrow (x: double): double -> (try (x) finally ())
 ```babble
 # skip babblebabble: uses Java classes
 # skip interpreter-lean: unsupported: 'double'
-# skip wasm, native: not portable: java.*
+# skip wasm: not portable: java.*
 def PC = class (def x: int) (def pm = fn nothrow (k: int): int -> (try (k + 2) finally ()))
 def run = fn (n: int, mc: PC, fmc: shared PC): double -> (
     def mCls = java.lang.Math; var a = 0.0; var i = 0
@@ -261,7 +261,7 @@ fn run (n:int, x:int) -> int {nothrow unique}
 ```babble
 # skip babblebabble: expects front-end warnings
 # skip verifier-lean: outside the fragment: the name java as a value
-# skip compiler-wasm-o0, compiler-wasm-o1, compiler-native-o1: not portable: java.lang.ArithmeticException
+# skip compiler-wasm-o0, compiler-wasm-o1: not portable: java.lang.ArithmeticException
 def run = fn (n: int): int -> (
   var s = 0; var i = 0
   while i < n do (

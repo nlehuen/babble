@@ -127,7 +127,7 @@ assert(w + 1 == 2.0 and w + 2.5 == 3.5)
 ```babble
 # skip babblebabble: uses Java classes
 # skip interpreter-lean: stuck: No such name: java
-# skip wasm, native: not portable: java.lang.Integer.valueOf
+# skip wasm: not portable: java.lang.Integer.valueOf
 def i1 = java.lang.Integer.valueOf(3)
 def i2 = java.lang.Integer.valueOf(5)
 assert(i1 < i2)
@@ -530,7 +530,7 @@ Type error: expected (): int, got (): any
 ```babble
 # skip babblebabble: uses Java classes
 # skip interpreter-lean: stuck: No such name: java
-# skip wasm, native: not portable: java.awt.Point
+# skip wasm: not portable: java.awt.Point
 def IA = interface ( def a = fn (): int -> ( 1 ) )
 def IB = interface extends IA ( def b = fn (): int -> ( 2 ) )
 def Impl = class () implements IB

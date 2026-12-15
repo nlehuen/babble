@@ -1,5 +1,5 @@
 # Layer 0: Compiler & Intrinsic Core (BIP051-D1, BIP051-D2, BIP051-D22).
-# Zero host dependencies; portable across JVM, wasm-js, wasm-bare, and native.
+# Zero host dependencies; portable across JVM, wasm-js, and wasm-bare.
 # Auto-imported into the implicit prelude (BIP051-D6, BIP051-D22).
 
 export def Iterable of T = type java.lang.Iterable of T

@@ -1,8 +1,8 @@
-# Native C++17 objects, 2x3 capability smart pointers, and cycle-ring invariants
+# Portable objects, 2x3 capability semantics, and collection parity
 
-References: BIP050-I2, BIP050-D2, BIP050-D3, BIP050-D5, BIP053, BIP064-I4
+References: BIP053, BIP064-I4
 
-## Unboxed <= 32 B pure-scalar record value structs and interface companion dispatch (BIP050-D5)
+## Pure-scalar record values and interface companion dispatch
 
 ```babble
 def Metric = interface (
@@ -31,14 +31,7 @@ fn measure (m:obj) -> double {pure unique}
   (call-iface var(m).normSq)
 ```
 
-```cpp
-// cpp -O1,-O2 check module
-contains struct Pod_
-contains struct ITable_
-contains kIsAcyclic = true
-```
-
-## 2x3 capability smart pointers: mut unique to frozen unique_ptr (BIP050-D2, BIP053)
+## 2x3 capability transitions: mut unique to frozen unique (BIP053)
 
 ```babble
 # skip interpreter-lean: unsupported: 'export'
@@ -73,13 +66,7 @@ fn makeFrozen (v:int) -> obj {nothrow unique}
   (freeze (move var(c)))
 ```
 
-```cpp
-// cpp -O1,-O2 check module
-contains babble::unique_ptr<
-contains babble::bb_freeze
-```
-
-## Allocating vs zero-RC borrowed returns via loan_ptr (BIP050-D2, BIP053)
+## Fresh vs borrowed returns under capability annotations (BIP053)
 
 ```babble
 # skip interpreter-lean: unsupported: 'export'
@@ -107,12 +94,7 @@ fn borrowOrFresh (fresh:bool, existing:obj) -> obj {nothrow unique}
   (if var(fresh) (record-new LabelBox "new" 9:int) var(existing))
 ```
 
-```cpp
-// cpp -O1,-O2 check module
-contains babble::loan_ptr<
-```
-
-## Negative-offset mut shared cycle-collector hooks on non-acyclic classes (BIP050-D3)
+## Cycle-collecting mut shared class graph and std/sys.collectCycles()
 
 ```babble
 # skip interpreter-lean: unsupported: non-null assertion '!'
@@ -164,14 +146,7 @@ fn linkTwo () -> int {io}
   (get-field (nonnull (get-field var(a).next)).id)
 ```
 
-```cpp
-// cpp -O1,-O2 check module
-contains kIsAcyclic = false
-contains babble::mut_shared_ptr<
-contains babble::bb_collect_cycles
-```
-
-## Overlap-safe forward RLE ArrayOp.COPY and ArrayOp.FILL (BIP064-I4, BIP050-I2)
+## Overlap-safe forward RLE ArrayOp.COPY and ArrayOp.FILL (BIP064-I4)
 
 ```babble
 # skip interpreter-lean: unsupported: 'export'
@@ -210,13 +185,7 @@ fn rleExpand (seed:byte) -> int {pure unique}
   (proven-convert[int] (array-op GET var(buf) 7:int))
 ```
 
-```cpp
-// cpp -O2 check fn=rleExpand
-contains babble::bb_prim_arr_fill
-contains babble::bb_prim_arr_copy
-```
-
-## Sibling closure direct calls with transitive per-eval class capture (BIP050-I2, BIP050-I4)
+## Sibling closure direct calls with transitive per-eval class capture
 
 ```babble
 # skip interpreter-lean: unsupported: 'export'
@@ -246,12 +215,7 @@ fn evalBvh (k:int) -> int {pure unique}
   (call-fn run)
 ```
 
-```cpp
-// cpp -O2 check module
-contains reinterpret_cast<const Env_
-```
-
-## Sibling closure calling local per-eval static method and overload set (BIP050-I2, BIP050-I4)
+## Sibling closure calling local per-eval static method and overload set
 
 ```babble
 # skip interpreter-lean: unsupported: 'export'
@@ -282,12 +246,7 @@ fn evalSib (k:int) -> int {nothrow unique}
   (call-fn run "ab")
 ```
 
-```cpp
-// cpp -O2 check module
-contains babble::TypeIds::kOverloadSet
-```
-
-## Nested <= 192 B POD records, stack Opt<Pod>, and const-ref noexcept lowering (BIP050-D5)
+## Nested records, nullable record fields, and safe-select lowering
 
 ```babble
 # skip interpreter-lean: unsupported: 'export'
@@ -316,13 +275,7 @@ fn hitX (h:obj) -> double {nothrow unique}
   (if (!=:bool var(r) null) (+:double (get-field (get-field (narrow.nonnull var(r)).o).x) (get-field (narrow.nonnull var(r)).ix)) -1.0:double)
 ```
 
-```cpp
-// cpp -O1,-O2 check module
-contains babble::Opt<Pod_
-contains const babble::Opt<Pod_
-```
-
-## Direct ITable dispatch and capability-aligned loan_ptr interface return (BIP050-D2, BIP053)
+## Direct interface dispatch and borrowed interface return parity (BIP053)
 
 ```babble
 # skip interpreter-lean: unsupported: 'export'
@@ -347,13 +300,7 @@ fn runSrc (s:obj, b:obj) -> int {io}
   (+:int (get-field (call-iface var(s).pick false:bool var(b)).n) (get-field (call-iface var(s).pick true:bool var(b)).n))
 ```
 
-```cpp
-// cpp -O1,-O2 check module
-contains babble::bb_itable_direct(g_itable_i
-contains babble::loan_ptr<
-```
-
-## SelfTailCall borrowed heap parameter lifetime via loan_ptr (BIP050-D2, BIP053)
+## SelfTailCall borrowed heap parameter lifetime parity (BIP053)
 
 ```babble
 # skip interpreter-lean: unsupported: 'export'
@@ -376,12 +323,7 @@ fn walk (k:int, b:obj, a:int) -> int {nothrow unique}
   (if (<=:bool var(k) 0:int) var(a) (tail-call walk (-:int var(k) 1:int) (direct-new Box (+:int (get-field var(b).n) 1:int)) (+:int var(a) (get-field var(b).n))))
 ```
 
-```cpp
-// cpp -O1,-O2 check module
-contains babble::loan_ptr<
-```
-
-## Certified indexed BabbleList subList and covariant POD-array for-loop lowering (BIP050-I2)
+## Indexed List subList and covariant record-array for-loop lowering
 
 ```babble
 # skip interpreter-lean: unsupported: 'export'
@@ -432,10 +374,4 @@ fn sumAll (xs:obj, a:obj) -> int {pure unique}
     (block
       (if (is var(p) Pair) (box (set s += (+:int (*:int (get-field (narrow.is[Pair] var(p)).u) 10:int) (get-field (narrow.is[Pair] var(p)).v)))))))
   var(s)
-```
-
-```cpp
-// cpp -O1,-O2 check fn=sumAll
-contains view_offset
-contains babble::bb_any_arr_get
 ```

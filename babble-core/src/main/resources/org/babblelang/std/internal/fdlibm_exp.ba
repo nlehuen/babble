@@ -2,7 +2,7 @@
 # log, log10, log1p, cbrt and pow are faithful ports of java.lang.FdLibm, bit-for-bit StrictMath
 # on every target (BIP032 round 23).
 # Uses native BIP051-I0 bitwise operators and IEEE-754 bit-reinterpretation intrinsics.
-# Zero host imports; safe on JVM, wasm-js, wasm-bare, and native.
+# Zero host imports; safe on JVM, wasm-js, and wasm-bare.
 
 def hiWord = fn axiom pure nothrow threadsafe (x: double): int -> (int(java.lang.Double.doubleToRawLongBits(x) >> 32))
 def loWord = fn axiom pure nothrow threadsafe (x: double): int -> (

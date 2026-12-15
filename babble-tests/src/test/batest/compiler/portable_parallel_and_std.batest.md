@@ -1,8 +1,8 @@
-# Native C++17 structured parallel fork-join and std/parallel overlays
+# Portable structured parallel fork-join and std/parallel parity
 
-References: BIP050-I3, BIP050-D7, BIP043, BIP051-D4
+References: BIP043, BIP051-D4
 
-## Structured parallel (...) then (...) lowers to babble::rt::parallel_invoke (BIP050-D7)
+## Structured parallel (...) then (...) HIR lowering and parity (BIP043)
 
 ```babble
 # skip interpreter-lean: unsupported: 'parallel'
@@ -49,12 +49,7 @@ fn compute (n:int) -> int {nothrow unique}
       (+:int var(left) var(right))))
 ```
 
-```cpp
-// cpp -O1,-O2 check fn=compute
-contains babble::rt::parallel_invoke
-```
-
-## Nested parallel (...) with std/parallel range reduction (BIP050-I3)
+## Nested parallel (...) with std/parallel range reduction
 
 ```babble
 # skip interpreter-lean: unsupported: 'parallel'
@@ -130,12 +125,7 @@ module <main>
     (+:int var(u) var(v))
 ```
 
-```cpp
-// cpp -O1,-O2 check module
-contains babble::rt::par_reduce_range_direct
-```
-
-## std/parallel combinators across unboxed POD record arrays (BIP050-I3)
+## std/parallel combinators across record arrays
 
 ```babble
 # skip interpreter-lean: unsupported: 'record'
@@ -198,13 +188,7 @@ module <main>
   record Pair (a:int, b:int)
 ```
 
-```cpp
-// cpp -O1,-O2 check module
-contains babble::rt::par_map_inplace_seq
-contains babble::rt::par_map_seq
-```
-
-## parallel (...) propagates branch exception cleanly across threads (BIP050-D7)
+## parallel (...) propagates branch exception cleanly across threads (BIP043)
 
 ```babble
 # skip interpreter-lean: unsupported: 'parallel'
@@ -294,9 +278,4 @@ module <main>
     (call name(println) name(caught))
   fn failBranch (n:int) -> int {pure unique}
     (if (<:bool var(n) 0:int) (throw (jnew BabbleException (+:obj "neg:" (call name(string) var(n))))) (*:int var(n) 2:int))
-```
-
-```cpp
-// cpp -O1,-O2 check module
-contains babble::bb_exc_get_suppressed
 ```

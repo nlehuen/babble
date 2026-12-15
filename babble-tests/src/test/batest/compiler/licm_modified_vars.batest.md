@@ -14,7 +14,7 @@ def bigSink = fn nothrow (x: double): double -> (try (x) finally ())
 ```babble
 # skip babblebabble: uses Java classes
 # skip interpreter-lean: unsupported: 'array'
-# skip wasm, native: not portable: java.awt.Point
+# skip wasm: not portable: java.awt.Point
 def Sub = class (var f: int)
 def run = fn io (): int -> (
   var a = 0; def s = Sub(4); def pt = java.awt.Point(2, 3); var i = 0
@@ -240,7 +240,7 @@ fn MC.run (n:int) -> int {mut io}
 ```babble
 # skip babblebabble: uses Java classes
 # skip interpreter-lean: unsupported: 'list'
-# skip wasm, native: not portable: java.lang.StringBuilder
+# skip wasm: not portable: java.lang.StringBuilder
 def run = fn io (): int -> (
   var i = 0; var s = 0
   while i < 2 do (

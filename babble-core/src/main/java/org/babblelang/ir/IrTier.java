@@ -3,19 +3,17 @@ package org.babblelang.ir;
 import java.util.Locale;
 
 /**
- * Compiler intermediate representation tier ({@code BIP029-I1}, {@code BIP039}, {@code BIP050-I1}).
+ * Compiler intermediate representation tier ({@code BIP029-I1}, {@code BIP039}).
  *
  * <p>Shared by unified {@code HIR} ({@code -O0}/{@code -O1}/{@code -O2}), WebAssembly {@code WAT},
- * the {@code JVM} names listing (the packages, classes, fields, and method signatures the JVM
- * backend generated, {@code BIP065-D7}), and emitted restricted C++17 ({@code CPP}, {@code
- * BIP050-I1}) so CLI dumping ({@code -Dbabble.dumpIr}) and {@code .batest.md} golden assertions use
- * one unified pipeline.
+ * and the {@code JVM} names listing (the packages, classes, fields, and method signatures the JVM
+ * backend generated, {@code BIP065-D7}) so CLI dumping ({@code -Dbabble.dumpIr}) and {@code
+ * .batest.md} golden assertions use one unified pipeline.
  */
 public enum IrTier {
     HIR("hir"),
     WAT("wat"),
-    JVM("jvm"),
-    CPP("cpp");
+    JVM("jvm");
 
     private final String label;
 
@@ -35,10 +33,9 @@ public enum IrTier {
             case "hir" -> HIR;
             case "wat" -> WAT;
             case "jvm" -> JVM;
-            case "cpp" -> CPP;
             default ->
                     throw new IllegalArgumentException(
-                            "Unknown IR tier: " + raw + " (expected hir, wat, jvm, or cpp)");
+                            "Unknown IR tier: " + raw + " (expected hir, wat, or jvm)");
         };
     }
 }

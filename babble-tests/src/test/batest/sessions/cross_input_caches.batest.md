@@ -16,7 +16,6 @@ def First = class (def k: int) implements Named (
 ```skip
 wasm, interpreter-babble-wasm-o2: session case (no Wasm REPL)
 interpreter-lean: session
-native: session case (no native REPL)
 ```
 
 ## Polymorphic interface dispatch transitions SelectCache/CallSite across ScriptClassLoaders

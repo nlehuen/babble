@@ -89,7 +89,7 @@ assert(not same(mkT(), mkT()) and not same(mkB(), mkB()) and same(mkI(), mkI()))
 
 ```babble
 # skip babblebabble: uses Java classes
-# skip wasm, native: not portable: java.util.Optional.of
+# skip wasm: not portable: java.util.Optional.of
 def mkOpt = fn (k: int): java.util.Optional of int -> ( java.util.Optional.of(k) )
 assert(not same(mkOpt(1), mkOpt(1)))
 ```
@@ -98,7 +98,7 @@ assert(not same(mkOpt(1), mkOpt(1)))
 
 ```babble
 # skip babblebabble: uses Java classes
-# skip wasm, native: not portable: java.util.Objects.equals
+# skip wasm: not portable: java.util.Objects.equals
 def p1 = Point(3, 4.0)
 def p2 = Point(3, 4.0)
 assert(java.util.Objects.equals(p1, p2))
@@ -143,7 +143,7 @@ Syntax error: unexpected 'class'
 
 ```babble
 # skip babblebabble: uses Java classes
-# skip wasm, native: not portable: java.util.Objects.toString
+# skip wasm: not portable: java.util.Objects.toString
 def a = mkAll(0.0f / 0.0f, 0.0 / 0.0)
 def exp = "AllPrimitives(b: 1, s: 2, i: 3, l: 4, f: NaN, d: NaN, flag: true, c: z, name: ok)"
 assert(("" + a) == exp)
@@ -155,7 +155,7 @@ assert(a.sum() == 102)
 
 ```babble
 # skip babblebabble: uses Java classes
-# skip wasm, native: not portable: java.util.Objects.equals
+# skip wasm: not portable: java.util.Objects.equals
 def a = mkAll(0.0f / 0.0f, 0.0 / 0.0)
 def b = mkAll(0.0f / 0.0f, 0.0 / 0.0)
 def nz = mkAll(0.0f, -0.0)
@@ -169,7 +169,7 @@ assert(nz != pz and not java.util.Objects.equals(nz, pz))
 
 ```babble
 # skip babblebabble: uses Java classes
-# skip wasm, native: not portable: java.*
+# skip wasm: not portable: java.*
 def O = java.util.Objects
 def Box = record (n: any)
 def b1 = Box(1); def b2 = Box(1.0)
@@ -184,7 +184,7 @@ assert(("" + Named(7)) == "Named<7>" and O.toString(Named(7)) == "Named<7>")
 
 ```babble
 # skip babblebabble: uses Java classes
-# skip wasm, native: not portable: java.util.Objects.equals
+# skip wasm: not portable: java.util.Objects.equals
 def mk = fn (offset: int) -> (
     record (x: int) (
         def tag = fn (): int -> ( this.x + offset )

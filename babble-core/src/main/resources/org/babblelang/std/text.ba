@@ -1,5 +1,5 @@
 # Layer 1: Pure Portable Text, StringBuilder, UTF-8, Parsing, and Codecs (BIP051-D1).
-# Zero host imports; 100% portable across JVM, wasm-js, wasm-bare, and native.
+# Zero host imports; 100% portable across JVM, wasm-js, and wasm-bare.
 
 def fromChars = fn (buf: array of char, offset: int, count: int): string -> (
     java.lang.String.copyValueOf(buf, offset, count)

@@ -77,7 +77,7 @@ Type error: type argument int cannot be a primitive in array of borrowed T
 ## Local class alias via def, void, javax package, and raw generic alias is test
 
 ```babble
-# skip wasm, native: not portable: Java package import: org.babblelang.tests
+# skip wasm: not portable: Java package import: org.babblelang.tests
 def C = class (def v: int)
 def C2 = C
 def x: C2 = C(5)
@@ -90,7 +90,7 @@ assert(x.v == 5 and v == null and ds == null and (b is BoxT))
 ## Intersection with java.lang.Object and intersection type alias
 
 ```babble
-# skip wasm, native: not portable: Java package import: org.babblelang.tests
+# skip wasm: not portable: Java package import: org.babblelang.tests
 def m = object implements IA, IB, IC (
     def x = fn (): int -> ( 1 )
     def y = fn (): int -> ( 2 )
@@ -207,7 +207,7 @@ Missing type: A (import cycle with cyc_a.ba)
 ## Nested overload type annotation flattens cleanly
 
 ```babble
-# skip wasm, native: not portable: Java package import: org.babblelang.tests
+# skip wasm: not portable: Java package import: org.babblelang.tests
 def f: overload (overload (fn (int): int, fn (string): string), fn (bool): bool) =
     overload (fn (x: int): int -> ( x ), fn (s: string): string -> ( s ), fn (b: bool): bool -> ( b ))
 assert(f(1) == 1 and f("a") == "a" and f(true))
@@ -256,7 +256,7 @@ Ambiguous overloads of overload: overload(int) fits fn (p0: int): int and fn (p0
 ## Array aliases in is tests and reified nullable primitive and string arrays
 
 ```babble
-# skip wasm, native: not portable: Java package import: org.babblelang.tests
+# skip wasm: not portable: Java package import: org.babblelang.tests
 def m = import("arr_mod.ba")
 def a: any = array.of(1)
 def aIntN: any = (array of int?).of(1, null)
@@ -273,7 +273,7 @@ Warning: Redundant type test: array of int is always array of int
 ## Reified nullable Java List and nested nullable string array is checks
 
 ```babble
-# skip wasm, native: not portable: Java package import: org.babblelang.tests
+# skip wasm: not portable: Java package import: org.babblelang.tests
 def L = type java.util.List? of any?
 def S = type array? of string?
 def aListN: any = (array of L).of(list of any?(1))
@@ -284,7 +284,7 @@ assert((aListN is array of L) and (a2 is array of S))
 ## Unchecked array warnings for erased Java generic, nested non-null, and generic element arrays
 
 ```babble
-# skip wasm, native: not portable: Java package import: org.babblelang.tests
+# skip wasm: not portable: Java package import: org.babblelang.tests
 def f = fn (x: any): bool -> (
     def a = x is array? of (java.util.List of string)
     def b = x is array? of (array of string)
@@ -353,7 +353,7 @@ Cannot test a function type with 'is'
 ## Structural type traversal across overload, collection, Java method, and array.of variants
 
 ```babble
-# skip wasm, native: not portable: Java package import: org.babblelang.tests
+# skip wasm: not portable: Java package import: org.babblelang.tests
 def ov = overload (fn (x: int): int -> ( x ), fn (s: string): string -> ( s ))
 def s1 = fn (x) -> ( 1 ); def s2 = fn (x) -> ( 1 ); def s3 = fn (x) -> ( 1 )
 def s4 = fn (x) -> ( 1 ); def s5 = fn (x) -> ( 1 )
@@ -364,7 +364,7 @@ assert(s1(ov) + s2(list of int) + s3(java.lang.Math.abs) + r == 3)
 ## Structural type traversal across class value, module, and Java class variants
 
 ```babble
-# skip wasm, native: not portable: Java package import: org.babblelang.tests
+# skip wasm: not portable: Java package import: org.babblelang.tests
 def m = import("arr_mod.ba")
 def s6 = fn (x) -> ( 1 ); def s7 = fn (x) -> ( 1 ); def s8 = fn (x) -> ( 1 )
 assert(s6(Box) + s7(m) + s8(java.lang.String) == 3)
@@ -373,7 +373,7 @@ assert(s6(Box) + s7(m) + s8(java.lang.String) == 3)
 ## Generic substitution maps over Box, Map, and Overloaded members
 
 ```babble
-# skip wasm, native: not portable: Java package import: org.babblelang.tests
+# skip wasm: not portable: Java package import: org.babblelang.tests
 def Gen of (T: IA) = class (def f: Box of T, def mp: map of (string, T)) (
     def ov = overload (fn (x: T): T -> (x), fn (b: bool): bool -> (b))
 )
@@ -385,7 +385,7 @@ assert(g.ov(I(3)).v == 3 and g.ov(true) and g.mp.get("k")!.v == 2 and g.f.v.v ==
 ## Generic substitution maps over ArrayOfFactory and JavaMethod members
 
 ```babble
-# skip wasm, native: not portable: Java package import: org.babblelang.tests
+# skip wasm: not portable: Java package import: org.babblelang.tests
 def Gen of T = class (def al: mut java.util.ArrayList of T) (
     def mkArr = fn () -> ( (array of T).of )
     def mkRaw = fn () -> ( array.of )
@@ -468,7 +468,7 @@ Type error: expected int, got class java.util.ArrayList(int)
 ## TypeDisplay renders typed array.of result
 
 ```babble
-# skip wasm, native: not portable: Java package import: org.babblelang.tests
+# skip wasm: not portable: Java package import: org.babblelang.tests
 assert((array of int).of(1).size() == 1)
 if false then ( (array of int).of ) else ( 1 )
 ```
@@ -476,7 +476,7 @@ if false then ( (array of int).of ) else ( 1 )
 ## TypeDisplay renders untyped array.of result
 
 ```babble
-# skip wasm, native: not portable: Java package import: org.babblelang.tests
+# skip wasm: not portable: Java package import: org.babblelang.tests
 assert(array.of(1).size() == 1)
 if false then ( array.of ) else ( 1 )
 ```
@@ -484,7 +484,7 @@ if false then ( array.of ) else ( 1 )
 ## TypeDisplay renders bare list constructor result
 
 ```babble
-# skip wasm, native: not portable: Java package import: org.babblelang.tests
+# skip wasm: not portable: Java package import: org.babblelang.tests
 assert(list(1).size() == 1)
 list
 ```
@@ -492,7 +492,7 @@ list
 ## TypeDisplay renders typed list constructor result
 
 ```babble
-# skip wasm, native: not portable: Java package import: org.babblelang.tests
+# skip wasm: not portable: Java package import: org.babblelang.tests
 assert((list of int)(1).size() == 1)
 list of int
 ```
@@ -500,7 +500,7 @@ list of int
 ## TypeDisplay renders union inside intersection result
 
 ```babble
-# skip wasm, native: not portable: Java package import: org.babblelang.tests
+# skip wasm: not portable: Java package import: org.babblelang.tests
 def m = object implements IA, IC (
     def x = fn (): int -> ( 1 )
     def z = fn (): int -> ( 2 )
@@ -513,7 +513,7 @@ v
 ## TypeDisplay renders shared intersection result
 
 ```babble
-# skip wasm, native: not portable: Java package import: org.babblelang.tests
+# skip wasm: not portable: Java package import: org.babblelang.tests
 def m = object implements IA, IB (
     def x = fn (): int -> ( 1 )
     def y = fn (): int -> ( 2 )
@@ -526,7 +526,7 @@ v
 ## TypeDisplay renders nullable generic list result
 
 ```babble
-# skip wasm, native: not portable: Java package import: org.babblelang.tests
+# skip wasm: not portable: Java package import: org.babblelang.tests
 def v: list? of int = null
 assert(v == null)
 v
@@ -535,7 +535,7 @@ v
 ## TypeDisplay renders function inside union result
 
 ```babble
-# skip wasm, native: not portable: Java package import: org.babblelang.tests
+# skip wasm: not portable: Java package import: org.babblelang.tests
 def v: (fn (int): int) | string = "a"
 assert(v == "a")
 v
@@ -544,7 +544,7 @@ v
 ## TypeDisplay renders keyword-only unique return function result
 
 ```babble
-# skip wasm, native: not portable: Java package import: org.babblelang.tests
+# skip wasm: not portable: Java package import: org.babblelang.tests
 def f = fn (..., k: int = 1): mut unique MutBox of int -> ( MutBox(k) )
 assert(f(k: 2).v == 2)
 f
@@ -553,7 +553,7 @@ f
 ## TypeDisplay renders nullable rest parameter function result
 
 ```babble
-# skip wasm, native: not portable: Java package import: org.babblelang.tests
+# skip wasm: not portable: Java package import: org.babblelang.tests
 def f = fn (a: int?...): int -> ( var n = 0; for _ in a do ( n += 1 ); n )
 assert(f(1, null) == 2)
 f
@@ -562,7 +562,7 @@ f
 ## TypeDisplay renders union rest parameter function result
 
 ```babble
-# skip wasm, native: not portable: Java package import: org.babblelang.tests
+# skip wasm: not portable: Java package import: org.babblelang.tests
 def f = fn (a: (int | string)...): int -> ( var n = 0; for _ in a do ( n += 1 ); n )
 assert(f(1, "a") == 2)
 f
@@ -571,7 +571,7 @@ f
 ## TypeDisplay renders intersection rest parameter function result
 
 ```babble
-# skip wasm, native: not portable: Java package import: org.babblelang.tests
+# skip wasm: not portable: Java package import: org.babblelang.tests
 def f = fn (a: (IA & IB)...): int -> ( var n = 0; for _ in a do ( n += 1 ); n )
 assert(f() == 0)
 f
@@ -580,7 +580,7 @@ f
 ## TypeDisplay renders function rest parameter function result
 
 ```babble
-# skip wasm, native: not portable: Java package import: org.babblelang.tests
+# skip wasm: not portable: Java package import: org.babblelang.tests
 def f = fn (a: (fn (int): int)...): int -> ( var n = 0; for _ in a do ( n += 1 ); n )
 assert(f() == 0)
 f
@@ -589,7 +589,7 @@ f
 ## TypeDisplay renders shared rest parameter function result
 
 ```babble
-# skip wasm, native: not portable: Java package import: org.babblelang.tests
+# skip wasm: not portable: Java package import: org.babblelang.tests
 def f = fn (a: (shared IA)...): int -> ( var n = 0; for _ in a do ( n += 1 ); n )
 assert(f() == 0)
 f
@@ -598,7 +598,7 @@ f
 ## TypeDisplay renders single-arg simple Java class list result
 
 ```babble
-# skip wasm, native: not portable: Java package import: org.babblelang.tests
+# skip wasm: not portable: Java package import: org.babblelang.tests
 def v = list of java.lang.StringBuilder()
 assert(v.size() == 0)
 v
@@ -607,7 +607,7 @@ v
 ## TypeDisplay renders nested generic list result
 
 ```babble
-# skip wasm, native: not portable: Java package import: org.babblelang.tests
+# skip wasm: not portable: Java package import: org.babblelang.tests
 def v = list of (list of int)()
 assert(v.size() == 0)
 v
@@ -616,7 +616,7 @@ v
 ## TypeDisplay renders nullable scalar list result
 
 ```babble
-# skip wasm, native: not portable: Java package import: org.babblelang.tests
+# skip wasm: not portable: Java package import: org.babblelang.tests
 def v = list of int?()
 assert(v.size() == 0)
 v
@@ -625,7 +625,7 @@ v
 ## TypeDisplay renders array element list result
 
 ```babble
-# skip wasm, native: not portable: Java package import: org.babblelang.tests
+# skip wasm: not portable: Java package import: org.babblelang.tests
 def v = list of (array of int)()
 assert(v.size() == 0)
 v

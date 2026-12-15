@@ -317,7 +317,7 @@ fn deadLoop () -> int {nothrow unique}
 ```babble
 # skip babblebabble: expects front-end warnings
 # skip interpreter-lean: stuck: No such name: java
-# skip wasm, native: not portable: java.lang.ArithmeticException
+# skip wasm: not portable: java.lang.ArithmeticException
 def run = fn (k: int): int -> (
   try (
     if k == 0 then (throw java.lang.ArithmeticException("a"))

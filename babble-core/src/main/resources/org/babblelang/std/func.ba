@@ -1,5 +1,5 @@
 # Layer 1: Unified Functional Pipelines & Combinators (BIP051-D11, BIP053-D12, BIP053-D13).
-# Pure portable Babble; works identically across JVM, wasm-js, wasm-bare, and native.
+# Pure portable Babble; works identically across JVM, wasm-js, and wasm-bare.
 # At -O2, HirPipelineLifter fuses func.seq(...) chains and inlined top-level helpers into
 # zero-allocation BIP042 PIPE_* loops.
 

@@ -1,5 +1,5 @@
 # Layer 2: Portable Foreign-Function Boundary Core (BIP051-D1, BIP051-D12, BIP051-D15).
-# Zero host dependencies; works identically on JVM, wasm-js, wasm-bare, and native.
+# Zero host dependencies; works identically on JVM, wasm-js, and wasm-bare.
 
 def text = import("std/text")
 

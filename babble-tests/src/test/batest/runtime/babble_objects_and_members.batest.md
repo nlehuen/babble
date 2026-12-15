@@ -22,7 +22,7 @@ def C2 = class (def d: int) implements java.util.function.IntUnaryOperator, java
 ```skip
 babblebabble: uses Java classes
 interpreter-lean: unsupported: non-null assertion '!'; expects a front-end error
-wasm, native: not portable: java.util.ArrayList; not portable: java.*; not portable: java.lang.StringBuilder
+wasm: not portable: java.util.ArrayList; not portable: java.*; not portable: java.lang.StringBuilder
 ```
 
 ## Reconstructing an object literal class fails with object literals error

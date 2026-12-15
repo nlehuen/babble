@@ -674,37 +674,4 @@ public class CribServerTestCase {
         Assertions.assertEquals(2, badCode);
         Assertions.assertTrue(err.toString().contains("Unknown option: --bogus-flag"));
     }
-
-    @Test
-    public void testNativeModeParityAndCppIrCheck() throws Exception {
-        String md =
-                """
-                # Native Crib Trial
-
-                ## Parallel and PodRecord parity
-
-                ```babble
-                def Pair = record (x: int, y: int) ()
-                def sumPair = fn (p: Pair): int -> (p.x + p.y)
-                def total = parallel (
-                    def a = sumPair(Pair(10, 20))
-                    def b = 12
-                ) then (a + b)
-                println(total)
-                ```
-
-                ```stdout
-                42
-                ```
-
-                ```cpp
-                // cpp -O1,-O2 check module
-                contains babble::rt::parallel_invoke
-                ```
-                """;
-        HttpResponse<String> resp = postCrib("modes=O1,native-O1", md);
-        Assertions.assertEquals(200, resp.statusCode(), resp.body());
-        Map<String, Object> json = CribProtocol.parseObject(resp.body());
-        Assertions.assertEquals(Boolean.TRUE, json.get("ok"), resp.body());
-    }
 }
