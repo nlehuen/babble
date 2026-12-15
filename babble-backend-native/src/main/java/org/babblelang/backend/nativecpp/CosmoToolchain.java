@@ -132,15 +132,7 @@ public final class CosmoToolchain {
         List<String> cmd = new ArrayList<>();
         String rawExe = compiler.executable();
         boolean hasSanitizer = rawExe.contains("-fsanitize");
-        if (options.cxxCompiler() != null && rawExe.contains(" ")) {
-            for (String tok : rawExe.trim().split("\\s+")) {
-                if (!tok.isEmpty()) {
-                    cmd.add(tok);
-                }
-            }
-        } else {
-            cmd.add(rawExe);
-        }
+        appendCompilerTokens(cmd, compiler, options);
         cmd.add("-std=c++17");
         if (options.optLevel() == 0) {
             cmd.add("-O0");
@@ -176,9 +168,27 @@ public final class CosmoToolchain {
         cmd.add("-Wno-unused-but-set-variable");
         cmd.add("-Wno-unused-label");
         cmd.add("-Wno-unused-parameter");
+        Path abslSrc = null;
+        if (!options.isNoGc()) {
+            abslSrc = AbseilToolchainSupport.ensureExtractedSourceDirUnchecked();
+            cmd.add("-I");
+            cmd.add(abslSrc.toAbsolutePath().toString());
+        }
         cmd.add("-I");
         cmd.add(includeDir.toAbsolutePath().toString());
         cmd.add(cppFile.toAbsolutePath().toString());
+        String cppName = cppFile.getFileName().toString();
+        String outName = outExe.getFileName().toString();
+        boolean isHeader =
+                cppName.endsWith(".hpp") || cppName.endsWith(".h") || outName.endsWith(".gch");
+        if (!options.isNoGc() && !isHeader) {
+            Path abslInput =
+                    AbseilToolchainSupport.isCompilerReachable(compiler, options)
+                            ? AbseilToolchainSupport.ensureCompiledObjectUnchecked(
+                                    compiler, options)
+                            : abslSrc.resolve("babble_absl.cpp");
+            cmd.add(abslInput.toAbsolutePath().toString());
+        }
         cmd.add("-o");
         cmd.add(outExe.toAbsolutePath().toString());
         if (!compiler.isCosmo() && !options.isNoGc() && osName.contains("linux")) {
@@ -187,12 +197,27 @@ public final class CosmoToolchain {
         return List.copyOf(cmd);
     }
 
+    static void appendCompilerTokens(
+            List<String> cmd, ResolvedCompiler compiler, NativeCompileOptions options) {
+        String rawExe = compiler.executable();
+        if (options.cxxCompiler() != null && rawExe.contains(" ")) {
+            for (String tok : rawExe.trim().split("\\s+")) {
+                if (!tok.isEmpty()) {
+                    cmd.add(tok);
+                }
+            }
+        } else {
+            cmd.add(rawExe);
+        }
+    }
+
     /**
      * Writes a self-contained C++17 source bundle for {@code --emit-cpp} ({@code BIP050-I1}).
      *
      * <p>When {@code outputPath} ends in {@code .cpp}, writes {@code outputPath} and sibling {@code
-     * babble_rt.hpp}. Otherwise treats {@code outputPath} as an output directory and writes {@code
-     * program.cpp}, {@code babble_rt.hpp}, and an executable {@code compile.sh}.
+     * babble_rt.hpp} (plus bundled Abseil sources when GC is enabled). Otherwise treats {@code
+     * outputPath} as an output directory and writes {@code program.cpp}, {@code babble_rt.hpp}, an
+     * executable {@code compile.sh}, and bundled Abseil sources when GC is enabled.
      */
     public static EmitBundle writeCppBundle(
             String cppSource, Path outputPath, NativeCompileOptions options) throws IOException {
@@ -203,8 +228,12 @@ public final class CosmoToolchain {
             if (parent != null) {
                 Files.createDirectories(parent);
             }
-            Path headerPath = (parent != null ? parent : Path.of(".")).resolve("babble_rt.hpp");
+            Path bundleDir = parent != null ? parent : Path.of(".");
+            Path headerPath = bundleDir.resolve("babble_rt.hpp");
             Files.writeString(headerPath, headerText, StandardCharsets.UTF_8);
+            if (!options.isNoGc()) {
+                AbseilToolchainSupport.copySourceIntoBundleDir(bundleDir);
+            }
             Files.writeString(outputPath, cppSource, StandardCharsets.UTF_8);
             return new EmitBundle(outputPath, headerPath, null);
         }
@@ -214,13 +243,16 @@ public final class CosmoToolchain {
         Path cppPath = dir.resolve("program.cpp");
         Path scriptPath = dir.resolve("compile.sh");
         Files.writeString(headerPath, headerText, StandardCharsets.UTF_8);
+        if (!options.isNoGc()) {
+            AbseilToolchainSupport.copySourceIntoBundleDir(dir);
+        }
         Files.writeString(cppPath, cppSource, StandardCharsets.UTF_8);
         Files.writeString(scriptPath, buildCompileShellScript(options), StandardCharsets.UTF_8);
         makeExecutableBestEffort(scriptPath);
         return new EmitBundle(cppPath, headerPath, scriptPath);
     }
 
-    private static void appendCpuFlags(List<String> cmd, ResolvedCompiler compiler, String cpu) {
+    static void appendCpuFlags(List<String> cmd, ResolvedCompiler compiler, String cpu) {
         if (cpu == null || "baseline".equals(cpu)) {
             return;
         }
@@ -261,6 +293,7 @@ public final class CosmoToolchain {
                 "x86-64-v3".equals(options.cpu())
                         ? " -march=x86-64-v3"
                         : ("native".equals(options.cpu()) ? " -march=native" : "");
+        String extraSources = options.isNoGc() ? "" : " \"$DIR/babble_absl.cpp\"";
         return """
         #!/usr/bin/env sh
         set -eu
@@ -298,7 +331,7 @@ public final class CosmoToolchain {
         fi
         exec "$COMPILER" -std=c++17 %s%s -fwrapv -ffp-contract=off -fno-rtti%s $CPU_FLAGS $EXTRA_LIBS \\
           -Wno-unused-variable -Wno-unused-function -Wno-unused-but-set-variable -Wno-unused-label -Wno-unused-parameter \\
-          -I "$DIR" "$DIR/program.cpp" -o "$OUT"
+          -I "$DIR" "$DIR/program.cpp"%s -o "$OUT"
         """
                 .formatted(
                         hostLibs,
@@ -312,7 +345,8 @@ public final class CosmoToolchain {
                         hostCpuFlag,
                         optFlag,
                         dbgFlag,
-                        ehFlag);
+                        ehFlag,
+                        extraSources);
     }
 
     /** Compiles {@code cppSource} into an executable at {@code outputExe}. */
@@ -325,23 +359,31 @@ public final class CosmoToolchain {
         }
         Path tmpDir = Files.createTempDirectory("babble-native-");
         try {
-            EmitBundle bundle = writeCppBundle(cppSource, tmpDir, options);
+            Path headerPath = tmpDir.resolve("babble_rt.hpp");
+            Path cppPath = tmpDir.resolve("program.cpp");
+            Files.writeString(headerPath, loadRuntimeHeader(), StandardCharsets.UTF_8);
+            Files.writeString(cppPath, cppSource, StandardCharsets.UTF_8);
             Path tmpOut = tmpDir.resolve("out_bin");
-            List<String> cmd =
-                    buildCompileCommand(compiler, options, bundle.cppFile(), tmpDir, tmpOut);
-            ProcessBuilder pb = new ProcessBuilder(cmd);
-            pb.redirectErrorStream(true);
-            Process proc = pb.start();
-            String compilerOut;
-            try (InputStream in = proc.getInputStream()) {
-                compilerOut = new String(in.readAllBytes(), StandardCharsets.UTF_8);
-            }
-            int exit;
-            try {
-                exit = proc.waitFor();
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                throw new IOException("Interrupted while running " + compiler.executable(), e);
+            List<String> cmd = buildCompileCommand(compiler, options, cppPath, tmpDir, tmpOut);
+            String compilerOut = "";
+            int exit = -1;
+            for (int attempt = 0; attempt < 2; attempt++) {
+                Files.deleteIfExists(tmpOut);
+                ProcessBuilder pb = new ProcessBuilder(cmd);
+                pb.redirectErrorStream(true);
+                Process proc = pb.start();
+                try (InputStream in = proc.getInputStream()) {
+                    compilerOut = new String(in.readAllBytes(), StandardCharsets.UTF_8);
+                }
+                try {
+                    exit = proc.waitFor();
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    throw new IOException("Interrupted while running " + compiler.executable(), e);
+                }
+                if (exit == 0 || !compilerOut.contains("internal compiler error:")) {
+                    break;
+                }
             }
             if (exit != 0) {
                 throw new IOException(

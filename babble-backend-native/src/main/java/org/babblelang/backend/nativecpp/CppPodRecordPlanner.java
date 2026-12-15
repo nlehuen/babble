@@ -253,6 +253,18 @@ final class CppPodRecordPlanner {
     private static Capability joinImplementerReturnCapabilities(
             CppObjectModel objects, IfaceInfo ii, ITableSlot slot) {
         Capability acc = null;
+        if (slot.overloadAltIndex() == CppInterfacePropertySupport.GETTER_ALT) {
+            for (ClassInfo ci : objects.allClasses) {
+                if (!ci.implementedIfaces.contains(ii)) continue;
+                FieldInfo fi = ci.fieldByName.get(slot.memberName());
+                if (fi != null && fi.type() instanceof CppType.HeapRef fhr) {
+                    Capability fCap =
+                            fhr.cap().isConst() ? Capability.CONST_SHARED : Capability.MUT_SHARED;
+                    acc = acc == null ? fCap : Capability.join(acc, fCap);
+                }
+            }
+            return acc;
+        }
         for (ClassInfo ci : objects.allClasses) {
             if (!ci.implementedIfaces.contains(ii)) continue;
             HirFunction hf = findClassOrDefaultHirMethod(ci, slot);

@@ -27,6 +27,9 @@
 #include <limits>
 #ifndef BABBLE_NO_GC
 #include <mutex>
+#include "absl/container/flat_hash_map.h"
+#include "absl/container/flat_hash_set.h"
+#include "absl/hash/hash.h"
 #endif
 #include <new>
 #include <string>
@@ -973,6 +976,39 @@ BABBLE_NOINLINE inline void bb_dec_ref_mt(BabbleHeader* mh) noexcept {
 }
 
 } // namespace detail
+
+#ifndef BABBLE_NO_GC
+BABBLE_TLS_ACCESSOR inline const void* tls_thread_token() noexcept {
+    thread_local uint8_t tag = 0;
+    return &tag;
+}
+
+// Re-entrant mutex with unbounded 64-bit recursion counter (Cosmopolitan 5.x's
+// PTHREAD_MUTEX_RECURSIVE / std::recursive_mutex caps recursion depth at 64 and throws EAGAIN).
+struct RecursiveMutex {
+    std::mutex mu;
+    std::atomic<const void*> owner{nullptr};
+    uint64_t depth{0};
+
+    void lock() {
+        const void* me = tls_thread_token();
+        if (owner.load(std::memory_order_relaxed) == me) {
+            ++depth;
+            return;
+        }
+        mu.lock();
+        owner.store(me, std::memory_order_relaxed);
+        depth = 1u;
+    }
+
+    void unlock() noexcept {
+        if (--depth == 0u) {
+            owner.store(nullptr, std::memory_order_relaxed);
+            mu.unlock();
+        }
+    }
+};
+#endif // !BABBLE_NO_GC
 
 inline void bb_register_type_descs(const BabbleTypeDesc* descs, uint32_t count) noexcept {
     detail::g_user_type_descs = descs;

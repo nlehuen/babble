@@ -290,16 +290,16 @@ final class CppEnumEmitter {
             defSb.append("    ").append(ci.enumInitFnName).append("_state = 2;\n");
             defSb.append("}\n\n");
         } else {
-            defSb.append("static std::recursive_mutex ")
+            defSb.append("static babble::RecursiveMutex ")
                     .append(ci.enumInitFnName)
                     .append("_mtx;\n");
             defSb.append("static void ").append(ci.enumInitFnName).append("_reset() {\n");
-            defSb.append("    std::lock_guard<std::recursive_mutex> _lk(")
+            defSb.append("    std::lock_guard<babble::RecursiveMutex> _lk(")
                     .append(ci.enumInitFnName)
                     .append("_mtx);\n");
             defSb.append("    ").append(ci.enumInitFnName).append("_state = 0;\n}\n");
             defSb.append("static void ").append(ci.enumInitFnName).append("() {\n");
-            defSb.append("    std::lock_guard<std::recursive_mutex> _lk(")
+            defSb.append("    std::lock_guard<babble::RecursiveMutex> _lk(")
                     .append(ci.enumInitFnName)
                     .append("_mtx);\n");
             defSb.append("    if (").append(ci.enumInitFnName).append("_state != 0) return;\n");

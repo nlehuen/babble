@@ -1117,12 +1117,18 @@ public final class HirBuilder {
     }
 
     private HirExpr lowerFieldRead(TypedExpr.FieldRead fr) {
+        String ifaceTypeId =
+                !fr.isStatic() && fr.ownerType() != null && fr.ownerType().isInterface()
+                        ? fr.ownerType().id
+                        : null;
         if (fr.safeNull()) {
             return new HirExpr.DynamicSelect(
                     lowerExpr(fr.receiver()),
                     tree.textOf(fr.receiverSpan()),
                     fr.fieldName(),
                     true,
+                    -1,
+                    ifaceTypeId,
                     metaOf(fr));
         }
         LoweringTargets.JavaFieldTarget javaField = lowering.javaFieldTarget(fr.nodeId());
@@ -1235,6 +1241,7 @@ public final class HirBuilder {
                         fr.fieldName(),
                         false,
                         staticFieldSlot,
+                        ifaceTypeId,
                         metaOf(fr));
         if (fr.isPublicStaticDef()) {
             publicStaticDefSelects.add(ds);

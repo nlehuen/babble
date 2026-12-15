@@ -808,6 +808,7 @@ final class CppObjectModel implements CppTypes.TypeResolver {
             String mName = e.getKey();
             LoweringTargets.MemberSpec ms = e.getValue();
             if (!ms.callable() && !ms.isOverloaded()) {
+                CppInterfacePropertySupport.addInterfacePropertySlots(this, ii, mName);
                 continue;
             }
             if (ms.isOverloaded()) {

@@ -1160,4 +1160,331 @@ public class NativeCppBackendTestCase {
                 relRes.stdout().startsWith("SIMD_SLAB_OK:"),
                 "Unexpected stdout: " + relRes.stdout());
     }
+
+    @Test
+    public void testSwissTableBlockScopesAndInterfacePropertyITables(@TempDir Path tmp)
+            throws Exception {
+        Path mainBa = tmp.resolve("opt_suite.ba");
+        Files.writeString(
+                mainBa,
+                """
+                export def PodSpan = record (line: int, col: int)
+
+                def CollideKey = record (a: int, b: int)
+
+                export def BaseNode = interface (
+                    def span: PodSpan
+                    def tag: string
+                )
+
+                export def SubNode = interface extends BaseNode (
+                    def count: int
+                )
+
+                def NodeImpl = class (
+                    def span: PodSpan,
+                    def tag: string,
+                    var count: int
+                ) implements SubNode
+
+                def AltNode = class (
+                    def span: PodSpan,
+                    def tag: string,
+                    var count: int
+                ) implements SubNode
+
+                def LeafNode = record (
+                    span: PodSpan,
+                    tag: string,
+                    count: int
+                ) implements SubNode
+
+                export def BoxIface of T = interface (
+                    def item: T
+                )
+
+                def IntBox = class (def item: int) implements BoxIface of int
+                def StrBox = class (def item: string) implements BoxIface of string
+
+                export def NamedIface = interface (
+                    def name: string
+                    def ordinal: int
+                )
+
+                def TagEnum = enum implements NamedIface (
+                    def ALPHA;
+                    def BETA
+                )
+
+                export def readSpanLine = fn (n: BaseNode): int -> (n.span.line)
+                export def readSubTagAndCount = fn (n: SubNode): string -> (n.tag + ":" + n.count)
+                export def readSafeLine = fn (n: SubNode?): int? -> (n?.span?.line)
+                export def readEnumProp = fn (x: NamedIface): string -> (x.name + ":" + x.ordinal)
+                export def readIntBox = fn (b: BoxIface of int): int -> (b.item + 1)
+                export def readStrBox = fn (b: BoxIface of string): string -> (b.item + "!")
+
+                def evalBranch = fn (mode: int, key: string): string -> (
+                    if mode == 1 then (
+                        def firstArmLocal = "[" + key + "]"
+                        firstArmLocal + "!"
+                    ) else (
+                        def secondArmLocal = "<" + key + ">"
+                        secondArmLocal + "?"
+                    )
+                )
+
+                def tailSumLoop = fn (n: int, acc: int): int -> (
+                    def step = n * 2
+                    if n <= 0 then (acc) else (
+                        def nextAcc = acc + step
+                        recurse(n - 1, nextAcc)
+                    )
+                )
+
+                def AstExpr = interface ()
+                def LitNode = record (v: int) implements AstExpr
+                def NegNode = class (def inner: shared AstExpr) implements AstExpr
+                def AddNode = class (def left: shared AstExpr, def right: shared AstExpr) implements AstExpr
+                def evalAstTail = fn (e: shared AstExpr, sign: int): int -> (
+                    if e is LitNode then (return sign * e.v)
+                    if e is NegNode then (return recurse(e.inner, -sign))
+                    if e is AddNode then (return evalAstTail(e.left, sign) + evalAstTail(e.right, sign))
+                    0
+                )
+                def evalAstMatch = fn (e: shared AstExpr): int -> (
+                    match e
+                        case def n: AddNode if n.left is LitNode then (1000 + evalAstMatch(n.right))
+                        case def n: AddNode then (evalAstMatch(n.left) + evalAstMatch(n.right))
+                        case def n: LitNode then (n.v)
+                        case def n: NegNode then (-evalAstMatch(n.inner))
+                        else (0)
+                )
+
+                # 1. SwissTable map/set unboxed int32_t / string / record / null / sorted tests
+                def m: mut map of (int?, string) = map()
+                assert(m.size() == 0)
+                for i in 0..<250 do (
+                    m.put(i, "v" + i)
+                )
+                assert(m.size() == 250)
+                assert(m.get(0) == "v0")
+                assert(m.get(249) == "v249")
+                assert(m.get(999) == null)
+                assert(m.containsKey(128) and not m.containsKey(-5))
+                var seqLog = ""
+                def godKey = fn io (x: int): int -> (seqLog += "K"; x)
+                def godDef = fn io (): string -> (seqLog += "D"; "fallback")
+                assert(m.getOrDefault(128, godDef()) == "v128")
+                assert(m.getOrDefault(godKey(5000), godDef()) == "fallback")
+                assert(seqLog == "DKD")
+
+                # Remove last, middle, first + re-insert + keySet back-removal
+                assert(m.remove(249) == "v249")
+                assert(m.remove(100) == "v100")
+                assert(m.remove(0) == "v0")
+                assert(m.size() == 247 and m.get(100) == null and m.get(200) == "v200")
+                def ks = m.keySet()
+                assert(ks.remove(200) and not m.containsKey(200))
+                assert(ks.remove(248) and not m.containsKey(248))
+                assert(m.size() == 245)
+
+                # Null key/value, string keys, colliding record keys, clear + shrink below threshold
+                m.clear()
+                assert(m.size() == 0 and m.get(1) == null)
+                def sm: mut map of (string?, int) = map()
+                sm.put("a", 1); sm.put("b", 2); sm.put("c", 3); sm.put("d", 4); sm.put("e", 5); sm.put("f", 6)
+                sm.put(null, 99)
+                assert(sm.containsKey(null) and sm.get(null) == 99 and sm.get("f") == 6)
+                assert(sm.remove("a") == 1 and sm.remove("b") == 2 and sm.remove("c") == 3)
+                assert(sm.size() == 4 and sm.get(null) == 99 and sm.get("e") == 5)
+
+                def cm: mut map of (any?, int) = map()
+                for c in 0..<20 do (cm.put(CollideKey(c, -31 * c), c * 10))
+                cm.put(null, -1)
+                cm.put(0L, -2)
+                assert(cm.get(CollideKey(17, -31 * 17)) == 170 and cm.remove(CollideKey(0, 0)) == 0)
+                assert(cm.get(CollideKey(1, -31)) == 10 and cm.containsKey(CollideKey(19, -31 * 19)))
+                assert(cm.get(null) == -1 and cm.get(0L) == -2)
+
+                def ss: mut set of string = set()
+                for k in 0..<30 do (ss.add("s" + k))
+                assert(ss.contains("s0") and ss.contains("s29") and not ss.contains("missing"))
+                assert(ss.remove("s15") and not ss.contains("s15"))
+
+                def tm = sortedmap(entry(100, "hundred"), entry(5, "five"), entry(300, "threehundred"))
+                assert(tm.get(100) == "hundred" and tm.containsKey(300) and not tm.containsKey(7))
+                assert(tm.firstKey() == 5 and tm.lastKey() == 300)
+
+                def ts = sortedset(10, 200, 30, 400, 50)
+                assert(ts.contains(200) and ts.remove(30) and not ts.contains(30))
+                var nullThrew = false
+                try (
+                    def _x = ts.contains(null)
+                ) catch _ (
+                    nullThrew = true
+                )
+                assert(nullThrew)
+
+                # 2. Interface field properties & block-scoped locals
+                def n1: mut NodeImpl = NodeImpl(PodSpan(12, 4), "root", 10)
+                def n2: mut AltNode = AltNode(PodSpan(34, 8), "alt", 3)
+                def n3 = LeafNode(PodSpan(56, 9), "leaf", 5)
+                assert(readSpanLine(n1) == 12 and readSpanLine(n2) == 34 and readSpanLine(n3) == 56)
+                n1.count += 7
+                assert(readSubTagAndCount(n1) == "root:17" and n1.count == 17)
+                assert(readSubTagAndCount(n3) == "leaf:5")
+                def maybeNone: SubNode? = null
+                def maybeSome: SubNode? = n3
+                assert(readSafeLine(maybeNone) == null and readSafeLine(maybeSome) == 56)
+                assert(readEnumProp(TagEnum.BETA) == "BETA:1")
+                assert(readIntBox(IntBox(41)) == 42 and readStrBox(StrBox("ok")) == "ok!")
+                assert(evalBranch(1, "ok") == "[ok]!" and evalBranch(2, "no") == "<no>?")
+                assert(tailSumLoop(5, 0) == 30)
+
+                # Block scoping with break/continue + try/finally
+                var loopSum = 0
+                for idx in 0..<10 do (
+                    if (idx % 2) == 0 then (continue)
+                    def sq = idx * idx
+                    loopSum += sq
+                    if idx == 7 then (break)
+                )
+                assert(loopSum == (1 + 9 + 25 + 49))
+                def astTree: shared AstExpr = AddNode(NegNode(LitNode(5)), AddNode(LitNode(12), LitNode(8)))
+                assert(evalAstTail(astTree, 1) == 15)
+                assert(evalAstMatch(astTree) == 1003)
+                def astFallthrough: shared AstExpr = AddNode(NegNode(LitNode(2)), LitNode(9))
+                assert(evalAstMatch(astFallthrough) == 7)
+                def negLit = LitNode(4)
+                assert(negLit is LitNode and negLit is AstExpr)
+                println("OPT_SUITE_OK")
+                """,
+                StandardCharsets.UTF_8);
+
+        Path cppDir = tmp.resolve("cpp_out");
+        Babblec.compileNative(
+                mainBa,
+                tmp,
+                cppDir,
+                true,
+                new SimpleScriptContext(),
+                2,
+                false,
+                true,
+                List.of(),
+                null,
+                new AotRequest.NativeOptions("host", "baseline", "rc", null, null));
+        String emittedCpp = Files.readString(cppDir.resolve("program.cpp"), StandardCharsets.UTF_8);
+        Assertions.assertTrue(
+                emittedCpp.contains("->get_val_i32("), "Expected unboxed i32 map get");
+        Assertions.assertTrue(
+                emittedCpp.contains("->contains_str("), "Expected unboxed str set contains");
+        String readSpanBody = extractCppFnDef(emittedCpp, "readSpanLine(");
+        Assertions.assertTrue(
+                readSpanBody.contains("babble::bb_itable_direct(g_itable_i"),
+                "Expected ITable direct property dispatch in readSpanLine: " + readSpanBody);
+        Assertions.assertFalse(
+                readSpanBody.contains("bb_dynamic_get_member"),
+                "Interface .span must lower via ITable instead of bb_dynamic_get_member: "
+                        + readSpanBody);
+        String evalBranchBody = extractCppFnDef(emittedCpp, "_evalBranch(");
+        Assertions.assertTrue(
+                evalBranchBody.contains("babble::RcStr v_firstArmLocal_"),
+                "Expected block-scoped declaration for firstArmLocal: " + evalBranchBody);
+        String evalAstTailBody = extractCppFnDef(emittedCpp, "_evalAstTail(");
+        Assertions.assertTrue(
+                evalAstTailBody.contains("->hdr.type_id =="),
+                "Expected inline type_id check in evalAstTail: " + evalAstTailBody);
+        Assertions.assertFalse(
+                evalAstTailBody.contains("babble::BabbleAny _is_t"),
+                "Unexpected BabbleAny _is_t copy in evalAstTail: " + evalAstTailBody);
+        Assertions.assertFalse(
+                evalAstTailBody.contains("_is_"),
+                "Unexpected _is_ temporary copy in evalAstTail: " + evalAstTailBody);
+        Assertions.assertFalse(
+                evalAstTailBody.contains("shared_ptr<"),
+                "Unexpected shared_ptr retain on narrowed field read in evalAstTail: "
+                        + evalAstTailBody);
+        Assertions.assertFalse(
+                evalAstTailBody.contains("->to_pod()"),
+                "Unexpected PodBox->to_pod() copy in evalAstTail: " + evalAstTailBody);
+
+        Path releaseExe = tmp.resolve("opt_suite_rel");
+        Babblec.compileNative(
+                mainBa,
+                tmp,
+                releaseExe,
+                false,
+                new SimpleScriptContext(),
+                2,
+                false,
+                true,
+                List.of(),
+                null,
+                new AotRequest.NativeOptions("host", "baseline", "rc", null, null));
+        ExecResult relRes = runBinary(releaseExe, Map.of());
+        Assertions.assertEquals(0, relRes.exitCode(), relRes.stderr());
+        Assertions.assertEquals("OPT_SUITE_OK\n", relRes.stdout());
+
+        String sanCxx = probeSanitizerCompiler(tmp);
+        if (sanCxx != null) {
+            Path sanExe = tmp.resolve("opt_suite_san");
+            Babblec.compileNative(
+                    mainBa,
+                    tmp,
+                    sanExe,
+                    false,
+                    new SimpleScriptContext(),
+                    2,
+                    false,
+                    true,
+                    List.of(),
+                    null,
+                    new AotRequest.NativeOptions("host", "baseline", "rc", sanCxx, null));
+            ExecResult sanRes = runBinary(sanExe, Map.of());
+            Assertions.assertEquals(0, sanRes.exitCode(), sanRes.stderr());
+            Assertions.assertEquals("OPT_SUITE_OK\n", sanRes.stdout());
+        }
+
+        // Interface-only program (0 concrete classes): verify g_itable_i* is still emitted
+        Path ifaceOnlyBa = tmp.resolve("iface_only.ba");
+        Files.writeString(
+                ifaceOnlyBa,
+                """
+                def Holder = interface (def x: int)
+                println("IF_ONLY_OK")
+                """,
+                StandardCharsets.UTF_8);
+        Path ifaceOnlyExe = tmp.resolve("iface_only_bin");
+        Babblec.compileNative(
+                ifaceOnlyBa,
+                tmp,
+                ifaceOnlyExe,
+                false,
+                new SimpleScriptContext(),
+                2,
+                false,
+                true,
+                List.of(),
+                null,
+                new AotRequest.NativeOptions("host", "baseline", "rc", null, null));
+        ExecResult ifOnlyRes = runBinary(ifaceOnlyExe, Map.of());
+        Assertions.assertEquals(0, ifOnlyRes.exitCode(), ifOnlyRes.stderr());
+        Assertions.assertEquals("IF_ONLY_OK\n", ifOnlyRes.stdout());
+    }
+
+    private static String extractCppFnDef(String cpp, String nameWithParen) {
+        int pos = 0;
+        while (true) {
+            int idx = cpp.indexOf(nameWithParen, pos);
+            Assertions.assertTrue(idx >= 0, "Expected C++ function definition: " + nameWithParen);
+            int lineEnd = cpp.indexOf('\n', idx);
+            String sigLine = lineEnd > idx ? cpp.substring(idx, lineEnd) : cpp.substring(idx);
+            if (sigLine.endsWith("{")) {
+                int bodyEnd = cpp.indexOf("\n}\n", idx);
+                return bodyEnd > idx ? cpp.substring(idx, bodyEnd) : cpp.substring(idx);
+            }
+            pos = idx + nameWithParen.length();
+        }
+    }
 }

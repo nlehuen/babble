@@ -51,7 +51,7 @@ final class CppITableAndTypeTableEmitter {
         return isConstRefSlotParam(pt) ? "const " + pt.cppName() + "&" : pt.cppName();
     }
 
-    private static CppVal thunkSlotArg(int idx, CppType spt) {
+    static CppVal thunkSlotArg(int idx, CppType spt) {
         return (spt.isTriviallyDestructible() || isConstRefSlotParam(spt))
                 ? new CppVal("a" + idx, spt)
                 : new CppVal("std::move(a" + idx + ")", spt, true);
@@ -720,6 +720,10 @@ final class CppITableAndTypeTableEmitter {
                         ci.mod.input.displayName(),
                         ci.shape.name() + "." + slot.memberName(),
                         ci.hir.line());
+        if (CppInterfacePropertySupport.tryEmitPropertyITableThunk(
+                fe, ci, slot, tctx, site, defSb)) {
+            return;
+        }
 
         int mIdx = ci.shape.memberIndex(slot.memberName());
         Integer mOrd = mIdx >= 0 ? ci.methodTdzOrdinals.get(mIdx) : null;

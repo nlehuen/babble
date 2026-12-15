@@ -76,6 +76,7 @@ final class CppFunctionEmitter {
         boolean useTailLoop;
         java.util.Set<Integer> singleWriteVars;
         java.util.Set<Integer> borrowedAnyVars;
+        java.util.Set<Integer> blockScopedVars;
         int tempCounter = 0;
         int indent = 1;
         int lastDebugLine = -1;
@@ -287,6 +288,8 @@ final class CppFunctionEmitter {
         ctx.borrowedAnyVars =
                 CppSuperCallEmitter.collectBorrowedAnyLocalVars(
                         fn, ctx.ownerClass, linker.objects, me, singleWrites, hasSelfTail);
+        ctx.blockScopedVars =
+                CppLocalScopeAnalyzer.collectBlockScopedVarIds(fn, me, ctx.borrowedAnyVars);
 
         boolean[] restrictFlags =
                 CppHirPredicates.computeRestrictFlags(fe, ctx.thisType, hasSelfTail);
@@ -336,15 +339,16 @@ final class CppFunctionEmitter {
                                 + ");");
             } else {
                 boolean paramImmutable =
-                        !hasSelfTail
-                                && !fe.hasOptMask()
+                        !fe.hasOptMask()
                                 && p.defaultValue() == null
                                 && p.var() != null
                                 && !p.var().mutable()
                                 && varWriteCounts.getOrDefault(p.var().id(), 0) == 0
                                 && !movedVarIds.contains(p.var().id());
                 String sigType =
-                        (paramImmutable && CppHirPredicates.isConstRefParamEligible(pt))
+                        (!hasSelfTail
+                                        && paramImmutable
+                                        && CppHirPredicates.isConstRefParamEligible(pt))
                                 ? "const " + pt.cppName() + "&"
                                 : pt.cppName();
                 String qual = restrictFlags[1 + i] ? " BABBLE_RESTRICT " : " ";
@@ -960,6 +964,8 @@ final class CppFunctionEmitter {
         String doneLbl = ctx.nextTemp("m_done");
 
         for (HirExpr.MatchArm arm : m.arms()) {
+            if (CppLocalScopeAnalyzer.tryEmitBlockScopedMatchArm(
+                    this, ctx, scrutVal, arm, doneLbl, targetVar, targetType)) continue;
             ctx.emitLine("{");
             ctx.indent++;
             for (HirVar bv : arm.boundVars()) {

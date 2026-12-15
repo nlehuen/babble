@@ -1023,10 +1023,9 @@ final class CppCollectionAndMatchEmitter {
         return switch (name) {
             case "size" -> new CppVal(sp + "->size()", intT);
             case "isEmpty" -> new CppVal("(" + sp + "->size() == 0)", boolT);
-            case "contains" -> {
-                String v = fe.exprs.boxToAnyExpr(ctx, fe.exprs.eval(ctx, args.get(0)), line);
-                yield new CppVal(sp + "->contains(" + v + ", " + site + "u)", boolT);
-            }
+            case "contains" ->
+                    CppCollectionFastPathSupport.emitSetContainsOrRemove(
+                            fe, ctx, sp, "contains", args.get(0), site, line);
             case "add" -> {
                 String v = fe.exprs.boxToAnyExpr(ctx, fe.exprs.eval(ctx, args.get(0)), line);
                 yield new CppVal(sp + "->add(" + v + ", " + site + "u)", boolT);
@@ -1049,10 +1048,9 @@ final class CppCollectionAndMatchEmitter {
                                 + " = true;");
                 yield new CppVal(chg, boolT);
             }
-            case "remove" -> {
-                String v = fe.exprs.boxToAnyExpr(ctx, fe.exprs.eval(ctx, args.get(0)), line);
-                yield new CppVal(sp + "->remove_val(" + v + ", " + site + "u)", boolT);
-            }
+            case "remove" ->
+                    CppCollectionFastPathSupport.emitSetContainsOrRemove(
+                            fe, ctx, sp, "remove_val", args.get(0), site, line);
             case "clear" -> {
                 ctx.emitLine(sp + "->clear();");
                 yield new CppVal("babble::Unit{}", CppTypes.UNIT);
@@ -1098,29 +1096,15 @@ final class CppCollectionAndMatchEmitter {
         return switch (name) {
             case "size" -> new CppVal(mp + "->size()", intT);
             case "isEmpty" -> new CppVal("(" + mp + "->size() == 0)", boolT);
-            case "get" -> {
-                String k = fe.exprs.boxToAnyExpr(ctx, fe.exprs.eval(ctx, args.get(0)), line);
-                yield fe.exprs.coerce(
-                        ctx,
-                        new CppVal(mp + "->get_val(" + k + ", " + site + "u)", CppTypes.ANY),
-                        outT,
-                        line);
-            }
-            case "getOrDefault" -> {
-                String k = fe.exprs.boxToAnyExpr(ctx, fe.exprs.eval(ctx, args.get(0)), line);
-                String d = fe.exprs.boxToAnyExpr(ctx, fe.exprs.eval(ctx, args.get(1)), line);
-                yield fe.exprs.coerce(
-                        ctx,
-                        new CppVal(
-                                mp + "->get_or_default(" + k + ", " + d + ", " + site + "u)",
-                                CppTypes.ANY),
-                        outT,
-                        line);
-            }
-            case "containsKey" -> {
-                String k = fe.exprs.boxToAnyExpr(ctx, fe.exprs.eval(ctx, args.get(0)), line);
-                yield new CppVal(mp + "->contains_key(" + k + ", " + site + "u)", boolT);
-            }
+            case "get" ->
+                    CppCollectionFastPathSupport.emitMapLookupOrRemove(
+                            fe, ctx, mp, "get_val", args.get(0), outT, site, line);
+            case "getOrDefault" ->
+                    CppCollectionFastPathSupport.emitMapGetOrDefault(
+                            fe, ctx, mp, args, outT, site, line);
+            case "containsKey" ->
+                    CppCollectionFastPathSupport.emitMapLookupOrRemove(
+                            fe, ctx, mp, "contains_key", args.get(0), boolT, site, line);
             case "containsValue" -> {
                 String v = fe.exprs.boxToAnyExpr(ctx, fe.exprs.eval(ctx, args.get(0)), line);
                 yield new CppVal(mp + "->contains_value(" + v + ", " + site + "u)", boolT);
@@ -1150,14 +1134,9 @@ final class CppCollectionAndMatchEmitter {
                 ctx.emitLine(mp + "->put_all(" + src + ", " + site + "u);");
                 yield new CppVal("babble::Unit{}", CppTypes.UNIT);
             }
-            case "remove" -> {
-                String k = fe.exprs.boxToAnyExpr(ctx, fe.exprs.eval(ctx, args.get(0)), line);
-                yield fe.exprs.coerce(
-                        ctx,
-                        new CppVal(mp + "->remove_key(" + k + ", " + site + "u)", CppTypes.ANY),
-                        outT,
-                        line);
-            }
+            case "remove" ->
+                    CppCollectionFastPathSupport.emitMapLookupOrRemove(
+                            fe, ctx, mp, "remove_key", args.get(0), outT, site, line);
             case "clear" -> {
                 ctx.emitLine(mp + "->clear();");
                 yield new CppVal("babble::Unit{}", CppTypes.UNIT);
