@@ -23,7 +23,50 @@
     </dependencies>
 
     <build>
+        <resources>
+            <resource>
+                <directory>src/main/resources</directory>
+            </resource>
+            <resource>
+                <directory>${project.build.directory}/generated-resources/abseil-unpack/abseil-cpp-${abseil.version}</directory>
+                <targetPath>org/babblelang/runtime/nativecpp/abseil</targetPath>
+                <includes>
+                    <include>LICENSE</include>
+                    <include>absl/**/*.h</include>
+                    <include>absl/**/*.inc</include>
+                    <include>absl/base/internal/raw_logging.cc</include>
+                    <include>absl/base/throw_delegate.cc</include>
+                    <include>absl/hash/internal/city.cc</include>
+                    <include>absl/hash/internal/hash.cc</include>
+                    <include>absl/container/internal/raw_hash_set.cc</include>
+                </includes>
+                <excludes>
+                    <exclude>**/*_test.*</exclude>
+                    <exclude>**/*_benchmark.*</exclude>
+                    <exclude>**/testdata/**</exclude>
+                </excludes>
+            </resource>
+        </resources>
         <plugins>
+            <plugin>
+                <groupId>com.googlecode.maven-download-plugin</groupId>
+                <artifactId>download-maven-plugin</artifactId>
+                <executions>
+                    <execution>
+                        <id>fetch-abseil</id>
+                        <phase>generate-resources</phase>
+                        <goals>
+                            <goal>wget</goal>
+                        </goals>
+                        <configuration>
+                            <url>https://github.com/abseil/abseil-cpp/releases/download/${abseil.version}/abseil-cpp-${abseil.version}.tar.gz</url>
+                            <unpack>true</unpack>
+                            <outputDirectory>${project.build.directory}/generated-resources/abseil-unpack</outputDirectory>
+                            <sha256>f7e05179df39c45434cad433f5783840bb3788ef322976f9138bc6b72b3a107d</sha256>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
             <plugin>
                 <groupId>com.diffplug.spotless</groupId>
                 <artifactId>spotless-maven-plugin</artifactId>

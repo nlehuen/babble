@@ -557,15 +557,81 @@ struct BabbleList {
 
 struct BabbleMap;
 inline bool bb_map_remove_from_keyset(BabbleMap* m, const BabbleAny& key, uint32_t site);
+inline bool bb_map_remove_from_keyset_i32(BabbleMap* m, int32_t key, uint32_t site);
+inline bool bb_map_remove_from_keyset_str(BabbleMap* m, const RcStr& key, uint32_t site);
 inline void bb_map_clear_from_keyset(BabbleMap* m);
 
 struct BabbleSet {
     static constexpr bool kIsAcyclic = false;
+    static constexpr size_t kSwissThreshold = 4;
     BabbleHeader hdr;
     bool is_sorted{false};
     std::vector<BabbleAny> items; // insertion-ordered or sorted
     std::vector<int32_t> item_hashes;
     mut_shared_ptr<BabbleMap> view_map;
+#ifndef BABBLE_NO_GC
+    struct HeaderQuery {
+        const BabbleHeader* hdr;
+        int32_t qh;
+        uint32_t site;
+    };
+    struct Int32Query {
+        int32_t val;
+    };
+    struct StrQuery {
+        const BabbleString* s;
+        int32_t qh;
+    };
+    struct SwissHash {
+        using is_transparent = void;
+        const BabbleSet* owner;
+        size_t operator()(int32_t idx) const noexcept {
+            return absl::Hash<int32_t>{}(owner->item_hashes[static_cast<size_t>(idx)]);
+        }
+        size_t operator()(const HeaderQuery& q) const noexcept {
+            return absl::Hash<int32_t>{}(q.qh);
+        }
+        size_t operator()(Int32Query q) const noexcept {
+            return absl::Hash<int32_t>{}(q.val);
+        }
+        size_t operator()(StrQuery q) const noexcept {
+            return absl::Hash<int32_t>{}(q.qh);
+        }
+    };
+    struct SwissEq {
+        using is_transparent = void;
+        const BabbleSet* owner;
+        bool operator()(int32_t a, int32_t b) const noexcept { return a == b; }
+        bool operator()(int32_t idx, const HeaderQuery& q) const {
+            size_t i = static_cast<size_t>(idx);
+            if (owner->item_hashes[i] != q.qh) return false;
+            const BabbleHeader* ih = owner->items[i].is_null() ? nullptr : &owner->items[i]->hdr;
+            return bb_java_equals(ih, q.hdr, q.site);
+        }
+        bool operator()(const HeaderQuery& q, int32_t idx) const { return (*this)(idx, q); }
+        bool operator()(int32_t idx, Int32Query q) const noexcept {
+            size_t i = static_cast<size_t>(idx);
+            if (owner->item_hashes[i] != q.val) return false;
+            const BabbleHeader* ih = owner->items[i].is_null() ? nullptr : &owner->items[i]->hdr;
+            return ih && ih->type_id == TypeIds::kBoxInt
+                && reinterpret_cast<const BoxInt*>(ih)->value == q.val;
+        }
+        bool operator()(Int32Query q, int32_t idx) const noexcept { return (*this)(idx, q); }
+        bool operator()(int32_t idx, StrQuery q) const noexcept {
+            size_t i = static_cast<size_t>(idx);
+            if (owner->item_hashes[i] != q.qh) return false;
+            const BabbleHeader* ih = owner->items[i].is_null() ? nullptr : &owner->items[i]->hdr;
+            if (!ih || ih->type_id != TypeIds::kString) return false;
+            if (ih == &q.s->hdr) return true;
+            auto* is = reinterpret_cast<const BabbleString*>(ih);
+            return is->utf8_len == q.s->utf8_len
+                && std::memcmp(is->data, q.s->data, q.s->utf8_len) == 0;
+        }
+        bool operator()(StrQuery q, int32_t idx) const noexcept { return (*this)(idx, q); }
+    };
+    using SwissIndex = absl::flat_hash_set<int32_t, SwissHash, SwissEq>;
+    SwissIndex swiss;
+#endif
 
     static unique_ptr<BabbleSet> create(bool sorted = false) {
         auto* s = bb_alloc_raw<BabbleSet>(TypeIds::kSet);
@@ -573,28 +639,129 @@ struct BabbleSet {
         new (&s->items) std::vector<BabbleAny>();
         new (&s->item_hashes) std::vector<int32_t>();
         new (&s->view_map) mut_shared_ptr<BabbleMap>();
+#ifndef BABBLE_NO_GC
+        new (&s->swiss) SwissIndex(0, SwissHash{s}, SwissEq{s});
+#endif
         return unique_ptr<BabbleSet>(s);
     }
 
-    int32_t find_index(const BabbleAny& val, uint32_t site) const {
-        const BabbleHeader* vh = val.is_null() ? nullptr : &val->hdr;
-        if (is_sorted) {
-            if (!vh) bb_throw_java_msg(JavaExcKind::kNullPtr, "java.lang.NullPointerException", site);
-            int32_t lo = 0, hi = static_cast<int32_t>(items.size()) - 1;
-            while (lo <= hi) {
-                int32_t mid = lo + ((hi - lo) >> 1);
-                int32_t cmp = bb_any_compare(&items[static_cast<size_t>(mid)]->hdr, vh, site);
-                if (cmp == 0) return mid;
-                if (cmp < 0) lo = mid + 1;
-                else hi = mid - 1;
-            }
-            return -(lo + 1);
+#ifndef BABBLE_NO_GC
+    void rebuild_swiss() {
+        swiss.clear();
+        if (!is_sorted && items.size() > kSwissThreshold) {
+            swiss.reserve(items.size());
+            int32_t n = static_cast<int32_t>(items.size());
+            for (int32_t i = 0; i < n; ++i) swiss.emplace(i);
         }
+    }
+    void on_append_sync_swiss() {
+        if (is_sorted || items.size() <= kSwissThreshold) return;
+        if (swiss.empty()) rebuild_swiss();
+        else swiss.emplace(static_cast<int32_t>(items.size() - 1));
+    }
+#endif
+
+    void erase_at(int32_t idx) {
+        size_t prev_size = items.size();
+        bool need_rebuild = false;
+#ifndef BABBLE_NO_GC
+        if (!is_sorted && !swiss.empty()) {
+            if (prev_size - 1 <= kSwissThreshold) {
+                swiss.clear();
+            } else if (static_cast<size_t>(idx) + 1 == prev_size) {
+                swiss.erase(idx);
+            } else {
+                need_rebuild = true;
+            }
+        }
+#else
+        (void)prev_size;
+        (void)need_rebuild;
+#endif
+        items.erase(items.begin() + idx);
+        if (!is_sorted && static_cast<size_t>(idx) < item_hashes.size()) {
+            item_hashes.erase(item_hashes.begin() + idx);
+        }
+#ifndef BABBLE_NO_GC
+        if (need_rebuild) rebuild_swiss();
+#endif
+    }
+
+    int32_t find_sorted_hdr(const BabbleHeader* vh, uint32_t site) const {
+        if (!vh) bb_throw_java_msg(JavaExcKind::kNullPtr, "java.lang.NullPointerException", site);
+        int32_t lo = 0, hi = static_cast<int32_t>(items.size()) - 1;
+        while (lo <= hi) {
+            int32_t mid = lo + ((hi - lo) >> 1);
+            int32_t cmp = bb_any_compare(&items[static_cast<size_t>(mid)]->hdr, vh, site);
+            if (cmp == 0) return mid;
+            if (cmp < 0) lo = mid + 1;
+            else hi = mid - 1;
+        }
+        return -(lo + 1);
+    }
+
+    int32_t find_index_hdr(const BabbleHeader* vh, uint32_t site, int32_t* out_hash = nullptr) const {
+        if (is_sorted) return find_sorted_hdr(vh, site);
         int32_t qh = bb_java_hash(vh, site);
+        if (out_hash) *out_hash = qh;
+#ifndef BABBLE_NO_GC
+        if (!swiss.empty()) {
+            auto it = swiss.find(HeaderQuery{vh, qh, site});
+            return it != swiss.end() ? *it : -1;
+        }
+#endif
         for (size_t i = 0; i < items.size(); ++i) {
             if (i < item_hashes.size() && item_hashes[i] != qh) continue;
             const BabbleHeader* ih = items[i].is_null() ? nullptr : &items[i]->hdr;
-            if (bb_java_equals(ih, vh, site)) {
+            if (bb_java_equals(ih, vh, site)) return static_cast<int32_t>(i);
+        }
+        return -1;
+    }
+
+    int32_t find_index(const BabbleAny& val, uint32_t site) const {
+        return find_index_hdr(val.is_null() ? nullptr : &val->hdr, site);
+    }
+
+    int32_t find_index_i32(int32_t v, uint32_t site) const {
+        if (is_sorted) {
+            BoxInt tmp{{kImmortalRc, 0, TypeIds::kBoxInt}, v};
+            return find_sorted_hdr(&tmp.hdr, site);
+        }
+#ifndef BABBLE_NO_GC
+        if (!swiss.empty()) {
+            auto it = swiss.find(Int32Query{v});
+            return it != swiss.end() ? *it : -1;
+        }
+#endif
+        for (size_t i = 0; i < items.size(); ++i) {
+            if (i < item_hashes.size() && item_hashes[i] != v) continue;
+            const BabbleHeader* ih = items[i].is_null() ? nullptr : &items[i]->hdr;
+            if (ih && ih->type_id == TypeIds::kBoxInt
+                && reinterpret_cast<const BoxInt*>(ih)->value == v) {
+                return static_cast<int32_t>(i);
+            }
+        }
+        return -1;
+    }
+
+    int32_t find_index_str(const RcStr& s, uint32_t site) const {
+        if (s.is_null()) return find_index_hdr(nullptr, site);
+        const BabbleString* sp = s.get();
+        if (is_sorted) return find_sorted_hdr(&sp->hdr, site);
+        int32_t qh = bb_str_hash_code(s, site);
+#ifndef BABBLE_NO_GC
+        if (!swiss.empty()) {
+            auto it = swiss.find(StrQuery{sp, qh});
+            return it != swiss.end() ? *it : -1;
+        }
+#endif
+        for (size_t i = 0; i < items.size(); ++i) {
+            if (i < item_hashes.size() && item_hashes[i] != qh) continue;
+            const BabbleHeader* ih = items[i].is_null() ? nullptr : &items[i]->hdr;
+            if (!ih || ih->type_id != TypeIds::kString) continue;
+            if (ih == &sp->hdr) return static_cast<int32_t>(i);
+            auto* is = reinterpret_cast<const BabbleString*>(ih);
+            if (is->utf8_len == sp->utf8_len && std::memcmp(is->data, sp->data, sp->utf8_len) == 0) {
                 return static_cast<int32_t>(i);
             }
         }
@@ -606,20 +773,32 @@ struct BabbleSet {
         return find_index(val, site) >= 0;
     }
 
+    bool contains_i32(int32_t val, uint32_t site) const {
+        return find_index_i32(val, site) >= 0;
+    }
+
+    bool contains_str(const RcStr& val, uint32_t site) const {
+        return find_index_str(val, site) >= 0;
+    }
+
     bool add(BabbleAny val, uint32_t site) {
+        const BabbleHeader* vh = val.is_null() ? nullptr : &val->hdr;
         if (is_sorted && items.empty()) {
-            if (val.is_null()) bb_throw_java_msg(JavaExcKind::kNullPtr, "java.lang.NullPointerException", site);
-            (void)bb_any_compare(&val->hdr, &val->hdr, site);
+            if (!vh) bb_throw_java_msg(JavaExcKind::kNullPtr, "java.lang.NullPointerException", site);
+            (void)bb_any_compare(vh, vh, site);
         }
-        int32_t idx = find_index(val, site);
+        int32_t h = 0;
+        int32_t idx = find_index_hdr(vh, site, &h);
         if (idx >= 0) return false;
         if (is_sorted) {
             int32_t ins = -(idx + 1);
             items.insert(items.begin() + ins, std::move(val));
         } else {
-            int32_t h = bb_java_hash(val.is_null() ? nullptr : &val->hdr, site);
             items.push_back(std::move(val));
             item_hashes.push_back(h);
+#ifndef BABBLE_NO_GC
+            on_append_sync_swiss();
+#endif
         }
         return true;
     }
@@ -627,6 +806,9 @@ struct BabbleSet {
     int32_t size() const noexcept { return static_cast<int32_t>(items.size()); }
 
     void clear() {
+#ifndef BABBLE_NO_GC
+        swiss.clear();
+#endif
         items.clear();
         item_hashes.clear();
         if (!view_map.is_null()) bb_map_clear_from_keyset(view_map.get());
@@ -645,18 +827,38 @@ struct BabbleSet {
     bool remove_val(const BabbleAny& val, uint32_t site) {
         int32_t idx = find_index(val, site);
         if (idx < 0) return false;
-        items.erase(items.begin() + idx);
-        if (!is_sorted && static_cast<size_t>(idx) < item_hashes.size()) {
-            item_hashes.erase(item_hashes.begin() + idx);
-        }
+        erase_at(idx);
         if (!view_map.is_null()) {
             bb_map_remove_from_keyset(view_map.get(), val, site);
         }
         return true;
     }
 
+    bool remove_val_i32(int32_t val, uint32_t site) {
+        int32_t idx = find_index_i32(val, site);
+        if (idx < 0) return false;
+        erase_at(idx);
+        if (!view_map.is_null()) {
+            bb_map_remove_from_keyset_i32(view_map.get(), val, site);
+        }
+        return true;
+    }
+
+    bool remove_val_str(const RcStr& val, uint32_t site) {
+        int32_t idx = find_index_str(val, site);
+        if (idx < 0) return false;
+        erase_at(idx);
+        if (!view_map.is_null()) {
+            bb_map_remove_from_keyset_str(view_map.get(), val, site);
+        }
+        return true;
+    }
+
     static void destroy(BabbleHeader* h) noexcept {
         auto* s = reinterpret_cast<BabbleSet*>(h);
+#ifndef BABBLE_NO_GC
+        s->swiss.~SwissIndex();
+#endif
         s->items.~vector();
         s->item_hashes.~vector();
         s->view_map.~mut_shared_ptr();
@@ -672,6 +874,9 @@ struct BabbleSet {
 
     static void clear_mut(BabbleHeader* h) noexcept {
         auto* s = reinterpret_cast<BabbleSet*>(h);
+#ifndef BABBLE_NO_GC
+        s->swiss.clear();
+#endif
         s->view_map = kNull;
         s->items.clear();
         s->item_hashes.clear();
@@ -680,38 +885,208 @@ struct BabbleSet {
 
 struct BabbleMap {
     static constexpr bool kIsAcyclic = false;
+    static constexpr size_t kSwissThreshold = 4;
     BabbleHeader hdr;
     bool is_sorted{false};
     std::vector<std::pair<BabbleAny, BabbleAny>> entries;
     std::vector<int32_t> entry_hashes;
+#ifndef BABBLE_NO_GC
+    struct HeaderQuery {
+        const BabbleHeader* hdr;
+        int32_t qh;
+        uint32_t site;
+    };
+    struct Int32Query {
+        int32_t val;
+    };
+    struct StrQuery {
+        const BabbleString* s;
+        int32_t qh;
+    };
+    struct SwissHash {
+        using is_transparent = void;
+        const BabbleMap* owner;
+        size_t operator()(int32_t idx) const noexcept {
+            return absl::Hash<int32_t>{}(owner->entry_hashes[static_cast<size_t>(idx)]);
+        }
+        size_t operator()(const HeaderQuery& q) const noexcept {
+            return absl::Hash<int32_t>{}(q.qh);
+        }
+        size_t operator()(Int32Query q) const noexcept {
+            return absl::Hash<int32_t>{}(q.val);
+        }
+        size_t operator()(StrQuery q) const noexcept {
+            return absl::Hash<int32_t>{}(q.qh);
+        }
+    };
+    struct SwissEq {
+        using is_transparent = void;
+        const BabbleMap* owner;
+        bool operator()(int32_t a, int32_t b) const noexcept { return a == b; }
+        bool operator()(int32_t idx, const HeaderQuery& q) const {
+            size_t i = static_cast<size_t>(idx);
+            if (owner->entry_hashes[i] != q.qh) return false;
+            const BabbleHeader* ik =
+                owner->entries[i].first.is_null() ? nullptr : &owner->entries[i].first->hdr;
+            return bb_java_equals(ik, q.hdr, q.site);
+        }
+        bool operator()(const HeaderQuery& q, int32_t idx) const { return (*this)(idx, q); }
+        bool operator()(int32_t idx, Int32Query q) const noexcept {
+            size_t i = static_cast<size_t>(idx);
+            if (owner->entry_hashes[i] != q.val) return false;
+            const BabbleHeader* ik =
+                owner->entries[i].first.is_null() ? nullptr : &owner->entries[i].first->hdr;
+            return ik && ik->type_id == TypeIds::kBoxInt
+                && reinterpret_cast<const BoxInt*>(ik)->value == q.val;
+        }
+        bool operator()(Int32Query q, int32_t idx) const noexcept { return (*this)(idx, q); }
+        bool operator()(int32_t idx, StrQuery q) const noexcept {
+            size_t i = static_cast<size_t>(idx);
+            if (owner->entry_hashes[i] != q.qh) return false;
+            const BabbleHeader* ik =
+                owner->entries[i].first.is_null() ? nullptr : &owner->entries[i].first->hdr;
+            if (!ik || ik->type_id != TypeIds::kString) return false;
+            if (ik == &q.s->hdr) return true;
+            auto* is = reinterpret_cast<const BabbleString*>(ik);
+            return is->utf8_len == q.s->utf8_len
+                && std::memcmp(is->data, q.s->data, q.s->utf8_len) == 0;
+        }
+        bool operator()(StrQuery q, int32_t idx) const noexcept { return (*this)(idx, q); }
+    };
+    using SwissIndex = absl::flat_hash_set<int32_t, SwissHash, SwissEq>;
+    SwissIndex swiss;
+#endif
 
     static unique_ptr<BabbleMap> create(bool sorted = false) {
         auto* m = bb_alloc_raw<BabbleMap>(TypeIds::kMap);
         m->is_sorted = sorted;
         new (&m->entries) std::vector<std::pair<BabbleAny, BabbleAny>>();
         new (&m->entry_hashes) std::vector<int32_t>();
+#ifndef BABBLE_NO_GC
+        new (&m->swiss) SwissIndex(0, SwissHash{m}, SwissEq{m});
+#endif
         return unique_ptr<BabbleMap>(m);
     }
 
-    int32_t find_key(const BabbleAny& key, uint32_t site) const {
-        const BabbleHeader* kh = key.is_null() ? nullptr : &key->hdr;
-        if (is_sorted) {
-            if (!kh) bb_throw_java_msg(JavaExcKind::kNullPtr, "java.lang.NullPointerException", site);
-            int32_t lo = 0, hi = static_cast<int32_t>(entries.size()) - 1;
-            while (lo <= hi) {
-                int32_t mid = lo + ((hi - lo) >> 1);
-                int32_t cmp = bb_any_compare(&entries[static_cast<size_t>(mid)].first->hdr, kh, site);
-                if (cmp == 0) return mid;
-                if (cmp < 0) lo = mid + 1;
-                else hi = mid - 1;
-            }
-            return -(lo + 1);
+#ifndef BABBLE_NO_GC
+    void rebuild_swiss() {
+        swiss.clear();
+        if (!is_sorted && entries.size() > kSwissThreshold) {
+            swiss.reserve(entries.size());
+            int32_t n = static_cast<int32_t>(entries.size());
+            for (int32_t i = 0; i < n; ++i) swiss.emplace(i);
         }
+    }
+    void on_append_sync_swiss() {
+        if (is_sorted || entries.size() <= kSwissThreshold) return;
+        if (swiss.empty()) rebuild_swiss();
+        else swiss.emplace(static_cast<int32_t>(entries.size() - 1));
+    }
+#endif
+
+    BabbleAny erase_at(int32_t idx) {
+        size_t prev_size = entries.size();
+        bool need_rebuild = false;
+#ifndef BABBLE_NO_GC
+        if (!is_sorted && !swiss.empty()) {
+            if (prev_size - 1 <= kSwissThreshold) {
+                swiss.clear();
+            } else if (static_cast<size_t>(idx) + 1 == prev_size) {
+                swiss.erase(idx);
+            } else {
+                need_rebuild = true;
+            }
+        }
+#else
+        (void)prev_size;
+        (void)need_rebuild;
+#endif
+        BabbleAny old = std::move(entries[static_cast<size_t>(idx)].second);
+        entries.erase(entries.begin() + idx);
+        if (!is_sorted && static_cast<size_t>(idx) < entry_hashes.size()) {
+            entry_hashes.erase(entry_hashes.begin() + idx);
+        }
+#ifndef BABBLE_NO_GC
+        if (need_rebuild) rebuild_swiss();
+#endif
+        return old;
+    }
+
+    int32_t find_sorted_hdr(const BabbleHeader* kh, uint32_t site) const {
+        if (!kh) bb_throw_java_msg(JavaExcKind::kNullPtr, "java.lang.NullPointerException", site);
+        int32_t lo = 0, hi = static_cast<int32_t>(entries.size()) - 1;
+        while (lo <= hi) {
+            int32_t mid = lo + ((hi - lo) >> 1);
+            int32_t cmp = bb_any_compare(&entries[static_cast<size_t>(mid)].first->hdr, kh, site);
+            if (cmp == 0) return mid;
+            if (cmp < 0) lo = mid + 1;
+            else hi = mid - 1;
+        }
+        return -(lo + 1);
+    }
+
+    int32_t find_key_hdr(const BabbleHeader* kh, uint32_t site, int32_t* out_hash = nullptr) const {
+        if (is_sorted) return find_sorted_hdr(kh, site);
         int32_t qh = bb_java_hash(kh, site);
+        if (out_hash) *out_hash = qh;
+#ifndef BABBLE_NO_GC
+        if (!swiss.empty()) {
+            auto it = swiss.find(HeaderQuery{kh, qh, site});
+            return it != swiss.end() ? *it : -1;
+        }
+#endif
         for (size_t i = 0; i < entries.size(); ++i) {
             if (i < entry_hashes.size() && entry_hashes[i] != qh) continue;
             const BabbleHeader* ik = entries[i].first.is_null() ? nullptr : &entries[i].first->hdr;
-            if (bb_java_equals(ik, kh, site)) {
+            if (bb_java_equals(ik, kh, site)) return static_cast<int32_t>(i);
+        }
+        return -1;
+    }
+
+    int32_t find_key(const BabbleAny& key, uint32_t site) const {
+        return find_key_hdr(key.is_null() ? nullptr : &key->hdr, site);
+    }
+
+    int32_t find_key_i32(int32_t k, uint32_t site) const {
+        if (is_sorted) {
+            BoxInt tmp{{kImmortalRc, 0, TypeIds::kBoxInt}, k};
+            return find_sorted_hdr(&tmp.hdr, site);
+        }
+#ifndef BABBLE_NO_GC
+        if (!swiss.empty()) {
+            auto it = swiss.find(Int32Query{k});
+            return it != swiss.end() ? *it : -1;
+        }
+#endif
+        for (size_t i = 0; i < entries.size(); ++i) {
+            if (i < entry_hashes.size() && entry_hashes[i] != k) continue;
+            const BabbleHeader* ik = entries[i].first.is_null() ? nullptr : &entries[i].first->hdr;
+            if (ik && ik->type_id == TypeIds::kBoxInt
+                && reinterpret_cast<const BoxInt*>(ik)->value == k) {
+                return static_cast<int32_t>(i);
+            }
+        }
+        return -1;
+    }
+
+    int32_t find_key_str(const RcStr& s, uint32_t site) const {
+        if (s.is_null()) return find_key_hdr(nullptr, site);
+        const BabbleString* sp = s.get();
+        if (is_sorted) return find_sorted_hdr(&sp->hdr, site);
+        int32_t qh = bb_str_hash_code(s, site);
+#ifndef BABBLE_NO_GC
+        if (!swiss.empty()) {
+            auto it = swiss.find(StrQuery{sp, qh});
+            return it != swiss.end() ? *it : -1;
+        }
+#endif
+        for (size_t i = 0; i < entries.size(); ++i) {
+            if (i < entry_hashes.size() && entry_hashes[i] != qh) continue;
+            const BabbleHeader* ik = entries[i].first.is_null() ? nullptr : &entries[i].first->hdr;
+            if (!ik || ik->type_id != TypeIds::kString) continue;
+            if (ik == &sp->hdr) return static_cast<int32_t>(i);
+            auto* is = reinterpret_cast<const BabbleString*>(ik);
+            if (is->utf8_len == sp->utf8_len && std::memcmp(is->data, sp->data, sp->utf8_len) == 0) {
                 return static_cast<int32_t>(i);
             }
         }
@@ -723,13 +1098,41 @@ struct BabbleMap {
         return idx >= 0 ? entries[static_cast<size_t>(idx)].second : BabbleAny();
     }
 
+    BabbleAny get_val_i32(int32_t key, uint32_t site) const {
+        int32_t idx = find_key_i32(key, site);
+        return idx >= 0 ? entries[static_cast<size_t>(idx)].second : BabbleAny();
+    }
+
+    BabbleAny get_val_str(const RcStr& key, uint32_t site) const {
+        int32_t idx = find_key_str(key, site);
+        return idx >= 0 ? entries[static_cast<size_t>(idx)].second : BabbleAny();
+    }
+
     BabbleAny get_or_default(const BabbleAny& key, const BabbleAny& def_val, uint32_t site) const {
         int32_t idx = find_key(key, site);
         return idx >= 0 ? entries[static_cast<size_t>(idx)].second : def_val;
     }
 
+    BabbleAny get_or_default_i32(int32_t key, const BabbleAny& def_val, uint32_t site) const {
+        int32_t idx = find_key_i32(key, site);
+        return idx >= 0 ? entries[static_cast<size_t>(idx)].second : def_val;
+    }
+
+    BabbleAny get_or_default_str(const RcStr& key, const BabbleAny& def_val, uint32_t site) const {
+        int32_t idx = find_key_str(key, site);
+        return idx >= 0 ? entries[static_cast<size_t>(idx)].second : def_val;
+    }
+
     bool contains_key(const BabbleAny& key, uint32_t site) const {
         return find_key(key, site) >= 0;
+    }
+
+    bool contains_key_i32(int32_t key, uint32_t site) const {
+        return find_key_i32(key, site) >= 0;
+    }
+
+    bool contains_key_str(const RcStr& key, uint32_t site) const {
+        return find_key_str(key, site) >= 0;
     }
 
     bool contains_value(const BabbleAny& val, uint32_t site) const {
@@ -742,11 +1145,13 @@ struct BabbleMap {
     }
 
     BabbleAny put(BabbleAny key, BabbleAny val, uint32_t site) {
+        const BabbleHeader* kh_ptr = key.is_null() ? nullptr : &key->hdr;
         if (is_sorted && entries.empty()) {
-            if (key.is_null()) bb_throw_java_msg(JavaExcKind::kNullPtr, "java.lang.NullPointerException", site);
-            (void)bb_any_compare(&key->hdr, &key->hdr, site);
+            if (!kh_ptr) bb_throw_java_msg(JavaExcKind::kNullPtr, "java.lang.NullPointerException", site);
+            (void)bb_any_compare(kh_ptr, kh_ptr, site);
         }
-        int32_t idx = find_key(key, site);
+        int32_t kh = 0;
+        int32_t idx = find_key_hdr(kh_ptr, site, &kh);
         if (idx >= 0) {
             BabbleAny old = std::move(entries[static_cast<size_t>(idx)].second);
             entries[static_cast<size_t>(idx)].second = std::move(val);
@@ -756,24 +1161,48 @@ struct BabbleMap {
             int32_t ins = -(idx + 1);
             entries.insert(entries.begin() + ins, std::make_pair(std::move(key), std::move(val)));
         } else {
-            int32_t kh = bb_java_hash(key.is_null() ? nullptr : &key->hdr, site);
             entries.emplace_back(std::move(key), std::move(val));
             entry_hashes.push_back(kh);
+#ifndef BABBLE_NO_GC
+            on_append_sync_swiss();
+#endif
         }
         return BabbleAny();
     }
 
     BabbleAny put_if_absent(BabbleAny key, BabbleAny val, uint32_t site) {
-        int32_t idx = find_key(key, site);
-        if (idx >= 0 && !entries[static_cast<size_t>(idx)].second.is_null()) {
-            return entries[static_cast<size_t>(idx)].second;
+        const BabbleHeader* kh_ptr = key.is_null() ? nullptr : &key->hdr;
+        if (is_sorted && entries.empty()) {
+            if (!kh_ptr) bb_throw_java_msg(JavaExcKind::kNullPtr, "java.lang.NullPointerException", site);
+            (void)bb_any_compare(kh_ptr, kh_ptr, site);
         }
-        return put(std::move(key), std::move(val), site);
+        int32_t kh = 0;
+        int32_t idx = find_key_hdr(kh_ptr, site, &kh);
+        if (idx >= 0) {
+            auto& slot_val = entries[static_cast<size_t>(idx)].second;
+            if (!slot_val.is_null()) return slot_val;
+            slot_val = std::move(val);
+            return BabbleAny();
+        }
+        if (is_sorted) {
+            int32_t ins = -(idx + 1);
+            entries.insert(entries.begin() + ins, std::make_pair(std::move(key), std::move(val)));
+        } else {
+            entries.emplace_back(std::move(key), std::move(val));
+            entry_hashes.push_back(kh);
+#ifndef BABBLE_NO_GC
+            on_append_sync_swiss();
+#endif
+        }
+        return BabbleAny();
     }
 
     int32_t size() const noexcept { return static_cast<int32_t>(entries.size()); }
 
     void clear() {
+#ifndef BABBLE_NO_GC
+        swiss.clear();
+#endif
         entries.clear();
         entry_hashes.clear();
     }
@@ -823,17 +1252,24 @@ struct BabbleMap {
 
     BabbleAny remove_key(const BabbleAny& key, uint32_t site) {
         int32_t idx = find_key(key, site);
-        if (idx < 0) return BabbleAny();
-        BabbleAny old = std::move(entries[static_cast<size_t>(idx)].second);
-        entries.erase(entries.begin() + idx);
-        if (!is_sorted && static_cast<size_t>(idx) < entry_hashes.size()) {
-            entry_hashes.erase(entry_hashes.begin() + idx);
-        }
-        return old;
+        return idx >= 0 ? erase_at(idx) : BabbleAny();
+    }
+
+    BabbleAny remove_key_i32(int32_t key, uint32_t site) {
+        int32_t idx = find_key_i32(key, site);
+        return idx >= 0 ? erase_at(idx) : BabbleAny();
+    }
+
+    BabbleAny remove_key_str(const RcStr& key, uint32_t site) {
+        int32_t idx = find_key_str(key, site);
+        return idx >= 0 ? erase_at(idx) : BabbleAny();
     }
 
     static void destroy(BabbleHeader* h) noexcept {
         auto* m = reinterpret_cast<BabbleMap*>(h);
+#ifndef BABBLE_NO_GC
+        m->swiss.~SwissIndex();
+#endif
         m->entries.~vector();
         m->entry_hashes.~vector();
     }
@@ -848,6 +1284,9 @@ struct BabbleMap {
 
     static void clear_mut(BabbleHeader* h) noexcept {
         auto* m = reinterpret_cast<BabbleMap*>(h);
+#ifndef BABBLE_NO_GC
+        m->swiss.clear();
+#endif
         m->entries.clear();
         m->entry_hashes.clear();
     }
@@ -856,10 +1295,21 @@ struct BabbleMap {
 inline bool bb_map_remove_from_keyset(BabbleMap* m, const BabbleAny& key, uint32_t site) {
     int32_t idx = m->find_key(key, site);
     if (idx < 0) return false;
-    m->entries.erase(m->entries.begin() + idx);
-    if (!m->is_sorted && static_cast<size_t>(idx) < m->entry_hashes.size()) {
-        m->entry_hashes.erase(m->entry_hashes.begin() + idx);
-    }
+    (void)m->erase_at(idx);
+    return true;
+}
+
+inline bool bb_map_remove_from_keyset_i32(BabbleMap* m, int32_t key, uint32_t site) {
+    int32_t idx = m->find_key_i32(key, site);
+    if (idx < 0) return false;
+    (void)m->erase_at(idx);
+    return true;
+}
+
+inline bool bb_map_remove_from_keyset_str(BabbleMap* m, const RcStr& key, uint32_t site) {
+    int32_t idx = m->find_key_str(key, site);
+    if (idx < 0) return false;
+    (void)m->erase_at(idx);
     return true;
 }
 

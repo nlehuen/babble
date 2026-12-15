@@ -546,6 +546,12 @@ final class CppModuleTypeResolver implements CppTypes.TypeResolver {
                 return staticIi.staticFieldTypes.get(ds.memberName());
             }
         }
+        ITableSlot ifSlot = CppInterfacePropertySupport.resolveDynamicSelectSlot(objects, ds);
+        if (ifSlot != null) {
+            CppType propT =
+                    CppInterfacePropertySupport.effectivePropertyTargetType(objects, ifSlot, ds);
+            return ds.safe() ? CppTypes.makeNullable(propT, objects) : propT;
+        }
         CppType recvT = CppTypes.fromExpr(ds.receiver(), this);
         ClassInfo recvCi = objects.userClassOfType(recvT);
         if (recvCi != null) {

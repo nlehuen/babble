@@ -26,7 +26,7 @@ final class CppMemberAndArrayEmitter {
     private final CppFunctionEmitter fe;
     private final CppObjectModel objects;
     final CppArrayEmitter arrays;
-    private final CppSuperCallEmitter superCalls;
+    final CppSuperCallEmitter superCalls;
 
     CppMemberAndArrayEmitter(CppFunctionEmitter fe) {
         this.fe = fe;
@@ -151,6 +151,11 @@ final class CppMemberAndArrayEmitter {
                     ctx,
                     new HirExpr.DynamicSelect(
                             fg.receiver(), fg.receiverText(), fg.memberName(), false, fg.meta()));
+        }
+        CppVal directAnyField =
+                CppInterfacePropertySupport.tryEmitPinnedNarrowedAnyFieldGet(fe, ctx, fg, ci, fi);
+        if (directAnyField != null) {
+            return directAnyField;
         }
         CppVal recv = fe.exprs.eval(ctx, fg.receiver());
         int site = fe.recordSite(ctx, fg.meta());
@@ -316,7 +321,7 @@ final class CppMemberAndArrayEmitter {
         }
         String anyExpr = fe.exprs.boxToAnyExpr(ctx, recv, 0);
         String hTmp = ctx.nextTemp("any_o");
-        ctx.emitLine("babble::BabbleAny " + hTmp + " = " + anyExpr + ";");
+        ctx.emitLine("const babble::BabbleAny& " + hTmp + " = " + anyExpr + ";");
         ctx.emitLine(
                 "if ("
                         + hTmp
@@ -375,6 +380,12 @@ final class CppMemberAndArrayEmitter {
                                 + "u);");
                 return new CppVal(g, gt);
             }
+        }
+
+        CppVal ifProp =
+                CppInterfacePropertySupport.tryEmitInterfacePropertySelect(fe, objects, ctx, ds);
+        if (ifProp != null) {
+            return ifProp;
         }
 
         CppVal recv = fe.exprs.eval(ctx, ds.receiver());

@@ -673,6 +673,9 @@ final class CppExprEmitter {
                 }
             }
 
+            if (CppLocalScopeAnalyzer.tryEmitBlockScopedDefStmt(fe, ctx, d)) {
+                return;
+            }
             CppType declared =
                     d.value() != null
                             ? CppTypes.fromExpr(d.value(), fe.linker.objects.forModule(ctx.module))
@@ -1101,7 +1104,7 @@ final class CppExprEmitter {
         return true;
     }
 
-    private static boolean isImmutableLiteralExpr(String e) {
+    static boolean isImmutableLiteralExpr(String e) {
         return "true".equals(e)
                 || "false".equals(e)
                 || "nullptr".equals(e)

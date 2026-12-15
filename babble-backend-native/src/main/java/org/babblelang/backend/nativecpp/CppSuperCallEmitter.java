@@ -517,7 +517,7 @@ final class CppSuperCallEmitter {
         }
     }
 
-    private String tryEmitBorrowedInterfaceReceiverHdr(EmitCtx ctx, HirExpr recvExpr, int site) {
+    String tryEmitBorrowedInterfaceReceiverHdr(EmitCtx ctx, HirExpr recvExpr, int site) {
         HirExpr cur = unwrapBorrowedReceiver(recvExpr);
         if (cur instanceof HirExpr.ThisRef tr && tr.var() == null) {
             if (ctx.thisExpr != null
@@ -1090,6 +1090,15 @@ final class CppSuperCallEmitter {
                     && cands.contains(vr.var().id())) {
                 allowed.add(vr.var().id());
             }
+        } else if (e instanceof HirExpr.DynamicSelect ds
+                && !ds.safe()
+                && CppInterfacePropertySupport.resolveDynamicSelectInterface(objects, ds) != null) {
+            HirExpr r = unwrapSimpleBorrowExpr(ds.receiver());
+            if (r instanceof HirExpr.VarRead vr
+                    && vr.var() != null
+                    && cands.contains(vr.var().id())) {
+                allowed.add(vr.var().id());
+            }
         } else if (e instanceof HirExpr.Def d
                 && d.var() != null
                 && cands.contains(d.var().id())
@@ -1151,6 +1160,12 @@ final class CppSuperCallEmitter {
             for (HirExpr a : ic.args()) {
                 scanDisallowedReads(a, false, objects, cands, candInits, total, bad);
             }
+            return;
+        }
+        if (e instanceof HirExpr.DynamicSelect ds
+                && !ds.safe()
+                && CppInterfacePropertySupport.resolveDynamicSelectInterface(objects, ds) != null) {
+            scanDisallowedReads(ds.receiver(), true, objects, cands, candInits, total, bad);
             return;
         }
         if (e instanceof HirExpr.Def d

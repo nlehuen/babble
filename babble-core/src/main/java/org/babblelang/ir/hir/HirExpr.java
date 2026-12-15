@@ -574,6 +574,7 @@ public sealed interface HirExpr
             String memberName,
             boolean safe,
             int staticFieldSlotIndex,
+            String interfaceTypeId,
             ExprMeta meta)
             implements HirExpr {
         public DynamicSelect(
@@ -582,17 +583,29 @@ public sealed interface HirExpr
                 String memberName,
                 boolean safe,
                 ExprMeta meta) {
-            this(receiver, receiverText, memberName, safe, -1, meta);
+            this(receiver, receiverText, memberName, safe, -1, null, meta);
         }
 
         public DynamicSelect withReceiver(HirExpr newReceiver) {
             return new DynamicSelect(
-                    newReceiver, receiverText, memberName, safe, staticFieldSlotIndex, meta);
+                    newReceiver,
+                    receiverText,
+                    memberName,
+                    safe,
+                    staticFieldSlotIndex,
+                    interfaceTypeId,
+                    meta);
         }
 
         public DynamicSelect withMeta(ExprMeta newMeta) {
             return new DynamicSelect(
-                    receiver, receiverText, memberName, safe, staticFieldSlotIndex, newMeta);
+                    receiver,
+                    receiverText,
+                    memberName,
+                    safe,
+                    staticFieldSlotIndex,
+                    interfaceTypeId,
+                    newMeta);
         }
     }
 

@@ -27,6 +27,71 @@ final class CppDescriptorCheckEmitter {
         this.exprs = exprs;
     }
 
+    private static boolean isDirectAnyVar(CppVal val) {
+        return val.type() instanceof CppType.AnyRef
+                && !val.moved()
+                && CppExprEmitter.isPlainIdentifier(val.expr());
+    }
+
+    private static boolean isNoOpMaterialize(CppVal val) {
+        return !val.moved()
+                && (CppExprEmitter.isPlainIdentifier(val.expr())
+                        || CppExprEmitter.isImmutableLiteralExpr(val.expr()));
+    }
+
+    private String bindOrReuseAnyVar(EmitCtx ctx, CppVal val, int line, String prefix) {
+        if (isDirectAnyVar(val)) {
+            return val.expr();
+        }
+        String tmp = ctx.nextTemp(prefix);
+        ctx.emitLine(
+                "const babble::BabbleAny& "
+                        + tmp
+                        + " = "
+                        + exprs.boxToAnyExpr(ctx, val, line)
+                        + ";");
+        return tmp;
+    }
+
+    private String tryEmitSingleIsTargetOnAnyVar(String aVar, LoweringTargets.IsTarget target) {
+        if (target == null) return null;
+        if (target.arrayDims() > 0) {
+            return buildIsTargetArrayBody(aVar, target);
+        }
+        if (target.jvmInternalName() != null) {
+            String coreBody = emitJvmInternalNameCheck(aVar, target.jvmInternalName());
+            if (coreBody != null) {
+                return "(!" + aVar + ".is_null() && (" + coreBody + "))";
+            }
+        }
+        if (target.kind() == ClassShape.Kind.INTERFACE) {
+            IfaceInfo ii = fe.linker.objects.ifaceByTypeId(target.typeId());
+            if (ii == null && target.jvmInternalName() != null) {
+                ii = fe.linker.objects.ifaceByJvmName(target.jvmInternalName());
+            }
+            if (ii == null) return null;
+            return "(!"
+                    + aVar
+                    + ".is_null() && babble::bb_implements_iface(&"
+                    + aVar
+                    + "->hdr, "
+                    + ii.ifaceId
+                    + "u))";
+        }
+        ClassInfo ci = fe.linker.objects.classByTypeId(target.typeId());
+        if (ci == null && target.jvmInternalName() != null) {
+            ci = fe.linker.objects.classByJvmName(target.jvmInternalName());
+        }
+        if (ci == null) return null;
+        return "(!"
+                + aVar
+                + ".is_null() && "
+                + aVar
+                + "->hdr.type_id == "
+                + ci.runtimeTypeId
+                + "u)";
+    }
+
     String emitSingleIsTargetTestExpr(CppVal val, LoweringTargets.IsTarget target) {
         String maybe = tryEmitSingleIsTargetTestExpr(val, target);
         return maybe != null ? maybe : "false";
@@ -59,43 +124,13 @@ final class CppDescriptorCheckEmitter {
             }
             return pod.babbleTypeId().equals(target.typeId()) ? nonNullTrue : "false";
         }
+        if (isDirectAnyVar(val)) {
+            return tryEmitSingleIsTargetOnAnyVar(val.expr(), target);
+        }
+        String body = tryEmitSingleIsTargetOnAnyVar("_ist", target);
+        if (body == null) return null;
         String anyExpr = CppExprEmitter.inlineBoxExpr(val);
-        if (target.arrayDims() > 0) {
-            String body = buildIsTargetArrayBody("_ist", target);
-            return "([&](const babble::BabbleAny& _ist) { return " + body + "; })(" + anyExpr + ")";
-        }
-        if (target.jvmInternalName() != null) {
-            String coreBody = emitJvmInternalNameCheck("_ist", target.jvmInternalName());
-            if (coreBody != null) {
-                return "([&](const babble::BabbleAny& _ist) { return !_ist.is_null() && ("
-                        + coreBody
-                        + "); })("
-                        + anyExpr
-                        + ")";
-            }
-        }
-        if (target.kind() == ClassShape.Kind.INTERFACE) {
-            IfaceInfo ii = fe.linker.objects.ifaceByTypeId(target.typeId());
-            if (ii == null && target.jvmInternalName() != null) {
-                ii = fe.linker.objects.ifaceByJvmName(target.jvmInternalName());
-            }
-            if (ii == null) return null;
-            return "([&](const babble::BabbleAny& _ist) { return !_ist.is_null() && babble::bb_implements_iface(&_ist->hdr, "
-                    + ii.ifaceId
-                    + "u); })("
-                    + anyExpr
-                    + ")";
-        }
-        ClassInfo ci = fe.linker.objects.classByTypeId(target.typeId());
-        if (ci == null && target.jvmInternalName() != null) {
-            ci = fe.linker.objects.classByJvmName(target.jvmInternalName());
-        }
-        if (ci == null) return null;
-        return "([&](const babble::BabbleAny& _ist) { return !_ist.is_null() && _ist->hdr.type_id == "
-                + ci.runtimeTypeId
-                + "u; })("
-                + anyExpr
-                + ")";
+        return "([&](const babble::BabbleAny& _ist) { return " + body + "; })(" + anyExpr + ")";
     }
 
     private String buildIsTargetArrayBody(String aTmp, LoweringTargets.IsTarget target) {
@@ -156,7 +191,13 @@ final class CppDescriptorCheckEmitter {
             String descriptor,
             int line,
             boolean allowWidening) {
-        val = exprs.materializeForSeq(ctx, val);
+        if (!isNoOpMaterialize(val)) {
+            if (val.type() instanceof CppType.AnyRef) {
+                val = new CppVal(bindOrReuseAnyVar(ctx, val, line, "is_seq"), val.type());
+            } else {
+                val = exprs.materializeForSeq(ctx, val);
+            }
+        }
         if ("null".equals(builtin) || (descriptor != null && descriptor.startsWith("null|"))) {
             return exprs.emitIsNullExpr(val);
         }
@@ -164,21 +205,25 @@ final class CppDescriptorCheckEmitter {
             return "(!(" + exprs.emitIsNullExpr(val) + "))";
         }
         if (intersectionTargets != null && !intersectionTargets.isEmpty()) {
-            String tmp = ctx.nextTemp("is_it");
-            ctx.emitLine(
-                    "babble::BabbleAny " + tmp + " = " + exprs.boxToAnyExpr(ctx, val, line) + ";");
-            CppVal av = new CppVal(tmp, CppTypes.ANY);
+            String aVar = bindOrReuseAnyVar(ctx, val, line, "is_it");
             List<String> parts = new ArrayList<>();
             for (LoweringTargets.IsTarget t : intersectionTargets) {
-                parts.add(emitSingleIsTargetTestExpr(av, t));
+                String test = tryEmitSingleIsTargetOnAnyVar(aVar, t);
+                parts.add(test != null ? test : "false");
             }
             return "(" + String.join(" && ", parts) + ")";
         }
         if (target != null) {
-            String tmp = ctx.nextTemp("is_t");
-            ctx.emitLine(
-                    "babble::BabbleAny " + tmp + " = " + exprs.boxToAnyExpr(ctx, val, line) + ";");
-            String direct = tryEmitSingleIsTargetTestExpr(new CppVal(tmp, CppTypes.ANY), target);
+            if ((val.type() instanceof CppType.PodRecord || val.type() instanceof CppType.OptPod)
+                    && target.arrayDims() == 0) {
+                String podDirect = tryEmitSingleIsTargetTestExpr(val, target);
+                if (podDirect != null) {
+                    return podDirect;
+                }
+            }
+            String aVar = bindOrReuseAnyVar(ctx, val, line, "is_t");
+            val = new CppVal(aVar, CppTypes.ANY);
+            String direct = tryEmitSingleIsTargetOnAnyVar(aVar, target);
             if (direct != null) {
                 return direct;
             }
@@ -244,9 +289,7 @@ final class CppDescriptorCheckEmitter {
                             : kindLabel(opt.kind()).equals(kind);
             return matchesKind ? "(!(" + val.expr() + ").is_null())" : "false";
         }
-        String aTmp = ctx.nextTemp("rd_a");
-        ctx.emitLine(
-                "babble::BabbleAny " + aTmp + " = " + exprs.boxToAnyExpr(ctx, val, line) + ";");
+        String aTmp = bindOrReuseAnyVar(ctx, val, line, "rd_a");
         if (allowWidening && isNumericKind(kind)) {
             String maxBox = boxTypeIdForKind(kind);
             return "(!"
@@ -722,9 +765,7 @@ final class CppDescriptorCheckEmitter {
             prefix = "(" + val.expr() + ".has && (";
             suffix = "))";
         } else {
-            String aTmp = ctx.nextTemp("bd_a");
-            ctx.emitLine(
-                    "babble::BabbleAny " + aTmp + " = " + exprs.boxToAnyExpr(ctx, val, line) + ";");
+            String aTmp = bindOrReuseAnyVar(ctx, val, line, "bd_a");
             String baseOk;
             if (allowWidening && !isChar) {
                 baseOk =
