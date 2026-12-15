@@ -392,7 +392,15 @@ final class CppFunctionEmitter {
         if (allTrivial && CppHirPredicates.containsNonTrivialDef(linker.objects, fn.body())) {
             allTrivial = false;
         }
-        ctx.useMustTail = linker.options.optLevel() > 0 && hasSelfTail && allTrivial && !hasTry;
+        boolean hasSanitizer =
+                linker.options.cxxCompiler() != null
+                        && linker.options.cxxCompiler().contains("-fsanitize");
+        ctx.useMustTail =
+                linker.options.optLevel() > 0
+                        && hasSelfTail
+                        && allTrivial
+                        && !hasTry
+                        && !hasSanitizer;
         ctx.useTailLoop = false;
 
         // Function-entry setup (cell parameter boxing & initial _opt_mask defaults) must run ONCE
