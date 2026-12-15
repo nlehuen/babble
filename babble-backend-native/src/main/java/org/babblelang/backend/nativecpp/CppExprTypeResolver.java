@@ -727,4 +727,187 @@ final class CppExprTypeResolver {
                 || e instanceof HirExpr.Break
                 || e instanceof HirExpr.Continue;
     }
+
+    static LoweringTargets.ArgumentBinding bindDynamicCallToTarget(
+            HirFunction target,
+            java.util.List<org.babblelang.ir.hir.HirCallArg> args,
+            LoweringTargets.ArgumentBinding existing) {
+        var params = target.params();
+        int pCount = params.size();
+        int restIdx = target.effectiveRestIndex();
+        boolean isPackRest = target.packRestIndex() >= 0;
+        if (existing != null) {
+            int[] sMap = existing.paramToArg();
+            int sRest = existing.restParam();
+            if (sMap.length == pCount && sRest == restIdx) {
+                return existing;
+            }
+            int[] paramToArg = new int[pCount];
+            java.util.Arrays.fill(paramToArg, -1);
+            if (restIdx < 0) {
+                if (sRest >= 0 || sMap.length > pCount) {
+                    return null;
+                }
+                System.arraycopy(sMap, 0, paramToArg, 0, sMap.length);
+            } else {
+                int sPosEnd = sRest >= 0 ? sRest : sMap.length;
+                if (sPosEnd < restIdx) {
+                    return null;
+                }
+                System.arraycopy(sMap, 0, paramToArg, 0, restIdx);
+                java.util.List<Integer> rArgs = new java.util.ArrayList<>();
+                java.util.List<Boolean> rSpreads = new java.util.ArrayList<>();
+                for (int k = restIdx; k < sPosEnd; k++) {
+                    if (sMap[k] >= 0) {
+                        rArgs.add(sMap[k]);
+                        rSpreads.add(false);
+                    }
+                }
+                if (sRest >= 0) {
+                    int[] eRest = existing.restArgs();
+                    boolean[] eSpr = existing.restArgIsSpread();
+                    for (int j = 0; j < eRest.length; j++) {
+                        rArgs.add(eRest[j]);
+                        rSpreads.add(j < eSpr.length && eSpr[j]);
+                    }
+                    for (int sKw = sRest + 1; sKw < sMap.length; sKw++) {
+                        int ai = sMap[sKw];
+                        if (ai < 0 || ai >= args.size()) continue;
+                        String kw = args.get(ai).name();
+                        int tFound = -1;
+                        if (kw != null && !kw.isEmpty()) {
+                            for (int p = restIdx + 1; p < pCount; p++) {
+                                if (kw.equals(params.get(p).name())) {
+                                    tFound = p;
+                                    break;
+                                }
+                            }
+                        }
+                        if (tFound < 0) {
+                            int cand = restIdx + (sKw - sRest);
+                            if (cand > restIdx && cand < pCount && paramToArg[cand] < 0) {
+                                tFound = cand;
+                            }
+                        }
+                        if (tFound < 0 || paramToArg[tFound] >= 0) {
+                            return null;
+                        }
+                        paramToArg[tFound] = ai;
+                    }
+                }
+                int missingBits = computeMissingBitsOrFail(params, restIdx, paramToArg);
+                if (missingBits == Integer.MIN_VALUE) {
+                    return null;
+                }
+                int[] restArr = rArgs.stream().mapToInt(Integer::intValue).toArray();
+                boolean[] sprArr = new boolean[rSpreads.size()];
+                for (int j = 0; j < sprArr.length; j++) sprArr[j] = rSpreads.get(j);
+                return new LoweringTargets.ArgumentBinding(
+                        paramToArg,
+                        args.size(),
+                        existing.reordered(),
+                        missingBits,
+                        restIdx,
+                        restArr,
+                        sprArr,
+                        PrimitiveKind.NONE,
+                        null,
+                        isPackRest);
+            }
+            int missingBits = computeMissingBitsOrFail(params, restIdx, paramToArg);
+            if (missingBits == Integer.MIN_VALUE) {
+                return null;
+            }
+            return new LoweringTargets.ArgumentBinding(
+                    paramToArg,
+                    args.size(),
+                    existing.reordered(),
+                    missingBits,
+                    -1,
+                    new int[0],
+                    new boolean[0],
+                    PrimitiveKind.NONE,
+                    null,
+                    false);
+        }
+        for (var p : params) {
+            if (p.checkedType() != null && p.checkedType().startsWith("bounded|")) {
+                return null;
+            }
+        }
+        int[] paramToArg = new int[pCount];
+        java.util.Arrays.fill(paramToArg, -1);
+        java.util.List<Integer> restList = new java.util.ArrayList<>();
+        int pos = 0;
+        boolean reordered = false;
+        for (int i = 0; i < args.size(); i++) {
+            var ca = args.get(i);
+            if (ca.spread()) {
+                return null;
+            }
+            if (ca.name() != null && !ca.name().isEmpty()) {
+                int found = -1;
+                for (int p = 0; p < pCount; p++) {
+                    if (p != restIdx && ca.name().equals(params.get(p).name())) {
+                        found = p;
+                        break;
+                    }
+                }
+                if (found < 0 || paramToArg[found] >= 0) {
+                    return null;
+                }
+                paramToArg[found] = i;
+                if (found != i) {
+                    reordered = true;
+                }
+            } else if (restIdx >= 0) {
+                if (pos < restIdx) {
+                    if (paramToArg[pos] >= 0) {
+                        return null;
+                    }
+                    paramToArg[pos++] = i;
+                } else {
+                    restList.add(i);
+                }
+            } else {
+                if (pos >= pCount || paramToArg[pos] >= 0) {
+                    return null;
+                }
+                paramToArg[pos++] = i;
+            }
+        }
+        int missingBits = computeMissingBitsOrFail(params, restIdx, paramToArg);
+        if (missingBits == Integer.MIN_VALUE) {
+            return null;
+        }
+        int[] restArgs = restList.stream().mapToInt(Integer::intValue).toArray();
+        return new LoweringTargets.ArgumentBinding(
+                paramToArg,
+                args.size(),
+                reordered,
+                missingBits,
+                restIdx,
+                restArgs,
+                new boolean[restArgs.length],
+                PrimitiveKind.NONE,
+                null,
+                isPackRest);
+    }
+
+    private static int computeMissingBitsOrFail(
+            java.util.List<org.babblelang.ir.hir.HirParam> params, int restIdx, int[] paramToArg) {
+        int missingBits = 0;
+        for (int p = 0; p < params.size(); p++) {
+            if (p == restIdx) continue;
+            if (paramToArg[p] < 0) {
+                if (params.get(p).defaultValue() == null) {
+                    return Integer.MIN_VALUE;
+                }
+                if (p < 32) {
+                    missingBits |= (1 << p);
+                }
+            }
+        }
+        return missingBits;
+    }
 }
