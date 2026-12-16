@@ -13,6 +13,7 @@ interpreter-lean: unsupported: 'list'
 ```babble
 def leaf = fn io threadsafe (n: int): mut list of int -> (
     if n > 0 then (return grow(n - 1))
+    println("bottom")
     list of int ()
 )
 def grow = fn io threadsafe (n: int): mut list of int -> (
@@ -23,11 +24,16 @@ def grow = fn io threadsafe (n: int): mut list of int -> (
 assert(grow(3).size() == 4)
 ```
 
+```stdout
+bottom
+```
+
 ## Three-function cycle keeps a fresh io threadsafe result local
 
 ```babble
 def a = fn io threadsafe (n: int): mut list of int -> (
     if n > 0 then (return b(n - 1))
+    println("bottom")
     list of int ()
 )
 def b = fn io threadsafe (n: int): mut list of int -> (
@@ -39,6 +45,10 @@ def c = fn io threadsafe (n: int): mut list of int -> ( def ys = a(n); ys.add(-n
 assert(b(4).size() == 10)
 ```
 
+```stdout
+bottom
+```
+
 ## A constructor inside a recursive component keeps its own summary
 
 ```babble
@@ -46,9 +56,13 @@ def Node = class (def depth: int) (
     init io (n: int, step: int) -> ( this(count(n) * step) )
 )
 def count = fn io threadsafe (n: int): int -> (
-    if n > 0 then (Node(n - 1, 1).depth + 1) else (0)
+    if n > 0 then (Node(n - 1, 1).depth + 1) else (println("bottom"); 0)
 )
 assert(count(3) == 3)
+```
+
+```stdout
+bottom
 ```
 
 ## An axiom partner keeps its declared contract, which promises no fresh result
@@ -62,6 +76,7 @@ def leaf = fn axiom threadsafe (n: int): mut list of int -> (
 def grow = fn io threadsafe (n: int): mut list of int -> (
     def xs = leaf(n)
     xs.add(n)
+    println(xs.size())
     xs
 )
 grow(3)
@@ -78,6 +93,7 @@ Function grow declared threadsafe violates threadsafe guarantee
 def cache = list of int ()
 def leaf = fn io threadsafe (n: int): mut list of int -> (
     if n > 0 then (return grow(n - 1))
+    println("bottom")
     cache
 )
 def grow = fn io threadsafe (n: int): mut list of int -> (
@@ -174,10 +190,15 @@ def rows = fn io threadsafe (n: int): int -> (
         def b = n
     ) then (
         a.add(list of int ())
+        println(a.size())
         a.size() + b
     )
 )
 assert(rows(3) == 7)
+```
+
+```stdout
+4
 ```
 
 ## Loop moves a fresh unique list into a branch and mutates it in the join
@@ -206,7 +227,7 @@ assert(total() == 6)
 ```babble
 # skip babblebabble: expects a front-end error
 def cache = list of int ()
-def fetch = fn io (): mut list of int -> ( cache )
+def fetch = fn io (): mut list of int -> ( println("fetch"); cache )
 def both = fn (): int -> (
     parallel (
         def a = fetch()
