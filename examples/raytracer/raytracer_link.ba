@@ -7,12 +7,12 @@
 
     Materials, material fields, coordinate frames, shapes and signed distance fields live in
     handle tables: every constructor returns the new handle, or -1 when a handle it was given is
-    invalid. `add` puts a shape in the world, `addAreaLight` registers a direct-sampled area light,
-    and `clearWorld` empties both; `camera`, `skyBackground` and `solidBackground` set up the view;
-    `render` streams pixels through `axiom wasm.image.*` and returns the image height, sampling
-    adaptively (see core/camera.ba) with its sample count as the per-pixel cap. `orbit` turns the
-    camera around its target and `rerender` traces the same world again, so a host can let its user
-    drag the view without rebuilding the scene.
+    invalid. `add` puts a shape in the world, `addAreaLight` / `addSphereLight` register direct-sampled
+    lights, and `clearWorld` empties both; `camera`, `skyBackground` and `solidBackground` set up
+    the view; `render` streams pixels through `axiom wasm.image.*` and returns the image height,
+    sampling adaptively (see core/camera.ba) with its sample count as the per-pixel cap. `orbit`,
+    `pan`, `zoom`, and `resetView` adjust the camera around its target and `rerender` traces the same
+    world again, so a host can let its user navigate the view without rebuilding the scene.
 
     Compile:
         java -jar babble-cli/target/babble-cli-1.0-SNAPSHOT.jar -compile -O2 -target wasm-js \
@@ -56,8 +56,8 @@ def frames = list of LocalFrame ()
 def shapes = list of Hittable ()
 def sdfs = list of Sdf ()
 def world = list of Hittable ()
-def lightOf = map of (int, core.AreaLight) ()
-def lights = list of core.AreaLight ()
+def lightOf = map of (int, core.Light) ()
+def lights = list of core.Light ()
 
 var background: shared core.Background = core.SkyBackground()
 var lookFrom: Vec3 = Vec3(13.0, 2.0, 3.0)
@@ -68,6 +68,8 @@ var defocusAngle: double = 0.0
 var focusDist: double = 10.0
 var orbitYaw: double = 0.0
 var orbitPitch: double = 0.0
+var zoomScale: double = 1.0
+var panOffset: Vec3 = Vec3.zero
 
 # The settings of the last render, for `rerender` (`lastWidth` is 0 before the first one).
 var lastWidth: int = 0
@@ -131,6 +133,8 @@ export def reset = fn io (): int -> (
     focusDist = 10.0
     orbitYaw = 0.0
     orbitPitch = 0.0
+    zoomScale = 1.0
+    panOffset = Vec3.zero
     lastWidth = 0
     0
 )
@@ -656,6 +660,20 @@ export def addAreaLight = fn io (
     lights.size()
 )
 
+export def addSphereLight = fn io (
+    cx: double,
+    cy: double,
+    cz: double,
+    radius: double,
+    r: double,
+    g: double,
+    b: double
+): int -> (
+    if radius <= 0.0 then (return -1)
+    lights.add(core.SphereLight(Vec3(cx, cy, cz), radius, Vec3(r, g, b)))
+    lights.size()
+)
+
 # Empties the world and its lights, keeping every handle valid.
 export def clearWorld = fn io (): int -> (
     world.clear()
@@ -703,7 +721,7 @@ export def camera = fn io (
     0
 )
 
-# Turns the camera around `lookAt`, by `yawDeg` about the vertical axis and `pitchDeg` up, on
+# Turns the camera around its target, by `yawDeg` about the vertical axis and `pitchDeg` up, on
 # top of the position `camera` set.
 export def orbit = fn io (yawDeg: double, pitchDeg: double): int -> (
     orbitYaw = yawDeg
@@ -711,19 +729,60 @@ export def orbit = fn io (yawDeg: double, pitchDeg: double): int -> (
     0
 )
 
-# `lookFrom` turned by the orbit angles, at the same distance from `lookAt` (pitch stays
-# within 89 degrees of the horizon).
-def orbitedFrom = fn io (): Vec3 -> (
-    def offset: Vec3 = lookFrom - lookAt
+# Scales the camera's distance from its target (`scale` < 1 zooms in, `scale` > 1 zooms out).
+export def zoom = fn io (scale: double): int -> (
+    if scale <= 0.0 then (return -1)
+    zoomScale = math.clamp(scale, 0.05, 20.0)
+    0
+)
+
+# Translates the camera and its orbit pivot parallel to the current image plane, where `dx` and
+# `dy` are pointer deltas divided by the viewport height (grab convention).
+export def pan = fn io (dx: double, dy: double): int -> (
+    def offset: Vec3 = orbitedOffset()
     def dist: double = offset.length()
-    if dist == 0.0 or (orbitYaw == 0.0 and orbitPitch == 0.0) then (
-        return lookFrom
+    if dist == 0.0 then (
+        return 0
     )
+    def w: Vec3 = offset / dist
+    def crossUp: Vec3 = vup.cross(w)
+    def u: Vec3 = if crossUp.lengthSquared() > 0.00000001 then (
+        crossUp.unit()
+    ) else (
+        Vec3(1.0, 0.0, 0.0)
+    )
+    def v: Vec3 = w.cross(u)
+    def viewportHeight: double = 2.0 * dist * math.tan(math.toRadians(vfov) / 2.0)
+    panOffset = panOffset + (-u * dx + v * dy) * viewportHeight
+    0
+)
+
+# Restores orbit, zoom, and pan to the camera originally set by `camera`.
+export def resetView = fn io (): int -> (
+    orbitYaw = 0.0
+    orbitPitch = 0.0
+    zoomScale = 1.0
+    panOffset = Vec3.zero
+    0
+)
+
+# Orbit- and zoom-adjusted vector from target to camera (pitch stays within 89 degrees of horizon).
+def orbitedOffset = fn io (): Vec3 -> (
+    def offset: Vec3 = lookFrom - lookAt
+    def baseDist: double = offset.length()
+    if baseDist == 0.0 then (
+        return Vec3.zero
+    )
+    if orbitYaw == 0.0 and orbitPitch == 0.0 then (
+        return offset * zoomScale
+    )
+    def dist: double = baseDist * zoomScale
     def yaw: double = math.atan2(offset.x, offset.z) + math.toRadians(orbitYaw)
     def limit: double = math.toRadians(89.0)
-    def pitch: double = math.clamp(math.asin(offset.y / dist) + math.toRadians(orbitPitch), -limit, limit)
+    def baseSinPitch: double = math.clamp(offset.y / baseDist, -1.0, 1.0)
+    def pitch: double = math.clamp(math.asin(baseSinPitch) + math.toRadians(orbitPitch), -limit, limit)
     def flat: double = dist * math.cos(pitch)
-    lookAt + Vec3(flat * math.sin(yaw), dist * math.sin(pitch), flat * math.cos(yaw))
+    Vec3(flat * math.sin(yaw), dist * math.sin(pitch), flat * math.cos(yaw))
 )
 
 # Renders the world with up to `samples` adaptive samples per pixel and returns the image height,
@@ -754,21 +813,26 @@ def trace = fn io (samples: int): int -> (
     for h in world do (
         items.add(h)
     )
-    def lightList = list of core.AreaLight ()
+    def lightList = list of core.Light ()
     for l in lights do (
         lightList.add(l)
     )
+    def unmoved: bool = orbitYaw == 0.0 and orbitPitch == 0.0 and zoomScale == 1.0 and
+        panOffset.x == 0.0 and panOffset.y == 0.0 and panOffset.z == 0.0
+    def effLookAt: Vec3 = if unmoved then (lookAt) else (lookAt + panOffset)
+    def effLookFrom: Vec3 = if unmoved then (lookFrom) else (effLookAt + orbitedOffset())
+    def effFocusDist: double = if unmoved then (focusDist) else (focusDist * zoomScale)
     def cam = core.Camera(
         aspectRatio: lastAspectRatio,
         imageWidth: lastWidth,
         samplesPerPixel: samples,
         maxDepth: lastMaxDepth,
         vfov: vfov,
-        lookFrom: orbitedFrom(),
-        lookAt: lookAt,
+        lookFrom: effLookFrom,
+        lookAt: effLookAt,
         vup: vup,
         defocusAngle: defocusAngle,
-        focusDist: focusDist,
+        focusDist: effFocusDist,
         background: background,
         lights: if lightList.isEmpty() then (null) else (freeze(move(lightList))),
         adaptiveTolerance: ADAPTIVE_TOLERANCE,

@@ -8,6 +8,8 @@ def Describable = import("../interfaces.ba").Describable
 def HitRecord = import("../interfaces.ba").HitRecord
 def Hittable = import("../interfaces.ba").Hittable
 def Material = import("../interfaces.ba").Material
+def SphereLight = import("../interfaces.ba").SphereLight
+def Emissive = import("../materials.ba").Emissive
 
 export def Sphere = class (def center: Vec3, def radius: double, def mat: Material) implements Hittable, Describable (
     private def radiusSq: double
@@ -55,5 +57,10 @@ export def Sphere = class (def center: Vec3, def radius: double, def mat: Materi
 
     def describe = fn (): string -> (
         super(Hittable).describe() + "(r=" + this.radius + ")"
+    )
+) static (
+    # Builds an outward-emitting Sphere matching a SphereLight's exact center, radius, and radiance.
+    def fromLight = fn (light: SphereLight): Sphere -> (
+        this(light.center, light.radius, Emissive(light.emission, true))
     )
 )

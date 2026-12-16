@@ -53,7 +53,7 @@ export def build = fn (
     seed: int = 2026
 ): rt.Scene -> (
     def worldList = buildList()
-    def lights = list of rt.AreaLight ()
+    def lights = list of rt.Light ()
     lights.add(ceilingLight)
     def camera: rt.Camera = rt.Camera(
         aspectRatio: 1.0,

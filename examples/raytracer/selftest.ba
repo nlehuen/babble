@@ -410,6 +410,108 @@ def runTests = fn () -> (
     ))
     assert(terrainPixels == 16, "fractal-terrain renderRow pixel count failed")
 
+    # 10. SphereLight solid-angle cone NEE and Sphere.fromLight
+    def sLightRng = Rng(19)
+    def sLight = core.SphereLight(Vec3(0.0, 5.0, 0.0), 1.5, Vec3(10.0, 6.0, 3.0))
+    def sLightSphere: core.Sphere = core.Sphere.fromLight(sLight)
+    def frontLightHit: core.HitRecord? = sLightSphere.hit(
+        Ray(Vec3(0.0, 1.0, 0.0), Vec3(0.0, 1.0, 0.0)), 0.001, math.INFINITY
+    )
+    if frontLightHit == null then (return assert(false, "Sphere.fromLight front hit failed"))
+    assert(frontLightHit.frontFace, "Sphere.fromLight frontFace failed")
+    def frontScatter: core.Scatter? = frontLightHit.mat.scatter(
+        Ray(Vec3(0.0, 1.0, 0.0), Vec3(0.0, 1.0, 0.0)), frontLightHit, sLightRng
+    )
+    assert(
+        frontScatter != null and frontScatter.scattered == null and frontScatter.emission == Vec3(10.0, 6.0, 3.0),
+        "Sphere.fromLight front emission failed"
+    )
+    def backLightHit: core.HitRecord? = sLightSphere.hit(
+        Ray(Vec3(0.0, 5.0, 0.0), Vec3(0.0, 1.0, 0.0)), 0.001, math.INFINITY
+    )
+    if backLightHit == null then (return assert(false, "Sphere.fromLight interior hit failed"))
+    assert(not backLightHit.frontFace, "Sphere.fromLight interior frontFace must be false")
+    assert(
+        backLightHit.mat.scatter(
+            Ray(Vec3(0.0, 5.0, 0.0), Vec3(0.0, 1.0, 0.0)), backLightHit, sLightRng
+        ) == null,
+        "Sphere.fromLight must be oneSided"
+    )
+
+    assert(
+        sLight.sampleDirect(Vec3(0.5, 5.0, 0.0), Vec3(0.0, 1.0, 0.0), sLightRng) == null,
+        "SphereLight.sampleDirect inside sphere must return null"
+    )
+    assert(
+        sLight.sampleDirect(Vec3(0.0, 7.0, 0.0), Vec3(0.0, 1.0, 0.0), sLightRng) == null,
+        "SphereLight.sampleDirect below horizon must return null"
+    )
+    def directSample: core.DirectSample? = sLight.sampleDirect(
+        Vec3.zero, Vec3(0.0, 1.0, 0.0), sLightRng
+    )
+    if directSample == null then (return assert(false, "SphereLight.sampleDirect above horizon failed"))
+    assert(
+        directSample.weight > 0.0 and directSample.dist >= 3.49 and directSample.dist <= 5.01,
+        "SphereLight.sampleDirect weight/dist out of bounds"
+    )
+
+    def lightWorld = core.HittableList()
+    lightWorld.add(core.Quad(Vec3(-20.0, 0.0, -20.0), Vec3(40.0, 0.0, 0.0), Vec3(0.0, 0.0, 40.0), cosMat))
+    lightWorld.add(sLightSphere)
+    def lightList = list of core.Light ()
+    lightList.add(sLight)
+    def camNee = core.Camera(
+        aspectRatio: 1.0,
+        imageWidth: 8,
+        samplesPerPixel: 1,
+        maxDepth: 2,
+        vfov: 20.0,
+        lookFrom: Vec3(0.0, 1.0, 0.0),
+        lookAt: Vec3.zero,
+        vup: Vec3(0.0, 0.0, -1.0),
+        defocusAngle: 0.0,
+        focusDist: 1.0,
+        background: core.SolidBackground(Vec3.zero),
+        lights: freeze(move(lightList))
+    )
+    def camBrute = core.Camera(
+        aspectRatio: 1.0,
+        imageWidth: 8,
+        samplesPerPixel: 1,
+        maxDepth: 2,
+        vfov: 20.0,
+        lookFrom: Vec3(0.0, 1.0, 0.0),
+        lookAt: Vec3.zero,
+        vup: Vec3(0.0, 0.0, -1.0),
+        defocusAngle: 0.0,
+        focusDist: 1.0,
+        background: core.SolidBackground(Vec3.zero),
+        lights: null
+    )
+    def probeRay = Ray(Vec3(0.0, 1.0, 0.0), Vec3(0.0, -1.0, 0.0))
+    def neeRng = Rng(101)
+    var neeSum: Vec3 = Vec3.zero
+    for _ in 0..<256 do (
+        neeSum += camNee.rayColor(probeRay, 2, lightWorld, neeRng)
+    )
+    def neeAvg: Vec3 = neeSum / 256.0
+    def expectedSinSq: double = (1.5 / 5.0) * (1.5 / 5.0)
+    def analyticRadiance: Vec3 = Vec3(0.8, 0.3, 0.3) * Vec3(10.0, 6.0, 3.0) * expectedSinSq
+    assert((neeAvg - analyticRadiance).abs().maxComp() < 0.04, "SphereLight NEE analytic mismatch")
+
+    def bruteRng = Rng(202)
+    var bruteSum: Vec3 = Vec3.zero
+    for _ in 0..<1024 do (
+        bruteSum += camBrute.rayColor(probeRay, 2, lightWorld, bruteRng)
+    )
+    def bruteAvg: Vec3 = bruteSum / 1024.0
+    assert((neeAvg - bruteAvg).abs().maxComp() < 0.06, "SphereLight NEE vs path-traced mismatch")
+
+    lightWorld.add(core.Sphere(Vec3(0.0, 2.0, 0.0), 1.8, core.CosineLambertian(Vec3.zero)))
+    def occRng = Rng(303)
+    def occludedNee: Vec3 = camNee.rayColor(probeRay, 2, lightWorld, occRng)
+    assert(occludedNee == Vec3.zero, "SphereLight NEE blocker occlusion failed")
+
     "selftest-ok"
 )
 

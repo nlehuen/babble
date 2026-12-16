@@ -76,8 +76,8 @@ async function linkRaytracer(rtMjsUrl, rtWasmBytes) {
   return instance.exports;
 }
 
-// Re-renders the last run's world from another orbit angle (`samples` < 1: the run's own count).
-function orbit({ id, yaw, pitch, samples }) {
+// Re-renders the last run's world from another camera view (`samples` < 1: the run's own count).
+function orbit({ id, yaw, pitch, zoom, panX, panY, reset, samples }) {
   state.imageRunId = id;
   const t0 = performance.now();
   let errorText = '';
@@ -86,7 +86,16 @@ function orbit({ id, yaw, pitch, samples }) {
     if (!state.lastRaytracer || state.lastRaytracer.rerender === undefined) {
       throw new Error('Nothing to orbit: run a raytracer scene first');
     }
+    if (reset && typeof state.lastRaytracer.resetView === 'function') {
+      state.lastRaytracer.resetView();
+    }
     state.lastRaytracer.orbit(yaw, pitch);
+    if (zoom !== undefined && typeof state.lastRaytracer.zoom === 'function') {
+      state.lastRaytracer.zoom(zoom);
+    }
+    if ((panX || panY) && typeof state.lastRaytracer.pan === 'function') {
+      state.lastRaytracer.pan(panX || 0, panY || 0);
+    }
     const height = state.lastRaytracer.rerender(samples);
     if (height < 0) throw new Error('Nothing to orbit: run a raytracer scene first');
     resultText = String(height);
@@ -109,7 +118,7 @@ function init() {
       orbit(event.data);
       return;
     }
-    const { id, mjsUrl, wasmBytes, rtMjsUrl, rtWasmBytes, modules, source, yaw, pitch } =
+    const { id, mjsUrl, wasmBytes, rtMjsUrl, rtWasmBytes, modules, source, yaw, pitch, zoom } =
       event.data;
     state.imageRunId = id;
     state.lastRaytracer = null;
@@ -126,6 +135,9 @@ function init() {
       const raytracer = await linkRaytracer(rtMjsUrl, rtWasmBytes);
       if (raytracer !== missingRaytracer) {
         raytracer.orbit(yaw, pitch);
+        if (zoom !== undefined && typeof raytracer.zoom === 'function') {
+          raytracer.zoom(zoom);
+        }
         state.lastRaytracer = raytracer;
       }
       await state.cachedLoader.runWasmBytes(wasmBytes, {

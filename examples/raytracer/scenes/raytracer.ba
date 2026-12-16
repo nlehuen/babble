@@ -6,7 +6,10 @@ def core = import("../core/core.ba")
 
 export def Rng = core.Rng
 export def Vec3 = core.Vec3
+export def DirectSample = core.DirectSample
+export def Light = core.Light
 export def AreaLight = core.AreaLight
+export def SphereLight = core.SphereLight
 export def Material = core.Material
 export def Hittable = core.Hittable
 export def Background = core.Background

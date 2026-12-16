@@ -114,6 +114,8 @@ const preset = document.getElementById('preset');
 const canvas = document.getElementById('canvas');
 const ctx = canvas.getContext('2d');
 
+const WHEEL_SETTLE_MS = 150;
+
 const state = {
   mjsUrl: null,
   wasmBytes: null,
@@ -122,21 +124,41 @@ const state = {
   guestModules: {},
   imageData: null,
   worker: null,
-  // Orbit angles (degrees) applied on top of the scene's camera; dragging the image changes them.
+  // Camera view adjustments applied on top of the scene's camera.
   orbitYaw: 0,
   orbitPitch: 0,
+  zoomScale: 1,
+  pendingPanX: 0,
+  pendingPanY: 0,
+  hasPanned: false,
+  pendingReset: false,
   canOrbit: false, // the last run rendered, so its world can be traced again
-  drag: null, // { x, y, yaw, pitch } while dragging
-  orbitBusy: false, // an orbit render is running in the worker
+  drag: null, // { mode, x, y, lastX, lastY, yaw, pitch } while dragging
+  lastMode: 'orbit', // 'orbit' | 'pan' | 'zoom'
+  orbitBusy: false, // a view render is running in the worker
   orbitPending: false, // a full-quality render is owed once the previews stop
-  sentAngles: '', // the angles of the last orbit request
+  sentViewKey: '', // the view key of the last request
+  wheelTimer: null,
   runSeq: 0,
   activeRunId: 0,
 };
 
+function clearWheelTimer() {
+  if (state.wheelTimer !== null) {
+    clearTimeout(state.wheelTimer);
+    state.wheelTimer = null;
+  }
+}
+
 function resetOrbit() {
   state.orbitYaw = 0;
   state.orbitPitch = 0;
+  state.zoomScale = 1;
+  state.pendingPanX = 0;
+  state.pendingPanY = 0;
+  state.hasPanned = false;
+  state.pendingReset = false;
+  clearWheelTimer();
 }
 
 async function loadPreset(name, onlyIfEmpty = false) {
@@ -221,13 +243,17 @@ function ensureWorker() {
       'Ran in ' +
       ms +
       ' ms' +
-      (state.canOrbit ? ' (drag the image to orbit, double-click to reset)' : '');
+      (state.canOrbit
+        ? ' (drag the image to orbit, Shift+drag to pan, wheel to zoom, double-click to reset)'
+        : '');
   });
   worker.addEventListener('error', (event) => {
     const msg = event && event.message ? event.message : 'Worker execution error';
     state.activeRunId = 0;
     state.orbitBusy = false;
     state.canOrbit = false;
+    state.drag = null;
+    clearWheelTimer();
     stopBtn.disabled = true;
     runBtn.disabled = false;
     const div = document.createElement('div');
@@ -249,6 +275,8 @@ function stopRun(reason) {
   state.orbitBusy = false;
   state.orbitPending = false;
   state.canOrbit = false;
+  state.drag = null;
+  clearWheelTimer();
   if (state.worker) {
     state.worker.terminate();
     state.worker = null;
@@ -322,6 +350,11 @@ function runCode() {
   state.imageData = null;
   state.canOrbit = false;
   state.orbitPending = false;
+  clearWheelTimer();
+  state.pendingPanX = 0;
+  state.pendingPanY = 0;
+  state.hasPanned = false;
+  state.pendingReset = false;
   runBtn.disabled = true;
   stopBtn.disabled = false;
   status.textContent = 'Running...';
@@ -338,11 +371,12 @@ function runCode() {
     source: editor.value,
     yaw: state.orbitYaw,
     pitch: state.orbitPitch,
+    zoom: state.zoomScale,
   });
 }
 
-// Asks the worker to trace the last world again from the current orbit angles: one sample per
-// pixel while dragging, adaptive sampling up to the scene's count once the drag ends.
+// Asks the worker to trace the last world again from the current camera view: one sample per
+// pixel while dragging or zooming, adaptive sampling up to the scene's count once interaction ends.
 function requestOrbit(preview) {
   if (!state.canOrbit || !state.worker) return;
   if (state.orbitBusy) {
@@ -351,16 +385,28 @@ function requestOrbit(preview) {
   }
   state.orbitBusy = true;
   if (!preview) state.orbitPending = false;
-  state.sentAngles = state.orbitYaw + ',' + state.orbitPitch;
+  const panX = state.pendingPanX;
+  const panY = state.pendingPanY;
+  const reset = state.pendingReset;
+  state.pendingPanX = 0;
+  state.pendingPanY = 0;
+  state.pendingReset = false;
+  state.sentViewKey = state.orbitYaw + ',' + state.orbitPitch + ',' + state.zoomScale;
   const id = ++state.runSeq;
   state.activeRunId = id;
   stopBtn.disabled = false;
-  status.textContent = preview ? 'Orbiting (preview)...' : 'Rendering in raytracer.wasm...';
+  const verb =
+    state.lastMode === 'pan' ? 'Panning' : state.lastMode === 'zoom' ? 'Zooming' : 'Orbiting';
+  status.textContent = preview ? verb + ' (preview)...' : 'Rendering in raytracer.wasm...';
   state.worker.postMessage({
     type: 'orbit',
     id,
     yaw: state.orbitYaw,
     pitch: state.orbitPitch,
+    zoom: state.zoomScale,
+    panX,
+    panY,
+    reset,
     samples: preview ? 1 : 0,
   });
 }
@@ -369,6 +415,7 @@ function orbitDone(error, ms) {
   state.orbitBusy = false;
   if (error) {
     state.canOrbit = false;
+    clearWheelTimer();
     const div = document.createElement('div');
     div.className = 'error-line';
     div.textContent = 'Error: ' + error;
@@ -376,15 +423,27 @@ function orbitDone(error, ms) {
     status.textContent = 'Orbit failed';
     return;
   }
-  if (state.drag) {
-    // Still dragging: preview the newest angles if they moved; the full render waits for release.
+  if (state.drag || state.wheelTimer !== null) {
+    // Still interacting: preview newest view if it moved; the full render waits for settle.
     state.orbitPending = true;
-    if (state.sentAngles !== state.orbitYaw + ',' + state.orbitPitch) requestOrbit(true);
-    else status.textContent = 'Orbiting (preview)';
+    if (
+      state.sentViewKey !== state.orbitYaw + ',' + state.orbitPitch + ',' + state.zoomScale ||
+      state.pendingPanX !== 0 ||
+      state.pendingPanY !== 0
+    ) {
+      requestOrbit(true);
+    } else {
+      const verb =
+        state.lastMode === 'pan' ? 'Panning' : state.lastMode === 'zoom' ? 'Zooming' : 'Orbiting';
+      status.textContent = verb + ' (preview)';
+    }
   } else if (state.orbitPending) {
     state.orbitPending = false;
     requestOrbit(false);
   } else {
+    const zoomPct = Math.round(100 / state.zoomScale);
+    const extras =
+      (zoomPct !== 100 ? ', zoom ' + zoomPct + '%' : '') + (state.hasPanned ? ', panned' : '');
     status.textContent =
       'Rendered in ' +
       ms +
@@ -392,7 +451,9 @@ function orbitDone(error, ms) {
       Math.round(state.orbitYaw) +
       '°, pitch ' +
       Math.round(state.orbitPitch) +
-      '°)';
+      '°' +
+      extras +
+      ')';
   }
 }
 
@@ -403,14 +464,49 @@ function wireEvents() {
 
   canvas.addEventListener('pointerdown', (e) => {
     if (!state.canOrbit) return;
-    state.drag = { x: e.clientX, y: e.clientY, yaw: state.orbitYaw, pitch: state.orbitPitch };
+    const mode = e.shiftKey ? 'pan' : 'orbit';
+    state.drag = {
+      mode,
+      x: e.clientX,
+      y: e.clientY,
+      lastX: e.clientX,
+      lastY: e.clientY,
+      yaw: state.orbitYaw,
+      pitch: state.orbitPitch,
+    };
+    state.lastMode = mode;
     canvas.setPointerCapture(e.pointerId);
-    canvas.classList.add('dragging');
+    canvas.classList.add(mode === 'pan' ? 'panning' : 'dragging');
   });
   canvas.addEventListener('pointermove', (e) => {
     if (!state.drag) return;
-    state.orbitYaw = state.drag.yaw - (e.clientX - state.drag.x) * 0.5;
-    state.orbitPitch = Math.max(-80, Math.min(80, state.drag.pitch + (e.clientY - state.drag.y) * 0.4));
+    const mode = e.shiftKey ? 'pan' : 'orbit';
+    if (mode !== state.drag.mode) {
+      canvas.classList.remove(state.drag.mode === 'pan' ? 'panning' : 'dragging');
+      canvas.classList.add(mode === 'pan' ? 'panning' : 'dragging');
+      state.drag.mode = mode;
+      state.drag.x = e.clientX;
+      state.drag.y = e.clientY;
+      state.drag.lastX = e.clientX;
+      state.drag.lastY = e.clientY;
+      state.drag.yaw = state.orbitYaw;
+      state.drag.pitch = state.orbitPitch;
+    }
+    state.lastMode = mode;
+    if (mode === 'pan') {
+      const denom = canvas.clientHeight || canvas.height || 180;
+      const dx = (e.clientX - state.drag.lastX) / denom;
+      const dy = (e.clientY - state.drag.lastY) / denom;
+      state.drag.lastX = e.clientX;
+      state.drag.lastY = e.clientY;
+      if (dx === 0 && dy === 0) return;
+      state.pendingPanX += dx;
+      state.pendingPanY += dy;
+      state.hasPanned = true;
+    } else {
+      state.orbitYaw = state.drag.yaw - (e.clientX - state.drag.x) * 0.5;
+      state.orbitPitch = Math.max(-80, Math.min(80, state.drag.pitch + (e.clientY - state.drag.y) * 0.4));
+    }
     state.orbitPending = true;
     requestOrbit(true);
   });
@@ -418,15 +514,45 @@ function wireEvents() {
     if (!state.drag) return;
     state.drag = null;
     canvas.classList.remove('dragging');
-    if (state.orbitPending) {
+    canvas.classList.remove('panning');
+    if (state.orbitPending && state.wheelTimer === null) {
       requestOrbit(false);
     }
   };
   canvas.addEventListener('pointerup', endDrag);
   canvas.addEventListener('pointercancel', endDrag);
+  canvas.addEventListener(
+    'wheel',
+    (e) => {
+      if (!state.canOrbit) return;
+      if (typeof e.preventDefault === 'function') e.preventDefault();
+      const modeScale = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 100 : 1;
+      const dy = (e.deltaY || 0) * modeScale;
+      if (dy === 0) return;
+      state.zoomScale = Math.max(0.1, Math.min(10.0, state.zoomScale * Math.exp(dy * 0.0015)));
+      state.lastMode = 'zoom';
+      state.orbitPending = true;
+      requestOrbit(true);
+      clearWheelTimer();
+      state.wheelTimer = setTimeout(() => {
+        state.wheelTimer = null;
+        if (!state.drag && state.orbitPending) {
+          requestOrbit(false);
+        }
+      }, WHEEL_SETTLE_MS);
+    },
+    { passive: false },
+  );
   canvas.addEventListener('dblclick', () => {
-    if (!state.canOrbit || (state.orbitYaw === 0 && state.orbitPitch === 0)) return;
+    if (
+      !state.canOrbit ||
+      (state.orbitYaw === 0 && state.orbitPitch === 0 && state.zoomScale === 1 && !state.hasPanned)
+    ) {
+      return;
+    }
     resetOrbit();
+    state.lastMode = 'orbit';
+    state.pendingReset = true;
     requestOrbit(false);
   });
 

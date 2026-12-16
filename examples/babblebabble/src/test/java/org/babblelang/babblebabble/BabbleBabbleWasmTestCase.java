@@ -255,7 +255,19 @@ public class BabbleBabbleWasmTestCase {
                   }
                   firstInterpreted.orbit(90.0, 10.0);
                   out.push('H:' + firstInterpreted.rerender(1));
-                  out.push(hash() === firstHash ? 'UNMOVED' : 'ORBITED');
+                  const orbitedHash = hash();
+                  out.push(orbitedHash === firstHash ? 'UNMOVED' : 'ORBITED');
+                  firstInterpreted.pan(0.35, -0.20);
+                  out.push('HPAN:' + firstInterpreted.rerender(1));
+                  const pannedHash = hash();
+                  out.push(pannedHash === orbitedHash ? 'UNPANNED' : 'PANNED');
+                  firstInterpreted.zoom(0.5);
+                  out.push('HZOOM:' + firstInterpreted.rerender(1));
+                  const zoomedHash = hash();
+                  out.push(zoomedHash === pannedHash ? 'UNZOOMED' : 'ZOOMED');
+                  firstInterpreted.resetView();
+                  out.push('HRESET:' + firstInterpreted.rerender(0));
+                  out.push(hash() === firstHash ? 'RESET_SAME' : 'RESET_DIFF');
                   out.push('NONE:' + (await link()).rerender(1));
                   process.stdout.write(out.join('\\n'));
                 })().catch((e) => { console.error(e); process.exit(1); });
@@ -286,6 +298,12 @@ public class BabbleBabbleWasmTestCase {
         }
         expectedLines.add("H:27");
         expectedLines.add("ORBITED");
+        expectedLines.add("HPAN:27");
+        expectedLines.add("PANNED");
+        expectedLines.add("HZOOM:27");
+        expectedLines.add("ZOOMED");
+        expectedLines.add("HRESET:27");
+        expectedLines.add("RESET_SAME");
         expectedLines.add("NONE:-1");
 
         Process p = nodeProcess(nodeArgs.toArray(String[]::new)).start();
@@ -480,13 +498,19 @@ public class BabbleBabbleWasmTestCase {
                 export async function instantiateBabble(_bytes, { imports }) {
                   let yaw = 0;
                   let pitch = 0;
+                  let zoomScale = 1;
+                  let panX = 0;
+                  let panY = 0;
                   let hasScene = false;
                   const trace = () => {
                     imports.image.begin(4, 2);
                     for (let y = 0; y < 2; y++) {
                       for (let x = 0; x < 4; x++) {
                         imports.image.setPixel(
-                          x, y, Math.round(yaw) & 255, Math.round(pitch) & 255, x + y);
+                          x, y,
+                          (Math.round(yaw) + Math.round(panX * 100)) & 255,
+                          (Math.round(pitch) + Math.round(panY * 100)) & 255,
+                          (x + y + Math.round(100 / zoomScale)) & 255);
                       }
                       imports.image.endRow(y);
                     }
@@ -498,6 +522,20 @@ public class BabbleBabbleWasmTestCase {
                       orbit(y, p) {
                         yaw = y;
                         pitch = p;
+                      },
+                      zoom(z) {
+                        zoomScale = z;
+                      },
+                      pan(dx, dy) {
+                        panX += dx;
+                        panY += dy;
+                      },
+                      resetView() {
+                        yaw = 0;
+                        pitch = 0;
+                        zoomScale = 1;
+                        panX = 0;
+                        panY = 0;
                       },
                       renderScene() {
                         hasScene = true;
@@ -729,7 +767,7 @@ public class BabbleBabbleWasmTestCase {
                   assert.equal(els.canvas.height, 2);
                   assert.ok(els.output.textContent.includes('=> 4x2'), els.output.textContent);
                   assert.ok(
-                    els.status.textContent.includes('drag the image to orbit'),
+                    els.status.textContent.includes('drag the image to orbit, Shift+drag to pan, wheel to zoom'),
                     els.status.textContent,
                   );
 
@@ -739,6 +777,38 @@ public class BabbleBabbleWasmTestCase {
                   await waitFor(
                     () => els.status.textContent.includes('(yaw 20°, pitch 8°)'),
                     'orbit drag render',
+                    () => (
+                      els.status.textContent === 'Orbit failed'
+                        || els.status.textContent === 'Worker failed'
+                        ? els.output.textContent
+                        : ''
+                    ),
+                  );
+
+                  els.canvas.dispatch('pointerdown', { clientX: 80, clientY: 90, pointerId: 2, shiftKey: true });
+                  els.canvas.dispatch('pointermove', { clientX: 100, clientY: 100, shiftKey: true });
+                  els.canvas.dispatch('pointerup', { shiftKey: true });
+                  await waitFor(
+                    () => els.status.textContent.includes('(yaw 20°, pitch 8°, panned)'),
+                    'shift+drag pan render',
+                    () => (
+                      els.status.textContent === 'Orbit failed'
+                        || els.status.textContent === 'Worker failed'
+                        ? els.output.textContent
+                        : ''
+                    ),
+                  );
+
+                  let prevented = false;
+                  els.canvas.dispatch('wheel', {
+                    deltaY: -120,
+                    deltaMode: 0,
+                    preventDefault() { prevented = true; },
+                  });
+                  assert.equal(prevented, true);
+                  await waitFor(
+                    () => els.status.textContent.includes('(yaw 20°, pitch 8°, zoom 120%, panned)'),
+                    'wheel zoom render',
                     () => (
                       els.status.textContent === 'Orbit failed'
                         || els.status.textContent === 'Worker failed'
@@ -758,6 +828,8 @@ public class BabbleBabbleWasmTestCase {
                         : ''
                     ),
                   );
+                  assert.ok(!els.status.textContent.includes('panned'), els.status.textContent);
+                  assert.ok(!els.status.textContent.includes('zoom'), els.status.textContent);
 
                   els.preset.value = 'three_spheres';
                   els.preset.dispatch('change');
