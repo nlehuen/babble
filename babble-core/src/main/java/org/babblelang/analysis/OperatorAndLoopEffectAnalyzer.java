@@ -38,7 +38,7 @@ final class OperatorAndLoopEffectAnalyzer {
         boolean curatedFinite = false;
         boolean isArrayLoop = false;
         if (info != null) {
-            w.recordTargetRead(iterRef, iterType);
+            w.recordTargetRead(iterRef, iterType, iterEval.cap());
             boolean[] flags = {isArrayLoop, curatedFinite, trackConcurrentMut};
             applyForIterableEffects(w, iterType, info, iterRef, ctx.iterable(), flags);
             isArrayLoop = flags[0];

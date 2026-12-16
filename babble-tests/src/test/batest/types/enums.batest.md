@@ -50,6 +50,26 @@ true
 true
 ```
 
+## `values` called, indexed and iterated inside a function stays deterministic
+
+`values()` returns a `const shared` list, so functions that call it, index it or loop over it
+stay deterministic.
+
+```babble
+# skip interpreter-lean: unsupported: enum values() list
+def Color = enum ( def RED; def GREEN; def BLUE )
+def count = fn (): int -> (Color.values().size())
+def last = fn (): Color -> (Color.values().get(2))
+def names = fn (): string -> (
+    var out = ""
+    for c in Color.values() do (out = out + c.name)
+    out
+)
+assert(count() == 3)
+assert(last() == Color.BLUE)
+assert(names() == "REDGREENBLUE")
+```
+
 ## Value-backed `int` and `string` enums and `fromValue`
 
 ```babble
