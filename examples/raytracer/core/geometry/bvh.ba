@@ -1,6 +1,7 @@
 # Pure-Babble Bounding Volume Hierarchy (BVH) acceleration structure.
 
 def func = import("std/func")
+def math = import("std/math")
 def Ray = import("../ray.ba").Ray
 def Axis = import("../aabb.ba").Axis
 def AABB = import("../aabb.ba").AABB
@@ -10,18 +11,34 @@ def emptyHittable = import("../interfaces.ba").emptyHittable
 def HittableList = import("hittable_list.ba").HittableList
 
 export def BVHNode = class (def left: Hittable, def right: Hittable, def bbox: AABB) implements Hittable (
+    # The children's boxes, cached so that a ray missing a child never dispatches into it.
+    private def leftBox: AABB = this.left.boundingBox()
+    private def rightBox: AABB = this.right.boundingBox()
+
     def boundingBox = fn (): AABB -> (
         this.bbox
     )
 
+    # Front-to-back traversal: tests both children's boxes, visits the nearer child first, and
+    # skips the farther one when the nearer child's hit lies before the farther box's entry.
     def hit = fn (r: Ray, tmin: double, tmax: double): HitRecord? -> (
-        if not this.bbox.hit(r, tmin, tmax) then (
+        def leftIn: double = this.leftBox.entry(r, tmin, tmax)
+        def rightIn: double = this.rightBox.entry(r, tmin, tmax)
+        def leftFirst: bool = leftIn <= rightIn
+        def nearIn: double = if leftFirst then (leftIn) else (rightIn)
+        if nearIn == math.INFINITY then (
             return null
         )
-        def hitLeft: HitRecord? = this.left.hit(r, tmin, tmax)
-        def rightTmax: double = if hitLeft != null then (hitLeft.t) else (tmax)
-        def hitRight: HitRecord? = this.right.hit(r, tmin, rightTmax)
-        if hitRight != null then (hitRight) else (hitLeft)
+        def near: Hittable = if leftFirst then (this.left) else (this.right)
+        def hitNear: HitRecord? = near.hit(r, tmin, tmax)
+        def farIn: double = if leftFirst then (rightIn) else (leftIn)
+        if farIn == math.INFINITY or (hitNear != null and hitNear.t <= farIn) then (
+            return hitNear
+        )
+        def far: Hittable = if leftFirst then (this.right) else (this.left)
+        def farTmax: double = if hitNear != null then (hitNear.t) else (tmax)
+        def hitFar: HitRecord? = far.hit(r, tmin, farTmax)
+        if hitFar != null then (hitFar) else (hitNear)
     )
 
     def kind = fn (): string -> ("bvh_node")
