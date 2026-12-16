@@ -1,4 +1,4 @@
-"""Top-level Z3 SMT verification runner for Babble BIP046-P2.
+"""Top-level Z3 SMT verification runner for Babble BIP046-I2.
 
 Executes all isolated QF_BV / QF_FP / QF_NIA rule & mutation self-test suites:
   1. self_check_primitives  - sanity checks on Java floorDiv/floorMod and IEEE-754 total_le
@@ -23,7 +23,7 @@ import verify_rewrites
 
 def main() -> int:
     t0 = time.monotonic()
-    print("Running BabbleFormal Z3 SMT verification suite (BIP046-P2)...")
+    print("Running BabbleFormal Z3 SMT verification suite (BIP046-I2)...")
     self_check_primitives()
     s1 = verify_rewrites.run()
     s2 = verify_algebraic_verifier.run()

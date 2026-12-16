@@ -1,4 +1,4 @@
-"""Shared Z3 (QF_BV / QF_FP) modeling helpers for Babble BIP046-P2 verification."""
+"""Shared Z3 (QF_BV / QF_FP) modeling helpers for Babble BIP046-I2 verification."""
 
 from __future__ import annotations
 

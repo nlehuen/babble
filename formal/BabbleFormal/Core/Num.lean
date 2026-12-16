@@ -1,7 +1,7 @@
 /-
   BabbleFormal.Core.Num
   Babble's integral arithmetic (`int` = 32-bit, `long` = 64-bit two's complement) modelled on
-  mathematical integers (`BIP046-P3` executable core, `BIP046-P2` arithmetic laws).
+  mathematical integers (`BIP046-P3` executable core, `BIP046-I2` arithmetic laws).
 
   Values are kept as `Int` normalized into the signed range of their width, and every operation
   wraps its exact result with `wrap`, exactly as `org.babblelang.runtime.jvm.Operators` does with
@@ -104,7 +104,7 @@ end Int'
 Every law below is checked by the Lean kernel with no custom postulate. Together they say
 that Babble's `int`/`long` arithmetic is arithmetic modulo `2^bits` read back in the signed range,
 which is what licenses the optimizer's reassociation and strength-reduction rewrites
-(`BIP046-P2`).
+(`BIP046-I2`).
 -/
 
 theorem modulus_eq_two_half (k : IntKind) : k.modulus = 2 * k.half := by

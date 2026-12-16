@@ -12,7 +12,7 @@ import org.junit.jupiter.api.Test;
  * Soundness property-bridge tests directly exercising {@link IntBounds} and {@link
  * IntBoundsArithmetic} across all discrete widths ({@code byte}, {@code short}, {@code char},
  * {@code int}, {@code long}), multi-interval shapes, overflow boundaries, modular bijections,
- * discrete ranges, bitwise/shift ops, and branch refinements ({@code BIP046-P2}, {@code BIP047},
+ * discrete ranges, bitwise/shift ops, and branch refinements ({@code BIP046-I2}, {@code BIP047},
  * {@code BIP064-I2}).
  */
 public class IntBoundsSoundnessPropertyTestCase {
