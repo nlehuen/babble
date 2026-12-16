@@ -216,6 +216,15 @@ axiom wasm.raytracer.addAreaLight: fn io (
     g: double,
     b: double
 ): int
+axiom wasm.raytracer.addSphereLight: fn io (
+    cx: double,
+    cy: double,
+    cz: double,
+    radius: double,
+    r: double,
+    g: double,
+    b: double
+): int
 axiom wasm.raytracer.clearWorld: fn io (): int
 axiom wasm.raytracer.skyBackground: fn io (
     br: double,
@@ -352,6 +361,7 @@ export def wasmNamespace = fn io (): vals.NamespaceVal -> (
     m.put("fieldToonPacifier", host("fieldToonPacifier", 5, fn io (a: Args): int -> (wasm.raytracer.fieldToonPacifier(a.handle(0), a.handle(1), a.handle(2), a.handle(3), a.handle(4)))))
     m.put("add", host("add", 1, fn io (a: Args): int -> (wasm.raytracer.add(a.handle(0)))))
     m.put("addAreaLight", host("addAreaLight", 12, fn io (a: Args): int -> (wasm.raytracer.addAreaLight(a.num(0), a.num(1), a.num(2), a.num(3), a.num(4), a.num(5), a.num(6), a.num(7), a.num(8), a.num(9), a.num(10), a.num(11)))))
+    m.put("addSphereLight", host("addSphereLight", 7, fn io (a: Args): int -> (wasm.raytracer.addSphereLight(a.num(0), a.num(1), a.num(2), a.num(3), a.num(4), a.num(5), a.num(6)))))
     m.put("clearWorld", host("clearWorld", 0, fn io (a: Args): int -> (wasm.raytracer.clearWorld())))
     m.put("skyBackground", host("skyBackground", 6, fn io (a: Args): int -> (wasm.raytracer.skyBackground(a.num(0), a.num(1), a.num(2), a.num(3), a.num(4), a.num(5)))))
     m.put("solidBackground", host("solidBackground", 3, fn io (a: Args): int -> (wasm.raytracer.solidBackground(a.num(0), a.num(1), a.num(2)))))

@@ -1,7 +1,9 @@
 # Core raytracer interfaces and hit/scatter records.
 
+def math = import("std/math")
 def Rng = import("std/sys").Lcg32
 def Vec3 = import("vec3.ba").Vec3
+def Onb = import("onb.ba").Onb
 def Ray = import("ray.ba").Ray
 def AABB = import("aabb.ba").AABB
 
@@ -26,6 +28,20 @@ export def Scatter = record (
     )
 )
 
+# Direct-light shadow-ray sample from a surface point: unit `dir` toward the emitter, distance
+# `dist` to the emitter surface, and Lambertian Monte Carlo `weight` multiplying
+# `attenuation * emission`.
+export def DirectSample = record (
+    dir: Vec3,
+    dist: double,
+    weight: double,
+    emission: Vec3
+)
+
+export def Light = interface extends Send, Sync (
+    def sampleDirect: fn (p: Vec3, surfaceNormal: Vec3, rng: mut Rng): DirectSample?
+)
+
 # Planar parallelogram area light for direct light sampling (Next Event Estimation).
 # Emits along the unit normal direction of `u.cross(v)`.
 export def AreaLight = record (
@@ -33,7 +49,7 @@ export def AreaLight = record (
     u: Vec3,
     v: Vec3,
     emission: Vec3
-) (
+) implements Light (
     def normal: Vec3
     def area: double
 
@@ -45,6 +61,60 @@ export def AreaLight = record (
 
     def samplePoint = fn (rng: mut Rng): Vec3 -> (
         this.q + this.u * rng.nextDouble() + this.v * rng.nextDouble()
+    )
+
+    def sampleDirect = fn (p: Vec3, surfaceNormal: Vec3, rng: mut Rng): DirectSample? -> (
+        def lightPoint: Vec3 = this.samplePoint(rng)
+        def toLight: Vec3 = lightPoint - p
+        def distSq: double = toLight.lengthSquared()
+        if distSq <= 0.000001 then (
+            return null
+        )
+        def dist: double = math.sqrt(distSq)
+        def lightDir: Vec3 = toLight / dist
+        def cosSurf: double = surfaceNormal.dot(lightDir)
+        def cosLight: double = (-lightDir).dot(this.normal)
+        if cosSurf <= 0.0 or cosLight <= 0.0 then (
+            return null
+        )
+        def weight: double = (cosSurf * cosLight * this.area) / (math.PI * distSq)
+        DirectSample(lightDir, dist, weight, this.emission)
+    )
+)
+
+# Spherical luminaire for direct solid-angle cone sampling (Next Event Estimation).
+export def SphereLight = record (
+    center: Vec3,
+    radius: double,
+    emission: Vec3
+) implements Light (
+    def sampleDirect = fn (p: Vec3, surfaceNormal: Vec3, rng: mut Rng): DirectSample? -> (
+        def toCenter: Vec3 = this.center - p
+        def distSq: double = toCenter.lengthSquared()
+        def radiusSq: double = this.radius * this.radius
+        if this.radius <= 0.0 or distSq <= radiusSq + 0.000001 then (
+            return null
+        )
+        def sinThetaMaxSq: double = radiusSq / distSq
+        def cosThetaMax: double = math.sqrt(math.max(0.0, 1.0 - sinThetaMaxSq))
+        def oneMinusCosMax: double = sinThetaMaxSq / (1.0 + cosThetaMax)
+        def cosTheta: double = 1.0 - rng.nextDouble() * oneMinusCosMax
+        def sinTheta: double = math.sqrt(math.max(0.0, 1.0 - cosTheta * cosTheta))
+        def phi: double = 2.0 * math.PI * rng.nextDouble()
+        def localDir: Vec3 = Vec3(math.cos(phi) * sinTheta, math.sin(phi) * sinTheta, cosTheta)
+        def lightDir: Vec3 = Onb.fromNormal(toCenter).transform(localDir)
+        def cosSurf: double = surfaceNormal.dot(lightDir)
+        if cosSurf <= 0.0 then (
+            return null
+        )
+        def h: double = toCenter.dot(lightDir)
+        def disc: double = math.max(0.0, h * h - (distSq - radiusSq))
+        def dist: double = h - math.sqrt(disc)
+        if dist <= 0.001 then (
+            return null
+        )
+        def weight: double = 2.0 * oneMinusCosMax * cosSurf
+        DirectSample(lightDir, dist, weight, this.emission)
     )
 )
 

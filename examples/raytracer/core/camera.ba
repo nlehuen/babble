@@ -9,7 +9,8 @@ def Ray = import("ray.ba").Ray
 def HitRecord = import("interfaces.ba").HitRecord
 def Hittable = import("interfaces.ba").Hittable
 def Scatter = import("interfaces.ba").Scatter
-def AreaLight = import("interfaces.ba").AreaLight
+def DirectSample = import("interfaces.ba").DirectSample
+def Light = import("interfaces.ba").Light
 def Background = import("background.ba").Background
 def SkyBackground = import("background.ba").SkyBackground
 def color = import("color.ba")
@@ -40,7 +41,7 @@ export def Camera = class (
     def defocusAngle: double = 0.6,
     def focusDist: double = 10.0,
     def background: Background = SkyBackground(),
-    def lights: list? of AreaLight = null,
+    def lights: list? of Light = null,
     def adaptiveTolerance: double = 0.0,
     def adaptiveMinSamples: int = 16
 ) (
@@ -157,21 +158,12 @@ export def Camera = class (
         )
         var direct: Vec3 = Vec3.zero
         for light in lights do (
-            def lightPoint: Vec3 = light.samplePoint(rng)
-            def toLight: Vec3 = lightPoint - rec.p
-            def distSq: double = toLight.lengthSquared()
-            if distSq > 0.000001 then (
-                def dist: double = math.sqrt(distSq)
-                def lightDir: Vec3 = toLight / dist
-                def cosSurf: double = rec.normal.dot(lightDir)
-                def cosLight: double = (-lightDir).dot(light.normal)
-                if cosSurf > 0.0 and cosLight > 0.0 then (
-                    def shadowRay: Ray = Ray(rec.p, lightDir)
-                    def blocker: HitRecord? = world.hit(shadowRay, 0.001, dist - 0.001)
-                    if blocker == null then (
-                        def weight: double = (cosSurf * cosLight * light.area) / (math.PI * distSq)
-                        direct += scatter.attenuation * light.emission * weight
-                    )
+            def sample: DirectSample? = light.sampleDirect(rec.p, rec.normal, rng)
+            if sample != null then (
+                def shadowRay: Ray = Ray(rec.p, sample.dir)
+                def blocker: HitRecord? = world.hit(shadowRay, 0.001, sample.dist - 0.001)
+                if blocker == null then (
+                    direct += scatter.attenuation * sample.emission * sample.weight
                 )
             )
         )

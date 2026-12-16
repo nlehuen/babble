@@ -223,6 +223,15 @@ axiom wasm.raytracer.addAreaLight: fn io (
     g: double,
     b: double
 ): int
+axiom wasm.raytracer.addSphereLight: fn io (
+    cx: double,
+    cy: double,
+    cz: double,
+    radius: double,
+    r: double,
+    g: double,
+    b: double
+): int
 axiom wasm.raytracer.skyBackground: fn io (
     br: double,
     bg: double,
@@ -323,7 +332,9 @@ export def Vec3 = record (x: double, y: double, z: double) (
     )
 )
 
-export def AreaLight = record (q: Vec3, u: Vec3, v: Vec3, emission: Vec3)
+export def Light = interface ()
+export def AreaLight = record (q: Vec3, u: Vec3, v: Vec3, emission: Vec3) implements Light
+export def SphereLight = record (center: Vec3, radius: double, emission: Vec3) implements Light
 
 # --- Pure scene-graph interfaces & records ---
 
@@ -479,7 +490,11 @@ export def ToonPacifierMaterialField = record (
 ) implements MaterialField
 
 # Shapes & containers
-export def Sphere = record (center: Vec3, radius: double, mat: Material) implements Hittable
+export def Sphere = record (center: Vec3, radius: double, mat: Material) implements Hittable static (
+    def fromLight = fn (light: SphereLight): Sphere -> (
+        this(light.center, light.radius, Emissive(light.emission, true))
+    )
+)
 export def Quad = record (q: Vec3, u: Vec3, v: Vec3, mat: Material) implements Hittable static (
     def fromLight = fn (light: AreaLight, oneSided: bool = true): Quad -> (
         this(light.q, light.u, light.v, Emissive(light.emission, oneSided))
@@ -552,7 +567,7 @@ export def Camera = record (
     defocusAngle: double = 0.0,
     focusDist: double = 10.0,
     background: Background = SkyBackground(),
-    lights: list? of AreaLight = null
+    lights: list? of Light = null
 )
 
 export def Scene = record (
@@ -876,11 +891,19 @@ export def render = fn io (
     def camLights = baseCam.lights
     if camLights != null then (
         for l in camLights do (
-            def q = l.q
-            def u = l.u
-            def v = l.v
-            def e = l.emission
-            wasm.raytracer.addAreaLight(q.x, q.y, q.z, u.x, u.y, u.z, v.x, v.y, v.z, e.x, e.y, e.z)
+            if l is AreaLight then (
+                def q = l.q
+                def u = l.u
+                def v = l.v
+                def e = l.emission
+                wasm.raytracer.addAreaLight(q.x, q.y, q.z, u.x, u.y, u.z, v.x, v.y, v.z, e.x, e.y, e.z)
+            ) else if l is SphereLight then (
+                def c = l.center
+                def e = l.emission
+                wasm.raytracer.addSphereLight(c.x, c.y, c.z, l.radius, e.x, e.y, e.z)
+            ) else (
+                throw exception("Unsupported Light in raytracer.wasm")
+            )
         )
     )
 

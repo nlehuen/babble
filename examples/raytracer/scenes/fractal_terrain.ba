@@ -221,11 +221,10 @@ export def erodeDroplets = fn (
     )
 )
 
-# Warm 3/4 side-raking golden-hour sun oriented directly toward the alpine massif.
-export def sunLight: rt.AreaLight = rt.AreaLight(
-    Vec3(-18.0, 9.5, 5.5),
-    Vec3(-1.2, 0.0, -3.8),
-    Vec3(1.8, 3.8, -0.6),
+# Warm 3/4 side-raking golden-hour spherical sun illuminating the alpine massif.
+export def sunLight: rt.SphereLight = rt.SphereLight(
+    Vec3(-17.7, 11.4, 3.3),
+    2.3,
     Vec3(92.0, 68.0, 38.0)
 )
 
@@ -347,7 +346,7 @@ export def buildList = fn (
 
     # Reflective alpine lake extending cleanly to the horizon, plus golden-hour sun source.
     world.add(rt.Quad(Vec3(-120.0, WATER_LEVEL, -120.0), Vec3(240.0, 0.0, 0.0), Vec3(0.0, 0.0, 240.0), matLake))
-    world.add(rt.Quad.fromLight(sunLight, oneSided: true))
+    world.add(rt.Sphere.fromLight(sunLight))
     world
 )
 
@@ -360,7 +359,7 @@ export def build = fn (
     seed: int = 2026
 ): rt.Scene -> (
     def worldList = buildList(gridRes: gridRes, erosionSteps: erosionSteps, seed: seed)
-    def lights = list of rt.AreaLight ()
+    def lights = list of rt.Light ()
     lights.add(sunLight)
     def camera: rt.Camera = rt.Camera(
         aspectRatio: 16.0 / 9.0,
