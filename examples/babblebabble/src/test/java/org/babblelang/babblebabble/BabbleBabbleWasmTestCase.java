@@ -431,6 +431,328 @@ public class BabbleBabbleWasmTestCase {
         }
     }
 
+    @Test
+    public void playgroundScriptsInitializeRunAndOrbitInNode(@TempDir Path tmp) throws Exception {
+        Assumptions.assumeTrue(isNodeAvailable(), "Node.js with Wasm 3.0 required");
+
+        for (String file : List.of("playground.html", "playground.js", "playground-worker.js")) {
+            Files.copy(PLAYGROUND_HTML_DIR.resolve(file), tmp.resolve(file));
+        }
+        Files.createDirectories(tmp.resolve("guest"));
+        Files.copy(
+                PLAYGROUND_HTML_DIR.resolve("guest/raytracer.ba"),
+                tmp.resolve("guest/raytracer.ba"));
+        Path scenesDir = BabbleBabblePaths.resolve("examples/raytracer/scenes");
+        Files.createDirectories(tmp.resolve("scenes"));
+        for (String scene : List.of("weekend_cover.ba", "three_spheres.ba")) {
+            Files.copy(scenesDir.resolve(scene), tmp.resolve("scenes/" + scene));
+        }
+
+        byte[] dummyWasm = new byte[] {0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00};
+        Files.write(tmp.resolve("babblebabble.wasm"), dummyWasm);
+        Files.write(tmp.resolve("raytracer.wasm"), dummyWasm);
+        Files.writeString(
+                tmp.resolve("raytracer.mjs"),
+                """
+                export async function instantiateBabble(_bytes, { imports }) {
+                  let yaw = 0;
+                  let pitch = 0;
+                  let hasScene = false;
+                  const trace = () => {
+                    imports.image.begin(4, 2);
+                    for (let y = 0; y < 2; y++) {
+                      for (let x = 0; x < 4; x++) {
+                        imports.image.setPixel(
+                          x, y, Math.round(yaw) & 255, Math.round(pitch) & 255, x + y);
+                      }
+                      imports.image.endRow(y);
+                    }
+                    return 2;
+                  };
+                  return {
+                    exports: {
+                      _start() {},
+                      orbit(y, p) {
+                        yaw = y;
+                        pitch = p;
+                      },
+                      renderScene() {
+                        hasScene = true;
+                        return trace();
+                      },
+                      rerender(_samples) {
+                        return hasScene ? trace() : -1;
+                      },
+                    },
+                  };
+                }
+                """,
+                StandardCharsets.UTF_8);
+        Files.writeString(
+                tmp.resolve("babblebabble.mjs"),
+                """
+                export async function runWasmBytes(_bytes, { host }) {
+                  const src = host.playground.getSource();
+                  if (src.includes('rt.render(')) {
+                    const facade = host.playground.loadModule('raytracer.ba');
+                    if (!facade || !facade.includes('export def render')) {
+                      throw new Error('Missing raytracer.ba facade');
+                    }
+                    host.raytracer.renderScene();
+                    host.playground.writeResult('4x2');
+                    return;
+                  }
+                  host.playground.writeOut('Point=Point(3, 4)\\n');
+                  host.playground.writeResult('68');
+                }
+                """,
+                StandardCharsets.UTF_8);
+
+        String runnerJs =
+                """
+                const assert = require('node:assert/strict');
+                const fs = require('node:fs');
+                const path = require('node:path');
+                const { pathToFileURL } = require('node:url');
+
+                const [dir, serverUrl] = process.argv.slice(1);
+                const html = fs.readFileSync(path.join(dir, 'playground.html'), 'utf8');
+                const selectedMatch = html.match(/<option value="([^"]+)" selected>/);
+                assert.ok(selectedMatch, 'Expected a default selected preset in playground.html');
+
+                const makeEl = (extra = {}) => ({
+                  value: '',
+                  textContent: '',
+                  disabled: false,
+                  hidden: false,
+                  width: 320,
+                  height: 180,
+                  style: {},
+                  listeners: {},
+                  classList: { add() {}, remove() {} },
+                  addEventListener(type, fn) {
+                    (this.listeners[type] ||= []).push(fn);
+                  },
+                  dispatch(type, event = {}) {
+                    for (const fn of this.listeners[type] || []) fn(event);
+                  },
+                  appendChild(node) {
+                    this.textContent += node.textContent || '';
+                  },
+                  getContext() {
+                    return {
+                      createImageData: (w, h) => ({
+                        width: w,
+                        height: h,
+                        data: new Uint8ClampedArray(w * h * 4),
+                      }),
+                      putImageData() {},
+                    };
+                  },
+                  setPointerCapture() {},
+                  ...extra,
+                });
+
+                const els = {
+                  editor: makeEl(),
+                  output: makeEl(),
+                  status: makeEl({ textContent: 'Loading babblebabble.wasm...' }),
+                  runBtn: makeEl({ disabled: true }),
+                  stopBtn: makeEl({ disabled: true }),
+                  preset: makeEl({ value: selectedMatch[1] }),
+                  canvas: makeEl({ hidden: true }),
+                };
+
+                globalThis.window = {
+                  location: { href: pathToFileURL(path.join(dir, 'playground.html')).href },
+                };
+                globalThis.document = {
+                  getElementById: (id) => els[id],
+                  createTextNode: (text) => ({ textContent: String(text) }),
+                  createElement: () => makeEl(),
+                };
+                const origFetch = globalThis.fetch;
+                globalThis.fetch = (input, init) => {
+                  const url = typeof input === 'string'
+                    ? new URL(input, serverUrl + 'playground.html').href
+                    : input;
+                  return origFetch(url, init);
+                };
+
+                let workerSeq = 0;
+                globalThis.Worker = class {
+                  constructor(url) {
+                    this.pageListeners = {};
+                    this.workerListeners = {};
+                    this.queue = [];
+                    this.ready = false;
+                    this.terminated = false;
+                    const worker = this;
+                    globalThis.self = {
+                      addEventListener(type, fn) {
+                        (worker.workerListeners[type] ||= []).push(fn);
+                      },
+                      postMessage(data) {
+                        setTimeout(() => {
+                          if (worker.terminated) return;
+                          for (const fn of worker.pageListeners.message || []) fn({ data });
+                        }, 0);
+                      },
+                    };
+                    const workerUrl =
+                      pathToFileURL(path.resolve(dir, url)).href + '?w=' + (++workerSeq);
+                    import(workerUrl)
+                      .then(() => {
+                        worker.ready = true;
+                        for (const msg of worker.queue.splice(0)) worker.deliver(msg);
+                      })
+                      .catch((err) => {
+                        for (const fn of worker.pageListeners.error || []) fn(err);
+                      });
+                  }
+                  addEventListener(type, fn) {
+                    (this.pageListeners[type] ||= []).push(fn);
+                  }
+                  deliver(data) {
+                    if (this.terminated) return;
+                    for (const fn of this.workerListeners.message || []) fn({ data });
+                  }
+                  postMessage(data) {
+                    if (this.terminated) return;
+                    if (this.ready) this.deliver(data);
+                    else this.queue.push(data);
+                  }
+                  terminate() {
+                    this.terminated = true;
+                    this.queue.length = 0;
+                  }
+                };
+
+                const waitFor = async (cond, desc, failFast = () => '') => {
+                  const deadline = Date.now() + 5000;
+                  while (Date.now() < deadline) {
+                    const err = failFast();
+                    if (err) throw new Error(desc + ' aborted: ' + err);
+                    if (cond()) return;
+                    await new Promise((r) => setTimeout(r, 10));
+                  }
+                  throw new Error(
+                    'Timed out waiting for ' + desc + ' (status=' + els.status.textContent
+                    + ', output=' + els.output.textContent + ')',
+                  );
+                };
+
+                (async () => {
+                  await import(pathToFileURL(path.join(dir, 'playground.js')).href);
+                  await waitFor(
+                    () => !els.runBtn.disabled,
+                    'playground init',
+                    () => els.output.textContent,
+                  );
+                  assert.equal(els.output.textContent, '');
+                  assert.ok(els.status.textContent.startsWith('Ready ('), els.status.textContent);
+                  assert.ok(
+                    els.status.textContent.includes('raytracer.wasm'),
+                    els.status.textContent,
+                  );
+                  assert.equal(els.preset.value, 'weekend_cover');
+                  assert.ok(els.editor.value.includes('import("raytracer.ba")'));
+                  assert.ok(els.editor.value.includes('rt.render(build('));
+
+                  els.runBtn.dispatch('click');
+                  await waitFor(
+                    () => !els.runBtn.disabled,
+                    'weekend_cover run',
+                    () => (
+                      els.status.textContent === 'Worker failed' ? els.output.textContent : ''
+                    ),
+                  );
+                  assert.equal(els.canvas.hidden, false);
+                  assert.equal(els.canvas.width, 4);
+                  assert.equal(els.canvas.height, 2);
+                  assert.ok(els.output.textContent.includes('=> 4x2'), els.output.textContent);
+                  assert.ok(
+                    els.status.textContent.includes('drag the image to orbit'),
+                    els.status.textContent,
+                  );
+
+                  els.canvas.dispatch('pointerdown', { clientX: 100, clientY: 100, pointerId: 1 });
+                  els.canvas.dispatch('pointermove', { clientX: 60, clientY: 120 });
+                  els.canvas.dispatch('pointerup', {});
+                  await waitFor(
+                    () => els.status.textContent.includes('(yaw 20°, pitch 8°)'),
+                    'orbit drag render',
+                    () => (
+                      els.status.textContent === 'Orbit failed'
+                        || els.status.textContent === 'Worker failed'
+                        ? els.output.textContent
+                        : ''
+                    ),
+                  );
+
+                  els.canvas.dispatch('dblclick', {});
+                  await waitFor(
+                    () => els.status.textContent.includes('(yaw 0°, pitch 0°)'),
+                    'orbit reset render',
+                    () => (
+                      els.status.textContent === 'Orbit failed'
+                        || els.status.textContent === 'Worker failed'
+                        ? els.output.textContent
+                        : ''
+                    ),
+                  );
+
+                  els.preset.value = 'three_spheres';
+                  els.preset.dispatch('change');
+                  await waitFor(
+                    () => els.editor.value.includes('Book 1 Chapter 13 scene'),
+                    'three_spheres preset load',
+                  );
+                  assert.ok(els.editor.value.includes('import("raytracer.ba")'));
+
+                  els.preset.value = 'hello';
+                  els.preset.dispatch('change');
+                  assert.ok(els.editor.value.startsWith('def Point = record'), els.editor.value);
+
+                  els.runBtn.dispatch('click');
+                  await waitFor(
+                    () => !els.runBtn.disabled,
+                    'hello preset run',
+                    () => (
+                      els.status.textContent === 'Worker failed' ? els.output.textContent : ''
+                    ),
+                  );
+                  assert.equal(els.canvas.hidden, true);
+                  assert.ok(
+                    els.output.textContent.includes('Point=Point(3, 4)'),
+                    els.output.textContent,
+                  );
+                  assert.ok(els.output.textContent.includes('=> 68'), els.output.textContent);
+                })().catch((err) => {
+                  console.error(err);
+                  process.exit(1);
+                });
+                """;
+
+        try (DevServer server =
+                new DevServer(
+                        new DevServerConfig(
+                                "127.0.0.1", 0, tmp, SimpleFileServer.OutputLevel.NONE))) {
+            server.start();
+            Process p =
+                    nodeProcess("-e", runnerJs, tmp.toString(), server.url())
+                            .redirectErrorStream(false)
+                            .start();
+            String stdout =
+                    new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+            String stderr =
+                    new String(p.getErrorStream().readAllBytes(), StandardCharsets.UTF_8);
+            int exit = p.waitFor();
+            Assertions.assertEquals(
+                    0, exit, "playground Node test failed: " + stderr + " stdout=" + stdout);
+        }
+    }
+
     private static String toJsString(String s) {
         StringBuilder sb = new StringBuilder(s.length() + 16);
         sb.append('"');
