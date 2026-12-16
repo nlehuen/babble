@@ -31,6 +31,7 @@
         <maven.compiler.release>21</maven.compiler.release>
         <babble.repoRoot>${maven.multiModuleProjectDirectory}</babble.repoRoot>
         <antlr.version>4.13.2</antlr.version>
+        <acorn.version>8.14.0</acorn.version>
         <junit.version>6.1.3</junit.version>
         <asm.version>9.11.1</asm.version>
         <jline.version>4.7.0</jline.version>
@@ -212,6 +213,12 @@
                 <artifactId>org.jacoco.agent</artifactId>
                 <version>${jacoco.version}</version>
                 <classifier>runtime</classifier>
+                <scope>test</scope>
+            </dependency>
+            <dependency>
+                <groupId>org.webjars.npm</groupId>
+                <artifactId>acorn</artifactId>
+                <version>${acorn.version}</version>
                 <scope>test</scope>
             </dependency>
         </dependencies>

@@ -53,9 +53,10 @@ Then build `examples/babblebabble`:
 # Fast build (skips the self-hosting/parity JUnit tests)
 mvn -B -f examples/babblebabble/pom.xml package -DskipTests
 
-# Full build + all 11 JUnit tests (portability, ANTLR4 parse parity, portable .batest.md parity,
-# M2 raytracer scene.ppm parity, M3 Level-2 meta-circular self-hosting, and M5 Wasm playground)
-mvn -B -f examples/babblebabble/pom.xml package
+# Full build + all JUnit unit tests & packaged/headless-Chrome playground integration tests
+# (portability, ANTLR4 parse parity, portable .batest.md parity, M2 raytracer scene.ppm
+# parity, M3 Level-2 meta-circular self-hosting, and M5 Wasm playground + CSP browser gate)
+mvn -B -f examples/babblebabble/pom.xml verify
 ```
 
 This produces:

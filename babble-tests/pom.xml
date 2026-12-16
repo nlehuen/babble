@@ -64,6 +64,11 @@
             <classifier>runtime</classifier>
             <scope>test</scope>
         </dependency>
+        <dependency>
+            <groupId>org.webjars.npm</groupId>
+            <artifactId>acorn</artifactId>
+            <scope>test</scope>
+        </dependency>
     </dependencies>
 
     <build>

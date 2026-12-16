@@ -335,7 +335,20 @@ public class DevServerTestCase {
             Assertions.assertEquals(
                     "text/html; charset=utf-8",
                     resp.headers().firstValue("Content-Type").orElse(""));
-            Assertions.assertTrue(resp.body().contains("raytracer_wasm.mjs"));
+            Assertions.assertTrue(resp.body().contains("wasm_canvas.css"));
+            Assertions.assertTrue(resp.body().contains("wasm_canvas.js"));
+
+            HttpResponse<String> jsResp =
+                    client.send(
+                            HttpRequest.newBuilder(URI.create(server.url() + "wasm_canvas.js"))
+                                    .GET()
+                                    .build(),
+                            HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            Assertions.assertEquals(200, jsResp.statusCode());
+            Assertions.assertEquals(
+                    "text/javascript; charset=utf-8",
+                    jsResp.headers().firstValue("Content-Type").orElse(""));
+            Assertions.assertTrue(jsResp.body().contains("raytracer_wasm.mjs"));
         }
     }
 

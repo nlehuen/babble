@@ -14,6 +14,8 @@
         <babble.version>1.0-SNAPSHOT</babble.version>
         <junit.version>6.1.3</junit.version>
         <babblebabble.fullParity>false</babblebabble.fullParity>
+        <babble.requireBrowser>false</babble.requireBrowser>
+        <babble.skipWasm>false</babble.skipWasm>
         <!-- Set by the jacoco profile's agent; empty otherwise -->
         <jacocoArgLine></jacocoArgLine>
     </properties>
@@ -153,6 +155,26 @@
                         <babblebabble.fullParity>${babblebabble.fullParity}</babblebabble.fullParity>
                     </systemPropertyVariables>
                 </configuration>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-failsafe-plugin</artifactId>
+                <version>3.6.1</version>
+                <configuration>
+                    <argLine>-Xmx1280m -XX:+UseParallelGC -XX:-OmitStackTraceInFastThrow</argLine>
+                    <systemPropertyVariables>
+                        <babble.requireBrowser>${babble.requireBrowser}</babble.requireBrowser>
+                        <babble.skipWasm>${babble.skipWasm}</babble.skipWasm>
+                    </systemPropertyVariables>
+                </configuration>
+                <executions>
+                    <execution>
+                        <goals>
+                            <goal>integration-test</goal>
+                            <goal>verify</goal>
+                        </goals>
+                    </execution>
+                </executions>
             </plugin>
             <plugin>
                 <groupId>org.babblelang</groupId>

@@ -526,9 +526,10 @@ jobs:
         cmp -s examples/raytracer/target/jar.ppm examples/raytracer/assets/scene.ppm
         node examples/raytracer/target/raytracer-ppm.mjs > examples/raytracer/target/wasm.ppm
         cmp -s examples/raytracer/target/wasm.ppm examples/raytracer/assets/scene.ppm
+        node src/tools/smoke_browser_pages.mjs --raytracer examples/raytracer --require-browser
     - name: Build and verify standalone examples/babblebabble via babble-maven-plugin
       run: |
-        mvn -B -f examples/babblebabble/pom.xml package
+        mvn -B -f examples/babblebabble/pom.xml verify -Dbabble.requireBrowser=true
     - name: Build and verify standalone babble-zstd via babble-maven-plugin (JVM, CLI, Wasm & libzstd oracle)
       run: |
         set -euo pipefail

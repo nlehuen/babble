@@ -5,12 +5,14 @@
 // from one Wasm module to the other. Rendered rows stream back to the page while the run goes on.
 // The last run's raytracer.wasm instance stays alive, so dragging the image can orbit its camera
 // and render the same world again without interpreting the scene once more.
-let cachedMjsUrl = null;
-let cachedLoader = null;
-let cachedRtMjsUrl = null;
-let cachedRtLoader = null;
-let lastRaytracer = null;
-let imageRunId = 0;
+const state = {
+  cachedMjsUrl: null,
+  cachedLoader: null,
+  cachedRtMjsUrl: null,
+  cachedRtLoader: null,
+  lastRaytracer: null,
+  imageRunId: 0,
+};
 
 // Stands in for raytracer.wasm's exports when it is not built: any call reports it.
 const missingRaytracer = new Proxy(
@@ -22,7 +24,7 @@ const missingRaytracer = new Proxy(
   },
 );
 
-// Collects raytracer.wasm's pixels and posts finished rows of run `imageRunId` to the page
+// Collects raytracer.wasm's pixels and posts finished rows of run `state.imageRunId` to the page
 // every ~50 ms.
 function imageImports() {
   let width = 0;
@@ -33,7 +35,7 @@ function imageImports() {
   const flush = (endRow) => {
     if (endRow <= flushedRows) return;
     const rows = pixels.slice(flushedRows * width * 4, endRow * width * 4);
-    self.postMessage({ id: imageRunId, type: 'rows', y0: flushedRows, rows }, [rows.buffer]);
+    self.postMessage({ id: state.imageRunId, type: 'rows', y0: flushedRows, rows }, [rows.buffer]);
     flushedRows = endRow;
     lastFlush = performance.now();
   };
@@ -44,7 +46,7 @@ function imageImports() {
       pixels = new Uint8ClampedArray(w * h * 4);
       flushedRows = 0;
       lastFlush = performance.now();
-      self.postMessage({ id: imageRunId, type: 'begin', width: w, height: h });
+      self.postMessage({ id: state.imageRunId, type: 'begin', width: w, height: h });
     },
     setPixel(x, y, r, g, b) {
       const i = (y * width + x) * 4;
@@ -63,11 +65,11 @@ function imageImports() {
 
 async function linkRaytracer(rtMjsUrl, rtWasmBytes) {
   if (!rtMjsUrl || !rtWasmBytes) return missingRaytracer;
-  if (cachedRtMjsUrl !== rtMjsUrl || !cachedRtLoader) {
-    cachedRtLoader = await import(rtMjsUrl);
-    cachedRtMjsUrl = rtMjsUrl;
+  if (state.cachedRtMjsUrl !== rtMjsUrl || !state.cachedRtLoader) {
+    state.cachedRtLoader = await import(rtMjsUrl);
+    state.cachedRtMjsUrl = rtMjsUrl;
   }
-  const instance = await cachedRtLoader.instantiateBabble(rtWasmBytes, {
+  const instance = await state.cachedRtLoader.instantiateBabble(rtWasmBytes, {
     imports: { image: imageImports() },
   });
   instance.exports._start();
@@ -76,16 +78,16 @@ async function linkRaytracer(rtMjsUrl, rtWasmBytes) {
 
 // Re-renders the last run's world from another orbit angle (`samples` < 1: the run's own count).
 function orbit({ id, yaw, pitch, samples }) {
-  imageRunId = id;
+  state.imageRunId = id;
   const t0 = performance.now();
   let errorText = '';
   let resultText = '';
   try {
-    if (!lastRaytracer || lastRaytracer.rerender === undefined) {
+    if (!state.lastRaytracer || state.lastRaytracer.rerender === undefined) {
       throw new Error('Nothing to orbit: run a raytracer scene first');
     }
-    lastRaytracer.orbit(yaw, pitch);
-    const height = lastRaytracer.rerender(samples);
+    state.lastRaytracer.orbit(yaw, pitch);
+    const height = state.lastRaytracer.rerender(samples);
     if (height < 0) throw new Error('Nothing to orbit: run a raytracer scene first');
     resultText = String(height);
   } catch (err) {
@@ -101,56 +103,61 @@ function orbit({ id, yaw, pitch, samples }) {
   });
 }
 
-self.addEventListener('message', async (event) => {
-  if (event.data.type === 'orbit') {
-    orbit(event.data);
-    return;
-  }
-  const { id, mjsUrl, wasmBytes, rtMjsUrl, rtWasmBytes, modules, source, yaw, pitch } = event.data;
-  imageRunId = id;
-  lastRaytracer = null;
-  const stdoutChunks = [];
-  let resultText = '';
-  let errorText = '';
-  const t0 = performance.now();
+function init() {
+  self.addEventListener('message', async (event) => {
+    if (event.data.type === 'orbit') {
+      orbit(event.data);
+      return;
+    }
+    const { id, mjsUrl, wasmBytes, rtMjsUrl, rtWasmBytes, modules, source, yaw, pitch } =
+      event.data;
+    state.imageRunId = id;
+    state.lastRaytracer = null;
+    const stdoutChunks = [];
+    let resultText = '';
+    let errorText = '';
+    const t0 = performance.now();
 
-  try {
-    if (cachedMjsUrl !== mjsUrl || !cachedLoader) {
-      cachedLoader = await import(mjsUrl);
-      cachedMjsUrl = mjsUrl;
-    }
-    const raytracer = await linkRaytracer(rtMjsUrl, rtWasmBytes);
-    if (raytracer !== missingRaytracer) {
-      raytracer.orbit(yaw, pitch);
-      lastRaytracer = raytracer;
-    }
-    await cachedLoader.runWasmBytes(wasmBytes, {
-      host: {
-        playground: {
-          getSource: () => source,
-          loadModule: (spec) => (Object.hasOwn(modules, spec) ? modules[spec] : null),
-          writeOut: (s) => stdoutChunks.push(s),
-          writeResult: (s) => {
-            resultText = s;
+    try {
+      if (state.cachedMjsUrl !== mjsUrl || !state.cachedLoader) {
+        state.cachedLoader = await import(mjsUrl);
+        state.cachedMjsUrl = mjsUrl;
+      }
+      const raytracer = await linkRaytracer(rtMjsUrl, rtWasmBytes);
+      if (raytracer !== missingRaytracer) {
+        raytracer.orbit(yaw, pitch);
+        state.lastRaytracer = raytracer;
+      }
+      await state.cachedLoader.runWasmBytes(wasmBytes, {
+        host: {
+          playground: {
+            getSource: () => source,
+            loadModule: (spec) => (Object.hasOwn(modules, spec) ? modules[spec] : null),
+            writeOut: (s) => stdoutChunks.push(s),
+            writeResult: (s) => {
+              resultText = s;
+            },
+            writeError: (s) => {
+              errorText = s;
+            },
           },
-          writeError: (s) => {
-            errorText = s;
-          },
+          raytracer,
         },
-        raytracer,
-      },
-    });
-  } catch (err) {
-    errorText = err && err.message ? err.message : String(err);
-  }
+      });
+    } catch (err) {
+      errorText = err && err.message ? err.message : String(err);
+    }
 
-  const ms = (performance.now() - t0).toFixed(1);
-  self.postMessage({
-    id,
-    type: 'done',
-    stdout: stdoutChunks.join(''),
-    result: resultText,
-    error: errorText,
-    ms,
+    const ms = (performance.now() - t0).toFixed(1);
+    self.postMessage({
+      id,
+      type: 'done',
+      stdout: stdoutChunks.join(''),
+      result: resultText,
+      error: errorText,
+      ms,
+    });
   });
-});
+}
+
+init();

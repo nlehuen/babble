@@ -67,19 +67,19 @@ mvn package
 
 ```bash
 # Weekend Cover (800x450, 20 spp, 16 threads)
-java -jar target/babble-1.0-SNAPSHOT.jar examples/raytracer/raytracer_jvm.ba cover examples/raytracer/assets/scene.png 800 20 16
+java -jar babble-cli/target/babble-cli-1.0-SNAPSHOT.jar examples/raytracer/raytracer_jvm.ba cover examples/raytracer/assets/scene.png 800 20 16
 
 # Baby Triceratops (400x400, 16 spp, 16 threads)
-java -jar target/babble-1.0-SNAPSHOT.jar examples/raytracer/raytracer_jvm.ba triceratops examples/raytracer/assets/triceratops.png
+java -jar babble-cli/target/babble-cli-1.0-SNAPSHOT.jar examples/raytracer/raytracer_jvm.ba triceratops examples/raytracer/assets/triceratops.png
 
 # Cornell Box (400x400, 256 spp, 16 threads)
-java -jar target/babble-1.0-SNAPSHOT.jar examples/raytracer/raytracer_jvm.ba cornell-box examples/raytracer/assets/cornell_box.png 400 256 16
+java -jar babble-cli/target/babble-cli-1.0-SNAPSHOT.jar examples/raytracer/raytracer_jvm.ba cornell-box examples/raytracer/assets/cornell_box.png 400 256 16
 
 # Sculpted SDF Cube (800x450, 96 spp, 16 threads)
-java -jar target/babble-1.0-SNAPSHOT.jar examples/raytracer/raytracer_jvm.ba sdf-cube examples/raytracer/assets/sdf_cube.png 800 96 16
+java -jar babble-cli/target/babble-cli-1.0-SNAPSHOT.jar examples/raytracer/raytracer_jvm.ba sdf-cube examples/raytracer/assets/sdf_cube.png 800 96 16
 
 # Fractal Terrain (800x450, 16-256 adaptive spp at ±0.008)
-java -jar target/babble-1.0-SNAPSHOT.jar examples/raytracer/raytracer_jvm.ba fractal-terrain examples/raytracer/assets/fractal_terrain.png 800 256 16 0.008
+java -jar babble-cli/target/babble-cli-1.0-SNAPSHOT.jar examples/raytracer/raytracer_jvm.ba fractal-terrain examples/raytracer/assets/fractal_terrain.png 800 256 16 0.008
 
 # Score the Triceratops render against assets/triceratops.jpg
 python3 examples/raytracer/assets/score_triceratops.py
@@ -91,24 +91,24 @@ Two more optional arguments turn on [adaptive sampling](#5-adaptive-sampling): `
 
 ```bash
 # Cornell Box, 16 to 1024 spp per pixel, each pixel within ±0.01 of full scale at 95% confidence
-java -jar target/babble-1.0-SNAPSHOT.jar examples/raytracer/raytracer_jvm.ba cornell-box examples/raytracer/assets/cornell_box.png 400 1024 16 0.01
+java -jar babble-cli/target/babble-cli-1.0-SNAPSHOT.jar examples/raytracer/raytracer_jvm.ba cornell-box examples/raytracer/assets/cornell_box.png 400 1024 16 0.01
 ```
 
 ### 2. Portable PPM output on JVM, AOT jar, or WebAssembly Node.js (`raytracer_ppm.ba`)
 
 ```bash
 # Direct JVM execution (defaults to cover 400x225, 20 spp -> matches assets/scene.ppm byte-for-byte)
-java -jar target/babble-1.0-SNAPSHOT.jar examples/raytracer/raytracer_ppm.ba > scene.ppm
+java -jar babble-cli/target/babble-cli-1.0-SNAPSHOT.jar examples/raytracer/raytracer_ppm.ba > scene.ppm
 
 # Ahead-of-time standalone JVM jar
-java -jar target/babble-1.0-SNAPSHOT.jar -compile examples/raytracer/raytracer_ppm.ba -o raytracer.jar
+java -jar babble-cli/target/babble-cli-1.0-SNAPSHOT.jar -compile examples/raytracer/raytracer_ppm.ba -o raytracer.jar
 java -jar raytracer.jar > scene.ppm
 
 # Adaptive sampling: [scene] [width] [samples] [maxDepth] [gridRadius] [tolerance] [minSamples]
-java -jar target/babble-1.0-SNAPSHOT.jar examples/raytracer/raytracer_ppm.ba cornell-box 300 512 10 11 0.01 > cornell_box.ppm
+java -jar babble-cli/target/babble-cli-1.0-SNAPSHOT.jar examples/raytracer/raytracer_ppm.ba cornell-box 300 512 10 11 0.01 > cornell_box.ppm
 
 # WebAssembly 3.0 (WasmGC) on Node.js — produces the exact same PPM byte-for-byte
-java -jar target/babble-1.0-SNAPSHOT.jar -compile -target wasm-js examples/raytracer/raytracer_ppm.ba -o raytracer.wasm
+java -jar babble-cli/target/babble-cli-1.0-SNAPSHOT.jar -compile -target wasm-js examples/raytracer/raytracer_ppm.ba -o raytracer.wasm
 node raytracer.mjs > scene.ppm
 node raytracer.mjs triceratops 160 16 > triceratops.ppm
 node raytracer.mjs cornell-box 300 32 > cornell_box.ppm
@@ -117,10 +117,15 @@ node raytracer.mjs cornell-box 300 32 > cornell_box.ppm
 ### 3. Interactive WebAssembly 3.0 browser `<canvas>` (`raytracer_wasm.ba` + `wasm_canvas.html`)
 
 ```bash
-java -jar target/babble-1.0-SNAPSHOT.jar -compile -target wasm-js \
+# Option 1: Maven build (outputs examples/raytracer/target/raytracer-wasm.{wasm,mjs})
+mvn -B -f examples/raytracer/pom.xml package
+
+# Option 2: Direct CLI compilation
+java -jar babble-cli/target/babble-cli-1.0-SNAPSHOT.jar -compile -target wasm-js \
     examples/raytracer/raytracer_wasm.ba \
     -o examples/raytracer/raytracer_wasm.wasm
-java -jar target/babble-1.0-SNAPSHOT.jar -dev-server -d examples/raytracer -p 8080
+
+java -jar babble-cli/target/babble-cli-1.0-SNAPSHOT.jar -dev-server -d examples/raytracer -p 8080
 # Open http://127.0.0.1:8080/wasm_canvas.html and pick Cover, Three Spheres, Baby Triceratops, Cornell Box, Sculpted SDF Cube, SDF Sculpture, or Fractal Terrain
 ```
 
@@ -178,5 +183,5 @@ The Cornell Box is noisy almost everywhere, so it gains least. Scenes with sky o
 ### 6. Pure-Babble Self-Test Suite (`selftest.ba`)
 
 ```bash
-java -jar target/babble-1.0-SNAPSHOT.jar examples/raytracer/selftest.ba
+java -jar babble-cli/target/babble-cli-1.0-SNAPSHOT.jar examples/raytracer/selftest.ba
 ```

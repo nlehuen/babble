@@ -77,14 +77,17 @@
 #   --plugin-its         Run babble-maven-plugin invoker integration tests (standalone unless
 #                        combined with --full/--unit-only/--batest-only/--mode).
 #   --dogfood            Build and verify standalone dogfood projects: examples/raytracer
-#                        (JVM + Wasm scene.ppm byte identity), examples/babblebabble, and
-#                        babble-zstd (standalone unless combined with --full/--unit-only/
-#                        --batest-only/--mode).
+#                        (JVM + Wasm scene.ppm byte identity + wasm_canvas smoke),
+#                        examples/babblebabble, and babble-zstd (standalone unless combined
+#                        with --full/--unit-only/--batest-only/--mode).
+#   --no-auto-dogfood    Disable automatic standalone dogfood / plugin-IT inclusion when
+#                        default broad gate runs detect changes under examples/ or plugin.
 #   --skip-wasm          Skip WasmBatestTestCase and WasmCompilerTestCase (useful on host Node < 24).
 #   --protect-batest     Fail if babble-tests/src/test/batest has any working-tree or branch diff vs origin/master.
 #   --argon, --raytracer Build and render examples/raytracer/raytracer_ppm.ba and check
 #                        byte-for-byte identity against examples/raytracer/assets/scene.ppm
-#                        (standalone unless combined with --full/--unit-only/--batest-only/--mode).
+#                        plus wasm_canvas.html smoke check (standalone unless combined with
+#                        --full/--unit-only/--batest-only/--mode).
 #   --format-apply       Run `mvn spotless:apply` before the build gate.
 #   --jobs <N>           Max concurrent Maven test JVMs (default: auto from CPU count, up to queued jobs).
 #   --threads <T>        JUnit Jupiter threads per test JVM (default: auto = CPUS / jobs).
@@ -126,6 +129,9 @@ COVERAGE_SCOPES=""
 REFRESH_UNIT_COVERAGE=0
 RUN_PLUGIN_ITS=0
 RUN_DOGFOOD=0
+RUN_BABBLEBABBLE=0
+RUN_ZSTD=0
+AUTO_DOGFOOD=1
 SKIP_WASM=0
 PROTECT_BATEST=0
 RUN_ARGON=0
@@ -302,6 +308,13 @@ while [[ $# -gt 0 ]]; do
         --dogfood)
             RUN_DOGFOOD=1
             RUN_ARGON=1
+            RUN_BABBLEBABBLE=1
+            RUN_ZSTD=1
+            FORWARD_ARGS+=("$1")
+            shift
+            ;;
+        --no-auto-dogfood)
+            AUTO_DOGFOOD=0
             FORWARD_ARGS+=("$1")
             shift
             ;;
@@ -812,12 +825,40 @@ fi
 
 # Count how many parallel jobs will run in Phase 2 so we budget CPU/RAM cleanly.
 PLANNED_JOBS=()
+AUTO_ENABLED_JOBS=()
 if [[ "${REPORT_ONLY}" -eq 0 ]]; then
     RUN_UNIT_JOBS=0
     RUN_BATEST_JOBS=0
     HAS_STANDALONE_EXTRAS=0
-    if [[ "${RUN_PLUGIN_ITS}" -eq 1 || "${RUN_DOGFOOD}" -eq 1 || "${RUN_ARGON}" -eq 1 ]]; then
+    if [[ "${RUN_PLUGIN_ITS}" -eq 1 || "${RUN_DOGFOOD}" -eq 1 || "${RUN_ARGON}" -eq 1 || "${RUN_BABBLEBABBLE}" -eq 1 || "${RUN_ZSTD}" -eq 1 ]]; then
         HAS_STANDALONE_EXTRAS=1
+    fi
+    if [[ "${AUTO_DOGFOOD}" -eq 1 && "${HAS_STANDALONE_EXTRAS}" -eq 0 && "${UNIT_ONLY}" -eq 0 && "${BATEST_ONLY}" -eq 0 && -z "${COVERAGE_SCOPES}" && -z "${UNIT_TEST_FILTER}" && -z "${BATEST_FILTER}" && -z "${MODE_FILTER}" && -z "${BUILD_MODULES}" ]]; then
+        CHANGED_PATHS="$({ git diff --name-only origin/master...HEAD 2>/dev/null || true; git status --porcelain=v1 2>/dev/null | sed 's/^...//' || true; } | awk 'NF && !seen[$0]++')"
+        while IFS= read -r _p; do
+            case "${_p}" in
+                babble-maven-plugin/*)
+                    RUN_PLUGIN_ITS=1
+                    ;;
+                examples/raytracer/scenes/*|examples/raytracer/raytracer_link.ba|examples/raytracer/core/*)
+                    RUN_ARGON=1
+                    RUN_BABBLEBABBLE=1
+                    ;;
+                examples/raytracer/*)
+                    RUN_ARGON=1
+                    ;;
+                examples/babblebabble/*)
+                    RUN_BABBLEBABBLE=1
+                    ;;
+                babble-zstd/*)
+                    RUN_ZSTD=1
+                    ;;
+            esac
+        done <<< "${CHANGED_PATHS}"
+        [[ "${RUN_PLUGIN_ITS}" -eq 1 ]] && AUTO_ENABLED_JOBS+=(plugin-its)
+        [[ "${RUN_ARGON}" -eq 1 ]] && AUTO_ENABLED_JOBS+=(argon)
+        [[ "${RUN_BABBLEBABBLE}" -eq 1 ]] && AUTO_ENABLED_JOBS+=(babblebabble)
+        [[ "${RUN_ZSTD}" -eq 1 ]] && AUTO_ENABLED_JOBS+=(babble-zstd)
     fi
     if [[ -n "${COVERAGE_SCOPES}" ]]; then
         RUN_BATEST_JOBS=1
@@ -885,7 +926,8 @@ if [[ "${REPORT_ONLY}" -eq 0 ]]; then
     fi
     [[ "${RUN_PLUGIN_ITS}" -eq 1 ]] && PLANNED_JOBS+=(plugin-its)
     [[ "${RUN_ARGON}" -eq 1 ]] && PLANNED_JOBS+=(argon)
-    [[ "${RUN_DOGFOOD}" -eq 1 ]] && PLANNED_JOBS+=(babblebabble babble-zstd)
+    [[ "${RUN_BABBLEBABBLE}" -eq 1 ]] && PLANNED_JOBS+=(babblebabble)
+    [[ "${RUN_ZSTD}" -eq 1 ]] && PLANNED_JOBS+=(babble-zstd)
 fi
 
 TOTAL_JOBS="${#PLANNED_JOBS[@]}"
@@ -952,6 +994,9 @@ echo "  Hardware: ${NUM_CPUS} CPUs, $(( RAM_MB / 1024 )) GiB RAM"
 echo "  Budget:   ${MAX_CONCURRENT} concurrent JVMs x ${THREADS_PER_JOB} JUnit threads, -Xmx${HEAP_MB}m each"
 echo "  Runtime:  ${JAVA_VER_LINE} | node ${NODE_VERSION}"
 echo "  Jobs (${TOTAL_JOBS}): ${PLANNED_JOBS[*]}"
+if (( ${#AUTO_ENABLED_JOBS[@]} > 0 )); then
+    echo "  Auto-dogfood: ${AUTO_ENABLED_JOBS[*]}"
+fi
 if [[ "${REUSED_UNIT_COVERAGE}" -eq 1 ]]; then
     echo "  Unit cov: reusing fresh babble-tests/target/jacoco-unit.exec (pass --refresh-unit-coverage to re-run)"
 fi
@@ -1261,6 +1306,7 @@ run_job_cmd() {
                     fi
                     node "${node_args[@]}" examples/raytracer/target/raytracer-ppm.mjs > "${LOG_DIR}/raytracer-wasm.ppm"
                     cmp -s "${LOG_DIR}/raytracer-wasm.ppm" examples/raytracer/assets/scene.ppm
+                    node src/tools/smoke_browser_pages.mjs --raytracer examples/raytracer
                 fi
             ) >"${log}" 2>&1 || rc=$?
             ;;
@@ -1270,7 +1316,10 @@ run_job_cmd() {
                 if [[ -n "${BABBLE_CI_M2:-}" ]]; then
                     bb_mvn+=(-Dmaven.repo.local="${BABBLE_CI_M2}")
                 fi
-                "${bb_mvn[@]}" package
+                if [[ "${SKIP_WASM}" -eq 1 ]]; then
+                    bb_mvn+=(-Dbabble.skipWasm=true)
+                fi
+                "${bb_mvn[@]}" verify
             ) >"${log}" 2>&1 || rc=$?
             ;;
         babble-zstd)
