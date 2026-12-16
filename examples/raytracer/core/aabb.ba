@@ -82,6 +82,25 @@ export def AABB = record (
         Interval(t0z, t1z)
     )
 
+    # Distance at which the ray enters this box within (tmin, tmax), or +infinity if it misses.
+    def entry = fn (r: Ray, tmin: double, tmax: double): double -> (
+        def tx0: double = (this.minX - r.ox) * r.invX
+        def tx1: double = (this.maxX - r.ox) * r.invX
+        def t0x: double = math.max(tmin, math.min(tx0, tx1))
+        def t1x: double = math.min(tmax, math.max(tx0, tx1))
+
+        def ty0: double = (this.minY - r.oy) * r.invY
+        def ty1: double = (this.maxY - r.oy) * r.invY
+        def t0y: double = math.max(t0x, math.min(ty0, ty1))
+        def t1y: double = math.min(t1x, math.max(ty0, ty1))
+
+        def tz0: double = (this.minZ - r.oz) * r.invZ
+        def tz1: double = (this.maxZ - r.oz) * r.invZ
+        def t0z: double = math.max(t0y, math.min(tz0, tz1))
+        def t1z: double = math.min(t1y, math.max(tz0, tz1))
+        if t1z > t0z then (t0z) else (math.INFINITY)
+    )
+
     def longestAxis = fn (): Axis -> (
         def sx: double = this.maxX - this.minX
         def sy: double = this.maxY - this.minY
