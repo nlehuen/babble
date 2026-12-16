@@ -210,6 +210,24 @@ export def quad = fn io (
     addShape(core.Quad(Vec3(qx, qy, qz), Vec3(ux, uy, uz), Vec3(vx, vy, vz), materials.get(mat)))
 )
 
+export def triangle = fn io (
+    ax: double,
+    ay: double,
+    az: double,
+    bx: double,
+    by: double,
+    bz: double,
+    cx: double,
+    cy: double,
+    cz: double,
+    mat: int
+): int -> (
+    if not validMaterial(mat) then (return -1)
+    addShape(
+        core.Triangle(Vec3(ax, ay, az), Vec3(bx, by, bz), Vec3(cx, cy, cz), materials.get(mat))
+    )
+)
+
 # A one-sided emissive quad that the camera also samples directly as an area light once added.
 export def quadLight = fn io (
     qx: double,

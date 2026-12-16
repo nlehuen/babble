@@ -51,6 +51,18 @@ axiom wasm.raytracer.quad: fn io (
     vz: double,
     mat: int
 ): int
+axiom wasm.raytracer.triangle: fn io (
+    ax: double,
+    ay: double,
+    az: double,
+    bx: double,
+    by: double,
+    bz: double,
+    cx: double,
+    cy: double,
+    cz: double,
+    mat: int
+): int
 axiom wasm.raytracer.quadLight: fn io (
     qx: double,
     qy: double,
@@ -473,6 +485,7 @@ export def Quad = record (q: Vec3, u: Vec3, v: Vec3, mat: Material) implements H
         this(light.q, light.u, light.v, Emissive(light.emission, oneSided))
     )
 )
+export def Triangle = record (a: Vec3, b: Vec3, c: Vec3, mat: Material) implements Hittable
 export def QuadLight = record (q: Vec3, u: Vec3, v: Vec3, emission: Vec3) implements Hittable
 export def Box = record (a: Vec3, b: Vec3, mat: Material) implements Hittable
 export def Translate = record (target: Hittable, offset: Vec3) implements Hittable
@@ -756,6 +769,11 @@ def lowerShape = fn io (h: Hittable): int -> (
         def u = h.u
         def v = h.v
         checked("a shape", wasm.raytracer.quad(q.x, q.y, q.z, u.x, u.y, u.z, v.x, v.y, v.z, lowerMaterial(h.mat)))
+    ) else if h is Triangle then (
+        def a = h.a
+        def b = h.b
+        def c = h.c
+        checked("a shape", wasm.raytracer.triangle(a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z, lowerMaterial(h.mat)))
     ) else if h is QuadLight then (
         def q = h.q
         def u = h.u

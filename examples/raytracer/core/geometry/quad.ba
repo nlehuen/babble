@@ -1,4 +1,4 @@
-# Planar quadrilateral primitive (Quad) and 6-sided axis-aligned box (Box).
+# Planar quadrilateral (Quad), planar triangle (Triangle), and 6-sided axis-aligned box (Box).
 
 def math = import("std/math")
 def Vec3 = import("../vec3.ba").Vec3
@@ -62,6 +62,71 @@ export def Quad = class (
     def fromLight = fn (light: AreaLight, oneSided: bool = true): Quad -> (
         this(light.q, light.u, light.v, Emissive(light.emission, oneSided))
     )
+)
+
+# Planar triangle primitive defined by vertices a, b, and c.
+export def Triangle = class (
+    def a: Vec3,
+    def b: Vec3,
+    def c: Vec3,
+    def mat: Material
+) implements Hittable, Describable (
+    def normal: Vec3
+    private def u: Vec3
+    private def v: Vec3
+    private def d: double
+    private def w: Vec3
+    private def bbox: AABB
+    private def degenerate: bool
+
+    init (
+        this.u = this.b - this.a
+        this.v = this.c - this.a
+        def n: Vec3 = this.u.cross(this.v)
+        def nLenSq: double = n.dot(n)
+        this.degenerate = nLenSq <= 0.0000000000000001
+        if this.degenerate then (
+            this.normal = Vec3(0.0, 1.0, 0.0)
+            this.d = 0.0
+            this.w = Vec3.zero
+            this.bbox = AABB.empty
+        ) else (
+            this.normal = n.unit()
+            this.d = this.normal.dot(this.a)
+            this.w = n / nLenSq
+            def boxAb: AABB = AABB.fromPoints(this.a, this.b)
+            def boxAc: AABB = AABB.fromPoints(this.a, this.c)
+            this.bbox = AABB.enclose(boxAb, boxAc).padToMinimums()
+        )
+    )
+
+    def boundingBox = fn (): AABB -> (
+        this.bbox
+    )
+
+    def hit = fn (r: Ray, tmin: double, tmax: double): HitRecord? -> (
+        if this.degenerate then (
+            return null
+        )
+        def denom: double = this.normal.dot(r.dir)
+        if math.abs(denom) < 0.00000001 then (
+            return null
+        )
+        def t: double = (this.d - this.normal.dot(r.origin)) / denom
+        if t <= tmin or tmax <= t then (
+            return null
+        )
+        def intersection: Vec3 = r.at(t)
+        def planar: Vec3 = intersection - this.a
+        def alpha: double = this.w.dot(planar.cross(this.v))
+        def beta: double = this.w.dot(this.u.cross(planar))
+        if alpha < 0.0 or beta < 0.0 or alpha + beta > 1.0 then (
+            return null
+        )
+        HitRecord.create(r, intersection, this.normal, t, this.mat)
+    )
+
+    def kind = fn (): string -> ("triangle")
 )
 
 # Axis-aligned 3D box composed of six outward-facing Quads between corners `a` and `b`.

@@ -20,6 +20,7 @@ export def Emissive = core.Emissive
 export def Toon = core.Toon
 export def Sphere = core.Sphere
 export def Quad = core.Quad
+export def Triangle = core.Triangle
 export def Box = core.Box
 export def Translate = core.Translate
 export def RotateY = core.RotateY

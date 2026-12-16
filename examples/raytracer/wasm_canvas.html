@@ -112,6 +112,7 @@
         <option value="cornell-box">Cornell Box</option>
         <option value="sdf-cube">Sculpted SDF Cube</option>
         <option value="sdf-sculpture">SDF Sculpture</option>
+        <option value="fractal-terrain">Fractal Terrain</option>
       </select>
     </label>
     <label>Width <input id="width" type="number" value="320" min="32" max="1200" step="16" /></label>
@@ -145,6 +146,7 @@
       "cornell-box": { aspect: 1.0, width: 300, samples: 32, depth: 10, showGrid: false },
       "sdf-cube": { aspect: 16 / 9, width: 320, samples: 12, depth: 10, showGrid: false },
       "sdf-sculpture": { aspect: 16 / 9, width: 320, samples: 16, depth: 10, showGrid: false },
+      "fractal-terrain": { aspect: 16 / 9, width: 320, samples: 16, depth: 8, showGrid: false },
     };
 
     function applyPreset() {

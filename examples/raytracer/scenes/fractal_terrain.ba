@@ -1,0 +1,385 @@
+# Fractal alpine island terrain (`fractal-terrain`, WASM_BARE-clean):
+#   - Sampling the 2D heightfield and emitting the watertight `Triangle` mesh use ordinary `for`
+#     loops.
+#   - `ridgeFbm` rotates `(x, z)` at each octave in tail position without mutable `var`s.
+#   - `erodeDroplets` runs an 8,000-step inertial hydraulic droplet erosion state machine in one
+#     unbroken `BIP024` self-tail-call chain (`O(1)` stack space across JVM and Wasm).
+
+def rt = import("raytracer.ba")
+def Rng = rt.Rng
+def Vec3 = rt.Vec3
+
+def WORLD_HALF: double = 4.5
+def WATER_LEVEL: double = 0.0
+
+def absD = fn (x: double): double -> (
+    if x < 0.0 then (-x) else (x)
+)
+
+def minD = fn (a: double, b: double): double -> (
+    if a < b then (a) else (b)
+)
+
+def maxD = fn (a: double, b: double): double -> (
+    if a > b then (a) else (b)
+)
+
+def clampD = fn (x: double, lo: double, hi: double): double -> (
+    if x < lo then (lo) else if x > hi then (hi) else (x)
+)
+
+def floorInt = fn (x: double): int -> (
+    def i: int = int(x)
+    if x < 1.0 * i then (i - 1) else (i)
+)
+
+def hash2d = fn (ix: int, iz: int, seed: int): double -> (
+    var h: int = ix * 374761393 + iz * 668265263 + seed * 1442695041
+    h = (h ^ (h >>> 13)) * 1274126177
+    h = h ^ (h >>> 16)
+    (h & 0x7fffffff) / 1073741823.5 - 1.0
+)
+
+# Quintic C2 value noise over [-1, 1] without external trig/math imports.
+def smoothNoise = fn (x: double, z: double, seed: int): double -> (
+    def ix: int = floorInt(x)
+    def iz: int = floorInt(z)
+    def fx: double = x - ix
+    def fz: double = z - iz
+    def u: double = fx * fx * fx * (fx * (fx * 6.0 - 15.0) + 10.0)
+    def v: double = fz * fz * fz * (fz * (fz * 6.0 - 15.0) + 10.0)
+
+    def n00: double = hash2d(ix, iz, seed)
+    def n10: double = hash2d(ix + 1, iz, seed)
+    def n01: double = hash2d(ix, iz + 1, seed)
+    def n11: double = hash2d(ix + 1, iz + 1, seed)
+
+    def nx0: double = n00 + u * (n10 - n00)
+    def nx1: double = n01 + u * (n11 - n01)
+    nx0 + v * (nx1 - nx0)
+)
+
+# Tail-recursive rotated ridged multifractal FBM: each octave rotates (x, z) by a scaled
+# Pythagorean 3-4-5 matrix and doubles frequency while carrying weight and sum cleanly.
+export def ridgeFbm = fn (
+    octaves: int,
+    x: double,
+    z: double,
+    amp: double,
+    weight: double,
+    acc: double,
+    seed: int
+): double -> (
+    if octaves <= 0 then (acc) else (
+        def n: double = smoothNoise(x, z, seed)
+        def ridge: double = 1.0 - absD(n)
+        def signal: double = ridge * ridge * clampD(weight, 0.0, 1.0)
+        recurse(
+            octaves - 1,
+            1.6 * x - 1.2 * z + 13.7,
+            1.2 * x + 1.6 * z - 9.3,
+            amp * 0.5,
+            signal * 2.1,
+            acc + amp * signal,
+            seed + 101
+        )
+    )
+)
+
+def addDelta = fn (heights: mut array of double, idx: int, delta: double): void -> (
+    heights.set(idx, heights.get(idx) + delta)
+    null
+)
+
+# Deep inertial hydraulic droplet erosion state machine running in O(1) stack space (BIP024).
+export def erodeDroplets = fn (
+    heights: mut array of double,
+    stride: int,
+    rng: mut Rng,
+    stepsLeft: int,
+    life: int,
+    x: double,
+    z: double,
+    dirX: double,
+    dirZ: double,
+    speed: double,
+    water: double,
+    sediment: double,
+    completed: int
+): int -> (
+    if stepsLeft <= 0 or stride < 5 then (
+        return completed
+    )
+    def maxCoord: double = 1.0 * (stride - 2)
+    def maxLife: int = if stride > 56 then (stride // 2 + 6) else (28)
+    def spawnMargin: double = 1.25 + (maxCoord - 2.5) * 0.18
+    def needsRespawn: bool = life <= 0 or x < 1.0 or z < 1.0 or x >= maxCoord or z >= maxCoord
+    if needsRespawn then (
+        def sx: double = rng.nextRange(spawnMargin, maxCoord - spawnMargin)
+        def sz: double = rng.nextRange(spawnMargin, maxCoord - spawnMargin)
+        return recurse(
+            heights, stride, rng,
+            stepsLeft - 1, maxLife, sx, sz, 0.0, 0.0, 1.0, 1.0, 0.0, completed + 1
+        )
+    )
+
+    def ix: int = int(x)
+    def iz: int = int(z)
+    def fx: double = x - ix
+    def fz: double = z - iz
+    def idx00: int = iz * stride + ix
+    def idx10: int = idx00 + 1
+    def idx01: int = idx00 + stride
+    def idx11: int = idx01 + 1
+
+    def h00: double = heights.get(idx00)
+    def h10: double = heights.get(idx10)
+    def h01: double = heights.get(idx01)
+    def h11: double = heights.get(idx11)
+
+    def hOld: double = (h00 * (1.0 - fx) + h10 * fx) * (1.0 - fz) +
+        (h01 * (1.0 - fx) + h11 * fx) * fz
+    if hOld <= WATER_LEVEL then (
+        def sx: double = rng.nextRange(spawnMargin, maxCoord - spawnMargin)
+        def sz: double = rng.nextRange(spawnMargin, maxCoord - spawnMargin)
+        return recurse(
+            heights, stride, rng,
+            stepsLeft - 1, maxLife, sx, sz, 0.0, 0.0, 1.0, 1.0, 0.0, completed + 1
+        )
+    )
+
+    def gx: double = (h10 - h00) * (1.0 - fz) + (h11 - h01) * fz
+    def gz: double = (h01 - h00) * (1.0 - fx) + (h11 - h10) * fx
+
+    def inertia: double = 0.24
+    def rawDx: double = dirX * inertia - gx * (1.0 - inertia)
+    def rawDz: double = dirZ * inertia - gz * (1.0 - inertia)
+    def dirLen: double = Vec3(rawDx, 0.0, rawDz).length()
+    if dirLen <= 0.000001 then (
+        def sx: double = rng.nextRange(spawnMargin, maxCoord - spawnMargin)
+        def sz: double = rng.nextRange(spawnMargin, maxCoord - spawnMargin)
+        return recurse(
+            heights, stride, rng,
+            stepsLeft - 1, maxLife, sx, sz, 0.0, 0.0, 1.0, 1.0, 0.0, completed + 1
+        )
+    )
+
+    def ndx: double = rawDx / dirLen
+    def ndz: double = rawDz / dirLen
+    def nx: double = x + ndx * 0.85
+    def nz: double = z + ndz * 0.85
+    if nx < 1.0 or nz < 1.0 or nx >= maxCoord or nz >= maxCoord then (
+        def sx: double = rng.nextRange(spawnMargin, maxCoord - spawnMargin)
+        def sz: double = rng.nextRange(spawnMargin, maxCoord - spawnMargin)
+        return recurse(
+            heights, stride, rng,
+            stepsLeft - 1, maxLife, sx, sz, 0.0, 0.0, 1.0, 1.0, 0.0, completed + 1
+        )
+    )
+
+    def nix: int = int(nx)
+    def niz: int = int(nz)
+    def nfx: double = nx - nix
+    def nfz: double = nz - niz
+    def nIdx: int = niz * stride + nix
+    def hNew: double = (heights.get(nIdx) * (1.0 - nfx) + heights.get(nIdx + 1) * nfx) * (1.0 - nfz) +
+        (heights.get(nIdx + stride) * (1.0 - nfx) + heights.get(nIdx + stride + 1) * nfx) * nfz
+
+    def deltaH: double = hNew - hOld
+    def cap: double = maxD(-deltaH * speed * water * 4.5, 0.012)
+    def w00: double = (1.0 - fx) * (1.0 - fz)
+    def w10: double = fx * (1.0 - fz)
+    def w01: double = (1.0 - fx) * fz
+    def w11: double = fx * fz
+
+    var nextSediment: double = sediment
+    if sediment > cap or deltaH > 0.0 then (
+        def dep: double = if deltaH > 0.0 then (
+            minD(deltaH, sediment)
+        ) else (
+            (sediment - cap) * 0.28
+        )
+        addDelta(heights, idx00, dep * w00)
+        addDelta(heights, idx10, dep * w10)
+        addDelta(heights, idx01, dep * w01)
+        addDelta(heights, idx11, dep * w11)
+        nextSediment = sediment - dep
+    ) else (
+        def ero: double = minD((cap - sediment) * 0.28, -deltaH)
+        addDelta(heights, idx00, -ero * w00)
+        addDelta(heights, idx10, -ero * w10)
+        addDelta(heights, idx01, -ero * w01)
+        addDelta(heights, idx11, -ero * w11)
+        nextSediment = sediment + ero
+    )
+
+    def nextSpeed: double = minD(3.5, Vec3(speed, 0.0, maxD(0.0, -deltaH * 4.0)).length())
+    def nextWater: double = water * 0.97
+    recurse(
+        heights, stride, rng,
+        stepsLeft - 1, life - 1, nx, nz, ndx, ndz, nextSpeed, nextWater, nextSediment, completed + 1
+    )
+)
+
+# Warm 3/4 side-raking golden-hour sun oriented directly toward the alpine massif.
+export def sunLight: rt.AreaLight = rt.AreaLight(
+    Vec3(-18.0, 9.5, 5.5),
+    Vec3(-1.2, 0.0, -3.8),
+    Vec3(1.8, 3.8, -0.6),
+    Vec3(92.0, 68.0, 38.0)
+)
+
+def addFacet = fn (
+    world: mut rt.HittableList,
+    a: Vec3,
+    b: Vec3,
+    c: Vec3,
+    matSnow: shared rt.Material,
+    matRock: shared rt.Material,
+    matCliff: shared rt.Material,
+    matMeadow: shared rt.Material,
+    matForest: shared rt.Material,
+    matShore: shared rt.Material
+): void -> (
+    if a.y <= WATER_LEVEL - 0.015 and b.y <= WATER_LEVEL - 0.015 and c.y <= WATER_LEVEL - 0.015 then (
+        return
+    )
+    def avgY: double = (a.y + b.y + c.y) / 3.0
+    def n: Vec3 = (b - a).cross(c - a)
+    def lenSq: double = n.lengthSquared()
+    if lenSq <= 0.0000000000000001 then (return)
+    def upDot: double = absD(n.y / n.length())
+
+    def mat: shared rt.Material = if (avgY > 0.78 and upDot >= 0.46) or (avgY > 1.05 and upDot >= 0.30) then (
+        matSnow
+    ) else if upDot < 0.56 and avgY > 0.14 then (
+        matCliff
+    ) else if avgY > 0.56 or (avgY > 0.42 and upDot < 0.72) then (
+        matRock
+    ) else if avgY > 0.28 then (
+        matMeadow
+    ) else if avgY > 0.06 then (
+        matForest
+    ) else (
+        matShore
+    )
+    world.add(rt.Triangle(a, b, c, mat))
+    null
+)
+
+export def buildList = fn (
+    gridRes: int = 96,
+    erosionSteps: int = 8000,
+    seed: int = 2026
+): mut unique rt.HittableList -> (
+    def res: int = if gridRes < 8 then (8) else (gridRes)
+    def stride: int = res + 1
+    def step: double = (2.0 * WORLD_HALF) / res
+    def heights = array of double (stride * stride)
+
+    # 1. Sample initial rotated FBM alpine island heightfield (`for` loops).
+    for iz in 0..<stride do (
+        def wz: double = -WORLD_HALF + iz * step
+        for ix in 0..<stride do (
+            def wx: double = -WORLD_HALF + ix * step
+            def nx: double = (wx + 0.15) / WORLD_HALF
+            def nz: double = (wz + 0.20) / WORLD_HALF
+            def rSq: double = nx * nx + nz * nz
+            def mask: double = maxD(0.0, 1.0 - rSq * 1.15)
+            def island: double = mask * mask
+
+            def warpX: double = smoothNoise(wx * 0.34 + 3.1, wz * 0.34 - 1.9, seed + 17) * 0.60
+            def warpZ: double = smoothNoise(wx * 0.34 - 4.7, wz * 0.34 + 2.3, seed + 53) * 0.60
+            def ridge: double = ridgeFbm(6, (wx + warpX) * 0.48, (wz + warpZ) * 0.48, 1.0, 1.0, 0.0, seed)
+            def secondary: double = maxD(
+                0.0,
+                1.0 - (((wx - 1.35) * (wx - 1.35) + (wz + 0.25) * (wz + 0.25)) / 9.0)
+            )
+            def h: double = -0.34 + island * (0.92 + 1.02 * ridge) + 0.46 * secondary * ridge
+            heights.set(iz * stride + ix, h)
+        )
+    )
+
+    # 2. Carve hydraulic drainage gullies & talus aprons with deep constant-stack tail recursion.
+    def rng = Rng(seed + 7919)
+    def initX: double = 0.5 * res
+    def initZ: double = 0.5 * res
+    def maxLife: int = if stride > 56 then (stride // 2 + 6) else (28)
+    erodeDroplets(heights, stride, rng, erosionSteps, maxLife, initX, initZ, 0.0, 0.0, 1.0, 1.0, 0.0, 0)
+
+    # 3. Emit watertight `Triangle` mesh shaded by elevation and facet slope, plus lake and sun.
+    def world = rt.HittableList()
+    def matSnow = rt.CosineLambertian(Vec3(0.96, 0.97, 1.00))
+    def matRock = rt.CosineLambertian(Vec3(0.42, 0.38, 0.35))
+    def matCliff = rt.CosineLambertian(Vec3(0.24, 0.26, 0.31))
+    def matMeadow = rt.CosineLambertian(Vec3(0.30, 0.46, 0.19))
+    def matForest = rt.CosineLambertian(Vec3(0.09, 0.25, 0.12))
+    def matShore = rt.CosineLambertian(Vec3(0.76, 0.66, 0.48))
+    def matLake = rt.Metal(Vec3(0.36, 0.52, 0.68), 0.015)
+
+    for iz in 0..<res do (
+        def z0: double = -WORLD_HALF + iz * step
+        def z1: double = z0 + step
+        for ix in 0..<res do (
+            def x0: double = -WORLD_HALF + ix * step
+            def x1: double = x0 + step
+            def idx: int = iz * stride + ix
+            def h00: double = heights.get(idx)
+            def h10: double = heights.get(idx + 1)
+            def h01: double = heights.get(idx + stride)
+            def h11: double = heights.get(idx + stride + 1)
+
+            def p00: Vec3 = Vec3(x0, h00, z0)
+            def p10: Vec3 = Vec3(x1, h10, z0)
+            def p01: Vec3 = Vec3(x0, h01, z1)
+            def p11: Vec3 = Vec3(x1, h11, z1)
+
+            # Split each quad cell along the gentler height diagonal to preserve ridge crests.
+            if absD(h00 - h11) <= absD(h10 - h01) then (
+                addFacet(world, p00, p01, p11, matSnow, matRock, matCliff, matMeadow, matForest, matShore)
+                addFacet(world, p00, p11, p10, matSnow, matRock, matCliff, matMeadow, matForest, matShore)
+            ) else (
+                addFacet(world, p00, p01, p10, matSnow, matRock, matCliff, matMeadow, matForest, matShore)
+                addFacet(world, p10, p01, p11, matSnow, matRock, matCliff, matMeadow, matForest, matShore)
+            )
+        )
+    )
+
+    # Reflective alpine lake extending cleanly to the horizon, plus golden-hour sun source.
+    world.add(rt.Quad(Vec3(-120.0, WATER_LEVEL, -120.0), Vec3(240.0, 0.0, 0.0), Vec3(0.0, 0.0, 240.0), matLake))
+    world.add(rt.Quad.fromLight(sunLight, oneSided: true))
+    world
+)
+
+export def build = fn (
+    imageWidth: int = 400,
+    samplesPerPixel: int = 48,
+    maxDepth: int = 8,
+    gridRes: int = 96,
+    erosionSteps: int = 8000,
+    seed: int = 2026
+): rt.Scene -> (
+    def worldList = buildList(gridRes: gridRes, erosionSteps: erosionSteps, seed: seed)
+    def lights = list of rt.AreaLight ()
+    lights.add(sunLight)
+    def camera: rt.Camera = rt.Camera(
+        aspectRatio: 16.0 / 9.0,
+        imageWidth: imageWidth,
+        samplesPerPixel: samplesPerPixel,
+        maxDepth: maxDepth,
+        vfov: 30.0,
+        lookFrom: Vec3(5.2, 2.25, 8.0),
+        lookAt: Vec3(0.0, 0.42, 0.0),
+        vup: Vec3(0.0, 1.0, 0.0),
+        defocusAngle: 0.0,
+        focusDist: 9.6,
+        background: rt.SkyBackground(
+            bottom: Vec3(0.96, 0.72, 0.48),
+            top: Vec3(0.14, 0.36, 0.74)
+        ),
+        lights: freeze(move(lights))
+    )
+    rt.Scene("fractal-terrain", rt.BVHNode.fromList(worldList), camera, seed)
+)
+
+export def scene = fn (): rt.Scene -> (build())

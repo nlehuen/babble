@@ -66,6 +66,10 @@ const SCENE_PRESETS = {
     file: 'sdf_sculpture.ba',
     call: 'rt.render(build(imageWidth: 320, samplesPerPixel: 64))',
   },
+  fractal_terrain: {
+    file: 'fractal_terrain.ba',
+    call: 'rt.render(build(imageWidth: 320, samplesPerPixel: 48))',
+  },
 };
 
 async function fetchSceneSource(presetDef) {
