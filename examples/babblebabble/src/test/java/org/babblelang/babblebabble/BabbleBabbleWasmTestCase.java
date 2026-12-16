@@ -379,6 +379,23 @@ public class BabbleBabbleWasmTestCase {
             Assertions.assertEquals(200, facadeResp.statusCode());
             Assertions.assertTrue(facadeResp.body().contains("export def render"));
 
+            int raytracerGroup =
+                    resp.body().indexOf("<optgroup label=\"Raytracer (linked raytracer.wasm)\">");
+            int languageTourGroup = resp.body().indexOf("<optgroup label=\"Language tour\">");
+            Assertions.assertTrue(
+                    raytracerGroup >= 0 && raytracerGroup < languageTourGroup,
+                    "Raytracer optgroup should appear above Language tour in playground.html");
+            int firstOption = resp.body().indexOf("<option ", raytracerGroup);
+            Assertions.assertTrue(
+                    firstOption > raytracerGroup
+                            && resp.body()
+                                    .regionMatches(
+                                            firstOption,
+                                            "<option value=\"weekend_cover\"",
+                                            0,
+                                            "<option value=\"weekend_cover\"".length()),
+                    "First example selector option should be weekend_cover");
+
             Path sharedScenesDir = BabbleBabblePaths.resolve("examples/raytracer/scenes");
             Path copiedScenesDir = PLAYGROUND_HTML_DIR.resolve("target/scenes");
             for (String sceneName :
