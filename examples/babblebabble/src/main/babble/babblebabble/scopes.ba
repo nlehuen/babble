@@ -4,6 +4,7 @@
 def tok = import("token.ba")
 def ast = import("ast.ba")
 def vals = import("values.ba")
+def ops = import("operators.ba")
 def envMod = import("env.ba")
 
 def Env = envMod.Env
@@ -312,4 +313,527 @@ export def validateMatchCases = fn io (m: ast.MatchExpr, sourcePath: string?): v
         collectPatternBindings(pat, false, seen, sourcePath)
     )
     null
+)
+
+# --- Static intra-function lexical resolver, IC slot assigner, and literal pre-parser ---
+
+def EMPTY_STACK: mut shared list of shared list of string = list()
+
+def lookupLexical = fn (stack: list of shared list of string, name: string): list? of int -> (
+    var frameIdx = stack.size() - 1
+    var depth = 0
+    while frameIdx >= 0 do (
+        def names = stack.get(frameIdx)
+        var s = names.size() - 1
+        while s >= 0 do (
+            if names.get(s) == name then (
+                return list(depth, s)
+            )
+            s -= 1
+        )
+        depth += 1
+        frameIdx -= 1
+    )
+    null
+)
+
+def allocIcId = fn io (icCounter: mut shared list of int): int -> (
+    def id = icCounter.get(0)
+    icCounter.set(0, id + 1)
+    id
+)
+
+def checkFnParamsIndexable = fn (params: list of ast.ParamAst): bool -> (
+    def seen = set of string ()
+    for p in params do (
+        if p.name == "recurse" then (return false)
+        if p.name != "_" then (
+            if seen.contains(p.name) then (return false)
+            seen.add(p.name)
+        )
+    )
+    true
+)
+
+def checkFnPlainPositional = fn (params: list of ast.ParamAst, kwOnlyStart: int): bool -> (
+    if kwOnlyStart >= 0 then (return false)
+    for p in params do (
+        if p.restKind != ast.RestKind.NONE then (return false)
+    )
+    true
+)
+
+def resolveBlockRaw = fn io (
+    b: shared ast.BlockExpr,
+    icCounter: mut shared list of int
+): ast.BlockExpr -> (
+    def out = list of ast.Expr ()
+    for e in b.exprs do (
+        out.add(resolveExpr(e, false, EMPTY_STACK, icCounter))
+    )
+    ast.BlockExpr(freeze(move(out)), b.span, b.hasDefs, false, list(), list())
+)
+
+def resolveBlock = fn io (
+    b: shared ast.BlockExpr,
+    tracked: bool,
+    stack: mut shared list of shared list of string,
+    icCounter: mut shared list of int
+): ast.BlockExpr -> (
+    var anyDefOrInit = false
+    var validIndexed = tracked
+    def seen = set of string ()
+    for stmt in b.exprs do (
+        if stmt is ast.InitExpr then (
+            anyDefOrInit = true
+            validIndexed = false
+        ) else if stmt is ast.DefExpr then (
+            anyDefOrInit = true
+            if stmt.visibility != ast.Visibility.LOCAL then (
+                validIndexed = false
+            )
+            if stmt.name != "_" then (
+                if seen.contains(stmt.name) then (
+                    validIndexed = false
+                ) else (
+                    seen.add(stmt.name)
+                )
+            )
+        )
+    )
+    if not anyDefOrInit then (
+        def out = list of ast.Expr ()
+        for e in b.exprs do (
+            out.add(resolveExpr(e, tracked, stack, icCounter))
+        )
+        return ast.BlockExpr(freeze(move(out)), b.span, false, false, list(), list())
+    )
+    if not validIndexed then (
+        def out = list of ast.Expr ()
+        for e in b.exprs do (
+            out.add(resolveExpr(e, false, EMPTY_STACK, icCounter))
+        )
+        return ast.BlockExpr(freeze(move(out)), b.span, true, false, list(), list())
+    )
+
+    def slotNamesMut = list of string ()
+    def slotFinalsMut = list of bool ()
+    def stmtSlots = list of int ()
+    for stmt in b.exprs do (
+        if stmt is ast.DefExpr and stmt.name != "_" then (
+            def idx = slotNamesMut.size()
+            slotNamesMut.add(stmt.name)
+            slotFinalsMut.add(not stmt.isVar)
+            stmtSlots.add(idx)
+        ) else (
+            stmtSlots.add(-1)
+        )
+    )
+    def frozenNames: shared list of string = freeze(move(slotNamesMut))
+    def frozenFinals = freeze(move(slotFinalsMut))
+    stack.add(frozenNames)
+
+    def out = list of ast.Expr ()
+    var i = 0
+    while i < b.exprs.size() do (
+        def stmt = b.exprs.get(i)
+        if stmt is ast.DefExpr then (
+            def sIdx = stmtSlots.get(i)
+            def newVal: shared ast.Expr? = if stmt.value != null then (
+                resolveExpr(stmt.value!, true, stack, icCounter)
+            ) else (
+                null
+            )
+            out.add(
+                ast.DefExpr(
+                    stmt.visibility,
+                    stmt.isVar,
+                    stmt.name,
+                    stmt.typeParams,
+                    stmt.typeAnn,
+                    newVal,
+                    stmt.span,
+                    sIdx
+                )
+            )
+        ) else (
+            out.add(resolveExpr(stmt, true, stack, icCounter))
+        )
+        i += 1
+    )
+    stack.remove(stack.size() - 1)
+    ast.BlockExpr(freeze(move(out)), b.span, true, true, frozenNames, frozenFinals)
+)
+
+def resolvePatternArgs = fn io (
+    pargs: shared ast.PatternArgsAst,
+    icCounter: mut shared list of int
+): ast.PatternArgsAst -> (
+    def newArgs = list of ast.PatternArgAst ()
+    for a in pargs.args do (
+        newArgs.add(ast.PatternArgAst(a.label, resolvePattern(a.pattern, icCounter), a.span))
+    )
+    ast.PatternArgsAst(freeze(move(newArgs)), pargs.rest, pargs.span)
+)
+
+def resolvePattern = fn io (
+    pat: shared ast.PatternAst,
+    icCounter: mut shared list of int
+): shared ast.PatternAst -> (
+    if pat is ast.ValuePattern then (
+        return ast.ValuePattern(resolveExpr(pat.expr, false, EMPTY_STACK, icCounter), pat.span)
+    )
+    if pat is ast.RelationalPattern then (
+        return ast.RelationalPattern(pat.op, resolveExpr(pat.rhs, false, EMPTY_STACK, icCounter), pat.span)
+    )
+    if pat is ast.MembershipPattern then (
+        return ast.MembershipPattern(resolveExpr(pat.container, false, EMPTY_STACK, icCounter), pat.span)
+    )
+    if pat is ast.BindingPattern then (
+        def newArgs = if pat.args != null then (resolvePatternArgs(pat.args!, icCounter)) else (null)
+        return ast.BindingPattern(pat.name, pat.bindingType, newArgs, pat.span)
+    )
+    if pat is ast.TypeOrDestructurePattern then (
+        def newArgs = if pat.args != null then (resolvePatternArgs(pat.args!, icCounter)) else (null)
+        return ast.TypeOrDestructurePattern(pat.targetType, newArgs, pat.span)
+    )
+    if pat is ast.OrPattern then (
+        def newAlts = list of ast.PatternAst ()
+        for alt in pat.alternatives do (
+            newAlts.add(resolvePattern(alt, icCounter))
+        )
+        return ast.OrPattern(freeze(move(newAlts)), pat.span)
+    )
+    pat
+)
+
+def resolveExpr = fn io (
+    e: shared ast.Expr,
+    tracked: bool,
+    stack: mut shared list of shared list of string,
+    icCounter: mut shared list of int
+): shared ast.Expr -> (
+    if e is ast.IntLit then (
+        def pv = ops.tryParseIntValue(e.text)
+        return if pv != null then (ast.IntLit(e.text, e.span, pv, true)) else (e)
+    )
+    if e is ast.LongLit then (
+        def pv = ops.tryParseLongValue(e.text)
+        return if pv != null then (ast.LongLit(e.text, e.span, pv, true)) else (e)
+    )
+    if e is ast.FloatLit then (
+        def pv = ops.tryParseFloatValue(e.text)
+        return if pv != null then (ast.FloatLit(e.text, e.span, pv, true)) else (e)
+    )
+    if e is ast.DoubleLit then (
+        def pv = ops.tryParseDoubleValue(e.text)
+        return if pv != null then (ast.DoubleLit(e.text, e.span, pv, true)) else (e)
+    )
+    if e is ast.IdentExpr then (
+        if e.name == "_" then (
+            return ast.IdentExpr(e.name, e.span, -1, -1, 0, -1)
+        )
+        if tracked then (
+            def found = lookupLexical(stack, e.name)
+            if found != null then (
+                return ast.IdentExpr(e.name, e.span, found.get(0), found.get(1), 0, -1)
+            )
+            return ast.IdentExpr(e.name, e.span, -1, -1, stack.size(), allocIcId(icCounter))
+        )
+        return ast.IdentExpr(e.name, e.span, -1, -1, 0, allocIcId(icCounter))
+    )
+    if e is ast.BlockExpr then (
+        return resolveBlock(e, tracked, stack, icCounter)
+    )
+    if e is ast.LiterallyExpr then (
+        return ast.LiterallyExpr(resolveBlock(e.body, tracked, stack, icCounter), e.span)
+    )
+    if e is ast.DefExpr then (
+        def newVal: shared ast.Expr? = if e.value != null then (
+            resolveExpr(e.value!, tracked, stack, icCounter)
+        ) else (
+            null
+        )
+        return ast.DefExpr(e.visibility, e.isVar, e.name, e.typeParams, e.typeAnn, newVal, e.span, e.defSlot)
+    )
+    if e is ast.IfExpr then (
+        def nt = resolveExpr(e.test, tracked, stack, icCounter)
+        def nThen = resolveBlock(e.thenBlock, tracked, stack, icCounter)
+        def nElse: shared ast.Expr? = if e.elseBranch != null then (
+            resolveExpr(e.elseBranch!, tracked, stack, icCounter)
+        ) else (
+            null
+        )
+        return ast.IfExpr(nt, nThen, nElse, e.span)
+    )
+    if e is ast.WhileExpr then (
+        return ast.WhileExpr(
+            resolveExpr(e.test, tracked, stack, icCounter),
+            resolveBlock(e.body, tracked, stack, icCounter),
+            e.span
+        )
+    )
+    if e is ast.ForeverExpr then (
+        return ast.ForeverExpr(resolveBlock(e.body, tracked, stack, icCounter), e.span)
+    )
+    if e is ast.ForExpr then (
+        def nIter = resolveExpr(e.iterable, tracked, stack, icCounter)
+        if tracked then (
+            def fMut = list of string ()
+            if e.varName != "_" then (
+                fMut.add(e.varName)
+            )
+            def fNames: shared list of string = freeze(move(fMut))
+            stack.add(fNames)
+            def nBody = resolveBlock(e.body, true, stack, icCounter)
+            stack.remove(stack.size() - 1)
+            return ast.ForExpr(e.varName, e.varType, nIter, nBody, e.span, true, fNames)
+        )
+        return ast.ForExpr(e.varName, e.varType, nIter, resolveBlock(e.body, false, EMPTY_STACK, icCounter), e.span, false, list())
+    )
+    if e is ast.MatchExpr then (
+        def nScrut = resolveExpr(e.scrutinee, tracked, stack, icCounter)
+        def nCases = list of ast.CaseClauseAst ()
+        for c in e.cases do (
+            def nPat = resolvePattern(c.pattern, icCounter)
+            def nGuard = if c.guard != null then (resolveExpr(c.guard!, false, EMPTY_STACK, icCounter)) else (null)
+            def nBody = resolveBlock(c.body, false, EMPTY_STACK, icCounter)
+            nCases.add(ast.CaseClauseAst(nPat, nGuard, nBody, c.span))
+        )
+        def nElse = if e.elseClause != null then (
+            ast.ElseClauseAst(e.elseClause!.bindingName, resolveBlock(e.elseClause!.body, false, EMPTY_STACK, icCounter), e.elseClause!.span)
+        ) else (
+            null
+        )
+        return ast.MatchExpr(nScrut, freeze(move(nCases)), nElse, e.span)
+    )
+    if e is ast.TryExpr then (
+        def nTry = resolveBlock(e.tryBlock, tracked, stack, icCounter)
+        def nCatches = list of ast.CatchAst ()
+        for cc in e.catches do (
+            nCatches.add(ast.CatchAst(cc.name, cc.catchType, resolveBlock(cc.body, false, EMPTY_STACK, icCounter), cc.span))
+        )
+        def nFin = if e.finallyBlock != null then (
+            resolveBlock(e.finallyBlock!, tracked, stack, icCounter)
+        ) else (
+            null
+        )
+        return ast.TryExpr(nTry, freeze(move(nCatches)), nFin, e.span)
+    )
+    if e is ast.ParallelExpr then (
+        def nPar = resolveBlockRaw(e.parallelBlock, icCounter)
+        def nJoin = if e.joinBlock != null then (
+            resolveBlock(e.joinBlock!, false, EMPTY_STACK, icCounter)
+        ) else (
+            null
+        )
+        return ast.ParallelExpr(nPar, nJoin, e.span)
+    )
+    if e is ast.FnExpr then (
+        def nParams = list of ast.ParamAst ()
+        for p in e.params do (
+            def nDef = if p.defaultValue != null then (
+                resolveExpr(p.defaultValue!, false, EMPTY_STACK, icCounter)
+            ) else (
+                null
+            )
+            nParams.add(ast.ParamAst(p.isVar, p.modifiers, p.name, p.paramType, p.restKind, nDef, p.span))
+        )
+        def frozenParams = freeze(move(nParams))
+        if checkFnParamsIndexable(frozenParams) then (
+            def fnNamesMut = list of string ()
+            def fnFinalsMut = list of bool ()
+            fnNamesMut.add("recurse")
+            fnFinalsMut.add(true)
+            for p in frozenParams do (
+                fnNamesMut.add(p.name)
+                fnFinalsMut.add(not p.isVar)
+            )
+            def fnNames: shared list of string = freeze(move(fnNamesMut))
+            def fnFinals = freeze(move(fnFinalsMut))
+            def fnStack: mut shared list of shared list of string = list()
+            fnStack.add(fnNames)
+            def nBody = resolveBlock(e.body, true, fnStack, icCounter)
+            def plain = checkFnPlainPositional(frozenParams, e.kwOnlyStart)
+            return ast.FnExpr(
+                e.typeParams,
+                e.effects,
+                frozenParams,
+                e.kwOnlyStart,
+                e.returnType,
+                nBody,
+                e.span,
+                true,
+                fnNames,
+                fnFinals,
+                plain
+            )
+        )
+        return ast.FnExpr(
+            e.typeParams,
+            e.effects,
+            frozenParams,
+            e.kwOnlyStart,
+            e.returnType,
+            resolveBlock(e.body, false, EMPTY_STACK, icCounter),
+            e.span,
+            false,
+            list(),
+            list(),
+            false
+        )
+    )
+    if e is ast.OverloadExpr then (
+        def nAlts = list of ast.Expr ()
+        for a in e.alts do (
+            nAlts.add(resolveExpr(a, false, EMPTY_STACK, icCounter))
+        )
+        return ast.OverloadExpr(freeze(move(nAlts)), e.span)
+    )
+    if e is ast.ClassExpr then (
+        def nCParams = list of ast.ClassParamAst ()
+        for cp in e.params do (
+            def nDef = if cp.defaultValue != null then (
+                resolveExpr(cp.defaultValue!, false, EMPTY_STACK, icCounter)
+            ) else (
+                null
+            )
+            nCParams.add(ast.ClassParamAst(cp.isPrivate, cp.hasBinding, cp.isVar, cp.modifiers, cp.name, cp.paramType, nDef, cp.span))
+        )
+        def nBody = resolveBlockRaw(e.body, icCounter)
+        def nStatic = if e.staticBody != null then (resolveBlockRaw(e.staticBody!, icCounter)) else (null)
+        return ast.ClassExpr(e.isRecord, freeze(move(nCParams)), e.kwOnlyStart, e.implementsList, nBody, nStatic, e.span)
+    )
+    if e is ast.InterfaceExpr then (
+        def nBody = resolveBlockRaw(e.body, icCounter)
+        def nStatic = if e.staticBody != null then (resolveBlockRaw(e.staticBody!, icCounter)) else (null)
+        return ast.InterfaceExpr(e.extendsList, nBody, nStatic, e.span)
+    )
+    if e is ast.ObjectExpr then (
+        return ast.ObjectExpr(e.implementsList, resolveBlockRaw(e.body, icCounter), e.span)
+    )
+    if e is ast.EnumExpr then (
+        def nBody = resolveBlockRaw(e.body, icCounter)
+        def nStatic = if e.staticBody != null then (resolveBlockRaw(e.staticBody!, icCounter)) else (null)
+        return ast.EnumExpr(e.valueType, e.implementsList, nBody, nStatic, e.span)
+    )
+    if e is ast.InitExpr then (
+        def nParams: shared list? of ast.ParamAst = if e.params != null then (
+            def tmp = list of ast.ParamAst ()
+            for p in e.params! do (
+                def nDef = if p.defaultValue != null then (
+                    resolveExpr(p.defaultValue!, false, EMPTY_STACK, icCounter)
+                ) else (
+                    null
+                )
+                tmp.add(ast.ParamAst(p.isVar, p.modifiers, p.name, p.paramType, p.restKind, nDef, p.span))
+            )
+            freeze(move(tmp))
+        ) else (
+            null
+        )
+        return ast.InitExpr(e.isPrivate, e.effects, nParams, e.kwOnlyStart, resolveBlockRaw(e.body, icCounter), e.span)
+    )
+    if e is ast.MemberExpr then (
+        return ast.MemberExpr(resolveExpr(e.target, tracked, stack, icCounter), e.member, e.safe, e.span)
+    )
+    if e is ast.NonNullExpr then (
+        return ast.NonNullExpr(resolveExpr(e.target, tracked, stack, icCounter), e.span)
+    )
+    if e is ast.TypeApplyExpr then (
+        return ast.TypeApplyExpr(resolveExpr(e.target, tracked, stack, icCounter), e.typeArgs, e.span)
+    )
+    if e is ast.CallExpr then (
+        def nCallee = resolveExpr(e.callee, tracked, stack, icCounter)
+        def nArgs = list of ast.CallArgAst ()
+        var simple = true
+        for ca in e.args do (
+            if ca.spread or ca.label != null then (
+                simple = false
+            )
+            nArgs.add(ast.CallArgAst(ca.label, ca.spread, resolveExpr(ca.value, tracked, stack, icCounter), ca.span))
+        )
+        return ast.CallExpr(nCallee, freeze(move(nArgs)), e.span, simple)
+    )
+    if e is ast.NegateExpr then (
+        return ast.NegateExpr(resolveExpr(e.operand, tracked, stack, icCounter), e.span)
+    )
+    if e is ast.BitNotExpr then (
+        return ast.BitNotExpr(resolveExpr(e.operand, tracked, stack, icCounter), e.span)
+    )
+    if e is ast.NotExpr then (
+        return ast.NotExpr(resolveExpr(e.operand, tracked, stack, icCounter), e.span)
+    )
+    if e is ast.AsExpr then (
+        return ast.AsExpr(resolveExpr(e.expr, tracked, stack, icCounter), e.targetType, e.span)
+    )
+    if e is ast.IsExpr then (
+        return ast.IsExpr(resolveExpr(e.expr, tracked, stack, icCounter), e.targetType, e.span)
+    )
+    if e is ast.RangeExpr then (
+        return ast.RangeExpr(
+            resolveExpr(e.lo, tracked, stack, icCounter),
+            resolveExpr(e.hi, tracked, stack, icCounter),
+            e.inclusive,
+            e.span
+        )
+    )
+    if e is ast.InExpr then (
+        return ast.InExpr(
+            resolveExpr(e.left, tracked, stack, icCounter),
+            resolveExpr(e.right, tracked, stack, icCounter),
+            e.negated,
+            e.span
+        )
+    )
+    if e is ast.BinaryExpr then (
+        def code = if e.opCode > 0 then (e.opCode) else (ast.binOpCode(e.op))
+        return ast.BinaryExpr(
+            e.op,
+            resolveExpr(e.left, tracked, stack, icCounter),
+            resolveExpr(e.right, tracked, stack, icCounter),
+            e.span,
+            code
+        )
+    )
+    if e is ast.BoolOpExpr then (
+        def code = if e.opCode > 0 then (e.opCode) else if e.op == "and" then (1) else (2)
+        return ast.BoolOpExpr(
+            e.op,
+            resolveExpr(e.left, tracked, stack, icCounter),
+            resolveExpr(e.right, tracked, stack, icCounter),
+            e.span,
+            code
+        )
+    )
+    if e is ast.AssignExpr then (
+        def code = if e.baseOpCode >= 0 then (e.baseOpCode) else (ast.assignBaseOpCode(e.op))
+        return ast.AssignExpr(
+            e.op,
+            resolveExpr(e.lhs, tracked, stack, icCounter),
+            resolveExpr(e.value, tracked, stack, icCounter),
+            e.span,
+            code
+        )
+    )
+    if e is ast.ReturnExpr then (
+        def nv = if e.value != null then (resolveExpr(e.value!, tracked, stack, icCounter)) else (null)
+        return ast.ReturnExpr(nv, e.span)
+    )
+    if e is ast.BreakExpr then (
+        def nv = if e.value != null then (resolveExpr(e.value!, tracked, stack, icCounter)) else (null)
+        return ast.BreakExpr(nv, e.span)
+    )
+    if e is ast.ThrowExpr then (
+        return ast.ThrowExpr(resolveExpr(e.value, tracked, stack, icCounter), e.span)
+    )
+    e
+)
+
+export def resolveFileAst = fn io (file: ast.FileAst, icCounter: mut shared list of int): ast.FileAst -> (
+    def out = list of ast.Expr ()
+    for e in file.exprs do (
+        out.add(resolveExpr(e, false, EMPTY_STACK, icCounter))
+    )
+    ast.FileAst(freeze(move(out)), file.source)
 )

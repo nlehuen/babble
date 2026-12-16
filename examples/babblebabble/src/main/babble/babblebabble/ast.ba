@@ -52,6 +52,115 @@ export def CoreCollectionKind = enum of string (
     def ARRAY = "array"
 )
 
+# Binary / compound-assignment integer operator codes for fast evaluator dispatch
+export def OP_NONE: int = 0
+export def OP_ADD: int = 1
+export def OP_SUB: int = 2
+export def OP_MUL: int = 3
+export def OP_DIV: int = 4
+export def OP_FDIV: int = 5
+export def OP_MOD: int = 6
+export def OP_EQ: int = 7
+export def OP_NE: int = 8
+export def OP_LT: int = 9
+export def OP_LE: int = 10
+export def OP_GT: int = 11
+export def OP_GE: int = 12
+export def OP_BAND: int = 13
+export def OP_BOR: int = 14
+export def OP_BXOR: int = 15
+export def OP_SHL: int = 16
+export def OP_SHR: int = 17
+export def OP_USHR: int = 18
+
+export def binOpCode = fn (op: string): int -> (
+    match op
+        case "+" then (OP_ADD)
+        case "-" then (OP_SUB)
+        case "*" then (OP_MUL)
+        case "/" then (OP_DIV)
+        case "//" then (OP_FDIV)
+        case "%" then (OP_MOD)
+        case "==" then (OP_EQ)
+        case "!=" then (OP_NE)
+        case "<" then (OP_LT)
+        case "<=" then (OP_LE)
+        case ">" then (OP_GT)
+        case ">=" then (OP_GE)
+        case "&" then (OP_BAND)
+        case "|" then (OP_BOR)
+        case "^" then (OP_BXOR)
+        case "<<" then (OP_SHL)
+        case ">>" then (OP_SHR)
+        case ">>>" then (OP_USHR)
+        else (OP_NONE)
+)
+
+export def assignBaseOpCode = fn (op: string): int -> (
+    match op
+        case "=" then (0)
+        case "+=" then (OP_ADD)
+        case "-=" then (OP_SUB)
+        case "*=" then (OP_MUL)
+        case "/=" then (OP_DIV)
+        case "//=" then (OP_FDIV)
+        case "%=" then (OP_MOD)
+        case "&=" then (OP_BAND)
+        case "|=" then (OP_BOR)
+        case "^=" then (OP_BXOR)
+        case "<<=" then (OP_SHL)
+        case ">>=" then (OP_SHR)
+        case ">>>=" then (OP_USHR)
+        else (-1)
+)
+
+export def opCodeToStr = fn (code: int): string -> (
+    match code
+        case OP_ADD then ("+")
+        case OP_SUB then ("-")
+        case OP_MUL then ("*")
+        case OP_DIV then ("/")
+        case OP_FDIV then ("//")
+        case OP_MOD then ("%")
+        case OP_EQ then ("==")
+        case OP_NE then ("!=")
+        case OP_LT then ("<")
+        case OP_LE then ("<=")
+        case OP_GT then (">")
+        case OP_GE then (">=")
+        case OP_BAND then ("&")
+        case OP_BOR then ("|")
+        case OP_BXOR then ("^")
+        case OP_SHL then ("<<")
+        case OP_SHR then (">>")
+        case OP_USHR then (">>>")
+        else ("?")
+)
+
+# Built-in type classifier tags for SimpleTypeAst
+export def BK_USER: int = 0
+export def BK_BYTE: int = 1
+export def BK_SHORT: int = 2
+export def BK_INT: int = 3
+export def BK_LONG: int = 4
+export def BK_FLOAT: int = 5
+export def BK_DOUBLE: int = 6
+export def BK_OTHER_BUILTIN: int = 7
+
+export def classifyBuiltinType = fn (name: string): int -> (
+    match name
+        case "byte" then (BK_BYTE)
+        case "short" then (BK_SHORT)
+        case "int" then (BK_INT)
+        case "long" then (BK_LONG)
+        case "float" then (BK_FLOAT)
+        case "double" then (BK_DOUBLE)
+        case "bool" or "char" or "string" or "any" or "null" or "void" or "nothing" or "list" or
+        "set" or "sortedset" or "map" or "sortedmap" or "entry" or "tuple" or "range" or
+        "exception" or "array" then (BK_OTHER_BUILTIN)
+        else (BK_USER)
+)
+
 # --- Type AST nodes ---
 
 export def TypeParamAst = record (name: string, bound: TypeAst?, span: Span, variadic: bool = false)
@@ -80,8 +189,13 @@ export def SimpleTypeAst = record (
     nullMod: NullMod,
     span: Span,
     hasTypeArgs: bool = false,
-    bounds: ScalarBoundsAst? = null
+    bounds: ScalarBoundsAst? = null,
+    builtinKind: int = -1
 ) implements TypeAst
+
+export def simpleBuiltinKind = fn (t: SimpleTypeAst): int -> (
+    if t.builtinKind >= 0 then (t.builtinKind) else (classifyBuiltinType(t.name))
+)
 
 export def ParenTypeAst = record (
     inner: TypeAst,
@@ -172,7 +286,11 @@ export def OrPattern = record (
 
 export def BlockExpr = record (
     exprs: list of Expr,
-    span: Span
+    span: Span,
+    hasDefs: bool = true,
+    indexed: bool = false,
+    slotNames: list of string = list(),
+    slotFinals: list of bool = list()
 ) implements Expr
 
 export def ParamAst = record (
@@ -246,7 +364,8 @@ export def DefExpr = record (
     typeParams: list of TypeParamAst,
     typeAnn: TypeAst?,
     value: Expr?,
-    span: Span
+    span: Span,
+    defSlot: int = -1
 ) implements Expr
 
 export def InitExpr = record (
@@ -281,7 +400,9 @@ export def ForExpr = record (
     varType: TypeAst?,
     iterable: Expr,
     body: BlockExpr,
-    span: Span
+    span: Span,
+    indexed: bool = false,
+    slotNames: list of string = list()
 ) implements Expr
 
 export def ForeverExpr = record (
@@ -345,7 +466,11 @@ export def FnExpr = record (
     kwOnlyStart: int,
     returnType: TypeAst?,
     body: BlockExpr,
-    span: Span
+    span: Span,
+    indexed: bool = false,
+    slotNames: list of string = list(),
+    slotFinals: list of bool = list(),
+    plainPositional: bool = false
 ) implements Expr
 
 export def OverloadExpr = record (
@@ -357,7 +482,14 @@ export def ThisExpr = record (span: Span) implements Expr
 
 export def SuperExpr = record (qualifier: TypeAst?, span: Span) implements Expr
 
-export def IdentExpr = record (name: string, span: Span) implements Expr
+export def IdentExpr = record (
+    name: string,
+    span: Span,
+    lexDepth: int = -1,
+    lexSlot: int = -1,
+    outerSkip: int = 0,
+    icId: int = -1
+) implements Expr
 
 export def MemberExpr = record (
     target: Expr,
@@ -383,7 +515,8 @@ export def TypeApplyExpr = record (
 export def CallExpr = record (
     callee: Expr,
     args: list of CallArgAst,
-    span: Span
+    span: Span,
+    simplePositional: bool = false
 ) implements Expr
 
 export def NegateExpr = record (operand: Expr, span: Span) implements Expr
@@ -403,7 +536,8 @@ export def BinaryExpr = record (
     op: string,
     left: Expr,
     right: Expr,
-    span: Span
+    span: Span,
+    opCode: int = 0
 ) implements Expr
 
 export def IsExpr = record (expr: Expr, targetType: TypeAst, span: Span) implements Expr
@@ -421,14 +555,16 @@ export def BoolOpExpr = record (
     op: string,
     left: Expr,
     right: Expr,
-    span: Span
+    span: Span,
+    opCode: int = 0
 ) implements Expr
 
 export def AssignExpr = record (
     op: string,
     lhs: Expr,
     value: Expr,
-    span: Span
+    span: Span,
+    baseOpCode: int = -1
 ) implements Expr
 
 export def NullLit = record (span: Span) implements Expr
@@ -437,13 +573,33 @@ export def BoolLit = record (value: bool, span: Span) implements Expr
 
 export def RecurseExpr = record (span: Span) implements Expr
 
-export def IntLit = record (text: string, span: Span) implements Expr
+export def IntLit = record (
+    text: string,
+    span: Span,
+    parsed: int = 0,
+    valid: bool = false
+) implements Expr
 
-export def LongLit = record (text: string, span: Span) implements Expr
+export def LongLit = record (
+    text: string,
+    span: Span,
+    parsed: long = 0L,
+    valid: bool = false
+) implements Expr
 
-export def FloatLit = record (text: string, span: Span) implements Expr
+export def FloatLit = record (
+    text: string,
+    span: Span,
+    parsed: float = 0.0f,
+    valid: bool = false
+) implements Expr
 
-export def DoubleLit = record (text: string, span: Span) implements Expr
+export def DoubleLit = record (
+    text: string,
+    span: Span,
+    parsed: double = 0.0,
+    valid: bool = false
+) implements Expr
 
 export def CharLit = record (value: char, span: Span) implements Expr
 

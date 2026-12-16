@@ -51,8 +51,23 @@ export def FlowSignal = enum (
     def TAIL
 )
 
+export def SIG_NONE: int = 0
+export def SIG_RETURN: int = 1
+export def SIG_BREAK: int = 2
+export def SIG_CONTINUE: int = 3
+export def SIG_TAIL: int = 4
+
+export def RANK_NONE: int = -1
+export def RANK_BYTE: int = 0
+export def RANK_SHORT: int = 1
+export def RANK_INT: int = 2
+export def RANK_LONG: int = 3
+export def RANK_FLOAT: int = 4
+export def RANK_DOUBLE: int = 5
+
 export def Val = interface (
     def kind: fn (): ValKind
+    def numRank = fn (): int -> (RANK_NONE)
 )
 
 export def NullVal = record () implements Val (
@@ -74,26 +89,55 @@ export def boolVal = fn (b: bool): shared Val -> (
 
 export def ByteVal = record (v: byte) implements Val (
     def kind = fn (): ValKind -> (ValKind.VK_BYTE)
+    def numRank = fn (): int -> (RANK_BYTE)
 )
 
 export def ShortVal = record (v: short) implements Val (
     def kind = fn (): ValKind -> (ValKind.VK_SHORT)
+    def numRank = fn (): int -> (RANK_SHORT)
 )
 
 export def IntVal = record (v: int) implements Val (
     def kind = fn (): ValKind -> (ValKind.VK_INT)
+    def numRank = fn (): int -> (RANK_INT)
+)
+
+def SMALL_INT_MIN: int = -128
+def SMALL_INT_MAX: int = 511
+
+def buildSmallIntCache = fn (): unique list of IntVal -> (
+    def out = list of IntVal ()
+    var i = SMALL_INT_MIN
+    while i <= SMALL_INT_MAX do (
+        out.add(IntVal(i))
+        i += 1
+    )
+    freeze(move(out))
+)
+
+def SMALL_INT_CACHE: unique list of IntVal = buildSmallIntCache()
+
+export def intVal = fn (v: int): shared IntVal -> (
+    if v >= SMALL_INT_MIN and v <= SMALL_INT_MAX then (
+        SMALL_INT_CACHE.get(v - SMALL_INT_MIN)
+    ) else (
+        IntVal(v)
+    )
 )
 
 export def LongVal = record (v: long) implements Val (
     def kind = fn (): ValKind -> (ValKind.VK_LONG)
+    def numRank = fn (): int -> (RANK_LONG)
 )
 
 export def FloatVal = record (v: float) implements Val (
     def kind = fn (): ValKind -> (ValKind.VK_FLOAT)
+    def numRank = fn (): int -> (RANK_FLOAT)
 )
 
 export def DoubleVal = record (v: double) implements Val (
     def kind = fn (): ValKind -> (ValKind.VK_DOUBLE)
+    def numRank = fn (): int -> (RANK_DOUBLE)
 )
 
 export def CharVal = record (v: char) implements Val (
@@ -405,7 +449,11 @@ export def FnVal = class (
     def ownerClassId: int,
     def ownerIfaceId: int,
     def sourcePath: string?,
-    def ownerTypeName: string? = null
+    def ownerTypeName: string? = null,
+    def tailSpans: set of int = set(),
+    def hasTailCalls: bool = false,
+    def frameMod: string = "<input>",
+    def frameSym: string = "<fn>"
 ) implements Val (
     def kind = fn (): ValKind -> (ValKind.VK_FN)
 )
@@ -448,18 +496,19 @@ export def InitDecl = record (
     expr: ast.InitExpr
 )
 
-def staticHeap: mut map of (int, mut map of (string, Val)) = map()
-var nextStaticId: int = 1
+def staticHeap: mut list of mut map of (string, Val) = list()
 
 export def allocStatics = fn io (m: mut shared map of (string, Val)): int -> (
-    def id = nextStaticId
-    nextStaticId += 1
-    staticHeap.put(id, m)
+    if staticHeap.isEmpty() then (
+        staticHeap.add(map())
+    )
+    def id = staticHeap.size()
+    staticHeap.add(m)
     id
 )
 
 export def getStaticMap = fn io (staticId: int): mut shared map of (string, Val) -> (
-    staticHeap.get(staticId)!
+    staticHeap.get(staticId)
 )
 
 def ifaceRegistry: mut map of (int, InterfaceVal) = map()
@@ -523,7 +572,8 @@ export def ClassVal = class (
     def hasNonFieldHeaderParams: bool,
     def staticId: int,
     def staticMut: set of string,
-    def sourcePath: string?
+    def sourcePath: string?,
+    def fastRecord: bool = false
 ) implements Val (
     def kind = fn (): ValKind -> (ValKind.VK_CLASS)
 )
@@ -535,8 +585,7 @@ def InstBox = class (
     var initPos: int
 )
 
-def instHeap: mut map of (int, mut InstBox) = map()
-var nextInstId: int = 1
+def instHeap: mut list of mut InstBox = list()
 
 export def InstanceVal = class (
     def cls: ClassVal,
@@ -551,6 +600,9 @@ export def newImmutableInstance = fn (cls: shared ClassVal, values: shared list 
 )
 
 export def newMutableInstance = fn io (cls: shared ClassVal, count: int): shared InstanceVal -> (
+    if instHeap.isEmpty() then (
+        instHeap.add(InstBox(list(), list(), null, 0))
+    )
     def fv = list of Val ()
     def fs = list of bool ()
     var i = 0
@@ -559,36 +611,35 @@ export def newMutableInstance = fn io (cls: shared ClassVal, count: int): shared
         fs.add(false)
         i += 1
     )
-    def id = nextInstId
-    nextInstId += 1
-    instHeap.put(id, InstBox(fv, fs, null, 0))
+    def id = instHeap.size()
+    instHeap.add(InstBox(fv, fs, null, 0))
     InstanceVal(cls, id, list())
 )
 
 export def instSetEnv = fn io (inst: InstanceVal, env: shared EnvRef): void -> (
     if inst.mutId >= 0 then (
-        instHeap.get(inst.mutId)!.instEnv = env
+        instHeap.get(inst.mutId).instEnv = env
     )
     null
 )
 
 export def instGetEnv = fn io (inst: InstanceVal): shared EnvRef? -> (
     if inst.mutId < 0 then (return null)
-    instHeap.get(inst.mutId)!.instEnv
+    instHeap.get(inst.mutId).instEnv
 )
 
 export def instIsFieldSet = fn io (inst: InstanceVal, idx: int): bool -> (
     if inst.mutId < 0 then (return true)
-    instHeap.get(inst.mutId)!.fieldSet.get(idx)
+    instHeap.get(inst.mutId).fieldSet.get(idx)
 )
 
 export def instGetField = fn io (inst: InstanceVal, idx: int): shared Val -> (
     if inst.mutId < 0 then (return inst.immValues.get(idx))
-    instHeap.get(inst.mutId)!.fieldValues.get(idx)
+    instHeap.get(inst.mutId).fieldValues.get(idx)
 )
 
 export def instSetField = fn io (inst: InstanceVal, idx: int, v: shared Val): void -> (
-    def box = instHeap.get(inst.mutId)!
+    def box = instHeap.get(inst.mutId)
     box.fieldValues.set(idx, v)
     box.fieldSet.set(idx, true)
     null
@@ -598,34 +649,35 @@ export def instSetField = fn io (inst: InstanceVal, idx: int, v: shared Val): vo
 # before field `initPos` are defined, the others are not yet (`Member used before definition`).
 export def instSetInitPos = fn io (inst: InstanceVal, pos: int): void -> (
     if inst.mutId >= 0 then (
-        instHeap.get(inst.mutId)!.initPos = pos
+        instHeap.get(inst.mutId).initPos = pos
     )
     null
 )
 
 export def instMethodDefined = fn io (inst: InstanceVal, name: string): bool -> (
     if inst.mutId < 0 or not inst.cls.methodDefPos.containsKey(name) then (return true)
-    inst.cls.methodDefPos.get(name)! <= instHeap.get(inst.mutId)!.initPos
+    inst.cls.methodDefPos.get(name)! <= instHeap.get(inst.mutId).initPos
 )
 
 export def instFieldCount = fn io (inst: InstanceVal): int -> (
-    if inst.mutId < 0 then (inst.immValues.size()) else (instHeap.get(inst.mutId)!.fieldValues.size())
+    if inst.mutId < 0 then (inst.immValues.size()) else (instHeap.get(inst.mutId).fieldValues.size())
 )
 
 # --- Arena-backed Mutable Collection Values (zero mut-param cascading) ---
 
-def valListHeap: mut map of (int, mut list of Val) = map()
-var nextValListId: int = 1
+def valListHeap: mut list of mut list of Val = list()
 
 export def allocValList = fn io (items: mut shared list of Val): int -> (
-    def id = nextValListId
-    nextValListId += 1
-    valListHeap.put(id, items)
+    if valListHeap.isEmpty() then (
+        valListHeap.add(list())
+    )
+    def id = valListHeap.size()
+    valListHeap.add(items)
     id
 )
 
 export def getValList = fn io (id: int): mut shared list of Val -> (
-    valListHeap.get(id)!
+    valListHeap.get(id)
 )
 
 export def ArrayVal = class (
@@ -774,15 +826,15 @@ export def IteratorVal = class (
 )
 
 export def EvalState = class () (
-    var sig: FlowSignal = FlowSignal.NONE
-    var sigVal: Val = NullVal()
+    var sig: int = SIG_NONE
+    var sigVal: Val = NULL_VAL
     var tailArgs: list of Val = list()
     var tailNames: list of string? = list()
     var nextTypeId: int = 1
     var steps: long = 0L
 
     def resetSignal = fn mut (): void -> (
-        this.sig = FlowSignal.NONE
+        this.sig = SIG_NONE
         this.sigVal = NULL_VAL
         null
     )

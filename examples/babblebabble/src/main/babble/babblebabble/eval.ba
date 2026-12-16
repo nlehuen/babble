@@ -22,6 +22,9 @@ def classEval = import("class_eval.ba")
 
 def Val = vals.Val
 def Env = envMod.Env
+def Slot = envMod.Slot
+def EMPTY_VALS: shared list of Val = freeze(list of Val ())
+def EMPTY_NAMES: shared list of string? = freeze(list of string? ())
 
 # --- Internal helper values for builtin method binding and super dispatch ---
 
@@ -48,15 +51,23 @@ def EvalRuntime = class (
     def loader: vals.ModuleLoader?,
     def moduleCache: mut map of (string, vals.ModuleVal),
     def loadingStack: mut list of string,
-    def tailCallCache: mut map of (string, set of int),
     def sourceTexts: mut map of (string, string),
-    def callStack: mut list of diag.BabbleFrame,
+    def stackMods: mut list of string,
+    def stackSyms: mut list of string,
+    def stackLines: mut list of int,
+    var stackDepth: int,
     var lastSpan: tok.Span?,
     var currentPath: string?,
     var currentTailSpans: set? of int,
+    var hasActiveTail: bool,
     var currentTailFn: vals.FnVal?,
     var currentTailThis: Val?,
     var rootEnv: Env,
+    var hook: Evaluator,
+    def icCounter: mut list of int,
+    def icEnvId: mut list of int,
+    def icEpoch: mut list of int,
+    def icSlot: mut list of mut shared Slot?,
     var pendingNativeCall: ast.CallExpr?,
     var nativeCall: ast.CallExpr?,
     var nativePath: string?
@@ -67,31 +78,31 @@ var nextRuntimeId: int = 1
 
 export def Evaluator = record (id: int) implements vals.CallHook, bi.ImportHook (
     def invoke = fn io (callee: shared Val, args: shared list of Val, names: list of string?): shared Val -> (
-        invokeVal(this.id, callee, args, names)
+        invokeVal(getRt(this.id), callee, args, names)
     )
 
     def invokeMethod = fn io (target: shared Val, methodName: string, args: shared list of Val, names: list of string?): shared Val? -> (
-        invokeInstanceMethod(this.id, target, methodName, args, names)
+        invokeInstanceMethod(getRt(this.id), target, methodName, args, names)
     )
 
     def evalExprIn = fn io (expr: shared ast.Expr, env: shared vals.EnvRef): shared Val -> (
-        evalExpr(this.id, expr, envMod.asEnv(env), null)
+        evalExpr(getRt(this.id), expr, envMod.asEnv(env), null)
     )
 
     def evalExprNamed = fn io (expr: shared ast.Expr, env: shared vals.EnvRef, nameHint: string?): shared Val -> (
-        evalExpr(this.id, expr, envMod.asEnv(env), nameHint)
+        evalExpr(getRt(this.id), expr, envMod.asEnv(env), nameHint)
     )
 
     def evalBlockIn = fn io (block: shared ast.BlockExpr, env: shared vals.EnvRef): shared Val -> (
-        evalBlock(this.id, block, envMod.asEnv(env))
+        evalBlock(getRt(this.id), block, envMod.asEnv(env))
     )
 
     def loadModule = fn io (spec: string): shared Val -> (
-        loadModuleImpl(this.id, spec)
+        loadModuleImpl(getRt(this.id), spec)
     )
 
     def argText = fn io (i: int): string? -> (
-        nativeArgText(this.id, i)
+        nativeArgText(getRt(this.id), i)
     )
 
     def callLine = fn io (): int -> (
@@ -102,14 +113,14 @@ export def Evaluator = record (id: int) implements vals.CallHook, bi.ImportHook 
 
 # The source text of argument `i` of the native call running now, without whitespace or comments,
 # as Java's runtime quotes it in assertion and conversion errors; null for an indirect call.
-def nativeArgText = fn io (rtId: int, i: int): string? -> (
-    def rt = getRt(rtId)
+def nativeArgText = fn io (rt: mut shared EvalRuntime, i: int): string? -> (
     if rt.nativeCall == null then (return null)
     def call = rt.nativeCall!
     if i >= call.args.size() then (return null)
     def key = if rt.nativePath != null then (rt.nativePath!) else ("<input>")
-    if not rt.sourceTexts.containsKey(key) then (return null)
-    def src = rt.sourceTexts.get(key)!
+    def srcOpt = rt.sourceTexts.get(key)
+    if srcOpt == null then (return null)
+    def src = srcOpt
     def sp = call.args.get(i).value.span
     if sp.start < 0 or sp.end > src.length() or sp.start >= sp.end then (return null)
     compactSource(src.substring(sp.start, sp.end))
@@ -150,6 +161,16 @@ def getRt = fn io (id: int): mut shared EvalRuntime -> (
     runtimes.get(id)!
 )
 
+def ensureIcCapacity = fn io (rt: mut shared EvalRuntime): void -> (
+    def needed = rt.icCounter.get(0)
+    while rt.icEnvId.size() < needed do (
+        rt.icEnvId.add(-1)
+        rt.icEpoch.add(-1)
+        rt.icSlot.add(null)
+    )
+    null
+)
+
 export def createEvaluator = fn io (
     stdoutSink: shared vals.OutputSink,
     stderrSink: shared vals.OutputSink,
@@ -161,6 +182,8 @@ export def createEvaluator = fn io (
     def ev = Evaluator(id)
     def state = vals.EvalState()
     def dummyRoot = envMod.newRootEnv(null)
+    def icCounter = list of int ()
+    icCounter.add(0)
     def rt = EvalRuntime(
         state,
         stdoutSink,
@@ -169,14 +192,22 @@ export def createEvaluator = fn io (
         map(),
         list(),
         map(),
-        map(),
         list(),
+        list(),
+        list(),
+        0,
         null,
         null,
         null,
+        false,
         null,
         null,
         dummyRoot,
+        ev,
+        icCounter,
+        list(),
+        list(),
+        list(),
         null,
         null,
         null
@@ -189,7 +220,7 @@ export def createEvaluator = fn io (
     if loader != null then (
         def atomsSrc = loader.loadSource("std/atoms", null)
         if atomsSrc != null then (
-            def atomsMod = loadModuleImpl(id, "std/atoms")
+            def atomsMod = loadModuleImpl(liveRt, "std/atoms")
             if atomsMod is vals.ModuleVal then (
                 for me in vals.moduleExports(atomsMod).entrySet() do (
                     root.defineLocal(me.getKey(), me.getValue(), true, false)
@@ -222,38 +253,41 @@ export def getSourceTexts = fn io (ev: Evaluator): map of (string, string) -> (
     freeze(move(copy))
 )
 
-def pushCallFrame = fn io (rt: mut EvalRuntime, moduleName: string, symbolName: string, line: int): void -> (
-    if not rt.callStack.isEmpty() and rt.lastSpan != null and rt.lastSpan!.line > 0 then (
-        def topIdx = rt.callStack.size() - 1
-        def top = rt.callStack.get(topIdx)
-        rt.callStack.set(topIdx, diag.BabbleFrame(top.moduleName, top.symbolName, rt.lastSpan!.line, top.inlined))
+def pushCallFrame = fn io (rt: mut shared EvalRuntime, moduleName: string, symbolName: string, line: int): void -> (
+    if rt.stackDepth > 0 and rt.lastSpan != null and rt.lastSpan!.line > 0 then (
+        rt.stackLines.set(rt.stackDepth - 1, rt.lastSpan!.line)
     )
-    rt.callStack.add(diag.BabbleFrame(moduleName, symbolName, line, false))
+    if rt.stackDepth < rt.stackMods.size() then (
+        rt.stackMods.set(rt.stackDepth, moduleName)
+        rt.stackSyms.set(rt.stackDepth, symbolName)
+        rt.stackLines.set(rt.stackDepth, line)
+    ) else (
+        rt.stackMods.add(moduleName)
+        rt.stackSyms.add(symbolName)
+        rt.stackLines.add(line)
+    )
+    rt.stackDepth += 1
     null
 )
 
-def popCallFrame = fn io (rt: mut EvalRuntime): void -> (
-    if not rt.callStack.isEmpty() then (
-        rt.callStack.remove(rt.callStack.size() - 1)
+def popCallFrame = fn io (rt: mut shared EvalRuntime): void -> (
+    if rt.stackDepth > 0 then (
+        rt.stackDepth -= 1
     )
     null
 )
 
-def stampThrow = fn io (rt: mut EvalRuntime, gt: shared vals.GuestThrow): vals.GuestThrow -> (
+def stampThrow = fn io (rt: mut shared EvalRuntime, gt: shared vals.GuestThrow): vals.GuestThrow -> (
     def sp = if gt.span != null then (gt.span) else (rt.lastSpan)
     def path = if gt.sourcePath != null then (gt.sourcePath) else (rt.currentPath)
     if not gt.frames.isEmpty() then (
         return vals.GuestThrow(gt.thrown, sp, path, gt.code, gt.frames)
     )
     def snapped = list of diag.BabbleFrame ()
-    var i = rt.callStack.size() - 1
+    var i = rt.stackDepth - 1
     while i >= 0 do (
-        def f = rt.callStack.get(i)
-        if i == rt.callStack.size() - 1 and sp != null and sp.line > 0 then (
-            snapped.add(diag.BabbleFrame(f.moduleName, f.symbolName, sp.line, f.inlined))
-        ) else (
-            snapped.add(f)
-        )
+        def fline = if i == rt.stackDepth - 1 and sp != null and sp.line > 0 then (sp.line) else (rt.stackLines.get(i))
+        snapped.add(diag.BabbleFrame(rt.stackMods.get(i), rt.stackSyms.get(i), fline, false))
         i -= 1
     )
     vals.GuestThrow(gt.thrown, sp, path, gt.code, freeze(move(snapped)))
@@ -267,6 +301,7 @@ export def evalFileAst = fn io (
     sourcePath: string?
 ): shared Val -> (
     def rt = getRt(ev.id)
+    envMod.markCaptured(env)
     def prevPath = rt.currentPath
     def prevSpan = rt.lastSpan
     def modName = if sourcePath != null then (sourcePath) else ("<input>")
@@ -274,24 +309,26 @@ export def evalFileAst = fn io (
     rt.currentPath = sourcePath
     pushCallFrame(rt, modName, "<module>", 1)
     try (
-        scopes.hoistExprs(fileAst.exprs, env, allowExport, sourcePath)
+        def resolvedFile = scopes.resolveFileAst(fileAst, rt.icCounter)
+        ensureIcCapacity(rt)
+        scopes.hoistExprs(resolvedFile.exprs, env, allowExport, sourcePath)
         var last: shared Val = vals.NULL_VAL
-        for e in fileAst.exprs do (
-            last = evalExpr(ev.id, e, env, null)
-            if rt.state.sig != vals.FlowSignal.NONE then (
+        for e in resolvedFile.exprs do (
+            last = evalExpr(rt, e, env, null)
+            if rt.state.sig != vals.SIG_NONE then (
                 def sig = rt.state.sig
                 rt.state.resetSignal()
                 match sig
-                    case vals.FlowSignal.RETURN then (
+                    case vals.SIG_RETURN then (
                         vals.runtimeErrorAt("return outside function", e.span, sourcePath)
                     )
-                    case vals.FlowSignal.BREAK then (
+                    case vals.SIG_BREAK then (
                         vals.runtimeErrorAt("break outside loop", e.span, sourcePath)
                     )
-                    case vals.FlowSignal.CONTINUE then (
+                    case vals.SIG_CONTINUE then (
                         vals.runtimeErrorAt("continue outside loop", e.span, sourcePath)
                     )
-                    case vals.FlowSignal.NONE or vals.FlowSignal.TAIL then (null)
+                    else (null)
             )
         )
         last
@@ -321,8 +358,7 @@ export def evalSource = fn io (
 
 # --- Module loading (relative & std/..., cycle-safe) ---
 
-def loadModuleImpl = fn io (rtId: int, spec: string): shared Val -> (
-    def rt = getRt(rtId)
+def loadModuleImpl = fn io (rt: mut shared EvalRuntime, spec: string): shared Val -> (
     if rt.loader == null then (
         vals.runtimeError("Cannot import '" + spec + "': no module loader configured")
     )
@@ -332,8 +368,9 @@ def loadModuleImpl = fn io (rtId: int, spec: string): shared Val -> (
     )
     def loaded = loadedOpt!
     def resolved = loaded.resolvedPath
-    if rt.moduleCache.containsKey(resolved) then (
-        return rt.moduleCache.get(resolved)!
+    def cached = rt.moduleCache.get(resolved)
+    if cached != null then (
+        return cached
     )
     def pr = parser.parseFile(loaded.source)
     if pr.error != null then (
@@ -352,17 +389,18 @@ def loadModuleImpl = fn io (rtId: int, spec: string): shared Val -> (
     rt.currentPath = resolved
     pushCallFrame(rt, resolved, "<module>", 1)
     try (
-        def fileAst = pr.file!
+        def fileAst = scopes.resolveFileAst(pr.file!, rt.icCounter)
+        ensureIcCapacity(rt)
         scopes.hoistExprs(fileAst.exprs, modEnv, true, resolved)
         for e in fileAst.exprs do (
-            evalExpr(rtId, e, modEnv, null)
+            evalExpr(rt, e, modEnv, null)
             if e is ast.DefExpr and e.visibility == ast.Visibility.EXPORT then (
                 def slot = modEnv.findSlot(e.name)
                 if slot != null and slot.isSet then (
                     modExports.put(e.name, slot.value)
                 )
             )
-            if rt.state.sig != vals.FlowSignal.NONE then (
+            if rt.state.sig != vals.SIG_NONE then (
                 rt.state.resetSignal()
             )
         )
@@ -375,10 +413,10 @@ def loadModuleImpl = fn io (rtId: int, spec: string): shared Val -> (
         if resolved == "std/sys" then (
             modExports.put("args", rt.rootEnv.getVal("args"))
         ) else if resolved == "std/io" then (
-            if not modExports.containsKey("stdout") then (
+            if modExports.get("stdout") == null then (
                 modExports.put("stdout", vals.SinkVal("stdout", rt.stdoutSink))
             )
-            if not modExports.containsKey("stderr") then (
+            if modExports.get("stderr") == null then (
                 modExports.put("stderr", vals.SinkVal("stderr", rt.stderrSink))
             )
         )
@@ -397,25 +435,38 @@ def loadModuleImpl = fn io (rtId: int, spec: string): shared Val -> (
 
 # --- Expression evaluator ---
 
-def evalBlock = fn io (rtId: int, block: shared ast.BlockExpr, env: Env): shared Val -> (
+def evalBlock = fn io (rt: mut shared EvalRuntime, block: shared ast.BlockExpr, env: Env): shared Val -> (
     def n = block.exprs.size()
     if n == 0 then (return vals.NULL_VAL)
-    if n == 1 then (
-        def e0 = block.exprs.get(0)
-        if not (e0 is ast.DefExpr) and not (e0 is ast.InitExpr) then (
-            return evalExpr(rtId, e0, env, null)
-        )
-    )
-    def rt = getRt(rtId)
-    def blockEnv = env.child()
-    try (
-        scopes.hoistExprs(block.exprs, blockEnv, false, rt.currentPath)
+    if not block.hasDefs then (
         var last: shared Val = vals.NULL_VAL
-        for e in block.exprs do (
-            last = evalExpr(rtId, e, blockEnv, null)
-            if rt.state.sig != vals.FlowSignal.NONE then (
+        var i = 0
+        while i < n do (
+            last = evalExpr(rt, block.exprs.get(i), env, null)
+            if rt.state.sig != vals.SIG_NONE then (
                 return last
             )
+            i += 1
+        )
+        return last
+    )
+    def blockEnv = if block.indexed then (
+        envMod.allocIndexedBlockEnv(env, block.slotNames, block.slotFinals)
+    ) else (
+        env.child()
+    )
+    try (
+        if not block.indexed then (
+            scopes.hoistExprs(block.exprs, blockEnv, false, rt.currentPath)
+        )
+        var last: shared Val = vals.NULL_VAL
+        var i = 0
+        while i < n do (
+            last = evalExpr(rt, block.exprs.get(i), blockEnv, null)
+            if rt.state.sig != vals.SIG_NONE then (
+                return last
+            )
+            i += 1
         )
         last
     ) finally (
@@ -423,9 +474,7 @@ def evalBlock = fn io (rtId: int, block: shared ast.BlockExpr, env: Env): shared
     )
 )
 
-def evalDefExpr = fn io (rtId: int, d: shared ast.DefExpr, env: Env): shared Val -> (
-    def rt = getRt(rtId)
-    def hook = Evaluator(rtId)
+def evalDefExpr = fn io (rt: mut shared EvalRuntime, d: shared ast.DefExpr, env: Env): shared Val -> (
     var v: shared Val = vals.NULL_VAL
     if d.value != null then (
         def valExpr = d.value!
@@ -440,62 +489,160 @@ def evalDefExpr = fn io (rtId: int, d: shared ast.DefExpr, env: Env): shared Val
                     def aVals = list of Val ()
                     def aNames = list of string? ()
                     for ca in ce.args do (
-                        def av = evalExpr(rtId, ca.value, env, null)
-                        if rt.state.sig != vals.FlowSignal.NONE then (return av)
+                        def av = evalExpr(rt, ca.value, env, null)
+                        if rt.state.sig != vals.SIG_NONE then (return av)
                         aVals.add(av)
                         aNames.add(ca.label)
                     )
-                    v = cols.createArray(ctor, freeze(move(aVals)), aNames, hook)
+                    v = cols.createArray(ctor, freeze(move(aVals)), aNames, rt.hook)
                     handledTypedArray = true
                 )
             )
         )
         if not handledTypedArray then (
-            v = evalExpr(rtId, valExpr, env, d.name)
-            if rt.state.sig != vals.FlowSignal.NONE then (return v)
+            v = evalExpr(rt, valExpr, env, d.name)
+            if rt.state.sig != vals.SIG_NONE then (return v)
             if d.typeAnn != null then (
                 v = objs.maybeWidenAnnotated(v, d.typeAnn!, env)
                 v = objs.maybeWrapAdaptedFn(v, d.typeAnn!, env)
             )
         )
     )
-    env.defineLocal(d.name, v, not d.isVar, d.visibility == ast.Visibility.EXPORT)
-    if d.isVar and d.typeAnn != null then (
-        def slot = env.findSlot(d.name)
-        if slot != null then (
-            slot.declType = d.typeAnn
-            slot.declEnvId = env.id
+    if d.defSlot >= 0 then (
+        envMod.setIndexedDef(env, d.defSlot, v, if d.isVar then (d.typeAnn) else (null))
+    ) else if d.name != "_" then (
+        env.defineLocal(d.name, v, not d.isVar, d.visibility == ast.Visibility.EXPORT)
+        if d.isVar and d.typeAnn != null then (
+            def slot = env.findSlot(d.name)
+            if slot != null then (
+                slot.declType = d.typeAnn
+                slot.declEnvId = env.id
+            )
         )
     )
     v
 )
 
 # A value assigned to a `var` widens to the variable's declared type, as at its declaration.
-def widenToVar = fn io (env: Env, name: string, v: shared Val): shared Val -> (
-    def slot = env.findSlot(name)
-    if slot == null then (return v)
+def widenSlotVal = fn io (slot: mut shared Slot, v: shared Val): shared Val -> (
     def t = slot.declType
     if t == null then (return v)
     objs.maybeWidenAnnotated(v, t, envMod.Env(slot.declEnvId))
 )
 
-def evalExpr = fn io (rtId: int, e: shared ast.Expr, env: Env, nameHint: string?): shared Val -> (
-    def rt = getRt(rtId)
-    def hook = Evaluator(rtId)
+def makeFnVal = fn io (rt: mut shared EvalRuntime, nameHint: string?, e: shared ast.FnExpr, env: Env): shared vals.FnVal -> (
+    envMod.markCaptured(env)
+    def tailSpans = freeze(scopes.findSelfTailCalls(e, nameHint))
+    def hasTail = not tailSpans.isEmpty()
+    def fMod = if rt.currentPath != null then (rt.currentPath!) else ("<input>")
+    def fSym = if nameHint != null then (nameHint) else ("<fn>")
+    vals.FnVal(nameHint, e, env, false, -1, -1, rt.currentPath, null, tailSpans, hasTail, fMod, fSym)
+)
+
+def resolveIdentSlot = fn io (rt: mut shared EvalRuntime, idExpr: ast.IdentExpr, env: Env): mut shared Slot -> (
+    def startId = if idExpr.outerSkip > 0 then (
+        envMod.hopParents(env.id, idExpr.outerSkip)
+    ) else (
+        env.id
+    )
+    def ic = idExpr.icId
+    def epoch = envMod.getCapturedEpoch()
+    if ic >= 0 and ic < rt.icEnvId.size() and rt.icEnvId.get(ic) == startId and rt.icEpoch.get(ic) == epoch then (
+        return rt.icSlot.get(ic)!
+    )
+    def s = envMod.findSlotFromId(startId, idExpr.name)
+    if s == null then (
+        vals.runtimeError("No such name: " + idExpr.name)
+    )
+    def slot = s!
+    if ic >= 0 and ic < rt.icEnvId.size() and envMod.isEnvCapturedById(startId) then (
+        rt.icEnvId.set(ic, startId)
+        rt.icEpoch.set(ic, epoch)
+        rt.icSlot.set(ic, slot)
+    )
+    slot
+)
+
+def resolveIdentVal = fn io (rt: mut shared EvalRuntime, idExpr: ast.IdentExpr, env: Env): shared Val -> (
+    def slot = resolveIdentSlot(rt, idExpr, env)
+    if not slot.isSet then (
+        vals.runtimeError("Name used before definition: " + idExpr.name)
+    )
+    slot.value
+)
+
+def evalForIterator = fn io (
+    rt: mut shared EvalRuntime,
+    e: ast.ForExpr,
+    env: Env,
+    it: shared vals.GuestIterator
+): shared Val -> (
+    var result: shared Val = vals.NULL_VAL
+    var iterEnv: Env? = null
+    try (
+        while it.hasNext() do (
+            def item = it.next()
+            if iterEnv == null or envMod.isCaptured(iterEnv) then (
+                if e.indexed then (
+                    iterEnv = envMod.allocIndexedForEnv(env, e.slotNames, item)
+                ) else (
+                    def ce = env.child()
+                    ce.defineLocal(e.varName, item, true, false)
+                    iterEnv = ce
+                )
+            ) else if e.indexed then (
+                if not e.slotNames.isEmpty() then (
+                    envMod.updateIndexedSlot0(iterEnv, item)
+                )
+            ) else (
+                iterEnv.defineLocal(e.varName, item, true, false)
+            )
+            def bodyVal = evalBlock(rt, e.body, iterEnv!)
+            match rt.state.sig
+                case vals.SIG_NONE then (
+                    result = bodyVal
+                )
+                case vals.SIG_BREAK then (
+                    result = rt.state.sigVal
+                    rt.state.resetSignal()
+                    break
+                )
+                case vals.SIG_CONTINUE then (
+                    rt.state.resetSignal()
+                    continue
+                )
+                else (
+                    return bodyVal
+                )
+        )
+    ) finally (
+        if iterEnv != null then (
+            envMod.releaseIfUncaptured(iterEnv)
+        )
+    )
+    result
+)
+
+def evalExpr = fn io (rt: mut shared EvalRuntime, e: shared ast.Expr, env: Env, nameHint: string?): shared Val -> (
     rt.state.steps += 1L
     rt.lastSpan = e.span
 
     if e is ast.NullLit then (return vals.NULL_VAL)
     if e is ast.BoolLit then (return vals.boolVal(e.value))
-    if e is ast.IntLit then (return ops.parseIntLit(e.text))
-    if e is ast.LongLit then (return ops.parseLongLit(e.text))
-    if e is ast.FloatLit then (return ops.parseFloatLit(e.text))
-    if e is ast.DoubleLit then (return ops.parseDoubleLit(e.text))
+    if e is ast.IntLit then (return if e.valid then (vals.intVal(e.parsed)) else (ops.parseIntLit(e.text)))
+    if e is ast.LongLit then (return if e.valid then (vals.LongVal(e.parsed)) else (ops.parseLongLit(e.text)))
+    if e is ast.FloatLit then (return if e.valid then (vals.FloatVal(e.parsed)) else (ops.parseFloatLit(e.text)))
+    if e is ast.DoubleLit then (return if e.valid then (vals.DoubleVal(e.parsed)) else (ops.parseDoubleLit(e.text)))
     if e is ast.CharLit then (return vals.CharVal(e.value))
     if e is ast.StringLit then (return vals.StringVal(e.value))
     if e is ast.AxiomExpr then (return vals.NULL_VAL)
 
-    if e is ast.IdentExpr then (return env.getVal(e.name))
+    if e is ast.IdentExpr then (
+        if e.lexSlot >= 0 then (
+            return envMod.getIndexedVal(env, e.lexDepth, e.lexSlot)
+        )
+        return resolveIdentVal(rt, e, env)
+    )
     if e is ast.CoreCollectionRef then (
         if e.kind == ast.CoreCollectionKind.ARRAY then (return env.getVal("array"))
         return vals.CoreCtorVal(e.kind)
@@ -538,22 +685,22 @@ def evalExpr = fn io (rtId: int, e: shared ast.Expr, env: Env, nameHint: string?
         return SuperVal(tv as vals.InstanceVal, tc, env.resolveThisIface(), qualIface)
     )
 
-    if e is ast.BlockExpr then (return evalBlock(rtId, e, env))
-    if e is ast.LiterallyExpr then (return evalBlock(rtId, e.body, env))
-    if e is ast.DefExpr then (return evalDefExpr(rtId, e, env))
+    if e is ast.BlockExpr then (return evalBlock(rt, e, env))
+    if e is ast.LiterallyExpr then (return evalBlock(rt, e.body, env))
+    if e is ast.DefExpr then (return evalDefExpr(rt, e, env))
     if e is ast.TypeAliasExpr then (
         envMod.markCaptured(env)
         return vals.TypeVal(if nameHint != null then (nameHint) else ("<type>"), e.aliased, env)
     )
 
     if e is ast.IfExpr then (
-        def cond = evalExpr(rtId, e.test, env, null)
-        if rt.state.sig != vals.FlowSignal.NONE then (return cond)
+        def cond = evalExpr(rt, e.test, env, null)
+        if rt.state.sig != vals.SIG_NONE then (return cond)
         if ops.isTruthy(cond) then (
-            return evalBlock(rtId, e.thenBlock, env)
+            return evalBlock(rt, e.thenBlock, env)
         )
         if e.elseBranch != null then (
-            return evalExpr(rtId, e.elseBranch!, env, null)
+            return evalExpr(rt, e.elseBranch!, env, null)
         )
         return vals.NULL_VAL
     )
@@ -561,24 +708,24 @@ def evalExpr = fn io (rtId: int, e: shared ast.Expr, env: Env, nameHint: string?
     if e is ast.WhileExpr then (
         var result: shared Val = vals.NULL_VAL
         while true do (
-            def cond = evalExpr(rtId, e.test, env, null)
-            if rt.state.sig != vals.FlowSignal.NONE then (return cond)
+            def cond = evalExpr(rt, e.test, env, null)
+            if rt.state.sig != vals.SIG_NONE then (return cond)
             if not ops.isTruthy(cond) then (break)
-            def bodyVal = evalBlock(rtId, e.body, env)
+            def bodyVal = evalBlock(rt, e.body, env)
             match rt.state.sig
-                case vals.FlowSignal.NONE then (
+                case vals.SIG_NONE then (
                     result = bodyVal
                 )
-                case vals.FlowSignal.BREAK then (
+                case vals.SIG_BREAK then (
                     result = rt.state.sigVal
                     rt.state.resetSignal()
                     break
                 )
-                case vals.FlowSignal.CONTINUE then (
+                case vals.SIG_CONTINUE then (
                     rt.state.resetSignal()
                     continue
                 )
-                case vals.FlowSignal.RETURN or vals.FlowSignal.TAIL then (
+                else (
                     return bodyVal
                 )
         )
@@ -586,55 +733,85 @@ def evalExpr = fn io (rtId: int, e: shared ast.Expr, env: Env, nameHint: string?
     )
 
     if e is ast.ForeverExpr then (
-        return evalBlock(rtId, e.body, env)
+        return evalBlock(rt, e.body, env)
     )
 
     if e is ast.ForExpr then (
-        def iterTarget = evalExpr(rtId, e.iterable, env, null)
-        if rt.state.sig != vals.FlowSignal.NONE then (return iterTarget)
-        def it = rs.makeIterator(iterTarget, hook)
-        var result: shared Val = vals.NULL_VAL
-        while it.hasNext() do (
-            def item = it.next()
-            def iterEnv = env.child()
-            iterEnv.defineLocal(e.varName, item, true, false)
-            var bodyVal: shared Val = vals.NULL_VAL
-            try (
-                bodyVal = evalBlock(rtId, e.body, iterEnv)
-            ) finally (
-                envMod.releaseIfUncaptured(iterEnv)
+        def iterExpr = e.iterable
+        if iterExpr is ast.RangeExpr then (
+            def lo = evalExpr(rt, iterExpr.lo, env, null)
+            if rt.state.sig != vals.SIG_NONE then (return lo)
+            def hi = evalExpr(rt, iterExpr.hi, env, null)
+            if rt.state.sig != vals.SIG_NONE then (return hi)
+            if lo is vals.IntVal and hi is vals.IntVal then (
+                var cur = lo.v
+                def hiV = hi.v
+                def inc = iterExpr.inclusive
+                var result: shared Val = vals.NULL_VAL
+                var iterEnv: Env? = null
+                try (
+                    while (if inc then (cur <= hiV) else (cur < hiV)) do (
+                        def item = vals.intVal(cur)
+                        if iterEnv == null or envMod.isCaptured(iterEnv) then (
+                            if e.indexed then (
+                                iterEnv = envMod.allocIndexedForEnv(env, e.slotNames, item)
+                            ) else (
+                                def ce = env.child()
+                                ce.defineLocal(e.varName, item, true, false)
+                                iterEnv = ce
+                            )
+                        ) else if e.indexed then (
+                            if not e.slotNames.isEmpty() then (
+                                envMod.updateIndexedSlot0(iterEnv, item)
+                            )
+                        ) else (
+                            iterEnv.defineLocal(e.varName, item, true, false)
+                        )
+                        def bodyVal = evalBlock(rt, e.body, iterEnv!)
+                        match rt.state.sig
+                            case vals.SIG_NONE then (
+                                result = bodyVal
+                            )
+                            case vals.SIG_BREAK then (
+                                result = rt.state.sigVal
+                                rt.state.resetSignal()
+                                break
+                            )
+                            case vals.SIG_CONTINUE then (
+                                rt.state.resetSignal()
+                            )
+                            else (
+                                return bodyVal
+                            )
+                        if inc and cur == 2147483647 then (break)
+                        cur += 1
+                    )
+                ) finally (
+                    if iterEnv != null then (
+                        envMod.releaseIfUncaptured(iterEnv)
+                    )
+                )
+                return result
             )
-            match rt.state.sig
-                case vals.FlowSignal.NONE then (
-                    result = bodyVal
-                )
-                case vals.FlowSignal.BREAK then (
-                    result = rt.state.sigVal
-                    rt.state.resetSignal()
-                    break
-                )
-                case vals.FlowSignal.CONTINUE then (
-                    rt.state.resetSignal()
-                    continue
-                )
-                case vals.FlowSignal.RETURN or vals.FlowSignal.TAIL then (
-                    return bodyVal
-                )
+            def rng = rs.makeRange(lo, hi, iterExpr.inclusive, rt.hook)
+            return evalForIterator(rt, e, env, rs.makeIterator(rng, rt.hook))
         )
-        return result
+        def iterTarget = evalExpr(rt, iterExpr, env, null)
+        if rt.state.sig != vals.SIG_NONE then (return iterTarget)
+        return evalForIterator(rt, e, env, rs.makeIterator(iterTarget, rt.hook))
     )
 
     if e is ast.MatchExpr then (
-        return matchEval.evalMatchExpr(e, env, hook, rt.currentPath)
+        return matchEval.evalMatchExpr(e, env, rt.hook, rt.currentPath)
     )
 
     if e is ast.ReturnExpr then (
         var v: shared Val = vals.NULL_VAL
         if e.value != null then (
-            v = evalExpr(rtId, e.value!, env, null)
-            if rt.state.sig != vals.FlowSignal.NONE then (return v)
+            v = evalExpr(rt, e.value!, env, null)
+            if rt.state.sig != vals.SIG_NONE then (return v)
         )
-        rt.state.sig = vals.FlowSignal.RETURN
+        rt.state.sig = vals.SIG_RETURN
         rt.state.sigVal = v
         return v
     )
@@ -642,44 +819,43 @@ def evalExpr = fn io (rtId: int, e: shared ast.Expr, env: Env, nameHint: string?
     if e is ast.BreakExpr then (
         var v: shared Val = vals.NULL_VAL
         if e.value != null then (
-            v = evalExpr(rtId, e.value!, env, null)
-            if rt.state.sig != vals.FlowSignal.NONE then (return v)
+            v = evalExpr(rt, e.value!, env, null)
+            if rt.state.sig != vals.SIG_NONE then (return v)
         )
-        rt.state.sig = vals.FlowSignal.BREAK
+        rt.state.sig = vals.SIG_BREAK
         rt.state.sigVal = v
         return v
     )
 
     if e is ast.ContinueExpr then (
-        rt.state.sig = vals.FlowSignal.CONTINUE
+        rt.state.sig = vals.SIG_CONTINUE
         rt.state.sigVal = vals.NULL_VAL
         return vals.NULL_VAL
     )
 
     if e is ast.ThrowExpr then (
-        def thrown = evalExpr(rtId, e.value, env, null)
-        if rt.state.sig != vals.FlowSignal.NONE then (return thrown)
+        def thrown = evalExpr(rt, e.value, env, null)
+        if rt.state.sig != vals.SIG_NONE then (return thrown)
         throw vals.GuestThrow(thrown, e.span, rt.currentPath, "E0606")
     )
 
     if e is ast.TryExpr then (
-        return evalTryExpr(rtId, e, env)
+        return evalTryExpr(rt, e, env)
     )
 
     if e is ast.ParallelExpr then (
-        return evalParallelExpr(rtId, e, env)
+        return evalParallelExpr(rt, e, env)
     )
 
     if e is ast.FnExpr then (
-        envMod.markCaptured(env)
-        return vals.FnVal(nameHint, e, env, false, -1, -1, rt.currentPath)
+        return makeFnVal(rt, nameHint, e, env)
     )
 
     if e is ast.OverloadExpr then (
         def alts = list of Val ()
         for altExpr in e.alts do (
-            def av = evalExpr(rtId, altExpr, env, nameHint)
-            if rt.state.sig != vals.FlowSignal.NONE then (return av)
+            def av = evalExpr(rt, altExpr, env, nameHint)
+            if rt.state.sig != vals.SIG_NONE then (return av)
             if av is vals.OverloadVal then (
                 for inner in av.alts do (alts.add(inner))
             ) else (
@@ -690,17 +866,17 @@ def evalExpr = fn io (rtId: int, e: shared ast.Expr, env: Env, nameHint: string?
     )
 
     if e is ast.ClassExpr then (
-        return classEval.evalClassExpr(e, env, nameHint, hook, rt.currentPath)
+        return classEval.evalClassExpr(e, env, nameHint, rt.hook, rt.currentPath)
     )
     if e is ast.InterfaceExpr then (
-        return classEval.evalInterfaceExpr(e, env, nameHint, hook, rt.currentPath)
+        return classEval.evalInterfaceExpr(e, env, nameHint, rt.hook, rt.currentPath)
     )
     if e is ast.ObjectExpr then (
         def objMod = if rt.currentPath != null then (rt.currentPath!) else ("<input>")
         def objSym = (if nameHint != null then (nameHint) else ("object")) + ".init"
         pushCallFrame(rt, objMod, objSym, e.span.line)
         try (
-            return classEval.evalObjectExpr(e, env, nameHint, hook, rt.currentPath)
+            return classEval.evalObjectExpr(e, env, nameHint, rt.hook, rt.currentPath)
         ) catch gt: vals.GuestThrow (
             throw stampThrow(rt, gt)
         ) finally (
@@ -708,12 +884,12 @@ def evalExpr = fn io (rtId: int, e: shared ast.Expr, env: Env, nameHint: string?
         )
     )
     if e is ast.EnumExpr then (
-        return classEval.evalEnumExpr(rtId, e, env, nameHint, hook, rt.currentPath)
+        return classEval.evalEnumExpr(rt.hook.id, e, env, nameHint, rt.hook, rt.currentPath)
     )
 
     if e is ast.NonNullExpr then (
-        def v = evalExpr(rtId, e.target, env, null)
-        if rt.state.sig != vals.FlowSignal.NONE then (return v)
+        def v = evalExpr(rt, e.target, env, null)
+        if rt.state.sig != vals.SIG_NONE then (return v)
         if v is vals.NullVal then (
             vals.runtimeErrorAt("Null value", e.span, rt.currentPath)
         )
@@ -728,12 +904,12 @@ def evalExpr = fn io (rtId: int, e: shared ast.Expr, env: Env, nameHint: string?
             )
             return objs.makeArrayCtor(e.typeArgs.get(0), env)
         )
-        return evalExpr(rtId, target, env, nameHint)
+        return evalExpr(rt, target, env, nameHint)
     )
 
     if e is ast.MemberExpr then (
-        def target = evalExpr(rtId, e.target, env, null)
-        if rt.state.sig != vals.FlowSignal.NONE then (return target)
+        def target = evalExpr(rt, e.target, env, null)
+        if rt.state.sig != vals.SIG_NONE then (return target)
         if e.safe and target is vals.NullVal then (
             return vals.NULL_VAL
         )
@@ -744,114 +920,116 @@ def evalExpr = fn io (rtId: int, e: shared ast.Expr, env: Env, nameHint: string?
     )
 
     if e is ast.CallExpr then (
-        return evalCallExpr(rtId, e, env)
+        return evalCallExpr(rt, e, env)
     )
 
     if e is ast.NegateExpr then (
         def op = e.operand
-        if op is ast.IntLit and ops.stripUnderscores(op.text) == "2147483648" then (
-            return vals.IntVal(-2147483647 - 1)
+        if op is ast.IntLit and not op.valid and ops.stripUnderscores(op.text) == "2147483648" then (
+            return vals.intVal(-2147483647 - 1)
         )
-        if op is ast.LongLit and ops.stripUnderscores(op.text) == "9223372036854775808L" then (
+        if op is ast.LongLit and not op.valid and ops.stripUnderscores(op.text) == "9223372036854775808L" then (
             return vals.LongVal(-9223372036854775807L - 1L)
         )
-        def v = evalExpr(rtId, op, env, null)
-        if rt.state.sig != vals.FlowSignal.NONE then (return v)
-        return ops.evalUnaryNeg(v, hook)
+        def v = evalExpr(rt, op, env, null)
+        if rt.state.sig != vals.SIG_NONE then (return v)
+        if v is vals.DoubleVal then (return vals.DoubleVal(-v.v))
+        if v is vals.IntVal and v.v != (-2147483647 - 1) then (return vals.intVal(-v.v))
+        return ops.evalUnaryNeg(v, rt.hook)
     )
 
     if e is ast.BitNotExpr then (
-        def v = evalExpr(rtId, e.operand, env, null)
-        if rt.state.sig != vals.FlowSignal.NONE then (return v)
-        return ops.evalBitNot(v, hook)
+        def v = evalExpr(rt, e.operand, env, null)
+        if rt.state.sig != vals.SIG_NONE then (return v)
+        return ops.evalBitNot(v, rt.hook)
     )
 
     if e is ast.NotExpr then (
-        def v = evalExpr(rtId, e.operand, env, null)
-        if rt.state.sig != vals.FlowSignal.NONE then (return v)
+        def v = evalExpr(rt, e.operand, env, null)
+        if rt.state.sig != vals.SIG_NONE then (return v)
         return vals.boolVal(not ops.isTruthy(v))
     )
 
     if e is ast.BoolOpExpr then (
-        def op = e.op
+        def opCode = e.opCode
         # Flatten left-nested chains of the same boolean operator iteratively to avoid deep stack frames
         def firstLeft = e.left
-        if firstLeft is ast.BoolOpExpr and firstLeft.op == op then (
+        if firstLeft is ast.BoolOpExpr and firstLeft.opCode == opCode then (
             def chain = list of ast.Expr ()
             var cur: shared ast.Expr = e
-            while cur is ast.BoolOpExpr and cur.op == op do (
+            while cur is ast.BoolOpExpr and cur.opCode == opCode do (
                 chain.add(cur.right)
                 cur = cur.left
             )
             chain.add(cur)
             var idx = chain.size() - 1
             while idx >= 0 do (
-                def item = evalExpr(rtId, chain.get(idx), env, null)
-                if rt.state.sig != vals.FlowSignal.NONE then (return item)
+                def item = evalExpr(rt, chain.get(idx), env, null)
+                if rt.state.sig != vals.SIG_NONE then (return item)
                 def tr = ops.isTruthy(item)
-                if op == "and" then (
+                if opCode == 1 then (
                     if not tr then (return vals.FALSE_VAL)
                 ) else (
                     if tr then (return vals.TRUE_VAL)
                 )
                 idx -= 1
             )
-            return if op == "and" then (vals.TRUE_VAL) else (vals.FALSE_VAL)
+            return if opCode == 1 then (vals.TRUE_VAL) else (vals.FALSE_VAL)
         )
-        def lv = evalExpr(rtId, e.left, env, null)
-        if rt.state.sig != vals.FlowSignal.NONE then (return lv)
-        if op == "and" then (
+        def lv = evalExpr(rt, e.left, env, null)
+        if rt.state.sig != vals.SIG_NONE then (return lv)
+        if opCode == 1 then (
             if not ops.isTruthy(lv) then (return vals.FALSE_VAL)
-            def rv = evalExpr(rtId, e.right, env, null)
-            if rt.state.sig != vals.FlowSignal.NONE then (return rv)
+            def rv = evalExpr(rt, e.right, env, null)
+            if rt.state.sig != vals.SIG_NONE then (return rv)
             return vals.boolVal(ops.isTruthy(rv))
         ) else (
             if ops.isTruthy(lv) then (return vals.TRUE_VAL)
-            def rv = evalExpr(rtId, e.right, env, null)
-            if rt.state.sig != vals.FlowSignal.NONE then (return rv)
+            def rv = evalExpr(rt, e.right, env, null)
+            if rt.state.sig != vals.SIG_NONE then (return rv)
             return vals.boolVal(ops.isTruthy(rv))
         )
     )
 
     if e is ast.BinaryExpr then (
-        def lv = evalExpr(rtId, e.left, env, null)
-        if rt.state.sig != vals.FlowSignal.NONE then (return lv)
-        def rv = evalExpr(rtId, e.right, env, null)
-        if rt.state.sig != vals.FlowSignal.NONE then (return rv)
-        return ops.evalBinary(e.op, lv, rv, hook)
+        def lv = evalExpr(rt, e.left, env, null)
+        if rt.state.sig != vals.SIG_NONE then (return lv)
+        def rv = evalExpr(rt, e.right, env, null)
+        if rt.state.sig != vals.SIG_NONE then (return rv)
+        return ops.evalBinaryCode(e.opCode, e.op, lv, rv, rt.hook)
     )
 
     if e is ast.RangeExpr then (
-        def lo = evalExpr(rtId, e.lo, env, null)
-        if rt.state.sig != vals.FlowSignal.NONE then (return lo)
-        def hi = evalExpr(rtId, e.hi, env, null)
-        if rt.state.sig != vals.FlowSignal.NONE then (return hi)
-        return rs.makeRange(lo, hi, e.inclusive, hook)
+        def lo = evalExpr(rt, e.lo, env, null)
+        if rt.state.sig != vals.SIG_NONE then (return lo)
+        def hi = evalExpr(rt, e.hi, env, null)
+        if rt.state.sig != vals.SIG_NONE then (return hi)
+        return rs.makeRange(lo, hi, e.inclusive, rt.hook)
     )
 
     if e is ast.InExpr then (
-        def elem = evalExpr(rtId, e.left, env, null)
-        if rt.state.sig != vals.FlowSignal.NONE then (return elem)
-        def cont = evalExpr(rtId, e.right, env, null)
-        if rt.state.sig != vals.FlowSignal.NONE then (return cont)
-        def found = cols.evalIn(elem, cont, hook)
+        def elem = evalExpr(rt, e.left, env, null)
+        if rt.state.sig != vals.SIG_NONE then (return elem)
+        def cont = evalExpr(rt, e.right, env, null)
+        if rt.state.sig != vals.SIG_NONE then (return cont)
+        def found = cols.evalIn(elem, cont, rt.hook)
         return vals.boolVal(if e.negated then (not found) else (found))
     )
 
     if e is ast.IsExpr then (
-        def v = evalExpr(rtId, e.expr, env, null)
-        if rt.state.sig != vals.FlowSignal.NONE then (return v)
+        def v = evalExpr(rt, e.expr, env, null)
+        if rt.state.sig != vals.SIG_NONE then (return v)
         return vals.boolVal(objs.checkType(v, e.targetType, env))
     )
 
     if e is ast.AsExpr then (
-        def v = evalExpr(rtId, e.expr, env, null)
-        if rt.state.sig != vals.FlowSignal.NONE then (return v)
+        def v = evalExpr(rt, e.expr, env, null)
+        if rt.state.sig != vals.SIG_NONE then (return v)
         return objs.castValue(v, e.targetType, env)
     )
 
     if e is ast.AssignExpr then (
-        return evalAssignExpr(rtId, e, env)
+        return evalAssignExpr(rt, e, env)
     )
 
     vals.runtimeErrorAt("Unsupported expression node", e.span, rt.currentPath)
@@ -859,8 +1037,7 @@ def evalExpr = fn io (rtId: int, e: shared ast.Expr, env: Env, nameHint: string?
 
 # --- Parallel fork-join (deterministic sequential lowering in babblebabble) ---
 
-def evalParallelExpr = fn io (rtId: int, p: shared ast.ParallelExpr, env: Env): shared Val -> (
-    def rt = getRt(rtId)
+def evalParallelExpr = fn io (rt: mut shared EvalRuntime, p: shared ast.ParallelExpr, env: Env): shared Val -> (
     def names: mut list of string? = list()
     def values: mut list of Val = list()
     for stmt in p.parallelBlock.exprs do (
@@ -868,16 +1045,16 @@ def evalParallelExpr = fn io (rtId: int, p: shared ast.ParallelExpr, env: Env): 
         try (
             if stmt is ast.DefExpr then (
                 def v: shared Val = if stmt.value != null then (
-                    evalExpr(rtId, stmt.value!, brEnv, stmt.name)
+                    evalExpr(rt, stmt.value!, brEnv, stmt.name)
                 ) else (
                     vals.NULL_VAL
                 )
-                if rt.state.sig != vals.FlowSignal.NONE then (return v)
+                if rt.state.sig != vals.SIG_NONE then (return v)
                 names.add(stmt.name)
                 values.add(v)
             ) else (
-                def v = evalExpr(rtId, stmt, brEnv, null)
-                if rt.state.sig != vals.FlowSignal.NONE then (return v)
+                def v = evalExpr(rt, stmt, brEnv, null)
+                if rt.state.sig != vals.SIG_NONE then (return v)
             )
         ) finally (
             envMod.releaseIfUncaptured(brEnv)
@@ -896,7 +1073,7 @@ def evalParallelExpr = fn io (rtId: int, p: shared ast.ParallelExpr, env: Env): 
         i += 1
     )
     try (
-        evalBlock(rtId, p.joinBlock!, joinEnv)
+        evalBlock(rt, p.joinBlock!, joinEnv)
     ) finally (
         envMod.releaseIfUncaptured(joinEnv)
     )
@@ -904,12 +1081,11 @@ def evalParallelExpr = fn io (rtId: int, p: shared ast.ParallelExpr, env: Env): 
 
 # --- Try / Catch / Finally with BIP028 suppressed exceptions ---
 
-def evalTryExpr = fn io (rtId: int, t: shared ast.TryExpr, env: Env): shared Val -> (
-    def rt = getRt(rtId)
+def evalTryExpr = fn io (rt: mut shared EvalRuntime, t: shared ast.TryExpr, env: Env): shared Val -> (
     var result: shared Val = vals.NULL_VAL
     var pendingThrow: vals.GuestThrow? = null
     try (
-        result = evalBlock(rtId, t.tryBlock, env)
+        result = evalBlock(rt, t.tryBlock, env)
     ) catch gt: vals.GuestThrow (
         var caught = false
         for cc in t.catches do (
@@ -925,7 +1101,7 @@ def evalTryExpr = fn io (rtId: int, t: shared ast.TryExpr, env: Env): shared Val
                     catchEnv.defineLocal(cc.name!, gt.thrown, true, false)
                 )
                 try (
-                    result = evalBlock(rtId, cc.body, catchEnv)
+                    result = evalBlock(rt, cc.body, catchEnv)
                 ) catch gt2: vals.GuestThrow (
                     pendingThrow = gt2
                 ) finally (
@@ -943,7 +1119,7 @@ def evalTryExpr = fn io (rtId: int, t: shared ast.TryExpr, env: Env): shared Val
         def savedSigVal = rt.state.sigVal
         rt.state.resetSignal()
         try (
-            evalBlock(rtId, t.finallyBlock!, env)
+            evalBlock(rt, t.finallyBlock!, env)
         ) catch fgt: vals.GuestThrow (
             if pendingThrow != null then (
                 def th = pendingThrow.thrown
@@ -963,7 +1139,7 @@ def evalTryExpr = fn io (rtId: int, t: shared ast.TryExpr, env: Env): shared Val
                 pendingThrow = fgt
             )
         )
-        if rt.state.sig == vals.FlowSignal.NONE then (
+        if rt.state.sig == vals.SIG_NONE then (
             rt.state.sig = savedSig
             rt.state.sigVal = savedSigVal
         )
@@ -976,55 +1152,56 @@ def evalTryExpr = fn io (rtId: int, t: shared ast.TryExpr, env: Env): shared Val
 
 # --- Assignments (=, +=, -=, *=, /=, //=, &=, |=, ^=, <<=, >>=, >>>=) ---
 
-def compoundBaseOp = fn (op: string): string? -> (
-    match op
-        case "+=" then ("+")
-        case "-=" then ("-")
-        case "*=" then ("*")
-        case "/=" then ("/")
-        case "//=" then ("//")
-        case "%=" then ("%")
-        case "&=" then ("&")
-        case "|=" then ("|")
-        case "^=" then ("^")
-        case "<<=" then ("<<")
-        case ">>=" then (">>")
-        case ">>>=" then (">>>")
-        else (null)
-)
-
-def evalAssignExpr = fn io (rtId: int, a: shared ast.AssignExpr, env: Env): shared Val -> (
-    def rt = getRt(rtId)
-    def hook = Evaluator(rtId)
-    def baseOp = compoundBaseOp(a.op)
+def evalAssignExpr = fn io (rt: mut shared EvalRuntime, a: shared ast.AssignExpr, env: Env): shared Val -> (
     def lhs = a.lhs
 
     if lhs is ast.IdentExpr then (
-        def name = lhs.name
-        if baseOp == null then (
-            def rv = evalExpr(rtId, a.value, env, null)
-            if rt.state.sig != vals.FlowSignal.NONE then (return rv)
-            def wv = widenToVar(env, name, rv)
-            env.setVal(name, wv)
+        if a.baseOpCode == ast.OP_NONE then (
+            def rv = evalExpr(rt, a.value, env, null)
+            if rt.state.sig != vals.SIG_NONE then (return rv)
+            def slot = if lhs.lexSlot >= 0 then (
+                envMod.getIndexedSlot(env, lhs.lexDepth, lhs.lexSlot)
+            ) else (
+                resolveIdentSlot(rt, lhs, env)
+            )
+            def wv = widenSlotVal(slot, rv)
+            if slot.isFinal then (
+                vals.runtimeError("Cannot assign to def: " + lhs.name)
+            )
+            if not slot.isSet then (
+                vals.runtimeError("Name used before definition: " + lhs.name)
+            )
+            slot.value = wv
             return wv
         )
-        def cur = env.getVal(name)
-        def rv = evalExpr(rtId, a.value, env, null)
-        if rt.state.sig != vals.FlowSignal.NONE then (return rv)
-        def res = widenToVar(env, name, ops.evalBinary(baseOp, cur, rv, hook))
-        env.setVal(name, res)
+        def slot = if lhs.lexSlot >= 0 then (
+            envMod.getIndexedSlot(env, lhs.lexDepth, lhs.lexSlot)
+        ) else (
+            resolveIdentSlot(rt, lhs, env)
+        )
+        if not slot.isSet then (
+            vals.runtimeError("Name used before definition: " + lhs.name)
+        )
+        def cur = slot.value
+        def rv = evalExpr(rt, a.value, env, null)
+        if rt.state.sig != vals.SIG_NONE then (return rv)
+        def res = widenSlotVal(slot, ops.evalBinaryCode(a.baseOpCode, ast.opCodeToStr(a.baseOpCode), cur, rv, rt.hook))
+        if slot.isFinal then (
+            vals.runtimeError("Cannot assign to def: " + lhs.name)
+        )
+        slot.value = res
         return res
     )
 
     if lhs is ast.MemberExpr then (
-        def recv = evalExpr(rtId, lhs.target, env, null)
-        if rt.state.sig != vals.FlowSignal.NONE then (return recv)
+        def recv = evalExpr(rt, lhs.target, env, null)
+        if rt.state.sig != vals.SIG_NONE then (return recv)
         def mname = lhs.member
         def callerClass = env.resolveThisClass()
         def isInitTarget = recv is vals.InstanceVal and classEval.isActiveInitTarget(recv)
-        if baseOp == null then (
-            def rv = evalExpr(rtId, a.value, env, null)
-            if rt.state.sig != vals.FlowSignal.NONE then (return rv)
+        if a.baseOpCode == ast.OP_NONE then (
+            def rv = evalExpr(rt, a.value, env, null)
+            if rt.state.sig != vals.SIG_NONE then (return rv)
             if recv is vals.InstanceVal then (
                 objs.setInstanceMember(recv, mname, rv, callerClass, isInitTarget)
             ) else (
@@ -1033,9 +1210,9 @@ def evalAssignExpr = fn io (rtId: int, a: shared ast.AssignExpr, env: Env): shar
             return rv
         )
         def cur = selectMember(recv, mname, callerClass)
-        def rv = evalExpr(rtId, a.value, env, null)
-        if rt.state.sig != vals.FlowSignal.NONE then (return rv)
-        def res = ops.evalBinary(baseOp, cur, rv, hook)
+        def rv = evalExpr(rt, a.value, env, null)
+        if rt.state.sig != vals.SIG_NONE then (return rv)
+        def res = ops.evalBinaryCode(a.baseOpCode, ast.opCodeToStr(a.baseOpCode), cur, rv, rt.hook)
         if recv is vals.InstanceVal then (
             objs.setInstanceMember(recv, mname, res, callerClass, isInitTarget)
         ) else (
@@ -1062,8 +1239,9 @@ def selectMember = fn io (target: shared Val, name: string, callerClass: vals.Cl
         if not isOwn and target.cls.privateMembers.contains(name) then (
             vals.runtimeError(name + " is private")
         )
-        if target.cls.fieldIndex.containsKey(name) then (
-            def idx = target.cls.fieldIndex.get(name)!
+        def fieldIdx = target.cls.fieldIndex.get(name)
+        if fieldIdx != null then (
+            def idx = fieldIdx
             if not vals.instIsFieldSet(target, idx) then (
                 vals.runtimeError("Member used before definition: " + name)
             )
@@ -1083,14 +1261,16 @@ def selectMember = fn io (target: shared Val, name: string, callerClass: vals.Cl
     )
     if target is vals.ModuleVal then (
         def modEx = vals.moduleExports(target)
-        if modEx.containsKey(name) then (
-            return modEx.get(name)!
+        def mv = modEx.get(name)
+        if mv != null then (
+            return mv
         )
         vals.runtimeError("No such export: " + name + " in " + target.path)
     )
     if target is vals.NamespaceVal then (
-        if target.members.containsKey(name) then (
-            return target.members.get(name)!
+        def mv = target.members.get(name)
+        if mv != null then (
+            return mv
         )
         vals.runtimeError("No such member: " + name + " on " + target.name)
     )
@@ -1102,29 +1282,215 @@ def selectMember = fn io (target: shared Val, name: string, callerClass: vals.Cl
 
 # --- Calls, spreads, BIP024 self-tail-call trampoline, and method invocation ---
 
-def evalCallExpr = fn io (rtId: int, call: shared ast.CallExpr, env: Env): shared Val -> (
-    def rt = getRt(rtId)
-    def hook = Evaluator(rtId)
+def evalCallExpr = fn io (rt: mut shared EvalRuntime, call: shared ast.CallExpr, env: Env): shared Val -> (
     def calleeExpr = call.callee
+    def argc = call.args.size()
+    if call.simplePositional then (
+        if calleeExpr is ast.MemberExpr then (
+            def target = evalExpr(rt, calleeExpr.target, env, null)
+            if rt.state.sig != vals.SIG_NONE then (return target)
+            rt.lastSpan = calleeExpr.span
+            if calleeExpr.safe and target is vals.NullVal then (
+                return vals.NULL_VAL
+            )
+            if target is vals.NullVal then (
+                vals.runtimeErrorAt("Cannot access member '" + calleeExpr.member + "' on null", calleeExpr.span, rt.currentPath)
+            )
+            def mname = calleeExpr.member
+            if target is vals.ListVal then (
+                if mname == "get" and argc == 1 then (
+                    def a0 = evalExpr(rt, call.args.get(0).value, env, null)
+                    if rt.state.sig != vals.SIG_NONE then (return a0)
+                    if a0 is vals.IntVal then (
+                        def items = vals.listItems(target)
+                        def idx = a0.v
+                        if idx < 0 or idx >= items.size() then (
+                            vals.runtimeError("Index out of bounds: " + string(idx))
+                        )
+                        return items.get(idx)
+                    )
+                    def oneArg = list of Val ()
+                    oneArg.add(a0)
+                    return cols.evalListMethod(target, mname, freeze(move(oneArg)), rt.hook)
+                )
+                if mname == "size" and argc == 0 then (
+                    return vals.intVal(vals.listItems(target).size())
+                )
+                if mname == "isEmpty" and argc == 0 then (
+                    return vals.boolVal(vals.listItems(target).isEmpty())
+                )
+                if mname == "add" and argc == 1 then (
+                    def a0 = evalExpr(rt, call.args.get(0).value, env, null)
+                    if rt.state.sig != vals.SIG_NONE then (return a0)
+                    vals.listItems(target).add(a0)
+                    return vals.TRUE_VAL
+                )
+            ) else if target is vals.ArrayVal then (
+                if mname == "get" and argc == 1 then (
+                    def a0 = evalExpr(rt, call.args.get(0).value, env, null)
+                    if rt.state.sig != vals.SIG_NONE then (return a0)
+                    if a0 is vals.IntVal then (
+                        def items = vals.arrayItems(target)
+                        def idx = a0.v
+                        if idx < 0 or idx >= items.size() then (
+                            vals.runtimeError("java.lang.ArrayIndexOutOfBoundsException: Index " + string(idx) + " out of bounds for length " + string(items.size()))
+                        )
+                        return items.get(idx)
+                    )
+                    def oneArg = list of Val ()
+                    oneArg.add(a0)
+                    return cols.evalArrayMethod(target, mname, freeze(move(oneArg)), EMPTY_NAMES, rt.hook)
+                )
+                if (mname == "size" or mname == "length") and argc == 0 then (
+                    return vals.intVal(vals.arrayItems(target).size())
+                )
+                if mname == "set" and argc == 2 then (
+                    def a0 = evalExpr(rt, call.args.get(0).value, env, null)
+                    if rt.state.sig != vals.SIG_NONE then (return a0)
+                    def a1 = evalExpr(rt, call.args.get(1).value, env, null)
+                    if rt.state.sig != vals.SIG_NONE then (return a1)
+                    if a0 is vals.IntVal and target.nestedDims == 0 and ((target.elemTag == "double" and a1 is vals.DoubleVal) or (target.elemTag == "int" and a1 is vals.IntVal)) then (
+                        def items = vals.arrayItems(target)
+                        def idx = a0.v
+                        if idx < 0 or idx >= items.size() then (
+                            vals.runtimeError("java.lang.ArrayIndexOutOfBoundsException: Index " + string(idx) + " out of bounds for length " + string(items.size()))
+                        )
+                        items.set(idx, a1)
+                        return vals.NULL_VAL
+                    )
+                    def twoArgs = list of Val ()
+                    twoArgs.add(a0)
+                    twoArgs.add(a1)
+                    return cols.evalArrayMethod(target, mname, freeze(move(twoArgs)), EMPTY_NAMES, rt.hook)
+                )
+            ) else if target is vals.InstanceVal then (
+                def callerClass = env.resolveThisClass()
+                def isOwn = callerClass != null and callerClass.id == target.cls.id
+                if not isOwn and target.cls.privateMembers.contains(mname) then (
+                    vals.runtimeError(mname + " is private")
+                )
+                def fieldIdx = target.cls.fieldIndex.get(mname)
+                if fieldIdx == null then (
+                    def m = objs.findClassMethod(target.cls, mname)
+                    if m != null then (
+                        if not vals.instMethodDefined(target, mname) then (
+                            vals.runtimeError("Member used before definition: " + mname)
+                        )
+                        var argVals: shared list of Val = EMPTY_VALS
+                        if argc > 0 then (
+                            def rawVals = list of Val ()
+                            var i = 0
+                            while i < argc do (
+                                def v = evalExpr(rt, call.args.get(i).value, env, null)
+                                if rt.state.sig != vals.SIG_NONE then (return v)
+                                rawVals.add(v)
+                                i += 1
+                            )
+                            argVals = freeze(move(rawVals))
+                        )
+                        if rt.hasActiveTail and rt.currentTailThis != null and rt.currentTailFn != null then (
+                            if same(m, rt.currentTailFn!) and same(target, rt.currentTailThis!) and rt.currentTailSpans!.contains(call.span.start) then (
+                                rt.state.sig = vals.SIG_TAIL
+                                rt.state.tailArgs = argVals
+                                rt.state.tailNames = EMPTY_NAMES
+                                return vals.NULL_VAL
+                            )
+                        )
+                        return invokeBound(rt, target, m, target.cls, argVals, EMPTY_NAMES)
+                    )
+                )
+            )
+            def callee = selectMember(target, mname, env.resolveThisClass())
+            var argVals: shared list of Val = EMPTY_VALS
+            if argc > 0 then (
+                def rawVals = list of Val ()
+                var i = 0
+                while i < argc do (
+                    def v = evalExpr(rt, call.args.get(i).value, env, null)
+                    if rt.state.sig != vals.SIG_NONE then (return v)
+                    rawVals.add(v)
+                    i += 1
+                )
+                argVals = freeze(move(rawVals))
+            )
+            if rt.hasActiveTail and rt.currentTailFn != null then (
+                if rt.currentTailSpans!.contains(call.span.start) then (
+                    def isSelf = if same(callee, rt.currentTailFn!) then (
+                        true
+                    ) else if callee is vals.BoundMethodVal and rt.currentTailThis != null then (
+                        same(callee.method, rt.currentTailFn!) and same(callee.receiver, rt.currentTailThis!)
+                    ) else (
+                        false
+                    )
+                    if isSelf then (
+                        rt.state.sig = vals.SIG_TAIL
+                        rt.state.tailArgs = argVals
+                        rt.state.tailNames = EMPTY_NAMES
+                        return vals.NULL_VAL
+                    )
+                )
+            )
+            if callee is vals.NativeVal then (
+                rt.pendingNativeCall = call
+            )
+            return invokeVal(rt, callee, argVals, EMPTY_NAMES)
+        )
+        def callee = evalExpr(rt, calleeExpr, env, null)
+        if rt.state.sig != vals.SIG_NONE then (return callee)
+        var argVals: shared list of Val = EMPTY_VALS
+        if argc > 0 then (
+            def rawVals = list of Val ()
+            var i = 0
+            while i < argc do (
+                def v = evalExpr(rt, call.args.get(i).value, env, null)
+                if rt.state.sig != vals.SIG_NONE then (return v)
+                rawVals.add(v)
+                i += 1
+            )
+            argVals = freeze(move(rawVals))
+        )
+        if rt.hasActiveTail and rt.currentTailFn != null then (
+            if rt.currentTailSpans!.contains(call.span.start) then (
+                def isSelf = if same(callee, rt.currentTailFn!) then (
+                    true
+                ) else if callee is vals.BoundMethodVal and rt.currentTailThis != null then (
+                    same(callee.method, rt.currentTailFn!) and same(callee.receiver, rt.currentTailThis!)
+                ) else (
+                    false
+                )
+                if isSelf then (
+                    rt.state.sig = vals.SIG_TAIL
+                    rt.state.tailArgs = argVals
+                    rt.state.tailNames = EMPTY_NAMES
+                    return vals.NULL_VAL
+                )
+            )
+        )
+        if callee is vals.NativeVal then (
+            rt.pendingNativeCall = call
+        )
+        return invokeVal(rt, callee, argVals, EMPTY_NAMES)
+    )
+
     def callee: shared Val = if calleeExpr is ast.MemberExpr and calleeExpr.safe then (
-        def target = evalExpr(rtId, calleeExpr.target, env, null)
-        if rt.state.sig != vals.FlowSignal.NONE then (return target)
+        def target = evalExpr(rt, calleeExpr.target, env, null)
+        if rt.state.sig != vals.SIG_NONE then (return target)
         if target is vals.NullVal then (
             return vals.NULL_VAL
         )
         selectMember(target, calleeExpr.member, env.resolveThisClass())
     ) else (
-        evalExpr(rtId, calleeExpr, env, null)
+        evalExpr(rt, calleeExpr, env, null)
     )
-    if rt.state.sig != vals.FlowSignal.NONE then (return callee)
+    if rt.state.sig != vals.SIG_NONE then (return callee)
 
     def rawVals = list of Val ()
     def rawNames = list of string? ()
     def rawSpreads = list of bool ()
     var anySpread = false
     for ca in call.args do (
-        def v = evalExpr(rtId, ca.value, env, null)
-        if rt.state.sig != vals.FlowSignal.NONE then (return v)
+        def v = evalExpr(rt, ca.value, env, null)
+        if rt.state.sig != vals.SIG_NONE then (return v)
         rawVals.add(v)
         rawNames.add(ca.label)
         rawSpreads.add(ca.spread)
@@ -1152,7 +1518,7 @@ def evalCallExpr = fn io (rtId: int, call: shared ast.CallExpr, env: Env): share
                 frozenRawNames,
                 rawSpreads,
                 envMod.asEnv(targetFn.closure),
-                hook
+                rt.hook
             )
         ) else if callee is vals.OverloadVal then (
             # Try each overload alternative for 1-to-1 spread adaptation
@@ -1168,7 +1534,7 @@ def evalCallExpr = fn io (rtId: int, call: shared ast.CallExpr, env: Env): share
                         frozenRawNames,
                         rawSpreads,
                         envMod.asEnv(alt.closure),
-                        hook
+                        rt.hook
                     )
                     if cand != null then (
                         def sc = objs.scoreCallFit(alt.expr.params, alt.expr.kwOnlyStart, cand, frozenRawNames, envMod.asEnv(alt.closure)) +
@@ -1182,7 +1548,7 @@ def evalCallExpr = fn io (rtId: int, call: shared ast.CallExpr, env: Env): share
                 )
             )
             if bestAlt != null and bestAdapted != null then (
-                return invokeVal(rtId, bestAlt, bestAdapted, frozenRawNames)
+                return invokeVal(rt, bestAlt, bestAdapted, frozenRawNames)
             )
         )
         if adapted != null then (
@@ -1194,7 +1560,7 @@ def evalCallExpr = fn io (rtId: int, call: shared ast.CallExpr, env: Env): share
             var si = 0
             while si < frozenRawVals.size() do (
                 if rawSpreads.get(si) then (
-                    def it = rs.makeIterator(frozenRawVals.get(si), hook)
+                    def it = rs.makeIterator(frozenRawVals.get(si), rt.hook)
                     while it.hasNext() do (
                         expVals.add(it.next())
                         expNames.add(null)
@@ -1211,7 +1577,7 @@ def evalCallExpr = fn io (rtId: int, call: shared ast.CallExpr, env: Env): share
     )
 
     # BIP024 self-tail-call trampoline check (direct, recurse, and this.method)
-    if rt.currentTailSpans != null and not rt.currentTailSpans!.isEmpty() and rt.currentTailFn != null then (
+    if rt.hasActiveTail and rt.currentTailFn != null then (
         if rt.currentTailSpans!.contains(call.span.start) then (
             def isSelf = if same(callee, rt.currentTailFn!) then (
                 true
@@ -1221,7 +1587,7 @@ def evalCallExpr = fn io (rtId: int, call: shared ast.CallExpr, env: Env): share
                 false
             )
             if isSelf then (
-                rt.state.sig = vals.FlowSignal.TAIL
+                rt.state.sig = vals.SIG_TAIL
                 rt.state.tailArgs = argVals
                 rt.state.tailNames = argNames
                 return vals.NULL_VAL
@@ -1232,11 +1598,11 @@ def evalCallExpr = fn io (rtId: int, call: shared ast.CallExpr, env: Env): share
     if callee is vals.NativeVal then (
         rt.pendingNativeCall = call
     )
-    invokeVal(rtId, callee, argVals, argNames)
+    invokeVal(rt, callee, argVals, argNames)
 )
 
 def invokeInstanceMethod = fn io (
-    rtId: int,
+    rt: mut shared EvalRuntime,
     target: shared Val,
     methodName: string,
     args: shared list of Val,
@@ -1245,31 +1611,29 @@ def invokeInstanceMethod = fn io (
     if target is vals.InstanceVal then (
         def m = objs.findClassMethod(target.cls, methodName)
         if m == null then (return null)
-        return invokeBound(rtId, target, m, target.cls, args, names)
+        return invokeBound(rt, target, m, target.cls, args, names)
     )
     null
 )
 
-def invokeVal = fn io (rtId: int, callee: shared Val, args: shared list of Val, names: list of string?): shared Val -> (
-    def hook = Evaluator(rtId)
+def invokeVal = fn io (rt: mut shared EvalRuntime, callee: shared Val, args: shared list of Val, names: list of string?): shared Val -> (
     if callee is vals.AdaptedFnVal then (
-        return objs.invokeAdaptedFn(callee, args, names, hook)
+        return objs.invokeAdaptedFn(callee, args, names, rt.hook)
     )
     if callee is vals.FnVal then (
-        return invokeFn(rtId, callee, null, null, args, names)
+        return invokeFn(rt.hook.id, callee, null, null, args, names)
     )
     if callee is vals.BoundMethodVal then (
-        return invokeBound(rtId, callee.receiver, callee.method, callee.ownerType, args, names)
+        return invokeBound(rt, callee.receiver, callee.method, callee.ownerType, args, names)
     )
     if callee is BuiltinMethodVal then (
-        return invokeBuiltinMethod(rtId, callee.receiver, callee.methodName, args, names)
+        return invokeBuiltinMethod(rt, callee.receiver, callee.methodName, args, names)
     )
     if callee is vals.OverloadVal then (
         def chosen = objs.resolveOverload(callee, args, names)
-        return invokeVal(rtId, chosen, args, names)
+        return invokeVal(rt, chosen, args, names)
     )
     if callee is vals.NativeVal then (
-        def rt = getRt(rtId)
         def site = rt.pendingNativeCall
         rt.pendingNativeCall = null
         def prevCall = rt.nativeCall
@@ -1277,17 +1641,17 @@ def invokeVal = fn io (rtId: int, callee: shared Val, args: shared list of Val, 
         rt.nativeCall = site
         rt.nativePath = rt.currentPath
         try (
-            return callee.impl.call(args, names, hook)
+            return callee.impl.call(args, names, rt.hook)
         ) finally (
             rt.nativeCall = prevCall
             rt.nativePath = prevPath
         )
     )
     if callee is vals.CoreCtorVal then (
-        return cols.constructCoreCollection(callee.collKind, args, names, hook)
+        return cols.constructCoreCollection(callee.collKind, args, names, rt.hook)
     )
     if callee is vals.ArrayCtorVal then (
-        return cols.createArray(callee, args, names, hook)
+        return cols.createArray(callee, args, names, rt.hook)
     )
     if callee is vals.ClassVal then (
         if callee.isObject then (
@@ -1296,12 +1660,14 @@ def invokeVal = fn io (rtId: int, callee: shared Val, args: shared list of Val, 
         if callee.isEnum then (
             vals.runtimeError("Cannot instantiate enum: " + callee.name + ". Use enum constants or " + callee.name + ".fromValue(...)")
         )
-        def rt = getRt(rtId)
+        if callee.fastRecord and names.isEmpty() and args.size() == callee.headerParams.size() then (
+            return classEval.constructInstance(callee, args, names, rt.hook)
+        )
         def ctorMod = if callee.sourcePath != null then (callee.sourcePath!) else if rt.currentPath != null then (rt.currentPath!) else ("<input>")
         def ctorLine = if callee.expr != null then (callee.expr!.span.line) else (0)
         pushCallFrame(rt, ctorMod, callee.name + ".init", ctorLine)
         try (
-            return classEval.constructInstance(callee, args, names, hook)
+            return classEval.constructInstance(callee, args, names, rt.hook)
         ) catch gt: vals.GuestThrow (
             throw stampThrow(rt, gt)
         ) finally (
@@ -1312,7 +1678,7 @@ def invokeVal = fn io (rtId: int, callee: shared Val, args: shared list of Val, 
 )
 
 def invokeBound = fn io (
-    rtId: int,
+    rt: mut shared EvalRuntime,
     receiver: shared Val,
     method: shared Val,
     ownerType: shared Val?,
@@ -1321,17 +1687,17 @@ def invokeBound = fn io (
 ): shared Val -> (
     if method is vals.FnVal then (
         def tc: vals.ClassVal? = if ownerType != null and ownerType is vals.ClassVal then (ownerType) else (null)
-        return invokeFn(rtId, method, receiver, tc, args, names)
+        return invokeFn(rt.hook.id, method, receiver, tc, args, names)
     )
     if method is vals.OverloadVal then (
         def chosen = objs.resolveOverload(method, args, names)
-        return invokeBound(rtId, receiver, chosen, ownerType, args, names)
+        return invokeBound(rt, receiver, chosen, ownerType, args, names)
     )
-    invokeVal(rtId, method, args, names)
+    invokeVal(rt, method, args, names)
 )
 
-def invokeBuiltinMethod = fn io (rtId: int, recv: shared Val, name: string, args: shared list of Val, names: list of string?): shared Val -> (
-    def hook = Evaluator(rtId)
+def invokeBuiltinMethod = fn io (rt: mut shared EvalRuntime, recv: shared Val, name: string, args: shared list of Val, names: list of string?): shared Val -> (
+    def hook = rt.hook
     if recv is vals.ArrayVal then (return cols.evalArrayMethod(recv, name, args, names, hook))
     if recv is vals.ArrayCtorVal then (return cols.evalArrayCtorMethod(recv, name, args, hook))
     if recv is vals.CoreCtorVal then (return cols.evalCoreCtorMethod(recv.collKind, name, args, hook))
@@ -1370,7 +1736,7 @@ def invokeBuiltinMethod = fn io (rtId: int, recv: shared Val, name: string, args
                 i += 1
             )
             recv.sink.writeText(rs.decodeUtf8Bytes(bytes))
-            return vals.IntVal(len)
+            return vals.intVal(len)
         )
         if name == "flush" or name == "close" then (
             return vals.NULL_VAL
@@ -1378,11 +1744,11 @@ def invokeBuiltinMethod = fn io (rtId: int, recv: shared Val, name: string, args
     )
     if recv is vals.InstanceVal then (
         if name == "equals" then (return vals.boolVal(ops.valEqual(recv, args.get(0), hook)))
-        if name == "hashCode" then (return vals.IntVal(ops.valHash(recv, hook)))
+        if name == "hashCode" then (return vals.intVal(ops.valHash(recv, hook)))
         if name == "toString" then (return vals.StringVal(ops.formatVal(recv, hook)))
         if name == "compareTo" and recv.cls.isEnum then (
             if args.size() != 1 then (vals.runtimeError("compareTo() takes 1 argument"))
-            return vals.IntVal(ops.valCompare(recv, args.get(0), hook))
+            return vals.intVal(ops.valCompare(recv, args.get(0), hook))
         )
     )
     rs.evalScalarMethod(recv, name, args, hook)
@@ -1397,21 +1763,13 @@ def invokeFn = fn io (
     initialNames: list of string?
 ): shared Val -> (
     def rt = getRt(rtId)
-    def hook = Evaluator(rtId)
-    def cacheKey = (if fnVal.sourcePath != null then (fnVal.sourcePath!) else ("")) + "#" + scopes.spanKey(fnVal.expr.span)
-    def tailSpans: shared set of int = if rt.tailCallCache.containsKey(cacheKey) then (
-        rt.tailCallCache.get(cacheKey)!
-    ) else (
-        def computed = freeze(scopes.findSelfTailCalls(fnVal.expr, fnVal.name))
-        rt.tailCallCache.put(cacheKey, computed)
-        computed
-    )
-
+    def prevHasTail = rt.hasActiveTail
     def prevTailSpans = rt.currentTailSpans
     def prevTailFn = rt.currentTailFn
     def prevTailThis = rt.currentTailThis
     def prevPath = rt.currentPath
-    rt.currentTailSpans = tailSpans
+    rt.hasActiveTail = fnVal.hasTailCalls
+    rt.currentTailSpans = if fnVal.hasTailCalls then (fnVal.tailSpans) else (null)
     rt.currentTailFn = fnVal
     rt.currentTailThis = thisVal
     if fnVal.sourcePath != null then (
@@ -1439,70 +1797,97 @@ def invokeFn = fn io (
         fnVal
     )
 
-    def frameMod = if fnVal.sourcePath != null then (fnVal.sourcePath!) else if rt.currentPath != null then (rt.currentPath!) else ("<input>")
-    def frameSym = if fnVal.ownerTypeName != null and fnVal.name != null then (
-        fnVal.ownerTypeName! + "." + fnVal.name!
-    ) else if ownerIface != null and fnVal.name != null then (
-        ownerIface.name + "." + fnVal.name!
-    ) else if thisClass != null and fnVal.name != null then (
+    def frameMod = if fnVal.sourcePath != null then (fnVal.frameMod) else if rt.currentPath != null then (rt.currentPath!) else ("<input>")
+    def frameSym = if thisClass != null and fnVal.ownerTypeName == null and fnVal.ownerIfaceId < 0 and fnVal.name != null then (
         thisClass.name + "." + fnVal.name!
-    ) else if fnVal.name != null then (
-        fnVal.name!
     ) else (
-        "<fn>"
+        fnVal.frameSym
     )
     pushCallFrame(rt, frameMod, frameSym, fnVal.expr.span.line)
 
+    var callEnv: Env? = null
+    var envReady = false
     try (
-        while true do (
-            def callEnv = objs.createCallEnv(
-                fnVal.expr.params,
-                fnVal.expr.kwOnlyStart,
-                curArgs,
-                curNames,
-                closureEnv,
-                thisVal,
-                thisClass,
-                recurseBinding,
-                hook,
-                ownerIface,
-                fnVal.name
+        try (
+            while true do (
+                if not envReady then (
+                    callEnv = if fnVal.expr.indexed then (
+                        objs.createIndexedCallEnv(
+                            fnVal.expr,
+                            curArgs,
+                            curNames,
+                            closureEnv,
+                            thisVal,
+                            thisClass,
+                            recurseBinding,
+                            rt.hook,
+                            ownerIface,
+                            fnVal.name
+                        )
+                    ) else (
+                        objs.createCallEnv(
+                            fnVal.expr.params,
+                            fnVal.expr.kwOnlyStart,
+                            curArgs,
+                            curNames,
+                            closureEnv,
+                            thisVal,
+                            thisClass,
+                            recurseBinding,
+                            rt.hook,
+                            ownerIface,
+                            fnVal.name
+                        )
+                    )
+                    envReady = true
+                )
+                def bodyVal = evalBlock(rt, fnVal.expr.body, callEnv!)
+                match rt.state.sig
+                    case vals.SIG_NONE then (
+                        result = bodyVal
+                        break
+                    )
+                    case vals.SIG_TAIL then (
+                        curArgs = rt.state.tailArgs
+                        curNames = rt.state.tailNames
+                        rt.state.resetSignal()
+                        if not envMod.isCaptured(callEnv!) and fnVal.expr.indexed and fnVal.expr.plainPositional and curNames.isEmpty() and curArgs.size() == fnVal.expr.params.size() then (
+                            objs.rebindIndexedCallEnv(callEnv!, fnVal.expr.params, curArgs, closureEnv)
+                        ) else (
+                            envMod.releaseIfUncaptured(callEnv!)
+                            callEnv = null
+                            envReady = false
+                        )
+                        continue
+                    )
+                    case vals.SIG_RETURN then (
+                        result = rt.state.sigVal
+                        rt.state.resetSignal()
+                        break
+                    )
+                    case vals.SIG_BREAK then (
+                        rt.state.resetSignal()
+                        vals.runtimeError("break outside loop")
+                    )
+                    case vals.SIG_CONTINUE then (
+                        rt.state.resetSignal()
+                        vals.runtimeError("continue outside loop")
+                    )
+                    else (
+                        result = bodyVal
+                        break
+                    )
             )
-            var bodyVal: shared Val = vals.NULL_VAL
-            try (
-                bodyVal = evalBlock(rtId, fnVal.expr.body, callEnv)
-            ) finally (
+        ) finally (
+            if callEnv != null then (
                 envMod.releaseIfUncaptured(callEnv)
             )
-            match rt.state.sig
-                case vals.FlowSignal.NONE then (
-                    result = bodyVal
-                    break
-                )
-                case vals.FlowSignal.TAIL then (
-                    curArgs = rt.state.tailArgs
-                    curNames = rt.state.tailNames
-                    rt.state.resetSignal()
-                    continue
-                )
-                case vals.FlowSignal.RETURN then (
-                    result = rt.state.sigVal
-                    rt.state.resetSignal()
-                    break
-                )
-                case vals.FlowSignal.BREAK then (
-                    rt.state.resetSignal()
-                    vals.runtimeError("break outside loop")
-                )
-                case vals.FlowSignal.CONTINUE then (
-                    rt.state.resetSignal()
-                    vals.runtimeError("continue outside loop")
-                )
         )
     ) catch gt: vals.GuestThrow (
         throw stampThrow(rt, gt)
     ) finally (
         popCallFrame(rt)
+        rt.hasActiveTail = prevHasTail
         rt.currentTailSpans = prevTailSpans
         rt.currentTailFn = prevTailFn
         rt.currentTailThis = prevTailThis

@@ -4,6 +4,7 @@
 
 def math = import("std/math")
 def text = import("std/text")
+def ast = import("ast.ba")
 def vals = import("values.ba")
 
 def Val = vals.Val
@@ -15,11 +16,7 @@ def oneArg = fn (v: shared Val): mut unique list of Val -> (
     r
 )
 
-def oneNullName = fn (): mut unique list of string? -> (
-    def r = list of string? ()
-    r.add(null)
-    r
-)
+def ONE_NULL_NAME: list of string? = list(null)
 
 # --- Numeric rank: byte(0) < short(1) < int(2) < long(3) < float(4) < double(5) ---
 
@@ -33,81 +30,78 @@ export def NumericRank = enum of int (
 )
 
 export def numericRank = fn (v: Val): NumericRank? -> (
-    match v.kind()
-        case vals.ValKind.VK_BYTE then (NumericRank.BYTE)
-        case vals.ValKind.VK_SHORT then (NumericRank.SHORT)
-        case vals.ValKind.VK_INT then (NumericRank.INT)
-        case vals.ValKind.VK_LONG then (NumericRank.LONG)
-        case vals.ValKind.VK_FLOAT then (NumericRank.FLOAT)
-        case vals.ValKind.VK_DOUBLE then (NumericRank.DOUBLE)
-        else (null)
+    def r = v.numRank()
+    if r < 0 then (null) else (NumericRank.fromValue(r))
 )
 
 export def isNumber = fn (v: Val): bool -> (
-    numericRank(v) != null
+    v.numRank() >= 0
 )
 
 export def isIntegral = fn (v: Val): bool -> (
-    def r = numericRank(v)
-    r != null and r <= NumericRank.LONG
+    def r = v.numRank()
+    r >= 0 and r <= vals.RANK_LONG
 )
 
 export def asInt = fn (v: Val): int -> (
+    if v is vals.IntVal then (return v.v)
+    if v is vals.DoubleVal then (return int(v.v))
+    if v is vals.LongVal then (return int(v.v))
     if v is vals.ByteVal then (return int(v.v))
     if v is vals.ShortVal then (return int(v.v))
-    if v is vals.IntVal then (return v.v)
-    if v is vals.LongVal then (return int(v.v))
     if v is vals.FloatVal then (return int(v.v))
-    if v is vals.DoubleVal then (return int(v.v))
     vals.runtimeError("Not a number: " + describeVal(v))
     0
 )
 
 export def asLong = fn (v: Val): long -> (
+    if v is vals.LongVal then (return v.v)
+    if v is vals.IntVal then (return long(v.v))
+    if v is vals.DoubleVal then (return long(v.v))
     if v is vals.ByteVal then (return long(v.v))
     if v is vals.ShortVal then (return long(v.v))
-    if v is vals.IntVal then (return long(v.v))
-    if v is vals.LongVal then (return v.v)
     if v is vals.FloatVal then (return long(v.v))
-    if v is vals.DoubleVal then (return long(v.v))
     vals.runtimeError("Not a number: " + describeVal(v))
     0L
 )
 
 export def asFloat = fn (v: Val): float -> (
-    if v is vals.ByteVal then (return float(v.v))
-    if v is vals.ShortVal then (return float(v.v))
-    if v is vals.IntVal then (return float(v.v))
-    if v is vals.LongVal then (return float(v.v))
     if v is vals.FloatVal then (return v.v)
     if v is vals.DoubleVal then (return float(v.v))
+    if v is vals.IntVal then (return float(v.v))
+    if v is vals.LongVal then (return float(v.v))
+    if v is vals.ByteVal then (return float(v.v))
+    if v is vals.ShortVal then (return float(v.v))
     vals.runtimeError("Not a number: " + describeVal(v))
     0.0f
 )
 
 export def asDouble = fn (v: Val): double -> (
-    if v is vals.ByteVal then (return double(v.v))
-    if v is vals.ShortVal then (return double(v.v))
+    if v is vals.DoubleVal then (return v.v)
     if v is vals.IntVal then (return double(v.v))
     if v is vals.LongVal then (return double(v.v))
     if v is vals.FloatVal then (return double(v.v))
-    if v is vals.DoubleVal then (return v.v)
+    if v is vals.ByteVal then (return double(v.v))
+    if v is vals.ShortVal then (return double(v.v))
     vals.runtimeError("Not a number: " + describeVal(v))
     0.0
 )
 
-export def widenNumericToRank = fn (v: shared Val, targetRank: NumericRank): shared Val -> (
-    def r = numericRank(v)
-    if r == null or r >= targetRank then (
+export def widenNumericToRankCode = fn (v: shared Val, targetRank: int): shared Val -> (
+    def r = v.numRank()
+    if r < 0 or r >= targetRank then (
         return v
     )
-    match targetRank
-        case NumericRank.BYTE then (v)
-        case NumericRank.SHORT then (vals.ShortVal(short(asInt(v))))
-        case NumericRank.INT then (vals.IntVal(asInt(v)))
-        case NumericRank.LONG then (vals.LongVal(asLong(v)))
-        case NumericRank.FLOAT then (vals.FloatVal(asFloat(v)))
-        case NumericRank.DOUBLE then (vals.DoubleVal(asDouble(v)))
+    if targetRank == vals.RANK_BYTE then (return v)
+    if targetRank == vals.RANK_SHORT then (return vals.ShortVal(short(asInt(v))))
+    if targetRank == vals.RANK_INT then (return vals.intVal(asInt(v)))
+    if targetRank == vals.RANK_LONG then (return vals.LongVal(asLong(v)))
+    if targetRank == vals.RANK_FLOAT then (return vals.FloatVal(asFloat(v)))
+    vals.DoubleVal(asDouble(v))
+)
+
+export def widenNumericToRank = fn (v: shared Val, targetRank: NumericRank): shared Val -> (
+    widenNumericToRankCode(v, targetRank.value)
 )
 
 # --- Truthiness (Truth.java) ---
@@ -590,7 +584,7 @@ export def valEqual = fn io (a: shared Val, b: shared Val, hook: shared CallHook
             return b is vals.InstanceVal and a.cls.id == b.cls.id and asInt(vals.instGetField(a, 1)) == asInt(vals.instGetField(b, 1))
         )
         if hook != null then (
-            def res = hook.invokeMethod(a, "equals", oneArg(b), oneNullName())
+            def res = hook.invokeMethod(a, "equals", oneArg(b), ONE_NULL_NAME)
             if res != null then (
                 return isTruthy(res)
             )
@@ -691,11 +685,11 @@ export def valSame = fn io (a: shared Val, b: shared Val): bool -> (
 )
 
 export def valCompare = fn io (a: shared Val, b: shared Val, hook: shared CallHook?): int -> (
-    if isNumber(a) and isNumber(b) then (
-        def ra = numericRank(a)!
-        def rb = numericRank(b)!
+    def ra = a.numRank()
+    def rb = b.numRank()
+    if ra >= 0 and rb >= 0 then (
         def mr = if ra > rb then (ra) else (rb)
-        if mr <= NumericRank.LONG then (
+        if mr <= vals.RANK_LONG then (
             def la = asLong(a)
             def lb = asLong(b)
             return if la < lb then (-1) else if la > lb then (1) else (0)
@@ -732,7 +726,7 @@ export def valCompare = fn io (a: shared Val, b: shared Val, hook: shared CallHo
         vals.runtimeError("Cannot compare " + a.cls.name + " with " + describeVal(b))
     )
     if a is vals.InstanceVal and hook != null then (
-        def res = hook.invokeMethod(a, "compareTo", oneArg(b), oneNullName())
+        def res = hook.invokeMethod(a, "compareTo", oneArg(b), ONE_NULL_NAME)
         if res != null and isIntegral(res) then (
             return asInt(res)
         )
@@ -743,21 +737,21 @@ export def valCompare = fn io (a: shared Val, b: shared Val, hook: shared CallHo
 
 # --- Arithmetic, bitwise, and unary operators ---
 
-def operatorMethodName = fn (op: string): string? -> (
-    match op
-        case "+" then ("plus")
-        case "-" then ("minus")
-        case "*" then ("times")
-        case "/" then ("div")
-        case "//" then ("floorDiv")
-        case "%" then ("mod")
-        case "&" then ("bitAnd")
-        case "|" then ("bitOr")
-        case "^" then ("bitXor")
-        case "<<" then ("shl")
-        case ">>" then ("shr")
-        case ">>>" then ("ushr")
-        else (null)
+def operatorMethodNameCode = fn (opCode: int, op: string): string? -> (
+    if opCode == ast.OP_ADD then (return "plus")
+    if opCode == ast.OP_SUB then (return "minus")
+    if opCode == ast.OP_MUL then (return "times")
+    if opCode == ast.OP_DIV then (return "div")
+    if opCode == ast.OP_FDIV then (return "floorDiv")
+    if opCode == ast.OP_MOD then (return "mod")
+    if opCode == ast.OP_BAND then (return "bitAnd")
+    if opCode == ast.OP_BOR then (return "bitOr")
+    if opCode == ast.OP_BXOR then (return "bitXor")
+    if opCode == ast.OP_SHL then (return "shl")
+    if opCode == ast.OP_SHR then (return "shr")
+    if opCode == ast.OP_USHR then (return "ushr")
+    if opCode == ast.OP_NONE and op.length() > 0 then (return null)
+    null
 )
 
 def floorDivInt = fn (a: int, b: int): int -> (
@@ -795,9 +789,9 @@ export def evalUnaryNeg = fn io (v: shared Val, hook: shared CallHook?): shared 
             return custom
         )
     )
-    if v is vals.ByteVal then (return vals.IntVal(-int(v.v)))
-    if v is vals.ShortVal then (return vals.IntVal(-int(v.v)))
-    if v is vals.IntVal then (return vals.IntVal(-v.v))
+    if v is vals.ByteVal then (return vals.intVal(-int(v.v)))
+    if v is vals.ShortVal then (return vals.intVal(-int(v.v)))
+    if v is vals.IntVal then (return vals.intVal(-v.v))
     if v is vals.LongVal then (return vals.LongVal(-v.v))
     if v is vals.FloatVal then (return vals.FloatVal(-v.v))
     if v is vals.DoubleVal then (return vals.DoubleVal(-v.v))
@@ -811,9 +805,9 @@ export def evalBitNot = fn io (v: shared Val, hook: shared CallHook?): shared Va
             return custom
         )
     )
-    if v is vals.ByteVal then (return vals.IntVal(~int(v.v)))
-    if v is vals.ShortVal then (return vals.IntVal(~int(v.v)))
-    if v is vals.IntVal then (return vals.IntVal(~v.v))
+    if v is vals.ByteVal then (return vals.intVal(~int(v.v)))
+    if v is vals.ShortVal then (return vals.intVal(~int(v.v)))
+    if v is vals.IntVal then (return vals.intVal(~v.v))
     if v is vals.LongVal then (return vals.LongVal(~v.v))
     vals.runtimeError("Bitwise operator ~ requires integral operand, got " + describeVal(v))
 )
@@ -828,45 +822,102 @@ def valScalarEqual = fn io (a: shared Val, b: shared Val, hook: shared CallHook?
     valEqual(a, b, hook)
 )
 
-export def evalBinary = fn io (op: string, a: shared Val, b: shared Val, hook: shared CallHook?): shared Val -> (
+export def evalBinaryCode = fn io (rawCode: int, op: string, a: shared Val, b: shared Val, hook: shared CallHook?): shared Val -> (
+    def opCode = if rawCode > 0 then (rawCode) else (ast.binOpCode(op))
+
+    # Fast Path 1: double (op) double
+    if a is vals.DoubleVal and b is vals.DoubleVal then (
+        def da = a.v
+        def db = b.v
+        if opCode == ast.OP_MUL then (return vals.DoubleVal(da * db))
+        if opCode == ast.OP_ADD then (return vals.DoubleVal(da + db))
+        if opCode == ast.OP_SUB then (return vals.DoubleVal(da - db))
+        if opCode == ast.OP_DIV then (return vals.DoubleVal(da / db))
+        if opCode == ast.OP_LT then (return vals.boolVal(da < db))
+        if opCode == ast.OP_LE then (return vals.boolVal(da <= db))
+        if opCode == ast.OP_GT then (return vals.boolVal(da > db))
+        if opCode == ast.OP_GE then (return vals.boolVal(da >= db))
+        if opCode == ast.OP_EQ then (return vals.boolVal(da == db))
+        if opCode == ast.OP_NE then (return vals.boolVal(da != db))
+    )
+
+    # Fast Path 2: int (op) int
+    if a is vals.IntVal and b is vals.IntVal then (
+        def ia = a.v
+        def ib = b.v
+        if opCode == ast.OP_ADD then (return vals.intVal(ia + ib))
+        if opCode == ast.OP_SUB then (return vals.intVal(ia - ib))
+        if opCode == ast.OP_MUL then (return vals.intVal(ia * ib))
+        if opCode == ast.OP_LT then (return vals.boolVal(ia < ib))
+        if opCode == ast.OP_LE then (return vals.boolVal(ia <= ib))
+        if opCode == ast.OP_GT then (return vals.boolVal(ia > ib))
+        if opCode == ast.OP_GE then (return vals.boolVal(ia >= ib))
+        if opCode == ast.OP_EQ then (return vals.boolVal(ia == ib))
+        if opCode == ast.OP_NE then (return vals.boolVal(ia != ib))
+        if opCode == ast.OP_DIV then (return vals.DoubleVal(double(ia) / double(ib)))
+        if opCode == ast.OP_FDIV then (return vals.intVal(floorDivInt(ia, ib)))
+        if opCode == ast.OP_MOD then (return vals.intVal(floorModInt(ia, ib)))
+        if opCode == ast.OP_BAND then (return vals.intVal(ia & ib))
+        if opCode == ast.OP_BOR then (return vals.intVal(ia | ib))
+        if opCode == ast.OP_BXOR then (return vals.intVal(ia ^ ib))
+        if opCode == ast.OP_SHL then (return vals.intVal(ia << ib))
+        if opCode == ast.OP_SHR then (return vals.intVal(ia >> ib))
+        if opCode == ast.OP_USHR then (return vals.intVal(ia >>> ib))
+    )
+
+    # Fast Path 3: mixed DoubleVal and IntVal (32-bit int widens losslessly to IEEE-754 double)
+    if (a is vals.DoubleVal and b is vals.IntVal) or (a is vals.IntVal and b is vals.DoubleVal) then (
+        def da = if a is vals.DoubleVal then (a.v) else (double((a as vals.IntVal).v))
+        def db = if b is vals.DoubleVal then (b.v) else (double((b as vals.IntVal).v))
+        if opCode == ast.OP_MUL then (return vals.DoubleVal(da * db))
+        if opCode == ast.OP_ADD then (return vals.DoubleVal(da + db))
+        if opCode == ast.OP_SUB then (return vals.DoubleVal(da - db))
+        if opCode == ast.OP_DIV then (return vals.DoubleVal(da / db))
+        if opCode == ast.OP_LT then (return vals.boolVal(da < db))
+        if opCode == ast.OP_LE then (return vals.boolVal(da <= db))
+        if opCode == ast.OP_GT then (return vals.boolVal(da > db))
+        if opCode == ast.OP_GE then (return vals.boolVal(da >= db))
+        if opCode == ast.OP_EQ then (return vals.boolVal(da == db))
+        if opCode == ast.OP_NE then (return vals.boolVal(da != db))
+    )
+
     # 1. Equality and ordering
-    if op == "==" then (return vals.boolVal(valScalarEqual(a, b, hook)))
-    if op == "!=" then (return vals.boolVal(not valScalarEqual(a, b, hook)))
-    if op == "<" or op == "<=" or op == ">" or op == ">=" then (
-        if isNumber(a) and isNumber(b) then (
+    if opCode == ast.OP_EQ then (return vals.boolVal(valScalarEqual(a, b, hook)))
+    if opCode == ast.OP_NE then (return vals.boolVal(not valScalarEqual(a, b, hook)))
+    if opCode >= ast.OP_LT and opCode <= ast.OP_GE then (
+        def ra = a.numRank()
+        def rb = b.numRank()
+        if ra >= 0 and rb >= 0 then (
             def da = asDouble(a)
             def db = asDouble(b)
             if math.isNaN(da) or math.isNaN(db) then (
                 return vals.FALSE_VAL
             )
-            if numericRank(a)! <= NumericRank.LONG and numericRank(b)! <= NumericRank.LONG then (
+            if ra <= vals.RANK_LONG and rb <= vals.RANK_LONG then (
                 def la = asLong(a)
                 def lb = asLong(b)
-                return match op
-                    case "<" then (vals.boolVal(la < lb))
-                    case "<=" then (vals.boolVal(la <= lb))
-                    case ">" then (vals.boolVal(la > lb))
-                    else (vals.boolVal(la >= lb))
+                if opCode == ast.OP_LT then (return vals.boolVal(la < lb))
+                if opCode == ast.OP_LE then (return vals.boolVal(la <= lb))
+                if opCode == ast.OP_GT then (return vals.boolVal(la > lb))
+                return vals.boolVal(la >= lb)
             )
-            return match op
-                case "<" then (vals.boolVal(da < db))
-                case "<=" then (vals.boolVal(da <= db))
-                case ">" then (vals.boolVal(da > db))
-                else (vals.boolVal(da >= db))
+            if opCode == ast.OP_LT then (return vals.boolVal(da < db))
+            if opCode == ast.OP_LE then (return vals.boolVal(da <= db))
+            if opCode == ast.OP_GT then (return vals.boolVal(da > db))
+            return vals.boolVal(da >= db)
         )
         def cmp = valCompare(a, b, hook)
-        return match op
-            case "<" then (vals.boolVal(cmp < 0))
-            case "<=" then (vals.boolVal(cmp <= 0))
-            case ">" then (vals.boolVal(cmp > 0))
-            else (vals.boolVal(cmp >= 0))
+        if opCode == ast.OP_LT then (return vals.boolVal(cmp < 0))
+        if opCode == ast.OP_LE then (return vals.boolVal(cmp <= 0))
+        if opCode == ast.OP_GT then (return vals.boolVal(cmp > 0))
+        return vals.boolVal(cmp >= 0)
     )
 
     # 2. Operator methods on Babble instances first
     if a is vals.InstanceVal and hook != null then (
-        def mname = operatorMethodName(op)
+        def mname = operatorMethodNameCode(opCode, op)
         if mname != null then (
-            def custom = hook.invokeMethod(a, mname, oneArg(b), oneNullName())
+            def custom = hook.invokeMethod(a, mname, oneArg(b), ONE_NULL_NAME)
             if custom != null then (
                 return custom
             )
@@ -874,122 +925,118 @@ export def evalBinary = fn io (op: string, a: shared Val, b: shared Val, hook: s
     )
 
     # 3. String concatenation for +
-    if op == "+" and (a is vals.StringVal or b is vals.StringVal) then (
+    if opCode == ast.OP_ADD and (a is vals.StringVal or b is vals.StringVal) then (
         return vals.StringVal(formatVal(a, hook) + formatVal(b, hook))
     )
 
     # 4. Boolean non-short-circuiting &, |, ^ (BIP051)
     if a is vals.BoolVal and b is vals.BoolVal then (
-        if op == "&" then (return vals.boolVal(a.v & b.v))
-        if op == "|" then (return vals.boolVal(a.v | b.v))
-        if op == "^" then (return vals.boolVal(a.v ^ b.v))
+        if opCode == ast.OP_BAND then (return vals.boolVal(a.v & b.v))
+        if opCode == ast.OP_BOR then (return vals.boolVal(a.v | b.v))
+        if opCode == ast.OP_BXOR then (return vals.boolVal(a.v ^ b.v))
     )
 
     # 5. Bitwise and shift operators (BIP051)
-    if op == "&" or op == "|" or op == "^" then (
+    if opCode >= ast.OP_BAND and opCode <= ast.OP_BXOR then (
         if not isIntegral(a) or not isIntegral(b) then (
             vals.runtimeError("Bitwise operator " + op + " requires integral or bool operands")
         )
         if a is vals.LongVal or b is vals.LongVal then (
             def la = asLong(a)
             def lb = asLong(b)
-            return match op
-                case "&" then (vals.LongVal(la & lb))
-                case "|" then (vals.LongVal(la | lb))
-                else (vals.LongVal(la ^ lb))
+            if opCode == ast.OP_BAND then (return vals.LongVal(la & lb))
+            if opCode == ast.OP_BOR then (return vals.LongVal(la | lb))
+            return vals.LongVal(la ^ lb)
         )
         def ia = asInt(a)
         def ib = asInt(b)
-        return match op
-            case "&" then (vals.IntVal(ia & ib))
-            case "|" then (vals.IntVal(ia | ib))
-            else (vals.IntVal(ia ^ ib))
+        if opCode == ast.OP_BAND then (return vals.intVal(ia & ib))
+        if opCode == ast.OP_BOR then (return vals.intVal(ia | ib))
+        return vals.intVal(ia ^ ib)
     )
-    if op == "<<" or op == ">>" or op == ">>>" then (
+    if opCode >= ast.OP_SHL and opCode <= ast.OP_USHR then (
         if not isIntegral(a) or not isIntegral(b) then (
             vals.runtimeError("Shift operator " + op + " requires integral operands")
         )
         def shift = asInt(b)
         if a is vals.LongVal then (
             def la = a.v
-            return match op
-                case "<<" then (vals.LongVal(la << shift))
-                case ">>" then (vals.LongVal(la >> shift))
-                else (vals.LongVal(la >>> shift))
+            if opCode == ast.OP_SHL then (return vals.LongVal(la << shift))
+            if opCode == ast.OP_SHR then (return vals.LongVal(la >> shift))
+            return vals.LongVal(la >>> shift)
         )
         def ia = asInt(a)
-        return match op
-            case "<<" then (vals.IntVal(ia << shift))
-            case ">>" then (vals.IntVal(ia >> shift))
-            else (vals.IntVal(ia >>> shift))
+        if opCode == ast.OP_SHL then (return vals.intVal(ia << shift))
+        if opCode == ast.OP_SHR then (return vals.intVal(ia >> shift))
+        return vals.intVal(ia >>> shift)
     )
 
     # 6. Numeric arithmetic (+, -, *, /, //, mod)
-    def ra = numericRank(a)
-    def rb = numericRank(b)
-    if ra == null or rb == null then (
-        def mname = operatorMethodName(op)
+    def ra = a.numRank()
+    def rb = b.numRank()
+    if ra < 0 or rb < 0 then (
+        def mname = operatorMethodNameCode(opCode, op)
         if a is vals.InstanceVal and mname != null then (
             vals.runtimeError("No such member: " + mname)
         )
-        vals.runtimeError("Not a number: " + describeVal(if ra == null then (a) else (b)))
+        vals.runtimeError("Not a number: " + describeVal(if ra < 0 then (a) else (b)))
     )
-    def mr = if ra! > rb! then (ra!) else (rb!)
+    def mr = if ra > rb then (ra) else (rb)
 
     # Division / always produces float (when both <= float and at least one is float) or double
-    if op == "/" then (
-        if mr == NumericRank.FLOAT then (
+    if opCode == ast.OP_DIV then (
+        if mr == vals.RANK_FLOAT then (
             return vals.FloatVal(asFloat(a) / asFloat(b))
         )
         return vals.DoubleVal(asDouble(a) / asDouble(b))
     )
 
-    if op == "//" then (
-        if mr <= NumericRank.INT then (return vals.IntVal(floorDivInt(asInt(a), asInt(b))))
-        if mr == NumericRank.LONG then (return vals.LongVal(floorDivLong(asLong(a), asLong(b))))
-        vals.runtimeError("Not an integer: " + describeVal(if numericRank(a)! > NumericRank.LONG then (a) else (b)))
+    if opCode == ast.OP_FDIV then (
+        if mr <= vals.RANK_INT then (return vals.intVal(floorDivInt(asInt(a), asInt(b))))
+        if mr == vals.RANK_LONG then (return vals.LongVal(floorDivLong(asLong(a), asLong(b))))
+        vals.runtimeError("Not an integer: " + describeVal(if ra > vals.RANK_LONG then (a) else (b)))
     )
 
-    if op == "%" then (
-        if mr <= NumericRank.INT then (return vals.IntVal(floorModInt(asInt(a), asInt(b))))
-        if mr == NumericRank.LONG then (return vals.LongVal(floorModLong(asLong(a), asLong(b))))
-        vals.runtimeError("Not an integer: " + describeVal(if numericRank(a)! > NumericRank.LONG then (a) else (b)))
+    if opCode == ast.OP_MOD then (
+        if mr <= vals.RANK_INT then (return vals.intVal(floorModInt(asInt(a), asInt(b))))
+        if mr == vals.RANK_LONG then (return vals.LongVal(floorModLong(asLong(a), asLong(b))))
+        vals.runtimeError("Not an integer: " + describeVal(if ra > vals.RANK_LONG then (a) else (b)))
     )
 
-    if mr <= NumericRank.INT then (
+    if mr <= vals.RANK_INT then (
         def ia = asInt(a)
         def ib = asInt(b)
-        return match op
-            case "+" then (vals.IntVal(ia + ib))
-            case "-" then (vals.IntVal(ia - ib))
-            case "*" then (vals.IntVal(ia * ib))
-            else (vals.runtimeError("Unknown operator: " + op))
+        if opCode == ast.OP_ADD then (return vals.intVal(ia + ib))
+        if opCode == ast.OP_SUB then (return vals.intVal(ia - ib))
+        if opCode == ast.OP_MUL then (return vals.intVal(ia * ib))
+        vals.runtimeError("Unknown operator: " + op)
     )
-    if mr == NumericRank.LONG then (
+    if mr == vals.RANK_LONG then (
         def la = asLong(a)
         def lb = asLong(b)
-        return match op
-            case "+" then (vals.LongVal(la + lb))
-            case "-" then (vals.LongVal(la - lb))
-            case "*" then (vals.LongVal(la * lb))
-            else (vals.runtimeError("Unknown operator: " + op))
+        if opCode == ast.OP_ADD then (return vals.LongVal(la + lb))
+        if opCode == ast.OP_SUB then (return vals.LongVal(la - lb))
+        if opCode == ast.OP_MUL then (return vals.LongVal(la * lb))
+        vals.runtimeError("Unknown operator: " + op)
     )
-    if mr == NumericRank.FLOAT then (
+    if mr == vals.RANK_FLOAT then (
         def fa = asFloat(a)
         def fb = asFloat(b)
-        return match op
-            case "+" then (vals.FloatVal(fa + fb))
-            case "-" then (vals.FloatVal(fa - fb))
-            case "*" then (vals.FloatVal(fa * fb))
-            else (vals.runtimeError("Unknown operator: " + op))
+        if opCode == ast.OP_ADD then (return vals.FloatVal(fa + fb))
+        if opCode == ast.OP_SUB then (return vals.FloatVal(fa - fb))
+        if opCode == ast.OP_MUL then (return vals.FloatVal(fa * fb))
+        vals.runtimeError("Unknown operator: " + op)
     )
     def da = asDouble(a)
     def db = asDouble(b)
-    match op
-        case "+" then (vals.DoubleVal(da + db))
-        case "-" then (vals.DoubleVal(da - db))
-        case "*" then (vals.DoubleVal(da * db))
-        else (vals.runtimeError("Unknown operator: " + op))
+    if opCode == ast.OP_ADD then (return vals.DoubleVal(da + db))
+    if opCode == ast.OP_SUB then (return vals.DoubleVal(da - db))
+    if opCode == ast.OP_MUL then (return vals.DoubleVal(da * db))
+    vals.runtimeError("Unknown operator: " + op)
+)
+
+export def evalBinary = fn io (op: string, a: shared Val, b: shared Val, hook: shared CallHook?): shared Val -> (
+    evalBinaryCode(ast.binOpCode(op), op, a, b, hook)
 )
 
 # --- Scalar conversion built-ins (byte, short, int, long, float, double, bool, char, string) ---
@@ -1161,16 +1208,16 @@ def parseUnsignedInt64 = fn (digits: string, radix: int, raw: string): long -> (
 export def parseIntLit = fn (raw: string): shared Val -> (
     def clean = stripUnderscores(raw)
     if clean.startsWith("0x") or clean.startsWith("0X") then (
-        return vals.IntVal(parseUnsignedInt32(clean.substring(2), 16, raw))
+        return vals.intVal(parseUnsignedInt32(clean.substring(2), 16, raw))
     )
     if clean.startsWith("0b") or clean.startsWith("0B") then (
-        return vals.IntVal(parseUnsignedInt32(clean.substring(2), 2, raw))
+        return vals.intVal(parseUnsignedInt32(clean.substring(2), 2, raw))
     )
     if clean.startsWith("0o") or clean.startsWith("0O") then (
-        return vals.IntVal(parseUnsignedInt32(clean.substring(2), 8, raw))
+        return vals.intVal(parseUnsignedInt32(clean.substring(2), 8, raw))
     )
     try (
-        vals.IntVal(int(clean))
+        vals.intVal(int(clean))
     ) catch e: exception (
         vals.runtimeError(excMsg(e, "Invalid int literal: " + raw))
     )
@@ -1267,5 +1314,146 @@ export def parseDoubleLit = fn (raw: string): shared Val -> (
         vals.DoubleVal(double(clean))
     ) catch e: exception (
         vals.runtimeError(excMsg(e, "Invalid double literal: " + raw))
+    )
+)
+
+def tryDigitInRadix = fn (c: char, radix: int): int -> (
+    def d = if c >= '0' and c <= '9' then (
+        int(c) - int('0')
+    ) else if c >= 'a' and c <= 'f' then (
+        10 + int(c) - int('a')
+    ) else if c >= 'A' and c <= 'F' then (
+        10 + int(c) - int('A')
+    ) else (
+        -1
+    )
+    if d < 0 or d >= radix then (-1) else (d)
+)
+
+def tryParseUnsigned32 = fn (digits: string, radix: int): int? -> (
+    if digits.isEmpty() then (return null)
+    var acc = 0L
+    var i = 0
+    while i < digits.length() do (
+        def d = tryDigitInRadix(digits.charAt(i), radix)
+        if d < 0 then (return null)
+        acc = acc * long(radix) + long(d)
+        if acc > 0xFFFF_FFFFL then (return null)
+        i += 1
+    )
+    if acc >= 0x8000_0000L then (int(acc - 0x1_0000_0000L)) else (int(acc))
+)
+
+def tryParseUnsigned64 = fn (digits: string, radix: int): long? -> (
+    if digits.isEmpty() then (return null)
+    def shift = if radix == 16 then (60) else if radix == 8 then (61) else (63)
+    var acc = 0L
+    var i = 0
+    while i < digits.length() do (
+        def d = tryDigitInRadix(digits.charAt(i), radix)
+        if d < 0 then (return null)
+        if (acc >>> shift) != 0L then (return null)
+        acc = (acc << (64 - shift)) | long(d)
+        i += 1
+    )
+    acc
+)
+
+export def tryParseIntValue = fn (raw: string): int? -> (
+    def clean = stripUnderscores(raw)
+    if clean.startsWith("0x") or clean.startsWith("0X") then (
+        return tryParseUnsigned32(clean.substring(2), 16)
+    )
+    if clean.startsWith("0b") or clean.startsWith("0B") then (
+        return tryParseUnsigned32(clean.substring(2), 2)
+    )
+    if clean.startsWith("0o") or clean.startsWith("0O") then (
+        return tryParseUnsigned32(clean.substring(2), 8)
+    )
+    if clean.isEmpty() then (return null)
+    var acc = 0L
+    var i = 0
+    while i < clean.length() do (
+        def d = tryDigitInRadix(clean.charAt(i), 10)
+        if d < 0 then (return null)
+        acc = acc * 10L + long(d)
+        if acc > 2147483647L then (return null)
+        i += 1
+    )
+    int(acc)
+)
+
+export def tryParseLongValue = fn (raw: string): long? -> (
+    var clean = stripUnderscores(raw)
+    if clean.endsWith("L") or clean.endsWith("l") then (
+        clean = clean.substring(0, clean.length() - 1)
+    )
+    if clean.startsWith("0x") or clean.startsWith("0X") then (
+        return tryParseUnsigned64(clean.substring(2), 16)
+    )
+    if clean.startsWith("0b") or clean.startsWith("0B") then (
+        return tryParseUnsigned64(clean.substring(2), 2)
+    )
+    if clean.startsWith("0o") or clean.startsWith("0O") then (
+        return tryParseUnsigned64(clean.substring(2), 8)
+    )
+    if clean.isEmpty() then (return null)
+    var acc = 0L
+    var i = 0
+    while i < clean.length() do (
+        def d = tryDigitInRadix(clean.charAt(i), 10)
+        if d < 0 then (return null)
+        if acc > 922337203685477580L or (acc == 922337203685477580L and d > 7) then (
+            return null
+        )
+        acc = acc * 10L + long(d)
+        i += 1
+    )
+    acc
+)
+
+export def tryParseFloatValue = fn (raw: string): float? -> (
+    var clean = stripUnderscores(raw)
+    if clean.endsWith("f") or clean.endsWith("F") then (
+        clean = clean.substring(0, clean.length() - 1)
+    )
+    if clean.isEmpty() then (return null)
+    if clean.startsWith("0x") or clean.startsWith("0X") then (
+        var pIdx = clean.indexOf("p")
+        if pIdx < 0 then (pIdx = clean.indexOf("P"))
+        if pIdx < 2 then (return null)
+        return try (
+            float(parseHexDoubleBody(clean))
+        ) catch _: exception (
+            null
+        )
+    )
+    try (
+        float(clean)
+    ) catch _: exception (
+        null
+    )
+)
+
+export def tryParseDoubleValue = fn (raw: string): double? -> (
+    var clean = stripUnderscores(raw)
+    if clean.endsWith("d") or clean.endsWith("D") then (
+        clean = clean.substring(0, clean.length() - 1)
+    )
+    if clean.isEmpty() then (return null)
+    if clean.startsWith("0x") or clean.startsWith("0X") then (
+        var pIdx = clean.indexOf("p")
+        if pIdx < 0 then (pIdx = clean.indexOf("P"))
+        if pIdx < 2 then (return null)
+        return try (
+            parseHexDoubleBody(clean)
+        ) catch _: exception (
+            null
+        )
+    )
+    try (
+        double(clean)
+    ) catch _: exception (
+        null
     )
 )

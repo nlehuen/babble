@@ -591,8 +591,20 @@ def lowerFrame = fn io (f: LocalFrame): int -> (
     checked("a coordinate frame", wasm.raytracer.localFrame(c.x, c.y, c.z, f.yawDeg, f.pitchDeg, f.rollDeg))
 )
 
-def lowerMaterial = fn io (m: Material): int -> (
-    if m is Lambertian then (
+def MatCache = class (
+    def mats: mut list of Material,
+    def handles: mut list of int
+)
+
+def lowerMaterial = fn io (m: shared Material, cache: mut MatCache): int -> (
+    var i = 0
+    while i < cache.mats.size() do (
+        if same(cache.mats.get(i), m) then (
+            return cache.handles.get(i)
+        )
+        i += 1
+    )
+    def handle = if m is Lambertian then (
         def a = m.albedo
         checked("a material", wasm.raytracer.lambertian(a.x, a.y, a.z))
     ) else if m is CosineLambertian then (
@@ -617,6 +629,9 @@ def lowerMaterial = fn io (m: Material): int -> (
     ) else (
         throw exception("Unsupported Material in raytracer.wasm")
     )
+    cache.mats.add(m)
+    cache.handles.add(handle)
+    handle
 )
 
 def lowerSdf = fn io (s: Sdf): int -> (
@@ -694,16 +709,16 @@ def lowerSdf = fn io (s: Sdf): int -> (
     )
 )
 
-def lowerField = fn io (f: MaterialField): int -> (
+def lowerField = fn io (f: MaterialField, cache: mut MatCache): int -> (
     if f is SolidMaterialField then (
-        checked("a material field", wasm.raytracer.fieldSolid(lowerMaterial(f.mat)))
+        checked("a material field", wasm.raytracer.fieldSolid(lowerMaterial(f.mat, cache)))
     ) else if f is TileFloorMaterialField then (
         checked(
             "a material field",
             wasm.raytracer.fieldTileFloor(
-                lowerMaterial(f.matDark),
-                lowerMaterial(f.matLight),
-                lowerMaterial(f.matGrout),
+                lowerMaterial(f.matDark, cache),
+                lowerMaterial(f.matLight, cache),
+                lowerMaterial(f.matGrout, cache),
                 f.tileSize,
                 f.groutWidth
             )
@@ -714,8 +729,8 @@ def lowerField = fn io (f: MaterialField): int -> (
             wasm.raytracer.fieldSdfThreshold(
                 lowerSdf(f.sdf),
                 f.threshold,
-                lowerMaterial(f.insideMat),
-                lowerField(f.outsideField)
+                lowerMaterial(f.insideMat, cache),
+                lowerField(f.outsideField, cache)
             )
         )
     ) else if f is ToonBodyMaterialField then (
@@ -726,10 +741,10 @@ def lowerField = fn io (f: MaterialField): int -> (
                 lowerSdf(f.legs),
                 lowerSdf(f.toes),
                 lowerSdf(f.bellyRegion),
-                lowerMaterial(f.matBody),
-                lowerMaterial(f.matBelly),
-                lowerMaterial(f.matCream),
-                lowerMaterial(f.matInk)
+                lowerMaterial(f.matBody, cache),
+                lowerMaterial(f.matBelly, cache),
+                lowerMaterial(f.matCream, cache),
+                lowerMaterial(f.matInk, cache)
             )
         )
     ) else if f is ToonFrillMaterialField then (
@@ -740,11 +755,11 @@ def lowerField = fn io (f: MaterialField): int -> (
                 lowerSdf(f.osteoderms),
                 lowerFrame(f.headFrame),
                 lowerFrame(f.frillFrame),
-                lowerMaterial(f.matFrill),
-                lowerMaterial(f.matFrillRim),
-                lowerMaterial(f.matCream),
-                lowerMaterial(f.matSoftCrease),
-                lowerMaterial(f.matInk)
+                lowerMaterial(f.matFrill, cache),
+                lowerMaterial(f.matFrillRim, cache),
+                lowerMaterial(f.matCream, cache),
+                lowerMaterial(f.matSoftCrease, cache),
+                lowerMaterial(f.matInk, cache)
             )
         )
     ) else if f is ToonFaceMaterialField then (
@@ -752,11 +767,11 @@ def lowerField = fn io (f: MaterialField): int -> (
             "a material field",
             wasm.raytracer.fieldToonFace(
                 lowerFrame(f.headFrame),
-                lowerMaterial(f.matHead),
-                lowerMaterial(f.matCheek),
-                lowerMaterial(f.matWhite),
-                lowerMaterial(f.matEyeDark),
-                lowerMaterial(f.matInk)
+                lowerMaterial(f.matHead, cache),
+                lowerMaterial(f.matCheek, cache),
+                lowerMaterial(f.matWhite, cache),
+                lowerMaterial(f.matEyeDark, cache),
+                lowerMaterial(f.matInk, cache)
             )
         )
     ) else if f is ToonPacifierMaterialField then (
@@ -765,9 +780,9 @@ def lowerField = fn io (f: MaterialField): int -> (
             wasm.raytracer.fieldToonPacifier(
                 lowerSdf(f.ringSdf),
                 lowerSdf(f.buttonSdf),
-                lowerMaterial(f.matPacifier),
-                lowerMaterial(f.matPacifierDark),
-                lowerMaterial(f.matInk)
+                lowerMaterial(f.matPacifier, cache),
+                lowerMaterial(f.matPacifierDark, cache),
+                lowerMaterial(f.matInk, cache)
             )
         )
     ) else (
@@ -775,20 +790,20 @@ def lowerField = fn io (f: MaterialField): int -> (
     )
 )
 
-def lowerShape = fn io (h: Hittable): int -> (
+def lowerShape = fn io (h: Hittable, cache: mut MatCache): int -> (
     if h is Sphere then (
         def c = h.center
-        checked("a shape", wasm.raytracer.sphere(c.x, c.y, c.z, h.radius, lowerMaterial(h.mat)))
+        checked("a shape", wasm.raytracer.sphere(c.x, c.y, c.z, h.radius, lowerMaterial(h.mat, cache)))
     ) else if h is Quad then (
         def q = h.q
         def u = h.u
         def v = h.v
-        checked("a shape", wasm.raytracer.quad(q.x, q.y, q.z, u.x, u.y, u.z, v.x, v.y, v.z, lowerMaterial(h.mat)))
+        checked("a shape", wasm.raytracer.quad(q.x, q.y, q.z, u.x, u.y, u.z, v.x, v.y, v.z, lowerMaterial(h.mat, cache)))
     ) else if h is Triangle then (
         def a = h.a
         def b = h.b
         def c = h.c
-        checked("a shape", wasm.raytracer.triangle(a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z, lowerMaterial(h.mat)))
+        checked("a shape", wasm.raytracer.triangle(a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z, lowerMaterial(h.mat, cache)))
     ) else if h is QuadLight then (
         def q = h.q
         def u = h.u
@@ -798,12 +813,12 @@ def lowerShape = fn io (h: Hittable): int -> (
     ) else if h is Box then (
         def a = h.a
         def b = h.b
-        checked("a shape", wasm.raytracer.box(a.x, a.y, a.z, b.x, b.y, b.z, lowerMaterial(h.mat)))
+        checked("a shape", wasm.raytracer.box(a.x, a.y, a.z, b.x, b.y, b.z, lowerMaterial(h.mat, cache)))
     ) else if h is Translate then (
         def d = h.offset
-        checked("a shape", wasm.raytracer.translate(lowerShape(h.target), d.x, d.y, d.z))
+        checked("a shape", wasm.raytracer.translate(lowerShape(h.target, cache), d.x, d.y, d.z))
     ) else if h is RotateY then (
-        checked("a shape", wasm.raytracer.rotateY(lowerShape(h.target), h.angleDeg))
+        checked("a shape", wasm.raytracer.rotateY(lowerShape(h.target, cache), h.angleDeg))
     ) else if h is RaymarchedSdf then (
         def mf = h.materialField
         def om = h.outlineMat
@@ -811,14 +826,14 @@ def lowerShape = fn io (h: Hittable): int -> (
             "a shape",
             wasm.raytracer.raymarch(
                 lowerSdf(h.sdf),
-                lowerMaterial(h.mat),
-                if mf != null then (lowerField(mf)) else (-1),
+                lowerMaterial(h.mat, cache),
+                if mf != null then (lowerField(mf, cache)) else (-1),
                 h.maxSteps,
                 h.hitEps,
                 h.normalEps,
                 h.stepScale,
                 h.bboxPadding,
-                if om != null then (lowerMaterial(om)) else (-1),
+                if om != null then (lowerMaterial(om, cache)) else (-1),
                 h.outlineWidth
             )
         )
@@ -827,19 +842,19 @@ def lowerShape = fn io (h: Hittable): int -> (
     )
 )
 
-def addHittable = fn io (h: Hittable): void -> (
+def addHittable = fn io (h: Hittable, cache: mut MatCache): void -> (
     if h is HittableGroup then (
         for item in h.items do (
-            addHittable(item)
+            addHittable(item, cache)
         )
     ) else if h is HittableList then (
         var i = 0
         while i < h.size() do (
-            addHittable(h.get(i))
+            addHittable(h.get(i), cache)
             i += 1
         )
     ) else (
-        checked("a shape", wasm.raytracer.add(lowerShape(h)))
+        checked("a shape", wasm.raytracer.add(lowerShape(h, cache)))
     )
     null
 )
@@ -859,14 +874,15 @@ export def render = fn io (
     seed: int = -1
 ): string -> (
     wasm.raytracer.reset()
+    def cache = MatCache(list(), list())
 
     if target is Scene then (
-        addHittable(target.world)
+        addHittable(target.world, cache)
     ) else if target is Hittable then (
-        addHittable(target)
+        addHittable(target, cache)
     ) else (
         for h in target do (
-            addHittable(h)
+            addHittable(h, cache)
         )
     )
 

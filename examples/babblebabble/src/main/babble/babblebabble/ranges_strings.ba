@@ -15,17 +15,26 @@ export def makeRange = fn io (lo: shared Val, hi: shared Val, inclusive: bool, h
     if lo is vals.CharVal and hi is vals.CharVal then (
         return vals.RangeVal(vals.RangeKind.CHAR, lo, hi, inclusive, vals.IntVal(1), false)
     )
-    if ops.isNumber(lo) and ops.isNumber(hi) then (
-        def rlo = ops.numericRank(lo)!
-        def rhi = ops.numericRank(hi)!
+    def rlo = lo.numRank()
+    def rhi = hi.numRank()
+    if rlo >= 0 and rhi >= 0 then (
         def mr = if rlo > rhi then (rlo) else (rhi)
-        match mr
-            case ops.NumericRank.BYTE then (return vals.RangeVal(vals.RangeKind.INT, lo, hi, inclusive, vals.IntVal(1), false))
-            case ops.NumericRank.SHORT then (return vals.RangeVal(vals.RangeKind.INT, vals.ShortVal(short(ops.asInt(lo))), vals.ShortVal(short(ops.asInt(hi))), inclusive, vals.IntVal(1), false))
-            case ops.NumericRank.INT then (return vals.RangeVal(vals.RangeKind.INT, vals.IntVal(ops.asInt(lo)), vals.IntVal(ops.asInt(hi)), inclusive, vals.IntVal(1), false))
-            case ops.NumericRank.LONG then (return vals.RangeVal(vals.RangeKind.LONG, vals.LongVal(ops.asLong(lo)), vals.LongVal(ops.asLong(hi)), inclusive, vals.LongVal(1L), false))
-            case ops.NumericRank.FLOAT then (return vals.RangeVal(vals.RangeKind.DOUBLE, vals.FloatVal(ops.asFloat(lo)), vals.FloatVal(ops.asFloat(hi)), inclusive, vals.FloatVal(1.0f), false))
-            case ops.NumericRank.DOUBLE then (return vals.RangeVal(vals.RangeKind.DOUBLE, vals.DoubleVal(ops.asDouble(lo)), vals.DoubleVal(ops.asDouble(hi)), inclusive, vals.DoubleVal(1.0), false))
+        if mr == vals.RANK_BYTE then (
+            return vals.RangeVal(vals.RangeKind.INT, lo, hi, inclusive, vals.intVal(1), false)
+        )
+        if mr == vals.RANK_SHORT then (
+            return vals.RangeVal(vals.RangeKind.INT, vals.ShortVal(short(ops.asInt(lo))), vals.ShortVal(short(ops.asInt(hi))), inclusive, vals.intVal(1), false)
+        )
+        if mr == vals.RANK_INT then (
+            return vals.RangeVal(vals.RangeKind.INT, vals.intVal(ops.asInt(lo)), vals.intVal(ops.asInt(hi)), inclusive, vals.intVal(1), false)
+        )
+        if mr == vals.RANK_LONG then (
+            return vals.RangeVal(vals.RangeKind.LONG, vals.LongVal(ops.asLong(lo)), vals.LongVal(ops.asLong(hi)), inclusive, vals.LongVal(1L), false)
+        )
+        if mr == vals.RANK_FLOAT then (
+            return vals.RangeVal(vals.RangeKind.DOUBLE, vals.FloatVal(ops.asFloat(lo)), vals.FloatVal(ops.asFloat(hi)), inclusive, vals.FloatVal(1.0f), false)
+        )
+        return vals.RangeVal(vals.RangeKind.DOUBLE, vals.DoubleVal(ops.asDouble(lo)), vals.DoubleVal(ops.asDouble(hi)), inclusive, vals.DoubleVal(1.0), false)
     )
     if lo is vals.InstanceVal and lo.cls.isEnum then (
         if hi is vals.InstanceVal and hi.cls.isEnum and lo.cls.id == hi.cls.id then (

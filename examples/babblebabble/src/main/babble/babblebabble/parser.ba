@@ -1046,7 +1046,13 @@ def parsePratt = fn volatile (c: mut Cursor, minPrec: int, allowExprLevel: bool)
                 def opTok = c.advance()
                 c.skipNls()
                 def right = parsePratt(c, 9, false)
-                left = ast.BinaryExpr(opTok.text, left, right, pt.spanFrom(left.span, right.span))
+                left = ast.BinaryExpr(
+                    opTok.text,
+                    left,
+                    right,
+                    pt.spanFrom(left.span, right.span),
+                    ast.binOpCode(opTok.text)
+                )
             )
             if infixPrec(c) == 8 then (
                 def nextOp = if c.curKind() == tok.TokenKind.TK_NOT then ("not in") else (c.cur().text)
@@ -1064,7 +1070,13 @@ def parsePratt = fn volatile (c: mut Cursor, minPrec: int, allowExprLevel: bool)
             def opTok = c.advance()
             c.skipNls()
             def right = parsePratt(c, 2, true)
-            left = ast.AssignExpr(opTok.text, left, right, pt.spanFrom(left.span, right.span))
+            left = ast.AssignExpr(
+                opTok.text,
+                left,
+                right,
+                pt.spanFrom(left.span, right.span),
+                ast.assignBaseOpCode(opTok.text)
+            )
             isStmtPrefix = false
             continue
         )
@@ -1073,9 +1085,21 @@ def parsePratt = fn volatile (c: mut Cursor, minPrec: int, allowExprLevel: bool)
         def rhsExprLevel = prec <= 3
         def right = parsePratt(c, prec + 1, rhsExprLevel)
         if prec == 6 or prec == 3 then (
-            left = ast.BoolOpExpr(opTok.text, left, right, pt.spanFrom(left.span, right.span))
+            left = ast.BoolOpExpr(
+                opTok.text,
+                left,
+                right,
+                pt.spanFrom(left.span, right.span),
+                if opTok.text == "and" then (1) else (2)
+            )
         ) else (
-            left = ast.BinaryExpr(opTok.text, left, right, pt.spanFrom(left.span, right.span))
+            left = ast.BinaryExpr(
+                opTok.text,
+                left,
+                right,
+                pt.spanFrom(left.span, right.span),
+                ast.binOpCode(opTok.text)
+            )
         )
         isStmtPrefix = false
     )
