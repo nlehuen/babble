@@ -255,6 +255,7 @@ Both gaps rejected race-free, pure-enough code. Both were reduced to the smalles
 ```babble
 def leaf = fn io threadsafe (n: int): mut list of int -> (
     if n > 0 then (return grow(n - 1))
+    println("bottom")
     list of int ()
 )
 def grow = fn io threadsafe (n: int): mut list of int -> (
@@ -267,15 +268,15 @@ println(grow(3).size())
 
 ```text
 Error: Function leaf declared threadsafe violates threadsafe guarantee (line 1)
-Error: Function grow declared threadsafe violates threadsafe guarantee (line 5)
+Error: Function grow declared threadsafe violates threadsafe guarantee (line 6)
 ```
 
-Every list is freshly allocated and nothing is shared, so the program is race-free. The controls isolate the cause:
+The `println` makes `io` real: `leaf` prints once, at the bottom of the recursion, and `grow` is `io` because it calls `leaf`. It stands in for the `babblebabble` evaluator, whose functions print guest output, must be `threadsafe` to run in host `parallel` branches, and are mutually recursive (`evalExpr` calls `evalCallExpr`, which calls `evalExpr`). Every list is freshly allocated and nothing is shared, so the program is race-free. With `BIP070-I1` it prints `bottom`, then `4`. The controls isolate the cause:
 
 |                            Variant                             |  Result  |
 |----------------------------------------------------------------|----------|
 | Same program with plain `fn io` (no `threadsafe` declared)     | Accepted |
-| Same program with pure functions (`fn (n: int)`)               | Accepted |
+| Same program with pure functions (`fn (n: int)`), no `println` | Accepted |
 | Self-recursion (`grow` calls `grow`), `fn io threadsafe`       | Accepted |
 | No recursion (`leaf` does not call `grow`), `fn io threadsafe` | Accepted |
 | Both functions declare `mut unique list of int` returns        | Accepted |
