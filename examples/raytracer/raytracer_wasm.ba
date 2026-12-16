@@ -5,13 +5,13 @@
     to WebAssembly 3.0 (WasmGC) and streams gamma-corrected RGB pixels row-by-row into
     an HTML5 <canvas> via the thin io/wasm/canvas.ba adapter.
 
-    Compile:
-        java -jar target/babble-1.0-SNAPSHOT.jar -compile -target wasm-js \
+    Compile (or run `mvn -B -f examples/raytracer/pom.xml package`):
+        java -jar babble-cli/target/babble-cli-1.0-SNAPSHOT.jar -compile -target wasm-js \
             examples/raytracer/raytracer_wasm.ba \
             -o examples/raytracer/raytracer_wasm.wasm
 
     Serve over HTTP (with proper .html/.js/.mjs/.wasm MIME types):
-        java -jar target/babble-1.0-SNAPSHOT.jar -dev-server -d examples/raytracer -p 8080
+        java -jar babble-cli/target/babble-cli-1.0-SNAPSHOT.jar -dev-server -d examples/raytracer -p 8080
     Then open http://127.0.0.1:8080/wasm_canvas.html.
 #)
 

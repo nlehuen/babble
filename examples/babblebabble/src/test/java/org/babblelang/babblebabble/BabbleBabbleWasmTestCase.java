@@ -10,6 +10,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import javax.script.SimpleScriptContext;
 import org.babblelang.analysis.CompilationTarget;
 import org.babblelang.compiler.Babblec;
@@ -32,8 +34,7 @@ public class BabbleBabbleWasmTestCase {
             BabbleBabblePaths.resolve(
                     "examples/babblebabble/src/main/babble/babblebabble/wasm_playground.ba");
 
-    private static final Path PLAYGROUND_HTML_DIR =
-            BabbleBabblePaths.resolve("examples/babblebabble");
+    static final Path PLAYGROUND_HTML_DIR = BabbleBabblePaths.resolve("examples/babblebabble");
 
     @Test
     public void compilesAndExecutesGuestBabbleInWasmAtO1AndO2(@TempDir Path tmp) throws Exception {
@@ -403,18 +404,12 @@ public class BabbleBabbleWasmTestCase {
 
             Path sharedScenesDir = BabbleBabblePaths.resolve("examples/raytracer/scenes");
             Path copiedScenesDir = PLAYGROUND_HTML_DIR.resolve("target/scenes");
-            for (String sceneName :
-                    List.of(
-                            "weekend_cover",
-                            "three_spheres",
-                            "triceratops",
-                            "cornell_box",
-                            "sdf_cube",
-                            "sdf_sculpture",
-                            "fractal_terrain")) {
-                Assertions.assertTrue(
-                        resp.body().contains("value=\"" + sceneName + "\""),
-                        "playground.html should list preset " + sceneName);
+            List<String> sceneNames = extractRaytracerSceneOptions(resp.body());
+            Assertions.assertTrue(
+                    sceneNames.size() >= 6,
+                    "Expected >= 6 raytracer scene presets in playground.html, got: "
+                            + sceneNames);
+            for (String sceneName : sceneNames) {
                 Assertions.assertTrue(
                         Files.exists(sharedScenesDir.resolve(sceneName + ".ba")),
                         "Missing shared scene " + sceneName + ".ba");
@@ -437,11 +432,33 @@ public class BabbleBabbleWasmTestCase {
         }
     }
 
+    static List<String> extractRaytracerSceneOptions(String html) {
+        Matcher groupMatcher =
+                Pattern.compile(
+                                "<optgroup\\b[^>]*label=\"Raytracer[^\"]*\"[^>]*>(.*?)</optgroup>",
+                                Pattern.DOTALL)
+                        .matcher(html);
+        Assertions.assertTrue(
+                groupMatcher.find(), "Missing Raytracer <optgroup> in playground.html");
+        Matcher optMatcher =
+                Pattern.compile("<option\\b[^>]*value=\"([^\"]+)\"").matcher(groupMatcher.group(1));
+        List<String> scenes = new ArrayList<>();
+        while (optMatcher.find()) {
+            scenes.add(optMatcher.group(1));
+        }
+        return scenes;
+    }
+
     @Test
     public void playgroundScriptsInitializeRunAndOrbitInNode(@TempDir Path tmp) throws Exception {
         Assumptions.assumeTrue(isNodeAvailable(), "Node.js with Wasm 3.0 required");
 
-        for (String file : List.of("playground.html", "playground.js", "playground-worker.js")) {
+        String playgroundHtml =
+                Files.readString(
+                        PLAYGROUND_HTML_DIR.resolve("playground.html"), StandardCharsets.UTF_8);
+        List<String> sceneNames = extractRaytracerSceneOptions(playgroundHtml);
+        for (String file :
+                List.of("playground.html", "playground.css", "playground.js", "playground-worker.js")) {
             Files.copy(PLAYGROUND_HTML_DIR.resolve(file), tmp.resolve(file));
         }
         Files.createDirectories(tmp.resolve("guest"));
@@ -450,8 +467,8 @@ public class BabbleBabbleWasmTestCase {
                 tmp.resolve("guest/raytracer.ba"));
         Path scenesDir = BabbleBabblePaths.resolve("examples/raytracer/scenes");
         Files.createDirectories(tmp.resolve("scenes"));
-        for (String scene : List.of("weekend_cover.ba", "three_spheres.ba")) {
-            Files.copy(scenesDir.resolve(scene), tmp.resolve("scenes/" + scene));
+        for (String scene : sceneNames) {
+            Files.copy(scenesDir.resolve(scene + ".ba"), tmp.resolve("scenes/" + scene + ".ba"));
         }
 
         byte[] dummyWasm = new byte[] {0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00};
@@ -499,6 +516,10 @@ public class BabbleBabbleWasmTestCase {
                 """
                 export async function runWasmBytes(_bytes, { host }) {
                   const src = host.playground.getSource();
+                  if (src.includes('SLOW_STOP_PROBE')) {
+                    await new Promise((r) => setTimeout(r, 10000));
+                    return;
+                  }
                   if (src.includes('rt.render(')) {
                     const facade = host.playground.loadModule('raytracer.ba');
                     if (!facade || !facade.includes('export def render')) {
@@ -509,7 +530,7 @@ public class BabbleBabbleWasmTestCase {
                     return;
                   }
                   host.playground.writeOut('Point=Point(3, 4)\\n');
-                  host.playground.writeResult('68');
+                  host.playground.writeResult('80');
                 }
                 """,
                 StandardCharsets.UTF_8);
@@ -520,6 +541,7 @@ public class BabbleBabbleWasmTestCase {
                 const fs = require('node:fs');
                 const path = require('node:path');
                 const { pathToFileURL } = require('node:url');
+                const { Worker: NodeWorker } = require('node:worker_threads');
 
                 const [dir, serverUrl] = process.argv.slice(1);
                 const html = fs.readFileSync(path.join(dir, 'playground.html'), 'utf8');
@@ -559,21 +581,34 @@ public class BabbleBabbleWasmTestCase {
                   ...extra,
                 });
 
-                const els = {
-                  editor: makeEl(),
-                  output: makeEl(),
-                  status: makeEl({ textContent: 'Loading babblebabble.wasm...' }),
-                  runBtn: makeEl({ disabled: true }),
-                  stopBtn: makeEl({ disabled: true }),
-                  preset: makeEl({ value: selectedMatch[1] }),
-                  canvas: makeEl({ hidden: true }),
-                };
+                const els = {};
+                const idRe = /<([a-z0-9]+)\\b([^>]*\\bid="([^"]+)"[^>]*)>/gi;
+                let idMatch;
+                while ((idMatch = idRe.exec(html)) !== null) {
+                  const tag = idMatch[1].toLowerCase();
+                  const attrs = idMatch[2];
+                  const id = idMatch[3];
+                  const widthMatch = /\\bwidth="(\\d+)"/i.exec(attrs);
+                  const heightMatch = /\\bheight="(\\d+)"/i.exec(attrs);
+                  const extra = {
+                    disabled: /\\bdisabled\\b/i.test(attrs),
+                    hidden: /\\bhidden\\b/i.test(attrs),
+                  };
+                  if (widthMatch) extra.width = Number(widthMatch[1]);
+                  if (heightMatch) extra.height = Number(heightMatch[1]);
+                  if (tag === 'select') extra.value = selectedMatch[1];
+                  if (id === 'status') {
+                    const textMatch = /<span\\b[^>]*\\bid="status"[^>]*>([^<]*)<\\/span>/i.exec(html);
+                    if (textMatch) extra.textContent = textMatch[1];
+                  }
+                  els[id] = makeEl(extra);
+                }
 
                 globalThis.window = {
                   location: { href: pathToFileURL(path.join(dir, 'playground.html')).href },
                 };
                 globalThis.document = {
-                  getElementById: (id) => els[id],
+                  getElementById: (id) => (Object.hasOwn(els, id) ? els[id] : null),
                   createTextNode: (text) => ({ textContent: String(text) }),
                   createElement: () => makeEl(),
                 };
@@ -585,52 +620,68 @@ public class BabbleBabbleWasmTestCase {
                   return origFetch(url, init);
                 };
 
-                let workerSeq = 0;
+                const workerBootstrap = `
+                  const { parentPort, workerData } = require('node:worker_threads');
+                  const queue = [];
+                  let ready = false;
+                  const listeners = {};
+                  globalThis.self = {
+                    addEventListener(type, fn) {
+                      (listeners[type] ||= []).push(fn);
+                    },
+                    postMessage(data, transfer) {
+                      parentPort.postMessage(data, transfer);
+                    },
+                  };
+                  parentPort.on('message', (data) => {
+                    if (!ready) { queue.push(data); return; }
+                    for (const fn of listeners.message || []) fn({ data });
+                  });
+                  import(workerData.workerUrl).then(() => {
+                    ready = true;
+                    for (const data of queue.splice(0)) {
+                      for (const fn of listeners.message || []) fn({ data });
+                    }
+                  }).catch((err) => {
+                    parentPort.postMessage({ __workerInitError: err && err.stack ? err.stack : String(err) });
+                  });
+                `;
+
                 globalThis.Worker = class {
                   constructor(url) {
                     this.pageListeners = {};
-                    this.workerListeners = {};
-                    this.queue = [];
-                    this.ready = false;
                     this.terminated = false;
-                    const worker = this;
-                    globalThis.self = {
-                      addEventListener(type, fn) {
-                        (worker.workerListeners[type] ||= []).push(fn);
-                      },
-                      postMessage(data) {
-                        setTimeout(() => {
-                          if (worker.terminated) return;
-                          for (const fn of worker.pageListeners.message || []) fn({ data });
-                        }, 0);
-                      },
-                    };
-                    const workerUrl =
-                      pathToFileURL(path.resolve(dir, url)).href + '?w=' + (++workerSeq);
-                    import(workerUrl)
-                      .then(() => {
-                        worker.ready = true;
-                        for (const msg of worker.queue.splice(0)) worker.deliver(msg);
-                      })
-                      .catch((err) => {
-                        for (const fn of worker.pageListeners.error || []) fn(err);
-                      });
+                    const workerUrl = pathToFileURL(path.resolve(dir, url)).href;
+                    this.inner = new NodeWorker(workerBootstrap, {
+                      eval: true,
+                      workerData: { workerUrl },
+                    });
+                    this.inner.on('message', (data) => {
+                      if (this.terminated) return;
+                      if (data && data.__workerInitError) {
+                        for (const fn of this.pageListeners.error || []) {
+                          fn({ message: data.__workerInitError });
+                        }
+                        return;
+                      }
+                      for (const fn of this.pageListeners.message || []) fn({ data });
+                    });
+                    this.inner.on('error', (err) => {
+                      if (this.terminated) return;
+                      for (const fn of this.pageListeners.error || []) {
+                        fn({ message: err && err.message ? err.message : String(err) });
+                      }
+                    });
                   }
                   addEventListener(type, fn) {
                     (this.pageListeners[type] ||= []).push(fn);
                   }
-                  deliver(data) {
-                    if (this.terminated) return;
-                    for (const fn of this.workerListeners.message || []) fn({ data });
-                  }
                   postMessage(data) {
-                    if (this.terminated) return;
-                    if (this.ready) this.deliver(data);
-                    else this.queue.push(data);
+                    if (!this.terminated) this.inner.postMessage(data);
                   }
                   terminate() {
                     this.terminated = true;
-                    this.queue.length = 0;
+                    return this.inner.terminate();
                   }
                 };
 
@@ -733,11 +784,25 @@ public class BabbleBabbleWasmTestCase {
                     els.output.textContent.includes('Point=Point(3, 4)'),
                     els.output.textContent,
                   );
-                  assert.ok(els.output.textContent.includes('=> 68'), els.output.textContent);
-                })().catch((err) => {
-                  console.error(err);
-                  process.exit(1);
-                });
+                  assert.ok(els.output.textContent.includes('=> 80'), els.output.textContent);
+
+                  els.editor.value = '// SLOW_STOP_PROBE';
+                  els.runBtn.dispatch('click');
+                  await waitFor(
+                    () => els.runBtn.disabled && !els.stopBtn.disabled && els.status.textContent === 'Running...',
+                    'slow run start',
+                  );
+                  els.stopBtn.dispatch('click');
+                  assert.equal(els.runBtn.disabled, false);
+                  assert.equal(els.stopBtn.disabled, true);
+                  assert.equal(els.status.textContent, 'Stopped');
+                  assert.ok(els.output.textContent.includes('Execution stopped by user.'));
+                })()
+                  .then(() => process.exit(0))
+                  .catch((err) => {
+                    console.error(err);
+                    process.exit(1);
+                  });
                 """;
 
         try (DevServer server =

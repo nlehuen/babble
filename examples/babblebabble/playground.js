@@ -114,28 +114,29 @@ const preset = document.getElementById('preset');
 const canvas = document.getElementById('canvas');
 const ctx = canvas.getContext('2d');
 
-let mjsUrl = null;
-let wasmBytes = null;
-let rtMjsUrl = null;
-let rtWasmBytes = null;
-const guestModules = {};
-let imageData = null;
-let worker = null;
-
-// Orbit angles (degrees) applied on top of the scene's camera; dragging the image changes them.
-let orbitYaw = 0;
-let orbitPitch = 0;
-let canOrbit = false; // the last run rendered, so its world can be traced again
-let drag = null; // { x, y, yaw, pitch } while dragging
-let orbitBusy = false; // an orbit render is running in the worker
-let orbitPending = false; // a full-quality render is owed once the previews stop
-let sentAngles = ''; // the angles of the last orbit request
-let runSeq = 0;
-let activeRunId = 0;
+const state = {
+  mjsUrl: null,
+  wasmBytes: null,
+  rtMjsUrl: null,
+  rtWasmBytes: null,
+  guestModules: {},
+  imageData: null,
+  worker: null,
+  // Orbit angles (degrees) applied on top of the scene's camera; dragging the image changes them.
+  orbitYaw: 0,
+  orbitPitch: 0,
+  canOrbit: false, // the last run rendered, so its world can be traced again
+  drag: null, // { x, y, yaw, pitch } while dragging
+  orbitBusy: false, // an orbit render is running in the worker
+  orbitPending: false, // a full-quality render is owed once the previews stop
+  sentAngles: '', // the angles of the last orbit request
+  runSeq: 0,
+  activeRunId: 0,
+};
 
 function resetOrbit() {
-  orbitYaw = 0;
-  orbitPitch = 0;
+  state.orbitYaw = 0;
+  state.orbitPitch = 0;
 }
 
 async function loadPreset(name, onlyIfEmpty = false) {
@@ -163,48 +164,44 @@ async function loadPreset(name, onlyIfEmpty = false) {
   }
 }
 
-const initialPreset = loadPreset(preset.value, true);
-preset.addEventListener('change', () => {
-  loadPreset(preset.value);
-});
-
 function ensureWorker() {
-  if (worker) return worker;
-  worker = new Worker('./playground-worker.js', { type: 'module' });
+  if (state.worker) return state.worker;
+  const worker = new Worker('./playground-worker.js', { type: 'module' });
+  state.worker = worker;
   worker.addEventListener('message', (event) => {
     const { id, type } = event.data;
-    if (id !== activeRunId) return;
+    if (id !== state.activeRunId) return;
     if (type === 'begin') {
       const { width, height } = event.data;
-      if (canvas.width !== width || canvas.height !== height || !imageData) {
+      if (canvas.width !== width || canvas.height !== height || !state.imageData) {
         canvas.width = width;
         canvas.height = height;
         canvas.style.width = Math.min(width * 2, 860) + 'px';
-        imageData = ctx.createImageData(width, height);
+        state.imageData = ctx.createImageData(width, height);
       }
       canvas.hidden = false;
-      if (!orbitBusy) {
+      if (!state.orbitBusy) {
         status.textContent = 'Rendering ' + width + 'x' + height + ' in raytracer.wasm...';
       }
       return;
     }
     if (type === 'rows') {
       const { y0, rows } = event.data;
-      if (!imageData) return;
-      imageData.data.set(rows, y0 * imageData.width * 4);
-      const rowCount = rows.length / (imageData.width * 4);
-      ctx.putImageData(imageData, 0, 0, 0, y0, imageData.width, rowCount);
+      if (!state.imageData) return;
+      state.imageData.data.set(rows, y0 * state.imageData.width * 4);
+      const rowCount = rows.length / (state.imageData.width * 4);
+      ctx.putImageData(state.imageData, 0, 0, 0, y0, state.imageData.width, rowCount);
       return;
     }
     const { stdout, result, error, ms } = event.data;
-    activeRunId = 0;
+    state.activeRunId = 0;
     stopBtn.disabled = true;
     runBtn.disabled = false;
-    if (orbitBusy) {
+    if (state.orbitBusy) {
       orbitDone(error, ms);
       return;
     }
-    canOrbit = !error && !canvas.hidden;
+    state.canOrbit = !error && !canvas.hidden;
 
     if (stdout) {
       output.appendChild(document.createTextNode(stdout));
@@ -221,13 +218,16 @@ function ensureWorker() {
       output.appendChild(div);
     }
     status.textContent =
-      'Ran in ' + ms + ' ms' + (canOrbit ? ' (drag the image to orbit, double-click to reset)' : '');
+      'Ran in ' +
+      ms +
+      ' ms' +
+      (state.canOrbit ? ' (drag the image to orbit, double-click to reset)' : '');
   });
   worker.addEventListener('error', (event) => {
     const msg = event && event.message ? event.message : 'Worker execution error';
-    activeRunId = 0;
-    orbitBusy = false;
-    canOrbit = false;
+    state.activeRunId = 0;
+    state.orbitBusy = false;
+    state.canOrbit = false;
     stopBtn.disabled = true;
     runBtn.disabled = false;
     const div = document.createElement('div');
@@ -235,21 +235,23 @@ function ensureWorker() {
     div.textContent = 'Error: ' + msg;
     output.appendChild(div);
     status.textContent = 'Worker failed';
-    worker.terminate();
-    worker = null;
+    if (state.worker) {
+      state.worker.terminate();
+      state.worker = null;
+    }
   });
   return worker;
 }
 
 function stopRun(reason) {
-  if (!activeRunId) return;
-  activeRunId = 0;
-  orbitBusy = false;
-  orbitPending = false;
-  canOrbit = false;
-  if (worker) {
-    worker.terminate();
-    worker = null;
+  if (!state.activeRunId) return;
+  state.activeRunId = 0;
+  state.orbitBusy = false;
+  state.orbitPending = false;
+  state.canOrbit = false;
+  if (state.worker) {
+    state.worker.terminate();
+    state.worker = null;
   }
   stopBtn.disabled = true;
   runBtn.disabled = false;
@@ -295,22 +297,152 @@ async function loadRaytracer() {
       { mjs: './raytracer.mjs', wasm: './raytracer.wasm' },
       { mjs: './target/raytracer.mjs', wasm: './target/raytracer.wasm' },
     ]);
-    rtMjsUrl = rt.mjsUrl;
-    rtWasmBytes = rt.bytes;
+    state.rtMjsUrl = rt.mjsUrl;
+    state.rtWasmBytes = rt.bytes;
   } catch (err) {
     console.warn('raytracer.wasm not loaded:', err);
   }
   for (const [spec, url] of Object.entries(GUEST_MODULES)) {
     try {
       const resp = await fetch(url);
-      if (resp.ok) guestModules[spec] = await resp.text();
+      if (resp.ok) state.guestModules[spec] = await resp.text();
     } catch (err) {
       console.warn('Guest module ' + spec + ' not loaded:', err);
     }
   }
 }
 
+function runCode() {
+  if (!state.mjsUrl || !state.wasmBytes) return;
+  if (state.activeRunId) {
+    stopRun(null);
+  }
+  output.textContent = '';
+  canvas.hidden = true;
+  state.imageData = null;
+  state.canOrbit = false;
+  state.orbitPending = false;
+  runBtn.disabled = true;
+  stopBtn.disabled = false;
+  status.textContent = 'Running...';
+
+  const id = ++state.runSeq;
+  state.activeRunId = id;
+  ensureWorker().postMessage({
+    id,
+    mjsUrl: state.mjsUrl,
+    wasmBytes: state.wasmBytes,
+    rtMjsUrl: state.rtMjsUrl,
+    rtWasmBytes: state.rtWasmBytes,
+    modules: state.guestModules,
+    source: editor.value,
+    yaw: state.orbitYaw,
+    pitch: state.orbitPitch,
+  });
+}
+
+// Asks the worker to trace the last world again from the current orbit angles: one sample per
+// pixel while dragging, adaptive sampling up to the scene's count once the drag ends.
+function requestOrbit(preview) {
+  if (!state.canOrbit || !state.worker) return;
+  if (state.orbitBusy) {
+    state.orbitPending = true;
+    return;
+  }
+  state.orbitBusy = true;
+  if (!preview) state.orbitPending = false;
+  state.sentAngles = state.orbitYaw + ',' + state.orbitPitch;
+  const id = ++state.runSeq;
+  state.activeRunId = id;
+  stopBtn.disabled = false;
+  status.textContent = preview ? 'Orbiting (preview)...' : 'Rendering in raytracer.wasm...';
+  state.worker.postMessage({
+    type: 'orbit',
+    id,
+    yaw: state.orbitYaw,
+    pitch: state.orbitPitch,
+    samples: preview ? 1 : 0,
+  });
+}
+
+function orbitDone(error, ms) {
+  state.orbitBusy = false;
+  if (error) {
+    state.canOrbit = false;
+    const div = document.createElement('div');
+    div.className = 'error-line';
+    div.textContent = 'Error: ' + error;
+    output.appendChild(div);
+    status.textContent = 'Orbit failed';
+    return;
+  }
+  if (state.drag) {
+    // Still dragging: preview the newest angles if they moved; the full render waits for release.
+    state.orbitPending = true;
+    if (state.sentAngles !== state.orbitYaw + ',' + state.orbitPitch) requestOrbit(true);
+    else status.textContent = 'Orbiting (preview)';
+  } else if (state.orbitPending) {
+    state.orbitPending = false;
+    requestOrbit(false);
+  } else {
+    status.textContent =
+      'Rendered in ' +
+      ms +
+      ' ms (yaw ' +
+      Math.round(state.orbitYaw) +
+      '°, pitch ' +
+      Math.round(state.orbitPitch) +
+      '°)';
+  }
+}
+
+function wireEvents() {
+  preset.addEventListener('change', () => {
+    loadPreset(preset.value);
+  });
+
+  canvas.addEventListener('pointerdown', (e) => {
+    if (!state.canOrbit) return;
+    state.drag = { x: e.clientX, y: e.clientY, yaw: state.orbitYaw, pitch: state.orbitPitch };
+    canvas.setPointerCapture(e.pointerId);
+    canvas.classList.add('dragging');
+  });
+  canvas.addEventListener('pointermove', (e) => {
+    if (!state.drag) return;
+    state.orbitYaw = state.drag.yaw - (e.clientX - state.drag.x) * 0.5;
+    state.orbitPitch = Math.max(-80, Math.min(80, state.drag.pitch + (e.clientY - state.drag.y) * 0.4));
+    state.orbitPending = true;
+    requestOrbit(true);
+  });
+  const endDrag = () => {
+    if (!state.drag) return;
+    state.drag = null;
+    canvas.classList.remove('dragging');
+    if (state.orbitPending) {
+      requestOrbit(false);
+    }
+  };
+  canvas.addEventListener('pointerup', endDrag);
+  canvas.addEventListener('pointercancel', endDrag);
+  canvas.addEventListener('dblclick', () => {
+    if (!state.canOrbit || (state.orbitYaw === 0 && state.orbitPitch === 0)) return;
+    resetOrbit();
+    requestOrbit(false);
+  });
+
+  runBtn.addEventListener('click', runCode);
+  stopBtn.addEventListener('click', () => stopRun('Execution stopped by user.'));
+  editor.addEventListener('keydown', (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+      e.preventDefault();
+      runCode();
+    }
+  });
+}
+
 async function init() {
+  wireEvents();
+  const initialPreset = loadPreset(preset.value, true);
   const candidates = [
     { mjs: './babblebabble.mjs', wasm: './babblebabble.wasm' },
     {
@@ -321,129 +453,22 @@ async function init() {
   try {
     const bb = await loadWasm(candidates);
     await Promise.all([loadRaytracer(), initialPreset]);
-    mjsUrl = bb.mjsUrl;
-    wasmBytes = bb.bytes;
+    state.mjsUrl = bb.mjsUrl;
+    state.wasmBytes = bb.bytes;
     status.textContent =
       'Ready (' +
-      Math.round(wasmBytes.byteLength / 1024) +
+      Math.round(state.wasmBytes.byteLength / 1024) +
       ' KB Wasm 3.0' +
-      (rtWasmBytes ? ' + ' + Math.round(rtWasmBytes.byteLength / 1024) + ' KB raytracer.wasm' : '') +
+      (state.rtWasmBytes
+        ? ' + ' + Math.round(state.rtWasmBytes.byteLength / 1024) + ' KB raytracer.wasm'
+        : '') +
       ')';
     runBtn.disabled = false;
   } catch (err) {
+    await initialPreset;
     status.textContent = 'Build the Wasm playground first (see footer / README.md)';
     output.textContent = String(err);
   }
 }
-
-function runCode() {
-  if (!mjsUrl || !wasmBytes) return;
-  if (activeRunId) {
-    stopRun(null);
-  }
-  output.textContent = '';
-  canvas.hidden = true;
-  imageData = null;
-  canOrbit = false;
-  orbitPending = false;
-  runBtn.disabled = true;
-  stopBtn.disabled = false;
-  status.textContent = 'Running...';
-
-  const id = ++runSeq;
-  activeRunId = id;
-  ensureWorker().postMessage({
-    id,
-    mjsUrl,
-    wasmBytes,
-    rtMjsUrl,
-    rtWasmBytes,
-    modules: guestModules,
-    source: editor.value,
-    yaw: orbitYaw,
-    pitch: orbitPitch,
-  });
-}
-
-// Asks the worker to trace the last world again from the current orbit angles: one sample per
-// pixel while dragging, adaptive sampling up to the scene's count once the drag ends.
-function requestOrbit(preview) {
-  if (!canOrbit || !worker) return;
-  if (orbitBusy) {
-    orbitPending = true;
-    return;
-  }
-  orbitBusy = true;
-  if (!preview) orbitPending = false;
-  sentAngles = orbitYaw + ',' + orbitPitch;
-  const id = ++runSeq;
-  activeRunId = id;
-  stopBtn.disabled = false;
-  status.textContent = preview ? 'Orbiting (preview)...' : 'Rendering in raytracer.wasm...';
-  worker.postMessage({ type: 'orbit', id, yaw: orbitYaw, pitch: orbitPitch, samples: preview ? 1 : 0 });
-}
-
-function orbitDone(error, ms) {
-  orbitBusy = false;
-  if (error) {
-    canOrbit = false;
-    const div = document.createElement('div');
-    div.className = 'error-line';
-    div.textContent = 'Error: ' + error;
-    output.appendChild(div);
-    status.textContent = 'Orbit failed';
-    return;
-  }
-  if (drag) {
-    // Still dragging: preview the newest angles if they moved; the full render waits for release.
-    orbitPending = true;
-    if (sentAngles !== orbitYaw + ',' + orbitPitch) requestOrbit(true);
-    else status.textContent = 'Orbiting (preview)';
-  } else if (orbitPending) {
-    orbitPending = false;
-    requestOrbit(false);
-  } else {
-    status.textContent =
-      'Rendered in ' + ms + ' ms (yaw ' + Math.round(orbitYaw) + '°, pitch ' + Math.round(orbitPitch) + '°)';
-  }
-}
-
-canvas.addEventListener('pointerdown', (e) => {
-  if (!canOrbit) return;
-  drag = { x: e.clientX, y: e.clientY, yaw: orbitYaw, pitch: orbitPitch };
-  canvas.setPointerCapture(e.pointerId);
-  canvas.classList.add('dragging');
-});
-canvas.addEventListener('pointermove', (e) => {
-  if (!drag) return;
-  orbitYaw = drag.yaw - (e.clientX - drag.x) * 0.5;
-  orbitPitch = Math.max(-80, Math.min(80, drag.pitch + (e.clientY - drag.y) * 0.4));
-  orbitPending = true;
-  requestOrbit(true);
-});
-const endDrag = () => {
-  if (!drag) return;
-  drag = null;
-  canvas.classList.remove('dragging');
-  if (orbitPending) {
-    requestOrbit(false);
-  }
-};
-canvas.addEventListener('pointerup', endDrag);
-canvas.addEventListener('pointercancel', endDrag);
-canvas.addEventListener('dblclick', () => {
-  if (!canOrbit || (orbitYaw === 0 && orbitPitch === 0)) return;
-  resetOrbit();
-  requestOrbit(false);
-});
-
-runBtn.addEventListener('click', runCode);
-stopBtn.addEventListener('click', () => stopRun('Execution stopped by user.'));
-editor.addEventListener('keydown', (e) => {
-  if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
-    e.preventDefault();
-    runCode();
-  }
-});
 
 init();
