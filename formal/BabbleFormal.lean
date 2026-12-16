@@ -3,5 +3,7 @@ import BabbleFormal.Effect
 import BabbleFormal.ModalKind
 import BabbleFormal.ParallelDRF
 import BabbleFormal.ParallelProtocol
+import BabbleFormal.RewriteRules
+import BabbleFormal.PipelineRules
 import BabbleFormal.Core
 import BabbleFormal.Featherweight

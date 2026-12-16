@@ -145,6 +145,66 @@ import BabbleFormal
 #print axioms BabbleFormal.Featherweight.bumper_evaluates
 #print axioms BabbleFormal.Featherweight.counter_runs
 
+-- 8. RewriteRules (Algebraic/bitwise laws, odd-mul injectivity, AlgebraicVerifier.Sign, BIP046-I2)
+#print axioms BabbleFormal.RewriteRules.floorDiv_floorMod_reconstruct_wrap
+#print axioms BabbleFormal.RewriteRules.floorDiv_one
+#print axioms BabbleFormal.RewriteRules.floorDiv_neg_one
+#print axioms BabbleFormal.RewriteRules.floorMod_one
+#print axioms BabbleFormal.RewriteRules.floorMod_neg_one
+#print axioms BabbleFormal.RewriteRules.floorDiv_zero
+#print axioms BabbleFormal.RewriteRules.floorMod_zero
+#print axioms BabbleFormal.RewriteRules.floorDiv_self
+#print axioms BabbleFormal.RewriteRules.floorMod_self
+#print axioms BabbleFormal.RewriteRules.floorMod_idem
+#print axioms BabbleFormal.RewriteRules.floorDiv_mul_cancel_no_overflow
+#print axioms BabbleFormal.RewriteRules.neg_neg_of_inRange
+#print axioms BabbleFormal.RewriteRules.sub_add_cancel
+#print axioms BabbleFormal.RewriteRules.add_sub_cancel_right
+#print axioms BabbleFormal.RewriteRules.add_sub_cancel_left
+#print axioms BabbleFormal.RewriteRules.sub_sub_self_left
+#print axioms BabbleFormal.RewriteRules.add_const_gather
+#print axioms BabbleFormal.RewriteRules.mul_const_gather
+#print axioms BabbleFormal.RewriteRules.wabs_neg
+#print axioms BabbleFormal.RewriteRules.mul_odd_injective
+#print axioms BabbleFormal.RewriteRules.even_mul_not_injective
+#print axioms BabbleFormal.RewriteRules.Sign.join_comm
+#print axioms BabbleFormal.RewriteRules.Sign.join_idem
+#print axioms BabbleFormal.RewriteRules.Sign.join_sound_left
+#print axioms BabbleFormal.RewriteRules.Sign.join_sound_right
+#print axioms BabbleFormal.RewriteRules.Sign.negate_sound
+#print axioms BabbleFormal.RewriteRules.Sign.add_sound
+#print axioms BabbleFormal.RewriteRules.Sign.comp_inc_sound
+
+-- 9. PipelineRules (BIP042 R1-R8 stream/range rewrites and cost model monotonicity, BIP046-I2)
+#print axioms BabbleFormal.PipelineRules.r1_map_fusion
+#print axioms BabbleFormal.PipelineRules.r1_flatMap_map
+#print axioms BabbleFormal.PipelineRules.r2_filter_fusion
+#print axioms BabbleFormal.PipelineRules.r2_filter_split
+#print axioms BabbleFormal.PipelineRules.r3_filter_reorder
+#print axioms BabbleFormal.PipelineRules.r4_map_filter_pushdown
+#print axioms BabbleFormal.PipelineRules.r4a_map_filter_independent
+#print axioms BabbleFormal.PipelineRules.strict_mono_lt_iff
+#print axioms BabbleFormal.PipelineRules.strict_mono_le_iff
+#print axioms BabbleFormal.PipelineRules.injective_eq_iff
+#print axioms BabbleFormal.PipelineRules.r4b_map_filter_strict_mono_lt
+#print axioms BabbleFormal.PipelineRules.r4b_map_filter_injective_eq
+#print axioms BabbleFormal.PipelineRules.r5_injective_distinct_pushdown
+#print axioms BabbleFormal.PipelineRules.r6_clamp_incl_le
+#print axioms BabbleFormal.PipelineRules.r6_clamp_incl_lt
+#print axioms BabbleFormal.PipelineRules.r6_clamp_excl_lt
+#print axioms BabbleFormal.PipelineRules.r6_clamp_incl_ge
+#print axioms BabbleFormal.PipelineRules.r6_clamp_incl_gt
+#print axioms BabbleFormal.PipelineRules.r7_monotone_takeWhile_asc_le
+#print axioms BabbleFormal.PipelineRules.r7_monotone_takeWhile_asc_lt
+#print axioms BabbleFormal.PipelineRules.r7_monotone_takeWhile_desc_ge
+#print axioms BabbleFormal.PipelineRules.r7_monotone_guardRange_incl_ge
+#print axioms BabbleFormal.PipelineRules.r8_associative_tree_reduce
+#print axioms BabbleFormal.PipelineRules.satAdd_mono
+#print axioms BabbleFormal.PipelineRules.satMul2_mono
+#print axioms BabbleFormal.PipelineRules.pipe_filter_cost_mono
+#print axioms BabbleFormal.PipelineRules.r1_materialize_strict_cost
+#print axioms BabbleFormal.PipelineRules.r2_fusion_cost_le
+
 -- Exhaustive kernel environment scan across all `BabbleFormal.*` constants:
 open Lean Elab Command in
 #eval show CommandElabM Unit from do
