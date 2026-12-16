@@ -66,7 +66,18 @@ MIN_TYPED="$(floor typed.verifier-lean)"
 ./.lake/build/bin/babble-core --batest --min-pass "$MIN_PASS" \
     --featherweight --min-agree "$MIN_AGREE" --min-typed "$MIN_TYPED" ../babble-tests/src/test/batest
 
+# 5. Z3 SMT (QF_BV / QF_FP) rule, AlgebraicVerifier, and IntBounds verification (BIP046-P2).
+if command -v python3 >/dev/null 2>&1 && python3 -c "import z3" >/dev/null 2>&1; then
+    python3 smt/verify_smt.py
+elif command -v uv >/dev/null 2>&1; then
+    uv run --no-project --with z3-solver==5.5.0 python3 smt/verify_smt.py
+else
+    echo "error: python3 with 'z3' module (or 'uv' for z3-solver==5.5.0) is required to run smt/verify_smt.py" >&2
+    exit 1
+fi
+
 echo "BabbleFormal Lean 4 verification passed with zero sorry and zero custom axioms."
 echo "Babble Core agrees with every .batest.md case it runs."
 echo "Featherweight Babble agrees with Babble Core on every case the translation accepts."
+echo "BabbleFormal Z3 SMT verification (rewrites, AlgebraicVerifier, IntBounds) passed."
 

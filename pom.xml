@@ -337,6 +337,7 @@
                         <excludes>
                             <exclude>target/**</exclude>
                             <exclude>**/target/**</exclude>
+                            <exclude>**/.venv/**</exclude>
                         </excludes>
                         <flexmark>
                             <emulationProfile>GITHUB</emulationProfile>
