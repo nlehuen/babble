@@ -92,6 +92,37 @@ def badReadExt = fn (): int -> (gBox.v)
 Function badReadExt violates deterministic guarantee: mark function as volatile (or io)
 ```
 
+## A `for` loop over a frozen global list is deterministic, like an indexed read
+
+```babble
+# skip interpreter-lean: stuck: No such name: freeze
+def xs = freeze((list of int).of(1, 2, 3))
+def total = fn (): int -> (
+    var n = 0
+    for x in xs do (n += x)
+    n
+)
+def first = fn (): int -> (xs.get(0))
+assert(total() == 6)
+assert(first() == 1)
+```
+
+## Error: Function loopExt violates deterministic guarantee: mark function as ...
+
+```babble
+# skip babblebabble, interpreter-lean: expects a front-end error
+def ys = (list of int).of(1, 2)
+def loopExt = fn (): int -> (
+    var n = 0
+    for y in ys do (n += y)
+    n
+)
+```
+
+```error
+Function loopExt violates deterministic guarantee: mark function as volatile (or io)
+```
+
 ## Local aliasing demotes uniqueness without breaking purity when nothing escapes
 
 ```babble
