@@ -1,4 +1,4 @@
-# Pure-Babble scene registry dispatching by SceneId (`cover`, `three-spheres`, `triceratops`, `cornell-box`, `sdf-cube`, `sdf-sculpture`).
+# Pure-Babble scene registry dispatching by SceneId (`cover`, `three-spheres`, `triceratops`, `cornell-box`, `sdf-cube`, `sdf-sculpture`, `fractal-terrain`).
 
 def Scene = import("../core/scene.ba").Scene
 def threeSpheres = import("three_spheres.ba")
@@ -7,6 +7,7 @@ def triceratops = import("triceratops.ba")
 def cornellBox = import("cornell_box.ba")
 def sdfCube = import("sdf_cube.ba")
 def sdfSculpture = import("sdf_sculpture.ba")
+def fractalTerrain = import("fractal_terrain.ba")
 
 export def SceneId = enum of string (
     def COVER = "cover"
@@ -15,6 +16,7 @@ export def SceneId = enum of string (
     def CORNELL_BOX = "cornell-box"
     def SDF_CUBE = "sdf-cube"
     def SDF_SCULPTURE = "sdf-sculpture"
+    def FRACTAL_TERRAIN = "fractal-terrain"
 ) static (
     def parse = fn (name: string): SceneId? -> (
         match name
@@ -23,6 +25,7 @@ export def SceneId = enum of string (
             case "cornell" then (SceneId.CORNELL_BOX)
             case "cube" then (SceneId.SDF_CUBE)
             case "sculpture" then (SceneId.SDF_SCULPTURE)
+            case "terrain" or "fractal" then (SceneId.FRACTAL_TERRAIN)
             else (SceneId.fromValue(name))
     )
 )
@@ -101,6 +104,13 @@ def buildFixed = fn (
                 imageWidth: orDefault(imageWidth, 400),
                 samplesPerPixel: orDefault(samplesPerPixel, 24),
                 maxDepth: orDefault(maxDepth, 10)
+            )
+        )
+        case SceneId.FRACTAL_TERRAIN then (
+            fractalTerrain.build(
+                imageWidth: orDefault(imageWidth, 400),
+                samplesPerPixel: orDefault(samplesPerPixel, 48),
+                maxDepth: orDefault(maxDepth, 8)
             )
         )
 )

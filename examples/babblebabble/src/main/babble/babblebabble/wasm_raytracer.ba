@@ -44,6 +44,18 @@ axiom wasm.raytracer.quad: fn io (
     vz: double,
     mat: int
 ): int
+axiom wasm.raytracer.triangle: fn io (
+    ax: double,
+    ay: double,
+    az: double,
+    bx: double,
+    by: double,
+    bz: double,
+    cx: double,
+    cy: double,
+    cz: double,
+    mat: int
+): int
 axiom wasm.raytracer.quadLight: fn io (
     qx: double,
     qy: double,
@@ -298,6 +310,7 @@ export def wasmNamespace = fn io (): vals.NamespaceVal -> (
     m.put("localFrame", host("localFrame", 6, fn io (a: Args): int -> (wasm.raytracer.localFrame(a.num(0), a.num(1), a.num(2), a.num(3), a.num(4), a.num(5)))))
     m.put("sphere", host("sphere", 5, fn io (a: Args): int -> (wasm.raytracer.sphere(a.num(0), a.num(1), a.num(2), a.num(3), a.handle(4)))))
     m.put("quad", host("quad", 10, fn io (a: Args): int -> (wasm.raytracer.quad(a.num(0), a.num(1), a.num(2), a.num(3), a.num(4), a.num(5), a.num(6), a.num(7), a.num(8), a.handle(9)))))
+    m.put("triangle", host("triangle", 10, fn io (a: Args): int -> (wasm.raytracer.triangle(a.num(0), a.num(1), a.num(2), a.num(3), a.num(4), a.num(5), a.num(6), a.num(7), a.num(8), a.handle(9)))))
     m.put("quadLight", host("quadLight", 12, fn io (a: Args): int -> (wasm.raytracer.quadLight(a.num(0), a.num(1), a.num(2), a.num(3), a.num(4), a.num(5), a.num(6), a.num(7), a.num(8), a.num(9), a.num(10), a.num(11)))))
     m.put("box", host("box", 7, fn io (a: Args): int -> (wasm.raytracer.box(a.num(0), a.num(1), a.num(2), a.num(3), a.num(4), a.num(5), a.handle(6)))))
     m.put("translate", host("translate", 4, fn io (a: Args): int -> (wasm.raytracer.translate(a.handle(0), a.num(1), a.num(2), a.num(3)))))

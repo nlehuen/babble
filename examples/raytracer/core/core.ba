@@ -26,6 +26,7 @@ export def Emissive = import("materials.ba").Emissive
 export def Toon = import("materials.ba").Toon
 export def Sphere = import("geometry/sphere.ba").Sphere
 export def Quad = import("geometry/quad.ba").Quad
+export def Triangle = import("geometry/quad.ba").Triangle
 export def Box = import("geometry/quad.ba").Box
 export def Translate = import("geometry/transforms.ba").Translate
 export def RotateY = import("geometry/transforms.ba").RotateY

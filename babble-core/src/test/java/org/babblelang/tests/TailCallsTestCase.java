@@ -117,4 +117,54 @@ public class TailCallsTestCase {
                 tailCalls(
                         "def f = fn (n: int): double -> ( if n == 0 then ( 1 ) else ( recurse(n - 1) ) )"));
     }
+
+    @Test
+    public void testFractalTerrainTailCallPatterns() {
+        String source =
+                """
+                def Rng = class (private var seed: int = 1) (
+                    def nextRange = fn mut (lo: double, hi: double): double -> (lo)
+                )
+                def ridgeFbm = fn (oct: int, x: double, z: double, amp: double, w: double, acc: double): double -> (
+                    if oct <= 0 then (acc) else (
+                        recurse(oct - 1, 1.6 * x - 1.2 * z, 1.2 * x + 1.6 * z, amp * 0.5, w * 0.8, acc + amp)
+                    )
+                )
+                def erodeDroplets = fn (
+                    heights: mut array of double,
+                    stride: int,
+                    rng: mut Rng,
+                    stepsLeft: int,
+                    life: int,
+                    x: double,
+                    z: double,
+                    dirX: double,
+                    dirZ: double,
+                    speed: double,
+                    water: double,
+                    sediment: double,
+                    completed: int
+                ): int -> (
+                    if stepsLeft <= 0 or stride < 5 then (return completed)
+                    if life <= 0 then (
+                        return recurse(heights, stride, rng, stepsLeft - 1, 28, 2.0, 2.0, 0.0, 0.0, 1.0, 1.0, 0.0, completed + 1)
+                    )
+                    if x < 1.0 then (
+                        return recurse(heights, stride, rng, stepsLeft - 1, 28, rng.nextRange(2.0, 3.0), 2.0, 0.0, 0.0, 1.0, 1.0, 0.0, completed + 1)
+                    )
+                    heights.set(0, heights.get(0) + 0.01)
+                    recurse(heights, stride, rng, stepsLeft - 1, life - 1, x + 0.5, z + 0.5, dirX, dirZ, speed, water * 0.97, sediment, completed + 1)
+                )
+                """;
+        List<String> marked = tailCalls(source);
+        Assertions.assertEquals(
+                4,
+                marked.size(),
+                "Expected all 4 recursive calls (1 ridgeFbm + 3 erodeDroplets) marked: " + marked);
+        Assertions.assertTrue(marked.get(0).startsWith("recurse(oct-1,"), marked.toString());
+        Assertions.assertTrue(
+                marked.subList(1, 4).stream()
+                        .allMatch(s -> s.startsWith("recurse(heights,stride,rng,")),
+                marked.toString());
+    }
 }

@@ -139,8 +139,8 @@ public class BabbleBabbleWasmTestCase {
 
     /**
      * The raytracer demo: links the playground's {@code wasm.raytracer.*} imports to the exports
-     * of {@code raytracer.wasm} ({@code examples/raytracer/raytracer_link.ba}), interprets all six
-     * shared scenes from {@code examples/raytracer/scenes/} through {@code guest/raytracer.ba},
+     * of {@code raytracer.wasm} ({@code examples/raytracer/raytracer_link.ba}), interprets all
+     * seven shared scenes from {@code examples/raytracer/scenes/} through {@code guest/raytracer.ba},
      * verifies that each scene compiled directly to Wasm and linked to the same exports renders the
      * exact same pixels, and checks camera orbiting.
      */
@@ -183,6 +183,11 @@ public class BabbleBabbleWasmTestCase {
             {
                 "sdf_sculpture",
                 "rt.render(build(imageWidth: 32, samplesPerPixel: 4, maxDepth: 6))",
+                "32x18"
+            },
+            {
+                "fractal_terrain",
+                "rt.render(build(imageWidth: 32, samplesPerPixel: 4, maxDepth: 6, gridRes: 20, erosionSteps: 5000))",
                 "32x18"
             },
         };
@@ -405,7 +410,8 @@ public class BabbleBabbleWasmTestCase {
                             "triceratops",
                             "cornell_box",
                             "sdf_cube",
-                            "sdf_sculpture")) {
+                            "sdf_sculpture",
+                            "fractal_terrain")) {
                 Assertions.assertTrue(
                         resp.body().contains("value=\"" + sceneName + "\""),
                         "playground.html should list preset " + sceneName);

@@ -14,6 +14,7 @@ def Interval = core.Interval
 def AABB = core.AABB
 def registry = import("scenes/registry.ba")
 def threeSpheres = import("scenes/three_spheres.ba")
+def fractalTerrain = import("scenes/fractal_terrain.ba")
 
 def SplitYMaterialField = record (upper: core.Metal, lower: core.Lambertian) implements core.MaterialField (
     def sample = fn (p: Vec3, normal: Vec3): shared core.Material -> (
@@ -93,6 +94,15 @@ def runTests = fn () -> (
     def quadHit: core.HitRecord? = quad.hit(r, 0.001, math.INFINITY)
     assert(quadHit != null and math.abs(quadHit.t - 2.0) < 0.00000001 and quadHit.normal == Vec3(0.0, 0.0, 1.0), "Quad hit failed")
     assert(quad.hit(Ray(Vec3(2.0, 0.0, 0.0), Vec3(0.0, 0.0, -1.0)), 0.001, math.INFINITY) == null, "Quad miss failed")
+
+    def tri: core.Triangle = core.Triangle(Vec3(-1.0, -1.0, -2.0), Vec3(1.0, -1.0, -2.0), Vec3(-1.0, 1.0, -2.0), lamMat)
+    literally (assert(tri is core.Hittable and tri is core.Describable, "Triangle interface conformance failed"))
+    assert(tri.describe() == "<triangle>", "Triangle describe failed")
+    def triHit: core.HitRecord? = tri.hit(Ray(Vec3(-0.25, -0.25, 0.0), Vec3(0.0, 0.0, -1.0)), 0.001, math.INFINITY)
+    assert(triHit != null and math.abs(triHit.t - 2.0) < 0.00000001 and triHit.normal == Vec3(0.0, 0.0, 1.0), "Triangle hit failed")
+    assert(tri.hit(Ray(Vec3(0.5, 0.5, 0.0), Vec3(0.0, 0.0, -1.0)), 0.001, math.INFINITY) == null, "Triangle barycentric miss failed")
+    def degTri: core.Triangle = core.Triangle(Vec3.zero, Vec3(1.0, 0.0, 0.0), Vec3(2.0, 0.0, 0.0), lamMat)
+    assert(degTri.hit(r, 0.001, math.INFINITY) == null, "Degenerate triangle must miss")
 
     def box: core.Box = core.Box(Vec3(-0.5, -0.5, -0.5), Vec3(0.5, 0.5, 0.5), lamMat)
     def movedBox = core.Translate(core.RotateY(box, 45.0), Vec3(0.0, 0.0, -3.0))
@@ -176,13 +186,16 @@ def runTests = fn () -> (
     assert(color.packRgb(1, 2, 3) == 66051, "color.packRgb failed")
 
     # 7. Scene registry & pure scanline rendering (`fn calling emit`)
-    assert(registry.SceneId.values().size() == 6, "SceneId.values size failed")
+    assert(registry.SceneId.values().size() == 7, "SceneId.values size failed")
     assert(registry.SceneId.parse("cover") == registry.SceneId.COVER, "SceneId.parse cover failed")
     assert(registry.SceneId.parse("weekend") == registry.SceneId.COVER, "SceneId.parse weekend alias failed")
     assert(registry.SceneId.parse("spheres") == registry.SceneId.THREE_SPHERES, "SceneId.parse spheres alias failed")
     assert(registry.SceneId.parse("cornell") == registry.SceneId.CORNELL_BOX, "SceneId.parse cornell alias failed")
     assert(registry.SceneId.parse("cube") == registry.SceneId.SDF_CUBE, "SceneId.parse cube alias failed")
     assert(registry.SceneId.parse("sculpture") == registry.SceneId.SDF_SCULPTURE, "SceneId.parse sculpture alias failed")
+    assert(registry.SceneId.parse("fractal-terrain") == registry.SceneId.FRACTAL_TERRAIN, "SceneId.parse fractal-terrain failed")
+    assert(registry.SceneId.parse("terrain") == registry.SceneId.FRACTAL_TERRAIN, "SceneId.parse terrain alias failed")
+    assert(registry.SceneId.parse("fractal") == registry.SceneId.FRACTAL_TERRAIN, "SceneId.parse fractal alias failed")
     assert(registry.SceneId.fromValue("three-spheres") == registry.SceneId.THREE_SPHERES, "SceneId.fromValue failed")
     assert(registry.SceneId.parse("unknown") == null, "SceneId.parse unknown should return null")
 
@@ -369,6 +382,33 @@ def runTests = fn () -> (
         sculpPixels += 1
     ))
     assert(sculpPixels == 16, "sdf-sculpture renderRow pixel count failed")
+
+    # 9. Tail-recursive FBM + 5,000-step hydraulic erosion and fractal-terrain renderRow
+    assert(fractalTerrain.ridgeFbm(6, 0.4, -0.3, 1.0, 1.0, 0.0, 2026) > 0.0, "ridgeFbm failed")
+    def testGridStride: int = 10
+    def testHeights = array of double (testGridStride * testGridStride)
+    for tz in 0..<testGridStride do (
+        for tx in 0..<testGridStride do (
+            def dx: double = tx - 4.5
+            def dz: double = tz - 4.5
+            testHeights.set(tz * testGridStride + tx, 1.5 - 0.08 * (dx * dx + dz * dz))
+        )
+    )
+    def erosionDone: int = fractalTerrain.erodeDroplets(
+        testHeights, testGridStride, Rng(77), 5000, 28, 4.5, 4.5, 0.0, 0.0, 1.0, 1.0, 0.0, 0
+    )
+    assert(erosionDone == 5000, "erodeDroplets 5000 tail-recursive steps failed")
+
+    def terrainScene: core.Scene = registry.buildScene(
+        registry.SceneId.FRACTAL_TERRAIN, imageWidth: 16, samplesPerPixel: 2, maxDepth: 4
+    )
+    assert(terrainScene.camera.imageHeight == 9, "fractal-terrain aspect ratio failed")
+    var terrainPixels: int = 0
+    terrainScene.camera.renderRow(4, terrainScene.world, terrainScene.defaultSeed, fn (x: int, y: int, cr: int, cg: int, cb: int) -> (
+        assert(cr >= 0 and cr <= 255 and cg >= 0 and cg <= 255 and cb >= 0 and cb <= 255, "fractal-terrain RGB out of range")
+        terrainPixels += 1
+    ))
+    assert(terrainPixels == 16, "fractal-terrain renderRow pixel count failed")
 
     "selftest-ok"
 )
