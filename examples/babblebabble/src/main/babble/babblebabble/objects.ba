@@ -78,9 +78,7 @@ export def makeArrayCtor = fn io (elemType: shared ast.TypeAst, env: Env): vals.
 )
 
 def isKnownBuiltinTypeName = fn (name: string): bool -> (
-    match name
-        case "byte" or "short" or "int" or "long" or "float" or "double" or "bool" or "char" or "string" or "any" or "null" or "void" or "nothing" or "list" or "set" or "sortedset" or "map" or "sortedmap" or "entry" or "tuple" or "range" or "exception" or "array" then (true)
-        else (false)
+    ast.classifyBuiltinType(name) != ast.BK_USER
 )
 
 def isCallableVal = fn (v: Val): bool -> (
@@ -336,7 +334,7 @@ def typeErrorDescribe = fn (v: Val): string -> (
 # a name are told apart by their modules, as Java's runtime does.
 def castMismatch = fn io (v: shared Val, t: shared ast.TypeAst, env: Env): string -> (
     def got = typeErrorDescribe(v)
-    if t is ast.SimpleTypeAst and t.name.indexOf(".") >= 0 and not isKnownBuiltinTypeName(t.name) then (
+    if t is ast.SimpleTypeAst and ast.simpleBuiltinKind(t) == ast.BK_USER and t.name.indexOf(".") >= 0 then (
         def resolved = resolveNamedType(t.name, env)
         def nm: string? = if resolved is vals.ClassVal then (resolved.name) else if resolved is vals.InterfaceVal then (resolved.name) else (null)
         if nm != null then (
@@ -352,17 +350,14 @@ def castMismatch = fn io (v: shared Val, t: shared ast.TypeAst, env: Env): strin
     "Type error: expected " + typeDisplayName(t) + ", got " + got
 )
 
-def targetNumericRank = fn (t: ast.TypeAst): ops.NumericRank? -> (
+def targetNumericRankCode = fn (t: ast.TypeAst): int -> (
     if t is ast.SimpleTypeAst then (
-        match t.name
-            case "byte" then (ops.NumericRank.BYTE)
-            case "short" then (ops.NumericRank.SHORT)
-            case "int" then (ops.NumericRank.INT)
-            case "long" then (ops.NumericRank.LONG)
-            case "float" then (ops.NumericRank.FLOAT)
-            case "double" then (ops.NumericRank.DOUBLE)
-            else (null)
-    ) else (null)
+        def bk = ast.simpleBuiltinKind(t)
+        if bk >= ast.BK_BYTE and bk <= ast.BK_DOUBLE then (
+            return bk - 1
+        )
+    )
+    vals.RANK_NONE
 )
 
 def scalarAsLong = fn (v: Val): long -> (
@@ -388,10 +383,10 @@ export def castValue = fn io (v: shared Val, t: shared ast.TypeAst, env: Env): s
         return v
     )
     # Allow widening numeric cast (e.g., int as double) matching Values.widenNumeric / Types.check
-    def tr = targetNumericRank(t)
-    def vr = ops.numericRank(v)
-    if tr != null and vr != null and vr < tr then (
-        def widened = ops.widenNumericToRank(v, tr)
+    def tr = targetNumericRankCode(t)
+    def vr = v.numRank()
+    if tr >= 0 and vr >= 0 and vr < tr then (
+        def widened = ops.widenNumericToRankCode(v, tr)
         # Bounded targets check the widened value too (BIP047-I7): byte(-1) as int(> 0) fails.
         if not (t is ast.SimpleTypeAst and t.bounds != null) or checkType(widened, t, env) then (
             return widened
@@ -421,20 +416,20 @@ def findRestIndex = fn (params: list of ast.ParamAst): int -> (
     -1
 )
 
-def contextualNumericRank = fn io (t: ast.TypeAst, env: Env): ops.NumericRank? -> (
+def contextualNumericRankCode = fn io (t: ast.TypeAst, env: Env): int -> (
     if t is ast.ParenTypeAst then (
-        return contextualNumericRank(t.inner, env)
+        return contextualNumericRankCode(t.inner, env)
     )
     if t is ast.SimpleTypeAst then (
-        def tr = targetNumericRank(t)
-        if tr != null then (return tr)
-        if not isKnownBuiltinTypeName(t.name) then (
+        def tr = targetNumericRankCode(t)
+        if tr >= 0 then (return tr)
+        if ast.simpleBuiltinKind(t) == ast.BK_USER then (
             def resolved = resolveNamedType(t.name, env)
             if resolved != null and resolved is vals.TypeVal then (
-                return contextualNumericRank(resolved.typeAst, envMod.asEnv(resolved.env))
+                return contextualNumericRankCode(resolved.typeAst, envMod.asEnv(resolved.env))
             )
         )
-        return null
+        return vals.RANK_NONE
     )
     if t is ast.UnionTypeAst then (
         var nonNullMember: ast.TypeAst? = null
@@ -443,15 +438,15 @@ def contextualNumericRank = fn io (t: ast.TypeAst, env: Env): ops.NumericRank? -
                 continue
             )
             if nonNullMember != null then (
-                return null
+                return vals.RANK_NONE
             )
             nonNullMember = m
         )
         if nonNullMember != null then (
-            return contextualNumericRank(nonNullMember, env)
+            return contextualNumericRankCode(nonNullMember, env)
         )
     )
-    null
+    vals.RANK_NONE
 )
 
 def widenAnnotatedInner = fn io (v: shared Val, t: shared ast.TypeAst, env: Env): shared Val -> (
@@ -459,14 +454,14 @@ def widenAnnotatedInner = fn io (v: shared Val, t: shared ast.TypeAst, env: Env)
         return widenAnnotatedInner(v, t.inner, env)
     )
     if t is ast.SimpleTypeAst then (
-        if ops.isNumber(v) then (
-            def vr = ops.numericRank(v)
-            def tr = targetNumericRank(t)
-            if tr != null and vr != null and tr > vr then (
-                return ops.widenNumericToRank(v, tr)
+        def vr = v.numRank()
+        if vr >= 0 then (
+            def tr = targetNumericRankCode(t)
+            if tr > vr then (
+                return ops.widenNumericToRankCode(v, tr)
             )
         )
-        if not isKnownBuiltinTypeName(t.name) then (
+        if ast.simpleBuiltinKind(t) == ast.BK_USER then (
             def resolved = resolveNamedType(t.name, env)
             if resolved != null and resolved is vals.TypeVal then (
                 return widenAnnotatedInner(v, resolved.typeAst, envMod.asEnv(resolved.env))
@@ -476,7 +471,7 @@ def widenAnnotatedInner = fn io (v: shared Val, t: shared ast.TypeAst, env: Env)
     )
     if t is ast.UnionTypeAst then (
         if checkType(v, t, env) then (return v)
-        if ops.isNumber(v) then (
+        if v.numRank() >= 0 then (
             for m in t.members do (
                 def widened = widenAnnotatedInner(v, m, env)
                 if not same(widened, v) then (
@@ -490,38 +485,55 @@ def widenAnnotatedInner = fn io (v: shared Val, t: shared ast.TypeAst, env: Env)
 )
 
 export def maybeWidenAnnotated = fn io (v: shared Val, t: shared ast.TypeAst, env: Env): shared Val -> (
-    def ctxRank = contextualNumericRank(t, env)
-    if ctxRank == ops.NumericRank.BYTE and v is vals.IntVal then (
+    def vr = v.numRank()
+    if vr < 0 then (
+        return v
+    )
+    if t is ast.SimpleTypeAst then (
+        def bk = ast.simpleBuiltinKind(t)
+        if bk == ast.BK_OTHER_BUILTIN then (
+            return v
+        )
+        if bk >= ast.BK_INT and bk <= ast.BK_DOUBLE and bk != ast.BK_FLOAT then (
+            def tr = bk - 1
+            return if tr > vr then (ops.widenNumericToRankCode(v, tr)) else (v)
+        )
+    )
+    def ctxRank = contextualNumericRankCode(t, env)
+    if ctxRank == vals.RANK_BYTE and v is vals.IntVal then (
         if v.v >= -128 and v.v <= 127 then (
             return vals.ByteVal(byte(v.v))
         )
         if v.v >= 128 and v.v <= 255 then (
             return vals.ByteVal(byte(v.v - 256))
         )
-    ) else if ctxRank == ops.NumericRank.SHORT and v is vals.IntVal then (
+    ) else if ctxRank == vals.RANK_SHORT and v is vals.IntVal then (
         if v.v >= -32768 and v.v <= 32767 then (
             return vals.ShortVal(short(v.v))
         )
         if v.v >= 32768 and v.v <= 65535 then (
             return vals.ShortVal(short(v.v - 65536))
         )
-    ) else if ctxRank == ops.NumericRank.FLOAT and v is vals.DoubleVal then (
+    ) else if ctxRank == vals.RANK_FLOAT and v is vals.DoubleVal then (
         return vals.FloatVal(float(v.v))
     )
     widenAnnotatedInner(v, t, env)
 )
 
 export def maybeWrapAdaptedFn = fn io (v: shared Val, t: shared ast.TypeAst, env: Env): shared Val -> (
+    if not isCallableVal(v) then (
+        return v
+    )
     if t is ast.ParenTypeAst then (
         return maybeWrapAdaptedFn(v, t.inner, env)
     )
-    if t is ast.SimpleTypeAst and not isKnownBuiltinTypeName(t.name) then (
+    if t is ast.SimpleTypeAst and ast.simpleBuiltinKind(t) == ast.BK_USER then (
         def resolved = resolveNamedType(t.name, env)
         if resolved != null and resolved is vals.TypeVal then (
             return maybeWrapAdaptedFn(v, resolved.typeAst, envMod.asEnv(resolved.env))
         )
     )
-    if t is ast.FnTypeAst and isCallableVal(v) then (
+    if t is ast.FnTypeAst then (
         var hasNamed = false
         for p in t.params do (
             if p.name != null then (
@@ -544,7 +556,7 @@ export def resolveArrayCtorForType = fn io (t: shared ast.TypeAst, env: Env): va
         if t.name == "array" and not t.typeArgs.isEmpty() then (
             return makeArrayCtor(t.typeArgs.get(0), env)
         )
-        if not isKnownBuiltinTypeName(t.name) then (
+        if ast.simpleBuiltinKind(t) == ast.BK_USER then (
             def resolved = resolveNamedType(t.name, env)
             if resolved != null and resolved is vals.TypeVal then (
                 return resolveArrayCtorForType(resolved.typeAst, envMod.asEnv(resolved.env))
@@ -561,7 +573,7 @@ def unionSize = fn io (t: ast.TypeAst, env: Env): int -> (
         for m in t.members do (sum += unionSize(m, env))
         return sum
     )
-    if t is ast.SimpleTypeAst and not isKnownBuiltinTypeName(t.name) then (
+    if t is ast.SimpleTypeAst and ast.simpleBuiltinKind(t) == ast.BK_USER then (
         def resolved = resolveNamedType(t.name, env)
         if resolved != null and resolved is vals.TypeVal then (
             return unionSize(resolved.typeAst, envMod.asEnv(resolved.env))
@@ -600,7 +612,7 @@ def scoreArgType = fn io (v: Val, pt: shared ast.TypeAst?, env: Env): int -> (
             if expected.elemTypeVal == null and not isKnownBuiltinTypeName(expected.elemTag) then (return 80)
             return 100
         )
-        if not isKnownBuiltinTypeName(pt.name) then (
+        if ast.simpleBuiltinKind(pt) == ast.BK_USER then (
             def resolved = resolveNamedType(pt.name, env)
             if resolved == null then (
                 if pt.nullMod == ast.NullMod.NULLABLE or not (v is vals.NullVal) then (return 20)
@@ -640,10 +652,10 @@ def scoreArgType = fn io (v: Val, pt: shared ast.TypeAst?, env: Env): int -> (
             )
             return 100
         )
-        def tr = targetNumericRank(pt)
-        def vr = ops.numericRank(v)
-        if tr != null and vr != null and vr < tr then (
-            return 40 - (tr.value - vr.value)
+        def tr = targetNumericRankCode(pt)
+        def vr = v.numRank()
+        if tr >= 0 and vr >= 0 and vr < tr then (
+            return 40 - (tr - vr)
         )
         return -1
     )
@@ -908,9 +920,170 @@ export def createCallEnv = fn io (
     callEnv
 )
 
+export def rebindIndexedCallEnv = fn io (
+    callEnv: Env,
+    params: list of ast.ParamAst,
+    args: shared list of Val,
+    parentEnv: Env
+): void -> (
+    def n = params.size()
+    var k = 0
+    while k < n do (
+        def p = params.get(k)
+        var v = args.get(k)
+        if p.paramType != null then (
+            v = maybeWidenAnnotated(v, p.paramType!, parentEnv)
+            v = maybeWrapAdaptedFn(v, p.paramType!, parentEnv)
+        )
+        envMod.setIndexedCallSlot(callEnv, 1 + k, v)
+        k += 1
+    )
+    null
+)
+
+export def createIndexedCallEnv = fn io (
+    fnExpr: ast.FnExpr,
+    args: shared list of Val,
+    names: list of string?,
+    parentEnv: Env,
+    thisVal: shared Val?,
+    thisClass: shared vals.ClassVal?,
+    recurseVal: shared Val?,
+    hook: shared CallHook,
+    thisIface: shared vals.InterfaceVal? = null,
+    methodName: string? = null
+): Env -> (
+    def params = fnExpr.params
+    def n = params.size()
+
+    if fnExpr.plainPositional and args.size() == n then (
+        var anyNamed = false
+        if not names.isEmpty() then (
+            var ni = 0
+            while ni < names.size() do (
+                if names.get(ni) != null then (anyNamed = true; break)
+                ni += 1
+            )
+        )
+        if not anyNamed then (
+            def callEnv = envMod.allocIndexedCallEnv(
+                parentEnv, thisVal, thisClass, thisIface,
+                fnExpr.slotNames, fnExpr.slotFinals, 1 + n
+            )
+            if recurseVal != null then (
+                envMod.setIndexedCallSlot(callEnv, 0, recurseVal)
+            )
+            var k = 0
+            while k < n do (
+                def p = params.get(k)
+                var v = args.get(k)
+                if p.paramType != null then (
+                    v = maybeWidenAnnotated(v, p.paramType!, parentEnv)
+                    v = maybeWrapAdaptedFn(v, p.paramType!, parentEnv)
+                )
+                envMod.setIndexedCallSlot(callEnv, 1 + k, v)
+                k += 1
+            )
+            return callEnv
+        )
+    )
+
+    def restIdx = findRestIndex(params)
+    def kwOnlyStart = fnExpr.kwOnlyStart
+    def bound = list of int ()
+    var i = 0
+    while i < n do (
+        bound.add(-1)
+        i += 1
+    )
+    def restItems = list of Val ()
+    var posIdx = 0
+    var sawOutOfPos = false
+    var j = 0
+    while j < args.size() do (
+        def nm: string? = if j < names.size() then (names.get(j)) else (null)
+        if nm == null then (
+            if sawOutOfPos then (
+                vals.runtimeError("Positional argument after named argument")
+            )
+            if restIdx >= 0 and posIdx >= restIdx then (
+                restItems.add(args.get(j))
+                j += 1
+                continue
+            )
+            if kwOnlyStart >= 0 and posIdx >= kwOnlyStart then (
+                vals.runtimeError("Too many positional arguments")
+            )
+            if posIdx >= n then (
+                vals.runtimeError("Too many arguments: expected " + string(n) + ", got " + string(args.size()))
+            )
+            if bound.get(posIdx) >= 0 then (
+                vals.runtimeError("Parameter given twice: " + params.get(posIdx).name)
+            )
+            bound.set(posIdx, j)
+            posIdx += 1
+        ) else (
+            var pi = findParamIndex(params, nm)
+            if pi < 0 then (
+                pi = findClassIfaceParamIndex(thisClass, methodName, nm)
+            )
+            if pi < 0 or pi >= n or pi == restIdx then (
+                vals.runtimeError("Unknown named argument: " + nm)
+            )
+            if bound.get(pi) >= 0 then (
+                vals.runtimeError("Parameter given twice: " + nm)
+            )
+            if pi != posIdx then (
+                sawOutOfPos = true
+            ) else (
+                posIdx += 1
+            )
+            bound.set(pi, j)
+        )
+        j += 1
+    )
+
+    def callEnv = envMod.allocIndexedCallEnv(
+        parentEnv, thisVal, thisClass, thisIface,
+        fnExpr.slotNames, fnExpr.slotFinals, 1
+    )
+    if recurseVal != null then (
+        envMod.setIndexedCallSlot(callEnv, 0, recurseVal)
+    )
+    var k = 0
+    while k < n do (
+        def p = params.get(k)
+        if k == restIdx then (
+            if p.restKind == ast.RestKind.PACK_VARIADIC then (
+                envMod.growIndexedCallSlot(callEnv, 1 + k, p.name, vals.newTupleVal(restItems), not p.isVar)
+            ) else (
+                envMod.growIndexedCallSlot(callEnv, 1 + k, p.name, vals.newListVal(restItems), not p.isVar)
+            )
+        ) else if bound.get(k) >= 0 then (
+            var v = args.get(bound.get(k))
+            if p.paramType != null then (
+                v = maybeWidenAnnotated(v, p.paramType!, parentEnv)
+                v = maybeWrapAdaptedFn(v, p.paramType!, parentEnv)
+            )
+            envMod.growIndexedCallSlot(callEnv, 1 + k, p.name, v, not p.isVar)
+        ) else if p.defaultValue != null then (
+            var dv = hook.evalExprIn(p.defaultValue!, callEnv)
+            if p.paramType != null then (
+                dv = maybeWidenAnnotated(dv, p.paramType!, parentEnv)
+                dv = maybeWrapAdaptedFn(dv, p.paramType!, parentEnv)
+            )
+            envMod.growIndexedCallSlot(callEnv, 1 + k, p.name, dv, not p.isVar)
+        ) else (
+            vals.runtimeError("Missing required argument: " + p.name)
+        )
+        k += 1
+    )
+    callEnv
+)
+
 def unwrapType = fn io (t: shared ast.TypeAst, env: Env): shared ast.TypeAst -> (
     if t is ast.ParenTypeAst then (return unwrapType(t.inner, env))
-    if t is ast.SimpleTypeAst and not isKnownBuiltinTypeName(t.name) then (
+    if t is ast.SimpleTypeAst and ast.simpleBuiltinKind(t) == ast.BK_USER then (
         def resolved = resolveNamedType(t.name, env)
         if resolved != null and resolved is vals.TypeVal then (
             return unwrapType(resolved.typeAst, envMod.asEnv(resolved.env))

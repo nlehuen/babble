@@ -45,14 +45,28 @@ def resolveInterfaceList = fn io (typeAsts: list of ast.TypeAst, env: Env): mut 
     out
 )
 
-def tagMethodOwner = fn (v: shared Val, ownerClassId: int, ownerIfaceId: int): shared Val -> (
+def tagMethodOwner = fn (v: shared Val, ownerClassId: int, ownerIfaceId: int, ownerName: string): shared Val -> (
     if v is vals.FnVal then (
-        return vals.FnVal(v.name, v.expr, v.closure, true, ownerClassId, ownerIfaceId, v.sourcePath, v.ownerTypeName)
+        def sym = if v.name != null then (ownerName + "." + v.name!) else ("<fn>")
+        return vals.FnVal(
+            v.name,
+            v.expr,
+            v.closure,
+            true,
+            ownerClassId,
+            ownerIfaceId,
+            v.sourcePath,
+            ownerName,
+            v.tailSpans,
+            v.hasTailCalls,
+            v.frameMod,
+            sym
+        )
     )
     if v is vals.OverloadVal then (
         def tagged = list of Val ()
         for alt in v.alts do (
-            tagged.add(tagMethodOwner(alt, ownerClassId, ownerIfaceId))
+            tagged.add(tagMethodOwner(alt, ownerClassId, ownerIfaceId, ownerName))
         )
         return vals.OverloadVal(v.name, freeze(move(tagged)))
     )
@@ -61,7 +75,21 @@ def tagMethodOwner = fn (v: shared Val, ownerClassId: int, ownerIfaceId: int): s
 
 def tagStaticMethodOwner = fn (v: shared Val, ownerName: string): shared Val -> (
     if v is vals.FnVal then (
-        return vals.FnVal(v.name, v.expr, v.closure, v.isMethod, v.ownerClassId, v.ownerIfaceId, v.sourcePath, ownerName)
+        def sym = if v.name != null then (ownerName + "." + v.name!) else ("<fn>")
+        return vals.FnVal(
+            v.name,
+            v.expr,
+            v.closure,
+            v.isMethod,
+            v.ownerClassId,
+            v.ownerIfaceId,
+            v.sourcePath,
+            ownerName,
+            v.tailSpans,
+            v.hasTailCalls,
+            v.frameMod,
+            sym
+        )
     )
     if v is vals.OverloadVal then (
         def tagged = list of Val ()
@@ -141,19 +169,20 @@ export def evalInterfaceExpr = fn io (
         set()
     )
     def ifaceId = allocTypeId()
+    def ifaceName = if nameHint != null then (nameHint) else ("interface")
     for stmt in ie.body.exprs do (
         if stmt is ast.DefExpr then (
             if stmt.value == null then (
                 absMethods.add(stmt.name)
             ) else (
-                def mv = tagMethodOwner(hook.evalExprNamed(stmt.value!, env, stmt.name), -1, ifaceId)
+                def mv = tagMethodOwner(hook.evalExprNamed(stmt.value!, env, stmt.name), -1, ifaceId, ifaceName)
                 methods.put(stmt.name, mv)
             )
         )
     )
     def iface = vals.InterfaceVal(
         ifaceId,
-        if nameHint != null then (nameHint) else ("interface"),
+        ifaceName,
         ie,
         env,
         freeze(move(parents)),
@@ -249,8 +278,20 @@ def buildClassMeta = fn io (
 
     def clsId = allocTypeId()
     for ms in methodStmts do (
-        def mv = tagMethodOwner(hook.evalExprNamed(ms.value!, env, ms.name), clsId, -1)
+        def mv = tagMethodOwner(hook.evalExprNamed(ms.value!, env, ms.name), clsId, -1, name)
         methods.put(ms.name, mv)
+    )
+
+    var fastRec = isRecord and not isObject and headerKwOnlyStart < 0 and not hasNonFieldHeader and inits.isEmpty() and bodyInits.isEmpty() and fieldDecls.size() == headerParams.size()
+    if fastRec then (
+        def seenHdr = set of string ()
+        for hp in headerParams do (
+            if hp.name == "_" or seenHdr.contains(hp.name) then (
+                fastRec = false
+                break
+            )
+            seenHdr.add(hp.name)
+        )
     )
 
     def cls = vals.ClassVal(
@@ -277,7 +318,8 @@ def buildClassMeta = fn io (
         hasNonFieldHeader,
         staticId,
         staticMut,
-        sourcePath
+        sourcePath,
+        fastRec
     )
 
     if staticBody != null then (
@@ -461,7 +503,7 @@ export def evalEnumExpr = fn io (
     def clsId = allocTypeId()
     def methods = map of (string, Val) ()
     for ms in methodStmts do (
-        def mv = tagMethodOwner(hook.evalExprNamed(ms.value!, env, ms.name), clsId, -1)
+        def mv = tagMethodOwner(hook.evalExprNamed(ms.value!, env, ms.name), clsId, -1, enumName)
         methods.put(ms.name, mv)
     )
 
@@ -489,7 +531,8 @@ export def evalEnumExpr = fn io (
         false,
         staticId,
         staticMut,
-        sourcePath
+        sourcePath,
+        false
     )
 
     def sm = vals.getStaticMap(staticId)
@@ -755,6 +798,34 @@ export def constructInstance = fn io (
     names: list of string?,
     hook: shared CallHook
 ): shared Val -> (
+    if cls.fastRecord and args.size() == cls.headerParams.size() then (
+        var anyNamed = false
+        if not names.isEmpty() then (
+            var ni = 0
+            while ni < names.size() do (
+                if names.get(ni) != null then (anyNamed = true; break)
+                ni += 1
+            )
+        )
+        if not anyNamed then (
+            def closureEnv = envMod.asEnv(cls.closure)
+            def fVals = list of Val ()
+            def n = cls.headerParams.size()
+            var i = 0
+            while i < n do (
+                def hp = cls.headerParams.get(i)
+                var v = args.get(i)
+                if hp.paramType != null then (
+                    v = objs.maybeWidenAnnotated(v, hp.paramType!, closureEnv)
+                    v = objs.maybeWrapAdaptedFn(v, hp.paramType!, closureEnv)
+                )
+                fVals.add(v)
+                i += 1
+            )
+            return vals.newImmutableInstance(cls, freeze(move(fVals)))
+        )
+    )
+
     # Fast GC-managed path for pure header-only records (Vec3, Ray, Hit, Token, Span, AST nodes)
     if hasOnlyHeaderRecordFields(cls) then (
         def closureEnv = envMod.asEnv(cls.closure)

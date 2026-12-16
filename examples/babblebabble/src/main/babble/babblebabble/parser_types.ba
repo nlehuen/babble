@@ -487,7 +487,15 @@ def parseSimpleType = fn (c: mut Cursor): ast.SimpleTypeAst -> (
         args = ta.args
         endSpan = ta.endSpan
     )
-    ast.SimpleTypeAst(nameRes.name, args, nullMod, spanFrom(startSpan, endSpan), hasTypeArgs, bounds)
+    ast.SimpleTypeAst(
+        nameRes.name,
+        args,
+        nullMod,
+        spanFrom(startSpan, endSpan),
+        hasTypeArgs,
+        bounds,
+        ast.classifyBuiltinType(nameRes.name)
+    )
 )
 
 # --- Layer 2 scalar bounds (BIP047-I7): int(> 0, != 5), char('a'..'z'), long(0L..<10L) ---
