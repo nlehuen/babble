@@ -30,7 +30,7 @@ import org.junit.jupiter.api.Test;
 /**
  * Soundness property-bridge tests directly exercising {@link EGraph}, {@link AeGraph}, {@link
  * ENodeConstFolder}, and {@link AlgebraicVerifier} against Java/IEEE-754 concrete semantics ({@code
- * BIP046-P2}, {@code BIP027}, {@code BIP057}, {@code BIP061-I5}).
+ * BIP046-I2}, {@code BIP027}, {@code BIP057}, {@code BIP061-I5}).
  */
 public class RewriteAndVerifierSoundnessPropertyTestCase {
 

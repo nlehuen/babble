@@ -121,7 +121,7 @@ jobs:
         else
           "$HOME/.elan/bin/elan" toolchain install "$TOOLCHAIN"
         fi
-    - name: Install Z3 Python bindings (BIP046-P2)
+    - name: Install Z3 Python bindings (BIP046-I2)
       run: sudo apt-get update && sudo apt-get install -y --no-install-recommends python3-z3
     - name: Verify Lean 4 proofs, kernel axiom audit, Z3 SMT rules, and Babble Core specs
       run: ./formal/verify.sh
