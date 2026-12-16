@@ -521,23 +521,10 @@ final class AliasHeap {
         boolean merged = false;
         NodeId.AllocSite summaryId = null;
 
-        HeapNode existingRecent = next.get(recentId);
-        if (inLoop && existingRecent != null) {
+        if (inLoop && next.containsKey(recentId)) {
             merged = true;
+            mergeRecentIntoSummary(next, siteId);
             summaryId = new NodeId.AllocSite(siteId, false);
-            HeapNode promoted = existingRecent.asSummary(summaryId);
-            HeapNode existingSum = next.get(summaryId);
-            HeapNode mergedSum =
-                    existingSum == null ? promoted : HeapNode.join(existingSum, promoted, false);
-            next.remove(recentId);
-            next.put(summaryId, mergedSum);
-            // Redirect every edge in the heap from recentId -> summaryId
-            for (Map.Entry<NodeId, HeapNode> entry : new LinkedHashMap<>(next).entrySet()) {
-                HeapNode remapped = entry.getValue().remapEdges(recentId, summaryId);
-                if (remapped != entry.getValue()) {
-                    next.put(entry.getKey(), remapped);
-                }
-            }
         }
         next.put(
                 recentId,
@@ -551,6 +538,40 @@ final class AliasHeap {
                         Map.of(),
                         captures));
         return new AllocResult(new AliasHeap(next), recentId, merged, summaryId);
+    }
+
+    /**
+     * Folds the recent node of {@code siteId} into its summary node, redirecting every edge ({@code
+     * next} must hold the recent node).
+     */
+    private static void mergeRecentIntoSummary(Map<NodeId, HeapNode> next, int siteId) {
+        NodeId.AllocSite recentId = new NodeId.AllocSite(siteId, true);
+        NodeId.AllocSite summaryId = new NodeId.AllocSite(siteId, false);
+        HeapNode promoted = next.remove(recentId).asSummary(summaryId);
+        HeapNode existingSum = next.get(summaryId);
+        next.put(
+                summaryId,
+                existingSum == null ? promoted : HeapNode.join(existingSum, promoted, false));
+        for (Map.Entry<NodeId, HeapNode> entry : new LinkedHashMap<>(next).entrySet()) {
+            HeapNode remapped = entry.getValue().remapEdges(recentId, summaryId);
+            if (remapped != entry.getValue()) {
+                next.put(entry.getKey(), remapped);
+            }
+        }
+    }
+
+    /**
+     * Folds the recent node of {@code siteId} into its summary node, as a loop allocation at that
+     * site does, without allocating a new recent node; returns this heap when it holds no recent
+     * node there ({@code BIP070-D8}).
+     */
+    AliasHeap mergeRecentIntoSummary(int siteId) {
+        if (!nodes.containsKey(new NodeId.AllocSite(siteId, true))) {
+            return this;
+        }
+        Map<NodeId, HeapNode> next = new LinkedHashMap<>(nodes);
+        mergeRecentIntoSummary(next, siteId);
+        return new AliasHeap(next);
     }
 
     /** Creates or joins into a summarized allocation node {@code AllocSite(siteId, false)}. */
@@ -1308,6 +1329,33 @@ final class AliasHeap {
             }
         }
         return new AliasHeap(out);
+    }
+
+    /**
+     * Imports into this heap every node of {@code from} reachable from {@code roots}: a node this
+     * heap lacks is copied, a node both hold is joined ({@code BIP070-D8}: a parallel branch's
+     * result keeps the provenance it had inside the branch).
+     */
+    AliasHeap importReachable(AliasHeap from, Set<NodeId> roots) {
+        if (from == this || roots.isEmpty()) {
+            return this;
+        }
+        Map<NodeId, HeapNode> next = null;
+        for (NodeId id : from.reachable(roots, false)) {
+            HeapNode theirs = from.nodes.get(id);
+            if (theirs == null) {
+                continue;
+            }
+            HeapNode ours = nodes.get(id);
+            HeapNode merged = ours == null ? theirs : HeapNode.join(ours, theirs, false);
+            if (!merged.equals(ours)) {
+                if (next == null) {
+                    next = new LinkedHashMap<>(nodes);
+                }
+                next.put(id, merged);
+            }
+        }
+        return next == null ? this : new AliasHeap(next);
     }
 
     // ---------------------------------------------------------------- queries (§5.3 rules 7 & 9)

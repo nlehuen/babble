@@ -870,6 +870,15 @@ final class EffectChecker {
         List<EffectFixpointDriver.WtoElement<Integer>> wto =
                 EffectFixpointDriver.buildWto(cids, edges);
         cyclicCallables.addAll(EffectFixpointDriver.cyclicNodes(wto));
+        // BIP070-D7: inside a recursive component a callee is called before its first analysis, so
+        // its return provenance starts optimistic (known, exposing nothing) like its effects do;
+        // the component fixpoint then adds whatever the bodies actually expose.
+        for (int cid : cyclicCallables) {
+            TypedCallable c = tree.callable(cid);
+            if (c.isFunction() && !isFixedSummary(c)) {
+                summaries.put(cid, withOptimisticReturn(summaries.get(cid)));
+            }
+        }
 
         for (EffectFixpointDriver.WtoElement<Integer> el : wto) {
             if (el instanceof EffectFixpointDriver.Component<Integer> comp) {
@@ -1111,6 +1120,22 @@ final class EffectChecker {
 
     private static boolean isFixedSummary(TypedCallable callable) {
         return callable.isFunction() && callable.declaredEffects().axiom();
+    }
+
+    private static CallableSummary withOptimisticReturn(CallableSummary s) {
+        return new CallableSummary(
+                s.effects(),
+                s.receiverMode(),
+                s.paramModes(),
+                s.frameReadOwners(),
+                s.frameWriteOwners(),
+                s.returnParams(),
+                s.returnThis(),
+                s.returnExternal(),
+                true,
+                s.ctorStoredParams(),
+                s.throwsJavaError(),
+                s.returnCapability());
     }
 
     CallableSummary initialSummary(TypedProgramTree tree, TypedCallable callable) {

@@ -306,7 +306,9 @@ final class ParallelEffectAnalyzer {
         List<BranchContext> branchContexts = new ArrayList<>(n);
         List<Set<Object>> branchMovedOuter = new ArrayList<>(n);
         List<EvalResult> branchResults = new ArrayList<>(n);
+        List<AliasHeap> branchHeaps = new ArrayList<>(n);
 
+        int mergesBefore = w.flow.recencyMerges.size();
         BranchContext prevBranch = w.state.activeParallelBranch;
         for (int i = 0; i < n; i++) {
             TypedExpr.ParallelBranch branch = par.branches().get(i);
@@ -330,6 +332,7 @@ final class ParallelEffectAnalyzer {
             }
             branchContexts.add(ctx);
             branchResults.add(res);
+            branchHeaps.add(w.flow.heap);
 
             Set<Object> moved = new LinkedHashSet<>();
             for (Map.Entry<Object, ValueRef> entry : outerSnap.env().entrySet()) {
@@ -363,7 +366,8 @@ final class ParallelEffectAnalyzer {
                     if (moved.contains(outerKey)) {
                         continue;
                     }
-                    ValueRef outerRef = entry.getValue();
+                    // The branch's own env holds the ref after any recency remap it performed.
+                    ValueRef outerRef = w.flow.env.getOrDefault(outerKey, entry.getValue());
                     if (outerRef == null || outerRef.isEmpty() || outerRef.moved()) {
                         continue;
                     }
@@ -429,6 +433,21 @@ final class ParallelEffectAnalyzer {
         // Restore outer state (preserving `mut unique` on scoped-borrowed outer collections) and
         // mark any bindings moved into branches as moved after the parallel block.
         w.flow.restore(outerSnap.copy());
+        // BIP070-D8: keep each branch result's own heap nodes, so a result the branch allocated
+        // stays fresh in the join block instead of reading as an unknown external object. A loop
+        // allocation in a branch first folds the outer object of its site into the summary node.
+        for (int site :
+                List.copyOf(
+                        w.flow.recencyMerges.subList(mergesBefore, w.flow.recencyMerges.size()))) {
+            w.flow.replayRecencyMerge(site);
+        }
+        for (int i = 0; i < n; i++) {
+            if (par.branches().get(i).target() != null) {
+                w.flow.heap =
+                        w.flow.heap.importReachable(
+                                branchHeaps.get(i), branchResults.get(i).ref().nodes());
+            }
+        }
         for (Object movedKey : allMoved) {
             ValueRef prevRef = w.flow.env.get(movedKey);
             if (prevRef != null) {

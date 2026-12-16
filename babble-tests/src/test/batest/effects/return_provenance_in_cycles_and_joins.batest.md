@@ -1,0 +1,244 @@
+# Return provenance through recursive components and parallel joins
+
+References: `BIP070-D7` (a recursive component starts its return provenance optimistic, like its effects), `BIP070-D8` (a `parallel` branch result keeps the heap nodes it had inside the branch), `BIP043-D7` (scoped borrows), `BIP052` (call contracts).
+
+A fresh list stays fresh when it comes back through a mutually recursive call or a `parallel` branch, so mutating it keeps `threadsafe` or pure. A list that is really shared, such as a module-level one, is still rejected.
+
+```skip
+interpreter-lean: unsupported: 'list'
+```
+
+## Mutual recursion keeps a fresh io threadsafe result local
+
+```babble
+def leaf = fn io threadsafe (n: int): mut list of int -> (
+    if n > 0 then (return grow(n - 1))
+    list of int ()
+)
+def grow = fn io threadsafe (n: int): mut list of int -> (
+    def xs = leaf(n)
+    xs.add(n)
+    xs
+)
+assert(grow(3).size() == 4)
+```
+
+## Three-function cycle keeps a fresh io threadsafe result local
+
+```babble
+def a = fn io threadsafe (n: int): mut list of int -> (
+    if n > 0 then (return b(n - 1))
+    list of int ()
+)
+def b = fn io threadsafe (n: int): mut list of int -> (
+    def xs = c(n)
+    xs.add(n)
+    xs
+)
+def c = fn io threadsafe (n: int): mut list of int -> ( def ys = a(n); ys.add(-n); ys )
+assert(b(4).size() == 10)
+```
+
+## A constructor inside a recursive component keeps its own summary
+
+```babble
+def Node = class (def depth: int) (
+    init io (n: int, step: int) -> ( this(count(n) * step) )
+)
+def count = fn io threadsafe (n: int): int -> (
+    if n > 0 then (Node(n - 1, 1).depth + 1) else (0)
+)
+assert(count(3) == 3)
+```
+
+## An axiom partner keeps its declared contract, which promises no fresh result
+
+```babble
+# skip babblebabble: expects a front-end error
+def leaf = fn axiom threadsafe (n: int): mut list of int -> (
+    if n > 0 then (return grow(n - 1))
+    list of int ()
+)
+def grow = fn io threadsafe (n: int): mut list of int -> (
+    def xs = leaf(n)
+    xs.add(n)
+    xs
+)
+grow(3)
+```
+
+```error
+Function grow declared threadsafe violates threadsafe guarantee
+```
+
+## Mutual recursion still rejects mutating a module-level list
+
+```babble
+# skip babblebabble: expects a front-end error
+def cache = list of int ()
+def leaf = fn io threadsafe (n: int): mut list of int -> (
+    if n > 0 then (return grow(n - 1))
+    cache
+)
+def grow = fn io threadsafe (n: int): mut list of int -> (
+    def xs = leaf(n)
+    xs.add(n)
+    xs
+)
+grow(3)
+```
+
+```error
+Function leaf declared threadsafe violates threadsafe guarantee
+```
+
+## Pure mutual recursion still rejects mutating a module-level list
+
+```babble
+# skip babblebabble: expects a front-end error
+def cache = list of int ()
+def leaf = fn (n: int): mut list of int -> (
+    if n > 0 then (return grow(n - 1))
+    cache
+)
+def grow = fn (n: int): mut list of int -> (
+    def xs = leaf(n)
+    xs.add(n)
+    xs
+)
+grow(3)
+```
+
+```error
+Function leaf violates pure guarantee (performs I/O or external mutation): mark function as io
+```
+
+## Pure join block mutates a fresh branch result
+
+```babble
+def leaf = fn (): mut list of int -> ( list of int () )
+def both = fn (): mut list of int -> (
+    parallel (
+        def a = leaf()
+        def b = leaf()
+    ) then (
+        a.add(b.size())
+        a
+    )
+)
+assert(both().size() == 1)
+```
+
+## A statement branch beside a fresh result leaves the result fresh
+
+```babble
+def leaf = fn (): mut list of int -> ( list of int () )
+def checked = fn (n: int): int -> (
+    parallel (
+        def a = leaf()
+        assert(n >= 0, "negative")
+    ) then (
+        a.add(n)
+        a.size()
+    )
+)
+assert(checked(2) == 1)
+```
+
+## Pure join block in a loop mutates each iteration's fresh results
+
+```babble
+def mk = fn (n: int): mut list of int -> ( def l = list of int (); l.add(n); l )
+def total = fn (): int -> (
+    var sum = 0
+    for i in 0..<3 do (
+        parallel (
+            def a = mk(i)
+            def b = mk(i + 1)
+        ) then (
+            a.add(b.get(0))
+            sum += a.size()
+        )
+    )
+    sum
+)
+assert(total() == 6)
+```
+
+## Join block mutates a result a branch built in its own loop
+
+```babble
+def rows = fn io threadsafe (n: int): int -> (
+    parallel (
+        def a = (def l = list of list of int (); for _ in 0..<n do (l.add(list of int ())); l)
+        def b = n
+    ) then (
+        a.add(list of int ())
+        a.size() + b
+    )
+)
+assert(rows(3) == 7)
+```
+
+## Loop moves a fresh unique list into a branch and mutates it in the join
+
+```babble
+def mk = fn (n: int): mut unique list of int -> ( def l = list of int (); l.add(n); l )
+def total = fn (): int -> (
+    var sum = 0
+    for i in 0..<3 do (
+        def x = mk(i)
+        parallel (
+            def a = move(x)
+            def b = mk(i)
+        ) then (
+            a.add(b.size())
+            sum += a.size()
+        )
+    )
+    sum
+)
+assert(total() == 6)
+```
+
+## Pure join block still rejects mutating a module-level list from a branch
+
+```babble
+# skip babblebabble: expects a front-end error
+def cache = list of int ()
+def fetch = fn io (): mut list of int -> ( cache )
+def both = fn (): int -> (
+    parallel (
+        def a = fetch()
+        def b = 1
+    ) then (
+        a.add(b)
+        a.size()
+    )
+)
+both()
+```
+
+```error
+Function both violates pure guarantee (performs I/O or external mutation): mark function as io
+```
+
+## Join block still rejects mutating a borrowed parameter returned by a branch
+
+```babble
+# skip babblebabble: expects a front-end error
+def both = fn (xs: list of int): int -> (
+    parallel (
+        def a = xs
+        def b = 1
+    ) then (
+        a.add(b)
+        a.size()
+    )
+)
+both(list of int ())
+```
+
+```error
+Cannot return scoped-borrowed outer variable 'xs' from parallel branch: use move(xs) or freeze(...)
+```

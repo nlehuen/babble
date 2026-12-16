@@ -231,6 +231,10 @@ final class EffectFlowState {
         final Deque<TryFrame> activeTryStack = new ArrayDeque<>();
         final Map<Object, Integer> syntheticSiteIds = new IdentityHashMap<>();
         final Map<Integer, Capability> constBackedCursors = new HashMap<>();
+
+        /** Allocation sites whose recent node this flow folded into its summary, in order. */
+        final List<Integer> recencyMerges = new ArrayList<>();
+
         int loopDepth;
         int nextSyntheticSiteId = -2;
         int deepestThrowEscapeLevel = Integer.MAX_VALUE;
@@ -315,8 +319,22 @@ final class EffectFlowState {
             this.heap = res.heap();
             if (res.mergedRecentToSummary()) {
                 remapLiveReferences(res.allocatedNode(), res.summaryNode());
+                recencyMerges.add(siteId);
             }
             return ValueRef.of(res.allocatedNode());
+        }
+
+        /**
+         * Replays on this flow a recency merge that another path over the same heap performed, such
+         * as a {@code parallel} branch evaluated from a snapshot ({@code BIP070-D8}).
+         */
+        void replayRecencyMerge(int siteId) {
+            AliasHeap merged = heap.mergeRecentIntoSummary(siteId);
+            if (merged != heap) {
+                heap = merged;
+                remapLiveReferences(
+                        new NodeId.AllocSite(siteId, true), new NodeId.AllocSite(siteId, false));
+            }
         }
 
         private void remapLiveReferences(NodeId from, NodeId to) {
