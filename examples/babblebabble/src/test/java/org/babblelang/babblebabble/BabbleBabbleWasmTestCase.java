@@ -431,6 +431,272 @@ public class BabbleBabbleWasmTestCase {
         }
     }
 
+    @Test
+    public void playgroundModuleInitializesAndHandlesUiFlowInNode(@TempDir Path tmp)
+            throws Exception {
+        Assumptions.assumeTrue(isNodeAvailable(), "Node.js with Wasm 3.0 required");
+
+        for (String file :
+                List.of(
+                        "playground.html",
+                        "playground.css",
+                        "playground.js",
+                        "playground-worker.js")) {
+            Files.copy(PLAYGROUND_HTML_DIR.resolve(file), tmp.resolve(file));
+        }
+        Path guestDir = Files.createDirectories(tmp.resolve("guest"));
+        Files.copy(PLAYGROUND_HTML_DIR.resolve("guest/raytracer.ba"), guestDir.resolve("raytracer.ba"));
+
+        Path sharedScenesDir = BabbleBabblePaths.resolve("examples/raytracer/scenes");
+        Path stagedScenesDir = Files.createDirectories(tmp.resolve("target/scenes"));
+        for (String sceneFile : List.of("weekend_cover.ba", "three_spheres.ba")) {
+            Files.copy(sharedScenesDir.resolve(sceneFile), stagedScenesDir.resolve(sceneFile));
+        }
+
+        Path targetDir = tmp.resolve("target");
+        Files.write(targetDir.resolve("babblebabble-playground.wasm"), new byte[2048]);
+        Files.writeString(
+                targetDir.resolve("babblebabble-playground.mjs"),
+                "export {};\n",
+                StandardCharsets.UTF_8);
+        Files.write(targetDir.resolve("raytracer.wasm"), new byte[1024]);
+        Files.writeString(
+                targetDir.resolve("raytracer.mjs"), "export {};\n", StandardCharsets.UTF_8);
+
+        try (DevServer server =
+                new DevServer(
+                        new DevServerConfig(
+                                "127.0.0.1", 0, tmp, SimpleFileServer.OutputLevel.NONE))) {
+            server.start();
+            String runnerJs =
+                    """
+                    const { pathToFileURL } = require('url');
+                    const [pageUrl, playgroundJsPath] = process.argv.slice(1);
+
+                    function assert(cond, msg) {
+                      if (!cond) throw new Error(msg);
+                    }
+
+                    function makeEl(init = {}) {
+                      return {
+                        value: '',
+                        textContent: '',
+                        className: '',
+                        disabled: false,
+                        hidden: false,
+                        width: 320,
+                        height: 180,
+                        style: {},
+                        classList: {
+                          classes: new Set(),
+                          add(c) { this.classes.add(c); },
+                          remove(c) { this.classes.delete(c); },
+                        },
+                        children: [],
+                        listeners: {},
+                        capturedPointers: [],
+                        addEventListener(type, fn) {
+                          (this.listeners[type] ||= []).push(fn);
+                        },
+                        dispatch(type, event = {}) {
+                          for (const fn of this.listeners[type] || []) {
+                            fn(event);
+                          }
+                        },
+                        appendChild(node) {
+                          this.children.push(node);
+                        },
+                        setPointerCapture(id) {
+                          this.capturedPointers.push(id);
+                        },
+                        getContext() {
+                          return {
+                            createImageData(w, h) {
+                              return { width: w, height: h, data: new Uint8ClampedArray(w * h * 4) };
+                            },
+                            putImageData() {},
+                          };
+                        },
+                        ...init,
+                      };
+                    }
+
+                    const elems = {
+                      editor: makeEl(),
+                      output: makeEl(),
+                      status: makeEl({ textContent: 'Loading babblebabble.wasm...' }),
+                      runBtn: makeEl({ disabled: true }),
+                      stopBtn: makeEl({ disabled: true }),
+                      preset: makeEl({ value: 'weekend_cover' }),
+                      canvas: makeEl({ hidden: true }),
+                    };
+
+                    const workers = [];
+                    class StubWorker {
+                      constructor(scriptUrl, options) {
+                        this.scriptUrl = scriptUrl;
+                        this.options = options;
+                        this.posted = [];
+                        this.listeners = {};
+                        this.terminated = false;
+                        workers.push(this);
+                      }
+                      addEventListener(type, fn) {
+                        (this.listeners[type] ||= []).push(fn);
+                      }
+                      postMessage(data) {
+                        this.posted.push(data);
+                      }
+                      emitMessage(data) {
+                        for (const fn of this.listeners.message || []) {
+                          fn({ data });
+                        }
+                      }
+                      terminate() {
+                        this.terminated = true;
+                      }
+                    }
+
+                    globalThis.document = {
+                      getElementById: (id) => elems[id] || null,
+                      createElement: (tag) => makeEl({ tagName: tag }),
+                      createTextNode: (text) => ({ textContent: String(text) }),
+                    };
+                    globalThis.window = { location: { href: pageUrl } };
+                    const origFetch = globalThis.fetch;
+                    globalThis.fetch = (url, opts) =>
+                      origFetch(new URL(String(url), globalThis.window.location.href).href, opts);
+                    globalThis.Worker = StubWorker;
+
+                    process.on('unhandledRejection', (err) => {
+                      console.error(err);
+                      process.exit(2);
+                    });
+
+                    (async () => {
+                      await import(pathToFileURL(playgroundJsPath).href);
+
+                      const deadline = Date.now() + 5000;
+                      while (
+                        elems.runBtn.disabled &&
+                        elems.output.textContent === '' &&
+                        Date.now() < deadline
+                      ) {
+                        await new Promise((r) => setTimeout(r, 10));
+                      }
+
+                      assert(
+                        elems.output.textContent === '',
+                        'Unexpected startup error output: ' + elems.output.textContent,
+                      );
+                      assert(!elems.runBtn.disabled, 'runBtn remained disabled; status=' + elems.status.textContent);
+                      assert(
+                        elems.status.textContent.startsWith('Ready (') &&
+                          elems.status.textContent.includes('raytracer.wasm'),
+                        'Unexpected ready status: ' + elems.status.textContent,
+                      );
+                      assert(
+                        elems.editor.value.includes('import("raytracer.ba")') &&
+                          elems.editor.value.includes('rt.render(build(imageWidth: 320, samplesPerPixel: 64))'),
+                        'Initial weekend_cover scene was not loaded into editor: ' + elems.editor.value,
+                      );
+
+                      elems.runBtn.dispatch('click');
+                      assert(workers.length === 1, 'Expected one worker after clicking Run');
+                      const worker = workers[0];
+                      assert(worker.posted.length === 1, 'Expected one posted run message');
+                      const runMsg = worker.posted[0];
+                      assert(runMsg.id === 1 && runMsg.yaw === 0 && runMsg.pitch === 0, 'Unexpected runMsg: ' + JSON.stringify(runMsg));
+                      assert(
+                        runMsg.modules &&
+                          typeof runMsg.modules['raytracer.ba'] === 'string' &&
+                          runMsg.modules['raytracer.ba'].includes('export def render'),
+                        'Missing guest/raytracer.ba module in worker message',
+                      );
+
+                      worker.emitMessage({ id: 1, type: 'begin', width: 16, height: 9 });
+                      worker.emitMessage({ id: 1, type: 'rows', y0: 0, rows: new Uint8ClampedArray(16 * 9 * 4) });
+                      worker.emitMessage({ id: 1, type: 'done', stdout: '', result: '16x9', error: '', ms: '1.2' });
+
+                      assert(elems.canvas.hidden === false, 'Canvas should become visible after render');
+                      assert(
+                        elems.status.textContent.includes('drag the image to orbit'),
+                        'Expected orbit hint in status: ' + elems.status.textContent,
+                      );
+
+                      elems.canvas.dispatch('pointerdown', { clientX: 100, clientY: 100, pointerId: 1 });
+                      elems.canvas.dispatch('pointermove', { clientX: 120, clientY: 110 });
+                      elems.canvas.dispatch('pointerup', {});
+
+                      assert(worker.posted.length === 2, 'Expected preview orbit post');
+                      const previewMsg = worker.posted[1];
+                      assert(
+                        previewMsg.type === 'orbit' &&
+                          previewMsg.id === 2 &&
+                          previewMsg.samples === 1 &&
+                          previewMsg.yaw === -10 &&
+                          previewMsg.pitch === 4,
+                        'Unexpected preview orbit message: ' + JSON.stringify(previewMsg),
+                      );
+
+                      worker.emitMessage({ id: 2, type: 'done', stdout: '', result: '9', error: '', ms: '0.5' });
+                      assert(worker.posted.length === 3, 'Expected full-quality orbit post after pointerup');
+                      const fullOrbitMsg = worker.posted[2];
+                      assert(
+                        fullOrbitMsg.type === 'orbit' &&
+                          fullOrbitMsg.id === 3 &&
+                          fullOrbitMsg.samples === 0 &&
+                          fullOrbitMsg.yaw === -10 &&
+                          fullOrbitMsg.pitch === 4,
+                        'Unexpected full orbit message: ' + JSON.stringify(fullOrbitMsg),
+                      );
+                      worker.emitMessage({ id: 3, type: 'done', stdout: '', result: '9', error: '', ms: '2.0' });
+
+                      elems.canvas.dispatch('dblclick');
+                      assert(worker.posted.length === 4, 'Expected dblclick orbit reset post');
+                      const resetMsg = worker.posted[3];
+                      assert(
+                        resetMsg.type === 'orbit' &&
+                          resetMsg.id === 4 &&
+                          resetMsg.samples === 0 &&
+                          resetMsg.yaw === 0 &&
+                          resetMsg.pitch === 0,
+                        'Unexpected dblclick reset message: ' + JSON.stringify(resetMsg),
+                      );
+                      worker.emitMessage({ id: 4, type: 'done', stdout: '', result: '9', error: '', ms: '1.5' });
+
+                      elems.preset.value = 'hello';
+                      elems.preset.dispatch('change');
+                      await Promise.resolve();
+                      assert(
+                        elems.editor.value.includes('def Point = record'),
+                        'Switching preset to hello did not update editor: ' + elems.editor.value,
+                      );
+                    })().catch((err) => {
+                      console.error(err);
+                      process.exit(1);
+                    });
+                    """;
+
+            Process p =
+                    nodeProcess(
+                                    "-e",
+                                    runnerJs,
+                                    server.url() + "playground.html",
+                                    tmp.resolve("playground.js").toAbsolutePath().toString())
+                            .redirectErrorStream(false)
+                            .start();
+            String stdout =
+                    new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+            String stderr =
+                    new String(p.getErrorStream().readAllBytes(), StandardCharsets.UTF_8);
+            Assertions.assertEquals(
+                    0,
+                    p.waitFor(),
+                    "Node playground UI test failed: stderr=" + stderr + " stdout=" + stdout);
+        }
+    }
+
     private static String toJsString(String s) {
         StringBuilder sb = new StringBuilder(s.length() + 16);
         sb.append('"');
