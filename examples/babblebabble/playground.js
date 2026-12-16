@@ -110,20 +110,34 @@ const preset = document.getElementById('preset');
 const canvas = document.getElementById('canvas');
 const ctx = canvas.getContext('2d');
 
-editor.value = PRESETS.hello;
-preset.addEventListener('change', async () => {
-  const name = preset.value;
+async function loadPreset(name, onlyIfEmpty = false) {
   resetOrbit();
   if (PRESETS[name] !== undefined) {
-    editor.value = PRESETS[name];
+    if (!onlyIfEmpty || editor.value === '') editor.value = PRESETS[name];
     return;
   }
+  const scene = SCENE_PRESETS[name];
+  if (!scene) return;
   try {
-    const text = await fetchSceneSource(SCENE_PRESETS[name]);
-    if (preset.value === name) editor.value = text;
+    const text = await fetchSceneSource(scene);
+    if (preset.value === name && (!onlyIfEmpty || editor.value === '')) {
+      editor.value = text;
+    }
   } catch (err) {
-    output.textContent = String(err);
+    if (preset.value === name) {
+      if (onlyIfEmpty && editor.value === '') {
+        preset.value = 'hello';
+        editor.value = PRESETS.hello;
+      } else {
+        output.textContent = String(err);
+      }
+    }
   }
+}
+
+const initialPreset = loadPreset(preset.value, true);
+preset.addEventListener('change', () => {
+  loadPreset(preset.value);
 });
 
 let mjsUrl = null;
@@ -302,7 +316,7 @@ async function init() {
   ];
   try {
     const bb = await loadWasm(candidates);
-    await loadRaytracer();
+    await Promise.all([loadRaytracer(), initialPreset]);
     mjsUrl = bb.mjsUrl;
     wasmBytes = bb.bytes;
     status.textContent =
