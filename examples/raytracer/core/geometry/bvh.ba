@@ -1,4 +1,4 @@
-# Pure-Babble Bounding Volume Hierarchy (BVH) acceleration structure.
+# Pure-Babble Bounding Volume Hierarchy (BVH) built with the surface area heuristic (SAH).
 
 def func = import("std/func")
 def math = import("std/math")
@@ -9,6 +9,75 @@ def HitRecord = import("../interfaces.ba").HitRecord
 def Hittable = import("../interfaces.ba").Hittable
 def emptyHittable = import("../interfaces.ba").emptyHittable
 def HittableList = import("hittable_list.ba").HittableList
+
+# Number of buckets the surface area heuristic sorts centroids into along each axis.
+def SAH_BINS: int = 16
+
+# A candidate split: items whose centroid falls in a bucket up to `lastLeftBin` along `axis` go
+# left. `cost` is the surface area heuristic's estimate (see `sahSplit`).
+def SahSplit = record (axis: Axis, binMin: double, binScale: double, lastLeftBin: int, cost: double) (
+    def bin = fn (item: Hittable): int -> (
+        def c: double = item.boundingBox().centroid(this.axis)
+        math.min(SAH_BINS - 1, int((c - this.binMin) * this.binScale))
+    )
+
+    def goesLeft = fn (item: Hittable): bool -> (
+        this.bin(item) <= this.lastLeftBin
+    )
+)
+
+# Binned surface area heuristic (Wald, "On fast Construction of SAH-based Bounding Volume
+# Hierarchies", 2007). A ray that reaches a node hits a child's box with probability proportional
+# to that box's surface area, so the expected cost of a split is
+# area(left) · |left| + area(right) · |right| (up to a constant). Centroids are sorted into
+# `SAH_BINS` buckets along each axis and every boundary between buckets is evaluated. Returns the
+# cheapest split, or null when no axis separates the centroids.
+def sahSplit = fn (items: list of shared Hittable, cbox: AABB): SahSplit? -> (
+    var best: SahSplit? = null
+    for axis in Axis.values() do (
+        def extent: double = cbox.extentOn(axis)
+        if extent > 0.0 then (
+            def probe = SahSplit(axis, cbox.minOn(axis), SAH_BINS / extent, 0, 0.0)
+            def counts = array of int (SAH_BINS)
+            def boxes = list of AABB ()
+            for _ in 0..<SAH_BINS do (
+                boxes.add(AABB.empty)
+            )
+            for item in items do (
+                def b: int = probe.bin(item)
+                counts.set(b, counts.get(b) + 1)
+                boxes.set(b, AABB.enclose(boxes.get(b), item.boundingBox()))
+            )
+            # Area and item count of all buckets from `i` to the last one.
+            def rightAreas = array of double (SAH_BINS)
+            def rightCounts = array of int (SAH_BINS)
+            var rightBox: AABB = AABB.empty
+            var rightCount: int = 0
+            for k in 0..<SAH_BINS do (
+                def i: int = SAH_BINS - 1 - k
+                rightBox = AABB.enclose(rightBox, boxes.get(i))
+                rightCount += counts.get(i)
+                rightAreas.set(i, rightBox.surfaceArea())
+                rightCounts.set(i, rightCount)
+            )
+            var leftBox: AABB = AABB.empty
+            var leftCount: int = 0
+            for i in 0..<(SAH_BINS - 1) do (
+                leftBox = AABB.enclose(leftBox, boxes.get(i))
+                leftCount += counts.get(i)
+                def rightN: int = rightCounts.get(i + 1)
+                if leftCount > 0 and rightN > 0 then (
+                    def cost: double = leftBox.surfaceArea() * leftCount + rightAreas.get(i + 1) * rightN
+                    def current: SahSplit? = best
+                    if current == null or cost < current.cost then (
+                        best = SahSplit(axis, probe.binMin, probe.binScale, i, cost)
+                    )
+                )
+            )
+        )
+    )
+    best
+)
 
 export def BVHNode = class (def left: Hittable, def right: Hittable, def bbox: AABB) implements Hittable (
     # The children's boxes, cached so that a ray missing a child never dispatches into it.
@@ -47,7 +116,7 @@ export def BVHNode = class (def left: Hittable, def right: Hittable, def bbox: A
         this.build(items.toList())
     )
 
-    # Recursively partitions hittables into a balanced BVH tree
+    # Recursively partitions hittables with the surface area heuristic (see `sahSplit`).
     def build = fn (items: list of shared Hittable): shared Hittable -> (
         if items.size() == 0 then (
             return emptyHittable
@@ -61,21 +130,9 @@ export def BVHNode = class (def left: Hittable, def right: Hittable, def bbox: A
             box = AABB.enclose(box, item.boundingBox())
             cbox = cbox.expandPoint(item.boundingBox().center())
         )
-        if items.size() == 2 then (
-            return this(items.get(0), items.get(1), box)
-        )
-        def axis: Axis = cbox.longestAxis()
-        def splitVal: double = cbox.centroid(axis)
-
-        def split = func.partition(
-            items,
-            fn (item: Hittable): bool -> (item.boundingBox().centroid(axis) < splitVal)
-        )
-        var left: list of shared Hittable = split.first
-        var right: list of shared Hittable = split.second
-
-        # Fallback even/odd partition when all centroids coincide
-        if left.size() == 0 or right.size() == 0 then (
+        def best: SahSplit? = sahSplit(items, cbox)
+        if best == null then (
+            # All centroids coincide: alternate items between the two sides.
             def evenLeft = list of Hittable ()
             def evenRight = list of Hittable ()
             var goLeft: bool = true
@@ -87,10 +144,9 @@ export def BVHNode = class (def left: Hittable, def right: Hittable, def bbox: A
                 )
                 goLeft = not goLeft
             )
-            left = evenLeft
-            right = evenRight
+            return this(recurse(evenLeft), recurse(evenRight), box)
         )
-
-        this(recurse(left), recurse(right), box)
+        def split = func.partition(items, fn (item: Hittable): bool -> (best.goesLeft(item)))
+        this(recurse(split.first), recurse(split.second), box)
     )
 )

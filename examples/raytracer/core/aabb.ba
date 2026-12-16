@@ -101,6 +101,28 @@ export def AABB = record (
         if t1z > t0z then (t0z) else (math.INFINITY)
     )
 
+    def minOn = fn (axis: Axis): double -> (
+        match axis
+            case Axis.X then (this.minX)
+            case Axis.Y then (this.minY)
+            case Axis.Z then (this.minZ)
+    )
+
+    def extentOn = fn (axis: Axis): double -> (
+        match axis
+            case Axis.X then (this.maxX - this.minX)
+            case Axis.Y then (this.maxY - this.minY)
+            case Axis.Z then (this.maxZ - this.minZ)
+    )
+
+    # Surface area, 0.0 for an empty box.
+    def surfaceArea = fn (): double -> (
+        def dx: double = this.maxX - this.minX
+        def dy: double = this.maxY - this.minY
+        def dz: double = this.maxZ - this.minZ
+        if dx < 0.0 or dy < 0.0 or dz < 0.0 then (0.0) else (2.0 * (dx * dy + dy * dz + dz * dx))
+    )
+
     def longestAxis = fn (): Axis -> (
         def sx: double = this.maxX - this.minX
         def sy: double = this.maxY - this.minY
