@@ -110,6 +110,30 @@ const preset = document.getElementById('preset');
 const canvas = document.getElementById('canvas');
 const ctx = canvas.getContext('2d');
 
+let mjsUrl = null;
+let wasmBytes = null;
+let rtMjsUrl = null;
+let rtWasmBytes = null;
+const guestModules = {};
+let imageData = null;
+let worker = null;
+
+// Orbit angles (degrees) applied on top of the scene's camera; dragging the image changes them.
+let orbitYaw = 0;
+let orbitPitch = 0;
+let canOrbit = false; // the last run rendered, so its world can be traced again
+let drag = null; // { x, y, yaw, pitch } while dragging
+let orbitBusy = false; // an orbit render is running in the worker
+let orbitPending = false; // a full-quality render is owed once the previews stop
+let sentAngles = ''; // the angles of the last orbit request
+let runSeq = 0;
+let activeRunId = 0;
+
+function resetOrbit() {
+  orbitYaw = 0;
+  orbitPitch = 0;
+}
+
 async function loadPreset(name, onlyIfEmpty = false) {
   resetOrbit();
   if (PRESETS[name] !== undefined) {
@@ -139,30 +163,6 @@ const initialPreset = loadPreset(preset.value, true);
 preset.addEventListener('change', () => {
   loadPreset(preset.value);
 });
-
-let mjsUrl = null;
-let wasmBytes = null;
-let rtMjsUrl = null;
-let rtWasmBytes = null;
-const guestModules = {};
-let imageData = null;
-let worker = null;
-
-// Orbit angles (degrees) applied on top of the scene's camera; dragging the image changes them.
-let orbitYaw = 0;
-let orbitPitch = 0;
-let canOrbit = false; // the last run rendered, so its world can be traced again
-let drag = null; // { x, y, yaw, pitch } while dragging
-let orbitBusy = false; // an orbit render is running in the worker
-let orbitPending = false; // a full-quality render is owed once the previews stop
-let sentAngles = ''; // the angles of the last orbit request
-
-function resetOrbit() {
-  orbitYaw = 0;
-  orbitPitch = 0;
-}
-let runSeq = 0;
-let activeRunId = 0;
 
 function ensureWorker() {
   if (worker) return worker;
