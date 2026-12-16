@@ -1,28 +1,30 @@
 # BIP070: Real Threads for `parallel (...)` in `babblebabble`
 
-|                   |                                                                                                                                                                                                                                                                                                                                                                                                            |
-|-------------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| **BIP**           | 070                                                                                                                                                                                                                                                                                                                                                                                                        |
-| **Date**          | 2026-12-16                                                                                                                                                                                                                                                                                                                                                                                                 |
-| **Status**        | Draft (`BIP070-D1`–`BIP070-D5` proposed; `BIP070-Q1`–`BIP070-Q9` open; `BIP070-P1`–`BIP070-P5` tentative)                                                                                                                                                                                                                                                                                                  |
-| **Depends on**    | `babblebabble` ([bip035_babblebabble.md](../03-in-progress/bip035_babblebabble.md)), verified structured parallelism ([bip043_parallelism.md](../04-implemented/bip043_parallelism.md): `parallel (...)`, `BIP043-D6` fail-fast cancellation, `PlatformRuntime`), the eleven-engine matrix ([bip067_eleven-engine-batest-matrix.md](../04-implemented/bip067_eleven-engine-batest-matrix.md))              |
-| **Scope**         | Running the branches of a guest `parallel (...)` on real JVM threads when `babblebabble` itself runs on the JVM, while keeping its 20 core modules `WASM_BARE`-clean and the WebAssembly build sequential: per-branch evaluator runtimes, a region-sharded guest heap replacing the module-level arena tables, a host fork hook, and dynamic detection of guest data races that the front end would reject |
-| **Compatibility** | No language or `std` change. Guest programs keep their meaning; on success their results match sequential execution (`BIP043-D6`). Output of `print` calls inside branches keeps branch order (`BIP070-D5`).                                                                                                                                                                                               |
+|                   |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+|-------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| **BIP**           | 070                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| **Date**          | 2026-12-16                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| **Status**        | Draft (`BIP070-D1`–`BIP070-D6` proposed; `BIP070-Q1`–`BIP070-Q11` open; `BIP070-P1`–`BIP070-P5` tentative)                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| **Depends on**    | `babblebabble` ([bip035_babblebabble.md](../03-in-progress/bip035_babblebabble.md)), verified structured parallelism ([bip043_parallelism.md](../04-implemented/bip043_parallelism.md): `parallel (...)`, `Send`/`Sync`, `threadsafe`, `BIP043-D6`, `BIP043-D7`), capabilities and `freeze` ([bip053_unified-capabilities-alias-heap-and-typed-tree.md](../04-implemented/bip053_unified-capabilities-alias-heap-and-typed-tree.md)), the eleven-engine matrix ([bip067_eleven-engine-batest-matrix.md](../04-implemented/bip067_eleven-engine-batest-matrix.md)) |
+| **Scope**         | Running the branches of a guest `parallel (...)` on real threads by evaluating them with Babble's own `parallel (...)`, so that `BIP043` verifies `babblebabble`'s evaluator race-free: an explicit evaluation context in place of module-level state, a heap of sealed and mutable shards, copy-on-write with race detection at the join, and `Send` value types. The WebAssembly build stays sequential through `BIP043`'s existing lowering.                                                                                                                   |
+| **Compatibility** | No language, compiler or `std` change; every change is under `examples/babblebabble/`. Guest programs keep their meaning; on success their results match sequential execution (`BIP043-D6`), and output from inside branches keeps branch order (`BIP070-D5`).                                                                                                                                                                                                                                                                                                    |
 
 ---
 
 ## 1. Summary
 
-`babblebabble` parses `parallel (def a = e1; def b = e2) then (...)` and evaluates the branches **one after another** on the calling thread (`evalParallelExpr` in `eval.ba`), the same deterministic sequential lowering the WebAssembly backend uses (`BIP043` §8). Every other JVM engine forks: the Java `Interpreter` (`BIP043-I1`) and the compiled JVM backends run branches on `PlatformRuntime`'s `ForkJoinPool`.
+`babblebabble` evaluates the branches of a guest `parallel (def a = e1; def b = e2) then (...)` **one after another** on the calling thread (`evalParallelExpr` in `eval.ba`). The natural way to run them concurrently is for `babblebabble` to use the construct it interprets: evaluate the branches inside a host `parallel (...)`. On the JVM, `PlatformRuntime` then runs them on its `ForkJoinPool`. On WebAssembly, `BIP043` already lowers `parallel` sequentially, so the browser playground needs nothing.
 
-The obstacle is not the fork. It is that the `babblebabble` evaluator keeps **all mutable state in module-level tables** that nothing synchronizes, and the Java host already serializes every guest run behind `synchronized (host)` in `BabbleBabbleHost` for that reason. This BIP proposes to:
+Today that does not compile. The evaluator keeps all its mutable state in module-level tables, so no evaluator function is `threadsafe`, and `BIP043` rejects every branch that calls one (§2). The state is the problem, not the construct: experiments with the current compiler (§4) show that `BIP043` already accepts everything the evaluator needs, once its state is passed explicitly and laid out so that what branches share is immutable. This BIP proposes that layout:
 
-1. split the per-run `EvalRuntime` into state shared by a whole run and state owned by one branch (`BIP070-D2`);
-2. replace the module-level arena tables with a **region-sharded heap** in which each branch allocates into, and mutates, only cells it owns (`BIP070-D3`, `BIP070-D4`);
-3. fork through a **host fork hook**: a sequential default in the portable core, and a JVM implementation over `PlatformRuntime.forkJoin` installed by the Java host (`BIP070-D1`);
-4. make the parts a branch touches across threads deterministic: buffered output, fail-fast cancellation at the evaluator's step hook, and `BIP062` stack traces (`BIP070-D5`).
+1. fork with host `parallel (...)`, splitting `n` guest branches by recursive halving (`BIP070-D1`);
+2. pass an explicit evaluation context instead of reaching module-level tables (`BIP070-D2`);
+3. store the guest heap in **shards**: one mutable shard per running branch, and **sealed** (frozen) shards that branches share as read-only views (`BIP070-D3`);
+4. after a join, copy a sealed cell into the mutable shard on its first write, and report two branches writing the same cell as a guest data race (`BIP070-D4`);
+5. return output, results and failures as immutable branch results (`BIP070-D5`);
+6. make `Val` and the evaluator's interfaces `Send` and deeply immutable (`BIP070-D6`).
 
-The race freedom of the evaluator is argued in this BIP (§5), not checked by Babble's `BIP043` verifier: `babblebabble`'s own safety depends on the *guest* program being race-free, which no host type can express. A verified evaluator is left as `BIP070-Q1`.
+`BIP043` then checks the evaluator. No Java code, curated axiom, or argued invariant is added.
 
 ## 2. Motivation
 
@@ -39,11 +41,11 @@ def evalParallelExpr = fn io (rtId: int, p: shared ast.ParallelExpr, env: Env): 
 )
 ```
 
-This is correct and deterministic, but it gives no speedup to guest programs that use `parallel` for divide-and-conquer work (`fib`-style recursion, ray tracing rows, the `BIP043` examples). It is also the one JVM engine of the `BIP067` matrix whose `parallel` cases never exercise a concurrent schedule.
+This is correct and deterministic, but it gives no speedup to guest programs that use `parallel` for divide-and-conquer work (`fib`-style recursion, ray tracing rows, the `BIP043` examples). It is also the one JVM engine of the `BIP067` matrix whose `parallel` cases never run on concurrent threads.
 
-### 2.2 Why It Is Not a Local Change
+### 2.2 Why Host `parallel` Does Not Compile Today
 
-`BIP035` §12 records why the core stores mutable state in module-level `io` arena maps keyed by immutable `int` handles: it kept the evaluator free of `mut` exclusivity friction. The side effect is that **guest values are immutable handles** (`Env(id)`, `InstanceVal(cls, mutId, ...)`, `ListVal`, `MapVal`) and **every mutation lands in a small, enumerable set of tables**:
+`BIP035` §12 records why the core stores mutable state in module-level `io` arena maps keyed by immutable `int` handles: it kept the evaluator free of `mut` exclusivity friction. As a result, **guest values are immutable handles** (`Env(id)`, `InstanceVal(cls, mutId, ...)`, `ListVal`, `MapVal`), and **every mutation lands in a small, enumerable set of tables**:
 
 |            Kind             |                                                                                           Module-level state                                                                                            |       Written during evaluation by        |
 |-----------------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|-------------------------------------------|
@@ -52,185 +54,242 @@ This is correct and deterministic, but it gives no speedup to guest programs tha
 | Modules and sessions (cold) | `moduleExportsHeap`, `moduleAllHeap`, `mapLoaderHeap`, `bufferHeap` and their counters (`values.ba`); `runtimes`, `nextRuntimeId` (`eval.ba`); `nextSessionId`                                          | `import`, session start, buffered output  |
 | Per-run evaluator state     | `EvalRuntime`: `state` (flow signal, tail-call arguments, `steps`), `callStack`, `lastSpan`, `currentPath`, `currentTail*`, `nativeCall`, `tailCallCache`, `moduleCache`, `loadingStack`, `sourceTexts` | every expression                          |
 
-Together that is 16 tables, 13 counters, and one runtime object. Running two branches concurrently today would put concurrent `put`s into the same JVM `HashMap`s (`envTable` on every scope entry, `instHeap` on every `new`), interleave two call stacks and two flow signals in one `EvalRuntime`, and race on `markCaptured` writes up the parent environment chain.
+Together that is 16 tables, 13 counters, and one runtime object, reached from about 250 `io` functions. The host adapters keep tables of their own (`writerHeap` and `resolverHeap` in `jvm_bridge.ba`). Reduced to its shape, the evaluator looks like this, and `BIP043` rejects it:
 
-The natural fixes are not open to a portable pure-Babble core:
+```babble
+def envTable: mut map of (int, string) = map()
+var nextEnvId: int = 1
 
-- **`BIP043-D1` forbids locks**, so a lock around the tables cannot be expressed in verified Babble.
-- **Synchronized Java containers** (`ConcurrentHashMap`, `Atomic*`) are `Sync` only through Java axioms, and the core must stay free of `java.*` (`WasmPortabilityChecker`, `WASM_BARE`).
-- **A `threadsafe` callback** passed to `std/parallel` may capture only `Sync` bindings and call only `threadsafe` callees. The evaluator's roughly 250 `io` functions read and write unsynchronized module-level state, so none of them is `threadsafe`. `parallel.forEachMut` would give a branch exclusive `mut` access to its own state, but its callback cannot be `io`, and guest evaluation is `io`.
+def alloc = fn io (s: string): int -> (
+    def id = nextEnvId
+    nextEnvId += 1
+    envTable.put(id, s)
+    id
+)
+
+def r = parallel (
+    def a = alloc("left")     # Error: Parallel branch must be threadsafe:
+    def b = alloc("right")    #        captures non-threadsafe callable 'alloc'
+) then (a + b)
+```
+
+The rejection is correct: both branches would `put` into the same `HashMap`. The `babblebabble` host also serializes every guest run behind `synchronized (host)` in `BabbleBabbleHost` for the same reason.
 
 ## 3. Goals and Non-Goals
 
 **Goals**
 
 - Guest `parallel (...)` branches run concurrently when `babblebabble` runs on the JVM (`interpreter-babble-jvm-o2`, `-Dbabble.mode=babblebabble`, `babblebabble-cli.jar`, `-crib`'s opt-in `babblebabble` mode).
-- The 20 core modules stay `WASM_BARE`-clean, and the WebAssembly build (`interpreter-babble-wasm-o2`, the playground) keeps today's sequential behavior with no new imports.
-- On success, results are identical to sequential execution (`BIP043-D6`); on failure, the first observed guest exception wins and the others are attached as suppressed exceptions, as in the Java `Interpreter`.
-- Sequential programs get no slower: the sharded heap must cost at most `2%` on `babblebabble`'s benchmarks (`BIP035` §12), and is expected to be faster because list indexing replaces `map of (int, ...)` hash lookups.
-- A guest data race that the front end would reject (`BIP043`) never corrupts host state. The branch that commits it fails with a deterministic runtime error instead of racing (`BIP070-D4`).
+- `BIP043` verifies the evaluator race-free: no lock, no Java helper, no new curated axiom, no trusted argument.
+- The 20 core modules stay `WASM_BARE`-clean, and the WebAssembly build (`interpreter-babble-wasm-o2`, the playground) runs branches sequentially through `BIP043`'s existing lowering.
+- On success, results are identical to sequential execution (`BIP043-D6`).
+- A guest data race that the front end would reject never corrupts host state, and a write-write race fails with a deterministic runtime error (`BIP070-D4`).
+- Programs that never use `parallel` get no slower: at most `2%` on `babblebabble`'s benchmarks (`BIP035` §12).
 
 **Non-goals**
 
+- Changing the language, the compiler, or `std`. The evaluator calls only `StringBuilder` from `std/text` and about 25 `std/math` functions, and §4 shows that `BIP043` accepts them in `threadsafe` code as they are.
 - Routing guest `std/parallel` combinators to real threads. Guests interpret the portable sequential `std/parallel.ba`; `BIP070-P5` is an optional follow-up.
-- Running independent guest programs concurrently in one JVM (lifting `synchronized (host)`). The sharded heap makes this possible later (`BIP070-Q9`).
-- WebAssembly threads. The fork hook leaves room for a Wasm implementation once shared-everything threads ship.
+- Running independent guest programs concurrently in one JVM (`BIP070-Q11`).
 - A `babblebabble` type checker. Static rejection of racy guests stays with `-Dbabble.babblebabble.hostCheck=true` (`BIP035-D3`) and the optional `BIP035-P6`.
 
-## 4. Design
+## 4. What `BIP043` Already Accepts
 
-### 4.1 `BIP070-D1` (proposed): Fork Through a Trusted Host Hook
+Before proposing a layout, each pattern the evaluator would need was compiled and run with the current compiler (`babble-cli`, `-O1`):
 
-Four approaches were weighed:
+|                                                     Pattern                                                      |                                                      Result                                                      |
+|------------------------------------------------------------------------------------------------------------------|------------------------------------------------------------------------------------------------------------------|
+| Branches call `fn io` helpers that mutate module-level tables (§2.2)                                             | Rejected: `Parallel branch must be threadsafe`                                                                   |
+| Each branch receives its own mutable state by `move(...)`, mutates it and prints, inside `fn io threadsafe`      | Accepted; ran on two threads (output order varied between runs)                                                  |
+| A mutable parent object lent read-only to both branches, then mutated after the join (`BIP043-D7`)               | Accepted                                                                                                         |
+| `StringBuilder` and the 25 `std/math` functions the evaluator uses, called from both branches                    | Accepted                                                                                                         |
+| Branch results of an interface type like `Val`                                                                   | Rejected (`result 'a' is not Send: Val`); accepted once the interface `extends Send`                             |
+| Both branches share a value of an interface type and call its `fn io threadsafe` method (like `CallHook.invoke`) | Rejected (`captures non-Sync variable 'hook'`); accepted once the interface `extends Send, Sync`                 |
+| A record storing `const borrowed` references (a view built from borrows)                                         | Rejected: `Stored position cannot be borrowed`                                                                   |
+| Recursion through `parallel` (self or mutual) returning scalars                                                  | Accepted                                                                                                         |
+| Recursion through `parallel` (self or mutual) returning freshly allocated mutable objects                        | Rejected: `Function ... declared threadsafe violates threadsafe guarantee` (a checker imprecision, `BIP070-Q10`) |
+| Mutual recursion through `parallel`, branches reading a chain of frozen shards and returning frozen shards       | Accepted; ran two levels deep (14 shards)                                                                        |
 
-|                                                       Approach                                                       | Real speedup | Core stays portable | Checked by `BIP043` |                                                    Cost                                                     |
-|----------------------------------------------------------------------------------------------------------------------|--------------|---------------------|---------------------|-------------------------------------------------------------------------------------------------------------|
-| Global interpreter lock in the JVM host, branches take turns                                                         | No           | Yes                 | No                  | Small, but only demonstrates threads                                                                        |
-| Synchronized containers for every table                                                                              | Partly       | No (`java.*`)       | No                  | Every scope entry and field read pays for synchronization, on the sequential path as well                   |
-| Verified evaluator: thread an explicit heap through every call and fork with `std/parallel` or host `parallel (...)` | Yes          | Yes                 | Yes                 | Rewrites all ~250 `io` evaluator functions, needs an `io` + exclusive-`mut` combinator (`BIP070-Q1`)        |
-| **Region-sharded heap, per-branch runtimes, host fork hook (this BIP)**                                              | **Yes**      | **Yes**             | **No (argued, §5)** | Changes the heap accessors in `env.ba`, `values.ba`, `ranges_strings.ba`, `class_eval.ba` and `EvalRuntime` |
+The last four rows shape the design. Because borrowed references cannot be stored, a nested branch cannot see its ancestors through a structure of borrows. Because recursive branches cannot yet return fresh mutable objects, and the evaluator is recursive (a guest `parallel` nests through `evalExpr`), branch results must be deeply immutable. Frozen shards satisfy both, and the arena design makes freezing a shard cheap to reason about: **cells refer to other cells only through integer ids**, so a shard is self-contained and can be frozen alone.
 
-The portable core declares a fork hook and evaluates `parallel` through it:
+The accepted shape, which `BIP070-D1`–`BIP070-D3` scale up:
 
 ```babble
-# values.ba (illustrative)
-export def ForkHook = interface (
-    # Runs branch(0) .. branch(n - 1), possibly concurrently, and returns once all have finished.
-    # Rethrows the first observed GuestThrow with the others attached as suppressed.
-    def forkJoin: fn io (n: int, branch: fn io (int): shared Val): shared list of Val
-    # Whether a sibling branch of the region `token` has failed (checked at the evaluator's step hook).
-    def cancelled: fn io (token: int): bool
-    # A shard id no other thread holds (`BIP070-D3`).
-    def newShardId: fn io (): int
+def Sealed = record (cells: list of string)        # a frozen shard: deeply immutable, so Sync
+def View = record (shard: Sealed, parent: View?)    # what a branch can read
+
+def seal = fn (cells: mut unique list of string): Sealed -> (Sealed(freeze(move(cells))))
+
+def evalBranch = fn io threadsafe (view: View, depth: int, tag: string): list of Sealed -> (
+    def own = list of string ()                     # the branch's mutable shard
+    own.add(tag + "<" + view.shard.cells.get(0))    # reads ancestors through the view
+    def out = list of Sealed ()
+    def sealed = seal(move(own))                    # sealed before forking again
+    out.add(sealed)
+    if depth > 0 then (
+        for s in fork(View(sealed, view), depth - 1, tag) do (out.add(s))
+    )
+    freeze(move(out))
+)
+
+def fork = fn io threadsafe (view: View, depth: int, tag: string): list of Sealed -> (
+    parallel (
+        def left = evalBranch(view, depth, tag + "L")
+        def right = evalBranch(view, depth, tag + "R")
+    ) then (
+        def all = list of Sealed ()
+        for s in left do (all.add(s))
+        for s in right do (all.add(s))
+        freeze(move(all))
+    )
 )
 ```
 
-`SequentialForkHook`, the default, runs the branches in order on the calling thread, which is today's behavior. `api.ba` takes an optional hook; `wasm_playground.ba` passes none. On the JVM, `BabbleBabbleHost` supplies a Java implementation through `jvm_bridge.ba`: `forkJoin` wraps each branch in a `Callable` and calls `PlatformRuntime.current().forkJoin(...)` (the entry point behind `ParallelSupport.forkJoinCallables` that the Java `Interpreter` uses), `cancelled` reads a per-region `AtomicBoolean`, and `newShardId` increments an `AtomicInteger`. Whether that Java code can be called from `jvm_bridge.ba` without a curated axiom, and where it lives, is `BIP070-Q2`.
+## 5. Design
 
-### 4.2 `BIP070-D2` (proposed): Per-Branch Runtimes
+### 5.1 `BIP070-D1` (proposed): Fork with Babble's Own `parallel (...)`
 
-`EvalRuntime` splits in two:
+|                                        Approach                                         | Real speedup | Core stays portable |       Race freedom       |                                               Cost                                                |
+|-----------------------------------------------------------------------------------------|--------------|---------------------|--------------------------|---------------------------------------------------------------------------------------------------|
+| Global interpreter lock in the JVM host, branches take turns                            | No           | Yes                 | Lock (`BIP043-D1` bans)  | Small, but only demonstrates threads                                                              |
+| Synchronized containers for every table                                                 | Partly       | No (`java.*`)       | Unverified               | Every scope entry and field read pays for synchronization                                         |
+| Keep module-level tables, shard them, fork through a Java hook (this BIP's first draft) | Yes          | Yes                 | Argued, not verified     | A trusted Java fork, a curated-axiom question, and invariants that only tests guard               |
+| **Explicit context, sealed and mutable shards, host `parallel (...)` (this BIP)**       | **Yes**      | **Yes**             | **Verified by `BIP043`** | About 250 `io` functions take the context as a parameter; copy-on-write after joins (`BIP070-D4`) |
 
-- **`RunContext`**, shared by every branch of a run and read-only while a region is open: output sinks, module loader, `moduleCache`, `sourceTexts`, `rootEnv`, and the hook.
-- **`BranchRuntime`**, owned by exactly one thread: `EvalState` (flow signal, tail-call arguments, `steps`), `callStack`, `lastSpan`, `currentPath`, `currentTail*`, `nativeCall`, `pendingNativeCall`, `nativePath`, an overlay of `tailCallCache`, and the branch's heap shard (`BIP070-D3`).
+`evalParallelExpr` seals the current shard (`BIP070-D3`) and calls a `fn io threadsafe` fork that splits the guest branches in halves, because `parallel (...)` has fixed arity:
 
-The evaluator already threads `rtId: int` through every call, so a branch is simply a fresh `rtId`. The parent registers all `n` branch runtimes **before** forking, so the `runtimes` table is not modified while branches run, and unregisters them after the join. A branch runtime starts from a snapshot of the parent's `callStack` plus a `<parallel>` frame, matching `InterpreterFrames.push(this, "<parallel>")` in the Java `Interpreter`, so `BIP062` stack traces of a failing branch read the same across engines. At the join, the parent adds the branches' `steps` to its own and merges their `tailCallCache` overlays.
-
-### 4.3 `BIP070-D3` (proposed): A Region-Sharded Heap
-
-Every heap cell (environment frame, mutable instance box, list, array, tuple and set item list, map, map entry, iterator, static map, type-registry entry) lives in a **shard**. A heap id names its shard and its index within it, so a lookup is two list indexings instead of one hash lookup:
-
-```mermaid
-flowchart LR
-    Id["heap id<br/>(shard, index)"] --> Dir["shard directory<br/>fixed-size array of chunks"]
-    Dir --> Shard["Shard<br/>owner: rtId<br/>envs, boxes, lists, maps, ...<br/>free lists"]
-    Shard --> Cell["cell"]
+```babble
+# eval.ba (illustrative)
+def forkRange = fn io threadsafe (run: RunContext, view: View, p: ast.ParallelExpr, lo: int, hi: int): list of BranchResult -> (
+    if hi - lo == 1 then (return evalBranch(run, view, p.parallelBlock.exprs.get(lo)))
+    def mid = (lo + hi) // 2
+    parallel (
+        def left = forkRange(run, view, p, lo, mid)
+        def right = forkRange(run, view, p, mid, hi)
+    ) then (concatFrozen(left, right))
+)
 ```
 
-- **One owner per shard.** A shard belongs to one runtime at a time. Only that runtime allocates in it or frees from it.
-- **Fork.** The parent obtains `n` fresh shard ids from the hook and installs one empty shard per branch, then forks. While the region is open the parent is blocked in `forkJoin`, so its own shard and those of its ancestors are **quiescent**: branches read them and allocate only in their own shards.
-- **Join.** The parent adopts the branch shards (their `owner` becomes the parent) and merges their free lists. Values the branches returned keep pointing into those shards, which stay alive.
-- **No resizing under readers.** The shard directory is a fixed-capacity two-level array, allocated once, whose slots are written only when a fresh shard id is installed. A thread reads only slots whose ids reached it through a fork or join, which orders the write before the read. Ids come from `ForkHook.newShardId`, so nested `parallel` inside branches allocates shards without contending on a counter (capacity and id width are `BIP070-Q3`).
-- **No writes into ancestors for bookkeeping.** `markCaptured` sets a flag on every environment up the parent chain when a closure is created. The parent instead marks its environment chain captured before forking (this only forgoes recycling those frames), so branches never write it.
-- **Registries.** Type ids, enum constants and interface registrations made inside a branch go to that branch's shard; ids carry their shard, so they stay unique without a global counter.
-- **Module loading inside a branch** mutates `moduleCache` and `loadingStack`, which belong to the `RunContext`. Programs import at the top level, so the proposal is to evaluate a first-time `import` reached inside a branch as a runtime error until a need shows up (`BIP070-Q4`).
+On the JVM, the compiled `babblebabble` runs these branches on `PlatformRuntime`'s `ForkJoinPool`, which handles nested `parallel` without deadlock (`BIP043` §8). On WebAssembly they run left to right. Nothing in `babblebabble` distinguishes the two targets.
 
-### 4.4 `BIP070-D4` (proposed): Ownership Checks Turn Guest Races into Errors
+### 5.2 `BIP070-D2` (proposed): An Explicit Evaluation Context
 
-A guest program accepted by the front end (`BIP043`) never lets two branches mutate the same object: branches capture only `Sync` values, and a mutable value enters a branch only by `move(...)` of a deeply `unique` local into exactly one branch. `babblebabble` does not type-check guests, so it must also survive programs that the front end would reject.
+Every evaluator function takes a context instead of an `rtId: int` that it resolves through the module-level `runtimes` table:
 
-Every **mutating** heap access (assigning a `var` slot, setting a field of a mutable instance, a structural change to a list, array, set or map) checks that the cell's shard is owned by the current runtime. If it is not, the branch fails with a runtime error such as `Parallel branch mutated state it does not own: count`. The check is one integer comparison on writes, and it fires the same way under every schedule, because the cell's owner is fixed while the region is open.
+- **`RunContext`**, deeply immutable and shared by every branch of a run: the parsed sources, the `sourceTexts` used by assertion messages, the loaded modules and the root environment as of the last seal, and the host interfaces (module loader, output sinks).
+- **`BranchCtx`**, `mut` and owned by one branch: its mutable shard (`BIP070-D3`), its `View` of sealed shards, `EvalState` (flow signal, tail-call arguments, `steps`), `callStack`, `lastSpan`, `currentPath`, `currentTail*`, `nativeCall`, `pendingNativeCall`, `nativePath`, `tailCallCache` and the branch's output buffer.
 
-`move(x)` and `freeze(x)` are identity functions in `babblebabble` today (`builtins.ba`). Under this BIP, `move(x)` evaluated inside a branch **transfers** `x`'s object graph to the branch: it walks the cells reachable from `x`, checks that none is shared with another live binding the branch can see, and moves them into the branch's shard. Featherweight Babble's run-time deep-uniqueness check before `freeze` (`formal/BabbleFormal/Featherweight/`) is the model. Whether the walk is affordable, or whether `move` should only re-tag the top-level cell and let later writes check lazily, is `BIP070-Q5`. With `-Dbabble.babblebabble.hostCheck=true` the front end has already rejected racy programs, so the checks only cost time (`BIP070-Q6`).
+`Env` stays a `record (id: int)` handle, but its methods take the context (`env.child(ctx)`, `env.lookup(ctx, name)`), and so do the heap accessors in `values.ba`, `ranges_strings.ba` and `class_eval.ba`. A branch context starts from a copy of the parent's call stack plus a `<parallel>` frame, matching the Java `Interpreter`, so `BIP062` stack traces of a failing branch read the same across engines.
 
-Reads are not checked. Reading a quiescent ancestor cell is not a race, and a guest that writes a cell another branch reads already fails at the write.
+This phase is mechanical but wide. It changes no behavior and can land, sequentially, before any thread exists (`BIP070-P1`).
 
-### 4.5 `BIP070-D5` (proposed): Output, Cancellation, Exceptions and Flow Signals
+### 5.3 `BIP070-D3` (proposed): Sealed and Mutable Shards
 
-- **Output.** A branch's `print`/`println` goes to a per-branch buffer that the parent flushes, in branch order, at the join. The output is the output of the sequential schedule, which is one legal schedule of `BIP043`'s non-deterministic `io` branches, so every `.batest.md` `output` block stays deterministic. The cost is that a long-running branch prints nothing until its region joins (`BIP070-Q7`). A branch's buffer is flushed even when it fails, up to the failure.
-- **Fail-fast cancellation (`BIP043-D6`).** The evaluator already increments `EvalState.steps` once per expression; that site also checks `ForkHook.cancelled(region)` and unwinds with a private cancellation signal, which the parent discards. A branch that is blocked inside a long native call finishes that call first.
-- **Exceptions.** The hook rethrows the first observed `GuestThrow` in the parent with the other branches' exceptions attached as suppressed (`BIP028`), and `lastSpan` and the `BIP062` frames come from the failing branch, mirroring the Java `Interpreter`'s `BranchFailure` handling. Which exception wins when two branches fail concurrently is fail-fast, so specs must not depend on it (`BIP043-D6`).
-- **Flow signals.** The front end rejects a `return` or `break` that escapes a branch (`Cannot return out of a parallel branch`, `control/parallel_fork_join.batest.md`), and those specs skip `babblebabble`. Today's sequential code stops at the first such signal; the forked code would let siblings run on, so `babblebabble` reports it as a runtime error with the front end's wording, the same under every schedule (`BIP070-Q8`).
-
-### 4.6 Fork and Join, End to End
+Every heap cell (environment frame, mutable instance box, list, array, tuple and set item list, map, map entry, iterator, static map, type-registry entry) lives in a **shard**, and a heap id names its shard and its index in it.
 
 ```mermaid
-sequenceDiagram
-    participant P as Parent runtime
-    participant H as ForkHook (JVM)
-    participant B0 as Branch 0
-    participant B1 as Branch 1
-    P->>P: mark env chain captured
-    P->>H: newShardId() x2
-    P->>P: register branch runtimes and shards
-    P->>H: forkJoin(2, branch)
-    par
-        H->>B0: branch(0) on a ForkJoinPool worker
-        B0->>B0: evaluate in own shard, buffered output
-    and
-        H->>B1: branch(1)
-        B1->>B1: evaluate in own shard, buffered output
-    end
-    H-->>P: results (or first GuestThrow + suppressed)
-    P->>P: adopt shards, flush output in order, sum steps
-    P->>P: bind defs, evaluate then (...)
+flowchart BT
+    Root["sealed shard 0<br/>(root, before the fork)"]
+    L["sealed shard 1<br/>(left branch)"]
+    R["sealed shard 2<br/>(right branch)"]
+    M["mutable shard 3<br/>(parent, after the join)"]
+    L --> Root
+    R --> Root
+    M --> L
+    M --> R
 ```
 
-## 5. Why the Evaluator Is Race-Free (Trusted Argument)
+- **One mutable shard per running branch.** A branch allocates only in its mutable shard, and only it can write there: the shard is a field of its `BranchCtx`.
+- **Sealing at a fork.** Before forking, the parent freezes its mutable shard (`freeze(move(...))`). The parent's `View` grows by that sealed shard, and each branch starts with that view and an empty mutable shard. A program that never forks never seals, so it pays nothing.
+- **Joining.** Each branch seals its own shard and returns it in its `BranchResult` (`BIP070-D5`). The parent's view becomes the sealed shards of all its branches, and it continues with a fresh mutable shard. The values the branches returned keep pointing into their sealed shards, which stay alive.
+- **Lookups.** A lookup goes to the mutable shard or to the sealed shard its id names. The view stores sealed shards by id, so a lookup is two list indexings instead of today's `map of (int, ...)` hash lookup. How the view indexes many sealed shards is `BIP070-Q3`.
+- **Registries.** Type ids, enum constants and interface registrations made inside a branch go to its mutable shard, and ids carry their shard, so they stay unique without a global counter.
 
-The JVM fork is a trusted pocket in `BIP054`'s terms: Babble does not verify it. The argument rests on four invariants, each with a test in `BIP070-P4`:
+### 5.4 `BIP070-D4` (proposed): Copy-on-Write and Race Detection at the Join
 
-1. **Quiescent ancestors.** While a region is open, the only threads running are the branches of the innermost open regions, and every ancestor runtime is blocked in `forkJoin`. `PlatformRuntime.forkJoin` gives happens-before from the fork to each branch and from each branch to the join.
-2. **Owned writes.** A runtime writes only cells of the shards it owns (`BIP070-D3`), and the ownership check (`BIP070-D4`) enforces this for guest-visible writes. Host bookkeeping writes (`markCaptured`, free lists, registries, counters) were moved to the parent before the fork or into the branch's own shard.
-3. **Read-only shared tables.** `runtimes`, the shard directory slots in use, and the `RunContext` are not modified while a region is open.
-4. **Thread-safe host sinks.** The JVM output sink is written only by the parent, at the join.
+After a join, the parent's own frames and objects sit in sealed shards, and the guest still writes them: a `var` assigned after the `parallel`, a field set on an object a branch returned. A write to a sealed cell **copies the cell into the current mutable shard** and records the id forwarding in that shard. Lookups follow the forwarding before reading. The next seal freezes the forwarding with the shard, so later branches see the newest versions.
 
-If a guest program races, invariant 2 makes it fail at the racing write. It cannot corrupt a host table, because no host table is shared mutably across threads any more.
+A branch that writes an ancestor's cell does the same, in its own shard. That makes the join the natural place to detect races:
 
-## 6. Open Questions
+- **One writer.** Only one branch forwarded the cell, as with a deeply `unique` value passed to that branch with `move(...)`. The parent adopts the forwarding, so the guest sees the branch's writes after the join.
+- **Two writers.** Two branches forwarded the same cell. A program the front end accepts cannot do this (`BIP043`: branches capture only `Sync` values or disjoint moved `unique` ones). `babblebabble` raises a runtime error at the join, such as `Parallel branches both mutated state they share: count`, under every schedule, because it depends only on what each branch wrote.
 
-- **`BIP070-Q1`: Can the evaluator become `BIP043`-verified later?** That would mean passing the heap explicitly instead of through module-level state, and forking either with host `parallel (...)` over moved `unique` shards (binary splitting of `n` branches) or with an `io` variant of `parallel.forEachMut`, which `BIP043` does not offer today. Does this BIP's shard layout keep that path open?
-- **`BIP070-Q2`: Where does the JVM fork live?** `ParallelSupport.forkJoinCallables` has no curated axiom, and passing a non-`threadsafe` `fn io` callback to Java may be refused by the effect checker or need `BIP054`'s top contract. A small Java class in `org.babblelang.babblebabble` called from `jvm_bridge.ba` avoids touching `babble-runtime` and the axioms.
-- **`BIP070-Q3`: Id width and directory capacity.** Two `int` fields (shard, index) in each handle, one packed `long`, or a 12/20-bit split of today's `int`? Long-running guests (the ray tracer) allocate millions of instances; nested divide-and-conquer allocates many small shards. Should small finished shards be compacted into the parent at the join?
-- **`BIP070-Q4`: First-time `import` inside a branch.** Runtime error, a pre-pass that loads every `import` reachable from branch bodies before forking, or falling back to running that region sequentially?
-- **`BIP070-Q5`: Cost of `move(...)` transfer.** A deep walk at each `move` inside a branch, or a shallow re-tag with lazy ownership checks of reachable cells?
-- **`BIP070-Q6`: Checks under `hostCheck`.** Keep the ownership checks when the front end already proved the guest race-free (defense in depth, small cost), or skip them?
-- **`BIP070-Q7`: Streaming output.** Is buffering branch output until the join acceptable for the CLI and `-crib`, or should the JVM sink stream with per-line atomicity like the Java `Interpreter` and accept non-deterministic interleaving?
-- **`BIP070-Q8`: Escaping flow signals.** Should `babblebabble` raise the front end's message as a runtime error (letting the `return`/`break` specs drop their `# skip babblebabble`), and does `continue` need its own spec?
-- **`BIP070-Q9`: Concurrent guest runs.** With no module-level mutable tables left, can each guest run get its own heap so `BabbleBabbleHost` drops `synchronized (host)`, letting JUnit and `-crib` workers run `babblebabble` guests in parallel?
+A read-write race (one branch writes a cell a sibling reads) is not detected: the reader sees the value as of the fork. The front end rejects such programs too; whether `babblebabble` should detect them is `BIP070-Q8`. `move(x)` and `freeze(x)` stay identity functions in `babblebabble`: copy-on-write makes a transfer unnecessary.
 
-## 7. Phases
+### 5.5 `BIP070-D5` (proposed): Branch Results, Output, Exceptions and Flow Signals
 
-### `BIP070-P1` (tentative): Per-Branch Runtimes, Still Sequential
+A branch returns a deeply immutable `BranchResult`: its sealed shard, its `def` value, its output buffer, its `steps`, and its forwardings.
 
-Split `EvalRuntime` into `RunContext` and `BranchRuntime` (`BIP070-D2`), give each sequential branch its own runtime, `<parallel>` frame and buffered output (`BIP070-D5`), and introduce `ForkHook` with only `SequentialForkHook`. Pure refactor: the full `interpreter-babble-jvm-o2` and `interpreter-babble-wasm-o2` legs stay green with no spec changes, apart from `stacktrace` goldens of failing branches if they gain the `<parallel>` frame.
+- **Output.** A branch's `print`/`println` go to its own buffer, and the parent writes the buffers to the host sink in branch order at the join. The output is that of the sequential schedule, one legal schedule of `BIP043`'s non-deterministic `io` branches, so every `.batest.md` `output` block stays deterministic. The cost is that a long-running branch prints nothing until its region joins (`BIP070-Q9`).
+- **Exceptions.** A guest exception raised in a branch can refer to objects in that branch's shard, so the branch must not let it escape bare. It catches its own `GuestThrow` at the branch boundary and returns it inside the `BranchResult`; the parent adopts the shard and rethrows the first failure in branch order, attaching the others as suppressed (`BIP028`). That makes the winning exception deterministic, which `BIP043-D6` allows, but sibling branches no longer see a failure, so they are not cancelled early (`BIP070-Q6`).
+- **Steps and tail calls.** The parent adds the branches' `steps` to its own. `tailCallCache` entries computed in branches are recomputed, or merged, at the join (`BIP070-Q7`).
+- **Flow signals.** The front end rejects a `return` or `break` that escapes a branch (`Cannot return out of a parallel branch`, `control/parallel_fork_join.batest.md`), and those specs skip `babblebabble`. Under this BIP, a branch that ends with a pending flow signal fails with the front end's message, so the specs can drop their skip (`BIP070-Q10`).
 
-### `BIP070-P2` (tentative): Region-Sharded Heap, Still Sequential
+### 5.6 `BIP070-D6` (proposed): `Send` Values and `threadsafe` Interfaces
 
-Replace the 16 module-level tables and 13 counters with the shard directory (`BIP070-D3`), move `markCaptured` and the registries off the branch path, and add the ownership checks and `move(...)` transfer (`BIP070-D4`). Still sequential, so every check is observable and testable in isolation. Benchmark gate: no more than `2%` slower than before on `babblebabble`'s benchmark set at `-O2`.
+A branch result must be `Send`, and everything a branch shares must be `Sync`:
 
-### `BIP070-P3` (tentative): JVM Fork Hook
+- `Val` and every interface it depends on (`EnvRef`, `CallHook`, `NativeFn`, `GuestIterator`, `OutputSink`, `ModuleLoader`, `ImportHook`) declare `extends Send, Sync`: branches return values of these types and share them through the `RunContext` and the `View` (§4). Their methods called from branches declare `fn io threadsafe`.
+- Every `Val` implementation must be deeply immutable. Most already are: handles hold ids, and `FnVal` holds its `ast.FnExpr` and an `EnvRef`. Mutable parts move into shard cells, for example `ExceptionVal.suppressed`.
+- `IteratorVal` holds a stateful `GuestIterator`. Its state moves into a shard cell like `iterTable`'s today.
+- The host adapters drop their module-level tables: `jvm_bridge.ba` holds its `Writer` and resolver in the `RunContext`, and only the parent writes the `Writer`, at joins.
 
-Implement the JVM hook (`BIP070-Q2`) over `PlatformRuntime.forkJoin` with fail-fast cancellation at the step hook and first-exception-wins rethrow (`BIP070-D5`), and install it from `BabbleBabbleHost` and `jvm_cli.ba`. The Wasm build keeps `SequentialForkHook`.
+## 6. Why the Evaluator Is Race-Free
+
+`BIP043` checks it. Each branch is a `fn io threadsafe` call whose captures are `Sync` (the deeply immutable `RunContext` and `View`) and whose result is `Send` (the deeply immutable `BranchResult`). Its only mutable state is the `BranchCtx` it creates, which no other thread can name. The compiler rejects any evaluator change that breaks this, as §2.2 shows.
+
+What `BIP043` cannot check is the guest program, because `babblebabble` erases guest types. For guests, this BIP guarantees two things:
+
+- **No host corruption.** Guest data races cannot reach host state, because branches share no mutable host state.
+- **Write-write races fail.** Two branches writing the same cell fail at the join with a deterministic error (`BIP070-D4`).
+
+## 7. Open Questions
+
+- **`BIP070-Q1`: Cost of sealing.** Does `freeze(move(shard))` walk the shard at run time, and what does sealing cost per fork in a divide-and-conquer guest (`fib` forks at every level)? Should an empty or tiny mutable shard skip sealing?
+- **`BIP070-Q2`: Cost of forwarding.** Every lookup of a sealed id checks the forwardings first. Should each mutable shard keep the forwardings of its whole view in one map, rebuilt at each seal, so that a lookup does one check instead of one per sealed shard?
+- **`BIP070-Q3`: Ids and view indexing.** Is the id a (shard, index) pair of `int`s, a packed `long`, or a split of today's `int`? Is the view a list indexed by shard id, a persistent map, or the linked chain of §4? Long-running guests (the ray tracer) allocate millions of cells; nested divide-and-conquer creates many small shards.
+- **`BIP070-Q4`: Memory.** Sealed shards and the stale versions that copy-on-write leaves behind accumulate. Today only uncaptured environment frames are recycled. Should the parent compact small branch shards into its mutable shard at the join?
+- **`BIP070-Q5`: First-time `import` inside a branch.** Loading a module writes the module cache in the `RunContext`, which branches share read-only. Make it a runtime error, preload every `import` reachable from branch bodies before forking, or load into the branch's shard and merge at the join?
+- **`BIP070-Q6`: Fail-fast cancellation.** Returning failures as values (`BIP070-D5`) makes the winning exception deterministic, but lets siblings run to completion. Is that acceptable, or should failures escape the branch as an exception that carries the branch's sealed shard, so that the host runtime cancels siblings (`BIP043-D6`)? Whether compiled Babble branches are interrupted mid-run at all is untested.
+- **`BIP070-Q7`: `tailCallCache`.** Recompute in each branch, or carry branch entries back in the `BranchResult`?
+- **`BIP070-Q8`: Read-write races.** Accept snapshot reads for guests the front end would reject, or record reads of forwarded cells to detect them too?
+- **`BIP070-Q9`: Streaming output.** Is buffering branch output until the join acceptable for the CLI and `-crib`? Streaming would need a `Sync` sink, and unbuffered `println` from two branches interleaves within a line (observed in §4's experiments).
+- **`BIP070-Q10`: The recursion imprecision.** A recursive function whose `parallel` branches return freshly allocated mutable objects is rejected (§4), although such a program is race-free. Fixing it in `BIP043`'s checker would let branches return mutable shards without sealing them, which may make copy-on-write rarer. Is it worth a `BIP043` amendment, independent of this BIP? A related decision: which error text `babblebabble` uses for a flow signal that escapes a branch.
+- **`BIP070-Q11`: Concurrent guest runs.** With no module-level mutable state left, can each guest run get its own `RunContext`, so that `BabbleBabbleHost` drops `synchronized (host)` and JUnit and `-crib` workers run `babblebabble` guests in parallel?
+
+## 8. Phases
+
+### `BIP070-P1` (tentative): Explicit Context, Still Sequential
+
+Replace `rtId` and the module-level tables with `RunContext` and `BranchCtx` parameters throughout the 20 core modules and the host adapters (`BIP070-D2`), keeping a single mutable shard and today's sequential `parallel` loop. The full `interpreter-babble-jvm-o2` and `interpreter-babble-wasm-o2` legs stay green with no spec changes. Benchmark gate: at most `2%` slower than before on `babblebabble`'s benchmark set at `-O2`.
+
+### `BIP070-P2` (tentative): Sealed Shards and Copy-on-Write, Still Sequential
+
+Add sealing at each guest `parallel`, per-branch mutable shards, copy-on-write, forwarding and race detection at the join (`BIP070-D3`, `BIP070-D4`), with branches still evaluated in a loop. Every part is observable and testable without threads, including the two-writer error and the `<parallel>` stack frame. Programs without `parallel` stay within the `BIP070-P1` gate.
+
+### `BIP070-P3` (tentative): Host `parallel`
+
+Make `Val` and the evaluator's interfaces `Send` and `threadsafe` (`BIP070-D6`), return `BranchResult`s (`BIP070-D5`), and switch `evalParallelExpr` to `forkRange` over host `parallel (...)` (`BIP070-D1`). The JVM build runs branches on threads; the Wasm build runs them in order.
 
 ### `BIP070-P4` (tentative): Adversarial and Stress Verification
 
-`BIP032` round against the forked `babblebabble`: guest programs that race on captured `var`s, shared mutable instances, lists and maps, run without `hostCheck`, must fail with the `BIP070-D4` error under every schedule and never hang, corrupt output or crash the host. Land each counterexample as an asserting spec. Add a host-side stress test that runs every `parallel` spec many times with a small `ForkJoinPool` and asserts identical results, and a test that observes branches on more than one worker thread.
+`BIP032` round against the threaded `babblebabble`, run without `hostCheck`: guest programs that race on captured `var`s, shared mutable instances, lists and maps must fail with the `BIP070-D4` error, or for read-write races follow `BIP070-Q8`, under every schedule. They must never hang, corrupt output or crash the host. Land each counterexample as an asserting spec. Add a host-side stress test that runs every `parallel` spec many times with a small `ForkJoinPool` and asserts identical results, and a test that observes branches on more than one worker thread.
 
 ### `BIP070-P5` (optional): Guest `std/parallel` on Real Threads
 
-Serve guests a `babblebabble`-native overlay of `std/parallel` whose combinators chunk their input and fork through the same hook, instead of interpreting the portable sequential `std/parallel.ba`.
+Serve guests a `babblebabble`-native overlay of `std/parallel` whose combinators chunk their input and fork through `forkRange`, instead of interpreting the portable sequential `std/parallel.ba`.
 
-## 8. Verification and Exit Criteria
+## 9. Verification and Exit Criteria
 
+- `examples/babblebabble` compiles with no `BIP043` diagnostic and no new curated axiom, and `WasmPortabilityChecker` keeps the 20 core modules `WASM_BARE`-clean.
 - Every `parallel` case in `babble-tests/src/test/batest/` (`control/parallel_fork_join.batest.md`, `compiler/portable_parallel_and_std.batest.md`, `effects/send_sync_and_threadsafe.batest.md`, `soundness/parallel_drf_escapes.batest.md`, ...) passes on `interpreter-babble-jvm-o2` with real threads and on `interpreter-babble-wasm-o2` sequentially, with no new `# skip` declarations and the `BIP067` support floors unchanged or raised.
 - `examples/raytracer/assets/scene.ppm` still matches byte for byte when rendered through `babblebabble`, and the meta-circular self-hosting test (`BIP035-I5`) passes.
-- A divide-and-conquer benchmark (`fib` with `parallel` above a cutoff) speeds up by at least `0.5 × cores` on a 4-core host, and sequential benchmarks stay within the `BIP070-P2` gate.
-- `WasmPortabilityChecker` keeps the 20 core modules `WASM_BARE`-clean, and `-format -check` passes on `examples/babblebabble`.
+- A divide-and-conquer benchmark (`fib` with `parallel` above a cutoff) runs at least `2×` faster on a 4-core host, and programs without `parallel` stay within the `BIP070-P1` gate.
+- `-format -check` passes on `examples/babblebabble`.
 
-## 9. Relationship to Other BIPs
+## 10. Relationship to Other BIPs
 
-- **Amends `BIP035`**: replaces the "`BIP043` sequential `parallel`" row of `BIP035` §3.2 and the module-level arena layout of `BIP035` §12 with per-branch runtimes and a sharded heap.
-- **Builds on `BIP043`**: the semantics (`BIP043-D4` binding, `BIP043-D6` fail-fast cancellation, deterministic on success) and the runtime (`PlatformRuntime.forkJoin`) are `BIP043`'s; this BIP only makes another engine honour them with threads.
-- **Relates to `BIP054`** (draft): the JVM fork hook is a trusted pocket, argued in §5 rather than verified; `BIP070-Q1` asks whether it can become verified.
-- **Relates to `BIP035-P6`**: a self-hosted type checker would let `babblebabble` reject racy guests statically, turning the `BIP070-D4` checks into defense in depth.
+- **Amends `BIP035`**: replaces the "`BIP043` sequential `parallel`" row of `BIP035` §3.2 and the module-level arena layout of `BIP035` §12 with an explicit context and a sharded heap.
+- **Builds on `BIP043`**: `babblebabble` becomes a client of `parallel (...)` and its verifier rather than a reimplementation of its runtime. The semantics it honours (`BIP043-D4` binding, `BIP043-D6` deterministic on success) are `BIP043`'s. `BIP070-Q10` may motivate a precision fix in `BIP043`'s checker.
+- **Builds on `BIP053`**: sealing uses `freeze(move(...))`, and the read-only parent views rest on `BIP053`'s capabilities.
+- **Relates to `BIP035-P6`**: a self-hosted type checker would let `babblebabble` reject racy guests statically, turning `BIP070-D4`'s race detection into defense in depth.
