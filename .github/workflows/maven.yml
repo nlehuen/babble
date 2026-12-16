@@ -121,7 +121,9 @@ jobs:
         else
           "$HOME/.elan/bin/elan" toolchain install "$TOOLCHAIN"
         fi
-    - name: Verify Lean 4 proofs, kernel axiom audit, and Babble Core specs
+    - name: Install Z3 Python bindings (BIP046-P2)
+      run: sudo apt-get update && sudo apt-get install -y --no-install-recommends python3-z3
+    - name: Verify Lean 4 proofs, kernel axiom audit, Z3 SMT rules, and Babble Core specs
       run: ./formal/verify.sh
     - name: Record the interpreter-lean and verifier-lean outcomes (BIP067)
       run: |
