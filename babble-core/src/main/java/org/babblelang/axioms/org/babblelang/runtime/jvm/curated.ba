@@ -188,3 +188,14 @@ axiom org.babblelang.runtime.jvm.Ranges: class notnull immutable static (
     def ofShort: fn nothrow fresh (start: short, end: short, inclusive: bool): org.babblelang.runtime.jvm.IntRange! of java.lang.Short!
     def ofShort: fn fresh (start: short, end: short, inclusive: bool, step: int): org.babblelang.runtime.jvm.IntRange! of java.lang.Short!
 )
+
+# Each handle belongs to exactly one std/io or std/net resource object (BIP051, BIP032 round 30).
+axiom org.babblelang.runtime.jvm.ResourceHandles: class notnull immutable static (
+    def close: fn io (id: int): void
+    def datagramSocket: fn volatile nothrow (id: int): mut java.net.DatagramSocket?
+    def inputStream: fn volatile nothrow (id: int): mut java.io.InputStream?
+    def outputStream: fn volatile nothrow (id: int): mut java.io.OutputStream?
+    def register: fn io (resource: mut shared java.io.Closeable!): int
+    def serverSocket: fn volatile nothrow (id: int): mut java.net.ServerSocket?
+    def socket: fn volatile nothrow (id: int): mut java.net.Socket?
+)

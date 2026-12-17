@@ -362,9 +362,7 @@ final class InitEffectAnalyzer {
             for (TypedCallable m : objDecl.methods()) {
                 allCaps.addAll(m.capturedBindings());
             }
-            if (w.ownerKind == CoreEffectAnalyzer.OwnerKind.TOP_LEVEL) {
-                allCaps = ModuleDefCaptures.withType(w.tree, allCaps, objDecl.id());
-            }
+            allCaps = ModuleDefCaptures.withType(w.tree, allCaps, objDecl.id());
             for (BindingId bid : allCaps) {
                 BindingInfo bi = w.tree.bindingInfo(bid);
                 if (bi != null && bi.isVar()) {
@@ -618,12 +616,10 @@ final class InitEffectAnalyzer {
             TypedTypeDecl typeDecl,
             String destination,
             TypedExpr site) {
-        if (w.ownerKind == CoreEffectAnalyzer.OwnerKind.TOP_LEVEL) {
-            capturedBindings =
-                    typeDecl != null
-                            ? ModuleDefCaptures.withType(w.tree, capturedBindings, typeDecl.id())
-                            : ModuleDefCaptures.withCallable(w.tree, capturedBindings, fnCid);
-        }
+        capturedBindings =
+                typeDecl != null
+                        ? ModuleDefCaptures.withType(w.tree, capturedBindings, typeDecl.id())
+                        : ModuleDefCaptures.withCallable(w.tree, capturedBindings, fnCid);
         if (capturedBindings == null || capturedBindings.isEmpty()) {
             return ValueRef.EMPTY;
         }
@@ -767,9 +763,7 @@ final class InitEffectAnalyzer {
         boolean outerMutCaptured = false;
         boolean outerBorrowedCaptured = false;
         List<BindingId> innerCaptures =
-                w.ownerKind == CoreEffectAnalyzer.OwnerKind.TOP_LEVEL
-                        ? ModuleDefCaptures.withCallable(w.tree, inner.capturedBindings(), innerCid)
-                        : inner.capturedBindings();
+                ModuleDefCaptures.withCallable(w.tree, inner.capturedBindings(), innerCid);
         for (BindingId decl : innerCaptures) {
             if (decl == null) {
                 continue;
@@ -1214,9 +1208,14 @@ final class InitEffectAnalyzer {
                         Set.of(),
                         true);
         boolean allTopHermetic = true;
+        Set<BindingId> namedEarlier = new HashSet<>();
         for (TypedExpr expr : tree.topLevelStatements()) {
             top.accum.hermetic = true;
             top.evalIgnored(expr);
+            if (expr instanceof TypedExpr.LocalDecl def && namedEarlier.contains(def.binding())) {
+                shareForwardNamedDef(top, def.binding());
+            }
+            namedEarlier.addAll(ModuleDefCaptures.namedByClosuresIn(tree, expr));
             if (!top.accum.hermetic) {
                 allTopHermetic = false;
                 if (requireHermeticInit) {
@@ -1245,6 +1244,24 @@ final class InitEffectAnalyzer {
             ec.host
                     .moduleInterface()
                     .setInitHermetic(trustedInit || (allTopHermetic && allStaticsHermetic));
+        }
+    }
+
+    /**
+     * A closure or type created before a module def names it, and keeps it reachable: the def is
+     * then shared from the start, as if the closure or type had been created after it ({@code
+     * BIP032} round 30).
+     */
+    private static void shareForwardNamedDef(CoreEffectAnalyzer top, BindingId def) {
+        ValueRef ref = top.flow.env.get(def);
+        if (ref == null || !top.flow.heap.isOwnedShell(ref)) {
+            return;
+        }
+        EffectEscapeRules.demoteToShared(top.state, ref);
+        Capability cap = top.flow.bindingCap(def);
+        if (cap != null && cap.isUnique()) {
+            top.flow.setBindingCap(
+                    def, cap.isConst() ? Capability.CONST_SHARED : Capability.MUT_SHARED);
         }
     }
 

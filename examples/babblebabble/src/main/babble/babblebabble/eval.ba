@@ -580,8 +580,8 @@ def evalForIterator = fn io (
     var result: shared Val = vals.NULL_VAL
     var iterEnv: Env? = null
     try (
-        while it.hasNext() do (
-            def item = it.next()
+        while rs.iterHasNext(it) do (
+            def item = rs.iterNext(it)
             if iterEnv == null or envMod.isCaptured(iterEnv) then (
                 if e.indexed then (
                     iterEnv = envMod.allocIndexedForEnv(env, e.slotNames, item)
@@ -1561,8 +1561,8 @@ def evalCallExpr = fn io (rt: mut shared EvalRuntime, call: shared ast.CallExpr,
             while si < frozenRawVals.size() do (
                 if rawSpreads.get(si) then (
                     def it = rs.makeIterator(frozenRawVals.get(si), rt.hook)
-                    while it.hasNext() do (
-                        expVals.add(it.next())
+                    while rs.iterHasNext(it) do (
+                        expVals.add(rs.iterNext(it))
                         expNames.add(null)
                     )
                 ) else (

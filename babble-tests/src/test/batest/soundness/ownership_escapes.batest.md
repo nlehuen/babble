@@ -98,9 +98,8 @@ Function iterator cannot return this when next is mut (violates axiom java.lang.
 
 ```babble
 # skip babblebabble: expects a front-end error
-var leaked: mut OpBox? = null
 def OpBox = class (var v: int) (
-    def plus = fn mut shared io (n: int): int -> ( leaked = this; n )
+    def plus = fn mut shared (n: int): int -> ( this.v += n; n )
 )
 def test = fn io (): int -> (
     def b = OpBox(1)

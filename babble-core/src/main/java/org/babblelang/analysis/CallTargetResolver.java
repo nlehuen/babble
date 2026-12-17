@@ -1437,7 +1437,7 @@ final class CallTargetResolver {
                                 ? w.flow.allocate(call.nodeId(), Ownership.UNIQUE, null)
                                 : ValueRef.EXTERNAL);
         TypedTypeDecl clsDecl = w.tree.typeDeclByNodeId(node.id);
-        if (clsDecl != null && !clsDecl.capturedBindings().isEmpty()) {
+        if (clsDecl != null) {
             ValueRef clsCaptured =
                     InitEffectAnalyzer.collectCapturedRef(
                             ec, w, clsDecl.capturedBindings(), 0, clsDecl, "captured class", call);
@@ -1619,6 +1619,7 @@ final class CallTargetResolver {
             for (TypedCallable m : clsDecl.methods()) {
                 allCaps.addAll(m.capturedBindings());
             }
+            allCaps = ModuleDefCaptures.withType(w.tree, allCaps, clsDecl.id());
             for (BindingId bid : allCaps) {
                 org.babblelang.analysis.typed.BindingInfo bi = w.tree.bindingInfo(bid);
                 if (bi != null && bi.isVar()) {

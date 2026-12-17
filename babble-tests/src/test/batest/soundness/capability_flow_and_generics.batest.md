@@ -70,14 +70,12 @@ Cannot transfer mut shared to const shared (local f)
 ```babble
 # skip babblebabble, interpreter-lean: expects a front-end error
 def Item = class (var v: int) (
-    def plus = fn volatile (n: int): mut shared Item -> (g)
+    def plus = fn (n: int): mut shared Item -> (Item(this.v + n))
 )
-def g: mut shared Item = Item(1)
 def b0 = Item(0)
 var x: shared Item = freeze(move(b0))
 x += 1
-g.v = 99
-println("ESCAPE:" + x.v)
+println(x.v)
 ```
 
 ```error
@@ -89,15 +87,13 @@ Cannot transfer mut shared to const shared (variable x)
 ```babble
 # skip babblebabble, interpreter-lean: expects a front-end error
 def Item = class (var v: int) (
-    def plus = fn volatile (n: int): mut shared Item -> (g)
+    def plus = fn (n: int): mut shared Item -> (Item(this.v + n))
 )
 def Hold = class (var f: Item)
-def g: mut shared Item = Item(1)
 def h = Hold(Item(0))
 h.f += 1
 def fb: shared Item = h.f
-g.v = 99
-println("ESCAPE:" + fb.v)
+println(fb.v)
 ```
 
 ```error
@@ -437,16 +433,12 @@ Cannot transfer mut shared to const shared (field f)
 ```babble
 # skip babblebabble, interpreter-lean: expects a front-end error
 def Item = class (var v: int) (
-    def plus = fn io (other: shared Item): int -> (g = other; 0)
+    def plus = fn (other: shared Item): int -> (other.v)
 )
-def b0 = Item(0)
-var g: shared Item = freeze(move(b0))
 def b = Item(1)
 def s: mut shared Item = b
 def _ = Item(0) + s
-def fb: shared Item = g
 s.v = 99
-println("ESCAPE:" + fb.v)
 ```
 
 ```error
@@ -458,16 +450,12 @@ Cannot transfer mut shared to const shared (parameter of operator method plus)
 ```babble
 # skip babblebabble, interpreter-lean: expects a front-end error
 def Item = class (var v: int) (
-    def plus = fn shared io (n: int): int -> (g = this; 0)
+    def plus = fn shared (n: int): int -> (this.v + n)
 )
-def b0 = Item(0)
-var g: shared Item = freeze(move(b0))
 def b = Item(1)
 def s: mut shared Item = b
 def _ = s + 1
-def fb: shared Item = g
 s.v = 99
-println("ESCAPE:" + fb.v)
 ```
 
 ```error
