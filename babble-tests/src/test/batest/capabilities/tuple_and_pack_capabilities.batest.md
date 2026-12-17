@@ -114,6 +114,19 @@ def pureWork = fn (): int -> (
 assert(pureWork() == 29)
 ```
 
+## A borrowed combinator kept in a top-level def stays callable from a function
+
+```babble
+def inc = fn (x: int): int -> (x + 1)
+def twice = func.compose(inc, inc)
+def f = fn (x: int): int -> (twice(x))
+println(f(1))
+```
+
+```stdout
+3
+```
+
 ## Effectful io callback propagates io effect through compose
 
 ```babble

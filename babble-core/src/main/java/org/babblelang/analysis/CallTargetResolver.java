@@ -14,6 +14,7 @@ import org.babblelang.analysis.model.ModuleDescriptor;
 import org.babblelang.analysis.model.Type;
 import org.babblelang.analysis.model.TypeDescriptor;
 import org.babblelang.analysis.typed.BindingId;
+import org.babblelang.analysis.typed.BindingInfo;
 import org.babblelang.analysis.typed.TypedCallable;
 import org.babblelang.analysis.typed.TypedExpr;
 import org.babblelang.analysis.typed.TypedOverloadResolution;
@@ -686,6 +687,22 @@ final class CallTargetResolver {
             return EvalResult.of(immRes ? ValueRef.EMPTY : ValueRef.EXTERNAL, resCap);
         }
         MatchEffectAnalyzer.checkCaseConsume(w, decl, "move", argLabels[0], argExprs[0].span());
+        // The session does not carry moves across inputs, and any later input can still name a
+        // REPL def: moving one would leave a live alias to the moved value (BIP032 round 30).
+        BindingInfo declInfo = w.tree.bindingInfo(decl);
+        if (w.tree.isSessionInput() && declInfo != null && declInfo.isFileScope()) {
+            w.reportOnce(
+                    "Cannot move "
+                            + argLabels[0]
+                            + ": variable is not unique (a REPL definition stays visible to"
+                            + " later inputs)",
+                    argExprs[0]);
+            return EvalResult.of(
+                    immRes
+                            ? ValueRef.EMPTY
+                            : w.flow.allocate(call.nodeId(), Ownership.UNIQUE, null),
+                    resCap);
+        }
         if (ref.moved()) {
             return EvalResult.of(
                     immRes

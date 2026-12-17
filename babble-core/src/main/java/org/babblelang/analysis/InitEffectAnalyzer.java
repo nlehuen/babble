@@ -362,6 +362,9 @@ final class InitEffectAnalyzer {
             for (TypedCallable m : objDecl.methods()) {
                 allCaps.addAll(m.capturedBindings());
             }
+            if (w.ownerKind == CoreEffectAnalyzer.OwnerKind.TOP_LEVEL) {
+                allCaps = ModuleDefCaptures.withType(w.tree, allCaps, objDecl.id());
+            }
             for (BindingId bid : allCaps) {
                 BindingInfo bi = w.tree.bindingInfo(bid);
                 if (bi != null && bi.isVar()) {
@@ -615,6 +618,12 @@ final class InitEffectAnalyzer {
             TypedTypeDecl typeDecl,
             String destination,
             TypedExpr site) {
+        if (w.ownerKind == CoreEffectAnalyzer.OwnerKind.TOP_LEVEL) {
+            capturedBindings =
+                    typeDecl != null
+                            ? ModuleDefCaptures.withType(w.tree, capturedBindings, typeDecl.id())
+                            : ModuleDefCaptures.withCallable(w.tree, capturedBindings, fnCid);
+        }
         if (capturedBindings == null || capturedBindings.isEmpty()) {
             return ValueRef.EMPTY;
         }
@@ -757,7 +766,11 @@ final class InitEffectAnalyzer {
         boolean outerVarCaptured = false;
         boolean outerMutCaptured = false;
         boolean outerBorrowedCaptured = false;
-        for (BindingId decl : inner.capturedBindings()) {
+        List<BindingId> innerCaptures =
+                w.ownerKind == CoreEffectAnalyzer.OwnerKind.TOP_LEVEL
+                        ? ModuleDefCaptures.withCallable(w.tree, inner.capturedBindings(), innerCid)
+                        : inner.capturedBindings();
+        for (BindingId decl : innerCaptures) {
             if (decl == null) {
                 continue;
             }
@@ -774,7 +787,15 @@ final class InitEffectAnalyzer {
             } else if (ref == null && w.config.pseudoForwarded().containsKey(decl)) {
                 ref = ValueRef.of(new NodeId.Param(w.config.pseudoForwarded().get(decl)));
             }
-            if (ref == null) {
+            // A module def holding no heap value is a global the closure reads, not a cell it
+            // holds: only its capability counts (BIP053 §4.8 rule 7), as for an outer binding.
+            boolean heaplessGlobal =
+                    ref != null
+                            && ref.isEmpty()
+                            && !ref.moved()
+                            && info != null
+                            && info.isFileScope();
+            if (ref == null || heaplessGlobal) {
                 if (isVar) {
                     outerVarCaptured = true;
                 }

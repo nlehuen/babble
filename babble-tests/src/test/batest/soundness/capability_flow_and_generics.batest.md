@@ -782,7 +782,7 @@ Cannot assign to field .v through const borrowed reference
 ```babble
 # skip babblebabble, interpreter-lean: expects a front-end error
 def Holder of T = class (
-    def getMut: fn volatile (): mut shared list of T
+    def getMut: mut fn volatile (): mut shared list of T
 ) (
     def leak = fn volatile (): mut shared list of T -> (this.getMut())
 )
