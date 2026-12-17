@@ -60,8 +60,11 @@
         <batest.includes>**/BatestTestCase.java</batest.includes>
         <maven.test.redirectTestOutputToFile>true</maven.test.redirectTestOutputToFile>
         <!-- Cap test JVM heap and use ParallelGC for higher batch throughput and lower RSS under
-             in-JVM JUnit parallel execution (src/test/resources/junit-platform.properties). -->
-        <surefire.jvmArgs>-Xmx768m -XX:+UseParallelGC -XX:-OmitStackTraceInFastThrow</surefire.jvmArgs>
+             in-JVM JUnit parallel execution (src/test/resources/junit-platform.properties).
+             1536m leaves headroom when the heaviest unit classes (TypeCheckerTestCase,
+             ExamplesTestCase, WasmWriterTestCase) overlap on a 16 GB GitHub runner; 768m ran
+             out of memory there (GC overhead limit exceeded). -->
+        <surefire.jvmArgs>-Xmx1536m -XX:+UseParallelGC -XX:-OmitStackTraceInFastThrow</surefire.jvmArgs>
     </properties>
 
     <!-- Prefer Google's Maven Central mirror over Maven Central (avoids Maven Central rate limits
