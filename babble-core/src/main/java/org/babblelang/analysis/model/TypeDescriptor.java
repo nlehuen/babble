@@ -304,6 +304,13 @@ public final class TypeDescriptor {
     public boolean singletonBabbleClass;
 
     /**
+     * The type names mutable module state of the file that declares it, so it is not deeply
+     * immutable: set once that file is type checked, for importers and later REPL inputs ({@code
+     * BIP032} round 30).
+     */
+    public boolean namesModuleState;
+
+    /**
      * An enum whose static members, method closures or static block depend on per-evaluation state:
      * each evaluation of a compiled script builds its own {@code BabbleClass} for it, which code
      * resolves through the current {@code ScriptRuntime} ({@code SingletonClassAnalyzer}).
