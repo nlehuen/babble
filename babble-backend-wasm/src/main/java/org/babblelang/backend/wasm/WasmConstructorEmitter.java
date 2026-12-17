@@ -579,6 +579,7 @@ public final class WasmConstructorEmitter {
                 continue;
             }
             c.localGet(staged[i]);
+            castToFieldType(c, ci, i);
         }
         if (ci.defMaskFieldIdx >= 0) {
             int initMask = 0;
@@ -639,6 +640,9 @@ public final class WasmConstructorEmitter {
             if (pi >= 0) {
                 pushParamValue(
                         cctx, ctor.params.get(pi), firstParamIdx + pi, ci.memberKinds[i], line);
+                castToFieldType(c, ci, i);
+            } else if (fieldRefTypeIdx(ci, i) >= 0) {
+                c.refNull(fieldRefTypeIdx(ci, i));
             } else if (ci.memberKinds[i] == PrimitiveKind.NONE) {
                 c.globalGet(rt.gUndefined);
             } else {
@@ -1269,6 +1273,23 @@ public final class WasmConstructorEmitter {
         } else {
             c.localGet(paramLocal);
             fe.convertRawValue(hp.kind(), targetKind, line);
+        }
+    }
+
+    private static int fieldRefTypeIdx(WasmObjectSystem.ClassInfo ci, int member) {
+        return member < ci.memberRefTypeIdx.length ? ci.memberRefTypeIdx[member] : -1;
+    }
+
+    /**
+     * Narrows the {@code $Any} value on the stack to the struct type its field holds (BIP025-D14).
+     * The type checker proved the value has that type, so the cast never fails, and a field read
+     * then needs no cast of its own.
+     */
+    private static void castToFieldType(
+            WasmCodeBuilder c, WasmObjectSystem.ClassInfo ci, int member) {
+        int typeIdx = fieldRefTypeIdx(ci, member);
+        if (typeIdx >= 0) {
+            c.refCastNull(typeIdx);
         }
     }
 
