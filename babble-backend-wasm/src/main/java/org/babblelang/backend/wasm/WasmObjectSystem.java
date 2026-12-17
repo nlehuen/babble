@@ -1,12 +1,14 @@
 package org.babblelang.backend.wasm;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import org.babblelang.analysis.model.LoweringTargets;
+import org.babblelang.analysis.model.NominalRefTypes;
 import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.analysis.model.VariableKind;
 import org.babblelang.common.ClassShape;
@@ -99,6 +101,14 @@ public final class WasmObjectSystem {
         public final int structTypeIdx;
         public final int[] memberToStructField; // -1 if method
         public final PrimitiveKind[] memberKinds;
+
+        /**
+         * Per member: the type index of the struct its immutable field holds as {@code (ref null
+         * $T)}, or -1 when the field is {@code (ref null $Any)} or not a reference. Values are cast
+         * to it where the struct is built.
+         */
+        public int[] memberRefTypeIdx = new int[0];
+
         public final boolean[] fieldMutable;
         public final boolean[] guaranteedDefinedAfterCtor;
         public final int defMaskFieldIdx; // -1 if none
@@ -400,6 +410,19 @@ public final class WasmObjectSystem {
         // classes)
         // remain 100% nominally distinct under WasmGC iso-recursive type canonicalization!
         List<WasmTypeDef.SubType> classRecGroup = new ArrayList<>();
+        // Reserve every class struct index up front, so a field can name the struct of a class
+        // declared after its own (BIP025-D14).
+        Map<HirClass, Integer> reservedStructIdx = new java.util.IdentityHashMap<>();
+        Map<String, Integer> structIdxByTypeId = new LinkedHashMap<>();
+        for (WasmProgramLinker.ModuleLinkInfo m : modules) {
+            for (HirClass hc : m.input.hir().classes().values()) {
+                int idx = mod.reserveTypeIndex();
+                reservedStructIdx.put(hc, idx);
+                if (hc.typeId() != null) {
+                    structIdxByTypeId.put(hc.typeId(), idx);
+                }
+            }
+        }
         record PendingClass(
                 WasmProgramLinker.ModuleLinkInfo modInfo,
                 HirClass hc,
@@ -407,6 +430,7 @@ public final class WasmObjectSystem {
                 int structTypeIdx,
                 int[] memberToField,
                 PrimitiveKind[] memberKinds,
+                int[] memberRefTypeIdx,
                 boolean[] fieldMutable,
                 int defMaskField,
                 int capBase,
@@ -442,6 +466,8 @@ public final class WasmObjectSystem {
 
                 int[] memberToField = new int[shape.memberCount()];
                 PrimitiveKind[] memberKinds = new PrimitiveKind[shape.memberCount()];
+                int[] memberRefTypeIdx = new int[shape.memberCount()];
+                Arrays.fill(memberRefTypeIdx, -1);
                 boolean[] fieldMutable = new boolean[shape.memberCount()];
                 for (int i = 0; i < shape.memberCount(); i++) {
                     PrimitiveKind mk =
@@ -474,8 +500,14 @@ public final class WasmObjectSystem {
                                                 && !immutableStagedDef
                                                 && !(isRecord && hc.fastRecord()));
                         fieldMutable[i] = mut;
-                        structFields.add(
-                                WasmTypeSystem.field("f_" + mname, ts.valTypeFor(mk), mut));
+                        WasmValType fieldType = ts.valTypeFor(mk);
+                        if (!mut && !hc.isEnum() && !mk.isPrimitive()) {
+                            memberRefTypeIdx[i] = nominalFieldTypeIdx(hc, i, structIdxByTypeId);
+                            if (memberRefTypeIdx[i] >= 0) {
+                                fieldType = WasmValType.refNull(memberRefTypeIdx[i]);
+                            }
+                        }
+                        structFields.add(WasmTypeSystem.field("f_" + mname, fieldType, mut));
                     }
                 }
 
@@ -536,7 +568,7 @@ public final class WasmObjectSystem {
                 }
 
                 String cname = "C" + classId + "_" + WasmProgramLinker.sanitizeName(shape.name());
-                int structTypeIdx = mod.reserveTypeIndex();
+                int structTypeIdx = reservedStructIdx.get(hc);
                 classRecGroup.add(
                         new WasmTypeDef.SubType(
                                 structTypeIdx,
@@ -552,6 +584,7 @@ public final class WasmObjectSystem {
                                 structTypeIdx,
                                 memberToField,
                                 memberKinds,
+                                memberRefTypeIdx,
                                 fieldMutable,
                                 defMaskField,
                                 capBase,
@@ -573,6 +606,7 @@ public final class WasmObjectSystem {
                     pc.structTypeIdx,
                     pc.memberToField,
                     pc.memberKinds,
+                    pc.memberRefTypeIdx,
                     pc.fieldMutable,
                     pc.defMaskField,
                     pc.capBase,
@@ -581,6 +615,38 @@ public final class WasmObjectSystem {
                     pc.localStagedCtor,
                     pc.cname);
         }
+    }
+
+    /**
+     * The struct type a field of nominal type holds (BIP025-D14): a {@code string} names {@code
+     * $String}, a Babble class compiled in this program names its own struct, and a Babble
+     * interface names {@code $Object}, which every implementing class, record, object and enum
+     * extends. Anything else stays {@code $Any}.
+     */
+    private int nominalFieldTypeIdx(
+            HirClass hc, int member, Map<String, Integer> structIdxByTypeId) {
+        String[] descs = hc.memberNominalDescriptors();
+        String desc = descs != null && member < descs.length ? descs[member] : null;
+        if (desc == null || !desc.endsWith(";")) {
+            return -1;
+        }
+        if (NominalRefTypes.STRING_DESC.equals(desc)) {
+            return ts.stringType;
+        }
+        if (desc.startsWith(NominalRefTypes.CLASS_PREFIX)) {
+            Integer idx =
+                    structIdxByTypeId.get(
+                            desc.substring(
+                                    NominalRefTypes.CLASS_PREFIX.length(), desc.length() - 1));
+            return idx != null ? idx : -1;
+        }
+        if (desc.startsWith(NominalRefTypes.INTERFACE_PREFIX)
+                && ifacesByTypeId.containsKey(
+                        desc.substring(
+                                NominalRefTypes.INTERFACE_PREFIX.length(), desc.length() - 1))) {
+            return ts.objectType;
+        }
+        return -1;
     }
 
     private LoweringTargets.TypeHierarchyInfo findHierarchy(
@@ -601,6 +667,7 @@ public final class WasmObjectSystem {
             int structTypeIdx,
             int[] memberToField,
             PrimitiveKind[] memberKinds,
+            int[] memberRefTypeIdx,
             boolean[] fieldMutable,
             int defMaskField,
             int capBase,
@@ -747,6 +814,7 @@ public final class WasmObjectSystem {
         mod.declareFuncRef(ci.setMemberDef.funcIndex());
         mod.declareFuncRef(ci.opDef.funcIndex());
 
+        ci.memberRefTypeIdx = memberRefTypeIdx;
         allClasses.add(ci);
         if (hc.typeId() != null) classesByTypeId.put(hc.typeId(), ci);
         if (hc.jvmName() != null) classesByJvmName.put(hc.jvmName(), ci);
