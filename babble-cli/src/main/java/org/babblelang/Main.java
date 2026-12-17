@@ -279,7 +279,15 @@ public final class Main {
                 return USAGE_ERROR;
             }
             sourceCache.put(script, source);
-            status = runScript(session, source, script, errors, diagnostics, sourceLookup);
+            status =
+                    runScript(
+                            session,
+                            source,
+                            script,
+                            !interactive,
+                            errors,
+                            diagnostics,
+                            sourceLookup);
             out.flush();
             errors.flush();
         }
@@ -531,6 +539,7 @@ public final class Main {
             BabbleSession session,
             String source,
             String name,
+            boolean last,
             PrintWriter errors,
             CliDiagnostics diagnostics,
             SourceLookup lookup) {
@@ -538,7 +547,11 @@ public final class Main {
             return 0;
         }
         try {
-            session.eval(source, name);
+            if (last) {
+                session.evalLast(source, name);
+            } else {
+                session.eval(source, name);
+            }
             return 0;
         } catch (TypeCheckException e) {
             // Its diagnostics are already written.
