@@ -77,6 +77,7 @@ Cannot move b: variable is not unique (reaches a non-unique value)
 The closure reads `b` as a global: the `io` effect, not its capability, says it writes state.
 
 ```babble
+# skip interpreter-lean: unsupported: 'list'
 def Box = class (var n: int)
 def b = Box(1)
 def keep = list of shared fn io () ()
@@ -92,6 +93,7 @@ println(b.n)
 ## A record holding a handle into a module table stays deeply immutable
 
 ```babble
+# skip interpreter-lean: unsupported: 'list'
 def names = list of string ()
 def Handle = record (id: int) (
     def name = fn volatile (): string -> ( names.get(this.id) )
@@ -109,6 +111,7 @@ b
 ## A class naming constants and pure functions stays deeply immutable
 
 ```babble
+# skip interpreter-lean: unsupported: 'list'
 def Vec = record (x: double, y: double)
 def ORIGIN = Vec(1.0, 0.0)
 def SCALE: shared list of double = list(2.0)
@@ -128,6 +131,7 @@ println(s.size())
 ## A class naming a module and a class stays deeply immutable
 
 ```babble
+# skip interpreter-lean: stuck: No such name: import
 def math = import("std/math")
 def Vec = record (x: double, y: double)
 def Shape = interface (def size: fn (): double)
@@ -147,6 +151,7 @@ println(s.size())
 ## A function may name a module def defined after it
 
 ```babble
+# skip interpreter-lean: unsupported: 'list'
 def func = import("std/func")
 def Box = class (var n: int)
 def f = fn volatile (x: int): int -> ( twice(x) + limit + table.size() )
