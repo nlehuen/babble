@@ -84,6 +84,24 @@ public class MainTestCase {
                 List.of("loaded", "4"), run("twice(2)\n", "--keep-alive", definitions).out());
     }
 
+    /**
+     * A script that no interactive mode follows can move its defs; with {@code -keep-alive}, the
+     * inputs that follow can still name them, so it cannot (BIP032 round 30).
+     */
+    @Test
+    public void testOnlyAKeptAliveScriptCannotMoveItsDefs() throws Exception {
+        String moving =
+                script(
+                        "moving.ba",
+                        "def Box = class (var n: int)\ndef b = Box(1)\ndef f = freeze(move(b))\nprintln(f.n)\n");
+        Assertions.assertEquals(new Run(0, List.of("1"), List.of()), run("", moving));
+        Run kept = run("", "-keep-alive", moving);
+        Assertions.assertTrue(
+                String.join("\n", kept.out())
+                        .contains("a REPL definition stays visible to later inputs"),
+                kept::toString);
+    }
+
     /** After a script, the interactive mode's :type and :load see what it defined (BIP004 §9). */
     @Test
     public void testKeepAliveWithTypeAndLoad() throws Exception {

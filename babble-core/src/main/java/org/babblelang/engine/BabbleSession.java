@@ -131,6 +131,15 @@ public final class BabbleSession {
     }
 
     /**
+     * Runs the session's last input, a script that no interactive mode follows: no later input
+     * names its defs, so it may move them as any script can.
+     */
+    public Object evalLast(String source, String sourceName) throws ScriptException {
+        analysis.markLastInput();
+        return eval(source, sourceName);
+    }
+
+    /**
      * The static type of an input's value, as type diagnostics show it ({@code list of int}, {@code
      * fn (n: int): int}), or null when it has none: the input is analysed as {@link #eval} would,
      * but it does not run, and the session stays as it was (BIP004 §9). Its syntax and type errors

@@ -77,9 +77,22 @@ public final class AnalysisSession {
     private final Map<String, LoweringTargets.TypeHierarchyInfo> typeHierarchies =
             new LinkedHashMap<>();
 
+    /** Whether no later input follows the one being analysed: a script run without a REPL. */
+    private boolean lastInput;
+
     /** Committed input file scopes whose evaluation finished normally (BIP034-D6). */
     private final Set<ScopeNode> cleanScopes =
             java.util.Collections.newSetFromMap(new IdentityHashMap<>());
+
+    /** Declares that no input follows the next one, whose defs no later input will see. */
+    public void markLastInput() {
+        lastInput = true;
+    }
+
+    /** Whether a later input may still name the defs of the input being analysed. */
+    public boolean laterInputsFollow() {
+        return !lastInput;
+    }
 
     /**
      * Makes an analysed input part of the session, for the inputs that follow.

@@ -206,7 +206,7 @@ final class TypedTreeEmitter {
                         boundCallableIds,
                         typingFacts);
         tree.lowering().setWasmImports(pass.analysis.lowering().wasmImports());
-        if (session != null) {
+        if (session != null && session.laterInputsFollow()) {
             tree.markSessionInput();
         }
         if (session != null && !session.declarationCapabilities.isEmpty()) {

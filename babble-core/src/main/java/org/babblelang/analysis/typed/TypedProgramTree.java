@@ -283,7 +283,9 @@ public final class TypedProgramTree {
         this.sessionBindingCapabilities = caps != null ? Map.copyOf(caps) : Map.of();
     }
 
-    /** Whether this tree is one input of a REPL session, whose later inputs see its defs. */
+    /**
+     * Whether this tree is an input of a REPL session whose later inputs can still name its defs.
+     */
     public boolean isSessionInput() {
         return sessionInput;
     }
