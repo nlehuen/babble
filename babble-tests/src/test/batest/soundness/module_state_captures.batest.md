@@ -1,6 +1,6 @@
 # Module State Named by Closures and Types
 
-Permanent `BIP032` round 30 regressions: a module def a closure, class or object names is one of its captures, wherever the closure or type is created and whether it comes before or after the def.
+Permanent `BIP032` round 30 regressions. A closure, class, object or enum reads the module defs it names as globals: they add nothing to its capability, since the effect axis tracks module state, but the def stops being unique, so it cannot be moved or frozen out from under the closure or type, wherever that is created and whether it comes before or after the def.
 
 ## A function defined before a module def keeps it from being frozen
 
@@ -36,87 +36,74 @@ println(peek())
 Argument for mut unique parameter u must be unique, got mut shared
 ```
 
-## A closure a function creates is mut shared when it writes a module def
+## A def its own initializer hands to a closure cannot be frozen
 
 ```babble
 # skip babblebabble, interpreter-lean: expects a front-end error
 def Box = class (var n: int)
-def b = Box(1)
-def makeClosure = fn (): shared fn io () -> (
-    fn io () -> ( b.n = 999 )
-)
-```
-
-```error
-Cannot transfer mut shared to const shared (return)
-```
-
-## An object whose method writes a module def is mut shared
-
-```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
-def Box = class (var n: int)
-def b = Box(1)
-def I = interface (def poke: fn io ())
-def obj: shared I = object implements I (
-    def poke = fn io () -> ( b.n = 999 )
-)
-```
-
-```error
-Cannot transfer mut shared to const shared (local obj)
-```
-
-## A class of defs whose method writes a module def is not deeply immutable
-
-```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
-def Box = class (var n: int)
-def b = Box(1)
-def I = interface (def poke: fn io ())
-def C = class (def tag: int) implements I (
-    def poke = fn io () -> ( b.n = 888 )
-)
-def inst: shared I = C(1)
-```
-
-```error
-Cannot transfer mut shared to const shared (local inst)
-```
-
-## An instance whose method writes a module def cannot be frozen
-
-```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
-def Box = class (var n: int)
-def b = Box(1)
-def I = interface (def poke: fn io ())
-def C = class (var tag: int) implements I (
-    def poke = fn io () -> ( b.n = 777 )
-)
-def inst: shared I = freeze(C(1))
+def hooks = list of shared fn io () ()
+def make = fn io (cb: shared fn io ()): mut unique Box -> ( hooks.add(cb); Box(1) )
+def b = make(fn io () -> ( b.n = 999 ))
+def c = freeze(move(b))
+hooks.get(0)()
+println(c.n)
 ```
 
 ```error
 Cannot freeze mut shared value: value must be mut unique
 ```
 
-## A class calling a module function that writes a module def is not deeply immutable
+## A module def an enum method names cannot be frozen
 
 ```babble
 # skip babblebabble, interpreter-lean: expects a front-end error
 def Box = class (var n: int)
 def b = Box(1)
-def poke = fn io () -> ( b.n = 999 )
-def I = interface (def p: fn io ())
-def C = class (def tag: int) implements I (
-    def p = fn io () -> ( poke() )
+def E = enum (
+    def A
+    def poke = fn io () -> ( b.n = 999 )
 )
-def inst: shared I = C(1)
+def c = freeze(move(b))
+E.A.poke()
+println(c.n)
 ```
 
 ```error
-Cannot transfer mut shared to const shared (local inst)
+Cannot move b: variable is not unique (reaches a non-unique value)
+```
+
+## A closure writing a module def is still a const shared closure
+
+The closure reads `b` as a global: the `io` effect, not its capability, says it writes state.
+
+```babble
+def Box = class (var n: int)
+def b = Box(1)
+def keep = list of shared fn io () ()
+keep.add(fn io () -> ( b.n += 1 ))
+keep.get(0)()
+println(b.n)
+```
+
+```stdout
+2
+```
+
+## A record holding a handle into a module table stays deeply immutable
+
+```babble
+def names = list of string ()
+def Handle = record (id: int) (
+    def name = fn volatile (): string -> ( names.get(this.id) )
+)
+def open = fn io (n: string): shared Handle -> ( names.add(n); Handle(names.size() - 1) )
+def h: shared Handle = open("a")
+names.set(0, "b")
+println(h.name())
+```
+
+```stdout
+b
 ```
 
 ## A class naming constants and pure functions stays deeply immutable

@@ -98,8 +98,9 @@ Function iterator cannot return this when next is mut (violates axiom java.lang.
 
 ```babble
 # skip babblebabble: expects a front-end error
+var leaked: mut OpBox? = null
 def OpBox = class (var v: int) (
-    def plus = fn mut shared (n: int): int -> ( this.v += n; n )
+    def plus = fn mut shared io (n: int): int -> ( leaked = this; n )
 )
 def test = fn io (): int -> (
     def b = OpBox(1)
@@ -874,7 +875,7 @@ println(c.n)
 ```
 
 ```error
-Cannot move b: variable is not unique (captured by a live closure)
+Cannot move b: variable is not unique (reaches a shared mutable value)
 ```
 
 ## A module def a class body names cannot be moved out (BIP032 round 30)
@@ -891,21 +892,6 @@ println(Holder().box.n)
 
 ```error
 Cannot move b: variable is not unique (reaches a non-unique value)
-```
-
-## A closure that writes a module def is not a shared closure (BIP032 round 30)
-
-```babble
-# skip babblebabble: expects a front-end error
-def Box = class (var n: int)
-def b = Box(1)
-def keep = list of shared fn io () ()
-def store = fn io (cb: shared fn io ()) -> ( keep.add(cb) )
-store(fn io () -> ( b.n = 999 ))
-```
-
-```error
-Cannot pass mut shared value to const shared parameter
 ```
 
 ## A module def no function names stays unique, so it can still be moved

@@ -747,8 +747,8 @@ def runInitBody = fn io (
                 def v = hook.evalExprIn(ca.value, initEnv)
                 if ca.spread then (
                     def it = rs.makeIterator(v, hook)
-                    while rs.iterHasNext(it) do (
-                        dArgs.add(rs.iterNext(it))
+                    while it.hasNext() do (
+                        dArgs.add(it.next())
                         dNames.add(null)
                     )
                 ) else (
