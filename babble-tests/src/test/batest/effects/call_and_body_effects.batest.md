@@ -475,7 +475,7 @@ assert(Dec(5).dec(3) == 2)
 ## Unannotated lambda infers mutParams alongside explicit mut and shared methods
 
 ```babble
-var store: mut any? = null
+var store: mut shared any? = null
 def C = class (var v: int) (
     def bump = fn mut () -> ( this.v += 1 )
     def bumpInner = fn mut () -> ( def h = fn mut () -> ( this.v += 1 ); h() )

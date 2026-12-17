@@ -814,10 +814,8 @@ export def RangeVal = class (
     def kind = fn (): ValKind -> (ValKind.VK_RANGE)
 )
 
-export def GuestIterator = interface (
-    def hasNext: fn shared io (): bool
-    def next: fn shared io (): shared Val
-)
+# Stepped by ranges_strings.iterHasNext and iterNext.
+export def GuestIterator = interface ()
 
 export def IteratorVal = class (
     def iter: GuestIterator

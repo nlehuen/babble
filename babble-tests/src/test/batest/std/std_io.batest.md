@@ -43,20 +43,19 @@ alpha|beta|gamma|true
 
 ```babble
 def io = import("std/io")
-var closed = 0
 def Res = class () implements Closer (
-    def close = fn mut io (): null -> (closed += 1; null)
+    def close = fn mut io (): null -> (print("closed,"); null)
     def value = fn (): int -> (7)
 )
 def v = io.using(Res(), fn (r: mut Res): int -> (r.value()))
 try (
     io.using(Res(), fn (r: mut Res): int -> (throw exception("boom")))
 ) catch _ (null)
-print(v, ",", closed)
+print(v)
 ```
 
 ```stdout
-7,2
+closed,closed,7
 ```
 
 ## Path normalization, join, parent, fileName, and extension

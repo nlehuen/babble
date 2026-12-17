@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Queue;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
 import org.babblelang.analysis.model.Capability;
 import org.babblelang.analysis.model.LoweringTargets;
@@ -44,6 +45,8 @@ public final class TypedProgramTree {
     private final TypedLoweringData lowering;
     private Map<BindingId, Capability> sessionBindingCapabilities = Map.of();
     private boolean sessionInput;
+    private final Map<Integer, Set<BindingId>> moduleDefsByCallable = new ConcurrentHashMap<>();
+    private final Map<Integer, Set<BindingId>> moduleDefsByType = new ConcurrentHashMap<>();
 
     public TypedProgramTree(
             List<TypedTypeDecl> types,
@@ -292,5 +295,18 @@ public final class TypedProgramTree {
 
     public void markSessionInput() {
         this.sessionInput = true;
+    }
+
+    /**
+     * The module defs each callable names, directly or through what it nests, filled in by the
+     * effect analysis as it asks: the tree does not change once built.
+     */
+    public Map<Integer, Set<BindingId>> moduleDefsByCallable() {
+        return moduleDefsByCallable;
+    }
+
+    /** The module defs each type declaration names, as {@link #moduleDefsByCallable()}. */
+    public Map<Integer, Set<BindingId>> moduleDefsByType() {
+        return moduleDefsByType;
     }
 }

@@ -166,8 +166,8 @@ export def createArray = fn io (ctor: shared vals.ArrayCtorVal, args: shared lis
         if src is vals.NullVal then (vals.runtimeError("Cannot copy array from null"))
         def items = list of Val ()
         def it = rs.makeIterator(src, hook)
-        while it.hasNext() do (
-            items.add(coerceArrayElem(ctor.elemTag, ctor.elemTypeVal, ctor.nestedDims, ctor.elemNullable, it.next()))
+        while rs.iterHasNext(it) do (
+            items.add(coerceArrayElem(ctor.elemTag, ctor.elemTypeVal, ctor.nestedDims, ctor.elemNullable, rs.iterNext(it)))
         )
         def tag = if ctor.elemTag == "any" then (inferTagFromItems(items)) else (ctor.elemTag)
         return vals.newArrayVal(tag, ctor.elemTypeVal, ctor.nestedDims, items, ctor.elemNullable)
@@ -210,8 +210,8 @@ export def evalArrayCtorMethod = fn io (ctor: shared vals.ArrayCtorVal, name: st
         if src is vals.NullVal then (vals.runtimeError("Cannot copy array from null"))
         def items = list of Val ()
         def it = rs.makeIterator(src, hook)
-        while it.hasNext() do (
-            items.add(coerceArrayElem(ctor.elemTag, ctor.elemTypeVal, ctor.nestedDims, ctor.elemNullable, it.next()))
+        while rs.iterHasNext(it) do (
+            items.add(coerceArrayElem(ctor.elemTag, ctor.elemTypeVal, ctor.nestedDims, ctor.elemNullable, rs.iterNext(it)))
         )
         def tag = if ctor.elemTag == "any" then (inferTagFromItems(items)) else (ctor.elemTag)
         return vals.newArrayVal(tag, ctor.elemTypeVal, ctor.nestedDims, items, ctor.elemNullable)
@@ -479,7 +479,7 @@ def coreFrom = fn io (kind: CoreCollectionKind, src: shared Val, cmp: shared Val
         case CoreCollectionKind.LIST then (
             def items = list of Val ()
             def it = rs.makeIterator(src, hook)
-            while it.hasNext() do (items.add(it.next()))
+            while rs.iterHasNext(it) do (items.add(rs.iterNext(it)))
             vals.newListVal(items)
         )
         case CoreCollectionKind.SET or CoreCollectionKind.SORTED_SET then (
@@ -487,8 +487,8 @@ def coreFrom = fn io (kind: CoreCollectionKind, src: shared Val, cmp: shared Val
             def effCmp: shared Val? = if cmp != null then (cmp) else if sorted and src is vals.SetVal and src.isSorted then (src.comparator) else (null)
             def items = list of Val ()
             def it = rs.makeIterator(src, hook)
-            while it.hasNext() do (
-                def elem = it.next()
+            while rs.iterHasNext(it) do (
+                def elem = rs.iterNext(it)
                 def pos = setInsertPos(items, sorted, effCmp, elem, hook)
                 if pos >= 0 then (items.add(pos, elem))
             )
@@ -513,8 +513,8 @@ def coreFrom = fn io (kind: CoreCollectionKind, src: shared Val, cmp: shared Val
                 return vals.newMapVal(sorted, entries, effCmp)
             )
             def it = rs.makeIterator(src, hook)
-            while it.hasNext() do (
-                def item = it.next()
+            while rs.iterHasNext(it) do (
+                def item = rs.iterNext(it)
                 if item is vals.EntryVal then (
                     def idx = entriesFindIdx(entries, sorted, effCmp, vals.entryPair(item).key, hook)
                     if idx >= 0 then (
@@ -636,8 +636,8 @@ export def evalListMethod = fn io (l: shared vals.ListVal, name: string, args: s
         case "addAll" then (
             def it = rs.makeIterator(args.get(0), hook)
             var changed = false
-            while it.hasNext() do (
-                vals.listItems(l).add(it.next())
+            while rs.iterHasNext(it) do (
+                vals.listItems(l).add(rs.iterNext(it))
                 changed = true
             )
             vals.boolVal(changed)
@@ -791,8 +791,8 @@ export def evalSetMethod = fn io (s: shared vals.SetVal, name: string, args: sha
         case "addAll" then (
             def it = rs.makeIterator(args.get(0), hook)
             var changed = false
-            while it.hasNext() do (
-                def elem = it.next()
+            while rs.iterHasNext(it) do (
+                def elem = rs.iterNext(it)
                 def pos = setInsertPos(vals.setItems(s), s.isSorted, s.comparator, elem, hook)
                 if pos >= 0 then (
                     vals.setItems(s).add(pos, elem)

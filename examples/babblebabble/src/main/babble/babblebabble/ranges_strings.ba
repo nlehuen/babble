@@ -204,68 +204,69 @@ def allocIter = fn io (st: mut shared IterState): int -> (
     id
 )
 
-def TableGuestIter = record (id: int) implements vals.GuestIterator (
-    def hasNext = fn shared io (): bool -> (
-        if not iterTable.containsKey(this.id) then (return false)
-        def st = iterTable.get(this.id)!
-        def more = match st.kind
-            case IterKind.INT or IterKind.CHAR or IterKind.BYTE or IterKind.SHORT or IterKind.ENUM then (
-                if st.descending then (st.curLong >= st.endLong) else (st.curLong <= st.endLong)
-            )
-            case IterKind.LONG then (not st.done)
-            case IterKind.LIST then (st.idx < st.items.size())
-        if not more then (
-            iterTable.remove(this.id)
-        )
-        more
-    )
+# A range or snapshot iterator: its state lives in iterTable, so stepping it is module code.
+def TableGuestIter = record (id: int) implements vals.GuestIterator
 
-    def next = fn shared io (): shared Val -> (
-        if not this.hasNext() then (
-            vals.runtimeError("No more elements")
+def tableHasNext = fn io (id: int): bool -> (
+    if not iterTable.containsKey(id) then (return false)
+    def st = iterTable.get(id)!
+    def more = match st.kind
+        case IterKind.INT or IterKind.CHAR or IterKind.BYTE or IterKind.SHORT or IterKind.ENUM then (
+            if st.descending then (st.curLong >= st.endLong) else (st.curLong <= st.endLong)
         )
-        def st = iterTable.get(this.id)!
-        match st.kind
-            case IterKind.INT then (
-                def v = int(st.curLong)
-                st.curLong = if st.descending then (st.curLong - st.stepLong) else (st.curLong + st.stepLong)
-                vals.IntVal(v)
-            )
-            case IterKind.BYTE then (
-                def v = byte(int(st.curLong))
-                st.curLong = if st.descending then (st.curLong - st.stepLong) else (st.curLong + st.stepLong)
-                vals.ByteVal(v)
-            )
-            case IterKind.SHORT then (
-                def v = short(int(st.curLong))
-                st.curLong = if st.descending then (st.curLong - st.stepLong) else (st.curLong + st.stepLong)
-                vals.ShortVal(v)
-            )
-            case IterKind.CHAR then (
-                def v = char(int(st.curLong))
-                st.curLong = if st.descending then (st.curLong - st.stepLong) else (st.curLong + st.stepLong)
-                vals.CharVal(v)
-            )
-            case IterKind.ENUM then (
-                def v = st.items.get(int(st.curLong))
-                st.curLong = if st.descending then (st.curLong - st.stepLong) else (st.curLong + st.stepLong)
-                v
-            )
-            case IterKind.LONG then (
-                def v = st.curLong
-                if st.descending then (
-                    if st.curLong - st.endLong < st.stepLong then (st.done = true) else (st.curLong -= st.stepLong)
-                ) else (
-                    if st.endLong - st.curLong < st.stepLong then (st.done = true) else (st.curLong += st.stepLong)
-                )
-                vals.LongVal(v)
-            )
-            case IterKind.LIST then (
-                def v = st.items.get(st.idx)
-                st.idx += 1
-                v
-            )
+        case IterKind.LONG then (not st.done)
+        case IterKind.LIST then (st.idx < st.items.size())
+    if not more then (
+        iterTable.remove(id)
     )
+    more
+)
+
+def tableNext = fn io (id: int): shared Val -> (
+    if not tableHasNext(id) then (
+        vals.runtimeError("No more elements")
+    )
+    def st = iterTable.get(id)!
+    match st.kind
+        case IterKind.INT then (
+            def v = int(st.curLong)
+            st.curLong = if st.descending then (st.curLong - st.stepLong) else (st.curLong + st.stepLong)
+            vals.IntVal(v)
+        )
+        case IterKind.BYTE then (
+            def v = byte(int(st.curLong))
+            st.curLong = if st.descending then (st.curLong - st.stepLong) else (st.curLong + st.stepLong)
+            vals.ByteVal(v)
+        )
+        case IterKind.SHORT then (
+            def v = short(int(st.curLong))
+            st.curLong = if st.descending then (st.curLong - st.stepLong) else (st.curLong + st.stepLong)
+            vals.ShortVal(v)
+        )
+        case IterKind.CHAR then (
+            def v = char(int(st.curLong))
+            st.curLong = if st.descending then (st.curLong - st.stepLong) else (st.curLong + st.stepLong)
+            vals.CharVal(v)
+        )
+        case IterKind.ENUM then (
+            def v = st.items.get(int(st.curLong))
+            st.curLong = if st.descending then (st.curLong - st.stepLong) else (st.curLong + st.stepLong)
+            v
+        )
+        case IterKind.LONG then (
+            def v = st.curLong
+            if st.descending then (
+                if st.curLong - st.endLong < st.stepLong then (st.done = true) else (st.curLong -= st.stepLong)
+            ) else (
+                if st.endLong - st.curLong < st.stepLong then (st.done = true) else (st.curLong += st.stepLong)
+            )
+            vals.LongVal(v)
+        )
+        case IterKind.LIST then (
+            def v = st.items.get(st.idx)
+            st.idx += 1
+            v
+        )
 )
 
 export def makeRangeIterator = fn io (r: shared vals.RangeVal, hook: shared CallHook?): shared vals.GuestIterator -> (
@@ -701,6 +702,16 @@ export def makeIterator = fn io (v: shared Val, hook: shared CallHook): shared v
     TableGuestIter(allocIter(IterState(IterKind.LIST, 0L, 0L, 1L, false, true, list(), 0)))
 )
 
+export def iterHasNext = fn io (it: shared vals.GuestIterator): bool -> (
+    if it is UserGuestIter then (it.hasNext()) else if it is TableGuestIter then (tableHasNext(it.id)) else (false)
+)
+
+export def iterNext = fn io (it: shared vals.GuestIterator): shared Val -> (
+    if it is UserGuestIter then (return it.next())
+    if it is TableGuestIter then (return tableNext(it.id))
+    vals.runtimeError("No more elements")
+)
+
 export def decodeUtf8Bytes = fn (bytes: array of byte): string -> (
     def s = text.decodeUtf8(bytes)
     if s != null then (s) else ("")
@@ -708,7 +719,7 @@ export def decodeUtf8Bytes = fn (bytes: array of byte): string -> (
 
 export def evalIteratorMethod = fn io (it: shared vals.IteratorVal, name: string): shared Val -> (
     match name
-        case "hasNext" then (vals.boolVal(it.iter.hasNext()))
-        case "next" then (it.iter.next())
+        case "hasNext" then (vals.boolVal(iterHasNext(it.iter)))
+        case "next" then (iterNext(it.iter))
         else (vals.runtimeError("No such member: " + name + " on iterator"))
 )

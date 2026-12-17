@@ -1,6 +1,7 @@
 package org.babblelang.analysis;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -35,17 +36,41 @@ final class ModuleDefCaptures {
 
     /** {@code captured} followed by the module defs callable {@code cid} names. */
     static List<BindingId> withCallable(TypedProgramTree tree, List<BindingId> captured, int cid) {
-        Walk walk = new ModuleDefCaptures(tree).new Walk();
-        walk.callable(tree.callable(cid));
-        return join(captured, walk.found);
+        Set<BindingId> found =
+                tree.moduleDefsByCallable()
+                        .computeIfAbsent(
+                                cid,
+                                id -> {
+                                    Walk walk = new ModuleDefCaptures(tree).new Walk();
+                                    walk.callable(tree.callable(id));
+                                    return Collections.unmodifiableSet(walk.found);
+                                });
+        return join(captured, found);
     }
 
     /** {@code captured} followed by the module defs type declaration {@code typeDeclId} names. */
     static List<BindingId> withType(
             TypedProgramTree tree, List<BindingId> captured, int typeDeclId) {
+        Set<BindingId> found =
+                tree.moduleDefsByType()
+                        .computeIfAbsent(
+                                typeDeclId,
+                                id -> {
+                                    Walk walk = new ModuleDefCaptures(tree).new Walk();
+                                    walk.type(tree.typeDecl(id));
+                                    return Collections.unmodifiableSet(walk.found);
+                                });
+        return join(captured, found);
+    }
+
+    /**
+     * The module defs that the closures and types a top-level statement creates name. A def they
+     * name before it is defined is demoted once it is, as it would be had they come after it.
+     */
+    static Set<BindingId> namedByClosuresIn(TypedProgramTree tree, TypedExpr statement) {
         Walk walk = new ModuleDefCaptures(tree).new Walk();
-        walk.type(tree.typeDecl(typeDeclId));
-        return join(captured, walk.found);
+        walk.created(statement);
+        return walk.found;
     }
 
     private static List<BindingId> join(List<BindingId> captured, Set<BindingId> moduleDefs) {
@@ -55,6 +80,17 @@ final class ModuleDefCaptures {
         Set<BindingId> all = new LinkedHashSet<>(captured != null ? captured : List.of());
         all.addAll(moduleDefs);
         return new ArrayList<>(all);
+    }
+
+    /**
+     * An imported module, a class or a Java class or package is a namespace: it is never unique,
+     * never moved, and naming it does not make a closure mutable or borrowed.
+     */
+    private static boolean isNamespace(Type type) {
+        return type instanceof Type.Module
+                || type instanceof Type.ClassValue
+                || type instanceof Type.JavaClassValue
+                || type instanceof Type.JavaPackage;
     }
 
     private final class Walk {
@@ -92,6 +128,19 @@ final class ModuleDefCaptures {
             }
         }
 
+        /** Walks only what the closures and types {@code e} creates run, not {@code e} itself. */
+        void created(TypedExpr e) {
+            if (e instanceof TypedExpr.Lambda lam) {
+                callable(tree.callable(lam.callableId()));
+            } else if (e instanceof TypedExpr.TypeDeclExpr td) {
+                type(tree.typeDecl(td.typeDeclId()));
+            } else if (e instanceof TypedExpr.NoOp noOp && noOp.initCallableId() > 0) {
+                callable(tree.callable(noOp.initCallableId()));
+            } else if (e != null) {
+                TypedTreeWalk.forEachChild(e, this::created);
+            }
+        }
+
         void expr(TypedExpr e) {
             if (e == null) {
                 return;
@@ -101,12 +150,7 @@ final class ModuleDefCaptures {
                             ? ref.binding()
                             : e instanceof TypedExpr.Assign assign ? assign.binding() : null;
             BindingInfo info = b != null ? tree.bindingInfo(b) : null;
-            // An imported module is a namespace: it is never unique, never moved, and naming it
-            // does not make a closure mutable.
-            if (info != null
-                    && info.inFile()
-                    && info.isFileScope()
-                    && !(info.type() instanceof Type.Module)) {
+            if (info != null && info.inFile() && info.isFileScope() && !isNamespace(info.type())) {
                 found.add(b);
             }
             if (e instanceof TypedExpr.Lambda lam) {

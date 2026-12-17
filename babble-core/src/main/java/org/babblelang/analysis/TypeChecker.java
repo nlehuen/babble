@@ -66,6 +66,7 @@ final class TypeChecker {
     final BlockScopes pass;
     FileFacts facts = FileFacts.empty();
     TypingPass walk = new TypingPass();
+    private final ModuleStateNames moduleState = new ModuleStateNames(this);
     final DiagnosticSink diagSink = new DiagnosticSink();
     final ExpressionTyper typer = new ExpressionTyper(this);
 
@@ -392,10 +393,15 @@ final class TypeChecker {
         return modalKinds.hasValueIdentity(type);
     }
 
+    /** Whether a type captures enclosing state, or names mutable module state (BIP032 round 30). */
     boolean capturesEnclosing(TypeDescriptor desc) {
         TypeNode node = pass.typeNode(desc);
+        if (node == null || node.ctx == null) {
+            return false;
+        }
         Resolution res = pass.analysis.resolution();
-        return res != null && node != null && node.ctx != null && !res.captured(node.ctx).isEmpty();
+        return (res != null && !res.captured(node.ctx).isEmpty())
+                || moduleState.namesModuleState(node.ctx);
     }
 
     TypeChecker(BlockScopes pass) {
