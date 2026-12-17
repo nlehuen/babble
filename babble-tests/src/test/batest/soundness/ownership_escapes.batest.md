@@ -843,3 +843,81 @@ println(f.v)
 ```error
 Cannot call mut method on const borrowed value
 ```
+
+## A function defined after a module def is moved cannot reach the moved value (BIP032 round 30)
+
+```babble
+# skip babblebabble: expects a front-end error
+def Box = class (var n: int)
+def owner = list of mut Box ()
+def take = fn io (u: mut unique Box) -> ( owner.add(u) )
+def b = Box(1)
+take(move(b))
+def peek = fn volatile (): int -> ( b.n )
+owner.get(0).n = 7
+println(peek())
+```
+
+```error
+Use of moved variable b
+```
+
+## A module def a function names cannot be frozen out from under it (BIP032 round 30)
+
+```babble
+# skip babblebabble: expects a front-end error
+def Box = class (var n: int)
+def b = Box(1)
+def poke = fn io () -> ( b.n = 9 )
+def c = freeze(move(b))
+poke()
+println(c.n)
+```
+
+```error
+Cannot move b: variable is not unique (captured by a live closure)
+```
+
+## A module def a class body names cannot be moved out (BIP032 round 30)
+
+```babble
+# skip babblebabble: expects a front-end error
+def Box = class (var n: int)
+def take = fn io (u: mut unique Box): int -> ( u.n )
+def b = Box(1)
+def Holder = class () ( def box: mut Box = b )
+def n = take(move(b))
+println(Holder().box.n)
+```
+
+```error
+Cannot move b: variable is not unique (reaches a non-unique value)
+```
+
+## A closure that writes a module def is not a shared closure (BIP032 round 30)
+
+```babble
+# skip babblebabble: expects a front-end error
+def Box = class (var n: int)
+def b = Box(1)
+def keep = list of shared fn io () ()
+def store = fn io (cb: shared fn io ()) -> ( keep.add(cb) )
+store(fn io () -> ( b.n = 999 ))
+```
+
+```error
+Cannot pass mut shared value to const shared parameter
+```
+
+## A module def no function names stays unique, so it can still be moved
+
+```babble
+def Box = class (var n: int)
+def take = fn (u: unique Box): int -> ( u.n )
+def b = Box(3)
+println(take(move(b)))
+```
+
+```stdout
+3
+```

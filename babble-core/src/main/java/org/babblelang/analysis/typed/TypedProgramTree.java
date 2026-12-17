@@ -43,6 +43,7 @@ public final class TypedProgramTree {
     private final TypedTypingFacts typingFacts;
     private final TypedLoweringData lowering;
     private Map<BindingId, Capability> sessionBindingCapabilities = Map.of();
+    private boolean sessionInput;
 
     public TypedProgramTree(
             List<TypedTypeDecl> types,
@@ -280,5 +281,14 @@ public final class TypedProgramTree {
 
     public void setSessionBindingCapabilities(Map<BindingId, Capability> caps) {
         this.sessionBindingCapabilities = caps != null ? Map.copyOf(caps) : Map.of();
+    }
+
+    /** Whether this tree is one input of a REPL session, whose later inputs see its defs. */
+    public boolean isSessionInput() {
+        return sessionInput;
+    }
+
+    public void markSessionInput() {
+        this.sessionInput = true;
     }
 }
