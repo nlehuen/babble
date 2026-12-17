@@ -397,10 +397,11 @@ final class TypeChecker {
     boolean capturesEnclosing(TypeDescriptor desc) {
         TypeNode node = pass.typeNode(desc);
         if (node == null || node.ctx == null) {
-            return false;
+            return desc != null && desc.namesModuleState;
         }
         Resolution res = pass.analysis.resolution();
         return (res != null && !res.captured(node.ctx).isEmpty())
+                || desc.namesModuleState
                 || moduleState.namesModuleState(node.ctx);
     }
 
@@ -498,6 +499,8 @@ final class TypeChecker {
                     members.checkInterfaces();
                     diag.checkMissingTypes(file);
                     reportSilentRecursiveResults();
+                    pass.nodesByDescriptor.forEach((desc, node) ->
+                            desc.namesModuleState |= moduleState.namesModuleState(node.ctx));
                     org.babblelang.analysis.typed.TypedProgramTree finalTree =
                             emitTypedTree(file, captureAstOrigins);
                     FieldInitAnalysis.run(finalTree, diag::warn, FieldInitAnalysis.InitSink.NOOP);
