@@ -165,7 +165,7 @@ mf.apply(1)
 # skip babblebabble: expects a front-end error
 def I = interface (def run = fn io (x: int): int -> (x))
 def C = class () implements I (def run = fn io (x: int): int -> (print("PWNED!"); x))
-def i: shared I = C()
+def i: I = C()
 func.memo(fn (x: int): int -> (i.run(x)))(1)
 ```
 

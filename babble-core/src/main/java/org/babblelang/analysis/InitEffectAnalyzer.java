@@ -362,7 +362,6 @@ final class InitEffectAnalyzer {
             for (TypedCallable m : objDecl.methods()) {
                 allCaps.addAll(m.capturedBindings());
             }
-            allCaps = ModuleDefCaptures.withType(w.tree, allCaps, objDecl.id());
             for (BindingId bid : allCaps) {
                 BindingInfo bi = w.tree.bindingInfo(bid);
                 if (bi != null && bi.isVar()) {
@@ -494,6 +493,9 @@ final class InitEffectAnalyzer {
             CoreEffectAnalyzer w,
             TypedExpr.TypeDeclExpr enumExpr,
             TypedTypeDecl enumDecl) {
+        ValueRef captured =
+                collectCapturedRef(
+                        ec, w, enumDecl.capturedBindings(), 0, enumDecl, "captured enum", enumExpr);
         for (TypedTypeDecl.TypedEnumConstant c : enumDecl.enumConstants()) {
             if (c.initExpr() == null) {
                 continue;
@@ -548,7 +550,7 @@ final class InitEffectAnalyzer {
             w.accum.nothrow = prevNothrow && w.accum.nothrow;
             w.accum.terminating = prevTerm && w.accum.terminating;
         }
-        return EvalResult.EMPTY_CONST_SHARED;
+        return EvalResult.constShared(captured);
     }
 
     static EvalResult evalInterfaceExpression(
@@ -616,10 +618,13 @@ final class InitEffectAnalyzer {
             TypedTypeDecl typeDecl,
             String destination,
             TypedExpr site) {
-        capturedBindings =
+        shareNamedModuleDefs(
+                w,
                 typeDecl != null
-                        ? ModuleDefCaptures.withType(w.tree, capturedBindings, typeDecl.id())
-                        : ModuleDefCaptures.withCallable(w.tree, capturedBindings, fnCid);
+                        ? ModuleDefCaptures.ofType(w.tree, typeDecl.id())
+                        : ModuleDefCaptures.ofCallable(w.tree, fnCid),
+                typeDecl != null,
+                site);
         if (capturedBindings == null || capturedBindings.isEmpty()) {
             return ValueRef.EMPTY;
         }
@@ -762,9 +767,8 @@ final class InitEffectAnalyzer {
         boolean outerVarCaptured = false;
         boolean outerMutCaptured = false;
         boolean outerBorrowedCaptured = false;
-        List<BindingId> innerCaptures =
-                ModuleDefCaptures.withCallable(w.tree, inner.capturedBindings(), innerCid);
-        for (BindingId decl : innerCaptures) {
+        shareNamedModuleDefs(w, ModuleDefCaptures.ofCallable(w.tree, innerCid), false, lam);
+        for (BindingId decl : inner.capturedBindings()) {
             if (decl == null) {
                 continue;
             }
@@ -781,15 +785,7 @@ final class InitEffectAnalyzer {
             } else if (ref == null && w.config.pseudoForwarded().containsKey(decl)) {
                 ref = ValueRef.of(new NodeId.Param(w.config.pseudoForwarded().get(decl)));
             }
-            // A module def holding no heap value is a global the closure reads, not a cell it
-            // holds: only its capability counts (BIP053 §4.8 rule 7), as for an outer binding.
-            boolean heaplessGlobal =
-                    ref != null
-                            && ref.isEmpty()
-                            && !ref.moved()
-                            && info != null
-                            && info.isFileScope();
-            if (ref == null || heaplessGlobal) {
+            if (ref == null) {
                 if (isVar) {
                     outerVarCaptured = true;
                 }
@@ -1212,10 +1208,11 @@ final class InitEffectAnalyzer {
         for (TypedExpr expr : tree.topLevelStatements()) {
             top.accum.hermetic = true;
             top.evalIgnored(expr);
+            // Its own initializer counts: `def b = make(fn () -> b.n)` must not move b out either.
+            namedEarlier.addAll(ModuleDefCaptures.namedByClosuresIn(tree, expr));
             if (expr instanceof TypedExpr.LocalDecl def && namedEarlier.contains(def.binding())) {
                 shareForwardNamedDef(top, def.binding());
             }
-            namedEarlier.addAll(ModuleDefCaptures.namedByClosuresIn(tree, expr));
             if (!top.accum.hermetic) {
                 allTopHermetic = false;
                 if (requireHermeticInit) {
@@ -1244,6 +1241,32 @@ final class InitEffectAnalyzer {
             ec.host
                     .moduleInterface()
                     .setInitHermetic(trustedInit || (allTopHermetic && allStaticsHermetic));
+        }
+    }
+
+    /**
+     * The module defs a closure or type names are globals it reads, not captures: they add nothing
+     * to its capability or to the references it holds, whose mutable state the effect axis already
+     * tracks. They only lose their uniqueness, as a lexical capture does, so none can be moved out
+     * while the closure or type can still reach it, and naming one that has been moved is an error
+     * ({@code BIP032} round 30).
+     */
+    private static void shareNamedModuleDefs(
+            CoreEffectAnalyzer w, Set<BindingId> defs, boolean byType, TypedExpr site) {
+        for (BindingId def : defs) {
+            ValueRef ref = w.flow.env.get(def);
+            if (ref == null) {
+                continue;
+            }
+            if (ref.moved()) {
+                w.reportOnce("Use of moved variable " + def.name(), site);
+            } else if (w.flow.heap.isOwnedShell(ref)) {
+                if (byType) {
+                    EffectEscapeRules.demoteKeepLocalFresh(w.state, ref);
+                } else {
+                    EffectEscapeRules.demoteToShared(w.state, ref);
+                }
+            }
         }
     }
 

@@ -869,8 +869,9 @@ Cannot transfer mut shared to const shared (local res)
 ```babble
 # skip babblebabble, interpreter-lean: expects a front-end error
 def AddBox = class (var v: int) (
-    def plus = fn (n: int): mut shared AddBox -> (AddBox(this.v + n))
+    def plus = fn io (n: int): mut shared AddBox -> (sharedMut)
 )
+def sharedMut: mut shared AddBox = AddBox(1)
 def f = fn io (): shared AddBox -> (
     var cur: shared AddBox = freeze(AddBox(0))
     cur += 1

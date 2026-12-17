@@ -21,7 +21,10 @@ export def HttpRequest = core.HttpRequest
 export def HttpResponse = core.HttpResponse
 export def HttpClient = core.HttpClient
 
-def Handles = import("org.babblelang.runtime.jvm").ResourceHandles
+def _nextHandle = java.util.concurrent.atomic.AtomicInteger(0)
+def _sockets: mut java.util.concurrent.ConcurrentHashMap of (int, mut java.net.Socket) = java.util.concurrent.ConcurrentHashMap()
+def _servers: mut java.util.concurrent.ConcurrentHashMap of (int, mut java.net.ServerSocket) = java.util.concurrent.ConcurrentHashMap()
+def _udps: mut java.util.concurrent.ConcurrentHashMap of (int, mut java.net.DatagramSocket) = java.util.concurrent.ConcurrentHashMap()
 
 def classifyNetError = fn io (e: any?, addr: string?): core.NetError -> (
     def kind = if e is java.net.ConnectException then (core.NetErrorKind.CONNECTION_REFUSED) else if e is java.net.SocketTimeoutException then (core.NetErrorKind.TIMED_OUT) else if e is java.net.UnknownHostException then (core.NetErrorKind.DNS_FAILED) else if e is java.net.BindException then (core.NetErrorKind.ADDR_IN_USE) else (core.NetErrorKind.OTHER)
@@ -44,7 +47,7 @@ export def TcpStream = class (
     def read = fn mut io (buf: mut array of byte, offset: int = 0, len: int = -1): int -> (
         def actualLen = if len < 0 then (buf.size() - offset) else (len)
         if actualLen == 0 then (return 0)
-        def sock = Handles.socket(this.handleId)
+        def sock = _sockets.get(this.handleId)
         if sock == null then (throw core.NetError(core.NetErrorKind.OTHER, "Socket closed"))
         try (
             def tmp = array of byte (actualLen)
@@ -64,7 +67,7 @@ export def TcpStream = class (
     def write = fn mut io (buf: array of byte, offset: int = 0, len: int = -1): int -> (
         def actualLen = if len < 0 then (buf.size() - offset) else (len)
         if actualLen == 0 then (return 0)
-        def sock = Handles.socket(this.handleId)
+        def sock = _sockets.get(this.handleId)
         if sock == null then (throw core.NetError(core.NetErrorKind.OTHER, "Socket closed"))
         try (
             def tmp = copyBytes(buf, offset, actualLen)
@@ -76,7 +79,7 @@ export def TcpStream = class (
     )
 
     def flush = fn mut io (): void -> (
-        def sock = Handles.socket(this.handleId)
+        def sock = _sockets.get(this.handleId)
         if sock != null then (
             try (
                 sock.getOutputStream().flush()
@@ -88,13 +91,13 @@ export def TcpStream = class (
     )
 
     def peerAddr = fn io (): core.SocketAddr -> (
-        def sock = Handles.socket(this.handleId)
+        def sock = _sockets.get(this.handleId)
         if sock == null then (throw core.NetError(core.NetErrorKind.OTHER, "Socket closed"))
         core.SocketAddr(sock.getInetAddress().getHostAddress(), sock.getPort())
     )
 
     def setReadTimeout = fn mut io (d: time.Duration?): void -> (
-        def sock = Handles.socket(this.handleId)
+        def sock = _sockets.get(this.handleId)
         if sock == null then (throw core.NetError(core.NetErrorKind.OTHER, "Socket closed"))
         def ms = if d == null then (0) else (int(d.inMillis()))
         sock.setSoTimeout(ms)
@@ -102,10 +105,13 @@ export def TcpStream = class (
     )
 
     def close = fn mut io (): void -> (
-        try (
-            Handles.close(this.handleId)
-        ) catch e (
-            throw classifyNetError(e, null)
+        def sock = _sockets.remove(this.handleId)
+        if sock != null then (
+            try (
+                sock.close()
+            ) catch e (
+                throw classifyNetError(e, null)
+            )
         )
         null
     )
@@ -115,26 +121,31 @@ export def TcpListener = class (
     private def handleId: int
 ) implements Closer (
     def accept = fn io (): mut unique TcpStream -> (
-        def server = Handles.serverSocket(this.handleId)
+        def server = _servers.get(this.handleId)
         if server == null then (throw core.NetError(core.NetErrorKind.OTHER, "Listener closed"))
         try (
-            TcpStream(Handles.register(server.accept()))
+            def id = _nextHandle.incrementAndGet()
+            _sockets.put(id, server.accept())
+            TcpStream(id)
         ) catch e (
             throw classifyNetError(e, null)
         )
     )
 
     def localAddr = fn io (): core.SocketAddr -> (
-        def server = Handles.serverSocket(this.handleId)
+        def server = _servers.get(this.handleId)
         if server == null then (throw core.NetError(core.NetErrorKind.OTHER, "Listener closed"))
         core.SocketAddr(server.getInetAddress().getHostAddress(), server.getLocalPort())
     )
 
     def close = fn mut io (): void -> (
-        try (
-            Handles.close(this.handleId)
-        ) catch e (
-            throw classifyNetError(e, null)
+        def server = _servers.remove(this.handleId)
+        if server != null then (
+            try (
+                server.close()
+            ) catch e (
+                throw classifyNetError(e, null)
+            )
         )
         null
     )
@@ -149,13 +160,13 @@ export def UdpSocket = class (
     private def handleId: int
 ) implements Closer (
     def localAddr = fn io (): core.SocketAddr -> (
-        def sock = Handles.datagramSocket(this.handleId)
+        def sock = _udps.get(this.handleId)
         if sock == null then (throw core.NetError(core.NetErrorKind.OTHER, "UDP socket closed"))
         core.SocketAddr(sock.getLocalAddress().getHostAddress(), sock.getLocalPort())
     )
 
     def sendTo = fn io (data: array of byte, addr: core.SocketAddr): int -> (
-        def sock = Handles.datagramSocket(this.handleId)
+        def sock = _udps.get(this.handleId)
         if sock == null then (throw core.NetError(core.NetErrorKind.OTHER, "UDP socket closed"))
         try (
             def tmp = copyBytes(data, 0, data.size())
@@ -169,7 +180,7 @@ export def UdpSocket = class (
     )
 
     def recvFrom = fn io (maxBytes: int = 65535): UdpPacket -> (
-        def sock = Handles.datagramSocket(this.handleId)
+        def sock = _udps.get(this.handleId)
         if sock == null then (throw core.NetError(core.NetErrorKind.OTHER, "UDP socket closed"))
         try (
             def buf = array of byte (maxBytes)
@@ -186,7 +197,8 @@ export def UdpSocket = class (
     )
 
     def close = fn mut io (): void -> (
-        Handles.close(this.handleId)
+        def sock = _udps.remove(this.handleId)
+        if sock != null then (sock.close())
         null
     )
 )
@@ -205,7 +217,9 @@ def JvmNet = class () implements Net (
             def ep = java.net.InetSocketAddress(addr.host, addr.port)
             def ms = if timeout == null then (0) else (int(timeout.inMillis()))
             sock.connect(ep, ms)
-            TcpStream(Handles.register(sock))
+            def id = _nextHandle.incrementAndGet()
+            _sockets.put(id, sock)
+            TcpStream(id)
         ) catch e (
             throw classifyNetError(e, addr.toString())
         )
@@ -216,7 +230,9 @@ def JvmNet = class () implements Net (
             def ss = java.net.ServerSocket()
             ss.setReuseAddress(true)
             ss.bind(java.net.InetSocketAddress(addr.host, addr.port))
-            TcpListener(Handles.register(ss))
+            def id = _nextHandle.incrementAndGet()
+            _servers.put(id, ss)
+            TcpListener(id)
         ) catch e (
             throw classifyNetError(e, addr.toString())
         )
@@ -225,7 +241,9 @@ def JvmNet = class () implements Net (
     def bindUdp = fn io (addr: core.SocketAddr): mut unique UdpSocket -> (
         try (
             def ds = java.net.DatagramSocket(java.net.InetSocketAddress(addr.host, addr.port))
-            UdpSocket(Handles.register(ds))
+            def id = _nextHandle.incrementAndGet()
+            _udps.put(id, ds)
+            UdpSocket(id)
         ) catch e (
             throw classifyNetError(e, addr.toString())
         )

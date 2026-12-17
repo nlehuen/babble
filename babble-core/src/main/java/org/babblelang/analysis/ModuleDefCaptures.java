@@ -1,10 +1,8 @@
 package org.babblelang.analysis;
 
-import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
-import java.util.List;
 import java.util.Set;
 import org.babblelang.analysis.model.Type;
 import org.babblelang.analysis.typed.BindingId;
@@ -18,14 +16,15 @@ import org.babblelang.analysis.typed.TypedTreeWalk;
 import org.babblelang.analysis.typed.TypedTypeDecl;
 
 /**
- * The module defs a closure, class or object names, directly or through the closures and types
- * nested in it.
+ * The module defs a closure, class, object or enum names, directly or through the closures and
+ * types nested in it.
  *
  * <p>A callable reads a {@code FILE}-scope binding as a global, so the resolver leaves it out of
- * {@link TypedCallable#capturedBindings()}. When top-level code creates the closure or type, these
- * bindings join its captures, so the use-after-move check, the demotion of captured {@code unique}
- * values and closure capabilities ({@code BIP053} §4.8 rule 7) see them as they see any other
- * capture ({@code BIP032} round 30).
+ * {@link TypedCallable#capturedBindings()}, and it adds nothing to the closure's or instance's
+ * capability ({@code BIP053} §4.8 rule 7 counts lexical captures only; the effect axis tracks
+ * globals). Ownership still has to see it: once top-level code creates a closure or type that can
+ * reach a module def, the def is no longer unique, so it cannot be moved out, and a def already
+ * moved cannot be named ({@code BIP032} round 30).
  */
 final class ModuleDefCaptures {
     private final TypedProgramTree tree;
@@ -34,33 +33,28 @@ final class ModuleDefCaptures {
         this.tree = tree;
     }
 
-    /** {@code captured} followed by the module defs callable {@code cid} names. */
-    static List<BindingId> withCallable(TypedProgramTree tree, List<BindingId> captured, int cid) {
-        Set<BindingId> found =
-                tree.moduleDefsByCallable()
-                        .computeIfAbsent(
-                                cid,
-                                id -> {
-                                    Walk walk = new ModuleDefCaptures(tree).new Walk();
-                                    walk.callable(tree.callable(id));
-                                    return Collections.unmodifiableSet(walk.found);
-                                });
-        return join(captured, found);
+    /** The module defs callable {@code cid} names. */
+    static Set<BindingId> ofCallable(TypedProgramTree tree, int cid) {
+        return tree.moduleDefsByCallable()
+                .computeIfAbsent(
+                        cid,
+                        id -> {
+                            Walk walk = new ModuleDefCaptures(tree).new Walk();
+                            walk.callable(tree.callable(id));
+                            return Collections.unmodifiableSet(walk.found);
+                        });
     }
 
-    /** {@code captured} followed by the module defs type declaration {@code typeDeclId} names. */
-    static List<BindingId> withType(
-            TypedProgramTree tree, List<BindingId> captured, int typeDeclId) {
-        Set<BindingId> found =
-                tree.moduleDefsByType()
-                        .computeIfAbsent(
-                                typeDeclId,
-                                id -> {
-                                    Walk walk = new ModuleDefCaptures(tree).new Walk();
-                                    walk.type(tree.typeDecl(id));
-                                    return Collections.unmodifiableSet(walk.found);
-                                });
-        return join(captured, found);
+    /** The module defs type declaration {@code typeDeclId} names. */
+    static Set<BindingId> ofType(TypedProgramTree tree, int typeDeclId) {
+        return tree.moduleDefsByType()
+                .computeIfAbsent(
+                        typeDeclId,
+                        id -> {
+                            Walk walk = new ModuleDefCaptures(tree).new Walk();
+                            walk.type(tree.typeDecl(id));
+                            return Collections.unmodifiableSet(walk.found);
+                        });
     }
 
     /**
@@ -71,15 +65,6 @@ final class ModuleDefCaptures {
         Walk walk = new ModuleDefCaptures(tree).new Walk();
         walk.created(statement);
         return walk.found;
-    }
-
-    private static List<BindingId> join(List<BindingId> captured, Set<BindingId> moduleDefs) {
-        if (moduleDefs.isEmpty()) {
-            return captured;
-        }
-        Set<BindingId> all = new LinkedHashSet<>(captured != null ? captured : List.of());
-        all.addAll(moduleDefs);
-        return new ArrayList<>(all);
     }
 
     /**

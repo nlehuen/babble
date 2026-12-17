@@ -66,7 +66,6 @@ final class TypeChecker {
     final BlockScopes pass;
     FileFacts facts = FileFacts.empty();
     TypingPass walk = new TypingPass();
-    private final ModuleStateNames moduleState = new ModuleStateNames(this);
     final DiagnosticSink diagSink = new DiagnosticSink();
     final ExpressionTyper typer = new ExpressionTyper(this);
 
@@ -393,16 +392,10 @@ final class TypeChecker {
         return modalKinds.hasValueIdentity(type);
     }
 
-    /** Whether a type captures enclosing state, or names mutable module state (BIP032 round 30). */
     boolean capturesEnclosing(TypeDescriptor desc) {
         TypeNode node = pass.typeNode(desc);
-        if (node == null || node.ctx == null) {
-            return desc != null && desc.namesModuleState;
-        }
         Resolution res = pass.analysis.resolution();
-        return (res != null && !res.captured(node.ctx).isEmpty())
-                || desc.namesModuleState
-                || moduleState.namesModuleState(node.ctx);
+        return res != null && node != null && node.ctx != null && !res.captured(node.ctx).isEmpty();
     }
 
     TypeChecker(BlockScopes pass) {
@@ -499,8 +492,6 @@ final class TypeChecker {
                     members.checkInterfaces();
                     diag.checkMissingTypes(file);
                     reportSilentRecursiveResults();
-                    pass.nodesByDescriptor.forEach((desc, node) ->
-                            desc.namesModuleState |= moduleState.namesModuleState(node.ctx));
                     org.babblelang.analysis.typed.TypedProgramTree finalTree =
                             emitTypedTree(file, captureAstOrigins);
                     FieldInitAnalysis.run(finalTree, diag::warn, FieldInitAnalysis.InitSink.NOOP);

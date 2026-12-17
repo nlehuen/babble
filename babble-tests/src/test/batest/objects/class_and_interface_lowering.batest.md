@@ -433,7 +433,7 @@ assert(sB(1, ...list(2, 3)) == 6 and sS(1, ...list(2, 3)) == 6)
 # skip wasm: not portable: java.lang.Runnable
 def runAll = fn io (rs: mut shared java.lang.Runnable...) -> ( for r in rs do ( r.run() ) )
 var c = 0; def inc = fn io () -> ( c += 1 )
-runAll(...list of mut fn io () (inc, inc))
+runAll(...list(inc, inc))
 assert(c == 2)
 ```
 

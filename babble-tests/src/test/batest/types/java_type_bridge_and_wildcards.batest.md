@@ -221,7 +221,7 @@ Type error: type argument int cannot be a primitive in array of T
 var n = 0
 def fns = list(fn (x: int): int -> ( x + 1 ), fn (x: int): int -> ( x * 3 ))
 def r = Demo.vaRunAll(...fns)
-def rs = list of mut fn io () (fn io () -> ( n += 1 ))
+def rs = list(fn io () -> ( n += 1 ))
 def k = Demo.runSerArray(...rs)
 def first = Demo.first(...array.of(10, 20))
 assert(r == 6 and k == 1 and n == 1 and first == 10)

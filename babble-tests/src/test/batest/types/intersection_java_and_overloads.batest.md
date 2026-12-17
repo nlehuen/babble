@@ -96,7 +96,7 @@ r.run(); cR.run(); assert(hits == 3)
 # skip wasm: not portable: Java package import: org.babblelang.tests
 var hits = 0
 def F = type fn io ()
-for x: mut java.lang.Runnable & java.io.Serializable in list of mut F(fn io () -> ( hits += 4 )) do (
+for x: mut java.lang.Runnable & java.io.Serializable in list of F(fn io () -> ( hits += 4 )) do (
     assert(Demo.isSerializableRunnable(x)); x.run()
 )
 assert(hits == 4)
@@ -681,7 +681,7 @@ Cannot call mut method it.remove on iterator over const borrowed value
 var ran = false
 def F = type fn io ()
 def take = fn io (xs: mut array of mut java.lang.Runnable): mut array of mut java.lang.Runnable -> ( xs )
-def rs = list of mut F(fn io () -> ( ran = true ))
+def rs = list of F(fn io () -> ( ran = true ))
 def ar = take(...rs); ar.get(0).run()
 assert(ran)
 ```
