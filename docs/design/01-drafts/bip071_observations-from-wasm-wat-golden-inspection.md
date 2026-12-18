@@ -1,0 +1,177 @@
+# BIP071: Observations From WebAssembly `.wat` Golden Inspection
+
+|                   |                                                                                                                                                                                                                                                                                                                                                                                                       |
+|-------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| **BIP**           | 071                                                                                                                                                                                                                                                                                                                                                                                                   |
+| **Date**          | 2026-12-18                                                                                                                                                                                                                                                                                                                                                                                            |
+| **Status**        | Draft (`BIP071-D1`–`BIP071-D3` proposed; `BIP071-Q1`–`BIP071-Q6` open; `BIP071-P1`–`BIP071-P4` planned)                                                                                                                                                                                                                                                                                               |
+| **Depends on**    | WebAssembly 3.0 backend ([bip025_compile-to-wasm.md](../04-implemented/bip025_compile-to-wasm.md)), exact IR goldens ([bip029_batest-v2-and-ir-goldens.md](../04-implemented/bip029_batest-v2-and-ir-goldens.md), `BIP029-D13`), profile-guided SROA and codegen ([bip061_profile-guided-sroa-inlining-and-jvm-codegen.md](../04-implemented/bip061_profile-guided-sroa-inlining-and-jvm-codegen.md)) |
+| **Scope**         | Code-quality defects, missed optimizations and printer artifacts found by reading every exact `wat` golden written by `BIP029-I7`, with a fix plan for each. Changes the WebAssembly backend (`babble-backend-wasm`), the WAT printer, and the affected `.batest.md` goldens; no language change.                                                                                                     |
+| **Compatibility** | No source-level change. Every fix changes generated WebAssembly, so each phase re-blesses the affected `wat` goldens (`-Dbatest.updateIr=true`) in the same change and must keep all eleven `BIP067` engines green.                                                                                                                                                                                   |
+
+---
+
+## 1. Summary
+
+`BIP029-D13` removed the `check` and `regex` modes of IR golden blocks: every `hir`, `wat` and `jvm` block is now compared on its full canonical text. Converting the 40 former `check` blocks (`BIP029-I7`) meant reading, for the first time, the complete WebAssembly that Babble emits for about thirty small functions, a handful of class and record struct types, and four module outlines.
+
+Every golden agrees with its Babble source: power-of-two `mod`/`floorDiv` lower to `i32.and`/`i32.shr_s`, bounded division to `i32.div_u`/`i32.rem_u`, `copyAndFill` copies before it fills, `Node.go` passes the receiver first, `jvm_c2_inline_cost_model`'s `wasmInlines` has no call left on WebAssembly while the JVM keeps its two `stepA` calls past the 300-byte cliff, and the `wasm_linking` program computes `37` and `32`. The goldens are correct; they are not always good. Reading them in full shows overhead the former `contains` predicates could not see, because a predicate only asserts what is present, never what should be absent.
+
+This BIP records those observations and turns them into work:
+
+- three defects that cost real time or memory on hot paths (§2, `BIP071-D1`–`BIP071-D3`);
+- smaller missed optimizations and dead code (§3);
+- two HIR artifacts that the `hir` goldens expose (§4);
+- printer and target-selection issues that make `wat` goldens longer or less faithful than they need to be (§5).
+
+### 1.1 Non-Goals
+
+- Changing what `wat` goldens assert or how they are blessed: `BIP029-D13` stays as decided.
+- A general WebAssembly performance pass. Only what the existing goldens show is in scope; benchmarks follow the fixes, not the other way around.
+- `wasm-opt` (Binaryen) post-processing. Several items below (unused locals, `local.tee; drop`) would disappear under `-wasm-opt`, but the default `babblec` output and every `.batest.md` engine run without it, so the backend should emit them clean.
+
+---
+
+## 2. Defects Worth Fixing First
+
+### 2.1 `BIP071-D1` (proposed): Discarded Loop Values Are Never Materialized
+
+**Observation.** A `for` or `while` loop in statement position still computes the loop's value on every iteration: it boxes the body's last value into a `$$forRes` or `$$whileRes` local of type `(ref null $Any)` and drops it after the loop. In `compiler/wasm_lowering.batest.md` (`fn=sumCounted`, under a heading that promises an *unboxed Wasm loop*), the body `acc += i` becomes:
+
+```wat
+local.get 1
+local.get 9
+i32.add
+local.tee 1
+call $box_int
+local.set 6
+```
+
+and the loop's block ends with `local.get 6`, `end`, `drop`. The same pattern appears at `-O2` in `compiler/array_bounds_check_elimination.batest.md` (`fn=sumArrayFor`, `fn=sumArrayWhile`), `compiler/bounds.batest.md` (`fn=fastStep`) and `zoo/representation_and_backends.batest.md` (Z9.8 `fn=sumScaled`). For an `int` accumulator that is a `$box_int` call per iteration, an allocation unless the value is cached, in loops whose whole point is to be allocation-free.
+
+**Decision.** When the loop's value is discarded (statement position, or a value of type `nothing`), the WebAssembly lowering emits no result local, no result block type, and no boxing call: the loop block has an empty block type and the body's last value is dropped where it is produced. Only a loop whose value is used keeps `$$forRes`/`$$whileRes`, typed with the loop body's unboxed type when it has one.
+
+**Verification.** The five goldens above lose `$$forRes`/`$$whileRes`, `call $box_int` and the trailing `drop`. The headings of `sumCounted` and Z9.8 become accurate as written. A new case keeps a used loop value (`def last = for i in 0..<n (i)`) to pin the retained path.
+
+### 2.2 `BIP071-D2` (proposed): `object` Fields Are Typed Like Record and Class Fields
+
+**Observation.** In `objects/interface_field_reads.batest.md`, the record, the class header field and the class body field all store `tag` as an immutable `(ref null $String)`, but the singleton `object` stores it as `(mut (ref null $Any))`, and its `int`/`double` fields are `(mut i32)`/`(mut f64)` with a `$$defMask`:
+
+```wat
+(type $C3_object (sub final $IdObject (struct (field $vtable (ref $VTable)) (field $$ihash (mut i32)) (field $f_tag (mut (ref null $Any))) (field $f_n (mut i32)) (field $f_w (mut f64)) (field $$defMask (mut i32)))))
+```
+
+Because one implementation of `Tagged` stores `tag` as `$Any`, the interface getter `$get_I0_Tagged_tag` returns `(ref null $Any)` for every implementation, so every `t.tag` read site loses the `string` type the interface declares. The `int` and `double` getters already come back unboxed (`$get_I0_Tagged_n_int`, `$get_I0_Tagged_w_double`), which shows the `BIP025-D16` getter machinery is in place: only the `object` field typing lags.
+
+**Decision.** `object` `def` fields get the same WasmGC field types as class body `def` fields (`BIP025-D11`, `BIP025-D15`): their declared or inferred static type, immutable when no constructor-time definite-assignment tracking requires `mut`. The `$$defMask` stays only when an `object` body can observe a field before it is defined.
+
+**Verification.** `objects/interface_field_reads.batest.md`'s module outline shows `(field $f_tag (ref null $String))` on `$C3_object` and a `$String`-returning `$get_I0_Tagged_tag`. `objects/typed_reference_fields.batest.md` gains an `object=` (or `class=`) target for a singleton object.
+
+### 2.3 `BIP071-D3` (proposed): Class-Specific Thunks Call the Method Directly
+
+**Observation.** In `compiler/wasm_itable_companions.batest.md`, the unboxed-record companion dispatcher `$dispatch_I0_S_d_u0` first switches on the receiver's class id, and for class `C` tail-calls `$thunk_C1_I0_d_u0`. The thunk then boxes the record (`call $C0_V$new`) and dispatches **again**, through the itable:
+
+```wat
+call $C0_V$new
+local.get 0
+struct.get $Object 0
+struct.get $VTable 4
+ref.as_non_null
+i32.const 0
+array.get $ITableArr
+ref.cast (ref $ITable_0_S)
+struct.get $ITable_0_S 0
+call_ref $t2
+```
+
+The thunk is specific to class `C`, so the target is statically known (`$M0_fn4_d`). The itable load, the cast and the indirect call are wasted, and `call_ref` (not `return_call_ref`) keeps an extra frame.
+
+**Decision.** A thunk generated for a known class calls that class's implementation directly, with `return_call` when the signature allows it. Indirect itable dispatch is reserved for code that does not know the receiver's class.
+
+**Verification.** The `fn=d_u0` golden shows `return_call $M0_fn4_d` after `call $C0_V$new`, with no `$ITableArr` access.
+
+---
+
+## 3. Smaller Missed Optimizations and Dead Code
+
+None of these changes a result; each one costs code size or a few instructions per call. They are grouped by the phase that would fix them (§7).
+
+### 3.1 Redundant Checks
+
+- **Exhaustive enum `match`** (`compiler/enum_lowering.batest.md`, `fn=num`). The parameter `d: Day` arrives as `(ref null $Any)`, so the match tests `ref.test (ref $C0_Day)` on a value whose static type already guarantees it, then range-checks the ordinal (`i32.lt_s 0`, `i32.gt_s 3`) before a `br_table` whose default target already covers every out-of-range index (`br_table` compares unsigned), and keeps the *no case matched* error path (`call $format`, `call $throw_msg`, `unreachable`) for a match the type checker proved exhaustive. `compiler/match_lowering.batest.md` (`fn=classify`) shows the same range checks.
+- **Cast, then null check again.** Receivers are cast into a nullable local and then re-asserted with `ref.as_non_null` (`$$devRecv`, `$$ifRecv` in `compiler/wasm_itable_exact_methods.batest.md` and `compiler/wasm_itable_boxing_thunks.batest.md`). Reference fields already typed `(ref null $Object)` are cast again on read.
+- **`array of T` parameters** are typed `(ref null $Any)`, so a loop over one re-casts with `ref.cast (ref $IntArray)` on every iteration (`compiler/array_bounds_check_elimination.batest.md`) instead of once at entry, or not at all with a typed parameter.
+
+### 3.2 Boxed Module State
+
+Module-level `def`s are stored in `(mut (ref null $Any))` globals even when their type is a primitive: `def n = 21` is boxed (`compiler/wasm_linking.batest.md`), and an update of a module-level `var` unboxes, adds, re-boxes and checks against `$G_UNDEFINED` (`compiler/wasm_linking.batest.md`, `cleanup`). Module globals should take their static type, like fields do (`BIP025-D11`), with an initialization flag only where the module's own initialization order can observe an undefined global. `mut` reference fields of classes stay `$Any` while their primitive `var` fields are typed (`objects/typed_reference_fields.batest.md`, `class=Cell`); the same rule applies.
+
+### 3.3 Dead Locals and Instructions
+
+- Every function declares `(local $v_$recurse (ref null $Any))`, used or not, and many declare several `$$stTmp` locals that nothing reads (`fn=sumCounted` declares three).
+- `local.tee N` followed by `drop` where `local.set N` is meant (every golden with a `def`).
+- A `drop` after `throw`, `return` or `return_call`, which is unreachable.
+- `fn=safeFinally` (`compiler/wasm_lowering.batest.md`) keeps an `$$exitKind` dispatch for a `return` path that its nothrow `finally` never takes.
+- Empty `$ModuleVal` field arrays are allocated twice during module initialization (`compiler/wasm_linking.batest.md`, `top-level`).
+
+### 3.4 Generic Bound-Method Adapters
+
+Every method gets a `$C<n>_bm_<name>` adapter of type `$GenericCallSig` that decodes positional and named arguments for dynamic calls (`compiler/wasm_itable_boxing_thunks.batest.md`, `fn=go`). Each adapter loops over the `names` array even for a method that has no parameter, with empty branches, and does not check arity: a missing argument is left as `$G_MISSING` and then unboxed. Whether a Babble program can reach that path (through `any`-typed calls or `babblebabble`) is open (`BIP071-Q3`). The closed-world dispatcher's fallback itable path (the default `br_table` target in `$dispatch_*` functions) also looks unreachable once every implementing class has a case.
+
+---
+
+## 4. HIR Artifacts Seen Alongside
+
+- **Dead callee spill.** `compiler/try_normalization_calls_and_arrays.batest.md` keeps `(def $try0 name(addIO))` at `-O2`: try normalization spills the callee name of a call inside `try` into a temporary that nothing reads after the call is rewritten. Dead-definition elimination should remove it, as it does for other unused pure `def`s.
+- **Duplicated catch type.** Catch-all handlers print as `(catch _:java|org.babblelang.runtime.jvm.BabbleException|org.babblelang.runtime.jvm.BabbleException ...)` (148 lines across the `hir` goldens): the union is built from two sources of the same type and never deduplicated. The fix is in union construction, not in the printer, so that type tests downstream see one member too.
+
+---
+
+## 5. Golden Readability and Fidelity
+
+These items change the WAT printer or target selection, not the generated module.
+
+- **Outline signatures name types the outline does not define.** `module` outlines print program functions with `(type $t6)`, `(type $t11)` where `$t6` is a runtime type the outline omits, and name program signatures after runtime types that happen to be structurally equal (`(func $_babble_run (type $EnvArgsCount) ...)`). The signature line already spells out every parameter and result, so the outline should drop the `(type ...)` clause altogether.
+- **`fn=` dumps lose the first line's indentation.** The function's opening line is printed flush-left while its body keeps the module's indentation (`(func ...` at column 0, `    (local ...` at column 4), because the dump is `strip()`ped as a whole. Dedent the whole block by the common prefix instead.
+- **Duplicate local names make the text invalid WAT.** Locals named `$$stTmp` repeat in one function, which the WebAssembly text format forbids. Number them (`$$stTmp0`, `$$stTmp1`) so a golden can be pasted into `wasm-tools parse` or `wat2wasm` as is.
+- **`fn=<name>` also selects bound-method adapters.** `fn=sum`, `fn=go` and `fn=f` dumps run to 240–270 lines, most of them `$C*_bm_<name>` adapters matched by name suffix (`compiler/wasm_itable_exact_methods.batest.md`, `compiler/wasm_itable_boxing_thunks.batest.md`). Without the adapters they would be about 60 lines. Either `fn=` excludes adapters and a separate `bm=<name>` target selects them, or the adapters disappear where §3.4 makes them unnecessary.
+- **`top-level` HIR targets include the preamble.** A `top-level` `hir` dump includes `def`s from the `# babble preamble` block, contradicting the documented promise that goldens are preamble-independent (`babble-tests/src/test/batest/AGENTS.md`). Either the target excludes preamble statements or the documentation says it does not.
+
+---
+
+## 6. Open Questions
+
+- **`BIP071-Q1`**: For `BIP071-D1`, is "the loop's value is discarded" decided in `HirBuilder` (emit a statement-form loop node) or in the WebAssembly lowering from the use site? The JVM backend should be checked for the same boxing; if it has it, the fix belongs in HIR.
+- **`BIP071-Q2`**: For `BIP071-D2`, does any `object` initialization order allow reading a field before its definition? If not, `$$defMask` goes too.
+- **`BIP071-Q3`**: Can a Babble program reach a bound-method adapter with a missing or surplus argument (dynamic call through `any`, named arguments, `babblebabble`)? Run a `BIP032` probe across all engines; if it reaches `unbox(G_MISSING)`, it is a jailbreak to fix at its root before §3.4's cleanup.
+- **`BIP071-Q4`**: Should enum and `array of T` parameters be typed with their struct or array type in the function signature (removing §3.1's casts at the source), or should the backend cast once at entry? Typed signatures interact with `$generic` entry points and itable slot types.
+- **`BIP071-Q5`**: Should `fn=` exclude bound-method adapters (and add a `bm=` target), or should adapters be generated lazily only for methods that escape as values?
+- **`BIP071-Q6`**: Should a `wat` golden be checked for validity (parse it with a WAT parser in `WasmBatestTestCase`) once §5's duplicate-name fix lands, so the printer cannot regress?
+
+---
+
+## 7. Phases
+
+### `BIP071-P1` (planned) — Loop Values, `object` Fields and Direct Thunks
+
+Implement `BIP071-D1`, `BIP071-D2` and `BIP071-D3` after settling `BIP071-Q1` and `BIP071-Q2`. Re-bless the affected `wat` goldens and add the retained-loop-value case. Measure `examples/raytracer` and `babble-zstd` on the WebAssembly target before and after.
+
+### `BIP071-P2` (planned) — Redundant Checks and Typed Module State
+
+Remove the checks of §3.1 and type module globals and `mut` reference fields (§3.2), after settling `BIP071-Q4`.
+
+### `BIP071-P3` (planned) — Dead Code and HIR Cleanup
+
+Remove the dead locals and instructions of §3.3, the dead callee spill and duplicated catch type of §4, and simplify or prune bound-method adapters (§3.4) after the `BIP071-Q3` probe.
+
+### `BIP071-P4` (planned) — Golden Printer Fidelity
+
+Apply §5: drop `(type ...)` from outline signatures, dedent `fn=` dumps, number duplicate locals, settle `BIP071-Q5` and `BIP071-Q6`, and align the `top-level` HIR target with its documentation. Can land first, independently of `BIP071-P1`–`BIP071-P3`, since it only changes how goldens print.
+
+---
+
+## 8. Verification
+
+- Each phase re-blesses the touched `wat` and `hir` goldens with `-Dbatest.updateIr=true` and reviews the diff line by line: a fix must only remove instructions or narrow types, never change a result.
+- `-crib` parity runs (`?modes=all&fresh=true&strict=true`) on every spec under `compiler/`, `objects/` and `zoo/` that has a `wat` block, plus the `BIP032` probe of `BIP071-Q3`.
+- The `BIP067` engine gate stays green, and `examples/raytracer/assets/scene.ppm` still matches byte for byte.

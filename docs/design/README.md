@@ -89,6 +89,7 @@ Whenever a BIP is added, changes status, or adds a dependency/amendment/superses
 | **BIP015** | [Keeping the AST in the front end](01-drafts/bip015_ast-in-the-front-end.md)                                                     | 2026-11-19 | Draft (`BIP015-Q1`, `BIP015-Q3`–`Q8` open; `BIP015-Q2` moot)                                                                    | Keeps the AST on the front-end side (`BIP053-I1` already achieved §1.1 layering across all front-end analyzers + `HirBuilder`, `BIP043-I1` made `Interpreter` thread-safe, and `BIP035-I1`–`I5` + `BIP062-I2`/`I7` + `BIP069` proved Option 6), narrowing the front-end decision to Option 1 (keep ANTLR4) vs. Option 6 (port `babblebabble`'s Pratt parser to Java) ahead of `BIP026-P2` (`RM063`).                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | **BIP050** | [Compiling Babble to native (`cosmoc++` & Cosmopolitan APE)](01-drafts/bip050_compiling-to-native.md)                            | 2026-11-30 | Draft (`BIP050-D1`–`D9` prototype findings; `BIP050-Q10`–`Q13` open; `BIP050-P1`–`P5` planned)                                  | Draft native AOT compilation via pure-Java `HIR` → restricted C++17 ("C with 4 features") + `cosmoc++` / Cosmopolitan Libc (`cosmopolitan.a`) in a future `babble-backend-native` (`AotBackend` SPI). A working December 2026 prototype (`BIP050-P1`–`P5`) validated sub-2 ms cold starts, `81×` lower RSS than JVM, `2.68×` faster `babble-zstd` roundtrip, 2×3 smart pointers + negative-offset cycle ring, `<= 192` B `PodRecord` unboxing, `bcall<SiteId>` EH, Abseil SwissTables + `$ITable` property getters (`4.77×` `babblebabble` speedup), and `0`-heap `ESP32` (`3.16 KiB` SRAM), then returned to Draft (`BIP050-Q10`–`Q13`) because downstream C++ compilation latency bottlenecked iteration and CI during active language evolution; post-stabilization revival (`BIP050-P1`–`P5`) is sequenced in Wave 5 (`RM064`). |
 | **BIP054** | [Java interop on a sound core: unverified by default, pockets of verification](01-drafts/bip054_java-interop-on-a-sound-core.md) | 2026-12-02 | Draft (`BIP054-D1`–`D2` settled; `BIP054-D3`–`D4` proposed; `BIP054-Q1`–`Q8` open; `BIP054-P1` planned, `BIP054-P2`–`P4` draft) | First phase (`BIP054-P1`, ready now in `RM056`): `AxiomParser`/`AxiomData` AST split (`BIP036-P9`, `1,829` LOC), declarative `unordered`/`aliasesElements` JDK axioms, bytecode-inferred `throwsJavaError`, deleting remaining hardcoded JDK whitelists. Remaining phases (`BIP054-P2`, `BIP054-P3`, `BIP054-P4` in `RM058`): tiered `VERIFIED`/`TRUSTED` contracts, top contract by default, and verification pockets over `BIP053`'s capability core, `BIP043` `Send`/`Sync`, `BIP065`'s `$`-free `babble.<path>.<stem>` compiled-class ABI, `BIP047-I7` bounded scalar boundary checks, and `BIP062` `Diagnostic.notes()`.                                                                                                                                                                                                       |
+| **BIP071** | [Observations from WebAssembly `.wat` golden inspection](01-drafts/bip071_observations-from-wasm-wat-golden-inspection.md)       | 2026-12-18 | Draft (`BIP071-D1`–`D3` proposed; `BIP071-Q1`–`Q6` open; `BIP071-P1`–`P4` planned)                                              | Findings from reading every exact `wat` golden written by `BIP029-I7`: discarded `for`/`while` loop values boxed on every iteration even at `-O2` (`BIP071-D1`), `object` fields stored as `$Any` unlike record and class fields (`BIP071-D2`), class-specific itable thunks that re-dispatch instead of calling the method directly (`BIP071-D3`), redundant enum/cast/array checks, boxed module globals, dead locals and bound-method adapters, two HIR artifacts (dead `$try0` callee spill, duplicated catch type), and WAT printer fidelity fixes.                                                                                                                                                                                                                                                                            |
 
 ### Decided (`02-decided/`)
 
@@ -263,6 +264,7 @@ flowchart BT
     BIP068["BIP068\nWasm multi-value record returns"]
     BIP069["BIP069\nGrammar consistency refresh"]
     BIP070["BIP070\nReal threads in babblebabble"]
+    BIP071["BIP071\nWasm .wat golden observations"]
 
     %% Supersedes
     BIP008 ==>|supersedes| BIP003
@@ -377,6 +379,7 @@ flowchart BT
     BIP070 -.->|amends| BIP035
     BIP070 -.->|amends| BIP043
     BIP070 -.->|amends| BIP052
+    BIP071 -.->|amends| BIP025
 
     %% Depends on (transitively reduced)
     BIP002 --> BIP001
@@ -490,6 +493,7 @@ flowchart BT
     BIP069 --> BIP059
     BIP069 --> BIP062
     BIP070 --> BIP067
+    BIP071 --> BIP061
 
     %% Status color classes
     classDef implemented fill:#d4edda,stroke:#2e7d32,stroke-width:1.5px,color:#1b4332
@@ -501,7 +505,7 @@ flowchart BT
     class BIP002,BIP004,BIP005,BIP006,BIP008,BIP011,BIP013,BIP017,BIP019,BIP020,BIP021,BIP022,BIP023,BIP024,BIP025,BIP028,BIP029,BIP030,BIP031,BIP034,BIP038,BIP040,BIP041,BIP042,BIP043,BIP047,BIP048,BIP051,BIP052,BIP053,BIP055,BIP056,BIP057,BIP059,BIP060,BIP061,BIP062,BIP063,BIP064,BIP065,BIP066,BIP067,BIP069 implemented
     class BIP026,BIP032,BIP035,BIP036,BIP046,BIP070 partial
     class BIP018,BIP033 decided
-    class BIP015,BIP050,BIP054 draft
+    class BIP015,BIP050,BIP054,BIP071 draft
     class BIP001,BIP003,BIP007,BIP009,BIP010,BIP012,BIP014,BIP016,BIP027,BIP037,BIP039,BIP049,BIP058,BIP068 archived
     class BIP044,BIP045 reference
 
@@ -576,6 +580,7 @@ flowchart BT
     click BIP068 "06-archived/bip068_wasm-multi-value-record-returns.md"
     click BIP069 "04-implemented/bip069_grammar-consistency-and-readability.md"
     click BIP070 "03-in-progress/bip070_real-threads-in-babblebabble.md"
+    click BIP071 "01-drafts/bip071_observations-from-wasm-wat-golden-inspection.md"
 ```
 
 ## Milestones done
