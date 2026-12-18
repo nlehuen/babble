@@ -49,73 +49,73 @@ fn sumArrayFor (a:obj) -> int {pure unique}
 ```wat
 ;; wat -O2 fn=sumArrayFor
 (func $M0_fn1_sumArrayFor (type $t1) (param $a (ref null $Any)) (result i32)
-    (local $v_s i32)
-    (local $v_$recurse (ref null $Any))
-    (local $$stTmp i32)
-    (local $$rStart i32)
-    (local $$rEnd i32)
-    (local $$forRes (ref null $Any))
-    (local $$rLast i32)
-    (local $$rIdx i32)
-    (local $v_i i32)
-    (local $$stTmp i32)
-    (local $$stTmp i32)
-    i32.const 0
-    local.tee 1
-    drop
-    i32.const 0
-    local.set 4
-    local.get 0
-    ref.cast (ref $IntArray)
-    struct.get $IntArray 1
-    array.len
-    local.set 5
-    ref.null $Any
-    local.set 6
-    block (result (ref null $Any))
-      local.get 4
+  (local $v_s i32)
+  (local $v_$recurse (ref null $Any))
+  (local $$stTmp0 i32)
+  (local $$rStart i32)
+  (local $$rEnd i32)
+  (local $$forRes (ref null $Any))
+  (local $$rLast i32)
+  (local $$rIdx i32)
+  (local $v_i i32)
+  (local $$stTmp1 i32)
+  (local $$stTmp2 i32)
+  i32.const 0
+  local.tee 1
+  drop
+  i32.const 0
+  local.set 4
+  local.get 0
+  ref.cast (ref $IntArray)
+  struct.get $IntArray 1
+  array.len
+  local.set 5
+  ref.null $Any
+  local.set 6
+  block (result (ref null $Any))
+    local.get 4
+    local.get 5
+    i32.lt_s
+    if
       local.get 5
-      i32.lt_s
-      if
-        local.get 5
-        i32.const 1
-        i32.sub
-        local.set 7
-        local.get 4
-        local.set 8
-        loop
-          block
-            local.get 8
-            local.tee 9
-            drop
-            local.get 1
-            local.get 0
-            ref.cast (ref $IntArray)
-            struct.get $IntArray 1
-            local.get 9
-            array.get $I32Arr
-            i32.add
-            local.tee 1
-            call $box_int
-            local.set 6
-          end
+      i32.const 1
+      i32.sub
+      local.set 7
+      local.get 4
+      local.set 8
+      loop
+        block
           local.get 8
-          local.get 7
-          i32.ne
-          if
-            local.get 8
-            i32.const 1
-            i32.add
-            local.set 8
-            br 1
-          end
+          local.tee 9
+          drop
+          local.get 1
+          local.get 0
+          ref.cast (ref $IntArray)
+          struct.get $IntArray 1
+          local.get 9
+          array.get $I32Arr
+          i32.add
+          local.tee 1
+          call $box_int
+          local.set 6
+        end
+        local.get 8
+        local.get 7
+        i32.ne
+        if
+          local.get 8
+          i32.const 1
+          i32.add
+          local.set 8
+          br 1
         end
       end
-      local.get 6
     end
-    drop
-    local.get 1
-  )
+    local.get 6
+  end
+  drop
+  local.get 1
+)
 ```
 
 ## Symbolic array BCE in while-loop
@@ -173,54 +173,54 @@ fn sumArrayWhile (a:obj) -> int {pure unique}
 ```wat
 ;; wat -O2 fn=sumArrayWhile
 (func $M0_fn1_sumArrayWhile (type $t1) (param $a (ref null $Any)) (result i32)
-    (local $v_i i32)
-    (local $v_s i32)
-    (local $v_$recurse (ref null $Any))
-    (local $$stTmp i32)
-    (local $$stTmp i32)
-    (local $$whileRes (ref null $Any))
-    (local $$stTmp i32)
-    (local $$stTmp i32)
-    i32.const 0
-    local.tee 1
-    drop
-    i32.const 0
-    local.tee 2
-    drop
-    ref.null $Any
-    local.set 6
-    block (result (ref null $Any))
-      loop
-        local.get 1
+  (local $v_i i32)
+  (local $v_s i32)
+  (local $v_$recurse (ref null $Any))
+  (local $$stTmp0 i32)
+  (local $$stTmp1 i32)
+  (local $$whileRes (ref null $Any))
+  (local $$stTmp2 i32)
+  (local $$stTmp3 i32)
+  i32.const 0
+  local.tee 1
+  drop
+  i32.const 0
+  local.tee 2
+  drop
+  ref.null $Any
+  local.set 6
+  block (result (ref null $Any))
+    loop
+      local.get 1
+      local.get 0
+      ref.cast (ref $IntArray)
+      struct.get $IntArray 1
+      array.len
+      i32.lt_s
+      if
+        local.get 2
         local.get 0
         ref.cast (ref $IntArray)
         struct.get $IntArray 1
-        array.len
-        i32.lt_s
-        if
-          local.get 2
-          local.get 0
-          ref.cast (ref $IntArray)
-          struct.get $IntArray 1
-          local.get 1
-          array.get $I32Arr
-          i32.add
-          local.tee 2
-          drop
-          local.get 1
-          i32.const 1
-          i32.add
-          local.tee 1
-          call $box_int
-          local.set 6
-          br 1
-        end
+        local.get 1
+        array.get $I32Arr
+        i32.add
+        local.tee 2
+        drop
+        local.get 1
+        i32.const 1
+        i32.add
+        local.tee 1
+        call $box_int
+        local.set 6
+        br 1
       end
-      local.get 6
     end
-    drop
-    local.get 2
-  )
+    local.get 6
+  end
+  drop
+  local.get 2
+)
 ```
 
 ## Same-size array copy elides negative-size check and bounds checks
@@ -271,38 +271,38 @@ fn copySameSize (a:obj) -> obj {pure unique}
 ```wat
 ;; wat -O2 fn=copySameSize
 (func $M0_fn1_copySameSize (type $t1) (param $a (ref null $Any)) (result (ref null $Any))
-    (local $v_dst (ref null $Any))
-    (local $v_$recurse (ref null $Any))
-    (local $v_$cse0 i32)
-    (local $$stTmp i32)
-    (local $$stTmp (ref null $Any))
-    local.get 0
-    ref.cast (ref $IntArray)
-    struct.get $IntArray 1
-    array.len
-    local.tee 3
-    drop
-    global.get $TD_int
-    ref.as_non_null
-    local.get 3
-    array.new_default $I32Arr
-    i32.const 0
-    struct.new $IntArray
-    local.tee 1
-    drop
-    local.get 1
-    ref.cast (ref $IntArray)
-    i32.const 0
-    local.get 0
-    ref.cast (ref $IntArray)
-    i32.const 0
-    local.get 3
-    i32.const 4
-    call $arr_copy_fwd_int
-    ref.null $Any
-    drop
-    local.get 1
-  )
+  (local $v_dst (ref null $Any))
+  (local $v_$recurse (ref null $Any))
+  (local $v_$cse0 i32)
+  (local $$stTmp0 i32)
+  (local $$stTmp1 (ref null $Any))
+  local.get 0
+  ref.cast (ref $IntArray)
+  struct.get $IntArray 1
+  array.len
+  local.tee 3
+  drop
+  global.get $TD_int
+  ref.as_non_null
+  local.get 3
+  array.new_default $I32Arr
+  i32.const 0
+  struct.new $IntArray
+  local.tee 1
+  drop
+  local.get 1
+  ref.cast (ref $IntArray)
+  i32.const 0
+  local.get 0
+  ref.cast (ref $IntArray)
+  i32.const 0
+  local.get 3
+  i32.const 4
+  call $arr_copy_fwd_int
+  ref.null $Any
+  drop
+  local.get 1
+)
 ```
 
 ## Modulo-wrapped array index proves in-bounds when array is non-empty
@@ -340,31 +340,31 @@ fn modWrap (a:obj, k:int) -> int {pure unique}
 ```wat
 ;; wat -O2 fn=modWrap
 (func $M0_fn1_modWrap (type $t1) (param $a (ref null $Any)) (param $k i32) (result i32)
-    (local $v_$recurse (ref null $Any))
-    (local $v_$cse0 i32)
-    (local $$stTmp i32)
+  (local $v_$recurse (ref null $Any))
+  (local $v_$cse0 i32)
+  (local $$stTmp i32)
+  local.get 0
+  ref.cast (ref $IntArray)
+  struct.get $IntArray 1
+  array.len
+  local.tee 3
+  drop
+  local.get 3
+  i32.const 0
+  i32.gt_s
+  if (result i32)
     local.get 0
     ref.cast (ref $IntArray)
     struct.get $IntArray 1
-    array.len
-    local.tee 3
-    drop
+    local.get 1
     local.get 3
+    i32.const 1
+    call $floor_mod_i
+    array.get $I32Arr
+  else
     i32.const 0
-    i32.gt_s
-    if (result i32)
-      local.get 0
-      ref.cast (ref $IntArray)
-      struct.get $IntArray 1
-      local.get 1
-      local.get 3
-      i32.const 1
-      call $floor_mod_i
-      array.get $I32Arr
-    else
-      i32.const 0
-    end
-  )
+  end
+)
 ```
 
 ## Array out-of-bounds still throws when upper bound is not proven
@@ -499,111 +499,111 @@ fn copyAfterIf (a:obj, c:bool) -> obj {pure unique}
 ```wat
 ;; wat -O2 fn=copyAfterIf
 (func $M0_fn1_copyAfterIf (type $t1) (param $a (ref null $Any)) (param $c i32) (result (ref null $Any))
-    (local $v_dst (ref null $Any))
-    (local $v_s i32)
-    (local $v_$recurse (ref null $Any))
-    (local $v_$cse0 i32)
-    (local $$stTmp i32)
-    (local $$stTmp (ref null $Any))
-    (local $$stTmp i32)
-    (local $$stTmp i32)
-    (local $$rStart i32)
-    (local $$rEnd i32)
-    (local $$forRes (ref null $Any))
-    (local $$rLast i32)
-    (local $$rIdx i32)
-    (local $v_i i32)
-    (local $$stTmp i32)
-    (local $$awrap (ref null $IntArray))
-    (local $$arr (ref null $I32Arr))
-    (local $$idx i32)
-    (local $$val i32)
-    local.get 0
-    ref.cast (ref $IntArray)
-    struct.get $IntArray 1
-    array.len
-    local.tee 5
+  (local $v_dst (ref null $Any))
+  (local $v_s i32)
+  (local $v_$recurse (ref null $Any))
+  (local $v_$cse0 i32)
+  (local $$stTmp0 i32)
+  (local $$stTmp1 (ref null $Any))
+  (local $$stTmp2 i32)
+  (local $$stTmp3 i32)
+  (local $$rStart i32)
+  (local $$rEnd i32)
+  (local $$forRes (ref null $Any))
+  (local $$rLast i32)
+  (local $$rIdx i32)
+  (local $v_i i32)
+  (local $$stTmp4 i32)
+  (local $$awrap (ref null $IntArray))
+  (local $$arr (ref null $I32Arr))
+  (local $$idx i32)
+  (local $$val i32)
+  local.get 0
+  ref.cast (ref $IntArray)
+  struct.get $IntArray 1
+  array.len
+  local.tee 5
+  drop
+  global.get $TD_int
+  ref.as_non_null
+  local.get 5
+  array.new_default $I32Arr
+  i32.const 0
+  struct.new $IntArray
+  local.tee 2
+  drop
+  local.get 1
+  if
+    i32.const 1
+    local.tee 3
     drop
-    global.get $TD_int
-    ref.as_non_null
-    local.get 5
-    array.new_default $I32Arr
-    i32.const 0
-    struct.new $IntArray
-    local.tee 2
+  else
+    i32.const 2
+    local.tee 3
     drop
-    local.get 1
+  end
+  i32.const 0
+  local.set 10
+  local.get 5
+  local.set 11
+  ref.null $Any
+  local.set 12
+  block (result (ref null $Any))
+    local.get 10
+    local.get 11
+    i32.lt_s
     if
-      i32.const 1
-      local.tee 3
-      drop
-    else
-      i32.const 2
-      local.tee 3
-      drop
-    end
-    i32.const 0
-    local.set 10
-    local.get 5
-    local.set 11
-    ref.null $Any
-    local.set 12
-    block (result (ref null $Any))
-      local.get 10
       local.get 11
-      i32.lt_s
-      if
-        local.get 11
-        i32.const 1
-        i32.sub
-        local.set 13
-        local.get 10
-        local.set 14
-        loop
-          block
-            local.get 14
-            local.tee 15
-            drop
-            local.get 2
-            ref.cast (ref $IntArray)
-            local.tee 17
-            struct.get $IntArray 1
-            local.set 18
-            local.get 15
-            local.set 19
-            local.get 0
-            ref.cast (ref $IntArray)
-            struct.get $IntArray 1
-            local.get 15
-            array.get $I32Arr
-            local.get 3
-            i32.add
-            local.set 20
-            local.get 18
-            ref.as_non_null
-            local.get 19
-            local.get 20
-            array.set $I32Arr
-            ref.null $Any
-            local.set 12
-          end
+      i32.const 1
+      i32.sub
+      local.set 13
+      local.get 10
+      local.set 14
+      loop
+        block
           local.get 14
-          local.get 13
-          i32.ne
-          if
-            local.get 14
-            i32.const 1
-            i32.add
-            local.set 14
-            br 1
-          end
+          local.tee 15
+          drop
+          local.get 2
+          ref.cast (ref $IntArray)
+          local.tee 17
+          struct.get $IntArray 1
+          local.set 18
+          local.get 15
+          local.set 19
+          local.get 0
+          ref.cast (ref $IntArray)
+          struct.get $IntArray 1
+          local.get 15
+          array.get $I32Arr
+          local.get 3
+          i32.add
+          local.set 20
+          local.get 18
+          ref.as_non_null
+          local.get 19
+          local.get 20
+          array.set $I32Arr
+          ref.null $Any
+          local.set 12
+        end
+        local.get 14
+        local.get 13
+        i32.ne
+        if
+          local.get 14
+          i32.const 1
+          i32.add
+          local.set 14
+          br 1
         end
       end
-      local.get 12
     end
-    drop
-    local.get 2
-  )
+    local.get 12
+  end
+  drop
+  local.get 2
+)
 ```
 
 ## An array rebuilt at its own size keeps indexing by its new length

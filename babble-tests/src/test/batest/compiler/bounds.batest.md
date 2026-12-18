@@ -435,29 +435,29 @@ fn fastDivMod (x:int, d:int) -> int {nothrow unique}
 ```wat
 ;; wat -O2 fn=fastDivMod
 (func $M0_fn1_fastDivMod (type $t1) (param $x i32) (param $d i32) (result i32)
-    (local $v_$recurse (ref null $Any))
-    local.get 0
+  (local $v_$recurse (ref null $Any))
+  local.get 0
+  i32.const 0
+  i32.ge_s
+  if (result i32)
+    local.get 1
     i32.const 0
-    i32.ge_s
-    if (result i32)
-      local.get 1
-      i32.const 0
-      i32.gt_s
-    else
-      i32.const 0
-    end
-    if (result i32)
-      local.get 0
-      local.get 1
-      i32.div_u
-      local.get 0
-      local.get 1
-      i32.rem_u
-      i32.add
-    else
-      i32.const 0
-    end
-  )
+    i32.gt_s
+  else
+    i32.const 0
+  end
+  if (result i32)
+    local.get 0
+    local.get 1
+    i32.div_u
+    local.get 0
+    local.get 1
+    i32.rem_u
+    i32.add
+  else
+    i32.const 0
+  end
+)
 ```
 
 ## Positive step elides runtime validateStep call
@@ -519,76 +519,76 @@ fn fastStep (n:int, k:int) -> int {nothrow unique}
 ```wat
 ;; wat -O2 fn=fastStep
 (func $M0_fn1_fastStep (type $t1) (param $n i32) (param $k i32) (result i32)
-    (local $v_$recurse (ref null $Any))
-    (local $v_s i32)
-    (local $$stTmp i32)
-    (local $$rStart i32)
-    (local $$rEnd i32)
-    (local $$rStep i32)
-    (local $$forRes (ref null $Any))
-    (local $$rLast i32)
-    (local $$rIdx i32)
-    (local $v_i i32)
-    (local $$stTmp i32)
-    (local $$stTmp i32)
-    local.get 1
+  (local $v_$recurse (ref null $Any))
+  (local $v_s i32)
+  (local $$stTmp0 i32)
+  (local $$rStart i32)
+  (local $$rEnd i32)
+  (local $$rStep i32)
+  (local $$forRes (ref null $Any))
+  (local $$rLast i32)
+  (local $$rIdx i32)
+  (local $v_i i32)
+  (local $$stTmp1 i32)
+  (local $$stTmp2 i32)
+  local.get 1
+  i32.const 0
+  i32.gt_s
+  if (result i32)
     i32.const 0
-    i32.gt_s
-    if (result i32)
-      i32.const 0
-      local.tee 3
-      drop
-      i32.const 0
-      local.set 5
-      local.get 0
-      local.set 6
-      local.get 1
-      local.set 7
-      ref.null $Any
-      local.set 8
-      block (result (ref null $Any))
+    local.tee 3
+    drop
+    i32.const 0
+    local.set 5
+    local.get 0
+    local.set 6
+    local.get 1
+    local.set 7
+    ref.null $Any
+    local.set 8
+    block (result (ref null $Any))
+      local.get 5
+      local.get 6
+      i32.lt_s
+      if
         local.get 5
         local.get 6
-        i32.lt_s
-        if
-          local.get 5
-          local.get 6
-          i32.const 0
-          local.get 7
-          call $range_last_i
-          local.set 9
-          local.get 5
-          local.set 10
-          loop
-            block
-              local.get 10
-              local.tee 11
-              drop
-              local.get 3
-              local.get 11
-              i32.add
-              local.tee 3
-              call $box_int
-              local.set 8
-            end
+        i32.const 0
+        local.get 7
+        call $range_last_i
+        local.set 9
+        local.get 5
+        local.set 10
+        loop
+          block
             local.get 10
-            local.get 9
-            i32.ne
-            if
-              local.get 10
-              local.get 7
-              i32.add
-              local.set 10
-              br 1
-            end
+            local.tee 11
+            drop
+            local.get 3
+            local.get 11
+            i32.add
+            local.tee 3
+            call $box_int
+            local.set 8
+          end
+          local.get 10
+          local.get 9
+          i32.ne
+          if
+            local.get 10
+            local.get 7
+            i32.add
+            local.set 10
+            br 1
           end
         end
-        local.get 8
       end
-      drop
-      local.get 3
-    else
-      i32.const 0
+      local.get 8
     end
-  )
+    drop
+    local.get 3
+  else
+    i32.const 0
+  end
+)
 ```

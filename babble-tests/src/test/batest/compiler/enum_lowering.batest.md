@@ -50,60 +50,60 @@ fn num (d:obj) -> int {nothrow unique}
 ```wat
 ;; wat -O1 fn=num
 (func $M0_fn2_num (type $t1) (param $d (ref null $Any)) (result i32)
-    (local $v_$recurse (ref null $Any))
-    (local $v_$match (ref null $Any))
-    (local $$stTmp (ref null $Any))
-    (local $$eOrd i32)
-    local.get 0
-    local.tee 2
-    drop
-    block (result i32)
+  (local $v_$recurse (ref null $Any))
+  (local $v_$match (ref null $Any))
+  (local $$stTmp (ref null $Any))
+  (local $$eOrd i32)
+  local.get 0
+  local.tee 2
+  drop
+  block (result i32)
+    local.get 2
+    ref.test (ref $C0_Day)
+    if
       local.get 2
-      ref.test (ref $C0_Day)
-      if
-        local.get 2
-        ref.cast (ref $C0_Day)
-        struct.get $C0_Day 2
-        local.set 4
+      ref.cast (ref $C0_Day)
+      struct.get $C0_Day 2
+      local.set 4
+      block
         block
           block
             block
               block
-                block
-                  local.get 4
-                  i32.const 0
-                  i32.lt_s
-                  br_if 4
-                  local.get 4
-                  i32.const 3
-                  i32.gt_s
-                  br_if 4
-                  local.get 4
-                  br_table 0 1 2 3 4
-                end
-                i32.const 10
-                br 5
+                local.get 4
+                i32.const 0
+                i32.lt_s
+                br_if 4
+                local.get 4
+                i32.const 3
+                i32.gt_s
+                br_if 4
+                local.get 4
+                br_table 0 1 2 3 4
               end
-              i32.const 20
-              br 4
+              i32.const 10
+              br 5
             end
-            i32.const 30
-            br 3
+            i32.const 20
+            br 4
           end
-          i32.const 40
-          br 2
+          i32.const 30
+          br 3
         end
+        i32.const 40
+        br 2
       end
-      global.get $S_1
-      ref.as_non_null
-      local.get 2
-      call $format
-      call $str_concat
-      i32.const 3
-      call $throw_msg
-      unreachable
     end
-  )
+    global.get $S_1
+    ref.as_non_null
+    local.get 2
+    call $format
+    call $str_concat
+    i32.const 3
+    call $throw_msg
+    unreachable
+  end
+)
 ```
 
 ## Constant enum ops and single-assignment propagation fold at -O1

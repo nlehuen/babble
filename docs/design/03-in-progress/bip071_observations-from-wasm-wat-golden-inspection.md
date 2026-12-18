@@ -4,7 +4,7 @@
 |-------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | **BIP**           | 071                                                                                                                                                                                                                                                                                                                                                                                                   |
 | **Date**          | 2026-12-18                                                                                                                                                                                                                                                                                                                                                                                            |
-| **Status**        | Draft (`BIP071-D1`–`BIP071-D3` proposed; `BIP071-Q1`–`BIP071-Q6` open; `BIP071-P1`–`BIP071-P4` planned)                                                                                                                                                                                                                                                                                               |
+| **Status**        | Partially implemented (`BIP071-I4` landed with `BIP071-D4`–`BIP071-D6`; `BIP071-D1`–`BIP071-D3` proposed; `BIP071-Q1`–`BIP071-Q4` open; `BIP071-P1`–`BIP071-P3` planned)                                                                                                                                                                                                                              |
 | **Depends on**    | WebAssembly 3.0 backend ([bip025_compile-to-wasm.md](../04-implemented/bip025_compile-to-wasm.md)), exact IR goldens ([bip029_batest-v2-and-ir-goldens.md](../04-implemented/bip029_batest-v2-and-ir-goldens.md), `BIP029-D13`), profile-guided SROA and codegen ([bip061_profile-guided-sroa-inlining-and-jvm-codegen.md](../04-implemented/bip061_profile-guided-sroa-inlining-and-jvm-codegen.md)) |
 | **Scope**         | Code-quality defects, missed optimizations and printer artifacts found by reading every exact `wat` golden written by `BIP029-I7`, with a fix plan for each. Changes the WebAssembly backend (`babble-backend-wasm`), the WAT printer, and the affected `.batest.md` goldens; no language change.                                                                                                     |
 | **Compatibility** | No source-level change. Every fix changes generated WebAssembly, so each phase re-blesses the affected `wat` goldens (`-Dbatest.updateIr=true`) in the same change and must keep all eleven `BIP067` engines green.                                                                                                                                                                                   |
@@ -129,13 +129,19 @@ Every method gets a `$C<n>_bm_<name>` adapter of type `$GenericCallSig` that dec
 
 ## 5. Golden Readability and Fidelity
 
-These items change the WAT printer or target selection, not the generated module.
+These items change the WAT printer or target selection, not the generated module. `BIP071-I4` fixed all five (§5.1).
 
 - **Outline signatures name types the outline does not define.** `module` outlines print program functions with `(type $t6)`, `(type $t11)` where `$t6` is a runtime type the outline omits, and name program signatures after runtime types that happen to be structurally equal (`(func $_babble_run (type $EnvArgsCount) ...)`). The signature line already spells out every parameter and result, so the outline should drop the `(type ...)` clause altogether.
 - **`fn=` dumps lose the first line's indentation.** The function's opening line is printed flush-left while its body keeps the module's indentation (`(func ...` at column 0, `    (local ...` at column 4), because the dump is `strip()`ped as a whole. Dedent the whole block by the common prefix instead.
 - **Duplicate local names make the text invalid WAT.** Locals named `$$stTmp` repeat in one function, which the WebAssembly text format forbids. Number them (`$$stTmp0`, `$$stTmp1`) so a golden can be pasted into `wasm-tools parse` or `wat2wasm` as is.
 - **`fn=<name>` also selects bound-method adapters.** `fn=sum`, `fn=go` and `fn=f` dumps run to 240–270 lines, most of them `$C*_bm_<name>` adapters matched by name suffix (`compiler/wasm_itable_exact_methods.batest.md`, `compiler/wasm_itable_boxing_thunks.batest.md`). Without the adapters they would be about 60 lines. Either `fn=` excludes adapters and a separate `bm=<name>` target selects them, or the adapters disappear where §3.4 makes them unnecessary.
 - **`top-level` HIR targets include the preamble.** A `top-level` `hir` dump includes `def`s from the `# babble preamble` block, contradicting the documented promise that goldens are preamble-independent (`babble-tests/src/test/batest/AGENTS.md`). Either the target excludes preamble statements or the documentation says it does not.
+
+### 5.1 Decisions
+
+- **`BIP071-D4` (resolves `BIP071-Q5`): `fn=` leaves out bound-method adapters, with no `bm=` target yet.** An adapter decodes a dynamic call's arguments the same way for every method, so a golden that shows it says nothing about the method. `fn=<name>` skips functions named `C<n>_bm_<name>`; the dumps of `compiler/wasm_itable_exact_methods.batest.md` and `compiler/wasm_itable_boxing_thunks.batest.md` dropped from 240–270 lines to 69–85. A `bm=` target is added when a spec needs to pin an adapter, which §3.4's cleanup may.
+- **`BIP071-D5` (resolves `BIP071-Q6`): names are unique by construction, not checked by a parser.** No WAT parser runs in the Java build or the CI image, and adding one for goldens would cost more than the one rule it checks. `WatPrinter` numbers every parameter or local name that occurs more than once in a function, by occurrence (`$$stTmp0`, `$$stTmp1`, `$v_a0`, ...), and `WasmWriterTestCase` pins the rule on a hand-built module.
+- **`BIP071-D6`: `top-level` covers the preamble.** The preamble's statements are top-level statements of the compiled unit, and the `wat` `top-level` target (`M0_init`) contains them too. "Preamble-independent" in `BIP029` means that preamble edits do not shift names or ids in a golden (§4.2 of `BIP029`), not that preamble code is left out; `babble-tests/src/test/batest/AGENTS.md` now says so.
 
 ---
 
@@ -145,8 +151,8 @@ These items change the WAT printer or target selection, not the generated module
 - **`BIP071-Q2`**: For `BIP071-D2`, does any `object` initialization order allow reading a field before its definition? If not, `$$defMask` goes too.
 - **`BIP071-Q3`**: Can a Babble program reach a bound-method adapter with a missing or surplus argument (dynamic call through `any`, named arguments, `babblebabble`)? Run a `BIP032` probe across all engines; if it reaches `unbox(G_MISSING)`, it is a jailbreak to fix at its root before §3.4's cleanup.
 - **`BIP071-Q4`**: Should enum and `array of T` parameters be typed with their struct or array type in the function signature (removing §3.1's casts at the source), or should the backend cast once at entry? Typed signatures interact with `$generic` entry points and itable slot types.
-- **`BIP071-Q5`**: Should `fn=` exclude bound-method adapters (and add a `bm=` target), or should adapters be generated lazily only for methods that escape as values?
-- **`BIP071-Q6`**: Should a `wat` golden be checked for validity (parse it with a WAT parser in `WasmBatestTestCase`) once §5's duplicate-name fix lands, so the printer cannot regress?
+- **`BIP071-Q5`** (resolved by `BIP071-D4`): Should `fn=` exclude bound-method adapters (and add a `bm=` target), or should adapters be generated lazily only for methods that escape as values?
+- **`BIP071-Q6`** (resolved by `BIP071-D5`): Should a `wat` golden be checked for validity (parse it with a WAT parser in `WasmBatestTestCase`) once §5's duplicate-name fix lands, so the printer cannot regress?
 
 ---
 
@@ -164,9 +170,9 @@ Remove the checks of §3.1 and type module globals and `mut` reference fields (�
 
 Remove the dead locals and instructions of §3.3, the dead callee spill and duplicated catch type of §4, and simplify or prune bound-method adapters (§3.4) after the `BIP071-Q3` probe.
 
-### `BIP071-P4` (planned) — Golden Printer Fidelity
+### `BIP071-I4` (implemented) — Golden Printer Fidelity
 
-Apply §5: drop `(type ...)` from outline signatures, dedent `fn=` dumps, number duplicate locals, settle `BIP071-Q5` and `BIP071-Q6`, and align the `top-level` HIR target with its documentation. Can land first, independently of `BIP071-P1`–`BIP071-P3`, since it only changes how goldens print.
+Applied §5 in `WatPrinter`: `module` outline signatures carry no `(type ...)` clause, scoped targets are dedented to column 0 instead of `strip()`ped, duplicate parameter and local names are numbered (`BIP071-D5`), `fn=` skips bound-method adapters (`BIP071-D4`), and the `top-level` documentation matches the target (`BIP071-D6`). Every `wat` golden was re-blessed: the diff, read with whitespace ignored, only renames duplicate locals, drops outline `(type ...)` clauses, and removes adapters from `fn=` dumps.
 
 ---
 

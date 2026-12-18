@@ -58,98 +58,98 @@ fn twice (x:int) -> int {nothrow unique}
   (export "_babble_error_char" (func $_babble_error_char))
   (export "_babble_result_js" (func $_babble_result_js))
   (export "_babble_error_js" (func $_babble_error_js))
-  (func $M0_init (type $t1) (result (ref null $Any)))
-  (func $M1_init (type $t1) (result (ref null $Any)))
-  (func $M1_fn1_twice (type $t2) (param $x i32) (result i32))
-  (func $M1_fn1_twice$generic (type $GenericCallSig) (param $self (ref $FnBase)) (param $args (ref $AnyArr)) (param $names (ref null $AnyArr)) (result (ref null $Any)))
-  (func $_start (type $EnvCaptureStack))
-  (func $_babble_run (type $EnvArgsCount) (result i32))
-  (func $_babble_error_site (type $EnvArgsCount) (result i32))
-  (func $_babble_result_len (type $EnvArgsCount) (result i32))
-  (func $_babble_result_char (type $t2) (param $i i32) (result i32))
-  (func $_babble_error_len (type $EnvArgsCount) (result i32))
-  (func $_babble_error_char (type $t2) (param $i i32) (result i32))
-  (func $_babble_result_js (type $t3) (result externref))
-  (func $_babble_error_js (type $t3) (result externref))
+  (func $M0_init (result (ref null $Any)))
+  (func $M1_init (result (ref null $Any)))
+  (func $M1_fn1_twice (param $x i32) (result i32))
+  (func $M1_fn1_twice$generic (param $self (ref $FnBase)) (param $args (ref $AnyArr)) (param $names (ref null $AnyArr)) (result (ref null $Any)))
+  (func $_start)
+  (func $_babble_run (result i32))
+  (func $_babble_error_site (result i32))
+  (func $_babble_result_len (result i32))
+  (func $_babble_result_char (param $i i32) (result i32))
+  (func $_babble_error_len (result i32))
+  (func $_babble_error_char (param $i i32) (result i32))
+  (func $_babble_result_js (result externref))
+  (func $_babble_error_js (result externref))
 )
 ```
 
 ```wat
 ;; wat -O1,-O2 top-level
 (func $M0_init (type $t1) (result (ref null $Any))
-    (local $$modExp (ref null $AnyArr))
-    (local $$modRes (ref null $Any))
-    (local $$modExn exnref)
-    (local $$defTmp (ref null $Any))
-    (local $$defTmp (ref null $Any))
-    (local $$printTo (ref null $Any))
-    (local $$pval (ref null $Any))
-    global.get $M0_state
-    if
-      ref.null $Any
-      return
-    end
-    i32.const 1
-    global.set $M0_state
-    i32.const 0
-    array.new_default $AnyArr
-    local.set 0
-    i32.const 0
-    global.get $S_1
-    ref.as_non_null
-    local.get 0
-    ref.as_non_null
-    array.new_fixed $AnyArr 0
-    struct.new $ModuleVal
-    global.set $M0_mod
-    global.get $G_UNDEFINED
-    global.set $M0_g_lib
-    global.get $G_UNDEFINED
-    global.set $M0_g_n
-    block
-      block (result exnref)
-        try_table (catch_all_ref 0)
-          call $M1_init
-          drop
-          global.get $M1_mod
-          ref.as_non_null
-          local.tee 3
-          global.set $M0_g_lib
-          local.get 3
-          drop
-          i32.const 21
-          call $box_int
-          local.tee 4
-          global.set $M0_g_n
-          local.get 4
-          drop
-          ref.null $Any
-          local.set 5
-          i32.const 42
-          call $box_int
-          local.set 6
-          local.get 6
-          array.new_fixed $AnyArr 1
-          local.get 5
-          i32.const 1
-          i32.const 3
-          call $print_values
-          ref.null $Any
-          local.set 1
-        end
-        br 1
+  (local $$modExp (ref null $AnyArr))
+  (local $$modRes (ref null $Any))
+  (local $$modExn exnref)
+  (local $$defTmp0 (ref null $Any))
+  (local $$defTmp1 (ref null $Any))
+  (local $$printTo (ref null $Any))
+  (local $$pval (ref null $Any))
+  global.get $M0_state
+  if
+    ref.null $Any
+    return
+  end
+  i32.const 1
+  global.set $M0_state
+  i32.const 0
+  array.new_default $AnyArr
+  local.set 0
+  i32.const 0
+  global.get $S_1
+  ref.as_non_null
+  local.get 0
+  ref.as_non_null
+  array.new_fixed $AnyArr 0
+  struct.new $ModuleVal
+  global.set $M0_mod
+  global.get $G_UNDEFINED
+  global.set $M0_g_lib
+  global.get $G_UNDEFINED
+  global.set $M0_g_n
+  block
+    block (result exnref)
+      try_table (catch_all_ref 0)
+        call $M1_init
+        drop
+        global.get $M1_mod
+        ref.as_non_null
+        local.tee 3
+        global.set $M0_g_lib
+        local.get 3
+        drop
+        i32.const 21
+        call $box_int
+        local.tee 4
+        global.set $M0_g_n
+        local.get 4
+        drop
+        ref.null $Any
+        local.set 5
+        i32.const 42
+        call $box_int
+        local.set 6
+        local.get 6
+        array.new_fixed $AnyArr 1
+        local.get 5
+        i32.const 1
+        i32.const 3
+        call $print_values
+        ref.null $Any
+        local.set 1
       end
-      local.set 2
-      i32.const 0
-      global.set $M0_state
-      local.get 2
-      ref.as_non_null
-      throw_ref
+      br 1
     end
-    i32.const 2
+    local.set 2
+    i32.const 0
     global.set $M0_state
-    local.get 1
-  )
+    local.get 2
+    ref.as_non_null
+    throw_ref
+  end
+  i32.const 2
+  global.set $M0_state
+  local.get 1
+)
 ```
 
 ## The entry module exports its scalar functions to the host (BIP025-I4)
@@ -221,27 +221,27 @@ fn scale (x:double, k:int) -> double {nothrow unique}
   (export "_babble_error_js" (func $_babble_error_js))
   (export "scale" (func $M0_fn1_scale))
   (export "pos" (func $M0_fn2_pos))
-  (func $M0_init (type $t1) (result (ref null $Any)))
-  (func $M0_fn1_scale (type $t2) (param $x f64) (param $k i32) (result f64))
-  (func $M0_fn1_scale$generic (type $GenericCallSig) (param $self (ref $FnBase)) (param $args (ref $AnyArr)) (param $names (ref null $AnyArr)) (result (ref null $Any)))
-  (func $M0_fn2_pos (type $t3) (param $n i64) (result i32))
-  (func $M0_fn2_pos$generic (type $GenericCallSig) (param $self (ref $FnBase)) (param $args (ref $AnyArr)) (param $names (ref null $AnyArr)) (result (ref null $Any)))
-  (func $M0_fn3_str (type $t6) (param $s (ref null $Any)) (result (ref null $Any)))
-  (func $M0_fn3_str$generic (type $GenericCallSig) (param $self (ref $FnBase)) (param $args (ref $AnyArr)) (param $names (ref null $AnyArr)) (result (ref null $Any)))
-  (func $M0_fn4_opt (type $t7) (param $x i32) (param $t i32) (param $$optMask i32) (result i32))
-  (func $M0_fn4_opt$generic (type $GenericCallSig) (param $self (ref $FnBase)) (param $args (ref $AnyArr)) (param $names (ref null $AnyArr)) (result (ref null $Any)))
-  (func $M0_fn5__start (type $EnvArgsCount) (result i32))
-  (func $M0_fn5__start$generic (type $GenericCallSig) (param $self (ref $FnBase)) (param $args (ref $AnyArr)) (param $names (ref null $AnyArr)) (result (ref null $Any)))
-  (func $M0_fn6_hide (type $t4) (param $x i32) (result i32))
-  (func $M0_fn6_hide$generic (type $GenericCallSig) (param $self (ref $FnBase)) (param $args (ref $AnyArr)) (param $names (ref null $AnyArr)) (result (ref null $Any)))
-  (func $_start (type $EnvCaptureStack))
-  (func $_babble_run (type $EnvArgsCount) (result i32))
-  (func $_babble_error_site (type $EnvArgsCount) (result i32))
-  (func $_babble_result_len (type $EnvArgsCount) (result i32))
-  (func $_babble_result_char (type $t4) (param $i i32) (result i32))
-  (func $_babble_error_len (type $EnvArgsCount) (result i32))
-  (func $_babble_error_char (type $t4) (param $i i32) (result i32))
-  (func $_babble_result_js (type $t5) (result externref))
-  (func $_babble_error_js (type $t5) (result externref))
+  (func $M0_init (result (ref null $Any)))
+  (func $M0_fn1_scale (param $x f64) (param $k i32) (result f64))
+  (func $M0_fn1_scale$generic (param $self (ref $FnBase)) (param $args (ref $AnyArr)) (param $names (ref null $AnyArr)) (result (ref null $Any)))
+  (func $M0_fn2_pos (param $n i64) (result i32))
+  (func $M0_fn2_pos$generic (param $self (ref $FnBase)) (param $args (ref $AnyArr)) (param $names (ref null $AnyArr)) (result (ref null $Any)))
+  (func $M0_fn3_str (param $s (ref null $Any)) (result (ref null $Any)))
+  (func $M0_fn3_str$generic (param $self (ref $FnBase)) (param $args (ref $AnyArr)) (param $names (ref null $AnyArr)) (result (ref null $Any)))
+  (func $M0_fn4_opt (param $x i32) (param $t i32) (param $$optMask i32) (result i32))
+  (func $M0_fn4_opt$generic (param $self (ref $FnBase)) (param $args (ref $AnyArr)) (param $names (ref null $AnyArr)) (result (ref null $Any)))
+  (func $M0_fn5__start (result i32))
+  (func $M0_fn5__start$generic (param $self (ref $FnBase)) (param $args (ref $AnyArr)) (param $names (ref null $AnyArr)) (result (ref null $Any)))
+  (func $M0_fn6_hide (param $x i32) (result i32))
+  (func $M0_fn6_hide$generic (param $self (ref $FnBase)) (param $args (ref $AnyArr)) (param $names (ref null $AnyArr)) (result (ref null $Any)))
+  (func $_start)
+  (func $_babble_run (result i32))
+  (func $_babble_error_site (result i32))
+  (func $_babble_result_len (result i32))
+  (func $_babble_result_char (param $i i32) (result i32))
+  (func $_babble_error_len (result i32))
+  (func $_babble_error_char (param $i i32) (result i32))
+  (func $_babble_result_js (result externref))
+  (func $_babble_error_js (result externref))
 )
 ```

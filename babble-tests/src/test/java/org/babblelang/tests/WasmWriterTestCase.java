@@ -452,6 +452,52 @@ public class WasmWriterTestCase {
     }
 
     @Test
+    public void watCanonicalFnTargetNumbersDuplicateLocalsAndSkipsAdapters() {
+        WasmModule mod = new WasmModule("dup_locals");
+        int ft = mod.addFuncType(null, List.of(WasmValType.I32), List.of(WasmValType.I32));
+        WasmModule.FuncDef fn = mod.addFunction("M0_fn1_f", ft, List.of("x"));
+        int t0 = fn.addLocal("tmp", WasmValType.I32, 1);
+        int t1 = fn.addLocal("tmp", WasmValType.I32, 1);
+        fn.addLocal("u", WasmValType.I32, 1);
+        fn.code()
+                .localGet(0)
+                .localSet(t0)
+                .localGet(t0)
+                .localSet(t1)
+                .localGet(t1)
+                .if_(WasmValType.I32)
+                .i32Const(1)
+                .else_()
+                .i32Const(2)
+                .end();
+        WasmModule.FuncDef adapter = mod.addFunction("C0_bm_f", ft, List.of("y"));
+        adapter.code().localGet(0);
+        WasmVerifier.verify(mod);
+
+        String dump =
+                WatPrinter.asDumpable(mod).printCanonical(new org.babblelang.ir.IrTarget.Fn("f"));
+        Assertions.assertEquals(
+                """
+                (func $M0_fn1_f (type $t1) (param $x i32) (result i32)
+                  (local $tmp0 i32)
+                  (local $tmp1 i32)
+                  (local $u i32)
+                  local.get 0
+                  local.set 1
+                  local.get 1
+                  local.set 2
+                  local.get 2
+                  if (result i32)
+                    i32.const 1
+                  else
+                    i32.const 2
+                  end
+                )\
+                """,
+                dump);
+    }
+
+    @Test
     public void portabilityCheckerHardenedRules() throws Exception {
         var engine =
                 (org.babblelang.engine.BabbleScriptEngine)
