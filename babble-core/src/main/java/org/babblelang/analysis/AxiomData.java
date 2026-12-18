@@ -274,10 +274,9 @@ final class AxiomData {
         }
 
         /**
-         * Converts this axiom to an {@link EffectChecker.JavaCallProfile} for {@code exec} (which
-         * may be null).
+         * Converts this axiom to an {@link JavaCallProfile} for {@code exec} (which may be null).
          */
-        EffectChecker.JavaCallProfile toProfile(Executable exec) {
+        JavaCallProfile toProfile(Executable exec) {
             boolean isCtor = exec instanceof Constructor<?> || isConstructor();
             boolean isStatic =
                     isCtor
@@ -297,7 +296,7 @@ final class AxiomData {
                     System.arraycopy(borrowParams, 0, bParams, 0, len);
                     System.arraycopy(uniqueParams, 0, uParams, 0, len);
                 }
-                return new EffectChecker.JavaCallProfile(
+                return new JavaCallProfile(
                         EffectSet.IO_DECLARED,
                         !isStatic,
                         false,
@@ -353,7 +352,7 @@ final class AxiomData {
                                 effects.explicitVolatile(),
                                 effects.axiomatic());
             }
-            return new EffectChecker.JavaCallProfile(
+            return new JavaCallProfile(
                     effSet,
                     effMutReceiver,
                     effBorrowReceiver,

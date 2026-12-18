@@ -409,7 +409,7 @@ final class JavaCallSolver {
                         ? null
                         : matching.size() == 1
                                 ? matching.get(0)
-                                : JavaTypeBridge.mostSpecific(matching, varArgs);
+                                : JavaApplicability.mostSpecific(matching, varArgs);
         if (classParams.length == 0) {
             if (winner != null) {
                 checkJavaArgumentWidening(winner, Map.of(), arguments, argumentTypes, varArgs, ctx);
@@ -508,7 +508,7 @@ final class JavaCallSolver {
         }
         Method best = applicable.size() == 1 ? applicable.get(0) : null;
         if (best == null && argumentTypes.stream().noneMatch(TypeChecker::isUnresolved)) {
-            best = JavaTypeBridge.mostSpecific(applicable, varArgs);
+            best = JavaApplicability.mostSpecific(applicable, varArgs);
         }
         if (best == null) {
             Set<Class<?>> results =
@@ -915,7 +915,7 @@ final class JavaCallSolver {
             }
             boolean isLambda = CallableTyper.unwrapFunctionLiteral(argument) != null;
             Type argExpected =
-                    JavaTypeBridge.expectedGenericJavaArgumentType(
+                    JavaApplicability.expectedGenericJavaArgumentType(
                             matching, i, isLambda, receiverEnv, varArgs);
             if (solver.needsDeferredLambdaTyping(argument, argExpected)) {
                 deferred[i] = true;
@@ -927,7 +927,7 @@ final class JavaCallSolver {
             final boolean va = varArgs;
             matching.removeIf(candidate -> {
                 int pIdx = va ? Math.min(index, candidate.getParameterCount() - 1) : index;
-                return !JavaTypeBridge.applicableGeneric(
+                return !JavaApplicability.applicableGeneric(
                         candidate,
                         index,
                         actual,
@@ -954,7 +954,7 @@ final class JavaCallSolver {
                             varArgs);
             boolean isLambda = CallableTyper.unwrapFunctionLiteral(argument) != null;
             Type argExpected =
-                    JavaTypeBridge.expectedGenericJavaArgumentType(
+                    JavaApplicability.expectedGenericJavaArgumentType(
                             matching, i, isLambda, refinedEnv, varArgs);
             Type actual = checker.check(argument, argExpected);
             argTypes[i] = actual;
@@ -962,7 +962,7 @@ final class JavaCallSolver {
             final boolean va = varArgs;
             matching.removeIf(candidate -> {
                 int pIdx = va ? Math.min(index, candidate.getParameterCount() - 1) : index;
-                return !JavaTypeBridge.applicableGeneric(
+                return !JavaApplicability.applicableGeneric(
                         candidate,
                         index,
                         actual,
@@ -982,7 +982,7 @@ final class JavaCallSolver {
                 final Type actual = argTypes[i];
                 vaMatching.removeIf(candidate -> {
                     int pIdx = Math.min(index, candidate.getParameterCount() - 1);
-                    return !JavaTypeBridge.applicableGeneric(
+                    return !JavaApplicability.applicableGeneric(
                             candidate,
                             index,
                             actual,
@@ -1019,7 +1019,7 @@ final class JavaCallSolver {
             }
         } else if (matching.size() > 1
                 && outArgumentTypes.stream().noneMatch(TypeChecker::isUnresolved)
-                && JavaTypeBridge.mostSpecific(matching, varArgs) == null) {
+                && JavaApplicability.mostSpecific(matching, varArgs) == null) {
             checker.warn(
                     "Ambiguous call to "
                             + description
@@ -1091,7 +1091,8 @@ final class JavaCallSolver {
         if (!rawParam.isArray() && !Iterable.class.isAssignableFrom(rawParam)) {
             return false;
         }
-        Map<TypeVariable<?>, Type.TypeVar> tvToSyn = JavaTypeBridge.candidateSolvingVars(candidate);
+        Map<TypeVariable<?>, Type.TypeVar> tvToSyn =
+                JavaApplicability.candidateSolvingVars(candidate);
         Map<TypeVariable<?>, Type> patternEnv = new HashMap<>(receiverEnv);
         patternEnv.putAll(tvToSyn);
         Type paramPat = JavaTypeBridge.javaExecutableParamType(candidate, index, patternEnv);
@@ -1235,7 +1236,7 @@ final class JavaCallSolver {
             return receiverEnv;
         }
         E cand = matching.get(0);
-        Map<TypeVariable<?>, Type.TypeVar> tvToSyn = JavaTypeBridge.candidateSolvingVars(cand);
+        Map<TypeVariable<?>, Type.TypeVar> tvToSyn = JavaApplicability.candidateSolvingVars(cand);
         if (tvToSyn.isEmpty()) {
             return receiverEnv;
         }
@@ -1426,7 +1427,7 @@ final class JavaCallSolver {
         return null;
     }
 
-    private EffectChecker.JavaCallProfile javaProfile(Executable exec) {
+    private JavaCallProfile javaProfile(Executable exec) {
         EffectChecker ec = checker.effectChecker;
         if (ec == null || exec == null) {
             return null;
@@ -1442,7 +1443,7 @@ final class JavaCallSolver {
     }
 
     private boolean isJavaParamMut(Executable exec, int index) {
-        EffectChecker.JavaCallProfile profile = javaProfile(exec);
+        JavaCallProfile profile = javaProfile(exec);
         if (profile == null) {
             return true;
         }
@@ -1456,7 +1457,7 @@ final class JavaCallSolver {
     }
 
     private boolean isJavaParamBorrow(Executable exec, int index) {
-        EffectChecker.JavaCallProfile profile = javaProfile(exec);
+        JavaCallProfile profile = javaProfile(exec);
         return profile != null
                 && index < profile.borrowParams().length
                 && profile.borrowParams()[index]

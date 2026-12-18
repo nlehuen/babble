@@ -487,8 +487,7 @@ final class AlgebraicTermExtractor {
         if (args == null) {
             return null;
         }
-        EffectChecker.CallableSummary cs =
-                ctx.constructorSummary(nb.typeDescriptor(), nb.ctorIndex());
+        CallableSummary cs = ctx.constructorSummary(nb.typeDescriptor(), nb.ctorIndex());
         boolean inj =
                 nb.isRecord()
                         && nb.ctorIndex() == 0

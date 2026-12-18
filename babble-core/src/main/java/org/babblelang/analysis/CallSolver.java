@@ -259,7 +259,7 @@ final class CallSolver {
                                 ? null
                                 : matching.size() == 1
                                         ? matching.get(0)
-                                        : JavaTypeBridge.mostSpecific(matching, match.varArgs());
+                                        : JavaApplicability.mostSpecific(matching, match.varArgs());
                 if (winner != null) {
                     if (recordTarget) {
                         recordConstructor(winner, match.varArgs(), ctx);
@@ -317,7 +317,7 @@ final class CallSolver {
                 Method best =
                         applicable.size() == 1
                                 ? applicable.get(0)
-                                : JavaTypeBridge.mostSpecific(applicable, match.varArgs());
+                                : JavaApplicability.mostSpecific(applicable, match.varArgs());
                 if (best == null) {
                     return Type.ERROR;
                 }

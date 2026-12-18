@@ -1230,7 +1230,7 @@ final class TypeChecker {
         if (isDeeplyImmutable(result)) {
             return org.babblelang.analysis.model.Capability.CONST_SHARED;
         }
-        EffectChecker.CallableSummary summary = visibleSummaryOf(literal);
+        CallableSummary summary = visibleSummaryOf(literal);
         if (summary != null && summary.returnCapability() != null) {
             return summary.returnCapability();
         }
@@ -1319,14 +1319,14 @@ final class TypeChecker {
                 literal);
     }
 
-    EffectChecker.CallableSummary visibleSummaryOf(BabbleParser.FunctionLiteralContext literal) {
+    CallableSummary visibleSummaryOf(BabbleParser.FunctionLiteralContext literal) {
         if (literal == null) {
             return null;
         }
         if (effectChecker != null) {
             Integer cid = emittedCallableIds.get(literal);
             if (cid != null) {
-                EffectChecker.CallableSummary s = effectChecker.visibleSummary(cid);
+                CallableSummary s = effectChecker.visibleSummary(cid);
                 if (s != null) {
                     return s;
                 }
@@ -1354,15 +1354,14 @@ final class TypeChecker {
         return cid != null ? effectChecker.buildCallableTemplate(cid, fnType) : null;
     }
 
-    Map<ParserRuleContext, EffectChecker.CallableSummary> committedCallableSummaries() {
-        Map<ParserRuleContext, EffectChecker.CallableSummary> out =
-                new java.util.IdentityHashMap<>();
+    Map<ParserRuleContext, CallableSummary> committedCallableSummaries() {
+        Map<ParserRuleContext, CallableSummary> out = new java.util.IdentityHashMap<>();
         if (pass.session != null) {
             out.putAll(pass.session.callableSummaries);
         }
         if (effectChecker != null) {
             for (Map.Entry<ParserRuleContext, Integer> e : emittedCallableIds.entrySet()) {
-                EffectChecker.CallableSummary s = effectChecker.visibleSummary(e.getValue());
+                CallableSummary s = effectChecker.visibleSummary(e.getValue());
                 if (s != null) {
                     out.put(e.getKey(), s);
                 }
@@ -1400,7 +1399,7 @@ final class TypeChecker {
         if (effectModifiers == null) {
             return EffectSet.EMPTY;
         }
-        EffectChecker.CallableSummary summary = visibleSummaryOf(literal);
+        CallableSummary summary = visibleSummaryOf(literal);
         if (summary != null) {
             return summary.effects();
         }
@@ -1688,7 +1687,7 @@ final class TypeChecker {
         // Parameterized `init (params) -> (...)` constructor:
         BabbleParser.InitExpressionContext initCtx = ctor.initBlock;
         ScopeNode scope = scopeOf(initCtx);
-        EffectChecker.CallableSummary cs =
+        CallableSummary cs =
                 effectChecker != null ? effectChecker.constructorSummary(node, ctorIndex) : null;
         List<BabbleParser.FnParamContext> decls = initCtx.fnParameters().fnParam();
         int kwStart = ScopeAnalysis.keywordOnlyStart(initCtx.fnParameters());
@@ -1765,7 +1764,7 @@ final class TypeChecker {
             boolean keywordOnly,
             boolean rest,
             int i,
-            EffectChecker.CallableSummary cs,
+            CallableSummary cs,
             EffectChecker.ParamMods pm,
             boolean borrowByDefault) {
         boolean mut = (cs != null && i < cs.mutParams().length) ? cs.mutParams()[i] : pm.mut();
@@ -1805,7 +1804,7 @@ final class TypeChecker {
             freeVars = classVars;
             result = new Type.Instance(node, List.copyOf(classVars));
         }
-        EffectChecker.CallableSummary cs =
+        CallableSummary cs =
                 effectChecker != null ? effectChecker.constructorSummary(node, ctorIndex) : null;
         EffectSet effs = cs != null ? cs.effects() : EffectSet.EMPTY;
         Set<Integer> forwarded = Set.of();

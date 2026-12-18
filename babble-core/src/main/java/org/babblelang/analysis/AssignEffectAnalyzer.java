@@ -1,0 +1,348 @@
+package org.babblelang.analysis;
+
+import java.util.ArrayList;
+import java.util.List;
+import org.babblelang.analysis.AliasHeap.ValueRef;
+import org.babblelang.analysis.model.Capability;
+import org.babblelang.analysis.model.Type;
+import org.babblelang.analysis.model.TypeDescriptor;
+import org.babblelang.analysis.typed.BindingId;
+import org.babblelang.analysis.typed.BindingInfo;
+import org.babblelang.analysis.typed.TypedExpr;
+
+/**
+ * AST-free, reflection-free effect and capability analysis of assignments to locals, parameters,
+ * outer and captured variables, and fields or static members ({@code BIP053-I2}), including the
+ * {@code BIP053} capability transfer checks of compound assignments.
+ */
+final class AssignEffectAnalyzer {
+    private AssignEffectAnalyzer() {}
+
+    static EvalResult evalVarAssign(CoreEffectAnalyzer w, TypedExpr.Assign assign) {
+        w.accum.stmtHasSideEffect = true;
+        String compoundOp = assign.compoundOp();
+        String assignedName = assign.name();
+        BindingId decl = assign.binding();
+        boolean prevNothrow = w.accum.nothrow;
+        w.accum.nothrow = true;
+        EvalResult rhsEval = w.eval(assign.rhs());
+        MatchEffectAnalyzer.checkCaseVarAssign(w, decl, assignedName, assign);
+        EvalResult assignedEval = rhsEval;
+        BindingInfo info = decl != null ? w.tree.bindingInfo(decl) : null;
+        if (compoundOp != null) {
+            ValueRef lhsRef =
+                    decl != null ? w.flow.env.getOrDefault(decl, ValueRef.EMPTY) : ValueRef.EMPTY;
+            Capability lhsCap =
+                    decl != null
+                            ? (w.flow.bindingCap(decl) != null
+                                    ? w.flow.bindingCap(decl)
+                                    : w.ec.bindingCapabilities.get(decl))
+                            : null;
+            Type lhsType = info != null ? info.type() : assign.type();
+            assignedEval =
+                    OperatorAndLoopEffectAnalyzer.checkCompoundAssignEffects(
+                            w,
+                            compoundOp,
+                            lhsType,
+                            lhsRef,
+                            lhsCap,
+                            rhsEval,
+                            assign,
+                            null,
+                            assign.rhs());
+        }
+        ValueRef assignedVal = assignedEval.ref();
+        Capability rhsCap = assignedEval.cap();
+        boolean rhsThrew = !w.accum.nothrow;
+        w.accum.nothrow = prevNothrow && w.accum.nothrow;
+        if (rhsThrew) {
+            w.flow.recordActiveTryUnwinds();
+        }
+        Type rhsType = compoundOp != null ? assign.type() : w.effectiveType(assign.rhs());
+        if (decl != null) {
+            if (compoundOp != null) {
+                ValueRef cur = w.flow.env.get(decl);
+                if (cur != null && cur.moved()) {
+                    w.reportOnce("Use of moved variable " + assignedName, assign);
+                }
+            }
+            if (w.config.paramIndex().containsKey(decl)) {
+                Type pType = info != null ? info.type() : assign.type();
+                Capability pCap = w.flow.bindingCap(decl);
+                if (pCap != null) {
+                    w.checkTransfer(
+                            assignedVal,
+                            rhsCap,
+                            pCap,
+                            rhsType,
+                            pType,
+                            "parameter " + assignedName,
+                            assign);
+                }
+                ValueRef merged = w.bindLocalRef(decl, assignedVal, pType, pCap);
+                w.flow.env.put(decl, merged);
+                return EvalResult.of(merged, rhsCap);
+            }
+            int declFn = info != null ? info.enclosingFunctionCallableId() : 0;
+            if (w.isOwnedScopeLocal(decl, info)) {
+                ParallelEffectAnalyzer.onLocalAssign(w, decl, assignedName);
+                Type dType = info != null ? info.type() : assign.type();
+                Capability curCap = w.flow.bindingCaps.get(decl);
+                if (info != null && info.declaredType() != null && curCap != null) {
+                    w.checkTransfer(
+                            assignedVal,
+                            rhsCap,
+                            curCap,
+                            rhsType,
+                            dType,
+                            "variable " + assignedName,
+                            assign);
+                } else {
+                    Capability boundCap = curCap != null ? Capability.join(curCap, rhsCap) : rhsCap;
+                    if (assignedVal != null
+                            && assignedVal.sourceBinding() != null
+                            && rhsCap.isUnique()) {
+                        Capability demoted =
+                                rhsCap.isConst() ? Capability.CONST_SHARED : Capability.MUT_SHARED;
+                        w.flow.setBindingCap(assignedVal.sourceBinding(), demoted);
+                        boundCap = curCap != null ? Capability.join(curCap, demoted) : demoted;
+                    }
+                    w.flow.setBindingCap(decl, boundCap);
+                }
+                Capability finalCap = w.flow.bindingCap(decl);
+                ValueRef next = w.bindLocalRef(decl, assignedVal, dType, finalCap);
+                w.flow.env.put(decl, next);
+                return EvalResult.of(next, rhsCap);
+            }
+            if (declFn > 0
+                    && w.frameChain.contains(declFn)
+                    && !w.ec.escapedCapturedLocals.contains(decl)) {
+                w.accum.frameWriteOwners.add(declFn);
+                w.accum.markNonThreadsafe("writes mutable variable '" + assignedName + "'");
+                Type dType = info != null ? info.type() : assign.type();
+                InitEffectAnalyzer.checkOuterVarAssign(
+                        w, decl, info, assignedVal, rhsCap, rhsType, dType, assignedName, assign);
+                w.accum.recordAssignedOuterVar(
+                        decl,
+                        w.flow.heap,
+                        assignedVal,
+                        w.ec.javaResolver.isDeeplyImmutable(dType),
+                        w.config.paramCount());
+                recordFrameOuterVarAssign(w, declFn, assignedName, assignedVal, assign);
+                return EvalResult.of(assignedVal, rhsCap);
+            }
+            if (w.isCapturedClassDef(decl)) {
+                Type dType = info != null ? info.type() : assign.type();
+                EffectEscapeRules.recordCapturedClassVarAssign(
+                        w.state,
+                        assignedVal,
+                        rhsCap,
+                        w.ec.bindingCapabilities.get(decl),
+                        rhsType,
+                        dType,
+                        assignedName,
+                        assign,
+                        w);
+                return EvalResult.of(assignedVal, rhsCap);
+            }
+            w.accum.hermetic = false;
+            w.accum.markNonThreadsafe("writes mutable variable '" + assignedName + "'");
+            Type dType = info != null ? info.type() : assign.type();
+            InitEffectAnalyzer.checkOuterVarAssign(
+                    w, decl, info, assignedVal, rhsCap, rhsType, dType, assignedName, assign);
+            if (assignedVal != null
+                    && assignedVal.sourceBinding() != null
+                    && w.flow.heap.isOwnedShell(assignedVal)) {
+                EffectEscapeRules.demoteToShared(w.state, assignedVal);
+            }
+            w.markStoredRef(assignedVal, "outer variable " + assignedName, assign);
+            return EvalResult.of(assignedVal, rhsCap);
+        }
+        w.accum.hermetic = false;
+        w.accum.markNonThreadsafe("writes mutable variable '" + assignedName + "'");
+        return EvalResult.of(assignedVal, rhsCap);
+    }
+
+    private static void recordFrameOuterVarAssign(
+            CoreEffectAnalyzer w,
+            int targetDeclFn,
+            String assignedName,
+            ValueRef value,
+            Object atKey) {
+        EffectEscapeRules.recordFrameOuterVarAssign(
+                w.state,
+                targetDeclFn,
+                assignedName,
+                value,
+                atKey,
+                w,
+                ob -> ob instanceof BindingId b ? w.enclosingFunctionOfDecl(b) : 0);
+    }
+
+    static EvalResult evalMemberAssign(
+            CoreEffectAnalyzer w,
+            TypedExpr assign,
+            TypedExpr recv,
+            String assignedName,
+            String compoundOp,
+            TypedExpr rhsExpr) {
+        w.accum.stmtHasSideEffect = true;
+        EvalResult recvEval = w.eval(recv);
+        ValueRef recvRef = recvEval.ref();
+        Capability recvCap = recvEval.cap();
+        Type recvType = w.effectiveType(recv);
+        Capability fieldCap =
+                MemberReadEffectAnalyzer.resolveMemberFieldCapability(w, recvType, assignedName);
+        EvalResult rhsEval;
+        boolean rhsThrew;
+        w.flow.pushOperand(recvRef);
+        try {
+            boolean prevNothrow = w.accum.nothrow;
+            w.accum.nothrow = true;
+            rhsEval = w.eval(rhsExpr);
+            if (compoundOp != null) {
+                Type lhsType = memberTypeForCompoundAssign(w, recvType, assignedName, assign);
+                boolean encapThis =
+                        InitEffectAnalyzer.isDirectThisExpr(recv)
+                                && w.isEncapsulatedPrivateField(assignedName);
+                ValueRef lhsRef =
+                        w.ec.javaResolver.isDeeplyImmutable(lhsType)
+                                ? ValueRef.EMPTY
+                                : w.readFieldRef(recvRef, assignedName, encapThis);
+                Capability lhsCap = Capability.adapt(recvCap, fieldCap);
+                rhsEval =
+                        OperatorAndLoopEffectAnalyzer.checkCompoundAssignEffects(
+                                w,
+                                compoundOp,
+                                lhsType,
+                                lhsRef,
+                                lhsCap,
+                                rhsEval,
+                                assign,
+                                recv,
+                                rhsExpr);
+            }
+            rhsThrew = !w.accum.nothrow;
+            w.accum.nothrow = prevNothrow && w.accum.nothrow;
+        } finally {
+            w.flow.popOperand();
+        }
+        ValueRef rhs = rhsEval.ref();
+        Capability rhsCap = rhsEval.cap();
+        if (rhsThrew) {
+            w.flow.recordActiveTryUnwinds();
+        }
+        if (recvType == Type.ERROR
+                || recvType == Type.ANY
+                || Type.containsNull(recvType)
+                || Type.isCoreScalar(recvType)
+                || recvType instanceof Type.Function) {
+            if (recvType != Type.ERROR) {
+                MatchEffectAnalyzer.checkCaseFieldAssign(w, assignedName, assign);
+            }
+            return EvalResult.of(rhs, rhsCap);
+        }
+        Type rhsType = compoundOp != null ? assign.type() : w.effectiveType(rhsExpr);
+        if (recvType instanceof Type.JavaClassValue
+                || recvType instanceof Type.ClassValue
+                || recvType instanceof Type.Module) {
+            w.accum.hermetic = false;
+            MemberReadEffectAnalyzer.checkStaticMemberAssign(
+                    w, recvType, assignedName, rhs, rhsCap, rhsType, assign);
+            if (rhs != null && rhs.sourceBinding() != null && w.flow.heap.isOwnedShell(rhs)) {
+                EffectEscapeRules.demoteToShared(w.state, rhs);
+            }
+            w.markStoredRef(rhs, "static member " + assignedName, assign);
+            return EvalResult.of(rhs, rhsCap);
+        }
+        boolean isDirectThis = InitEffectAnalyzer.isDirectThisExpr(recv);
+        if (w.flow.constructingSelf && isDirectThis) {
+            MatchEffectAnalyzer.checkCaseConstructingFieldAssign(w, recv, assignedName, assign);
+            w.checkTransfer(
+                    rhs,
+                    rhsCap,
+                    fieldCap,
+                    rhsType,
+                    assign.type(),
+                    "field ." + assignedName,
+                    assign);
+            TypeDescriptor tn = w.ownerTypeDecl != null ? w.ownerTypeDecl.typeDescriptor() : null;
+            w.recordPrivateFieldWrite(tn, assignedName, rhs);
+            ValueRef stored =
+                    InitEffectAnalyzer.recordConstructingFieldStore(
+                            w, rhs, rhsType, assignedName, assign);
+            return EvalResult.of(stored, rhsCap);
+        }
+        if (isDirectThis) {
+            TypeDescriptor tn = w.ownerTypeDecl != null ? w.ownerTypeDecl.typeDescriptor() : null;
+            w.recordPrivateFieldWrite(tn, assignedName, rhs);
+        } else {
+            for (Type m : Type.membersOf(recvType)) {
+                if (m instanceof Type.Instance inst) {
+                    w.ec.disqualifyPrivateField(inst.descriptor(), assignedName);
+                }
+            }
+        }
+        if (!recvCap.isMut()
+                && !(w.flow.constructingSelf && isDirectThis)
+                && assign.type() != Type.ERROR
+                && !w.ec.host.hasTypeDiagnosticIn(assign.span())
+                && !EffectEscapeRules.canInferMutMemberAssign(w.state, recvRef)) {
+            w.reportOnce(
+                    "Cannot assign to field ."
+                            + assignedName
+                            + " through "
+                            + recvCap.display()
+                            + " reference",
+                    assign);
+        } else {
+            w.checkTransfer(
+                    rhs,
+                    rhsCap,
+                    fieldCap,
+                    rhsType,
+                    assign.type(),
+                    "field ." + assignedName,
+                    assign);
+        }
+        boolean encapThis = isDirectThis && w.isEncapsulatedPrivateField(assignedName);
+        boolean writesRef =
+                !w.ec.javaResolver.isDeeplyImmutable(rhsType)
+                        && !(encapThis && w.isUnattachedUniqueOrImmutable(rhs, rhsType, assign));
+        w.recordTargetMutation(
+                recvRef, recv, "field assignment ." + assignedName, assign, true, writesRef);
+        w.markStoredIntoField(recvRef, rhs, rhsType, assignedName, encapThis, assign);
+        return EvalResult.of(rhs, rhsCap);
+    }
+
+    private static Type memberTypeForCompoundAssign(
+            CoreEffectAnalyzer w, Type recvType, String fieldName, TypedExpr assign) {
+        List<Type> memberTypes = new ArrayList<>();
+        for (Type m : Type.membersOf(recvType)) {
+            if (m instanceof Type.Instance inst) {
+                TypeDescriptor.Member member = w.ec.host.findMember(inst.descriptor(), fieldName);
+                if (member != null) {
+                    memberTypes.add(w.ec.host.memberType(inst.descriptor(), member));
+                }
+            }
+        }
+        if (!memberTypes.isEmpty()) {
+            return memberTypes.size() == 1 ? memberTypes.get(0) : Type.union(memberTypes);
+        }
+        return assign.type();
+    }
+
+    static EvalResult checkCompoundAssignEffects(
+            CoreEffectAnalyzer w,
+            String op,
+            Type lhsType,
+            ValueRef lhsRef,
+            Capability lhsCap,
+            EvalResult rhsEval,
+            TypedExpr assign,
+            TypedExpr recv,
+            TypedExpr rhsExpr) {
+        return OperatorAndLoopEffectAnalyzer.checkCompoundAssignEffects(
+                w, op, lhsType, lhsRef, lhsCap, rhsEval, assign, recv, rhsExpr);
+    }
+}

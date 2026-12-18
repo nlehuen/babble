@@ -186,7 +186,7 @@ final class CollectionEffectAnalyzer {
                     staysUnique = ec.javaResolver.isDeeplyImmutable(arr.element());
                 } else if (fromType instanceof Type.JavaInstance ji) {
                     if (java.lang.Iterable.class.isAssignableFrom(ji.type())) {
-                        EffectChecker.JavaCallProfile iterProf =
+                        JavaCallProfile iterProf =
                                 ec.javaResolver.resolveJavaMethodProfile(
                                         ji.type(),
                                         "iterator",
@@ -317,7 +317,7 @@ final class CollectionEffectAnalyzer {
                 Type fromType = rawType;
                 if (fromType instanceof Type.JavaInstance ji) {
                     if (java.lang.Iterable.class.isAssignableFrom(ji.type())) {
-                        EffectChecker.JavaCallProfile iterProf =
+                        JavaCallProfile iterProf =
                                 ec.javaResolver.resolveJavaMethodProfile(
                                         ji.type(),
                                         "iterator",
@@ -343,7 +343,7 @@ final class CollectionEffectAnalyzer {
                             terminating = false;
                         }
                     } else if (java.util.Map.class.isAssignableFrom(ji.type())) {
-                        EffectChecker.JavaCallProfile entryProf =
+                        JavaCallProfile entryProf =
                                 ec.javaResolver.resolveJavaMethodProfile(
                                         ji.type(),
                                         "entrySet",
@@ -543,7 +543,7 @@ final class CollectionEffectAnalyzer {
                     TypeDescriptor.Member mem = ec.host.findMember(inst.descriptor(), method);
                     if (mem != null && mem.hasFunction) {
                         int mcid = ec.host.memberCallableId(mem);
-                        EffectChecker.CallableSummary cs = mcid > 0 ? ec.summaries.get(mcid) : null;
+                        CallableSummary cs = mcid > 0 ? ec.summaries.get(mcid) : null;
                         if (cs != null) {
                             eff = CallContract.joinEffects(eff, cs.effects());
                             continue;
@@ -706,7 +706,7 @@ final class CollectionEffectAnalyzer {
         if (cid <= 0) {
             cid = w.tree.typingFacts().functionLiteralId(tf);
         }
-        EffectChecker.CallableSummary sum = cid > 0 ? ec.summaries.get(cid) : null;
+        CallableSummary sum = cid > 0 ? ec.summaries.get(cid) : null;
         EffectSet iterEff = sum != null ? sum.effects() : tf.effects();
         boolean iterReturnsAlias;
         if (sum != null) {
@@ -765,7 +765,7 @@ final class CollectionEffectAnalyzer {
                 if (cid <= 0) {
                     cid = w.tree.typingFacts().functionLiteralId(fn);
                 }
-                EffectChecker.CallableSummary sum = cid > 0 ? ec.summaries.get(cid) : null;
+                CallableSummary sum = cid > 0 ? ec.summaries.get(cid) : null;
                 EffectSet eff = sum != null ? sum.effects() : fn.effects();
                 if (sum != null) {
                     w.applyCallableSummaryEffects(sum);
@@ -1125,7 +1125,7 @@ final class CollectionEffectAnalyzer {
                 resolvedMethod != null
                         ? resolvedMethod.getDeclaringClass()
                         : rangeRuntimeClass(elemType);
-        EffectChecker.JavaCallProfile prof =
+        JavaCallProfile prof =
                 ec.javaResolver.resolveJavaMethodProfile(ownerClass, methodName, resolvedMethod);
         EffectSet eff = prof.effects();
         if ("step".equals(methodName)

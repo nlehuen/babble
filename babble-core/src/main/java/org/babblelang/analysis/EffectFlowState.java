@@ -677,8 +677,7 @@ final class EffectFlowState {
             }
         }
 
-        SymbolicEffectSummary build(
-                EffectChecker.CallableSummary residual, EffectSet[] defaultCbEffects) {
+        SymbolicEffectSummary build(CallableSummary residual, EffectSet[] defaultCbEffects) {
             return new SymbolicEffectSummary(
                     residual,
                     false,

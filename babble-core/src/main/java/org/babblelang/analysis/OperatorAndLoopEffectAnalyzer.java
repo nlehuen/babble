@@ -275,7 +275,7 @@ final class OperatorAndLoopEffectAnalyzer {
         }
         if (nextFn != null) {
             int cid = w.tree.typingFacts().functionLiteralId(nextFn);
-            EffectChecker.CallableSummary sum = cid > 0 ? ec.summaries.get(cid) : null;
+            CallableSummary sum = cid > 0 ? ec.summaries.get(cid) : null;
             Capability retCap = nextFn.returnCapability();
             if (sum != null && sum.returnCapability() != null) {
                 var tc = w.tree.callable(cid);
@@ -583,7 +583,7 @@ final class OperatorAndLoopEffectAnalyzer {
             Capability rawArgCap,
             Type resType) {
         EffectChecker ec = w.ec;
-        EffectChecker.CallableSummary sum = targetCid > 0 ? ec.summaries.get(targetCid) : null;
+        CallableSummary sum = targetCid > 0 ? ec.summaries.get(targetCid) : null;
         EffectSet eff = sum != null ? sum.effects() : tf.effects();
         if (sum != null) {
             w.applyCallableSummaryEffects(sum);
@@ -599,8 +599,7 @@ final class OperatorAndLoopEffectAnalyzer {
                 for (Type member : Type.membersOf(Type.withoutNull(argT))) {
                     if (member instanceof Type.Function cbFn) {
                         int cbCid = w.tree.typingFacts().functionLiteralId(cbFn);
-                        EffectChecker.CallableSummary cbSum =
-                                cbCid > 0 ? ec.summaries.get(cbCid) : null;
+                        CallableSummary cbSum = cbCid > 0 ? ec.summaries.get(cbCid) : null;
                         if (cbSum != null) {
                             w.applyCallableSummaryEffects(cbSum);
                         } else {
@@ -974,7 +973,7 @@ final class OperatorAndLoopEffectAnalyzer {
                         curatedFinite = true;
                         curatedNothrow = true;
                     } else {
-                        EffectChecker.JavaCallProfile iterProf =
+                        JavaCallProfile iterProf =
                                 ec.javaResolver.resolveJavaMethodProfile(
                                         ji.type(),
                                         "iterator",
@@ -1035,8 +1034,7 @@ final class OperatorAndLoopEffectAnalyzer {
                 if (iteratorFn != null) {
                     applyJavaIteratorMethodEffects(w, iteratorFn.result());
                     int iterCid = w.tree.typingFacts().functionLiteralId(iteratorFn);
-                    EffectChecker.CallableSummary iterSum =
-                            iterCid > 0 ? ec.summaries.get(iterCid) : null;
+                    CallableSummary iterSum = iterCid > 0 ? ec.summaries.get(iterCid) : null;
                     EffectSet iterEff = iterSum != null ? iterSum.effects() : iteratorFn.effects();
                     if (iterSum != null) {
                         w.applyCallableSummaryEffects(iterSum);
@@ -1083,8 +1081,7 @@ final class OperatorAndLoopEffectAnalyzer {
                 boolean iterReturnsAlias = true;
                 if (iteratorFn != null) {
                     int iterCid = w.tree.typingFacts().functionLiteralId(iteratorFn);
-                    EffectChecker.CallableSummary iterSum =
-                            iterCid > 0 ? ec.summaries.get(iterCid) : null;
+                    CallableSummary iterSum = iterCid > 0 ? ec.summaries.get(iterCid) : null;
                     EffectSet iterEff = iterSum != null ? iterSum.effects() : iteratorFn.effects();
                     if (iterSum != null) {
                         w.applyCallableSummaryEffects(iterSum);
@@ -1126,8 +1123,7 @@ final class OperatorAndLoopEffectAnalyzer {
                 boolean sharedIter = false;
                 if (hasNextFn != null) {
                     int hnCid = w.tree.typingFacts().functionLiteralId(hasNextFn);
-                    EffectChecker.CallableSummary hnSum =
-                            hnCid > 0 ? ec.summaries.get(hnCid) : null;
+                    CallableSummary hnSum = hnCid > 0 ? ec.summaries.get(hnCid) : null;
                     EffectSet hnEff = hnSum != null ? hnSum.effects() : hasNextFn.effects();
                     if (hnSum != null) {
                         w.accum.applyLocallyOwnedMutEffects(hnSum.effects());
@@ -1142,8 +1138,7 @@ final class OperatorAndLoopEffectAnalyzer {
                 }
                 if (nextFn != null) {
                     int nxCid = w.tree.typingFacts().functionLiteralId(nextFn);
-                    EffectChecker.CallableSummary nxSum =
-                            nxCid > 0 ? ec.summaries.get(nxCid) : null;
+                    CallableSummary nxSum = nxCid > 0 ? ec.summaries.get(nxCid) : null;
                     EffectSet nxEff = nxSum != null ? nxSum.effects() : nextFn.effects();
                     if (nxSum != null) {
                         w.accum.applyLocallyOwnedMutEffects(nxSum.effects());
@@ -1185,8 +1180,7 @@ final class OperatorAndLoopEffectAnalyzer {
                 if (hasNextFn != null) {
                     w.applyEffects(hasNextFn.effects());
                     int hnCid = w.tree.typingFacts().functionLiteralId(hasNextFn);
-                    EffectChecker.CallableSummary hnSum =
-                            hnCid > 0 ? ec.summaries.get(hnCid) : null;
+                    CallableSummary hnSum = hnCid > 0 ? ec.summaries.get(hnCid) : null;
                     if ((hnSum != null && hnSum.throwsJavaError())
                             || (hnSum == null && !hasNextFn.effects().isNothrow())) {
                         w.accum.throwsJavaError = true;
@@ -1211,7 +1205,7 @@ final class OperatorAndLoopEffectAnalyzer {
                 if (nextFn != null) {
                     w.applyEffects(nextFn.effects());
                     int nCid = w.tree.typingFacts().functionLiteralId(nextFn);
-                    EffectChecker.CallableSummary nSum = nCid > 0 ? ec.summaries.get(nCid) : null;
+                    CallableSummary nSum = nCid > 0 ? ec.summaries.get(nCid) : null;
                     if ((nSum != null && nSum.throwsJavaError())
                             || (nSum == null && !nextFn.effects().isNothrow())) {
                         w.accum.throwsJavaError = true;

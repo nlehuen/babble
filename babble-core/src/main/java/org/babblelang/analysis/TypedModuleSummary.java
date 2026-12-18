@@ -27,7 +27,7 @@ final class TypedModuleSummary {
      * callable, backed by {@link SymbolicEffectSummary} ({@code BIP027-I4}).
      */
     record CallableEffectTemplate(SymbolicEffectSummary summary) {
-        EffectChecker.CallableSummary base() {
+        CallableSummary base() {
             return summary.base;
         }
     }
@@ -42,14 +42,14 @@ final class TypedModuleSummary {
             Map<ParserRuleContext, Type> memberTypes,
             Map<ParserRuleContext, Object> staticSingletons,
             AxiomData.AxiomTable axioms,
-            Map<ParserRuleContext, EffectChecker.CallableSummary> callableSummaries) {}
+            Map<ParserRuleContext, CallableSummary> callableSummaries) {}
 
     /** AST-free summary of one constructor overload ({@code BIP040}). */
     record ConstructorSignature(
             boolean isPrimary,
             boolean isPrivate,
             List<Type.Parameter> params,
-            EffectChecker.CallableSummary summary) {
+            CallableSummary summary) {
         ConstructorSignature {
             params = params != null ? List.copyOf(params) : List.of();
         }
@@ -81,7 +81,7 @@ final class TypedModuleSummary {
     private final Map<TypeDescriptor, Map<String, Type>> memberTypes;
     private final Map<TypeDescriptor, Map<String, SourceSpan>> memberSpans;
     private final Map<TypeDescriptor, List<Type.Parameter>> constructorParams;
-    private final Map<TypeDescriptor, EffectChecker.CallableSummary> constructorSummaries;
+    private final Map<TypeDescriptor, CallableSummary> constructorSummaries;
     private final Map<TypeDescriptor, List<ConstructorSignature>> constructorSignatures;
     private final Map<Type.Function, CallableEffectTemplate> callableTemplates;
     private final AxiomData.AxiomTable exportedAxioms;
@@ -97,7 +97,7 @@ final class TypedModuleSummary {
             Map<TypeDescriptor, Map<String, Type>> memberTypes,
             Map<TypeDescriptor, Map<String, SourceSpan>> memberSpans,
             Map<TypeDescriptor, List<Type.Parameter>> constructorParams,
-            Map<TypeDescriptor, EffectChecker.CallableSummary> constructorSummaries,
+            Map<TypeDescriptor, CallableSummary> constructorSummaries,
             Map<TypeDescriptor, List<ConstructorSignature>> constructorSignatures,
             Map<Type.Function, CallableEffectTemplate> callableTemplates,
             AxiomData.AxiomTable exportedAxioms,
@@ -161,8 +161,7 @@ final class TypedModuleSummary {
         Map<TypeDescriptor, Map<String, Type>> memberTypes = new IdentityHashMap<>();
         Map<TypeDescriptor, Map<String, SourceSpan>> memberSpans = new IdentityHashMap<>();
         Map<TypeDescriptor, List<Type.Parameter>> constructorParams = new IdentityHashMap<>();
-        Map<TypeDescriptor, EffectChecker.CallableSummary> constructorSummaries =
-                new IdentityHashMap<>();
+        Map<TypeDescriptor, CallableSummary> constructorSummaries = new IdentityHashMap<>();
         Map<TypeDescriptor, List<ConstructorSignature>> constructorSignatures =
                 new IdentityHashMap<>();
         for (TypeNode node : pass.types) {
@@ -218,8 +217,7 @@ final class TypedModuleSummary {
                     constructorParams.put(desc, List.copyOf(params));
                 }
                 if (checker.effectChecker != null) {
-                    EffectChecker.CallableSummary cs =
-                            checker.effectChecker.constructorSummary(desc, 0);
+                    CallableSummary cs = checker.effectChecker.constructorSummary(desc, 0);
                     if (cs != null) {
                         constructorSummaries.put(desc, cs);
                     }
@@ -230,7 +228,7 @@ final class TypedModuleSummary {
                     for (int ci = 0; ci < ctorCount; ci++) {
                         TypeDescriptor.Constructor c = desc.constructors.get(ci);
                         List<Type.Parameter> cp = checker.constructorParameters(desc, ci);
-                        EffectChecker.CallableSummary csum =
+                        CallableSummary csum =
                                 checker.effectChecker != null
                                         ? checker.effectChecker.constructorSummary(desc, ci)
                                         : null;
@@ -390,7 +388,7 @@ final class TypedModuleSummary {
         return constructorParams.get(node);
     }
 
-    EffectChecker.CallableSummary constructorSummary(TypeDescriptor node) {
+    CallableSummary constructorSummary(TypeDescriptor node) {
         return constructorSummaries.get(node);
     }
 
@@ -422,7 +420,7 @@ final class TypedModuleSummary {
         return constructorParams;
     }
 
-    Map<TypeDescriptor, EffectChecker.CallableSummary> constructorSummariesMap() {
+    Map<TypeDescriptor, CallableSummary> constructorSummariesMap() {
         return constructorSummaries;
     }
 

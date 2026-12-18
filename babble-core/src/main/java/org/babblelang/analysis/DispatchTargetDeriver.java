@@ -1240,7 +1240,7 @@ final class DispatchTargetDeriver {
     private boolean isApplicableJavaArg(Class<?> paramType, TypedExpr.CallArg arg) {
         Type argType = rawType(arg.expr());
         return arg.namedParam() == null
-                && JavaTypeBridge.guaranteedApplicable(paramType, argType)
+                && JavaApplicability.guaranteedApplicable(paramType, argType)
                 && JavaTypeBridge.supportedStaticJavaArg(paramType, argType);
     }
 

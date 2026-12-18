@@ -63,7 +63,7 @@ final class JavaCallLowering {
             String[] argLabels,
             ValueRef[] argRefs,
             Type resType) {
-        EffectChecker.JavaCallProfile profile =
+        JavaCallProfile profile =
                 ec.javaResolver.resolveJavaMethodProfile(m.getDeclaringClass(), m.getName(), m);
         return applyJavaCall(
                 ec,
@@ -175,7 +175,7 @@ final class JavaCallLowering {
             String[] argLabels,
             ValueRef[] argRefs,
             Type resType) {
-        EffectChecker.JavaCallProfile profile =
+        JavaCallProfile profile =
                 ec.javaResolver.resolveJavaMethodProfile(rm.getDeclaringClass(), rm.getName(), rm);
         TypedExpr instanceRecv = Modifier.isStatic(rm.getModifiers()) ? null : receiverExpr;
         return applyJavaCall(
@@ -216,7 +216,7 @@ final class JavaCallLowering {
             String[] argLabels,
             ValueRef[] argRefs,
             Type resType) {
-        EffectChecker.JavaCallProfile profile =
+        JavaCallProfile profile =
                 ec.javaResolver.resolveJavaMethodProfile(jm.owner(), jm.name(), null);
         Class<?>[] samTypes = findOverloadSamTypes(jm.owner(), jm.name(), argExprs.length);
         boolean isClassRecv =
@@ -267,7 +267,7 @@ final class JavaCallLowering {
             String[] argLabels,
             ValueRef[] argRefs,
             Type resType) {
-        EffectChecker.JavaCallProfile profile =
+        JavaCallProfile profile =
                 ec.javaResolver.resolveJavaConstructorProfile(rc.getDeclaringClass(), rc);
         return applyJavaCall(
                 ec,
@@ -386,8 +386,7 @@ final class JavaCallLowering {
             return EvalResult.of(
                     fresh, samArgBorrowed ? Capability.MUT_BORROWED : Capability.MUT_UNIQUE);
         }
-        EffectChecker.JavaCallProfile profile =
-                ec.javaResolver.resolveJavaConstructorProfile(jcv.type(), null);
+        JavaCallProfile profile = ec.javaResolver.resolveJavaConstructorProfile(jcv.type(), null);
         return applyJavaCall(
                 ec,
                 w,
@@ -417,7 +416,7 @@ final class JavaCallLowering {
             CallTargetResolver resolver,
             TypedExpr call,
             String calleeLabel,
-            EffectChecker.JavaCallProfile profile,
+            JavaCallProfile profile,
             Class<?> owner,
             String methodName,
             Class<?>[] javaParamTypes,
@@ -463,7 +462,7 @@ final class JavaCallLowering {
             TypedExpr call,
             String calleeLabel,
             Type calleeType,
-            EffectChecker.JavaCallProfile profile,
+            JavaCallProfile profile,
             Class<?> owner,
             String methodName,
             Class<?>[] javaParamTypes,
@@ -911,7 +910,7 @@ final class JavaCallLowering {
         for (Type m : Type.membersOf(Type.withoutNull(argType))) {
             if (m instanceof Type.Function fn && !ec.javaResolver.isDeeplyImmutable(fn.result())) {
                 int cid = ec.callableIdOf(fn);
-                EffectChecker.CallableSummary sum = cid > 0 ? ec.summaries.get(cid) : null;
+                CallableSummary sum = cid > 0 ? ec.summaries.get(cid) : null;
                 org.babblelang.analysis.typed.TypedCallable tc =
                         cid > 0 ? w.tree.callable(cid) : null;
                 Capability cbRetCap =
@@ -1041,7 +1040,7 @@ final class JavaCallLowering {
     private static Capability computeJavaCallReturnCap(
             EffectChecker ec,
             CoreEffectAnalyzer w,
-            EffectChecker.JavaCallProfile profile,
+            JavaCallProfile profile,
             String methodName,
             java.lang.reflect.Type[] genericParamTypes,
             CallContract.SlotMode[] effectiveParamModes,
@@ -1409,7 +1408,7 @@ final class JavaCallLowering {
 
     private static CallContract.ReturnRecipe buildJavaReturnRecipe(
             EffectChecker ec,
-            EffectChecker.JavaCallProfile profile,
+            JavaCallProfile profile,
             Class<?> owner,
             String methodName,
             boolean hasReceiver,
@@ -1503,7 +1502,7 @@ final class JavaCallLowering {
         EffectSet contractEffects = contract.effects();
         Method contractMethod =
                 JavaEffectResolver.lookupPublicMethod(contract.ownerClass(), contract.name());
-        EffectChecker.JavaCallProfile resolvedProfile =
+        JavaCallProfile resolvedProfile =
                 ec.javaResolver.resolveJavaMethodProfile(
                         contract.ownerClass(), contract.name(), contractMethod);
         if (resolvedProfile != null) {
@@ -1566,7 +1565,7 @@ final class JavaCallLowering {
             int cid = ec.callableIdOf(fn);
             boolean immRet = ec.javaResolver.isDeeplyImmutable(fn.result());
             if (cid > 0 && ec.summaries.containsKey(cid)) {
-                EffectChecker.CallableSummary sum = ec.summaries.get(cid);
+                CallableSummary sum = ec.summaries.get(cid);
                 ValueRef retRef =
                         immRet
                                 ? ValueRef.EMPTY
@@ -1600,13 +1599,13 @@ final class JavaCallLowering {
                     false,
                     immRet || argRef == null ? ValueRef.EMPTY : argRef.withoutSourceBinding(),
                     immRet,
-                    EffectChecker.EMPTY_SUMMARY_BITS);
+                    CallableSummary.EMPTY_BITS);
         }
         if (unwrapped instanceof Type.Instance inst && sam != null) {
             TypeDescriptor.Member impl = ec.host.findMember(inst.descriptor(), sam.getName());
             int implCid = impl != null ? ec.host.memberCallableId(impl) : 0;
             if (implCid > 0 && ec.summaries.containsKey(implCid)) {
-                EffectChecker.CallableSummary sum = ec.summaries.get(implCid);
+                CallableSummary sum = ec.summaries.get(implCid);
                 ValueRef retRef =
                         (sum.returnThis() || sum.returnExternal()) && argRef != null
                                 ? argRef.withoutSourceBinding()
@@ -1647,7 +1646,7 @@ final class JavaCallLowering {
                         false,
                         immRet || argRef == null ? ValueRef.EMPTY : argRef.withoutSourceBinding(),
                         immRet,
-                        EffectChecker.EMPTY_SUMMARY_BITS);
+                        CallableSummary.EMPTY_BITS);
             }
             return CallTransfer.CallbackCandidate.UNKNOWN;
         }
@@ -1689,7 +1688,7 @@ final class JavaCallLowering {
             EffectChecker ec,
             CoreEffectAnalyzer w,
             int targetCid,
-            EffectChecker.CallableSummary sum,
+            CallableSummary sum,
             ValueRef argRef) {
         ValueRef out = ValueRef.EMPTY;
         Set<BindingId> retLocals = targetCid > 0 ? ec.returnedFrameLocals.get(targetCid) : null;

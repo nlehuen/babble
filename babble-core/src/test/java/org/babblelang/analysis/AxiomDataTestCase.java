@@ -251,7 +251,7 @@ public class AxiomDataTestCase {
         Method size = Base.class.getMethod("size");
         AxiomData.MemberAxiom m = lookup(t, Base.class, "size", size);
         assertEquals("size", m.name());
-        EffectChecker.JavaCallProfile profile = m.toProfile(size);
+        JavaCallProfile profile = m.toProfile(size);
         assertEquals(Purity.PURE, profile.purity());
         assertTrue(profile.explicitNothrow());
 

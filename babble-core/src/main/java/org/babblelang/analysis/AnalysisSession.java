@@ -54,7 +54,7 @@ public final class AnalysisSession {
     AxiomData.AxiomTable axioms = AxiomData.AxiomTable.EMPTY;
 
     /** Converged caller-visible summaries of functions and constructors from earlier inputs. */
-    final Map<ParserRuleContext, EffectChecker.CallableSummary> callableSummaries = new HashMap<>();
+    final Map<ParserRuleContext, CallableSummary> callableSummaries = new HashMap<>();
 
     /**
      * Detached type-node and HOF effect summaries from earlier inputs and their imports
@@ -65,7 +65,7 @@ public final class AnalysisSession {
     final Map<TypeDescriptor, List<Type>> parentTypes = new HashMap<>();
     final Map<TypeDescriptor, Map<String, Type>> typeMemberTypes = new HashMap<>();
     final Map<TypeDescriptor, List<Type.Parameter>> constructorParams = new HashMap<>();
-    final Map<TypeDescriptor, EffectChecker.CallableSummary> constructorSummaries = new HashMap<>();
+    final Map<TypeDescriptor, CallableSummary> constructorSummaries = new HashMap<>();
     final Map<TypeDescriptor, List<TypedModuleSummary.ConstructorSignature>> constructorSignatures =
             new HashMap<>();
     final Map<Type.Function, TypedModuleSummary.CallableEffectTemplate> callableTemplates =

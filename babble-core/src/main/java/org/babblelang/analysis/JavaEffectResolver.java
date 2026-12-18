@@ -48,22 +48,21 @@ final class JavaEffectResolver {
     private final HostEffects hostEffects;
     private final EffectHost host;
     private final Supplier<AxiomData.AxiomTable> localAxioms;
-    private final Function<TypeDescriptor.Member, EffectChecker.CallableSummary>
-            memberSummaryLookup;
+    private final Function<TypeDescriptor.Member, CallableSummary> memberSummaryLookup;
     private final Set<String> reportedRedundantAxioms = new HashSet<>();
 
     JavaEffectResolver(
             HostEffects hostEffects,
             EffectHost host,
             Supplier<AxiomData.AxiomTable> localAxioms,
-            Function<TypeDescriptor.Member, EffectChecker.CallableSummary> memberSummaryLookup) {
+            Function<TypeDescriptor.Member, CallableSummary> memberSummaryLookup) {
         this.hostEffects = hostEffects;
         this.host = host;
         this.localAxioms = localAxioms;
         this.memberSummaryLookup = memberSummaryLookup;
     }
 
-    EffectChecker.JavaCallProfile resolveJavaMethodProfile(
+    JavaCallProfile resolveJavaMethodProfile(
             Class<?> owner, String methodName, Method exactMethod) {
         AxiomData.AxiomTable axioms = localAxioms.get();
         // Tier 1: File / module / session axioms (BIP019, BIP030).
@@ -143,7 +142,7 @@ final class JavaEffectResolver {
         }
         // Tier 8: Unconstrained default.
         int paramCount = exactMethod != null ? exactMethod.getParameterCount() : 0;
-        return new EffectChecker.JavaCallProfile(
+        return new JavaCallProfile(
                 EffectSet.EMPTY,
                 false,
                 false,
@@ -152,8 +151,7 @@ final class JavaEffectResolver {
                 false);
     }
 
-    EffectChecker.JavaCallProfile resolveJavaConstructorProfile(
-            Class<?> owner, Constructor<?> exactCtor) {
+    JavaCallProfile resolveJavaConstructorProfile(Class<?> owner, Constructor<?> exactCtor) {
         AxiomData.AxiomTable axioms = localAxioms.get();
         // Tier 1: File / module / session constructor axioms (BIP019, BIP030).
         if (!axioms.isEmpty()) {
@@ -210,7 +208,7 @@ final class JavaEffectResolver {
             }
         }
         // Tier 8: Unconstrained default.
-        return new EffectChecker.JavaCallProfile(
+        return new JavaCallProfile(
                 EffectSet.EMPTY,
                 false,
                 false,
@@ -237,7 +235,7 @@ final class JavaEffectResolver {
         }
     }
 
-    EffectChecker.JavaCallProfile resolveJavaMethodForCallableSatisfies(
+    JavaCallProfile resolveJavaMethodForCallableSatisfies(
             Type.JavaMethod jm, List<Type.Parameter> targetParams) {
         Method exact =
                 JavaTypeBridge.resolveMethodForTarget(
@@ -321,7 +319,7 @@ final class JavaEffectResolver {
     }
 
     Type.Function applySamJavaEffects(Method samMethod, Type.Function rawSam) {
-        EffectChecker.JavaCallProfile profile =
+        JavaCallProfile profile =
                 resolveJavaMethodProfile(
                         samMethod.getDeclaringClass(), samMethod.getName(), samMethod);
         if (profile.effects().isUnconstrained()
@@ -391,7 +389,7 @@ final class JavaEffectResolver {
             TypeDescriptor.Member custom = host.findMember(node, "toString");
             if (custom != null && custom.hasFunction) {
                 if (!node.isInterface()) {
-                    EffectChecker.CallableSummary cs = memberSummaryLookup.apply(custom);
+                    CallableSummary cs = memberSummaryLookup.apply(custom);
                     if (cs != null) {
                         return cs.effects();
                     }
@@ -557,7 +555,7 @@ final class JavaEffectResolver {
             TypeDescriptor.Member custom = host.findMember(node, "hashCode");
             if (custom != null && custom.hasFunction) {
                 if (!node.isInterface()) {
-                    EffectChecker.CallableSummary cs = memberSummaryLookup.apply(custom);
+                    CallableSummary cs = memberSummaryLookup.apply(custom);
                     if (cs != null) {
                         return cs.effects();
                     }
@@ -857,7 +855,7 @@ final class JavaEffectResolver {
                 || el.isAnnotationPresent(IO.class);
     }
 
-    private static EffectChecker.JavaCallProfile profileFromAnnotations(
+    private static JavaCallProfile profileFromAnnotations(
             Executable exec, Class<?> classSource, boolean classLevelOnly) {
         int paramCount = exec != null ? exec.getParameterCount() : 0;
         boolean[] mutParams = new boolean[paramCount];
@@ -865,7 +863,7 @@ final class JavaEffectResolver {
         boolean[] uniqueParams = new boolean[paramCount];
         AnnotatedElement primary = (!classLevelOnly && exec != null) ? exec : classSource;
         if (primary.isAnnotationPresent(IO.class)) {
-            return new EffectChecker.JavaCallProfile(
+            return new JavaCallProfile(
                     EffectSet.IO_DECLARED,
                     false,
                     false,
@@ -946,7 +944,7 @@ final class JavaEffectResolver {
                         false,
                         explicitVolatile,
                         true);
-        return new EffectChecker.JavaCallProfile(
+        return new JavaCallProfile(
                 set,
                 mutReceiver,
                 borrowReceiver,
@@ -996,7 +994,7 @@ final class JavaEffectResolver {
         }
     }
 
-    EffectChecker.JavaCallProfile resolveJavaMethodProfile(Class<?> owner, String name) {
+    JavaCallProfile resolveJavaMethodProfile(Class<?> owner, String name) {
         return resolveJavaMethodProfile(owner, name, null);
     }
 

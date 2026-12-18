@@ -29,7 +29,7 @@ interface TypedEffectContext {
 
     EffectSet resolveCallEffects(TypedExpr call);
 
-    EffectChecker.CallableSummary constructorSummary(TypeDescriptor node, int ctorIndex);
+    CallableSummary constructorSummary(TypeDescriptor node, int ctorIndex);
 
     JavaEffectResolver javaResolver();
 

@@ -135,7 +135,7 @@ public final class BytecodeEffectAnalyzer {
                     List.copyOf(reasons));
         }
 
-        EffectChecker.JavaCallProfile toProfile(Executable exec) {
+        JavaCallProfile toProfile(Executable exec) {
             int pCount = exec != null ? exec.getParameterCount() : mutParams.length;
             boolean isCtor = exec instanceof Constructor<?>;
             boolean isStatic = isCtor || (exec != null && Modifier.isStatic(exec.getModifiers()));
@@ -144,7 +144,7 @@ public final class BytecodeEffectAnalyzer {
                     padOrCopy(borrowParams, pCount, !effects.isUnconstrained() && effects.isPure());
             boolean[] rp = padOrCopy(readParams, pCount, true);
             boolean[] up = new boolean[pCount];
-            return new EffectChecker.JavaCallProfile(
+            return new JavaCallProfile(
                     effects,
                     !isStatic && mutReceiver,
                     !isStatic && borrowReceiver,
@@ -1299,7 +1299,7 @@ public final class BytecodeEffectAnalyzer {
         }
 
         private Result resultFromAxiom(AxiomData.MemberAxiom ax, Executable exec, String reason) {
-            EffectChecker.JavaCallProfile prof = ax.toProfile(exec);
+            JavaCallProfile prof = ax.toProfile(exec);
             boolean retNonNull =
                     exec instanceof Constructor<?>
                             || ax.returnNullness() == JavaNullability.Nullness.NON_NULL;

@@ -209,7 +209,7 @@ public final class AxiomDumper {
                                 + String.join(", ", inferred.reasons())
                                 + ")";
             }
-            EffectChecker.JavaCallProfile prof = inferred.toProfile(exec);
+            JavaCallProfile prof = inferred.toProfile(exec);
             eff = prof.effects();
             mutRecv = prof.mutReceiver();
             borrowRecv = prof.borrowReceiver();
@@ -232,7 +232,7 @@ public final class AxiomDumper {
         } else if (curated != null) {
             boolean same = BytecodeEffectAnalyzer.isAtLeastAsStrongAs(inferred, curated, exec);
             comment = same ? "# curated, inferred the same" : "# curated";
-            EffectChecker.JavaCallProfile prof = curated.toProfile(exec);
+            JavaCallProfile prof = curated.toProfile(exec);
             eff = prof.effects();
             mutRecv = prof.mutReceiver();
             borrowRecv = prof.borrowReceiver();
@@ -258,7 +258,7 @@ public final class AxiomDumper {
             } else {
                 comment = "# inferred (" + String.join(", ", inferred.reasons()) + ")";
             }
-            EffectChecker.JavaCallProfile prof = inferred.toProfile(exec);
+            JavaCallProfile prof = inferred.toProfile(exec);
             eff = prof.effects();
             mutRecv = prof.mutReceiver();
             borrowRecv = prof.borrowReceiver();
