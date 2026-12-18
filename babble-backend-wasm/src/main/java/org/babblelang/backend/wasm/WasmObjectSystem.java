@@ -664,6 +664,55 @@ public final class WasmObjectSystem {
         return -1;
     }
 
+    /**
+     * The heap type a parameter of nominal type {@code desc} holds once classes are declared
+     * ({@code BIP071-D11}): like a field's (BIP025-D14), plus an {@code array of T}'s wrapper
+     * struct, chosen by element kind as array creation does. Anything else, or -1, is {@code $Any}.
+     */
+    public int nominalParamTypeIdx(String desc) {
+        if (desc == null) {
+            return -1;
+        }
+        if (desc.length() == 2 && desc.charAt(0) == '[') {
+            return switch (desc.charAt(1)) {
+                case 'B' -> ts.byteArrayType;
+                case 'S' -> ts.shortArrayType;
+                case 'I' -> ts.intArrayType;
+                case 'J' -> ts.longArrayType;
+                case 'F' -> ts.floatArrayType;
+                case 'D' -> ts.doubleArrayType;
+                case 'Z' -> ts.boolArrayType;
+                case 'C' -> ts.charArrayType;
+                default -> -1;
+            };
+        }
+        if (desc.startsWith("[")) {
+            return ts.refArrayType;
+        }
+        if (!desc.endsWith(";")) {
+            return -1;
+        }
+        if (NominalRefTypes.STRING_DESC.equals(desc)) {
+            return ts.stringType;
+        }
+        if (desc.startsWith(NominalRefTypes.CLASS_PREFIX)) {
+            ClassInfo ci =
+                    classByTypeId(
+                            desc.substring(
+                                    NominalRefTypes.CLASS_PREFIX.length(), desc.length() - 1));
+            return ci != null ? ci.structTypeIdx : -1;
+        }
+        if (desc.startsWith(NominalRefTypes.INTERFACE_PREFIX)
+                && ifaceByTypeId(
+                                desc.substring(
+                                        NominalRefTypes.INTERFACE_PREFIX.length(),
+                                        desc.length() - 1))
+                        != null) {
+            return ts.objectType;
+        }
+        return -1;
+    }
+
     private LoweringTargets.TypeHierarchyInfo findHierarchy(
             List<WasmProgramLinker.ModuleLinkInfo> modules, String typeId) {
         if (typeId == null) return null;
@@ -1182,6 +1231,8 @@ public final class WasmObjectSystem {
                 c.localGet(1);
                 if (mfi.hir.params().get(0).kind().isPrimitive()) {
                     c.i32Const(ci.hir.line()).call(rt.unboxFuncFor(mfi.hir.params().get(0).kind()));
+                } else {
+                    mfi.castArg(c, 0);
                 }
                 if (mfi.hasOptMaskParam) c.i32Const(0);
                 c.call(mfi.directFuncIdx);

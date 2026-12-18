@@ -555,6 +555,29 @@ public final class WasmFuncEmitter {
         varDefs.allocateLocalVar(v);
     }
 
+    public void allocateLocalVar(HirVar v, WasmValType refType) {
+        varDefs.allocateLocalVar(v, refType);
+    }
+
+    /**
+     * The declared type of the plain local that {@code expr} reads, when it is a reference type
+     * narrower than {@code $Any} (a typed parameter, {@code BIP071-D11}); otherwise {@code null}.
+     */
+    public WasmValType typedLocalRead(HirExpr expr) {
+        if (!(expr instanceof HirExpr.VarRead vr) || vr.var() == null) {
+            return null;
+        }
+        VarSlot slot = ctx.vars.get(vr.var().id());
+        if (slot == null || slot.isCell() || slot.isCapturedField() || slot.localIdx() < 0) {
+            return null;
+        }
+        return ctx.fn.localType(slot.localIdx()) instanceof WasmValType.Ref r
+                        && r.heapType() instanceof WasmValType.HeapType.Indexed h
+                        && h.typeIndex() != ts.anyType
+                ? WasmValType.refNull(h.typeIndex())
+                : null;
+    }
+
     public int siteId(HirExpr expr) {
         return expr != null ? siteId(expr.meta()) : 0;
     }

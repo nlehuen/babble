@@ -53,12 +53,56 @@ public final class WasmModule {
         private final List<String> paramNames;
         private final List<Local> locals = new ArrayList<>();
         private final WasmCodeBuilder code = new WasmCodeBuilder();
+        private final WasmModule owner;
 
-        FuncDef(int funcIndex, int typeIndex, String name, List<String> paramNames) {
+        FuncDef(
+                WasmModule owner,
+                int funcIndex,
+                int typeIndex,
+                String name,
+                List<String> paramNames) {
+            this.owner = owner;
             this.funcIndex = funcIndex;
             this.typeIndex = typeIndex;
             this.name = name;
             this.paramNames = paramNames != null ? List.copyOf(paramNames) : List.of();
+            code.setTypeOracle(
+                    new WasmCodeBuilder.TypeOracle() {
+                        @Override
+                        public WasmValType localType(int idx) {
+                            return FuncDef.this.localType(idx);
+                        }
+
+                        @Override
+                        public boolean isSubtype(int sub, int sup) {
+                            return owner.isSubtype(sub, sup);
+                        }
+
+                        @Override
+                        public WasmValType fieldType(int struct, int field) {
+                            return owner.fieldType(struct, field);
+                        }
+                    });
+        }
+
+        /**
+         * The declared type of parameter or local {@code idx}, or {@code null} while the function's
+         * type is not committed yet ({@code BIP071-D11}).
+         */
+        WasmValType localType(int idx) {
+            if (idx < 0 || typeIndex >= owner.flatTypes.size()) {
+                return null;
+            }
+            WasmTypeDef.SubType st = owner.flatTypes.get(typeIndex);
+            if (st == null || !(st.body() instanceof WasmTypeDef.FuncType ft)) {
+                return null;
+            }
+            int paramCount = ft.params().size();
+            if (idx < paramCount) {
+                return ft.params().get(idx);
+            }
+            int local = idx - paramCount;
+            return local < locals.size() ? locals.get(local).type() : null;
         }
 
         public int funcIndex() {
@@ -262,7 +306,7 @@ public final class WasmModule {
 
     public FuncDef addFunction(String name, int typeIndex, List<String> paramNames) {
         int idx = funcImports.size() + definedFuncs.size();
-        FuncDef fn = new FuncDef(idx, typeIndex, name, paramNames);
+        FuncDef fn = new FuncDef(this, idx, typeIndex, name, paramNames);
         definedFuncs.add(fn);
         return fn;
     }
@@ -352,6 +396,37 @@ public final class WasmModule {
 
     public List<WasmTypeDef.SubType> flatTypes() {
         return Collections.unmodifiableList(flatTypes);
+    }
+
+    /**
+     * Whether heap type {@code sub} is {@code sup} or declares it as a (transitive) supertype; a
+     * type not committed yet is a subtype of itself only.
+     */
+    public boolean isSubtype(int sub, int sup) {
+        for (int t = sub, guard = 0; t >= 0 && guard <= flatTypes.size(); guard++) {
+            if (t == sup) {
+                return true;
+            }
+            WasmTypeDef.SubType st = t < flatTypes.size() ? flatTypes.get(t) : null;
+            if (st == null) {
+                return false;
+            }
+            t = st.superTypeIndex();
+        }
+        return false;
+    }
+
+    /** The declared type of field {@code field} of struct type {@code struct}, or null. */
+    WasmValType fieldType(int struct, int field) {
+        WasmTypeDef.SubType st =
+                struct >= 0 && struct < flatTypes.size() ? flatTypes.get(struct) : null;
+        if (st != null
+                && st.body() instanceof WasmTypeDef.StructType s
+                && field >= 0
+                && field < s.fields().size()) {
+            return s.fields().get(field).type();
+        }
+        return null;
     }
 
     public WasmTypeDef.SubType typeAt(int index) {

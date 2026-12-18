@@ -701,11 +701,11 @@ public final class WasmMemberEmitter {
         }
 
         fe.emitBoxed(call.receiver());
+        // Set before it is read, so non-null (BIP071-D11).
         int recvLocal =
                 ctx.newLocal(
                         "$mRecv",
-                        WasmValType.refNull(
-                                mfi.ownerClass != null ? ci.structTypeIdx : ts.objectType));
+                        WasmValType.ref(mfi.ownerClass != null ? ci.structTypeIdx : ts.objectType));
         if (mfi.ownerClass != null) {
             c.refCast(ci.structTypeIdx).localSet(recvLocal);
             // The JVM reads the method member before evaluating the arguments (BIP032 round 18).
@@ -728,7 +728,8 @@ public final class WasmMemberEmitter {
                 null,
                 call.args(),
                 call.binding(),
-                call.meta().line());
+                call.meta().line(),
+                mfi.paramRefTypes);
         c.call(mfi.directFuncIdx);
         ctx.stackKind = mfi.hir.returnKind();
     }
@@ -796,17 +797,10 @@ public final class WasmMemberEmitter {
             if (mfi != null
                     && mfi.hir.packRestIndex() < 0
                     && mfi.hir.effectiveRestIndex() == slot.sig().restIndex()) {
+                // The non-null cast receiver stays on the stack under the arguments
+                // (BIP071-D11).
                 fe.emitBoxed(call.receiver());
-                int recvLocal =
-                        ctx.newLocal(
-                                "$devRecv",
-                                WasmValType.refNull(
-                                        mfi.ownerClass != null
-                                                ? onlyImpl.structTypeIdx
-                                                : ts.objectType));
-                c.refCast(mfi.ownerClass != null ? onlyImpl.structTypeIdx : ts.objectType)
-                        .localSet(recvLocal);
-                c.localGet(recvLocal).refAsNonNull();
+                c.refCast(mfi.ownerClass != null ? onlyImpl.structTypeIdx : ts.objectType);
                 emitBoundParams(
                         mfi.hir.params(),
                         mfi.hasOptMaskParam,
@@ -814,7 +808,8 @@ public final class WasmMemberEmitter {
                         call.args(),
                         null,
                         call.binding(),
-                        call.meta().line());
+                        call.meta().line(),
+                        mfi.paramRefTypes);
                 c.call(mfi.directFuncIdx);
                 ctx.stackKind = mfi.hir.returnKind();
                 return;
@@ -823,15 +818,31 @@ public final class WasmMemberEmitter {
 
         // General typed $ITable_I indirect call via call_ref
         fe.emitBoxed(call.receiver());
-        int recvLocal = ctx.newLocal("$ifRecv", WasmValType.refNull(ts.objectType));
-        c.refCast(ts.objectType).localSet(recvLocal);
-
-        // Evaluate arguments into param order matching slot.sig()
         PrimitiveKind[] pKinds = slot.sig().parameterKinds();
         int srcCount = call.args().size();
+        LoweringTargets.ArgumentBinding binding = call.binding();
+        c.refCast(ts.objectType);
+        if ((binding == null || (binding.isIdentityPositional() && !binding.hasRest()))
+                && srcCount <= pKinds.length) {
+            // Arguments already in parameter order are pushed after the receiver, with no
+            // temporaries (BIP071-D11).
+            for (int p = 0; p < pKinds.length; p++) {
+                if (p < srcCount) {
+                    fe.emitAs(call.args().get(p), pKinds[p]);
+                } else {
+                    ts.emitDefaultValue(c, ts.valTypeFor(pKinds[p]));
+                }
+            }
+            emitInterfaceDispatch(ii, slot, binding);
+            return;
+        }
+        // Set before it is read, so non-null (BIP071-D11).
+        int recvLocal = ctx.newLocal("$ifRecv", WasmValType.ref(ts.objectType));
+        c.localSet(recvLocal);
+
+        // Evaluate arguments into param order matching slot.sig()
         int[] argLocals = new int[srcCount];
         PrimitiveKind[] argKinds = new PrimitiveKind[srcCount];
-        LoweringTargets.ArgumentBinding binding = call.binding();
         for (int a = 0; a < srcCount; a++) {
             PrimitiveKind tk = PrimitiveKind.NONE;
             if (binding == null || (binding.isIdentityPositional() && !binding.hasRest())) {
@@ -867,6 +878,16 @@ public final class WasmMemberEmitter {
                 ts.emitDefaultValue(c, ts.valTypeFor(pKinds[p]));
             }
         }
+        emitInterfaceDispatch(ii, slot, binding);
+    }
+
+    /** Pushes the optional-argument mask, if the slot takes one, and calls its dispatcher. */
+    private void emitInterfaceDispatch(
+            WasmObjectSystem.IfaceInfo ii,
+            WasmObjectSystem.ITableSlot slot,
+            LoweringTargets.ArgumentBinding binding) {
+        WasmFuncEmitter.EmitCtx ctx = fe.ctx();
+        WasmCodeBuilder c = ctx.code;
         if (slot.hasOptMask()) {
             long mask = binding != null ? binding.specMaskFor(slot.sig().optionalParams()) : 0L;
             if (slot.sig().isLongOptionalMask()) {
@@ -957,7 +978,8 @@ public final class WasmMemberEmitter {
                             null,
                             call.args(),
                             call.binding(),
-                            line);
+                            line,
+                            dfi.paramRefTypes);
                     c.call(dfi.directFuncIdx);
                     ctx.stackKind = dfi.hir.returnKind();
                     return;
@@ -1097,10 +1119,14 @@ public final class WasmMemberEmitter {
                     c.localGet(argLocals[boundIdx[p]]);
                     fe.convertRawValue(
                             PrimitiveKind.NONE, boxedOpt ? PrimitiveKind.NONE : hp.kind(), line);
+                    if (!boxedOpt) {
+                        altFi.castArg(c, p);
+                    }
                 } else if (boxedOpt) {
                     c.globalGet(rt.gMissing);
                 } else {
                     ts.emitDefaultValue(c, ts.valTypeFor(hp.kind()));
+                    altFi.castArg(c, p);
                     if (hp.defaultValue() != null) optMask |= (1 << optBit);
                 }
                 if (hp.defaultValue() != null) optBit++;
@@ -1793,6 +1819,24 @@ public final class WasmMemberEmitter {
             List<HirCallArg> callArgs,
             LoweringTargets.ArgumentBinding binding,
             int line) {
+        emitBoundParams(
+                params, hasOptMask, hasBoxedMissingOpt, plainArgs, callArgs, binding, line, null);
+    }
+
+    /**
+     * Like {@link #emitBoundParams(List, boolean, boolean, List, List,
+     * LoweringTargets.ArgumentBinding, int)}, casting each argument to the heap type {@code
+     * refTypes} gives its parameter ({@code BIP071-D11}; {@code null} or -1 for none).
+     */
+    public void emitBoundParams(
+            List<HirParam> params,
+            boolean hasOptMask,
+            boolean hasBoxedMissingOpt,
+            List<HirExpr> plainArgs,
+            List<HirCallArg> callArgs,
+            LoweringTargets.ArgumentBinding binding,
+            int line,
+            int[] refTypes) {
         WasmFuncEmitter.EmitCtx ctx = fe.ctx();
         WasmCodeBuilder c = ctx.code;
         int paramCount = params.size();
@@ -1818,11 +1862,13 @@ public final class WasmMemberEmitter {
                         fe.emitAs(
                                 plainArgs != null ? plainArgs.get(p) : callArgs.get(p).value(),
                                 hp.kind());
+                        castToParam(c, refTypes, p);
                     }
                 } else if (boxedOpt) {
                     c.globalGet(rt.gMissing);
                 } else {
                     ts.emitDefaultValue(c, ts.valTypeFor(hp.kind()));
+                    castToParam(c, refTypes, p);
                 }
             }
             if (hasOptMask) {
@@ -1874,14 +1920,24 @@ public final class WasmMemberEmitter {
                 c.localGet(argLocals[srcIdx]);
                 fe.convertRawValue(
                         argKinds[srcIdx], boxedOpt ? PrimitiveKind.NONE : hp.kind(), line);
+                if (!boxedOpt) {
+                    castToParam(c, refTypes, p);
+                }
             } else if (boxedOpt) {
                 c.globalGet(rt.gMissing);
             } else {
                 ts.emitDefaultValue(c, ts.valTypeFor(hp.kind()));
+                castToParam(c, refTypes, p);
             }
         }
         if (hasOptMask) {
             c.i32Const((int) binding.specMaskFor(optFlags));
+        }
+    }
+
+    private static void castToParam(WasmCodeBuilder c, int[] refTypes, int p) {
+        if (refTypes != null && p < refTypes.length && refTypes[p] >= 0) {
+            c.refCastNull(refTypes[p]);
         }
     }
 

@@ -83,6 +83,23 @@ public final class WasmProgramLinker {
         public final boolean hasOptMaskParam;
         public final boolean hasBoxedMissingOptParams;
 
+        /**
+         * Per HIR parameter, the heap type its direct signature declares as {@code (ref null $T)},
+         * or -1 for an unboxed scalar or {@code $Any} ({@code BIP071-D11}).
+         */
+        public int[] paramRefTypes = new int[0];
+
+        /**
+         * Casts the boxed argument on the stack to parameter {@code i}'s declared type; a no-op for
+         * an untyped parameter, and dropped by {@link WasmCodeBuilder} when the argument is a local
+         * already of that type.
+         */
+        public void castArg(WasmCodeBuilder c, int i) {
+            if (i >= 0 && i < paramRefTypes.length && paramRefTypes[i] >= 0) {
+                c.refCastNull(paramRefTypes[i]);
+            }
+        }
+
         FuncInfo(
                 int moduleIndex,
                 HirFunction hir,
@@ -1230,6 +1247,25 @@ public final class WasmProgramLinker {
         }
     }
 
+    /**
+     * The heap type parameter {@code i} of {@code fn} takes in its direct signature, or -1 for
+     * {@code $Any} ({@code BIP071-D11}): a reference parameter of a nominal class, enum, interface,
+     * {@code string} or array type, unless it is optional or a rest parameter, whose
+     * missing-argument and list encodings stay boxed, or belongs to an interface default method,
+     * which an itable slot of the interface's erased signature calls directly.
+     */
+    private int typedRefParam(HirFunction fn, int i) {
+        HirParam p = fn.params().get(i);
+        if (p.kind().isPrimitive()
+                || fn.isInterfaceDefault()
+                || p.defaultValue() != null
+                || i == fn.restIndex()
+                || i == fn.packRestIndex()) {
+            return -1;
+        }
+        return objects.nominalParamTypeIdx(p.nominalDescriptor());
+    }
+
     private void declareFunction(
             ModuleLinkInfo modInfo, HirFunction fn, boolean staticThisEnv, String staticOwnerName) {
         WasmObjectSystem.ClassInfo ownerClass =
@@ -1282,9 +1318,15 @@ public final class WasmProgramLinker {
             params.add(WasmValType.ref(closureType));
             paramNames.add("$env");
         }
-        for (HirParam p : fn.params()) {
+        int erasedSig = ownerClass != null ? objects.exactSlotSig(ownerClass, fn) : -1;
+        int[] paramRefTypes = new int[fn.params().size()];
+        for (int i = 0; i < fn.params().size(); i++) {
+            HirParam p = fn.params().get(i);
+            paramRefTypes[i] = erasedSig < 0 ? typedRefParam(fn, i) : -1;
             if (hasBoxedMissingOpt && p.defaultValue() != null) {
                 params.add(ts.anyRef());
+            } else if (paramRefTypes[i] >= 0) {
+                params.add(WasmValType.refNull(paramRefTypes[i]));
             } else {
                 params.add(ts.valTypeFor(p.kind()));
             }
@@ -1295,7 +1337,6 @@ public final class WasmProgramLinker {
             paramNames.add("$optMask");
         }
         List<WasmValType> results = List.of(ts.valTypeFor(fn.returnKind()));
-        int erasedSig = ownerClass != null ? objects.exactSlotSig(ownerClass, fn) : -1;
         int directSig = erasedSig >= 0 ? erasedSig : ts.internFuncType(params, results);
         if (erasedSig >= 0) {
             paramNames.set(0, "$thisObj");
@@ -1381,6 +1422,7 @@ public final class WasmProgramLinker {
                         hasOptMask,
                         hasBoxedMissingOpt);
         fi.erasedSlotSig = erasedSig;
+        fi.paramRefTypes = paramRefTypes;
         if (hasEnv && staticThisEnv) {
             fi.staticThisEnvField = 3 + capTypes.size() - 1;
         }

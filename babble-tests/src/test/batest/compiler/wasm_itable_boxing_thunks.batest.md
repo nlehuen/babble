@@ -33,31 +33,17 @@ fn Node.go (x:int) -> int {pure unique}
   i32.add
 )
 (func $M0_fn5_go (type $t2) (param $$this (ref $C1_Node)) (param $x i32) (result i32)
-  (local $$ifRecv0 (ref null $Object))
-  (local $$ifRecv1 (ref null $Object))
-  (local $$ifArg00 (ref null $Any))
-  (local $$ifArg01 (ref null $Any))
   local.get 0
   struct.get $C1_Node 3
-  ref.cast (ref $Object)
-  local.set 2
+  ref.as_non_null
   local.get 0
   struct.get $C1_Node 2
-  ref.cast (ref $Object)
-  local.set 3
+  ref.as_non_null
   local.get 1
   i32.const 2
   i32.mul
   call $box_int
-  local.set 4
-  local.get 3
-  ref.as_non_null
-  local.get 4
   call $dispatch_I0_Fold_go
-  local.set 5
-  local.get 2
-  ref.as_non_null
-  local.get 5
   call $dispatch_I0_Fold_go
   i32.const 8
   call $unbox_int
@@ -143,8 +129,6 @@ fn N.f (n:int, k:int=3:int) -> int {pure unique}
   local.get 1
 )
 (func $M0_fn5_f (type $t2) (param $$this (ref $C1_N)) (param $n i32) (param $k i32) (param $$optMask i32) (result i32)
-  (local $$ifRecv (ref null $Object))
-  (local $$ifArg0 i32)
   local.get 3
   i32.const 1
   i32.and
@@ -154,15 +138,10 @@ fn N.f (n:int, k:int=3:int) -> int {pure unique}
   end
   local.get 0
   struct.get $C1_N 2
-  ref.cast (ref $Object)
-  local.set 4
+  ref.as_non_null
   local.get 1
   local.get 2
   i32.add
-  local.set 5
-  local.get 4
-  ref.as_non_null
-  local.get 5
   call $dispatch_I0_D_f
 )
 (func $dispatch_I0_D_f (type $t1) (param $$recv (ref $Object)) (param $$a1 i32) (result i32)

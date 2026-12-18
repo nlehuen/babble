@@ -49,17 +49,17 @@ fn num (d:obj) -> int {nothrow unique}
 
 ```wat
 ;; wat -O1 fn=num
-(func $M0_fn2_num (type $t1) (param $d (ref null $Any)) (result i32)
-  (local $v_$match (ref null $Any))
+(func $M0_fn2_num (type $t1) (param $d (ref null $C0_Day)) (result i32)
+  (local $v_$match (ref null $C0_Day))
   (local $$eOrd i32)
   local.get 0
   local.set 1
   block (result i32)
     local.get 1
-    ref.test (ref $C0_Day)
+    ref.is_null
+    i32.eqz
     if
       local.get 1
-      ref.cast (ref $C0_Day)
       struct.get $C0_Day 2
       local.set 2
       block
@@ -67,14 +67,6 @@ fn num (d:obj) -> int {nothrow unique}
           block
             block
               block
-                local.get 2
-                i32.const 0
-                i32.lt_s
-                br_if 4
-                local.get 2
-                i32.const 3
-                i32.gt_s
-                br_if 4
                 local.get 2
                 br_table 0 1 2 3 4
               end
@@ -91,13 +83,6 @@ fn num (d:obj) -> int {nothrow unique}
         br 2
       end
     end
-    global.get $S_1
-    ref.as_non_null
-    local.get 1
-    call $format
-    call $str_concat
-    i32.const 3
-    call $throw_msg
     unreachable
   end
 )

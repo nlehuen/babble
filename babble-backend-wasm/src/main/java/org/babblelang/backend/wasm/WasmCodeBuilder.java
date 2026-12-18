@@ -27,6 +27,28 @@ public final class WasmCodeBuilder {
      */
     private int deadDepth = -1;
 
+    /**
+     * What a builder may know about the function it builds: the declared type of each local and the
+     * module's subtype relation, so that casts a local's type already guarantees are dropped
+     * ({@code BIP071-D11}).
+     */
+    public interface TypeOracle {
+        /** The declared type of local {@code idx}, or {@code null} when unknown. */
+        WasmValType localType(int idx);
+
+        /** Whether heap type {@code sub} is {@code sup} or one of its subtypes. */
+        boolean isSubtype(int sub, int sup);
+
+        /** The declared type of field {@code field} of struct {@code struct}, or {@code null}. */
+        WasmValType fieldType(int struct, int field);
+    }
+
+    private TypeOracle oracle;
+
+    void setTypeOracle(TypeOracle oracle) {
+        this.oracle = oracle;
+    }
+
     public List<WasmInstr> build() {
         return List.copyOf(instructions);
     }
@@ -84,6 +106,31 @@ public final class WasmCodeBuilder {
             }
             deadDepth = -1;
         }
+        if (instr instanceof WasmInstr.RefTypeOp op && !markedAt(instructions.size())) {
+            WasmValType.Ref known = localRefTypeOnTop();
+            if (known != null
+                    && known.heapType() instanceof WasmValType.HeapType.Indexed have
+                    && op.heapType() instanceof WasmValType.HeapType.Indexed want
+                    && oracle.isSubtype(have.typeIndex(), want.typeIndex())) {
+                return addKnownRefTypeOp(op.kind(), known.nullable());
+            }
+        }
+        if (isSimple(instr, WasmInstr.SimpleOp.REF_AS_NON_NULL) && !markedAt(instructions.size())) {
+            WasmValType.Ref known = localRefTypeOnTop();
+            if (known != null && !known.nullable()) {
+                return this;
+            }
+        }
+        if (derefsTop(instr)
+                && !instructions.isEmpty()
+                && isSimple(
+                        instructions.get(instructions.size() - 1),
+                        WasmInstr.SimpleOp.REF_AS_NON_NULL)
+                && !markedAt(instructions.size() - 1)
+                && !markedAt(instructions.size())) {
+            // struct.get and array.len trap on null themselves (BIP071-D11).
+            instructions.remove(instructions.size() - 1);
+        }
         if (isSimple(instr, WasmInstr.SimpleOp.DROP)
                 && !instructions.isEmpty()
                 && instructions.get(instructions.size() - 1) instanceof WasmInstr.Idx tee
@@ -107,6 +154,52 @@ public final class WasmCodeBuilder {
             deadDepth = 0;
         }
         return this;
+    }
+
+    /**
+     * The static reference type of the value the last instruction pushed, when it is a {@code
+     * local.get} or a {@code struct.get} whose declared type is known.
+     */
+    private WasmValType.Ref localRefTypeOnTop() {
+        if (oracle == null || instructions.isEmpty()) {
+            return null;
+        }
+        WasmValType t =
+                switch (instructions.get(instructions.size() - 1)) {
+                    case WasmInstr.Idx get when get.op() == WasmInstr.IdxOp.LOCAL_GET ->
+                            oracle.localType(get.index());
+                    case WasmInstr.Idx2 get when get.op() == WasmInstr.Idx2Op.STRUCT_GET ->
+                            oracle.fieldType(get.index1(), get.index2());
+                    default -> null;
+                };
+        return t instanceof WasmValType.Ref r ? r : null;
+    }
+
+    /**
+     * Emits what a {@code ref.test} or {@code ref.cast} reduces to when the operand's static type
+     * is already a subtype of the target: only the null check, if any, remains.
+     */
+    private WasmCodeBuilder addKnownRefTypeOp(WasmInstr.RefTypeOpKind kind, boolean nullable) {
+        return switch (kind) {
+            case REF_CAST_NULL -> this;
+            case REF_CAST -> nullable ? op(WasmInstr.SimpleOp.REF_AS_NON_NULL) : this;
+            case REF_TEST_NULL -> drop().i32Const(1);
+            case REF_TEST ->
+                    nullable
+                            ? op(WasmInstr.SimpleOp.REF_IS_NULL).op(WasmInstr.SimpleOp.I32_EQZ)
+                            : drop().i32Const(1);
+        };
+    }
+
+    private static boolean derefsTop(WasmInstr instr) {
+        return switch (instr) {
+            case WasmInstr.Idx2 i ->
+                    i.op() == WasmInstr.Idx2Op.STRUCT_GET
+                            || i.op() == WasmInstr.Idx2Op.STRUCT_GET_S
+                            || i.op() == WasmInstr.Idx2Op.STRUCT_GET_U;
+            case WasmInstr.Simple s -> s.op() == WasmInstr.SimpleOp.ARRAY_LEN;
+            default -> false;
+        };
     }
 
     private static boolean isSimple(WasmInstr instr, WasmInstr.SimpleOp op) {

@@ -56,9 +56,11 @@ final class WasmMatchEmitter {
         // 1. Evaluate scrutinee once and store in local (and scrutineeVar slot if declared).
         HirVar sv = m.scrutineeVar();
         PrimitiveKind sk = sv != null ? sv.primitiveKind() : m.scrutinee().meta().kind();
+        // A scrutinee read from a typed local keeps its type, so arm tests know it (BIP071-D11).
+        WasmValType scrType = sk.isPrimitive() ? null : fe.typedLocalRead(m.scrutinee());
         int scrLocal;
         if (sv != null) {
-            fe.allocateLocalVar(sv);
+            fe.allocateLocalVar(sv, scrType);
             WasmFuncEmitter.VarSlot slot = ctx.vars.get(sv.id());
             fe.emitAs(m.scrutinee(), sk);
             fe.storeVarSlotAndKeep(slot, true);
@@ -70,7 +72,7 @@ final class WasmMatchEmitter {
                 c.localSet(scrLocal);
             }
         } else {
-            scrLocal = ctx.newLocal("$mScr", ts.valTypeFor(sk));
+            scrLocal = ctx.newLocal("$mScr", scrType != null ? scrType : ts.valTypeFor(sk));
             fe.emitAs(m.scrutinee(), sk);
             c.localSet(scrLocal);
         }
@@ -122,6 +124,9 @@ final class WasmMatchEmitter {
                 bindVar(el.var(), scrLocal, sk, el.line());
             }
             emitArmBody(el.body(), el.bodyWideningRank(), resKind, el.line());
+        } else if (m.exhaustive()) {
+            // The type checker proved an arm matches, so the fallback is dead (BIP071-D12).
+            c.unreachable();
         } else {
             rt.emitStringLit(c, "No matching case: ");
             c.localGet(scrLocal);
@@ -397,9 +402,9 @@ final class WasmMatchEmitter {
             c.block();
         }
         int fallRel = ctx.relDepth(fallDepth);
-        // Bounds check prevents i32 wraparound on (scr - min)
-        c.localGet(scrLocal).i32Const(run.min).op(WasmInstr.SimpleOp.I32_LT_S).brIf(fallRel);
-        c.localGet(scrLocal).i32Const(run.max).op(WasmInstr.SimpleOp.I32_GT_S).brIf(fallRel);
+        // No bounds check: br_table compares its index unsigned, and (scr - min) is below span,
+        // unsigned, exactly when min <= scr <= max (max = min + span - 1 does not overflow), so
+        // the default target takes every other value (BIP071-D12).
 
         int span = run.max - run.min + 1;
         List<Integer> labels = new ArrayList<>(span);

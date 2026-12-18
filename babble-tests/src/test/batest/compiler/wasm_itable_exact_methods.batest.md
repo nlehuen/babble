@@ -48,36 +48,22 @@ fn Node.sum (depth:int) -> int {pure unique}
 )
 (func $M0_fn5_sum (type $t1) (param $$thisObj (ref $Object)) (param $depth i32) (result i32)
   (local $$this (ref null $C1_Node))
-  (local $$ifRecv0 (ref null $Object))
-  (local $$ifArg00 i32)
-  (local $$ifRecv1 (ref null $Object))
-  (local $$ifArg01 i32)
   local.get 0
   ref.cast (ref $C1_Node)
   local.set 2
   local.get 2
   struct.get $C1_Node 2
-  ref.cast (ref $Object)
-  local.set 3
+  ref.as_non_null
   local.get 1
   i32.const 1
   i32.add
-  local.set 4
-  local.get 3
-  ref.as_non_null
-  local.get 4
   call $dispatch_I0_Tree_sum
   local.get 2
   struct.get $C1_Node 3
-  ref.cast (ref $Object)
-  local.set 5
+  ref.as_non_null
   local.get 1
   i32.const 1
   i32.add
-  local.set 6
-  local.get 5
-  ref.as_non_null
-  local.get 6
   call $dispatch_I0_Tree_sum
   i32.add
 )
@@ -127,10 +113,6 @@ fn Node.sum (depth:int) -> int {pure unique}
 (func $M0_fn5_sum (type $t1) (param $$thisObj (ref $Object)) (param $depth i32) (result i32)
   (local $$this (ref null $C1_Node))
   (local $v_$cse0 i32)
-  (local $$ifRecv0 (ref null $Object))
-  (local $$ifArg00 i32)
-  (local $$ifRecv1 (ref null $Object))
-  (local $$ifArg01 i32)
   local.get 0
   ref.cast (ref $C1_Node)
   local.set 2
@@ -140,23 +122,13 @@ fn Node.sum (depth:int) -> int {pure unique}
   local.set 3
   local.get 2
   struct.get $C1_Node 2
-  ref.cast (ref $Object)
-  local.set 4
-  local.get 3
-  local.set 5
-  local.get 4
   ref.as_non_null
-  local.get 5
+  local.get 3
   call $dispatch_I0_Tree_sum
   local.get 2
   struct.get $C1_Node 3
-  ref.cast (ref $Object)
-  local.set 6
-  local.get 3
-  local.set 7
-  local.get 6
   ref.as_non_null
-  local.get 7
+  local.get 3
   call $dispatch_I0_Tree_sum
   i32.add
 )
