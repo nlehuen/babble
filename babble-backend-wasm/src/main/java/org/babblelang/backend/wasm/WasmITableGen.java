@@ -809,16 +809,16 @@ final class WasmITableGen {
                 c.i32Const(0);
             }
         }
-        c.localGet(0)
-                .structGet(ts.objectType, 0)
-                .structGet(ts.vtableType, 4)
-                .refAsNonNull()
-                .i32Const(ii.ifaceIdx)
-                .arrayGet(ts.itableArrType)
-                .refCast(ii.itableStructType)
-                .structGet(ii.itableStructType, boxedSlot.slotIdx())
-                .callRef(boxedSlot.wasmSigTypeIdx());
-        emitConvertValue(c, boxedSlot.sig().returnKind(), slot.sig().returnKind(), ci.hir.line());
+        // The thunk belongs to class ci, whose struct is final, so the boxed slot of the
+        // receiver's itable holds ci's own entry: call it directly (BIP071-D3).
+        int boxedEntry = itableEntry(ci, ii, boxedSlot);
+        if (boxedSlot.sig().returnKind() == slot.sig().returnKind()) {
+            c.returnCall(boxedEntry);
+        } else {
+            c.call(boxedEntry);
+            emitConvertValue(
+                    c, boxedSlot.sig().returnKind(), slot.sig().returnKind(), ci.hir.line());
+        }
         return thunk.funcIndex();
     }
 

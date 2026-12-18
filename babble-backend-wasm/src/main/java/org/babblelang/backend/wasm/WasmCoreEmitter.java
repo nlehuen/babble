@@ -54,8 +54,8 @@ public final class WasmCoreEmitter {
         loops.emitRange(r);
     }
 
-    public void emitFor(HirExpr.For f) {
-        loops.emitFor(f);
+    public void emitFor(HirExpr.For f, boolean discard) {
+        loops.emitFor(f, discard);
     }
 
     public void emitCoreCollectionCall(HirExpr.CoreCollectionCall call) {

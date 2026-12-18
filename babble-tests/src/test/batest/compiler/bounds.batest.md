@@ -525,7 +525,6 @@ fn fastStep (n:int, k:int) -> int {nothrow unique}
   (local $$rStart i32)
   (local $$rEnd i32)
   (local $$rStep i32)
-  (local $$forRes (ref null $Any))
   (local $$rLast i32)
   (local $$rIdx i32)
   (local $v_i i32)
@@ -544,9 +543,7 @@ fn fastStep (n:int, k:int) -> int {nothrow unique}
     local.set 6
     local.get 1
     local.set 7
-    ref.null $Any
-    local.set 8
-    block (result (ref null $Any))
+    block
       local.get 5
       local.get 6
       i32.lt_s
@@ -556,36 +553,33 @@ fn fastStep (n:int, k:int) -> int {nothrow unique}
         i32.const 0
         local.get 7
         call $range_last_i
-        local.set 9
+        local.set 8
         local.get 5
-        local.set 10
+        local.set 9
         loop
           block
-            local.get 10
-            local.tee 11
+            local.get 9
+            local.tee 10
             drop
             local.get 3
-            local.get 11
+            local.get 10
             i32.add
             local.tee 3
-            call $box_int
-            local.set 8
+            drop
           end
-          local.get 10
           local.get 9
+          local.get 8
           i32.ne
           if
-            local.get 10
+            local.get 9
             local.get 7
             i32.add
-            local.set 10
+            local.set 9
             br 1
           end
         end
       end
-      local.get 8
     end
-    drop
     local.get 3
   else
     i32.const 0

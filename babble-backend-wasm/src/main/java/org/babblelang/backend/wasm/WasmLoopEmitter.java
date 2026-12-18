@@ -120,16 +120,20 @@ public final class WasmLoopEmitter {
 
     // ---------------------------------------------------------------- BIP013 For loops
 
-    public void emitFor(HirExpr.For f) {
+    /**
+     * A {@code for} loop; with {@code discard}, its value is never materialized: no result local,
+     * no block result, and the body is emitted for effect only ({@code BIP071-D1}).
+     */
+    public void emitFor(HirExpr.For f, boolean discard) {
         WasmFuncEmitter.EmitCtx ctx = fe.ctx();
         WasmCodeBuilder c = ctx.code;
-        PrimitiveKind resKind = f.meta().kind();
+        PrimitiveKind resKind = discard ? PrimitiveKind.NONE : f.meta().kind();
         int line = f.meta().line();
         LoweringTargets.ForKind kind =
                 f.target() != null ? f.target().kind() : LoweringTargets.ForKind.DYNAMIC_UNION;
 
         if (kind == LoweringTargets.ForKind.COUNTED_RANGE && f.countedRange() != null) {
-            emitCountedRangeFor(f, resKind, line);
+            emitCountedRangeFor(f, resKind, discard, line);
             return;
         }
 
@@ -142,12 +146,10 @@ public final class WasmLoopEmitter {
 
         // Dispatch fast path for ARRAY when statically known, or runtime-checked
         // array/collection/Babble iterable
-        int resLocal = ctx.newLocal("$forRes", ts.valTypeFor(resKind));
-        ts.emitDefaultValue(c, ts.valTypeFor(resKind));
-        c.localSet(resLocal);
+        int resLocal = newResultLocal(resKind, discard);
 
         int breakDepth = ctx.pushBlock("for_brk");
-        c.block(ts.valTypeFor(resKind));
+        openResultBlock(resKind, discard);
 
         if (kind == LoweringTargets.ForKind.ARRAY) {
             emitForOverArray(f, srcLocal, breakDepth, resKind, resLocal, line);
@@ -197,7 +199,10 @@ public final class WasmLoopEmitter {
             emitForOverArray(f, srcLocal, breakDepth, resKind, resLocal, line);
             ctx.vars.clear();
             ctx.vars.putAll(savedVars);
-            c.localGet(resLocal).br(ctx.relDepth(breakDepth));
+            if (!discard) {
+                c.localGet(resLocal);
+            }
+            c.br(ctx.relDepth(breakDepth));
             c.else_();
             if (kind == LoweringTargets.ForKind.DYNAMIC_UNION) {
                 // A union can hold Babble iterables and iterators: call iterator() only on an
@@ -225,13 +230,36 @@ public final class WasmLoopEmitter {
             emitForOverIterator(f, itLocal, breakDepth, resKind, resLocal, line);
         }
 
-        c.localGet(resLocal);
+        if (!discard) {
+            c.localGet(resLocal);
+        }
         ctx.popBlock();
         c.end(); // end for_brk
         ctx.stackKind = resKind;
     }
 
-    private void emitCountedRangeFor(HirExpr.For f, PrimitiveKind resKind, int line) {
+    /** The loop's result local, initialized to its default; {@code -1} when it is discarded. */
+    private int newResultLocal(PrimitiveKind resKind, boolean discard) {
+        if (discard) {
+            return -1;
+        }
+        WasmFuncEmitter.EmitCtx ctx = fe.ctx();
+        int resLocal = ctx.newLocal("$forRes", ts.valTypeFor(resKind));
+        ts.emitDefaultValue(ctx.code, ts.valTypeFor(resKind));
+        ctx.code.localSet(resLocal);
+        return resLocal;
+    }
+
+    private void openResultBlock(PrimitiveKind resKind, boolean discard) {
+        if (discard) {
+            fe.ctx().code.block();
+        } else {
+            fe.ctx().code.block(ts.valTypeFor(resKind));
+        }
+    }
+
+    private void emitCountedRangeFor(
+            HirExpr.For f, PrimitiveKind resKind, boolean discard, int line) {
         WasmFuncEmitter.EmitCtx ctx = fe.ctx();
         WasmCodeBuilder c = ctx.code;
         HirExpr.CountedRangeLoop cr = f.countedRange();
@@ -265,12 +293,10 @@ public final class WasmLoopEmitter {
             c.localSet(stepLocal);
         }
 
-        int resLocal = ctx.newLocal("$forRes", ts.valTypeFor(resKind));
-        ts.emitDefaultValue(c, ts.valTypeFor(resKind));
-        c.localSet(resLocal);
+        int resLocal = newResultLocal(resKind, discard);
 
         int breakDepth = ctx.pushBlock("for_brk");
-        c.block(ts.valTypeFor(resKind));
+        openResultBlock(resKind, discard);
 
         // Empty range guard
         c.localGet(startLocal).localGet(endLocal);
@@ -318,7 +344,8 @@ public final class WasmLoopEmitter {
                 },
                 line);
 
-        ctx.loops.push(new WasmFuncEmitter.LoopFrame(breakDepth, contStepDepth, resKind));
+        ctx.loops.push(
+                new WasmFuncEmitter.LoopFrame(breakDepth, contStepDepth, resKind, resLocal < 0));
         try {
             emitForBody(f, resLocal, resKind);
         } finally {
@@ -352,7 +379,9 @@ public final class WasmLoopEmitter {
         ctx.popBlock();
         c.end(); // end nonempty if
 
-        c.localGet(resLocal);
+        if (!discard) {
+            c.localGet(resLocal);
+        }
         ctx.popBlock();
         c.end(); // end for_brk
         ctx.stackKind = resKind;
@@ -435,7 +464,8 @@ public final class WasmLoopEmitter {
                 },
                 line);
 
-        ctx.loops.push(new WasmFuncEmitter.LoopFrame(breakDepth, contStepDepth, resKind));
+        ctx.loops.push(
+                new WasmFuncEmitter.LoopFrame(breakDepth, contStepDepth, resKind, resLocal < 0));
         try {
             emitForBody(f, resLocal, resKind);
         } finally {
@@ -507,7 +537,7 @@ public final class WasmLoopEmitter {
                 },
                 line);
 
-        ctx.loops.push(new WasmFuncEmitter.LoopFrame(breakDepth, loopDepth, resKind));
+        ctx.loops.push(new WasmFuncEmitter.LoopFrame(breakDepth, loopDepth, resKind, resLocal < 0));
         try {
             emitForBody(f, resLocal, resKind);
         } finally {
@@ -548,6 +578,12 @@ public final class WasmLoopEmitter {
     }
 
     private void emitForBody(HirExpr.For f, int resLocal, PrimitiveKind resKind) {
+        if (resLocal < 0) {
+            for (HirExpr stmt : f.body()) {
+                fe.emitVoid(stmt);
+            }
+            return;
+        }
         fe.emitStmtList(f.body(), resKind);
         fe.ctx().code.localSet(resLocal);
     }

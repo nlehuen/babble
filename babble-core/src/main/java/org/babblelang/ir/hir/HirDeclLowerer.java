@@ -977,7 +977,7 @@ final class HirDeclLowerer {
                 body.add(builder.lowerExpr(e));
             }
 
-            boolean allDefFinalSafe = !isObject && builder.lowering.isAllDefFieldsFinalSafe(tid);
+            boolean allDefFinalSafe = builder.lowering.isAllDefFieldsFinalSafe(tid);
             List<HirConstructor> constructors =
                     lowerConstructors(
                             decl,

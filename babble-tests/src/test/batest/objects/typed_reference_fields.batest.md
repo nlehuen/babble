@@ -172,3 +172,24 @@ assert(s.name.label() == "s1")
 ;; wat -O1,-O2 record=Seg
 (type $C3_Seg (sub final $Object (struct (field $vtable (ref $VTable)) (field $f_a (ref null $C4_Point)) (field $f_b (ref null $C4_Point)) (field $f_name (ref null $Object)))))
 ```
+
+## An object's def fields are typed like a class's (BIP071-D2)
+
+A singleton `object` whose fields are all assigned before `this` can be seen stores them as
+immutable, typed fields, like a class body: `name` holds `$String` and `shape` holds `$Object`,
+with no definite-assignment mask.
+
+```babble
+def config = object (
+    def name = "unit"
+    def shape: Shape = Sq(2)
+    def size = 3
+)
+assert(config.name == "unit")
+assert(config.shape.area() + config.size == 7)
+```
+
+```wat
+;; wat -O1,-O2 class=object
+(type $C3_object (sub final $IdObject (struct (field $vtable (ref $VTable)) (field $$ihash (mut i32)) (field $f_name (ref null $String)) (field $f_shape (ref null $Object)) (field $f_size i32))))
+```

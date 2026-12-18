@@ -109,7 +109,12 @@ public final class WasmFuncEmitter {
         }
     }
 
-    public record LoopFrame(int breakDepth, int continueDepth, PrimitiveKind resultKind) {}
+    /**
+     * A loop being emitted; a {@code discard} loop's value is never used, so its block has no
+     * result and a {@code break} only runs its value's effects ({@code BIP071-D1}).
+     */
+    public record LoopFrame(
+            int breakDepth, int continueDepth, PrimitiveKind resultKind, boolean discard) {}
 
     public record FinallyFrame(
             int normalDepth,
@@ -581,9 +586,9 @@ public final class WasmFuncEmitter {
     }
 
     /**
-     * Emits {@code expr}; with {@code discard}, a statement-position {@code if} or block leaves
-     * nothing on the stack instead of materializing (and possibly boxing) a value that {@link
-     * #emitVoid} would only drop.
+     * Emits {@code expr}; with {@code discard}, a statement-position {@code if}, block, {@code
+     * while} or {@code for} leaves nothing on the stack instead of materializing (and possibly
+     * boxing) a value that {@link #emitVoid} would only drop.
      */
     private void emitExpr(HirExpr expr, boolean discard) {
         ctx.stackKind = PrimitiveKind.NONE;
@@ -613,6 +618,10 @@ public final class WasmFuncEmitter {
                 controlTypes.emitIfVoid(i);
             } else if (discard && expr instanceof HirExpr.Block b) {
                 controlTypes.emitBlock(b, true);
+            } else if (discard && expr instanceof HirExpr.While w) {
+                controlTypes.emitWhile(w, true);
+            } else if (discard && expr instanceof HirExpr.For f) {
+                core.emitFor(f, true);
             } else {
                 emitExprSwitch(expr);
             }
@@ -655,8 +664,8 @@ public final class WasmFuncEmitter {
             case HirExpr.Block b -> controlTypes.emitBlock(b);
             case HirExpr.If i -> controlTypes.emitIf(i);
             case HirExpr.Match m -> matchEmitter.emitMatch(m);
-            case HirExpr.While w -> controlTypes.emitWhile(w);
-            case HirExpr.For f -> core.emitFor(f);
+            case HirExpr.While w -> controlTypes.emitWhile(w, false);
+            case HirExpr.For f -> core.emitFor(f, false);
             case HirExpr.Try t -> controlTypes.emitTry(t);
             case HirExpr.Parallel p -> controlTypes.emitParallel(p);
             case HirExpr.Break b -> controlTypes.emitBreak(b);
@@ -732,7 +741,10 @@ public final class WasmFuncEmitter {
             emitVoid(w.operand());
             return;
         }
-        if (expr instanceof HirExpr.If || expr instanceof HirExpr.Block) {
+        if (expr instanceof HirExpr.If
+                || expr instanceof HirExpr.Block
+                || expr instanceof HirExpr.While
+                || expr instanceof HirExpr.For) {
             emitExpr(expr, true);
         } else {
             emitExpr(expr);

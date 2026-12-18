@@ -642,3 +642,26 @@ println(f(list(10, 20)) + f(Tick(3)))
 ```stdout
 36
 ```
+
+## A statement loop's break value still unwinds every finally (BIP071-D1)
+
+The loop's value is never used, so `break i * 100` only evaluates its operand, but it still runs
+both `finally` blocks, inner first, before leaving the loop.
+
+```babble
+var log = 0
+var i = 0
+while i < 5 do (
+    i += 1
+    try (
+        try (
+            if i == 3 then (break i * 100)
+        ) finally (
+            log = log * 10 + 1
+        )
+    ) finally (
+        log = log * 10 + 2
+    )
+)
+assert(i == 3 and log == 121212)
+```
