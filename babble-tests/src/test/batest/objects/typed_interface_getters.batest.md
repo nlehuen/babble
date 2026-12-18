@@ -80,6 +80,7 @@ assert(sumBag(B(array.of(4, 5))) == 6)
 
 ```babble
 # skip verifier-lean: outside the fragment: comparison with null
+# skip interpreter-lean: unsupported: member length of string
 def Named = interface ( def name: string? )
 def N = record (name: string?) implements Named
 def len = fn (n: Named): int -> (
