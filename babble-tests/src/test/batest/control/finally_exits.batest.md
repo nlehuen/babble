@@ -47,6 +47,8 @@ At `j == 1` the inner loop breaks and its `finally` throws, so the break never c
 next time the try runs, it must complete normally and not repeat that break.
 
 ```babble
+# skip babblebabble: expects front-end warnings
+# skip verifier-lean: outside the fragment: typed catch
 var log = 0
 var runs = 0
 for j in 1 ..< 4 do (
@@ -122,6 +124,7 @@ assert(log == 55)
 The iterable is evaluated before the `for` loop starts, so its `break` targets the `while`.
 
 ```babble
+# skip verifier-lean: outside the fragment: for over a non-range
 var log = 0
 var n = 0
 while n < 5 do (

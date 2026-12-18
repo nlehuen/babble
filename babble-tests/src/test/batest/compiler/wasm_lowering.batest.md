@@ -629,6 +629,7 @@ A statement-position loop materializes no value, but `lastOver` returns its `whi
 `break i`, or the body's last value when the loop ends on its condition.
 
 ```babble
+# skip verifier-lean: outside the fragment: comparison with null
 def lastOver = fn (n: int): int? -> (
     var i = 0
     while i < n do (
