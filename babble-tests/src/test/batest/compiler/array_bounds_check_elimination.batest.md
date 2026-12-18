@@ -54,7 +54,6 @@ fn sumArrayFor (a:obj) -> int {pure unique}
   (local $$stTmp0 i32)
   (local $$rStart i32)
   (local $$rEnd i32)
-  (local $$forRes (ref null $Any))
   (local $$rLast i32)
   (local $$rIdx i32)
   (local $v_i i32)
@@ -70,9 +69,7 @@ fn sumArrayFor (a:obj) -> int {pure unique}
   struct.get $IntArray 1
   array.len
   local.set 5
-  ref.null $Any
-  local.set 6
-  block (result (ref null $Any))
+  block
     local.get 4
     local.get 5
     i32.lt_s
@@ -80,40 +77,37 @@ fn sumArrayFor (a:obj) -> int {pure unique}
       local.get 5
       i32.const 1
       i32.sub
-      local.set 7
+      local.set 6
       local.get 4
-      local.set 8
+      local.set 7
       loop
         block
-          local.get 8
-          local.tee 9
+          local.get 7
+          local.tee 8
           drop
           local.get 1
           local.get 0
           ref.cast (ref $IntArray)
           struct.get $IntArray 1
-          local.get 9
+          local.get 8
           array.get $I32Arr
           i32.add
           local.tee 1
-          call $box_int
-          local.set 6
+          drop
         end
-        local.get 8
         local.get 7
+        local.get 6
         i32.ne
         if
-          local.get 8
+          local.get 7
           i32.const 1
           i32.add
-          local.set 8
+          local.set 7
           br 1
         end
       end
     end
-    local.get 6
   end
-  drop
   local.get 1
 )
 ```
@@ -178,7 +172,6 @@ fn sumArrayWhile (a:obj) -> int {pure unique}
   (local $v_$recurse (ref null $Any))
   (local $$stTmp0 i32)
   (local $$stTmp1 i32)
-  (local $$whileRes (ref null $Any))
   (local $$stTmp2 i32)
   (local $$stTmp3 i32)
   i32.const 0
@@ -187,9 +180,7 @@ fn sumArrayWhile (a:obj) -> int {pure unique}
   i32.const 0
   local.tee 2
   drop
-  ref.null $Any
-  local.set 6
-  block (result (ref null $Any))
+  block
     loop
       local.get 1
       local.get 0
@@ -211,14 +202,11 @@ fn sumArrayWhile (a:obj) -> int {pure unique}
         i32.const 1
         i32.add
         local.tee 1
-        call $box_int
-        local.set 6
+        drop
         br 1
       end
     end
-    local.get 6
   end
-  drop
   local.get 2
 )
 ```
@@ -509,7 +497,6 @@ fn copyAfterIf (a:obj, c:bool) -> obj {pure unique}
   (local $$stTmp3 i32)
   (local $$rStart i32)
   (local $$rEnd i32)
-  (local $$forRes (ref null $Any))
   (local $$rLast i32)
   (local $$rIdx i32)
   (local $v_i i32)
@@ -546,9 +533,7 @@ fn copyAfterIf (a:obj, c:bool) -> obj {pure unique}
   local.set 10
   local.get 5
   local.set 11
-  ref.null $Any
-  local.set 12
-  block (result (ref null $Any))
+  block
     local.get 10
     local.get 11
     i32.lt_s
@@ -556,52 +541,50 @@ fn copyAfterIf (a:obj, c:bool) -> obj {pure unique}
       local.get 11
       i32.const 1
       i32.sub
-      local.set 13
+      local.set 12
       local.get 10
-      local.set 14
+      local.set 13
       loop
         block
-          local.get 14
-          local.tee 15
+          local.get 13
+          local.tee 14
           drop
           local.get 2
           ref.cast (ref $IntArray)
-          local.tee 17
+          local.tee 16
           struct.get $IntArray 1
+          local.set 17
+          local.get 14
           local.set 18
-          local.get 15
-          local.set 19
           local.get 0
           ref.cast (ref $IntArray)
           struct.get $IntArray 1
-          local.get 15
+          local.get 14
           array.get $I32Arr
           local.get 3
           i32.add
-          local.set 20
-          local.get 18
+          local.set 19
+          local.get 17
           ref.as_non_null
+          local.get 18
           local.get 19
-          local.get 20
           array.set $I32Arr
           ref.null $Any
-          local.set 12
+          drop
         end
-        local.get 14
         local.get 13
+        local.get 12
         i32.ne
         if
-          local.get 14
+          local.get 13
           i32.const 1
           i32.add
-          local.set 14
+          local.set 13
           br 1
         end
       end
     end
-    local.get 12
   end
-  drop
   local.get 2
 )
 ```

@@ -294,7 +294,6 @@ def sumScaled = fn (a: array of int, d: int): int -> (
   (local $$stTmp0 i32)
   (local $$rStart i32)
   (local $$rEnd i32)
-  (local $$forRes (ref null $Any))
   (local $$rLast i32)
   (local $$rIdx i32)
   (local $v_i i32)
@@ -318,9 +317,7 @@ def sumScaled = fn (a: array of int, d: int): int -> (
   struct.get $IntArray 1
   array.len
   local.set 6
-  ref.null $Any
-  local.set 7
-  block (result (ref null $Any))
+  block
     local.get 5
     local.get 6
     i32.lt_s
@@ -328,44 +325,41 @@ def sumScaled = fn (a: array of int, d: int): int -> (
       local.get 6
       i32.const 1
       i32.sub
-      local.set 8
+      local.set 7
       local.get 5
-      local.set 9
+      local.set 8
       loop
         block
-          local.get 9
-          local.tee 10
+          local.get 8
+          local.tee 9
           drop
           local.get 2
           local.get 0
           ref.cast (ref $IntArray)
           struct.get $IntArray 1
-          local.get 10
+          local.get 9
           array.get $I32Arr
-          local.get 10
+          local.get 9
           local.get 1
           i32.div_u
           i32.add
           i32.add
           local.tee 2
-          call $box_int
-          local.set 7
+          drop
         end
-        local.get 9
         local.get 8
+        local.get 7
         i32.ne
         if
-          local.get 9
+          local.get 8
           i32.const 1
           i32.add
-          local.set 9
+          local.set 8
           br 1
         end
       end
     end
-    local.get 7
   end
-  drop
   local.get 2
 )
 ```

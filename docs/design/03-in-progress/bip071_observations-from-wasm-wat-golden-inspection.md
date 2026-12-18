@@ -4,7 +4,7 @@
 |-------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | **BIP**           | 071                                                                                                                                                                                                                                                                                                                                                                                                   |
 | **Date**          | 2026-12-18                                                                                                                                                                                                                                                                                                                                                                                            |
-| **Status**        | Partially implemented (`BIP071-I4` landed with `BIP071-D4`–`BIP071-D6`; `BIP071-D1`–`BIP071-D3` proposed; `BIP071-Q1`–`BIP071-Q4` open; `BIP071-P1`–`BIP071-P3` planned)                                                                                                                                                                                                                              |
+| **Status**        | Partially implemented (`BIP071-I1` landed with `BIP071-D1`–`BIP071-D3`, `BIP071-I4` with `BIP071-D4`–`BIP071-D6`; `BIP071-Q3`, `BIP071-Q4` and `BIP071-Q7` open; `BIP071-P2`–`BIP071-P3` planned)                                                                                                                                                                                                     |
 | **Depends on**    | WebAssembly 3.0 backend ([bip025_compile-to-wasm.md](../04-implemented/bip025_compile-to-wasm.md)), exact IR goldens ([bip029_batest-v2-and-ir-goldens.md](../04-implemented/bip029_batest-v2-and-ir-goldens.md), `BIP029-D13`), profile-guided SROA and codegen ([bip061_profile-guided-sroa-inlining-and-jvm-codegen.md](../04-implemented/bip061_profile-guided-sroa-inlining-and-jvm-codegen.md)) |
 | **Scope**         | Code-quality defects, missed optimizations and printer artifacts found by reading every exact `wat` golden written by `BIP029-I7`, with a fix plan for each. Changes the WebAssembly backend (`babble-backend-wasm`), the WAT printer, and the affected `.batest.md` goldens; no language change.                                                                                                     |
 | **Compatibility** | No source-level change. Every fix changes generated WebAssembly, so each phase re-blesses the affected `wat` goldens (`-Dbatest.updateIr=true`) in the same change and must keep all eleven `BIP067` engines green.                                                                                                                                                                                   |
@@ -34,7 +34,7 @@ This BIP records those observations and turns them into work:
 
 ## 2. Defects Worth Fixing First
 
-### 2.1 `BIP071-D1` (proposed): Discarded Loop Values Are Never Materialized
+### 2.1 `BIP071-D1` (implemented): Discarded Loop Values Are Never Materialized
 
 **Observation.** A `for` or `while` loop in statement position still computes the loop's value on every iteration: it boxes the body's last value into a `$$forRes` or `$$whileRes` local of type `(ref null $Any)` and drops it after the loop. In `compiler/wasm_lowering.batest.md` (`fn=sumCounted`, under a heading that promises an *unboxed Wasm loop*), the body `acc += i` becomes:
 
@@ -53,7 +53,9 @@ and the loop's block ends with `local.get 6`, `end`, `drop`. The same pattern ap
 
 **Verification.** The five goldens above lose `$$forRes`/`$$whileRes`, `call $box_int` and the trailing `drop`. The headings of `sumCounted` and Z9.8 become accurate as written. A new case keeps a used loop value (`def last = for i in 0..<n (i)`) to pin the retained path.
 
-### 2.2 `BIP071-D2` (proposed): `object` Fields Are Typed Like Record and Class Fields
+**Implementation.** The JVM backend already emits a statement-position loop without a result local (`LoopEmitter`'s `valueNeeded`), so the fix is in the WebAssembly lowering alone (`BIP071-Q1`). `WasmFuncEmitter.emitVoid` routes `while` and `for` to a `discard` mode, like statement-position `if`s and blocks (`BIP025-D7`): no result local, an empty block type, a body emitted for effect only, and a `break` that evaluates its operand for effect before leaving, through any enclosing `finally`, with no value. `wasm_lowering.batest.md` pins the kept path (`fn=lastOver`, a function that returns its `while`), and `control/for_loops.batest.md` runs a discarded loop's value `break` through two nested `finally` blocks on every engine.
+
+### 2.2 `BIP071-D2` (implemented): `object` Fields Are Typed Like Record and Class Fields
 
 **Observation.** In `objects/interface_field_reads.batest.md`, the record, the class header field and the class body field all store `tag` as an immutable `(ref null $String)`, but the singleton `object` stores it as `(mut (ref null $Any))`, and its `int`/`double` fields are `(mut i32)`/`(mut f64)` with a `$$defMask`:
 
@@ -67,7 +69,9 @@ Because one implementation of `Tagged` stores `tag` as `$Any`, the interface get
 
 **Verification.** `objects/interface_field_reads.batest.md`'s module outline shows `(field $f_tag (ref null $String))` on `$C3_object` and a `$String`-returning `$get_I0_Tagged_tag`. `objects/typed_reference_fields.batest.md` gains an `object=` (or `class=`) target for a singleton object.
 
-### 2.3 `BIP071-D3` (proposed): Class-Specific Thunks Call the Method Directly
+**Implementation.** The front end never marked an `object`'s `def` fields final-safe: `FieldInitAnalysis` checked an `object`'s `init` block but recorded nothing, `HirDeclLowerer` forced `allDefFinalSafe` off for objects, and `TypeHierarchyIndex` gave them no nominal field descriptors. An `object` is now marked under the same rule as a class, so `$C3_object` holds `(field $f_tag (ref null $String))`, `(field $f_n i32)` and `(field $f_w f64)`, all immutable, with no `$$defMask` (`BIP071-Q2`: an `object` whose initializer or `init` block can observe `this` early keeps the old layout, and reports `Member used before definition` or `Cannot use this before all fields are initialized` the same way on every engine). `objects/typed_reference_fields.batest.md` pins a singleton's layout with `class=object`. The getter `$get_I0_Tagged_tag` still returns `(ref null $Any)`: a `BIP025-D16` getter returns a typed result for primitive kinds only, since the emitter's stack model has no reference kinds, so a `$String` getter is left to `BIP071-Q7`.
+
+### 2.3 `BIP071-D3` (implemented): Class-Specific Thunks Call the Method Directly
 
 **Observation.** In `compiler/wasm_itable_companions.batest.md`, the unboxed-record companion dispatcher `$dispatch_I0_S_d_u0` first switches on the receiver's class id, and for class `C` tail-calls `$thunk_C1_I0_d_u0`. The thunk then boxes the record (`call $C0_V$new`) and dispatches **again**, through the itable:
 
@@ -89,6 +93,8 @@ The thunk is specific to class `C`, so the target is statically known (`$M0_fn4_
 **Decision.** A thunk generated for a known class calls that class's implementation directly, with `return_call` when the signature allows it. Indirect itable dispatch is reserved for code that does not know the receiver's class.
 
 **Verification.** The `fn=d_u0` golden shows `return_call $M0_fn4_d` after `call $C0_V$new`, with no `$ITableArr` access.
+
+**Implementation.** A class struct is `final`, so the boxed slot of the receiver's itable holds the thunk's own class entry: the thunk calls `itableEntry` for that slot directly, as a tail call when the return kinds agree. The `fn=d_u0` golden now ends in `return_call $M0_fn4_d`.
 
 ---
 
@@ -147,20 +153,21 @@ These items change the WAT printer or target selection, not the generated module
 
 ## 6. Open Questions
 
-- **`BIP071-Q1`**: For `BIP071-D1`, is "the loop's value is discarded" decided in `HirBuilder` (emit a statement-form loop node) or in the WebAssembly lowering from the use site? The JVM backend should be checked for the same boxing; if it has it, the fix belongs in HIR.
-- **`BIP071-Q2`**: For `BIP071-D2`, does any `object` initialization order allow reading a field before its definition? If not, `$$defMask` goes too.
+- **`BIP071-Q1`** (resolved: WebAssembly lowering, `BIP071-D1`): For `BIP071-D1`, is "the loop's value is discarded" decided in `HirBuilder` (emit a statement-form loop node) or in the WebAssembly lowering from the use site? The JVM backend should be checked for the same boxing; if it has it, the fix belongs in HIR.
+- **`BIP071-Q2`** (resolved: yes, and such an `object` keeps its mask, `BIP071-D2`): For `BIP071-D2`, does any `object` initialization order allow reading a field before its definition? If not, `$$defMask` goes too.
 - **`BIP071-Q3`**: Can a Babble program reach a bound-method adapter with a missing or surplus argument (dynamic call through `any`, named arguments, `babblebabble`)? Run a `BIP032` probe across all engines; if it reaches `unbox(G_MISSING)`, it is a jailbreak to fix at its root before §3.4's cleanup.
 - **`BIP071-Q4`**: Should enum and `array of T` parameters be typed with their struct or array type in the function signature (removing §3.1's casts at the source), or should the backend cast once at entry? Typed signatures interact with `$generic` entry points and itable slot types.
 - **`BIP071-Q5`** (resolved by `BIP071-D4`): Should `fn=` exclude bound-method adapters (and add a `bm=` target), or should adapters be generated lazily only for methods that escape as values?
 - **`BIP071-Q6`** (resolved by `BIP071-D5`): Should a `wat` golden be checked for validity (parse it with a WAT parser in `WasmBatestTestCase`) once §5's duplicate-name fix lands, so the printer cannot regress?
+- **`BIP071-Q7`**: Should interface getters return a typed reference (`$get_I0_Tagged_tag` returning `(ref null $String)` when every implementation stores the field as `$String`), which needs a reference kind in the WebAssembly emitter's stack model, or is the cast at the use site cheap enough to keep `BIP025-D16`'s boxed results?
 
 ---
 
 ## 7. Phases
 
-### `BIP071-P1` (planned) — Loop Values, `object` Fields and Direct Thunks
+### `BIP071-I1` (implemented) — Loop Values, `object` Fields and Direct Thunks
 
-Implement `BIP071-D1`, `BIP071-D2` and `BIP071-D3` after settling `BIP071-Q1` and `BIP071-Q2`. Re-bless the affected `wat` goldens and add the retained-loop-value case. Measure `examples/raytracer` and `babble-zstd` on the WebAssembly target before and after.
+Implemented `BIP071-D1`, `BIP071-D2` and `BIP071-D3` (§2), settling `BIP071-Q1` and `BIP071-Q2`, re-blessed the affected `wat` goldens, and added the kept-loop-value, nested-`finally` and singleton-layout cases. The WebAssembly runs of `examples/raytracer` and `babble-zstd` were not benchmarked before and after.
 
 ### `BIP071-P2` (planned) — Redundant Checks and Typed Module State
 

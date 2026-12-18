@@ -177,10 +177,7 @@ final class TypeHierarchyIndex {
             TypeDescriptor node = decl.typeDescriptor();
             boolean allDefFinalSafe = tree.lowering().isAllDefFieldsFinalSafe(decl.id());
             boolean canFinalHeaderInit =
-                    !decl.isObject()
-                            && !decl.isEnum()
-                            && decl.isStaticTopLevel()
-                            && !anyDefaultReferencesThis(decl);
+                    !decl.isEnum() && decl.isStaticTopLevel() && !anyDefaultReferencesThis(decl);
             boolean staticMethodSafe =
                     decl.isEnum()
                             || (!decl.isObject()

@@ -631,7 +631,6 @@ fn sumCounted (n:int) -> int {nothrow unique}
   (local $$stTmp0 i32)
   (local $$rStart i32)
   (local $$rEnd i32)
-  (local $$forRes (ref null $Any))
   (local $$rLast i32)
   (local $$rIdx i32)
   (local $v_i i32)
@@ -644,9 +643,7 @@ fn sumCounted (n:int) -> int {nothrow unique}
   local.set 4
   local.get 0
   local.set 5
-  ref.null $Any
-  local.set 6
-  block (result (ref null $Any))
+  block
     local.get 4
     local.get 5
     i32.lt_s
@@ -654,36 +651,125 @@ fn sumCounted (n:int) -> int {nothrow unique}
       local.get 5
       i32.const 1
       i32.sub
-      local.set 7
+      local.set 6
       local.get 4
-      local.set 8
+      local.set 7
       loop
         block
-          local.get 8
-          local.tee 9
+          local.get 7
+          local.tee 8
           drop
           local.get 1
-          local.get 9
+          local.get 8
           i32.add
           local.tee 1
-          call $box_int
-          local.set 6
+          drop
         end
-        local.get 8
         local.get 7
+        local.get 6
         i32.ne
         if
-          local.get 8
+          local.get 7
           i32.const 1
           i32.add
-          local.set 8
+          local.set 7
           br 1
         end
       end
     end
-    local.get 6
   end
-  drop
   local.get 1
+)
+```
+
+## A loop whose value is used keeps its result local (BIP071-D1)
+
+A statement-position loop materializes no value, but `lastOver` returns its `while`: the value of
+`break i`, or the body's last value when the loop ends on its condition.
+
+```babble
+def lastOver = fn (n: int): int? -> (
+    var i = 0
+    while i < n do (
+        i += 1
+        if i * i > n then (break i)
+    )
+)
+assert(lastOver(10) == 4)
+assert(lastOver(0) == null)
+```
+
+```hir
+;; hir -O0 fn=lastOver
+fn lastOver (n:int) -> obj {nothrow unique}
+  (def i 0:int)
+  (while (<:bool var(i) var(n))
+    (block
+      (set i += 1:int)
+      (if (>:bool (*:int var(i) var(i)) var(n)) (block (break var(i))))))
+```
+
+```hir
+;; hir -O1 fn=lastOver
+fn lastOver (n:int) -> obj {nothrow unique}
+  (def i 0:int)
+  (while (<:bool var(i) var(n))
+    (block
+      (set i += 1:int)
+      (if (>:bool (*:int var(i) var(i)) var(n)) (break var(i)))))
+```
+
+```hir
+;; hir -O2 fn=lastOver
+fn lastOver (n:int) -> obj {nothrow unique}
+  (def i 0:int)
+  (while (<:bool var(i) var(n))
+    (block
+      (set i += 1:int)
+      (if (>:bool (*:int var(i) var(i)) var(n)) (break var(i)))))
+```
+
+```wat
+;; wat -O1 fn=lastOver
+(func $M0_fn1_lastOver (type $t1) (param $n i32) (result (ref null $Any))
+  (local $v_i i32)
+  (local $v_$recurse (ref null $Any))
+  (local $$stTmp0 i32)
+  (local $$whileRes (ref null $Any))
+  (local $$stTmp1 i32)
+  i32.const 0
+  local.tee 1
+  drop
+  ref.null $Any
+  local.set 4
+  block (result (ref null $Any))
+    loop
+      local.get 1
+      local.get 0
+      i32.lt_s
+      if
+        local.get 1
+        i32.const 1
+        i32.add
+        local.tee 1
+        drop
+        local.get 1
+        local.get 1
+        i32.mul
+        local.get 0
+        i32.gt_s
+        if (result (ref null $Any))
+          local.get 1
+          call $box_int
+          br 3
+        else
+          ref.null $Any
+        end
+        local.set 4
+        br 1
+      end
+    end
+    local.get 4
+  end
 )
 ```

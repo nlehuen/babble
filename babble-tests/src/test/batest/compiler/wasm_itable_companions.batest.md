@@ -294,15 +294,7 @@ fn E.d (p:obj) -> double {io}
   local.get 1
   local.get 2
   call $C0_V$new
-  local.get 0
-  struct.get $Object 0
-  struct.get $VTable 4
-  ref.as_non_null
-  i32.const 0
-  array.get $ITableArr
-  ref.cast (ref $ITable_0_S)
-  struct.get $ITable_0_S 0
-  call_ref $t2
+  return_call $M0_fn4_d
 )
 (func $dispatch_I0_S_d_u0 (type $t1) (param $$recv (ref $Object)) (param $$a1 f64) (param $$a2 f64) (result f64)
   block

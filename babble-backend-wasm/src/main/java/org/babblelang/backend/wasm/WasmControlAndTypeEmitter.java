@@ -751,26 +751,38 @@ final class WasmControlAndTypeEmitter {
         ctx.stackKind = PrimitiveKind.NONE;
     }
 
-    void emitWhile(HirExpr.While w) {
+    /** A {@code while} loop; with {@code discard}, its value is never materialized. */
+    void emitWhile(HirExpr.While w, boolean discard) {
         WasmFuncEmitter.EmitCtx ctx = fn.ctx();
         WasmCodeBuilder c = ctx.code;
-        PrimitiveKind resKind = w.meta().kind();
-        int resLocal = ctx.newLocal("$whileRes", ts.valTypeFor(resKind));
-        ts.emitDefaultValue(c, ts.valTypeFor(resKind));
-        c.localSet(resLocal);
+        PrimitiveKind resKind = discard ? PrimitiveKind.NONE : w.meta().kind();
+        int resLocal = -1;
+        if (!discard) {
+            resLocal = ctx.newLocal("$whileRes", ts.valTypeFor(resKind));
+            ts.emitDefaultValue(c, ts.valTypeFor(resKind));
+            c.localSet(resLocal);
+        }
         int breakDepth = ctx.pushBlock("while_brk");
-        c.block(ts.valTypeFor(resKind));
+        if (discard) {
+            c.block();
+        } else {
+            c.block(ts.valTypeFor(resKind));
+        }
         int contDepth = ctx.pushBlock("while_loop");
         c.loop();
         WasmFuncEmitter.LoopFrame loop =
-                new WasmFuncEmitter.LoopFrame(breakDepth, contDepth, resKind);
+                new WasmFuncEmitter.LoopFrame(breakDepth, contDepth, resKind, discard);
         ctx.loops.push(loop);
         try {
             fn.emitTruthValue(w.cond());
             c.if_();
             ctx.pushBlock("while_if");
-            fn.emitAs(w.body(), resKind);
-            c.localSet(resLocal);
+            if (discard) {
+                fn.emitVoid(w.body());
+            } else {
+                fn.emitAs(w.body(), resKind);
+                c.localSet(resLocal);
+            }
             c.br(ctx.relDepth(contDepth));
             ctx.popBlock();
             c.end();
@@ -779,7 +791,9 @@ final class WasmControlAndTypeEmitter {
         }
         ctx.popBlock();
         c.end(); // end loop
-        c.localGet(resLocal);
+        if (!discard) {
+            c.localGet(resLocal);
+        }
         ctx.popBlock();
         c.end(); // end block
         ctx.stackKind = resKind;
@@ -795,12 +809,26 @@ final class WasmControlAndTypeEmitter {
             ctx.stackKind = PrimitiveKind.NONE;
             return;
         }
+        WasmFuncEmitter.FinallyFrame innerFin = innermostFinallyInside(targetLoop);
+        if (targetLoop.discard()) {
+            if (b.value() != null) {
+                fn.emitVoid(b.value());
+            }
+            if (innerFin != null) {
+                c.i32Const(2)
+                        .localSet(innerFin.exitKindLocal())
+                        .br(ctx.relDepth(innerFin.normalDepth()));
+            } else {
+                c.br(ctx.relDepth(targetLoop.breakDepth()));
+            }
+            ctx.stackKind = b.meta().kind();
+            return;
+        }
         if (b.value() != null) {
             fn.emitAs(b.value(), targetLoop.resultKind());
         } else {
             ts.emitDefaultValue(c, ts.valTypeFor(targetLoop.resultKind()));
         }
-        WasmFuncEmitter.FinallyFrame innerFin = innermostFinallyInside(targetLoop);
         if (innerFin != null) {
             fn.convertRawValue(targetLoop.resultKind(), innerFin.brkKind(), b.meta().line());
             c.localSet(innerFin.brkValLocal())
@@ -992,6 +1020,8 @@ final class WasmControlAndTypeEmitter {
                         .i32Const(2)
                         .localSet(outerLoopFin.exitKindLocal())
                         .br(ctx.relDepth(outerLoopFin.normalDepth()));
+            } else if (enclosingLoop.discard()) {
+                c.br(ctx.relDepth(enclosingLoop.breakDepth()));
             } else {
                 c.localGet(brkValLocal).br(ctx.relDepth(enclosingLoop.breakDepth()));
             }
