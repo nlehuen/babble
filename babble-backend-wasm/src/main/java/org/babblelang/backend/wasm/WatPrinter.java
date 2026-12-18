@@ -1,6 +1,8 @@
 package org.babblelang.backend.wasm;
 
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -22,7 +24,9 @@ public final class WatPrinter {
      * Prints {@code module}, or with {@code programOnly} the outline of what the program adds after
      * the shared runtime prelude ({@link WasmModule#markProgramStart()}): its own imports, types,
      * tags, globals and function signatures (with any runtime helper only it demands), and every
-     * export, without function bodies.
+     * export, without function bodies. Outline signatures spell out their parameters and results
+     * but name no type: a program signature may share its type index with a runtime type the
+     * outline does not print ({@code BIP071-I4}).
      */
     private static String print(WasmModule module, boolean programOnly) {
         StringBuilder sb = new StringBuilder(2048);
@@ -142,7 +146,7 @@ public final class WatPrinter {
         for (WasmModule.FuncDef fn :
                 programOnly ? funcs.subList(module.programFuncStart(), funcs.size()) : funcs) {
             if (programOnly) {
-                printFuncSignature(sb, module, fn);
+                printFuncSignature(sb, module, fn, false, localNames(fn));
                 sb.append(")\n");
             } else {
                 printFunc(sb, module, fn);
@@ -208,12 +212,16 @@ public final class WatPrinter {
     }
 
     private static void printFunc(StringBuilder sb, WasmModule module, WasmModule.FuncDef fn) {
-        printFuncSignature(sb, module, fn);
+        List<String> names = localNames(fn);
+        printFuncSignature(sb, module, fn, true, names);
         sb.append('\n');
-        for (WasmModule.Local loc : fn.locals()) {
+        int paramCount = fn.paramNames().size();
+        for (int i = 0; i < fn.locals().size(); i++) {
+            WasmModule.Local loc = fn.locals().get(i);
             sb.append("    (local");
-            if (loc.name() != null && !loc.name().isEmpty()) {
-                sb.append(" $").append(sanitize(loc.name()));
+            String name = names.get(paramCount + i);
+            if (name != null) {
+                sb.append(" $").append(name);
             }
             sb.append(' ').append(formatType(module, loc.type())).append(")\n");
         }
@@ -236,23 +244,66 @@ public final class WatPrinter {
     }
 
     private static void printFuncSignature(
-            StringBuilder sb, WasmModule module, WasmModule.FuncDef fn) {
-        sb.append("  (func ")
-                .append(funcLabel(module, fn.funcIndex()))
-                .append(" (type ")
-                .append(typeLabel(module, fn.typeIndex()))
-                .append(')');
+            StringBuilder sb,
+            WasmModule module,
+            WasmModule.FuncDef fn,
+            boolean withType,
+            List<String> names) {
+        sb.append("  (func ").append(funcLabel(module, fn.funcIndex()));
+        if (withType) {
+            sb.append(" (type ").append(typeLabel(module, fn.typeIndex())).append(')');
+        }
         WasmTypeDef.FuncType ft = (WasmTypeDef.FuncType) module.typeAt(fn.typeIndex()).body();
         for (int i = 0; i < ft.params().size(); i++) {
             sb.append(" (param");
-            if (i < fn.paramNames().size() && fn.paramNames().get(i) != null) {
-                sb.append(" $").append(sanitize(fn.paramNames().get(i)));
+            if (i < fn.paramNames().size() && names.get(i) != null) {
+                sb.append(" $").append(names.get(i));
             }
             sb.append(' ').append(formatType(module, ft.params().get(i))).append(')');
         }
         for (WasmValType r : ft.results()) {
             sb.append(" (result ").append(formatType(module, r)).append(')');
         }
+    }
+
+    /**
+     * The sanitized names of {@code fn}'s parameters followed by its locals ({@code null} when
+     * unnamed), with every name that occurs more than once numbered by occurrence ({@code
+     * $$stTmp0}, {@code $$stTmp1}, ...) so the printed function is valid WebAssembly text, which
+     * forbids duplicate identifiers in one function ({@code BIP071-I4}). Instructions refer to
+     * locals by index, so only declarations change.
+     */
+    private static List<String> localNames(WasmModule.FuncDef fn) {
+        List<String> raw = new ArrayList<>(fn.paramNames().size() + fn.locals().size());
+        for (String p : fn.paramNames()) {
+            raw.add(p == null || p.isEmpty() ? null : sanitize(p));
+        }
+        for (WasmModule.Local loc : fn.locals()) {
+            raw.add(loc.name() == null || loc.name().isEmpty() ? null : sanitize(loc.name()));
+        }
+        Map<String, Integer> counts = new HashMap<>();
+        for (String n : raw) {
+            if (n != null) {
+                counts.merge(n, 1, Integer::sum);
+            }
+        }
+        Set<String> taken = new HashSet<>(counts.keySet());
+        Map<String, Integer> nextSuffix = new HashMap<>();
+        List<String> names = new ArrayList<>(raw.size());
+        for (String n : raw) {
+            if (n == null || counts.get(n) == 1) {
+                names.add(n);
+                continue;
+            }
+            String numbered;
+            do {
+                int k = nextSuffix.getOrDefault(n, 0);
+                nextSuffix.put(n, k + 1);
+                numbered = n + k;
+            } while (!taken.add(numbered));
+            names.add(numbered);
+        }
+        return names;
     }
 
     private static void printInlineInstrs(
@@ -531,6 +582,32 @@ public final class WatPrinter {
         return sb.toString();
     }
 
+    /**
+     * Bound-method adapters ({@code C<n>_bm_<name>}) decode a dynamic call's positional and named
+     * arguments; they share the method's name suffix, but a {@code fn=<name>} target leaves them
+     * out so the golden shows the method's own code ({@code BIP071-I4}).
+     */
+    private static final Pattern BOUND_METHOD_ADAPTER = Pattern.compile("C\\d+_bm_.*");
+
+    /**
+     * Removes the indentation common to every non-blank line of {@code text}, so a scoped target
+     * prints from column 0 with its nesting intact ({@code BIP071-I4}).
+     */
+    private static String dedent(String text) {
+        List<String> lines = text.stripTrailing().lines().toList();
+        int common =
+                lines.stream()
+                        .filter(line -> !line.isBlank())
+                        .mapToInt(line -> line.length() - line.stripLeading().length())
+                        .min()
+                        .orElse(0);
+        StringBuilder sb = new StringBuilder(text.length());
+        for (String line : lines) {
+            sb.append(line.isBlank() ? "" : line.substring(common)).append('\n');
+        }
+        return sb.toString().stripTrailing();
+    }
+
     private static String printTarget(WasmModule module, org.babblelang.ir.IrTarget target) {
         if (target instanceof org.babblelang.ir.IrTarget.Module) {
             return print(module, true).strip();
@@ -540,7 +617,7 @@ public final class WatPrinter {
             for (WasmModule.FuncDef fn : module.definedFuncs()) {
                 if ("M0_init".equals(fn.name())) {
                     printFunc(sb, module, fn);
-                    return sb.toString().strip();
+                    return dedent(sb.toString());
                 }
             }
             throw new IllegalArgumentException("No top-level M0_init function in WAT module");
@@ -552,12 +629,13 @@ public final class WatPrinter {
                 if (n != null
                         && !n.endsWith("_generic")
                         && !n.contains("$")
+                        && !BOUND_METHOD_ADAPTER.matcher(n).matches()
                         && (n.equals(f.name()) || n.endsWith(suffix))) {
                     printFunc(sb, module, fn);
                 }
             }
             if (!sb.isEmpty()) {
-                return sb.toString().strip();
+                return dedent(sb.toString());
             }
             throw new IllegalArgumentException("No WAT function matching: " + f.format());
         }
@@ -572,7 +650,7 @@ public final class WatPrinter {
                 }
             }
             if (!sb.isEmpty()) {
-                return sb.toString().strip();
+                return dedent(sb.toString());
             }
             throw new IllegalArgumentException("No WAT method matching: " + m.format());
         }
@@ -588,7 +666,7 @@ public final class WatPrinter {
                 }
             }
             if (!sb.isEmpty()) {
-                return sb.toString().strip();
+                return dedent(sb.toString());
             }
             throw new IllegalArgumentException("No WAT type matching: " + td.format());
         }

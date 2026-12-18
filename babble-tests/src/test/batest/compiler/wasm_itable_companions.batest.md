@@ -40,65 +40,17 @@ fn Sq.area () -> double {nothrow unique}
 ```wat
 ;; wat -O1 fn=area
 (func $M0_fn5_area (type $t1) (param $$thisObj (ref $Object)) (result f64)
-    (local $$this (ref null $C0_Sq))
-    (local $v_$recurse (ref null $Any))
-    local.get 0
-    ref.cast (ref $C0_Sq)
-    local.set 1
-    local.get 1
-    struct.get $C0_Sq 1
-    local.get 1
-    struct.get $C0_Sq 1
-    f64.mul
-  )
-  (func $C0_bm_area (type $GenericCallSig) (param $self (ref $FnBase)) (param $args (ref $AnyArr)) (param $names (ref null $AnyArr)) (result (ref null $Any))
-    (local $argLen i32)
-    (local $optMask i32)
-    (local $idx i32)
-    (local $nameAny (ref null $Any))
-    (local $valAny (ref null $Any))
-    local.get 1
-    array.len
-    local.set 3
-    local.get 2
-    ref.is_null
-    if
-    else
-      i32.const 0
-      local.set 5
-      loop
-        local.get 5
-        local.get 3
-        i32.lt_s
-        if
-          local.get 1
-          local.get 5
-          array.get $AnyArr
-          local.set 7
-          local.get 2
-          ref.as_non_null
-          local.get 5
-          array.get $AnyArr
-          local.tee 6
-          ref.is_null
-          if
-          else
-          end
-          local.get 5
-          i32.const 1
-          i32.add
-          local.set 5
-          br 1
-        end
-      end
-    end
-    local.get 0
-    ref.cast (ref $BoundMethod)
-    struct.get $BoundMethod 3
-    ref.cast (ref $C0_Sq)
-    call $M0_fn5_area
-    call $box_double
-  )
+  (local $$this (ref null $C0_Sq))
+  (local $v_$recurse (ref null $Any))
+  local.get 0
+  ref.cast (ref $C0_Sq)
+  local.set 1
+  local.get 1
+  struct.get $C0_Sq 1
+  local.get 1
+  struct.get $C0_Sq 1
+  f64.mul
+)
 ```
 
 ## Unboxed-record companions fill itable slots without a thunk (BIP025-D7, BIP061-I7)
@@ -182,36 +134,36 @@ fn C.d (p:obj) -> double {nothrow unique}
   (export "_babble_error_char" (func $_babble_error_char))
   (export "_babble_result_js" (func $_babble_result_js))
   (export "_babble_error_js" (func $_babble_error_js))
-  (func $M0_init (type $t1) (result (ref null $Any)))
-  (func $C0_V$new (type $t4) (param $x f64) (param $y f64) (result (ref $C0_V)))
-  (func $C0_V$ctor_generic (type $GenericCallSig) (param $self (ref $FnBase)) (param $args (ref $AnyArr)) (param $names (ref null $AnyArr)) (result (ref null $Any)))
-  (func $C0_V$equals (type $EqFnSig) (param $self (ref $Object)) (param $other (ref null $Any)) (result i32))
-  (func $C0_V$same (type $EqFnSig) (param $self (ref $Object)) (param $other (ref null $Any)) (result i32))
-  (func $C0_V$hashCode (type $HashFnSig) (param $self (ref $Object)) (result i32))
-  (func $C0_V$toString (type $ToStrFnSig) (param $self (ref $Object)) (result (ref $String)))
-  (func $C0_V$getMember (type $GetMemFnSig) (param $self (ref $Object)) (param $name (ref $String)) (result (ref null $Any)))
-  (func $C0_V$setMember (type $SetMemFnSig) (param $self (ref $Object)) (param $name (ref $String)) (param $val (ref null $Any)) (result (ref null $Any)))
-  (func $C0_V$op (type $OpFnSig) (param $self (ref $Object)) (param $op (ref $String)) (param $rhs (ref null $Any)) (result (ref null $Any)))
-  (func $C1_C$new (type $t5) (param $r f64) (result (ref $C1_C)))
-  (func $C1_C$ctor_generic (type $GenericCallSig) (param $self (ref $FnBase)) (param $args (ref $AnyArr)) (param $names (ref null $AnyArr)) (result (ref null $Any)))
-  (func $C1_C$equals (type $EqFnSig) (param $self (ref $Object)) (param $other (ref null $Any)) (result i32))
-  (func $C1_C$hashCode (type $HashFnSig) (param $self (ref $Object)) (result i32))
-  (func $C1_C$toString (type $ToStrFnSig) (param $self (ref $Object)) (result (ref $String)))
-  (func $C1_C$getMember (type $GetMemFnSig) (param $self (ref $Object)) (param $name (ref $String)) (result (ref null $Any)))
-  (func $C1_C$setMember (type $SetMemFnSig) (param $self (ref $Object)) (param $name (ref $String)) (param $val (ref null $Any)) (result (ref null $Any)))
-  (func $C1_C$op (type $OpFnSig) (param $self (ref $Object)) (param $op (ref $String)) (param $rhs (ref null $Any)) (result (ref null $Any)))
-  (func $M0_fn4_d (type $t2) (param $$thisObj (ref $Object)) (param $p (ref null $Any)) (result f64))
-  (func $M0_fn5_d_u0 (type $t3) (param $$thisObj (ref $Object)) (param $p$x f64) (param $p$y f64) (result f64))
-  (func $C1_bm_d (type $GenericCallSig) (param $self (ref $FnBase)) (param $args (ref $AnyArr)) (param $names (ref null $AnyArr)) (result (ref null $Any)))
-  (func $_start (type $EnvCaptureStack))
-  (func $_babble_run (type $EnvArgsCount) (result i32))
-  (func $_babble_error_site (type $EnvArgsCount) (result i32))
-  (func $_babble_result_len (type $EnvArgsCount) (result i32))
-  (func $_babble_result_char (type $t6) (param $i i32) (result i32))
-  (func $_babble_error_len (type $EnvArgsCount) (result i32))
-  (func $_babble_error_char (type $t6) (param $i i32) (result i32))
-  (func $_babble_result_js (type $t7) (result externref))
-  (func $_babble_error_js (type $t7) (result externref))
+  (func $M0_init (result (ref null $Any)))
+  (func $C0_V$new (param $x f64) (param $y f64) (result (ref $C0_V)))
+  (func $C0_V$ctor_generic (param $self (ref $FnBase)) (param $args (ref $AnyArr)) (param $names (ref null $AnyArr)) (result (ref null $Any)))
+  (func $C0_V$equals (param $self (ref $Object)) (param $other (ref null $Any)) (result i32))
+  (func $C0_V$same (param $self (ref $Object)) (param $other (ref null $Any)) (result i32))
+  (func $C0_V$hashCode (param $self (ref $Object)) (result i32))
+  (func $C0_V$toString (param $self (ref $Object)) (result (ref $String)))
+  (func $C0_V$getMember (param $self (ref $Object)) (param $name (ref $String)) (result (ref null $Any)))
+  (func $C0_V$setMember (param $self (ref $Object)) (param $name (ref $String)) (param $val (ref null $Any)) (result (ref null $Any)))
+  (func $C0_V$op (param $self (ref $Object)) (param $op (ref $String)) (param $rhs (ref null $Any)) (result (ref null $Any)))
+  (func $C1_C$new (param $r f64) (result (ref $C1_C)))
+  (func $C1_C$ctor_generic (param $self (ref $FnBase)) (param $args (ref $AnyArr)) (param $names (ref null $AnyArr)) (result (ref null $Any)))
+  (func $C1_C$equals (param $self (ref $Object)) (param $other (ref null $Any)) (result i32))
+  (func $C1_C$hashCode (param $self (ref $Object)) (result i32))
+  (func $C1_C$toString (param $self (ref $Object)) (result (ref $String)))
+  (func $C1_C$getMember (param $self (ref $Object)) (param $name (ref $String)) (result (ref null $Any)))
+  (func $C1_C$setMember (param $self (ref $Object)) (param $name (ref $String)) (param $val (ref null $Any)) (result (ref null $Any)))
+  (func $C1_C$op (param $self (ref $Object)) (param $op (ref $String)) (param $rhs (ref null $Any)) (result (ref null $Any)))
+  (func $M0_fn4_d (param $$thisObj (ref $Object)) (param $p (ref null $Any)) (result f64))
+  (func $M0_fn5_d_u0 (param $$thisObj (ref $Object)) (param $p$x f64) (param $p$y f64) (result f64))
+  (func $C1_bm_d (param $self (ref $FnBase)) (param $args (ref $AnyArr)) (param $names (ref null $AnyArr)) (result (ref null $Any)))
+  (func $_start)
+  (func $_babble_run (result i32))
+  (func $_babble_error_site (result i32))
+  (func $_babble_result_len (result i32))
+  (func $_babble_result_char (param $i i32) (result i32))
+  (func $_babble_error_len (result i32))
+  (func $_babble_error_char (param $i i32) (result i32))
+  (func $_babble_result_js (result externref))
+  (func $_babble_error_js (result externref))
 )
 ```
 
@@ -301,85 +253,85 @@ fn E.d (p:obj) -> double {io}
   (export "_babble_error_char" (func $_babble_error_char))
   (export "_babble_result_js" (func $_babble_result_js))
   (export "_babble_error_js" (func $_babble_error_js))
-  (func $M0_init (type $t1) (result (ref null $Any)))
-  (func $C0_V$new (type $t4) (param $x f64) (param $y f64) (result (ref $C0_V)))
-  (func $C0_V$ctor_generic (type $GenericCallSig) (param $self (ref $FnBase)) (param $args (ref $AnyArr)) (param $names (ref null $AnyArr)) (result (ref null $Any)))
-  (func $C0_V$equals (type $EqFnSig) (param $self (ref $Object)) (param $other (ref null $Any)) (result i32))
-  (func $C0_V$same (type $EqFnSig) (param $self (ref $Object)) (param $other (ref null $Any)) (result i32))
-  (func $C0_V$hashCode (type $HashFnSig) (param $self (ref $Object)) (result i32))
-  (func $C0_V$toString (type $ToStrFnSig) (param $self (ref $Object)) (result (ref $String)))
-  (func $C0_V$getMember (type $GetMemFnSig) (param $self (ref $Object)) (param $name (ref $String)) (result (ref null $Any)))
-  (func $C0_V$setMember (type $SetMemFnSig) (param $self (ref $Object)) (param $name (ref $String)) (param $val (ref null $Any)) (result (ref null $Any)))
-  (func $C0_V$op (type $OpFnSig) (param $self (ref $Object)) (param $op (ref $String)) (param $rhs (ref null $Any)) (result (ref null $Any)))
-  (func $C1_E$new (type $t5) (result (ref $C1_E)))
-  (func $C1_E$ctor_generic (type $GenericCallSig) (param $self (ref $FnBase)) (param $args (ref $AnyArr)) (param $names (ref null $AnyArr)) (result (ref null $Any)))
-  (func $C1_E$equals (type $EqFnSig) (param $self (ref $Object)) (param $other (ref null $Any)) (result i32))
-  (func $C1_E$hashCode (type $HashFnSig) (param $self (ref $Object)) (result i32))
-  (func $C1_E$toString (type $ToStrFnSig) (param $self (ref $Object)) (result (ref $String)))
-  (func $C1_E$getMember (type $GetMemFnSig) (param $self (ref $Object)) (param $name (ref $String)) (result (ref null $Any)))
-  (func $C1_E$setMember (type $SetMemFnSig) (param $self (ref $Object)) (param $name (ref $String)) (param $val (ref null $Any)) (result (ref null $Any)))
-  (func $C1_E$op (type $OpFnSig) (param $self (ref $Object)) (param $op (ref $String)) (param $rhs (ref null $Any)) (result (ref null $Any)))
-  (func $M0_fn4_d (type $t2) (param $$thisObj (ref $Object)) (param $p (ref null $Any)) (result f64))
-  (func $C1_bm_d (type $GenericCallSig) (param $self (ref $FnBase)) (param $args (ref $AnyArr)) (param $names (ref null $AnyArr)) (result (ref null $Any)))
-  (func $thunk_C1_I0_d_u0 (type $t3) (param (ref $Object)) (param f64) (param f64) (result f64))
-  (func $dispatch_I0_S_d_u0 (type $t3) (param $$recv (ref $Object)) (param $$a1 f64) (param $$a2 f64) (result f64))
-  (func $_start (type $EnvCaptureStack))
-  (func $_babble_run (type $EnvArgsCount) (result i32))
-  (func $_babble_error_site (type $EnvArgsCount) (result i32))
-  (func $_babble_result_len (type $EnvArgsCount) (result i32))
-  (func $_babble_result_char (type $t6) (param $i i32) (result i32))
-  (func $_babble_error_len (type $EnvArgsCount) (result i32))
-  (func $_babble_error_char (type $t6) (param $i i32) (result i32))
-  (func $_babble_result_js (type $t7) (result externref))
-  (func $_babble_error_js (type $t7) (result externref))
+  (func $M0_init (result (ref null $Any)))
+  (func $C0_V$new (param $x f64) (param $y f64) (result (ref $C0_V)))
+  (func $C0_V$ctor_generic (param $self (ref $FnBase)) (param $args (ref $AnyArr)) (param $names (ref null $AnyArr)) (result (ref null $Any)))
+  (func $C0_V$equals (param $self (ref $Object)) (param $other (ref null $Any)) (result i32))
+  (func $C0_V$same (param $self (ref $Object)) (param $other (ref null $Any)) (result i32))
+  (func $C0_V$hashCode (param $self (ref $Object)) (result i32))
+  (func $C0_V$toString (param $self (ref $Object)) (result (ref $String)))
+  (func $C0_V$getMember (param $self (ref $Object)) (param $name (ref $String)) (result (ref null $Any)))
+  (func $C0_V$setMember (param $self (ref $Object)) (param $name (ref $String)) (param $val (ref null $Any)) (result (ref null $Any)))
+  (func $C0_V$op (param $self (ref $Object)) (param $op (ref $String)) (param $rhs (ref null $Any)) (result (ref null $Any)))
+  (func $C1_E$new (result (ref $C1_E)))
+  (func $C1_E$ctor_generic (param $self (ref $FnBase)) (param $args (ref $AnyArr)) (param $names (ref null $AnyArr)) (result (ref null $Any)))
+  (func $C1_E$equals (param $self (ref $Object)) (param $other (ref null $Any)) (result i32))
+  (func $C1_E$hashCode (param $self (ref $Object)) (result i32))
+  (func $C1_E$toString (param $self (ref $Object)) (result (ref $String)))
+  (func $C1_E$getMember (param $self (ref $Object)) (param $name (ref $String)) (result (ref null $Any)))
+  (func $C1_E$setMember (param $self (ref $Object)) (param $name (ref $String)) (param $val (ref null $Any)) (result (ref null $Any)))
+  (func $C1_E$op (param $self (ref $Object)) (param $op (ref $String)) (param $rhs (ref null $Any)) (result (ref null $Any)))
+  (func $M0_fn4_d (param $$thisObj (ref $Object)) (param $p (ref null $Any)) (result f64))
+  (func $C1_bm_d (param $self (ref $FnBase)) (param $args (ref $AnyArr)) (param $names (ref null $AnyArr)) (result (ref null $Any)))
+  (func $thunk_C1_I0_d_u0 (param (ref $Object)) (param f64) (param f64) (result f64))
+  (func $dispatch_I0_S_d_u0 (param $$recv (ref $Object)) (param $$a1 f64) (param $$a2 f64) (result f64))
+  (func $_start)
+  (func $_babble_run (result i32))
+  (func $_babble_error_site (result i32))
+  (func $_babble_result_len (result i32))
+  (func $_babble_result_char (param $i i32) (result i32))
+  (func $_babble_error_len (result i32))
+  (func $_babble_error_char (param $i i32) (result i32))
+  (func $_babble_result_js (result externref))
+  (func $_babble_error_js (result externref))
 )
 ```
 
 ```wat
 ;; wat -O1,-O2 fn=d_u0
 (func $thunk_C1_I0_d_u0 (type $t1) (param (ref $Object)) (param f64) (param f64) (result f64)
-    local.get 0
-    local.get 1
-    local.get 2
-    call $C0_V$new
-    local.get 0
-    struct.get $Object 0
-    struct.get $VTable 4
-    ref.as_non_null
-    i32.const 0
-    array.get $ITableArr
-    ref.cast (ref $ITable_0_S)
-    struct.get $ITable_0_S 0
-    call_ref $t2
-  )
-  (func $dispatch_I0_S_d_u0 (type $t1) (param $$recv (ref $Object)) (param $$a1 f64) (param $$a2 f64) (result f64)
+  local.get 0
+  local.get 1
+  local.get 2
+  call $C0_V$new
+  local.get 0
+  struct.get $Object 0
+  struct.get $VTable 4
+  ref.as_non_null
+  i32.const 0
+  array.get $ITableArr
+  ref.cast (ref $ITable_0_S)
+  struct.get $ITable_0_S 0
+  call_ref $t2
+)
+(func $dispatch_I0_S_d_u0 (type $t1) (param $$recv (ref $Object)) (param $$a1 f64) (param $$a2 f64) (result f64)
+  block
     block
-      block
-        local.get 0
-        struct.get $Object 0
-        struct.get $VTable 0
-        i32.const 1
-        i32.sub
-        br_table 0 1
-      end
       local.get 0
-      local.get 1
-      local.get 2
-      return_call $thunk_C1_I0_d_u0
+      struct.get $Object 0
+      struct.get $VTable 0
+      i32.const 1
+      i32.sub
+      br_table 0 1
     end
     local.get 0
     local.get 1
     local.get 2
-    local.get 0
-    struct.get $Object 0
-    struct.get $VTable 4
-    ref.as_non_null
-    i32.const 0
-    array.get $ITableArr
-    ref.cast (ref $ITable_0_S)
-    struct.get $ITable_0_S 1
-    return_call_ref $t1
-  )
+    return_call $thunk_C1_I0_d_u0
+  end
+  local.get 0
+  local.get 1
+  local.get 2
+  local.get 0
+  struct.get $Object 0
+  struct.get $VTable 4
+  ref.as_non_null
+  i32.const 0
+  array.get $ITableArr
+  ref.cast (ref $ITable_0_S)
+  struct.get $ITable_0_S 1
+  return_call_ref $t1
+)
 ```
 
 ## Interface default methods fill itable slots without a thunk (BIP025-D7)
@@ -446,29 +398,29 @@ fn twice () -> int {pure}
   (export "_babble_error_char" (func $_babble_error_char))
   (export "_babble_result_js" (func $_babble_result_js))
   (export "_babble_error_js" (func $_babble_error_js))
-  (func $M0_init (type $t1) (result (ref null $Any)))
-  (func $C0_K$new (type $t3) (param $v i32) (result (ref $C0_K)))
-  (func $C0_K$ctor_generic (type $GenericCallSig) (param $self (ref $FnBase)) (param $args (ref $AnyArr)) (param $names (ref null $AnyArr)) (result (ref null $Any)))
-  (func $C0_K$equals (type $EqFnSig) (param $self (ref $Object)) (param $other (ref null $Any)) (result i32))
-  (func $C0_K$same (type $EqFnSig) (param $self (ref $Object)) (param $other (ref null $Any)) (result i32))
-  (func $C0_K$hashCode (type $HashFnSig) (param $self (ref $Object)) (result i32))
-  (func $C0_K$toString (type $ToStrFnSig) (param $self (ref $Object)) (result (ref $String)))
-  (func $C0_K$getMember (type $GetMemFnSig) (param $self (ref $Object)) (param $name (ref $String)) (result (ref null $Any)))
-  (func $C0_K$setMember (type $SetMemFnSig) (param $self (ref $Object)) (param $name (ref $String)) (param $val (ref null $Any)) (result (ref null $Any)))
-  (func $C0_K$op (type $OpFnSig) (param $self (ref $Object)) (param $op (ref $String)) (param $rhs (ref null $Any)) (result (ref null $Any)))
-  (func $M0_fn2_twice (type $t2) (param $$this (ref $Object)) (result i32))
-  (func $M0_fn4_n (type $t2) (param $$thisObj (ref $Object)) (result i32))
-  (func $C0_bm_n (type $GenericCallSig) (param $self (ref $FnBase)) (param $args (ref $AnyArr)) (param $names (ref null $AnyArr)) (result (ref null $Any)))
-  (func $C0_bm_def_twice (type $GenericCallSig) (param $self (ref $FnBase)) (param $args (ref $AnyArr)) (param $names (ref null $AnyArr)) (result (ref null $Any)))
-  (func $_start (type $EnvCaptureStack))
-  (func $_babble_run (type $EnvArgsCount) (result i32))
-  (func $_babble_error_site (type $EnvArgsCount) (result i32))
-  (func $_babble_result_len (type $EnvArgsCount) (result i32))
-  (func $_babble_result_char (type $t4) (param $i i32) (result i32))
-  (func $_babble_error_len (type $EnvArgsCount) (result i32))
-  (func $_babble_error_char (type $t4) (param $i i32) (result i32))
-  (func $_babble_result_js (type $t5) (result externref))
-  (func $_babble_error_js (type $t5) (result externref))
+  (func $M0_init (result (ref null $Any)))
+  (func $C0_K$new (param $v i32) (result (ref $C0_K)))
+  (func $C0_K$ctor_generic (param $self (ref $FnBase)) (param $args (ref $AnyArr)) (param $names (ref null $AnyArr)) (result (ref null $Any)))
+  (func $C0_K$equals (param $self (ref $Object)) (param $other (ref null $Any)) (result i32))
+  (func $C0_K$same (param $self (ref $Object)) (param $other (ref null $Any)) (result i32))
+  (func $C0_K$hashCode (param $self (ref $Object)) (result i32))
+  (func $C0_K$toString (param $self (ref $Object)) (result (ref $String)))
+  (func $C0_K$getMember (param $self (ref $Object)) (param $name (ref $String)) (result (ref null $Any)))
+  (func $C0_K$setMember (param $self (ref $Object)) (param $name (ref $String)) (param $val (ref null $Any)) (result (ref null $Any)))
+  (func $C0_K$op (param $self (ref $Object)) (param $op (ref $String)) (param $rhs (ref null $Any)) (result (ref null $Any)))
+  (func $M0_fn2_twice (param $$this (ref $Object)) (result i32))
+  (func $M0_fn4_n (param $$thisObj (ref $Object)) (result i32))
+  (func $C0_bm_n (param $self (ref $FnBase)) (param $args (ref $AnyArr)) (param $names (ref null $AnyArr)) (result (ref null $Any)))
+  (func $C0_bm_def_twice (param $self (ref $FnBase)) (param $args (ref $AnyArr)) (param $names (ref null $AnyArr)) (result (ref null $Any)))
+  (func $_start)
+  (func $_babble_run (result i32))
+  (func $_babble_error_site (result i32))
+  (func $_babble_result_len (result i32))
+  (func $_babble_result_char (param $i i32) (result i32))
+  (func $_babble_error_len (result i32))
+  (func $_babble_error_char (param $i i32) (result i32))
+  (func $_babble_result_js (result externref))
+  (func $_babble_error_js (result externref))
 )
 ```
 
@@ -535,26 +487,26 @@ fn A.f (n:int, k:int=3:int) -> int {nothrow unique}
   (export "_babble_error_char" (func $_babble_error_char))
   (export "_babble_result_js" (func $_babble_result_js))
   (export "_babble_error_js" (func $_babble_error_js))
-  (func $M0_init (type $t1) (result (ref null $Any)))
-  (func $C0_A$new (type $t3) (param $b i32) (result (ref $C0_A)))
-  (func $C0_A$ctor_generic (type $GenericCallSig) (param $self (ref $FnBase)) (param $args (ref $AnyArr)) (param $names (ref null $AnyArr)) (result (ref null $Any)))
-  (func $C0_A$equals (type $EqFnSig) (param $self (ref $Object)) (param $other (ref null $Any)) (result i32))
-  (func $C0_A$same (type $EqFnSig) (param $self (ref $Object)) (param $other (ref null $Any)) (result i32))
-  (func $C0_A$hashCode (type $HashFnSig) (param $self (ref $Object)) (result i32))
-  (func $C0_A$toString (type $ToStrFnSig) (param $self (ref $Object)) (result (ref $String)))
-  (func $C0_A$getMember (type $GetMemFnSig) (param $self (ref $Object)) (param $name (ref $String)) (result (ref null $Any)))
-  (func $C0_A$setMember (type $SetMemFnSig) (param $self (ref $Object)) (param $name (ref $String)) (param $val (ref null $Any)) (result (ref null $Any)))
-  (func $C0_A$op (type $OpFnSig) (param $self (ref $Object)) (param $op (ref $String)) (param $rhs (ref null $Any)) (result (ref null $Any)))
-  (func $M0_fn3_f (type $t2) (param $$thisObj (ref $Object)) (param $n i32) (param $k i32) (param $$optMask i32) (result i32))
-  (func $C0_bm_f (type $GenericCallSig) (param $self (ref $FnBase)) (param $args (ref $AnyArr)) (param $names (ref null $AnyArr)) (result (ref null $Any)))
-  (func $_start (type $EnvCaptureStack))
-  (func $_babble_run (type $EnvArgsCount) (result i32))
-  (func $_babble_error_site (type $EnvArgsCount) (result i32))
-  (func $_babble_result_len (type $EnvArgsCount) (result i32))
-  (func $_babble_result_char (type $t4) (param $i i32) (result i32))
-  (func $_babble_error_len (type $EnvArgsCount) (result i32))
-  (func $_babble_error_char (type $t4) (param $i i32) (result i32))
-  (func $_babble_result_js (type $t5) (result externref))
-  (func $_babble_error_js (type $t5) (result externref))
+  (func $M0_init (result (ref null $Any)))
+  (func $C0_A$new (param $b i32) (result (ref $C0_A)))
+  (func $C0_A$ctor_generic (param $self (ref $FnBase)) (param $args (ref $AnyArr)) (param $names (ref null $AnyArr)) (result (ref null $Any)))
+  (func $C0_A$equals (param $self (ref $Object)) (param $other (ref null $Any)) (result i32))
+  (func $C0_A$same (param $self (ref $Object)) (param $other (ref null $Any)) (result i32))
+  (func $C0_A$hashCode (param $self (ref $Object)) (result i32))
+  (func $C0_A$toString (param $self (ref $Object)) (result (ref $String)))
+  (func $C0_A$getMember (param $self (ref $Object)) (param $name (ref $String)) (result (ref null $Any)))
+  (func $C0_A$setMember (param $self (ref $Object)) (param $name (ref $String)) (param $val (ref null $Any)) (result (ref null $Any)))
+  (func $C0_A$op (param $self (ref $Object)) (param $op (ref $String)) (param $rhs (ref null $Any)) (result (ref null $Any)))
+  (func $M0_fn3_f (param $$thisObj (ref $Object)) (param $n i32) (param $k i32) (param $$optMask i32) (result i32))
+  (func $C0_bm_f (param $self (ref $FnBase)) (param $args (ref $AnyArr)) (param $names (ref null $AnyArr)) (result (ref null $Any)))
+  (func $_start)
+  (func $_babble_run (result i32))
+  (func $_babble_error_site (result i32))
+  (func $_babble_result_len (result i32))
+  (func $_babble_result_char (param $i i32) (result i32))
+  (func $_babble_error_len (result i32))
+  (func $_babble_error_char (param $i i32) (result i32))
+  (func $_babble_result_js (result externref))
+  (func $_babble_error_js (result externref))
 )
 ```

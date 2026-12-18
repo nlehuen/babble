@@ -72,51 +72,51 @@ fn copyAndFill (s:obj, p:byte) -> obj {pure unique}
 ```wat
 ;; wat -O2 fn=copyAndFill
 (func $M0_fn3_copyAndFill (type $t1) (param $s (ref null $Any)) (param $p i32) (result (ref null $Any))
-    (local $v_o (ref null $Any))
-    (local $v_$recurse (ref null $Any))
-    (local $v_$cse0 i32)
-    (local $$stTmp i32)
-    (local $$stTmp (ref null $Any))
-    local.get 0
-    ref.cast (ref $ByteArray)
-    struct.get $ByteArray 1
-    array.len
-    local.tee 4
-    drop
-    global.get $TD_byte
-    ref.as_non_null
-    local.get 4
-    i32.const 3
-    i32.add
-    i32.const 6
-    call $arr_check_neg
-    array.new_default $I8Arr
-    i32.const 0
-    struct.new $ByteArray
-    local.tee 2
-    drop
-    local.get 2
-    ref.cast (ref $ByteArray)
-    i32.const 1
-    local.get 0
-    ref.cast (ref $ByteArray)
-    i32.const 0
-    local.get 4
-    i32.const 8
-    call $arr_copy_fwd_byte
-    ref.null $Any
-    drop
-    local.get 2
-    ref.cast (ref $ByteArray)
-    i32.const 0
-    i32.const 2
-    local.get 1
-    i32.const 9
-    call $arr_fill_byte
-    ref.null $Any
-    drop
-    local.get 2
-  )
+  (local $v_o (ref null $Any))
+  (local $v_$recurse (ref null $Any))
+  (local $v_$cse0 i32)
+  (local $$stTmp0 i32)
+  (local $$stTmp1 (ref null $Any))
+  local.get 0
+  ref.cast (ref $ByteArray)
+  struct.get $ByteArray 1
+  array.len
+  local.tee 4
+  drop
+  global.get $TD_byte
+  ref.as_non_null
+  local.get 4
+  i32.const 3
+  i32.add
+  i32.const 6
+  call $arr_check_neg
+  array.new_default $I8Arr
+  i32.const 0
+  struct.new $ByteArray
+  local.tee 2
+  drop
+  local.get 2
+  ref.cast (ref $ByteArray)
+  i32.const 1
+  local.get 0
+  ref.cast (ref $ByteArray)
+  i32.const 0
+  local.get 4
+  i32.const 8
+  call $arr_copy_fwd_byte
+  ref.null $Any
+  drop
+  local.get 2
+  ref.cast (ref $ByteArray)
+  i32.const 0
+  i32.const 2
+  local.get 1
+  i32.const 9
+  call $arr_fill_byte
+  ref.null $Any
+  drop
+  local.get 2
+)
 ```
 
 ## Reused counter across class array fields fuses both loops to FILL

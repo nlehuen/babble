@@ -56,44 +56,44 @@ fn classify (n:int) -> int {nothrow unique}
 ```wat
 ;; wat -O1 fn=classify
 (func $M0_fn1_classify (type $t1) (param $n i32) (result i32)
-    (local $v_$recurse (ref null $Any))
-    (local $v_$match i32)
-    (local $$stTmp i32)
-    local.get 0
-    local.tee 2
-    drop
-    block (result i32)
+  (local $v_$recurse (ref null $Any))
+  (local $v_$match i32)
+  (local $$stTmp i32)
+  local.get 0
+  local.tee 2
+  drop
+  block (result i32)
+    block
       block
         block
           block
             block
-              block
-                local.get 2
-                i32.const 0
-                i32.lt_s
-                br_if 4
-                local.get 2
-                i32.const 3
-                i32.gt_s
-                br_if 4
-                local.get 2
-                br_table 0 1 2 3 4
-              end
-              i32.const 10
-              br 4
+              local.get 2
+              i32.const 0
+              i32.lt_s
+              br_if 4
+              local.get 2
+              i32.const 3
+              i32.gt_s
+              br_if 4
+              local.get 2
+              br_table 0 1 2 3 4
             end
-            i32.const 20
-            br 3
+            i32.const 10
+            br 4
           end
-          i32.const 30
-          br 2
+          i32.const 20
+          br 3
         end
-        i32.const 40
-        br 1
+        i32.const 30
+        br 2
       end
-      i32.const 0
+      i32.const 40
+      br 1
     end
-  )
+    i32.const 0
+  end
+)
 ```
 
 ## Constant scrutinee and constant guard fold completely at -O1
