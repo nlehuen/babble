@@ -269,7 +269,7 @@ public final class HirTryNormalize {
                 int lastTry = lastTryIndex(c.args());
                 if (lastTry >= 0) {
                     Spill s = new Spill(ownerId, nextVarId);
-                    HirExpr nc = s.hoist(c.callee());
+                    HirExpr nc = isSettledCallee(c.callee()) ? c.callee() : s.hoist(c.callee());
                     List<HirExpr> na = s.hoistPrefix(c.args(), lastTry);
                     yield s.wrap(
                             new HirExpr.DirectBabbleCall(
@@ -664,6 +664,18 @@ public final class HirTryNormalize {
      * Whether {@code expr} contains a {@link HirExpr.Try}, {@link HirExpr.While}, or {@link
      * HirExpr.For} in the same method/initializer frame ({@code BIP028-D9}, {@code BIP064-D5}).
      */
+    /**
+     * Whether a direct call's callee reads the same value, and cannot fail, wherever it is
+     * evaluated: a function reference, or a final name known to be defined. Such a callee needs no
+     * spill ahead of the arguments ({@code BIP071-D8}).
+     */
+    private static boolean isSettledCallee(HirExpr callee) {
+        return callee instanceof HirExpr.FunctionRef
+                || (callee instanceof HirExpr.NameRead n
+                        && n.finalBinding()
+                        && n.definitelyDefined());
+    }
+
     public static boolean containsTryOrLoop(HirExpr expr) {
         if (expr == null) {
             return false;

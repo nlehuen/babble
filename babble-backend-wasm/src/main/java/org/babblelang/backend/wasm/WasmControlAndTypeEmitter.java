@@ -884,6 +884,54 @@ final class WasmControlAndTypeEmitter {
         ctx.stackKind = r.meta().kind();
     }
 
+    private static final int EXIT_RETURN = 1;
+    private static final int EXIT_BREAK = 2;
+    private static final int EXIT_CONTINUE = 4;
+
+    /**
+     * The exits ({@link #EXIT_RETURN}, {@link #EXIT_BREAK}, {@link #EXIT_CONTINUE}) that code in
+     * {@code t} may take through its {@code finally}, over-approximated: any {@code return}, and
+     * any {@code break} or {@code continue} outside the body (or {@code while} condition) of a loop
+     * nested in {@code t} ({@code BIP071-D7}).
+     */
+    private static int finallyExits(HirExpr t) {
+        int[] exits = {0};
+        scanExits(t, false, exits);
+        return exits[0];
+    }
+
+    private static void scanExits(HirExpr e, boolean inLoop, int[] exits) {
+        switch (e) {
+            case HirExpr.Return ignored -> exits[0] |= EXIT_RETURN;
+            case HirExpr.Break ignored -> exits[0] |= inLoop ? 0 : EXIT_BREAK;
+            case HirExpr.Continue ignored -> exits[0] |= inLoop ? 0 : EXIT_CONTINUE;
+            default -> {}
+        }
+        org.babblelang.opt.HirRewriter.rewriteChildren(
+                e,
+                child -> {
+                    if (child != null) {
+                        scanExits(child, inLoop || isLoopInterior(e, child), exits);
+                    }
+                    return child;
+                });
+    }
+
+    /** Whether {@code child} of {@code e} runs with {@code e}'s loop as the break target. */
+    private static boolean isLoopInterior(HirExpr e, HirExpr child) {
+        if (e instanceof HirExpr.While w) {
+            return child == w.body() || child == w.cond();
+        }
+        if (e instanceof HirExpr.For f) {
+            for (HirExpr stmt : f.body()) {
+                if (stmt == child) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
     private WasmFuncEmitter.FinallyFrame innermostFinallyInside(WasmFuncEmitter.LoopFrame loop) {
         WasmFuncEmitter.FinallyFrame top = fn.ctx().finallies.peek();
         if (top != null && top.enclosingLoop() == loop) {
@@ -934,7 +982,10 @@ final class WasmControlAndTypeEmitter {
         int exnLineLocal = ctx.newLocal("$finExnLine", WasmValType.I32);
         int exnRefLocal = ctx.newLocal("$finExnRef", WasmValType.EXNREF);
 
-        c.i32Const(0).localSet(exitKindLocal);
+        int exits = finallyExits(t);
+        if (exits != 0) {
+            c.i32Const(0).localSet(exitKindLocal);
+        }
 
         // Structured 2-copy finally (BIP025-D13):
         //   block $done (result R)
@@ -992,25 +1043,28 @@ final class WasmControlAndTypeEmitter {
         Map<Integer, WasmFuncEmitter.VarSlot> savedVarsBeforeFinally = new HashMap<>(ctx.vars);
         emitFinallyBodyScoped(t);
 
-        // Dispatch exitKindLocal: 1=return, 2=break, 3=continue, 0=normal
-        c.localGet(exitKindLocal).i32Const(1).op(WasmInstr.SimpleOp.I32_EQ).if_();
-        ctx.pushBlock("fin_ret");
-        WasmFuncEmitter.FinallyFrame outerFin = ctx.finallies.peek();
-        if (outerFin != null) {
-            c.localGet(retValLocal)
-                    .localSet(outerFin.retValLocal())
-                    .i32Const(1)
-                    .localSet(outerFin.exitKindLocal())
-                    .br(ctx.relDepth(outerFin.normalDepth()));
-        } else if (ctx.ownerClass != null && ctx.funcInfo == null) {
-            c.unreachable();
-        } else {
-            c.localGet(retValLocal).return_();
+        // Dispatch exitKindLocal: 1=return, 2=break, 3=continue, 0=normal; only the exits the
+        // try can take get an arm ({@code BIP071-D7}).
+        if ((exits & EXIT_RETURN) != 0) {
+            c.localGet(exitKindLocal).i32Const(1).op(WasmInstr.SimpleOp.I32_EQ).if_();
+            ctx.pushBlock("fin_ret");
+            WasmFuncEmitter.FinallyFrame outerFin = ctx.finallies.peek();
+            if (outerFin != null) {
+                c.localGet(retValLocal)
+                        .localSet(outerFin.retValLocal())
+                        .i32Const(1)
+                        .localSet(outerFin.exitKindLocal())
+                        .br(ctx.relDepth(outerFin.normalDepth()));
+            } else if (ctx.ownerClass != null && ctx.funcInfo == null) {
+                c.unreachable();
+            } else {
+                c.localGet(retValLocal).return_();
+            }
+            ctx.popBlock();
+            c.end();
         }
-        ctx.popBlock();
-        c.end();
 
-        if (enclosingLoop != null) {
+        if (enclosingLoop != null && (exits & EXIT_BREAK) != 0) {
             c.localGet(exitKindLocal).i32Const(2).op(WasmInstr.SimpleOp.I32_EQ).if_();
             ctx.pushBlock("fin_brk");
             WasmFuncEmitter.FinallyFrame outerLoopFin = innermostFinallyInside(enclosingLoop);
@@ -1027,7 +1081,9 @@ final class WasmControlAndTypeEmitter {
             }
             ctx.popBlock();
             c.end();
-
+        }
+        if (enclosingLoop != null && (exits & EXIT_CONTINUE) != 0) {
+            WasmFuncEmitter.FinallyFrame outerLoopFin = innermostFinallyInside(enclosingLoop);
             c.localGet(exitKindLocal).i32Const(3).op(WasmInstr.SimpleOp.I32_EQ).if_();
             ctx.pushBlock("fin_cont");
             if (outerLoopFin != null) {

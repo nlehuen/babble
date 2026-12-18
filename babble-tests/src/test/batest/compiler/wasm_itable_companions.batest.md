@@ -41,7 +41,6 @@ fn Sq.area () -> double {nothrow unique}
 ;; wat -O1 fn=area
 (func $M0_fn5_area (type $t1) (param $$thisObj (ref $Object)) (result f64)
   (local $$this (ref null $C0_Sq))
-  (local $v_$recurse (ref null $Any))
   local.get 0
   ref.cast (ref $C0_Sq)
   local.set 1

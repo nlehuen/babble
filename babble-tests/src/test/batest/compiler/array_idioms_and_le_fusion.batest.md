@@ -73,19 +73,15 @@ fn copyAndFill (s:obj, p:byte) -> obj {pure unique}
 ;; wat -O2 fn=copyAndFill
 (func $M0_fn3_copyAndFill (type $t1) (param $s (ref null $Any)) (param $p i32) (result (ref null $Any))
   (local $v_o (ref null $Any))
-  (local $v_$recurse (ref null $Any))
   (local $v_$cse0 i32)
-  (local $$stTmp0 i32)
-  (local $$stTmp1 (ref null $Any))
   local.get 0
   ref.cast (ref $ByteArray)
   struct.get $ByteArray 1
   array.len
-  local.tee 4
-  drop
+  local.set 3
   global.get $TD_byte
   ref.as_non_null
-  local.get 4
+  local.get 3
   i32.const 3
   i32.add
   i32.const 6
@@ -93,19 +89,16 @@ fn copyAndFill (s:obj, p:byte) -> obj {pure unique}
   array.new_default $I8Arr
   i32.const 0
   struct.new $ByteArray
-  local.tee 2
-  drop
+  local.set 2
   local.get 2
   ref.cast (ref $ByteArray)
   i32.const 1
   local.get 0
   ref.cast (ref $ByteArray)
   i32.const 0
-  local.get 4
+  local.get 3
   i32.const 8
   call $arr_copy_fwd_byte
-  ref.null $Any
-  drop
   local.get 2
   ref.cast (ref $ByteArray)
   i32.const 0
@@ -113,8 +106,6 @@ fn copyAndFill (s:obj, p:byte) -> obj {pure unique}
   local.get 1
   i32.const 9
   call $arr_fill_byte
-  ref.null $Any
-  drop
   local.get 2
 )
 ```

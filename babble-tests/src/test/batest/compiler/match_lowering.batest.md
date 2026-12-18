@@ -56,27 +56,24 @@ fn classify (n:int) -> int {nothrow unique}
 ```wat
 ;; wat -O1 fn=classify
 (func $M0_fn1_classify (type $t1) (param $n i32) (result i32)
-  (local $v_$recurse (ref null $Any))
   (local $v_$match i32)
-  (local $$stTmp i32)
   local.get 0
-  local.tee 2
-  drop
+  local.set 1
   block (result i32)
     block
       block
         block
           block
             block
-              local.get 2
+              local.get 1
               i32.const 0
               i32.lt_s
               br_if 4
-              local.get 2
+              local.get 1
               i32.const 3
               i32.gt_s
               br_if 4
-              local.get 2
+              local.get 1
               br_table 0 1 2 3 4
             end
             i32.const 10

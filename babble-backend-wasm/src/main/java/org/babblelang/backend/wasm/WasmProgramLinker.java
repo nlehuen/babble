@@ -318,6 +318,7 @@ public final class WasmProgramLinker {
             List<ModuleInput> inputs, CompilationTarget target, boolean debug) {
         WasmProgramLinker linker = new WasmProgramLinker(inputs, target, debug);
         linker.build();
+        linker.mod.pruneUnusedLocals();
         return new LinkResult(linker.mod, linker.spanTable, linker.userFuncSymbols);
     }
 

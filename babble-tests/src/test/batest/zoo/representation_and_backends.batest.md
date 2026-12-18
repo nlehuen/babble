@@ -197,12 +197,11 @@ def measure = fn (s: Shape): double -> (s.area())
 ```wat
 ;; wat -O2 fn=measure
 (func $M0_fn5_measure (type $t1) (param $s (ref null $Any)) (result f64)
-  (local $v_$recurse (ref null $Any))
   (local $$devRecv (ref null $C0_Circle))
   local.get 0
   ref.cast (ref $C0_Circle)
-  local.set 2
-  local.get 2
+  local.set 1
+  local.get 1
   ref.as_non_null
   call $M0_fn3_area
 )
@@ -290,71 +289,63 @@ def sumScaled = fn (a: array of int, d: int): int -> (
 ;; wat -O2 fn=sumScaled
 (func $M0_fn1_sumScaled (type $t1) (param $a (ref null $Any)) (param $d i32) (result i32)
   (local $v_s i32)
-  (local $v_$recurse (ref null $Any))
-  (local $$stTmp0 i32)
   (local $$rStart i32)
   (local $$rEnd i32)
   (local $$rLast i32)
   (local $$rIdx i32)
   (local $v_i i32)
-  (local $$stTmp1 i32)
-  (local $$stTmp2 i32)
   local.get 1
   i32.const 0
   i32.le_s
   if
     i32.const 0
     return
-    drop
   end
   i32.const 0
-  local.tee 2
-  drop
+  local.set 2
   i32.const 0
-  local.set 5
+  local.set 3
   local.get 0
   ref.cast (ref $IntArray)
   struct.get $IntArray 1
   array.len
-  local.set 6
+  local.set 4
   block
-    local.get 5
-    local.get 6
+    local.get 3
+    local.get 4
     i32.lt_s
     if
-      local.get 6
+      local.get 4
       i32.const 1
       i32.sub
-      local.set 7
-      local.get 5
-      local.set 8
+      local.set 5
+      local.get 3
+      local.set 6
       loop
         block
-          local.get 8
-          local.tee 9
-          drop
+          local.get 6
+          local.set 7
           local.get 2
           local.get 0
           ref.cast (ref $IntArray)
           struct.get $IntArray 1
-          local.get 9
+          local.get 7
           array.get $I32Arr
-          local.get 9
+          local.get 7
           local.get 1
           i32.div_u
           i32.add
           i32.add
-          local.tee 2
-          drop
+          local.set 2
         end
-        local.get 8
-        local.get 7
+        local.get 6
+        local.get 5
         i32.ne
         if
-          local.get 8
+          local.get 6
           i32.const 1
           i32.add
-          local.set 8
+          local.set 6
           br 1
         end
       end

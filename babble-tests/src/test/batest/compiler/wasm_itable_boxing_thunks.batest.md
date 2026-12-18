@@ -27,14 +27,12 @@ fn Node.go (x:int) -> int {pure unique}
 ```wat
 ;; wat -O1 fn=go
 (func $M0_fn3_go (type $t1) (param $$this (ref $C0_Leaf)) (param $x i32) (result i32)
-  (local $v_$recurse (ref null $Any))
   local.get 1
   local.get 0
   struct.get $C0_Leaf 1
   i32.add
 )
 (func $M0_fn5_go (type $t2) (param $$this (ref $C1_Node)) (param $x i32) (result i32)
-  (local $v_$recurse (ref null $Any))
   (local $$ifRecv0 (ref null $Object))
   (local $$ifRecv1 (ref null $Object))
   (local $$ifArg00 (ref null $Any))
@@ -42,24 +40,24 @@ fn Node.go (x:int) -> int {pure unique}
   local.get 0
   struct.get $C1_Node 3
   ref.cast (ref $Object)
-  local.set 3
+  local.set 2
   local.get 0
   struct.get $C1_Node 2
   ref.cast (ref $Object)
-  local.set 4
+  local.set 3
   local.get 1
   i32.const 2
   i32.mul
   call $box_int
-  local.set 5
-  local.get 4
-  ref.as_non_null
-  local.get 5
-  call $dispatch_I0_Fold_go
-  local.set 6
+  local.set 4
   local.get 3
   ref.as_non_null
-  local.get 6
+  local.get 4
+  call $dispatch_I0_Fold_go
+  local.set 5
+  local.get 2
+  ref.as_non_null
+  local.get 5
   call $dispatch_I0_Fold_go
   i32.const 8
   call $unbox_int
@@ -139,14 +137,12 @@ fn N.f (n:int, k:int=3:int) -> int {pure unique}
 ;; wat -O1 fn=f
 (func $M0_fn3_f (type $t1) (param $$thisObj (ref $Object)) (param $n i32) (result i32)
   (local $$this (ref null $C0_Z))
-  (local $v_$recurse (ref null $Any))
   local.get 0
   ref.cast (ref $C0_Z)
   local.set 2
   local.get 1
 )
 (func $M0_fn5_f (type $t2) (param $$this (ref $C1_N)) (param $n i32) (param $k i32) (param $$optMask i32) (result i32)
-  (local $v_$recurse (ref null $Any))
   (local $$ifRecv (ref null $Object))
   (local $$ifArg0 i32)
   local.get 3
@@ -159,14 +155,14 @@ fn N.f (n:int, k:int=3:int) -> int {pure unique}
   local.get 0
   struct.get $C1_N 2
   ref.cast (ref $Object)
-  local.set 5
+  local.set 4
   local.get 1
   local.get 2
   i32.add
-  local.set 6
-  local.get 5
+  local.set 5
+  local.get 4
   ref.as_non_null
-  local.get 6
+  local.get 5
   call $dispatch_I0_D_f
 )
 (func $dispatch_I0_D_f (type $t1) (param $$recv (ref $Object)) (param $$a1 i32) (result i32)

@@ -50,17 +50,17 @@ fn run (x:int) -> int {io}
   (def a (+:int (try
         (block
           (+:int var(x) 1:int))
-        (catch _:java|org.babblelang.runtime.jvm.BabbleException|org.babblelang.runtime.jvm.BabbleException
+        (catch _:java|org.babblelang.runtime.jvm.BabbleException
           (+:int var(x) 2:int))) 0:int))
   (def b (+:int (try
         (block
           (+:int var(x) 1:int))
-        (catch _:java|org.babblelang.runtime.jvm.BabbleException|org.babblelang.runtime.jvm.BabbleException
+        (catch _:java|org.babblelang.runtime.jvm.BabbleException
           (call-fn bump))) 0:int))
   (def c (+:int (try
         (block
           (+:int var(x) 1:int))
-        (catch _:java|org.babblelang.runtime.jvm.BabbleException|org.babblelang.runtime.jvm.BabbleException
+        (catch _:java|org.babblelang.runtime.jvm.BabbleException
           (+:int var(x) 2:int))
         (finally
           (def z (+:int var(x) 3:int))
@@ -157,7 +157,7 @@ top-level:
     (def $try2 (+:int (try
           (block
             1:int)
-          (catch _:java|org.babblelang.runtime.jvm.BabbleException|org.babblelang.runtime.jvm.BabbleException
+          (catch _:java|org.babblelang.runtime.jvm.BabbleException
             (def tc 2:int)
             var(tc))) 0:int))
     (def r3 var($try2)))
@@ -373,14 +373,13 @@ fn run (n:int, xs:obj) -> int {io}
     (block
       (set a +=
         (block
-          (def $try0 name(bigInt))
-          (def $try1
+          (def $try0
             (block
               (for _#1 in var(xs)
                 (block
                   (call name(discard) (call-fn volLen))))
               1:int))
-          (call-fn bigInt var($try1))))
+          (call-fn bigInt var($try0))))
       (def u
         (block
           (for _#2 in var(xs)

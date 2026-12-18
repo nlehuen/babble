@@ -90,6 +90,33 @@ public final class WasmModule {
         public WasmCodeBuilder code() {
             return code;
         }
+
+        /**
+         * Removes the locals no instruction reads or writes, renumbering the others in order
+         * ({@code BIP071-D7}); {@code paramCount} parameters precede the locals.
+         */
+        void pruneUnusedLocals(int paramCount) {
+            boolean[] used = new boolean[locals.size()];
+            code.forEachLocalIndex(idx -> {
+                if (idx >= paramCount && idx - paramCount < used.length) {
+                    used[idx - paramCount] = true;
+                }
+            });
+            int[] newIndex = new int[locals.size()];
+            List<Local> kept = new ArrayList<>(locals.size());
+            for (int l = 0; l < locals.size(); l++) {
+                newIndex[l] = paramCount + kept.size();
+                if (used[l]) {
+                    kept.add(locals.get(l));
+                }
+            }
+            if (kept.size() == locals.size()) {
+                return;
+            }
+            locals.clear();
+            locals.addAll(kept);
+            code.remapLocals(idx -> idx < paramCount ? idx : newIndex[idx - paramCount]);
+        }
     }
 
     public record TagDef(int tagIndex, String name, int typeIndex) {}
@@ -223,6 +250,14 @@ public final class WasmModule {
 
     public FuncDef addFunction(String name, int typeIndex) {
         return addFunction(name, typeIndex, List.of());
+    }
+
+    /** Removes every defined function's unused locals ({@link FuncDef#pruneUnusedLocals}). */
+    public void pruneUnusedLocals() {
+        for (FuncDef fn : definedFuncs()) {
+            WasmTypeDef.FuncType ft = (WasmTypeDef.FuncType) typeAt(fn.typeIndex()).body();
+            fn.pruneUnusedLocals(ft.params().size());
+        }
     }
 
     public FuncDef addFunction(String name, int typeIndex, List<String> paramNames) {

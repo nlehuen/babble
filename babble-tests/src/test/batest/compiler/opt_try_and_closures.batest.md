@@ -44,7 +44,7 @@ fn handle (k:int) -> int {pure unique}
       (set o 2:int))
     (catch e#1:babble|E
       (set o (jcall String.length (get-field var(e#1).m))))
-    (catch e#2:java|java.lang.Error|java.lang.Error
+    (catch e#2:java|java.lang.Error
       (set o 20:int))
     (finally
       (set o += 100:int)))
@@ -63,7 +63,7 @@ fn handle (k:int) -> int {pure unique}
       (set o 2:int))
     (catch e#1:babble|E
       (set o (jcall String.length (get-field var(e#1).m))))
-    (catch e#2:java|java.lang.Error|java.lang.Error
+    (catch e#2:java|java.lang.Error
       (set o 20:int))
     (finally
       (set o += 100:int)))
@@ -82,7 +82,7 @@ fn handle (k:int) -> int {pure unique}
       (set o 2:int))
     (catch e#1:babble|E
       (set o (jcall String.length (get-field var(e#1).m))))
-    (catch e#2:java|java.lang.Error|java.lang.Error
+    (catch e#2:java|java.lang.Error
       (set o 20:int))
     (finally
       (set o += 100:int)))
@@ -122,7 +122,7 @@ fn supTest () -> int {volatile unique}
           (throw (jnew RuntimeException "p")))
         (finally
           (throw (jnew IllegalArgumentException "s")))))
-    (catch e:java|java.lang.RuntimeException|java.lang.RuntimeException
+    (catch e:java|java.lang.RuntimeException
       (set n (array-op SIZE (jcall Throwable.getSuppressed var(e))))))
   var(n)
 ```
@@ -137,7 +137,7 @@ fn supTest () -> int {volatile unique}
           (throw (jnew RuntimeException "p")))
         (finally
           (throw (jnew IllegalArgumentException "s")))))
-    (catch e:java|java.lang.RuntimeException|java.lang.RuntimeException
+    (catch e:java|java.lang.RuntimeException
       (set n (array-op SIZE (jcall Throwable.getSuppressed var(e))))))
   var(n)
 ```
@@ -152,7 +152,7 @@ fn supTest () -> int {volatile unique}
           (throw (jnew RuntimeException "p")))
         (finally
           (throw (jnew IllegalArgumentException "s")))))
-    (catch e:java|java.lang.RuntimeException|java.lang.RuntimeException
+    (catch e:java|java.lang.RuntimeException
       (set n (array-op SIZE (jcall Throwable.getSuppressed var(e))))))
   var(n)
 ```

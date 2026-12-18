@@ -225,7 +225,7 @@ module <main>
               (branch b (call-fn failBranch -3:int))
               (then
                 (+:int var(a) var(b)))))
-          (catch e:java|org.babblelang.runtime.jvm.BabbleException|org.babblelang.runtime.jvm.BabbleException
+          (catch e:java|org.babblelang.runtime.jvm.BabbleException
             (call name(assert) (==:bool (array-op SIZE (jcall Throwable.getSuppressed var(e))) 0:int))
             -99:int)))
       (def caught var($try0)))
@@ -248,7 +248,7 @@ module <main>
               (branch b (if true:bool (throw (jnew BabbleException (+:obj "neg:" (call name(string) -3:int)))) -6:int))
               (then
                 (+:int var(a) var(b)))))
-          (catch e:java|org.babblelang.runtime.jvm.BabbleException|org.babblelang.runtime.jvm.BabbleException
+          (catch e:java|org.babblelang.runtime.jvm.BabbleException
             (call name(assert) (==:bool (array-op SIZE (jcall Throwable.getSuppressed var(e))) 0:int))
             -99:int)))
       (def caught var($try0)))
@@ -271,7 +271,7 @@ module <main>
               (branch b (if true:bool (throw (jnew BabbleException (+:obj "neg:" (call name(string) -3:int)))) -6:int))
               (then
                 (+:int var(a) var(b)))))
-          (catch e:java|org.babblelang.runtime.jvm.BabbleException|org.babblelang.runtime.jvm.BabbleException
+          (catch e:java|org.babblelang.runtime.jvm.BabbleException
             (call name(assert) (==:bool (array-op SIZE (jcall Throwable.getSuppressed var(e))) 0:int))
             -99:int)))
       (def caught var($try0)))

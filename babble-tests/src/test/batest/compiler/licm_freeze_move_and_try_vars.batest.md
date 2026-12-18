@@ -294,10 +294,10 @@ fn run (n:int) -> int {pure unique}
             (if (<:bool var(i) 0:int) (block (throw (jnew ArithmeticException "x"))))
             (def t (+:int var(i) 1:int))
             var(t))
-          (catch e:java|java.lang.ArithmeticException|java.lang.ArithmeticException
+          (catch e:java|java.lang.ArithmeticException
             (def c1 1:int)
             var(c1))
-          (catch _:java|org.babblelang.runtime.jvm.BabbleException|org.babblelang.runtime.jvm.BabbleException
+          (catch _:java|org.babblelang.runtime.jvm.BabbleException
             (def c2 2:int)
             var(c2))
           (finally
@@ -320,9 +320,9 @@ fn run (n:int) -> int {pure unique}
             (if (<:bool var(i) 0:int) (throw (jnew ArithmeticException "x")))
             (def t (+:int var(i) 1:int))
             var(t))
-          (catch e:java|java.lang.ArithmeticException|java.lang.ArithmeticException
+          (catch e:java|java.lang.ArithmeticException
             1:int)
-          (catch _:java|org.babblelang.runtime.jvm.BabbleException|org.babblelang.runtime.jvm.BabbleException
+          (catch _:java|org.babblelang.runtime.jvm.BabbleException
             2:int)
           (finally
             null)))
