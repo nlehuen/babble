@@ -6,7 +6,14 @@ import java.util.List;
 import java.util.Map;
 import org.babblelang.common.ClassShape;
 
-/** Compiled {@code interface} declaration in {@link HirModule} (BIP014-I1). */
+/**
+ * Compiled {@code interface} declaration in {@link HirModule} (BIP014-I1).
+ *
+ * <p>{@code fieldNominalDescriptors} maps each instance field the interface declares to the nominal
+ * reference descriptor of its declared type ({@code NominalRefTypes}), for fields of a {@code
+ * string}, class, enum, interface or array type; backends may type a read of the field with it
+ * ({@code BIP071-D13}).
+ */
 public record HirInterface(
         int id,
         ClassShape shape,
@@ -17,6 +24,7 @@ public record HirInterface(
         List<HirTypeRef> extendedTypes,
         List<HirExpr> body,
         HirStaticBlock staticBlock,
+        Map<String, String> fieldNominalDescriptors,
         int line) {
     public HirInterface {
         extendedJvmInterfaces = List.copyOf(extendedJvmInterfaces);
@@ -28,6 +36,10 @@ public record HirInterface(
         defaultOverloadFunctionIds = Collections.unmodifiableMap(ovCopy);
         extendedTypes = List.copyOf(extendedTypes);
         body = List.copyOf(body);
+        fieldNominalDescriptors =
+                fieldNominalDescriptors != null
+                        ? Collections.unmodifiableMap(new LinkedHashMap<>(fieldNominalDescriptors))
+                        : Map.of();
     }
 
     /** Stable target-neutral Babble type identifier ({@code BIP025-D3}). */
@@ -50,6 +62,7 @@ public record HirInterface(
                 extendedTypes,
                 newBody,
                 newStatic,
+                fieldNominalDescriptors,
                 line);
     }
 }

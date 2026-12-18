@@ -23,6 +23,7 @@ import org.babblelang.analysis.model.Type;
 import org.babblelang.analysis.typed.BindingId;
 import org.babblelang.analysis.typed.TypedCallable;
 import org.babblelang.analysis.typed.TypedExpr;
+import org.babblelang.analysis.typed.TypedFieldDecl;
 import org.babblelang.analysis.typed.TypedParam;
 import org.babblelang.analysis.typed.TypedTreeWalk;
 import org.babblelang.analysis.typed.TypedTypeDecl;
@@ -1324,10 +1325,34 @@ final class HirDeclLowerer {
                     lowerTypeList(decl.parentTypeRefs()),
                     body,
                     lowerStaticBlock(decl),
+                    interfaceFieldDescriptors(decl),
                     decl.span().line());
         } finally {
             builder.currentCallableId = savedFn;
         }
+    }
+
+    /**
+     * The nominal reference descriptor of the declared type of each instance field {@code decl}
+     * declares, when that type is a {@code string}, class, enum, interface or array type ({@code
+     * BIP071-D13}).
+     */
+    private static Map<String, String> interfaceFieldDescriptors(TypedTypeDecl decl) {
+        Map<String, String> out = new LinkedHashMap<>();
+        for (TypedFieldDecl field : decl.fields()) {
+            if (field.isMethod()
+                    || field.isOverload()
+                    || field.isStatic()
+                    || field.type() == null
+                    || PrimitiveKind.of(field.type()).isPrimitive()) {
+                continue;
+            }
+            String desc = NominalRefTypes.encodeRefDescriptor(field.type());
+            if (!NominalRefTypes.OBJECT_DESC.equals(desc)) {
+                out.put(field.name(), desc);
+            }
+        }
+        return out;
     }
 
     private HirStaticBlock lowerStaticBlock(TypedTypeDecl decl) {

@@ -41,6 +41,12 @@ public final class WasmCodeBuilder {
 
         /** The declared type of field {@code field} of struct {@code struct}, or {@code null}. */
         WasmValType fieldType(int struct, int field);
+
+        /**
+         * The single result type of function {@code funcIndex}, or {@code null} when it has none,
+         * several, or is not known yet ({@code BIP071-D13}).
+         */
+        WasmValType callResultType(int funcIndex);
     }
 
     private TypeOracle oracle;
@@ -158,7 +164,7 @@ public final class WasmCodeBuilder {
 
     /**
      * The static reference type of the value the last instruction pushed, when it is a {@code
-     * local.get} or a {@code struct.get} whose declared type is known.
+     * local.get}, a {@code struct.get} or a {@code call} whose declared type is known.
      */
     private WasmValType.Ref localRefTypeOnTop() {
         if (oracle == null || instructions.isEmpty()) {
@@ -170,6 +176,8 @@ public final class WasmCodeBuilder {
                             oracle.localType(get.index());
                     case WasmInstr.Idx2 get when get.op() == WasmInstr.Idx2Op.STRUCT_GET ->
                             oracle.fieldType(get.index1(), get.index2());
+                    case WasmInstr.Idx call when call.op() == WasmInstr.IdxOp.CALL ->
+                            oracle.callResultType(call.index());
                     default -> null;
                 };
         return t instanceof WasmValType.Ref r ? r : null;
