@@ -446,7 +446,10 @@ final class WasmITableGen {
      * field in its struct, defined once constructed, reads it with one {@code struct.get}; any
      * other class answers through its own {@code getMember}, and a class id outside the table
      * through the vtable's. The result has {@code kind} when every struct field read can produce it
-     * without boxing, and is boxed otherwise; {@link #getterKind} says which.
+     * without boxing, and is boxed otherwise; {@link #getterKind} says which. A boxed result of a
+     * field the interface declares with a {@code string}, class, enum, interface or array type has
+     * that type's heap type ({@code BIP071-D13}): every implementation holds a value of the
+     * declared type, so the cast after a read the field's own type does not guarantee never fails.
      */
     int getter(WasmObjectSystem.IfaceInfo ii, String member, PrimitiveKind kind) {
         PrimitiveKind rk = getterKind(ii, member, kind);
@@ -456,9 +459,9 @@ final class WasmITableGen {
             return known;
         }
         List<WasmObjectSystem.ClassInfo> impls = implementers(ii);
-        int sig =
-                ts.internFuncType(
-                        List.of(WasmValType.ref(ts.objectType)), List.of(ts.valTypeFor(rk)));
+        int refType = rk.isPrimitive() ? -1 : getterRefType(ii, member);
+        WasmValType result = refType >= 0 ? WasmValType.refNull(refType) : ts.valTypeFor(rk);
+        int sig = ts.internFuncType(List.of(WasmValType.ref(ts.objectType)), List.of(result));
         WasmModule.FuncDef fd =
                 mod.addFunction(
                         "get_I"
@@ -490,6 +493,7 @@ final class WasmITableGen {
                 c.call(ci.getMemberDef.funcIndex());
                 unboxTo(c, rk, ci.hir.line());
             }
+            castTo(c, refType);
             c.return_();
         }
         c.end();
@@ -501,7 +505,24 @@ final class WasmITableGen {
                 .refAsNonNull()
                 .callRef(ts.getMemFnSigType);
         unboxTo(c, rk, 0);
+        castTo(c, refType);
         return fd.funcIndex();
+    }
+
+    /**
+     * The heap type of the type an interface declares field {@code member} with, or -1 for {@code
+     * $Any} ({@code BIP071-D13}): as for a parameter ({@code BIP071-D11}), a {@code string}, class,
+     * enum, interface or array type.
+     */
+    private int getterRefType(WasmObjectSystem.IfaceInfo ii, String member) {
+        return objects.nominalParamTypeIdx(ii.hir.fieldNominalDescriptors().get(member));
+    }
+
+    /** Casts the reference on the stack to {@code (ref null refType)}, unless it is -1. */
+    private static void castTo(WasmCodeBuilder c, int refType) {
+        if (refType >= 0) {
+            c.refCastNull(refType);
+        }
     }
 
     /**

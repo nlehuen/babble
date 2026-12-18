@@ -82,6 +82,11 @@ public final class WasmModule {
                         public WasmValType fieldType(int struct, int field) {
                             return owner.fieldType(struct, field);
                         }
+
+                        @Override
+                        public WasmValType callResultType(int funcIndex) {
+                            return owner.callResultType(funcIndex);
+                        }
                     });
         }
 
@@ -425,6 +430,24 @@ public final class WasmModule {
                 && field >= 0
                 && field < s.fields().size()) {
             return s.fields().get(field).type();
+        }
+        return null;
+    }
+
+    /**
+     * The single result type of function {@code funcIndex}, or null when it has none or several, or
+     * its type is not committed yet ({@code BIP071-D13}).
+     */
+    WasmValType callResultType(int funcIndex) {
+        if (funcIndex < 0 || funcIndex >= totalFuncCount()) {
+            return null;
+        }
+        int type = funcTypeIndex(funcIndex);
+        WasmTypeDef.SubType st = type >= 0 && type < flatTypes.size() ? flatTypes.get(type) : null;
+        if (st != null
+                && st.body() instanceof WasmTypeDef.FuncType ft
+                && ft.results().size() == 1) {
+            return ft.results().get(0);
         }
         return null;
     }

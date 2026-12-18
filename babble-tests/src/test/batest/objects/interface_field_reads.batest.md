@@ -4,9 +4,10 @@ A field an interface declares is read the same way whatever kind of class implem
 record field, a class header field, a class body field, a `var` field or an `object` field. On
 WebAssembly each such read goes through the getter of the interface field, which jumps on the
 receiver's class id to a direct read of that class's struct field (BIP025-D16). An `int` or
-`double` field comes back unboxed when every implementation stores it unboxed.
+`double` field comes back unboxed when every implementation stores it unboxed, and the `string`
+field as a `$String`, so the read site needs no cast (BIP071-D13).
 
-References: BIP025-D15, BIP025-D16, BIP022
+References: BIP025-D15, BIP025-D16, BIP071-D13, BIP022
 
 ```babble
 # babble preamble
@@ -41,6 +42,110 @@ assert(show(one) == "one1:2.0")
 ```
 
 ```wat
+;; wat -O1,-O2 fn=get_I0_Tagged_tag
+(func $get_I0_Tagged_tag (type $t1) (param $$recv (ref $Object)) (result (ref null $String))
+  block
+    block
+      block
+        block
+          block
+            local.get 0
+            struct.get $Object 0
+            struct.get $VTable 0
+            br_table 0 1 2 3 4
+          end
+          local.get 0
+          ref.cast (ref $C0_Rec)
+          struct.get $C0_Rec 1
+          return
+        end
+        local.get 0
+        ref.cast (ref $C1_Cls)
+        struct.get $C1_Cls 2
+        return
+      end
+      local.get 0
+      ref.cast (ref $C2_Mut)
+      struct.get $C2_Mut 3
+      return
+    end
+    local.get 0
+    ref.cast (ref $C3_object)
+    struct.get $C3_object 2
+    return
+  end
+  local.get 0
+  global.get $S_1
+  ref.as_non_null
+  local.get 0
+  struct.get $Object 0
+  struct.get $VTable 9
+  ref.as_non_null
+  call_ref $GetMemFnSig
+  ref.cast (ref null $String)
+)
+```
+
+```wat
+;; wat -O1,-O2 fn=show
+(func $M0_fn6_show (type $t1) (param $t (ref null $Object)) (result (ref null $Any))
+  (local $$selRecv0 (ref null $Any))
+  (local $$selRecv1 (ref null $Any))
+  (local $$selRecv2 (ref null $Any))
+  local.get 0
+  local.tee 1
+  ref.is_null
+  if
+    global.get $S_1
+    ref.as_non_null
+    i32.const 20
+    call $throw_msg
+    unreachable
+  end
+  local.get 1
+  ref.cast (ref $Object)
+  call $get_I0_Tagged_tag
+  ref.as_non_null
+  local.get 0
+  local.tee 2
+  ref.is_null
+  if
+    global.get $S_2
+    ref.as_non_null
+    i32.const 20
+    call $throw_msg
+    unreachable
+  end
+  local.get 2
+  ref.cast (ref $Object)
+  call $get_I0_Tagged_n_int
+  call $box_int
+  call $format
+  call $str_concat
+  global.get $S_3
+  ref.as_non_null
+  call $format
+  call $str_concat
+  local.get 0
+  local.tee 3
+  ref.is_null
+  if
+    global.get $S_4
+    ref.as_non_null
+    i32.const 20
+    call $throw_msg
+    unreachable
+  end
+  local.get 3
+  ref.cast (ref $Object)
+  call $get_I0_Tagged_w_double
+  call $box_double
+  call $format
+  call $str_concat
+)
+```
+
+```wat
 ;; wat -O1,-O2 module
 (module
   (type $t1 (func (result (ref null $Any))))
@@ -56,7 +161,7 @@ assert(show(one) == "one1:2.0")
   (type $t4 (func (param i32) (result (ref $C2_Mut))))
   (type $t5 (func (result (ref $C3_object))))
   (type $t6 (func (param (ref null $Object)) (result (ref null $Any))))
-  (type $t7 (func (param (ref $Object)) (result (ref null $Any))))
+  (type $t7 (func (param (ref $Object)) (result (ref null $String))))
   (type $t8 (func (param (ref $Object)) (result i32)))
   (type $t9 (func (param (ref $Object)) (result f64)))
   (type $t10 (func (param i32) (result i32)))
@@ -178,7 +283,7 @@ assert(show(one) == "one1:2.0")
   (func $C3_object$op (param $self (ref $Object)) (param $op (ref $String)) (param $rhs (ref null $Any)) (result (ref null $Any)))
   (func $M0_fn6_show (param $t (ref null $Object)) (result (ref null $Any)))
   (func $M0_fn6_show$generic (param $self (ref $FnBase)) (param $args (ref $AnyArr)) (param $names (ref null $AnyArr)) (result (ref null $Any)))
-  (func $get_I0_Tagged_tag (param $$recv (ref $Object)) (result (ref null $Any)))
+  (func $get_I0_Tagged_tag (param $$recv (ref $Object)) (result (ref null $String)))
   (func $get_I0_Tagged_n_int (param $$recv (ref $Object)) (result i32))
   (func $get_I0_Tagged_w_double (param $$recv (ref $Object)) (result f64))
   (func $_start)
