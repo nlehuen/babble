@@ -657,11 +657,15 @@ final class WasmITableGen {
                                 slotParams[p],
                                 boxedOpt ? PrimitiveKind.NONE : implPk,
                                 ci.hir.line());
+                        if (!boxedOpt) {
+                            impl.castArg(c, p);
+                        }
                     }
                 } else if (impl.hasBoxedMissingOptParams && hp.defaultValue() != null) {
                     c.globalGet(rt.gMissing);
                 } else {
                     ts.emitDefaultValue(c, ts.valTypeFor(implPk));
+                    impl.castArg(c, p);
                 }
                 if (slotOpt) slotOptBit++;
             }
@@ -686,11 +690,15 @@ final class WasmITableGen {
                                 slotParams[p],
                                 boxedOpt ? PrimitiveKind.NONE : implPk,
                                 ci.hir.line());
+                        if (!boxedOpt) {
+                            impl.castArg(c, p);
+                        }
                     }
                 } else if (impl.hasBoxedMissingOptParams && hp.defaultValue() != null) {
                     c.globalGet(rt.gMissing);
                 } else {
                     ts.emitDefaultValue(c, ts.valTypeFor(implPk));
+                    impl.castArg(c, p);
                 }
                 if (slotOpt) slotOptBit++;
             }
@@ -766,6 +774,7 @@ final class WasmITableGen {
             for (int p = 0; p < slotParams.length; p++) {
                 c.localGet(1 + p);
                 emitConvertValue(c, slotParams[p], ufi.hir.params().get(p).kind(), ci.hir.line());
+                ufi.castArg(c, p);
             }
             c.call(ufi.directFuncIdx);
             emitConvertValue(c, ufi.hir.returnKind(), slot.sig().returnKind(), ci.hir.line());

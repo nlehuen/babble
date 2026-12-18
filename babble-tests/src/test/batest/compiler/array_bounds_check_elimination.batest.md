@@ -48,7 +48,7 @@ fn sumArrayFor (a:obj) -> int {pure unique}
 
 ```wat
 ;; wat -O2 fn=sumArrayFor
-(func $M0_fn1_sumArrayFor (type $t1) (param $a (ref null $Any)) (result i32)
+(func $M0_fn1_sumArrayFor (type $t1) (param $a (ref null $IntArray)) (result i32)
   (local $v_s i32)
   (local $$rStart i32)
   (local $$rEnd i32)
@@ -60,7 +60,6 @@ fn sumArrayFor (a:obj) -> int {pure unique}
   i32.const 0
   local.set 2
   local.get 0
-  ref.cast (ref $IntArray)
   struct.get $IntArray 1
   array.len
   local.set 3
@@ -81,7 +80,6 @@ fn sumArrayFor (a:obj) -> int {pure unique}
           local.set 6
           local.get 1
           local.get 0
-          ref.cast (ref $IntArray)
           struct.get $IntArray 1
           local.get 6
           array.get $I32Arr
@@ -159,7 +157,7 @@ fn sumArrayWhile (a:obj) -> int {pure unique}
 
 ```wat
 ;; wat -O2 fn=sumArrayWhile
-(func $M0_fn1_sumArrayWhile (type $t1) (param $a (ref null $Any)) (result i32)
+(func $M0_fn1_sumArrayWhile (type $t1) (param $a (ref null $IntArray)) (result i32)
   (local $v_i i32)
   (local $v_s i32)
   i32.const 0
@@ -170,14 +168,12 @@ fn sumArrayWhile (a:obj) -> int {pure unique}
     loop
       local.get 1
       local.get 0
-      ref.cast (ref $IntArray)
       struct.get $IntArray 1
       array.len
       i32.lt_s
       if
         local.get 2
         local.get 0
-        ref.cast (ref $IntArray)
         struct.get $IntArray 1
         local.get 1
         array.get $I32Arr
@@ -242,11 +238,10 @@ fn copySameSize (a:obj) -> obj {pure unique}
 
 ```wat
 ;; wat -O2 fn=copySameSize
-(func $M0_fn1_copySameSize (type $t1) (param $a (ref null $Any)) (result (ref null $Any))
+(func $M0_fn1_copySameSize (type $t1) (param $a (ref null $IntArray)) (result (ref null $Any))
   (local $v_dst (ref null $Any))
   (local $v_$cse0 i32)
   local.get 0
-  ref.cast (ref $IntArray)
   struct.get $IntArray 1
   array.len
   local.set 2
@@ -261,7 +256,7 @@ fn copySameSize (a:obj) -> obj {pure unique}
   ref.cast (ref $IntArray)
   i32.const 0
   local.get 0
-  ref.cast (ref $IntArray)
+  ref.as_non_null
   i32.const 0
   local.get 2
   i32.const 4
@@ -304,10 +299,9 @@ fn modWrap (a:obj, k:int) -> int {pure unique}
 
 ```wat
 ;; wat -O2 fn=modWrap
-(func $M0_fn1_modWrap (type $t1) (param $a (ref null $Any)) (param $k i32) (result i32)
+(func $M0_fn1_modWrap (type $t1) (param $a (ref null $IntArray)) (param $k i32) (result i32)
   (local $v_$cse0 i32)
   local.get 0
-  ref.cast (ref $IntArray)
   struct.get $IntArray 1
   array.len
   local.set 2
@@ -316,7 +310,6 @@ fn modWrap (a:obj, k:int) -> int {pure unique}
   i32.gt_s
   if (result i32)
     local.get 0
-    ref.cast (ref $IntArray)
     struct.get $IntArray 1
     local.get 1
     local.get 2
@@ -460,7 +453,7 @@ fn copyAfterIf (a:obj, c:bool) -> obj {pure unique}
 
 ```wat
 ;; wat -O2 fn=copyAfterIf
-(func $M0_fn1_copyAfterIf (type $t1) (param $a (ref null $Any)) (param $c i32) (result (ref null $Any))
+(func $M0_fn1_copyAfterIf (type $t1) (param $a (ref null $IntArray)) (param $c i32) (result (ref null $Any))
   (local $v_dst (ref null $Any))
   (local $v_s i32)
   (local $v_$cse0 i32)
@@ -474,7 +467,6 @@ fn copyAfterIf (a:obj, c:bool) -> obj {pure unique}
   (local $$idx i32)
   (local $$val i32)
   local.get 0
-  ref.cast (ref $IntArray)
   struct.get $IntArray 1
   array.len
   local.set 4
@@ -520,7 +512,6 @@ fn copyAfterIf (a:obj, c:bool) -> obj {pure unique}
           local.get 9
           local.set 12
           local.get 0
-          ref.cast (ref $IntArray)
           struct.get $IntArray 1
           local.get 9
           array.get $I32Arr

@@ -104,6 +104,8 @@ final class WasmTrampolineEmitter {
                 c.localGet(pLocals[p]);
                 if (hp.kind().isPrimitive()) {
                     c.i32Const(hf.line()).call(rt.unboxFuncFor(hp.kind()));
+                } else {
+                    fi.castArg(c, p);
                 }
             }
         }

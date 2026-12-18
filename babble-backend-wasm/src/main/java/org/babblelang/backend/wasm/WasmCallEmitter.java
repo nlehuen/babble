@@ -234,11 +234,13 @@ public final class WasmCallEmitter {
                         fe.emitBoxed(argAt(plainArgs, callArgs, p));
                     } else {
                         fe.emitAs(argAt(plainArgs, callArgs, p), hp.kind());
+                        fi.castArg(c, p);
                     }
                 } else if (boxedOpt) {
                     c.globalGet(rt.gMissing);
                 } else {
                     ts.emitDefaultValue(c, ts.valTypeFor(hp.kind()));
+                    fi.castArg(c, p);
                 }
             }
             if (fi.hasOptMaskParam) {
@@ -316,10 +318,14 @@ public final class WasmCallEmitter {
                     c.localGet(argLocals[srcIdx]);
                     fe.convertRawValue(
                             argKinds[srcIdx], boxedOpt ? PrimitiveKind.NONE : hp.kind(), line);
+                    if (!boxedOpt) {
+                        fi.castArg(c, p);
+                    }
                 } else if (boxedOpt) {
                     c.globalGet(rt.gMissing);
                 } else {
                     ts.emitDefaultValue(c, ts.valTypeFor(hp.kind()));
+                    fi.castArg(c, p);
                 }
             }
         }

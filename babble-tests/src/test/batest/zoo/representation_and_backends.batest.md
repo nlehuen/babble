@@ -196,13 +196,9 @@ def measure = fn (s: Shape): double -> (s.area())
 
 ```wat
 ;; wat -O2 fn=measure
-(func $M0_fn5_measure (type $t1) (param $s (ref null $Any)) (result f64)
-  (local $$devRecv (ref null $C0_Circle))
+(func $M0_fn5_measure (type $t1) (param $s (ref null $Object)) (result f64)
   local.get 0
   ref.cast (ref $C0_Circle)
-  local.set 1
-  local.get 1
-  ref.as_non_null
   call $M0_fn3_area
 )
 ```
@@ -287,7 +283,7 @@ def sumScaled = fn (a: array of int, d: int): int -> (
 
 ```wat
 ;; wat -O2 fn=sumScaled
-(func $M0_fn1_sumScaled (type $t1) (param $a (ref null $Any)) (param $d i32) (result i32)
+(func $M0_fn1_sumScaled (type $t1) (param $a (ref null $IntArray)) (param $d i32) (result i32)
   (local $v_s i32)
   (local $$rStart i32)
   (local $$rEnd i32)
@@ -306,7 +302,6 @@ def sumScaled = fn (a: array of int, d: int): int -> (
   i32.const 0
   local.set 3
   local.get 0
-  ref.cast (ref $IntArray)
   struct.get $IntArray 1
   array.len
   local.set 4
@@ -327,7 +322,6 @@ def sumScaled = fn (a: array of int, d: int): int -> (
           local.set 7
           local.get 2
           local.get 0
-          ref.cast (ref $IntArray)
           struct.get $IntArray 1
           local.get 7
           array.get $I32Arr

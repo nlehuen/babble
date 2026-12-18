@@ -167,13 +167,9 @@ fn runSole (s:obj, k:int) -> int {pure unique}
 
 ```wat
 ;; wat -O1 fn=runSole
-(func $M0_fn4_runSole (type $t1) (param $s (ref null $Any)) (param $k i32) (result i32)
-  (local $$devRecv (ref null $C0_OnlyImpl))
+(func $M0_fn4_runSole (type $t1) (param $s (ref null $Object)) (param $k i32) (result i32)
   local.get 0
   ref.cast (ref $C0_OnlyImpl)
-  local.set 2
-  local.get 2
-  ref.as_non_null
   local.get 1
   call $M0_fn3_compute
 )

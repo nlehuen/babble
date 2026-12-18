@@ -538,11 +538,13 @@ final class WasmOverloadEmitter {
                             fe.emitSpreadAdaptValue(argLocals[srcIdx], adapt, line);
                             if (!boxedOpt) {
                                 fe.convertRawValue(PrimitiveKind.NONE, hp.kind(), line);
+                                fi.castArg(c, p);
                             }
                         } else if (boxedOpt) {
                             c.globalGet(rt.gMissing);
                         } else {
                             ts.emitDefaultValue(c, ts.valTypeFor(hp.kind()));
+                            fi.castArg(c, p);
                         }
                     }
                 }

@@ -29,6 +29,14 @@ final class WasmVarAndDefEmitter {
     }
 
     void allocateLocalVar(HirVar v) {
+        allocateLocalVar(v, null);
+    }
+
+    /**
+     * Allocates {@code v}'s slot; a plain reference local that is always defined before it is read
+     * takes {@code refType} instead of {@code $Any} when given ({@code BIP071-D11}).
+     */
+    void allocateLocalVar(HirVar v, WasmValType refType) {
         WasmFuncEmitter.EmitCtx ctx = fn.ctx();
         if (v == null || ctx.vars.containsKey(v.id())) {
             return;
@@ -50,7 +58,10 @@ final class WasmVarAndDefEmitter {
                     new WasmFuncEmitter.VarSlot(
                             cellLocal, v.primitiveKind(), true, cellType, false, -1));
         } else {
-            WasmValType vt = ts.valTypeFor(v.primitiveKind());
+            WasmValType vt =
+                    refType != null && v.primitiveKind() == PrimitiveKind.NONE && !checkDef
+                            ? refType
+                            : ts.valTypeFor(v.primitiveKind());
             int local = ctx.newLocal("v_" + v.name(), vt);
             int defLocal = -1;
             if (v.primitiveKind() == PrimitiveKind.NONE && checkDef) {
@@ -524,6 +535,12 @@ final class WasmVarAndDefEmitter {
             }
             c.localGet(tmp);
         } else {
+            // A typed reference parameter (BIP071-D11) only accepts its own heap type.
+            if (ctx.fn.localType(slot.localIdx()) instanceof WasmValType.Ref r
+                    && r.heapType() instanceof WasmValType.HeapType.Indexed h
+                    && h.typeIndex() != ts.anyType) {
+                c.refCastNull(h.typeIndex());
+            }
             c.localTee(slot.localIdx());
             if (markDefined && slot.defLocal() >= 0) {
                 c.i32Const(1).localSet(slot.defLocal());

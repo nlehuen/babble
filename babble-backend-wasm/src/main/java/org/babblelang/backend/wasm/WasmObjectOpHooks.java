@@ -132,6 +132,7 @@ final class WasmObjectOpHooks {
                 c.globalGet(rt.gMissing);
             } else {
                 ts.emitDefaultValue(c, ts.valTypeFor(hp.kind()));
+                mfi.castArg(c, p);
             }
         }
         if (mfi.hasOptMaskParam) {
@@ -163,6 +164,8 @@ final class WasmObjectOpHooks {
             boolean boxedOpt0 = mfi.hasBoxedMissingOptParams && p0.defaultValue() != null;
             if (!boxedOpt0 && p0.kind().isPrimitive()) {
                 c.i32Const(ci.hir.line()).call(rt.unboxFuncFor(p0.kind()));
+            } else if (!boxedOpt0) {
+                mfi.castArg(c, 0);
             }
             provided = 1;
         }

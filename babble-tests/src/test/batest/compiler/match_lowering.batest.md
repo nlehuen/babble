@@ -66,14 +66,6 @@ fn classify (n:int) -> int {nothrow unique}
           block
             block
               local.get 1
-              i32.const 0
-              i32.lt_s
-              br_if 4
-              local.get 1
-              i32.const 3
-              i32.gt_s
-              br_if 4
-              local.get 1
               br_table 0 1 2 3 4
             end
             i32.const 10
