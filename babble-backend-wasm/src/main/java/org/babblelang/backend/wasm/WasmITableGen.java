@@ -3,6 +3,7 @@ package org.babblelang.backend.wasm;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.analysis.model.PrimitiveKind;
@@ -27,6 +28,9 @@ final class WasmITableGen {
 
     /** Per interface and slot: its class-id dispatcher (BIP025-D15). */
     private final Map<String, Integer> dispatchers = new HashMap<>();
+
+    /** Per interface, field and result kind: its class-id getter (BIP025-D16). */
+    private final Map<String, Integer> getters = new HashMap<>();
 
     WasmITableGen(WasmObjectSystem objects, WasmProgramLinker linker) {
         this.objects = objects;
@@ -351,19 +355,7 @@ final class WasmITableGen {
         if (known != null) {
             return known;
         }
-        List<WasmObjectSystem.ClassInfo> impls = new ArrayList<>();
-        int minClassId = Integer.MAX_VALUE;
-        int maxClassId = -1;
-        for (WasmObjectSystem.ClassInfo ci : objects.allClasses()) {
-            if (ci.implementedIfaces.contains(ii)) {
-                impls.add(ci);
-                minClassId = Math.min(minClassId, ci.classId);
-                maxClassId = Math.max(maxClassId, ci.classId);
-            }
-        }
-        if (impls.isEmpty()) {
-            minClassId = 0;
-        }
+        List<WasmObjectSystem.ClassInfo> impls = implementers(ii);
         int paramCount = 1 + slot.sig().parameterKinds().length + (slot.hasOptMask() ? 1 : 0);
         List<String> names = new ArrayList<>(paramCount);
         names.add("$recv");
@@ -385,25 +377,7 @@ final class WasmITableGen {
             targets[k] = itableEntry(impls.get(k), ii, slot);
         }
         WasmCodeBuilder c = fd.code();
-        // Arm k is the code after the k-th innermost block; the outermost block is the fallback.
-        c.block();
-        for (int k = 0; k < impls.size(); k++) {
-            c.block();
-        }
-        // The table spans the implementing class ids only; an id below them wraps to a large
-        // unsigned index and takes the fallback.
-        List<Integer> labels = new ArrayList<>();
-        for (int id = minClassId; id <= maxClassId; id++) {
-            labels.add(impls.size());
-        }
-        for (int k = 0; k < impls.size(); k++) {
-            labels.set(impls.get(k).classId - minClassId, k);
-        }
-        c.localGet(0).structGet(ts.objectType, 0).structGet(ts.vtableType, 0);
-        if (minClassId > 0) {
-            c.i32Const(minClassId).op(WasmInstr.SimpleOp.I32_SUB);
-        }
-        c.brTable(labels, impls.size());
+        emitClassIdSwitch(c, impls);
         for (int k = 0; k < impls.size(); k++) {
             c.end();
             for (int p = 0; p < paramCount; p++) {
@@ -425,6 +399,140 @@ final class WasmITableGen {
                 .structGet(ii.itableStructType, slot.slotIdx())
                 .returnCallRef(slot.wasmSigTypeIdx());
         return fd.funcIndex();
+    }
+
+    /** The classes that implement {@code ii}, directly or through a sub-interface, by class id. */
+    private List<WasmObjectSystem.ClassInfo> implementers(WasmObjectSystem.IfaceInfo ii) {
+        List<WasmObjectSystem.ClassInfo> impls = new ArrayList<>();
+        for (WasmObjectSystem.ClassInfo ci : objects.allClasses()) {
+            if (ci.implementedIfaces.contains(ii)) {
+                impls.add(ci);
+            }
+        }
+        impls.sort((a, b) -> Integer.compare(a.classId, b.classId));
+        return impls;
+    }
+
+    /**
+     * Opens one block per class of {@code impls} plus an outer fallback block, and jumps on the
+     * class id of the receiver in local 0: arm k is the code after the k-th {@code end}, and the
+     * code after the last {@code end} is the fallback. The table spans the implementing class ids
+     * only; an id below them wraps to a large unsigned index and takes the fallback.
+     */
+    private void emitClassIdSwitch(WasmCodeBuilder c, List<WasmObjectSystem.ClassInfo> impls) {
+        int minClassId = impls.isEmpty() ? 0 : impls.get(0).classId;
+        int maxClassId = impls.isEmpty() ? -1 : impls.get(impls.size() - 1).classId;
+        c.block();
+        for (int k = 0; k < impls.size(); k++) {
+            c.block();
+        }
+        List<Integer> labels = new ArrayList<>();
+        for (int id = minClassId; id <= maxClassId; id++) {
+            labels.add(impls.size());
+        }
+        for (int k = 0; k < impls.size(); k++) {
+            labels.set(impls.get(k).classId - minClassId, k);
+        }
+        c.localGet(0).structGet(ts.objectType, 0).structGet(ts.vtableType, 0);
+        if (minClassId > 0) {
+            c.i32Const(minClassId).op(WasmInstr.SimpleOp.I32_SUB);
+        }
+        c.brTable(labels, impls.size());
+    }
+
+    /**
+     * The getter of a field an interface declares (BIP025-D16): it takes the receiver as {@code
+     * (ref $Object)} and jumps on its class id, like {@link #dispatcher}. A class that keeps the
+     * field in its struct, defined once constructed, reads it with one {@code struct.get}; any
+     * other class answers through its own {@code getMember}, and a class id outside the table
+     * through the vtable's. The result has {@code kind} when every struct field read can produce it
+     * without boxing, and is boxed otherwise; {@link #getterKind} says which.
+     */
+    int getter(WasmObjectSystem.IfaceInfo ii, String member, PrimitiveKind kind) {
+        PrimitiveKind rk = getterKind(ii, member, kind);
+        String key = ii.ifaceIdx + ":" + member + ":" + rk;
+        Integer known = getters.get(key);
+        if (known != null) {
+            return known;
+        }
+        List<WasmObjectSystem.ClassInfo> impls = implementers(ii);
+        int sig =
+                ts.internFuncType(
+                        List.of(WasmValType.ref(ts.objectType)), List.of(ts.valTypeFor(rk)));
+        WasmModule.FuncDef fd =
+                mod.addFunction(
+                        "get_I"
+                                + ii.ifaceIdx
+                                + "_"
+                                + WasmProgramLinker.sanitizeName(
+                                        ii.hir.shape().name() + "_" + member)
+                                + (rk.isPrimitive()
+                                        ? "_" + rk.name().toLowerCase(Locale.ROOT)
+                                        : ""),
+                        sig,
+                        List.of("$recv"));
+        getters.put(key, fd.funcIndex());
+        WasmCodeBuilder c = fd.code();
+        emitClassIdSwitch(c, impls);
+        for (WasmObjectSystem.ClassInfo ci : impls) {
+            c.end();
+            int i = ci.shape.memberIndex(member);
+            if (isDirectField(ci, i)) {
+                c.localGet(0)
+                        .refCast(ci.structTypeIdx)
+                        .structGet(ci.structTypeIdx, ci.memberToStructField[i]);
+                if (ci.memberKinds[i] != rk) {
+                    c.call(rt.boxFuncFor(ci.memberKinds[i]));
+                }
+            } else {
+                c.localGet(0);
+                rt.emitStringLit(c, member);
+                c.call(ci.getMemberDef.funcIndex());
+                unboxTo(c, rk, ci.hir.line());
+            }
+            c.return_();
+        }
+        c.end();
+        c.localGet(0);
+        rt.emitStringLit(c, member);
+        c.localGet(0)
+                .structGet(ts.objectType, 0)
+                .structGet(ts.vtableType, 9)
+                .refAsNonNull()
+                .callRef(ts.getMemFnSigType);
+        unboxTo(c, rk, 0);
+        return fd.funcIndex();
+    }
+
+    /**
+     * The result kind of {@link #getter}: {@code kind} when it is a primitive kind and every class
+     * that keeps the field in its struct keeps it as {@code kind}, and a boxed reference otherwise.
+     */
+    PrimitiveKind getterKind(WasmObjectSystem.IfaceInfo ii, String member, PrimitiveKind kind) {
+        if (!kind.isPrimitive()) {
+            return PrimitiveKind.NONE;
+        }
+        for (WasmObjectSystem.ClassInfo ci : implementers(ii)) {
+            int i = ci.shape.memberIndex(member);
+            if (isDirectField(ci, i) && ci.memberKinds[i] != kind) {
+                return PrimitiveKind.NONE;
+            }
+        }
+        return kind;
+    }
+
+    /** Member {@code i} of {@code ci} is a struct field that is defined once constructed. */
+    private static boolean isDirectField(WasmObjectSystem.ClassInfo ci, int i) {
+        return i >= 0
+                && i < ci.memberToStructField.length
+                && ci.memberToStructField[i] >= 0
+                && !(ci.fieldMutable[i] && !ci.guaranteedDefinedAfterCtor[i]);
+    }
+
+    private void unboxTo(WasmCodeBuilder c, PrimitiveKind kind, int line) {
+        if (kind.isPrimitive()) {
+            c.i32Const(line).call(rt.unboxFuncFor(kind));
+        }
     }
 
     /**

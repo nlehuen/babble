@@ -11,6 +11,7 @@ import java.util.Set;
 import org.babblelang.analysis.model.EffectSet;
 import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.analysis.model.PrimitiveKind;
+import org.babblelang.analysis.model.TypeDescriptor;
 import org.babblelang.analysis.typed.BindingId;
 import org.babblelang.analysis.typed.BindingInfo;
 import org.babblelang.analysis.typed.TypedExpr;
@@ -1083,6 +1084,8 @@ public final class HirBuilder {
                     tree.textOf(fr.receiverSpan()),
                     fr.fieldName(),
                     true,
+                    -1,
+                    interfaceFieldOwner(fr),
                     metaOf(fr));
         }
         LoweringTargets.JavaFieldTarget javaField = lowering.javaFieldTarget(fr.nodeId());
@@ -1195,11 +1198,28 @@ public final class HirBuilder {
                         fr.fieldName(),
                         false,
                         staticFieldSlot,
+                        staticFieldSlot < 0 ? interfaceFieldOwner(fr) : null,
                         metaOf(fr));
         if (fr.isPublicStaticDef()) {
             publicStaticDefSelects.add(ds);
         }
         return ds;
+    }
+
+    /**
+     * The type id of the static top-level interface that declares the instance field {@code fr}
+     * reads, or null (BIP025-D16).
+     */
+    private String interfaceFieldOwner(TypedExpr.FieldRead fr) {
+        TypeDescriptor owner = fr.ownerType();
+        if (fr.isStatic()
+                || owner == null
+                || !owner.isInterface()
+                || !owner.isStaticTopLevel()
+                || !allInterfaceJvmNames.containsKey(owner.id)) {
+            return null;
+        }
+        return owner.id;
     }
 
     private HirExpr lowerThisFieldGet(TypedExpr expr, TypedExpr.ThisRef thisRef, String name) {
