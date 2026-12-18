@@ -1,7 +1,11 @@
 package org.babblelang.backend.wasm;
 
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * Deterministic human-readable WebAssembly Text ({@code .wat}) printer for {@link WasmModule}
@@ -11,15 +15,29 @@ public final class WatPrinter {
     private WatPrinter() {}
 
     public static String print(WasmModule module) {
+        return print(module, false);
+    }
+
+    /**
+     * Prints {@code module}, or with {@code programOnly} the outline of what the program adds after
+     * the shared runtime prelude ({@link WasmModule#markProgramStart()}): its own imports, types,
+     * tags, globals and function signatures (with any runtime helper only it demands), and every
+     * export, without function bodies.
+     */
+    private static String print(WasmModule module, boolean programOnly) {
         StringBuilder sb = new StringBuilder(2048);
         sb.append("(module");
-        if (module.moduleName() != null && !module.moduleName().isEmpty()) {
+        if (!programOnly && module.moduleName() != null && !module.moduleName().isEmpty()) {
             sb.append(" $").append(sanitize(module.moduleName()));
         }
         sb.append('\n');
 
         // Types / rec groups
+        int typeStart = programOnly ? module.programTypeStart() : 0;
         for (WasmTypeDef.RecGroup group : module.recGroups()) {
+            if (group.types().stream().noneMatch(t -> t.index() >= typeStart)) {
+                continue;
+            }
             if (group.types().size() == 1) {
                 sb.append("  ");
                 printSubType(sb, module, group.types().get(0));
@@ -36,7 +54,11 @@ public final class WatPrinter {
         }
 
         // Imports
-        for (WasmModule.FuncImport imp : module.funcImports()) {
+        List<WasmModule.FuncImport> imports = module.funcImports();
+        if (programOnly) {
+            imports = imports.subList(0, module.userImportCount());
+        }
+        for (WasmModule.FuncImport imp : imports) {
             sb.append("  (import \"")
                     .append(escape(imp.module()))
                     .append("\" \"")
@@ -49,7 +71,9 @@ public final class WatPrinter {
         }
 
         // Tags
-        for (WasmModule.TagDef tag : module.tags()) {
+        List<WasmModule.TagDef> tags = module.tags();
+        for (WasmModule.TagDef tag :
+                programOnly ? tags.subList(module.programTagStart(), tags.size()) : tags) {
             sb.append("  (tag ")
                     .append(tagLabel(module, tag.tagIndex()))
                     .append(" (type ")
@@ -58,7 +82,11 @@ public final class WatPrinter {
         }
 
         // Globals
-        for (WasmModule.GlobalDef g : module.globals()) {
+        List<WasmModule.GlobalDef> globals = module.globals();
+        for (WasmModule.GlobalDef g :
+                programOnly
+                        ? globals.subList(module.programGlobalStart(), globals.size())
+                        : globals) {
             sb.append("  (global ").append(globalLabel(module, g.globalIndex())).append(' ');
             if (g.mutable()) {
                 sb.append("(mut ").append(formatType(module, g.type())).append(')');
@@ -91,7 +119,7 @@ public final class WatPrinter {
         }
 
         // Declarative func refs
-        Set<Integer> funcRefs = module.allReferencedFuncIndices();
+        Set<Integer> funcRefs = programOnly ? Set.of() : module.allReferencedFuncIndices();
         if (!funcRefs.isEmpty()) {
             sb.append("  (elem declare func");
             for (int idx : funcRefs) {
@@ -101,7 +129,7 @@ public final class WatPrinter {
         }
 
         // Passive data segments
-        for (int i = 0; i < module.passiveDatas().size(); i++) {
+        for (int i = 0; !programOnly && i < module.passiveDatas().size(); i++) {
             sb.append("  (data $d")
                     .append(i)
                     .append(" \"")
@@ -110,8 +138,15 @@ public final class WatPrinter {
         }
 
         // Defined functions
-        for (WasmModule.FuncDef fn : module.definedFuncs()) {
-            printFunc(sb, module, fn);
+        List<WasmModule.FuncDef> funcs = module.definedFuncs();
+        for (WasmModule.FuncDef fn :
+                programOnly ? funcs.subList(module.programFuncStart(), funcs.size()) : funcs) {
+            if (programOnly) {
+                printFuncSignature(sb, module, fn);
+                sb.append(")\n");
+            } else {
+                printFunc(sb, module, fn);
+            }
         }
 
         sb.append(")\n");
@@ -173,22 +208,7 @@ public final class WatPrinter {
     }
 
     private static void printFunc(StringBuilder sb, WasmModule module, WasmModule.FuncDef fn) {
-        sb.append("  (func ")
-                .append(funcLabel(module, fn.funcIndex()))
-                .append(" (type ")
-                .append(typeLabel(module, fn.typeIndex()))
-                .append(')');
-        WasmTypeDef.FuncType ft = (WasmTypeDef.FuncType) module.typeAt(fn.typeIndex()).body();
-        for (int i = 0; i < ft.params().size(); i++) {
-            sb.append(" (param");
-            if (i < fn.paramNames().size() && fn.paramNames().get(i) != null) {
-                sb.append(" $").append(sanitize(fn.paramNames().get(i)));
-            }
-            sb.append(' ').append(formatType(module, ft.params().get(i))).append(')');
-        }
-        for (WasmValType r : ft.results()) {
-            sb.append(" (result ").append(formatType(module, r)).append(')');
-        }
+        printFuncSignature(sb, module, fn);
         sb.append('\n');
         for (WasmModule.Local loc : fn.locals()) {
             sb.append("    (local");
@@ -213,6 +233,26 @@ public final class WatPrinter {
             }
         }
         sb.append("  )\n");
+    }
+
+    private static void printFuncSignature(
+            StringBuilder sb, WasmModule module, WasmModule.FuncDef fn) {
+        sb.append("  (func ")
+                .append(funcLabel(module, fn.funcIndex()))
+                .append(" (type ")
+                .append(typeLabel(module, fn.typeIndex()))
+                .append(')');
+        WasmTypeDef.FuncType ft = (WasmTypeDef.FuncType) module.typeAt(fn.typeIndex()).body();
+        for (int i = 0; i < ft.params().size(); i++) {
+            sb.append(" (param");
+            if (i < fn.paramNames().size() && fn.paramNames().get(i) != null) {
+                sb.append(" $").append(sanitize(fn.paramNames().get(i)));
+            }
+            sb.append(' ').append(formatType(module, ft.params().get(i))).append(')');
+        }
+        for (WasmValType r : ft.results()) {
+            sb.append(" (result ").append(formatType(module, r)).append(')');
+        }
     }
 
     private static void printInlineInstrs(
@@ -461,79 +501,97 @@ public final class WatPrinter {
 
             @Override
             public String printCanonical(org.babblelang.ir.IrTarget target) {
-                if (target instanceof org.babblelang.ir.IrTarget.Module) {
-                    return print(module).strip();
-                }
-                StringBuilder sb = new StringBuilder(512);
-                if (target instanceof org.babblelang.ir.IrTarget.TopLevel) {
-                    for (WasmModule.FuncDef fn : module.definedFuncs()) {
-                        if ("M0_init".equals(fn.name())) {
-                            printFunc(sb, module, fn);
-                            return sb.toString().strip();
-                        }
-                    }
-                    throw new IllegalArgumentException(
-                            "No top-level M0_init function in WAT module");
-                }
-                if (target instanceof org.babblelang.ir.IrTarget.Fn f) {
-                    String suffix = "_" + sanitize(f.name());
-                    for (WasmModule.FuncDef fn : module.definedFuncs()) {
-                        String n = fn.name();
-                        if (n != null
-                                && !n.endsWith("_generic")
-                                && !n.contains("$")
-                                && (n.equals(f.name()) || n.endsWith(suffix))) {
-                            printFunc(sb, module, fn);
-                        }
-                    }
-                    if (!sb.isEmpty()) {
-                        return sb.toString().strip();
-                    }
-                    throw new IllegalArgumentException("No WAT function matching: " + f.format());
-                }
-                if (target instanceof org.babblelang.ir.IrTarget.Method m) {
-                    String marker = "_" + sanitize(m.ownerName()) + "$" + sanitize(m.methodName());
-                    for (WasmModule.FuncDef fn : module.definedFuncs()) {
-                        String n = fn.name();
-                        if (n != null
-                                && !n.endsWith("_generic")
-                                && (n.endsWith(marker) || n.contains(marker + "$"))) {
-                            printFunc(sb, module, fn);
-                        }
-                    }
-                    if (!sb.isEmpty()) {
-                        return sb.toString().strip();
-                    }
-                    throw new IllegalArgumentException("No WAT method matching: " + m.format());
-                }
-                if (target instanceof org.babblelang.ir.IrTarget.TypeDef td) {
-                    String suffix = "_" + sanitize(td.name());
-                    for (WasmTypeDef.SubType sub : module.flatTypes()) {
-                        if (sub != null
-                                && sub.name() != null
-                                && (sub.name().equals(td.name()) || sub.name().endsWith(suffix))
-                                && !sub.name().startsWith("ClassVal_")) {
-                            printSubType(sb, module, sub);
-                            sb.append('\n');
-                        }
-                    }
-                    String methMarker = "_" + sanitize(td.name()) + "$";
-                    for (WasmModule.FuncDef fn : module.definedFuncs()) {
-                        String n = fn.name();
-                        if (n != null
-                                && !n.endsWith("_generic")
-                                && !n.endsWith("$ctor_generic")
-                                && n.contains(methMarker)) {
-                            printFunc(sb, module, fn);
-                        }
-                    }
-                    if (!sb.isEmpty()) {
-                        return sb.toString().strip();
-                    }
-                    throw new IllegalArgumentException("No WAT type matching: " + td.format());
-                }
-                return print(module).strip();
+                return renumber(printTarget(module, target));
             }
         };
+    }
+
+    private static final Pattern RUNTIME_INDEXED_LABEL =
+            Pattern.compile("(?<![A-Za-z0-9_$.\\-])\\$(t|S_)(\\d+)(?![A-Za-z0-9_$.\\-])");
+
+    /**
+     * Renumbers the anonymous {@code $t<N>} types and {@code $S_<N>} string globals of a canonical
+     * dump in order of first appearance, so a golden does not change when the shared runtime gains
+     * a type or a string ({@code BIP029} {@code wat} blocks).
+     */
+    private static String renumber(String wat) {
+        Map<String, String> labels = new HashMap<>();
+        Map<String, Integer> next = new HashMap<>();
+        Matcher m = RUNTIME_INDEXED_LABEL.matcher(wat);
+        StringBuilder sb = new StringBuilder(wat.length());
+        while (m.find()) {
+            String prefix = m.group(1);
+            String label =
+                    labels.computeIfAbsent(
+                            m.group(),
+                            k -> "$" + prefix + next.merge(prefix, 1, Integer::sum).intValue());
+            m.appendReplacement(sb, Matcher.quoteReplacement(label));
+        }
+        m.appendTail(sb);
+        return sb.toString();
+    }
+
+    private static String printTarget(WasmModule module, org.babblelang.ir.IrTarget target) {
+        if (target instanceof org.babblelang.ir.IrTarget.Module) {
+            return print(module, true).strip();
+        }
+        StringBuilder sb = new StringBuilder(512);
+        if (target instanceof org.babblelang.ir.IrTarget.TopLevel) {
+            for (WasmModule.FuncDef fn : module.definedFuncs()) {
+                if ("M0_init".equals(fn.name())) {
+                    printFunc(sb, module, fn);
+                    return sb.toString().strip();
+                }
+            }
+            throw new IllegalArgumentException("No top-level M0_init function in WAT module");
+        }
+        if (target instanceof org.babblelang.ir.IrTarget.Fn f) {
+            String suffix = "_" + sanitize(f.name());
+            for (WasmModule.FuncDef fn : module.definedFuncs()) {
+                String n = fn.name();
+                if (n != null
+                        && !n.endsWith("_generic")
+                        && !n.contains("$")
+                        && (n.equals(f.name()) || n.endsWith(suffix))) {
+                    printFunc(sb, module, fn);
+                }
+            }
+            if (!sb.isEmpty()) {
+                return sb.toString().strip();
+            }
+            throw new IllegalArgumentException("No WAT function matching: " + f.format());
+        }
+        if (target instanceof org.babblelang.ir.IrTarget.Method m) {
+            String marker = "_" + sanitize(m.ownerName()) + "$" + sanitize(m.methodName());
+            for (WasmModule.FuncDef fn : module.definedFuncs()) {
+                String n = fn.name();
+                if (n != null
+                        && !n.endsWith("_generic")
+                        && (n.endsWith(marker) || n.contains(marker + "$"))) {
+                    printFunc(sb, module, fn);
+                }
+            }
+            if (!sb.isEmpty()) {
+                return sb.toString().strip();
+            }
+            throw new IllegalArgumentException("No WAT method matching: " + m.format());
+        }
+        if (target instanceof org.babblelang.ir.IrTarget.TypeDef td) {
+            String suffix = "_" + sanitize(td.name());
+            for (WasmTypeDef.SubType sub : module.flatTypes()) {
+                if (sub != null
+                        && sub.name() != null
+                        && (sub.name().equals(td.name()) || sub.name().endsWith(suffix))
+                        && !sub.name().startsWith("ClassVal_")) {
+                    printSubType(sb, module, sub);
+                    sb.append('\n');
+                }
+            }
+            if (!sb.isEmpty()) {
+                return sb.toString().strip();
+            }
+            throw new IllegalArgumentException("No WAT type matching: " + td.format());
+        }
+        return print(module).strip();
     }
 }

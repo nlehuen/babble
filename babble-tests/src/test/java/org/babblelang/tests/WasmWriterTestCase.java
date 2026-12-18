@@ -356,14 +356,14 @@ public class WasmWriterTestCase {
     public void batestV2ParsesWatBlocks() {
         String md =
                 """
-                ## Wasm wat check
+                ## Wasm wat golden
                 ```babble
                 def f = fn (x: int): int -> (x + 1)
                 assert(f(2) == 3)
                 ```
                 ```wat
-                ;; wat -O1 fn=f check
-                contains i32.add
+                ;; wat -O1 fn=f
+                (func $M0_fn1_f (type $t1) (param $x i32) (result i32)
                 ```
                 """;
         var file = org.babblelang.batest.BatestParser.parseString(md, "wasm_sample.batest.md");
@@ -371,6 +371,9 @@ public class WasmWriterTestCase {
         Assertions.assertEquals(1, file.cases().get(0).irExpectations().size());
         Assertions.assertEquals(
                 org.babblelang.ir.IrTier.WAT, file.cases().get(0).irExpectations().get(0).tier());
+        Assertions.assertEquals(
+                "(func $M0_fn1_f (type $t1) (param $x i32) (result i32)",
+                file.cases().get(0).irExpectations().get(0).expected());
     }
 
     @Test

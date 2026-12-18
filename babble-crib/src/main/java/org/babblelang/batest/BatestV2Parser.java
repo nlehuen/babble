@@ -865,8 +865,6 @@ public final class BatestV2Parser {
         String stage = IrSnapshot.STAGE_FINAL;
         boolean sawStage = false;
         String modulePath = null;
-        BatestFile.IrMatchMode matchMode = BatestFile.IrMatchMode.EXACT;
-        boolean sawMatchMode = false;
 
         for (String tok : tokens) {
             if (OPT_LEVEL_TOKEN.matcher(tok).matches()) {
@@ -883,26 +881,6 @@ public final class BatestV2Parser {
                 for (String part : tok.split(",")) {
                     optLevels.add(Integer.parseInt(part.substring(2)));
                 }
-            } else if ("regex".equals(tok)) {
-                if (sawMatchMode) {
-                    throw new IllegalArgumentException(
-                            sourceName
-                                    + ":"
-                                    + optionsLine
-                                    + ": 'regex' and 'check' are mutually exclusive on IR blocks");
-                }
-                sawMatchMode = true;
-                matchMode = BatestFile.IrMatchMode.REGEX;
-            } else if ("check".equals(tok)) {
-                if (sawMatchMode) {
-                    throw new IllegalArgumentException(
-                            sourceName
-                                    + ":"
-                                    + optionsLine
-                                    + ": 'regex' and 'check' are mutually exclusive on IR blocks");
-                }
-                sawMatchMode = true;
-                matchMode = BatestFile.IrMatchMode.CHECK;
             } else if (tok.startsWith("stage=")) {
                 if (sawStage) {
                     throw new IllegalArgumentException(
@@ -987,20 +965,12 @@ public final class BatestV2Parser {
         if (body.startsWith("\n")) {
             body = body.strip();
         }
-        if (matchMode == BatestFile.IrMatchMode.REGEX) {
-            body = rawBody.strip();
-            validateRegex(body, sourceName, headerLine, tier.label());
-        } else if (matchMode == BatestFile.IrMatchMode.CHECK) {
-            body = rawBody.strip();
-            IrAssertionChecker.validateCheckPredicates(body, sourceName, bodyStartLine);
-        }
         return new BatestFile.IrExpectation(
                 tier,
                 optLevels,
                 target,
                 stage,
                 modulePath,
-                matchMode,
                 body,
                 headerLine,
                 bodyStartLine,

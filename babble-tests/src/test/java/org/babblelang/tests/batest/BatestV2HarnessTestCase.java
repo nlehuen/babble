@@ -19,8 +19,8 @@ import org.junit.jupiter.api.io.TempDir;
 
 /**
  * Unit tests for the {@code .batest.md} v2 format, explicit {@code stdout}/{@code stderr}/{@code
- * error} isolation, {@code DOTALL} {@code regex}, HIR exact/{@code regex}/{@code check} assertions,
- * {@code BatestFilter} {@code @name} selectors, and {@link BatestIrUpdater} ({@code BIP029-I2}).
+ * error} isolation, {@code DOTALL} {@code regex}, full-text HIR assertions, {@code BatestFilter}
+ * {@code @name} selectors, and {@link BatestIrUpdater} ({@code BIP029-I2}).
  */
 public class BatestV2HarnessTestCase {
 
@@ -174,7 +174,7 @@ public class BatestV2HarnessTestCase {
     }
 
     @Test
-    public void testV2HirExactRegexAndCheckAssertions() {
+    public void testV2HirExactAssertions() {
         String md =
                 """
                 # HIR goldens
@@ -203,10 +203,9 @@ public class BatestV2HarnessTestCase {
                 ```
 
                 ```hir
-                ;; hir -O1 fn=f stage=before check
-                contains (+:int var(x) 0:int)
-                count 1 (-:int var(x) var(x))
-                !contains Math.abs
+                ;; hir -O1 fn=f stage=before
+                fn f (x:int) -> int {nothrow idempotent unique}
+                  (+:int (*:int (+:int var(x) 0:int) 1:int) (-:int var(x) var(x)))
                 ```
 
                 ## IEEE-754 double reassociation preserved at -O0 and -O1
@@ -221,18 +220,6 @@ public class BatestV2HarnessTestCase {
                 fn add3 (x:double) -> double {nothrow monotone unique}
                   (+:double (+:double var(x) 1.0:double) 2.0:double)
                 ```
-
-                ## Regex IR assertion
-
-                ```babble
-                def add3r = fn (x: double): double -> ( x + 1.0 + 2.0 )
-                assert(add3r(1.0) == 4.0)
-                ```
-
-                ```hir
-                ;; hir -O1 fn=add3r regex
-                fn add3r .*\\(\\+:double .*1\\.0:double\\) 2\\.0:double\\)
-                ```
                 """;
         BatestFile file = BatestParser.parseString(md, "hir_checks.batest.md");
 
@@ -240,40 +227,15 @@ public class BatestV2HarnessTestCase {
             var r0 = BatestRunner.runWithIr(file, c, Mode.COMPILE, 0);
             Assertions.assertNull(BatestRunner.evaluateBehavioral(c, r0.outcome()));
             List<IrAssertionChecker.IrMismatch> m0 =
-                    IrAssertionChecker.checkAll(c.irExpectations(), r0.capturedIr(), 0, 0);
+                    IrAssertionChecker.checkAll(c.irExpectations(), r0.capturedIr(), 0);
             Assertions.assertEquals(List.of(), m0, c.name() + " -O0");
 
             var r1 = BatestRunner.runWithIr(file, c, Mode.COMPILE, 1);
             Assertions.assertNull(BatestRunner.evaluateBehavioral(c, r1.outcome()));
             List<IrAssertionChecker.IrMismatch> m1 =
-                    IrAssertionChecker.checkAll(c.irExpectations(), r1.capturedIr(), 1, 0);
+                    IrAssertionChecker.checkAll(c.irExpectations(), r1.capturedIr(), 1);
             Assertions.assertEquals(List.of(), m1, c.name() + " -O1");
         }
-
-        // Default minDumpSizeForUsingPartialChecks=30 rejects partial 'check' on short (<30-line)
-        // HIR dumps.
-        BatestFile.BatestCase foldCase = file.cases().get(0);
-        var foldRun = BatestRunner.runWithIr(file, foldCase, Mode.COMPILE, 1);
-        List<IrAssertionChecker.IrMismatch> rejected =
-                IrAssertionChecker.checkAll(
-                        foldCase.irExpectations(),
-                        foldRun.capturedIr(),
-                        1,
-                        IrAssertionChecker.DEFAULT_MIN_DUMP_SIZE_FOR_PARTIAL_CHECKS);
-        Assertions.assertEquals(
-                1, rejected.size(), "Short 2-line dump must reject partial check at threshold 30");
-        Assertions.assertTrue(
-                rejected.get(0).message().contains("minDumpSizeForUsingPartialChecks=30"),
-                rejected.get(0).message());
-        // Setting threshold <= actual line count (2) allows the partial check.
-        Assertions.assertEquals(
-                List.of(),
-                IrAssertionChecker.checkAll(foldCase.irExpectations(), foldRun.capturedIr(), 1, 2));
-        Assertions.assertThrows(
-                IllegalArgumentException.class,
-                () ->
-                        IrAssertionChecker.checkAll(
-                                foldCase.irExpectations(), foldRun.capturedIr(), 1, -1));
     }
 
     @Test
@@ -313,12 +275,21 @@ public class BatestV2HarnessTestCase {
                         BatestParser.parseString(
                                 "## A\n```babble\n1\n```\n```stdout\n# stdout regex\n(bad\n```\n",
                                 "bad_regex.batest.md"));
-        Assertions.assertThrows(
-                IllegalArgumentException.class,
-                () ->
-                        BatestParser.parseString(
-                                "## A\n```babble\n1\n```\n```hir\n;; hir -O1 fn=f check\nunknown_op x\n```\n",
-                                "bad_check.batest.md"));
+        // IR blocks only compare the full canonical text: partial modes are not options.
+        for (String mode : List.of("check", "regex")) {
+            IllegalArgumentException partial =
+                    Assertions.assertThrows(
+                            IllegalArgumentException.class,
+                            () ->
+                                    BatestParser.parseString(
+                                            "## A\n```babble\n1\n```\n```hir\n;; hir -O1 fn=f "
+                                                    + mode
+                                                    + "\ncontains x\n```\n",
+                                            "partial_ir.batest.md"));
+            Assertions.assertTrue(
+                    partial.getMessage().contains("unexpected token '" + mode + "'"),
+                    partial.getMessage());
+        }
 
         // Fence-line options are rejected in favor of first-line comment directives.
         IllegalArgumentException fenceOpt =

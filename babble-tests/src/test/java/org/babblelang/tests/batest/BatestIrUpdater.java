@@ -16,9 +16,9 @@ import org.babblelang.batest.BatestFile;
  * Thread-safe, guarded IR-only golden updater for {@code -Dbatest.updateIr=true} ({@code
  * BIP029-D9}, {@code BIP029-I2}).
  *
- * <p>Rewrites <em>only</em> exact-golden {@code hir}/{@code mir} block bodies (never {@code
- * babble}, {@code stdout}, {@code stderr}, {@code error}, {@code regex}, or {@code check} blocks),
- * and only when behavioral assertions and bytecode verification passed.
+ * <p>Rewrites <em>only</em> IR golden block bodies ({@code hir}, {@code wat}, {@code jvm}; never
+ * {@code babble}, {@code stdout}, {@code stderr}, or {@code error} blocks), and only when
+ * behavioral assertions and bytecode verification passed.
  */
 final class BatestIrUpdater {
     static final String PROPERTY = "batest.updateIr";
@@ -54,7 +54,7 @@ final class BatestIrUpdater {
     }
 
     void record(Path filePath, BatestFile.IrExpectation expectation, String actualCanonical) {
-        if (expectation.matchMode() != BatestFile.IrMatchMode.EXACT || actualCanonical == null) {
+        if (actualCanonical == null) {
             return;
         }
         pending.computeIfAbsent(filePath, k -> new CopyOnWriteArrayList<>())

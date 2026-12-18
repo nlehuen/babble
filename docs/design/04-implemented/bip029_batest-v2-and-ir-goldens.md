@@ -4,7 +4,7 @@
 |----------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | **BIP**        | 029                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | **Date**       | 2026-11-23                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
-| **Status**     | Implemented (`BIP029-Q1`–`Q12` → `BIP029-D1`–`D12` settled; `BIP029-I1`–`I6` implemented; `IrTier.MIR` / `MirCanonicalPrinter` subsequently retired by [BIP039](../06-archived/bip039_mir-deorbitation.md), which unified compiler IR goldens on `hir -O0`/`-O1`/`-O2` and `wat`; `IrTier.JVM` `jvm` names blocks added for [BIP065](bip065_idiomatic-jvm-codegen-and-synthetic-cleanup.md), §3.8)                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| **Status**     | Implemented (`BIP029-Q1`–`Q13` → `BIP029-D1`–`D13` settled; `BIP029-I1`–`I7` implemented; `IrTier.MIR` / `MirCanonicalPrinter` subsequently retired by [BIP039](../06-archived/bip039_mir-deorbitation.md), which unified compiler IR goldens on `hir -O0`/`-O1`/`-O2` and `wat`; `IrTier.JVM` `jvm` names blocks added for [BIP065](bip065_idiomatic-jvm-codegen-and-synthetic-cleanup.md), §3.8)                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | **Depends on** | Systematic `.batest` harness ([bip009_test-coverage.md](../06-archived/bip009_test-coverage.md)), typed `HIR`, `HirPrinter`, `-O0`/`-O1` Nanopass pipeline (`BIP014-I1`–`I2`, `BIP014-I4`, `BIP014-D9`), and planned Tier 2 SSA `MIR` ([bip014_optimization-passes.md](../06-archived/bip014_optimization-passes.md), `BIP014-I3`, `BIP014-I5`), unified E-graph pass ([bip027_tackling-complexity-in-the-compiler.md](../06-archived/bip027_tackling-complexity-in-the-compiler.md), `BIP027-I2`), `HirTryNormalize` ([bip028_exception-handling.md](bip028_exception-handling.md))                                                                                                                                                                                                                                                                                   |
 | **Scope**      | Redesigned, readable, extensible `.batest.md` v2 specification format (named `##` cases, prose documentation, explicit `stdout`/`stderr`/`error` blocks with uniform `DOTALL` `regex` flag, case-scoped virtual modules, `babble session` inputs, extensible IR/artifact blocks); unified compiler IR dumping & observation architecture (`IrTier`, `IrTarget`, `IrDumpable`, `IrSnapshot`, `IrObserver`) spanning `HIR` (`-O0`/`-O1`/`-O2`) and upcoming `BIP014-I3` SSA `MIR` (`-O2`, `before`/`after:<Pass>`/`final`); canonical preamble- and ID-independent printers (`HirCanonicalPrinter` and the `MirCanonicalPrinter` contract); 3-JVM/4-JVM Surefire and `-Pbatest` `BatestCoverageReporter` integration; guarded IR-only update mode (`-Dbatest.updateIr=true`); and lossless migration of all 103 existing `.batest` files (`2,060` cases) to `.batest.md` |
 
@@ -181,7 +181,7 @@ Because Markdown renderers (GitHub, Antigravity) hide text after the language na
 - `;; <kind> <options>` for Babble-family blocks (`babble`, `hir`, `mir`)
 - `# <kind> <options>` for output/error blocks (`stdout`, `stderr`, `error`)
 
-Options are space-separated **tokens** (bare flags such as `preamble`, `session`, `regex`, `check`, `-O1`, `key=value` / `key="quoted value"` pairs, or the `backend:jvm` / `backend:wasm` selector of outcome blocks, §3.4). Blocks that need no options omit the directive line completely.
+Options are space-separated **tokens** (bare flags such as `preamble`, `session`, `regex`, `-O1`, `key=value` / `key="quoted value"` pairs, or the `backend:jvm` / `backend:wasm` selector of outcome blocks, §3.4). Blocks that need no options omit the directive line completely.
 
 |              Scope               |                            Block kind + first-line directive                            |                                                                                                                                                          Purpose                                                                                                                                                           |
 |----------------------------------|-----------------------------------------------------------------------------------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
@@ -193,9 +193,9 @@ Options are space-separated **tokens** (bare flags such as `preamble`, `session`
 | **Case**                         | `stdout` (optional `# stdout [regex] [backend:<jvm\|wasm>]`)                            | Expected normalized stdout (`context.getWriter()`). When omitted, asserts **nothing** is printed to stdout (`""`).                                                                                                                                                                                                         |
 | **Case**                         | `stderr` (optional `# stderr [regex] [backend:<jvm\|wasm>]`)                            | Expected normalized non-fatal stderr (`context.getErrorWriter()`, e.g., `Warning: ...`). When omitted, asserts **nothing** is printed to stderr (`""`).                                                                                                                                                                    |
 | **Case**                         | `error` (optional `# error [regex] [backend:<jvm\|wasm>]`, e.g. `# error backend:wasm`) | Expected fatal compile-time or runtime failure (`Kind.USER_ERROR`, normalized exception message). When omitted, asserts the case **succeeded** (`Kind.OK`).                                                                                                                                                                |
-| **Case**                         | `hir` + `;; hir <opt-levels> <target> [stage=...] [in=<mod>] [regex\|check]`            | Canonical `HIR` assertion verified at `<opt-levels>` (`-O0`, `-O1`, `-O0,-O1`, `-O2`).                                                                                                                                                                                                                                     |
+| **Case**                         | `hir` + `;; hir <opt-levels> <target> [stage=...] [in=<mod>]`                           | Canonical `HIR` assertion verified at `<opt-levels>` (`-O0`, `-O1`, `-O0,-O1`, `-O2`).                                                                                                                                                                                                                                     |
 | **Case** *(retired by `BIP039`)* | `mir` + `;; mir <opt-levels> <target> [stage=...] [in=<mod>] [regex\|check]`            | Former canonical SSA `MIR` assertion (`BIP014-I3`); retired by [BIP039](../06-archived/bip039_mir-deorbitation.md) when `-O2` unified on `hir`.                                                                                                                                                                            |
-| **Case**                         | `wat` + `;; wat <opt-levels> <target> [in=<mod>] [regex\|check]`                        | WebAssembly text assertion (`BIP025-I5`, verified at `-O1` and `-O2`). `bytecode` remains reserved for future bytecode allocation checks.                                                                                                                                                                                  |
+| **Case**                         | `wat` + `;; wat <opt-levels> <target> [in=<mod>]`                                       | WebAssembly text assertion (`BIP025-I5`, verified at `-O1` and `-O2`). `bytecode` remains reserved for future bytecode allocation checks.                                                                                                                                                                                  |
 
 Unknown block kinds, options on the opening fence line, wrong comment tokens on directive lines, duplicate behavioral blocks (e.g., two `stdout` blocks in one case, or two blocks of one kind that apply to the same backend), unknown backends (`backend:js`, `backend:-wasm`, `backend:jvm,wasm`), identical `backend:jvm` and `backend:wasm` blocks of one kind, duplicate IR targets for the same `(tier, optLevel, stage, module, target)`, or unknown flags/keys fail fast at parse time in `BatestParser` with file and line number.
 
@@ -230,8 +230,8 @@ When `TypeChecker` fails, [`BabbleScriptEngine.report`](../../../babble-core/src
 
 **Uniform `regex` matching (`BIP029-D4`):**
 - v1's `~~ ` line prefix is retired.
-- Any `stdout`, `stderr`, `error`, `hir`, or `mir` block carrying the `regex` flag (`# stdout regex`, `# stderr regex`, `# error regex`, `;; hir ... regex`, `;; mir ... regex`) compiles its trimmed body with `Pattern.compile(expected, Pattern.MULTILINE | Pattern.DOTALL)` and checks `matcher(actual).matches()` — so `.*` naturally spans multiple lines by default (and invalid patterns fail at parse time in `BatestParser` naming file and line).
-- Blocks *without* `regex` (and without `check`) perform exact normalized string equality (`expected.equals(actual)`).
+- Any `stdout`, `stderr`, or `error` block carrying the `regex` flag (`# stdout regex`, `# stderr regex`, `# error regex`) compiles its trimmed body with `Pattern.compile(expected, Pattern.MULTILINE | Pattern.DOTALL)` and checks `matcher(actual).matches()` — so `.*` naturally spans multiple lines by default (and invalid patterns fail at parse time in `BatestParser` naming file and line).
+- Blocks *without* `regex` perform exact normalized string equality (`expected.equals(actual)`). IR blocks (`hir`, `wat`, `jvm`) always do (`BIP029-D13`).
 
 ### 3.4.1 Backend-scoped outcome blocks (`BIP029-D11`)
 
@@ -275,11 +275,11 @@ Readability budgets (`babble-tests/src/test/batest/AGENTS.md`) are enforced auto
 - **Cases (`MAX_CASE_CODE_CHARS`):** combined `babble` / `;; babble session` code in a case: strictly **< 400 code characters** (Babble comments excluded), unless a `babble` block in the case carries `;; babble ... large="<non-empty reason>"`.
 - Prose outside fences and all non-Babble blocks (`stdout`, `stderr`, `error`, `hir`, `mir`) do **not** count toward the Babble code-character budgets.
 
-### 3.6 IR Block Syntax (`hir`, `mir`, `stage=`, `check`)
+### 3.6 IR Block Syntax (`hir`, `mir`, `stage=`)
 
 ````markdown
 ```<tier>
-;; <tier> <opt-levels> <target> [stage=<stage>] [in=<module-path>] [regex|check]
+;; <tier> <opt-levels> <target> [stage=<stage>] [in=<module-path>]
 ...
 ```
 ````
@@ -297,39 +297,33 @@ Readability budgets (`babble-tests/src/test/batest/AGENTS.md`) are enforced auto
   - `stage=before` — IR right after lowering (`HirBuilder` for `hir`, `MirLowerer` for `mir`), before optimization passes run.
   - `stage=after:<PassName>` (e.g., `stage=after:HirEGraphSimplify`, `stage=after:Inline`, `stage=after:Sccp`, `stage=after:GvnCse`, `stage=after:Licm`, `stage=after:AeGraph`) — IR immediately after a specific named pass.
 - **`in=<module-path>` *(optional)*:** Inspects a virtual module's compiled IR (e.g., `in=lib/math.ba`) instead of the main script.
-- **`regex` or `check` *(mutually exclusive optional flags, `BIP029-D4`)*:**
-  - *(omitted)* — exact normalized canonical IR equality.
-  - `regex` — whole-block Java regex (`Pattern.MULTILINE | Pattern.DOTALL`).
-  - `check` — FileCheck-style line predicates evaluated over the canonical IR text (blank lines ignored):
-    - `contains <substring>` — substring appears at least once
-    - `!contains <substring>` — substring does not appear anywhere
-    - `count <N> <substring>` — substring appears exactly `N` times
-    - `regex <pattern>` — `Pattern.compile(pattern, Pattern.MULTILINE | Pattern.DOTALL).matcher(actual).find()` matches
+- **Body *(`BIP029-D13`)*:** the full canonical IR of the target, compared as exact normalized text. There is no partial or `regex` mode: a reviewer reads everything a block asserts, and `-Dbatest.updateIr=true` (§5.3) can always bless it. A block whose IR differs between its levels is split into one block per level.
 - **Session cases (`;; babble session`):** IR blocks are disallowed on multi-input session cases in `BIP029-I2` (parse error) to avoid ambiguity over which session input's module is captured.
 
-Example using `check` mode and `stage=after:<Pass>` for a `BIP014-I3` MIR pass:
+Example pinning the lowered `HIR` (`stage=before`) and the optimized `HIR` of one function:
 
 ````markdown
-## GVN/CSE eliminates duplicate pure deterministic call
+## Constant fold and algebraic identity
 
 ```babble
-def heavy = fn axiom pure nothrow (x: int): int -> (
-    def a = x * x + 1
-    return a
-    a
-)
-def useTwice = fn (x: int): int -> ( heavy(x) + heavy(x) )
-assert(useTwice(4) == 34)
+def f = fn (x: int): int -> ( (x + 0) * 1 + (x - x) )
+assert(f(7) == 7)
 ```
 
-```mir
-;; mir -O2 fn=useTwice stage=before check
-count 2 call heavy(
+```stderr
+Warning: Identical operands on '-' ('x')
 ```
 
-```mir
-;; mir -O2 fn=useTwice stage=after:GvnCse check
-count 1 call heavy(
+```hir
+;; hir -O1 fn=f stage=before
+fn f (x:int) -> int {nothrow idempotent unique}
+  (+:int (*:int (+:int var(x) 0:int) 1:int) (-:int var(x) var(x)))
+```
+
+```hir
+;; hir -O1 fn=f
+fn f (x:int) -> int {nothrow idempotent unique}
+  var(x)
 ```
 ````
 
@@ -376,7 +370,7 @@ Everything else — operators and their types, constants, conversions, control f
 
 ### 3.8 `jvm` names blocks (`BIP065-D7`)
 
-A third IR tier, `IrTier.JVM`, lists what the JVM backend named a module: its Java package, its nest, and each generated class with its fields and method signatures, `javap`-style and without bytecode. `JvmCompiler` publishes it to the case's `IrObserver` as a `final` snapshot (`JvmNamesListing`) only when a `jvm` block asks for it, so the block reuses the `hir` block grammar of §3.6 (opt levels, `in=<module.ba>`, exact/`regex`/`check`, and `-Dbatest.updateIr=true` blessing) with the targets `module`, `top-level`, and `class=<JVM simple name>`. The interpreter and Wasm runs skip it. [`compiler/jvm_naming.batest.md`](../../../babble-tests/src/test/batest/compiler/jvm_naming.batest.md) uses it to specify how modules, types, functions, and members are named on the JVM.
+A third IR tier, `IrTier.JVM`, lists what the JVM backend named a module: its Java package, its nest, and each generated class with its fields and method signatures, `javap`-style and without bytecode. `JvmCompiler` publishes it to the case's `IrObserver` as a `final` snapshot (`JvmNamesListing`) only when a `jvm` block asks for it, so the block reuses the `hir` block grammar of §3.6 (opt levels, `in=<module.ba>`, full-text comparison, and `-Dbatest.updateIr=true` blessing) with the targets `module`, `top-level`, and `class=<JVM simple name>`. The interpreter and Wasm runs skip it. [`compiler/jvm_naming.batest.md`](../../../babble-tests/src/test/batest/compiler/jvm_naming.batest.md) uses it to specify how modules, types, functions, and members are named on the JVM.
 
 ## 4. Unified Compiler IR Dumping & Observation Architecture (`HIR` + `MIR`)
 
@@ -502,7 +496,7 @@ mvn -q test -Dtest=BatestTestCase -Dbatest.filter=compiler/ -Dbatest.updateIr=tr
 
 Safety guardrails (preserving `BIP009` §2.2's prohibition against blind behavioral snapshot blessing):
 
-1. **Exact-golden IR blocks only:** Only exact-golden `hir` and `mir` block bodies (never `regex`, `check`, `babble`, `stdout`, `stderr`, `error`, or prose) are rewritten.
+1. **IR blocks only:** Only `hir`, `wat`, and `jvm` block bodies (never `babble`, `stdout`, `stderr`, `error`, or prose) are rewritten; `BatestTestCase` blesses `hir` and `jvm` blocks and `WasmBatestTestCase` blesses `wat` blocks.
 2. **Behavioral & verifier gate:** A block is updated *only* if the case's behavioral expectations (`stdout`/`stderr`/`error`) passed and both `HirVerifier`/`MirVerifier` and ASM `CheckClassAdapter` passed.
 3. **Always fails loudly after writing:** After writing updates, `BatestTestCase` fails with `Updated N IR golden block(s) in M file(s): inspect git diff and re-run without -Dbatest.updateIr=true`, so CI can never turn green with auto-blessing enabled.
 4. **Parallel-safe file rewriting:** Updates are buffered per file and written once cleanly under a per-file lock, preserving original line endings, headings, and prose verbatim.
@@ -522,14 +516,14 @@ To guarantee zero regressions while introducing `.batest.md`, v1 (`.batest`) and
 
 ---
 
-## 6. Settled Design Decisions (`BIP029-D1`–`D12`)
+## 6. Settled Design Decisions (`BIP029-D1`–`D13`)
 
-All twelve design questions (`BIP029-Q1`–`Q12`) have been settled:
+All thirteen design questions (`BIP029-Q1`–`Q13`) have been settled:
 
 - **`BIP029-D1` (resolves `BIP029-Q1`) — Constrained Markdown-fenced syntax:** Use `#`/`## <Case Name>` headings, free prose outside fences, and fenced ```` ```<kind> [flags / key=value ...] ```` blocks (zero delimiter collisions with `Babble.g4` or Git conflict markers; lossless escaping via fence length ```` ```` ````).
 - **`BIP029-D2` (resolves `BIP029-Q2`) — `.batest.md` file extension:** Rename test specification files to `.batest.md` so GitHub, VS Code, and IntelliJ render them natively as Markdown with syntax highlighting.
 - **`BIP029-D3` (resolves `BIP029-Q3`) — Explicit `stdout`, `stderr`, and `error` blocks:** Separate expected stdout (`stdout`), expected non-fatal stderr such as `Warning: ...` (`stderr`, excluding duplicated fatal `Error: ...` lines already reported in `error`), and expected fatal compile/runtime failures (`error`). Omitting `stdout` asserts empty stdout; omitting `stderr` asserts empty stderr; omitting `error` asserts `Kind.OK`.
-- **`BIP029-D4` (resolves `BIP029-Q4`) — Uniform `DOTALL` `regex` flag + `check` predicate mode:** Retire v1's `~~ ` line prefix in favor of a uniform `regex` block flag (`Pattern.MULTILINE | Pattern.DOTALL`, full-block `matches()`) on `stdout`, `stderr`, `error`, `hir`, and `mir`. On `hir` and `mir` blocks, also support an opt-in FileCheck-style `check` mode (`contains`, `!contains`, `count N`, `regex <pattern>`), gated by `-Dbatest.minDumpSizeForUsingPartialChecks=<N>` (default `30`, `0` disables) so dumps shorter than 30 lines always use readable exact goldens.
+- **`BIP029-D4` (resolves `BIP029-Q4`) — Uniform `DOTALL` `regex` flag + `check` predicate mode:** Retire v1's `~~ ` line prefix in favor of a uniform `regex` block flag (`Pattern.MULTILINE | Pattern.DOTALL`, full-block `matches()`) on `stdout`, `stderr`, `error`, `hir`, and `mir`. *(Revised by `BIP029-D13`: IR blocks no longer take `regex`, and the FileCheck-style `check` mode this decision also introduced on `hir` and `mir` blocks is removed.)*
 - **`BIP029-D5` (resolves `BIP029-Q5`) — Canonical IR identifier normalization:** In `HirCanonicalPrinter`, omit `#id` when a user variable name is unique in the target (`var(x)`), append `#1`/`#2` on shadows, locally renumber synthetic temps (`$licm0`, `$inl0`, `$try0`), resolve internal `#id` calls/classes/interfaces to symbolic names, strip `Script$N$` prefixes and JVM-global `|T<N>` type IDs from `babble|<Name>|T<N>` descriptors, and 2-space pretty-print nested control flow. In `BIP014-I3`'s `MirCanonicalPrinter`, use deterministic RPO `bb0..bbN` block numbering, sequential SSA `v0..vN` numbering, and symbolic call/type names.
 - **`BIP029-D6` (resolves `BIP029-Q6`) — Default `stage=final` + per-pass `before`/`after:<Pass>` hooks:** Default `hir` and `mir` blocks to `stage=final` (post-`PassManager` and post-`HirTryNormalize` for `HIR`; post-`MirPassManager` for `MIR`), with explicit `stage=before` and `stage=after:<PassName>` lazily gated via `IrObserver.wants(...)`, unifying `-Dbabble.dumpIr` onto the same `IrObserver` pipeline.
 - **`BIP029-D7` (resolves `BIP029-Q7`) — `class=` / `record=` target includes owned methods:** `class=Foo` / `record=Foo` prints the type header, body/init statements, and directly owned methods in declaration order; `fn=Foo.bar` targets a single method.
@@ -538,6 +532,7 @@ All twelve design questions (`BIP029-Q1`–`Q12`) have been settled:
 - **`BIP029-D10` (resolves `BIP029-Q10`) — Coexistence, full migration to `.batest.md`, v1 retirement, and `OptimizerTestCase` cleanup:** Coexist v1 `.batest` and v2 `.batest.md` parsers in `BIP029-I2` so all 103 existing `.batest` files stay untouched while v2 is proven end-to-end; migrate all 103 `.batest` files (`2,060` cases) to `.batest.md` in `BIP029-I3` and retire the v1 parser once verified; then add compiler HIR goldens and clean up redundant HIR substring checks in [`OptimizerTestCase`](../../../babble-tests/src/test/java/org/babblelang/tests/OptimizerTestCase.java) in `BIP029-I4` (keeping API/AOT/bytecode tests in `OptimizerTestCase`).
 - **`BIP029-D11` (resolves `BIP029-Q11`) — Backend-scoped outcome blocks:** A known JVM / WebAssembly 3.0 divergence is declared in the case itself, with `# <kind> backend:jvm` and `# <kind> backend:wasm` outcome blocks (§3.4.1), rather than by skipping the case on Wasm or loosening its expectation with `regex`. A declaration never hides an undeclared divergence (other channels, and the modes of one backend, are still compared) and never outlives its fix (a Wasm outcome satisfying the JVM's blocks fails the case). Only positive selectors exist while there are two backends; fixing the backend remains the goal.
 - **`BIP029-D12` (resolves `BIP029-Q12`) — `babble equivalent` blocks compare optimized `HIR` with hand-written Babble:** A case may state an optimization's result as a Babble program (§3.7) instead of, or besides, an IR golden: at each listed level (default `-O2`), on each listed target (default `module`), the final canonical `HIR` of the case and of the program must agree up to alpha-renaming of locals, the dissolution of groupings the emitter ignores (statement blocks, discarded `box`es) and the source-level effect annotations of function headers, with the same exports; in every JVM mode the program must also print and fail like the case. The normalization lives in `HirCanonicalPrinter.printAlphaNormalized`, works on `HIR` nodes rather than text, and is the notion of equivalence of the Before/After pairs of `BIP045` too.
+- **`BIP029-D13` (resolves `BIP029-Q13`, revises `BIP029-D4`) — IR blocks compare the full canonical text:** `check` predicates (`contains`, `!contains`, `count N`, `regex <pattern>`) and whole-block `regex` let a spec assert a fragment of an IR dump that a reviewer cannot judge without the dump. `hir`, `wat`, and `jvm` blocks therefore only compare their target's full canonical text, and `-Dbatest.updateIr=true` blesses all of them, `wat` included. To keep that text reviewable, `wat` targets print less: `class=`/`record=`/`interface=` print only the type definitions, `module` prints an outline of what the program adds to the shared runtime (types, globals, exports and one signature line per function, without bodies), and anonymous types (`$t<N>`) and string globals (`$S_<N>`) are renumbered in order of first appearance so runtime changes do not move goldens. Outcome blocks (`stdout`, `stderr`, `error`) keep `regex` for text that varies with the JDK.
 
 ---
 
@@ -553,9 +548,9 @@ All twelve design questions (`BIP029-Q1`–`Q12`) have been settled:
 ### `BIP029-I2` — `.batest.md` v2 Parser & Harness Coexisting with v1 `.batest`
 
 - Add the `.batest.md` v2 parser alongside the existing v1 `.batest` parser (`BatestParser` dispatches by extension `.batest` vs. `.batest.md`, and `BatestTestCase` discovers both `*.batest` and `*.batest.md` files).
-- Support `#`/`##` headings, prose outside fences, fenced blocks (`babble`, `babble preamble`, `babble module=`, `babble session`, `stdout`, `stderr`, `error`, `hir`, `mir`), `regex` (`MULTILINE | DOTALL`), `check` predicates, `large="..."` budget overrides, case-scoped virtual modules, and strict parse-time validation (`BIP029-D1`–`D4`).
+- Support `#`/`##` headings, prose outside fences, fenced blocks (`babble`, `babble preamble`, `babble module=`, `babble session`, `stdout`, `stderr`, `error`, `hir`, `mir`), `regex` (`MULTILINE | DOTALL`), `large="..."` budget overrides, case-scoped virtual modules, and strict parse-time validation (`BIP029-D1`–`D4`).
 - Extend `BatestFilter` with case-name matching (`file@name`) alongside `#index` and `:line`.
-- Extend `BatestRunner` and `BatestTestCase` to enforce explicit `stdout`/`stderr`/`error` separation on v2 cases (preserving legacy v1 matching untouched), attach `CapturingIrObserver` in compiled modes, verify matching `hir`/`mir` exact, `regex`, and `check` blocks (`BIP029-D8`), and emit `"irError"` separately in `outcomes-<mode>.jsonl`.
+- Extend `BatestRunner` and `BatestTestCase` to enforce explicit `stdout`/`stderr`/`error` separation on v2 cases (preserving legacy v1 matching untouched), attach `CapturingIrObserver` in compiled modes, verify matching `hir`/`mir` blocks (`BIP029-D8`), and emit `"irError"` separately in `outcomes-<mode>.jsonl`.
 - Update `BatestCoverageReporter` to display case names and report IR mismatches distinctly from behavioral divergences.
 - Implement guarded `-Dbatest.updateIr=true` bless mode (`BIP029-D9`), comprehensive v2 unit tests in `BatestHarnessTestCase`, and initial `.batest.md` smoke/IR-golden files while proving all 103 untouched v1 `.batest` files pass with 100% parity and coverage.
 
@@ -567,7 +562,7 @@ All twelve design questions (`BIP029-Q1`–`Q12`) have been settled:
 
 ### `BIP029-I4` — Compiler HIR Goldens, `OptimizerTestCase` Cleanup & Docs
 
-- Add `-O0` vs. `-O1` and `-O0,-O1` canonical HIR golden blocks across `babble-tests/src/test/batest/compiler/*.batest.md` (`const_fold`, `algebraic_simplify`, `inlining_and_dce`, `licm_and_purity`, `record_and_ownership_opt`, `try` dead-catch elimination), including `stage=after:<Pass>` and `check` examples.
+- Add `-O0` vs. `-O1` and `-O0,-O1` canonical HIR golden blocks across `babble-tests/src/test/batest/compiler/*.batest.md` (`const_fold`, `algebraic_simplify`, `inlining_and_dce`, `licm_and_purity`, `record_and_ownership_opt`, `try` dead-catch elimination), including `stage=after:<Pass>` examples.
 - Clean up redundant HIR substring checks in `OptimizerTestCase` while preserving API (`PassManager`, `-Dbabble.dumpIr`), `babblec` `AOT_CROSS_MODULE`, and ASM bytecode tests (`BIP029-D10`).
 - Update `AGENTS.md`, `docs/ARCHITECTURE.md`, and `docs/design/README.md`, and cross-link `BIP014-I3` to implement `MirModule implements IrDumpable` + `MirCanonicalPrinter` against `BIP029`'s `IrObserver` contract.
 
@@ -582,6 +577,12 @@ All twelve design questions (`BIP029-Q1`–`Q12`) have been settled:
 - `BatestV2Parser` parses `;; babble equivalent [-O<levels>] [<target>...] [large="..."]` blocks into `BatestFile.Equivalence` (`BatestCase.equivalences`), rejecting unknown or duplicate tokens, `module` beside another target, empty blocks and session cases, and counts them as `hir` assertions of their levels under `compiler/` (`BIP029-D12`).
 - `BatestRunner.runWithIr` runs each equivalent program in the case's mode (`BatestCase.withCode`), capturing both final `HIR`s where it applies (`RunResult.equivalentRuns`); `HirEquivalenceChecker` compares outcomes, alpha-normalized targets (`HirCanonicalPrinter.printAlphaNormalized`) and exports, for `BatestTestCase` and `CribEvaluator`; `ParserGrammarTestCase` and `FormatterTestCase` also check the programs.
 - `OptimizationZooTestCase` compares the Before/After pairs of `BIP045` with `printAlphaNormalized`, replacing its own text-level normalizer (since `BIP045-I1`, the pairs are `babble-tests/src/test/batest/zoo/` specs, which the document links to, and the test checks the links); `compiler/babble_equivalent_blocks.batest.md` and `BatestEquivalenceTestCase` specify the feature.
+
+### `BIP029-I7` — Full-text IR blocks
+
+- `BatestV2Parser` rejects `regex` and `check` on IR blocks as unknown tokens; `BatestFile.IrExpectation` loses its match mode and `IrAssertionChecker` compares the full canonical text, without the `batest.minDumpSizeForUsingPartialChecks` threshold (`BIP029-D13`).
+- `WasmBatestTestCase` blesses `wat` blocks with `-Dbatest.updateIr=true`. `WasmModule.markRuntimeStart()`/`markProgramStart()` record where the shared runtime prelude ends, so `WatPrinter`'s canonical `module` target prints the program's outline; its type targets print only type definitions, and its canonical dumps renumber `$t<N>` and `$S_<N>` labels.
+- Every `check` block of the suite became a full-text golden: `fn=` goldens where one function shows the property (thunk names included), `class=`/`record=` struct lines for field types, and `module` outlines for itable getters, thunk absence, module guards and host exports. The specs that outgrew the 1,000-line budget were split (`compiler/wasm_lowering`, `wasm_itable_exact_methods`, `wasm_itable_boxing_thunks`, `wasm_itable_companions`, `wasm_linking`; `compiler/bounds` and `array_bounds_check_elimination`).
 
 ---
 

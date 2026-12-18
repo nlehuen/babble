@@ -226,6 +226,7 @@ public final class WasmProgramLinker {
         this.mod = new WasmModule(modName);
         this.ts = new WasmTypeSystem(mod, target);
         declareUserWasmImports();
+        mod.markRuntimeStart();
         this.rt = new WasmRuntimeGen(mod, ts, target);
         this.ops = new WasmRuntimeOpsGen(mod, ts, rt, target);
         this.arrOps = new WasmArrayOpsGen(mod, ts, rt, ops);
@@ -256,6 +257,7 @@ public final class WasmProgramLinker {
         this.ops.emitClassofWithTable(objects.gClassVals);
         this.fnInitSingletonsDef =
                 mod.addFunction("init_fn_singletons", ts.internFuncType(List.of(), List.of()));
+        mod.markProgramStart();
     }
 
     private void declareUserWasmImports() {

@@ -47,9 +47,8 @@ assert(Pair(Twig(2), Twig(3)).sum() == 5)
 ```
 
 ```wat
-;; wat -O1,-O2 check module
-regex \(field \$f_left \(ref null \$C\d+_Twig\)\)
-regex \(field \$f_right \(ref null \$C\d+_Twig\)\)
+;; wat -O1,-O2 class=Pair
+(type $C3_Pair (sub final $IdObject (struct (field $vtable (ref $VTable)) (field $$ihash (mut i32)) (field $f_left (ref null $C4_Twig)) (field $f_right (ref null $C4_Twig)))))
 ```
 
 ## An interface field holds records, classes and objects alike
@@ -69,8 +68,8 @@ assert(Holder(unit).twice() == 2)
 ```
 
 ```wat
-;; wat -O1,-O2 check module
-contains (field $f_shape (ref null $Object))
+;; wat -O1,-O2 class=Holder
+(type $C2_Holder (sub final $IdObject (struct (field $vtable (ref $VTable)) (field $$ihash (mut i32)) (field $f_shape (ref null $Object)))))
 ```
 
 ## An enum fills an interface field and an enum field
@@ -110,8 +109,8 @@ assert(total(null) == 0)
 ```
 
 ```wat
-;; wat -O1,-O2 check module
-regex \(field \$f_next \(ref null \$C\d+_Node\)\)
+;; wat -O1,-O2 record=Node
+(type $C3_Node (sub final $Object (struct (field $vtable (ref $VTable)) (field $f_v i32) (field $f_next (ref null $C3_Node)))))
 ```
 
 ## String fields hold strings and null
@@ -127,9 +126,8 @@ assert(Named("x", "y") == Named("x", "y"))
 ```
 
 ```wat
-;; wat -O1,-O2 check module
-contains (field $f_name (ref null $String))
-contains (field $f_alias (ref null $String))
+;; wat -O1,-O2 record=Named
+(type $C3_Named (sub final $Object (struct (field $vtable (ref $VTable)) (field $f_name (ref null $String)) (field $f_alias (ref null $String)))))
 ```
 
 ## A body def is cast where the constructor stores it
@@ -153,8 +151,8 @@ assert(c.leaf.v == 2)
 ```
 
 ```wat
-;; wat -O1,-O2 check module
-contains (field $f_leaf (mut (ref null $Any)))
+;; wat -O1,-O2 class=Cell
+(type $C3_Cell (sub final $IdObject (struct (field $vtable (ref $VTable)) (field $$ihash (mut i32)) (field $f_leaf (mut (ref null $Any))))))
 ```
 
 ## A field can name a class and an interface of another module
@@ -171,7 +169,6 @@ assert(s.name.label() == "s1")
 ```
 
 ```wat
-;; wat -O1,-O2 check module
-regex \(field \$f_a \(ref null \$C\d+_Point\)\)
-contains (field $f_name (ref null $Object))
+;; wat -O1,-O2 record=Seg
+(type $C3_Seg (sub final $Object (struct (field $vtable (ref $VTable)) (field $f_a (ref null $C4_Point)) (field $f_b (ref null $C4_Point)) (field $f_name (ref null $Object)))))
 ```

@@ -36,6 +36,7 @@ import org.babblelang.engine.MapModuleSource;
 import org.babblelang.ir.IrSnapshot;
 import org.babblelang.ir.IrTier;
 import org.babblelang.tests.NodeWasmRunner;
+import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.DynamicContainer;
@@ -57,6 +58,15 @@ import org.junit.jupiter.api.TestFactory;
  * not judge must be declared in a {@code skip} block ({@code BIP067-D3}).
  */
 public class WasmBatestTestCase {
+
+    private static final BatestIrUpdater IR_UPDATER = new BatestIrUpdater();
+
+    @AfterAll
+    static void flushIrUpdatesIfEnabled() throws IOException {
+        if (BatestIrUpdater.isEnabled() && IR_UPDATER.hasUpdates()) {
+            Assertions.fail(IR_UPDATER.flushAll());
+        }
+    }
 
     @TestFactory
     public Stream<DynamicNode> wasmBatestSuite() throws IOException {
@@ -343,7 +353,21 @@ public class WasmBatestTestCase {
                             IrSnapshot.STAGE_FINAL,
                             WatPrinter.asDumpable(compiled.module()));
             List<IrAssertionChecker.IrMismatch> mismatches =
-                    IrAssertionChecker.checkAll(watExpectations, List.of(watSnap), activeOpt, 0);
+                    IrAssertionChecker.checkAll(watExpectations, List.of(watSnap), activeOpt);
+            if (BatestIrUpdater.isEnabled()) {
+                // -Dbatest.updateIr=true blesses `wat` goldens like `hir` ones (BIP029-D9,
+                // BIP029-D13).
+                Path filePath = BatestTestCase.BATEST_ROOT.resolve(file.relativePath());
+                List<IrAssertionChecker.IrMismatch> unblessed = new ArrayList<>();
+                for (IrAssertionChecker.IrMismatch m : mismatches) {
+                    if (m.actualCanonical() != null) {
+                        IR_UPDATER.record(filePath, m.expectation(), m.actualCanonical());
+                    } else {
+                        unblessed.add(m);
+                    }
+                }
+                mismatches = unblessed;
+            }
             if (!mismatches.isEmpty()) {
                 StringBuilder sb = new StringBuilder();
                 sb.append(file.relativePath())

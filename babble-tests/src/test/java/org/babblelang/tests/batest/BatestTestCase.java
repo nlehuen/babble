@@ -230,9 +230,7 @@ public class BatestTestCase {
                 List<String> unblessedMessages = new ArrayList<>();
                 boolean updateMode = BatestIrUpdater.isEnabled();
                 for (IrAssertionChecker.IrMismatch m : mismatches) {
-                    if (updateMode
-                            && m.expectation().matchMode() == BatestFile.IrMatchMode.EXACT
-                            && m.actualCanonical() != null) {
+                    if (updateMode && m.actualCanonical() != null) {
                         IR_UPDATER.record(filePath, m.expectation(), m.actualCanonical());
                     } else {
                         unblessedMessages.add(m.message());

@@ -623,7 +623,7 @@ Each phase is independently shippable, preserves 100% green 3-mode JVM `mvn -B p
 
 * **Deliverables:**
   * Exploit `BIP007`/`BIP016`/`BIP028` (`frozen`, `nothrow`, `finallyNothrow`, `unique`) for immutable WasmGC fields, check elision, and `BIP014-I4` `ScalarReplacePass` synergy; add optional `-wasm-opt` hook when Binaryen is installed.
-  * Add canonical `wat` golden/`check` assertions in `src/test/batest/compiler/*.batest.md` (`BIP029`) verifying immutable `record` fields, single-mask `A & B` checks, `return_call` tail calls, and `finallyNothrow` elision.
+  * Add canonical `wat` golden assertions in `src/test/batest/compiler/*.batest.md` (`BIP029`) verifying immutable `record` fields, single-mask `A & B` checks, `return_call` tail calls, and `finallyNothrow` elision.
   * Integrate 4-mode portable `.batest.md` execution into GitHub Actions CI (`interpret`, `compile -O1`, `compile -O0`, `wasm` on Node.js V8).
 * **Exit criteria:** 100% of portable `.batest.md` cases pass identically across all four execution modes; measurable speedup on `argon.wasm` from immutable fields + `ScalarReplacePass`.
 

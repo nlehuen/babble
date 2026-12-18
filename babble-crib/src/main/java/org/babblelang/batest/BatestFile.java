@@ -122,14 +122,8 @@ public record BatestFile(
         }
     }
 
-    public enum IrMatchMode {
-        EXACT,
-        REGEX,
-        CHECK
-    }
-
     /**
-     * An opt-in IR golden/check expectation attached to a {@code .batest.md} case ({@code
+     * An opt-in exact IR golden expectation attached to a {@code .batest.md} case ({@code
      * BIP029-D4}–{@code D8}).
      *
      * @param tier IR tier ({@code hir} or {@code mir})
@@ -140,9 +134,7 @@ public record BatestFile(
      * @param stage pipeline stage ({@code before}, {@code final}, or {@code after:<PassName>})
      * @param modulePath normalized virtual module path for {@code in=<mod>}, or {@code null} for
      *     the main script
-     * @param matchMode {@link IrMatchMode#EXACT}, {@link IrMatchMode#REGEX}, or {@link
-     *     IrMatchMode#CHECK}
-     * @param expected expected canonical IR text, regex pattern, or {@code check} predicate lines
+     * @param expected expected canonical IR text, compared in full
      * @param headerLine 1-based line number of the opening fence header
      * @param bodyStartLine 1-based first line number of the block body (immediately after the
      *     opening fence)
@@ -154,7 +146,6 @@ public record BatestFile(
             IrTarget target,
             String stage,
             String modulePath,
-            IrMatchMode matchMode,
             String expected,
             int headerLine,
             int bodyStartLine,
@@ -164,7 +155,6 @@ public record BatestFile(
             optLevels = Set.copyOf(optLevels);
             Objects.requireNonNull(target, "target");
             Objects.requireNonNull(stage, "stage");
-            Objects.requireNonNull(matchMode, "matchMode");
             expected = expected != null ? expected : "";
         }
 
@@ -205,11 +195,6 @@ public record BatestFile(
             }
             if (modulePath != null) {
                 sb.append(" in=").append(modulePath);
-            }
-            if (matchMode == IrMatchMode.REGEX) {
-                sb.append(" regex");
-            } else if (matchMode == IrMatchMode.CHECK) {
-                sb.append(" check");
             }
             return sb.toString();
         }

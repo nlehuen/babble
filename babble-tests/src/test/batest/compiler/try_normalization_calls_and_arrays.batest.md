@@ -390,17 +390,71 @@ assert(run("5", false) == 37 and run("bad", true) == 32)
 ```
 
 ```hir
-;; hir -O0 fn=run check
-contains (call-fn addIO var($try1) var($try2))
-contains (call-method var($try3).addIO var($try4) var($try5))
-contains (def r3 (call-method (try
+;; hir -O0 fn=run
+fn run (s:obj, f:bool) -> int {io}
+  (def b (direct-new Box 10:int))
+  (def r1
+    (block
+      (def $try0 name(addIO))
+      (def $try1 1:int)
+      (def $try2
+        (try
+          (block
+            (call-fn parse var(s)))
+          (catch _:java|org.babblelang.runtime.jvm.BabbleException|org.babblelang.runtime.jvm.BabbleException
+            2:int)))
+      (call-fn addIO var($try1) var($try2))))
+  (def r2
+    (block
+      (def $try3 var(b))
+      (def $try4 1:int)
+      (def $try5
+        (try
+          (block
+            (call-fn parse var(s)))
+          (catch _:java|org.babblelang.runtime.jvm.BabbleException|org.babblelang.runtime.jvm.BabbleException
+            3:int)))
+      (call-method var($try3).addIO var($try4) var($try5))))
+  (def r3 (call-method (try
+        (block
+          (call name(fail) var(f) var(b)))
+        (catch _:java|org.babblelang.runtime.jvm.BabbleException|org.babblelang.runtime.jvm.BabbleException
+          var(b))).addIO 2:int 3:int))
+  (+:int (+:int var(r1) var(r2)) var(r3))
 ```
 
 ```hir
-;; hir -O1 fn=run check
-contains (call-fn addIO var($try1) var($try2))
-contains (call-method var($try3).addIO var($try4) var($try5))
-contains (def r3 (call-method (try
+;; hir -O1 fn=run
+fn run (s:obj, f:bool) -> int {io}
+  (def b (direct-new Box 10:int))
+  (def r1
+    (block
+      (def $try0 name(addIO))
+      (def $try1 1:int)
+      (def $try2
+        (try
+          (block
+            (call-fn parse var(s)))
+          (catch _:java|org.babblelang.runtime.jvm.BabbleException|org.babblelang.runtime.jvm.BabbleException
+            2:int)))
+      (call-fn addIO var($try1) var($try2))))
+  (def r2
+    (block
+      (def $try3 var(b))
+      (def $try4 1:int)
+      (def $try5
+        (try
+          (block
+            (call-fn parse var(s)))
+          (catch _:java|org.babblelang.runtime.jvm.BabbleException|org.babblelang.runtime.jvm.BabbleException
+            3:int)))
+      (call-method var($try3).addIO var($try4) var($try5))))
+  (def r3 (call-method (try
+        (block
+          (call name(fail) var(f) var(b)))
+        (catch _:java|org.babblelang.runtime.jvm.BabbleException|org.babblelang.runtime.jvm.BabbleException
+          var(b))).addIO 2:int 3:int))
+  (+:int (+:int var(r1) var(r2)) var(r3))
 ```
 
 ```hir

@@ -409,8 +409,271 @@ fn wasmInlines (n:int) -> int {nothrow unique}
 ```
 
 ```wat
-;; wat -O1,-O2 fn=wasmInlines check
-!contains call $stepA
+;; wat -O1,-O2 fn=wasmInlines
+(func $M0_fn9_wasmInlines (type $t1) (param $n i32) (result i32)
+    (local $v_a i32)
+    (local $v_$recurse (ref null $Any))
+    (local $v_a i32)
+    (local $$stTmp i32)
+    (local $v_x i32)
+    (local $v_a i32)
+    (local $$stTmp i32)
+    (local $$stTmp i32)
+    (local $v_x i32)
+    (local $v_a i32)
+    (local $$stTmp i32)
+    (local $$stTmp i32)
+    (local $$stTmp i32)
+    (local $v_x i32)
+    (local $v_a i32)
+    (local $$stTmp i32)
+    (local $$stTmp i32)
+    (local $v_x i32)
+    (local $v_a i32)
+    (local $$stTmp i32)
+    (local $$stTmp i32)
+    (local $v_x i32)
+    (local $v_a i32)
+    (local $$stTmp i32)
+    (local $$stTmp i32)
+    local.get 0
+    i32.const 10
+    i32.gt_s
+    if (result i32)
+      local.get 0
+      i32.const 7
+      i32.mul
+      i32.const 3
+      i32.add
+    else
+      local.get 0
+      i32.const 5
+      i32.mul
+      i32.const 9
+      i32.add
+    end
+    local.tee 3
+    drop
+    local.get 3
+    i32.const 50
+    i32.gt_s
+    if (result i32)
+      local.get 3
+      i32.const 3
+      i32.mul
+      i32.const 11
+      i32.sub
+    else
+      local.get 3
+      i32.const 11
+      i32.mul
+      i32.const 19
+      i32.add
+    end
+    local.get 0
+    i32.const 1
+    i32.add
+    local.tee 5
+    drop
+    local.get 5
+    i32.const 10
+    i32.gt_s
+    if (result i32)
+      local.get 5
+      i32.const 7
+      i32.mul
+      i32.const 3
+      i32.add
+    else
+      local.get 5
+      i32.const 5
+      i32.mul
+      i32.const 9
+      i32.add
+    end
+    local.tee 6
+    drop
+    local.get 6
+    i32.const 50
+    i32.gt_s
+    if (result i32)
+      local.get 6
+      i32.const 3
+      i32.mul
+      i32.const 11
+      i32.sub
+    else
+      local.get 6
+      i32.const 11
+      i32.mul
+      i32.const 19
+      i32.add
+    end
+    i32.add
+    local.get 0
+    i32.const 2
+    i32.add
+    local.tee 9
+    drop
+    local.get 9
+    i32.const 10
+    i32.gt_s
+    if (result i32)
+      local.get 9
+      i32.const 7
+      i32.mul
+      i32.const 3
+      i32.add
+    else
+      local.get 9
+      i32.const 5
+      i32.mul
+      i32.const 9
+      i32.add
+    end
+    local.tee 10
+    drop
+    local.get 10
+    i32.const 50
+    i32.gt_s
+    if (result i32)
+      local.get 10
+      i32.const 3
+      i32.mul
+      i32.const 11
+      i32.sub
+    else
+      local.get 10
+      i32.const 11
+      i32.mul
+      i32.const 19
+      i32.add
+    end
+    i32.add
+    local.tee 1
+    drop
+    local.get 1
+    local.get 0
+    i32.const 3
+    i32.add
+    local.tee 14
+    drop
+    local.get 14
+    i32.const 10
+    i32.gt_s
+    if (result i32)
+      local.get 14
+      i32.const 7
+      i32.mul
+      i32.const 3
+      i32.add
+    else
+      local.get 14
+      i32.const 5
+      i32.mul
+      i32.const 9
+      i32.add
+    end
+    local.tee 15
+    drop
+    local.get 15
+    i32.const 50
+    i32.gt_s
+    if (result i32)
+      local.get 15
+      i32.const 3
+      i32.mul
+      i32.const 11
+      i32.sub
+    else
+      local.get 15
+      i32.const 11
+      i32.mul
+      i32.const 19
+      i32.add
+    end
+    i32.add
+    local.get 0
+    i32.const 4
+    i32.add
+    local.tee 18
+    drop
+    local.get 18
+    i32.const 10
+    i32.gt_s
+    if (result i32)
+      local.get 18
+      i32.const 7
+      i32.mul
+      i32.const 3
+      i32.add
+    else
+      local.get 18
+      i32.const 5
+      i32.mul
+      i32.const 9
+      i32.add
+    end
+    local.tee 19
+    drop
+    local.get 19
+    i32.const 50
+    i32.gt_s
+    if (result i32)
+      local.get 19
+      i32.const 3
+      i32.mul
+      i32.const 11
+      i32.sub
+    else
+      local.get 19
+      i32.const 11
+      i32.mul
+      i32.const 19
+      i32.add
+    end
+    i32.add
+    local.get 0
+    i32.const 5
+    i32.add
+    local.tee 22
+    drop
+    local.get 22
+    i32.const 10
+    i32.gt_s
+    if (result i32)
+      local.get 22
+      i32.const 7
+      i32.mul
+      i32.const 3
+      i32.add
+    else
+      local.get 22
+      i32.const 5
+      i32.mul
+      i32.const 9
+      i32.add
+    end
+    local.tee 23
+    drop
+    local.get 23
+    i32.const 50
+    i32.gt_s
+    if (result i32)
+      local.get 23
+      i32.const 3
+      i32.mul
+      i32.const 11
+      i32.sub
+    else
+      local.get 23
+      i32.const 11
+      i32.mul
+      i32.const 19
+      i32.add
+    end
+    i32.add
+  )
 ```
 
 ## Enum constant initializers, match throw arms, and negated boolean const-fold

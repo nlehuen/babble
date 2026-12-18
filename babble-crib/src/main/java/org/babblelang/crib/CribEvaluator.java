@@ -957,7 +957,7 @@ public final class CribEvaluator {
                                     WatPrinter.asDumpable(compiled.module()));
                     for (IrAssertionChecker.IrMismatch m :
                             IrAssertionChecker.checkAll(
-                                    watExps, List.of(watSnap), mode.optLevel(), 0)) {
+                                    watExps, List.of(watSnap), mode.optLevel())) {
                         irErrors.add(m.message());
                     }
                 }

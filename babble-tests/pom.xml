@@ -984,7 +984,6 @@
                                         <babble.repoRoot>${babble.repoRoot}</babble.repoRoot>
                                         <batest.filter>${batest.filter}</batest.filter>
                                         <batest.shard>${batest.shard}</batest.shard>
-                                        <batest.minDumpSizeForUsingPartialChecks>${batest.minDumpSizeForUsingPartialChecks}</batest.minDumpSizeForUsingPartialChecks>
                                         <batest.record>${project.build.directory}/batest-report</batest.record>
                                     </systemPropertyVariables>
                                 </configuration>
@@ -1008,7 +1007,6 @@
                                         <babble.repoRoot>${babble.repoRoot}</babble.repoRoot>
                                         <batest.filter>${batest.filter}</batest.filter>
                                         <batest.shard>${batest.shard}</batest.shard>
-                                        <batest.minDumpSizeForUsingPartialChecks>${batest.minDumpSizeForUsingPartialChecks}</batest.minDumpSizeForUsingPartialChecks>
                                         <batest.record>${project.build.directory}/batest-report</batest.record>
                                     </systemPropertyVariables>
                                 </configuration>
@@ -1032,7 +1030,6 @@
                                         <babble.repoRoot>${babble.repoRoot}</babble.repoRoot>
                                         <batest.filter>${batest.filter}</batest.filter>
                                         <batest.shard>${batest.shard}</batest.shard>
-                                        <batest.minDumpSizeForUsingPartialChecks>${batest.minDumpSizeForUsingPartialChecks}</batest.minDumpSizeForUsingPartialChecks>
                                         <batest.record>${project.build.directory}/batest-report</batest.record>
                                     </systemPropertyVariables>
                                 </configuration>

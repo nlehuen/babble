@@ -115,6 +115,11 @@ public final class WasmModule {
     private final List<byte[]> passiveDatas = new ArrayList<>();
     private final Set<Integer> declaredFuncRefs = new LinkedHashSet<>();
     private int startFuncIndex = -1;
+    private int userImportCount;
+    private int programTypeStart;
+    private int programFuncStart;
+    private int programGlobalStart;
+    private int programTagStart;
 
     public WasmModule() {}
 
@@ -259,6 +264,51 @@ public final class WasmModule {
 
     public void setStartFunc(int funcIndex) {
         this.startFuncIndex = funcIndex;
+    }
+
+    /**
+     * Marks the end of the program's own {@code wasm:import} functions, which the linker declares
+     * before the shared runtime ({@code BIP029} {@code wat module} blocks).
+     */
+    public void markRuntimeStart() {
+        userImportCount = funcImports.size();
+    }
+
+    /**
+     * Marks the end of the shared runtime prelude: types, functions, globals and tags added from
+     * now on are the program's own, or runtime helpers only the program demands ({@code BIP029}
+     * {@code wat module} blocks).
+     */
+    public void markProgramStart() {
+        programTypeStart = flatTypes.size();
+        programFuncStart = definedFuncs.size();
+        programGlobalStart = globals.size();
+        programTagStart = tags.size();
+    }
+
+    /** Number of leading {@link #funcImports()} the program declares itself. */
+    public int userImportCount() {
+        return userImportCount;
+    }
+
+    /** First type index after the shared runtime prelude. */
+    public int programTypeStart() {
+        return programTypeStart;
+    }
+
+    /** Index in {@link #definedFuncs()} of the first function after the shared runtime prelude. */
+    public int programFuncStart() {
+        return programFuncStart;
+    }
+
+    /** Index in {@link #globals()} of the first global after the shared runtime prelude. */
+    public int programGlobalStart() {
+        return programGlobalStart;
+    }
+
+    /** Index in {@link #tags()} of the first tag after the shared runtime prelude. */
+    public int programTagStart() {
+        return programTagStart;
     }
 
     public List<WasmTypeDef.RecGroup> recGroups() {

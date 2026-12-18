@@ -128,10 +128,40 @@ Warning: try block cannot throw; catch clause is unreachable
 ```
 
 ```hir
-;; hir -O0 top-level check
-contains (def tb 1:int)
-count 3 (try
-contains (catch
+;; hir -O0 top-level
+top-level:
+  (def tick 0:int)
+  (def bump (fn-ref bump))
+  (def bigInt (fn-ref bigInt))
+  (def volLen (fn-ref volLen))
+  (call name(discard) (block
+      (def tb 1:int)
+      var(tb)))
+  (block
+    (def $try0 (+:int (try
+          (block
+            (def ta 1:int)
+            var(ta))
+          (finally
+            (call name(discard) 2:int))) 0:int))
+    (def r1 var($try0)))
+  (block
+    (def $try1 (+:int (try
+          (block
+            1:int)
+          (finally
+            (def tf 2:int)
+            (call name(discard) var(tf)))) 0:int))
+    (def r2 var($try1)))
+  (block
+    (def $try2 (+:int (try
+          (block
+            1:int)
+          (catch _:java|org.babblelang.runtime.jvm.BabbleException|org.babblelang.runtime.jvm.BabbleException
+            (def tc 2:int)
+            var(tc))) 0:int))
+    (def r3 var($try2)))
+  (call name(assert) (and (and (==:bool name(r1) 1:int) (==:bool name(r2) 1:int)) (==:bool name(r3) 1:int)))
 ```
 
 ```hir
