@@ -30,10 +30,7 @@ final class InheritedAxiomChecker {
     private InheritedAxiomChecker() {}
 
     static void verifyMethod(
-            EffectChecker ec,
-            TypedProgramTree tree,
-            TypedCallable fn,
-            EffectChecker.CallableSummary verified) {
+            EffectChecker ec, TypedProgramTree tree, TypedCallable fn, CallableSummary verified) {
         if (fn.ownerTypeDeclId() <= 0 || fn.isStaticMethod()) {
             return;
         }
@@ -115,7 +112,7 @@ final class InheritedAxiomChecker {
         }
         for (Type.Function tf : fns) {
             int cid = tree.typingFacts().functionLiteralId(tf);
-            EffectChecker.CallableSummary sum = cid > 0 ? ec.summaries.get(cid) : null;
+            CallableSummary sum = cid > 0 ? ec.summaries.get(cid) : null;
             if (sum == null) {
                 sum = summaryFromFunctionType(tf);
             }
@@ -153,7 +150,7 @@ final class InheritedAxiomChecker {
                     }
                 }
                 for (int cid : cids) {
-                    EffectChecker.CallableSummary sum = ec.summaries.get(cid);
+                    CallableSummary sum = ec.summaries.get(cid);
                     TypedCallable fn = tree.callable(cid);
                     if (sum != null && fn != null) {
                         int[] range = callableArityRange(fn);
@@ -202,7 +199,7 @@ final class InheritedAxiomChecker {
         return new int[] {min, hasRest ? Integer.MAX_VALUE : total};
     }
 
-    private static EffectChecker.CallableSummary summaryFromFunctionType(Type.Function tf) {
+    private static CallableSummary summaryFromFunctionType(Type.Function tf) {
         int n = tf.parameters().size();
         boolean[] mutP = new boolean[n];
         boolean[] borrowP = new boolean[n];
@@ -213,7 +210,7 @@ final class InheritedAxiomChecker {
             borrowP[i] = p.borrow();
             uniqueP[i] = p.unique();
         }
-        return new EffectChecker.CallableSummary(tf.effects(), mutP, borrowP, uniqueP);
+        return new CallableSummary(tf.effects(), mutP, borrowP, uniqueP);
     }
 
     private static int[] callableArityRange(TypedCallable fn) {
@@ -239,7 +236,7 @@ final class InheritedAxiomChecker {
             String methodName,
             int minArity,
             int maxArity,
-            EffectChecker.CallableSummary verified,
+            CallableSummary verified,
             SourceSpan reportSite) {
         Set<Class<?>> javaSupertypes = JavaEffectResolver.collectJavaSupertypes(memberOf);
         Set<Class<?>> owners = new LinkedHashSet<>();
@@ -289,7 +286,7 @@ final class InheritedAxiomChecker {
             EffectChecker ec,
             TypeDescriptor memberOf,
             SourceSpan fnSpan,
-            EffectChecker.CallableSummary verified,
+            CallableSummary verified,
             AxiomData.MemberAxiom contract,
             String methodName) {
         boolean violated = false;

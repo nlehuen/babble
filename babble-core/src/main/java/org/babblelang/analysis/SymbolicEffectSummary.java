@@ -18,7 +18,7 @@ import org.babblelang.effects.Effect;
  * evaluation without body re-walks or probing caches.
  */
 final class SymbolicEffectSummary {
-    final EffectChecker.CallableSummary base;
+    final CallableSummary base;
     final boolean lockedContract;
     final EffectSet residualEffects;
     final boolean[] residualMutParams;
@@ -53,7 +53,7 @@ final class SymbolicEffectSummary {
     final CallContract.CallbackReturnSink[] returnSinks;
 
     SymbolicEffectSummary(
-            EffectChecker.CallableSummary base,
+            CallableSummary base,
             boolean lockedContract,
             EffectSet residualEffects,
             boolean[] residualMutParams,
@@ -82,7 +82,7 @@ final class SymbolicEffectSummary {
     }
 
     SymbolicEffectSummary(
-            EffectChecker.CallableSummary base,
+            CallableSummary base,
             boolean lockedContract,
             EffectSet residualEffects,
             boolean[] residualMutParams,
@@ -118,12 +118,12 @@ final class SymbolicEffectSummary {
         return CallContract.CallbackReturnSink.DISCARDED;
     }
 
-    static SymbolicEffectSummary fixed(EffectChecker.CallableSummary base, boolean lockedContract) {
+    static SymbolicEffectSummary fixed(CallableSummary base, boolean lockedContract) {
         return fixed(base, lockedContract, null);
     }
 
     static SymbolicEffectSummary fixed(
-            EffectChecker.CallableSummary base,
+            CallableSummary base,
             boolean lockedContract,
             CallContract.CallbackReturnSink[] returnSinks) {
         return new SymbolicEffectSummary(
@@ -149,7 +149,7 @@ final class SymbolicEffectSummary {
     /**
      * Instantiates this symbolic summary using the declared parameter types {@code boundCallbacks}.
      */
-    EffectChecker.CallableSummary instantiate(Type.Function[] boundCallbacks) {
+    CallableSummary instantiate(Type.Function[] boundCallbacks) {
         return instantiate(null, boundCallbacks);
     }
 
@@ -157,8 +157,7 @@ final class SymbolicEffectSummary {
      * Instantiates this symbolic summary using resolved per-callback {@code boundEffects} and
      * optional {@code boundCallbacks} signatures ({@code BIP053} §6.4 item 7).
      */
-    EffectChecker.CallableSummary instantiate(
-            EffectSet[] boundEffects, Type.Function[] boundCallbacks) {
+    CallableSummary instantiate(EffectSet[] boundEffects, Type.Function[] boundCallbacks) {
         if (!isParametric()) {
             return base;
         }
@@ -289,7 +288,7 @@ final class SymbolicEffectSummary {
                         isVol,
                         false);
 
-        return new EffectChecker.CallableSummary(
+        return new CallableSummary(
                 combined,
                 mutParams,
                 borrowParams,
@@ -311,8 +310,7 @@ final class SymbolicEffectSummary {
      * Returns a copy with finalized {@code base} and {@code PURE} derived on {@code
      * residualEffects}.
      */
-    SymbolicEffectSummary withFinalizedBase(
-            EffectChecker.CallableSummary finalizedBase, boolean locked) {
+    SymbolicEffectSummary withFinalizedBase(CallableSummary finalizedBase, boolean locked) {
         if (locked || calledCallbacks.isEmpty()) {
             return fixed(finalizedBase, locked, returnSinks);
         }

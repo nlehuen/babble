@@ -112,7 +112,7 @@ final class CallableTyper {
 
     List<Type.Parameter> functionParameters(BabbleParser.FunctionLiteralContext literal) {
         ScopeNode scope = checker.scopeOf(literal);
-        EffectChecker.CallableSummary summary = checker.visibleSummaryOf(literal);
+        CallableSummary summary = checker.visibleSummaryOf(literal);
         if (checker.effectModifiers != null && checker.checkingEffects && checker.inFile(literal)) {
             checker.effectModifiers.parseFunctionPrefix(literal, true);
         }

@@ -27,9 +27,7 @@ import org.babblelang.effects.Effect;
  */
 final class BabbleCallContracts {
     record ResolvedBabbleTarget(
-            EffectChecker.CallableSummary summary,
-            SymbolicEffectSummary symbolic,
-            int invokedCbParamIdx) {}
+            CallableSummary summary, SymbolicEffectSummary symbolic, int invokedCbParamIdx) {}
 
     private final EffectChecker ec;
     private final CoreEffectAnalyzer w;
@@ -40,7 +38,7 @@ final class BabbleCallContracts {
     }
 
     CallContract buildBabbleContract(
-            EffectChecker.CallableSummary summary,
+            CallableSummary summary,
             boolean isMethodCall,
             Type resType,
             Set<Integer> forwardedEffectParams,
@@ -51,7 +49,7 @@ final class BabbleCallContracts {
     }
 
     CallContract buildBabbleContract(
-            EffectChecker.CallableSummary summary,
+            CallableSummary summary,
             boolean isMethodCall,
             Type resType,
             Set<Integer> forwardedEffectParams,
@@ -127,14 +125,12 @@ final class BabbleCallContracts {
     }
 
     CallContract buildConstructorContract(
-            EffectChecker.CallableSummary cs,
-            Set<Integer> forwarded,
-            CallContract.ReturnRecipe recipe) {
+            CallableSummary cs, Set<Integer> forwarded, CallContract.ReturnRecipe recipe) {
         return buildConstructorContract(cs, forwarded, recipe, null, null, null);
     }
 
     CallContract buildConstructorContract(
-            EffectChecker.CallableSummary cs,
+            CallableSummary cs,
             Set<Integer> forwarded,
             CallContract.ReturnRecipe recipe,
             TypeDescriptor node,
@@ -564,7 +560,7 @@ final class BabbleCallContracts {
                     out.add(candidateForFunction(f, argRef));
                 }
             } else if (m instanceof Type.JavaMethod jm) {
-                EffectChecker.JavaCallProfile prof =
+                JavaCallProfile prof =
                         ec.javaResolver.resolveJavaMethodProfile(jm.owner(), jm.name());
                 out.add(
                         new CallTransfer.CallbackCandidate(
@@ -582,12 +578,12 @@ final class BabbleCallContracts {
                                         ? argRef.withoutSourceBinding()
                                         : AliasHeap.ValueRef.EMPTY,
                                 false,
-                                EffectChecker.EMPTY_SUMMARY_BITS));
+                                CallableSummary.EMPTY_BITS));
             } else if (m instanceof Type.ClassValue cv && !cv.descriptor().isInterface()) {
                 int ctorCount = Math.max(1, cv.descriptor().constructors.size());
                 boolean added = false;
                 for (int ci = 0; ci < ctorCount; ci++) {
-                    EffectChecker.CallableSummary cs = ec.constructorSummary(cv.descriptor(), ci);
+                    CallableSummary cs = ec.constructorSummary(cv.descriptor(), ci);
                     if (cs == null) {
                         continue;
                     }
@@ -625,9 +621,9 @@ final class BabbleCallContracts {
         int cid = w.tree.typingFacts().functionLiteralId(fn);
         boolean immRet = ec.javaResolver.isDeeplyImmutable(fn.result());
         if (cid > 0 && ec.summaries.containsKey(cid)) {
-            EffectChecker.CallableSummary base = ec.summaries.get(cid);
+            CallableSummary base = ec.summaries.get(cid);
             TypedCallable target = w.tree.callable(cid);
-            EffectChecker.CallableSummary sum =
+            CallableSummary sum =
                     target != null
                                     && (target.isInterfaceDefault()
                                             || target.declaredEffects().io()
@@ -668,7 +664,7 @@ final class BabbleCallContracts {
                 false,
                 immRet || argRef == null ? AliasHeap.ValueRef.EMPTY : argRef.withoutSourceBinding(),
                 immRet,
-                EffectChecker.EMPTY_SUMMARY_BITS);
+                CallableSummary.EMPTY_BITS);
     }
 
     Map<Integer, List<CallTransfer.CallbackCandidate>> buildOmittedSymbolicDefaults(
@@ -882,7 +878,7 @@ final class BabbleCallContracts {
         return (idx != null && w.config.forwardedParams().contains(idx)) ? idx : -1;
     }
 
-    private EffectChecker.CallableSummary unforwardedEnclosingCallingSummary(
+    private CallableSummary unforwardedEnclosingCallingSummary(
             Type.Function fn, TypedExpr calleeExpr) {
         if (calleeExpr == null) {
             return null;
@@ -904,7 +900,7 @@ final class BabbleCallContracts {
             bp[i] = fn.parameters().get(i).borrow();
             up[i] = fn.parameters().get(i).unique();
         }
-        return new EffectChecker.CallableSummary(EffectSet.IO_DECLARED, mp, bp, up);
+        return new CallableSummary(EffectSet.IO_DECLARED, mp, bp, up);
     }
 
     ResolvedBabbleTarget resolveBabbleCallTarget(
@@ -938,13 +934,12 @@ final class BabbleCallContracts {
                             fn.effects().uniqueResult(),
                             true);
             return new ResolvedBabbleTarget(
-                    new EffectChecker.CallableSummary(pureModForward, mp, bp, up),
+                    new CallableSummary(pureModForward, mp, bp, up),
                     null,
                     resolveDirectForwardedParamIndex(calleeExpr));
         }
 
-        EffectChecker.CallableSummary unforwarded =
-                unforwardedEnclosingCallingSummary(fn, calleeExpr);
+        CallableSummary unforwarded = unforwardedEnclosingCallingSummary(fn, calleeExpr);
         if (unforwarded != null) {
             return new ResolvedBabbleTarget(unforwarded, null, -1);
         }
@@ -982,7 +977,7 @@ final class BabbleCallContracts {
                             fn.effects().uniqueResult(),
                             true);
             return new ResolvedBabbleTarget(
-                    new EffectChecker.CallableSummary(pureResidual, mp, bp, up), null, cbParamIdx);
+                    new CallableSummary(pureResidual, mp, bp, up), null, cbParamIdx);
         }
 
         if (OperatorTypes.isBuiltinFunction(fn)) {
@@ -996,7 +991,7 @@ final class BabbleCallContracts {
                 up[i] = fn.parameters().get(i).unique();
             }
             return new ResolvedBabbleTarget(
-                    new EffectChecker.CallableSummary(fn.effects(), mp, bp, up), null, -1);
+                    new CallableSummary(fn.effects(), mp, bp, up), null, -1);
         }
 
         boolean isSuperReceiver = receiverExpr instanceof TypedExpr.SuperRef;
@@ -1035,8 +1030,8 @@ final class BabbleCallContracts {
                 fn.capturedCallings().isEmpty() ? fn.effects() : withCapturedCallbackEffects(fn);
         boolean isStaticReceiver =
                 receiverExpr != null && w.effectiveType(receiverExpr) instanceof Type.ClassValue;
-        EffectChecker.CallableSummary sigSum =
-                new EffectChecker.CallableSummary(
+        CallableSummary sigSum =
+                new CallableSummary(
                         effects,
                         mp,
                         bp,
@@ -1044,11 +1039,11 @@ final class BabbleCallContracts {
                         Set.of(),
                         Set.of(),
                         effects.mutThis(),
-                        EffectChecker.EMPTY_SUMMARY_BITS,
+                        CallableSummary.EMPTY_BITS,
                         false,
                         false,
                         false,
-                        EffectChecker.EMPTY_SUMMARY_BITS,
+                        CallableSummary.EMPTY_BITS,
                         rp,
                         !isStaticReceiver,
                         !effects.isNothrow());
@@ -1096,7 +1091,7 @@ final class BabbleCallContracts {
             if (canUseParametric) {
                 return new ResolvedBabbleTarget(residualSummaryOf(sym), sym, -1);
             }
-            EffectChecker.CallableSummary base = ec.summaries.get(targetCid);
+            CallableSummary base = ec.summaries.get(targetCid);
             if (base != null) {
                 boolean maskIfaceDefault = targetCallable.isInterfaceDefault() && !isSuperCall;
                 boolean maskVisibility =
@@ -1104,7 +1099,7 @@ final class BabbleCallContracts {
                                 || maskIfaceDefault
                                 || (targetCid != ownerCallableId
                                         && (targetPrefix.io() || targetPrefix.explicitVolatile()));
-                EffectChecker.CallableSummary resolved;
+                CallableSummary resolved;
                 if (isSuperCall
                         && targetCallable.isInterfaceDefault()
                         && !targetPrefix.io()
@@ -1120,7 +1115,7 @@ final class BabbleCallContracts {
             }
             return null;
         }
-        EffectChecker.CallableSummary sessionSum = ec.host.externalSummaryOf(fn);
+        CallableSummary sessionSum = ec.host.externalSummaryOf(fn);
         if (sessionSum != null) {
             return new ResolvedBabbleTarget(sessionSum, null, -1);
         }
@@ -1135,9 +1130,9 @@ final class BabbleCallContracts {
         return null;
     }
 
-    private static EffectChecker.CallableSummary visibleOrBuilt(
-            EffectChecker ec, TypedCallable target, EffectChecker.CallableSummary base) {
-        EffectChecker.CallableSummary vis = ec.visibleSummaries.get(target.id());
+    private static CallableSummary visibleOrBuilt(
+            EffectChecker ec, TypedCallable target, CallableSummary base) {
+        CallableSummary vis = ec.visibleSummaries.get(target.id());
         return vis != null ? vis : ec.buildVisibleSummary(target, base);
     }
 
@@ -1169,8 +1164,8 @@ final class BabbleCallContracts {
         return false;
     }
 
-    private static EffectChecker.CallableSummary residualSummaryOf(SymbolicEffectSummary sym) {
-        return new EffectChecker.CallableSummary(
+    private static CallableSummary residualSummaryOf(SymbolicEffectSummary sym) {
+        return new CallableSummary(
                 sym.residualEffects,
                 sym.residualMutParams,
                 sym.residualBorrowParams,

@@ -172,7 +172,7 @@ final class TypeCheckerEffectHost implements EffectHost {
     }
 
     @Override
-    public EffectChecker.CallableSummary externalSummaryOf(Type.Function fn) {
+    public CallableSummary externalSummaryOf(Type.Function fn) {
         if (pass.session == null || fn == null) {
             return null;
         }
@@ -181,8 +181,7 @@ final class TypeCheckerEffectHost implements EffectHost {
     }
 
     @Override
-    public EffectChecker.CallableSummary remoteConstructorSummary(
-            TypeDescriptor node, int ctorIndex) {
+    public CallableSummary remoteConstructorSummary(TypeDescriptor node, int ctorIndex) {
         List<TypedModuleSummary.ConstructorSignature> sigs =
                 checker.imported().constructorSignatures(node);
         if (sigs != null && ctorIndex >= 0 && ctorIndex < sigs.size()) {

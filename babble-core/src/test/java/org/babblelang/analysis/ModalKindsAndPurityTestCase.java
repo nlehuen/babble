@@ -357,7 +357,7 @@ public class ModalKindsAndPurityTestCase {
                         calc,
                         c -> table.directMembers(c).stream().filter(m -> !m.isWildcard()).toList());
         Assertions.assertNotNull(named);
-        EffectChecker.JavaCallProfile profile = named.toProfile(calc);
+        JavaCallProfile profile = named.toProfile(calc);
         Assertions.assertEquals(Purity.PURE, profile.purity());
         Assertions.assertTrue(profile.explicitNothrow());
 

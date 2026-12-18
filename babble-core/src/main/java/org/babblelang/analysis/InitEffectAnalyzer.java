@@ -60,7 +60,7 @@ final class InitEffectAnalyzer {
         return rhs;
     }
 
-    static EffectChecker.CallableSummary initialInitSummary(
+    static CallableSummary initialInitSummary(
             EffectChecker ec, TypedProgramTree tree, TypedCallable init) {
         TypedTypeDecl ownerTd = tree.typeDecl(init.ownerTypeDeclId());
         boolean isValue = ownerTd != null && ownerTd.isValueClass();
@@ -82,18 +82,18 @@ final class InitEffectAnalyzer {
         EnumSet<Effect> opt =
                 EnumSet.of(
                         Effect.HERMETIC, Effect.DETERMINISTIC, Effect.NOTHROW, Effect.THREADSAFE);
-        return new EffectChecker.CallableSummary(
+        return new CallableSummary(
                 EffectSet.ofInferred(opt, false, true, true, true),
                 mutParams,
                 borrowParams,
                 uniqueParams);
     }
 
-    static EffectChecker.CallableSummary analyzeInitBody(
+    static CallableSummary analyzeInitBody(
             EffectChecker ec,
             TypedProgramTree tree,
             TypedCallable init,
-            EffectChecker.CallableSummary current,
+            CallableSummary current,
             boolean emitDiagnostics) {
         TypedTypeDecl ownerTd = tree.typeDecl(init.ownerTypeDeclId());
         TypeDescriptor node = ownerTd != null ? ownerTd.typeDescriptor() : null;
@@ -162,7 +162,7 @@ final class InitEffectAnalyzer {
                         analyzer.accum.borrowThis,
                         ctorUnique,
                         analyzer.accum.terminating);
-        return new EffectChecker.CallableSummary(
+        return new CallableSummary(
                 nextSet,
                 analyzer.accum.mutParams,
                 analyzer.accum.borrowParams,
@@ -170,7 +170,7 @@ final class InitEffectAnalyzer {
                 Set.of(),
                 Set.of(),
                 false,
-                EffectChecker.EMPTY_SUMMARY_BITS,
+                CallableSummary.EMPTY_BITS,
                 false,
                 false,
                 false,
@@ -184,8 +184,8 @@ final class InitEffectAnalyzer {
         TypedTypeDecl ownerTd = tree.typeDecl(init.ownerTypeDeclId());
         TypeDescriptor node = ownerTd != null ? ownerTd.typeDescriptor() : null;
         boolean isValue = ownerTd != null && ownerTd.isValueClass();
-        EffectChecker.CallableSummary converged = ec.summaries.get(init.id());
-        EffectChecker.CallableSummary verified =
+        CallableSummary converged = ec.summaries.get(init.id());
+        CallableSummary verified =
                 ec.finalizeSummary(tree, init, ec.recomputeSummary(tree, init, converged, true));
         verifyInitContract(ec, init.initSpan(), node, isValue, init.declaredEffects(), verified);
     }
@@ -196,7 +196,7 @@ final class InitEffectAnalyzer {
             TypeDescriptor node,
             boolean isValue,
             ParsedEffectPrefix prefix,
-            EffectChecker.CallableSummary verified) {
+            CallableSummary verified) {
         EffectSet actual = verified.effects();
         if (isValue) {
             if (!actual.isPure()) {
@@ -737,7 +737,7 @@ final class InitEffectAnalyzer {
                 w.ownerCallableId > 0
                         && Integer.valueOf(w.ownerCallableId)
                                 .equals(ec.frameLocalOwner.get(innerCid));
-        EffectChecker.CallableSummary innerSum = ec.summaries.get(innerCid);
+        CallableSummary innerSum = ec.summaries.get(innerCid);
         List<CaptureInfo.CapturedSlot> capturedSlots = new ArrayList<>();
         Set<NodeId> capturedElements = new HashSet<>();
         Map<Object, Boolean> mutatedOuter = ec.closureMutatedDecls.getOrDefault(innerCid, Map.of());

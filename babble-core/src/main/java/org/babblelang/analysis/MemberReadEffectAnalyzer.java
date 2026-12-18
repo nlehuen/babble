@@ -263,7 +263,7 @@ final class MemberReadEffectAnalyzer {
         if (resType instanceof Type.Function tf) {
             int cid = w.tree.typingFacts().functionLiteralId(tf);
             if (cid > 0) {
-                EffectChecker.CallableSummary sum = w.ec.summaries.get(cid);
+                CallableSummary sum = w.ec.summaries.get(cid);
                 if (sum != null) {
                     return !sum.deepMutThis();
                 }
@@ -278,7 +278,7 @@ final class MemberReadEffectAnalyzer {
             return allShallow;
         }
         if (resType instanceof Type.JavaMethod jm) {
-            EffectChecker.JavaCallProfile prof =
+            JavaCallProfile prof =
                     w.ec.javaResolver.resolveJavaMethodProfile(jm.owner(), jm.name());
             return prof.shallow();
         }
@@ -371,7 +371,7 @@ final class MemberReadEffectAnalyzer {
             }
             int cid = w.tree.typingFacts().functionLiteralId(tf);
             if (cid > 0) {
-                EffectChecker.CallableSummary sum = w.ec.summaries.get(cid);
+                CallableSummary sum = w.ec.summaries.get(cid);
                 if (sum != null && !sum.effects().borrowThis()) {
                     return true;
                 }
@@ -391,7 +391,7 @@ final class MemberReadEffectAnalyzer {
                     if (member != null) {
                         int mcid = w.ec.host.memberCallableId(member);
                         if (mcid > 0) {
-                            EffectChecker.CallableSummary sum = w.ec.summaries.get(mcid);
+                            CallableSummary sum = w.ec.summaries.get(mcid);
                             if (sum != null && !sum.effects().borrowThis()) {
                                 return true;
                             }
@@ -411,7 +411,7 @@ final class MemberReadEffectAnalyzer {
             }
             int cid = w.tree.typingFacts().functionLiteralId(tf);
             if (cid > 0) {
-                EffectChecker.CallableSummary sum = w.ec.summaries.get(cid);
+                CallableSummary sum = w.ec.summaries.get(cid);
                 if (sum != null && sum.effects().mutThis()) {
                     return true;
                 }
@@ -423,7 +423,7 @@ final class MemberReadEffectAnalyzer {
                 }
             }
         } else if (resType instanceof Type.JavaMethod jm) {
-            EffectChecker.JavaCallProfile prof =
+            JavaCallProfile prof =
                     w.ec.javaResolver.resolveJavaMethodProfile(jm.owner(), jm.name());
             return prof.mutReceiver();
         }
@@ -435,7 +435,7 @@ final class MemberReadEffectAnalyzer {
                     if (member != null) {
                         int mcid = w.ec.host.memberCallableId(member);
                         if (mcid > 0) {
-                            EffectChecker.CallableSummary sum = w.ec.summaries.get(mcid);
+                            CallableSummary sum = w.ec.summaries.get(mcid);
                             if (sum != null && sum.effects().mutThis()) {
                                 return true;
                             }

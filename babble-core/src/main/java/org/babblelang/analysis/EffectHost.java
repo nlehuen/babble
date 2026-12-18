@@ -67,9 +67,9 @@ interface EffectHost {
 
     boolean hasTypeDiagnosticIn(SourceSpan span);
 
-    EffectChecker.CallableSummary externalSummaryOf(Type.Function fn);
+    CallableSummary externalSummaryOf(Type.Function fn);
 
-    EffectChecker.CallableSummary remoteConstructorSummary(TypeDescriptor node, int ctorIndex);
+    CallableSummary remoteConstructorSummary(TypeDescriptor node, int ctorIndex);
 
     TypedModuleSummary.CallableEffectTemplate remoteCallableTemplate(Type.Function fn);
 

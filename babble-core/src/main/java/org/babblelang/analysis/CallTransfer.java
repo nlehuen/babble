@@ -65,7 +65,7 @@ final class CallTransfer {
                     lexicallyEnclosed,
                     returnRef,
                     true,
-                    EffectChecker.EMPTY_SUMMARY_BITS);
+                    CallableSummary.EMPTY_BITS);
         }
 
         static final CallbackCandidate UNKNOWN =
@@ -82,7 +82,7 @@ final class CallTransfer {
                         false,
                         ValueRef.EXTERNAL,
                         false,
-                        EffectChecker.EMPTY_SUMMARY_BITS);
+                        CallableSummary.EMPTY_BITS);
     }
 
     /** Evaluated actual argument bound to a call site. */

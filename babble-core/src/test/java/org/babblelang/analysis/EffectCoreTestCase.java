@@ -151,8 +151,8 @@ public class EffectCoreTestCase {
                         true,
                         false,
                         true);
-        EffectChecker.CallableSummary base =
-                new EffectChecker.CallableSummary(
+        CallableSummary base =
+                new CallableSummary(
                         EffectSet.EMPTY, new boolean[] {false, false}, new boolean[] {true, true});
 
         BitSet called = new BitSet();
@@ -182,8 +182,7 @@ public class EffectCoreTestCase {
                 new Type.Parameter("b", Type.ANY, false, false, false, true, false, false);
         Type.Function pureReader = new Type.Function(List.of(readParam), Type.INT, pureEff);
 
-        EffectChecker.CallableSummary instPure =
-                sym.instantiate(new Type.Function[] {pureReader, null});
+        CallableSummary instPure = sym.instantiate(new Type.Function[] {pureReader, null});
         Assertions.assertTrue(instPure.effects().isPure());
         Assertions.assertFalse(instPure.mutParams()[1]);
         Assertions.assertTrue(instPure.readParams()[1]);
@@ -200,8 +199,7 @@ public class EffectCoreTestCase {
         Type.Parameter mutBorrowParam =
                 new Type.Parameter("b", Type.ANY, false, false, true, true, false, false);
         Type.Function mutBorrowCb = new Type.Function(List.of(mutBorrowParam), Type.INT, mutEff);
-        EffectChecker.CallableSummary instMut =
-                sym.instantiate(new Type.Function[] {mutBorrowCb, null});
+        CallableSummary instMut = sym.instantiate(new Type.Function[] {mutBorrowCb, null});
         Assertions.assertFalse(instMut.effects().isPure());
         Assertions.assertTrue(instMut.effects().isHermetic());
         Assertions.assertTrue(instMut.mutParams()[1]);
@@ -211,13 +209,12 @@ public class EffectCoreTestCase {
         Type.Parameter sharedParam =
                 new Type.Parameter("b", Type.ANY, false, false, false, false, true, false);
         Type.Function sharedCb = new Type.Function(List.of(sharedParam), Type.INT, pureEff);
-        EffectChecker.CallableSummary instShared =
-                sym.instantiate(new Type.Function[] {sharedCb, null});
+        CallableSummary instShared = sym.instantiate(new Type.Function[] {sharedCb, null});
         Assertions.assertFalse(instShared.borrowParams()[1]);
 
         // 3. Instantiate with IO callback -> IO.
         Type.Function ioCb = new Type.Function(List.of(readParam), Type.INT, EffectSet.IO_DECLARED);
-        EffectChecker.CallableSummary instIo = sym.instantiate(new Type.Function[] {ioCb, null});
+        CallableSummary instIo = sym.instantiate(new Type.Function[] {ioCb, null});
         Assertions.assertTrue(instIo.effects().isIO());
         Assertions.assertFalse(instIo.effects().isHermetic());
     }

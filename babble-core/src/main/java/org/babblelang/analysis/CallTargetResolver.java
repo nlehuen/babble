@@ -568,8 +568,7 @@ final class CallTargetResolver {
                 for (Type m : Type.membersOf(argType)) {
                     if (m instanceof Type.Function fn) {
                         int cid = w.tree.typingFacts().functionLiteralId(fn);
-                        EffectChecker.CallableSummary innerSum =
-                                cid > 0 ? ec.summaries.get(cid) : null;
+                        CallableSummary innerSum = cid > 0 ? ec.summaries.get(cid) : null;
                         if (innerSum != null && !innerSum.frameWriteOwners().isEmpty()) {
                             w.accum.stmtHasSideEffect = true;
                             MatchEffectAnalyzer.checkCaseFrameWrite(w, argExprs[i].span());
@@ -870,7 +869,7 @@ final class CallTargetResolver {
             String[] argLabels,
             ValueRef[] argRefs,
             Type resType) {
-        EffectChecker.CallableSummary selfSum =
+        CallableSummary selfSum =
                 ec.summaries.getOrDefault(selfFn.id(), ec.initialSummary(w.tree, selfFn));
         Type.Function tf = selfFn.signature();
         List<Type.Parameter> fParams = tf != null ? tf.parameters() : List.of();
@@ -1272,7 +1271,7 @@ final class CallTargetResolver {
             Type resType) {
         BabbleCallContracts.ResolvedBabbleTarget target =
                 contracts.resolveBabbleCallTarget(fn, calleeExpr, receiverExpr, args, argRefs);
-        EffectChecker.CallableSummary summary = target.summary();
+        CallableSummary summary = target.summary();
         SymbolicEffectSummary symbolic = target.symbolic();
         boolean isMethodCall =
                 (receiverExpr != null && !isFieldFunctionCall)
@@ -1365,7 +1364,7 @@ final class CallTargetResolver {
         }
         TypeDescriptor node = td != null ? td.typeDescriptor() : null;
         if (node != null) {
-            EffectChecker.CallableSummary cs = ec.constructorSummary(node, ctorIdx);
+            CallableSummary cs = ec.constructorSummary(node, ctorIdx);
             if (cs != null) {
                 if (!cs.effects().borrowThis()) {
                     w.accum.borrowThis = false;
@@ -1426,7 +1425,7 @@ final class CallTargetResolver {
             String[] argLabels,
             ValueRef[] argRefs,
             Type resType) {
-        EffectChecker.CallableSummary cs = ec.constructorSummary(node, ctorIdx);
+        CallableSummary cs = ec.constructorSummary(node, ctorIdx);
         boolean imm = ec.javaResolver.isDeeplyImmutable(resType);
         boolean ctorHermetic = cs != null && cs.effects().isHermetic();
         boolean ctorFresh = ctorHermetic && cs.effects().borrowThis();
@@ -1534,7 +1533,7 @@ final class CallTargetResolver {
     Capability resolveBabbleReturnCap(
             TypedExpr call,
             Type.Function fn,
-            EffectChecker.CallableSummary summary,
+            CallableSummary summary,
             Type resType,
             boolean isMethodCall,
             Capability recvCap,

@@ -119,7 +119,7 @@ final class ConstructorCallSolver {
         List<Type.Parameter> parameters = checker.constructorParameters(node, ctorIndex);
         List<? extends ParserRuleContext> decls = constructorParamDecls(node, ctorIndex);
         Set<Integer> forwarded = constructorForwardedParams(node, ctorIndex, parameters);
-        EffectChecker.CallableSummary cs =
+        CallableSummary cs =
                 checker.effectChecker != null
                         ? checker.effectChecker.constructorSummary(node, ctorIndex)
                         : null;

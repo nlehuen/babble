@@ -99,7 +99,7 @@ final class ImportedSummaries {
         return find(s -> s.constructorParams.get(node), s -> s.constructorParams(node));
     }
 
-    EffectChecker.CallableSummary constructorSummary(TypeDescriptor node) {
+    CallableSummary constructorSummary(TypeDescriptor node) {
         return find(s -> s.constructorSummaries.get(node), s -> s.constructorSummary(node));
     }
 

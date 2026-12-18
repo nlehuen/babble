@@ -64,7 +64,7 @@ final class ParallelEffectAnalyzer {
         if (type instanceof Type.Function fn) {
             int cid = w.tree.typingFacts().functionLiteralId(fn);
             if (cid > 0) {
-                EffectChecker.CallableSummary cs = w.ec.summaries.get(cid);
+                CallableSummary cs = w.ec.summaries.get(cid);
                 if (cs != null) {
                     return cs.effects().isThreadsafe();
                 }
@@ -107,7 +107,7 @@ final class ParallelEffectAnalyzer {
         }
         int boundCid = w.tree.boundCallableId(decl);
         if (boundCid > 0) {
-            EffectChecker.CallableSummary cs = w.ec.summaries.get(boundCid);
+            CallableSummary cs = w.ec.summaries.get(boundCid);
             if (cs != null && !cs.effects().isThreadsafe()) {
                 w.accum.markNonThreadsafe("captures non-threadsafe callable '" + ref.name() + "'");
             }
@@ -240,7 +240,7 @@ final class ParallelEffectAnalyzer {
         }
         int boundCid = w.tree.boundCallableId(decl);
         if (boundCid > 0) {
-            EffectChecker.CallableSummary cs = w.ec.summaries.get(boundCid);
+            CallableSummary cs = w.ec.summaries.get(boundCid);
             if (cs != null && !cs.effects().isThreadsafe()) {
                 w.accum.markNonThreadsafe("captures non-threadsafe callable '" + ref.name() + "'");
             }
