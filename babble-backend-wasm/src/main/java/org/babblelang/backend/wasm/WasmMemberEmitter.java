@@ -875,17 +875,7 @@ public final class WasmMemberEmitter {
                 c.i32Const((int) mask);
             }
         }
-        // Fetch funcref from recv.vtable.itables[ii.ifaceIdx].slotIdx
-        c.localGet(recvLocal)
-                .refAsNonNull()
-                .structGet(ts.objectType, 0)
-                .structGet(ts.vtableType, 4)
-                .refAsNonNull()
-                .i32Const(ii.ifaceIdx)
-                .arrayGet(ts.itableArrType)
-                .refCast(ii.itableStructType)
-                .structGet(ii.itableStructType, slot.slotIdx())
-                .callRef(slot.wasmSigTypeIdx());
+        c.call(objects.interfaceDispatcher(ii, slot));
         ctx.stackKind = slot.sig().returnKind();
     }
 

@@ -307,6 +307,11 @@ public final class WasmObjectSystem {
         return jvmName != null ? ifacesByJvmName.get(jvmName) : null;
     }
 
+    /** The class-id dispatcher of an interface method (BIP025-D15). */
+    public int interfaceDispatcher(IfaceInfo ii, ITableSlot slot) {
+        return itableGen.dispatcher(ii, slot);
+    }
+
     public List<ClassInfo> allClasses() {
         return allClasses;
     }

@@ -146,7 +146,7 @@ contains _compute
 
 ## Exact-match interface methods need no itable thunk (BIP025-D7)
 
-A method whose parameter and return kinds match its interface slot is declared with the slot's signature: it receives `(ref $Object)`, casts `this` once on entry, and the itable holds it directly.
+A method whose parameter and return kinds match its interface slot is declared with the slot's signature: it receives `(ref $Object)`, casts `this` once on entry, and the itable holds it directly. A call through the interface calls the slot's dispatcher, which jumps on the receiver's class id straight to that method and reaches the itable (its one `return_call_ref`) only for a class it does not know (BIP025-D15).
 
 ```babble
 def Tree = interface (
@@ -180,7 +180,10 @@ fn Node.sum (depth:int) -> int {pure unique}
 ;; wat -O1,-O2 check fn=sum
 count 2 (param $$thisObj (ref $Object))
 contains ref.cast (ref $C1_Node)
-count 2 call_ref
+count 2 call $dispatch_
+contains br_table
+count 2 return_call $M0_fn
+count 1 call_ref
 !contains thunk_
 ```
 

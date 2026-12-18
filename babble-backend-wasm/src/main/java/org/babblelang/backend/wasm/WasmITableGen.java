@@ -1,6 +1,7 @@
 package org.babblelang.backend.wasm;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import org.babblelang.analysis.model.LoweringTargets;
@@ -20,6 +21,12 @@ final class WasmITableGen {
     private final WasmModule mod;
     private final WasmTypeSystem ts;
     private final WasmRuntimeGen rt;
+
+    /** Per class, interface and slot: the function its itable slot holds, made once. */
+    private final Map<String, Integer> entries = new HashMap<>();
+
+    /** Per interface and slot: its class-id dispatcher (BIP025-D15). */
+    private final Map<String, Integer> dispatchers = new HashMap<>();
 
     WasmITableGen(WasmObjectSystem objects, WasmProgramLinker linker) {
         this.objects = objects;
@@ -293,6 +300,20 @@ final class WasmITableGen {
             WasmObjectSystem.ClassInfo ci,
             WasmObjectSystem.IfaceInfo ii,
             WasmObjectSystem.ITableSlot slot) {
+        String key = ci.classId + ":" + ii.ifaceIdx + ":" + slot.slotIdx();
+        Integer known = entries.get(key);
+        if (known != null) {
+            return known;
+        }
+        int entry = makeITableEntry(ci, ii, slot);
+        entries.put(key, entry);
+        return entry;
+    }
+
+    private int makeITableEntry(
+            WasmObjectSystem.ClassInfo ci,
+            WasmObjectSystem.IfaceInfo ii,
+            WasmObjectSystem.ITableSlot slot) {
         WasmProgramLinker.FuncInfo impl;
         if (slot.unboxedCompanion() == null) {
             impl =
@@ -314,6 +335,96 @@ final class WasmITableGen {
             return impl.directFuncIdx;
         }
         return emitITableThunk(ci, ii, slot);
+    }
+
+    /**
+     * The dispatcher of an interface method (BIP025-D15): it has the slot's signature, reads the
+     * receiver's class id from its vtable, and jumps through a {@code br_table} to a direct tail
+     * call of the function that class's itable slot holds. The closed world knows every
+     * implementing class, so an interface call needs no itable load, no cast of the itable and no
+     * {@code call_ref}, and the engine can inline each target. A class id outside the table falls
+     * back to the itable, which keeps the old behaviour for anything unforeseen.
+     */
+    int dispatcher(WasmObjectSystem.IfaceInfo ii, WasmObjectSystem.ITableSlot slot) {
+        String key = ii.ifaceIdx + ":" + slot.slotIdx();
+        Integer known = dispatchers.get(key);
+        if (known != null) {
+            return known;
+        }
+        List<WasmObjectSystem.ClassInfo> impls = new ArrayList<>();
+        int minClassId = Integer.MAX_VALUE;
+        int maxClassId = -1;
+        for (WasmObjectSystem.ClassInfo ci : objects.allClasses()) {
+            if (ci.implementedIfaces.contains(ii)) {
+                impls.add(ci);
+                minClassId = Math.min(minClassId, ci.classId);
+                maxClassId = Math.max(maxClassId, ci.classId);
+            }
+        }
+        if (impls.isEmpty()) {
+            minClassId = 0;
+        }
+        int paramCount = 1 + slot.sig().parameterKinds().length + (slot.hasOptMask() ? 1 : 0);
+        List<String> names = new ArrayList<>(paramCount);
+        names.add("$recv");
+        for (int p = 1; p < paramCount; p++) {
+            names.add("$a" + p);
+        }
+        WasmModule.FuncDef fd =
+                mod.addFunction(
+                        "dispatch_I"
+                                + ii.ifaceIdx
+                                + "_"
+                                + WasmProgramLinker.sanitizeName(
+                                        ii.hir.shape().name() + "_" + slot.slotKey()),
+                        slot.wasmSigTypeIdx(),
+                        names);
+        dispatchers.put(key, fd.funcIndex());
+        int[] targets = new int[impls.size()];
+        for (int k = 0; k < impls.size(); k++) {
+            targets[k] = itableEntry(impls.get(k), ii, slot);
+        }
+        WasmCodeBuilder c = fd.code();
+        // Arm k is the code after the k-th innermost block; the outermost block is the fallback.
+        c.block();
+        for (int k = 0; k < impls.size(); k++) {
+            c.block();
+        }
+        // The table spans the implementing class ids only; an id below them wraps to a large
+        // unsigned index and takes the fallback.
+        List<Integer> labels = new ArrayList<>();
+        for (int id = minClassId; id <= maxClassId; id++) {
+            labels.add(impls.size());
+        }
+        for (int k = 0; k < impls.size(); k++) {
+            labels.set(impls.get(k).classId - minClassId, k);
+        }
+        c.localGet(0).structGet(ts.objectType, 0).structGet(ts.vtableType, 0);
+        if (minClassId > 0) {
+            c.i32Const(minClassId).op(WasmInstr.SimpleOp.I32_SUB);
+        }
+        c.brTable(labels, impls.size());
+        for (int k = 0; k < impls.size(); k++) {
+            c.end();
+            for (int p = 0; p < paramCount; p++) {
+                c.localGet(p);
+            }
+            c.returnCall(targets[k]);
+        }
+        c.end();
+        for (int p = 0; p < paramCount; p++) {
+            c.localGet(p);
+        }
+        c.localGet(0)
+                .structGet(ts.objectType, 0)
+                .structGet(ts.vtableType, 4)
+                .refAsNonNull()
+                .i32Const(ii.ifaceIdx)
+                .arrayGet(ts.itableArrType)
+                .refCast(ii.itableStructType)
+                .structGet(ii.itableStructType, slot.slotIdx())
+                .returnCallRef(slot.wasmSigTypeIdx());
+        return fd.funcIndex();
     }
 
     /**
