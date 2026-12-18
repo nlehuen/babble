@@ -568,12 +568,18 @@ public sealed interface HirExpr
             HirExpr receiver, LoweringTargets.ModuleExportTarget target, ExprMeta meta)
             implements HirExpr {}
 
+    /**
+     * Member read by name. {@code interfaceTypeId}, when set, names the static top-level interface
+     * that declares the field the receiver is statically typed by, so a backend may dispatch on the
+     * receiver's class instead of looking the name up (BIP025-D16); backends may ignore it.
+     */
     record DynamicSelect(
             HirExpr receiver,
             String receiverText,
             String memberName,
             boolean safe,
             int staticFieldSlotIndex,
+            String interfaceTypeId,
             ExprMeta meta)
             implements HirExpr {
         public DynamicSelect(
@@ -581,18 +587,40 @@ public sealed interface HirExpr
                 String receiverText,
                 String memberName,
                 boolean safe,
+                int staticFieldSlotIndex,
                 ExprMeta meta) {
-            this(receiver, receiverText, memberName, safe, -1, meta);
+            this(receiver, receiverText, memberName, safe, staticFieldSlotIndex, null, meta);
+        }
+
+        public DynamicSelect(
+                HirExpr receiver,
+                String receiverText,
+                String memberName,
+                boolean safe,
+                ExprMeta meta) {
+            this(receiver, receiverText, memberName, safe, -1, null, meta);
         }
 
         public DynamicSelect withReceiver(HirExpr newReceiver) {
             return new DynamicSelect(
-                    newReceiver, receiverText, memberName, safe, staticFieldSlotIndex, meta);
+                    newReceiver,
+                    receiverText,
+                    memberName,
+                    safe,
+                    staticFieldSlotIndex,
+                    interfaceTypeId,
+                    meta);
         }
 
         public DynamicSelect withMeta(ExprMeta newMeta) {
             return new DynamicSelect(
-                    receiver, receiverText, memberName, safe, staticFieldSlotIndex, newMeta);
+                    receiver,
+                    receiverText,
+                    memberName,
+                    safe,
+                    staticFieldSlotIndex,
+                    interfaceTypeId,
+                    newMeta);
         }
     }
 

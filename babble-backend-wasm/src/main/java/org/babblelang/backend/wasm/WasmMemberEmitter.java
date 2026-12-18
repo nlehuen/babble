@@ -1216,14 +1216,25 @@ public final class WasmMemberEmitter {
             rt.emitStringLit(c, "Null receiver for ." + s.memberName());
             c.i32Const(s.meta().line()).call(rt.fnThrowMsg).unreachable().end();
         }
-        emitDynamicMemberRead(recv, s.memberName(), s.meta().line());
+        WasmObjectSystem.IfaceInfo ii =
+                s.interfaceTypeId() != null ? objects.ifaceByTypeId(s.interfaceTypeId()) : null;
+        PrimitiveKind readKind = PrimitiveKind.NONE;
+        if (ii != null) {
+            // Field of a static interface: jump on the receiver's class id (BIP025-D16).
+            PrimitiveKind want = s.safe() ? PrimitiveKind.NONE : s.meta().kind();
+            readKind = objects.interfaceGetterKind(ii, s.memberName(), want);
+            c.localGet(recv).refCast(ts.objectType);
+            c.call(objects.interfaceGetter(ii, s.memberName(), want));
+        } else {
+            emitDynamicMemberRead(recv, s.memberName(), s.meta().line());
+        }
         if (s.safe()) {
             ctx.popBlock();
             c.end();
         }
-        ctx.stackKind = PrimitiveKind.NONE;
-        if (!s.safe() && s.meta().kind().isPrimitive()) {
-            fe.convertStack(PrimitiveKind.NONE, s.meta().kind(), s.meta().line());
+        ctx.stackKind = readKind;
+        if (!s.safe() && s.meta().kind().isPrimitive() && readKind != s.meta().kind()) {
+            fe.convertStack(readKind, s.meta().kind(), s.meta().line());
         }
     }
 

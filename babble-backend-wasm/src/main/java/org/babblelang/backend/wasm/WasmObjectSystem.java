@@ -307,6 +307,16 @@ public final class WasmObjectSystem {
         return jvmName != null ? ifacesByJvmName.get(jvmName) : null;
     }
 
+    /** The class-id getter of a field an interface declares (BIP025-D16). */
+    public int interfaceGetter(IfaceInfo ii, String member, PrimitiveKind kind) {
+        return itableGen.getter(ii, member, kind);
+    }
+
+    /** The result kind of {@link #interfaceGetter}. */
+    public PrimitiveKind interfaceGetterKind(IfaceInfo ii, String member, PrimitiveKind kind) {
+        return itableGen.getterKind(ii, member, kind);
+    }
+
     /** The class-id dispatcher of an interface method (BIP025-D15). */
     public int interfaceDispatcher(IfaceInfo ii, ITableSlot slot) {
         return itableGen.dispatcher(ii, slot);
