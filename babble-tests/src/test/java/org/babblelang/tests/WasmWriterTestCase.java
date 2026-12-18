@@ -435,10 +435,10 @@ public class WasmWriterTestCase {
         WasmModule.FuncDef fn = unnamed.addFunction(null, ft);
         fn.code()
                 .f64Const(Double.NaN)
-                .drop()
                 .f64Const(Double.POSITIVE_INFINITY)
-                .drop()
-                .f64Const(Double.NEGATIVE_INFINITY);
+                .op(WasmInstr.SimpleOp.F64_MIN)
+                .f64Const(Double.NEGATIVE_INFINITY)
+                .op(WasmInstr.SimpleOp.F64_ADD);
         WasmVerifier.verify(unnamed);
 
         byte[] withNames = WasmWriter.encode(unnamed, true);
@@ -449,6 +449,49 @@ public class WasmWriterTestCase {
         Assertions.assertTrue(wat.contains("f64.const nan"), wat);
         Assertions.assertTrue(wat.contains("f64.const inf"), wat);
         Assertions.assertTrue(wat.contains("f64.const -inf"), wat);
+    }
+
+    @Test
+    public void codeBuilderDropsDeadCodeAndLinkerPrunesUnusedLocals() {
+        // BIP071-D7: tee+drop becomes set, a push+drop pair vanishes, code after br/return is
+        // dropped up to the end that closes its block (nested dead blocks included), and locals
+        // no instruction touches are removed with the others renumbered.
+        WasmModule m = new WasmModule();
+        int ft = m.addFuncType("f", List.of(WasmValType.I32), List.of(WasmValType.I32));
+        WasmModule.FuncDef fn = m.addFunction("f", ft, List.of("x"));
+        int unused = fn.addLocal("unused", WasmValType.I32, 1);
+        int kept = fn.addLocal("kept", WasmValType.I32, 1);
+        fn.code()
+                .localGet(0)
+                .localTee(kept)
+                .drop()
+                .i32Const(7)
+                .drop()
+                .block()
+                .br(0)
+                .block()
+                .unreachable()
+                .end()
+                .localGet(unused)
+                .drop()
+                .end()
+                .localGet(kept)
+                .return_()
+                .i32Const(1);
+        m.pruneUnusedLocals();
+        WasmVerifier.verify(m);
+
+        Assertions.assertEquals(List.of("kept"), fn.locals().stream().map(l -> l.name()).toList());
+        Assertions.assertEquals(
+                List.of(
+                        new WasmInstr.Idx(WasmInstr.IdxOp.LOCAL_GET, 0),
+                        new WasmInstr.Idx(WasmInstr.IdxOp.LOCAL_SET, 1),
+                        new WasmInstr.Block(WasmInstr.BlockKind.BLOCK, WasmInstr.BlockType.EMPTY),
+                        new WasmInstr.Idx(WasmInstr.IdxOp.BR, 0),
+                        new WasmInstr.Simple(WasmInstr.SimpleOp.END),
+                        new WasmInstr.Idx(WasmInstr.IdxOp.LOCAL_GET, 1),
+                        new WasmInstr.Simple(WasmInstr.SimpleOp.RETURN)),
+                fn.code().build());
     }
 
     @Test

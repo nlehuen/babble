@@ -50,59 +50,52 @@ fn sumArrayFor (a:obj) -> int {pure unique}
 ;; wat -O2 fn=sumArrayFor
 (func $M0_fn1_sumArrayFor (type $t1) (param $a (ref null $Any)) (result i32)
   (local $v_s i32)
-  (local $v_$recurse (ref null $Any))
-  (local $$stTmp0 i32)
   (local $$rStart i32)
   (local $$rEnd i32)
   (local $$rLast i32)
   (local $$rIdx i32)
   (local $v_i i32)
-  (local $$stTmp1 i32)
-  (local $$stTmp2 i32)
   i32.const 0
-  local.tee 1
-  drop
+  local.set 1
   i32.const 0
-  local.set 4
+  local.set 2
   local.get 0
   ref.cast (ref $IntArray)
   struct.get $IntArray 1
   array.len
-  local.set 5
+  local.set 3
   block
-    local.get 4
-    local.get 5
+    local.get 2
+    local.get 3
     i32.lt_s
     if
-      local.get 5
+      local.get 3
       i32.const 1
       i32.sub
-      local.set 6
-      local.get 4
-      local.set 7
+      local.set 4
+      local.get 2
+      local.set 5
       loop
         block
-          local.get 7
-          local.tee 8
-          drop
+          local.get 5
+          local.set 6
           local.get 1
           local.get 0
           ref.cast (ref $IntArray)
           struct.get $IntArray 1
-          local.get 8
+          local.get 6
           array.get $I32Arr
           i32.add
-          local.tee 1
-          drop
+          local.set 1
         end
-        local.get 7
-        local.get 6
+        local.get 5
+        local.get 4
         i32.ne
         if
-          local.get 7
+          local.get 5
           i32.const 1
           i32.add
-          local.set 7
+          local.set 5
           br 1
         end
       end
@@ -169,17 +162,10 @@ fn sumArrayWhile (a:obj) -> int {pure unique}
 (func $M0_fn1_sumArrayWhile (type $t1) (param $a (ref null $Any)) (result i32)
   (local $v_i i32)
   (local $v_s i32)
-  (local $v_$recurse (ref null $Any))
-  (local $$stTmp0 i32)
-  (local $$stTmp1 i32)
-  (local $$stTmp2 i32)
-  (local $$stTmp3 i32)
   i32.const 0
-  local.tee 1
-  drop
+  local.set 1
   i32.const 0
-  local.tee 2
-  drop
+  local.set 2
   block
     loop
       local.get 1
@@ -196,13 +182,11 @@ fn sumArrayWhile (a:obj) -> int {pure unique}
         local.get 1
         array.get $I32Arr
         i32.add
-        local.tee 2
-        drop
+        local.set 2
         local.get 1
         i32.const 1
         i32.add
-        local.tee 1
-        drop
+        local.set 1
         br 1
       end
     end
@@ -260,35 +244,28 @@ fn copySameSize (a:obj) -> obj {pure unique}
 ;; wat -O2 fn=copySameSize
 (func $M0_fn1_copySameSize (type $t1) (param $a (ref null $Any)) (result (ref null $Any))
   (local $v_dst (ref null $Any))
-  (local $v_$recurse (ref null $Any))
   (local $v_$cse0 i32)
-  (local $$stTmp0 i32)
-  (local $$stTmp1 (ref null $Any))
   local.get 0
   ref.cast (ref $IntArray)
   struct.get $IntArray 1
   array.len
-  local.tee 3
-  drop
+  local.set 2
   global.get $TD_int
   ref.as_non_null
-  local.get 3
+  local.get 2
   array.new_default $I32Arr
   i32.const 0
   struct.new $IntArray
-  local.tee 1
-  drop
+  local.set 1
   local.get 1
   ref.cast (ref $IntArray)
   i32.const 0
   local.get 0
   ref.cast (ref $IntArray)
   i32.const 0
-  local.get 3
+  local.get 2
   i32.const 4
   call $arr_copy_fwd_int
-  ref.null $Any
-  drop
   local.get 1
 )
 ```
@@ -328,16 +305,13 @@ fn modWrap (a:obj, k:int) -> int {pure unique}
 ```wat
 ;; wat -O2 fn=modWrap
 (func $M0_fn1_modWrap (type $t1) (param $a (ref null $Any)) (param $k i32) (result i32)
-  (local $v_$recurse (ref null $Any))
   (local $v_$cse0 i32)
-  (local $$stTmp i32)
   local.get 0
   ref.cast (ref $IntArray)
   struct.get $IntArray 1
   array.len
-  local.tee 3
-  drop
-  local.get 3
+  local.set 2
+  local.get 2
   i32.const 0
   i32.gt_s
   if (result i32)
@@ -345,7 +319,7 @@ fn modWrap (a:obj, k:int) -> int {pure unique}
     ref.cast (ref $IntArray)
     struct.get $IntArray 1
     local.get 1
-    local.get 3
+    local.get 2
     i32.const 1
     call $floor_mod_i
     array.get $I32Arr
@@ -489,18 +463,12 @@ fn copyAfterIf (a:obj, c:bool) -> obj {pure unique}
 (func $M0_fn1_copyAfterIf (type $t1) (param $a (ref null $Any)) (param $c i32) (result (ref null $Any))
   (local $v_dst (ref null $Any))
   (local $v_s i32)
-  (local $v_$recurse (ref null $Any))
   (local $v_$cse0 i32)
-  (local $$stTmp0 i32)
-  (local $$stTmp1 (ref null $Any))
-  (local $$stTmp2 i32)
-  (local $$stTmp3 i32)
   (local $$rStart i32)
   (local $$rEnd i32)
   (local $$rLast i32)
   (local $$rIdx i32)
   (local $v_i i32)
-  (local $$stTmp4 i32)
   (local $$awrap (ref null $IntArray))
   (local $$arr (ref null $I32Arr))
   (local $$idx i32)
@@ -509,77 +477,70 @@ fn copyAfterIf (a:obj, c:bool) -> obj {pure unique}
   ref.cast (ref $IntArray)
   struct.get $IntArray 1
   array.len
-  local.tee 5
-  drop
+  local.set 4
   global.get $TD_int
   ref.as_non_null
-  local.get 5
+  local.get 4
   array.new_default $I32Arr
   i32.const 0
   struct.new $IntArray
-  local.tee 2
-  drop
+  local.set 2
   local.get 1
   if
     i32.const 1
-    local.tee 3
-    drop
+    local.set 3
   else
     i32.const 2
-    local.tee 3
-    drop
+    local.set 3
   end
   i32.const 0
-  local.set 10
-  local.get 5
-  local.set 11
+  local.set 5
+  local.get 4
+  local.set 6
   block
-    local.get 10
-    local.get 11
+    local.get 5
+    local.get 6
     i32.lt_s
     if
-      local.get 11
+      local.get 6
       i32.const 1
       i32.sub
-      local.set 12
-      local.get 10
-      local.set 13
+      local.set 7
+      local.get 5
+      local.set 8
       loop
         block
-          local.get 13
-          local.tee 14
-          drop
+          local.get 8
+          local.set 9
           local.get 2
           ref.cast (ref $IntArray)
-          local.tee 16
+          local.tee 10
           struct.get $IntArray 1
-          local.set 17
-          local.get 14
-          local.set 18
+          local.set 11
+          local.get 9
+          local.set 12
           local.get 0
           ref.cast (ref $IntArray)
           struct.get $IntArray 1
-          local.get 14
+          local.get 9
           array.get $I32Arr
           local.get 3
           i32.add
-          local.set 19
-          local.get 17
+          local.set 13
+          local.get 11
           ref.as_non_null
-          local.get 18
-          local.get 19
+          local.get 12
+          local.get 13
           array.set $I32Arr
-          ref.null $Any
-          drop
         end
-        local.get 13
-        local.get 12
+        local.get 8
+        local.get 7
         i32.ne
         if
-          local.get 13
+          local.get 8
           i32.const 1
           i32.add
-          local.set 13
+          local.set 8
           br 1
         end
       end

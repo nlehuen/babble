@@ -61,9 +61,7 @@ final class WasmTrampolineEmitter {
         HirFunction hf = fi.hir;
         int paramCount = hf.params().size();
 
-        int argLen = fn.addLocal("argLen", WasmValType.I32, 3);
         int optMask = fn.addLocal("optMask", WasmValType.I32, 3);
-        c.localGet(1).arrayLen().localSet(argLen);
 
         // Allocate boxed slot per parameter initialized to $G_MISSING
         int[] pLocals = new int[paramCount];
@@ -72,6 +70,62 @@ final class WasmTrampolineEmitter {
             c.globalGet(rt.gMissing).localSet(pLocals[p]);
         }
 
+        if (paramCount > 0) {
+            emitArgBinding(fn, c, hf, pLocals);
+        }
+
+        // Push leading $env or $this receiver
+        emitLeadingArg.accept(c);
+
+        // Push each parameter (unboxed, or raw boxed/G_MISSING when hasBoxedMissingOptParams)
+        int optBit = 0;
+        for (int p = 0; p < paramCount; p++) {
+            HirParam hp = hf.params().get(p);
+            if (fi.hasBoxedMissingOptParams && hp.defaultValue() != null) {
+                c.localGet(pLocals[p]);
+            } else if (hp.defaultValue() != null) {
+                c.localGet(pLocals[p])
+                        .globalGet(rt.gMissing)
+                        .refEq()
+                        .if_(ts.valTypeFor(hp.kind()))
+                        .localGet(optMask)
+                        .i32Const(1 << optBit)
+                        .op(WasmInstr.SimpleOp.I32_OR)
+                        .localSet(optMask);
+                ts.emitDefaultValue(c, ts.valTypeFor(hp.kind()));
+                c.else_();
+                c.localGet(pLocals[p]);
+                if (hp.kind().isPrimitive()) {
+                    c.i32Const(hf.line()).call(rt.unboxFuncFor(hp.kind()));
+                }
+                c.end();
+                optBit++;
+            } else {
+                c.localGet(pLocals[p]);
+                if (hp.kind().isPrimitive()) {
+                    c.i32Const(hf.line()).call(rt.unboxFuncFor(hp.kind()));
+                }
+            }
+        }
+        if (fi.hasOptMaskParam) {
+            c.localGet(optMask);
+        }
+        c.call(fi.directFuncIdx);
+        if (hf.returnKind().isPrimitive()) {
+            c.call(rt.boxFuncFor(hf.returnKind()));
+        }
+    }
+
+    /**
+     * Binds the generic {@code args}/{@code names} arrays to the parameter slots; a function with
+     * no parameter has nothing to bind, since call arity is checked at compile time ({@code
+     * BIP071-D10}).
+     */
+    private void emitArgBinding(
+            WasmModule.FuncDef fn, WasmCodeBuilder c, HirFunction hf, int[] pLocals) {
+        int paramCount = hf.params().size();
+        int argLen = fn.addLocal("argLen", WasmValType.I32, 3);
+        c.localGet(1).arrayLen().localSet(argLen);
         int restIdx = hf.effectiveRestIndex();
         boolean isPackRest = hf.packRestIndex() >= 0;
         int restListLocal = -1;
@@ -195,47 +249,6 @@ final class WasmTrampolineEmitter {
             c.localGet(restListLocal)
                     .call(linker.tuples().fnTupleFromList)
                     .localSet(pLocals[restIdx]);
-        }
-
-        // Push leading $env or $this receiver
-        emitLeadingArg.accept(c);
-
-        // Push each parameter (unboxed, or raw boxed/G_MISSING when hasBoxedMissingOptParams)
-        int optBit = 0;
-        for (int p = 0; p < paramCount; p++) {
-            HirParam hp = hf.params().get(p);
-            if (fi.hasBoxedMissingOptParams && hp.defaultValue() != null) {
-                c.localGet(pLocals[p]);
-            } else if (hp.defaultValue() != null) {
-                c.localGet(pLocals[p])
-                        .globalGet(rt.gMissing)
-                        .refEq()
-                        .if_(ts.valTypeFor(hp.kind()))
-                        .localGet(optMask)
-                        .i32Const(1 << optBit)
-                        .op(WasmInstr.SimpleOp.I32_OR)
-                        .localSet(optMask);
-                ts.emitDefaultValue(c, ts.valTypeFor(hp.kind()));
-                c.else_();
-                c.localGet(pLocals[p]);
-                if (hp.kind().isPrimitive()) {
-                    c.i32Const(hf.line()).call(rt.unboxFuncFor(hp.kind()));
-                }
-                c.end();
-                optBit++;
-            } else {
-                c.localGet(pLocals[p]);
-                if (hp.kind().isPrimitive()) {
-                    c.i32Const(hf.line()).call(rt.unboxFuncFor(hp.kind()));
-                }
-            }
-        }
-        if (fi.hasOptMaskParam) {
-            c.localGet(optMask);
-        }
-        c.call(fi.directFuncIdx);
-        if (hf.returnKind().isPrimitive()) {
-            c.call(rt.boxFuncFor(hf.returnKind()));
         }
     }
 }

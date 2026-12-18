@@ -20,6 +20,14 @@ public final class IrCanonicalSupport {
     public static final Pattern BABBLE_TYPE_ID =
             Pattern.compile("(babble(?:\\||%7C)[^|,%]+)(?:\\||%7C)T\\d+");
 
+    /**
+     * A Java descriptor repeats its class name as both display and id ({@code
+     * java|java.io.IOException|java.io.IOException}); canonical text keeps one copy ({@code
+     * BIP071-D9}).
+     */
+    public static final Pattern JAVA_TYPE_ID =
+            Pattern.compile("(java(?:\\||%7C)([^|,%]+))(?:\\||%7C)\\2(?=$|[|,%)\\s])");
+
     private IrCanonicalSupport() {}
 
     // ------------------------------------------------------------------ target resolution
@@ -255,7 +263,8 @@ public final class IrCanonicalSupport {
             return "any";
         }
         String s = SCRIPT_PREFIX.matcher(desc).replaceAll("");
-        return BABBLE_TYPE_ID.matcher(s).replaceAll("$1");
+        s = BABBLE_TYPE_ID.matcher(s).replaceAll("$1");
+        return JAVA_TYPE_ID.matcher(s).replaceAll("$1");
     }
 
     public static String escapeString(String s) {

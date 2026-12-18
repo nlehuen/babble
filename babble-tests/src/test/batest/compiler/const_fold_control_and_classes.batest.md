@@ -341,9 +341,9 @@ fn run (k:int) -> int {pure unique}
   (try
     (block
       (if (==:bool var(k) 0:int) (block (throw (jnew ArithmeticException "a"))) (if (==:bool var(k) 1:int) (block (throw (jnew IllegalStateException "b"))) (block (+:int 10:int 20:int)))))
-    (catch e#1:java|java.lang.ArithmeticException|java.lang.ArithmeticException
+    (catch e#1:java|java.lang.ArithmeticException
       (+:int 1:int 2:int))
-    (catch e#2:java|java.lang.IllegalStateException|java.lang.IllegalStateException
+    (catch e#2:java|java.lang.IllegalStateException
       (+:int 3:int 4:int))
     (finally
       (call name(discard) (+:int 5:int 6:int))))
@@ -355,9 +355,9 @@ fn run (k:int) -> int {pure unique}
   (try
     (block
       (if (==:bool var(k) 0:int) (throw (jnew ArithmeticException "a")) (if (==:bool var(k) 1:int) (throw (jnew IllegalStateException "b")) 30:int)))
-    (catch e#1:java|java.lang.ArithmeticException|java.lang.ArithmeticException
+    (catch e#1:java|java.lang.ArithmeticException
       3:int)
-    (catch e#2:java|java.lang.IllegalStateException|java.lang.IllegalStateException
+    (catch e#2:java|java.lang.IllegalStateException
       7:int)
     (finally
       null))
@@ -369,9 +369,9 @@ fn run (k:int) -> int {pure unique}
   (try
     (block
       (if (==:bool var(k) 0:int) (throw (jnew ArithmeticException "a")) (if (==:bool var(k) 1:int) (throw (jnew IllegalStateException "b")) 30:int)))
-    (catch e#1:java|java.lang.ArithmeticException|java.lang.ArithmeticException
+    (catch e#1:java|java.lang.ArithmeticException
       3:int)
-    (catch e#2:java|java.lang.IllegalStateException|java.lang.IllegalStateException
+    (catch e#2:java|java.lang.IllegalStateException
       7:int)
     (finally
       null))
@@ -398,7 +398,7 @@ fn run (k:int, xs:obj, ys:obj) -> int {pure unique}
     (try
       (block
         (if (==:bool var(k) 0:int) (block (throw (jnew BabbleException "e"))) (block var(k))))
-      (catch _:java|org.babblelang.runtime.jvm.BabbleException|org.babblelang.runtime.jvm.BabbleException
+      (catch _:java|org.babblelang.runtime.jvm.BabbleException
         (+:int 2:int 3:int))))
   (def b
     (try
@@ -421,7 +421,7 @@ fn run (k:int, xs:obj, ys:obj) -> int {pure unique}
     (try
       (block
         (if (==:bool var(k) 0:int) (throw (jnew BabbleException "e")) var(k)))
-      (catch _:java|org.babblelang.runtime.jvm.BabbleException|org.babblelang.runtime.jvm.BabbleException
+      (catch _:java|org.babblelang.runtime.jvm.BabbleException
         5:int)))
   (def b
     (try
@@ -443,7 +443,7 @@ fn run (k:int, xs:obj, ys:obj) -> int {pure unique}
     (try
       (block
         (if (==:bool var(k) 0:int) (throw (jnew BabbleException "e")) var(k)))
-      (catch _:java|org.babblelang.runtime.jvm.BabbleException|org.babblelang.runtime.jvm.BabbleException
+      (catch _:java|org.babblelang.runtime.jvm.BabbleException
         5:int)))
   (def b
     (try

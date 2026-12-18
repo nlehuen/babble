@@ -394,7 +394,7 @@ fn runDiv () -> int {io}
   (try
     (block
       (//:int (call-fn bump) var(z)))
-    (catch _:java|java.lang.ArithmeticException|java.lang.ArithmeticException
+    (catch _:java|java.lang.ArithmeticException
       -1:int))
 ```
 
@@ -406,7 +406,7 @@ fn runDiv () -> int {io}
       (block
         (call-fn bump)
         (throw (jnew ArithmeticException "/ by zero"))))
-    (catch _:java|java.lang.ArithmeticException|java.lang.ArithmeticException
+    (catch _:java|java.lang.ArithmeticException
       -1:int))
 ```
 
@@ -418,6 +418,6 @@ fn runDiv () -> int {io}
       (block
         (call-fn bump)
         (throw (jnew ArithmeticException "/ by zero"))))
-    (catch _:java|java.lang.ArithmeticException|java.lang.ArithmeticException
+    (catch _:java|java.lang.ArithmeticException
       -1:int))
 ```

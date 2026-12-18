@@ -38,7 +38,6 @@ fn Node.sum (depth:int) -> int {pure unique}
 ;; wat -O1 fn=sum
 (func $M0_fn3_sum (type $t1) (param $$thisObj (ref $Object)) (param $depth i32) (result i32)
   (local $$this (ref null $C0_Leaf))
-  (local $v_$recurse (ref null $Any))
   local.get 0
   ref.cast (ref $C0_Leaf)
   local.set 2
@@ -49,7 +48,6 @@ fn Node.sum (depth:int) -> int {pure unique}
 )
 (func $M0_fn5_sum (type $t1) (param $$thisObj (ref $Object)) (param $depth i32) (result i32)
   (local $$this (ref null $C1_Node))
-  (local $v_$recurse (ref null $Any))
   (local $$ifRecv0 (ref null $Object))
   (local $$ifArg00 i32)
   (local $$ifRecv1 (ref null $Object))
@@ -60,26 +58,26 @@ fn Node.sum (depth:int) -> int {pure unique}
   local.get 2
   struct.get $C1_Node 2
   ref.cast (ref $Object)
-  local.set 4
+  local.set 3
   local.get 1
   i32.const 1
   i32.add
-  local.set 5
-  local.get 4
+  local.set 4
+  local.get 3
   ref.as_non_null
-  local.get 5
+  local.get 4
   call $dispatch_I0_Tree_sum
   local.get 2
   struct.get $C1_Node 3
   ref.cast (ref $Object)
-  local.set 6
+  local.set 5
   local.get 1
   i32.const 1
   i32.add
-  local.set 7
-  local.get 6
+  local.set 6
+  local.get 5
   ref.as_non_null
-  local.get 7
+  local.get 6
   call $dispatch_I0_Tree_sum
   i32.add
 )
@@ -118,7 +116,6 @@ fn Node.sum (depth:int) -> int {pure unique}
 ;; wat -O2 fn=sum
 (func $M0_fn3_sum (type $t1) (param $$thisObj (ref $Object)) (param $depth i32) (result i32)
   (local $$this (ref null $C0_Leaf))
-  (local $v_$recurse (ref null $Any))
   local.get 0
   ref.cast (ref $C0_Leaf)
   local.set 2
@@ -129,9 +126,7 @@ fn Node.sum (depth:int) -> int {pure unique}
 )
 (func $M0_fn5_sum (type $t1) (param $$thisObj (ref $Object)) (param $depth i32) (result i32)
   (local $$this (ref null $C1_Node))
-  (local $v_$recurse (ref null $Any))
   (local $v_$cse0 i32)
-  (local $$stTmp i32)
   (local $$ifRecv0 (ref null $Object))
   (local $$ifArg00 i32)
   (local $$ifRecv1 (ref null $Object))
@@ -142,27 +137,26 @@ fn Node.sum (depth:int) -> int {pure unique}
   local.get 1
   i32.const 1
   i32.add
-  local.tee 4
-  drop
+  local.set 3
   local.get 2
   struct.get $C1_Node 2
   ref.cast (ref $Object)
-  local.set 6
+  local.set 4
+  local.get 3
+  local.set 5
   local.get 4
-  local.set 7
-  local.get 6
   ref.as_non_null
-  local.get 7
+  local.get 5
   call $dispatch_I0_Tree_sum
   local.get 2
   struct.get $C1_Node 3
   ref.cast (ref $Object)
-  local.set 8
-  local.get 4
-  local.set 9
-  local.get 8
+  local.set 6
+  local.get 3
+  local.set 7
+  local.get 6
   ref.as_non_null
-  local.get 9
+  local.get 7
   call $dispatch_I0_Tree_sum
   i32.add
 )

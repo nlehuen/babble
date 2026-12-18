@@ -19,6 +19,14 @@ public final class WasmCodeBuilder {
     private final List<WasmInstr> instructions = new ArrayList<>();
     private List<SourceMark> sourceMarks;
 
+    /**
+     * {@code -1} while the next instruction is reachable; otherwise the depth of blocks opened
+     * since the last unconditional transfer ({@code unreachable}, {@code return}, {@code br},
+     * {@code br_table}, {@code throw}, {@code throw_ref}, {@code return_call}, {@code
+     * return_call_ref}), whose instructions are dead and not recorded ({@code BIP071-D7}).
+     */
+    private int deadDepth = -1;
+
     public List<WasmInstr> build() {
         return List.copyOf(instructions);
     }
@@ -29,7 +37,7 @@ public final class WasmCodeBuilder {
 
     /** Records a source-location mark at the next emitted instruction index. */
     public WasmCodeBuilder mark(SourceSpan span) {
-        if (span != null && span.hasLocation()) {
+        if (span != null && span.hasLocation() && deadDepth < 0) {
             if (sourceMarks == null) {
                 sourceMarks = new ArrayList<>();
             }
@@ -49,9 +57,116 @@ public final class WasmCodeBuilder {
         return sourceMarks != null ? Collections.unmodifiableList(sourceMarks) : List.of();
     }
 
+    /**
+     * Appends {@code instr}, with two peepholes that never change what the function computes
+     * ({@code BIP071-D7}): code after an unconditional transfer is dropped up to the {@code else}
+     * or {@code end} that makes the next instruction reachable again, a {@code drop} right after a
+     * {@code local.tee} turns the tee into a {@code local.set}, and a {@code drop} right after an
+     * instruction that only pushes a value ({@code local.get}, {@code global.get}, a constant or
+     * {@code ref.null}) removes both.
+     */
     public WasmCodeBuilder add(WasmInstr instr) {
+        if (deadDepth >= 0) {
+            if (instr instanceof WasmInstr.Block || instr instanceof WasmInstr.TryTable) {
+                deadDepth++;
+                return this;
+            }
+            boolean end = isSimple(instr, WasmInstr.SimpleOp.END);
+            boolean otherwise = isSimple(instr, WasmInstr.SimpleOp.ELSE);
+            if (!end && !otherwise) {
+                return this;
+            }
+            if (deadDepth > 0) {
+                if (end) {
+                    deadDepth--;
+                }
+                return this;
+            }
+            deadDepth = -1;
+        }
+        if (isSimple(instr, WasmInstr.SimpleOp.DROP)
+                && !instructions.isEmpty()
+                && instructions.get(instructions.size() - 1) instanceof WasmInstr.Idx tee
+                && tee.op() == WasmInstr.IdxOp.LOCAL_TEE
+                && !markedAt(instructions.size())) {
+            instructions.set(
+                    instructions.size() - 1,
+                    new WasmInstr.Idx(WasmInstr.IdxOp.LOCAL_SET, tee.index()));
+            return this;
+        }
+        if (isSimple(instr, WasmInstr.SimpleOp.DROP)
+                && !instructions.isEmpty()
+                && onlyPushes(instructions.get(instructions.size() - 1))
+                && !markedAt(instructions.size() - 1)
+                && !markedAt(instructions.size())) {
+            instructions.remove(instructions.size() - 1);
+            return this;
+        }
         instructions.add(instr);
+        if (endsReachability(instr)) {
+            deadDepth = 0;
+        }
         return this;
+    }
+
+    private static boolean isSimple(WasmInstr instr, WasmInstr.SimpleOp op) {
+        return instr instanceof WasmInstr.Simple s && s.op() == op;
+    }
+
+    private static boolean onlyPushes(WasmInstr instr) {
+        return switch (instr) {
+            case WasmInstr.Idx i ->
+                    i.op() == WasmInstr.IdxOp.LOCAL_GET || i.op() == WasmInstr.IdxOp.GLOBAL_GET;
+            case WasmInstr.I32Const ignored -> true;
+            case WasmInstr.I64Const ignored -> true;
+            case WasmInstr.F32Const ignored -> true;
+            case WasmInstr.F64Const ignored -> true;
+            case WasmInstr.RefNull ignored -> true;
+            default -> false;
+        };
+    }
+
+    private static boolean endsReachability(WasmInstr instr) {
+        return switch (instr) {
+            case WasmInstr.Simple s ->
+                    s.op() == WasmInstr.SimpleOp.UNREACHABLE
+                            || s.op() == WasmInstr.SimpleOp.RETURN
+                            || s.op() == WasmInstr.SimpleOp.THROW_REF;
+            case WasmInstr.Idx i ->
+                    i.op() == WasmInstr.IdxOp.BR
+                            || i.op() == WasmInstr.IdxOp.THROW
+                            || i.op() == WasmInstr.IdxOp.RETURN_CALL
+                            || i.op() == WasmInstr.IdxOp.RETURN_CALL_REF;
+            case WasmInstr.BrTable ignored -> true;
+            default -> false;
+        };
+    }
+
+    /** Calls {@code action} with the index of every local an instruction reads or writes. */
+    void forEachLocalIndex(java.util.function.IntConsumer action) {
+        for (WasmInstr instr : instructions) {
+            if (instr instanceof WasmInstr.Idx i
+                    && i.op().idxKind() == WasmInstr.IdxOp.IdxKind.LOCAL) {
+                action.accept(i.index());
+            }
+        }
+    }
+
+    /** Rewrites every local index through {@code map}. */
+    void remapLocals(java.util.function.IntUnaryOperator map) {
+        for (int k = 0; k < instructions.size(); k++) {
+            if (instructions.get(k) instanceof WasmInstr.Idx i
+                    && i.op().idxKind() == WasmInstr.IdxOp.IdxKind.LOCAL) {
+                instructions.set(k, new WasmInstr.Idx(i.op(), map.applyAsInt(i.index())));
+            }
+        }
+    }
+
+    /** Whether a source mark points at instruction {@code index}. */
+    private boolean markedAt(int index) {
+        return sourceMarks != null
+                && !sourceMarks.isEmpty()
+                && sourceMarks.get(sourceMarks.size() - 1).instrIndex() == index;
     }
 
     public WasmCodeBuilder op(WasmInstr.SimpleOp op) {

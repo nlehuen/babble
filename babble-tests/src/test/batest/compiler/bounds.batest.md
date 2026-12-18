@@ -435,7 +435,6 @@ fn fastDivMod (x:int, d:int) -> int {nothrow unique}
 ```wat
 ;; wat -O2 fn=fastDivMod
 (func $M0_fn1_fastDivMod (type $t1) (param $x i32) (param $d i32) (result i32)
-  (local $v_$recurse (ref null $Any))
   local.get 0
   i32.const 0
   i32.ge_s
@@ -519,68 +518,61 @@ fn fastStep (n:int, k:int) -> int {nothrow unique}
 ```wat
 ;; wat -O2 fn=fastStep
 (func $M0_fn1_fastStep (type $t1) (param $n i32) (param $k i32) (result i32)
-  (local $v_$recurse (ref null $Any))
   (local $v_s i32)
-  (local $$stTmp0 i32)
   (local $$rStart i32)
   (local $$rEnd i32)
   (local $$rStep i32)
   (local $$rLast i32)
   (local $$rIdx i32)
   (local $v_i i32)
-  (local $$stTmp1 i32)
-  (local $$stTmp2 i32)
   local.get 1
   i32.const 0
   i32.gt_s
   if (result i32)
     i32.const 0
-    local.tee 3
-    drop
+    local.set 2
     i32.const 0
-    local.set 5
+    local.set 3
     local.get 0
-    local.set 6
+    local.set 4
     local.get 1
-    local.set 7
+    local.set 5
     block
-      local.get 5
-      local.get 6
+      local.get 3
+      local.get 4
       i32.lt_s
       if
-        local.get 5
-        local.get 6
+        local.get 3
+        local.get 4
         i32.const 0
-        local.get 7
-        call $range_last_i
-        local.set 8
         local.get 5
-        local.set 9
+        call $range_last_i
+        local.set 6
+        local.get 3
+        local.set 7
         loop
           block
-            local.get 9
-            local.tee 10
-            drop
-            local.get 3
-            local.get 10
+            local.get 7
+            local.set 8
+            local.get 2
+            local.get 8
             i32.add
-            local.tee 3
-            drop
+            local.set 2
           end
-          local.get 9
-          local.get 8
+          local.get 7
+          local.get 6
           i32.ne
           if
-            local.get 9
             local.get 7
+            local.get 5
             i32.add
-            local.set 9
+            local.set 7
             br 1
           end
         end
       end
     end
-    local.get 3
+    local.get 2
   else
     i32.const 0
   end

@@ -248,7 +248,7 @@ fn safeDiv (x:int) -> int {io}
   (try
     (block
       (//:int var(x) (+:int 2:int 1:int)))
-    (catch _:java|java.lang.ArithmeticException|java.lang.ArithmeticException
+    (catch _:java|java.lang.ArithmeticException
       (-:int 0:int 1:int))
     (finally
       (call name(println) (+:int 1:int 1:int))))

@@ -65,7 +65,6 @@ fn sumTail (n:int, acc:long) -> long {nothrow unique}
 ```wat
 ;; wat -O1 fn=sumTail
 (func $M0_fn1_sumTail (type $t1) (param $n i32) (param $acc i64) (result i64)
-  (local $v_$recurse (ref null $Any))
   local.get 0
   i32.const 0
   i32.le_s
@@ -121,14 +120,13 @@ fn isBoth (x:obj) -> bool {nothrow unique}
 ```wat
 ;; wat -O1 fn=isBoth
 (func $M0_fn8_isBoth (type $t1) (param $x (ref null $Any)) (result i32)
-  (local $v_$recurse (ref null $Any))
   (local $$isVal (ref null $Any))
   local.get 0
-  local.set 2
-  local.get 2
+  local.set 1
+  local.get 1
   ref.test (ref $Object)
   if (result i32)
-    local.get 2
+    local.get 1
     ref.cast (ref $Object)
     struct.get $Object 0
     struct.get $VTable 2
@@ -170,12 +168,11 @@ fn runSole (s:obj, k:int) -> int {pure unique}
 ```wat
 ;; wat -O1 fn=runSole
 (func $M0_fn4_runSole (type $t1) (param $s (ref null $Any)) (param $k i32) (result i32)
-  (local $v_$recurse (ref null $Any))
   (local $$devRecv (ref null $C0_OnlyImpl))
   local.get 0
   ref.cast (ref $C0_OnlyImpl)
-  local.set 3
-  local.get 3
+  local.set 2
+  local.get 2
   ref.as_non_null
   local.get 1
   call $M0_fn3_compute
@@ -249,51 +246,36 @@ fn pick (a:double, b:double, c:double) -> double {nothrow unique}
 (func $M0_fn1_pick (type $t1) (param $a f64) (param $b f64) (param $c f64) (result f64)
   (local $v_best f64)
   (local $v_n i32)
-  (local $v_$recurse (ref null $Any))
-  (local $$stTmp0 f64)
-  (local $$stTmp1 i32)
-  (local $$stTmp2 f64)
-  (local $$stTmp3 i32)
-  (local $$stTmp4 f64)
-  (local $$stTmp5 i32)
-  (local $$stTmp6 i32)
   local.get 0
-  local.tee 3
-  drop
+  local.set 3
   i32.const 0
-  local.tee 4
-  drop
+  local.set 4
   local.get 1
   local.get 3
   f64.lt
   if
     local.get 1
-    local.tee 3
-    drop
+    local.set 3
     local.get 4
     i32.const 1
     i32.add
-    local.tee 4
-    drop
+    local.set 4
   end
   local.get 2
   local.get 3
   f64.lt
   if
     local.get 2
-    local.tee 3
-    drop
+    local.set 3
     local.get 4
     i32.const 1
     i32.add
-    local.tee 4
-    drop
+    local.set 4
   else
     local.get 4
     i32.const 1
     i32.sub
-    local.tee 4
-    drop
+    local.set 4
   end
   local.get 3
   local.get 4
@@ -307,49 +289,34 @@ fn pick (a:double, b:double, c:double) -> double {nothrow unique}
 (func $M0_fn1_pick (type $t1) (param $a f64) (param $b f64) (param $c f64) (result f64)
   (local $v_best f64)
   (local $v_n i32)
-  (local $v_$recurse (ref null $Any))
-  (local $$stTmp0 f64)
-  (local $$stTmp1 i32)
-  (local $$stTmp2 f64)
-  (local $$stTmp3 i32)
-  (local $$stTmp4 f64)
-  (local $$stTmp5 i32)
-  (local $$stTmp6 i32)
   local.get 0
-  local.tee 3
-  drop
+  local.set 3
   i32.const 0
-  local.tee 4
-  drop
+  local.set 4
   local.get 1
   local.get 0
   f64.lt
   if
     local.get 1
-    local.tee 3
-    drop
+    local.set 3
     i32.const 1
-    local.tee 4
-    drop
+    local.set 4
   end
   local.get 2
   local.get 3
   f64.lt
   if
     local.get 2
-    local.tee 3
-    drop
+    local.set 3
     local.get 4
     i32.const 1
     i32.add
-    local.tee 4
-    drop
+    local.set 4
   else
     local.get 4
     i32.const 1
     i32.sub
-    local.tee 4
-    drop
+    local.set 4
   end
   local.get 3
   local.get 4
@@ -419,11 +386,7 @@ fn safeFinally (boom:bool) -> int {io}
 ```wat
 ;; wat -O1 fn=safeFinally
 (func $M0_fn1_safeFinally (type $t1) (param $boom i32) (result i32)
-  (local $v_$recurse (ref null $Any))
   (local $$tryRes i32)
-  (local $$exitKind i32)
-  (local $$finRet i32)
-  (local $$finBrk (ref null $Any))
   (local $$finExnVal (ref null $Any))
   (local $$finExnLine i32)
   (local $$finExnRef exnref)
@@ -433,8 +396,6 @@ fn safeFinally (boom:bool) -> int {io}
   (local $$throwVal (ref null $Any))
   (local $$asgnTmp0 (ref null $Any))
   (local $$asgnTmp1 (ref null $Any))
-  i32.const 0
-  local.set 3
   block (result i32)
     block (type $ExnCatchRefTriple)
       block
@@ -443,20 +404,20 @@ fn safeFinally (boom:bool) -> int {io}
           if
             global.get $S_1
             ref.as_non_null
-            local.tee 11
+            local.tee 7
             ref.is_null
             if (result (ref null $String))
               ref.null $String
             else
-              local.get 11
+              local.get 7
               call $format
             end
-            local.set 9
-            local.get 9
-            local.get 10
+            local.set 5
+            local.get 5
+            local.get 6
             i32.const 4
             call $make_exn
-            local.tee 12
+            local.tee 8
             ref.is_null
             if
               global.get $S_2
@@ -465,20 +426,19 @@ fn safeFinally (boom:bool) -> int {io}
               call $throw_msg
               unreachable
             end
-            local.get 12
+            local.get 8
             ref.test (ref $BabbleException)
             i32.eqz
             if
               call $env_capture_stack
             end
-            local.get 12
+            local.get 8
             ref.as_non_null
             i32.const 1
             throw $babble_exn
-            drop
           end
           i32.const 10
-          local.set 2
+          local.set 1
         end
       end
       global.get $M0_g_cleanup
@@ -487,7 +447,7 @@ fn safeFinally (boom:bool) -> int {io}
       i32.const 1
       i32.add
       call $box_int
-      local.set 13
+      local.set 9
       global.get $M0_g_cleanup
       global.get $G_UNDEFINED
       ref.eq
@@ -498,30 +458,21 @@ fn safeFinally (boom:bool) -> int {io}
         call $throw_msg
         unreachable
       end
-      local.get 13
+      local.get 9
       global.set $M0_g_cleanup
-      local.get 13
-      drop
-      local.get 3
-      i32.const 1
-      i32.eq
-      if
-        local.get 4
-        return
-      end
-      local.get 2
+      local.get 1
       br 1
     end
-    local.set 8
-    local.set 7
-    local.set 6
+    local.set 4
+    local.set 3
+    local.set 2
     global.get $M0_g_cleanup
     i32.const 7
     call $unbox_int
     i32.const 1
     i32.add
     call $box_int
-    local.set 14
+    local.set 10
     global.get $M0_g_cleanup
     global.get $G_UNDEFINED
     ref.eq
@@ -532,11 +483,9 @@ fn safeFinally (boom:bool) -> int {io}
       call $throw_msg
       unreachable
     end
-    local.get 14
+    local.get 10
     global.set $M0_g_cleanup
-    local.get 14
-    drop
-    local.get 8
+    local.get 4
     ref.as_non_null
     throw_ref
   end
@@ -571,7 +520,6 @@ fn pow2DivMod (x:int) -> int {nothrow unique}
 ```wat
 ;; wat -O1 fn=pow2DivMod
 (func $M0_fn1_pow2DivMod (type $t1) (param $x i32) (result i32)
-  (local $v_$recurse (ref null $Any))
   local.get 0
   i32.const 3
   i32.shr_s
@@ -627,52 +575,45 @@ fn sumCounted (n:int) -> int {nothrow unique}
 ;; wat -O1 fn=sumCounted
 (func $M0_fn1_sumCounted (type $t1) (param $n i32) (result i32)
   (local $v_acc i32)
-  (local $v_$recurse (ref null $Any))
-  (local $$stTmp0 i32)
   (local $$rStart i32)
   (local $$rEnd i32)
   (local $$rLast i32)
   (local $$rIdx i32)
   (local $v_i i32)
-  (local $$stTmp1 i32)
-  (local $$stTmp2 i32)
   i32.const 0
-  local.tee 1
-  drop
+  local.set 1
   i32.const 0
-  local.set 4
+  local.set 2
   local.get 0
-  local.set 5
+  local.set 3
   block
-    local.get 4
-    local.get 5
+    local.get 2
+    local.get 3
     i32.lt_s
     if
-      local.get 5
+      local.get 3
       i32.const 1
       i32.sub
-      local.set 6
-      local.get 4
-      local.set 7
+      local.set 4
+      local.get 2
+      local.set 5
       loop
         block
-          local.get 7
-          local.tee 8
-          drop
+          local.get 5
+          local.set 6
           local.get 1
-          local.get 8
+          local.get 6
           i32.add
-          local.tee 1
-          drop
+          local.set 1
         end
-        local.get 7
-        local.get 6
+        local.get 5
+        local.get 4
         i32.ne
         if
-          local.get 7
+          local.get 5
           i32.const 1
           i32.add
-          local.set 7
+          local.set 5
           br 1
         end
       end
@@ -733,15 +674,11 @@ fn lastOver (n:int) -> obj {nothrow unique}
 ;; wat -O1 fn=lastOver
 (func $M0_fn1_lastOver (type $t1) (param $n i32) (result (ref null $Any))
   (local $v_i i32)
-  (local $v_$recurse (ref null $Any))
-  (local $$stTmp0 i32)
   (local $$whileRes (ref null $Any))
-  (local $$stTmp1 i32)
   i32.const 0
-  local.tee 1
-  drop
+  local.set 1
   ref.null $Any
-  local.set 4
+  local.set 2
   block (result (ref null $Any))
     loop
       local.get 1
@@ -751,8 +688,7 @@ fn lastOver (n:int) -> obj {nothrow unique}
         local.get 1
         i32.const 1
         i32.add
-        local.tee 1
-        drop
+        local.set 1
         local.get 1
         local.get 1
         i32.mul
@@ -765,11 +701,11 @@ fn lastOver (n:int) -> obj {nothrow unique}
         else
           ref.null $Any
         end
-        local.set 4
+        local.set 2
         br 1
       end
     end
-    local.get 4
+    local.get 2
   end
 )
 ```

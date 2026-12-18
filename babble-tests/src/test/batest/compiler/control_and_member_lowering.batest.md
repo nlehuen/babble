@@ -267,7 +267,7 @@ fn f (flag:bool) -> int {nothrow unique}
     (block
       (if var(flag) (block (return 10:int)))
       20:int)
-    (catch _:java|java.lang.RuntimeException|java.lang.RuntimeException
+    (catch _:java|java.lang.RuntimeException
       30:int))
 ```
 
@@ -278,7 +278,7 @@ fn f (flag:bool) -> int {nothrow unique}
     (block
       (if var(flag) (return 10:int))
       20:int)
-    (catch _:java|java.lang.RuntimeException|java.lang.RuntimeException
+    (catch _:java|java.lang.RuntimeException
       30:int))
 ```
 
@@ -289,7 +289,7 @@ fn f (flag:bool) -> int {nothrow unique}
     (block
       (if var(flag) (return 10:int))
       20:int)
-    (catch _:java|java.lang.RuntimeException|java.lang.RuntimeException
+    (catch _:java|java.lang.RuntimeException
       30:int))
 ```
 
@@ -321,7 +321,7 @@ fn run (k:int) -> int {pure unique}
       (get-field var(a).code))
     (catch b:babble|TopErrB
       (get-field var(b).code))
-    (catch _:java|java.io.IOException|java.io.IOException
+    (catch _:java|java.io.IOException
       (def r 33:int)
       var(r)))
 ```
@@ -336,7 +336,7 @@ fn run (k:int) -> int {pure unique}
       (get-field var(a).code))
     (catch b:babble|TopErrB
       (get-field var(b).code))
-    (catch _:java|java.io.IOException|java.io.IOException
+    (catch _:java|java.io.IOException
       33:int))
 ```
 
@@ -350,7 +350,7 @@ fn run (k:int) -> int {pure unique}
       (get-field var(a).code))
     (catch b:babble|TopErrB
       (get-field var(b).code))
-    (catch _:java|java.io.IOException|java.io.IOException
+    (catch _:java|java.io.IOException
       33:int))
 ```
 

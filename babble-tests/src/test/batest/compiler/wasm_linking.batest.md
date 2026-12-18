@@ -115,14 +115,10 @@ fn twice (x:int) -> int {nothrow unique}
         ref.as_non_null
         local.tee 3
         global.set $M0_g_lib
-        local.get 3
-        drop
         i32.const 21
         call $box_int
         local.tee 4
         global.set $M0_g_n
-        local.get 4
-        drop
         ref.null $Any
         local.set 5
         i32.const 42

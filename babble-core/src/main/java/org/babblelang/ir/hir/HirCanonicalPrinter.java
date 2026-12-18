@@ -1759,6 +1759,7 @@ public final class HirCanonicalPrinter {
             String cleaned = IrCanonicalSupport.SCRIPT_PREFIX.matcher(raw).replaceAll("");
             cleaned = IrCanonicalSupport.SCRIPT_SELF.matcher(cleaned).replaceAll("<script>");
             cleaned = IrCanonicalSupport.BABBLE_TYPE_ID.matcher(cleaned).replaceAll("$1");
+            cleaned = IrCanonicalSupport.JAVA_TYPE_ID.matcher(cleaned).replaceAll("$1");
             return cleaned;
         }
     }
