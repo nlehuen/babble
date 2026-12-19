@@ -501,14 +501,7 @@ final class JavaCallLowering {
         effects = applyStringCharSequenceEffects(ec, w, owner, methodName, argExprs, effects);
         boolean throwsJavaError =
                 !profile.effects().isNothrow()
-                        && owner != null
-                        && (owner.isInterface()
-                                || Modifier.isAbstract(owner.getModifiers())
-                                || owner == java.util.Collections.class
-                                || owner == java.util.Arrays.class
-                                || java.util.Collection.class.isAssignableFrom(owner)
-                                || java.util.Map.class.isAssignableFrom(owner)
-                                || owner == java.util.Optional.class);
+                        && ec.javaResolver.throwsJavaError(owner, methodName, javaParamTypes);
 
         boolean borrowRecv = profile.borrowReceiver() || profile.effects().isPure();
         boolean recvCanEscape =
@@ -1424,8 +1417,7 @@ final class JavaCallLowering {
             }
         }
         boolean aliasesElements =
-                !"<init>".equals(methodName)
-                        && ec.javaResolver.aliasesElements(owner, methodName);
+                !"<init>".equals(methodName) && ec.javaResolver.aliasesElements(owner, methodName);
         if (profile.fresh() || profile.effects().uniqueResult()) {
             BitSet storedArgs = new BitSet(argExprs.length);
             for (int i = 0; i < argExprs.length; i++) {

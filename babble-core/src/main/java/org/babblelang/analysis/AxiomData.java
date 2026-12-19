@@ -387,8 +387,8 @@ final class AxiomData {
 
     /**
      * Class-level axiom flags ({@code exact}, {@code notnull}, {@code immutable}, {@code
-     * unordered}, {@code send}, {@code sync}). {@code unordered} marks a container that iterates
-     * in hash or identity order, which is volatile unless its keys hash deterministically ({@code
+     * unordered}, {@code send}, {@code sync}). {@code unordered} marks a container that iterates in
+     * hash or identity order, which is volatile unless its keys hash deterministically ({@code
      * BIP054-D1}); unlike the other flags it holds for the named class only, so {@code
      * LinkedHashMap} does not inherit it from {@code HashMap}.
      */

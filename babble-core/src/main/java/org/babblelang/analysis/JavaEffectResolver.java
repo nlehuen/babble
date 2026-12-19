@@ -717,6 +717,31 @@ final class JavaEffectResolver {
         return EffectSet.EMPTY;
     }
 
+    /**
+     * Whether a call to {@code owner.methodName(paramTypes)} (a constructor for {@code <init>})
+     * that is not {@code nothrow} may throw a {@code java.lang.Error}, inferred from bytecode
+     * ({@code BIP054-D2}). An unresolved target, or analysis turned off, may.
+     */
+    boolean throwsJavaError(Class<?> owner, String methodName, Class<?>[] paramTypes) {
+        if (owner == null || methodName == null || paramTypes == null) {
+            return true;
+        }
+        if (!hostEffects.bytecodeEffectAnalysis()) {
+            return true;
+        }
+        Executable exec;
+        try {
+            exec =
+                    "<init>".equals(methodName)
+                            ? owner.getConstructor(paramTypes)
+                            : owner.getMethod(methodName, paramTypes);
+        } catch (NoSuchMethodException | SecurityException e) {
+            return true;
+        }
+        return JavaErrorAnalyzer.throwsJavaError(
+                exec, hostEffects.builtinAxioms(), hostEffects.classLoader());
+    }
+
     static Method lookupPublicMethod(Class<?> cls, String name, Class<?>... params) {
         if (cls == null) {
             return null;
