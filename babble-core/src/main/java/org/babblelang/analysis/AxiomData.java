@@ -38,7 +38,7 @@ final class AxiomData {
 
     /** Canonical order of class words in {@code class [words...] ( ... )}. */
     static final List<String> CLASS_WORD_ORDER =
-            List.of("exact", "notnull", "immutable", "send", "sync");
+            List.of("exact", "notnull", "immutable", "unordered", "send", "sync");
 
     /** Optional axiom-only return scalar bound modifier ({@code BIP047-D14}). */
     enum ReturnBound {
@@ -87,13 +87,18 @@ final class AxiomData {
                     "shallow",
                     "storesCallback",
                     "fresh",
+                    "aliasesElements",
                     "foldable",
                     "nonneg",
                     "positive",
                     "nonzero",
                     "unique");
 
-    /** One member axiom: a method, constructor ({@code new}), or wildcard ({@code *}). */
+    /**
+     * One member axiom: a method, constructor ({@code new}), or wildcard ({@code *}). {@code
+     * aliasesElements} marks a factory whose returned container holds its arguments as elements,
+     * possibly in more than one slot ({@code Collections.nCopies}, {@code BIP054-D1}).
+     */
     record MemberAxiom(
             Class<?> ownerClass,
             String name,
@@ -127,7 +132,8 @@ final class AxiomData {
             boolean[] readParams,
             boolean curated,
             Set<Integer> callingParams,
-            boolean storesCallback) {
+            boolean storesCallback,
+            boolean aliasesElements) {
 
         /**
          * An axiom without a signature stating {@code effects}, which a host registered on its
@@ -175,6 +181,7 @@ final class AxiomData {
                     new boolean[0],
                     false,
                     Set.of(),
+                    false,
                     false);
         }
 
@@ -379,14 +386,18 @@ final class AxiomData {
     }
 
     /**
-     * Class-level axiom flags ({@code exact}, {@code notnull}, {@code immutable}, {@code send},
-     * {@code sync}).
+     * Class-level axiom flags ({@code exact}, {@code notnull}, {@code immutable}, {@code
+     * unordered}, {@code send}, {@code sync}). {@code unordered} marks a container that iterates
+     * in hash or identity order, which is volatile unless its keys hash deterministically ({@code
+     * BIP054-D1}); unlike the other flags it holds for the named class only, so {@code
+     * LinkedHashMap} does not inherit it from {@code HashMap}.
      */
     record ClassAxiom(
             Class<?> targetClass,
             boolean exact,
             boolean nullMarked,
             boolean immutable,
+            boolean unordered,
             boolean send,
             boolean sync,
             List<MemberAxiom> members) {
@@ -396,7 +407,7 @@ final class AxiomData {
                 boolean nullMarked,
                 boolean immutable,
                 List<MemberAxiom> members) {
-            this(targetClass, exact, nullMarked, immutable, immutable, immutable, members);
+            this(targetClass, exact, nullMarked, immutable, false, immutable, immutable, members);
         }
     }
 

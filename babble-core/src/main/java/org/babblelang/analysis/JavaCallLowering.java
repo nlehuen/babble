@@ -491,7 +491,7 @@ final class JavaCallLowering {
                             ec.javaResolver.containerElementsProfile(recvType, methodName));
         }
         Type unorderedKey =
-                recvType != null ? JavaEffectResolver.unorderedHashKeyType(recvType) : null;
+                recvType != null ? ec.javaResolver.unorderedHashKeyType(recvType) : null;
         if (unorderedKey != null && HASH_ORDER_METHODS.contains(methodName)) {
             // These expose hash-bucket order, as a for loop over the container does (BIP032 J2).
             effects =
@@ -1424,7 +1424,8 @@ final class JavaCallLowering {
             }
         }
         boolean aliasesElements =
-                owner == java.util.Collections.class && "nCopies".equals(methodName);
+                !"<init>".equals(methodName)
+                        && ec.javaResolver.aliasesElements(owner, methodName);
         if (profile.fresh() || profile.effects().uniqueResult()) {
             BitSet storedArgs = new BitSet(argExprs.length);
             for (int i = 0; i < argExprs.length; i++) {
@@ -1461,8 +1462,7 @@ final class JavaCallLowering {
         }
         boolean deterministicCall =
                 profile.effects().isHermetic() && profile.effects().isDeterministic();
-        if ("<init>".equals(methodName)
-                || JavaEffectResolver.isCollectionFactoryMethod(owner, methodName)) {
+        if ("<init>".equals(methodName) || aliasesElements) {
             if (deterministicCall) {
                 return new CallContract.ReturnRecipe.Fresh(
                         allArgs, false, !aliasesElements, aliasesElements);
