@@ -863,14 +863,14 @@ final class TypeChecker {
 
     Type parseBabbleAxiom(
             BabbleParser.AxiomExpressionContext ctx, ScopeNode scope, boolean reportErrors) {
-        boolean isWasm = AxiomData.isWasmImportAxiom(ctx);
-        if (!AxiomData.isBabbleNameAxiom(ctx) && !isWasm) {
+        boolean isWasm = AxiomParser.isWasmImportAxiom(ctx);
+        if (!AxiomParser.isBabbleNameAxiom(ctx) && !isWasm) {
             return null;
         }
         if (!reportErrors && walk.babbleAxiomTypes.containsKey(ctx)) {
             return walk.babbleAxiomTypes.get(ctx);
         }
-        if (AxiomData.isBabbleValueAxiom(ctx)) {
+        if (AxiomParser.isBabbleValueAxiom(ctx)) {
             if (ctx.EXPORT() != null || ctx.typeParameters() != null) {
                 walk.babbleAxiomTypes.put(ctx, Type.ERROR);
                 return Type.ERROR;
@@ -891,9 +891,10 @@ final class TypeChecker {
             walk.babbleAxiomTypes.put(ctx, valType);
             return valType;
         }
-        AxiomData.ErrorSink sink = reportErrors ? this::warn : (msg, at) -> {};
+        AxiomParser.ErrorSink sink = reportErrors ? this::warn : (msg, at) -> {};
         Type.Function fn =
-                AxiomData.parseBabbleAxiomFunction(ctx, t -> annotator.annotation(t, scope), sink);
+                AxiomParser.parseBabbleAxiomFunction(
+                        ctx, t -> annotator.annotation(t, scope), sink);
         if (fn != null) {
             walk.babbleAxiomTypes.put(ctx, fn);
             if (isWasm) {

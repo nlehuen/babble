@@ -819,7 +819,7 @@ public final class BuiltinAxioms {
         }
         AxiomData.Builder builder = new AxiomData.Builder();
         List<String> errors = new ArrayList<>();
-        AxiomData.ErrorSink sink =
+        AxiomParser.ErrorSink sink =
                 (msg, at) -> {
                     int line = at != null && at.getStart() != null ? at.getStart().getLine() : 0;
                     errors.add(sourceName + ":" + line + ": " + msg);
@@ -829,9 +829,9 @@ public final class BuiltinAxioms {
                 sink.report("Expected axiom declaration", expr);
                 continue;
             }
-            if (AxiomData.isBabbleNameAxiom(ax)) {
-                String bName = AxiomData.babbleName(ax);
-                Type bt = AxiomData.parseBabbleBuiltinAxiom(ax, sink);
+            if (AxiomParser.isBabbleNameAxiom(ax)) {
+                String bName = AxiomParser.babbleName(ax);
+                Type bt = AxiomParser.parseBabbleBuiltinAxiom(ax, sink);
                 if (bt != null && babbleBuiltinsOut != null) {
                     if (babbleBuiltinsOut.containsKey(bName)) {
                         sink.report("Duplicate built-in axiom: " + bName, ax);
@@ -841,7 +841,7 @@ public final class BuiltinAxioms {
                 }
                 continue;
             }
-            AxiomData.ParsedAxiom parsed = AxiomData.parse(ax, null, curated, sink);
+            AxiomParser.ParsedAxiom parsed = AxiomParser.parse(ax, null, curated, sink);
             if (parsed == null) {
                 continue;
             }

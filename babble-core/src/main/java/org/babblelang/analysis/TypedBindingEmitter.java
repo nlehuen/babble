@@ -226,7 +226,7 @@ final class TypedBindingEmitter {
         }
         ScopeNode scope = b.checker.occurrenceScopeOf(ctx);
         if (scope != null
-                && AxiomData.isBabbleValueAxiom(b.checker.resolveBabbleAxiomNode(name, scope))) {
+                && AxiomParser.isBabbleValueAxiom(b.checker.resolveBabbleAxiomNode(name, scope))) {
             return TypedExpr.VarRefKind.BABBLE_AXIOM;
         }
         return TypedExpr.VarRefKind.IMPLICIT;
