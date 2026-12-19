@@ -5,9 +5,12 @@ import java.lang.reflect.Executable;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.Deque;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.WeakHashMap;
@@ -32,15 +35,23 @@ import org.objectweb.asm.tree.VarInsnNode;
  *
  * <p>The answer is a reachability question over the callee's closed call graph: an Error may escape
  * if any reachable instruction throws a value whose static type is not a {@code
- * java.lang.Exception}, dispatches to an open (interface, abstract or overridable) target, runs
- * native code without a curated axiom or an unknown {@code invokedynamic}, or if the graph exceeds
- * the analysis budget. A callee a curated axiom declares {@code nothrow} stops the search, and a
- * curated native ({@code System.arraycopy}) is trusted to throw only what its axiom describes.
- * Three things are left out by design: the asynchronous {@code VirtualMachineError}s any call can
+ * java.lang.Exception}, dispatches to an open (interface, abstract or overridable) target outside a
+ * sealed hierarchy (whose implementations it walks instead), runs native code without a curated
+ * axiom or an unknown {@code invokedynamic}, or if the graph exceeds the analysis budget. A callee
+ * a curated axiom declares {@code nothrow} stops the search, and a curated native ({@code
+ * System.arraycopy}) is trusted to throw only what its axiom describes.
+ *
+ * <p>Four things are left out by design: the asynchronous {@code VirtualMachineError}s any call can
  * raise ({@code StackOverflowError}, {@code OutOfMemoryError}, {@code InternalError}), as {@code
- * nothrow} leaves them out ({@code BIP032}), even where the JDK throws one explicitly; rethrowing a
- * caught exception, which raises nothing the protected code could not already raise; and code
- * guarded by {@code $assertionsDisabled}, since the JDK runs with system assertions off.
+ * nothrow} leaves them out ({@code BIP032}), even where the JDK throws one explicitly; the static
+ * initializers of JDK classes, which the JVM runs before any Babble code for most of them, and
+ * linkage failures such as a {@code NoClassDefFoundError} for a class missing at run time, which
+ * are as environmental (a classpath class's static initializer is walked like any other callee);
+ * rethrowing a caught exception, which raises nothing the protected code could not already raise;
+ * and code guarded by {@code $assertionsDisabled}, since the JDK runs with system assertions off.
+ * Like {@link BytecodeEffectAnalyzer}, it analyzes a concrete class's overridable method as
+ * written, trusting that the receiver is not a subclass that overrides it ({@code BIP054-P3} drops
+ * that trust).
  *
  * <p>This is a pass of its own rather than a bit of {@link BytecodeEffectAnalyzer.Result}: that
  * analysis stops at callees with curated effects, whose axioms say nothing about {@code Error}s.
@@ -125,6 +136,9 @@ final class JavaErrorAnalyzer {
             if (!key.equals(root) && curatedNothrow(key)) {
                 continue;
             }
+            if (!enqueueInitializers(key.owner(), work, seen)) {
+                return true;
+            }
             MethodNode mn = findMethodNode(key);
             if (mn != null && (mn.access & Opcodes.ACC_NATIVE) != 0) {
                 if (curatedAxiom(key) != null) {
@@ -165,11 +179,74 @@ final class JavaErrorAnalyzer {
                             work.add(callee);
                         }
                     } else if (!curatedNothrow(callee)) {
-                        return true;
+                        List<MethodKey> impls = sealedImplementations(mi);
+                        if (impls == null) {
+                            return true;
+                        }
+                        for (MethodKey impl : impls) {
+                            if (seen.add(impl)) {
+                                if (seen.size() > MAX_METHODS) {
+                                    return true;
+                                }
+                                work.add(impl);
+                            }
+                        }
                     }
                 } else if (insn instanceof InvokeDynamicInsnNode indy && indyMayThrowError(indy)) {
                     return true;
                 }
+                String initialized =
+                        insn instanceof FieldInsnNode fi
+                                        && (fi.getOpcode() == Opcodes.GETSTATIC
+                                                || fi.getOpcode() == Opcodes.PUTSTATIC)
+                                ? fi.owner
+                                : insn instanceof TypeInsnNode ti && ti.getOpcode() == Opcodes.NEW
+                                        ? ti.desc
+                                        : null;
+                if (initialized != null && !enqueueInitializers(initialized, work, seen)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Queues the static initializers that touching {@code owner} may run: its own and its
+     * superclasses', up to the first class the JDK defines. A JDK class's initializer is assumed to
+     * succeed, as the JVM runs most of them before any Babble code; a classpath class's may throw
+     * an {@code ExceptionInInitializerError}. Returns {@code false} once over budget.
+     */
+    private boolean enqueueInitializers(String owner, Deque<MethodKey> work, Set<MethodKey> seen) {
+        for (Class<?> c = BytecodeEffectAnalyzer.loadClass(owner, loader);
+                c != null && !isJdkClass(c);
+                c = c.getSuperclass()) {
+            MethodKey clinit = new MethodKey(Type.getInternalName(c), "<clinit>", "()V");
+            if (seen.contains(clinit) || !hasStaticInitializer(clinit.owner())) {
+                continue;
+            }
+            seen.add(clinit);
+            if (seen.size() > MAX_METHODS) {
+                return false;
+            }
+            work.add(clinit);
+        }
+        return true;
+    }
+
+    private static boolean isJdkClass(Class<?> c) {
+        ClassLoader l = c.getClassLoader();
+        return l == null || l == ClassLoader.getPlatformClassLoader();
+    }
+
+    private boolean hasStaticInitializer(String owner) {
+        ClassNode cn = BytecodeEffectAnalyzer.loadClassNode(owner, loader);
+        if (cn == null) {
+            return false;
+        }
+        for (MethodNode mn : cn.methods) {
+            if ("<clinit>".equals(mn.name)) {
+                return true;
             }
         }
         return false;
@@ -245,6 +322,42 @@ final class JavaErrorAnalyzer {
                 && (Modifier.isFinal(m.getModifiers()) || Modifier.isPrivate(m.getModifiers()));
     }
 
+    /**
+     * The implementations an open call on a sealed type can reach: the method as each concrete
+     * class of the closed hierarchy resolves it ({@code AbstractStringBuilder} permits only {@code
+     * StringBuilder} and {@code StringBuffer}). {@code null} when a {@code non-sealed} or
+     * unloadable class leaves the hierarchy open.
+     */
+    private List<MethodKey> sealedImplementations(MethodInsnNode mi) {
+        Class<?> owner = BytecodeEffectAnalyzer.loadClass(mi.owner, loader);
+        if (owner == null || !owner.isSealed()) {
+            return null;
+        }
+        List<MethodKey> out = new ArrayList<>();
+        Deque<Class<?>> work = new ArrayDeque<>();
+        Set<Class<?>> seen = new HashSet<>();
+        work.add(owner);
+        while (!work.isEmpty()) {
+            Class<?> c = work.poll();
+            if (!seen.add(c)) {
+                continue;
+            }
+            if (!c.isInterface() && !Modifier.isAbstract(c.getModifiers())) {
+                out.add(new MethodKey(Type.getInternalName(c), mi.name, mi.desc));
+            }
+            if (c.isSealed()) {
+                Class<?>[] permitted = c.getPermittedSubclasses();
+                if (permitted == null) {
+                    return null;
+                }
+                work.addAll(Arrays.asList(permitted));
+            } else if (!Modifier.isFinal(c.getModifiers())) {
+                return null;
+            }
+        }
+        return out;
+    }
+
     private MethodNode findMethodNode(MethodKey key) {
         String owner = key.owner();
         while (owner != null) {
@@ -257,7 +370,7 @@ final class JavaErrorAnalyzer {
                     return mn;
                 }
             }
-            owner = "<init>".equals(key.name()) ? null : cn.superName;
+            owner = key.name().startsWith("<") ? null : cn.superName;
         }
         return null;
     }
@@ -356,7 +469,8 @@ final class JavaErrorAnalyzer {
                     "<init>".equals(mi.name)
                             ? mi.owner
                             : Type.getReturnType(mi.desc).getInternalName();
-        } else if (prev instanceof FieldInsnNode fi) {
+        } else if (prev instanceof FieldInsnNode fi
+                && (fi.getOpcode() == Opcodes.GETFIELD || fi.getOpcode() == Opcodes.GETSTATIC)) {
             thrown = Type.getType(fi.desc).getInternalName();
         } else if (prev instanceof TypeInsnNode ti && ti.getOpcode() == Opcodes.CHECKCAST) {
             thrown = ti.desc;

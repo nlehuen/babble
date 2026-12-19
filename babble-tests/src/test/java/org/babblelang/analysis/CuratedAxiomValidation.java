@@ -224,7 +224,9 @@ public final class CuratedAxiomValidation {
 
     /**
      * Validates every curated member axiom in {@code packageName}'s {@code curated.ba} against the
-     * actual public Java methods and constructors of its target class ({@code BIP019} §7).
+     * actual public Java methods and constructors of its target class ({@code BIP019} §7). A
+     * JDK-internal target class (non-public, or in a package its module does not export) matches
+     * its declared methods instead.
      */
     public static List<String> validateCuratedPackage(BuiltinAxioms axioms, String packageName) {
         AxiomData.AxiomTable table = axioms.loadPackage(packageName);
@@ -256,6 +258,16 @@ public final class CuratedAxiomValidation {
                     for (Method jm : cls.getMethods()) {
                         if (m.matches(jm)) {
                             matchedMethods.add(jm);
+                        }
+                    }
+                    if (matchedMethods.isEmpty() && isJdkInternal(cls)) {
+                        // A JDK-internal class (java.lang.CharacterData, jdk.internal.util) is only
+                        // reached by bytecode analysis, never by Babble code: match its declared
+                        // methods instead of public ones (BIP054-I1).
+                        for (Method jm : cls.getDeclaredMethods()) {
+                            if (m.matches(jm)) {
+                                matchedMethods.add(jm);
+                            }
                         }
                     }
                     if (matchedMethods.isEmpty() && cls.isInterface()) {
@@ -343,5 +355,10 @@ public final class CuratedAxiomValidation {
             }
         }
         return java.util.Collections.unmodifiableSet(packages);
+    }
+
+    private static boolean isJdkInternal(Class<?> cls) {
+        return !java.lang.reflect.Modifier.isPublic(cls.getModifiers())
+                || !cls.getModule().isExported(cls.getPackageName());
     }
 }

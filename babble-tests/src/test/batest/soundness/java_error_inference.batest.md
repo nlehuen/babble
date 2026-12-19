@@ -87,3 +87,40 @@ def f = fn nothrow (x: string?): string -> (
 )
 assert(f("a") == "a" and f(null) == "null")
 ```
+
+## Untyped catch around Integer.parseInt is nothrow: its JDK digit lookup is curated Error-free
+
+Bytecode inference already makes `parseInt` and `append` `io` on their own, so these two cases
+declare `io` and pin only the `Error` bit.
+
+```babble
+# skip babblebabble: uses Java classes
+# skip interpreter-lean: stuck: No such name: java
+# skip wasm: not portable: java.*
+def parse = fn io nothrow (s: string): int? -> (try (java.lang.Integer.parseInt(s)) catch (null))
+assert(parse("12") == 12 and parse("x") == null)
+```
+
+## Untyped catch around String.substring is nothrow: its bounds-check formatter is curated Error-free
+
+```babble
+# skip babblebabble: uses Java classes
+# skip interpreter-lean: stuck: No such name: java
+# skip wasm: not portable: java.*
+def sub = fn nothrow (s: string): string? -> (
+    try (java.lang.String(s).substring(1)) catch (null)
+)
+assert(sub("ab") == "b" and sub("") == null)
+```
+
+## Untyped catch around StringBuilder.append is nothrow: it reaches the same bounds check
+
+```babble
+# skip babblebabble: uses Java classes
+# skip interpreter-lean: stuck: No such name: java
+# skip wasm: not portable: java.*
+def app = fn io nothrow (s: string): string -> (
+    try (java.lang.StringBuilder().append(s).toString()) catch ("")
+)
+assert(app("ab") == "ab")
+```
