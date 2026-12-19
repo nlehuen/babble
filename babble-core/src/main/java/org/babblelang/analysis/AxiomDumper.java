@@ -117,6 +117,9 @@ public final class AxiomDumper {
         if (effective.isDeeplyImmutable(cls)) {
             sb.append(" immutable");
         }
+        if (effective.isUnordered(cls)) {
+            sb.append(" unordered");
+        }
         List<Method> instanceMethods = new ArrayList<>();
         List<Method> staticMethods = new ArrayList<>();
         for (Method m : cls.getDeclaredMethods()) {
@@ -311,6 +314,7 @@ public final class AxiomDumper {
             if (view) words.add("view");
             if (shallow) words.add("shallow");
             if (fresh) words.add("fresh");
+            if (curated != null && curated.aliasesElements()) words.add("aliasesElements");
             if (foldable) words.add("foldable");
             if (returnBound != null
                     && returnBound.keyword() != null

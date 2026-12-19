@@ -78,6 +78,7 @@ final class AxiomParser {
             boolean exact = false;
             boolean nullMarked = false;
             boolean immutable = false;
+            boolean unordered = false;
             boolean send = false;
             boolean sync = false;
             for (org.antlr.v4.runtime.Token w : typeCtx.classWords) {
@@ -96,6 +97,11 @@ final class AxiomParser {
                         if (immutable)
                             errors.report("Duplicate axiom class modifier: immutable", ctx);
                         immutable = true;
+                    }
+                    case "unordered" -> {
+                        if (unordered)
+                            errors.report("Duplicate axiom class modifier: unordered", ctx);
+                        unordered = true;
                     }
                     case "send" -> {
                         if (send) errors.report("Duplicate axiom class modifier: send", ctx);
@@ -139,6 +145,7 @@ final class AxiomParser {
                             exact,
                             nullMarked,
                             immutable,
+                            unordered,
                             send || sync || immutable,
                             sync || immutable,
                             List.copyOf(members)),
@@ -297,6 +304,7 @@ final class AxiomParser {
         boolean view = false;
         boolean shallow = false;
         boolean storesCallback = false;
+        boolean aliasesElements = false;
         boolean fresh = false;
         boolean foldable = false;
         ReturnBound returnBound = ReturnBound.NONE;
@@ -329,6 +337,7 @@ final class AxiomParser {
                         fresh = true;
                         uniqueReturn = true;
                     }
+                    case "aliasesElements" -> aliasesElements = true;
                     case "foldable" -> foldable = true;
                     case "nonneg", "positive", "nonzero" -> {
                         ReturnBound rb =
@@ -584,7 +593,8 @@ final class AxiomParser {
                 readParams,
                 curated,
                 callingParams,
-                storesCallback);
+                storesCallback,
+                aliasesElements);
     }
 
     static Map<String, String> buildClassTypeVars(

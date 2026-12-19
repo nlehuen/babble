@@ -155,6 +155,15 @@ public final class BuiltinAxioms {
     }
 
     /**
+     * Whether a curated axiom marks the Java method {@code aliasesElements}: the container it
+     * returns holds its arguments as elements ({@code BIP054-D1}).
+     */
+    boolean aliasesElements(Class<?> owner, String methodName) {
+        AxiomData.MemberAxiom ax = methodAxiom(owner, methodName, null);
+        return ax != null && ax.aliasesElements();
+    }
+
+    /**
      * Curated {@link AxiomData.MemberAxiom} for a Java constructor, or {@code null} if none
      * applies.
      */
@@ -300,6 +309,19 @@ public final class BuiltinAxioms {
                 c ->
                         AxiomData.lookupClassFlag(
                                 c, this::directClassAxiom, AxiomData.ClassAxiom::send));
+    }
+
+    /**
+     * Whether a Java class itself is declared {@code unordered} by a curated axiom: it iterates in
+     * hash or identity order ({@code BIP054-D1}). Not inherited: {@code LinkedHashMap} extends
+     * {@code HashMap} yet iterates in insertion order.
+     */
+    public boolean isUnordered(Class<?> cls) {
+        if (isEmpty() || cls == null) {
+            return false;
+        }
+        AxiomData.ClassAxiom ca = directClassAxiom(cls);
+        return ca != null && ca.unordered();
     }
 
     /** Whether a Java class is declared {@code sync} (or {@code immutable}) by a curated axiom. */

@@ -984,7 +984,7 @@ final class OperatorAndLoopEffectAnalyzer {
                             w.recordTargetMutation(
                                     iterOrig, iterableExpr, "iterator", iterableExpr, false);
                         }
-                        Type unorderedKey = JavaEffectResolver.unorderedHashKeyType(iterType);
+                        Type unorderedKey = ec.javaResolver.unorderedHashKeyType(iterType);
                         if (unorderedKey != null) {
                             w.applyEffects(ec.javaResolver.hashCodeProfile(unorderedKey));
                         }

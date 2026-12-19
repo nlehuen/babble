@@ -1,6 +1,6 @@
 # Curated axioms for java.util.concurrent (BIP043-I2)
 
-axiom java.util.concurrent.ConcurrentHashMap of (K, V): class notnull send sync (
+axiom java.util.concurrent.ConcurrentHashMap of (K, V): class notnull unordered send sync (
     def clear: fn mut threadsafe (): void
     def containsKey: fn volatile threadsafe (key: any!): bool
     def get: fn volatile threadsafe (key: any!): V?
@@ -12,6 +12,10 @@ axiom java.util.concurrent.ConcurrentHashMap of (K, V): class notnull send sync 
 ) static (
     def new: fn fresh ()
     def new: fn fresh (initialCapacity: int)
+)
+
+# A ConcurrentHashMap key set iterates in the map's hash-bucket order (BIP054-D1).
+axiom java.util.concurrent.ConcurrentHashMap.KeySetView of (K, V): class unordered (
 )
 
 axiom java.util.concurrent.CopyOnWriteArrayList of E: class notnull send sync (
