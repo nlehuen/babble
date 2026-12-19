@@ -151,6 +151,22 @@ public class JavaErrorAnalyzerTestCase {
 
         static int counter;
 
+        static void throwsAssigned() {
+            throw failure = new IllegalStateException("assigned");
+        }
+
+        static int readsBadInit() {
+            return BadInit.VALUE;
+        }
+
+        static int readsGoodInit() {
+            return GoodInit.VALUE;
+        }
+
+        static Object allocatesBadInit() {
+            return new BadInitSub();
+        }
+
         Fixtures() {}
 
         Fixtures(int x) {
@@ -158,6 +174,35 @@ public class JavaErrorAnalyzerTestCase {
                 throw new LinkageError("negative");
             }
         }
+
+        static final class BadInit {
+            static final int VALUE;
+
+            static {
+                if (Boolean.getBoolean("babble.test.neverSet")) {
+                    throw new LinkageError("init");
+                }
+                VALUE = 1;
+            }
+        }
+
+        static final class GoodInit {
+            static final int VALUE;
+
+            static {
+                VALUE = "a".length();
+            }
+        }
+
+        static class BadInitBase {
+            static {
+                if (Boolean.getBoolean("babble.test.neverSet")) {
+                    throw new LinkageError("init");
+                }
+            }
+        }
+
+        static final class BadInitSub extends BadInitBase {}
 
         abstract static class Base {
             abstract int value();
@@ -190,6 +235,8 @@ public class JavaErrorAnalyzerTestCase {
         assertTrue(throwsError("throwsCast", Object.class));
         assertTrue(throwsError("throwsConditional", boolean.class));
         assertFalse(throwsError("throwsField"));
+        // A PUTSTATIC does not produce the thrown value, so its type is not trusted.
+        assertTrue(throwsError("throwsAssigned"));
     }
 
     @Test
@@ -197,6 +244,18 @@ public class JavaErrorAnalyzerTestCase {
         assertFalse(throwsError("withFinally", int.class));
         assertFalse(throwsError("synchronizedBlock", Object.class, int.class));
         assertFalse(throwsError("asserts", int.class));
+    }
+
+    @Test
+    public void classpathStaticInitializersAreWalked() throws Exception {
+        assertTrue(throwsError("readsBadInit"));
+        assertFalse(throwsError("readsGoodInit"));
+        assertTrue(throwsError("allocatesBadInit"));
+        // A sealed JDK hierarchy (AbstractStringBuilder) is walked through its implementations,
+        // and the JDK's own initializers are assumed to succeed.
+        assertFalse(throwsError(StringBuilder.class.getMethod("append", String.class)));
+        assertFalse(throwsError(String.class.getMethod("substring", int.class)));
+        assertFalse(throwsError(Integer.class.getMethod("parseInt", String.class)));
     }
 
     @Test

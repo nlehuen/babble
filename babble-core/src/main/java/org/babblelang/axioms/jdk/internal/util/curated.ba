@@ -1,0 +1,8 @@
+# Curated axioms for jdk.internal.util (BIP054-I1)
+
+# The package is not exported, so only the JDK's own index checks (String.substring,
+# StringBuilder.append, Integer.parseInt, Objects.checkIndex) reach outOfBounds, with the JDK's own
+# exception formatters: it builds the exception its caller throws, and throws nothing itself.
+axiom jdk.internal.util.Preconditions: class static (
+    def outOfBounds: fn pure nothrow
+)

@@ -17,7 +17,16 @@ axiom java.lang.Character: class notnull static (
     def getName: fn ... (codePoint: int): string?
 )
 
+# CharacterData is package-private: its only implementations are the JDK's own per-plane tables,
+# whose digit lookup returns -1 rather than throwing (Integer.parseInt, BIP054-I1).
+axiom java.lang.CharacterData: class (
+    def digit: fn pure nothrow
+)
+
+# desiredAssertionStatus is what javac's $assertionsDisabled initializer calls; the class loader's
+# assertion settings can change until then, hence volatile (BIP054-I1).
 axiom java.lang.Class of T: class (
+    def desiredAssertionStatus: fn volatile nothrow (): bool
     def getCanonicalName: fn nothrow (): string?
     def getName: fn nothrow (): string!
     def getSimpleName: fn nothrow (): string!
