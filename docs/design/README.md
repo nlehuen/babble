@@ -88,6 +88,7 @@ Whenever a BIP is added, changes status, or adds a dependency/amendment/superses
 |------------|-------------------------------------------------------------------------------------------------------|------------|------------------------------------------------------------------------------------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | **BIP015** | [Keeping the AST in the front end](01-drafts/bip015_ast-in-the-front-end.md)                          | 2026-11-19 | Draft (`BIP015-Q1`, `BIP015-Q3`–`Q8` open; `BIP015-Q2` moot)                                   | Keeps the AST on the front-end side (`BIP053-I1` already achieved §1.1 layering across all front-end analyzers + `HirBuilder`, `BIP043-I1` made `Interpreter` thread-safe, and `BIP035-I1`–`I5` + `BIP062-I2`/`I7` + `BIP069` proved Option 6), narrowing the front-end decision to Option 1 (keep ANTLR4) vs. Option 6 (port `babblebabble`'s Pratt parser to Java) ahead of `BIP026-P2` (`RM063`).                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | **BIP050** | [Compiling Babble to native (`cosmoc++` & Cosmopolitan APE)](01-drafts/bip050_compiling-to-native.md) | 2026-11-30 | Draft (`BIP050-D1`–`D9` prototype findings; `BIP050-Q10`–`Q13` open; `BIP050-P1`–`P5` planned) | Draft native AOT compilation via pure-Java `HIR` → restricted C++17 ("C with 4 features") + `cosmoc++` / Cosmopolitan Libc (`cosmopolitan.a`) in a future `babble-backend-native` (`AotBackend` SPI). A working December 2026 prototype (`BIP050-P1`–`P5`) validated sub-2 ms cold starts, `81×` lower RSS than JVM, `2.68×` faster `babble-zstd` roundtrip, 2×3 smart pointers + negative-offset cycle ring, `<= 192` B `PodRecord` unboxing, `bcall<SiteId>` EH, Abseil SwissTables + `$ITable` property getters (`4.77×` `babblebabble` speedup), and `0`-heap `ESP32` (`3.16 KiB` SRAM), then returned to Draft (`BIP050-Q10`–`Q13`) because downstream C++ compilation latency bottlenecked iteration and CI during active language evolution; post-stabilization revival (`BIP050-P1`–`P5`) is sequenced in Wave 5 (`RM064`). |
+| **BIP072** | [Real parallelism on WebAssembly with a worker pool](01-drafts/bip072_wasm-parallelism-on-workers.md) | 2026-12-19 | Draft (`BIP072-D1`–`D9` proposed; `BIP072-Q1`–`Q8` open; `BIP072-P1`–`P3` planned)             | Runs `std/parallel` combinators, then `parallel (...)` branches, on several cores in `-target wasm-js` programs: a pool of workers each instantiating the same module without running its top-level code, captures and results copied by linker-generated serializers (sound because every `Sync` value is deeply immutable on WebAssembly), immutable module globals installed per worker, identity round trips, `Atomics.wait` blocking with sequential fallback, and `ParallelSupport`'s chunk protocol. `BIP072-P1` covers ranges and primitive arrays (parallel `examples/raytracer` rows); shared-everything threads are the long-term target (`BIP072-P3`).                                                                                                                                                                  |
 
 ### Decided (`02-decided/`)
 
@@ -265,6 +266,7 @@ flowchart BT
     BIP069["BIP069\nGrammar consistency refresh"]
     BIP070["BIP070\nReal threads in babblebabble"]
     BIP071["BIP071\nWasm .wat golden observations"]
+    BIP072["BIP072\nWasm parallelism on workers"]
 
     %% Supersedes
     BIP008 ==>|supersedes| BIP003
@@ -380,6 +382,8 @@ flowchart BT
     BIP070 -.->|amends| BIP043
     BIP070 -.->|amends| BIP052
     BIP071 -.->|amends| BIP025
+    BIP072 -.->|amends| BIP025
+    BIP072 -.->|amends| BIP043
 
     %% Depends on (transitively reduced)
     BIP002 --> BIP001
@@ -493,6 +497,8 @@ flowchart BT
     BIP069 --> BIP059
     BIP069 --> BIP062
     BIP070 --> BIP067
+    BIP072 --> BIP043
+    BIP072 --> BIP067
     BIP071 --> BIP061
 
     %% Status color classes
@@ -505,7 +511,7 @@ flowchart BT
     class BIP002,BIP004,BIP005,BIP006,BIP008,BIP011,BIP013,BIP017,BIP019,BIP020,BIP021,BIP022,BIP023,BIP024,BIP025,BIP028,BIP029,BIP030,BIP031,BIP034,BIP036,BIP038,BIP040,BIP041,BIP042,BIP043,BIP047,BIP048,BIP051,BIP052,BIP053,BIP055,BIP056,BIP057,BIP059,BIP060,BIP061,BIP062,BIP063,BIP064,BIP065,BIP066,BIP067,BIP069 implemented
     class BIP026,BIP032,BIP035,BIP046,BIP054,BIP070,BIP071 partial
     class BIP018,BIP033 decided
-    class BIP015,BIP050 draft
+    class BIP015,BIP050,BIP072 draft
     class BIP001,BIP003,BIP007,BIP009,BIP010,BIP012,BIP014,BIP016,BIP027,BIP037,BIP039,BIP049,BIP058,BIP068 archived
     class BIP044,BIP045 reference
 
@@ -581,6 +587,7 @@ flowchart BT
     click BIP069 "04-implemented/bip069_grammar-consistency-and-readability.md"
     click BIP070 "03-in-progress/bip070_real-threads-in-babblebabble.md"
     click BIP071 "03-in-progress/bip071_observations-from-wasm-wat-golden-inspection.md"
+    click BIP072 "01-drafts/bip072_wasm-parallelism-on-workers.md"
 ```
 
 ## Milestones done
