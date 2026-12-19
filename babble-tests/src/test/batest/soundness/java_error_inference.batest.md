@@ -69,6 +69,7 @@ Function f declared nothrow violates nothrow guarantee
 ```babble
 # skip babblebabble: uses Java classes
 # skip interpreter-lean: stuck: No such name: java
+# skip wasm: not portable: java.*
 def f = fn nothrow (a: int, b: int): int -> (
     try (java.lang.Math.floorDiv(a, b)) catch (-1)
 )
@@ -80,6 +81,7 @@ assert(f(7, 2) == 3 and f(-7, 2) == -4 and f(1, 0) == -1)
 ```babble
 # skip babblebabble: uses Java classes
 # skip interpreter-lean: stuck: No such name: java
+# skip wasm: not portable: java.*
 def f = fn nothrow (x: string?): string -> (
     try (java.util.Objects.requireNonNull(x) as string) catch ("null")
 )
