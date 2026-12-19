@@ -283,9 +283,11 @@ public final class AxiomDumper {
         sb.append("    def ").append(name).append(": fn");
 
         // Effect & member words in canonical order (§3.4)
+        boolean aliasesElements = curated != null && curated.aliasesElements();
         List<String> words = new ArrayList<>();
         if (eff.isIO() || eff.isUnconstrained()) {
             words.add("io");
+            if (aliasesElements) words.add("aliasesElements");
         } else {
             if (eff.isVolatile()) {
                 words.add("volatile");
@@ -314,7 +316,7 @@ public final class AxiomDumper {
             if (view) words.add("view");
             if (shallow) words.add("shallow");
             if (fresh) words.add("fresh");
-            if (curated != null && curated.aliasesElements()) words.add("aliasesElements");
+            if (aliasesElements) words.add("aliasesElements");
             if (foldable) words.add("foldable");
             if (returnBound != null
                     && returnBound.keyword() != null

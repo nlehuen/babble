@@ -215,13 +215,13 @@ final class AxiomBuiltinParser {
                 case "monotone" -> explicit.add(Effect.MONOTONE);
                 case "injective" -> explicit.add(Effect.INJECTIVE);
                 case "view",
-                                "shallow",
-                                "fresh",
-                                "aliasesElements",
-                                "foldable",
-                                "nonneg",
-                                "positive",
-                                "nonzero" ->
+                        "shallow",
+                        "fresh",
+                        "aliasesElements",
+                        "foldable",
+                        "nonneg",
+                        "positive",
+                        "nonzero" ->
                         errors.report(
                                 "Java member word '"
                                         + w.getText()
