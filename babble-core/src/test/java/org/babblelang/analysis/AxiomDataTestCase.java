@@ -81,7 +81,7 @@ public class AxiomDataTestCase {
                     "fixture.Sub", Sub.class,
                     "fixture.Marker", Marker.class);
 
-    private static final AxiomData.ClassResolver RESOLVER =
+    private static final AxiomParser.ClassResolver RESOLVER =
             path -> FIXTURES.get(String.join(".", path));
 
     private static final String SOURCE =
@@ -104,13 +104,13 @@ public class AxiomDataTestCase {
             )
             """;
 
-    private static List<AxiomData.ParsedAxiom> parseAll(String source, List<String> errors)
+    private static List<AxiomParser.ParsedAxiom> parseAll(String source, List<String> errors)
             throws Exception {
         BabbleParser.FileContext file = BabbleScriptEngine.parseSource(source, "axioms.ba");
-        List<AxiomData.ParsedAxiom> out = new ArrayList<>();
+        List<AxiomParser.ParsedAxiom> out = new ArrayList<>();
         for (BabbleParser.ExpressionContext expr : file.expression()) {
             out.add(
-                    AxiomData.parse(
+                    AxiomParser.parse(
                             (BabbleParser.AxiomExpressionContext) expr,
                             RESOLVER,
                             false,
@@ -122,7 +122,7 @@ public class AxiomDataTestCase {
     private static AxiomData.AxiomTable table() throws Exception {
         List<String> errors = new ArrayList<>();
         AxiomData.Builder builder = new AxiomData.Builder();
-        for (AxiomData.ParsedAxiom p : parseAll(SOURCE, errors)) {
+        for (AxiomParser.ParsedAxiom p : parseAll(SOURCE, errors)) {
             builder.addClassAxiom(p.classAxiom());
         }
         assertEquals(List.of(), errors);
@@ -376,13 +376,13 @@ public class AxiomDataTestCase {
     public void testBuilderDetectsConflictingMembers() throws Exception {
         AxiomData.Builder builder = new AxiomData.Builder();
         List<String> errors = new ArrayList<>();
-        for (AxiomData.ParsedAxiom p : parseAll(SOURCE, errors)) {
+        for (AxiomParser.ParsedAxiom p : parseAll(SOURCE, errors)) {
             builder.addClassAxiom(p.classAxiom());
         }
         assertTrue(builder.hasClassAxiom(Base.class));
         assertFalse(builder.hasClassAxiom(Inheriting.class));
 
-        List<AxiomData.ParsedAxiom> candidates =
+        List<AxiomParser.ParsedAxiom> candidates =
                 parseAll(
                         """
                         axiom fixture.Base.size: fn volatile (): int

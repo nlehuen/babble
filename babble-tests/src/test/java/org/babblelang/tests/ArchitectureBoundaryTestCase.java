@@ -74,6 +74,7 @@ public class ArchitectureBoundaryTestCase {
                     "org/babblelang/analysis/model/IntBounds",
                     "org/babblelang/analysis/model/IntBoundsArithmetic",
                     "org/babblelang/analysis/model/LoweringTargets",
+                    "org/babblelang/analysis/AxiomData",
                     "org/babblelang/analysis/FieldInitAnalysis",
                     "org/babblelang/analysis/TailCalls",
                     "org/babblelang/analysis/TypeHierarchyIndex",

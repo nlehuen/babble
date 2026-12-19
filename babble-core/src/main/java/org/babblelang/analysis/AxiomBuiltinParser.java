@@ -65,12 +65,12 @@ final class AxiomBuiltinParser {
      * foo: overload (fn ..., fn ...)}) into a {@link Type.Function} or {@link Type.Overloaded}.
      */
     static Type parseBabbleBuiltinAxiom(
-            BabbleParser.AxiomExpressionContext ctx, AxiomData.ErrorSink errors) {
-        if (AxiomData.isBabbleFunctionAxiom(ctx)) {
+            BabbleParser.AxiomExpressionContext ctx, AxiomParser.ErrorSink errors) {
+        if (AxiomParser.isBabbleFunctionAxiom(ctx)) {
             return parseBabbleAxiomFunction(ctx, t -> resolveStandaloneType(t, errors), errors);
         }
-        String name = AxiomData.babbleName(ctx);
-        if (name == null || !AxiomData.isBabbleValueAxiom(ctx)) {
+        String name = AxiomParser.babbleName(ctx);
+        if (name == null || !AxiomParser.isBabbleValueAxiom(ctx)) {
             return null;
         }
         if (ctx.EXPORT() != null) {
@@ -97,7 +97,7 @@ final class AxiomBuiltinParser {
             String setName,
             List<BabbleParser.TypeContext> typeList,
             ParserRuleContext at,
-            AxiomData.ErrorSink errors) {
+            AxiomParser.ErrorSink errors) {
         List<Type.Function> alts = new ArrayList<>();
         boolean failed = false;
         for (BabbleParser.TypeContext operand : typeList) {
@@ -132,14 +132,14 @@ final class AxiomBuiltinParser {
     static Type.Function parseBabbleAxiomFunction(
             BabbleParser.AxiomExpressionContext ctx,
             java.util.function.Function<BabbleParser.TypeContext, Type> typeResolver,
-            AxiomData.ErrorSink errors) {
+            AxiomParser.ErrorSink errors) {
         String name =
-                AxiomData.isWasmImportAxiom(ctx)
+                AxiomParser.isWasmImportAxiom(ctx)
                         ? "wasm."
-                                + AxiomData.wasmImportModule(ctx)
+                                + AxiomParser.wasmImportModule(ctx)
                                 + "."
-                                + AxiomData.wasmImportName(ctx)
-                        : AxiomData.babbleName(ctx);
+                                + AxiomParser.wasmImportName(ctx)
+                        : AxiomParser.babbleName(ctx);
         if (name == null) {
             return null;
         }
@@ -183,7 +183,7 @@ final class AxiomBuiltinParser {
             BabbleParser.TypeContext retTypeCtx,
             ParserRuleContext ownerCtx,
             java.util.function.Function<BabbleParser.TypeContext, Type> typeResolver,
-            AxiomData.ErrorSink errors) {
+            AxiomParser.ErrorSink errors) {
         boolean io = false;
         boolean explicitVolatile = false;
         boolean mutThis = false;
@@ -314,7 +314,7 @@ final class AxiomBuiltinParser {
     }
 
     /** Standalone type resolver for {@code builtins.ba} (no {@link TypeChecker} required). */
-    static Type resolveStandaloneType(BabbleParser.TypeContext ctx, AxiomData.ErrorSink errors) {
+    static Type resolveStandaloneType(BabbleParser.TypeContext ctx, AxiomParser.ErrorSink errors) {
         if (ctx == null || ctx.unionType() == null) {
             return Type.NULLABLE_ANY;
         }
@@ -336,7 +336,7 @@ final class AxiomBuiltinParser {
     }
 
     private static Type resolveStandaloneNullable(
-            BabbleParser.NullableTypeContext ctx, AxiomData.ErrorSink errors) {
+            BabbleParser.NullableTypeContext ctx, AxiomParser.ErrorSink errors) {
         if (ctx instanceof BabbleParser.NonParenTypeContext nonParen) {
             return resolveStandaloneNonParen(nonParen.nonParenNullableType(), errors);
         }
@@ -349,7 +349,7 @@ final class AxiomBuiltinParser {
     }
 
     private static Type applyStandaloneNullMod(
-            Type base, Token nullMod, ParserRuleContext at, AxiomData.ErrorSink errors) {
+            Type base, Token nullMod, ParserRuleContext at, AxiomParser.ErrorSink errors) {
         if (base == Type.ERROR || nullMod == null) {
             return base;
         }
@@ -365,7 +365,7 @@ final class AxiomBuiltinParser {
     }
 
     private static Type resolveStandaloneNonParen(
-            BabbleParser.NonParenNullableTypeContext ctx, AxiomData.ErrorSink errors) {
+            BabbleParser.NonParenNullableTypeContext ctx, AxiomParser.ErrorSink errors) {
         if (ctx instanceof BabbleParser.NullTypeContext) {
             return Type.NULL;
         }
@@ -452,7 +452,7 @@ final class AxiomBuiltinParser {
     }
 
     private static Type.Function parseStandaloneFunctionType(
-            BabbleParser.FunctionTypeContext fnCtx, AxiomData.ErrorSink errors) {
+            BabbleParser.FunctionTypeContext fnCtx, AxiomParser.ErrorSink errors) {
         return buildFunctionType(
                 EffectModifiers.effectPrefixTokens(fnCtx.effectPrefix()),
                 "<builtin>",
@@ -467,9 +467,9 @@ final class AxiomBuiltinParser {
             BabbleParser.AxiomExpressionContext ctx,
             Type.Function fn,
             LoweringMetadata lowering,
-            AxiomData.ErrorSink errors) {
-        String mod = AxiomData.wasmImportModule(ctx);
-        String name = AxiomData.wasmImportName(ctx);
+            AxiomParser.ErrorSink errors) {
+        String mod = AxiomParser.wasmImportModule(ctx);
+        String name = AxiomParser.wasmImportName(ctx);
         int n = fn.parameters().size();
         PrimitiveKind[] pKinds = new PrimitiveKind[n];
         boolean[] pStrings = new boolean[n];
