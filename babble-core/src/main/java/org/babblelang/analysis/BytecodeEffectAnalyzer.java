@@ -1662,7 +1662,7 @@ public final class BytecodeEffectAnalyzer {
         return true;
     }
 
-    private static ClassNode loadClassNode(String ownerInternal, ClassLoader loader) {
+    static ClassNode loadClassNode(String ownerInternal, ClassLoader loader) {
         Map<String, ClassNode> byName;
         if (loader == null) {
             byName = BOOTSTRAP_CLASS_NODES;
@@ -1712,7 +1712,7 @@ public final class BytecodeEffectAnalyzer {
         }
     }
 
-    private static Class<?> loadClass(String internalName, ClassLoader loader) {
+    static Class<?> loadClass(String internalName, ClassLoader loader) {
         try {
             String binary = internalName.replace('/', '.');
             return loader != null ? Class.forName(binary, false, loader) : Class.forName(binary);
@@ -1721,7 +1721,7 @@ public final class BytecodeEffectAnalyzer {
         }
     }
 
-    private static Method findReflectedMethod(Class<?> cls, String name, String desc) {
+    static Method findReflectedMethod(Class<?> cls, String name, String desc) {
         for (Method m : cls.getMethods()) {
             if (m.getName().equals(name) && Type.getMethodDescriptor(m).equals(desc)) {
                 return m;
@@ -1737,7 +1737,7 @@ public final class BytecodeEffectAnalyzer {
         return null;
     }
 
-    private static Constructor<?> findReflectedConstructor(Class<?> cls, String desc) {
+    static Constructor<?> findReflectedConstructor(Class<?> cls, String desc) {
         for (Constructor<?> c : cls.getDeclaredConstructors()) {
             if (Type.getConstructorDescriptor(c).equals(desc)) {
                 return c;

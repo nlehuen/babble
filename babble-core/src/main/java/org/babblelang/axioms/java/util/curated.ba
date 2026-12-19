@@ -17,7 +17,7 @@ axiom java.util.ArrayList of E: class static (
 )
 
 axiom java.util.Arrays: class static (
-    def asList: fn of T view (a: array! of T): java.util.List! of T
+    def asList: fn of T view aliasesElements (a: array! of T): java.util.List! of T
     def copyOf: fn ... (original: array! of byte, newLength: int): array! of byte
     def copyOf: fn ... (original: array! of char, newLength: int): array! of char
     def copyOf: fn ... (original: array! of double, newLength: int): array! of double
@@ -71,20 +71,20 @@ axiom java.util.Collection of E: class notnull (
 axiom java.util.Collections: class static (
     def emptyEnumeration: fn of T ...: java.util.Enumeration! of T
     def emptyIterator: fn of T ...: java.util.Iterator! of T
-    def emptyList: fn of T ...: java.util.List! of T
+    def emptyList: fn of T ... aliasesElements: java.util.List! of T
     def emptyListIterator: fn of T ...: java.util.ListIterator! of T
-    def emptyMap: fn of (K, V) ...: java.util.Map! of (K, V)
+    def emptyMap: fn of (K, V) ... aliasesElements: java.util.Map! of (K, V)
     def emptyNavigableMap: fn of (K, V) ...: java.util.NavigableMap! of (K, V)
     def emptyNavigableSet: fn of T ...: java.util.NavigableSet! of T
-    def emptySet: fn of T ...: java.util.Set! of T
+    def emptySet: fn of T ... aliasesElements: java.util.Set! of T
     def emptySortedMap: fn of (K, V) ...: java.util.SortedMap! of (K, V)
     def emptySortedSet: fn of T ...: java.util.SortedSet! of T
-    def nCopies: fn of T ... (n: int, o: T): java.util.List! of T
+    def nCopies: fn of T ... aliasesElements (n: int, o: T): java.util.List! of T
     def reverseOrder: fn of T ... (): java.util.Comparator! of T
     def reverseOrder: fn of T ... (cmp: java.util.Comparator? of T): java.util.Comparator! of T
-    def singleton: fn of T ... (o: T): java.util.Set! of T
-    def singletonList: fn of T ... (o: T): java.util.List! of T
-    def singletonMap: fn of (K, V) ... (key: K, value: V): java.util.Map! of (K, V)
+    def singleton: fn of T ... aliasesElements (o: T): java.util.Set! of T
+    def singletonList: fn of T ... aliasesElements (o: T): java.util.List! of T
+    def singletonMap: fn of (K, V) ... aliasesElements (key: K, value: V): java.util.Map! of (K, V)
     def synchronizedCollection: fn of T view (c: java.util.Collection! of T): java.util.Collection! of T
     def synchronizedList: fn of T view (xs: java.util.List! of T): java.util.List! of T
     def synchronizedMap: fn of (K, V) view (m: java.util.Map! of (K, V)): java.util.Map! of (K, V)
@@ -115,18 +115,23 @@ axiom java.util.Formattable: class (
     def formatTo: fn volatile (formatter: mut java.util.Formatter?, flags: int, width: int, precision: int): void
 )
 
-axiom java.util.HashMap of (K, V): class static (
+# unordered: HashMap, HashSet, Hashtable, IdentityHashMap and WeakHashMap iterate in hash-bucket
+# order, which is volatile unless the keys hash deterministically (BIP032 J2, BIP054-D1).
+axiom java.util.HashMap of (K, V): class unordered static (
     def new: fn shared
 )
 
-axiom java.util.HashSet of E: class static (
+axiom java.util.HashSet of E: class unordered static (
     def new: fn shared
+)
+
+axiom java.util.Hashtable of (K, V): class unordered (
 )
 
 # IdentityHashMap hashes and iterates by System.identityHashCode, which varies across runs, and
 # compares keys and values by reference: strings, records, ranges and boxed scalars have no stable
 # identity (-O2 CSE merges equal value-type allocations), so every lookup and update is volatile (BIP032 round 23).
-axiom java.util.IdentityHashMap of (K, V): class notnull (
+axiom java.util.IdentityHashMap of (K, V): class notnull unordered (
     def compute: fn volatile mut shared shallow storesCallback calling remappingFunction (key: shared K, remappingFunction: java.util.function.BiFunction! of (K, V?, V?)): V?
     def computeIfAbsent: fn volatile mut shared shallow storesCallback calling mappingFunction (key: shared K, mappingFunction: java.util.function.Function! of (K, V)): V?
     def computeIfPresent: fn volatile mut shared shallow storesCallback calling remappingFunction (key: K, remappingFunction: java.util.function.BiFunction! of (K, V, V?)): V?
@@ -190,6 +195,9 @@ axiom java.util.List of E: class notnull send (
     def set: fn mut shallow (index: int, element: shared E): E
     def sort: fn mut shallow (c: java.util.Comparator? of E): void
     def subList: fn view (fromIndex: int, toIndex: int): java.util.List! of E
+) static (
+    def copyOf: fn of T ... aliasesElements: java.util.List! of T
+    def of: fn of T ... aliasesElements: java.util.List! of T
 )
 
 # QUESTIONABLE: enforced on Babble classes, but assumes every Java ListIterator implementation obeys core iterator effects
@@ -230,6 +238,9 @@ axiom java.util.Map of (K, V): class notnull send (
     def size: fn (): int
     def toString: fn (): string!
     def values: fn nothrow view (): java.util.Collection! of V
+) static (
+    def copyOf: fn of (A, B) ... aliasesElements: java.util.Map! of (A, B)
+    def of: fn of (A, B) ... aliasesElements: java.util.Map! of (A, B)
 )
 
 # getKey and getValue are not nothrow: an IdentityHashMap or EnumMap entry throws
@@ -350,6 +361,9 @@ axiom java.util.ServiceLoader of S: class notnull (
 )
 
 axiom java.util.Set of E: class notnull send (
+) static (
+    def copyOf: fn of T ... aliasesElements: java.util.Set! of T
+    def of: fn of T ... aliasesElements: java.util.Set! of T
 )
 
 axiom java.util.SortedMap of (K, V): class notnull send (
@@ -384,7 +398,7 @@ axiom java.util.TreeSet of E: class static (
 )
 
 # WeakHashMap polls a ReferenceQueue (GC-dependent volatile state) and mutates on reads.
-axiom java.util.WeakHashMap of (K, V): class notnull (
+axiom java.util.WeakHashMap of (K, V): class notnull unordered (
     def clear: fn volatile mut shared shallow (): void
     def containsKey: fn volatile mut (key: any?): bool
     def containsValue: fn volatile mut (value: any?): bool

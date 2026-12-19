@@ -86,6 +86,7 @@ public class AxiomsTestCase {
         Assertions.assertFalse(empty.nullMarked(String.class));
         Assertions.assertFalse(empty.nullMarked(java.util.List.class));
         Assertions.assertFalse(empty.isDeeplyImmutable(java.util.Map.Entry.class));
+        Assertions.assertFalse(empty.isUnordered(java.util.HashMap.class));
         Assertions.assertTrue(empty.builtins().isEmpty());
 
         Method mathSqrt = Math.class.getMethod("sqrt", double.class);
@@ -216,6 +217,28 @@ public class AxiomsTestCase {
                 listDump.startsWith("axiom java.util.ArrayList of E: class notnull (\n"), listDump);
         Assertions.assertTrue(
                 listDump.contains("def add: fn mut shallow (p0: shared any!): bool"), listDump);
+
+        // BIP054-D1: unordered is the named class's own flag, and aliasesElements round-trips.
+        Assertions.assertTrue(BuiltinAxioms.standard().isUnordered(java.util.HashMap.class));
+        Assertions.assertFalse(BuiltinAxioms.standard().isUnordered(java.util.LinkedHashMap.class));
+        Assertions.assertFalse(BuiltinAxioms.standard().isUnordered(java.util.TreeMap.class));
+        String hashDump = AxiomDumper.dumpClass(java.util.HashMap.class, BuiltinAxioms.standard());
+        Assertions.assertEquals(
+                List.of(), CuratedAxiomValidation.checkCanonicalOrder(hashDump, "HashMap"));
+        Assertions.assertTrue(hashDump.contains(": class notnull unordered ("), hashDump);
+        String linkedDump =
+                AxiomDumper.dumpClass(java.util.LinkedHashMap.class, BuiltinAxioms.standard());
+        Assertions.assertFalse(linkedDump.contains("unordered"), linkedDump);
+        String collectionsDump =
+                AxiomDumper.dumpClass(java.util.Collections.class, BuiltinAxioms.standard());
+        Assertions.assertEquals(
+                List.of(),
+                CuratedAxiomValidation.checkCanonicalOrder(collectionsDump, "Collections"));
+        Assertions.assertTrue(
+                collectionsDump
+                        .lines()
+                        .anyMatch(l -> l.contains("def nCopies:") && l.contains("aliasesElements")),
+                collectionsDump);
     }
 
     @Test

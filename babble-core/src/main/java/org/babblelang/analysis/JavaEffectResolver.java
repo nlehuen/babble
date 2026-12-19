@@ -487,9 +487,9 @@ final class JavaEffectResolver {
                                     : toStringProfile(element);
             acc = acc.intersect(elementProfile);
         }
-        // Unordered hash collections (`HashSet`, `HashMap`, `Hashtable`) iterate in hash-bucket
-        // order during `toString()`, so identity-hashed elements/keys make `toString()` volatile
-        // (BIP032 J2).
+        // `unordered` hash collections (`HashSet`, `HashMap`, `Hashtable`, ...) iterate in
+        // hash-bucket order during `toString()`, so identity-hashed elements/keys make
+        // `toString()` volatile (BIP032 J2, BIP054-D1).
         if ("toString".equals(method)) {
             Type keyOrElem = unorderedHashKeyType(type);
             if (keyOrElem != null) {
@@ -499,19 +499,16 @@ final class JavaEffectResolver {
         return acc;
     }
 
-    static Type unorderedHashKeyType(Type type) {
+    /**
+     * The key (or element) type of a container whose class is curated {@code unordered}, whose
+     * iteration order follows that type's {@code hashCode} ({@code BIP054-D1}); {@code null} for
+     * any other type.
+     */
+    Type unorderedHashKeyType(Type type) {
         if (Type.withoutNull(type) instanceof Type.JavaInstance ji
-                && !ji.typeArguments().isEmpty()) {
-            Class<?> cls = ji.type();
-            if (cls == java.util.HashSet.class
-                    || cls == java.util.HashMap.class
-                    || cls == java.util.Hashtable.class
-                    || cls == java.util.concurrent.ConcurrentHashMap.class
-                    || cls == java.util.concurrent.ConcurrentHashMap.KeySetView.class
-                    || cls == java.util.IdentityHashMap.class
-                    || cls == java.util.WeakHashMap.class) {
-                return ji.typeArguments().get(0);
-            }
+                && !ji.typeArguments().isEmpty()
+                && hostEffects.builtinAxioms().isUnordered(ji.type())) {
+            return ji.typeArguments().get(0);
         }
         return null;
     }
@@ -720,6 +717,31 @@ final class JavaEffectResolver {
         return EffectSet.EMPTY;
     }
 
+    /**
+     * Whether a call to {@code owner.methodName(paramTypes)} (a constructor for {@code <init>})
+     * that is not {@code nothrow} may throw a {@code java.lang.Error}, inferred from bytecode
+     * ({@code BIP054-D2}). An unresolved target, or analysis turned off, may.
+     */
+    boolean throwsJavaError(Class<?> owner, String methodName, Class<?>[] paramTypes) {
+        if (owner == null || methodName == null || paramTypes == null) {
+            return true;
+        }
+        if (!hostEffects.bytecodeEffectAnalysis()) {
+            return true;
+        }
+        Executable exec;
+        try {
+            exec =
+                    "<init>".equals(methodName)
+                            ? owner.getConstructor(paramTypes)
+                            : owner.getMethod(methodName, paramTypes);
+        } catch (NoSuchMethodException | SecurityException e) {
+            return true;
+        }
+        return JavaErrorAnalyzer.throwsJavaError(
+                exec, hostEffects.builtinAxioms(), hostEffects.classLoader());
+    }
+
     static Method lookupPublicMethod(Class<?> cls, String name, Class<?>... params) {
         if (cls == null) {
             return null;
@@ -774,28 +796,14 @@ final class JavaEffectResolver {
         return false;
     }
 
-    static boolean isCollectionFactoryMethod(Class<?> owner, String methodName) {
-        if (owner == null || methodName == null) {
-            return false;
-        }
-        if (owner == java.util.List.class
-                || owner == java.util.Set.class
-                || owner == java.util.Map.class) {
-            return "of".equals(methodName) || "copyOf".equals(methodName);
-        }
-        if (owner == java.util.Arrays.class) {
-            return "asList".equals(methodName);
-        }
-        if (owner == java.util.Collections.class) {
-            return "nCopies".equals(methodName)
-                    || "singletonList".equals(methodName)
-                    || "singleton".equals(methodName)
-                    || "singletonMap".equals(methodName)
-                    || "emptyList".equals(methodName)
-                    || "emptySet".equals(methodName)
-                    || "emptyMap".equals(methodName);
-        }
-        return false;
+    /**
+     * Whether a curated axiom marks {@code owner.methodName} {@code aliasesElements}: the container
+     * it returns holds its arguments as elements ({@code BIP054-D1}).
+     */
+    boolean aliasesElements(Class<?> owner, String methodName) {
+        return owner != null
+                && methodName != null
+                && hostEffects.builtinAxioms().aliasesElements(owner, methodName);
     }
 
     /** The host axioms naming a member of {@code owner} (tier 2). */

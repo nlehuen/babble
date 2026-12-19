@@ -155,6 +155,15 @@ public final class BuiltinAxioms {
     }
 
     /**
+     * Whether a curated axiom marks the Java method {@code aliasesElements}: the container it
+     * returns holds its arguments as elements ({@code BIP054-D1}).
+     */
+    boolean aliasesElements(Class<?> owner, String methodName) {
+        AxiomData.MemberAxiom ax = methodAxiom(owner, methodName, null);
+        return ax != null && ax.aliasesElements();
+    }
+
+    /**
      * Curated {@link AxiomData.MemberAxiom} for a Java constructor, or {@code null} if none
      * applies.
      */
@@ -300,6 +309,19 @@ public final class BuiltinAxioms {
                 c ->
                         AxiomData.lookupClassFlag(
                                 c, this::directClassAxiom, AxiomData.ClassAxiom::send));
+    }
+
+    /**
+     * Whether a Java class itself is declared {@code unordered} by a curated axiom: it iterates in
+     * hash or identity order ({@code BIP054-D1}). Not inherited: {@code LinkedHashMap} extends
+     * {@code HashMap} yet iterates in insertion order.
+     */
+    public boolean isUnordered(Class<?> cls) {
+        if (isEmpty() || cls == null) {
+            return false;
+        }
+        AxiomData.ClassAxiom ca = directClassAxiom(cls);
+        return ca != null && ca.unordered();
     }
 
     /** Whether a Java class is declared {@code sync} (or {@code immutable}) by a curated axiom. */
@@ -819,7 +841,7 @@ public final class BuiltinAxioms {
         }
         AxiomData.Builder builder = new AxiomData.Builder();
         List<String> errors = new ArrayList<>();
-        AxiomData.ErrorSink sink =
+        AxiomParser.ErrorSink sink =
                 (msg, at) -> {
                     int line = at != null && at.getStart() != null ? at.getStart().getLine() : 0;
                     errors.add(sourceName + ":" + line + ": " + msg);
@@ -829,9 +851,9 @@ public final class BuiltinAxioms {
                 sink.report("Expected axiom declaration", expr);
                 continue;
             }
-            if (AxiomData.isBabbleNameAxiom(ax)) {
-                String bName = AxiomData.babbleName(ax);
-                Type bt = AxiomData.parseBabbleBuiltinAxiom(ax, sink);
+            if (AxiomParser.isBabbleNameAxiom(ax)) {
+                String bName = AxiomParser.babbleName(ax);
+                Type bt = AxiomParser.parseBabbleBuiltinAxiom(ax, sink);
                 if (bt != null && babbleBuiltinsOut != null) {
                     if (babbleBuiltinsOut.containsKey(bName)) {
                         sink.report("Duplicate built-in axiom: " + bName, ax);
@@ -841,7 +863,7 @@ public final class BuiltinAxioms {
                 }
                 continue;
             }
-            AxiomData.ParsedAxiom parsed = AxiomData.parse(ax, null, curated, sink);
+            AxiomParser.ParsedAxiom parsed = AxiomParser.parse(ax, null, curated, sink);
             if (parsed == null) {
                 continue;
             }
