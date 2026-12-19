@@ -482,7 +482,7 @@ Today (`BIP035-D2`), because `babble-maven-plugin` does not yet exist, `src/main
 - **[BIP041](bip041_crib-server.md) (amended):** separates `babble-crib` (`batest` + `crib`) into its own standalone runnable JAR, removing `-crib` from `babble-cli`.
 - **[BIP050](../01-drafts/bip050_compiling-to-native.md):** a future `babble-backend-native` module plugs directly into `babble-core`'s `AotBackend` SPI as a sibling of `babble-backend-jvm` and `babble-backend-wasm`.
 - **[BIP051](bip051_standard-library.md):** `std/**/*.ba` remains inside `babble-core`; `babble-maven-plugin` exposes `searchPaths` (`babble.path`) and `allowStdOverride`.
-- **[BIP053](bip053_unified-capabilities-alias-heap-and-typed-tree.md) & [BIP054](../01-drafts/bip054_java-interop-on-a-sound-core.md):** `BIP055-D5` intentionally defers any binary `.bameta` serialized `TypedModuleSummary` / `CallContract` format until `BIP053` and `BIP054` stabilize those internal representations.
+- **[BIP053](bip053_unified-capabilities-alias-heap-and-typed-tree.md) & [BIP054](../03-in-progress/bip054_java-interop-on-a-sound-core.md):** `BIP055-D5` intentionally defers any binary `.bameta` serialized `TypedModuleSummary` / `CallContract` format until `BIP053` and `BIP054` stabilize those internal representations.
 
 ---
 

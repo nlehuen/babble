@@ -4,7 +4,7 @@
 |-------------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | **BIP**           | 054                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | **Date**          | 2026-12-02                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| **Status**        | Draft (`BIP054-D1`–`BIP054-D2` settled, moved from `BIP053`; `BIP054-D3`–`BIP054-D4` proposed; `BIP054-Q1`–`BIP054-Q8` open; `BIP054-P1` planned, `BIP054-P2`–`BIP054-P4` tentative)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| **Status**        | Partially implemented (`BIP054-D1`–`BIP054-D2` settled, moved from `BIP053`; `BIP054-D3`–`BIP054-D4` proposed; `BIP054-Q1`–`BIP054-Q8` open; `BIP054-I1` landed, `BIP054-P2`–`BIP054-P4` tentative)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | **Depends on**    | The sound Babble core ([bip053_unified-capabilities-alias-heap-and-typed-tree.md](../04-implemented/bip053_unified-capabilities-alias-heap-and-typed-tree.md): capabilities, `AliasHeap`, the external-callee boundary of §3), unified `CallContract` ([bip052_unified-call-contract-and-effect-checker.md](../04-implemented/bip052_unified-call-contract-and-effect-checker.md)), axioms & bytecode analysis ([bip019_refactoring-axioms.md](../04-implemented/bip019_refactoring-axioms.md), [bip030_axiom-nullability-and-inferred-effects.md](../04-implemented/bip030_axiom-nullability-and-inferred-effects.md)), exception handling ([bip028_exception-handling.md](../04-implemented/bip028_exception-handling.md)) |
 | **Scope**         | Everything the Babble type and effect system assumes about Java: the contract an unknown Java callee gets (the **top contract**), the **pockets** where Babble narrows it — **verified** by Babble itself (Babble-compiled classes, bytecode analysis, runtime checks at the boundary) or **trusted** (curated axioms) — and the declarative-axiom cleanup formerly planned as `BIP053`'s first pillar                                                                                                                                                                                                                                                                                                                       |
 | **Compatibility** | Breaking by design, under the same policy as `BIP053` §1.2: every Babble program lives in this monorepo, so each phase changes behavior outright and migrates every affected file in the same change.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
@@ -29,7 +29,7 @@ Today's provider ([`BIP019`](../04-implemented/bip019_refactoring-axioms.md) §2
 | Curated axioms **override** bytecode inference "wherever it is wrong, too weak, or must not be relied on" (`BIP019` §2.2).                                                          | Verified facts are never overridden by trusted ones. A curated axiom only adds facts where verification is silent (natives, interfaces); a conflict is reported (`BIP054-Q3`). |
 | Interface contracts are trusted for **every implementation** (`Collection`, `Map`, `Iterator`, `Iterable`: `BIP019` §2.6, still `QUESTIONABLE` for arbitrary Java implementations). | An interface call on a Java object whose class is not known exactly gets the top contract, unless a pocket covers it (`BIP054-Q4`).                                            |
 | Facts inferred from the **compile-time** JDK's bytecode are relied on wherever the program runs, including an AOT jar on another JRE.                                               | A verified fact is tied to the bytecode it was verified on (`BIP054-Q2`).                                                                                                      |
-| Hardcoded JDK tables remain in `JavaEffectResolver` and `JavaCallLowering` (PR #277).                                                                                               | Removed by `BIP054-P1` (§6).                                                                                                                                                   |
+| Hardcoded JDK tables remain in `JavaEffectResolver` and `JavaCallLowering` (PR #277).                                                                                               | Removed by `BIP054-I1` (§6).                                                                                                                                                   |
 | The unconstrained tier (`BIP019` §2.4, tier 8) is the fallback but its meaning in capability terms is implicit.                                                                     | The top contract is defined exactly in `BIP053`'s capability terms (§2).                                                                                                       |
 
 ### 1.2 Non-Goals
@@ -92,7 +92,7 @@ A trusted fact never overrides a verified one. Each remains reviewable as one ax
 
 - [`BIP053`](../04-implemented/bip053_unified-capabilities-alias-heap-and-typed-tree.md) (`BIP053-I1`–`I3`) has landed: it already treats Java through the provider boundary of its §3 and maps today's provider onto the 2×3 capability grid (Java returns `mut shared`, `fresh` returns `mut unique` temporaries, `immutable` classes deeply immutable).
 - [`BIP062`](../04-implemented/bip062_diagnostics-stack-traces-and-debug-info.md) (`BIP062-I1`–`I8`) and [`BIP043`](../04-implemented/bip043_parallelism.md) (`BIP043-I1`–`I6`) have also landed: axiom diagnostics already carry semantic code `E0501` (`BIP062-I6`), `Diagnostic.notes()` / `LabeledSpan`s are ready to render `BIP054-D4` trusted-fact attributions, and `Send`/`Sync` + `@THREADSAFE` (`BIP043`) provide the exact thread-crossing vocabulary needed by `BIP054-Q6`.
-- `BIP054-P1` is independent and ready now; `BIP054-P2`–`P4` build directly on `BIP053`'s capabilities, its `AliasHeap` havoc rule for non-hermetic callees, `BIP043`'s `Send`/`Sync`, and `BIP062`'s structured diagnostic notes.
+- `BIP054-I1` has landed; `BIP054-P2`–`P4` build directly on `BIP053`'s capabilities, its `AliasHeap` havoc rule for non-hermetic callees, `BIP043`'s `Send`/`Sync`, and `BIP062`'s structured diagnostic notes.
 
 ---
 
@@ -109,7 +109,7 @@ A trusted fact never overrides a verified one. Each remains reviewable as one ax
 
 ---
 
-## 6. `BIP054-P1`: Declarative JDK Axioms, Bytecode `throwsJavaError`, and `AxiomParser` Split
+## 6. `BIP054-I1`: Declarative JDK Axioms, Bytecode `throwsJavaError`, and `AxiomParser` Split
 
 *(Moved from `BIP053`, where it was the first pillar and phase; `BIP054-D1`–`BIP054-D2` were that BIP's first two decisions before it was renumbered.)*
 
@@ -122,11 +122,11 @@ A trusted fact never overrides a verified one. Each remains reviewable as one ax
 3. [`JavaCallLowering.java`](../../../babble-core/src/main/java/org/babblelang/analysis/JavaCallLowering.java) (line 1428): hardcodes `owner == Collections.class && "nCopies".equals(methodName)` to set the `CallContract.ReturnRecipe.Fresh.aliasesElements` flag added in PR #277.
 4. [`JavaCallLowering.java`](../../../babble-core/src/main/java/org/babblelang/analysis/JavaCallLowering.java) (lines 503–513): hardcodes `Collections`, `Arrays`, `Collection`, `Map`, and `Optional` (expanded in PR #277) alongside `isInterface()`/`isAbstract()` to estimate whether a Java call may throw a `java.lang.Error` (which Babble `catch (e: exception)` does not intercept).
 
-Simultaneously, [`AxiomData.java`](../../../babble-core/src/main/java/org/babblelang/analysis/AxiomData.java) (1,829 LOC after `AxiomBuiltinParser.java` was extracted in PR #306 and `BIP043` added `send`/`sync`/`threadsafe` axioms) still embeds ANTLR4 parse-tree traversal alongside the immutable `AxiomTable` lookup model, blocking its admission to `ArchitectureBoundaryTestCase.AST_FREE_ANALYSIS_CORES` (`BIP036-P9`).
+Simultaneously, [`AxiomData.java`](../../../babble-core/src/main/java/org/babblelang/analysis/AxiomData.java) (1,829 LOC after `AxiomBuiltinParser.java` was extracted in PR #306 and `BIP043` added `send`/`sync`/`threadsafe` axioms) still embeds ANTLR4 parse-tree traversal alongside the immutable `AxiomTable` lookup model, blocking its admission to `ArchitectureBoundaryTestCase.AST_FREE_ANALYSIS_CORES` (`BIP036-I9`).
 
 ### 6.2 `BIP054-D1`: `unordered`, `aliasesElements`, and `AxiomParser` Split
 
-1. **Extract `AxiomParser.java` (completing `BIP036-P9`'s axiom split):**
+1. **Extract `AxiomParser.java` (completing `BIP036-I9`'s axiom split):**
    - Move all ANTLR4 `BabbleParser.*Context` walking, canonical word-order validation, and `.ba` axiom loading out of `AxiomData.java` into a package-private `AxiomParser.java` in `org.babblelang.analysis`.
    - `AxiomData.java` becomes **100% AST-free** (~800 LOC), owning only the immutable data records (`ClassAxiom`, `MemberAxiom`, `AxiomTable`, `ReturnBound`, `CLASS_WORD_ORDER`, `EFFECT_WORD_ORDER`) and lookup queries.
    - Add `"AxiomData"` to `ArchitectureBoundaryTestCase.AST_FREE_ANALYSIS_CORES`.
@@ -163,20 +163,30 @@ No new `throwsError` axiom keyword is added to `curated.ba`. Instead, `BytecodeE
 - **Purpose and scope of the bit:** `throwsJavaError` is accumulated through call summaries (`CallTransfer`, `SymbolicEffectSummary`) so that `TryEffectAnalyzer` does not let a `try` whose catches do not accept `java.lang.Error` make the region `nothrow` (`BIP028`: untyped and `exception` catches skip `Error`s). Asynchronous `java.lang.VirtualMachineError`s that any call can raise (`StackOverflowError`, `OutOfMemoryError`, `InternalError`) are excluded, consistent with `nothrow`'s scope in `BIP032`. Otherwise the bit would be `true` on every call and carry no information. Open dispatch sets it because user callbacks (`Comparator`, `hashCode`) can `throw` an `Error` deliberately.
 - **Deletion in `JavaCallLowering`:** Replace lines 503–513 (`Collections`/`Arrays`/`Collection`/`Map`/`Optional` whitelist) with simply `profile.throwsJavaError()`.
 
+### 6.4 As Implemented (`BIP054-I1`)
+
+`BIP054-I1` follows §6.2–§6.3 with these refinements, each found while keeping today's precision or soundness:
+
+- **`AxiomParser` split.** `AxiomData` is `735` LOC and AST-free, in `AST_FREE_ANALYSIS_CORES`; `AxiomParser` (`1,120` LOC) holds the ANTLR walking and canonical-order checks. This closes `BIP036`.
+- **`unordered` is not inherited.** Unlike the other class words, it holds for the class it names only (`BuiltinAxioms.isUnordered`), because `LinkedHashMap` and `LinkedHashSet` extend `HashMap` and `HashSet` yet iterate in insertion order. `Hashtable` and `ConcurrentHashMap.KeySetView` gained member-less class axioms to carry it, and `CLASS_WORD_ORDER` places it after `immutable`, before `send` and `sync`.
+- **`aliasesElements` sits after `fresh` in `EFFECT_WORD_ORDER`** and is a shape fact, so it combines with `...`: `List`/`Set`/`Map` `of` and `copyOf` are curated as `fn of T ... aliasesElements` and keep their bytecode-inferred effects. `emptyList`/`emptySet`/`emptyMap` carry it too (vacuously, with no arguments) so they keep the `Fresh` return recipe the factory list gave them. The `Collections.unmodifiable*` views are **not** annotated: they are `view`s, and `aliasesElements` would turn their projection recipe into a fresh container. Every annotated factory now sets `ReturnRecipe.Fresh.aliasesElements`, which only `nCopies` did before; that drops unique-element extraction from `List.of(u)`, a precision loss no spec relied on, and is also right for `List.of(u, u)`.
+- **`throwsJavaError` is its own pass, `JavaErrorAnalyzer`**, rather than a bit of `BytecodeEffectAnalyzer.Result`: that analysis stops at every callee with a curated effect axiom, and curated axioms say nothing about `Error`s, so the bit would have been `true` behind every curated call. `JavaErrorAnalyzer` searches the callee's closed call graph (`256`-method budget) for a `throw` whose operand's static type is neither an `Exception` nor a `VirtualMachineError` (the JDK throws `OutOfMemoryError` explicitly for oversized arrays), open dispatch without a curated `nothrow` target, a native without a curated axiom (a curated native such as `System.arraycopy` is trusted to throw what its axiom describes), or an `invokedynamic` other than `LambdaMetafactory` and string concatenation of `String`s and scalars. Rethrowing a slot that only ever holds a caught exception (`finally`, `synchronized`, try-with-resources) adds nothing, nor does code guarded by `$assertionsDisabled`, since the JDK runs with system assertions off. As in `BytecodeEffectAnalyzer`, a concrete class's own overridable method is analyzed as written. `JavaCallLowering` sets the call's bit to `!nothrow && JavaEffectResolver.throwsJavaError(...)`.
+- **Precision.** The old whitelist missed `String.valueOf` on a Babble object whose `toString` throws an `Error`, which let a `try` around it certify `nothrow`; `soundness/java_error_inference.batest.md` now covers that case and the `Arrays.sort`, `HashMap.put` and `Optional.map` callbacks. In the other direction, `Math.floorDiv`, `Objects.requireNonNull`, `Optional.get` and the `ArrayList` constructor are inferred `Error`-free, but `String.substring`, `Integer.parseInt` and `StringBuilder.append` are not, because they reach JDK-internal open dispatch (the `BiFunction` formatter of `jdk.internal.util.Preconditions`, `CharacterData.digit`) or uncurated natives (`Class.isArray`). Those are candidates for `BIP054-P4` pockets. Making every non-`nothrow` Java call throw an `Error` changes no existing `.batest.md` outcome, so no spec depended on the old whitelist's precision.
+
 ---
 
 ## 7. Phases
 
 ```mermaid
 flowchart LR
-    P1["BIP054-P1\nDeclarative JDK axioms,\nbytecode throwsJavaError,\nAxiomParser split"]
+    I1["BIP054-I1 (landed)\nDeclarative JDK axioms,\nbytecode throwsJavaError,\nAxiomParser split"]
     C["BIP053 (landed)\n(sound core)"] --> P2["BIP054-P2\nTiered contracts\n(VERIFIED / TRUSTED)"]
-    P1 --> P2
+    I1 --> P2
     P2 --> P3["BIP054-P3\nTop by default"]
     P3 --> P4["BIP054-P4\nPockets"]
 ```
 
-### `BIP054-P1` (planned) — Declarative JDK Axioms, Bytecode `throwsJavaError`, and `AxiomParser` Split
+### `BIP054-I1` (landed) — Declarative JDK Axioms, Bytecode `throwsJavaError`, and `AxiomParser` Split
 
 - **Primary files:**
   - `[NEW]` `babble-core/src/main/java/org/babblelang/analysis/AxiomParser.java`
@@ -192,7 +202,7 @@ flowchart LR
 ### `BIP054-P2` (tentative) — Tiered Contracts
 
 - Every Java `CallContract` fact records `VERIFIED` or `TRUSTED`; `-axioms` and diagnostics (`BIP062` notes) show it; conflicts handled per `BIP054-Q3`.
-- **Entry criteria:** `BIP054-P1` merged (`BIP053` already landed); `BIP054-Q3` settled.
+- **Entry criteria:** `BIP054-I1` merged (`BIP053` already landed); `BIP054-Q3` settled.
 
 ### `BIP054-P3` (tentative) — Top by Default
 
