@@ -1,5 +1,13 @@
 package org.babblelang.backend.jvm;
 
+import java.lang.classfile.Attributes;
+import java.lang.classfile.ClassFile;
+import java.lang.classfile.ClassModel;
+import java.lang.classfile.FieldModel;
+import java.lang.classfile.MethodModel;
+import java.lang.classfile.constantpool.ClassEntry;
+import java.lang.constant.ClassDesc;
+import java.lang.constant.MethodTypeDesc;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -8,12 +16,6 @@ import java.util.regex.Pattern;
 import org.babblelang.ir.IrDumpable;
 import org.babblelang.ir.IrTarget;
 import org.babblelang.ir.IrTier;
-import org.objectweb.asm.ClassReader;
-import org.objectweb.asm.ClassVisitor;
-import org.objectweb.asm.FieldVisitor;
-import org.objectweb.asm.MethodVisitor;
-import org.objectweb.asm.Opcodes;
-import org.objectweb.asm.Type;
 
 /**
  * The {@link IrTier#JVM} listing of a compiled module: the Java package, classes, fields, and
@@ -36,6 +38,11 @@ final class JvmNamesListing implements IrDumpable {
     private static final String RUNTIME_PACKAGE = "org/babblelang/runtime/jvm/";
     private static final String COMMON_PACKAGE = "org/babblelang/common/";
     private static final Pattern SCRIPT_NUMBER = Pattern.compile("script_\\d+");
+
+    private static final ClassFile PARSER =
+            ClassFile.of(
+                    ClassFile.DebugElementsOption.DROP_DEBUG,
+                    ClassFile.LineNumbersOption.DROP_LINE_NUMBERS);
 
     private final String holder;
     private final Map<String, byte[]> classes;
@@ -135,13 +142,21 @@ final class JvmNamesListing implements IrDumpable {
         return internalName.replace('/', '.');
     }
 
-    private static String typeName(Type type, String pkg) {
-        return switch (type.getSort()) {
-            case Type.ARRAY ->
-                    typeName(type.getElementType(), pkg) + "[]".repeat(type.getDimensions());
-            case Type.OBJECT -> typeName(type.getInternalName(), pkg);
-            default -> type.getClassName();
-        };
+    private static String typeName(ClassDesc desc, String pkg) {
+        if (desc.isArray()) {
+            int dims = 0;
+            ClassDesc elem = desc;
+            while (elem.isArray()) {
+                dims++;
+                elem = elem.componentType();
+            }
+            return typeName(elem, pkg) + "[]".repeat(dims);
+        }
+        if (desc.isPrimitive()) {
+            return desc.displayName();
+        }
+        String d = desc.descriptorString();
+        return typeName(d.substring(1, d.length() - 1), pkg);
     }
 
     private static boolean isRuntimeMarker(String internalName) {
@@ -150,85 +165,60 @@ final class JvmNamesListing implements IrDumpable {
     }
 
     private static void appendAccess(StringBuilder sb, int access) {
-        if ((access & Opcodes.ACC_PUBLIC) != 0) {
+        if ((access & ClassFile.ACC_PUBLIC) != 0) {
             sb.append("public ");
-        } else if ((access & Opcodes.ACC_PROTECTED) != 0) {
+        } else if ((access & ClassFile.ACC_PROTECTED) != 0) {
             sb.append("protected ");
-        } else if ((access & Opcodes.ACC_PRIVATE) != 0) {
+        } else if ((access & ClassFile.ACC_PRIVATE) != 0) {
             sb.append("private ");
         }
     }
 
     /** One generated class: its header, fields, and methods in class-file order. */
-    private static final class ClassListing extends ClassVisitor {
-        private String name;
-        private int access;
-        private String superName;
-        private final List<String> interfaces = new ArrayList<>();
-        private final List<String> nestMembers = new ArrayList<>();
-        private final List<String[]> fields = new ArrayList<>();
-        private final List<Object[]> methods = new ArrayList<>();
+    private static final class ClassListing {
+        private final String name;
+        private final int access;
+        private final String superName;
+        private final List<String> interfaces;
+        private final List<String> nestMembers;
+        private final List<FieldModel> fields;
+        private final List<MethodModel> methods;
 
-        private ClassListing() {
-            super(Opcodes.ASM9);
+        private ClassListing(ClassModel cm) {
+            this.name = cm.thisClass().asInternalName();
+            this.access = cm.flags().flagsMask();
+            this.superName = cm.superclass().map(ClassEntry::asInternalName).orElse(null);
+            List<String> ifaces = new ArrayList<>();
+            for (ClassEntry iface : cm.interfaces()) {
+                ifaces.add(iface.asInternalName());
+            }
+            this.interfaces = ifaces;
+            List<String> members = new ArrayList<>();
+            cm.findAttribute(Attributes.nestMembers())
+                    .ifPresent(nm -> {
+                        for (ClassEntry m : nm.nestMembers()) {
+                            members.add(m.asInternalName());
+                        }
+                    });
+            this.nestMembers = members;
+            this.fields = cm.fields();
+            this.methods = cm.methods();
         }
 
         static ClassListing read(byte[] bytes) {
-            ClassListing listing = new ClassListing();
-            new ClassReader(bytes)
-                    .accept(
-                            listing,
-                            ClassReader.SKIP_CODE
-                                    | ClassReader.SKIP_DEBUG
-                                    | ClassReader.SKIP_FRAMES);
-            return listing;
-        }
-
-        @Override
-        public void visit(
-                int version,
-                int access,
-                String name,
-                String signature,
-                String superName,
-                String[] interfaces) {
-            this.name = name;
-            this.access = access;
-            this.superName = superName;
-            if (interfaces != null) {
-                this.interfaces.addAll(List.of(interfaces));
-            }
-        }
-
-        @Override
-        public void visitNestMember(String nestMember) {
-            nestMembers.add(nestMember);
-        }
-
-        @Override
-        public FieldVisitor visitField(
-                int access, String name, String descriptor, String signature, Object value) {
-            fields.add(new String[] {Integer.toString(access), name, descriptor});
-            return null;
-        }
-
-        @Override
-        public MethodVisitor visitMethod(
-                int access, String name, String descriptor, String signature, String[] exceptions) {
-            methods.add(new Object[] {access, name, descriptor});
-            return null;
+            return new ClassListing(PARSER.parse(bytes));
         }
 
         /** Writes the class header line, then its members when {@code members} is set. */
         void render(StringBuilder out, String pkg, boolean members) {
-            boolean isInterface = (access & Opcodes.ACC_INTERFACE) != 0;
-            boolean isEnum = (access & Opcodes.ACC_ENUM) != 0;
+            boolean isInterface = (access & ClassFile.ACC_INTERFACE) != 0;
+            boolean isEnum = (access & ClassFile.ACC_ENUM) != 0;
             StringBuilder header = new StringBuilder();
             appendAccess(header, access);
-            if (!isInterface && !isEnum && (access & Opcodes.ACC_FINAL) != 0) {
+            if (!isInterface && !isEnum && (access & ClassFile.ACC_FINAL) != 0) {
                 header.append("final ");
             }
-            if (!isInterface && (access & Opcodes.ACC_ABSTRACT) != 0) {
+            if (!isInterface && (access & ClassFile.ACC_ABSTRACT) != 0) {
                 header.append("abstract ");
             }
             header.append(isInterface ? "interface " : isEnum ? "enum " : "class ");
@@ -252,23 +242,24 @@ final class JvmNamesListing implements IrDumpable {
             if (!members) {
                 return;
             }
-            for (String[] field : fields) {
-                if (field[1].startsWith(HOOK_PREFIX)) {
+            for (FieldModel field : fields) {
+                String fieldName = field.fieldName().stringValue();
+                if (fieldName.startsWith(HOOK_PREFIX)) {
                     continue;
                 }
-                int fieldAccess = Integer.parseInt(field[0]);
+                int fieldAccess = field.flags().flagsMask();
                 StringBuilder line = new StringBuilder("  ");
                 appendAccess(line, fieldAccess);
-                appendFlag(line, fieldAccess, Opcodes.ACC_STATIC, "static ");
-                appendFlag(line, fieldAccess, Opcodes.ACC_FINAL, "final ");
-                appendFlag(line, fieldAccess, Opcodes.ACC_VOLATILE, "volatile ");
-                appendFlag(line, fieldAccess, Opcodes.ACC_SYNTHETIC, "synthetic ");
-                line.append(typeName(Type.getType(field[2]), pkg)).append(' ').append(field[1]);
+                appendFlag(line, fieldAccess, ClassFile.ACC_STATIC, "static ");
+                appendFlag(line, fieldAccess, ClassFile.ACC_FINAL, "final ");
+                appendFlag(line, fieldAccess, ClassFile.ACC_VOLATILE, "volatile ");
+                appendFlag(line, fieldAccess, ClassFile.ACC_SYNTHETIC, "synthetic ");
+                line.append(typeName(field.fieldTypeSymbol(), pkg)).append(' ').append(fieldName);
                 out.append(line).append('\n');
             }
-            for (Object[] method : methods) {
-                int methodAccess = (Integer) method[0];
-                String methodName = (String) method[1];
+            for (MethodModel method : methods) {
+                int methodAccess = method.flags().flagsMask();
+                String methodName = method.methodName().stringValue();
                 if (methodName.startsWith(HOOK_PREFIX)) {
                     continue;
                 }
@@ -278,30 +269,30 @@ final class JvmNamesListing implements IrDumpable {
                 }
                 StringBuilder line = new StringBuilder("  ");
                 appendAccess(line, methodAccess);
-                boolean isAbstract = (methodAccess & Opcodes.ACC_ABSTRACT) != 0;
-                boolean isStatic = (methodAccess & Opcodes.ACC_STATIC) != 0;
+                boolean isAbstract = (methodAccess & ClassFile.ACC_ABSTRACT) != 0;
+                boolean isStatic = (methodAccess & ClassFile.ACC_STATIC) != 0;
                 if (isAbstract) {
                     line.append("abstract ");
                 } else if (isInterface && !isStatic) {
                     line.append("default ");
                 }
-                appendFlag(line, methodAccess, Opcodes.ACC_STATIC, "static ");
-                appendFlag(line, methodAccess, Opcodes.ACC_FINAL, "final ");
-                appendFlag(line, methodAccess, Opcodes.ACC_BRIDGE, "bridge ");
-                appendFlag(line, methodAccess, Opcodes.ACC_SYNTHETIC, "synthetic ");
-                Type type = Type.getMethodType((String) method[2]);
+                appendFlag(line, methodAccess, ClassFile.ACC_STATIC, "static ");
+                appendFlag(line, methodAccess, ClassFile.ACC_FINAL, "final ");
+                appendFlag(line, methodAccess, ClassFile.ACC_BRIDGE, "bridge ");
+                appendFlag(line, methodAccess, ClassFile.ACC_SYNTHETIC, "synthetic ");
+                MethodTypeDesc type = method.methodTypeSymbol();
                 if (methodName.equals("<init>")) {
                     line.append(simpleName(name));
                 } else {
-                    line.append(typeName(type.getReturnType(), pkg)).append(' ').append(methodName);
+                    line.append(typeName(type.returnType(), pkg)).append(' ').append(methodName);
                 }
                 line.append('(');
-                Type[] params = type.getArgumentTypes();
-                for (int i = 0; i < params.length; i++) {
+                List<ClassDesc> params = type.parameterList();
+                for (int i = 0; i < params.size(); i++) {
                     if (i > 0) {
                         line.append(", ");
                     }
-                    line.append(typeName(params[i], pkg));
+                    line.append(typeName(params.get(i), pkg));
                 }
                 line.append(')');
                 out.append(line).append('\n');

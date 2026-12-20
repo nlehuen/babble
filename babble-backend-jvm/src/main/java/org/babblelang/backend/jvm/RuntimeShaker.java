@@ -1,7 +1,27 @@
 package org.babblelang.backend.jvm;
 
-import static org.objectweb.asm.Opcodes.*;
+import static java.lang.constant.ConstantDescs.CD_Object;
+import static java.lang.constant.ConstantDescs.CD_String;
+import static java.lang.constant.ConstantDescs.CD_boolean;
+import static java.lang.constant.ConstantDescs.CD_void;
+import static java.lang.constant.ConstantDescs.INIT_NAME;
 
+import java.lang.classfile.ClassFile;
+import java.lang.classfile.ClassModel;
+import java.lang.classfile.ClassTransform;
+import java.lang.classfile.CodeBuilder;
+import java.lang.classfile.FieldModel;
+import java.lang.classfile.MethodModel;
+import java.lang.classfile.constantpool.ClassEntry;
+import java.lang.classfile.constantpool.DynamicConstantPoolEntry;
+import java.lang.classfile.constantpool.MethodHandleEntry;
+import java.lang.classfile.constantpool.MethodTypeEntry;
+import java.lang.classfile.constantpool.NameAndTypeEntry;
+import java.lang.classfile.constantpool.PoolEntry;
+import java.lang.classfile.instruction.LocalVariable;
+import java.lang.classfile.instruction.LocalVariableType;
+import java.lang.constant.ClassDesc;
+import java.lang.constant.MethodTypeDesc;
 import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.HashSet;
@@ -20,23 +40,14 @@ import org.babblelang.ir.hir.HirModule;
 import org.babblelang.opt.HirRewriter;
 import org.babblelang.runtime.jvm.Implicits;
 import org.babblelang.runtime.jvm.Module;
-import org.objectweb.asm.ClassReader;
-import org.objectweb.asm.ClassVisitor;
-import org.objectweb.asm.ClassWriter;
-import org.objectweb.asm.ConstantDynamic;
-import org.objectweb.asm.FieldVisitor;
-import org.objectweb.asm.Handle;
-import org.objectweb.asm.Label;
-import org.objectweb.asm.MethodVisitor;
-import org.objectweb.asm.Type;
 
 /**
- * AOT jar post-processing for {@link Babblec} ({@code BIP006}):
+ * AOT jar post-processing for {@link Babblec} ({@code BIP006}, {@code BIP018}):
  *
  * <ol>
  *   <li>Generates a minimal {@code babble/$Implicits} root namespace factory binding only the
  *       implicits referenced by statically compiled modules.
- *   <li>Tree-shakes {@code org/babblelang/**} runtime classes via an ASM constant-pool and bytecode
+ *   <li>Tree-shakes {@code org/babblelang/**} runtime classes via a {@link ClassFile} constant-pool
  *       reachability walk seeded from compiled user classes and {@code Launcher}.
  *   <li>Strips {@code LocalVariableTable} / {@code LocalVariableTypeTable} attributes from bundled
  *       runtime classes (unless {@code -dbg} is passed) while preserving {@code LineNumberTable}
@@ -52,6 +63,19 @@ final class RuntimeShaker {
     private static final String JAVA_NATIVES = NATIVES + "java/";
     private static final String NAMESPACE = RUNTIME + "Namespace";
     private static final String SLOT = RUNTIME + "Slot";
+    private static final ClassDesc CD_NAMESPACE = ClassDesc.ofInternalName(NAMESPACE);
+    private static final ClassDesc CD_SLOT = ClassDesc.ofInternalName(SLOT);
+    private static final ClassDesc CD_IMPORT_FN =
+            ClassDesc.ofInternalName(JAVA_NATIVES + "ImportFunction");
+    private static final ClassDesc CD_JAVA_PKG =
+            ClassDesc.ofInternalName(JAVA_NATIVES + "JavaPackage");
+    private static final MethodTypeDesc MTD_VOID = MethodTypeDesc.of(CD_void);
+    private static final MethodTypeDesc MTD_BOOL_VOID = MethodTypeDesc.of(CD_void, CD_boolean);
+    private static final MethodTypeDesc MTD_STRING_VOID = MethodTypeDesc.of(CD_void, CD_String);
+    private static final MethodTypeDesc MTD_DEFINE =
+            MethodTypeDesc.of(CD_SLOT, CD_String, CD_boolean);
+    private static final MethodTypeDesc MTD_SLOT_SET = MethodTypeDesc.of(CD_void, CD_Object);
+    private static final MethodTypeDesc MTD_GET_PACKAGE = MethodTypeDesc.of(CD_JAVA_PKG, CD_String);
     private static final Pattern DESCRIPTOR_CLASS = Pattern.compile("L([A-Za-z_$][\\w/$]*);");
 
     private RuntimeShaker() {}
@@ -186,22 +210,27 @@ final class RuntimeShaker {
      */
     static byte[] generateImplicitsClass(Set<String> usedImplicits, boolean hasJavaImport) {
         Set<String> sortedImplicits = new TreeSet<>(usedImplicits);
-        ClassWriter cw = new ClassWriter(ClassWriter.COMPUTE_FRAMES);
-        cw.visit(
-                V25,
-                ACC_PUBLIC | ACC_FINAL | ACC_SUPER | ACC_SYNTHETIC,
-                AOT_IMPLICITS_INTERNAL,
-                null,
-                "java/lang/Object",
-                null);
-        MethodVisitor mv =
-                cw.visitMethod(
-                        ACC_PUBLIC | ACC_STATIC, "create", "()L" + NAMESPACE + ";", null, null);
-        mv.visitCode();
-        mv.visitTypeInsn(NEW, NAMESPACE);
-        mv.visitInsn(DUP);
-        mv.visitMethodInsn(INVOKESPECIAL, NAMESPACE, "<init>", "()V", false);
-        mv.visitVarInsn(ASTORE, 0);
+        return ClassFile.of()
+                .build(
+                        ClassDesc.ofInternalName(AOT_IMPLICITS_INTERNAL),
+                        cb -> {
+                            cb.withVersion(ClassFile.JAVA_25_VERSION, 0);
+                            cb.withFlags(
+                                    ClassFile.ACC_PUBLIC
+                                            | ClassFile.ACC_FINAL
+                                            | ClassFile.ACC_SUPER
+                                            | ClassFile.ACC_SYNTHETIC);
+                            cb.withMethodBody(
+                                    "create",
+                                    MethodTypeDesc.of(CD_NAMESPACE),
+                                    ClassFile.ACC_PUBLIC | ClassFile.ACC_STATIC,
+                                    code -> emitCreateBody(code, sortedImplicits, hasJavaImport));
+                        });
+    }
+
+    private static void emitCreateBody(
+            CodeBuilder code, Set<String> sortedImplicits, boolean hasJavaImport) {
+        code.new_(CD_NAMESPACE).dup().invokespecial(CD_NAMESPACE, INIT_NAME, MTD_VOID).astore(0);
 
         boolean needsJavaPkg =
                 sortedImplicits.contains("java") || sortedImplicits.contains("javax");
@@ -211,131 +240,120 @@ final class RuntimeShaker {
         int importLocal = -1;
         if (needsImport || useFullImport) {
             importLocal = 1;
-            String impCls =
-                    useFullImport
-                            ? JAVA_NATIVES + "ImportFunction"
-                            : RUNTIME + "ModuleImportFunction";
-            mv.visitTypeInsn(NEW, impCls);
-            mv.visitInsn(DUP);
-            mv.visitMethodInsn(INVOKESPECIAL, impCls, "<init>", "()V", false);
-            mv.visitVarInsn(ASTORE, importLocal);
+            ClassDesc impCls =
+                    ClassDesc.ofInternalName(
+                            useFullImport
+                                    ? JAVA_NATIVES + "ImportFunction"
+                                    : RUNTIME + "ModuleImportFunction");
+            code.new_(impCls).dup().invokespecial(impCls, INIT_NAME, MTD_VOID).astore(importLocal);
         }
         if (sortedImplicits.contains("java")) {
-            emitDefineJavaPkg(mv, importLocal, "java");
+            emitDefineJavaPkg(code, importLocal, "java");
         }
         if (sortedImplicits.contains("javax")) {
-            emitDefineJavaPkg(mv, importLocal, "javax");
+            emitDefineJavaPkg(code, importLocal, "javax");
         }
         if (sortedImplicits.contains("import")) {
-            emitDefineLocal(mv, "import", importLocal);
+            emitDefineLocal(code, "import", importLocal);
         }
         if (sortedImplicits.contains("importe")) {
-            emitDefineLocal(mv, "importe", importLocal);
+            emitDefineLocal(code, "importe", importLocal);
         }
         for (String name : sortedImplicits) {
             switch (name) {
-                case "print", "affiche" -> emitDefinePrint(mv, name, false);
-                case "println", "afficherc" -> emitDefinePrint(mv, name, true);
-                case "assert", "suppose" -> emitDefineNoArg(mv, name, NATIVES + "AssertFunction");
-                case "same" -> emitDefineNoArg(mv, name, NATIVES + "SameFunction");
-                case "classof" -> emitDefineNoArg(mv, name, NATIVES + "ClassofFunction");
+                case "print", "affiche" -> emitDefinePrint(code, name, false);
+                case "println", "afficherc" -> emitDefinePrint(code, name, true);
+                case "assert", "suppose" -> emitDefineNoArg(code, name, NATIVES + "AssertFunction");
+                case "same" -> emitDefineNoArg(code, name, NATIVES + "SameFunction");
+                case "classof" -> emitDefineNoArg(code, name, NATIVES + "ClassofFunction");
                 case "move", "freeze" ->
-                        emitDefineStringArg(mv, name, NATIVES + "IdentityFunction");
-                case "discard" -> emitDefineNoArg(mv, name, NATIVES + "DiscardFunction");
-                case "byte" -> emitDefineConvert(mv, name, "BYTE");
-                case "short" -> emitDefineConvert(mv, name, "SHORT");
-                case "int" -> emitDefineConvert(mv, name, "INT");
-                case "long" -> emitDefineConvert(mv, name, "LONG");
-                case "float" -> emitDefineConvert(mv, name, "FLOAT");
-                case "double" -> emitDefineConvert(mv, name, "DOUBLE");
-                case "bool" -> emitDefineConvert(mv, name, "BOOL");
-                case "char" -> emitDefineConvert(mv, name, "CHAR");
-                case "string" -> emitDefineConvert(mv, name, "STRING");
+                        emitDefineStringArg(code, name, NATIVES + "IdentityFunction");
+                case "discard" -> emitDefineNoArg(code, name, NATIVES + "DiscardFunction");
+                case "byte" -> emitDefineConvert(code, name, "BYTE");
+                case "short" -> emitDefineConvert(code, name, "SHORT");
+                case "int" -> emitDefineConvert(code, name, "INT");
+                case "long" -> emitDefineConvert(code, name, "LONG");
+                case "float" -> emitDefineConvert(code, name, "FLOAT");
+                case "double" -> emitDefineConvert(code, name, "DOUBLE");
+                case "bool" -> emitDefineConvert(code, name, "BOOL");
+                case "char" -> emitDefineConvert(code, name, "CHAR");
+                case "string" -> emitDefineConvert(code, name, "STRING");
                 default -> {}
             }
         }
-        mv.visitVarInsn(ALOAD, 0);
-        mv.visitInsn(ARETURN);
-        mv.visitMaxs(0, 0);
-        mv.visitEnd();
-        cw.visitEnd();
-        return cw.toByteArray();
+        code.aload(0).areturn();
     }
 
-    private static void emitDefineJavaPkg(MethodVisitor mv, int importLocal, String pkg) {
-        mv.visitVarInsn(ALOAD, 0);
-        mv.visitLdcInsn(pkg);
-        mv.visitInsn(ICONST_1);
-        mv.visitMethodInsn(
-                INVOKEVIRTUAL, NAMESPACE, "define", "(Ljava/lang/String;Z)L" + SLOT + ";", false);
-        mv.visitVarInsn(ALOAD, importLocal);
-        mv.visitLdcInsn(pkg);
-        mv.visitMethodInsn(
-                INVOKEVIRTUAL,
-                JAVA_NATIVES + "ImportFunction",
-                "getPackage",
-                "(Ljava/lang/String;)L" + JAVA_NATIVES + "JavaPackage;",
-                false);
-        mv.visitMethodInsn(INVOKEVIRTUAL, SLOT, "set", "(Ljava/lang/Object;)V", false);
+    private static void emitDefineJavaPkg(CodeBuilder code, int importLocal, String pkg) {
+        code.aload(0)
+                .ldc(pkg)
+                .iconst_1()
+                .invokevirtual(CD_NAMESPACE, "define", MTD_DEFINE)
+                .aload(importLocal)
+                .ldc(pkg)
+                .invokevirtual(CD_IMPORT_FN, "getPackage", MTD_GET_PACKAGE)
+                .invokevirtual(CD_SLOT, "set", MTD_SLOT_SET);
     }
 
-    private static void emitDefineLocal(MethodVisitor mv, String name, int local) {
-        mv.visitVarInsn(ALOAD, 0);
-        mv.visitLdcInsn(name);
-        mv.visitInsn(ICONST_1);
-        mv.visitMethodInsn(
-                INVOKEVIRTUAL, NAMESPACE, "define", "(Ljava/lang/String;Z)L" + SLOT + ";", false);
-        mv.visitVarInsn(ALOAD, local);
-        mv.visitMethodInsn(INVOKEVIRTUAL, SLOT, "set", "(Ljava/lang/Object;)V", false);
+    private static void emitDefineLocal(CodeBuilder code, String name, int local) {
+        code.aload(0)
+                .ldc(name)
+                .iconst_1()
+                .invokevirtual(CD_NAMESPACE, "define", MTD_DEFINE)
+                .aload(local)
+                .invokevirtual(CD_SLOT, "set", MTD_SLOT_SET);
     }
 
-    private static void emitDefinePrint(MethodVisitor mv, String name, boolean newline) {
-        mv.visitVarInsn(ALOAD, 0);
-        mv.visitLdcInsn(name);
-        mv.visitInsn(ICONST_1);
-        mv.visitMethodInsn(
-                INVOKEVIRTUAL, NAMESPACE, "define", "(Ljava/lang/String;Z)L" + SLOT + ";", false);
-        mv.visitTypeInsn(NEW, NATIVES + "PrintFunction");
-        mv.visitInsn(DUP);
-        mv.visitInsn(newline ? ICONST_1 : ICONST_0);
-        mv.visitMethodInsn(INVOKESPECIAL, NATIVES + "PrintFunction", "<init>", "(Z)V", false);
-        mv.visitMethodInsn(INVOKEVIRTUAL, SLOT, "set", "(Ljava/lang/Object;)V", false);
+    private static void emitDefinePrint(CodeBuilder code, String name, boolean newline) {
+        ClassDesc printCls = ClassDesc.ofInternalName(NATIVES + "PrintFunction");
+        code.aload(0)
+                .ldc(name)
+                .iconst_1()
+                .invokevirtual(CD_NAMESPACE, "define", MTD_DEFINE)
+                .new_(printCls)
+                .dup();
+        if (newline) {
+            code.iconst_1();
+        } else {
+            code.iconst_0();
+        }
+        code.invokespecial(printCls, INIT_NAME, MTD_BOOL_VOID)
+                .invokevirtual(CD_SLOT, "set", MTD_SLOT_SET);
     }
 
-    private static void emitDefineNoArg(MethodVisitor mv, String name, String cls) {
-        mv.visitVarInsn(ALOAD, 0);
-        mv.visitLdcInsn(name);
-        mv.visitInsn(ICONST_1);
-        mv.visitMethodInsn(
-                INVOKEVIRTUAL, NAMESPACE, "define", "(Ljava/lang/String;Z)L" + SLOT + ";", false);
-        mv.visitTypeInsn(NEW, cls);
-        mv.visitInsn(DUP);
-        mv.visitMethodInsn(INVOKESPECIAL, cls, "<init>", "()V", false);
-        mv.visitMethodInsn(INVOKEVIRTUAL, SLOT, "set", "(Ljava/lang/Object;)V", false);
+    private static void emitDefineNoArg(CodeBuilder code, String name, String cls) {
+        ClassDesc target = ClassDesc.ofInternalName(cls);
+        code.aload(0)
+                .ldc(name)
+                .iconst_1()
+                .invokevirtual(CD_NAMESPACE, "define", MTD_DEFINE)
+                .new_(target)
+                .dup()
+                .invokespecial(target, INIT_NAME, MTD_VOID)
+                .invokevirtual(CD_SLOT, "set", MTD_SLOT_SET);
     }
 
-    private static void emitDefineStringArg(MethodVisitor mv, String name, String cls) {
-        mv.visitVarInsn(ALOAD, 0);
-        mv.visitLdcInsn(name);
-        mv.visitInsn(ICONST_1);
-        mv.visitMethodInsn(
-                INVOKEVIRTUAL, NAMESPACE, "define", "(Ljava/lang/String;Z)L" + SLOT + ";", false);
-        mv.visitTypeInsn(NEW, cls);
-        mv.visitInsn(DUP);
-        mv.visitLdcInsn(name);
-        mv.visitMethodInsn(INVOKESPECIAL, cls, "<init>", "(Ljava/lang/String;)V", false);
-        mv.visitMethodInsn(INVOKEVIRTUAL, SLOT, "set", "(Ljava/lang/Object;)V", false);
+    private static void emitDefineStringArg(CodeBuilder code, String name, String cls) {
+        ClassDesc target = ClassDesc.ofInternalName(cls);
+        code.aload(0)
+                .ldc(name)
+                .iconst_1()
+                .invokevirtual(CD_NAMESPACE, "define", MTD_DEFINE)
+                .new_(target)
+                .dup()
+                .ldc(name)
+                .invokespecial(target, INIT_NAME, MTD_STRING_VOID)
+                .invokevirtual(CD_SLOT, "set", MTD_SLOT_SET);
     }
 
-    private static void emitDefineConvert(MethodVisitor mv, String name, String field) {
-        String cls = NATIVES + "ConvertFunction";
-        mv.visitVarInsn(ALOAD, 0);
-        mv.visitLdcInsn(name);
-        mv.visitInsn(ICONST_1);
-        mv.visitMethodInsn(
-                INVOKEVIRTUAL, NAMESPACE, "define", "(Ljava/lang/String;Z)L" + SLOT + ";", false);
-        mv.visitFieldInsn(GETSTATIC, cls, field, "L" + cls + ";");
-        mv.visitMethodInsn(INVOKEVIRTUAL, SLOT, "set", "(Ljava/lang/Object;)V", false);
+    private static void emitDefineConvert(CodeBuilder code, String name, String field) {
+        ClassDesc cls = ClassDesc.ofInternalName(NATIVES + "ConvertFunction");
+        code.aload(0)
+                .ldc(name)
+                .iconst_1()
+                .invokevirtual(CD_NAMESPACE, "define", MTD_DEFINE)
+                .getstatic(cls, field, cls)
+                .invokevirtual(CD_SLOT, "set", MTD_SLOT_SET);
     }
 
     /**
@@ -392,159 +410,41 @@ final class RuntimeShaker {
      * runtime {@code .class} file while preserving {@code LineNumberTable} and {@code SourceFile}.
      */
     static byte[] stripDebugLocals(byte[] classBytes) {
-        ClassReader cr = new ClassReader(classBytes);
-        ClassWriter cw = new ClassWriter(cr, 0);
-        cr.accept(
-                new ClassVisitor(ASM9, cw) {
-                    @Override
-                    public MethodVisitor visitMethod(
-                            int access,
-                            String name,
-                            String descriptor,
-                            String signature,
-                            String[] exceptions) {
-                        MethodVisitor mv =
-                                super.visitMethod(access, name, descriptor, signature, exceptions);
-                        return new MethodVisitor(ASM9, mv) {
-                            @Override
-                            public void visitLocalVariable(
-                                    String n, String d, String s, Label start, Label end, int idx) {
-                                // Drop LocalVariableTable / LocalVariableTypeTable entries.
-                            }
-                        };
+        ClassFile cf = ClassFile.of();
+        ClassModel cm = cf.parse(classBytes);
+        return cf.transformClass(
+                cm,
+                ClassTransform.transformingMethodBodies((cb, ce) -> {
+                    if (!(ce instanceof LocalVariable || ce instanceof LocalVariableType)) {
+                        cb.with(ce);
                     }
-                },
-                0);
-        return cw.toByteArray();
+                }));
     }
 
     /** Collects all internal class names referenced by {@code classBytes}. */
     static Set<String> collectRefs(byte[] classBytes) {
         Set<String> refs = new HashSet<>();
-        ClassReader cr = new ClassReader(classBytes);
-        // 1. Scan constant pool entries (handles class constants, descriptors, signatures).
-        char[] buf = new char[cr.getMaxStringLength()];
-        int itemCount = cr.getItemCount();
-        for (int i = 1; i < itemCount; i++) {
-            int offset = cr.getItem(i);
-            if (offset == 0) {
-                continue;
-            }
-            int tag = cr.readByte(offset - 1);
-            if (tag == 7) { // CONSTANT_Class (u2 name_index at offset)
-                addInternalOrArray(cr.readUTF8(offset, buf), refs);
-            } else if (tag == 12) { // CONSTANT_NameAndType (u2 name_index, u2 descriptor_index)
-                addDesc(cr.readUTF8(offset + 2, buf), refs);
-            } else if (tag == 16) { // CONSTANT_MethodType (u2 descriptor_index at offset)
-                addDesc(cr.readUTF8(offset, buf), refs);
+        ClassModel cm = ClassFile.of().parse(classBytes);
+        for (PoolEntry entry : cm.constantPool()) {
+            switch (entry) {
+                case ClassEntry ce -> addInternalOrArray(ce.asInternalName(), refs);
+                case NameAndTypeEntry nte -> addDesc(nte.type().stringValue(), refs);
+                case MethodTypeEntry mte -> addDesc(mte.descriptor().stringValue(), refs);
+                case MethodHandleEntry mhe -> {
+                    addInternalOrArray(mhe.reference().owner().asInternalName(), refs);
+                    addDesc(mhe.reference().type().stringValue(), refs);
+                }
+                case DynamicConstantPoolEntry dce -> addDesc(dce.type().stringValue(), refs);
+                default -> {}
             }
         }
-        // 2. Also walk ASM visitor for indy/condy BSM handles, nested ConstantDynamic args, etc.
-        cr.accept(
-                new ClassVisitor(ASM9) {
-                    @Override
-                    public void visit(
-                            int version,
-                            int access,
-                            String name,
-                            String signature,
-                            String superName,
-                            String[] interfaces) {
-                        addInternalOrArray(superName, refs);
-                        if (interfaces != null) {
-                            for (String itf : interfaces) {
-                                addInternalOrArray(itf, refs);
-                            }
-                        }
-                    }
-
-                    @Override
-                    public void visitPermittedSubclass(String permittedSubclass) {
-                        addInternalOrArray(permittedSubclass, refs);
-                    }
-
-                    @Override
-                    public FieldVisitor visitField(
-                            int access, String name, String desc, String sig, Object value) {
-                        addDesc(desc, refs);
-                        return null;
-                    }
-
-                    @Override
-                    public MethodVisitor visitMethod(
-                            int access, String name, String desc, String sig, String[] exceptions) {
-                        addDesc(desc, refs);
-                        if (exceptions != null) {
-                            for (String ex : exceptions) {
-                                addInternalOrArray(ex, refs);
-                            }
-                        }
-                        return new MethodVisitor(ASM9) {
-                            @Override
-                            public void visitTypeInsn(int opcode, String type) {
-                                addInternalOrArray(type, refs);
-                            }
-
-                            @Override
-                            public void visitFieldInsn(
-                                    int opcode, String owner, String n, String d) {
-                                addInternalOrArray(owner, refs);
-                                addDesc(d, refs);
-                            }
-
-                            @Override
-                            public void visitMethodInsn(
-                                    int opcode, String owner, String n, String d, boolean itf) {
-                                addInternalOrArray(owner, refs);
-                                addDesc(d, refs);
-                            }
-
-                            @Override
-                            public void visitInvokeDynamicInsn(
-                                    String n, String d, Handle bsm, Object... bsmArgs) {
-                                addDesc(d, refs);
-                                addHandle(bsm, refs);
-                                for (Object arg : bsmArgs) {
-                                    addBsmArg(arg, refs);
-                                }
-                            }
-
-                            @Override
-                            public void visitLdcInsn(Object value) {
-                                addBsmArg(value, refs);
-                            }
-
-                            @Override
-                            public void visitTryCatchBlock(
-                                    Label start, Label end, Label handler, String type) {
-                                addInternalOrArray(type, refs);
-                            }
-                        };
-                    }
-                },
-                ClassReader.SKIP_DEBUG);
+        for (FieldModel f : cm.fields()) {
+            addDesc(f.fieldType().stringValue(), refs);
+        }
+        for (MethodModel m : cm.methods()) {
+            addDesc(m.methodType().stringValue(), refs);
+        }
         return refs;
-    }
-
-    private static void addHandle(Handle h, Set<String> refs) {
-        if (h != null) {
-            addInternalOrArray(h.getOwner(), refs);
-            addDesc(h.getDesc(), refs);
-        }
-    }
-
-    private static void addBsmArg(Object arg, Set<String> refs) {
-        if (arg instanceof Type t) {
-            addDesc(t.getDescriptor(), refs);
-        } else if (arg instanceof Handle h) {
-            addHandle(h, refs);
-        } else if (arg instanceof ConstantDynamic cd) {
-            addDesc(cd.getDescriptor(), refs);
-            addHandle(cd.getBootstrapMethod(), refs);
-            for (int i = 0; i < cd.getBootstrapMethodArgumentCount(); i++) {
-                addBsmArg(cd.getBootstrapMethodArgument(i), refs);
-            }
-        }
     }
 
     private static void addInternalOrArray(String name, Set<String> refs) {
