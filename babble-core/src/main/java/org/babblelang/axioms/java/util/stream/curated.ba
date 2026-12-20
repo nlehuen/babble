@@ -6,6 +6,20 @@ axiom java.util.stream.BaseStream of (T, S): class notnull (
 axiom java.util.stream.DoubleStream: class notnull (
 )
 
+axiom java.util.stream.Gatherer of (T, A, R): class notnull (
+)
+
+axiom java.util.stream.Gatherer.Downstream of T: class notnull (
+    def push: fn ... (element: T): bool
+)
+
+axiom java.util.stream.Gatherer.Integrator of (A, T, R): class notnull (
+    def integrate: fn ... (state: A, element: T, downstream: java.util.stream.Gatherer.Downstream! of R): bool
+)
+
+axiom java.util.stream.Gatherers: class notnull (
+)
+
 axiom java.util.stream.IntStream: class notnull (
 )
 

@@ -24,7 +24,8 @@ Every assumption the analysis, compiler, interpreter, and optimizer make about s
 ### Curated Java Package Axioms
 
 - `java/io/curated.ba` — `FileInputStream`, `FileOutputStream`, `InputStream`, `OutputStream`, `PrintStream`, `StringWriter`
-- `java/lang/curated.ba` — protocol contracts (`Comparable`, `Iterable`, `Object`), `Class`, `CharacterData.digit` (package-private, JDK-only implementations), `String`, `StringBuilder`/`StringBuffer`, `CharSequence`, boxed wrappers, `Math`/`StrictMath`, `System` (`arraycopy`), `Runtime`, `ProcessBuilder`, `Thread`, `Throwable` and `Error` constructors (JFR's `jfrTracing` read, JDK 22+)
+- `java/lang/curated.ba` — protocol contracts (`Comparable`, `Iterable`, `Object`), `Class`, `CharacterData.digit` (package-private, JDK-only implementations), `IO` (`JEP 512`), `String`, `StringBuilder`/`StringBuffer`, `CharSequence`, boxed wrappers, `Math`/`StrictMath`, `System` (`arraycopy`), `Runtime`, `ProcessBuilder`, `Thread`, `Throwable` and `Error` constructors (JFR's `jfrTracing` read, JDK 22+)
+- `java/lang/foreign/curated.ba` — `Arena`, `FunctionDescriptor`, `Linker`, `MemoryLayout` hierarchy, `MemorySegment`, `SegmentAllocator`, `SymbolLookup`, `ValueLayout` (`JEP 454`)
 - `java/lang/reflect/curated.ba` — `Array` (`set`), `Proxy`
 - `java/math/curated.ba` — `BigInteger`
 - `java/net/curated.ba` — `DatagramPacket`, `DatagramSocket`, `HttpURLConnection`, `InetAddress`, `InetSocketAddress`, `ServerSocket`, `Socket`, `URI`, `URL` (`equals`, `hashCode` perform DNS I/O), `URLConnection`
@@ -36,7 +37,7 @@ Every assumption the analysis, compiler, interpreter, and optimizer make about s
 - `java/util/concurrent/atomic/curated.ba` — `AtomicBoolean`, `AtomicInteger`, `AtomicLong`, `AtomicReference`
 - `java/util/function/curated.ba` — null-marked `java.util.function` functional interfaces, whose generic abstract methods declare their type variables parametric (`fn ... (t: T): R`, as JSpecify bounds them `T extends @Nullable Object`)
 - `java/util/regex/curated.ba` — `Pattern`
-- `java/util/stream/curated.ba` — `BaseStream`, `Stream`, primitive streams, `StreamSupport`
+- `java/util/stream/curated.ba` — `BaseStream`, `Gatherer`/`Gatherers` (`JEP 485`), `Stream`, primitive streams, `StreamSupport`
 - `jdk/internal/util/curated.ba` — `Preconditions.outOfBounds` (unexported, JDK-only exception formatters)
 - `org/babblelang/runtime/jvm/curated.ba` — `Range`, `IntRange`, `LongRange`, `CharRange`, `DoubleRange`, `ComparableRange`, `ParallelSupport`
 

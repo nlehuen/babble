@@ -152,7 +152,7 @@
                 <artifactId>maven-surefire-plugin</artifactId>
                 <version>3.6.1</version>
                 <configuration>
-                    <argLine>@{jacocoArgLine} -Xmx1024m -XX:+UseParallelGC -XX:-OmitStackTraceInFastThrow</argLine>
+                    <argLine>@{jacocoArgLine} -Xmx1024m -XX:+UseParallelGC -XX:-OmitStackTraceInFastThrow --enable-native-access=ALL-UNNAMED</argLine>
                 </configuration>
             </plugin>
             <plugin>
