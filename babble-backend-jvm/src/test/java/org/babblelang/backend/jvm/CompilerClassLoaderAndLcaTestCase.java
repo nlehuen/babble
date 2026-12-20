@@ -27,7 +27,7 @@ public class CompilerClassLoaderAndLcaTestCase {
     private static byte[] emptyPublicClass(String internalName) {
         ClassWriter cw = new ClassWriter(0);
         cw.visit(
-                Opcodes.V21,
+                Opcodes.V25,
                 Opcodes.ACC_PUBLIC | Opcodes.ACC_SUPER,
                 internalName,
                 null,
@@ -64,7 +64,7 @@ public class CompilerClassLoaderAndLcaTestCase {
             String internalName = "org/babblelang/compiler/dynamic/ChildIntOp";
             ClassWriter cw = new ClassWriter(0);
             cw.visit(
-                    Opcodes.V21,
+                    Opcodes.V25,
                     Opcodes.ACC_PUBLIC | Opcodes.ACC_ABSTRACT | Opcodes.ACC_INTERFACE,
                     internalName,
                     null,
@@ -85,7 +85,7 @@ public class CompilerClassLoaderAndLcaTestCase {
             String internalName = "org/babblelang/compiler/dynamic/ChildCaller";
             ClassWriter cw = new ClassWriter(ClassWriter.COMPUTE_FRAMES | ClassWriter.COMPUTE_MAXS);
             cw.visit(
-                    Opcodes.V21,
+                    Opcodes.V25,
                     Opcodes.ACC_PUBLIC | Opcodes.ACC_SUPER,
                     internalName,
                     null,

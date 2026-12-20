@@ -188,7 +188,7 @@ final class RuntimeShaker {
         Set<String> sortedImplicits = new TreeSet<>(usedImplicits);
         ClassWriter cw = new ClassWriter(ClassWriter.COMPUTE_FRAMES);
         cw.visit(
-                V21,
+                V25,
                 ACC_PUBLIC | ACC_FINAL | ACC_SUPER | ACC_SYNTHETIC,
                 AOT_IMPLICITS_INTERNAL,
                 null,

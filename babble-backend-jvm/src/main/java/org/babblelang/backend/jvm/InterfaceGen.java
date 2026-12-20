@@ -40,7 +40,7 @@ final class InterfaceGen {
                         emitter.generatedClassParents,
                         emitter.generatedInterfaceParents);
         this.writer.visit(
-                V21,
+                V25,
                 ACC_PUBLIC | ACC_INTERFACE | ACC_ABSTRACT,
                 name,
                 null,

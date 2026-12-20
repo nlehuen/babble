@@ -10,7 +10,7 @@
 
     <properties>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
-        <maven.compiler.release>21</maven.compiler.release>
+        <maven.compiler.release>25</maven.compiler.release>
         <babble.version>1.0-SNAPSHOT</babble.version>
         <junit.version>6.1.3</junit.version>
         <zstd-jni.version>1.5.7-2</zstd-jni.version>

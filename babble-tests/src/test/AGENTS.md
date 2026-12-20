@@ -66,7 +66,7 @@ When writing an ASM/reflection or Java-API test, **keep it strictly focused on t
 
 - **Parallel JUnit execution**: `babble-tests/src/test/resources/junit-platform.properties` runs test classes and methods concurrently inside each Surefire fork (`dynamic`, `factor = 1.0`). Any JUnit test that mutates process-global `System` properties or `System.out`/`System.err` **must** carry `@ResourceLock(Resources.GLOBAL)`.
 - **Determinism**: never depend on default `ClassName@<identityHash>`, wall-clock timestamps, unordered `HashMap`/`HashSet` iteration order, host paths, or unsynchronized parallel races.
-- **Cross-JDK parity**: CI runs JDK 21 (`release 21`). Avoid depending on JDK-version-specific reflective messages outside normalized patterns.
+- **Cross-JDK parity**: CI runs JDK 25 LTS (`release 25`) plus a JDK 27 GA canary. Avoid depending on JDK-version-specific reflective messages outside normalized patterns.
 - **No concurrent Maven runs on one workspace**: never run two `mvn` commands simultaneously against the same `target/` directory.
 - **Concurrent worktree isolation**: parallel git worktrees share `~/.m2/repository` (`org.babblelang:*:1.0-SNAPSHOT`) and default `-crib` port `7331`. When running alongside other active worktrees, isolate Maven with `BABBLE_CI_M2` / `-Dmaven.repo.local` and pass a dedicated `--port` / `CRIB_URL` to `-crib` (verifying `GET /health`'s `root` matches `pwd`).
 
@@ -99,7 +99,7 @@ mvn -q -pl babble-tests test -Dspotless.check.skip=true -Dtest=ParserGrammarTest
 # Fast local CI gate (multi-core host, 6 parallel jobs, no JaCoCo; on <= 2 CPUs push a PR to GitHub Actions instead)
 ./src/tools/ci_gate.sh
 
-# Full CI parity gate (JDK 21 + Node 24 container, all 11 parallel jobs + 7-scope JaCoCo coverage gate; auto-delegates to GitHub Actions on <= 2 CPUs)
+# Full CI parity gate (JDK 25 + Node 24 container, all 11 parallel jobs + 7-scope JaCoCo coverage gate; auto-delegates to GitHub Actions on <= 2 CPUs)
 ./src/tools/ci_gate.sh --full
 mvn -B package -PO2
 

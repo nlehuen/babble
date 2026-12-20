@@ -442,7 +442,7 @@ final class ClassGen {
             return;
         }
         writer.visit(
-                V21,
+                V25,
                 ACC_PUBLIC | ACC_FINAL | ACC_SUPER,
                 name,
                 null,
