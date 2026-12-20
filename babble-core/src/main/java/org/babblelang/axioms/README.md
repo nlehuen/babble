@@ -38,7 +38,7 @@ Every assumption the analysis, compiler, interpreter, and optimizer make about s
 - `java/util/function/curated.ba` — null-marked `java.util.function` functional interfaces, whose generic abstract methods declare their type variables parametric (`fn ... (t: T): R`, as JSpecify bounds them `T extends @Nullable Object`)
 - `java/util/regex/curated.ba` — `Pattern`
 - `java/util/stream/curated.ba` — `BaseStream`, `Gatherer`/`Gatherers` (`JEP 485`), `Stream`, primitive streams, `StreamSupport`
-- `jdk/internal/util/curated.ba` — `Preconditions.outOfBounds` (unexported, JDK-only exception formatters)
+- `jdk/internal/util/curated.ba` — `DecimalDigits.uncheckedGetChars*` (JDK 25+ `Unsafe` digit writers), `Preconditions.outOfBounds` (unexported, JDK-only exception formatters)
 - `org/babblelang/runtime/jvm/curated.ba` — `Range`, `IntRange`, `LongRange`, `CharRange`, `DoubleRange`, `ComparableRange`, `ParallelSupport`
 
 ### Third-Party Nullness Annotation Stubs

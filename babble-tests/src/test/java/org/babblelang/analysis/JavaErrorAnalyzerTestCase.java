@@ -131,6 +131,16 @@ public class JavaErrorAnalyzerTestCase {
             return "value: " + o;
         }
 
+        @SuppressWarnings("DefaultLocale")
+        static String formatsScalars(int x) {
+            return String.format("%s=%d", "x", x);
+        }
+
+        @SuppressWarnings("DefaultLocale")
+        static String formatsObject(Object o) {
+            return String.format("%s", o);
+        }
+
         static String concatsScalars(String s, int x) {
             return s + x;
         }
@@ -145,8 +155,10 @@ public class JavaErrorAnalyzerTestCase {
             return a[1];
         }
 
+        static native int uncuratedNative(Object o);
+
         static int callsUncuratedNative(Object o) {
-            return o.getClass().isArray() ? 1 : 0;
+            return uncuratedNative(o);
         }
 
         static int counter;
@@ -266,6 +278,8 @@ public class JavaErrorAnalyzerTestCase {
         assertFalse(throwsError("makesLambda", int.class));
         assertTrue(throwsError("concatsObject", Object.class));
         assertFalse(throwsError("concatsScalars", String.class, int.class));
+        assertFalse(throwsError("formatsScalars", int.class));
+        assertTrue(throwsError("formatsObject", Object.class));
         assertFalse(throwsError("clonesArray", int[].class));
         assertFalse(throwsError("callsCuratedNative"));
         assertTrue(throwsError("callsUncuratedNative", Object.class));
