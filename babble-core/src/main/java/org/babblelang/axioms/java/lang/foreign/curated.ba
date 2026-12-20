@@ -1,0 +1,59 @@
+# Curated axioms for java.lang.foreign (JEP 454, BIP074-P1)
+
+axiom java.lang.foreign.AddressLayout: class notnull immutable send sync (
+)
+
+axiom java.lang.foreign.Arena: class notnull (
+    def allocate: fn io (byteSize: long, byteAlignment: long): mut java.lang.foreign.MemorySegment!
+    def close: fn io (): void
+) static (
+    def global: fn nothrow (): mut java.lang.foreign.Arena!
+    def ofAuto: fn io (): mut java.lang.foreign.Arena!
+    def ofConfined: fn io (): mut java.lang.foreign.Arena!
+    def ofShared: fn io (): mut java.lang.foreign.Arena!
+)
+
+axiom java.lang.foreign.FunctionDescriptor: class notnull immutable send sync (
+)
+
+axiom java.lang.foreign.GroupLayout: class notnull immutable send sync (
+)
+
+axiom java.lang.foreign.Linker: class notnull (
+)
+
+axiom java.lang.foreign.Linker.Option: class notnull immutable send sync (
+)
+
+axiom java.lang.foreign.MemoryLayout: class notnull immutable send sync (
+)
+
+axiom java.lang.foreign.MemoryLayout.PathElement: class notnull immutable send sync (
+)
+
+axiom java.lang.foreign.MemorySegment: class notnull (
+)
+
+axiom java.lang.foreign.MemorySegment.Scope: class notnull (
+)
+
+axiom java.lang.foreign.PaddingLayout: class notnull immutable send sync (
+)
+
+axiom java.lang.foreign.SegmentAllocator: class notnull (
+)
+
+axiom java.lang.foreign.SequenceLayout: class notnull immutable send sync (
+)
+
+axiom java.lang.foreign.StructLayout: class notnull immutable send sync (
+)
+
+axiom java.lang.foreign.SymbolLookup: class notnull (
+)
+
+axiom java.lang.foreign.UnionLayout: class notnull immutable send sync (
+)
+
+axiom java.lang.foreign.ValueLayout: class notnull immutable send sync (
+)
