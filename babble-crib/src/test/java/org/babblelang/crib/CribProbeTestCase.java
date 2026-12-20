@@ -412,7 +412,7 @@ public class CribProbeTestCase {
             {FIXTURE + "::nope", "No method nope"},
             {"java.lang.String:100", "is not on the worker class path"},
             {"NoSuchFile.java:3", "No class compiled from NoSuchFile.java"},
-            {"Type.java:3", "Ambiguous source file Type.java"},
+            {"NullableAxioms.java:3", "Ambiguous source file NullableAxioms.java"},
             {"Bad Class:3", "Invalid"},
             {FIXTURE + ":zero", "Invalid line number"},
         };
