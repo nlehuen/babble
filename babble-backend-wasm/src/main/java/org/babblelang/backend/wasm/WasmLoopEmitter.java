@@ -419,7 +419,7 @@ public final class WasmLoopEmitter {
             int rawArr = ctx.newLocal("$forArr", WasmValType.ref(bt));
             c.localGet(arrAnyLocal)
                     .refCast(wt)
-                    .structGet(wt, 1)
+                    .structGet(wt, WasmTypeSystem.ARRAY_DATA_FIELD)
                     .localTee(rawArr)
                     .arrayLen()
                     .localSet(lenLocal);
@@ -451,7 +451,7 @@ public final class WasmLoopEmitter {
                 .if_()
                 .localGet(arrAnyLocal)
                 .refCast(wt)
-                .structGet(wt, 1)
+                .structGet(wt, WasmTypeSystem.ARRAY_DATA_FIELD)
                 .localTee(rawArr)
                 .arrayLen()
                 .localSet(lenLocal)

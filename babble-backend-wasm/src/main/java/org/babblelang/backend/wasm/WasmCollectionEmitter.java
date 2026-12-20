@@ -54,6 +54,7 @@ public final class WasmCollectionEmitter {
                             "$newL",
                             ts.listType,
                             4,
+                            false,
                             cols.fnListNew,
                             cols.fnListAddAll,
                             true,
@@ -70,6 +71,7 @@ public final class WasmCollectionEmitter {
                             "$newS",
                             ts.setType,
                             0,
+                            true,
                             cols.fnSetNew,
                             cols.fnSetAddAll,
                             true,
@@ -91,6 +93,7 @@ public final class WasmCollectionEmitter {
                             "$newM",
                             ts.mapType,
                             0,
+                            true,
                             cols.fnMapNew,
                             cols.fnMapPutAll,
                             false,
@@ -138,17 +141,20 @@ public final class WasmCollectionEmitter {
                 HirExpr fromArg = findNamedArg(args, "from");
                 HirExpr capArg = findNamedArg(args, "capacity");
                 if (capArg != null) {
-                    emitCapacityGuard(capArg, line);
-                    c.i32Const(sorted).call(cols.fnSetNew);
+                    int cap = emitCapacityGuard(capArg, line);
+                    c.i32Const(sorted).localGet(cap).call(cols.fnSetNew);
                 } else if (fromArg != null) {
                     int s = ctx.newLocal("$newS", WasmValType.ref(ts.setType));
-                    c.i32Const(sorted).call(cols.fnSetNew).localTee(s);
+                    c.i32Const(sorted).i32Const(4).call(cols.fnSetNew).localTee(s);
                     fe.emitBoxed(fromArg);
                     c.i32Const(line).call(cols.fnSetAddAll).drop();
                     c.localGet(s);
                 } else {
                     int s = ctx.newLocal("$newS", WasmValType.ref(ts.setType));
-                    c.i32Const(sorted).call(cols.fnSetNew).localSet(s);
+                    c.i32Const(sorted)
+                            .i32Const(Math.max(4, args.size()))
+                            .call(cols.fnSetNew)
+                            .localSet(s);
                     for (HirCallArg a : args) {
                         c.localGet(s);
                         fe.emitBoxed(a.value());
@@ -173,17 +179,20 @@ public final class WasmCollectionEmitter {
                 HirExpr fromArg = findNamedArg(args, "from");
                 HirExpr capArg = findNamedArg(args, "capacity");
                 if (capArg != null) {
-                    emitCapacityGuard(capArg, line);
-                    c.i32Const(sorted).call(cols.fnMapNew);
+                    int cap = emitCapacityGuard(capArg, line);
+                    c.i32Const(sorted).localGet(cap).call(cols.fnMapNew);
                 } else if (fromArg != null) {
                     int m = ctx.newLocal("$newM", WasmValType.ref(ts.mapType));
-                    c.i32Const(sorted).call(cols.fnMapNew).localTee(m);
+                    c.i32Const(sorted).i32Const(4).call(cols.fnMapNew).localTee(m);
                     fe.emitBoxed(fromArg);
                     c.i32Const(line).call(cols.fnMapPutAll);
                     c.localGet(m);
                 } else {
                     int m = ctx.newLocal("$newM", WasmValType.ref(ts.mapType));
-                    c.i32Const(sorted).call(cols.fnMapNew).localSet(m);
+                    c.i32Const(sorted)
+                            .i32Const(Math.max(4, args.size()))
+                            .call(cols.fnMapNew)
+                            .localSet(m);
                     int eTmp = ctx.newLocal("$mapEnt", ts.anyRef());
                     for (HirCallArg a : args) {
                         fe.emitBoxed(a.value());
@@ -216,6 +225,7 @@ public final class WasmCollectionEmitter {
             String newLocalName,
             int structType,
             int initArg,
+            boolean withCapArg,
             int fnNew,
             int fnAddAll,
             boolean dropAddAllResult,
@@ -228,7 +238,9 @@ public final class WasmCollectionEmitter {
             fromArg = args.get(0).value();
         }
         if (fromArg == null) {
-            c.i32Const(initArg).call(fnNew);
+            c.i32Const(initArg);
+            if (withCapArg) c.i32Const(4);
+            c.call(fnNew);
             return;
         }
         fe.emitBoxed(fromArg);
@@ -237,19 +249,24 @@ public final class WasmCollectionEmitter {
         emitReusablePredicate.accept(tmp);
         c.else_().i32Const(0).end().if_(ts.anyRef()).localGet(tmp).else_();
         int fresh = ctx.newLocal(newLocalName, WasmValType.ref(structType));
-        c.i32Const(initArg).call(fnNew).localTee(fresh).localGet(tmp).i32Const(line).call(fnAddAll);
+        c.i32Const(initArg);
+        if (withCapArg) c.i32Const(4);
+        c.call(fnNew).localTee(fresh).localGet(tmp).i32Const(line).call(fnAddAll);
         if (dropAddAllResult) {
             c.drop();
         }
         c.localGet(fresh).end();
     }
 
-    private void emitCapacityGuard(HirExpr capArg, int line) {
-        WasmCodeBuilder c = fe.ctx().code;
+    private int emitCapacityGuard(HirExpr capArg, int line) {
+        WasmFuncEmitter.EmitCtx ctx = fe.ctx();
+        WasmCodeBuilder c = ctx.code;
+        int cap = ctx.newLocal("$cap", WasmValType.I32);
         fe.emitAs(capArg, PrimitiveKind.INT);
-        c.i32Const(0).op(WasmInstr.SimpleOp.I32_LT_S).if_();
+        c.localTee(cap).i32Const(0).op(WasmInstr.SimpleOp.I32_LT_S).if_();
         rt.emitStringLit(c, "Illegal Capacity");
         c.i32Const(line).call(rt.fnThrowMsg).unreachable().end();
+        return cap;
     }
 
     /**
@@ -263,7 +280,10 @@ public final class WasmCollectionEmitter {
             WasmCodeBuilder c = ctx.code;
             int sorted = "sortedmap".equals(kind) ? 1 : 0;
             int m = ctx.newLocal("$mapOf", WasmValType.ref(ts.mapType));
-            c.i32Const(sorted).call(cols.fnMapNew).localSet(m);
+            c.i32Const(sorted)
+                    .i32Const(Math.max(4, args.size() / 2))
+                    .call(cols.fnMapNew)
+                    .localSet(m);
             for (int i = 0; i + 1 < args.size(); i += 2) {
                 c.localGet(m);
                 fe.emitBoxed(args.get(i).value());

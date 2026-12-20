@@ -308,3 +308,34 @@ def s = sortedset of int ()
 for i in 0..<20 do (s.add(19 - i))
 assert(s.first() == 0 and s.remove(10) and not s.contains(10) and s.size() == 19)
 ```
+
+## Hash index backward-shift deletion and tail pop stay consistent (`BIP073-D3`, `BIP073-Q6`)
+
+```babble
+def m = map of (int, int) (capacity: 32)
+for i in 0..<40 do (m.put(i, i * 10))
+for i in 0..<20 do (assert(m.remove(i * 2) == i * 20); assert(m.get(i * 2) == null); assert(m.get(i * 2 + 1) == (i * 2 + 1) * 10))
+assert(m.remove(39) == 390 and m.size() == 19 and m.values().size() == 19 and m.entrySet().size() == 19)
+assert(m.toString().startsWith("{1=10, 3=30"))
+```
+
+## Sorted collections binary search and nested subList.clear (`BIP073-D3`)
+
+```babble
+def sm = sortedmap of (int, int) ()
+for i in 0..<30 do (sm.put(29 - i, i))
+assert(sm.get(15) == 14 and sm.get(99) == null and sm.remove(0) == 29 and sm.firstKey() == 1)
+def xs = list(0, 1, 2, 3, 4, 5)
+xs.subList(1, 5).subList(1, 3).clear()
+assert(xs == list(0, 1, 4, 5))
+```
+
+## Identity-hashed array keys share `$ArrayBase.ihash` (`BIP073-D4`)
+
+```babble
+def a1: shared array of int = array.of(1, 2)
+def a2: shared array of double = array.of(1.0, 2.0)
+def mk = map of (shared any, int) ()
+mk.put(a1, 1); mk.put(a2, 2)
+assert(mk.get(a1) == 1 and mk.get(a2) == 2 and mk.get(array.of(1, 2)) == null)
+```

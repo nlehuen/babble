@@ -58,7 +58,9 @@ final class WasmBulkArrayOpsGen {
                     int len = ctx.newLocal("$fillLen", WasmValType.I32);
                     int val = ctx.newLocal("$fillVal", ts.valTypeFor(ek));
                     fe.emitBoxed(op.receiver());
-                    c.refCast(wrapType).structGet(wrapType, 1).localSet(arr);
+                    c.refCast(wrapType)
+                            .structGet(wrapType, WasmTypeSystem.ARRAY_DATA_FIELD)
+                            .localSet(arr);
                     fe.emitAs(op.args().get(0), PrimitiveKind.INT);
                     c.localSet(off);
                     fe.emitAs(op.args().get(1), PrimitiveKind.INT);
@@ -106,7 +108,9 @@ final class WasmBulkArrayOpsGen {
                     return;
                 }
                 fe.emitBoxed(op.receiver());
-                c.refCast(ts.byteArrayType).structGet(ts.byteArrayType, 1).refAsNonNull();
+                c.refCast(ts.byteArrayType)
+                        .structGet(ts.byteArrayType, WasmTypeSystem.ARRAY_DATA_FIELD)
+                        .refAsNonNull();
                 fe.emitAs(op.args().get(0), PrimitiveKind.INT);
                 c.i32Const(line).call(ensureGetU16LE());
                 ctx.stackKind = PrimitiveKind.INT;
@@ -117,7 +121,9 @@ final class WasmBulkArrayOpsGen {
                     return;
                 }
                 fe.emitBoxed(op.receiver());
-                c.refCast(ts.byteArrayType).structGet(ts.byteArrayType, 1).refAsNonNull();
+                c.refCast(ts.byteArrayType)
+                        .structGet(ts.byteArrayType, WasmTypeSystem.ARRAY_DATA_FIELD)
+                        .refAsNonNull();
                 fe.emitAs(op.args().get(0), PrimitiveKind.INT);
                 c.i32Const(line).call(ensureGetI32LE());
                 ctx.stackKind = PrimitiveKind.INT;
@@ -128,7 +134,9 @@ final class WasmBulkArrayOpsGen {
                     return;
                 }
                 fe.emitBoxed(op.receiver());
-                c.refCast(ts.byteArrayType).structGet(ts.byteArrayType, 1).refAsNonNull();
+                c.refCast(ts.byteArrayType)
+                        .structGet(ts.byteArrayType, WasmTypeSystem.ARRAY_DATA_FIELD)
+                        .refAsNonNull();
                 fe.emitAs(op.args().get(0), PrimitiveKind.INT);
                 c.i32Const(line).call(ensureGetI64LE());
                 ctx.stackKind = PrimitiveKind.LONG;
@@ -139,7 +147,9 @@ final class WasmBulkArrayOpsGen {
                     return;
                 }
                 fe.emitBoxed(op.receiver());
-                c.refCast(ts.byteArrayType).structGet(ts.byteArrayType, 1).refAsNonNull();
+                c.refCast(ts.byteArrayType)
+                        .structGet(ts.byteArrayType, WasmTypeSystem.ARRAY_DATA_FIELD)
+                        .refAsNonNull();
                 fe.emitAs(op.args().get(0), PrimitiveKind.INT);
                 fe.emitAs(op.args().get(1), PrimitiveKind.INT);
                 c.i32Const(line).call(ensureSetI16LE());
@@ -152,7 +162,9 @@ final class WasmBulkArrayOpsGen {
                     return;
                 }
                 fe.emitBoxed(op.receiver());
-                c.refCast(ts.byteArrayType).structGet(ts.byteArrayType, 1).refAsNonNull();
+                c.refCast(ts.byteArrayType)
+                        .structGet(ts.byteArrayType, WasmTypeSystem.ARRAY_DATA_FIELD)
+                        .refAsNonNull();
                 fe.emitAs(op.args().get(0), PrimitiveKind.INT);
                 fe.emitAs(op.args().get(1), PrimitiveKind.INT);
                 c.i32Const(line).call(ensureSetI32LE());
@@ -165,7 +177,9 @@ final class WasmBulkArrayOpsGen {
                     return;
                 }
                 fe.emitBoxed(op.receiver());
-                c.refCast(ts.byteArrayType).structGet(ts.byteArrayType, 1).refAsNonNull();
+                c.refCast(ts.byteArrayType)
+                        .structGet(ts.byteArrayType, WasmTypeSystem.ARRAY_DATA_FIELD)
+                        .refAsNonNull();
                 fe.emitAs(op.args().get(0), PrimitiveKind.INT);
                 fe.emitAs(op.args().get(1), PrimitiveKind.LONG);
                 c.i32Const(line).call(ensureSetI64LE());
@@ -185,7 +199,9 @@ final class WasmBulkArrayOpsGen {
         int buf = ctx.newLocal("$leBuf", WasmValType.ref(i8Arr));
         int off = ctx.newLocal("$leOff", WasmValType.I32);
         fe.emitBoxed(op.receiver());
-        c.refCast(ts.byteArrayType).structGet(ts.byteArrayType, 1).localSet(buf);
+        c.refCast(ts.byteArrayType)
+                .structGet(ts.byteArrayType, WasmTypeSystem.ARRAY_DATA_FIELD)
+                .localSet(buf);
         fe.emitAs(op.args().get(0), PrimitiveKind.INT);
         c.localSet(off);
         emitRawGetU16LE(c, i8Arr, buf, off);
@@ -199,7 +215,9 @@ final class WasmBulkArrayOpsGen {
         int buf = ctx.newLocal("$leBuf", WasmValType.ref(i8Arr));
         int off = ctx.newLocal("$leOff", WasmValType.I32);
         fe.emitBoxed(op.receiver());
-        c.refCast(ts.byteArrayType).structGet(ts.byteArrayType, 1).localSet(buf);
+        c.refCast(ts.byteArrayType)
+                .structGet(ts.byteArrayType, WasmTypeSystem.ARRAY_DATA_FIELD)
+                .localSet(buf);
         fe.emitAs(op.args().get(0), PrimitiveKind.INT);
         c.localSet(off);
         emitRawGetI32LE(c, i8Arr, buf, off, 0);
@@ -213,7 +231,9 @@ final class WasmBulkArrayOpsGen {
         int buf = ctx.newLocal("$leBuf", WasmValType.ref(i8Arr));
         int off = ctx.newLocal("$leOff", WasmValType.I32);
         fe.emitBoxed(op.receiver());
-        c.refCast(ts.byteArrayType).structGet(ts.byteArrayType, 1).localSet(buf);
+        c.refCast(ts.byteArrayType)
+                .structGet(ts.byteArrayType, WasmTypeSystem.ARRAY_DATA_FIELD)
+                .localSet(buf);
         fe.emitAs(op.args().get(0), PrimitiveKind.INT);
         c.localSet(off);
         emitRawGetI64LE(c, i8Arr, buf, off);
@@ -228,7 +248,9 @@ final class WasmBulkArrayOpsGen {
         int off = ctx.newLocal("$leOff", WasmValType.I32);
         int val = ctx.newLocal("$leVal", WasmValType.I32);
         fe.emitBoxed(op.receiver());
-        c.refCast(ts.byteArrayType).structGet(ts.byteArrayType, 1).localSet(buf);
+        c.refCast(ts.byteArrayType)
+                .structGet(ts.byteArrayType, WasmTypeSystem.ARRAY_DATA_FIELD)
+                .localSet(buf);
         fe.emitAs(op.args().get(0), PrimitiveKind.INT);
         c.localSet(off);
         fe.emitAs(op.args().get(1), PrimitiveKind.INT);
@@ -246,7 +268,9 @@ final class WasmBulkArrayOpsGen {
         int off = ctx.newLocal("$leOff", WasmValType.I32);
         int val = ctx.newLocal("$leVal", WasmValType.I32);
         fe.emitBoxed(op.receiver());
-        c.refCast(ts.byteArrayType).structGet(ts.byteArrayType, 1).localSet(buf);
+        c.refCast(ts.byteArrayType)
+                .structGet(ts.byteArrayType, WasmTypeSystem.ARRAY_DATA_FIELD)
+                .localSet(buf);
         fe.emitAs(op.args().get(0), PrimitiveKind.INT);
         c.localSet(off);
         fe.emitAs(op.args().get(1), PrimitiveKind.INT);
@@ -266,7 +290,9 @@ final class WasmBulkArrayOpsGen {
         int lo = ctx.newLocal("$leLo", WasmValType.I32);
         int hi = ctx.newLocal("$leHi", WasmValType.I32);
         fe.emitBoxed(op.receiver());
-        c.refCast(ts.byteArrayType).structGet(ts.byteArrayType, 1).localSet(buf);
+        c.refCast(ts.byteArrayType)
+                .structGet(ts.byteArrayType, WasmTypeSystem.ARRAY_DATA_FIELD)
+                .localSet(buf);
         fe.emitAs(op.args().get(0), PrimitiveKind.INT);
         c.localSet(off);
         fe.emitAs(op.args().get(1), PrimitiveKind.LONG);
@@ -380,7 +406,11 @@ final class WasmBulkArrayOpsGen {
         // if (len <= 0) return;
         c.localGet(2).i32Const(0).op(SimpleOp.I32_LE_S).if_().op(SimpleOp.RETURN).end();
 
-        c.localGet(0).structGet(wrapType, 1).localTee(arr).arrayLen().localSet(alen);
+        c.localGet(0)
+                .structGet(wrapType, WasmTypeSystem.ARRAY_DATA_FIELD)
+                .localTee(arr)
+                .arrayLen()
+                .localSet(alen);
 
         // Fast path: off >= 0 && len <= alen - off
         c.localGet(1)
@@ -462,8 +492,16 @@ final class WasmBulkArrayOpsGen {
         // if (len <= 0) return;
         c.localGet(4).i32Const(0).op(SimpleOp.I32_LE_S).if_().op(SimpleOp.RETURN).end();
 
-        c.localGet(0).structGet(wrapType, 1).localTee(dstArr).arrayLen().localSet(dstLen);
-        c.localGet(2).structGet(wrapType, 1).localTee(srcArr).arrayLen().localSet(srcLen);
+        c.localGet(0)
+                .structGet(wrapType, WasmTypeSystem.ARRAY_DATA_FIELD)
+                .localTee(dstArr)
+                .arrayLen()
+                .localSet(dstLen);
+        c.localGet(2)
+                .structGet(wrapType, WasmTypeSystem.ARRAY_DATA_FIELD)
+                .localTee(srcArr)
+                .arrayLen()
+                .localSet(srcLen);
 
         // Validate both ranges upfront (plus tdSubtype for RefArray)
         c.localGet(3)

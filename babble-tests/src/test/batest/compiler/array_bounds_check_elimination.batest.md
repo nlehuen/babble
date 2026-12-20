@@ -60,7 +60,7 @@ fn sumArrayFor (a:obj) -> int {pure unique}
   i32.const 0
   local.set 2
   local.get 0
-  struct.get $IntArray 1
+  struct.get $IntArray 2
   array.len
   local.set 3
   block
@@ -80,7 +80,7 @@ fn sumArrayFor (a:obj) -> int {pure unique}
           local.set 6
           local.get 1
           local.get 0
-          struct.get $IntArray 1
+          struct.get $IntArray 2
           local.get 6
           array.get $I32Arr
           i32.add
@@ -168,13 +168,13 @@ fn sumArrayWhile (a:obj) -> int {pure unique}
     loop
       local.get 1
       local.get 0
-      struct.get $IntArray 1
+      struct.get $IntArray 2
       array.len
       i32.lt_s
       if
         local.get 2
         local.get 0
-        struct.get $IntArray 1
+        struct.get $IntArray 2
         local.get 1
         array.get $I32Arr
         i32.add
@@ -242,14 +242,14 @@ fn copySameSize (a:obj) -> obj {pure unique}
   (local $v_dst (ref null $Any))
   (local $v_$cse0 i32)
   local.get 0
-  struct.get $IntArray 1
+  struct.get $IntArray 2
   array.len
   local.set 2
   global.get $TD_int
   ref.as_non_null
+  i32.const 0
   local.get 2
   array.new_default $I32Arr
-  i32.const 0
   struct.new $IntArray
   local.set 1
   local.get 1
@@ -302,7 +302,7 @@ fn modWrap (a:obj, k:int) -> int {pure unique}
 (func $M0_fn1_modWrap (type $t1) (param $a (ref null $IntArray)) (param $k i32) (result i32)
   (local $v_$cse0 i32)
   local.get 0
-  struct.get $IntArray 1
+  struct.get $IntArray 2
   array.len
   local.set 2
   local.get 2
@@ -310,7 +310,7 @@ fn modWrap (a:obj, k:int) -> int {pure unique}
   i32.gt_s
   if (result i32)
     local.get 0
-    struct.get $IntArray 1
+    struct.get $IntArray 2
     local.get 1
     local.get 2
     i32.const 1
@@ -467,14 +467,14 @@ fn copyAfterIf (a:obj, c:bool) -> obj {pure unique}
   (local $$idx i32)
   (local $$val i32)
   local.get 0
-  struct.get $IntArray 1
+  struct.get $IntArray 2
   array.len
   local.set 4
   global.get $TD_int
   ref.as_non_null
+  i32.const 0
   local.get 4
   array.new_default $I32Arr
-  i32.const 0
   struct.new $IntArray
   local.set 2
   local.get 1
@@ -507,12 +507,12 @@ fn copyAfterIf (a:obj, c:bool) -> obj {pure unique}
           local.get 2
           ref.cast (ref $IntArray)
           local.tee 10
-          struct.get $IntArray 1
+          struct.get $IntArray 2
           local.set 11
           local.get 9
           local.set 12
           local.get 0
-          struct.get $IntArray 1
+          struct.get $IntArray 2
           local.get 9
           array.get $I32Arr
           local.get 3

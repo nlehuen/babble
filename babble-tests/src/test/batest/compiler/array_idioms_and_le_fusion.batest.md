@@ -75,18 +75,18 @@ fn copyAndFill (s:obj, p:byte) -> obj {pure unique}
   (local $v_o (ref null $Any))
   (local $v_$cse0 i32)
   local.get 0
-  struct.get $ByteArray 1
+  struct.get $ByteArray 2
   array.len
   local.set 3
   global.get $TD_byte
   ref.as_non_null
+  i32.const 0
   local.get 3
   i32.const 3
   i32.add
   i32.const 6
   call $arr_check_neg
   array.new_default $I8Arr
-  i32.const 0
   struct.new $ByteArray
   local.set 2
   local.get 2
