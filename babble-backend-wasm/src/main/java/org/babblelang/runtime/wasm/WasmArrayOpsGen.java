@@ -329,14 +329,8 @@ public final class WasmArrayOpsGen {
 
     private void emitCheckBounds(WasmModule.FuncDef fn) {
         WasmCodeBuilder c = fn.code();
-        c.localGet(0)
-                .i32Const(0)
-                .op(WasmInstr.SimpleOp.I32_LT_S)
-                .localGet(0)
-                .localGet(1)
-                .op(WasmInstr.SimpleOp.I32_GE_S)
-                .op(WasmInstr.SimpleOp.I32_OR)
-                .if_();
+        // Unsigned comparison checks (idx < 0 || idx >= len) in one instruction (len >= 0).
+        c.localGet(0).localGet(1).op(WasmInstr.SimpleOp.I32_GE_U).if_();
         rt.emitStringLit(c, "java.lang.ArrayIndexOutOfBoundsException: Index ");
         c.localGet(0).call(rt.fnIntToStr).call(rt.fnStrConcat);
         rt.emitStringLit(c, " out of bounds for length ");
@@ -632,15 +626,14 @@ public final class WasmArrayOpsGen {
         };
         for (PrimitiveKind k : kinds) {
             int wt = wrapperTypeFor(k);
-            c.localGet(0)
-                    .refTest(wt)
-                    .if_()
+            c.block(WasmValType.ref(ts.arrayBaseType))
                     .localGet(0)
-                    .refCast(wt)
+                    .brOnCastFail(0, false, false, ts.arrayBaseType, wt)
                     .structGet(wt, 1)
                     .arrayLen()
                     .return_()
-                    .end();
+                    .end()
+                    .drop();
         }
         c.i32Const(0);
     }

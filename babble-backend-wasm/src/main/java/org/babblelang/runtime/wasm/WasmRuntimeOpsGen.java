@@ -553,7 +553,8 @@ public final class WasmRuntimeOpsGen {
                 .return_()
                 .end();
         c.localGet(0).localGet(1).op(WasmInstr.SimpleOp.I32_DIV_S).localSet(q);
-        c.localGet(0)
+        c.localGet(q)
+                .localGet(0)
                 .localGet(1)
                 .op(WasmInstr.SimpleOp.I32_XOR)
                 .i32Const(0)
@@ -564,13 +565,7 @@ public final class WasmRuntimeOpsGen {
                 .localGet(0)
                 .op(WasmInstr.SimpleOp.I32_NE)
                 .op(WasmInstr.SimpleOp.I32_AND)
-                .if_(WasmValType.I32)
-                .localGet(q)
-                .i32Const(1)
-                .op(WasmInstr.SimpleOp.I32_SUB)
-                .else_()
-                .localGet(q)
-                .end();
+                .op(WasmInstr.SimpleOp.I32_SUB);
     }
 
     private void emitFloorModInt(WasmModule.FuncDef fn) {
@@ -581,6 +576,10 @@ public final class WasmRuntimeOpsGen {
         c.localGet(2).call(rt.fnThrowJavaRuntime).unreachable().end();
         c.localGet(0).localGet(1).op(WasmInstr.SimpleOp.I32_REM_S).localSet(r);
         c.localGet(r)
+                .localGet(1)
+                .op(WasmInstr.SimpleOp.I32_ADD)
+                .localGet(r)
+                .localGet(r)
                 .i32Const(0)
                 .op(WasmInstr.SimpleOp.I32_NE)
                 .localGet(0)
@@ -589,13 +588,7 @@ public final class WasmRuntimeOpsGen {
                 .i32Const(0)
                 .op(WasmInstr.SimpleOp.I32_LT_S)
                 .op(WasmInstr.SimpleOp.I32_AND)
-                .if_(WasmValType.I32)
-                .localGet(r)
-                .localGet(1)
-                .op(WasmInstr.SimpleOp.I32_ADD)
-                .else_()
-                .localGet(r)
-                .end();
+                .select();
     }
 
     private void emitFloorDivLong(WasmModule.FuncDef fn) {
@@ -616,7 +609,8 @@ public final class WasmRuntimeOpsGen {
                 .return_()
                 .end();
         c.localGet(0).localGet(1).op(WasmInstr.SimpleOp.I64_DIV_S).localSet(q);
-        c.localGet(0)
+        c.localGet(q)
+                .localGet(0)
                 .localGet(1)
                 .op(WasmInstr.SimpleOp.I64_XOR)
                 .i64Const(0L)
@@ -627,13 +621,8 @@ public final class WasmRuntimeOpsGen {
                 .localGet(0)
                 .op(WasmInstr.SimpleOp.I64_NE)
                 .op(WasmInstr.SimpleOp.I32_AND)
-                .if_(WasmValType.I64)
-                .localGet(q)
-                .i64Const(1L)
-                .op(WasmInstr.SimpleOp.I64_SUB)
-                .else_()
-                .localGet(q)
-                .end();
+                .op(WasmInstr.SimpleOp.I64_EXTEND_I32_U)
+                .op(WasmInstr.SimpleOp.I64_SUB);
     }
 
     private void emitFloorModLong(WasmModule.FuncDef fn) {
@@ -644,6 +633,10 @@ public final class WasmRuntimeOpsGen {
         c.localGet(2).call(rt.fnThrowJavaRuntime).unreachable().end();
         c.localGet(0).localGet(1).op(WasmInstr.SimpleOp.I64_REM_S).localSet(r);
         c.localGet(r)
+                .localGet(1)
+                .op(WasmInstr.SimpleOp.I64_ADD)
+                .localGet(r)
+                .localGet(r)
                 .i64Const(0L)
                 .op(WasmInstr.SimpleOp.I64_NE)
                 .localGet(0)
@@ -652,13 +645,7 @@ public final class WasmRuntimeOpsGen {
                 .i64Const(0L)
                 .op(WasmInstr.SimpleOp.I64_LT_S)
                 .op(WasmInstr.SimpleOp.I32_AND)
-                .if_(WasmValType.I64)
-                .localGet(r)
-                .localGet(1)
-                .op(WasmInstr.SimpleOp.I64_ADD)
-                .else_()
-                .localGet(r)
-                .end();
+                .select();
     }
 
     private void emitDynIntegralBinary(

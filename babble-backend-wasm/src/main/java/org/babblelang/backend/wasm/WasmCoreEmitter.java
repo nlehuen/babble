@@ -1020,14 +1020,12 @@ public final class WasmCoreEmitter {
                     int x = ctx.newLocal("$ftib", WasmValType.F32);
                     fe.emitAs(args.get(0), PrimitiveKind.FLOAT);
                     c.localTee(x)
-                            .localGet(x)
-                            .op(WasmInstr.SimpleOp.F32_NE)
-                            .if_(WasmValType.I32)
-                            .i32Const(0x7fc00000)
-                            .else_()
-                            .localGet(x)
                             .op(WasmInstr.SimpleOp.I32_REINTERPRET_F32)
-                            .end();
+                            .i32Const(0x7fc00000)
+                            .localGet(x)
+                            .localGet(x)
+                            .op(WasmInstr.SimpleOp.F32_EQ)
+                            .select();
                     ctx.stackKind = PrimitiveKind.INT;
                     return true;
                 }
@@ -1077,14 +1075,12 @@ public final class WasmCoreEmitter {
                     int x = ctx.newLocal("$dtlb", WasmValType.F64);
                     fe.emitAs(args.get(0), PrimitiveKind.DOUBLE);
                     c.localTee(x)
-                            .localGet(x)
-                            .op(WasmInstr.SimpleOp.F64_NE)
-                            .if_(WasmValType.I64)
-                            .i64Const(0x7ff8000000000000L)
-                            .else_()
-                            .localGet(x)
                             .op(WasmInstr.SimpleOp.I64_REINTERPRET_F64)
-                            .end();
+                            .i64Const(0x7ff8000000000000L)
+                            .localGet(x)
+                            .localGet(x)
+                            .op(WasmInstr.SimpleOp.F64_EQ)
+                            .select();
                     ctx.stackKind = PrimitiveKind.LONG;
                     return true;
                 }
@@ -1205,29 +1201,27 @@ public final class WasmCoreEmitter {
             case FLOAT -> c.op(WasmInstr.SimpleOp.F32_ABS);
             case INT -> {
                 int t = ctx.newLocal("$absI", WasmValType.I32);
-                c.localTee(t)
-                        .i32Const(0)
-                        .op(WasmInstr.SimpleOp.I32_LT_S)
-                        .if_(WasmValType.I32)
+                c.localSet(t)
                         .i32Const(0)
                         .localGet(t)
                         .op(WasmInstr.SimpleOp.I32_SUB)
-                        .else_()
                         .localGet(t)
-                        .end();
+                        .localGet(t)
+                        .i32Const(0)
+                        .op(WasmInstr.SimpleOp.I32_LT_S)
+                        .select();
             }
             case LONG -> {
                 int t = ctx.newLocal("$absL", WasmValType.I64);
-                c.localTee(t)
-                        .i64Const(0L)
-                        .op(WasmInstr.SimpleOp.I64_LT_S)
-                        .if_(WasmValType.I64)
+                c.localSet(t)
                         .i64Const(0L)
                         .localGet(t)
                         .op(WasmInstr.SimpleOp.I64_SUB)
-                        .else_()
                         .localGet(t)
-                        .end();
+                        .localGet(t)
+                        .i64Const(0L)
+                        .op(WasmInstr.SimpleOp.I64_LT_S)
+                        .select();
             }
             default -> {
                 return false;
@@ -1273,64 +1267,39 @@ public final class WasmCoreEmitter {
     private void emitMathRound(
             WasmFuncEmitter.EmitCtx ctx, WasmCodeBuilder c, HirExpr arg, boolean isFloat) {
         if (isFloat) {
-            // Exact Java Math.round(float) -> int
+            // Exact branchless Java Math.round(float) -> int (BIP073-D8):
+            // trunc_sat_s(floor(x)) + (x - floor(x) >= 0.5f)
             int x = ctx.newLocal("$rndF", WasmValType.F32);
+            int f = ctx.newLocal("$rndFF", WasmValType.F32);
             fe.emitAs(arg, PrimitiveKind.FLOAT);
             c.localTee(x)
-                    .f32Const(0.49999997f)
-                    .op(WasmInstr.SimpleOp.F32_EQ)
-                    .if_(WasmValType.I32)
-                    .i32Const(0)
-                    .else_()
-                    .localGet(x)
-                    .op(WasmInstr.SimpleOp.F32_ABS)
-                    .f32Const(8388608.0f)
-                    .op(WasmInstr.SimpleOp.F32_GE)
-                    .localGet(x)
-                    .localGet(x)
-                    .op(WasmInstr.SimpleOp.F32_NE)
-                    .op(WasmInstr.SimpleOp.I32_OR)
-                    .if_(WasmValType.I32)
-                    .localGet(x)
-                    .op(WasmInstr.SimpleOp.I32_TRUNC_SAT_F32_S)
-                    .else_()
-                    .localGet(x)
-                    .f32Const(0.5f)
-                    .op(WasmInstr.SimpleOp.F32_ADD)
                     .op(WasmInstr.SimpleOp.F32_FLOOR)
+                    .localTee(f)
                     .op(WasmInstr.SimpleOp.I32_TRUNC_SAT_F32_S)
-                    .end()
-                    .end();
+                    .localGet(x)
+                    .localGet(f)
+                    .op(WasmInstr.SimpleOp.F32_SUB)
+                    .f32Const(0.5f)
+                    .op(WasmInstr.SimpleOp.F32_GE)
+                    .op(WasmInstr.SimpleOp.I32_ADD);
             ctx.stackKind = PrimitiveKind.INT;
         } else {
-            // Exact Java Math.round(double) -> long
+            // Exact branchless Java Math.round(double) -> long (BIP073-D8):
+            // trunc_sat_s(floor(x)) + (x - floor(x) >= 0.5)
             int x = ctx.newLocal("$rndD", WasmValType.F64);
+            int f = ctx.newLocal("$rndDF", WasmValType.F64);
             fe.emitAs(arg, PrimitiveKind.DOUBLE);
             c.localTee(x)
-                    .f64Const(0.49999999999999994)
-                    .op(WasmInstr.SimpleOp.F64_EQ)
-                    .if_(WasmValType.I64)
-                    .i64Const(0L)
-                    .else_()
-                    .localGet(x)
-                    .op(WasmInstr.SimpleOp.F64_ABS)
-                    .f64Const(4503599627370496.0)
-                    .op(WasmInstr.SimpleOp.F64_GE)
-                    .localGet(x)
-                    .localGet(x)
-                    .op(WasmInstr.SimpleOp.F64_NE)
-                    .op(WasmInstr.SimpleOp.I32_OR)
-                    .if_(WasmValType.I64)
-                    .localGet(x)
-                    .op(WasmInstr.SimpleOp.I64_TRUNC_SAT_F64_S)
-                    .else_()
-                    .localGet(x)
-                    .f64Const(0.5)
-                    .op(WasmInstr.SimpleOp.F64_ADD)
                     .op(WasmInstr.SimpleOp.F64_FLOOR)
+                    .localTee(f)
                     .op(WasmInstr.SimpleOp.I64_TRUNC_SAT_F64_S)
-                    .end()
-                    .end();
+                    .localGet(x)
+                    .localGet(f)
+                    .op(WasmInstr.SimpleOp.F64_SUB)
+                    .f64Const(0.5)
+                    .op(WasmInstr.SimpleOp.F64_GE)
+                    .op(WasmInstr.SimpleOp.I64_EXTEND_I32_U)
+                    .op(WasmInstr.SimpleOp.I64_ADD);
             ctx.stackKind = PrimitiveKind.LONG;
         }
     }

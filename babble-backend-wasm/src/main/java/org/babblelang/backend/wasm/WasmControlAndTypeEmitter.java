@@ -719,6 +719,9 @@ final class WasmControlAndTypeEmitter {
         WasmFuncEmitter.EmitCtx ctx = fn.ctx();
         WasmCodeBuilder c = ctx.code;
         PrimitiveKind resKind = i.meta().kind();
+        if (resKind == PrimitiveKind.DOUBLE && tryEmitF64Trunc(i)) {
+            return;
+        }
         fn.emitTruthValue(i.cond());
         c.if_(ts.valTypeFor(resKind));
         ctx.pushBlock("if");
@@ -732,6 +735,66 @@ final class WasmControlAndTypeEmitter {
         ctx.popBlock();
         c.end();
         ctx.stackKind = resKind;
+    }
+
+    /**
+     * Lowers {@code if x < 0.0 then (Math.ceil(x)) else (Math.floor(x))} (including {@code
+     * std/math.trunc}, whether direct or cross-module inlined) to a single {@code f64.trunc}
+     * instruction ({@code BIP073-D8}, {@code BIP073-Q7}).
+     */
+    private boolean tryEmitF64Trunc(HirExpr.If i) {
+        if (i.elseBranch() == null) {
+            return false;
+        }
+        HirExpr cond = unwrapTransparent(i.cond());
+        if (!(cond instanceof HirExpr.Binary b) || b.op() != HirExpr.BinaryOp.LT) {
+            return false;
+        }
+        if (!(unwrapTransparent(b.left()) instanceof HirExpr.VarRead vr)
+                || vr.meta().kind() != PrimitiveKind.DOUBLE) {
+            return false;
+        }
+        if (!(unwrapTransparent(b.right()) instanceof HirExpr.Const rc)
+                || !(rc.value() instanceof Double d)
+                || d != 0.0) {
+            return false;
+        }
+        if (!isMathUnaryOnVar(unwrapTransparent(i.thenBranch()), "ceil", vr.var().id())
+                || !isMathUnaryOnVar(unwrapTransparent(i.elseBranch()), "floor", vr.var().id())) {
+            return false;
+        }
+        WasmFuncEmitter.EmitCtx ctx = fn.ctx();
+        fn.emitAs(vr, PrimitiveKind.DOUBLE);
+        ctx.code.op(WasmInstr.SimpleOp.F64_TRUNC);
+        ctx.stackKind = PrimitiveKind.DOUBLE;
+        return true;
+    }
+
+    private static HirExpr unwrapTransparent(HirExpr e) {
+        while (e instanceof HirExpr.Block blk && blk.isTransparentSingleExpr()) {
+            e = blk.statements().get(0);
+        }
+        return e;
+    }
+
+    private static boolean isMathUnaryOnVar(HirExpr expr, String methodName, int varId) {
+        if (!(expr instanceof HirExpr.JavaMethodCall call)
+                || !call.pureStaticReceiver()
+                || call.args().size() != 1) {
+            return false;
+        }
+        if (call.target().method() == null) {
+            return false;
+        }
+        String owner = call.target().method().getDeclaringClass().getName();
+        if (!"java.lang.Math".equals(owner) && !"java.lang.StrictMath".equals(owner)) {
+            return false;
+        }
+        if (!methodName.equals(call.target().method().getName())) {
+            return false;
+        }
+        return unwrapTransparent(call.args().get(0)) instanceof HirExpr.VarRead vr
+                && vr.var().id() == varId;
     }
 
     /** A statement-position {@code if}: no result type, branches emitted for effect only. */

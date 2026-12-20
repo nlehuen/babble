@@ -116,7 +116,7 @@ final class WasmConvEmitter {
                                     .i64Const(4294967295L)
                                     .op(WasmInstr.SimpleOp.I64_LE_U);
                     case FLOAT ->
-                            emitFloatOpenRangeCheck(ctx, c, true, -2147483649.0, 2147483648.0);
+                            emitFloatHalfOpenRangeCheck(ctx, c, true, -2147483648.0, 2147483648.0);
                     case DOUBLE ->
                             emitFloatOpenRangeCheck(ctx, c, false, -2147483649.0, 2147483648.0);
                     default ->
@@ -150,7 +150,7 @@ final class WasmConvEmitter {
 
     /**
      * Consumes {@code f32} or {@code f64} on stack and pushes {@code (d > lowExcl) & (d <
-     * highExcl)}.
+     * highExcl)}. Uses native {@code f32} comparisons when {@code isF32} ({@code BIP073-D8}).
      */
     private static void emitFloatOpenRangeCheck(
             WasmFuncEmitter.EmitCtx ctx,
@@ -159,7 +159,15 @@ final class WasmConvEmitter {
             double lowExcl,
             double highExcl) {
         if (isF32) {
-            c.op(WasmInstr.SimpleOp.F64_PROMOTE_F32);
+            int fLocal = ctx.newLocal("$cvF", WasmValType.F32);
+            c.localTee(fLocal)
+                    .f32Const((float) lowExcl)
+                    .op(WasmInstr.SimpleOp.F32_GT)
+                    .localGet(fLocal)
+                    .f32Const((float) highExcl)
+                    .op(WasmInstr.SimpleOp.F32_LT)
+                    .op(WasmInstr.SimpleOp.I32_AND);
+            return;
         }
         int dLocal = ctx.newLocal("$cvD", WasmValType.F64);
         c.localTee(dLocal)
@@ -173,7 +181,7 @@ final class WasmConvEmitter {
 
     /**
      * Consumes {@code f32} or {@code f64} on stack and pushes {@code (d >= lowIncl) & (d <
-     * highExcl)}.
+     * highExcl)}. Uses native {@code f32} comparisons when {@code isF32} ({@code BIP073-D8}).
      */
     private static void emitFloatHalfOpenRangeCheck(
             WasmFuncEmitter.EmitCtx ctx,
@@ -182,7 +190,15 @@ final class WasmConvEmitter {
             double lowIncl,
             double highExcl) {
         if (isF32) {
-            c.op(WasmInstr.SimpleOp.F64_PROMOTE_F32);
+            int fLocal = ctx.newLocal("$cvF", WasmValType.F32);
+            c.localTee(fLocal)
+                    .f32Const((float) lowIncl)
+                    .op(WasmInstr.SimpleOp.F32_GE)
+                    .localGet(fLocal)
+                    .f32Const((float) highExcl)
+                    .op(WasmInstr.SimpleOp.F32_LT)
+                    .op(WasmInstr.SimpleOp.I32_AND);
+            return;
         }
         int dLocal = ctx.newLocal("$cvD", WasmValType.F64);
         c.localTee(dLocal)
