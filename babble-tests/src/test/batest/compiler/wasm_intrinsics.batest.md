@@ -266,7 +266,7 @@ fn sumBytes (a:obj) -> int {nothrow unique}
   block
     local.get 2
     ref.cast (ref $ByteArray)
-    struct.get $ByteArray 1
+    struct.get $ByteArray 2
     local.tee 5
     array.len
     local.set 4
@@ -404,5 +404,75 @@ fn arrEq (x:obj, y:obj) -> bool {nothrow unique}
       i32.const 0
     end
   end
+)
+```
+
+## Static string equality, inline `is string`, and direct unboxed `as int` (`BIP073-D4`, `BIP073-D7`)
+
+```babble
+def strEqAndCheck = fn (a: string, b: string, x: any?): bool -> (
+    (a == b) and (x is string)
+)
+def unboxAsInt = fn (x: any?): int -> (x as int)
+assert(strEqAndCheck("ab", "a" + "b", "hi") and not strEqAndCheck("a", "b", 1))
+assert(unboxAsInt(byte(7)) == 7 and unboxAsInt(42) == 42)
+```
+
+```hir
+;; hir -O0,-O1,-O2 fn=strEqAndCheck
+fn strEqAndCheck (a:obj, b:obj, x:obj) -> bool {nothrow unique}
+  (and (==:bool var(a) var(b)) (is var(x) string))
+```
+
+```wat
+;; wat -O2 fn=strEqAndCheck
+(func $M0_fn1_strEqAndCheck (type $t1) (param $a (ref null $String)) (param $b (ref null $String)) (param $x (ref null $Any)) (result i32)
+  (local $$isVal (ref null $Any))
+  local.get 0
+  ref.as_non_null
+  local.get 1
+  ref.as_non_null
+  call $str_eq
+  if (result i32)
+    local.get 2
+    local.set 3
+    local.get 3
+    ref.test (ref $String)
+  else
+    i32.const 0
+  end
+)
+```
+
+```wat
+;; wat -O2 fn=unboxAsInt
+(func $M0_fn2_unboxAsInt (type $t1) (param $x (ref null $Any)) (result i32)
+  (local $$asTmp (ref null $Any))
+  (local $$asRank i32)
+  local.get 0
+  local.set 1
+  local.get 1
+  call $num_rank
+  local.tee 2
+  i32.const 0
+  i32.ge_s
+  local.get 2
+  i32.const 2
+  i32.le_s
+  i32.and
+  i32.eqz
+  if
+    global.get $S_1
+    ref.as_non_null
+    local.get 1
+    call $describe_type
+    call $str_concat
+    i32.const 1
+    call $throw_msg
+    unreachable
+  end
+  local.get 1
+  i32.const 5
+  call $unbox_int
 )
 ```

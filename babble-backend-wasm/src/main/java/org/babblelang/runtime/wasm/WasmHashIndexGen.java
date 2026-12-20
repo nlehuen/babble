@@ -45,6 +45,7 @@ final class WasmHashIndexGen {
 
     final int fnKeyHash;
     final int fnAppended;
+    final int fnRemoved;
     final int fnMapFind;
     final int fnSetFind;
     final int fnMapLookup;
@@ -61,6 +62,7 @@ final class WasmHashIndexGen {
     private final WasmModule.FuncDef dFind;
     private final WasmModule.FuncDef dInsert;
     private final WasmModule.FuncDef dAppended;
+    private final WasmModule.FuncDef dRemoved;
     private final WasmModule.FuncDef dMapFind;
     private final WasmModule.FuncDef dSetFind;
     private final WasmModule.FuncDef dMapLookup;
@@ -101,6 +103,11 @@ final class WasmHashIndexGen {
                         "hidx_appended",
                         ts.internFuncType(List.of(idx, i32, i32), List.of(idx)),
                         List.of("idx", "h", "pos"));
+        dRemoved =
+                mod.addFunction(
+                        "hidx_removed",
+                        ts.internFuncType(List.of(idx, i32, i32, i32), List.of(idx)),
+                        List.of("idx", "pos", "h", "newSz"));
         dMapFind =
                 mod.addFunction(
                         "map_find",
@@ -126,6 +133,7 @@ final class WasmHashIndexGen {
         fnFind = dFind.funcIndex();
         fnInsert = dInsert.funcIndex();
         fnAppended = dAppended.funcIndex();
+        fnRemoved = dRemoved.funcIndex();
         fnMapFind = dMapFind.funcIndex();
         fnSetFind = dSetFind.funcIndex();
         fnMapLookup = dMapLookup.funcIndex();
@@ -138,6 +146,7 @@ final class WasmHashIndexGen {
         emitFind(dFind);
         emitBuild(dBuild);
         emitAppended(dAppended);
+        emitRemoved(dRemoved);
         emitStructFind(dMapFind, ts.mapType, 0, 2, MAP_INDEX, MAP_HASHES);
         emitStructFind(dSetFind, ts.setType, 0, 1, SET_INDEX, SET_HASHES);
         emitStructLookup(dMapLookup, ts.mapType, 0, 2, 3, fnMapFind);
@@ -145,31 +154,64 @@ final class WasmHashIndexGen {
     }
 
     /**
-     * {@code hidx_key_hash(k)}: the identity hash of an {@code $IdObject} or array, assigned from
-     * {@code G_NEXT_IHASH} (never 0) on first use, or else {@code java_hash(k)}.
+     * {@code hidx_key_hash(k)}: hot key fast paths ({@code $String}, {@code $BoxInt}), then the
+     * identity hash of an {@code $IdObject} or {@code $ArrayBase} (assigned from {@code
+     * G_NEXT_IHASH}, never 0, on first use), or else {@code java_hash(k)} ({@code BIP073-D4}).
      */
     private void emitKeyHash(WasmModule.FuncDef fn) {
         WasmCodeBuilder c = fn.code();
         int h = fn.addLocal("h", WasmValType.I32, 1);
-        emitIdentityHash(c, h, ts.idObjectType, WasmTypeSystem.OBJECT_IHASH_FIELD);
-        for (int wrapper : ts.arrayWrapperTypes()) {
-            emitIdentityHash(c, h, wrapper, WasmTypeSystem.ARRAY_IHASH_FIELD);
-        }
+        // Hot keys: string and boxed int (bypass identity-hash checks).
+        c.block(WasmValType.refNull(ts.anyType))
+                .localGet(0)
+                .brOnCastFail(0, true, false, ts.anyType, ts.stringType)
+                .call(rt.fnStrHash)
+                .return_()
+                .end()
+                .drop();
+        c.block(WasmValType.refNull(ts.anyType))
+                .localGet(0)
+                .brOnCastFail(0, true, false, ts.anyType, ts.boxIntType)
+                .structGet(ts.boxIntType, 0)
+                .return_()
+                .end()
+                .drop();
+        emitIdentityHash(c, fn, h, ts.idObjectType, WasmTypeSystem.OBJECT_IHASH_FIELD);
+        emitIdentityHash(c, fn, h, ts.arrayBaseType, WasmTypeSystem.ARRAY_IHASH_FIELD);
         c.localGet(0).call(rt.fnJavaHash);
     }
 
     /** Returns the identity hash in {@code field} when {@code k} is a {@code type}. */
-    private void emitIdentityHash(WasmCodeBuilder c, int h, int type, int field) {
-        c.localGet(0).refTest(type).if_();
-        c.localGet(0).refCast(type).structGet(type, field).localTee(h);
-        c.op(WasmInstr.SimpleOp.I32_EQZ).if_();
-        c.globalGet(gNextHash).i32Const(1).op(WasmInstr.SimpleOp.I32_ADD).localTee(h);
-        c.op(WasmInstr.SimpleOp.I32_EQZ).if_().i32Const(1).localSet(h).end();
-        c.localGet(h).globalSet(gNextHash);
-        c.localGet(0).refCast(type).localGet(h).structSet(type, field);
-        c.end();
-        c.localGet(h).return_();
-        c.end();
+    private void emitIdentityHash(
+            WasmCodeBuilder c, WasmModule.FuncDef fn, int h, int type, int field) {
+        int obj = fn.addLocal("id_" + type, WasmValType.ref(type), 1);
+        c.block(WasmValType.refNull(ts.anyType))
+                .localGet(0)
+                .brOnCastFail(0, true, false, ts.anyType, type)
+                .localTee(obj)
+                .structGet(type, field)
+                .localTee(h)
+                .op(WasmInstr.SimpleOp.I32_EQZ)
+                .if_()
+                .globalGet(gNextHash)
+                .i32Const(1)
+                .op(WasmInstr.SimpleOp.I32_ADD)
+                .localTee(h)
+                .op(WasmInstr.SimpleOp.I32_EQZ)
+                .if_()
+                .i32Const(1)
+                .localSet(h)
+                .end()
+                .localGet(h)
+                .globalSet(gNextHash)
+                .localGet(obj)
+                .localGet(h)
+                .structSet(type, field)
+                .end()
+                .localGet(h)
+                .return_()
+                .end()
+                .drop();
     }
 
     /** Leaves {@code (len(idx) >>> 1) - 1}, the slot mask, in {@code mask}. */
@@ -359,6 +401,165 @@ final class WasmHashIndexGen {
     }
 
     /**
+     * {@code hidx_removed(idx, pos, h, newSz)}: maintains the open-addressed index in place after
+     * removing dense entry {@code pos} (with hash {@code h}), using backward-shift deletion and
+     * decrementing dense positions {@code > pos} ({@code BIP073-D3}, {@code BIP073-Q6}).
+     */
+    private void emitRemoved(WasmModule.FuncDef fn) {
+        WasmCodeBuilder c = fn.code();
+        int len = fn.addLocal("len", WasmValType.I32, 4);
+        int mask = fn.addLocal("mask", WasmValType.I32, 4);
+        int hole = fn.addLocal("hole", WasmValType.I32, 4);
+        int cur = fn.addLocal("cur", WasmValType.I32, 4);
+        int target = fn.addLocal("target", WasmValType.I32, 4);
+        int e = fn.addLocal("e", WasmValType.I32, 4);
+        int hc = fn.addLocal("hc", WasmValType.I32, 4);
+        int home = fn.addLocal("home", WasmValType.I32, 4);
+        int p = fn.addLocal("p", WasmValType.I32, 4);
+
+        c.localGet(0).refIsNull().if_().refNull(ts.i32ArrType).return_().end();
+        // Drop index if collection shrank below MIN_INDEXED_SIZE or below 1/8 load (shrink lazily).
+        c.localGet(3)
+                .i32Const(MIN_INDEXED_SIZE)
+                .op(WasmInstr.SimpleOp.I32_LT_S)
+                .if_()
+                .refNull(ts.i32ArrType)
+                .return_()
+                .end();
+        c.localGet(0).refAsNonNull().arrayLen().localTee(len);
+        c.i32Const(MIN_SLOTS * 2)
+                .op(WasmInstr.SimpleOp.I32_GT_S)
+                .localGet(3)
+                .i32Const(4)
+                .op(WasmInstr.SimpleOp.I32_SHL)
+                .localGet(len)
+                .op(WasmInstr.SimpleOp.I32_LT_S)
+                .op(WasmInstr.SimpleOp.I32_AND)
+                .if_()
+                .refNull(ts.i32ArrType)
+                .return_()
+                .end();
+
+        c.localGet(len)
+                .i32Const(1)
+                .op(WasmInstr.SimpleOp.I32_SHR_U)
+                .i32Const(1)
+                .op(WasmInstr.SimpleOp.I32_SUB)
+                .localSet(mask);
+        c.localGet(1).i32Const(1).op(WasmInstr.SimpleOp.I32_ADD).localSet(target);
+        emitHome(c, 2, mask, hole);
+
+        // Step 1: locate the slot holding target = pos + 1
+        c.block().loop();
+        emitSlotGet(c, 0, hole, 0);
+        c.localTee(e).op(WasmInstr.SimpleOp.I32_EQZ).if_().refNull(ts.i32ArrType).return_().end();
+        c.localGet(e).localGet(target).op(WasmInstr.SimpleOp.I32_EQ).brIf(1);
+        emitNextSlot(c, mask, hole);
+        c.br(0).end().end();
+
+        // Step 2: backward-shift subsequent probe-chain entries into hole
+        c.localGet(hole).localSet(cur);
+        emitNextSlot(c, mask, cur);
+        c.block().loop();
+        emitSlotGet(c, 0, cur, 0);
+        c.localTee(e).op(WasmInstr.SimpleOp.I32_EQZ).brIf(1);
+        emitSlotGet(c, 0, cur, 1);
+        c.localSet(hc);
+        emitHome(c, hc, mask, home);
+        // Move cur into hole iff ((hole - home) & mask) < ((cur - home) & mask)
+        c.localGet(hole)
+                .localGet(home)
+                .op(WasmInstr.SimpleOp.I32_SUB)
+                .localGet(mask)
+                .op(WasmInstr.SimpleOp.I32_AND)
+                .localGet(cur)
+                .localGet(home)
+                .op(WasmInstr.SimpleOp.I32_SUB)
+                .localGet(mask)
+                .op(WasmInstr.SimpleOp.I32_AND)
+                .op(WasmInstr.SimpleOp.I32_LT_S)
+                .if_()
+                .localGet(0)
+                .refAsNonNull()
+                .localGet(hole)
+                .i32Const(1)
+                .op(WasmInstr.SimpleOp.I32_SHL)
+                .localGet(e)
+                .arraySet(ts.i32ArrType)
+                .localGet(0)
+                .refAsNonNull()
+                .localGet(hole)
+                .i32Const(1)
+                .op(WasmInstr.SimpleOp.I32_SHL)
+                .i32Const(1)
+                .op(WasmInstr.SimpleOp.I32_ADD)
+                .localGet(hc)
+                .arraySet(ts.i32ArrType)
+                .localGet(cur)
+                .localSet(hole)
+                .end();
+        emitNextSlot(c, mask, cur);
+        c.br(0).end().end();
+
+        // Clear vacated final hole slot
+        c.localGet(0)
+                .refAsNonNull()
+                .localGet(hole)
+                .i32Const(1)
+                .op(WasmInstr.SimpleOp.I32_SHL)
+                .i32Const(0)
+                .arraySet(ts.i32ArrType);
+        c.localGet(0)
+                .refAsNonNull()
+                .localGet(hole)
+                .i32Const(1)
+                .op(WasmInstr.SimpleOp.I32_SHL)
+                .i32Const(1)
+                .op(WasmInstr.SimpleOp.I32_ADD)
+                .i32Const(0)
+                .arraySet(ts.i32ArrType);
+
+        // Step 3: decrement dense positions > pos + 1 (skipped completely on O(1) tail removal!)
+        c.localGet(1)
+                .localGet(3)
+                .op(WasmInstr.SimpleOp.I32_LT_S)
+                .if_()
+                .i32Const(0)
+                .localSet(p)
+                .loop()
+                .localGet(p)
+                .localGet(len)
+                .op(WasmInstr.SimpleOp.I32_LT_S)
+                .if_()
+                .localGet(0)
+                .refAsNonNull()
+                .localGet(p)
+                .arrayGet(ts.i32ArrType)
+                .localTee(e)
+                .localGet(target)
+                .op(WasmInstr.SimpleOp.I32_GT_S)
+                .if_()
+                .localGet(0)
+                .refAsNonNull()
+                .localGet(p)
+                .localGet(e)
+                .i32Const(1)
+                .op(WasmInstr.SimpleOp.I32_SUB)
+                .arraySet(ts.i32ArrType)
+                .end()
+                .localGet(p)
+                .i32Const(2)
+                .op(WasmInstr.SimpleOp.I32_ADD)
+                .localSet(p)
+                .br(1)
+                .end()
+                .end()
+                .end();
+
+        c.localGet(0);
+    }
+
+    /**
      * {@code map_find(m, k, h)} / {@code set_find(s, k, h)}: the position of the key of an
      * insertion-ordered collection stored with hash {@code h} that {@code java_equals} {@code k},
      * or -1.
@@ -422,7 +623,8 @@ final class WasmHashIndexGen {
 
     /**
      * {@code map_lookup(m, k)} / {@code set_lookup(s, k)}: the position of {@code k}, or -1, by
-     * hash in an insertion-ordered collection and by {@code java_equals} alone in a sorted one.
+     * hash in an insertion-ordered collection and by {@code O(log n)} binary search in a sorted one
+     * ({@code BIP073-D3}).
      */
     private void emitStructLookup(
             WasmModule.FuncDef fn,
@@ -432,37 +634,75 @@ final class WasmHashIndexGen {
             int sortedField,
             int findFn) {
         WasmCodeBuilder c = fn.code();
-        int ks = fn.addLocal("ks", WasmValType.refNull(ts.anyArrType), 2);
-        int sz = fn.addLocal("sz", WasmValType.I32, 2);
-        int i = fn.addLocal("i", WasmValType.I32, 2);
+        int ks = fn.addLocal("ks", WasmValType.ref(ts.anyArrType), 2);
+        int lo = fn.addLocal("lo", WasmValType.I32, 2);
+        int hi = fn.addLocal("hi", WasmValType.I32, 2);
+        int mid = fn.addLocal("mid", WasmValType.I32, 2);
+        int cmp = fn.addLocal("cmp", WasmValType.I32, 2);
         c.localGet(0).structGet(structType, sortedField).op(WasmInstr.SimpleOp.I32_EQZ).if_();
         c.localGet(0).localGet(1).localGet(1).call(fnKeyHash).call(findFn).return_();
         c.end();
         c.localGet(0).structGet(structType, keysField).localSet(ks);
-        c.localGet(0).structGet(structType, sizeField).localSet(sz);
-        c.i32Const(0).localSet(i);
+        c.i32Const(0).localSet(lo);
+        c.localGet(0).structGet(structType, sizeField).localSet(hi);
+        // Binary search with rt.fnCompare; catch incomparable-type exceptions and return -1.
+        c.block(); // done (depth 1 from try_table)
+        c.block(WasmValType.EXNREF); // catch_incomp (depth 0 from try_table)
+        c.tryTable(List.of(WasmInstr.CatchClause.catchAllRef(0)));
         c.loop()
-                .localGet(i)
-                .localGet(sz)
+                .localGet(lo)
+                .localGet(hi)
                 .op(WasmInstr.SimpleOp.I32_LT_S)
                 .if_()
+                .localGet(lo)
+                .localGet(hi)
+                .op(WasmInstr.SimpleOp.I32_ADD)
+                .i32Const(1)
+                .op(WasmInstr.SimpleOp.I32_SHR_U)
+                .localSet(mid)
+                .localGet(1)
                 .localGet(ks)
-                .refAsNonNull()
-                .localGet(i)
+                .localGet(mid)
+                .arrayGet(ts.anyArrType);
+        rt.emitStringLit(c, "a");
+        rt.emitStringLit(c, "b");
+        c.i32Const(0)
+                .call(rt.fnCompare)
+                .localTee(cmp)
+                .op(WasmInstr.SimpleOp.I32_EQZ)
+                .if_()
+                .localGet(ks)
+                .localGet(mid)
                 .arrayGet(ts.anyArrType)
                 .localGet(1)
                 .call(rt.fnJavaEquals)
                 .if_()
-                .localGet(i)
+                .localGet(mid)
                 .return_()
                 .end()
-                .localGet(i)
+                .i32Const(-1)
+                .return_()
+                .end()
+                .localGet(cmp)
+                .i32Const(0)
+                .op(WasmInstr.SimpleOp.I32_LT_S)
+                .if_()
+                .localGet(mid)
+                .localSet(hi)
+                .else_()
+                .localGet(mid)
                 .i32Const(1)
                 .op(WasmInstr.SimpleOp.I32_ADD)
-                .localSet(i)
+                .localSet(lo)
+                .end()
                 .br(1)
                 .end()
                 .end();
+        c.end(); // end try_table
+        c.br(1); // normal completion -> jump past catch_incomp
+        c.end(); // end catch_incomp -> stack: exnref
+        c.drop();
+        c.end(); // end done
         c.i32Const(-1);
     }
 }

@@ -61,7 +61,7 @@ final class WasmControlAndTypeEmitter {
         if (i.builtin() != null) {
             int bid = WasmRuntimeOpsGen.builtinId(i.builtin());
             if (bid >= 0) {
-                c.localGet(valLocal).i32Const(bid).call(ops.fnIsBuiltin);
+                emitBuiltinIsCheck(c, valLocal, bid);
                 ctx.stackKind = PrimitiveKind.BOOL;
                 return;
             }
@@ -89,16 +89,7 @@ final class WasmControlAndTypeEmitter {
             case "nullable_any" -> c.i32Const(1);
             case "tuple" -> emitTupleDescCheck(c, valLocal, desc);
             case "bounded" -> emitBoundedDescCheck(c, valLocal, desc, forAsCast);
-            case "fn" -> {
-                c.localGet(valLocal)
-                        .refTest(ts.fnBaseType)
-                        .localGet(valLocal)
-                        .refTest(ts.classValType)
-                        .op(WasmInstr.SimpleOp.I32_OR)
-                        .localGet(valLocal)
-                        .refTest(ts.overloadSetType)
-                        .op(WasmInstr.SimpleOp.I32_OR);
-            }
+            case "fn" -> c.localGet(valLocal).refTest(ts.fnBaseType);
             case "babble" -> {
                 if (!objects.emitNominalIsCheckById(c, valLocal, desc.payload())) {
                     c.i32Const(0);
@@ -302,7 +293,7 @@ final class WasmControlAndTypeEmitter {
                 }
                 int bid = WasmRuntimeOpsGen.builtinId(desc.kind());
                 if (bid >= 0) {
-                    c.localGet(valLocal).i32Const(bid).call(ops.fnIsBuiltin);
+                    emitBuiltinIsCheck(c, valLocal, bid);
                 } else if (desc.kind().startsWith("array")) {
                     arrOps.emitArrayTypeCheck(fn, valLocal, desc.payload());
                 } else {
@@ -336,7 +327,7 @@ final class WasmControlAndTypeEmitter {
                     .op(WasmInstr.SimpleOp.I32_LE_S)
                     .op(WasmInstr.SimpleOp.I32_AND);
         } else {
-            c.localGet(valLocal).i32Const(WasmRuntimeOpsGen.builtinId(base)).call(ops.fnIsBuiltin);
+            emitBuiltinIsCheck(c, valLocal, WasmRuntimeOpsGen.builtinId(base));
         }
         c.if_(WasmValType.I32);
         ctx.pushBlock("is_bounded");
@@ -494,6 +485,15 @@ final class WasmControlAndTypeEmitter {
         }
         c.end();
 
+        // Direct unbox when the result feeds a primitive stack kind: emitDescCheck already
+        // validated the type (and numeric widening rank), so skip intermediate fnWidenNumeric
+        // box allocation (BIP073-D7).
+        if (a.meta().kind().isPrimitive()) {
+            c.localGet(tmp).i32Const(a.meta().line()).call(rt.unboxFuncFor(a.meta().kind()));
+            ctx.stackKind = a.meta().kind();
+            return;
+        }
+
         // Numeric widening conversion when target is a numeric type or a union containing numeric
         // member(s)
         int[] unionNumRanks = numericTargetRanks(desc);
@@ -548,9 +548,6 @@ final class WasmControlAndTypeEmitter {
             c.localGet(tmp);
         }
         ctx.stackKind = PrimitiveKind.NONE;
-        if (a.meta().kind().isPrimitive()) {
-            fn.convertStack(PrimitiveKind.NONE, a.meta().kind(), a.meta().line());
-        }
     }
 
     private static int[] numericTargetRanks(WasmTypeDesc desc) {
@@ -1287,6 +1284,50 @@ final class WasmControlAndTypeEmitter {
             return;
         }
         c.i32Const(1);
+    }
+
+    private void emitBuiltinIsCheck(WasmCodeBuilder c, int valLocal, int bid) {
+        switch (bid) {
+            case WasmRuntimeOpsGen.BUILTIN_ANY ->
+                    c.localGet(valLocal).refIsNull().op(WasmInstr.SimpleOp.I32_EQZ);
+            case WasmRuntimeOpsGen.BUILTIN_BYTE -> c.localGet(valLocal).refTest(ts.boxByteType);
+            case WasmRuntimeOpsGen.BUILTIN_SHORT -> c.localGet(valLocal).refTest(ts.boxShortType);
+            case WasmRuntimeOpsGen.BUILTIN_INT -> c.localGet(valLocal).refTest(ts.boxIntType);
+            case WasmRuntimeOpsGen.BUILTIN_LONG -> c.localGet(valLocal).refTest(ts.boxLongType);
+            case WasmRuntimeOpsGen.BUILTIN_FLOAT -> c.localGet(valLocal).refTest(ts.boxFloatType);
+            case WasmRuntimeOpsGen.BUILTIN_DOUBLE -> c.localGet(valLocal).refTest(ts.boxDoubleType);
+            case WasmRuntimeOpsGen.BUILTIN_BOOL -> c.localGet(valLocal).refTest(ts.boxBoolType);
+            case WasmRuntimeOpsGen.BUILTIN_CHAR -> c.localGet(valLocal).refTest(ts.boxCharType);
+            case WasmRuntimeOpsGen.BUILTIN_STRING -> c.localGet(valLocal).refTest(ts.stringType);
+            case WasmRuntimeOpsGen.BUILTIN_LIST -> c.localGet(valLocal).refTest(ts.listType);
+            case WasmRuntimeOpsGen.BUILTIN_SET -> c.localGet(valLocal).refTest(ts.setType);
+            case WasmRuntimeOpsGen.BUILTIN_SORTEDSET ->
+                    c.localGet(valLocal)
+                            .refTest(ts.setType)
+                            .if_(WasmValType.I32)
+                            .localGet(valLocal)
+                            .refCast(ts.setType)
+                            .structGet(ts.setType, 2)
+                            .else_()
+                            .i32Const(0)
+                            .end();
+            case WasmRuntimeOpsGen.BUILTIN_MAP -> c.localGet(valLocal).refTest(ts.mapType);
+            case WasmRuntimeOpsGen.BUILTIN_SORTEDMAP ->
+                    c.localGet(valLocal)
+                            .refTest(ts.mapType)
+                            .if_(WasmValType.I32)
+                            .localGet(valLocal)
+                            .refCast(ts.mapType)
+                            .structGet(ts.mapType, 3)
+                            .else_()
+                            .i32Const(0)
+                            .end();
+            case WasmRuntimeOpsGen.BUILTIN_ENTRY -> c.localGet(valLocal).refTest(ts.entryType);
+            case WasmRuntimeOpsGen.BUILTIN_RANGE -> c.localGet(valLocal).refTest(ts.rangeBaseType);
+            case WasmRuntimeOpsGen.BUILTIN_TUPLE -> c.localGet(valLocal).refTest(ts.tupleType);
+            case WasmRuntimeOpsGen.BUILTIN_EXCEPTION -> emitBabbleExnOnlyTest(c, valLocal);
+            default -> c.localGet(valLocal).i32Const(bid).call(ops.fnIsBuiltin);
+        }
     }
 
     private void emitBabbleExnOnlyTest(WasmCodeBuilder c, int valLocal) {

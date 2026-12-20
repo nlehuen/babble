@@ -332,7 +332,7 @@ public final class WasmTypeSystem {
                                         field("id", WasmValType.I32, false),
                                         field("elem", refTypeDescNull, false),
                                         field("name", refStr, false)))));
-        // $ArrayBase + typed array wrappers
+        // $ArrayBase + typed array wrappers (BIP073-D4: ihash promoted to $ArrayBase field 1)
         rec.add(
                 new WasmTypeDef.SubType(
                         arrayBaseType,
@@ -340,7 +340,9 @@ public final class WasmTypeSystem {
                         false,
                         anyType,
                         new WasmTypeDef.StructType(
-                                List.of(field("typeDesc", refTypeDesc, false)))));
+                                List.of(
+                                        field("typeDesc", refTypeDesc, false),
+                                        field("ihash", WasmValType.I32, true)))));
         rec.add(arrayWrapSub(byteArrayType, "ByteArray", refTypeDesc, i8ArrType));
         rec.add(arrayWrapSub(shortArrayType, "ShortArray", refTypeDesc, i16ArrType));
         rec.add(arrayWrapSub(intArrayType, "IntArray", refTypeDesc, i32ArrType));
@@ -782,16 +784,17 @@ public final class WasmTypeSystem {
                 new WasmTypeDef.StructType(
                         List.of(
                                 field("typeDesc", refTypeDesc, false),
-                                field("data", WasmValType.ref(arrTypeIdx), false),
-                                // Identity hash for map and set keys, assigned lazily (BIP025)
-                                field("ihash", WasmValType.I32, true))));
+                                // Identity hash for map and set keys, assigned lazily (BIP025,
+                                // BIP073-D4)
+                                field("ihash", WasmValType.I32, true),
+                                field("data", WasmValType.ref(arrTypeIdx), false))));
     }
 
-    /**
-     * Field of an array wrapper ({@code $IntArray}, ..., {@code $RefArray}) holding its identity
-     * hash.
-     */
-    public static final int ARRAY_IHASH_FIELD = 2;
+    /** Field of {@code $ArrayBase} (and every array wrapper) holding its identity hash. */
+    public static final int ARRAY_IHASH_FIELD = 1;
+
+    /** Field of each array wrapper ({@code $IntArray}, ..., {@code $RefArray}) holding its data. */
+    public static final int ARRAY_DATA_FIELD = 2;
 
     /** Field of {@code $IdObject} holding its identity hash. */
     public static final int OBJECT_IHASH_FIELD = 1;

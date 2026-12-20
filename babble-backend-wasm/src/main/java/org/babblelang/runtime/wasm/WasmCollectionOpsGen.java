@@ -30,6 +30,7 @@ public final class WasmCollectionOpsGen {
     public final int fnListLastIndexOf;
     public final int fnListContains;
     public final int fnListClear;
+    final int fnListRemoveRange;
     public final int fnListAddAll;
     public final int fnListSubList;
     public final int fnListSlice;
@@ -152,6 +153,12 @@ public final class WasmCollectionOpsGen {
         WasmModule.FuncDef dListClear =
                 mod.addFunction(
                         "list_clear", ts.internFuncType(List.of(refList), List.of()), List.of("l"));
+        WasmModule.FuncDef dListRemRange =
+                mod.addFunction(
+                        "list_removeRange",
+                        ts.internFuncType(
+                                List.of(refList, WasmValType.I32, WasmValType.I32), List.of()),
+                        List.of("l", "from", "count"));
         WasmModule.FuncDef dListAddAll =
                 mod.addFunction(
                         "list_addAll",
@@ -186,8 +193,9 @@ public final class WasmCollectionOpsGen {
         WasmModule.FuncDef dSetNew =
                 mod.addFunction(
                         "set_new",
-                        ts.internFuncType(List.of(WasmValType.I32), List.of(refSet)),
-                        List.of("sorted"));
+                        ts.internFuncType(
+                                List.of(WasmValType.I32, WasmValType.I32), List.of(refSet)),
+                        List.of("sorted", "cap"));
         WasmModule.FuncDef dSetAdd =
                 mod.addFunction(
                         "set_add",
@@ -244,8 +252,9 @@ public final class WasmCollectionOpsGen {
         WasmModule.FuncDef dMapNew =
                 mod.addFunction(
                         "map_new",
-                        ts.internFuncType(List.of(WasmValType.I32), List.of(refMap)),
-                        List.of("sorted"));
+                        ts.internFuncType(
+                                List.of(WasmValType.I32, WasmValType.I32), List.of(refMap)),
+                        List.of("sorted", "cap"));
         WasmModule.FuncDef dMapPut =
                 mod.addFunction(
                         "map_put",
@@ -349,6 +358,7 @@ public final class WasmCollectionOpsGen {
         this.fnListLastIndexOf = dListLastIdx.funcIndex();
         this.fnListContains = dListContains.funcIndex();
         this.fnListClear = dListClear.funcIndex();
+        this.fnListRemoveRange = dListRemRange.funcIndex();
         this.fnListAddAll = dListAddAll.funcIndex();
         this.fnListSubList = dListSub.funcIndex();
         this.fnListSlice = dListSlice.funcIndex();
@@ -406,6 +416,7 @@ public final class WasmCollectionOpsGen {
                 dListLastIdx,
                 dListContains,
                 dListClear,
+                dListRemRange,
                 dListAddAll,
                 dListSub,
                 dListSlice,
@@ -440,7 +451,7 @@ public final class WasmCollectionOpsGen {
                 dMapPutAll);
         mapSetOps.emitIterOps(dIterHas, dIterNext);
         hashIndex.emit();
-        emitColEq(dColEq);
+        emitColEq(dColEq, hashIndex);
         emitColHash(dColHash);
         emitColFmt(dColFmt);
     }
@@ -448,11 +459,20 @@ public final class WasmCollectionOpsGen {
     // ---------------------------------------------------------------- Equality, HashCode,
     // Formatting
 
-    private void emitColEq(WasmModule.FuncDef fn) {
+    private void emitColEq(WasmModule.FuncDef fn, WasmHashIndexGen hashIndex) {
         WasmCodeBuilder c = fn.code();
         int i = fn.addLocal("i", WasmValType.I32, 2);
         int sz = fn.addLocal("sz", WasmValType.I32, 2);
-        // $List == $List (order-sensitive)
+        int aArr = fn.addLocal("aArr", WasmValType.refNull(ts.anyArrType), 2);
+        int bArr = fn.addLocal("bArr", WasmValType.refNull(ts.anyArrType), 2);
+        int aOff = fn.addLocal("aOff", WasmValType.I32, 2);
+        int bOff = fn.addLocal("bOff", WasmValType.I32, 2);
+        int curL = fn.addLocal("curL", WasmValType.refNull(ts.listType), 2);
+        int parL = fn.addLocal("parL", WasmValType.refNull(ts.listType), 2);
+        int m0 = fn.addLocal("m0", WasmValType.refNull(ts.mapType), 2);
+        int m1 = fn.addLocal("m1", WasmValType.refNull(ts.mapType), 2);
+        int mPos = fn.addLocal("mPos", WasmValType.I32, 2);
+        // $List == $List (order-sensitive, hoisted backing array + offset)
         c.localGet(0)
                 .refTest(ts.listType)
                 .localGet(1)
@@ -470,24 +490,28 @@ public final class WasmCollectionOpsGen {
                 .if_()
                 .i32Const(0)
                 .return_()
-                .end()
-                .i32Const(0)
+                .end();
+        emitResolveListBacking(c, 0, curL, parL, aArr, aOff);
+        emitResolveListBacking(c, 1, curL, parL, bArr, bOff);
+        c.i32Const(0)
                 .localSet(i)
                 .loop()
                 .localGet(i)
                 .localGet(sz)
                 .op(WasmInstr.SimpleOp.I32_LT_S)
                 .if_()
-                .localGet(0)
-                .refCast(ts.listType)
+                .localGet(aArr)
+                .refAsNonNull()
+                .localGet(aOff)
                 .localGet(i)
-                .i32Const(0)
-                .call(fnListGet)
-                .localGet(1)
-                .refCast(ts.listType)
+                .op(WasmInstr.SimpleOp.I32_ADD)
+                .arrayGet(ts.anyArrType)
+                .localGet(bArr)
+                .refAsNonNull()
+                .localGet(bOff)
                 .localGet(i)
-                .i32Const(0)
-                .call(fnListGet)
+                .op(WasmInstr.SimpleOp.I32_ADD)
+                .arrayGet(ts.anyArrType)
                 .call(rt.fnJavaEquals)
                 .op(WasmInstr.SimpleOp.I32_EQZ)
                 .if_()
@@ -523,6 +547,10 @@ public final class WasmCollectionOpsGen {
                 .i32Const(0)
                 .return_()
                 .end()
+                .localGet(0)
+                .refCast(ts.setType)
+                .structGet(ts.setType, 0)
+                .localSet(aArr)
                 .i32Const(0)
                 .localSet(i)
                 .loop()
@@ -532,9 +560,8 @@ public final class WasmCollectionOpsGen {
                 .if_()
                 .localGet(1)
                 .refCast(ts.setType)
-                .localGet(0)
-                .refCast(ts.setType)
-                .structGet(ts.setType, 0)
+                .localGet(aArr)
+                .refAsNonNull()
                 .localGet(i)
                 .arrayGet(ts.anyArrType)
                 .call(fnSetContains)
@@ -577,8 +604,7 @@ public final class WasmCollectionOpsGen {
                 .op(WasmInstr.SimpleOp.I32_AND)
                 .return_()
                 .end();
-        // $Map == $Map (order-independent)
-        int kTmp = fn.addLocal("kTmp", ts.anyRef(), 2);
+        // $Map == $Map (order-independent, single lookup per entry via fnMapLookup)
         c.localGet(0)
                 .refTest(ts.mapType)
                 .localGet(1)
@@ -587,16 +613,26 @@ public final class WasmCollectionOpsGen {
                 .if_()
                 .localGet(0)
                 .refCast(ts.mapType)
+                .localTee(m0)
                 .structGet(ts.mapType, 2)
                 .localTee(sz)
                 .localGet(1)
                 .refCast(ts.mapType)
+                .localTee(m1)
                 .structGet(ts.mapType, 2)
                 .op(WasmInstr.SimpleOp.I32_NE)
                 .if_()
                 .i32Const(0)
                 .return_()
                 .end()
+                .localGet(m0)
+                .refAsNonNull()
+                .structGet(ts.mapType, 0)
+                .localSet(aArr)
+                .localGet(m0)
+                .refAsNonNull()
+                .structGet(ts.mapType, 1)
+                .localSet(bArr)
                 .i32Const(0)
                 .localSet(i)
                 .loop()
@@ -604,30 +640,29 @@ public final class WasmCollectionOpsGen {
                 .localGet(sz)
                 .op(WasmInstr.SimpleOp.I32_LT_S)
                 .if_()
-                .localGet(0)
-                .refCast(ts.mapType)
-                .structGet(ts.mapType, 0)
+                .localGet(m1)
+                .refAsNonNull()
+                .localGet(aArr)
+                .refAsNonNull()
                 .localGet(i)
                 .arrayGet(ts.anyArrType)
-                .localSet(kTmp)
-                .localGet(1)
-                .refCast(ts.mapType)
-                .localGet(kTmp)
-                .call(fnMapContainsKey)
-                .op(WasmInstr.SimpleOp.I32_EQZ)
+                .call(hashIndex.fnMapLookup)
+                .localTee(mPos)
+                .i32Const(0)
+                .op(WasmInstr.SimpleOp.I32_LT_S)
                 .if_()
                 .i32Const(0)
                 .return_()
                 .end()
-                .localGet(0)
-                .refCast(ts.mapType)
-                .structGet(ts.mapType, 1)
+                .localGet(bArr)
+                .refAsNonNull()
                 .localGet(i)
                 .arrayGet(ts.anyArrType)
-                .localGet(1)
-                .refCast(ts.mapType)
-                .localGet(kTmp)
-                .call(fnMapGet)
+                .localGet(m1)
+                .refAsNonNull()
+                .structGet(ts.mapType, 1)
+                .localGet(mPos)
+                .arrayGet(ts.anyArrType)
                 .call(rt.fnJavaEquals)
                 .op(WasmInstr.SimpleOp.I32_EQZ)
                 .if_()
@@ -647,12 +682,43 @@ public final class WasmCollectionOpsGen {
         c.i32Const(0);
     }
 
+    private void emitResolveListBacking(
+            WasmCodeBuilder c, int paramIdx, int curL, int parL, int arrOut, int offOut) {
+        c.localGet(paramIdx).refCast(ts.listType).localSet(curL);
+        c.i32Const(0).localSet(offOut);
+        c.block()
+                .loop()
+                .localGet(curL)
+                .refAsNonNull()
+                .structGet(ts.listType, 2)
+                .localTee(parL)
+                .refIsNull()
+                .brIf(1)
+                .localGet(offOut)
+                .localGet(curL)
+                .refAsNonNull()
+                .structGet(ts.listType, 3)
+                .op(WasmInstr.SimpleOp.I32_ADD)
+                .localSet(offOut)
+                .localGet(parL)
+                .localSet(curL)
+                .br(0)
+                .end()
+                .end();
+        c.localGet(curL).refAsNonNull().structGet(ts.listType, 0).localSet(arrOut);
+    }
+
     private void emitColHash(WasmModule.FuncDef fn) {
         WasmCodeBuilder c = fn.code();
         int h = fn.addLocal("h", WasmValType.I32, 1);
         int i = fn.addLocal("i", WasmValType.I32, 1);
         int sz = fn.addLocal("sz", WasmValType.I32, 1);
-        // $List: Java List.hashCode (h = 1; h = 31*h + hash(e))
+        int arr = fn.addLocal("arr", WasmValType.refNull(ts.anyArrType), 1);
+        int arr2 = fn.addLocal("arr2", WasmValType.refNull(ts.anyArrType), 1);
+        int off = fn.addLocal("off", WasmValType.I32, 1);
+        int curL = fn.addLocal("curL", WasmValType.refNull(ts.listType), 1);
+        int parL = fn.addLocal("parL", WasmValType.refNull(ts.listType), 1);
+        // $List: Java List.hashCode (h = 1; h = 31*h + hash(e), hoisted backing array + offset)
         c.localGet(0)
                 .refTest(ts.listType)
                 .if_()
@@ -661,8 +727,9 @@ public final class WasmCollectionOpsGen {
                 .localGet(0)
                 .refCast(ts.listType)
                 .structGet(ts.listType, 1)
-                .localSet(sz)
-                .i32Const(0)
+                .localSet(sz);
+        emitResolveListBacking(c, 0, curL, parL, arr, off);
+        c.i32Const(0)
                 .localSet(i)
                 .loop()
                 .localGet(i)
@@ -672,11 +739,12 @@ public final class WasmCollectionOpsGen {
                 .localGet(h)
                 .i32Const(31)
                 .op(WasmInstr.SimpleOp.I32_MUL)
-                .localGet(0)
-                .refCast(ts.listType)
+                .localGet(arr)
+                .refAsNonNull()
+                .localGet(off)
                 .localGet(i)
-                .i32Const(0)
-                .call(fnListGet)
+                .op(WasmInstr.SimpleOp.I32_ADD)
+                .arrayGet(ts.anyArrType)
                 .call(rt.fnJavaHash)
                 .op(WasmInstr.SimpleOp.I32_ADD)
                 .localSet(h)
@@ -698,6 +766,10 @@ public final class WasmCollectionOpsGen {
                 .localSet(h)
                 .localGet(0)
                 .refCast(ts.setType)
+                .structGet(ts.setType, 0)
+                .localSet(arr)
+                .localGet(0)
+                .refCast(ts.setType)
                 .structGet(ts.setType, 1)
                 .localSet(sz)
                 .i32Const(0)
@@ -708,9 +780,8 @@ public final class WasmCollectionOpsGen {
                 .op(WasmInstr.SimpleOp.I32_LT_S)
                 .if_()
                 .localGet(h)
-                .localGet(0)
-                .refCast(ts.setType)
-                .structGet(ts.setType, 0)
+                .localGet(arr)
+                .refAsNonNull()
                 .localGet(i)
                 .arrayGet(ts.anyArrType)
                 .call(rt.fnJavaHash)
@@ -749,6 +820,14 @@ public final class WasmCollectionOpsGen {
                 .localSet(h)
                 .localGet(0)
                 .refCast(ts.mapType)
+                .structGet(ts.mapType, 0)
+                .localSet(arr)
+                .localGet(0)
+                .refCast(ts.mapType)
+                .structGet(ts.mapType, 1)
+                .localSet(arr2)
+                .localGet(0)
+                .refCast(ts.mapType)
                 .structGet(ts.mapType, 2)
                 .localSet(sz)
                 .i32Const(0)
@@ -759,15 +838,13 @@ public final class WasmCollectionOpsGen {
                 .op(WasmInstr.SimpleOp.I32_LT_S)
                 .if_()
                 .localGet(h)
-                .localGet(0)
-                .refCast(ts.mapType)
-                .structGet(ts.mapType, 0)
+                .localGet(arr)
+                .refAsNonNull()
                 .localGet(i)
                 .arrayGet(ts.anyArrType)
                 .call(rt.fnJavaHash)
-                .localGet(0)
-                .refCast(ts.mapType)
-                .structGet(ts.mapType, 1)
+                .localGet(arr2)
+                .refAsNonNull()
                 .localGet(i)
                 .arrayGet(ts.anyArrType)
                 .call(rt.fnJavaHash)
@@ -808,6 +885,18 @@ public final class WasmCollectionOpsGen {
         int depth = fn.addLocal("depth", WasmValType.I32, 1);
         int stack = fn.addLocal("stack", WasmValType.refNull(ts.anyArrType), 1);
         int exn = fn.addLocal("exn", WasmValType.EXNREF, 1);
+        int parts = fn.addLocal("parts", WasmValType.refNull(ts.anyArrType), 1);
+        int total = fn.addLocal("total", WasmValType.I32, 1);
+        int dst = fn.addLocal("dst", WasmValType.I32, 1);
+        int plen = fn.addLocal("plen", WasmValType.I32, 1);
+        int buf = fn.addLocal("buf", WasmValType.refNull(ts.charArrType), 1);
+        int pchars = fn.addLocal("pchars", WasmValType.refNull(ts.charArrType), 1);
+        int pstr = fn.addLocal("pstr", WasmValType.refNull(ts.stringType), 1);
+        int srcArr = fn.addLocal("srcArr", WasmValType.refNull(ts.anyArrType), 1);
+        int srcArr2 = fn.addLocal("srcArr2", WasmValType.refNull(ts.anyArrType), 1);
+        int srcOff = fn.addLocal("srcOff", WasmValType.I32, 1);
+        int curL = fn.addLocal("curL", WasmValType.refNull(ts.listType), 1);
+        int parL = fn.addLocal("parL", WasmValType.refNull(ts.listType), 1);
 
         // $Entry -> "k=v" (does not cycle directly without going through a collection/map)
         c.localGet(0)
@@ -891,66 +980,187 @@ public final class WasmCollectionOpsGen {
         c.block(WasmValType.EXNREF); // catch_exn (depth 0 from try_table)
         c.tryTable(List.of(WasmInstr.CatchClause.catchAllRef(0)));
 
-        // $List or $Set -> "[a, b]"
+        // $List or $Set -> "[a, b]" (2-pass O(n) $CharArr assembly, BIP073-D3)
         c.localGet(0).refTest(ts.listType).if_();
-        emitSeqFmt(c, ts.listType, 0, 1, out, i, sz);
+        c.localGet(0).refCast(ts.listType).structGet(ts.listType, 1).localSet(sz);
+        emitResolveListBacking(c, 0, curL, parL, srcArr, srcOff);
+        emitSeqFmt2Pass(c, srcArr, srcOff, sz, out, i, parts, total, dst, plen, buf, pchars, pstr);
         c.else_().localGet(0).refTest(ts.setType).if_();
-        emitSeqFmt(c, ts.setType, 0, 1, out, i, sz);
+        c.localGet(0).refCast(ts.setType).structGet(ts.setType, 0).localSet(srcArr);
+        c.localGet(0).refCast(ts.setType).structGet(ts.setType, 1).localSet(sz);
+        c.i32Const(0).localSet(srcOff);
+        emitSeqFmt2Pass(c, srcArr, srcOff, sz, out, i, parts, total, dst, plen, buf, pchars, pstr);
         c.else_().localGet(0).refTest(ts.mapType).if_();
-        // $Map -> "{k1=v1, k2=v2}"
-        rt.emitStringLit(c, "{");
-        c.localSet(out)
-                .localGet(0)
-                .refCast(ts.mapType)
-                .structGet(ts.mapType, 2)
-                .localSet(sz)
-                .i32Const(0)
-                .localSet(i)
-                .loop()
+        // $Map -> "{k1=v1, k2=v2}" (2-pass O(n) $CharArr assembly)
+        c.localGet(0).refCast(ts.mapType).structGet(ts.mapType, 2).localTee(sz);
+        c.op(WasmInstr.SimpleOp.I32_EQZ).if_();
+        rt.emitStringLit(c, "{}");
+        c.localSet(out).else_();
+        c.localGet(0).refCast(ts.mapType).structGet(ts.mapType, 0).localSet(srcArr);
+        c.localGet(0).refCast(ts.mapType).structGet(ts.mapType, 1).localSet(srcArr2);
+        c.localGet(sz)
+                .i32Const(1)
+                .op(WasmInstr.SimpleOp.I32_SHL)
+                .arrayNewDefault(ts.anyArrType)
+                .localSet(parts);
+        // "{}" (2) + "=" * sz + ", " * (sz - 1) = 3 * sz
+        c.localGet(sz).i32Const(3).op(WasmInstr.SimpleOp.I32_MUL).localSet(total);
+        c.i32Const(0).localSet(i);
+        c.loop()
                 .localGet(i)
                 .localGet(sz)
                 .op(WasmInstr.SimpleOp.I32_LT_S)
                 .if_()
-                .localGet(i)
-                .i32Const(0)
-                .op(WasmInstr.SimpleOp.I32_GT_S)
-                .if_()
-                .localGet(out)
-                .refAsNonNull();
-        rt.emitStringLit(c, ", ");
-        c.call(rt.fnStrConcat)
-                .localSet(out)
-                .end()
-                .localGet(out)
+                .localGet(srcArr)
                 .refAsNonNull()
-                .localGet(0)
-                .refCast(ts.mapType)
-                .structGet(ts.mapType, 0)
                 .localGet(i)
                 .arrayGet(ts.anyArrType)
                 .call(rt.fnFormat)
-                .call(rt.fnStrConcat);
-        rt.emitStringLit(c, "=");
-        c.call(rt.fnStrConcat)
-                .localGet(0)
-                .refCast(ts.mapType)
-                .structGet(ts.mapType, 1)
+                .localTee(pstr)
+                .structGet(ts.stringType, 0)
+                .arrayLen()
+                .localGet(total)
+                .op(WasmInstr.SimpleOp.I32_ADD)
+                .localSet(total)
+                .localGet(parts)
+                .refAsNonNull()
+                .localGet(i)
+                .i32Const(1)
+                .op(WasmInstr.SimpleOp.I32_SHL)
+                .localGet(pstr)
+                .arraySet(ts.anyArrType)
+                .localGet(srcArr2)
+                .refAsNonNull()
                 .localGet(i)
                 .arrayGet(ts.anyArrType)
                 .call(rt.fnFormat)
-                .call(rt.fnStrConcat)
-                .localSet(out)
+                .localTee(pstr)
+                .structGet(ts.stringType, 0)
+                .arrayLen()
+                .localGet(total)
+                .op(WasmInstr.SimpleOp.I32_ADD)
+                .localSet(total)
+                .localGet(parts)
+                .refAsNonNull()
+                .localGet(i)
+                .i32Const(1)
+                .op(WasmInstr.SimpleOp.I32_SHL)
+                .i32Const(1)
+                .op(WasmInstr.SimpleOp.I32_ADD)
+                .localGet(pstr)
+                .arraySet(ts.anyArrType)
                 .localGet(i)
                 .i32Const(1)
                 .op(WasmInstr.SimpleOp.I32_ADD)
                 .localSet(i)
                 .br(1)
                 .end()
+                .end();
+        c.localGet(total).arrayNewDefault(ts.charArrType).localSet(buf);
+        c.localGet(buf).refAsNonNull().i32Const(0).i32Const('{').arraySet(ts.charArrType);
+        c.i32Const(1).localSet(dst);
+        c.i32Const(0).localSet(i);
+        c.loop()
+                .localGet(i)
+                .localGet(sz)
+                .op(WasmInstr.SimpleOp.I32_LT_S)
+                .if_()
+                .localGet(i)
+                .if_()
+                .localGet(buf)
+                .refAsNonNull()
+                .localGet(dst)
+                .i32Const(',')
+                .arraySet(ts.charArrType)
+                .localGet(buf)
+                .refAsNonNull()
+                .localGet(dst)
+                .i32Const(1)
+                .op(WasmInstr.SimpleOp.I32_ADD)
+                .i32Const(' ')
+                .arraySet(ts.charArrType)
+                .localGet(dst)
+                .i32Const(2)
+                .op(WasmInstr.SimpleOp.I32_ADD)
+                .localSet(dst)
                 .end()
-                .localGet(out)
-                .refAsNonNull();
-        rt.emitStringLit(c, "}");
-        c.call(rt.fnStrConcat).localSet(out).else_();
+                .localGet(parts)
+                .refAsNonNull()
+                .localGet(i)
+                .i32Const(1)
+                .op(WasmInstr.SimpleOp.I32_SHL)
+                .arrayGet(ts.anyArrType)
+                .refCast(ts.stringType)
+                .structGet(ts.stringType, 0)
+                .localTee(pchars)
+                .arrayLen()
+                .localTee(plen)
+                .if_()
+                .localGet(buf)
+                .refAsNonNull()
+                .localGet(dst)
+                .localGet(pchars)
+                .refAsNonNull()
+                .i32Const(0)
+                .localGet(plen)
+                .arrayCopy(ts.charArrType, ts.charArrType)
+                .localGet(dst)
+                .localGet(plen)
+                .op(WasmInstr.SimpleOp.I32_ADD)
+                .localSet(dst)
+                .end()
+                .localGet(buf)
+                .refAsNonNull()
+                .localGet(dst)
+                .i32Const('=')
+                .arraySet(ts.charArrType)
+                .localGet(dst)
+                .i32Const(1)
+                .op(WasmInstr.SimpleOp.I32_ADD)
+                .localSet(dst)
+                .localGet(parts)
+                .refAsNonNull()
+                .localGet(i)
+                .i32Const(1)
+                .op(WasmInstr.SimpleOp.I32_SHL)
+                .i32Const(1)
+                .op(WasmInstr.SimpleOp.I32_ADD)
+                .arrayGet(ts.anyArrType)
+                .refCast(ts.stringType)
+                .structGet(ts.stringType, 0)
+                .localTee(pchars)
+                .arrayLen()
+                .localTee(plen)
+                .if_()
+                .localGet(buf)
+                .refAsNonNull()
+                .localGet(dst)
+                .localGet(pchars)
+                .refAsNonNull()
+                .i32Const(0)
+                .localGet(plen)
+                .arrayCopy(ts.charArrType, ts.charArrType)
+                .localGet(dst)
+                .localGet(plen)
+                .op(WasmInstr.SimpleOp.I32_ADD)
+                .localSet(dst)
+                .end()
+                .localGet(i)
+                .i32Const(1)
+                .op(WasmInstr.SimpleOp.I32_ADD)
+                .localSet(i)
+                .br(1)
+                .end()
+                .end();
+        c.localGet(buf).refAsNonNull().localGet(dst).i32Const('}').arraySet(ts.charArrType);
+        c.localGet(buf)
+                .refAsNonNull()
+                .i32Const(0)
+                .i32Const(0)
+                .structNew(ts.stringType)
+                .localSet(out)
+                .end()
+                .else_();
         rt.emitStringLit(c, "<collection>");
         c.localSet(out).end().end().end();
 
@@ -988,53 +1198,122 @@ public final class WasmCollectionOpsGen {
         c.localGet(out).refAsNonNull();
     }
 
-    private void emitSeqFmt(
-            WasmCodeBuilder c, int structType, int arrField, int szField, int out, int i, int sz) {
-        rt.emitStringLit(c, "[");
-        c.localSet(out)
-                .localGet(0)
-                .refCast(structType)
-                .structGet(structType, szField)
-                .localSet(sz)
-                .i32Const(0)
-                .localSet(i)
-                .loop()
+    private void emitSeqFmt2Pass(
+            WasmCodeBuilder c,
+            int srcArr,
+            int srcOff,
+            int sz,
+            int out,
+            int i,
+            int parts,
+            int total,
+            int dst,
+            int plen,
+            int buf,
+            int pchars,
+            int pstr) {
+        c.localGet(sz).op(WasmInstr.SimpleOp.I32_EQZ).if_();
+        rt.emitStringLit(c, "[]");
+        c.localSet(out).else_();
+        c.localGet(sz).arrayNewDefault(ts.anyArrType).localSet(parts);
+        // "[]" (2) + 2 * (sz - 1) = 2 * sz
+        c.localGet(sz).i32Const(1).op(WasmInstr.SimpleOp.I32_SHL).localSet(total);
+        c.i32Const(0).localSet(i);
+        c.loop()
                 .localGet(i)
                 .localGet(sz)
                 .op(WasmInstr.SimpleOp.I32_LT_S)
                 .if_()
-                .localGet(i)
-                .i32Const(0)
-                .op(WasmInstr.SimpleOp.I32_GT_S)
-                .if_()
-                .localGet(out)
-                .refAsNonNull();
-        rt.emitStringLit(c, ", ");
-        c.call(rt.fnStrConcat)
-                .localSet(out)
-                .end()
-                .localGet(out)
+                .localGet(srcArr)
                 .refAsNonNull()
-                .localGet(0)
-                .refCast(structType);
-        if (structType == ts.listType) {
-            c.localGet(i).i32Const(0).call(fnListGet);
-        } else {
-            c.structGet(structType, arrField).localGet(i).arrayGet(ts.anyArrType);
-        }
-        c.call(rt.fnFormat)
-                .call(rt.fnStrConcat)
-                .localSet(out)
+                .localGet(srcOff)
+                .localGet(i)
+                .op(WasmInstr.SimpleOp.I32_ADD)
+                .arrayGet(ts.anyArrType)
+                .call(rt.fnFormat)
+                .localTee(pstr)
+                .structGet(ts.stringType, 0)
+                .arrayLen()
+                .localGet(total)
+                .op(WasmInstr.SimpleOp.I32_ADD)
+                .localSet(total)
+                .localGet(parts)
+                .refAsNonNull()
+                .localGet(i)
+                .localGet(pstr)
+                .arraySet(ts.anyArrType)
                 .localGet(i)
                 .i32Const(1)
                 .op(WasmInstr.SimpleOp.I32_ADD)
                 .localSet(i)
                 .br(1)
                 .end()
+                .end();
+        c.localGet(total).arrayNewDefault(ts.charArrType).localSet(buf);
+        c.localGet(buf).refAsNonNull().i32Const(0).i32Const('[').arraySet(ts.charArrType);
+        c.i32Const(1).localSet(dst);
+        c.i32Const(0).localSet(i);
+        c.loop()
+                .localGet(i)
+                .localGet(sz)
+                .op(WasmInstr.SimpleOp.I32_LT_S)
+                .if_()
+                .localGet(i)
+                .if_()
+                .localGet(buf)
+                .refAsNonNull()
+                .localGet(dst)
+                .i32Const(',')
+                .arraySet(ts.charArrType)
+                .localGet(buf)
+                .refAsNonNull()
+                .localGet(dst)
+                .i32Const(1)
+                .op(WasmInstr.SimpleOp.I32_ADD)
+                .i32Const(' ')
+                .arraySet(ts.charArrType)
+                .localGet(dst)
+                .i32Const(2)
+                .op(WasmInstr.SimpleOp.I32_ADD)
+                .localSet(dst)
                 .end()
-                .localGet(out)
-                .refAsNonNull();
-        rt.emitStringLit(c, "]");
-        c.call(rt.fnStrConcat).localSet(out);
+                .localGet(parts)
+                .refAsNonNull()
+                .localGet(i)
+                .arrayGet(ts.anyArrType)
+                .refCast(ts.stringType)
+                .structGet(ts.stringType, 0)
+                .localTee(pchars)
+                .arrayLen()
+                .localTee(plen)
+                .if_()
+                .localGet(buf)
+                .refAsNonNull()
+                .localGet(dst)
+                .localGet(pchars)
+                .refAsNonNull()
+                .i32Const(0)
+                .localGet(plen)
+                .arrayCopy(ts.charArrType, ts.charArrType)
+                .localGet(dst)
+                .localGet(plen)
+                .op(WasmInstr.SimpleOp.I32_ADD)
+                .localSet(dst)
+                .end()
+                .localGet(i)
+                .i32Const(1)
+                .op(WasmInstr.SimpleOp.I32_ADD)
+                .localSet(i)
+                .br(1)
+                .end()
+                .end();
+        c.localGet(buf).refAsNonNull().localGet(dst).i32Const(']').arraySet(ts.charArrType);
+        c.localGet(buf)
+                .refAsNonNull()
+                .i32Const(0)
+                .i32Const(0)
+                .structNew(ts.stringType)
+                .localSet(out)
+                .end();
     }
 }

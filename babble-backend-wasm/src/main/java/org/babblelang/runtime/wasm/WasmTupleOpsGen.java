@@ -392,43 +392,60 @@ public final class WasmTupleOpsGen {
 
     private void emitFmt(WasmModule.FuncDef fn) {
         WasmCodeBuilder c = fn.code();
-        int arr = fn.addLocal("arr", WasmValType.refNull(ts.anyArrType), 1);
+        int arr = fn.addLocal("arr", WasmValType.ref(ts.anyArrType), 1);
         int len = fn.addLocal("len", WasmValType.I32, 1);
-        int out = fn.addLocal("out", WasmValType.refNull(ts.stringType), 1);
+        int parts = fn.addLocal("parts", WasmValType.ref(ts.anyArrType), 1);
+        int total = fn.addLocal("total", WasmValType.I32, 1);
+        int out = fn.addLocal("out", WasmValType.ref(ts.charArrType), 1);
+        int part = fn.addLocal("part", WasmValType.ref(ts.charArrType), 1);
+        int plen = fn.addLocal("plen", WasmValType.I32, 1);
+        int dst = fn.addLocal("dst", WasmValType.I32, 1);
         int i = fn.addLocal("i", WasmValType.I32, 1);
         c.localGet(0)
                 .refCast(ts.tupleType)
                 .structGet(ts.tupleType, 0)
                 .localTee(arr)
                 .arrayLen()
-                .localSet(len);
-        rt.emitStringLit(c, "tuple(");
-        c.localSet(out).i32Const(0).localSet(i);
+                .localTee(len)
+                .op(WasmInstr.SimpleOp.I32_EQZ)
+                .if_();
+        rt.emitStringLit(c, "tuple()");
+        c.return_().end();
+        // Pass 1: format each element once and sum exact UTF-16 length (O(n), BIP073-D3).
+        c.localGet(len).arrayNewDefault(ts.anyArrType).localSet(parts);
+        // "tuple(" (6) + ")" (1) + 2 * (len - 1)
+        c.i32Const(7)
+                .localGet(len)
+                .i32Const(1)
+                .op(WasmInstr.SimpleOp.I32_SUB)
+                .i32Const(1)
+                .op(WasmInstr.SimpleOp.I32_SHL)
+                .op(WasmInstr.SimpleOp.I32_ADD)
+                .localSet(total);
+        c.i32Const(0).localSet(i);
         c.block()
                 .loop()
                 .localGet(i)
                 .localGet(len)
                 .op(WasmInstr.SimpleOp.I32_GE_S)
                 .brIf(1)
-                .localGet(i)
-                .i32Const(0)
-                .op(WasmInstr.SimpleOp.I32_GT_S)
-                .if_()
-                .localGet(out)
-                .refAsNonNull();
-        rt.emitStringLit(c, ", ");
-        c.call(rt.fnStrConcat)
-                .localSet(out)
-                .end()
-                .localGet(out)
-                .refAsNonNull()
                 .localGet(arr)
-                .refAsNonNull()
                 .localGet(i)
                 .arrayGet(ts.anyArrType)
                 .call(rt.fnFormat)
-                .call(rt.fnStrConcat)
-                .localSet(out)
+                .structGet(ts.stringType, 0)
+                .localTee(part)
+                .arrayLen()
+                .localGet(total)
+                .op(WasmInstr.SimpleOp.I32_ADD)
+                .localSet(total)
+                .localGet(parts)
+                .localGet(i)
+                .localGet(part)
+                .i32Const(0)
+                .i32Const(0)
+                .structNew(ts.stringType)
+                .arraySet(ts.anyArrType)
                 .localGet(i)
                 .i32Const(1)
                 .op(WasmInstr.SimpleOp.I32_ADD)
@@ -436,8 +453,67 @@ public final class WasmTupleOpsGen {
                 .br(0)
                 .end()
                 .end();
-        c.localGet(out).refAsNonNull();
-        rt.emitStringLit(c, ")");
-        c.call(rt.fnStrConcat);
+        // Pass 2: allocate exact $CharArr and assemble with array.copy.
+        c.localGet(total).arrayNewDefault(ts.charArrType).localSet(out);
+        c.localGet(out).i32Const(0).i32Const('t').arraySet(ts.charArrType);
+        c.localGet(out).i32Const(1).i32Const('u').arraySet(ts.charArrType);
+        c.localGet(out).i32Const(2).i32Const('p').arraySet(ts.charArrType);
+        c.localGet(out).i32Const(3).i32Const('l').arraySet(ts.charArrType);
+        c.localGet(out).i32Const(4).i32Const('e').arraySet(ts.charArrType);
+        c.localGet(out).i32Const(5).i32Const('(').arraySet(ts.charArrType);
+        c.i32Const(6).localSet(dst);
+        c.i32Const(0).localSet(i);
+        c.block()
+                .loop()
+                .localGet(i)
+                .localGet(len)
+                .op(WasmInstr.SimpleOp.I32_GE_S)
+                .brIf(1)
+                .localGet(i)
+                .if_()
+                .localGet(out)
+                .localGet(dst)
+                .i32Const(',')
+                .arraySet(ts.charArrType)
+                .localGet(out)
+                .localGet(dst)
+                .i32Const(1)
+                .op(WasmInstr.SimpleOp.I32_ADD)
+                .i32Const(' ')
+                .arraySet(ts.charArrType)
+                .localGet(dst)
+                .i32Const(2)
+                .op(WasmInstr.SimpleOp.I32_ADD)
+                .localSet(dst)
+                .end()
+                .localGet(parts)
+                .localGet(i)
+                .arrayGet(ts.anyArrType)
+                .refCast(ts.stringType)
+                .structGet(ts.stringType, 0)
+                .localTee(part)
+                .arrayLen()
+                .localTee(plen)
+                .if_()
+                .localGet(out)
+                .localGet(dst)
+                .localGet(part)
+                .i32Const(0)
+                .localGet(plen)
+                .arrayCopy(ts.charArrType, ts.charArrType)
+                .localGet(dst)
+                .localGet(plen)
+                .op(WasmInstr.SimpleOp.I32_ADD)
+                .localSet(dst)
+                .end()
+                .localGet(i)
+                .i32Const(1)
+                .op(WasmInstr.SimpleOp.I32_ADD)
+                .localSet(i)
+                .br(0)
+                .end()
+                .end();
+        c.localGet(out).localGet(dst).i32Const(')').arraySet(ts.charArrType);
+        c.localGet(out).i32Const(0).i32Const(0).structNew(ts.stringType);
     }
 }

@@ -1156,12 +1156,43 @@ public final class WasmFuncEmitter {
             }
         }
 
-        // Fast string + anything
+        // Fast string + anything (BIP073-D4: bypass fnFormat & boxing for static string/primitive
+        // RHS)
         if (b.op() == HirExpr.BinaryOp.ADD && b.left().meta().stringType()) {
             emitBoxed(b.left());
             c.refCast(ts.stringType);
-            emitBoxed(b.right());
-            c.call(rt.fnFormat).call(rt.fnStrConcat);
+            if (b.right().meta().stringType() && b.right().meta().nonNull()) {
+                emitBoxed(b.right());
+                c.refCast(ts.stringType);
+            } else if (rk == PrimitiveKind.INT
+                    || rk == PrimitiveKind.BYTE
+                    || rk == PrimitiveKind.SHORT) {
+                emitAs(b.right(), PrimitiveKind.INT);
+                c.call(rt.fnIntToStr);
+            } else if (rk == PrimitiveKind.LONG) {
+                emitAs(b.right(), PrimitiveKind.LONG);
+                c.call(rt.fnLongToStr);
+            } else if (rk == PrimitiveKind.CHAR) {
+                emitAs(b.right(), PrimitiveKind.CHAR);
+                c.call(rt.fnCharToStr);
+            } else if (rk == PrimitiveKind.DOUBLE) {
+                emitAs(b.right(), PrimitiveKind.DOUBLE);
+                c.call(rt.fnDoubleToStr);
+            } else if (rk == PrimitiveKind.FLOAT) {
+                emitAs(b.right(), PrimitiveKind.FLOAT);
+                c.call(rt.fnFloatToStr);
+            } else if (rk == PrimitiveKind.BOOL) {
+                emitAs(b.right(), PrimitiveKind.BOOL);
+                c.if_(WasmValType.ref(ts.stringType));
+                rt.emitStringLit(c, "true");
+                c.else_();
+                rt.emitStringLit(c, "false");
+                c.end();
+            } else {
+                emitBoxed(b.right());
+                c.call(rt.fnFormat);
+            }
+            c.call(rt.fnStrConcat);
             ctx.stackKind = PrimitiveKind.NONE;
             return;
         }
@@ -1423,6 +1454,26 @@ public final class WasmFuncEmitter {
                 ctx.stackKind = PrimitiveKind.BOOL;
                 return;
             }
+        }
+
+        // Fast path: static non-null string == / != / < / <= / > / >= string (BIP073-D4)
+        if (b.left().meta().stringType()
+                && b.left().meta().nonNull()
+                && b.right().meta().stringType()
+                && b.right().meta().nonNull()) {
+            emitBoxed(b.left());
+            c.refCast(ts.stringType);
+            emitBoxed(b.right());
+            c.refCast(ts.stringType);
+            if (b.op() == HirExpr.BinaryOp.EQ) {
+                c.call(rt.fnStrEq);
+            } else if (b.op() == HirExpr.BinaryOp.NEQ) {
+                c.call(rt.fnStrEq).op(WasmInstr.SimpleOp.I32_EQZ);
+            } else {
+                c.call(rt.fnStrCmp).i32Const(0).op(i32CmpOp(b.op()));
+            }
+            ctx.stackKind = PrimitiveKind.BOOL;
+            return;
         }
 
         // Boxed scalar comparison (IEEE-754 on numbers, structural for non-numbers)

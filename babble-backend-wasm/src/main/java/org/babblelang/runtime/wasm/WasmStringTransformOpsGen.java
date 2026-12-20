@@ -846,9 +846,9 @@ final class WasmStringTransformOpsGen {
                 .arraySet(ts.anyArrType)
                 .globalGet(arrays.gTdString)
                 .refAsNonNull()
+                .i32Const(0)
                 .localGet(arr)
                 .refAsNonNull()
-                .i32Const(0)
                 .structNew(ts.refArrayType)
                 .return_()
                 .end();
@@ -865,9 +865,9 @@ final class WasmStringTransformOpsGen {
                 .arraySet(ts.anyArrType)
                 .globalGet(arrays.gTdString)
                 .refAsNonNull()
+                .i32Const(0)
                 .localGet(arr)
                 .refAsNonNull()
-                .i32Const(0)
                 .structNew(ts.refArrayType)
                 .return_()
                 .end();
@@ -953,9 +953,9 @@ final class WasmStringTransformOpsGen {
                 .end();
         c.globalGet(arrays.gTdString)
                 .refAsNonNull()
+                .i32Const(0)
                 .localGet(arr)
                 .refAsNonNull()
-                .i32Const(0)
                 .structNew(ts.refArrayType)
                 .return_()
                 .end();
@@ -1009,9 +1009,9 @@ final class WasmStringTransformOpsGen {
                 .arraySet(ts.anyArrType)
                 .globalGet(arrays.gTdString)
                 .refAsNonNull()
+                .i32Const(0)
                 .localGet(arr)
                 .refAsNonNull()
-                .i32Const(0)
                 .structNew(ts.refArrayType)
                 .return_()
                 .end();
@@ -1116,9 +1116,9 @@ final class WasmStringTransformOpsGen {
                 .arraySet(ts.anyArrType)
                 .globalGet(arrays.gTdString)
                 .refAsNonNull()
+                .i32Const(0)
                 .localGet(arr)
                 .refAsNonNull()
-                .i32Const(0)
                 .structNew(ts.refArrayType)
                 .return_()
                 .end();
@@ -1227,9 +1227,9 @@ final class WasmStringTransformOpsGen {
 
         c.globalGet(arrays.gTdString)
                 .refAsNonNull()
+                .i32Const(0)
                 .localGet(arr)
                 .refAsNonNull()
-                .i32Const(0)
                 .structNew(ts.refArrayType);
     }
 
@@ -1253,9 +1253,9 @@ final class WasmStringTransformOpsGen {
                 .arrayCopy(ts.charArrType, ts.charArrType);
         c.globalGet(arrays.gTdChar)
                 .refAsNonNull()
+                .i32Const(0)
                 .localGet(dst)
                 .refAsNonNull()
-                .i32Const(0)
                 .structNew(ts.charArrayType);
     }
 }

@@ -27,6 +27,60 @@ final class WasmValueRuntimeGen {
     void emitJavaEquals(WasmModule.FuncDef fn) {
         WasmCodeBuilder c = fn.code();
         int ra = fn.addLocal("ra", WasmValType.I32, 2);
+        int sa = fn.addLocal("sa", WasmValType.ref(ts.stringType), 2);
+        int ia = fn.addLocal("ia", WasmValType.I32, 2);
+        // Fast path: identical reference or both null (Java Double.equals(NaN, NaN) is true;
+        // arrays compare by reference identity).
+        c.localGet(0).localGet(1).refEq().if_().i32Const(1).return_().end();
+        c.localGet(0)
+                .refIsNull()
+                .localGet(1)
+                .refIsNull()
+                .op(WasmInstr.SimpleOp.I32_OR)
+                .if_()
+                .i32Const(0)
+                .return_()
+                .end();
+        // Hot keys: $String and $BoxInt (bypass fnNumRank and fnEquals).
+        c.block(WasmValType.refNull(ts.anyType))
+                .localGet(0)
+                .brOnCastFail(0, true, false, ts.anyType, ts.stringType)
+                .localSet(sa)
+                .block(WasmValType.refNull(ts.anyType))
+                .localGet(1)
+                .brOnCastFail(0, true, false, ts.anyType, ts.stringType)
+                .localGet(sa)
+                .call(rt.fnStrEq)
+                .return_()
+                .end()
+                .drop()
+                .i32Const(0)
+                .return_()
+                .end()
+                .drop();
+        c.block(WasmValType.refNull(ts.anyType))
+                .localGet(0)
+                .brOnCastFail(0, true, false, ts.anyType, ts.boxIntType)
+                .structGet(ts.boxIntType, 0)
+                .localSet(ia)
+                .block(WasmValType.refNull(ts.anyType))
+                .localGet(1)
+                .brOnCastFail(0, true, false, ts.anyType, ts.boxIntType)
+                .structGet(ts.boxIntType, 0)
+                .localGet(ia)
+                .op(WasmInstr.SimpleOp.I32_EQ)
+                .return_()
+                .end()
+                .drop()
+                .i32Const(0)
+                .return_()
+                .end()
+                .drop();
+        // Java Object.equals compares arrays by reference identity, not structural equality
+        // (BIP032 round 20); ref.eq was already false above.
+        if (ts.arrayBaseType >= 0) {
+            c.localGet(0).refTest(ts.arrayBaseType).if_().i32Const(0).return_().end();
+        }
         // Java Object.equals rejects cross-type numeric equality (Integer(1).equals(Long(1L)) ==
         // false).
         c.localGet(0)
@@ -44,18 +98,6 @@ final class WasmValueRuntimeGen {
                 .return_()
                 .end()
                 .end();
-        // Java Object.equals compares arrays by reference identity, not structural equality
-        // (BIP032 round 20).
-        if (ts.arrayBaseType >= 0) {
-            c.localGet(0)
-                    .refTest(ts.arrayBaseType)
-                    .if_()
-                    .localGet(0)
-                    .localGet(1)
-                    .refEq()
-                    .return_()
-                    .end();
-        }
         c.localGet(0).localGet(1).call(rt.fnEquals);
     }
 
@@ -63,6 +105,8 @@ final class WasmValueRuntimeGen {
         WasmCodeBuilder c = fn.code();
         int ra = fn.addLocal("ra", WasmValType.I32, 2);
         int rb = fn.addLocal("rb", WasmValType.I32, 2);
+        int sa = fn.addLocal("sa", WasmValType.ref(ts.stringType), 2);
+        int ia = fn.addLocal("ia", WasmValType.I32, 2);
         int eqFn = fn.addLocal("eqFn", WasmValType.refNull(ts.eqFnSigType), 2);
 
         // Both null or identical reference
@@ -76,6 +120,43 @@ final class WasmValueRuntimeGen {
                 .i32Const(0)
                 .return_()
                 .end();
+
+        // Hot fast path 1: Strings (before fnNumRank)
+        c.block(WasmValType.refNull(ts.anyType))
+                .localGet(0)
+                .brOnCastFail(0, true, false, ts.anyType, ts.stringType)
+                .localSet(sa)
+                .block(WasmValType.refNull(ts.anyType))
+                .localGet(1)
+                .brOnCastFail(0, true, false, ts.anyType, ts.stringType)
+                .localGet(sa)
+                .call(rt.fnStrEq)
+                .return_()
+                .end()
+                .drop()
+                .i32Const(0)
+                .return_()
+                .end()
+                .drop();
+
+        // Hot fast path 2: $BoxInt vs $BoxInt (falls through to cross-type numeric check otherwise)
+        c.block(WasmValType.refNull(ts.anyType))
+                .localGet(0)
+                .brOnCastFail(0, true, false, ts.anyType, ts.boxIntType)
+                .structGet(ts.boxIntType, 0)
+                .localSet(ia)
+                .block(WasmValType.refNull(ts.anyType))
+                .localGet(1)
+                .brOnCastFail(0, true, false, ts.anyType, ts.boxIntType)
+                .structGet(ts.boxIntType, 0)
+                .localGet(ia)
+                .op(WasmInstr.SimpleOp.I32_EQ)
+                .return_()
+                .end()
+                .drop()
+                .refNull(ts.anyType)
+                .end()
+                .drop();
 
         // Numbers (cross-type: 1 == 1.0, NaN == NaN)
         c.localGet(0)
@@ -116,24 +197,6 @@ final class WasmValueRuntimeGen {
                 .call(rt.fnNumAsDouble)
                 .call(rt.fnF64Compare)
                 .op(WasmInstr.SimpleOp.I32_EQZ)
-                .return_()
-                .end()
-                .i32Const(0)
-                .return_()
-                .end();
-
-        // Strings
-        c.localGet(0)
-                .refTest(ts.stringType)
-                .if_()
-                .localGet(1)
-                .refTest(ts.stringType)
-                .if_()
-                .localGet(0)
-                .refCast(ts.stringType)
-                .localGet(1)
-                .refCast(ts.stringType)
-                .call(rt.fnStrEq)
                 .return_()
                 .end()
                 .i32Const(0)
@@ -373,11 +436,24 @@ final class WasmValueRuntimeGen {
         int l = fn.addLocal("l", WasmValType.I64, 1);
         int d = fn.addLocal("d", WasmValType.F64, 1);
         int f = fn.addLocal("f", WasmValType.F32, 1);
-        c.localGet(0)
-                .refTest(ts.boxDoubleType)
-                .if_()
+        // Hot keys first: $String and $BoxInt (BIP073-D4).
+        c.block(WasmValType.refNull(ts.anyType))
                 .localGet(0)
-                .refCast(ts.boxDoubleType)
+                .brOnCastFail(0, true, false, ts.anyType, ts.stringType)
+                .call(rt.fnStrHash)
+                .return_()
+                .end()
+                .drop();
+        c.block(WasmValType.refNull(ts.anyType))
+                .localGet(0)
+                .brOnCastFail(0, true, false, ts.anyType, ts.boxIntType)
+                .structGet(ts.boxIntType, 0)
+                .return_()
+                .end()
+                .drop();
+        c.block(WasmValType.refNull(ts.anyType))
+                .localGet(0)
+                .brOnCastFail(0, true, false, ts.anyType, ts.boxDoubleType)
                 .structGet(ts.boxDoubleType, 0)
                 .localSet(d)
                 .i64Const(0x7ff8000000000000L)
@@ -394,12 +470,11 @@ final class WasmValueRuntimeGen {
                 .op(WasmInstr.SimpleOp.I64_XOR)
                 .op(WasmInstr.SimpleOp.I32_WRAP_I64)
                 .return_()
-                .end();
-        c.localGet(0)
-                .refTest(ts.boxFloatType)
-                .if_()
+                .end()
+                .drop();
+        c.block(WasmValType.refNull(ts.anyType))
                 .localGet(0)
-                .refCast(ts.boxFloatType)
+                .brOnCastFail(0, true, false, ts.anyType, ts.boxFloatType)
                 .structGet(ts.boxFloatType, 0)
                 .localSet(f)
                 .i32Const(0x7fc00000)
@@ -410,18 +485,17 @@ final class WasmValueRuntimeGen {
                 .op(WasmInstr.SimpleOp.F32_NE)
                 .select(WasmValType.I32)
                 .return_()
-                .end();
-        // Integer, Short and Byte hash as their value (Babble's numeric hash folds them as a
-        // long: -4 as 3).
-        for (int box : new int[] {ts.boxIntType, ts.boxShortType, ts.boxByteType}) {
-            c.localGet(0)
-                    .refTest(box)
-                    .if_()
+                .end()
+                .drop();
+        // Short and Byte hash as their value (Babble's numeric hash folds them as a long: -4 as 3).
+        for (int box : new int[] {ts.boxShortType, ts.boxByteType}) {
+            c.block(WasmValType.refNull(ts.anyType))
                     .localGet(0)
-                    .refCast(box)
+                    .brOnCastFail(0, true, false, ts.anyType, box)
                     .structGet(box, 0)
                     .return_()
-                    .end();
+                    .end()
+                    .drop();
         }
         c.localGet(0).call(rt.fnHashCode);
     }
@@ -430,19 +504,32 @@ final class WasmValueRuntimeGen {
             WasmModule.FuncDef fn, int fnArrHash, int fnColHash, int fnRangeHash, int fnTupleHash) {
         WasmCodeBuilder c = fn.code();
         int r = fn.addLocal("r", WasmValType.I32, 1);
+        int iv = fn.addLocal("iv", WasmValType.I32, 1);
         int l = fn.addLocal("l", WasmValType.I64, 1);
         int d = fn.addLocal("d", WasmValType.F64, 1);
         int hFn = fn.addLocal("hFn", WasmValType.refNull(ts.hashFnSigType), 1);
 
         c.localGet(0).refIsNull().if_().i32Const(0).return_().end();
-        c.localGet(0)
-                .refTest(ts.stringType)
-                .if_()
+        c.block(WasmValType.refNull(ts.anyType))
                 .localGet(0)
-                .refCast(ts.stringType)
+                .brOnCastFail(0, true, false, ts.anyType, ts.stringType)
                 .call(rt.fnStrHash)
                 .return_()
-                .end();
+                .end()
+                .drop();
+        // Fast path for $BoxInt: Long.hashCode((long) v) == v ^ (v >> 31).
+        c.block(WasmValType.refNull(ts.anyType))
+                .localGet(0)
+                .brOnCastFail(0, true, false, ts.anyType, ts.boxIntType)
+                .structGet(ts.boxIntType, 0)
+                .localTee(iv)
+                .localGet(iv)
+                .i32Const(31)
+                .op(WasmInstr.SimpleOp.I32_SHR_S)
+                .op(WasmInstr.SimpleOp.I32_XOR)
+                .return_()
+                .end()
+                .drop();
         c.localGet(0)
                 .call(rt.fnNumRank)
                 .localTee(r)

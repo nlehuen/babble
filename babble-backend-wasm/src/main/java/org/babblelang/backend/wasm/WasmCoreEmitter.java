@@ -522,9 +522,9 @@ public final class WasmCoreEmitter {
                         .end();
                 c.globalGet(arrays.gTdAny)
                         .refAsNonNull()
+                        .i32Const(0)
                         .localGet(out)
                         .refAsNonNull()
-                        .i32Const(0)
                         .structNew(ts.refArrayType);
                 ctx.stackKind = PrimitiveKind.NONE;
                 return true;
@@ -723,8 +723,27 @@ public final class WasmCoreEmitter {
                 return true;
             }
             case "equals" -> {
-                fe.emitBoxed(args.get(0));
-                c.call(rt.fnEquals);
+                HirExpr arg = args.get(0);
+                if (arg.meta().stringType() && arg.meta().nonNull()) {
+                    fe.emitBoxed(arg);
+                    c.refCast(ts.stringType).call(rt.fnStrEq);
+                } else {
+                    int s = ctx.newLocal("$seqS", WasmValType.ref(ts.stringType));
+                    c.localSet(s);
+                    fe.emitBoxed(arg);
+                    int o = ctx.newLocal("$seqO", ts.anyRef());
+                    c.localSet(o);
+                    c.localGet(o)
+                            .refTest(ts.stringType)
+                            .if_(WasmValType.I32)
+                            .localGet(s)
+                            .localGet(o)
+                            .refCast(ts.stringType)
+                            .call(rt.fnStrEq)
+                            .else_()
+                            .i32Const(0)
+                            .end();
+                }
                 ctx.stackKind = PrimitiveKind.BOOL;
                 return true;
             }
@@ -913,7 +932,9 @@ public final class WasmCoreEmitter {
         int cnt = ctx.newLocal("$cvCnt", WasmValType.I32);
         int dst = ctx.newLocal("$cvDst", WasmValType.refNull(ts.charArrType));
         fe.emitBoxed(args.get(0));
-        c.refCast(ts.charArrayType).structGet(ts.charArrayType, 1).localSet(src);
+        c.refCast(ts.charArrayType)
+                .structGet(ts.charArrayType, WasmTypeSystem.ARRAY_DATA_FIELD)
+                .localSet(src);
         fe.emitAs(args.get(1), PrimitiveKind.INT);
         c.localSet(off);
         fe.emitAs(args.get(2), PrimitiveKind.INT);
