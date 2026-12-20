@@ -47,22 +47,36 @@ final class CribStdlibCatalog {
     record Entry(
             String displayName,
             String relPath,
-            List<ClassModel> classes,
-            List<String> binaryClassNames) {}
+            List<byte[]> classBytes,
+            List<String> binaryClassNames) {
+        /**
+         * Returns fresh {@link ClassModel} views over the cached class bytes (JDK 25 {@link
+         * ClassModel} lazily decodes constant-pool entries into non-volatile fields and is not safe
+         * to share across threads).
+         */
+        List<ClassModel> classes() {
+            ClassFile cf = ClassFile.of();
+            List<ClassModel> out = new ArrayList<>(classBytes.size());
+            for (byte[] bytes : classBytes) {
+                out.add(cf.parse(bytes));
+            }
+            return out;
+        }
+    }
 
     private static volatile CribStdlibCatalog instance;
 
     private final Map<String, Entry> byDisplayName;
     private final Map<String, Entry> byRelPath;
     private final Map<String, List<Entry>> byBaseName;
-    private final Map<String, ClassModel> byBinaryClass;
+    private final Map<String, byte[]> byBinaryClass;
     private final Map<String, String> binaryToDisplayName;
 
     private CribStdlibCatalog(
             Map<String, Entry> byDisplayName,
             Map<String, Entry> byRelPath,
             Map<String, List<Entry>> byBaseName,
-            Map<String, ClassModel> byBinaryClass,
+            Map<String, byte[]> byBinaryClass,
             Map<String, String> binaryToDisplayName) {
         this.byDisplayName = byDisplayName;
         this.byRelPath = byRelPath;
@@ -92,7 +106,7 @@ final class CribStdlibCatalog {
         if (entry != null) {
             return entry;
         }
-        ClassModel single = byBinaryClass.get(name);
+        byte[] single = byBinaryClass.get(name);
         if (single != null) {
             String display = binaryToDisplayName.getOrDefault(name, name);
             Entry owner = byDisplayName.get(display);
@@ -144,17 +158,19 @@ final class CribStdlibCatalog {
         Set<String> jvmFiles = discoverJvmStdFiles(classPath);
         Map<String, byte[]> bytecode = compileCatalog(jvmFiles);
 
-        Map<String, List<ClassModel>> grouped = new TreeMap<>();
+        Map<String, List<byte[]>> groupedBytes = new TreeMap<>();
+        Map<String, List<String>> groupedBinaries = new TreeMap<>();
         Map<String, String> relByDisplay = new LinkedHashMap<>();
-        Map<String, ClassModel> byBinary = new LinkedHashMap<>();
+        Map<String, byte[]> byBinary = new LinkedHashMap<>();
         Map<String, String> binaryToDisplay = new LinkedHashMap<>();
 
         ClassFile cf = ClassFile.of();
         for (Map.Entry<String, byte[]> e : bytecode.entrySet()) {
             String internal = e.getKey();
-            ClassModel model = cf.parse(e.getValue());
+            byte[] bytes = e.getValue();
+            ClassModel model = cf.parse(bytes);
             String binary = internal.replace('/', '.');
-            byBinary.put(binary, model);
+            byBinary.put(binary, bytes);
 
             int lastSlash = internal.lastIndexOf('/');
             String pkgInternal = lastSlash >= 0 ? internal.substring(0, lastSlash) : "";
@@ -179,7 +195,8 @@ final class CribStdlibCatalog {
                             : (src != null && !src.isBlank() && "babble".equals(dirPkgInternal)
                                     ? src
                                     : display);
-            grouped.computeIfAbsent(display, k -> new ArrayList<>()).add(model);
+            groupedBytes.computeIfAbsent(display, k -> new ArrayList<>()).add(bytes);
+            groupedBinaries.computeIfAbsent(display, k -> new ArrayList<>()).add(binary);
             relByDisplay.putIfAbsent(display, rel);
             binaryToDisplay.put(binary, display);
         }
@@ -188,15 +205,12 @@ final class CribStdlibCatalog {
         Map<String, Entry> byRel = new LinkedHashMap<>();
         Map<String, List<Entry>> byBase = new LinkedHashMap<>();
 
-        for (Map.Entry<String, List<ClassModel>> e : grouped.entrySet()) {
+        for (Map.Entry<String, List<byte[]>> e : groupedBytes.entrySet()) {
             String display = e.getKey();
             String rel = relByDisplay.get(display);
-            List<ClassModel> models = List.copyOf(e.getValue());
-            List<String> binaries =
-                    models.stream()
-                            .map(m -> m.thisClass().asInternalName().replace('/', '.'))
-                            .toList();
-            Entry entry = new Entry(display, rel, models, binaries);
+            List<byte[]> bytesList = List.copyOf(e.getValue());
+            List<String> binaries = List.copyOf(groupedBinaries.get(display));
+            Entry entry = new Entry(display, rel, bytesList, binaries);
             byDisplay.put(display, entry);
             byRel.put(rel, entry);
             int slash = rel.lastIndexOf('/');

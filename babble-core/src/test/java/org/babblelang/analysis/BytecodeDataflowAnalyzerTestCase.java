@@ -252,4 +252,46 @@ class BytecodeDataflowAnalyzerTestCase {
         assertEquals("java/lang/String", JvmDescriptors.internalNameOf(CD_String));
         assertEquals("[I", JvmDescriptors.internalNameOf(CD_int.arrayType()));
     }
+
+    @Test
+    void concurrentLoadClassModelReadsUtf8Safely() throws Exception {
+        // Guard against JDK 25 ClassReaderImpl/Utf8EntryImpl non-volatile lazy-decoding races
+        // when multiple threads inspect the same class simultaneously.
+        List<String> targets =
+                List.of(
+                        "java/net/Socket",
+                        "java/net/ServerSocket",
+                        "java/io/InputStream",
+                        "java/io/OutputStream",
+                        "java/lang/String");
+        int threads = 16;
+        try (var pool = java.util.concurrent.Executors.newFixedThreadPool(threads)) {
+            var latch = new java.util.concurrent.CountDownLatch(1);
+            List<java.util.concurrent.Future<Integer>> futures = new java.util.ArrayList<>();
+            for (int t = 0; t < threads; t++) {
+                futures.add(
+                        pool.submit(() -> {
+                            latch.await();
+                            int count = 0;
+                            for (int round = 0; round < 5; round++) {
+                                for (String target : targets) {
+                                    ClassModel cm =
+                                            BytecodeEffectAnalyzer.loadClassModel(target, null);
+                                    assertNotNull(cm);
+                                    for (MethodModel mm : cm.methods()) {
+                                        assertNotNull(mm.methodName().stringValue());
+                                        assertNotNull(mm.methodType().stringValue());
+                                        count++;
+                                    }
+                                }
+                            }
+                            return count;
+                        }));
+            }
+            latch.countDown();
+            for (var f : futures) {
+                assertTrue(f.get() > 0);
+            }
+        }
+    }
 }
