@@ -1392,27 +1392,7 @@ final class ClassGen {
             javaParamSlots[i] = nextSlot;
             nextSlot += (paramTypes[i] == double.class || paramTypes[i] == long.class) ? 2 : 1;
         }
-        int enteredSlot = nextSlot;
-        m.visitVarInsn(ALOAD, 0);
-        m.visitFieldInsn(GETFIELD, name, "$babble$rt", "L" + SCRIPT_RUNTIME + ";");
-        m.visitMethodInsn(
-                INVOKESTATIC,
-                SCRIPT_RUNTIME,
-                "enterIfAbsent",
-                "(L" + SCRIPT_RUNTIME + ";)Z",
-                false);
-        m.visitVarInsn(ISTORE, enteredSlot);
-        Label tryStart = new Label();
-        Label tryEnd = new Label();
-        Label catchAll = new Label();
-        m.visitTryCatchBlock(tryStart, tryEnd, catchAll, null);
-        m.visitLabel(tryStart);
-        Runnable beforeReturn =
-                () -> {
-                    m.visitLabel(tryEnd);
-                    m.visitVarInsn(ILOAD, enteredSlot);
-                    m.visitMethodInsn(INVOKESTATIC, SCRIPT_RUNTIME, "exitIfEntered", "(Z)V", false);
-                };
+        emitBridgeScopedRuntimeGuard(m, name, mName, jvmDesc, paramTypes, javaParamSlots, retType);
         String descText = shape.name() + "." + mName;
 
         HirFunction ownFn =
@@ -1478,7 +1458,7 @@ final class ClassGen {
                         jvmMethod,
                         emitter.nominalTypes.methodSpecDescriptor(ownFn),
                         false);
-                emitReturnToJava(m, ownFn.returnKind(), retType, descText, beforeReturn);
+                emitReturnToJava(m, ownFn.returnKind(), retType, descText);
             } else {
                 boolean callViaCompiledMethod = ownFn.hasSpec();
                 if (callViaCompiledMethod) {
@@ -1529,7 +1509,7 @@ final class ClassGen {
                 } else {
                     m.visitMethodInsn(INVOKEVIRTUAL, name, jvmMethod, METHOD_DESCRIPTOR, false);
                 }
-                emitReturnToJava(m, PrimitiveKind.NONE, retType, descText, beforeReturn);
+                emitReturnToJava(m, PrimitiveKind.NONE, retType, descText);
             }
         } else if (inheritedProvFn != null
                 && inheritedProvFn.params().size() == paramTypes.length) {
@@ -1576,7 +1556,7 @@ final class ClassGen {
                         babbleAnc.descriptor(),
                         false);
             }
-            emitReturnToJava(m, ancSig.returnKind(), retType, descText, beforeReturn);
+            emitReturnToJava(m, ancSig.returnKind(), retType, descText);
         } else {
             m.visitVarInsn(ALOAD, 0);
             m.visitLdcInsn(mName);
@@ -1622,12 +1602,8 @@ final class ClassGen {
                     "call",
                     "([Ljava/lang/Object;[Ljava/lang/String;L" + CALL_SITE + ";)Ljava/lang/Object;",
                     true);
-            emitReturnToJava(m, PrimitiveKind.NONE, retType, descText, beforeReturn);
+            emitReturnToJava(m, PrimitiveKind.NONE, retType, descText);
         }
-        m.visitLabel(catchAll);
-        m.visitVarInsn(ILOAD, enteredSlot);
-        m.visitMethodInsn(INVOKESTATIC, SCRIPT_RUNTIME, "exitIfEntered", "(Z)V", false);
-        m.visitInsn(ATHROW);
         m.visitMaxs(0, 0);
         m.visitEnd();
     }

@@ -444,23 +444,21 @@ public final class Faces {
                 args[args.length - 1] =
                         Spreads.packedRest(ArgumentsView.fromArray(args[args.length - 1]));
             }
-            boolean entered = ScriptRuntime.enterIfAbsent(rt);
-            try {
-                Object result = callable.call(rt, args, null, sam.site);
-                return JavaTypes.convertResult(result, sam.returnType, sam.description, rt);
-            } finally {
-                ScriptRuntime.exitIfEntered(entered);
-            }
+            return ScriptRuntime.withIfAbsent(
+                    rt,
+                    () -> {
+                        Object result = callable.call(rt, args, null, sam.site);
+                        return JavaTypes.convertResult(result, sam.returnType, sam.description, rt);
+                    });
         }
 
         Object invoke0() {
-            boolean entered = ScriptRuntime.enterIfAbsent(rt);
-            try {
-                Object result = callable.call(rt, Arguments.NONE, null, sam.site);
-                return JavaTypes.convertResult(result, sam.returnType, sam.description, rt);
-            } finally {
-                ScriptRuntime.exitIfEntered(entered);
-            }
+            return ScriptRuntime.withIfAbsent(
+                    rt,
+                    () -> {
+                        Object result = callable.call(rt, Arguments.NONE, null, sam.site);
+                        return JavaTypes.convertResult(result, sam.returnType, sam.description, rt);
+                    });
         }
 
         Object invoke1(Object a0) {
@@ -822,30 +820,32 @@ public final class Faces {
                                 Spreads.packedRest(
                                         ArgumentsView.fromArray(babble[babble.length - 1]));
                     }
+                    Object[] finalBabble = babble;
                     ScriptRuntime rt = BabbleObjects.runtime(instance);
-                    boolean entered = ScriptRuntime.enterIfAbsent(rt);
-                    try {
-                        Object result =
-                                selected instanceof BabbleFunction bf
-                                        ? bf.invoke(
-                                                instance,
-                                                rt,
-                                                babble,
-                                                null,
-                                                site(method.getName(), babble.length))
-                                        : selected.call(
-                                                rt,
-                                                babble,
-                                                null,
-                                                site(method.getName(), babble.length));
-                        return JavaTypes.convertResult(
-                                result,
-                                method.getReturnType(),
-                                BabbleObjects.babbleClass(instance).name() + "." + method.getName(),
-                                rt);
-                    } finally {
-                        ScriptRuntime.exitIfEntered(entered);
-                    }
+                    return ScriptRuntime.withIfAbsent(
+                            rt,
+                            () -> {
+                                Object result =
+                                        selected instanceof BabbleFunction bf
+                                                ? bf.invoke(
+                                                        instance,
+                                                        rt,
+                                                        finalBabble,
+                                                        null,
+                                                        site(method.getName(), finalBabble.length))
+                                                : selected.call(
+                                                        rt,
+                                                        finalBabble,
+                                                        null,
+                                                        site(method.getName(), finalBabble.length));
+                                return JavaTypes.convertResult(
+                                        result,
+                                        method.getReturnType(),
+                                        BabbleObjects.babbleClass(instance).name()
+                                                + "."
+                                                + method.getName(),
+                                        rt);
+                            });
                 }
             } else if (member instanceof BabbleFunction function
                     && (!method.isDefault()
@@ -861,24 +861,26 @@ public final class Faces {
                     babble[babble.length - 1] =
                             Spreads.packedRest(ArgumentsView.fromArray(babble[babble.length - 1]));
                 }
+                Object[] finalBabble = babble;
                 ScriptRuntime rt = BabbleObjects.runtime(instance);
-                boolean entered = ScriptRuntime.enterIfAbsent(rt);
-                try {
-                    Object result =
-                            function.invoke(
-                                    instance,
-                                    rt,
-                                    babble,
-                                    null,
-                                    site(method.getName(), babble.length));
-                    return JavaTypes.convertResult(
-                            result,
-                            method.getReturnType(),
-                            BabbleObjects.babbleClass(instance).name() + "." + method.getName(),
-                            rt);
-                } finally {
-                    ScriptRuntime.exitIfEntered(entered);
-                }
+                return ScriptRuntime.withIfAbsent(
+                        rt,
+                        () -> {
+                            Object result =
+                                    function.invoke(
+                                            instance,
+                                            rt,
+                                            finalBabble,
+                                            null,
+                                            site(method.getName(), finalBabble.length));
+                            return JavaTypes.convertResult(
+                                    result,
+                                    method.getReturnType(),
+                                    BabbleObjects.babbleClass(instance).name()
+                                            + "."
+                                            + method.getName(),
+                                    rt);
+                        });
             }
             return invokeDefault(proxy, method, args);
         }
@@ -942,13 +944,14 @@ public final class Faces {
                     babble[babble.length - 1] =
                             Spreads.packedRest(ArgumentsView.fromArray(babble[babble.length - 1]));
                 }
-                boolean entered = ScriptRuntime.enterIfAbsent(rt);
-                try {
-                    Object result = callable.call(rt, babble, null, sam.site);
-                    return JavaTypes.convertResult(result, sam.returnType, sam.description, rt);
-                } finally {
-                    ScriptRuntime.exitIfEntered(entered);
-                }
+                Object[] finalBabble = babble;
+                return ScriptRuntime.withIfAbsent(
+                        rt,
+                        () -> {
+                            Object result = callable.call(rt, finalBabble, null, sam.site);
+                            return JavaTypes.convertResult(
+                                    result, sam.returnType, sam.description, rt);
+                        });
             }
             return invokeDefault(proxy, called, args);
         }

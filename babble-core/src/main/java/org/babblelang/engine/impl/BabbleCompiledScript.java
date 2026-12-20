@@ -39,29 +39,34 @@ public class BabbleCompiledScript extends BabbleScript {
     public Object eval(ScriptRuntime runtime) throws ScriptException {
         Interpreter interpreter = new Interpreter(runtime, scopes, sourceName);
         InterpreterState prev = interpreter.pushState(runtime.root());
-        ScriptRuntime prevRuntime = ScriptRuntime.enter(runtime);
-        InterpreterFrames prevFrames = InterpreterFrames.enter(true);
-        InterpreterFrames.push(interpreter, "<module>");
         try {
-            return interpreter.visitFile(file);
-        } catch (Error e) {
-            InterpreterFrames.recordFailure(e);
-            throw e;
-        } catch (Throwable t) {
-            InterpreterFrames.FailureSnapshot snap =
-                    InterpreterFrames.consumeFailure(t, interpreter);
-            SourceSpan span = snap.span();
-            Diagnostic diag = EngineDiagnostics.runtimeDiagnostic(t, span);
-            throw new DiagnosticScriptException(
-                    ArraySupport.formatThrowable(t),
-                    span.sourceName(),
-                    span.line(),
-                    List.of(diag),
-                    snap.frames());
+            return ScriptRuntime.with(
+                    runtime,
+                    () -> {
+                        InterpreterFrames prevFrames = InterpreterFrames.enter(true);
+                        InterpreterFrames.push(interpreter, "<module>");
+                        try {
+                            return interpreter.visitFile(file);
+                        } catch (Error e) {
+                            InterpreterFrames.recordFailure(e);
+                            throw e;
+                        } catch (Throwable t) {
+                            InterpreterFrames.FailureSnapshot snap =
+                                    InterpreterFrames.consumeFailure(t, interpreter);
+                            SourceSpan span = snap.span();
+                            Diagnostic diag = EngineDiagnostics.runtimeDiagnostic(t, span);
+                            throw new DiagnosticScriptException(
+                                    ArraySupport.formatThrowable(t),
+                                    span.sourceName(),
+                                    span.line(),
+                                    List.of(diag),
+                                    snap.frames());
+                        } finally {
+                            InterpreterFrames.pop();
+                            InterpreterFrames.leave(prevFrames);
+                        }
+                    });
         } finally {
-            InterpreterFrames.pop();
-            InterpreterFrames.leave(prevFrames);
-            ScriptRuntime.restore(prevRuntime);
             interpreter.popState(prev);
             BabbleScriptEngine.flush(runtime.writer());
         }

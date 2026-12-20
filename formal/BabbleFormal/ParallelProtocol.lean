@@ -1,6 +1,6 @@
 /-
   BabbleFormal.ParallelProtocol
-  Faithful state-machine verification of `PlatformRuntime.Jdk21PlatformRuntime.parallelFor`
+  Faithful state-machine verification of `PlatformRuntime.Jdk25PlatformRuntime.parallelFor`
   (`PlatformRuntime.java:229-408`):
     - Non-atomic two-step loop (`while (!cancelled.get()) { int lo = nextIdx.getAndAdd(step); ... }`)
       where a worker may pass `!cancelled.get()`, be preempted by a sibling failure setting

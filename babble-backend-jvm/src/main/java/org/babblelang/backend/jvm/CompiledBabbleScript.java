@@ -154,15 +154,19 @@ public final class CompiledBabbleScript extends BabbleScript implements Compiled
 
     @Override
     public Object eval(ScriptRuntime runtime) throws ScriptException {
-        ScriptRuntime prev = ScriptRuntime.enter(runtime);
         try {
-            return (Object) run.invokeExact(runtime, runtime.root());
-        } catch (Error e) {
-            throw e;
-        } catch (Throwable t) {
-            throw toDiagnosticException(t);
+            return ScriptRuntime.with(
+                    runtime,
+                    () -> {
+                        try {
+                            return (Object) run.invokeExact(runtime, runtime.root());
+                        } catch (Error e) {
+                            throw e;
+                        } catch (Throwable t) {
+                            throw toDiagnosticException(t);
+                        }
+                    });
         } finally {
-            ScriptRuntime.restore(prev);
             BabbleScriptEngine.flush(runtime.writer());
         }
     }

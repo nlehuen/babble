@@ -137,12 +137,7 @@ public final class Launcher {
         try {
             Namespace root = newRoot();
             ScriptRuntime rt = new ScriptRuntime(root, out, modules);
-            ScriptRuntime prevRt = ScriptRuntime.enter(rt);
-            try {
-                return modules.load(name, null, rt);
-            } finally {
-                ScriptRuntime.restore(prevRt);
-            }
+            return ScriptRuntime.with(rt, () -> modules.load(name, null, rt));
         } finally {
             if (switched) {
                 current.setContextClassLoader(prev);
@@ -383,12 +378,7 @@ public final class Launcher {
                                 "run",
                                 MethodType.methodType(
                                         Object.class, ScriptRuntime.class, Namespace.class));
-        ScriptRuntime prev = ScriptRuntime.enter(runtime);
-        try {
-            Object ignored = (Object) run.invokeExact(runtime, root);
-        } finally {
-            ScriptRuntime.restore(prev);
-        }
+        Object ignored = ScriptRuntime.with(runtime, () -> (Object) run.invokeExact(runtime, root));
     }
 
     private String programSourceName(String className) {

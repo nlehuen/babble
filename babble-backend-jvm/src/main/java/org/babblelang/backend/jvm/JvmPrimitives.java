@@ -787,15 +787,92 @@ final class JvmPrimitives {
         }
     }
 
-    static void emitReturnToJava(
+    /**
+     * Emits the fast-path/cold-path ambient {@link org.babblelang.runtime.jvm.ScriptRuntime} guard
+     * at the top of a generated Java-interface bridge method ({@code BIP074-P3}). When a runtime is
+     * already bound on the current thread (the common in-Babble path), falls straight through with
+     * zero allocation and no exception handler; when invoked from a foreign Java thread with no
+     * bound runtime and a non-null {@code this.$babble$rt}, binds {@code this.$babble$rt} via
+     * {@link java.lang.ScopedValue} and re-enters the bridge method.
+     */
+    static void emitBridgeScopedRuntimeGuard(
             MethodVisitor m,
-            PrimitiveKind fromKind,
-            Class<?> retType,
-            String description,
-            Runnable beforeReturn) {
+            String ownerInternal,
+            String methodName,
+            String jvmDesc,
+            Class<?>[] paramTypes,
+            int[] javaParamSlots,
+            Class<?> retType) {
+        Label fastPath = new Label();
+        Label popAndFastPath = new Label();
+        m.visitMethodInsn(
+                INVOKESTATIC, SCRIPT_RUNTIME, "currentOrNull", "()L" + SCRIPT_RUNTIME + ";", false);
+        m.visitJumpInsn(IFNONNULL, fastPath);
+        m.visitVarInsn(ALOAD, 0);
+        m.visitFieldInsn(GETFIELD, ownerInternal, "$babble$rt", "L" + SCRIPT_RUNTIME + ";");
+        m.visitInsn(DUP);
+        m.visitJumpInsn(IFNULL, popAndFastPath);
+        m.visitVarInsn(ALOAD, 0);
+        StringBuilder captureDesc = new StringBuilder("(L").append(ownerInternal).append(';');
+        for (int i = 0; i < paramTypes.length; i++) {
+            Class<?> pt = paramTypes[i];
+            loadKindOn(m, javaPrimitiveKind(pt), javaParamSlots[i]);
+            captureDesc.append(Type.getDescriptor(pt));
+        }
+        Handle selfHandle = new Handle(H_INVOKEVIRTUAL, ownerInternal, methodName, jvmDesc, false);
+        if (retType == void.class) {
+            captureDesc.append(")L").append(SCRIPT_RUNTIME).append("$ThrowingAction;");
+            m.visitInvokeDynamicInsn(
+                    "run",
+                    captureDesc.toString(),
+                    METAFACTORY,
+                    Type.getMethodType("()V"),
+                    selfHandle,
+                    Type.getMethodType("()V"));
+            m.visitMethodInsn(
+                    INVOKESTATIC,
+                    SCRIPT_RUNTIME,
+                    "runBridge",
+                    "(L" + SCRIPT_RUNTIME + ";L" + SCRIPT_RUNTIME + "$ThrowingAction;)V",
+                    false);
+            m.visitInsn(RETURN);
+        } else {
+            captureDesc.append(")Ljava/lang/ScopedValue$CallableOp;");
+            m.visitInvokeDynamicInsn(
+                    "call",
+                    captureDesc.toString(),
+                    METAFACTORY,
+                    Type.getMethodType("()Ljava/lang/Object;"),
+                    selfHandle,
+                    Type.getMethodType("()Ljava/lang/Object;"));
+            m.visitMethodInsn(
+                    INVOKESTATIC,
+                    SCRIPT_RUNTIME,
+                    "callBridge",
+                    "(L"
+                            + SCRIPT_RUNTIME
+                            + ";Ljava/lang/ScopedValue$CallableOp;)Ljava/lang/Object;",
+                    false);
+            PrimitiveKind retKind = javaPrimitiveKind(retType);
+            if (retKind.isPrimitive()) {
+                unboxWrapperOnStack(m, retKind);
+                m.visitInsn(returnInsn(retKind));
+            } else {
+                if (retType != Object.class) {
+                    m.visitTypeInsn(CHECKCAST, Type.getInternalName(retType));
+                }
+                m.visitInsn(ARETURN);
+            }
+        }
+        m.visitLabel(popAndFastPath);
+        m.visitInsn(POP);
+        m.visitLabel(fastPath);
+    }
+
+    static void emitReturnToJava(
+            MethodVisitor m, PrimitiveKind fromKind, Class<?> retType, String description) {
         if (retType == void.class) {
             m.visitInsn(fromKind.slots() == 2 ? POP2 : POP);
-            beforeReturn.run();
             m.visitInsn(RETURN);
             return;
         }
@@ -805,7 +882,6 @@ final class JvmPrimitives {
                     || (isNumericKind(fromKind)
                             && isNumericKind(retKind)
                             && emitPrimitiveWidening(m, fromKind, retKind))) {
-                beforeReturn.run();
                 m.visitInsn(returnInsn(retKind));
                 return;
             }
@@ -821,13 +897,11 @@ final class JvmPrimitives {
                 false);
         if (retKind.isPrimitive()) {
             unboxWrapperOnStack(m, retKind);
-            beforeReturn.run();
             m.visitInsn(returnInsn(retKind));
         } else {
             if (retType != Object.class) {
                 m.visitTypeInsn(CHECKCAST, Type.getInternalName(retType));
             }
-            beforeReturn.run();
             m.visitInsn(ARETURN);
         }
     }

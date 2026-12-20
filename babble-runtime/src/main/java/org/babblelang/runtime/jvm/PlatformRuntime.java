@@ -19,7 +19,7 @@ import java.util.function.Supplier;
  *
  * <p>Lives in {@code babble-runtime} with zero dependencies outside {@code java.base}. Edition
  * overlays (such as a future JDK 28 {@code StructuredTaskScope} provider) plug in via {@link
- * ServiceLoader}; on JDK 21, {@link Jdk21PlatformRuntime} backs structured fork-join and adaptive
+ * ServiceLoader}; on JDK 25+, {@link Jdk25PlatformRuntime} backs structured fork-join and adaptive
  * chunk claiming on {@link ForkJoinPool}, implementing the exact state-machine invariants verified
  * in {@code formal/BabbleFormal/ParallelProtocol.lean}.
  */
@@ -49,24 +49,22 @@ public interface PlatformRuntime {
 
     /**
      * Returns the ambient {@link ScriptRuntime} bound on the current execution context, or {@code
-     * null} when none is bound ({@code BIP065-D2}). Default JDK 21 carrier uses {@link
-     * ThreadLocal}; a JDK 25+ provider can override carrier hooks with {@code ScopedValue}.
+     * null} when none is bound ({@code BIP065-D2}, {@code BIP074-P3}). Backed by {@link
+     * ScopedValue}.
      */
     default ScriptRuntime currentScriptRuntimeOrNull() {
-        return ScriptRuntime.threadLocalCurrentOrNull();
+        return ScriptRuntime.scopedValueCurrentOrNull();
     }
 
-    /** Installs {@code rt} as the ambient {@link ScriptRuntime}, returning the previous binding. */
-    default ScriptRuntime enterScriptRuntime(ScriptRuntime rt) {
-        return ScriptRuntime.enterThreadLocal(rt);
+    /** Runs {@code op} with {@code rt} lexically bound as the ambient {@link ScriptRuntime}. */
+    default <R, X extends Throwable> R withScriptRuntime(
+            ScriptRuntime rt, ScopedValue.CallableOp<R, X> op) throws X {
+        return ScriptRuntime.withScopedValue(rt, op);
     }
 
-    /**
-     * Restores the ambient {@link ScriptRuntime} previously returned by {@link
-     * #enterScriptRuntime}.
-     */
-    default void restoreScriptRuntime(ScriptRuntime previous) {
-        ScriptRuntime.restoreThreadLocal(previous);
+    /** Runs {@code action} with {@code rt} lexically bound as the ambient {@link ScriptRuntime}. */
+    default void runWithScriptRuntime(ScriptRuntime rt, Runnable action) {
+        ScriptRuntime.runWithScopedValue(rt, action);
     }
 
     /** Returns the active {@link PlatformRuntime} provider. */
@@ -122,13 +120,13 @@ public interface PlatformRuntime {
             for (PlatformRuntime provider : loader) {
                 return provider;
             }
-            return Jdk21PlatformRuntime.INSTANCE;
+            return Jdk25PlatformRuntime.INSTANCE;
         }
     }
 
-    /** Default JDK 21 implementation backed by {@link ForkJoinPool}. */
-    final class Jdk21PlatformRuntime implements PlatformRuntime {
-        public static final Jdk21PlatformRuntime INSTANCE = new Jdk21PlatformRuntime();
+    /** Default JDK 25 implementation backed by {@link ForkJoinPool} and {@link ScopedValue}. */
+    final class Jdk25PlatformRuntime implements PlatformRuntime {
+        public static final Jdk25PlatformRuntime INSTANCE = new Jdk25PlatformRuntime();
 
         private static final class BabblePool extends ForkJoinPool {
             BabblePool(int parallelism) {
@@ -143,7 +141,7 @@ public interface PlatformRuntime {
             Future<?> future;
         }
 
-        private Jdk21PlatformRuntime() {}
+        private Jdk25PlatformRuntime() {}
 
         private static boolean inManagedPool() {
             Thread t = Thread.currentThread();
@@ -325,13 +323,11 @@ public interface PlatformRuntime {
                     return;
                 }
                 handle.runner.set(Thread.currentThread());
-                ScriptRuntime prevRuntime = ScriptRuntime.enter(parentRuntime);
                 try {
                     if (!cancelled.get()) {
-                        body.run();
+                        ScriptRuntime.runWith(parentRuntime, body);
                     }
                 } finally {
-                    ScriptRuntime.restore(prevRuntime);
                     handle.runner.set(null);
                     Thread.interrupted();
                     handle.done.countDown();

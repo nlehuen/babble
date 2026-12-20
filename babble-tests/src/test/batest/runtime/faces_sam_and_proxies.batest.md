@@ -336,3 +336,54 @@ def ovJ = overload (
 def useJ = fn io (f: overload (fn io (x: shared java.util.ArrayList of string): string, fn io (n: int): string)): string -> ( f((java.util.ArrayList of string)()) )
 assert(useJ(ovJ) == "lst")
 ```
+
+## Foreign-thread `Runnable` bridge binds `ScopedValue` `ScriptRuntime`
+
+```babble
+def R = class () implements java.lang.Runnable (def run = fn io () -> (print("R")))
+def t = java.lang.Thread(R()); t.start(); t.join()
+```
+
+```stdout
+R
+```
+
+## Foreign-thread `Supplier` bridge binds `ScopedValue` `ScriptRuntime`
+
+```babble
+def S = class () implements java.util.function.Supplier of string (def get = fn io (): string -> (print("S"); "ok"))
+assert(java.util.concurrent.CompletableFuture.supplyAsync(S()).join() == "ok")
+```
+
+```stdout
+S
+```
+
+## Foreign-thread `IntFunction` bridge binds `ScopedValue` `ScriptRuntime` with primitive parameter
+
+```babble
+def F = class () implements java.util.function.IntFunction of any (def apply = fn io (n: int): any -> ("v" + n))
+def f = java.util.stream.IntStream.range(0, 16).parallel().mapToObj(F()).toList()
+assert(f.get(7) == "v7")
+```
+
+## Foreign-thread `Runnable` bridge propagates exceptions cleanly
+
+```babble
+def BR = class () implements java.lang.Runnable (def run = fn io () -> (throw java.lang.IllegalStateException("rfail")))
+def seen = java.util.concurrent.atomic.AtomicReference of string ("")
+def t = java.lang.Thread(BR())
+t.setUncaughtExceptionHandler(fn io (th, ex) -> (seen.set(ex!.getMessage()!)))
+t.start(); t.join()
+assert(seen.get() == "rfail")
+```
+
+## Foreign-thread `Supplier` bridge propagates exceptions cleanly
+
+```babble
+def BS = class () implements java.util.function.Supplier of any (def get = fn io (): any -> (throw java.lang.IllegalStateException("sfail")))
+def cf = java.util.concurrent.CompletableFuture.supplyAsync(BS())
+var msg = ""
+try (cf.join()) catch e: java.lang.Throwable (msg = e.getCause()!.getMessage()!)
+assert(msg == "sfail")
+```
