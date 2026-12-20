@@ -220,3 +220,190 @@ fn f2i (x:float) -> int {pure unique}
   i32.trunc_sat_f32_s
 )
 ```
+
+## Hoisted unboxed for-over-array for byte and ref arrays (`BIP073-D1`)
+
+```babble
+def sumBytes = fn (a: array of byte): int -> (
+    var s = 0
+    for b in a do (s += int(b))
+    s
+)
+assert(sumBytes((array of byte).of(byte(1), byte(-2), byte(10))) == 9)
+```
+
+```hir
+;; hir -O0,-O1,-O2 fn=sumBytes
+fn sumBytes (a:obj) -> int {nothrow unique}
+  (def s 0:int)
+  (for b in var(a)
+    (block
+      (set s += (proven-convert[int] var(b)))))
+  var(s)
+```
+
+```wat
+;; wat -O2 fn=sumBytes
+(func $M0_fn1_sumBytes (type $t1) (param $a (ref null $ByteArray)) (result i32)
+  (local $v_s i32)
+  (local $$forSrc (ref null $Any))
+  (local $$forIdx i32)
+  (local $$forLen i32)
+  (local $$forArr (ref $I8Arr))
+  (local $v_b i32)
+  i32.const 0
+  local.set 1
+  local.get 0
+  local.tee 2
+  ref.is_null
+  if
+    global.get $S_1
+    ref.as_non_null
+    i32.const 4
+    call $throw_msg
+    unreachable
+  end
+  block
+    local.get 2
+    ref.cast (ref $ByteArray)
+    struct.get $ByteArray 1
+    local.tee 5
+    array.len
+    local.set 4
+    i32.const 0
+    local.set 3
+    loop
+      local.get 3
+      local.get 4
+      i32.lt_s
+      if
+        block
+          local.get 5
+          local.get 3
+          array.get_s $I8Arr
+          local.set 6
+          local.get 1
+          local.get 6
+          i32.add
+          local.set 1
+        end
+        local.get 3
+        i32.const 1
+        i32.add
+        local.set 3
+        br 1
+      end
+    end
+  end
+  local.get 1
+)
+```
+
+## Forward-overlapping LZ77 self-copy at dist 1, 2, 3, and len-1 (`BIP073-D2`)
+
+```babble
+def rep = fn (d: int, n: int): array of byte -> (
+    def a = array of byte (d + n)
+    for k in 0..<d do (a.set(k, byte(65 + k)))
+    var i = 0
+    while i < n do (a.set(d + i, a.get(i)); i += 1)
+    a
+)
+def r1 = rep(1, 10)
+def r3 = rep(3, 10)
+def r9 = rep(9, 10)
+assert(r1.get(10) == 65 and r3.get(12) == 65 and r3.get(11) == 67 and r9.get(18) == 65)
+```
+
+```hir
+;; hir -O0 fn=rep
+fn rep (d:int, n:int) -> obj {pure unique}
+  (def a (array-new SIZE (+:int var(d) var(n))))
+  (for-range k ..< 0:int var(d)
+    (block
+      (array-op SET var(a) var(k) (convert.checked[byte] (+:int 65:int var(k))))))
+  (def i 0:int)
+  (while (<:bool var(i) var(n))
+    (block
+      (array-op SET var(a) (+:int var(d) var(i)) (array-op GET var(a) var(i)))
+      (set i += 1:int)))
+  var(a)
+```
+
+```hir
+;; hir -O1 fn=rep
+fn rep (d:int, n:int) -> obj {pure unique}
+  (def a (array-new SIZE (+:int var(d) var(n))))
+  (for-range k ..< 0:int var(d)
+    (block
+      (array-op SET var(a) var(k) (convert.checked[byte] (+:int var(k) 65:int)))))
+  (def i 0:int)
+  (while (<:bool var(i) var(n))
+    (block
+      (array-op SET var(a) (+:int var(d) var(i)) (array-op GET var(a) var(i)))
+      (set i += 1:int)))
+  var(a)
+```
+
+```hir
+;; hir -O2 fn=rep
+fn rep (d:int, n:int) -> obj {pure unique}
+  (def a (array-new SIZE (+:int var(d) var(n))))
+  (for-range k ..< 0:int var(d)
+    (block
+      (array-op SET var(a) var(k) (convert.checked[byte] (+:int var(k) 65:int)))))
+  (array-op COPY var(a) var(d) var(a) 0:int var(n))
+  var(a)
+```
+
+
+## Unboxed array structural ops and ArrayCreate.FROM range/copy (`BIP073-D1`)
+
+```babble
+def arrEq = fn (x: array of int, y: array of int): bool -> (x.equals(y))
+def a = array of int (from: (0..8).step(2).reversed())
+def b = array of int (from: a)
+assert(arrEq(a, b) and a.hashCode() == b.hashCode() and a.toString() == "[8, 6, 4, 2, 0]")
+assert((6.0 in a) and not (5 in a))
+def d = array.of(m.NAN, -0.0)
+assert(d == array of double (from: d) and d != array.of(m.NAN, 0.0))
+```
+
+```hir
+;; hir -O0,-O1,-O2 fn=arrEq
+fn arrEq (x:obj, y:obj) -> bool {nothrow unique}
+  (array-op EQUALS var(x) var(y))
+```
+
+```wat
+;; wat -O2 fn=arrEq
+(func $M0_fn1_arrEq (type $t1) (param $x (ref null $IntArray)) (param $y (ref null $IntArray)) (result i32)
+  (local $$aeqA (ref null $Any))
+  (local $$aeqB (ref null $Any))
+  local.get 0
+  local.set 2
+  local.get 1
+  local.set 3
+  local.get 2
+  local.get 3
+  ref.eq
+  if (result i32)
+    i32.const 1
+  else
+    local.get 2
+    ref.test (ref $ArrayBase)
+    local.get 3
+    ref.test (ref $ArrayBase)
+    i32.and
+    if (result i32)
+      local.get 2
+      ref.cast (ref $ArrayBase)
+      local.get 3
+      ref.cast (ref $ArrayBase)
+      call $arr_deep_equals
+    else
+      i32.const 0
+    end
+  end
+)
+```
