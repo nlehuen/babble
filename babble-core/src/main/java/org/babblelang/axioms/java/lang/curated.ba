@@ -61,7 +61,7 @@ axiom java.lang.Float: class notnull static (
     def intBitsToFloat: fn nothrow (bits: int): float
 )
 
-# JEP 512 (JDK 25): standard console I/O entry points; readln returns null on EOF (BIP074-P1).
+# JEP 512 (JDK 25): standard console I/O entry points; readln returns null on EOF (BIP074-I1).
 axiom java.lang.IO: class static (
     def print: fn io (obj: any?): void
     def println: fn io (): void

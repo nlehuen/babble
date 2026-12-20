@@ -789,7 +789,7 @@ final class JvmPrimitives {
 
     /**
      * Emits the fast-path/cold-path ambient {@link org.babblelang.runtime.jvm.ScriptRuntime} guard
-     * at the top of a generated Java-interface bridge method ({@code BIP074-P3}). When a runtime is
+     * at the top of a generated Java-interface bridge method ({@code BIP074-I3}). When a runtime is
      * already bound on the current thread (the common in-Babble path), falls straight through with
      * zero allocation and no exception handler; when invoked from a foreign Java thread with no
      * bound runtime and a non-null {@code this.$babble$rt}, binds {@code this.$babble$rt} via

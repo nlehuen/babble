@@ -49,7 +49,7 @@ public interface PlatformRuntime {
 
     /**
      * Returns the ambient {@link ScriptRuntime} bound on the current execution context, or {@code
-     * null} when none is bound ({@code BIP065-D2}, {@code BIP074-P3}). Backed by {@link
+     * null} when none is bound ({@code BIP065-D2}, {@code BIP074-I3}). Backed by {@link
      * ScopedValue}.
      */
     default ScriptRuntime currentScriptRuntimeOrNull() {
