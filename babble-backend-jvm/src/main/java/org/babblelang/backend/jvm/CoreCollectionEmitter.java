@@ -1,14 +1,15 @@
 package org.babblelang.backend.jvm;
 
+import static java.lang.classfile.ClassFile.*;
 import static org.babblelang.backend.jvm.JvmPrimitives.*;
 import static org.babblelang.backend.jvm.MethodEntryEmitter.callArgNames;
-import static org.objectweb.asm.Opcodes.*;
 
+import java.lang.classfile.Opcode;
+import java.lang.classfile.TypeKind;
 import java.util.List;
 import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.ir.hir.HirCallArg;
 import org.babblelang.ir.hir.HirExpr;
-import org.objectweb.asm.MethodVisitor;
 
 /**
  * Bytecode emission for core collection constructors ({@code list}, {@code set}, {@code sortedset},
@@ -32,7 +33,7 @@ final class CoreCollectionEmitter {
 
     void emitCoreCollectionCall(HirExpr.CoreCollectionCall c) {
         MethodEmitContext mc = emitter.ctx;
-        MethodVisitor mv = mc.mv;
+        JvmCodeWriter mv = mc.mv;
         String kind = c.collectionKind();
         List<HirCallArg> params = c.args();
         int count = params.size();
@@ -74,7 +75,7 @@ final class CoreCollectionEmitter {
             int fromIdx = "from".equals(n0) ? 0 : 1;
             emitter.emitBoxed(params.get(fromIdx).value());
             boolean isMap = "sortedmap".equals(kind);
-            mv.visitTypeInsn(CHECKCAST, isMap ? "java/util/Map" : "java/lang/Iterable");
+            mv.checkcast(isMap ? "java/util/Map" : "java/lang/Iterable");
             emitter.emitBoxed(params.get(1 - fromIdx).value());
             invokeCore(
                     mv,
@@ -93,13 +94,13 @@ final class CoreCollectionEmitter {
                 default -> throw new IllegalStateException("Unknown core collection: " + kind);
             }
         } else {
-            mv.visitLdcInsn(kind);
+            mv.ldc(kind);
             calls.emitArgumentsArray(params);
             String[] names = callArgNames(params);
             if (names != null) {
                 emitter.getStringArray(names);
             } else {
-                mv.visitInsn(ACONST_NULL);
+                mv.aconst_null();
             }
             invokeCore(
                     mv,
@@ -110,9 +111,9 @@ final class CoreCollectionEmitter {
         calls.finishCallCheck(c.meta());
     }
 
-    private void emitTupleCreate(MethodVisitor mv, List<HirCallArg> params) {
+    private void emitTupleCreate(JvmCodeWriter mv, List<HirCallArg> params) {
         if (params.isEmpty()) {
-            mv.visitFieldInsn(GETSTATIC, TUPLE, "EMPTY", "L" + TUPLE + ";");
+            mv.getstatic(TUPLE, "EMPTY", "L" + TUPLE + ";");
             return;
         }
         boolean anySpread = false;
@@ -124,27 +125,17 @@ final class CoreCollectionEmitter {
         }
         calls.emitArgumentsArray(params);
         if (!anySpread) {
-            mv.visitMethodInsn(
-                    INVOKESTATIC,
-                    TUPLE,
-                    "ofTrusted",
-                    "([Ljava/lang/Object;)L" + TUPLE + ";",
-                    false);
+            mv.invokestatic(TUPLE, "ofTrusted", "([Ljava/lang/Object;)L" + TUPLE + ";");
         } else {
             ConstantPool.pushInt(mv, params.size());
-            mv.visitIntInsn(NEWARRAY, T_BOOLEAN);
+            mv.newarray(TypeKind.BOOLEAN);
             for (int i = 0; i < params.size(); i++) {
-                mv.visitInsn(DUP);
+                mv.dup();
                 ConstantPool.pushInt(mv, i);
-                mv.visitInsn(params.get(i).spread() ? ICONST_1 : ICONST_0);
-                mv.visitInsn(BASTORE);
+                mv.insn(params.get(i).spread() ? Opcode.ICONST_1 : Opcode.ICONST_0);
+                mv.bastore();
             }
-            mv.visitMethodInsn(
-                    INVOKESTATIC,
-                    TUPLE,
-                    "ofParts",
-                    "([Ljava/lang/Object;[Z)L" + TUPLE + ";",
-                    false);
+            mv.invokestatic(TUPLE, "ofParts", "([Ljava/lang/Object;[Z)L" + TUPLE + ";");
         }
     }
 
@@ -157,45 +148,44 @@ final class CoreCollectionEmitter {
                             + c.memberName());
         }
         MethodEmitContext mc = emitter.ctx;
-        MethodVisitor mv = mc.mv;
+        JvmCodeWriter mv = mc.mv;
         emitter.emitBoxed(c.receiver());
-        mv.visitTypeInsn(CHECKCAST, TUPLE);
+        mv.checkcast(TUPLE);
         mc.line(c.meta().line());
         switch (c.memberName()) {
             case "size" -> {
-                mv.visitMethodInsn(INVOKEVIRTUAL, TUPLE, "size", "()I", false);
+                mv.invokevirtual(TUPLE, "size", "()I");
                 mc.stackKind = PrimitiveKind.INT;
             }
             case "get" -> {
                 emitter.emitAs(c.args().get(0), PrimitiveKind.INT);
                 mc.line(c.meta().line());
-                mv.visitMethodInsn(INVOKEVIRTUAL, TUPLE, "get", "(I)Ljava/lang/Object;", false);
+                mv.invokevirtual(TUPLE, "get", "(I)Ljava/lang/Object;");
                 mc.stackKind = PrimitiveKind.NONE;
             }
             case "iterator" -> {
-                mv.visitMethodInsn(
-                        INVOKEVIRTUAL, TUPLE, "iterator", "()Ljava/util/Iterator;", false);
+                mv.invokevirtual(TUPLE, "iterator", "()Ljava/util/Iterator;");
                 mc.stackKind = PrimitiveKind.NONE;
             }
             case "equals" -> {
                 emitter.emitBoxed(c.args().get(0));
                 mc.line(c.meta().line());
-                mv.visitMethodInsn(INVOKEVIRTUAL, TUPLE, "equals", "(Ljava/lang/Object;)Z", false);
+                mv.invokevirtual(TUPLE, "equals", "(Ljava/lang/Object;)Z");
                 mc.stackKind = PrimitiveKind.BOOL;
             }
             case "hashCode" -> {
-                mv.visitMethodInsn(INVOKEVIRTUAL, TUPLE, "hashCode", "()I", false);
+                mv.invokevirtual(TUPLE, "hashCode", "()I");
                 mc.stackKind = PrimitiveKind.INT;
             }
             case "toString" -> {
-                mv.visitMethodInsn(INVOKEVIRTUAL, TUPLE, "toString", "()Ljava/lang/String;", false);
+                mv.invokevirtual(TUPLE, "toString", "()Ljava/lang/String;");
                 mc.stackKind = PrimitiveKind.NONE;
             }
             case "compareTo" -> {
                 emitter.emitBoxed(c.args().get(0));
-                mv.visitTypeInsn(CHECKCAST, TUPLE);
+                mv.checkcast(TUPLE);
                 mc.line(c.meta().line());
-                mv.visitMethodInsn(INVOKEVIRTUAL, TUPLE, "compareTo", "(L" + TUPLE + ";)I", false);
+                mv.invokevirtual(TUPLE, "compareTo", "(L" + TUPLE + ";)I");
                 mc.stackKind = PrimitiveKind.INT;
             }
             default ->
@@ -204,7 +194,7 @@ final class CoreCollectionEmitter {
         calls.finishCallCheck(c.meta());
     }
 
-    private static void emitEmpty(MethodVisitor mv, String kind) {
+    private static void emitEmpty(JvmCodeWriter mv, String kind) {
         switch (kind) {
             case "list" -> emitNoArgNew(mv, "java/util/ArrayList");
             case "set" -> emitNoArgNew(mv, "java/util/LinkedHashSet");
@@ -215,10 +205,10 @@ final class CoreCollectionEmitter {
         }
     }
 
-    private void emitFrom(MethodVisitor mv, String kind, HirExpr fromExpr) {
+    private void emitFrom(JvmCodeWriter mv, String kind, HirExpr fromExpr) {
         emitter.emitBoxed(fromExpr);
         boolean isMap = "map".equals(kind) || "sortedmap".equals(kind) || "map$reuse".equals(kind);
-        mv.visitTypeInsn(CHECKCAST, isMap ? "java/util/Map" : "java/lang/Iterable");
+        mv.checkcast(isMap ? "java/util/Map" : "java/lang/Iterable");
         switch (kind) {
             case "list" -> invokeCore(mv, "listFrom", "(Ljava/lang/Iterable;)Ljava/util/List;");
             case "list$reuse" ->
@@ -230,24 +220,24 @@ final class CoreCollectionEmitter {
             case "map$reuse" ->
                     invokeCore(mv, "mapReuseOrCopy", "(Ljava/util/Map;)Ljava/util/Map;");
             case "sortedset" -> {
-                mv.visitInsn(ACONST_NULL);
+                mv.aconst_null();
                 invokeCore(mv, "sortedSetFrom", SORTED_SET_FROM_DESC);
             }
             case "sortedmap" -> {
-                mv.visitInsn(ACONST_NULL);
+                mv.aconst_null();
                 invokeCore(mv, "sortedMapFrom", SORTED_MAP_FROM_DESC);
             }
             default -> throw new IllegalStateException("Unknown core collection: " + kind);
         }
     }
 
-    private static void emitNoArgNew(MethodVisitor mv, String internalClass) {
-        mv.visitTypeInsn(NEW, internalClass);
-        mv.visitInsn(DUP);
-        mv.visitMethodInsn(INVOKESPECIAL, internalClass, "<init>", "()V", false);
+    private static void emitNoArgNew(JvmCodeWriter mv, String internalClass) {
+        mv.new_(internalClass);
+        mv.dup();
+        mv.invokespecial(internalClass, "<init>", "()V");
     }
 
-    private static void invokeCore(MethodVisitor mv, String name, String desc) {
-        mv.visitMethodInsn(INVOKESTATIC, CORE_COLLECTIONS, name, desc, false);
+    private static void invokeCore(JvmCodeWriter mv, String name, String desc) {
+        mv.invokestatic(CORE_COLLECTIONS, name, desc);
     }
 }

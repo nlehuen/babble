@@ -1,8 +1,10 @@
 package org.babblelang.backend.jvm;
 
+import static java.lang.classfile.ClassFile.*;
 import static org.babblelang.backend.jvm.JvmPrimitives.*;
-import static org.objectweb.asm.Opcodes.*;
 
+import java.lang.constant.DirectMethodHandleDesc;
+import java.lang.constant.MethodTypeDesc;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -14,10 +16,6 @@ import org.babblelang.ir.hir.HirExpr;
 import org.babblelang.ir.hir.HirFunction;
 import org.babblelang.ir.hir.HirVar;
 import org.babblelang.opt.HirRewriter;
-import org.objectweb.asm.ClassWriter;
-import org.objectweb.asm.Handle;
-import org.objectweb.asm.MethodVisitor;
-import org.objectweb.asm.Type;
 
 /**
  * Emits structured fork-join {@link HirExpr.Parallel} expressions as synthetic {@code
@@ -37,17 +35,18 @@ final class ParallelEmitter {
 
     void emitParallel(HirExpr.Parallel p) {
         MethodEmitContext outer = emitter.ctx;
-        MethodVisitor mv = outer.mv;
+        JvmCodeWriter mv = outer.mv;
         int ln = p.meta().line();
         outer.line(ln);
 
         int n = p.branches().size();
         ConstantPool.pushInt(mv, n);
-        mv.visitTypeInsn(ANEWARRAY, CALLABLE);
+        mv.anewarray(CALLABLE);
 
         ClassGen ownerClassGen = outer.methodClass;
         boolean isInstanceHelper = ownerClassGen != null;
-        ClassWriter targetWriter = isInstanceHelper ? ownerClassGen.writer : emitter.classWriter;
+        JvmClassBuilder targetWriter =
+                isInstanceHelper ? ownerClassGen.writer : emitter.classWriter;
         String ownerInternalName = isInstanceHelper ? ownerClassGen.name : emitter.className;
 
         boolean passNs = outer.nsLocal >= 0 || outer.lazyFrameNs;
@@ -127,47 +126,44 @@ final class ParallelEmitter {
             String indyDesc = "(" + indyParams + ")L" + CALLABLE + ";";
 
             // Push array ref, index, and captured arguments for INVOKEDYNAMIC.
-            mv.visitInsn(DUP);
+            mv.dup();
             ConstantPool.pushInt(mv, i);
             if (isInstanceHelper) {
-                mv.visitVarInsn(ALOAD, 0);
+                mv.aload(0);
             }
             if (passNs) {
                 emitter.loadCurrentNamespace();
             }
             if (passCaptured) {
-                mv.visitVarInsn(ALOAD, outer.capturedLocal);
+                mv.aload(outer.capturedLocal);
             }
             if (passSelf) {
-                mv.visitVarInsn(ALOAD, outer.selfLocal);
+                mv.aload(outer.selfLocal);
             }
             if (passThiz) {
-                mv.visitVarInsn(ALOAD, outer.thizLocal);
+                mv.aload(outer.thizLocal);
             }
             if (passTypedThis) {
-                mv.visitVarInsn(ALOAD, outer.typedThisLocal);
+                mv.aload(outer.typedThisLocal);
             }
             for (HirVar v : freeVars) {
                 int slot = outer.slots.get(v.id());
                 if (v.cell()) {
-                    mv.visitVarInsn(ALOAD, slot);
+                    mv.aload(slot);
                 } else {
                     loadKindOn(mv, v.primitiveKind(), slot);
                 }
             }
             for (HirVar v : freeDefinedFlagVars) {
-                mv.visitVarInsn(ILOAD, outer.definedSlots.get(v.id()));
+                mv.iload(outer.definedSlots.get(v.id()));
             }
-            int tag = isInstanceHelper ? H_INVOKESPECIAL : H_INVOKESTATIC;
-            Type samType = Type.getMethodType("()Ljava/lang/Object;");
-            mv.visitInvokeDynamicInsn(
-                    "call",
-                    indyDesc,
-                    METAFACTORY,
-                    samType,
-                    new Handle(tag, ownerInternalName, helperName, helperDesc, false),
-                    samType);
-            mv.visitInsn(AASTORE);
+            MethodTypeDesc samType = MethodTypeDesc.ofDescriptor("()Ljava/lang/Object;");
+            DirectMethodHandleDesc helperHandle =
+                    isInstanceHelper
+                            ? specialHandle(ownerInternalName, helperName, helperDesc)
+                            : staticHandle(ownerInternalName, helperName, helperDesc);
+            mv.invokedynamic("call", indyDesc, METAFACTORY, samType, helperHandle, samType);
+            mv.aastore();
 
             // Schedule the synthetic helper method body for emission after the current method.
             final HirExpr branchExpr = br.value();
@@ -194,17 +190,13 @@ final class ParallelEmitter {
                             branchExpr));
         }
 
-        mv.visitMethodInsn(
-                INVOKESTATIC,
-                PARALLEL_SUPPORT,
-                "forkJoinCallables",
-                "([L" + CALLABLE + ";)[Ljava/lang/Object;",
-                false);
+        mv.invokestatic(
+                PARALLEL_SUPPORT, "forkJoinCallables", "([L" + CALLABLE + ";)[Ljava/lang/Object;");
         int resLocal = outer.newLocal();
-        mv.visitVarInsn(ASTORE, resLocal);
+        mv.astore(resLocal);
 
         if (!p.hasJoin()) {
-            mv.visitInsn(ACONST_NULL);
+            mv.aconst_null();
             outer.stackKind = PrimitiveKind.NONE;
             return;
         }
@@ -224,9 +216,9 @@ final class ParallelEmitter {
                     if (br.target() == null) {
                         continue;
                     }
-                    mv.visitVarInsn(ALOAD, resLocal);
+                    mv.aload(resLocal);
                     ConstantPool.pushInt(mv, i);
-                    mv.visitInsn(AALOAD);
+                    mv.aaload();
                     PrimitiveKind vk = br.target().primitiveKind();
                     if (vk.isPrimitive()) {
                         unboxOn(mv, vk);
@@ -242,7 +234,7 @@ final class ParallelEmitter {
     }
 
     private void generateBranchHelper(
-            ClassWriter targetWriter,
+            JvmClassBuilder targetWriter,
             boolean isInstanceHelper,
             ClassGen ownerClassGen,
             ClassGen ctorClassGen,
@@ -300,7 +292,7 @@ final class ParallelEmitter {
         child.definedSlots.putAll(defFlagSlots);
 
         emitter.emitBoxed(branchExpr);
-        child.mv.visitInsn(ARETURN);
+        child.mv.areturn();
         child.finish();
     }
 

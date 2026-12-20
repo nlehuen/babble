@@ -1,7 +1,17 @@
 package org.babblelang.backend.jvm;
 
-import static org.objectweb.asm.Opcodes.*;
+import static java.lang.classfile.ClassFile.ACC_PRIVATE;
+import static java.lang.classfile.ClassFile.ACC_STATIC;
+import static java.lang.classfile.ClassFile.ACC_SYNTHETIC;
+import static org.babblelang.backend.jvm.JvmPrimitives.classDesc;
+import static org.babblelang.backend.jvm.JvmPrimitives.interfaceVirtualHandle;
+import static org.babblelang.backend.jvm.JvmPrimitives.staticHandle;
+import static org.babblelang.backend.jvm.JvmPrimitives.virtualHandle;
 
+import java.lang.constant.ClassDesc;
+import java.lang.constant.ConstantDesc;
+import java.lang.constant.DirectMethodHandleDesc;
+import java.lang.constant.DynamicConstantDesc;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -14,18 +24,13 @@ import org.babblelang.common.ClassShape;
 import org.babblelang.ir.hir.HirFunction;
 import org.babblelang.ir.hir.HirParam;
 import org.babblelang.runtime.jvm.CallableHandles;
-import org.objectweb.asm.ClassWriter;
-import org.objectweb.asm.ConstantDynamic;
-import org.objectweb.asm.Handle;
-import org.objectweb.asm.MethodVisitor;
-import org.objectweb.asm.Type;
 
 /**
  * Manages constant materialization for a generated script class and its compiled member classes:
  * data constants ({@code CallSite}, {@code OpSite}, {@code ClassShape}, {@code Types.Type}, arrays,
  * enum switch maps) are emitted lazily via {@code CONSTANT_Dynamic} ({@code condy}) with automatic
  * {@code <clinit>} fallback for oversized strings, while {@code CompiledMethod} and {@code
- * OverloadSet} holders use chunked {@code <clinit>} helpers (BIP014-I0, BIP001).
+ * OverloadSet} holders use chunked {@code <clinit>} helpers (BIP014-I0, BIP001, BIP018).
  */
 final class ConstantPool {
     private static final String STRING = "java/lang/String";
@@ -45,133 +50,103 @@ final class ConstantPool {
     private static final String CLASS_BODY = RUNTIME + "ClassBody";
     private static final String INSTANCE_FACTORY = RUNTIME + "InstanceFactory";
 
-    private static final Handle STRING_ARRAY_BSM =
-            new Handle(
-                    H_INVOKESTATIC,
+    private static final DirectMethodHandleDesc STRING_ARRAY_BSM =
+            staticHandle(
                     BABBLE_CONSTANTS,
                     "stringArray",
-                    "(Ljava/lang/invoke/MethodHandles$Lookup;Ljava/lang/String;Ljava/lang/Class;Ljava/lang/String;)[Ljava/lang/String;",
-                    false);
-    private static final Handle BOOLEAN_ARRAY_BSM =
-            new Handle(
-                    H_INVOKESTATIC,
+                    "(Ljava/lang/invoke/MethodHandles$Lookup;Ljava/lang/String;Ljava/lang/Class;Ljava/lang/String;)[Ljava/lang/String;");
+    private static final DirectMethodHandleDesc BOOLEAN_ARRAY_BSM =
+            staticHandle(
                     BABBLE_CONSTANTS,
                     "booleanArray",
-                    "(Ljava/lang/invoke/MethodHandles$Lookup;Ljava/lang/String;Ljava/lang/Class;Ljava/lang/String;)[Z",
-                    false);
-    private static final Handle CLASS_ARRAY_BSM =
-            new Handle(
-                    H_INVOKESTATIC,
+                    "(Ljava/lang/invoke/MethodHandles$Lookup;Ljava/lang/String;Ljava/lang/Class;Ljava/lang/String;)[Z");
+    private static final DirectMethodHandleDesc CLASS_ARRAY_BSM =
+            staticHandle(
                     BABBLE_CONSTANTS,
                     "classArray",
-                    "(Ljava/lang/invoke/MethodHandles$Lookup;Ljava/lang/String;Ljava/lang/Class;[Ljava/lang/Class;)[Ljava/lang/Class;",
-                    false);
-    private static final Handle CALL_SITE_BSM =
-            new Handle(
-                    H_INVOKESTATIC,
+                    "(Ljava/lang/invoke/MethodHandles$Lookup;Ljava/lang/String;Ljava/lang/Class;[Ljava/lang/Class;)[Ljava/lang/Class;");
+    private static final DirectMethodHandleDesc CALL_SITE_BSM =
+            staticHandle(
                     SITE_CONSTANTS,
                     "callSite",
                     "(Ljava/lang/invoke/MethodHandles$Lookup;Ljava/lang/String;Ljava/lang/Class;Ljava/lang/String;ILjava/lang/String;Ljava/lang/String;)L"
                             + CALL_SITE
-                            + ";",
-                    false);
-    private static final Handle OP_SITE_BSM =
-            new Handle(
-                    H_INVOKESTATIC,
+                            + ";");
+    private static final DirectMethodHandleDesc OP_SITE_BSM =
+            staticHandle(
                     SITE_CONSTANTS,
                     "opSite",
                     "(Ljava/lang/invoke/MethodHandles$Lookup;Ljava/lang/String;Ljava/lang/Class;Ljava/lang/String;Ljava/lang/String;)L"
                             + OP_SITE
-                            + ";",
-                    false);
-    private static final Handle CLASS_SHAPE_BSM =
-            new Handle(
-                    H_INVOKESTATIC,
+                            + ";");
+    private static final DirectMethodHandleDesc CLASS_SHAPE_BSM =
+            staticHandle(
                     SITE_CONSTANTS,
                     "classShape",
                     "(Ljava/lang/invoke/MethodHandles$Lookup;Ljava/lang/String;Ljava/lang/Class;Ljava/lang/String;)L"
                             + CLASS_SHAPE
-                            + ";",
-                    false);
-    private static final Handle TYPE_BSM =
-            new Handle(
-                    H_INVOKESTATIC,
+                            + ";");
+    private static final DirectMethodHandleDesc TYPE_BSM =
+            staticHandle(
                     TYPES,
                     "constant",
                     "(Ljava/lang/invoke/MethodHandles$Lookup;Ljava/lang/String;Ljava/lang/Class;Ljava/lang/String;)L"
                             + TYPES_TYPE
-                            + ";",
-                    false);
-    private static final Handle ENUM_SWITCH_MAP_BSM =
-            new Handle(
-                    H_INVOKESTATIC,
+                            + ";");
+    private static final DirectMethodHandleDesc ENUM_SWITCH_MAP_BSM =
+            staticHandle(
                     MATCH_SUPPORT,
                     "constantEnumSwitchMap",
-                    "(Ljava/lang/invoke/MethodHandles$Lookup;Ljava/lang/String;Ljava/lang/Class;Ljava/lang/Class;Ljava/lang/String;)[I",
-                    false);
-    private static final Handle FUNCTION_META_BSM =
-            new Handle(
-                    H_INVOKESTATIC,
+                    "(Ljava/lang/invoke/MethodHandles$Lookup;Ljava/lang/String;Ljava/lang/Class;Ljava/lang/Class;Ljava/lang/String;)[I");
+    private static final DirectMethodHandleDesc FUNCTION_META_BSM =
+            staticHandle(
                     SITE_CONSTANTS,
                     "functionMeta",
                     "(Ljava/lang/invoke/MethodHandles$Lookup;Ljava/lang/String;Ljava/lang/Class;Ljava/lang/invoke/MethodHandle;IIIILjava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)L"
                             + CALLABLE_META
-                            + ";",
-                    false);
-    private static final Handle COMPILED_METHOD_BSM =
-            new Handle(
-                    H_INVOKESTATIC,
+                            + ";");
+    private static final DirectMethodHandleDesc COMPILED_METHOD_BSM =
+            staticHandle(
                     SITE_CONSTANTS,
                     "compiledMethod",
                     "(Ljava/lang/invoke/MethodHandles$Lookup;Ljava/lang/String;Ljava/lang/Class;Ljava/lang/invoke/MethodHandle;IIIILjava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)L"
                             + COMPILED_METHOD
-                            + ";",
-                    false);
-    private static final Handle INTERFACE_DEFAULT_METHOD_BSM =
-            new Handle(
-                    H_INVOKESTATIC,
+                            + ";");
+    private static final DirectMethodHandleDesc INTERFACE_DEFAULT_METHOD_BSM =
+            staticHandle(
                     SITE_CONSTANTS,
                     "interfaceDefaultMethod",
                     "(Ljava/lang/invoke/MethodHandles$Lookup;Ljava/lang/String;Ljava/lang/Class;Ljava/lang/invoke/MethodHandle;Ljava/lang/Class;IIIILjava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)L"
                             + COMPILED_METHOD
-                            + ";",
-                    false);
-    private static final Handle OVERLOAD_SET_BSM =
-            new Handle(
-                    H_INVOKESTATIC,
+                            + ";");
+    private static final DirectMethodHandleDesc OVERLOAD_SET_BSM =
+            staticHandle(
                     SITE_CONSTANTS,
                     "overloadSet",
                     "(Ljava/lang/invoke/MethodHandles$Lookup;Ljava/lang/String;Ljava/lang/Class;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;[Ljava/lang/Object;)L"
                             + OVERLOAD_SET
-                            + ";",
-                    false);
-    private static final Handle CONSTRUCTOR_BODY_BSM =
-            new Handle(
-                    H_INVOKESTATIC,
+                            + ";");
+    private static final DirectMethodHandleDesc CONSTRUCTOR_BODY_BSM =
+            staticHandle(
                     SITE_CONSTANTS,
                     "constructorBody",
                     "(Ljava/lang/invoke/MethodHandles$Lookup;Ljava/lang/String;Ljava/lang/Class;Ljava/lang/invoke/MethodHandle;IIIILjava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)L"
                             + CLASS_BODY
-                            + ";",
-                    false);
-    private static final Handle CLASS_BODY_BSM =
-            new Handle(
-                    H_INVOKESTATIC,
+                            + ";");
+    private static final DirectMethodHandleDesc CLASS_BODY_BSM =
+            staticHandle(
                     SITE_CONSTANTS,
                     "classBody",
                     "(Ljava/lang/invoke/MethodHandles$Lookup;Ljava/lang/String;Ljava/lang/Class;Ljava/lang/invoke/MethodHandle;)L"
                             + CLASS_BODY
-                            + ";",
-                    false);
-    private static final Handle INSTANCE_FACTORY_BSM =
-            new Handle(
-                    H_INVOKESTATIC,
+                            + ";");
+    private static final DirectMethodHandleDesc INSTANCE_FACTORY_BSM =
+            staticHandle(
                     SITE_CONSTANTS,
                     "instanceFactory",
                     "(Ljava/lang/invoke/MethodHandles$Lookup;Ljava/lang/String;Ljava/lang/Class;Ljava/lang/invoke/MethodHandle;)L"
                             + INSTANCE_FACTORY
-                            + ";",
-                    false);
+                            + ";");
 
     // Constant pool strings are limited to 65535 bytes of modified UTF-8, at most three
     // per character; longer strings are rebuilt from pieces.
@@ -180,7 +155,7 @@ final class ConstantPool {
     private static final int MAX_CONSTANT_BYTES_PER_HELPER = 30000;
 
     private record Entry(
-            String field, String descriptor, int estimatedSize, Consumer<MethodVisitor> builder) {}
+            String field, String descriptor, int estimatedSize, Consumer<JvmCodeWriter> builder) {}
 
     private final String className;
     private final String sourceName;
@@ -192,12 +167,17 @@ final class ConstantPool {
         this.sourceName = sourceName;
     }
 
+    private static DynamicConstantDesc<?> condy(
+            String descriptor, DirectMethodHandleDesc bsm, ConstantDesc... args) {
+        return DynamicConstantDesc.ofNamed(bsm, "_", ClassDesc.ofDescriptor(descriptor), args);
+    }
+
     boolean isEmpty() {
         return entries.isEmpty();
     }
 
     String add(
-            String prefix, String descriptor, int estimatedSize, Consumer<MethodVisitor> builder) {
+            String prefix, String descriptor, int estimatedSize, Consumer<JvmCodeWriter> builder) {
         String field = prefix + entries.size();
         entries.add(new Entry(field, descriptor, estimatedSize, builder));
         return field;
@@ -219,49 +199,47 @@ final class ConstantPool {
         return sb.toString();
     }
 
-    void emitStringArray(MethodVisitor mv, String[] values) {
+    void emitStringArray(JvmCodeWriter mv, String[] values) {
         if (values == null || values.length == 0) {
-            mv.visitFieldInsn(GETSTATIC, BABBLE_CONSTANTS, "EMPTY_STRINGS", "[Ljava/lang/String;");
+            mv.getstatic(BABBLE_CONSTANTS, "EMPTY_STRINGS", "[Ljava/lang/String;");
             return;
         }
         String packed = packStrings(values);
         if (packed.length() <= MAX_STRING_CONSTANT) {
-            mv.visitLdcInsn(
-                    new ConstantDynamic("_", "[Ljava/lang/String;", STRING_ARRAY_BSM, packed));
+            mv.ldc(condy("[Ljava/lang/String;", STRING_ARRAY_BSM, packed));
             return;
         }
         String field = stringArrayField(values);
-        mv.visitFieldInsn(GETSTATIC, className, field, "[Ljava/lang/String;");
+        mv.getstatic(className, field, "[Ljava/lang/String;");
     }
 
-    void emitBooleanArray(MethodVisitor mv, boolean[] values) {
+    void emitBooleanArray(JvmCodeWriter mv, boolean[] values) {
         if (values == null || values.length == 0) {
-            mv.visitFieldInsn(GETSTATIC, BABBLE_CONSTANTS, "EMPTY_BOOLEANS", "[Z");
+            mv.getstatic(BABBLE_CONSTANTS, "EMPTY_BOOLEANS", "[Z");
             return;
         }
         StringBuilder bits = new StringBuilder(values.length);
         for (boolean b : values) {
             bits.append(b ? '1' : '0');
         }
-        mv.visitLdcInsn(new ConstantDynamic("_", "[Z", BOOLEAN_ARRAY_BSM, bits.toString()));
+        mv.ldc(condy("[Z", BOOLEAN_ARRAY_BSM, bits.toString()));
     }
 
-    void emitClassArray(MethodVisitor mv, Class<?>[] classes) {
+    void emitClassArray(JvmCodeWriter mv, Class<?>[] classes) {
         if (classes == null || classes.length == 0) {
-            mv.visitFieldInsn(GETSTATIC, BABBLE_CONSTANTS, "EMPTY_CLASSES", "[Ljava/lang/Class;");
+            mv.getstatic(BABBLE_CONSTANTS, "EMPTY_CLASSES", "[Ljava/lang/Class;");
             return;
         }
-        Object[] bsmArgs = new Object[classes.length];
+        ConstantDesc[] bsmArgs = new ConstantDesc[classes.length];
         for (int i = 0; i < classes.length; i++) {
-            bsmArgs[i] = Type.getType(classes[i]);
+            bsmArgs[i] = classDesc(classes[i]);
         }
-        mv.visitLdcInsn(new ConstantDynamic("_", "[Ljava/lang/Class;", CLASS_ARRAY_BSM, bsmArgs));
+        mv.ldc(condy("[Ljava/lang/Class;", CLASS_ARRAY_BSM, bsmArgs));
     }
 
-    void emitOpSite(MethodVisitor mv, String left, String right) {
+    void emitOpSite(JvmCodeWriter mv, String left, String right) {
         if (left.length() <= MAX_STRING_CONSTANT && right.length() <= MAX_STRING_CONSTANT) {
-            mv.visitLdcInsn(
-                    new ConstantDynamic("_", "L" + OP_SITE + ";", OP_SITE_BSM, left, right));
+            mv.ldc(condy("L" + OP_SITE + ";", OP_SITE_BSM, left, right));
             return;
         }
         String field =
@@ -270,30 +248,25 @@ final class ConstantPool {
                         "L" + OP_SITE + ";",
                         16,
                         m -> {
-                            m.visitTypeInsn(NEW, OP_SITE);
-                            m.visitInsn(DUP);
+                            m.new_(OP_SITE);
+                            m.dup();
                             pushString(m, left);
                             pushString(m, right);
-                            m.visitMethodInsn(
-                                    INVOKESPECIAL,
-                                    OP_SITE,
-                                    "<init>",
-                                    "(Ljava/lang/String;Ljava/lang/String;)V",
-                                    false);
+                            m.invokespecial(
+                                    OP_SITE, "<init>", "(Ljava/lang/String;Ljava/lang/String;)V");
                         });
-        mv.visitFieldInsn(GETSTATIC, className, field, "L" + OP_SITE + ";");
+        mv.getstatic(className, field, "L" + OP_SITE + ";");
     }
 
-    void emitCallSite(MethodVisitor mv, CallSite site, boolean keepArgTexts) {
+    void emitCallSite(JvmCodeWriter mv, CallSite site, boolean keepArgTexts) {
         String src = site.sourceName() != null ? site.sourceName() : "";
         String callee = site.calleeText() != null ? site.calleeText() : "";
         String packedArgs = keepArgTexts ? packStrings(site.argTexts()) : "";
         if (src.length() <= MAX_STRING_CONSTANT
                 && callee.length() <= MAX_STRING_CONSTANT
                 && packedArgs.length() <= MAX_STRING_CONSTANT) {
-            mv.visitLdcInsn(
-                    new ConstantDynamic(
-                            "_",
+            mv.ldc(
+                    condy(
                             "L" + CALL_SITE + ";",
                             CALL_SITE_BSM,
                             src,
@@ -309,39 +282,34 @@ final class ConstantPool {
                         "L" + CALL_SITE + ";",
                         24 + estimateSize(argTexts),
                         m -> {
-                            m.visitTypeInsn(NEW, CALL_SITE);
-                            m.visitInsn(DUP);
+                            m.new_(CALL_SITE);
+                            m.dup();
                             pushString(m, src);
                             pushInt(m, site.line());
                             pushString(m, callee);
                             pushStringArray(m, argTexts);
-                            m.visitMethodInsn(
-                                    INVOKESPECIAL,
+                            m.invokespecial(
                                     CALL_SITE,
                                     "<init>",
-                                    "(Ljava/lang/String;ILjava/lang/String;[Ljava/lang/String;)V",
-                                    false);
+                                    "(Ljava/lang/String;ILjava/lang/String;[Ljava/lang/String;)V");
                         });
-        mv.visitFieldInsn(GETSTATIC, className, field, "L" + CALL_SITE + ";");
+        mv.getstatic(className, field, "L" + CALL_SITE + ";");
     }
 
-    void emitSyntheticCallSite(MethodVisitor mv, String calleeText, int arity) {
+    void emitSyntheticCallSite(JvmCodeWriter mv, String calleeText, int arity) {
         String packed = arity <= 0 ? "" : "0:".repeat(arity);
         String src = sourceName != null ? sourceName : "";
         String callee = calleeText != null ? calleeText : "";
-        mv.visitLdcInsn(
-                new ConstantDynamic(
-                        "_", "L" + CALL_SITE + ";", CALL_SITE_BSM, src, 0, callee, packed));
+        mv.ldc(condy("L" + CALL_SITE + ";", CALL_SITE_BSM, src, 0, callee, packed));
     }
 
-    void emitJavaCallSite(MethodVisitor mv, String calleeText, int arity) {
+    void emitJavaCallSite(JvmCodeWriter mv, String calleeText, int arity) {
         String[] argTexts = new String[arity];
         for (int i = 0; i < arity; i++) {
             argTexts[i] = "<argument " + i + ">";
         }
-        mv.visitLdcInsn(
-                new ConstantDynamic(
-                        "_",
+        mv.ldc(
+                condy(
                         "L" + CALL_SITE + ";",
                         CALL_SITE_BSM,
                         "<java>",
@@ -350,11 +318,10 @@ final class ConstantPool {
                         packStrings(argTexts)));
     }
 
-    void emitClassShape(MethodVisitor mv, ClassShape shape) {
+    void emitClassShape(JvmCodeWriter mv, ClassShape shape) {
         String encoded = shape.encode();
         if (encoded.length() <= MAX_STRING_CONSTANT) {
-            mv.visitLdcInsn(
-                    new ConstantDynamic("_", "L" + CLASS_SHAPE + ";", CLASS_SHAPE_BSM, encoded));
+            mv.ldc(condy("L" + CLASS_SHAPE + ";", CLASS_SHAPE_BSM, encoded));
             return;
         }
         String field =
@@ -364,28 +331,20 @@ final class ConstantPool {
                         16 + encoded.length() / MAX_STRING_CONSTANT * 6,
                         m -> {
                             pushString(m, encoded);
-                            m.visitMethodInsn(
-                                    INVOKESTATIC,
+                            m.invokestatic(
                                     CLASS_SHAPE,
                                     "decode",
-                                    "(Ljava/lang/String;)L" + CLASS_SHAPE + ";",
-                                    false);
+                                    "(Ljava/lang/String;)L" + CLASS_SHAPE + ";");
                         });
-        mv.visitFieldInsn(GETSTATIC, className, field, "L" + CLASS_SHAPE + ";");
+        mv.getstatic(className, field, "L" + CLASS_SHAPE + ";");
     }
 
-    void emitType(MethodVisitor mv, String descriptor) {
-        mv.visitLdcInsn(new ConstantDynamic("_", "L" + TYPES_TYPE + ";", TYPE_BSM, descriptor));
+    void emitType(JvmCodeWriter mv, String descriptor) {
+        mv.ldc(condy("L" + TYPES_TYPE + ";", TYPE_BSM, descriptor));
     }
 
-    void emitEnumSwitchMap(MethodVisitor mv, Class<?> enumClass, String[] constantNames) {
-        mv.visitLdcInsn(
-                new ConstantDynamic(
-                        "_",
-                        "[I",
-                        ENUM_SWITCH_MAP_BSM,
-                        Type.getType(enumClass),
-                        packStrings(constantNames)));
+    void emitEnumSwitchMap(JvmCodeWriter mv, Class<?> enumClass, String[] constantNames) {
+        mv.ldc(condy("[I", ENUM_SWITCH_MAP_BSM, classDesc(enumClass), packStrings(constantNames)));
     }
 
     static String packBooleans(boolean[] values) {
@@ -422,7 +381,7 @@ final class ConstantPool {
         return packWidenRanks(fn.params());
     }
 
-    ConstantDynamic functionMetaCondy(
+    DynamicConstantDesc<?> functionMetaCondy(
             HirFunction fn,
             String ownerClass,
             boolean ownerIsInterface,
@@ -438,16 +397,10 @@ final class ConstantPool {
         if (captureFreeStatic) {
             flags |= CallableHandles.FLAG_CAPTURE_FREE_STATIC;
         }
-        Handle targetHandle =
-                new Handle(
-                        H_INVOKESTATIC,
-                        ownerClass,
-                        fn.jvmMethodName(),
-                        targetDesc,
-                        ownerIsInterface);
+        DirectMethodHandleDesc targetHandle =
+                staticHandle(ownerClass, fn.jvmMethodName(), targetDesc, ownerIsInterface);
         String[] paramChecks = HirEmitter.paramChecks(fn);
-        return new ConstantDynamic(
-                "_",
+        return condy(
                 "L" + CALLABLE_META + ";",
                 FUNCTION_META_BSM,
                 targetHandle,
@@ -463,18 +416,17 @@ final class ConstantPool {
     }
 
     void emitFunctionMeta(
-            MethodVisitor mv,
+            JvmCodeWriter mv,
             HirFunction fn,
             String ownerClass,
             boolean ownerIsInterface,
             String targetDesc,
             boolean captureFreeStatic) {
-        mv.visitLdcInsn(
-                functionMetaCondy(fn, ownerClass, ownerIsInterface, targetDesc, captureFreeStatic));
+        mv.ldc(functionMetaCondy(fn, ownerClass, ownerIsInterface, targetDesc, captureFreeStatic));
     }
 
     void emitInterfaceDefaultMethod(
-            MethodVisitor mv,
+            JvmCodeWriter mv,
             HirFunction fn,
             String ifaceJvmName,
             String jvmMethodName,
@@ -483,16 +435,15 @@ final class ConstantPool {
         if (fn.packRestIndex() >= 0) {
             flags |= CallableHandles.FLAG_PACK_REST;
         }
-        Handle targetHandle =
-                new Handle(H_INVOKEINTERFACE, ifaceJvmName, jvmMethodName, targetDesc, true);
+        DirectMethodHandleDesc targetHandle =
+                interfaceVirtualHandle(ifaceJvmName, jvmMethodName, targetDesc);
         String[] paramChecks = HirEmitter.paramChecks(fn);
-        mv.visitLdcInsn(
-                new ConstantDynamic(
-                        "_",
+        mv.ldc(
+                condy(
                         "L" + COMPILED_METHOD + ";",
                         INTERFACE_DEFAULT_METHOD_BSM,
                         targetHandle,
-                        Type.getObjectType(ifaceJvmName),
+                        ClassDesc.ofInternalName(ifaceJvmName),
                         flags,
                         fn.requiredParams(),
                         fn.keywordOnlyStart(),
@@ -504,7 +455,8 @@ final class ConstantPool {
                         paramChecks != null ? packStrings(paramChecks) : ""));
     }
 
-    ConstantDynamic compiledMethodCondy(HirFunction fn, String ownerClass, String targetDesc) {
+    DynamicConstantDesc<?> compiledMethodCondy(
+            HirFunction fn, String ownerClass, String targetDesc) {
         int flags = 0;
         if (fn.hasSpec()) {
             flags |= CallableHandles.FLAG_HAS_SPEC;
@@ -512,11 +464,10 @@ final class ConstantPool {
         if (fn.packRestIndex() >= 0) {
             flags |= CallableHandles.FLAG_PACK_REST;
         }
-        Handle targetHandle =
-                new Handle(H_INVOKEVIRTUAL, ownerClass, fn.jvmMethodName(), targetDesc, false);
+        DirectMethodHandleDesc targetHandle =
+                virtualHandle(ownerClass, fn.jvmMethodName(), targetDesc);
         String[] paramChecks = HirEmitter.paramChecks(fn);
-        return new ConstantDynamic(
-                "_",
+        return condy(
                 "L" + COMPILED_METHOD + ";",
                 COMPILED_METHOD_BSM,
                 targetHandle,
@@ -532,14 +483,14 @@ final class ConstantPool {
     }
 
     void emitCompiledMethod(
-            MethodVisitor mv, HirFunction fn, String ownerClass, String targetDesc) {
-        mv.visitLdcInsn(compiledMethodCondy(fn, ownerClass, targetDesc));
+            JvmCodeWriter mv, HirFunction fn, String ownerClass, String targetDesc) {
+        mv.ldc(compiledMethodCondy(fn, ownerClass, targetDesc));
     }
 
     void emitMethodOverloadSet(
-            MethodVisitor mv,
+            JvmCodeWriter mv,
             List<LoweringTargets.OverloadAltMetaInfo> metas,
-            ConstantDynamic[] methodCondies) {
+            DynamicConstantDesc<?>[] methodCondies) {
         int n = metas.size();
         String[] sigKeys = new String[n];
         String[] displays = new String[n];
@@ -554,24 +505,23 @@ final class ConstantPool {
             arities[i * 3 + 2] = Integer.toString(meta.restIndex());
             packedPerAlt[i] = packStrings(meta.paramDescriptors());
         }
-        Object[] bsmArgs = new Object[4 + methodCondies.length];
+        ConstantDesc[] bsmArgs = new ConstantDesc[4 + methodCondies.length];
         bsmArgs[0] = packStrings(sigKeys);
         bsmArgs[1] = packStrings(displays);
         bsmArgs[2] = packStrings(arities);
         bsmArgs[3] = packStrings(packedPerAlt);
         System.arraycopy(methodCondies, 0, bsmArgs, 4, methodCondies.length);
-        mv.visitLdcInsn(
-                new ConstantDynamic("_", "L" + OVERLOAD_SET + ";", OVERLOAD_SET_BSM, bsmArgs));
+        mv.ldc(condy("L" + OVERLOAD_SET + ";", OVERLOAD_SET_BSM, bsmArgs));
     }
 
     void emitConstructorBody(
-            MethodVisitor mv,
+            JvmCodeWriter mv,
             String classDisplayName,
             List<HirParam> params,
             int requiredParams,
             int keywordOnlyStart,
             int restIndex,
-            Handle targetHandle,
+            DirectMethodHandleDesc targetHandle,
             boolean singletonBabbleClass) {
         int flags = CallableHandles.FLAG_HAS_SPEC;
         if (singletonBabbleClass) {
@@ -591,9 +541,8 @@ final class ConstantPool {
                 paramChecks[i] = p.checkedType();
             }
         }
-        mv.visitLdcInsn(
-                new ConstantDynamic(
-                        "_",
+        mv.ldc(
+                condy(
                         "L" + CLASS_BODY + ";",
                         CONSTRUCTOR_BODY_BSM,
                         targetHandle,
@@ -608,15 +557,12 @@ final class ConstantPool {
                         paramChecks != null ? packStrings(paramChecks) : ""));
     }
 
-    void emitClassBody(MethodVisitor mv, Handle clsMethodHandle) {
-        mv.visitLdcInsn(
-                new ConstantDynamic("_", "L" + CLASS_BODY + ";", CLASS_BODY_BSM, clsMethodHandle));
+    void emitClassBody(JvmCodeWriter mv, DirectMethodHandleDesc clsMethodHandle) {
+        mv.ldc(condy("L" + CLASS_BODY + ";", CLASS_BODY_BSM, clsMethodHandle));
     }
 
-    void emitInstanceFactory(MethodVisitor mv, Handle initHandle) {
-        mv.visitLdcInsn(
-                new ConstantDynamic(
-                        "_", "L" + INSTANCE_FACTORY + ";", INSTANCE_FACTORY_BSM, initHandle));
+    void emitInstanceFactory(JvmCodeWriter mv, DirectMethodHandleDesc initHandle) {
+        mv.ldc(condy("L" + INSTANCE_FACTORY + ";", INSTANCE_FACTORY_BSM, initHandle));
     }
 
     private String stringArrayField(String[] values) {
@@ -634,107 +580,77 @@ final class ConstantPool {
      * Declares a static field per remaining non-{@code condy} constant, set in {@code <clinit>} by
      * helper methods of a bounded size. Emits no {@code <clinit>} when {@link #entries} is empty.
      */
-    void emitClinit(ClassWriter classWriter) {
+    void emitClinit(JvmClassBuilder classWriter) {
         if (entries.isEmpty()) {
             return;
         }
-        MethodVisitor clinit = classWriter.visitMethod(ACC_STATIC, "<clinit>", "()V", null, null);
-        clinit.visitCode();
-        MethodVisitor helper = null;
+        JvmCodeWriter clinit = classWriter.beginMethod(ACC_STATIC, "<clinit>", "()V");
+        JvmCodeWriter helper = null;
         int size = 0;
         int helpers = 0;
         for (Entry constant : entries) {
-            classWriter
-                    .visitField(
-                            ACC_STATIC | ACC_SYNTHETIC,
-                            constant.field(),
-                            constant.descriptor(),
-                            null,
-                            null)
-                    .visitEnd();
+            classWriter.addField(
+                    ACC_STATIC | ACC_SYNTHETIC, constant.field(), constant.descriptor());
             if (helper != null && size + constant.estimatedSize() > MAX_CONSTANT_BYTES_PER_HELPER) {
-                endHelper(helper);
+                helper.return_();
                 helper = null;
             }
             if (helper == null) {
                 String name = "constants$" + (helpers++);
-                clinit.visitMethodInsn(INVOKESTATIC, className, name, "()V", false);
+                clinit.invokestatic(className, name, "()V");
                 helper =
-                        classWriter.visitMethod(
-                                ACC_PRIVATE | ACC_STATIC | ACC_SYNTHETIC, name, "()V", null, null);
-                helper.visitCode();
+                        classWriter.beginMethod(
+                                ACC_PRIVATE | ACC_STATIC | ACC_SYNTHETIC, name, "()V");
                 size = 0;
             }
             constant.builder().accept(helper);
-            helper.visitFieldInsn(PUTSTATIC, className, constant.field(), constant.descriptor());
+            helper.putstatic(className, constant.field(), constant.descriptor());
             size += constant.estimatedSize();
         }
         if (helper != null) {
-            endHelper(helper);
+            helper.return_();
         }
-        clinit.visitInsn(RETURN);
-        clinit.visitMaxs(0, 0);
-        clinit.visitEnd();
+        clinit.return_();
     }
 
-    private static void endHelper(MethodVisitor helper) {
-        helper.visitInsn(RETURN);
-        helper.visitMaxs(0, 0);
-        helper.visitEnd();
-    }
-
-    static void pushString(MethodVisitor mv, String value) {
+    static void pushString(JvmCodeWriter mv, String value) {
         if (value.length() <= MAX_STRING_CONSTANT) {
-            mv.visitLdcInsn(value);
+            mv.ldc(value);
             return;
         }
-        mv.visitLdcInsn(value.substring(0, MAX_STRING_CONSTANT));
+        mv.ldc(value.substring(0, MAX_STRING_CONSTANT));
         for (int start = MAX_STRING_CONSTANT;
                 start < value.length();
                 start += MAX_STRING_CONSTANT) {
-            mv.visitLdcInsn(
-                    value.substring(start, Math.min(value.length(), start + MAX_STRING_CONSTANT)));
-            mv.visitMethodInsn(
-                    INVOKEVIRTUAL,
-                    STRING,
-                    "concat",
-                    "(Ljava/lang/String;)Ljava/lang/String;",
-                    false);
+            mv.ldc(value.substring(start, Math.min(value.length(), start + MAX_STRING_CONSTANT)));
+            mv.invokevirtual(STRING, "concat", "(Ljava/lang/String;)Ljava/lang/String;");
         }
     }
 
-    static void pushStringArray(MethodVisitor mv, String[] values) {
+    static void pushStringArray(JvmCodeWriter mv, String[] values) {
         pushInt(mv, values.length);
-        mv.visitTypeInsn(ANEWARRAY, STRING);
+        mv.anewarray(STRING);
         for (int i = 0; i < values.length; i++) {
             if (values[i] != null) {
-                mv.visitInsn(DUP);
+                mv.dup();
                 pushInt(mv, i);
                 pushString(mv, values[i]);
-                mv.visitInsn(AASTORE);
+                mv.aastore();
             }
         }
     }
 
-    static void pushInt(MethodVisitor mv, int value) {
-        if (value >= -1 && value <= 5) {
-            mv.visitInsn(ICONST_0 + value);
-        } else if (value >= Byte.MIN_VALUE && value <= Byte.MAX_VALUE) {
-            mv.visitIntInsn(BIPUSH, value);
-        } else if (value >= Short.MIN_VALUE && value <= Short.MAX_VALUE) {
-            mv.visitIntInsn(SIPUSH, value);
-        } else {
-            mv.visitLdcInsn(value);
-        }
+    static void pushInt(JvmCodeWriter mv, int value) {
+        mv.loadConstant(value);
     }
 
-    static void pushLong(MethodVisitor mv, long value) {
+    static void pushLong(JvmCodeWriter mv, long value) {
         if (value == 0L) {
-            mv.visitInsn(LCONST_0);
+            mv.lconst_0();
         } else if (value == 1L) {
-            mv.visitInsn(LCONST_1);
+            mv.lconst_1();
         } else {
-            mv.visitLdcInsn(value);
+            mv.ldc(value);
         }
     }
 

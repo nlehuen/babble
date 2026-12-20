@@ -1,14 +1,12 @@
 package org.babblelang.backend.jvm;
 
+import static java.lang.classfile.ClassFile.*;
 import static org.babblelang.backend.jvm.JvmPrimitives.RUNTIME;
-import static org.objectweb.asm.Opcodes.ACONST_NULL;
-import static org.objectweb.asm.Opcodes.INVOKESTATIC;
 
 import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.analysis.model.NominalRefTypes;
 import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.ir.hir.HirExpr;
-import org.objectweb.asm.MethodVisitor;
 
 /**
  * Emits {@code -O2} bulk array ({@code FILL}, {@code COPY}) and little-endian {@code byte[]}
@@ -21,7 +19,7 @@ final class BulkArrayOpEmitter {
 
     static void emit(HirEmitter emitter, HirExpr.ArrayOp op, String castName, boolean valueNeeded) {
         MethodEmitContext c = emitter.ctx;
-        MethodVisitor mv = c.mv;
+        JvmCodeWriter mv = c.mv;
         int ln = op.meta().line();
         PrimitiveKind elemKind = op.elemKind();
         switch (op.kind()) {
@@ -37,8 +35,7 @@ final class BulkArrayOpEmitter {
                     emitter.emitBoxed(op.args().get(2));
                 }
                 c.line(ln);
-                mv.visitMethodInsn(
-                        INVOKESTATIC,
+                mv.invokestatic(
                         RUNTIME + "ArraySupport",
                         fastPrim ? "fill" : "fillAny",
                         fastPrim
@@ -47,10 +44,9 @@ final class BulkArrayOpEmitter {
                                         + "II"
                                         + NominalRefTypes.primitiveDesc(elemKind)
                                         + ")V"
-                                : "(Ljava/lang/Object;IILjava/lang/Object;)V",
-                        false);
+                                : "(Ljava/lang/Object;IILjava/lang/Object;)V");
                 if (valueNeeded) {
-                    mv.visitInsn(ACONST_NULL);
+                    mv.aconst_null();
                 }
                 c.stackKind = PrimitiveKind.NONE;
             }
@@ -64,16 +60,14 @@ final class BulkArrayOpEmitter {
                 emitter.emitAs(op.args().get(3), PrimitiveKind.INT);
                 boolean fastPrim = elemKind == PrimitiveKind.BYTE || elemKind == PrimitiveKind.INT;
                 c.line(ln);
-                mv.visitMethodInsn(
-                        INVOKESTATIC,
+                mv.invokestatic(
                         RUNTIME + "ArraySupport",
                         fastPrim ? "copyForward" : "copyForwardAny",
                         fastPrim
                                 ? "(" + castName + "I" + castName + "II)V"
-                                : "(Ljava/lang/Object;ILjava/lang/Object;II)V",
-                        false);
+                                : "(Ljava/lang/Object;ILjava/lang/Object;II)V");
                 if (valueNeeded) {
-                    mv.visitInsn(ACONST_NULL);
+                    mv.aconst_null();
                 }
                 c.stackKind = PrimitiveKind.NONE;
             }
@@ -89,12 +83,8 @@ final class BulkArrayOpEmitter {
                             case GET_I32_LE -> "getI32LE";
                             default -> "getI64LE";
                         };
-                mv.visitMethodInsn(
-                        INVOKESTATIC,
-                        RUNTIME + "ByteArrayLittleEndian",
-                        mName,
-                        is64 ? "([BI)J" : "([BI)I",
-                        false);
+                mv.invokestatic(
+                        RUNTIME + "ByteArrayLittleEndian", mName, is64 ? "([BI)J" : "([BI)I");
                 c.stackKind = is64 ? PrimitiveKind.LONG : PrimitiveKind.INT;
             }
             case SET_I16_LE, SET_I32_LE, SET_I64_LE -> {
@@ -110,14 +100,10 @@ final class BulkArrayOpEmitter {
                             case SET_I32_LE -> "setI32LE";
                             default -> "setI64LE";
                         };
-                mv.visitMethodInsn(
-                        INVOKESTATIC,
-                        RUNTIME + "ByteArrayLittleEndian",
-                        mName,
-                        is64 ? "([BIJ)V" : "([BII)V",
-                        false);
+                mv.invokestatic(
+                        RUNTIME + "ByteArrayLittleEndian", mName, is64 ? "([BIJ)V" : "([BII)V");
                 if (valueNeeded) {
-                    mv.visitInsn(ACONST_NULL);
+                    mv.aconst_null();
                 }
                 c.stackKind = PrimitiveKind.NONE;
             }

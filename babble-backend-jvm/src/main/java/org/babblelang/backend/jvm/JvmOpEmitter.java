@@ -1,13 +1,12 @@
 package org.babblelang.backend.jvm;
 
+import static java.lang.classfile.ClassFile.*;
 import static org.babblelang.backend.jvm.JvmPrimitives.*;
-import static org.objectweb.asm.Opcodes.*;
 
+import java.lang.classfile.Opcode;
 import java.util.function.Consumer;
 import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.ir.hir.HirExpr;
-import org.objectweb.asm.Label;
-import org.objectweb.asm.MethodVisitor;
 
 /**
  * Shared JVM bytecode emission for primitive constants, unary/binary arithmetic (including
@@ -37,11 +36,11 @@ final class JvmOpEmitter {
     }
 
     /** Pushes a Babble constant onto the operand stack and returns its {@link PrimitiveKind}. */
-    static PrimitiveKind pushConstant(MethodVisitor mv, Object v) {
+    static PrimitiveKind pushConstant(JvmCodeWriter mv, Object v) {
         if (v == null) {
-            mv.visitInsn(ACONST_NULL);
+            mv.aconst_null();
         } else if (v instanceof Boolean b) {
-            mv.visitInsn(b ? ICONST_1 : ICONST_0);
+            mv.insn(b ? Opcode.ICONST_1 : Opcode.ICONST_0);
         } else if (v instanceof Byte b) {
             ConstantPool.pushInt(mv, b);
         } else if (v instanceof Short sh) {
@@ -50,29 +49,29 @@ final class JvmOpEmitter {
             ConstantPool.pushInt(mv, i);
         } else if (v instanceof Long l) {
             if (l == 0L) {
-                mv.visitInsn(LCONST_0);
+                mv.lconst_0();
             } else if (l == 1L) {
-                mv.visitInsn(LCONST_1);
+                mv.lconst_1();
             } else {
-                mv.visitLdcInsn(l);
+                mv.ldc(l);
             }
         } else if (v instanceof Float f) {
             if (Float.floatToRawIntBits(f) == 0) {
-                mv.visitInsn(FCONST_0);
+                mv.fconst_0();
             } else if (f == 1.0f) {
-                mv.visitInsn(FCONST_1);
+                mv.insn(Opcode.FCONST_1);
             } else if (f == 2.0f) {
-                mv.visitInsn(FCONST_2);
+                mv.insn(Opcode.FCONST_2);
             } else {
-                mv.visitLdcInsn(f);
+                mv.ldc(f);
             }
         } else if (v instanceof Double d) {
             if (Double.doubleToRawLongBits(d) == 0L) {
-                mv.visitInsn(DCONST_0);
+                mv.dconst_0();
             } else if (d == 1.0d) {
-                mv.visitInsn(DCONST_1);
+                mv.insn(Opcode.DCONST_1);
             } else {
-                mv.visitLdcInsn(d);
+                mv.ldc(d);
             }
         } else if (v instanceof Character ch) {
             ConstantPool.pushInt(mv, ch);
@@ -86,15 +85,15 @@ final class JvmOpEmitter {
 
     /** Materializes a boolean value on the stack from a conditional jump emitter. */
     static void emitBoolFromJump(
-            MethodVisitor mv, MethodEmitContext ctx, Consumer<Label> jumpIfTrue) {
-        Label isTrue = new Label();
-        Label end = new Label();
+            JvmCodeWriter mv, MethodEmitContext ctx, Consumer<JvmLabel> jumpIfTrue) {
+        JvmLabel isTrue = new JvmLabel();
+        JvmLabel end = new JvmLabel();
         jumpIfTrue.accept(isTrue);
-        mv.visitInsn(ICONST_0);
-        mv.visitJumpInsn(GOTO, end);
-        mv.visitLabel(isTrue);
-        mv.visitInsn(ICONST_1);
-        mv.visitLabel(end);
+        mv.iconst_0();
+        mv.goto_(end);
+        mv.labelBinding(isTrue);
+        mv.iconst_1();
+        mv.labelBinding(end);
         ctx.stackKind = PrimitiveKind.BOOL;
     }
 
@@ -103,7 +102,7 @@ final class JvmOpEmitter {
      * statically applicable, returning {@code true} when handled.
      */
     static boolean emitPrimitiveNegate(
-            MethodVisitor mv,
+            JvmCodeWriter mv,
             MethodEmitContext ctx,
             PrimitiveKind operandKind,
             PrimitiveKind resultKind,
@@ -111,25 +110,25 @@ final class JvmOpEmitter {
         if (!isNumericKind(operandKind)) {
             return false;
         }
-        int insn =
+        Opcode insn =
                 switch (resultKind) {
-                    case INT -> numericOrder(operandKind) <= 2 ? INEG : -1;
-                    case LONG -> numericOrder(operandKind) <= 3 ? LNEG : -1;
-                    case FLOAT -> numericOrder(operandKind) <= 4 ? FNEG : -1;
-                    case DOUBLE -> DNEG;
-                    default -> -1;
+                    case INT -> numericOrder(operandKind) <= 2 ? Opcode.INEG : null;
+                    case LONG -> numericOrder(operandKind) <= 3 ? Opcode.LNEG : null;
+                    case FLOAT -> numericOrder(operandKind) <= 4 ? Opcode.FNEG : null;
+                    case DOUBLE -> Opcode.DNEG;
+                    default -> null;
                 };
-        if (insn < 0) {
+        if (insn == null) {
             return false;
         }
         emitOperand.accept(resultKind);
-        mv.visitInsn(insn);
+        mv.insn(insn);
         ctx.stackKind = resultKind;
         return true;
     }
 
     static boolean emitPrimitiveBitNot(
-            MethodVisitor mv,
+            JvmCodeWriter mv,
             MethodEmitContext ctx,
             PrimitiveKind operandKind,
             PrimitiveKind resultKind,
@@ -139,15 +138,15 @@ final class JvmOpEmitter {
         }
         if (resultKind == PrimitiveKind.INT) {
             emitOperand.accept(PrimitiveKind.INT);
-            mv.visitInsn(ICONST_M1);
-            mv.visitInsn(IXOR);
+            mv.insn(Opcode.ICONST_M1);
+            mv.insn(Opcode.IXOR);
             ctx.stackKind = PrimitiveKind.INT;
             return true;
         }
         if (resultKind == PrimitiveKind.LONG) {
             emitOperand.accept(PrimitiveKind.LONG);
-            mv.visitLdcInsn(-1L);
-            mv.visitInsn(LXOR);
+            mv.ldc(-1L);
+            mv.insn(Opcode.LXOR);
             ctx.stackKind = PrimitiveKind.LONG;
             return true;
         }
@@ -163,7 +162,7 @@ final class JvmOpEmitter {
      * @param leftNonNegative whether the LHS is statically proven non-negative
      */
     static boolean emitPrimitiveBinaryArith(
-            MethodVisitor mv,
+            JvmCodeWriter mv,
             MethodEmitContext ctx,
             HirExpr.BinaryOp op,
             PrimitiveKind lk,
@@ -182,14 +181,14 @@ final class JvmOpEmitter {
                     && rk == PrimitiveKind.BOOL) {
                 emitLeft.accept(PrimitiveKind.BOOL);
                 emitRight.accept(PrimitiveKind.BOOL);
-                int insn =
+                Opcode insn =
                         switch (op) {
-                            case BIT_AND -> IAND;
-                            case BIT_OR -> IOR;
-                            case BIT_XOR -> IXOR;
+                            case BIT_AND -> Opcode.IAND;
+                            case BIT_OR -> Opcode.IOR;
+                            case BIT_XOR -> Opcode.IXOR;
                             default -> throw new IllegalStateException();
                         };
-                mv.visitInsn(insn);
+                mv.insn(insn);
                 ctx.stackKind = PrimitiveKind.BOOL;
                 return true;
             }
@@ -202,34 +201,34 @@ final class JvmOpEmitter {
             if (op.isShift()) {
                 if (rk == PrimitiveKind.LONG) {
                     emitRight.accept(PrimitiveKind.LONG);
-                    mv.visitInsn(L2I);
+                    mv.insn(Opcode.L2I);
                 } else {
                     emitRight.accept(PrimitiveKind.INT);
                 }
             } else {
                 emitRight.accept(out);
             }
-            int insn =
+            Opcode insn =
                     out == PrimitiveKind.INT
                             ? switch (op) {
-                                case BIT_AND -> IAND;
-                                case BIT_OR -> IOR;
-                                case BIT_XOR -> IXOR;
-                                case SHL -> ISHL;
-                                case SHR -> ISHR;
-                                case USHR -> IUSHR;
+                                case BIT_AND -> Opcode.IAND;
+                                case BIT_OR -> Opcode.IOR;
+                                case BIT_XOR -> Opcode.IXOR;
+                                case SHL -> Opcode.ISHL;
+                                case SHR -> Opcode.ISHR;
+                                case USHR -> Opcode.IUSHR;
                                 default -> throw new IllegalStateException();
                             }
                             : switch (op) {
-                                case BIT_AND -> LAND;
-                                case BIT_OR -> LOR;
-                                case BIT_XOR -> LXOR;
-                                case SHL -> LSHL;
-                                case SHR -> LSHR;
-                                case USHR -> LUSHR;
+                                case BIT_AND -> Opcode.LAND;
+                                case BIT_OR -> Opcode.LOR;
+                                case BIT_XOR -> Opcode.LXOR;
+                                case SHL -> Opcode.LSHL;
+                                case SHR -> Opcode.LSHR;
+                                case USHR -> Opcode.LUSHR;
                                 default -> throw new IllegalStateException();
                             };
-            mv.visitInsn(insn);
+            mv.insn(insn);
             ctx.stackKind = out;
             return true;
         }
@@ -242,21 +241,21 @@ final class JvmOpEmitter {
                         || op == HirExpr.BinaryOp.MUL)) {
             emitLeft.accept(out);
             emitRight.accept(out);
-            int insn =
+            Opcode insn =
                     out == PrimitiveKind.INT
                             ? switch (op) {
-                                case ADD -> IADD;
-                                case SUB -> ISUB;
-                                case MUL -> IMUL;
+                                case ADD -> Opcode.IADD;
+                                case SUB -> Opcode.ISUB;
+                                case MUL -> Opcode.IMUL;
                                 default -> throw new IllegalStateException();
                             }
                             : switch (op) {
-                                case ADD -> LADD;
-                                case SUB -> LSUB;
-                                case MUL -> LMUL;
+                                case ADD -> Opcode.LADD;
+                                case SUB -> Opcode.LSUB;
+                                case MUL -> Opcode.LMUL;
                                 default -> throw new IllegalStateException();
                             };
-            mv.visitInsn(insn);
+            mv.insn(insn);
             ctx.stackKind = out;
             return true;
         }
@@ -266,37 +265,37 @@ final class JvmOpEmitter {
             if (positiveRightConst > 0L && (positiveRightConst & (positiveRightConst - 1L)) == 0L) {
                 if (op == HirExpr.BinaryOp.MOD) {
                     if (out == PrimitiveKind.LONG) {
-                        mv.visitLdcInsn(positiveRightConst - 1L);
-                        mv.visitInsn(LAND);
+                        mv.ldc(positiveRightConst - 1L);
+                        mv.insn(Opcode.LAND);
                     } else {
                         ConstantPool.pushInt(mv, (int) (positiveRightConst - 1L));
-                        mv.visitInsn(IAND);
+                        mv.insn(Opcode.IAND);
                     }
                 } else if (positiveRightConst > 1L) {
                     ConstantPool.pushInt(mv, Long.numberOfTrailingZeros(positiveRightConst));
-                    mv.visitInsn(out == PrimitiveKind.LONG ? LSHR : ISHR);
+                    mv.insn(out == PrimitiveKind.LONG ? Opcode.LSHR : Opcode.ISHR);
                 }
             } else if (positiveRightConst > 0L && leftNonNegative) {
                 if (out == PrimitiveKind.LONG) {
-                    mv.visitLdcInsn(positiveRightConst);
-                    mv.visitInsn(op == HirExpr.BinaryOp.MOD ? LREM : LDIV);
+                    mv.ldc(positiveRightConst);
+                    mv.insn(op == HirExpr.BinaryOp.MOD ? Opcode.LREM : Opcode.LDIV);
                 } else {
                     ConstantPool.pushInt(mv, (int) positiveRightConst);
-                    mv.visitInsn(op == HirExpr.BinaryOp.MOD ? IREM : IDIV);
+                    mv.insn(op == HirExpr.BinaryOp.MOD ? Opcode.IREM : Opcode.IDIV);
                 }
             } else if (rightPositive && leftNonNegative) {
                 emitRight.accept(out);
                 if (out == PrimitiveKind.LONG) {
-                    mv.visitInsn(op == HirExpr.BinaryOp.MOD ? LREM : LDIV);
+                    mv.insn(op == HirExpr.BinaryOp.MOD ? Opcode.LREM : Opcode.LDIV);
                 } else {
-                    mv.visitInsn(op == HirExpr.BinaryOp.MOD ? IREM : IDIV);
+                    mv.insn(op == HirExpr.BinaryOp.MOD ? Opcode.IREM : Opcode.IDIV);
                 }
             } else {
                 emitRight.accept(out);
                 ctx.line(line);
                 String mathMethod = op == HirExpr.BinaryOp.MOD ? "floorMod" : "floorDiv";
                 String desc = out == PrimitiveKind.LONG ? "(JJ)J" : "(II)I";
-                mv.visitMethodInsn(INVOKESTATIC, "java/lang/Math", mathMethod, desc, false);
+                mv.invokestatic("java/lang/Math", mathMethod, desc);
             }
             ctx.stackKind = out;
             return true;
@@ -304,23 +303,23 @@ final class JvmOpEmitter {
         if (out == PrimitiveKind.FLOAT || out == PrimitiveKind.DOUBLE) {
             emitLeft.accept(out);
             emitRight.accept(out);
-            int insn =
+            Opcode insn =
                     out == PrimitiveKind.FLOAT
                             ? switch (op) {
-                                case ADD -> FADD;
-                                case SUB -> FSUB;
-                                case MUL -> FMUL;
-                                case DIV -> FDIV;
+                                case ADD -> Opcode.FADD;
+                                case SUB -> Opcode.FSUB;
+                                case MUL -> Opcode.FMUL;
+                                case DIV -> Opcode.FDIV;
                                 default -> throw new IllegalStateException();
                             }
                             : switch (op) {
-                                case ADD -> DADD;
-                                case SUB -> DSUB;
-                                case MUL -> DMUL;
-                                case DIV -> DDIV;
+                                case ADD -> Opcode.DADD;
+                                case SUB -> Opcode.DSUB;
+                                case MUL -> Opcode.DMUL;
+                                case DIV -> Opcode.DDIV;
                                 default -> throw new IllegalStateException();
                             };
-            mv.visitInsn(insn);
+            mv.insn(insn);
             ctx.stackKind = out;
             return true;
         }
@@ -339,15 +338,15 @@ final class JvmOpEmitter {
         };
     }
 
-    static int icmpJump(HirExpr.BinaryOp op, boolean branchIfTrue) {
+    static Opcode icmpJump(HirExpr.BinaryOp op, boolean branchIfTrue) {
         HirExpr.BinaryOp jumpOp = branchIfTrue ? op : negateCmp(op);
         return switch (jumpOp) {
-            case LT -> IF_ICMPLT;
-            case LTE -> IF_ICMPLE;
-            case EQ -> IF_ICMPEQ;
-            case NEQ -> IF_ICMPNE;
-            case GTE -> IF_ICMPGE;
-            case GT -> IF_ICMPGT;
+            case LT -> Opcode.IF_ICMPLT;
+            case LTE -> Opcode.IF_ICMPLE;
+            case EQ -> Opcode.IF_ICMPEQ;
+            case NEQ -> Opcode.IF_ICMPNE;
+            case GTE -> Opcode.IF_ICMPGE;
+            case GT -> Opcode.IF_ICMPGT;
             default -> throw new IllegalStateException();
         };
     }
@@ -360,46 +359,46 @@ final class JvmOpEmitter {
      * NaN -> -1}) makes all 12 {@code (op, branchIfTrue)} pairs exact.
      */
     static void emitPrimitiveComparisonJump(
-            MethodVisitor mv,
+            JvmCodeWriter mv,
             HirExpr.BinaryOp op,
             PrimitiveKind lk,
             PrimitiveKind rk,
             boolean branchIfTrue,
-            Label target,
+            JvmLabel target,
             Consumer<PrimitiveKind> emitLeft,
             Consumer<PrimitiveKind> emitRight) {
         if ((lk == PrimitiveKind.BOOL && rk == PrimitiveKind.BOOL)
                 || (lk == PrimitiveKind.CHAR && rk == PrimitiveKind.CHAR)) {
             emitLeft.accept(lk);
             emitRight.accept(rk);
-            mv.visitJumpInsn(icmpJump(op, branchIfTrue), target);
+            mv.branch(icmpJump(op, branchIfTrue), target);
             return;
         }
         PrimitiveKind common = PrimitiveKind.comparisonKind(lk, rk);
         emitLeft.accept(common);
         emitRight.accept(common);
         if (numericOrder(common) <= 2) {
-            mv.visitJumpInsn(icmpJump(op, branchIfTrue), target);
+            mv.branch(icmpJump(op, branchIfTrue), target);
             return;
         }
         if (common == PrimitiveKind.LONG) {
-            mv.visitInsn(LCMP);
+            mv.insn(Opcode.LCMP);
         } else if (common == PrimitiveKind.FLOAT) {
             boolean g = op == HirExpr.BinaryOp.LT || op == HirExpr.BinaryOp.LTE;
-            mv.visitInsn(g ? FCMPG : FCMPL);
+            mv.insn(g ? Opcode.FCMPG : Opcode.FCMPL);
         } else {
             boolean g = op == HirExpr.BinaryOp.LT || op == HirExpr.BinaryOp.LTE;
-            mv.visitInsn(g ? DCMPG : DCMPL);
+            mv.insn(g ? Opcode.DCMPG : Opcode.DCMPL);
         }
         HirExpr.BinaryOp jumpOp = branchIfTrue ? op : negateCmp(op);
-        mv.visitJumpInsn(
+        mv.branch(
                 switch (jumpOp) {
-                    case LT -> IFLT;
-                    case LTE -> IFLE;
-                    case EQ -> IFEQ;
-                    case NEQ -> IFNE;
-                    case GTE -> IFGE;
-                    case GT -> IFGT;
+                    case LT -> Opcode.IFLT;
+                    case LTE -> Opcode.IFLE;
+                    case EQ -> Opcode.IFEQ;
+                    case NEQ -> Opcode.IFNE;
+                    case GTE -> Opcode.IFGE;
+                    case GT -> Opcode.IFGT;
                     default -> throw new IllegalStateException();
                 },
                 target);

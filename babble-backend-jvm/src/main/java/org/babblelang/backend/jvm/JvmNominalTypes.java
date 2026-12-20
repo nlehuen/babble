@@ -1,7 +1,6 @@
 package org.babblelang.backend.jvm;
 
 import static org.babblelang.backend.jvm.JvmPrimitives.*;
-import static org.objectweb.asm.Opcodes.CHECKCAST;
 
 import java.util.List;
 import java.util.Map;
@@ -11,8 +10,6 @@ import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.ir.hir.HirExpr;
 import org.babblelang.ir.hir.HirFunction;
 import org.babblelang.ir.hir.HirParam;
-import org.objectweb.asm.ClassWriter;
-import org.objectweb.asm.MethodVisitor;
 
 /**
  * Resolves {@link NominalRefTypes} descriptor tokens against compiled JVM class and interface names
@@ -247,20 +244,20 @@ final class JvmNominalTypes {
         return internalNameOfDescriptor(desc) != null;
     }
 
-    static void emitCastFromObjectIfNominal(MethodVisitor mv, String resolvedDesc) {
+    static void emitCastFromObjectIfNominal(JvmCodeWriter mv, String resolvedDesc) {
         String internal = internalNameOfDescriptor(resolvedDesc);
         if (internal != null) {
-            mv.visitTypeInsn(CHECKCAST, internal);
+            mv.checkcast(internal);
         }
     }
 
     static void emitAdaptKindAndRef(
-            MethodVisitor mv,
+            JvmCodeWriter mv,
             PrimitiveKind fromKind,
             String fromResolvedDesc,
             PrimitiveKind toKind,
             String toResolvedDesc,
-            ClassWriter writer) {
+            JvmClassBuilder writer) {
         emitAdaptKind(mv, fromKind, toKind);
         if (toKind != PrimitiveKind.NONE) {
             return;
@@ -275,24 +272,24 @@ final class JvmNominalTypes {
                 if (targetInternal.equals(srcInternal)) {
                     return;
                 }
-                if (writer instanceof ScriptClassWriter scw
-                        && scw.isJvmAssignable(targetInternal, srcInternal)) {
+                if (writer != null
+                        && writer.hierarchy().isJvmAssignable(targetInternal, srcInternal)) {
                     return;
                 }
             }
         }
-        mv.visitTypeInsn(CHECKCAST, targetInternal);
+        mv.checkcast(targetInternal);
     }
 
     void emitAdaptBridgeArgAndRef(
-            MethodVisitor m,
+            JvmCodeWriter m,
             LoweringTargets.FunctionSignature sig,
             int[] paramSlots,
             int index,
             PrimitiveKind toKind,
             String toRawDesc,
             int widenRank,
-            ClassWriter writer) {
+            JvmClassBuilder writer) {
         emitAdaptBridgeArg(m, sig, paramSlots, index, toKind, widenRank);
         if (toKind == PrimitiveKind.NONE) {
             String fromDesc =

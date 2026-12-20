@@ -1,7 +1,17 @@
 package org.babblelang.backend.jvm;
 
-import java.io.PrintWriter;
-import java.io.StringWriter;
+import java.lang.classfile.ClassFile;
+import java.lang.classfile.ClassModel;
+import java.lang.classfile.CodeElement;
+import java.lang.classfile.FieldModel;
+import java.lang.classfile.MethodModel;
+import java.lang.classfile.Opcode;
+import java.lang.classfile.instruction.ConstantInstruction;
+import java.lang.classfile.instruction.InvokeDynamicInstruction;
+import java.lang.classfile.instruction.InvokeInstruction;
+import java.lang.classfile.instruction.OperatorInstruction;
+import java.lang.classfile.instruction.TypeCheckInstruction;
+import java.lang.constant.DynamicConstantDesc;
 import java.lang.reflect.Proxy;
 import java.util.ArrayList;
 import java.util.Iterator;
@@ -18,16 +28,10 @@ import org.babblelang.runtime.jvm.BabbleObjects;
 import org.babblelang.runtime.jvm.HasMembers;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
-import org.objectweb.asm.ClassReader;
-import org.objectweb.asm.ClassVisitor;
-import org.objectweb.asm.Handle;
-import org.objectweb.asm.MethodVisitor;
-import org.objectweb.asm.Opcodes;
-import org.objectweb.asm.util.CheckClassAdapter;
 
 /**
- * JVM bytecode, ASM opcode, and reflection verification tests for compiled plain classes, Babble
- * JVM interfaces, direct Java interface implementation without {@link Proxy} wrappers, and
+ * JVM bytecode, opcode, and reflection verification tests for compiled plain classes, Babble JVM
+ * interfaces, direct Java interface implementation without {@link Proxy} wrappers, and
  * deterministic cross-module/session JVM interface naming.
  */
 public class JvmClassAndInterfaceBytecodeTestCase {
@@ -51,13 +55,7 @@ public class JvmClassAndInterfaceBytecodeTestCase {
 
     private static void assertVerifies(CompiledBabbleScript script) {
         for (byte[] classFile : script.getClasses().values()) {
-            StringWriter problems = new StringWriter();
-            CheckClassAdapter.verify(
-                    new ClassReader(classFile),
-                    script.getScriptClass().getClassLoader(),
-                    false,
-                    new PrintWriter(problems));
-            Assertions.assertEquals("", problems.toString());
+            Debugging.verify(classFile, script.getScriptClass().getClassLoader());
         }
     }
 
@@ -76,57 +74,45 @@ public class JvmClassAndInterfaceBytecodeTestCase {
         List<String> checkcastTargets = new ArrayList<>();
         List<String> staticCalls = new ArrayList<>();
         List<String> indyBootstraps = new ArrayList<>();
-        new ClassReader(classBytes)
-                .accept(
-                        new ClassVisitor(Opcodes.ASM9) {
-                            @Override
-                            public MethodVisitor visitMethod(
-                                    int access,
-                                    String name,
-                                    String descriptor,
-                                    String signature,
-                                    String[] exceptions) {
-                                return new MethodVisitor(Opcodes.ASM9) {
-                                    @Override
-                                    public void visitMethodInsn(
-                                            int opcode,
-                                            String owner,
-                                            String mName,
-                                            String mDesc,
-                                            boolean isInterface) {
-                                        if (opcode == Opcodes.INVOKEINTERFACE) {
-                                            invokeInterfaceTargets.add(owner + "." + mName + mDesc);
-                                        } else if (opcode == Opcodes.INVOKESPECIAL && isInterface) {
-                                            invokeSpecialTargets.add(owner + "." + mName + mDesc);
-                                        } else if (opcode == Opcodes.INVOKESTATIC) {
-                                            staticCalls.add(owner + "." + mName);
-                                        }
-                                    }
-
-                                    @Override
-                                    public void visitTypeInsn(int opcode, String type) {
-                                        if (opcode == Opcodes.INSTANCEOF) {
-                                            instanceofTargets.add(type);
-                                        } else if (opcode == Opcodes.CHECKCAST) {
-                                            checkcastTargets.add(type);
-                                        }
-                                    }
-
-                                    @Override
-                                    public void visitInvokeDynamicInsn(
-                                            String indyName,
-                                            String indyDesc,
-                                            Handle bsm,
-                                            Object... bsmArgs) {
-                                        String arg0 =
-                                                bsmArgs.length > 0 ? "(" + bsmArgs[0] + ")" : "";
-                                        indyBootstraps.add(
-                                                bsm.getOwner() + "." + bsm.getName() + arg0);
-                                    }
-                                };
+        ClassModel cm = ClassFile.of().parse(classBytes);
+        for (MethodModel m : cm.methods()) {
+            m.code()
+                    .ifPresent(code -> {
+                        for (CodeElement el : code.elementList()) {
+                            if (el instanceof InvokeInstruction ii) {
+                                String owner = ii.owner().asInternalName();
+                                String mName = ii.name().stringValue();
+                                String mDesc = ii.type().stringValue();
+                                if (ii.opcode() == Opcode.INVOKEINTERFACE) {
+                                    invokeInterfaceTargets.add(owner + "." + mName + mDesc);
+                                } else if (ii.opcode() == Opcode.INVOKESPECIAL
+                                        && ii.isInterface()) {
+                                    invokeSpecialTargets.add(owner + "." + mName + mDesc);
+                                } else if (ii.opcode() == Opcode.INVOKESTATIC) {
+                                    staticCalls.add(owner + "." + mName);
+                                }
+                            } else if (el instanceof TypeCheckInstruction tci) {
+                                String type = tci.type().asInternalName();
+                                if (tci.opcode() == Opcode.INSTANCEOF) {
+                                    instanceofTargets.add(type);
+                                } else if (tci.opcode() == Opcode.CHECKCAST) {
+                                    checkcastTargets.add(type);
+                                }
+                            } else if (el instanceof InvokeDynamicInstruction indy) {
+                                String bsmOwner = indy.bootstrapMethod().owner().descriptorString();
+                                bsmOwner = bsmOwner.substring(1, bsmOwner.length() - 1);
+                                var bsmArgs = indy.bootstrapArgs();
+                                String arg0 =
+                                        !bsmArgs.isEmpty() ? "(" + bsmArgs.getFirst() + ")" : "";
+                                indyBootstraps.add(
+                                        bsmOwner
+                                                + "."
+                                                + indy.bootstrapMethod().methodName()
+                                                + arg0);
                             }
-                        },
-                        0);
+                        }
+                    });
+        }
         return new InsnSummary(
                 invokeInterfaceTargets,
                 invokeSpecialTargets,
@@ -496,68 +482,46 @@ public class JvmClassAndInterfaceBytecodeTestCase {
         // 1. Single typed compute(ID)D method contains the compiled loop body with zero boxed shim.
         String boxInternal = script.classJvmNames().values().iterator().next();
         byte[] boxBytes = script.getClasses().get(boxInternal);
-        int[] computeMethodCount = {0};
-        boolean[] specHasBodyArith = {false};
-        new ClassReader(boxBytes)
-                .accept(
-                        new ClassVisitor(Opcodes.ASM9) {
-                            @Override
-                            public MethodVisitor visitMethod(
-                                    int access, String name, String desc, String sig, String[] ex) {
-                                if ("compute".equals(name)) {
-                                    computeMethodCount[0]++;
-                                    return new MethodVisitor(Opcodes.ASM9) {
-                                        @Override
-                                        public void visitInsn(int op) {
-                                            if (op == Opcodes.DMUL || op == Opcodes.DADD) {
-                                                specHasBodyArith[0] = true;
-                                            }
-                                        }
-                                    };
-                                }
-                                return null;
-                            }
-                        },
-                        0);
+        int computeMethodCount = 0;
+        boolean specHasBodyArith = false;
+        ClassModel boxModel = ClassFile.of().parse(boxBytes);
+        for (MethodModel m : boxModel.methods()) {
+            if ("compute".equals(m.methodName().stringValue())) {
+                computeMethodCount++;
+                for (CodeElement el : m.code().orElseThrow().elementList()) {
+                    if (el instanceof OperatorInstruction oi
+                            && (oi.opcode() == Opcode.DMUL || oi.opcode() == Opcode.DADD)) {
+                        specHasBodyArith = true;
+                    }
+                }
+            }
+        }
         Assertions.assertEquals(
-                1, computeMethodCount[0], "Box should emit a single unprefixed compute method");
-        Assertions.assertTrue(specHasBodyArith[0], "compute should contain the compiled loop body");
+                1, computeMethodCount, "Box should emit a single unprefixed compute method");
+        Assertions.assertTrue(specHasBodyArith, "compute should contain the compiled loop body");
 
         // 2. Script class uses CONSTANT_Dynamic for ClassShape/Types/CallSite data constants
         //    with zero CS* / SH* / TY* static constant fields.
         String scriptInternal = script.getScriptClass().getName().replace('.', '/');
         byte[] scriptBytes = script.getClasses().get(scriptInternal);
-        boolean[] sawCondy = {false};
+        boolean sawCondy = false;
         List<String> legacyFields = new ArrayList<>();
-        new ClassReader(scriptBytes)
-                .accept(
-                        new ClassVisitor(Opcodes.ASM9) {
-                            @Override
-                            public org.objectweb.asm.FieldVisitor visitField(
-                                    int access, String name, String desc, String sig, Object val) {
-                                if (name.startsWith("CS")
-                                        || name.startsWith("SH")
-                                        || name.startsWith("TY")) {
-                                    legacyFields.add(name);
-                                }
-                                return null;
-                            }
-
-                            @Override
-                            public MethodVisitor visitMethod(
-                                    int a, String n, String d, String s, String[] e) {
-                                return new MethodVisitor(Opcodes.ASM9) {
-                                    @Override
-                                    public void visitLdcInsn(Object value) {
-                                        if (value instanceof org.objectweb.asm.ConstantDynamic) {
-                                            sawCondy[0] = true;
-                                        }
-                                    }
-                                };
-                            }
-                        },
-                        0);
-        Assertions.assertTrue(sawCondy[0], "expected CONSTANT_Dynamic data constants");
+        ClassModel scriptModel = ClassFile.of().parse(scriptBytes);
+        for (FieldModel f : scriptModel.fields()) {
+            String name = f.fieldName().stringValue();
+            if (name.startsWith("CS") || name.startsWith("SH") || name.startsWith("TY")) {
+                legacyFields.add(name);
+            }
+        }
+        for (MethodModel m : scriptModel.methods()) {
+            for (CodeElement el : m.code().map(c -> c.elementList()).orElse(List.of())) {
+                if (el instanceof ConstantInstruction ci
+                        && ci.constantValue() instanceof DynamicConstantDesc<?>) {
+                    sawCondy = true;
+                }
+            }
+        }
+        Assertions.assertTrue(sawCondy, "expected CONSTANT_Dynamic data constants");
         Assertions.assertTrue(
                 legacyFields.isEmpty(), "expected zero CS*/SH*/TY* static fields: " + legacyFields);
 

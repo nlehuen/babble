@@ -1,8 +1,14 @@
 package org.babblelang.backend.jvm;
 
-import static org.objectweb.asm.Opcodes.*;
-
+import java.lang.classfile.Opcode;
+import java.lang.classfile.TypeKind;
+import java.lang.constant.ClassDesc;
+import java.lang.constant.DirectMethodHandleDesc;
+import java.lang.constant.MethodHandleDesc;
+import java.lang.constant.MethodTypeDesc;
 import java.lang.invoke.LambdaMetafactory;
+import java.lang.reflect.Constructor;
+import java.lang.reflect.Method;
 import java.util.List;
 import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.analysis.model.PrimitiveKind;
@@ -10,15 +16,12 @@ import org.babblelang.ir.hir.HirFunction;
 import org.babblelang.ir.hir.HirParam;
 import org.babblelang.runtime.jvm.Arguments;
 import org.babblelang.runtime.jvm.JavaTypes;
-import org.objectweb.asm.Handle;
-import org.objectweb.asm.Label;
-import org.objectweb.asm.MethodVisitor;
-import org.objectweb.asm.Type;
 
 /**
  * Centralized JVM internal names, invokedynamic bootstrap handles, primitive/descriptor mappings,
  * box/unbox/widening/adaptation opcodes, and interface/Java bridge helpers shared across {@link
- * HirEmitter}, {@link ClassGen}, {@link InterfaceGen}, and the specialized emitters (BIP027-I2).
+ * HirEmitter}, {@link ClassGen}, {@link InterfaceGen}, and the specialized emitters (BIP027-I2,
+ * BIP018).
  */
 final class JvmPrimitives {
     private JvmPrimitives() {}
@@ -67,12 +70,91 @@ final class JvmPrimitives {
     static final String BABBLE_GENERATED_DESC = "L" + RUNTIME + "BabbleGenerated;";
     static final String JAVA_OBJECT = "org/babblelang/runtime/jvm/natives/java/JavaObject";
 
+    static String internalName(Class<?> cls) {
+        return cls.getName().replace('.', '/');
+    }
+
+    static String descriptor(Class<?> cls) {
+        return cls.descriptorString();
+    }
+
+    static ClassDesc classDesc(Class<?> cls) {
+        return ClassDesc.ofDescriptor(cls.descriptorString());
+    }
+
+    static String methodDescriptor(Method method) {
+        StringBuilder sb = new StringBuilder("(");
+        for (Class<?> pt : method.getParameterTypes()) {
+            sb.append(pt.descriptorString());
+        }
+        sb.append(')').append(method.getReturnType().descriptorString());
+        return sb.toString();
+    }
+
+    static String constructorDescriptor(Constructor<?> ctor) {
+        StringBuilder sb = new StringBuilder("(");
+        for (Class<?> pt : ctor.getParameterTypes()) {
+            sb.append(pt.descriptorString());
+        }
+        sb.append(")V");
+        return sb.toString();
+    }
+
+    static DirectMethodHandleDesc staticHandle(String owner, String name, String desc) {
+        return MethodHandleDesc.ofMethod(
+                DirectMethodHandleDesc.Kind.STATIC,
+                ClassDesc.ofInternalName(owner),
+                name,
+                MethodTypeDesc.ofDescriptor(desc));
+    }
+
+    static DirectMethodHandleDesc staticHandle(
+            String owner, String name, String desc, boolean isInterface) {
+        return MethodHandleDesc.ofMethod(
+                isInterface
+                        ? DirectMethodHandleDesc.Kind.INTERFACE_STATIC
+                        : DirectMethodHandleDesc.Kind.STATIC,
+                ClassDesc.ofInternalName(owner),
+                name,
+                MethodTypeDesc.ofDescriptor(desc));
+    }
+
+    static DirectMethodHandleDesc virtualHandle(String owner, String name, String desc) {
+        return MethodHandleDesc.ofMethod(
+                DirectMethodHandleDesc.Kind.VIRTUAL,
+                ClassDesc.ofInternalName(owner),
+                name,
+                MethodTypeDesc.ofDescriptor(desc));
+    }
+
+    static DirectMethodHandleDesc specialHandle(String owner, String name, String desc) {
+        return MethodHandleDesc.ofMethod(
+                DirectMethodHandleDesc.Kind.SPECIAL,
+                ClassDesc.ofInternalName(owner),
+                name,
+                MethodTypeDesc.ofDescriptor(desc));
+    }
+
+    static DirectMethodHandleDesc interfaceVirtualHandle(String owner, String name, String desc) {
+        return MethodHandleDesc.ofMethod(
+                DirectMethodHandleDesc.Kind.INTERFACE_VIRTUAL,
+                ClassDesc.ofInternalName(owner),
+                name,
+                MethodTypeDesc.ofDescriptor(desc));
+    }
+
+    static DirectMethodHandleDesc constructorHandle(String owner, String desc) {
+        return MethodHandleDesc.ofConstructor(
+                ClassDesc.ofInternalName(owner),
+                MethodTypeDesc.ofDescriptor(desc).parameterArray());
+    }
+
     /**
      * Annotates a compiler-generated public JVM member with {@code @BabbleGenerated} ({@code
      * RetentionPolicy.CLASS}) so coverage tools such as JaCoCo exclude it automatically.
      */
-    static void markGenerated(MethodVisitor mv) {
-        mv.visitAnnotation(BABBLE_GENERATED_DESC, false).visitEnd();
+    static void markGenerated(JvmCodeWriter mv) {
+        mv.markGenerated();
     }
 
     /**
@@ -107,53 +189,41 @@ final class JvmPrimitives {
     static final String METHOD_DESCRIPTOR =
             "([Ljava/lang/Object;[Ljava/lang/String;L" + CALL_SITE + ";)Ljava/lang/Object;";
 
-    static final Handle METAFACTORY =
-            new Handle(
-                    H_INVOKESTATIC,
-                    Type.getInternalName(LambdaMetafactory.class),
+    static final DirectMethodHandleDesc METAFACTORY =
+            staticHandle(
+                    internalName(LambdaMetafactory.class),
                     "metafactory",
                     "(Ljava/lang/invoke/MethodHandles$Lookup;Ljava/lang/String;Ljava/lang/invoke/MethodType;"
-                            + "Ljava/lang/invoke/MethodType;Ljava/lang/invoke/MethodHandle;Ljava/lang/invoke/MethodType;)Ljava/lang/invoke/CallSite;",
-                    false);
+                            + "Ljava/lang/invoke/MethodType;Ljava/lang/invoke/MethodHandle;Ljava/lang/invoke/MethodType;)Ljava/lang/invoke/CallSite;");
 
     static final String BOOTSTRAP = RUNTIME + "Bootstrap";
-    static final Handle SELECT_BOOTSTRAP =
-            new Handle(
-                    H_INVOKESTATIC,
+    static final DirectMethodHandleDesc SELECT_BOOTSTRAP =
+            staticHandle(
                     BOOTSTRAP,
                     "select",
                     "(Ljava/lang/invoke/MethodHandles$Lookup;Ljava/lang/String;Ljava/lang/invoke/MethodType;"
-                            + "Ljava/lang/String;Ljava/lang/String;)Ljava/lang/invoke/CallSite;",
-                    false);
-    static final Handle NAME_BOOTSTRAP =
-            new Handle(
-                    H_INVOKESTATIC,
+                            + "Ljava/lang/String;Ljava/lang/String;)Ljava/lang/invoke/CallSite;");
+    static final DirectMethodHandleDesc NAME_BOOTSTRAP =
+            staticHandle(
                     BOOTSTRAP,
                     "name",
                     "(Ljava/lang/invoke/MethodHandles$Lookup;Ljava/lang/String;Ljava/lang/invoke/MethodType;"
-                            + "Ljava/lang/String;)Ljava/lang/invoke/CallSite;",
-                    false);
-    static final Handle CALL_BOOTSTRAP =
-            new Handle(
-                    H_INVOKESTATIC,
+                            + "Ljava/lang/String;)Ljava/lang/invoke/CallSite;");
+    static final DirectMethodHandleDesc CALL_BOOTSTRAP =
+            staticHandle(
                     BOOTSTRAP,
                     "call",
-                    "(Ljava/lang/invoke/MethodHandles$Lookup;Ljava/lang/String;Ljava/lang/invoke/MethodType;)Ljava/lang/invoke/CallSite;",
-                    false);
-    static final Handle TYPED_CALL_BOOTSTRAP =
-            new Handle(
-                    H_INVOKESTATIC,
+                    "(Ljava/lang/invoke/MethodHandles$Lookup;Ljava/lang/String;Ljava/lang/invoke/MethodType;)Ljava/lang/invoke/CallSite;");
+    static final DirectMethodHandleDesc TYPED_CALL_BOOTSTRAP =
+            staticHandle(
                     BOOTSTRAP,
                     "typedCall",
-                    "(Ljava/lang/invoke/MethodHandles$Lookup;Ljava/lang/String;Ljava/lang/invoke/MethodType;)Ljava/lang/invoke/CallSite;",
-                    false);
-    static final Handle TYPED_CALL_OPT_BOOTSTRAP =
-            new Handle(
-                    H_INVOKESTATIC,
+                    "(Ljava/lang/invoke/MethodHandles$Lookup;Ljava/lang/String;Ljava/lang/invoke/MethodType;)Ljava/lang/invoke/CallSite;");
+    static final DirectMethodHandleDesc TYPED_CALL_OPT_BOOTSTRAP =
+            staticHandle(
                     BOOTSTRAP,
                     "typedCallOpt",
-                    "(Ljava/lang/invoke/MethodHandles$Lookup;Ljava/lang/String;Ljava/lang/invoke/MethodType;I)Ljava/lang/invoke/CallSite;",
-                    false);
+                    "(Ljava/lang/invoke/MethodHandles$Lookup;Ljava/lang/String;Ljava/lang/invoke/MethodType;I)Ljava/lang/invoke/CallSite;");
 
     // ---------------------------------------------------------------- descriptors
 
@@ -168,6 +238,20 @@ final class JvmPrimitives {
             case BOOL -> "Z";
             case CHAR -> "C";
             case NONE -> "Ljava/lang/Object;";
+        };
+    }
+
+    static TypeKind jvmTypeKind(PrimitiveKind kind) {
+        return switch (kind) {
+            case BYTE -> TypeKind.BYTE;
+            case SHORT -> TypeKind.SHORT;
+            case INT -> TypeKind.INT;
+            case LONG -> TypeKind.LONG;
+            case FLOAT -> TypeKind.FLOAT;
+            case DOUBLE -> TypeKind.DOUBLE;
+            case BOOL -> TypeKind.BOOLEAN;
+            case CHAR -> TypeKind.CHAR;
+            case NONE -> TypeKind.REFERENCE;
         };
     }
 
@@ -187,150 +271,75 @@ final class JvmPrimitives {
 
     // ---------------------------------------------------------------- stack & local opcodes
 
-    static void loadKindOn(MethodVisitor m, PrimitiveKind kind, int slot) {
-        int op =
-                switch (kind) {
-                    case BYTE, SHORT, INT, BOOL, CHAR -> ILOAD;
-                    case LONG -> LLOAD;
-                    case FLOAT -> FLOAD;
-                    case DOUBLE -> DLOAD;
-                    case NONE -> ALOAD;
-                };
-        m.visitVarInsn(op, slot);
+    static void loadKindOn(JvmCodeWriter m, PrimitiveKind kind, int slot) {
+        m.loadLocal(jvmTypeKind(kind), slot);
     }
 
-    static void storeKindOn(MethodVisitor m, PrimitiveKind kind, int slot) {
-        int op =
-                switch (kind) {
-                    case BYTE, SHORT, INT, BOOL, CHAR -> ISTORE;
-                    case LONG -> LSTORE;
-                    case FLOAT -> FSTORE;
-                    case DOUBLE -> DSTORE;
-                    case NONE -> ASTORE;
-                };
-        m.visitVarInsn(op, slot);
+    static void storeKindOn(JvmCodeWriter m, PrimitiveKind kind, int slot) {
+        m.storeLocal(jvmTypeKind(kind), slot);
     }
 
-    static void dupOn(MethodVisitor m, PrimitiveKind kind) {
-        m.visitInsn(kind.slots() == 2 ? DUP2 : DUP);
-    }
-
-    static void popOn(MethodVisitor m, PrimitiveKind kind) {
-        m.visitInsn(kind.slots() == 2 ? POP2 : POP);
-    }
-
-    static int returnInsn(PrimitiveKind kind) {
-        return switch (kind) {
-            case BYTE, SHORT, INT, BOOL, CHAR -> IRETURN;
-            case LONG -> LRETURN;
-            case FLOAT -> FRETURN;
-            case DOUBLE -> DRETURN;
-            case NONE -> ARETURN;
-        };
-    }
-
-    static void emitDefaultValueOn(MethodVisitor m, PrimitiveKind kind) {
-        switch (kind) {
-            case BYTE, SHORT, INT, BOOL, CHAR -> m.visitInsn(ICONST_0);
-            case LONG -> m.visitInsn(LCONST_0);
-            case FLOAT -> m.visitInsn(FCONST_0);
-            case DOUBLE -> m.visitInsn(DCONST_0);
-            case NONE -> m.visitInsn(ACONST_NULL);
+    static void dupOn(JvmCodeWriter m, PrimitiveKind kind) {
+        if (kind.slots() == 2) {
+            m.dup2();
+        } else {
+            m.dup();
         }
     }
 
-    static void boxOn(MethodVisitor m, PrimitiveKind kind) {
+    static void popOn(JvmCodeWriter m, PrimitiveKind kind) {
+        if (kind.slots() == 2) {
+            m.pop2();
+        } else {
+            m.pop();
+        }
+    }
+
+    static Opcode returnInsn(PrimitiveKind kind) {
+        return switch (kind) {
+            case BYTE, SHORT, INT, BOOL, CHAR -> Opcode.IRETURN;
+            case LONG -> Opcode.LRETURN;
+            case FLOAT -> Opcode.FRETURN;
+            case DOUBLE -> Opcode.DRETURN;
+            case NONE -> Opcode.ARETURN;
+        };
+    }
+
+    static void emitDefaultValueOn(JvmCodeWriter m, PrimitiveKind kind) {
         switch (kind) {
-            case BYTE ->
-                    m.visitMethodInsn(
-                            INVOKESTATIC,
-                            "java/lang/Byte",
-                            "valueOf",
-                            "(B)Ljava/lang/Byte;",
-                            false);
-            case SHORT ->
-                    m.visitMethodInsn(
-                            INVOKESTATIC,
-                            "java/lang/Short",
-                            "valueOf",
-                            "(S)Ljava/lang/Short;",
-                            false);
-            case INT ->
-                    m.visitMethodInsn(
-                            INVOKESTATIC,
-                            "java/lang/Integer",
-                            "valueOf",
-                            "(I)Ljava/lang/Integer;",
-                            false);
-            case LONG ->
-                    m.visitMethodInsn(
-                            INVOKESTATIC,
-                            "java/lang/Long",
-                            "valueOf",
-                            "(J)Ljava/lang/Long;",
-                            false);
-            case FLOAT ->
-                    m.visitMethodInsn(
-                            INVOKESTATIC,
-                            "java/lang/Float",
-                            "valueOf",
-                            "(F)Ljava/lang/Float;",
-                            false);
-            case DOUBLE ->
-                    m.visitMethodInsn(
-                            INVOKESTATIC,
-                            "java/lang/Double",
-                            "valueOf",
-                            "(D)Ljava/lang/Double;",
-                            false);
-            case BOOL ->
-                    m.visitMethodInsn(
-                            INVOKESTATIC,
-                            "java/lang/Boolean",
-                            "valueOf",
-                            "(Z)Ljava/lang/Boolean;",
-                            false);
+            case BYTE, SHORT, INT, BOOL, CHAR -> m.iconst_0();
+            case LONG -> m.lconst_0();
+            case FLOAT -> m.fconst_0();
+            case DOUBLE -> m.dconst_0();
+            case NONE -> m.aconst_null();
+        }
+    }
+
+    static void boxOn(JvmCodeWriter m, PrimitiveKind kind) {
+        switch (kind) {
+            case BYTE -> m.invokestatic("java/lang/Byte", "valueOf", "(B)Ljava/lang/Byte;");
+            case SHORT -> m.invokestatic("java/lang/Short", "valueOf", "(S)Ljava/lang/Short;");
+            case INT -> m.invokestatic("java/lang/Integer", "valueOf", "(I)Ljava/lang/Integer;");
+            case LONG -> m.invokestatic("java/lang/Long", "valueOf", "(J)Ljava/lang/Long;");
+            case FLOAT -> m.invokestatic("java/lang/Float", "valueOf", "(F)Ljava/lang/Float;");
+            case DOUBLE -> m.invokestatic("java/lang/Double", "valueOf", "(D)Ljava/lang/Double;");
+            case BOOL -> m.invokestatic("java/lang/Boolean", "valueOf", "(Z)Ljava/lang/Boolean;");
             case CHAR ->
-                    m.visitMethodInsn(
-                            INVOKESTATIC,
-                            "java/lang/Character",
-                            "valueOf",
-                            "(C)Ljava/lang/Character;",
-                            false);
+                    m.invokestatic("java/lang/Character", "valueOf", "(C)Ljava/lang/Character;");
             case NONE -> {}
         }
     }
 
-    static void unboxOn(MethodVisitor m, PrimitiveKind kind) {
+    static void unboxOn(JvmCodeWriter m, PrimitiveKind kind) {
         switch (kind) {
-            case BYTE ->
-                    m.visitMethodInsn(
-                            INVOKESTATIC, JAVA_TYPES, "unboxByte", "(Ljava/lang/Object;)B", false);
-            case SHORT ->
-                    m.visitMethodInsn(
-                            INVOKESTATIC, JAVA_TYPES, "unboxShort", "(Ljava/lang/Object;)S", false);
-            case INT ->
-                    m.visitMethodInsn(
-                            INVOKESTATIC, JAVA_TYPES, "unboxInt", "(Ljava/lang/Object;)I", false);
-            case LONG ->
-                    m.visitMethodInsn(
-                            INVOKESTATIC, JAVA_TYPES, "unboxLong", "(Ljava/lang/Object;)J", false);
-            case FLOAT ->
-                    m.visitMethodInsn(
-                            INVOKESTATIC, JAVA_TYPES, "unboxFloat", "(Ljava/lang/Object;)F", false);
-            case DOUBLE ->
-                    m.visitMethodInsn(
-                            INVOKESTATIC,
-                            JAVA_TYPES,
-                            "unboxDouble",
-                            "(Ljava/lang/Object;)D",
-                            false);
-            case BOOL ->
-                    m.visitMethodInsn(
-                            INVOKESTATIC, JAVA_TYPES, "unboxBool", "(Ljava/lang/Object;)Z", false);
-            case CHAR ->
-                    m.visitMethodInsn(
-                            INVOKESTATIC, JAVA_TYPES, "unboxChar", "(Ljava/lang/Object;)C", false);
+            case BYTE -> m.invokestatic(JAVA_TYPES, "unboxByte", "(Ljava/lang/Object;)B");
+            case SHORT -> m.invokestatic(JAVA_TYPES, "unboxShort", "(Ljava/lang/Object;)S");
+            case INT -> m.invokestatic(JAVA_TYPES, "unboxInt", "(Ljava/lang/Object;)I");
+            case LONG -> m.invokestatic(JAVA_TYPES, "unboxLong", "(Ljava/lang/Object;)J");
+            case FLOAT -> m.invokestatic(JAVA_TYPES, "unboxFloat", "(Ljava/lang/Object;)F");
+            case DOUBLE -> m.invokestatic(JAVA_TYPES, "unboxDouble", "(Ljava/lang/Object;)D");
+            case BOOL -> m.invokestatic(JAVA_TYPES, "unboxBool", "(Ljava/lang/Object;)Z");
+            case CHAR -> m.invokestatic(JAVA_TYPES, "unboxChar", "(Ljava/lang/Object;)C");
             case NONE -> {}
         }
     }
@@ -354,7 +363,7 @@ final class JvmPrimitives {
         return kind.numericRank();
     }
 
-    static boolean emitPrimitiveWidening(MethodVisitor m, PrimitiveKind from, PrimitiveKind to) {
+    static boolean emitPrimitiveWidening(JvmCodeWriter m, PrimitiveKind from, PrimitiveKind to) {
         if (from == to) {
             return true;
         }
@@ -369,9 +378,9 @@ final class JvmPrimitives {
         if (f <= 2) {
             switch (to) {
                 case BYTE, SHORT, INT -> {}
-                case LONG -> m.visitInsn(I2L);
-                case FLOAT -> m.visitInsn(I2F);
-                case DOUBLE -> m.visitInsn(I2D);
+                case LONG -> m.insn(Opcode.I2L);
+                case FLOAT -> m.insn(Opcode.I2F);
+                case DOUBLE -> m.insn(Opcode.I2D);
                 default -> {
                     return false;
                 }
@@ -380,8 +389,8 @@ final class JvmPrimitives {
         }
         if (from == PrimitiveKind.LONG) {
             switch (to) {
-                case FLOAT -> m.visitInsn(L2F);
-                case DOUBLE -> m.visitInsn(L2D);
+                case FLOAT -> m.insn(Opcode.L2F);
+                case DOUBLE -> m.insn(Opcode.L2D);
                 default -> {
                     return false;
                 }
@@ -389,13 +398,13 @@ final class JvmPrimitives {
             return true;
         }
         if (from == PrimitiveKind.FLOAT && to == PrimitiveKind.DOUBLE) {
-            m.visitInsn(F2D);
+            m.insn(Opcode.F2D);
             return true;
         }
         return false;
     }
 
-    static void emitAdaptKind(MethodVisitor m, PrimitiveKind from, PrimitiveKind to) {
+    static void emitAdaptKind(JvmCodeWriter m, PrimitiveKind from, PrimitiveKind to) {
         if (from == to) {
             return;
         }
@@ -409,41 +418,36 @@ final class JvmPrimitives {
         if (from == PrimitiveKind.NONE) {
             switch (to) {
                 case BYTE -> {
-                    m.visitTypeInsn(CHECKCAST, "java/lang/Number");
-                    m.visitMethodInsn(INVOKEVIRTUAL, "java/lang/Number", "byteValue", "()B", false);
+                    m.checkcast("java/lang/Number");
+                    m.invokevirtual("java/lang/Number", "byteValue", "()B");
                 }
                 case SHORT -> {
-                    m.visitTypeInsn(CHECKCAST, "java/lang/Number");
-                    m.visitMethodInsn(
-                            INVOKEVIRTUAL, "java/lang/Number", "shortValue", "()S", false);
+                    m.checkcast("java/lang/Number");
+                    m.invokevirtual("java/lang/Number", "shortValue", "()S");
                 }
                 case INT -> {
-                    m.visitTypeInsn(CHECKCAST, "java/lang/Number");
-                    m.visitMethodInsn(INVOKEVIRTUAL, "java/lang/Number", "intValue", "()I", false);
+                    m.checkcast("java/lang/Number");
+                    m.invokevirtual("java/lang/Number", "intValue", "()I");
                 }
                 case LONG -> {
-                    m.visitTypeInsn(CHECKCAST, "java/lang/Number");
-                    m.visitMethodInsn(INVOKEVIRTUAL, "java/lang/Number", "longValue", "()J", false);
+                    m.checkcast("java/lang/Number");
+                    m.invokevirtual("java/lang/Number", "longValue", "()J");
                 }
                 case FLOAT -> {
-                    m.visitTypeInsn(CHECKCAST, "java/lang/Number");
-                    m.visitMethodInsn(
-                            INVOKEVIRTUAL, "java/lang/Number", "floatValue", "()F", false);
+                    m.checkcast("java/lang/Number");
+                    m.invokevirtual("java/lang/Number", "floatValue", "()F");
                 }
                 case DOUBLE -> {
-                    m.visitTypeInsn(CHECKCAST, "java/lang/Number");
-                    m.visitMethodInsn(
-                            INVOKEVIRTUAL, "java/lang/Number", "doubleValue", "()D", false);
+                    m.checkcast("java/lang/Number");
+                    m.invokevirtual("java/lang/Number", "doubleValue", "()D");
                 }
                 case BOOL -> {
-                    m.visitTypeInsn(CHECKCAST, "java/lang/Boolean");
-                    m.visitMethodInsn(
-                            INVOKEVIRTUAL, "java/lang/Boolean", "booleanValue", "()Z", false);
+                    m.checkcast("java/lang/Boolean");
+                    m.invokevirtual("java/lang/Boolean", "booleanValue", "()Z");
                 }
                 case CHAR -> {
-                    m.visitTypeInsn(CHECKCAST, "java/lang/Character");
-                    m.visitMethodInsn(
-                            INVOKEVIRTUAL, "java/lang/Character", "charValue", "()C", false);
+                    m.checkcast("java/lang/Character");
+                    m.invokevirtual("java/lang/Character", "charValue", "()C");
                 }
                 case NONE -> {}
             }
@@ -453,22 +457,12 @@ final class JvmPrimitives {
         emitAdaptKind(m, PrimitiveKind.NONE, to);
     }
 
-    static void emitWidenBoxed(MethodVisitor m, int widenRank) {
+    static void emitWidenBoxed(JvmCodeWriter m, int widenRank) {
         if (widenRank == 5) {
-            m.visitMethodInsn(
-                    INVOKESTATIC,
-                    VALUES,
-                    "toDouble",
-                    "(Ljava/lang/Object;)Ljava/lang/Object;",
-                    false);
+            m.invokestatic(VALUES, "toDouble", "(Ljava/lang/Object;)Ljava/lang/Object;");
         } else if (widenRank >= 0) {
             ConstantPool.pushInt(m, widenRank);
-            m.visitMethodInsn(
-                    INVOKESTATIC,
-                    VALUES,
-                    "widenNumeric",
-                    "(Ljava/lang/Object;I)Ljava/lang/Object;",
-                    false);
+            m.invokestatic(VALUES, "widenNumeric", "(Ljava/lang/Object;I)Ljava/lang/Object;");
         }
     }
 
@@ -484,12 +478,12 @@ final class JvmPrimitives {
         return PrimitiveKind.NONE;
     }
 
-    static void emitPushClassConstant(MethodVisitor m, Class<?> cls) {
+    static void emitPushClassConstant(JvmCodeWriter m, Class<?> cls) {
         if (cls.isPrimitive()) {
-            String wrapper = Type.getInternalName(JavaTypes.box(cls));
-            m.visitFieldInsn(GETSTATIC, wrapper, "TYPE", "Ljava/lang/Class;");
+            String wrapper = internalName(JavaTypes.box(cls));
+            m.getstatic(wrapper, "TYPE", "Ljava/lang/Class;");
         } else {
-            m.visitLdcInsn(Type.getType(cls));
+            m.ldc(classDesc(cls));
         }
     }
 
@@ -529,28 +523,28 @@ final class JvmPrimitives {
     }
 
     private static void emitJumpIfBridgeArgPresent(
-            MethodVisitor m,
+            JvmCodeWriter m,
             LoweringTargets.FunctionSignature sig,
             int maskSlot,
             int optBit,
-            Label present) {
+            JvmLabel present) {
         if (sig.isLongOptionalMask()) {
-            m.visitVarInsn(LLOAD, maskSlot);
-            m.visitLdcInsn(1L << optBit);
-            m.visitInsn(LAND);
-            m.visitInsn(LCONST_0);
-            m.visitInsn(LCMP);
-            m.visitJumpInsn(IFEQ, present);
+            m.lload(maskSlot);
+            m.ldc(1L << optBit);
+            m.insn(Opcode.LAND);
+            m.lconst_0();
+            m.insn(Opcode.LCMP);
+            m.ifeq(present);
         } else {
-            m.visitVarInsn(ILOAD, maskSlot);
+            m.iload(maskSlot);
             ConstantPool.pushInt(m, 1 << optBit);
-            m.visitInsn(IAND);
-            m.visitJumpInsn(IFEQ, present);
+            m.insn(Opcode.IAND);
+            m.ifeq(present);
         }
     }
 
     static void emitLoadBridgeArgBoxed(
-            MethodVisitor m, LoweringTargets.FunctionSignature sig, int[] paramSlots, int index) {
+            JvmCodeWriter m, LoweringTargets.FunctionSignature sig, int[] paramSlots, int index) {
         PrimitiveKind pk = sig.parameterKinds()[index];
         int optBit = sig.optionalOrdinal(index);
         if (optBit < 0) {
@@ -559,19 +553,19 @@ final class JvmPrimitives {
             return;
         }
         int maskSlot = bridgeMaskSlot(sig);
-        Label present = new Label();
-        Label done = new Label();
+        JvmLabel present = new JvmLabel();
+        JvmLabel done = new JvmLabel();
         emitJumpIfBridgeArgPresent(m, sig, maskSlot, optBit, present);
-        m.visitFieldInsn(GETSTATIC, ARGUMENTS, "MISSING", "Ljava/lang/Object;");
-        m.visitJumpInsn(GOTO, done);
-        m.visitLabel(present);
+        m.getstatic(ARGUMENTS, "MISSING", "Ljava/lang/Object;");
+        m.goto_(done);
+        m.labelBinding(present);
         loadKindOn(m, pk, paramSlots[index]);
         boxOn(m, pk);
-        m.visitLabel(done);
+        m.labelBinding(done);
     }
 
     static void emitRemapBridgeMask(
-            MethodVisitor m,
+            JvmCodeWriter m,
             ConstantPool cp,
             LoweringTargets.FunctionSignature sig,
             HirFunction fn,
@@ -593,7 +587,7 @@ final class JvmPrimitives {
     }
 
     static void emitRemapSignatureMask(
-            MethodVisitor m,
+            JvmCodeWriter m,
             ConstantPool cp,
             LoweringTargets.FunctionSignature fromSig,
             LoweringTargets.FunctionSignature toSig,
@@ -614,7 +608,7 @@ final class JvmPrimitives {
     }
 
     private static void emitRemapOrdinalMask(
-            MethodVisitor m,
+            JvmCodeWriter m,
             ConstantPool cp,
             boolean fromHasMask,
             boolean fromIsLong,
@@ -633,30 +627,34 @@ final class JvmPrimitives {
             return;
         }
         if (incomingCount == toOpt.length && java.util.Arrays.equals(fromOpt, toOpt)) {
-            m.visitVarInsn(fromIsLong ? LLOAD : ILOAD, fromMaskSlot);
+            if (fromIsLong) {
+                m.lload(fromMaskSlot);
+            } else {
+                m.iload(fromMaskSlot);
+            }
             if (fromIsLong != toIsLong) {
-                m.visitInsn(fromIsLong ? L2I : I2L);
+                m.insn(fromIsLong ? Opcode.L2I : Opcode.I2L);
             }
             return;
         }
         if (fromIsLong) {
-            m.visitVarInsn(LLOAD, fromMaskSlot);
+            m.lload(fromMaskSlot);
         } else {
-            m.visitVarInsn(ILOAD, fromMaskSlot);
-            m.visitInsn(I2L);
+            m.iload(fromMaskSlot);
+            m.insn(Opcode.I2L);
         }
         cp.emitBooleanArray(m, fromOpt);
         cp.emitBooleanArray(m, toOpt);
         ConstantPool.pushInt(m, incomingCount);
         if (toIsLong) {
-            m.visitMethodInsn(INVOKESTATIC, ARGUMENTS, "remapOrdinalMask", "(J[Z[ZI)J", false);
+            m.invokestatic(ARGUMENTS, "remapOrdinalMask", "(J[Z[ZI)J");
         } else {
-            m.visitMethodInsn(INVOKESTATIC, ARGUMENTS, "remapOrdinalMaskInt", "(J[Z[ZI)I", false);
+            m.invokestatic(ARGUMENTS, "remapOrdinalMaskInt", "(J[Z[ZI)I");
         }
     }
 
     static void emitAdaptBridgeArg(
-            MethodVisitor m,
+            JvmCodeWriter m,
             LoweringTargets.FunctionSignature sig,
             int[] paramSlots,
             int index,
@@ -677,39 +675,39 @@ final class JvmPrimitives {
             return;
         }
         int maskSlot = bridgeMaskSlot(sig);
-        Label present = new Label();
-        Label done = new Label();
+        JvmLabel present = new JvmLabel();
+        JvmLabel done = new JvmLabel();
         emitJumpIfBridgeArgPresent(m, sig, maskSlot, optBit, present);
         emitDefaultValueOn(m, toK);
-        m.visitJumpInsn(GOTO, done);
-        m.visitLabel(present);
+        m.goto_(done);
+        m.labelBinding(present);
         loadKindOn(m, fromK, paramSlots[index]);
         emitAdaptKind(m, fromK, toK);
         if (toK == PrimitiveKind.NONE && widenRank >= 0) {
             emitWidenBoxed(m, widenRank);
         }
-        m.visitLabel(done);
+        m.labelBinding(done);
     }
 
     static void packBridgeArgsArray(
-            MethodVisitor m, LoweringTargets.FunctionSignature sig, int[] paramSlots) {
+            JvmCodeWriter m, LoweringTargets.FunctionSignature sig, int[] paramSlots) {
         PrimitiveKind[] kinds = sig.parameterKinds();
         if (kinds.length == 0) {
-            m.visitFieldInsn(GETSTATIC, ARGUMENTS, "NONE", "[Ljava/lang/Object;");
+            m.getstatic(ARGUMENTS, "NONE", "[Ljava/lang/Object;");
             return;
         }
         ConstantPool.pushInt(m, kinds.length);
-        m.visitTypeInsn(ANEWARRAY, OBJECT);
+        m.anewarray(OBJECT);
         for (int i = 0; i < kinds.length; i++) {
-            m.visitInsn(DUP);
+            m.dup();
             ConstantPool.pushInt(m, i);
             emitLoadBridgeArgBoxed(m, sig, paramSlots, i);
-            m.visitInsn(AASTORE);
+            m.aastore();
         }
     }
 
     private static void emitLoadPrimitiveBridgeArg(
-            MethodVisitor m,
+            JvmCodeWriter m,
             PrimitiveKind fromKind,
             int slot,
             PrimitiveKind targetKind,
@@ -724,7 +722,7 @@ final class JvmPrimitives {
     }
 
     static void emitLoadJavaBridgeArg(
-            MethodVisitor m,
+            JvmCodeWriter m,
             Class<?> pType,
             int slot,
             PrimitiveKind targetKind,
@@ -735,7 +733,7 @@ final class JvmPrimitives {
             emitLoadPrimitiveBridgeArg(m, pk, slot, targetKind, widenRank);
             return;
         }
-        m.visitVarInsn(ALOAD, slot);
+        m.aload(slot);
         if (pType != String.class
                 && pType != Byte.class
                 && pType != Short.class
@@ -745,21 +743,12 @@ final class JvmPrimitives {
                 && pType != Double.class
                 && pType != Boolean.class
                 && pType != Character.class) {
-            m.visitMethodInsn(
-                    INVOKESTATIC,
-                    VALUES,
-                    "fromJava",
-                    "(Ljava/lang/Object;)Ljava/lang/Object;",
-                    false);
+            m.invokestatic(VALUES, "fromJava", "(Ljava/lang/Object;)Ljava/lang/Object;");
         }
         if (checkedDesc != null) {
-            m.visitLdcInsn(checkedDesc);
-            m.visitMethodInsn(
-                    INVOKESTATIC,
-                    TYPES,
-                    "check",
-                    "(Ljava/lang/Object;Ljava/lang/String;)Ljava/lang/Object;",
-                    false);
+            m.ldc(checkedDesc);
+            m.invokestatic(
+                    TYPES, "check", "(Ljava/lang/Object;Ljava/lang/String;)Ljava/lang/Object;");
         }
         if (targetKind == PrimitiveKind.NONE && widenRank >= 0) {
             emitWidenBoxed(m, widenRank);
@@ -769,21 +758,21 @@ final class JvmPrimitives {
     }
 
     static void emitPackJavaBridgeArgs(
-            MethodVisitor m, Class<?>[] paramTypes, int[] javaParamSlots, String[] checkedDescs) {
+            JvmCodeWriter m, Class<?>[] paramTypes, int[] javaParamSlots, String[] checkedDescs) {
         if (paramTypes.length == 0) {
-            m.visitFieldInsn(GETSTATIC, ARGUMENTS, "NONE", "[Ljava/lang/Object;");
+            m.getstatic(ARGUMENTS, "NONE", "[Ljava/lang/Object;");
             return;
         }
         ConstantPool.pushInt(m, paramTypes.length);
-        m.visitTypeInsn(ANEWARRAY, OBJECT);
+        m.anewarray(OBJECT);
         for (int i = 0; i < paramTypes.length; i++) {
-            m.visitInsn(DUP);
+            m.dup();
             ConstantPool.pushInt(m, i);
             String checked =
                     checkedDescs != null && i < checkedDescs.length ? checkedDescs[i] : null;
             emitLoadJavaBridgeArg(
                     m, paramTypes[i], javaParamSlots[i], PrimitiveKind.NONE, -1, checked);
-            m.visitInsn(AASTORE);
+            m.aastore();
         }
     }
 
@@ -796,84 +785,79 @@ final class JvmPrimitives {
      * {@link java.lang.ScopedValue} and re-enters the bridge method.
      */
     static void emitBridgeScopedRuntimeGuard(
-            MethodVisitor m,
+            JvmCodeWriter m,
             String ownerInternal,
             String methodName,
             String jvmDesc,
             Class<?>[] paramTypes,
             int[] javaParamSlots,
             Class<?> retType) {
-        Label fastPath = new Label();
-        Label popAndFastPath = new Label();
-        m.visitMethodInsn(
-                INVOKESTATIC, SCRIPT_RUNTIME, "currentOrNull", "()L" + SCRIPT_RUNTIME + ";", false);
-        m.visitJumpInsn(IFNONNULL, fastPath);
-        m.visitVarInsn(ALOAD, 0);
-        m.visitFieldInsn(GETFIELD, ownerInternal, "$babble$rt", "L" + SCRIPT_RUNTIME + ";");
-        m.visitInsn(DUP);
-        m.visitJumpInsn(IFNULL, popAndFastPath);
-        m.visitVarInsn(ALOAD, 0);
+        JvmLabel fastPath = new JvmLabel();
+        JvmLabel popAndFastPath = new JvmLabel();
+        m.invokestatic(SCRIPT_RUNTIME, "currentOrNull", "()L" + SCRIPT_RUNTIME + ";");
+        m.ifnonnull(fastPath);
+        m.aload(0);
+        m.getfield(ownerInternal, "$babble$rt", "L" + SCRIPT_RUNTIME + ";");
+        m.dup();
+        m.ifnull(popAndFastPath);
+        m.aload(0);
         StringBuilder captureDesc = new StringBuilder("(L").append(ownerInternal).append(';');
         for (int i = 0; i < paramTypes.length; i++) {
             Class<?> pt = paramTypes[i];
             loadKindOn(m, javaPrimitiveKind(pt), javaParamSlots[i]);
-            captureDesc.append(Type.getDescriptor(pt));
+            captureDesc.append(descriptor(pt));
         }
-        Handle selfHandle = new Handle(H_INVOKEVIRTUAL, ownerInternal, methodName, jvmDesc, false);
+        DirectMethodHandleDesc selfHandle = virtualHandle(ownerInternal, methodName, jvmDesc);
         if (retType == void.class) {
             captureDesc.append(")L").append(SCRIPT_RUNTIME).append("$ThrowingAction;");
-            m.visitInvokeDynamicInsn(
+            m.invokedynamic(
                     "run",
                     captureDesc.toString(),
                     METAFACTORY,
-                    Type.getMethodType("()V"),
+                    MethodTypeDesc.ofDescriptor("()V"),
                     selfHandle,
-                    Type.getMethodType("()V"));
-            m.visitMethodInsn(
-                    INVOKESTATIC,
+                    MethodTypeDesc.ofDescriptor("()V"));
+            m.invokestatic(
                     SCRIPT_RUNTIME,
                     "runBridge",
-                    "(L" + SCRIPT_RUNTIME + ";L" + SCRIPT_RUNTIME + "$ThrowingAction;)V",
-                    false);
-            m.visitInsn(RETURN);
+                    "(L" + SCRIPT_RUNTIME + ";L" + SCRIPT_RUNTIME + "$ThrowingAction;)V");
+            m.return_();
         } else {
             captureDesc.append(")Ljava/lang/ScopedValue$CallableOp;");
-            m.visitInvokeDynamicInsn(
+            m.invokedynamic(
                     "call",
                     captureDesc.toString(),
                     METAFACTORY,
-                    Type.getMethodType("()Ljava/lang/Object;"),
+                    MethodTypeDesc.ofDescriptor("()Ljava/lang/Object;"),
                     selfHandle,
-                    Type.getMethodType("()Ljava/lang/Object;"));
-            m.visitMethodInsn(
-                    INVOKESTATIC,
+                    MethodTypeDesc.ofDescriptor("()Ljava/lang/Object;"));
+            m.invokestatic(
                     SCRIPT_RUNTIME,
                     "callBridge",
                     "(L"
                             + SCRIPT_RUNTIME
-                            + ";Ljava/lang/ScopedValue$CallableOp;)Ljava/lang/Object;",
-                    false);
+                            + ";Ljava/lang/ScopedValue$CallableOp;)Ljava/lang/Object;");
             PrimitiveKind retKind = javaPrimitiveKind(retType);
             if (retKind.isPrimitive()) {
                 unboxWrapperOnStack(m, retKind);
-                m.visitInsn(returnInsn(retKind));
+                m.insn(returnInsn(retKind));
             } else {
                 if (retType != Object.class) {
-                    m.visitTypeInsn(CHECKCAST, Type.getInternalName(retType));
+                    m.checkcast(internalName(retType));
                 }
-                m.visitInsn(ARETURN);
+                m.areturn();
             }
         }
-        m.visitLabel(popAndFastPath);
-        m.visitInsn(POP);
-        m.visitLabel(fastPath);
+        m.labelBinding(popAndFastPath);
+        m.pop();
+        m.labelBinding(fastPath);
     }
 
     static void emitReturnToJava(
-            MethodVisitor m, PrimitiveKind fromKind, Class<?> retType, String description) {
+            JvmCodeWriter m, PrimitiveKind fromKind, Class<?> retType, String description) {
         if (retType == void.class) {
-            m.visitInsn(fromKind.slots() == 2 ? POP2 : POP);
-            m.visitInsn(RETURN);
+            popOn(m, fromKind);
+            m.return_();
             return;
         }
         PrimitiveKind retKind = javaPrimitiveKind(retType);
@@ -882,63 +866,61 @@ final class JvmPrimitives {
                     || (isNumericKind(fromKind)
                             && isNumericKind(retKind)
                             && emitPrimitiveWidening(m, fromKind, retKind))) {
-                m.visitInsn(returnInsn(retKind));
+                m.insn(returnInsn(retKind));
                 return;
             }
         }
         boxOn(m, fromKind);
         emitPushClassConstant(m, retType);
         ConstantPool.pushString(m, description);
-        m.visitMethodInsn(
-                INVOKESTATIC,
+        m.invokestatic(
                 JAVA_TYPES,
                 "convertResult",
-                "(Ljava/lang/Object;Ljava/lang/Class;Ljava/lang/String;)Ljava/lang/Object;",
-                false);
+                "(Ljava/lang/Object;Ljava/lang/Class;Ljava/lang/String;)Ljava/lang/Object;");
         if (retKind.isPrimitive()) {
             unboxWrapperOnStack(m, retKind);
-            m.visitInsn(returnInsn(retKind));
+            m.insn(returnInsn(retKind));
         } else {
             if (retType != Object.class) {
-                m.visitTypeInsn(CHECKCAST, Type.getInternalName(retType));
+                m.checkcast(internalName(retType));
             }
-            m.visitInsn(ARETURN);
+            m.areturn();
         }
     }
 
-    private static void unboxWrapperOnStack(MethodVisitor m, PrimitiveKind retKind) {
+    private static void unboxWrapperOnStack(JvmCodeWriter m, PrimitiveKind retKind) {
         switch (retKind) {
             case INT -> {
-                m.visitTypeInsn(CHECKCAST, "java/lang/Integer");
-                m.visitMethodInsn(INVOKEVIRTUAL, "java/lang/Integer", "intValue", "()I", false);
+                m.checkcast("java/lang/Integer");
+                m.invokevirtual("java/lang/Integer", "intValue", "()I");
             }
             case DOUBLE -> {
-                m.visitTypeInsn(CHECKCAST, "java/lang/Double");
-                m.visitMethodInsn(INVOKEVIRTUAL, "java/lang/Double", "doubleValue", "()D", false);
+                m.checkcast("java/lang/Double");
+                m.invokevirtual("java/lang/Double", "doubleValue", "()D");
             }
             case BOOL -> {
-                m.visitTypeInsn(CHECKCAST, "java/lang/Boolean");
-                m.visitMethodInsn(INVOKEVIRTUAL, "java/lang/Boolean", "booleanValue", "()Z", false);
+                m.checkcast("java/lang/Boolean");
+                m.invokevirtual("java/lang/Boolean", "booleanValue", "()Z");
             }
             case LONG -> {
-                m.visitTypeInsn(CHECKCAST, "java/lang/Long");
-                m.visitMethodInsn(INVOKEVIRTUAL, "java/lang/Long", "longValue", "()J", false);
+                m.checkcast("java/lang/Long");
+                m.invokevirtual("java/lang/Long", "longValue", "()J");
             }
             case FLOAT -> {
-                m.visitTypeInsn(CHECKCAST, "java/lang/Float");
-                m.visitMethodInsn(INVOKEVIRTUAL, "java/lang/Float", "floatValue", "()F", false);
+                m.checkcast("java/lang/Float");
+                m.invokevirtual("java/lang/Float", "floatValue", "()F");
             }
             case SHORT -> {
-                m.visitTypeInsn(CHECKCAST, "java/lang/Short");
-                m.visitMethodInsn(INVOKEVIRTUAL, "java/lang/Short", "shortValue", "()S", false);
+                m.checkcast("java/lang/Short");
+                m.invokevirtual("java/lang/Short", "shortValue", "()S");
             }
             case BYTE -> {
-                m.visitTypeInsn(CHECKCAST, "java/lang/Byte");
-                m.visitMethodInsn(INVOKEVIRTUAL, "java/lang/Byte", "byteValue", "()B", false);
+                m.checkcast("java/lang/Byte");
+                m.invokevirtual("java/lang/Byte", "byteValue", "()B");
             }
             case CHAR -> {
-                m.visitTypeInsn(CHECKCAST, "java/lang/Character");
-                m.visitMethodInsn(INVOKEVIRTUAL, "java/lang/Character", "charValue", "()C", false);
+                m.checkcast("java/lang/Character");
+                m.invokevirtual("java/lang/Character", "charValue", "()C");
             }
             case NONE -> {}
         }

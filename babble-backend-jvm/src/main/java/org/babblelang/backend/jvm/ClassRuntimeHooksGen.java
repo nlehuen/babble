@@ -1,13 +1,11 @@
 package org.babblelang.backend.jvm;
 
+import static java.lang.classfile.ClassFile.*;
 import static org.babblelang.backend.jvm.JvmPrimitives.*;
-import static org.objectweb.asm.Opcodes.*;
 
+import java.lang.classfile.Opcode;
 import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.common.ClassShape;
-import org.objectweb.asm.ClassWriter;
-import org.objectweb.asm.Label;
-import org.objectweb.asm.MethodVisitor;
 
 /**
  * Generates {@link org.babblelang.runtime.jvm.BabbleCompiledObject} hooks, member dispatch tables,
@@ -35,7 +33,7 @@ final class ClassRuntimeHooksGen {
     }
 
     static void emitCompiledObjectFieldGetters(
-            ClassWriter writer,
+            JvmClassBuilder writer,
             String className,
             boolean singletonBabbleClass,
             boolean hasRtField) {
@@ -43,25 +41,20 @@ final class ClassRuntimeHooksGen {
     }
 
     static void emitCompiledObjectFieldGetters(
-            ClassWriter writer,
+            JvmClassBuilder writer,
             String className,
             boolean singletonBabbleClass,
             boolean perEvalEnum,
             boolean hasRtField) {
         if (perEvalEnum) {
-            MethodVisitor mv =
-                    writer.visitMethod(
+            JvmCodeWriter mv =
+                    writer.beginMethod(
                             ACC_PUBLIC | ACC_SYNTHETIC,
                             "$babble$class",
-                            "()L" + BABBLE_CLASS + ";",
-                            null,
-                            null);
+                            "()L" + BABBLE_CLASS + ";");
             markGenerated(mv);
-            mv.visitCode();
             ClassGen.emitLoadStaticBabbleClass(mv, className, true);
-            mv.visitInsn(ARETURN);
-            mv.visitMaxs(0, 0);
-            mv.visitEnd();
+            mv.areturn();
         } else if (singletonBabbleClass) {
             emitStaticFieldGetter(
                     writer,
@@ -91,267 +84,223 @@ final class ClassRuntimeHooksGen {
     }
 
     private static void emitStaticFieldGetter(
-            ClassWriter writer,
+            JvmClassBuilder writer,
             String className,
             String methodName,
             String methodDesc,
             String fieldName,
             String fieldDesc) {
-        MethodVisitor mv =
-                writer.visitMethod(ACC_PUBLIC | ACC_SYNTHETIC, methodName, methodDesc, null, null);
+        JvmCodeWriter mv = writer.beginMethod(ACC_PUBLIC | ACC_SYNTHETIC, methodName, methodDesc);
         markGenerated(mv);
-        mv.visitCode();
-        mv.visitFieldInsn(GETSTATIC, className, fieldName, fieldDesc);
-        mv.visitInsn(ARETURN);
-        mv.visitMaxs(0, 0);
-        mv.visitEnd();
+        mv.getstatic(className, fieldName, fieldDesc);
+        mv.areturn();
     }
 
     private static void emitFieldGetter(
-            ClassWriter writer,
+            JvmClassBuilder writer,
             String className,
             String methodName,
             String methodDesc,
             String fieldName,
             String fieldDesc) {
-        MethodVisitor mv =
-                writer.visitMethod(ACC_PUBLIC | ACC_SYNTHETIC, methodName, methodDesc, null, null);
+        JvmCodeWriter mv = writer.beginMethod(ACC_PUBLIC | ACC_SYNTHETIC, methodName, methodDesc);
         markGenerated(mv);
-        mv.visitCode();
-        mv.visitVarInsn(ALOAD, 0);
-        mv.visitFieldInsn(GETFIELD, className, fieldName, fieldDesc);
-        mv.visitInsn(ARETURN);
-        mv.visitMaxs(0, 0);
-        mv.visitEnd();
+        mv.aload(0);
+        mv.getfield(className, fieldName, fieldDesc);
+        mv.areturn();
     }
 
     private static void isMemberDefinedMethod(ClassGen gen) {
-        ClassWriter writer = gen.writer;
+        JvmClassBuilder writer = gen.writer;
         ClassShape shape = gen.shape;
         int[] primDefBits = gen.primDefBits;
         String name = gen.name;
-        MethodVisitor m =
-                writer.visitMethod(
-                        ACC_PUBLIC | ACC_SYNTHETIC, "$babble$isDefined", "(I)Z", null, null);
-        m.visitCode();
-        Label fallback = new Label();
+        JvmCodeWriter m =
+                writer.beginMethod(ACC_PUBLIC | ACC_SYNTHETIC, "$babble$isDefined", "(I)Z");
+        JvmLabel fallback = new JvmLabel();
         if (shape.memberCount() > 0) {
-            Label[] cases = new Label[shape.memberCount()];
+            JvmLabel[] cases = new JvmLabel[shape.memberCount()];
             for (int i = 0; i < cases.length; i++) {
-                cases[i] = new Label();
+                cases[i] = new JvmLabel();
             }
-            m.visitVarInsn(ILOAD, 1);
-            m.visitTableSwitchInsn(0, cases.length - 1, fallback, cases);
+            m.iload(1);
+            m.tableswitch(0, cases.length - 1, fallback, cases);
             for (int i = 0; i < cases.length; i++) {
-                m.visitLabel(cases[i]);
+                m.labelBinding(cases[i]);
                 int bit = primDefBits[i];
                 if (bit >= 0) {
-                    Label undef = new Label();
-                    m.visitVarInsn(ALOAD, 0);
-                    m.visitFieldInsn(GETFIELD, name, "$defined$" + (bit / 32), "I");
+                    JvmLabel undef = new JvmLabel();
+                    m.aload(0);
+                    m.getfield(name, "$defined$" + (bit / 32), "I");
                     ConstantPool.pushInt(m, 1 << (bit % 32));
-                    m.visitInsn(IAND);
-                    m.visitJumpInsn(IFEQ, undef);
-                    m.visitInsn(ICONST_1);
-                    m.visitInsn(IRETURN);
-                    m.visitLabel(undef);
-                    m.visitInsn(ICONST_0);
-                    m.visitInsn(IRETURN);
+                    m.insn(Opcode.IAND);
+                    m.ifeq(undef);
+                    m.iconst_1();
+                    m.ireturn();
+                    m.labelBinding(undef);
+                    m.iconst_0();
+                    m.ireturn();
                 } else {
-                    m.visitInsn(ICONST_1);
-                    m.visitInsn(IRETURN);
+                    m.iconst_1();
+                    m.ireturn();
                 }
             }
         }
-        m.visitLabel(fallback);
-        m.visitInsn(ICONST_1);
-        m.visitInsn(IRETURN);
-        m.visitMaxs(0, 0);
-        m.visitEnd();
+        m.labelBinding(fallback);
+        m.iconst_1();
+        m.ireturn();
     }
 
     private static void memberTable(ClassGen gen, String method, String descriptor, boolean set) {
-        ClassWriter writer = gen.writer;
+        JvmClassBuilder writer = gen.writer;
         ClassShape shape = gen.shape;
         String name = gen.name;
         PrimitiveKind[] memberKinds = gen.memberKinds;
         int[] primDefBits = gen.primDefBits;
-        MethodVisitor m =
-                writer.visitMethod(ACC_PUBLIC | ACC_SYNTHETIC, method, descriptor, null, null);
-        m.visitCode();
-        Label fallback = new Label();
+        JvmCodeWriter m = writer.beginMethod(ACC_PUBLIC | ACC_SYNTHETIC, method, descriptor);
+        JvmLabel fallback = new JvmLabel();
         if (shape.memberCount() > 0) {
-            Label[] cases = new Label[shape.memberCount()];
+            JvmLabel[] cases = new JvmLabel[shape.memberCount()];
             for (int i = 0; i < cases.length; i++) {
                 cases[i] =
                         (set && (gen.isFinalField(i) || gen.isStaticMethodMember(i)))
                                 ? fallback
-                                : new Label();
+                                : new JvmLabel();
             }
-            m.visitVarInsn(ILOAD, 1);
-            m.visitTableSwitchInsn(0, cases.length - 1, fallback, cases);
+            m.iload(1);
+            m.tableswitch(0, cases.length - 1, fallback, cases);
             for (int i = 0; i < cases.length; i++) {
                 if (set && (gen.isFinalField(i) || gen.isStaticMethodMember(i))) {
                     continue;
                 }
-                m.visitLabel(cases[i]);
+                m.labelBinding(cases[i]);
                 if (!set && gen.isStaticMethodMember(i)) {
                     gen.loadStaticMethodMember(m, i);
-                    m.visitInsn(ARETURN);
+                    m.areturn();
                     continue;
                 }
                 PrimitiveKind mk = memberKinds[i];
                 String desc = gen.fieldDescriptor(i);
                 if (set) {
-                    m.visitVarInsn(ALOAD, 0);
-                    m.visitVarInsn(ALOAD, 2);
+                    m.aload(0);
+                    m.aload(2);
                     switch (mk) {
                         case BYTE -> {
-                            m.visitTypeInsn(CHECKCAST, "java/lang/Number");
-                            m.visitMethodInsn(
-                                    INVOKEVIRTUAL, "java/lang/Number", "byteValue", "()B", false);
+                            m.checkcast("java/lang/Number");
+                            m.invokevirtual("java/lang/Number", "byteValue", "()B");
                         }
                         case SHORT -> {
-                            m.visitTypeInsn(CHECKCAST, "java/lang/Number");
-                            m.visitMethodInsn(
-                                    INVOKEVIRTUAL, "java/lang/Number", "shortValue", "()S", false);
+                            m.checkcast("java/lang/Number");
+                            m.invokevirtual("java/lang/Number", "shortValue", "()S");
                         }
                         case INT -> {
-                            m.visitTypeInsn(CHECKCAST, "java/lang/Integer");
-                            m.visitMethodInsn(
-                                    INVOKEVIRTUAL, "java/lang/Integer", "intValue", "()I", false);
+                            m.checkcast("java/lang/Integer");
+                            m.invokevirtual("java/lang/Integer", "intValue", "()I");
                         }
                         case LONG -> {
-                            m.visitTypeInsn(CHECKCAST, "java/lang/Number");
-                            m.visitMethodInsn(
-                                    INVOKEVIRTUAL, "java/lang/Number", "longValue", "()J", false);
+                            m.checkcast("java/lang/Number");
+                            m.invokevirtual("java/lang/Number", "longValue", "()J");
                         }
                         case FLOAT -> {
-                            m.visitTypeInsn(CHECKCAST, "java/lang/Number");
-                            m.visitMethodInsn(
-                                    INVOKEVIRTUAL, "java/lang/Number", "floatValue", "()F", false);
+                            m.checkcast("java/lang/Number");
+                            m.invokevirtual("java/lang/Number", "floatValue", "()F");
                         }
                         case DOUBLE -> {
-                            m.visitTypeInsn(CHECKCAST, "java/lang/Number");
-                            m.visitMethodInsn(
-                                    INVOKEVIRTUAL, "java/lang/Number", "doubleValue", "()D", false);
+                            m.checkcast("java/lang/Number");
+                            m.invokevirtual("java/lang/Number", "doubleValue", "()D");
                         }
                         case BOOL -> {
-                            m.visitTypeInsn(CHECKCAST, "java/lang/Boolean");
-                            m.visitMethodInsn(
-                                    INVOKEVIRTUAL,
-                                    "java/lang/Boolean",
-                                    "booleanValue",
-                                    "()Z",
-                                    false);
+                            m.checkcast("java/lang/Boolean");
+                            m.invokevirtual("java/lang/Boolean", "booleanValue", "()Z");
                         }
                         case CHAR -> {
-                            m.visitTypeInsn(CHECKCAST, "java/lang/Character");
-                            m.visitMethodInsn(
-                                    INVOKEVIRTUAL,
-                                    "java/lang/Character",
-                                    "charValue",
-                                    "()C",
-                                    false);
+                            m.checkcast("java/lang/Character");
+                            m.invokevirtual("java/lang/Character", "charValue", "()C");
                         }
                         case NONE -> JvmNominalTypes.emitCastFromObjectIfNominal(m, desc);
                     }
-                    m.visitFieldInsn(PUTFIELD, name, shape.member(i), desc);
+                    m.putfield(name, shape.member(i), desc);
                     gen.emitMarkDefined(m, 0, i);
-                    m.visitInsn(RETURN);
+                    m.return_();
                 } else {
                     if (primDefBits[i] >= 0) {
-                        Label undef = new Label();
-                        m.visitVarInsn(ALOAD, 0);
-                        m.visitFieldInsn(GETFIELD, name, "$defined$" + (primDefBits[i] / 32), "I");
+                        JvmLabel undef = new JvmLabel();
+                        m.aload(0);
+                        m.getfield(name, "$defined$" + (primDefBits[i] / 32), "I");
                         ConstantPool.pushInt(m, 1 << (primDefBits[i] % 32));
-                        m.visitInsn(IAND);
-                        m.visitJumpInsn(IFEQ, undef);
-                        m.visitVarInsn(ALOAD, 0);
-                        m.visitFieldInsn(GETFIELD, name, shape.member(i), desc);
+                        m.insn(Opcode.IAND);
+                        m.ifeq(undef);
+                        m.aload(0);
+                        m.getfield(name, shape.member(i), desc);
                         boxOn(m, mk);
-                        m.visitInsn(ARETURN);
-                        m.visitLabel(undef);
-                        m.visitFieldInsn(
-                                GETSTATIC,
-                                RUNTIME + "Undefined",
-                                "UNDEFINED",
-                                "L" + RUNTIME + "Undefined;");
-                        m.visitInsn(ARETURN);
+                        m.areturn();
+                        m.labelBinding(undef);
+                        m.getstatic(
+                                RUNTIME + "Undefined", "UNDEFINED", "L" + RUNTIME + "Undefined;");
+                        m.areturn();
                     } else {
-                        m.visitVarInsn(ALOAD, 0);
-                        m.visitFieldInsn(GETFIELD, name, shape.member(i), desc);
+                        m.aload(0);
+                        m.getfield(name, shape.member(i), desc);
                         boxOn(m, mk);
-                        m.visitInsn(ARETURN);
+                        m.areturn();
                     }
                 }
             }
         }
-        m.visitLabel(fallback);
+        m.labelBinding(fallback);
         if (set) {
-            m.visitInsn(RETURN);
+            m.return_();
         } else {
-            m.visitInsn(ACONST_NULL);
-            m.visitInsn(ARETURN);
+            m.aconst_null();
+            m.areturn();
         }
-        m.visitMaxs(0, 0);
-        m.visitEnd();
     }
 
     private static void emitEqualsMethod(ClassGen gen) {
-        ClassWriter writer = gen.writer;
+        JvmClassBuilder writer = gen.writer;
         ClassShape shape = gen.shape;
         String name = gen.name;
         PrimitiveKind[] memberKinds = gen.memberKinds;
         int[] primDefBits = gen.primDefBits;
-        MethodVisitor m =
-                writer.visitMethod(ACC_PUBLIC, "equals", "(Ljava/lang/Object;)Z", null, null);
+        JvmCodeWriter m = writer.beginMethod(ACC_PUBLIC, "equals", "(Ljava/lang/Object;)Z");
         markGenerated(m);
-        m.visitCode();
-        m.visitVarInsn(ALOAD, 1);
-        m.visitMethodInsn(
-                INVOKESTATIC,
-                RUNTIME + "Values",
-                "fromJava",
-                "(Ljava/lang/Object;)Ljava/lang/Object;",
-                false);
-        m.visitVarInsn(ASTORE, 1);
+        m.aload(1);
+        m.invokestatic(RUNTIME + "Values", "fromJava", "(Ljava/lang/Object;)Ljava/lang/Object;");
+        m.astore(1);
         if (!shape.isValue()) {
-            Label same = new Label();
-            m.visitVarInsn(ALOAD, 0);
-            m.visitVarInsn(ALOAD, 1);
-            m.visitJumpInsn(IF_ACMPEQ, same);
-            m.visitInsn(ICONST_0);
-            m.visitInsn(IRETURN);
-            m.visitLabel(same);
-            m.visitInsn(ICONST_1);
-            m.visitInsn(IRETURN);
-            m.visitMaxs(0, 0);
-            m.visitEnd();
+            JvmLabel same = new JvmLabel();
+            m.aload(0);
+            m.aload(1);
+            m.if_acmpeq(same);
+            m.iconst_0();
+            m.ireturn();
+            m.labelBinding(same);
+            m.iconst_1();
+            m.ireturn();
             return;
         }
-        Label notSelf = new Label();
-        m.visitVarInsn(ALOAD, 0);
-        m.visitVarInsn(ALOAD, 1);
-        m.visitJumpInsn(IF_ACMPNE, notSelf);
-        m.visitInsn(ICONST_1);
-        m.visitInsn(IRETURN);
-        m.visitLabel(notSelf);
+        JvmLabel notSelf = new JvmLabel();
+        m.aload(0);
+        m.aload(1);
+        m.if_acmpne(notSelf);
+        m.iconst_1();
+        m.ireturn();
+        m.labelBinding(notSelf);
 
-        Label falseLabel = new Label();
-        m.visitVarInsn(ALOAD, 1);
-        m.visitTypeInsn(INSTANCEOF, name);
-        m.visitJumpInsn(IFEQ, falseLabel);
-        m.visitVarInsn(ALOAD, 1);
-        m.visitTypeInsn(CHECKCAST, name);
-        m.visitVarInsn(ASTORE, 2);
+        JvmLabel falseLabel = new JvmLabel();
+        m.aload(1);
+        m.instanceof_(name);
+        m.ifeq(falseLabel);
+        m.aload(1);
+        m.checkcast(name);
+        m.astore(2);
 
         if (!gen.singletonBabbleClass) {
-            m.visitVarInsn(ALOAD, 0);
-            m.visitFieldInsn(GETFIELD, name, "$babble$class", "L" + BABBLE_CLASS + ";");
-            m.visitVarInsn(ALOAD, 2);
-            m.visitFieldInsn(GETFIELD, name, "$babble$class", "L" + BABBLE_CLASS + ";");
-            m.visitJumpInsn(IF_ACMPNE, falseLabel);
+            m.aload(0);
+            m.getfield(name, "$babble$class", "L" + BABBLE_CLASS + ";");
+            m.aload(2);
+            m.getfield(name, "$babble$class", "L" + BABBLE_CLASS + ";");
+            m.if_acmpne(falseLabel);
         }
 
         for (int i = 0; i < shape.memberCount(); i++) {
@@ -359,143 +308,108 @@ final class ClassRuntimeHooksGen {
                 continue;
             }
             if (primDefBits[i] >= 0) {
-                m.visitVarInsn(ALOAD, 0);
+                m.aload(0);
                 ConstantPool.pushInt(m, i);
-                m.visitMethodInsn(
-                        INVOKEVIRTUAL, name, "$babble$field", "(I)Ljava/lang/Object;", false);
-                m.visitVarInsn(ALOAD, 2);
+                m.invokevirtual(name, "$babble$field", "(I)Ljava/lang/Object;");
+                m.aload(2);
                 ConstantPool.pushInt(m, i);
-                m.visitMethodInsn(
-                        INVOKEVIRTUAL, name, "$babble$field", "(I)Ljava/lang/Object;", false);
-                m.visitMethodInsn(
-                        INVOKESTATIC,
+                m.invokevirtual(name, "$babble$field", "(I)Ljava/lang/Object;");
+                m.invokestatic(
                         RUNTIME + "Operators",
                         "structuralEqual",
-                        "(Ljava/lang/Object;Ljava/lang/Object;)Z",
-                        false);
-                m.visitJumpInsn(IFEQ, falseLabel);
+                        "(Ljava/lang/Object;Ljava/lang/Object;)Z");
+                m.ifeq(falseLabel);
                 continue;
             }
             String member = shape.member(i);
             PrimitiveKind mk = memberKinds[i];
             String desc = gen.fieldDescriptor(i);
-            m.visitVarInsn(ALOAD, 0);
-            m.visitFieldInsn(GETFIELD, name, member, desc);
-            m.visitVarInsn(ALOAD, 2);
-            m.visitFieldInsn(GETFIELD, name, member, desc);
+            m.aload(0);
+            m.getfield(name, member, desc);
+            m.aload(2);
+            m.getfield(name, member, desc);
             switch (mk) {
-                case BYTE, SHORT, INT, BOOL, CHAR -> m.visitJumpInsn(IF_ICMPNE, falseLabel);
+                case BYTE, SHORT, INT, BOOL, CHAR -> m.if_icmpne(falseLabel);
                 case LONG -> {
-                    m.visitInsn(LCMP);
-                    m.visitJumpInsn(IFNE, falseLabel);
+                    m.insn(Opcode.LCMP);
+                    m.ifne(falseLabel);
                 }
                 case FLOAT -> {
-                    m.visitMethodInsn(INVOKESTATIC, "java/lang/Float", "compare", "(FF)I", false);
-                    m.visitJumpInsn(IFNE, falseLabel);
+                    m.invokestatic("java/lang/Float", "compare", "(FF)I");
+                    m.ifne(falseLabel);
                 }
                 case DOUBLE -> {
-                    m.visitMethodInsn(INVOKESTATIC, "java/lang/Double", "compare", "(DD)I", false);
-                    m.visitJumpInsn(IFNE, falseLabel);
+                    m.invokestatic("java/lang/Double", "compare", "(DD)I");
+                    m.ifne(falseLabel);
                 }
                 case NONE -> {
-                    m.visitMethodInsn(
-                            INVOKESTATIC,
+                    m.invokestatic(
                             RUNTIME + "Operators",
                             "structuralEqual",
-                            "(Ljava/lang/Object;Ljava/lang/Object;)Z",
-                            false);
-                    m.visitJumpInsn(IFEQ, falseLabel);
+                            "(Ljava/lang/Object;Ljava/lang/Object;)Z");
+                    m.ifeq(falseLabel);
                 }
             }
         }
-        m.visitInsn(ICONST_1);
-        m.visitInsn(IRETURN);
+        m.iconst_1();
+        m.ireturn();
 
-        m.visitLabel(falseLabel);
-        m.visitInsn(ICONST_0);
-        m.visitInsn(IRETURN);
-        m.visitMaxs(0, 0);
-        m.visitEnd();
+        m.labelBinding(falseLabel);
+        m.iconst_0();
+        m.ireturn();
     }
 
     private static void emitRecordHashCode(ClassGen gen) {
-        ClassWriter writer = gen.writer;
+        JvmClassBuilder writer = gen.writer;
         ClassShape shape = gen.shape;
         String name = gen.name;
         PrimitiveKind[] memberKinds = gen.memberKinds;
         int[] primDefBits = gen.primDefBits;
-        MethodVisitor m = writer.visitMethod(ACC_PUBLIC, "hashCode", "()I", null, null);
+        JvmCodeWriter m = writer.beginMethod(ACC_PUBLIC, "hashCode", "()I");
         markGenerated(m);
-        m.visitCode();
-        m.visitInsn(ICONST_1);
+        m.iconst_1();
         for (int i = 0; i < shape.memberCount(); i++) {
             if (shape.isMethod(i)) {
                 continue;
             }
             ConstantPool.pushInt(m, 31);
-            m.visitInsn(IMUL);
+            m.insn(Opcode.IMUL);
             if (primDefBits[i] >= 0) {
-                m.visitVarInsn(ALOAD, 0);
+                m.aload(0);
                 ConstantPool.pushInt(m, i);
-                m.visitMethodInsn(
-                        INVOKEVIRTUAL, name, "$babble$field", "(I)Ljava/lang/Object;", false);
-                m.visitMethodInsn(
-                        INVOKESTATIC, RUNTIME + "Values", "hash", "(Ljava/lang/Object;)I", false);
-                m.visitInsn(IADD);
+                m.invokevirtual(name, "$babble$field", "(I)Ljava/lang/Object;");
+                m.invokestatic(RUNTIME + "Values", "hash", "(Ljava/lang/Object;)I");
+                m.insn(Opcode.IADD);
                 continue;
             }
             PrimitiveKind mk = memberKinds[i];
-            m.visitVarInsn(ALOAD, 0);
-            m.visitFieldInsn(GETFIELD, name, shape.member(i), gen.fieldDescriptor(i));
+            m.aload(0);
+            m.getfield(name, shape.member(i), gen.fieldDescriptor(i));
             switch (mk) {
                 case BYTE, SHORT, INT -> {
-                    m.visitInsn(I2L);
-                    m.visitMethodInsn(INVOKESTATIC, "java/lang/Long", "hashCode", "(J)I", false);
+                    m.insn(Opcode.I2L);
+                    m.invokestatic("java/lang/Long", "hashCode", "(J)I");
                 }
-                case LONG ->
-                        m.visitMethodInsn(
-                                INVOKESTATIC, "java/lang/Long", "hashCode", "(J)I", false);
-                case BOOL ->
-                        m.visitMethodInsn(
-                                INVOKESTATIC, "java/lang/Boolean", "hashCode", "(Z)I", false);
-                case CHAR ->
-                        m.visitMethodInsn(
-                                INVOKESTATIC, "java/lang/Character", "hashCode", "(C)I", false);
+                case LONG -> m.invokestatic("java/lang/Long", "hashCode", "(J)I");
+                case BOOL -> m.invokestatic("java/lang/Boolean", "hashCode", "(Z)I");
+                case CHAR -> m.invokestatic("java/lang/Character", "hashCode", "(C)I");
                 case FLOAT -> {
-                    m.visitInsn(F2D);
-                    m.visitMethodInsn(INVOKESTATIC, RUNTIME + "Values", "hash", "(D)I", false);
+                    m.insn(Opcode.F2D);
+                    m.invokestatic(RUNTIME + "Values", "hash", "(D)I");
                 }
-                case DOUBLE ->
-                        m.visitMethodInsn(INVOKESTATIC, RUNTIME + "Values", "hash", "(D)I", false);
-                case NONE ->
-                        m.visitMethodInsn(
-                                INVOKESTATIC,
-                                RUNTIME + "Values",
-                                "hash",
-                                "(Ljava/lang/Object;)I",
-                                false);
+                case DOUBLE -> m.invokestatic(RUNTIME + "Values", "hash", "(D)I");
+                case NONE -> m.invokestatic(RUNTIME + "Values", "hash", "(Ljava/lang/Object;)I");
             }
-            m.visitInsn(IADD);
+            m.insn(Opcode.IADD);
         }
-        m.visitInsn(IRETURN);
-        m.visitMaxs(0, 0);
-        m.visitEnd();
+        m.ireturn();
     }
 
-    static void emitToStringMethod(ClassWriter writer, String name) {
-        MethodVisitor m =
-                writer.visitMethod(ACC_PUBLIC, "toString", "()Ljava/lang/String;", null, null);
+    static void emitToStringMethod(JvmClassBuilder writer, String name) {
+        JvmCodeWriter m = writer.beginMethod(ACC_PUBLIC, "toString", "()Ljava/lang/String;");
         markGenerated(m);
-        m.visitCode();
-        m.visitVarInsn(ALOAD, 0);
-        m.visitMethodInsn(
-                INVOKESTATIC,
-                BABBLE_OBJECTS,
-                "toString",
-                "(Ljava/lang/Object;)Ljava/lang/String;",
-                false);
-        m.visitInsn(ARETURN);
-        m.visitMaxs(0, 0);
-        m.visitEnd();
+        m.aload(0);
+        m.invokestatic(BABBLE_OBJECTS, "toString", "(Ljava/lang/Object;)Ljava/lang/String;");
+        m.areturn();
     }
 }

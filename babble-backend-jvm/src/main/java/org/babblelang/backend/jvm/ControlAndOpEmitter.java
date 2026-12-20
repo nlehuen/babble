@@ -1,8 +1,9 @@
 package org.babblelang.backend.jvm;
 
+import static java.lang.classfile.ClassFile.*;
 import static org.babblelang.backend.jvm.JvmPrimitives.*;
-import static org.objectweb.asm.Opcodes.*;
 
+import java.lang.classfile.Opcode;
 import java.util.ArrayList;
 import java.util.List;
 import org.babblelang.analysis.model.LoweringTargets;
@@ -12,9 +13,6 @@ import org.babblelang.common.ClassShape;
 import org.babblelang.ir.hir.HirExpr;
 import org.babblelang.runtime.jvm.JavaTypes;
 import org.babblelang.runtime.jvm.Operators;
-import org.objectweb.asm.Label;
-import org.objectweb.asm.MethodVisitor;
-import org.objectweb.asm.Type;
 
 /**
  * Bytecode emission for unary/binary/logical operators, conditions, type checks/casts/SAM
@@ -41,7 +39,7 @@ final class ControlAndOpEmitter {
 
     void emitUnary(HirExpr.Unary u) {
         MethodEmitContext c = ctx();
-        MethodVisitor mv = c.mv;
+        JvmCodeWriter mv = c.mv;
         if (u.op() == HirExpr.UnaryOp.NOT) {
             JvmOpEmitter.emitBoolFromJump(
                     mv, c, isTrue -> emitCondition(u.operand(), false, isTrue));
@@ -65,37 +63,34 @@ final class ControlAndOpEmitter {
         }
         int operand = c.newLocal();
         emitter.emitBoxed(u.operand());
-        mv.visitVarInsn(ASTORE, operand);
-        Label number = new Label();
-        Label end = new Label();
-        mv.visitVarInsn(ALOAD, operand);
-        mv.visitMethodInsn(
-                INVOKESTATIC, BABBLE_OBJECTS, "isInstance", "(Ljava/lang/Object;)Z", false);
-        mv.visitJumpInsn(IFEQ, number);
+        mv.astore(operand);
+        JvmLabel number = new JvmLabel();
+        JvmLabel end = new JvmLabel();
+        mv.aload(operand);
+        mv.invokestatic(BABBLE_OBJECTS, "isInstance", "(Ljava/lang/Object;)Z");
+        mv.ifeq(number);
         emitOperatorCall(
                 u.meta().line(),
                 u.operandText(),
                 isBitNot ? Operators.BIT_NOT : Operators.NEGATE,
                 operand,
                 -1);
-        mv.visitJumpInsn(GOTO, end);
-        mv.visitLabel(number);
-        mv.visitVarInsn(ALOAD, operand);
-        mv.visitLdcInsn(u.operandText());
+        mv.goto_(end);
+        mv.labelBinding(number);
+        mv.aload(operand);
+        mv.ldc(u.operandText());
         c.line(u.meta().line());
-        mv.visitMethodInsn(
-                INVOKESTATIC,
+        mv.invokestatic(
                 RUNTIME + "Operators",
                 isBitNot ? "bitNot" : "negate",
-                "(Ljava/lang/Object;Ljava/lang/String;)Ljava/lang/Object;",
-                false);
-        mv.visitLabel(end);
+                "(Ljava/lang/Object;Ljava/lang/String;)Ljava/lang/Object;");
+        mv.labelBinding(end);
         c.stackKind = PrimitiveKind.NONE;
     }
 
     void emitBinary(HirExpr.Binary b) {
         MethodEmitContext c = ctx();
-        MethodVisitor mv = c.mv;
+        JvmCodeWriter mv = c.mv;
         if (b.op().isComparison() && canLowerComparison(b)) {
             JvmOpEmitter.emitBoolFromJump(mv, c, isTrue -> emitComparison(b, true, isTrue));
             return;
@@ -177,21 +172,19 @@ final class ControlAndOpEmitter {
             emitter.emitBoxed(b.right());
             emitter.constantPool.emitOpSite(mv, b.leftText(), b.rightText());
             c.line(b.meta().line());
-            mv.visitMethodInsn(
-                    INVOKESTATIC,
+            mv.invokestatic(
                     RUNTIME + "Operators",
                     method,
-                    "(Ljava/lang/Object;Ljava/lang/Object;L" + OP_SITE + ";)Ljava/lang/Object;",
-                    false);
+                    "(Ljava/lang/Object;Ljava/lang/Object;L" + OP_SITE + ";)Ljava/lang/Object;");
             c.stackKind = PrimitiveKind.NONE;
             return;
         }
         int left = c.acquireTemp();
         int right = c.acquireTemp();
         emitter.emitBoxed(b.left());
-        mv.visitVarInsn(ASTORE, left);
+        mv.astore(left);
         emitter.emitBoxed(b.right());
-        mv.visitVarInsn(ASTORE, right);
+        mv.astore(right);
         emitDynamicArithmetic(
                 b.meta().line(), b.op().symbol(), b.leftText(), b.rightText(), left, right);
         c.releaseTemp(right);
@@ -201,37 +194,31 @@ final class ControlAndOpEmitter {
 
     void emitRange(HirExpr.Range r) {
         MethodEmitContext c = ctx();
-        MethodVisitor mv = c.mv;
+        JvmCodeWriter mv = c.mv;
         String rangeOwner = RUNTIME + "Ranges";
         if (r.isEnum()) {
             String enumJvm = emitter.resolveEnumJvmName(r.enumTypeId());
             if (enumJvm != null) {
-                mv.visitMethodInsn(INVOKESTATIC, enumJvm, "m$values", "()Ljava/util/List;", false);
+                mv.invokestatic(enumJvm, "m$values", "()Ljava/util/List;");
                 emitter.emitBoxed(r.start());
-                mv.visitTypeInsn(CHECKCAST, "java/lang/Enum");
-                mv.visitMethodInsn(INVOKEVIRTUAL, "java/lang/Enum", "ordinal", "()I", false);
+                mv.checkcast("java/lang/Enum");
+                mv.invokevirtual("java/lang/Enum", "ordinal", "()I");
                 emitter.emitBoxed(r.end());
-                mv.visitTypeInsn(CHECKCAST, "java/lang/Enum");
-                mv.visitMethodInsn(INVOKEVIRTUAL, "java/lang/Enum", "ordinal", "()I", false);
-                mv.visitInsn(r.inclusive() ? ICONST_1 : ICONST_0);
+                mv.checkcast("java/lang/Enum");
+                mv.invokevirtual("java/lang/Enum", "ordinal", "()I");
+                mv.insn(r.inclusive() ? Opcode.ICONST_1 : Opcode.ICONST_0);
                 c.line(r.meta().line());
-                mv.visitMethodInsn(
-                        INVOKESTATIC,
-                        rangeOwner,
-                        "ofEnum",
-                        "(Ljava/util/List;IIZ)L" + RUNTIME + "EnumRange;",
-                        false);
+                mv.invokestatic(
+                        rangeOwner, "ofEnum", "(Ljava/util/List;IIZ)L" + RUNTIME + "EnumRange;");
             } else {
                 emitter.emitBoxed(r.start());
                 emitter.emitBoxed(r.end());
-                mv.visitInsn(r.inclusive() ? ICONST_1 : ICONST_0);
+                mv.insn(r.inclusive() ? Opcode.ICONST_1 : Opcode.ICONST_0);
                 c.line(r.meta().line());
-                mv.visitMethodInsn(
-                        INVOKESTATIC,
+                mv.invokestatic(
                         rangeOwner,
                         "ofEnumValues",
-                        "(Ljava/lang/Object;Ljava/lang/Object;Z)L" + RUNTIME + "EnumRange;",
-                        false);
+                        "(Ljava/lang/Object;Ljava/lang/Object;Z)L" + RUNTIME + "EnumRange;");
             }
             c.stackKind = PrimitiveKind.NONE;
             return;
@@ -241,98 +228,65 @@ final class ControlAndOpEmitter {
             case BYTE -> {
                 emitter.emitAs(r.start(), PrimitiveKind.BYTE);
                 emitter.emitAs(r.end(), PrimitiveKind.BYTE);
-                mv.visitInsn(r.inclusive() ? ICONST_1 : ICONST_0);
+                mv.insn(r.inclusive() ? Opcode.ICONST_1 : Opcode.ICONST_0);
                 c.line(r.meta().line());
-                mv.visitMethodInsn(
-                        INVOKESTATIC,
-                        rangeOwner,
-                        "ofByte",
-                        "(BBZ)L" + RUNTIME + "IntRange;",
-                        false);
+                mv.invokestatic(rangeOwner, "ofByte", "(BBZ)L" + RUNTIME + "IntRange;");
             }
             case SHORT -> {
                 emitter.emitAs(r.start(), PrimitiveKind.SHORT);
                 emitter.emitAs(r.end(), PrimitiveKind.SHORT);
-                mv.visitInsn(r.inclusive() ? ICONST_1 : ICONST_0);
+                mv.insn(r.inclusive() ? Opcode.ICONST_1 : Opcode.ICONST_0);
                 c.line(r.meta().line());
-                mv.visitMethodInsn(
-                        INVOKESTATIC,
-                        rangeOwner,
-                        "ofShort",
-                        "(SSZ)L" + RUNTIME + "IntRange;",
-                        false);
+                mv.invokestatic(rangeOwner, "ofShort", "(SSZ)L" + RUNTIME + "IntRange;");
             }
             case INT -> {
                 emitter.emitAs(r.start(), PrimitiveKind.INT);
                 emitter.emitAs(r.end(), PrimitiveKind.INT);
-                mv.visitInsn(r.inclusive() ? ICONST_1 : ICONST_0);
+                mv.insn(r.inclusive() ? Opcode.ICONST_1 : Opcode.ICONST_0);
                 c.line(r.meta().line());
-                mv.visitMethodInsn(
-                        INVOKESTATIC, rangeOwner, "ofInt", "(IIZ)L" + RUNTIME + "IntRange;", false);
+                mv.invokestatic(rangeOwner, "ofInt", "(IIZ)L" + RUNTIME + "IntRange;");
             }
             case LONG -> {
                 emitter.emitAs(r.start(), PrimitiveKind.LONG);
                 emitter.emitAs(r.end(), PrimitiveKind.LONG);
-                mv.visitInsn(r.inclusive() ? ICONST_1 : ICONST_0);
+                mv.insn(r.inclusive() ? Opcode.ICONST_1 : Opcode.ICONST_0);
                 c.line(r.meta().line());
-                mv.visitMethodInsn(
-                        INVOKESTATIC,
-                        rangeOwner,
-                        "ofLong",
-                        "(JJZ)L" + RUNTIME + "LongRange;",
-                        false);
+                mv.invokestatic(rangeOwner, "ofLong", "(JJZ)L" + RUNTIME + "LongRange;");
             }
             case CHAR -> {
                 emitter.emitAs(r.start(), PrimitiveKind.CHAR);
                 emitter.emitAs(r.end(), PrimitiveKind.CHAR);
-                mv.visitInsn(r.inclusive() ? ICONST_1 : ICONST_0);
+                mv.insn(r.inclusive() ? Opcode.ICONST_1 : Opcode.ICONST_0);
                 c.line(r.meta().line());
-                mv.visitMethodInsn(
-                        INVOKESTATIC,
-                        rangeOwner,
-                        "ofChar",
-                        "(CCZ)L" + RUNTIME + "CharRange;",
-                        false);
+                mv.invokestatic(rangeOwner, "ofChar", "(CCZ)L" + RUNTIME + "CharRange;");
             }
             case FLOAT -> {
                 emitter.emitAs(r.start(), PrimitiveKind.FLOAT);
                 emitter.emitAs(r.end(), PrimitiveKind.FLOAT);
-                mv.visitInsn(r.inclusive() ? ICONST_1 : ICONST_0);
+                mv.insn(r.inclusive() ? Opcode.ICONST_1 : Opcode.ICONST_0);
                 c.line(r.meta().line());
-                mv.visitMethodInsn(
-                        INVOKESTATIC,
-                        rangeOwner,
-                        "ofFloat",
-                        "(FFZ)L" + RUNTIME + "DoubleRange;",
-                        false);
+                mv.invokestatic(rangeOwner, "ofFloat", "(FFZ)L" + RUNTIME + "DoubleRange;");
             }
             case DOUBLE -> {
                 emitter.emitAs(r.start(), PrimitiveKind.DOUBLE);
                 emitter.emitAs(r.end(), PrimitiveKind.DOUBLE);
-                mv.visitInsn(r.inclusive() ? ICONST_1 : ICONST_0);
+                mv.insn(r.inclusive() ? Opcode.ICONST_1 : Opcode.ICONST_0);
                 c.line(r.meta().line());
-                mv.visitMethodInsn(
-                        INVOKESTATIC,
-                        rangeOwner,
-                        "ofDouble",
-                        "(DDZ)L" + RUNTIME + "DoubleRange;",
-                        false);
+                mv.invokestatic(rangeOwner, "ofDouble", "(DDZ)L" + RUNTIME + "DoubleRange;");
             }
             default -> {
                 emitter.emitBoxed(r.start());
-                mv.visitTypeInsn(CHECKCAST, "java/lang/Comparable");
+                mv.checkcast("java/lang/Comparable");
                 emitter.emitBoxed(r.end());
-                mv.visitTypeInsn(CHECKCAST, "java/lang/Comparable");
-                mv.visitInsn(r.inclusive() ? ICONST_1 : ICONST_0);
+                mv.checkcast("java/lang/Comparable");
+                mv.insn(r.inclusive() ? Opcode.ICONST_1 : Opcode.ICONST_0);
                 c.line(r.meta().line());
-                mv.visitMethodInsn(
-                        INVOKESTATIC,
+                mv.invokestatic(
                         rangeOwner,
                         "ofComparable",
                         "(Ljava/lang/Comparable;Ljava/lang/Comparable;Z)L"
                                 + RUNTIME
-                                + "ComparableRange;",
-                        false);
+                                + "ComparableRange;");
             }
         }
         c.stackKind = PrimitiveKind.NONE;
@@ -346,7 +300,7 @@ final class ControlAndOpEmitter {
             int left,
             int right) {
         MethodEmitContext c = ctx();
-        MethodVisitor mv = c.mv;
+        JvmCodeWriter mv = c.mv;
         String method =
                 switch (operator) {
                     case "*" -> "mul";
@@ -363,58 +317,53 @@ final class ControlAndOpEmitter {
                     case ">>>" -> "ushr";
                     default -> throw new IllegalStateException("Bad op: " + operator);
                 };
-        Label numbers = new Label();
-        Label end = new Label();
-        mv.visitVarInsn(ALOAD, left);
-        mv.visitMethodInsn(
-                INVOKESTATIC, BABBLE_OBJECTS, "isInstance", "(Ljava/lang/Object;)Z", false);
-        mv.visitJumpInsn(IFEQ, numbers);
+        JvmLabel numbers = new JvmLabel();
+        JvmLabel end = new JvmLabel();
+        mv.aload(left);
+        mv.invokestatic(BABBLE_OBJECTS, "isInstance", "(Ljava/lang/Object;)Z");
+        mv.ifeq(numbers);
         emitOperatorCall(lineNumber, leftText, Operators.method(operator), left, right);
-        mv.visitJumpInsn(GOTO, end);
-        mv.visitLabel(numbers);
-        mv.visitVarInsn(ALOAD, left);
-        mv.visitVarInsn(ALOAD, right);
+        mv.goto_(end);
+        mv.labelBinding(numbers);
+        mv.aload(left);
+        mv.aload(right);
         emitter.constantPool.emitOpSite(mv, leftText, rightText);
         c.line(lineNumber);
-        mv.visitMethodInsn(
-                INVOKESTATIC,
+        mv.invokestatic(
                 RUNTIME + "Operators",
                 method,
-                "(Ljava/lang/Object;Ljava/lang/Object;L" + OP_SITE + ";)Ljava/lang/Object;",
-                false);
-        mv.visitLabel(end);
+                "(Ljava/lang/Object;Ljava/lang/Object;L" + OP_SITE + ";)Ljava/lang/Object;");
+        mv.labelBinding(end);
         c.stackKind = PrimitiveKind.NONE;
     }
 
     private void emitOperatorCall(
             int lineNumber, String receiver, String method, int receiverLocal, int argument) {
         MethodEmitContext c = ctx();
-        MethodVisitor mv = c.mv;
+        JvmCodeWriter mv = c.mv;
         CallSite site =
                 new CallSite(
                         emitter.sourceName, lineNumber, receiver + "." + method, new String[0]);
-        mv.visitVarInsn(ALOAD, receiverLocal);
+        mv.aload(receiverLocal);
         c.line(lineNumber);
-        mv.visitInvokeDynamicInsn(
+        mv.invokedynamic(
                 "select",
                 "(Ljava/lang/Object;)Ljava/lang/Object;",
                 SELECT_BOOTSTRAP,
                 method,
                 receiver);
         emitter.constantPool.emitCallSite(mv, site, false);
-        mv.visitMethodInsn(
-                INVOKESTATIC,
+        mv.invokestatic(
                 RUNTIME + "Calls",
                 "callable",
-                "(Ljava/lang/Object;L" + CALL_SITE + ";)L" + CALLABLE + ";",
-                false);
-        mv.visitInsn(ACONST_NULL);
+                "(Ljava/lang/Object;L" + CALL_SITE + ";)L" + CALLABLE + ";");
+        mv.aconst_null();
         emitter.constantPool.emitCallSite(mv, site, false);
         if (argument >= 0) {
-            mv.visitVarInsn(ALOAD, argument);
+            mv.aload(argument);
         }
         c.line(lineNumber);
-        mv.visitInvokeDynamicInsn(
+        mv.invokedynamic(
                 "call",
                 "(L"
                         + CALLABLE
@@ -429,24 +378,24 @@ final class ControlAndOpEmitter {
 
     void emitLogic(HirExpr.Logic l) {
         MethodEmitContext c = ctx();
-        MethodVisitor mv = c.mv;
-        Label isTrue = new Label();
-        Label end = new Label();
+        JvmCodeWriter mv = c.mv;
+        JvmLabel isTrue = new JvmLabel();
+        JvmLabel end = new JvmLabel();
         emitCondition(l, true, isTrue);
         c.line(l.meta().line());
-        mv.visitInsn(ICONST_0);
-        mv.visitJumpInsn(GOTO, end);
-        mv.visitLabel(isTrue);
+        mv.iconst_0();
+        mv.goto_(end);
+        mv.labelBinding(isTrue);
         c.line(l.meta().line());
-        mv.visitInsn(ICONST_1);
-        mv.visitLabel(end);
+        mv.iconst_1();
+        mv.labelBinding(end);
         c.line(l.meta().line());
         c.stackKind = PrimitiveKind.BOOL;
     }
 
-    void emitCondition(HirExpr expr, boolean branchIfTrue, Label target) {
+    void emitCondition(HirExpr expr, boolean branchIfTrue, JvmLabel target) {
         MethodEmitContext c = ctx();
-        MethodVisitor mv = c.mv;
+        JvmCodeWriter mv = c.mv;
         while (expr instanceof HirExpr.Block b && b.isTransparentSingleExpr()) {
             expr = b.statements().get(0);
         }
@@ -461,10 +410,10 @@ final class ControlAndOpEmitter {
                 emitCondition(l.left(), branchIfTrue, target);
                 emitCondition(l.right(), branchIfTrue, target);
             } else {
-                Label fallThrough = new Label();
+                JvmLabel fallThrough = new JvmLabel();
                 emitCondition(l.left(), !branchIfTrue, fallThrough);
                 emitCondition(l.right(), branchIfTrue, target);
-                mv.visitLabel(fallThrough);
+                mv.labelBinding(fallThrough);
             }
             return;
         }
@@ -482,33 +431,33 @@ final class ControlAndOpEmitter {
         }
         emitter.emitExpr(expr);
         switch (c.stackKind) {
-            case BOOL, BYTE, SHORT, INT -> mv.visitJumpInsn(branchIfTrue ? IFNE : IFEQ, target);
+            case BOOL, BYTE, SHORT, INT ->
+                    mv.branch(branchIfTrue ? Opcode.IFNE : Opcode.IFEQ, target);
             case CHAR -> {
                 // Truth.test(Character) is always true (Character is not a Number or null).
-                mv.visitInsn(POP);
+                mv.pop();
                 if (branchIfTrue) {
-                    mv.visitJumpInsn(GOTO, target);
+                    mv.goto_(target);
                 }
             }
             case LONG -> {
-                mv.visitInsn(LCONST_0);
-                mv.visitInsn(LCMP);
-                mv.visitJumpInsn(branchIfTrue ? IFNE : IFEQ, target);
+                mv.lconst_0();
+                mv.insn(Opcode.LCMP);
+                mv.branch(branchIfTrue ? Opcode.IFNE : Opcode.IFEQ, target);
             }
             case FLOAT -> {
-                mv.visitInsn(FCONST_0);
-                mv.visitInsn(FCMPL);
-                mv.visitJumpInsn(branchIfTrue ? IFNE : IFEQ, target);
+                mv.fconst_0();
+                mv.insn(Opcode.FCMPL);
+                mv.branch(branchIfTrue ? Opcode.IFNE : Opcode.IFEQ, target);
             }
             case DOUBLE -> {
-                mv.visitInsn(DCONST_0);
-                mv.visitInsn(DCMPL);
-                mv.visitJumpInsn(branchIfTrue ? IFNE : IFEQ, target);
+                mv.dconst_0();
+                mv.insn(Opcode.DCMPL);
+                mv.branch(branchIfTrue ? Opcode.IFNE : Opcode.IFEQ, target);
             }
             case NONE -> {
-                mv.visitMethodInsn(
-                        INVOKESTATIC, RUNTIME + "Truth", "test", "(Ljava/lang/Object;)Z", false);
-                mv.visitJumpInsn(branchIfTrue ? IFNE : IFEQ, target);
+                mv.invokestatic(RUNTIME + "Truth", "test", "(Ljava/lang/Object;)Z");
+                mv.branch(branchIfTrue ? Opcode.IFNE : Opcode.IFEQ, target);
             }
         }
     }
@@ -517,7 +466,7 @@ final class ControlAndOpEmitter {
         return org.babblelang.ir.hir.HirLoweringRules.canLowerComparison(b);
     }
 
-    private void emitComparison(HirExpr.Binary b, boolean branchIfTrue, Label target) {
+    private void emitComparison(HirExpr.Binary b, boolean branchIfTrue, JvmLabel target) {
         JvmOpEmitter.emitPrimitiveComparisonJump(
                 ctx().mv,
                 b.op(),
@@ -541,11 +490,11 @@ final class ControlAndOpEmitter {
                 || (isNullConst(b.left()) && b.right().meta().kind() == PrimitiveKind.NONE);
     }
 
-    private void emitNullComparison(HirExpr.Binary b, boolean branchIfTrue, Label target) {
+    private void emitNullComparison(HirExpr.Binary b, boolean branchIfTrue, JvmLabel target) {
         HirExpr ref = isNullConst(b.right()) ? b.left() : b.right();
         emitter.emitBoxed(ref);
         boolean jumpOnNull = (b.op() == HirExpr.BinaryOp.EQ) == branchIfTrue;
-        ctx().mv.visitJumpInsn(jumpOnNull ? IFNULL : IFNONNULL, target);
+        ctx().mv.branch(jumpOnNull ? Opcode.IFNULL : Opcode.IFNONNULL, target);
     }
 
     /**
@@ -563,44 +512,37 @@ final class ControlAndOpEmitter {
                 || (b.right().meta().enumType() && b.left().meta().valueIdentity());
     }
 
-    private void emitEnumComparison(HirExpr.Binary b, boolean branchIfTrue, Label target) {
+    private void emitEnumComparison(HirExpr.Binary b, boolean branchIfTrue, JvmLabel target) {
         emitter.emitBoxed(b.left());
         emitter.emitBoxed(b.right());
         boolean jumpOnEq = (b.op() == HirExpr.BinaryOp.EQ) == branchIfTrue;
-        ctx().mv.visitJumpInsn(jumpOnEq ? IF_ACMPEQ : IF_ACMPNE, target);
+        ctx().mv.branch(jumpOnEq ? Opcode.IF_ACMPEQ : Opcode.IF_ACMPNE, target);
     }
 
     // ---------------------------------------------------------------- type operations
 
     void emitIs(HirExpr.Is i) {
         MethodEmitContext c = ctx();
-        MethodVisitor mv = c.mv;
+        JvmCodeWriter mv = c.mv;
         int ln = i.meta().line();
         emitter.emitBoxed(i.left());
         if (i.builtin() != null) {
-            mv.visitLdcInsn(i.builtin());
+            mv.ldc(i.builtin());
             c.line(ln);
-            mv.visitMethodInsn(
-                    INVOKESTATIC,
+            mv.invokestatic(
                     RUNTIME + "Values",
                     "isBuiltin",
-                    "(Ljava/lang/Object;Ljava/lang/String;)Ljava/lang/Object;",
-                    false);
+                    "(Ljava/lang/Object;Ljava/lang/String;)Ljava/lang/Object;");
             c.stackKind = PrimitiveKind.NONE;
             return;
         }
         String targetJvm = resolveIsTargetJvm(i.target());
         if (targetJvm != null) {
             if (i.target().jvmInternalName() != null || i.target().arrayDims() > 0) {
-                mv.visitMethodInsn(
-                        INVOKESTATIC,
-                        VALUES,
-                        "unwrap",
-                        "(Ljava/lang/Object;)Ljava/lang/Object;",
-                        false);
+                mv.invokestatic(VALUES, "unwrap", "(Ljava/lang/Object;)Ljava/lang/Object;");
             }
             c.line(ln);
-            mv.visitTypeInsn(INSTANCEOF, targetJvm);
+            mv.instanceof_(targetJvm);
             c.stackKind = PrimitiveKind.BOOL;
             return;
         }
@@ -620,49 +562,39 @@ final class ControlAndOpEmitter {
             }
             if (!jvms.isEmpty()) {
                 if (unwrap) {
-                    mv.visitMethodInsn(
-                            INVOKESTATIC,
-                            VALUES,
-                            "unwrap",
-                            "(Ljava/lang/Object;)Ljava/lang/Object;",
-                            false);
+                    mv.invokestatic(VALUES, "unwrap", "(Ljava/lang/Object;)Ljava/lang/Object;");
                 }
                 c.line(ln);
                 if (jvms.size() == 1) {
-                    mv.visitTypeInsn(INSTANCEOF, jvms.get(0));
+                    mv.instanceof_(jvms.get(0));
                 } else {
-                    Label fail = new Label();
-                    Label done = new Label();
+                    JvmLabel fail = new JvmLabel();
+                    JvmLabel done = new JvmLabel();
                     for (int k = 0; k < jvms.size() - 1; k++) {
-                        mv.visitInsn(DUP);
-                        mv.visitTypeInsn(INSTANCEOF, jvms.get(k));
-                        mv.visitJumpInsn(IFEQ, fail);
+                        mv.dup();
+                        mv.instanceof_(jvms.get(k));
+                        mv.ifeq(fail);
                     }
-                    mv.visitTypeInsn(INSTANCEOF, jvms.get(jvms.size() - 1));
-                    mv.visitJumpInsn(GOTO, done);
-                    mv.visitLabel(fail);
-                    mv.visitInsn(POP);
-                    mv.visitInsn(ICONST_0);
-                    mv.visitLabel(done);
+                    mv.instanceof_(jvms.get(jvms.size() - 1));
+                    mv.goto_(done);
+                    mv.labelBinding(fail);
+                    mv.pop();
+                    mv.iconst_0();
+                    mv.labelBinding(done);
                 }
                 c.stackKind = PrimitiveKind.BOOL;
                 return;
             }
         }
         if (i.descriptor() == null) {
-            mv.visitInsn(POP);
-            mv.visitInsn(ICONST_1);
+            mv.pop();
+            mv.iconst_1();
             c.stackKind = PrimitiveKind.BOOL;
             return;
         }
         ConstantPool.pushString(mv, i.descriptor());
         c.line(ln);
-        mv.visitMethodInsn(
-                INVOKESTATIC,
-                RUNTIME + "Types",
-                "matches",
-                "(Ljava/lang/Object;Ljava/lang/String;)Z",
-                false);
+        mv.invokestatic(RUNTIME + "Types", "matches", "(Ljava/lang/Object;Ljava/lang/String;)Z");
         c.stackKind = PrimitiveKind.BOOL;
     }
 
@@ -685,7 +617,7 @@ final class ControlAndOpEmitter {
 
     void emitAsExpr(HirExpr.As a) {
         MethodEmitContext c = ctx();
-        MethodVisitor mv = c.mv;
+        JvmCodeWriter mv = c.mv;
         if (a.targetDescriptor() == null && a.samTarget() == null) {
             emitter.emitAndWiden(a.left());
             return;
@@ -700,17 +632,17 @@ final class ControlAndOpEmitter {
         }
         String targetJvm = resolveIsTargetJvm(a.target());
         if (targetJvm != null) {
-            Label slow = new Label();
-            Label done = new Label();
-            mv.visitInsn(DUP);
-            mv.visitTypeInsn(INSTANCEOF, targetJvm);
-            mv.visitJumpInsn(IFEQ, slow);
-            mv.visitTypeInsn(CHECKCAST, targetJvm);
-            mv.visitJumpInsn(GOTO, done);
-            mv.visitLabel(slow);
+            JvmLabel slow = new JvmLabel();
+            JvmLabel done = new JvmLabel();
+            mv.dup();
+            mv.instanceof_(targetJvm);
+            mv.ifeq(slow);
+            mv.checkcast(targetJvm);
+            mv.goto_(done);
+            mv.labelBinding(slow);
             c.line(a.meta().line());
             checkType(a.targetDescriptor());
-            mv.visitLabel(done);
+            mv.labelBinding(done);
             c.stackKind = PrimitiveKind.NONE;
             return;
         }
@@ -731,7 +663,7 @@ final class ControlAndOpEmitter {
             return;
         }
         MethodEmitContext c = ctx();
-        MethodVisitor mv = c.mv;
+        JvmCodeWriter mv = c.mv;
         Class<?> sam = target.samInterface();
         Class<?>[] markers = target.markers();
         boolean accessible = JavaTypes.isAccessible(sam);
@@ -745,34 +677,30 @@ final class ControlAndOpEmitter {
         }
         String[] paramDescs = target.paramDescriptors();
         if (accessible) {
-            mv.visitLdcInsn(Type.getType(sam));
+            mv.ldc(classDesc(sam));
             if (markers.length == 0) {
-                mv.visitInsn(ACONST_NULL);
+                mv.aconst_null();
             } else {
                 emitter.constantPool.emitClassArray(mv, markers);
             }
             if (paramDescs.length > 0) {
                 emitter.constantPool.emitStringArray(mv, paramDescs);
                 c.line(ln);
-                mv.visitMethodInsn(
-                        INVOKESTATIC,
+                mv.invokestatic(
                         RUNTIME + "Faces",
                         "toJavaSam",
-                        "(Ljava/lang/Object;Ljava/lang/Class;[Ljava/lang/Class;[Ljava/lang/String;)Ljava/lang/Object;",
-                        false);
+                        "(Ljava/lang/Object;Ljava/lang/Class;[Ljava/lang/Class;[Ljava/lang/String;)Ljava/lang/Object;");
             } else {
                 c.line(ln);
-                mv.visitMethodInsn(
-                        INVOKESTATIC,
+                mv.invokestatic(
                         RUNTIME + "Faces",
                         "toJavaSam",
-                        "(Ljava/lang/Object;Ljava/lang/Class;[Ljava/lang/Class;)Ljava/lang/Object;",
-                        false);
+                        "(Ljava/lang/Object;Ljava/lang/Class;[Ljava/lang/Class;)Ljava/lang/Object;");
             }
         } else {
-            mv.visitLdcInsn(sam.getName());
+            mv.ldc(sam.getName());
             if (markers.length == 0) {
-                mv.visitInsn(ACONST_NULL);
+                mv.aconst_null();
             } else {
                 String[] names = new String[markers.length];
                 for (int i = 0; i < markers.length; i++) {
@@ -783,40 +711,34 @@ final class ControlAndOpEmitter {
             if (paramDescs.length > 0) {
                 emitter.constantPool.emitStringArray(mv, paramDescs);
                 c.line(ln);
-                mv.visitMethodInsn(
-                        INVOKESTATIC,
+                mv.invokestatic(
                         RUNTIME + "Faces",
                         "toJavaSamByName",
-                        "(Ljava/lang/Object;Ljava/lang/String;[Ljava/lang/String;[Ljava/lang/String;)Ljava/lang/Object;",
-                        false);
+                        "(Ljava/lang/Object;Ljava/lang/String;[Ljava/lang/String;[Ljava/lang/String;)Ljava/lang/Object;");
             } else {
                 c.line(ln);
-                mv.visitMethodInsn(
-                        INVOKESTATIC,
+                mv.invokestatic(
                         RUNTIME + "Faces",
                         "toJavaSamByName",
-                        "(Ljava/lang/Object;Ljava/lang/String;[Ljava/lang/String;)Ljava/lang/Object;",
-                        false);
+                        "(Ljava/lang/Object;Ljava/lang/String;[Ljava/lang/String;)Ljava/lang/Object;");
             }
         }
     }
 
     void emitNonNull(HirExpr.NonNull n) {
         MethodEmitContext c = ctx();
-        MethodVisitor mv = c.mv;
+        JvmCodeWriter mv = c.mv;
         if (n.expectedType() == null) {
             emitter.emitExpr(n.operand());
             return;
         }
         emitter.emitBoxed(n.operand());
-        mv.visitLdcInsn(n.expectedType());
+        mv.ldc(n.expectedType());
         c.line(n.meta().line());
-        mv.visitMethodInsn(
-                INVOKESTATIC,
+        mv.invokestatic(
                 JAVA_TYPES,
                 "checkNotNull",
-                "(Ljava/lang/Object;Ljava/lang/String;)Ljava/lang/Object;",
-                false);
+                "(Ljava/lang/Object;Ljava/lang/String;)Ljava/lang/Object;");
         PrimitiveKind targetKind = n.meta().kind();
         if (targetKind.isPrimitive()) {
             unboxOn(mv, targetKind);
@@ -911,36 +833,28 @@ final class ControlAndOpEmitter {
 
     void checkType(String descriptor) {
         MethodEmitContext c = ctx();
-        MethodVisitor mv = c.mv;
+        JvmCodeWriter mv = c.mv;
         boolean[] nullable = {false};
         String fastJvm = resolveFastCheckJvm(descriptor, nullable);
         if (fastJvm != null) {
-            Label ok = new Label();
+            JvmLabel ok = new JvmLabel();
             if (nullable[0]) {
-                mv.visitInsn(DUP);
-                mv.visitJumpInsn(IFNULL, ok);
+                mv.dup();
+                mv.ifnull(ok);
             }
-            mv.visitInsn(DUP);
-            mv.visitTypeInsn(INSTANCEOF, fastJvm);
-            mv.visitJumpInsn(IFNE, ok);
+            mv.dup();
+            mv.instanceof_(fastJvm);
+            mv.ifne(ok);
             emitter.constantPool.emitType(mv, descriptor);
-            mv.visitMethodInsn(
-                    INVOKESTATIC,
-                    TYPES,
-                    "check",
-                    "(Ljava/lang/Object;L" + TYPES_TYPE + ";)Ljava/lang/Object;",
-                    false);
-            mv.visitLabel(ok);
+            mv.invokestatic(
+                    TYPES, "check", "(Ljava/lang/Object;L" + TYPES_TYPE + ";)Ljava/lang/Object;");
+            mv.labelBinding(ok);
             c.stackKind = PrimitiveKind.NONE;
             return;
         }
         emitter.constantPool.emitType(mv, descriptor);
-        mv.visitMethodInsn(
-                INVOKESTATIC,
-                TYPES,
-                "check",
-                "(Ljava/lang/Object;L" + TYPES_TYPE + ";)Ljava/lang/Object;",
-                false);
+        mv.invokestatic(
+                TYPES, "check", "(Ljava/lang/Object;L" + TYPES_TYPE + ";)Ljava/lang/Object;");
         c.stackKind = PrimitiveKind.NONE;
     }
 
@@ -952,7 +866,7 @@ final class ControlAndOpEmitter {
 
     void emitBlock(HirExpr.Block b, boolean valueNeeded) {
         MethodEmitContext c = ctx();
-        MethodVisitor mv = c.mv;
+        JvmCodeWriter mv = c.mv;
         Runnable body =
                 valueNeeded
                         ? () -> emitter.statements(b.statements())
@@ -965,14 +879,9 @@ final class ControlAndOpEmitter {
         } else if (b.opensNamespaceScope()) {
             emitter.loadCurrentNamespace();
             emitter.getStringArray(b.declaredNames());
-            mv.visitMethodInsn(
-                    INVOKEVIRTUAL,
-                    NAMESPACE,
-                    "child",
-                    "([Ljava/lang/String;)L" + NAMESPACE + ";",
-                    false);
+            mv.invokevirtual(NAMESPACE, "child", "([Ljava/lang/String;)L" + NAMESPACE + ";");
             int namespace = c.newLocal();
-            mv.visitVarInsn(ASTORE, namespace);
+            mv.astore(namespace);
             emitter.withNamespace(namespace, body);
         } else {
             body.run();
@@ -990,37 +899,37 @@ final class ControlAndOpEmitter {
 
     void emitIf(HirExpr.If i, boolean valueNeeded) {
         MethodEmitContext c = ctx();
-        MethodVisitor mv = c.mv;
+        JvmCodeWriter mv = c.mv;
         int ln = i.meta().line();
         c.line(ln);
         if (!valueNeeded) {
-            Label otherwise = new Label();
+            JvmLabel otherwise = new JvmLabel();
             emitCondition(i.cond(), false, otherwise);
             emitter.emitStmt(i.thenBranch());
             if (i.elseBranch() != null) {
-                Label end = new Label();
-                mv.visitJumpInsn(GOTO, end);
-                mv.visitLabel(otherwise);
+                JvmLabel end = new JvmLabel();
+                mv.goto_(end);
+                mv.labelBinding(otherwise);
                 emitter.emitStmt(i.elseBranch());
-                mv.visitLabel(end);
+                mv.labelBinding(end);
             } else {
-                mv.visitLabel(otherwise);
+                mv.labelBinding(otherwise);
             }
             c.line(ln);
             c.stackKind = PrimitiveKind.NONE;
             return;
         }
         PrimitiveKind target = i.meta().kind();
-        Label otherwise = new Label();
-        Label end = new Label();
+        JvmLabel otherwise = new JvmLabel();
+        JvmLabel end = new JvmLabel();
         emitCondition(i.cond(), false, otherwise);
         if (TryCatchEmitter.isTerminator(i.thenBranch())) {
             emitter.emitStmt(i.thenBranch());
         } else {
             emitter.emitAs(i.thenBranch(), target);
-            mv.visitJumpInsn(GOTO, end);
+            mv.goto_(end);
         }
-        mv.visitLabel(otherwise);
+        mv.labelBinding(otherwise);
         if (i.elseBranch() != null) {
             if (TryCatchEmitter.isTerminator(i.elseBranch())) {
                 emitter.emitStmt(i.elseBranch());
@@ -1029,10 +938,10 @@ final class ControlAndOpEmitter {
             }
         } else {
             c.line(ln);
-            mv.visitInsn(ACONST_NULL);
+            mv.aconst_null();
             emitter.convertStack(PrimitiveKind.NONE, target);
         }
-        mv.visitLabel(end);
+        mv.labelBinding(end);
         c.line(ln);
         c.stackKind = target;
     }

@@ -1,8 +1,9 @@
 package org.babblelang.backend.jvm;
 
+import static java.lang.classfile.ClassFile.*;
 import static org.babblelang.backend.jvm.JvmPrimitives.*;
-import static org.objectweb.asm.Opcodes.*;
 
+import java.lang.classfile.Opcode;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -14,8 +15,6 @@ import org.babblelang.ir.hir.HirPattern;
 import org.babblelang.ir.hir.HirVar;
 import org.babblelang.opt.hir.HirTryNormalize;
 import org.babblelang.runtime.jvm.MatchSupport;
-import org.objectweb.asm.Label;
-import org.objectweb.asm.MethodVisitor;
 
 /**
  * JVM bytecode emission for {@link HirExpr.Match} ({@code BIP038-D10}): consecutive pure constant
@@ -40,7 +39,7 @@ final class MatchEmitter {
 
     void emitMatch(HirExpr.Match m) {
         MethodEmitContext c = ctx();
-        MethodVisitor mv = c.mv;
+        JvmCodeWriter mv = c.mv;
         PrimitiveKind targetKind = m.meta().kind();
         PrimitiveKind scrutKind = m.scrutineeVar().primitiveKind();
 
@@ -51,7 +50,7 @@ final class MatchEmitter {
         emitter.emitAs(m.scrutinee(), scrutKind);
         storeKindOn(mv, scrutKind, scrutSlot);
 
-        Label endLabel = new Label();
+        JvmLabel endLabel = new JvmLabel();
         List<HirExpr.MatchArm> arms = m.arms();
         int i = 0;
         while (i < arms.size()) {
@@ -63,9 +62,9 @@ final class MatchEmitter {
                 emitConstantRun(run, arms, scrutSlot, scrutKind, targetKind, endLabel);
                 i = run.endExclusive();
             } else {
-                Label nextArm = new Label();
+                JvmLabel nextArm = new JvmLabel();
                 emitGeneralArm(arms.get(i), scrutSlot, scrutKind, targetKind, nextArm, endLabel);
-                mv.visitLabel(nextArm);
+                mv.labelBinding(nextArm);
                 i++;
             }
         }
@@ -80,15 +79,13 @@ final class MatchEmitter {
         } else {
             loadBoxed(scrutSlot, scrutKind);
             c.line(ln);
-            mv.visitMethodInsn(
-                    INVOKESTATIC,
+            mv.invokestatic(
                     MATCH_SUPPORT,
                     "noMatchingCase",
-                    "(Ljava/lang/Object;)L" + RUNTIME + "BabbleException;",
-                    false);
-            mv.visitInsn(ATHROW);
+                    "(Ljava/lang/Object;)L" + RUNTIME + "BabbleException;");
+            mv.athrow();
         }
-        mv.visitLabel(endLabel);
+        mv.labelBinding(endLabel);
         c.line(ln);
         c.stackKind = targetKind;
     }
@@ -109,17 +106,17 @@ final class MatchEmitter {
             int scrutSlot,
             PrimitiveKind scrutKind,
             PrimitiveKind targetKind,
-            Label failLabel,
-            Label endLabel) {
+            JvmLabel failLabel,
+            JvmLabel endLabel) {
         MethodEmitContext c = ctx();
-        MethodVisitor mv = c.mv;
+        JvmCodeWriter mv = c.mv;
         c.line(arm.line());
         emitPatternTest(arm.pattern(), scrutSlot, scrutKind, failLabel);
         if (arm.guard() != null) {
             emitter.controlOps.emitCondition(arm.guard(), false, failLabel);
         }
         emitArmBody(arm.body(), arm.bodyWideningRank(), targetKind);
-        mv.visitJumpInsn(GOTO, endLabel);
+        mv.goto_(endLabel);
     }
 
     // ---------------------------------------------------------------- jump-table runs
@@ -130,22 +127,22 @@ final class MatchEmitter {
             int scrutSlot,
             PrimitiveKind scrutKind,
             PrimitiveKind targetKind,
-            Label endLabel) {
+            JvmLabel endLabel) {
         MethodEmitContext c = ctx();
-        MethodVisitor mv = c.mv;
+        JvmCodeWriter mv = c.mv;
         int armCount = run.endExclusive() - run.startInclusive();
-        Label[] armLabels = new Label[armCount];
+        JvmLabel[] armLabels = new JvmLabel[armCount];
         for (int k = 0; k < armCount; k++) {
-            armLabels[k] = new Label();
+            armLabels[k] = new JvmLabel();
         }
-        Label afterRun = new Label();
+        JvmLabel afterRun = new JvmLabel();
 
         switch (run.kind()) {
             case INT_OR_CHAR -> {
                 loadKindOn(mv, scrutKind, scrutSlot);
                 int count = run.intKeysToArm().size();
                 int[] keys = new int[count];
-                Label[] targets = new Label[count];
+                JvmLabel[] targets = new JvmLabel[count];
                 int idx = 0;
                 for (Map.Entry<Integer, Integer> e : run.intKeysToArm().entrySet()) {
                     keys[idx] = e.getKey();
@@ -156,21 +153,21 @@ final class MatchEmitter {
             }
             case BABBLE_ENUM -> {
                 String enumInternal = emitter.resolveEnumJvmName(run.babbleEnumTypeId());
-                Label nullLabel =
+                JvmLabel nullLabel =
                         run.nullArmIndex() >= 0
                                 ? armLabels[run.nullArmIndex() - run.startInclusive()]
                                 : afterRun;
-                mv.visitVarInsn(ALOAD, scrutSlot);
-                mv.visitJumpInsn(IFNULL, nullLabel);
-                mv.visitVarInsn(ALOAD, scrutSlot);
-                mv.visitTypeInsn(INSTANCEOF, enumInternal);
-                mv.visitJumpInsn(IFEQ, afterRun);
-                mv.visitVarInsn(ALOAD, scrutSlot);
-                mv.visitTypeInsn(CHECKCAST, enumInternal);
-                mv.visitMethodInsn(INVOKEVIRTUAL, enumInternal, "ordinal", "()I", false);
+                mv.aload(scrutSlot);
+                mv.ifnull(nullLabel);
+                mv.aload(scrutSlot);
+                mv.instanceof_(enumInternal);
+                mv.ifeq(afterRun);
+                mv.aload(scrutSlot);
+                mv.checkcast(enumInternal);
+                mv.invokevirtual(enumInternal, "ordinal", "()I");
                 int count = run.intKeysToArm().size();
                 int[] keys = new int[count];
-                Label[] targets = new Label[count];
+                JvmLabel[] targets = new JvmLabel[count];
                 int idx = 0;
                 for (Map.Entry<Integer, Integer> e : run.intKeysToArm().entrySet()) {
                     keys[idx] = e.getKey();
@@ -181,19 +178,19 @@ final class MatchEmitter {
             }
             case ENUM -> {
                 String enumInternal = run.enumClass().getName().replace('.', '/');
-                Label nullLabel =
+                JvmLabel nullLabel =
                         run.nullArmIndex() >= 0
                                 ? armLabels[run.nullArmIndex() - run.startInclusive()]
                                 : afterRun;
-                mv.visitVarInsn(ALOAD, scrutSlot);
-                mv.visitJumpInsn(IFNULL, nullLabel);
-                mv.visitVarInsn(ALOAD, scrutSlot);
-                mv.visitTypeInsn(INSTANCEOF, enumInternal);
-                mv.visitJumpInsn(IFEQ, afterRun);
+                mv.aload(scrutSlot);
+                mv.ifnull(nullLabel);
+                mv.aload(scrutSlot);
+                mv.instanceof_(enumInternal);
+                mv.ifeq(afterRun);
 
                 int n = run.stringOrEnumKeysToArm().size();
                 String[] names = new String[n];
-                Label[] denseTargets = new Label[n];
+                JvmLabel[] denseTargets = new JvmLabel[n];
                 int idx = 0;
                 for (Map.Entry<String, Integer> e : run.stringOrEnumKeysToArm().entrySet()) {
                     names[idx] = e.getKey();
@@ -201,23 +198,23 @@ final class MatchEmitter {
                     idx++;
                 }
                 emitter.constantPool.emitEnumSwitchMap(mv, run.enumClass(), names);
-                mv.visitVarInsn(ALOAD, scrutSlot);
-                mv.visitTypeInsn(CHECKCAST, enumInternal);
-                mv.visitMethodInsn(INVOKEVIRTUAL, enumInternal, "ordinal", "()I", false);
-                mv.visitInsn(IALOAD);
-                mv.visitTableSwitchInsn(0, n - 1, afterRun, denseTargets);
+                mv.aload(scrutSlot);
+                mv.checkcast(enumInternal);
+                mv.invokevirtual(enumInternal, "ordinal", "()I");
+                mv.insn(Opcode.IALOAD);
+                mv.tableswitch(0, n - 1, afterRun, denseTargets);
             }
             case STRING -> {
-                Label nullLabel =
+                JvmLabel nullLabel =
                         run.nullArmIndex() >= 0
                                 ? armLabels[run.nullArmIndex() - run.startInclusive()]
                                 : afterRun;
-                mv.visitVarInsn(ALOAD, scrutSlot);
-                mv.visitJumpInsn(IFNULL, nullLabel);
+                mv.aload(scrutSlot);
+                mv.ifnull(nullLabel);
                 if (!run.scrutineeGuaranteedString()) {
-                    mv.visitVarInsn(ALOAD, scrutSlot);
-                    mv.visitTypeInsn(INSTANCEOF, "java/lang/String");
-                    mv.visitJumpInsn(IFEQ, afterRun);
+                    mv.aload(scrutSlot);
+                    mv.instanceof_("java/lang/String");
+                    mv.ifeq(afterRun);
                 }
                 TreeMap<Integer, List<Map.Entry<String, Integer>>> buckets = new TreeMap<>();
                 for (Map.Entry<String, Integer> e : run.stringOrEnumKeysToArm().entrySet()) {
@@ -225,69 +222,64 @@ final class MatchEmitter {
                 }
                 int bCount = buckets.size();
                 int[] hashes = new int[bCount];
-                Label[] bucketLabels = new Label[bCount];
+                JvmLabel[] bucketLabels = new JvmLabel[bCount];
                 List<List<Map.Entry<String, Integer>>> bucketEntries = new ArrayList<>(bCount);
                 int idx = 0;
                 for (Map.Entry<Integer, List<Map.Entry<String, Integer>>> b : buckets.entrySet()) {
                     hashes[idx] = b.getKey();
-                    bucketLabels[idx] = new Label();
+                    bucketLabels[idx] = new JvmLabel();
                     bucketEntries.add(b.getValue());
                     idx++;
                 }
-                mv.visitVarInsn(ALOAD, scrutSlot);
-                mv.visitTypeInsn(CHECKCAST, "java/lang/String");
-                mv.visitMethodInsn(INVOKEVIRTUAL, "java/lang/String", "hashCode", "()I", false);
-                mv.visitLookupSwitchInsn(afterRun, hashes, bucketLabels);
+                mv.aload(scrutSlot);
+                mv.checkcast("java/lang/String");
+                mv.invokevirtual("java/lang/String", "hashCode", "()I");
+                mv.lookupswitch(afterRun, hashes, bucketLabels);
                 for (int b = 0; b < bCount; b++) {
-                    mv.visitLabel(bucketLabels[b]);
+                    mv.labelBinding(bucketLabels[b]);
                     for (Map.Entry<String, Integer> e : bucketEntries.get(b)) {
                         ConstantPool.pushString(mv, e.getKey());
-                        mv.visitVarInsn(ALOAD, scrutSlot);
-                        mv.visitMethodInsn(
-                                INVOKEVIRTUAL,
-                                "java/lang/String",
-                                "equals",
-                                "(Ljava/lang/Object;)Z",
-                                false);
-                        mv.visitJumpInsn(IFNE, armLabels[e.getValue() - run.startInclusive()]);
+                        mv.aload(scrutSlot);
+                        mv.invokevirtual("java/lang/String", "equals", "(Ljava/lang/Object;)Z");
+                        mv.ifne(armLabels[e.getValue() - run.startInclusive()]);
                     }
-                    mv.visitJumpInsn(GOTO, afterRun);
+                    mv.goto_(afterRun);
                 }
             }
         }
 
         for (int k = 0; k < armCount; k++) {
             HirExpr.MatchArm arm = arms.get(run.startInclusive() + k);
-            mv.visitLabel(armLabels[k]);
+            mv.labelBinding(armLabels[k]);
             emitArmBody(arm.body(), arm.bodyWideningRank(), targetKind);
-            mv.visitJumpInsn(GOTO, endLabel);
+            mv.goto_(endLabel);
         }
-        mv.visitLabel(afterRun);
+        mv.labelBinding(afterRun);
     }
 
     static void emitIntSwitch(
-            MethodVisitor mv, int[] sortedKeys, Label[] targets, Label defaultLabel) {
+            JvmCodeWriter mv, int[] sortedKeys, JvmLabel[] targets, JvmLabel defaultLabel) {
         int min = sortedKeys[0];
         int max = sortedKeys[sortedKeys.length - 1];
         long span = (long) max - (long) min + 1L;
         if (span <= 65536L && sortedKeys.length * 2L >= span) {
-            Label[] dense = new Label[(int) span];
+            JvmLabel[] dense = new JvmLabel[(int) span];
             java.util.Arrays.fill(dense, defaultLabel);
             for (int i = 0; i < sortedKeys.length; i++) {
                 dense[sortedKeys[i] - min] = targets[i];
             }
-            mv.visitTableSwitchInsn(min, max, defaultLabel, dense);
+            mv.tableswitch(min, max, defaultLabel, dense);
         } else {
-            mv.visitLookupSwitchInsn(defaultLabel, sortedKeys, targets);
+            mv.lookupswitch(defaultLabel, sortedKeys, targets);
         }
     }
 
     // ---------------------------------------------------------------- pattern tests
 
     private void emitPatternTest(
-            HirPattern pattern, int valSlot, PrimitiveKind valKind, Label failLabel) {
+            HirPattern pattern, int valSlot, PrimitiveKind valKind, JvmLabel failLabel) {
         MethodEmitContext c = ctx();
-        MethodVisitor mv = c.mv;
+        JvmCodeWriter mv = c.mv;
         c.line(pattern.line());
         switch (pattern) {
             case HirPattern.Wildcard ignored -> {}
@@ -305,15 +297,15 @@ final class MatchEmitter {
             }
             case HirPattern.Or o -> {
                 List<HirPattern> alts = o.alternatives();
-                Label matched = new Label();
+                JvmLabel matched = new JvmLabel();
                 for (int i = 0; i < alts.size() - 1; i++) {
-                    Label nextAlt = new Label();
+                    JvmLabel nextAlt = new JvmLabel();
                     emitPatternTest(alts.get(i), valSlot, valKind, nextAlt);
-                    mv.visitJumpInsn(GOTO, matched);
-                    mv.visitLabel(nextAlt);
+                    mv.goto_(matched);
+                    mv.labelBinding(nextAlt);
                 }
                 emitPatternTest(alts.get(alts.size() - 1), valSlot, valKind, failLabel);
-                mv.visitLabel(matched);
+                mv.labelBinding(matched);
             }
             case HirPattern.Relational rel -> emitRelationalTest(rel, valSlot, valKind, failLabel);
             case HirPattern.RangeTest rt -> emitRangeTest(rt, valSlot, valKind, failLabel);
@@ -321,21 +313,17 @@ final class MatchEmitter {
                 if (HirTryNormalize.containsTryOrLoop(mp.container())) {
                     int contLocal = c.newLocal(PrimitiveKind.NONE);
                     emitter.emitBoxed(mp.container());
-                    mv.visitVarInsn(ASTORE, contLocal);
+                    mv.astore(contLocal);
                     loadBoxed(valSlot, valKind);
-                    mv.visitVarInsn(ALOAD, contLocal);
+                    mv.aload(contLocal);
                 } else {
                     loadBoxed(valSlot, valKind);
                     emitter.emitBoxed(mp.container());
                 }
                 c.line(mp.line());
-                mv.visitMethodInsn(
-                        INVOKESTATIC,
-                        MATCH_SUPPORT,
-                        "inContainer",
-                        "(Ljava/lang/Object;Ljava/lang/Object;)Z",
-                        false);
-                mv.visitJumpInsn(IFEQ, failLabel);
+                mv.invokestatic(
+                        MATCH_SUPPORT, "inContainer", "(Ljava/lang/Object;Ljava/lang/Object;)Z");
+                mv.ifeq(failLabel);
             }
             case HirPattern.RecordDestructure rd ->
                     emitRecordDestructure(rd, valSlot, valKind, failLabel);
@@ -345,9 +333,12 @@ final class MatchEmitter {
     }
 
     private void emitRecordDestructure(
-            HirPattern.RecordDestructure rd, int valSlot, PrimitiveKind valKind, Label failLabel) {
+            HirPattern.RecordDestructure rd,
+            int valSlot,
+            PrimitiveKind valKind,
+            JvmLabel failLabel) {
         MethodEmitContext c = ctx();
-        MethodVisitor mv = c.mv;
+        JvmCodeWriter mv = c.mv;
         int ln = rd.line();
         emitTypeTest(rd.typeTest(), valSlot, valKind, failLabel);
         if (!rd.isJavaRecord()) {
@@ -359,8 +350,8 @@ final class MatchEmitter {
             if (jvmName != null) {
                 int recSlot = c.newLocal();
                 loadBoxed(valSlot, valKind);
-                mv.visitTypeInsn(CHECKCAST, jvmName);
-                mv.visitVarInsn(ASTORE, recSlot);
+                mv.checkcast(jvmName);
+                mv.astore(recSlot);
                 for (int i = 0; i < rd.fieldPatterns().size(); i++) {
                     String fn = rd.fieldNames().get(i);
                     PrimitiveKind fk = rd.fieldKinds().get(i);
@@ -370,9 +361,9 @@ final class MatchEmitter {
                                     : emitter.nominalTypes.resolveDescriptor(
                                             rd.fieldNominalDescriptor(i, fk));
                     int fSlot = c.newLocal(fk);
-                    mv.visitVarInsn(ALOAD, recSlot);
+                    mv.aload(recSlot);
                     c.line(ln);
-                    mv.visitFieldInsn(GETFIELD, jvmName, fn, fDesc);
+                    mv.getfield(jvmName, fn, fDesc);
                     storeKindOn(mv, fk, fSlot);
                     emitPatternTest(rd.fieldPatterns().get(i), fSlot, fk, failLabel);
                 }
@@ -382,46 +373,33 @@ final class MatchEmitter {
                 String fn = rd.fieldNames().get(i);
                 int fSlot = c.newLocal();
                 loadBoxed(valSlot, valKind);
-                mv.visitLdcInsn(fn);
-                mv.visitLdcInsn(fn);
+                mv.ldc(fn);
+                mv.ldc(fn);
                 c.line(ln);
-                mv.visitMethodInsn(
-                        INVOKESTATIC,
+                mv.invokestatic(
                         RUNTIME + "Members",
                         "select",
-                        "(Ljava/lang/Object;Ljava/lang/String;Ljava/lang/String;)Ljava/lang/Object;",
-                        false);
-                mv.visitVarInsn(ASTORE, fSlot);
+                        "(Ljava/lang/Object;Ljava/lang/String;Ljava/lang/String;)Ljava/lang/Object;");
+                mv.astore(fSlot);
                 emitPatternTest(rd.fieldPatterns().get(i), fSlot, PrimitiveKind.NONE, failLabel);
             }
             return;
         }
-        String recInternal = org.objectweb.asm.Type.getInternalName(rd.javaRecordClass());
+        String recInternal = internalName(rd.javaRecordClass());
         int recSlot = c.newLocal();
         loadBoxed(valSlot, valKind);
-        mv.visitMethodInsn(
-                INVOKESTATIC, VALUES, "unwrap", "(Ljava/lang/Object;)Ljava/lang/Object;", false);
-        mv.visitTypeInsn(CHECKCAST, recInternal);
-        mv.visitVarInsn(ASTORE, recSlot);
+        mv.invokestatic(VALUES, "unwrap", "(Ljava/lang/Object;)Ljava/lang/Object;");
+        mv.checkcast(recInternal);
+        mv.astore(recSlot);
         for (int i = 0; i < rd.fieldPatterns().size(); i++) {
             java.lang.reflect.Method acc = rd.javaAccessors().get(i);
             PrimitiveKind fk = rd.fieldKinds().get(i);
             int fSlot = c.newLocal(fk);
-            mv.visitVarInsn(ALOAD, recSlot);
+            mv.aload(recSlot);
             c.line(ln);
-            mv.visitMethodInsn(
-                    INVOKEVIRTUAL,
-                    recInternal,
-                    acc.getName(),
-                    org.objectweb.asm.Type.getMethodDescriptor(acc),
-                    false);
+            mv.invokevirtual(recInternal, acc.getName(), methodDescriptor(acc));
             if (!fk.isPrimitive()) {
-                mv.visitMethodInsn(
-                        INVOKESTATIC,
-                        VALUES,
-                        "fromJava",
-                        "(Ljava/lang/Object;)Ljava/lang/Object;",
-                        false);
+                mv.invokestatic(VALUES, "fromJava", "(Ljava/lang/Object;)Ljava/lang/Object;");
             }
             storeKindOn(mv, fk, fSlot);
             emitPatternTest(rd.fieldPatterns().get(i), fSlot, fk, failLabel);
@@ -432,58 +410,52 @@ final class MatchEmitter {
             HirPattern.SequenceDestructure sd,
             int valSlot,
             PrimitiveKind valKind,
-            Label failLabel) {
+            JvmLabel failLabel) {
         MethodEmitContext c = ctx();
-        MethodVisitor mv = c.mv;
+        JvmCodeWriter mv = c.mv;
         int ln = sd.line();
         if (sd.typeTest() != null) {
             emitTypeTest(sd.typeTest(), valSlot, valKind, failLabel);
         } else if (sd.isTuple()) {
             loadBoxed(valSlot, valKind);
-            mv.visitTypeInsn(INSTANCEOF, RUNTIME + "Tuple");
-            mv.visitJumpInsn(IFEQ, failLabel);
+            mv.instanceof_(RUNTIME + "Tuple");
+            mv.ifeq(failLabel);
         } else if (sd.isArray()) {
             loadBoxed(valSlot, valKind);
             c.line(ln);
-            mv.visitMethodInsn(
-                    INVOKESTATIC,
-                    RUNTIME + "ArraySupport",
-                    "isArray",
-                    "(Ljava/lang/Object;)Z",
-                    false);
-            mv.visitJumpInsn(IFEQ, failLabel);
+            mv.invokestatic(RUNTIME + "ArraySupport", "isArray", "(Ljava/lang/Object;)Z");
+            mv.ifeq(failLabel);
         }
         int fixed = sd.elemPatterns().size();
         if (sd.isTuple()) {
             String tupleCls = RUNTIME + "Tuple";
             int tupSlot = c.newLocal();
             loadBoxed(valSlot, valKind);
-            mv.visitTypeInsn(CHECKCAST, tupleCls);
-            mv.visitVarInsn(ASTORE, tupSlot);
+            mv.checkcast(tupleCls);
+            mv.astore(tupSlot);
 
-            mv.visitVarInsn(ALOAD, tupSlot);
+            mv.aload(tupSlot);
             c.line(ln);
-            mv.visitMethodInsn(INVOKEVIRTUAL, tupleCls, "size", "()I", false);
+            mv.invokevirtual(tupleCls, "size", "()I");
             ConstantPool.pushInt(mv, fixed);
-            mv.visitJumpInsn(sd.hasRest() ? IF_ICMPLT : IF_ICMPNE, failLabel);
+            mv.branch(sd.hasRest() ? Opcode.IF_ICMPLT : Opcode.IF_ICMPNE, failLabel);
 
             for (int i = 0; i < fixed; i++) {
                 int eSlot = c.newLocal();
-                mv.visitVarInsn(ALOAD, tupSlot);
+                mv.aload(tupSlot);
                 ConstantPool.pushInt(mv, i);
                 c.line(ln);
-                mv.visitMethodInsn(INVOKEVIRTUAL, tupleCls, "get", "(I)Ljava/lang/Object;", false);
-                mv.visitVarInsn(ASTORE, eSlot);
+                mv.invokevirtual(tupleCls, "get", "(I)Ljava/lang/Object;");
+                mv.astore(eSlot);
                 emitPatternTest(sd.elemPatterns().get(i), eSlot, PrimitiveKind.NONE, failLabel);
             }
             if (sd.restVar() != null) {
                 int tailSlot = c.newLocal();
-                mv.visitVarInsn(ALOAD, tupSlot);
+                mv.aload(tupSlot);
                 ConstantPool.pushInt(mv, fixed);
                 c.line(ln);
-                mv.visitMethodInsn(
-                        INVOKEVIRTUAL, tupleCls, "slice", "(I)L" + tupleCls + ";", false);
-                mv.visitVarInsn(ASTORE, tailSlot);
+                mv.invokevirtual(tupleCls, "slice", "(I)L" + tupleCls + ";");
+                mv.astore(tailSlot);
                 bindVarFromSlot(sd.restVar(), tailSlot, PrimitiveKind.NONE);
             }
             return;
@@ -491,168 +463,152 @@ final class MatchEmitter {
         if (!sd.isArray()) {
             int listSlot = c.newLocal();
             loadBoxed(valSlot, valKind);
-            mv.visitMethodInsn(
-                    INVOKESTATIC,
-                    VALUES,
-                    "unwrap",
-                    "(Ljava/lang/Object;)Ljava/lang/Object;",
-                    false);
-            mv.visitTypeInsn(CHECKCAST, "java/util/List");
-            mv.visitVarInsn(ASTORE, listSlot);
+            mv.invokestatic(VALUES, "unwrap", "(Ljava/lang/Object;)Ljava/lang/Object;");
+            mv.checkcast("java/util/List");
+            mv.astore(listSlot);
 
-            mv.visitVarInsn(ALOAD, listSlot);
+            mv.aload(listSlot);
             c.line(ln);
-            mv.visitMethodInsn(INVOKEINTERFACE, "java/util/List", "size", "()I", true);
+            mv.invokeinterface("java/util/List", "size", "()I");
             ConstantPool.pushInt(mv, fixed);
-            mv.visitJumpInsn(sd.hasRest() ? IF_ICMPLT : IF_ICMPNE, failLabel);
+            mv.branch(sd.hasRest() ? Opcode.IF_ICMPLT : Opcode.IF_ICMPNE, failLabel);
 
             for (int i = 0; i < fixed; i++) {
                 int eSlot = c.newLocal();
-                mv.visitVarInsn(ALOAD, listSlot);
+                mv.aload(listSlot);
                 ConstantPool.pushInt(mv, i);
                 c.line(ln);
-                mv.visitMethodInsn(
-                        INVOKEINTERFACE, "java/util/List", "get", "(I)Ljava/lang/Object;", true);
-                mv.visitVarInsn(ASTORE, eSlot);
+                mv.invokeinterface("java/util/List", "get", "(I)Ljava/lang/Object;");
+                mv.astore(eSlot);
                 emitPatternTest(sd.elemPatterns().get(i), eSlot, PrimitiveKind.NONE, failLabel);
             }
             if (sd.restVar() != null) {
                 int tailSlot = c.newLocal();
-                mv.visitVarInsn(ALOAD, listSlot);
+                mv.aload(listSlot);
                 ConstantPool.pushInt(mv, fixed);
                 c.line(ln);
-                mv.visitMethodInsn(
-                        INVOKESTATIC,
+                mv.invokestatic(
                         RUNTIME + "CoreCollections",
                         "listSlice",
-                        "(Ljava/util/List;I)Ljava/util/List;",
-                        false);
-                mv.visitVarInsn(ASTORE, tailSlot);
+                        "(Ljava/util/List;I)Ljava/util/List;");
+                mv.astore(tailSlot);
                 bindVarFromSlot(sd.restVar(), tailSlot, PrimitiveKind.NONE);
             }
             return;
         }
         int arrSlot = c.newLocal();
         loadBoxed(valSlot, valKind);
-        mv.visitMethodInsn(
-                INVOKESTATIC, VALUES, "unwrap", "(Ljava/lang/Object;)Ljava/lang/Object;", false);
+        mv.invokestatic(VALUES, "unwrap", "(Ljava/lang/Object;)Ljava/lang/Object;");
         Class<?> arrCls = sd.arrayClass();
         PrimitiveKind ek = sd.elemKind();
         if (arrCls != null) {
-            String arrInternal = org.objectweb.asm.Type.getInternalName(arrCls);
-            mv.visitTypeInsn(CHECKCAST, arrInternal);
-            mv.visitVarInsn(ASTORE, arrSlot);
+            String arrInternal = internalName(arrCls);
+            mv.checkcast(arrInternal);
+            mv.astore(arrSlot);
 
-            mv.visitVarInsn(ALOAD, arrSlot);
-            mv.visitInsn(ARRAYLENGTH);
+            mv.aload(arrSlot);
+            mv.arraylength();
             ConstantPool.pushInt(mv, fixed);
-            mv.visitJumpInsn(sd.hasRest() ? IF_ICMPLT : IF_ICMPNE, failLabel);
+            mv.branch(sd.hasRest() ? Opcode.IF_ICMPLT : Opcode.IF_ICMPNE, failLabel);
 
-            int loadOp = arrayLoadOpcode(ek);
+            Opcode loadOp = arrayLoadOpcode(ek);
             for (int i = 0; i < fixed; i++) {
                 int eSlot = c.newLocal(ek);
-                mv.visitVarInsn(ALOAD, arrSlot);
+                mv.aload(arrSlot);
                 ConstantPool.pushInt(mv, i);
-                mv.visitInsn(loadOp);
+                mv.insn(loadOp);
                 storeKindOn(mv, ek, eSlot);
                 emitPatternTest(sd.elemPatterns().get(i), eSlot, ek, failLabel);
             }
         } else {
-            mv.visitVarInsn(ASTORE, arrSlot);
-            mv.visitVarInsn(ALOAD, arrSlot);
+            mv.astore(arrSlot);
+            mv.aload(arrSlot);
             c.line(ln);
-            mv.visitMethodInsn(
-                    INVOKESTATIC, RUNTIME + "ArraySupport", "size", "(Ljava/lang/Object;)I", false);
+            mv.invokestatic(RUNTIME + "ArraySupport", "size", "(Ljava/lang/Object;)I");
             ConstantPool.pushInt(mv, fixed);
-            mv.visitJumpInsn(sd.hasRest() ? IF_ICMPLT : IF_ICMPNE, failLabel);
+            mv.branch(sd.hasRest() ? Opcode.IF_ICMPLT : Opcode.IF_ICMPNE, failLabel);
 
             for (int i = 0; i < fixed; i++) {
                 int eSlot = c.newLocal();
-                mv.visitVarInsn(ALOAD, arrSlot);
+                mv.aload(arrSlot);
                 ConstantPool.pushInt(mv, i);
                 c.line(ln);
-                mv.visitMethodInsn(
-                        INVOKESTATIC,
-                        RUNTIME + "ArraySupport",
-                        "get",
-                        "(Ljava/lang/Object;I)Ljava/lang/Object;",
-                        false);
-                mv.visitVarInsn(ASTORE, eSlot);
+                mv.invokestatic(
+                        RUNTIME + "ArraySupport", "get", "(Ljava/lang/Object;I)Ljava/lang/Object;");
+                mv.astore(eSlot);
                 emitPatternTest(sd.elemPatterns().get(i), eSlot, PrimitiveKind.NONE, failLabel);
             }
         }
         if (sd.restVar() != null) {
             int tailSlot = c.newLocal();
-            mv.visitVarInsn(ALOAD, arrSlot);
+            mv.aload(arrSlot);
             ConstantPool.pushInt(mv, fixed);
             c.line(ln);
-            mv.visitMethodInsn(
-                    INVOKESTATIC,
-                    RUNTIME + "ArraySupport",
-                    "slice",
-                    "(Ljava/lang/Object;I)Ljava/lang/Object;",
-                    false);
-            mv.visitVarInsn(ASTORE, tailSlot);
+            mv.invokestatic(
+                    RUNTIME + "ArraySupport", "slice", "(Ljava/lang/Object;I)Ljava/lang/Object;");
+            mv.astore(tailSlot);
             bindVarFromSlot(sd.restVar(), tailSlot, PrimitiveKind.NONE);
         }
     }
 
-    private static int arrayLoadOpcode(PrimitiveKind ek) {
+    private static Opcode arrayLoadOpcode(PrimitiveKind ek) {
         return switch (ek) {
-            case BYTE, BOOL -> BALOAD;
-            case SHORT -> SALOAD;
-            case INT -> IALOAD;
-            case LONG -> LALOAD;
-            case FLOAT -> FALOAD;
-            case DOUBLE -> DALOAD;
-            case CHAR -> CALOAD;
-            case NONE -> AALOAD;
+            case BYTE, BOOL -> Opcode.BALOAD;
+            case SHORT -> Opcode.SALOAD;
+            case INT -> Opcode.IALOAD;
+            case LONG -> Opcode.LALOAD;
+            case FLOAT -> Opcode.FALOAD;
+            case DOUBLE -> Opcode.DALOAD;
+            case CHAR -> Opcode.CALOAD;
+            case NONE -> Opcode.AALOAD;
         };
     }
 
     private void emitBabbleEnumConstTest(
-            HirPattern.BabbleEnumConst bec, int valSlot, PrimitiveKind valKind, Label failLabel) {
-        MethodVisitor mv = ctx().mv;
+            HirPattern.BabbleEnumConst bec,
+            int valSlot,
+            PrimitiveKind valKind,
+            JvmLabel failLabel) {
+        JvmCodeWriter mv = ctx().mv;
         if (valKind.isPrimitive()) {
-            mv.visitJumpInsn(GOTO, failLabel);
+            mv.goto_(failLabel);
             return;
         }
         String enumInternal = emitter.resolveEnumJvmName(bec.typeId());
-        mv.visitVarInsn(ALOAD, valSlot);
-        mv.visitFieldInsn(GETSTATIC, enumInternal, bec.constantName(), "L" + enumInternal + ";");
-        mv.visitJumpInsn(IF_ACMPNE, failLabel);
+        mv.aload(valSlot);
+        mv.getstatic(enumInternal, bec.constantName(), "L" + enumInternal + ";");
+        mv.if_acmpne(failLabel);
     }
 
     private void emitConstTest(
-            HirPattern.Const pc, int valSlot, PrimitiveKind valKind, Label failLabel) {
-        MethodVisitor mv = ctx().mv;
+            HirPattern.Const pc, int valSlot, PrimitiveKind valKind, JvmLabel failLabel) {
+        JvmCodeWriter mv = ctx().mv;
         if (pc.isNull()) {
             if (valKind.isPrimitive()) {
-                mv.visitJumpInsn(GOTO, failLabel);
+                mv.goto_(failLabel);
             } else {
-                mv.visitVarInsn(ALOAD, valSlot);
-                mv.visitJumpInsn(IFNONNULL, failLabel);
+                mv.aload(valSlot);
+                mv.ifnonnull(failLabel);
             }
             return;
         }
         if (pc.isEnum()) {
             String enumInternal = pc.enumClass().getName().replace('.', '/');
             loadBoxed(valSlot, valKind);
-            mv.visitFieldInsn(
-                    GETSTATIC, enumInternal, pc.enumConstantName(), "L" + enumInternal + ";");
-            mv.visitJumpInsn(IF_ACMPNE, failLabel);
+            mv.getstatic(enumInternal, pc.enumConstantName(), "L" + enumInternal + ";");
+            mv.if_acmpne(failLabel);
             return;
         }
         Object v = pc.value();
         if (v instanceof Boolean b && valKind == PrimitiveKind.BOOL) {
-            mv.visitVarInsn(ILOAD, valSlot);
-            mv.visitJumpInsn(b ? IFEQ : IFNE, failLabel);
+            mv.iload(valSlot);
+            mv.branch(b ? Opcode.IFEQ : Opcode.IFNE, failLabel);
             return;
         }
         if (v instanceof Character ch && valKind == PrimitiveKind.CHAR) {
-            mv.visitVarInsn(ILOAD, valSlot);
+            mv.iload(valSlot);
             ConstantPool.pushInt(mv, ch);
-            mv.visitJumpInsn(IF_ICMPNE, failLabel);
+            mv.if_icmpne(failLabel);
             return;
         }
         if (v instanceof Number n && isNumericKind(valKind)) {
@@ -668,54 +624,51 @@ final class MatchEmitter {
         if (v instanceof String s) {
             ConstantPool.pushString(mv, s);
             loadBoxed(valSlot, valKind);
-            mv.visitMethodInsn(
-                    INVOKEVIRTUAL, "java/lang/String", "equals", "(Ljava/lang/Object;)Z", false);
-            mv.visitJumpInsn(IFEQ, failLabel);
+            mv.invokevirtual("java/lang/String", "equals", "(Ljava/lang/Object;)Z");
+            mv.ifeq(failLabel);
             return;
         }
         loadBoxed(valSlot, valKind);
         pushBoxedConst(mv, v);
-        mv.visitMethodInsn(
-                INVOKESTATIC,
+        mv.invokestatic(
                 RUNTIME + "Operators",
                 "structuralEqual",
-                "(Ljava/lang/Object;Ljava/lang/Object;)Z",
-                false);
-        mv.visitJumpInsn(IFEQ, failLabel);
+                "(Ljava/lang/Object;Ljava/lang/Object;)Z");
+        mv.ifeq(failLabel);
     }
 
     private void emitValueEqualityTest(
-            HirExpr rhs, int valSlot, PrimitiveKind valKind, boolean invert, Label failLabel) {
+            HirExpr rhs, int valSlot, PrimitiveKind valKind, boolean invert, JvmLabel failLabel) {
         MethodEmitContext c = ctx();
-        MethodVisitor mv = c.mv;
+        JvmCodeWriter mv = c.mv;
         PrimitiveKind rk = rhs.meta().kind();
         boolean rhsHasTry = HirTryNormalize.containsTryOrLoop(rhs);
         if (valKind == PrimitiveKind.BOOL && rk == PrimitiveKind.BOOL) {
             if (rhsHasTry) {
                 int tmp = c.newLocal(PrimitiveKind.BOOL);
                 emitter.emitAs(rhs, PrimitiveKind.BOOL);
-                mv.visitVarInsn(ISTORE, tmp);
-                mv.visitVarInsn(ILOAD, valSlot);
-                mv.visitVarInsn(ILOAD, tmp);
+                mv.istore(tmp);
+                mv.iload(valSlot);
+                mv.iload(tmp);
             } else {
-                mv.visitVarInsn(ILOAD, valSlot);
+                mv.iload(valSlot);
                 emitter.emitAs(rhs, PrimitiveKind.BOOL);
             }
-            mv.visitJumpInsn(invert ? IF_ICMPEQ : IF_ICMPNE, failLabel);
+            mv.branch(invert ? Opcode.IF_ICMPEQ : Opcode.IF_ICMPNE, failLabel);
             return;
         }
         if (valKind == PrimitiveKind.CHAR && rk == PrimitiveKind.CHAR) {
             if (rhsHasTry) {
                 int tmp = c.newLocal(PrimitiveKind.CHAR);
                 emitter.emitAs(rhs, PrimitiveKind.CHAR);
-                mv.visitVarInsn(ISTORE, tmp);
-                mv.visitVarInsn(ILOAD, valSlot);
-                mv.visitVarInsn(ILOAD, tmp);
+                mv.istore(tmp);
+                mv.iload(valSlot);
+                mv.iload(tmp);
             } else {
-                mv.visitVarInsn(ILOAD, valSlot);
+                mv.iload(valSlot);
                 emitter.emitAs(rhs, PrimitiveKind.CHAR);
             }
-            mv.visitJumpInsn(invert ? IF_ICMPEQ : IF_ICMPNE, failLabel);
+            mv.branch(invert ? Opcode.IF_ICMPEQ : Opcode.IF_ICMPNE, failLabel);
             return;
         }
         if (isNumericKind(valKind) && isNumericKind(rk)) {
@@ -740,26 +693,24 @@ final class MatchEmitter {
         if (rhsHasTry) {
             int tmp = c.newLocal(PrimitiveKind.NONE);
             emitter.emitBoxed(rhs);
-            mv.visitVarInsn(ASTORE, tmp);
+            mv.astore(tmp);
             loadBoxed(valSlot, valKind);
-            mv.visitVarInsn(ALOAD, tmp);
+            mv.aload(tmp);
         } else {
             loadBoxed(valSlot, valKind);
             emitter.emitBoxed(rhs);
         }
-        mv.visitMethodInsn(
-                INVOKESTATIC,
+        mv.invokestatic(
                 RUNTIME + "Operators",
                 "structuralEqual",
-                "(Ljava/lang/Object;Ljava/lang/Object;)Z",
-                false);
-        mv.visitJumpInsn(invert ? IFNE : IFEQ, failLabel);
+                "(Ljava/lang/Object;Ljava/lang/Object;)Z");
+        mv.branch(invert ? Opcode.IFNE : Opcode.IFEQ, failLabel);
     }
 
     private void emitRelationalTest(
-            HirPattern.Relational rel, int valSlot, PrimitiveKind valKind, Label failLabel) {
+            HirPattern.Relational rel, int valSlot, PrimitiveKind valKind, JvmLabel failLabel) {
         MethodEmitContext c = ctx();
-        MethodVisitor mv = c.mv;
+        JvmCodeWriter mv = c.mv;
         HirExpr.BinaryOp op = rel.op();
         if (op == HirExpr.BinaryOp.EQ || op == HirExpr.BinaryOp.NEQ) {
             emitValueEqualityTest(
@@ -772,14 +723,14 @@ final class MatchEmitter {
             if (rhsHasTry) {
                 int tmp = c.newLocal(PrimitiveKind.CHAR);
                 emitter.emitAs(rel.rhs(), PrimitiveKind.CHAR);
-                mv.visitVarInsn(ISTORE, tmp);
-                mv.visitVarInsn(ILOAD, valSlot);
-                mv.visitVarInsn(ILOAD, tmp);
+                mv.istore(tmp);
+                mv.iload(valSlot);
+                mv.iload(tmp);
             } else {
-                mv.visitVarInsn(ILOAD, valSlot);
+                mv.iload(valSlot);
                 emitter.emitAs(rel.rhs(), PrimitiveKind.CHAR);
             }
-            mv.visitJumpInsn(invertedIntCompareOpcode(op), failLabel);
+            mv.branch(invertedIntCompareOpcode(op), failLabel);
             return;
         }
         if (isNumericKind(valKind) && isNumericKind(rk)) {
@@ -800,9 +751,9 @@ final class MatchEmitter {
         if (rhsHasTry) {
             int tmp = c.newLocal(PrimitiveKind.NONE);
             emitter.emitBoxed(rel.rhs());
-            mv.visitVarInsn(ASTORE, tmp);
+            mv.astore(tmp);
             loadBoxed(valSlot, valKind);
-            mv.visitVarInsn(ALOAD, tmp);
+            mv.aload(tmp);
         } else {
             loadBoxed(valSlot, valKind);
             emitter.emitBoxed(rel.rhs());
@@ -817,64 +768,59 @@ final class MatchEmitter {
                 };
         ConstantPool.pushInt(mv, opCode);
         c.line(rel.line());
-        mv.visitMethodInsn(
-                INVOKESTATIC,
-                MATCH_SUPPORT,
-                "relational",
-                "(Ljava/lang/Object;Ljava/lang/Object;I)Z",
-                false);
-        mv.visitJumpInsn(IFEQ, failLabel);
+        mv.invokestatic(MATCH_SUPPORT, "relational", "(Ljava/lang/Object;Ljava/lang/Object;I)Z");
+        mv.ifeq(failLabel);
     }
 
     private void emitRangeTest(
-            HirPattern.RangeTest rt, int valSlot, PrimitiveKind valKind, Label failLabel) {
+            HirPattern.RangeTest rt, int valSlot, PrimitiveKind valKind, JvmLabel failLabel) {
         MethodEmitContext c = ctx();
-        MethodVisitor mv = c.mv;
+        JvmCodeWriter mv = c.mv;
         if (rt.isEnum()) {
             String enumInternal = emitter.resolveEnumJvmName(rt.enumTypeId());
             int loLocal = c.newLocal(PrimitiveKind.INT);
             int hiLocal = c.newLocal(PrimitiveKind.INT);
             emitter.emitBoxed(rt.lo());
-            mv.visitTypeInsn(CHECKCAST, "java/lang/Enum");
-            mv.visitMethodInsn(INVOKEVIRTUAL, "java/lang/Enum", "ordinal", "()I", false);
-            mv.visitVarInsn(ISTORE, loLocal);
+            mv.checkcast("java/lang/Enum");
+            mv.invokevirtual("java/lang/Enum", "ordinal", "()I");
+            mv.istore(loLocal);
             emitter.emitBoxed(rt.hi());
-            mv.visitTypeInsn(CHECKCAST, "java/lang/Enum");
-            mv.visitMethodInsn(INVOKEVIRTUAL, "java/lang/Enum", "ordinal", "()I", false);
-            mv.visitVarInsn(ISTORE, hiLocal);
+            mv.checkcast("java/lang/Enum");
+            mv.invokevirtual("java/lang/Enum", "ordinal", "()I");
+            mv.istore(hiLocal);
             int stepLocal = -1;
             if (rt.step() != null) {
                 stepLocal = c.newLocal(PrimitiveKind.INT);
                 emitter.emitAs(rt.step(), PrimitiveKind.INT);
                 c.line(rt.line());
-                mv.visitMethodInsn(INVOKESTATIC, RANGE_CLASS, "validateStep", "(I)I", true);
-                mv.visitVarInsn(ISTORE, stepLocal);
+                mv.invokestatic(RANGE_CLASS, "validateStep", "(I)I", true);
+                mv.istore(stepLocal);
             }
             if (valKind.isPrimitive()) {
-                mv.visitJumpInsn(GOTO, failLabel);
+                mv.goto_(failLabel);
                 return;
             }
-            mv.visitVarInsn(ALOAD, valSlot);
-            mv.visitTypeInsn(INSTANCEOF, enumInternal);
-            mv.visitJumpInsn(IFEQ, failLabel);
+            mv.aload(valSlot);
+            mv.instanceof_(enumInternal);
+            mv.ifeq(failLabel);
             int ordLocal = c.newLocal(PrimitiveKind.INT);
-            mv.visitVarInsn(ALOAD, valSlot);
-            mv.visitTypeInsn(CHECKCAST, enumInternal);
-            mv.visitMethodInsn(INVOKEVIRTUAL, enumInternal, "ordinal", "()I", false);
-            mv.visitVarInsn(ISTORE, ordLocal);
-            mv.visitVarInsn(ILOAD, ordLocal);
-            mv.visitVarInsn(ILOAD, loLocal);
-            mv.visitJumpInsn(IF_ICMPLT, failLabel);
-            mv.visitVarInsn(ILOAD, ordLocal);
-            mv.visitVarInsn(ILOAD, hiLocal);
-            mv.visitJumpInsn(rt.inclusive() ? IF_ICMPGT : IF_ICMPGE, failLabel);
+            mv.aload(valSlot);
+            mv.checkcast(enumInternal);
+            mv.invokevirtual(enumInternal, "ordinal", "()I");
+            mv.istore(ordLocal);
+            mv.iload(ordLocal);
+            mv.iload(loLocal);
+            mv.if_icmplt(failLabel);
+            mv.iload(ordLocal);
+            mv.iload(hiLocal);
+            mv.branch(rt.inclusive() ? Opcode.IF_ICMPGT : Opcode.IF_ICMPGE, failLabel);
             if (stepLocal >= 0) {
-                mv.visitVarInsn(ILOAD, ordLocal);
-                mv.visitVarInsn(ILOAD, loLocal);
-                mv.visitInsn(ISUB);
-                mv.visitVarInsn(ILOAD, stepLocal);
-                mv.visitInsn(IREM);
-                mv.visitJumpInsn(IFNE, failLabel);
+                mv.iload(ordLocal);
+                mv.iload(loLocal);
+                mv.insn(Opcode.ISUB);
+                mv.iload(stepLocal);
+                mv.insn(Opcode.IREM);
+                mv.ifne(failLabel);
             }
             return;
         }
@@ -897,11 +843,11 @@ final class MatchEmitter {
                 emitter.emitAs(rt.step(), stepKind);
                 c.line(rt.line());
                 if (stepKind == PrimitiveKind.LONG) {
-                    mv.visitMethodInsn(INVOKESTATIC, RANGE_CLASS, "validateStep", "(J)J", true);
-                    mv.visitVarInsn(LSTORE, stepLocal);
+                    mv.invokestatic(RANGE_CLASS, "validateStep", "(J)J", true);
+                    mv.lstore(stepLocal);
                 } else {
-                    mv.visitMethodInsn(INVOKESTATIC, RANGE_CLASS, "validateStep", "(I)I", true);
-                    mv.visitVarInsn(ISTORE, stepLocal);
+                    mv.invokestatic(RANGE_CLASS, "validateStep", "(I)I", true);
+                    mv.istore(stepLocal);
                 }
             }
 
@@ -922,25 +868,24 @@ final class MatchEmitter {
             if (stepLocal >= 0) {
                 if (stepKind == PrimitiveKind.LONG) {
                     loadKindAs(valSlot, valKind, PrimitiveKind.LONG);
-                    mv.visitVarInsn(LLOAD, loLocal);
-                    mv.visitInsn(LSUB);
-                    mv.visitVarInsn(LLOAD, stepLocal);
-                    mv.visitMethodInsn(
-                            INVOKESTATIC, "java/lang/Long", "remainderUnsigned", "(JJ)J", false);
-                    mv.visitInsn(LCONST_0);
-                    mv.visitInsn(LCMP);
-                    mv.visitJumpInsn(IFNE, failLabel);
+                    mv.lload(loLocal);
+                    mv.insn(Opcode.LSUB);
+                    mv.lload(stepLocal);
+                    mv.invokestatic("java/lang/Long", "remainderUnsigned", "(JJ)J");
+                    mv.lconst_0();
+                    mv.insn(Opcode.LCMP);
+                    mv.ifne(failLabel);
                 } else {
                     loadKindAs(valSlot, valKind, PrimitiveKind.LONG);
                     loadKindOn(mv, cmpKind, loLocal);
-                    mv.visitInsn(I2L);
-                    mv.visitInsn(LSUB);
-                    mv.visitVarInsn(ILOAD, stepLocal);
-                    mv.visitInsn(I2L);
-                    mv.visitInsn(LREM);
-                    mv.visitInsn(LCONST_0);
-                    mv.visitInsn(LCMP);
-                    mv.visitJumpInsn(IFNE, failLabel);
+                    mv.insn(Opcode.I2L);
+                    mv.insn(Opcode.LSUB);
+                    mv.iload(stepLocal);
+                    mv.insn(Opcode.I2L);
+                    mv.insn(Opcode.LREM);
+                    mv.lconst_0();
+                    mv.insn(Opcode.LCMP);
+                    mv.ifne(failLabel);
                 }
             }
             return;
@@ -951,77 +896,68 @@ final class MatchEmitter {
             int loLocal = c.newLocal(PrimitiveKind.NONE);
             int hiLocal = c.newLocal(PrimitiveKind.NONE);
             emitter.emitBoxed(rt.lo());
-            mv.visitVarInsn(ASTORE, loLocal);
+            mv.astore(loLocal);
             emitter.emitBoxed(rt.hi());
-            mv.visitVarInsn(ASTORE, hiLocal);
+            mv.astore(hiLocal);
             int stepLocal = -1;
             if (rt.step() != null) {
                 stepLocal = c.newLocal(PrimitiveKind.NONE);
                 emitter.emitBoxed(rt.step());
-                mv.visitVarInsn(ASTORE, stepLocal);
+                mv.astore(stepLocal);
             }
             loadBoxed(valSlot, valKind);
-            mv.visitVarInsn(ALOAD, loLocal);
-            mv.visitVarInsn(ALOAD, hiLocal);
-            mv.visitInsn(rt.inclusive() ? ICONST_1 : ICONST_0);
+            mv.aload(loLocal);
+            mv.aload(hiLocal);
+            mv.insn(rt.inclusive() ? Opcode.ICONST_1 : Opcode.ICONST_0);
             if (stepLocal >= 0) {
-                mv.visitVarInsn(ALOAD, stepLocal);
+                mv.aload(stepLocal);
             } else {
-                mv.visitInsn(ACONST_NULL);
+                mv.aconst_null();
             }
         } else {
             loadBoxed(valSlot, valKind);
             emitter.emitBoxed(rt.lo());
             emitter.emitBoxed(rt.hi());
-            mv.visitInsn(rt.inclusive() ? ICONST_1 : ICONST_0);
+            mv.insn(rt.inclusive() ? Opcode.ICONST_1 : Opcode.ICONST_0);
             if (rt.step() != null) {
                 emitter.emitBoxed(rt.step());
             } else {
-                mv.visitInsn(ACONST_NULL);
+                mv.aconst_null();
             }
         }
         c.line(rt.line());
-        mv.visitMethodInsn(
-                INVOKESTATIC,
+        mv.invokestatic(
                 MATCH_SUPPORT,
                 "rangeMatch",
-                "(Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;ZLjava/lang/Object;)Z",
-                false);
-        mv.visitJumpInsn(IFEQ, failLabel);
+                "(Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;ZLjava/lang/Object;)Z");
+        mv.ifeq(failLabel);
     }
 
     private void emitTypeTest(
-            HirPattern.TypeTest tt, int valSlot, PrimitiveKind valKind, Label failLabel) {
+            HirPattern.TypeTest tt, int valSlot, PrimitiveKind valKind, JvmLabel failLabel) {
         MethodEmitContext c = ctx();
-        MethodVisitor mv = c.mv;
+        JvmCodeWriter mv = c.mv;
         int ln = tt.line();
         loadBoxed(valSlot, valKind);
         if (tt.builtin() != null) {
-            mv.visitLdcInsn(tt.builtin());
+            mv.ldc(tt.builtin());
             c.line(ln);
-            mv.visitMethodInsn(
-                    INVOKESTATIC,
+            mv.invokestatic(
                     RUNTIME + "Values",
                     "isBuiltin",
-                    "(Ljava/lang/Object;Ljava/lang/String;)Ljava/lang/Object;",
-                    false);
-            mv.visitFieldInsn(GETSTATIC, "java/lang/Boolean", "TRUE", "Ljava/lang/Boolean;");
-            mv.visitJumpInsn(IF_ACMPNE, failLabel);
+                    "(Ljava/lang/Object;Ljava/lang/String;)Ljava/lang/Object;");
+            mv.getstatic("java/lang/Boolean", "TRUE", "Ljava/lang/Boolean;");
+            mv.if_acmpne(failLabel);
             return;
         }
         String targetJvm = emitter.controlOps.resolveIsTargetJvm(tt.target());
         if (targetJvm != null) {
             if (tt.target().jvmInternalName() != null) {
-                mv.visitMethodInsn(
-                        INVOKESTATIC,
-                        VALUES,
-                        "unwrap",
-                        "(Ljava/lang/Object;)Ljava/lang/Object;",
-                        false);
+                mv.invokestatic(VALUES, "unwrap", "(Ljava/lang/Object;)Ljava/lang/Object;");
             }
             c.line(ln);
-            mv.visitTypeInsn(INSTANCEOF, targetJvm);
-            mv.visitJumpInsn(IFEQ, failLabel);
+            mv.instanceof_(targetJvm);
+            mv.ifeq(failLabel);
             return;
         }
         if (!tt.intersectionTargets().isEmpty()) {
@@ -1040,41 +976,31 @@ final class MatchEmitter {
             }
             if (!jvms.isEmpty()) {
                 if (unwrap) {
-                    mv.visitMethodInsn(
-                            INVOKESTATIC,
-                            VALUES,
-                            "unwrap",
-                            "(Ljava/lang/Object;)Ljava/lang/Object;",
-                            false);
+                    mv.invokestatic(VALUES, "unwrap", "(Ljava/lang/Object;)Ljava/lang/Object;");
                 }
                 c.line(ln);
                 for (int k = 0; k < jvms.size() - 1; k++) {
-                    mv.visitInsn(DUP);
-                    mv.visitTypeInsn(INSTANCEOF, jvms.get(k));
-                    Label ok = new Label();
-                    mv.visitJumpInsn(IFNE, ok);
-                    mv.visitInsn(POP);
-                    mv.visitJumpInsn(GOTO, failLabel);
-                    mv.visitLabel(ok);
+                    mv.dup();
+                    mv.instanceof_(jvms.get(k));
+                    JvmLabel ok = new JvmLabel();
+                    mv.ifne(ok);
+                    mv.pop();
+                    mv.goto_(failLabel);
+                    mv.labelBinding(ok);
                 }
-                mv.visitTypeInsn(INSTANCEOF, jvms.get(jvms.size() - 1));
-                mv.visitJumpInsn(IFEQ, failLabel);
+                mv.instanceof_(jvms.get(jvms.size() - 1));
+                mv.ifeq(failLabel);
                 return;
             }
         }
         if (tt.descriptor() == null) {
-            mv.visitInsn(POP);
+            mv.pop();
             return;
         }
         ConstantPool.pushString(mv, tt.descriptor());
         c.line(ln);
-        mv.visitMethodInsn(
-                INVOKESTATIC,
-                RUNTIME + "Types",
-                "matches",
-                "(Ljava/lang/Object;Ljava/lang/String;)Z",
-                false);
-        mv.visitJumpInsn(IFEQ, failLabel);
+        mv.invokestatic(RUNTIME + "Types", "matches", "(Ljava/lang/Object;Ljava/lang/String;)Z");
+        mv.ifeq(failLabel);
     }
 
     // ---------------------------------------------------------------- local binding & primitive
@@ -1082,7 +1008,7 @@ final class MatchEmitter {
 
     private void bindVarFromSlot(HirVar var, int valSlot, PrimitiveKind valKind) {
         MethodEmitContext c = ctx();
-        MethodVisitor mv = c.mv;
+        JvmCodeWriter mv = c.mv;
         PrimitiveKind vk = var.primitiveKind();
         if (!c.slots.containsKey(var.id())) {
             int slot = c.newLocal(var.cell() ? PrimitiveKind.NONE : vk);
@@ -1112,71 +1038,48 @@ final class MatchEmitter {
         return PrimitiveKind.promoteNumeric(a, b);
     }
 
-    private static void pushNumericConst(MethodVisitor mv, Number n, PrimitiveKind kind) {
+    private static void pushNumericConst(JvmCodeWriter mv, Number n, PrimitiveKind kind) {
         switch (kind) {
             case BYTE, SHORT, INT -> ConstantPool.pushInt(mv, n.intValue());
-            case LONG -> mv.visitLdcInsn(n.longValue());
-            case FLOAT -> mv.visitLdcInsn(n.floatValue());
-            case DOUBLE -> mv.visitLdcInsn(n.doubleValue());
+            case LONG -> mv.ldc(n.longValue());
+            case FLOAT -> mv.ldc(n.floatValue());
+            case DOUBLE -> mv.ldc(n.doubleValue());
             default -> throw new IllegalStateException("Not numeric: " + kind);
         }
     }
 
-    private static void pushBoxedConst(MethodVisitor mv, Object v) {
+    private static void pushBoxedConst(JvmCodeWriter mv, Object v) {
         switch (v) {
-            case null -> mv.visitInsn(ACONST_NULL);
+            case null -> mv.aconst_null();
             case Boolean b ->
-                    mv.visitFieldInsn(
-                            GETSTATIC,
-                            "java/lang/Boolean",
-                            b ? "TRUE" : "FALSE",
-                            "Ljava/lang/Boolean;");
+                    mv.getstatic("java/lang/Boolean", b ? "TRUE" : "FALSE", "Ljava/lang/Boolean;");
             case Byte b -> {
                 ConstantPool.pushInt(mv, b);
-                mv.visitMethodInsn(
-                        INVOKESTATIC, "java/lang/Byte", "valueOf", "(B)Ljava/lang/Byte;", false);
+                mv.invokestatic("java/lang/Byte", "valueOf", "(B)Ljava/lang/Byte;");
             }
             case Short s -> {
                 ConstantPool.pushInt(mv, s);
-                mv.visitMethodInsn(
-                        INVOKESTATIC, "java/lang/Short", "valueOf", "(S)Ljava/lang/Short;", false);
+                mv.invokestatic("java/lang/Short", "valueOf", "(S)Ljava/lang/Short;");
             }
             case Integer i -> {
                 ConstantPool.pushInt(mv, i);
-                mv.visitMethodInsn(
-                        INVOKESTATIC,
-                        "java/lang/Integer",
-                        "valueOf",
-                        "(I)Ljava/lang/Integer;",
-                        false);
+                mv.invokestatic("java/lang/Integer", "valueOf", "(I)Ljava/lang/Integer;");
             }
             case Long l -> {
-                mv.visitLdcInsn(l);
-                mv.visitMethodInsn(
-                        INVOKESTATIC, "java/lang/Long", "valueOf", "(J)Ljava/lang/Long;", false);
+                mv.ldc(l);
+                mv.invokestatic("java/lang/Long", "valueOf", "(J)Ljava/lang/Long;");
             }
             case Float f -> {
-                mv.visitLdcInsn(f);
-                mv.visitMethodInsn(
-                        INVOKESTATIC, "java/lang/Float", "valueOf", "(F)Ljava/lang/Float;", false);
+                mv.ldc(f);
+                mv.invokestatic("java/lang/Float", "valueOf", "(F)Ljava/lang/Float;");
             }
             case Double d -> {
-                mv.visitLdcInsn(d);
-                mv.visitMethodInsn(
-                        INVOKESTATIC,
-                        "java/lang/Double",
-                        "valueOf",
-                        "(D)Ljava/lang/Double;",
-                        false);
+                mv.ldc(d);
+                mv.invokestatic("java/lang/Double", "valueOf", "(D)Ljava/lang/Double;");
             }
             case Character ch -> {
                 ConstantPool.pushInt(mv, ch);
-                mv.visitMethodInsn(
-                        INVOKESTATIC,
-                        "java/lang/Character",
-                        "valueOf",
-                        "(C)Ljava/lang/Character;",
-                        false);
+                mv.invokestatic("java/lang/Character", "valueOf", "(C)Ljava/lang/Character;");
             }
             case String s -> ConstantPool.pushString(mv, s);
             default -> throw new IllegalStateException("Unexpected constant: " + v);
@@ -1184,39 +1087,40 @@ final class MatchEmitter {
     }
 
     private static void emitPrimNotEqualJump(
-            MethodVisitor mv, PrimitiveKind kind, Label failLabel) {
+            JvmCodeWriter mv, PrimitiveKind kind, JvmLabel failLabel) {
         switch (kind) {
-            case BYTE, SHORT, INT, BOOL, CHAR -> mv.visitJumpInsn(IF_ICMPNE, failLabel);
+            case BYTE, SHORT, INT, BOOL, CHAR -> mv.if_icmpne(failLabel);
             case LONG -> {
-                mv.visitInsn(LCMP);
-                mv.visitJumpInsn(IFNE, failLabel);
+                mv.insn(Opcode.LCMP);
+                mv.ifne(failLabel);
             }
             case FLOAT -> {
-                mv.visitMethodInsn(INVOKESTATIC, "java/lang/Float", "compare", "(FF)I", false);
-                mv.visitJumpInsn(IFNE, failLabel);
+                mv.invokestatic("java/lang/Float", "compare", "(FF)I");
+                mv.ifne(failLabel);
             }
             case DOUBLE -> {
-                mv.visitMethodInsn(INVOKESTATIC, "java/lang/Double", "compare", "(DD)I", false);
-                mv.visitJumpInsn(IFNE, failLabel);
+                mv.invokestatic("java/lang/Double", "compare", "(DD)I");
+                mv.ifne(failLabel);
             }
             default -> throw new IllegalStateException();
         }
     }
 
-    private static void emitPrimEqualJump(MethodVisitor mv, PrimitiveKind kind, Label failLabel) {
+    private static void emitPrimEqualJump(
+            JvmCodeWriter mv, PrimitiveKind kind, JvmLabel failLabel) {
         switch (kind) {
-            case BYTE, SHORT, INT, BOOL, CHAR -> mv.visitJumpInsn(IF_ICMPEQ, failLabel);
+            case BYTE, SHORT, INT, BOOL, CHAR -> mv.if_icmpeq(failLabel);
             case LONG -> {
-                mv.visitInsn(LCMP);
-                mv.visitJumpInsn(IFEQ, failLabel);
+                mv.insn(Opcode.LCMP);
+                mv.ifeq(failLabel);
             }
             case FLOAT -> {
-                mv.visitMethodInsn(INVOKESTATIC, "java/lang/Float", "compare", "(FF)I", false);
-                mv.visitJumpInsn(IFEQ, failLabel);
+                mv.invokestatic("java/lang/Float", "compare", "(FF)I");
+                mv.ifeq(failLabel);
             }
             case DOUBLE -> {
-                mv.visitMethodInsn(INVOKESTATIC, "java/lang/Double", "compare", "(DD)I", false);
-                mv.visitJumpInsn(IFEQ, failLabel);
+                mv.invokestatic("java/lang/Double", "compare", "(DD)I");
+                mv.ifeq(failLabel);
             }
             default -> throw new IllegalStateException();
         }
@@ -1228,25 +1132,25 @@ final class MatchEmitter {
      * -0.0 == 0.0} and {@code NaN} never matches).
      */
     private static void emitRangeOrderingFailJump(
-            MethodVisitor mv, PrimitiveKind kind, HirExpr.BinaryOp op, Label failLabel) {
+            JvmCodeWriter mv, PrimitiveKind kind, HirExpr.BinaryOp op, JvmLabel failLabel) {
         if (kind == PrimitiveKind.FLOAT || kind == PrimitiveKind.DOUBLE) {
             boolean dbl = kind == PrimitiveKind.DOUBLE;
             switch (op) {
                 case GTE -> {
-                    mv.visitInsn(dbl ? DCMPL : FCMPL);
-                    mv.visitJumpInsn(IFLT, failLabel);
+                    mv.insn(dbl ? Opcode.DCMPL : Opcode.FCMPL);
+                    mv.branch(Opcode.IFLT, failLabel);
                 }
                 case LTE -> {
-                    mv.visitInsn(dbl ? DCMPG : FCMPG);
-                    mv.visitJumpInsn(IFGT, failLabel);
+                    mv.insn(dbl ? Opcode.DCMPG : Opcode.FCMPG);
+                    mv.branch(Opcode.IFGT, failLabel);
                 }
                 case LT -> {
-                    mv.visitInsn(dbl ? DCMPG : FCMPG);
-                    mv.visitJumpInsn(IFGE, failLabel);
+                    mv.insn(dbl ? Opcode.DCMPG : Opcode.FCMPG);
+                    mv.branch(Opcode.IFGE, failLabel);
                 }
                 case GT -> {
-                    mv.visitInsn(dbl ? DCMPL : FCMPL);
-                    mv.visitJumpInsn(IFLE, failLabel);
+                    mv.insn(dbl ? Opcode.DCMPL : Opcode.FCMPL);
+                    mv.branch(Opcode.IFLE, failLabel);
                 }
                 default -> throw new IllegalStateException();
             }
@@ -1256,42 +1160,41 @@ final class MatchEmitter {
     }
 
     private static void emitPrimOrderingFailJump(
-            MethodVisitor mv, PrimitiveKind kind, HirExpr.BinaryOp op, Label failLabel) {
+            JvmCodeWriter mv, PrimitiveKind kind, HirExpr.BinaryOp op, JvmLabel failLabel) {
         switch (kind) {
-            case BYTE, SHORT, INT, CHAR ->
-                    mv.visitJumpInsn(invertedIntCompareOpcode(op), failLabel);
+            case BYTE, SHORT, INT, CHAR -> mv.branch(invertedIntCompareOpcode(op), failLabel);
             case LONG -> {
-                mv.visitInsn(LCMP);
-                mv.visitJumpInsn(invertedZeroCompareOpcode(op), failLabel);
+                mv.insn(Opcode.LCMP);
+                mv.branch(invertedZeroCompareOpcode(op), failLabel);
             }
             case FLOAT -> {
-                mv.visitMethodInsn(INVOKESTATIC, "java/lang/Float", "compare", "(FF)I", false);
-                mv.visitJumpInsn(invertedZeroCompareOpcode(op), failLabel);
+                mv.invokestatic("java/lang/Float", "compare", "(FF)I");
+                mv.branch(invertedZeroCompareOpcode(op), failLabel);
             }
             case DOUBLE -> {
-                mv.visitMethodInsn(INVOKESTATIC, "java/lang/Double", "compare", "(DD)I", false);
-                mv.visitJumpInsn(invertedZeroCompareOpcode(op), failLabel);
+                mv.invokestatic("java/lang/Double", "compare", "(DD)I");
+                mv.branch(invertedZeroCompareOpcode(op), failLabel);
             }
             default -> throw new IllegalStateException();
         }
     }
 
-    private static int invertedIntCompareOpcode(HirExpr.BinaryOp op) {
+    private static Opcode invertedIntCompareOpcode(HirExpr.BinaryOp op) {
         return switch (op) {
-            case LT -> IF_ICMPGE;
-            case LTE -> IF_ICMPGT;
-            case GT -> IF_ICMPLE;
-            case GTE -> IF_ICMPLT;
+            case LT -> Opcode.IF_ICMPGE;
+            case LTE -> Opcode.IF_ICMPGT;
+            case GT -> Opcode.IF_ICMPLE;
+            case GTE -> Opcode.IF_ICMPLT;
             default -> throw new IllegalStateException();
         };
     }
 
-    private static int invertedZeroCompareOpcode(HirExpr.BinaryOp op) {
+    private static Opcode invertedZeroCompareOpcode(HirExpr.BinaryOp op) {
         return switch (op) {
-            case LT -> IFGE;
-            case LTE -> IFGT;
-            case GT -> IFLE;
-            case GTE -> IFLT;
+            case LT -> Opcode.IFGE;
+            case LTE -> Opcode.IFGT;
+            case GT -> Opcode.IFLE;
+            case GTE -> Opcode.IFLT;
             default -> throw new IllegalStateException();
         };
     }
