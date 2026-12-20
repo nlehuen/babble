@@ -217,12 +217,17 @@ public final class BytecodeEffectAnalyzer {
     private static final ConcurrentHashMap<MethodKey, Result> STANDARD_BOOTSTRAP_CACHE =
             new ConcurrentHashMap<>();
 
-    /** ClassModel cache per ClassLoader so each class file is parsed only once. */
-    private static final Map<ClassLoader, Map<String, Optional<ClassModel>>> CLASS_MODEL_CACHES =
+    /**
+     * Raw {@code .class} byte cache per ClassLoader so each class file is read once from I/O, while
+     * {@link #loadClassModel} returns a fresh {@link ClassModel} per call (JDK 25's {@code
+     * ClassReaderImpl} / {@code Utf8EntryImpl} lazily decode constant-pool entries into
+     * non-volatile fields and are not safe to share across threads).
+     */
+    private static final Map<ClassLoader, Map<String, Optional<byte[]>>> CLASS_BYTES_CACHES =
             Collections.synchronizedMap(new WeakHashMap<>());
 
-    /** Lock-free fast-path ClassModel cache for bootstrap class loader (java.base). */
-    private static final ConcurrentHashMap<String, Optional<ClassModel>> BOOTSTRAP_CLASS_MODELS =
+    /** Lock-free fast-path raw class-bytes cache for bootstrap class loader (java.base). */
+    private static final ConcurrentHashMap<String, Optional<byte[]>> BOOTSTRAP_CLASS_BYTES =
             new ConcurrentHashMap<>();
 
     private static final ClassFile CLASS_FILE =
@@ -1656,26 +1661,30 @@ public final class BytecodeEffectAnalyzer {
     }
 
     static ClassModel loadClassModel(String ownerInternal, ClassLoader loader) {
-        Map<String, Optional<ClassModel>> byName;
+        Map<String, Optional<byte[]>> byName;
         if (loader == null) {
-            byName = BOOTSTRAP_CLASS_MODELS;
+            byName = BOOTSTRAP_CLASS_BYTES;
         } else {
-            synchronized (CLASS_MODEL_CACHES) {
-                byName = CLASS_MODEL_CACHES.computeIfAbsent(loader, k -> new ConcurrentHashMap<>());
+            synchronized (CLASS_BYTES_CACHES) {
+                byName = CLASS_BYTES_CACHES.computeIfAbsent(loader, k -> new ConcurrentHashMap<>());
             }
         }
-        Optional<ClassModel> cached = byName.get(ownerInternal);
+        Optional<byte[]> cached = byName.get(ownerInternal);
+        byte[] bytes;
         if (cached != null) {
-            return cached.orElse(null);
+            bytes = cached.orElse(null);
+        } else {
+            bytes = loadClassBytes(ownerInternal, loader);
+            if (bytes == null) {
+                byName.put(ownerInternal, Optional.empty());
+                return null;
+            }
+            Optional<byte[]> existing = byName.putIfAbsent(ownerInternal, Optional.of(bytes));
+            if (existing != null) {
+                bytes = existing.orElse(null);
+            }
         }
-        byte[] bytes = loadClassBytes(ownerInternal, loader);
-        if (bytes == null) {
-            byName.put(ownerInternal, Optional.empty());
-            return null;
-        }
-        ClassModel cm = CLASS_FILE.parse(bytes);
-        Optional<ClassModel> existing = byName.putIfAbsent(ownerInternal, Optional.of(cm));
-        return existing != null ? existing.orElse(null) : cm;
+        return bytes == null ? null : CLASS_FILE.parse(bytes);
     }
 
     private static byte[] loadClassBytes(String ownerInternal, ClassLoader loader) {
