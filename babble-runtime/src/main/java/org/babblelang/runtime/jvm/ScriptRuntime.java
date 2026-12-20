@@ -12,8 +12,8 @@ import java.util.concurrent.ConcurrentHashMap;
  * runtime of its own, with its own root, that shares the writer and the modules of the eval
  * importing it.
  *
- * <p>Bound at execution and foreign-thread callback boundaries via {@link PlatformRuntime} (backed
- * by {@link ThreadLocal} on JDK 21 and ready for {@code ScopedValue} on JDK 25+), eliminating
+ * <p>Bound lexically at execution and foreign-thread callback boundaries via {@link
+ * PlatformRuntime} backed by {@link ScopedValue} ({@code JEP 506}, {@code BIP074-P3}), eliminating
  * explicit {@code ScriptRuntime} parameters across compiled JVM descriptors.
  *
  * <p>It holds nothing of {@code javax.script}: the runtime needs {@code java.base} alone, so that a
@@ -23,7 +23,13 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 public record ScriptRuntime(
         Namespace root, Writer writer, Modules modules, Map<Class<?>, BabbleClass> localClasses) {
-    private static final ThreadLocal<ScriptRuntime> CURRENT = new ThreadLocal<>();
+    private static final ScopedValue<ScriptRuntime> CURRENT = ScopedValue.newInstance();
+
+    /** Void operation that may throw an arbitrary {@link Throwable} inside a scoped runtime. */
+    @FunctionalInterface
+    public interface ThrowingAction {
+        void run() throws Throwable;
+    }
 
     private static final class DefaultHolder {
         static final ScriptRuntime DEFAULT =
@@ -53,60 +59,75 @@ public record ScriptRuntime(
     }
 
     /**
-     * Installs {@code rt} as the ambient {@link ScriptRuntime} on the current thread, returning the
-     * previously bound runtime (possibly {@code null}) to pass to {@link #restore(ScriptRuntime)}.
+     * Runs {@code op} with {@code rt} bound as the ambient {@link ScriptRuntime} for the dynamic
+     * extent of {@code op} ({@code JEP 506}, {@code BIP074-P3}).
      */
-    public static ScriptRuntime enter(ScriptRuntime rt) {
-        return PlatformRuntime.current().enterScriptRuntime(rt);
+    public static <R, X extends Throwable> R with(ScriptRuntime rt, ScopedValue.CallableOp<R, X> op)
+            throws X {
+        return PlatformRuntime.current().withScriptRuntime(rt, op);
     }
 
-    /** Restores the ambient {@link ScriptRuntime} previously returned by {@link #enter}. */
-    public static void restore(ScriptRuntime previous) {
-        PlatformRuntime.current().restoreScriptRuntime(previous);
+    /** Runs {@code action} with {@code rt} bound as the ambient {@link ScriptRuntime}. */
+    public static void runWith(ScriptRuntime rt, Runnable action) {
+        PlatformRuntime.current().runWithScriptRuntime(rt, action);
     }
 
     /**
-     * Installs {@code fallback} only when no ambient {@link ScriptRuntime} is bound on the current
-     * thread (used by Java-interface callbacks invoked on foreign Java threads, {@code BIP065-I1}).
-     *
-     * @return {@code true} iff {@code fallback} was installed and must be cleared with {@link
-     *     #exitIfEntered(boolean)}
+     * Runs {@code op} with {@code fallback} bound only when no ambient {@link ScriptRuntime} is
+     * bound on the current execution context (used by Java-interface callbacks invoked on foreign
+     * Java threads, {@code BIP065-I1}, {@code BIP074-P3}).
      */
-    public static boolean enterIfAbsent(ScriptRuntime fallback) {
+    public static <R, X extends Throwable> R withIfAbsent(
+            ScriptRuntime fallback, ScopedValue.CallableOp<R, X> op) throws X {
         if (fallback != null && currentOrNull() == null) {
-            enter(fallback);
-            return true;
+            return with(fallback, op);
         }
-        return false;
+        return op.call();
     }
 
-    /** Clears a fallback runtime installed by {@link #enterIfAbsent(ScriptRuntime)}. */
-    public static void exitIfEntered(boolean entered) {
-        if (entered) {
-            restore(null);
+    /**
+     * Cold-path helper invoked by compiled Java-interface bridge methods when called on a foreign
+     * thread with no ambient {@link ScriptRuntime} bound; rethrows any throwable unchanged.
+     */
+    public static Object callBridge(
+            ScriptRuntime rt, ScopedValue.CallableOp<Object, Throwable> op) {
+        try {
+            return with(rt, op);
+        } catch (Throwable t) {
+            throw sneakyThrow(t);
         }
     }
 
-    static ScriptRuntime threadLocalCurrentOrNull() {
-        return CURRENT.get();
+    /** Void counterpart of {@link #callBridge} for {@code void}-returning Java bridge methods. */
+    public static void runBridge(ScriptRuntime rt, ThrowingAction action) {
+        try {
+            with(
+                    rt,
+                    () -> {
+                        action.run();
+                        return null;
+                    });
+        } catch (Throwable t) {
+            throw sneakyThrow(t);
+        }
     }
 
-    static ScriptRuntime enterThreadLocal(ScriptRuntime rt) {
-        ScriptRuntime prev = CURRENT.get();
-        if (rt != null) {
-            CURRENT.set(rt);
-        } else if (prev != null) {
-            CURRENT.remove();
-        }
-        return prev;
+    static ScriptRuntime scopedValueCurrentOrNull() {
+        return CURRENT.isBound() ? CURRENT.get() : null;
     }
 
-    static void restoreThreadLocal(ScriptRuntime prev) {
-        if (prev != null) {
-            CURRENT.set(prev);
-        } else {
-            CURRENT.remove();
-        }
+    static <R, X extends Throwable> R withScopedValue(
+            ScriptRuntime rt, ScopedValue.CallableOp<R, X> op) throws X {
+        return ScopedValue.where(CURRENT, rt).call(op);
+    }
+
+    static void runWithScopedValue(ScriptRuntime rt, Runnable action) {
+        ScopedValue.where(CURRENT, rt).run(action);
+    }
+
+    @SuppressWarnings("unchecked")
+    private static <E extends Throwable> RuntimeException sneakyThrow(Throwable t) throws E {
+        throw (E) t;
     }
 
     public static void registerCompiledClass(Class<?> jvmClass, BabbleClass bc) {

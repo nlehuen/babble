@@ -178,7 +178,7 @@
             </dependency>
             <dependency>
                 <groupId>org.jline</groupId>
-                <artifactId>jline-terminal-jni</artifactId>
+                <artifactId>jline-terminal-ffm</artifactId>
                 <version>${jline.version}</version>
             </dependency>
             <dependency>

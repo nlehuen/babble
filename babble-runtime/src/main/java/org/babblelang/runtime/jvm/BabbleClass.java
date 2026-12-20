@@ -109,13 +109,12 @@ public final class BabbleClass extends BabbleType implements Callable {
 
     public Object construct(ScriptRuntime rt, Object[] args, String[] names, CallSite site) {
         if (rt != null && rt != ScriptRuntime.currentOrNull()) {
-            ScriptRuntime prev = ScriptRuntime.enter(rt);
-            try {
-                Object instance = factory != null ? factory.create(this) : null;
-                return body.construct(this, instance, args, names, site);
-            } finally {
-                ScriptRuntime.restore(prev);
-            }
+            return ScriptRuntime.with(
+                    rt,
+                    () -> {
+                        Object instance = factory != null ? factory.create(this) : null;
+                        return body.construct(this, instance, args, names, site);
+                    });
         }
         Object instance = factory != null ? factory.create(this) : null;
         return body.construct(this, instance, args, names, site);
@@ -135,13 +134,12 @@ public final class BabbleClass extends BabbleType implements Callable {
                         ? constructors[ctorIndex]
                         : body;
         if (rt != null && rt != ScriptRuntime.currentOrNull()) {
-            ScriptRuntime prev = ScriptRuntime.enter(rt);
-            try {
-                Object instance = factory != null ? factory.create(this) : null;
-                return chosen.construct(this, instance, args, names, site);
-            } finally {
-                ScriptRuntime.restore(prev);
-            }
+            return ScriptRuntime.with(
+                    rt,
+                    () -> {
+                        Object instance = factory != null ? factory.create(this) : null;
+                        return chosen.construct(this, instance, args, names, site);
+                    });
         }
         Object instance = factory != null ? factory.create(this) : null;
         return chosen.construct(this, instance, args, names, site);

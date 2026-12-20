@@ -33,12 +33,8 @@ public final class CompiledMethod implements BabbleFunction {
     public Object invoke(
             Object thiz, ScriptRuntime rt, Object[] args, String[] names, CallSite site) {
         if (rt != null && rt != ScriptRuntime.currentOrNull()) {
-            ScriptRuntime prev = ScriptRuntime.enter(rt);
-            try {
-                return CallableHandles.invokeMethod(meta, thiz, args, names, site);
-            } finally {
-                ScriptRuntime.restore(prev);
-            }
+            return ScriptRuntime.with(
+                    rt, () -> CallableHandles.invokeMethod(meta, thiz, args, names, site));
         }
         return CallableHandles.invokeMethod(meta, thiz, args, names, site);
     }

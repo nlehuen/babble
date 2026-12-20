@@ -68,65 +68,118 @@ public class CallableHandlesAndNamesTestCase {
 
     @Test
     public void testScriptRuntimeAmbientBindingsAndClassRegistry() {
-        ScriptRuntime saved = ScriptRuntime.enter(null);
-        try {
-            Assertions.assertNull(ScriptRuntime.currentOrNull());
-            ScriptRuntime def = ScriptRuntime.current();
-            Assertions.assertNotNull(def);
-            Assertions.assertFalse(ScriptRuntime.enterIfAbsent(null));
+        ScriptRuntime.runWith(
+                null,
+                () -> {
+                    Assertions.assertNull(ScriptRuntime.currentOrNull());
+                    ScriptRuntime def = ScriptRuntime.current();
+                    Assertions.assertNotNull(def);
 
-            ScriptRuntime rt1 = new ScriptRuntime(new Namespace(), new StringWriter(), null);
-            ScriptRuntime rtNoLocal =
-                    new ScriptRuntime(new Namespace(), new StringWriter(), null, null);
-            Assertions.assertTrue(ScriptRuntime.enterIfAbsent(rt1));
-            Assertions.assertSame(rt1, ScriptRuntime.current());
-            Assertions.assertFalse(ScriptRuntime.enterIfAbsent(rtNoLocal));
-            Assertions.assertSame(rt1, ScriptRuntime.enterThreadLocal(null));
-            Assertions.assertNull(ScriptRuntime.enterThreadLocal(null));
-            Assertions.assertNull(ScriptRuntime.currentOrNull());
-            ScriptRuntime.exitIfEntered(false);
-            ScriptRuntime.restore(rt1);
-            ScriptRuntime.exitIfEntered(true);
+                    ScriptRuntime rt1 =
+                            new ScriptRuntime(new Namespace(), new StringWriter(), null);
+                    ScriptRuntime rtNoLocal =
+                            new ScriptRuntime(new Namespace(), new StringWriter(), null, null);
 
-            BabbleClass dummy =
-                    new BabbleClass(
-                            new ClassShape(
-                                    ClassShape.Kind.CLASS,
-                                    "D",
-                                    new String[0],
-                                    new int[0],
-                                    new String[0],
-                                    new int[0],
-                                    0,
-                                    -1,
-                                    new String[0],
-                                    new int[0],
-                                    "D#1",
-                                    new String[0],
-                                    new String[0],
-                                    null),
-                            new Namespace(),
-                            new Object[0],
-                            (instance, cls, args, names, site) -> instance,
-                            new Object[0],
-                            null);
-            ScriptRuntime.registerCompiledClass(null, SampleReceiver.class, dummy);
-            ScriptRuntime.registerCompiledClass(rt1, null, dummy);
-            ScriptRuntime.registerCompiledClass(rt1, SampleReceiver.class, null);
-            Assertions.assertSame(
-                    dummy, ScriptRuntime.compiledClass(null, SampleReceiver.class, dummy));
-            Assertions.assertSame(
-                    dummy, ScriptRuntime.compiledClass(rtNoLocal, SampleReceiver.class, dummy));
-            ScriptRuntime.registerCompiledClass(rtNoLocal, SampleReceiver.class, dummy);
-            ScriptRuntime.registerCompiledClass(rt1, SampleReceiver.class, dummy);
-            Assertions.assertSame(
-                    dummy, ScriptRuntime.compiledClass(rt1, SampleReceiver.class, null));
-            Assertions.assertSame(
-                    dummy,
-                    ScriptRuntime.compiledClass(rt1, CallableHandlesAndNamesTestCase.class, dummy));
-        } finally {
-            ScriptRuntime.restore(saved);
-        }
+                    Assertions.assertNull(
+                            ScriptRuntime.withIfAbsent(null, ScriptRuntime::currentOrNull));
+                    Assertions.assertSame(
+                            rt1, ScriptRuntime.withIfAbsent(rt1, ScriptRuntime::current));
+                    Assertions.assertNull(ScriptRuntime.currentOrNull());
+
+                    ScriptRuntime.with(
+                            rt1,
+                            () -> {
+                                Assertions.assertSame(rt1, ScriptRuntime.current());
+                                Assertions.assertSame(
+                                        rt1,
+                                        ScriptRuntime.withIfAbsent(
+                                                rtNoLocal, ScriptRuntime::current));
+                                Assertions.assertSame(
+                                        rtNoLocal,
+                                        ScriptRuntime.with(rtNoLocal, ScriptRuntime::current));
+                                Assertions.assertNull(
+                                        ScriptRuntime.with(null, ScriptRuntime::currentOrNull));
+                                Assertions.assertSame(rt1, ScriptRuntime.current());
+                                return null;
+                            });
+                    Assertions.assertNull(ScriptRuntime.currentOrNull());
+
+                    Assertions.assertEquals(
+                            "ok",
+                            ScriptRuntime.callBridge(
+                                    rt1,
+                                    () -> {
+                                        Assertions.assertSame(rt1, ScriptRuntime.current());
+                                        return "ok";
+                                    }));
+                    java.io.IOException checked = new java.io.IOException("boom");
+                    Throwable thrownCall =
+                            Assertions.assertThrows(
+                                    java.io.IOException.class,
+                                    () ->
+                                            ScriptRuntime.callBridge(
+                                                    rt1,
+                                                    () -> {
+                                                        throw checked;
+                                                    }));
+                    Assertions.assertSame(checked, thrownCall);
+                    Assertions.assertNull(ScriptRuntime.currentOrNull());
+
+                    java.util.concurrent.atomic.AtomicReference<ScriptRuntime> seen =
+                            new java.util.concurrent.atomic.AtomicReference<>();
+                    ScriptRuntime.runBridge(rt1, () -> seen.set(ScriptRuntime.current()));
+                    Assertions.assertSame(rt1, seen.get());
+                    Throwable thrownRun =
+                            Assertions.assertThrows(
+                                    java.io.IOException.class,
+                                    () ->
+                                            ScriptRuntime.runBridge(
+                                                    rt1,
+                                                    () -> {
+                                                        throw checked;
+                                                    }));
+                    Assertions.assertSame(checked, thrownRun);
+                    Assertions.assertNull(ScriptRuntime.currentOrNull());
+
+                    BabbleClass dummy =
+                            new BabbleClass(
+                                    new ClassShape(
+                                            ClassShape.Kind.CLASS,
+                                            "D",
+                                            new String[0],
+                                            new int[0],
+                                            new String[0],
+                                            new int[0],
+                                            0,
+                                            -1,
+                                            new String[0],
+                                            new int[0],
+                                            "D#1",
+                                            new String[0],
+                                            new String[0],
+                                            null),
+                                    new Namespace(),
+                                    new Object[0],
+                                    (instance, cls, args, names, site) -> instance,
+                                    new Object[0],
+                                    null);
+                    ScriptRuntime.registerCompiledClass(null, SampleReceiver.class, dummy);
+                    ScriptRuntime.registerCompiledClass(rt1, null, dummy);
+                    ScriptRuntime.registerCompiledClass(rt1, SampleReceiver.class, null);
+                    Assertions.assertSame(
+                            dummy, ScriptRuntime.compiledClass(null, SampleReceiver.class, dummy));
+                    Assertions.assertSame(
+                            dummy,
+                            ScriptRuntime.compiledClass(rtNoLocal, SampleReceiver.class, dummy));
+                    ScriptRuntime.registerCompiledClass(rtNoLocal, SampleReceiver.class, dummy);
+                    ScriptRuntime.registerCompiledClass(rt1, SampleReceiver.class, dummy);
+                    Assertions.assertSame(
+                            dummy, ScriptRuntime.compiledClass(rt1, SampleReceiver.class, null));
+                    Assertions.assertSame(
+                            dummy,
+                            ScriptRuntime.compiledClass(
+                                    rt1, CallableHandlesAndNamesTestCase.class, dummy));
+                });
     }
 
     @Test
