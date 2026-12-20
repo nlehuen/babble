@@ -171,6 +171,9 @@ final class JavaErrorAnalyzer {
                         continue;
                     }
                     MethodKey callee = new MethodKey(mi.owner, mi.name, mi.desc);
+                    if (isScalarStringFormat(insns, i, mi, callee)) {
+                        continue;
+                    }
                     if (isClosedCall(mi)) {
                         if (seen.add(callee)) {
                             if (seen.size() > MAX_METHODS) {
@@ -270,6 +273,99 @@ final class JavaErrorAnalyzer {
             return false;
         }
         return true;
+    }
+
+    /**
+     * Recognizes {@code String.format(fmt, new Object[]{scalar...})} (as emitted by JDK 25+ {@code
+     * Integer.parseInt} / {@code Long.parseLong} on invalid-radix messages): when {@code
+     * String.format} is curated and every element stored into the freshly allocated varargs array
+     * is a {@code String} literal or a primitive wrapper {@code valueOf}, {@code Formatter} cannot
+     * invoke arbitrary user {@code toString()} / {@code Formattable} code and throws at most {@code
+     * IllegalFormatException}.
+     */
+    private boolean isScalarStringFormat(
+            AbstractInsnNode[] insns, int callIdx, MethodInsnNode mi, MethodKey callee) {
+        if (mi.getOpcode() != Opcodes.INVOKESTATIC
+                || !"java/lang/String".equals(mi.owner)
+                || !"format".equals(mi.name)
+                || !"(Ljava/lang/String;[Ljava/lang/Object;)Ljava/lang/String;".equals(mi.desc)
+                || curatedAxiom(callee) == null) {
+            return false;
+        }
+        int j = callIdx - 1;
+        while (j >= 0) {
+            AbstractInsnNode prev = insns[j];
+            if (prev.getOpcode() < 0) {
+                j--;
+                continue;
+            }
+            if (prev.getOpcode() == Opcodes.AASTORE) {
+                AbstractInsnNode val = prevReal(insns, j - 1);
+                if (!isSafeFormatArgProducer(val)) {
+                    return false;
+                }
+                int dupIdx = findPriorOpcode(insns, j - 1, Opcodes.DUP, 6);
+                if (dupIdx < 0) {
+                    return false;
+                }
+                j = dupIdx - 1;
+                continue;
+            }
+            return prev instanceof TypeInsnNode ti
+                    && ti.getOpcode() == Opcodes.ANEWARRAY
+                    && "java/lang/Object".equals(ti.desc);
+        }
+        return false;
+    }
+
+    private static AbstractInsnNode prevReal(AbstractInsnNode[] insns, int from) {
+        for (int i = from; i >= 0; i--) {
+            if (insns[i].getOpcode() >= 0) {
+                return insns[i];
+            }
+        }
+        return null;
+    }
+
+    private static int findPriorOpcode(AbstractInsnNode[] insns, int from, int opcode, int budget) {
+        int real = 0;
+        for (int i = from; i >= 0 && real < budget; i--) {
+            int op = insns[i].getOpcode();
+            if (op < 0) {
+                continue;
+            }
+            if (op == opcode) {
+                return i;
+            }
+            real++;
+        }
+        return -1;
+    }
+
+    private static boolean isSafeFormatArgProducer(AbstractInsnNode insn) {
+        if (insn instanceof org.objectweb.asm.tree.LdcInsnNode ldc && ldc.cst instanceof String) {
+            return true;
+        }
+        if (insn instanceof MethodInsnNode mi
+                && mi.getOpcode() == Opcodes.INVOKESTATIC
+                && "valueOf".equals(mi.name)
+                && mi.desc.length() >= 3
+                && mi.desc.charAt(1) != 'L'
+                && mi.desc.charAt(1) != '[') {
+            return switch (mi.owner) {
+                case "java/lang/Boolean",
+                        "java/lang/Byte",
+                        "java/lang/Short",
+                        "java/lang/Character",
+                        "java/lang/Integer",
+                        "java/lang/Long",
+                        "java/lang/Float",
+                        "java/lang/Double" ->
+                        true;
+                default -> false;
+            };
+        }
+        return false;
     }
 
     private boolean curatedNothrow(MethodKey key) {

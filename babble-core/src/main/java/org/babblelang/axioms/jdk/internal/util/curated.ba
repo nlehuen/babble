@@ -1,4 +1,14 @@
-# Curated axioms for jdk.internal.util (BIP054-I1)
+# Curated axioms for jdk.internal.util (BIP054-I1, BIP074-P1)
+
+# The package is not exported, so only JDK classes (Integer.toString, Long.toString,
+# AbstractStringBuilder.append) call DecimalDigits to write decimal digits into a caller-sized
+# byte[] via Unsafe.putByte/putChar; it mutates only buf and throws nothing.
+axiom jdk.internal.util.DecimalDigits: class static (
+    def uncheckedGetCharsLatin1: fn nothrow (i: int, index: int, buf: mut array! of byte): int
+    def uncheckedGetCharsLatin1: fn nothrow (i: long, index: int, buf: mut array! of byte): int
+    def uncheckedGetCharsUTF16: fn nothrow (i: int, index: int, buf: mut array! of byte): int
+    def uncheckedGetCharsUTF16: fn nothrow (i: long, index: int, buf: mut array! of byte): int
+)
 
 # The package is not exported, so only the JDK's own index checks (String.substring,
 # StringBuilder.append, Integer.parseInt, Objects.checkIndex) reach outOfBounds, with the JDK's own
