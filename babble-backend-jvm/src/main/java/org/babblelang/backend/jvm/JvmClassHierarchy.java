@@ -6,9 +6,7 @@ import java.lang.constant.ConstantDescs;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
-import java.util.HashMap;
 import java.util.HashSet;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -20,8 +18,7 @@ import java.util.Set;
  * <p>Implements JDK 25 {@link ClassHierarchyResolver} over both already-loaded JVM classes ({@code
  * runtimeLoader}) and not-yet-loaded classes/interfaces currently being generated in the same
  * module ({@code generatedClassParents}, {@code generatedInterfaceParents}), and provides
- * interface-aware {@link #isJvmAssignable(String, String)} for redundant {@code CHECKCAST} elision
- * as well as {@link #commonSuperClass(String, String)} for graph LCA verification.
+ * interface-aware {@link #isJvmAssignable(String, String)} for redundant {@code CHECKCAST} elision.
  */
 final class JvmClassHierarchy implements ClassHierarchyResolver {
     private static final String OBJECT = "java/lang/Object";
@@ -52,10 +49,8 @@ final class JvmClassHierarchy implements ClassHierarchyResolver {
         if (classDesc.isArray()) {
             return ClassHierarchyInfo.ofClass(ConstantDescs.CD_Object);
         }
-        String internal = internalNameOf(classDesc);
-        if (internal == null) {
-            return null;
-        }
+        String d = classDesc.descriptorString();
+        String internal = d.substring(1, d.length() - 1);
         if (generatedInterfaceParents.containsKey(internal)) {
             return ClassHierarchyInfo.ofInterface();
         }
@@ -102,103 +97,6 @@ final class JvmClassHierarchy implements ClassHierarchyResolver {
         Class<?> c1 = tryLoadClass(superInternal);
         Class<?> c2 = tryLoadClass(subInternal);
         return c1 != null && c2 != null && c1.isAssignableFrom(c2);
-    }
-
-    /** Computes the lowest common JVM supertype of two internal names over the full type graph. */
-    String commonSuperClass(String type1, String type2) {
-        if (type1.equals(type2)) {
-            return type1;
-        }
-        if (isSubTypeOf(type1, type2)) {
-            return type2;
-        }
-        if (isSubTypeOf(type2, type1)) {
-            return type1;
-        }
-        boolean generatedInvolved =
-                isGeneratedType(type1)
-                        || isGeneratedType(type2)
-                        || type1.equals(scriptClassName)
-                        || type2.equals(scriptClassName);
-        if (!generatedInvolved) {
-            Class<?> c1 = tryLoadClass(type1);
-            Class<?> c2 = tryLoadClass(type2);
-            if (c1 != null && c2 != null) {
-                if (c1.isAssignableFrom(c2)) {
-                    return type1;
-                }
-                if (c2.isAssignableFrom(c1)) {
-                    return type2;
-                }
-                if (!c1.isInterface() && !c2.isInterface()) {
-                    do {
-                        c1 = c1.getSuperclass();
-                    } while (c1 != null && !c1.isAssignableFrom(c2));
-                    return c1 != null ? c1.getName().replace('.', '/') : OBJECT;
-                }
-                if (c1.isInterface() != c2.isInterface()) {
-                    return OBJECT;
-                }
-            }
-        }
-        if (!isInterfaceType(type1) && !isInterfaceType(type2)) {
-            Set<String> classAncestors1 = new LinkedHashSet<>();
-            for (String cur = type1; cur != null; cur = directSuperClass(cur)) {
-                classAncestors1.add(cur);
-            }
-            for (String cur = type2; cur != null; cur = directSuperClass(cur)) {
-                if (classAncestors1.contains(cur)) {
-                    return cur;
-                }
-            }
-            return OBJECT;
-        }
-        Set<String> ancestors1 = allAncestors(type1);
-        Set<String> ancestors2 = allAncestors(type2);
-        Set<String> common = new LinkedHashSet<>();
-        for (String a : ancestors1) {
-            if (ancestors2.contains(a) && !OBJECT.equals(a)) {
-                common.add(a);
-            }
-        }
-        if (common.isEmpty()) {
-            return OBJECT;
-        }
-        Map<String, Set<String>> ancestorCache = new HashMap<>();
-        List<String> minimal = new ArrayList<>();
-        for (String candidate : common) {
-            boolean dominated = false;
-            for (String other : common) {
-                if (!other.equals(candidate)
-                        && ancestorCache
-                                .computeIfAbsent(other, this::allAncestors)
-                                .contains(candidate)) {
-                    dominated = true;
-                    break;
-                }
-            }
-            if (!dominated) {
-                minimal.add(candidate);
-            }
-        }
-        return minimal.size() == 1 ? minimal.get(0) : OBJECT;
-    }
-
-    private boolean isGeneratedType(String internalName) {
-        return generatedClassParents.containsKey(internalName)
-                || generatedInterfaceParents.containsKey(internalName);
-    }
-
-    private boolean isInterfaceType(String internalName) {
-        if (generatedInterfaceParents.containsKey(internalName)) {
-            return true;
-        }
-        if (generatedClassParents.containsKey(internalName)
-                || internalName.equals(scriptClassName)) {
-            return false;
-        }
-        Class<?> cls = tryLoadClass(internalName);
-        return cls != null && cls.isInterface();
     }
 
     private boolean isSubTypeOf(String sub, String sup) {
@@ -252,24 +150,6 @@ final class JvmClassHierarchy implements ClassHierarchyResolver {
         return parents;
     }
 
-    private String directSuperClass(String internalName) {
-        if (OBJECT.equals(internalName) || generatedInterfaceParents.containsKey(internalName)) {
-            return null;
-        }
-        List<String> gen = generatedClassParents.get(internalName);
-        if (gen != null) {
-            return gen.isEmpty() ? OBJECT : gen.get(0);
-        }
-        if (internalName.equals(scriptClassName)) {
-            return OBJECT;
-        }
-        Class<?> cls = tryLoadClass(internalName);
-        if (cls == null || cls.isInterface() || cls.getSuperclass() == null) {
-            return null;
-        }
-        return cls.getSuperclass().getName().replace('.', '/');
-    }
-
     private Class<?> tryLoadClass(String internalName) {
         if (runtimeLoader == null || internalName.startsWith("[")) {
             return null;
@@ -285,16 +165,5 @@ final class JvmClassHierarchy implements ClassHierarchyResolver {
         return internalOrArray.charAt(0) == '['
                 ? ClassDesc.ofDescriptor(internalOrArray)
                 : ClassDesc.ofInternalName(internalOrArray);
-    }
-
-    private static String internalNameOf(ClassDesc desc) {
-        if (desc.isPrimitive()) {
-            return null;
-        }
-        String d = desc.descriptorString();
-        if (d.startsWith("L") && d.endsWith(";")) {
-            return d.substring(1, d.length() - 1);
-        }
-        return d;
     }
 }

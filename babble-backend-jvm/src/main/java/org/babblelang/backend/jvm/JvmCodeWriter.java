@@ -8,7 +8,6 @@ import java.lang.classfile.instruction.ArrayLoadInstruction;
 import java.lang.classfile.instruction.ArrayStoreInstruction;
 import java.lang.classfile.instruction.ConstantInstruction;
 import java.lang.classfile.instruction.ConvertInstruction;
-import java.lang.classfile.instruction.MonitorInstruction;
 import java.lang.classfile.instruction.OperatorInstruction;
 import java.lang.classfile.instruction.ReturnInstruction;
 import java.lang.classfile.instruction.StackInstruction;
@@ -48,8 +47,6 @@ final class JvmCodeWriter {
                 case STACK -> cb.with(StackInstruction.of(op));
                 case CONSTANT -> cb.with(ConstantInstruction.ofIntrinsic(op));
                 case THROW_EXCEPTION -> cb.athrow();
-                case MONITOR -> cb.with(MonitorInstruction.of(op));
-                case NOP -> cb.nop();
                 default ->
                         throw new IllegalStateException("Unsupported zero-operand opcode: " + op);
             }
@@ -105,13 +102,6 @@ final class JvmCodeWriter {
         @Override
         public void emit(CodeBuilder cb, Label[] labels) {
             cb.newarray(kind);
-        }
-    }
-
-    private record MultiANewArrayOp(ClassDesc arrayType, int dims) implements Op {
-        @Override
-        public void emit(CodeBuilder cb, Label[] labels) {
-            cb.multianewarray(arrayType, dims);
         }
     }
 
@@ -612,14 +602,6 @@ final class JvmCodeWriter {
         ops.add(new NewPrimitiveArrayOp(elementKind));
     }
 
-    void multianewarray(String arrayDescriptor, int numDimensions) {
-        if (tracker != null) {
-            tracker.insnCount++;
-            tracker.stackRefInternalName = arrayDescriptor;
-        }
-        ops.add(new MultiANewArrayOp(ClassDesc.ofDescriptor(arrayDescriptor), numDimensions));
-    }
-
     // ---------------------------------------------------------------- fields & calls
 
     void fieldAccess(Opcode op, String owner, String name, String descriptor) {
@@ -749,14 +731,6 @@ final class JvmCodeWriter {
 
     void if_icmpge(JvmLabel target) {
         branch(Opcode.IF_ICMPGE, target);
-    }
-
-    void if_icmpgt(JvmLabel target) {
-        branch(Opcode.IF_ICMPGT, target);
-    }
-
-    void if_icmple(JvmLabel target) {
-        branch(Opcode.IF_ICMPLE, target);
     }
 
     void if_acmpeq(JvmLabel target) {
