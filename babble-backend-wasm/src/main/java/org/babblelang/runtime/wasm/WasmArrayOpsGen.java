@@ -19,7 +19,6 @@ import org.babblelang.ir.hir.HirExpr;
  * {@code BIP025-D3}).
  */
 public final class WasmArrayOpsGen {
-    private final WasmModule mod;
     private final WasmTypeSystem ts;
     private final WasmRuntimeGen rt;
     private final WasmRuntimeOpsGen ops;
@@ -62,15 +61,16 @@ public final class WasmArrayOpsGen {
     public final int fnInitArrayTypes;
     private final WasmArrayTypeDescGen typeDescs;
     private final WasmBulkArrayOpsGen bulkOps;
+    private final WasmArrayStructOpsGen structOps;
 
     public WasmArrayOpsGen(
             WasmModule mod, WasmTypeSystem ts, WasmRuntimeGen rt, WasmRuntimeOpsGen ops) {
-        this.mod = mod;
         this.ts = ts;
         this.rt = rt;
         this.ops = ops;
         this.typeDescs = new WasmArrayTypeDescGen(this, ts, rt);
         this.bulkOps = new WasmBulkArrayOpsGen(this, mod, ts);
+        this.structOps = new WasmArrayStructOpsGen(this, mod, ts, rt);
 
         WasmValType refTdNull = WasmValType.refNull(ts.typeDescType);
         this.gTdByte = mod.addGlobal("TD_byte", refTdNull, true, ts.defaultConstExpr(refTdNull));
@@ -209,11 +209,11 @@ public final class WasmArrayOpsGen {
         emitArraySize(dSize);
         emitArrayGetBoxed(dGet);
         emitArraySetBoxed(dSet);
-        emitArrayDeepEquals(dEq);
-        emitArrayDeepHash(dHash);
-        emitArrayFormat(dFmt);
-        emitArrayContains(dContains);
-        emitArraySlice(dSlice);
+        structOps.emitArrayDeepEquals(dEq);
+        structOps.emitArrayDeepHash(dHash);
+        structOps.emitArrayFormat(dFmt);
+        structOps.emitArrayContains(dContains);
+        structOps.emitArraySlice(dSlice);
     }
 
     private void emitInitArrayTypes() {
@@ -459,7 +459,9 @@ public final class WasmArrayOpsGen {
     private void emitCheckRefStore(WasmModule.FuncDef fn) {
         WasmCodeBuilder c = fn.code();
         // params: 0=arr ($RefArray), 1=val (any?), 2=line (i32)
-        int td = fn.addLocal("td", WasmValType.refNull(ts.typeDescType), 3);
+        // Dispatch kind via br_table with immediate early returns (BIP073-D4).
+        int td = fn.addLocal("td", WasmValType.ref(ts.typeDescType), 3);
+        int vt = fn.addLocal("vt", WasmValType.ref(ts.vtableType), 3);
         int kind = fn.addLocal("kind", WasmValType.I32, 3);
         int id = fn.addLocal("id", WasmValType.I32, 3);
         int ok = fn.addLocal("ok", WasmValType.I32, 3);
@@ -467,84 +469,77 @@ public final class WasmArrayOpsGen {
         c.localGet(0)
                 .structGet(ts.arrayBaseType, 0)
                 .localTee(td)
-                .refAsNonNull()
                 .structGet(ts.typeDescType, 0)
                 .localTee(kind)
-                .i32Const(0)
-                .op(WasmInstr.SimpleOp.I32_EQ)
+                .op(WasmInstr.SimpleOp.I32_EQZ)
                 .if_()
                 .return_()
                 .end();
-        c.localGet(td).refAsNonNull().structGet(ts.typeDescType, 1).localSet(id);
-        c.i32Const(1).localSet(ok);
-        // kind == 1 or 6: boxed nullable primitive (array of byte? .. char?)
-        c.localGet(kind)
-                .i32Const(1)
-                .op(WasmInstr.SimpleOp.I32_EQ)
-                .localGet(kind)
-                .i32Const(6)
-                .op(WasmInstr.SimpleOp.I32_EQ)
-                .op(WasmInstr.SimpleOp.I32_OR)
-                .if_();
-        int[] boxTypes = {
-            ts.boxByteType, ts.boxShortType, ts.boxIntType, ts.boxLongType,
-            ts.boxFloatType, ts.boxDoubleType, ts.boxBoolType, ts.boxCharType
-        };
-        c.i32Const(0).localSet(ok);
-        for (int b = 0; b < boxTypes.length; b++) {
-            c.localGet(id)
-                    .i32Const(b)
-                    .op(WasmInstr.SimpleOp.I32_EQ)
-                    .if_()
-                    .localGet(1)
-                    .refTest(boxTypes[b])
-                    .localSet(ok)
-                    .end();
+        c.localGet(kind).i32Const(8).op(WasmInstr.SimpleOp.I32_GE_U).if_().return_().end();
+        c.localGet(td).structGet(ts.typeDescType, 1).localSet(id);
+
+        // Nested blocks for br_table over kind:
+        // 0->ok(ret), 1/6->box, 2->str, 3->cls, 4->iface, 5->arr, 7->coreJava, default->ok(ret)
+        c.block(); // depth 6 from inner: $throw
+        c.block(); // depth 5: $k7 (core Java)
+        c.block(); // depth 4: $k5 (nested array)
+        c.block(); // depth 3: $k4 (Babble interface)
+        c.block(); // depth 2: $k3 (Babble class)
+        c.block(); // depth 1: $k2 (string)
+        c.block(); // depth 0: $k1_6 (boxed primitive)
+        c.localGet(kind);
+        c.brTable(List.of(6, 0, 1, 2, 3, 4, 0, 5), 6);
+        // Unknown kind / kind==0 falls through to return
+        c.end(); // $k1_6: boxed nullable primitive (id 0..7)
+        {
+            int[] boxTypes = {
+                ts.boxByteType, ts.boxShortType, ts.boxIntType, ts.boxLongType,
+                ts.boxFloatType, ts.boxDoubleType, ts.boxBoolType, ts.boxCharType
+            };
+            // br_table over id 0..7; out of range breaks to $throw (label 8 from inner)
+            c.block(); // fail -> $throw
+            for (int b = boxTypes.length - 1; b >= 0; b--) {
+                c.block();
+            }
+            c.localGet(id);
+            c.brTable(List.of(0, 1, 2, 3, 4, 5, 6, 7), 8);
+            for (int b = 0; b < boxTypes.length; b++) {
+                c.end();
+                c.localGet(1).refTest(boxTypes[b]).if_().return_().end();
+                c.br(boxTypes.length - 1 - b);
+            }
+            c.end(); // fail
+            c.br(5); // -> $throw
         }
-        c.end();
-        // kind == 2: string
-        c.localGet(kind)
-                .i32Const(2)
-                .op(WasmInstr.SimpleOp.I32_EQ)
-                .if_()
+        c.end(); // $k2: string
+        c.localGet(1).refTest(ts.stringType).if_().return_().end();
+        c.br(4); // -> $throw
+        c.end(); // $k3: Babble class (exact classId)
+        c.block(WasmValType.refNull(ts.anyType))
                 .localGet(1)
-                .refTest(ts.stringType)
-                .localSet(ok)
-                .end();
-        // kind == 3: Babble class (exact classId)
-        c.localGet(kind)
-                .i32Const(3)
-                .op(WasmInstr.SimpleOp.I32_EQ)
-                .if_()
-                .localGet(1)
-                .refTest(ts.objectType)
-                .if_(WasmValType.I32)
-                .localGet(1)
-                .refCast(ts.objectType)
+                .brOnCastFail(0, true, false, ts.anyType, ts.objectType)
                 .structGet(ts.objectType, 0)
                 .structGet(ts.vtableType, 0)
                 .localGet(id)
                 .op(WasmInstr.SimpleOp.I32_EQ)
-                .else_()
-                .i32Const(0)
-                .end()
-                .localSet(ok)
-                .end();
-        // kind == 4: Babble interface (bitset)
-        c.localGet(kind)
-                .i32Const(4)
-                .op(WasmInstr.SimpleOp.I32_EQ)
                 .if_()
+                .return_()
+                .end()
+                .br(4) // -> $throw
+                .end()
+                .drop();
+        c.br(3); // -> $throw
+        c.end(); // $k4: Babble interface (bitset)
+        c.block(WasmValType.refNull(ts.anyType))
                 .localGet(1)
-                .refTest(ts.objectType)
-                .if_(WasmValType.I32)
+                .brOnCastFail(0, true, false, ts.anyType, ts.objectType)
+                .structGet(ts.objectType, 0)
+                .localSet(vt)
                 .localGet(id)
                 .i32Const(64)
                 .op(WasmInstr.SimpleOp.I32_LT_S)
                 .if_(WasmValType.I32)
-                .localGet(1)
-                .refCast(ts.objectType)
-                .structGet(ts.objectType, 0)
+                .localGet(vt)
                 .structGet(ts.vtableType, 2)
                 .i64Const(1L)
                 .localGet(id)
@@ -554,9 +549,7 @@ public final class WasmArrayOpsGen {
                 .i64Const(0L)
                 .op(WasmInstr.SimpleOp.I64_NE)
                 .else_()
-                .localGet(1)
-                .refCast(ts.objectType)
-                .structGet(ts.objectType, 0)
+                .localGet(vt)
                 .structGet(ts.vtableType, 3)
                 .refAsNonNull()
                 .localGet(id)
@@ -573,42 +566,42 @@ public final class WasmArrayOpsGen {
                 .i64Const(0L)
                 .op(WasmInstr.SimpleOp.I64_NE)
                 .end()
-                .else_()
-                .i32Const(0)
-                .end()
-                .localSet(ok)
-                .end();
-        // kind == 5: nested array (covariant TypeDesc subtype check)
-        c.localGet(kind)
-                .i32Const(5)
-                .op(WasmInstr.SimpleOp.I32_EQ)
                 .if_()
+                .return_()
+                .end()
+                .br(3) // -> $throw
+                .end()
+                .drop();
+        c.br(2); // -> $throw
+        c.end(); // $k5: nested array (covariant TypeDesc subtype check)
+        c.block(WasmValType.refNull(ts.anyType))
                 .localGet(1)
-                .refTest(ts.arrayBaseType)
-                .if_(WasmValType.I32)
-                .localGet(1)
-                .refCast(ts.arrayBaseType)
+                .brOnCastFail(0, true, false, ts.anyType, ts.arrayBaseType)
                 .structGet(ts.arrayBaseType, 0)
                 .localGet(td)
-                .refAsNonNull()
                 .structGet(ts.typeDescType, 2)
                 .refAsNonNull()
                 .call(fnTdSubtype)
-                .else_()
-                .i32Const(0)
+                .if_()
+                .return_()
                 .end()
-                .localSet(ok)
-                .end();
+                .br(2) // -> $throw
+                .end()
+                .drop();
+        c.br(1); // -> $throw
+        c.end(); // $k7: core Java ref
+        c.i32Const(0).localSet(ok);
         typeDescs.emitCheckCoreJavaRefStore(c, kind, id, ok);
-        c.localGet(ok).op(WasmInstr.SimpleOp.I32_EQZ).if_();
+        c.localGet(ok).if_().return_().end();
+        c.end(); // $throw
+
         rt.emitStringLit(c, "java.lang.ArrayStoreException: ");
         c.localGet(1)
                 .call(ops.fnDescribeType)
                 .call(rt.fnStrConcat)
                 .localGet(2)
                 .call(rt.fnThrowJavaRuntime)
-                .unreachable()
-                .end();
+                .unreachable();
     }
 
     private void emitArraySize(WasmModule.FuncDef fn) {
@@ -640,559 +633,7 @@ public final class WasmArrayOpsGen {
 
     private void emitArrayGetBoxed(WasmModule.FuncDef fn) {
         WasmCodeBuilder c = fn.code();
-        int len = fn.addLocal("len", WasmValType.I32, 3);
-        c.localGet(0).call(fnArraySize).localSet(len);
-        c.localGet(1).localGet(len).localGet(2).call(fnCheckBounds);
-
-        c.localGet(0)
-                .refTest(ts.refArrayType)
-                .if_()
-                .localGet(0)
-                .refCast(ts.refArrayType)
-                .structGet(ts.refArrayType, 1)
-                .localGet(1)
-                .arrayGet(ts.anyArrType)
-                .return_()
-                .end();
-        c.localGet(0)
-                .refTest(ts.intArrayType)
-                .if_()
-                .localGet(0)
-                .refCast(ts.intArrayType)
-                .structGet(ts.intArrayType, 1)
-                .localGet(1)
-                .arrayGet(ts.i32ArrType)
-                .call(rt.fnBoxInt)
-                .return_()
-                .end();
-        c.localGet(0)
-                .refTest(ts.doubleArrayType)
-                .if_()
-                .localGet(0)
-                .refCast(ts.doubleArrayType)
-                .structGet(ts.doubleArrayType, 1)
-                .localGet(1)
-                .arrayGet(ts.f64ArrType)
-                .call(rt.fnBoxDouble)
-                .return_()
-                .end();
-        c.localGet(0)
-                .refTest(ts.longArrayType)
-                .if_()
-                .localGet(0)
-                .refCast(ts.longArrayType)
-                .structGet(ts.longArrayType, 1)
-                .localGet(1)
-                .arrayGet(ts.i64ArrType)
-                .call(rt.fnBoxLong)
-                .return_()
-                .end();
-        c.localGet(0)
-                .refTest(ts.floatArrayType)
-                .if_()
-                .localGet(0)
-                .refCast(ts.floatArrayType)
-                .structGet(ts.floatArrayType, 1)
-                .localGet(1)
-                .arrayGet(ts.f32ArrType)
-                .call(rt.fnBoxFloat)
-                .return_()
-                .end();
-        c.localGet(0)
-                .refTest(ts.boolArrayType)
-                .if_()
-                .localGet(0)
-                .refCast(ts.boolArrayType)
-                .structGet(ts.boolArrayType, 1)
-                .localGet(1)
-                .arrayGetU(ts.i8ArrType)
-                .call(rt.fnBoxBool)
-                .return_()
-                .end();
-        c.localGet(0)
-                .refTest(ts.byteArrayType)
-                .if_()
-                .localGet(0)
-                .refCast(ts.byteArrayType)
-                .structGet(ts.byteArrayType, 1)
-                .localGet(1)
-                .arrayGetS(ts.i8ArrType)
-                .call(rt.fnBoxByte)
-                .return_()
-                .end();
-        c.localGet(0)
-                .refTest(ts.shortArrayType)
-                .if_()
-                .localGet(0)
-                .refCast(ts.shortArrayType)
-                .structGet(ts.shortArrayType, 1)
-                .localGet(1)
-                .arrayGetS(ts.i16ArrType)
-                .call(rt.fnBoxShort)
-                .return_()
-                .end();
-        c.localGet(0)
-                .refTest(ts.charArrayType)
-                .if_()
-                .localGet(0)
-                .refCast(ts.charArrayType)
-                .structGet(ts.charArrayType, 1)
-                .localGet(1)
-                .arrayGetU(ts.charArrType)
-                .call(rt.fnBoxChar)
-                .return_()
-                .end();
-        c.refNull(ts.anyType);
-    }
-
-    private void emitArraySetBoxed(WasmModule.FuncDef fn) {
-        WasmCodeBuilder c = fn.code();
-        int len = fn.addLocal("len", WasmValType.I32, 4);
-        c.localGet(0).call(fnArraySize).localSet(len);
-        c.localGet(1).localGet(len).localGet(3).call(fnCheckBounds);
-
-        c.localGet(0)
-                .refTest(ts.refArrayType)
-                .if_()
-                .localGet(0)
-                .refCast(ts.refArrayType)
-                .localGet(2)
-                .localGet(3)
-                .call(fnCheckRefStore)
-                .localGet(0)
-                .refCast(ts.refArrayType)
-                .structGet(ts.refArrayType, 1)
-                .localGet(1)
-                .localGet(2)
-                .arraySet(ts.anyArrType)
-                .refNull(ts.anyType)
-                .return_()
-                .end();
-        c.localGet(0)
-                .refTest(ts.intArrayType)
-                .if_()
-                .localGet(0)
-                .refCast(ts.intArrayType)
-                .structGet(ts.intArrayType, 1)
-                .localGet(1)
-                .localGet(2)
-                .localGet(3)
-                .call(rt.fnUnboxInt)
-                .arraySet(ts.i32ArrType)
-                .refNull(ts.anyType)
-                .return_()
-                .end();
-        c.localGet(0)
-                .refTest(ts.doubleArrayType)
-                .if_()
-                .localGet(0)
-                .refCast(ts.doubleArrayType)
-                .structGet(ts.doubleArrayType, 1)
-                .localGet(1)
-                .localGet(2)
-                .localGet(3)
-                .call(rt.fnUnboxDouble)
-                .arraySet(ts.f64ArrType)
-                .refNull(ts.anyType)
-                .return_()
-                .end();
-        c.localGet(0)
-                .refTest(ts.longArrayType)
-                .if_()
-                .localGet(0)
-                .refCast(ts.longArrayType)
-                .structGet(ts.longArrayType, 1)
-                .localGet(1)
-                .localGet(2)
-                .localGet(3)
-                .call(rt.fnUnboxLong)
-                .arraySet(ts.i64ArrType)
-                .refNull(ts.anyType)
-                .return_()
-                .end();
-        c.localGet(0)
-                .refTest(ts.floatArrayType)
-                .if_()
-                .localGet(0)
-                .refCast(ts.floatArrayType)
-                .structGet(ts.floatArrayType, 1)
-                .localGet(1)
-                .localGet(2)
-                .localGet(3)
-                .call(rt.fnUnboxFloat)
-                .arraySet(ts.f32ArrType)
-                .refNull(ts.anyType)
-                .return_()
-                .end();
-        c.localGet(0)
-                .refTest(ts.boolArrayType)
-                .if_()
-                .localGet(0)
-                .refCast(ts.boolArrayType)
-                .structGet(ts.boolArrayType, 1)
-                .localGet(1)
-                .localGet(2)
-                .localGet(3)
-                .call(rt.fnUnboxBool)
-                .arraySet(ts.i8ArrType)
-                .refNull(ts.anyType)
-                .return_()
-                .end();
-        c.localGet(0)
-                .refTest(ts.byteArrayType)
-                .if_()
-                .localGet(0)
-                .refCast(ts.byteArrayType)
-                .structGet(ts.byteArrayType, 1)
-                .localGet(1)
-                .localGet(2)
-                .localGet(3)
-                .call(rt.fnUnboxByte)
-                .arraySet(ts.i8ArrType)
-                .refNull(ts.anyType)
-                .return_()
-                .end();
-        c.localGet(0)
-                .refTest(ts.shortArrayType)
-                .if_()
-                .localGet(0)
-                .refCast(ts.shortArrayType)
-                .structGet(ts.shortArrayType, 1)
-                .localGet(1)
-                .localGet(2)
-                .localGet(3)
-                .call(rt.fnUnboxShort)
-                .arraySet(ts.i16ArrType)
-                .refNull(ts.anyType)
-                .return_()
-                .end();
-        c.localGet(0)
-                .refTest(ts.charArrayType)
-                .if_()
-                .localGet(0)
-                .refCast(ts.charArrayType)
-                .structGet(ts.charArrayType, 1)
-                .localGet(1)
-                .localGet(2)
-                .localGet(3)
-                .call(rt.fnUnboxChar)
-                .arraySet(ts.charArrType)
-                .refNull(ts.anyType)
-                .return_()
-                .end();
-        c.refNull(ts.anyType);
-    }
-
-    private void emitArrayDeepEquals(WasmModule.FuncDef fn) {
-        WasmCodeBuilder c = fn.code();
-        int len = fn.addLocal("len", WasmValType.I32, 2);
-        int i = fn.addLocal("i", WasmValType.I32, 2);
-        c.localGet(0).localGet(1).refEq().if_().i32Const(1).return_().end();
-        // Match JVM ErrorFormat.deepEquals: arrays must have the same runtime wrapper type
-        // (int[] != long[] != Object[]).
-        int[] arrTypes = {
-            ts.intArrayType,
-            ts.longArrayType,
-            ts.doubleArrayType,
-            ts.floatArrayType,
-            ts.boolArrayType,
-            ts.byteArrayType,
-            ts.shortArrayType,
-            ts.charArrayType,
-            ts.refArrayType
-        };
-        for (int at : arrTypes) {
-            c.localGet(0)
-                    .refTest(at)
-                    .localGet(1)
-                    .refTest(at)
-                    .op(WasmInstr.SimpleOp.I32_NE)
-                    .if_()
-                    .i32Const(0)
-                    .return_()
-                    .end();
-        }
-        c.localGet(0)
-                .call(fnArraySize)
-                .localTee(len)
-                .localGet(1)
-                .call(fnArraySize)
-                .op(WasmInstr.SimpleOp.I32_NE)
-                .if_()
-                .i32Const(0)
-                .return_()
-                .end();
-        c.loop()
-                .localGet(i)
-                .localGet(len)
-                .op(WasmInstr.SimpleOp.I32_LT_S)
-                .if_()
-                .localGet(0)
-                .localGet(i)
-                .i32Const(0)
-                .call(fnArrayGetBoxed)
-                .localGet(1)
-                .localGet(i)
-                .i32Const(0)
-                .call(fnArrayGetBoxed)
-                .call(rt.fnEquals)
-                .op(WasmInstr.SimpleOp.I32_EQZ)
-                .if_()
-                .i32Const(0)
-                .return_()
-                .end()
-                .localGet(i)
-                .i32Const(1)
-                .op(WasmInstr.SimpleOp.I32_ADD)
-                .localSet(i)
-                .br(1)
-                .end()
-                .end();
-        c.i32Const(1);
-    }
-
-    private void emitArrayDeepHash(WasmModule.FuncDef fn) {
-        WasmCodeBuilder c = fn.code();
-        int len = fn.addLocal("len", WasmValType.I32, 1);
-        int i = fn.addLocal("i", WasmValType.I32, 1);
-        int h = fn.addLocal("h", WasmValType.I32, 1);
-        int isRef = fn.addLocal("isRef", WasmValType.I32, 1);
-        int e = fn.addLocal("e", ts.anyRef(), 1);
-        c.i32Const(1).localSet(h);
-        // A primitive array hashes as Arrays.hashCode (Double.hashCode of each double), an array
-        // of references with Babble's numeric hash, as ErrorFormat.deepHashCode does (BIP032
-        // round 17).
-        c.localGet(0).refTest(ts.refArrayType).localSet(isRef);
-        c.localGet(0).call(fnArraySize).localSet(len);
-        c.loop()
-                .localGet(i)
-                .localGet(len)
-                .op(WasmInstr.SimpleOp.I32_LT_S)
-                .if_()
-                .localGet(h)
-                .i32Const(31)
-                .op(WasmInstr.SimpleOp.I32_MUL)
-                .localGet(0)
-                .localGet(i)
-                .i32Const(0)
-                .call(fnArrayGetBoxed)
-                .localSet(e)
-                .localGet(isRef)
-                .if_(WasmValType.I32)
-                .localGet(e)
-                .call(rt.fnHashCode)
-                .else_()
-                .localGet(e)
-                .call(rt.fnJavaHash)
-                .end()
-                .op(WasmInstr.SimpleOp.I32_ADD)
-                .localSet(h)
-                .localGet(i)
-                .i32Const(1)
-                .op(WasmInstr.SimpleOp.I32_ADD)
-                .localSet(i)
-                .br(1)
-                .end()
-                .end();
-        c.localGet(h);
-    }
-
-    private void emitArrayFormat(WasmModule.FuncDef fn) {
-        int gStack =
-                mod.addGlobal(
-                        "G_ARR_FMT_STACK",
-                        WasmValType.refNull(ts.anyArrType),
-                        true,
-                        ts.defaultConstExpr(WasmValType.refNull(ts.anyArrType)));
-        int gDepth =
-                mod.addGlobal(
-                        "G_ARR_FMT_DEPTH",
-                        WasmValType.I32,
-                        true,
-                        List.of(new WasmInstr.I32Const(0)));
-
-        WasmCodeBuilder c = fn.code();
-        int len = fn.addLocal("len", WasmValType.I32, 1);
-        int i = fn.addLocal("i", WasmValType.I32, 1);
-        int acc = fn.addLocal("acc", WasmValType.refNull(ts.stringType), 1);
-        int depth = fn.addLocal("depth", WasmValType.I32, 1);
-        int stack = fn.addLocal("stack", WasmValType.refNull(ts.anyArrType), 1);
-        int exn = fn.addLocal("exn", WasmValType.EXNREF, 1);
-
-        // Lazy-init visited stack (capacity 64)
-        c.globalGet(gStack)
-                .refIsNull()
-                .if_()
-                .i32Const(64)
-                .arrayNewDefault(ts.anyArrType)
-                .globalSet(gStack)
-                .end();
-        c.globalGet(gStack).localSet(stack);
-        c.globalGet(gDepth).localSet(depth);
-
-        // Cycle check: if self is already in stack[0..depth), return "[...]"
-        c.i32Const(0).localSet(i);
-        c.block()
-                .loop()
-                .localGet(i)
-                .localGet(depth)
-                .op(WasmInstr.SimpleOp.I32_GE_S)
-                .brIf(1)
-                .localGet(stack)
-                .refAsNonNull()
-                .localGet(i)
-                .arrayGet(ts.anyArrType)
-                .localGet(0)
-                .refEq()
-                .if_();
-        rt.emitStringLit(c, "[...]");
-        c.return_()
-                .end()
-                .localGet(i)
-                .i32Const(1)
-                .op(WasmInstr.SimpleOp.I32_ADD)
-                .localSet(i)
-                .br(0)
-                .end()
-                .end();
-
-        // Push self onto visited stack
-        c.localGet(depth)
-                .i32Const(64)
-                .op(WasmInstr.SimpleOp.I32_LT_S)
-                .if_()
-                .localGet(stack)
-                .refAsNonNull()
-                .localGet(depth)
-                .localGet(0)
-                .arraySet(ts.anyArrType)
-                .localGet(depth)
-                .i32Const(1)
-                .op(WasmInstr.SimpleOp.I32_ADD)
-                .globalSet(gDepth)
-                .end();
-
-        // Guard loop with try_table (catch_all_ref) so throwing toString() restores G_ARR_FMT_DEPTH
-        c.block(); // done (depth 1 from try_table)
-        c.block(WasmValType.EXNREF); // catch_exn (depth 0 from try_table)
-        c.tryTable(List.of(WasmInstr.CatchClause.catchAllRef(0)));
-        rt.emitStringLit(c, "[");
-        c.localSet(acc);
-        c.localGet(0).call(fnArraySize).localSet(len);
-        c.i32Const(0).localSet(i);
-        c.loop()
-                .localGet(i)
-                .localGet(len)
-                .op(WasmInstr.SimpleOp.I32_LT_S)
-                .if_()
-                .localGet(i)
-                .i32Const(0)
-                .op(WasmInstr.SimpleOp.I32_GT_S)
-                .if_()
-                .localGet(acc)
-                .refAsNonNull();
-        rt.emitStringLit(c, ", ");
-        c.call(rt.fnStrConcat)
-                .localSet(acc)
-                .end()
-                .localGet(acc)
-                .refAsNonNull()
-                .localGet(0)
-                .localGet(i)
-                .i32Const(0)
-                .call(fnArrayGetBoxed)
-                .call(rt.fnFormat)
-                .call(rt.fnStrConcat)
-                .localSet(acc)
-                .localGet(i)
-                .i32Const(1)
-                .op(WasmInstr.SimpleOp.I32_ADD)
-                .localSet(i)
-                .br(1)
-                .end()
-                .end();
-        c.end(); // end try_table
-        c.br(1); // normal completion -> jump past catch_exn
-        c.end(); // end catch_exn -> stack: exnref
-        c.localSet(exn);
-        c.localGet(depth)
-                .i32Const(64)
-                .op(WasmInstr.SimpleOp.I32_LT_S)
-                .if_()
-                .localGet(stack)
-                .refAsNonNull()
-                .localGet(depth)
-                .refNull(ts.anyType)
-                .arraySet(ts.anyArrType)
-                .end();
-        c.localGet(depth).globalSet(gDepth);
-        c.localGet(exn).refAsNonNull().throwRef();
-        c.end(); // end done
-
-        // Pop visited stack and clear slot
-        c.localGet(depth)
-                .i32Const(64)
-                .op(WasmInstr.SimpleOp.I32_LT_S)
-                .if_()
-                .localGet(stack)
-                .refAsNonNull()
-                .localGet(depth)
-                .refNull(ts.anyType)
-                .arraySet(ts.anyArrType)
-                .end();
-        c.localGet(depth).globalSet(gDepth);
-
-        c.localGet(acc).refAsNonNull();
-        rt.emitStringLit(c, "]");
-        c.call(rt.fnStrConcat);
-    }
-
-    private void emitArrayContains(WasmModule.FuncDef fn) {
-        WasmCodeBuilder c = fn.code();
-        int len = fn.addLocal("len", WasmValType.I32, 2);
-        int i = fn.addLocal("i", WasmValType.I32, 2);
-        c.localGet(0).call(fnArraySize).localSet(len);
-        c.loop()
-                .localGet(i)
-                .localGet(len)
-                .op(WasmInstr.SimpleOp.I32_LT_S)
-                .if_()
-                .localGet(0)
-                .localGet(i)
-                .i32Const(0)
-                .call(fnArrayGetBoxed)
-                .localGet(1)
-                .call(rt.fnEquals)
-                .if_()
-                .i32Const(1)
-                .return_()
-                .end()
-                .localGet(i)
-                .i32Const(1)
-                .op(WasmInstr.SimpleOp.I32_ADD)
-                .localSet(i)
-                .br(1)
-                .end()
-                .end();
-        c.i32Const(0);
-    }
-
-    private void emitArraySlice(WasmModule.FuncDef fn) {
-        WasmCodeBuilder c = fn.code();
-        int len = fn.addLocal("len", WasmValType.I32, 2);
-        int n = fn.addLocal("n", WasmValType.I32, 2);
-        c.localGet(0)
-                .call(fnArraySize)
-                .localTee(len)
-                .localGet(1)
-                .op(WasmInstr.SimpleOp.I32_SUB)
-                .localTee(n)
-                .i32Const(0)
-                .op(WasmInstr.SimpleOp.I32_LT_S)
-                .if_()
-                .i32Const(0)
-                .localSet(n)
-                .end();
+        // Single-dispatch via br_on_cast_fail with bounds check folded into each arm (BIP073-D4).
         PrimitiveKind[] kinds = {
             PrimitiveKind.NONE,
             PrimitiveKind.INT,
@@ -1207,30 +648,94 @@ public final class WasmArrayOpsGen {
         for (PrimitiveKind k : kinds) {
             int wt = wrapperTypeFor(k);
             int bt = backingArrTypeFor(k);
-            int dst = fn.addLocal("dst_" + k.name(), WasmValType.refNull(bt), 2);
-            c.localGet(0)
-                    .refTest(wt)
-                    .if_()
-                    .localGet(n)
-                    .arrayNewDefault(bt)
-                    .localTee(dst)
-                    .i32Const(0)
+            int arr = fn.addLocal("arr_" + k.name(), WasmValType.ref(bt), 3);
+            c.block(WasmValType.ref(ts.arrayBaseType))
                     .localGet(0)
-                    .refCast(wt)
+                    .brOnCastFail(0, false, false, ts.arrayBaseType, wt)
                     .structGet(wt, 1)
+                    .localSet(arr)
                     .localGet(1)
-                    .localGet(n)
-                    .arrayCopy(bt, bt)
-                    .localGet(0)
-                    .structGet(ts.arrayBaseType, 0)
-                    .localGet(dst)
-                    .refAsNonNull()
-                    .i32Const(0)
-                    .structNew(wt)
-                    .return_()
-                    .end();
+                    .localGet(arr)
+                    .arrayLen()
+                    .localGet(2)
+                    .call(fnCheckBounds)
+                    .localGet(arr)
+                    .localGet(1);
+            emitBackingArrayGet(c, k, bt);
+            if (k.isPrimitive()) {
+                c.call(rt.boxFuncFor(k));
+            }
+            c.return_().end().drop();
         }
-        c.localGet(0);
+        c.refNull(ts.anyType);
+    }
+
+    private void emitArraySetBoxed(WasmModule.FuncDef fn) {
+        WasmCodeBuilder c = fn.code();
+        // Single-dispatch via br_on_cast_fail with bounds check folded into each arm (BIP073-D4).
+        {
+            int rw = fn.addLocal("rw", WasmValType.ref(ts.refArrayType), 4);
+            int arr = fn.addLocal("arr_REF", WasmValType.ref(ts.anyArrType), 4);
+            c.block(WasmValType.ref(ts.arrayBaseType))
+                    .localGet(0)
+                    .brOnCastFail(0, false, false, ts.arrayBaseType, ts.refArrayType)
+                    .localTee(rw)
+                    .structGet(ts.refArrayType, 1)
+                    .localSet(arr)
+                    .localGet(1)
+                    .localGet(arr)
+                    .arrayLen()
+                    .localGet(3)
+                    .call(fnCheckBounds)
+                    .localGet(rw)
+                    .localGet(2)
+                    .localGet(3)
+                    .call(fnCheckRefStore)
+                    .localGet(arr)
+                    .localGet(1)
+                    .localGet(2)
+                    .arraySet(ts.anyArrType)
+                    .refNull(ts.anyType)
+                    .return_()
+                    .end()
+                    .drop();
+        }
+        PrimitiveKind[] primKinds = {
+            PrimitiveKind.INT,
+            PrimitiveKind.DOUBLE,
+            PrimitiveKind.LONG,
+            PrimitiveKind.FLOAT,
+            PrimitiveKind.BOOL,
+            PrimitiveKind.BYTE,
+            PrimitiveKind.SHORT,
+            PrimitiveKind.CHAR
+        };
+        for (PrimitiveKind k : primKinds) {
+            int wt = wrapperTypeFor(k);
+            int bt = backingArrTypeFor(k);
+            int arr = fn.addLocal("arr_" + k.name(), WasmValType.ref(bt), 4);
+            c.block(WasmValType.ref(ts.arrayBaseType))
+                    .localGet(0)
+                    .brOnCastFail(0, false, false, ts.arrayBaseType, wt)
+                    .structGet(wt, 1)
+                    .localSet(arr)
+                    .localGet(1)
+                    .localGet(arr)
+                    .arrayLen()
+                    .localGet(3)
+                    .call(fnCheckBounds)
+                    .localGet(arr)
+                    .localGet(1)
+                    .localGet(2)
+                    .localGet(3)
+                    .call(rt.unboxFuncFor(k))
+                    .arraySet(bt)
+                    .refNull(ts.anyType)
+                    .return_()
+                    .end()
+                    .drop();
+        }
+        c.refNull(ts.anyType);
     }
 
     // ---------------------------------------------------------------- HIR emission: ArrayCreate &
@@ -1303,6 +808,281 @@ public final class WasmArrayOpsGen {
                                 case DOUBLE -> 5;
                                 default -> -1;
                             };
+                }
+
+                // Fast path 1: same-wrapper array.copy (BIP073-D1)
+                int fromDone = ctx.pushBlock("arr_from_done");
+                c.block();
+                if (ek.isPrimitive()) {
+                    c.localGet(src).refTest(wrapType).if_();
+                    int sameSrc = ctx.newLocal("$fromSame", WasmValType.ref(backingType));
+                    c.localGet(src)
+                            .refCast(wrapType)
+                            .structGet(wrapType, 1)
+                            .localTee(sameSrc)
+                            .arrayLen()
+                            .localTee(len)
+                            .arrayNewDefault(backingType)
+                            .localSet(dst);
+                    emitTypeDesc(fe, c, ek, ac.elementType());
+                    c.localGet(dst)
+                            .refAsNonNull()
+                            .i32Const(0)
+                            .structNew(wrapType)
+                            .localSet(dstWrap);
+                    c.localGet(len)
+                            .if_()
+                            .localGet(dst)
+                            .refAsNonNull()
+                            .i32Const(0)
+                            .localGet(sameSrc)
+                            .i32Const(0)
+                            .localGet(len)
+                            .arrayCopy(backingType, backingType)
+                            .end()
+                            .br(ctx.relDepth(fromDone) + 1)
+                            .end();
+                } else if (boxedTargetRank < 0) {
+                    c.localGet(src).refTest(ts.refArrayType).if_();
+                    int dstTd = ctx.newLocal("$fromTd", WasmValType.ref(ts.typeDescType));
+                    emitTypeDesc(fe, c, ek, ac.elementType());
+                    c.localSet(dstTd);
+                    c.localGet(src)
+                            .refCast(ts.arrayBaseType)
+                            .structGet(ts.arrayBaseType, 0)
+                            .localGet(dstTd)
+                            .call(fnTdSubtype)
+                            .if_();
+                    int sameSrc = ctx.newLocal("$fromSameRef", WasmValType.ref(ts.anyArrType));
+                    c.localGet(src)
+                            .refCast(ts.refArrayType)
+                            .structGet(ts.refArrayType, 1)
+                            .localTee(sameSrc)
+                            .arrayLen()
+                            .localTee(len)
+                            .arrayNewDefault(ts.anyArrType)
+                            .localSet(dst);
+                    c.localGet(dstTd)
+                            .localGet(dst)
+                            .refAsNonNull()
+                            .i32Const(0)
+                            .structNew(ts.refArrayType)
+                            .localSet(dstWrap);
+                    c.localGet(len)
+                            .if_()
+                            .localGet(dst)
+                            .refAsNonNull()
+                            .i32Const(0)
+                            .localGet(sameSrc)
+                            .i32Const(0)
+                            .localGet(len)
+                            .arrayCopy(ts.anyArrType, ts.anyArrType)
+                            .end()
+                            .br(ctx.relDepth(fromDone) + 2)
+                            .end()
+                            .end();
+                }
+
+                // Fast path 2: unboxed $IntRange / $LongRange without intermediate $List
+                // (BIP073-D1)
+                if (ek == PrimitiveKind.INT) {
+                    c.localGet(src).refTest(ts.intRangeType).if_();
+                    int ir = ctx.newLocal("$fromIR", WasmValType.ref(ts.intRangeType));
+                    int rStart = ctx.newLocal("$frStart", WasmValType.I32);
+                    int rEnd = ctx.newLocal("$frEnd", WasmValType.I32);
+                    int rIncl = ctx.newLocal("$frIncl", WasmValType.I32);
+                    int rStep = ctx.newLocal("$frStep", WasmValType.I32);
+                    int rDesc = ctx.newLocal("$frDesc", WasmValType.I32);
+                    int rLast = ctx.newLocal("$frLast", WasmValType.I32);
+                    int rCur = ctx.newLocal("$frCur", WasmValType.I32);
+                    int rDelta = ctx.newLocal("$frDelta", WasmValType.I32);
+                    int rCnt64 = ctx.newLocal("$frCnt64", WasmValType.I64);
+                    c.localGet(src)
+                            .refCast(ts.intRangeType)
+                            .localTee(ir)
+                            .structGet(ts.intRangeType, 0)
+                            .i32Const(WasmRangeOpsGen.KIND_CHAR)
+                            .op(WasmInstr.SimpleOp.I32_NE)
+                            .if_();
+                    c.localGet(ir).structGet(ts.intRangeType, 1).localSet(rIncl);
+                    c.localGet(ir).structGet(ts.intRangeType, 2).localSet(rStart);
+                    c.localGet(ir).structGet(ts.intRangeType, 3).localSet(rEnd);
+                    c.localGet(ir).structGet(ts.intRangeType, 4).localSet(rStep);
+                    c.localGet(ir).structGet(ts.intRangeType, 5).localSet(rDesc);
+                    // Empty range check: start > end || (!incl && start == end)
+                    c.localGet(rStart)
+                            .localGet(rEnd)
+                            .op(WasmInstr.SimpleOp.I32_GT_S)
+                            .localGet(rIncl)
+                            .op(WasmInstr.SimpleOp.I32_EQZ)
+                            .localGet(rStart)
+                            .localGet(rEnd)
+                            .op(WasmInstr.SimpleOp.I32_EQ)
+                            .op(WasmInstr.SimpleOp.I32_AND)
+                            .op(WasmInstr.SimpleOp.I32_OR)
+                            .if_()
+                            .i32Const(0)
+                            .localSet(len)
+                            .else_()
+                            .localGet(rStart)
+                            .localGet(rEnd)
+                            .localGet(rIncl)
+                            .localGet(rStep)
+                            .call(fe.linker().ranges().fnLastInt)
+                            .localTee(rLast)
+                            .op(WasmInstr.SimpleOp.I64_EXTEND_I32_S)
+                            .localGet(rStart)
+                            .op(WasmInstr.SimpleOp.I64_EXTEND_I32_S)
+                            .op(WasmInstr.SimpleOp.I64_SUB)
+                            .localGet(rStep)
+                            .op(WasmInstr.SimpleOp.I64_EXTEND_I32_U)
+                            .op(WasmInstr.SimpleOp.I64_DIV_U)
+                            .i64Const(1L)
+                            .op(WasmInstr.SimpleOp.I64_ADD)
+                            .localTee(rCnt64)
+                            .op(WasmInstr.SimpleOp.I32_WRAP_I64)
+                            .localSet(len)
+                            .end();
+                    c.localGet(len).arrayNewDefault(backingType).localSet(dst);
+                    emitTypeDesc(fe, c, ek, ac.elementType());
+                    c.localGet(dst)
+                            .refAsNonNull()
+                            .i32Const(0)
+                            .structNew(wrapType)
+                            .localSet(dstWrap);
+                    c.localGet(len)
+                            .if_()
+                            .localGet(rLast)
+                            .localGet(rStart)
+                            .localGet(rDesc)
+                            .select()
+                            .localSet(rCur)
+                            .i32Const(0)
+                            .localGet(rStep)
+                            .op(WasmInstr.SimpleOp.I32_SUB)
+                            .localGet(rStep)
+                            .localGet(rDesc)
+                            .select()
+                            .localSet(rDelta)
+                            .i32Const(0)
+                            .localSet(idx)
+                            .block()
+                            .loop()
+                            .localGet(idx)
+                            .localGet(len)
+                            .op(WasmInstr.SimpleOp.I32_GE_S)
+                            .brIf(1)
+                            .localGet(dst)
+                            .refAsNonNull()
+                            .localGet(idx)
+                            .localGet(rCur)
+                            .arraySet(backingType)
+                            .localGet(rCur)
+                            .localGet(rDelta)
+                            .op(WasmInstr.SimpleOp.I32_ADD)
+                            .localSet(rCur)
+                            .localGet(idx)
+                            .i32Const(1)
+                            .op(WasmInstr.SimpleOp.I32_ADD)
+                            .localSet(idx)
+                            .br(0)
+                            .end()
+                            .end()
+                            .end();
+                    c.br(ctx.relDepth(fromDone) + 2).end().end();
+                } else if (ek == PrimitiveKind.LONG) {
+                    c.localGet(src).refTest(ts.longRangeType).if_();
+                    int lr = ctx.newLocal("$fromLR", WasmValType.ref(ts.longRangeType));
+                    int rStart = ctx.newLocal("$frStartL", WasmValType.I64);
+                    int rEnd = ctx.newLocal("$frEndL", WasmValType.I64);
+                    int rIncl = ctx.newLocal("$frInclL", WasmValType.I32);
+                    int rStep = ctx.newLocal("$frStepL", WasmValType.I64);
+                    int rDesc = ctx.newLocal("$frDescL", WasmValType.I32);
+                    int rLast = ctx.newLocal("$frLastL", WasmValType.I64);
+                    int rCur = ctx.newLocal("$frCurL", WasmValType.I64);
+                    int rDelta = ctx.newLocal("$frDeltaL", WasmValType.I64);
+                    c.localGet(src).refCast(ts.longRangeType).localSet(lr);
+                    c.localGet(lr).structGet(ts.longRangeType, 1).localSet(rIncl);
+                    c.localGet(lr).structGet(ts.longRangeType, 2).localSet(rStart);
+                    c.localGet(lr).structGet(ts.longRangeType, 3).localSet(rEnd);
+                    c.localGet(lr).structGet(ts.longRangeType, 4).localSet(rStep);
+                    c.localGet(lr).structGet(ts.longRangeType, 5).localSet(rDesc);
+                    c.localGet(rStart)
+                            .localGet(rEnd)
+                            .op(WasmInstr.SimpleOp.I64_GT_S)
+                            .localGet(rIncl)
+                            .op(WasmInstr.SimpleOp.I32_EQZ)
+                            .localGet(rStart)
+                            .localGet(rEnd)
+                            .op(WasmInstr.SimpleOp.I64_EQ)
+                            .op(WasmInstr.SimpleOp.I32_AND)
+                            .op(WasmInstr.SimpleOp.I32_OR)
+                            .if_()
+                            .i32Const(0)
+                            .localSet(len)
+                            .else_()
+                            .localGet(rStart)
+                            .localGet(rEnd)
+                            .localGet(rIncl)
+                            .localGet(rStep)
+                            .call(fe.linker().ranges().fnLastLong)
+                            .localTee(rLast)
+                            .localGet(rStart)
+                            .op(WasmInstr.SimpleOp.I64_SUB)
+                            .localGet(rStep)
+                            .op(WasmInstr.SimpleOp.I64_DIV_U)
+                            .i64Const(1L)
+                            .op(WasmInstr.SimpleOp.I64_ADD)
+                            .op(WasmInstr.SimpleOp.I32_WRAP_I64)
+                            .localSet(len)
+                            .end();
+                    c.localGet(len).arrayNewDefault(backingType).localSet(dst);
+                    emitTypeDesc(fe, c, ek, ac.elementType());
+                    c.localGet(dst)
+                            .refAsNonNull()
+                            .i32Const(0)
+                            .structNew(wrapType)
+                            .localSet(dstWrap);
+                    c.localGet(len)
+                            .if_()
+                            .localGet(rLast)
+                            .localGet(rStart)
+                            .localGet(rDesc)
+                            .select()
+                            .localSet(rCur)
+                            .i64Const(0L)
+                            .localGet(rStep)
+                            .op(WasmInstr.SimpleOp.I64_SUB)
+                            .localGet(rStep)
+                            .localGet(rDesc)
+                            .select()
+                            .localSet(rDelta)
+                            .i32Const(0)
+                            .localSet(idx)
+                            .block()
+                            .loop()
+                            .localGet(idx)
+                            .localGet(len)
+                            .op(WasmInstr.SimpleOp.I32_GE_S)
+                            .brIf(1)
+                            .localGet(dst)
+                            .refAsNonNull()
+                            .localGet(idx)
+                            .localGet(rCur)
+                            .arraySet(backingType)
+                            .localGet(rCur)
+                            .localGet(rDelta)
+                            .op(WasmInstr.SimpleOp.I64_ADD)
+                            .localSet(rCur)
+                            .localGet(idx)
+                            .i32Const(1)
+                            .op(WasmInstr.SimpleOp.I32_ADD)
+                            .localSet(idx)
+                            .br(0)
+                            .end()
+                            .end()
+                            .end();
+                    c.br(ctx.relDepth(fromDone) + 1).end();
                 }
 
                 c.localGet(src).refTest(ts.arrayBaseType).if_();
@@ -1520,6 +1300,8 @@ public final class WasmArrayOpsGen {
                 c.end();
                 ctx.popBlock();
                 c.end(); // end if arrayBaseType
+                ctx.popBlock();
+                c.end(); // end arr_from_done
 
                 c.localGet(dstWrap).refAsNonNull();
                 ctx.stackKind = PrimitiveKind.NONE;
@@ -1594,9 +1376,35 @@ public final class WasmArrayOpsGen {
                 ctx.stackKind = PrimitiveKind.NONE;
             }
             case EQUALS -> {
+                // Receiver is statically an array; dispatch directly to fnArrayDeepEquals
+                // (BIP073-D1)
+                int a = ctx.newLocal("$aeqA", ts.anyRef());
+                int b = ctx.newLocal("$aeqB", ts.anyRef());
                 fe.emitBoxed(op.receiver());
+                c.localSet(a);
                 fe.emitBoxed(op.args().get(0));
-                c.call(rt.fnEquals);
+                c.localSet(b);
+                c.localGet(a)
+                        .localGet(b)
+                        .refEq()
+                        .if_(WasmValType.I32)
+                        .i32Const(1)
+                        .else_()
+                        .localGet(a)
+                        .refTest(ts.arrayBaseType)
+                        .localGet(b)
+                        .refTest(ts.arrayBaseType)
+                        .op(WasmInstr.SimpleOp.I32_AND)
+                        .if_(WasmValType.I32)
+                        .localGet(a)
+                        .refCast(ts.arrayBaseType)
+                        .localGet(b)
+                        .refCast(ts.arrayBaseType)
+                        .call(fnArrayDeepEquals)
+                        .else_()
+                        .i32Const(0)
+                        .end()
+                        .end();
                 ctx.stackKind = PrimitiveKind.BOOL;
             }
             case HASH_CODE -> {
@@ -1710,42 +1518,67 @@ public final class WasmArrayOpsGen {
         typeDescs.emitTypeDesc(fe, c, ek, elemType);
     }
 
-    /** Allocates an array wrapper of {@code ek} and populates it from a {@code $List} local. */
+    /** Allocates an array wrapper of {@code ek} and populates it directly from a {@code $List}. */
     public void emitArrayFromList(WasmFuncEmitter fe, int listLocal, PrimitiveKind ek, int line) {
         WasmFuncEmitter.EmitCtx ctx = fe.ctx();
         WasmCodeBuilder c = ctx.code;
         int wrapType = wrapperTypeFor(ek);
         int backingType = backingArrTypeFor(ek);
         int len = ctx.newLocal("$afLen", WasmValType.I32);
-        int i = ctx.newLocal("$afI", WasmValType.I32);
-        int arrObj = ctx.newLocal("$afObj", WasmValType.ref(ts.arrayBaseType));
+        int srcArr = ctx.newLocal("$afSrc", WasmValType.ref(ts.anyArrType));
+        int dstArr = ctx.newLocal("$afDst", WasmValType.ref(backingType));
+
         c.localGet(listLocal).structGet(ts.listType, 1).localSet(len);
-        emitTypeDesc(fe, c, ek, null);
-        c.localGet(len)
-                .arrayNewDefault(backingType)
-                .i32Const(0)
-                .structNew(wrapType)
-                .localSet(arrObj);
-        c.i32Const(0).localSet(i);
-        int brk = ctx.pushBlock("af_brk");
-        c.block();
-        int loop = ctx.pushBlock("af_loop");
-        c.loop();
-        c.localGet(i).localGet(len).op(WasmInstr.SimpleOp.I32_GE_S).brIf(ctx.relDepth(brk));
-        c.localGet(arrObj)
-                .localGet(i)
+        c.localGet(listLocal)
+                .structGet(ts.listType, 2)
+                .refIsNull()
+                .if_(WasmValType.ref(ts.anyArrType))
                 .localGet(listLocal)
-                .localGet(i)
-                .i32Const(0)
-                .call(fe.linker().collections().fnListGet)
-                .i32Const(line)
-                .call(fnArraySetBoxed)
-                .drop();
-        c.localGet(i).i32Const(1).op(WasmInstr.SimpleOp.I32_ADD).localSet(i).br(ctx.relDepth(loop));
-        ctx.popBlock();
-        c.end();
-        ctx.popBlock();
-        c.end();
-        c.localGet(arrObj);
+                .structGet(ts.listType, 0)
+                .else_()
+                .localGet(listLocal)
+                .call(fe.linker().collections().fnListSnapshot)
+                .end()
+                .localSet(srcArr);
+        c.localGet(len).arrayNewDefault(backingType).localSet(dstArr);
+
+        if (ek == PrimitiveKind.NONE) {
+            c.localGet(len)
+                    .if_()
+                    .localGet(dstArr)
+                    .i32Const(0)
+                    .localGet(srcArr)
+                    .i32Const(0)
+                    .localGet(len)
+                    .arrayCopy(ts.anyArrType, ts.anyArrType)
+                    .end();
+        } else {
+            int i = ctx.newLocal("$afI", WasmValType.I32);
+            c.i32Const(0).localSet(i);
+            int brk = ctx.pushBlock("af_brk");
+            c.block();
+            int loop = ctx.pushBlock("af_loop");
+            c.loop();
+            c.localGet(i).localGet(len).op(WasmInstr.SimpleOp.I32_GE_S).brIf(ctx.relDepth(brk));
+            c.localGet(dstArr)
+                    .localGet(i)
+                    .localGet(srcArr)
+                    .localGet(i)
+                    .arrayGet(ts.anyArrType)
+                    .i32Const(line)
+                    .call(rt.unboxFuncFor(ek))
+                    .arraySet(backingType);
+            c.localGet(i)
+                    .i32Const(1)
+                    .op(WasmInstr.SimpleOp.I32_ADD)
+                    .localSet(i)
+                    .br(ctx.relDepth(loop));
+            ctx.popBlock();
+            c.end();
+            ctx.popBlock();
+            c.end();
+        }
+        emitTypeDesc(fe, c, ek, null);
+        c.localGet(dstArr).i32Const(0).structNew(wrapType);
     }
 }

@@ -410,59 +410,142 @@ public final class WasmLoopEmitter {
         int idxLocal = ctx.newLocal("$forIdx", WasmValType.I32);
         int lenLocal = ctx.newLocal("$forLen", WasmValType.I32);
 
-        // Compute length across all array wrapper types
+        // Determine whether the array's concrete wrapper kind is statically known (all 9 types,
+        // BIP073-D1). When known, hoist the cast + backing-array fetch + array.len before the loop!
+        PrimitiveKind staticElemKind = staticArrayElemKind(f);
+        if (staticElemKind != null) {
+            int wt = arrays.wrapperTypeFor(staticElemKind);
+            int bt = arrays.backingArrTypeFor(staticElemKind);
+            int rawArr = ctx.newLocal("$forArr", WasmValType.ref(bt));
+            c.localGet(arrAnyLocal)
+                    .refCast(wt)
+                    .structGet(wt, 1)
+                    .localTee(rawArr)
+                    .arrayLen()
+                    .localSet(lenLocal);
+            c.i32Const(0).localSet(idxLocal);
+            emitIndexedForLoop(
+                    f,
+                    breakDepth,
+                    resKind,
+                    resLocal,
+                    idxLocal,
+                    lenLocal,
+                    line,
+                    () -> {
+                        c.localGet(rawArr).localGet(idxLocal);
+                        emitRawArrayGet(c, staticElemKind, bt);
+                        ctx.stackKind = staticElemKind;
+                    });
+            return;
+        }
+
+        // Dynamic union array: hoist a single fast-path wrapper check (matching loopVar's kind or
+        // $RefArray) out of the loop, keeping a single emitted loop body.
+        PrimitiveKind hintKind = f.loopVar().primitiveKind();
+        int wt = arrays.wrapperTypeFor(hintKind);
+        int bt = arrays.backingArrTypeFor(hintKind);
+        int rawArr = ctx.newLocal("$forArr", WasmValType.refNull(bt));
         c.localGet(arrAnyLocal)
+                .refTest(wt)
+                .if_()
+                .localGet(arrAnyLocal)
+                .refCast(wt)
+                .structGet(wt, 1)
+                .localTee(rawArr)
+                .arrayLen()
+                .localSet(lenLocal)
+                .else_()
+                .refNull(bt)
+                .localSet(rawArr)
+                .localGet(arrAnyLocal)
                 .refCast(ts.arrayBaseType)
                 .call(arrays.fnArraySize)
-                .localSet(lenLocal);
+                .localSet(lenLocal)
+                .end();
         c.i32Const(0).localSet(idxLocal);
 
+        emitIndexedForLoop(
+                f,
+                breakDepth,
+                resKind,
+                resLocal,
+                idxLocal,
+                lenLocal,
+                line,
+                () -> {
+                    c.localGet(rawArr)
+                            .refIsNull()
+                            .op(WasmInstr.SimpleOp.I32_EQZ)
+                            .if_(ts.valTypeFor(hintKind))
+                            .localGet(rawArr)
+                            .refAsNonNull()
+                            .localGet(idxLocal);
+                    emitRawArrayGet(c, hintKind, bt);
+                    c.else_()
+                            .localGet(arrAnyLocal)
+                            .refCast(ts.arrayBaseType)
+                            .localGet(idxLocal)
+                            .i32Const(line)
+                            .call(arrays.fnArrayGetBoxed);
+                    if (hintKind.isPrimitive()) {
+                        c.i32Const(line).call(rt.unboxFuncFor(hintKind));
+                    }
+                    c.end();
+                    ctx.stackKind = hintKind;
+                });
+    }
+
+    private static PrimitiveKind staticArrayElemKind(HirExpr.For f) {
+        LoweringTargets.ForLoopTarget t = f.target();
+        if (t == null || t.kind() != LoweringTargets.ForKind.ARRAY || t.arrayClass() == null) {
+            return null;
+        }
+        Class<?> comp = t.arrayClass().getComponentType();
+        if (comp == null) {
+            return null;
+        }
+        if (comp == byte.class) return PrimitiveKind.BYTE;
+        if (comp == short.class) return PrimitiveKind.SHORT;
+        if (comp == int.class) return PrimitiveKind.INT;
+        if (comp == long.class) return PrimitiveKind.LONG;
+        if (comp == float.class) return PrimitiveKind.FLOAT;
+        if (comp == double.class) return PrimitiveKind.DOUBLE;
+        if (comp == boolean.class) return PrimitiveKind.BOOL;
+        if (comp == char.class) return PrimitiveKind.CHAR;
+        return PrimitiveKind.NONE;
+    }
+
+    private static void emitRawArrayGet(WasmCodeBuilder c, PrimitiveKind ek, int backingType) {
+        if (ek == PrimitiveKind.BYTE || ek == PrimitiveKind.SHORT) {
+            c.arrayGetS(backingType);
+        } else if (ek == PrimitiveKind.BOOL || ek == PrimitiveKind.CHAR) {
+            c.arrayGetU(backingType);
+        } else {
+            c.arrayGet(backingType);
+        }
+    }
+
+    private void emitIndexedForLoop(
+            HirExpr.For f,
+            int breakDepth,
+            PrimitiveKind resKind,
+            int resLocal,
+            int idxLocal,
+            int lenLocal,
+            int line,
+            Runnable emitElement) {
+        WasmFuncEmitter.EmitCtx ctx = fe.ctx();
+        WasmCodeBuilder c = ctx.code;
         int loopDepth = ctx.pushBlock("for_arr_loop");
         c.loop();
         c.localGet(idxLocal).localGet(lenLocal).op(WasmInstr.SimpleOp.I32_LT_S).if_();
         ctx.pushBlock("for_arr_if");
 
-        // Prepare loop body continue target: continue increments idx and loops back!
         int contStepDepth = ctx.pushBlock("for_arr_cont");
         c.block();
 
-        // Bind element into f.loopVar()
-        emitBindForLoopVar(
-                f,
-                () -> {
-                    PrimitiveKind vk = f.loopVar().primitiveKind();
-                    if (vk == PrimitiveKind.INT) {
-                        emitArrayElementFastPath(
-                                c,
-                                arrAnyLocal,
-                                idxLocal,
-                                line,
-                                ts.intArrayType,
-                                ts.i32ArrType,
-                                WasmValType.I32,
-                                rt.fnUnboxInt);
-                        ctx.stackKind = PrimitiveKind.INT;
-                    } else if (vk == PrimitiveKind.DOUBLE) {
-                        emitArrayElementFastPath(
-                                c,
-                                arrAnyLocal,
-                                idxLocal,
-                                line,
-                                ts.doubleArrayType,
-                                ts.f64ArrType,
-                                WasmValType.F64,
-                                rt.fnUnboxDouble);
-                        ctx.stackKind = PrimitiveKind.DOUBLE;
-                    } else {
-                        c.localGet(arrAnyLocal)
-                                .refCast(ts.arrayBaseType)
-                                .localGet(idxLocal)
-                                .i32Const(line)
-                                .call(arrays.fnArrayGetBoxed);
-                        ctx.stackKind = PrimitiveKind.NONE;
-                    }
-                },
-                line);
+        emitBindForLoopVar(f, emitElement, line);
 
         ctx.loops.push(
                 new WasmFuncEmitter.LoopFrame(breakDepth, contStepDepth, resKind, resLocal < 0));
@@ -483,34 +566,6 @@ public final class WasmLoopEmitter {
         c.end(); // end loop
     }
 
-    private void emitArrayElementFastPath(
-            WasmCodeBuilder c,
-            int arrAnyLocal,
-            int idxLocal,
-            int line,
-            int wrapperType,
-            int rawArrType,
-            WasmValType valType,
-            int unboxFn) {
-        c.localGet(arrAnyLocal)
-                .refTest(wrapperType)
-                .if_(valType)
-                .localGet(arrAnyLocal)
-                .refCast(wrapperType)
-                .structGet(wrapperType, 1)
-                .localGet(idxLocal)
-                .arrayGet(rawArrType)
-                .else_()
-                .localGet(arrAnyLocal)
-                .refCast(ts.arrayBaseType)
-                .localGet(idxLocal)
-                .i32Const(line)
-                .call(arrays.fnArrayGetBoxed)
-                .i32Const(line)
-                .call(unboxFn)
-                .end();
-    }
-
     private void emitForOverIterator(
             HirExpr.For f,
             int itLocal,
@@ -521,18 +576,100 @@ public final class WasmLoopEmitter {
         WasmFuncEmitter.EmitCtx ctx = fe.ctx();
         WasmCodeBuilder c = ctx.code;
 
+        // Classify iterator kind once before the loop (0=CollectionIter, 1=RangeIter, 2=Babble)
+        // and hoist CollectionIter's backing (arr, size) out of the loop (BIP073-D7).
+        int itKind = ctx.newLocal("$forItK", WasmValType.I32);
+        int ci = ctx.newLocal("$forCIt", WasmValType.refNull(ts.collectionIterType));
+        int cArr = ctx.newLocal("$forCArr", WasmValType.refNull(ts.anyArrType));
+        int cSz = ctx.newLocal("$forCSz", WasmValType.I32);
+        int cPos = ctx.newLocal("$forCPos", WasmValType.I32);
+        int ri = ctx.newLocal("$forRIt", WasmValType.refNull(ts.rangeIterType));
+
+        c.localGet(itLocal)
+                .refTest(ts.collectionIterType)
+                .if_()
+                .i32Const(0)
+                .localSet(itKind)
+                .localGet(itLocal)
+                .refCast(ts.collectionIterType)
+                .localTee(ci)
+                .structGet(ts.collectionIterType, 0)
+                .localSet(cArr)
+                .localGet(ci)
+                .refAsNonNull()
+                .structGet(ts.collectionIterType, 1)
+                .localSet(cSz)
+                .else_()
+                .localGet(itLocal)
+                .refTest(ts.rangeIterType)
+                .if_()
+                .i32Const(1)
+                .localSet(itKind)
+                .localGet(itLocal)
+                .refCast(ts.rangeIterType)
+                .localSet(ri)
+                .else_()
+                .i32Const(2)
+                .localSet(itKind)
+                .end()
+                .end();
+
         int loopDepth = ctx.pushBlock("for_it_loop");
         c.loop();
 
-        emitIteratorHasNext(itLocal, line);
+        // hasNext()
+        c.localGet(itKind)
+                .op(WasmInstr.SimpleOp.I32_EQZ)
+                .if_(WasmValType.I32)
+                .localGet(ci)
+                .refAsNonNull()
+                .structGet(ts.collectionIterType, 2)
+                .localTee(cPos)
+                .localGet(cSz)
+                .op(WasmInstr.SimpleOp.I32_LT_S)
+                .else_()
+                .localGet(itKind)
+                .i32Const(1)
+                .op(WasmInstr.SimpleOp.I32_EQ)
+                .if_(WasmValType.I32)
+                .localGet(ri)
+                .refAsNonNull()
+                .call(ranges.fnRangeIterHasNext)
+                .else_();
+        emitCallZeroArgMember(itLocal, "hasNext", line);
+        c.call(rt.fnTruth).end().end();
+
         c.if_();
         ctx.pushBlock("for_it_if");
 
-        // Bind element via next()
         emitBindForLoopVar(
                 f,
                 () -> {
-                    emitIteratorNext(itLocal, line);
+                    c.localGet(itKind)
+                            .op(WasmInstr.SimpleOp.I32_EQZ)
+                            .if_(ts.anyRef())
+                            .localGet(ci)
+                            .refAsNonNull()
+                            .localGet(cPos)
+                            .i32Const(1)
+                            .op(WasmInstr.SimpleOp.I32_ADD)
+                            .structSet(ts.collectionIterType, 2)
+                            .localGet(cArr)
+                            .refAsNonNull()
+                            .localGet(cPos)
+                            .arrayGet(ts.anyArrType)
+                            .else_()
+                            .localGet(itKind)
+                            .i32Const(1)
+                            .op(WasmInstr.SimpleOp.I32_EQ)
+                            .if_(ts.anyRef())
+                            .localGet(ri)
+                            .refAsNonNull()
+                            .i32Const(line)
+                            .call(ranges.fnRangeIterNext)
+                            .else_();
+                    emitCallZeroArgMember(itLocal, "next", line);
+                    c.end().end();
                     ctx.stackKind = PrimitiveKind.NONE;
                 },
                 line);
@@ -703,7 +840,7 @@ public final class WasmLoopEmitter {
                 .refCast(ts.fnBaseType)
                 .localTee(fnTmp)
                 .refAsNonNull()
-                .arrayNewFixed(ts.anyArrType, 0)
+                .globalGet(rt.gEmptyArgs)
                 .refNull(ts.anyArrType)
                 .localGet(fnTmp)
                 .refAsNonNull()
