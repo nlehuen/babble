@@ -689,7 +689,7 @@ final class TypeHierarchyIndex {
                 if (Modifier.isStatic(jm.getModifiers()) || JavaTypes.isObjectMethod(jm)) {
                     continue;
                 }
-                String key = jm.getName() + "#" + org.objectweb.asm.Type.getMethodDescriptor(jm);
+                String key = jm.getName() + "#" + JvmDescriptors.methodDescriptor(jm);
                 if (javaBridgeOverloads.containsKey(key)) {
                     continue;
                 }

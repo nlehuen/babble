@@ -1,5 +1,30 @@
 package org.babblelang.analysis;
 
+import java.lang.classfile.ClassFile;
+import java.lang.classfile.ClassModel;
+import java.lang.classfile.CodeElement;
+import java.lang.classfile.CodeModel;
+import java.lang.classfile.Instruction;
+import java.lang.classfile.Label;
+import java.lang.classfile.MethodModel;
+import java.lang.classfile.Opcode;
+import java.lang.classfile.TypeKind;
+import java.lang.classfile.instruction.ArrayStoreInstruction;
+import java.lang.classfile.instruction.BranchInstruction;
+import java.lang.classfile.instruction.ConstantInstruction;
+import java.lang.classfile.instruction.ExceptionCatch;
+import java.lang.classfile.instruction.FieldInstruction;
+import java.lang.classfile.instruction.InvokeDynamicInstruction;
+import java.lang.classfile.instruction.InvokeInstruction;
+import java.lang.classfile.instruction.LabelTarget;
+import java.lang.classfile.instruction.LoadInstruction;
+import java.lang.classfile.instruction.NewObjectInstruction;
+import java.lang.classfile.instruction.NewReferenceArrayInstruction;
+import java.lang.classfile.instruction.StackInstruction;
+import java.lang.classfile.instruction.StoreInstruction;
+import java.lang.classfile.instruction.ThrowInstruction;
+import java.lang.classfile.instruction.TypeCheckInstruction;
+import java.lang.constant.ClassDesc;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Executable;
 import java.lang.reflect.Method;
@@ -9,25 +34,13 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.Deque;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.WeakHashMap;
 import java.util.concurrent.ConcurrentHashMap;
-import org.objectweb.asm.Opcodes;
-import org.objectweb.asm.Type;
-import org.objectweb.asm.tree.AbstractInsnNode;
-import org.objectweb.asm.tree.ClassNode;
-import org.objectweb.asm.tree.FieldInsnNode;
-import org.objectweb.asm.tree.InvokeDynamicInsnNode;
-import org.objectweb.asm.tree.JumpInsnNode;
-import org.objectweb.asm.tree.LabelNode;
-import org.objectweb.asm.tree.MethodInsnNode;
-import org.objectweb.asm.tree.MethodNode;
-import org.objectweb.asm.tree.TryCatchBlockNode;
-import org.objectweb.asm.tree.TypeInsnNode;
-import org.objectweb.asm.tree.VarInsnNode;
 
 /**
  * Infers from bytecode whether a Java call may throw a {@code java.lang.Error}, which Babble's
@@ -118,12 +131,12 @@ final class JavaErrorAnalyzer {
     }
 
     private static MethodKey rootKey(Executable exec) {
-        String owner = Type.getInternalName(exec.getDeclaringClass());
+        String owner = JvmDescriptors.internalName(exec.getDeclaringClass());
         if (exec instanceof Constructor<?> c) {
-            return new MethodKey(owner, "<init>", Type.getConstructorDescriptor(c));
+            return new MethodKey(owner, "<init>", JvmDescriptors.constructorDescriptor(c));
         }
         Method m = (Method) exec;
-        return new MethodKey(owner, m.getName(), Type.getMethodDescriptor(m));
+        return new MethodKey(owner, m.getName(), JvmDescriptors.methodDescriptor(m));
     }
 
     private boolean reachesError(MethodKey root) {
@@ -139,42 +152,48 @@ final class JavaErrorAnalyzer {
             if (!enqueueInitializers(key.owner(), work, seen)) {
                 return true;
             }
-            MethodNode mn = findMethodNode(key);
-            if (mn != null && (mn.access & Opcodes.ACC_NATIVE) != 0) {
+            MethodModel mm = findMethodModel(key);
+            int flags = mm != null ? mm.flags().flagsMask() : 0;
+            if (mm != null && (flags & ClassFile.ACC_NATIVE) != 0) {
                 if (curatedAxiom(key) != null) {
                     // A curated native (System.arraycopy) throws what its axiom describes.
                     continue;
                 }
                 return true;
             }
-            if (mn == null || (mn.access & Opcodes.ACC_ABSTRACT) != 0 || mn.instructions == null) {
+            CodeModel code = mm != null ? mm.code().orElse(null) : null;
+            if (mm == null || (flags & ClassFile.ACC_ABSTRACT) != 0 || code == null) {
                 return true;
             }
-            AbstractInsnNode[] insns = mn.instructions.toArray();
-            boolean[] assertionOnly = assertionOnly(insns);
-            Set<Integer> rethrowLocals = handlerRethrowLocals(mn);
-            Type[] argTypes = Type.getArgumentTypes(key.desc());
-            boolean isStatic = (mn.access & Opcodes.ACC_STATIC) != 0;
-            for (int i = 0; i < insns.length; i++) {
-                AbstractInsnNode insn = insns[i];
-                if (assertionOnly[i]) {
+            CodeElement[] elems = code.elementList().toArray(CodeElement[]::new);
+            Map<Label, Integer> labelIndex = buildLabelIndex(elems);
+            boolean[] assertionOnly = assertionOnly(elems, labelIndex);
+            Set<Integer> rethrowLocals = handlerRethrowLocals(code, elems, labelIndex);
+            List<ClassDesc> argTypes = JvmDescriptors.parameterTypes(key.desc());
+            boolean isStatic = (flags & ClassFile.ACC_STATIC) != 0;
+            for (int i = 0; i < elems.length; i++) {
+                CodeElement elem = elems[i];
+                if (assertionOnly[i] || !(elem instanceof Instruction insn)) {
                     continue;
                 }
-                if (insn.getOpcode() == Opcodes.ATHROW) {
-                    if (mayThrowError(insns, i, mn, argTypes, isStatic, rethrowLocals)) {
+                if (insn instanceof ThrowInstruction) {
+                    if (mayThrowError(elems, i, argTypes, isStatic, rethrowLocals)) {
                         return true;
                     }
-                } else if (insn instanceof MethodInsnNode mi) {
-                    if (("<init>".equals(mi.name) && "java/lang/Object".equals(mi.owner))
-                            || mi.owner.startsWith("[")) {
+                } else if (insn instanceof InvokeInstruction ii) {
+                    String owner = ii.owner().asInternalName();
+                    String name = ii.name().stringValue();
+                    String desc = ii.type().stringValue();
+                    if (("<init>".equals(name) && "java/lang/Object".equals(owner))
+                            || owner.startsWith("[")) {
                         // Object's constructor and an array's clone() run no other code.
                         continue;
                     }
-                    MethodKey callee = new MethodKey(mi.owner, mi.name, mi.desc);
-                    if (isScalarStringFormat(insns, i, mi, callee)) {
+                    MethodKey callee = new MethodKey(owner, name, desc);
+                    if (isScalarStringFormat(elems, i, ii, callee)) {
                         continue;
                     }
-                    if (isClosedCall(mi)) {
+                    if (isClosedCall(ii)) {
                         if (seen.add(callee)) {
                             if (seen.size() > MAX_METHODS) {
                                 return true;
@@ -182,7 +201,7 @@ final class JavaErrorAnalyzer {
                             work.add(callee);
                         }
                     } else if (!curatedNothrow(callee)) {
-                        List<MethodKey> impls = sealedImplementations(mi);
+                        List<MethodKey> impls = sealedImplementations(owner, name, desc);
                         if (impls == null) {
                             return true;
                         }
@@ -195,16 +214,17 @@ final class JavaErrorAnalyzer {
                             }
                         }
                     }
-                } else if (insn instanceof InvokeDynamicInsnNode indy && indyMayThrowError(indy)) {
+                } else if (insn instanceof InvokeDynamicInstruction indy
+                        && indyMayThrowError(indy)) {
                     return true;
                 }
                 String initialized =
-                        insn instanceof FieldInsnNode fi
-                                        && (fi.getOpcode() == Opcodes.GETSTATIC
-                                                || fi.getOpcode() == Opcodes.PUTSTATIC)
-                                ? fi.owner
-                                : insn instanceof TypeInsnNode ti && ti.getOpcode() == Opcodes.NEW
-                                        ? ti.desc
+                        insn instanceof FieldInstruction fi
+                                        && (fi.opcode() == Opcode.GETSTATIC
+                                                || fi.opcode() == Opcode.PUTSTATIC)
+                                ? fi.owner().asInternalName()
+                                : insn instanceof NewObjectInstruction noi
+                                        ? noi.className().asInternalName()
                                         : null;
                 if (initialized != null && !enqueueInitializers(initialized, work, seen)) {
                     return true;
@@ -212,6 +232,16 @@ final class JavaErrorAnalyzer {
             }
         }
         return false;
+    }
+
+    private static Map<Label, Integer> buildLabelIndex(CodeElement[] elems) {
+        Map<Label, Integer> map = new HashMap<>();
+        for (int i = 0; i < elems.length; i++) {
+            if (elems[i] instanceof LabelTarget lt) {
+                map.put(lt.label(), i);
+            }
+        }
+        return map;
     }
 
     /**
@@ -224,7 +254,7 @@ final class JavaErrorAnalyzer {
         for (Class<?> c = BytecodeEffectAnalyzer.loadClass(owner, loader);
                 c != null && !isJdkClass(c);
                 c = c.getSuperclass()) {
-            MethodKey clinit = new MethodKey(Type.getInternalName(c), "<clinit>", "()V");
+            MethodKey clinit = new MethodKey(JvmDescriptors.internalName(c), "<clinit>", "()V");
             if (seen.contains(clinit) || !hasStaticInitializer(clinit.owner())) {
                 continue;
             }
@@ -243,12 +273,12 @@ final class JavaErrorAnalyzer {
     }
 
     private boolean hasStaticInitializer(String owner) {
-        ClassNode cn = BytecodeEffectAnalyzer.loadClassNode(owner, loader);
-        if (cn == null) {
+        ClassModel cm = BytecodeEffectAnalyzer.loadClassModel(owner, loader);
+        if (cm == null) {
             return false;
         }
-        for (MethodNode mn : cn.methods) {
-            if ("<clinit>".equals(mn.name)) {
+        for (MethodModel mm : cm.methods()) {
+            if ("<clinit>".equals(mm.methodName().stringValue())) {
                 return true;
             }
         }
@@ -259,15 +289,18 @@ final class JavaErrorAnalyzer {
      * {@code LambdaMetafactory} only captures its operands; string concatenation calls {@code
      * toString()} on its object operands, which may throw.
      */
-    private static boolean indyMayThrowError(InvokeDynamicInsnNode indy) {
-        String bsmOwner = indy.bsm != null ? indy.bsm.getOwner() : "";
+    private static boolean indyMayThrowError(InvokeDynamicInstruction indy) {
+        String bsmOwner = JvmDescriptors.internalNameOf(indy.bootstrapMethod().owner());
         if ("java/lang/invoke/LambdaMetafactory".equals(bsmOwner)) {
             return false;
         }
         if ("java/lang/invoke/StringConcatFactory".equals(bsmOwner)) {
-            for (Type t : Type.getArgumentTypes(indy.desc)) {
-                if (t.getSort() == Type.OBJECT && !"java/lang/String".equals(t.getInternalName())) {
-                    return true;
+            for (ClassDesc t : indy.typeSymbol().parameterList()) {
+                if (!t.isPrimitive() && !t.isArray()) {
+                    String internal = JvmDescriptors.internalNameOf(t);
+                    if (!"java/lang/String".equals(internal)) {
+                        return true;
+                    }
                 }
             }
             return false;
@@ -284,57 +317,56 @@ final class JavaErrorAnalyzer {
      * IllegalFormatException}.
      */
     private boolean isScalarStringFormat(
-            AbstractInsnNode[] insns, int callIdx, MethodInsnNode mi, MethodKey callee) {
-        if (mi.getOpcode() != Opcodes.INVOKESTATIC
-                || !"java/lang/String".equals(mi.owner)
-                || !"format".equals(mi.name)
-                || !"(Ljava/lang/String;[Ljava/lang/Object;)Ljava/lang/String;".equals(mi.desc)
+            CodeElement[] elems, int callIdx, InvokeInstruction ii, MethodKey callee) {
+        if (ii.opcode() != Opcode.INVOKESTATIC
+                || !"java/lang/String".equals(callee.owner())
+                || !"format".equals(callee.name())
+                || !"(Ljava/lang/String;[Ljava/lang/Object;)Ljava/lang/String;"
+                        .equals(callee.desc())
                 || curatedAxiom(callee) == null) {
             return false;
         }
         int j = callIdx - 1;
         while (j >= 0) {
-            AbstractInsnNode prev = insns[j];
-            if (prev.getOpcode() < 0) {
+            CodeElement prev = elems[j];
+            if (!(prev instanceof Instruction insn)) {
                 j--;
                 continue;
             }
-            if (prev.getOpcode() == Opcodes.AASTORE) {
-                AbstractInsnNode val = prevReal(insns, j - 1);
+            if (insn instanceof ArrayStoreInstruction asi && asi.opcode() == Opcode.AASTORE) {
+                Instruction val = prevReal(elems, j - 1);
                 if (!isSafeFormatArgProducer(val)) {
                     return false;
                 }
-                int dupIdx = findPriorOpcode(insns, j - 1, Opcodes.DUP, 6);
+                int dupIdx = findPriorDup(elems, j - 1, 6);
                 if (dupIdx < 0) {
                     return false;
                 }
                 j = dupIdx - 1;
                 continue;
             }
-            return prev instanceof TypeInsnNode ti
-                    && ti.getOpcode() == Opcodes.ANEWARRAY
-                    && "java/lang/Object".equals(ti.desc);
+            return insn instanceof NewReferenceArrayInstruction nrai
+                    && "java/lang/Object".equals(nrai.componentType().asInternalName());
         }
         return false;
     }
 
-    private static AbstractInsnNode prevReal(AbstractInsnNode[] insns, int from) {
+    private static Instruction prevReal(CodeElement[] elems, int from) {
         for (int i = from; i >= 0; i--) {
-            if (insns[i].getOpcode() >= 0) {
-                return insns[i];
+            if (elems[i] instanceof Instruction insn) {
+                return insn;
             }
         }
         return null;
     }
 
-    private static int findPriorOpcode(AbstractInsnNode[] insns, int from, int opcode, int budget) {
+    private static int findPriorDup(CodeElement[] elems, int from, int budget) {
         int real = 0;
         for (int i = from; i >= 0 && real < budget; i--) {
-            int op = insns[i].getOpcode();
-            if (op < 0) {
+            if (!(elems[i] instanceof Instruction insn)) {
                 continue;
             }
-            if (op == opcode) {
+            if (insn instanceof StackInstruction si && si.opcode() == Opcode.DUP) {
                 return i;
             }
             real++;
@@ -342,28 +374,28 @@ final class JavaErrorAnalyzer {
         return -1;
     }
 
-    private static boolean isSafeFormatArgProducer(AbstractInsnNode insn) {
-        if (insn instanceof org.objectweb.asm.tree.LdcInsnNode ldc && ldc.cst instanceof String) {
+    private static boolean isSafeFormatArgProducer(Instruction insn) {
+        if (insn instanceof ConstantInstruction ci && ci.constantValue() instanceof String) {
             return true;
         }
-        if (insn instanceof MethodInsnNode mi
-                && mi.getOpcode() == Opcodes.INVOKESTATIC
-                && "valueOf".equals(mi.name)
-                && mi.desc.length() >= 3
-                && mi.desc.charAt(1) != 'L'
-                && mi.desc.charAt(1) != '[') {
-            return switch (mi.owner) {
-                case "java/lang/Boolean",
-                        "java/lang/Byte",
-                        "java/lang/Short",
-                        "java/lang/Character",
-                        "java/lang/Integer",
-                        "java/lang/Long",
-                        "java/lang/Float",
-                        "java/lang/Double" ->
-                        true;
-                default -> false;
-            };
+        if (insn instanceof InvokeInstruction ii
+                && ii.opcode() == Opcode.INVOKESTATIC
+                && "valueOf".equals(ii.name().stringValue())) {
+            String desc = ii.type().stringValue();
+            if (desc.length() >= 3 && desc.charAt(1) != 'L' && desc.charAt(1) != '[') {
+                return switch (ii.owner().asInternalName()) {
+                    case "java/lang/Boolean",
+                            "java/lang/Byte",
+                            "java/lang/Short",
+                            "java/lang/Character",
+                            "java/lang/Integer",
+                            "java/lang/Long",
+                            "java/lang/Float",
+                            "java/lang/Double" ->
+                            true;
+                    default -> false;
+                };
+            }
         }
         return false;
     }
@@ -398,22 +430,24 @@ final class JavaErrorAnalyzer {
         return ax != null && !ax.inferredEffects() ? ax : null;
     }
 
-    private boolean isClosedCall(MethodInsnNode mi) {
-        int op = mi.getOpcode();
-        if (op == Opcodes.INVOKESTATIC || op == Opcodes.INVOKESPECIAL) {
+    private boolean isClosedCall(InvokeInstruction ii) {
+        Opcode op = ii.opcode();
+        if (op == Opcode.INVOKESTATIC || op == Opcode.INVOKESPECIAL) {
             return true;
         }
-        if (op != Opcodes.INVOKEVIRTUAL) {
+        if (op != Opcode.INVOKEVIRTUAL) {
             return false;
         }
-        Class<?> cls = BytecodeEffectAnalyzer.loadClass(mi.owner, loader);
+        Class<?> cls = BytecodeEffectAnalyzer.loadClass(ii.owner().asInternalName(), loader);
         if (cls == null) {
             return false;
         }
         if (Modifier.isFinal(cls.getModifiers())) {
             return true;
         }
-        Method m = BytecodeEffectAnalyzer.findReflectedMethod(cls, mi.name, mi.desc);
+        Method m =
+                BytecodeEffectAnalyzer.findReflectedMethod(
+                        cls, ii.name().stringValue(), ii.type().stringValue());
         return m != null
                 && (Modifier.isFinal(m.getModifiers()) || Modifier.isPrivate(m.getModifiers()));
     }
@@ -424,8 +458,8 @@ final class JavaErrorAnalyzer {
      * StringBuilder} and {@code StringBuffer}). {@code null} when a {@code non-sealed} or
      * unloadable class leaves the hierarchy open.
      */
-    private List<MethodKey> sealedImplementations(MethodInsnNode mi) {
-        Class<?> owner = BytecodeEffectAnalyzer.loadClass(mi.owner, loader);
+    private List<MethodKey> sealedImplementations(String ownerInternal, String name, String desc) {
+        Class<?> owner = BytecodeEffectAnalyzer.loadClass(ownerInternal, loader);
         if (owner == null || !owner.isSealed()) {
             return null;
         }
@@ -439,7 +473,7 @@ final class JavaErrorAnalyzer {
                 continue;
             }
             if (!c.isInterface() && !Modifier.isAbstract(c.getModifiers())) {
-                out.add(new MethodKey(Type.getInternalName(c), mi.name, mi.desc));
+                out.add(new MethodKey(JvmDescriptors.internalName(c), name, desc));
             }
             if (c.isSealed()) {
                 Class<?>[] permitted = c.getPermittedSubclasses();
@@ -454,19 +488,23 @@ final class JavaErrorAnalyzer {
         return out;
     }
 
-    private MethodNode findMethodNode(MethodKey key) {
+    private MethodModel findMethodModel(MethodKey key) {
         String owner = key.owner();
         while (owner != null) {
-            ClassNode cn = BytecodeEffectAnalyzer.loadClassNode(owner, loader);
-            if (cn == null) {
+            ClassModel cm = BytecodeEffectAnalyzer.loadClassModel(owner, loader);
+            if (cm == null) {
                 return null;
             }
-            for (MethodNode mn : cn.methods) {
-                if (mn.name.equals(key.name()) && mn.desc.equals(key.desc())) {
-                    return mn;
+            for (MethodModel mm : cm.methods()) {
+                if (mm.methodName().stringValue().equals(key.name())
+                        && mm.methodType().stringValue().equals(key.desc())) {
+                    return mm;
                 }
             }
-            owner = key.name().startsWith("<") ? null : cn.superName;
+            owner =
+                    key.name().startsWith("<")
+                            ? null
+                            : cm.superclass().map(c -> c.asInternalName()).orElse(null);
         }
         return null;
     }
@@ -475,30 +513,25 @@ final class JavaErrorAnalyzer {
      * Marks the instructions that run only when assertions are enabled: those between {@code
      * GETSTATIC $assertionsDisabled; IFNE L} and {@code L}.
      */
-    private static boolean[] assertionOnly(AbstractInsnNode[] insns) {
-        boolean[] out = new boolean[insns.length];
-        for (int i = 0; i < insns.length; i++) {
-            if (insns[i] instanceof FieldInsnNode fi
-                    && fi.getOpcode() == Opcodes.GETSTATIC
-                    && "$assertionsDisabled".equals(fi.name)
-                    && nextReal(insns[i].getNext()) instanceof JumpInsnNode jump
-                    && jump.getOpcode() == Opcodes.IFNE) {
-                int k = indexOf(insns, jump) + 1;
-                while (k < insns.length && insns[k] != jump.label) {
-                    out[k++] = true;
+    private static boolean[] assertionOnly(CodeElement[] elems, Map<Label, Integer> labelIndex) {
+        boolean[] out = new boolean[elems.length];
+        for (int i = 0; i < elems.length; i++) {
+            if (elems[i] instanceof FieldInstruction fi
+                    && fi.opcode() == Opcode.GETSTATIC
+                    && "$assertionsDisabled".equals(fi.name().stringValue())) {
+                int nextIdx = nextRealIndex(elems, i + 1);
+                if (nextIdx >= 0
+                        && elems[nextIdx] instanceof BranchInstruction jump
+                        && jump.opcode() == Opcode.IFNE) {
+                    Integer targetIdx = labelIndex.get(jump.target());
+                    int end = targetIdx != null ? targetIdx : elems.length;
+                    for (int k = nextIdx + 1; k < end; k++) {
+                        out[k] = true;
+                    }
                 }
             }
         }
         return out;
-    }
-
-    private static int indexOf(AbstractInsnNode[] insns, AbstractInsnNode insn) {
-        for (int i = 0; i < insns.length; i++) {
-            if (insns[i] == insn) {
-                return i;
-            }
-        }
-        return insns.length;
     }
 
     /**
@@ -506,75 +539,81 @@ final class JavaErrorAnalyzer {
      * instruction of an exception handler ({@code finally}, {@code synchronized},
      * try-with-resources).
      */
-    private static Set<Integer> handlerRethrowLocals(MethodNode mn) {
-        if (mn.tryCatchBlocks == null || mn.tryCatchBlocks.isEmpty()) {
+    private static Set<Integer> handlerRethrowLocals(
+            CodeModel code, CodeElement[] elems, Map<Label, Integer> labelIndex) {
+        List<ExceptionCatch> catches = code.exceptionHandlers();
+        if (catches.isEmpty()) {
             return Set.of();
         }
-        Set<AbstractInsnNode> handlerStores = new HashSet<>();
+        Set<Integer> handlerStoreIndices = new HashSet<>();
         Set<Integer> candidates = new HashSet<>();
-        for (TryCatchBlockNode tcb : mn.tryCatchBlocks) {
-            AbstractInsnNode first = nextReal(tcb.handler);
-            if (first instanceof VarInsnNode v && v.getOpcode() == Opcodes.ASTORE) {
-                handlerStores.add(first);
-                candidates.add(v.var);
+        for (ExceptionCatch ec : catches) {
+            Integer handlerIdx = labelIndex.get(ec.handler());
+            if (handlerIdx == null) {
+                continue;
+            }
+            int firstIdx = nextRealIndex(elems, handlerIdx);
+            if (firstIdx >= 0
+                    && elems[firstIdx] instanceof StoreInstruction si
+                    && si.typeKind() == TypeKind.REFERENCE) {
+                handlerStoreIndices.add(firstIdx);
+                candidates.add(si.slot());
             }
         }
-        for (AbstractInsnNode insn = mn.instructions.getFirst();
-                insn != null;
-                insn = insn.getNext()) {
-            if (insn instanceof VarInsnNode v
-                    && v.getOpcode() == Opcodes.ASTORE
-                    && !handlerStores.contains(insn)) {
-                candidates.remove(v.var);
+        for (int i = 0; i < elems.length; i++) {
+            if (elems[i] instanceof StoreInstruction si
+                    && si.typeKind() == TypeKind.REFERENCE
+                    && !handlerStoreIndices.contains(i)) {
+                candidates.remove(si.slot());
             }
         }
         return candidates;
     }
 
-    private static AbstractInsnNode nextReal(AbstractInsnNode insn) {
-        AbstractInsnNode cur = insn;
-        while (cur != null && cur.getOpcode() < 0) {
-            cur = cur.getNext();
+    private static int nextRealIndex(CodeElement[] elems, int from) {
+        for (int i = from; i < elems.length; i++) {
+            if (elems[i] instanceof Instruction) {
+                return i;
+            }
         }
-        return cur;
+        return -1;
     }
 
     /**
-     * Whether the {@code ATHROW} at {@code insns[i]} may throw an {@code Error}: the static type of
+     * Whether the {@code ATHROW} at {@code elems[i]} may throw an {@code Error}: the static type of
      * its operand, read off the straight-line instruction that produced it, is neither an {@code
      * Exception} nor a {@code VirtualMachineError} (such as the {@code OutOfMemoryError} the JDK
      * throws for an oversized array), or cannot be read.
      */
     private boolean mayThrowError(
-            AbstractInsnNode[] insns,
+            CodeElement[] elems,
             int i,
-            MethodNode mn,
-            Type[] argTypes,
+            List<ClassDesc> argTypes,
             boolean isStatic,
             Set<Integer> rethrowLocals) {
-        AbstractInsnNode prev = null;
-        for (int k = i - 1; k >= 0 && !(insns[k] instanceof LabelNode); k--) {
-            if (insns[k].getOpcode() >= 0) {
-                prev = insns[k];
+        Instruction prev = null;
+        for (int k = i - 1; k >= 0 && !(elems[k] instanceof LabelTarget); k--) {
+            if (elems[k] instanceof Instruction insn) {
+                prev = insn;
                 break;
             }
         }
         String thrown = null;
-        if (prev instanceof MethodInsnNode mi) {
+        if (prev instanceof InvokeInstruction ii) {
             thrown =
-                    "<init>".equals(mi.name)
-                            ? mi.owner
-                            : Type.getReturnType(mi.desc).getInternalName();
-        } else if (prev instanceof FieldInsnNode fi
-                && (fi.getOpcode() == Opcodes.GETFIELD || fi.getOpcode() == Opcodes.GETSTATIC)) {
-            thrown = Type.getType(fi.desc).getInternalName();
-        } else if (prev instanceof TypeInsnNode ti && ti.getOpcode() == Opcodes.CHECKCAST) {
-            thrown = ti.desc;
-        } else if (prev instanceof VarInsnNode v && v.getOpcode() == Opcodes.ALOAD) {
-            if (rethrowLocals.contains(v.var)) {
+                    "<init>".equals(ii.name().stringValue())
+                            ? ii.owner().asInternalName()
+                            : JvmDescriptors.internalNameOf(ii.typeSymbol().returnType());
+        } else if (prev instanceof FieldInstruction fi
+                && (fi.opcode() == Opcode.GETFIELD || fi.opcode() == Opcode.GETSTATIC)) {
+            thrown = JvmDescriptors.internalNameOf(fi.typeSymbol());
+        } else if (prev instanceof TypeCheckInstruction tci && tci.opcode() == Opcode.CHECKCAST) {
+            thrown = tci.type().asInternalName();
+        } else if (prev instanceof LoadInstruction li && li.typeKind() == TypeKind.REFERENCE) {
+            if (rethrowLocals.contains(li.slot())) {
                 return false;
             }
-            thrown = parameterTypeAt(v.var, mn, argTypes, isStatic);
+            thrown = parameterTypeAt(li.slot(), elems, argTypes, isStatic);
         }
         if (thrown == null) {
             return true;
@@ -587,25 +626,23 @@ final class JavaErrorAnalyzer {
 
     /** The internal name of the never-reassigned reference parameter held in {@code slot}. */
     private static String parameterTypeAt(
-            int slot, MethodNode mn, Type[] argTypes, boolean isStatic) {
+            int slot, CodeElement[] elems, List<ClassDesc> argTypes, boolean isStatic) {
         int at = isStatic ? 0 : 1;
-        for (Type t : argTypes) {
+        for (ClassDesc t : argTypes) {
             if (at == slot) {
-                if (t.getSort() != Type.OBJECT) {
+                if (t.isPrimitive() || t.isArray()) {
                     return null;
                 }
-                for (AbstractInsnNode insn = mn.instructions.getFirst();
-                        insn != null;
-                        insn = insn.getNext()) {
-                    if (insn instanceof VarInsnNode v
-                            && v.getOpcode() == Opcodes.ASTORE
-                            && v.var == slot) {
+                for (CodeElement elem : elems) {
+                    if (elem instanceof StoreInstruction si
+                            && si.typeKind() == TypeKind.REFERENCE
+                            && si.slot() == slot) {
                         return null;
                     }
                 }
-                return t.getInternalName();
+                return JvmDescriptors.internalNameOf(t);
             }
-            at += t.getSize();
+            at += JvmDescriptors.slotSize(t);
         }
         return null;
     }

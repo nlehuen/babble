@@ -24,7 +24,6 @@ import java.util.jar.JarFile;
 import java.util.stream.Stream;
 import org.babblelang.analysis.model.EffectSet;
 import org.babblelang.effects.Effect;
-import org.objectweb.asm.Type;
 
 /**
  * Formats and dumps what the compiler assumes (curated or inferred) about a Java class or every
@@ -412,7 +411,7 @@ public final class AxiomDumper {
         Class<?>[] pts = exec.getParameterTypes();
         List<String> out = new ArrayList<>(pts.length);
         for (Class<?> pt : pts) {
-            out.add(Type.getDescriptor(pt));
+            out.add(JvmDescriptors.descriptor(pt));
         }
         return out;
     }

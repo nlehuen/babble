@@ -832,7 +832,7 @@ final class MemberTypes {
                                     : Map.of();
             for (java.lang.reflect.Method jm :
                     org.babblelang.runtime.jvm.JavaTypes.abstractMethods(javaIface)) {
-                String sigKey = jm.getName() + "#" + org.objectweb.asm.Type.getMethodDescriptor(jm);
+                String sigKey = jm.getName() + "#" + JvmDescriptors.methodDescriptor(jm);
                 if (!checked.add(sigKey)) {
                     continue;
                 }
