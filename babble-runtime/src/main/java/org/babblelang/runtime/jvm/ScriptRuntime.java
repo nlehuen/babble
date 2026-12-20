@@ -13,7 +13,7 @@ import java.util.concurrent.ConcurrentHashMap;
  * importing it.
  *
  * <p>Bound lexically at execution and foreign-thread callback boundaries via {@link
- * PlatformRuntime} backed by {@link ScopedValue} ({@code JEP 506}, {@code BIP074-P3}), eliminating
+ * PlatformRuntime} backed by {@link ScopedValue} ({@code JEP 506}, {@code BIP074-I3}), eliminating
  * explicit {@code ScriptRuntime} parameters across compiled JVM descriptors.
  *
  * <p>It holds nothing of {@code javax.script}: the runtime needs {@code java.base} alone, so that a
@@ -60,7 +60,7 @@ public record ScriptRuntime(
 
     /**
      * Runs {@code op} with {@code rt} bound as the ambient {@link ScriptRuntime} for the dynamic
-     * extent of {@code op} ({@code JEP 506}, {@code BIP074-P3}).
+     * extent of {@code op} ({@code JEP 506}, {@code BIP074-I3}).
      */
     public static <R, X extends Throwable> R with(ScriptRuntime rt, ScopedValue.CallableOp<R, X> op)
             throws X {
@@ -75,7 +75,7 @@ public record ScriptRuntime(
     /**
      * Runs {@code op} with {@code fallback} bound only when no ambient {@link ScriptRuntime} is
      * bound on the current execution context (used by Java-interface callbacks invoked on foreign
-     * Java threads, {@code BIP065-I1}, {@code BIP074-P3}).
+     * Java threads, {@code BIP065-I1}, {@code BIP074-I3}).
      */
     public static <R, X extends Throwable> R withIfAbsent(
             ScriptRuntime fallback, ScopedValue.CallableOp<R, X> op) throws X {

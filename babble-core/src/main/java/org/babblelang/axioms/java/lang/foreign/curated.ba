@@ -1,4 +1,4 @@
-# Curated axioms for java.lang.foreign (JEP 454, BIP074-P1)
+# Curated axioms for java.lang.foreign (JEP 454, BIP074-I1)
 
 axiom java.lang.foreign.AddressLayout: class notnull immutable send sync (
 )
