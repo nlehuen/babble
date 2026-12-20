@@ -322,6 +322,7 @@ assert(m.toString().startsWith("{1=10, 3=30"))
 ## Sorted collections binary search and nested subList.clear (`BIP073-D3`)
 
 ```babble
+# skip babblebabble: subList is a copy, not a live view
 def sm = sortedmap of (int, int) ()
 for i in 0..<30 do (sm.put(29 - i, i))
 assert(sm.get(15) == 14 and sm.get(99) == null and sm.remove(0) == 29 and sm.firstKey() == 1)

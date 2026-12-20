@@ -96,6 +96,7 @@ fn roundF (x:float) -> int {nothrow unique}
 ## Branchless Math.abs and f64.trunc (`BIP073-D8`)
 
 ```babble
+# skip babblebabble: uses Java classes
 def absI = fn (x: int): int -> (m.abs(x))
 def truncD = fn (x: double): double -> (m.trunc(x))
 assert(absI(-42) == 42 and absI(-2147483648) == -2147483648 and m.abs(-9223372036854775808L) == -9223372036854775808L)
@@ -143,6 +144,7 @@ fn absI (x:int) -> int {nothrow unique}
 ## Branchless floatToIntBits and doubleToLongBits (`BIP073-D8`)
 
 ```babble
+# skip babblebabble: uses Java classes
 def fbits = fn (x: float): int -> (java.lang.Float.floatToIntBits(x))
 def dbits = fn (x: double): long -> (java.lang.Double.doubleToLongBits(x))
 assert(fbits(0.0f / 0.0f) == 0x7fc00000 and fbits(-0.0f) == -2147483648)
