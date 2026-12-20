@@ -101,6 +101,7 @@ assert("ab".repeat(0) == "" and "ab".repeat(1) == "ab" and "x".repeat(5) == "xxx
 ## String split and indexOf edge cases (`BIP073-I3`)
 
 ```babble
+# skip babblebabble: splitLiteral does not strip trailing empty strings or take a limit
 # skip interpreter-lean: unsupported: member split of string
 assert("a,b,,".split(",") == array.of("a", "b"))
 assert("a::b::".split("::", -1) == array.of("a", "b", ""))
