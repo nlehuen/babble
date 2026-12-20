@@ -430,7 +430,9 @@ public final class PortabilityChecker {
             }
             boolean badAbi = false;
             for (int i = 0; i < spec.paramKinds().length; i++) {
-                if (spec.paramKinds()[i] == PrimitiveKind.NONE && !spec.paramIsString()[i]) {
+                if (spec.paramKinds()[i] == PrimitiveKind.NONE
+                        && !spec.paramIsString()[i]
+                        && !spec.paramIsByteArray()[i]) {
                     badAbi = true;
                     break;
                 }
@@ -438,7 +440,8 @@ public final class PortabilityChecker {
             if (!badAbi
                     && !spec.returnIsVoid()
                     && spec.returnKind() == PrimitiveKind.NONE
-                    && !spec.returnIsString()) {
+                    && !spec.returnIsString()
+                    && !spec.returnIsByteArray()) {
                 badAbi = true;
             }
             if (badAbi) {

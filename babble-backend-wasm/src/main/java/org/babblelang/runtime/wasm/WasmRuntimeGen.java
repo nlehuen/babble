@@ -4,6 +4,7 @@ import java.io.ByteArrayOutputStream;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.babblelang.analysis.CompilationTarget;
 import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.backend.wasm.WasmCodeBuilder;
@@ -138,6 +139,18 @@ public final class WasmRuntimeGen {
     public final int sNegInfinity;
     public final int sNegZero;
     public final int sNewline;
+    // Pre-interned strings for deferred polymorphic helpers (keeps them in the runtime prelude)
+    final int sCompareTo;
+    final int sNotComparable;
+    final int sAnd;
+    final int sException;
+    final int sModulePrefix;
+    final int sClassPrefix;
+    final int sInterfacePrefix;
+    final int sAnonFn;
+    final int sFunction;
+    final int sFunctionPrefix;
+    final int sObject;
 
     public WasmRuntimeGen(WasmModule mod, WasmTypeSystem ts, CompilationTarget target) {
         this.mod = mod;
@@ -351,6 +364,17 @@ public final class WasmRuntimeGen {
         this.sNegInfinity = internString("-Infinity");
         this.sNegZero = internString("-0.0");
         this.sNewline = internString("\n");
+        this.sCompareTo = internString("compareTo");
+        this.sNotComparable = internString("Not comparable: ");
+        this.sAnd = internString(" and ");
+        this.sException = internString("exception");
+        this.sModulePrefix = internString("module ");
+        this.sClassPrefix = internString("class ");
+        this.sInterfacePrefix = internString("interface ");
+        this.sAnonFn = internString("<fn>");
+        this.sFunction = internString("function");
+        this.sFunctionPrefix = internString("function ");
+        this.sObject = internString("<object>");
 
         // 3. Reserve $init_strings (body emitted at finalizeStrings())
         int tVoid = ts.internFuncType("Void", List.of(), List.of());
@@ -807,11 +831,67 @@ public final class WasmRuntimeGen {
             int fnTupleHash,
             int fnTupleCmp,
             int fnTupleFmt) {
+        emitPolymorphicHelpers(
+                fnArrEq,
+                fnArrHash,
+                fnArrFmt,
+                fnColEq,
+                fnColHash,
+                fnColFmt,
+                fnRangeEq,
+                fnRangeHash,
+                fnRangeFmt,
+                fnTupleEq,
+                fnTupleSame,
+                fnTupleHash,
+                fnTupleCmp,
+                fnTupleFmt,
+                true,
+                true,
+                true,
+                true,
+                true);
+    }
+
+    /**
+     * Closed-world gated variant ({@code BIP073-D11}, {@code BIP073-Q4}): omits {@code fnFormat}
+     * branches for primitive box types that are never constructed in reachable code.
+     */
+    public void emitPolymorphicHelpers(
+            int fnArrEq,
+            int fnArrHash,
+            int fnArrFmt,
+            int fnColEq,
+            int fnColHash,
+            int fnColFmt,
+            int fnRangeEq,
+            int fnRangeHash,
+            int fnRangeFmt,
+            int fnTupleEq,
+            int fnTupleSame,
+            int fnTupleHash,
+            int fnTupleCmp,
+            int fnTupleFmt,
+            boolean hasInt,
+            boolean hasLong,
+            boolean hasFloat,
+            boolean hasDouble,
+            boolean hasChar) {
         valueGen.emitEquals(dEqualsDef, fnArrEq, fnColEq, fnRangeEq, fnTupleEq);
         valueGen.emitSame(dSameDef, fnRangeEq, fnTupleSame);
         valueGen.emitHashCode(dHashCodeDef, fnArrHash, fnColHash, fnRangeHash, fnTupleHash);
         valueGen.emitCompare(dCompareDef, fnTupleCmp);
-        valueGen.emitFormat(dFormatDef, fnArrFmt, fnColFmt, fnRangeFmt, fnTupleFmt);
+        valueGen.emitFormat(
+                dFormatDef,
+                fnArrFmt,
+                fnColFmt,
+                fnRangeFmt,
+                fnTupleFmt,
+                hasInt,
+                hasLong,
+                hasFloat,
+                hasDouble,
+                hasChar);
     }
 
     private void emitInitArgs(WasmModule.FuncDef fn) {
@@ -918,8 +998,19 @@ public final class WasmRuntimeGen {
 
     /** Must be called once after all modules & runtime functions have interned their strings. */
     public void finalizeStrings() {
+        finalizeStrings(null);
+    }
+
+    /**
+     * Emits the passive UTF-16 string segment and {@code init_strings} body, optionally filtering
+     * to only the string globals in {@code liveGlobals} ({@code BIP073-D11}).
+     */
+    public void finalizeStrings(Set<Integer> liveGlobals) {
         WasmCodeBuilder c = fnInitStringsDef.code();
-        if (!stringPool.isEmpty()) {
+        if (stringPool.isEmpty()) {
+            return;
+        }
+        if (liveGlobals == null) {
             int dataIdx = mod.addPassiveData(stringDataBytes.toByteArray());
             for (StringEntry e : stringPool.values()) {
                 c.i32Const(e.byteOffset())
@@ -930,7 +1021,40 @@ public final class WasmRuntimeGen {
                         .structNew(ts.stringType)
                         .globalSet(e.globalIdx());
             }
+            return;
         }
+        ByteArrayOutputStream filtered = new ByteArrayOutputStream();
+        java.util.ArrayList<StringEntry> kept = new java.util.ArrayList<>();
+        for (StringEntry e : stringPool.values()) {
+            if (!liveGlobals.contains(e.globalIdx())) {
+                continue;
+            }
+            int offset = filtered.size();
+            String value = e.value();
+            for (int i = 0; i < value.length(); i++) {
+                char ch = value.charAt(i);
+                filtered.write(ch & 0xFF);
+                filtered.write((ch >>> 8) & 0xFF);
+            }
+            kept.add(new StringEntry(value, e.globalIdx(), offset, e.charLen(), e.javaHash()));
+        }
+        if (kept.isEmpty()) {
+            return;
+        }
+        int dataIdx = mod.addPassiveData(filtered.toByteArray());
+        for (StringEntry e : kept) {
+            c.i32Const(e.byteOffset())
+                    .i32Const(e.charLen())
+                    .arrayNewData(ts.charArrType, dataIdx)
+                    .i32Const(e.javaHash())
+                    .i32Const(1)
+                    .structNew(ts.stringType)
+                    .globalSet(e.globalIdx());
+        }
+    }
+
+    public boolean isInitStringsEmpty() {
+        return fnInitStringsDef.code().isEmpty();
     }
 
     public int boxFuncFor(PrimitiveKind kind) {

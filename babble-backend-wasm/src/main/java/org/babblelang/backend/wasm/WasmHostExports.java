@@ -1,6 +1,7 @@
 package org.babblelang.backend.wasm;
 
 import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
 import org.babblelang.ir.hir.HirParam;
 
@@ -49,5 +50,105 @@ final class WasmHostExports {
             }
         }
         return fi.hir.returnKind().isPrimitive();
+    }
+
+    /**
+     * Exports compact WasmGC {@code $I8Arr} packed-word transfer helpers so {@code wasm-js} host
+     * imports pass {@code array of byte} directly without hex encoding or linear memory ({@code
+     * BIP073-D10}, {@code BIP073-Q3}).
+     */
+    static void exportByteArrayHostBridge(WasmModule mod, WasmTypeSystem ts) {
+        WasmValType refI8 = WasmValType.ref(ts.i8ArrType);
+        WasmValType i32 = WasmValType.I32;
+
+        WasmModule.FuncDef fNew =
+                mod.addFunction(
+                        "_babble_bytes_new",
+                        ts.internFuncType(List.of(i32), List.of(refI8)),
+                        List.of("len"));
+        fNew.code().localGet(0).arrayNewDefault(ts.i8ArrType);
+        mod.addExport("_babble_bytes_new", WasmModule.ExportKind.FUNC, fNew.funcIndex());
+
+        WasmModule.FuncDef fLen =
+                mod.addFunction(
+                        "_babble_bytes_len",
+                        ts.internFuncType(List.of(refI8), List.of(i32)),
+                        List.of("arr"));
+        fLen.code().localGet(0).arrayLen();
+        mod.addExport("_babble_bytes_len", WasmModule.ExportKind.FUNC, fLen.funcIndex());
+
+        WasmModule.FuncDef fGetU8 =
+                mod.addFunction(
+                        "_babble_bytes_get_u8",
+                        ts.internFuncType(List.of(refI8, i32), List.of(i32)),
+                        List.of("arr", "off"));
+        fGetU8.code().localGet(0).localGet(1).arrayGetU(ts.i8ArrType);
+        mod.addExport("_babble_bytes_get_u8", WasmModule.ExportKind.FUNC, fGetU8.funcIndex());
+
+        WasmModule.FuncDef fGetI32 =
+                mod.addFunction(
+                        "_babble_bytes_get_i32",
+                        ts.internFuncType(List.of(refI8, i32), List.of(i32)),
+                        List.of("arr", "off"));
+        fGetI32.code()
+                .localGet(0)
+                .localGet(1)
+                .arrayGetU(ts.i8ArrType)
+                .localGet(0)
+                .localGet(1)
+                .i32Const(1)
+                .op(WasmInstr.SimpleOp.I32_ADD)
+                .arrayGetU(ts.i8ArrType)
+                .i32Const(8)
+                .op(WasmInstr.SimpleOp.I32_SHL)
+                .op(WasmInstr.SimpleOp.I32_OR)
+                .localGet(0)
+                .localGet(1)
+                .i32Const(2)
+                .op(WasmInstr.SimpleOp.I32_ADD)
+                .arrayGetU(ts.i8ArrType)
+                .i32Const(16)
+                .op(WasmInstr.SimpleOp.I32_SHL)
+                .op(WasmInstr.SimpleOp.I32_OR)
+                .localGet(0)
+                .localGet(1)
+                .i32Const(3)
+                .op(WasmInstr.SimpleOp.I32_ADD)
+                .arrayGetU(ts.i8ArrType)
+                .i32Const(24)
+                .op(WasmInstr.SimpleOp.I32_SHL)
+                .op(WasmInstr.SimpleOp.I32_OR);
+        mod.addExport("_babble_bytes_get_i32", WasmModule.ExportKind.FUNC, fGetI32.funcIndex());
+
+        WasmModule.FuncDef fSetU8 =
+                mod.addFunction(
+                        "_babble_bytes_set_u8",
+                        ts.internFuncType(List.of(refI8, i32, i32), List.of()),
+                        List.of("arr", "off", "b"));
+        fSetU8.code().localGet(0).localGet(1).localGet(2).arraySet(ts.i8ArrType);
+        mod.addExport("_babble_bytes_set_u8", WasmModule.ExportKind.FUNC, fSetU8.funcIndex());
+
+        WasmModule.FuncDef fSetI32x4 =
+                mod.addFunction(
+                        "_babble_bytes_set_i32x4",
+                        ts.internFuncType(List.of(refI8, i32, i32, i32, i32, i32), List.of()),
+                        List.of("arr", "off", "w0", "w1", "w2", "w3"));
+        WasmCodeBuilder sc = fSetI32x4.code();
+        for (int w = 0; w < 4; w++) {
+            int wParam = 2 + w;
+            for (int b = 0; b < 4; b++) {
+                int byteOff = w * 4 + b;
+                sc.localGet(0).localGet(1);
+                if (byteOff > 0) {
+                    sc.i32Const(byteOff).op(WasmInstr.SimpleOp.I32_ADD);
+                }
+                sc.localGet(wParam);
+                if (b > 0) {
+                    sc.i32Const(b * 8).op(WasmInstr.SimpleOp.I32_SHR_U);
+                }
+                sc.arraySet(ts.i8ArrType);
+            }
+        }
+        mod.addExport("_babble_bytes_set_i32x4", WasmModule.ExportKind.FUNC, fSetI32x4.funcIndex());
     }
 }

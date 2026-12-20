@@ -254,4 +254,84 @@ public class WasmProgramLinkerTestCase {
                 Arrays.copyOf(bytes, 8),
                 "Wasm magic and version 1");
     }
+
+    @Test
+    public void testLinkTimePruningDropsUnusedRuntimeHelpersAndImports() {
+        WasmModule bare =
+                WasmProgramLinker.link(List.of(module("main.ba")), CompilationTarget.WASM_BARE);
+        assertEquals(0, bare.funcImports().size());
+        Set<String> bareFuncs = funcNames(bare);
+        assertTrue(
+                bareFuncs.size() < 40,
+                "Expected minimal wasm-bare module to prune unused runtime helpers, got "
+                        + bareFuncs.size()
+                        + ": "
+                        + bareFuncs);
+        for (String pruned :
+                List.of(
+                        "arr_deep_eq",
+                        "col_eq",
+                        "range_eq",
+                        "tuple_eq",
+                        "list_new",
+                        "map_new",
+                        "double_to_str",
+                        "init_args",
+                        "init_array_types")) {
+            assertFalse(bareFuncs.contains(pruned), "Expected " + pruned + " to be pruned");
+        }
+
+        WasmModule js =
+                WasmProgramLinker.link(List.of(module("main.ba")), CompilationTarget.WASM_JS);
+        assertEquals(
+                1,
+                js.funcImports().size(),
+                "Minimal wasm-js module should only import wasm:js-string.fromCharCodeArray, got: "
+                        + js.funcImports());
+        assertEquals("wasm:js-string", js.funcImports().get(0).module());
+        assertEquals("fromCharCodeArray", js.funcImports().get(0).field());
+        assertFalse(
+                exportNames(js).contains("_babble_bytes_new"),
+                "Byte-array bridge exports must be omitted when no byte-array host import exists");
+    }
+
+    @Test
+    public void testByteArrayHostImportAbiAndBridgeExports() {
+        WasmImportSpec ioRead =
+                new WasmImportSpec(
+                        "host",
+                        "read_bytes",
+                        new PrimitiveKind[] {PrimitiveKind.NONE, PrimitiveKind.NONE},
+                        new boolean[] {true, false},
+                        new boolean[] {false, true},
+                        PrimitiveKind.NONE,
+                        false,
+                        true,
+                        false,
+                        1);
+        WasmModule js =
+                WasmProgramLinker.link(List.of(module("io.ba", ioRead)), CompilationTarget.WASM_JS);
+        List<WasmModule.FuncImport> imports = hostImports(js);
+        assertEquals(1, imports.size());
+        WasmTypeDef.FuncType sig = signature(js, imports.get(0));
+        assertEquals(WasmValType.EXTERNREF, sig.params().get(0));
+        assertTrue(sig.params().get(1) instanceof WasmValType.Ref, sig.params().toString());
+        assertEquals(1, sig.results().size());
+        assertTrue(sig.results().get(0) instanceof WasmValType.Ref, sig.results().toString());
+        assertTrue(
+                exportNames(js)
+                        .containsAll(
+                                Set.of(
+                                        "_babble_bytes_new",
+                                        "_babble_bytes_len",
+                                        "_babble_bytes_get_u8",
+                                        "_babble_bytes_get_i32",
+                                        "_babble_bytes_set_u8",
+                                        "_babble_bytes_set_i32x4")));
+        // Module encodes cleanly with valid Wasm magic
+        byte[] bytes = WasmWriter.encode(js);
+        assertArrayEquals(
+                new byte[] {0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00},
+                Arrays.copyOf(bytes, 8));
+    }
 }

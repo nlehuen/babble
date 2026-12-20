@@ -278,16 +278,43 @@ public final class WasmJsGlueGen {
                 }
               }
             }
-            function _hexToBuf(hex) {
-              const len = hex.length >> 1;
-              const out = new Uint8Array(len);
-              for (let i = 0; i < len; i++) out[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
-              return out;
+            function _u8ToWasmBytes(u8, hostState) {
+              const ex = hostState && hostState.exports;
+              if (!ex || typeof ex._babble_bytes_new !== "function") return null;
+              const len = u8.length | 0;
+              const arr = ex._babble_bytes_new(len);
+              const set16 = ex._babble_bytes_set_i32x4;
+              const set1 = ex._babble_bytes_set_u8;
+              let i = 0;
+              const lim16 = len - 15;
+              for (; i < lim16; i += 16) {
+                const w0 = u8[i] | (u8[i + 1] << 8) | (u8[i + 2] << 16) | (u8[i + 3] << 24);
+                const w1 = u8[i + 4] | (u8[i + 5] << 8) | (u8[i + 6] << 16) | (u8[i + 7] << 24);
+                const w2 = u8[i + 8] | (u8[i + 9] << 8) | (u8[i + 10] << 16) | (u8[i + 11] << 24);
+                const w3 = u8[i + 12] | (u8[i + 13] << 8) | (u8[i + 14] << 16) | (u8[i + 15] << 24);
+                set16(arr, i, w0, w1, w2, w3);
+              }
+              for (; i < len; i++) set1(arr, i, u8[i]);
+              return arr;
             }
-            function _bufToHex(u8) {
-              let s = "";
-              for (let i = 0; i < u8.length; i++) s += u8[i].toString(16).padStart(2, "0");
-              return s;
+            function _wasmBytesToU8(arr, hostState) {
+              const ex = hostState && hostState.exports;
+              if (!arr || !ex || typeof ex._babble_bytes_len !== "function") return new Uint8Array(0);
+              const len = ex._babble_bytes_len(arr) | 0;
+              const u8 = new Uint8Array(len);
+              const get4 = ex._babble_bytes_get_i32;
+              const get1 = ex._babble_bytes_get_u8;
+              let i = 0;
+              const lim4 = len - 3;
+              for (; i < lim4; i += 4) {
+                const w = get4(arr, i);
+                u8[i] = w & 0xff;
+                u8[i + 1] = (w >>> 8) & 0xff;
+                u8[i + 2] = (w >>> 16) & 0xff;
+                u8[i + 3] = (w >>> 24) & 0xff;
+              }
+              for (; i < len; i++) u8[i] = get1(arr, i) & 0xff;
+              return u8;
             }
             function _fsErr(e) {
               const code = e && e.code ? e.code : "OTHER";
@@ -306,7 +333,8 @@ public final class WasmJsGlueGen {
               const end = Date.now() + n;
               while (Date.now() < end) {}
             }
-            function _syncHttpRequest(method, url, headersBlob, body) {
+            function _syncHttpRequest(method, url, headersBlob, body, hostState) {
+              if (hostState) hostState.lastHttpBody = new Uint8Array(0);
               const wt = _getNodeMod("node:worker_threads");
               if (!wt || typeof SharedArrayBuffer === "undefined") {
                 return "ERR\\u001FUNSUPPORTED: synchronous fetch requires Node worker_threads or JSPI";
@@ -330,12 +358,12 @@ public final class WasmJsGlueGen {
                 '    const init = { method, headers };',
                 '    if (body !== null && body !== undefined && method !== "GET" && method !== "HEAD") init.body = body;',
                 '    const resp = await fetch(url, init);',
-                '    const buf = Buffer.from(await resp.arrayBuffer());',
+                '    const ab = await resp.arrayBuffer();',
                 '    const hdrs = [];',
                 '    resp.headers.forEach((v, k) => hdrs.push(k + ": " + v));',
-                '    port.postMessage(resp.status + SEP + hdrs.join(NL) + SEP + buf.toString("hex"));',
+                '    port.postMessage({ head: resp.status + SEP + hdrs.join(NL), body: new Uint8Array(ab) }, [ab]);',
                 '  } catch (e) {',
-                '    port.postMessage("ERR" + SEP + (e && e.message ? e.message : String(e)));',
+                '    port.postMessage({ head: "ERR" + SEP + (e && e.message ? e.message : String(e)), body: null });',
                 '  } finally {',
                 '    Atomics.store(ctrl, 0, 1);',
                 '    Atomics.notify(ctrl, 0);',
@@ -351,7 +379,9 @@ public final class WasmJsGlueGen {
               const msg = wt.receiveMessageOnPort(port1);
               w.terminate();
               port1.close();
-              return msg ? String(msg.message) : "ERR\\u001FTimed out";
+              if (!msg || !msg.message) return "ERR\\u001FTimed out";
+              if (hostState && msg.message.body) hostState.lastHttpBody = msg.message.body;
+              return String(msg.message.head ?? "ERR\\u001FTimed out");
             }
 
             export function createBabbleImports(options = {}) {
@@ -417,7 +447,7 @@ public final class WasmJsGlueGen {
                   if (res.error) return "ERR\\u001F" + (res.error.message || String(res.error));
                   return String(res.status ?? -1) + "\\u001F" + (res.stdout ?? "") + "\\u001F" + (res.stderr ?? "");
                 },
-                secure_random_hex: (n) => {
+                secure_random_bytes: (n) => {
                   const len = Math.max(0, n | 0);
                   const buf = new Uint8Array(len);
                   if (typeof globalThis.crypto !== "undefined" && typeof globalThis.crypto.getRandomValues === "function") {
@@ -426,7 +456,7 @@ public final class WasmJsGlueGen {
                     const cr = _getNodeMod("node:crypto");
                     if (cr) buf.set(cr.randomBytes(len));
                   }
-                  return _bufToHex(buf);
+                  return _u8ToWasmBytes(buf, debugState);
                 },
               };
               const babbleTime = {
@@ -443,16 +473,23 @@ public final class WasmJsGlueGen {
                 sleep_millis: (ms) => _syncSleepMs(ms),
               };
               const babbleIo = {
-                fs_read_hex: (p) => {
+                fs_read_bytes: (p) => {
                   const fs = _getNodeMod("node:fs");
-                  if (!fs) return "ERR:UNSUPPORTED: fs unavailable";
-                  try { return _bufToHex(fs.readFileSync(String(p))); } catch (e) { return "ERR:" + _fsErr(e); }
+                  if (!fs) { debugState.lastFsErr = "UNSUPPORTED: fs unavailable"; return null; }
+                  try {
+                    debugState.lastFsErr = "";
+                    return _u8ToWasmBytes(fs.readFileSync(String(p)), debugState);
+                  } catch (e) {
+                    debugState.lastFsErr = _fsErr(e);
+                    return null;
+                  }
                 },
-                fs_write_hex: (p, hex, append) => {
+                fs_last_error: () => String(debugState.lastFsErr ?? ""),
+                fs_write_bytes: (p, arr, append) => {
                   const fs = _getNodeMod("node:fs");
                   if (!fs) return "UNSUPPORTED: fs unavailable";
                   try {
-                    const buf = _hexToBuf(String(hex));
+                    const buf = _wasmBytesToU8(arr, debugState);
                     if (append) fs.appendFileSync(String(p), buf);
                     else fs.writeFileSync(String(p), buf);
                     return "";
@@ -504,7 +541,8 @@ public final class WasmJsGlueGen {
                 write_stderr: (s) => onStderr(String(s)),
               };
               const babbleNet = {
-                http_request: (method, url, headersBlob, body) => _syncHttpRequest(method, url, headersBlob, body),
+                http_request: (method, url, headersBlob, body) => _syncHttpRequest(method, url, headersBlob, body, debugState),
+                http_last_body: () => _u8ToWasmBytes(debugState.lastHttpBody ?? new Uint8Array(0), debugState),
               };
               const babbleJs = {
                 has_global: (name) => (Object.prototype.hasOwnProperty.call(globalThis, String(name)) ? 1 : 0),
@@ -683,8 +721,11 @@ public final class WasmJsGlueGen {
             export async function instantiateBabble(bytes, options = {}) {
               await _preloadNodeMods();
               const mod = await WebAssembly.compile(bytes, { builtins: ["js-string"] });
-              const imports = createBabbleImports(options);
-              return await WebAssembly.instantiate(mod, imports);
+              const hostState = options._babbleState ?? { capturedStack: null };
+              const imports = createBabbleImports({ ...options, _babbleState: hostState });
+              const instance = await WebAssembly.instantiate(mod, imports);
+              hostState.exports = instance.exports;
+              return instance;
             }
 
             export async function runWasmBytes(bytes, options = {}) {
