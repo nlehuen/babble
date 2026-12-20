@@ -3,7 +3,9 @@ package org.babblelang.backend.jvm;
 import java.io.PrintWriter;
 import java.io.Writer;
 import java.lang.classfile.ClassFile;
+import java.lang.classfile.ClassHierarchyResolver.ClassHierarchyInfo;
 import java.lang.constant.ClassDesc;
+import java.lang.constant.ConstantDescs;
 import java.lang.constant.MethodTypeDesc;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
@@ -19,8 +21,8 @@ import org.junit.jupiter.api.Test;
 
 /**
  * Unit tests for compiler classloader and type-hierarchy internals: {@link CompositeClassLoader}
- * flattening and precedence, {@link JvmClassHierarchy#commonSuperClass} graph LCA, and child-{@link
- * ClassLoader} SAM {@link Proxy} fallback.
+ * flattening and precedence, {@link JvmClassHierarchy} class-hierarchy resolution and
+ * assignability, and child-{@link ClassLoader} SAM {@link Proxy} fallback.
  */
 public class CompilerClassLoaderAndLcaTestCase {
 
@@ -170,31 +172,20 @@ public class CompilerClassLoaderAndLcaTestCase {
     }
 
     @Test
-    public void testScriptClassWriterGraphLcaMatrix() {
+    public void testJvmClassHierarchyResolverAndAssignability() {
         String script = "gen/Script$1";
         String object = "java/lang/Object";
         Map<String, List<String>> genClasses = new HashMap<>();
         Map<String, List<String>> genIfaces = new HashMap<>();
 
-        // Diamond of generated Babble interfaces + multiple-inheritance ambiguity
+        // Diamond of generated Babble interfaces + concrete classes
         genIfaces.put("gen/Base", List.of());
         genIfaces.put("gen/Left", List.of("gen/Base"));
         genIfaces.put("gen/Right", List.of("gen/Base"));
         genIfaces.put("gen/Leaf", List.of("gen/Left", "gen/Right"));
-        genIfaces.put("gen/OtherBase", List.of());
-        genIfaces.put("gen/Fork1", List.of("gen/Base", "gen/OtherBase"));
-        genIfaces.put("gen/Fork2", List.of("gen/Base", "gen/OtherBase"));
-        genIfaces.put("gen/Mid", List.of("gen/Left"));
-        genIfaces.put("gen/Spec1", List.of("gen/Base", "gen/Left"));
-        genIfaces.put("gen/Spec2", List.of("gen/Mid"));
-
-        // Generated plain concrete classes sharing Babble and Java interfaces (superclass
-        // java/lang/Object)
         genClasses.put("gen/C1", List.of(object, "gen/Left", "java/lang/Runnable"));
-        genClasses.put("gen/C2", List.of(object, "gen/Left"));
-        genClasses.put("gen/Unrelated", List.of(object));
         genClasses.put("gen/NumSub1", List.of("java/lang/Number"));
-        genClasses.put("gen/NumSub2", List.of("java/lang/Number"));
+        genClasses.put("gen/Unrelated", List.of(object));
 
         JvmClassHierarchy hierarchy =
                 new JvmClassHierarchy(
@@ -203,51 +194,43 @@ public class CompilerClassLoaderAndLcaTestCase {
                         genClasses,
                         genIfaces);
 
-        // Diamond interfaces & direct subtype
-        Assertions.assertEquals("gen/Base", hierarchy.commonSuperClass("gen/Left", "gen/Right"));
-        Assertions.assertEquals("gen/Left", hierarchy.commonSuperClass("gen/Leaf", "gen/Left"));
-        Assertions.assertEquals("gen/Left", hierarchy.commonSuperClass("gen/Left", "gen/Leaf"));
-        Assertions.assertEquals("gen/Left", hierarchy.commonSuperClass("gen/Spec1", "gen/Spec2"));
+        // ClassHierarchyResolver.getClassInfo
+        Assertions.assertEquals(
+                ClassHierarchyInfo.ofInterface(),
+                hierarchy.getClassInfo(ClassDesc.ofInternalName("gen/Left")));
+        Assertions.assertEquals(
+                ClassHierarchyInfo.ofClass(ConstantDescs.CD_Object),
+                hierarchy.getClassInfo(ClassDesc.ofInternalName("gen/C1")));
+        Assertions.assertEquals(
+                ClassHierarchyInfo.ofClass(ClassDesc.ofInternalName("java/lang/Number")),
+                hierarchy.getClassInfo(ClassDesc.ofInternalName("gen/NumSub1")));
+        Assertions.assertEquals(
+                ClassHierarchyInfo.ofClass(ConstantDescs.CD_Object),
+                hierarchy.getClassInfo(ClassDesc.ofInternalName(script)));
+        Assertions.assertEquals(
+                ClassHierarchyInfo.ofClass(ConstantDescs.CD_Object),
+                hierarchy.getClassInfo(ClassDesc.ofDescriptor("[I")));
+        Assertions.assertEquals(
+                ClassHierarchyInfo.ofClass(ClassDesc.ofInternalName("java/lang/Number")),
+                hierarchy.getClassInfo(ClassDesc.ofInternalName("java/lang/Integer")));
 
-        // Ambiguous common superinterfaces collapse to Object
-        Assertions.assertEquals(
-                "java/lang/Object", hierarchy.commonSuperClass("gen/Fork1", "gen/Fork2"));
-        Assertions.assertEquals(
-                "java/lang/Object", hierarchy.commonSuperClass("gen/Base", "gen/OtherBase"));
-
-        // Plain compiled classes have java/lang/Object as their common superclass; classes sharing
-        // Number merge on Number
-        Assertions.assertEquals(object, hierarchy.commonSuperClass("gen/C1", "gen/C2"));
-        Assertions.assertEquals(
-                "java/lang/Number", hierarchy.commonSuperClass("gen/NumSub1", "gen/NumSub2"));
-
-        // Mixed class & interface: returns interface iff class implements it, else Object
-        Assertions.assertEquals("gen/Left", hierarchy.commonSuperClass("gen/C1", "gen/Left"));
-        Assertions.assertEquals("gen/Base", hierarchy.commonSuperClass("gen/C1", "gen/Base"));
-        Assertions.assertEquals(
-                "java/lang/Runnable", hierarchy.commonSuperClass("gen/C1", "java/lang/Runnable"));
-        Assertions.assertEquals(
-                "java/lang/Object", hierarchy.commonSuperClass("gen/Unrelated", "gen/Left"));
-        Assertions.assertEquals(
-                "java/lang/Object",
-                hierarchy.commonSuperClass("java/util/ArrayList", "java/util/Set"));
-
-        // Java interfaces diamond & class chains
-        Assertions.assertEquals(
-                "java/util/Collection",
-                hierarchy.commonSuperClass("java/util/List", "java/util/Set"));
-        Assertions.assertEquals(
-                "java/lang/Number",
-                hierarchy.commonSuperClass("java/lang/Integer", "java/lang/Double"));
-
-        // Script class & missing classes fall back cleanly to Object
-        Assertions.assertEquals(
-                "java/lang/Object", hierarchy.commonSuperClass(script, "java/lang/String"));
-        Assertions.assertEquals(
-                "java/lang/Object", hierarchy.commonSuperClass("java/lang/String", script));
-        Assertions.assertEquals(
-                "java/lang/Object",
-                hierarchy.commonSuperClass("no/such/MissingClass", "java/lang/String"));
+        // Assignability over generated diamond, concrete classes, arrays, and Java stdlib
+        Assertions.assertTrue(hierarchy.isJvmAssignable("gen/Base", "gen/Leaf"));
+        Assertions.assertTrue(hierarchy.isJvmAssignable("gen/Base", "gen/C1"));
+        Assertions.assertTrue(hierarchy.isJvmAssignable("java/lang/Runnable", "gen/C1"));
+        Assertions.assertTrue(hierarchy.isJvmAssignable("java/lang/Number", "gen/NumSub1"));
+        Assertions.assertTrue(hierarchy.isJvmAssignable(object, script));
+        Assertions.assertTrue(hierarchy.isJvmAssignable("java/lang/Cloneable", "[I"));
+        Assertions.assertTrue(hierarchy.isJvmAssignable("java/io/Serializable", "[I"));
+        Assertions.assertTrue(hierarchy.isJvmAssignable("[Lgen/Base;", "[Lgen/Leaf;"));
+        Assertions.assertTrue(
+                hierarchy.isJvmAssignable("java/util/Collection", "java/util/ArrayList"));
+        Assertions.assertFalse(hierarchy.isJvmAssignable("gen/Left", "gen/Unrelated"));
+        Assertions.assertFalse(hierarchy.isJvmAssignable("[I", "[J"));
+        Assertions.assertFalse(hierarchy.isJvmAssignable(null, "gen/C1"));
+        Assertions.assertFalse(hierarchy.isJvmAssignable("gen/C1", null));
+        Assertions.assertFalse(
+                hierarchy.isJvmAssignable("java/lang/String", "no/such/MissingClass"));
     }
 
     @Test
