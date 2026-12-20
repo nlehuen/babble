@@ -35,7 +35,7 @@ fn viaAny (x:obj) -> int {pure unique}
   (local $$arr (ref null $I32Arr))
   (local $$idx i32)
   local.get 0
-  struct.get $IntArray 1
+  struct.get $IntArray 2
   local.set 1
   i32.const 0
   local.tee 2
@@ -48,7 +48,7 @@ fn viaAny (x:obj) -> int {pure unique}
   local.get 2
   array.get $I32Arr
   local.get 0
-  struct.get $IntArray 1
+  struct.get $IntArray 2
   array.len
   i32.add
 )

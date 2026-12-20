@@ -147,12 +147,12 @@ public class CribProbeUnitTestCase {
 
     @Test
     public void parseAndResolveStdlibProbes() {
-        CribProbeSpec display = CribProbeSpec.parse("babble.std.text.ba:30");
+        CribProbeSpec display = CribProbeSpec.parse("babble.std.text.ba:32");
         Assertions.assertEquals("babble.std.text.ba", display.className());
         Assertions.assertNull(display.sourceFile());
-        Assertions.assertEquals(30, display.line());
+        Assertions.assertEquals(32, display.line());
 
-        CribProbeSpec shortBa = CribProbeSpec.parse("text.ba:31:br");
+        CribProbeSpec shortBa = CribProbeSpec.parse("text.ba:33:br");
         Assertions.assertNull(shortBa.className());
         Assertions.assertEquals("text.ba", shortBa.sourceFile());
         Assertions.assertEquals(CribProbeSpec.Kind.BRANCH, shortBa.kind());
@@ -164,8 +164,8 @@ public class CribProbeUnitTestCase {
         List<CribProbeResolver.ResolvedProbe> resolved =
                 resolver.resolveAll(
                         List.of(
-                                "babble.std.text.ba:30",
-                                "text.ba:31:br",
+                                "babble.std.text.ba:32",
+                                "text.ba:33:br",
                                 "babble.std.internal.fdlibm_exp.ba:7"));
         Assertions.assertEquals(3, resolved.size());
         for (CribProbeResolver.ResolvedProbe p : resolved) {
@@ -178,7 +178,7 @@ public class CribProbeUnitTestCase {
                 () -> resolver.resolveAll(List.of("babble.std.no_such_module.ba:1")));
         Assertions.assertThrows(
                 IllegalArgumentException.class,
-                () -> resolver.resolveAll(List.of("babble.std.text.ba:30:br")));
+                () -> resolver.resolveAll(List.of("babble.std.text.ba:32:br")));
     }
 
     @Test

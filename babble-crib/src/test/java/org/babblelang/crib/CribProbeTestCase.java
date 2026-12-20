@@ -491,7 +491,7 @@ public class CribProbeTestCase {
         Map<String, Object> parsed =
                 probed(
                         "modes=O0,O1&timeout=20000"
-                                + probes("babble.std.text.ba:339", "text.ba:340:br"),
+                                + probes("babble.std.text.ba:343", "text.ba:344:br"),
                         textBody);
         Assertions.assertEquals(Boolean.TRUE, probe(parsed, 0).get("credited"), parsed.toString());
         Assertions.assertEquals("all", probe(parsed, 1).get("credited"), parsed.toString());
@@ -584,7 +584,7 @@ public class CribProbeTestCase {
         String charRangeLine =
                 "org.babblelang.runtime.jvm.CharRange:"
                         + findCharRangeLine("if (value < startChar)");
-        String stdBranch = "babble.std.text.ba:340:br";
+        String stdBranch = "babble.std.text.ba:344:br";
 
         try (CribServer baseServer = new CribServer(cfg)) {
             baseServer.start();
