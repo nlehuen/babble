@@ -1,7 +1,7 @@
 package org.babblelang.backend.jvm;
 
+import static java.lang.classfile.ClassFile.*;
 import static org.babblelang.backend.jvm.JvmPrimitives.*;
-import static org.objectweb.asm.Opcodes.*;
 
 import java.util.HashSet;
 import java.util.List;
@@ -14,8 +14,6 @@ import org.babblelang.common.ClassShape;
 import org.babblelang.ir.hir.HirFunction;
 import org.babblelang.ir.hir.HirInterface;
 import org.babblelang.ir.hir.HirParam;
-import org.objectweb.asm.ClassWriter;
-import org.objectweb.asm.MethodVisitor;
 
 /**
  * AST-free JVM interface generator for a {@link HirInterface} (RM003-P2, detached in BIP014-I1).
@@ -25,7 +23,7 @@ final class InterfaceGen {
     final HirInterface iface;
     final String name;
     final ClassShape shape;
-    final ClassWriter writer;
+    final JvmClassBuilder writer;
 
     InterfaceGen(HirEmitter emitter, HirInterface iface) {
         this.emitter = emitter;
@@ -33,28 +31,18 @@ final class InterfaceGen {
         this.name = iface.jvmName();
         this.shape = iface.shape();
         String[] extended = iface.extendedJvmInterfaces().toArray(new String[0]);
-        this.writer =
-                new ScriptClassWriter(
-                        emitter.runtimeLoader,
-                        emitter.className,
-                        emitter.generatedClassParents,
-                        emitter.generatedInterfaceParents);
-        this.writer.visit(
-                V25,
+        this.writer = new JvmClassBuilder(emitter.classHierarchy);
+        this.writer.header(
+                JAVA_25_VERSION,
                 ACC_PUBLIC | ACC_INTERFACE | ACC_ABSTRACT,
                 name,
-                null,
                 OBJECT,
                 extended.length == 0 ? null : extended);
-        this.writer.visitNestHost(emitter.className);
+        this.writer.nestHost(emitter.className);
         emitter.registerLocalInnerClassIfNeeded(
                 this.writer, name, ACC_PUBLIC | ACC_INTERFACE | ACC_ABSTRACT);
-        this.writer.visitSource(emitter.sourceFile, emitter.debugEmitter.smap());
-        emitter.writerClassNames.put(this.writer, name);
-        var typeIdAnn =
-                this.writer.visitAnnotation("Lorg/babblelang/runtime/jvm/BabbleTypeId;", true);
-        typeIdAnn.visit("value", shape.id());
-        typeIdAnn.visitEnd();
+        this.writer.source(emitter.sourceFile, emitter.debugEmitter.smap());
+        this.writer.babbleTypeId(shape.id());
     }
 
     private HirFunction defaultFunction(String member) {
@@ -133,20 +121,16 @@ final class InterfaceGen {
                 String desc = emitter.nominalTypes.bridgeDescriptor(sig);
                 emitted.add(mName + desc);
                 if (!spec.hasDefault()) {
-                    writer.visitMethod(ACC_PUBLIC | ACC_ABSTRACT, mName, desc, null, null)
-                            .visitEnd();
+                    writer.addAbstractMethod(ACC_PUBLIC | ACC_ABSTRACT, mName, desc);
                 } else {
                     HirFunction defFn = defaultFunction(spec.name());
                     if (defFn != null && emitter.inlineInterfaceDefaults.containsKey(defFn.id())) {
                         emitter.entries.generateInterfaceDefaultSpec(defFn, this, mName, desc);
                     } else {
-                        MethodVisitor m = writer.visitMethod(ACC_PUBLIC, mName, desc, null, null);
+                        JvmCodeWriter m = writer.beginMethod(ACC_PUBLIC, mName, desc);
                         markGenerated(m);
-                        m.visitCode();
                         emitOwnDefaultInvoke(
                                 m, shape.memberIndex(spec.name()), spec.name(), -1, defFn, sig);
-                        m.visitMaxs(0, 0);
-                        m.visitEnd();
                     }
                 }
             } else if (spec.isOverloaded()) {
@@ -162,22 +146,17 @@ final class InterfaceGen {
                         emitted.add(mName + desc);
                     }
                     if (!spec.hasDefault()) {
-                        writer.visitMethod(ACC_PUBLIC | ACC_ABSTRACT, mName, desc, null, null)
-                                .visitEnd();
+                        writer.addAbstractMethod(ACC_PUBLIC | ACC_ABSTRACT, mName, desc);
                     } else {
                         HirFunction defFn = defaultOverloadFunction(spec.name(), k);
                         if (defFn != null
                                 && emitter.inlineInterfaceDefaults.containsKey(defFn.id())) {
                             emitter.entries.generateInterfaceDefaultSpec(defFn, this, mName, desc);
                         } else {
-                            MethodVisitor m =
-                                    writer.visitMethod(ACC_PUBLIC, mName, desc, null, null);
+                            JvmCodeWriter m = writer.beginMethod(ACC_PUBLIC, mName, desc);
                             markGenerated(m);
-                            m.visitCode();
                             emitOwnDefaultInvoke(
                                     m, shape.memberIndex(spec.name()), spec.name(), k, defFn, sig);
-                            m.visitMaxs(0, 0);
-                            m.visitEnd();
                         }
                     }
                 }
@@ -195,22 +174,16 @@ final class InterfaceGen {
             if (ownSpec != null) {
                 emitted.add(mName + anc.descriptor());
                 if (!ownSpec.hasDefault()) {
-                    writer.visitMethod(
-                                    ACC_PUBLIC | ACC_ABSTRACT | ACC_SYNTHETIC | ACC_BRIDGE,
-                                    mName,
-                                    anc.descriptor(),
-                                    null,
-                                    null)
-                            .visitEnd();
+                    writer.addAbstractMethod(
+                            ACC_PUBLIC | ACC_ABSTRACT | ACC_SYNTHETIC | ACC_BRIDGE,
+                            mName,
+                            anc.descriptor());
                 } else if (ownSpec.isOverloaded()) {
-                    MethodVisitor m =
-                            writer.visitMethod(
+                    JvmCodeWriter m =
+                            writer.beginMethod(
                                     ACC_PUBLIC | ACC_SYNTHETIC | ACC_BRIDGE,
                                     mName,
-                                    anc.descriptor(),
-                                    null,
-                                    null);
-                    m.visitCode();
+                                    anc.descriptor());
                     int altIdx =
                             anc.overloadIndex() >= 0
                                             && anc.overloadIndex()
@@ -224,24 +197,19 @@ final class InterfaceGen {
                             altIdx,
                             defaultOverloadFunction(anc.memberName(), altIdx),
                             anc.signature());
-                    m.visitMaxs(0, 0);
-                    m.visitEnd();
                 } else {
-                    MethodVisitor m =
-                            writer.visitMethod(
+                    JvmCodeWriter m =
+                            writer.beginMethod(
                                     ACC_PUBLIC | ACC_SYNTHETIC | ACC_BRIDGE,
                                     mName,
-                                    anc.descriptor(),
-                                    null,
-                                    null);
-                    m.visitCode();
+                                    anc.descriptor());
                     LoweringTargets.FunctionSignature ownSig =
                             ownSpec.callable() ? ownSpec.declaredSignature() : null;
                     if (ownSig != null
                             && ownSig.parameterKinds().length
                                     == anc.signature().parameterKinds().length) {
                         int[] paramSlots = bridgeParamSlots(anc.signature());
-                        m.visitVarInsn(ALOAD, 0);
+                        m.aload(0);
                         for (int i = 0; i < anc.signature().parameterKinds().length; i++) {
                             emitter.nominalTypes.emitAdaptBridgeArgAndRef(
                                     m,
@@ -259,12 +227,10 @@ final class InterfaceGen {
                                 anc.signature(),
                                 ownSig,
                                 anc.signature().parameterKinds().length);
-                        m.visitMethodInsn(
-                                INVOKEINTERFACE,
+                        m.invokeinterface(
                                 name,
                                 JvmMethodNames.interfaceBaseMethodName(anc.memberName(), ownSig),
-                                emitter.nominalTypes.bridgeDescriptor(ownSig),
-                                true);
+                                emitter.nominalTypes.bridgeDescriptor(ownSig));
                         JvmNominalTypes.emitAdaptKindAndRef(
                                 m,
                                 ownSig.returnKind(),
@@ -272,7 +238,7 @@ final class InterfaceGen {
                                 anc.signature().returnKind(),
                                 emitter.nominalTypes.resolvedReturnDesc(anc.signature()),
                                 writer);
-                        m.visitInsn(returnInsn(anc.signature().returnKind()));
+                        m.insn(returnInsn(anc.signature().returnKind()));
                     } else {
                         emitOwnDefaultInvoke(
                                 m,
@@ -282,8 +248,6 @@ final class InterfaceGen {
                                 defaultFunction(anc.memberName()),
                                 anc.signature());
                     }
-                    m.visitMaxs(0, 0);
-                    m.visitEnd();
                 }
             } else {
                 BridgeHelpers.InheritedDefault def =
@@ -312,14 +276,11 @@ final class InterfaceGen {
                                 hierarchy, anc.bridgeKey(), anc.descriptor());
                 if (parentsWithSig >= 2 || !anc.descriptor().equals(provDesc)) {
                     emitted.add(mName + anc.descriptor());
-                    MethodVisitor m =
-                            writer.visitMethod(
+                    JvmCodeWriter m =
+                            writer.beginMethod(
                                     ACC_PUBLIC | ACC_SYNTHETIC | ACC_BRIDGE,
                                     mName,
-                                    anc.descriptor(),
-                                    null,
-                                    null);
-                    m.visitCode();
+                                    anc.descriptor());
                     emitter.bridges.emitInheritedDefaultInvoke(
                             m,
                             def,
@@ -329,8 +290,6 @@ final class InterfaceGen {
                             anc.signatureKey(),
                             anc.descriptor(),
                             anc.signature());
-                    m.visitMaxs(0, 0);
-                    m.visitEnd();
                 }
             }
         }
@@ -352,14 +311,10 @@ final class InterfaceGen {
             if (!emitted.add(uName + uDesc)) {
                 continue;
             }
-            MethodVisitor m =
-                    writer.visitMethod(
-                            ACC_PUBLIC | ACC_SYNTHETIC | ACC_BRIDGE, uName, uDesc, null, null);
-            m.visitCode();
+            JvmCodeWriter m =
+                    writer.beginMethod(ACC_PUBLIC | ACC_SYNTHETIC | ACC_BRIDGE, uName, uDesc);
             emitter.bridges.emitUnboxedToBoxedForwarderBody(
                     m, writer, name, true, spec.name(), spec.declaredSignature(), comp);
-            m.visitMaxs(0, 0);
-            m.visitEnd();
         }
         Map<String, BridgeHelpers.AncestorUnboxedMethod> unboxedAncestors =
                 emitter.bridges.collectAncestorUnboxedMethods(hierarchy);
@@ -374,14 +329,9 @@ final class InterfaceGen {
             if (parentsWithSig >= 2
                     || hierarchy.interfaceMembers().containsKey(uAnc.memberName())) {
                 emitted.add(uName + uAnc.descriptor());
-                MethodVisitor m =
-                        writer.visitMethod(
-                                ACC_PUBLIC | ACC_SYNTHETIC | ACC_BRIDGE,
-                                uName,
-                                uAnc.descriptor(),
-                                null,
-                                null);
-                m.visitCode();
+                JvmCodeWriter m =
+                        writer.beginMethod(
+                                ACC_PUBLIC | ACC_SYNTHETIC | ACC_BRIDGE, uName, uAnc.descriptor());
                 emitter.bridges.emitUnboxedToBoxedForwarderBody(
                         m,
                         writer,
@@ -390,14 +340,12 @@ final class InterfaceGen {
                         uAnc.memberName(),
                         uAnc.boxedSignature(),
                         uAnc.companion());
-                m.visitMaxs(0, 0);
-                m.visitEnd();
             }
         }
     }
 
     private void emitOwnDefaultInvoke(
-            MethodVisitor m,
+            JvmCodeWriter m,
             int memberIndex,
             String memberName,
             int overloadAltIndex,
@@ -410,7 +358,7 @@ final class InterfaceGen {
                 fn != null ? emitter.inlineInterfaceDefaults.get(fn.id()) : null;
         if (inlineDef != null && ifaceCount <= fnCount && allOptionalFrom(fn, ifaceCount)) {
             List<HirParam> params = fn.params();
-            m.visitVarInsn(ALOAD, 0);
+            m.aload(0);
             for (int i = 0; i < ifaceCount; i++) {
                 HirParam param = params.get(i);
                 emitter.nominalTypes.emitAdaptBridgeArgAndRef(
@@ -427,8 +375,7 @@ final class InterfaceGen {
                 emitDefaultValueOn(m, params.get(i).kind());
             }
             emitRemapBridgeMask(m, emitter.constantPool, sig, fn, ifaceCount);
-            m.visitMethodInsn(
-                    INVOKEINTERFACE, name, inlineDef.jvmMethodName(), inlineDef.descriptor(), true);
+            m.invokeinterface(name, inlineDef.jvmMethodName(), inlineDef.descriptor());
             JvmNominalTypes.emitAdaptKindAndRef(
                     m,
                     fn.returnKind(),
@@ -436,31 +383,27 @@ final class InterfaceGen {
                     sig.returnKind(),
                     emitter.nominalTypes.resolvedReturnDesc(sig),
                     writer);
-            m.visitInsn(returnInsn(sig.returnKind()));
+            m.insn(returnInsn(sig.returnKind()));
             return;
         }
         if (inlineDef == null && fn != null) {
             emitter.ensureFunctionScheduled(fn);
         }
 
-        m.visitVarInsn(ALOAD, 0);
-        m.visitLdcInsn(shape.id());
+        m.aload(0);
+        m.ldc(shape.id());
         ConstantPool.pushInt(m, memberIndex);
         if (overloadAltIndex >= 0) {
             ConstantPool.pushInt(m, overloadAltIndex);
-            m.visitMethodInsn(
-                    INVOKESTATIC,
+            m.invokestatic(
                     CLASSES,
                     "interfaceDefaultAlt",
-                    "(Ljava/lang/Object;Ljava/lang/String;II)L" + RUNTIME + "BabbleFunction;",
-                    false);
+                    "(Ljava/lang/Object;Ljava/lang/String;II)L" + RUNTIME + "BabbleFunction;");
         } else {
-            m.visitMethodInsn(
-                    INVOKESTATIC,
+            m.invokestatic(
                     CLASSES,
                     "interfaceDefault",
-                    "(Ljava/lang/Object;Ljava/lang/String;I)L" + RUNTIME + "BabbleFunction;",
-                    false);
+                    "(Ljava/lang/Object;Ljava/lang/String;I)L" + RUNTIME + "BabbleFunction;");
         }
 
         if (inlineDef == null
@@ -470,8 +413,8 @@ final class InterfaceGen {
                 && ifaceCount <= fnCount
                 && allOptionalFrom(fn, ifaceCount)) {
             List<HirParam> params = fn.params();
-            m.visitTypeInsn(CHECKCAST, COMPILED_FUNCTION);
-            m.visitVarInsn(ALOAD, 0);
+            m.checkcast(COMPILED_FUNCTION);
+            m.aload(0);
             for (int i = 0; i < ifaceCount; i++) {
                 HirParam param = params.get(i);
                 emitter.nominalTypes.emitAdaptBridgeArgAndRef(
@@ -488,8 +431,7 @@ final class InterfaceGen {
                 emitDefaultValueOn(m, params.get(i).kind());
             }
             emitRemapBridgeMask(m, emitter.constantPool, sig, fn, ifaceCount);
-            m.visitMethodInsn(
-                    INVOKESTATIC,
+            m.invokestatic(
                     emitter.functionOwnerJvmName(fn),
                     fn.jvmMethodName(),
                     emitter.nominalTypes.functionSpecDescriptor(
@@ -502,21 +444,19 @@ final class InterfaceGen {
                     sig.returnKind(),
                     emitter.nominalTypes.resolvedReturnDesc(sig),
                     writer);
-            m.visitInsn(returnInsn(sig.returnKind()));
+            m.insn(returnInsn(sig.returnKind()));
             return;
         }
-        m.visitVarInsn(ALOAD, 0);
+        m.aload(0);
         packBridgeArgsArray(m, sig, paramSlots);
-        m.visitInsn(ACONST_NULL);
+        m.aconst_null();
         emitter.constantPool.emitSyntheticCallSite(m, shape.name() + "." + memberName, ifaceCount);
-        m.visitMethodInsn(
-                INVOKEINTERFACE,
+        m.invokeinterface(
                 RUNTIME + "BabbleFunction",
                 "invoke",
                 "(Ljava/lang/Object;[Ljava/lang/Object;[Ljava/lang/String;L"
                         + CALL_SITE
-                        + ";)Ljava/lang/Object;",
-                true);
+                        + ";)Ljava/lang/Object;");
         JvmNominalTypes.emitAdaptKindAndRef(
                 m,
                 PrimitiveKind.NONE,
@@ -524,6 +464,6 @@ final class InterfaceGen {
                 sig.returnKind(),
                 emitter.nominalTypes.resolvedReturnDesc(sig),
                 writer);
-        m.visitInsn(returnInsn(sig.returnKind()));
+        m.insn(returnInsn(sig.returnKind()));
     }
 }

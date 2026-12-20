@@ -9,8 +9,6 @@ import java.util.List;
 import java.util.Map;
 import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.ir.hir.HirVar;
-import org.objectweb.asm.Label;
-import org.objectweb.asm.MethodVisitor;
 
 /**
  * Emits non-overlapping JVM {@code LocalVariableTable} entries synchronized with {@link
@@ -18,20 +16,21 @@ import org.objectweb.asm.MethodVisitor;
  *
  * <p>Unnamed compiler temporaries (names starting with {@code $}) are omitted. Every recorded range
  * closes strictly before any re-colored variable writes the same physical JVM slot, guaranteeing
- * ASM {@code CheckClassAdapter} validity across {@code -O0}, {@code -O1}, and {@code -O2}.
+ * {@link Debugging#verify} validity across {@code -O0}, {@code -O1}, and {@code -O2}.
  */
 final class JvmLocalVarEmitter {
-    private record PendingEntry(String name, String descriptor, Label start, Label end, int slot) {}
+    private record PendingEntry(
+            String name, String descriptor, JvmLabel start, JvmLabel end, int slot) {}
 
     private static final class ActiveSlot {
         final int varId;
         final String name;
         final String descriptor;
-        final Label start;
+        final JvmLabel start;
         final int slot;
         final int width;
 
-        ActiveSlot(int varId, String name, String descriptor, Label start, int slot, int width) {
+        ActiveSlot(int varId, String name, String descriptor, JvmLabel start, int slot, int width) {
             this.varId = varId;
             this.name = name;
             this.descriptor = descriptor;
@@ -44,13 +43,13 @@ final class JvmLocalVarEmitter {
     private final boolean debug;
     private final Map<Integer, ActiveSlot> activeBySlot = new LinkedHashMap<>();
     private final List<PendingEntry> completed = new ArrayList<>();
-    private Label methodStart;
+    private JvmLabel methodStart;
 
     JvmLocalVarEmitter(boolean debug) {
         this.debug = debug;
     }
 
-    /** Begins tracking locals for a newly started method right after {@code visitCode()}. */
+    /** Begins tracking locals for a newly started method. */
     void beginMethod(MethodEmitContext ctx) {
         activeBySlot.clear();
         completed.clear();
@@ -58,7 +57,7 @@ final class JvmLocalVarEmitter {
         if (!debug) {
             return;
         }
-        methodStart = new Label();
+        methodStart = new JvmLabel();
         ctx.visitDebugLabel(methodStart);
     }
 
@@ -95,19 +94,19 @@ final class JvmLocalVarEmitter {
             return;
         }
         closeOverlappingSlots(slot, width, ctx);
-        Label start = new Label();
+        JvmLabel start = new JvmLabel();
         ctx.visitDebugLabel(start);
         activeBySlot.put(slot, new ActiveSlot(var.id(), var.name(), desc, start, slot, width));
     }
 
-    /** Closes all open entries at method end and emits every {@code visitLocalVariable} entry. */
+    /** Closes all open entries at method end and emits every local-variable table entry. */
     void finishMethod(MethodEmitContext ctx) {
         if (!debug) {
             activeBySlot.clear();
             completed.clear();
             return;
         }
-        Label end = new Label();
+        JvmLabel end = new JvmLabel();
         ctx.visitDebugLabel(end);
         for (ActiveSlot active : activeBySlot.values()) {
             completed.add(
@@ -116,9 +115,9 @@ final class JvmLocalVarEmitter {
         }
         activeBySlot.clear();
 
-        MethodVisitor mv = ctx.mv;
+        JvmCodeWriter mv = ctx.mv;
         for (PendingEntry e : completed) {
-            mv.visitLocalVariable(e.name(), e.descriptor(), null, e.start(), e.end(), e.slot());
+            mv.localVariable(e.slot(), e.name(), e.descriptor(), e.start(), e.end());
         }
         completed.clear();
         methodStart = null;
@@ -140,7 +139,7 @@ final class JvmLocalVarEmitter {
     private void closeSlotIfOccupied(int slot, MethodEmitContext ctx) {
         ActiveSlot prev = activeBySlot.remove(slot);
         if (prev != null) {
-            Label end = new Label();
+            JvmLabel end = new JvmLabel();
             ctx.visitDebugLabel(end);
             completed.add(new PendingEntry(prev.name, prev.descriptor, prev.start, end, prev.slot));
         }

@@ -1,8 +1,9 @@
 package org.babblelang.backend.jvm;
 
+import static java.lang.classfile.ClassFile.*;
 import static org.babblelang.backend.jvm.JvmPrimitives.*;
-import static org.objectweb.asm.Opcodes.*;
 
+import java.lang.classfile.Opcode;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -19,7 +20,6 @@ import org.babblelang.ir.hir.HirModule;
 import org.babblelang.ir.hir.HirStaticBlock;
 import org.babblelang.ir.hir.HirVar;
 import org.babblelang.opt.HirRewriter;
-import org.objectweb.asm.MethodVisitor;
 
 /**
  * Emits the top-level {@code run} entry point and its {@code run$N} chunks, flattening non-scope
@@ -70,11 +70,10 @@ final class RunChunkEmitter {
         ctx.cacheNameReads = emitter.cacheNameReadsInBodies;
         ctx.line(module.startLine());
         if (declaredNames.length > 0) {
-            ctx.mv.visitVarInsn(ALOAD, ctx.nsLocal);
+            ctx.mv.aload(ctx.nsLocal);
             emitter.getStringArray(declaredNames);
             emitter.constantPool.emitBooleanArray(ctx.mv, declaredFinals);
-            ctx.mv.visitMethodInsn(
-                    INVOKEVIRTUAL, NAMESPACE, "declare", "([Ljava/lang/String;[Z)V", false);
+            ctx.mv.invokevirtual(NAMESPACE, "declare", "([Ljava/lang/String;[Z)V");
         }
 
         if (chunks.size() == 1) {
@@ -83,7 +82,7 @@ final class RunChunkEmitter {
             }
             emitter.statements(chunks.get(0));
             emitter.convertStack(ctx.stackKind, PrimitiveKind.NONE);
-            ctx.mv.visitInsn(ARETURN);
+            ctx.mv.areturn();
             ctx.finish();
             return;
         }
@@ -133,28 +132,24 @@ final class RunChunkEmitter {
         if (!sharedVars.isEmpty()) {
             sharedLocal = ctx.newLocal();
             ConstantPool.pushInt(ctx.mv, sharedVars.size());
-            ctx.mv.visitTypeInsn(ANEWARRAY, OBJECT);
+            ctx.mv.anewarray(OBJECT);
             for (int s = 0; s < sharedVars.size(); s++) {
-                ctx.mv.visitInsn(DUP);
+                ctx.mv.dup();
                 ConstantPool.pushInt(ctx.mv, s);
-                ctx.mv.visitFieldInsn(
-                        GETSTATIC,
-                        RUNTIME + "Undefined",
-                        "UNDEFINED",
-                        "L" + RUNTIME + "Undefined;");
-                ctx.mv.visitInsn(AASTORE);
+                ctx.mv.getstatic(RUNTIME + "Undefined", "UNDEFINED", "L" + RUNTIME + "Undefined;");
+                ctx.mv.aastore();
             }
-            ctx.mv.visitVarInsn(ASTORE, sharedLocal);
+            ctx.mv.astore(sharedLocal);
         }
 
         String chunkDesc = sharedVars.isEmpty() ? RUN_CHUNK_DESCRIPTOR : RUN_SHARED_DESCRIPTOR;
         for (int i = 0; i < nChunks; i++) {
-            ctx.mv.visitVarInsn(ALOAD, 1);
+            ctx.mv.aload(1);
             if (sharedLocal >= 0) {
-                ctx.mv.visitVarInsn(ALOAD, sharedLocal);
+                ctx.mv.aload(sharedLocal);
             }
-            ctx.mv.visitMethodInsn(INVOKESTATIC, emitter.className, "run$" + i, chunkDesc, false);
-            ctx.mv.visitInsn(i == nChunks - 1 ? ARETURN : POP);
+            ctx.mv.invokestatic(emitter.className, "run$" + i, chunkDesc);
+            ctx.mv.insn(i == nChunks - 1 ? Opcode.ARETURN : Opcode.POP);
         }
         ctx.finish();
 
@@ -178,7 +173,7 @@ final class RunChunkEmitter {
             emitter.statements(chunks.get(i));
             emitter.convertStack(ctx.stackKind, PrimitiveKind.NONE);
             emitSharedRunEpilogue(sharedVars, sharedIndexById, i, usedInChunk, writtenInChunk);
-            ctx.mv.visitInsn(ARETURN);
+            ctx.mv.areturn();
             ctx.finish();
             writtenSoFar.addAll(writtenInChunk.get(i));
         }
@@ -304,7 +299,7 @@ final class RunChunkEmitter {
             return;
         }
         MethodEmitContext ctx = emitter.ctx;
-        MethodVisitor mv = ctx.mv;
+        JvmCodeWriter mv = ctx.mv;
         for (int s = 0; s < sharedVars.size(); s++) {
             HirVar sv = sharedVars.get(s);
             if (!usedHere.contains(sv.id())) {
@@ -314,11 +309,11 @@ final class RunChunkEmitter {
             int slot = ctx.newLocal(vk);
             ctx.slots.put(sv.id(), slot);
             if (writtenSoFar.contains(sv.id())) {
-                mv.visitVarInsn(ALOAD, 1);
+                mv.aload(1);
                 ConstantPool.pushInt(mv, s);
-                mv.visitInsn(AALOAD);
+                mv.aaload();
                 if (!vk.isPrimitive()) {
-                    mv.visitVarInsn(ASTORE, slot);
+                    mv.astore(slot);
                 } else {
                     unboxOn(mv, vk);
                     storeKindOn(mv, vk, slot);
@@ -327,12 +322,8 @@ final class RunChunkEmitter {
                 emitDefaultValueOn(mv, vk);
                 storeKindOn(mv, vk, slot);
             } else {
-                mv.visitFieldInsn(
-                        GETSTATIC,
-                        RUNTIME + "Undefined",
-                        "UNDEFINED",
-                        "L" + RUNTIME + "Undefined;");
-                mv.visitVarInsn(ASTORE, slot);
+                mv.getstatic(RUNTIME + "Undefined", "UNDEFINED", "L" + RUNTIME + "Undefined;");
+                mv.astore(slot);
             }
         }
     }
@@ -366,24 +357,24 @@ final class RunChunkEmitter {
             return;
         }
         MethodEmitContext ctx = emitter.ctx;
-        MethodVisitor mv = ctx.mv;
+        JvmCodeWriter mv = ctx.mv;
         int retLocal = ctx.newLocal();
-        mv.visitVarInsn(ASTORE, retLocal);
+        mv.astore(retLocal);
         for (HirVar sv : toPack) {
             int s = sharedIndexById.get(sv.id());
             PrimitiveKind vk = sv.primitiveKind();
             int slot = ctx.slots.get(sv.id());
-            mv.visitVarInsn(ALOAD, 1);
+            mv.aload(1);
             ConstantPool.pushInt(mv, s);
             if (!vk.isPrimitive()) {
-                mv.visitVarInsn(ALOAD, slot);
+                mv.aload(slot);
             } else {
                 loadKindOn(mv, vk, slot);
                 boxOn(mv, vk);
             }
-            mv.visitInsn(AASTORE);
+            mv.aastore();
         }
-        mv.visitVarInsn(ALOAD, retLocal);
+        mv.aload(retLocal);
     }
 
     private static List<List<HirExpr>> splitStatements(List<HirExpr> statements) {

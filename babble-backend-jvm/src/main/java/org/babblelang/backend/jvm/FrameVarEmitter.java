@@ -1,7 +1,7 @@
 package org.babblelang.backend.jvm;
 
+import static java.lang.classfile.ClassFile.*;
 import static org.babblelang.backend.jvm.JvmPrimitives.*;
-import static org.objectweb.asm.Opcodes.*;
 
 import java.util.HashMap;
 import java.util.HashSet;
@@ -21,7 +21,6 @@ import org.babblelang.ir.hir.HirModule;
 import org.babblelang.ir.hir.HirParam;
 import org.babblelang.ir.hir.HirVar;
 import org.babblelang.opt.HirRewriter;
-import org.objectweb.asm.MethodVisitor;
 
 /**
  * Emits frame-local variables, captured closure cells, hidden instance-capture fields, lexical
@@ -48,20 +47,20 @@ final class FrameVarEmitter {
         if (ctx.capturedVariables.isEmpty()) {
             return;
         }
-        MethodVisitor mv = ctx.mv;
+        JvmCodeWriter mv = ctx.mv;
         ctx.capturedLocal = ctx.newLocal();
         if (ctx.methodClass != null) {
             ctx.methodClass.emitLoadBabbleClass(mv, 0);
         } else {
-            mv.visitVarInsn(ALOAD, ctx.selfLocal);
+            mv.aload(ctx.selfLocal);
         }
-        mv.visitMethodInsn(INVOKEVIRTUAL, ownerType, "captured", "()[Ljava/lang/Object;", false);
-        mv.visitVarInsn(ASTORE, ctx.capturedLocal);
+        mv.invokevirtual(ownerType, "captured", "()[Ljava/lang/Object;");
+        mv.astore(ctx.capturedLocal);
     }
 
     List<HirVar> declareVariables(List<HirVar> variables) {
         MethodEmitContext ctx = emitter.ctx;
-        MethodVisitor mv = ctx.mv;
+        JvmCodeWriter mv = ctx.mv;
         for (HirVar variable : variables) {
             if (ctx.slots.containsKey(variable.id())
                     || (variable.kind() == VariableKind.THIS
@@ -80,15 +79,15 @@ final class FrameVarEmitter {
                     && !variable.definitelyDefined()) {
                 int defSlot = ctx.newLocal(PrimitiveKind.BOOL);
                 ctx.definedSlots.put(variable.id(), defSlot);
-                mv.visitInsn(ICONST_0);
-                mv.visitVarInsn(ISTORE, defSlot);
+                mv.iconst_0();
+                mv.istore(defSlot);
             }
             if (variable.kind() == VariableKind.DEFINITION
                     || (variable.kind() == VariableKind.PARAMETER && variable.cell())) {
                 if (variable.cell()) {
                     String cc = cellClass(vk);
-                    mv.visitMethodInsn(INVOKESTATIC, cc, "undefined", "()L" + cc + ";", false);
-                    mv.visitVarInsn(ASTORE, slot);
+                    mv.invokestatic(cc, "undefined", "()L" + cc + ";");
+                    mv.astore(slot);
                     emitter.localVars.onVarDefined(variable, slot, ctx);
                     publishHidden(variable);
                 } else if (pre != null) {
@@ -98,12 +97,8 @@ final class FrameVarEmitter {
                     emitDefaultValueOn(mv, vk);
                     storeKindOn(mv, vk, slot);
                 } else {
-                    mv.visitFieldInsn(
-                            GETSTATIC,
-                            RUNTIME + "Undefined",
-                            "UNDEFINED",
-                            "L" + RUNTIME + "Undefined;");
-                    mv.visitVarInsn(ASTORE, slot);
+                    mv.getstatic(RUNTIME + "Undefined", "UNDEFINED", "L" + RUNTIME + "Undefined;");
+                    mv.astore(slot);
                 }
             }
         }
@@ -117,26 +112,22 @@ final class FrameVarEmitter {
                 && variable.isCaptured()
                 && ctx.constructorClass.hasHiddenField(variable)) {
             PrimitiveKind vk = variable.cell() ? PrimitiveKind.NONE : variable.primitiveKind();
-            ctx.mv.visitVarInsn(ALOAD, ctx.typedThisLocal);
+            ctx.mv.aload(ctx.typedThisLocal);
             loadKindOn(ctx.mv, vk, ctx.slots.get(variable.id()));
-            ctx.mv.visitFieldInsn(
-                    PUTFIELD,
-                    ctx.constructorClass.name,
-                    variable.hiddenFieldName(),
-                    jvmDescriptor(vk));
+            ctx.mv.putfield(
+                    ctx.constructorClass.name, variable.hiddenFieldName(), jvmDescriptor(vk));
         }
     }
 
     void initVariable(HirVar variable, PrimitiveKind vk) {
         MethodEmitContext ctx = emitter.ctx;
-        MethodVisitor mv = ctx.mv;
+        JvmCodeWriter mv = ctx.mv;
         ctx.checkedNonNullVars.remove(variable.id());
         if (variable.cell()) {
             String cc = cellClass(vk);
-            mv.visitMethodInsn(
-                    INVOKESTATIC, cc, "of", "(" + jvmDescriptor(vk) + ")L" + cc + ";", false);
+            mv.invokestatic(cc, "of", "(" + jvmDescriptor(vk) + ")L" + cc + ";");
             int slot = ctx.slots.get(variable.id());
-            mv.visitVarInsn(ASTORE, slot);
+            mv.astore(slot);
             emitter.localVars.onVarDefined(variable, slot, ctx);
             publishHidden(variable);
             return;
@@ -147,8 +138,8 @@ final class FrameVarEmitter {
         emitter.localVars.onVarDefined(variable, slot, ctx);
         Integer defSlot = ctx.definedSlots.get(variable.id());
         if (defSlot != null) {
-            mv.visitInsn(ICONST_1);
-            mv.visitVarInsn(ISTORE, defSlot);
+            mv.iconst_1();
+            mv.istore(defSlot);
         }
         if (variable.capturedByValue()) {
             publishHidden(variable);
@@ -157,31 +148,27 @@ final class FrameVarEmitter {
 
     private void loadCell(HirVar variable) {
         MethodEmitContext ctx = emitter.ctx;
-        MethodVisitor mv = ctx.mv;
+        JvmCodeWriter mv = ctx.mv;
         String cc = cellClass(variable.primitiveKind());
         if (variable.ownerMethodId() == ctx.methodOwnerId) {
-            mv.visitVarInsn(ALOAD, ctx.slots.get(variable.id()));
+            mv.aload(ctx.slots.get(variable.id()));
         } else if (ctx.methodClass != null
                 && variable.ownerMethodId() == ctx.methodClass.cls.id()) {
-            mv.visitVarInsn(ALOAD, 0);
-            mv.visitFieldInsn(
-                    GETFIELD,
-                    ctx.methodClass.name,
-                    variable.hiddenFieldName(),
-                    "Ljava/lang/Object;");
-            mv.visitTypeInsn(CHECKCAST, cc);
+            mv.aload(0);
+            mv.getfield(ctx.methodClass.name, variable.hiddenFieldName(), "Ljava/lang/Object;");
+            mv.checkcast(cc);
         } else {
             int idx = ctx.capturedVariables.indexOf(variable);
-            mv.visitVarInsn(ALOAD, ctx.capturedLocal);
+            mv.aload(ctx.capturedLocal);
             ConstantPool.pushInt(mv, idx);
-            mv.visitInsn(AALOAD);
-            mv.visitTypeInsn(CHECKCAST, cc);
+            mv.aaload();
+            mv.checkcast(cc);
         }
     }
 
     void loadVariable(HirVar variable, int lineNumber) {
         MethodEmitContext ctx = emitter.ctx;
-        MethodVisitor mv = ctx.mv;
+        JvmCodeWriter mv = ctx.mv;
         PrimitiveKind vk = variable.primitiveKind();
         if (variable.cell()) {
             String cc = cellClass(vk);
@@ -189,29 +176,25 @@ final class FrameVarEmitter {
             loadCell(variable);
             if (variable.mayBeUndefined() && !variable.definitelyDefined()) {
                 ctx.line(lineNumber);
-                mv.visitLdcInsn(variable.name());
-                mv.visitMethodInsn(INVOKEVIRTUAL, cc, "read", "(Ljava/lang/String;)" + desc, false);
+                mv.ldc(variable.name());
+                mv.invokevirtual(cc, "read", "(Ljava/lang/String;)" + desc);
             } else {
-                mv.visitFieldInsn(GETFIELD, cc, "value", desc);
+                mv.getfield(cc, "value", desc);
             }
             ctx.stackKind = vk;
             return;
         }
         if (variable.capturedByValue() && variable.ownerMethodId() != ctx.methodOwnerId) {
             if (ctx.methodClass != null && variable.ownerMethodId() == ctx.methodClass.cls.id()) {
-                mv.visitVarInsn(ALOAD, 0);
-                mv.visitFieldInsn(
-                        GETFIELD,
-                        ctx.methodClass.name,
-                        variable.hiddenFieldName(),
-                        jvmDescriptor(vk));
+                mv.aload(0);
+                mv.getfield(ctx.methodClass.name, variable.hiddenFieldName(), jvmDescriptor(vk));
                 ctx.stackKind = vk;
                 return;
             }
             int idx = ctx.capturedVariables.indexOf(variable);
-            mv.visitVarInsn(ALOAD, ctx.capturedLocal);
+            mv.aload(ctx.capturedLocal);
             ConstantPool.pushInt(mv, idx);
-            mv.visitInsn(AALOAD);
+            mv.aaload();
             if (vk.isPrimitive()) {
                 unboxOn(mv, vk);
             }
@@ -221,26 +204,21 @@ final class FrameVarEmitter {
         if (vk.isPrimitive()) {
             Integer defSlot = ctx.definedSlots.get(variable.id());
             if (defSlot != null) {
-                mv.visitVarInsn(ILOAD, defSlot);
-                mv.visitLdcInsn(variable.name());
+                mv.iload(defSlot);
+                mv.ldc(variable.name());
                 ctx.line(lineNumber);
-                mv.visitMethodInsn(
-                        INVOKESTATIC, FRAMES, "checkDefined", "(ZLjava/lang/String;)V", false);
+                mv.invokestatic(FRAMES, "checkDefined", "(ZLjava/lang/String;)V");
             }
             loadKindOn(mv, vk, ctx.slots.get(variable.id()));
             ctx.stackKind = vk;
             return;
         }
-        mv.visitVarInsn(ALOAD, ctx.slots.get(variable.id()));
+        mv.aload(ctx.slots.get(variable.id()));
         if (variable.mayBeUndefined() && !variable.definitelyDefined()) {
             ctx.line(lineNumber);
-            mv.visitLdcInsn(variable.name());
-            mv.visitMethodInsn(
-                    INVOKESTATIC,
-                    FRAMES,
-                    "defined",
-                    "(Ljava/lang/Object;Ljava/lang/String;)Ljava/lang/Object;",
-                    false);
+            mv.ldc(variable.name());
+            mv.invokestatic(
+                    FRAMES, "defined", "(Ljava/lang/Object;Ljava/lang/String;)Ljava/lang/Object;");
         } else if (ctx.stackRefInternalName == null) {
             String known = ctx.immutableVarRefNames.get(variable.id());
             if (known != null && !known.isEmpty()) {
@@ -257,7 +235,7 @@ final class FrameVarEmitter {
             int lineNumber,
             boolean valueNeeded) {
         MethodEmitContext ctx = emitter.ctx;
-        MethodVisitor mv = ctx.mv;
+        JvmCodeWriter mv = ctx.mv;
         ctx.checkedNonNullVars.remove(variable.id());
         if (variable.cell()) {
             String cc = cellClass(vk);
@@ -268,16 +246,11 @@ final class FrameVarEmitter {
             loadKindOn(mv, vk, tmp);
             ctx.releaseTemp(tmp, vk);
             if (definition) {
-                mv.visitMethodInsn(INVOKEVIRTUAL, cc, "define", "(" + desc + ")" + desc, false);
+                mv.invokevirtual(cc, "define", "(" + desc + ")" + desc);
             } else {
-                mv.visitLdcInsn(variable.name());
+                mv.ldc(variable.name());
                 ctx.line(lineNumber);
-                mv.visitMethodInsn(
-                        INVOKEVIRTUAL,
-                        cc,
-                        "assign",
-                        "(" + desc + "Ljava/lang/String;)" + desc,
-                        false);
+                mv.invokevirtual(cc, "assign", "(" + desc + "Ljava/lang/String;)" + desc);
             }
             if (!valueNeeded) {
                 popOn(mv, vk);
@@ -292,14 +265,13 @@ final class FrameVarEmitter {
             Integer defSlot = ctx.definedSlots.get(variable.id());
             if (defSlot != null) {
                 if (definition) {
-                    mv.visitInsn(ICONST_1);
-                    mv.visitVarInsn(ISTORE, defSlot);
+                    mv.iconst_1();
+                    mv.istore(defSlot);
                 } else {
-                    mv.visitVarInsn(ILOAD, defSlot);
-                    mv.visitLdcInsn(variable.name());
+                    mv.iload(defSlot);
+                    mv.ldc(variable.name());
                     ctx.line(lineNumber);
-                    mv.visitMethodInsn(
-                            INVOKESTATIC, FRAMES, "checkDefined", "(ZLjava/lang/String;)V", false);
+                    mv.invokestatic(FRAMES, "checkDefined", "(ZLjava/lang/String;)V");
                 }
             }
             if (definition) {
@@ -317,15 +289,10 @@ final class FrameVarEmitter {
             return;
         }
         if (!definition && variable.mayBeUndefined() && !variable.definitelyDefined()) {
-            mv.visitVarInsn(ALOAD, slot);
-            mv.visitLdcInsn(variable.name());
+            mv.aload(slot);
+            mv.ldc(variable.name());
             ctx.line(lineNumber);
-            mv.visitMethodInsn(
-                    INVOKESTATIC,
-                    FRAMES,
-                    "checkAssignable",
-                    "(Ljava/lang/Object;Ljava/lang/String;)V",
-                    false);
+            mv.invokestatic(FRAMES, "checkAssignable", "(Ljava/lang/Object;Ljava/lang/String;)V");
         }
         if (definition) {
             ctx.line(lineNumber);
@@ -333,9 +300,9 @@ final class FrameVarEmitter {
         }
         String incomingRef = valueNeeded ? ctx.stackRefInternalName : null;
         if (valueNeeded) {
-            mv.visitInsn(DUP);
+            mv.dup();
         }
-        mv.visitVarInsn(ASTORE, slot);
+        mv.astore(slot);
         emitter.localVars.onVarDefined(variable, slot, ctx);
         if (definition && variable.capturedByValue()) {
             publishHidden(variable);
@@ -609,7 +576,7 @@ final class FrameVarEmitter {
             if (ctx.methodClass != null || selfGen.singletonBabbleClass) {
                 selfGen.emitLoadBabbleClass(ctx.mv, ctx.thizLocal);
             } else {
-                ctx.mv.visitVarInsn(ALOAD, ctx.selfLocal);
+                ctx.mv.aload(ctx.selfLocal);
             }
             ctx.stackKind = PrimitiveKind.NONE;
             return;
@@ -623,34 +590,29 @@ final class FrameVarEmitter {
             return;
         }
         MethodEmitContext ctx = emitter.ctx;
-        MethodVisitor mv = ctx.mv;
+        JvmCodeWriter mv = ctx.mv;
         ctx.line(lineNumber);
         emitter.loadCurrentNamespace();
         if (ctx.cacheNameReads) {
-            mv.visitInvokeDynamicInsn(
+            mv.invokedynamic(
                     "name", "(L" + NAMESPACE + ";)Ljava/lang/Object;", NAME_BOOTSTRAP, name);
         } else {
-            mv.visitLdcInsn(name);
-            mv.visitMethodInsn(
-                    INVOKEVIRTUAL,
-                    NAMESPACE,
-                    "lookup",
-                    "(Ljava/lang/String;)Ljava/lang/Object;",
-                    false);
+            mv.ldc(name);
+            mv.invokevirtual(NAMESPACE, "lookup", "(Ljava/lang/String;)Ljava/lang/Object;");
         }
         ctx.stackKind = PrimitiveKind.NONE;
     }
 
     void capturedCells(List<HirVar> captured) {
-        MethodVisitor mv = emitter.ctx.mv;
+        JvmCodeWriter mv = emitter.ctx.mv;
         if (captured.isEmpty()) {
-            mv.visitFieldInsn(GETSTATIC, ARGUMENTS, "NONE", "[Ljava/lang/Object;");
+            mv.getstatic(ARGUMENTS, "NONE", "[Ljava/lang/Object;");
             return;
         }
         ConstantPool.pushInt(mv, captured.size());
-        mv.visitTypeInsn(ANEWARRAY, OBJECT);
+        mv.anewarray(OBJECT);
         for (int i = 0; i < captured.size(); i++) {
-            mv.visitInsn(DUP);
+            mv.dup();
             ConstantPool.pushInt(mv, i);
             HirVar variable = captured.get(i);
             if (variable.cell()) {
@@ -658,13 +620,13 @@ final class FrameVarEmitter {
             } else {
                 loadCapturedValueBoxed(variable);
             }
-            mv.visitInsn(AASTORE);
+            mv.aastore();
         }
     }
 
     private void loadCapturedValueBoxed(HirVar variable) {
         MethodEmitContext ctx = emitter.ctx;
-        MethodVisitor mv = ctx.mv;
+        JvmCodeWriter mv = ctx.mv;
         PrimitiveKind vk = variable.primitiveKind();
         if (variable.ownerMethodId() == ctx.methodOwnerId) {
             loadKindOn(mv, vk, ctx.slots.get(variable.id()));
@@ -673,17 +635,16 @@ final class FrameVarEmitter {
             }
         } else if (ctx.methodClass != null
                 && variable.ownerMethodId() == ctx.methodClass.cls.id()) {
-            mv.visitVarInsn(ALOAD, 0);
-            mv.visitFieldInsn(
-                    GETFIELD, ctx.methodClass.name, variable.hiddenFieldName(), jvmDescriptor(vk));
+            mv.aload(0);
+            mv.getfield(ctx.methodClass.name, variable.hiddenFieldName(), jvmDescriptor(vk));
             if (vk.isPrimitive()) {
                 boxOn(mv, vk);
             }
         } else {
             int idx = ctx.capturedVariables.indexOf(variable);
-            mv.visitVarInsn(ALOAD, ctx.capturedLocal);
+            mv.aload(ctx.capturedLocal);
             ConstantPool.pushInt(mv, idx);
-            mv.visitInsn(AALOAD);
+            mv.aaload();
         }
     }
 

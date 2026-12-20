@@ -1,7 +1,9 @@
 package org.babblelang.backend.jvm;
 
-import static org.objectweb.asm.Opcodes.*;
+import static java.lang.classfile.ClassFile.*;
 
+import java.lang.classfile.Opcode;
+import java.lang.classfile.TypeKind;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -11,8 +13,6 @@ import org.babblelang.analysis.model.JvmMethodNames;
 import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.ir.hir.HirModule;
-import org.objectweb.asm.ClassWriter;
-import org.objectweb.asm.MethodVisitor;
 
 /**
  * Shared interface hierarchy inspection and inherited-default invocation for {@link ClassGen} and
@@ -386,8 +386,8 @@ final class BridgeHelpers {
     }
 
     boolean emitUnboxedToBoxedForwarderBody(
-            MethodVisitor m,
-            ClassWriter writer,
+            JvmCodeWriter m,
+            JvmClassBuilder writer,
             String ownerInternalName,
             boolean ownerIsInterface,
             String memberName,
@@ -398,7 +398,7 @@ final class BridgeHelpers {
         }
         LoweringTargets.FunctionSignature uSig = comp.unboxedSignature();
         int[] flatSlots = JvmPrimitives.bridgeParamSlots(uSig);
-        m.visitVarInsn(ALOAD, 0);
+        m.aload(0);
 
         int flatIdx = 0;
         LoweringTargets.UnboxParamLayout[] layouts = comp.paramLayouts();
@@ -421,26 +421,21 @@ final class BridgeHelpers {
                 boolean directInit = !up.hasCtorOptionalMask();
                 boolean singleton = up.singletonBabbleClass();
                 if (directInit) {
-                    m.visitTypeInsn(NEW, recJvm);
-                    m.visitInsn(DUP);
+                    m.new_(recJvm);
+                    m.dup();
                 }
                 if (!singleton) {
-                    m.visitLdcInsn(org.objectweb.asm.Type.getObjectType(recJvm));
-                    m.visitFieldInsn(
-                            GETSTATIC,
-                            recJvm,
-                            "$babble$class$static",
-                            "L" + JvmPrimitives.BABBLE_CLASS + ";");
-                    m.visitMethodInsn(
-                            INVOKESTATIC,
+                    m.ldc(JvmClassHierarchy.classDescOf(recJvm));
+                    m.getstatic(
+                            recJvm, "$babble$class$static", "L" + JvmPrimitives.BABBLE_CLASS + ";");
+                    m.invokestatic(
                             JvmPrimitives.SCRIPT_RUNTIME,
                             "compiledClass",
                             "(Ljava/lang/Class;L"
                                     + JvmPrimitives.BABBLE_CLASS
                                     + ";)L"
                                     + JvmPrimitives.BABBLE_CLASS
-                                    + ";",
-                            false);
+                                    + ";");
                 }
                 StringBuilder newDesc =
                         singleton
@@ -455,11 +450,11 @@ final class BridgeHelpers {
                 }
                 if (directInit) {
                     newDesc.append(")V");
-                    m.visitMethodInsn(INVOKESPECIAL, recJvm, "<init>", newDesc.toString(), false);
+                    m.invokespecial(recJvm, "<init>", newDesc.toString());
                 } else {
-                    m.visitInsn(ICONST_0);
+                    m.iconst_0();
                     newDesc.append("I)L").append(recJvm).append(';');
-                    m.visitMethodInsn(INVOKESTATIC, recJvm, "$new", newDesc.toString(), false);
+                    m.invokestatic(recJvm, "$new", newDesc.toString());
                 }
                 String toDesc =
                         emitter.nominalTypes.resolveParamOrReturnDesc(
@@ -474,8 +469,8 @@ final class BridgeHelpers {
             }
         }
         String boxedMethodName = JvmMethodNames.interfaceBaseMethodName(memberName, boxedSig);
-        m.visitMethodInsn(
-                ownerIsInterface ? INVOKEINTERFACE : INVOKEVIRTUAL,
+        m.invoke(
+                ownerIsInterface ? Opcode.INVOKEINTERFACE : Opcode.INVOKEVIRTUAL,
                 ownerInternalName,
                 boxedMethodName,
                 emitter.nominalTypes.bridgeDescriptor(boxedSig),
@@ -487,12 +482,12 @@ final class BridgeHelpers {
                 uSig.returnKind(),
                 emitter.nominalTypes.resolvedReturnDesc(uSig),
                 writer);
-        m.visitInsn(JvmPrimitives.returnInsn(uSig.returnKind()));
+        m.insn(JvmPrimitives.returnInsn(uSig.returnKind()));
         return true;
     }
 
     void emitInheritedDefaultInvoke(
-            MethodVisitor m,
+            JvmCodeWriter m,
             InheritedDefault def,
             String directParentJvm,
             String memberName,
@@ -506,17 +501,17 @@ final class BridgeHelpers {
                 && interfaceHasMethod(def.directParentId(), bridgeKey, targetDesc)) {
             String mName =
                     resolveInterfaceJvmMethodName(def.directParentId(), bridgeKey, targetSig);
-            m.visitVarInsn(ALOAD, 0);
+            m.aload(0);
             for (int i = 0; i < argCount; i++) {
                 JvmPrimitives.loadKindOn(m, targetSig.parameterKinds()[i], paramSlots[i]);
             }
             if (targetSig.hasOptionalMask()) {
-                m.visitVarInsn(
-                        targetSig.isLongOptionalMask() ? LLOAD : ILOAD,
+                m.loadLocal(
+                        targetSig.isLongOptionalMask() ? TypeKind.LONG : TypeKind.INT,
                         JvmPrimitives.bridgeMaskSlot(targetSig));
             }
-            m.visitMethodInsn(INVOKESPECIAL, directParentJvm, mName, targetDesc, true);
-            m.visitInsn(JvmPrimitives.returnInsn(targetSig.returnKind()));
+            m.invokespecial(directParentJvm, mName, targetDesc, true);
+            m.insn(JvmPrimitives.returnInsn(targetSig.returnKind()));
             return;
         }
         LoweringTargets.FunctionSignature provSig =
@@ -530,7 +525,7 @@ final class BridgeHelpers {
                 && interfaceHasMethod(def.directParentId(), memberName, provDesc)) {
             String provMethod =
                     resolveInterfaceJvmMethodName(def.directParentId(), memberName, provSig);
-            m.visitVarInsn(ALOAD, 0);
+            m.aload(0);
             for (int i = 0; i < argCount; i++) {
                 emitter.nominalTypes.emitAdaptBridgeArgAndRef(
                         m,
@@ -544,7 +539,7 @@ final class BridgeHelpers {
             }
             JvmPrimitives.emitRemapSignatureMask(
                     m, emitter.constantPool, targetSig, provSig, argCount);
-            m.visitMethodInsn(INVOKESPECIAL, directParentJvm, provMethod, provDesc, true);
+            m.invokespecial(directParentJvm, provMethod, provDesc, true);
             JvmNominalTypes.emitAdaptKindAndRef(
                     m,
                     provSig.returnKind(),
@@ -552,50 +547,42 @@ final class BridgeHelpers {
                     targetSig.returnKind(),
                     emitter.nominalTypes.resolvedReturnDesc(targetSig),
                     emitter.classWriter);
-            m.visitInsn(JvmPrimitives.returnInsn(targetSig.returnKind()));
+            m.insn(JvmPrimitives.returnInsn(targetSig.returnKind()));
             return;
         }
-        m.visitVarInsn(ALOAD, 0);
-        m.visitLdcInsn(memberName);
-        m.visitInsn(ICONST_0);
-        m.visitMethodInsn(
-                INVOKESTATIC,
+        m.aload(0);
+        m.ldc(memberName);
+        m.iconst_0();
+        m.invokestatic(
                 JvmPrimitives.BABBLE_OBJECTS,
                 "getMember",
-                "(Ljava/lang/Object;Ljava/lang/String;Z)Ljava/lang/Object;",
-                false);
+                "(Ljava/lang/Object;Ljava/lang/String;Z)Ljava/lang/Object;");
         if (signatureKey != null) {
-            m.visitLdcInsn(signatureKey);
-            m.visitMethodInsn(
-                    INVOKESTATIC,
+            m.ldc(signatureKey);
+            m.invokestatic(
                     JvmPrimitives.OVERLOAD_SET,
                     "selectFrom",
-                    "(Ljava/lang/Object;Ljava/lang/String;)L" + JvmPrimitives.CALLABLE + ";",
-                    false);
+                    "(Ljava/lang/Object;Ljava/lang/String;)L" + JvmPrimitives.CALLABLE + ";");
         } else {
             emitter.constantPool.emitSyntheticCallSite(m, memberName, argCount);
-            m.visitMethodInsn(
-                    INVOKESTATIC,
+            m.invokestatic(
                     JvmPrimitives.RUNTIME + "Calls",
                     "callable",
                     "(Ljava/lang/Object;L"
                             + JvmPrimitives.CALL_SITE
                             + ";)L"
                             + JvmPrimitives.CALLABLE
-                            + ";",
-                    false);
+                            + ";");
         }
         JvmPrimitives.packBridgeArgsArray(m, targetSig, paramSlots);
-        m.visitInsn(ACONST_NULL);
+        m.aconst_null();
         emitter.constantPool.emitSyntheticCallSite(m, memberName, argCount);
-        m.visitMethodInsn(
-                INVOKEINTERFACE,
+        m.invokeinterface(
                 JvmPrimitives.CALLABLE,
                 "call",
                 "([Ljava/lang/Object;[Ljava/lang/String;L"
                         + JvmPrimitives.CALL_SITE
-                        + ";)Ljava/lang/Object;",
-                true);
+                        + ";)Ljava/lang/Object;");
         JvmNominalTypes.emitAdaptKindAndRef(
                 m,
                 PrimitiveKind.NONE,
@@ -603,6 +590,6 @@ final class BridgeHelpers {
                 targetSig.returnKind(),
                 emitter.nominalTypes.resolvedReturnDesc(targetSig),
                 emitter.classWriter);
-        m.visitInsn(JvmPrimitives.returnInsn(targetSig.returnKind()));
+        m.insn(JvmPrimitives.returnInsn(targetSig.returnKind()));
     }
 }

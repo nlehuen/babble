@@ -1,8 +1,10 @@
 package org.babblelang.backend.jvm;
 
+import static java.lang.classfile.ClassFile.*;
 import static org.babblelang.backend.jvm.JvmPrimitives.*;
-import static org.objectweb.asm.Opcodes.*;
 
+import java.lang.classfile.Opcode;
+import java.lang.constant.DynamicConstantDesc;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -28,12 +30,6 @@ import org.babblelang.ir.hir.HirStaticBlock;
 import org.babblelang.ir.hir.HirTypeRef;
 import org.babblelang.ir.hir.HirVar;
 import org.babblelang.opt.HirRewriter;
-import org.objectweb.asm.ClassWriter;
-import org.objectweb.asm.ConstantDynamic;
-import org.objectweb.asm.Handle;
-import org.objectweb.asm.Label;
-import org.objectweb.asm.MethodVisitor;
-import org.objectweb.asm.Type;
 
 /**
  * AST-free JVM bytecode emitter consuming a {@link HirModule} (BIP014-I1, BIP014-D8).
@@ -63,10 +59,10 @@ final class HirEmitter {
     final Map<String, List<String>> generatedInterfaceParents = new HashMap<>();
 
     final MethodEmitContext ctx = new MethodEmitContext();
-    final ClassWriter classWriter;
+    final JvmClassHierarchy classHierarchy;
+    final JvmClassBuilder classWriter;
     final JvmDebugEmitter debugEmitter;
     final JvmLocalVarEmitter localVars;
-    final Map<ClassWriter, String> writerClassNames = new java.util.IdentityHashMap<>();
     final JvmNominalTypes nominalTypes;
     final MethodEntryEmitter entries;
     final FrameVarEmitter frameVars;
@@ -89,7 +85,7 @@ final class HirEmitter {
     private final Map<Integer, InterfaceGen> interfaceGens = new LinkedHashMap<>();
     private final Map<String, InterfaceGen> interfaceGensByTypeId = new LinkedHashMap<>();
     private final Map<Integer, ClassGen> classGens = new LinkedHashMap<>();
-    private final Map<String, ClassWriter> writersByJvmName = new LinkedHashMap<>();
+    private final Map<String, JvmClassBuilder> writersByJvmName = new LinkedHashMap<>();
 
     /**
      * Whether the bodies of functions and methods read names through caching {@code Bootstrap.name}
@@ -117,10 +113,10 @@ final class HirEmitter {
         this.constantPool = new ConstantPool(className, sourceName);
         this.allInterfaceJvmNames = module.allInterfaceJvmNames();
         this.allClassJvmNames = module.allClassJvmNames();
-        this.classWriter =
-                new ScriptClassWriter(
+        this.classHierarchy =
+                new JvmClassHierarchy(
                         runtimeLoader, className, generatedClassParents, generatedInterfaceParents);
-        this.writerClassNames.put(classWriter, className);
+        this.classWriter = new JvmClassBuilder(classHierarchy);
         this.writersByJvmName.put(className, classWriter);
         this.debugEmitter = new JvmDebugEmitter(module, sourceFile, debug);
         this.localVars = new JvmLocalVarEmitter(debug);
@@ -161,11 +157,10 @@ final class HirEmitter {
         if (MethodEmitContext.NULL_REF.equals(known)) {
             return;
         }
-        if (known != null
-                && ((ScriptClassWriter) classWriter).isJvmAssignable(targetInternal, known)) {
+        if (known != null && classHierarchy.isJvmAssignable(targetInternal, known)) {
             return;
         }
-        ctx.mv.visitTypeInsn(CHECKCAST, targetInternal);
+        ctx.mv.checkcast(targetInternal);
     }
 
     ClassGen classGen(int classId) {
@@ -177,8 +172,8 @@ final class HirEmitter {
     }
 
     String currentOwnerJvmName() {
-        return ctx.currentWriter != null
-                ? writerClassNames.getOrDefault(ctx.currentWriter, className)
+        return ctx.currentWriter != null && ctx.currentWriter.internalName() != null
+                ? ctx.currentWriter.internalName()
                 : className;
     }
 
@@ -192,10 +187,10 @@ final class HirEmitter {
         return owner != null && fn.lambdaOwnerIsInterface() && writersByJvmName.containsKey(owner);
     }
 
-    ClassWriter functionOwnerWriter(HirFunction fn) {
+    JvmClassBuilder functionOwnerWriter(HirFunction fn) {
         String owner = fn.lambdaOwnerJvmName();
         if (owner != null) {
-            ClassWriter w = writersByJvmName.get(owner);
+            JvmClassBuilder w = writersByJvmName.get(owner);
             if (w != null) {
                 return w;
             }
@@ -211,7 +206,7 @@ final class HirEmitter {
 
     private final List<LocalInnerEntry> localInnerClasses = new ArrayList<>();
 
-    void registerLocalInnerClassIfNeeded(ClassWriter writer, String internalName, int access) {
+    void registerLocalInnerClassIfNeeded(JvmClassBuilder writer, String internalName, int access) {
         int slash = internalName.lastIndexOf('/');
         String simple = slash >= 0 ? internalName.substring(slash + 1) : internalName;
         int dollar = simple.lastIndexOf('$');
@@ -232,8 +227,8 @@ final class HirEmitter {
                                 || "enum".equals(raw))
                         ? null
                         : raw;
-        writer.visitOuterClass(className, null, null);
-        writer.visitInnerClass(internalName, null, innerSimple, access);
+        writer.outerClass(className);
+        writer.innerClass(internalName, null, innerSimple, access);
         localInnerClasses.add(new LocalInnerEntry(internalName, innerSimple, access));
     }
 
@@ -242,17 +237,17 @@ final class HirEmitter {
      */
     Map<String, byte[]> generate() {
         prepareTypes();
-        classWriter.visit(V25, ACC_PUBLIC | ACC_FINAL | ACC_SUPER, className, null, OBJECT, null);
-        classWriter.visitSource(sourceFile, debugEmitter.smap());
+        classWriter.header(
+                JAVA_25_VERSION, ACC_PUBLIC | ACC_FINAL | ACC_SUPER, className, OBJECT, null);
+        classWriter.source(sourceFile, debugEmitter.smap());
         for (InterfaceGen iface : interfaceGens.values()) {
-            classWriter.visitNestMember(iface.name);
+            classWriter.nestMember(iface.name);
         }
         for (ClassGen gen : classGens.values()) {
-            classWriter.visitNestMember(gen.name);
+            classWriter.nestMember(gen.name);
         }
         for (LocalInnerEntry inner : localInnerClasses) {
-            classWriter.visitInnerClass(
-                    inner.internalName(), null, inner.innerSimple(), inner.access());
+            classWriter.innerClass(inner.internalName(), null, inner.innerSimple(), inner.access());
         }
 
         generateRun();
@@ -267,16 +262,12 @@ final class HirEmitter {
         }
         entries.drainPendingMethods();
         constantPool.emitClinit(classWriter);
-
-        classWriter.visitEnd();
         Map<String, byte[]> classes = new LinkedHashMap<>();
         classes.put(className, classWriter.toByteArray());
         for (InterfaceGen iface : interfaceGens.values()) {
-            iface.writer.visitEnd();
             classes.put(iface.name, iface.writer.toByteArray());
         }
         for (ClassGen gen : classGens.values()) {
-            gen.writer.visitEnd();
             classes.put(gen.name, gen.writer.toByteArray());
         }
         return classes;
@@ -382,7 +373,7 @@ final class HirEmitter {
     // ---------------------------------------------------------------- method lifecycle
 
     void beginMethod(
-            ClassWriter writer,
+            JvmClassBuilder writer,
             int ownerId,
             int access,
             String name,
@@ -390,12 +381,11 @@ final class HirEmitter {
             int firstFreeLocal,
             int ns,
             List<HirVar> captured) {
-        MethodVisitor mv = writer.visitMethod(access, name, descriptor, null, null);
-        mv.visitCode();
+        JvmCodeWriter mv = writer.beginMethod(access, name, descriptor);
         ctx.reset(mv, ownerId, firstFreeLocal, ns, captured);
         ctx.currentWriter = writer;
         ctx.currentMethodName = name;
-        String ownerClass = writerClassNames.getOrDefault(writer, className);
+        String ownerClass = writer.internalName() != null ? writer.internalName() : className;
         debugEmitter.beginMethod(ownerClass, name);
         localVars.beginMethod(ctx);
         if ((access & ACC_STATIC) == 0 && ownerClass != null) {
@@ -414,7 +404,7 @@ final class HirEmitter {
 
     void loadCurrentNamespace() {
         if (ctx.nsLocal >= 0) {
-            ctx.mv.visitVarInsn(ALOAD, ctx.nsLocal);
+            ctx.mv.aload(ctx.nsLocal);
         } else if (ctx.lazyFrameNs) {
             entries.loadClosure();
         } else {
@@ -429,7 +419,7 @@ final class HirEmitter {
         entries.ensureFunctionScheduled(fn);
     }
 
-    void emitCompiledMethodConstant(MethodVisitor mv, HirFunction fn, ClassGen gen) {
+    void emitCompiledMethodConstant(JvmCodeWriter mv, HirFunction fn, ClassGen gen) {
         ensureFunctionScheduled(fn);
         String targetDesc =
                 fn.hasSpec() ? nominalTypes.methodSpecDescriptor(fn) : METHOD_DESCRIPTOR;
@@ -437,9 +427,9 @@ final class HirEmitter {
     }
 
     void emitMethodOverloadSetConstant(
-            MethodVisitor mv, HirExpr.MakeOverloadSet mos, ClassGen gen) {
+            JvmCodeWriter mv, HirExpr.MakeOverloadSet mos, ClassGen gen) {
         List<HirExpr> ops = mos.operands();
-        ConstantDynamic[] condies = new ConstantDynamic[ops.size()];
+        DynamicConstantDesc<?>[] condies = new DynamicConstantDesc<?>[ops.size()];
         for (int i = 0; i < ops.size(); i++) {
             HirExpr.FunctionRef ref = (HirExpr.FunctionRef) ops.get(i);
             HirFunction fn = module.function(ref.functionId());
@@ -498,7 +488,7 @@ final class HirEmitter {
 
     void statements(List<HirExpr> statements) {
         if (statements.isEmpty()) {
-            ctx.mv.visitInsn(ACONST_NULL);
+            ctx.mv.aconst_null();
             ctx.stackKind = PrimitiveKind.NONE;
             return;
         }
@@ -737,12 +727,8 @@ final class HirEmitter {
         ctx.line(cv.meta().line());
         String methodName = "check" + convSuffix(from) + "To" + convSuffix(to);
         String methodDesc = "(" + jvmDescriptor(from) + "Ljava/lang/String;)" + jvmDescriptor(to);
-        ctx.mv.visitMethodInsn(
-                INVOKESTATIC,
-                "org/babblelang/runtime/jvm/natives/ConvertFunction",
-                methodName,
-                methodDesc,
-                false);
+        ctx.mv.invokestatic(
+                "org/babblelang/runtime/jvm/natives/ConvertFunction", methodName, methodDesc);
         ctx.stackKind = to;
         if (cv.meta().checkedType() != null) {
             controlOps.checkType(cv.meta().checkedType());
@@ -763,36 +749,36 @@ final class HirEmitter {
     }
 
     private static void emitRawPrimitiveConvert(
-            MethodVisitor mv, PrimitiveKind from, PrimitiveKind to) {
+            JvmCodeWriter mv, PrimitiveKind from, PrimitiveKind to) {
         if (from == to) {
             return;
         }
         if (from == PrimitiveKind.FLOAT) {
-            mv.visitInsn(F2D);
+            mv.insn(Opcode.F2D);
             return;
         }
         if (from == PrimitiveKind.LONG) {
             if (to == PrimitiveKind.FLOAT) {
-                mv.visitInsn(L2F);
+                mv.insn(Opcode.L2F);
                 return;
             }
             if (to == PrimitiveKind.DOUBLE) {
-                mv.visitInsn(L2D);
+                mv.insn(Opcode.L2D);
                 return;
             }
-            mv.visitInsn(L2I);
+            mv.insn(Opcode.L2I);
         }
         switch (to) {
-            case BYTE -> mv.visitInsn(I2B);
+            case BYTE -> mv.insn(Opcode.I2B);
             case SHORT -> {
                 if (from != PrimitiveKind.BYTE) {
-                    mv.visitInsn(I2S);
+                    mv.insn(Opcode.I2S);
                 }
             }
-            case CHAR -> mv.visitInsn(I2C);
-            case LONG -> mv.visitInsn(I2L);
-            case FLOAT -> mv.visitInsn(I2F);
-            case DOUBLE -> mv.visitInsn(I2D);
+            case CHAR -> mv.insn(Opcode.I2C);
+            case LONG -> mv.insn(Opcode.I2L);
+            case FLOAT -> mv.insn(Opcode.I2F);
+            case DOUBLE -> mv.insn(Opcode.I2D);
             default -> {}
         }
     }
@@ -801,7 +787,7 @@ final class HirEmitter {
         if (from == to) {
             return;
         }
-        MethodVisitor mv = ctx.mv;
+        JvmCodeWriter mv = ctx.mv;
         if (to == PrimitiveKind.NONE) {
             boxOn(mv, from);
         } else if (from == PrimitiveKind.NONE) {
@@ -817,7 +803,7 @@ final class HirEmitter {
         if (rank < 0) {
             return;
         }
-        MethodVisitor mv = ctx.mv;
+        JvmCodeWriter mv = ctx.mv;
         PrimitiveKind target = targetKindForRank(rank);
         if (ctx.stackKind.isPrimitive() && target != PrimitiveKind.NONE) {
             convertStack(ctx.stackKind, target);
@@ -827,22 +813,12 @@ final class HirEmitter {
             if (emitPrimitiveWidening(mv, ctx.stackKind, PrimitiveKind.DOUBLE)) {
                 ctx.stackKind = PrimitiveKind.DOUBLE;
             } else if (ctx.stackKind == PrimitiveKind.NONE) {
-                mv.visitMethodInsn(
-                        INVOKESTATIC,
-                        VALUES,
-                        "toDouble",
-                        "(Ljava/lang/Object;)Ljava/lang/Object;",
-                        false);
+                mv.invokestatic(VALUES, "toDouble", "(Ljava/lang/Object;)Ljava/lang/Object;");
             }
         } else {
             boxOn(mv, ctx.stackKind);
             ConstantPool.pushInt(mv, rank);
-            mv.visitMethodInsn(
-                    INVOKESTATIC,
-                    VALUES,
-                    "widenNumeric",
-                    "(Ljava/lang/Object;I)Ljava/lang/Object;",
-                    false);
+            mv.invokestatic(VALUES, "widenNumeric", "(Ljava/lang/Object;I)Ljava/lang/Object;");
             ctx.stackKind = PrimitiveKind.NONE;
         }
     }
@@ -855,33 +831,28 @@ final class HirEmitter {
 
     private void emitIntParseFallback(HirExpr.IntParseFallback f) {
         ctx.line(f.meta().line());
-        ctx.mv.visitLdcInsn(f.text());
-        ctx.mv.visitMethodInsn(
-                INVOKESTATIC, "java/lang/Integer", "parseInt", "(Ljava/lang/String;)I", false);
+        ctx.mv.ldc(f.text());
+        ctx.mv.invokestatic("java/lang/Integer", "parseInt", "(Ljava/lang/String;)I");
         ctx.stackKind = PrimitiveKind.INT;
     }
 
     private void emitCoreCollectionRef(HirExpr.CoreCollectionRef r) {
         ctx.line(r.meta().line());
-        ctx.mv.visitLdcInsn(r.collectionKind());
-        ctx.mv.visitMethodInsn(
-                INVOKESTATIC,
+        ctx.mv.ldc(r.collectionKind());
+        ctx.mv.invokestatic(
                 RUNTIME + "CoreCollections",
                 "constructor",
-                "(Ljava/lang/String;)L" + RUNTIME + "Callable;",
-                false);
+                "(Ljava/lang/String;)L" + RUNTIME + "Callable;");
         ctx.stackKind = PrimitiveKind.NONE;
     }
 
     private void emitCoreExceptionRef(HirExpr.CoreExceptionRef r) {
         ctx.line(r.meta().line());
-        ctx.mv.visitLdcInsn(Type.getType(org.babblelang.runtime.jvm.BabbleException.class));
-        ctx.mv.visitMethodInsn(
-                INVOKESTATIC,
+        ctx.mv.ldc(classDesc(org.babblelang.runtime.jvm.BabbleException.class));
+        ctx.mv.invokestatic(
                 "org/babblelang/runtime/jvm/natives/java/JavaClass",
                 "of",
-                "(Ljava/lang/Class;)Lorg/babblelang/runtime/jvm/natives/java/JavaClass;",
-                false);
+                "(Ljava/lang/Class;)Lorg/babblelang/runtime/jvm/natives/java/JavaClass;");
         ctx.stackKind = PrimitiveKind.NONE;
     }
 
@@ -889,7 +860,7 @@ final class HirEmitter {
     // values
 
     private void emitFunctionRef(HirExpr.FunctionRef ref) {
-        MethodVisitor mv = ctx.mv;
+        JvmCodeWriter mv = ctx.mv;
         HirFunction fn = module.function(ref.functionId());
         if (fn.isCompiledClassMethod()) {
             ClassGen owner = classGens.get(fn.ownerClassId());
@@ -916,24 +887,21 @@ final class HirEmitter {
                 fn.hasSpec() ? nominalTypes.functionSpecDescriptor(fn, cf) : BODY_DESCRIPTOR;
         if (cf) {
             constantPool.emitFunctionMeta(mv, fn, ownerJvm, ownerIsIface, targetDesc, true);
-            mv.visitMethodInsn(
-                    INVOKESTATIC,
+            mv.invokestatic(
                     COMPILED_FUNCTION,
                     "create",
-                    "(L" + CALLABLE_HANDLES_META + ";)L" + COMPILED_FUNCTION + ";",
-                    false);
+                    "(L" + CALLABLE_HANDLES_META + ";)L" + COMPILED_FUNCTION + ";");
             ctx.stackKind = PrimitiveKind.NONE;
             return;
         }
         constantPool.emitFunctionMeta(mv, fn, ownerJvm, ownerIsIface, targetDesc, false);
         if (ctx.nsLocal < 0 && !ctx.lazyFrameNs) {
-            mv.visitInsn(ACONST_NULL);
+            mv.aconst_null();
         } else {
             loadCurrentNamespace();
         }
         if (fn.capturedVars().isEmpty()) {
-            mv.visitMethodInsn(
-                    INVOKESTATIC,
+            mv.invokestatic(
                     COMPILED_FUNCTION,
                     "create",
                     "(L"
@@ -942,12 +910,10 @@ final class HirEmitter {
                             + NAMESPACE
                             + ";)L"
                             + COMPILED_FUNCTION
-                            + ";",
-                    false);
+                            + ";");
         } else {
             frameVars.capturedCells(fn.capturedVars());
-            mv.visitMethodInsn(
-                    INVOKESTATIC,
+            mv.invokestatic(
                     COMPILED_FUNCTION,
                     "create",
                     "(L"
@@ -956,8 +922,7 @@ final class HirEmitter {
                             + NAMESPACE
                             + ";[Ljava/lang/Object;)L"
                             + COMPILED_FUNCTION
-                            + ";",
-                    false);
+                            + ";");
         }
         ctx.stackKind = PrimitiveKind.NONE;
     }
@@ -1169,7 +1134,7 @@ final class HirEmitter {
     }
 
     private void emitClassExpr(HirExpr.ClassExpr expr) {
-        MethodVisitor mv = ctx.mv;
+        JvmCodeWriter mv = ctx.mv;
         HirClass cls = module.clazz(expr.classId());
         ClassGen gen = classGens.get(cls.id());
         if (cls.isEnum() && gen != null) {
@@ -1190,8 +1155,7 @@ final class HirEmitter {
                 emitInterpretedInstanceFactory();
             }
             ctx.line(expr.meta().line());
-            mv.visitMethodInsn(
-                    INVOKESTATIC,
+            mv.invokestatic(
                     BABBLE_CLASS,
                     "object",
                     "(L"
@@ -1202,16 +1166,14 @@ final class HirEmitter {
                             + CLASS_BODY
                             + ";[Ljava/lang/Object;L"
                             + INSTANCE_FACTORY
-                            + ";)Ljava/lang/Object;",
-                    false);
+                            + ";)Ljava/lang/Object;");
         } else if (multiCtor) {
             if (gen != null && !gen.usesDirectCtorInit() && !gen.hasHeaderInitFields()) {
                 emitInstanceFactory(gen);
             } else {
-                mv.visitInsn(ACONST_NULL);
+                mv.aconst_null();
             }
-            mv.visitMethodInsn(
-                    INVOKESTATIC,
+            mv.invokestatic(
                     CLASSES,
                     "newClass",
                     "(L"
@@ -1224,8 +1186,7 @@ final class HirEmitter {
                             + INSTANCE_FACTORY
                             + ";)L"
                             + BABBLE_CLASS
-                            + ";",
-                    false);
+                            + ";");
             storeCompiledClassStatic(gen);
             emitStaticBlock(cls.staticBlock());
             finishCompiledClassRegistration(gen);
@@ -1234,15 +1195,14 @@ final class HirEmitter {
                 if (gen.usesDirectCtorInit()
                         || gen.hasHeaderInitFields()
                         || cls.isFastConstructor(0)) {
-                    mv.visitInsn(ACONST_NULL);
+                    mv.aconst_null();
                 } else {
                     emitInstanceFactory(gen);
                 }
             } else {
                 emitInterpretedInstanceFactory();
             }
-            mv.visitMethodInsn(
-                    INVOKESTATIC,
+            mv.invokestatic(
                     CLASSES,
                     "newClass",
                     "(L"
@@ -1255,8 +1215,7 @@ final class HirEmitter {
                             + INSTANCE_FACTORY
                             + ";)L"
                             + BABBLE_CLASS
-                            + ";",
-                    false);
+                            + ";");
             storeCompiledClassStatic(gen);
             emitStaticBlock(cls.staticBlock());
             finishCompiledClassRegistration(gen);
@@ -1268,19 +1227,16 @@ final class HirEmitter {
         if (gen == null) {
             return;
         }
-        MethodVisitor mv = ctx.mv;
-        mv.visitInsn(DUP);
+        JvmCodeWriter mv = ctx.mv;
+        mv.dup();
         if (gen.singletonBabbleClass) {
-            mv.visitFieldInsn(
-                    GETSTATIC, gen.name, "$babble$class$static", "L" + BABBLE_CLASS + ";");
-            mv.visitMethodInsn(
-                    INVOKESTATIC,
+            mv.getstatic(gen.name, "$babble$class$static", "L" + BABBLE_CLASS + ";");
+            mv.invokestatic(
                     CLASSES,
                     "chooseSingleton",
-                    "(L" + BABBLE_CLASS + ";L" + BABBLE_CLASS + ";)L" + BABBLE_CLASS + ";",
-                    false);
+                    "(L" + BABBLE_CLASS + ";L" + BABBLE_CLASS + ";)L" + BABBLE_CLASS + ";");
         }
-        mv.visitFieldInsn(PUTSTATIC, gen.name, "$babble$class$static", "L" + BABBLE_CLASS + ";");
+        mv.putstatic(gen.name, "$babble$class$static", "L" + BABBLE_CLASS + ";");
     }
 
     private void finishCompiledClassRegistration(ClassGen gen) {
@@ -1291,11 +1247,10 @@ final class HirEmitter {
             registerCompiledClassInRuntime(gen);
             return;
         }
-        MethodVisitor mv = ctx.mv;
-        mv.visitFieldInsn(GETSTATIC, gen.name, "$babble$class$static", "L" + BABBLE_CLASS + ";");
-        mv.visitLdcInsn(org.objectweb.asm.Type.getObjectType(gen.name));
-        mv.visitMethodInsn(
-                INVOKESTATIC,
+        JvmCodeWriter mv = ctx.mv;
+        mv.getstatic(gen.name, "$babble$class$static", "L" + BABBLE_CLASS + ";");
+        mv.ldc(JvmClassHierarchy.classDescOf(gen.name));
+        mv.invokestatic(
                 CLASSES,
                 "publishSingleton",
                 "(L"
@@ -1304,24 +1259,21 @@ final class HirEmitter {
                         + BABBLE_CLASS
                         + ";Ljava/lang/Class;)L"
                         + BABBLE_CLASS
-                        + ";",
-                false);
+                        + ";");
     }
 
     void registerCompiledClassInRuntime(ClassGen gen) {
         if (gen == null) {
             return;
         }
-        MethodVisitor mv = ctx.mv;
-        mv.visitInsn(DUP);
-        mv.visitLdcInsn(org.objectweb.asm.Type.getObjectType(gen.name));
-        mv.visitInsn(SWAP);
-        mv.visitMethodInsn(
-                INVOKESTATIC,
+        JvmCodeWriter mv = ctx.mv;
+        mv.dup();
+        mv.ldc(JvmClassHierarchy.classDescOf(gen.name));
+        mv.swap();
+        mv.invokestatic(
                 SCRIPT_RUNTIME,
                 "registerCompiledClass",
-                "(Ljava/lang/Class;L" + BABBLE_CLASS + ";)V",
-                false);
+                "(Ljava/lang/Class;L" + BABBLE_CLASS + ";)V");
     }
 
     private void emitEnumClassExpr(HirExpr.ClassExpr expr, HirClass cls, ClassGen gen) {
@@ -1329,25 +1281,23 @@ final class HirEmitter {
             EnumClassGen.emitPerEvalClassExpr(this, expr, cls, gen);
             return;
         }
-        MethodVisitor mv = ctx.mv;
+        JvmCodeWriter mv = ctx.mv;
         String enumJvm = gen.name;
         org.babblelang.ir.hir.HirEnumInfo info = cls.enumInfo();
-        Label alreadyInit = new Label();
-        mv.visitFieldInsn(GETSTATIC, enumJvm, "$babble$enum$ready", "L" + BABBLE_CLASS + ";");
-        mv.visitInsn(DUP);
-        mv.visitJumpInsn(IFNONNULL, alreadyInit);
-        mv.visitInsn(POP);
+        JvmLabel alreadyInit = new JvmLabel();
+        mv.getstatic(enumJvm, "$babble$enum$ready", "L" + BABBLE_CLASS + ";");
+        mv.dup();
+        mv.ifnonnull(alreadyInit);
+        mv.pop();
 
         // 1. Create BabbleClass for this enum (singleton per declaration site).
         constantPool.emitClassShape(mv, cls.shape());
         loadCurrentNamespace();
-        mv.visitFieldInsn(GETSTATIC, ARGUMENTS, "NONE", "[Ljava/lang/Object;");
-        mv.visitFieldInsn(
-                GETSTATIC, RUNTIME + "EnumRuntime", "CANNOT_INSTANTIATE", "L" + CLASS_BODY + ";");
+        mv.getstatic(ARGUMENTS, "NONE", "[Ljava/lang/Object;");
+        mv.getstatic(RUNTIME + "EnumRuntime", "CANNOT_INSTANTIATE", "L" + CLASS_BODY + ";");
         emitTypeRefs(cls.implementedTypes());
-        mv.visitInsn(ACONST_NULL);
-        mv.visitMethodInsn(
-                INVOKESTATIC,
+        mv.aconst_null();
+        mv.invokestatic(
                 CLASSES,
                 "newClass",
                 "(L"
@@ -1360,25 +1310,23 @@ final class HirEmitter {
                         + INSTANCE_FACTORY
                         + ";)L"
                         + BABBLE_CLASS
-                        + ";",
-                false);
+                        + ";");
 
         // 2. Bind $babble$class/$babble$rt on all constants and register static members.
-        mv.visitInsn(DUP);
-        mv.visitMethodInsn(
-                INVOKESTATIC, enumJvm, "$bindRuntime", "(L" + BABBLE_CLASS + ";)V", false);
+        mv.dup();
+        mv.invokestatic(enumJvm, "$bindRuntime", "(L" + BABBLE_CLASS + ";)V");
 
         // 3. Evaluate runtime constant initializers (when not all compile-time scalar literals).
         EnumClassGen.emitSharedValueInits(this, expr, info, enumJvm);
 
         // 4. Bind $babble$class$static so enum constant methods work inside static (...), run
         // optional static block, then mark $babble$enum$ready only after static (...) completes.
-        mv.visitInsn(DUP);
-        mv.visitFieldInsn(PUTSTATIC, enumJvm, "$babble$class$static", "L" + BABBLE_CLASS + ";");
+        mv.dup();
+        mv.putstatic(enumJvm, "$babble$class$static", "L" + BABBLE_CLASS + ";");
         emitStaticBlock(cls.staticBlock());
-        mv.visitInsn(DUP);
-        mv.visitFieldInsn(PUTSTATIC, enumJvm, "$babble$enum$ready", "L" + BABBLE_CLASS + ";");
-        mv.visitLabel(alreadyInit);
+        mv.dup();
+        mv.putstatic(enumJvm, "$babble$enum$ready", "L" + BABBLE_CLASS + ";");
+        mv.labelBinding(alreadyInit);
         registerCompiledClassInRuntime(gen);
         ctx.stackKind = PrimitiveKind.NONE;
     }
@@ -1416,7 +1364,7 @@ final class HirEmitter {
     }
 
     private void emitEnumConstRef(HirExpr.EnumConstRef e) {
-        MethodVisitor mv = ctx.mv;
+        JvmCodeWriter mv = ctx.mv;
         if (e.receiver() != null && !isPureEnumTypeReceiver(e.receiver())) {
             emitExpr(e.receiver());
             popOn(mv, ctx.stackKind);
@@ -1427,30 +1375,29 @@ final class HirEmitter {
                         : (e.classId() >= 0 && classGens.containsKey(e.classId())
                                 ? classGens.get(e.classId()).name
                                 : resolveEnumJvmName(e.typeId()));
-        mv.visitFieldInsn(GETSTATIC, enumJvm, e.constantName(), "L" + enumJvm + ";");
+        mv.getstatic(enumJvm, e.constantName(), "L" + enumJvm + ";");
         ctx.stackKind = PrimitiveKind.NONE;
     }
 
     private void emitEnumOp(HirExpr.EnumOp e) {
-        MethodVisitor mv = ctx.mv;
+        JvmCodeWriter mv = ctx.mv;
         String enumJvm = resolveEnumJvmName(e.typeId());
         switch (e.op()) {
             case NAME -> {
                 emitBoxed(e.receiver());
-                mv.visitTypeInsn(CHECKCAST, "java/lang/Enum");
-                mv.visitMethodInsn(
-                        INVOKEVIRTUAL, "java/lang/Enum", "name", "()Ljava/lang/String;", false);
+                mv.checkcast("java/lang/Enum");
+                mv.invokevirtual("java/lang/Enum", "name", "()Ljava/lang/String;");
                 ctx.stackKind = PrimitiveKind.NONE;
             }
             case ORDINAL -> {
                 emitBoxed(e.receiver());
-                mv.visitTypeInsn(CHECKCAST, "java/lang/Enum");
-                mv.visitMethodInsn(INVOKEVIRTUAL, "java/lang/Enum", "ordinal", "()I", false);
+                mv.checkcast("java/lang/Enum");
+                mv.invokevirtual("java/lang/Enum", "ordinal", "()I");
                 ctx.stackKind = PrimitiveKind.INT;
             }
             case VALUE -> {
                 emitBoxed(e.receiver());
-                mv.visitTypeInsn(CHECKCAST, enumJvm);
+                mv.checkcast(enumJvm);
                 // An enum of another module may have per-evaluation values: read through $value().
                 HirEnumInfo local = localEnumInfo(e.typeId());
                 EnumClassGen.emitReadValue(
@@ -1465,7 +1412,7 @@ final class HirEmitter {
                     emitExpr(e.receiver());
                     popOn(mv, ctx.stackKind);
                 }
-                mv.visitMethodInsn(INVOKESTATIC, enumJvm, "m$values", "()Ljava/util/List;", false);
+                mv.invokestatic(enumJvm, "m$values", "()Ljava/util/List;");
                 ctx.stackKind = PrimitiveKind.NONE;
             }
             case VALUE_OF -> {
@@ -1474,13 +1421,8 @@ final class HirEmitter {
                     popOn(mv, ctx.stackKind);
                 }
                 emitBoxed(e.arg());
-                mv.visitTypeInsn(CHECKCAST, "java/lang/String");
-                mv.visitMethodInsn(
-                        INVOKESTATIC,
-                        enumJvm,
-                        "m$valueOf",
-                        "(Ljava/lang/String;)L" + enumJvm + ";",
-                        false);
+                mv.checkcast("java/lang/String");
+                mv.invokestatic(enumJvm, "m$valueOf", "(Ljava/lang/String;)L" + enumJvm + ";");
                 ctx.stackKind = PrimitiveKind.NONE;
             }
             case FROM_VALUE -> {
@@ -1489,28 +1431,25 @@ final class HirEmitter {
                     popOn(mv, ctx.stackKind);
                 }
                 emitAs(e.arg(), e.valueKind());
-                mv.visitMethodInsn(
-                        INVOKESTATIC,
+                mv.invokestatic(
                         enumJvm,
                         "m$fromValue",
-                        "(" + jvmDescriptor(e.valueKind()) + ")L" + enumJvm + ";",
-                        false);
+                        "(" + jvmDescriptor(e.valueKind()) + ")L" + enumJvm + ";");
                 ctx.stackKind = PrimitiveKind.NONE;
             }
             case COMPARE_TO -> {
                 emitBoxed(e.receiver());
-                mv.visitTypeInsn(CHECKCAST, "java/lang/Enum");
+                mv.checkcast("java/lang/Enum");
                 emitBoxed(e.arg());
-                mv.visitTypeInsn(CHECKCAST, "java/lang/Enum");
-                mv.visitMethodInsn(
-                        INVOKEVIRTUAL, "java/lang/Enum", "compareTo", "(Ljava/lang/Enum;)I", false);
+                mv.checkcast("java/lang/Enum");
+                mv.invokevirtual("java/lang/Enum", "compareTo", "(Ljava/lang/Enum;)I");
                 ctx.stackKind = PrimitiveKind.INT;
             }
         }
     }
 
     private void classValueArguments(HirClass cls) {
-        MethodVisitor mv = ctx.mv;
+        JvmCodeWriter mv = ctx.mv;
         ClassShape shape = cls.shape();
         String[] methods = entries.scheduleClassConstructors(cls);
 
@@ -1521,7 +1460,7 @@ final class HirEmitter {
     }
 
     private void classValueMultiCtorArguments(HirClass cls) {
-        MethodVisitor mv = ctx.mv;
+        JvmCodeWriter mv = ctx.mv;
         ClassShape shape = cls.shape();
         String[] methods = entries.scheduleClassConstructors(cls);
 
@@ -1529,17 +1468,17 @@ final class HirEmitter {
         loadCurrentNamespace();
         frameVars.capturedCells(cls.capturedVars());
         ConstantPool.pushInt(mv, methods.length);
-        mv.visitTypeInsn(ANEWARRAY, CLASS_BODY);
+        mv.anewarray(CLASS_BODY);
         for (int k = 0; k < methods.length; k++) {
-            mv.visitInsn(DUP);
+            mv.dup();
             ConstantPool.pushInt(mv, k);
             emitConstructorClassBody(mv, cls, k, methods[k]);
-            mv.visitInsn(AASTORE);
+            mv.aastore();
         }
     }
 
     private void emitConstructorClassBody(
-            MethodVisitor mv, HirClass cls, int ctorIndex, String clsMethod) {
+            JvmCodeWriter mv, HirClass cls, int ctorIndex, String clsMethod) {
         ClassGen gen = classGens.get(cls.id());
         if (clsMethod == null && gen != null) {
             List<HirParam> params =
@@ -1571,8 +1510,7 @@ final class HirEmitter {
                     gen.singletonBabbleClass);
         } else {
             constantPool.emitClassBody(
-                    mv,
-                    new Handle(H_INVOKESTATIC, className, clsMethod, CLASS_BODY_DESCRIPTOR, false));
+                    mv, staticHandle(className, clsMethod, CLASS_BODY_DESCRIPTOR));
         }
     }
 
@@ -1586,34 +1524,29 @@ final class HirEmitter {
 
     private void emitInstanceFactoryFor(String instanceJvmName, boolean singletonBabbleClass) {
         String initDesc = singletonBabbleClass ? "()V" : "(L" + BABBLE_CLASS + ";)V";
-        constantPool.emitInstanceFactory(
-                ctx.mv, new Handle(H_NEWINVOKESPECIAL, instanceJvmName, "<init>", initDesc, false));
+        constantPool.emitInstanceFactory(ctx.mv, constructorHandle(instanceJvmName, initDesc));
     }
 
     private void emitInterfaceExpr(HirExpr.InterfaceExpr expr) {
-        MethodVisitor mv = ctx.mv;
+        JvmCodeWriter mv = ctx.mv;
         HirInterface iface = module.iface(expr.interfaceId());
         constantPool.emitClassShape(mv, iface.shape());
         emitTypeRefs(iface.extendedTypes());
-        mv.visitMethodInsn(
-                INVOKESTATIC,
+        mv.invokestatic(
                 CLASSES,
                 "newInterface",
-                "(L" + CLASS_SHAPE + ";[Ljava/lang/Object;)L" + BABBLE_INTERFACE + ";",
-                false);
-        mv.visitInsn(DUP);
+                "(L" + CLASS_SHAPE + ";[Ljava/lang/Object;)L" + BABBLE_INTERFACE + ";");
+        mv.dup();
         int ifaceLocal = ctx.newLocal();
-        mv.visitVarInsn(ASTORE, ifaceLocal);
+        mv.astore(ifaceLocal);
         loadCurrentNamespace();
-        mv.visitVarInsn(ALOAD, ifaceLocal);
-        mv.visitMethodInsn(
-                INVOKESTATIC,
+        mv.aload(ifaceLocal);
+        mv.invokestatic(
                 CLASSES,
                 "interfaceScope",
-                "(L" + NAMESPACE + ";L" + BABBLE_INTERFACE + ";)L" + NAMESPACE + ";",
-                false);
+                "(L" + NAMESPACE + ";L" + BABBLE_INTERFACE + ";)L" + NAMESPACE + ";");
         int namespace = ctx.newLocal();
-        mv.visitVarInsn(ASTORE, namespace);
+        mv.astore(namespace);
         withNamespace(namespace, () -> statements(iface.body()));
         popOn(mv, ctx.stackKind);
         emitStaticBlock(iface.staticBlock());
@@ -1624,29 +1557,27 @@ final class HirEmitter {
         if (block == null) {
             return;
         }
-        MethodVisitor mv = ctx.mv;
-        mv.visitInsn(DUP);
+        JvmCodeWriter mv = ctx.mv;
+        mv.dup();
         int type = ctx.newLocal();
-        mv.visitVarInsn(ASTORE, type);
+        mv.astore(type);
         int outerTarget = ctx.staticTarget;
         ctx.staticTarget = type;
         if (block.namespaceScope()) {
             loadCurrentNamespace();
-            mv.visitVarInsn(ALOAD, type);
-            mv.visitMethodInsn(
-                    INVOKESTATIC,
+            mv.aload(type);
+            mv.invokestatic(
                     CLASSES,
                     "staticScope",
-                    "(L" + NAMESPACE + ";L" + RUNTIME + "BabbleType;)L" + NAMESPACE + ";",
-                    false);
+                    "(L" + NAMESPACE + ";L" + RUNTIME + "BabbleType;)L" + NAMESPACE + ";");
             int namespace = ctx.newLocal();
-            mv.visitVarInsn(ASTORE, namespace);
+            mv.astore(namespace);
             withNamespace(namespace, () -> statements(block.body()));
         } else {
             inFrameScope(() -> {
                 for (HirVar variable : declareVariables(block.declaredVars())) {
                     if (variable.kind() == VariableKind.THIS && variable.used()) {
-                        mv.visitVarInsn(ALOAD, type);
+                        mv.aload(type);
                         initVariable(variable, PrimitiveKind.NONE);
                     }
                 }
@@ -1659,19 +1590,19 @@ final class HirEmitter {
     }
 
     void emitTypeRefs(List<HirTypeRef> types) {
-        MethodVisitor mv = ctx.mv;
+        JvmCodeWriter mv = ctx.mv;
         ConstantPool.pushInt(mv, types.size());
-        mv.visitTypeInsn(ANEWARRAY, OBJECT);
+        mv.anewarray(OBJECT);
         for (int i = 0; i < types.size(); i++) {
-            mv.visitInsn(DUP);
+            mv.dup();
             ConstantPool.pushInt(mv, i);
             emitTypeRef(types.get(i));
-            mv.visitInsn(AASTORE);
+            mv.aastore();
         }
     }
 
     void emitTypeRef(HirTypeRef typeRef) {
-        MethodVisitor mv = ctx.mv;
+        JvmCodeWriter mv = ctx.mv;
         List<String> ids = typeRef.path();
         ctx.line(typeRef.line());
         if (typeRef.rootVar() == null
@@ -1681,12 +1612,10 @@ final class HirEmitter {
                         || "Allocator".equals(ids.get(0)))) {
             ConstantPool.pushString(mv, ids.get(0));
             ConstantPool.pushString(mv, sourceName);
-            mv.visitMethodInsn(
-                    INVOKESTATIC,
+            mv.invokestatic(
                     CLASSES,
                     "preludeAtomType",
-                    "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/Object;",
-                    false);
+                    "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/Object;");
             ctx.stackKind = PrimitiveKind.NONE;
             return;
         }
@@ -1694,23 +1623,17 @@ final class HirEmitter {
         convertStack(ctx.stackKind, PrimitiveKind.NONE);
         StringBuilder text = new StringBuilder(ids.get(0));
         for (int i = 1; i < ids.size(); i++) {
-            mv.visitLdcInsn(ids.get(i));
+            mv.ldc(ids.get(i));
             ConstantPool.pushString(mv, text.toString());
-            mv.visitMethodInsn(
-                    INVOKESTATIC,
+            mv.invokestatic(
                     RUNTIME + "Members",
                     "select",
-                    "(Ljava/lang/Object;Ljava/lang/String;Ljava/lang/String;)Ljava/lang/Object;",
-                    false);
+                    "(Ljava/lang/Object;Ljava/lang/String;Ljava/lang/String;)Ljava/lang/Object;");
             text.append('.').append(ids.get(i));
         }
         ConstantPool.pushString(mv, typeRef.text());
-        mv.visitMethodInsn(
-                INVOKESTATIC,
-                CLASSES,
-                "type",
-                "(Ljava/lang/Object;Ljava/lang/String;)Ljava/lang/Object;",
-                false);
+        mv.invokestatic(
+                CLASSES, "type", "(Ljava/lang/Object;Ljava/lang/String;)Ljava/lang/Object;");
         ctx.stackKind = PrimitiveKind.NONE;
     }
 
@@ -1735,12 +1658,10 @@ final class HirEmitter {
                 "notAssignable".equals(nullErrorFactory) ? "requireAssignable" : "requireScope";
         ctx.line(lineAt);
         ConstantPool.pushString(ctx.mv, recvText);
-        ctx.mv.visitMethodInsn(
-                INVOKESTATIC,
+        ctx.mv.invokestatic(
                 RUNTIME + "Receivers",
                 helper,
-                "(Ljava/lang/Object;Ljava/lang/String;)Ljava/lang/Object;",
-                false);
+                "(Ljava/lang/Object;Ljava/lang/String;)Ljava/lang/Object;");
         if (trackableVarId != null) {
             ctx.checkedNonNullVars.add(trackableVarId);
         }
@@ -1796,25 +1717,18 @@ final class HirEmitter {
             String internalTargetClass,
             String nullErrorFactory,
             Class<?> unwrapTargetClass) {
-        MethodVisitor mv = ctx.mv;
+        JvmCodeWriter mv = ctx.mv;
         emitBoxed(recvExpr);
         if (unwrap) {
             if (unwrapTargetClass != null && unwrapTargetClass.isInterface()) {
-                mv.visitLdcInsn(Type.getType(unwrapTargetClass));
+                mv.ldc(classDesc(unwrapTargetClass));
                 ctx.line(lineAt);
-                mv.visitMethodInsn(
-                        INVOKESTATIC,
+                mv.invokestatic(
                         RUNTIME + "Faces",
                         "toJava",
-                        "(Ljava/lang/Object;Ljava/lang/Class;)Ljava/lang/Object;",
-                        false);
+                        "(Ljava/lang/Object;Ljava/lang/Class;)Ljava/lang/Object;");
             } else {
-                mv.visitMethodInsn(
-                        INVOKESTATIC,
-                        VALUES,
-                        "unwrap",
-                        "(Ljava/lang/Object;)Ljava/lang/Object;",
-                        false);
+                mv.invokestatic(VALUES, "unwrap", "(Ljava/lang/Object;)Ljava/lang/Object;");
             }
         }
         HirExpr nullCheckExpr =
@@ -1829,7 +1743,7 @@ final class HirEmitter {
     }
 
     void emitJavaArgOnStack(HirExpr argExpr, Class<?> paramType, int lineAt) {
-        MethodVisitor mv = ctx.mv;
+        JvmCodeWriter mv = ctx.mv;
         PrimitiveKind pk = javaPrimitiveKind(paramType);
         if (pk != PrimitiveKind.NONE) {
             emitAs(argExpr, pk);
@@ -1838,23 +1752,21 @@ final class HirEmitter {
         PrimitiveKind argKind = argExpr.meta().kind();
         emitBoxed(argExpr);
         if (!argKind.isPrimitive()) {
-            mv.visitLdcInsn(Type.getType(paramType));
+            mv.ldc(classDesc(paramType));
             ctx.line(lineAt);
-            mv.visitMethodInsn(
-                    INVOKESTATIC,
+            mv.invokestatic(
                     RUNTIME + "Faces",
                     "toJava",
-                    "(Ljava/lang/Object;Ljava/lang/Class;)Ljava/lang/Object;",
-                    false);
+                    "(Ljava/lang/Object;Ljava/lang/Class;)Ljava/lang/Object;");
         }
         if (paramType != Object.class) {
-            mv.visitTypeInsn(CHECKCAST, Type.getInternalName(paramType));
+            mv.checkcast(internalName(paramType));
         }
         ctx.stackKind = PrimitiveKind.NONE;
     }
 
     int emitJavaArgToLocal(HirExpr argExpr, Class<?> paramType, int lineAt) {
-        MethodVisitor mv = ctx.mv;
+        JvmCodeWriter mv = ctx.mv;
         emitJavaArgOnStack(argExpr, paramType, lineAt);
         PrimitiveKind pk = javaPrimitiveKind(paramType);
         if (pk == PrimitiveKind.INT
@@ -1863,52 +1775,52 @@ final class HirEmitter {
                 || pk == PrimitiveKind.SHORT
                 || pk == PrimitiveKind.CHAR) {
             int slot = ctx.newLocal(pk);
-            mv.visitVarInsn(ISTORE, slot);
+            mv.istore(slot);
             return slot;
         }
         if (pk == PrimitiveKind.DOUBLE) {
             int slot = ctx.newLocal(PrimitiveKind.DOUBLE);
-            mv.visitVarInsn(DSTORE, slot);
+            mv.dstore(slot);
             return slot;
         }
         if (pk == PrimitiveKind.LONG) {
             int slot = ctx.newLocal(PrimitiveKind.LONG);
-            mv.visitVarInsn(LSTORE, slot);
+            mv.lstore(slot);
             return slot;
         }
         if (pk == PrimitiveKind.FLOAT) {
             int slot = ctx.newLocal(PrimitiveKind.FLOAT);
-            mv.visitVarInsn(FSTORE, slot);
+            mv.fstore(slot);
             return slot;
         }
         int slot = ctx.newLocal();
-        mv.visitVarInsn(ASTORE, slot);
+        mv.astore(slot);
         return slot;
     }
 
     void loadJavaLocal(Class<?> paramType, int slot) {
-        MethodVisitor mv = ctx.mv;
+        JvmCodeWriter mv = ctx.mv;
         if (paramType == int.class
                 || paramType == boolean.class
                 || paramType == byte.class
                 || paramType == short.class
                 || paramType == char.class) {
-            mv.visitVarInsn(ILOAD, slot);
+            mv.iload(slot);
         } else if (paramType == double.class) {
-            mv.visitVarInsn(DLOAD, slot);
+            mv.dload(slot);
         } else if (paramType == long.class) {
-            mv.visitVarInsn(LLOAD, slot);
+            mv.lload(slot);
         } else if (paramType == float.class) {
-            mv.visitVarInsn(FLOAD, slot);
+            mv.fload(slot);
         } else {
-            mv.visitVarInsn(ALOAD, slot);
+            mv.aload(slot);
         }
     }
 
     void emitJavaValueToBabbleStack(Class<?> type) {
-        MethodVisitor mv = ctx.mv;
+        JvmCodeWriter mv = ctx.mv;
         if (type == void.class) {
-            mv.visitInsn(ACONST_NULL);
+            mv.aconst_null();
             ctx.stackKind = PrimitiveKind.NONE;
             return;
         }
@@ -1918,12 +1830,7 @@ final class HirEmitter {
             return;
         }
         if (type == Object.class || type.isInterface()) {
-            mv.visitMethodInsn(
-                    INVOKESTATIC,
-                    VALUES,
-                    "fromJava",
-                    "(Ljava/lang/Object;)Ljava/lang/Object;",
-                    false);
+            mv.invokestatic(VALUES, "fromJava", "(Ljava/lang/Object;)Ljava/lang/Object;");
         }
         ctx.stackKind = PrimitiveKind.NONE;
     }

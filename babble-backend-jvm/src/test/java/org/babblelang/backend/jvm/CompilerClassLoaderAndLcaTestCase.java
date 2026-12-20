@@ -2,6 +2,9 @@ package org.babblelang.backend.jvm;
 
 import java.io.PrintWriter;
 import java.io.Writer;
+import java.lang.classfile.ClassFile;
+import java.lang.constant.ClassDesc;
+import java.lang.constant.MethodTypeDesc;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
 import java.util.Arrays;
@@ -13,28 +16,22 @@ import org.babblelang.runtime.jvm.Implicits;
 import org.babblelang.runtime.jvm.ScriptRuntime;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
-import org.objectweb.asm.ClassWriter;
-import org.objectweb.asm.MethodVisitor;
-import org.objectweb.asm.Opcodes;
 
 /**
  * Unit tests for compiler classloader and type-hierarchy internals: {@link CompositeClassLoader}
- * flattening and precedence, {@link ScriptClassWriter#getCommonSuperClass} graph LCA, and
- * child-{@link ClassLoader} SAM {@link Proxy} fallback.
+ * flattening and precedence, {@link JvmClassHierarchy#commonSuperClass} graph LCA, and child-{@link
+ * ClassLoader} SAM {@link Proxy} fallback.
  */
 public class CompilerClassLoaderAndLcaTestCase {
 
     private static byte[] emptyPublicClass(String internalName) {
-        ClassWriter cw = new ClassWriter(0);
-        cw.visit(
-                Opcodes.V25,
-                Opcodes.ACC_PUBLIC | Opcodes.ACC_SUPER,
-                internalName,
-                null,
-                "java/lang/Object",
-                null);
-        cw.visitEnd();
-        return cw.toByteArray();
+        return ClassFile.of()
+                .build(
+                        ClassDesc.ofInternalName(internalName),
+                        cb -> {
+                            cb.withVersion(ClassFile.JAVA_25_VERSION, 0);
+                            cb.withFlags(ClassFile.ACC_PUBLIC | ClassFile.ACC_SUPER);
+                        });
     }
 
     private static final class NamedLoader extends ClassLoader {
@@ -62,20 +59,22 @@ public class CompilerClassLoaderAndLcaTestCase {
 
         Class<?> defineChildSam() {
             String internalName = "org/babblelang/compiler/dynamic/ChildIntOp";
-            ClassWriter cw = new ClassWriter(0);
-            cw.visit(
-                    Opcodes.V25,
-                    Opcodes.ACC_PUBLIC | Opcodes.ACC_ABSTRACT | Opcodes.ACC_INTERFACE,
-                    internalName,
-                    null,
-                    "java/lang/Object",
-                    null);
-            MethodVisitor mv =
-                    cw.visitMethod(
-                            Opcodes.ACC_PUBLIC | Opcodes.ACC_ABSTRACT, "apply", "(I)I", null, null);
-            mv.visitEnd();
-            cw.visitEnd();
-            byte[] bytes = cw.toByteArray();
+            byte[] bytes =
+                    ClassFile.of()
+                            .build(
+                                    ClassDesc.ofInternalName(internalName),
+                                    cb -> {
+                                        cb.withVersion(ClassFile.JAVA_25_VERSION, 0);
+                                        cb.withFlags(
+                                                ClassFile.ACC_PUBLIC
+                                                        | ClassFile.ACC_ABSTRACT
+                                                        | ClassFile.ACC_INTERFACE);
+                                        cb.withMethod(
+                                                "apply",
+                                                MethodTypeDesc.ofDescriptor("(I)I"),
+                                                ClassFile.ACC_PUBLIC | ClassFile.ACC_ABSTRACT,
+                                                mb -> {});
+                                    });
             return defineClass(
                     "org.babblelang.compiler.dynamic.ChildIntOp", bytes, 0, bytes.length);
         }
@@ -83,30 +82,29 @@ public class CompilerClassLoaderAndLcaTestCase {
         Class<?> defineChildCaller(Class<?> sam) {
             String samInternal = sam.getName().replace('.', '/');
             String internalName = "org/babblelang/compiler/dynamic/ChildCaller";
-            ClassWriter cw = new ClassWriter(ClassWriter.COMPUTE_FRAMES | ClassWriter.COMPUTE_MAXS);
-            cw.visit(
-                    Opcodes.V25,
-                    Opcodes.ACC_PUBLIC | Opcodes.ACC_SUPER,
-                    internalName,
-                    null,
-                    "java/lang/Object",
-                    null);
-            MethodVisitor mv =
-                    cw.visitMethod(
-                            Opcodes.ACC_PUBLIC | Opcodes.ACC_STATIC,
-                            "call",
-                            "(L" + samInternal + ";I)I",
-                            null,
-                            null);
-            mv.visitCode();
-            mv.visitVarInsn(Opcodes.ALOAD, 0);
-            mv.visitVarInsn(Opcodes.ILOAD, 1);
-            mv.visitMethodInsn(Opcodes.INVOKEINTERFACE, samInternal, "apply", "(I)I", true);
-            mv.visitInsn(Opcodes.IRETURN);
-            mv.visitMaxs(0, 0);
-            mv.visitEnd();
-            cw.visitEnd();
-            byte[] bytes = cw.toByteArray();
+            byte[] bytes =
+                    ClassFile.of()
+                            .build(
+                                    ClassDesc.ofInternalName(internalName),
+                                    cb -> {
+                                        cb.withVersion(ClassFile.JAVA_25_VERSION, 0);
+                                        cb.withFlags(ClassFile.ACC_PUBLIC | ClassFile.ACC_SUPER);
+                                        cb.withMethodBody(
+                                                "call",
+                                                MethodTypeDesc.ofDescriptor(
+                                                        "(L" + samInternal + ";I)I"),
+                                                ClassFile.ACC_PUBLIC | ClassFile.ACC_STATIC,
+                                                code ->
+                                                        code.aload(0)
+                                                                .iload(1)
+                                                                .invokeinterface(
+                                                                        ClassDesc.ofInternalName(
+                                                                                samInternal),
+                                                                        "apply",
+                                                                        MethodTypeDesc.ofDescriptor(
+                                                                                "(I)I"))
+                                                                .ireturn());
+                                    });
             return defineClass(
                     "org.babblelang.compiler.dynamic.ChildCaller", bytes, 0, bytes.length);
         }
@@ -198,58 +196,58 @@ public class CompilerClassLoaderAndLcaTestCase {
         genClasses.put("gen/NumSub1", List.of("java/lang/Number"));
         genClasses.put("gen/NumSub2", List.of("java/lang/Number"));
 
-        ScriptClassWriter writer =
-                new ScriptClassWriter(
+        JvmClassHierarchy hierarchy =
+                new JvmClassHierarchy(
                         CompilerClassLoaderAndLcaTestCase.class.getClassLoader(),
                         script,
                         genClasses,
                         genIfaces);
 
         // Diamond interfaces & direct subtype
-        Assertions.assertEquals("gen/Base", writer.getCommonSuperClass("gen/Left", "gen/Right"));
-        Assertions.assertEquals("gen/Left", writer.getCommonSuperClass("gen/Leaf", "gen/Left"));
-        Assertions.assertEquals("gen/Left", writer.getCommonSuperClass("gen/Left", "gen/Leaf"));
-        Assertions.assertEquals("gen/Left", writer.getCommonSuperClass("gen/Spec1", "gen/Spec2"));
+        Assertions.assertEquals("gen/Base", hierarchy.commonSuperClass("gen/Left", "gen/Right"));
+        Assertions.assertEquals("gen/Left", hierarchy.commonSuperClass("gen/Leaf", "gen/Left"));
+        Assertions.assertEquals("gen/Left", hierarchy.commonSuperClass("gen/Left", "gen/Leaf"));
+        Assertions.assertEquals("gen/Left", hierarchy.commonSuperClass("gen/Spec1", "gen/Spec2"));
 
         // Ambiguous common superinterfaces collapse to Object
         Assertions.assertEquals(
-                "java/lang/Object", writer.getCommonSuperClass("gen/Fork1", "gen/Fork2"));
+                "java/lang/Object", hierarchy.commonSuperClass("gen/Fork1", "gen/Fork2"));
         Assertions.assertEquals(
-                "java/lang/Object", writer.getCommonSuperClass("gen/Base", "gen/OtherBase"));
+                "java/lang/Object", hierarchy.commonSuperClass("gen/Base", "gen/OtherBase"));
 
         // Plain compiled classes have java/lang/Object as their common superclass; classes sharing
         // Number merge on Number
-        Assertions.assertEquals(object, writer.getCommonSuperClass("gen/C1", "gen/C2"));
+        Assertions.assertEquals(object, hierarchy.commonSuperClass("gen/C1", "gen/C2"));
         Assertions.assertEquals(
-                "java/lang/Number", writer.getCommonSuperClass("gen/NumSub1", "gen/NumSub2"));
+                "java/lang/Number", hierarchy.commonSuperClass("gen/NumSub1", "gen/NumSub2"));
 
         // Mixed class & interface: returns interface iff class implements it, else Object
-        Assertions.assertEquals("gen/Left", writer.getCommonSuperClass("gen/C1", "gen/Left"));
-        Assertions.assertEquals("gen/Base", writer.getCommonSuperClass("gen/C1", "gen/Base"));
+        Assertions.assertEquals("gen/Left", hierarchy.commonSuperClass("gen/C1", "gen/Left"));
+        Assertions.assertEquals("gen/Base", hierarchy.commonSuperClass("gen/C1", "gen/Base"));
         Assertions.assertEquals(
-                "java/lang/Runnable", writer.getCommonSuperClass("gen/C1", "java/lang/Runnable"));
+                "java/lang/Runnable", hierarchy.commonSuperClass("gen/C1", "java/lang/Runnable"));
         Assertions.assertEquals(
-                "java/lang/Object", writer.getCommonSuperClass("gen/Unrelated", "gen/Left"));
+                "java/lang/Object", hierarchy.commonSuperClass("gen/Unrelated", "gen/Left"));
         Assertions.assertEquals(
                 "java/lang/Object",
-                writer.getCommonSuperClass("java/util/ArrayList", "java/util/Set"));
+                hierarchy.commonSuperClass("java/util/ArrayList", "java/util/Set"));
 
         // Java interfaces diamond & class chains
         Assertions.assertEquals(
                 "java/util/Collection",
-                writer.getCommonSuperClass("java/util/List", "java/util/Set"));
+                hierarchy.commonSuperClass("java/util/List", "java/util/Set"));
         Assertions.assertEquals(
                 "java/lang/Number",
-                writer.getCommonSuperClass("java/lang/Integer", "java/lang/Double"));
+                hierarchy.commonSuperClass("java/lang/Integer", "java/lang/Double"));
 
         // Script class & missing classes fall back cleanly to Object
         Assertions.assertEquals(
-                "java/lang/Object", writer.getCommonSuperClass(script, "java/lang/String"));
+                "java/lang/Object", hierarchy.commonSuperClass(script, "java/lang/String"));
         Assertions.assertEquals(
-                "java/lang/Object", writer.getCommonSuperClass("java/lang/String", script));
+                "java/lang/Object", hierarchy.commonSuperClass("java/lang/String", script));
         Assertions.assertEquals(
                 "java/lang/Object",
-                writer.getCommonSuperClass("no/such/MissingClass", "java/lang/String"));
+                hierarchy.commonSuperClass("no/such/MissingClass", "java/lang/String"));
     }
 
     @Test

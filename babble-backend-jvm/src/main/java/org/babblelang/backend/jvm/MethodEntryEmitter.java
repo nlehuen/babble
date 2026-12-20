@@ -1,13 +1,14 @@
 package org.babblelang.backend.jvm;
 
+import static java.lang.classfile.ClassFile.*;
 import static org.babblelang.backend.jvm.HirEmitter.ARGS;
 import static org.babblelang.backend.jvm.HirEmitter.FN_NS;
 import static org.babblelang.backend.jvm.HirEmitter.INSTANCE;
 import static org.babblelang.backend.jvm.HirEmitter.NAMES;
 import static org.babblelang.backend.jvm.HirEmitter.SELF;
 import static org.babblelang.backend.jvm.JvmPrimitives.*;
-import static org.objectweb.asm.Opcodes.*;
 
+import java.lang.classfile.Opcode;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -26,9 +27,6 @@ import org.babblelang.ir.hir.HirFunction;
 import org.babblelang.ir.hir.HirParam;
 import org.babblelang.ir.hir.HirVar;
 import org.babblelang.opt.HirRewriter;
-import org.objectweb.asm.ClassWriter;
-import org.objectweb.asm.Label;
-import org.objectweb.asm.MethodVisitor;
 
 /**
  * Emits JVM entry points for Babble functions, compiled class methods, specialized primitive entry
@@ -112,30 +110,28 @@ final class MethodEntryEmitter {
 
     void emitBabbleConstructorCall(HirExpr.DynamicCall c) {
         MethodEmitContext mc = emitter.ctx;
-        MethodVisitor mv = mc.mv;
+        JvmCodeWriter mv = mc.mv;
         emitter.emitBoxed(c.callee());
-        mv.visitTypeInsn(CHECKCAST, BABBLE_CLASS);
+        mv.checkcast(BABBLE_CLASS);
         ConstantPool.pushInt(mv, c.constructorIndex());
         if (c.binding() != null) {
             emitter.calls.emitBoundArgumentsArray(CallEmitter.callArgExprs(c.args()), c.binding());
-            mv.visitInsn(ACONST_NULL);
+            mv.aconst_null();
         } else {
             emitter.calls.emitArgumentsArray(c.args());
             String[] names = callArgNames(c.args());
             if (names != null) {
                 emitter.getStringArray(names);
             } else {
-                mv.visitInsn(ACONST_NULL);
+                mv.aconst_null();
             }
         }
         emitter.constantPool.emitCallSite(mv, c.callSite(), false);
         mc.line(c.meta().line());
-        mv.visitMethodInsn(
-                INVOKEVIRTUAL,
+        mv.invokevirtual(
                 BABBLE_CLASS,
                 "constructWithIndex",
-                "(I[Ljava/lang/Object;[Ljava/lang/String;L" + CALL_SITE + ";)Ljava/lang/Object;",
-                false);
+                "(I[Ljava/lang/Object;[Ljava/lang/String;L" + CALL_SITE + ";)Ljava/lang/Object;");
         mc.stackKind = PrimitiveKind.NONE;
         emitter.calls.finishCallCheck(c.meta());
     }
@@ -162,7 +158,7 @@ final class MethodEntryEmitter {
             generateFunctionSpec(fn, method);
             return;
         }
-        ClassWriter targetWriter = emitter.functionOwnerWriter(fn);
+        JvmClassBuilder targetWriter = emitter.functionOwnerWriter(fn);
         int access =
                 method.startsWith("lambda$")
                         ? (ACC_PRIVATE | ACC_STATIC | ACC_SYNTHETIC)
@@ -182,7 +178,7 @@ final class MethodEntryEmitter {
 
     private void generateFunctionSpec(HirFunction fn, String method) {
         boolean captureFree = emitter.captureFreeFunctions.contains(fn.id());
-        ClassWriter targetWriter = emitter.functionOwnerWriter(fn);
+        JvmClassBuilder targetWriter = emitter.functionOwnerWriter(fn);
         int access =
                 method.startsWith("lambda$")
                         ? (ACC_PRIVATE | ACC_STATIC | ACC_SYNTHETIC)
@@ -331,72 +327,56 @@ final class MethodEntryEmitter {
         }
         int memberIdx = gen.shape.memberIndex(member);
         if (memberIdx >= 0 && !gen.isStaticMethodMember(memberIdx)) {
-            MethodVisitor mv = emitter.ctx.mv;
-            mv.visitVarInsn(ALOAD, 0);
-            mv.visitFieldInsn(GETFIELD, gen.name, member, "Ljava/lang/Object;");
-            mv.visitLdcInsn(member);
-            mv.visitMethodInsn(
-                    INVOKESTATIC,
-                    CLASSES,
-                    "member",
-                    "(Ljava/lang/Object;Ljava/lang/String;)Ljava/lang/Object;",
-                    false);
-            mv.visitInsn(POP);
+            JvmCodeWriter mv = emitter.ctx.mv;
+            mv.aload(0);
+            mv.getfield(gen.name, member, "Ljava/lang/Object;");
+            mv.ldc(member);
+            mv.invokestatic(
+                    CLASSES, "member", "(Ljava/lang/Object;Ljava/lang/String;)Ljava/lang/Object;");
+            mv.pop();
         }
     }
 
     void loadClosure() {
         MethodEmitContext ctx = emitter.ctx;
-        MethodVisitor mv = ctx.mv;
+        JvmCodeWriter mv = ctx.mv;
         if (ctx.methodClass != null) {
             ctx.methodClass.emitLoadBabbleClass(mv, 0);
-            mv.visitMethodInsn(
-                    INVOKEVIRTUAL, BABBLE_CLASS, "closure", "()L" + NAMESPACE + ";", false);
+            mv.invokevirtual(BABBLE_CLASS, "closure", "()L" + NAMESPACE + ";");
         } else {
-            mv.visitVarInsn(ALOAD, SELF);
-            mv.visitMethodInsn(
-                    INVOKEVIRTUAL, COMPILED_FUNCTION, "closure", "()L" + NAMESPACE + ";", false);
+            mv.aload(SELF);
+            mv.invokevirtual(COMPILED_FUNCTION, "closure", "()L" + NAMESPACE + ";");
         }
     }
 
     private void loadRecurseTarget(HirFunction fn, String selfType) {
         MethodEmitContext ctx = emitter.ctx;
-        MethodVisitor mv = ctx.mv;
+        JvmCodeWriter mv = ctx.mv;
         if (ctx.methodClass != null) {
             String targetDesc =
                     fn.hasSpec()
                             ? emitter.nominalTypes.methodSpecDescriptor(fn)
                             : METHOD_DESCRIPTOR;
             emitter.constantPool.emitCompiledMethod(mv, fn, ctx.methodClass.name, targetDesc);
-            mv.visitVarInsn(ALOAD, ctx.thizLocal);
-            mv.visitMethodInsn(
-                    INVOKEVIRTUAL,
-                    COMPILED_METHOD,
-                    "recurseTarget",
-                    "(Ljava/lang/Object;)L" + CALLABLE + ";",
-                    false);
+            mv.aload(ctx.thizLocal);
+            mv.invokevirtual(
+                    COMPILED_METHOD, "recurseTarget", "(Ljava/lang/Object;)L" + CALLABLE + ";");
             return;
         }
-        mv.visitVarInsn(ALOAD, ctx.selfLocal);
-        mv.visitVarInsn(ALOAD, ctx.thizLocal);
-        mv.visitMethodInsn(
-                INVOKEVIRTUAL,
-                selfType,
-                "recurseTarget",
-                "(Ljava/lang/Object;)L" + CALLABLE + ";",
-                false);
+        mv.aload(ctx.selfLocal);
+        mv.aload(ctx.thizLocal);
+        mv.invokevirtual(selfType, "recurseTarget", "(Ljava/lang/Object;)L" + CALLABLE + ";");
     }
 
     private void initFrameLocals(HirFunction fn, String selfType) {
         MethodEmitContext ctx = emitter.ctx;
-        MethodVisitor mv = ctx.mv;
+        JvmCodeWriter mv = ctx.mv;
         if (fn.namespaceScope()) {
             loadClosure();
             loadRecurseTarget(fn, selfType);
-            mv.visitVarInsn(ALOAD, ctx.thizLocal);
+            mv.aload(ctx.thizLocal);
             emitter.getStringArray(fn.declaredNames());
-            mv.visitMethodInsn(
-                    INVOKESTATIC,
+            mv.invokestatic(
                     FRAMES,
                     "enter",
                     "(L"
@@ -405,14 +385,13 @@ final class MethodEntryEmitter {
                             + CALLABLE
                             + ";Ljava/lang/Object;[Ljava/lang/String;)L"
                             + NAMESPACE
-                            + ";",
-                    false);
-            mv.visitVarInsn(ASTORE, ctx.frameNs);
+                            + ";");
+            mv.astore(ctx.frameNs);
         } else {
             if (ctx.methodInterface == null && emitter.frameVars.needsFrameNamespace(fn, false)) {
                 if (emitter.frameVars.needsFrameNamespace(fn, true)) {
                     loadClosure();
-                    mv.visitVarInsn(ASTORE, ctx.frameNs);
+                    mv.astore(ctx.frameNs);
                 } else {
                     ctx.nsLocal = -1;
                     ctx.frameNs = -1;
@@ -438,7 +417,7 @@ final class MethodEntryEmitter {
                         && variable.used()
                         && ctx.thizLocal >= 0
                         && (variable.cell() || variable.isCaptured())) {
-                    mv.visitVarInsn(ALOAD, ctx.thizLocal);
+                    mv.aload(ctx.thizLocal);
                     emitter.initVariable(variable, PrimitiveKind.NONE);
                 } else if (variable.kind() == VariableKind.RECURSE
                         && variable.used()
@@ -514,14 +493,14 @@ final class MethodEntryEmitter {
         emitter.statements(fn.body());
         emitter.widenStackRank(fn.bodyWideningRank());
         emitter.convertStack(ctx.stackKind, PrimitiveKind.NONE);
-        ctx.mv.visitInsn(ARETURN);
+        ctx.mv.areturn();
         ctx.finish();
     }
 
     private void functionBodySpec(HirFunction fn, String selfType, int[] paramSlots, int maskSlot) {
         MethodEmitContext ctx = emitter.ctx;
         ctx.cacheNameReads = emitter.cacheNameReadsInBodies && !fn.namespaceScope();
-        MethodVisitor mv = ctx.mv;
+        JvmCodeWriter mv = ctx.mv;
         List<HirParam> params = fn.params();
         String[] paramDescs = emitter.nominalTypes.resolvedParamDescs(fn);
         // Bind non-cell, non-captured parameters directly to their incoming JVM parameter slots
@@ -570,20 +549,20 @@ final class MethodEntryEmitter {
                                                     .isEmpty()));
             if (param.defaultValue() != null) {
                 ctx.line(param.line());
-                Label haveValue = new Label();
-                Label afterDefault = widenObjectParam ? new Label() : null;
+                JvmLabel haveValue = new JvmLabel();
+                JvmLabel afterDefault = widenObjectParam ? new JvmLabel() : null;
                 if (isLongMask) {
-                    mv.visitVarInsn(LLOAD, maskSlot);
+                    mv.lload(maskSlot);
                     ConstantPool.pushLong(mv, 1L << optBit);
-                    mv.visitInsn(LAND);
-                    mv.visitInsn(LCONST_0);
-                    mv.visitInsn(LCMP);
-                    mv.visitJumpInsn(IFEQ, haveValue);
+                    mv.insn(Opcode.LAND);
+                    mv.lconst_0();
+                    mv.insn(Opcode.LCMP);
+                    mv.ifeq(haveValue);
                 } else {
-                    mv.visitVarInsn(ILOAD, maskSlot);
+                    mv.iload(maskSlot);
                     ConstantPool.pushInt(mv, 1 << optBit);
-                    mv.visitInsn(IAND);
-                    mv.visitJumpInsn(IFEQ, haveValue);
+                    mv.insn(Opcode.IAND);
+                    mv.ifeq(haveValue);
                 }
                 emitter.emitAs(param.defaultValue(), pk);
                 if (pk == PrimitiveKind.NONE && param.wideningRank() >= 0) {
@@ -594,20 +573,20 @@ final class MethodEntryEmitter {
                 }
                 storeKindOn(mv, pk, paramSlots[i]);
                 if (afterDefault != null) {
-                    mv.visitJumpInsn(GOTO, afterDefault);
+                    mv.goto_(afterDefault);
                 }
-                mv.visitLabel(haveValue);
+                mv.labelBinding(haveValue);
                 if (widenObjectParam) {
-                    mv.visitVarInsn(ALOAD, paramSlots[i]);
+                    mv.aload(paramSlots[i]);
                     emitWidenBoxed(mv, param.wideningRank());
-                    mv.visitVarInsn(ASTORE, paramSlots[i]);
-                    mv.visitLabel(afterDefault);
+                    mv.astore(paramSlots[i]);
+                    mv.labelBinding(afterDefault);
                 }
                 optBit++;
             } else if (widenObjectParam) {
-                mv.visitVarInsn(ALOAD, paramSlots[i]);
+                mv.aload(paramSlots[i]);
                 emitWidenBoxed(mv, param.wideningRank());
-                mv.visitVarInsn(ASTORE, paramSlots[i]);
+                mv.astore(paramSlots[i]);
             }
             if (param.samTarget() != null && pk == PrimitiveKind.NONE) {
                 loadKindOn(mv, pk, paramSlots[i]);
@@ -627,17 +606,13 @@ final class MethodEntryEmitter {
                     emitter.initVariable(variable, pk);
                 }
             } else {
-                mv.visitVarInsn(ALOAD, ctx.frameNs);
-                mv.visitLdcInsn(param.name());
+                mv.aload(ctx.frameNs);
+                mv.ldc(param.name());
                 loadKindOn(mv, pk, paramSlots[i]);
                 boxOn(mv, pk);
-                mv.visitInsn(param.mutable() ? ICONST_0 : ICONST_1);
-                mv.visitMethodInsn(
-                        INVOKEVIRTUAL,
-                        NAMESPACE,
-                        "defineParameter",
-                        "(Ljava/lang/String;Ljava/lang/Object;Z)V",
-                        false);
+                mv.insn(param.mutable() ? Opcode.ICONST_0 : Opcode.ICONST_1);
+                mv.invokevirtual(
+                        NAMESPACE, "defineParameter", "(Ljava/lang/String;Ljava/lang/Object;Z)V");
             }
         }
         if (fn.body().isEmpty()) {
@@ -649,7 +624,7 @@ final class MethodEntryEmitter {
         if (!ctx.methodReturnKind.isPrimitive()) {
             emitter.ensureRefDescriptor(ctx.methodReturnRefDesc);
         }
-        mv.visitInsn(returnInsn(ctx.methodReturnKind));
+        mv.insn(returnInsn(ctx.methodReturnKind));
         ctx.finish();
     }
 
@@ -665,11 +640,11 @@ final class MethodEntryEmitter {
                 FN_NS + 1,
                 FN_NS,
                 cls.capturedVars());
-        MethodVisitor mv = ctx.mv;
+        JvmCodeWriter mv = ctx.mv;
         emitter.frameVars.loadCapturedCells(BABBLE_CLASS);
-        mv.visitVarInsn(ALOAD, SELF);
-        mv.visitMethodInsn(INVOKEVIRTUAL, BABBLE_CLASS, "closure", "()L" + NAMESPACE + ";", false);
-        mv.visitVarInsn(ASTORE, FN_NS);
+        mv.aload(SELF);
+        mv.invokevirtual(BABBLE_CLASS, "closure", "()L" + NAMESPACE + ";");
+        mv.astore(FN_NS);
 
         List<HirVar> paramVars = new ArrayList<>();
         for (HirParam p : ctor.params()) {
@@ -692,10 +667,10 @@ final class MethodEntryEmitter {
                 boundSlots);
 
         String[] directParamDescs = emitter.nominalTypes.resolvedParamDescs(ctor.params());
-        mv.visitTypeInsn(NEW, gen.name);
-        mv.visitInsn(DUP);
+        mv.new_(gen.name);
+        mv.dup();
         if (!gen.singletonBabbleClass) {
-            mv.visitVarInsn(ALOAD, SELF);
+            mv.aload(SELF);
         }
         for (int i = 0; i < ctor.params().size(); i++) {
             PrimitiveKind pk = ctor.params().get(i).kind();
@@ -705,11 +680,10 @@ final class MethodEntryEmitter {
             }
         }
         for (int t = 0; t < gen.rootInitTagCount(ctor.index()); t++) {
-            mv.visitInsn(ICONST_0);
+            mv.iconst_0();
         }
-        mv.visitMethodInsn(
-                INVOKESPECIAL, gen.name, "<init>", gen.rootInitDescriptor(ctor.index()), false);
-        mv.visitInsn(ARETURN);
+        mv.invokespecial(gen.name, "<init>", gen.rootInitDescriptor(ctor.index()));
+        mv.areturn();
         ctx.finish();
     }
 
@@ -739,7 +713,7 @@ final class MethodEntryEmitter {
                 nsSlot,
                 cls.capturedVars());
         MethodEmitContext ctx = emitter.ctx;
-        MethodVisitor mv = ctx.mv;
+        JvmCodeWriter mv = ctx.mv;
         if (bodyStmts.isEmpty() && ctor.body().isEmpty()) {
             markGenerated(mv);
         }
@@ -760,18 +734,17 @@ final class MethodEntryEmitter {
             }
         }
 
-        mv.visitVarInsn(ALOAD, 0);
-        mv.visitMethodInsn(INVOKESPECIAL, OBJECT, "<init>", "()V", false);
+        mv.aload(0);
+        mv.invokespecial(OBJECT, "<init>", "()V");
         if (!gen.singletonBabbleClass) {
-            mv.visitVarInsn(ALOAD, 0);
-            mv.visitVarInsn(ALOAD, 1);
-            mv.visitFieldInsn(PUTFIELD, gen.name, "$babble$class", "L" + BABBLE_CLASS + ";");
+            mv.aload(0);
+            mv.aload(1);
+            mv.putfield(gen.name, "$babble$class", "L" + BABBLE_CLASS + ";");
         }
         if (!gen.javaInterfaces.isEmpty()) {
-            mv.visitVarInsn(ALOAD, 0);
-            mv.visitMethodInsn(
-                    INVOKESTATIC, SCRIPT_RUNTIME, "current", "()L" + SCRIPT_RUNTIME + ";", false);
-            mv.visitFieldInsn(PUTFIELD, gen.name, "$babble$rt", "L" + SCRIPT_RUNTIME + ";");
+            mv.aload(0);
+            mv.invokestatic(SCRIPT_RUNTIME, "current", "()L" + SCRIPT_RUNTIME + ";");
+            mv.putfield(gen.name, "$babble$rt", "L" + SCRIPT_RUNTIME + ";");
         }
 
         emitter.frameVars.loadCapturedCells(BABBLE_CLASS);
@@ -779,11 +752,10 @@ final class MethodEntryEmitter {
             if (gen.singletonBabbleClass) {
                 gen.emitLoadStaticBabbleClass(mv);
             } else {
-                mv.visitVarInsn(ALOAD, 1);
+                mv.aload(1);
             }
-            mv.visitMethodInsn(
-                    INVOKEVIRTUAL, BABBLE_CLASS, "closure", "()L" + NAMESPACE + ";", false);
-            mv.visitVarInsn(ASTORE, nsSlot);
+            mv.invokevirtual(BABBLE_CLASS, "closure", "()L" + NAMESPACE + ";");
+            mv.astore(nsSlot);
         }
 
         List<HirVar> allDeclared = new ArrayList<>();
@@ -821,7 +793,7 @@ final class MethodEntryEmitter {
             if (variable.kind() == VariableKind.THIS
                     && variable.used()
                     && (variable.cell() || variable.isCaptured())) {
-                mv.visitVarInsn(ALOAD, 0);
+                mv.aload(0);
                 emitter.initVariable(variable, PrimitiveKind.NONE);
             }
         }
@@ -832,14 +804,14 @@ final class MethodEntryEmitter {
             if (member >= 0) {
                 PrimitiveKind mk = gen.memberKinds[member];
                 String fDesc = gen.fieldDescriptor(member);
-                mv.visitVarInsn(ALOAD, 0);
+                mv.aload(0);
                 loadKindOn(mv, param.kind(), paramSlots[i]);
                 ctx.stackKind = param.kind();
                 emitter.convertStack(param.kind(), mk);
                 if (!mk.isPrimitive()) {
                     emitter.ensureRefDescriptor(fDesc);
                 }
-                mv.visitFieldInsn(PUTFIELD, gen.name, gen.shape.member(member), fDesc);
+                mv.putfield(gen.name, gen.shape.member(member), fDesc);
                 ctx.stackKind = PrimitiveKind.NONE;
             } else if (param.var() != null) {
                 HirVar variable = param.var();
@@ -858,17 +830,13 @@ final class MethodEntryEmitter {
                 }
                 ctx.stackKind = PrimitiveKind.NONE;
             } else {
-                mv.visitVarInsn(ALOAD, ctx.frameNs);
-                mv.visitLdcInsn(param.name());
+                mv.aload(ctx.frameNs);
+                mv.ldc(param.name());
                 loadKindOn(mv, param.kind(), paramSlots[i]);
                 boxOn(mv, param.kind());
-                mv.visitInsn(param.mutable() ? ICONST_0 : ICONST_1);
-                mv.visitMethodInsn(
-                        INVOKEVIRTUAL,
-                        NAMESPACE,
-                        "defineParameter",
-                        "(Ljava/lang/String;Ljava/lang/Object;Z)V",
-                        false);
+                mv.insn(param.mutable() ? Opcode.ICONST_0 : Opcode.ICONST_1);
+                mv.invokevirtual(
+                        NAMESPACE, "defineParameter", "(Ljava/lang/String;Ljava/lang/Object;Z)V");
             }
         }
 
@@ -880,7 +848,7 @@ final class MethodEntryEmitter {
                 emitter.emitStmt(stmt);
             }
         }
-        mv.visitInsn(RETURN);
+        mv.return_();
         ctx.finish();
     }
 
@@ -926,11 +894,11 @@ final class MethodEntryEmitter {
                 FN_NS + 1,
                 FN_NS,
                 cls.capturedVars());
-        MethodVisitor mv = ctx.mv;
+        JvmCodeWriter mv = ctx.mv;
         emitter.frameVars.loadCapturedCells(BABBLE_CLASS);
-        mv.visitVarInsn(ALOAD, SELF);
-        mv.visitMethodInsn(INVOKEVIRTUAL, BABBLE_CLASS, "closure", "()L" + NAMESPACE + ";", false);
-        mv.visitVarInsn(ASTORE, FN_NS);
+        mv.aload(SELF);
+        mv.invokevirtual(BABBLE_CLASS, "closure", "()L" + NAMESPACE + ";");
+        mv.astore(FN_NS);
 
         emitter.declareVariables(ctor.declaredVars());
         bindParameters(
@@ -947,61 +915,58 @@ final class MethodEntryEmitter {
             popOn(mv, ctx.stackKind);
         }
 
-        mv.visitVarInsn(ALOAD, SELF);
+        mv.aload(SELF);
         if (targetMethod != null) {
-            mv.visitVarInsn(ALOAD, INSTANCE);
+            mv.aload(INSTANCE);
         } else {
             ConstantPool.pushInt(mv, ctor.delegateIndex());
         }
         if (ctor.delegateBinding() != null) {
             emitter.calls.emitBoundArgumentsArray(
                     CallEmitter.callArgExprs(ctor.delegateArgs()), ctor.delegateBinding());
-            mv.visitInsn(ACONST_NULL);
+            mv.aconst_null();
         } else {
             emitter.calls.emitArgumentsArray(ctor.delegateArgs());
             String[] delNames = callArgNames(ctor.delegateArgs());
             if (delNames != null) {
                 emitter.getStringArray(delNames);
             } else {
-                mv.visitInsn(ACONST_NULL);
+                mv.aconst_null();
             }
         }
-        mv.visitVarInsn(ALOAD, 4); // forward CallSite
+        mv.aload(4); // forward CallSite
         if (targetMethod != null) {
-            mv.visitMethodInsn(
-                    INVOKESTATIC, emitter.className, targetMethod, CLASS_BODY_DESCRIPTOR, false);
+            mv.invokestatic(emitter.className, targetMethod, CLASS_BODY_DESCRIPTOR);
         } else {
-            mv.visitMethodInsn(
-                    INVOKEVIRTUAL,
+            mv.invokevirtual(
                     BABBLE_CLASS,
                     "constructWithIndex",
                     "(I[Ljava/lang/Object;[Ljava/lang/String;L"
                             + CALL_SITE
-                            + ";)Ljava/lang/Object;",
-                    false);
+                            + ";)Ljava/lang/Object;");
         }
 
         if (ctor.body().isEmpty()) {
-            mv.visitInsn(ARETURN);
+            mv.areturn();
             ctx.finish();
             return;
         }
         ctx.constructorClass = gen;
         ctx.typedThisLocal = ctx.newLocal();
         if (gen != null) {
-            mv.visitTypeInsn(CHECKCAST, gen.name);
+            mv.checkcast(gen.name);
         }
-        mv.visitVarInsn(ASTORE, ctx.typedThisLocal);
+        mv.astore(ctx.typedThisLocal);
         for (HirVar variable : ctor.declaredVars()) {
             if (variable.kind() == VariableKind.THIS && variable.used()) {
-                mv.visitVarInsn(ALOAD, ctx.typedThisLocal);
+                mv.aload(ctx.typedThisLocal);
                 emitter.initVariable(variable, PrimitiveKind.NONE);
             }
         }
         emitter.statements(ctor.body());
         popOn(mv, ctx.stackKind);
-        mv.visitVarInsn(ALOAD, ctx.typedThisLocal);
-        mv.visitInsn(ARETURN);
+        mv.aload(ctx.typedThisLocal);
+        mv.areturn();
         ctx.finish();
     }
 
@@ -1032,7 +997,7 @@ final class MethodEntryEmitter {
                 FN_NS + 1,
                 FN_NS,
                 cls.capturedVars());
-        MethodVisitor mv = ctx.mv;
+        JvmCodeWriter mv = ctx.mv;
         emitter.frameVars.loadCapturedCells(BABBLE_CLASS);
 
         ClassGen gen = emitter.classGen(cls.id());
@@ -1040,16 +1005,16 @@ final class MethodEntryEmitter {
         boolean deferredInit = gen != null && gen.hasHeaderInitFields();
         if (gen != null && !deferredInit) {
             ctx.typedThisLocal = ctx.newLocal();
-            mv.visitVarInsn(ALOAD, INSTANCE);
-            mv.visitTypeInsn(CHECKCAST, gen.name);
-            mv.visitVarInsn(ASTORE, ctx.typedThisLocal);
+            mv.aload(INSTANCE);
+            mv.checkcast(gen.name);
+            mv.astore(ctx.typedThisLocal);
             ctx.persistentSlotRefNames.put(ctx.typedThisLocal, gen.name);
         } else {
             ctx.typedThisLocal = -1;
         }
-        mv.visitVarInsn(ALOAD, SELF);
-        mv.visitMethodInsn(INVOKEVIRTUAL, BABBLE_CLASS, "closure", "()L" + NAMESPACE + ";", false);
-        mv.visitVarInsn(ASTORE, FN_NS);
+        mv.aload(SELF);
+        mv.invokevirtual(BABBLE_CLASS, "closure", "()L" + NAMESPACE + ";");
+        mv.astore(FN_NS);
         List<HirVar> allDeclared = new ArrayList<>();
         Set<Integer> seenIds = new HashSet<>();
         for (HirVar v : cls.declaredVars()) {
@@ -1066,7 +1031,7 @@ final class MethodEntryEmitter {
         }
         for (HirVar variable : emitter.declareVariables(allDeclared)) {
             if (!deferredInit && variable.kind() == VariableKind.THIS && variable.used()) {
-                mv.visitVarInsn(ALOAD, INSTANCE);
+                mv.aload(INSTANCE);
                 emitter.initVariable(variable, PrimitiveKind.NONE);
             }
         }
@@ -1076,10 +1041,10 @@ final class MethodEntryEmitter {
         bindParameters(paramNames, ctorParams, kwStart, restIndex, shape, deferredMembers, null);
         if (deferredInit) {
             ctx.typedThisLocal = ctx.newLocal();
-            mv.visitTypeInsn(NEW, gen.name);
-            mv.visitInsn(DUP);
+            mv.new_(gen.name);
+            mv.dup();
             if (!gen.singletonBabbleClass) {
-                mv.visitVarInsn(ALOAD, SELF);
+                mv.aload(SELF);
             }
             for (int memberIdx : gen.headerInitMemberIndices) {
                 PrimitiveKind mk = gen.memberKinds[memberIdx];
@@ -1088,12 +1053,12 @@ final class MethodEntryEmitter {
                     JvmNominalTypes.emitCastFromObjectIfNominal(mv, gen.fieldDescriptor(memberIdx));
                 }
             }
-            mv.visitMethodInsn(INVOKESPECIAL, gen.name, "<init>", gen.initDescriptor, false);
-            mv.visitVarInsn(ASTORE, ctx.typedThisLocal);
+            mv.invokespecial(gen.name, "<init>", gen.initDescriptor);
+            mv.astore(ctx.typedThisLocal);
             ctx.persistentSlotRefNames.put(ctx.typedThisLocal, gen.name);
             for (HirVar variable : allDeclared) {
                 if (variable.kind() == VariableKind.THIS && variable.used()) {
-                    mv.visitVarInsn(ALOAD, ctx.typedThisLocal);
+                    mv.aload(ctx.typedThisLocal);
                     emitter.initVariable(variable, PrimitiveKind.NONE);
                 } else if (variable.isCaptured()) {
                     emitter.frameVars.publishHidden(variable);
@@ -1104,12 +1069,12 @@ final class MethodEntryEmitter {
                 if (!gen.isHeaderInitField(memberIdx)) {
                     PrimitiveKind mk = gen.memberKinds[memberIdx];
                     String fDesc = gen.fieldDescriptor(memberIdx);
-                    mv.visitVarInsn(ALOAD, ctx.typedThisLocal);
+                    mv.aload(ctx.typedThisLocal);
                     loadKindOn(mv, mk, entry.getValue());
                     if (!mk.isPrimitive()) {
                         JvmNominalTypes.emitCastFromObjectIfNominal(mv, fDesc);
                     }
-                    mv.visitFieldInsn(PUTFIELD, gen.name, shape.member(memberIdx), fDesc);
+                    mv.putfield(gen.name, shape.member(memberIdx), fDesc);
                 }
             }
         }
@@ -1121,8 +1086,8 @@ final class MethodEntryEmitter {
             emitter.statements(ctor.body());
             popOn(mv, ctx.stackKind);
         }
-        mv.visitVarInsn(ALOAD, deferredInit ? ctx.typedThisLocal : INSTANCE);
-        mv.visitInsn(ARETURN);
+        mv.aload(deferredInit ? ctx.typedThisLocal : INSTANCE);
+        mv.areturn();
         ctx.finish();
     }
 
@@ -1159,87 +1124,82 @@ final class MethodEntryEmitter {
             Map<Integer, Integer> deferredMembers,
             int[] outParamSlots) {
         MethodEmitContext ctx = emitter.ctx;
-        MethodVisitor mv = ctx.mv;
+        JvmCodeWriter mv = ctx.mv;
         int binder = ctx.newLocal();
         int value = ctx.newLocal();
         emitter.constantPool.emitStringArray(mv, paramNames);
         if (restIndex >= 0) {
             ConstantPool.pushInt(mv, kwStart);
             ConstantPool.pushInt(mv, restIndex);
-            mv.visitVarInsn(ALOAD, argsSlot);
-            mv.visitVarInsn(ALOAD, namesSlot);
-            mv.visitMethodInsn(
-                    INVOKESTATIC,
+            mv.aload(argsSlot);
+            mv.aload(namesSlot);
+            mv.invokestatic(
                     ARGUMENTS,
                     packRest ? "binderPackRest" : "binder",
-                    "([Ljava/lang/String;II[Ljava/lang/Object;[Ljava/lang/String;)L" + BINDER + ";",
-                    false);
+                    "([Ljava/lang/String;II[Ljava/lang/Object;[Ljava/lang/String;)L"
+                            + BINDER
+                            + ";");
         } else if (kwStart < params.size()) {
             ConstantPool.pushInt(mv, kwStart);
-            mv.visitVarInsn(ALOAD, argsSlot);
-            mv.visitVarInsn(ALOAD, namesSlot);
-            mv.visitMethodInsn(
-                    INVOKESTATIC,
+            mv.aload(argsSlot);
+            mv.aload(namesSlot);
+            mv.invokestatic(
                     ARGUMENTS,
                     "binder",
-                    "([Ljava/lang/String;I[Ljava/lang/Object;[Ljava/lang/String;)L" + BINDER + ";",
-                    false);
+                    "([Ljava/lang/String;I[Ljava/lang/Object;[Ljava/lang/String;)L" + BINDER + ";");
         } else {
-            mv.visitVarInsn(ALOAD, argsSlot);
-            mv.visitVarInsn(ALOAD, namesSlot);
-            mv.visitMethodInsn(
-                    INVOKESTATIC,
+            mv.aload(argsSlot);
+            mv.aload(namesSlot);
+            mv.invokestatic(
                     ARGUMENTS,
                     "binder",
-                    "([Ljava/lang/String;[Ljava/lang/Object;[Ljava/lang/String;)L" + BINDER + ";",
-                    false);
+                    "([Ljava/lang/String;[Ljava/lang/Object;[Ljava/lang/String;)L" + BINDER + ";");
         }
-        mv.visitVarInsn(ASTORE, binder);
+        mv.astore(binder);
 
         for (int i = 0; i < params.size(); i++) {
             HirParam param = params.get(i);
             HirExpr defaultValue = param.defaultValue();
 
             if (defaultValue != null) {
-                mv.visitVarInsn(ALOAD, binder);
+                mv.aload(binder);
                 ConstantPool.pushInt(mv, i);
-                mv.visitMethodInsn(INVOKEVIRTUAL, BINDER, "take", "(I)Ljava/lang/Object;", false);
-                mv.visitVarInsn(ASTORE, value);
+                mv.invokevirtual(BINDER, "take", "(I)Ljava/lang/Object;");
+                mv.astore(value);
                 ctx.line(param.line());
-                Label bind = new Label();
-                mv.visitVarInsn(ALOAD, value);
-                mv.visitFieldInsn(GETSTATIC, ARGUMENTS, "MISSING", "Ljava/lang/Object;");
-                mv.visitJumpInsn(IF_ACMPNE, bind);
-                Label computeDefault = new Label();
-                mv.visitJumpInsn(GOTO, computeDefault);
+                JvmLabel bind = new JvmLabel();
+                mv.aload(value);
+                mv.getstatic(ARGUMENTS, "MISSING", "Ljava/lang/Object;");
+                mv.if_acmpne(bind);
+                JvmLabel computeDefault = new JvmLabel();
+                mv.goto_(computeDefault);
                 ctx.deferred.add(() -> {
-                    ctx.mv.visitLabel(computeDefault);
+                    ctx.mv.labelBinding(computeDefault);
                     ctx.line(param.line());
                     emitter.emitBoxed(defaultValue);
-                    ctx.mv.visitVarInsn(ASTORE, value);
-                    ctx.mv.visitJumpInsn(GOTO, bind);
+                    ctx.mv.astore(value);
+                    ctx.mv.goto_(bind);
                 });
-                mv.visitLabel(bind);
+                mv.labelBinding(bind);
             } else {
-                mv.visitVarInsn(ALOAD, binder);
+                mv.aload(binder);
                 ConstantPool.pushInt(mv, i);
-                mv.visitMethodInsn(
-                        INVOKEVIRTUAL, BINDER, "takeRequired", "(I)Ljava/lang/Object;", false);
-                mv.visitVarInsn(ASTORE, value);
+                mv.invokevirtual(BINDER, "takeRequired", "(I)Ljava/lang/Object;");
+                mv.astore(value);
             }
             if (param.wideningRank() >= 0) {
-                mv.visitVarInsn(ALOAD, value);
+                mv.aload(value);
                 emitWidenBoxed(mv, param.wideningRank());
-                mv.visitVarInsn(ASTORE, value);
+                mv.astore(value);
             }
             if (param.samTarget() != null) {
-                mv.visitVarInsn(ALOAD, value);
+                mv.aload(value);
                 emitter.controlOps.emitToJavaSamOnStack(param.samTarget(), param.line());
-                mv.visitVarInsn(ASTORE, value);
+                mv.astore(value);
             }
             if (outParamSlots != null) {
                 PrimitiveKind pk = param.kind();
-                mv.visitVarInsn(ALOAD, value);
+                mv.aload(value);
                 ctx.stackKind = PrimitiveKind.NONE;
                 emitter.convertStack(PrimitiveKind.NONE, pk);
                 int slot = ctx.newLocal(pk);
@@ -1265,7 +1225,7 @@ final class MethodEntryEmitter {
             if (member >= 0 && ctx.constructorClass != null) {
                 PrimitiveKind mk = ctx.constructorClass.memberKinds[member];
                 if (deferredMembers != null) {
-                    mv.visitVarInsn(ALOAD, value);
+                    mv.aload(value);
                     ctx.stackKind = PrimitiveKind.NONE;
                     emitter.convertStack(PrimitiveKind.NONE, mk);
                     int mSlot = ctx.newLocal(mk);
@@ -1274,21 +1234,20 @@ final class MethodEntryEmitter {
                     ctx.stackKind = PrimitiveKind.NONE;
                 } else {
                     String fDesc = ctx.constructorClass.fieldDescriptor(member);
-                    mv.visitVarInsn(ALOAD, ctx.typedThisLocal);
-                    mv.visitVarInsn(ALOAD, value);
+                    mv.aload(ctx.typedThisLocal);
+                    mv.aload(value);
                     ctx.stackKind = PrimitiveKind.NONE;
                     emitter.convertStack(PrimitiveKind.NONE, mk);
                     if (!mk.isPrimitive()) {
                         emitter.ensureRefDescriptor(fDesc);
                     }
-                    mv.visitFieldInsn(
-                            PUTFIELD, ctx.constructorClass.name, shape.member(member), fDesc);
+                    mv.putfield(ctx.constructorClass.name, shape.member(member), fDesc);
                     ctx.stackKind = PrimitiveKind.NONE;
                 }
             } else if (param.var() != null) {
                 HirVar variable = param.var();
                 PrimitiveKind vk = variable.primitiveKind();
-                mv.visitVarInsn(ALOAD, value);
+                mv.aload(value);
                 ctx.stackKind = PrimitiveKind.NONE;
                 emitter.convertStack(PrimitiveKind.NONE, vk);
                 if (variable.cell()) {
@@ -1298,20 +1257,16 @@ final class MethodEntryEmitter {
                     emitter.initVariable(variable, vk);
                 }
             } else {
-                mv.visitVarInsn(ALOAD, ctx.frameNs);
-                mv.visitLdcInsn(param.name());
-                mv.visitVarInsn(ALOAD, value);
-                mv.visitInsn(param.mutable() ? ICONST_0 : ICONST_1);
-                mv.visitMethodInsn(
-                        INVOKEVIRTUAL,
-                        NAMESPACE,
-                        "defineParameter",
-                        "(Ljava/lang/String;Ljava/lang/Object;Z)V",
-                        false);
+                mv.aload(ctx.frameNs);
+                mv.ldc(param.name());
+                mv.aload(value);
+                mv.insn(param.mutable() ? Opcode.ICONST_0 : Opcode.ICONST_1);
+                mv.invokevirtual(
+                        NAMESPACE, "defineParameter", "(Ljava/lang/String;Ljava/lang/Object;Z)V");
             }
         }
-        mv.visitVarInsn(ALOAD, binder);
-        mv.visitMethodInsn(INVOKEVIRTUAL, BINDER, "rejectLeftovers", "()V", false);
+        mv.aload(binder);
+        mv.invokevirtual(BINDER, "rejectLeftovers", "()V");
     }
 
     static String[] callArgNames(List<org.babblelang.ir.hir.HirCallArg> parameters) {

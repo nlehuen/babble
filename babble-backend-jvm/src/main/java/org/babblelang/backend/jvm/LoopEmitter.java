@@ -1,16 +1,15 @@
 package org.babblelang.backend.jvm;
 
+import static java.lang.classfile.ClassFile.*;
 import static org.babblelang.backend.jvm.JvmPrimitives.*;
-import static org.objectweb.asm.Opcodes.*;
 
+import java.lang.classfile.Opcode;
+import java.lang.constant.ClassDesc;
 import java.util.List;
 import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.common.CallSite;
 import org.babblelang.ir.hir.HirExpr;
-import org.objectweb.asm.Label;
-import org.objectweb.asm.MethodVisitor;
-import org.objectweb.asm.Type;
 
 /**
  * Bytecode emission for structured loops ({@code while} and {@code for} across counted ranges,
@@ -36,18 +35,18 @@ final class LoopEmitter {
 
     void emitWhile(HirExpr.While w, boolean valueNeeded) {
         MethodEmitContext c = ctx();
-        MethodVisitor mv = c.mv;
+        JvmCodeWriter mv = c.mv;
         int ln = w.meta().line();
         c.line(ln);
-        Label head = new Label();
-        Label end = new Label();
+        JvmLabel head = new JvmLabel();
+        JvmLabel end = new JvmLabel();
         int result = -1;
         if (valueNeeded) {
             result = c.newLocal();
-            mv.visitInsn(ACONST_NULL);
-            mv.visitVarInsn(ASTORE, result);
+            mv.aconst_null();
+            mv.astore(result);
         }
-        mv.visitLabel(head);
+        mv.labelBinding(head);
         controlOps.emitCondition(w.cond(), false, end);
         c.loopTargets.push(new MethodEmitContext.LoopTarget(end, head, result));
         try {
@@ -60,13 +59,13 @@ final class LoopEmitter {
             c.loopTargets.pop();
         }
         if (valueNeeded) {
-            mv.visitVarInsn(ASTORE, result);
+            mv.astore(result);
         }
-        mv.visitJumpInsn(GOTO, head);
-        mv.visitLabel(end);
+        mv.goto_(head);
+        mv.labelBinding(end);
         c.line(ln);
         if (valueNeeded) {
-            mv.visitVarInsn(ALOAD, result);
+            mv.aload(result);
         }
         c.stackKind = PrimitiveKind.NONE;
     }
@@ -77,19 +76,19 @@ final class LoopEmitter {
 
     void emitFor(HirExpr.For f, boolean valueNeeded) {
         MethodEmitContext c = ctx();
-        MethodVisitor mv = c.mv;
+        JvmCodeWriter mv = c.mv;
         int ln = f.meta().line();
         c.line(ln);
         LoweringTargets.ForLoopTarget target = f.target();
         LoweringTargets.ForKind kind =
                 target != null ? target.kind() : LoweringTargets.ForKind.DYNAMIC_UNION;
-        Label head = new Label();
-        Label end = new Label();
+        JvmLabel head = new JvmLabel();
+        JvmLabel end = new JvmLabel();
         int result = -1;
         if (valueNeeded) {
             result = c.newLocal();
-            mv.visitInsn(ACONST_NULL);
-            mv.visitVarInsn(ASTORE, result);
+            mv.aconst_null();
+            mv.astore(result);
         }
 
         if (kind == LoweringTargets.ForKind.COUNTED_RANGE && f.countedRange() != null) {
@@ -114,9 +113,10 @@ final class LoopEmitter {
         emitDynamicUnionFor(f, result, end);
     }
 
-    private void emitCountedRangeFor(HirExpr.For f, int result, Label head, Label end, int ln) {
+    private void emitCountedRangeFor(
+            HirExpr.For f, int result, JvmLabel head, JvmLabel end, int ln) {
         MethodEmitContext c = ctx();
-        MethodVisitor mv = c.mv;
+        JvmCodeWriter mv = c.mv;
         HirExpr.CountedRangeLoop cr = f.countedRange();
         PrimitiveKind rk = cr.elemKind();
         boolean isLong = rk == PrimitiveKind.LONG;
@@ -144,22 +144,21 @@ final class LoopEmitter {
             emitter.emitAs(cr.step(), loopKind);
             if (!isStaticallyPositive(cr.step())) {
                 c.line(ln);
-                mv.visitMethodInsn(
-                        INVOKESTATIC, rangeOwner, "validateStep", isLong ? "(J)J" : "(I)I", true);
+                mv.invokestatic(rangeOwner, "validateStep", isLong ? "(J)J" : "(I)I", true);
             }
             storeKindOn(mv, loopKind, stepLocal);
         }
 
         // Exit immediately if range is empty.
         if (isLong) {
-            mv.visitVarInsn(LLOAD, startLocal);
-            mv.visitVarInsn(LLOAD, endLocal);
-            mv.visitInsn(LCMP);
-            mv.visitJumpInsn(cr.inclusive() ? IFGT : IFGE, end);
+            mv.lload(startLocal);
+            mv.lload(endLocal);
+            mv.insn(Opcode.LCMP);
+            mv.branch(cr.inclusive() ? Opcode.IFGT : Opcode.IFGE, end);
         } else {
-            mv.visitVarInsn(ILOAD, startLocal);
-            mv.visitVarInsn(ILOAD, endLocal);
-            mv.visitJumpInsn(cr.inclusive() ? IF_ICMPGT : IF_ICMPGE, end);
+            mv.iload(startLocal);
+            mv.iload(endLocal);
+            mv.branch(cr.inclusive() ? Opcode.IF_ICMPGT : Opcode.IF_ICMPGE, end);
         }
 
         // Precompute overflow-safe last included element.
@@ -169,40 +168,40 @@ final class LoopEmitter {
                 loadKindOn(mv, loopKind, endLocal);
                 storeKindOn(mv, loopKind, lastLocal);
             } else if (isLong) {
-                mv.visitVarInsn(LLOAD, endLocal);
-                mv.visitInsn(LCONST_1);
-                mv.visitInsn(LSUB);
-                mv.visitVarInsn(LSTORE, lastLocal);
+                mv.lload(endLocal);
+                mv.lconst_1();
+                mv.insn(Opcode.LSUB);
+                mv.lstore(lastLocal);
             } else {
-                mv.visitVarInsn(ILOAD, endLocal);
-                mv.visitInsn(ICONST_1);
-                mv.visitInsn(ISUB);
-                mv.visitVarInsn(ISTORE, lastLocal);
+                mv.iload(endLocal);
+                mv.iconst_1();
+                mv.insn(Opcode.ISUB);
+                mv.istore(lastLocal);
             }
         } else {
             loadKindOn(mv, loopKind, startLocal);
             loadKindOn(mv, loopKind, endLocal);
-            mv.visitInsn(cr.inclusive() ? ICONST_1 : ICONST_0);
+            mv.insn(cr.inclusive() ? Opcode.ICONST_1 : Opcode.ICONST_0);
             if (stepLocal >= 0) {
                 loadKindOn(mv, loopKind, stepLocal);
             } else if (isLong) {
-                mv.visitLdcInsn(constStep);
+                mv.ldc(constStep);
             } else {
                 ConstantPool.pushInt(mv, (int) constStep);
             }
             if (isLong) {
-                mv.visitMethodInsn(INVOKESTATIC, rangeOwner, "lastLongElement", "(JJZJ)J", true);
+                mv.invokestatic(rangeOwner, "lastLongElement", "(JJZJ)J", true);
             } else if (rk == PrimitiveKind.CHAR) {
-                mv.visitMethodInsn(INVOKESTATIC, rangeOwner, "lastCharElement", "(CCZI)C", true);
+                mv.invokestatic(rangeOwner, "lastCharElement", "(CCZI)C", true);
             } else {
-                mv.visitMethodInsn(INVOKESTATIC, rangeOwner, "lastIntElement", "(IIZI)I", true);
+                mv.invokestatic(rangeOwner, "lastIntElement", "(IIZI)I", true);
             }
             storeKindOn(mv, loopKind, lastLocal);
         }
 
         int idxLocal = cr.descending() ? lastLocal : startLocal;
         int stopLocal = cr.descending() ? startLocal : lastLocal;
-        Label stepLabel = new Label();
+        JvmLabel stepLabel = new JvmLabel();
 
         boolean markNonNeg =
                 f.loopVar() != null
@@ -212,7 +211,7 @@ final class LoopEmitter {
         if (markNonNeg) {
             c.nonNegativeVars.add(f.loopVar().id());
         }
-        mv.visitLabel(head);
+        mv.labelBinding(head);
         loadKindOn(mv, loopKind, idxLocal);
         try {
             emitForIterationBody(f, result, end, stepLabel, rk);
@@ -222,43 +221,43 @@ final class LoopEmitter {
             }
         }
 
-        mv.visitLabel(stepLabel);
+        mv.labelBinding(stepLabel);
         if (isLong) {
-            mv.visitVarInsn(LLOAD, idxLocal);
-            mv.visitVarInsn(LLOAD, stopLocal);
-            mv.visitInsn(LCMP);
-            mv.visitJumpInsn(IFEQ, end);
-            mv.visitVarInsn(LLOAD, idxLocal);
+            mv.lload(idxLocal);
+            mv.lload(stopLocal);
+            mv.insn(Opcode.LCMP);
+            mv.ifeq(end);
+            mv.lload(idxLocal);
             if (stepLocal >= 0) {
-                mv.visitVarInsn(LLOAD, stepLocal);
+                mv.lload(stepLocal);
             } else {
-                mv.visitLdcInsn(constStep);
+                mv.ldc(constStep);
             }
-            mv.visitInsn(cr.descending() ? LSUB : LADD);
-            mv.visitVarInsn(LSTORE, idxLocal);
+            mv.insn(cr.descending() ? Opcode.LSUB : Opcode.LADD);
+            mv.lstore(idxLocal);
         } else {
-            mv.visitVarInsn(ILOAD, idxLocal);
-            mv.visitVarInsn(ILOAD, stopLocal);
-            mv.visitJumpInsn(IF_ICMPEQ, end);
+            mv.iload(idxLocal);
+            mv.iload(stopLocal);
+            mv.if_icmpeq(end);
             if (stepLocal < 0 && constStep <= Short.MAX_VALUE) {
-                mv.visitIincInsn(idxLocal, cr.descending() ? -(int) constStep : (int) constStep);
+                mv.iinc(idxLocal, cr.descending() ? -(int) constStep : (int) constStep);
             } else {
-                mv.visitVarInsn(ILOAD, idxLocal);
+                mv.iload(idxLocal);
                 if (stepLocal >= 0) {
-                    mv.visitVarInsn(ILOAD, stepLocal);
+                    mv.iload(stepLocal);
                 } else {
                     ConstantPool.pushInt(mv, (int) constStep);
                 }
-                mv.visitInsn(cr.descending() ? ISUB : IADD);
-                mv.visitVarInsn(ISTORE, idxLocal);
+                mv.insn(cr.descending() ? Opcode.ISUB : Opcode.IADD);
+                mv.istore(idxLocal);
             }
         }
-        mv.visitJumpInsn(GOTO, head);
+        mv.goto_(head);
 
-        mv.visitLabel(end);
+        mv.labelBinding(end);
         c.line(ln);
         if (result >= 0) {
-            mv.visitVarInsn(ALOAD, result);
+            mv.aload(result);
         }
         c.stackKind = PrimitiveKind.NONE;
     }
@@ -361,67 +360,62 @@ final class LoopEmitter {
                 });
     }
 
-    private void emitArrayFor(HirExpr.For f, Class<?> arrClass, int result, Label head, Label end) {
+    private void emitArrayFor(
+            HirExpr.For f, Class<?> arrClass, int result, JvmLabel head, JvmLabel end) {
         MethodEmitContext c = ctx();
-        MethodVisitor mv = c.mv;
+        JvmCodeWriter mv = c.mv;
         Class<?> comp = arrClass.getComponentType();
-        String arrDesc = Type.getDescriptor(arrClass);
+        String arrDesc = descriptor(arrClass);
         int arrLocal = c.newLocal();
         int lenLocal = c.newLocal(PrimitiveKind.INT);
         int idxLocal = c.newLocal(PrimitiveKind.INT);
-        Label step = new Label();
+        JvmLabel step = new JvmLabel();
 
         emitter.emitBoxed(f.iterable());
-        mv.visitMethodInsn(
-                INVOKESTATIC, VALUES, "unwrap", "(Ljava/lang/Object;)Ljava/lang/Object;", false);
-        mv.visitTypeInsn(CHECKCAST, arrDesc);
-        mv.visitInsn(DUP);
-        mv.visitVarInsn(ASTORE, arrLocal);
-        mv.visitInsn(ARRAYLENGTH);
-        mv.visitVarInsn(ISTORE, lenLocal);
-        mv.visitInsn(ICONST_0);
-        mv.visitVarInsn(ISTORE, idxLocal);
+        mv.invokestatic(VALUES, "unwrap", "(Ljava/lang/Object;)Ljava/lang/Object;");
+        mv.checkcast(arrDesc);
+        mv.dup();
+        mv.astore(arrLocal);
+        mv.arraylength();
+        mv.istore(lenLocal);
+        mv.iconst_0();
+        mv.istore(idxLocal);
 
-        mv.visitLabel(head);
+        mv.labelBinding(head);
         c.line(f.meta().line());
-        mv.visitVarInsn(ILOAD, idxLocal);
-        mv.visitVarInsn(ILOAD, lenLocal);
-        mv.visitJumpInsn(IF_ICMPGE, end);
+        mv.iload(idxLocal);
+        mv.iload(lenLocal);
+        mv.if_icmpge(end);
 
-        mv.visitVarInsn(ALOAD, arrLocal);
-        mv.visitVarInsn(ILOAD, idxLocal);
+        mv.aload(arrLocal);
+        mv.iload(idxLocal);
         PrimitiveKind elemStackKind = javaPrimitiveKind(comp);
         if (elemStackKind != PrimitiveKind.NONE) {
-            int aload =
+            Opcode aload =
                     switch (elemStackKind) {
-                        case BYTE, BOOL -> BALOAD;
-                        case SHORT -> SALOAD;
-                        case INT -> IALOAD;
-                        case LONG -> LALOAD;
-                        case FLOAT -> FALOAD;
-                        case DOUBLE -> DALOAD;
-                        case CHAR -> CALOAD;
-                        case NONE -> AALOAD;
+                        case BYTE, BOOL -> Opcode.BALOAD;
+                        case SHORT -> Opcode.SALOAD;
+                        case INT -> Opcode.IALOAD;
+                        case LONG -> Opcode.LALOAD;
+                        case FLOAT -> Opcode.FALOAD;
+                        case DOUBLE -> Opcode.DALOAD;
+                        case CHAR -> Opcode.CALOAD;
+                        case NONE -> Opcode.AALOAD;
                     };
-            mv.visitInsn(aload);
+            mv.insn(aload);
         } else {
-            mv.visitInsn(AALOAD);
-            mv.visitMethodInsn(
-                    INVOKESTATIC,
-                    VALUES,
-                    "fromJava",
-                    "(Ljava/lang/Object;)Ljava/lang/Object;",
-                    false);
+            mv.aaload();
+            mv.invokestatic(VALUES, "fromJava", "(Ljava/lang/Object;)Ljava/lang/Object;");
         }
         emitForIterationBody(f, result, end, step, elemStackKind);
-        mv.visitLabel(step);
+        mv.labelBinding(step);
         c.line(f.meta().line());
-        mv.visitIincInsn(idxLocal, 1);
-        mv.visitJumpInsn(GOTO, head);
-        mv.visitLabel(end);
+        mv.iinc(idxLocal, 1);
+        mv.goto_(head);
+        mv.labelBinding(end);
         c.line(f.meta().line());
         if (result >= 0) {
-            mv.visitVarInsn(ALOAD, result);
+            mv.aload(result);
         }
         c.stackKind = PrimitiveKind.NONE;
     }
@@ -430,8 +424,8 @@ final class LoopEmitter {
             HirExpr.For f,
             LoweringTargets.ForKind kind,
             int result,
-            Label head,
-            Label end,
+            JvmLabel head,
+            JvmLabel end,
             int ln) {
         if (kind == LoweringTargets.ForKind.JAVA_ITERABLE
                 && f.target() != null
@@ -440,141 +434,120 @@ final class LoopEmitter {
             return;
         }
         MethodEmitContext c = ctx();
-        MethodVisitor mv = c.mv;
+        JvmCodeWriter mv = c.mv;
         int itLocal = c.newLocal();
         if (kind == LoweringTargets.ForKind.BABBLE_TO_JAVA_ITERABLE) {
             int recvLocal = c.newLocal();
             emitter.emitBoxed(f.iterable());
-            mv.visitVarInsn(ASTORE, recvLocal);
+            mv.astore(recvLocal);
             emitZeroArgBabbleCall(recvLocal, "iterator", null, ln);
-            mv.visitMethodInsn(
-                    INVOKESTATIC,
-                    VALUES,
-                    "unwrap",
-                    "(Ljava/lang/Object;)Ljava/lang/Object;",
-                    false);
-            mv.visitTypeInsn(CHECKCAST, "java/util/Iterator");
+            mv.invokestatic(VALUES, "unwrap", "(Ljava/lang/Object;)Ljava/lang/Object;");
+            mv.checkcast("java/util/Iterator");
         } else {
             emitter.emitBoxed(f.iterable());
-            mv.visitMethodInsn(
-                    INVOKESTATIC,
-                    VALUES,
-                    "unwrap",
-                    "(Ljava/lang/Object;)Ljava/lang/Object;",
-                    false);
+            mv.invokestatic(VALUES, "unwrap", "(Ljava/lang/Object;)Ljava/lang/Object;");
             if (kind == LoweringTargets.ForKind.JAVA_ITERABLE) {
-                mv.visitTypeInsn(CHECKCAST, "java/lang/Iterable");
+                mv.checkcast("java/lang/Iterable");
                 c.line(ln);
-                mv.visitMethodInsn(
-                        INVOKEINTERFACE,
-                        "java/lang/Iterable",
-                        "iterator",
-                        "()Ljava/util/Iterator;",
-                        true);
+                mv.invokeinterface("java/lang/Iterable", "iterator", "()Ljava/util/Iterator;");
             } else {
-                mv.visitTypeInsn(CHECKCAST, "java/util/Iterator");
+                mv.checkcast("java/util/Iterator");
             }
         }
-        mv.visitVarInsn(ASTORE, itLocal);
+        mv.astore(itLocal);
 
-        mv.visitLabel(head);
-        mv.visitVarInsn(ALOAD, itLocal);
+        mv.labelBinding(head);
+        mv.aload(itLocal);
         c.line(ln);
-        mv.visitMethodInsn(INVOKEINTERFACE, "java/util/Iterator", "hasNext", "()Z", true);
-        mv.visitJumpInsn(IFEQ, end);
-        mv.visitVarInsn(ALOAD, itLocal);
+        mv.invokeinterface("java/util/Iterator", "hasNext", "()Z");
+        mv.ifeq(end);
+        mv.aload(itLocal);
         c.line(ln);
-        mv.visitMethodInsn(
-                INVOKEINTERFACE, "java/util/Iterator", "next", "()Ljava/lang/Object;", true);
-        mv.visitMethodInsn(
-                INVOKESTATIC, VALUES, "fromJava", "(Ljava/lang/Object;)Ljava/lang/Object;", false);
+        mv.invokeinterface("java/util/Iterator", "next", "()Ljava/lang/Object;");
+        mv.invokestatic(VALUES, "fromJava", "(Ljava/lang/Object;)Ljava/lang/Object;");
         emitForIterationBody(f, result, end, head, PrimitiveKind.NONE);
-        mv.visitJumpInsn(GOTO, head);
-        mv.visitLabel(end);
+        mv.goto_(head);
+        mv.labelBinding(end);
         c.line(ln);
         if (result >= 0) {
-            mv.visitVarInsn(ALOAD, result);
+            mv.aload(result);
         }
         c.stackKind = PrimitiveKind.NONE;
     }
 
-    private void emitIndexedArrayListFor(HirExpr.For f, int result, Label head, Label end, int ln) {
+    private void emitIndexedArrayListFor(
+            HirExpr.For f, int result, JvmLabel head, JvmLabel end, int ln) {
         MethodEmitContext c = ctx();
-        MethodVisitor mv = c.mv;
+        JvmCodeWriter mv = c.mv;
         int alLocal = c.newLocal();
         int itLocal = c.newLocal();
         int idxLocal = c.newLocal(PrimitiveKind.INT);
         int lenLocal = c.newLocal(PrimitiveKind.INT);
-        Label iterInit = new Label();
-        Label iterNext = new Label();
-        Label haveElem = new Label();
+        JvmLabel iterInit = new JvmLabel();
+        JvmLabel iterNext = new JvmLabel();
+        JvmLabel haveElem = new JvmLabel();
 
-        mv.visitInsn(ACONST_NULL);
-        mv.visitVarInsn(ASTORE, alLocal);
-        mv.visitInsn(ACONST_NULL);
-        mv.visitVarInsn(ASTORE, itLocal);
-        mv.visitInsn(ICONST_0);
-        mv.visitVarInsn(ISTORE, idxLocal);
-        mv.visitInsn(ICONST_0);
-        mv.visitVarInsn(ISTORE, lenLocal);
+        mv.aconst_null();
+        mv.astore(alLocal);
+        mv.aconst_null();
+        mv.astore(itLocal);
+        mv.iconst_0();
+        mv.istore(idxLocal);
+        mv.iconst_0();
+        mv.istore(lenLocal);
 
         emitter.emitBoxed(f.iterable());
-        mv.visitMethodInsn(
-                INVOKESTATIC, VALUES, "unwrap", "(Ljava/lang/Object;)Ljava/lang/Object;", false);
-        mv.visitInsn(DUP);
-        mv.visitJumpInsn(IFNULL, iterInit);
-        mv.visitInsn(DUP);
-        mv.visitMethodInsn(INVOKEVIRTUAL, OBJECT, "getClass", "()Ljava/lang/Class;", false);
-        mv.visitLdcInsn(org.objectweb.asm.Type.getType("Ljava/util/ArrayList;"));
-        mv.visitJumpInsn(IF_ACMPNE, iterInit);
-        mv.visitTypeInsn(CHECKCAST, "java/util/ArrayList");
-        mv.visitInsn(DUP);
-        mv.visitVarInsn(ASTORE, alLocal);
+        mv.invokestatic(VALUES, "unwrap", "(Ljava/lang/Object;)Ljava/lang/Object;");
+        mv.dup();
+        mv.ifnull(iterInit);
+        mv.dup();
+        mv.invokevirtual(OBJECT, "getClass", "()Ljava/lang/Class;");
+        mv.ldc(ClassDesc.ofDescriptor("Ljava/util/ArrayList;"));
+        mv.if_acmpne(iterInit);
+        mv.checkcast("java/util/ArrayList");
+        mv.dup();
+        mv.astore(alLocal);
         c.line(ln);
-        mv.visitMethodInsn(INVOKEVIRTUAL, "java/util/ArrayList", "size", "()I", false);
-        mv.visitVarInsn(ISTORE, lenLocal);
-        mv.visitJumpInsn(GOTO, head);
+        mv.invokevirtual("java/util/ArrayList", "size", "()I");
+        mv.istore(lenLocal);
+        mv.goto_(head);
 
-        mv.visitLabel(iterInit);
-        mv.visitTypeInsn(CHECKCAST, "java/lang/Iterable");
+        mv.labelBinding(iterInit);
+        mv.checkcast("java/lang/Iterable");
         c.line(ln);
-        mv.visitMethodInsn(
-                INVOKEINTERFACE, "java/lang/Iterable", "iterator", "()Ljava/util/Iterator;", true);
-        mv.visitVarInsn(ASTORE, itLocal);
+        mv.invokeinterface("java/lang/Iterable", "iterator", "()Ljava/util/Iterator;");
+        mv.astore(itLocal);
 
-        mv.visitLabel(head);
-        mv.visitVarInsn(ALOAD, alLocal);
-        mv.visitJumpInsn(IFNULL, iterNext);
-        mv.visitVarInsn(ILOAD, idxLocal);
-        mv.visitVarInsn(ILOAD, lenLocal);
-        mv.visitJumpInsn(IF_ICMPGE, end);
-        mv.visitVarInsn(ALOAD, alLocal);
-        mv.visitVarInsn(ILOAD, idxLocal);
-        mv.visitIincInsn(idxLocal, 1);
+        mv.labelBinding(head);
+        mv.aload(alLocal);
+        mv.ifnull(iterNext);
+        mv.iload(idxLocal);
+        mv.iload(lenLocal);
+        mv.if_icmpge(end);
+        mv.aload(alLocal);
+        mv.iload(idxLocal);
+        mv.iinc(idxLocal, 1);
         c.line(ln);
-        mv.visitMethodInsn(
-                INVOKEVIRTUAL, "java/util/ArrayList", "get", "(I)Ljava/lang/Object;", false);
-        mv.visitJumpInsn(GOTO, haveElem);
+        mv.invokevirtual("java/util/ArrayList", "get", "(I)Ljava/lang/Object;");
+        mv.goto_(haveElem);
 
-        mv.visitLabel(iterNext);
-        mv.visitVarInsn(ALOAD, itLocal);
+        mv.labelBinding(iterNext);
+        mv.aload(itLocal);
         c.line(ln);
-        mv.visitMethodInsn(INVOKEINTERFACE, "java/util/Iterator", "hasNext", "()Z", true);
-        mv.visitJumpInsn(IFEQ, end);
-        mv.visitVarInsn(ALOAD, itLocal);
+        mv.invokeinterface("java/util/Iterator", "hasNext", "()Z");
+        mv.ifeq(end);
+        mv.aload(itLocal);
         c.line(ln);
-        mv.visitMethodInsn(
-                INVOKEINTERFACE, "java/util/Iterator", "next", "()Ljava/lang/Object;", true);
+        mv.invokeinterface("java/util/Iterator", "next", "()Ljava/lang/Object;");
 
-        mv.visitLabel(haveElem);
-        mv.visitMethodInsn(
-                INVOKESTATIC, VALUES, "fromJava", "(Ljava/lang/Object;)Ljava/lang/Object;", false);
+        mv.labelBinding(haveElem);
+        mv.invokestatic(VALUES, "fromJava", "(Ljava/lang/Object;)Ljava/lang/Object;");
         emitForIterationBody(f, result, end, head, PrimitiveKind.NONE);
-        mv.visitJumpInsn(GOTO, head);
-        mv.visitLabel(end);
+        mv.goto_(head);
+        mv.labelBinding(end);
         c.line(ln);
         if (result >= 0) {
-            mv.visitVarInsn(ALOAD, result);
+            mv.aload(result);
         }
         c.stackKind = PrimitiveKind.NONE;
     }
@@ -584,133 +557,116 @@ final class LoopEmitter {
             LoweringTargets.ForKind kind,
             LoweringTargets.ForLoopTarget target,
             int result,
-            Label head,
-            Label end,
+            JvmLabel head,
+            JvmLabel end,
             int ln) {
         MethodEmitContext c = ctx();
-        MethodVisitor mv = c.mv;
+        JvmCodeWriter mv = c.mv;
         int iterLocal = c.newLocal();
         emitter.emitBoxed(f.iterable());
-        mv.visitVarInsn(ASTORE, iterLocal);
+        mv.astore(iterLocal);
         if (kind == LoweringTargets.ForKind.BABBLE_ITERABLE) {
             emitZeroArgBabbleCall(iterLocal, "iterator", null, ln);
             emitter.convertStack(c.stackKind, PrimitiveKind.NONE);
-            mv.visitVarInsn(ASTORE, iterLocal);
+            mv.astore(iterLocal);
         }
-        mv.visitLabel(head);
+        mv.labelBinding(head);
         emitZeroArgBabbleCall(
                 iterLocal, "hasNext", target != null ? target.hasNextSig() : null, ln);
         if (c.stackKind == PrimitiveKind.BOOL) {
-            mv.visitJumpInsn(IFEQ, end);
+            mv.ifeq(end);
         } else {
             emitter.convertStack(c.stackKind, PrimitiveKind.NONE);
-            mv.visitMethodInsn(
-                    INVOKESTATIC, RUNTIME + "Truth", "test", "(Ljava/lang/Object;)Z", false);
-            mv.visitJumpInsn(IFEQ, end);
+            mv.invokestatic(RUNTIME + "Truth", "test", "(Ljava/lang/Object;)Z");
+            mv.ifeq(end);
         }
         emitZeroArgBabbleCall(iterLocal, "next", target != null ? target.nextSig() : null, ln);
         emitForIterationBody(f, result, end, head, c.stackKind);
-        mv.visitJumpInsn(GOTO, head);
-        mv.visitLabel(end);
+        mv.goto_(head);
+        mv.labelBinding(end);
         c.line(ln);
         if (result >= 0) {
-            mv.visitVarInsn(ALOAD, result);
+            mv.aload(result);
         }
         c.stackKind = PrimitiveKind.NONE;
     }
 
-    private void emitDynamicUnionFor(HirExpr.For f, int result, Label end) {
+    private void emitDynamicUnionFor(HirExpr.For f, int result, JvmLabel end) {
         MethodEmitContext c = ctx();
-        MethodVisitor mv = c.mv;
+        JvmCodeWriter mv = c.mv;
         int rawLocal = c.newLocal();
         int idxLocal = c.newLocal(PrimitiveKind.INT);
         int lenLocal = c.newLocal(PrimitiveKind.INT);
         int itLocal = c.newLocal();
-        Label arrLoop = new Label();
-        Label arrStep = new Label();
-        Label notArr = new Label();
-        Label notIter = new Label();
-        Label iterLoop = new Label();
+        JvmLabel arrLoop = new JvmLabel();
+        JvmLabel arrStep = new JvmLabel();
+        JvmLabel notArr = new JvmLabel();
+        JvmLabel notIter = new JvmLabel();
+        JvmLabel iterLoop = new JvmLabel();
 
         emitter.emitBoxed(f.iterable());
-        mv.visitMethodInsn(
-                INVOKESTATIC, VALUES, "unwrap", "(Ljava/lang/Object;)Ljava/lang/Object;", false);
-        mv.visitInsn(DUP);
-        mv.visitVarInsn(ASTORE, rawLocal);
-        mv.visitMethodInsn(
-                INVOKEVIRTUAL, "java/lang/Object", "getClass", "()Ljava/lang/Class;", false);
-        mv.visitMethodInsn(INVOKEVIRTUAL, "java/lang/Class", "isArray", "()Z", false);
-        mv.visitJumpInsn(IFEQ, notArr);
+        mv.invokestatic(VALUES, "unwrap", "(Ljava/lang/Object;)Ljava/lang/Object;");
+        mv.dup();
+        mv.astore(rawLocal);
+        mv.invokevirtual("java/lang/Object", "getClass", "()Ljava/lang/Class;");
+        mv.invokevirtual("java/lang/Class", "isArray", "()Z");
+        mv.ifeq(notArr);
 
-        mv.visitVarInsn(ALOAD, rawLocal);
-        mv.visitMethodInsn(
-                INVOKESTATIC,
-                "java/lang/reflect/Array",
-                "getLength",
-                "(Ljava/lang/Object;)I",
-                false);
-        mv.visitVarInsn(ISTORE, lenLocal);
-        mv.visitInsn(ICONST_0);
-        mv.visitVarInsn(ISTORE, idxLocal);
-        mv.visitLabel(arrLoop);
-        mv.visitVarInsn(ILOAD, idxLocal);
-        mv.visitVarInsn(ILOAD, lenLocal);
-        mv.visitJumpInsn(IF_ICMPGE, end);
-        mv.visitVarInsn(ALOAD, rawLocal);
-        mv.visitVarInsn(ILOAD, idxLocal);
-        mv.visitMethodInsn(
-                INVOKESTATIC,
-                "java/lang/reflect/Array",
-                "get",
-                "(Ljava/lang/Object;I)Ljava/lang/Object;",
-                false);
-        mv.visitMethodInsn(
-                INVOKESTATIC, VALUES, "fromJava", "(Ljava/lang/Object;)Ljava/lang/Object;", false);
+        mv.aload(rawLocal);
+        mv.invokestatic("java/lang/reflect/Array", "getLength", "(Ljava/lang/Object;)I");
+        mv.istore(lenLocal);
+        mv.iconst_0();
+        mv.istore(idxLocal);
+        mv.labelBinding(arrLoop);
+        mv.iload(idxLocal);
+        mv.iload(lenLocal);
+        mv.if_icmpge(end);
+        mv.aload(rawLocal);
+        mv.iload(idxLocal);
+        mv.invokestatic(
+                "java/lang/reflect/Array", "get", "(Ljava/lang/Object;I)Ljava/lang/Object;");
+        mv.invokestatic(VALUES, "fromJava", "(Ljava/lang/Object;)Ljava/lang/Object;");
         emitForIterationBody(f, result, end, arrStep, PrimitiveKind.NONE);
-        mv.visitLabel(arrStep);
-        mv.visitIincInsn(idxLocal, 1);
-        mv.visitJumpInsn(GOTO, arrLoop);
+        mv.labelBinding(arrStep);
+        mv.iinc(idxLocal, 1);
+        mv.goto_(arrLoop);
 
-        mv.visitLabel(notArr);
-        mv.visitVarInsn(ALOAD, rawLocal);
-        mv.visitTypeInsn(INSTANCEOF, "java/util/Iterator");
-        mv.visitJumpInsn(IFEQ, notIter);
-        mv.visitVarInsn(ALOAD, rawLocal);
-        mv.visitTypeInsn(CHECKCAST, "java/util/Iterator");
-        mv.visitVarInsn(ASTORE, itLocal);
-        mv.visitJumpInsn(GOTO, iterLoop);
+        mv.labelBinding(notArr);
+        mv.aload(rawLocal);
+        mv.instanceof_("java/util/Iterator");
+        mv.ifeq(notIter);
+        mv.aload(rawLocal);
+        mv.checkcast("java/util/Iterator");
+        mv.astore(itLocal);
+        mv.goto_(iterLoop);
 
-        mv.visitLabel(notIter);
-        mv.visitVarInsn(ALOAD, rawLocal);
+        mv.labelBinding(notIter);
+        mv.aload(rawLocal);
         emitter.constantPool.emitCallSite(
                 mv,
                 new CallSite(emitter.sourceName, f.meta().line(), "iterator", new String[0]),
                 false);
-        mv.visitMethodInsn(
-                INVOKESTATIC,
+        mv.invokestatic(
                 RUNTIME + "CoreCollections",
                 "toJavaIterator",
-                "(Ljava/lang/Object;L" + CALL_SITE + ";)Ljava/util/Iterator;",
-                false);
-        mv.visitVarInsn(ASTORE, itLocal);
+                "(Ljava/lang/Object;L" + CALL_SITE + ";)Ljava/util/Iterator;");
+        mv.astore(itLocal);
 
-        mv.visitLabel(iterLoop);
+        mv.labelBinding(iterLoop);
         c.line(f.meta().line());
-        mv.visitVarInsn(ALOAD, itLocal);
-        mv.visitMethodInsn(INVOKEINTERFACE, "java/util/Iterator", "hasNext", "()Z", true);
-        mv.visitJumpInsn(IFEQ, end);
-        mv.visitVarInsn(ALOAD, itLocal);
-        mv.visitMethodInsn(
-                INVOKEINTERFACE, "java/util/Iterator", "next", "()Ljava/lang/Object;", true);
-        mv.visitMethodInsn(
-                INVOKESTATIC, VALUES, "fromJava", "(Ljava/lang/Object;)Ljava/lang/Object;", false);
+        mv.aload(itLocal);
+        mv.invokeinterface("java/util/Iterator", "hasNext", "()Z");
+        mv.ifeq(end);
+        mv.aload(itLocal);
+        mv.invokeinterface("java/util/Iterator", "next", "()Ljava/lang/Object;");
+        mv.invokestatic(VALUES, "fromJava", "(Ljava/lang/Object;)Ljava/lang/Object;");
         emitForIterationBody(f, result, end, iterLoop, PrimitiveKind.NONE);
-        mv.visitJumpInsn(GOTO, iterLoop);
+        mv.goto_(iterLoop);
 
-        mv.visitLabel(end);
+        mv.labelBinding(end);
         c.line(f.meta().line());
         if (result >= 0) {
-            mv.visitVarInsn(ALOAD, result);
+            mv.aload(result);
         }
         c.stackKind = PrimitiveKind.NONE;
     }
@@ -718,11 +674,11 @@ final class LoopEmitter {
     private void emitForIterationBody(
             HirExpr.For f,
             int resultSlot,
-            Label breakLabel,
-            Label continueLabel,
+            JvmLabel breakLabel,
+            JvmLabel continueLabel,
             PrimitiveKind elemStackKind) {
         MethodEmitContext c = ctx();
-        MethodVisitor mv = c.mv;
+        JvmCodeWriter mv = c.mv;
         LoweringTargets.ForLoopTarget target = f.target();
         c.stackKind = elemStackKind;
         if (target != null && target.elemCheck() != null) {
@@ -754,7 +710,7 @@ final class LoopEmitter {
                     emitter.statements(f.body());
                     emitter.widenStackRank(f.bodyWideningRank());
                     emitter.convertStack(c.stackKind, PrimitiveKind.NONE);
-                    mv.visitVarInsn(ASTORE, resultSlot);
+                    mv.astore(resultSlot);
                 } else {
                     emitter.statementsVoid(f.body());
                 }
@@ -770,35 +726,33 @@ final class LoopEmitter {
             LoweringTargets.FunctionSignature sig,
             int lineNumber) {
         MethodEmitContext c = ctx();
-        MethodVisitor mv = c.mv;
+        JvmCodeWriter mv = c.mv;
         CallSite site = new CallSite(emitter.sourceName, lineNumber, memberName, new String[0]);
-        mv.visitVarInsn(ALOAD, receiverLocal);
+        mv.aload(receiverLocal);
         c.line(lineNumber);
-        mv.visitInvokeDynamicInsn(
+        mv.invokedynamic(
                 "select",
                 "(Ljava/lang/Object;)Ljava/lang/Object;",
                 SELECT_BOOTSTRAP,
                 memberName,
                 memberName);
         emitter.constantPool.emitCallSite(mv, site, false);
-        mv.visitMethodInsn(
-                INVOKESTATIC,
+        mv.invokestatic(
                 RUNTIME + "Calls",
                 "callable",
-                "(Ljava/lang/Object;L" + CALL_SITE + ";)L" + CALLABLE + ";",
-                false);
+                "(Ljava/lang/Object;L" + CALL_SITE + ";)L" + CALLABLE + ";");
         if (sig != null && sig.returnKind().isPrimitive()) {
             emitter.constantPool.emitCallSite(mv, site, false);
             String desc =
                     "(L" + CALLABLE + ";L" + CALL_SITE + ";)" + jvmDescriptor(sig.returnKind());
             c.line(lineNumber);
-            mv.visitInvokeDynamicInsn("typedCall", desc, TYPED_CALL_BOOTSTRAP);
+            mv.invokedynamic("typedCall", desc, TYPED_CALL_BOOTSTRAP);
             c.stackKind = sig.returnKind();
         } else {
-            mv.visitInsn(ACONST_NULL);
+            mv.aconst_null();
             emitter.constantPool.emitCallSite(mv, site, false);
             c.line(lineNumber);
-            mv.visitInvokeDynamicInsn(
+            mv.invokedynamic(
                     "call",
                     "(L" + CALLABLE + ";[Ljava/lang/String;L" + CALL_SITE + ";)Ljava/lang/Object;",
                     CALL_BOOTSTRAP);
@@ -808,7 +762,7 @@ final class LoopEmitter {
 
     void emitBreak(HirExpr.Break b, boolean valueNeeded) {
         MethodEmitContext c = ctx();
-        MethodVisitor mv = c.mv;
+        JvmCodeWriter mv = c.mv;
         int ln = b.meta().line();
         c.line(ln);
         MethodEmitContext.LoopTarget loop = c.loopTargets.peek();
@@ -817,10 +771,10 @@ final class LoopEmitter {
                 emitter.emitAndWiden(b.value());
                 emitter.convertStack(c.stackKind, PrimitiveKind.NONE);
             } else {
-                mv.visitInsn(ACONST_NULL);
+                mv.aconst_null();
             }
             c.line(ln);
-            mv.visitVarInsn(ASTORE, loop.resultSlot());
+            mv.astore(loop.resultSlot());
         } else if (b.value() != null) {
             emitter.emitStmt(b.value());
         }
@@ -828,17 +782,17 @@ final class LoopEmitter {
         List<MethodEmitContext.ActiveFinally> popped =
                 controlOps.tryCatch.unwindFinallies(currentLoopDepth);
         c.line(ln);
-        mv.visitJumpInsn(GOTO, loop.breakLabel());
+        mv.goto_(loop.breakLabel());
         controlOps.tryCatch.restoreFinallies(popped);
         if (valueNeeded) {
-            mv.visitInsn(ACONST_NULL);
+            mv.aconst_null();
         }
         c.stackKind = PrimitiveKind.NONE;
     }
 
     void emitContinue(HirExpr.Continue cont, boolean valueNeeded) {
         MethodEmitContext c = ctx();
-        MethodVisitor mv = c.mv;
+        JvmCodeWriter mv = c.mv;
         int ln = cont.meta().line();
         c.line(ln);
         MethodEmitContext.LoopTarget loop = c.loopTargets.peek();
@@ -846,10 +800,10 @@ final class LoopEmitter {
         List<MethodEmitContext.ActiveFinally> popped =
                 controlOps.tryCatch.unwindFinallies(currentLoopDepth);
         c.line(ln);
-        mv.visitJumpInsn(GOTO, loop.continueLabel());
+        mv.goto_(loop.continueLabel());
         controlOps.tryCatch.restoreFinallies(popped);
         if (valueNeeded) {
-            mv.visitInsn(ACONST_NULL);
+            mv.aconst_null();
         }
         c.stackKind = PrimitiveKind.NONE;
     }

@@ -1,16 +1,15 @@
 package org.babblelang.backend.jvm;
 
+import static java.lang.classfile.ClassFile.*;
 import static org.babblelang.backend.jvm.JvmPrimitives.*;
-import static org.objectweb.asm.Opcodes.*;
 
+import java.lang.classfile.Opcode;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Method;
 import java.util.List;
 import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.ir.hir.HirExpr;
-import org.objectweb.asm.MethodVisitor;
-import org.objectweb.asm.Type;
 
 /**
  * Bytecode emission for direct Java constructor and method calls ({@link
@@ -33,7 +32,7 @@ final class JavaCallEmitter {
     private int[] emitJavaArgsToLocals(
             List<HirExpr> args, Class<?>[] paramTypes, boolean varArgs, int ln) {
         MethodEmitContext mc = ctx();
-        MethodVisitor mv = mc.mv;
+        JvmCodeWriter mv = mc.mv;
         int[] argLocals = new int[paramTypes.length];
         if (!varArgs) {
             for (int i = 0; i < paramTypes.length; i++) {
@@ -54,61 +53,56 @@ final class JavaCallEmitter {
         ConstantPool.pushInt(mv, varCount);
         PrimitiveKind compKind = javaPrimitiveKind(comp);
         if (compKind.isPrimitive()) {
-            mv.visitIntInsn(NEWARRAY, CallEmitter.primArrayNewArrayType(compKind));
+            mv.newarray(CallEmitter.primArrayNewArrayType(compKind));
         } else {
-            mv.visitTypeInsn(ANEWARRAY, Type.getInternalName(comp));
+            mv.anewarray(internalName(comp));
         }
-        int storeOp = compKind.isPrimitive() ? CallEmitter.primArrayStoreInsn(compKind) : AASTORE;
+        Opcode storeOp =
+                compKind.isPrimitive() ? CallEmitter.primArrayStoreInsn(compKind) : Opcode.AASTORE;
         for (int j = 0; j < varCount; j++) {
-            mv.visitInsn(DUP);
+            mv.dup();
             ConstantPool.pushInt(mv, j);
             emitter.loadJavaLocal(comp, varLocals[j]);
-            mv.visitInsn(storeOp);
+            mv.insn(storeOp);
         }
         int arrLocal = mc.newLocal();
-        mv.visitVarInsn(ASTORE, arrLocal);
+        mv.astore(arrLocal);
         argLocals[fixed] = arrLocal;
         return argLocals;
     }
 
     void emitJavaConstructorCall(HirExpr.JavaConstructorCall c) {
         MethodEmitContext mc = ctx();
-        MethodVisitor mv = mc.mv;
+        JvmCodeWriter mv = mc.mv;
         int ln = c.meta().line();
         if (!c.pureStaticCallee()) {
             emitter.emitCheckedJavaReceiver(
                     c.callee(), c.calleeText(), ln, false, OBJECT, "notAScope", null);
-            mv.visitInsn(POP);
+            mv.pop();
         }
         Constructor<?> ctor = c.target().constructor();
         Class<?>[] paramTypes = ctor.getParameterTypes();
         int[] argLocals = emitJavaArgsToLocals(c.args(), paramTypes, c.target().varArgs(), ln);
-        String internalClass = Type.getInternalName(ctor.getDeclaringClass());
+        String internalClass = internalName(ctor.getDeclaringClass());
         mc.line(ln);
-        mv.visitTypeInsn(NEW, internalClass);
-        mv.visitInsn(DUP);
+        mv.new_(internalClass);
+        mv.dup();
         for (int i = 0; i < paramTypes.length; i++) {
             emitter.loadJavaLocal(paramTypes[i], argLocals[i]);
         }
-        mv.visitMethodInsn(
-                INVOKESPECIAL, internalClass, "<init>", Type.getConstructorDescriptor(ctor), false);
-        mv.visitMethodInsn(
-                INVOKESTATIC,
-                JAVA_OBJECT,
-                "of",
-                "(Ljava/lang/Object;)L" + JAVA_OBJECT + ";",
-                false);
+        mv.invokespecial(internalClass, "<init>", constructorDescriptor(ctor));
+        mv.invokestatic(JAVA_OBJECT, "of", "(Ljava/lang/Object;)L" + JAVA_OBJECT + ";");
         mc.stackKind = PrimitiveKind.NONE;
         calls.finishCallCheck(c.meta());
     }
 
     void emitJavaMethodCall(HirExpr.JavaMethodCall c) {
         MethodEmitContext mc = ctx();
-        MethodVisitor mv = mc.mv;
+        JvmCodeWriter mv = mc.mv;
         int ln = c.meta().line();
         LoweringTargets.JavaCallTarget target = c.target();
         Method method = target.method();
-        String owner = Type.getInternalName(method.getDeclaringClass());
+        String owner = internalName(method.getDeclaringClass());
         Class<?>[] paramTypes = method.getParameterTypes();
         boolean itf = method.getDeclaringClass().isInterface();
         if (!target.varArgs()) {
@@ -122,7 +116,7 @@ final class JavaCallEmitter {
                             OBJECT,
                             "notAScope",
                             null);
-                    mv.visitInsn(POP);
+                    mv.pop();
                 }
             } else {
                 emitter.emitCheckedJavaReceiver(
@@ -138,11 +132,13 @@ final class JavaCallEmitter {
                 emitter.emitJavaArgOnStack(c.args().get(i), paramTypes[i], ln);
             }
             mc.line(ln);
-            mv.visitMethodInsn(
-                    target.isStatic() ? INVOKESTATIC : (itf ? INVOKEINTERFACE : INVOKEVIRTUAL),
+            mv.invoke(
+                    target.isStatic()
+                            ? Opcode.INVOKESTATIC
+                            : (itf ? Opcode.INVOKEINTERFACE : Opcode.INVOKEVIRTUAL),
                     owner,
                     method.getName(),
-                    Type.getMethodDescriptor(method),
+                    methodDescriptor(method),
                     itf);
             emitter.emitJavaValueToBabbleStack(method.getReturnType());
             calls.finishCallCheck(c.meta());
@@ -159,7 +155,7 @@ final class JavaCallEmitter {
                         OBJECT,
                         "notAScope",
                         null);
-                mv.visitInsn(POP);
+                mv.pop();
             }
         } else {
             emitter.emitCheckedJavaReceiver(
@@ -171,21 +167,23 @@ final class JavaCallEmitter {
                     "notAScope",
                     method.getDeclaringClass());
             recvLocal = mc.newLocal();
-            mv.visitVarInsn(ASTORE, recvLocal);
+            mv.astore(recvLocal);
         }
         int[] argLocals = emitJavaArgsToLocals(c.args(), paramTypes, true, ln);
         mc.line(ln);
         if (!target.isStatic()) {
-            mv.visitVarInsn(ALOAD, recvLocal);
+            mv.aload(recvLocal);
         }
         for (int i = 0; i < paramTypes.length; i++) {
             emitter.loadJavaLocal(paramTypes[i], argLocals[i]);
         }
-        mv.visitMethodInsn(
-                target.isStatic() ? INVOKESTATIC : (itf ? INVOKEINTERFACE : INVOKEVIRTUAL),
+        mv.invoke(
+                target.isStatic()
+                        ? Opcode.INVOKESTATIC
+                        : (itf ? Opcode.INVOKEINTERFACE : Opcode.INVOKEVIRTUAL),
                 owner,
                 method.getName(),
-                Type.getMethodDescriptor(method),
+                methodDescriptor(method),
                 itf);
         emitter.emitJavaValueToBabbleStack(method.getReturnType());
         calls.finishCallCheck(c.meta());

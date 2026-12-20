@@ -10,33 +10,30 @@ import java.util.Map;
 import java.util.Set;
 import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.ir.hir.HirVar;
-import org.objectweb.asm.Label;
-import org.objectweb.asm.MethodVisitor;
-import org.objectweb.asm.Opcodes;
 
 /**
  * Per-method bytecode emission state passed across {@link HirEmitter} and its specialized
  * sub-emitters, replacing the 23 mutable per-method cursor fields formerly stored directly on
- * {@link HirEmitter} (BIP027-I2).
+ * {@link HirEmitter} (BIP027-I2, BIP018).
  */
 final class MethodEmitContext {
-    record LoopTarget(Label breakLabel, Label continueLabel, int resultSlot) {}
+    record LoopTarget(JvmLabel breakLabel, JvmLabel continueLabel, int resultSlot) {}
 
-    record TailLoop(Label head, int[] paramSlots, int maskSlot) {}
+    record TailLoop(JvmLabel head, int[] paramSlots, int maskSlot) {}
 
     static final class ActiveFinally {
         final org.babblelang.ir.hir.HirExpr.Try tryNode;
         final int loopDepthAtEntry;
         final boolean hasFinally;
-        final List<Label> rangeStarts = new ArrayList<>();
-        final List<Label> rangeEnds = new ArrayList<>();
-        Label currentStart;
+        final List<JvmLabel> rangeStarts = new ArrayList<>();
+        final List<JvmLabel> rangeEnds = new ArrayList<>();
+        JvmLabel currentStart;
         int currentStartInsn;
 
         ActiveFinally(
                 org.babblelang.ir.hir.HirExpr.Try tryNode,
                 int loopDepthAtEntry,
-                Label start,
+                JvmLabel start,
                 int startInsn,
                 boolean hasFinally) {
             this.tryNode = tryNode;
@@ -46,11 +43,11 @@ final class MethodEmitContext {
             this.hasFinally = hasFinally;
         }
 
-        void splitBefore(MethodVisitor mv, int insnCount) {
+        void splitBefore(JvmCodeWriter mv, int insnCount) {
             if (currentStart != null) {
                 if (insnCount > currentStartInsn) {
-                    Label end = new Label();
-                    mv.visitLabel(end);
+                    JvmLabel end = new JvmLabel();
+                    mv.labelBinding(end);
                     rangeStarts.add(currentStart);
                     rangeEnds.add(end);
                 }
@@ -58,18 +55,18 @@ final class MethodEmitContext {
             }
         }
 
-        void resumeAfter(MethodVisitor mv, int insnCount) {
-            currentStart = new Label();
+        void resumeAfter(JvmCodeWriter mv, int insnCount) {
+            currentStart = new JvmLabel();
             currentStartInsn = insnCount;
-            mv.visitLabel(currentStart);
+            mv.labelBinding(currentStart);
         }
 
-        void close(MethodVisitor mv, int insnCount) {
+        void close(JvmCodeWriter mv, int insnCount) {
             splitBefore(mv, insnCount);
         }
     }
 
-    MethodVisitor mv;
+    JvmCodeWriter mv;
     int methodOwnerId;
     int nsLocal;
     int nextLocal;
@@ -79,7 +76,7 @@ final class MethodEmitContext {
     Map<Integer, Integer> slots;
     Map<Integer, Integer> definedSlots;
     Map<Integer, Integer> preallocatedSlots;
-    final java.util.Set<Integer> initializedSlots = new java.util.HashSet<>();
+    final Set<Integer> initializedSlots = new HashSet<>();
     static final String NULL_REF = "\0null";
 
     PrimitiveKind stackKind = PrimitiveKind.NONE;
@@ -94,7 +91,7 @@ final class MethodEmitContext {
     int staticTarget = -1;
     int selfLocal = -1;
     int thizLocal = -1;
-    org.objectweb.asm.ClassWriter currentWriter;
+    JvmClassBuilder currentWriter;
     String currentMethodName;
     ClassGen methodClass;
     InterfaceGen methodInterface;
@@ -115,8 +112,6 @@ final class MethodEmitContext {
      */
     final Set<Integer> checkedNonNullVars = new HashSet<>();
 
-    private boolean emittingLineLabel;
-
     /** Category-segregated free lists of reusable scratch temporary JVM local slots. */
     private final int[][] freeTemps = new int[5][8];
 
@@ -135,200 +130,43 @@ final class MethodEmitContext {
     Runnable onFinishDebug;
     int activeLineOverride;
 
+    void onControlLabel() {
+        checkedNonNullVars.clear();
+        stackRefInternalName = null;
+        blockSlotRefNames.clear();
+    }
+
+    void onAload(int varIndex) {
+        String known = persistentSlotRefNames.get(varIndex);
+        if (known == null) {
+            known = blockSlotRefNames.get(varIndex);
+        }
+        stackRefInternalName = known;
+    }
+
+    void onAstore(int varIndex) {
+        if (!persistentSlotRefNames.containsKey(varIndex)) {
+            if (stackRefInternalName != null) {
+                blockSlotRefNames.put(varIndex, stackRefInternalName);
+            } else {
+                blockSlotRefNames.remove(varIndex);
+            }
+        }
+        stackRefInternalName = null;
+    }
+
+    void onReturnDescriptor(String descriptor) {
+        int paren = descriptor.indexOf(')');
+        stackRefInternalName =
+                paren >= 0
+                        ? JvmNominalTypes.internalNameOfDescriptor(descriptor.substring(paren + 1))
+                        : null;
+    }
+
     void reset(
-            MethodVisitor rawMv, int ownerId, int firstFreeLocal, int ns, List<HirVar> captured) {
-        this.mv =
-                new MethodVisitor(Opcodes.ASM9, rawMv) {
-                    @Override
-                    public void visitLabel(Label label) {
-                        if (!emittingLineLabel) {
-                            checkedNonNullVars.clear();
-                            stackRefInternalName = null;
-                            blockSlotRefNames.clear();
-                        }
-                        super.visitLabel(label);
-                    }
-
-                    @Override
-                    public void visitInsn(int opcode) {
-                        insnCount++;
-                        if (opcode == Opcodes.ACONST_NULL) {
-                            stackRefInternalName = NULL_REF;
-                        } else if (opcode != Opcodes.DUP) {
-                            stackRefInternalName = null;
-                        }
-                        super.visitInsn(opcode);
-                    }
-
-                    @Override
-                    public void visitIntInsn(int opcode, int operand) {
-                        insnCount++;
-                        if (opcode == Opcodes.NEWARRAY) {
-                            stackRefInternalName =
-                                    switch (operand) {
-                                        case Opcodes.T_BOOLEAN -> "[Z";
-                                        case Opcodes.T_CHAR -> "[C";
-                                        case Opcodes.T_FLOAT -> "[F";
-                                        case Opcodes.T_DOUBLE -> "[D";
-                                        case Opcodes.T_BYTE -> "[B";
-                                        case Opcodes.T_SHORT -> "[S";
-                                        case Opcodes.T_INT -> "[I";
-                                        case Opcodes.T_LONG -> "[J";
-                                        default -> null;
-                                    };
-                        } else {
-                            stackRefInternalName = null;
-                        }
-                        super.visitIntInsn(opcode, operand);
-                    }
-
-                    @Override
-                    public void visitVarInsn(int opcode, int varIndex) {
-                        insnCount++;
-                        if (opcode == Opcodes.ALOAD) {
-                            String known = persistentSlotRefNames.get(varIndex);
-                            if (known == null) {
-                                known = blockSlotRefNames.get(varIndex);
-                            }
-                            stackRefInternalName = known;
-                        } else if (opcode == Opcodes.ASTORE) {
-                            if (!persistentSlotRefNames.containsKey(varIndex)) {
-                                if (stackRefInternalName != null) {
-                                    blockSlotRefNames.put(varIndex, stackRefInternalName);
-                                } else {
-                                    blockSlotRefNames.remove(varIndex);
-                                }
-                            }
-                            stackRefInternalName = null;
-                        } else {
-                            stackRefInternalName = null;
-                        }
-                        super.visitVarInsn(opcode, varIndex);
-                    }
-
-                    @Override
-                    public void visitTypeInsn(int opcode, String type) {
-                        insnCount++;
-                        if (opcode == Opcodes.CHECKCAST) {
-                            stackRefInternalName = type;
-                        } else if (opcode == Opcodes.ANEWARRAY) {
-                            stackRefInternalName =
-                                    type.startsWith("[") ? "[" + type : "[L" + type + ";";
-                        } else {
-                            stackRefInternalName = null;
-                        }
-                        super.visitTypeInsn(opcode, type);
-                    }
-
-                    @Override
-                    public void visitFieldInsn(
-                            int opcode, String owner, String name, String descriptor) {
-                        insnCount++;
-                        if (opcode == Opcodes.GETFIELD || opcode == Opcodes.GETSTATIC) {
-                            stackRefInternalName =
-                                    JvmNominalTypes.internalNameOfDescriptor(descriptor);
-                        } else {
-                            stackRefInternalName = null;
-                        }
-                        super.visitFieldInsn(opcode, owner, name, descriptor);
-                    }
-
-                    @Override
-                    public void visitMethodInsn(
-                            int opcode,
-                            String owner,
-                            String name,
-                            String descriptor,
-                            boolean isInterface) {
-                        insnCount++;
-                        int paren = descriptor.indexOf(')');
-                        stackRefInternalName =
-                                paren >= 0
-                                        ? JvmNominalTypes.internalNameOfDescriptor(
-                                                descriptor.substring(paren + 1))
-                                        : null;
-                        super.visitMethodInsn(opcode, owner, name, descriptor, isInterface);
-                    }
-
-                    @Override
-                    public void visitInvokeDynamicInsn(
-                            String name,
-                            String descriptor,
-                            org.objectweb.asm.Handle bootstrapMethodHandle,
-                            Object... bootstrapMethodArguments) {
-                        insnCount++;
-                        int paren = descriptor.indexOf(')');
-                        stackRefInternalName =
-                                paren >= 0
-                                        ? JvmNominalTypes.internalNameOfDescriptor(
-                                                descriptor.substring(paren + 1))
-                                        : null;
-                        super.visitInvokeDynamicInsn(
-                                name, descriptor, bootstrapMethodHandle, bootstrapMethodArguments);
-                    }
-
-                    @Override
-                    public void visitJumpInsn(int opcode, Label label) {
-                        insnCount++;
-                        checkedNonNullVars.clear();
-                        stackRefInternalName = null;
-                        blockSlotRefNames.clear();
-                        super.visitJumpInsn(opcode, label);
-                    }
-
-                    @Override
-                    public void visitLdcInsn(Object value) {
-                        insnCount++;
-                        if (value instanceof String) {
-                            stackRefInternalName = "java/lang/String";
-                        } else if (value instanceof org.objectweb.asm.Type t
-                                && t.getSort() == org.objectweb.asm.Type.OBJECT) {
-                            stackRefInternalName = "java/lang/Class";
-                        } else {
-                            stackRefInternalName = null;
-                        }
-                        super.visitLdcInsn(value);
-                    }
-
-                    @Override
-                    public void visitIincInsn(int varIndex, int increment) {
-                        insnCount++;
-                        super.visitIincInsn(varIndex, increment);
-                    }
-
-                    @Override
-                    public void visitTableSwitchInsn(int min, int max, Label dflt, Label... lbls) {
-                        insnCount++;
-                        checkedNonNullVars.clear();
-                        stackRefInternalName = null;
-                        blockSlotRefNames.clear();
-                        super.visitTableSwitchInsn(min, max, dflt, lbls);
-                    }
-
-                    @Override
-                    public void visitLookupSwitchInsn(Label dflt, int[] keys, Label[] labels) {
-                        insnCount++;
-                        checkedNonNullVars.clear();
-                        stackRefInternalName = null;
-                        blockSlotRefNames.clear();
-                        super.visitLookupSwitchInsn(dflt, keys, labels);
-                    }
-
-                    @Override
-                    public void visitMultiANewArrayInsn(String descriptor, int numDimensions) {
-                        insnCount++;
-                        stackRefInternalName = descriptor;
-                        super.visitMultiANewArrayInsn(descriptor, numDimensions);
-                    }
-
-                    @Override
-                    public void visitTryCatchBlock(
-                            Label start, Label end, Label handler, String type) {
-                        stackRefInternalName = null;
-                        blockSlotRefNames.clear();
-                        super.visitTryCatchBlock(start, end, handler, type);
-                    }
-                };
+            JvmCodeWriter writer, int ownerId, int firstFreeLocal, int ns, List<HirVar> captured) {
+        this.mv = writer;
+        writer.attachContext(this);
         this.insnCount = 0;
         this.methodOwnerId = ownerId;
         this.nsLocal = ns;
@@ -364,7 +202,6 @@ final class MethodEmitContext {
         this.activeFinallies.clear();
         this.nonNegativeVars.clear();
         this.checkedNonNullVars.clear();
-        this.emittingLineLabel = false;
         java.util.Arrays.fill(this.freeTempCounts, 0);
         this.cacheNameReads = false;
         this.lazyFrameNs = false;
@@ -381,8 +218,7 @@ final class MethodEmitContext {
             onFinishDebug.run();
             onFinishDebug = null;
         }
-        mv.visitMaxs(0, 0);
-        mv.visitEnd();
+        mv.attachContext(null);
         mv = null;
     }
 
@@ -449,13 +285,8 @@ final class MethodEmitContext {
         };
     }
 
-    void visitDebugLabel(Label label) {
-        emittingLineLabel = true;
-        try {
-            mv.visitLabel(label);
-        } finally {
-            emittingLineLabel = false;
-        }
+    void visitDebugLabel(JvmLabel label) {
+        mv.debugLabelBinding(label);
     }
 
     void line(int lineNumber) {
@@ -465,19 +296,12 @@ final class MethodEmitContext {
     void emitRawLine(int lineNumber) {
         if (lineNumber > 0 && lineNumber != currentLine) {
             currentLine = lineNumber;
-            Label label = new Label();
-            emittingLineLabel = true;
-            try {
-                mv.visitLabel(label);
-            } finally {
-                emittingLineLabel = false;
-            }
-            mv.visitLineNumber(lineNumber, label);
+            mv.lineNumber(lineNumber);
         }
     }
 
     void beginTailLoop(int[] paramSlots, int maskSlot) {
-        tailLoop = new TailLoop(new Label(), paramSlots, maskSlot);
-        mv.visitLabel(tailLoop.head());
+        tailLoop = new TailLoop(new JvmLabel(), paramSlots, maskSlot);
+        mv.labelBinding(tailLoop.head());
     }
 }

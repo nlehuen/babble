@@ -1,8 +1,10 @@
 package org.babblelang.backend.jvm;
 
+import static java.lang.classfile.ClassFile.*;
 import static org.babblelang.backend.jvm.JvmPrimitives.*;
-import static org.objectweb.asm.Opcodes.*;
 
+import java.lang.classfile.Opcode;
+import java.lang.classfile.TypeKind;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -14,11 +16,6 @@ import org.babblelang.common.ClassShape;
 import org.babblelang.ir.hir.HirClass;
 import org.babblelang.ir.hir.HirEnumInfo;
 import org.babblelang.ir.hir.HirExpr;
-import org.objectweb.asm.ClassWriter;
-import org.objectweb.asm.Handle;
-import org.objectweb.asm.Label;
-import org.objectweb.asm.MethodVisitor;
-import org.objectweb.asm.Type;
 
 /**
  * JVM bytecode generator for Babble {@code enum} declarations ({@code BIP056-D12}): emits a real
@@ -61,7 +58,7 @@ final class EnumClassGen {
     static void emitBegin(HirEmitter emitter, ClassGen gen) {
         HirClass cls = gen.cls;
         HirEnumInfo info = cls.enumInfo();
-        ClassWriter writer = gen.writer;
+        JvmClassBuilder writer = gen.writer;
         String name = gen.name;
         ClassShape shape = gen.shape;
         boolean hasValue = info.hasValue();
@@ -83,80 +80,50 @@ final class EnumClassGen {
             sig.append('L').append(iface).append(';');
         }
 
-        writer.visit(
-                V25,
+        writer.header(
+                JAVA_25_VERSION,
                 ACC_PUBLIC | ACC_FINAL | ACC_SUPER | ACC_ENUM,
                 name,
-                sig.toString(),
                 JAVA_ENUM,
                 ifaces);
-        writer.visitNestHost(emitter.className);
+        writer.signature(sig.toString());
+        writer.nestHost(emitter.className);
         emitter.registerLocalInnerClassIfNeeded(writer, name, ACC_PUBLIC | ACC_FINAL | ACC_ENUM);
-        writer.visitSource(emitter.sourceFile, emitter.debugEmitter.smap());
-        emitter.writerClassNames.put(writer, name);
-        var typeIdAnn = writer.visitAnnotation("Lorg/babblelang/runtime/jvm/BabbleTypeId;", true);
-        typeIdAnn.visit("value", shape.id());
-        typeIdAnn.visitEnd();
+        writer.source(emitter.sourceFile, emitter.debugEmitter.smap());
+        writer.babbleTypeId(shape.id());
 
         boolean hasRtField = !gen.javaInterfaces.isEmpty();
         // Singleton BabbleClass cache (+ $babble$rt only when implementing Java interfaces).
         if (hasRtField) {
-            writer.visitField(
-                            ACC_PUBLIC | ACC_SYNTHETIC,
-                            "$babble$rt",
-                            "L" + SCRIPT_RUNTIME + ";",
-                            null,
-                            null)
-                    .visitEnd();
+            writer.addField(ACC_PUBLIC | ACC_SYNTHETIC, "$babble$rt", "L" + SCRIPT_RUNTIME + ";");
         }
-        writer.visitField(
-                        ACC_PUBLIC | ACC_STATIC | ACC_VOLATILE | ACC_SYNTHETIC,
-                        "$babble$class$static",
-                        "L" + BABBLE_CLASS + ";",
-                        null,
-                        null)
-                .visitEnd();
-        writer.visitField(
-                        ACC_PUBLIC | ACC_STATIC | ACC_VOLATILE | ACC_SYNTHETIC,
-                        "$babble$enum$ready",
-                        "L" + BABBLE_CLASS + ";",
-                        null,
-                        null)
-                .visitEnd();
+        writer.addField(
+                ACC_PUBLIC | ACC_STATIC | ACC_VOLATILE | ACC_SYNTHETIC,
+                "$babble$class$static",
+                "L" + BABBLE_CLASS + ";");
+        writer.addField(
+                ACC_PUBLIC | ACC_STATIC | ACC_VOLATILE | ACC_SYNTHETIC,
+                "$babble$enum$ready",
+                "L" + BABBLE_CLASS + ";");
 
         if (hasValue) {
             int valAccess = allConst ? (ACC_PUBLIC | ACC_FINAL) : ACC_PUBLIC;
-            writer.visitField(valAccess, "f$value", valDesc, null, null).visitEnd();
+            writer.addField(valAccess, "f$value", valDesc);
         }
 
         String selfDesc = "L" + name + ";";
         for (HirEnumInfo.HirEnumConstant c : info.constants()) {
-            writer.visitField(
-                            ACC_PUBLIC | ACC_STATIC | ACC_FINAL | ACC_ENUM,
-                            c.name(),
-                            selfDesc,
-                            null,
-                            null)
-                    .visitEnd();
+            writer.addField(ACC_PUBLIC | ACC_STATIC | ACC_FINAL | ACC_ENUM, c.name(), selfDesc);
         }
         for (String alias : info.aliases().keySet()) {
-            writer.visitField(ACC_PUBLIC | ACC_STATIC | ACC_FINAL, alias, selfDesc, null, null)
-                    .visitEnd();
+            writer.addField(ACC_PUBLIC | ACC_STATIC | ACC_FINAL, alias, selfDesc);
         }
-        writer.visitField(
-                        ACC_PRIVATE | ACC_STATIC | ACC_FINAL | ACC_SYNTHETIC,
-                        "$VALUES",
-                        "[" + selfDesc,
-                        null,
-                        null)
-                .visitEnd();
-        writer.visitField(
-                        ACC_PUBLIC | ACC_STATIC | ACC_FINAL | ACC_SYNTHETIC,
-                        "$VALUES_LIST",
-                        "Ljava/util/List;",
-                        null,
-                        null)
-                .visitEnd();
+        writer.addField(
+                ACC_PRIVATE | ACC_STATIC | ACC_FINAL | ACC_SYNTHETIC, "$VALUES", "[" + selfDesc);
+        writer.addField(
+                ACC_PUBLIC | ACC_STATIC | ACC_FINAL | ACC_SYNTHETIC,
+                "$VALUES_LIST",
+                "Ljava/util/List;");
 
         boolean constInitVal = hasValue && allConst;
         String ctorDesc =
@@ -174,23 +141,16 @@ final class EnumClassGen {
         emitBindRuntime(writer, name, selfDesc, info, hasValue, hasRtField);
 
         if (hasRtField) {
-            MethodVisitor lookupMv =
-                    writer.visitMethod(
+            JvmCodeWriter lookupMv =
+                    writer.beginMethod(
                             ACC_PUBLIC | ACC_SYNTHETIC,
                             "$babble$lookup",
-                            "()Ljava/lang/invoke/MethodHandles$Lookup;",
-                            null,
-                            null);
-            lookupMv.visitCode();
-            lookupMv.visitMethodInsn(
-                    INVOKESTATIC,
+                            "()Ljava/lang/invoke/MethodHandles$Lookup;");
+            lookupMv.invokestatic(
                     "java/lang/invoke/MethodHandles",
                     "lookup",
-                    "()Ljava/lang/invoke/MethodHandles$Lookup;",
-                    false);
-            lookupMv.visitInsn(ARETURN);
-            lookupMv.visitMaxs(0, 0);
-            lookupMv.visitEnd();
+                    "()Ljava/lang/invoke/MethodHandles$Lookup;");
+            lookupMv.areturn();
         }
 
         emitBabbleFieldHooks(gen, writer, name, shape, hasValue, valKind, valDesc);
@@ -200,81 +160,70 @@ final class EnumClassGen {
     }
 
     private static void emitCtor(
-            ClassWriter writer,
+            JvmClassBuilder writer,
             String name,
             String ctorDesc,
             boolean constInitVal,
             PrimitiveKind valKind,
             String valDesc) {
-        MethodVisitor m = writer.visitMethod(ACC_PRIVATE, "<init>", ctorDesc, null, null);
-        m.visitCode();
-        m.visitVarInsn(ALOAD, 0);
-        m.visitVarInsn(ALOAD, 1);
-        m.visitVarInsn(ILOAD, 2);
-        m.visitMethodInsn(INVOKESPECIAL, JAVA_ENUM, "<init>", "(Ljava/lang/String;I)V", false);
+        JvmCodeWriter m = writer.beginMethod(ACC_PRIVATE, "<init>", ctorDesc);
+        m.aload(0);
+        m.aload(1);
+        m.iload(2);
+        m.invokespecial(JAVA_ENUM, "<init>", "(Ljava/lang/String;I)V");
         if (constInitVal) {
-            m.visitVarInsn(ALOAD, 0);
+            m.aload(0);
             loadKindOn(m, valKind, 3);
-            m.visitFieldInsn(PUTFIELD, name, "f$value", valDesc);
+            m.putfield(name, "f$value", valDesc);
         }
-        m.visitInsn(RETURN);
-        m.visitMaxs(0, 0);
-        m.visitEnd();
+        m.return_();
     }
 
     private static void emitClinit(
-            ClassWriter writer,
+            JvmClassBuilder writer,
             String name,
             String selfDesc,
             String ctorDesc,
             HirEnumInfo info,
             boolean constInitVal,
             PrimitiveKind valKind) {
-        MethodVisitor m = writer.visitMethod(ACC_STATIC, "<clinit>", "()V", null, null);
-        m.visitCode();
+        JvmCodeWriter m = writer.beginMethod(ACC_STATIC, "<clinit>", "()V");
         List<HirEnumInfo.HirEnumConstant> consts = info.constants();
         for (HirEnumInfo.HirEnumConstant c : consts) {
-            m.visitTypeInsn(NEW, name);
-            m.visitInsn(DUP);
+            m.new_(name);
+            m.dup();
             ConstantPool.pushString(m, c.name());
             ConstantPool.pushInt(m, c.ordinal());
             if (constInitVal) {
                 pushConstEnumValue(m, c, valKind);
             }
-            m.visitMethodInsn(INVOKESPECIAL, name, "<init>", ctorDesc, false);
-            m.visitFieldInsn(PUTSTATIC, name, c.name(), selfDesc);
+            m.invokespecial(name, "<init>", ctorDesc);
+            m.putstatic(name, c.name(), selfDesc);
         }
         for (Map.Entry<String, Integer> a : info.aliases().entrySet()) {
             String targetName = consts.get(a.getValue()).name();
-            m.visitFieldInsn(GETSTATIC, name, targetName, selfDesc);
-            m.visitFieldInsn(PUTSTATIC, name, a.getKey(), selfDesc);
+            m.getstatic(name, targetName, selfDesc);
+            m.putstatic(name, a.getKey(), selfDesc);
         }
         ConstantPool.pushInt(m, consts.size());
-        m.visitTypeInsn(ANEWARRAY, name);
+        m.anewarray(name);
         for (int i = 0; i < consts.size(); i++) {
-            m.visitInsn(DUP);
+            m.dup();
             ConstantPool.pushInt(m, i);
-            m.visitFieldInsn(GETSTATIC, name, consts.get(i).name(), selfDesc);
-            m.visitInsn(AASTORE);
+            m.getstatic(name, consts.get(i).name(), selfDesc);
+            m.aastore();
         }
-        m.visitInsn(DUP);
-        m.visitFieldInsn(PUTSTATIC, name, "$VALUES", "[" + selfDesc);
-        m.visitMethodInsn(
-                INVOKESTATIC,
-                "java/util/List",
-                "of",
-                "([Ljava/lang/Object;)Ljava/util/List;",
-                true);
-        m.visitFieldInsn(PUTSTATIC, name, "$VALUES_LIST", "Ljava/util/List;");
-        m.visitInsn(RETURN);
-        m.visitMaxs(0, 0);
-        m.visitEnd();
+        m.dup();
+        m.putstatic(name, "$VALUES", "[" + selfDesc);
+        m.invokestatic("java/util/List", "of", "([Ljava/lang/Object;)Ljava/util/List;", true);
+        m.putstatic(name, "$VALUES_LIST", "Ljava/util/List;");
+        m.return_();
     }
 
     private static void pushConstEnumValue(
-            MethodVisitor m, HirEnumInfo.HirEnumConstant c, PrimitiveKind targetKind) {
+            JvmCodeWriter m, HirEnumInfo.HirEnumConstant c, PrimitiveKind targetKind) {
         if (c.hasConstNull() || c.constScalarValue() == null) {
-            m.visitInsn(ACONST_NULL);
+            m.aconst_null();
             return;
         }
         Object v = c.constScalarValue();
@@ -286,131 +235,75 @@ final class EnumClassGen {
             case CHAR ->
                     ConstantPool.pushInt(
                             m, v instanceof Character ch ? ch : ((Number) v).intValue());
-            case LONG -> m.visitLdcInsn(((Number) v).longValue());
-            case FLOAT -> m.visitLdcInsn(((Number) v).floatValue());
-            case DOUBLE -> m.visitLdcInsn(((Number) v).doubleValue());
+            case LONG -> m.ldc(((Number) v).longValue());
+            case FLOAT -> m.ldc(((Number) v).floatValue());
+            case DOUBLE -> m.ldc(((Number) v).doubleValue());
             case NONE -> {
                 if (v instanceof String s) {
                     ConstantPool.pushString(m, s);
                 } else if (v instanceof Boolean b) {
                     ConstantPool.pushInt(m, b ? 1 : 0);
-                    m.visitMethodInsn(
-                            INVOKESTATIC,
-                            "java/lang/Boolean",
-                            "valueOf",
-                            "(Z)Ljava/lang/Boolean;",
-                            false);
+                    m.invokestatic("java/lang/Boolean", "valueOf", "(Z)Ljava/lang/Boolean;");
                 } else if (v instanceof Byte b) {
                     ConstantPool.pushInt(m, b);
-                    m.visitMethodInsn(
-                            INVOKESTATIC,
-                            "java/lang/Byte",
-                            "valueOf",
-                            "(B)Ljava/lang/Byte;",
-                            false);
+                    m.invokestatic("java/lang/Byte", "valueOf", "(B)Ljava/lang/Byte;");
                 } else if (v instanceof Short s) {
                     ConstantPool.pushInt(m, s);
-                    m.visitMethodInsn(
-                            INVOKESTATIC,
-                            "java/lang/Short",
-                            "valueOf",
-                            "(S)Ljava/lang/Short;",
-                            false);
+                    m.invokestatic("java/lang/Short", "valueOf", "(S)Ljava/lang/Short;");
                 } else if (v instanceof Integer i) {
                     ConstantPool.pushInt(m, i);
-                    m.visitMethodInsn(
-                            INVOKESTATIC,
-                            "java/lang/Integer",
-                            "valueOf",
-                            "(I)Ljava/lang/Integer;",
-                            false);
+                    m.invokestatic("java/lang/Integer", "valueOf", "(I)Ljava/lang/Integer;");
                 } else if (v instanceof Long l) {
-                    m.visitLdcInsn(l);
-                    m.visitMethodInsn(
-                            INVOKESTATIC,
-                            "java/lang/Long",
-                            "valueOf",
-                            "(J)Ljava/lang/Long;",
-                            false);
+                    m.ldc(l);
+                    m.invokestatic("java/lang/Long", "valueOf", "(J)Ljava/lang/Long;");
                 } else if (v instanceof Character ch) {
                     ConstantPool.pushInt(m, ch);
-                    m.visitMethodInsn(
-                            INVOKESTATIC,
-                            "java/lang/Character",
-                            "valueOf",
-                            "(C)Ljava/lang/Character;",
-                            false);
+                    m.invokestatic("java/lang/Character", "valueOf", "(C)Ljava/lang/Character;");
                 } else {
-                    m.visitInsn(ACONST_NULL);
+                    m.aconst_null();
                 }
             }
         }
     }
 
-    private static void emitJavaValuesAndValueOf(ClassWriter writer, String name, String selfDesc) {
-        MethodVisitor values =
-                writer.visitMethod(ACC_PUBLIC | ACC_STATIC, "values", "()[" + selfDesc, null, null);
-        values.visitCode();
-        values.visitFieldInsn(GETSTATIC, name, "$VALUES", "[" + selfDesc);
-        values.visitMethodInsn(
-                INVOKEVIRTUAL, "[" + selfDesc, "clone", "()Ljava/lang/Object;", false);
-        values.visitTypeInsn(CHECKCAST, "[" + selfDesc);
-        values.visitInsn(ARETURN);
-        values.visitMaxs(0, 0);
-        values.visitEnd();
+    private static void emitJavaValuesAndValueOf(
+            JvmClassBuilder writer, String name, String selfDesc) {
+        JvmCodeWriter values =
+                writer.beginMethod(ACC_PUBLIC | ACC_STATIC, "values", "()[" + selfDesc);
+        values.getstatic(name, "$VALUES", "[" + selfDesc);
+        values.invokevirtual("[" + selfDesc, "clone", "()Ljava/lang/Object;");
+        values.checkcast("[" + selfDesc);
+        values.areturn();
 
-        MethodVisitor valueOf =
-                writer.visitMethod(
-                        ACC_PUBLIC | ACC_STATIC,
-                        "valueOf",
-                        "(Ljava/lang/String;)" + selfDesc,
-                        null,
-                        null);
-        valueOf.visitCode();
-        valueOf.visitLdcInsn(Type.getObjectType(name));
-        valueOf.visitVarInsn(ALOAD, 0);
-        valueOf.visitMethodInsn(
-                INVOKESTATIC,
-                JAVA_ENUM,
-                "valueOf",
-                "(Ljava/lang/Class;Ljava/lang/String;)Ljava/lang/Enum;",
-                false);
-        valueOf.visitTypeInsn(CHECKCAST, name);
-        valueOf.visitInsn(ARETURN);
-        valueOf.visitMaxs(0, 0);
-        valueOf.visitEnd();
+        JvmCodeWriter valueOf =
+                writer.beginMethod(
+                        ACC_PUBLIC | ACC_STATIC, "valueOf", "(Ljava/lang/String;)" + selfDesc);
+        valueOf.ldc(JvmClassHierarchy.classDescOf(name));
+        valueOf.aload(0);
+        valueOf.invokestatic(
+                JAVA_ENUM, "valueOf", "(Ljava/lang/Class;Ljava/lang/String;)Ljava/lang/Enum;");
+        valueOf.checkcast(name);
+        valueOf.areturn();
 
-        MethodVisitor enumValues =
-                writer.visitMethod(ACC_PUBLIC, "enumValues", "()Ljava/util/List;", null, null);
-        enumValues.visitCode();
-        enumValues.visitFieldInsn(GETSTATIC, name, "$VALUES_LIST", "Ljava/util/List;");
-        enumValues.visitInsn(ARETURN);
-        enumValues.visitMaxs(0, 0);
-        enumValues.visitEnd();
+        JvmCodeWriter enumValues =
+                writer.beginMethod(ACC_PUBLIC, "enumValues", "()Ljava/util/List;");
+        enumValues.getstatic(name, "$VALUES_LIST", "Ljava/util/List;");
+        enumValues.areturn();
     }
 
     private static void emitBabbleValuesAndValueOf(
-            ClassWriter writer, String name, String selfDesc, HirEnumInfo info) {
-        MethodVisitor mv =
-                writer.visitMethod(
-                        ACC_PUBLIC | ACC_STATIC, "m$values", "()Ljava/util/List;", null, null);
-        mv.visitCode();
-        mv.visitFieldInsn(GETSTATIC, name, "$VALUES_LIST", "Ljava/util/List;");
-        mv.visitInsn(ARETURN);
-        mv.visitMaxs(0, 0);
-        mv.visitEnd();
+            JvmClassBuilder writer, String name, String selfDesc, HirEnumInfo info) {
+        JvmCodeWriter mv =
+                writer.beginMethod(ACC_PUBLIC | ACC_STATIC, "m$values", "()Ljava/util/List;");
+        mv.getstatic(name, "$VALUES_LIST", "Ljava/util/List;");
+        mv.areturn();
 
-        MethodVisitor vo =
-                writer.visitMethod(
-                        ACC_PUBLIC | ACC_STATIC,
-                        "m$valueOf",
-                        "(Ljava/lang/String;)" + selfDesc,
-                        null,
-                        null);
-        vo.visitCode();
-        Label notFound = new Label();
-        vo.visitVarInsn(ALOAD, 0);
-        vo.visitJumpInsn(IFNULL, notFound);
+        JvmCodeWriter vo =
+                writer.beginMethod(
+                        ACC_PUBLIC | ACC_STATIC, "m$valueOf", "(Ljava/lang/String;)" + selfDesc);
+        JvmLabel notFound = new JvmLabel();
+        vo.aload(0);
+        vo.ifnull(notFound);
 
         TreeMap<Integer, List<Map.Entry<String, String>>> buckets = new TreeMap<>();
         List<HirEnumInfo.HirEnumConstant> consts = info.constants();
@@ -426,46 +319,39 @@ final class EnumClassGen {
 
         int bCount = buckets.size();
         int[] hashes = new int[bCount];
-        Label[] labels = new Label[bCount];
+        JvmLabel[] labels = new JvmLabel[bCount];
         List<List<Map.Entry<String, String>>> entries = new ArrayList<>(bCount);
         int idx = 0;
         for (Map.Entry<Integer, List<Map.Entry<String, String>>> b : buckets.entrySet()) {
             hashes[idx] = b.getKey();
-            labels[idx] = new Label();
+            labels[idx] = new JvmLabel();
             entries.add(b.getValue());
             idx++;
         }
-        vo.visitVarInsn(ALOAD, 0);
-        vo.visitMethodInsn(INVOKEVIRTUAL, "java/lang/String", "hashCode", "()I", false);
-        vo.visitLookupSwitchInsn(notFound, hashes, labels);
+        vo.aload(0);
+        vo.invokevirtual("java/lang/String", "hashCode", "()I");
+        vo.lookupswitch(notFound, hashes, labels);
         for (int b = 0; b < bCount; b++) {
-            vo.visitLabel(labels[b]);
+            vo.labelBinding(labels[b]);
             for (Map.Entry<String, String> e : entries.get(b)) {
-                Label next = new Label();
+                JvmLabel next = new JvmLabel();
                 ConstantPool.pushString(vo, e.getKey());
-                vo.visitVarInsn(ALOAD, 0);
-                vo.visitMethodInsn(
-                        INVOKEVIRTUAL,
-                        "java/lang/String",
-                        "equals",
-                        "(Ljava/lang/Object;)Z",
-                        false);
-                vo.visitJumpInsn(IFEQ, next);
-                vo.visitFieldInsn(GETSTATIC, name, e.getValue(), selfDesc);
-                vo.visitInsn(ARETURN);
-                vo.visitLabel(next);
+                vo.aload(0);
+                vo.invokevirtual("java/lang/String", "equals", "(Ljava/lang/Object;)Z");
+                vo.ifeq(next);
+                vo.getstatic(name, e.getValue(), selfDesc);
+                vo.areturn();
+                vo.labelBinding(next);
             }
-            vo.visitJumpInsn(GOTO, notFound);
+            vo.goto_(notFound);
         }
-        vo.visitLabel(notFound);
-        vo.visitInsn(ACONST_NULL);
-        vo.visitInsn(ARETURN);
-        vo.visitMaxs(0, 0);
-        vo.visitEnd();
+        vo.labelBinding(notFound);
+        vo.aconst_null();
+        vo.areturn();
     }
 
     private static void emitFromValue(
-            ClassWriter writer,
+            JvmClassBuilder writer,
             String name,
             String selfDesc,
             HirEnumInfo info,
@@ -474,63 +360,51 @@ final class EnumClassGen {
             String valDesc) {
         // 1. Boxed scan helper m$fromValueBoxed(Object) -> E (handles dynamic calls, unions,
         // records, and runtime-initialized enums via Operators.equal).
-        MethodVisitor boxed =
-                writer.visitMethod(
+        JvmCodeWriter boxed =
+                writer.beginMethod(
                         ACC_PUBLIC | ACC_STATIC,
                         "m$fromValueBoxed",
-                        "(Ljava/lang/Object;)" + selfDesc,
-                        null,
-                        null);
-        boxed.visitCode();
-        boxed.visitFieldInsn(GETSTATIC, name, "$VALUES", "[" + selfDesc);
-        boxed.visitVarInsn(ASTORE, 1);
-        boxed.visitInsn(ICONST_0);
-        boxed.visitVarInsn(ISTORE, 2);
-        Label loop = new Label();
-        Label done = new Label();
-        boxed.visitLabel(loop);
-        boxed.visitVarInsn(ILOAD, 2);
-        boxed.visitVarInsn(ALOAD, 1);
-        boxed.visitInsn(ARRAYLENGTH);
-        boxed.visitJumpInsn(IF_ICMPGE, done);
-        boxed.visitVarInsn(ALOAD, 1);
-        boxed.visitVarInsn(ILOAD, 2);
-        boxed.visitInsn(AALOAD);
-        boxed.visitVarInsn(ASTORE, 3);
-        boxed.visitVarInsn(ALOAD, 3);
+                        "(Ljava/lang/Object;)" + selfDesc);
+        boxed.getstatic(name, "$VALUES", "[" + selfDesc);
+        boxed.astore(1);
+        boxed.iconst_0();
+        boxed.istore(2);
+        JvmLabel loop = new JvmLabel();
+        JvmLabel done = new JvmLabel();
+        boxed.labelBinding(loop);
+        boxed.iload(2);
+        boxed.aload(1);
+        boxed.arraylength();
+        boxed.if_icmpge(done);
+        boxed.aload(1);
+        boxed.iload(2);
+        boxed.aaload();
+        boxed.astore(3);
+        boxed.aload(3);
         emitReadValue(boxed, name, valDesc, info.perEvalValues());
         if (valKind.isPrimitive()) {
             boxPrimitive(boxed, valKind);
         }
-        boxed.visitVarInsn(ALOAD, 0);
-        boxed.visitMethodInsn(
-                INVOKESTATIC,
+        boxed.aload(0);
+        boxed.invokestatic(
                 RUNTIME + "Operators",
                 "structuralEqual",
-                "(Ljava/lang/Object;Ljava/lang/Object;)Z",
-                false);
-        Label next = new Label();
-        boxed.visitJumpInsn(IFEQ, next);
-        boxed.visitVarInsn(ALOAD, 3);
-        boxed.visitInsn(ARETURN);
-        boxed.visitLabel(next);
-        boxed.visitIincInsn(2, 1);
-        boxed.visitJumpInsn(GOTO, loop);
-        boxed.visitLabel(done);
-        boxed.visitInsn(ACONST_NULL);
-        boxed.visitInsn(ARETURN);
-        boxed.visitMaxs(0, 0);
-        boxed.visitEnd();
+                "(Ljava/lang/Object;Ljava/lang/Object;)Z");
+        JvmLabel next = new JvmLabel();
+        boxed.ifeq(next);
+        boxed.aload(3);
+        boxed.areturn();
+        boxed.labelBinding(next);
+        boxed.iinc(2, 1);
+        boxed.goto_(loop);
+        boxed.labelBinding(done);
+        boxed.aconst_null();
+        boxed.areturn();
 
         // 2. Typed m$fromValue(<valDesc>) -> E.
-        MethodVisitor mv =
-                writer.visitMethod(
-                        ACC_PUBLIC | ACC_STATIC,
-                        "m$fromValue",
-                        "(" + valDesc + ")" + selfDesc,
-                        null,
-                        null);
-        mv.visitCode();
+        JvmCodeWriter mv =
+                writer.beginMethod(
+                        ACC_PUBLIC | ACC_STATIC, "m$fromValue", "(" + valDesc + ")" + selfDesc);
         List<HirEnumInfo.HirEnumConstant> consts = info.constants();
         if (allConst
                 && (valKind == PrimitiveKind.BYTE
@@ -544,66 +418,59 @@ final class EnumClassGen {
                 map.put(k, c.name());
             }
             int[] keys = new int[map.size()];
-            Label[] labels = new Label[map.size()];
+            JvmLabel[] labels = new JvmLabel[map.size()];
             String[] names = new String[map.size()];
             int i = 0;
             for (Map.Entry<Integer, String> e : map.entrySet()) {
                 keys[i] = e.getKey();
-                labels[i] = new Label();
+                labels[i] = new JvmLabel();
                 names[i] = e.getValue();
                 i++;
             }
-            Label notFound = new Label();
-            mv.visitVarInsn(ILOAD, 0);
+            JvmLabel notFound = new JvmLabel();
+            mv.iload(0);
             MatchEmitter.emitIntSwitch(mv, keys, labels, notFound);
             for (int k = 0; k < keys.length; k++) {
-                mv.visitLabel(labels[k]);
-                mv.visitFieldInsn(GETSTATIC, name, names[k], selfDesc);
-                mv.visitInsn(ARETURN);
+                mv.labelBinding(labels[k]);
+                mv.getstatic(name, names[k], selfDesc);
+                mv.areturn();
             }
-            mv.visitLabel(notFound);
-            mv.visitInsn(ACONST_NULL);
-            mv.visitInsn(ARETURN);
+            mv.labelBinding(notFound);
+            mv.aconst_null();
+            mv.areturn();
         } else if (allConst && valKind == PrimitiveKind.LONG) {
             for (HirEnumInfo.HirEnumConstant c : consts) {
-                Label nextC = new Label();
-                mv.visitVarInsn(LLOAD, 0);
-                mv.visitLdcInsn(((Number) c.constScalarValue()).longValue());
-                mv.visitInsn(LCMP);
-                mv.visitJumpInsn(IFNE, nextC);
-                mv.visitFieldInsn(GETSTATIC, name, c.name(), selfDesc);
-                mv.visitInsn(ARETURN);
-                mv.visitLabel(nextC);
+                JvmLabel nextC = new JvmLabel();
+                mv.lload(0);
+                mv.ldc(((Number) c.constScalarValue()).longValue());
+                mv.insn(Opcode.LCMP);
+                mv.ifne(nextC);
+                mv.getstatic(name, c.name(), selfDesc);
+                mv.areturn();
+                mv.labelBinding(nextC);
             }
-            mv.visitInsn(ACONST_NULL);
-            mv.visitInsn(ARETURN);
+            mv.aconst_null();
+            mv.areturn();
         } else if (allConst && valKind == PrimitiveKind.BOOL) {
             for (HirEnumInfo.HirEnumConstant c : consts) {
-                Label nextC = new Label();
-                mv.visitVarInsn(ILOAD, 0);
+                JvmLabel nextC = new JvmLabel();
+                mv.iload(0);
                 ConstantPool.pushInt(mv, ((Boolean) c.constScalarValue()) ? 1 : 0);
-                mv.visitJumpInsn(IF_ICMPNE, nextC);
-                mv.visitFieldInsn(GETSTATIC, name, c.name(), selfDesc);
-                mv.visitInsn(ARETURN);
-                mv.visitLabel(nextC);
+                mv.if_icmpne(nextC);
+                mv.getstatic(name, c.name(), selfDesc);
+                mv.areturn();
+                mv.labelBinding(nextC);
             }
-            mv.visitInsn(ACONST_NULL);
-            mv.visitInsn(ARETURN);
+            mv.aconst_null();
+            mv.areturn();
         } else {
             loadKindOn(mv, valKind, 0);
             if (valKind.isPrimitive()) {
                 boxPrimitive(mv, valKind);
             }
-            mv.visitMethodInsn(
-                    INVOKESTATIC,
-                    name,
-                    "m$fromValueBoxed",
-                    "(Ljava/lang/Object;)" + selfDesc,
-                    false);
-            mv.visitInsn(ARETURN);
+            mv.invokestatic(name, "m$fromValueBoxed", "(Ljava/lang/Object;)" + selfDesc);
+            mv.areturn();
         }
-        mv.visitMaxs(0, 0);
-        mv.visitEnd();
     }
 
     /**
@@ -616,38 +483,33 @@ final class EnumClassGen {
         if (info == null || !info.hasValue() || allConstInit(info)) {
             return;
         }
-        MethodVisitor mv = emitter.ctx.mv;
+        JvmCodeWriter mv = emitter.ctx.mv;
         PrimitiveKind valKind = info.valueKind();
         String valDesc = jvmDescriptor(valKind);
         String selfDesc = "L" + enumJvm + ";";
         List<HirEnumInfo.HirEnumConstant> consts = info.constants();
         for (HirEnumInfo.HirEnumConstant c : consts) {
             if (c.initExpr() != null) {
-                mv.visitFieldInsn(GETSTATIC, enumJvm, c.name(), selfDesc);
+                mv.getstatic(enumJvm, c.name(), selfDesc);
                 emitter.emitAs(c.initExpr(), valKind);
-                mv.visitFieldInsn(PUTFIELD, enumJvm, "f$value", valDesc);
+                mv.putfield(enumJvm, "f$value", valDesc);
             }
         }
         if (info.needsRuntimeDuplicateCheck()) {
             ConstantPool.pushInt(mv, consts.size());
-            mv.visitTypeInsn(ANEWARRAY, "java/lang/Object");
+            mv.anewarray("java/lang/Object");
             for (int i = 0; i < consts.size(); i++) {
-                mv.visitInsn(DUP);
+                mv.dup();
                 ConstantPool.pushInt(mv, i);
-                mv.visitFieldInsn(GETSTATIC, enumJvm, consts.get(i).name(), selfDesc);
-                mv.visitFieldInsn(GETFIELD, enumJvm, "f$value", valDesc);
+                mv.getstatic(enumJvm, consts.get(i).name(), selfDesc);
+                mv.getfield(enumJvm, "f$value", valDesc);
                 if (valKind.isPrimitive()) {
                     boxOn(mv, valKind);
                 }
-                mv.visitInsn(AASTORE);
+                mv.aastore();
             }
             emitter.ctx.line(expr.meta().line());
-            mv.visitMethodInsn(
-                    INVOKESTATIC,
-                    ENUM_RUNTIME,
-                    "checkUniqueValues",
-                    "([Ljava/lang/Object;)V",
-                    false);
+            mv.invokestatic(ENUM_RUNTIME, "checkUniqueValues", "([Ljava/lang/Object;)V");
         }
     }
 
@@ -663,7 +525,7 @@ final class EnumClassGen {
     static void emitPerEvalClassExpr(
             HirEmitter emitter, HirExpr.ClassExpr expr, HirClass cls, ClassGen gen) {
         MethodEmitContext ctx = emitter.ctx;
-        MethodVisitor mv = ctx.mv;
+        JvmCodeWriter mv = ctx.mv;
         String enumJvm = gen.name;
         HirEnumInfo info = cls.enumInfo();
         String bcDesc = "L" + BABBLE_CLASS + ";";
@@ -672,12 +534,11 @@ final class EnumClassGen {
         // the enum's methods or read its per-evaluation values.
         emitter.constantPool.emitClassShape(mv, cls.shape());
         emitter.loadCurrentNamespace();
-        mv.visitFieldInsn(GETSTATIC, ARGUMENTS, "NONE", "[Ljava/lang/Object;");
-        mv.visitFieldInsn(GETSTATIC, ENUM_RUNTIME, "CANNOT_INSTANTIATE", "L" + CLASS_BODY + ";");
+        mv.getstatic(ARGUMENTS, "NONE", "[Ljava/lang/Object;");
+        mv.getstatic(ENUM_RUNTIME, "CANNOT_INSTANTIATE", "L" + CLASS_BODY + ";");
         emitter.emitTypeRefs(cls.implementedTypes());
-        mv.visitInsn(ACONST_NULL);
-        mv.visitMethodInsn(
-                INVOKESTATIC,
+        mv.aconst_null();
+        mv.invokestatic(
                 CLASSES,
                 "newClass",
                 "(L"
@@ -689,28 +550,27 @@ final class EnumClassGen {
                         + ";[Ljava/lang/Object;L"
                         + INSTANCE_FACTORY
                         + ";)"
-                        + bcDesc,
-                false);
-        mv.visitInsn(DUP);
-        mv.visitFieldInsn(PUTSTATIC, enumJvm, "$babble$class$static", bcDesc);
+                        + bcDesc);
+        mv.dup();
+        mv.putstatic(enumJvm, "$babble$class$static", bcDesc);
         emitter.registerCompiledClassInRuntime(gen);
 
         // 2. The first evaluation binds the shared constants (and their invariant values); every
         // later one only registers the static members on its own BabbleClass.
-        Label notFirst = new Label();
-        Label statics = new Label();
-        mv.visitFieldInsn(GETSTATIC, enumJvm, "$babble$enum$ready", bcDesc);
-        mv.visitJumpInsn(IFNONNULL, notFirst);
-        mv.visitInsn(DUP);
-        mv.visitMethodInsn(INVOKESTATIC, enumJvm, "$bindRuntime", "(" + bcDesc + ")V", false);
+        JvmLabel notFirst = new JvmLabel();
+        JvmLabel statics = new JvmLabel();
+        mv.getstatic(enumJvm, "$babble$enum$ready", bcDesc);
+        mv.ifnonnull(notFirst);
+        mv.dup();
+        mv.invokestatic(enumJvm, "$bindRuntime", "(" + bcDesc + ")V");
         if (!info.perEvalValues()) {
             emitSharedValueInits(emitter, expr, info, enumJvm);
         }
-        mv.visitJumpInsn(GOTO, statics);
-        mv.visitLabel(notFirst);
-        mv.visitInsn(DUP);
-        mv.visitMethodInsn(INVOKESTATIC, enumJvm, "$registerStatics", "(" + bcDesc + ")V", false);
-        mv.visitLabel(statics);
+        mv.goto_(statics);
+        mv.labelBinding(notFirst);
+        mv.dup();
+        mv.invokestatic(enumJvm, "$registerStatics", "(" + bcDesc + ")V");
+        mv.labelBinding(statics);
 
         // 3. Per-evaluation backing values, bound before they are computed so an initializer can
         // read an earlier constant's value.
@@ -720,55 +580,45 @@ final class EnumClassGen {
 
         // 4. The static block, then mark the shared constants bound.
         emitter.emitStaticBlock(cls.staticBlock());
-        mv.visitInsn(DUP);
-        mv.visitFieldInsn(PUTSTATIC, enumJvm, "$babble$enum$ready", bcDesc);
+        mv.dup();
+        mv.putstatic(enumJvm, "$babble$enum$ready", bcDesc);
         ctx.stackKind = PrimitiveKind.NONE;
     }
 
     private static void emitPerEvalValueInits(
             HirEmitter emitter, HirExpr.ClassExpr expr, HirEnumInfo info, String enumJvm) {
         MethodEmitContext ctx = emitter.ctx;
-        MethodVisitor mv = ctx.mv;
+        JvmCodeWriter mv = ctx.mv;
         PrimitiveKind valKind = info.valueKind();
         String valDesc = jvmDescriptor(valKind);
         String selfDesc = "L" + enumJvm + ";";
         List<HirEnumInfo.HirEnumConstant> consts = info.constants();
         int values = ctx.newLocal();
         ConstantPool.pushInt(mv, consts.size());
-        mv.visitTypeInsn(ANEWARRAY, "java/lang/Object");
-        mv.visitVarInsn(ASTORE, values);
-        mv.visitInsn(DUP);
-        mv.visitVarInsn(ALOAD, values);
-        mv.visitMethodInsn(
-                INVOKEVIRTUAL,
-                BABBLE_CLASS,
-                "bindPerEvalEnumValues",
-                "([Ljava/lang/Object;)V",
-                false);
+        mv.anewarray("java/lang/Object");
+        mv.astore(values);
+        mv.dup();
+        mv.aload(values);
+        mv.invokevirtual(BABBLE_CLASS, "bindPerEvalEnumValues", "([Ljava/lang/Object;)V");
         for (int i = 0; i < consts.size(); i++) {
             HirEnumInfo.HirEnumConstant c = consts.get(i);
-            mv.visitVarInsn(ALOAD, values);
+            mv.aload(values);
             ConstantPool.pushInt(mv, i);
             if (c.initExpr() != null) {
                 emitter.emitAs(c.initExpr(), valKind);
             } else {
-                mv.visitFieldInsn(GETSTATIC, enumJvm, c.name(), selfDesc);
-                mv.visitFieldInsn(GETFIELD, enumJvm, "f$value", valDesc);
+                mv.getstatic(enumJvm, c.name(), selfDesc);
+                mv.getfield(enumJvm, "f$value", valDesc);
             }
             if (valKind.isPrimitive()) {
                 boxOn(mv, valKind);
             }
-            mv.visitInsn(AASTORE);
+            mv.aastore();
         }
         if (info.needsRuntimeDuplicateCheck()) {
             ctx.line(expr.meta().line());
-            mv.visitVarInsn(ALOAD, values);
-            mv.visitMethodInsn(
-                    INVOKESTATIC,
-                    ENUM_RUNTIME,
-                    "checkUniqueValues",
-                    "([Ljava/lang/Object;)V",
-                    false);
+            mv.aload(values);
+            mv.invokestatic(ENUM_RUNTIME, "checkUniqueValues", "([Ljava/lang/Object;)V");
         }
     }
 
@@ -776,11 +626,11 @@ final class EnumClassGen {
      * Reads the backing value of the enum constant on the stack: its {@code f$value} field, or for
      * a per-evaluation-values enum, the current evaluation's value through {@code $value()}.
      */
-    static void emitReadValue(MethodVisitor mv, String name, String valDesc, boolean perEval) {
+    static void emitReadValue(JvmCodeWriter mv, String name, String valDesc, boolean perEval) {
         if (perEval) {
-            mv.visitMethodInsn(INVOKEVIRTUAL, name, "$value", "()" + valDesc, false);
+            mv.invokevirtual(name, "$value", "()" + valDesc);
         } else {
-            mv.visitFieldInsn(GETFIELD, name, "f$value", valDesc);
+            mv.getfield(name, "f$value", valDesc);
         }
     }
 
@@ -791,298 +641,203 @@ final class EnumClassGen {
      * any evaluation, then to {@code f$value} before any evaluation computed them) (BIP065-D5).
      */
     private static void emitValueAccessor(
-            ClassWriter writer,
+            JvmClassBuilder writer,
             String name,
             HirEnumInfo info,
             PrimitiveKind valKind,
             String valDesc) {
-        MethodVisitor m =
-                writer.visitMethod(
-                        ACC_PUBLIC | ACC_FINAL | ACC_SYNTHETIC,
-                        "$value",
-                        "()" + valDesc,
-                        null,
-                        null);
-        m.visitCode();
+        JvmCodeWriter m =
+                writer.beginMethod(
+                        ACC_PUBLIC | ACC_FINAL | ACC_SYNTHETIC, "$value", "()" + valDesc);
         if (info.perEvalValues()) {
-            Label fallback = new Label();
-            m.visitLdcInsn(Type.getObjectType(name));
-            m.visitFieldInsn(GETSTATIC, name, "$babble$class$static", "L" + BABBLE_CLASS + ";");
-            m.visitMethodInsn(
-                    INVOKESTATIC,
+            JvmLabel fallback = new JvmLabel();
+            m.ldc(JvmClassHierarchy.classDescOf(name));
+            m.getstatic(name, "$babble$class$static", "L" + BABBLE_CLASS + ";");
+            m.invokestatic(
                     ENUM_RUNTIME,
                     "perEvalValues",
-                    "(Ljava/lang/Class;L" + BABBLE_CLASS + ";)[Ljava/lang/Object;",
-                    false);
-            m.visitInsn(DUP);
-            m.visitJumpInsn(IFNULL, fallback);
-            m.visitVarInsn(ALOAD, 0);
-            m.visitMethodInsn(INVOKEVIRTUAL, JAVA_ENUM, "ordinal", "()I", false);
-            m.visitInsn(AALOAD);
+                    "(Ljava/lang/Class;L" + BABBLE_CLASS + ";)[Ljava/lang/Object;");
+            m.dup();
+            m.ifnull(fallback);
+            m.aload(0);
+            m.invokevirtual(JAVA_ENUM, "ordinal", "()I");
+            m.aaload();
             if (valKind.isPrimitive()) {
                 unboxOn(m, valKind);
             } else {
-                String internal = Type.getType(valDesc).getInternalName();
-                if (!"java/lang/Object".equals(internal)) {
-                    m.visitTypeInsn(CHECKCAST, internal);
+                String internal = JvmNominalTypes.internalNameOfDescriptor(valDesc);
+                if (internal != null) {
+                    m.checkcast(internal);
                 }
             }
-            m.visitInsn(Type.getType(valDesc).getOpcode(IRETURN));
-            m.visitLabel(fallback);
-            m.visitInsn(POP);
+            m.insn(returnInsn(valKind));
+            m.labelBinding(fallback);
+            m.pop();
         }
-        m.visitVarInsn(ALOAD, 0);
-        m.visitFieldInsn(GETFIELD, name, "f$value", valDesc);
-        m.visitInsn(Type.getType(valDesc).getOpcode(IRETURN));
-        m.visitMaxs(0, 0);
-        m.visitEnd();
+        m.aload(0);
+        m.getfield(name, "f$value", valDesc);
+        m.insn(returnInsn(valKind));
     }
 
     private static void emitBindRuntime(
-            ClassWriter writer,
+            JvmClassBuilder writer,
             String name,
             String selfDesc,
             HirEnumInfo info,
             boolean hasValue,
             boolean hasRtField) {
-        MethodVisitor m =
-                writer.visitMethod(
+        JvmCodeWriter m =
+                writer.beginMethod(
                         ACC_PUBLIC | ACC_STATIC | ACC_SYNTHETIC,
                         "$bindRuntime",
-                        "(L" + BABBLE_CLASS + ";)V",
-                        null,
-                        null);
-        m.visitCode();
+                        "(L" + BABBLE_CLASS + ";)V");
         if (hasRtField) {
             int arrSlot = 1;
             int idxSlot = 2;
             int rtSlot = 3;
-            m.visitMethodInsn(
-                    INVOKESTATIC, SCRIPT_RUNTIME, "current", "()L" + SCRIPT_RUNTIME + ";", false);
-            m.visitVarInsn(ASTORE, rtSlot);
+            m.invokestatic(SCRIPT_RUNTIME, "current", "()L" + SCRIPT_RUNTIME + ";");
+            m.astore(rtSlot);
             // Attach $babble$rt when implementing Java interfaces.
-            m.visitFieldInsn(GETSTATIC, name, "$VALUES", "[" + selfDesc);
-            m.visitVarInsn(ASTORE, arrSlot);
-            m.visitInsn(ICONST_0);
-            m.visitVarInsn(ISTORE, idxSlot);
-            Label loop = new Label();
-            Label done = new Label();
-            m.visitLabel(loop);
-            m.visitVarInsn(ILOAD, idxSlot);
-            m.visitVarInsn(ALOAD, arrSlot);
-            m.visitInsn(ARRAYLENGTH);
-            m.visitJumpInsn(IF_ICMPGE, done);
-            m.visitVarInsn(ALOAD, arrSlot);
-            m.visitVarInsn(ILOAD, idxSlot);
-            m.visitInsn(AALOAD);
-            m.visitVarInsn(ALOAD, rtSlot);
-            m.visitFieldInsn(PUTFIELD, name, "$babble$rt", "L" + SCRIPT_RUNTIME + ";");
-            m.visitIincInsn(idxSlot, 1);
-            m.visitJumpInsn(GOTO, loop);
-            m.visitLabel(done);
+            m.getstatic(name, "$VALUES", "[" + selfDesc);
+            m.astore(arrSlot);
+            m.iconst_0();
+            m.istore(idxSlot);
+            JvmLabel loop = new JvmLabel();
+            JvmLabel done = new JvmLabel();
+            m.labelBinding(loop);
+            m.iload(idxSlot);
+            m.aload(arrSlot);
+            m.arraylength();
+            m.if_icmpge(done);
+            m.aload(arrSlot);
+            m.iload(idxSlot);
+            m.aaload();
+            m.aload(rtSlot);
+            m.putfield(name, "$babble$rt", "L" + SCRIPT_RUNTIME + ";");
+            m.iinc(idxSlot, 1);
+            m.goto_(loop);
+            m.labelBinding(done);
         }
 
-        m.visitVarInsn(ALOAD, 0);
-        m.visitMethodInsn(
-                INVOKESTATIC, name, "$registerStatics", "(L" + BABBLE_CLASS + ";)V", false);
-        m.visitInsn(RETURN);
-        m.visitMaxs(0, 0);
-        m.visitEnd();
+        m.aload(0);
+        m.invokestatic(name, "$registerStatics", "(L" + BABBLE_CLASS + ";)V");
+        m.return_();
 
         // Register static members on a BabbleClass: once per BabbleClass, so once per evaluation
         // for a per-evaluation enum (BIP065-D5).
         m =
-                writer.visitMethod(
+                writer.beginMethod(
                         ACC_PUBLIC | ACC_STATIC | ACC_SYNTHETIC,
                         "$registerStatics",
-                        "(L" + BABBLE_CLASS + ";)V",
-                        null,
-                        null);
-        m.visitCode();
+                        "(L" + BABBLE_CLASS + ";)V");
         List<HirEnumInfo.HirEnumConstant> consts = info.constants();
         List<Map.Entry<String, Integer>> aliases = new ArrayList<>(info.aliases().entrySet());
-        m.visitVarInsn(ALOAD, 0);
-        m.visitFieldInsn(GETSTATIC, name, "$VALUES_LIST", "Ljava/util/List;");
+        m.aload(0);
+        m.getstatic(name, "$VALUES_LIST", "Ljava/util/List;");
         ConstantPool.pushInt(m, consts.size());
-        m.visitTypeInsn(ANEWARRAY, "java/lang/String");
+        m.anewarray("java/lang/String");
         for (int i = 0; i < consts.size(); i++) {
-            m.visitInsn(DUP);
+            m.dup();
             ConstantPool.pushInt(m, i);
             ConstantPool.pushString(m, consts.get(i).name());
-            m.visitInsn(AASTORE);
+            m.aastore();
         }
         ConstantPool.pushInt(m, aliases.size());
-        m.visitTypeInsn(ANEWARRAY, "java/lang/String");
+        m.anewarray("java/lang/String");
         for (int i = 0; i < aliases.size(); i++) {
-            m.visitInsn(DUP);
+            m.dup();
             ConstantPool.pushInt(m, i);
             ConstantPool.pushString(m, aliases.get(i).getKey());
-            m.visitInsn(AASTORE);
+            m.aastore();
         }
         ConstantPool.pushInt(m, aliases.size());
-        m.visitIntInsn(NEWARRAY, T_INT);
+        m.newarray(TypeKind.INT);
         for (int i = 0; i < aliases.size(); i++) {
-            m.visitInsn(DUP);
+            m.dup();
             ConstantPool.pushInt(m, i);
             ConstantPool.pushInt(m, aliases.get(i).getValue());
-            m.visitInsn(IASTORE);
+            m.insn(Opcode.IASTORE);
         }
-        m.visitLdcInsn(
-                new Handle(
-                        H_INVOKESTATIC,
-                        name,
-                        "m$valueOf",
-                        "(Ljava/lang/String;)" + selfDesc,
-                        false));
+        m.ldc(staticHandle(name, "m$valueOf", "(Ljava/lang/String;)" + selfDesc));
         if (hasValue) {
-            m.visitLdcInsn(
-                    new Handle(
-                            H_INVOKESTATIC,
-                            name,
-                            "m$fromValueBoxed",
-                            "(Ljava/lang/Object;)" + selfDesc,
-                            false));
+            m.ldc(staticHandle(name, "m$fromValueBoxed", "(Ljava/lang/Object;)" + selfDesc));
         } else {
-            m.visitInsn(ACONST_NULL);
+            m.aconst_null();
         }
-        m.visitMethodInsn(
-                INVOKESTATIC,
+        m.invokestatic(
                 ENUM_RUNTIME,
                 "registerEnumStatics",
                 "(L"
                         + BABBLE_CLASS
                         + ";Ljava/util/List;[Ljava/lang/String;[Ljava/lang/String;[I"
-                        + "Ljava/lang/invoke/MethodHandle;Ljava/lang/invoke/MethodHandle;)V",
-                false);
-        m.visitInsn(RETURN);
-        m.visitMaxs(0, 0);
-        m.visitEnd();
+                        + "Ljava/lang/invoke/MethodHandle;Ljava/lang/invoke/MethodHandle;)V");
+        m.return_();
     }
 
     private static void emitBabbleFieldHooks(
             ClassGen gen,
-            ClassWriter writer,
+            JvmClassBuilder writer,
             String name,
             ClassShape shape,
             boolean hasValue,
             PrimitiveKind valKind,
             String valDesc) {
-        MethodVisitor gf =
-                writer.visitMethod(
-                        ACC_PUBLIC | ACC_SYNTHETIC,
-                        "$babble$field",
-                        "(I)Ljava/lang/Object;",
-                        null,
-                        null);
-        gf.visitCode();
-        Label fallback = new Label();
+        JvmCodeWriter gf =
+                writer.beginMethod(
+                        ACC_PUBLIC | ACC_SYNTHETIC, "$babble$field", "(I)Ljava/lang/Object;");
+        JvmLabel fallback = new JvmLabel();
         int count = shape.memberCount();
         if (count > 0) {
-            Label[] cases = new Label[count];
+            JvmLabel[] cases = new JvmLabel[count];
             for (int i = 0; i < count; i++) {
-                cases[i] = new Label();
+                cases[i] = new JvmLabel();
             }
-            gf.visitVarInsn(ILOAD, 1);
-            gf.visitTableSwitchInsn(0, count - 1, fallback, cases);
+            gf.iload(1);
+            gf.tableswitch(0, count - 1, fallback, cases);
             for (int i = 0; i < count; i++) {
-                gf.visitLabel(cases[i]);
+                gf.labelBinding(cases[i]);
                 String mName = shape.member(i);
                 if ("name".equals(mName)) {
-                    gf.visitVarInsn(ALOAD, 0);
-                    gf.visitMethodInsn(
-                            INVOKEVIRTUAL, JAVA_ENUM, "name", "()Ljava/lang/String;", false);
-                    gf.visitInsn(ARETURN);
+                    gf.aload(0);
+                    gf.invokevirtual(JAVA_ENUM, "name", "()Ljava/lang/String;");
+                    gf.areturn();
                 } else if ("ordinal".equals(mName)) {
-                    gf.visitVarInsn(ALOAD, 0);
-                    gf.visitMethodInsn(INVOKEVIRTUAL, JAVA_ENUM, "ordinal", "()I", false);
-                    gf.visitMethodInsn(
-                            INVOKESTATIC,
-                            "java/lang/Integer",
-                            "valueOf",
-                            "(I)Ljava/lang/Integer;",
-                            false);
-                    gf.visitInsn(ARETURN);
+                    gf.aload(0);
+                    gf.invokevirtual(JAVA_ENUM, "ordinal", "()I");
+                    gf.invokestatic("java/lang/Integer", "valueOf", "(I)Ljava/lang/Integer;");
+                    gf.areturn();
                 } else if (hasValue && "value".equals(mName)) {
-                    gf.visitVarInsn(ALOAD, 0);
+                    gf.aload(0);
                     emitReadValue(gf, name, valDesc, gen.cls.enumInfo().perEvalValues());
                     if (valKind.isPrimitive()) {
                         boxPrimitive(gf, valKind);
                     }
-                    gf.visitInsn(ARETURN);
+                    gf.areturn();
                 } else if (gen.isStaticMethodMember(i)) {
                     gen.loadStaticMethodMember(gf, i);
-                    gf.visitInsn(ARETURN);
+                    gf.areturn();
                 } else {
-                    gf.visitInsn(ACONST_NULL);
-                    gf.visitInsn(ARETURN);
+                    gf.aconst_null();
+                    gf.areturn();
                 }
             }
         }
-        gf.visitLabel(fallback);
-        gf.visitInsn(ACONST_NULL);
-        gf.visitInsn(ARETURN);
-        gf.visitMaxs(0, 0);
-        gf.visitEnd();
+        gf.labelBinding(fallback);
+        gf.aconst_null();
+        gf.areturn();
     }
 
-    private static void boxPrimitive(MethodVisitor mv, PrimitiveKind kind) {
+    private static void boxPrimitive(JvmCodeWriter mv, PrimitiveKind kind) {
         switch (kind) {
-            case BOOL ->
-                    mv.visitMethodInsn(
-                            INVOKESTATIC,
-                            "java/lang/Boolean",
-                            "valueOf",
-                            "(Z)Ljava/lang/Boolean;",
-                            false);
-            case BYTE ->
-                    mv.visitMethodInsn(
-                            INVOKESTATIC,
-                            "java/lang/Byte",
-                            "valueOf",
-                            "(B)Ljava/lang/Byte;",
-                            false);
-            case SHORT ->
-                    mv.visitMethodInsn(
-                            INVOKESTATIC,
-                            "java/lang/Short",
-                            "valueOf",
-                            "(S)Ljava/lang/Short;",
-                            false);
-            case INT ->
-                    mv.visitMethodInsn(
-                            INVOKESTATIC,
-                            "java/lang/Integer",
-                            "valueOf",
-                            "(I)Ljava/lang/Integer;",
-                            false);
-            case LONG ->
-                    mv.visitMethodInsn(
-                            INVOKESTATIC,
-                            "java/lang/Long",
-                            "valueOf",
-                            "(J)Ljava/lang/Long;",
-                            false);
+            case BOOL -> mv.invokestatic("java/lang/Boolean", "valueOf", "(Z)Ljava/lang/Boolean;");
+            case BYTE -> mv.invokestatic("java/lang/Byte", "valueOf", "(B)Ljava/lang/Byte;");
+            case SHORT -> mv.invokestatic("java/lang/Short", "valueOf", "(S)Ljava/lang/Short;");
+            case INT -> mv.invokestatic("java/lang/Integer", "valueOf", "(I)Ljava/lang/Integer;");
+            case LONG -> mv.invokestatic("java/lang/Long", "valueOf", "(J)Ljava/lang/Long;");
             case CHAR ->
-                    mv.visitMethodInsn(
-                            INVOKESTATIC,
-                            "java/lang/Character",
-                            "valueOf",
-                            "(C)Ljava/lang/Character;",
-                            false);
-            case FLOAT ->
-                    mv.visitMethodInsn(
-                            INVOKESTATIC,
-                            "java/lang/Float",
-                            "valueOf",
-                            "(F)Ljava/lang/Float;",
-                            false);
-            case DOUBLE ->
-                    mv.visitMethodInsn(
-                            INVOKESTATIC,
-                            "java/lang/Double",
-                            "valueOf",
-                            "(D)Ljava/lang/Double;",
-                            false);
+                    mv.invokestatic("java/lang/Character", "valueOf", "(C)Ljava/lang/Character;");
+            case FLOAT -> mv.invokestatic("java/lang/Float", "valueOf", "(F)Ljava/lang/Float;");
+            case DOUBLE -> mv.invokestatic("java/lang/Double", "valueOf", "(D)Ljava/lang/Double;");
             case NONE -> {}
         }
     }
