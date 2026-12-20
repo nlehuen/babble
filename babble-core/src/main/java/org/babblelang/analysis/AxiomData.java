@@ -741,6 +741,6 @@ final class AxiomData {
     }
 
     static String jvmDescriptor(Class<?> cls) {
-        return org.objectweb.asm.Type.getDescriptor(cls);
+        return JvmDescriptors.descriptor(cls);
     }
 }

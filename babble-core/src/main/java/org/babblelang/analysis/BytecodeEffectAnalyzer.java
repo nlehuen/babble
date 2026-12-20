@@ -2,6 +2,35 @@ package org.babblelang.analysis;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.lang.classfile.ClassFile;
+import java.lang.classfile.ClassModel;
+import java.lang.classfile.CodeElement;
+import java.lang.classfile.CodeModel;
+import java.lang.classfile.Instruction;
+import java.lang.classfile.Label;
+import java.lang.classfile.MethodModel;
+import java.lang.classfile.Opcode;
+import java.lang.classfile.TypeKind;
+import java.lang.classfile.instruction.ArrayLoadInstruction;
+import java.lang.classfile.instruction.ArrayStoreInstruction;
+import java.lang.classfile.instruction.BranchInstruction;
+import java.lang.classfile.instruction.ConstantInstruction;
+import java.lang.classfile.instruction.ConvertInstruction;
+import java.lang.classfile.instruction.FieldInstruction;
+import java.lang.classfile.instruction.InvokeDynamicInstruction;
+import java.lang.classfile.instruction.InvokeInstruction;
+import java.lang.classfile.instruction.MonitorInstruction;
+import java.lang.classfile.instruction.NewMultiArrayInstruction;
+import java.lang.classfile.instruction.NewObjectInstruction;
+import java.lang.classfile.instruction.NewPrimitiveArrayInstruction;
+import java.lang.classfile.instruction.NewReferenceArrayInstruction;
+import java.lang.classfile.instruction.OperatorInstruction;
+import java.lang.classfile.instruction.ReturnInstruction;
+import java.lang.classfile.instruction.ThrowInstruction;
+import java.lang.classfile.instruction.TypeCheckInstruction;
+import java.lang.constant.ClassDesc;
+import java.lang.constant.ConstantDescs;
+import java.lang.constant.DynamicConstantDesc;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Executable;
 import java.lang.reflect.Field;
@@ -21,6 +50,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.WeakHashMap;
@@ -28,32 +58,15 @@ import java.util.concurrent.ConcurrentHashMap;
 import org.babblelang.analysis.model.EffectSet;
 import org.babblelang.common.TestOnly;
 import org.babblelang.effects.Effect;
-import org.objectweb.asm.ClassReader;
-import org.objectweb.asm.Opcodes;
-import org.objectweb.asm.Type;
-import org.objectweb.asm.tree.AbstractInsnNode;
-import org.objectweb.asm.tree.ClassNode;
-import org.objectweb.asm.tree.FieldInsnNode;
-import org.objectweb.asm.tree.InvokeDynamicInsnNode;
-import org.objectweb.asm.tree.JumpInsnNode;
-import org.objectweb.asm.tree.LabelNode;
-import org.objectweb.asm.tree.LdcInsnNode;
-import org.objectweb.asm.tree.MethodInsnNode;
-import org.objectweb.asm.tree.MethodNode;
-import org.objectweb.asm.tree.analysis.Analyzer;
-import org.objectweb.asm.tree.analysis.AnalyzerException;
-import org.objectweb.asm.tree.analysis.Frame;
-import org.objectweb.asm.tree.analysis.Interpreter;
-import org.objectweb.asm.tree.analysis.Value;
 
 /**
- * ASM bytecode static effect, alias, reads, and nullness analyzer for Java methods and constructors
- * ({@code BIP019} §5).
+ * Bytecode static effect, alias, reads, and nullness analyzer for Java methods and constructors
+ * ({@code BIP019} §5, {@code BIP018}).
  *
- * <p>Runs lazily on demand as tier 7 (below curated axioms, on by default), uses an ASM {@link
- * Analyzer} provenance + nullness value lattice over a budget-bounded Tarjan SCC call-graph fixed
- * point, applies curated axioms to open/native calls it encounters, and caches converged results in
- * memory per {@code (BuiltinAxioms, ClassLoader)}.
+ * <p>Runs lazily on demand as tier 7 (below curated axioms, on by default), uses {@link
+ * BytecodeDataflowAnalyzer} with a provenance + nullness value lattice over a budget-bounded Tarjan
+ * SCC call-graph fixed point, applies curated axioms to open/native calls it encounters, and caches
+ * converged results in memory per {@code (BuiltinAxioms, ClassLoader)}.
  */
 public final class BytecodeEffectAnalyzer {
 
@@ -204,16 +217,20 @@ public final class BytecodeEffectAnalyzer {
     private static final ConcurrentHashMap<MethodKey, Result> STANDARD_BOOTSTRAP_CACHE =
             new ConcurrentHashMap<>();
 
-    /** ClassNode cache per ClassLoader so each class file is parsed with ASM only once. */
-    private static final Map<ClassLoader, Map<String, ClassNode>> CLASS_NODE_CACHES =
+    /** ClassModel cache per ClassLoader so each class file is parsed only once. */
+    private static final Map<ClassLoader, Map<String, Optional<ClassModel>>> CLASS_MODEL_CACHES =
             Collections.synchronizedMap(new WeakHashMap<>());
 
-    /** Lock-free fast-path ClassNode cache for bootstrap class loader (java.base). */
-    private static final ConcurrentHashMap<String, ClassNode> BOOTSTRAP_CLASS_NODES =
+    /** Lock-free fast-path ClassModel cache for bootstrap class loader (java.base). */
+    private static final ConcurrentHashMap<String, Optional<ClassModel>> BOOTSTRAP_CLASS_MODELS =
             new ConcurrentHashMap<>();
 
+    private static final ClassFile CLASS_FILE =
+            ClassFile.of(
+                    ClassFile.DebugElementsOption.DROP_DEBUG,
+                    ClassFile.LineNumbersOption.DROP_LINE_NUMBERS);
+
     private static final ClassLoader NULL_LOADER_SENTINEL = new ClassLoader(null) {};
-    private static final ClassNode MISSING_CLASS_NODE = new ClassNode();
 
     private BytecodeEffectAnalyzer() {}
 
@@ -270,12 +287,12 @@ public final class BytecodeEffectAnalyzer {
             return Result.UNCONSTRAINED;
         }
         Class<?> owner = exec.getDeclaringClass();
-        String ownerInternal = Type.getInternalName(owner);
+        String ownerInternal = JvmDescriptors.internalName(owner);
         String name = exec instanceof Constructor<?> ? "<init>" : exec.getName();
         String desc =
                 exec instanceof Constructor<?> c
-                        ? Type.getConstructorDescriptor(c)
-                        : Type.getMethodDescriptor((Method) exec);
+                        ? JvmDescriptors.constructorDescriptor(c)
+                        : JvmDescriptors.methodDescriptor((Method) exec);
         MethodKey root = new MethodKey(ownerInternal, name, desc);
         BuiltinAxioms effectiveAxioms = axioms != null ? axioms : BuiltinAxioms.standard();
         ClassLoader loader = targetLoader != null ? targetLoader : owner.getClassLoader();
@@ -303,12 +320,12 @@ public final class BytecodeEffectAnalyzer {
             return Result.UNCONSTRAINED;
         }
         Class<?> owner = exec.getDeclaringClass();
-        String ownerInternal = Type.getInternalName(owner);
+        String ownerInternal = JvmDescriptors.internalName(owner);
         String name = exec instanceof Constructor<?> ? "<init>" : exec.getName();
         String desc =
                 exec instanceof Constructor<?> c
-                        ? Type.getConstructorDescriptor(c)
-                        : Type.getMethodDescriptor((Method) exec);
+                        ? JvmDescriptors.constructorDescriptor(c)
+                        : JvmDescriptors.methodDescriptor((Method) exec);
         MethodKey root = new MethodKey(ownerInternal, name, desc);
         BuiltinAxioms effectiveAxioms = axioms != null ? axioms : BuiltinAxioms.standard();
         ClassLoader loader = targetLoader != null ? targetLoader : owner.getClassLoader();
@@ -453,7 +470,7 @@ public final class BytecodeEffectAnalyzer {
 
     // ================================================================ Value Lattice (§5.2)
 
-    private static final class ProvValue implements Value {
+    private static final class ProvValue {
         static final ProvValue UNINITIALIZED = new ProvValue(1, 0L, true);
         static final ProvValue CONST_1 = new ProvValue(1, PROV_CONST, false);
         static final ProvValue CONST_2 = new ProvValue(2, PROV_CONST, false);
@@ -483,9 +500,9 @@ public final class BytecodeEffectAnalyzer {
             return new ProvValue(size, provBits, mayBeNull);
         }
 
-        static ProvValue ofParam(int paramIndex, Type type) {
-            int sz = type.getSize();
-            if (isPrimitive(type)) {
+        static ProvValue ofParam(int paramIndex, ClassDesc type) {
+            int sz = JvmDescriptors.slotSize(type);
+            if (type.isPrimitive()) {
                 return sz == 2 ? CONST_2 : CONST_1;
             }
             long bit =
@@ -512,11 +529,6 @@ public final class BytecodeEffectAnalyzer {
         }
 
         @Override
-        public int getSize() {
-            return size;
-        }
-
-        @Override
         public boolean equals(Object o) {
             if (this == o) return true;
             if (!(o instanceof ProvValue that)) return false;
@@ -532,22 +544,6 @@ public final class BytecodeEffectAnalyzer {
         }
     }
 
-    private static boolean isPrimitive(Type t) {
-        return switch (t.getSort()) {
-            case Type.BOOLEAN,
-                    Type.CHAR,
-                    Type.BYTE,
-                    Type.SHORT,
-                    Type.INT,
-                    Type.FLOAT,
-                    Type.LONG,
-                    Type.DOUBLE,
-                    Type.VOID ->
-                    true;
-            default -> false;
-        };
-    }
-
     // ================================================================ Fixed-Point Analysis Session
 
     private static final class Session {
@@ -555,7 +551,7 @@ public final class BytecodeEffectAnalyzer {
         final ClassLoader loader;
         final Map<MethodKey, Result> globalCache;
         final boolean ignoreRootCurated;
-        final Map<MethodKey, MethodNode> methodNodes = new HashMap<>();
+        final Map<MethodKey, MethodModel> methodModels = new HashMap<>();
         final Map<MethodKey, Set<MethodKey>> callGraph = new LinkedHashMap<>();
         final Set<MethodKey> visited = new HashSet<>();
         final Map<MethodKey, Result> localResults = new HashMap<>();
@@ -604,44 +600,46 @@ public final class BytecodeEffectAnalyzer {
                     return;
                 }
             }
-            if (depth > MAX_CALL_DEPTH || methodNodes.size() >= MAX_CALL_GRAPH_NODES) {
+            if (depth > MAX_CALL_DEPTH || methodModels.size() >= MAX_CALL_GRAPH_NODES) {
                 budgetExceeded = true;
-                Type[] args = Type.getArgumentTypes(key.descriptor());
+                List<ClassDesc> args = JvmDescriptors.parameterTypes(key.descriptor());
                 localResults.put(
                         key,
                         Result.unconstrained(
-                                args.length, false, List.of("analysis budget exceeded")));
+                                args.size(), false, List.of("analysis budget exceeded")));
                 callGraph.put(key, Set.of());
                 return;
             }
-            MethodNode mn = findMethodNode(key);
-            if (mn == null) {
-                Type[] args = Type.getArgumentTypes(key.descriptor());
+            MethodModel mm = findMethodModel(key);
+            if (mm == null) {
+                List<ClassDesc> args = JvmDescriptors.parameterTypes(key.descriptor());
                 localResults.put(
                         key,
                         Result.unconstrained(
-                                args.length,
+                                args.size(),
                                 false,
                                 List.of("bytecode unavailable for " + key.ownerInternalName)));
                 callGraph.put(key, Set.of());
                 return;
             }
-            methodNodes.put(key, mn);
+            methodModels.put(key, mm);
             Set<MethodKey> callees = new TreeSet<>();
-            if ((mn.access & (Opcodes.ACC_NATIVE | Opcodes.ACC_ABSTRACT)) == 0
-                    && mn.instructions != null) {
-                for (AbstractInsnNode insn = mn.instructions.getFirst();
-                        insn != null;
-                        insn = insn.getNext()) {
-                    if (insn instanceof MethodInsnNode mi) {
-                        if ("<init>".equals(mi.name) && "java/lang/Object".equals(mi.owner)) {
+            int flags = mm.flags().flagsMask();
+            CodeModel code = mm.code().orElse(null);
+            if ((flags & (ClassFile.ACC_NATIVE | ClassFile.ACC_ABSTRACT)) == 0 && code != null) {
+                for (CodeElement elem : code.elementList()) {
+                    if (elem instanceof InvokeInstruction ii) {
+                        String owner = ii.owner().asInternalName();
+                        String name = ii.name().stringValue();
+                        String desc = ii.type().stringValue();
+                        if ("<init>".equals(name) && "java/lang/Object".equals(owner)) {
                             continue;
                         }
-                        MethodKey calleeKey = new MethodKey(mi.owner, mi.name, mi.desc);
+                        MethodKey calleeKey = new MethodKey(owner, name, desc);
                         if (lookupCuratedOrSeeded(calleeKey) != null) {
                             continue;
                         }
-                        if (isClosedCall(mi.getOpcode(), mi.owner, mi.name, mi.desc)) {
+                        if (isClosedCall(ii.opcode(), owner, name, desc)) {
                             callees.add(calleeKey);
                         }
                     }
@@ -702,10 +700,10 @@ public final class BytecodeEffectAnalyzer {
                             || callGraph.getOrDefault(scc.get(0), Set.of()).contains(scc.get(0));
             for (MethodKey k : scc) {
                 if (localResults.containsKey(k)) continue;
-                MethodNode mn = methodNodes.get(k);
-                if (mn == null) continue;
-                int pCount = Type.getArgumentTypes(k.descriptor()).length;
-                boolean isStatic = (mn.access & Opcodes.ACC_STATIC) != 0;
+                MethodModel mm = methodModels.get(k);
+                if (mm == null) continue;
+                int pCount = JvmDescriptors.parameterTypes(k.descriptor()).size();
+                boolean isStatic = (mm.flags().flagsMask() & ClassFile.ACC_STATIC) != 0;
                 boolean[] bp = new boolean[pCount];
                 Arrays.fill(bp, true);
                 EffectSet opt =
@@ -739,11 +737,11 @@ public final class BytecodeEffectAnalyzer {
             for (int iter = 0; iter < MAX_SCC_ITERATIONS; iter++) {
                 boolean changed = false;
                 for (MethodKey k : scc) {
-                    MethodNode mn = methodNodes.get(k);
-                    if (mn == null) continue;
+                    MethodModel mm = methodModels.get(k);
+                    if (mm == null) continue;
                     Result prev = localResults.get(k);
                     Result next =
-                            analyzeSingleMethod(k, mn, cyclic, k.equals(root) && ignoreRootCurated);
+                            analyzeSingleMethod(k, mm, cyclic, k.equals(root) && ignoreRootCurated);
                     if (!next.sameSummary(prev)) {
                         localResults.put(k, next);
                         changed = true;
@@ -756,25 +754,25 @@ public final class BytecodeEffectAnalyzer {
         }
 
         private Result analyzeSingleMethod(
-                MethodKey key, MethodNode mn, boolean cyclic, boolean skipSelfCurated) {
-            boolean isStatic = (mn.access & Opcodes.ACC_STATIC) != 0;
+                MethodKey key, MethodModel mm, boolean cyclic, boolean skipSelfCurated) {
+            int flags = mm.flags().flagsMask();
+            boolean isStatic = (flags & ClassFile.ACC_STATIC) != 0;
             boolean isCtor = "<init>".equals(key.name());
-            Type[] argTypes = Type.getArgumentTypes(key.descriptor());
-            int pCount = argTypes.length;
-            Type retType = Type.getReturnType(key.descriptor());
+            List<ClassDesc> argTypes = JvmDescriptors.parameterTypes(key.descriptor());
+            int pCount = argTypes.size();
+            ClassDesc retType = JvmDescriptors.returnType(key.descriptor());
             boolean overlayNonNull =
                     !skipSelfCurated
                             && !isCtor
-                            && !isPrimitive(retType)
+                            && !retType.isPrimitive()
                             && curatedReturnNonNull(key, true);
 
-            if ((mn.access & Opcodes.ACC_NATIVE) != 0) {
+            if ((flags & ClassFile.ACC_NATIVE) != 0) {
                 return unconstrainedWithNonNull(
                         pCount, isStatic || isCtor, overlayNonNull, List.of("native method"));
             }
-            if ((mn.access & Opcodes.ACC_ABSTRACT) != 0
-                    || mn.instructions == null
-                    || mn.instructions.size() == 0) {
+            CodeModel code = mm.code().orElse(null);
+            if ((flags & ClassFile.ACC_ABSTRACT) != 0 || code == null) {
                 return unconstrainedWithNonNull(
                         pCount, isStatic || isCtor, overlayNonNull, List.of("abstract method"));
             }
@@ -786,13 +784,14 @@ public final class BytecodeEffectAnalyzer {
                 }
             }
 
-            // Run ASM Analyzer<ProvValue> for sound control-flow value lattice.
-            ProvInterpreter interp = new ProvInterpreter(this, argTypes);
-            Frame<ProvValue>[] frames;
+            // Run BytecodeDataflowAnalyzer<ProvValue> for sound control-flow value lattice.
+            ProvLattice lattice = new ProvLattice(this, argTypes);
+            BytecodeDataflowAnalyzer.AnalyzedCode<ProvValue> analyzed;
             try {
-                Analyzer<ProvValue> analyzer = new Analyzer<>(interp);
-                frames = analyzer.analyze(key.ownerInternalName(), mn);
-            } catch (AnalyzerException | RuntimeException e) {
+                BytecodeDataflowAnalyzer<ProvValue> analyzer =
+                        new BytecodeDataflowAnalyzer<>(lattice);
+                analyzed = analyzer.analyze(key.ownerInternalName(), mm, code);
+            } catch (BytecodeDataflowAnalyzer.AnalysisException | RuntimeException e) {
                 return Result.unconstrained(
                         pCount, isStatic || isCtor, List.of("bytecode verification failed"));
             }
@@ -809,14 +808,14 @@ public final class BytecodeEffectAnalyzer {
             Arrays.fill(borrowParams, true);
             boolean readsReceiver = false;
             boolean[] readParams = new boolean[pCount];
-            boolean returnNonNull = !isPrimitive(retType);
+            boolean returnNonNull = !retType.isPrimitive();
             boolean hasObjectReturn = false;
-            boolean allReturnsFresh = !isPrimitive(retType);
-            boolean allReturnsAliasThis = !(isStatic || isCtor) && !isPrimitive(retType);
+            boolean allReturnsFresh = !retType.isPrimitive();
+            boolean allReturnsAliasThis = !(isStatic || isCtor) && !retType.isPrimitive();
             boolean touchedStoredElemCall = false;
             Set<String> reasons = new LinkedHashSet<>();
 
-            if ((mn.access & Opcodes.ACC_SYNCHRONIZED) != 0) {
+            if ((flags & ClassFile.ACC_SYNCHRONIZED) != 0) {
                 hermetic = false;
                 deterministic = false;
                 nothrow = false;
@@ -826,303 +825,274 @@ public final class BytecodeEffectAnalyzer {
                 reasons.add("recursive cycle");
             }
 
-            // Map labels to instruction indices for backward-branch loop detection.
-            Map<LabelNode, Integer> labelIndex = new HashMap<>();
-            AbstractInsnNode[] insns = mn.instructions.toArray();
-            for (int i = 0; i < insns.length; i++) {
-                if (insns[i] instanceof LabelNode ln) {
-                    labelIndex.put(ln, i);
-                }
-            }
+            CodeElement[] elems = analyzed.elements();
+            BytecodeDataflowAnalyzer.Frame<ProvValue>[] frames = analyzed.frames();
+            Map<Label, Integer> labelIndex = analyzed.labelIndex();
 
-            for (int i = 0; i < insns.length; i++) {
-                Frame<ProvValue> frame = frames[i];
-                if (frame == null) {
-                    continue; // unreachable instruction
-                }
-                AbstractInsnNode insn = insns[i];
-                int op = insn.getOpcode();
-                if (op < 0) {
+            for (int i = 0; i < elems.length; i++) {
+                BytecodeDataflowAnalyzer.Frame<ProvValue> frame = frames[i];
+                if (frame == null || !(elems[i] instanceof Instruction insn)) {
                     continue;
                 }
-                if (insn instanceof JumpInsnNode jn) {
-                    Integer targetIdx = labelIndex.get(jn.label);
+                if (insn instanceof BranchInstruction bi) {
+                    Integer targetIdx = labelIndex.get(bi.target());
                     if (targetIdx != null && targetIdx <= i) {
                         terminating = false;
                     }
                     continue;
                 }
-                switch (op) {
-                    case Opcodes.PUTSTATIC -> {
-                        FieldInsnNode fi = (FieldInsnNode) insn;
-                        hermetic = false;
-                        deterministic = false;
-                        reasons.add("writes static " + fi.owner + "." + fi.name);
-                    }
-                    case Opcodes.GETSTATIC -> {
-                        FieldInsnNode fi = (FieldInsnNode) insn;
-                        if (!isFinalStaticField(fi.owner, fi.name)) {
+                if (insn instanceof FieldInstruction fi) {
+                    String owner = fi.owner().asInternalName();
+                    String name = fi.name().stringValue();
+                    switch (fi.opcode()) {
+                        case PUTSTATIC -> {
+                            hermetic = false;
                             deterministic = false;
-                            reasons.add("reads mutable static " + fi.owner + "." + fi.name);
+                            reasons.add("writes static " + owner + "." + name);
                         }
-                    }
-                    case Opcodes.PUTFIELD -> {
-                        FieldInsnNode fi = (FieldInsnNode) insn;
-                        int top = frame.getStackSize();
-                        ProvValue obj = frame.getStack(top - 2);
-                        ProvValue val = frame.getStack(top - 1);
-                        if (obj.mayBeNull) {
-                            nothrow = false;
-                        }
-                        // Escape of stored value: even storing into a fresh object can let the
-                        // stored value escape if that fresh object is later returned or passed out.
-                        if (val.hasThis() && !(obj.hasThis() && (obj.provBits & ~PROV_THIS) == 0)) {
-                            borrowReceiver = false;
-                        }
-                        clearParamBits(val.provBits, borrowParams);
-                        if (!obj.isPurelyFresh()) {
-                            if (obj.hasThis() && !(isCtor && (obj.provBits & ~PROV_THIS) == 0)) {
-                                mutReceiver = true;
-                            }
-                            markParamBits(obj.provBits, mutParams);
-                            if (obj.hasExternal()) {
-                                hermetic = false;
-                                reasons.add("writes external field " + fi.owner + "." + fi.name);
-                            }
-                        }
-                    }
-                    case Opcodes.GETFIELD -> {
-                        FieldInsnNode fi = (FieldInsnNode) insn;
-                        ProvValue obj = frame.getStack(frame.getStackSize() - 1);
-                        if (obj.mayBeNull) {
-                            nothrow = false;
-                        }
-                        if (!isFinalInstanceField(fi.owner, fi.name)) {
-                            if (obj.hasThis() && !isCtor) {
-                                readsReceiver = true;
-                            }
-                            markParamBits(obj.provBits, readParams);
-                            if (obj.hasExternal()) {
+                        case GETSTATIC -> {
+                            if (!isFinalStaticField(owner, name)) {
                                 deterministic = false;
-                                reasons.add("reads external field " + fi.owner + "." + fi.name);
+                                reasons.add("reads mutable static " + owner + "." + name);
                             }
                         }
-                    }
-                    case Opcodes.IASTORE,
-                            Opcodes.LASTORE,
-                            Opcodes.FASTORE,
-                            Opcodes.DASTORE,
-                            Opcodes.AASTORE,
-                            Opcodes.BASTORE,
-                            Opcodes.CASTORE,
-                            Opcodes.SASTORE -> {
-                        nothrow = false;
-                        int top = frame.getStackSize();
-                        ProvValue arr = frame.getStack(top - 3);
-                        ProvValue val = frame.getStack(top - 1);
-                        if (op == Opcodes.AASTORE) {
+                        case PUTFIELD -> {
+                            int top = frame.getStackSize();
+                            ProvValue obj = frame.getStack(top - 2);
+                            ProvValue val = frame.getStack(top - 1);
+                            if (obj.mayBeNull) {
+                                nothrow = false;
+                            }
                             if (val.hasThis()
-                                    && !(arr.hasThis() && (arr.provBits & ~PROV_THIS) == 0)) {
+                                    && !(obj.hasThis() && (obj.provBits & ~PROV_THIS) == 0)) {
                                 borrowReceiver = false;
                             }
                             clearParamBits(val.provBits, borrowParams);
+                            if (!obj.isPurelyFresh()) {
+                                if (obj.hasThis()
+                                        && !(isCtor && (obj.provBits & ~PROV_THIS) == 0)) {
+                                    mutReceiver = true;
+                                }
+                                markParamBits(obj.provBits, mutParams);
+                                if (obj.hasExternal()) {
+                                    hermetic = false;
+                                    reasons.add("writes external field " + owner + "." + name);
+                                }
+                            }
                         }
-                        if (!arr.isPurelyFresh()) {
-                            if (arr.hasThis() && !(isCtor && (arr.provBits & ~PROV_THIS) == 0)) {
-                                mutReceiver = true;
+                        case GETFIELD -> {
+                            ProvValue obj = frame.getStack(frame.getStackSize() - 1);
+                            if (obj.mayBeNull) {
+                                nothrow = false;
                             }
-                            markParamBits(arr.provBits, mutParams);
-                            if (arr.hasExternal()) {
-                                hermetic = false;
-                                reasons.add("writes external array");
+                            if (!isFinalInstanceField(owner, name)) {
+                                if (obj.hasThis() && !isCtor) {
+                                    readsReceiver = true;
+                                }
+                                markParamBits(obj.provBits, readParams);
+                                if (obj.hasExternal()) {
+                                    deterministic = false;
+                                    reasons.add("reads external field " + owner + "." + name);
+                                }
                             }
+                        }
+                        default -> {}
+                    }
+                } else if (insn instanceof ArrayStoreInstruction asi) {
+                    nothrow = false;
+                    int top = frame.getStackSize();
+                    ProvValue arr = frame.getStack(top - 3);
+                    ProvValue val = frame.getStack(top - 1);
+                    if (asi.opcode() == Opcode.AASTORE) {
+                        if (val.hasThis() && !(arr.hasThis() && (arr.provBits & ~PROV_THIS) == 0)) {
+                            borrowReceiver = false;
+                        }
+                        clearParamBits(val.provBits, borrowParams);
+                    }
+                    if (!arr.isPurelyFresh()) {
+                        if (arr.hasThis() && !(isCtor && (arr.provBits & ~PROV_THIS) == 0)) {
+                            mutReceiver = true;
+                        }
+                        markParamBits(arr.provBits, mutParams);
+                        if (arr.hasExternal()) {
+                            hermetic = false;
+                            reasons.add("writes external array");
                         }
                     }
-                    case Opcodes.IALOAD,
-                            Opcodes.LALOAD,
-                            Opcodes.FALOAD,
-                            Opcodes.DALOAD,
-                            Opcodes.AALOAD,
-                            Opcodes.BALOAD,
-                            Opcodes.CALOAD,
-                            Opcodes.SALOAD -> {
+                } else if (insn instanceof ArrayLoadInstruction) {
+                    nothrow = false;
+                    ProvValue arr = frame.getStack(frame.getStackSize() - 2);
+                    if (!arr.isPurelyFresh()) {
+                        if (arr.hasThis() && !isCtor) {
+                            readsReceiver = true;
+                        }
+                        markParamBits(arr.provBits, readParams);
+                        if (arr.hasExternal()) {
+                            deterministic = false;
+                            reasons.add("reads external array");
+                        }
+                    }
+                } else if (insn instanceof OperatorInstruction oi) {
+                    switch (oi.opcode()) {
+                        case ARRAYLENGTH -> {
+                            ProvValue arr = frame.getStack(frame.getStackSize() - 1);
+                            if (arr.mayBeNull) {
+                                nothrow = false;
+                            }
+                        }
+                        case IDIV, IREM, LDIV, LREM -> nothrow = false;
+                        default -> {}
+                    }
+                } else if (insn instanceof ThrowInstruction) {
+                    nothrow = false;
+                } else if (insn instanceof TypeCheckInstruction tci
+                        && tci.opcode() == Opcode.CHECKCAST) {
+                    nothrow = false;
+                } else if (insn instanceof MonitorInstruction) {
+                    hermetic = false;
+                    deterministic = false;
+                    nothrow = false;
+                    reasons.add("monitor synchronization");
+                } else if (insn instanceof ReturnInstruction ri && ri.opcode() == Opcode.ARETURN) {
+                    hasObjectReturn = true;
+                    ProvValue ret = frame.getStack(frame.getStackSize() - 1);
+                    clearParamBits(ret.provBits, borrowParams);
+                    if (ret.mayBeNull) {
+                        returnNonNull = false;
+                    }
+                    if (!ret.isPurelyFresh()) {
+                        allReturnsFresh = false;
+                    }
+                    if (!ret.hasThis()) {
+                        allReturnsAliasThis = false;
+                    }
+                } else if (insn instanceof InvokeInstruction ii) {
+                    String owner = ii.owner().asInternalName();
+                    String name = ii.name().stringValue();
+                    String desc = ii.type().stringValue();
+                    if ("<init>".equals(name) && "java/lang/Object".equals(owner)) {
+                        continue;
+                    }
+                    int cArgCount = ii.typeSymbol().parameterCount();
+                    boolean cStatic = ii.opcode() == Opcode.INVOKESTATIC;
+                    int totalPop = cArgCount + (cStatic ? 0 : 1);
+                    int base = frame.getStackSize() - totalPop;
+                    ProvValue cRecv = cStatic ? null : frame.getStack(base);
+                    ProvValue[] cArgVals = new ProvValue[cArgCount];
+                    for (int a = 0; a < cArgCount; a++) {
+                        cArgVals[a] = frame.getStack(base + (cStatic ? 0 : 1) + a);
+                    }
+                    if (cRecv != null && cRecv.mayBeNull) {
                         nothrow = false;
-                        ProvValue arr = frame.getStack(frame.getStackSize() - 2);
-                        if (!arr.isPurelyFresh()) {
-                            if (arr.hasThis() && !isCtor) {
-                                readsReceiver = true;
-                            }
-                            markParamBits(arr.provBits, readParams);
-                            if (arr.hasExternal()) {
-                                deterministic = false;
-                                reasons.add("reads external array");
-                            }
-                        }
                     }
-                    case Opcodes.ARRAYLENGTH -> {
-                        ProvValue arr = frame.getStack(frame.getStackSize() - 1);
-                        if (arr.mayBeNull) {
-                            nothrow = false;
-                        }
-                    }
-                    case Opcodes.IDIV, Opcodes.IREM, Opcodes.LDIV, Opcodes.LREM -> nothrow = false;
-                    case Opcodes.ATHROW -> nothrow = false;
-                    case Opcodes.CHECKCAST -> nothrow = false;
-                    case Opcodes.MONITORENTER, Opcodes.MONITOREXIT -> {
+
+                    MethodKey calleeKey = new MethodKey(owner, name, desc);
+                    Result calleeRes = resolveCalleeResult(ii.opcode(), calleeKey, reasons);
+                    if (calleeRes == null) {
                         hermetic = false;
                         deterministic = false;
                         nothrow = false;
-                        reasons.add("monitor synchronization");
+                        terminating = false;
+                        borrowReceiver = false;
+                        Arrays.fill(borrowParams, false);
+                        reasons.add("open dispatch " + owner + "." + name);
+                        continue;
                     }
-                    case Opcodes.ARETURN -> {
-                        hasObjectReturn = true;
-                        ProvValue ret = frame.getStack(frame.getStackSize() - 1);
-                        clearParamBits(ret.provBits, borrowParams);
-                        if (ret.mayBeNull) {
-                            returnNonNull = false;
-                        }
-                        if (!ret.isPurelyFresh()) {
-                            allReturnsFresh = false;
-                        }
-                        if (!ret.hasThis()) {
-                            allReturnsAliasThis = false;
-                        }
-                    }
-                    case Opcodes.INVOKESTATIC,
-                            Opcodes.INVOKESPECIAL,
-                            Opcodes.INVOKEVIRTUAL,
-                            Opcodes.INVOKEINTERFACE -> {
-                        MethodInsnNode mi = (MethodInsnNode) insn;
-                        if ("<init>".equals(mi.name) && "java/lang/Object".equals(mi.owner)) {
-                            break;
-                        }
-                        Type[] cArgs = Type.getArgumentTypes(mi.desc);
-                        boolean cStatic = op == Opcodes.INVOKESTATIC;
-                        int totalPop = cArgs.length + (cStatic ? 0 : 1);
-                        int base = frame.getStackSize() - totalPop;
-                        ProvValue cRecv = cStatic ? null : frame.getStack(base);
-                        ProvValue[] cArgVals = new ProvValue[cArgs.length];
-                        for (int a = 0; a < cArgs.length; a++) {
-                            cArgVals[a] = frame.getStack(base + (cStatic ? 0 : 1) + a);
-                        }
-                        if (cRecv != null && cRecv.mayBeNull) {
-                            nothrow = false;
-                        }
+                    EffectSet ce = calleeRes.effects();
+                    if (!ce.isHermetic()) hermetic = false;
+                    if (!ce.isDeterministic()) deterministic = false;
+                    if (!ce.isNothrow()) nothrow = false;
+                    if (!ce.terminating()) terminating = false;
 
-                        MethodKey calleeKey = new MethodKey(mi.owner, mi.name, mi.desc);
-                        Result calleeRes = resolveCalleeResult(op, mi, calleeKey, reasons);
-                        if (calleeRes == null) {
-                            hermetic = false;
-                            deterministic = false;
-                            nothrow = false;
-                            terminating = false;
-                            borrowReceiver = false;
-                            Arrays.fill(borrowParams, false);
-                            reasons.add("open dispatch " + mi.owner + "." + mi.name);
-                            break;
-                        }
-                        EffectSet ce = calleeRes.effects();
-                        if (!ce.isHermetic()) hermetic = false;
-                        if (!ce.isDeterministic()) deterministic = false;
-                        if (!ce.isNothrow()) nothrow = false;
-                        if (!ce.terminating()) terminating = false;
-
-                        if (cRecv != null) {
-                            if (calleeRes.mutReceiver() && !cRecv.isPurelyFresh()) {
-                                if (cRecv.hasThis()
-                                        && !(isCtor && (cRecv.provBits & ~PROV_THIS) == 0)) {
-                                    mutReceiver = true;
-                                }
-                                markParamBits(cRecv.provBits, mutParams);
-                                if (cRecv.hasExternal()) {
-                                    hermetic = false;
-                                }
+                    if (cRecv != null) {
+                        if (calleeRes.mutReceiver() && !cRecv.isPurelyFresh()) {
+                            if (cRecv.hasThis()
+                                    && !(isCtor && (cRecv.provBits & ~PROV_THIS) == 0)) {
+                                mutReceiver = true;
                             }
-                            if (calleeRes.readsReceiver() && !cRecv.isPurelyFresh()) {
-                                if (cRecv.hasThis() && !isCtor) {
-                                    readsReceiver = true;
-                                }
-                                markParamBits(cRecv.provBits, readParams);
-                                if (cRecv.hasExternal()) {
-                                    deterministic = false;
-                                }
-                            }
-                            if (!calleeRes.borrowReceiver() && !ce.isPure()) {
-                                if (cRecv.hasThis()) {
-                                    borrowReceiver = false;
-                                }
-                                clearParamBits(cRecv.provBits, borrowParams);
-                            }
-                            if (cRecv.hasStoredElem()) {
-                                touchedStoredElemCall = true;
+                            markParamBits(cRecv.provBits, mutParams);
+                            if (cRecv.hasExternal()) {
+                                hermetic = false;
                             }
                         }
-                        for (int a = 0; a < cArgVals.length; a++) {
-                            ProvValue av = cArgVals[a];
-                            boolean cMutP =
-                                    a < calleeRes.mutParams().length && calleeRes.mutParams()[a];
-                            boolean cReadP =
-                                    a < calleeRes.readParams().length && calleeRes.readParams()[a];
-                            boolean cBorrowP =
-                                    a < calleeRes.borrowParams().length
-                                            && calleeRes.borrowParams()[a];
-                            if (cMutP && !av.isPurelyFresh()) {
-                                if (av.hasThis() && !(isCtor && (av.provBits & ~PROV_THIS) == 0)) {
-                                    mutReceiver = true;
-                                }
-                                markParamBits(av.provBits, mutParams);
-                                if (av.hasExternal()) {
-                                    hermetic = false;
-                                }
+                        if (calleeRes.readsReceiver() && !cRecv.isPurelyFresh()) {
+                            if (cRecv.hasThis() && !isCtor) {
+                                readsReceiver = true;
                             }
-                            if (cReadP && !av.isPurelyFresh()) {
-                                if (av.hasThis() && !isCtor) {
-                                    readsReceiver = true;
-                                }
-                                markParamBits(av.provBits, readParams);
-                                if (av.hasExternal()) {
-                                    deterministic = false;
-                                }
-                            }
-                            if (!cBorrowP) {
-                                if (av.hasThis()) {
-                                    borrowReceiver = false;
-                                }
-                                clearParamBits(av.provBits, borrowParams);
-                            }
-                            if (av.hasStoredElem() && !ce.isPure()) {
-                                touchedStoredElemCall = true;
+                            markParamBits(cRecv.provBits, readParams);
+                            if (cRecv.hasExternal()) {
+                                deterministic = false;
                             }
                         }
-                        if (!calleeRes.reasons().isEmpty()
-                                && (!ce.isHermetic() || !ce.isDeterministic())) {
-                            reasons.addAll(calleeRes.reasons());
+                        if (!calleeRes.borrowReceiver() && !ce.isPure()) {
+                            if (cRecv.hasThis()) {
+                                borrowReceiver = false;
+                            }
+                            clearParamBits(cRecv.provBits, borrowParams);
+                        }
+                        if (cRecv.hasStoredElem()) {
+                            touchedStoredElemCall = true;
                         }
                     }
-                    case Opcodes.INVOKEDYNAMIC -> {
-                        InvokeDynamicInsnNode indy = (InvokeDynamicInsnNode) insn;
-                        String bsmOwner = indy.bsm != null ? indy.bsm.getOwner() : "";
-                        if ("java/lang/invoke/StringConcatFactory".equals(bsmOwner)) {
-                            // Pure, deterministic, nothrow string concatenation!
-                        } else if ("java/lang/invoke/LambdaMetafactory".equals(bsmOwner)) {
-                            // Creating a lambda captures its arguments (shared) without running the
-                            // body.
-                            Type[] cArgs = Type.getArgumentTypes(indy.desc);
-                            int base = frame.getStackSize() - cArgs.length;
-                            for (int a = 0; a < cArgs.length; a++) {
-                                ProvValue av = frame.getStack(base + a);
-                                if (av.hasThis()) borrowReceiver = false;
-                                clearParamBits(av.provBits, borrowParams);
+                    for (int a = 0; a < cArgVals.length; a++) {
+                        ProvValue av = cArgVals[a];
+                        boolean cMutP =
+                                a < calleeRes.mutParams().length && calleeRes.mutParams()[a];
+                        boolean cReadP =
+                                a < calleeRes.readParams().length && calleeRes.readParams()[a];
+                        boolean cBorrowP =
+                                a < calleeRes.borrowParams().length && calleeRes.borrowParams()[a];
+                        if (cMutP && !av.isPurelyFresh()) {
+                            if (av.hasThis() && !(isCtor && (av.provBits & ~PROV_THIS) == 0)) {
+                                mutReceiver = true;
                             }
-                        } else {
-                            hermetic = false;
-                            deterministic = false;
-                            nothrow = false;
-                            terminating = false;
-                            reasons.add("invokedynamic " + indy.name);
+                            markParamBits(av.provBits, mutParams);
+                            if (av.hasExternal()) {
+                                hermetic = false;
+                            }
+                        }
+                        if (cReadP && !av.isPurelyFresh()) {
+                            if (av.hasThis() && !isCtor) {
+                                readsReceiver = true;
+                            }
+                            markParamBits(av.provBits, readParams);
+                            if (av.hasExternal()) {
+                                deterministic = false;
+                            }
+                        }
+                        if (!cBorrowP) {
+                            if (av.hasThis()) {
+                                borrowReceiver = false;
+                            }
+                            clearParamBits(av.provBits, borrowParams);
+                        }
+                        if (av.hasStoredElem() && !ce.isPure()) {
+                            touchedStoredElemCall = true;
                         }
                     }
-                    default -> {}
+                    if (!calleeRes.reasons().isEmpty()
+                            && (!ce.isHermetic() || !ce.isDeterministic())) {
+                        reasons.addAll(calleeRes.reasons());
+                    }
+                } else if (insn instanceof InvokeDynamicInstruction indy) {
+                    String bsmOwner = JvmDescriptors.internalNameOf(indy.bootstrapMethod().owner());
+                    if ("java/lang/invoke/StringConcatFactory".equals(bsmOwner)) {
+                        // Pure, deterministic, nothrow string concatenation!
+                    } else if ("java/lang/invoke/LambdaMetafactory".equals(bsmOwner)) {
+                        int cArgCount = indy.typeSymbol().parameterCount();
+                        int base = frame.getStackSize() - cArgCount;
+                        for (int a = 0; a < cArgCount; a++) {
+                            ProvValue av = frame.getStack(base + a);
+                            if (av.hasThis()) borrowReceiver = false;
+                            clearParamBits(av.provBits, borrowParams);
+                        }
+                    } else {
+                        hermetic = false;
+                        deterministic = false;
+                        nothrow = false;
+                        terminating = false;
+                        reasons.add("invokedynamic " + indy.name().stringValue());
+                    }
                 }
             }
 
@@ -1210,11 +1180,10 @@ public final class BytecodeEffectAnalyzer {
                     List.copyOf(reasons));
         }
 
-        Result resolveCalleeResult(
-                int opcode, MethodInsnNode mi, MethodKey calleeKey, Set<String> reasons) {
-            if (mi.owner.startsWith("[")
-                    && "clone".equals(mi.name)
-                    && "()Ljava/lang/Object;".equals(mi.desc)) {
+        Result resolveCalleeResult(Opcode opcode, MethodKey calleeKey, Set<String> reasons) {
+            if (calleeKey.ownerInternalName().startsWith("[")
+                    && "clone".equals(calleeKey.name())
+                    && "()Ljava/lang/Object;".equals(calleeKey.descriptor())) {
                 EffectSet es =
                         EffectSet.ofInferred(
                                 EnumSet.of(
@@ -1248,7 +1217,11 @@ public final class BytecodeEffectAnalyzer {
                 }
                 return curated;
             }
-            if (isClosedCall(opcode, mi.owner, mi.name, mi.desc)) {
+            if (isClosedCall(
+                    opcode,
+                    calleeKey.ownerInternalName(),
+                    calleeKey.name(),
+                    calleeKey.descriptor())) {
                 return localResults.get(calleeKey);
             }
             return null;
@@ -1319,11 +1292,11 @@ public final class BytecodeEffectAnalyzer {
         }
 
         private boolean isClosedCall(
-                int opcode, String ownerInternal, String methodName, String methodDesc) {
-            if (opcode == Opcodes.INVOKESTATIC || opcode == Opcodes.INVOKESPECIAL) {
+                Opcode opcode, String ownerInternal, String methodName, String methodDesc) {
+            if (opcode == Opcode.INVOKESTATIC || opcode == Opcode.INVOKESPECIAL) {
                 return true;
             }
-            if (opcode == Opcodes.INVOKEVIRTUAL) {
+            if (opcode == Opcode.INVOKEVIRTUAL) {
                 Class<?> cls = loadClass(ownerInternal, loader);
                 if (cls == null) {
                     return false;
@@ -1341,20 +1314,22 @@ public final class BytecodeEffectAnalyzer {
             return false;
         }
 
-        private MethodNode findMethodNode(MethodKey key) {
-            ClassNode cn = loadClassNode(key.ownerInternalName(), loader);
-            if (cn == null) {
+        private MethodModel findMethodModel(MethodKey key) {
+            ClassModel cm = loadClassModel(key.ownerInternalName(), loader);
+            if (cm == null) {
                 return null;
             }
-            for (MethodNode mn : cn.methods) {
-                if (mn.name.equals(key.name()) && mn.desc.equals(key.descriptor())) {
-                    return mn;
+            for (MethodModel mm : cm.methods()) {
+                if (mm.methodName().stringValue().equals(key.name())
+                        && mm.methodType().stringValue().equals(key.descriptor())) {
+                    return mm;
                 }
             }
             // Method may be inherited from superclass (e.g. ArrayList.isEmpty inherited or
             // superclass helper).
-            if (cn.superName != null && !"<init>".equals(key.name())) {
-                return findMethodNode(new MethodKey(cn.superName, key.name(), key.descriptor()));
+            String superName = cm.superclass().map(c -> c.asInternalName()).orElse(null);
+            if (superName != null && !"<init>".equals(key.name())) {
+                return findMethodModel(new MethodKey(superName, key.name(), key.descriptor()));
             }
             return null;
         }
@@ -1398,24 +1373,27 @@ public final class BytecodeEffectAnalyzer {
         }
     }
 
-    // ================================================================ ASM Interpreter for
+    // ================================================================ Dataflow ValueLattice for
     // ProvValue
 
-    private static final class ProvInterpreter extends Interpreter<ProvValue> {
+    private static final class ProvLattice
+            implements BytecodeDataflowAnalyzer.ValueLattice<ProvValue> {
         private final Session session;
+        private final List<ClassDesc> argTypes;
 
-        private final Type[] argTypes;
-
-        ProvInterpreter(Session session, Type[] argTypes) {
-            super(Opcodes.ASM9);
+        ProvLattice(Session session, List<ClassDesc> argTypes) {
             this.session = session;
             this.argTypes = argTypes;
         }
 
         @Override
-        public ProvValue newParameterValue(boolean isInstanceMethod, int local, Type type) {
-            if (isInstanceMethod && local == 0) {
+        public int sizeOf(ProvValue value) {
+            return value.size;
+        }
 
+        @Override
+        public ProvValue newParameterValue(boolean isInstanceMethod, int local, ClassDesc type) {
+            if (isInstanceMethod && local == 0) {
                 return ProvValue.THIS_VAL;
             }
             int paramIdx = findParamIndex(isInstanceMethod, local);
@@ -1424,19 +1402,13 @@ public final class BytecodeEffectAnalyzer {
 
         private int findParamIndex(boolean isInstanceMethod, int local) {
             int slot = isInstanceMethod ? 1 : 0;
-            for (int i = 0; i < argTypes.length; i++) {
+            for (int i = 0; i < argTypes.size(); i++) {
                 if (slot == local) {
                     return i;
                 }
-                slot += argTypes[i].getSize();
+                slot += JvmDescriptors.slotSize(argTypes.get(i));
             }
             return MAX_TRACKED_PARAMS;
-        }
-
-        @Override
-        public ProvValue newReturnTypeValue(Type type) {
-            if (type == Type.VOID_TYPE) return null;
-            return newValue(type);
         }
 
         @Override
@@ -1445,37 +1417,43 @@ public final class BytecodeEffectAnalyzer {
         }
 
         @Override
-        public ProvValue newValue(Type type) {
+        public ProvValue newValue(ClassDesc type) {
             if (type == null) return ProvValue.UNINITIALIZED;
-            if (type == Type.VOID_TYPE) return null;
-            if (isPrimitive(type)) {
-                return type.getSize() == 2 ? ProvValue.CONST_2 : ProvValue.CONST_1;
+            if (ConstantDescs.CD_void.equals(type)) return null;
+            if (type.isPrimitive()) {
+                return JvmDescriptors.slotSize(type) == 2 ? ProvValue.CONST_2 : ProvValue.CONST_1;
             }
             return ProvValue.EXTERNAL_NULLABLE;
         }
 
         @Override
-        public ProvValue newOperation(AbstractInsnNode insn) {
-            return switch (insn.getOpcode()) {
-                case Opcodes.ACONST_NULL -> ProvValue.NULL_VAL;
-                case Opcodes.LCONST_0, Opcodes.LCONST_1, Opcodes.DCONST_0, Opcodes.DCONST_1 ->
-                        ProvValue.CONST_2;
-                case Opcodes.LDC -> {
-                    Object cst = ((LdcInsnNode) insn).cst;
-                    if (cst instanceof Long || cst instanceof Double) yield ProvValue.CONST_2;
-                    yield ProvValue.CONST_1; // non-null String/Class/Number constant
+        public ProvValue newOperation(Instruction insn) {
+            if (insn instanceof ConstantInstruction ci) {
+                if (ci.opcode() == Opcode.ACONST_NULL) {
+                    return ProvValue.NULL_VAL;
                 }
-                case Opcodes.GETSTATIC -> {
-                    FieldInsnNode fi = (FieldInsnNode) insn;
-                    Type ft = Type.getType(fi.desc);
-                    if (isPrimitive(ft))
-                        yield ft.getSize() == 2 ? ProvValue.CONST_2 : ProvValue.CONST_1;
-                    boolean nonNull = isNonNullFinalStatic(fi.owner, fi.name);
-                    yield nonNull ? ProvValue.EXTERNAL_NONNULL : ProvValue.EXTERNAL_NULLABLE;
+                if (ci.typeKind() == TypeKind.LONG || ci.typeKind() == TypeKind.DOUBLE) {
+                    return ProvValue.CONST_2;
                 }
-                case Opcodes.NEW -> ProvValue.FRESH_VAL;
-                default -> ProvValue.CONST_1;
-            };
+                if (ci.constantValue() instanceof DynamicConstantDesc<?> dcd
+                        && JvmDescriptors.slotSize(dcd.constantType()) == 2) {
+                    return ProvValue.CONST_2;
+                }
+                return ProvValue.CONST_1;
+            }
+            if (insn instanceof FieldInstruction fi && fi.opcode() == Opcode.GETSTATIC) {
+                ClassDesc ft = fi.typeSymbol();
+                if (ft.isPrimitive()) {
+                    return JvmDescriptors.slotSize(ft) == 2 ? ProvValue.CONST_2 : ProvValue.CONST_1;
+                }
+                boolean nonNull =
+                        isNonNullFinalStatic(fi.owner().asInternalName(), fi.name().stringValue());
+                return nonNull ? ProvValue.EXTERNAL_NONNULL : ProvValue.EXTERNAL_NULLABLE;
+            }
+            if (insn instanceof NewObjectInstruction) {
+                return ProvValue.FRESH_VAL;
+            }
+            return ProvValue.CONST_1;
         }
 
         private boolean isNonNullFinalStatic(String ownerInternal, String name) {
@@ -1495,107 +1473,125 @@ public final class BytecodeEffectAnalyzer {
         }
 
         @Override
-        public ProvValue copyOperation(AbstractInsnNode insn, ProvValue value) {
+        public ProvValue copyOperation(Instruction insn, ProvValue value) {
             return value;
         }
 
         @Override
-        public ProvValue unaryOperation(AbstractInsnNode insn, ProvValue value) {
-            return switch (insn.getOpcode()) {
-                case Opcodes.LNEG,
-                        Opcodes.DNEG,
-                        Opcodes.I2L,
-                        Opcodes.I2D,
-                        Opcodes.F2L,
-                        Opcodes.F2D,
-                        Opcodes.L2D,
-                        Opcodes.D2L ->
-                        ProvValue.CONST_2;
-                case Opcodes.NEWARRAY, Opcodes.ANEWARRAY -> ProvValue.FRESH_VAL;
-                case Opcodes.CHECKCAST -> value; // preserves provenance and nullness
-                case Opcodes.GETFIELD -> {
-                    FieldInsnNode fi = (FieldInsnNode) insn;
-                    Type ft = Type.getType(fi.desc);
-                    if (isPrimitive(ft))
-                        yield ft.getSize() == 2 ? ProvValue.CONST_2 : ProvValue.CONST_1;
-                    // Field loaded from `this` carries PROV_THIS | PROV_STORED_ELEM.
-                    long bits = value.provBits;
-                    if ((bits & PROV_THIS) != 0) {
-                        bits |= PROV_STORED_ELEM;
-                    }
-                    yield ProvValue.of(1, bits, true);
+        public ProvValue unaryOperation(Instruction insn, ProvValue value) {
+            if (insn instanceof OperatorInstruction oi) {
+                return (oi.opcode() == Opcode.LNEG || oi.opcode() == Opcode.DNEG)
+                        ? ProvValue.CONST_2
+                        : ProvValue.CONST_1;
+            }
+            if (insn instanceof ConvertInstruction ci) {
+                return (ci.toType() == TypeKind.LONG || ci.toType() == TypeKind.DOUBLE)
+                        ? ProvValue.CONST_2
+                        : ProvValue.CONST_1;
+            }
+            if (insn instanceof NewPrimitiveArrayInstruction
+                    || insn instanceof NewReferenceArrayInstruction) {
+                return ProvValue.FRESH_VAL;
+            }
+            if (insn instanceof TypeCheckInstruction tci && tci.opcode() == Opcode.CHECKCAST) {
+                return value; // preserves provenance and nullness
+            }
+            if (insn instanceof FieldInstruction fi && fi.opcode() == Opcode.GETFIELD) {
+                ClassDesc ft = fi.typeSymbol();
+                if (ft.isPrimitive()) {
+                    return JvmDescriptors.slotSize(ft) == 2 ? ProvValue.CONST_2 : ProvValue.CONST_1;
                 }
-                default -> ProvValue.CONST_1;
-            };
+                long bits = value.provBits;
+                if ((bits & PROV_THIS) != 0) {
+                    bits |= PROV_STORED_ELEM;
+                }
+                return ProvValue.of(1, bits, true);
+            }
+            return ProvValue.CONST_1;
         }
 
         @Override
-        public ProvValue binaryOperation(
-                AbstractInsnNode insn, ProvValue value1, ProvValue value2) {
-            return switch (insn.getOpcode()) {
-                case Opcodes.LALOAD,
-                        Opcodes.DALOAD,
-                        Opcodes.LADD,
-                        Opcodes.DADD,
-                        Opcodes.LSUB,
-                        Opcodes.DSUB,
-                        Opcodes.LMUL,
-                        Opcodes.DMUL,
-                        Opcodes.LDIV,
-                        Opcodes.DDIV,
-                        Opcodes.LREM,
-                        Opcodes.DREM,
-                        Opcodes.LSHL,
-                        Opcodes.LSHR,
-                        Opcodes.LUSHR,
-                        Opcodes.LAND,
-                        Opcodes.LOR,
-                        Opcodes.LXOR ->
-                        ProvValue.CONST_2;
-                case Opcodes.AALOAD -> {
-                    long bits = value1.provBits;
-                    if ((bits & PROV_THIS) != 0) {
-                        bits |= PROV_STORED_ELEM;
+        public ProvValue binaryOperation(Instruction insn, ProvValue value1, ProvValue value2) {
+            if (insn instanceof ArrayLoadInstruction ali) {
+                return switch (ali.opcode()) {
+                    case LALOAD, DALOAD -> ProvValue.CONST_2;
+                    case AALOAD -> {
+                        long bits = value1.provBits;
+                        if ((bits & PROV_THIS) != 0) {
+                            bits |= PROV_STORED_ELEM;
+                        }
+                        yield ProvValue.of(1, bits, true);
                     }
-                    yield ProvValue.of(1, bits, true);
-                }
-                case Opcodes.PUTFIELD -> null;
-                default -> ProvValue.CONST_1;
-            };
+                    default -> ProvValue.CONST_1;
+                };
+            }
+            if (insn instanceof OperatorInstruction oi) {
+                return switch (oi.opcode()) {
+                    case LADD,
+                            DADD,
+                            LSUB,
+                            DSUB,
+                            LMUL,
+                            DMUL,
+                            LDIV,
+                            DDIV,
+                            LREM,
+                            DREM,
+                            LSHL,
+                            LSHR,
+                            LUSHR,
+                            LAND,
+                            LOR,
+                            LXOR ->
+                            ProvValue.CONST_2;
+                    default -> ProvValue.CONST_1;
+                };
+            }
+            if (insn instanceof FieldInstruction) {
+                return null;
+            }
+            return ProvValue.CONST_1;
         }
 
         @Override
         public ProvValue ternaryOperation(
-                AbstractInsnNode insn, ProvValue value1, ProvValue value2, ProvValue value3) {
+                Instruction insn, ProvValue value1, ProvValue value2, ProvValue value3) {
             return null;
         }
 
         @Override
-        public ProvValue naryOperation(AbstractInsnNode insn, List<? extends ProvValue> values) {
-            int op = insn.getOpcode();
-            if (op == Opcodes.MULTIANEWARRAY) {
+        public ProvValue naryOperation(Instruction insn, List<ProvValue> values) {
+            if (insn instanceof NewMultiArrayInstruction) {
                 return ProvValue.FRESH_VAL;
             }
-            if (op == Opcodes.INVOKEDYNAMIC) {
-                InvokeDynamicInsnNode indy = (InvokeDynamicInsnNode) insn;
-                Type ret = Type.getReturnType(indy.desc);
-                if (ret == Type.VOID_TYPE) return null;
-                if (isPrimitive(ret))
-                    return ret.getSize() == 2 ? ProvValue.CONST_2 : ProvValue.CONST_1;
-                String bsmOwner = indy.bsm != null ? indy.bsm.getOwner() : "";
+            if (insn instanceof InvokeDynamicInstruction indy) {
+                ClassDesc ret = indy.typeSymbol().returnType();
+                if (ConstantDescs.CD_void.equals(ret)) return null;
+                if (ret.isPrimitive()) {
+                    return JvmDescriptors.slotSize(ret) == 2
+                            ? ProvValue.CONST_2
+                            : ProvValue.CONST_1;
+                }
+                String bsmOwner = JvmDescriptors.internalNameOf(indy.bootstrapMethod().owner());
                 if ("java/lang/invoke/StringConcatFactory".equals(bsmOwner)
                         || "java/lang/invoke/LambdaMetafactory".equals(bsmOwner)) {
                     return ProvValue.FRESH_VAL;
                 }
                 return ProvValue.EXTERNAL_NULLABLE;
             }
-            MethodInsnNode mi = (MethodInsnNode) insn;
-            Type ret = Type.getReturnType(mi.desc);
-            if (ret == Type.VOID_TYPE) return null;
-            if (isPrimitive(ret)) return ret.getSize() == 2 ? ProvValue.CONST_2 : ProvValue.CONST_1;
+            InvokeInstruction ii = (InvokeInstruction) insn;
+            ClassDesc ret = ii.typeSymbol().returnType();
+            if (ConstantDescs.CD_void.equals(ret)) return null;
+            if (ret.isPrimitive()) {
+                return JvmDescriptors.slotSize(ret) == 2 ? ProvValue.CONST_2 : ProvValue.CONST_1;
+            }
 
-            MethodKey calleeKey = new MethodKey(mi.owner, mi.name, mi.desc);
-            Result res = session.resolveCalleeResult(op, mi, calleeKey, null);
+            MethodKey calleeKey =
+                    new MethodKey(
+                            ii.owner().asInternalName(),
+                            ii.name().stringValue(),
+                            ii.type().stringValue());
+            Result res = session.resolveCalleeResult(ii.opcode(), calleeKey, null);
             if (res == null) {
                 return session.curatedReturnNonNull(calleeKey, false)
                         ? ProvValue.EXTERNAL_NONNULL
@@ -1617,9 +1613,6 @@ public final class BytecodeEffectAnalyzer {
             }
             return ProvValue.of(1, PROV_EXTERNAL, mayBeNull);
         }
-
-        @Override
-        public void returnOperation(AbstractInsnNode insn, ProvValue value, ProvValue expected) {}
 
         @Override
         public ProvValue merge(ProvValue v1, ProvValue v2) {
@@ -1662,38 +1655,27 @@ public final class BytecodeEffectAnalyzer {
         return true;
     }
 
-    static ClassNode loadClassNode(String ownerInternal, ClassLoader loader) {
-        Map<String, ClassNode> byName;
+    static ClassModel loadClassModel(String ownerInternal, ClassLoader loader) {
+        Map<String, Optional<ClassModel>> byName;
         if (loader == null) {
-            byName = BOOTSTRAP_CLASS_NODES;
+            byName = BOOTSTRAP_CLASS_MODELS;
         } else {
-            synchronized (CLASS_NODE_CACHES) {
-                byName = CLASS_NODE_CACHES.computeIfAbsent(loader, k -> new ConcurrentHashMap<>());
+            synchronized (CLASS_MODEL_CACHES) {
+                byName = CLASS_MODEL_CACHES.computeIfAbsent(loader, k -> new ConcurrentHashMap<>());
             }
         }
-        ClassNode cached = byName.get(ownerInternal);
+        Optional<ClassModel> cached = byName.get(ownerInternal);
         if (cached != null) {
-            return cached == MISSING_CLASS_NODE ? null : cached;
+            return cached.orElse(null);
         }
         byte[] bytes = loadClassBytes(ownerInternal, loader);
         if (bytes == null) {
-            byName.put(ownerInternal, MISSING_CLASS_NODE);
+            byName.put(ownerInternal, Optional.empty());
             return null;
         }
-        ClassNode cn = new ClassNode();
-        new ClassReader(bytes).accept(cn, ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES);
-        // Materialize ASM InsnList.cache and insn.index before publishing cn into the concurrent
-        // cache; InsnList.indexOf lazily populates a non-volatile cache field, which otherwise
-        // races across parallel test threads and yields insn.index == -1 in Analyzer.analyze.
-        if (cn.methods != null) {
-            for (MethodNode mn : cn.methods) {
-                if (mn.instructions != null && mn.instructions.getFirst() != null) {
-                    mn.instructions.indexOf(mn.instructions.getFirst());
-                }
-            }
-        }
-        ClassNode existing = byName.putIfAbsent(ownerInternal, cn);
-        return existing != null ? (existing == MISSING_CLASS_NODE ? null : existing) : cn;
+        ClassModel cm = CLASS_FILE.parse(bytes);
+        Optional<ClassModel> existing = byName.putIfAbsent(ownerInternal, Optional.of(cm));
+        return existing != null ? existing.orElse(null) : cm;
     }
 
     private static byte[] loadClassBytes(String ownerInternal, ClassLoader loader) {
@@ -1723,13 +1705,13 @@ public final class BytecodeEffectAnalyzer {
 
     static Method findReflectedMethod(Class<?> cls, String name, String desc) {
         for (Method m : cls.getMethods()) {
-            if (m.getName().equals(name) && Type.getMethodDescriptor(m).equals(desc)) {
+            if (m.getName().equals(name) && JvmDescriptors.methodDescriptor(m).equals(desc)) {
                 return m;
             }
         }
         for (Class<?> c = cls; c != null; c = c.getSuperclass()) {
             for (Method m : c.getDeclaredMethods()) {
-                if (m.getName().equals(name) && Type.getMethodDescriptor(m).equals(desc)) {
+                if (m.getName().equals(name) && JvmDescriptors.methodDescriptor(m).equals(desc)) {
                     return m;
                 }
             }
@@ -1739,7 +1721,7 @@ public final class BytecodeEffectAnalyzer {
 
     static Constructor<?> findReflectedConstructor(Class<?> cls, String desc) {
         for (Constructor<?> c : cls.getDeclaredConstructors()) {
-            if (Type.getConstructorDescriptor(c).equals(desc)) {
+            if (JvmDescriptors.constructorDescriptor(c).equals(desc)) {
                 return c;
             }
         }
