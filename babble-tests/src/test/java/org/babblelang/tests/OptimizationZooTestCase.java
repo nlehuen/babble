@@ -1,6 +1,13 @@
 package org.babblelang.tests;
 
 import java.io.IOException;
+import java.lang.classfile.ClassFile;
+import java.lang.classfile.ClassModel;
+import java.lang.classfile.CodeElement;
+import java.lang.classfile.Instruction;
+import java.lang.classfile.MethodModel;
+import java.lang.classfile.Opcode;
+import java.lang.classfile.attribute.CodeAttribute;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -42,11 +49,6 @@ import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
-import org.objectweb.asm.ClassReader;
-import org.objectweb.asm.Opcodes;
-import org.objectweb.asm.tree.AbstractInsnNode;
-import org.objectweb.asm.tree.ClassNode;
-import org.objectweb.asm.tree.MethodNode;
 
 /**
  * Keeps {@code BIP045} ({@code docs/design/05-reference/bip045_the-optimization-zoo.md}) and its
@@ -61,8 +63,8 @@ import org.objectweb.asm.tree.MethodNode;
  *       and whose {@code babble equivalent} block ({@code BIP029-D12}) is its {@code After}, or,
  *       for a representation or backend exhibit, to a case {@code <id> — After} as well; every zoo
  *       case is linked, and every program formatter-clean. The specs run them in every mode, with
- *       {@code HirVerifier} and ASM {@code CheckClassAdapter}, and check the equivalences and HIR
- *       goldens.
+ *       {@code HirVerifier} and {@code java.lang.classfile.ClassFile.verify}, and check the
+ *       equivalences and HIR goldens.
  *   <li>The exhibits a spec cannot check: {@code babblec} cross-module inlining ({@code Z5.2}) and
  *       JVM switch tables and slot coloring ({@code Z9.6}, {@code Z9.7}); the WebAssembly 3.0
  *       lowering of {@code Z9.6} and {@code Z9.8} is pinned by {@code wat -O2} blocks of their
@@ -423,14 +425,16 @@ public class OptimizationZooTestCase {
                 // Verify JVM jump table for dayType
                 CompiledBabbleScript compiled = compileScript(beforeSrc, 2);
                 boolean foundSwitch = false;
+                ClassFile cf = ClassFile.of();
                 for (byte[] bytes : compiled.getClasses().values()) {
-                    ClassNode cn = new ClassNode();
-                    new ClassReader(bytes).accept(cn, 0);
-                    for (MethodNode mn : cn.methods) {
-                        if (mn.name.contains("dayType")) {
-                            for (AbstractInsnNode insn : mn.instructions) {
-                                if (insn.getOpcode() == Opcodes.TABLESWITCH
-                                        || insn.getOpcode() == Opcodes.LOOKUPSWITCH) {
+                    ClassModel cm = cf.parse(bytes);
+                    for (MethodModel mm : cm.methods()) {
+                        if (mm.methodName().stringValue().contains("dayType")
+                                && mm.code().isPresent()) {
+                            for (CodeElement elem : mm.code().get()) {
+                                if (elem instanceof Instruction insn
+                                        && (insn.opcode() == Opcode.TABLESWITCH
+                                                || insn.opcode() == Opcode.LOOKUPSWITCH)) {
                                     foundSwitch = true;
                                 }
                             }
@@ -725,12 +729,14 @@ public class OptimizationZooTestCase {
     }
 
     private static int findMethodMaxLocals(CompiledBabbleScript cbs, String fnName) {
+        ClassFile cf = ClassFile.of();
         for (byte[] bytes : cbs.getClasses().values()) {
-            ClassNode cn = new ClassNode();
-            new ClassReader(bytes).accept(cn, 0);
-            for (MethodNode mn : cn.methods) {
-                if (mn.name.endsWith("$" + fnName) || mn.name.equals(fnName)) {
-                    return mn.maxLocals;
+            ClassModel cm = cf.parse(bytes);
+            for (MethodModel mm : cm.methods()) {
+                String name = mm.methodName().stringValue();
+                if ((name.endsWith("$" + fnName) || name.equals(fnName))
+                        && mm.code().orElse(null) instanceof CodeAttribute ca) {
+                    return ca.maxLocals();
                 }
             }
         }

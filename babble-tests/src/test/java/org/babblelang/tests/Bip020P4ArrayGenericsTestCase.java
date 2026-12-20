@@ -1,6 +1,5 @@
 package org.babblelang.tests;
 
-import java.io.PrintWriter;
 import java.io.StringWriter;
 import java.lang.reflect.Proxy;
 import java.util.List;
@@ -8,12 +7,11 @@ import javax.script.ScriptContext;
 import javax.script.ScriptException;
 import javax.script.SimpleScriptContext;
 import org.babblelang.backend.jvm.CompiledBabbleScript;
+import org.babblelang.backend.jvm.Debugging;
 import org.babblelang.engine.BabbleScriptEngine;
 import org.babblelang.engine.BabbleScriptEngineFactory;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
-import org.objectweb.asm.ClassReader;
-import org.objectweb.asm.util.CheckClassAdapter;
 
 /**
  * Tests for BIP020-I4: generic array reference-binding and reifiability rules (§2.3, §2.6) across
@@ -73,11 +71,7 @@ public class Bip020P4ArrayGenericsTestCase {
         if ("compile".equals(mode)) {
             CompiledBabbleScript compiled = (CompiledBabbleScript) engine.compile(source);
             for (byte[] bytes : compiled.getClasses().values()) {
-                CheckClassAdapter.verify(
-                        new ClassReader(bytes),
-                        compiled.getClass().getClassLoader(),
-                        false,
-                        new PrintWriter(new StringWriter()));
+                Debugging.verify(bytes, compiled.getScriptClass().getClassLoader());
             }
         }
         ScriptContext ctx = new SimpleScriptContext();

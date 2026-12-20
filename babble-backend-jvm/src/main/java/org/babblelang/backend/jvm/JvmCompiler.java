@@ -32,9 +32,10 @@ import org.babblelang.runtime.jvm.ScriptRuntime;
  * <ul>
  *   <li>{@code babble.dumpClasses=<dir>} writes each generated class file under {@code dir}, for
  *       {@code javap -c -p}.
- *   <li>{@code babble.trace=true} prints an ASM listing of each generated class to stderr.
- *   <li>{@code babble.verify=true} checks each generated class with ASM's {@code CheckClassAdapter}
- *       (in addition to {@code HirVerifier}).
+ *   <li>{@code babble.trace=true} prints a bytecode listing of each generated class to stderr.
+ *   <li>{@code babble.verify=true} checks each generated class with {@code java.lang.classfile}
+ *       ({@code ClassFile.verify}) and {@code LocalVariableTable} bounds validation (in addition to
+ *       {@code HirVerifier}).
  * </ul>
  */
 public final class JvmCompiler {

@@ -8,7 +8,7 @@ This file is the authoritative guide for authoring, organizing, and verifying te
 
 A single `.batest.md` case automatically verifies:
 
-1. **All 4 JVM execution modes** (`interpret`, `compile -O0`, `compile -O1`, and `compile -O2` under `-PO2`/`-Pbatest`) with `HirVerifier` and ASM `CheckClassAdapter`.
+1. **All 4 JVM execution modes** (`interpret`, `compile -O0`, `compile -O1`, and `compile -O2` under `-PO2`/`-Pbatest`) with `HirVerifier` and `java.lang.classfile` (`ClassFile.verify`).
 2. **WebAssembly 3.0 parity** (`WasmBatestTestCase`, `wasm-js -O1` and `-O2`) for every portable case, plus optional `wat` golden checks (`BIP025-I5`, `BIP039`); compiled JVM runs also check optional `jvm` blocks, the JVM names (packages, classes, members) a module compiles to (`BIP065-D7`).
 3. **Canonical compiler IR invariants** (`hir -O0`, `hir -O1`, `hir -O2` `before`/`final`/`after:<Pass>`) verifying inferred types, effects, algebraic properties, optimizations, and lowering (`BIP029`, `BIP039`).
 4. **Grammar & formatter hygiene** — pure `PredictionMode.SLL` parsing (`ParserGrammarTestCase`) and idempotent formatting (`FormatterTestCase`).
@@ -25,20 +25,20 @@ A single `.batest.md` case automatically verifies:
 **Exhaustive low-level coverage comes from Java unit tests that start from Java values.** Babble's surface syntax only reaches a subset of the combinations that the type, effect, and optimizer cores handle (types, effect sets, axioms, bounds, or HIR shapes that no program can produce today, or only through long chains of unrelated features), so very high branch coverage of those cores is often impossible from `.batest.md` alone. Close that gap with direct unit tests of the core's Java API, built from Java values (`Type`, `EffectSet`, `IntBounds`, `AxiomData.MemberAxiom`, hand-built `HirExpr`/`HirModule`, fixture Java classes) rather than from Babble source:
 
 - **Good candidates** are self-contained algebras and analyses with no AST dependency: `TypeAlgebra`, `MatchExhaustiveness`, `OverloadSolver`, `HirConstFolder`, `HirSccpBounds`, `AxiomData`, `IntBounds`, `EGraph`. Prefer **laws over examples**: reflexivity/transitivity of relations, commutativity and upper-bound properties of joins, partitions (`narrowTarget` / `subtractType`), round trips (parse/print), fixpoint convergence, and agreement with the JVM's own semantics (folding vs Java arithmetic), checked over small generated sets of values.
-- **Poor candidates** are the code generators (`Wasm*Gen`, `Wasm*Emitter`, `ClassGen`, `CallEmitter`, `HirEmitter`) and whole-program passes whose contract is a program transformation (`HirSccpPass`, `InlinePass`): their output is code, so `.batest.md` parity runs with `HirVerifier`/`CheckClassAdapter` and `hir`/`wat` goldens test them better than Java goldens that churn with every codegen change.
+- **Poor candidates** are the code generators (`Wasm*Gen`, `Wasm*Emitter`, `ClassGen`, `CallEmitter`, `HirEmitter`) and whole-program passes whose contract is a program transformation (`HirSccpPass`, `InlinePass`): their output is code, so `.batest.md` parity runs with `HirVerifier`/`ClassFile.verify` and `hir`/`wat` goldens test them better than Java goldens that churn with every codegen change.
 - Put such a test in the core's own package under `babble-tests/src/test/java/` (or the owning module's `src/test/java/` for package-private access, e.g. `org.babblelang.analysis`, `org.babblelang.opt.hir`), named after the class or subsystem it tests (`TypeAlgebraTestCase`).
 
 ## When to write a Java JUnit test instead
 
 Besides the low-level unit tests above, add or extend JUnit tests under `babble-tests/src/test/java/` (or module-local `babble-*/src/test/java/`) **only for invariants that `.batest.md` cannot observe directly**:
 
-- **JVM bytecode, reflection & classloader internals** (`org.babblelang.backend.jvm.*`, `org.babblelang.compiler.*`, `BabbleCompilerTestCase`, `OptimizerTestCase`): ASM opcode inspection (`INVOKEINTERFACE`, `INSTANCEOF`, `CHECKCAST`, zero `invokedynamic`, SROA/FBIP/GVN bytecode checks), `Class.getSuperclass()` / `Proxy.isProxyClass`, package-private `CompositeClassLoader` / `ScriptClassWriter`, synthetic child-`ClassLoader` isolation, stack-trace line numbers, method/constant chunking.
+- **JVM bytecode, reflection & classloader internals** (`org.babblelang.backend.jvm.*`, `org.babblelang.compiler.*`, `BabbleCompilerTestCase`, `OptimizerTestCase`): `java.lang.classfile` opcode inspection (`INVOKEINTERFACE`, `INSTANCEOF`, `CHECKCAST`, zero `invokedynamic`, SROA/FBIP/GVN bytecode checks), `Class.getSuperclass()` / `Proxy.isProxyClass`, package-private `CompositeClassLoader` / `JvmClassHierarchy`, synthetic child-`ClassLoader` isolation, stack-trace line numbers, method/constant chunking.
 - **Exact `line:column` & multi-diagnostic goldens** (`TypeCheckerTestCase`, `ResolverTestCase`): `.batest.md` normalizes line coordinates and stops on the first fatal error; exact coordinate tables and multi-error recovery need Java goldens.
 - **Formatter exact layout & CLI** (`FormatterTestCase`, `BabblefmtTestCase`): exact whitespace/newline layout goldens and `-format` CLI flags (`-w`, `-l`, `-check`).
 - **CLI, AOT (`babblec`), REPL terminal, filesystem modules & examples** (`MainTestCase`, `BabblecTestCase`, `ReplTestCase`, `TerminalInputTestCase`, `FileModulesTestCase`, `ModuleSourcesTestCase`, `ExamplesTestCase`): spawning fresh JREs/jars, real paths/symlinks, JLine terminal completion/transcripts, `ModuleSource` call recording, compiling `examples/`.
 - **Internal data structures, axioms, printers, Wasm writer & architecture boundaries** (`org.babblelang.analysis.*`, `org.babblelang.tests.*`, `org.babblelang.tests.batest.*`): direct Java API unit tests (`EGraph`, `TypeAlgebra`, `EffectCore`, `ModalKinds`, `JavaTypeBridge`, `RangeRuntimeTestCase`, `HirCanonicalPrinter`, `BytecodeEffectAnalyzer`, `AxiomsTestCase`, `AxiomCheckerTestCase`, `WasmWriterTestCase`, `InterpreterNamespaceTest`, `ArchitectureBoundaryTestCase`, `RuntimeBoundaryTestCase`, `tests/batest/*`).
 
-When writing an ASM/reflection or Java-API test, **keep it strictly focused on the JVM/API assertion** — do not duplicate 3-mode behavioral parity loops or runtime error matrices that belong in `.batest.md`.
+When writing a bytecode/reflection or Java-API test, **keep it strictly focused on the JVM/API assertion** — do not duplicate 3-mode behavioral parity loops or runtime error matrices that belong in `.batest.md`.
 
 ## Legacy suites & anti-patterns
 

@@ -17,14 +17,14 @@ Read this reference before designing decompositions in Phase 2 or executing edit
   - *Implication for refactoring `HirBuilder`*: any extracted helper that touches parse-tree (AST) nodes must stay out of AST-free packages or be explicitly accounted for without weakening AST isolation for the rest of `ir`.
 - **`ScopeAnalysis` isolation**: Zero `ScopeAnalysis` references in `ir` (except HIR bridge), `opt`, `compiler` (except `BabbleCompiler`), `backend.jvm`, `backend.wasm`, or `runtime.wasm`.
 - **`EffectChecker` reflection isolation**: `EffectChecker` must not reference `java.lang.reflect.*` directly (keep reflection in `JavaEffectResolver` / `BytecodeEffectAnalyzer`).
-- **Backend & ASM isolation**:
-  - `org.babblelang.backend.wasm.*` and `org.babblelang.runtime.wasm.*` must never reference `org.objectweb.asm.*`, `org.babblelang.backend.jvm.*`, or `org.babblelang.runtime.jvm.*`.
+- **Backend & zero-ASM isolation**:
+  - Zero `org.objectweb.asm.*` references anywhere in Babble production or test bytecode across all 8 reactor modules (`noAsmReferencesInProductionOrTestBytecode`; JDK 25 `java.lang.classfile` is used everywhere).
+  - `org.babblelang.backend.wasm.*` and `org.babblelang.runtime.wasm.*` must never reference `org.babblelang.backend.jvm.*` or `org.babblelang.runtime.jvm.*`.
   - `org.babblelang.backend.jvm.*` and `org.babblelang.runtime.jvm.*` must never reference `org.babblelang.backend.wasm.*` or `org.babblelang.runtime.wasm.*`.
-  - `org.babblelang.ir.*`, `org.babblelang.opt.*`, and `org.babblelang.compiler.*` must never reference `org.objectweb.asm.*`.
 - **Hard 2,000-LOC ratchet**: Every `*.java`, `*.g4`, `*.ba` file under `src/main` must be `<= 2,000` physical LOC, except files pinned in `GRANDFATHERED_CEILINGS`. When refactoring shrinks a grandfathered file:
   - If still `> 2,000` LOC: lower its recorded ceiling in `GRANDFATHERED_CEILINGS` to the new line count (slack `> 50` lines fails the test).
   - If `<= 2,000` LOC: delete its entry from `GRANDFATHERED_CEILINGS` (the test fails on stale exemptions).
-- **Adjacent-layer sharing vs. forbidden leaks**: The rules above forbid *reverse* or *leaky* dependencies (parse trees past `HirBuilder`, ASM in `wasm`, compiler types in `runtime`, etc.), not intentional sharing across adjacent pipeline interfaces. When refactoring a layer (e.g., HIR or MIR), check the layers immediately above and below—improving or sharing clean data structures over the interface between adjacent layers is an acceptable trade-off when it eliminates redundant copying or translation boilerplate.
+- **Adjacent-layer sharing vs. forbidden leaks**: The rules above forbid *reverse* or *leaky* dependencies (parse trees past `HirBuilder`, JVM types in `wasm`, compiler types in `runtime`, etc.), not intentional sharing across adjacent pipeline interfaces. When refactoring a layer (e.g., HIR or MIR), check the layers immediately above and below—improving or sharing clean data structures over the interface between adjacent layers is an acceptable trade-off when it eliminates redundant copying or translation boilerplate.
 
 ## 2. Runtime & AOT Boundary (`RuntimeBoundaryTestCase`)
 

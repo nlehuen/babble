@@ -1,23 +1,24 @@
 package org.babblelang.tests;
 
-import java.io.PrintWriter;
 import java.io.StringWriter;
+import java.lang.classfile.ClassFile;
+import java.lang.classfile.ClassModel;
+import java.lang.classfile.CodeElement;
+import java.lang.classfile.Instruction;
+import java.lang.classfile.MethodModel;
+import java.lang.classfile.Opcode;
 import java.util.ArrayList;
 import java.util.List;
 import javax.script.ScriptContext;
 import javax.script.ScriptException;
 import javax.script.SimpleScriptContext;
 import org.babblelang.backend.jvm.CompiledBabbleScript;
+import org.babblelang.backend.jvm.Debugging;
 import org.babblelang.engine.BabbleScriptEngine;
 import org.babblelang.engine.BabbleScriptEngineFactory;
 import org.babblelang.runtime.jvm.ArraySupport;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
-import org.objectweb.asm.ClassReader;
-import org.objectweb.asm.ClassVisitor;
-import org.objectweb.asm.MethodVisitor;
-import org.objectweb.asm.Opcodes;
-import org.objectweb.asm.util.CheckClassAdapter;
 
 /**
  * Tests for BIP020-I3: creating arrays ({@code (array of T)(n)}, {@code array(n)}, {@code
@@ -144,37 +145,19 @@ public class Bip020P3ArrayOpsTestCase {
         Assertions.assertEquals(interp.error(), compO0.error(), "error parity interpret vs O0");
     }
 
-    private static List<Integer> collectOpcodes(byte[] classBytes) {
-        List<Integer> opcodes = new ArrayList<>();
-        new ClassReader(classBytes)
-                .accept(
-                        new ClassVisitor(Opcodes.ASM9) {
-                            @Override
-                            public MethodVisitor visitMethod(
-                                    int access,
-                                    String name,
-                                    String descriptor,
-                                    String signature,
-                                    String[] exceptions) {
-                                return new MethodVisitor(Opcodes.ASM9) {
-                                    @Override
-                                    public void visitInsn(int opcode) {
-                                        opcodes.add(opcode);
-                                    }
-
-                                    @Override
-                                    public void visitIntInsn(int opcode, int operand) {
-                                        opcodes.add(opcode);
-                                    }
-
-                                    @Override
-                                    public void visitTypeInsn(int opcode, String type) {
-                                        opcodes.add(opcode);
-                                    }
-                                };
+    private static List<Opcode> collectOpcodes(byte[] classBytes) {
+        List<Opcode> opcodes = new ArrayList<>();
+        ClassModel cm = ClassFile.of().parse(classBytes);
+        for (MethodModel m : cm.methods()) {
+            m.code()
+                    .ifPresent(code -> {
+                        for (CodeElement elem : code) {
+                            if (elem instanceof Instruction insn) {
+                                opcodes.add(insn.opcode());
                             }
-                        },
-                        0);
+                        }
+                    });
+        }
         return opcodes;
     }
 
@@ -253,28 +236,22 @@ public class Bip020P3ArrayOpsTestCase {
                 (BabbleScriptEngine) BabbleScriptEngineFactory.INSTANCE.getScriptEngine();
         compileEngine.put(BabbleScriptEngine.MODE, "compile");
         CompiledBabbleScript compiled = (CompiledBabbleScript) compileEngine.compile(source);
-        List<Integer> allOps = new ArrayList<>();
+        List<Opcode> allOps = new ArrayList<>();
         for (byte[] bytes : compiled.getClasses().values()) {
-            StringWriter problems = new StringWriter();
-            CheckClassAdapter.verify(
-                    new ClassReader(bytes),
-                    compiled.getScriptClass().getClassLoader(),
-                    false,
-                    new PrintWriter(problems));
-            Assertions.assertEquals("", problems.toString());
+            Debugging.verify(bytes, compiled.getScriptClass().getClassLoader());
             allOps.addAll(collectOpcodes(bytes));
         }
-        Assertions.assertTrue(allOps.contains(Opcodes.NEWARRAY), "Expected NEWARRAY");
-        Assertions.assertTrue(allOps.contains(Opcodes.ANEWARRAY), "Expected ANEWARRAY");
-        Assertions.assertTrue(allOps.contains(Opcodes.ARRAYLENGTH), "Expected ARRAYLENGTH");
-        Assertions.assertTrue(allOps.contains(Opcodes.IALOAD), "Expected IALOAD");
-        Assertions.assertTrue(allOps.contains(Opcodes.IASTORE), "Expected IASTORE");
-        Assertions.assertTrue(allOps.contains(Opcodes.DALOAD), "Expected DALOAD");
-        Assertions.assertTrue(allOps.contains(Opcodes.DASTORE), "Expected DASTORE");
-        Assertions.assertTrue(allOps.contains(Opcodes.BALOAD), "Expected BALOAD");
-        Assertions.assertTrue(allOps.contains(Opcodes.CALOAD), "Expected CALOAD");
-        Assertions.assertTrue(allOps.contains(Opcodes.AALOAD), "Expected AALOAD");
-        Assertions.assertTrue(allOps.contains(Opcodes.AASTORE), "Expected AASTORE");
+        Assertions.assertTrue(allOps.contains(Opcode.NEWARRAY), "Expected NEWARRAY");
+        Assertions.assertTrue(allOps.contains(Opcode.ANEWARRAY), "Expected ANEWARRAY");
+        Assertions.assertTrue(allOps.contains(Opcode.ARRAYLENGTH), "Expected ARRAYLENGTH");
+        Assertions.assertTrue(allOps.contains(Opcode.IALOAD), "Expected IALOAD");
+        Assertions.assertTrue(allOps.contains(Opcode.IASTORE), "Expected IASTORE");
+        Assertions.assertTrue(allOps.contains(Opcode.DALOAD), "Expected DALOAD");
+        Assertions.assertTrue(allOps.contains(Opcode.DASTORE), "Expected DASTORE");
+        Assertions.assertTrue(allOps.contains(Opcode.BALOAD), "Expected BALOAD");
+        Assertions.assertTrue(allOps.contains(Opcode.CALOAD), "Expected CALOAD");
+        Assertions.assertTrue(allOps.contains(Opcode.AALOAD), "Expected AALOAD");
+        Assertions.assertTrue(allOps.contains(Opcode.AASTORE), "Expected AASTORE");
     }
 
     @Test

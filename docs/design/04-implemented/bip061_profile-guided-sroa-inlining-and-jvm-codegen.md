@@ -381,7 +381,7 @@ In `sdf-cube`, automatic `$u0` bridges (`Sdf.bm$distance$u0(ScriptRuntime, doubl
 - [BIP008 — Removing dynamic typing](bip008_static-typing.md)
 - [BIP013 — Iterator support and `for` loops](bip013_iterators.md)
 - [BIP014 — Compiler optimization passes](../06-archived/bip014_optimization-passes.md)
-- [BIP018 — Tracking Java improvements (Valhalla `BIP018-P4`)](../02-decided/bip018_tracking-java-improvements.md)
+- [BIP018 — Tracking Java improvements (Valhalla `BIP018-P4`)](../03-in-progress/bip018_tracking-java-improvements.md)
 - [BIP020 — Array types & plain JVM classes](bip020_array-types.md)
 - [BIP039 — MIR deorbitation](../06-archived/bip039_mir-deorbitation.md)
 - [BIP040 — Constructors (`init`)](bip040_constructors.md)

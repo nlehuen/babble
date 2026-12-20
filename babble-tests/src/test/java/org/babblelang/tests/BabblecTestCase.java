@@ -2,6 +2,11 @@ package org.babblelang.tests;
 
 import java.io.IOException;
 import java.io.StringWriter;
+import java.lang.classfile.Attributes;
+import java.lang.classfile.ClassFile;
+import java.lang.classfile.ClassModel;
+import java.lang.classfile.MethodModel;
+import java.lang.classfile.attribute.CodeAttribute;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -581,57 +586,34 @@ public class BabblecTestCase {
     }
 
     private static boolean hasLocalVariableTable(Path jarPath, String entryName) throws Exception {
-        boolean[] found = {false};
         try (JarFile jar = new JarFile(jarPath.toFile())) {
             byte[] bytes = jar.getInputStream(jar.getEntry(entryName)).readAllBytes();
-            new org.objectweb.asm.ClassReader(bytes)
-                    .accept(
-                            new org.objectweb.asm.ClassVisitor(org.objectweb.asm.Opcodes.ASM9) {
-                                @Override
-                                public org.objectweb.asm.MethodVisitor visitMethod(
-                                        int a, String n, String d, String s, String[] e) {
-                                    return new org.objectweb.asm.MethodVisitor(
-                                            org.objectweb.asm.Opcodes.ASM9) {
-                                        @Override
-                                        public void visitLocalVariable(
-                                                String vn,
-                                                String vd,
-                                                String vs,
-                                                org.objectweb.asm.Label start,
-                                                org.objectweb.asm.Label end,
-                                                int idx) {
-                                            found[0] = true;
-                                        }
-                                    };
-                                }
-                            },
-                            0);
+            ClassModel cm = ClassFile.of().parse(bytes);
+            for (MethodModel m : cm.methods()) {
+                if (m.code().orElse(null) instanceof CodeAttribute ca
+                        && ca.findAttribute(Attributes.localVariableTable())
+                                .map(lvt -> !lvt.localVariables().isEmpty())
+                                .orElse(false)) {
+                    return true;
+                }
+            }
         }
-        return found[0];
+        return false;
     }
 
     private static boolean hasLineNumberTable(Path jarPath, String entryName) throws Exception {
-        boolean[] found = {false};
         try (JarFile jar = new JarFile(jarPath.toFile())) {
             byte[] bytes = jar.getInputStream(jar.getEntry(entryName)).readAllBytes();
-            new org.objectweb.asm.ClassReader(bytes)
-                    .accept(
-                            new org.objectweb.asm.ClassVisitor(org.objectweb.asm.Opcodes.ASM9) {
-                                @Override
-                                public org.objectweb.asm.MethodVisitor visitMethod(
-                                        int a, String n, String d, String s, String[] e) {
-                                    return new org.objectweb.asm.MethodVisitor(
-                                            org.objectweb.asm.Opcodes.ASM9) {
-                                        @Override
-                                        public void visitLineNumber(
-                                                int line, org.objectweb.asm.Label start) {
-                                            found[0] = true;
-                                        }
-                                    };
-                                }
-                            },
-                            0);
+            ClassModel cm = ClassFile.of().parse(bytes);
+            for (MethodModel m : cm.methods()) {
+                if (m.code().orElse(null) instanceof CodeAttribute ca
+                        && ca.findAttribute(Attributes.lineNumberTable())
+                                .map(lnt -> !lnt.lineNumbers().isEmpty())
+                                .orElse(false)) {
+                    return true;
+                }
+            }
         }
-        return found[0];
+        return false;
     }
 }
