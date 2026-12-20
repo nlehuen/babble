@@ -47,6 +47,9 @@ public final class WasmCodeBuilder {
          * several, or is not known yet ({@code BIP071-D13}).
          */
         WasmValType callResultType(int funcIndex);
+
+        /** The declared type of global {@code globalIndex}, or {@code null} ({@code BIP073-D9}). */
+        WasmValType globalType(int globalIndex);
     }
 
     private TypeOracle oracle;
@@ -164,7 +167,9 @@ public final class WasmCodeBuilder {
 
     /**
      * The static reference type of the value the last instruction pushed, when it is a {@code
-     * local.get}, a {@code struct.get} or a {@code call} whose declared type is known.
+     * local.get}, {@code local.tee}, {@code global.get}, {@code struct.get}, {@code call}, or a
+     * non-null {@code struct.new*} / {@code array.new*} allocation ({@code BIP071-D11}, {@code
+     * BIP073-D9}).
      */
     private WasmValType.Ref localRefTypeOnTop() {
         if (oracle == null || instructions.isEmpty()) {
@@ -172,10 +177,24 @@ public final class WasmCodeBuilder {
         }
         WasmValType t =
                 switch (instructions.get(instructions.size() - 1)) {
-                    case WasmInstr.Idx get when get.op() == WasmInstr.IdxOp.LOCAL_GET ->
+                    case WasmInstr.Idx get
+                            when get.op() == WasmInstr.IdxOp.LOCAL_GET
+                                    || get.op() == WasmInstr.IdxOp.LOCAL_TEE ->
                             oracle.localType(get.index());
+                    case WasmInstr.Idx gget when gget.op() == WasmInstr.IdxOp.GLOBAL_GET ->
+                            oracle.globalType(gget.index());
+                    case WasmInstr.Idx alloc
+                            when alloc.op() == WasmInstr.IdxOp.STRUCT_NEW
+                                    || alloc.op() == WasmInstr.IdxOp.STRUCT_NEW_DEFAULT
+                                    || alloc.op() == WasmInstr.IdxOp.ARRAY_NEW
+                                    || alloc.op() == WasmInstr.IdxOp.ARRAY_NEW_DEFAULT ->
+                            WasmValType.ref(alloc.index());
                     case WasmInstr.Idx2 get when get.op() == WasmInstr.Idx2Op.STRUCT_GET ->
                             oracle.fieldType(get.index1(), get.index2());
+                    case WasmInstr.Idx2 alloc
+                            when alloc.op() == WasmInstr.Idx2Op.ARRAY_NEW_FIXED
+                                    || alloc.op() == WasmInstr.Idx2Op.ARRAY_NEW_DATA ->
+                            WasmValType.ref(alloc.index1());
                     case WasmInstr.Idx call when call.op() == WasmInstr.IdxOp.CALL ->
                             oracle.callResultType(call.index());
                     default -> null;
@@ -459,6 +478,30 @@ public final class WasmCodeBuilder {
 
     public WasmCodeBuilder brOnNonNull(int label) {
         return add(new WasmInstr.Idx(WasmInstr.IdxOp.BR_ON_NON_NULL, label));
+    }
+
+    public WasmCodeBuilder brOnCast(
+            int label, boolean srcNullable, boolean dstNullable, int srcTypeIdx, int dstTypeIdx) {
+        return add(
+                new WasmInstr.BrOnCast(
+                        false,
+                        label,
+                        srcNullable,
+                        dstNullable,
+                        new WasmValType.HeapType.Indexed(srcTypeIdx),
+                        new WasmValType.HeapType.Indexed(dstTypeIdx)));
+    }
+
+    public WasmCodeBuilder brOnCastFail(
+            int label, boolean srcNullable, boolean dstNullable, int srcTypeIdx, int dstTypeIdx) {
+        return add(
+                new WasmInstr.BrOnCast(
+                        true,
+                        label,
+                        srcNullable,
+                        dstNullable,
+                        new WasmValType.HeapType.Indexed(srcTypeIdx),
+                        new WasmValType.HeapType.Indexed(dstTypeIdx)));
     }
 
     public WasmCodeBuilder structNew(int typeIdx) {

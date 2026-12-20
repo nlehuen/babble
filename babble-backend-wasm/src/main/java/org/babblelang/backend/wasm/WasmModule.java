@@ -87,6 +87,11 @@ public final class WasmModule {
                         public WasmValType callResultType(int funcIndex) {
                             return owner.callResultType(funcIndex);
                         }
+
+                        @Override
+                        public WasmValType globalType(int globalIndex) {
+                            return owner.globalType(globalIndex);
+                        }
                     });
         }
 
@@ -450,6 +455,14 @@ public final class WasmModule {
             return ft.results().get(0);
         }
         return null;
+    }
+
+    /** The declared type of global {@code globalIndex}, or null ({@code BIP073-D9}). */
+    WasmValType globalType(int globalIndex) {
+        if (globalIndex < 0 || globalIndex >= globals.size()) {
+            return null;
+        }
+        return globals.get(globalIndex).type();
     }
 
     public WasmTypeDef.SubType typeAt(int index) {

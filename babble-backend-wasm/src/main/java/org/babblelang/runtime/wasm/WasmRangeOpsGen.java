@@ -572,15 +572,11 @@ public final class WasmRangeOpsGen {
                 .return_()
                 .end();
         c.localGet(1)
-                .op(WasmInstr.SimpleOp.I64_EXTEND_I32_S)
                 .localGet(s)
-                .op(WasmInstr.SimpleOp.I64_EXTEND_I32_S)
-                .op(WasmInstr.SimpleOp.I64_SUB)
+                .op(WasmInstr.SimpleOp.I32_SUB)
                 .localGet(step)
-                .op(WasmInstr.SimpleOp.I64_EXTEND_I32_S)
-                .op(WasmInstr.SimpleOp.I64_REM_S)
-                .i64Const(0L)
-                .op(WasmInstr.SimpleOp.I64_EQ);
+                .op(WasmInstr.SimpleOp.I32_REM_U)
+                .op(WasmInstr.SimpleOp.I32_EQZ);
     }
 
     private void emitRangeContainsLong(WasmModule.FuncDef fn) {

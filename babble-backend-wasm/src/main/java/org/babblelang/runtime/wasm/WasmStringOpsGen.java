@@ -211,14 +211,17 @@ public final class WasmStringOpsGen {
 
     private void emitCharAt(WasmModule.FuncDef fn) {
         WasmCodeBuilder c = fn.code();
-        int arr = fn.addLocal("arr", WasmValType.refNull(ts.charArrType), 3);
-        c.localGet(0).structGet(ts.stringType, 0).localTee(arr).arrayLen();
-        c.localGet(1).i32Const(0).op(WasmInstr.SimpleOp.I32_LT_S);
-        c.localGet(1).localGet(arr).refAsNonNull().arrayLen().op(WasmInstr.SimpleOp.I32_GE_S);
-        c.op(WasmInstr.SimpleOp.I32_OR).if_();
+        int arr = fn.addLocal("arr", WasmValType.ref(ts.charArrType), 3);
+        c.localGet(1)
+                .localGet(0)
+                .structGet(ts.stringType, 0)
+                .localTee(arr)
+                .arrayLen()
+                .op(WasmInstr.SimpleOp.I32_GE_U)
+                .if_();
         rt.emitStringLit(c, "String index out of bounds");
         c.localGet(2).call(rt.fnThrowMsg).unreachable().end();
-        c.drop().localGet(arr).refAsNonNull().localGet(1).arrayGetU(ts.charArrType);
+        c.localGet(arr).localGet(1).arrayGetU(ts.charArrType);
     }
 
     private void emitSubstring(WasmModule.FuncDef fn) {
