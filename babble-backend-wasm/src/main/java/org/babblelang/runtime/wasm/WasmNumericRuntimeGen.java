@@ -24,93 +24,255 @@ final class WasmNumericRuntimeGen {
 
     // ---------------------------------------------------------------- number formatting & parsing
 
+    /** Single-allocation 32-bit decimal formatting ({@code BIP073-D6}). */
     void emitIntToStr(WasmModule.FuncDef fn) {
         WasmCodeBuilder c = fn.code();
-        c.localGet(0).op(WasmInstr.SimpleOp.I64_EXTEND_I32_S).call(rt.fnLongToStr);
-    }
-
-    void emitLongToStr(WasmModule.FuncDef fn) {
-        WasmCodeBuilder c = fn.code();
-        int buf = fn.addLocal("buf", WasmValType.refNull(ts.charArrType), 1);
-        int pos = fn.addLocal("pos", WasmValType.I32, 1);
         int neg = fn.addLocal("neg", WasmValType.I32, 1);
-        int mag = fn.addLocal("mag", WasmValType.I64, 1); // unsigned magnitude!
+        int mag = fn.addLocal("mag", WasmValType.I32, 1); // unsigned magnitude (handles MIN_VALUE)
+        int digits = fn.addLocal("digits", WasmValType.I32, 1);
         int outLen = fn.addLocal("outLen", WasmValType.I32, 1);
-        int out = fn.addLocal("out", WasmValType.refNull(ts.charArrType), 1);
+        int pos = fn.addLocal("pos", WasmValType.I32, 1);
+        int q = fn.addLocal("q", WasmValType.I32, 1);
+        int out = fn.addLocal("out", WasmValType.ref(ts.charArrType), 1);
 
-        c.localGet(0).op(WasmInstr.SimpleOp.I64_EQZ).if_();
+        c.localGet(0).op(WasmInstr.SimpleOp.I32_EQZ).if_();
         rt.emitStringLit(c, "0");
         c.return_().end();
 
-        c.i32Const(24).arrayNewDefault(ts.charArrType).localSet(buf);
-        c.i32Const(24).localSet(pos);
-
         c.localGet(0)
-                .i64Const(0L)
-                .op(WasmInstr.SimpleOp.I64_LT_S)
+                .i32Const(0)
+                .op(WasmInstr.SimpleOp.I32_LT_S)
+                .localTee(neg)
                 .if_()
-                .i32Const(1)
-                .localSet(neg)
-                .i64Const(0L)
+                .i32Const(0)
                 .localGet(0)
-                .op(WasmInstr.SimpleOp.I64_SUB)
-                .localSet(mag) // handles Long.MIN_VALUE as unsigned 2^63!
+                .op(WasmInstr.SimpleOp.I32_SUB)
+                .localSet(mag)
                 .else_()
                 .localGet(0)
                 .localSet(mag)
                 .end();
 
-        c.loop()
+        // Exact decimal digit count in 3-4 unsigned comparisons (1..10)
+        c.localGet(mag)
+                .i32Const(10000)
+                .op(WasmInstr.SimpleOp.I32_LT_U)
+                .if_(WasmValType.I32)
                 .localGet(mag)
-                .i64Const(0L)
-                .op(WasmInstr.SimpleOp.I64_NE)
+                .i32Const(100)
+                .op(WasmInstr.SimpleOp.I32_LT_U)
+                .if_(WasmValType.I32)
+                .i32Const(1)
+                .i32Const(2)
+                .localGet(mag)
+                .i32Const(10)
+                .op(WasmInstr.SimpleOp.I32_LT_U)
+                .select()
+                .else_()
+                .i32Const(3)
+                .i32Const(4)
+                .localGet(mag)
+                .i32Const(1000)
+                .op(WasmInstr.SimpleOp.I32_LT_U)
+                .select()
+                .end()
+                .else_()
+                .localGet(mag)
+                .i32Const(100_000_000)
+                .op(WasmInstr.SimpleOp.I32_LT_U)
+                .if_(WasmValType.I32)
+                .localGet(mag)
+                .i32Const(1_000_000)
+                .op(WasmInstr.SimpleOp.I32_LT_U)
+                .if_(WasmValType.I32)
+                .i32Const(5)
+                .i32Const(6)
+                .localGet(mag)
+                .i32Const(100_000)
+                .op(WasmInstr.SimpleOp.I32_LT_U)
+                .select()
+                .else_()
+                .i32Const(7)
+                .i32Const(8)
+                .localGet(mag)
+                .i32Const(10_000_000)
+                .op(WasmInstr.SimpleOp.I32_LT_U)
+                .select()
+                .end()
+                .else_()
+                .i32Const(9)
+                .i32Const(10)
+                .localGet(mag)
+                .i32Const(1_000_000_000)
+                .op(WasmInstr.SimpleOp.I32_LT_U)
+                .select()
+                .end()
+                .end()
+                .localTee(digits)
+                .localGet(neg)
+                .op(WasmInstr.SimpleOp.I32_ADD)
+                .localTee(outLen)
+                .arrayNewDefault(ts.charArrType)
+                .localSet(out);
+
+        c.localGet(neg)
                 .if_()
+                .localGet(out)
+                .i32Const(0)
+                .i32Const('-')
+                .arraySet(ts.charArrType)
+                .end();
+        c.localGet(outLen).localSet(pos);
+        c.block()
+                .loop()
+                .localGet(mag)
+                .op(WasmInstr.SimpleOp.I32_EQZ)
+                .brIf(1)
                 .localGet(pos)
                 .i32Const(1)
                 .op(WasmInstr.SimpleOp.I32_SUB)
                 .localSet(pos)
-                .localGet(buf)
+                .localGet(mag)
+                .i32Const(10)
+                .op(WasmInstr.SimpleOp.I32_DIV_U)
+                .localSet(q)
+                .localGet(out)
                 .localGet(pos)
                 .localGet(mag)
+                .localGet(q)
+                .i32Const(10)
+                .op(WasmInstr.SimpleOp.I32_MUL)
+                .op(WasmInstr.SimpleOp.I32_SUB)
+                .i32Const('0')
+                .op(WasmInstr.SimpleOp.I32_ADD)
+                .arraySet(ts.charArrType)
+                .localGet(q)
+                .localSet(mag)
+                .br(0)
+                .end()
+                .end();
+        c.localGet(out).i32Const(0).i32Const(0).structNew(ts.stringType);
+    }
+
+    private static final long[] POW10_U64 = {
+        10L,
+        100L,
+        1_000L,
+        10_000L,
+        100_000L,
+        1_000_000L,
+        10_000_000L,
+        100_000_000L,
+        1_000_000_000L,
+        10_000_000_000L,
+        100_000_000_000L,
+        1_000_000_000_000L,
+        10_000_000_000_000L,
+        100_000_000_000_000L,
+        1_000_000_000_000_000L,
+        10_000_000_000_000_000L,
+        100_000_000_000_000_000L,
+        1_000_000_000_000_000_000L
+    };
+
+    /** Emits a binary search over {@code POW10_U64} leaving the digit count (1..19) on stack. */
+    private static void emitU64DigitCount(WasmCodeBuilder c, int mag, int loDigits, int hiDigits) {
+        if (loDigits == hiDigits) {
+            c.i32Const(loDigits);
+            return;
+        }
+        if (loDigits + 1 == hiDigits) {
+            c.i32Const(loDigits)
+                    .i32Const(hiDigits)
+                    .localGet(mag)
+                    .i64Const(POW10_U64[loDigits - 1])
+                    .op(WasmInstr.SimpleOp.I64_LT_U)
+                    .select();
+            return;
+        }
+        int mid = (loDigits + hiDigits) >>> 1;
+        c.localGet(mag)
+                .i64Const(POW10_U64[mid - 1])
+                .op(WasmInstr.SimpleOp.I64_LT_U)
+                .if_(WasmValType.I32);
+        emitU64DigitCount(c, mag, loDigits, mid);
+        c.else_();
+        emitU64DigitCount(c, mag, mid + 1, hiDigits);
+        c.end();
+    }
+
+    /** Single-allocation 64-bit decimal formatting ({@code BIP073-D6}). */
+    void emitLongToStr(WasmModule.FuncDef fn) {
+        WasmCodeBuilder c = fn.code();
+        int neg = fn.addLocal("neg", WasmValType.I32, 1);
+        int mag = fn.addLocal("mag", WasmValType.I64, 1); // unsigned magnitude (handles MIN_VALUE)
+        int outLen = fn.addLocal("outLen", WasmValType.I32, 1);
+        int pos = fn.addLocal("pos", WasmValType.I32, 1);
+        int q = fn.addLocal("q", WasmValType.I64, 1);
+        int out = fn.addLocal("out", WasmValType.ref(ts.charArrType), 1);
+
+        c.localGet(0).op(WasmInstr.SimpleOp.I64_EQZ).if_();
+        rt.emitStringLit(c, "0");
+        c.return_().end();
+
+        c.localGet(0)
+                .i64Const(0L)
+                .op(WasmInstr.SimpleOp.I64_LT_S)
+                .localTee(neg)
+                .if_()
+                .i64Const(0L)
+                .localGet(0)
+                .op(WasmInstr.SimpleOp.I64_SUB)
+                .localSet(mag)
+                .else_()
+                .localGet(0)
+                .localSet(mag)
+                .end();
+
+        emitU64DigitCount(c, mag, 1, 19);
+        c.localGet(neg)
+                .op(WasmInstr.SimpleOp.I32_ADD)
+                .localTee(outLen)
+                .arrayNewDefault(ts.charArrType)
+                .localSet(out);
+        c.localGet(neg)
+                .if_()
+                .localGet(out)
+                .i32Const(0)
+                .i32Const('-')
+                .arraySet(ts.charArrType)
+                .end();
+        c.localGet(outLen).localSet(pos);
+        c.block()
+                .loop()
+                .localGet(mag)
+                .op(WasmInstr.SimpleOp.I64_EQZ)
+                .brIf(1)
+                .localGet(pos)
+                .i32Const(1)
+                .op(WasmInstr.SimpleOp.I32_SUB)
+                .localSet(pos)
+                .localGet(mag)
                 .i64Const(10L)
-                .op(WasmInstr.SimpleOp.I64_REM_U)
+                .op(WasmInstr.SimpleOp.I64_DIV_U)
+                .localSet(q)
+                .localGet(out)
+                .localGet(pos)
+                .localGet(mag)
+                .localGet(q)
+                .i64Const(10L)
+                .op(WasmInstr.SimpleOp.I64_MUL)
+                .op(WasmInstr.SimpleOp.I64_SUB)
                 .op(WasmInstr.SimpleOp.I32_WRAP_I64)
                 .i32Const('0')
                 .op(WasmInstr.SimpleOp.I32_ADD)
                 .arraySet(ts.charArrType)
-                .localGet(mag)
-                .i64Const(10L)
-                .op(WasmInstr.SimpleOp.I64_DIV_U)
+                .localGet(q)
                 .localSet(mag)
-                .br(1)
+                .br(0)
                 .end()
                 .end();
-
-        c.localGet(neg)
-                .if_()
-                .localGet(pos)
-                .i32Const(1)
-                .op(WasmInstr.SimpleOp.I32_SUB)
-                .localSet(pos)
-                .localGet(buf)
-                .localGet(pos)
-                .i32Const('-')
-                .arraySet(ts.charArrType)
-                .end();
-
-        c.i32Const(24)
-                .localGet(pos)
-                .op(WasmInstr.SimpleOp.I32_SUB)
-                .localTee(outLen)
-                .arrayNewDefault(ts.charArrType)
-                .localSet(out);
-        c.localGet(out)
-                .i32Const(0)
-                .localGet(buf)
-                .localGet(pos)
-                .localGet(outLen)
-                .arrayCopy(ts.charArrType, ts.charArrType);
-        c.localGet(out).refAsNonNull().i32Const(0).i32Const(0).structNew(ts.stringType);
+        c.localGet(out).i32Const(0).i32Const(0).structNew(ts.stringType);
     }
 
     void emitDoubleToStr(WasmModule.FuncDef fn) {
@@ -322,8 +484,8 @@ final class WasmNumericRuntimeGen {
 
     void emitParseLong(WasmModule.FuncDef fn) {
         WasmCodeBuilder c = fn.code();
-        int ca = fn.addLocal("ca", WasmValType.refNull(ts.charArrType), 1);
-        int len = fn.addLocal("len", WasmValType.I32, 1);
+        int ca = fn.addLocal("ca", WasmValType.ref(ts.charArrType), 1);
+        int end = fn.addLocal("end", WasmValType.I32, 1);
         int i = fn.addLocal("i", WasmValType.I32, 1);
         int neg = fn.addLocal("neg", WasmValType.I32, 1);
         int ch = fn.addLocal("ch", WasmValType.I32, 1);
@@ -339,13 +501,52 @@ final class WasmNumericRuntimeGen {
         int raw = fn.addLocal("raw", WasmValType.I32, 1);
         int alt = fn.addLocal("alt", WasmValType.I32, 1);
 
-        c.localGet(0)
-                .call(rt.fnStrStrip)
-                .structGet(ts.stringType, 0)
-                .localTee(ca)
-                .arrayLen()
-                .localTee(len)
-                .op(WasmInstr.SimpleOp.I32_EQZ)
+        // Zero-allocation leading/trailing ASCII <= 0x20 trim via index bounds (BIP073-D5)
+        c.localGet(0).structGet(ts.stringType, 0).localTee(ca).arrayLen().localSet(end);
+        c.loop()
+                .localGet(i)
+                .localGet(end)
+                .op(WasmInstr.SimpleOp.I32_LT_S)
+                .if_()
+                .localGet(ca)
+                .localGet(i)
+                .arrayGetU(ts.charArrType)
+                .i32Const(0x20)
+                .op(WasmInstr.SimpleOp.I32_LE_U)
+                .if_()
+                .localGet(i)
+                .i32Const(1)
+                .op(WasmInstr.SimpleOp.I32_ADD)
+                .localSet(i)
+                .br(2)
+                .end()
+                .end()
+                .end();
+        c.loop()
+                .localGet(end)
+                .localGet(i)
+                .op(WasmInstr.SimpleOp.I32_GT_S)
+                .if_()
+                .localGet(ca)
+                .localGet(end)
+                .i32Const(1)
+                .op(WasmInstr.SimpleOp.I32_SUB)
+                .arrayGetU(ts.charArrType)
+                .i32Const(0x20)
+                .op(WasmInstr.SimpleOp.I32_LE_U)
+                .if_()
+                .localGet(end)
+                .i32Const(1)
+                .op(WasmInstr.SimpleOp.I32_SUB)
+                .localSet(end)
+                .br(2)
+                .end()
+                .end()
+                .end();
+
+        c.localGet(i)
+                .localGet(end)
+                .op(WasmInstr.SimpleOp.I32_GE_S)
                 .if_()
                 .i64Const(0L)
                 .i32Const(1)
@@ -354,7 +555,7 @@ final class WasmNumericRuntimeGen {
 
         c.i64Const(-Long.MAX_VALUE).localSet(limit);
         c.localGet(ca)
-                .i32Const(0)
+                .localGet(i)
                 .arrayGetU(ts.charArrType)
                 .localTee(ch)
                 .i32Const('-')
@@ -364,21 +565,25 @@ final class WasmNumericRuntimeGen {
                 .localSet(neg)
                 .i64Const(Long.MIN_VALUE)
                 .localSet(limit)
+                .localGet(i)
                 .i32Const(1)
+                .op(WasmInstr.SimpleOp.I32_ADD)
                 .localSet(i)
                 .else_()
                 .localGet(ch)
                 .i32Const('+')
                 .op(WasmInstr.SimpleOp.I32_EQ)
                 .if_()
+                .localGet(i)
                 .i32Const(1)
+                .op(WasmInstr.SimpleOp.I32_ADD)
                 .localSet(i)
                 .end()
                 .end();
 
         // Must have at least 1 digit
         c.localGet(i)
-                .localGet(len)
+                .localGet(end)
                 .op(WasmInstr.SimpleOp.I32_GE_S)
                 .if_()
                 .i64Const(0L)
@@ -390,7 +595,7 @@ final class WasmNumericRuntimeGen {
 
         c.loop()
                 .localGet(i)
-                .localGet(len)
+                .localGet(end)
                 .op(WasmInstr.SimpleOp.I32_LT_S)
                 .if_()
                 .localGet(ca)
@@ -399,9 +604,13 @@ final class WasmNumericRuntimeGen {
                 .localTee(raw)
                 .i32Const('0')
                 .op(WasmInstr.SimpleOp.I32_SUB)
-                .localSet(ch);
-        // Like Integer.parseInt / Long.parseLong (Character.digit): any Unicode decimal digit
-        // (general category Nd) counts, not only ASCII (BIP032 R5).
+                .localTee(ch)
+                .i32Const(9)
+                .op(WasmInstr.SimpleOp.I32_GT_U)
+                .if_();
+        // Guard all ~68 Unicode Nd decimal digit script checks behind a single raw >= 0x80 test
+        // (BIP073-D5); ASCII digits never enter this block at all!
+        c.localGet(raw).i32Const(0x80).op(WasmInstr.SimpleOp.I32_GE_U).if_();
         for (int zero : NON_ASCII_DECIMAL_ZEROS) {
             c.localGet(ch)
                     .i32Const(9)
@@ -419,6 +628,7 @@ final class WasmNumericRuntimeGen {
                     .end()
                     .end();
         }
+        c.end();
         c.localGet(ch)
                 .i32Const(9)
                 .op(WasmInstr.SimpleOp.I32_GT_U)
@@ -426,7 +636,8 @@ final class WasmNumericRuntimeGen {
                 .i64Const(0L)
                 .i32Const(1)
                 .return_()
-                .end()
+                .end();
+        c.end() // end if (ch > 9u)
                 .localGet(ch)
                 .op(WasmInstr.SimpleOp.I64_EXTEND_I32_U)
                 .localSet(digit)
@@ -478,6 +689,110 @@ final class WasmNumericRuntimeGen {
         c.structNew(boxType);
     }
 
+    /**
+     * Lazily-initialized 256-entry singleton cache for all {@code byte} values ({@code BIP073-Q1}).
+     */
+    void emitBoxByte(WasmModule.FuncDef fn) {
+        int gCache =
+                rt.mod.addGlobal(
+                        "G_BYTE_CACHE",
+                        WasmValType.refNull(ts.anyArrType),
+                        true,
+                        ts.defaultConstExpr(WasmValType.refNull(ts.anyArrType)));
+        WasmCodeBuilder c = fn.code();
+        int cache = fn.addLocal("cache", WasmValType.refNull(ts.anyArrType), 1);
+        int i = fn.addLocal("i", WasmValType.I32, 1);
+        c.globalGet(gCache).localTee(cache).refIsNull().if_();
+        c.i32Const(256).arrayNewDefault(ts.anyArrType).localTee(cache).globalSet(gCache);
+        c.i32Const(0).localSet(i);
+        c.block()
+                .loop()
+                .localGet(i)
+                .i32Const(256)
+                .op(WasmInstr.SimpleOp.I32_GE_S)
+                .brIf(1)
+                .localGet(cache)
+                .refAsNonNull()
+                .localGet(i)
+                .localGet(i)
+                .i32Const(128)
+                .op(WasmInstr.SimpleOp.I32_SUB)
+                .structNew(ts.boxByteType)
+                .arraySet(ts.anyArrType)
+                .localGet(i)
+                .i32Const(1)
+                .op(WasmInstr.SimpleOp.I32_ADD)
+                .localSet(i)
+                .br(0)
+                .end()
+                .end();
+        c.end();
+        c.localGet(cache)
+                .refAsNonNull()
+                .localGet(0)
+                .op(WasmInstr.SimpleOp.I32_EXTEND8_S)
+                .i32Const(128)
+                .op(WasmInstr.SimpleOp.I32_ADD)
+                .arrayGet(ts.anyArrType)
+                .refAsNonNull();
+    }
+
+    /**
+     * Lazily-initialized {@code [-128, 127]} singleton cache for {@code int} ({@code BIP073-Q1}).
+     */
+    void emitBoxInt(WasmModule.FuncDef fn) {
+        int gCache =
+                rt.mod.addGlobal(
+                        "G_INT_CACHE",
+                        WasmValType.refNull(ts.anyArrType),
+                        true,
+                        ts.defaultConstExpr(WasmValType.refNull(ts.anyArrType)));
+        WasmCodeBuilder c = fn.code();
+        int idx = fn.addLocal("idx", WasmValType.I32, 1);
+        int cache = fn.addLocal("cache", WasmValType.refNull(ts.anyArrType), 1);
+        int i = fn.addLocal("i", WasmValType.I32, 1);
+        c.localGet(0)
+                .i32Const(128)
+                .op(WasmInstr.SimpleOp.I32_ADD)
+                .localTee(idx)
+                .i32Const(256)
+                .op(WasmInstr.SimpleOp.I32_LT_U)
+                .if_();
+        c.globalGet(gCache).localTee(cache).refIsNull().if_();
+        c.i32Const(256).arrayNewDefault(ts.anyArrType).localTee(cache).globalSet(gCache);
+        c.i32Const(0).localSet(i);
+        c.block()
+                .loop()
+                .localGet(i)
+                .i32Const(256)
+                .op(WasmInstr.SimpleOp.I32_GE_S)
+                .brIf(1)
+                .localGet(cache)
+                .refAsNonNull()
+                .localGet(i)
+                .localGet(i)
+                .i32Const(128)
+                .op(WasmInstr.SimpleOp.I32_SUB)
+                .structNew(ts.boxIntType)
+                .arraySet(ts.anyArrType)
+                .localGet(i)
+                .i32Const(1)
+                .op(WasmInstr.SimpleOp.I32_ADD)
+                .localSet(i)
+                .br(0)
+                .end()
+                .end();
+        c.end();
+        c.localGet(cache)
+                .refAsNonNull()
+                .localGet(idx)
+                .arrayGet(ts.anyArrType)
+                .refAsNonNull()
+                .return_()
+                .end();
+        c.localGet(0).structNew(ts.boxIntType);
+    }
+
     void emitBoxBool(WasmModule.FuncDef fn) {
         WasmCodeBuilder c = fn.code();
         c.localGet(0)
@@ -488,18 +803,72 @@ final class WasmNumericRuntimeGen {
                 .end();
     }
 
+    /** Lazily-initialized 128-entry ASCII singleton cache for {@code char} ({@code BIP073-Q1}). */
     void emitBoxChar(WasmModule.FuncDef fn) {
+        int gCache =
+                rt.mod.addGlobal(
+                        "G_CHAR_CACHE",
+                        WasmValType.refNull(ts.anyArrType),
+                        true,
+                        ts.defaultConstExpr(WasmValType.refNull(ts.anyArrType)));
         WasmCodeBuilder c = fn.code();
-        c.localGet(0).i32Const(0xFFFF).op(WasmInstr.SimpleOp.I32_AND).structNew(ts.boxCharType);
+        int ch = fn.addLocal("ch", WasmValType.I32, 1);
+        int cache = fn.addLocal("cache", WasmValType.refNull(ts.anyArrType), 1);
+        int i = fn.addLocal("i", WasmValType.I32, 1);
+        c.localGet(0)
+                .i32Const(0xFFFF)
+                .op(WasmInstr.SimpleOp.I32_AND)
+                .localTee(ch)
+                .i32Const(128)
+                .op(WasmInstr.SimpleOp.I32_LT_U)
+                .if_();
+        c.globalGet(gCache).localTee(cache).refIsNull().if_();
+        c.i32Const(128).arrayNewDefault(ts.anyArrType).localTee(cache).globalSet(gCache);
+        c.i32Const(0).localSet(i);
+        c.block()
+                .loop()
+                .localGet(i)
+                .i32Const(128)
+                .op(WasmInstr.SimpleOp.I32_GE_S)
+                .brIf(1)
+                .localGet(cache)
+                .refAsNonNull()
+                .localGet(i)
+                .localGet(i)
+                .structNew(ts.boxCharType)
+                .arraySet(ts.anyArrType)
+                .localGet(i)
+                .i32Const(1)
+                .op(WasmInstr.SimpleOp.I32_ADD)
+                .localSet(i)
+                .br(0)
+                .end()
+                .end();
+        c.end();
+        c.localGet(cache)
+                .refAsNonNull()
+                .localGet(ch)
+                .arrayGet(ts.anyArrType)
+                .refAsNonNull()
+                .return_()
+                .end();
+        c.localGet(ch).structNew(ts.boxCharType);
     }
 
-    private static void emitUnboxBranch(
-            WasmCodeBuilder c, int boxType, WasmInstr.SimpleOp convertOp) {
-        c.localGet(0).refTest(boxType).if_().localGet(0).refCast(boxType).structGet(boxType, 0);
+    private void emitUnboxBranch(WasmCodeBuilder c, int boxType, WasmInstr.SimpleOp convertOp) {
+        emitUnboxBranch(c, boxType, convertOp, true);
+    }
+
+    private void emitUnboxBranch(
+            WasmCodeBuilder c, int boxType, WasmInstr.SimpleOp convertOp, boolean srcNullable) {
+        c.block(srcNullable ? WasmValType.refNull(ts.anyType) : WasmValType.ref(ts.anyType))
+                .localGet(0)
+                .brOnCastFail(0, srcNullable, false, ts.anyType, boxType)
+                .structGet(boxType, 0);
         if (convertOp != null) {
             c.op(convertOp);
         }
-        c.return_().end();
+        c.return_().end().drop();
     }
 
     void emitUnboxIntegral(WasmModule.FuncDef fn, int exactBox, PrimitiveKind kind) {
@@ -527,34 +896,11 @@ final class WasmNumericRuntimeGen {
 
     void emitUnboxFloat(WasmModule.FuncDef fn) {
         WasmCodeBuilder c = fn.code();
-        int r = fn.addLocal("r", WasmValType.I32, 2);
         emitUnboxBranch(c, ts.boxFloatType, null);
-        c.localGet(0)
-                .call(rt.fnNumRank)
-                .localTee(r)
-                .i32Const(3)
-                .op(WasmInstr.SimpleOp.I32_EQ)
-                .if_()
-                .localGet(0)
-                .refCast(ts.boxLongType)
-                .structGet(ts.boxLongType, 0)
-                .op(WasmInstr.SimpleOp.F32_CONVERT_I64_S)
-                .return_()
-                .end();
-        c.localGet(r)
-                .i32Const(0)
-                .op(WasmInstr.SimpleOp.I32_GE_S)
-                .localGet(r)
-                .i32Const(4)
-                .op(WasmInstr.SimpleOp.I32_LE_S)
-                .op(WasmInstr.SimpleOp.I32_AND)
-                .if_()
-                .localGet(0)
-                .refAsNonNull()
-                .call(rt.fnNumAsDouble)
-                .op(WasmInstr.SimpleOp.F32_DEMOTE_F64)
-                .return_()
-                .end();
+        emitUnboxBranch(c, ts.boxIntType, WasmInstr.SimpleOp.F32_CONVERT_I32_S);
+        emitUnboxBranch(c, ts.boxLongType, WasmInstr.SimpleOp.F32_CONVERT_I64_S);
+        emitUnboxBranch(c, ts.boxShortType, WasmInstr.SimpleOp.F32_CONVERT_I32_S);
+        emitUnboxBranch(c, ts.boxByteType, WasmInstr.SimpleOp.F32_CONVERT_I32_S);
         rt.emitStringLit(c, "Expected float");
         c.localGet(1).call(rt.fnThrowMsg).unreachable();
     }
@@ -562,16 +908,11 @@ final class WasmNumericRuntimeGen {
     void emitUnboxDouble(WasmModule.FuncDef fn) {
         WasmCodeBuilder c = fn.code();
         emitUnboxBranch(c, ts.boxDoubleType, null);
-        c.localGet(0)
-                .call(rt.fnNumRank)
-                .i32Const(0)
-                .op(WasmInstr.SimpleOp.I32_GE_S)
-                .if_()
-                .localGet(0)
-                .refAsNonNull()
-                .call(rt.fnNumAsDouble)
-                .return_()
-                .end();
+        emitUnboxBranch(c, ts.boxIntType, WasmInstr.SimpleOp.F64_CONVERT_I32_S);
+        emitUnboxBranch(c, ts.boxLongType, WasmInstr.SimpleOp.F64_CONVERT_I64_S);
+        emitUnboxBranch(c, ts.boxFloatType, WasmInstr.SimpleOp.F64_PROMOTE_F32);
+        emitUnboxBranch(c, ts.boxShortType, WasmInstr.SimpleOp.F64_CONVERT_I32_S);
+        emitUnboxBranch(c, ts.boxByteType, WasmInstr.SimpleOp.F64_CONVERT_I32_S);
         rt.emitStringLit(c, "Expected double");
         c.localGet(1).call(rt.fnThrowMsg).unreachable();
     }
@@ -672,26 +1013,62 @@ final class WasmNumericRuntimeGen {
     void emitTruth(WasmModule.FuncDef fn) {
         WasmCodeBuilder c = fn.code();
         c.localGet(0).refIsNull().if_().i32Const(0).return_().end();
-        c.localGet(0)
-                .refTest(ts.boxBoolType)
-                .if_()
+        emitUnboxBranch(c, ts.boxBoolType, null);
+        // Boxed numbers: 0 / 0L / +0.0 / -0.0 are falsy; non-zero and NaN are truthy.
+        c.block(WasmValType.refNull(ts.anyType))
                 .localGet(0)
-                .refCast(ts.boxBoolType)
-                .structGet(ts.boxBoolType, 0)
-                .return_()
-                .end();
-        c.localGet(0)
-                .call(rt.fnNumRank)
+                .brOnCastFail(0, true, false, ts.anyType, ts.boxIntType)
+                .structGet(ts.boxIntType, 0)
                 .i32Const(0)
-                .op(WasmInstr.SimpleOp.I32_GE_S)
-                .if_()
+                .op(WasmInstr.SimpleOp.I32_NE)
+                .return_()
+                .end()
+                .drop();
+        c.block(WasmValType.refNull(ts.anyType))
                 .localGet(0)
-                .refAsNonNull()
-                .call(rt.fnNumAsDouble)
+                .brOnCastFail(0, true, false, ts.anyType, ts.boxDoubleType)
+                .structGet(ts.boxDoubleType, 0)
                 .f64Const(0.0)
                 .op(WasmInstr.SimpleOp.F64_NE)
                 .return_()
-                .end();
+                .end()
+                .drop();
+        c.block(WasmValType.refNull(ts.anyType))
+                .localGet(0)
+                .brOnCastFail(0, true, false, ts.anyType, ts.boxLongType)
+                .structGet(ts.boxLongType, 0)
+                .i64Const(0)
+                .op(WasmInstr.SimpleOp.I64_NE)
+                .return_()
+                .end()
+                .drop();
+        c.block(WasmValType.refNull(ts.anyType))
+                .localGet(0)
+                .brOnCastFail(0, true, false, ts.anyType, ts.boxFloatType)
+                .structGet(ts.boxFloatType, 0)
+                .f32Const(0.0f)
+                .op(WasmInstr.SimpleOp.F32_NE)
+                .return_()
+                .end()
+                .drop();
+        c.block(WasmValType.refNull(ts.anyType))
+                .localGet(0)
+                .brOnCastFail(0, true, false, ts.anyType, ts.boxShortType)
+                .structGet(ts.boxShortType, 0)
+                .i32Const(0)
+                .op(WasmInstr.SimpleOp.I32_NE)
+                .return_()
+                .end()
+                .drop();
+        c.block(WasmValType.refNull(ts.anyType))
+                .localGet(0)
+                .brOnCastFail(0, true, false, ts.anyType, ts.boxByteType)
+                .structGet(ts.boxByteType, 0)
+                .i32Const(0)
+                .op(WasmInstr.SimpleOp.I32_NE)
+                .return_()
+                .end()
+                .drop();
         c.i32Const(1);
     }
 
@@ -711,50 +1088,11 @@ final class WasmNumericRuntimeGen {
 
     void emitNumAsLong(WasmModule.FuncDef fn) {
         WasmCodeBuilder c = fn.code();
-        c.localGet(0)
-                .refTest(ts.boxIntType)
-                .if_()
-                .localGet(0)
-                .refCast(ts.boxIntType)
-                .structGet(ts.boxIntType, 0)
-                .op(WasmInstr.SimpleOp.I64_EXTEND_I32_S)
-                .return_()
-                .end();
-        c.localGet(0)
-                .refTest(ts.boxLongType)
-                .if_()
-                .localGet(0)
-                .refCast(ts.boxLongType)
-                .structGet(ts.boxLongType, 0)
-                .return_()
-                .end();
-        c.localGet(0)
-                .refTest(ts.boxShortType)
-                .if_()
-                .localGet(0)
-                .refCast(ts.boxShortType)
-                .structGet(ts.boxShortType, 0)
-                .op(WasmInstr.SimpleOp.I64_EXTEND_I32_S)
-                .return_()
-                .end();
-        c.localGet(0)
-                .refTest(ts.boxByteType)
-                .if_()
-                .localGet(0)
-                .refCast(ts.boxByteType)
-                .structGet(ts.boxByteType, 0)
-                .op(WasmInstr.SimpleOp.I64_EXTEND_I32_S)
-                .return_()
-                .end();
-        c.localGet(0)
-                .refTest(ts.boxDoubleType)
-                .if_()
-                .localGet(0)
-                .refCast(ts.boxDoubleType)
-                .structGet(ts.boxDoubleType, 0)
-                .op(WasmInstr.SimpleOp.I64_TRUNC_SAT_F64_S)
-                .return_()
-                .end();
+        emitUnboxBranch(c, ts.boxIntType, WasmInstr.SimpleOp.I64_EXTEND_I32_S, false);
+        emitUnboxBranch(c, ts.boxLongType, null, false);
+        emitUnboxBranch(c, ts.boxShortType, WasmInstr.SimpleOp.I64_EXTEND_I32_S, false);
+        emitUnboxBranch(c, ts.boxByteType, WasmInstr.SimpleOp.I64_EXTEND_I32_S, false);
+        emitUnboxBranch(c, ts.boxDoubleType, WasmInstr.SimpleOp.I64_TRUNC_SAT_F64_S, false);
         c.localGet(0)
                 .refCast(ts.boxFloatType)
                 .structGet(ts.boxFloatType, 0)
@@ -763,50 +1101,11 @@ final class WasmNumericRuntimeGen {
 
     void emitNumAsDouble(WasmModule.FuncDef fn) {
         WasmCodeBuilder c = fn.code();
-        c.localGet(0)
-                .refTest(ts.boxDoubleType)
-                .if_()
-                .localGet(0)
-                .refCast(ts.boxDoubleType)
-                .structGet(ts.boxDoubleType, 0)
-                .return_()
-                .end();
-        c.localGet(0)
-                .refTest(ts.boxIntType)
-                .if_()
-                .localGet(0)
-                .refCast(ts.boxIntType)
-                .structGet(ts.boxIntType, 0)
-                .op(WasmInstr.SimpleOp.F64_CONVERT_I32_S)
-                .return_()
-                .end();
-        c.localGet(0)
-                .refTest(ts.boxLongType)
-                .if_()
-                .localGet(0)
-                .refCast(ts.boxLongType)
-                .structGet(ts.boxLongType, 0)
-                .op(WasmInstr.SimpleOp.F64_CONVERT_I64_S)
-                .return_()
-                .end();
-        c.localGet(0)
-                .refTest(ts.boxFloatType)
-                .if_()
-                .localGet(0)
-                .refCast(ts.boxFloatType)
-                .structGet(ts.boxFloatType, 0)
-                .op(WasmInstr.SimpleOp.F64_PROMOTE_F32)
-                .return_()
-                .end();
-        c.localGet(0)
-                .refTest(ts.boxShortType)
-                .if_()
-                .localGet(0)
-                .refCast(ts.boxShortType)
-                .structGet(ts.boxShortType, 0)
-                .op(WasmInstr.SimpleOp.F64_CONVERT_I32_S)
-                .return_()
-                .end();
+        emitUnboxBranch(c, ts.boxDoubleType, null, false);
+        emitUnboxBranch(c, ts.boxIntType, WasmInstr.SimpleOp.F64_CONVERT_I32_S, false);
+        emitUnboxBranch(c, ts.boxLongType, WasmInstr.SimpleOp.F64_CONVERT_I64_S, false);
+        emitUnboxBranch(c, ts.boxFloatType, WasmInstr.SimpleOp.F64_PROMOTE_F32, false);
+        emitUnboxBranch(c, ts.boxShortType, WasmInstr.SimpleOp.F64_CONVERT_I32_S, false);
         c.localGet(0)
                 .refCast(ts.boxByteType)
                 .structGet(ts.boxByteType, 0)
@@ -959,6 +1258,8 @@ final class WasmNumericRuntimeGen {
         int ra = fn.addLocal("ra", WasmValType.I32, 6);
         int rb = fn.addLocal("rb", WasmValType.I32, 6);
         int cmp = fn.addLocal("cmp", WasmValType.I32, 6);
+        int la = fn.addLocal("la", WasmValType.I64, 6);
+        int lb = fn.addLocal("lb", WasmValType.I64, 6);
         int da = fn.addLocal("da", WasmValType.F64, 6);
         int db = fn.addLocal("db", WasmValType.F64, 6);
 
@@ -985,58 +1286,40 @@ final class WasmNumericRuntimeGen {
                 .localGet(0)
                 .refAsNonNull()
                 .call(rt.fnNumAsLong)
+                .localSet(la)
                 .localGet(1)
                 .refAsNonNull()
                 .call(rt.fnNumAsLong)
-                .op(WasmInstr.SimpleOp.I64_LT_S)
-                .if_()
-                .i32Const(-1)
-                .localSet(cmp)
-                .else_()
-                .localGet(0)
-                .refAsNonNull()
-                .call(rt.fnNumAsLong)
-                .localGet(1)
-                .refAsNonNull()
-                .call(rt.fnNumAsLong)
-                .op(WasmInstr.SimpleOp.I64_GT_S)
-                .if_()
-                .i32Const(1)
-                .localSet(cmp)
-                .else_()
-                .i32Const(0)
-                .localSet(cmp)
-                .end()
-                .end()
+                .localSet(lb)
                 .localGet(2)
                 .op(WasmInstr.SimpleOp.I32_EQZ)
                 .if_()
-                .localGet(cmp)
-                .i32Const(0)
-                .op(WasmInstr.SimpleOp.I32_LT_S)
+                .localGet(la)
+                .localGet(lb)
+                .op(WasmInstr.SimpleOp.I64_LT_S)
                 .return_()
                 .end()
                 .localGet(2)
                 .i32Const(1)
                 .op(WasmInstr.SimpleOp.I32_EQ)
                 .if_()
-                .localGet(cmp)
-                .i32Const(0)
-                .op(WasmInstr.SimpleOp.I32_LE_S)
+                .localGet(la)
+                .localGet(lb)
+                .op(WasmInstr.SimpleOp.I64_LE_S)
                 .return_()
                 .end()
                 .localGet(2)
                 .i32Const(2)
                 .op(WasmInstr.SimpleOp.I32_EQ)
                 .if_()
-                .localGet(cmp)
-                .i32Const(0)
-                .op(WasmInstr.SimpleOp.I32_GT_S)
+                .localGet(la)
+                .localGet(lb)
+                .op(WasmInstr.SimpleOp.I64_GT_S)
                 .return_()
                 .end()
-                .localGet(cmp)
-                .i32Const(0)
-                .op(WasmInstr.SimpleOp.I32_GE_S)
+                .localGet(la)
+                .localGet(lb)
+                .op(WasmInstr.SimpleOp.I64_GE_S)
                 .return_()
                 .end()
                 .localGet(0)

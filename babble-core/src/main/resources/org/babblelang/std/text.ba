@@ -18,9 +18,11 @@ export def StringBuilder = class (initialCapacity: int = 16) (
         var nextCap: int = this.buf.size() * 2
         if nextCap < needed then (nextCap = needed)
         def next = array of char (nextCap)
+        def old = this.buf
+        def n = this.len
         var i: int = 0
-        while i < this.len do (
-            next.set(i, this.buf.get(i))
+        while i < n do (
+            next.set(i, old.get(i))
             i += 1
         )
         this.buf = next
@@ -46,12 +48,14 @@ export def StringBuilder = class (initialCapacity: int = 16) (
         def n = s.length()
         if n > 0 then (
             this.ensure(n)
+            def dst = this.buf
+            def base = this.len
             var i: int = 0
             while i < n do (
-                this.buf.set(this.len + i, s.charAt(i))
+                dst.set(base + i, s.charAt(i))
                 i += 1
             )
-            this.len += n
+            this.len = base + n
         )
         null
     )

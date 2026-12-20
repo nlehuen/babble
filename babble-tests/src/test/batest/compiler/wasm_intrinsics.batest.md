@@ -356,7 +356,6 @@ fn rep (d:int, n:int) -> obj {pure unique}
   var(a)
 ```
 
-
 ## Unboxed array structural ops and ArrayCreate.FROM range/copy (`BIP073-D1`)
 
 ```babble

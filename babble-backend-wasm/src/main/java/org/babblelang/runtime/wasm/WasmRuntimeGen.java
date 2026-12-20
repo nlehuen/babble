@@ -744,9 +744,9 @@ public final class WasmRuntimeGen {
         numericGen.emitCharToStr(dCharToStr);
         numericGen.emitParseLong(dParseLong);
 
-        numericGen.emitSimpleBox(dBoxByte, ts.boxByteType, WasmInstr.SimpleOp.I32_EXTEND8_S);
+        numericGen.emitBoxByte(dBoxByte);
         numericGen.emitSimpleBox(dBoxShort, ts.boxShortType, WasmInstr.SimpleOp.I32_EXTEND16_S);
-        numericGen.emitSimpleBox(dBoxInt, ts.boxIntType, null);
+        numericGen.emitBoxInt(dBoxInt);
         numericGen.emitSimpleBox(dBoxLong, ts.boxLongType, null);
         numericGen.emitSimpleBox(dBoxFloat, ts.boxFloatType, null);
         numericGen.emitSimpleBox(dBoxDouble, ts.boxDoubleType, null);
@@ -993,12 +993,29 @@ public final class WasmRuntimeGen {
 
     private void emitStrEq(WasmModule.FuncDef fn) {
         WasmCodeBuilder c = fn.code();
-        int ca = fn.addLocal("ca", WasmValType.refNull(ts.charArrType), 2);
-        int cb = fn.addLocal("cb", WasmValType.refNull(ts.charArrType), 2);
+        int ca = fn.addLocal("ca", WasmValType.ref(ts.charArrType), 2);
+        int cb = fn.addLocal("cb", WasmValType.ref(ts.charArrType), 2);
         int len = fn.addLocal("len", WasmValType.I32, 2);
         int i = fn.addLocal("i", WasmValType.I32, 2);
         // Fast identity check
         c.localGet(0).localGet(1).refEq().if_().i32Const(1).return_().end();
+        // Fast cached-hash mismatch rejection (BIP073-D4)
+        c.localGet(0)
+                .structGet(ts.stringType, 2)
+                .localGet(1)
+                .structGet(ts.stringType, 2)
+                .op(WasmInstr.SimpleOp.I32_AND)
+                .if_()
+                .localGet(0)
+                .structGet(ts.stringType, 1)
+                .localGet(1)
+                .structGet(ts.stringType, 1)
+                .op(WasmInstr.SimpleOp.I32_NE)
+                .if_()
+                .i32Const(0)
+                .return_()
+                .end()
+                .end();
         c.localGet(0).structGet(ts.stringType, 0).localSet(ca);
         c.localGet(1).structGet(ts.stringType, 0).localSet(cb);
         c.localGet(ca)
@@ -1039,14 +1056,16 @@ public final class WasmRuntimeGen {
 
     private void emitStrCmp(WasmModule.FuncDef fn) {
         WasmCodeBuilder c = fn.code();
-        int ca = fn.addLocal("ca", WasmValType.refNull(ts.charArrType), 2);
-        int cb = fn.addLocal("cb", WasmValType.refNull(ts.charArrType), 2);
+        int ca = fn.addLocal("ca", WasmValType.ref(ts.charArrType), 2);
+        int cb = fn.addLocal("cb", WasmValType.ref(ts.charArrType), 2);
         int la = fn.addLocal("la", WasmValType.I32, 2);
         int lb = fn.addLocal("lb", WasmValType.I32, 2);
         int lim = fn.addLocal("lim", WasmValType.I32, 2);
         int i = fn.addLocal("i", WasmValType.I32, 2);
         int diff = fn.addLocal("diff", WasmValType.I32, 2);
 
+        // Fast identity check (BIP073-D4)
+        c.localGet(0).localGet(1).refEq().if_().i32Const(0).return_().end();
         c.localGet(0).structGet(ts.stringType, 0).localTee(ca).arrayLen().localSet(la);
         c.localGet(1).structGet(ts.stringType, 0).localTee(cb).arrayLen().localSet(lb);
         c.localGet(la)
@@ -1085,11 +1104,11 @@ public final class WasmRuntimeGen {
 
     private void emitStrConcat(WasmModule.FuncDef fn) {
         WasmCodeBuilder c = fn.code();
-        int ca = fn.addLocal("ca", WasmValType.refNull(ts.charArrType), 2);
-        int cb = fn.addLocal("cb", WasmValType.refNull(ts.charArrType), 2);
+        int ca = fn.addLocal("ca", WasmValType.ref(ts.charArrType), 2);
+        int cb = fn.addLocal("cb", WasmValType.ref(ts.charArrType), 2);
         int la = fn.addLocal("la", WasmValType.I32, 2);
         int lb = fn.addLocal("lb", WasmValType.I32, 2);
-        int dst = fn.addLocal("dst", WasmValType.refNull(ts.charArrType), 2);
+        int dst = fn.addLocal("dst", WasmValType.ref(ts.charArrType), 2);
 
         c.localGet(0)
                 .structGet(ts.stringType, 0)
@@ -1128,12 +1147,12 @@ public final class WasmRuntimeGen {
                 .i32Const(0)
                 .localGet(lb)
                 .arrayCopy(ts.charArrType, ts.charArrType);
-        c.localGet(dst).refAsNonNull().i32Const(0).i32Const(0).structNew(ts.stringType);
+        c.localGet(dst).i32Const(0).i32Const(0).structNew(ts.stringType);
     }
 
     private void emitStrHash(WasmModule.FuncDef fn) {
         WasmCodeBuilder c = fn.code();
-        int ca = fn.addLocal("ca", WasmValType.refNull(ts.charArrType), 1);
+        int ca = fn.addLocal("ca", WasmValType.ref(ts.charArrType), 1);
         int len = fn.addLocal("len", WasmValType.I32, 1);
         int i = fn.addLocal("i", WasmValType.I32, 1);
         int h = fn.addLocal("h", WasmValType.I32, 1);
@@ -1173,14 +1192,19 @@ public final class WasmRuntimeGen {
 
     private void emitStrStrip(WasmModule.FuncDef fn) {
         WasmCodeBuilder c = fn.code();
-        int ca = fn.addLocal("ca", WasmValType.refNull(ts.charArrType), 1);
+        int ca = fn.addLocal("ca", WasmValType.ref(ts.charArrType), 1);
+        int origLen = fn.addLocal("origLen", WasmValType.I32, 1);
         int start = fn.addLocal("start", WasmValType.I32, 1);
         int end = fn.addLocal("end", WasmValType.I32, 1);
-        int ch = fn.addLocal("ch", WasmValType.I32, 1);
         int nlen = fn.addLocal("nlen", WasmValType.I32, 1);
-        int dst = fn.addLocal("dst", WasmValType.refNull(ts.charArrType), 1);
+        int dst = fn.addLocal("dst", WasmValType.ref(ts.charArrType), 1);
 
-        c.localGet(0).structGet(ts.stringType, 0).localTee(ca).arrayLen().localSet(end);
+        c.localGet(0)
+                .structGet(ts.stringType, 0)
+                .localTee(ca)
+                .arrayLen()
+                .localTee(origLen)
+                .localSet(end);
         // Leading whitespace: ch <= 0x20
         c.loop()
                 .localGet(start)
@@ -1190,7 +1214,6 @@ public final class WasmRuntimeGen {
                 .localGet(ca)
                 .localGet(start)
                 .arrayGetU(ts.charArrType)
-                .localTee(ch)
                 .i32Const(0x20)
                 .op(WasmInstr.SimpleOp.I32_LE_U)
                 .if_()
@@ -1213,7 +1236,6 @@ public final class WasmRuntimeGen {
                 .i32Const(1)
                 .op(WasmInstr.SimpleOp.I32_SUB)
                 .arrayGetU(ts.charArrType)
-                .localTee(ch)
                 .i32Const(0x20)
                 .op(WasmInstr.SimpleOp.I32_LE_U)
                 .if_()
@@ -1225,15 +1247,18 @@ public final class WasmRuntimeGen {
                 .end()
                 .end()
                 .end();
+        // Fast no-op return when nothing was stripped (BIP073-D2)
         c.localGet(end)
                 .localGet(start)
                 .op(WasmInstr.SimpleOp.I32_SUB)
                 .localTee(nlen)
-                .op(WasmInstr.SimpleOp.I32_EQZ)
+                .localGet(origLen)
+                .op(WasmInstr.SimpleOp.I32_EQ)
                 .if_()
-                .globalGet(gEmptyStr)
+                .localGet(0)
                 .return_()
                 .end();
+        c.localGet(nlen).op(WasmInstr.SimpleOp.I32_EQZ).if_().globalGet(gEmptyStr).return_().end();
         c.localGet(nlen).arrayNewDefault(ts.charArrType).localSet(dst);
         c.localGet(dst)
                 .i32Const(0)
@@ -1241,7 +1266,7 @@ public final class WasmRuntimeGen {
                 .localGet(start)
                 .localGet(nlen)
                 .arrayCopy(ts.charArrType, ts.charArrType);
-        c.localGet(dst).refAsNonNull().i32Const(0).i32Const(0).structNew(ts.stringType);
+        c.localGet(dst).i32Const(0).i32Const(0).structNew(ts.stringType);
     }
 
     WasmModule.FuncDef defineFn(
