@@ -2,6 +2,9 @@ package org.babblelang.crib;
 
 import java.io.File;
 import java.io.IOException;
+import java.lang.classfile.Attributes;
+import java.lang.classfile.ClassFile;
+import java.lang.classfile.ClassModel;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -25,8 +28,6 @@ import org.babblelang.engine.BabbleScriptEngineFactory;
 import org.babblelang.engine.ClassPathModuleSource;
 import org.babblelang.engine.MapModuleSource;
 import org.babblelang.engine.StdModuleSource;
-import org.objectweb.asm.ClassReader;
-import org.objectweb.asm.tree.ClassNode;
 
 /**
  * Lazily compiles and indexes the embedded JVM-compilable Babble standard library (<code>
@@ -46,7 +47,7 @@ final class CribStdlibCatalog {
     record Entry(
             String displayName,
             String relPath,
-            List<ClassNode> classes,
+            List<ClassModel> classes,
             List<String> binaryClassNames) {}
 
     private static volatile CribStdlibCatalog instance;
@@ -54,14 +55,14 @@ final class CribStdlibCatalog {
     private final Map<String, Entry> byDisplayName;
     private final Map<String, Entry> byRelPath;
     private final Map<String, List<Entry>> byBaseName;
-    private final Map<String, ClassNode> byBinaryClass;
+    private final Map<String, ClassModel> byBinaryClass;
     private final Map<String, String> binaryToDisplayName;
 
     private CribStdlibCatalog(
             Map<String, Entry> byDisplayName,
             Map<String, Entry> byRelPath,
             Map<String, List<Entry>> byBaseName,
-            Map<String, ClassNode> byBinaryClass,
+            Map<String, ClassModel> byBinaryClass,
             Map<String, String> binaryToDisplayName) {
         this.byDisplayName = byDisplayName;
         this.byRelPath = byRelPath;
@@ -91,7 +92,7 @@ final class CribStdlibCatalog {
         if (entry != null) {
             return entry;
         }
-        ClassNode single = byBinaryClass.get(name);
+        ClassModel single = byBinaryClass.get(name);
         if (single != null) {
             String display = binaryToDisplayName.getOrDefault(name, name);
             Entry owner = byDisplayName.get(display);
@@ -143,17 +144,17 @@ final class CribStdlibCatalog {
         Set<String> jvmFiles = discoverJvmStdFiles(classPath);
         Map<String, byte[]> bytecode = compileCatalog(jvmFiles);
 
-        Map<String, List<ClassNode>> grouped = new TreeMap<>();
+        Map<String, List<ClassModel>> grouped = new TreeMap<>();
         Map<String, String> relByDisplay = new LinkedHashMap<>();
-        Map<String, ClassNode> byBinary = new LinkedHashMap<>();
+        Map<String, ClassModel> byBinary = new LinkedHashMap<>();
         Map<String, String> binaryToDisplay = new LinkedHashMap<>();
 
+        ClassFile cf = ClassFile.of();
         for (Map.Entry<String, byte[]> e : bytecode.entrySet()) {
             String internal = e.getKey();
-            ClassNode node = new ClassNode();
-            new ClassReader(e.getValue()).accept(node, ClassReader.SKIP_FRAMES);
+            ClassModel model = cf.parse(e.getValue());
             String binary = internal.replace('/', '.');
-            byBinary.put(binary, node);
+            byBinary.put(binary, model);
 
             int lastSlash = internal.lastIndexOf('/');
             String pkgInternal = lastSlash >= 0 ? internal.substring(0, lastSlash) : "";
@@ -162,7 +163,10 @@ final class CribStdlibCatalog {
                     (!internal.contains("$ba") && parentSlash >= "babble".length())
                             ? pkgInternal.substring(0, parentSlash)
                             : pkgInternal;
-            String src = node.sourceFile;
+            String src =
+                    model.findAttribute(Attributes.sourceFile())
+                            .map(sf -> sf.sourceFile().stringValue())
+                            .orElse(null);
             String display =
                     (src != null && !src.isBlank())
                             ? (dirPkgInternal.isEmpty()
@@ -175,7 +179,7 @@ final class CribStdlibCatalog {
                             : (src != null && !src.isBlank() && "babble".equals(dirPkgInternal)
                                     ? src
                                     : display);
-            grouped.computeIfAbsent(display, k -> new ArrayList<>()).add(node);
+            grouped.computeIfAbsent(display, k -> new ArrayList<>()).add(model);
             relByDisplay.putIfAbsent(display, rel);
             binaryToDisplay.put(binary, display);
         }
@@ -184,12 +188,15 @@ final class CribStdlibCatalog {
         Map<String, Entry> byRel = new LinkedHashMap<>();
         Map<String, List<Entry>> byBase = new LinkedHashMap<>();
 
-        for (Map.Entry<String, List<ClassNode>> e : grouped.entrySet()) {
+        for (Map.Entry<String, List<ClassModel>> e : grouped.entrySet()) {
             String display = e.getKey();
             String rel = relByDisplay.get(display);
-            List<ClassNode> nodes = List.copyOf(e.getValue());
-            List<String> binaries = nodes.stream().map(n -> n.name.replace('/', '.')).toList();
-            Entry entry = new Entry(display, rel, nodes, binaries);
+            List<ClassModel> models = List.copyOf(e.getValue());
+            List<String> binaries =
+                    models.stream()
+                            .map(m -> m.thisClass().asInternalName().replace('/', '.'))
+                            .toList();
+            Entry entry = new Entry(display, rel, models, binaries);
             byDisplay.put(display, entry);
             byRel.put(rel, entry);
             int slash = rel.lastIndexOf('/');

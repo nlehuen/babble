@@ -41,7 +41,6 @@ public final class CribEvaluator {
     private static final AtomicInteger TRIAL_GROUP_SEQ = new AtomicInteger();
     private static final long INTERRUPT_GRACE_MS = 250L;
     private static final long STRAY_THREAD_GRACE_MS = 50L;
-    private static volatile Boolean asmVerifyAvailable;
 
     public record EvalResult(CribProtocol.TrialResponse response, String poisonReason) {}
 
@@ -52,20 +51,8 @@ public final class CribEvaluator {
     }
 
     public static boolean isAsmVerifyAvailable() {
-        Boolean cached = asmVerifyAvailable;
-        if (cached != null) {
-            return cached;
-        }
-        try {
-            Class.forName(
-                    "org.objectweb.asm.util.CheckClassAdapter",
-                    false,
-                    CribEvaluator.class.getClassLoader());
-            asmVerifyAvailable = true;
-        } catch (ClassNotFoundException | LinkageError e) {
-            asmVerifyAvailable = false;
-        }
-        return asmVerifyAvailable;
+        // JDK 25 java.lang.classfile.ClassFile.verify is always built into java.base (BIP018).
+        return true;
     }
 
     /** Evaluates a {@link CribProtocol.TrialRequest} inside the current worker JVM. */
@@ -105,18 +92,6 @@ public final class CribEvaluator {
         } catch (IllegalArgumentException e) {
             return new BaselineFileResult(
                     0, "Baseline file " + sourceName + " failed to parse: " + e.getMessage(), null);
-        }
-        boolean needsAsmVerify =
-                verify
-                        && !mode.isWasm()
-                        && mode != CribMode.INTERPRET
-                        && mode != CribMode.BABBLEBABBLE;
-        if (needsAsmVerify && !isAsmVerifyAvailable()) {
-            return new BaselineFileResult(
-                    0,
-                    "verify=true requested but org.objectweb.asm.util.CheckClassAdapter"
-                            + " (asm-util) is not on the classpath",
-                    null);
         }
         String poison = null;
         List<BatestFile.BatestCase> cases = file.cases();
@@ -324,22 +299,6 @@ public final class CribEvaluator {
                             "Filter matched zero cases: " + req.filter()));
         }
 
-        boolean needsAsmVerify =
-                req.verify()
-                        && req.modes().stream()
-                                .anyMatch(m ->
-                                        !m.isWasm()
-                                                && m != CribMode.INTERPRET
-                                                && m != CribMode.BABBLEBABBLE);
-        if (needsAsmVerify && !isAsmVerifyAvailable()) {
-            return Trial.early(
-                    earlyFailure(
-                            req,
-                            requestedLabels,
-                            startNanos,
-                            "verify=true requested but org.objectweb.asm.util.CheckClassAdapter"
-                                    + " (asm-util) is not on the classpath"));
-        }
         return new Trial(this, req, file, matchedCases, requestedLabels, startNanos);
     }
 

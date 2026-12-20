@@ -3,6 +3,19 @@ package org.babblelang.crib;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
+import java.lang.classfile.Attributes;
+import java.lang.classfile.ClassFile;
+import java.lang.classfile.ClassModel;
+import java.lang.classfile.CodeElement;
+import java.lang.classfile.CodeModel;
+import java.lang.classfile.Instruction;
+import java.lang.classfile.MethodModel;
+import java.lang.classfile.Opcode;
+import java.lang.classfile.constantpool.ClassEntry;
+import java.lang.classfile.instruction.BranchInstruction;
+import java.lang.classfile.instruction.LineNumber;
+import java.lang.classfile.instruction.LookupSwitchInstruction;
+import java.lang.classfile.instruction.TableSwitchInstruction;
 import java.net.URL;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -17,17 +30,10 @@ import java.util.jar.JarEntry;
 import java.util.jar.JarFile;
 import java.util.stream.Stream;
 import org.babblelang.batest.CoverageScopes;
-import org.objectweb.asm.ClassReader;
-import org.objectweb.asm.Opcodes;
-import org.objectweb.asm.tree.AbstractInsnNode;
-import org.objectweb.asm.tree.ClassNode;
-import org.objectweb.asm.tree.JumpInsnNode;
-import org.objectweb.asm.tree.LineNumberNode;
-import org.objectweb.asm.tree.MethodNode;
 
 /**
- * Resolves {@link CribProbeSpec}s against the class files on the worker class path with ASM, before
- * any trial runs ({@code BIP041-D12}).
+ * Resolves {@link CribProbeSpec}s against the class files on the worker class path using JDK 25
+ * {@link ClassFile}, before any trial runs ({@code BIP041-D12}).
  *
  * <p>A probe naming an unknown class, a class outside the class path (a JDK class, or one generated
  * at run time), a line without bytecode, a line without branches ({@code :br}), a method without
@@ -101,23 +107,28 @@ public final class CribProbeResolver {
         if (className == null) {
             className = classOfSourceFile(spec);
         }
-        ClassNode named = read(className, spec);
-        String host = named.nestHostClass != null ? named.nestHostClass.replace('/', '.') : null;
+        ClassModel named = read(className, spec);
+        String host =
+                named.findAttribute(Attributes.nestHost())
+                        .map(nh -> nh.nestHost().asInternalName().replace('/', '.'))
+                        .orElse(null);
         String hostClass = host != null ? host : className;
         CoverageScopes.Scope scope = CoverageScopes.scopeOf(hostClass);
 
         if (spec.kind() == CribProbeSpec.Kind.METHOD) {
             boolean found = false;
             boolean onceOnly = true;
-            for (MethodNode m : named.methods) {
-                if (m.name.equals(spec.method())
-                        && (spec.descriptor() == null || m.desc.equals(spec.descriptor()))) {
-                    if (m.instructions.size() == 0) {
+            for (MethodModel m : named.methods()) {
+                String mName = m.methodName().stringValue();
+                if (mName.equals(spec.method())
+                        && (spec.descriptor() == null
+                                || m.methodType().stringValue().equals(spec.descriptor()))) {
+                    if (m.code().isEmpty()) {
                         throw new IllegalArgumentException(
                                 "Method without code in probe: " + spec.text());
                     }
                     found = true;
-                    onceOnly &= m.name.equals("<clinit>");
+                    onceOnly &= mName.equals("<clinit>");
                 }
             }
             if (!found) {
@@ -136,25 +147,26 @@ public final class CribProbeResolver {
         // A source line resolves against every class compiled from the same file: the nest host
         // and its nest members (nested, anonymous and local classes; lambda bodies are methods of
         // the class that declares them).
-        ClassNode hostNode = host != null ? read(host, spec) : named;
+        ClassModel hostNode = host != null ? read(host, spec) : named;
         List<String> classes = new ArrayList<>();
         classes.add(hostClass);
-        if (hostNode.nestMembers != null) {
-            for (String member : hostNode.nestMembers) {
-                classes.add(member.replace('/', '.'));
-            }
-        }
+        hostNode.findAttribute(Attributes.nestMembers())
+                .ifPresent(nm -> {
+                    for (ClassEntry member : nm.nestMembers()) {
+                        classes.add(member.asInternalName().replace('/', '.'));
+                    }
+                });
         boolean hasCode = false;
         boolean hasBranch = false;
         boolean onceOnly = true;
         for (String cls : classes) {
-            ClassNode node = cls.equals(hostClass) ? hostNode : read(cls, spec);
-            for (MethodNode m : node.methods) {
+            ClassModel node = cls.equals(hostClass) ? hostNode : read(cls, spec);
+            for (MethodModel m : node.methods()) {
                 LineScan scan = scanLine(m, spec.line());
                 if (scan.hasCode) {
                     hasCode = true;
                     hasBranch |= scan.hasBranch;
-                    onceOnly &= m.name.equals("<clinit>");
+                    onceOnly &= m.methodName().stringValue().equals("<clinit>");
                 }
             }
         }
@@ -190,21 +202,23 @@ public final class CribProbeResolver {
         if (spec.kind() == CribProbeSpec.Kind.METHOD) {
             List<String> matchingClasses = new ArrayList<>();
             boolean onceOnly = true;
-            for (ClassNode node : entry.classes()) {
+            for (ClassModel node : entry.classes()) {
                 boolean classHasMatch = false;
-                for (MethodNode m : node.methods) {
-                    if (m.name.equals(spec.method())
-                            && (spec.descriptor() == null || m.desc.equals(spec.descriptor()))) {
-                        if (m.instructions.size() == 0) {
+                for (MethodModel m : node.methods()) {
+                    String mName = m.methodName().stringValue();
+                    if (mName.equals(spec.method())
+                            && (spec.descriptor() == null
+                                    || m.methodType().stringValue().equals(spec.descriptor()))) {
+                        if (m.code().isEmpty()) {
                             throw new IllegalArgumentException(
                                     "Method without code in probe: " + spec.text());
                         }
                         classHasMatch = true;
-                        onceOnly &= m.name.equals("<clinit>");
+                        onceOnly &= mName.equals("<clinit>");
                     }
                 }
                 if (classHasMatch) {
-                    matchingClasses.add(node.name.replace('/', '.'));
+                    matchingClasses.add(node.thisClass().asInternalName().replace('/', '.'));
                 }
             }
             if (matchingClasses.isEmpty()) {
@@ -224,18 +238,18 @@ public final class CribProbeResolver {
         List<String> lineClasses = new ArrayList<>();
         List<String> branchClasses = new ArrayList<>();
         boolean onceOnly = true;
-        for (ClassNode node : entry.classes()) {
+        for (ClassModel node : entry.classes()) {
             boolean classHasCode = false;
             boolean classHasBranch = false;
-            for (MethodNode m : node.methods) {
+            for (MethodModel m : node.methods()) {
                 LineScan scan = scanLine(m, spec.line());
                 if (scan.hasCode) {
                     classHasCode = true;
                     classHasBranch |= scan.hasBranch;
-                    onceOnly &= m.name.equals("<clinit>");
+                    onceOnly &= m.methodName().stringValue().equals("<clinit>");
                 }
             }
-            String binary = node.name.replace('/', '.');
+            String binary = node.thisClass().asInternalName().replace('/', '.');
             if (classHasCode) {
                 lineClasses.add(binary);
             }
@@ -264,32 +278,36 @@ public final class CribProbeResolver {
 
     private record LineScan(boolean hasCode, boolean hasBranch) {}
 
-    private static LineScan scanLine(MethodNode m, int line) {
+    private static LineScan scanLine(MethodModel m, int line) {
+        CodeModel code = m.code().orElse(null);
+        if (code == null) {
+            return new LineScan(false, false);
+        }
         int current = -1;
         boolean hasCode = false;
         boolean hasBranch = false;
-        for (AbstractInsnNode insn = m.instructions.getFirst();
-                insn != null;
-                insn = insn.getNext()) {
-            if (insn instanceof LineNumberNode ln) {
-                current = ln.line;
+        for (CodeElement elem : code.elementList()) {
+            if (elem instanceof LineNumber ln) {
+                current = ln.line();
                 continue;
             }
-            if (current != line || insn.getOpcode() < 0) {
+            if (current != line || !(elem instanceof Instruction insn)) {
                 continue;
             }
             hasCode = true;
-            int op = insn.getOpcode();
-            if (insn instanceof JumpInsnNode && op != Opcodes.GOTO && op != Opcodes.JSR) {
+            if (insn instanceof BranchInstruction bi
+                    && bi.opcode() != Opcode.GOTO
+                    && bi.opcode() != Opcode.GOTO_W) {
                 hasBranch = true;
-            } else if (op == Opcodes.TABLESWITCH || op == Opcodes.LOOKUPSWITCH) {
+            } else if (insn instanceof TableSwitchInstruction
+                    || insn instanceof LookupSwitchInstruction) {
                 hasBranch = true;
             }
         }
         return new LineScan(hasCode, hasBranch);
     }
 
-    private ClassNode read(String className, CribProbeSpec spec) {
+    private ClassModel read(String className, CribProbeSpec spec) {
         String resource = className.replace('.', '/') + ".class";
         URL url = loader.getResource(resource);
         if (url == null) {
@@ -307,9 +325,7 @@ public final class CribProbeResolver {
                             + spec.text());
         }
         try (InputStream in = url.openStream()) {
-            ClassNode node = new ClassNode();
-            new ClassReader(in.readAllBytes()).accept(node, ClassReader.SKIP_FRAMES);
-            return node;
+            return ClassFile.of().parse(in.readAllBytes());
         } catch (IOException e) {
             throw new IllegalArgumentException(
                     "Cannot read class " + className + " in probe: " + spec.text());
