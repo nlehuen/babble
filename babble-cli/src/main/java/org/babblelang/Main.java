@@ -100,11 +100,7 @@ public final class Main {
         }
     }
 
-    /**
-     * Whether a person is typing, at a terminal. Since JDK 22, {@code System.console()} also
-     * returns a console when the input is piped in: {@code Console.isTerminal()} tells, where it
-     * exists (the build targets JDK 21, hence the reflection).
-     */
+    /** Whether a person is typing at an interactive terminal. */
     static boolean isTerminal() {
         return org.babblelang.runtime.jvm.Launcher.isTerminal();
     }

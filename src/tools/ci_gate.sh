@@ -16,7 +16,7 @@
 #       * batest-compiler-wasm-O1 (portable .batest.md specs on Wasm 3.0)
 #
 # Pass --full (or --coverage) for the full GitHub CI parity gate inside the
-# cached babble-ci:jdk21-node24 container: all 11 parallel test jobs + the
+# cached babble-ci:jdk25-node24 container: all 11 parallel test jobs + the
 # 7-scope JaCoCo coverage gate (>= 80% from .batest.md alone, >= 90% combined
 # with the Java unit-test shard) and 4-way behavioral parity gate. On hosts
 # with <= 2 CPUs, --full automatically delegates to GitHub Actions via
@@ -27,7 +27,7 @@
 #   ./src/tools/ci_gate.sh [options]
 #
 # Options:
-#   --full, --coverage   Run the full CI parity gate: cached JDK 21 + Node 24 container
+#   --full, --coverage   Run the full CI parity gate: cached JDK 25 + Node 24 container
 #                        (unless --host is also passed), all 11 parallel jobs (4 unit modes,
 #                        4 JVM batest modes with JaCoCo, Wasm -O1 & -O2, unit-coverage), and
 #                        Phase 3 7-scope JaCoCo coverage & 4-way parity gate.
@@ -35,8 +35,8 @@
 #                        --full, runs all 10 non-coverage jobs (all 4 unit modes, 4 JVM batest
 #                        modes, and Wasm -O1 & -O2) without JaCoCo instrumentation/reporting.
 #   --host               Run natively on the host toolchain (--no-container) [default for fast mode].
-#   --container          Run inside the CI-parity container (JDK 21 + Maven 3.9 + Node 24)
-#                        using podman (preferred) or docker, building/caching babble-ci:jdk21-node24
+#   --container          Run inside the CI-parity container (JDK 25 + Maven 3.9 + Node 24)
+#                        using podman (preferred) or docker, building/caching babble-ci:jdk25-node24
 #                        [default for --full].
 #   --github             Delegate the full CI gate to GitHub Actions (`gh workflow run` + `gh run watch`),
 #                        even on hosts with > 2 CPUs (--remote).
@@ -141,7 +141,7 @@ QUIET_REPORT=0
 USER_JOBS=""
 USER_THREADS=""
 USER_HEAP_MB=""
-IMAGE_NAME="${BABBLE_CI_IMAGE:-babble-ci:jdk21-node24}"
+IMAGE_NAME="${BABBLE_CI_IMAGE:-babble-ci:jdk25-node24}"
 IN_CONTAINER="${BABBLE_CI_IN_CONTAINER:-0}"
 
 FORWARD_ARGS=()

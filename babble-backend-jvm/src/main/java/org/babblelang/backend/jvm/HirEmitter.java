@@ -242,7 +242,7 @@ final class HirEmitter {
      */
     Map<String, byte[]> generate() {
         prepareTypes();
-        classWriter.visit(V21, ACC_PUBLIC | ACC_FINAL | ACC_SUPER, className, null, OBJECT, null);
+        classWriter.visit(V25, ACC_PUBLIC | ACC_FINAL | ACC_SUPER, className, null, OBJECT, null);
         classWriter.visitSource(sourceFile, debugEmitter.smap());
         for (InterfaceGen iface : interfaceGens.values()) {
             classWriter.visitNestMember(iface.name);

@@ -17,7 +17,8 @@
 #                                  runs jacoco:report-aggregate across the reactor, and enforces 4-way parity, the >= 80% 7-scope .batest gate, and the >= 90% combined gate,
 #                                  then runs the BIP067 engine gate over all eleven engines (the Lean records come from the formal job, babblebabble's from babblebabble-engines):
 #                                  every case reported by every engine, skips declared in the specs, support floors
-#   6. ci            (1 runner):  single required status-check gate aggregating changes, build, unit-tests, batest, unit-coverage, and batest-report
+#   5b. jdk27-canary  (1 runner):  fast forward-compatibility canary on Temurin 27 GA with --illegal-final-field-mutation=deny (JEP 500) and JDK 27 axiom checks (BIP074-D4)
+#   6. ci            (1 runner):  single required status-check gate aggregating changes, build, unit-tests, batest, unit-coverage, batest-report, plugin-its, dogfood-examples, and jdk27-canary
 
 name: Java CI with Maven
 
@@ -91,10 +92,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
     - uses: actions/checkout@v7
-    - name: Set up JDK 21
+    - name: Set up JDK 25
       uses: actions/setup-java@v6
       with:
-        java-version: '21'
+        java-version: '25'
         distribution: 'temurin'
         cache: maven
     - name: Check formatting (Spotless)
@@ -146,10 +147,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
     - uses: actions/checkout@v7
-    - name: Set up JDK 21
+    - name: Set up JDK 25
       uses: actions/setup-java@v6
       with:
-        java-version: '21'
+        java-version: '25'
         distribution: 'temurin'
         cache: maven
     - name: Compile, package, and stage reactor artifacts (skip tests)
@@ -199,10 +200,10 @@ jobs:
             modules: '-pl babble-cli,babble-tests'
     steps:
     - uses: actions/checkout@v7
-    - name: Set up JDK 21
+    - name: Set up JDK 25
       uses: actions/setup-java@v6
       with:
-        java-version: '21'
+        java-version: '25'
         distribution: 'temurin'
         cache: maven
     - name: Set up Node.js 24 (for WebAssembly 3.0 tests)
@@ -234,10 +235,10 @@ jobs:
         shard: [0, 1, 2, 3, 4, 5, 6, 7]
     steps:
     - uses: actions/checkout@v7
-    - name: Set up JDK 21
+    - name: Set up JDK 25
       uses: actions/setup-java@v6
       with:
-        java-version: '21'
+        java-version: '25'
         distribution: 'temurin'
         cache: maven
     - name: Set up Node.js 24 (for WebAssembly 3.0 tests)
@@ -308,10 +309,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
     - uses: actions/checkout@v7
-    - name: Set up JDK 21
+    - name: Set up JDK 25
       uses: actions/setup-java@v6
       with:
-        java-version: '21'
+        java-version: '25'
         distribution: 'temurin'
         cache: maven
     - name: Set up Node.js 24 (for WebAssembly 3.0 tests)
@@ -356,10 +357,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
     - uses: actions/checkout@v7
-    - name: Set up JDK 21
+    - name: Set up JDK 25
       uses: actions/setup-java@v6
       with:
-        java-version: '21'
+        java-version: '25'
         distribution: 'temurin'
         cache: maven
     - name: Download compiled targets
@@ -420,10 +421,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
     - uses: actions/checkout@v7
-    - name: Set up JDK 21
+    - name: Set up JDK 25
       uses: actions/setup-java@v6
       with:
-        java-version: '21'
+        java-version: '25'
         distribution: 'temurin'
         cache: maven
     - name: Set up Node.js 24 (for WebAssembly 3.0 plugin ITs)
@@ -454,10 +455,10 @@ jobs:
         shard: [0, 1, 2, 3]
     steps:
     - uses: actions/checkout@v7
-    - name: Set up JDK 21
+    - name: Set up JDK 25
       uses: actions/setup-java@v6
       with:
-        java-version: '21'
+        java-version: '25'
         distribution: 'temurin'
         cache: maven
     - name: Set up Node.js 24 (for the Wasm playground)
@@ -499,10 +500,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
     - uses: actions/checkout@v7
-    - name: Set up JDK 21
+    - name: Set up JDK 25
       uses: actions/setup-java@v6
       with:
-        java-version: '21'
+        java-version: '25'
         distribution: 'temurin'
         cache: maven
     - name: Set up Node.js 24 (for WebAssembly 3.0 example verification)
@@ -536,9 +537,35 @@ jobs:
         mvn -B -f babble-zstd/pom.xml verify
         node --no-wasm-opt babble-zstd/target/zstd-selftest.mjs
 
+  jdk27-canary:
+    name: JDK 27 Canary (JEP 500 & Axioms)
+    needs: changes
+    if: needs.changes.outputs.docs_only != 'true'
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v7
+    - name: Set up JDK 27
+      uses: actions/setup-java@v6
+      with:
+        java-version: '27'
+        distribution: 'temurin'
+        cache: maven
+    - name: Compile and install reactor on JDK 27
+      run: mvn -B install -DskipTests -Dspotless.check.skip=true --file pom.xml
+    - name: Run core/runtime/CLI unit tests and axiom checks with JEP 500 deny
+      run: |
+        JDK27_ARGS="-Xmx1536m -XX:+UseParallelGC -XX:-OmitStackTraceInFastThrow --illegal-final-field-mutation=deny --enable-native-access=ALL-UNNAMED"
+        mvn -B test -pl babble-runtime,babble-core,babble-backend-jvm,babble-cli --file pom.xml \
+          -Dspotless.check.skip=true \
+          -Dsurefire.jvmArgs="$JDK27_ARGS"
+        mvn -B -pl babble-tests --file pom.xml \
+          org.apache.maven.plugins:maven-surefire-plugin:test@compiled-tests \
+          -Dtest=AxiomsTestCase,BytecodeEffectAnalyzerTestCase,CallableHandlesAndNamesTestCase \
+          -Dsurefire.jvmArgs="$JDK27_ARGS"
+
   ci:
     name: CI Gate
-    needs: [changes, docs-only-check, formal, build, unit-tests, batest, babblebabble-engines, unit-coverage, batest-report, plugin-its, dogfood-examples]
+    needs: [changes, docs-only-check, formal, build, unit-tests, batest, babblebabble-engines, unit-coverage, batest-report, plugin-its, dogfood-examples, jdk27-canary]
     if: always()
     runs-on: ubuntu-latest
     steps:
@@ -556,6 +583,7 @@ jobs:
         BATEST_REPORT_RESULT: ${{ needs.batest-report.result }}
         PLUGIN_ITS_RESULT: ${{ needs.plugin-its.result }}
         DOGFOOD_RESULT: ${{ needs.dogfood-examples.result }}
+        JDK27_CANARY_RESULT: ${{ needs.jdk27-canary.result }}
       run: |
         echo "changes:          $CHANGES_RESULT (docs_only=$DOCS_ONLY)"
         echo "docs-only-check:  $DOCS_ONLY_CHECK_RESULT"
@@ -568,6 +596,7 @@ jobs:
         echo "batest-report:    $BATEST_REPORT_RESULT"
         echo "plugin-its:       $PLUGIN_ITS_RESULT"
         echo "dogfood-examples: $DOGFOOD_RESULT"
+        echo "jdk27-canary:     $JDK27_CANARY_RESULT"
         if [ "$CHANGES_RESULT" != "success" ]; then
           echo "::error::Change detection failed."
           exit 1
@@ -580,7 +609,7 @@ jobs:
           echo "Docs-only change detected — Spotless passed, skipping build, unit tests, and batest."
           exit 0
         fi
-        if [ "$FORMAL_RESULT" != "success" ] || [ "$BUILD_RESULT" != "success" ] || [ "$UNIT_TESTS_RESULT" != "success" ] || [ "$BATEST_RESULT" != "success" ] || [ "$BABBLEBABBLE_ENGINES_RESULT" != "success" ] || [ "$UNIT_COVERAGE_RESULT" != "success" ] || [ "$BATEST_REPORT_RESULT" != "success" ] || [ "$PLUGIN_ITS_RESULT" != "success" ] || [ "$DOGFOOD_RESULT" != "success" ]; then
+        if [ "$FORMAL_RESULT" != "success" ] || [ "$BUILD_RESULT" != "success" ] || [ "$UNIT_TESTS_RESULT" != "success" ] || [ "$BATEST_RESULT" != "success" ] || [ "$BABBLEBABBLE_ENGINES_RESULT" != "success" ] || [ "$UNIT_COVERAGE_RESULT" != "success" ] || [ "$BATEST_REPORT_RESULT" != "success" ] || [ "$PLUGIN_ITS_RESULT" != "success" ] || [ "$DOGFOOD_RESULT" != "success" ] || [ "$JDK27_CANARY_RESULT" != "success" ]; then
           echo "::error::One or more CI jobs failed."
           exit 1
         fi

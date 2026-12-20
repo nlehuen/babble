@@ -342,23 +342,11 @@ public final class Launcher {
         return isTerminal();
     }
 
-    /**
-     * Whether standard I/O is attached to an interactive terminal. Since JDK 22, {@code
-     * System.console()} can return a non-null console even when I/O is redirected, so {@code
-     * Console.isTerminal()} is invoked reflectively where available (the build targets JDK 21).
-     */
+    /** Whether standard I/O is attached to an interactive terminal. */
     @SuppressWarnings("SystemConsoleNull")
     public static boolean isTerminal() {
         java.io.Console console = System.console();
-        if (console == null) {
-            return false;
-        }
-        try {
-            return (Boolean) java.io.Console.class.getMethod("isTerminal").invoke(console);
-        } catch (ReflectiveOperationException | RuntimeException e) {
-            // JDK 21: a non-null console is a terminal.
-            return true;
-        }
+        return console != null && console.isTerminal();
     }
 
     private void flush() {

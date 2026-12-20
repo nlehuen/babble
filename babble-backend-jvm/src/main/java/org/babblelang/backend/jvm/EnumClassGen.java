@@ -84,7 +84,7 @@ final class EnumClassGen {
         }
 
         writer.visit(
-                V21,
+                V25,
                 ACC_PUBLIC | ACC_FINAL | ACC_SUPER | ACC_ENUM,
                 name,
                 sig.toString(),

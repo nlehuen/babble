@@ -24,7 +24,7 @@ give the same results, and the whole test suite runs in both.
 Get started
 -----------
 
-Babble needs Java 21 or later, and Maven. Build the jar (`-DskipTests` skips the test suite),
+Babble needs Java 25 or later, and Maven. Build the jar (`-DskipTests` skips the test suite),
 then start the interactive mode to try things out:
 
 ```
@@ -837,7 +837,7 @@ node babble-zstd/target/zstd-selftest.mjs
 Building and running
 --------------------
 
-Babble needs Java 21, Maven, and Node.js 24+ (the current LTS baseline, for the WebAssembly 3.0 test suite):
+Babble needs Java 25 LTS (or later), Maven, and Node.js 24+ (the current LTS baseline, for the WebAssembly 3.0 test suite):
 
 ```
 mvn package
@@ -855,6 +855,8 @@ java -jar babble-cli/target/babble-cli-1.0-SNAPSHOT.jar                         
 java -jar babble-cli/target/babble-cli-1.0-SNAPSHOT.jar script.ba [arguments...]     # runs a script
 java -jar babble-cli/target/babble-cli-1.0-SNAPSHOT.jar -keep-alive script.ba ...    # runs it, then the interactive mode
 ```
+
+Optional JDK 25+ runtime tuning flags (`BIP074-D5`): pass `-XX:+UseCompactObjectHeaders` (`JEP 519`, default on JDK 27+) to shrink HotSpot object headers on allocation-heavy Babble workloads, or train a Project Leyden AOT cache (`JEP 514`/`515`) with `java -XX:AOTCacheOutput=app.aot -jar app.jar ...` and run with `java -XX:AOTCache=app.aot -jar app.jar ...` for faster startup on `babble-cli` and `babblec` AOT jars.
 
 A script finds its arguments in `args`, a `java.util.List of string`:
 
@@ -1091,7 +1093,7 @@ Implementation features:
 - [x] the eleven-engine `.batest.md` matrix ([BIP067](docs/design/04-implemented/bip067_eleven-engine-batest-matrix.md)): CI runs every case on the Java interpreter, the JVM and Wasm compilers at `-O0`, `-O1` and `-O2`, `babblebabble` compiled at `-O2` for the JVM and for Wasm, and the Lean Babble Core interpreter and Featherweight verifier, sharded across jobs, with JaCoCo on every engine hosted on the JVM. A case an engine cannot judge declares it in the spec (`# skip <engines>: <reason>`), and `BatestEngineGate` fails on any failure, undeclared or stale skip, or pass count below its ratcheted floor.
 - [x] a fast, isolated HTTP `.batest.md` runner: standalone `java -jar babble-crib/target/babble-crib-1.0-SNAPSHOT.jar` serves `POST /crib?<options>`, `GET /health`, and `POST /recycle` over `jdk.httpserver` backed by a warm, poison-audited, killable worker JVM pool (~10–50 ms per 4-mode verified trial with automatic cross-mode parity diffing and optional isolated `wasm-O1`/`wasm-O2` execution; see [BIP041](docs/design/04-implemented/bip041_crib-server.md)).
 - [x] fast coverage probes & suite baselines in `-crib`: `POST /crib?probe=Class:line` (also `File.java:line`, `Class::method`, `Class:line:br`, and `babble.std.<mod>.ba:line[:br]`) reports in milliseconds whether each case reached given Java or stdlib source lines, methods, or branch arms, in each mode, and whether the `-Pbatest` coverage gate would credit them, through non-suspending one-shot JDWP breakpoints; optional `probeBaseline=<glob>` (relative to `--root`, backed by a file-fingerprinted cache cleared on `POST /recycle`) credits `:br` probes strictly over suite-missed arms and flags already-covered targets (see [BIP041](docs/design/04-implemented/bip041_crib-server.md) §9, `BIP041-I5`–`I6`).
-- [x] a static HTTP dev server: `java -jar babble-cli/target/babble-cli-1.0-SNAPSHOT.jar -dev-server [-b addr] [-p port] [-d dir] [-o none|info|verbose] [dir]` wraps JDK 21's `SimpleFileServer` (`jdk.httpserver`), accepting relative directories and serving `.html`, `.js`, `.mjs`, `.wasm`, and other web assets with proper MIME types for browser WebAssembly demos.
+- [x] a static HTTP dev server: `java -jar babble-cli/target/babble-cli-1.0-SNAPSHOT.jar -dev-server [-b addr] [-p port] [-d dir] [-o none|info|verbose] [dir]` wraps the JDK's `SimpleFileServer` (`jdk.httpserver`), accepting relative directories and serving `.html`, `.js`, `.mjs`, `.wasm`, and other web assets with proper MIME types for browser WebAssembly demos.
 - [x] sound Babble core: canonical AST-free `TypedTree`, finite-height `AliasHeap`, and 2×3 reference capabilities ([BIP053](docs/design/04-implemented/bip053_unified-capabilities-alias-heap-and-typed-tree.md), `RM036`, `BIP053-I1`–`I3`): transitively AST-free `org.babblelang.analysis.typed` and `org.babblelang.analysis.model` powering all front-end analyzers and `HirBuilder`, shared `StructuredFlow` fixpoint helper, backward `Liveness`, points-to/region `AliasHeap` with recency abstraction, `Liveness`-driven closure pinning, sound strong field and constant-index updates, `mut` havoc, and sound `mayAlias` `for`-loop certification, plus the unified 2×3 `{const, mut} × {unique, borrowed, shared}` capability grid (`Capability`, `QualType`, `BorrowLiveness`, `JavaCapabilityEnv`, optional `borrowed`/`const` keywords, type-side capability words, viewpoint adaptation, and `AliasHeap`-gated `freeze`, retiring `frozen`, `Type.Frozen`, `Bridge 3`, `readOnlyNarrowedNodes`, and pre-name `paramModifier`).
 - [x] `babblebabble`, a 100% portable pure-Babble interpreter ([BIP035](docs/design/03-in-progress/bip035_babblebabble.md), `BIP035-I1`–`I5`; standalone dogfood Maven project in [`examples/babblebabble/pom.xml`](examples/babblebabble/pom.xml) via `BIP055-I4`): 20 `WASM_BARE`-clean core modules (`examples/babblebabble/src/main/babble/babblebabble/`, zero `java.*` imports, dogfooding `std/text`, `BIP056` `enum`s, and `BIP059` `tuple`s) with a hand-written lexer, JEP 378 string decoder, LL(1)/LL(2) Pratt parser, `diagnostic.ba` multi-span renderer, scope/declarative-body pass, and tree-walking evaluator pre-compiled at `-O2` by `babble-maven-plugin` and wired into `babble.mode=babblebabble` via `SelfHostedEngineBackend`; achieves 100% parse parity vs ANTLR4, 0 divergences across portable `.batest.md` specs, byte-identical `examples/raytracer/raytracer_ppm.ba` PPM rendering, Level-2 meta-circular "`babblebabblebabble`" self-hosting, and zero-modification `babble:compile-wasm` compilation (`examples/babblebabble/playground.html` served via `-dev-server`).
 
