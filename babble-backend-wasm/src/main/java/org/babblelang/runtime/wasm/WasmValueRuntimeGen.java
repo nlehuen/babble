@@ -795,7 +795,7 @@ final class WasmValueRuntimeGen {
         c.localGet(0).refTest(ts.objectType).if_();
         int cmpRes = fn.addLocal("$cmpRes", ts.anyRef(), 5);
         c.localGet(0).refCast(ts.objectType);
-        rt.emitStringLit(c, "compareTo");
+        rt.emitStringGlobal(c, rt.sCompareTo);
         c.localGet(1)
                 .localGet(0)
                 .refCast(ts.objectType)
@@ -815,9 +815,9 @@ final class WasmValueRuntimeGen {
                 .end()
                 .end();
 
-        rt.emitStringLit(c, "Not comparable: ");
+        rt.emitStringGlobal(c, rt.sNotComparable);
         c.localGet(2).call(rt.fnStrConcat);
-        rt.emitStringLit(c, " and ");
+        rt.emitStringGlobal(c, rt.sAnd);
         c.call(rt.fnStrConcat)
                 .localGet(3)
                 .call(rt.fnStrConcat)
@@ -827,7 +827,16 @@ final class WasmValueRuntimeGen {
     }
 
     void emitFormat(
-            WasmModule.FuncDef fn, int fnArrFmt, int fnColFmt, int fnRangeFmt, int fnTupleFmt) {
+            WasmModule.FuncDef fn,
+            int fnArrFmt,
+            int fnColFmt,
+            int fnRangeFmt,
+            int fnTupleFmt,
+            boolean hasInt,
+            boolean hasLong,
+            boolean hasFloat,
+            boolean hasDouble,
+            boolean hasChar) {
         WasmCodeBuilder c = fn.code();
         int toStrFn = fn.addLocal("toStrFn", WasmValType.refNull(ts.toStrFnSigType), 1);
 
@@ -842,24 +851,28 @@ final class WasmValueRuntimeGen {
                 .refCast(ts.stringType)
                 .return_()
                 .end();
-        c.localGet(0)
-                .refTest(ts.boxIntType)
-                .if_()
-                .localGet(0)
-                .refCast(ts.boxIntType)
-                .structGet(ts.boxIntType, 0)
-                .call(rt.fnIntToStr)
-                .return_()
-                .end();
-        c.localGet(0)
-                .refTest(ts.boxDoubleType)
-                .if_()
-                .localGet(0)
-                .refCast(ts.boxDoubleType)
-                .structGet(ts.boxDoubleType, 0)
-                .call(rt.fnDoubleToStr)
-                .return_()
-                .end();
+        if (hasInt) {
+            c.localGet(0)
+                    .refTest(ts.boxIntType)
+                    .if_()
+                    .localGet(0)
+                    .refCast(ts.boxIntType)
+                    .structGet(ts.boxIntType, 0)
+                    .call(rt.fnIntToStr)
+                    .return_()
+                    .end();
+        }
+        if (hasDouble) {
+            c.localGet(0)
+                    .refTest(ts.boxDoubleType)
+                    .if_()
+                    .localGet(0)
+                    .refCast(ts.boxDoubleType)
+                    .structGet(ts.boxDoubleType, 0)
+                    .call(rt.fnDoubleToStr)
+                    .return_()
+                    .end();
+        }
         c.localGet(0)
                 .refTest(ts.boxBoolType)
                 .if_()
@@ -871,51 +884,59 @@ final class WasmValueRuntimeGen {
         c.else_();
         rt.emitStringGlobal(c, rt.sFalse);
         c.end().return_().end();
-        c.localGet(0)
-                .refTest(ts.boxLongType)
-                .if_()
-                .localGet(0)
-                .refCast(ts.boxLongType)
-                .structGet(ts.boxLongType, 0)
-                .call(rt.fnLongToStr)
-                .return_()
-                .end();
-        c.localGet(0)
-                .refTest(ts.boxFloatType)
-                .if_()
-                .localGet(0)
-                .refCast(ts.boxFloatType)
-                .structGet(ts.boxFloatType, 0)
-                .call(rt.fnFloatToStr)
-                .return_()
-                .end();
-        c.localGet(0)
-                .refTest(ts.boxShortType)
-                .if_()
-                .localGet(0)
-                .refCast(ts.boxShortType)
-                .structGet(ts.boxShortType, 0)
-                .call(rt.fnIntToStr)
-                .return_()
-                .end();
-        c.localGet(0)
-                .refTest(ts.boxByteType)
-                .if_()
-                .localGet(0)
-                .refCast(ts.boxByteType)
-                .structGet(ts.boxByteType, 0)
-                .call(rt.fnIntToStr)
-                .return_()
-                .end();
-        c.localGet(0)
-                .refTest(ts.boxCharType)
-                .if_()
-                .localGet(0)
-                .refCast(ts.boxCharType)
-                .structGet(ts.boxCharType, 0)
-                .call(rt.fnCharToStr)
-                .return_()
-                .end();
+        if (hasLong) {
+            c.localGet(0)
+                    .refTest(ts.boxLongType)
+                    .if_()
+                    .localGet(0)
+                    .refCast(ts.boxLongType)
+                    .structGet(ts.boxLongType, 0)
+                    .call(rt.fnLongToStr)
+                    .return_()
+                    .end();
+        }
+        if (hasFloat) {
+            c.localGet(0)
+                    .refTest(ts.boxFloatType)
+                    .if_()
+                    .localGet(0)
+                    .refCast(ts.boxFloatType)
+                    .structGet(ts.boxFloatType, 0)
+                    .call(rt.fnFloatToStr)
+                    .return_()
+                    .end();
+        }
+        if (hasInt) {
+            c.localGet(0)
+                    .refTest(ts.boxShortType)
+                    .if_()
+                    .localGet(0)
+                    .refCast(ts.boxShortType)
+                    .structGet(ts.boxShortType, 0)
+                    .call(rt.fnIntToStr)
+                    .return_()
+                    .end();
+            c.localGet(0)
+                    .refTest(ts.boxByteType)
+                    .if_()
+                    .localGet(0)
+                    .refCast(ts.boxByteType)
+                    .structGet(ts.boxByteType, 0)
+                    .call(rt.fnIntToStr)
+                    .return_()
+                    .end();
+        }
+        if (hasChar) {
+            c.localGet(0)
+                    .refTest(ts.boxCharType)
+                    .if_()
+                    .localGet(0)
+                    .refCast(ts.boxCharType)
+                    .structGet(ts.boxCharType, 0)
+                    .call(rt.fnCharToStr)
+                    .return_()
+                    .end();
+        }
         c.localGet(0).refTest(ts.babbleExnType).if_();
         int msg = fn.addLocal("msg", WasmValType.refNull(ts.stringType), 1);
         c.localGet(0)
@@ -929,7 +950,7 @@ final class WasmValueRuntimeGen {
                 .refAsNonNull()
                 .return_()
                 .end();
-        rt.emitStringLit(c, "exception");
+        rt.emitStringGlobal(c, rt.sException);
         c.return_().end();
 
         if (fnArrFmt >= 0) {
@@ -1000,7 +1021,7 @@ final class WasmValueRuntimeGen {
                 .end();
 
         c.localGet(0).refTest(ts.moduleValType).if_();
-        rt.emitStringLit(c, "module ");
+        rt.emitStringGlobal(c, rt.sModulePrefix);
         c.localGet(0)
                 .refCast(ts.moduleValType)
                 .structGet(ts.moduleValType, 1)
@@ -1009,7 +1030,7 @@ final class WasmValueRuntimeGen {
                 .end();
 
         c.localGet(0).refTest(ts.classValType).if_();
-        rt.emitStringLit(c, "class ");
+        rt.emitStringGlobal(c, rt.sClassPrefix);
         c.localGet(0)
                 .refCast(ts.classValType)
                 .structGet(ts.classValType, 1)
@@ -1018,7 +1039,7 @@ final class WasmValueRuntimeGen {
                 .end();
 
         c.localGet(0).refTest(ts.ifaceValType).if_();
-        rt.emitStringLit(c, "interface ");
+        rt.emitStringGlobal(c, rt.sInterfacePrefix);
         c.localGet(0)
                 .refCast(ts.ifaceValType)
                 .structGet(ts.ifaceValType, 1)
@@ -1042,14 +1063,14 @@ final class WasmValueRuntimeGen {
                 .structGet(ts.fnBaseType, 1)
                 .localTee(fnName)
                 .refAsNonNull();
-        rt.emitStringLit(c, "<fn>");
+        rt.emitStringGlobal(c, rt.sAnonFn);
         c.call(rt.fnStrEq).if_();
-        rt.emitStringLit(c, "function");
+        rt.emitStringGlobal(c, rt.sFunction);
         c.return_().end();
-        rt.emitStringLit(c, "function ");
+        rt.emitStringGlobal(c, rt.sFunctionPrefix);
         c.localGet(fnName).refAsNonNull().call(rt.fnStrConcat).return_().end();
 
-        rt.emitStringLit(c, "<object>");
+        rt.emitStringGlobal(c, rt.sObject);
     }
 
     // ---------------------------------------------------------------- exceptions, assert, print

@@ -12,7 +12,7 @@ axiom wasm.babble_sys.args_count: fn io (): int
 axiom wasm.babble_sys.arg_at: fn io (i: int): string!
 axiom wasm.babble_sys.proc_exit: fn io (code: int): void
 axiom wasm.babble_sys.proc_exec: fn io (cmdJson: string!): string!
-axiom wasm.babble_sys.secure_random_hex: fn io (n: int): string!
+axiom wasm.babble_sys.secure_random_bytes: fn io (n: int): mut unique array of byte
 
 export def SysErrorKind = core.SysErrorKind
 export def SysError = core.SysError
@@ -108,14 +108,5 @@ export def args: list of string = loadArgs()
 
 export def secureRandomBytes = fn io (n: int): mut unique array of byte -> (
     if n < 0 then (throw core.SysError(core.SysErrorKind.INVALID_ARGUMENT, -1, "Negative byte count"))
-    def hex = wasm.babble_sys.secure_random_hex(n)
-    def decoded = text.decodeHex(hex)
-    if decoded == null then (throw core.SysError(core.SysErrorKind.OTHER, -1, "Invalid random hex"))
-    def out = array of byte (decoded.size())
-    var i = 0
-    while i < decoded.size() do (
-        out.set(i, decoded.get(i))
-        i += 1
-    )
-    out
+    wasm.babble_sys.secure_random_bytes(n)
 )

@@ -1372,6 +1372,22 @@ public final class WasmCallEmitter {
                             .call(rt.fnToExternStr)
                             .end();
                 }
+            } else if (spec.paramIsByteArray()[i]) {
+                if (arg == null) {
+                    c.refNull(ts.i8ArrType);
+                } else {
+                    fe.emitBoxed(arg);
+                    int tmp = ctx.newLocal("$wBytesArg", ts.anyRef());
+                    c.localTee(tmp)
+                            .refIsNull()
+                            .if_(WasmValType.refNull(ts.i8ArrType))
+                            .refNull(ts.i8ArrType)
+                            .else_()
+                            .localGet(tmp)
+                            .refCast(ts.byteArrayType)
+                            .structGet(ts.byteArrayType, WasmTypeSystem.ARRAY_DATA_FIELD)
+                            .end();
+                }
             } else if (spec.paramKinds()[i] != PrimitiveKind.NONE) {
                 if (arg == null) {
                     ts.emitDefaultValue(c, ts.valTypeFor(spec.paramKinds()[i]));
@@ -1399,6 +1415,21 @@ public final class WasmCallEmitter {
         c.call(binding.funcIdx());
         if (spec.returnIsVoid()) {
             c.refNull(ts.anyType);
+            ctx.stackKind = PrimitiveKind.NONE;
+        } else if (spec.returnIsByteArray()) {
+            int arrTmp = ctx.newLocal("$wRetBytes", WasmValType.refNull(ts.i8ArrType));
+            c.localTee(arrTmp)
+                    .refIsNull()
+                    .if_(ts.anyRef())
+                    .refNull(ts.anyType)
+                    .else_()
+                    .globalGet(linker.arrays().gTdByte)
+                    .refAsNonNull()
+                    .i32Const(0)
+                    .localGet(arrTmp)
+                    .refAsNonNull()
+                    .structNew(ts.byteArrayType)
+                    .end();
             ctx.stackKind = PrimitiveKind.NONE;
         } else if (spec.returnIsString() || spec.returnKind() == PrimitiveKind.NONE) {
             int extTmp = ctx.newLocal("$wRetExt", WasmValType.EXTERNREF);

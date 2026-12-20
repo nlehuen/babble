@@ -302,7 +302,7 @@ def sumScaled = fn (a: array of int, d: int): int -> (
   i32.const 0
   local.set 3
   local.get 0
-  struct.get $IntArray 1
+  struct.get $IntArray 2
   array.len
   local.set 4
   block
@@ -322,7 +322,7 @@ def sumScaled = fn (a: array of int, d: int): int -> (
           local.set 7
           local.get 2
           local.get 0
-          struct.get $IntArray 1
+          struct.get $IntArray 2
           local.get 7
           array.get $I32Arr
           local.get 7

@@ -47,7 +47,7 @@ public final class WasmModule {
     }
 
     public static final class FuncDef {
-        private final int funcIndex;
+        private int funcIndex;
         private final int typeIndex;
         private final String name;
         private final List<String> paramNames;
@@ -117,6 +117,10 @@ public final class WasmModule {
 
         public int funcIndex() {
             return funcIndex;
+        }
+
+        void setFuncIndex(int funcIndex) {
+            this.funcIndex = funcIndex;
         }
 
         public int typeIndex() {
@@ -353,6 +357,34 @@ public final class WasmModule {
 
     public void setStartFunc(int funcIndex) {
         this.startFuncIndex = funcIndex;
+    }
+
+    /**
+     * Replaces imports, defined functions, globals, exports, declared function refs, and markers
+     * with their compacted post-pruning counterparts ({@code BIP073-D11}).
+     */
+    void applyPruned(
+            List<FuncImport> newImports,
+            List<FuncDef> newDefined,
+            List<GlobalDef> newGlobals,
+            List<ExportDef> newExports,
+            Set<Integer> newDeclaredFuncRefs,
+            int newStartFuncIndex,
+            int newProgramFuncStart,
+            int newProgramGlobalStart) {
+        funcImports.clear();
+        funcImports.addAll(newImports);
+        definedFuncs.clear();
+        definedFuncs.addAll(newDefined);
+        globals.clear();
+        globals.addAll(newGlobals);
+        exports.clear();
+        exports.addAll(newExports);
+        declaredFuncRefs.clear();
+        declaredFuncRefs.addAll(newDeclaredFuncRefs);
+        startFuncIndex = newStartFuncIndex;
+        programFuncStart = newProgramFuncStart;
+        programGlobalStart = newProgramGlobalStart;
     }
 
     /**

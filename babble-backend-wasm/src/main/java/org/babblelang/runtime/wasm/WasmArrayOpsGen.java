@@ -1,6 +1,7 @@
 package org.babblelang.runtime.wasm;
 
 import java.util.List;
+import java.util.Set;
 import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.backend.wasm.WasmCodeBuilder;
 import org.babblelang.backend.wasm.WasmFuncEmitter;
@@ -57,8 +58,11 @@ public final class WasmArrayOpsGen {
     public final int gTdAny;
     public final int gTdString;
 
+    private record TdInitSpec(int globalIdx, int kind, int id, int nameStrGlobalIdx) {}
+
     private final WasmModule.FuncDef fnInitArrayTypesDef;
     public final int fnInitArrayTypes;
+    private final List<TdInitSpec> tdInitSpecs;
     private final WasmArrayTypeDescGen typeDescs;
     private final WasmBulkArrayOpsGen bulkOps;
     private final WasmArrayStructOpsGen structOps;
@@ -105,7 +109,26 @@ public final class WasmArrayOpsGen {
         this.fnInitArrayTypesDef =
                 mod.addFunction("init_array_types", ts.internFuncType(List.of(), List.of()));
         this.fnInitArrayTypes = fnInitArrayTypesDef.funcIndex();
-        emitInitArrayTypes();
+        this.tdInitSpecs =
+                List.of(
+                        tdSpec(gTdByte, 1, 0, "array of byte"),
+                        tdSpec(gTdShort, 1, 1, "array of short"),
+                        tdSpec(gTdInt, 1, 2, "array of int"),
+                        tdSpec(gTdLong, 1, 3, "array of long"),
+                        tdSpec(gTdFloat, 1, 4, "array of float"),
+                        tdSpec(gTdDouble, 1, 5, "array of double"),
+                        tdSpec(gTdBool, 1, 6, "array of bool"),
+                        tdSpec(gTdChar, 1, 7, "array of char"),
+                        tdSpec(gTdBoxByte, 6, 0, "array of byte?"),
+                        tdSpec(gTdBoxShort, 6, 1, "array of short?"),
+                        tdSpec(gTdBoxInt, 6, 2, "array of int?"),
+                        tdSpec(gTdBoxLong, 6, 3, "array of long?"),
+                        tdSpec(gTdBoxFloat, 6, 4, "array of float?"),
+                        tdSpec(gTdBoxDouble, 6, 5, "array of double?"),
+                        tdSpec(gTdBoxBool, 6, 6, "array of bool?"),
+                        tdSpec(gTdBoxChar, 6, 7, "array of char?"),
+                        tdSpec(gTdAny, 0, 0, "array of any"),
+                        tdSpec(gTdString, 2, 8, "array of string"));
 
         WasmValType refArrBase = WasmValType.ref(ts.arrayBaseType);
         WasmValType refAnyNull = ts.anyRef();
@@ -216,32 +239,28 @@ public final class WasmArrayOpsGen {
         structOps.emitArraySlice(dSlice);
     }
 
-    private void emitInitArrayTypes() {
-        WasmCodeBuilder c = fnInitArrayTypesDef.code();
-        initTd(c, gTdByte, 1, 0, "array of byte");
-        initTd(c, gTdShort, 1, 1, "array of short");
-        initTd(c, gTdInt, 1, 2, "array of int");
-        initTd(c, gTdLong, 1, 3, "array of long");
-        initTd(c, gTdFloat, 1, 4, "array of float");
-        initTd(c, gTdDouble, 1, 5, "array of double");
-        initTd(c, gTdBool, 1, 6, "array of bool");
-        initTd(c, gTdChar, 1, 7, "array of char");
-        initTd(c, gTdBoxByte, 6, 0, "array of byte?");
-        initTd(c, gTdBoxShort, 6, 1, "array of short?");
-        initTd(c, gTdBoxInt, 6, 2, "array of int?");
-        initTd(c, gTdBoxLong, 6, 3, "array of long?");
-        initTd(c, gTdBoxFloat, 6, 4, "array of float?");
-        initTd(c, gTdBoxDouble, 6, 5, "array of double?");
-        initTd(c, gTdBoxBool, 6, 6, "array of bool?");
-        initTd(c, gTdBoxChar, 6, 7, "array of char?");
-        initTd(c, gTdAny, 0, 0, "array of any");
-        initTd(c, gTdString, 2, 8, "array of string");
+    private TdInitSpec tdSpec(int globalIdx, int kind, int id, String name) {
+        return new TdInitSpec(globalIdx, kind, id, rt.internString(name));
     }
 
-    private void initTd(WasmCodeBuilder c, int globalIdx, int kind, int id, String name) {
-        c.i32Const(kind).i32Const(id).refNull(ts.typeDescType);
-        rt.emitStringLit(c, name);
-        c.structNew(ts.typeDescType).globalSet(globalIdx);
+    /**
+     * Emits {@code init_array_types} for only the {@code TD_*} globals actually read by reachable
+     * code ({@code BIP073-D11}).
+     */
+    public void finalizeInitArrayTypes(Set<Integer> liveGlobals) {
+        WasmCodeBuilder c = fnInitArrayTypesDef.code();
+        for (TdInitSpec spec : tdInitSpecs) {
+            if (liveGlobals != null && !liveGlobals.contains(spec.globalIdx())) {
+                continue;
+            }
+            c.i32Const(spec.kind()).i32Const(spec.id()).refNull(ts.typeDescType);
+            rt.emitStringGlobal(c, spec.nameStrGlobalIdx());
+            c.structNew(ts.typeDescType).globalSet(spec.globalIdx());
+        }
+    }
+
+    public boolean isInitArrayTypesEmpty() {
+        return fnInitArrayTypesDef.code().isEmpty();
     }
 
     public int wrapperTypeFor(PrimitiveKind k) {

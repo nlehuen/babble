@@ -221,6 +221,7 @@ public final class WasmProgramLinker {
     private final WasmModule mod;
     private final WasmTypeSystem ts;
     private final Map<String, WasmImportBinding> wasmImports = new LinkedHashMap<>();
+    private boolean usesByteArrayHostImports;
     private final WasmRuntimeGen rt;
     private final WasmRuntimeOpsGen ops;
     private final WasmArrayOpsGen arrOps;
@@ -233,6 +234,7 @@ public final class WasmProgramLinker {
     private final List<ModuleLinkInfo> linkedModules = new ArrayList<>();
     private final Map<String, ModuleLinkInfo> modulesByKey = new LinkedHashMap<>();
     private final WasmModule.FuncDef fnInitSingletonsDef;
+    private final List<WasmModulePruner.SingletonInit> pendingSingletons = new ArrayList<>();
 
     private WasmProgramLinker(List<ModuleInput> inputs, CompilationTarget target, boolean debug) {
         this.inputs = List.copyOf(inputs);
@@ -253,21 +255,6 @@ public final class WasmProgramLinker {
         this.tupleOps = new org.babblelang.runtime.wasm.WasmTupleOpsGen(mod, ts, rt, colOps);
         this.ops.setCollections(colOps);
         this.ops.setTuples(tupleOps);
-        this.rt.emitPolymorphicHelpers(
-                arrOps.fnArrayDeepEquals,
-                arrOps.fnArrayDeepHash,
-                arrOps.fnArrayFormat,
-                colOps.fnColEq,
-                colOps.fnColHash,
-                colOps.fnColFmt,
-                rangeOps.fnRangeEq,
-                rangeOps.fnRangeHash,
-                rangeOps.fnRangeFmt,
-                tupleOps.fnTupleEq,
-                tupleOps.fnTupleSame,
-                tupleOps.fnTupleHash,
-                tupleOps.fnTupleCompare,
-                tupleOps.fnTupleFmt);
         this.objects = new WasmObjectSystem(this);
         this.enums = new WasmEnumSystem(this);
         this.arrOps.emitTdSubtypeBody(objects);
@@ -291,6 +278,9 @@ public final class WasmProgramLinker {
                 for (int i = 0; i < spec.paramKinds().length; i++) {
                     if (spec.paramIsString()[i]) {
                         params.add(WasmValType.EXTERNREF);
+                    } else if (spec.paramIsByteArray()[i]) {
+                        params.add(WasmValType.refNull(ts.i8ArrType));
+                        usesByteArrayHostImports = true;
                     } else if (spec.paramKinds()[i]
                             != org.babblelang.analysis.model.PrimitiveKind.NONE) {
                         params.add(ts.valTypeFor(spec.paramKinds()[i]));
@@ -303,6 +293,9 @@ public final class WasmProgramLinker {
                     results = List.of();
                 } else if (spec.returnIsString()) {
                     results = List.of(WasmValType.EXTERNREF);
+                } else if (spec.returnIsByteArray()) {
+                    results = List.of(WasmValType.refNull(ts.i8ArrType));
+                    usesByteArrayHostImports = true;
                 } else if (spec.returnKind() != org.babblelang.analysis.model.PrimitiveKind.NONE) {
                     results = List.of(ts.valTypeFor(spec.returnKind()));
                 } else {
@@ -553,11 +546,12 @@ public final class WasmProgramLinker {
             funcEmitter.emitModuleInit(info);
         }
 
-        // Phase 3: Emit entry-point exports (_start, _babble_run, and result/error readers)
-        emitEntryPoints();
+        // Phase 3: Emit entry-point exports (_start stub, _babble_run, and result/error readers)
+        WasmModule.FuncDef startFn = emitEntryPoints();
 
-        // Phase 4: Finalize passive UTF-16 string literal segment
-        rt.finalizeStrings();
+        // Phase 4: Closed-world gating, deferred init/string finalization, and reachability pruning
+        WasmModulePruner.finalizeAndPrune(
+                this, startFn, fnInitSingletonsDef, pendingSingletons, userFuncSymbols);
     }
 
     /** The static methods of the classes and interfaces evaluated more than once. */
@@ -1397,11 +1391,12 @@ public final class WasmProgramLinker {
                                 WasmValType.refNull(ts.fnBaseType),
                                 true,
                                 ts.defaultConstExpr(WasmValType.refNull(ts.fnBaseType)));
-                WasmCodeBuilder init = fnInitSingletonsDef.code();
-                init.refFunc(genericDef.funcIndex());
-                rt.emitStringLit(
-                        init, fn.name() != null && !fn.name().isEmpty() ? fn.name() : "<fn>");
-                init.i32Const(fn.id()).structNew(ts.fnBaseType).globalSet(singletonGlobal);
+                int nameStrIdx =
+                        rt.internString(
+                                fn.name() != null && !fn.name().isEmpty() ? fn.name() : "<fn>");
+                pendingSingletons.add(
+                        new WasmModulePruner.SingletonInit(
+                                singletonGlobal, genericDef.funcIndex(), nameStrIdx, fn.id()));
             }
         }
 
@@ -1429,22 +1424,13 @@ public final class WasmProgramLinker {
         modInfo.functions.put(fn.id(), fi);
     }
 
-    private void emitEntryPoints() {
+    private WasmModule.FuncDef emitEntryPoints() {
         int tVoid = ts.internFuncType(List.of(), List.of());
         int tI32 = ts.internFuncType(List.of(), List.of(WasmValType.I32));
         int tI32ToI32 = ts.internFuncType(List.of(WasmValType.I32), List.of(WasmValType.I32));
 
+        // Body is emitted by WasmModulePruner once live init helpers are known (BIP073-D11).
         WasmModule.FuncDef startFn = mod.addFunction("_start", tVoid);
-        WasmCodeBuilder sc = startFn.code();
-        sc.call(rt.fnInitStrings)
-                .call(rt.fnInitArgs)
-                .call(ops.fnInitBuiltins)
-                .call(arrOps.fnInitArrayTypes)
-                .call(objects.fnInitObjects)
-                .call(fnInitSingletonsDef.funcIndex());
-        if (!linkedModules.isEmpty()) {
-            sc.call(linkedModules.get(0).initFuncIdx).globalSet(rt.gLastResult);
-        }
         mod.addExport("_start", WasmModule.ExportKind.FUNC, startFn.funcIndex());
 
         WasmModule.FuncDef runFn = mod.addFunction("_babble_run", tI32);
@@ -1540,10 +1526,15 @@ public final class WasmProgramLinker {
                     .call(rt.fnToExternStr)
                     .end();
             mod.addExport("_babble_error_js", WasmModule.ExportKind.FUNC, errJs.funcIndex());
+
+            if (usesByteArrayHostImports) {
+                WasmHostExports.exportByteArrayHostBridge(mod, ts);
+            }
         }
         if (!linkedModules.isEmpty()) {
             WasmHostExports.exportScalarFunctions(mod, linkedModules.get(0));
         }
+        return startFn;
     }
 
     private List<org.babblelang.common.OverloadAltMeta> cachedOverloadMetas;

@@ -119,12 +119,11 @@ assert(show(one) == "one1:2.0")
   local.get 2
   ref.cast (ref $Object)
   call $get_I0_Tagged_n_int
-  call $box_int
-  call $format
+  call $int_to_str
   call $str_concat
   global.get $S_3
   ref.as_non_null
-  call $format
+  ref.cast (ref $String)
   call $str_concat
   local.get 0
   local.tee 3
@@ -139,8 +138,7 @@ assert(show(one) == "one1:2.0")
   local.get 3
   ref.cast (ref $Object)
   call $get_I0_Tagged_w_double
-  call $box_double
-  call $format
+  call $double_to_str
   call $str_concat
 )
 ```
@@ -175,19 +173,14 @@ assert(show(one) == "one1:2.0")
   (global $M0_g_one (mut (ref null $Any)) (ref.null $Any))
   (global $M0_g_show (mut (ref null $Any)) (ref.null $Any))
   (global $G_IFACE_0 (mut (ref null $IfaceVal)) (ref.null $IfaceVal))
-  (global $G_IFACE_INIT_0 (mut i32) (i32.const 0))
   (global $G_VT_C0_Rec (mut (ref null $VTable)) (ref.null $VTable))
   (global $G_CLS_C0_Rec (mut (ref null $ClassVal)) (ref.null $ClassVal))
-  (global $G_CLS_INIT_C0_Rec (mut i32) (i32.const 0))
   (global $G_VT_C1_Cls (mut (ref null $VTable)) (ref.null $VTable))
   (global $G_CLS_C1_Cls (mut (ref null $ClassVal)) (ref.null $ClassVal))
-  (global $G_CLS_INIT_C1_Cls (mut i32) (i32.const 0))
   (global $G_VT_C2_Mut (mut (ref null $VTable)) (ref.null $VTable))
   (global $G_CLS_C2_Mut (mut (ref null $ClassVal)) (ref.null $ClassVal))
-  (global $G_CLS_INIT_C2_Mut (mut i32) (i32.const 0))
   (global $G_VT_C3_object (mut (ref null $VTable)) (ref.null $VTable))
   (global $G_CLS_C3_object (mut (ref null $ClassVal)) (ref.null $ClassVal))
-  (global $G_CLS_INIT_C3_object (mut i32) (i32.const 0))
   (global $G_M0_fn6_show (mut (ref null $FnBase)) (ref.null $FnBase))
   (global $S_1 (mut (ref null $String)) (ref.null $String))
   (global $S_2 (mut (ref null $String)) (ref.null $String))

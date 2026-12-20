@@ -1539,6 +1539,10 @@ public final class WasmRuntimeOpsGen {
      * Returns the global index holding a first-class {@code $FnBase} singleton for a Babble
      * built-in function name (created lazily on demand so unused built-ins emit zero code).
      */
+    public boolean isInitBuiltinsEmpty() {
+        return fnInitBuiltinsDef.code().isEmpty();
+    }
+
     public int builtinCallableGlobal(String name) {
         Integer existing = builtinFnGlobals.get(name);
         if (existing != null) {

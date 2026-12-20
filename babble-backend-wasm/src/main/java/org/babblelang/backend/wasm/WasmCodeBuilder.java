@@ -282,6 +282,34 @@ public final class WasmCodeBuilder {
         }
     }
 
+    /** Whether no instructions have been emitted into this code builder yet. */
+    public boolean isEmpty() {
+        return instructions.isEmpty();
+    }
+
+    /** Visits every emitted instruction in order ({@code BIP073-D11}). */
+    void forEachInstruction(java.util.function.Consumer<WasmInstr> action) {
+        for (WasmInstr instr : instructions) {
+            action.accept(instr);
+        }
+    }
+
+    /** Rewrites every function and global index through {@code funcMap} / {@code globalMap}. */
+    void remapFuncsAndGlobals(
+            java.util.function.IntUnaryOperator funcMap,
+            java.util.function.IntUnaryOperator globalMap) {
+        for (int k = 0; k < instructions.size(); k++) {
+            if (instructions.get(k) instanceof WasmInstr.Idx i) {
+                WasmInstr.IdxOp.IdxKind kind = i.op().idxKind();
+                if (kind == WasmInstr.IdxOp.IdxKind.FUNC) {
+                    instructions.set(k, new WasmInstr.Idx(i.op(), funcMap.applyAsInt(i.index())));
+                } else if (kind == WasmInstr.IdxOp.IdxKind.GLOBAL) {
+                    instructions.set(k, new WasmInstr.Idx(i.op(), globalMap.applyAsInt(i.index())));
+                }
+            }
+        }
+    }
+
     /** Whether a source mark points at instruction {@code index}. */
     private boolean markedAt(int index) {
         return sourceMarks != null

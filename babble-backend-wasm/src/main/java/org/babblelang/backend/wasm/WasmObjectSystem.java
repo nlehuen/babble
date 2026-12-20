@@ -1579,6 +1579,10 @@ public final class WasmObjectSystem {
         return itableGen.findClassOrDefaultImpl(ci, ii, memberName, overloadAltIndex, targetSig);
     }
 
+    public boolean isInitObjectsEmpty() {
+        return fnInitObjectsDef.code().isEmpty();
+    }
+
     private void emitInitObjects() {
         WasmCodeBuilder c = fnInitObjectsDef.code();
 

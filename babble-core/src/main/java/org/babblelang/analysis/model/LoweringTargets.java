@@ -1226,28 +1226,58 @@ public final class LoweringTargets {
 
     /**
      * Declared WebAssembly host-import signature from {@code axiom wasm.<mod>.<name>: fn ...}
-     * ({@code BIP025-D9}).
+     * ({@code BIP025-D9}, {@code BIP073-D10}).
      */
     public record WasmImportSpec(
             String module,
             String name,
             PrimitiveKind[] paramKinds,
             boolean[] paramIsString,
+            boolean[] paramIsByteArray,
             PrimitiveKind returnKind,
             boolean returnIsString,
+            boolean returnIsByteArray,
             boolean returnIsVoid,
             int line) {
         public WasmImportSpec {
             paramKinds = paramKinds != null ? paramKinds.clone() : new PrimitiveKind[0];
             paramIsString = paramIsString != null ? paramIsString.clone() : new boolean[0];
+            paramIsByteArray =
+                    paramIsByteArray != null
+                            ? paramIsByteArray.clone()
+                            : new boolean[paramKinds.length];
+        }
+
+        public WasmImportSpec(
+                String module,
+                String name,
+                PrimitiveKind[] paramKinds,
+                boolean[] paramIsString,
+                PrimitiveKind returnKind,
+                boolean returnIsString,
+                boolean returnIsVoid,
+                int line) {
+            this(
+                    module,
+                    name,
+                    paramKinds,
+                    paramIsString,
+                    new boolean[paramKinds != null ? paramKinds.length : 0],
+                    returnKind,
+                    returnIsString,
+                    false,
+                    returnIsVoid,
+                    line);
         }
 
         public boolean sameSignature(WasmImportSpec other) {
             return other != null
                     && java.util.Arrays.equals(paramKinds, other.paramKinds)
                     && java.util.Arrays.equals(paramIsString, other.paramIsString)
+                    && java.util.Arrays.equals(paramIsByteArray, other.paramIsByteArray)
                     && returnKind == other.returnKind
                     && returnIsString == other.returnIsString
+                    && returnIsByteArray == other.returnIsByteArray
                     && returnIsVoid == other.returnIsVoid;
         }
     }

@@ -480,25 +480,32 @@ final class AxiomBuiltinParser {
         int n = fn.parameters().size();
         PrimitiveKind[] pKinds = new PrimitiveKind[n];
         boolean[] pStrings = new boolean[n];
+        boolean[] pByteArrays = new boolean[n];
         for (int i = 0; i < n; i++) {
             Type pt = fn.parameters().get(i).type();
             pKinds[i] = PrimitiveKind.of(pt);
             pStrings[i] = pt == Type.STRING || Type.withoutNull(pt) == Type.STRING;
+            pByteArrays[i] = isByteArrayType(pt);
         }
         Type rt = fn.result();
         PrimitiveKind rKind = PrimitiveKind.of(rt);
         boolean rStr = rt == Type.STRING || Type.withoutNull(rt) == Type.STRING;
+        boolean rBytes = isByteArrayType(rt);
         boolean rVoid = rt == Type.NULL;
         int line = ctx.getStart() != null ? ctx.getStart().getLine() : 0;
         LoweringTargets.WasmImportSpec spec =
                 new LoweringTargets.WasmImportSpec(
-                        mod, name, pKinds, pStrings, rKind, rStr, rVoid, line);
+                        mod, name, pKinds, pStrings, pByteArrays, rKind, rStr, rBytes, rVoid, line);
         LoweringTargets.WasmImportSpec existing = lowering.wasmImport(mod, name);
         if (existing != null && !existing.sameSignature(spec)) {
             errors.report("Conflicting wasm import signature: wasm." + mod + "." + name, ctx);
             return;
         }
         lowering.addWasmImport(spec);
+    }
+
+    private static boolean isByteArrayType(Type t) {
+        return Type.withoutNull(t) instanceof Type.Array arr && arr.element() == Type.BYTE;
     }
 
     static Type resolveWasmNamespace(
