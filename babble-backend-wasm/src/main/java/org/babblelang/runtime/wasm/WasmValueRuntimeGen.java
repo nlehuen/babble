@@ -587,6 +587,8 @@ final class WasmValueRuntimeGen {
         WasmCodeBuilder c = fn.code();
         int ra = fn.addLocal("ra", WasmValType.I32, 5);
         int rb = fn.addLocal("rb", WasmValType.I32, 5);
+        int la = fn.addLocal("la", WasmValType.I64, 5);
+        int lb = fn.addLocal("lb", WasmValType.I64, 5);
 
         c.localGet(0)
                 .call(rt.fnNumRank)
@@ -611,26 +613,18 @@ final class WasmValueRuntimeGen {
                 .localGet(0)
                 .refAsNonNull()
                 .call(rt.fnNumAsLong)
+                .localSet(la)
                 .localGet(1)
                 .refAsNonNull()
                 .call(rt.fnNumAsLong)
-                .op(WasmInstr.SimpleOp.I64_LT_S)
-                .if_()
-                .i32Const(-1)
-                .return_()
-                .end()
-                .localGet(0)
-                .refAsNonNull()
-                .call(rt.fnNumAsLong)
-                .localGet(1)
-                .refAsNonNull()
-                .call(rt.fnNumAsLong)
+                .localSet(lb)
+                .localGet(la)
+                .localGet(lb)
                 .op(WasmInstr.SimpleOp.I64_GT_S)
-                .if_()
-                .i32Const(1)
-                .return_()
-                .end()
-                .i32Const(0)
+                .localGet(la)
+                .localGet(lb)
+                .op(WasmInstr.SimpleOp.I64_LT_S)
+                .op(WasmInstr.SimpleOp.I32_SUB)
                 .return_()
                 .end()
                 .localGet(0)

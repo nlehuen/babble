@@ -1151,7 +1151,6 @@ public final class WasmRuntimeOpsGen {
         if (target == CompilationTarget.WASM_JS) {
             c.localGet(0)
                     .refCast(ts.stringType)
-                    .call(rt.fnStrStrip)
                     .call(rt.fnToExternStr)
                     .call(rt.impParseF32)
                     .localSet(ok)
@@ -1209,7 +1208,6 @@ public final class WasmRuntimeOpsGen {
         if (target == CompilationTarget.WASM_JS) {
             c.localGet(0)
                     .refCast(ts.stringType)
-                    .call(rt.fnStrStrip)
                     .call(rt.fnToExternStr)
                     .call(rt.impParseF64)
                     .localSet(ok)
