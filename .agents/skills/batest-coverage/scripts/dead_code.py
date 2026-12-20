@@ -13,7 +13,7 @@ Run from the repository root, after `mvn -q verify -Pbatest` :
 
 Kept as entry points : the three main methods, the embedding API (BabbleScriptEngine's public and
 protected members), the ModuleCompiler service, the axiom stubs (read by name), enum values /
-valueOf, every member whose name is a string literal in src/main (the ASM emitters name runtime
+valueOf, every member whose name is a string literal in src/main (the JVM bytecode emitters name runtime
 methods by string, reflection looks members up by name) and every class a literal names, with its
 constructors, the SamInvoker.invokeN methods Faces looks up by a computed name, and the @TestOnly
 members. Dropped as noise : fields (mostly inlined constants), private utility constructors,

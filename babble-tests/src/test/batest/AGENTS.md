@@ -4,7 +4,7 @@ This guide applies to all `.batest.md` specification files under `babble-tests/s
 
 ## Why small, readable cases matter: multi-backend oracle plus manual review
 
-Every `.batest.md` case is checked automatically by a **multi-backend execution oracle** — `interpret`, `compile -O0`, `compile -O1`, `compile -O2` (under `-PO2` and `-Pbatest`, with `HirVerifier` and ASM's `CheckClassAdapter`, plus any `hir` IR golden blocks matching the active optimization level), and **WebAssembly 3.0** (`WasmBatestTestCase`, `wasm-js -O1` and `-O2`, plus `wat` blocks for portable cases) — matched against its expected `stdout`, `stderr`, and `error` blocks, and checked for pure-`SLL` parsing (`ParserGrammarTestCase`) and idempotent formatting (`FormatterTestCase`).
+Every `.batest.md` case is checked automatically by a **multi-backend execution oracle** — `interpret`, `compile -O0`, `compile -O1`, `compile -O2` (under `-PO2` and `-Pbatest`, with `HirVerifier` and `java.lang.classfile` `ClassFile.verify`, plus any `hir` IR golden blocks matching the active optimization level), and **WebAssembly 3.0** (`WasmBatestTestCase`, `wasm-js -O1` and `-O2`, plus `wat` blocks for portable cases) — matched against its expected `stdout`, `stderr`, and `error` blocks, and checked for pure-`SLL` parsing (`ParserGrammarTestCase`) and idempotent formatting (`FormatterTestCase`).
 
 That automated oracle catches regressions and disagreements *between* backends, **not** shared bugs where the interpreter and compiler make the same mistake, or tests whose expectations were silently wrong from the start. We therefore require a **4th level of verification: manual validation by a human or an LLM reviewer**.
 

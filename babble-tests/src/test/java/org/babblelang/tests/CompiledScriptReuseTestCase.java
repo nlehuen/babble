@@ -1,5 +1,8 @@
 package org.babblelang.tests;
 
+import java.lang.classfile.ClassFile;
+import java.lang.classfile.ClassModel;
+import java.lang.classfile.FieldModel;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -18,10 +21,6 @@ import org.babblelang.engine.BabbleScriptEngineFactory;
 import org.babblelang.engine.MapModuleSource;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
-import org.objectweb.asm.ClassReader;
-import org.objectweb.asm.ClassVisitor;
-import org.objectweb.asm.FieldVisitor;
-import org.objectweb.asm.Opcodes;
 
 /**
  * Evaluating one {@link CompiledScript} several times, one after the other and concurrently: each
@@ -251,21 +250,10 @@ public class CompiledScriptReuseTestCase {
                             .orElseThrow()
                             .getValue();
             List<String> fields = new ArrayList<>();
-            new ClassReader(fastVecBytes)
-                    .accept(
-                            new ClassVisitor(Opcodes.ASM9) {
-                                @Override
-                                public FieldVisitor visitField(
-                                        int access,
-                                        String name,
-                                        String descriptor,
-                                        String signature,
-                                        Object value) {
-                                    fields.add(name);
-                                    return null;
-                                }
-                            },
-                            ClassReader.SKIP_CODE);
+            ClassModel cm = ClassFile.of().parse(fastVecBytes);
+            for (FieldModel f : cm.fields()) {
+                fields.add(f.fieldName().stringValue());
+            }
             Assertions.assertEquals(
                     List.of("$babble$class$static", "x", "y"),
                     fields,

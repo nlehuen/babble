@@ -1,12 +1,18 @@
 package org.babblelang.tests;
 
-import java.io.PrintWriter;
 import java.io.StringWriter;
+import java.lang.classfile.ClassFile;
+import java.lang.classfile.ClassModel;
+import java.lang.classfile.CodeElement;
+import java.lang.classfile.MethodModel;
+import java.lang.classfile.Opcode;
+import java.lang.classfile.instruction.TypeCheckInstruction;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import javax.script.ScriptException;
 import org.babblelang.backend.jvm.CompiledBabbleScript;
+import org.babblelang.backend.jvm.Debugging;
 import org.babblelang.engine.BabbleScriptEngine;
 import org.babblelang.engine.BabbleScriptEngineFactory;
 import org.babblelang.engine.TypeCheckException;
@@ -15,11 +21,6 @@ import org.babblelang.runtime.jvm.BabbleTypeId;
 import org.babblelang.runtime.jvm.Types;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
-import org.objectweb.asm.ClassReader;
-import org.objectweb.asm.ClassVisitor;
-import org.objectweb.asm.MethodVisitor;
-import org.objectweb.asm.Opcodes;
-import org.objectweb.asm.util.CheckClassAdapter;
 
 /**
  * Tests for BIP020-I2: the type {@code array of T}, JVM representation, aliases, intersections,
@@ -355,40 +356,27 @@ public class Bip020P2ArrayTypesTestCase {
         CompiledBabbleScript compiled =
                 (CompiledBabbleScript) compileEngine.compile(runtimeProgram);
         for (byte[] bytes : compiled.getClasses().values()) {
-            StringWriter problems = new StringWriter();
-            CheckClassAdapter.verify(
-                    new ClassReader(bytes),
-                    compiled.getScriptClass().getClassLoader(),
-                    false,
-                    new PrintWriter(problems));
-            Assertions.assertEquals("", problems.toString());
+            Debugging.verify(bytes, compiled.getScriptClass().getClassLoader());
         }
         List<String> instanceofTypes = new ArrayList<>();
         List<String> checkcastTypes = new ArrayList<>();
         for (byte[] bytes : compiled.getClasses().values()) {
-            new ClassReader(bytes)
-                    .accept(
-                            new ClassVisitor(Opcodes.ASM9) {
-                                @Override
-                                public MethodVisitor visitMethod(
-                                        int access,
-                                        String name,
-                                        String descriptor,
-                                        String signature,
-                                        String[] exceptions) {
-                                    return new MethodVisitor(Opcodes.ASM9) {
-                                        @Override
-                                        public void visitTypeInsn(int opcode, String type) {
-                                            if (opcode == Opcodes.INSTANCEOF) {
-                                                instanceofTypes.add(type);
-                                            } else if (opcode == Opcodes.CHECKCAST) {
-                                                checkcastTypes.add(type);
-                                            }
-                                        }
-                                    };
+            ClassModel cm = ClassFile.of().parse(bytes);
+            for (MethodModel m : cm.methods()) {
+                m.code()
+                        .ifPresent(code -> {
+                            for (CodeElement el : code.elementList()) {
+                                if (el instanceof TypeCheckInstruction tci) {
+                                    String type = tci.type().asInternalName();
+                                    if (tci.opcode() == Opcode.INSTANCEOF) {
+                                        instanceofTypes.add(type);
+                                    } else if (tci.opcode() == Opcode.CHECKCAST) {
+                                        checkcastTypes.add(type);
+                                    }
                                 }
-                            },
-                            0);
+                            }
+                        });
+            }
         }
         Assertions.assertTrue(instanceofTypes.contains("[C"), instanceofTypes.toString());
         Assertions.assertTrue(

@@ -50,10 +50,9 @@ import java.util.Map;
 /**
  * Forward abstract bytecode dataflow analyzer over JDK 25 {@link CodeModel} ({@code BIP018}).
  *
- * <p>Replaces {@code org.objectweb.asm.tree.analysis.Analyzer} with a self-contained worklist
- * fixpoint engine parameterized over a {@link ValueLattice}. Handles all JVM stack operations
- * (including category-2 {@code long}/{@code double} slots and {@code DUP*} variants), control-flow
- * merges, switches, and exception-handler ranges.
+ * <p>A self-contained worklist fixpoint engine parameterized over a {@link ValueLattice}. Handles
+ * all JVM stack operations (including category-2 {@code long}/{@code double} slots and {@code DUP*}
+ * variants), control-flow merges, switches, and exception-handler ranges.
  */
 final class BytecodeDataflowAnalyzer<V> {
     private static final ClassDesc CD_THROWABLE = ClassDesc.ofInternalName("java/lang/Throwable");

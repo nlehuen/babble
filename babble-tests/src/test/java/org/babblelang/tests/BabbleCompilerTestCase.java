@@ -1,8 +1,24 @@
 package org.babblelang.tests;
 
-import java.io.PrintWriter;
-import java.io.StringWriter;
+import java.lang.classfile.ClassFile;
+import java.lang.classfile.ClassModel;
+import java.lang.classfile.CodeElement;
+import java.lang.classfile.FieldModel;
+import java.lang.classfile.Instruction;
+import java.lang.classfile.Label;
+import java.lang.classfile.MethodModel;
+import java.lang.classfile.Opcode;
+import java.lang.classfile.constantpool.ClassEntry;
+import java.lang.classfile.constantpool.ConstantDynamicEntry;
+import java.lang.classfile.constantpool.MemberRefEntry;
+import java.lang.classfile.instruction.BranchInstruction;
+import java.lang.classfile.instruction.ConstantInstruction;
+import java.lang.classfile.instruction.FieldInstruction;
+import java.lang.classfile.instruction.InvokeDynamicInstruction;
+import java.lang.classfile.instruction.InvokeInstruction;
+import java.lang.classfile.instruction.LabelTarget;
 import java.lang.invoke.MethodType;
+import java.lang.reflect.AccessFlag;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -13,6 +29,7 @@ import javax.script.ScriptEngine;
 import javax.script.ScriptException;
 import javax.script.SimpleBindings;
 import org.babblelang.backend.jvm.CompiledBabbleScript;
+import org.babblelang.backend.jvm.Debugging;
 import org.babblelang.engine.BabbleScriptEngine;
 import org.babblelang.engine.BabbleScriptEngineFactory;
 import org.babblelang.runtime.jvm.CompiledFunction;
@@ -20,11 +37,6 @@ import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.ResourceLock;
 import org.junit.jupiter.api.parallel.Resources;
-import org.objectweb.asm.ClassReader;
-import org.objectweb.asm.ClassVisitor;
-import org.objectweb.asm.MethodVisitor;
-import org.objectweb.asm.Opcodes;
-import org.objectweb.asm.util.CheckClassAdapter;
 
 /** Tests of compiled mode itself: whatever the babble.mode property, these compile. */
 public class BabbleCompilerTestCase {
@@ -45,34 +57,12 @@ public class BabbleCompilerTestCase {
     }
 
     private static List<String> methodNames(CompiledBabbleScript script) {
-        List<String> names = new ArrayList<>();
-        new ClassReader(script.getClassBytes())
-                .accept(
-                        new ClassVisitor(Opcodes.ASM9) {
-                            @Override
-                            public MethodVisitor visitMethod(
-                                    int access,
-                                    String name,
-                                    String descriptor,
-                                    String signature,
-                                    String[] exceptions) {
-                                names.add(name);
-                                return null;
-                            }
-                        },
-                        0);
-        return names;
+        return methodNames(script.getClassBytes());
     }
 
     private static void assertVerifies(CompiledBabbleScript script) {
         for (byte[] classFile : script.getClasses().values()) {
-            StringWriter problems = new StringWriter();
-            CheckClassAdapter.verify(
-                    new ClassReader(classFile),
-                    script.getScriptClass().getClassLoader(),
-                    false,
-                    new PrintWriter(problems));
-            Assertions.assertEquals("", problems.toString());
+            Debugging.verify(classFile, script.getScriptClass().getClassLoader());
         }
     }
 
@@ -130,43 +120,15 @@ public class BabbleCompilerTestCase {
     }
 
     private static List<String> methodNames(byte[] classFile) {
-        List<String> names = new ArrayList<>();
-        new ClassReader(classFile)
-                .accept(
-                        new ClassVisitor(Opcodes.ASM9) {
-                            @Override
-                            public MethodVisitor visitMethod(
-                                    int access,
-                                    String name,
-                                    String descriptor,
-                                    String signature,
-                                    String[] exceptions) {
-                                names.add(name);
-                                return null;
-                            }
-                        },
-                        0);
-        return names;
+        return ClassFile.of().parse(classFile).methods().stream()
+                .map(m -> m.methodName().stringValue())
+                .toList();
     }
 
     private static List<String> fieldNames(byte[] classFile) {
-        List<String> names = new ArrayList<>();
-        new ClassReader(classFile)
-                .accept(
-                        new ClassVisitor(Opcodes.ASM9) {
-                            @Override
-                            public org.objectweb.asm.FieldVisitor visitField(
-                                    int access,
-                                    String name,
-                                    String descriptor,
-                                    String signature,
-                                    Object value) {
-                                names.add(name);
-                                return null;
-                            }
-                        },
-                        0);
-        return names;
+        return ClassFile.of().parse(classFile).fields().stream()
+                .map(f -> f.fieldName().stringValue())
+                .toList();
     }
 
     /**
@@ -576,33 +538,22 @@ public class BabbleCompilerTestCase {
 
     private static List<String> typesCalls(CompiledBabbleScript script) {
         List<String> calls = new ArrayList<>();
+        ClassFile cf = ClassFile.of();
         for (byte[] classFile : script.getClasses().values()) {
-            new ClassReader(classFile)
-                    .accept(
-                            new ClassVisitor(Opcodes.ASM9) {
-                                @Override
-                                public MethodVisitor visitMethod(
-                                        int access,
-                                        String name,
-                                        String descriptor,
-                                        String signature,
-                                        String[] exceptions) {
-                                    return new MethodVisitor(Opcodes.ASM9) {
-                                        @Override
-                                        public void visitMethodInsn(
-                                                int opcode,
-                                                String owner,
-                                                String methodName,
-                                                String methodDescriptor,
-                                                boolean isInterface) {
-                                            if ("org/babblelang/runtime/jvm/Types".equals(owner)) {
-                                                calls.add(name + "->" + methodName);
-                                            }
-                                        }
-                                    };
+            ClassModel cm = cf.parse(classFile);
+            for (MethodModel mm : cm.methods()) {
+                String name = mm.methodName().stringValue();
+                mm.code()
+                        .ifPresent(code -> {
+                            for (CodeElement elem : code) {
+                                if (elem instanceof InvokeInstruction mi
+                                        && "org/babblelang/runtime/jvm/Types"
+                                                .equals(mi.owner().asInternalName())) {
+                                    calls.add(name + "->" + mi.name().stringValue());
                                 }
-                            },
-                            0);
+                            }
+                        });
+            }
         }
         return calls;
     }
@@ -651,27 +602,21 @@ public class BabbleCompilerTestCase {
     }
 
     private static boolean hasTypeCondy(byte[] classFile) {
-        boolean[] found = {false};
-        new ClassReader(classFile)
-                .accept(
-                        new ClassVisitor(Opcodes.ASM9) {
-                            @Override
-                            public MethodVisitor visitMethod(
-                                    int a, String n, String d, String s, String[] e) {
-                                return new MethodVisitor(Opcodes.ASM9) {
-                                    @Override
-                                    public void visitLdcInsn(Object value) {
-                                        if (value instanceof org.objectweb.asm.ConstantDynamic cd
-                                                && "Lorg/babblelang/runtime/jvm/Types$Type;"
-                                                        .equals(cd.getDescriptor())) {
-                                            found[0] = true;
-                                        }
-                                    }
-                                };
-                            }
-                        },
-                        0);
-        return found[0];
+        ClassModel cm = ClassFile.of().parse(classFile);
+        for (MethodModel mm : cm.methods()) {
+            if (mm.code().isEmpty()) {
+                continue;
+            }
+            for (CodeElement elem : mm.code().get()) {
+                if (elem instanceof ConstantInstruction.LoadConstantInstruction ldc
+                        && ldc.constantEntry() instanceof ConstantDynamicEntry cd
+                        && "Lorg/babblelang/runtime/jvm/Types$Type;"
+                                .equals(cd.type().stringValue())) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     @Test
@@ -757,43 +702,15 @@ public class BabbleCompilerTestCase {
     // static dispatch
 
     private static List<String> fieldEntries(byte[] classFile) {
-        List<String> fields = new ArrayList<>();
-        new ClassReader(classFile)
-                .accept(
-                        new ClassVisitor(Opcodes.ASM9) {
-                            @Override
-                            public org.objectweb.asm.FieldVisitor visitField(
-                                    int access,
-                                    String name,
-                                    String descriptor,
-                                    String signature,
-                                    Object value) {
-                                fields.add(name + ":" + descriptor);
-                                return null;
-                            }
-                        },
-                        0);
-        return fields;
+        return ClassFile.of().parse(classFile).fields().stream()
+                .map(f -> f.fieldName().stringValue() + ":" + f.fieldType().stringValue())
+                .toList();
     }
 
     private static List<String> methodDescriptors(byte[] classFile) {
-        List<String> methods = new ArrayList<>();
-        new ClassReader(classFile)
-                .accept(
-                        new ClassVisitor(Opcodes.ASM9) {
-                            @Override
-                            public MethodVisitor visitMethod(
-                                    int access,
-                                    String name,
-                                    String descriptor,
-                                    String signature,
-                                    String[] exceptions) {
-                                methods.add(name + ":" + descriptor);
-                                return null;
-                            }
-                        },
-                        0);
-        return methods;
+        return ClassFile.of().parse(classFile).methods().stream()
+                .map(m -> m.methodName().stringValue() + ":" + m.methodType().stringValue())
+                .toList();
     }
 
     /**
@@ -807,82 +724,44 @@ public class BabbleCompilerTestCase {
 
     private static List<String> methodInstructions(byte[] classFile, String methodPrefix) {
         List<String> ops = new ArrayList<>();
-        new ClassReader(classFile)
-                .accept(
-                        new ClassVisitor(Opcodes.ASM9) {
-                            @Override
-                            public MethodVisitor visitMethod(
-                                    int access,
-                                    String name,
-                                    String descriptor,
-                                    String signature,
-                                    String[] exceptions) {
-                                if (!name.startsWith(methodPrefix)) {
-                                    return null;
-                                }
-                                return new MethodVisitor(Opcodes.ASM9) {
-                                    @Override
-                                    public void visitInsn(int opcode) {
-                                        if (opcode == Opcodes.IADD) ops.add("IADD");
-                                        else if (opcode == Opcodes.IMUL) ops.add("IMUL");
-                                        else if (opcode == Opcodes.ARRAYLENGTH)
-                                            ops.add("ARRAYLENGTH");
-                                    }
-
-                                    @Override
-                                    public void visitFieldInsn(
-                                            int opcode,
-                                            String owner,
-                                            String fieldName,
-                                            String fieldDescriptor) {
-                                        if (opcode == Opcodes.GETFIELD
-                                                || opcode == Opcodes.GETSTATIC
-                                                || opcode == Opcodes.PUTFIELD
-                                                || opcode == Opcodes.PUTSTATIC) {
-                                            ops.add(
-                                                    "FIELD:"
-                                                            + owner
-                                                            + "."
-                                                            + fieldName
-                                                            + ":"
-                                                            + fieldDescriptor);
-                                        }
-                                    }
-
-                                    @Override
-                                    public void visitTypeInsn(int opcode, String type) {
-                                        if (opcode == Opcodes.INSTANCEOF) ops.add("INSTANCEOF");
-                                        else if (opcode == Opcodes.CHECKCAST) ops.add("CHECKCAST");
-                                    }
-
-                                    @Override
-                                    public void visitMethodInsn(
-                                            int opcode,
-                                            String owner,
-                                            String methodName,
-                                            String methodDescriptor,
-                                            boolean isInterface) {
-                                        ops.add("CALL:" + owner + "." + methodName);
-                                    }
-
-                                    @Override
-                                    public void visitInvokeDynamicInsn(
-                                            String indyName,
-                                            String indyDesc,
-                                            org.objectweb.asm.Handle bsm,
-                                            Object... args) {
-                                        ops.add(
-                                                "INDY:"
-                                                        + bsm.getOwner()
-                                                        + "."
-                                                        + bsm.getName()
-                                                        + ":"
-                                                        + indyName);
-                                    }
-                                };
-                            }
-                        },
-                        0);
+        ClassModel cm = ClassFile.of().parse(classFile);
+        for (MethodModel mm : cm.methods()) {
+            if (!mm.methodName().stringValue().startsWith(methodPrefix) || mm.code().isEmpty()) {
+                continue;
+            }
+            for (CodeElement elem : mm.code().get()) {
+                if (elem instanceof FieldInstruction fi) {
+                    ops.add(
+                            "FIELD:"
+                                    + fi.owner().asInternalName()
+                                    + "."
+                                    + fi.name().stringValue()
+                                    + ":"
+                                    + fi.type().stringValue());
+                } else if (elem instanceof InvokeInstruction mi) {
+                    ops.add("CALL:" + mi.owner().asInternalName() + "." + mi.name().stringValue());
+                } else if (elem instanceof InvokeDynamicInstruction indy) {
+                    MemberRefEntry bsm =
+                            indy.invokedynamic().bootstrap().bootstrapMethod().reference();
+                    ops.add(
+                            "INDY:"
+                                    + bsm.owner().asInternalName()
+                                    + "."
+                                    + bsm.name().stringValue()
+                                    + ":"
+                                    + indy.name().stringValue());
+                } else if (elem instanceof Instruction insn) {
+                    switch (insn.opcode()) {
+                        case IADD -> ops.add("IADD");
+                        case IMUL -> ops.add("IMUL");
+                        case ARRAYLENGTH -> ops.add("ARRAYLENGTH");
+                        case INSTANCEOF -> ops.add("INSTANCEOF");
+                        case CHECKCAST -> ops.add("CHECKCAST");
+                        default -> {}
+                    }
+                }
+            }
+        }
         return ops;
     }
 
@@ -1247,53 +1126,28 @@ public class BabbleCompilerTestCase {
     private static Map<String, Map.Entry<Boolean, List<String>>> jumpsAndCalls(
             CompiledBabbleScript script) {
         Map<String, Map.Entry<Boolean, List<String>>> result = new java.util.TreeMap<>();
+        ClassFile cf = ClassFile.of();
         for (byte[] classFile : script.getClasses().values()) {
-            new ClassReader(classFile)
-                    .accept(
-                            new ClassVisitor(Opcodes.ASM9) {
-                                @Override
-                                public MethodVisitor visitMethod(
-                                        int access,
-                                        String name,
-                                        String descriptor,
-                                        String signature,
-                                        String[] exceptions) {
-                                    List<String> calls = new ArrayList<>();
-                                    java.util.Set<org.objectweb.asm.Label> seen =
-                                            new java.util.HashSet<>();
-                                    boolean[] backward = new boolean[1];
-                                    return new MethodVisitor(Opcodes.ASM9) {
-                                        @Override
-                                        public void visitLabel(org.objectweb.asm.Label label) {
-                                            seen.add(label);
-                                        }
-
-                                        @Override
-                                        public void visitJumpInsn(
-                                                int opcode, org.objectweb.asm.Label label) {
-                                            if (opcode == Opcodes.GOTO && seen.contains(label)) {
-                                                backward[0] = true;
-                                            }
-                                        }
-
-                                        @Override
-                                        public void visitMethodInsn(
-                                                int opcode,
-                                                String owner,
-                                                String methodName,
-                                                String methodDescriptor,
-                                                boolean isInterface) {
-                                            calls.add(methodName);
-                                        }
-
-                                        @Override
-                                        public void visitEnd() {
-                                            result.put(name, Map.entry(backward[0], calls));
-                                        }
-                                    };
-                                }
-                            },
-                            0);
+            ClassModel cm = cf.parse(classFile);
+            for (MethodModel mm : cm.methods()) {
+                List<String> calls = new ArrayList<>();
+                java.util.Set<Label> seen = new java.util.HashSet<>();
+                boolean backward = false;
+                if (mm.code().isPresent()) {
+                    for (CodeElement elem : mm.code().get()) {
+                        if (elem instanceof LabelTarget lt) {
+                            seen.add(lt.label());
+                        } else if (elem instanceof BranchInstruction br
+                                && (br.opcode() == Opcode.GOTO || br.opcode() == Opcode.GOTO_W)
+                                && seen.contains(br.target())) {
+                            backward = true;
+                        } else if (elem instanceof InvokeInstruction mi) {
+                            calls.add(mi.name().stringValue());
+                        }
+                    }
+                }
+                result.put(mm.methodName().stringValue(), Map.entry(backward, calls));
+            }
         }
         return result;
     }
@@ -1422,17 +1276,19 @@ public class BabbleCompilerTestCase {
         assertVerifies(script);
         Assertions.assertEquals(9, script.eval(new SimpleBindings()));
 
-        org.objectweb.asm.tree.ClassNode cn = new org.objectweb.asm.tree.ClassNode();
-        new org.objectweb.asm.ClassReader(script.getClassBytes()).accept(cn, 0);
+        ClassModel cm = ClassFile.of().parse(script.getClassBytes());
 
         // parseJava has a direct JVM exception_table entry for java/lang/NumberFormatException and
         // no ThrownException handler
-        org.objectweb.asm.tree.MethodNode parseJava =
-                cn.methods.stream()
-                        .filter(m -> m.name.equals("parseJava"))
+        MethodModel parseJava =
+                cm.methods().stream()
+                        .filter(m -> m.methodName().stringValue().equals("parseJava"))
                         .findFirst()
                         .orElseThrow();
-        List<String> javaCatchTypes = parseJava.tryCatchBlocks.stream().map(t -> t.type).toList();
+        List<String> javaCatchTypes =
+                parseJava.code().orElseThrow().exceptionHandlers().stream()
+                        .map(t -> t.catchType().map(ClassEntry::asInternalName).orElse(null))
+                        .toList();
         Assertions.assertTrue(
                 javaCatchTypes.contains("java/lang/NumberFormatException"),
                 javaCatchTypes.toString());
@@ -1441,25 +1297,28 @@ public class BabbleCompilerTestCase {
                 javaCatchTypes.toString());
 
         // parseBabble dispatches via ThrownException
-        org.objectweb.asm.tree.MethodNode parseBabble =
-                cn.methods.stream()
-                        .filter(m -> m.name.equals("parseBabble"))
+        MethodModel parseBabble =
+                cm.methods().stream()
+                        .filter(m -> m.methodName().stringValue().equals("parseBabble"))
                         .findFirst()
                         .orElseThrow();
         List<String> babbleCatchTypes =
-                parseBabble.tryCatchBlocks.stream().map(t -> t.type).toList();
+                parseBabble.code().orElseThrow().exceptionHandlers().stream()
+                        .map(t -> t.catchType().map(ClassEntry::asInternalName).orElse(null))
+                        .toList();
         Assertions.assertTrue(
                 babbleCatchTypes.contains("org/babblelang/runtime/jvm/ThrownException"),
                 babbleCatchTypes.toString());
 
         // plainJava has zero synthetic try/catch wrapper around direct Java invocation (BIP028-D3)
-        org.objectweb.asm.tree.MethodNode plainJava =
-                cn.methods.stream()
-                        .filter(m -> m.name.equals("plainJava"))
+        MethodModel plainJava =
+                cm.methods().stream()
+                        .filter(m -> m.methodName().stringValue().equals("plainJava"))
                         .findFirst()
                         .orElseThrow();
         Assertions.assertTrue(
-                plainJava.tryCatchBlocks.isEmpty(), plainJava.tryCatchBlocks.toString());
+                plainJava.code().orElseThrow().exceptionHandlers().isEmpty(),
+                plainJava.code().orElseThrow().exceptionHandlers().toString());
     }
 
     @Test
@@ -1650,21 +1509,23 @@ public class BabbleCompilerTestCase {
                         .map(java.util.Map.Entry::getValue)
                         .findFirst()
                         .orElseThrow();
-        org.objectweb.asm.tree.ClassNode pointNode = new org.objectweb.asm.tree.ClassNode();
-        new ClassReader(pointBytes).accept(pointNode, 0);
+        ClassFile cf = ClassFile.of();
+        ClassModel pointModel = cf.parse(pointBytes);
         for (String fName : List.of("x", "y")) {
-            org.objectweb.asm.tree.FieldNode fn =
-                    pointNode.fields.stream()
-                            .filter(f -> f.name.equals(fName))
+            FieldModel fm =
+                    pointModel.fields().stream()
+                            .filter(f -> f.fieldName().stringValue().equals(fName))
                             .findFirst()
                             .orElseThrow();
             Assertions.assertTrue(
-                    (fn.access & Opcodes.ACC_FINAL) != 0,
+                    fm.flags().has(AccessFlag.FINAL),
                     "Expected Point." + fName + " to be ACC_FINAL");
         }
         Assertions.assertTrue(
-                pointNode.methods.stream()
-                        .anyMatch(m -> m.name.equals("<init>") && m.desc.equals("(II)V")),
+                pointModel.methods().stream()
+                        .anyMatch(m ->
+                                m.methodName().stringValue().equals("<init>")
+                                        && m.methodType().stringValue().equals("(II)V")),
                 "Expected Point typed <init>(int, int)V");
 
         byte[] counterBytes =
@@ -1673,39 +1534,39 @@ public class BabbleCompilerTestCase {
                         .map(java.util.Map.Entry::getValue)
                         .findFirst()
                         .orElseThrow();
-        org.objectweb.asm.tree.ClassNode counterNode = new org.objectweb.asm.tree.ClassNode();
-        new ClassReader(counterBytes).accept(counterNode, 0);
-        org.objectweb.asm.tree.FieldNode stepField =
-                counterNode.fields.stream()
-                        .filter(f -> f.name.equals("step"))
+        ClassModel counterModel = cf.parse(counterBytes);
+        FieldModel stepField =
+                counterModel.fields().stream()
+                        .filter(f -> f.fieldName().stringValue().equals("step"))
                         .findFirst()
                         .orElseThrow();
-        org.objectweb.asm.tree.FieldNode bonusField =
-                counterNode.fields.stream()
-                        .filter(f -> f.name.equals("bonus"))
+        FieldModel bonusField =
+                counterModel.fields().stream()
+                        .filter(f -> f.fieldName().stringValue().equals("bonus"))
                         .findFirst()
                         .orElseThrow();
-        org.objectweb.asm.tree.FieldNode secretField =
-                counterNode.fields.stream()
-                        .filter(f -> f.name.equals("$v$secret"))
+        FieldModel secretField =
+                counterModel.fields().stream()
+                        .filter(f -> f.fieldName().stringValue().equals("$v$secret"))
                         .findFirst()
                         .orElseThrow();
         Assertions.assertTrue(
-                (stepField.access & Opcodes.ACC_FINAL) != 0,
-                "Expected Counter.step to be ACC_FINAL");
-        Assertions.assertTrue(
-                (bonusField.access & Opcodes.ACC_FINAL) == 0,
+                stepField.flags().has(AccessFlag.FINAL), "Expected Counter.step to be ACC_FINAL");
+        Assertions.assertFalse(
+                bonusField.flags().has(AccessFlag.FINAL),
                 "Expected Counter.bonus (var) NOT to be ACC_FINAL");
         Assertions.assertEquals(
                 "I",
-                secretField.desc,
+                secretField.fieldType().stringValue(),
                 "Expected value-captured class param $v$secret to have raw int descriptor");
         Assertions.assertTrue(
-                (secretField.access & Opcodes.ACC_SYNTHETIC) != 0,
+                secretField.flags().has(AccessFlag.SYNTHETIC),
                 "Expected $v$secret to be ACC_SYNTHETIC");
         Assertions.assertTrue(
-                counterNode.methods.stream()
-                        .anyMatch(m -> m.name.equals("<init>") && m.desc.equals("(III)V")),
+                counterModel.methods().stream()
+                        .anyMatch(m ->
+                                m.methodName().stringValue().equals("<init>")
+                                        && m.methodType().stringValue().equals("(III)V")),
                 "Expected Counter typed <init>(int, int, int)V");
     }
 
@@ -1747,29 +1608,29 @@ public class BabbleCompilerTestCase {
                         .map(java.util.Map.Entry::getValue)
                         .findFirst()
                         .orElseThrow();
-        org.objectweb.asm.tree.ClassNode sphereNode = new org.objectweb.asm.tree.ClassNode();
-        new ClassReader(sphereBytes).accept(sphereNode, 0);
+        ClassFile cf = ClassFile.of();
+        ClassModel sphereModel = cf.parse(sphereBytes);
         for (String fName : List.of("radius", "area")) {
-            org.objectweb.asm.tree.FieldNode fn =
-                    sphereNode.fields.stream()
-                            .filter(f -> f.name.equals(fName))
+            FieldModel fm =
+                    sphereModel.fields().stream()
+                            .filter(f -> f.fieldName().stringValue().equals(fName))
                             .findFirst()
                             .orElseThrow();
             Assertions.assertTrue(
-                    (fn.access & Opcodes.ACC_FINAL) != 0,
+                    fm.flags().has(AccessFlag.FINAL),
                     "Expected Sphere." + fName + " to be ACC_FINAL");
         }
-        org.objectweb.asm.tree.FieldNode labelField =
-                sphereNode.fields.stream()
-                        .filter(f -> f.name.equals("label"))
+        FieldModel labelField =
+                sphereModel.fields().stream()
+                        .filter(f -> f.fieldName().stringValue().equals("label"))
                         .findFirst()
                         .orElseThrow();
-        Assertions.assertEquals(
-                0,
-                labelField.access & Opcodes.ACC_FINAL,
+        Assertions.assertFalse(
+                labelField.flags().has(AccessFlag.FINAL),
                 "Expected Sphere.label (var) NOT to be ACC_FINAL");
         Assertions.assertTrue(
-                sphereNode.fields.stream().noneMatch(f -> f.name.startsWith("$defined$")),
+                sphereModel.fields().stream()
+                        .noneMatch(f -> f.fieldName().stringValue().startsWith("$defined$")),
                 "Expected zero $defined$ bitset fields on Sphere");
 
         byte[] boxBytes =
@@ -1778,24 +1639,26 @@ public class BabbleCompilerTestCase {
                         .map(java.util.Map.Entry::getValue)
                         .findFirst()
                         .orElseThrow();
-        org.objectweb.asm.tree.ClassNode boxNode = new org.objectweb.asm.tree.ClassNode();
-        new ClassReader(boxBytes).accept(boxNode, 0);
+        ClassModel boxModel = cf.parse(boxBytes);
         for (String fName : List.of("x", "y")) {
-            org.objectweb.asm.tree.FieldNode fn =
-                    boxNode.fields.stream()
-                            .filter(f -> f.name.equals(fName))
+            FieldModel fm =
+                    boxModel.fields().stream()
+                            .filter(f -> f.fieldName().stringValue().equals(fName))
                             .findFirst()
                             .orElseThrow();
             Assertions.assertTrue(
-                    (fn.access & Opcodes.ACC_FINAL) != 0,
+                    fm.flags().has(AccessFlag.FINAL),
                     "Expected PureBox." + fName + " to be ACC_FINAL");
         }
         Assertions.assertTrue(
-                boxNode.fields.stream().noneMatch(f -> f.name.startsWith("$defined$")),
+                boxModel.fields().stream()
+                        .noneMatch(f -> f.fieldName().stringValue().startsWith("$defined$")),
                 "Expected zero $defined$ bitset fields on PureBox");
         Assertions.assertTrue(
-                boxNode.methods.stream()
-                        .anyMatch(m -> m.name.equals("<init>") && m.desc.equals("(II)V")),
+                boxModel.methods().stream()
+                        .anyMatch(m ->
+                                m.methodName().stringValue().equals("<init>")
+                                        && m.methodType().stringValue().equals("(II)V")),
                 "Expected PureBox typed <init>(int, int)V");
     }
 

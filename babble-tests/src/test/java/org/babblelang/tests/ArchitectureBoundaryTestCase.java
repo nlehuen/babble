@@ -3,6 +3,19 @@ package org.babblelang.tests;
 import java.io.DataInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.lang.classfile.Annotation;
+import java.lang.classfile.Attributes;
+import java.lang.classfile.ClassFile;
+import java.lang.classfile.ClassModel;
+import java.lang.classfile.CodeElement;
+import java.lang.classfile.MethodModel;
+import java.lang.classfile.constantpool.ClassEntry;
+import java.lang.classfile.constantpool.LoadableConstantEntry;
+import java.lang.classfile.constantpool.MemberRefEntry;
+import java.lang.classfile.constantpool.MethodHandleEntry;
+import java.lang.classfile.instruction.ConstantInstruction;
+import java.lang.classfile.instruction.InvokeDynamicInstruction;
+import java.lang.classfile.instruction.InvokeInstruction;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -20,16 +33,6 @@ import java.util.stream.Stream;
 import org.babblelang.common.TestOnly;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
-import org.objectweb.asm.ClassReader;
-import org.objectweb.asm.Handle;
-import org.objectweb.asm.Type;
-import org.objectweb.asm.tree.AbstractInsnNode;
-import org.objectweb.asm.tree.AnnotationNode;
-import org.objectweb.asm.tree.ClassNode;
-import org.objectweb.asm.tree.InvokeDynamicInsnNode;
-import org.objectweb.asm.tree.LdcInsnNode;
-import org.objectweb.asm.tree.MethodInsnNode;
-import org.objectweb.asm.tree.MethodNode;
 
 /**
  * Compiler architecture boundary, zero-split-package, and file-size ceiling tests ({@code
@@ -531,42 +534,47 @@ public class ArchitectureBoundaryTestCase {
     }
 
     @Test
-    public void wasmBackendFreeOfAsm() throws Exception {
-        List<CompiledClass> classes = new ArrayList<>();
-        classes.addAll(compiledClassesUnder("org/babblelang/backend/wasm"));
-        classes.addAll(compiledClassesUnder("org/babblelang/runtime/wasm"));
-        Assertions.assertFalse(classes.isEmpty());
+    public void noAsmReferencesInProductionOrTestBytecode() throws Exception {
+        List<Path> moduleDirs = new ArrayList<>(RepoPaths.existingModuleDirs());
+        Path testsDir = RepoPaths.resolve("babble-tests");
+        if (Files.isDirectory(testsDir)) {
+            moduleDirs.add(testsDir);
+        }
+        int scanned = 0;
         List<String> violations = new ArrayList<>();
-        for (CompiledClass cc : classes) {
-            try (InputStream in = Files.newInputStream(cc.classFile())) {
-                for (String ref : referencedClasses(in)) {
-                    if (ref.startsWith("org/objectweb/asm/")) {
-                        violations.add(cc.internalName() + " -> " + ref);
+        for (Path modDir : moduleDirs) {
+            String modName = modDir.getFileName().toString();
+            for (String outputDir : List.of("target/classes", "target/test-classes")) {
+                Path classesRoot = modDir.resolve(outputDir);
+                if (!Files.isDirectory(classesRoot)) {
+                    continue;
+                }
+                try (Stream<Path> files = Files.walk(classesRoot)) {
+                    for (Path f :
+                            files.filter(Files::isRegularFile)
+                                    .filter(p -> p.toString().endsWith(".class"))
+                                    .toList()) {
+                        scanned++;
+                        String rel = classesRoot.relativize(f).toString().replace('\\', '/');
+                        String internal = rel.substring(0, rel.length() - ".class".length());
+                        try (InputStream in = Files.newInputStream(f)) {
+                            for (String ref : referencedClasses(in)) {
+                                if (ref.startsWith("org/objectweb/asm/")) {
+                                    violations.add(
+                                            modName + "/" + outputDir + ": " + internal + " -> "
+                                                    + ref);
+                                }
+                            }
+                        }
                     }
                 }
             }
         }
-        Assertions.assertEquals(List.of(), violations);
-    }
-
-    @Test
-    public void irOptAndCompilerDriverFreeOfAsm() throws Exception {
-        List<CompiledClass> classes = new ArrayList<>();
-        classes.addAll(compiledClassesUnder("org/babblelang/ir"));
-        classes.addAll(compiledClassesUnder("org/babblelang/opt"));
-        classes.addAll(compiledClassesUnder("org/babblelang/compiler"));
-        Assertions.assertFalse(classes.isEmpty());
-        List<String> violations = new ArrayList<>();
-        for (CompiledClass cc : classes) {
-            try (InputStream in = Files.newInputStream(cc.classFile())) {
-                for (String ref : referencedClasses(in)) {
-                    if (ref.startsWith("org/objectweb/asm/")) {
-                        violations.add(cc.internalName() + " -> " + ref);
-                    }
-                }
-            }
-        }
-        Assertions.assertEquals(List.of(), violations);
+        Assertions.assertTrue(scanned > 0, "Expected compiled classes to scan");
+        Assertions.assertEquals(
+                List.of(),
+                violations.stream().sorted().toList(),
+                "Babble production and test bytecode must use java.lang.classfile (JEP 484), not ASM");
     }
 
     @Test
@@ -591,33 +599,33 @@ public class ArchitectureBoundaryTestCase {
         Assertions.assertEquals(List.of(), violations);
     }
 
-    private static final String TEST_ONLY = Type.getDescriptor(TestOnly.class);
+    private static final String TEST_ONLY = TestOnly.class.descriptorString();
 
-    private static Map<String, ClassNode> productionClasses() throws Exception {
-        Map<String, ClassNode> classes = new HashMap<>();
+    private static Map<String, ClassModel> productionClasses() throws Exception {
+        Map<String, ClassModel> classes = new HashMap<>();
+        ClassFile cf = ClassFile.of();
         for (CompiledClass cc : compiledClassesUnder("org/babblelang")) {
-            try (InputStream in = Files.newInputStream(cc.classFile())) {
-                ClassNode node = new ClassNode();
-                new ClassReader(in).accept(node, ClassReader.SKIP_FRAMES);
-                classes.put(node.name, node);
-            }
+            ClassModel model = cf.parse(cc.classFile());
+            classes.put(model.thisClass().asInternalName(), model);
         }
         return classes;
     }
 
-    private static boolean isTestOnly(MethodNode method) {
-        if (method.invisibleAnnotations != null) {
-            for (AnnotationNode annotation : method.invisibleAnnotations) {
-                if (annotation.desc.equals(TEST_ONLY)) {
-                    return true;
-                }
-            }
-        }
-        return false;
+    private static boolean isTestOnly(MethodModel method) {
+        return method.findAttribute(Attributes.runtimeInvisibleAnnotations())
+                .map(attr -> {
+                    for (Annotation annotation : attr.annotations()) {
+                        if (annotation.className().stringValue().equals(TEST_ONLY)) {
+                            return true;
+                        }
+                    }
+                    return false;
+                })
+                .orElse(false);
     }
 
     private static String testOnlyTarget(
-            Map<String, ClassNode> classes,
+            Map<String, ClassModel> classes,
             Set<String> testOnly,
             String owner,
             String name,
@@ -627,74 +635,95 @@ public class ArchitectureBoundaryTestCase {
             if (testOnly.contains(key)) {
                 return key;
             }
-            ClassNode node = classes.get(c);
-            c = node == null ? null : node.superName;
+            ClassModel model = classes.get(c);
+            c =
+                    model == null
+                            ? null
+                            : model.superclass().map(ClassEntry::asInternalName).orElse(null);
         }
         return null;
     }
 
     @Test
     public void testOnlyMembersCalledFromTestsOnly() throws Exception {
-        Map<String, ClassNode> classes = productionClasses();
+        Map<String, ClassModel> classes = productionClasses();
         Assertions.assertFalse(classes.isEmpty());
         Set<String> testOnly = new HashSet<>();
         Set<String> testOnlyNames = new HashSet<>();
-        for (ClassNode cls : classes.values()) {
-            for (MethodNode method : cls.methods) {
+        for (ClassModel cls : classes.values()) {
+            String clsName = cls.thisClass().asInternalName();
+            for (MethodModel method : cls.methods()) {
                 if (isTestOnly(method)) {
-                    testOnly.add(cls.name + "." + method.name + method.desc);
-                    testOnlyNames.add(
-                            cls.name + "." + (method.name.equals("<init>") ? "new" : method.name));
+                    String mName = method.methodName().stringValue();
+                    String mDesc = method.methodType().stringValue();
+                    testOnly.add(clsName + "." + mName + mDesc);
+                    testOnlyNames.add(clsName + "." + (mName.equals("<init>") ? "new" : mName));
                 }
             }
         }
         List<String> violations = new ArrayList<>();
-        for (ClassNode cls : classes.values()) {
-            for (MethodNode method : cls.methods) {
+        for (ClassModel cls : classes.values()) {
+            String clsName = cls.thisClass().asInternalName();
+            for (MethodModel method : cls.methods()) {
                 if (isTestOnly(method)) {
                     continue;
                 }
-                String[] lambda = method.name.split("\\$");
+                String mName = method.methodName().stringValue();
+                String mDesc = method.methodType().stringValue();
+                String[] lambda = mName.split("\\$");
                 if (lambda.length == 3
                         && lambda[0].equals("lambda")
-                        && testOnlyNames.contains(cls.name + "." + lambda[1])) {
+                        && testOnlyNames.contains(clsName + "." + lambda[1])) {
                     continue;
                 }
-                for (AbstractInsnNode insn : method.instructions) {
-                    List<String> targets = new ArrayList<>();
-                    if (insn instanceof MethodInsnNode call) {
-                        targets.add(
-                                testOnlyTarget(
-                                        classes, testOnly, call.owner, call.name, call.desc));
-                    } else if (insn instanceof InvokeDynamicInsnNode indy) {
-                        for (Object arg : indy.bsmArgs) {
-                            if (arg instanceof Handle handle) {
-                                targets.add(
-                                        testOnlyTarget(
-                                                classes,
-                                                testOnly,
-                                                handle.getOwner(),
-                                                handle.getName(),
-                                                handle.getDesc()));
+                method.code()
+                        .ifPresent(code -> {
+                            for (CodeElement elem : code) {
+                                List<String> targets = new ArrayList<>();
+                                if (elem instanceof InvokeInstruction call) {
+                                    targets.add(
+                                            testOnlyTarget(
+                                                    classes,
+                                                    testOnly,
+                                                    call.owner().asInternalName(),
+                                                    call.name().stringValue(),
+                                                    call.type().stringValue()));
+                                } else if (elem instanceof InvokeDynamicInstruction indy) {
+                                    for (LoadableConstantEntry arg :
+                                            indy.invokedynamic().bootstrap().arguments()) {
+                                        if (arg instanceof MethodHandleEntry handle) {
+                                            MemberRefEntry ref = handle.reference();
+                                            targets.add(
+                                                    testOnlyTarget(
+                                                            classes,
+                                                            testOnly,
+                                                            ref.owner().asInternalName(),
+                                                            ref.name().stringValue(),
+                                                            ref.type().stringValue()));
+                                        }
+                                    }
+                                } else if (elem
+                                                instanceof
+                                                ConstantInstruction.LoadConstantInstruction ldc
+                                        && ldc.constantEntry()
+                                                instanceof MethodHandleEntry handle) {
+                                    MemberRefEntry ref = handle.reference();
+                                    targets.add(
+                                            testOnlyTarget(
+                                                    classes,
+                                                    testOnly,
+                                                    ref.owner().asInternalName(),
+                                                    ref.name().stringValue(),
+                                                    ref.type().stringValue()));
+                                }
+                                for (String target : targets) {
+                                    if (target != null) {
+                                        violations.add(
+                                                clsName + "." + mName + mDesc + " -> " + target);
+                                    }
+                                }
                             }
-                        }
-                    } else if (insn instanceof LdcInsnNode ldc
-                            && ldc.cst instanceof Handle handle) {
-                        targets.add(
-                                testOnlyTarget(
-                                        classes,
-                                        testOnly,
-                                        handle.getOwner(),
-                                        handle.getName(),
-                                        handle.getDesc()));
-                    }
-                    for (String target : targets) {
-                        if (target != null) {
-                            violations.add(
-                                    cls.name + "." + method.name + method.desc + " -> " + target);
-                        }
-                    }
-                }
+                        });
             }
         }
         Assertions.assertEquals(

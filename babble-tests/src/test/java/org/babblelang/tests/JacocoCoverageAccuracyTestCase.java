@@ -1,6 +1,14 @@
 package org.babblelang.tests;
 
 import java.io.IOException;
+import java.lang.classfile.ClassFile;
+import java.lang.classfile.ClassModel;
+import java.lang.classfile.CodeElement;
+import java.lang.classfile.MethodModel;
+import java.lang.classfile.Opcode;
+import java.lang.classfile.instruction.FieldInstruction;
+import java.lang.classfile.instruction.LineNumber;
+import java.lang.reflect.AccessFlag;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -28,13 +36,6 @@ import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.objectweb.asm.ClassReader;
-import org.objectweb.asm.Opcodes;
-import org.objectweb.asm.tree.AbstractInsnNode;
-import org.objectweb.asm.tree.ClassNode;
-import org.objectweb.asm.tree.FieldInsnNode;
-import org.objectweb.asm.tree.LineNumberNode;
-import org.objectweb.asm.tree.MethodNode;
 
 /**
  * End-to-end verification that stock JaCoCo ({@code -javaagent:org.jacoco.agent-*-runtime.jar} with
@@ -780,73 +781,83 @@ public class JacocoCoverageAccuracyTestCase {
                             .findFirst()
                             .orElseThrow();
         }
-        ClassNode cn = new ClassNode();
-        new ClassReader(Files.readAllBytes(scriptClassFile)).accept(cn, 0);
+        ClassFile cf = ClassFile.of();
+        ClassModel cm = cf.parse(scriptClassFile);
 
         Assertions.assertTrue(
-                cn.methods.stream()
-                        .noneMatch(m -> m.name.startsWith("cls$") && m.name.endsWith("$Vec2")),
+                cm.methods().stream()
+                        .noneMatch(m ->
+                                m.methodName().stringValue().startsWith("cls$")
+                                        && m.methodName().stringValue().endsWith("$Vec2")),
                 "cls$*$Vec2 should be retired in favor of SiteConstants.constructorBody");
         Assertions.assertTrue(
-                cn.methods.stream()
-                        .noneMatch(m -> m.name.startsWith("cls$") && m.name.endsWith("$Scaled")),
+                cm.methods().stream()
+                        .noneMatch(m ->
+                                m.methodName().stringValue().startsWith("cls$")
+                                        && m.methodName().stringValue().endsWith("$Scaled")),
                 "cls$*$Scaled should be retired in favor of SiteConstants.constructorBody");
         Assertions.assertTrue(
-                cn.methods.stream()
-                        .noneMatch(m -> m.name.startsWith("cls$") && m.name.contains("$Derived")),
+                cm.methods().stream()
+                        .noneMatch(m ->
+                                m.methodName().stringValue().startsWith("cls$")
+                                        && m.methodName().stringValue().contains("$Derived")),
                 "cls$*$Derived$<k> should be retired in favor of SiteConstants.constructorBody");
 
-        ClassNode scaledCn = new ClassNode();
-        new ClassReader(Files.readAllBytes(scaledClassFile)).accept(scaledCn, 0);
-        MethodNode scaledNew =
-                scaledCn.methods.stream()
-                        .filter(m -> m.name.equals("$new"))
+        ClassModel scaledCm = cf.parse(scaledClassFile);
+        MethodModel scaledNew =
+                scaledCm.methods().stream()
+                        .filter(m -> m.methodName().stringValue().equals("$new"))
                         .findFirst()
                         .orElseThrow();
-        Assertions.assertEquals(
-                0,
-                scaledNew.access & Opcodes.ACC_SYNTHETIC,
+        Assertions.assertFalse(
+                scaledNew.flags().has(AccessFlag.SYNTHETIC),
                 "Scaled.$new has a default parameter expression so must not be ACC_SYNTHETIC");
 
-        ClassNode derivedCn = new ClassNode();
-        new ClassReader(Files.readAllBytes(derivedClassFile)).accept(derivedCn, 0);
-        MethodNode derivedInit =
-                derivedCn.methods.stream()
-                        .filter(m -> m.name.equals("<init>"))
+        ClassModel derivedCm = cf.parse(derivedClassFile);
+        MethodModel derivedInit =
+                derivedCm.methods().stream()
+                        .filter(m -> m.methodName().stringValue().equals("<init>"))
                         .findFirst()
                         .orElseThrow();
         assertNoMethodConstantGetstatic(derivedInit);
-        for (AbstractInsnNode insn = derivedInit.instructions.getFirst();
-                insn != null;
-                insn = insn.getNext()) {
-            if (insn instanceof LineNumberNode lnn) {
-                Assertions.assertNotEquals(
-                        41,
-                        lnn.line,
-                        "Derived.<init> must not emit a line number for static method def line 41");
-            }
-        }
-        MethodNode derivedNew1 =
-                derivedCn.methods.stream()
-                        .filter(m -> m.name.equals("$new$1"))
+        derivedInit
+                .code()
+                .ifPresent(code -> {
+                    for (CodeElement elem : code) {
+                        if (elem instanceof LineNumber ln) {
+                            Assertions.assertNotEquals(
+                                    41,
+                                    ln.line(),
+                                    "Derived.<init> must not emit a line number for static method def line 41");
+                        }
+                    }
+                });
+        MethodModel derivedNew1 =
+                derivedCm.methods().stream()
+                        .filter(m -> m.methodName().stringValue().equals("$new$1"))
                         .findFirst()
                         .orElseThrow();
-        Assertions.assertEquals(
-                0,
-                derivedNew1.access & Opcodes.ACC_SYNTHETIC,
+        Assertions.assertFalse(
+                derivedNew1.flags().has(AccessFlag.SYNTHETIC),
                 "Derived.$new$1 holds user delegating init code so must not be ACC_SYNTHETIC");
     }
 
-    private static void assertNoMethodConstantGetstatic(MethodNode mn) {
-        for (AbstractInsnNode insn = mn.instructions.getFirst();
-                insn != null;
-                insn = insn.getNext()) {
-            if (insn instanceof FieldInsnNode fin && fin.getOpcode() == Opcodes.GETSTATIC) {
-                Assertions.assertFalse(
-                        fin.desc.equals("Lorg/babblelang/runtime/jvm/CompiledMethod;")
-                                || fin.desc.equals("Lorg/babblelang/runtime/jvm/OverloadSet;"),
-                        mn.name + " should not emit dead GETSTATIC for " + fin.name);
-            }
-        }
+    private static void assertNoMethodConstantGetstatic(MethodModel mm) {
+        mm.code()
+                .ifPresent(code -> {
+                    for (CodeElement elem : code) {
+                        if (elem instanceof FieldInstruction fin
+                                && fin.opcode() == Opcode.GETSTATIC) {
+                            String desc = fin.type().stringValue();
+                            Assertions.assertFalse(
+                                    desc.equals("Lorg/babblelang/runtime/jvm/CompiledMethod;")
+                                            || desc.equals(
+                                                    "Lorg/babblelang/runtime/jvm/OverloadSet;"),
+                                    mm.methodName().stringValue()
+                                            + " should not emit dead GETSTATIC for "
+                                            + fin.name().stringValue());
+                        }
+                    }
+                });
     }
 }

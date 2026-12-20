@@ -18,7 +18,6 @@ import java.util.jar.JarFile;
 import java.util.stream.Stream;
 import org.babblelang.engine.BabbleScriptEngine;
 import org.babblelang.parser.BabbleParser;
-import org.objectweb.asm.Type;
 
 /**
  * Validation of the curated axioms: the BIP019 §3.4 canonical order of an axiom source, and that
@@ -289,14 +288,14 @@ public final class CuratedAxiomValidation {
                             if (jm.isBridge() || jm.isSynthetic()) {
                                 continue;
                             }
-                            String actualRet = Type.getDescriptor(jm.getReturnType());
+                            String actualRet = jm.getReturnType().descriptorString();
                             if (!m.returnDescriptor().equals(actualRet)) {
                                 errors.add(
                                         "Curated return-only axiom return type mismatch on "
                                                 + cls.getName()
                                                 + "."
                                                 + m.name()
-                                                + Type.getMethodDescriptor(jm)
+                                                + JvmDescriptors.methodDescriptor(jm)
                                                 + ": expected "
                                                 + m.returnDescriptor()
                                                 + ", actual "

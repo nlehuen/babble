@@ -37,7 +37,7 @@ abstract class AbstractBabbleMojo extends AbstractMojo {
     @Parameter(property = "babble.debug", defaultValue = "false")
     protected boolean debug;
 
-    /** Run {@code HirVerifier} and ASM {@code CheckClassAdapter} on emitted classes. */
+    /** Run {@code HirVerifier} and {@code java.lang.classfile} verification on emitted classes. */
     @Parameter(property = "babble.verify", defaultValue = "false")
     protected boolean verify;
 

@@ -22,6 +22,12 @@ import java.io.InputStreamReader;
 import java.io.PrintWriter;
 import java.io.StringReader;
 import java.io.StringWriter;
+import java.lang.classfile.Attributes;
+import java.lang.classfile.ClassFile;
+import java.lang.classfile.ClassModel;
+import java.lang.classfile.MethodModel;
+import java.lang.classfile.attribute.CodeAttribute;
+import java.lang.classfile.attribute.LocalVariableInfo;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -46,11 +52,6 @@ import org.babblelang.engine.DiagnosticScriptException;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.objectweb.asm.ClassReader;
-import org.objectweb.asm.ClassVisitor;
-import org.objectweb.asm.Label;
-import org.objectweb.asm.MethodVisitor;
-import org.objectweb.asm.Opcodes;
 
 /**
  * Verifies {@code BIP062-I4} JVM debug-profile metadata: {@code LocalVariableTable}, JSR-45 SMAP
@@ -487,42 +488,31 @@ public class JvmDebugMetadataTestCase {
 
     private static Map<String, List<String>> readLocalVariables(byte[] classBytes) {
         Map<String, List<String>> result = new LinkedHashMap<>();
-        new ClassReader(classBytes)
-                .accept(
-                        new ClassVisitor(Opcodes.ASM9) {
-                            @Override
-                            public MethodVisitor visitMethod(
-                                    int access, String name, String desc, String sig, String[] ex) {
-                                return new MethodVisitor(Opcodes.ASM9) {
-                                    @Override
-                                    public void visitLocalVariable(
-                                            String vn,
-                                            String vd,
-                                            String vs,
-                                            Label start,
-                                            Label end,
-                                            int idx) {
-                                        result.computeIfAbsent(name, k -> new ArrayList<>())
-                                                .add(vn);
-                                    }
-                                };
-                            }
-                        },
-                        0);
+        ClassModel cm = ClassFile.of().parse(classBytes);
+        for (MethodModel m : cm.methods()) {
+            String name = m.methodName().stringValue();
+            m.code()
+                    .ifPresent(code -> {
+                        if (code instanceof CodeAttribute ca) {
+                            ca.findAttribute(Attributes.localVariableTable())
+                                    .ifPresent(lvt -> {
+                                        List<String> names =
+                                                result.computeIfAbsent(
+                                                        name, k -> new ArrayList<>());
+                                        for (LocalVariableInfo lv : lvt.localVariables()) {
+                                            names.add(lv.name().stringValue());
+                                        }
+                                    });
+                        }
+                    });
+        }
         return result;
     }
 
     private static String readSmap(byte[] classBytes) {
-        String[] smap = {null};
-        new ClassReader(classBytes)
-                .accept(
-                        new ClassVisitor(Opcodes.ASM9) {
-                            @Override
-                            public void visitSource(String source, String debug) {
-                                smap[0] = debug;
-                            }
-                        },
-                        0);
-        return smap[0];
+        ClassModel cm = ClassFile.of().parse(classBytes);
+        return cm.findAttribute(Attributes.sourceDebugExtension())
+                .map(attr -> new String(attr.contents(), StandardCharsets.UTF_8))
+                .orElse(null);
     }
 }

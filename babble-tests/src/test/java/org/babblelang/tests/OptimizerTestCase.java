@@ -2,8 +2,16 @@ package org.babblelang.tests;
 
 import java.io.ByteArrayOutputStream;
 import java.io.PrintStream;
-import java.io.PrintWriter;
-import java.io.StringWriter;
+import java.lang.classfile.ClassFile;
+import java.lang.classfile.ClassModel;
+import java.lang.classfile.CodeElement;
+import java.lang.classfile.Instruction;
+import java.lang.classfile.MethodModel;
+import java.lang.classfile.Opcode;
+import java.lang.classfile.instruction.ConstantInstruction;
+import java.lang.classfile.instruction.InvokeDynamicInstruction;
+import java.lang.classfile.instruction.InvokeInstruction;
+import java.lang.classfile.instruction.NewObjectInstruction;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -19,6 +27,7 @@ import org.antlr.v4.runtime.CharStreams;
 import org.babblelang.analysis.BlockScopes;
 import org.babblelang.analysis.ScopeAnalysis;
 import org.babblelang.backend.jvm.CompiledBabbleScript;
+import org.babblelang.backend.jvm.Debugging;
 import org.babblelang.compiler.BabbleCompiler;
 import org.babblelang.compiler.Babblec;
 import org.babblelang.engine.BabbleScriptEngine;
@@ -35,21 +44,13 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.api.parallel.ResourceLock;
 import org.junit.jupiter.api.parallel.Resources;
-import org.objectweb.asm.ClassReader;
-import org.objectweb.asm.Opcodes;
-import org.objectweb.asm.tree.ClassNode;
-import org.objectweb.asm.tree.InvokeDynamicInsnNode;
-import org.objectweb.asm.tree.LdcInsnNode;
-import org.objectweb.asm.tree.MethodInsnNode;
-import org.objectweb.asm.tree.MethodNode;
-import org.objectweb.asm.util.CheckClassAdapter;
 
 /**
  * Soundness, API/plumbing, {@code babblec} AOT cross-module inlining, error line-number fidelity,
- * and ASM bytecode inspection tests for the {@code BIP014} / {@code BIP027-I2} HIR optimizer
- * ({@code HirEGraphSimplifyPass}, {@code InlinePass}, {@code HirDcePass}, {@code HirLicmPass},
- * {@code ScalarReplacePass}, {@code FbipReusePass}). Canonical {@code -O0} vs. {@code -O1} HIR
- * goldens live in {@code babble-tests/src/test/batest/compiler/*.batest.md} ({@code BIP029}).
+ * and bytecode inspection tests for the {@code BIP014} / {@code BIP027-I2} HIR optimizer ({@code
+ * HirEGraphSimplifyPass}, {@code InlinePass}, {@code HirDcePass}, {@code HirLicmPass}, {@code
+ * ScalarReplacePass}, {@code FbipReusePass}). Canonical {@code -O0} vs. {@code -O1} HIR goldens
+ * live in {@code babble-tests/src/test/batest/compiler/*.batest.md} ({@code BIP029}).
  */
 public class OptimizerTestCase {
 
@@ -87,13 +88,7 @@ public class OptimizerTestCase {
         CompiledScript script = engine.compile(source);
         if (script instanceof CompiledBabbleScript cbs) {
             for (byte[] bytes : cbs.getClasses().values()) {
-                StringWriter sw = new StringWriter();
-                CheckClassAdapter.verify(
-                        new ClassReader(bytes),
-                        cbs.getScriptClass().getClassLoader(),
-                        false,
-                        new PrintWriter(sw));
-                Assertions.assertEquals("", sw.toString(), "Bytecode verification failed:\n" + sw);
+                Debugging.verify(bytes, cbs.getScriptClass().getClassLoader());
             }
         }
         return script.eval(new SimpleBindings());
@@ -404,16 +399,8 @@ public class OptimizerTestCase {
         CompiledScript cs = engine.compile(source);
         Assertions.assertEquals(41, cs.eval(new SimpleBindings()));
         byte[] bytes = ((org.babblelang.backend.jvm.CompiledBabbleScript) cs).getClassBytes();
-        ClassNode cn = new ClassNode();
-        new ClassReader(bytes).accept(cn, 0);
-        MethodNode calc =
-                cn.methods.stream().filter(m -> m.name.equals("calc")).findFirst().orElseThrow();
-        List<String> calls = new ArrayList<>();
-        for (var insn = calc.instructions.getFirst(); insn != null; insn = insn.getNext()) {
-            if (insn instanceof MethodInsnNode mi) {
-                calls.add(mi.owner + "." + mi.name);
-            }
-        }
+        ClassModel cm = ClassFile.of().parse(bytes);
+        List<String> calls = methodCalls(cm, "calc");
         Assertions.assertTrue(
                 calls.isEmpty(),
                 "Expected resolved overload alternative to be inlined into calc, got calls: "
@@ -429,15 +416,20 @@ public class OptimizerTestCase {
         engine.put(BabbleCompiler.OPT_LEVEL, 1);
         CompiledScript cs = engine.compile(deadCatch);
         Assertions.assertEquals(42, cs.eval(new SimpleBindings()));
-        ClassNode cn = new ClassNode();
-        new ClassReader(((org.babblelang.backend.jvm.CompiledBabbleScript) cs).getClassBytes())
-                .accept(cn, 0);
-        MethodNode fMethod =
-                cn.methods.stream().filter(m -> m.name.equals("f")).findFirst().orElseThrow();
+        ClassModel cm =
+                ClassFile.of()
+                        .parse(
+                                ((org.babblelang.backend.jvm.CompiledBabbleScript) cs)
+                                        .getClassBytes());
+        MethodModel fMethod =
+                cm.methods().stream()
+                        .filter(m -> m.methodName().stringValue().equals("f"))
+                        .findFirst()
+                        .orElseThrow();
         Assertions.assertTrue(
-                fMethod.tryCatchBlocks.isEmpty(),
+                fMethod.code().orElseThrow().exceptionHandlers().isEmpty(),
                 "Expected -O1 HirDcePass to eliminate dead catch on pure nothrow try, got "
-                        + fMethod.tryCatchBlocks);
+                        + fMethod.code().orElseThrow().exceptionHandlers());
 
         // 2. Dead code after throw is eliminated and LICM does not hoist a throwing expression out
         // of try
@@ -465,20 +457,12 @@ public class OptimizerTestCase {
                         + "caller(5)";
         CompiledScript cs3 = engine.compile(inlineTry);
         Assertions.assertEquals(6, cs3.eval(new SimpleBindings()));
-        ClassNode cn3 = new ClassNode();
-        new ClassReader(((org.babblelang.backend.jvm.CompiledBabbleScript) cs3).getClassBytes())
-                .accept(cn3, 0);
-        MethodNode wrapped =
-                cn3.methods.stream()
-                        .filter(m -> m.name.equals("wrapped"))
-                        .findFirst()
-                        .orElseThrow();
-        List<String> wrappedCalls = new ArrayList<>();
-        for (var insn = wrapped.instructions.getFirst(); insn != null; insn = insn.getNext()) {
-            if (insn instanceof MethodInsnNode mi) {
-                wrappedCalls.add(mi.owner + "." + mi.name);
-            }
-        }
+        ClassModel cm3 =
+                ClassFile.of()
+                        .parse(
+                                ((org.babblelang.backend.jvm.CompiledBabbleScript) cs3)
+                                        .getClassBytes());
+        List<String> wrappedCalls = methodCalls(cm3, "wrapped");
         Assertions.assertTrue(
                 wrappedCalls.stream().noneMatch(c -> c.contains("inc")),
                 "Expected helper inc to be inlined into try body, got: " + wrappedCalls);
@@ -514,21 +498,19 @@ public class OptimizerTestCase {
         engine.put(BabbleScriptEngine.MODE, "compile");
         engine.put(BabbleCompiler.OPT_LEVEL, 1);
         CompiledBabbleScript cs = (CompiledBabbleScript) engine.compile(src);
-        ClassNode cn = new ClassNode();
-        new ClassReader(cs.getClassBytes()).accept(cn, 0);
-        MethodNode run =
-                cn.methods.stream()
-                        .filter(m -> m.name.equals("fn$0$run"))
+        ClassModel cm = ClassFile.of().parse(cs.getClassBytes());
+        MethodModel run =
+                cm.methods().stream()
+                        .filter(m -> m.methodName().stringValue().equals("fn$0$run"))
                         .findFirst()
                         .orElseThrow();
         List<String> calls = new ArrayList<>();
         List<String> news = new ArrayList<>();
-        for (var insn = run.instructions.getFirst(); insn != null; insn = insn.getNext()) {
-            if (insn instanceof MethodInsnNode mi) {
-                calls.add(mi.owner + "." + mi.name);
-            } else if (insn instanceof org.objectweb.asm.tree.TypeInsnNode ti
-                    && ti.getOpcode() == org.objectweb.asm.Opcodes.NEW) {
-                news.add(ti.desc);
+        for (CodeElement elem : run.code().orElseThrow()) {
+            if (elem instanceof InvokeInstruction mi) {
+                calls.add(mi.owner().asInternalName() + "." + mi.name().stringValue());
+            } else if (elem instanceof NewObjectInstruction ni) {
+                news.add(ni.className().asInternalName());
             }
         }
         Assertions.assertTrue(
@@ -576,33 +558,25 @@ public class OptimizerTestCase {
         engine.put(BabbleScriptEngine.MODE, "compile");
         engine.put(BabbleCompiler.OPT_LEVEL, 1);
         CompiledBabbleScript cs = (CompiledBabbleScript) engine.compile(src);
-        ClassNode cn = new ClassNode();
-        new ClassReader(cs.getClassBytes()).accept(cn, 0);
-        MethodNode unboxed =
-                cn.methods.stream()
-                        .filter(m -> m.name.endsWith("$unboxed"))
+        ClassModel cm = ClassFile.of().parse(cs.getClassBytes());
+        MethodModel unboxed =
+                cm.methods().stream()
+                        .filter(m -> m.methodName().stringValue().endsWith("$unboxed"))
                         .findFirst()
                         .orElseThrow(() ->
                                 new AssertionError(
                                         "Expected $unboxed method, got: "
-                                                + cn.methods.stream()
-                                                        .map(m -> m.name + m.desc)
+                                                + cm.methods().stream()
+                                                        .map(m ->
+                                                                m.methodName().stringValue()
+                                                                        + m.methodType()
+                                                                                .stringValue())
                                                         .toList()));
         Assertions.assertTrue(
-                unboxed.desc.endsWith("DDDDDD)D"),
-                "Expected 6 unboxed doubles, got: " + unboxed.desc);
+                unboxed.methodType().stringValue().endsWith("DDDDDD)D"),
+                "Expected 6 unboxed doubles, got: " + unboxed.methodType().stringValue());
 
-        MethodNode run =
-                cn.methods.stream()
-                        .filter(m -> m.name.equals("fn$1$run"))
-                        .findFirst()
-                        .orElseThrow();
-        List<String> runCalls = new ArrayList<>();
-        for (var insn = run.instructions.getFirst(); insn != null; insn = insn.getNext()) {
-            if (insn instanceof MethodInsnNode mi) {
-                runCalls.add(mi.owner + "." + mi.name);
-            }
-        }
+        List<String> runCalls = methodCalls(cm, "fn$1$run");
         Assertions.assertTrue(
                 runCalls.stream().anyMatch(c -> c.endsWith("$unboxed")),
                 "Expected run to call $unboxed, got: " + runCalls);
@@ -659,22 +633,21 @@ public class OptimizerTestCase {
         engine.put(BabbleScriptEngine.MODE, "compile");
         engine.put(BabbleCompiler.OPT_LEVEL, 1);
         CompiledBabbleScript cs = (CompiledBabbleScript) engine.compile(src);
-        ClassNode cn = new ClassNode();
-        new ClassReader(cs.getClassBytes()).accept(cn, 0);
+        ClassModel cm = ClassFile.of().parse(cs.getClassBytes());
 
-        List<String> listCalls = methodCalls(cn, "reuseList");
+        List<String> listCalls = methodCalls(cm, "reuseList");
         Assertions.assertTrue(
                 listCalls.contains("org/babblelang/runtime/jvm/CoreCollections.listReuseOrCopy"),
                 "Expected listReuseOrCopy in reuseList, got: " + listCalls);
-        List<String> setCalls = methodCalls(cn, "reuseSet");
+        List<String> setCalls = methodCalls(cm, "reuseSet");
         Assertions.assertTrue(
                 setCalls.contains("org/babblelang/runtime/jvm/CoreCollections.setReuseOrCopy"),
                 "Expected setReuseOrCopy in reuseSet, got: " + setCalls);
-        List<String> mapCalls = methodCalls(cn, "reuseMap");
+        List<String> mapCalls = methodCalls(cm, "reuseMap");
         Assertions.assertTrue(
                 mapCalls.contains("org/babblelang/runtime/jvm/CoreCollections.mapReuseOrCopy"),
                 "Expected mapReuseOrCopy in reuseMap, got: " + mapCalls);
-        List<String> holderCalls = methodCalls(cn, "bumpHolder");
+        List<String> holderCalls = methodCalls(cm, "bumpHolder");
         Assertions.assertTrue(
                 holderCalls.stream().noneMatch(c -> c.endsWith(".$new")),
                 "Expected in-place RecordReuse (no $new) in bumpHolder, got: " + holderCalls);
@@ -764,9 +737,8 @@ public class OptimizerTestCase {
                 hirStages.contains("final"), "Expected HIR final snapshot: " + hirStages);
         Object res = cs.eval();
         Assertions.assertEquals(45.5, ((Number) res).doubleValue(), 1e-9);
-        ClassNode cn = new ClassNode();
-        new ClassReader(cs.getClassBytes()).accept(cn, 0);
-        List<String> calls = methodCalls(cn, "f");
+        ClassModel cm = ClassFile.of().parse(cs.getClassBytes());
+        List<String> calls = methodCalls(cm, "f");
         long absCalls = calls.stream().filter(c -> c.equals("java/lang/Math.abs")).count();
         Assertions.assertEquals(
                 1,
@@ -822,20 +794,19 @@ public class OptimizerTestCase {
         CompiledBabbleScript cs = (CompiledBabbleScript) engine.compile(code);
         Assertions.assertEquals(8.0, ((Number) cs.eval()).doubleValue(), 1e-9);
 
-        ClassNode cn = new ClassNode();
-        new ClassReader(cs.getClassBytes()).accept(cn, 0);
-        MethodNode mn =
-                cn.methods.stream()
-                        .filter(m -> m.name.endsWith("$run"))
+        ClassModel cm = ClassFile.of().parse(cs.getClassBytes());
+        MethodModel mm =
+                cm.methods().stream()
+                        .filter(m -> m.methodName().stringValue().endsWith("$run"))
                         .findFirst()
                         .orElseThrow(() -> new AssertionError("Missing $run method"));
         List<String> calls = new ArrayList<>();
         int typedCalls = 0;
-        for (var insn = mn.instructions.getFirst(); insn != null; insn = insn.getNext()) {
-            if (insn instanceof MethodInsnNode mi) {
-                calls.add(mi.owner + "." + mi.name);
-            } else if (insn instanceof InvokeDynamicInsnNode indy
-                    && "typedCall".equals(indy.name)) {
+        for (CodeElement elem : mm.code().orElseThrow()) {
+            if (elem instanceof InvokeInstruction mi) {
+                calls.add(mi.owner().asInternalName() + "." + mi.name().stringValue());
+            } else if (elem instanceof InvokeDynamicInstruction indy
+                    && "typedCall".equals(indy.name().stringValue())) {
                 typedCalls++;
             }
         }
@@ -882,34 +853,41 @@ public class OptimizerTestCase {
         Assertions.assertEquals(
                 ((Number) cs1.eval()).doubleValue(), ((Number) cs2.eval()).doubleValue(), 1e-12);
 
-        ClassNode cn1 = new ClassNode();
-        new ClassReader(cs1.getClassBytes()).accept(cn1, 0);
-        MethodNode mn1 =
-                cn1.methods.stream().filter(m -> m.name.equals("kernel")).findFirst().orElseThrow();
+        ClassModel cm1 = ClassFile.of().parse(cs1.getClassBytes());
+        MethodModel mm1 =
+                cm1.methods().stream()
+                        .filter(m -> m.methodName().stringValue().equals("kernel"))
+                        .findFirst()
+                        .orElseThrow();
 
-        ClassNode cn2 = new ClassNode();
-        new ClassReader(cs2.getClassBytes()).accept(cn2, 0);
-        MethodNode mn2 =
-                cn2.methods.stream().filter(m -> m.name.equals("kernel")).findFirst().orElseThrow();
+        ClassModel cm2 = ClassFile.of().parse(cs2.getClassBytes());
+        MethodModel mm2 =
+                cm2.methods().stream()
+                        .filter(m -> m.methodName().stringValue().equals("kernel"))
+                        .findFirst()
+                        .orElseThrow();
 
         boolean sawDconst0 = false;
         boolean sawDconst1 = false;
         boolean sawPop = false;
         int realInsns1 = 0;
         int realInsns2 = 0;
-        for (var insn = mn1.instructions.getFirst(); insn != null; insn = insn.getNext()) {
-            if (insn.getOpcode() >= 0) realInsns1++;
+        for (CodeElement elem : mm1.code().orElseThrow()) {
+            if (elem instanceof Instruction) realInsns1++;
         }
-        for (var insn = mn2.instructions.getFirst(); insn != null; insn = insn.getNext()) {
-            int op = insn.getOpcode();
-            if (op >= 0) realInsns2++;
-            if (op == Opcodes.DCONST_0) sawDconst0 = true;
-            if (op == Opcodes.DCONST_1) sawDconst1 = true;
-            if (op == Opcodes.POP) sawPop = true;
-            if (insn instanceof LdcInsnNode ldc && ldc.cst instanceof Double d) {
-                Assertions.assertFalse(
-                        Double.doubleToRawLongBits(d) == 0L || d == 1.0d,
-                        "Expected DCONST_0/DCONST_1 instead of LDC for " + d);
+        for (CodeElement elem : mm2.code().orElseThrow()) {
+            if (elem instanceof Instruction insn) {
+                realInsns2++;
+                Opcode op = insn.opcode();
+                if (op == Opcode.DCONST_0) sawDconst0 = true;
+                if (op == Opcode.DCONST_1) sawDconst1 = true;
+                if (op == Opcode.POP) sawPop = true;
+                if (insn instanceof ConstantInstruction.LoadConstantInstruction ldc
+                        && ldc.constantValue() instanceof Double d) {
+                    Assertions.assertFalse(
+                            Double.doubleToRawLongBits(d) == 0L || d == 1.0d,
+                            "Expected DCONST_0/DCONST_1 instead of LDC for " + d);
+                }
             }
         }
         Assertions.assertTrue(
@@ -941,16 +919,15 @@ public class OptimizerTestCase {
         CompiledBabbleScript cs = (CompiledBabbleScript) engine.compile(code);
         Assertions.assertEquals(47, ((Number) cs.eval()).intValue());
 
-        ClassNode cn = new ClassNode();
-        new ClassReader(cs.getClassBytes()).accept(cn, 0);
+        ClassModel cm = ClassFile.of().parse(cs.getClassBytes());
 
         String unboxBoxMethod =
-                cn.methods.stream()
-                        .map(m -> m.name)
+                cm.methods().stream()
+                        .map(m -> m.methodName().stringValue())
                         .filter(n -> n.equals("unboxBox"))
                         .findFirst()
                         .orElseThrow();
-        List<String> unboxBoxCalls = methodCalls(cn, unboxBoxMethod);
+        List<String> unboxBoxCalls = methodCalls(cm, unboxBoxMethod);
         Assertions.assertTrue(
                 unboxBoxCalls.stream()
                         .noneMatch(c ->
@@ -960,12 +937,12 @@ public class OptimizerTestCase {
                 "Expected unbox(box(a)) + CheckCast eliminated at -O2, got: " + unboxBoxCalls);
 
         String boxUnboxMethod =
-                cn.methods.stream()
-                        .map(m -> m.name)
+                cm.methods().stream()
+                        .map(m -> m.methodName().stringValue())
                         .filter(n -> n.equals("boxUnbox"))
                         .findFirst()
                         .orElseThrow();
-        List<String> boxUnboxCalls = methodCalls(cn, boxUnboxMethod);
+        List<String> boxUnboxCalls = methodCalls(cm, boxUnboxMethod);
         Assertions.assertTrue(
                 boxUnboxCalls.stream()
                         .noneMatch(c ->
@@ -1015,11 +992,10 @@ public class OptimizerTestCase {
             Assertions.assertEquals(
                     expected, ((Number) cs.eval()).intValue(), "Mismatch at -O" + opt);
 
-            ClassNode cn = new ClassNode();
-            new ClassReader(cs.getClassBytes()).accept(cn, 0);
+            ClassModel cm = ClassFile.of().parse(cs.getClassBytes());
 
-            String sumCountedM = findMethod(cn, "$sumCounted");
-            List<String> sumCountedCalls = methodCalls(cn, sumCountedM);
+            String sumCountedM = findMethod(cm, "$sumCounted");
+            List<String> sumCountedCalls = methodCalls(cm, sumCountedM);
             Assertions.assertTrue(
                     sumCountedCalls.stream()
                             .noneMatch(c -> c.contains("Range") || c.contains("Iterator")),
@@ -1028,8 +1004,8 @@ public class OptimizerTestCase {
                             + " sumCounted must allocate zero Range/Iterator, got: "
                             + sumCountedCalls);
 
-            String sumSteppedM = findMethod(cn, "$sumSteppedRev");
-            List<String> sumSteppedCalls = methodCalls(cn, sumSteppedM);
+            String sumSteppedM = findMethod(cm, "$sumSteppedRev");
+            List<String> sumSteppedCalls = methodCalls(cm, sumSteppedM);
             Assertions.assertTrue(
                     sumSteppedCalls.stream()
                             .noneMatch(c ->
@@ -1041,8 +1017,8 @@ public class OptimizerTestCase {
                             + " sumSteppedRev must allocate zero Range/Iterator, got: "
                             + sumSteppedCalls);
 
-            String inBoundsM = findMethod(cn, "$inBounds");
-            List<String> inBoundsCalls = methodCalls(cn, inBoundsM);
+            String inBoundsM = findMethod(cm, "$inBounds");
+            List<String> inBoundsCalls = methodCalls(cm, inBoundsM);
             Assertions.assertTrue(
                     inBoundsCalls.stream().noneMatch(c -> c.contains("Range")),
                     "-O"
@@ -1050,34 +1026,34 @@ public class OptimizerTestCase {
                             + " inBounds must deforest Range.contains completely, got: "
                             + inBoundsCalls);
 
-            String pow2M = findMethod(cn, "$pow2Ops");
-            List<String> pow2Calls = methodCalls(cn, pow2M);
+            String pow2M = findMethod(cm, "$pow2Ops");
+            List<String> pow2Calls = methodCalls(cm, pow2M);
             Assertions.assertTrue(
                     pow2Calls.stream().noneMatch(c -> c.startsWith("java/lang/Math.floor")),
                     "-O" + opt + " pow2Ops must not call Math.floor*, got: " + pow2Calls);
-            List<Integer> pow2Ops = methodOpcodes(cn, pow2M);
+            List<Opcode> pow2Ops = methodOpcodes(cm, pow2M);
             Assertions.assertTrue(
-                    pow2Ops.contains(Opcodes.IAND)
-                            && pow2Ops.contains(Opcodes.ISHR)
-                            && pow2Ops.contains(Opcodes.LAND)
-                            && pow2Ops.contains(Opcodes.LSHR),
+                    pow2Ops.contains(Opcode.IAND)
+                            && pow2Ops.contains(Opcode.ISHR)
+                            && pow2Ops.contains(Opcode.LAND)
+                            && pow2Ops.contains(Opcode.LSHR),
                     "-O" + opt + " pow2Ops must emit IAND/ISHR/LAND/LSHR");
 
-            String nonNegM = findMethod(cn, "$nonNegOps");
-            List<String> nonNegCalls = methodCalls(cn, nonNegM);
+            String nonNegM = findMethod(cm, "$nonNegOps");
+            List<String> nonNegCalls = methodCalls(cm, nonNegM);
             Assertions.assertTrue(
                     nonNegCalls.stream().noneMatch(c -> c.startsWith("java/lang/Math.floor")),
                     "-O"
                             + opt
                             + " nonNegOps must emit bare IREM/IDIV without Math.floor*, got: "
                             + nonNegCalls);
-            List<Integer> nonNegOps = methodOpcodes(cn, nonNegM);
+            List<Opcode> nonNegOps = methodOpcodes(cm, nonNegM);
             Assertions.assertTrue(
-                    nonNegOps.contains(Opcodes.IREM) && nonNegOps.contains(Opcodes.IDIV),
+                    nonNegOps.contains(Opcode.IREM) && nonNegOps.contains(Opcode.IDIV),
                     "-O" + opt + " nonNegOps must emit IREM and IDIV");
 
-            String deadM = findMethod(cn, "$deadAfterDivZero");
-            List<String> deadCalls = methodCalls(cn, deadM);
+            String deadM = findMethod(cm, "$deadAfterDivZero");
+            List<String> deadCalls = methodCalls(cm, deadM);
             Assertions.assertTrue(
                     deadCalls.stream().noneMatch(c -> c.startsWith("java/lang/Math.floor")),
                     "-O"
@@ -1085,14 +1061,19 @@ public class OptimizerTestCase {
                             + " deadAfterDivZero must fold zero divisor to throw, got: "
                             + deadCalls);
             Assertions.assertTrue(
-                    methodOpcodes(cn, deadM).contains(Opcodes.ATHROW),
+                    methodOpcodes(cm, deadM).contains(Opcode.ATHROW),
                     "-O" + opt + " deadAfterDivZero must emit ATHROW");
-            MethodNode deadNode =
-                    cn.methods.stream().filter(m -> m.name.equals(deadM)).findFirst().orElseThrow();
-            for (var insn = deadNode.instructions.getFirst(); insn != null; insn = insn.getNext()) {
-                if (insn instanceof org.objectweb.asm.tree.IntInsnNode ii) {
+            MethodModel deadNode =
+                    cm.methods().stream()
+                            .filter(m -> m.methodName().stringValue().equals(deadM))
+                            .findFirst()
+                            .orElseThrow();
+            for (CodeElement elem : deadNode.code().orElseThrow()) {
+                if (elem instanceof ConstantInstruction.ArgumentConstantInstruction aci) {
                     Assertions.assertNotEquals(
-                            999, ii.operand, "-O" + opt + " dead code +999 must be pruned");
+                            999,
+                            aci.constantValue(),
+                            "-O" + opt + " dead code +999 must be pruned");
                 }
             }
         }
@@ -1152,43 +1133,42 @@ public class OptimizerTestCase {
             Assertions.assertEquals(
                     expected, ((Number) cs.eval()).intValue(), "Mismatch at -O" + opt);
 
-            ClassNode cn = new ClassNode();
-            new ClassReader(cs.getClassBytes()).accept(cn, 0);
+            ClassModel cm = ClassFile.of().parse(cs.getClassBytes());
 
-            String denseM = findMethod(cn, "$dense");
+            String denseM = findMethod(cm, "$dense");
             Assertions.assertTrue(
-                    methodOpcodes(cn, denseM).contains(Opcodes.TABLESWITCH),
+                    methodOpcodes(cm, denseM).contains(Opcode.TABLESWITCH),
                     "-O" + opt + " dense match must emit TABLESWITCH");
 
-            String sparseM = findMethod(cn, "$sparse");
+            String sparseM = findMethod(cm, "$sparse");
             Assertions.assertTrue(
-                    methodOpcodes(cn, sparseM).contains(Opcodes.LOOKUPSWITCH),
+                    methodOpcodes(cm, sparseM).contains(Opcode.LOOKUPSWITCH),
                     "-O" + opt + " sparse match must emit LOOKUPSWITCH");
 
-            String byNameM = findMethod(cn, "$byName");
+            String byNameM = findMethod(cm, "$byName");
             Assertions.assertTrue(
-                    methodOpcodes(cn, byNameM).contains(Opcodes.LOOKUPSWITCH),
+                    methodOpcodes(cm, byNameM).contains(Opcode.LOOKUPSWITCH),
                     "-O" + opt + " string match must emit hashCode LOOKUPSWITCH");
             Assertions.assertTrue(
-                    methodCalls(cn, byNameM).contains("java/lang/String.hashCode"),
+                    methodCalls(cm, byNameM).contains("java/lang/String.hashCode"),
                     "-O" + opt + " string match must call String.hashCode");
 
-            String byEnumM = findMethod(cn, "$byEnum");
+            String byEnumM = findMethod(cm, "$byEnum");
             Assertions.assertTrue(
-                    methodOpcodes(cn, byEnumM).contains(Opcodes.TABLESWITCH),
+                    methodOpcodes(cm, byEnumM).contains(Opcode.TABLESWITCH),
                     "-O" + opt + " Java enum match must emit TABLESWITCH");
             Assertions.assertTrue(
-                    methodCalls(cn, byEnumM).contains("java/nio/file/AccessMode.ordinal")
-                            || methodCalls(cn, byEnumM).contains("java/lang/Enum.ordinal"),
+                    methodCalls(cm, byEnumM).contains("java/nio/file/AccessMode.ordinal")
+                            || methodCalls(cm, byEnumM).contains("java/lang/Enum.ordinal"),
                     "-O" + opt + " Java enum match must dispatch on ordinal()");
 
-            String circleAreaM = findMethod(cn, "$circleArea");
-            List<Integer> caOps = methodOpcodes(cn, circleAreaM);
+            String circleAreaM = findMethod(cm, "$circleArea");
+            List<Opcode> caOps = methodOpcodes(cm, circleAreaM);
             Assertions.assertFalse(
-                    caOps.contains(Opcodes.NEW),
+                    caOps.contains(Opcode.NEW),
                     "-O" + opt + " circleArea must eliminate Circle record allocation via SROA");
             Assertions.assertFalse(
-                    caOps.contains(Opcodes.INSTANCEOF),
+                    caOps.contains(Opcode.INSTANCEOF),
                     "-O" + opt + " circleArea must eliminate INSTANCEOF dispatch via SROA");
         }
     }
@@ -1219,10 +1199,9 @@ public class OptimizerTestCase {
         CompiledBabbleScript cs = (CompiledBabbleScript) engine.compile(code);
         Assertions.assertEquals(13005.0, ((Number) cs.eval()).doubleValue(), 1e-9);
 
-        ClassNode cn = new ClassNode();
-        new ClassReader(cs.getClassBytes()).accept(cn, 0);
-        String runMethod = findMethod(cn, "$run");
-        List<String> calls = methodCalls(cn, runMethod);
+        ClassModel cm = ClassFile.of().parse(cs.getClassBytes());
+        String runMethod = findMethod(cm, "$run");
+        List<String> calls = methodCalls(cm, runMethod);
         Assertions.assertTrue(
                 calls.stream()
                         .noneMatch(c ->
@@ -1232,58 +1211,71 @@ public class OptimizerTestCase {
                 "Expected -O2 PipelineRewritePass to eliminate all list/iterator allocations in run, got: "
                         + calls);
         Assertions.assertFalse(
-                methodOpcodes(cn, runMethod).contains(Opcodes.NEW),
+                methodOpcodes(cm, runMethod).contains(Opcode.NEW),
                 "Expected zero NEW allocations in fused -O2 pipeline");
     }
 
-    private static String findMethod(ClassNode cn, String suffix) {
+    private static String findMethod(ClassModel cm, String suffix) {
         String plain = suffix.startsWith("$") ? suffix.substring(1) : suffix;
-        return cn.methods.stream()
-                .filter(m ->
-                        m.name.endsWith(suffix)
-                                || (m.name.equals(plain) && !m.desc.contains("ScriptRuntime")))
-                .map(m -> m.name)
+        return cm.methods().stream()
+                .filter(m -> {
+                    String name = m.methodName().stringValue();
+                    return name.endsWith(suffix)
+                            || (name.equals(plain)
+                                    && !m.methodType().stringValue().contains("ScriptRuntime"));
+                })
+                .map(m -> m.methodName().stringValue())
                 .findFirst()
                 .orElseThrow(() ->
                         new AssertionError(
                                 "Missing method matching "
                                         + suffix
                                         + " in "
-                                        + cn.methods.stream().map(m -> m.name).toList()));
+                                        + cm.methods().stream()
+                                                .map(m -> m.methodName().stringValue())
+                                                .toList()));
     }
 
-    private static List<Integer> methodOpcodes(ClassNode cn, String methodName) {
-        MethodNode mn =
-                cn.methods.stream()
-                        .filter(m -> m.name.equals(methodName))
+    private static List<Opcode> methodOpcodes(ClassModel cm, String methodName) {
+        MethodModel mm =
+                cm.methods().stream()
+                        .filter(m -> m.methodName().stringValue().equals(methodName))
                         .findFirst()
                         .orElseThrow();
-        List<Integer> ops = new ArrayList<>();
-        for (var insn = mn.instructions.getFirst(); insn != null; insn = insn.getNext()) {
-            if (insn.getOpcode() >= 0) {
-                ops.add(insn.getOpcode());
-            }
-        }
+        List<Opcode> ops = new ArrayList<>();
+        mm.code()
+                .ifPresent(code -> {
+                    for (CodeElement elem : code) {
+                        if (elem instanceof Instruction insn) {
+                            ops.add(insn.opcode());
+                        }
+                    }
+                });
         return ops;
     }
 
-    private static List<String> methodCalls(ClassNode cn, String methodName) {
-        MethodNode mn =
-                cn.methods.stream()
-                        .filter(m -> m.name.equals(methodName))
+    private static List<String> methodCalls(ClassModel cm, String methodName) {
+        MethodModel mm =
+                cm.methods().stream()
+                        .filter(m -> m.methodName().stringValue().equals(methodName))
                         .findFirst()
                         .orElseThrow(() ->
                                 new AssertionError(
                                         "Missing method "
                                                 + methodName
                                                 + " in "
-                                                + cn.methods.stream().map(m -> m.name).toList()));
+                                                + cm.methods().stream()
+                                                        .map(m -> m.methodName().stringValue())
+                                                        .toList()));
         List<String> calls = new ArrayList<>();
-        for (var insn = mn.instructions.getFirst(); insn != null; insn = insn.getNext()) {
-            if (insn instanceof MethodInsnNode mi) {
-                calls.add(mi.owner + "." + mi.name);
-            }
-        }
+        mm.code()
+                .ifPresent(code -> {
+                    for (CodeElement elem : code) {
+                        if (elem instanceof InvokeInstruction mi) {
+                            calls.add(mi.owner().asInternalName() + "." + mi.name().stringValue());
+                        }
+                    }
+                });
         return calls;
     }
 
@@ -1325,15 +1317,20 @@ public class OptimizerTestCase {
 
     private static List<String> findCallsInClassBytes(byte[] bytes, String methodName) {
         List<String> calls = new ArrayList<>();
-        ClassNode cn = new ClassNode();
-        new ClassReader(bytes).accept(cn, 0);
-        for (MethodNode mn : cn.methods) {
-            if (mn.name.equals(methodName)) {
-                for (var insn = mn.instructions.getFirst(); insn != null; insn = insn.getNext()) {
-                    if (insn instanceof MethodInsnNode mi) {
-                        calls.add(mi.owner + "." + mi.name);
-                    }
-                }
+        ClassModel cm = ClassFile.of().parse(bytes);
+        for (MethodModel mm : cm.methods()) {
+            if (mm.methodName().stringValue().equals(methodName)) {
+                mm.code()
+                        .ifPresent(code -> {
+                            for (CodeElement elem : code) {
+                                if (elem instanceof InvokeInstruction mi) {
+                                    calls.add(
+                                            mi.owner().asInternalName()
+                                                    + "."
+                                                    + mi.name().stringValue());
+                                }
+                            }
+                        });
             }
         }
         return calls;
