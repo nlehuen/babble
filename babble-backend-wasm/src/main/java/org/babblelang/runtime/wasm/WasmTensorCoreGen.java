@@ -412,6 +412,22 @@ public final class WasmTensorCoreGen {
         c.i32Const(0).call(rt.fnThrowMsg).unreachable();
     }
 
+    void emitThrowIndexOutOfBounds(
+            WasmCodeBuilder c, int rawIdxLocal, int axisLocal, int dimLocal) {
+        rt.emitStringLit(c, "java.lang.IndexOutOfBoundsException: Index ");
+        c.localGet(rawIdxLocal).call(rt.fnIntToStr).call(rt.fnStrConcat);
+        rt.emitStringLit(c, " out of bounds for axis ");
+        c.call(rt.fnStrConcat).localGet(axisLocal).call(rt.fnIntToStr).call(rt.fnStrConcat);
+        rt.emitStringLit(c, " of size ");
+        c.call(rt.fnStrConcat)
+                .localGet(dimLocal)
+                .call(rt.fnIntToStr)
+                .call(rt.fnStrConcat)
+                .i32Const(0)
+                .call(rt.fnThrowJavaRuntime)
+                .unreachable();
+    }
+
     private void emitAllocStorage(WasmModule.FuncDef fn) {
         WasmCodeBuilder c = fn.code();
         // dt: 0=f32, 1=f64, 2=f16(i16), 3=bf16(i16), 4=i8, 5=i16, 6=i32, 7=i64, 8=bool(i8)

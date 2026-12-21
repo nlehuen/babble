@@ -145,3 +145,136 @@ print(int(sum))
 ```stdout
 35
 ```
+
+## Move of unique tensor aliased by live view is rejected
+
+```babble
+def bump = fn (w: const unique tensor of (float, 3)): float -> (
+    def v = w.reshape of (3) ()
+    def r = move(w) + 5.0f
+    v.get(0) + r.get(0)
+)
+```
+
+```error
+Cannot move w: variable is not unique (field [*] reaches a non-unique value)
+```
+
+## Use after move of unique tensor is rejected
+
+```babble
+def dup = fn (w: const unique tensor of (float, 3)): tensor of (float, 3) -> (
+    move(w) + w
+)
+```
+
+```error
+Use of moved variable w
+```
+
+## Fused FBIP kernel on unique tensor parameter preserves exact values
+
+```babble
+def step = fn (
+    w: const unique tensor of (float, 4),
+    g: tensor of (float, 4)
+): const unique tensor of (float, 4) -> (
+    (move(w) - 0.5f * g) + 1.0f
+)
+def w0: const unique tensor of (float, 4) = tensor.of(2.0f, 4.0f, 6.0f, 8.0f)
+def g0 = tensor.of(2.0f, 2.0f, 2.0f, 2.0f)
+def w1 = step(move(w0), g0)
+print("" + w1.get(0) + "," + w1.get(3))
+```
+
+```stdout
+2.0,8.0
+```
+
+## sliceUpdate on transposed view preserves immutability of original
+
+```babble
+def m = (tensor of (float, 2, 2)).fromArray(array.of(1.0f, 2.0f, 3.0f, 4.0f))
+def mt = m.transpose(0, 1)
+def patch = (tensor of (float, 1, 2)).fromArray(array.of(9.0f, 8.0f))
+def upd = mt.sliceUpdate(0, 1, patch)
+print("" + m.get(0, 1) + "," + mt.get(1, 0) + "," + upd.get(1, 0) + "," + upd.get(1, 1))
+```
+
+```stdout
+2.0,2.0,9.0,8.0
+```
+
+## einsum trace, diagonal, and outer product parity
+
+```babble
+def m = (tensor of (float, 2, 2)).fromArray(array.of(1.0f, 2.0f, 3.0f, 4.0f))
+def tr = tensor.einsum("ii->", m)
+def dg = tensor.einsum("ii->i", m)
+def u = (tensor of (float, 2)).fromArray(array.of(2.0f, 3.0f))
+def v = (tensor of (float, 2)).fromArray(array.of(5.0f, 7.0f))
+def out = tensor.einsum("i,j->ij", u, v)
+print("" + tr.item() + "," + dg.get(0) + "," + dg.get(1) + "," + out.get(1, 1))
+```
+
+```stdout
+5.0,1.0,4.0,21.0
+```
+
+## topk tie breaking and index ordering parity
+
+```babble
+def t = (tensor of (float, 5)).fromArray(array.of(3.0f, 5.0f, 5.0f, 1.0f, 4.0f))
+def r = t.topk(0, 3)
+print("" + r.get(0).get(0) + "," + r.get(0).get(1) + "," + r.get(0).get(2) + "|" + r.get(1).get(0) + "," + r.get(1).get(1) + "," + r.get(1).get(2))
+```
+
+```stdout
+5.0,5.0,4.0|1,2,4
+```
+
+## Out-of-bounds tensor get throws IndexOutOfBoundsException identically across backends
+
+```babble
+def t = (tensor of (float, 3)).fromArray(array.of(1.0f, 2.0f, 3.0f))
+t.get(5)
+```
+
+```error
+java.lang.IndexOutOfBoundsException: Index 5 out of bounds for axis 0 of size 3
+```
+
+## Parallel const shared reads and disjoint unique tensor moves
+
+```babble
+def s = tensor.of(1.0f, 2.0f, 3.0f, 4.0f)
+def u1: const unique tensor of (float, 2) = tensor.of(10.0f, 20.0f)
+def u2: const unique tensor of (float, 2) = tensor.of(30.0f, 40.0f)
+parallel (
+    def a = s.sum().item() + (move(u1) + 1.0f).sum().item()
+    def b = s.max().item() + (move(u2) + 2.0f).sum().item()
+) then (
+    print("" + a + "," + b)
+)
+```
+
+```stdout
+42.0,78.0
+```
+
+## Loop snapshot isolation under repeated tensor updates
+
+```babble
+var acc = (tensor of (float, 2)).fromArray(array.of(1.0f, 2.0f))
+def snap = acc
+var i = 0
+while i < 3 do (
+    acc = acc + 1.0f
+    i += 1
+)
+print("" + snap.get(0) + "," + acc.get(0) + "," + acc.get(1))
+```
+
+```stdout
+1.0,4.0,5.0
+```

@@ -901,7 +901,7 @@ public final class WasmTensorViewGen {
                 .op(SimpleOp.I32_GE_S)
                 .op(SimpleOp.I32_OR)
                 .if_();
-        emitThrow(c, "Tensor.index out of bounds");
+        core.emitThrowIndexOutOfBounds(c, 2, ax, dim);
         c.end();
         c.localGet(rank)
                 .i32Const(1)
