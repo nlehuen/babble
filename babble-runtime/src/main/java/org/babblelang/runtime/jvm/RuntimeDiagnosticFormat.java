@@ -24,6 +24,7 @@ public final class RuntimeDiagnosticFormat {
     public static final String CODE_JAVA_EXCEPTION = "E0608";
     public static final String CODE_IMPORT_FAILED = "E0609";
     public static final String CODE_STACK_OVERFLOW = "E0610";
+    public static final String CODE_TENSOR_SHAPE = "E0611";
 
     private static final String ANSI_RESET = "\u001B[0m";
     private static final String ANSI_BOLD_RED = "\u001B[1;31m";
@@ -57,6 +58,9 @@ public final class RuntimeDiagnosticFormat {
         }
         if (t instanceof ClassCastException || t instanceof ArrayStoreException) {
             return CODE_CAST_FAILED;
+        }
+        if (t instanceof org.babblelang.runtime.tensor.TensorShapeException) {
+            return CODE_TENSOR_SHAPE;
         }
         if (t instanceof BabbleException be) {
             String msg = be.getMessage();
@@ -116,6 +120,7 @@ public final class RuntimeDiagnosticFormat {
             case CODE_JAVA_EXCEPTION -> "Java exception raised here";
             case CODE_IMPORT_FAILED -> "module import failed here";
             case CODE_STACK_OVERFLOW -> "stack overflow";
+            case CODE_TENSOR_SHAPE -> "tensor shape mismatch";
             default -> "runtime error";
         };
     }

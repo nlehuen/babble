@@ -2,6 +2,9 @@ package org.babblelang.runtime.jvm;
 
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import org.babblelang.runtime.tensor.DType;
+import org.babblelang.runtime.tensor.Tensor;
+import org.babblelang.runtime.tensor.TensorShapeException;
 
 /**
  * The runtime side of declared types (T9, BIP003): wherever a value meets a declared type (an
@@ -34,6 +37,7 @@ public final class Types {
                     JavaClassType,
                     NominalType,
                     BabbleArrayType,
+                    TensorType,
                     NullType,
                     AnyType,
                     NullableAnyType,
@@ -235,6 +239,46 @@ public final class Types {
         @Override
         boolean accepts(Object value) {
             return ArraySupport.matchesBabbleArray(value, typeId, dims);
+        }
+    }
+
+    /**
+     * Runtime tensor descriptor ({@code BIP033-D4}): {@code tensor|<display>|<dtype>:<rank>:<dims>}
+     * where {@code dtype} is {@code *} or a {@link DType} Babble name, {@code rank} is {@code -1}
+     * (dynamic rank) or an exact rank, and each comma-separated dim is {@code -1} (dynamic) or a
+     * non-negative static extent.
+     */
+    static final class TensorType extends Type {
+        private final DType expectedDtype; // null => any dtype
+        private final int expectedRank; // -1 => any rank
+        private final int[] expectedDims; // null if expectedRank < 0; -1 entries are dynamic
+
+        TensorType(String display, DType expectedDtype, int expectedRank, int[] expectedDims) {
+            super(display);
+            this.expectedDtype = expectedDtype;
+            this.expectedRank = expectedRank;
+            this.expectedDims = expectedDims;
+        }
+
+        @Override
+        boolean accepts(Object value) {
+            if (!(value instanceof Tensor t)) {
+                return false;
+            }
+            if (expectedDtype != null && t.dtype() != expectedDtype) {
+                return false;
+            }
+            if (expectedRank >= 0) {
+                if (t.rank() != expectedRank) {
+                    return false;
+                }
+                for (int i = 0; i < expectedRank; i++) {
+                    if (expectedDims[i] >= 0 && t.dim(i) != expectedDims[i]) {
+                        return false;
+                    }
+                }
+            }
+            return true;
         }
     }
 
@@ -487,6 +531,7 @@ public final class Types {
                 int dims = Integer.parseInt(payload.substring(0, sep));
                 yield new BabbleArrayType(display, payload.substring(sep + 1), dims);
             }
+            case "tensor" -> parseTensor(display, payload, descriptor);
             case "union" -> {
                 String[] encoded = payload.split(",", -1);
                 Type[] members = new Type[encoded.length];
@@ -505,6 +550,35 @@ public final class Types {
             }
             default -> throw new IllegalArgumentException("Bad type descriptor: " + descriptor);
         };
+    }
+
+    private static TensorType parseTensor(String display, String payload, String descriptor) {
+        if (payload.isEmpty() || "*".equals(payload)) {
+            return new TensorType(display, null, -1, null);
+        }
+        int c1 = payload.indexOf(':');
+        int c2 = c1 >= 0 ? payload.indexOf(':', c1 + 1) : -1;
+        if (c1 <= 0 || c2 <= c1) {
+            throw new IllegalArgumentException("Bad tensor descriptor: " + descriptor);
+        }
+        String dtypeStr = payload.substring(0, c1);
+        DType dtype = "*".equals(dtypeStr) ? null : DType.fromBabbleName(dtypeStr);
+        int rank = Integer.parseInt(payload.substring(c1 + 1, c2));
+        int[] dims = null;
+        if (rank >= 0) {
+            dims = new int[rank];
+            String dimPart = payload.substring(c2 + 1);
+            if (rank > 0) {
+                String[] parts = dimPart.split(",", -1);
+                if (parts.length != rank) {
+                    throw new IllegalArgumentException("Bad tensor descriptor: " + descriptor);
+                }
+                for (int i = 0; i < rank; i++) {
+                    dims[i] = Integer.parseInt(parts[i]);
+                }
+            }
+        }
+        return new TensorType(display, dtype, rank, dims);
     }
 
     private static BoundedScalarType parseBounded(
@@ -546,6 +620,10 @@ public final class Types {
     public static Object check(Object value, Type type) {
         if (!type.accepts(value)) {
             String got = describe(value);
+            if (type instanceof TensorType && value instanceof Tensor) {
+                throw new TensorShapeException(
+                        "Tensor shape mismatch: expected " + type + ", got " + got);
+            }
             BabbleClass cls =
                     type instanceof NominalType && got.equals(type.toString())
                             ? BabbleObjects.babbleClass(value)
@@ -626,6 +704,15 @@ public final class Types {
         if (value instanceof Tuple) {
             return "tuple";
         }
+        if (value instanceof Tensor t) {
+            StringBuilder sb = new StringBuilder("tensor of (");
+            sb.append(t.dtype().babbleName());
+            for (int i = 0; i < t.rank(); i++) {
+                sb.append(", ").append(t.dim(i));
+            }
+            sb.append(')');
+            return sb.toString();
+        }
         if (value.getClass().isArray()) {
             return describeArray(value.getClass());
         }
@@ -653,6 +740,7 @@ public final class Types {
                     Map.entry(Boolean.class, "bool?"),
                     Map.entry(Character.class, "char?"),
                     Map.entry(String.class, "string"),
+                    Map.entry(Tensor.class, "tensor"),
                     Map.entry(Object.class, "any"),
                     Map.entry(DynamicInstance.class, "any"));
 
@@ -722,6 +810,8 @@ public final class Types {
                     !javaParam.isPrimitive() && !javaParam.isArray() && boxed.isInterface();
             case BabbleArrayType ignored ->
                     boxed.isAssignableFrom(Object[].class) || boxed.isArray();
+            case TensorType ignored ->
+                    Tensor.class.isAssignableFrom(boxed) || boxed.isAssignableFrom(Tensor.class);
             case JavaClassType j ->
                     j.javaClass.isAssignableFrom(boxed)
                             || boxed.isAssignableFrom(j.javaClass)

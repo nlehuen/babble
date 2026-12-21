@@ -177,6 +177,7 @@ public enum DiagnosticCode {
     E0608(Severity.ERROR, DiagnosticCategory.RUNTIME, "Host Java exception across interop"),
     E0609(Severity.ERROR, DiagnosticCategory.RUNTIME, "Dynamic module import runtime failure"),
     E0610(Severity.ERROR, DiagnosticCategory.RUNTIME, "Stack overflow"),
+    E0611(Severity.ERROR, DiagnosticCategory.RUNTIME, "Runtime tensor shape or dimension mismatch"),
 
     // ---------------------------------------------------------------- W0001–W0099: Warnings
     W0001(

@@ -107,6 +107,7 @@ public final class Values {
             case "entry" -> value instanceof java.util.Map.Entry;
             case "tuple" -> value instanceof Tuple;
             case "range" -> value instanceof Range;
+            case "tensor" -> value instanceof org.babblelang.runtime.tensor.Tensor;
             case "exception" -> value instanceof BabbleException;
             default -> throw new BabbleException("Not a type: " + type);
         };

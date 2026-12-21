@@ -4,6 +4,7 @@
 
 def core = import("./internal/io_core.ba")
 def text = import("std/text")
+def _mmap = import("org.babblelang.runtime.jvm.mmap")
 
 export def IoErrorKind = core.IoErrorKind
 export def IoError = core.IoError
@@ -25,11 +26,16 @@ export def using = core.using
 export def Path = core.Path
 export def FileReader = core.FileReader
 export def FileWriter = core.FileWriter
+export def MappedRegion = core.MappedRegion
+export def MappedFile = core.MappedFile
+export def BytesMappedRegion = core.BytesMappedRegion
 export def Fs = core.Fs
 
 def _nextHandle = java.util.concurrent.atomic.AtomicInteger(0)
 def _readers: mut java.util.concurrent.ConcurrentHashMap of (int, mut java.io.InputStream) = java.util.concurrent.ConcurrentHashMap()
 def _writers: mut java.util.concurrent.ConcurrentHashMap of (int, mut java.io.OutputStream) = java.util.concurrent.ConcurrentHashMap()
+def _mmaps: mut java.util.concurrent.ConcurrentHashMap of (int, mut _mmap.MappedFile) = java.util.concurrent.ConcurrentHashMap()
+def _mmapRegions: mut java.util.concurrent.ConcurrentHashMap of (int, _mmap.MappedRegion) = java.util.concurrent.ConcurrentHashMap()
 
 def classifyIoError = fn io (e: any?, p: string?): core.IoError -> (
     def kind = if e is java.nio.file.NoSuchFileException or e is java.io.FileNotFoundException then (
@@ -136,6 +142,156 @@ def JvmFileWriter = class (
     )
 )
 
+def JvmMappedSlice = class (
+    private def regionId: int,
+    private def regionSize: long,
+    private def pathStr: string
+) implements core.MappedRegion, _mmap.MappedRegionProvider (
+    private def liveRegion = fn io (): _mmap.MappedRegion -> (
+        def reg = _mmapRegions.get(this.regionId)
+        if reg == null then (throw core.IoError(core.IoErrorKind.OTHER, "Mapped file closed", this.pathStr))
+        reg
+    )
+
+    def unwrapMappedRegion = fn io (): _mmap.MappedRegion -> (this.liveRegion())
+    def size = fn (): long -> (this.regionSize)
+
+    def readBytes = fn io (offset: long, dst: mut array of byte, dstOffset: int = 0, len: int = -1): int -> (
+        def actualLen = if len < 0 then (dst.size() - dstOffset) else (len)
+        if dstOffset < 0 or actualLen < 0 or dstOffset + actualLen > dst.size() then (
+            throw core.IoError(core.IoErrorKind.INVALID_DATA, "Invalid destination buffer range", this.pathStr)
+        )
+        if offset < 0L or offset > this.regionSize then (
+            throw core.IoError(core.IoErrorKind.INVALID_DATA, "Mapped offset out of bounds", this.pathStr)
+        )
+        def avail = this.regionSize - offset
+        def n = if long(actualLen) < avail then (actualLen) else (int(avail))
+        try (
+            this.liveRegion().getBytes(offset, dst, dstOffset, n)
+            n
+        ) catch e (
+            throw classifyIoError(e, this.pathStr)
+        )
+    )
+
+    def getByte = fn io (offset: long): byte -> (
+        try (this.liveRegion().getByte(offset)) catch e (throw classifyIoError(e, this.pathStr))
+    )
+
+    def getShortLE = fn io (offset: long): short -> (
+        try (this.liveRegion().getShortLE(offset)) catch e (throw classifyIoError(e, this.pathStr))
+    )
+
+    def getIntLE = fn io (offset: long): int -> (
+        try (this.liveRegion().getIntLE(offset)) catch e (throw classifyIoError(e, this.pathStr))
+    )
+
+    def getLongLE = fn io (offset: long): long -> (
+        try (this.liveRegion().getLongLE(offset)) catch e (throw classifyIoError(e, this.pathStr))
+    )
+
+    def getFloatLE = fn io (offset: long): float -> (
+        try (this.liveRegion().getFloatLE(offset)) catch e (throw classifyIoError(e, this.pathStr))
+    )
+
+    def getDoubleLE = fn io (offset: long): double -> (
+        try (this.liveRegion().getDoubleLE(offset)) catch e (throw classifyIoError(e, this.pathStr))
+    )
+
+    def slice = fn io (offset: long, length: long): core.MappedRegion -> (
+        try (
+            def sub = this.liveRegion().slice(offset, length)
+            def sz = sub.size()
+            def id = _nextHandle.incrementAndGet()
+            _mmapRegions.put(id, freeze(move(sub)))
+            JvmMappedSlice(id, sz, this.pathStr)
+        ) catch e (
+            throw classifyIoError(e, this.pathStr)
+        )
+    )
+)
+
+def JvmMappedFile = class (
+    private def handleId: int,
+    private def fileSize: long,
+    private def pathStr: string
+) implements core.MappedFile, _mmap.MappedRegionProvider (
+    private def liveFile = fn io (): mut _mmap.MappedFile -> (
+        def mf = _mmaps.get(this.handleId)
+        if mf == null then (throw core.IoError(core.IoErrorKind.OTHER, "Mapped file closed", this.pathStr))
+        mf
+    )
+
+    def unwrapMappedRegion = fn io (): _mmap.MappedRegion -> (this.liveFile())
+    def size = fn (): long -> (this.fileSize)
+
+    def readBytes = fn io (offset: long, dst: mut array of byte, dstOffset: int = 0, len: int = -1): int -> (
+        def actualLen = if len < 0 then (dst.size() - dstOffset) else (len)
+        if dstOffset < 0 or actualLen < 0 or dstOffset + actualLen > dst.size() then (
+            throw core.IoError(core.IoErrorKind.INVALID_DATA, "Invalid destination buffer range", this.pathStr)
+        )
+        if offset < 0L or offset > this.fileSize then (
+            throw core.IoError(core.IoErrorKind.INVALID_DATA, "Mapped offset out of bounds", this.pathStr)
+        )
+        def avail = this.fileSize - offset
+        def n = if long(actualLen) < avail then (actualLen) else (int(avail))
+        try (
+            this.liveFile().getBytes(offset, dst, dstOffset, n)
+            n
+        ) catch e (
+            throw classifyIoError(e, this.pathStr)
+        )
+    )
+
+    def getByte = fn io (offset: long): byte -> (
+        try (this.liveFile().getByte(offset)) catch e (throw classifyIoError(e, this.pathStr))
+    )
+
+    def getShortLE = fn io (offset: long): short -> (
+        try (this.liveFile().getShortLE(offset)) catch e (throw classifyIoError(e, this.pathStr))
+    )
+
+    def getIntLE = fn io (offset: long): int -> (
+        try (this.liveFile().getIntLE(offset)) catch e (throw classifyIoError(e, this.pathStr))
+    )
+
+    def getLongLE = fn io (offset: long): long -> (
+        try (this.liveFile().getLongLE(offset)) catch e (throw classifyIoError(e, this.pathStr))
+    )
+
+    def getFloatLE = fn io (offset: long): float -> (
+        try (this.liveFile().getFloatLE(offset)) catch e (throw classifyIoError(e, this.pathStr))
+    )
+
+    def getDoubleLE = fn io (offset: long): double -> (
+        try (this.liveFile().getDoubleLE(offset)) catch e (throw classifyIoError(e, this.pathStr))
+    )
+
+    def slice = fn io (offset: long, length: long): core.MappedRegion -> (
+        try (
+            def sub = this.liveFile().slice(offset, length)
+            def sz = sub.size()
+            def id = _nextHandle.incrementAndGet()
+            _mmapRegions.put(id, freeze(move(sub)))
+            JvmMappedSlice(id, sz, this.pathStr)
+        ) catch e (
+            throw classifyIoError(e, this.pathStr)
+        )
+    )
+
+    def close = fn mut io (): void -> (
+        def mf = _mmaps.remove(this.handleId)
+        if mf != null then (
+            try (
+                mf.close()
+            ) catch e (
+                throw classifyIoError(e, this.pathStr)
+            )
+        )
+        null
+    )
+)
+
 def JvmFs = class () implements core.Fs (
     def openRead = fn io (p: core.Path | string): mut unique core.FileReader -> (
         def ps = core.pathString(p)
@@ -154,6 +310,19 @@ def JvmFs = class () implements core.Fs (
             def id = _nextHandle.incrementAndGet()
             _writers.put(id, java.io.FileOutputStream(ps, append))
             JvmFileWriter(id, ps)
+        ) catch e (
+            throw classifyIoError(e, ps)
+        )
+    )
+
+    def mmapRead = fn io (p: core.Path | string): mut unique core.MappedFile -> (
+        def ps = core.pathString(p)
+        try (
+            def mf = _mmap.MappedFiles.openRead(ps)
+            def sz = mf.size()
+            def id = _nextHandle.incrementAndGet()
+            _mmaps.put(id, mf)
+            JvmMappedFile(id, sz, ps)
         ) catch e (
             throw classifyIoError(e, ps)
         )

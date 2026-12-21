@@ -145,12 +145,14 @@ final class ProjectClassLoaderFactory {
 
         static boolean isBabbleRuntimeClass(String name) {
             return name.startsWith("org.babblelang.runtime.jvm.")
+                    || name.startsWith("org.babblelang.runtime.tensor.")
                     || name.startsWith("org.babblelang.common.")
                     || name.startsWith("org.babblelang.effects.");
         }
 
         static boolean isBabbleRuntimeResource(String name) {
             return name.startsWith("org/babblelang/runtime/jvm/")
+                    || name.startsWith("org/babblelang/runtime/tensor/")
                     || name.startsWith("org/babblelang/common/")
                     || name.startsWith("org/babblelang/effects/");
         }

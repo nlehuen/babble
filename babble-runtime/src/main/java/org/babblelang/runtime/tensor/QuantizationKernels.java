@@ -1,0 +1,416 @@
+package org.babblelang.runtime.tensor;
+
+import org.babblelang.runtime.jvm.BFloat16;
+import org.babblelang.runtime.jvm.Float16;
+import org.babblelang.runtime.jvm.mmap.MappedRegion;
+
+/**
+ * Exact GGML block dequantization and fused on-the-fly dot-product kernels over {@link
+ * MappedRegion} ({@code BIP033-D11}): {@code MMAP_F32}, {@code MMAP_F16}, {@code MMAP_BF16}, {@code
+ * Q4_0}, {@code Q8_0}, {@code Q4_K}, {@code Q5_K}, and {@code Q6_K}.
+ *
+ * <p>Strictly {@code java.base}-only and zero intermediate weight-buffer allocation.
+ */
+public final class QuantizationKernels {
+    private QuantizationKernels() {}
+
+    /** Dequantizes a single logical element at {@code elemIdx} to {@code float}. */
+    public static float readElementAsFloat(
+            MappedRegion region, long baseByteOffset, StorageFormat format, long elemIdx) {
+        return switch (format) {
+            case MMAP_F32 -> region.getFloatLE(baseByteOffset + elemIdx * 4L);
+            case MMAP_F16 -> Float16.toFloat(region.getShortLE(baseByteOffset + elemIdx * 2L));
+            case MMAP_BF16 -> BFloat16.toFloat(region.getShortLE(baseByteOffset + elemIdx * 2L));
+            case Q4_0 -> readQ4_0(region, baseByteOffset, elemIdx);
+            case Q8_0 -> readQ8_0(region, baseByteOffset, elemIdx);
+            case Q4_K -> readQ4_K(region, baseByteOffset, elemIdx);
+            case Q5_K -> readQ5_K(region, baseByteOffset, elemIdx);
+            case Q6_K -> readQ6_K(region, baseByteOffset, elemIdx);
+            case DENSE_ARRAY -> throw new IllegalStateException("Not an mmap storage format");
+        };
+    }
+
+    /**
+     * Dequantizes {@code count} contiguous elements starting at {@code startElem} into {@code out}.
+     */
+    public static void dequantizeRow(
+            MappedRegion region,
+            long baseByteOffset,
+            StorageFormat format,
+            long startElem,
+            int count,
+            float[] out,
+            int outOffset) {
+        switch (format) {
+            case MMAP_F32 -> {
+                long off = baseByteOffset + startElem * 4L;
+                for (int i = 0; i < count; i++) {
+                    out[outOffset + i] = region.getFloatLE(off + (long) i * 4L);
+                }
+            }
+            case MMAP_F16 -> {
+                long off = baseByteOffset + startElem * 2L;
+                for (int i = 0; i < count; i++) {
+                    out[outOffset + i] = Float16.toFloat(region.getShortLE(off + (long) i * 2L));
+                }
+            }
+            case MMAP_BF16 -> {
+                long off = baseByteOffset + startElem * 2L;
+                for (int i = 0; i < count; i++) {
+                    out[outOffset + i] = BFloat16.toFloat(region.getShortLE(off + (long) i * 2L));
+                }
+            }
+            default -> {
+                int bs = format.blockElements();
+                if (startElem % bs == 0L && count % bs == 0) {
+                    long blk = startElem / bs;
+                    int numBlocks = count / bs;
+                    for (int b = 0; b < numBlocks; b++) {
+                        dequantizeBlock(
+                                region,
+                                baseByteOffset + (blk + b) * format.blockBytes(),
+                                format,
+                                out,
+                                outOffset + b * bs);
+                    }
+                } else {
+                    for (int i = 0; i < count; i++) {
+                        out[outOffset + i] =
+                                readElementAsFloat(region, baseByteOffset, format, startElem + i);
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * Fused dot product between a contiguous mapped/quantized weight row {@code [rowStartElem,
+     * rowStartElem + k)} and a dense float activation vector {@code x[xOffset..xOffset+k)},
+     * accumulated in {@code float32} with zero intermediate dequantized buffer allocation.
+     */
+    public static float dotRowFloat(
+            MappedRegion region,
+            long baseByteOffset,
+            StorageFormat format,
+            long rowStartElem,
+            float[] x,
+            int xOffset,
+            int k) {
+        return switch (format) {
+            case MMAP_F32 -> {
+                long off = baseByteOffset + rowStartElem * 4L;
+                float sum = 0.0f;
+                for (int i = 0; i < k; i++) {
+                    sum += region.getFloatLE(off + (long) i * 4L) * x[xOffset + i];
+                }
+                yield sum;
+            }
+            case MMAP_F16 -> {
+                long off = baseByteOffset + rowStartElem * 2L;
+                float sum = 0.0f;
+                for (int i = 0; i < k; i++) {
+                    sum += Float16.toFloat(region.getShortLE(off + (long) i * 2L)) * x[xOffset + i];
+                }
+                yield sum;
+            }
+            case MMAP_BF16 -> {
+                long off = baseByteOffset + rowStartElem * 2L;
+                float sum = 0.0f;
+                for (int i = 0; i < k; i++) {
+                    sum +=
+                            BFloat16.toFloat(region.getShortLE(off + (long) i * 2L))
+                                    * x[xOffset + i];
+                }
+                yield sum;
+            }
+            case Q8_0 -> dotQ8_0(region, baseByteOffset, rowStartElem, x, xOffset, k);
+            case Q4_0 -> dotQ4_0(region, baseByteOffset, rowStartElem, x, xOffset, k);
+            case Q4_K -> dotQ4_K(region, baseByteOffset, rowStartElem, x, xOffset, k);
+            case Q5_K -> dotQ5_K(region, baseByteOffset, rowStartElem, x, xOffset, k);
+            case Q6_K -> dotQ6_K(region, baseByteOffset, rowStartElem, x, xOffset, k);
+            case DENSE_ARRAY -> throw new IllegalStateException("Not an mmap storage format");
+        };
+    }
+
+    // ---------------------------------------------------------------- Q4_0 (32 weights, 18 bytes)
+
+    private static float readQ4_0(MappedRegion r, long base, long idx) {
+        long blkOff = base + (idx / 32L) * 18L;
+        int j = (int) (idx % 32L);
+        float d = Float16.toFloat(r.getShortLE(blkOff));
+        int b = r.getByte(blkOff + 2L + (j < 16 ? j : j - 16)) & 0xFF;
+        int q = (j < 16 ? (b & 0x0F) : (b >>> 4)) - 8;
+        return d * q;
+    }
+
+    private static float dotQ4_0(
+            MappedRegion r, long base, long rowStart, float[] x, int xOff, int k) {
+        if (rowStart % 32L != 0L || k % 32 != 0) {
+            return dotScalarFallback(r, base, StorageFormat.Q4_0, rowStart, x, xOff, k);
+        }
+        long blk = rowStart / 32L;
+        int nb = k / 32;
+        float sum = 0.0f;
+        for (int b = 0; b < nb; b++) {
+            long off = base + (blk + b) * 18L;
+            float d = Float16.toFloat(r.getShortLE(off));
+            int xb = xOff + b * 32;
+            float bsum = 0.0f;
+            for (int j = 0; j < 16; j++) {
+                int v = r.getByte(off + 2L + j) & 0xFF;
+                bsum += ((v & 0x0F) - 8) * x[xb + j];
+                bsum += ((v >>> 4) - 8) * x[xb + j + 16];
+            }
+            sum += d * bsum;
+        }
+        return sum;
+    }
+
+    // ---------------------------------------------------------------- Q8_0 (32 weights, 34 bytes)
+
+    private static float readQ8_0(MappedRegion r, long base, long idx) {
+        long blkOff = base + (idx / 32L) * 34L;
+        int j = (int) (idx % 32L);
+        float d = Float16.toFloat(r.getShortLE(blkOff));
+        return d * r.getByte(blkOff + 2L + j);
+    }
+
+    private static float dotQ8_0(
+            MappedRegion r, long base, long rowStart, float[] x, int xOff, int k) {
+        if (rowStart % 32L != 0L || k % 32 != 0) {
+            return dotScalarFallback(r, base, StorageFormat.Q8_0, rowStart, x, xOff, k);
+        }
+        long blk = rowStart / 32L;
+        int nb = k / 32;
+        float sum = 0.0f;
+        for (int b = 0; b < nb; b++) {
+            long off = base + (blk + b) * 34L;
+            float d = Float16.toFloat(r.getShortLE(off));
+            int xb = xOff + b * 32;
+            float bsum = 0.0f;
+            for (int j = 0; j < 32; j++) {
+                bsum += r.getByte(off + 2L + j) * x[xb + j];
+            }
+            sum += d * bsum;
+        }
+        return sum;
+    }
+
+    // ---------------------------------------------------------------- Q4_K (256 weights, 144
+    // bytes)
+
+    private static void unpackScaleMinK4(MappedRegion r, long scalesOff, int j, int[] sm) {
+        if (j < 4) {
+            sm[0] = r.getByte(scalesOff + j) & 63;
+            sm[1] = r.getByte(scalesOff + j + 4) & 63;
+        } else {
+            int b1 = r.getByte(scalesOff + j + 4) & 0xFF;
+            int b2 = r.getByte(scalesOff + j - 4) & 0xFF;
+            int b3 = r.getByte(scalesOff + j) & 0xFF;
+            sm[0] = (b1 & 0x0F) | ((b2 >>> 6) << 4);
+            sm[1] = (b1 >>> 4) | ((b3 >>> 6) << 4);
+        }
+    }
+
+    private static float readQ4_K(MappedRegion r, long base, long idx) {
+        long blkOff = base + (idx / 256L) * 144L;
+        int j = (int) (idx % 256L);
+        float d = Float16.toFloat(r.getShortLE(blkOff));
+        float dmin = Float16.toFloat(r.getShortLE(blkOff + 2L));
+        int chunk = j / 64;
+        int rem = j % 64;
+        int is = chunk * 2 + (rem >= 32 ? 1 : 0);
+        int[] sm = new int[2];
+        unpackScaleMinK4(r, blkOff + 4L, is, sm);
+        int qByte = r.getByte(blkOff + 16L + chunk * 32L + (rem & 31)) & 0xFF;
+        int q = rem < 32 ? (qByte & 0x0F) : (qByte >>> 4);
+        return d * sm[0] * q - dmin * sm[1];
+    }
+
+    private static float dotQ4_K(
+            MappedRegion r, long base, long rowStart, float[] x, int xOff, int k) {
+        if (rowStart % 256L != 0L || k % 256 != 0) {
+            return dotScalarFallback(r, base, StorageFormat.Q4_K, rowStart, x, xOff, k);
+        }
+        long blk = rowStart / 256L;
+        int nb = k / 256;
+        int[] sm = new int[2];
+        float sum = 0.0f;
+        for (int b = 0; b < nb; b++) {
+            long off = base + (blk + b) * 144L;
+            float d = Float16.toFloat(r.getShortLE(off));
+            float dmin = Float16.toFloat(r.getShortLE(off + 2L));
+            long scalesOff = off + 4L;
+            long qsOff = off + 16L;
+            int xb = xOff + b * 256;
+            int is = 0;
+            for (int c = 0; c < 4; c++) {
+                unpackScaleMinK4(r, scalesOff, is, sm);
+                float d1 = d * sm[0];
+                float m1 = dmin * sm[1];
+                unpackScaleMinK4(r, scalesOff, is + 1, sm);
+                float d2 = d * sm[0];
+                float m2 = dmin * sm[1];
+                is += 2;
+                long qBase = qsOff + c * 32L;
+                int xBase = xb + c * 64;
+                for (int l = 0; l < 32; l++) {
+                    int q = r.getByte(qBase + l) & 0xFF;
+                    sum += (d1 * (q & 0x0F) - m1) * x[xBase + l];
+                    sum += (d2 * (q >>> 4) - m2) * x[xBase + 32 + l];
+                }
+            }
+        }
+        return sum;
+    }
+
+    // ---------------------------------------------------------------- Q5_K (256 weights, 176
+    // bytes)
+
+    private static float readQ5_K(MappedRegion r, long base, long idx) {
+        long blkOff = base + (idx / 256L) * 176L;
+        int j = (int) (idx % 256L);
+        float d = Float16.toFloat(r.getShortLE(blkOff));
+        float dmin = Float16.toFloat(r.getShortLE(blkOff + 2L));
+        int chunk = j / 64;
+        int rem = j % 64;
+        int is = chunk * 2 + (rem >= 32 ? 1 : 0);
+        int[] sm = new int[2];
+        unpackScaleMinK4(r, blkOff + 4L, is, sm);
+        int l = rem & 31;
+        int qh = r.getByte(blkOff + 16L + l) & 0xFF;
+        int qByte = r.getByte(blkOff + 48L + chunk * 32L + l) & 0xFF;
+        int bitPos = chunk * 2 + (rem >= 32 ? 1 : 0);
+        int hi = ((qh >>> bitPos) & 1) << 4;
+        int lo = rem < 32 ? (qByte & 0x0F) : (qByte >>> 4);
+        return d * sm[0] * (lo | hi) - dmin * sm[1];
+    }
+
+    private static float dotQ5_K(
+            MappedRegion r, long base, long rowStart, float[] x, int xOff, int k) {
+        if (rowStart % 256L != 0L || k % 256 != 0) {
+            return dotScalarFallback(r, base, StorageFormat.Q5_K, rowStart, x, xOff, k);
+        }
+        long blk = rowStart / 256L;
+        int nb = k / 256;
+        int[] sm = new int[2];
+        float sum = 0.0f;
+        for (int b = 0; b < nb; b++) {
+            long off = base + (blk + b) * 176L;
+            float d = Float16.toFloat(r.getShortLE(off));
+            float dmin = Float16.toFloat(r.getShortLE(off + 2L));
+            long scalesOff = off + 4L;
+            long qhOff = off + 16L;
+            long qsOff = off + 48L;
+            int xb = xOff + b * 256;
+            int is = 0;
+            int u1 = 1;
+            int u2 = 2;
+            for (int c = 0; c < 4; c++) {
+                unpackScaleMinK4(r, scalesOff, is, sm);
+                float d1 = d * sm[0];
+                float m1 = dmin * sm[1];
+                unpackScaleMinK4(r, scalesOff, is + 1, sm);
+                float d2 = d * sm[0];
+                float m2 = dmin * sm[1];
+                is += 2;
+                long qBase = qsOff + c * 32L;
+                int xBase = xb + c * 64;
+                for (int l = 0; l < 32; l++) {
+                    int q = r.getByte(qBase + l) & 0xFF;
+                    int h = r.getByte(qhOff + l) & 0xFF;
+                    int q1 = (q & 0x0F) + ((h & u1) != 0 ? 16 : 0);
+                    int q2 = (q >>> 4) + ((h & u2) != 0 ? 16 : 0);
+                    sum += (d1 * q1 - m1) * x[xBase + l];
+                    sum += (d2 * q2 - m2) * x[xBase + 32 + l];
+                }
+                u1 <<= 2;
+                u2 <<= 2;
+            }
+        }
+        return sum;
+    }
+
+    // ---------------------------------------------------------------- Q6_K (256 weights, 210
+    // bytes)
+
+    private static float readQ6_K(MappedRegion r, long base, long idx) {
+        long blkOff = base + (idx / 256L) * 210L;
+        int j = (int) (idx % 256L);
+        int half = j / 128;
+        int rem = j % 128;
+        int quarter = rem / 32;
+        int l = rem % 32;
+        long qlOff = blkOff + half * 64L;
+        long qhOff = blkOff + 128L + half * 32L;
+        long scOff = blkOff + 192L + half * 8L;
+        float d = Float16.toFloat(r.getShortLE(blkOff + 208L));
+        int is = l / 16;
+        int qlByte = r.getByte(qlOff + (quarter == 0 || quarter == 2 ? l : l + 32)) & 0xFF;
+        int lo = (quarter < 2) ? (qlByte & 0x0F) : (qlByte >>> 4);
+        int qhByte = r.getByte(qhOff + l) & 0xFF;
+        int hi = ((qhByte >>> (quarter * 2)) & 3) << 4;
+        int q = (lo | hi) - 32;
+        int sc = r.getByte(scOff + is + quarter * 2L);
+        return d * sc * q;
+    }
+
+    private static float dotQ6_K(
+            MappedRegion r, long base, long rowStart, float[] x, int xOff, int k) {
+        if (rowStart % 256L != 0L || k % 256 != 0) {
+            return dotScalarFallback(r, base, StorageFormat.Q6_K, rowStart, x, xOff, k);
+        }
+        long blk = rowStart / 256L;
+        int nb = k / 256;
+        float sum = 0.0f;
+        for (int b = 0; b < nb; b++) {
+            long off = base + (blk + b) * 210L;
+            float d = Float16.toFloat(r.getShortLE(off + 208L));
+            int xb = xOff + b * 256;
+            for (int half = 0; half < 2; half++) {
+                long qlOff = off + half * 64L;
+                long qhOff = off + 128L + half * 32L;
+                long scOff = off + 192L + half * 8L;
+                int xh = xb + half * 128;
+                for (int l = 0; l < 32; l++) {
+                    int is = l / 16;
+                    int ql0 = r.getByte(qlOff + l) & 0xFF;
+                    int ql1 = r.getByte(qlOff + l + 32) & 0xFF;
+                    int qh = r.getByte(qhOff + l) & 0xFF;
+                    int q1 = ((ql0 & 0x0F) | ((qh & 3) << 4)) - 32;
+                    int q2 = ((ql1 & 0x0F) | (((qh >>> 2) & 3) << 4)) - 32;
+                    int q3 = ((ql0 >>> 4) | (((qh >>> 4) & 3) << 4)) - 32;
+                    int q4 = ((ql1 >>> 4) | (((qh >>> 6) & 3) << 4)) - 32;
+                    sum += d * r.getByte(scOff + is) * q1 * x[xh + l];
+                    sum += d * r.getByte(scOff + is + 2) * q2 * x[xh + l + 32];
+                    sum += d * r.getByte(scOff + is + 4) * q3 * x[xh + l + 64];
+                    sum += d * r.getByte(scOff + is + 6) * q4 * x[xh + l + 96];
+                }
+            }
+        }
+        return sum;
+    }
+
+    private static void dequantizeBlock(
+            MappedRegion r, long blkOff, StorageFormat format, float[] out, int outOff) {
+        int bs = format.blockElements();
+        for (int i = 0; i < bs; i++) {
+            out[outOff + i] = readElementAsFloat(r, blkOff, format, i);
+        }
+    }
+
+    private static float dotScalarFallback(
+            MappedRegion r,
+            long base,
+            StorageFormat format,
+            long rowStart,
+            float[] x,
+            int xOff,
+            int k) {
+        float sum = 0.0f;
+        for (int i = 0; i < k; i++) {
+            sum += readElementAsFloat(r, base, format, rowStart + i) * x[xOff + i];
+        }
+        return sum;
+    }
+}

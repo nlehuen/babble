@@ -30,6 +30,9 @@ public final class NominalRefTypes {
         if (base == Type.STRING) {
             return STRING_DESC;
         }
+        if (base instanceof Type.Tensor) {
+            return "Lorg/babblelang/runtime/tensor/Tensor;";
+        }
         if (base instanceof Type.Instance inst) {
             TypeDescriptor desc = inst.descriptor();
             if (desc != null && desc.kind != ClassShape.Kind.OBJECT) {
