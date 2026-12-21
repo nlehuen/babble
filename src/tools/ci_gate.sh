@@ -130,6 +130,7 @@ REFRESH_UNIT_COVERAGE=0
 RUN_PLUGIN_ITS=0
 RUN_DOGFOOD=0
 RUN_BABBLEBABBLE=0
+RUN_LLM=0
 RUN_ZSTD=0
 AUTO_DOGFOOD=1
 SKIP_WASM=0
@@ -309,6 +310,7 @@ while [[ $# -gt 0 ]]; do
             RUN_DOGFOOD=1
             RUN_ARGON=1
             RUN_BABBLEBABBLE=1
+            RUN_LLM=1
             RUN_ZSTD=1
             FORWARD_ARGS+=("$1")
             shift
@@ -830,7 +832,7 @@ if [[ "${REPORT_ONLY}" -eq 0 ]]; then
     RUN_UNIT_JOBS=0
     RUN_BATEST_JOBS=0
     HAS_STANDALONE_EXTRAS=0
-    if [[ "${RUN_PLUGIN_ITS}" -eq 1 || "${RUN_DOGFOOD}" -eq 1 || "${RUN_ARGON}" -eq 1 || "${RUN_BABBLEBABBLE}" -eq 1 || "${RUN_ZSTD}" -eq 1 ]]; then
+    if [[ "${RUN_PLUGIN_ITS}" -eq 1 || "${RUN_DOGFOOD}" -eq 1 || "${RUN_ARGON}" -eq 1 || "${RUN_BABBLEBABBLE}" -eq 1 || "${RUN_LLM}" -eq 1 || "${RUN_ZSTD}" -eq 1 ]]; then
         HAS_STANDALONE_EXTRAS=1
     fi
     if [[ "${AUTO_DOGFOOD}" -eq 1 && "${HAS_STANDALONE_EXTRAS}" -eq 0 && "${UNIT_ONLY}" -eq 0 && "${BATEST_ONLY}" -eq 0 && -z "${COVERAGE_SCOPES}" && -z "${UNIT_TEST_FILTER}" && -z "${BATEST_FILTER}" && -z "${MODE_FILTER}" && -z "${BUILD_MODULES}" ]]; then
@@ -850,6 +852,9 @@ if [[ "${REPORT_ONLY}" -eq 0 ]]; then
                 examples/babblebabble/*)
                     RUN_BABBLEBABBLE=1
                     ;;
+                examples/llm/*)
+                    RUN_LLM=1
+                    ;;
                 babble-zstd/*)
                     RUN_ZSTD=1
                     ;;
@@ -858,6 +863,7 @@ if [[ "${REPORT_ONLY}" -eq 0 ]]; then
         [[ "${RUN_PLUGIN_ITS}" -eq 1 ]] && AUTO_ENABLED_JOBS+=(plugin-its)
         [[ "${RUN_ARGON}" -eq 1 ]] && AUTO_ENABLED_JOBS+=(argon)
         [[ "${RUN_BABBLEBABBLE}" -eq 1 ]] && AUTO_ENABLED_JOBS+=(babblebabble)
+        [[ "${RUN_LLM}" -eq 1 ]] && AUTO_ENABLED_JOBS+=(llm)
         [[ "${RUN_ZSTD}" -eq 1 ]] && AUTO_ENABLED_JOBS+=(babble-zstd)
     fi
     if [[ -n "${COVERAGE_SCOPES}" ]]; then
@@ -927,6 +933,7 @@ if [[ "${REPORT_ONLY}" -eq 0 ]]; then
     [[ "${RUN_PLUGIN_ITS}" -eq 1 ]] && PLANNED_JOBS+=(plugin-its)
     [[ "${RUN_ARGON}" -eq 1 ]] && PLANNED_JOBS+=(argon)
     [[ "${RUN_BABBLEBABBLE}" -eq 1 ]] && PLANNED_JOBS+=(babblebabble)
+    [[ "${RUN_LLM}" -eq 1 ]] && PLANNED_JOBS+=(llm)
     [[ "${RUN_ZSTD}" -eq 1 ]] && PLANNED_JOBS+=(babble-zstd)
 fi
 
@@ -1320,6 +1327,15 @@ run_job_cmd() {
                     bb_mvn+=(-Dbabble.skipWasm=true)
                 fi
                 "${bb_mvn[@]}" verify
+            ) >"${log}" 2>&1 || rc=$?
+            ;;
+        llm)
+            (
+                local llm_mvn=(mvn -B -f examples/llm/pom.xml)
+                if [[ -n "${BABBLE_CI_M2:-}" ]]; then
+                    llm_mvn+=(-Dmaven.repo.local="${BABBLE_CI_M2}")
+                fi
+                "${llm_mvn[@]}" verify
             ) >"${log}" 2>&1 || rc=$?
             ;;
         babble-zstd)

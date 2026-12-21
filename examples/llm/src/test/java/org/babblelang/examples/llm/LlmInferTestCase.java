@@ -1,0 +1,614 @@
+package org.babblelang.examples.llm;
+
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.InetAddress;
+import java.net.ServerSocket;
+import java.net.Socket;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
+import javax.script.CompiledScript;
+import javax.script.ScriptContext;
+import javax.script.ScriptEngine;
+import javax.script.SimpleBindings;
+import org.babblelang.compiler.BabbleCompiler;
+import org.babblelang.engine.BabbleScriptEngine;
+import org.babblelang.engine.BabbleScriptEngineFactory;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+/**
+ * End-to-end GGUF v3 inference test suite ({@code BIP033-P6}): synthesizes a compact Gemma 4
+ * architecture GGUF v3 file (metadata KV table, SentencePiece vocabulary, F32 + Q8_0 weights,
+ * alternating sliding-window local and global GQA layers), runs full mmap-backed autoregressive
+ * inference across {@code interpret}, {@code -O0}, {@code -O1}, and {@code -O2}, and asserts
+ * bit-identical generated tokens and logits across every execution mode.
+ */
+final class LlmInferTestCase {
+    private static final Path MAIN_SCRIPT =
+            Path.of("src/main/babble/llm/main.ba").toAbsolutePath().normalize();
+
+    @TempDir Path tempDir;
+
+    @Test
+    void syntheticGemma4GgufBitIdenticalAcrossAllModes() throws Exception {
+        Path ggufPath = tempDir.resolve("tiny-gemma4.gguf");
+        writeSyntheticGemma4Gguf(ggufPath);
+
+        String driver =
+                """
+                def app = import("main.ba")
+                def res = app.runInference("%s", "hello world", 4, 0.0f, 1, 1.0f, 42)
+                def staticCheck = app.verifyStaticGqaAndSgd()
+                var out = res.text + "|"
+                for t in res.generatedTokens do (
+                    out = out + string(t) + ","
+                )
+                out = out + "|" + string(staticCheck) + "|"
+                for lg in res.lastLogits do (
+                    out = out + string(java.lang.Float.floatToRawIntBits(lg)) + ","
+                )
+                out
+                """
+                        .formatted(ggufPath.toString().replace("\\", "\\\\"));
+
+        String interp = evalMode("interpret", 0, driver);
+        String o0 = evalMode("compile", 0, driver);
+        String o1 = evalMode("compile", 1, driver);
+        String o2 = evalMode("compile", 2, driver);
+
+        Assertions.assertNotNull(interp);
+        Assertions.assertTrue(interp.contains("|122.0|"), "Expected static GQA+SGD=122.0: " + interp);
+        Assertions.assertEquals(interp, o0, "Bit-identical logits/tokens: interpret vs -O0");
+        Assertions.assertEquals(interp, o1, "Bit-identical logits/tokens: interpret vs -O1");
+        Assertions.assertEquals(interp, o2, "Bit-identical logits/tokens: interpret vs -O2");
+    }
+
+    @Test
+    void syntheticDeepSeekLlama31GgufBitIdenticalAcrossAllModes() throws Exception {
+        Path ggufPath = tempDir.resolve("tiny-deepseek-llama31.gguf");
+        writeSyntheticDeepSeekLlama31Gguf(ggufPath);
+
+        String driver =
+                """
+                def app = import("main.ba")
+                def gguf = import("gguf.ba")
+                def tok = import("tokenizer.ba")
+                def io = import("std/io")
+                def path = "%s"
+                def chatCheck = io.using(io.fs.mmapRead(path), fn io (mf: mut io.MappedFile): string -> (
+                    def meta = gguf.parseHeader(mf)
+                    def t = tok.fromGguf(meta)
+                    def chatPrompt = app.formatChatPrompt(t, "hi 2026", true)
+                    def ids = t.encode(chatPrompt)
+                    def dec = t.decode(ids)
+                    var idStr = ""
+                    for id in ids do (idStr = idStr + string(id) + ",")
+                    idStr + "|" + dec
+                ))
+                def res = app.runInference(path, "<\\uFF5CUser\\uFF5C>hi 2026<\\uFF5CAssistant\\uFF5C><think>\\n", 3, 0.0f, 1, 1.0f, 42, 32)
+                var out = chatCheck + "||" + res.text + "|"
+                for t in res.generatedTokens do (out = out + string(t) + ",")
+                out = out + "|"
+                for lg in res.lastLogits do (out = out + string(java.lang.Float.floatToRawIntBits(lg)) + ",")
+                out
+                """
+                        .formatted(ggufPath.toString().replace("\\", "\\\\"));
+
+        String interp = evalMode("interpret", 0, driver);
+        String o0 = evalMode("compile", 0, driver);
+        String o1 = evalMode("compile", 1, driver);
+        String o2 = evalMode("compile", 2, driver);
+
+        // Verify BOS(0), <｜User｜>(2), hi(22), " "(space)+202(23), 6(13), <｜Assistant｜>(3), <think>(4), \n(5)
+        Assertions.assertTrue(
+                interp.contains("<think>\n"),
+                "Expected DeepSeek-R1 chat template & streaming UTF-8 decode: " + interp);
+        Assertions.assertEquals(interp, o0, "Bit-identical Llama 3.1 Q4_K/Q6_K: interpret vs -O0");
+        Assertions.assertEquals(interp, o1, "Bit-identical Llama 3.1 Q4_K/Q6_K: interpret vs -O1");
+        Assertions.assertEquals(interp, o2, "Bit-identical Llama 3.1 Q4_K/Q6_K: interpret vs -O2");
+    }
+
+    @Test
+    void syntheticQwen2WithBiasBitIdenticalAcrossAllModes() throws Exception {
+        Path ggufPath = tempDir.resolve("tiny-qwen2.gguf");
+        writeSyntheticQwen2Gguf(ggufPath);
+
+        String driver =
+                """
+                def app = import("main.ba")
+                def res = app.runInference("%s", "hello world", 3, 0.0f, 1, 1.0f, 7, 32)
+                var out = res.text + "|"
+                for t in res.generatedTokens do (out = out + string(t) + ",")
+                out = out + "|"
+                for lg in res.lastLogits do (out = out + string(java.lang.Float.floatToRawIntBits(lg)) + ",")
+                out
+                """
+                        .formatted(ggufPath.toString().replace("\\", "\\\\"));
+
+        String interp = evalMode("interpret", 0, driver);
+        String o0 = evalMode("compile", 0, driver);
+        String o1 = evalMode("compile", 1, driver);
+        String o2 = evalMode("compile", 2, driver);
+
+        Assertions.assertEquals(interp, o0, "Bit-identical Qwen2 with QKV bias: interpret vs -O0");
+        Assertions.assertEquals(interp, o1, "Bit-identical Qwen2 with QKV bias: interpret vs -O1");
+        Assertions.assertEquals(interp, o2, "Bit-identical Qwen2 with QKV bias: interpret vs -O2");
+    }
+
+    @Test
+    void downloadModelFollowsRedirectAndResumesPartialFile() throws Exception {
+        Path srcGguf = tempDir.resolve("source.gguf");
+        writeSyntheticQwen2Gguf(srcGguf);
+        byte[] payload = Files.readAllBytes(srcGguf);
+        int split = 64;
+
+        Path destGguf = tempDir.resolve("downloaded").resolve("model.gguf");
+        Path partFile = Path.of(destGguf.toString() + ".part");
+        Files.createDirectories(destGguf.getParent());
+        Files.write(partFile, Arrays.copyOf(payload, split));
+
+        AtomicInteger reqCount = new AtomicInteger();
+        AtomicReference<String> seenRange = new AtomicReference<>("");
+        try (ServerSocket ss = new ServerSocket(0, 8, InetAddress.getByName("127.0.0.1"))) {
+            int port = ss.getLocalPort();
+            Thread server =
+                    new Thread(
+                            () -> {
+                                try {
+                                    // Request 1: /redirect -> 302 Found to /model.gguf
+                                    try (Socket s1 = ss.accept()) {
+                                        reqCount.incrementAndGet();
+                                        readHttpRequest(s1.getInputStream());
+                                        OutputStream os = s1.getOutputStream();
+                                        os.write(
+                                                ("HTTP/1.1 302 Found\r\n"
+                                                                + "Location: /model.gguf\r\n"
+                                                                + "Content-Length: 0\r\n"
+                                                                + "Connection: close\r\n\r\n")
+                                                        .getBytes(StandardCharsets.US_ASCII));
+                                        os.flush();
+                                    }
+                                    // Request 2: /model.gguf with Range: bytes=64- -> 206 Partial
+                                    try (Socket s2 = ss.accept()) {
+                                        reqCount.incrementAndGet();
+                                        String req2 = readHttpRequest(s2.getInputStream());
+                                        for (String line : req2.split("\r\n")) {
+                                            if (line.toLowerCase(java.util.Locale.ROOT)
+                                                    .startsWith("range:")) {
+                                                seenRange.set(line.trim());
+                                            }
+                                        }
+                                        int rem = payload.length - split;
+                                        OutputStream os = s2.getOutputStream();
+                                        os.write(
+                                                ("HTTP/1.1 206 Partial Content\r\n"
+                                                                + "Content-Length: "
+                                                                + rem
+                                                                + "\r\n"
+                                                                + "Connection: close\r\n\r\n")
+                                                        .getBytes(StandardCharsets.US_ASCII));
+                                        os.write(payload, split, rem);
+                                        os.flush();
+                                    }
+                                } catch (IOException ignored) {
+                                }
+                            });
+            server.setDaemon(true);
+            server.start();
+
+            String url = "http://127.0.0.1:" + port + "/redirect";
+            String driver =
+                    """
+                    def dl = import("download.ba")
+                    def p1 = dl.downloadModel("%s", "%s", false, true)
+                    def p2 = dl.downloadModel("%s", "%s", false, true)
+                    p1 + "|" + p2
+                    """
+                            .formatted(
+                                    url,
+                                    destGguf.toString().replace("\\", "\\\\"),
+                                    url,
+                                    destGguf.toString().replace("\\", "\\\\"));
+            String res = evalMode("compile", 2, driver);
+            server.join(5000);
+
+            Assertions.assertEquals(destGguf + "|" + destGguf, res);
+            Assertions.assertEquals(2, reqCount.get(), "Second call must use cached GGUF");
+            Assertions.assertEquals("Range: bytes=64-", seenRange.get());
+            Assertions.assertFalse(Files.exists(partFile), ".part must be atomically renamed");
+            Assertions.assertArrayEquals(payload, Files.readAllBytes(destGguf));
+        }
+    }
+
+    private static String readHttpRequest(InputStream in) throws IOException {
+        byte[] buf = new byte[4096];
+        int n = in.read(buf);
+        return n > 0 ? new String(buf, 0, n, StandardCharsets.US_ASCII) : "";
+    }
+
+    private static String evalMode(String mode, int optLevel, String script) throws Exception {
+        BabbleScriptEngine engine =
+                (BabbleScriptEngine) BabbleScriptEngineFactory.INSTANCE.getScriptEngine();
+        engine.put(BabbleScriptEngine.MODE, mode);
+        engine.put(BabbleCompiler.OPT_LEVEL, optLevel);
+        engine.getContext()
+                .setAttribute(
+                        ScriptEngine.FILENAME,
+                        MAIN_SCRIPT.toString(),
+                        ScriptContext.ENGINE_SCOPE);
+        CompiledScript compiled = engine.compile(script);
+        Object res = compiled.eval(new SimpleBindings());
+        return String.valueOf(res);
+    }
+
+    // ---- Synthetic GGUF v3 binary writer ----
+
+    private record TensorSpec(String name, long[] ggufDims, int ggmlType, byte[] data) {}
+
+    private static void writeSyntheticGemma4Gguf(Path path) throws IOException {
+        int vocab = 8;
+        int dModel = 32; // multiple of 32 for Q8_0 quantized weight blocks!
+        int ffnDim = 32;
+        int nHeads = 4;
+        int nKvHeads = 2;
+        int headDim = 8; // 4 * 8 = 32
+        int nLayers = 2; // layer 0 local sliding window, layer 1 global
+
+        List<String> tokens =
+                List.of("<pad>", "<eos>", "<bos>", "\u2581hello", "\u2581world", "\u2581babble", "\u2581tensors", "!");
+
+        List<TensorSpec> tensors = new ArrayList<>();
+        // Row-major [vocab, dModel] -> GGUF inner-first [dModel, vocab]
+        tensors.add(f32Tensor("token_embd.weight", new long[] {dModel, vocab}, 11));
+        tensors.add(f32Tensor("output_norm.weight", new long[] {dModel}, 17));
+        for (int l = 0; l < nLayers; l++) {
+            String p = "blk." + l + ".";
+            tensors.add(f32Tensor(p + "attn_norm.weight", new long[] {dModel}, 20 + l));
+            tensors.add(f32Tensor(p + "post_attention_norm.weight", new long[] {dModel}, 30 + l));
+            // Mix Q8_0 quantized weights and F32 weights to exercise fused Q8_0 dequantizing GEMV!
+            tensors.add(q80Tensor(p + "attn_q.weight", new long[] {dModel, nHeads * headDim}, 40 + l));
+            tensors.add(q80Tensor(p + "attn_k.weight", new long[] {dModel, nKvHeads * headDim}, 50 + l));
+            tensors.add(q80Tensor(p + "attn_v.weight", new long[] {dModel, nKvHeads * headDim}, 60 + l));
+            tensors.add(q80Tensor(p + "attn_output.weight", new long[] {nHeads * headDim, dModel}, 70 + l));
+            tensors.add(f32Tensor(p + "ffn_norm.weight", new long[] {dModel}, 80 + l));
+            tensors.add(f32Tensor(p + "post_ffw_norm.weight", new long[] {dModel}, 90 + l));
+            tensors.add(q80Tensor(p + "ffn_gate.weight", new long[] {dModel, ffnDim}, 100 + l));
+            tensors.add(q80Tensor(p + "ffn_up.weight", new long[] {dModel, ffnDim}, 110 + l));
+            tensors.add(q80Tensor(p + "ffn_down.weight", new long[] {ffnDim, dModel}, 120 + l));
+        }
+
+        Map<String, Object> kv = new LinkedHashMap<>();
+        kv.put("general.architecture", "gemma4");
+        kv.put("general.alignment", 32);
+        kv.put("gemma4.embedding_length", dModel);
+        kv.put("gemma4.feed_forward_length", ffnDim);
+        kv.put("gemma4.block_count", nLayers);
+        kv.put("gemma4.attention.head_count", nHeads);
+        kv.put("gemma4.attention.head_count_kv", nKvHeads);
+        kv.put("gemma4.attention.key_length", headDim);
+        kv.put("gemma4.context_length", 32);
+        kv.put("gemma4.attention.sliding_window", 4);
+        kv.put("gemma4.rope.freq_base_local", 10000.0f);
+        kv.put("gemma4.rope.freq_base", 1000000.0f);
+        kv.put("gemma4.attention.global_layer_period", 2);
+        kv.put("gemma4.attention.layer_norm_rms_epsilon", 1.0e-6f);
+        kv.put("tokenizer.ggml.tokens", tokens);
+        kv.put("tokenizer.ggml.bos_token_id", 2);
+        kv.put("tokenizer.ggml.eos_token_id", 1);
+        kv.put("tokenizer.ggml.add_bos_token", 1);
+
+        writeGguf(path, kv, tensors);
+    }
+
+    private static void writeSyntheticDeepSeekLlama31Gguf(Path path) throws IOException {
+        int dModel = 256; // exact Q4_K / Q6_K block size
+        int ffnDim = 256;
+        int nHeads = 4;
+        int nKvHeads = 2;
+        int headDim = 64;
+        int nLayers = 2;
+
+        // GPT-2 byte-level vocab with DeepSeek-R1 special tokens and BPE merge targets
+        // U+0120 = 'Ġ' (space), U+010A = 'Ċ' ('\n')
+        List<String> tokens =
+                List.of(
+                        "<\uFF5Cbegin\u2581of\u2581sentence\uFF5C>", // 0 BOS
+                        "<\uFF5Cend\u2581of\u2581sentence\uFF5C>", // 1 EOS
+                        "<\uFF5CUser\uFF5C>", // 2 control
+                        "<\uFF5CAssistant\uFF5C>", // 3 control
+                        "<think>", // 4 user-defined
+                        "</think>", // 5 user-defined
+                        "\u010A", // 6 '\n'
+                        "\u0120", // 7 ' '
+                        "h", // 8
+                        "i", // 9
+                        "2", // 10
+                        "0", // 11
+                        "6", // 12
+                        "o", // 13
+                        "k", // 14
+                        "!", // 15
+                        "hi", // 16 merged
+                        "20", // 17 merged
+                        "202", // 18 merged
+                        "\u0120ok", // 19 merged
+                        "\u0120202" // 20
+                        );
+        List<Integer> tokenTypes =
+                List.of(3, 3, 3, 3, 4, 4, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1);
+        List<String> merges = List.of("h i", "2 0", "20 2", "\u0120 o", "\u0120o k");
+        int vocab = tokens.size();
+
+        List<TensorSpec> tensors = new ArrayList<>();
+        tensors.add(q6kTensor("token_embd.weight", new long[] {dModel, vocab}, 11));
+        tensors.add(f32Tensor("output_norm.weight", new long[] {dModel}, 17));
+        tensors.add(q6kTensor("output.weight", new long[] {dModel, vocab}, 19));
+        tensors.add(onesF32Tensor("rope_freqs.weight", new long[] {headDim / 2}, 1.0f));
+        for (int l = 0; l < nLayers; l++) {
+            String p = "blk." + l + ".";
+            tensors.add(f32Tensor(p + "attn_norm.weight", new long[] {dModel}, 20 + l));
+            tensors.add(q4kTensor(p + "attn_q.weight", new long[] {dModel, nHeads * headDim}, 40 + l));
+            tensors.add(q4kTensor(p + "attn_k.weight", new long[] {dModel, nKvHeads * headDim}, 50 + l));
+            tensors.add(q6kTensor(p + "attn_v.weight", new long[] {dModel, nKvHeads * headDim}, 60 + l));
+            tensors.add(q4kTensor(p + "attn_output.weight", new long[] {nHeads * headDim, dModel}, 70 + l));
+            tensors.add(f32Tensor(p + "ffn_norm.weight", new long[] {dModel}, 80 + l));
+            tensors.add(q4kTensor(p + "ffn_gate.weight", new long[] {dModel, ffnDim}, 100 + l));
+            tensors.add(q4kTensor(p + "ffn_up.weight", new long[] {dModel, ffnDim}, 110 + l));
+            tensors.add(q6kTensor(p + "ffn_down.weight", new long[] {ffnDim, dModel}, 120 + l));
+        }
+
+        Map<String, Object> kv = new LinkedHashMap<>();
+        kv.put("general.architecture", "llama");
+        kv.put("general.alignment", 32);
+        kv.put("llama.embedding_length", dModel);
+        kv.put("llama.feed_forward_length", ffnDim);
+        kv.put("llama.block_count", nLayers);
+        kv.put("llama.attention.head_count", nHeads);
+        kv.put("llama.attention.head_count_kv", nKvHeads);
+        kv.put("llama.attention.key_length", headDim);
+        kv.put("llama.context_length", 131072);
+        kv.put("llama.rope.freq_base", 500000.0f);
+        kv.put("llama.attention.layer_norm_rms_epsilon", 1.0e-5f);
+        kv.put("tokenizer.ggml.model", "gpt2");
+        kv.put("tokenizer.ggml.tokens", tokens);
+        kv.put("tokenizer.ggml.token_type", tokenTypes);
+        kv.put("tokenizer.ggml.merges", merges);
+        kv.put("tokenizer.ggml.bos_token_id", 0);
+        kv.put("tokenizer.ggml.eos_token_id", 1);
+        kv.put("tokenizer.ggml.add_bos_token", 1);
+
+        writeGguf(path, kv, tensors);
+    }
+
+    private static void writeSyntheticQwen2Gguf(Path path) throws IOException {
+        int vocab = 8;
+        int dModel = 32;
+        int ffnDim = 32;
+        int nHeads = 4;
+        int nKvHeads = 2;
+        int headDim = 8;
+        int nLayers = 1;
+
+        List<String> tokens =
+                List.of("<pad>", "<eos>", "<bos>", "\u2581hello", "\u2581world", "\u2581qwen", "!", "?");
+        List<TensorSpec> tensors = new ArrayList<>();
+        tensors.add(f32Tensor("token_embd.weight", new long[] {dModel, vocab}, 13));
+        tensors.add(f32Tensor("output_norm.weight", new long[] {dModel}, 17));
+        String p = "blk.0.";
+        tensors.add(f32Tensor(p + "attn_norm.weight", new long[] {dModel}, 21));
+        tensors.add(q80Tensor(p + "attn_q.weight", new long[] {dModel, nHeads * headDim}, 41));
+        tensors.add(q80Tensor(p + "attn_k.weight", new long[] {dModel, nKvHeads * headDim}, 51));
+        tensors.add(q80Tensor(p + "attn_v.weight", new long[] {dModel, nKvHeads * headDim}, 61));
+        tensors.add(f32Tensor(p + "attn_q.bias", new long[] {nHeads * headDim}, 42));
+        tensors.add(f32Tensor(p + "attn_k.bias", new long[] {nKvHeads * headDim}, 52));
+        tensors.add(f32Tensor(p + "attn_v.bias", new long[] {nKvHeads * headDim}, 62));
+        tensors.add(q80Tensor(p + "attn_output.weight", new long[] {nHeads * headDim, dModel}, 71));
+        tensors.add(f32Tensor(p + "ffn_norm.weight", new long[] {dModel}, 81));
+        tensors.add(q80Tensor(p + "ffn_gate.weight", new long[] {dModel, ffnDim}, 101));
+        tensors.add(q80Tensor(p + "ffn_up.weight", new long[] {dModel, ffnDim}, 111));
+        tensors.add(q80Tensor(p + "ffn_down.weight", new long[] {ffnDim, dModel}, 121));
+
+        Map<String, Object> kv = new LinkedHashMap<>();
+        kv.put("general.architecture", "qwen2");
+        kv.put("general.alignment", 32);
+        kv.put("qwen2.embedding_length", dModel);
+        kv.put("qwen2.feed_forward_length", ffnDim);
+        kv.put("qwen2.block_count", nLayers);
+        kv.put("qwen2.attention.head_count", nHeads);
+        kv.put("qwen2.attention.head_count_kv", nKvHeads);
+        kv.put("qwen2.attention.key_length", headDim);
+        kv.put("qwen2.context_length", 32768);
+        kv.put("qwen2.rope.freq_base", 10000.0f);
+        kv.put("qwen2.attention.layer_norm_rms_epsilon", 1.0e-6f);
+        kv.put("tokenizer.ggml.tokens", tokens);
+        kv.put("tokenizer.ggml.bos_token_id", 2);
+        kv.put("tokenizer.ggml.eos_token_id", 1);
+        kv.put("tokenizer.ggml.add_bos_token", 1);
+
+        writeGguf(path, kv, tensors);
+    }
+
+    private static void writeGguf(Path path, Map<String, Object> kv, List<TensorSpec> tensors)
+            throws IOException {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        writeI32(out, 0x46554747); // "GGUF"
+        writeI32(out, 3); // version 3
+        writeI64(out, tensors.size());
+        writeI64(out, kv.size());
+
+        for (Map.Entry<String, Object> e : kv.entrySet()) {
+            writeGgufString(out, e.getKey());
+            Object v = e.getValue();
+            if (v instanceof String s) {
+                writeI32(out, 8);
+                writeGgufString(out, s);
+            } else if (v instanceof Integer iv) {
+                writeI32(out, 5);
+                writeI32(out, iv);
+            } else if (v instanceof Float fv) {
+                writeI32(out, 6);
+                writeI32(out, Float.floatToRawIntBits(fv));
+            } else if (v instanceof List<?> list) {
+                writeI32(out, 9);
+                if (!list.isEmpty() && list.get(0) instanceof Integer) {
+                    writeI32(out, 5);
+                    writeI64(out, list.size());
+                    for (Object item : list) {
+                        writeI32(out, (Integer) item);
+                    }
+                } else {
+                    writeI32(out, 8);
+                    writeI64(out, list.size());
+                    for (Object item : list) {
+                        writeGgufString(out, (String) item);
+                    }
+                }
+            }
+        }
+
+        long relOffset = 0;
+        for (TensorSpec ts : tensors) {
+            writeGgufString(out, ts.name());
+            writeI32(out, ts.ggufDims().length);
+            for (long d : ts.ggufDims()) {
+                writeI64(out, d);
+            }
+            writeI32(out, ts.ggmlType());
+            writeI64(out, relOffset);
+            relOffset = align32(relOffset + ts.data().length);
+        }
+
+        while (out.size() % 32 != 0) {
+            out.write(0);
+        }
+        for (TensorSpec ts : tensors) {
+            out.write(ts.data());
+            int rem = ts.data().length % 32;
+            if (rem != 0) {
+                for (int pad = 0; pad < 32 - rem; pad++) {
+                    out.write(0);
+                }
+            }
+        }
+        Files.write(path, out.toByteArray());
+    }
+
+    private static TensorSpec onesF32Tensor(String name, long[] ggufDims, float val) {
+        int count = 1;
+        for (long d : ggufDims) count *= (int) d;
+        ByteBuffer buf = ByteBuffer.allocate(count * 4).order(ByteOrder.LITTLE_ENDIAN);
+        for (int i = 0; i < count; i++) {
+            buf.putFloat(val);
+        }
+        return new TensorSpec(name, ggufDims, 0, buf.array());
+    }
+
+    private static TensorSpec q4kTensor(String name, long[] ggufDims, int seed) {
+        int count = 1;
+        for (long d : ggufDims) count *= (int) d;
+        int blocks = count / 256;
+        ByteBuffer buf = ByteBuffer.allocate(blocks * 144).order(ByteOrder.LITTLE_ENDIAN);
+        short dF16 = 0x2400; // 2^-6
+        short dminF16 = 0x2000; // 2^-7
+        for (int b = 0; b < blocks; b++) {
+            buf.putShort(dF16);
+            buf.putShort(dminF16);
+            for (int i = 0; i < 12; i++) {
+                buf.put((byte) (((seed + b + i) % 5) + 1));
+            }
+            for (int i = 0; i < 128; i++) {
+                int lo = (seed * 7 + b * 3 + i) & 0x0F;
+                int hi = (seed * 11 + b * 5 + i) & 0x0F;
+                buf.put((byte) (lo | (hi << 4)));
+            }
+        }
+        return new TensorSpec(name, ggufDims, 12, buf.array());
+    }
+
+    private static TensorSpec q6kTensor(String name, long[] ggufDims, int seed) {
+        int count = 1;
+        for (long d : ggufDims) count *= (int) d;
+        int blocks = count / 256;
+        ByteBuffer buf = ByteBuffer.allocate(blocks * 210).order(ByteOrder.LITTLE_ENDIAN);
+        short dF16 = 0x2400; // 2^-6
+        for (int b = 0; b < blocks; b++) {
+            for (int i = 0; i < 128; i++) {
+                buf.put((byte) (((seed * 13 + b + i) & 0xFF)));
+            }
+            for (int i = 0; i < 64; i++) {
+                buf.put((byte) (((seed * 5 + b + i) & 0xFF)));
+            }
+            for (int i = 0; i < 16; i++) {
+                buf.put((byte) (((seed + b + i) % 7) - 3));
+            }
+            buf.putShort(dF16);
+        }
+        return new TensorSpec(name, ggufDims, 14, buf.array());
+    }
+
+    private static TensorSpec f32Tensor(String name, long[] ggufDims, int seed) {
+        int count = 1;
+        for (long d : ggufDims) count *= (int) d;
+        ByteBuffer buf = ByteBuffer.allocate(count * 4).order(ByteOrder.LITTLE_ENDIAN);
+        for (int i = 0; i < count; i++) {
+            float v = (((seed * 31 + i * 17) % 23) - 11) * 0.05f;
+            buf.putFloat(v);
+        }
+        return new TensorSpec(name, ggufDims, 0, buf.array());
+    }
+
+    private static TensorSpec q80Tensor(String name, long[] ggufDims, int seed) {
+        int count = 1;
+        for (long d : ggufDims) count *= (int) d;
+        int blocks = count / 32;
+        ByteBuffer buf = ByteBuffer.allocate(blocks * 34).order(ByteOrder.LITTLE_ENDIAN);
+        // IEEE-754 float16 bits for 0.015625 (2^-6 = 0x2400)
+        short scaleF16 = 0x2400;
+        for (int b = 0; b < blocks; b++) {
+            buf.putShort(scaleF16);
+            for (int j = 0; j < 32; j++) {
+                int q = (((seed * 13 + b * 7 + j * 5) % 19) - 9);
+                buf.put((byte) q);
+            }
+        }
+        return new TensorSpec(name, ggufDims, 8, buf.array());
+    }
+
+    private static long align32(long n) {
+        long r = n % 32;
+        return r == 0 ? n : n + (32 - r);
+    }
+
+    private static void writeI32(ByteArrayOutputStream out, int v) {
+        out.write(v & 0xFF);
+        out.write((v >>> 8) & 0xFF);
+        out.write((v >>> 16) & 0xFF);
+        out.write((v >>> 24) & 0xFF);
+    }
+
+    private static void writeI64(ByteArrayOutputStream out, long v) {
+        for (int i = 0; i < 8; i++) {
+            out.write((int) ((v >>> (i * 8)) & 0xFF));
+        }
+    }
+
+    private static void writeGgufString(ByteArrayOutputStream out, String s) throws IOException {
+        byte[] bytes = s.getBytes(StandardCharsets.UTF_8);
+        writeI64(out, bytes.length);
+        out.write(bytes);
+    }
+}

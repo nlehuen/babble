@@ -15,6 +15,17 @@ export def rmsNorm of (D: dim) = fn (
     x * inv * (weight + 1.0f)
 )
 
+# Standard Llama / Qwen2 RMSNorm: x * rsqrt(mean(x^2) + eps) * weight (BIP075-D4)
+export def rmsNormLlama of (D: dim) = fn (
+    x: tensor of (float, D),
+    weight: tensor of (float, D),
+    eps: float
+): tensor of (float, D) -> (
+    def sq = (x * x).mean().item()
+    def inv = float(1.0 / math.sqrt(double(sq) + double(eps)))
+    x * inv * weight
+)
+
 # Apply Rotary Positional Embedding (RoPE) to a [H, D] head tensor at sequence position `pos`.
 export def applyRoPE of (H: dim, D: dim) = fn (
     x: tensor of (float, H, D),
@@ -46,6 +57,18 @@ export def gegluFfn of (D: dim, F: dim) = fn (
     wDown: tensor of (float, D, F)
 ): tensor of (float, D) -> (
     def gate = wGate.matmul(x).gelu()
+    def up = wUp.matmul(x)
+    wDown.matmul(gate * up)
+)
+
+# SwiGLU Feed-Forward Network: (silu(x @ W_gate^T) * (x @ W_up^T)) @ W_down^T (BIP075-D4)
+export def swigluFfn of (D: dim, F: dim) = fn (
+    x: tensor of (float, D),
+    wGate: tensor of (float, F, D),
+    wUp: tensor of (float, F, D),
+    wDown: tensor of (float, D, F)
+): tensor of (float, D) -> (
+    def gate = wGate.matmul(x).silu()
     def up = wUp.matmul(x)
     wDown.matmul(gate * up)
 )

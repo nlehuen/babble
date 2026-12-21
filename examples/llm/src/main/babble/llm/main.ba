@@ -1,0 +1,356 @@
+# Babble LLM CLI, interactive REPL, downloader & library entry point (BIP033-I6, BIP075).
+# Usage: java -Xmx4g -jar target/llm.jar [--download] [--preset deepseek-r1-8b|deepseek-r1-1.5b]
+#        [--model <path.gguf>] [--prompt <text>] [--interactive] [--max-tokens 256] [--max-seq 2048]
+#        [--temp 0.6] [--top-k 40] [--top-p 0.95] [--seed 42] [--raw]
+
+def io = import("std/io")
+def sys = import("std/sys")
+def text = import("std/text")
+def time = import("std/time")
+def gguf = import("./gguf.ba")
+def tok = import("./tokenizer.ba")
+def mdl = import("./model.ba")
+def smp = import("./sampler.ba")
+def nn = import("./nn.ba")
+def dl = import("./download.ba")
+
+export def InferResult = record (
+    promptTokens: shared list of int,
+    generatedTokens: shared list of int,
+    text: string,
+    lastLogits: shared list of float
+)
+
+def effectiveKvLen = fn (cfgMax: int, requestedCap: int): int -> (
+    if requestedCap > 0 and requestedCap < cfgMax then (requestedCap) else (cfgMax)
+)
+
+export def formatChatPrompt = fn (tokenizer: tok.Tokenizer, userPrompt: string, useChat: bool): string -> (
+    if not useChat then (return userPrompt)
+    def dsUser = "<\uFF5CUser\uFF5C>"
+    def dsAsst = "<\uFF5CAssistant\uFF5C>"
+    def dsBos = "<\uFF5Cbegin\u2581of\u2581sentence\uFF5C>"
+    if tokenizer.tokenToId.containsKey(dsUser) and tokenizer.tokenToId.containsKey(dsAsst) then (
+        def prefix = if tokenizer.tokenToId.containsKey(dsBos) then (dsBos) else ("")
+        def thinkOpen = if tokenizer.tokenToId.containsKey("<think>") then ("<think>\n") else ("")
+        return prefix + dsUser + userPrompt + dsAsst + thinkOpen
+    )
+    if tokenizer.tokenToId.containsKey("<|im_start|>") and tokenizer.tokenToId.containsKey("<|im_end|>") then (
+        return "<|im_start|>user\n" + userPrompt + "<|im_end|>\n<|im_start|>assistant\n"
+    )
+    userPrompt
+)
+
+def writeStdout = fn io (s: string): void -> (
+    if s.length() > 0 then (
+        io.stdout.write(text.encodeUtf8(s))
+        io.stdout.flush()
+    )
+    null
+)
+
+def writeStderr = fn io (s: string): void -> (
+    if s.length() > 0 then (
+        io.stderr.write(text.encodeUtf8(s))
+        io.stderr.flush()
+    )
+    null
+)
+
+def formatTenths = fn (num: long, denom: long): string -> (
+    if denom <= 0L then (return "0.0")
+    def t = (num * 10L) // denom
+    string(t // 10L) + "." + string(t % 10L)
+)
+
+def allocateCache = fn (
+    numLayers: int,
+    kvLen: int,
+    numKvHeads: int,
+    headDim: int
+): mut unique list of (mut array of float) -> (
+    def caches = list of (mut array of float) ()
+    def layerElems = kvLen * numKvHeads * headDim
+    for _ in 0..<numLayers do (
+        caches.add(array of float (layerElems))
+    )
+    caches
+)
+
+export def runInference = fn io (
+    modelPath: string,
+    prompt: string,
+    maxTokens: int,
+    temperature: float = 0.0f,
+    topK: int = 1,
+    topP: float = 1.0f,
+    seed: int = 42,
+    maxSeq: int = 2048
+): InferResult -> (
+    io.using(io.fs.mmapRead(modelPath), fn io (mf: mut io.MappedFile): InferResult -> (
+        def meta = gguf.parseHeader(mf)
+        def cfg = mdl.readConfig(meta)
+        def tokenizer = tok.fromGguf(meta)
+        def model = mdl.loadWeights(mf, meta, cfg)
+
+        def promptIds = tokenizer.encode(prompt)
+        def kvLen = effectiveKvLen(cfg.maxSeqLen, maxSeq)
+        def kCaches = allocateCache(cfg.numLayers, kvLen, cfg.numKvHeads, cfg.headDim)
+        def vCaches = allocateCache(cfg.numLayers, kvLen, cfg.numKvHeads, cfg.headDim)
+
+        def rng = sys.Lcg32(seed)
+        var pos = 0
+        var logits: tensor of (float, dyn) = (tensor of (float, 1)).zeros()
+        for tid in promptIds do (
+            if pos >= kvLen then (break)
+            logits = mdl.runForwardStep(model, tid, pos, kCaches, vCaches)
+            pos = pos + 1
+        )
+
+        def generated = list of int ()
+        for _ in 0..<maxTokens do (
+            if pos >= kvLen then (break)
+            def nextId = logits.withDims(fn of (V: dim) io (lv: tensor of (float, V)): int -> (
+                smp.sampleToken(lv, temperature, topK, topP, rng)
+            ))
+            generated.add(nextId)
+            if nextId == tokenizer.eosId then (break)
+            logits = mdl.runForwardStep(model, nextId, pos, kCaches, vCaches)
+            pos = pos + 1
+        )
+
+        def outLogits = list of float ()
+        def vSz = logits.dim(0)
+        for i in 0..<vSz do (
+            outLogits.add(logits.get(i))
+        )
+        def genFrozen = freeze(move(generated))
+        InferResult(promptIds, genFrozen, tokenizer.decode(genFrozen), freeze(move(outLogits)))
+    ))
+)
+
+def runStreamingTurn = fn io (
+    model: mdl.TransformerModel,
+    tokenizer: tok.Tokenizer,
+    promptText: string,
+    maxTokens: int,
+    kvLen: int,
+    temperature: float,
+    topK: int,
+    topP: float,
+    rng: mut sys.Lcg32,
+    kCaches: mut list of (mut array of float),
+    vCaches: mut list of (mut array of float),
+    startPos: int,
+    includeBos: bool
+): int -> (
+    def promptIds = tokenizer.encode(promptText, includeBos)
+    var pos = startPos
+    var logits: tensor of (float, dyn) = (tensor of (float, 1)).zeros()
+    def prefillStartMs = time.clock.epochMillis()
+    var prefilled = 0
+    for tid in promptIds do (
+        if pos >= kvLen then (break)
+        logits = mdl.runForwardStep(model, tid, pos, kCaches, vCaches)
+        pos = pos + 1
+        prefilled = prefilled + 1
+    )
+    def prefillMs = time.clock.epochMillis() - prefillStartMs
+
+    def decoder = tokenizer.newStreamDecoder()
+    def decodeStartMs = time.clock.epochMillis()
+    var genCount = 0
+    for _ in 0..<maxTokens do (
+        if pos >= kvLen then (break)
+        def nextId = logits.withDims(fn of (V: dim) io (lv: tensor of (float, V)): int -> (
+            smp.sampleToken(lv, temperature, topK, topP, rng)
+        ))
+        if nextId == tokenizer.eosId then (break)
+        writeStdout(decoder.push(nextId))
+        genCount = genCount + 1
+        if genCount < maxTokens and pos < kvLen then (
+            logits = mdl.runForwardStep(model, nextId, pos, kCaches, vCaches)
+            pos = pos + 1
+        )
+    )
+    writeStdout(decoder.flush())
+    writeStdout("\n")
+    def decodeMs = time.clock.epochMillis() - decodeStartMs
+    writeStderr(
+        "[stats] prefill " + string(prefilled) + " tok (" +
+            formatTenths(long(prefilled) * 1000L, prefillMs) + " tok/s), decode " +
+            string(genCount) + " tok (" + formatTenths(long(genCount) * 1000L, decodeMs) + " tok/s)\n"
+    )
+    pos
+)
+
+def readStdinLine = fn io (): string? -> (
+    def bytes = list of byte ()
+    def one = array of byte (1)
+    while true do (
+        def n = io.stdin.read(one, 0, 1)
+        if n <= 0 then (
+            if bytes.isEmpty() then (return null)
+            break
+        )
+        def b = one.get(0)
+        if b == byte(10) then (break)
+        if b != byte(13) then (bytes.add(b))
+    )
+    def arr = array of byte (bytes.size())
+    for i in 0..<bytes.size() do (arr.set(i, bytes.get(i)))
+    text.decodeUtf8Lossy(freeze(move(arr)))
+)
+
+# Expose static-shape GQA + const unique SGD verification helpers for JUnit tests
+export def verifyStaticGqaAndSgd = fn (): float -> (
+    def q = (tensor of (float, 4, 4)).ones()
+    def kNew = (tensor of (float, 1, 2, 4)).full(0.5f)
+    def vNew = (tensor of (float, 1, 2, 4)).full(2.0f)
+    var kc = (tensor of (float, 4, 2, 4)).zeros()
+    var vc = (tensor of (float, 4, 2, 4)).zeros()
+    kc = nn.kvCacheUpdate(move(kc), kNew, 0)
+    vc = nn.kvCacheUpdate(move(vc), vNew, 0)
+    def out = nn.gqaDecodeStep of (4, 2, 2, 4, 4) (q, kc, vc, 0, 2)
+    var w = (tensor of (float, 4)).of(10.0f, 20.0f, 30.0f, 40.0f)
+    def g = (tensor of (float, 4)).of(2.0f, 4.0f, 6.0f, 8.0f)
+    w = nn.sgdUpdate(move(w), g, 0.5f)
+    out.sum().item() + w.sum().item()
+)
+
+def main = fn io (): void -> (
+    def args = sys.args
+    var modelPath = ""
+    var presetName = dl.DEFAULT_PRESET
+    var downloadUrl = ""
+    var doDownload = false
+    var forceDownload = false
+    var prompt = ""
+    var interactive = false
+    var useChat = true
+    var maxTokens = 256
+    var maxSeq = 2048
+    var temperature = 0.6f
+    var topK = 40
+    var topP = 0.95f
+    var seed = 42
+
+    var i = 0
+    while i < args.size() do (
+        def a = args.get(i)
+        if a == "--download" then (
+            doDownload = true
+            i = i + 1
+        ) else if a == "--force" then (
+            forceDownload = true
+            i = i + 1
+        ) else if a == "--interactive" or a == "-i" then (
+            interactive = true
+            i = i + 1
+        ) else if a == "--raw" then (
+            useChat = false
+            i = i + 1
+        ) else if a == "--chat" then (
+            useChat = true
+            i = i + 1
+        ) else if a == "--preset" and i + 1 < args.size() then (
+            presetName = args.get(i + 1)
+            i = i + 2
+        ) else if a == "--url" and i + 1 < args.size() then (
+            downloadUrl = args.get(i + 1)
+            doDownload = true
+            i = i + 2
+        ) else if a == "--model" and i + 1 < args.size() then (
+            modelPath = args.get(i + 1)
+            i = i + 2
+        ) else if a == "--prompt" and i + 1 < args.size() then (
+            prompt = args.get(i + 1)
+            i = i + 2
+        ) else if a == "--max-tokens" and i + 1 < args.size() then (
+            maxTokens = int(args.get(i + 1))
+            i = i + 2
+        ) else if a == "--max-seq" and i + 1 < args.size() then (
+            maxSeq = int(args.get(i + 1))
+            i = i + 2
+        ) else if a == "--temp" and i + 1 < args.size() then (
+            temperature = float(args.get(i + 1))
+            i = i + 2
+        ) else if a == "--top-k" and i + 1 < args.size() then (
+            topK = int(args.get(i + 1))
+            i = i + 2
+        ) else if a == "--top-p" and i + 1 < args.size() then (
+            topP = float(args.get(i + 1))
+            i = i + 2
+        ) else if a == "--seed" and i + 1 < args.size() then (
+            seed = int(args.get(i + 1))
+            i = i + 2
+        ) else (
+            i = i + 1
+        )
+    )
+
+    if doDownload then (
+        def preset = dl.resolvePreset(presetName)
+        def url = if downloadUrl.length() > 0 then (downloadUrl) else (preset.url)
+        def dest = if modelPath.length() > 0 then (modelPath) else (dl.defaultModelPath(presetName))
+        modelPath = dl.downloadModel(url, dest, forceDownload, false)
+    )
+
+    if modelPath.length() == 0 then (return)
+    if not interactive and prompt.length() == 0 then (return)
+
+    io.using(io.fs.mmapRead(modelPath), fn io (mf: mut io.MappedFile): void -> (
+        def loadStartMs = time.clock.epochMillis()
+        def meta = gguf.parseHeader(mf)
+        def cfg = mdl.readConfig(meta)
+        def tokenizer = tok.fromGguf(meta)
+        def model = mdl.loadWeights(mf, meta, cfg)
+        def kvLen = effectiveKvLen(cfg.maxSeqLen, maxSeq)
+        def loadMs = time.clock.epochMillis() - loadStartMs
+        writeStderr(
+            "[llm] loaded " + cfg.arch + " (" + string(cfg.numLayers) + "L, d=" + string(cfg.hiddenDim) +
+                ", vocab=" + string(cfg.vocabSize) + ", kv=" + string(kvLen) + ") in " +
+                string(loadMs) + " ms\n"
+        )
+
+        def kCaches = allocateCache(cfg.numLayers, kvLen, cfg.numKvHeads, cfg.headDim)
+        def vCaches = allocateCache(cfg.numLayers, kvLen, cfg.numKvHeads, cfg.headDim)
+        def rng = sys.Lcg32(seed)
+
+        if interactive then (
+            writeStderr("[llm] Interactive REPL (type /exit to quit, /reset to clear context)\n")
+            var pos = 0
+            while true do (
+                writeStderr("\n> ")
+                def line = readStdinLine()
+                if line == null or line == "/exit" or line == "/quit" then (break)
+                if line == "/reset" then (
+                    pos = 0
+                    writeStderr("[llm] Context reset.\n")
+                ) else if line.length() > 0 then (
+                    def formatted = if pos == 0 then (
+                        formatChatPrompt(tokenizer, line, useChat)
+                    ) else if useChat and tokenizer.tokenToId.containsKey("<\uFF5CUser\uFF5C>") then (
+                        "<\uFF5CUser\uFF5C>" + line + "<\uFF5CAssistant\uFF5C><think>\n"
+                    ) else (
+                        line
+                    )
+                    pos = runStreamingTurn(
+                        model, tokenizer, formatted, maxTokens, kvLen, temperature, topK, topP, rng,
+                        kCaches, vCaches, pos, pos == 0
+                    )
+                )
+            )
+        ) else (
+            def formatted = formatChatPrompt(tokenizer, prompt, useChat)
+            runStreamingTurn(
+                model, tokenizer, formatted, maxTokens, kvLen, temperature, topK, topP, rng,
+                kCaches, vCaches, 0, true
+            )
+        )
+        null
+    ))
+    null
+)
+
+main()

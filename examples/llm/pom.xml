@@ -3,10 +3,10 @@
     <modelVersion>4.0.0</modelVersion>
 
     <groupId>org.babblelang.examples</groupId>
-    <artifactId>babble-gguf-infer</artifactId>
+    <artifactId>babble-llm</artifactId>
     <version>1.0-SNAPSHOT</version>
     <packaging>jar</packaging>
-    <name>Babble GGUF v3 Transformer &amp; Gemma 4 Inference Engine</name>
+    <name>Babble GGUF v3 LLM Downloader &amp; Inference Engine</name>
 
     <properties>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
@@ -100,22 +100,22 @@
                         </goals>
                     </execution>
                     <execution>
-                        <id>compile-gguf-infer</id>
+                        <id>compile-llm</id>
                         <goals>
                             <goal>compile</goal>
                         </goals>
                         <configuration>
-                            <mainScript>gguf_infer/main.ba</mainScript>
+                            <mainScript>llm/main.ba</mainScript>
                         </configuration>
                     </execution>
                     <execution>
-                        <id>package-gguf-jar</id>
+                        <id>package-llm-jar</id>
                         <goals>
                             <goal>package-jar</goal>
                         </goals>
                         <configuration>
-                            <mainScript>gguf_infer/main.ba</mainScript>
-                            <outputFile>${project.build.directory}/gguf-infer.jar</outputFile>
+                            <mainScript>llm/main.ba</mainScript>
+                            <outputFile>${project.build.directory}/llm.jar</outputFile>
                             <classifier>app</classifier>
                         </configuration>
                     </execution>
