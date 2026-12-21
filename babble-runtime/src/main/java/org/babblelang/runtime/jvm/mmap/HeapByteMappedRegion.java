@@ -1,5 +1,6 @@
 package org.babblelang.runtime.jvm.mmap;
 
+import java.lang.foreign.MemorySegment;
 import java.util.Objects;
 
 /**
@@ -110,6 +111,17 @@ public final class HeapByteMappedRegion implements MappedFile {
                             + length);
         }
         return new HeapByteMappedRegion(data, baseOffset + (int) offset, (int) sliceLength);
+    }
+
+    /**
+     * Returns a heap {@link MemorySegment} view over this region after checking liveness ({@code
+     * BIP075-D3}).
+     */
+    public MemorySegment heapSegment() {
+        if (closed) {
+            throw new IllegalStateException("MappedFile is closed");
+        }
+        return MemorySegment.ofArray(data).asSlice(baseOffset, length);
     }
 
     @Override

@@ -451,4 +451,193 @@ public class TensorRuntimeTestCase {
         mf.close();
         assertThrows(IllegalStateException.class, mf::nativeSegment);
     }
+
+    @Test
+    void quantizedLeftMatmulAndSegmentHoisting(@TempDir Path dir) throws Exception {
+        // Exercise MemorySegment-hoisted dotRowFloat, matmulFusedQuantizedLeft (seq + parallel,
+        // n==1 and n>1, float + double rhs), copyContiguous mmap fast path, and custom-region
+        // fallback.
+        int m = 64;
+        int k = 256;
+        // Build Q4_K, Q5_K, Q6_K, Q4_0, Q8_0, MMAP_F32, MMAP_F16, MMAP_BF16 payloads on
+        // FfmMappedRegion
+        StorageFormat[] fmts = {
+            StorageFormat.MMAP_F32,
+            StorageFormat.MMAP_F16,
+            StorageFormat.MMAP_BF16,
+            StorageFormat.Q4_0,
+            StorageFormat.Q8_0,
+            StorageFormat.Q4_K,
+            StorageFormat.Q5_K,
+            StorageFormat.Q6_K
+        };
+        float[] xArr = new float[k];
+        for (int i = 0; i < k; i++) {
+            xArr[i] = ((i % 7) - 3) * 0.25f;
+        }
+        Tensor xVec = Tensor.fromArray(DType.FLOAT, xArr, k);
+        float[] xMatArr = new float[k * 2];
+        for (int i = 0; i < k; i++) {
+            xMatArr[i * 2] = xArr[i];
+            xMatArr[i * 2 + 1] = -xArr[i] * 0.5f;
+        }
+        Tensor xMat = Tensor.fromArray(DType.FLOAT, xMatArr, k, 2);
+
+        for (StorageFormat fmt : fmts) {
+            long byteSize = fmt.byteSizeForElements((long) m * k);
+            byte[] raw = new byte[(int) byteSize];
+            java.util.Random rng = new java.util.Random(fmt.ordinal() + 101);
+            rng.nextBytes(raw);
+            // Set finite fp16 scales at block headers to avoid NaN/Inf in random bit patterns
+            if (fmt == StorageFormat.Q4_0 || fmt == StorageFormat.Q8_0) {
+                int bs = fmt.blockBytes();
+                short oneF16 = Float16.fromFloatBits(0.25f);
+                for (int off = 0; off < raw.length; off += bs) {
+                    raw[off] = (byte) (oneF16 & 0xFF);
+                    raw[off + 1] = (byte) ((oneF16 >>> 8) & 0xFF);
+                }
+            } else if (fmt == StorageFormat.Q4_K || fmt == StorageFormat.Q5_K) {
+                int bs = fmt.blockBytes();
+                short dF16 = Float16.fromFloatBits(0.125f);
+                short mF16 = Float16.fromFloatBits(0.0625f);
+                for (int off = 0; off < raw.length; off += bs) {
+                    raw[off] = (byte) (dF16 & 0xFF);
+                    raw[off + 1] = (byte) ((dF16 >>> 8) & 0xFF);
+                    raw[off + 2] = (byte) (mF16 & 0xFF);
+                    raw[off + 3] = (byte) ((mF16 >>> 8) & 0xFF);
+                }
+            } else if (fmt == StorageFormat.Q6_K) {
+                int bs = fmt.blockBytes();
+                short dF16 = Float16.fromFloatBits(0.125f);
+                for (int off = 0; off < raw.length; off += bs) {
+                    raw[off + 208] = (byte) (dF16 & 0xFF);
+                    raw[off + 209] = (byte) ((dF16 >>> 8) & 0xFF);
+                }
+            } else if (fmt == StorageFormat.MMAP_F32) {
+                java.nio.ByteBuffer bb =
+                        java.nio.ByteBuffer.wrap(raw).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+                for (int i = 0; i < m * k; i++) {
+                    bb.putFloat(i * 4, ((i % 11) - 5) * 0.1f);
+                }
+            } else if (fmt == StorageFormat.MMAP_F16 || fmt == StorageFormat.MMAP_BF16) {
+                java.nio.ByteBuffer bb =
+                        java.nio.ByteBuffer.wrap(raw).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+                for (int i = 0; i < m * k; i++) {
+                    float v = ((i % 11) - 5) * 0.1f;
+                    short bits =
+                            fmt == StorageFormat.MMAP_F16
+                                    ? Float16.fromFloatBits(v)
+                                    : BFloat16.fromFloatBits(v);
+                    bb.putShort(i * 2, bits);
+                }
+            }
+
+            Path file = dir.resolve("w_" + fmt.name() + ".bin");
+            Files.write(file, raw);
+            try (MappedFile mf = MappedFiles.openRead(file)) {
+                Tensor w = Tensor.fromMapped(mf, 0L, fmt, DType.FLOAT, m, k);
+                // Parallel GEMV: w.matmul(xVec) vs xVec.matmul(w.transpose(0, 1))
+                Tensor yLeft = w.matmul(xVec);
+                Tensor yRight = xVec.matmul(w.transpose(0, 1));
+                for (int r = 0; r < m; r++) {
+                    assertEquals(
+                            ((Float) yRight.get(r)).floatValue(),
+                            ((Float) yLeft.get(r)).floatValue(),
+                            1e-3f,
+                            "GEMV mismatch for " + fmt + " row " + r);
+                }
+                // Parallel GEMM (n=2) + sequential small slice (m=2)
+                Tensor yMat = w.matmul(xMat);
+                assertEquals(2, yMat.dim(1));
+                assertEquals(
+                        ((Float) yLeft.get(0)).floatValue(),
+                        ((Float) yMat.get(0, 0)).floatValue(),
+                        1e-3f);
+                Tensor wSmall = w.slice(0, 0, 2, 1);
+                Tensor ySmall = wSmall.matmul(xVec);
+                assertEquals(
+                        ((Float) yLeft.get(1)).floatValue(),
+                        ((Float) ySmall.get(1)).floatValue(),
+                        1e-3f);
+
+                // copyContiguous mmap float fast path via index(0, row).contiguous()
+                Tensor row0 = w.index(0, 3).contiguous();
+                assertEquals(k, row0.dim(0));
+                assertEquals(
+                        ((Float) w.get(3, 17)).floatValue(),
+                        ((Float) row0.get(17)).floatValue(),
+                        1e-5f);
+            }
+        }
+
+        // Non-float (DOUBLE) rhs on matmulFusedQuantizedLeft + HeapByteMappedRegion.heapSegment
+        byte[] f32Bytes = new byte[2 * 4 * 4];
+        java.nio.ByteBuffer bb =
+                java.nio.ByteBuffer.wrap(f32Bytes).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+        for (int i = 0; i < 8; i++) bb.putFloat(i * 4, i + 1.0f);
+        HeapByteMappedRegion heapReg = new HeapByteMappedRegion(f32Bytes);
+        assertNotNull(heapReg.heapSegment());
+        Tensor wDbl = Tensor.fromMapped(heapReg, 0L, StorageFormat.MMAP_F32, DType.DOUBLE, 2, 4);
+        Tensor xDbl = Tensor.fromArray(DType.DOUBLE, new double[] {1, 2, 3, 4}, 4);
+        Tensor yDbl = wDbl.matmul(xDbl);
+        assertEquals(30.0, ((Double) yDbl.get(0)).doubleValue(), 1e-4);
+        assertEquals(70.0, ((Double) yDbl.get(1)).doubleValue(), 1e-4);
+
+        // Custom MappedRegion returning null nativeSegment() falls back cleanly to scalar dot
+        MappedRegion custom =
+                new MappedRegion() {
+                    @Override
+                    public long size() {
+                        return f32Bytes.length;
+                    }
+
+                    @Override
+                    public byte getByte(long o) {
+                        return heapReg.getByte(o);
+                    }
+
+                    @Override
+                    public short getShortLE(long o) {
+                        return heapReg.getShortLE(o);
+                    }
+
+                    @Override
+                    public int getIntLE(long o) {
+                        return heapReg.getIntLE(o);
+                    }
+
+                    @Override
+                    public long getLongLE(long o) {
+                        return heapReg.getLongLE(o);
+                    }
+
+                    @Override
+                    public float getFloatLE(long o) {
+                        return heapReg.getFloatLE(o);
+                    }
+
+                    @Override
+                    public double getDoubleLE(long o) {
+                        return heapReg.getDoubleLE(o);
+                    }
+
+                    @Override
+                    public void getBytes(long o, byte[] d, int doff, int l) {
+                        heapReg.getBytes(o, d, doff, l);
+                    }
+
+                    @Override
+                    public MappedRegion slice(long o, long l) {
+                        return heapReg.slice(o, l);
+                    }
+                };
+        assertEquals(
+                30.0f,
+                QuantizationKernels.dotRowFloat(
+                        custom, 0L, StorageFormat.MMAP_F32, 0L, new float[] {1, 2, 3, 4}, 0, 4),
+                1e-4f);
+
+        heapReg.close();
+        assertThrows(IllegalStateException.class, heapReg::heapSegment);
+    }
 }

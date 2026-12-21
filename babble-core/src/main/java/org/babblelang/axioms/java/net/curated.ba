@@ -23,6 +23,7 @@ axiom java.net.HttpURLConnection: class (
     def disconnect: fn io (): void
     def getErrorStream: fn io (): java.io.InputStream?
     def getResponseCode: fn io (): int
+    def setInstanceFollowRedirects: fn io (followRedirects: bool): void
     def setRequestMethod: fn io (method: string!): void
 )
 

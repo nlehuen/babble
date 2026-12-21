@@ -16,4 +16,6 @@ export def Url = core.Url
 export def parseUrl = core.parseUrl
 export def HttpRequest = core.HttpRequest
 export def HttpResponse = core.HttpResponse
+export def HttpStream = core.HttpStream
+export def BytesHttpStream = core.BytesHttpStream
 export def HttpClient = core.HttpClient

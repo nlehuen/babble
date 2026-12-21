@@ -1,17 +1,26 @@
 package org.babblelang.runtime.tensor;
 
+import java.lang.foreign.MemorySegment;
+import java.lang.foreign.ValueLayout;
+import java.nio.ByteOrder;
 import org.babblelang.runtime.jvm.BFloat16;
 import org.babblelang.runtime.jvm.Float16;
+import org.babblelang.runtime.jvm.mmap.HeapByteMappedRegion;
 import org.babblelang.runtime.jvm.mmap.MappedRegion;
 
 /**
  * Exact GGML block dequantization and fused on-the-fly dot-product kernels over {@link
- * MappedRegion} ({@code BIP033-D11}): {@code MMAP_F32}, {@code MMAP_F16}, {@code MMAP_BF16}, {@code
- * Q4_0}, {@code Q8_0}, {@code Q4_K}, {@code Q5_K}, and {@code Q6_K}.
+ * MappedRegion} ({@code BIP033-D11}, {@code BIP075-D3}): {@code MMAP_F32}, {@code MMAP_F16}, {@code
+ * MMAP_BF16}, {@code Q4_0}, {@code Q8_0}, {@code Q4_K}, {@code Q5_K}, and {@code Q6_K}.
  *
  * <p>Strictly {@code java.base}-only and zero intermediate weight-buffer allocation.
  */
 public final class QuantizationKernels {
+    private static final ValueLayout.OfShort SHORT_LE =
+            ValueLayout.JAVA_SHORT_UNALIGNED.withOrder(ByteOrder.LITTLE_ENDIAN);
+    private static final ValueLayout.OfFloat FLOAT_LE =
+            ValueLayout.JAVA_FLOAT_UNALIGNED.withOrder(ByteOrder.LITTLE_ENDIAN);
+
     private QuantizationKernels() {}
 
     /** Dequantizes a single logical element at {@code elemIdx} to {@code float}. */
@@ -83,6 +92,14 @@ public final class QuantizationKernels {
         }
     }
 
+    private static MemorySegment resolveSegment(MappedRegion r) {
+        MemorySegment seg = r.nativeSegment();
+        if (seg != null) {
+            return seg;
+        }
+        return r instanceof HeapByteMappedRegion h ? h.heapSegment() : null;
+    }
+
     /**
      * Fused dot product between a contiguous mapped/quantized weight row {@code [rowStartElem,
      * rowStartElem + k)} and a dense float activation vector {@code x[xOffset..xOffset+k)},
@@ -96,12 +113,19 @@ public final class QuantizationKernels {
             float[] x,
             int xOffset,
             int k) {
+        if (format == StorageFormat.DENSE_ARRAY) {
+            throw new IllegalStateException("Not an mmap storage format");
+        }
+        MemorySegment seg = resolveSegment(region);
+        if (seg == null) {
+            return dotScalarFallback(region, baseByteOffset, format, rowStartElem, x, xOffset, k);
+        }
         return switch (format) {
             case MMAP_F32 -> {
                 long off = baseByteOffset + rowStartElem * 4L;
                 float sum = 0.0f;
                 for (int i = 0; i < k; i++) {
-                    sum += region.getFloatLE(off + (long) i * 4L) * x[xOffset + i];
+                    sum += seg.get(FLOAT_LE, off + (long) i * 4L) * x[xOffset + i];
                 }
                 yield sum;
             }
@@ -109,7 +133,7 @@ public final class QuantizationKernels {
                 long off = baseByteOffset + rowStartElem * 2L;
                 float sum = 0.0f;
                 for (int i = 0; i < k; i++) {
-                    sum += Float16.toFloat(region.getShortLE(off + (long) i * 2L)) * x[xOffset + i];
+                    sum += Float16.toFloat(seg.get(SHORT_LE, off + (long) i * 2L)) * x[xOffset + i];
                 }
                 yield sum;
             }
@@ -118,16 +142,16 @@ public final class QuantizationKernels {
                 float sum = 0.0f;
                 for (int i = 0; i < k; i++) {
                     sum +=
-                            BFloat16.toFloat(region.getShortLE(off + (long) i * 2L))
+                            BFloat16.toFloat(seg.get(SHORT_LE, off + (long) i * 2L))
                                     * x[xOffset + i];
                 }
                 yield sum;
             }
-            case Q8_0 -> dotQ8_0(region, baseByteOffset, rowStartElem, x, xOffset, k);
-            case Q4_0 -> dotQ4_0(region, baseByteOffset, rowStartElem, x, xOffset, k);
-            case Q4_K -> dotQ4_K(region, baseByteOffset, rowStartElem, x, xOffset, k);
-            case Q5_K -> dotQ5_K(region, baseByteOffset, rowStartElem, x, xOffset, k);
-            case Q6_K -> dotQ6_K(region, baseByteOffset, rowStartElem, x, xOffset, k);
+            case Q8_0 -> dotQ8_0(region, seg, baseByteOffset, rowStartElem, x, xOffset, k);
+            case Q4_0 -> dotQ4_0(region, seg, baseByteOffset, rowStartElem, x, xOffset, k);
+            case Q4_K -> dotQ4_K(region, seg, baseByteOffset, rowStartElem, x, xOffset, k);
+            case Q5_K -> dotQ5_K(region, seg, baseByteOffset, rowStartElem, x, xOffset, k);
+            case Q6_K -> dotQ6_K(region, seg, baseByteOffset, rowStartElem, x, xOffset, k);
             case DENSE_ARRAY -> throw new IllegalStateException("Not an mmap storage format");
         };
     }
@@ -144,7 +168,13 @@ public final class QuantizationKernels {
     }
 
     private static float dotQ4_0(
-            MappedRegion r, long base, long rowStart, float[] x, int xOff, int k) {
+            MappedRegion r,
+            MemorySegment seg,
+            long base,
+            long rowStart,
+            float[] x,
+            int xOff,
+            int k) {
         if (rowStart % 32L != 0L || k % 32 != 0) {
             return dotScalarFallback(r, base, StorageFormat.Q4_0, rowStart, x, xOff, k);
         }
@@ -153,11 +183,11 @@ public final class QuantizationKernels {
         float sum = 0.0f;
         for (int b = 0; b < nb; b++) {
             long off = base + (blk + b) * 18L;
-            float d = Float16.toFloat(r.getShortLE(off));
+            float d = Float16.toFloat(seg.get(SHORT_LE, off));
             int xb = xOff + b * 32;
             float bsum = 0.0f;
             for (int j = 0; j < 16; j++) {
-                int v = r.getByte(off + 2L + j) & 0xFF;
+                int v = seg.get(ValueLayout.JAVA_BYTE, off + 2L + j) & 0xFF;
                 bsum += ((v & 0x0F) - 8) * x[xb + j];
                 bsum += ((v >>> 4) - 8) * x[xb + j + 16];
             }
@@ -176,7 +206,13 @@ public final class QuantizationKernels {
     }
 
     private static float dotQ8_0(
-            MappedRegion r, long base, long rowStart, float[] x, int xOff, int k) {
+            MappedRegion r,
+            MemorySegment seg,
+            long base,
+            long rowStart,
+            float[] x,
+            int xOff,
+            int k) {
         if (rowStart % 32L != 0L || k % 32 != 0) {
             return dotScalarFallback(r, base, StorageFormat.Q8_0, rowStart, x, xOff, k);
         }
@@ -185,11 +221,11 @@ public final class QuantizationKernels {
         float sum = 0.0f;
         for (int b = 0; b < nb; b++) {
             long off = base + (blk + b) * 34L;
-            float d = Float16.toFloat(r.getShortLE(off));
+            float d = Float16.toFloat(seg.get(SHORT_LE, off));
             int xb = xOff + b * 32;
             float bsum = 0.0f;
             for (int j = 0; j < 32; j++) {
-                bsum += r.getByte(off + 2L + j) * x[xb + j];
+                bsum += seg.get(ValueLayout.JAVA_BYTE, off + 2L + j) * x[xb + j];
             }
             sum += d * bsum;
         }
@@ -212,6 +248,19 @@ public final class QuantizationKernels {
         }
     }
 
+    private static void unpackScaleMinK4(MemorySegment seg, long scalesOff, int j, int[] sm) {
+        if (j < 4) {
+            sm[0] = seg.get(ValueLayout.JAVA_BYTE, scalesOff + j) & 63;
+            sm[1] = seg.get(ValueLayout.JAVA_BYTE, scalesOff + j + 4) & 63;
+        } else {
+            int b1 = seg.get(ValueLayout.JAVA_BYTE, scalesOff + j + 4) & 0xFF;
+            int b2 = seg.get(ValueLayout.JAVA_BYTE, scalesOff + j - 4) & 0xFF;
+            int b3 = seg.get(ValueLayout.JAVA_BYTE, scalesOff + j) & 0xFF;
+            sm[0] = (b1 & 0x0F) | ((b2 >>> 6) << 4);
+            sm[1] = (b1 >>> 4) | ((b3 >>> 6) << 4);
+        }
+    }
+
     private static float readQ4_K(MappedRegion r, long base, long idx) {
         long blkOff = base + (idx / 256L) * 144L;
         int j = (int) (idx % 256L);
@@ -228,7 +277,13 @@ public final class QuantizationKernels {
     }
 
     private static float dotQ4_K(
-            MappedRegion r, long base, long rowStart, float[] x, int xOff, int k) {
+            MappedRegion r,
+            MemorySegment seg,
+            long base,
+            long rowStart,
+            float[] x,
+            int xOff,
+            int k) {
         if (rowStart % 256L != 0L || k % 256 != 0) {
             return dotScalarFallback(r, base, StorageFormat.Q4_K, rowStart, x, xOff, k);
         }
@@ -238,27 +293,36 @@ public final class QuantizationKernels {
         float sum = 0.0f;
         for (int b = 0; b < nb; b++) {
             long off = base + (blk + b) * 144L;
-            float d = Float16.toFloat(r.getShortLE(off));
-            float dmin = Float16.toFloat(r.getShortLE(off + 2L));
+            float d = Float16.toFloat(seg.get(SHORT_LE, off));
+            float dmin = Float16.toFloat(seg.get(SHORT_LE, off + 2L));
             long scalesOff = off + 4L;
             long qsOff = off + 16L;
             int xb = xOff + b * 256;
             int is = 0;
             for (int c = 0; c < 4; c++) {
-                unpackScaleMinK4(r, scalesOff, is, sm);
+                unpackScaleMinK4(seg, scalesOff, is, sm);
                 float d1 = d * sm[0];
                 float m1 = dmin * sm[1];
-                unpackScaleMinK4(r, scalesOff, is + 1, sm);
+                unpackScaleMinK4(seg, scalesOff, is + 1, sm);
                 float d2 = d * sm[0];
                 float m2 = dmin * sm[1];
                 is += 2;
                 long qBase = qsOff + c * 32L;
                 int xBase = xb + c * 64;
+                float sQ1 = 0.0f;
+                float sX1 = 0.0f;
+                float sQ2 = 0.0f;
+                float sX2 = 0.0f;
                 for (int l = 0; l < 32; l++) {
-                    int q = r.getByte(qBase + l) & 0xFF;
-                    sum += (d1 * (q & 0x0F) - m1) * x[xBase + l];
-                    sum += (d2 * (q >>> 4) - m2) * x[xBase + 32 + l];
+                    int q = seg.get(ValueLayout.JAVA_BYTE, qBase + l) & 0xFF;
+                    float x1 = x[xBase + l];
+                    float x2 = x[xBase + 32 + l];
+                    sQ1 += (q & 0x0F) * x1;
+                    sX1 += x1;
+                    sQ2 += (q >>> 4) * x2;
+                    sX2 += x2;
                 }
+                sum += d1 * sQ1 - m1 * sX1 + d2 * sQ2 - m2 * sX2;
             }
         }
         return sum;
@@ -287,7 +351,13 @@ public final class QuantizationKernels {
     }
 
     private static float dotQ5_K(
-            MappedRegion r, long base, long rowStart, float[] x, int xOff, int k) {
+            MappedRegion r,
+            MemorySegment seg,
+            long base,
+            long rowStart,
+            float[] x,
+            int xOff,
+            int k) {
         if (rowStart % 256L != 0L || k % 256 != 0) {
             return dotScalarFallback(r, base, StorageFormat.Q5_K, rowStart, x, xOff, k);
         }
@@ -297,8 +367,8 @@ public final class QuantizationKernels {
         float sum = 0.0f;
         for (int b = 0; b < nb; b++) {
             long off = base + (blk + b) * 176L;
-            float d = Float16.toFloat(r.getShortLE(off));
-            float dmin = Float16.toFloat(r.getShortLE(off + 2L));
+            float d = Float16.toFloat(seg.get(SHORT_LE, off));
+            float dmin = Float16.toFloat(seg.get(SHORT_LE, off + 2L));
             long scalesOff = off + 4L;
             long qhOff = off + 16L;
             long qsOff = off + 48L;
@@ -307,23 +377,32 @@ public final class QuantizationKernels {
             int u1 = 1;
             int u2 = 2;
             for (int c = 0; c < 4; c++) {
-                unpackScaleMinK4(r, scalesOff, is, sm);
+                unpackScaleMinK4(seg, scalesOff, is, sm);
                 float d1 = d * sm[0];
                 float m1 = dmin * sm[1];
-                unpackScaleMinK4(r, scalesOff, is + 1, sm);
+                unpackScaleMinK4(seg, scalesOff, is + 1, sm);
                 float d2 = d * sm[0];
                 float m2 = dmin * sm[1];
                 is += 2;
                 long qBase = qsOff + c * 32L;
                 int xBase = xb + c * 64;
+                float sQ1 = 0.0f;
+                float sX1 = 0.0f;
+                float sQ2 = 0.0f;
+                float sX2 = 0.0f;
                 for (int l = 0; l < 32; l++) {
-                    int q = r.getByte(qBase + l) & 0xFF;
-                    int h = r.getByte(qhOff + l) & 0xFF;
+                    int q = seg.get(ValueLayout.JAVA_BYTE, qBase + l) & 0xFF;
+                    int h = seg.get(ValueLayout.JAVA_BYTE, qhOff + l) & 0xFF;
                     int q1 = (q & 0x0F) + ((h & u1) != 0 ? 16 : 0);
                     int q2 = (q >>> 4) + ((h & u2) != 0 ? 16 : 0);
-                    sum += (d1 * q1 - m1) * x[xBase + l];
-                    sum += (d2 * q2 - m2) * x[xBase + 32 + l];
+                    float x1 = x[xBase + l];
+                    float x2 = x[xBase + 32 + l];
+                    sQ1 += q1 * x1;
+                    sX1 += x1;
+                    sQ2 += q2 * x2;
+                    sX2 += x2;
                 }
+                sum += d1 * sQ1 - m1 * sX1 + d2 * sQ2 - m2 * sX2;
                 u1 <<= 2;
                 u2 <<= 2;
             }
@@ -356,7 +435,13 @@ public final class QuantizationKernels {
     }
 
     private static float dotQ6_K(
-            MappedRegion r, long base, long rowStart, float[] x, int xOff, int k) {
+            MappedRegion r,
+            MemorySegment seg,
+            long base,
+            long rowStart,
+            float[] x,
+            int xOff,
+            int k) {
         if (rowStart % 256L != 0L || k % 256 != 0) {
             return dotScalarFallback(r, base, StorageFormat.Q6_K, rowStart, x, xOff, k);
         }
@@ -365,27 +450,41 @@ public final class QuantizationKernels {
         float sum = 0.0f;
         for (int b = 0; b < nb; b++) {
             long off = base + (blk + b) * 210L;
-            float d = Float16.toFloat(r.getShortLE(off + 208L));
+            float d = Float16.toFloat(seg.get(SHORT_LE, off + 208L));
             int xb = xOff + b * 256;
             for (int half = 0; half < 2; half++) {
                 long qlOff = off + half * 64L;
                 long qhOff = off + 128L + half * 32L;
                 long scOff = off + 192L + half * 8L;
                 int xh = xb + half * 128;
-                for (int l = 0; l < 32; l++) {
-                    int is = l / 16;
-                    int ql0 = r.getByte(qlOff + l) & 0xFF;
-                    int ql1 = r.getByte(qlOff + l + 32) & 0xFF;
-                    int qh = r.getByte(qhOff + l) & 0xFF;
-                    int q1 = ((ql0 & 0x0F) | ((qh & 3) << 4)) - 32;
-                    int q2 = ((ql1 & 0x0F) | (((qh >>> 2) & 3) << 4)) - 32;
-                    int q3 = ((ql0 >>> 4) | (((qh >>> 4) & 3) << 4)) - 32;
-                    int q4 = ((ql1 >>> 4) | (((qh >>> 6) & 3) << 4)) - 32;
-                    sum += d * r.getByte(scOff + is) * q1 * x[xh + l];
-                    sum += d * r.getByte(scOff + is + 2) * q2 * x[xh + l + 32];
-                    sum += d * r.getByte(scOff + is + 4) * q3 * x[xh + l + 64];
-                    sum += d * r.getByte(scOff + is + 6) * q4 * x[xh + l + 96];
+                float halfSum = 0.0f;
+                for (int is = 0; is < 2; is++) {
+                    float sc0 = seg.get(ValueLayout.JAVA_BYTE, scOff + is);
+                    float sc2 = seg.get(ValueLayout.JAVA_BYTE, scOff + is + 2);
+                    float sc4 = seg.get(ValueLayout.JAVA_BYTE, scOff + is + 4);
+                    float sc6 = seg.get(ValueLayout.JAVA_BYTE, scOff + is + 6);
+                    float s0 = 0.0f;
+                    float s2 = 0.0f;
+                    float s4 = 0.0f;
+                    float s6 = 0.0f;
+                    int lBase = is * 16;
+                    for (int j = 0; j < 16; j++) {
+                        int l = lBase + j;
+                        int ql0 = seg.get(ValueLayout.JAVA_BYTE, qlOff + l) & 0xFF;
+                        int ql1 = seg.get(ValueLayout.JAVA_BYTE, qlOff + l + 32) & 0xFF;
+                        int qh = seg.get(ValueLayout.JAVA_BYTE, qhOff + l) & 0xFF;
+                        int q1 = ((ql0 & 0x0F) | ((qh & 3) << 4)) - 32;
+                        int q2 = ((ql1 & 0x0F) | (((qh >>> 2) & 3) << 4)) - 32;
+                        int q3 = ((ql0 >>> 4) | (((qh >>> 4) & 3) << 4)) - 32;
+                        int q4 = ((ql1 >>> 4) | (((qh >>> 6) & 3) << 4)) - 32;
+                        s0 += q1 * x[xh + l];
+                        s2 += q2 * x[xh + l + 32];
+                        s4 += q3 * x[xh + l + 64];
+                        s6 += q4 * x[xh + l + 96];
+                    }
+                    halfSum += sc0 * s0 + sc2 * s2 + sc4 * s4 + sc6 * s6;
                 }
+                sum += d * halfSum;
             }
         }
         return sum;

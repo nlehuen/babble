@@ -116,3 +116,28 @@ assert(try ( s.slice(3L, 2L); false ) catch: io.IoError ( true ))
 assert(try ( s.readBytes(0L, b, -1, 1); false ) catch: io.IoError ( true ))
 mf.close(); io.fs.remove(p)
 ```
+
+## Mmap left-operand matmul and contiguous row slice (`BIP075-D3`)
+
+```babble
+# babble large="writes 32-byte f32 weight file and exercises mmap left-operand GEMV plus contiguous row slice"
+def p = "/tmp/babble_mmap_gemv.bin"
+def d = array of byte (32)
+for i in 0..<8 do (
+    def b = java.lang.Float.floatToRawIntBits(float(i + 1))
+    d.set(i * 4, byte((b << 24) >> 24)); d.set(i * 4 + 1, byte((b << 16) >> 24))
+    d.set(i * 4 + 2, byte((b << 8) >> 24)); d.set(i * 4 + 3, byte(b >> 24))
+)
+io.fs.writeBytes(p, freeze(move(d)))
+def out = io.using(io.fs.mmapRead(p), fn io (mf: mut io.MappedFile): string -> (
+    def w = (tensor of (float, 2, 4)).fromMmap(mf, 0L, "f32")
+    def y = w.matmul((tensor of (float, 4)).of(1.0f, 2.0f, 3.0f, 4.0f))
+    def r1 = w.index(0, 1).contiguous()
+    "" + int(y.get(0)) + "," + int(y.get(1)) + "|" + int(r1.get(0)) + "," + int(r1.get(3))
+))
+io.fs.remove(p); print(out)
+```
+
+```stdout
+30,70|5,8
+```

@@ -97,3 +97,39 @@ t2.join()
 assert(r2.status == 404 and r2.text() == "no")
 ss.close()
 ```
+
+## Loopback streaming HTTP open, redirect control, and io.using close (`BIP075-D2`)
+
+```babble
+# babble large="tests net.http.open streaming read, contentLength, followRedirects=false on 302, error stream, and post-close read"
+def ioMod = import("std/io")
+def ss = java.net.ServerSocket(0, 4, java.net.InetAddress.getByName("127.0.0.1"))
+def urlBase = "http://127.0.0.1:" + string(ss.getLocalPort())
+def serveRaw = fn io (rawResp: string): int -> (
+    def s = ss.accept()
+    s.getInputStream().read((array of byte)(512), 0, 512)
+    def out = s.getOutputStream()
+    out.write(text.encodeUtf8(rawResp))
+    out.flush(); s.close(); 1
+)
+def t1 = java.lang.Thread(fn io (): null -> (serveRaw("HTTP/1.1 200 OK\r\nContent-Length: 9\r\nConnection: close\r\n\r\nstream-ok"); null))
+t1.start()
+def got = ioMod.using(netMod.http.open(netMod.HttpRequest("GET", urlBase + "/s", map(), null, true, 5000)), fn io (st: mut netMod.HttpStream): string -> (
+    def buf = array of byte (16)
+    def n0 = st.read(buf, 0, 0)
+    def n1 = st.read(buf, 0, 9)
+    def n2 = st.read(buf, 9, 4)
+    "" + st.status() + "|" + st.contentLength() + "|" + n0 + "|" + n1 + "|" + n2 + "|" + text.decodeUtf8Lossy(buf).substring(0, n1)
+))
+t1.join()
+assert(got == "200|9|0|9|0|stream-ok")
+def t2 = java.lang.Thread(fn io (): null -> (serveRaw("HTTP/1.1 302 Found\r\nLocation: /next\r\nConnection: close\r\n\r\n"); null))
+t2.start()
+def redir = netMod.http.open(netMod.HttpRequest("GET", urlBase + "/r", map(), null, false, 5000))
+t2.join()
+assert(redir.status() == 302 and redir.headers().get("location") == "/next" and redir.contentLength() == -1L)
+redir.close()
+assert(redir.read(array of byte (4)) == 0)
+assert(failsNet(fn io () -> (netMod.http.open(netMod.HttpRequest("GET", "bad-url")))))
+ss.close()
+```

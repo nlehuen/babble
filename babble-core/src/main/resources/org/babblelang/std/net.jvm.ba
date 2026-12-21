@@ -19,12 +19,16 @@ export def Url = core.Url
 export def parseUrl = core.parseUrl
 export def HttpRequest = core.HttpRequest
 export def HttpResponse = core.HttpResponse
+export def HttpStream = core.HttpStream
+export def BytesHttpStream = core.BytesHttpStream
 export def HttpClient = core.HttpClient
 
 def _nextHandle = java.util.concurrent.atomic.AtomicInteger(0)
 def _sockets: mut java.util.concurrent.ConcurrentHashMap of (int, mut java.net.Socket) = java.util.concurrent.ConcurrentHashMap()
 def _servers: mut java.util.concurrent.ConcurrentHashMap of (int, mut java.net.ServerSocket) = java.util.concurrent.ConcurrentHashMap()
 def _udps: mut java.util.concurrent.ConcurrentHashMap of (int, mut java.net.DatagramSocket) = java.util.concurrent.ConcurrentHashMap()
+def _httpStreams: mut java.util.concurrent.ConcurrentHashMap of (int, mut java.io.InputStream) = java.util.concurrent.ConcurrentHashMap()
+def _httpConns: mut java.util.concurrent.ConcurrentHashMap of (int, mut java.net.HttpURLConnection) = java.util.concurrent.ConcurrentHashMap()
 
 def classifyNetError = fn io (e: any?, addr: string?): core.NetError -> (
     def kind = if e is java.net.ConnectException then (core.NetErrorKind.CONNECTION_REFUSED) else if e is java.net.SocketTimeoutException then (core.NetErrorKind.TIMED_OUT) else if e is java.net.UnknownHostException then (core.NetErrorKind.DNS_FAILED) else if e is java.net.BindException then (core.NetErrorKind.ADDR_IN_USE) else (core.NetErrorKind.OTHER)
@@ -267,47 +271,113 @@ def JvmNet = class () implements Net (
     )
 )
 
+def JvmHttpStream = class (
+    private def handleId: int,
+    private def respStatus: int,
+    private def respHeaders: map of (string, string),
+    private def totalBytes: long,
+    private def reqUrl: string
+) implements core.HttpStream (
+    def status = fn (): int -> (this.respStatus)
+    def headers = fn (): map of (string, string) -> (this.respHeaders)
+    def contentLength = fn (): long -> (this.totalBytes)
+
+    def read = fn mut io (buf: mut array of byte, offset: int = 0, len: int = -1): int -> (
+        def actualLen = if len < 0 then (buf.size() - offset) else (len)
+        if actualLen == 0 then (return 0)
+        def stream = _httpStreams.get(this.handleId)
+        if stream == null then (return 0)
+        try (
+            def n = stream.read(buf, offset, actualLen)
+            if n <= 0 then (0) else (n)
+        ) catch e (
+            throw classifyNetError(e, this.reqUrl)
+        )
+    )
+
+    def close = fn mut io (): void -> (
+        def stream = _httpStreams.remove(this.handleId)
+        def conn = _httpConns.remove(this.handleId)
+        try (
+            if stream != null then (stream.close())
+        ) finally (
+            if conn != null then (conn.disconnect())
+        )
+        null
+    )
+)
+
+def openHttpConnection = fn io (req: core.HttpRequest): mut shared java.net.HttpURLConnection -> (
+    if core.parseUrl(req.url) == null then (
+        throw core.NetError(core.NetErrorKind.INVALID_URL, "Invalid URL", req.url)
+    )
+    def jurl = java.net.URI.create(req.url).toURL()
+    def conn = jurl.openConnection() as java.net.HttpURLConnection
+    conn.setRequestMethod(req.method)
+    conn.setInstanceFollowRedirects(req.followRedirects)
+    conn.setConnectTimeout(15000)
+    conn.setReadTimeout(req.readTimeoutMs)
+    for k in req.headers.keySet() do (
+        def v = req.headers.get(k)
+        if v != null then (conn.setRequestProperty(k, v))
+    )
+    def reqBody = req.body
+    if reqBody != null then (
+        conn.setDoOutput(true)
+        def os = conn.getOutputStream()
+        os.write(text.encodeUtf8(reqBody))
+        os.flush()
+        os.close()
+    )
+    conn
+)
+
+def readResponseHeaders = fn io (conn: mut shared java.net.HttpURLConnection): shared map of (string, string) -> (
+    def respHeaders = map of (string, string) ()
+    def rawHdrs = conn.getHeaderFields()
+    for hk in rawHdrs.keySet() do (
+        if hk != null then (
+            def vals = rawHdrs.get(hk)
+            if vals != null and not vals.isEmpty() then (
+                def firstVal = vals.get(0)
+                if firstVal != null then (respHeaders.put(hk.toLowerCase(), firstVal))
+            )
+        )
+    )
+    freeze(move(respHeaders))
+)
+
 def JvmHttpClient = class () implements core.HttpClient (
     def send = fn io (req: core.HttpRequest): mut unique core.HttpResponse -> (
-        if core.parseUrl(req.url) == null then (
-            throw core.NetError(core.NetErrorKind.INVALID_URL, "Invalid URL", req.url)
-        )
         try (
-            def jurl = java.net.URI.create(req.url).toURL()
-            def conn = jurl.openConnection() as java.net.HttpURLConnection
-            conn.setRequestMethod(req.method)
-            conn.setConnectTimeout(15000)
-            conn.setReadTimeout(15000)
-            for k in req.headers.keySet() do (
-                def v = req.headers.get(k)
-                if v != null then (conn.setRequestProperty(k, v))
-            )
-            def reqBody = req.body
-            if reqBody != null then (
-                conn.setDoOutput(true)
-                def os = conn.getOutputStream()
-                os.write(text.encodeUtf8(reqBody))
-                os.flush()
-                os.close()
-            )
+            def conn = openHttpConnection(req)
             def status = conn.getResponseCode()
-            def respHeaders = map of (string, string) ()
-            def rawHdrs = conn.getHeaderFields()
-            for hk in rawHdrs.keySet() do (
-                if hk != null then (
-                    def vals = rawHdrs.get(hk)
-                    if vals != null and not vals.isEmpty() then (
-                        def firstVal = vals.get(0)
-                        if firstVal != null then (respHeaders.put(hk.toLowerCase(), firstVal))
-                    )
-                )
-            )
+            def respHeaders = readResponseHeaders(conn)
             def stream = if status >= 400 then (conn.getErrorStream()) else (conn.getInputStream())
             def rawBytes = if stream == null then (array of byte (0)) else (stream.readAllBytes())
             if stream != null then (stream.close())
             conn.disconnect()
             def bodyCopy = copyBytes(rawBytes, 0, rawBytes.size())
-            core.HttpResponse(status, freeze(move(respHeaders)), freeze(move(bodyCopy)))
+            core.HttpResponse(status, respHeaders, freeze(move(bodyCopy)))
+        ) catch e (
+            if e is core.NetError then (throw e)
+            throw classifyNetError(e, req.url)
+        )
+    )
+
+    def open = fn io (req: core.HttpRequest): mut unique core.HttpStream -> (
+        try (
+            def conn = openHttpConnection(req)
+            def status = conn.getResponseCode()
+            def respHeaders = readResponseHeaders(conn)
+            def clStr = respHeaders.get("content-length")
+            def clParsed = if clStr != null then (text.parseLong(clStr.trim())) else (null)
+            def totalBytes = if clParsed != null then (clParsed) else (-1L)
+            def stream = if status >= 400 then (conn.getErrorStream()) else (conn.getInputStream())
+            def id = _nextHandle.incrementAndGet()
+            _httpConns.put(id, conn)
+            if stream != null then (_httpStreams.put(id, stream))
+            JvmHttpStream(id, status, respHeaders, totalBytes, req.url)
         ) catch e (
             if e is core.NetError then (throw e)
             throw classifyNetError(e, req.url)
