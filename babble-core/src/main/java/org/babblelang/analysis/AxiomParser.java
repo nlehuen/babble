@@ -969,6 +969,7 @@ final class AxiomParser {
                         case "sortedmap" -> "Ljava/util/SortedMap;";
                         case "entry" -> "Ljava/util/Map$Entry;";
                         case "range" -> "Lorg/babblelang/runtime/jvm/Range;";
+                        case "tensor" -> "Lorg/babblelang/runtime/tensor/Tensor;";
                         case "exception" -> "Lorg/babblelang/runtime/jvm/BabbleException;";
                         default -> null;
                     };

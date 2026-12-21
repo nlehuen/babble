@@ -39,7 +39,9 @@ Every assumption the analysis, compiler, interpreter, and optimizer make about s
 - `java/util/regex/curated.ba` — `Pattern`
 - `java/util/stream/curated.ba` — `BaseStream`, `Gatherer`/`Gatherers` (`JEP 485`), `Stream`, primitive streams, `StreamSupport`
 - `jdk/internal/util/curated.ba` — `DecimalDigits.uncheckedGetChars*` (JDK 25+ `Unsafe` digit writers), `Preconditions.outOfBounds` (unexported, JDK-only exception formatters)
-- `org/babblelang/runtime/jvm/curated.ba` — `Range`, `IntRange`, `LongRange`, `CharRange`, `DoubleRange`, `ComparableRange`, `ParallelSupport`
+- `org/babblelang/runtime/jvm/curated.ba` — `Range`, `IntRange`, `LongRange`, `CharRange`, `DoubleRange`, `ComparableRange`, `ParallelSupport`, `Float16`, `BFloat16`
+- `org/babblelang/runtime/jvm/mmap/curated.ba` — `FfmMappedRegion`, `HeapByteMappedRegion`, `MappedFile`, `MappedFiles`, `MappedRegion`, `MappedRegionProvider`
+- `org/babblelang/runtime/tensor/curated.ba` — `DType`, `StorageFormat`, `Tensor`, `TensorBuilder`, `TensorShapeException`
 
 ### Third-Party Nullness Annotation Stubs
 

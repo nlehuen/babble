@@ -188,6 +188,7 @@ public final class ErrorFormat {
                         case "Ljava.lang.Object;" -> "any";
                         case "Lorg.babblelang.runtime.jvm.Float16;" -> "float16";
                         case "Lorg.babblelang.runtime.jvm.BFloat16;" -> "bfloat16";
+                        case "Lorg.babblelang.runtime.tensor.Tensor;" -> "tensor";
                         default -> null;
                     };
             if (elem == null && jvmName.length() > 1 && jvmName.charAt(1) == '[') {
@@ -208,6 +209,7 @@ public final class ErrorFormat {
             case "java.lang.Boolean" -> "bool";
             case "java.lang.Character" -> "char";
             case "java.lang.String" -> "string";
+            case "org.babblelang.runtime.tensor.Tensor" -> "tensor";
             default ->
                     jvmName.startsWith(Range.class.getPackageName() + ".")
                                     && jvmName.endsWith("Range")

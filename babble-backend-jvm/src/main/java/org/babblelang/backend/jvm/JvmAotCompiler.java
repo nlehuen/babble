@@ -376,6 +376,7 @@ public final class JvmAotCompiler {
      */
     static boolean isRuntimeClass(String internalName) {
         return internalName.startsWith("org/babblelang/runtime/jvm/")
+                || internalName.startsWith("org/babblelang/runtime/tensor/")
                 || internalName.startsWith("org/babblelang/common/")
                 || internalName.startsWith("org/babblelang/effects/");
     }

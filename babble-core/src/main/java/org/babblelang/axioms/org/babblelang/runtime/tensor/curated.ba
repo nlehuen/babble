@@ -1,0 +1,58 @@
+# Curated axioms for org.babblelang.runtime.tensor (BIP033-D11)
+
+axiom org.babblelang.runtime.tensor.DType: class notnull immutable (
+    def babbleName: fn nothrow (): string!
+    def byteWidth: fn nothrow positive (): int
+    def isFloating: fn nothrow (): bool
+    def isIntegral: fn nothrow (): bool
+) static (
+    def fromBabbleName: fn (name: string!): org.babblelang.runtime.tensor.DType!
+)
+
+axiom org.babblelang.runtime.tensor.StorageFormat: class notnull immutable (
+    def blockBytes: fn nothrow nonneg (): int
+    def blockElements: fn nothrow positive (): int
+    def byteSizeForElements: fn (elementCount: long): long
+    def ggmlTypeId: fn nothrow (): int
+    def isMmap: fn nothrow (): bool
+    def isQuantized: fn nothrow (): bool
+) static (
+    def fromGgmlType: fn (ggmlType: int): org.babblelang.runtime.tensor.StorageFormat!
+    def fromName: fn (name: string!): org.babblelang.runtime.tensor.StorageFormat!
+)
+
+axiom org.babblelang.runtime.tensor.Tensor: class notnull send sync (
+    def contiguous: fn (): tensor!
+    def dim: fn (axis: int): int
+    def dtype: fn nothrow (): org.babblelang.runtime.tensor.DType!
+    def equals: fn nothrow (o: any?): bool
+    def hashCode: fn nothrow (): int
+    def isContiguous: fn nothrow (): bool
+    def isView: fn nothrow (): bool
+    def item: fn (): any!
+    def rank: fn nothrow nonneg (): int
+    def shape: fn fresh (): (array of int)!
+    def size: fn nothrow nonneg (): long
+    def toDoubleArray: fn fresh (): (array of double)!
+    def toFloatArray: fn fresh (): (array of float)!
+    def toFloatBuffer: fn fresh (): java.nio.FloatBuffer!
+    def toString: fn nothrow (): string!
+) static (
+    def fromFloatArray: fn fresh (data: (array of float)!, shape: (array of int)!): tensor!
+    def fromMapped: fn fresh (region: org.babblelang.runtime.jvm.mmap.MappedRegion!, byteOffset: long, format: org.babblelang.runtime.tensor.StorageFormat!, dtype: org.babblelang.runtime.tensor.DType!, shape: (array of int)!): tensor!
+)
+
+axiom org.babblelang.runtime.tensor.TensorBuilder: class notnull (
+    def build: fn mut fresh (): tensor!
+    def fill: fn mut (value: any!): org.babblelang.runtime.tensor.TensorBuilder!
+    def set: fn mut (indices: (array of int)!, value: any!): org.babblelang.runtime.tensor.TensorBuilder!
+    def setFlat: fn mut (index: int, value: any!): org.babblelang.runtime.tensor.TensorBuilder!
+    def shape: fn fresh (): (array of int)!
+    def toString: fn nothrow (): string!
+)
+
+axiom org.babblelang.runtime.tensor.TensorShapeException: class notnull (
+) static (
+    def new: fn nothrow fresh (message: string?)
+    def new: fn nothrow fresh (message: string?, cause: java.lang.Throwable?)
+)

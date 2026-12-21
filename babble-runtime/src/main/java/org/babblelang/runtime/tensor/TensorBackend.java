@@ -1,0 +1,110 @@
+package org.babblelang.runtime.tensor;
+
+import java.util.ServiceLoader;
+
+/**
+ * Pluggable internal execution backend SPI for {@link Tensor} operations ({@code BIP033-D11}).
+ * Discovered via {@link ServiceLoader} or defaults to {@link JvmCpuTensorBackend}.
+ *
+ * <p>Includes an optional compiled-region hook ({@link #supportsRegions}) so future graph
+ * accelerators (e.g., StableHLO / XLA via PJRT) can compile connected pure tensor subgraphs with
+ * static {@code unique} buffer donation without op-by-op dispatch overhead.
+ */
+public interface TensorBackend {
+    enum BinaryOp {
+        ADD,
+        SUB,
+        MUL,
+        DIV,
+        EQ,
+        NE,
+        LT,
+        LE,
+        GT,
+        GE,
+        MAX,
+        MIN,
+        POW
+    }
+
+    enum UnaryOp {
+        NEG,
+        EXP,
+        LOG,
+        SQRT,
+        RSQRT,
+        ABS,
+        SIN,
+        COS,
+        TANH,
+        GELU,
+        SIGMOID,
+        SILU
+    }
+
+    enum ReduceOp {
+        SUM,
+        MEAN,
+        MAX,
+        MIN,
+        PROD,
+        ARGMAX
+    }
+
+    Tensor elementwiseBinary(BinaryOp op, Tensor a, Tensor b, boolean reuseFirstUnique);
+
+    Tensor elementwiseBinaryScalar(
+            BinaryOp op, Tensor a, double scalar, boolean scalarOnLeft, boolean reuseFirstUnique);
+
+    Tensor elementwiseUnary(UnaryOp op, Tensor x, boolean reuseFirstUnique);
+
+    Tensor clamp(Tensor x, double lo, double hi, boolean reuseFirstUnique);
+
+    Tensor cast(Tensor x, DType target);
+
+    Tensor reduce(ReduceOp op, Tensor x, int[] axes, boolean keepDims);
+
+    Tensor[] topk(Tensor x, int axis, int k);
+
+    Tensor matmul(Tensor a, Tensor b, DType accumDType);
+
+    Tensor einsum(String spec, Tensor... inputs);
+
+    Tensor gather(Tensor table, int axis, Tensor indices);
+
+    Tensor where(Tensor cond, Tensor x, Tensor y);
+
+    Tensor sliceUpdate(Tensor target, int axis, int start, Tensor value, boolean reuseFirstUnique);
+
+    /** Optional whole-region compilation capability (false on default CPU baseline). */
+    default boolean supportsRegions() {
+        return false;
+    }
+
+    default Object compileRegion(byte[] irPayload, long uniqueDonationMask) {
+        throw new UnsupportedOperationException("Region compilation not supported by " + name());
+    }
+
+    default Tensor[] executeRegion(Object compiledRegion, Tensor[] inputs) {
+        throw new UnsupportedOperationException("Region execution not supported by " + name());
+    }
+
+    default String name() {
+        return getClass().getSimpleName();
+    }
+
+    static TensorBackend current() {
+        return Holder.INSTANCE;
+    }
+
+    final class Holder {
+        static final TensorBackend INSTANCE = load();
+
+        private static TensorBackend load() {
+            for (TensorBackend b : ServiceLoader.load(TensorBackend.class)) {
+                return b;
+            }
+            return JvmCpuTensorBackend.INSTANCE;
+        }
+    }
+}

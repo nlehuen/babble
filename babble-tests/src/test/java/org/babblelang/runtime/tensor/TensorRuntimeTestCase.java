@@ -1,0 +1,222 @@
+package org.babblelang.runtime.tensor;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import org.babblelang.runtime.jvm.BFloat16;
+import org.babblelang.runtime.jvm.Float16;
+import org.babblelang.runtime.jvm.RuntimeDiagnosticFormat;
+import org.babblelang.runtime.jvm.Tuple;
+import org.babblelang.runtime.jvm.Types;
+import org.babblelang.runtime.jvm.Values;
+import org.babblelang.runtime.jvm.mmap.FfmMappedRegion;
+import org.babblelang.runtime.jvm.mmap.HeapByteMappedRegion;
+import org.babblelang.runtime.jvm.mmap.MappedFile;
+import org.babblelang.runtime.jvm.mmap.MappedFiles;
+import org.babblelang.runtime.jvm.mmap.MappedRegion;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+/** Direct Java-value tests for {@code BIP033-P3} mmap, quantization kernels, and {@link Tensor}. */
+public class TensorRuntimeTestCase {
+
+    @Test
+    public void ffmMappedRegionReadsAndSlices(@TempDir Path dir) throws Exception {
+        Path f = dir.resolve("sample.bin");
+        ByteBuffer buf = ByteBuffer.allocate(32).order(ByteOrder.LITTLE_ENDIAN);
+        buf.put((byte) 0x7A);
+        buf.put((byte) 0x00);
+        buf.putShort((short) -1234);
+        buf.putInt(0x11223344);
+        buf.putLong(0x0102030405060708L);
+        buf.putFloat(3.25f);
+        buf.putDouble(-6.5);
+        Files.write(f, buf.array());
+
+        try (MappedFile mf = MappedFiles.openRead(f)) {
+            assertEquals(32L, mf.size());
+            assertFalse(mf.isClosed());
+            assertInstanceOf(FfmMappedRegion.class, mf);
+            assertEquals((byte) 0x7A, mf.getByte(0));
+            assertEquals((short) -1234, mf.getShortLE(2));
+            assertEquals(0x11223344, mf.getIntLE(4));
+            assertEquals(0x0102030405060708L, mf.getLongLE(8));
+            assertEquals(3.25f, mf.getFloatLE(16));
+            assertEquals(-6.5, mf.getDoubleLE(20));
+
+            MappedRegion sub = mf.slice(16, 12);
+            assertEquals(12L, sub.size());
+            assertEquals(3.25f, sub.getFloatLE(0));
+            assertEquals(-6.5, sub.getDoubleLE(4));
+
+            byte[] dst = new byte[4];
+            sub.getBytes(0, dst, 0, 4);
+            assertEquals(
+                    Float.floatToIntBits(3.25f),
+                    ByteBuffer.wrap(dst).order(ByteOrder.LITTLE_ENDIAN).getInt(0));
+            mf.load();
+            mf.unload();
+        }
+    }
+
+    @Test
+    public void heapByteMappedRegionMatchesFfm() {
+        ByteBuffer buf = ByteBuffer.allocate(16).order(ByteOrder.LITTLE_ENDIAN);
+        buf.putInt(42).putFloat(1.5f).putDouble(2.25);
+        MappedRegion r = new HeapByteMappedRegion(buf.array());
+        assertEquals(16L, r.size());
+        assertEquals(42, r.getIntLE(0));
+        assertEquals(1.5f, r.getFloatLE(4));
+        assertEquals(2.25, r.getDoubleLE(8));
+        MappedRegion s = r.slice(4, 12);
+        assertEquals(1.5f, s.getFloatLE(0));
+        assertEquals(2.25, s.getDoubleLE(4));
+    }
+
+    @Test
+    public void quantizationKernelsRoundTripQ8_0AndQ4_0() {
+        // Q8_0: 2 bytes f16 scale (0.5) + 32 signed int8 weights
+        ByteBuffer q8 = ByteBuffer.allocate(34).order(ByteOrder.LITTLE_ENDIAN);
+        q8.putShort(Float16.fromFloatBits(0.5f));
+        float[] x = new float[32];
+        float expectedDot = 0.0f;
+        for (int i = 0; i < 32; i++) {
+            byte w = (byte) (i - 16);
+            q8.put(w);
+            x[i] = i * 0.25f;
+            expectedDot += (0.5f * w) * x[i];
+        }
+        MappedRegion r8 = new HeapByteMappedRegion(q8.array());
+        assertEquals(
+                -8.0f, QuantizationKernels.readElementAsFloat(r8, 0, StorageFormat.Q8_0, 0), 1e-5f);
+        assertEquals(
+                7.5f, QuantizationKernels.readElementAsFloat(r8, 0, StorageFormat.Q8_0, 31), 1e-5f);
+        assertEquals(
+                expectedDot,
+                QuantizationKernels.dotRowFloat(r8, 0, StorageFormat.Q8_0, 0, x, 0, 32),
+                1e-4f);
+
+        // Q4_0: 2 bytes f16 scale (1.0) + 16 packed nibbles (lo = 0..15, hi = 16..31)
+        ByteBuffer q4 = ByteBuffer.allocate(18).order(ByteOrder.LITTLE_ENDIAN);
+        q4.putShort(Float16.fromFloatBits(1.0f));
+        float expectedDot4 = 0.0f;
+        for (int i = 0; i < 16; i++) {
+            int lo = (i & 0x0F); // q0 = lo - 8
+            int hi = ((15 - i) & 0x0F); // q1 = hi - 8
+            q4.put((byte) (lo | (hi << 4)));
+            expectedDot4 += (lo - 8) * x[i] + (hi - 8) * x[i + 16];
+        }
+        MappedRegion r4 = new HeapByteMappedRegion(q4.array());
+        assertEquals(
+                -8.0f, QuantizationKernels.readElementAsFloat(r4, 0, StorageFormat.Q4_0, 0), 1e-5f);
+        assertEquals(
+                7.0f, QuantizationKernels.readElementAsFloat(r4, 0, StorageFormat.Q4_0, 16), 1e-5f);
+        assertEquals(
+                expectedDot4,
+                QuantizationKernels.dotRowFloat(r4, 0, StorageFormat.Q4_0, 0, x, 0, 32),
+                1e-4f);
+    }
+
+    @Test
+    public void quantizationKernelsQ4K_Q5K_Q6KConsistentBetweenReadAndDot() {
+        float[] x = new float[256];
+        for (int i = 0; i < 256; i++) {
+            x[i] = ((i % 13) - 6) * 0.125f;
+        }
+        for (StorageFormat fmt :
+                new StorageFormat[] {StorageFormat.Q4_K, StorageFormat.Q5_K, StorageFormat.Q6_K}) {
+            byte[] block = new byte[fmt.blockBytes()];
+            ByteBuffer bb = ByteBuffer.wrap(block).order(ByteOrder.LITTLE_ENDIAN);
+            // Set valid small f16 scales at known positions
+            if (fmt == StorageFormat.Q6_K) {
+                for (int i = 0; i < 208; i++) block[i] = (byte) ((i * 37 + 11) & 0xFF);
+                bb.putShort(208, Float16.fromFloatBits(0.25f));
+            } else {
+                bb.putShort(0, Float16.fromFloatBits(0.25f));
+                bb.putShort(2, Float16.fromFloatBits(0.125f));
+                for (int i = 4; i < block.length; i++) block[i] = (byte) ((i * 29 + 7) & 0xFF);
+            }
+            MappedRegion reg = new HeapByteMappedRegion(block);
+            float ref = 0.0f;
+            for (int i = 0; i < 256; i++) {
+                ref += QuantizationKernels.readElementAsFloat(reg, 0, fmt, i) * x[i];
+            }
+            float fused = QuantizationKernels.dotRowFloat(reg, 0, fmt, 0, x, 0, 256);
+            assertEquals(ref, fused, 1e-3f, "Mismatch for " + fmt);
+        }
+    }
+
+    @Test
+    public void tensorViewsMatmulEinsumTopkAndFbipReuse() {
+        Tensor a = Tensor.fromFloatArray(new float[] {1, 2, 3, 4, 5, 6}, 2, 3);
+        Tensor b = Tensor.fromFloatArray(new float[] {7, 8, 9, 10, 11, 12}, 3, 2);
+        Tensor c = a.matmul(b);
+        assertArrayEquals(new int[] {2, 2}, c.shape());
+        assertEquals(58.0f, (Float) c.get(0, 0), 1e-5f);
+        assertEquals(64.0f, (Float) c.get(0, 1), 1e-5f);
+        assertEquals(139.0f, (Float) c.get(1, 0), 1e-5f);
+        assertEquals(154.0f, (Float) c.get(1, 1), 1e-5f);
+
+        // Einsum parity with matmul
+        Tensor e = Tensor.einsum("ik,kj->ij", a, b);
+        assertEquals(c, e);
+
+        // Transpose view shares storage (zero-copy)
+        Tensor at = a.transpose(0, 1);
+        assertTrue(at.isView());
+        assertArrayEquals(new int[] {3, 2}, at.shape());
+        assertEquals(4.0f, (Float) at.get(0, 1));
+
+        // Topk
+        Tensor v = Tensor.fromFloatArray(new float[] {1.0f, 5.0f, 3.0f, 9.0f, 2.0f}, 5);
+        Tuple tk = v.topk(0, 2);
+        Tensor vals = (Tensor) tk.get(0);
+        Tensor idx = (Tensor) tk.get(1);
+        assertEquals(9.0f, (Float) vals.get(0));
+        assertEquals(5.0f, (Float) vals.get(1));
+        assertEquals(3, idx.get(0));
+        assertEquals(1, idx.get(1));
+
+        // FBIP reuse on sliceUpdate & binaryOp
+        Tensor cache = Tensor.zeros(DType.FLOAT, 4, 2);
+        Tensor row = Tensor.fromFloatArray(new float[] {10.0f, 20.0f}, 1, 2);
+        Tensor updated = cache.sliceUpdateReuse(0, 2, row);
+        assertSame(cache, updated);
+        assertEquals(10.0f, (Float) cache.get(2, 0));
+        assertEquals(20.0f, (Float) cache.get(2, 1));
+
+        // TensorBuilder
+        TensorBuilder tb = Tensor.builder(DType.BFLOAT16, 2, 2);
+        tb.set(new int[] {0, 1}, BFloat16.fromFloat(2.5f));
+        Tensor built = tb.build();
+        assertEquals(DType.BFLOAT16, built.dtype());
+        assertEquals(2.5f, ((BFloat16) built.get(0, 1)).floatValue(), 1e-3f);
+    }
+
+    @Test
+    public void runtimeTypesValuesAndE0611Classification() {
+        Tensor t = Tensor.zeros(DType.FLOAT, 2, 3);
+        assertEquals(Boolean.TRUE, Values.isBuiltin(t, "tensor"));
+        assertTrue(Types.matches(t, "tensor|tensor of (float, 2, 3)|float:2:2,3"));
+        assertTrue(Types.matches(t, "tensor|tensor of (float, dyn, 3)|float:2:-1,3"));
+        assertTrue(Types.matches(t, "tensor|tensor|*: -1:".replace(" ", "")));
+        assertFalse(Types.matches(t, "tensor|tensor of (float, 2, 4)|float:2:2,4"));
+
+        TensorShapeException ex =
+                assertThrows(
+                        TensorShapeException.class,
+                        () -> Types.check(t, "tensor|tensor of (float, 2, 4)|float:2:2,4"));
+        assertEquals("E0611", RuntimeDiagnosticFormat.classifyCode(ex));
+        assertEquals("tensor of (float, 2, 3)", Types.describe(t));
+
+        // Values.same is reference identity for Tensor, while == is value equality
+        Tensor t2 = Tensor.zeros(DType.FLOAT, 2, 3);
+        assertEquals(t, t2);
+        assertEquals(Values.hash(t), Values.hash(t2));
+        assertFalse(Values.same(t, t2));
+        assertTrue(Values.same(t, t));
+    }
+}

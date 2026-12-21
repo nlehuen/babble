@@ -168,3 +168,14 @@ def sumTo = fn (n: int, acc: int): int -> (
 )
 sumTo(1000, 0)
 ```
+
+## E0611: Runtime tensor shape or dimension mismatch
+
+A runtime tensor operation, dynamic `as tensor of (...)` narrowing, or memory-mapped view encountered a shape, rank, dtype, or element-count mismatch (`TensorShapeException`).
+
+### Fixed example
+
+```babble ok
+def ok = fn (x: int): int -> ( x )
+ok(1)
+```

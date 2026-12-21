@@ -23,4 +23,7 @@ export def using = core.using
 export def Path = core.Path
 export def FileReader = core.FileReader
 export def FileWriter = core.FileWriter
+export def MappedRegion = core.MappedRegion
+export def MappedFile = core.MappedFile
+export def BytesMappedRegion = core.BytesMappedRegion
 export def Fs = core.Fs

@@ -537,6 +537,98 @@ public final class WasmJsGlueGen {
                     return String(st.size) + "," + (st.isFile() ? "1" : "0") + "," + (st.isDirectory() ? "1" : "0") + "," + String(Math.trunc(st.mtimeMs));
                   } catch (e) { return "ERR:" + _fsErr(e); }
                 },
+                mmap_open: (p) => {
+                  const fs = _getNodeMod("node:fs");
+                  if (!fs) { debugState.lastFsErr = "UNSUPPORTED: fs unavailable"; return -1; }
+                  try {
+                    const fd = fs.openSync(String(p), "r");
+                    const st = fs.fstatSync(fd, { bigint: true });
+                    if (!debugState.mmaps) { debugState.mmaps = new Map(); debugState.nextMmapId = 1; }
+                    const id = debugState.nextMmapId++;
+                    debugState.mmaps.set(id, { fd, size: st.size, pages: new Map(), closed: false });
+                    debugState.lastFsErr = "";
+                    return id;
+                  } catch (e) {
+                    debugState.lastFsErr = _fsErr(e);
+                    return -1;
+                  }
+                },
+                mmap_size: (id) => {
+                  const entry = debugState.mmaps && debugState.mmaps.get(id | 0);
+                  return entry ? entry.size : -1n;
+                },
+                mmap_read_into: (id, offsetBig, dstArr, dstOffset, len) => {
+                  const fs = _getNodeMod("node:fs");
+                  const entry = debugState.mmaps && debugState.mmaps.get(id | 0);
+                  if (!fs || !entry || entry.closed) {
+                    debugState.lastFsErr = "OTHER:Mapped file closed";
+                    return -1;
+                  }
+                  try {
+                    const ex = debugState.exports;
+                    const set16 = ex._babble_bytes_set_i32x4;
+                    const set1 = ex._babble_bytes_set_u8;
+                    const PAGE = 65536;
+                    const PAGE_BIG = 65536n;
+                    let remaining = Math.max(0, len | 0);
+                    let pos = BigInt(offsetBig);
+                    let outPos = dstOffset | 0;
+                    let totalRead = 0;
+                    while (remaining > 0 && pos < entry.size) {
+                      const pageIdx = pos / PAGE_BIG;
+                      const pageOff = Number(pos - pageIdx * PAGE_BIG);
+                      let page = entry.pages.get(pageIdx);
+                      if (!page) {
+                        const pageStart = pageIdx * PAGE_BIG;
+                        const toRead = Number(entry.size - pageStart < PAGE_BIG ? entry.size - pageStart : PAGE_BIG);
+                        page = new Uint8Array(toRead);
+                        let got = 0;
+                        while (got < toRead) {
+                          const r = fs.readSync(entry.fd, page, got, toRead - got, pageStart + BigInt(got));
+                          if (r <= 0) break;
+                          got += r;
+                        }
+                        if (entry.pages.size >= 64) {
+                          const oldest = entry.pages.keys().next().value;
+                          entry.pages.delete(oldest);
+                        }
+                        entry.pages.set(pageIdx, page);
+                      }
+                      const avail = page.length - pageOff;
+                      if (avail <= 0) break;
+                      const chunk = Math.min(remaining, avail);
+                      let i = 0;
+                      const lim16 = chunk - 15;
+                      for (; i < lim16; i += 16) {
+                        const p0 = pageOff + i;
+                        const w0 = page[p0] | (page[p0 + 1] << 8) | (page[p0 + 2] << 16) | (page[p0 + 3] << 24);
+                        const w1 = page[p0 + 4] | (page[p0 + 5] << 8) | (page[p0 + 6] << 16) | (page[p0 + 7] << 24);
+                        const w2 = page[p0 + 8] | (page[p0 + 9] << 8) | (page[p0 + 10] << 16) | (page[p0 + 11] << 24);
+                        const w3 = page[p0 + 12] | (page[p0 + 13] << 8) | (page[p0 + 14] << 16) | (page[p0 + 15] << 24);
+                        set16(dstArr, outPos + i, w0, w1, w2, w3);
+                      }
+                      for (; i < chunk; i++) set1(dstArr, outPos + i, page[pageOff + i]);
+                      pos += BigInt(chunk);
+                      outPos += chunk;
+                      remaining -= chunk;
+                      totalRead += chunk;
+                    }
+                    return totalRead;
+                  } catch (e) {
+                    debugState.lastFsErr = _fsErr(e);
+                    return -1;
+                  }
+                },
+                mmap_close: (id) => {
+                  const fs = _getNodeMod("node:fs");
+                  const entry = debugState.mmaps && debugState.mmaps.get(id | 0);
+                  if (entry && !entry.closed) {
+                    entry.closed = true;
+                    entry.pages.clear();
+                    debugState.mmaps.delete(id | 0);
+                    if (fs) { try { fs.closeSync(entry.fd); } catch {} }
+                  }
+                },
                 write_stdout: (s) => onStdout(String(s)),
                 write_stderr: (s) => onStderr(String(s)),
               };
@@ -579,6 +671,7 @@ public final class WasmJsGlueGen {
               if (s.includes("Assertion failed") || s.includes("assert")) return "E0605";
               if (s.includes("step cannot be 0") || s.includes("For input string")) return "E0607";
               if (s.includes("Maximum call stack") || s.includes("Stack overflow")) return "E0610";
+              if (s.includes("Tensor shape") || s.includes("tensor shape")) return "E0611";
               return "E0606";
             }
 
