@@ -100,6 +100,8 @@ public final class WasmTypeSystem {
     public final int entryType;
     public final int mapType;
     public final int tupleType;
+    public final int tensorType;
+    public final int tensorBuilderType;
     public final int collectionIterType;
     public final int rangeBaseType;
     public final int intRangeType;
@@ -281,6 +283,8 @@ public final class WasmTypeSystem {
         this.enumRangeType = module.reserveTypeIndex();
         this.rangeIterType = module.reserveTypeIndex();
         this.tupleType = module.reserveTypeIndex();
+        this.tensorType = module.reserveTypeIndex();
+        this.tensorBuilderType = module.reserveTypeIndex();
 
         WasmValType refAnyNull = WasmValType.refNull(anyType);
         WasmValType refAnyArr = WasmValType.ref(anyArrType);
@@ -780,6 +784,34 @@ public final class WasmTypeSystem {
                         true,
                         anyType,
                         new WasmTypeDef.StructType(List.of(field("elements", refAnyArr, false)))));
+        WasmValType refAnyNonNull = new WasmValType.Ref(WasmValType.HeapType.Abstract.ANY, false);
+        rec.add(
+                new WasmTypeDef.SubType(
+                        tensorType,
+                        "Tensor",
+                        true,
+                        anyType,
+                        new WasmTypeDef.StructType(
+                                List.of(
+                                        field("dtype", WasmValType.I32, false),
+                                        field("shape", WasmValType.ref(i32ArrType), false),
+                                        field("strides", WasmValType.ref(i64ArrType), false),
+                                        field("offset", WasmValType.I64, false),
+                                        field("isView", WasmValType.I32, false),
+                                        field("data", refAnyNonNull, false)))));
+        rec.add(
+                new WasmTypeDef.SubType(
+                        tensorBuilderType,
+                        "TensorBuilder",
+                        true,
+                        anyType,
+                        new WasmTypeDef.StructType(
+                                List.of(
+                                        field("dtype", WasmValType.I32, false),
+                                        field("shape", WasmValType.ref(i32ArrType), false),
+                                        field("strides", WasmValType.ref(i64ArrType), false),
+                                        field("data", refAnyNonNull, false),
+                                        field("built", WasmValType.I32, true)))));
 
         module.commitRecGroup(rec);
 

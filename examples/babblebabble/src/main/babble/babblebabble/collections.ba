@@ -415,7 +415,7 @@ export def constructCoreCollection = fn io (
                 case CoreCollectionKind.LIST then (vals.newListVal(list()))
                 case CoreCollectionKind.SET then (vals.newSetVal(false, list()))
                 case CoreCollectionKind.MAP then (vals.newMapVal(false, list()))
-                case CoreCollectionKind.SORTED_SET or CoreCollectionKind.SORTED_MAP or CoreCollectionKind.ENTRY or CoreCollectionKind.TUPLE or CoreCollectionKind.ARRAY then (
+                case CoreCollectionKind.SORTED_SET or CoreCollectionKind.SORTED_MAP or CoreCollectionKind.ENTRY or CoreCollectionKind.TUPLE or CoreCollectionKind.ARRAY or CoreCollectionKind.TENSOR then (
                     vals.runtimeError("capacity: not supported for " + kind.value)
                 )
         )
@@ -424,7 +424,7 @@ export def constructCoreCollection = fn io (
             return match kind
                 case CoreCollectionKind.SORTED_SET then (vals.newSetVal(true, list(), cmp))
                 case CoreCollectionKind.SORTED_MAP then (vals.newMapVal(true, list(), cmp))
-                case CoreCollectionKind.LIST or CoreCollectionKind.SET or CoreCollectionKind.MAP or CoreCollectionKind.ENTRY or CoreCollectionKind.TUPLE or CoreCollectionKind.ARRAY then (
+                case CoreCollectionKind.LIST or CoreCollectionKind.SET or CoreCollectionKind.MAP or CoreCollectionKind.ENTRY or CoreCollectionKind.TUPLE or CoreCollectionKind.ARRAY or CoreCollectionKind.TENSOR then (
                     vals.runtimeError("comparator: not supported for " + kind.value)
                 )
         )
@@ -481,7 +481,7 @@ export def constructCoreCollection = fn io (
             for a in args do (items.add(a))
             vals.newTupleVal(items)
         )
-        case CoreCollectionKind.ENTRY or CoreCollectionKind.ARRAY then (
+        case CoreCollectionKind.ENTRY or CoreCollectionKind.ARRAY or CoreCollectionKind.TENSOR then (
             vals.runtimeError("Unknown core collection: " + kind.value)
         )
 )
@@ -543,7 +543,7 @@ def coreFrom = fn io (kind: CoreCollectionKind, src: shared Val, cmp: shared Val
             )
             vals.newMapVal(sorted, entries, effCmp)
         )
-        case CoreCollectionKind.ENTRY or CoreCollectionKind.TUPLE or CoreCollectionKind.ARRAY then (
+        case CoreCollectionKind.ENTRY or CoreCollectionKind.TUPLE or CoreCollectionKind.ARRAY or CoreCollectionKind.TENSOR then (
             vals.runtimeError("Unknown core collection: " + kind.value)
         )
 )
@@ -579,7 +579,7 @@ export def evalCoreCtorMethod = fn io (kind: CoreCollectionKind, name: string, a
                 case CoreCollectionKind.LIST then (vals.newListVal(list()))
                 case CoreCollectionKind.SET then (vals.newSetVal(false, list()))
                 case CoreCollectionKind.MAP then (vals.newMapVal(false, list()))
-                case CoreCollectionKind.SORTED_SET or CoreCollectionKind.SORTED_MAP or CoreCollectionKind.ENTRY or CoreCollectionKind.TUPLE or CoreCollectionKind.ARRAY then (
+                case CoreCollectionKind.SORTED_SET or CoreCollectionKind.SORTED_MAP or CoreCollectionKind.ENTRY or CoreCollectionKind.TUPLE or CoreCollectionKind.ARRAY or CoreCollectionKind.TENSOR then (
                     vals.runtimeError("withCapacity() not supported for " + kind.value)
                 )
         )

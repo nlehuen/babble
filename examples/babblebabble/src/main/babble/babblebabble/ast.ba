@@ -50,6 +50,7 @@ export def CoreCollectionKind = enum of string (
     def ENTRY = "entry"
     def TUPLE = "tuple"
     def ARRAY = "array"
+    def TENSOR = "tensor"
 )
 
 # Binary / compound-assignment integer operator codes for fast evaluator dispatch

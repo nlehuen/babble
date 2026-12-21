@@ -410,6 +410,11 @@ public final class WasmJsGlueGen {
                 args_count: () => cliArgs.length,
                 arg_at: (i) => cliArgs[i] ?? "",
                 capture_stack: () => { debugState.capturedStack = (new Error()).stack || ""; },
+                f64_exp: (x) => Math.exp(x),
+                f64_log: (x) => Math.log(x),
+                f64_sin: (x) => Math.sin(x),
+                f64_cos: (x) => Math.cos(x),
+                f64_tanh: (x) => Math.tanh(x),
               };
               const babbleSys = {
                 os_name: () => {

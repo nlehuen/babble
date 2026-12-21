@@ -88,6 +88,7 @@ final class WasmControlAndTypeEmitter {
             case "any" -> c.localGet(valLocal).refIsNull().op(WasmInstr.SimpleOp.I32_EQZ);
             case "nullable_any" -> c.i32Const(1);
             case "tuple" -> emitTupleDescCheck(c, valLocal, desc);
+            case "tensor" -> emitTensorDescCheck(c, valLocal, desc);
             case "bounded" -> emitBoundedDescCheck(c, valLocal, desc, forAsCast);
             case "fn" -> c.localGet(valLocal).refTest(ts.fnBaseType);
             case "babble" -> {
@@ -367,6 +368,36 @@ final class WasmControlAndTypeEmitter {
         c.end();
     }
 
+    private void emitTensorDescCheck(WasmCodeBuilder c, int valLocal, WasmTypeDesc desc) {
+        // payload format: <dtype>:<rank>:<dims> where dtype is '*' or name, rank is -1 or N
+        String payload = desc.payload();
+        int expDt = -1;
+        int expRank = -1;
+        int[] expDims = new int[0];
+        if (payload != null && !payload.isEmpty()) {
+            String[] parts = payload.split(":", -1);
+            if (parts.length >= 1 && !"*".equals(parts[0]) && !parts[0].isEmpty()) {
+                expDt = org.babblelang.runtime.wasm.WasmTensorCoreGen.dtypeCode(parts[0]);
+            }
+            if (parts.length >= 2 && !parts[1].isEmpty()) {
+                expRank = Integer.parseInt(parts[1]);
+            }
+            if (parts.length >= 3 && !parts[2].isEmpty() && expRank > 0) {
+                String[] ds = parts[2].split(",", -1);
+                expDims = new int[ds.length];
+                for (int i = 0; i < ds.length; i++) {
+                    expDims[i] = Integer.parseInt(ds[i]);
+                }
+            }
+        }
+        c.localGet(valLocal).i32Const(expDt).i32Const(expRank);
+        for (int d : expDims) {
+            c.i32Const(d);
+        }
+        c.arrayNewFixed(ts.i32ArrType, expDims.length);
+        c.call(fn.linker().tensorCore().fnTensorTypeCheck);
+    }
+
     private void emitTupleDescCheck(WasmCodeBuilder c, int valLocal, WasmTypeDesc desc) {
         WasmFuncEmitter.EmitCtx ctx = fn.ctx();
         List<WasmTypeDesc> elems = desc.members();
@@ -485,6 +516,16 @@ final class WasmControlAndTypeEmitter {
                     .i32Const(a.meta().line())
                     .call(rt.fnThrowMsg)
                     .unreachable();
+        } else if ("tensor".equals(desc.kind())) {
+            c.localGet(tmp).refTest(ts.tensorType).if_();
+            rt.emitStringLit(c, "Tensor shape mismatch: expected " + desc.display() + ", got ");
+            c.localGet(tmp).call(fn.linker().tensorCore().fnTensorFmt).call(rt.fnStrConcat);
+            c.i32Const(fn.siteId(a)).call(rt.fnThrowMsg).unreachable();
+            c.else_();
+            rt.emitStringLit(c, "Type error: expected " + desc.display() + ", got ");
+            c.localGet(tmp).call(ops.fnDescribeType).call(rt.fnStrConcat);
+            c.i32Const(fn.siteId(a)).call(rt.fnThrowMsg).unreachable();
+            c.end();
         } else {
             rt.emitStringLit(c, "Type error: expected " + desc.display() + ", got ");
             c.localGet(tmp).call(ops.fnDescribeType).call(rt.fnStrConcat);

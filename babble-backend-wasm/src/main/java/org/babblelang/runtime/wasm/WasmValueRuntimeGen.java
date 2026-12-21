@@ -101,7 +101,13 @@ final class WasmValueRuntimeGen {
         c.localGet(0).localGet(1).call(rt.fnEquals);
     }
 
-    void emitEquals(WasmModule.FuncDef fn, int fnArrEq, int fnColEq, int fnRangeEq, int fnTupleEq) {
+    void emitEquals(
+            WasmModule.FuncDef fn,
+            int fnArrEq,
+            int fnColEq,
+            int fnRangeEq,
+            int fnTupleEq,
+            int fnTensorEq) {
         WasmCodeBuilder c = fn.code();
         int ra = fn.addLocal("ra", WasmValType.I32, 2);
         int rb = fn.addLocal("rb", WasmValType.I32, 2);
@@ -290,6 +296,16 @@ final class WasmValueRuntimeGen {
                     .localGet(0)
                     .localGet(1)
                     .call(fnTupleEq)
+                    .return_()
+                    .end();
+        }
+        if (fnTensorEq >= 0) {
+            c.localGet(0)
+                    .refTest(ts.tensorType)
+                    .if_()
+                    .localGet(0)
+                    .localGet(1)
+                    .call(fnTensorEq)
                     .return_()
                     .end();
         }
@@ -533,7 +549,12 @@ final class WasmValueRuntimeGen {
     }
 
     void emitHashCode(
-            WasmModule.FuncDef fn, int fnArrHash, int fnColHash, int fnRangeHash, int fnTupleHash) {
+            WasmModule.FuncDef fn,
+            int fnArrHash,
+            int fnColHash,
+            int fnRangeHash,
+            int fnTupleHash,
+            int fnTensorHash) {
         WasmCodeBuilder c = fn.code();
         int r = fn.addLocal("r", WasmValType.I32, 1);
         int iv = fn.addLocal("iv", WasmValType.I32, 1);
@@ -669,6 +690,15 @@ final class WasmValueRuntimeGen {
         }
         if (fnTupleHash >= 0) {
             c.localGet(0).refTest(ts.tupleType).if_().localGet(0).call(fnTupleHash).return_().end();
+        }
+        if (fnTensorHash >= 0) {
+            c.localGet(0)
+                    .refTest(ts.tensorType)
+                    .if_()
+                    .localGet(0)
+                    .call(fnTensorHash)
+                    .return_()
+                    .end();
         }
         if (fnRangeHash >= 0) {
             c.localGet(0)
@@ -864,6 +894,7 @@ final class WasmValueRuntimeGen {
             int fnColFmt,
             int fnRangeFmt,
             int fnTupleFmt,
+            int fnTensorFmt,
             boolean hasInt,
             boolean hasLong,
             boolean hasFloat,
@@ -1035,6 +1066,15 @@ final class WasmValueRuntimeGen {
         }
         if (fnTupleFmt >= 0) {
             c.localGet(0).refTest(ts.tupleType).if_().localGet(0).call(fnTupleFmt).return_().end();
+        }
+        if (fnTensorFmt >= 0) {
+            c.localGet(0)
+                    .refTest(ts.tensorType)
+                    .if_()
+                    .localGet(0)
+                    .call(fnTensorFmt)
+                    .return_()
+                    .end();
         }
         if (fnRangeFmt >= 0) {
             c.localGet(0)

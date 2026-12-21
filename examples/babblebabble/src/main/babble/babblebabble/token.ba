@@ -167,6 +167,7 @@ export def TokenKind = enum (
     def TK_ENTRY
     def TK_TUPLE
     def TK_ARRAY
+    def TK_TENSOR
     def TK_RANGE_KW
     def TK_EXCEPTION
     def TK_ANY
@@ -277,6 +278,7 @@ export def lookupKeyword = fn (word: string): TokenKind -> (
         case "entry" then (TokenKind.TK_ENTRY)
         case "tuple" then (TokenKind.TK_TUPLE)
         case "array" then (TokenKind.TK_ARRAY)
+        case "tensor" then (TokenKind.TK_TENSOR)
         case "range" then (TokenKind.TK_RANGE_KW)
         case "exception" then (TokenKind.TK_EXCEPTION)
         case "any" then (TokenKind.TK_ANY)
@@ -295,7 +297,7 @@ export def isDefName = fn (k: TokenKind): bool -> (
 )
 
 export def isCoreCollectionKeyword = fn (k: TokenKind): bool -> (
-    k >= TokenKind.TK_LIST and k <= TokenKind.TK_ARRAY
+    k >= TokenKind.TK_LIST and k <= TokenKind.TK_TENSOR
 )
 
 export def isCoreScalarKeyword = fn (k: TokenKind): bool -> (

@@ -1,9 +1,9 @@
 # Tensors: Arithmetic, Broadcasting, Ufuncs, Reductions, Matmul & Einsum (`BIP033-P4`)
 
 ```skip
-wasm: Wasm tensor runtime pending P4c
-babblebabble: tensor runtime pending P4c
+babblebabble: tensor runtime not yet implemented in self-hosted interpreter
 interpreter-lean: unsupported: tensor
+verifier-lean: unsupported: tensor
 ```
 
 ## Elementwise +, -, *, /, unary -, scalar broadcast, and compound +=

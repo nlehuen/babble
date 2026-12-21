@@ -41,6 +41,11 @@ public final class WasmRuntimeGen {
     public final int impArgsCount;
     public final int impArgsGet;
     public final int impCaptureStack;
+    public final int impF64Exp;
+    public final int impF64Log;
+    public final int impF64Sin;
+    public final int impF64Cos;
+    public final int impF64Tanh;
 
     // ---- Tag & Core Globals ----
     public final int babbleExnTag;
@@ -222,6 +227,9 @@ public final class WasmRuntimeGen {
                     ts.internFuncType(
                             "EnvArgAt", List.of(WasmValType.I32), List.of(WasmValType.EXTERNREF));
             int tCaptureStack = ts.internFuncType("EnvCaptureStack", List.of(), List.of());
+            int tF64Unary =
+                    ts.internFuncType(
+                            "EnvF64Unary", List.of(WasmValType.F64), List.of(WasmValType.F64));
 
             this.impJsStrFromArr =
                     mod.addFuncImport(
@@ -257,6 +265,12 @@ public final class WasmRuntimeGen {
             this.impCaptureStack =
                     mod.addFuncImport(
                             "babble:env", "capture_stack", tCaptureStack, "env_capture_stack");
+            this.impF64Exp = mod.addFuncImport("babble:env", "f64_exp", tF64Unary, "env_f64_exp");
+            this.impF64Log = mod.addFuncImport("babble:env", "f64_log", tF64Unary, "env_f64_log");
+            this.impF64Sin = mod.addFuncImport("babble:env", "f64_sin", tF64Unary, "env_f64_sin");
+            this.impF64Cos = mod.addFuncImport("babble:env", "f64_cos", tF64Unary, "env_f64_cos");
+            this.impF64Tanh =
+                    mod.addFuncImport("babble:env", "f64_tanh", tF64Unary, "env_f64_tanh");
         } else {
             this.impJsStrFromArr = -1;
             this.impJsStrIntoArr = -1;
@@ -273,6 +287,11 @@ public final class WasmRuntimeGen {
             this.impArgsCount = -1;
             this.impArgsGet = -1;
             this.impCaptureStack = -1;
+            this.impF64Exp = -1;
+            this.impF64Log = -1;
+            this.impF64Sin = -1;
+            this.impF64Cos = -1;
+            this.impF64Tanh = -1;
         }
 
         // 2. Tag & core globals
@@ -908,6 +927,9 @@ public final class WasmRuntimeGen {
                 fnTupleHash,
                 fnTupleCmp,
                 fnTupleFmt,
+                -1,
+                -1,
+                -1,
                 true,
                 true,
                 true,
@@ -934,14 +956,18 @@ public final class WasmRuntimeGen {
             int fnTupleHash,
             int fnTupleCmp,
             int fnTupleFmt,
+            int fnTensorEq,
+            int fnTensorHash,
+            int fnTensorFmt,
             boolean hasInt,
             boolean hasLong,
             boolean hasFloat,
             boolean hasDouble,
             boolean hasChar) {
-        valueGen.emitEquals(dEqualsDef, fnArrEq, fnColEq, fnRangeEq, fnTupleEq);
+        valueGen.emitEquals(dEqualsDef, fnArrEq, fnColEq, fnRangeEq, fnTupleEq, fnTensorEq);
         valueGen.emitSame(dSameDef, fnRangeEq, fnTupleSame);
-        valueGen.emitHashCode(dHashCodeDef, fnArrHash, fnColHash, fnRangeHash, fnTupleHash);
+        valueGen.emitHashCode(
+                dHashCodeDef, fnArrHash, fnColHash, fnRangeHash, fnTupleHash, fnTensorHash);
         valueGen.emitCompare(dCompareDef, fnTupleCmp);
         valueGen.emitFormat(
                 dFormatDef,
@@ -949,6 +975,7 @@ public final class WasmRuntimeGen {
                 fnColFmt,
                 fnRangeFmt,
                 fnTupleFmt,
+                fnTensorFmt,
                 hasInt,
                 hasLong,
                 hasFloat,
