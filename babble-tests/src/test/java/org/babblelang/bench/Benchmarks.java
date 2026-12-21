@@ -462,6 +462,32 @@ public final class Benchmarks {
                 "babble-zstd: L3 compress + decompress 32 KiB",
                 new Bench(ZSTD_ROUNDTRIP, ZSTD_BENCH_FILE, false, false));
         benches.put("babble-zstd: compile its modules", new Bench(null, ZSTD_MAIN, false, true));
+        // Core tensor fusion, FBIP in-place SGD reuse, and tiled matmul (BIP033-P5).
+        benches.put(
+                "tensor: fused elementwise + unique SGD (4096 x 50)",
+                new Bench(
+                        "def step = fn (w: const unique tensor of (float, 4096), g: tensor of (float, 4096)): const unique tensor of (float, 4096) -> (\n"
+                                + "    w - ((g + g) * 0.001f)\n"
+                                + ")\n"
+                                + "def run = fn (): float -> (\n"
+                                + "    var w = (tensor of (float, 4096)).ones()\n"
+                                + "    def g = (tensor of (float, 4096)).full(0.25f)\n"
+                                + "    for i in 0..<50 do ( w = step(move(w), g) )\n"
+                                + "    w.sum().item()\n"
+                                + ")\n"
+                                + "run()",
+                        null,
+                        true,
+                        false));
+        benches.put(
+                "tensor: 64x64 matmul",
+                new Bench(
+                        "def a = (tensor of (float, 64, 64)).ones()\n"
+                                + "def b = (tensor of (float, 64, 64)).ones()\n"
+                                + "a.matmul(b).sum().item()",
+                        null,
+                        true,
+                        false));
 
         String filter = args.length > 0 ? args[0] : "";
         List<String> modes =

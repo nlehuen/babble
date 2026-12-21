@@ -49,14 +49,24 @@ public final class FbipReusePass implements HirPass {
 
         List<HirExpr> newTop =
                 HirRewriter.rewriteList(
-                        module.topLevelStatements(), s -> rewriteCollections(s, rewrites));
+                        module.topLevelStatements(),
+                        s ->
+                                rewriteTensorReuse(
+                                        rewriteCollections(s, rewrites), Set.of(), rewrites));
 
         Map<Integer, HirFunction> newFns = new LinkedHashMap<>();
         boolean fnChanged = false;
         for (Map.Entry<Integer, HirFunction> e : module.functions().entrySet()) {
             HirFunction fn = e.getValue();
+            Set<Integer> singleUseUniqueParams = findSingleUseUniqueParams(fn);
             List<HirExpr> body =
-                    HirRewriter.rewriteList(fn.body(), s -> rewriteCollections(s, rewrites));
+                    HirRewriter.rewriteList(
+                            fn.body(),
+                            s ->
+                                    rewriteTensorReuse(
+                                            rewriteCollections(s, rewrites),
+                                            singleUseUniqueParams,
+                                            rewrites));
             if (!fn.namespaceScope() && !context.target().isWasm()) {
                 body = rewriteTailRecordReuse(fn, body, module, initBindings, rewrites);
             }
@@ -314,5 +324,122 @@ public final class FbipReusePass implements HirPass {
                 r.paramKinds(),
                 r.args(),
                 r.meta());
+    }
+
+    // ---------------------------------------------------------------- Pattern C: const unique
+    // tensor in-place reuse (BIP033-P5)
+
+    private static Set<Integer> findSingleUseUniqueParams(HirFunction fn) {
+        Set<Integer> candidates = new HashSet<>();
+        for (HirParam p : fn.params()) {
+            if (p.isUnique() && p.var() != null && !p.var().isCaptured()) {
+                candidates.add(p.var().id());
+            }
+        }
+        if (candidates.isEmpty()) {
+            return Set.of();
+        }
+        Map<Integer, Integer> readCounts = new HashMap<>();
+        Set<Integer> disqualified = new HashSet<>();
+        for (HirExpr stmt : fn.body()) {
+            countParamReads(stmt, candidates, readCounts, disqualified);
+        }
+        Set<Integer> eligible = new HashSet<>();
+        for (int id : candidates) {
+            if (!disqualified.contains(id) && readCounts.getOrDefault(id, 0) == 1) {
+                eligible.add(id);
+            }
+        }
+        return eligible;
+    }
+
+    private static void countParamReads(
+            HirExpr expr,
+            Set<Integer> candidates,
+            Map<Integer, Integer> counts,
+            Set<Integer> disqualified) {
+        if (expr == null) return;
+        if (expr instanceof HirExpr.Literally l) {
+            Set<Integer> touched = new HashSet<>();
+            HirLiterally.collectVarIds(l.body(), touched);
+            touched.retainAll(candidates);
+            disqualified.addAll(touched);
+            return;
+        }
+        if (expr instanceof HirExpr.VarRead vr && candidates.contains(vr.var().id())) {
+            counts.merge(vr.var().id(), 1, Integer::sum);
+            return;
+        }
+        if (expr instanceof HirExpr.VarAssign a && candidates.contains(a.var().id())) {
+            disqualified.add(a.var().id());
+        }
+        if (expr instanceof HirExpr.While || expr instanceof HirExpr.For) {
+            // Any read inside a loop may execute multiple times.
+            Set<Integer> inLoop = new HashSet<>();
+            HirLiterally.collectVarIds(expr, inLoop);
+            inLoop.retainAll(candidates);
+            disqualified.addAll(inLoop);
+            return;
+        }
+        HirRewriter.rewriteChildren(
+                expr,
+                c -> {
+                    countParamReads(c, candidates, counts, disqualified);
+                    return c;
+                });
+    }
+
+    private HirExpr rewriteTensorReuse(
+            HirExpr expr, Set<Integer> singleUseUniqueParams, int[] rewrites) {
+        if (expr instanceof HirExpr.Literally) {
+            return expr; // BIP048-D5
+        }
+        HirExpr cur =
+                HirRewriter.rewriteChildren(
+                        expr, c -> rewriteTensorReuse(c, singleUseUniqueParams, rewrites));
+        if (cur instanceof HirExpr.TensorOp op && !op.reuseFirstUnique()) {
+            var plan = op.plan();
+            boolean eligible =
+                    switch (plan.kind()) {
+                        case OP_UNARY, OP_SLICE_UPDATE -> true;
+                        case OP_BINARY ->
+                                !plan.scalarOnLeft()
+                                        && plan.leftBroadcastMap() == null
+                                        && !isComparisonOp(plan.opDetail());
+                        default -> false;
+                    };
+            if (eligible && isReusableUniqueTensor(op.target(), singleUseUniqueParams)) {
+                rewrites[0]++;
+                return op.withReuse(true);
+            }
+        }
+        if (cur instanceof HirExpr.TensorFusedKernel fk
+                && !fk.reuseFirstUnique()
+                && !fk.inputs().isEmpty()
+                && isReusableUniqueTensor(fk.inputs().get(0), singleUseUniqueParams)) {
+            rewrites[0]++;
+            return fk.withReuse(true);
+        }
+        return cur;
+    }
+
+    private static boolean isReusableUniqueTensor(
+            HirExpr expr, Set<Integer> singleUseUniqueParams) {
+        if (expr instanceof HirExpr.Move) {
+            return true;
+        }
+        if (expr instanceof HirExpr.VarRead vr && singleUseUniqueParams.contains(vr.var().id())) {
+            return true;
+        }
+        return TensorOptPass.isKnownContiguousProducer(expr);
+    }
+
+    private static boolean isComparisonOp(String op) {
+        return "EQ".equals(op)
+                || "NE".equals(op)
+                || "LT".equals(op)
+                || "LE".equals(op)
+                || "GT".equals(op)
+                || "GE".equals(op);
     }
 }
