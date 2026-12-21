@@ -10,7 +10,7 @@ file: sep? expression (sep expression)* sep? EOF;
 // expression and a following '(': that would be ambiguous with a call.
 sep: (';' | NL)+;
 
-coreCollectionKeyword: LIST | SET | SORTEDSET | MAP | SORTEDMAP | ENTRY | ARRAY | TUPLE;
+coreCollectionKeyword: LIST | SET | SORTEDSET | MAP | SORTEDMAP | ENTRY | ARRAY | TUPLE | TENSOR;
 
 coreScalarKeyword: BYTE | SHORT | INT_KW | LONG_KW | FLOAT16_KW | BFLOAT16_KW | FLOAT_KW | DOUBLE_KW | BOOL_KW | CHAR_KW | STRING_KW;
 
@@ -232,12 +232,42 @@ capPrefix: (CONST | MUT) (UNIQUE | BORROWED | SHARED)?
 typeParameters: ID
               | '(' NL* typeParam (NL* ',' NL* typeParam)* (NL* ',')? NL* ')';
 
-typeParam: ID rest=ELLIPSIS? (':' type)?;
+typeParam: ID rest=ELLIPSIS? (':' type ('==' NL* dimExpr)?)?  # namedTypeParam
+         | dimExpr '==' NL* dimExpr                           # dimConstraintParam
+         ;
 
-typeArg: type pack=ELLIPSIS?;
+typeArg: label=ID ':' NL* dimExpr                             # labeledDimArg
+       | dimExprNonType                                       # dimExprArg
+       | type pack=ELLIPSIS?                                  # typeOrDimRefArg
+       ;
 
 typeArguments: '(' NL* (typeArg (NL* ',' NL* typeArg)* (NL* ',')?)? NL* ')'
-             | capPrefix? nonParenNullableType;
+             | capPrefix? nonParenNullableType
+             | INT
+             ;
+
+dimExpr: dimMul (op=('+' | '-') NL* dimMul)*;
+dimMul:  dimAtom (op=('*' | '/') NL* dimAtom)*;
+dimAtom: INT
+       | ID
+       | '(' NL* dimExpr NL* ')'
+       ;
+
+dimExprNonType: dimMulNonType (op=('+' | '-') NL* dimMul)*
+              | dimAtomId (op=('+' | '-') NL* dimMul)+
+              ;
+
+dimMulNonType:  dimAtomNonType (op=('*' | '/') NL* dimAtom)*
+              | dimAtomId (op=('*' | '/') NL* dimAtom)+
+              ;
+
+dimAtomNonType: INT
+              | '(' NL* dimExprNonType NL* ')'
+              ;
+
+dimAtomId:      ID
+              | '(' NL* dimAtomId NL* ')'
+              ;
 
 callParameters: '(' NL* callParameter (NL* ',' NL* callParameter)* (NL* ',')? NL* ')'
               | '(' NL* ')';
@@ -506,6 +536,7 @@ SORTEDMAP: 'sortedmap';
 ENTRY: 'entry';
 ARRAY: 'array';
 TUPLE: 'tuple';
+TENSOR: 'tensor';
 RANGE_KW: 'range';
 EXCEPTION: 'exception';
 ANY: 'any';

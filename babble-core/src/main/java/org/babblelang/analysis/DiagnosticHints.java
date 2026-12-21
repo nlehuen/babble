@@ -619,8 +619,52 @@ public final class DiagnosticHints {
             return DiagnosticCode.E0204;
         }
         if (startsWithAny(
-                message, "Cannot mix float16 and bfloat16", "Float16 literal overflows")) {
+                message,
+                "Cannot mix float16 and bfloat16",
+                "Float16 literal overflows",
+                "Invalid tensor dtype:",
+                "Tensor dtype mismatch:")) {
             return DiagnosticCode.E0242;
+        }
+        if (startsWithAny(
+                message,
+                "Axis label mismatch:",
+                "Missing axis label:",
+                "Duplicate axis label in tensor shape:",
+                "Unknown axis label:")) {
+            return DiagnosticCode.E0241;
+        }
+        if (startsWithAny(
+                message,
+                "Dimension mismatch:",
+                "Tensor rank mismatch:",
+                "Tensor shape mismatch:",
+                "Tensor reshape element-count mismatch:",
+                "Cannot broadcast tensor shape",
+                "Invalid relabel:",
+                "Negative tensor dimension:",
+                "Division by zero in tensor dimension",
+                "At most one shape spread",
+                "tensor requires at least a dtype argument:",
+                "Cannot unify distinct dyn dimensions")) {
+            return DiagnosticCode.E0240;
+        }
+        if (startsWithAny(
+                message,
+                "Dimension constraint failed:",
+                "Dimension equality constraint",
+                "Expected dimension argument",
+                "Expected shape argument",
+                "Expected dim parameter",
+                "Shape parameter ",
+                "Unknown dimension")) {
+            return DiagnosticCode.E0243;
+        }
+        if (message.startsWith("Cannot reassign dim parameter:")) {
+            return DiagnosticCode.E0103;
+        }
+        if (message.startsWith("Tensor is immutable and cannot be mut:")) {
+            return DiagnosticCode.E0312;
         }
         if (startsWithAny(
                 message,

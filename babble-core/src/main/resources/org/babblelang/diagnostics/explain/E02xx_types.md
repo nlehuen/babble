@@ -494,9 +494,41 @@ def x: int(>= 5, <= 10) = 7
 x
 ```
 
-## E0242: Invalid half-precision float operation
+## E0240: Tensor shape, rank, or dimension mismatch
 
-`float16` (IEEE-754 binary16) and `bfloat16` (Brain float16) cannot be mixed implicitly in arithmetic without an explicit conversion (`float16(x)`, `bfloat16(x)`, or `float(x)`), and contextual numeric literals adapted to `float16` must fit within its finite range (`-65504.0` to `65504.0`).
+A `tensor` expression, assignment, reshape, or call failed static dimensional checking (for example, mismatched rank, mismatched dimension expression, negative constant dimension, or passing a `dyn` axis where a static dimension is required without narrowing with `is` or `as`).
+
+### Failing example
+
+```babble fail=E0240
+def bad = fn (x: tensor of (float, 3, 4)): tensor of (float, 4, 3) -> ( x )
+```
+
+### Fixed example
+
+```babble ok
+def ok = fn (x: tensor of (float, 3, 4)): tensor of (float, 3, 4) -> ( x )
+```
+
+## E0241: Tensor axis label mismatch or invalid label
+
+A labeled tensor axis did not match the expected axis label (for example, `batch: 4` passed where `seq: 4` is expected), an unlabeled axis was passed to a labeled parameter without `.relabel of (...) ()`, or a tensor shape declared duplicate axis labels.
+
+### Failing example
+
+```babble fail=E0241
+def bad = fn (x: tensor of (float, batch: 4)): tensor of (float, seq: 4) -> ( x )
+```
+
+### Fixed example
+
+```babble ok
+def ok = fn (x: tensor of (float, batch: 4)): tensor of (float, 4) -> ( x )
+```
+
+## E0242: Invalid tensor dtype or half-precision float operation
+
+`float16` (IEEE-754 binary16) and `bfloat16` (Brain float16) cannot be mixed implicitly in arithmetic without an explicit conversion (`float16(x)`, `bfloat16(x)`, or `float(x)`), contextual literals adapted to `float16` must fit within `-65504.0..65504.0`, and `tensor` elements must be one of the 9 dense primitive dtypes (`byte`, `short`, `int`, `long`, `float16`, `bfloat16`, `float`, `double`, `bool`) with matching dtypes across tensor operations.
 
 ### Failing example
 
@@ -512,4 +544,22 @@ a + b
 def a: float16 = 1.0f16
 def b: bfloat16 = 2.0bf16
 float(a) + float(b)
+```
+
+## E0243: Invalid tensor dimension constraint or einsum specification
+
+An explicit dimension equality constraint (such as `D: dim == H * K` or `M * N == P * Q`) was not satisfied at a call or instantiation site, a `dim`/`shape` kinded type argument was malformed, or an `einsum` specification was invalid.
+
+### Failing example
+
+```babble fail=E0243
+def f of (H: dim, K: dim, D: dim == H * K) = fn (x: tensor of (float, D)): tensor of (float, D) -> ( x )
+def g = f of (4, 8, 16)
+```
+
+### Fixed example
+
+```babble ok
+def f of (H: dim, K: dim, D: dim == H * K) = fn (x: tensor of (float, D)): tensor of (float, D) -> ( x )
+def g = f of (4, 8, 32)
 ```

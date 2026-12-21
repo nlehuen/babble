@@ -87,9 +87,7 @@ final class ExpressionTyper {
                     new Type.CoreCollection(c.coreCollectionKeyword().getText());
             case BabbleParser.CoreExceptionRefContext c ->
                     new Type.JavaClassValue(org.babblelang.runtime.jvm.BabbleException.class);
-            case BabbleParser.TypeApplyContext c ->
-                    checker.callSolver.applyTypes(
-                            c, checker.synth(c.nonOrExpr(), TypeChecker.Role.CALLEE));
+            case BabbleParser.TypeApplyContext c -> visitTypeApply(c);
             case BabbleParser.CallContext c -> visitCall(c, expected);
             case BabbleParser.BlockExpressionContext c -> visitBlockExpression(c, expected, role);
             case BabbleParser.BlockContext c -> visitBlock(c, expected, role);
@@ -660,6 +658,10 @@ final class ExpressionTyper {
             if (checker.isHostBinding(name)) {
                 return Type.ANY;
             }
+            Type.TypeVar dimVar = checker.annotator.resolveTypeVar(name, ctx, scope);
+            if (dimVar != null && dimVar.isDim()) {
+                return Type.INT;
+            }
             checker.warn("No such name: " + name, ctx);
             return Type.ERROR;
         }
@@ -1185,7 +1187,10 @@ final class ExpressionTyper {
             checker.warn("Cannot cast to parameterized type: " + target, ctx.right);
             return Type.ERROR;
         }
-        if (target != null && Type.hasTypeVar(target)) {
+        if (target != null
+                && Type.anyMatch(
+                        target,
+                        t -> t instanceof Type.TypeVar tv && tv.kind() == Type.TypeVar.Kind.TYPE)) {
             checker.warn("Cannot cast to type parameter: " + target, ctx.right);
             return Type.ERROR;
         }
@@ -1247,6 +1252,11 @@ final class ExpressionTyper {
         }
         TypeEnv saved = checker.walk.env;
         checker.walk.env = saved.enterCallable();
+        List<org.babblelang.analysis.model.TensorShape.DimConstraint> dimCons =
+                checker.annotator.dimConstraintsOf(ctx);
+        if (!dimCons.isEmpty()) {
+            checker.dimConstraintStack.push(dimCons);
+        }
         Type.Function sig;
         try {
             sig = checker.signature(ctx, expected);
@@ -1257,6 +1267,9 @@ final class ExpressionTyper {
                 checker.check(ctx.functionBlock, checker.callableTyper.expectedReturnType(ctx));
             }
         } finally {
+            if (!dimCons.isEmpty()) {
+                checker.dimConstraintStack.pop();
+            }
             checker.walk.env = saved;
         }
         return sig;
@@ -1385,6 +1398,11 @@ final class ExpressionTyper {
             }
             if (checker.isHostBinding(name)) {
                 checker.warn("Cannot assign to host binding: " + name, ctx.lhs);
+                return new LValue.Implicit(Type.ERROR);
+            }
+            Type.TypeVar dimVar = checker.annotator.resolveTypeVar(name, ctx.lhs, scope);
+            if (dimVar != null && dimVar.isDim()) {
+                checker.warn("Cannot reassign dim parameter: " + name, ctx.lhs);
                 return new LValue.Implicit(Type.ERROR);
             }
             checker.warn("No such name: " + name, ctx.lhs);
@@ -1695,6 +1713,24 @@ final class ExpressionTyper {
             }
         }
         return Type.NOTHING;
+    }
+
+    private Type visitTypeApply(BabbleParser.TypeApplyContext c) {
+        if (c.nonOrExpr() instanceof BabbleParser.SelectorContext sel
+                && sel.nonOrExpr() != null
+                && sel.safe == null) {
+            Type recv = checker.synth(sel.nonOrExpr(), TypeChecker.Role.SELECTOR_RECEIVER);
+            if (recv instanceof Type.Tensor tensor) {
+                Type applied =
+                        TensorTypes.applyTensorMethodTypes(
+                                checker, tensor, sel.memberName().getText(), c.typeArguments(), c);
+                if (applied != null) {
+                    return applied;
+                }
+            }
+        }
+        return checker.callSolver.applyTypes(
+                c, checker.synth(c.nonOrExpr(), TypeChecker.Role.CALLEE));
     }
 
     private Type visitBreakExpression(BabbleParser.BreakExpressionContext ctx) {

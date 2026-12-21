@@ -30,6 +30,9 @@ import org.babblelang.runtime.jvm.JavaTypes;
  * (BIP027-I1).
  */
 final class CallSolver {
+    private List<org.babblelang.analysis.model.TensorShape.DimConstraint> callDimConstraints =
+            List.of();
+
     private final TypeChecker checker;
     private final CollectionCallChecker collections;
     private final JavaCallSolver javaCalls;
@@ -188,18 +191,26 @@ final class CallSolver {
                 return instantiateCapturedCallings(
                         function.result(), function.parameters(), arguments);
             }
-            Type result =
-                    genericBabbleCall(
-                            function.typeParameters(),
-                            function.parameters(),
-                            decls,
-                            function.result(),
-                            function.effects().uniqueResult(),
-                            relaxed,
-                            arguments,
-                            ctx,
-                            ctx.nonOrExpr().getText(),
-                            expected);
+            List<org.babblelang.analysis.model.TensorShape.DimConstraint> prevCons =
+                    callDimConstraints;
+            callDimConstraints = function.dimConstraints();
+            Type result;
+            try {
+                result =
+                        genericBabbleCall(
+                                function.typeParameters(),
+                                function.parameters(),
+                                decls,
+                                function.result(),
+                                function.effects().uniqueResult(),
+                                relaxed,
+                                arguments,
+                                ctx,
+                                ctx.nonOrExpr().getText(),
+                                expected);
+            } finally {
+                callDimConstraints = prevCons;
+            }
             return instantiateCapturedCallings(result, function.parameters(), arguments);
         }
         if (callee instanceof Type.ClassValue value && !value.descriptor().isInterface()) {
@@ -1369,6 +1380,10 @@ final class CallSolver {
         if (!checkBabbleBounds(solvingList, inferred, ctx, null)) {
             return Type.ERROR;
         }
+        if (!TensorCallSolver.checkDimConstraints(
+                checker, callDimConstraints, inferred, store, ctx)) {
+            return Type.ERROR;
+        }
         String badArrayMsg =
                 findGenericBabbleArrayError(
                         solvingList, parameters, resultPattern, ctorNode, inferred);
@@ -1760,6 +1775,13 @@ final class CallSolver {
 
     /** First-class generic type application {@code expr of typeArguments} (BIP012-D4). */
     Type applyTypes(BabbleParser.TypeApplyContext ctx, Type target) {
+        if (target instanceof Type.CoreCollection cc && "tensor".equals(cc.kind())) {
+            if (!cc.typeArguments().isEmpty()) {
+                checker.warn(ctx.nonOrExpr().getText() + " is not generic", ctx.typeArguments());
+                return Type.ERROR;
+            }
+            return TensorTypeAnnotations.applyTypesForTensor(checker, ctx);
+        }
         List<Type> explicitTypeArgs =
                 checker.annotator.resolveTypeArguments(ctx.typeArguments(), checker.scopeOf(ctx));
         boolean badTypeArg = explicitTypeArgs.contains(Type.ERROR);
@@ -1802,63 +1824,7 @@ final class CallSolver {
                             ctx.typeArguments(), checker.scopeOf(ctx)));
         }
         if (target instanceof Type.Function fn) {
-            if (fn.typeParameters().isEmpty()) {
-                checker.warn(ctx.nonOrExpr().getText() + " is not generic", ctx.typeArguments());
-                return Type.ERROR;
-            }
-            if (fn.typeParameters().size() != explicitTypeArgs.size()) {
-                checker.warn(
-                        "Wrong number of type arguments: expected "
-                                + fn.typeParameters().size()
-                                + ", got "
-                                + explicitTypeArgs.size(),
-                        ctx.typeArguments());
-                return Type.ERROR;
-            }
-            Map<Type.TypeVar, Type> env = new HashMap<>();
-            for (int i = 0; i < explicitTypeArgs.size(); i++) {
-                env.put(fn.typeParameters().get(i), explicitTypeArgs.get(i));
-            }
-            if (!checkBabbleBounds(fn.typeParameters(), env, ctx, ctx.typeArguments())) {
-                return Type.ERROR;
-            }
-            TypeAlgebra.BadArraySubstitution badFnArr = null;
-            for (Type.Parameter p : fn.parameters()) {
-                badFnArr = checker.algebra.findPrimitiveArraySubstitution(p.type(), env);
-                if (badFnArr != null) {
-                    break;
-                }
-            }
-            if (badFnArr == null) {
-                badFnArr = checker.algebra.findPrimitiveArraySubstitution(fn.result(), env);
-            }
-            if (badFnArr != null) {
-                int idx =
-                        badFnArr.cause() != null
-                                ? fn.typeParameters().indexOf(badFnArr.cause())
-                                : 0;
-                checker.warn(
-                        badFnArr.message(),
-                        TypeAnnotations.typeArgumentNode(ctx.typeArguments(), Math.max(0, idx)));
-                return Type.ERROR;
-            }
-            List<Type.Parameter> substitutedParams =
-                    TuplePackAlgebra.substituteFunctionParams(checker.algebra, fn, env);
-            Type substitutedResult = checker.algebra.substitute(fn.result(), env);
-            Type.Function specialized =
-                    new Type.Function(
-                            List.of(),
-                            substitutedParams,
-                            substitutedResult,
-                            fn.returnCapability(),
-                            fn.effects(),
-                            fn.forwardedEffectParams(),
-                            fn.capturedCallings());
-            BabbleParser.FunctionLiteralContext lit = checker.walk.functionLiterals.get(fn);
-            if (lit != null) {
-                checker.walk.functionLiterals.put(specialized, lit);
-            }
-            return specialized;
+            return TensorCallSolver.applyFunctionTypes(this, checker, ctx, fn, explicitTypeArgs);
         }
         if (target instanceof Type.ClassValue cv && !cv.descriptor().isInterface()) {
             if (!cv.typeArguments().isEmpty()) {

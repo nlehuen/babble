@@ -443,6 +443,42 @@ public final class ScopeAnalysis {
      * Identifier terminals of a {@code typeParameters} clause (either bare {@code ID} or
      * parenthesized {@code typeParam} list).
      */
+    public static List<BabbleParser.NamedTypeParamContext> namedTypeParams(
+            BabbleParser.TypeParametersContext ctx) {
+        if (ctx == null || ctx.ID() != null) {
+            return List.of();
+        }
+        List<BabbleParser.NamedTypeParamContext> out = new ArrayList<>();
+        for (BabbleParser.TypeParamContext tp : ctx.typeParam()) {
+            if (tp instanceof BabbleParser.NamedTypeParamContext ntp) {
+                out.add(ntp);
+            }
+        }
+        return out;
+    }
+
+    public static List<BabbleParser.DimConstraintParamContext> dimConstraintParams(
+            BabbleParser.TypeParametersContext ctx) {
+        if (ctx == null || ctx.ID() != null) {
+            return List.of();
+        }
+        List<BabbleParser.DimConstraintParamContext> out = new ArrayList<>();
+        for (BabbleParser.TypeParamContext tp : ctx.typeParam()) {
+            if (tp instanceof BabbleParser.DimConstraintParamContext dcp) {
+                out.add(dcp);
+            }
+        }
+        return out;
+    }
+
+    public static BabbleParser.TypeContext typeArgType(BabbleParser.TypeArgContext ta) {
+        return ta instanceof BabbleParser.TypeOrDimRefArgContext r ? r.type() : null;
+    }
+
+    public static boolean isTypeArgPack(BabbleParser.TypeArgContext ta) {
+        return ta instanceof BabbleParser.TypeOrDimRefArgContext r && r.pack != null;
+    }
+
     public static List<TerminalNode> typeParamIds(BabbleParser.TypeParametersContext ctx) {
         if (ctx == null) {
             return List.of();
@@ -450,9 +486,9 @@ public final class ScopeAnalysis {
         if (ctx.ID() != null) {
             return List.of(ctx.ID());
         }
-        List<BabbleParser.TypeParamContext> params = ctx.typeParam();
+        List<BabbleParser.NamedTypeParamContext> params = namedTypeParams(ctx);
         List<TerminalNode> ids = new ArrayList<>(params.size());
-        for (BabbleParser.TypeParamContext tp : params) {
+        for (BabbleParser.NamedTypeParamContext tp : params) {
             ids.add(tp.ID());
         }
         return ids;
@@ -467,7 +503,7 @@ public final class ScopeAnalysis {
         if (ctx == null || ctx.ID() != null) {
             return null;
         }
-        List<BabbleParser.TypeParamContext> params = ctx.typeParam();
+        List<BabbleParser.NamedTypeParamContext> params = namedTypeParams(ctx);
         return index >= 0 && index < params.size() ? params.get(index).type() : null;
     }
 
@@ -476,7 +512,7 @@ public final class ScopeAnalysis {
         if (ctx == null || ctx.ID() != null || index < 0) {
             return false;
         }
-        List<BabbleParser.TypeParamContext> params = ctx.typeParam();
+        List<BabbleParser.NamedTypeParamContext> params = namedTypeParams(ctx);
         return index < params.size() && params.get(index).rest != null;
     }
 

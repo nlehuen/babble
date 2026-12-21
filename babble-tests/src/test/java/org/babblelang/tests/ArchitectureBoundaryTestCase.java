@@ -68,6 +68,10 @@ public class ArchitectureBoundaryTestCase {
     private static final Set<String> AST_FREE_ANALYSIS_CORES =
             Set.of(
                     "org/babblelang/analysis/model/Type",
+                    "org/babblelang/analysis/model/TypeWalk",
+                    "org/babblelang/analysis/model/TensorShape",
+                    "org/babblelang/analysis/DimAlgebra",
+                    "org/babblelang/analysis/TensorTypeAlgebra",
                     "org/babblelang/analysis/model/TypeDescriptor",
                     "org/babblelang/analysis/model/ModuleDescriptor",
                     "org/babblelang/analysis/model/VariableKind",

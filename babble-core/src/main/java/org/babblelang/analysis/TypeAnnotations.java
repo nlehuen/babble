@@ -10,7 +10,6 @@ import java.util.Set;
 import org.antlr.v4.runtime.ParserRuleContext;
 import org.antlr.v4.runtime.Token;
 import org.antlr.v4.runtime.tree.ParseTree;
-import org.antlr.v4.runtime.tree.TerminalNode;
 import org.babblelang.analysis.model.Capability;
 import org.babblelang.analysis.model.EffectSet;
 import org.babblelang.analysis.model.LoweringTargets;
@@ -51,6 +50,10 @@ final class TypeAnnotations {
     private final Map<QualKey, QualType> qualAnnotations = new HashMap<>();
     private final Map<ParserRuleContext, List<Type.TypeVar>> ownerTypeVars =
             new IdentityHashMap<>();
+    private final Map<
+                    ParserRuleContext,
+                    List<org.babblelang.analysis.model.TensorShape.DimConstraint>>
+            ownerDimConstraints = new IdentityHashMap<>();
     private final Map<ParserRuleContext, Type.SymbolId> ownerSymbolIds = new IdentityHashMap<>();
     private final Set<ParserRuleContext> boundsResolved =
             Collections.newSetFromMap(new IdentityHashMap<>());
@@ -112,7 +115,8 @@ final class TypeAnnotations {
                         fn.returnCapability(),
                         fn.effects(),
                         fn.forwardedEffectParams(),
-                        fn.capturedCallings());
+                        fn.capturedCallings(),
+                        dimConstraintsOf(def));
             }
             return declared;
         }
@@ -148,40 +152,35 @@ final class TypeAnnotations {
         List<Type.TypeVar> vars =
                 ownerTypeVars.computeIfAbsent(
                         owner,
-                        k -> {
-                            Type.SymbolId id =
-                                    ownerSymbolIds.computeIfAbsent(
-                                            k, ignored -> new Type.SymbolId(label));
-                            List<TerminalNode> ids = ScopeAnalysis.typeParamIds(tpCtx);
-                            List<Type.TypeVar> list = new ArrayList<>(ids.size());
-                            for (int i = 0; i < ids.size(); i++) {
-                                boolean variadic = ScopeAnalysis.isTypeParamVariadic(tpCtx, i);
-                                list.add(
-                                        new Type.TypeVar(
-                                                id, ids.get(i).getText(), i, null, variadic));
-                            }
-                            return List.copyOf(list);
-                        });
+                        k ->
+                                TensorTypeAnnotations.buildTypeVars(
+                                        ownerSymbolIds.computeIfAbsent(
+                                                k, ignored -> new Type.SymbolId(label)),
+                                        tpCtx));
         if (boundsResolved.add(owner)) {
-            for (int i = 0; i < vars.size(); i++) {
-                BabbleParser.TypeContext boundCtx = ScopeAnalysis.typeParamBound(tpCtx, i);
-                if (boundCtx != null) {
-                    Type bound = annotation(boundCtx, scope);
-                    Type.TypeVar tv = vars.get(i);
-                    if (bound.equals(tv) || (tv.isVariadic() && Type.anyMatch(bound, tv::equals))) {
-                        checker.warn(
-                                "Type error: cyclic bound for type parameter " + tv.name(),
-                                boundCtx);
-                        tv.setBound(Type.ERROR);
-                    } else {
-                        tv.setBound(bound);
-                    }
-                } else {
-                    vars.get(i).setBound(null);
-                }
+            List<org.babblelang.analysis.model.TensorShape.DimConstraint> cs =
+                    TensorTypeAnnotations.resolveBoundsAndConstraints(this, tpCtx, vars, scope);
+            if (!cs.isEmpty()) {
+                ownerDimConstraints.put(owner, cs);
             }
         }
         return vars;
+    }
+
+    List<org.babblelang.analysis.model.TensorShape.DimConstraint> dimConstraintsOf(
+            ParserRuleContext owner) {
+        if (owner == null) {
+            return List.of();
+        }
+        if (owner instanceof BabbleParser.FunctionLiteralContext lit) {
+            typeVarsOf(lit);
+            if (lit.typeParameters() != null) {
+                return ownerDimConstraints.getOrDefault(lit, List.of());
+            }
+            BabbleParser.DefExpressionContext def = TypeChecker.owningDef(lit);
+            return def != null ? ownerDimConstraints.getOrDefault(def, List.of()) : List.of();
+        }
+        return ownerDimConstraints.getOrDefault(owner, List.of());
     }
 
     List<Type.TypeVar> typeVarsOf(BabbleParser.DefExpressionContext def) {
@@ -414,6 +413,7 @@ final class TypeAnnotations {
                             + resolvedData,
                     outerPrefix);
         }
+        TensorTypeAnnotations.checkTensorCapability(this, outerPrefix, resolvedData);
         Capability outerCap =
                 outerPrefix != null
                         ? resolveCapOrReport(outerPrefix, pos, type)
@@ -741,12 +741,17 @@ final class TypeAnnotations {
         if (ta == null) {
             return null;
         }
+        if (ta.INT() != null) {
+            return null;
+        }
         if (ta.nonParenNullableType() != null) {
             return index == 0 ? ta.capPrefix() : null;
         }
-        return index >= 0 && index < ta.typeArg().size()
-                ? ta.typeArg(index).type().capPrefix()
-                : null;
+        if (index >= 0 && index < ta.typeArg().size()) {
+            BabbleParser.TypeContext tc = ScopeAnalysis.typeArgType(ta.typeArg(index));
+            return tc != null ? tc.capPrefix() : null;
+        }
+        return null;
     }
 
     private List<Capability> resolveStoredTypeArgCaps(
@@ -968,7 +973,8 @@ final class TypeAnnotations {
                     retQt.capability(),
                     effs,
                     forwarded,
-                    resolveCapturedCallings(function.effectPrefix(), fnParams).keySet());
+                    resolveCapturedCallings(function.effectPrefix(), fnParams).keySet(),
+                    dimConstraintsOf(function));
         }
         if (primary instanceof BabbleParser.OverloadTypeContext overload) {
             return resolveOverloadTypes(
@@ -1130,9 +1136,15 @@ final class TypeAnnotations {
      * Parser rule node for the i-th type argument in {@code typeArguments} (for error locations).
      */
     static ParserRuleContext typeArgumentNode(BabbleParser.TypeArgumentsContext ta, int index) {
-        return ta.nonParenNullableType() != null
-                ? ta.nonParenNullableType()
-                : ta.typeArg(index).type();
+        if (ta.INT() != null) {
+            return ta;
+        }
+        if (ta.nonParenNullableType() != null) {
+            return ta.nonParenNullableType();
+        }
+        BabbleParser.TypeArgContext arg = ta.typeArg(index);
+        BabbleParser.TypeContext tc = ScopeAnalysis.typeArgType(arg);
+        return tc != null ? tc : arg;
     }
 
     private static int simpleTypeArgCount(BabbleParser.SimpleTypeContext simple) {
@@ -1140,7 +1152,7 @@ final class TypeAnnotations {
         if (ta == null) {
             return 0;
         }
-        return ta.nonParenNullableType() != null ? 1 : ta.typeArg().size();
+        return (ta.nonParenNullableType() != null || ta.INT() != null) ? 1 : ta.typeArg().size();
     }
 
     static ParserRuleContext simpleTypeArgNode(BabbleParser.SimpleTypeContext simple, int index) {
@@ -1263,6 +1275,9 @@ final class TypeAnnotations {
             }
             if ("tuple".equals(path.get(0))) {
                 return TupleTypeAnnotations.instantiateTupleType(this, type, scope, allowRaw);
+            }
+            if ("tensor".equals(path.get(0))) {
+                return TensorTypeAnnotations.instantiateTensorType(this, type, scope);
             }
             Class<?> coreCollection =
                     switch (path.get(0)) {
@@ -1388,9 +1403,13 @@ final class TypeAnnotations {
         if (ta == null) {
             return null;
         }
+        if (ta.INT() != null) {
+            Type resolved = TensorTypeAnnotations.resolveSingleIntTypeArg(this, ta);
+            return resolved == Type.ERROR ? null : new ArrayList<>(List.of(resolved));
+        }
         if (ta.nonParenNullableType() != null) {
             Type resolved = nonParenAnnotation(ta.nonParenNullableType(), scope, false);
-            return resolved == Type.ERROR ? null : List.of(resolved);
+            return resolved == Type.ERROR ? null : new ArrayList<>(List.of(resolved));
         }
         List<Type> args = new ArrayList<>(ta.typeArg().size());
         for (BabbleParser.TypeArgContext arg : ta.typeArg()) {

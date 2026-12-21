@@ -242,9 +242,9 @@ public final class Formatter {
                         (parent instanceof BabbleParser.FnParamContext fp && fp.rest == token)
                                 || (parent instanceof BabbleParser.FnTypeParamContext ftp
                                         && ftp.rest == token)
-                                || (parent instanceof BabbleParser.TypeParamContext tp
+                                || (parent instanceof BabbleParser.NamedTypeParamContext tp
                                         && tp.rest == token)
-                                || (parent instanceof BabbleParser.TypeArgContext ta
+                                || (parent instanceof BabbleParser.TypeOrDimRefArgContext ta
                                         && ta.pack == token);
                 spreadEllipsis[index] =
                         (parent instanceof BabbleParser.CallParameterContext cp

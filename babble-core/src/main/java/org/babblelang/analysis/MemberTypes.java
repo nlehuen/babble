@@ -249,6 +249,22 @@ final class MemberTypes {
         if (receiver instanceof Type.Tuple tup) {
             return TupleTypeChecker.tupleMember(checker, tup, name, at);
         }
+        if (receiver instanceof Type.Tensor tensor) {
+            Type m = TensorTypes.tensorMember(tensor, name);
+            if (m != null) {
+                return m;
+            }
+            checker.warn("No such member in " + tensor + ": " + name, at);
+            return Type.ERROR;
+        }
+        if (receiver instanceof Type.CoreTensor ct) {
+            Type m = TensorTypes.coreTensorMember(ct, name);
+            if (m != null) {
+                return m;
+            }
+            checker.warn("No such member in " + ct + ": " + name, at);
+            return Type.ERROR;
+        }
         if (receiver instanceof Type.Array array) {
             if ("length".equals(name)) {
                 checker.warn("No such name in " + array + ": length (use size())", at);
@@ -554,6 +570,8 @@ final class MemberTypes {
                 || receiver instanceof Type.JavaClassValue
                 || receiver instanceof Type.JavaInstance
                 || receiver instanceof Type.Array
+                || receiver instanceof Type.Tensor
+                || receiver instanceof Type.CoreTensor
                 || TypeChecker.isUnresolved(receiver))) {
             String receiverText =
                     at instanceof BabbleParser.AssignExpressionContext assign

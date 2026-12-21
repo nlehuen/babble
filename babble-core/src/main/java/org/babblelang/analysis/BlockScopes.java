@@ -740,7 +740,7 @@ public final class BlockScopes extends BabbleBaseVisitor<Void> {
                 recordError("Name already defined: " + id.getText(), id.getSymbol());
             }
         }
-        for (BabbleParser.TypeParamContext tp : ctx.typeParam()) {
+        for (BabbleParser.NamedTypeParamContext tp : ScopeAnalysis.namedTypeParams(ctx)) {
             if (tp.type() != null) {
                 visit(tp.type());
             }

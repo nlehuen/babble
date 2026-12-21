@@ -753,6 +753,9 @@ final class ModalKindTable {
         if (type instanceof Type.Array arr) {
             return sendKindOf(arr.element());
         }
+        if (type instanceof Type.Tensor) {
+            return ModalKind.ALWAYS;
+        }
         if (type instanceof Type.Union u) {
             ModalKind kind = ModalKind.ALWAYS;
             for (Type member : u.members()) {
@@ -922,6 +925,9 @@ final class ModalKindTable {
         }
         if (type instanceof Type.Array) {
             return ModalKind.NEVER;
+        }
+        if (type instanceof Type.Tensor) {
+            return ModalKind.ALWAYS;
         }
         if (type instanceof Type.Union u) {
             ModalKind kind = ModalKind.ALWAYS;

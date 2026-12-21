@@ -416,8 +416,15 @@ final class AxiomBuiltinParser {
                                                         ? resolveStandaloneNonParen(
                                                                 ta.nonParenNullableType(), errors)
                                                         : !ta.typeArg().isEmpty()
+                                                                        && ScopeAnalysis
+                                                                                        .typeArgType(
+                                                                                                ta
+                                                                                                        .typeArg(
+                                                                                                                0))
+                                                                                != null
                                                                 ? resolveStandaloneType(
-                                                                        ta.typeArg(0).type(),
+                                                                        ScopeAnalysis.typeArgType(
+                                                                                ta.typeArg(0)),
                                                                         errors)
                                                                 : Type.NULLABLE_ANY;
                                 yield new Type.Array(elem);
@@ -440,7 +447,10 @@ final class AxiomBuiltinParser {
                             args.add(resolveStandaloneNonParen(ta.nonParenNullableType(), errors));
                         } else {
                             for (BabbleParser.TypeArgContext arg : ta.typeArg()) {
-                                args.add(resolveStandaloneType(arg.type(), errors));
+                                BabbleParser.TypeContext at = ScopeAnalysis.typeArgType(arg);
+                                if (at != null) {
+                                    args.add(resolveStandaloneType(at, errors));
+                                }
                             }
                         }
                     }

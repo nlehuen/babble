@@ -19,13 +19,17 @@ import org.babblelang.analysis.model.Type;
  */
 final class ConstraintStore {
     /** An immutable snapshot of every bound (maps and lists are never mutated once published). */
-    record Bounds(Map<Type.TypeVar, Type> lowers, Map<Type.TypeVar, List<Type>> uppers) {
-        static final Bounds EMPTY = new Bounds(Map.of(), Map.of());
+    record Bounds(
+            Map<Type.TypeVar, Type> lowers,
+            Map<Type.TypeVar, List<Type>> uppers,
+            Set<Type.TypeVar> dynCaptured,
+            String dynConflictName) {
+        static final Bounds EMPTY = new Bounds(Map.of(), Map.of(), Set.of(), null);
 
         Bounds withLower(Type.TypeVar tv, Type lower) {
             Map<Type.TypeVar, Type> next = new HashMap<>(lowers);
             next.put(tv, lower);
-            return new Bounds(Map.copyOf(next), uppers);
+            return new Bounds(Map.copyOf(next), uppers, dynCaptured, dynConflictName);
         }
 
         Bounds withUpper(Type.TypeVar tv, Type upper) {
@@ -33,7 +37,17 @@ final class ConstraintStore {
             list.add(upper);
             Map<Type.TypeVar, List<Type>> next = new HashMap<>(uppers);
             next.put(tv, List.copyOf(list));
-            return new Bounds(lowers, Map.copyOf(next));
+            return new Bounds(lowers, Map.copyOf(next), dynCaptured, dynConflictName);
+        }
+
+        Bounds withDynCaptured(Type.TypeVar tv) {
+            Set<Type.TypeVar> next = new java.util.HashSet<>(dynCaptured);
+            next.add(tv);
+            return new Bounds(lowers, uppers, Set.copyOf(next), dynConflictName);
+        }
+
+        Bounds withDynConflict(String name) {
+            return dynConflictName != null ? this : new Bounds(lowers, uppers, dynCaptured, name);
         }
     }
 
@@ -104,6 +118,30 @@ final class ConstraintStore {
         bounds = bounds.withUpper(tv, bound);
         Type low = bounds.lowers().get(tv);
         return low == null || algebra.assignable(low, bound);
+    }
+
+    /**
+     * Sets an exact binding for a {@code dim} or {@code shape} solving variable ({@code BIP033}).
+     */
+    boolean setExact(Type.TypeVar tv, Type exact) {
+        bounds = bounds.withLower(tv, exact);
+        return true;
+    }
+
+    boolean isDynCaptured(Type.TypeVar tv) {
+        return bounds.dynCaptured().contains(tv);
+    }
+
+    void markDynCaptured(Type.TypeVar tv) {
+        bounds = bounds.withDynCaptured(tv);
+    }
+
+    void recordDynConflict(String dimName) {
+        bounds = bounds.withDynConflict(dimName);
+    }
+
+    String dynConflictName() {
+        return bounds.dynConflictName();
     }
 
     Type lower(Type.TypeVar tv) {

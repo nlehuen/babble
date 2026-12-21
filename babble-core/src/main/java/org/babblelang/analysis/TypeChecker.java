@@ -152,6 +152,21 @@ final class TypeChecker {
     ImportedSummaries imported;
 
     EffectModifiers effectModifiers;
+    final java.util.Deque<List<org.babblelang.analysis.model.TensorShape.DimConstraint>>
+            dimConstraintStack = new java.util.ArrayDeque<>();
+
+    List<org.babblelang.analysis.model.TensorShape.DimConstraint> activeDimConstraints() {
+        if (dimConstraintStack.isEmpty()) {
+            return List.of();
+        }
+        List<org.babblelang.analysis.model.TensorShape.DimConstraint> out = new ArrayList<>();
+        for (List<org.babblelang.analysis.model.TensorShape.DimConstraint> frame :
+                dimConstraintStack) {
+            out.addAll(frame);
+        }
+        return out;
+    }
+
     EffectChecker effectChecker;
     boolean checkingEffects;
     BabbleParser.FileContext file;
@@ -231,6 +246,12 @@ final class TypeChecker {
                         @Override
                         public boolean isSync(Type type) {
                             return modalKinds.isSync(type);
+                        }
+
+                        @Override
+                        public List<org.babblelang.analysis.model.TensorShape.DimConstraint>
+                                activeDimConstraints() {
+                            return TypeChecker.this.activeDimConstraints();
                         }
 
                         @Override
@@ -1222,7 +1243,8 @@ final class TypeChecker {
                         literalEffectSet(literal),
                         TypeAnnotations.resolveForwardedParams(literal.effectPrefix(), params),
                         TypeAnnotations.resolveCapturedCallings(literal.effectPrefix(), params)
-                                .keySet()),
+                                .keySet(),
+                        annotator.dimConstraintsOf(literal)),
                 literal);
     }
 
@@ -1258,7 +1280,8 @@ final class TypeChecker {
                         literalEffectSet(literal),
                         TypeAnnotations.resolveForwardedParams(literal.effectPrefix(), params),
                         TypeAnnotations.resolveCapturedCallings(literal.effectPrefix(), params)
-                                .keySet()),
+                                .keySet(),
+                        annotator.dimConstraintsOf(literal)),
                 literal);
     }
 

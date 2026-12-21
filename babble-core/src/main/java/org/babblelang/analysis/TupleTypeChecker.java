@@ -73,13 +73,18 @@ final class TupleTypeChecker {
         List<Capability> caps = checker.annotator.resolveTypeArgumentCapabilities(ta, scope);
         for (int i = 0; i < typeArgs.size(); i++) {
             BabbleParser.TypeArgContext arg = typeArgs.get(i);
-            Type resolved = checker.annotator.annotation(arg.type(), scope, false);
+            BabbleParser.TypeContext argType = ScopeAnalysis.typeArgType(arg);
+            if (argType == null) {
+                checker.warn("Expected type argument for tuple, got dimension expression", arg);
+                return Type.ERROR;
+            }
+            Type resolved = checker.annotator.annotation(argType, scope, false);
             if (resolved == Type.ERROR) {
                 return Type.ERROR;
             }
             Capability cap =
                     checker.isDeeplyImmutable(resolved) ? Capability.CONST_SHARED : caps.get(i);
-            if (arg.pack != null) {
+            if (ScopeAnalysis.isTypeArgPack(arg)) {
                 if (resolved instanceof Type.TypeVar tv && tv.isVariadic()) {
                     elems.add(new Type.TupleElem(tv, cap, true));
                 } else if (resolved instanceof Type.Tuple inner) {

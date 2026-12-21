@@ -839,7 +839,13 @@ final class AxiomParser {
             return new TypeErasure(
                     "Ljava/lang/Object;", JavaNullability.Nullness.UNSPECIFIED, false);
         }
-        return eraseType(ta.typeArg(0).type(), typeVars, classResolver, errors, false);
+        BabbleParser.TypeContext arg0 = ScopeAnalysis.typeArgType(ta.typeArg(0));
+        if (arg0 == null) {
+            errors.report("Expected type argument for array", ta.typeArg(0));
+            return new TypeErasure(
+                    "Ljava/lang/Object;", JavaNullability.Nullness.UNSPECIFIED, false);
+        }
+        return eraseType(arg0, typeVars, classResolver, errors, false);
     }
 
     private static TypeErasure eraseNonParen(
@@ -1014,7 +1020,10 @@ final class AxiomParser {
             eraseNonParen(ta.nonParenNullableType(), typeVars, classResolver, errors, false);
         } else {
             for (BabbleParser.TypeArgContext arg : ta.typeArg()) {
-                eraseType(arg.type(), typeVars, classResolver, errors, false);
+                BabbleParser.TypeContext at = ScopeAnalysis.typeArgType(arg);
+                if (at != null) {
+                    eraseType(at, typeVars, classResolver, errors, false);
+                }
             }
         }
     }

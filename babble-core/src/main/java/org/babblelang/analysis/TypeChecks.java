@@ -108,6 +108,12 @@ final class TypeChecks {
     void run() {
         for (BlockScopes.PendingAssignment assignment : pass.assignments) {
             ParserRuleContext definition = resolveName(assignment.name(), assignment.scope());
+            if (definition == null && isEnclosingDimParam(assignment.name(), assignment.scope())) {
+                recordError(
+                        "Cannot reassign dim parameter: " + assignment.name(),
+                        assignment.ctx().lhs);
+                continue;
+            }
             if (definition instanceof BabbleParser.ForExpressionContext) {
                 recordError(
                         "Cannot assign to loop variable: " + assignment.name(),
@@ -978,6 +984,38 @@ final class TypeChecks {
             return staticClassOf(def.value, pass.definitionScopes.get(def), depth + 1);
         }
         return null;
+    }
+
+    private static boolean isEnclosingDimParam(String name, ScopeNode scope) {
+        for (ScopeNode s = scope; s != null; s = s.parent) {
+            BabbleParser.TypeParametersContext tpCtx = null;
+            if (s.owner instanceof BabbleParser.FunctionLiteralContext lit) {
+                tpCtx = lit.typeParameters();
+                if (tpCtx == null
+                        && ScopeAnalysis.parent(lit)
+                                instanceof BabbleParser.DefExpressionContext def
+                        && ScopeAnalysis.isDefValue(def, lit)) {
+                    tpCtx = def.typeParameters();
+                }
+            } else if (s.type != null
+                    && ScopeAnalysis.parent(s.type.ctx)
+                            instanceof BabbleParser.DefExpressionContext def
+                    && ScopeAnalysis.isDefValue(def, s.type.ctx)) {
+                tpCtx = def.typeParameters();
+            }
+            if (tpCtx != null) {
+                List<BabbleParser.NamedTypeParamContext> named =
+                        ScopeAnalysis.namedTypeParams(tpCtx);
+                for (int i = 0; i < named.size(); i++) {
+                    if (name.equals(named.get(i).ID().getText())
+                            && TensorTypeAnnotations.typeParamKind(tpCtx, i)
+                                    == org.babblelang.analysis.model.Type.TypeVar.Kind.DIM) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
     }
 
     /** The immutable lexical {@code def} a plain name refers to, or null. */
