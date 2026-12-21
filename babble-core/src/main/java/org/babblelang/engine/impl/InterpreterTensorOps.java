@@ -1,12 +1,10 @@
 package org.babblelang.engine.impl;
 
-import java.util.LinkedHashMap;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.Random;
 import org.babblelang.analysis.ScopeAnalysis;
 import org.babblelang.analysis.model.TensorCallPlan;
-import org.babblelang.analysis.model.TensorCallPlan.OpKind;
 import org.babblelang.analysis.model.TensorShape;
 import org.babblelang.analysis.model.TensorShape.DimExpr;
 import org.babblelang.analysis.model.TensorShape.ShapeItem;
@@ -14,17 +12,15 @@ import org.babblelang.analysis.model.Type;
 import org.babblelang.analysis.typed.TypedCallable;
 import org.babblelang.analysis.typed.TypedProgramTree;
 import org.babblelang.parser.BabbleParser;
-import org.babblelang.runtime.jvm.Callable;
 import org.babblelang.runtime.jvm.Namespace;
-import org.babblelang.runtime.tensor.DType;
 import org.babblelang.runtime.tensor.Tensor;
-import org.babblelang.runtime.tensor.TensorBackend;
 import org.babblelang.runtime.tensor.TensorBuilder;
-import org.babblelang.runtime.tensor.TensorShapeException;
+import org.babblelang.runtime.tensor.TensorRuntimeBridge;
 
 /**
  * Parse-tree interpreter execution for all {@code BIP033} tensor factories, views, elementwise
- * operators, reductions, contractions, and builders (matching compiled JVM & Wasm bit-for-bit).
+ * operators, reductions, contractions, and builders (sharing {@link TensorRuntimeBridge} with the
+ * JVM backend for bit-identical parity).
  */
 final class InterpreterTensorOps {
     private InterpreterTensorOps() {}
@@ -34,8 +30,7 @@ final class InterpreterTensorOps {
         Object recv = evalReceiver(interp, ctx, plan);
         Object[] args = evalArgs(interp, ctx);
         int[] dims = resolveShape(interp.namespace(), plan.targetShape());
-        DType dtype = plan.dtypeName() != null ? DType.fromBabbleName(plan.dtypeName()) : null;
-        return dispatch(plan, recv, dims, args, dtype);
+        return dispatch(plan, recv, dims, args);
     }
 
     static Object executeUnary(TensorCallPlan plan, Object operand) {
@@ -43,17 +38,18 @@ final class InterpreterTensorOps {
     }
 
     static Object executeBinary(TensorCallPlan plan, Object left, Object right) {
-        TensorBackend.BinaryOp bop = TensorBackend.BinaryOp.valueOf(plan.opDetail());
         if (plan.scalarOnLeft()) {
-            return Tensor.binaryWithScalar(bop, (Tensor) right, left, true, false);
+            return TensorRuntimeBridge.binaryScalar(
+                    (Tensor) right, left, plan.opDetail(), true, false);
         }
         if (plan.scalarOnRight()) {
-            return Tensor.binaryWithScalar(bop, (Tensor) left, right, false, false);
+            return TensorRuntimeBridge.binaryScalar(
+                    (Tensor) left, right, plan.opDetail(), false, false);
         }
-        return Tensor.binaryAligned(
-                bop,
+        return TensorRuntimeBridge.binary(
                 (Tensor) left,
                 (Tensor) right,
+                plan.opDetail(),
                 plan.leftBroadcastMap(),
                 plan.rightBroadcastMap(),
                 false);
@@ -61,8 +57,7 @@ final class InterpreterTensorOps {
 
     private static Object evalReceiver(
             Interpreter interp, BabbleParser.CallContext ctx, TensorCallPlan plan) {
-        OpKind k = plan.kind();
-        if (k.name().startsWith("FACTORY_")) {
+        if (plan.kind().name().startsWith("FACTORY_")) {
             return null;
         }
         BabbleParser.NonOrExprContext base = ctx.nonOrExpr();
@@ -81,24 +76,15 @@ final class InterpreterTensorOps {
         return out;
     }
 
-    private static Object dispatch(
-            TensorCallPlan plan, Object recv, int[] dims, Object[] args, DType dtype) {
+    private static Object dispatch(TensorCallPlan plan, Object recv, int[] dims, Object[] args) {
+        String dt = plan.dtypeName();
         return switch (plan.kind()) {
             // Factories
-            case FACTORY_ZEROS -> Tensor.zeros(dtype, dims);
-            case FACTORY_ONES -> Tensor.ones(dtype, dims);
-            case FACTORY_EYE -> Tensor.eye(dtype, dims.length > 0 ? dims[0] : 0);
-            case FACTORY_FULL -> Tensor.full(dtype, args[0], dims);
-            case FACTORY_OF -> {
-                if (plan.nestedOf()) {
-                    Tensor[] rows = new Tensor[args.length];
-                    for (int i = 0; i < args.length; i++) rows[i] = (Tensor) args[i];
-                    yield Tensor.stack(0, rows);
-                }
-                int[] actualDims =
-                        (dims.length == 0 || hasNeg(dims)) ? new int[] {args.length} : dims;
-                yield Tensor.ofFlat(dtype, actualDims, args);
-            }
+            case FACTORY_ZEROS -> TensorRuntimeBridge.zeros(dt, dims);
+            case FACTORY_ONES -> TensorRuntimeBridge.ones(dt, dims);
+            case FACTORY_EYE -> TensorRuntimeBridge.eye(dt, dims);
+            case FACTORY_FULL -> TensorRuntimeBridge.full(dt, args[0], dims);
+            case FACTORY_OF -> TensorRuntimeBridge.of(dt, dims, args, plan.nestedOf());
             case FACTORY_ARANGE -> {
                 if (args.length == 1) {
                     yield Tensor.arange(0, ((Number) args[0]).intValue(), 1);
@@ -112,24 +98,10 @@ final class InterpreterTensorOps {
                             ((Number) args[2]).intValue());
                 }
             }
-            case FACTORY_RAND -> {
-                Random rng = args.length == 1 ? new Random(((Number) args[0]).longValue()) : null;
-                yield Tensor.rand(dtype, rng, dims);
-            }
-            case FACTORY_FROM_ARRAY -> {
-                int[] d =
-                        (dims.length == 0 || hasNeg(dims))
-                                ? new int[] {java.lang.reflect.Array.getLength(args[0])}
-                                : dims;
-                yield Tensor.fromArray(dtype, args[0], d);
-            }
-            case FACTORY_FROM_UNIQUE -> {
-                int[] d =
-                        (dims.length == 0 || hasNeg(dims))
-                                ? new int[] {java.lang.reflect.Array.getLength(args[0])}
-                                : dims;
-                yield Tensor.fromUnique(dtype, args[0], d);
-            }
+            case FACTORY_RAND ->
+                    TensorRuntimeBridge.rand(dt, dims, args.length == 1 ? args[0] : null);
+            case FACTORY_FROM_ARRAY -> TensorRuntimeBridge.fromArray(dt, args[0], dims, false);
+            case FACTORY_FROM_UNIQUE -> TensorRuntimeBridge.fromArray(dt, args[0], dims, true);
             case FACTORY_FROM_MMAP -> {
                 int[] d = dims;
                 if (args.length > 3) {
@@ -138,27 +110,24 @@ final class InterpreterTensorOps {
                         d[i - 3] = ((Number) args[i]).intValue();
                     }
                 }
-                yield Tensor.fromMappedAny(
-                        args[0], ((Number) args[1]).longValue(), args[2], dtype, d);
+                yield TensorRuntimeBridge.fromMmap(
+                        args[0], ((Number) args[1]).longValue(), args[2], dt, d);
             }
-            case FACTORY_BUILDER -> Tensor.builder(dtype, dims);
+            case FACTORY_BUILDER -> TensorRuntimeBridge.builder(dt, dims);
             case FACTORY_CONCAT -> {
-                int ax = plan.resolvedAxes()[0];
                 Tensor[] ts = new Tensor[args.length - 1];
                 for (int i = 1; i < args.length; i++) ts[i - 1] = (Tensor) args[i];
-                yield Tensor.concat(ax, ts);
+                yield Tensor.concat(plan.resolvedAxes()[0], ts);
             }
             case FACTORY_STACK -> {
-                int ax = plan.resolvedAxes()[0];
                 Tensor[] ts = new Tensor[args.length - 1];
                 for (int i = 1; i < args.length; i++) ts[i - 1] = (Tensor) args[i];
-                yield Tensor.stack(ax, ts);
+                yield Tensor.stack(plan.resolvedAxes()[0], ts);
             }
             case FACTORY_WHERE ->
                     Tensor.where((Tensor) args[0], (Tensor) args[1], (Tensor) args[2]);
             case FACTORY_EINSUM -> {
-                // args can be (spec, t1, t2, ...) for einsum or (t1, t2, label1, ...) for contract
-                List<Tensor> tensors = new java.util.ArrayList<>();
+                List<Tensor> tensors = new ArrayList<>();
                 for (Object a : args) {
                     if (a instanceof Tensor tt) tensors.add(tt);
                 }
@@ -168,11 +137,11 @@ final class InterpreterTensorOps {
             case META_RANK -> ((Tensor) recv).rank();
             case META_SIZE -> ((Tensor) recv).size();
             case META_SHAPE -> ((Tensor) recv).shape();
-            case META_DTYPE -> ((Tensor) recv).dtype().babbleName();
+            case META_DTYPE -> TensorRuntimeBridge.dtypeName((Tensor) recv);
             case META_IS_CONTIGUOUS -> ((Tensor) recv).isContiguous();
             case META_DIM -> {
                 int ax =
-                        plan.resolvedAxes() != null && plan.resolvedAxes()[0] >= 0
+                        plan.resolvedAxes() != null
                                 ? plan.resolvedAxes()[0]
                                 : ((Number) args[0]).intValue();
                 yield ((Tensor) recv).dim(ax);
@@ -188,13 +157,13 @@ final class InterpreterTensorOps {
             case VIEW_UNSQUEEZE -> ((Tensor) recv).unsqueeze(plan.resolvedAxes()[0]);
             case VIEW_SQUEEZE -> ((Tensor) recv).squeeze(plan.resolvedAxes()[0]);
             case VIEW_BROADCAST -> ((Tensor) recv).broadcast(dims);
-            case VIEW_SLICE -> {
-                int ax = plan.resolvedAxes()[0];
-                int start = ((Number) args[1]).intValue();
-                int end = ((Number) args[2]).intValue();
-                int step = args.length >= 4 ? ((Number) args[3]).intValue() : 1;
-                yield ((Tensor) recv).slice(ax, start, end, step);
-            }
+            case VIEW_SLICE ->
+                    ((Tensor) recv)
+                            .slice(
+                                    plan.resolvedAxes()[0],
+                                    ((Number) args[1]).intValue(),
+                                    ((Number) args[2]).intValue(),
+                                    args.length >= 4 ? ((Number) args[3]).intValue() : 1);
             case VIEW_INDEX ->
                     ((Tensor) recv).index(plan.resolvedAxes()[0], ((Number) args[1]).intValue());
             case VIEW_UNFOLD ->
@@ -221,33 +190,28 @@ final class InterpreterTensorOps {
                                     plan.resolvedAxes()[0],
                                     ((Number) args[1]).intValue(),
                                     (Tensor) args[2]);
-            case OP_WITH_DIMS ->
-                    ((Callable) args[0])
-                            .call(
-                                    new Object[] {recv},
-                                    null,
-                                    new org.babblelang.common.CallSite(
-                                            "<tensor>", 0, "withDims", new String[] {"x"}));
+            case OP_WITH_DIMS -> TensorRuntimeBridge.withDims((Tensor) recv, args[0]);
             // Math & comparisons
-            case OP_UNARY -> evalUnary((Tensor) recv, plan.opDetail());
+            case OP_UNARY -> TensorRuntimeBridge.unary((Tensor) recv, plan.opDetail(), false);
             case OP_BINARY -> executeBinary(plan, recv, args[0]);
             case OP_CLAMP ->
                     ((Tensor) recv)
                             .clamp(
                                     ((Number) args[0]).doubleValue(),
                                     ((Number) args[1]).doubleValue());
-            case OP_CAST -> ((Tensor) recv).cast(dtype);
+            case OP_CAST -> TensorRuntimeBridge.cast((Tensor) recv, dt);
             // Reductions & selection
-            case OP_REDUCE -> evalReduce((Tensor) recv, plan);
+            case OP_REDUCE ->
+                    TensorRuntimeBridge.reduce(
+                            (Tensor) recv, plan.opDetail(), plan.resolvedAxes(), plan.keepDims());
             case OP_TOPK ->
                     ((Tensor) recv).topk(plan.resolvedAxes()[0], ((Number) args[1]).intValue());
             case OP_GATHER -> ((Tensor) recv).gather(plan.resolvedAxes()[0], (Tensor) args[1]);
             // Contractions
             case OP_MATMUL -> ((Tensor) recv).matmul((Tensor) args[0]);
             case OP_MATMUL_ACCUM ->
-                    ((Tensor) recv)
-                            .matmulAccum(
-                                    (Tensor) args[0], DType.fromBabbleName(plan.accumDtypeName()));
+                    TensorRuntimeBridge.matmulAccum(
+                            (Tensor) recv, (Tensor) args[0], plan.accumDtypeName());
             case OP_DOT -> ((Tensor) recv).dot((Tensor) args[0]);
             case OP_DOT_SCALAR -> ((Tensor) recv).dotScalar((Tensor) args[0]);
             // Builder methods
@@ -262,47 +226,13 @@ final class InterpreterTensorOps {
         };
     }
 
-    private static Tensor evalUnary(Tensor t, String op) {
-        return switch (op) {
-            case "NEG" -> t.neg();
-            case "EXP" -> t.exp();
-            case "LOG" -> t.log();
-            case "SQRT" -> t.sqrt();
-            case "RSQRT" -> t.rsqrt();
-            case "ABS" -> t.abs();
-            case "SIN" -> t.sin();
-            case "COS" -> t.cos();
-            case "TANH" -> t.tanh();
-            case "GELU" -> t.gelu();
-            case "SIGMOID" -> t.sigmoid();
-            case "SILU" -> t.silu();
-            default -> throw new TensorShapeException("Unknown tensor unary op: " + op);
-        };
-    }
-
-    private static Tensor evalReduce(Tensor t, TensorCallPlan plan) {
-        int[] axes = plan.resolvedAxes();
-        boolean kd = plan.keepDims();
-        return switch (plan.opDetail()) {
-            case "SUM" -> t.sum(axes, kd);
-            case "MEAN" -> t.mean(axes, kd);
-            case "MAX" -> t.max(axes, kd);
-            case "MIN" -> t.min(axes, kd);
-            case "PROD" -> t.prod(axes, kd);
-            case "ARGMAX" -> t.argmax(axes, kd);
-            default ->
-                    throw new TensorShapeException("Unknown tensor reduce op: " + plan.opDetail());
-        };
-    }
-
     private static int[] resolveShape(Namespace ns, TensorShape shape) {
         if (shape == null || !shape.isFixedRank()) {
             return new int[0];
         }
         int[] out = new int[shape.fixedRank()];
         for (int i = 0; i < out.length; i++) {
-            ShapeItem.Axis ax = (ShapeItem.Axis) shape.items().get(i);
-            out[i] = evalDim(ns, ax.dim());
+            out[i] = evalDim(ns, ((ShapeItem.Axis) shape.items().get(i)).dim());
         }
         return out;
     }
@@ -311,25 +241,12 @@ final class InterpreterTensorOps {
         return switch (dim) {
             case DimExpr.Const c -> (int) c.value();
             case DimExpr.Dyn ignored -> -1;
-            case DimExpr.Var v -> {
-                Object val = ns.lookup(v.var().name());
-                if (val instanceof Number n) {
-                    yield n.intValue();
-                }
-                throw new TensorShapeException("Unbound runtime dimension: " + v.var().name());
-            }
+            case DimExpr.Var v -> ((Number) ns.lookup(v.var().name())).intValue();
             case DimExpr.Add a -> evalDim(ns, a.left()) + evalDim(ns, a.right());
             case DimExpr.Sub s -> evalDim(ns, s.left()) - evalDim(ns, s.right());
             case DimExpr.Mul m -> evalDim(ns, m.left()) * evalDim(ns, m.right());
             case DimExpr.Div d -> Math.floorDiv(evalDim(ns, d.left()), evalDim(ns, d.right()));
         };
-    }
-
-    private static boolean hasNeg(int[] dims) {
-        for (int d : dims) {
-            if (d < 0) return true;
-        }
-        return false;
     }
 
     /**
@@ -345,56 +262,28 @@ final class InterpreterTensorOps {
             return;
         }
         TypedProgramTree tree = scopes.typedTree();
-        TypedCallable callable = null;
         for (TypedCallable c : tree.callables()) {
-            if (c.astOrigin() == definition) {
-                callable = c;
-                break;
-            }
-        }
-        if (callable == null) {
-            return;
-        }
-        Map<String, Integer> known = new LinkedHashMap<>();
-        List<int[]> products = new java.util.ArrayList<>();
-        List<TensorShape.AxisInversion.Product> productSpecs = new java.util.ArrayList<>();
-        int count = Math.min(callable.params().size(), boundValues.length);
-        for (int i = 0; i < count; i++) {
-            if (!(boundValues[i] instanceof Tensor t)
-                    || !(Type.withoutNull(callable.params().get(i).type())
-                            instanceof Type.Tensor tensor)) {
+            if (c.astOrigin() != definition) {
                 continue;
             }
-            TensorShape shape = tensor.shape();
-            if (!shape.isFixedRank() || shape.fixedRank() != t.rank()) {
-                continue;
-            }
-            for (int a = 0; a < shape.fixedRank(); a++) {
-                TensorShape.AxisInversion inv =
-                        TensorShape.invertAxis(((ShapeItem.Axis) shape.items().get(a)).dim());
-                if (inv instanceof TensorShape.AxisInversion.Linear lin) {
-                    known.putIfAbsent(lin.varName(), lin.solve(t.dim(a)));
-                } else if (inv instanceof TensorShape.AxisInversion.Product prod) {
-                    products.add(new int[] {t.dim(a)});
-                    productSpecs.add(prod);
+            List<TensorShape> shapes = new ArrayList<>();
+            List<int[]> actuals = new ArrayList<>();
+            int count = Math.min(c.params().size(), boundValues.length);
+            for (int i = 0; i < count; i++) {
+                if (boundValues[i] instanceof Tensor t
+                        && Type.withoutNull(c.params().get(i).type())
+                                instanceof Type.Tensor tensor) {
+                    shapes.add(tensor.shape());
+                    actuals.add(t.shape());
                 }
             }
-        }
-        for (int i = 0; i < productSpecs.size(); i++) {
-            TensorShape.AxisInversion.Product prod = productSpecs.get(i);
-            int actual = products.get(i)[0];
-            Integer lv = known.get(prod.left());
-            Integer rv = known.get(prod.right());
-            if (lv != null && lv > 0 && rv == null) {
-                known.put(prod.right(), actual / lv);
-            } else if (rv != null && rv > 0 && lv == null) {
-                known.put(prod.left(), actual / rv);
+            for (Map.Entry<String, Integer> e :
+                    TensorShape.deriveDimValues(shapes, actuals).entrySet()) {
+                if (!ns.isDeclared(e.getKey())) {
+                    ns.defineParameter(e.getKey(), e.getValue(), true);
+                }
             }
-        }
-        for (Map.Entry<String, Integer> e : known.entrySet()) {
-            if (!ns.isDeclared(e.getKey())) {
-                ns.defineParameter(e.getKey(), e.getValue(), true);
-            }
+            return;
         }
     }
 }

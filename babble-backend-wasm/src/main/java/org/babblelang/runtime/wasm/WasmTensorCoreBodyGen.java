@@ -209,8 +209,14 @@ final class WasmTensorCoreBodyGen {
         int t = fn.addLocal("t", g.refTensor, 3);
         int data = fn.addLocal("data", WasmValType.refNull(g.ts.i32ArrType), 3);
         int i = fn.addLocal("i", WasmValType.I32, 3);
-        c.localGet(2).i32Const(0).op(SimpleOp.I32_EQ).if_();
-        g.emitThrow(c, "arange step must be non-zero");
+        c.localGet(2).i32Const(0).op(SimpleOp.I32_LE_S).if_();
+        g.rt.emitStringLit(c, "arange step must be > 0, got ");
+        c.localGet(2)
+                .call(g.rt.fnIntToStr)
+                .call(g.rt.fnStrConcat)
+                .i32Const(0)
+                .call(g.rt.fnThrowMsg)
+                .unreachable();
         c.end();
         // count = step > 0 ? max(0, (end - start + step - 1) / step) : max(0, (start - end - step -
         // 1) / -step)

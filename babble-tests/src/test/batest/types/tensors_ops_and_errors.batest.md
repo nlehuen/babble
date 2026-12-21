@@ -459,3 +459,76 @@ print(f(t))
 ```stdout
 float:2:6:2:3
 ```
+
+## Contractions: matmulAccum, dot, dotScalar, and TensorBuilder.shape
+
+```babble
+def a = (tensor of (float, 2, 3)).full(2.0f)
+def b = (tensor of (float, 3, 2)).full(3.0f)
+def mm = a.matmulAccum of double (b)
+def u = tensor.of(1.0f, 2.0f, 3.0f)
+def v = tensor.of(4.0f, 5.0f, 6.0f)
+def tb = (tensor of (float, 2, 2)).builder()
+def sh = tb.shape()
+print("" + int(mm.get(0, 0)) + "," + int(u.dot(v).item()) + "," + int(u.dotScalar(v)) + "," + sh.size() + "," + sh.get(1))
+```
+
+```stdout
+18,32,32,2,2
+```
+
+## Optimizer TensorOptPass: static as-cast elision across exact, dyn, and dyn...
+
+```babble
+def c1 = fn (v: any) -> ( v as tensor of (float, 2, 3) )
+def c2 = fn (v: any) -> ( v as tensor of (float, dyn, 3) )
+def c3 = fn (v: any) -> ( v as tensor of (float, dyn...) )
+def t = (tensor of (float, 2, 3)).ones()
+print(int(c1(t).sum().item() + c2(t).sum().item() + c3(t).sum().item()))
+```
+
+```stdout
+18
+```
+
+## Optimizer TensorOptPass: identity permute and reversed transpose cancel
+
+```babble
+def t = (tensor of (float, 2, 3)).ones()
+def r = t.permute(0, 1).transpose(1, 0).transpose(0, 1)
+print(int(r.sum().item()))
+```
+
+```stdout
+6
+```
+
+## Optimizer TensorOptPass: scalar-left fusion, binary max/min/pow, and equality
+
+```babble
+def f = fn (a: tensor of (float, 3), b: tensor of (float, 3)): float -> (
+    def k = -(2.0f * (a + b))
+    def m = a.max(b).min(b).pow(2.0f)
+    def lt = a.lt(b)
+    def c = a.cast of double ()
+    k.sum().item() + m.sum().item() + float(c.sum().item()) + (if a == b or lt.get(0) then (1.0f) else (0.0f))
+)
+print(int(f(tensor.of(1.0f, 2.0f, 3.0f), tensor.of(1.0f, 1.0f, 1.0f))))
+```
+
+```stdout
+-9
+```
+
+## Runtime is/as checks across tensor descriptors
+
+```babble
+def chk = fn (x: any): string -> (
+    "" + (x is tensor of (float, 2, 3)) + "," + (x is tensor of (float, dyn, 3)) + "," + (x is tensor of (float, dyn...)) + "," + (x is tensor of (double, 2, 3)) + "," + (x is tensor of (float, 2, 4)) + "," + (x is tensor of float)
+)
+print(chk((tensor of (float, 2, 3)).ones()) + "|" + chk(42))
+```
+
+```stdout
+true,true,true,false,false,false|false,false,false,false,false,false
+```
