@@ -129,6 +129,8 @@ def discover_bips(design_dir: Path) -> tuple[dict[str, tuple[str, Path]], list[s
             errors.append(f"Missing lifecycle folder: docs/design/{folder}")
             continue
         for entry in sorted(sub.iterdir()):
+            if entry.name == ".gitkeep":
+                continue
             if not entry.is_file():
                 errors.append(f"Unexpected non-file entry in docs/design/{folder}: {entry.name}")
                 continue
