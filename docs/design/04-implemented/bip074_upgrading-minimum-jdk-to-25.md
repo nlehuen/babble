@@ -138,11 +138,11 @@ Every `ScriptRuntime.enter` / `enterIfAbsent` / `restore` site across the codeba
 
 ## 6. Reconciliation with Existing BIPs
 
-* **[`BIP018`](../03-in-progress/bip018_tracking-java-improvements.md) (`RM059` / `RM061`):**
+* **[`BIP018`](../03-in-progress/bip018_tracking-java-improvements.md) (`BIP018-I2a`, `BIP018-P1`, `BIP018-P2b`, `BIP018-P3`–`P4`):**
   * `BIP018-D1`, `BIP018-D2`, `BIP018-D3`, `BIP018-D5`, and `BIP018-D6` (dual `babble-21`/`babble-25` editions, `babble-runtime-jdk25`, `babble-backend-asm` vs. `babble-backend-classfile`, and `babblec -target 21` cross-targeting) are **superseded/simplified by `BIP074-D1`**: JDK 25 is now the single baseline, and edition overlays exist only for future frontier tiers (`Babble 28` / `Valhalla`).
   * `BIP018-P0` (JDK 25/27 CI legs + axioms + JNI/JEP 500 flags) and `ScriptRuntime` `ScopedValue` are now owned by `BIP074-I1`–`I3`.
-  * `BIP018-P1`–`P2` (`RM059`) shrink dramatically into: in-place ASM → `java.lang.classfile` migration inside `babble-backend-jvm` & `babble-core` (deleting `org.ow2.asm`), `lazy def` & `scoped def` + `with ... then (...)` (using `ScopedValue` directly with zero `ThreadLocal` polyfill), and unconditional `std/ffi/c` FFM (zero `-target 22+` compile gate).
-* **[`BIP033`](../02-decided/bip033_tensors.md) (`RM062`):**
+  * `BIP018`'s JDK 25 scope shrank dramatically into: in-place ASM → `java.lang.classfile` migration inside `babble-backend-jvm` & `babble-core` (deleting `org.ow2.asm`, now landed as `BIP018-I2a`), `TargetProfile`/`PlatformRuntime` frontier hooks (`BIP018-P1`), `lazy def` & `scoped def` + `with ... then (...)` (using `ScopedValue` directly with zero `ThreadLocal` polyfill), and unconditional `std/ffi/c` FFM (zero `-target 22+` compile gate) (`BIP018-P2b`).
+* **[`BIP033`](../02-decided/bip033_tensors.md) (`BIP033-P1`–`P6`):**
   * `BIP033-P3`'s `org.babblelang.runtime.jvm.mmap` uses `java.lang.foreign.Arena.ofShared()`, `FileChannel.map(MapMode.READ_ONLY, ..., arena)`, and `MemorySegment` **directly** — deleting `FfmMappedRegion`'s `MethodHandle` reflection layer and `ChunkedMappedRegion`'s JDK 21 1 GB `MappedByteBuffer` fallback, while retaining `HeapByteMappedRegion`, `std/io.wasm-js.ba`'s paged binary host bridge, and `wasm-bare`'s `BytesMappedRegion`.
 * **[`BIP051`](bip051_standard-library.md) (`std/ffi/c`) & [`BIP065`](bip065_idiomatic-jvm-codegen-and-synthetic-cleanup.md) (`ScriptRuntime.current()`):**
   * `std/ffi/c` can rely on `java.lang.foreign` unconditionally on JVM; `BIP065-D2`'s `ScriptRuntime.current()` upgrades directly to `ScopedValue` in `BIP074-I3`.
