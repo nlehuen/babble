@@ -652,6 +652,7 @@ final class WasmTensorCoreBodyGen {
         int off = fn.addLocal("off", WasmValType.I64, 2);
         int i = fn.addLocal("i", WasmValType.I32, 2);
         int idx = fn.addLocal("idx", WasmValType.I32, 2);
+        int rawIdx = fn.addLocal("rawIdx", WasmValType.I32, 2);
         int dim = fn.addLocal("dim", WasmValType.I32, 2);
         c.localGet(0).structGet(g.ts.tensorType, 1).localTee(sh).arrayLen().localSet(rank);
         c.localGet(1).arrayLen().localGet(rank).op(SimpleOp.I32_NE).if_();
@@ -662,7 +663,7 @@ final class WasmTensorCoreBodyGen {
         c.i32Const(0).localSet(i);
         c.block().loop();
         c.localGet(i).localGet(rank).op(SimpleOp.I32_GE_S).brIf(1);
-        c.localGet(1).localGet(i).arrayGet(g.ts.i32ArrType).localSet(idx);
+        c.localGet(1).localGet(i).arrayGet(g.ts.i32ArrType).localTee(rawIdx).localSet(idx);
         c.localGet(sh).localGet(i).arrayGet(g.ts.i32ArrType).localSet(dim);
         c.localGet(idx).i32Const(0).op(SimpleOp.I32_LT_S).if_();
         c.localGet(idx).localGet(dim).op(SimpleOp.I32_ADD).localSet(idx).end();
@@ -674,7 +675,7 @@ final class WasmTensorCoreBodyGen {
                 .op(SimpleOp.I32_GE_S)
                 .op(SimpleOp.I32_OR)
                 .if_();
-        g.emitThrow(c, "Tensor index out of bounds");
+        g.emitThrowIndexOutOfBounds(c, rawIdx, i, dim);
         c.end();
         c.localGet(off)
                 .localGet(idx)
