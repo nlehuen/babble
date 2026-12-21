@@ -226,11 +226,35 @@ public class CompilerClassLoaderAndLcaTestCase {
         Assertions.assertTrue(
                 hierarchy.isJvmAssignable("java/util/Collection", "java/util/ArrayList"));
         Assertions.assertFalse(hierarchy.isJvmAssignable("gen/Left", "gen/Unrelated"));
+        Assertions.assertFalse(hierarchy.isJvmAssignable("gen/Left", object));
+        Assertions.assertFalse(hierarchy.isJvmAssignable("gen/Left", "java/lang/String"));
+        Assertions.assertFalse(hierarchy.isJvmAssignable("[I", object));
         Assertions.assertFalse(hierarchy.isJvmAssignable("[I", "[J"));
         Assertions.assertFalse(hierarchy.isJvmAssignable(null, "gen/C1"));
         Assertions.assertFalse(hierarchy.isJvmAssignable("gen/C1", null));
         Assertions.assertFalse(
                 hierarchy.isJvmAssignable("java/lang/String", "no/such/MissingClass"));
+        // Second lookup hits negative cache cleanly
+        Assertions.assertFalse(
+                hierarchy.isJvmAssignable("java/lang/String", "no/such/MissingClass"));
+        // Verify generated types are never queried against runtimeLoader (avoids
+        // CompositeClassLoader ClassNotFoundException churn during CHECKCAST elision).
+        java.util.List<String> queried = new java.util.ArrayList<>();
+        ClassLoader trackingLoader =
+                new ClassLoader(CompilerClassLoaderAndLcaTestCase.class.getClassLoader()) {
+                    @Override
+                    protected Class<?> findClass(String name) throws ClassNotFoundException {
+                        queried.add(name);
+                        throw new ClassNotFoundException(name);
+                    }
+                };
+        JvmClassHierarchy tracked =
+                new JvmClassHierarchy(trackingLoader, script, genClasses, genIfaces);
+        Assertions.assertFalse(tracked.isJvmAssignable("gen/Left", object));
+        Assertions.assertFalse(tracked.isJvmAssignable("gen/Left", "java/lang/String"));
+        Assertions.assertFalse(tracked.isJvmAssignable("gen/Left", "gen/Unrelated"));
+        Assertions.assertTrue(tracked.isJvmAssignable("gen/Base", "gen/C1"));
+        Assertions.assertEquals(List.of(), queried);
     }
 
     @Test

@@ -230,6 +230,29 @@ public final class BytecodeEffectAnalyzer {
     private static final ConcurrentHashMap<String, Optional<byte[]>> BOOTSTRAP_CLASS_BYTES =
             new ConcurrentHashMap<>();
 
+    private static final int THREAD_CLASS_MODEL_CACHE_MAX = 512;
+
+    /**
+     * Per-thread bounded LRU {@link ClassModel} cache for bootstrap classes, parsed from {@link
+     * #BOOTSTRAP_CLASS_BYTES}. Keeping {@link ClassModel} strictly thread-local prevents JDK 25's
+     * {@code ClassReaderImpl}/{@code Utf8EntryImpl} non-volatile lazy UTF-8 decode races while
+     * avoiding redundant {@link ClassFile#parse(byte[])} calls across methods on the same thread.
+     */
+    private static final ThreadLocal<Map<String, Optional<ClassModel>>>
+            THREAD_BOOTSTRAP_CLASS_MODELS =
+                    ThreadLocal.withInitial(() ->
+                            new LinkedHashMap<>(64, 0.75f, true) {
+                                @Override
+                                protected boolean removeEldestEntry(
+                                        Map.Entry<String, Optional<ClassModel>> eldest) {
+                                    return size() > THREAD_CLASS_MODEL_CACHE_MAX;
+                                }
+                            });
+
+    /** Per-thread weakly-keyed {@link ClassModel} cache for non-bootstrap class loaders. */
+    private static final ThreadLocal<WeakHashMap<ClassLoader, Map<String, Optional<ClassModel>>>>
+            THREAD_LOADER_CLASS_MODELS = ThreadLocal.withInitial(WeakHashMap::new);
+
     private static final ClassFile CLASS_FILE =
             ClassFile.of(
                     ClassFile.DebugElementsOption.DROP_DEBUG,
@@ -607,21 +630,20 @@ public final class BytecodeEffectAnalyzer {
             }
             if (depth > MAX_CALL_DEPTH || methodModels.size() >= MAX_CALL_GRAPH_NODES) {
                 budgetExceeded = true;
-                List<ClassDesc> args = JvmDescriptors.parameterTypes(key.descriptor());
+                int argCount = JvmDescriptors.parameterCount(key.descriptor());
                 localResults.put(
                         key,
-                        Result.unconstrained(
-                                args.size(), false, List.of("analysis budget exceeded")));
+                        Result.unconstrained(argCount, false, List.of("analysis budget exceeded")));
                 callGraph.put(key, Set.of());
                 return;
             }
             MethodModel mm = findMethodModel(key);
             if (mm == null) {
-                List<ClassDesc> args = JvmDescriptors.parameterTypes(key.descriptor());
+                int argCount = JvmDescriptors.parameterCount(key.descriptor());
                 localResults.put(
                         key,
                         Result.unconstrained(
-                                args.size(),
+                                argCount,
                                 false,
                                 List.of("bytecode unavailable for " + key.ownerInternalName)));
                 callGraph.put(key, Set.of());
@@ -707,7 +729,7 @@ public final class BytecodeEffectAnalyzer {
                 if (localResults.containsKey(k)) continue;
                 MethodModel mm = methodModels.get(k);
                 if (mm == null) continue;
-                int pCount = JvmDescriptors.parameterTypes(k.descriptor()).size();
+                int pCount = JvmDescriptors.parameterCount(k.descriptor());
                 boolean isStatic = (mm.flags().flagsMask() & ClassFile.ACC_STATIC) != 0;
                 boolean[] bp = new boolean[pCount];
                 Arrays.fill(bp, true);
@@ -1661,6 +1683,17 @@ public final class BytecodeEffectAnalyzer {
     }
 
     static ClassModel loadClassModel(String ownerInternal, ClassLoader loader) {
+        Map<String, Optional<ClassModel>> localByName;
+        if (loader == null) {
+            localByName = THREAD_BOOTSTRAP_CLASS_MODELS.get();
+        } else {
+            localByName =
+                    THREAD_LOADER_CLASS_MODELS.get().computeIfAbsent(loader, k -> new HashMap<>());
+        }
+        Optional<ClassModel> localHit = localByName.get(ownerInternal);
+        if (localHit != null) {
+            return localHit.orElse(null);
+        }
         Map<String, Optional<byte[]>> byName;
         if (loader == null) {
             byName = BOOTSTRAP_CLASS_BYTES;
@@ -1677,6 +1710,7 @@ public final class BytecodeEffectAnalyzer {
             bytes = loadClassBytes(ownerInternal, loader);
             if (bytes == null) {
                 byName.put(ownerInternal, Optional.empty());
+                localByName.put(ownerInternal, Optional.empty());
                 return null;
             }
             Optional<byte[]> existing = byName.putIfAbsent(ownerInternal, Optional.of(bytes));
@@ -1684,7 +1718,13 @@ public final class BytecodeEffectAnalyzer {
                 bytes = existing.orElse(null);
             }
         }
-        return bytes == null ? null : CLASS_FILE.parse(bytes);
+        if (bytes == null) {
+            localByName.put(ownerInternal, Optional.empty());
+            return null;
+        }
+        ClassModel cm = CLASS_FILE.parse(bytes);
+        localByName.put(ownerInternal, Optional.of(cm));
+        return cm;
     }
 
     private static byte[] loadClassBytes(String ownerInternal, ClassLoader loader) {
@@ -1713,14 +1753,19 @@ public final class BytecodeEffectAnalyzer {
     }
 
     static Method findReflectedMethod(Class<?> cls, String name, String desc) {
+        int expectedParams = JvmDescriptors.parameterCount(desc);
         for (Method m : cls.getMethods()) {
-            if (m.getName().equals(name) && JvmDescriptors.methodDescriptor(m).equals(desc)) {
+            if (m.getParameterCount() == expectedParams
+                    && m.getName().equals(name)
+                    && JvmDescriptors.methodDescriptor(m).equals(desc)) {
                 return m;
             }
         }
         for (Class<?> c = cls; c != null; c = c.getSuperclass()) {
             for (Method m : c.getDeclaredMethods()) {
-                if (m.getName().equals(name) && JvmDescriptors.methodDescriptor(m).equals(desc)) {
+                if (m.getParameterCount() == expectedParams
+                        && m.getName().equals(name)
+                        && JvmDescriptors.methodDescriptor(m).equals(desc)) {
                     return m;
                 }
             }
@@ -1729,8 +1774,10 @@ public final class BytecodeEffectAnalyzer {
     }
 
     static Constructor<?> findReflectedConstructor(Class<?> cls, String desc) {
+        int expectedParams = JvmDescriptors.parameterCount(desc);
         for (Constructor<?> c : cls.getDeclaredConstructors()) {
-            if (JvmDescriptors.constructorDescriptor(c).equals(desc)) {
+            if (c.getParameterCount() == expectedParams
+                    && JvmDescriptors.constructorDescriptor(c).equals(desc)) {
                 return c;
             }
         }

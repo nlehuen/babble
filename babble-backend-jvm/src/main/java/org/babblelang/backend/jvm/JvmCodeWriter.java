@@ -1,6 +1,7 @@
 package org.babblelang.backend.jvm;
 
 import java.lang.classfile.CodeBuilder;
+import java.lang.classfile.CodeElement;
 import java.lang.classfile.Label;
 import java.lang.classfile.Opcode;
 import java.lang.classfile.TypeKind;
@@ -35,22 +36,105 @@ final class JvmCodeWriter {
         void emit(CodeBuilder cb, Label[] labels);
     }
 
-    private record ZeroOp(Opcode op) implements Op {
+    private record ZeroOp(Opcode op, CodeElement element) implements Op {
         @Override
         public void emit(CodeBuilder cb, Label[] labels) {
-            switch (op.kind()) {
-                case RETURN -> cb.with(ReturnInstruction.of(op));
-                case OPERATOR -> cb.with(OperatorInstruction.of(op));
-                case CONVERT -> cb.with(ConvertInstruction.of(op));
-                case ARRAY_LOAD -> cb.with(ArrayLoadInstruction.of(op));
-                case ARRAY_STORE -> cb.with(ArrayStoreInstruction.of(op));
-                case STACK -> cb.with(StackInstruction.of(op));
-                case CONSTANT -> cb.with(ConstantInstruction.ofIntrinsic(op));
-                case THROW_EXCEPTION -> cb.athrow();
-                default ->
-                        throw new IllegalStateException("Unsupported zero-operand opcode: " + op);
+            if (op == Opcode.ATHROW) {
+                cb.athrow();
+            } else {
+                cb.with(element);
             }
         }
+    }
+
+    private static final ZeroOp[] ZERO_OPS = buildZeroOps();
+
+    private static ZeroOp[] buildZeroOps() {
+        Opcode[] all = Opcode.values();
+        ZeroOp[] table = new ZeroOp[all.length];
+        for (Opcode op : all) {
+            CodeElement el =
+                    switch (op.kind()) {
+                        case RETURN -> ReturnInstruction.of(op);
+                        case OPERATOR -> OperatorInstruction.of(op);
+                        case CONVERT -> ConvertInstruction.of(op);
+                        case ARRAY_LOAD -> ArrayLoadInstruction.of(op);
+                        case ARRAY_STORE -> ArrayStoreInstruction.of(op);
+                        case STACK -> StackInstruction.of(op);
+                        case CONSTANT ->
+                                op.sizeIfFixed() == 1 ? ConstantInstruction.ofIntrinsic(op) : null;
+                        case THROW_EXCEPTION -> null;
+                        default -> null;
+                    };
+            if (el != null || op == Opcode.ATHROW) {
+                table[op.ordinal()] = new ZeroOp(op, el);
+            }
+        }
+        return table;
+    }
+
+    private static ZeroOp zeroOp(Opcode op) {
+        ZeroOp cached = ZERO_OPS[op.ordinal()];
+        if (cached == null) {
+            throw new IllegalStateException("Unsupported zero-operand opcode: " + op);
+        }
+        return cached;
+    }
+
+    private static final int CACHED_LOCAL_SLOTS = 32;
+    private static final LocalOp[][] LOAD_OPS = buildLocalOps(false);
+    private static final LocalOp[][] STORE_OPS = buildLocalOps(true);
+
+    private static LocalOp[][] buildLocalOps(boolean store) {
+        TypeKind[] kinds = TypeKind.values();
+        LocalOp[][] table = new LocalOp[kinds.length][CACHED_LOCAL_SLOTS];
+        for (TypeKind k : kinds) {
+            for (int slot = 0; slot < CACHED_LOCAL_SLOTS; slot++) {
+                table[k.ordinal()][slot] = new LocalOp(store, k, slot);
+            }
+        }
+        return table;
+    }
+
+    private static LocalOp localOp(boolean store, TypeKind kind, int slot) {
+        if (slot >= 0 && slot < CACHED_LOCAL_SLOTS) {
+            return (store ? STORE_OPS : LOAD_OPS)[kind.ordinal()][slot];
+        }
+        return new LocalOp(store, kind, slot);
+    }
+
+    private static final int INT_CONST_MIN = -1;
+    private static final int INT_CONST_MAX = 32;
+    private static final IntConstOp[] INT_CONST_OPS = buildIntConstOps();
+
+    private static IntConstOp[] buildIntConstOps() {
+        IntConstOp[] table = new IntConstOp[INT_CONST_MAX - INT_CONST_MIN + 1];
+        for (int v = INT_CONST_MIN; v <= INT_CONST_MAX; v++) {
+            table[v - INT_CONST_MIN] = new IntConstOp(v);
+        }
+        return table;
+    }
+
+    private static IntConstOp intConstOp(int value) {
+        if (value >= INT_CONST_MIN && value <= INT_CONST_MAX) {
+            return INT_CONST_OPS[value - INT_CONST_MIN];
+        }
+        return new IntConstOp(value);
+    }
+
+    private static final int CACHED_BIND_LABELS = 64;
+    private static final BindLabelOp[] BIND_LABEL_OPS = buildBindLabelOps();
+
+    private static BindLabelOp[] buildBindLabelOps() {
+        BindLabelOp[] table = new BindLabelOp[CACHED_BIND_LABELS];
+        for (int i = 0; i < CACHED_BIND_LABELS; i++) {
+            table[i] = new BindLabelOp(i);
+        }
+        return table;
+    }
+
+    private static BindLabelOp bindLabelOp(int id) {
+        return id < CACHED_BIND_LABELS ? BIND_LABEL_OPS[id] : new BindLabelOp(id);
     }
 
     private record LocalOp(boolean store, TypeKind kind, int slot) implements Op {
@@ -191,11 +275,20 @@ final class JvmCodeWriter {
         }
     }
 
+    private final JvmClassHierarchy hierarchy;
     private final List<Op> ops = new ArrayList<>();
     private int labelCount;
+    private int boundLabelCount;
     private boolean hasLocalVars;
+    private boolean hasCatches;
+    private boolean sawTerminator;
+    private boolean hasOpAfterTerminator;
     private boolean markedGenerated;
     private MethodEmitContext tracker;
+
+    JvmCodeWriter(JvmClassHierarchy hierarchy) {
+        this.hierarchy = hierarchy;
+    }
 
     void attachContext(MethodEmitContext ctx) {
         this.tracker = ctx;
@@ -216,15 +309,26 @@ final class JvmCodeWriter {
         return label.id;
     }
 
+    private void noteNonDebugOp() {
+        if (sawTerminator) {
+            hasOpAfterTerminator = true;
+        }
+    }
+
     void replay(CodeBuilder cb) {
         Label[] labels = new Label[labelCount];
         for (int i = 0; i < labelCount; i++) {
             labels[i] = cb.newLabel();
         }
-        boolean[] reachableLabel = hasLocalVars ? computeReachableLabels() : null;
-        for (Op op : ops) {
-            if (op instanceof LocalVarOp lvo
-                    && reachableLabel != null
+        boolean[] reachableLabel =
+                hasLocalVars && (hasOpAfterTerminator || boundLabelCount != labelCount)
+                        ? computeReachableLabels()
+                        : null;
+        int n = ops.size();
+        for (int i = 0; i < n; i++) {
+            Op op = ops.get(i);
+            if (reachableLabel != null
+                    && op instanceof LocalVarOp lvo
                     && !reachableLabel[lvo.startId()]) {
                 continue;
             }
@@ -241,29 +345,29 @@ final class JvmCodeWriter {
         int n = ops.size();
         int[] labelPos = new int[labelCount];
         java.util.Arrays.fill(labelPos, -1);
+        List<CatchOp> catches = hasCatches ? new ArrayList<>() : List.of();
         for (int i = 0; i < n; i++) {
-            if (ops.get(i) instanceof BindLabelOp b) {
+            Op op = ops.get(i);
+            if (op instanceof BindLabelOp b) {
                 labelPos[b.labelId()] = i;
+            } else if (hasCatches && op instanceof CatchOp c) {
+                catches.add(c);
             }
         }
         boolean[] visited = new boolean[n];
         boolean[] reachableLabel = new boolean[labelCount];
-        java.util.ArrayDeque<Integer> work = new java.util.ArrayDeque<>();
+        int[] queue = new int[n];
+        int head = 0;
+        int tail = 0;
         if (n > 0) {
             visited[0] = true;
-            work.add(0);
-        }
-        List<CatchOp> catches = new ArrayList<>();
-        for (Op op : ops) {
-            if (op instanceof CatchOp c) {
-                catches.add(c);
-            }
+            queue[tail++] = 0;
         }
         boolean changed = true;
         while (changed) {
             changed = false;
-            while (!work.isEmpty()) {
-                int idx = work.poll();
+            while (head < tail) {
+                int idx = queue[head++];
                 Op op = ops.get(idx);
                 if (op instanceof BindLabelOp b) {
                     reachableLabel[b.labelId()] = true;
@@ -273,22 +377,22 @@ final class JvmCodeWriter {
                     int target = labelPos[br.labelId()];
                     if (target >= 0 && !visited[target]) {
                         visited[target] = true;
-                        work.add(target);
+                        queue[tail++] = target;
                     }
                     if (br.op() == Opcode.GOTO || br.op() == Opcode.GOTO_W) {
                         fallsThrough = false;
                     }
                 } else if (op instanceof TableSwitchOp ts) {
                     fallsThrough = false;
-                    enqueueLabel(labelPos[ts.defaultId()], visited, work);
+                    tail = enqueueLabel(labelPos[ts.defaultId()], visited, queue, tail);
                     for (int tid : ts.targetIds()) {
-                        enqueueLabel(labelPos[tid], visited, work);
+                        tail = enqueueLabel(labelPos[tid], visited, queue, tail);
                     }
                 } else if (op instanceof LookupSwitchOp ls) {
                     fallsThrough = false;
-                    enqueueLabel(labelPos[ls.defaultId()], visited, work);
+                    tail = enqueueLabel(labelPos[ls.defaultId()], visited, queue, tail);
                     for (int tid : ls.targetIds()) {
-                        enqueueLabel(labelPos[tid], visited, work);
+                        tail = enqueueLabel(labelPos[tid], visited, queue, tail);
                     }
                 } else if (op instanceof ZeroOp zo) {
                     Opcode.Kind k = zo.op().kind();
@@ -298,23 +402,25 @@ final class JvmCodeWriter {
                 }
                 if (fallsThrough && idx + 1 < n && !visited[idx + 1]) {
                     visited[idx + 1] = true;
-                    work.add(idx + 1);
+                    queue[tail++] = idx + 1;
                 }
             }
-            for (CatchOp c : catches) {
-                int h = labelPos[c.handlerId()];
-                if (h < 0 || visited[h]) {
-                    continue;
-                }
-                int s = labelPos[c.startId()];
-                int e = labelPos[c.endId()];
-                if (s >= 0 && e > s) {
-                    for (int i = s; i < e; i++) {
-                        if (visited[i]) {
-                            visited[h] = true;
-                            work.add(h);
-                            changed = true;
-                            break;
+            if (!catches.isEmpty()) {
+                for (CatchOp c : catches) {
+                    int h = labelPos[c.handlerId()];
+                    if (h < 0 || visited[h]) {
+                        continue;
+                    }
+                    int s = labelPos[c.startId()];
+                    int e = labelPos[c.endId()];
+                    if (s >= 0 && e > s) {
+                        for (int i = s; i < e; i++) {
+                            if (visited[i]) {
+                                visited[h] = true;
+                                queue[tail++] = h;
+                                changed = true;
+                                break;
+                            }
                         }
                     }
                 }
@@ -323,12 +429,12 @@ final class JvmCodeWriter {
         return reachableLabel;
     }
 
-    private static void enqueueLabel(
-            int pos, boolean[] visited, java.util.ArrayDeque<Integer> work) {
+    private static int enqueueLabel(int pos, boolean[] visited, int[] queue, int tail) {
         if (pos >= 0 && !visited[pos]) {
             visited[pos] = true;
-            work.add(pos);
+            queue[tail++] = pos;
         }
+        return tail;
     }
 
     // ---------------------------------------------------------------- labels & debug
@@ -337,11 +443,15 @@ final class JvmCodeWriter {
         if (tracker != null) {
             tracker.onControlLabel();
         }
-        ops.add(new BindLabelOp(idOf(label)));
+        noteNonDebugOp();
+        boundLabelCount++;
+        ops.add(bindLabelOp(idOf(label)));
     }
 
     void debugLabelBinding(JvmLabel label) {
-        ops.add(new BindLabelOp(idOf(label)));
+        noteNonDebugOp();
+        boundLabelCount++;
+        ops.add(bindLabelOp(idOf(label)));
     }
 
     void lineNumber(int line) {
@@ -352,7 +462,7 @@ final class JvmCodeWriter {
         this.hasLocalVars = true;
         ops.add(
                 new LocalVarOp(
-                        slot, name, ClassDesc.ofDescriptor(descriptor), idOf(start), idOf(end)));
+                        slot, name, hierarchy.fieldDesc(descriptor), idOf(start), idOf(end)));
     }
 
     // ---------------------------------------------------------------- zero-operand instructions
@@ -366,7 +476,12 @@ final class JvmCodeWriter {
                 tracker.stackRefInternalName = null;
             }
         }
-        ops.add(new ZeroOp(op));
+        noteNonDebugOp();
+        Opcode.Kind k = op.kind();
+        if (k == Opcode.Kind.RETURN || k == Opcode.Kind.THROW_EXCEPTION) {
+            sawTerminator = true;
+        }
+        ops.add(zeroOp(op));
     }
 
     void aconst_null() {
@@ -464,7 +579,8 @@ final class JvmCodeWriter {
                 tracker.stackRefInternalName = null;
             }
         }
-        ops.add(new LocalOp(false, kind, slot));
+        noteNonDebugOp();
+        ops.add(localOp(false, kind, slot));
     }
 
     void storeLocal(TypeKind kind, int slot) {
@@ -476,7 +592,8 @@ final class JvmCodeWriter {
                 tracker.stackRefInternalName = null;
             }
         }
-        ops.add(new LocalOp(true, kind, slot));
+        noteNonDebugOp();
+        ops.add(localOp(true, kind, slot));
     }
 
     void aload(int slot) {
@@ -523,6 +640,7 @@ final class JvmCodeWriter {
         if (tracker != null) {
             tracker.insnCount++;
         }
+        noteNonDebugOp();
         ops.add(new IincOp(slot, delta));
     }
 
@@ -531,7 +649,8 @@ final class JvmCodeWriter {
             tracker.insnCount++;
             tracker.stackRefInternalName = null;
         }
-        ops.add(new IntConstOp(value));
+        noteNonDebugOp();
+        ops.add(intConstOp(value));
     }
 
     void ldc(ConstantDesc value) {
@@ -545,6 +664,7 @@ final class JvmCodeWriter {
                 tracker.stackRefInternalName = null;
             }
         }
+        noteNonDebugOp();
         ops.add(new LdcOp(value));
     }
 
@@ -580,7 +700,8 @@ final class JvmCodeWriter {
                 tracker.stackRefInternalName = null;
             }
         }
-        ops.add(new TypeOp(op, JvmClassHierarchy.classDescOf(internalOrArray)));
+        noteNonDebugOp();
+        ops.add(new TypeOp(op, hierarchy.classDesc(internalOrArray)));
     }
 
     void newarray(TypeKind elementKind) {
@@ -599,6 +720,7 @@ final class JvmCodeWriter {
                         default -> null;
                     };
         }
+        noteNonDebugOp();
         ops.add(new NewPrimitiveArrayOp(elementKind));
     }
 
@@ -613,12 +735,8 @@ final class JvmCodeWriter {
                 tracker.stackRefInternalName = null;
             }
         }
-        ops.add(
-                new FieldOp(
-                        op,
-                        JvmClassHierarchy.classDescOf(owner),
-                        name,
-                        ClassDesc.ofDescriptor(descriptor)));
+        noteNonDebugOp();
+        ops.add(new FieldOp(op, hierarchy.classDesc(owner), name, hierarchy.fieldDesc(descriptor)));
     }
 
     void getfield(String owner, String name, String descriptor) {
@@ -642,12 +760,13 @@ final class JvmCodeWriter {
             tracker.insnCount++;
             tracker.onReturnDescriptor(descriptor);
         }
+        noteNonDebugOp();
         ops.add(
                 new InvokeOp(
                         op,
-                        JvmClassHierarchy.classDescOf(owner),
+                        hierarchy.classDesc(owner),
                         name,
-                        MethodTypeDesc.ofDescriptor(descriptor),
+                        hierarchy.methodDesc(descriptor),
                         isInterface));
     }
 
@@ -681,10 +800,11 @@ final class JvmCodeWriter {
             tracker.insnCount++;
             tracker.onReturnDescriptor(descriptor);
         }
+        noteNonDebugOp();
         ops.add(
                 new InvokeDynamicOp(
                         DynamicCallSiteDesc.of(
-                                bsm, name, MethodTypeDesc.ofDescriptor(descriptor), bsmArgs)));
+                                bsm, name, hierarchy.methodDesc(descriptor), bsmArgs)));
     }
 
     // ---------------------------------------------------------------- branches, switches, catches
@@ -693,6 +813,10 @@ final class JvmCodeWriter {
         if (tracker != null) {
             tracker.insnCount++;
             tracker.onControlLabel();
+        }
+        noteNonDebugOp();
+        if (op == Opcode.GOTO || op == Opcode.GOTO_W) {
+            sawTerminator = true;
         }
         ops.add(new BranchOp(op, idOf(target)));
     }
@@ -746,6 +870,8 @@ final class JvmCodeWriter {
             tracker.insnCount++;
             tracker.onControlLabel();
         }
+        noteNonDebugOp();
+        sawTerminator = true;
         int[] ids = new int[targets.length];
         for (int i = 0; i < targets.length; i++) {
             ids[i] = idOf(targets[i]);
@@ -758,6 +884,8 @@ final class JvmCodeWriter {
             tracker.insnCount++;
             tracker.onControlLabel();
         }
+        noteNonDebugOp();
+        sawTerminator = true;
         int[] ids = new int[targets.length];
         for (int i = 0; i < targets.length; i++) {
             ids[i] = idOf(targets[i]);
@@ -770,8 +898,8 @@ final class JvmCodeWriter {
             tracker.stackRefInternalName = null;
             tracker.blockSlotRefNames.clear();
         }
-        ClassDesc catchDesc =
-                catchTypeOrNull != null ? ClassDesc.ofInternalName(catchTypeOrNull) : null;
+        hasCatches = true;
+        ClassDesc catchDesc = catchTypeOrNull != null ? hierarchy.classDesc(catchTypeOrNull) : null;
         ops.add(new CatchOp(idOf(start), idOf(end), idOf(handler), catchDesc));
     }
 }

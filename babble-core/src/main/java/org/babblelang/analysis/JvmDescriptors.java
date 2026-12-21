@@ -26,27 +26,97 @@ final class JvmDescriptors {
      * Ljava/lang/String;}).
      */
     static String descriptor(Class<?> cls) {
-        return cls.descriptorString();
+        if (cls.isPrimitive()) {
+            return String.valueOf(primitiveDescriptorChar(cls));
+        }
+        StringBuilder sb = new StringBuilder(32);
+        appendDescriptor(sb, cls);
+        return sb.toString();
+    }
+
+    /**
+     * Appends the JVM field descriptor of {@code cls} directly to {@code sb} without extra strings.
+     */
+    static void appendDescriptor(StringBuilder sb, Class<?> cls) {
+        Class<?> c = cls;
+        while (c.isArray()) {
+            sb.append('[');
+            c = c.getComponentType();
+        }
+        if (c.isPrimitive()) {
+            sb.append(primitiveDescriptorChar(c));
+        } else {
+            sb.append('L');
+            String name = c.getName();
+            int len = name.length();
+            for (int i = 0; i < len; i++) {
+                char ch = name.charAt(i);
+                sb.append(ch == '.' ? '/' : ch);
+            }
+            sb.append(';');
+        }
+    }
+
+    private static char primitiveDescriptorChar(Class<?> cls) {
+        if (cls == int.class) return 'I';
+        if (cls == void.class) return 'V';
+        if (cls == boolean.class) return 'Z';
+        if (cls == long.class) return 'J';
+        if (cls == double.class) return 'D';
+        if (cls == byte.class) return 'B';
+        if (cls == char.class) return 'C';
+        if (cls == short.class) return 'S';
+        return 'F';
     }
 
     /** Returns the JVM method descriptor for {@code method}. */
     static String methodDescriptor(Method method) {
-        StringBuilder sb = new StringBuilder("(");
+        StringBuilder sb = new StringBuilder(64);
+        sb.append('(');
         for (Class<?> pt : method.getParameterTypes()) {
-            sb.append(pt.descriptorString());
+            appendDescriptor(sb, pt);
         }
-        sb.append(')').append(method.getReturnType().descriptorString());
+        sb.append(')');
+        appendDescriptor(sb, method.getReturnType());
         return sb.toString();
     }
 
     /** Returns the JVM constructor descriptor for {@code ctor}. */
     static String constructorDescriptor(Constructor<?> ctor) {
-        StringBuilder sb = new StringBuilder("(");
+        StringBuilder sb = new StringBuilder(64);
+        sb.append('(');
         for (Class<?> pt : ctor.getParameterTypes()) {
-            sb.append(pt.descriptorString());
+            appendDescriptor(sb, pt);
         }
         sb.append(")V");
         return sb.toString();
+    }
+
+    /** Counts parameters in a JVM method descriptor without allocating {@link MethodTypeDesc}. */
+    static int parameterCount(String methodDescriptor) {
+        int count = 0;
+        int i = 1; // skip '('
+        int len = methodDescriptor.length();
+        while (i < len) {
+            char ch = methodDescriptor.charAt(i);
+            if (ch == ')') {
+                break;
+            }
+            while (ch == '[') {
+                ch = methodDescriptor.charAt(++i);
+            }
+            if (ch == 'L') {
+                int semi = methodDescriptor.indexOf(';', i + 1);
+                if (semi < 0) {
+                    break;
+                }
+                i = semi + 1;
+            } else {
+                i++;
+            }
+            count++;
+        }
+        return count;
     }
 
     /** Returns the parameter types parsed from a JVM method descriptor. */
