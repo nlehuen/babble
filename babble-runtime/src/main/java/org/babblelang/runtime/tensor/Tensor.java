@@ -72,6 +72,10 @@ public final class Tensor implements Iterable<Object> {
         return shape.clone();
     }
 
+    public long[] strides() {
+        return strides.clone();
+    }
+
     int[] shapeInternal() {
         return shape;
     }
@@ -707,6 +711,149 @@ public final class Tensor implements Iterable<Object> {
         return storage.getBoxed(flat);
     }
 
+    private long flatIndex1D(int i0) {
+        if (shape.length != 1) {
+            throw new TensorShapeException(
+                    "get index count mismatch: expected " + shape.length + ", got 1");
+        }
+        int idx = i0 < 0 ? shape[0] + i0 : i0;
+        if (idx < 0 || idx >= shape[0]) {
+            throw new IndexOutOfBoundsException(
+                    "Index " + i0 + " out of bounds for axis 0 of size " + shape[0]);
+        }
+        return offset + (long) idx * strides[0];
+    }
+
+    private long flatIndex2D(int i0, int i1) {
+        if (shape.length != 2) {
+            throw new TensorShapeException(
+                    "get index count mismatch: expected " + shape.length + ", got 2");
+        }
+        int idx0 = i0 < 0 ? shape[0] + i0 : i0;
+        if (idx0 < 0 || idx0 >= shape[0]) {
+            throw new IndexOutOfBoundsException(
+                    "Index " + i0 + " out of bounds for axis 0 of size " + shape[0]);
+        }
+        int idx1 = i1 < 0 ? shape[1] + i1 : i1;
+        if (idx1 < 0 || idx1 >= shape[1]) {
+            throw new IndexOutOfBoundsException(
+                    "Index " + i1 + " out of bounds for axis 1 of size " + shape[1]);
+        }
+        return offset + (long) idx0 * strides[0] + (long) idx1 * strides[1];
+    }
+
+    public float getFloat1D(int i0) {
+        if (contiguous
+                && offset == 0L
+                && shape.length == 1
+                && i0 >= 0
+                && i0 < shape[0]
+                && storage.isMutableDenseArray()
+                && storage.dtype() == DType.FLOAT) {
+            return storage.floatArray()[i0];
+        }
+        return storage.getFloat(flatIndex1D(i0));
+    }
+
+    public double getDouble1D(int i0) {
+        if (contiguous
+                && offset == 0L
+                && shape.length == 1
+                && i0 >= 0
+                && i0 < shape[0]
+                && storage.isMutableDenseArray()
+                && storage.dtype() == DType.DOUBLE) {
+            return storage.doubleArray()[i0];
+        }
+        return storage.getDouble(flatIndex1D(i0));
+    }
+
+    public int getInt1D(int i0) {
+        if (contiguous
+                && offset == 0L
+                && shape.length == 1
+                && i0 >= 0
+                && i0 < shape[0]
+                && storage.isMutableDenseArray()
+                && storage.dtype() == DType.INT) {
+            return storage.intArray()[i0];
+        }
+        return (int) storage.getLong(flatIndex1D(i0));
+    }
+
+    public long getLong1D(int i0) {
+        if (contiguous
+                && offset == 0L
+                && shape.length == 1
+                && i0 >= 0
+                && i0 < shape[0]
+                && storage.isMutableDenseArray()
+                && storage.dtype() == DType.LONG) {
+            return storage.longArray()[i0];
+        }
+        return storage.getLong(flatIndex1D(i0));
+    }
+
+    public float getFloat2D(int i0, int i1) {
+        if (contiguous
+                && offset == 0L
+                && shape.length == 2
+                && i0 >= 0
+                && i0 < shape[0]
+                && i1 >= 0
+                && i1 < shape[1]
+                && storage.isMutableDenseArray()
+                && storage.dtype() == DType.FLOAT) {
+            return storage.floatArray()[i0 * shape[1] + i1];
+        }
+        return storage.getFloat(flatIndex2D(i0, i1));
+    }
+
+    public double getDouble2D(int i0, int i1) {
+        if (contiguous
+                && offset == 0L
+                && shape.length == 2
+                && i0 >= 0
+                && i0 < shape[0]
+                && i1 >= 0
+                && i1 < shape[1]
+                && storage.isMutableDenseArray()
+                && storage.dtype() == DType.DOUBLE) {
+            return storage.doubleArray()[i0 * shape[1] + i1];
+        }
+        return storage.getDouble(flatIndex2D(i0, i1));
+    }
+
+    public int getInt2D(int i0, int i1) {
+        if (contiguous
+                && offset == 0L
+                && shape.length == 2
+                && i0 >= 0
+                && i0 < shape[0]
+                && i1 >= 0
+                && i1 < shape[1]
+                && storage.isMutableDenseArray()
+                && storage.dtype() == DType.INT) {
+            return storage.intArray()[i0 * shape[1] + i1];
+        }
+        return (int) storage.getLong(flatIndex2D(i0, i1));
+    }
+
+    public long getLong2D(int i0, int i1) {
+        if (contiguous
+                && offset == 0L
+                && shape.length == 2
+                && i0 >= 0
+                && i0 < shape[0]
+                && i1 >= 0
+                && i1 < shape[1]
+                && storage.isMutableDenseArray()
+                && storage.dtype() == DType.LONG) {
+            return storage.longArray()[i0 * shape[1] + i1];
+        }
+        return storage.getLong(flatIndex2D(i0, i1));
+    }
+
     public Object item() {
         if (size() != 1L) {
             throw new TensorShapeException(
@@ -1055,6 +1202,10 @@ public final class Tensor implements Iterable<Object> {
     public float[] toFloatArray() {
         int n = (int) size();
         float[] out = new float[n];
+        if (contiguous && storage.isMutableDenseArray() && storage.dtype() == DType.FLOAT) {
+            System.arraycopy(storage.floatArray(), (int) offset, out, 0, n);
+            return out;
+        }
         long[] coords = new long[shape.length];
         for (int i = 0; i < n; i++) {
             out[i] = storage.getFloat(JvmCpuTensorBackend.flatOffset(coords, strides, offset));

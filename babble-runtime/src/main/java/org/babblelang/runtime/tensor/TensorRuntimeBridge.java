@@ -154,6 +154,7 @@ public final class TensorRuntimeBridge {
                 tInputs[i] = tt;
                 if (!tt.isContiguous()
                         || tt.offset() != 0L
+                        || !tt.storage().isMutableDenseArray()
                         || !java.util.Arrays.equals(tt.shape(), shape)) {
                     allContigSameShape = false;
                 }
