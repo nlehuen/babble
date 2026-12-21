@@ -256,7 +256,7 @@ public final class WasmProgramLinker {
         this.rangeOps = new WasmRangeOpsGen(mod, ts, rt);
         this.colOps = new WasmCollectionOpsGen(mod, ts, rt, rangeOps);
         this.tupleOps = new org.babblelang.runtime.wasm.WasmTupleOpsGen(mod, ts, rt, colOps);
-        this.tensorCore = new org.babblelang.runtime.wasm.WasmTensorCoreGen(mod, ts, rt);
+        this.tensorCore = new org.babblelang.runtime.wasm.WasmTensorCoreGen(mod, ts, rt, arrOps);
         this.tensorViews =
                 new org.babblelang.runtime.wasm.WasmTensorViewGen(mod, ts, rt, tensorCore);
         this.tensorOps =

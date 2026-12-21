@@ -69,6 +69,7 @@ public final class WasmTensorCoreGen {
 
     final WasmTypeSystem ts;
     final WasmRuntimeGen rt;
+    final WasmArrayOpsGen arrOps;
     final WasmValType refAnyNull;
     final WasmValType refAnyNonNull;
     final WasmValType refTensor;
@@ -120,9 +121,11 @@ public final class WasmTensorCoreGen {
     public final int fnTensorFmt;
     public final int fnTensorTypeCheck;
 
-    public WasmTensorCoreGen(WasmModule mod, WasmTypeSystem ts, WasmRuntimeGen rt) {
+    public WasmTensorCoreGen(
+            WasmModule mod, WasmTypeSystem ts, WasmRuntimeGen rt, WasmArrayOpsGen arrOps) {
         this.ts = ts;
         this.rt = rt;
+        this.arrOps = arrOps;
         this.refAnyNull = WasmValType.refNull(ts.anyType);
         this.refAnyNonNull = new WasmValType.Ref(WasmValType.HeapType.Abstract.ANY, false);
         this.refTensor = WasmValType.ref(ts.tensorType);
@@ -257,7 +260,7 @@ public final class WasmTensorCoreGen {
                 mod.addFunction(
                         "tensor_shape_list",
                         ts.internFuncType(
-                                List.of(refTensor), List.of(WasmValType.ref(ts.listType))),
+                                List.of(refTensor), List.of(WasmValType.ref(ts.intArrayType))),
                         List.of("t"));
         var dDtypeName =
                 mod.addFunction(
@@ -307,7 +310,7 @@ public final class WasmTensorCoreGen {
                 mod.addFunction(
                         "tensor_builder_shape",
                         ts.internFuncType(
-                                List.of(refBuilder), List.of(WasmValType.ref(ts.listType))),
+                                List.of(refBuilder), List.of(WasmValType.ref(ts.intArrayType))),
                         List.of("b"));
 
         var dEq =

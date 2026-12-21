@@ -160,123 +160,71 @@ final class TensorHirBuilder {
 
     private static HirExpr deriveDimByName(
             HirBuilder b, String dimName, SourceSpan span, int depth) {
-        if (depth > 3) {
+        if (depth > 3 || b.currentCallableId <= 0) {
             return null;
         }
-        int cid = b.currentCallableId;
-        if (cid <= 0) {
-            return null;
-        }
-        TypedCallable callable = b.tree.callable(cid);
+        TypedCallable callable = b.tree.callable(b.currentCallableId);
         if (callable == null) {
             return null;
         }
         int line = span != null ? span.line() : 0;
         ExprMeta intMeta = ExprMeta.of(line, PrimitiveKind.INT, true, false);
-        // Pass 1: direct Var or linear/scaled with constant
+        // Pass 1: linear axis inversion (direct Var, Const*Var, Var+Const, Var-Const)
         for (TypedParam p : callable.params()) {
-            Type pt = Type.withoutNull(p.type());
-            if (!(pt instanceof Type.Tensor tensor)) {
+            if (!(Type.withoutNull(p.type()) instanceof Type.Tensor tensor)) {
                 continue;
             }
             TensorShape shape = tensor.shape();
-            if (!shape.isFixedRank()) {
-                continue;
-            }
-            HirVar hv = b.hirVar(p.binding());
+            HirVar hv = shape.isFixedRank() ? b.hirVar(p.binding()) : null;
             if (hv == null) {
                 continue;
             }
             for (int i = 0; i < shape.fixedRank(); i++) {
-                ShapeItem.Axis ax = (ShapeItem.Axis) shape.items().get(i);
-                DimExpr d = ax.dim();
-                if (d instanceof DimExpr.Var v && v.var().name().equals(dimName)) {
-                    return dimCall(hv, shape, i, line, intMeta);
-                }
-                if (d instanceof DimExpr.Mul m
-                        && m.left() instanceof DimExpr.Const c
-                        && m.right() instanceof DimExpr.Var v
-                        && c.value() > 0
-                        && v.var().name().equals(dimName)) {
-                    return binInt(
-                            HirExpr.BinaryOp.FLOOR_DIV,
-                            dimCall(hv, shape, i, line, intMeta),
-                            new HirExpr.Const((int) c.value(), intMeta),
-                            intMeta);
-                }
-                if (d instanceof DimExpr.Mul m
-                        && m.right() instanceof DimExpr.Const c
-                        && m.left() instanceof DimExpr.Var v
-                        && c.value() > 0
-                        && v.var().name().equals(dimName)) {
-                    return binInt(
-                            HirExpr.BinaryOp.FLOOR_DIV,
-                            dimCall(hv, shape, i, line, intMeta),
-                            new HirExpr.Const((int) c.value(), intMeta),
-                            intMeta);
-                }
-                if (d instanceof DimExpr.Add add
-                        && add.left() instanceof DimExpr.Var v
-                        && add.right() instanceof DimExpr.Const c
-                        && v.var().name().equals(dimName)) {
-                    return binInt(
-                            HirExpr.BinaryOp.SUB,
-                            dimCall(hv, shape, i, line, intMeta),
-                            new HirExpr.Const((int) c.value(), intMeta),
-                            intMeta);
-                }
-                if (d instanceof DimExpr.Add add
-                        && add.right() instanceof DimExpr.Var v
-                        && add.left() instanceof DimExpr.Const c
-                        && v.var().name().equals(dimName)) {
-                    return binInt(
-                            HirExpr.BinaryOp.SUB,
-                            dimCall(hv, shape, i, line, intMeta),
-                            new HirExpr.Const((int) c.value(), intMeta),
-                            intMeta);
-                }
-                if (d instanceof DimExpr.Sub sub
-                        && sub.left() instanceof DimExpr.Var v
-                        && sub.right() instanceof DimExpr.Const c
-                        && v.var().name().equals(dimName)) {
-                    return binInt(
-                            HirExpr.BinaryOp.ADD,
-                            dimCall(hv, shape, i, line, intMeta),
-                            new HirExpr.Const((int) c.value(), intMeta),
-                            intMeta);
+                TensorShape.AxisInversion inv =
+                        TensorShape.invertAxis(((ShapeItem.Axis) shape.items().get(i)).dim());
+                if (inv instanceof TensorShape.AxisInversion.Linear lin
+                        && lin.varName().equals(dimName)) {
+                    HirExpr expr = dimCall(hv, shape, i, line, intMeta);
+                    if (lin.offset() != 0) {
+                        expr =
+                                binInt(
+                                        HirExpr.BinaryOp.SUB,
+                                        expr,
+                                        new HirExpr.Const(lin.offset(), intMeta),
+                                        intMeta);
+                    }
+                    if (lin.scale() != 1) {
+                        expr =
+                                binInt(
+                                        HirExpr.BinaryOp.FLOOR_DIV,
+                                        expr,
+                                        new HirExpr.Const(lin.scale(), intMeta),
+                                        intMeta);
+                    }
+                    return expr;
                 }
             }
         }
         // Pass 2: binary products where the other factor is derivable
         for (TypedParam p : callable.params()) {
-            Type pt = Type.withoutNull(p.type());
-            if (!(pt instanceof Type.Tensor tensor)) {
+            if (!(Type.withoutNull(p.type()) instanceof Type.Tensor tensor)) {
                 continue;
             }
             TensorShape shape = tensor.shape();
-            if (!shape.isFixedRank()) {
-                continue;
-            }
-            HirVar hv = b.hirVar(p.binding());
+            HirVar hv = shape.isFixedRank() ? b.hirVar(p.binding()) : null;
             if (hv == null) {
                 continue;
             }
             for (int i = 0; i < shape.fixedRank(); i++) {
-                DimExpr d = ((ShapeItem.Axis) shape.items().get(i)).dim();
-                if (d instanceof DimExpr.Mul m
-                        && m.left() instanceof DimExpr.Var vl
-                        && m.right() instanceof DimExpr.Var vr) {
-                    if (vl.var().name().equals(dimName)) {
-                        HirExpr other = deriveDimByName(b, vr.var().name(), span, depth + 1);
-                        if (other != null) {
-                            return binInt(
-                                    HirExpr.BinaryOp.FLOOR_DIV,
-                                    dimCall(hv, shape, i, line, intMeta),
-                                    other,
-                                    intMeta);
-                        }
-                    } else if (vr.var().name().equals(dimName)) {
-                        HirExpr other = deriveDimByName(b, vl.var().name(), span, depth + 1);
+                TensorShape.AxisInversion inv =
+                        TensorShape.invertAxis(((ShapeItem.Axis) shape.items().get(i)).dim());
+                if (inv instanceof TensorShape.AxisInversion.Product prod) {
+                    String otherName =
+                            prod.left().equals(dimName)
+                                    ? prod.right()
+                                    : prod.right().equals(dimName) ? prod.left() : null;
+                    if (otherName != null) {
+                        HirExpr other = deriveDimByName(b, otherName, span, depth + 1);
                         if (other != null) {
                             return binInt(
                                     HirExpr.BinaryOp.FLOOR_DIV,

@@ -3,7 +3,6 @@
 
 def core = import("./internal/io_core.ba")
 def text = import("std/text")
-def math = import("std/math")
 
 axiom wasm.babble_io.fs_read_bytes: fn io (path: string!): mut unique (array of byte)?
 axiom wasm.babble_io.fs_last_error: fn io (): string!
@@ -138,8 +137,8 @@ def JsMappedSlice = class (
         lo | (hi << 32)
     )
 
-    def getFloatLE = fn io (offset: long): float -> (math.bitsToFloat(this.getIntLE(offset)))
-    def getDoubleLE = fn io (offset: long): double -> (math.bitsToDouble(this.getLongLE(offset)))
+    def getFloatLE = fn io (offset: long): float -> (java.lang.Float.intBitsToFloat(this.getIntLE(offset)))
+    def getDoubleLE = fn io (offset: long): double -> (java.lang.Double.longBitsToDouble(this.getLongLE(offset)))
 
     def slice = fn io (offset: long, length: long): core.MappedRegion -> (
         if offset < 0L or length < 0L or offset + length > this.regionSize then (
