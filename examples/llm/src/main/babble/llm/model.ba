@@ -1,12 +1,16 @@
-# Unified dimensionally-safe Llama 3.1 / DeepSeek-R1, Qwen2, and Gemma Transformer model (BIP033-I6, BIP075-D4).
+# Unified dimensionally-safe Llama 3.1 / DeepSeek-R1, Qwen2, and Gemma Transformer model (BIP033-I6, BIP075).
 # Supports standard & Gemma RMSNorm, SwiGLU & GeGLU FFN, GGML NORM interleaved & NEOX split-half RoPE,
 # Llama 3.1 rope_freqs.weight scaling, optional QKV biases, alternating sliding-window / global GQA,
-# and parallel MemorySegment-hoisted quantized GEMV.
+# paged head-major KV cache with BIP043-verified parallel GQA attention, batched prefill GEMM,
+# and parallel MemorySegment-hoisted / SIMD quantized GEMV.
 
 def io = import("std/io")
 def math = import("std/math")
+def par = import("std/parallel")
 def gguf = import("./gguf.ba")
-def nn = import("./nn.ba")
+
+def KV_PAGE_SIZE: int = 64
+export def PREFILL_BATCH_SIZE: int = 32
 
 export def ModelConfig = record (
     arch: string,
@@ -57,6 +61,116 @@ export def TransformerModel = record (
     localInvFreq: shared array of double,
     globalInvFreq: shared array of double,
     layers: shared list of LayerWeights
+)
+
+# Frozen head-major snapshot of one KV head for BIP043-verified parallel GQA reads.
+export def KvHeadSnapshot = record (
+    kPages: shared list of (shared array of float),
+    vPages: shared list of (shared array of float),
+    kTail: shared array of float,
+    vTail: shared array of float,
+    tailStart: int
+)
+
+def makePageLists = fn (nKv: int): mut shared list of (mut list of (shared array of float)) -> (
+    def out = list of (mut list of (shared array of float)) ()
+    for _ in 0..<nKv do (
+        out.add(list of (shared array of float) ())
+    )
+    out
+)
+
+def makeTailArrays = fn (nKv: int, hDim: int): mut shared list of (mut array of float) -> (
+    def pageElems = KV_PAGE_SIZE * hDim
+    def out = list of (mut array of float) ()
+    for _ in 0..<nKv do (
+        out.add(array of float (pageElems))
+    )
+    out
+)
+
+# Lazy paged head-major KV cache per layer: allocates 64-token (32 KiB) pages on demand
+# instead of upfront 512 MiB buffers, keeps each KV head contiguous in L1/L2, and freezes
+# completed pages for lock-free BIP043 parallel multi-head attention.
+export def LayerKvCache = class (nKv: int, hDim: int) (
+    def numKvHeads: int = nKv
+    def headDim: int = hDim
+    def kPages: mut list of (mut list of (shared array of float)) = makePageLists(nKv)
+    def vPages: mut list of (mut list of (shared array of float)) = makePageLists(nKv)
+    def kTails: mut list of (mut array of float) = makeTailArrays(nKv, hDim)
+    def vTails: mut list of (mut array of float) = makeTailArrays(nKv, hDim)
+    var count: int = 0
+
+    def reset = fn mut (): void -> (
+        for kh in 0..<this.numKvHeads do (
+            this.kPages.get(kh).clear()
+            this.vPages.get(kh).clear()
+        )
+        this.count = 0
+        null
+    )
+
+    def commitFullPage = fn mut (): void -> (
+        def pageElems = KV_PAGE_SIZE * this.headDim
+        for kh in 0..<this.numKvHeads do (
+            def kt = this.kTails.get(kh)
+            def vt = this.vTails.get(kh)
+            def kf = array of float (pageElems)
+            def vf = array of float (pageElems)
+            for i in 0..<pageElems do (
+                kf.set(i, kt.get(i))
+                vf.set(i, vt.get(i))
+            )
+            this.kPages.get(kh).add(freeze(move(kf)))
+            this.vPages.get(kh).add(freeze(move(vf)))
+        )
+        null
+    )
+
+    def snapshotHeads = fn (): shared list of KvHeadSnapshot -> (
+        def tailLen = this.count % KV_PAGE_SIZE
+        def tailStart = this.count - tailLen
+        def tailElems = tailLen * this.headDim
+        def out = list of KvHeadSnapshot ()
+        for kh in 0..<this.numKvHeads do (
+            def kpSrc = this.kPages.get(kh)
+            def vpSrc = this.vPages.get(kh)
+            def kpCopy = list of (shared array of float) ()
+            def vpCopy = list of (shared array of float) ()
+            for p in kpSrc do (kpCopy.add(p))
+            for p in vpSrc do (vpCopy.add(p))
+            def kt = this.kTails.get(kh)
+            def vt = this.vTails.get(kh)
+            def ktSnap = array of float (tailElems)
+            def vtSnap = array of float (tailElems)
+            for i in 0..<tailElems do (
+                ktSnap.set(i, kt.get(i))
+                vtSnap.set(i, vt.get(i))
+            )
+            out.add(
+                KvHeadSnapshot(
+                    freeze(move(kpCopy)),
+                    freeze(move(vpCopy)),
+                    freeze(move(ktSnap)),
+                    freeze(move(vtSnap)),
+                    tailStart
+                )
+            )
+        )
+        freeze(move(out))
+    )
+)
+
+export def allocateKvCaches = fn (
+    numLayers: int,
+    numKvHeads: int,
+    headDim: int
+): mut list of (mut LayerKvCache) -> (
+    def caches = list of (mut LayerKvCache) ()
+    for _ in 0..<numLayers do (
+        caches.add(LayerKvCache(numKvHeads, headDim))
+    )
+    caches
 )
 
 export def readConfig = fn (meta: gguf.GgufMeta): ModelConfig -> (
@@ -120,17 +234,26 @@ def buildInvFreq = fn (
     freeze(move(out))
 )
 
+def load1DDense = fn io (region: io.MappedRegion, meta: gguf.GgufMeta, name: string): shared tensor of (float, dyn) -> (
+    gguf.load1D(region, meta, name).contiguous()
+)
+
+def load1DDenseOpt = fn io (region: io.MappedRegion, meta: gguf.GgufMeta, name: string): shared tensor? of (float, dyn) -> (
+    def t = gguf.load1DOpt(region, meta, name)
+    if t != null then (t.contiguous()) else (null)
+)
+
 export def loadWeights = fn io (
     region: io.MappedRegion,
     meta: gguf.GgufMeta,
     cfg: ModelConfig
 ): TransformerModel -> (
     def tokenEmbd = gguf.load2D(region, meta, "token_embd.weight")
-    def outputNorm = gguf.load1D(region, meta, "output_norm.weight")
+    def outputNorm = load1DDense(region, meta, "output_norm.weight")
     def outputWeight = if meta.tensors.containsKey("output.weight") then (
         gguf.load2D(region, meta, "output.weight")
     ) else (tokenEmbd)
-    def ropeFreqs = gguf.load1DOpt(region, meta, "rope_freqs.weight")
+    def ropeFreqs = load1DDenseOpt(region, meta, "rope_freqs.weight")
     def localInvFreq = buildInvFreq(cfg.headDim, cfg.localRopeTheta, ropeFreqs)
     def globalInvFreq = buildInvFreq(cfg.headDim, cfg.globalRopeTheta, ropeFreqs)
 
@@ -140,19 +263,19 @@ export def loadWeights = fn io (
         def isGlobal = cfg.slidingWindow <= 0 or (cfg.globalLayerPeriod > 0 and ((l + 1) % cfg.globalLayerPeriod == 0))
         layers.add(
             LayerWeights(
-                gguf.load1D(region, meta, p + "attn_norm.weight"),
-                gguf.load1DOpt(region, meta, p + "post_attention_norm.weight"),
+                load1DDense(region, meta, p + "attn_norm.weight"),
+                load1DDenseOpt(region, meta, p + "post_attention_norm.weight"),
                 gguf.load2D(region, meta, p + "attn_q.weight"),
                 gguf.load2D(region, meta, p + "attn_k.weight"),
                 gguf.load2D(region, meta, p + "attn_v.weight"),
                 gguf.load2D(region, meta, p + "attn_output.weight"),
-                gguf.load1DOpt(region, meta, p + "attn_q.bias"),
-                gguf.load1DOpt(region, meta, p + "attn_k.bias"),
-                gguf.load1DOpt(region, meta, p + "attn_v.bias"),
-                gguf.load1DOpt(region, meta, p + "attn_q_norm.weight"),
-                gguf.load1DOpt(region, meta, p + "attn_k_norm.weight"),
-                gguf.load1D(region, meta, p + "ffn_norm.weight"),
-                gguf.load1DOpt(region, meta, p + "post_ffw_norm.weight"),
+                load1DDenseOpt(region, meta, p + "attn_q.bias"),
+                load1DDenseOpt(region, meta, p + "attn_k.bias"),
+                load1DDenseOpt(region, meta, p + "attn_v.bias"),
+                load1DDenseOpt(region, meta, p + "attn_q_norm.weight"),
+                load1DDenseOpt(region, meta, p + "attn_k_norm.weight"),
+                load1DDense(region, meta, p + "ffn_norm.weight"),
+                load1DDenseOpt(region, meta, p + "post_ffw_norm.weight"),
                 gguf.load2D(region, meta, p + "ffn_gate.weight"),
                 gguf.load2D(region, meta, p + "ffn_up.weight"),
                 gguf.load2D(region, meta, p + "ffn_down.weight"),
@@ -169,24 +292,229 @@ def applyNorm = fn (
     eps: float,
     addsOne: bool
 ): tensor of (float, dyn) -> (
+    def sq = (x * x).mean().item()
+    def inv = float(1.0 / math.sqrt(double(sq) + double(eps)))
     if addsOne then (
-        x.withDims(fn of (D: dim) (xv: tensor of (float, D)): tensor of (float, dyn) -> (
-            nn.rmsNorm(xv, w as tensor of (float, D), eps)
-        ))
+        x * inv * (w + 1.0f)
     ) else (
-        x.withDims(fn of (D: dim) (xv: tensor of (float, D)): tensor of (float, dyn) -> (
-            nn.rmsNormLlama(xv, w as tensor of (float, D), eps)
-        ))
+        x * inv * w
     )
+)
+
+# Column-wise RMSNorm over a [D, B] dense activation matrix for batched prefill.
+def applyNormBatch = fn (
+    xMat: tensor of (float, dyn, dyn),
+    w: tensor of (float, dyn),
+    eps: float,
+    addsOne: bool
+): tensor of (float, dyn, dyn) -> (
+    def dModel = xMat.dim(0)
+    def batch = xMat.dim(1)
+    def out = array of float (dModel * batch)
+    for m in 0..<batch do (
+        var sq = 0.0
+        for r in 0..<dModel do (
+            def v = double(xMat.get(r, m))
+            sq = sq + v * v
+        )
+        def inv = float(1.0 / math.sqrt(sq / double(dModel) + double(eps)))
+        for r in 0..<dModel do (
+            def wv = if addsOne then (w.get(r) + 1.0f) else (w.get(r))
+            out.set(r * batch + m, xMat.get(r, m) * inv * wv)
+        )
+    )
+    (tensor of (float, dyn)).fromUnique(move(out)).unfold(0, batch, batch)
+)
+
+def addBiasBatch = fn (
+    mat: tensor of (float, dyn, dyn),
+    bias: tensor of (float, dyn)
+): tensor of (float, dyn, dyn) -> (
+    def rows = mat.dim(0)
+    def cols = mat.dim(1)
+    def out = array of float (rows * cols)
+    for r in 0..<rows do (
+        def bv = bias.get(r)
+        def rowBase = r * cols
+        for c in 0..<cols do (
+            out.set(rowBase + c, mat.get(r, c) + bv)
+        )
+    )
+    (tensor of (float, dyn)).fromUnique(move(out)).unfold(0, cols, cols)
+)
+
+# Single-head GQA attention over frozen paged KV snapshot with t-outer / d-inner V accumulation.
+def computeHeadAttentionPaged = fn threadsafe (
+    qRot: array of float,
+    qBase: int,
+    snap: KvHeadSnapshot,
+    startPos: int,
+    endPos: int,
+    hDim: int,
+    scale: float
+): shared array of float -> (
+    def seqLen = endPos - startPos + 1
+    def scores = array of float (seqLen)
+    var maxSc = -1.0e30f
+    var t = 0
+    while t < seqLen do (
+        def absPos = startPos + t
+        def kArr = if absPos < snap.tailStart then (
+            snap.kPages.get(absPos // KV_PAGE_SIZE)
+        ) else (
+            snap.kTail
+        )
+        def slot = absPos % KV_PAGE_SIZE
+        def tOff = slot * hDim
+        var dot = 0.0f
+        for d in 0..<hDim do (
+            dot = dot + qRot.get(qBase + d) * kArr.get(tOff + d)
+        )
+        def sc = dot * scale
+        scores.set(t, sc)
+        if sc > maxSc then (maxSc = sc)
+        t = t + 1
+    )
+    var sumExp = 0.0f
+    for i in 0..<seqLen do (
+        def e = float(math.exp(double(scores.get(i) - maxSc)))
+        scores.set(i, e)
+        sumExp = sumExp + e
+    )
+    def invSum = 1.0f / sumExp
+    def headOut = array of float (hDim)
+    var ti = 0
+    while ti < seqLen do (
+        def w = scores.get(ti) * invSum
+        def absPos = startPos + ti
+        def vArr = if absPos < snap.tailStart then (
+            snap.vPages.get(absPos // KV_PAGE_SIZE)
+        ) else (
+            snap.vTail
+        )
+        def vOff = (absPos % KV_PAGE_SIZE) * hDim
+        for d in 0..<hDim do (
+            headOut.set(d, headOut.get(d) + w * vArr.get(vOff + d))
+        )
+        ti = ti + 1
+    )
+    freeze(move(headOut))
+)
+
+# Fast single-threaded GQA for short contexts (< 64 tokens, entirely inside kTail/vTail)
+# using contiguous head-major t-outer / d-inner V accumulation.
+def computeAttentionShort = fn (
+    qRot: array of float,
+    cache: LayerKvCache,
+    startPos: int,
+    endPos: int,
+    nHeads: int,
+    groupSize: int,
+    hDim: int,
+    scale: float,
+    attnOutArr: mut array of float
+): void -> (
+    def seqLen = endPos - startPos + 1
+    def scores = array of float (seqLen)
+    def tailLen = cache.count % KV_PAGE_SIZE
+    def tailStart = cache.count - tailLen
+    for h in 0..<nHeads do (
+        def kh = h // groupSize
+        def qBase = h * hDim
+        def kPages = cache.kPages.get(kh)
+        def vPages = cache.vPages.get(kh)
+        def kTail = cache.kTails.get(kh)
+        def vTail = cache.vTails.get(kh)
+        var maxSc = -1.0e30f
+        for t in 0..<seqLen do (
+            def absPos = startPos + t
+            def slot = absPos % KV_PAGE_SIZE
+            def tOff = slot * hDim
+            var dot = 0.0f
+            if absPos < tailStart then (
+                def kp = kPages.get(absPos // KV_PAGE_SIZE)
+                for d in 0..<hDim do (
+                    dot = dot + qRot.get(qBase + d) * kp.get(tOff + d)
+                )
+            ) else (
+                for d in 0..<hDim do (
+                    dot = dot + qRot.get(qBase + d) * kTail.get(tOff + d)
+                )
+            )
+            def sc = dot * scale
+            scores.set(t, sc)
+            if sc > maxSc then (maxSc = sc)
+        )
+        var sumExp = 0.0f
+        for t in 0..<seqLen do (
+            def e = float(math.exp(double(scores.get(t) - maxSc)))
+            scores.set(t, e)
+            sumExp = sumExp + e
+        )
+        def invSum = 1.0f / sumExp
+        for d in 0..<hDim do (
+            attnOutArr.set(qBase + d, 0.0f)
+        )
+        for t in 0..<seqLen do (
+            def w = scores.get(t) * invSum
+            def absPos = startPos + t
+            def vOff = (absPos % KV_PAGE_SIZE) * hDim
+            if absPos < tailStart then (
+                def vp = vPages.get(absPos // KV_PAGE_SIZE)
+                for d in 0..<hDim do (
+                    attnOutArr.set(qBase + d, attnOutArr.get(qBase + d) + w * vp.get(vOff + d))
+                )
+            ) else (
+                for d in 0..<hDim do (
+                    attnOutArr.set(qBase + d, attnOutArr.get(qBase + d) + w * vTail.get(vOff + d))
+                )
+            )
+        )
+    )
+    null
+)
+
+def computeLayerAttention = fn (
+    qRot: array of float,
+    cache: LayerKvCache,
+    startPos: int,
+    endPos: int,
+    nHeads: int,
+    groupSize: int,
+    hDim: int,
+    scale: float
+): mut unique array of float -> (
+    def seqLen = endPos - startPos + 1
+    def attnOutArr = array of float (nHeads * hDim)
+    if seqLen < KV_PAGE_SIZE then (
+        computeAttentionShort(qRot, cache, startPos, endPos, nHeads, groupSize, hDim, scale, attnOutArr)
+        return attnOutArr
+    )
+    def snaps = cache.snapshotHeads()
+    def qCopy = array of float (nHeads * hDim)
+    for i in 0..<(nHeads * hDim) do (qCopy.set(i, qRot.get(i)))
+    def qShared = freeze(move(qCopy))
+    def headOuts = par.map(0..<nHeads, fn threadsafe (h: int): shared array of float -> (
+        def kh = h // groupSize
+        computeHeadAttentionPaged(qShared, h * hDim, snaps.get(kh), startPos, endPos, hDim, scale)
+    ))
+    for h in 0..<nHeads do (
+        def ho = headOuts.get(h)
+        def qBase = h * hDim
+        for d in 0..<hDim do (
+            attnOutArr.set(qBase + d, ho.get(d))
+        )
+    )
+    attnOutArr
 )
 
 export def runForwardStep = fn (
     model: TransformerModel,
     tokenId: int,
     pos: int,
-    kCaches: mut list of (mut array of float),
-    vCaches: mut list of (mut array of float)
-): tensor of (float, dyn) -> (
+    kvCaches: mut list of (mut LayerKvCache),
+    computeLogits: bool = true
+): shared tensor of (float, dyn) -> (
     def cfg = model.config
     def dModel = cfg.hiddenDim
     def nHeads = cfg.numHeads
@@ -215,10 +543,11 @@ export def runForwardStep = fn (
         globalSin.set(i, float(math.sin(aGlob)))
     )
 
-    # 2. Transformer layers (parallel quantized GEMV + interleaved/NEOX RoPE + GQA + SwiGLU/GeGLU)
+    # 2. Transformer layers (quantized GEMV + RoPE + paged parallel GQA + SwiGLU/GeGLU)
     def qRot = array of float (nHeads * hDim)
-    def attnOutArr = array of float (nHeads * hDim)
     def scale = float(1.0 / math.sqrt(double(hDim)))
+    def slot = pos % KV_PAGE_SIZE
+    def dstBase = slot * hDim
 
     for l in 0..<cfg.numLayers do (
         def lw = model.layers.get(l)
@@ -232,26 +561,24 @@ export def runForwardStep = fn (
 
         def cosArr = if lw.isGlobal then (globalCos) else (localCos)
         def sinArr = if lw.isGlobal then (globalSin) else (localSin)
-        def kCache = kCaches.get(l)
-        def vCache = vCaches.get(l)
-        def kvStride = nKv * hDim
-        def posOff = pos * kvStride
+        def cache = kvCaches.get(l)
 
-        # Rotate K and store K, V into layer KV cache
+        # Rotate K and store K, V into head-major paged KV cache
         if cfg.interleavedRope then (
             for kh in 0..<nKv do (
                 def srcBase = kh * hDim
-                def dstBase = posOff + srcBase
+                def kt = cache.kTails.get(kh)
+                def vt = cache.vTails.get(kh)
                 for i in 0..<half do (
                     def cs = cosArr.get(i)
                     def sn = sinArr.get(i)
                     def k0 = kFlat.get(srcBase + 2 * i)
                     def k1 = kFlat.get(srcBase + 2 * i + 1)
-                    kCache.set(dstBase + 2 * i, k0 * cs - k1 * sn)
-                    kCache.set(dstBase + 2 * i + 1, k0 * sn + k1 * cs)
+                    kt.set(dstBase + 2 * i, k0 * cs - k1 * sn)
+                    kt.set(dstBase + 2 * i + 1, k0 * sn + k1 * cs)
                 )
                 for d in 0..<hDim do (
-                    vCache.set(dstBase + d, vFlat.get(srcBase + d))
+                    vt.set(dstBase + d, vFlat.get(srcBase + d))
                 )
             )
             for h in 0..<nHeads do (
@@ -268,17 +595,18 @@ export def runForwardStep = fn (
         ) else (
             for kh in 0..<nKv do (
                 def srcBase = kh * hDim
-                def dstBase = posOff + srcBase
+                def kt = cache.kTails.get(kh)
+                def vt = cache.vTails.get(kh)
                 for i in 0..<half do (
                     def cs = cosArr.get(i)
                     def sn = sinArr.get(i)
                     def k0 = kFlat.get(srcBase + i)
                     def k1 = kFlat.get(srcBase + i + half)
-                    kCache.set(dstBase + i, k0 * cs - k1 * sn)
-                    kCache.set(dstBase + i + half, k0 * sn + k1 * cs)
+                    kt.set(dstBase + i, k0 * cs - k1 * sn)
+                    kt.set(dstBase + i + half, k0 * sn + k1 * cs)
                 )
                 for d in 0..<hDim do (
-                    vCache.set(dstBase + d, vFlat.get(srcBase + d))
+                    vt.set(dstBase + d, vFlat.get(srcBase + d))
                 )
             )
             for h in 0..<nHeads do (
@@ -293,48 +621,16 @@ export def runForwardStep = fn (
                 )
             )
         )
+        cache.count = pos + 1
+        if cache.count % KV_PAGE_SIZE == 0 then (
+            cache.commitFullPage()
+        )
 
         # GQA attention over [startPos..pos]
         def win = if lw.isGlobal then (0) else (cfg.slidingWindow)
         def startPos = if win > 0 and pos - win + 1 > 0 then (pos - win + 1) else (0)
-        def seqLen = pos - startPos + 1
-        def scores = array of float (seqLen)
-
-        for h in 0..<nHeads do (
-            def kh = h // groupSize
-            def qBase = h * hDim
-            var maxSc = -1.0e30f
-            for t in 0..<seqLen do (
-                def tOff = (startPos + t) * kvStride + kh * hDim
-                var dot = 0.0f
-                for d in 0..<hDim do (
-                    dot = dot + qRot.get(qBase + d) * kCache.get(tOff + d)
-                )
-                def sc = dot * scale
-                scores.set(t, sc)
-                if sc > maxSc then (maxSc = sc)
-            )
-            var sumExp = 0.0f
-            for t in 0..<seqLen do (
-                def e = float(math.exp(double(scores.get(t) - maxSc)))
-                scores.set(t, e)
-                sumExp = sumExp + e
-            )
-            def invSum = 1.0f / sumExp
-            for t in 0..<seqLen do (
-                scores.set(t, scores.get(t) * invSum)
-            )
-            for d in 0..<hDim do (
-                var acc = 0.0f
-                for t in 0..<seqLen do (
-                    def tOff = (startPos + t) * kvStride + kh * hDim
-                    acc = acc + scores.get(t) * vCache.get(tOff + d)
-                )
-                attnOutArr.set(qBase + d, acc)
-            )
-        )
-
-        def attnVec = (tensor of (float, dyn)).fromArray(attnOutArr)
+        def attnOutArr = computeLayerAttention(qRot, cache, startPos, pos, nHeads, groupSize, hDim, scale)
+        def attnVec = (tensor of (float, dyn)).fromUnique(move(attnOutArr))
         var attnProj = lw.wo.matmul(attnVec)
         if lw.postAttnNorm != null then (
             attnProj = applyNorm(attnProj, lw.postAttnNorm!, cfg.rmsEps, cfg.rmsAddsOne)
@@ -355,7 +651,196 @@ export def runForwardStep = fn (
         x = x + ffnOut
     )
 
+    if not computeLogits then (
+        return (tensor of (float, 1)).zeros()
+    )
+
     # 3. Final RMSNorm + LM head projection to vocabulary logits
     def finalNorm = applyNorm(x, model.outputNorm, cfg.rmsEps, cfg.rmsAddsOne)
+    model.outputWeight.matmul(finalNorm)
+)
+
+# Batched prompt prefill: processes B prompt tokens simultaneously through [M, K] @ [K, B]
+# quantized GEMM kernels, reading each 4.6 GB weight tensor ONCE per batch instead of B times,
+# and only computing LM-head logits for the final prompt token when computeLastLogits is true.
+export def runPrefillBatch = fn (
+    model: TransformerModel,
+    tokenIds: list of int,
+    startPos: int,
+    kvCaches: mut list of (mut LayerKvCache),
+    computeLastLogits: bool
+): shared tensor of (float, dyn) -> (
+    def batch = tokenIds.size()
+    if batch == 1 then (
+        return runForwardStep(model, tokenIds.get(0), startPos, kvCaches, computeLastLogits)
+    )
+    def cfg = model.config
+    def dModel = cfg.hiddenDim
+    def nHeads = cfg.numHeads
+    def nKv = cfg.numKvHeads
+    def hDim = cfg.headDim
+    def half = hDim // 2
+    def groupSize = nHeads // nKv
+    def scale = float(1.0 / math.sqrt(double(hDim)))
+    def embScale = float(math.sqrt(double(dModel)))
+
+    # 1. Build [dModel, batch] activation matrix
+    def xBuf = array of float (dModel * batch)
+    for m in 0..<batch do (
+        def row = model.tokenEmbd.index(0, tokenIds.get(m)).contiguous()
+        if cfg.scaleEmbeddings then (
+            for r in 0..<dModel do (
+                xBuf.set(r * batch + m, row.get(r) * embScale)
+            )
+        ) else (
+            for r in 0..<dModel do (
+                xBuf.set(r * batch + m, row.get(r))
+            )
+        )
+    )
+    var xMat = (tensor of (float, dyn)).fromUnique(move(xBuf)).unfold(0, batch, batch)
+
+    # Precompute RoPE cos/sin for every position in [startPos .. startPos + batch - 1]
+    def localCos = array of float (batch * half)
+    def localSin = array of float (batch * half)
+    def globalCos = array of float (batch * half)
+    def globalSin = array of float (batch * half)
+    for m in 0..<batch do (
+        def pos = startPos + m
+        def off = m * half
+        for i in 0..<half do (
+            def aLoc = double(pos) * model.localInvFreq.get(i)
+            localCos.set(off + i, float(math.cos(aLoc)))
+            localSin.set(off + i, float(math.sin(aLoc)))
+            def aGlob = double(pos) * model.globalInvFreq.get(i)
+            globalCos.set(off + i, float(math.cos(aGlob)))
+            globalSin.set(off + i, float(math.sin(aGlob)))
+        )
+    )
+
+    def qRot = array of float (nHeads * hDim)
+    for l in 0..<cfg.numLayers do (
+        def lw = model.layers.get(l)
+        def xNorm = applyNormBatch(xMat, lw.attnNorm, cfg.rmsEps, cfg.rmsAddsOne)
+        var qMat = lw.wq.matmul(xNorm)
+        var kMat = lw.wk.matmul(xNorm)
+        var vMat = lw.wv.matmul(xNorm)
+        if lw.bq != null then (qMat = addBiasBatch(qMat, lw.bq!))
+        if lw.bk != null then (kMat = addBiasBatch(kMat, lw.bk!))
+        if lw.bv != null then (vMat = addBiasBatch(vMat, lw.bv!))
+
+        def cosArr = if lw.isGlobal then (globalCos) else (localCos)
+        def sinArr = if lw.isGlobal then (globalSin) else (localSin)
+        def cache = kvCaches.get(l)
+        def attnMatBuf = array of float (nHeads * hDim * batch)
+
+        for m in 0..<batch do (
+            def pos = startPos + m
+            def slot = pos % KV_PAGE_SIZE
+            def dstBase = slot * hDim
+            def cOff = m * half
+
+            if cfg.interleavedRope then (
+                for kh in 0..<nKv do (
+                    def srcBase = kh * hDim
+                    def kt = cache.kTails.get(kh)
+                    def vt = cache.vTails.get(kh)
+                    for i in 0..<half do (
+                        def cs = cosArr.get(cOff + i)
+                        def sn = sinArr.get(cOff + i)
+                        def k0 = kMat.get(srcBase + 2 * i, m)
+                        def k1 = kMat.get(srcBase + 2 * i + 1, m)
+                        kt.set(dstBase + 2 * i, k0 * cs - k1 * sn)
+                        kt.set(dstBase + 2 * i + 1, k0 * sn + k1 * cs)
+                    )
+                    for d in 0..<hDim do (
+                        vt.set(dstBase + d, vMat.get(srcBase + d, m))
+                    )
+                )
+                for h in 0..<nHeads do (
+                    def hBase = h * hDim
+                    for i in 0..<half do (
+                        def cs = cosArr.get(cOff + i)
+                        def sn = sinArr.get(cOff + i)
+                        def q0 = qMat.get(hBase + 2 * i, m)
+                        def q1 = qMat.get(hBase + 2 * i + 1, m)
+                        qRot.set(hBase + 2 * i, q0 * cs - q1 * sn)
+                        qRot.set(hBase + 2 * i + 1, q0 * sn + q1 * cs)
+                    )
+                )
+            ) else (
+                for kh in 0..<nKv do (
+                    def srcBase = kh * hDim
+                    def kt = cache.kTails.get(kh)
+                    def vt = cache.vTails.get(kh)
+                    for i in 0..<half do (
+                        def cs = cosArr.get(cOff + i)
+                        def sn = sinArr.get(cOff + i)
+                        def k0 = kMat.get(srcBase + i, m)
+                        def k1 = kMat.get(srcBase + i + half, m)
+                        kt.set(dstBase + i, k0 * cs - k1 * sn)
+                        kt.set(dstBase + i + half, k0 * sn + k1 * cs)
+                    )
+                    for d in 0..<hDim do (
+                        vt.set(dstBase + d, vMat.get(srcBase + d, m))
+                    )
+                )
+                for h in 0..<nHeads do (
+                    def hBase = h * hDim
+                    for i in 0..<half do (
+                        def cs = cosArr.get(cOff + i)
+                        def sn = sinArr.get(cOff + i)
+                        def q0 = qMat.get(hBase + i, m)
+                        def q1 = qMat.get(hBase + i + half, m)
+                        qRot.set(hBase + i, q0 * cs - q1 * sn)
+                        qRot.set(hBase + i + half, q0 * sn + q1 * cs)
+                    )
+                )
+            )
+            cache.count = pos + 1
+            if cache.count % KV_PAGE_SIZE == 0 then (
+                cache.commitFullPage()
+            )
+
+            def win = if lw.isGlobal then (0) else (cfg.slidingWindow)
+            def winStart = if win > 0 and pos - win + 1 > 0 then (pos - win + 1) else (0)
+            def attnCol = computeLayerAttention(qRot, cache, winStart, pos, nHeads, groupSize, hDim, scale)
+            for r in 0..<(nHeads * hDim) do (
+                attnMatBuf.set(r * batch + m, attnCol.get(r))
+            )
+        )
+
+        def attnMat = (tensor of (float, dyn)).fromUnique(move(attnMatBuf)).unfold(0, batch, batch)
+        var attnProj = lw.wo.matmul(attnMat)
+        if lw.postAttnNorm != null then (
+            attnProj = applyNormBatch(attnProj, lw.postAttnNorm!, cfg.rmsEps, cfg.rmsAddsOne)
+        )
+        xMat = xMat + attnProj
+
+        def ffnIn = applyNormBatch(xMat, lw.ffnNorm, cfg.rmsEps, cfg.rmsAddsOne)
+        def gateAct = if cfg.useSilu then (
+            lw.wGate.matmul(ffnIn).silu()
+        ) else (
+            lw.wGate.matmul(ffnIn).gelu()
+        )
+        var ffnOut = lw.wDown.matmul(gateAct * lw.wUp.matmul(ffnIn))
+        if lw.postFfnNorm != null then (
+            ffnOut = applyNormBatch(ffnOut, lw.postFfnNorm!, cfg.rmsEps, cfg.rmsAddsOne)
+        )
+        xMat = xMat + ffnOut
+    )
+
+    if not computeLastLogits then (
+        return (tensor of (float, 1)).zeros()
+    )
+
+    # Extract final token column -> final RMSNorm -> LM head projection ONCE
+    def lastBuf = array of float (dModel)
+    def lastCol = batch - 1
+    for r in 0..<dModel do (
+        lastBuf.set(r, xMat.get(r, lastCol))
+    )
+    def xLast = (tensor of (float, dyn)).fromUnique(move(lastBuf))
+    def finalNorm = applyNorm(xLast, model.outputNorm, cfg.rmsEps, cfg.rmsAddsOne)
     model.outputWeight.matmul(finalNorm)
 )

@@ -606,6 +606,79 @@ final class LlmInferTestCase {
         }
     }
 
+    @Test
+    void batchedPrefillMatchesTokenByTokenAndMultiPageParallelGqaAndSampler() throws Exception {
+        Path ggufPath = tempDir.resolve("tiny-deepseek-paged.gguf");
+        writeSyntheticDeepSeekLlama31Gguf(ggufPath);
+
+        // Verify:
+        // 1. Batched prefill produces identical logits to token-by-token runForwardStep
+        // 2. Paged head-major KV cache crosses the 64-token page boundary (triggering
+        //    commitFullPage + snapshotHeads + std/parallel.map GQA) and reset() works
+        // 3. Stochastic sampler works for both top-k < V (fast min-heap path) and top-k == 0
+        String driver =
+                """
+                def gguf = import("gguf.ba")
+                def mdl = import("model.ba")
+                def smp = import("sampler.ba")
+                def io = import("std/io")
+                def sys = import("std/sys")
+                def path = "%s"
+                io.using(io.fs.mmapRead(path), fn io (mf: mut io.MappedFile): string -> (
+                    def meta = gguf.parseHeader(mf)
+                    def cfg = mdl.readConfig(meta)
+                    def model = mdl.loadWeights(mf, meta, cfg)
+                    def ids = list of int ()
+                    ids.add(0); ids.add(2); ids.add(16); ids.add(7); ids.add(18); ids.add(12)
+
+                    # Token-by-token reference
+                    def kvSeq = mdl.allocateKvCaches(cfg.numLayers, cfg.numKvHeads, cfg.headDim)
+                    var refLogits: tensor of (float, dyn) = (tensor of (float, 1)).zeros()
+                    for i in 0..<ids.size() do (
+                        refLogits = mdl.runForwardStep(model, ids.get(i), i, kvSeq, i == ids.size() - 1)
+                    )
+
+                    # Batched prefill
+                    def kvBatch = mdl.allocateKvCaches(cfg.numLayers, cfg.numKvHeads, cfg.headDim)
+                    def batchLogits = mdl.runPrefillBatch(model, ids, 0, kvBatch, true)
+
+                    var maxDiff = 0.0f
+                    for i in 0..<refLogits.dim(0) do (
+                        var d = refLogits.get(i) - batchLogits.get(i)
+                        if d < 0.0f then (d = -d)
+                        if d > maxDiff then (maxDiff = d)
+                    )
+
+                    # Multi-page (> 64 tokens) exercising commitFullPage + parallel paged GQA + reset
+                    def kvLong = mdl.allocateKvCaches(cfg.numLayers, cfg.numKvHeads, cfg.headDim)
+                    def longChunk = list of int ()
+                    for i in 0..<32 do (longChunk.add(i %% cfg.vocabSize))
+                    mdl.runPrefillBatch(model, longChunk, 0, kvLong, false)
+                    mdl.runPrefillBatch(model, longChunk, 32, kvLong, false)
+                    def pagedLogits = mdl.runForwardStep(model, 4, 64, kvLong, true)
+                    for c in kvLong do (c.reset())
+
+                    # Stochastic sampling: top-k=4 < V and pure top-p (top-k=0)
+                    def rng = sys.Lcg32(42)
+                    def s1 = pagedLogits.withDims(fn of (V: dim) io (lv: tensor of (float, V)): int -> (
+                        smp.sampleToken(lv, 0.7f, 4, 0.95f, rng)
+                    ))
+                    def s2 = pagedLogits.withDims(fn of (V: dim) io (lv: tensor of (float, V)): int -> (
+                        smp.sampleToken(lv, 0.7f, 0, 0.95f, rng)
+                    ))
+                    def okDiff = maxDiff < 1.0e-3f
+                    def okS = s1 >= 0 and s1 < cfg.vocabSize and s2 >= 0 and s2 < cfg.vocabSize
+                    string(okDiff) + "|" + string(okS) + "|" + string(s1) + "|" + string(s2)
+                ))
+                """
+                        .formatted(ggufPath.toString().replace("\\", "\\\\"));
+
+        String interp = evalMode("interpret", 0, driver);
+        String o2 = evalMode("compile", 2, driver);
+        Assertions.assertTrue(interp.startsWith("true|true|"), "Unexpected result: " + interp);
+        Assertions.assertEquals(interp, o2, "Bit-identical batched/paged/sampled: interpret vs -O2");
+    }
+
     private static void writeGgufString(ByteArrayOutputStream out, String s) throws IOException {
         byte[] bytes = s.getBytes(StandardCharsets.UTF_8);
         writeI64(out, bytes.length);

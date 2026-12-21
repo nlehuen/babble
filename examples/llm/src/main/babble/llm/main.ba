@@ -1,7 +1,8 @@
 # Babble LLM CLI, interactive REPL, downloader & library entry point (BIP033-I6, BIP075).
-# Usage: java -Xmx4g -jar target/llm.jar [--download] [--preset deepseek-r1-8b|deepseek-r1-1.5b]
-#        [--model <path.gguf>] [--prompt <text>] [--interactive] [--max-tokens 256] [--max-seq 2048]
-#        [--temp 0.6] [--top-k 40] [--top-p 0.95] [--seed 42] [--raw]
+# Usage: java --add-modules jdk.incubator.vector -Xmx4g -jar target/llm.jar [--download]
+#        [--preset deepseek-r1-8b|deepseek-r1-1.5b] [--model <path.gguf>] [--prompt <text>]
+#        [--interactive] [--max-tokens 256] [--max-seq 2048] [--temp 0.6] [--top-k 40]
+#        [--top-p 0.95] [--seed 42] [--raw]
 
 def io = import("std/io")
 def sys = import("std/sys")
@@ -63,18 +64,31 @@ def formatTenths = fn (num: long, denom: long): string -> (
     string(t // 10L) + "." + string(t % 10L)
 )
 
-def allocateCache = fn (
-    numLayers: int,
+def prefillPrompt = fn (
+    model: mdl.TransformerModel,
+    promptIds: list of int,
+    startPos: int,
     kvLen: int,
-    numKvHeads: int,
-    headDim: int
-): mut unique list of (mut array of float) -> (
-    def caches = list of (mut array of float) ()
-    def layerElems = kvLen * numKvHeads * headDim
-    for _ in 0..<numLayers do (
-        caches.add(array of float (layerElems))
+    kvCaches: mut list of (mut mdl.LayerKvCache)
+): tuple of (tensor of (float, dyn), int) -> (
+    def avail = kvLen - startPos
+    def total = if promptIds.size() < avail then (promptIds.size()) else (avail)
+    var pos = startPos
+    var logits: shared tensor of (float, dyn) = (tensor of (float, 1)).zeros()
+    var idx = 0
+    while idx < total do (
+        def rem = total - idx
+        def chunkLen = if rem > mdl.PREFILL_BATCH_SIZE then (mdl.PREFILL_BATCH_SIZE) else (rem)
+        def chunk = list of int ()
+        for j in 0..<chunkLen do (
+            chunk.add(promptIds.get(idx + j))
+        )
+        def isLast = idx + chunkLen >= total
+        logits = mdl.runPrefillBatch(model, chunk, pos, kvCaches, isLast)
+        pos = pos + chunkLen
+        idx = idx + chunkLen
     )
-    caches
+    tuple(logits, pos)
 )
 
 export def runInference = fn io (
@@ -95,17 +109,12 @@ export def runInference = fn io (
 
         def promptIds = tokenizer.encode(prompt)
         def kvLen = effectiveKvLen(cfg.maxSeqLen, maxSeq)
-        def kCaches = allocateCache(cfg.numLayers, kvLen, cfg.numKvHeads, cfg.headDim)
-        def vCaches = allocateCache(cfg.numLayers, kvLen, cfg.numKvHeads, cfg.headDim)
+        def kvCaches = mdl.allocateKvCaches(cfg.numLayers, cfg.numKvHeads, cfg.headDim)
 
         def rng = sys.Lcg32(seed)
-        var pos = 0
-        var logits: tensor of (float, dyn) = (tensor of (float, 1)).zeros()
-        for tid in promptIds do (
-            if pos >= kvLen then (break)
-            logits = mdl.runForwardStep(model, tid, pos, kCaches, vCaches)
-            pos = pos + 1
-        )
+        def pf = prefillPrompt(model, promptIds, 0, kvLen, kvCaches)
+        var logits: tensor of (float, dyn) = pf.get(0)
+        var pos = pf.get(1)
 
         def generated = list of int ()
         for _ in 0..<maxTokens do (
@@ -115,7 +124,7 @@ export def runInference = fn io (
             ))
             generated.add(nextId)
             if nextId == tokenizer.eosId then (break)
-            logits = mdl.runForwardStep(model, nextId, pos, kCaches, vCaches)
+            logits = mdl.runForwardStep(model, nextId, pos, kvCaches, true)
             pos = pos + 1
         )
 
@@ -139,22 +148,16 @@ def runStreamingTurn = fn io (
     topK: int,
     topP: float,
     rng: mut sys.Lcg32,
-    kCaches: mut list of (mut array of float),
-    vCaches: mut list of (mut array of float),
+    kvCaches: mut list of (mut mdl.LayerKvCache),
     startPos: int,
     includeBos: bool
 ): int -> (
     def promptIds = tokenizer.encode(promptText, includeBos)
-    var pos = startPos
-    var logits: tensor of (float, dyn) = (tensor of (float, 1)).zeros()
     def prefillStartMs = time.clock.epochMillis()
-    var prefilled = 0
-    for tid in promptIds do (
-        if pos >= kvLen then (break)
-        logits = mdl.runForwardStep(model, tid, pos, kCaches, vCaches)
-        pos = pos + 1
-        prefilled = prefilled + 1
-    )
+    def pf = prefillPrompt(model, promptIds, startPos, kvLen, kvCaches)
+    var logits: tensor of (float, dyn) = pf.get(0)
+    var pos = pf.get(1)
+    def prefilled = pos - startPos
     def prefillMs = time.clock.epochMillis() - prefillStartMs
 
     def decoder = tokenizer.newStreamDecoder()
@@ -169,7 +172,7 @@ def runStreamingTurn = fn io (
         writeStdout(decoder.push(nextId))
         genCount = genCount + 1
         if genCount < maxTokens and pos < kvLen then (
-            logits = mdl.runForwardStep(model, nextId, pos, kCaches, vCaches)
+            logits = mdl.runForwardStep(model, nextId, pos, kvCaches, true)
             pos = pos + 1
         )
     )
@@ -313,8 +316,7 @@ def main = fn io (): void -> (
                 string(loadMs) + " ms\n"
         )
 
-        def kCaches = allocateCache(cfg.numLayers, kvLen, cfg.numKvHeads, cfg.headDim)
-        def vCaches = allocateCache(cfg.numLayers, kvLen, cfg.numKvHeads, cfg.headDim)
+        def kvCaches = mdl.allocateKvCaches(cfg.numLayers, cfg.numKvHeads, cfg.headDim)
         def rng = sys.Lcg32(seed)
 
         if interactive then (
@@ -325,6 +327,7 @@ def main = fn io (): void -> (
                 def line = readStdinLine()
                 if line == null or line == "/exit" or line == "/quit" then (break)
                 if line == "/reset" then (
+                    for c in kvCaches do (c.reset())
                     pos = 0
                     writeStderr("[llm] Context reset.\n")
                 ) else if line.length() > 0 then (
@@ -337,7 +340,7 @@ def main = fn io (): void -> (
                     )
                     pos = runStreamingTurn(
                         model, tokenizer, formatted, maxTokens, kvLen, temperature, topK, topP, rng,
-                        kCaches, vCaches, pos, pos == 0
+                        kvCaches, pos, pos == 0
                     )
                 )
             )
@@ -345,12 +348,11 @@ def main = fn io (): void -> (
             def formatted = formatChatPrompt(tokenizer, prompt, useChat)
             runStreamingTurn(
                 model, tokenizer, formatted, maxTokens, kvLen, temperature, topK, topP, rng,
-                kCaches, vCaches, 0, true
+                kvCaches, 0, true
             )
         )
         null
     ))
-    null
 )
 
 main()

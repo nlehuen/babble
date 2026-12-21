@@ -1,4 +1,4 @@
-# Greedy, temperature, top-k, and top-p sampler for GGUF inference (BIP033-P6).
+# Greedy, temperature, top-k, and top-p sampler for GGUF inference (BIP033-P6, BIP075).
 
 def sys = import("std/sys")
 
@@ -12,10 +12,41 @@ export def sampleToken of (V: dim) = fn (
     if temperature <= 0.0f or topK == 1 then (
         return logits.argmax().item()
     )
-    def scaled = logits / temperature
     def k = if topK > 0 and topK < V then (topK) else (V)
+    if k < V then (
+        # Monotonic top-k on raw logits BEFORE softmax (O(V log k) primitive min-heap,
+        # avoiding full-vocabulary exp() and 128k sorting).
+        def tk = logits.topk(0, k)
+        def rawVals = tk.get(0)
+        def idxs = tk.get(1)
+        def invTemp = 1.0f / temperature
+        def mx = rawVals.get(0) * invTemp
+        def probs = (rawVals * invTemp - mx).exp()
+        def total = probs.sum().item()
+        def norm = probs / total
+
+        var cumProb = 0.0f
+        var cut = k
+        for i in 0..<k do (
+            cumProb = cumProb + norm.get(i)
+            if cumProb >= topP then (
+                cut = i + 1
+                break
+            )
+        )
+        def r = float(rng.nextDouble()) * cumProb
+        var acc = 0.0f
+        for i in 0..<cut do (
+            acc = acc + norm.get(i)
+            if acc >= r then (
+                return idxs.get(i)
+            )
+        )
+        return idxs.get(cut - 1)
+    )
+
+    def scaled = logits / temperature
     def mx = scaled.max().item()
-    # Select top-k candidates using core tensor topk
     def probs = (scaled - mx).exp()
     def total = probs.sum().item()
     def norm = probs / total
@@ -23,7 +54,6 @@ export def sampleToken of (V: dim) = fn (
     def vals = tk.get(0)
     def idxs = tk.get(1)
 
-    # Apply top-p (nucleus) cutoff over sorted top-k probabilities
     var cumProb = 0.0f
     var cut = k
     for i in 0..<k do (
