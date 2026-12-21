@@ -136,6 +136,7 @@ public final class WasmFuncEmitter {
     private final WasmMatchEmitter matchEmitter;
     private final WasmVarAndDefEmitter varDefs;
     private final WasmControlAndTypeEmitter controlTypes;
+    private final WasmTensorEmitter tensors;
     private EmitCtx ctx;
 
     public WasmFuncEmitter(WasmProgramLinker linker, WasmCallEmitter calls) {
@@ -151,6 +152,7 @@ public final class WasmFuncEmitter {
         this.matchEmitter = new WasmMatchEmitter(linker, this);
         this.varDefs = new WasmVarAndDefEmitter(linker, this);
         this.controlTypes = new WasmControlAndTypeEmitter(linker, this);
+        this.tensors = new WasmTensorEmitter(linker, this);
     }
 
     public EmitCtx ctx() {
@@ -674,13 +676,8 @@ public final class WasmFuncEmitter {
             case HirExpr.DynamicFieldAssign a -> members.emitDynamicFieldAssign(a);
             case HirExpr.ArrayCreate ac -> arrOps.emitArrayCreate(this, ac);
             case HirExpr.ArrayOp ao -> arrOps.emitArrayOp(this, ao);
-            case HirExpr.TensorOp to -> {
-                throw new UnsupportedOperationException("Wasm tensor emission pending");
-            }
-            case HirExpr.TensorFusedKernel fk -> {
-                throw new UnsupportedOperationException(
-                        "Wasm tensor fused kernel emission pending");
-            }
+            case HirExpr.TensorOp to -> tensors.emitTensorOp(to);
+            case HirExpr.TensorFusedKernel fk -> tensors.emitTensorFusedKernel(fk);
             case HirExpr.ModuleExportGet g -> members.emitModuleExportGet(g);
             case HirExpr.DynamicSelect s -> members.emitDynamicSelect(s);
             case HirExpr.JavaFieldGet fg -> core.emitJavaFieldGet(fg);

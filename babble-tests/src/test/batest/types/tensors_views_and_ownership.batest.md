@@ -1,9 +1,9 @@
 # Tensors: Factories, Views, Iteration, Ownership & Mmap (`BIP033-P3`)
 
 ```skip
-wasm: Wasm tensor runtime pending P3c
-babblebabble: tensor runtime pending P3c
+babblebabble: tensor runtime not yet implemented in self-hosted interpreter
 interpreter-lean: unsupported: tensor
+verifier-lean: unsupported: tensor
 ```
 
 ## Factories: zeros, ones, full, eye, arange, of (flat & nested), expected-type inference

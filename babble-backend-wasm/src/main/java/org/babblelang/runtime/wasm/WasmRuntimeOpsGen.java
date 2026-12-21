@@ -1852,6 +1852,8 @@ public final class WasmRuntimeOpsGen {
         emitTypeNameCase(c, ts.entryType, "entry");
         emitTypeNameCase(c, ts.rangeBaseType, "range");
         emitTypeNameCase(c, ts.tupleType, "tuple");
+        emitTypeNameCase(c, ts.tensorType, "tensor");
+        emitTypeNameCase(c, ts.tensorBuilderType, "tensor.Builder");
         c.localGet(0)
                 .refTest(ts.arrayBaseType)
                 .if_()

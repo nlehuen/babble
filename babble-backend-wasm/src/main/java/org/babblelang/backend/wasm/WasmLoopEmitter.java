@@ -172,6 +172,13 @@ public final class WasmLoopEmitter {
                     .call(fe.linker().tuples().fnTupleIter)
                     .localSet(itLocal);
             c.else_();
+            c.localGet(srcLocal).refTest(ts.tensorType).if_();
+            ctx.pushBlock("for_is_tensor");
+            c.localGet(srcLocal)
+                    .refCast(ts.tensorType)
+                    .call(fe.linker().tensorCore().fnIter)
+                    .localSet(itLocal);
+            c.else_();
             c.localGet(srcLocal).refTest(ts.setType).if_();
             ctx.pushBlock("for_is_set");
             c.localGet(srcLocal).refCast(ts.setType).call(cols.fnSetIter).localSet(itLocal);
@@ -222,7 +229,7 @@ public final class WasmLoopEmitter {
                 emitCallZeroArgMember(srcLocal, "iterator", line);
                 c.localSet(itLocal);
             }
-            for (int i = 0; i < 6; i++) {
+            for (int i = 0; i < 7; i++) {
                 ctx.popBlock();
                 c.end();
             }

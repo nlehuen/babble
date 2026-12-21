@@ -5,9 +5,9 @@ Verifies parameter-derivable `dim` reification, `for x in t` iteration,
 and `fromMmap` with `BytesMappedRegion` (`BIP033-P3`/`P4`).
 
 ```skip
-wasm: Wasm tensor runtime pending P3c
-babblebabble: tensor runtime pending P3c
+babblebabble: tensor runtime not yet implemented in self-hosted interpreter
 interpreter-lean: unsupported: tensor
+verifier-lean: unsupported: tensor
 ```
 
 ## Generic function reading symbolic dim variable directly

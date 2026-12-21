@@ -229,6 +229,9 @@ public final class WasmProgramLinker {
     private final WasmCollectionOpsGen colOps;
     private final WasmRangeOpsGen rangeOps;
     private final org.babblelang.runtime.wasm.WasmTupleOpsGen tupleOps;
+    private final org.babblelang.runtime.wasm.WasmTensorCoreGen tensorCore;
+    private final org.babblelang.runtime.wasm.WasmTensorViewGen tensorViews;
+    private final org.babblelang.runtime.wasm.WasmTensorOpsGen tensorOps;
     private final WasmObjectSystem objects;
     private final WasmEnumSystem enums;
     private final List<ModuleLinkInfo> linkedModules = new ArrayList<>();
@@ -253,6 +256,12 @@ public final class WasmProgramLinker {
         this.rangeOps = new WasmRangeOpsGen(mod, ts, rt);
         this.colOps = new WasmCollectionOpsGen(mod, ts, rt, rangeOps);
         this.tupleOps = new org.babblelang.runtime.wasm.WasmTupleOpsGen(mod, ts, rt, colOps);
+        this.tensorCore = new org.babblelang.runtime.wasm.WasmTensorCoreGen(mod, ts, rt);
+        this.tensorViews =
+                new org.babblelang.runtime.wasm.WasmTensorViewGen(mod, ts, rt, tensorCore);
+        this.tensorOps =
+                new org.babblelang.runtime.wasm.WasmTensorOpsGen(
+                        mod, ts, rt, tensorCore, tensorViews);
         this.ops.setCollections(colOps);
         this.ops.setTuples(tupleOps);
         this.objects = new WasmObjectSystem(this);
@@ -394,6 +403,18 @@ public final class WasmProgramLinker {
 
     public org.babblelang.runtime.wasm.WasmTupleOpsGen tuples() {
         return tupleOps;
+    }
+
+    public org.babblelang.runtime.wasm.WasmTensorCoreGen tensorCore() {
+        return tensorCore;
+    }
+
+    public org.babblelang.runtime.wasm.WasmTensorViewGen tensorViews() {
+        return tensorViews;
+    }
+
+    public org.babblelang.runtime.wasm.WasmTensorOpsGen tensorOps() {
+        return tensorOps;
     }
 
     public WasmObjectSystem objects() {
