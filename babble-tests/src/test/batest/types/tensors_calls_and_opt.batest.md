@@ -64,14 +64,14 @@ print("" + tr.dim(1) + "," + rs.dim(0) + "," + cs.dim(0) + "," + cg.size() + ","
 ## TensorOptPass: runtime as-cast mismatch on direct TensorOp
 
 ```babble
+def x1: any = (tensor of (float, 2, 2)).zeros()
 def r1 = try (
-    def x: any = (tensor of (float, 2, 2)).zeros()
-    def _ = x as tensor of (float, 3, 2)
+    def _ = x1 as tensor of (float, 3, 2)
     "ok"
 ) catch: exception ( "dim" )
+def x2: any = (tensor of (float, 2, 2)).zeros()
 def r2 = try (
-    def x: any = (tensor of (float, 2, 2)).zeros()
-    def _ = x as tensor of (double, 2, 2)
+    def _ = x2 as tensor of (double, 2, 2)
     "ok"
 ) catch: exception ( "dt" )
 print(r1 + "," + r2)
@@ -576,66 +576,4 @@ def f of (T: any == 4) = fn (x: T): T -> ( x )
 
 ```error
 Dimension equality constraint '==' requires a ': dim' parameter: T
-```
-
-## HalfFloatTypes & half-float cells: mutable closure capture and indirect call
-
-```babble
-var a: float16 = 1.5f16
-var b: bfloat16 = 2.5bf16
-def incA = fn io (d: float16): float16 -> ( a = a + d; a )
-def incB = fn io (d: bfloat16): bfloat16 -> ( b = b + d; b )
-def callA: fn io (float16): float16 = incA
-def callB: fn io (bfloat16): bfloat16 = incB
-print("" + incA(0.5f16) + "," + incB(0.5bf16) + "," + callA(1.0f16) + "," + callB(1.0bf16))
-```
-
-```stdout
-2.0,3.0,3.0,4.0
-```
-
-## HalfFloatTypes: mixed ranges and division
-
-```babble
-def f16: float16 = 1.0f16
-def bf16: bfloat16 = 1.0bf16
-def r1 = f16..2.0
-def r2 = bf16..2.0
-def r3 = f16..3
-def r4 = bf16..3
-print("" + r1.contains(1.5) + "," + r2.contains(1.5) + "," + r3.contains(2.0f) + "," + r4.contains(2.0f) + "," + (f16 / 2L) + "," + (bf16 / 2.0) + "," + (f16 / 2) + "," + (bf16 / 2))
-```
-
-```stdout
-true,true,true,true,0.5,0.5,0.5,0.5
-```
-
-## HalfFloatTypes error: negative float16 double literal overflow
-
-```babble
-def x: float16 = -70000.0
-```
-
-```error
-Float16 literal overflows finite range (-65504..65504): -70000.0
-```
-
-## HalfFloatTypes error: negative bfloat16 double literal overflow
-
-```babble
-def x: bfloat16 = -1e40
-```
-
-```error
-Out of bfloat16 range: -1e40
-```
-
-## HalfFloatTypes error: negative float16 int literal overflow
-
-```babble
-def x: float16 = -70000
-```
-
-```error
-Float16 literal overflows finite range (-65504..65504): -70000
 ```

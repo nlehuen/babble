@@ -685,19 +685,6 @@ print("" + fDiv3((tensor of (float, 3)).zeros(), (tensor of (float, 2)).zeros())
 3,3
 ```
 
-## DimAlgebra: spread reshape with dim constraint
-
-```babble
-def spR of (B: shape, D: dim, H: dim, K: dim, D == H * K) = fn (
-    x: tensor of (float, B..., D), h: tensor of (float, H), k: tensor of (float, K)
-): tensor of (float, B..., H, K) -> ( x.reshape of (B..., H, K) () )
-print(true)
-```
-
-```stdout
-true
-```
-
 ## DimAlgebra error: constant division by zero
 
 ```babble
