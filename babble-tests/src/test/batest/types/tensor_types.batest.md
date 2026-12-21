@@ -3,7 +3,7 @@
 References: `BIP033-D2`, `BIP033-D3`, `BIP033-D4`, `BIP033-D5`, `BIP033-D6`, `TensorShape`, `DimAlgebra`, `TensorTypeAnnotations`, `TensorTypeAlgebra`, `TensorCallSolver`.
 
 ```skip
-babblebabble: static tensor type-checking specs (runtime ops arrive in BIP033-P3)
+babblebabble: static tensor type-checking specs (runtime ops arrive in BIP033-I3)
 interpreter-lean: unsupported: tensor types
 verifier-lean: unsupported: tensor types
 ```

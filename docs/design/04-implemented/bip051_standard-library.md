@@ -15,7 +15,7 @@
 
 ### 1.1 Why Babble Needs a Standard Library Now
 
-Babble has grown from a JVM-only scripting language into a statically typed, effect-checked, multi-target compiled language targeting the JVM and WebAssembly 3.0 (`WasmGC`), with structured parallelism ([BIP043](bip043_parallelism.md)), tensors ([BIP033](../02-decided/bip033_tensors.md)), JDK FFM interop ([BIP018](../03-in-progress/bip018_tracking-java-improvements.md)), and standalone native compilation via `cosmoc++` / Cosmopolitan APE & 2×3 capability smart pointers ([BIP050](../01-drafts/bip050_compiling-to-native.md)) on the horizon. Without a portable standard library, concrete friction has accumulated across the repository:
+Babble has grown from a JVM-only scripting language into a statically typed, effect-checked, multi-target compiled language targeting the JVM and WebAssembly 3.0 (`WasmGC`), with structured parallelism ([BIP043](bip043_parallelism.md)), tensors ([BIP033](bip033_tensors.md)), JDK FFM interop ([BIP018](../03-in-progress/bip018_tracking-java-improvements.md)), and standalone native compilation via `cosmoc++` / Cosmopolitan APE & 2×3 capability smart pointers ([BIP050](../01-drafts/bip050_compiling-to-native.md)) on the horizon. Without a portable standard library, concrete friction has accumulated across the repository:
 
 1. **Every portable application re-implements basic math and utilities by hand:**
    `examples/raytracer/core/math.ba` originally implemented its own `pi`, `abs`, `min`, `max`, `clamp`, `floor`, Newton-Raphson `sqrt`, and Taylor-series `sin`/`cos`/`tan` in 138 lines of pure Babble simply because `java.lang.Math` is JVM-only and Babble had no `std/math`.

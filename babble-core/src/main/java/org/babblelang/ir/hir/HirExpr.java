@@ -1541,7 +1541,7 @@ public sealed interface HirExpr
 
     /**
      * Structured tensor factory, view, elementwise, reduction, contraction, update, or builder
-     * operation ({@code BIP033-P3}–{@code P5}).
+     * operation ({@code BIP033-I3}–{@code P5}).
      */
     record TensorOp(
             org.babblelang.analysis.model.TensorCallPlan plan,
@@ -1563,12 +1563,12 @@ public sealed interface HirExpr
         }
     }
 
-    /** One elementwise instruction inside a fused tensor kernel ({@code BIP033-P5}). */
+    /** One elementwise instruction inside a fused tensor kernel ({@code BIP033-I5}). */
     record FusedTensorStep(String op, int leftRef, int rightRef, boolean isUnary) {}
 
     /**
      * Fused chain of elementwise tensor operations emitted by {@code TensorFusionPass} ({@code
-     * BIP033-P5}), lowered to a single tight loop with zero intermediate allocations.
+     * BIP033-I5}), lowered to a single tight loop with zero intermediate allocations.
      */
     record TensorFusedKernel(
             String dtypeName,

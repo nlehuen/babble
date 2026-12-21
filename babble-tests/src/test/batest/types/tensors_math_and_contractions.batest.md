@@ -1,4 +1,4 @@
-# Tensors: Arithmetic, Broadcasting, Ufuncs, Reductions, Matmul & Einsum (`BIP033-P4`)
+# Tensors: Arithmetic, Broadcasting, Ufuncs, Reductions, Matmul & Einsum (`BIP033-I4`)
 
 ```skip
 babblebabble: tensor runtime not yet implemented in self-hosted interpreter

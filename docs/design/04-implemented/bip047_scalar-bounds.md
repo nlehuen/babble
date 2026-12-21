@@ -73,7 +73,7 @@ flowchart TD
 - **No heavy relational abstract domains (Octagons, Polyhedra) or SMT solvers:** Compile-time predictability and implementation simplicity (`BIP027`, `BIP036`) rule out general linear constraints; only the lightweight symbolic `0 <= i < arr.size()` relation is tracked alongside `IntBounds`.
 - **No IEEE-754 floating-point (`float`/`double`) interval arithmetic in v1 (`BIP047-D13`):** NaN, `-0.0` vs `+0.0`, infinities, and rounding absorption make general float intervals subtle and low-ROI relative to integer bounds; conservative float predicate refinement is deferred to a separate follow-up.
 - **No JVM bytecode array bounds-check elimination:** HotSpot C2 already performs JIT range-check elimination on `IALOAD`/`IASTORE`; on JVM, `ArrayOp.inBounds` serves `HirEffectAnalysis` (`nothrow` for LICM/DCE/CSE) while WebAssembly 3.0 elides explicit `fnCheckBounds` calls.
-- **No dependent array/string types (`array of T with length N`):** Full dependent types are out of scope (dimensional tensor shapes live in [BIP033](../02-decided/bip033_tensors.md)); `0 <= i < arr.size()` remains a Layer 1 compiler relation.
+- **No dependent array/string types (`array of T with length N`):** Full dependent types are out of scope (dimensional tensor shapes live in [BIP033](bip033_tensors.md)); `0 <= i < arr.size()` remains a Layer 1 compiler relation.
 
 ---
 

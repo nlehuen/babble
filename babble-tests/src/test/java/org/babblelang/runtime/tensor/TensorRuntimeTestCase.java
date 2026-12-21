@@ -20,7 +20,7 @@ import org.babblelang.runtime.jvm.mmap.MappedRegion;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-/** Direct Java-value tests for {@code BIP033-P3} mmap, quantization kernels, and {@link Tensor}. */
+/** Direct Java-value tests for {@code BIP033-I3} mmap, quantization kernels, and {@link Tensor}. */
 public class TensorRuntimeTestCase {
 
     @Test

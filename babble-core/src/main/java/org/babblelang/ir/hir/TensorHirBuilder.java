@@ -17,7 +17,7 @@ import org.babblelang.common.SourceSpan;
 /**
  * Lowers {@link TypedExpr.TensorOp} and tensor unary/binary operators into structured {@link
  * HirExpr.TensorOp} nodes, reifying symbolic {@code dim} expressions into runtime {@code int}
- * expressions ({@code BIP033-P3}–{@code P5}).
+ * expressions ({@code BIP033-I3}–{@code P5}).
  */
 final class TensorHirBuilder {
     private TensorHirBuilder() {}
@@ -29,7 +29,13 @@ final class TensorHirBuilder {
         for (TypedExpr.CallArg arg : op.args()) {
             args.add(b.lowerExpr(arg.expr()));
         }
-        List<HirExpr> dims = buildDimExprs(b, plan, op.span());
+        List<HirExpr> dims =
+                plan.kind() == OpKind.FACTORY_FROM_MMAP && args.size() > 3
+                        ? List.copyOf(args.subList(3, args.size()))
+                        : buildDimExprs(b, plan, op.span());
+        if (plan.kind() == OpKind.FACTORY_FROM_MMAP && args.size() > 3) {
+            args = new ArrayList<>(args.subList(0, 3));
+        }
         ExprMeta meta = b.metaOf(op);
         return new HirExpr.TensorOp(plan, target, dims, args, false, meta);
     }

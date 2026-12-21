@@ -16,7 +16,7 @@ import org.babblelang.parser.BabbleParser;
 /**
  * Member lookup and explicit {@code of (...)} method type application for {@link Type.Tensor},
  * {@link Type.CoreTensor}, unapplied {@code tensor}, and {@link Type.TensorBuilder} ({@code
- * BIP033-P2}–{@code P4}).
+ * BIP033-I2}–{@code P4}).
  */
 final class TensorTypes {
     static final EffectSet PURE_NOTHROW =

@@ -1,4 +1,4 @@
-# Tensors: Factories, Views, Iteration, Ownership & Mmap (`BIP033-P3`)
+# Tensors: Factories, Views, Iteration, Ownership & Mmap (`BIP033-I3`)
 
 ```skip
 babblebabble: tensor runtime not yet implemented in self-hosted interpreter

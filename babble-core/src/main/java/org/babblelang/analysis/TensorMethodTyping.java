@@ -18,7 +18,7 @@ import org.babblelang.parser.BabbleParser;
 
 /**
  * Instance-method typing for Babble tensors: metadata, views, readouts, updates, reductions,
- * contractions, and {@code withDims} ({@code BIP033-P3} & {@code P4}).
+ * contractions, and {@code withDims} ({@code BIP033-I3} & {@code P4}).
  */
 final class TensorMethodTyping {
     private TensorMethodTyping() {}

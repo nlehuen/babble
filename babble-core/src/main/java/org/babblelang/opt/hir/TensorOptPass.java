@@ -18,7 +18,7 @@ import org.babblelang.opt.HirRewriter;
 import org.babblelang.opt.PassContext;
 
 /**
- * {@code BIP033-P5} HIR tensor optimization pass (active at {@code -O1} and {@code -O2}):
+ * {@code BIP033-I5} HIR tensor optimization pass (active at {@code -O1} and {@code -O2}):
  *
  * <ol>
  *   <li><b>View &amp; metadata algebra</b>: cancels {@code transpose(transpose)}, composes {@code

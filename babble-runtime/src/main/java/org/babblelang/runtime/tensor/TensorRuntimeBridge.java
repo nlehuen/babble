@@ -8,7 +8,7 @@ import org.babblelang.runtime.jvm.Float16;
 
 /**
  * Direct static dispatch helpers called by compiled JVM bytecode ({@code JvmTensorEmitter}) and
- * fused elementwise kernels ({@code BIP033-P3}–{@code P5}). Strictly {@code java.base}-only.
+ * fused elementwise kernels ({@code BIP033-I3}–{@code P5}). Strictly {@code java.base}-only.
  */
 public final class TensorRuntimeBridge {
     private TensorRuntimeBridge() {}
@@ -114,7 +114,7 @@ public final class TensorRuntimeBridge {
 
     /**
      * Executes a compile-time fused elementwise DAG over contiguous tensors in a single pass with
-     * zero intermediate tensor allocations ({@code BIP033-P5}).
+     * zero intermediate tensor allocations ({@code BIP033-I5}).
      */
     public static Tensor evalFusedKernel(
             String dtypeName,

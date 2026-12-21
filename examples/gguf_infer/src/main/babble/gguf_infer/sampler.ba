@@ -1,0 +1,45 @@
+# Greedy, temperature, top-k, and top-p sampler for GGUF inference (BIP033-P6).
+
+def sys = import("std/sys")
+
+export def sampleToken of (V: dim) = fn (
+    logits: tensor of (float, V),
+    temperature: float,
+    topK: int,
+    topP: float,
+    rng: mut sys.Lcg32
+): int -> (
+    if temperature <= 0.0f or topK == 1 then (
+        return logits.argmax().item()
+    )
+    def scaled = logits / temperature
+    def k = if topK > 0 and topK < V then (topK) else (V)
+    def mx = scaled.max().item()
+    # Select top-k candidates using core tensor topk
+    def probs = (scaled - mx).exp()
+    def total = probs.sum().item()
+    def norm = probs / total
+    def tk = norm.topk(0, k)
+    def vals = tk.get(0)
+    def idxs = tk.get(1)
+
+    # Apply top-p (nucleus) cutoff over sorted top-k probabilities
+    var cumProb = 0.0f
+    var cut = k
+    for i in 0..<k do (
+        cumProb = cumProb + vals.get(i)
+        if cumProb >= topP then (
+            cut = i + 1
+            break
+        )
+    )
+    def r = float(rng.nextDouble()) * cumProb
+    var acc = 0.0f
+    for i in 0..<cut do (
+        acc = acc + vals.get(i)
+        if acc >= r then (
+            return idxs.get(i)
+        )
+    )
+    idxs.get(cut - 1)
+)

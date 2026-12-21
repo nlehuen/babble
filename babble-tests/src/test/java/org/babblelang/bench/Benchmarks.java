@@ -462,7 +462,7 @@ public final class Benchmarks {
                 "babble-zstd: L3 compress + decompress 32 KiB",
                 new Bench(ZSTD_ROUNDTRIP, ZSTD_BENCH_FILE, false, false));
         benches.put("babble-zstd: compile its modules", new Bench(null, ZSTD_MAIN, false, true));
-        // Core tensor fusion, FBIP in-place SGD reuse, and tiled matmul (BIP033-P5).
+        // Core tensor fusion, FBIP in-place SGD reuse, and tiled matmul (BIP033-I5).
         benches.put(
                 "tensor: fused elementwise + unique SGD (4096 x 50)",
                 new Bench(

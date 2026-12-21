@@ -12,7 +12,7 @@ import org.babblelang.ir.hir.HirExpr;
 
 /**
  * JVM bytecode emission for structured {@link HirExpr.TensorOp} and {@link
- * HirExpr.TensorFusedKernel} nodes ({@code BIP033-P3}–{@code P5}).
+ * HirExpr.TensorFusedKernel} nodes ({@code BIP033-I3}–{@code P5}).
  */
 final class JvmTensorEmitter {
     private static final String TENSOR = "org/babblelang/runtime/tensor/Tensor";

@@ -15,7 +15,7 @@ import org.babblelang.runtime.wasm.WasmTensorViewGen;
 
 /**
  * Emits WebAssembly 3.0 WasmGC code for structured {@link HirExpr.TensorOp} and {@link
- * HirExpr.TensorFusedKernel} nodes ({@code BIP033-P3}–{@code P5}).
+ * HirExpr.TensorFusedKernel} nodes ({@code BIP033-I3}–{@code P5}).
  */
 final class WasmTensorEmitter {
     private final WasmFuncEmitter fn;

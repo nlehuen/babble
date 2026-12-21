@@ -1,4 +1,4 @@
-# Tensor HIR optimizations: view algebra, kernel fusion, and FBIP reuse (`BIP033-P5`)
+# Tensor HIR optimizations: view algebra, kernel fusion, and FBIP reuse (`BIP033-I5`)
 
 Verifies `-O1`/`-O2` tensor HIR optimizations (`TensorOptPass` and `FbipReusePass`
 Pattern C) and bit-identical numerical parity across Interpreter, JVM, and Wasm.

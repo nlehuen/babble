@@ -15,7 +15,7 @@ import org.babblelang.parser.BabbleLexer;
 import org.babblelang.parser.BabbleParser;
 
 /**
- * Complete call-site and operator typing for Babble tensors ({@code BIP033-P3} & {@code P4}).
+ * Complete call-site and operator typing for Babble tensors ({@code BIP033-I3} & {@code P4}).
  *
  * <p>Resolves every factory, view, readout, update, reduction, contraction, einsum, builder, and
  * unary/binary tensor operator into a target-neutral {@link TensorCallPlan} stored in {@code
@@ -358,7 +358,8 @@ final class TensorCallTyping {
                 yield res;
             }
             case "fromMmap" -> {
-                if (!requireArgCount(checker, "fromMmap", args, 3, 3, ctx)) {
+                int maxArgs = shape.isFixedRank() ? 3 + shape.fixedRank() : 16;
+                if (!requireArgCount(checker, "fromMmap", args, 3, maxArgs, ctx)) {
                     yield Type.ERROR;
                 }
                 checker.synth(
@@ -366,6 +367,10 @@ final class TensorCallTyping {
                 Type offType = checker.check(args.get(1).expression(), Type.LONG);
                 checker.subsumes(args.get(1).expression(), offType, Type.LONG);
                 checker.synth(args.get(2).expression()); // StorageFormat or string name
+                for (int i = 3; i < args.size(); i++) {
+                    Type dtArg = checker.check(args.get(i).expression(), Type.INT);
+                    checker.subsumes(args.get(i).expression(), dtArg, Type.INT);
+                }
                 checker.walk.tensorPlans.put(
                         ctx, TensorCallPlan.factory(OpKind.FACTORY_FROM_MMAP, dt, shape));
                 yield res;
