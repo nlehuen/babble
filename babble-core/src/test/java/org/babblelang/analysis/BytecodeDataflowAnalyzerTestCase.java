@@ -234,6 +234,16 @@ class BytecodeDataflowAnalyzerTestCase {
         assertEquals("java/lang/String", JvmDescriptors.internalName(String.class));
         assertEquals("[I", JvmDescriptors.internalName(int[].class));
         assertEquals("I", JvmDescriptors.descriptor(int.class));
+        assertEquals("V", JvmDescriptors.descriptor(void.class));
+        assertEquals("Z", JvmDescriptors.descriptor(boolean.class));
+        assertEquals("J", JvmDescriptors.descriptor(long.class));
+        assertEquals("D", JvmDescriptors.descriptor(double.class));
+        assertEquals("B", JvmDescriptors.descriptor(byte.class));
+        assertEquals("C", JvmDescriptors.descriptor(char.class));
+        assertEquals("S", JvmDescriptors.descriptor(short.class));
+        assertEquals("F", JvmDescriptors.descriptor(float.class));
+        assertEquals("[[I", JvmDescriptors.descriptor(int[][].class));
+        assertEquals("[Ljava/lang/String;", JvmDescriptors.descriptor(String[].class));
         assertEquals("Ljava/lang/String;", JvmDescriptors.descriptor(String.class));
         assertEquals(
                 "(II)Ljava/lang/String;",
@@ -242,6 +252,10 @@ class BytecodeDataflowAnalyzerTestCase {
         assertEquals(
                 "(Ljava/lang/String;)V",
                 JvmDescriptors.constructorDescriptor(String.class.getConstructor(String.class)));
+        assertEquals(0, JvmDescriptors.parameterCount("()V"));
+        assertEquals(1, JvmDescriptors.parameterCount("(I)V"));
+        assertEquals(
+                5, JvmDescriptors.parameterCount("(I[Ljava/lang/String;[[DJZ)Ljava/lang/Object;"));
         assertEquals(0, JvmDescriptors.slotSize(CD_void));
         assertEquals(1, JvmDescriptors.slotSize(CD_int));
         assertEquals(2, JvmDescriptors.slotSize(CD_long));
@@ -251,6 +265,18 @@ class BytecodeDataflowAnalyzerTestCase {
         assertEquals("java/lang/Object", JvmDescriptors.internalNameOf(CD_Object));
         assertEquals("java/lang/String", JvmDescriptors.internalNameOf(CD_String));
         assertEquals("[I", JvmDescriptors.internalNameOf(CD_int.arrayType()));
+        assertNotNull(
+                BytecodeEffectAnalyzer.findReflectedMethod(
+                        String.class, "substring", "(II)Ljava/lang/String;"));
+        assertNull(
+                BytecodeEffectAnalyzer.findReflectedMethod(
+                        String.class, "substring", "(III)Ljava/lang/String;"));
+        assertNotNull(
+                BytecodeEffectAnalyzer.findReflectedConstructor(
+                        String.class, "(Ljava/lang/String;)V"));
+        assertNull(
+                BytecodeEffectAnalyzer.findReflectedConstructor(
+                        String.class, "(Ljava/lang/String;II)V"));
     }
 
     @Test

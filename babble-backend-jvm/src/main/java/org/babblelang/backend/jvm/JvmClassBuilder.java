@@ -78,11 +78,11 @@ final class JvmClassBuilder {
         this.version = version;
         this.flags = flags;
         this.internalName = internalName;
-        this.superClass = superName != null ? ClassDesc.ofInternalName(superName) : null;
+        this.superClass = superName != null ? hierarchy.classDesc(superName) : null;
         if (interfaceNames != null && interfaceNames.length > 0) {
             List<ClassDesc> ifaces = new ArrayList<>(interfaceNames.length);
             for (String iface : interfaceNames) {
-                ifaces.add(ClassDesc.ofInternalName(iface));
+                ifaces.add(hierarchy.classDesc(iface));
             }
             this.interfaces = ifaces;
         } else {
@@ -100,23 +100,23 @@ final class JvmClassBuilder {
     }
 
     void nestHost(String hostInternalName) {
-        this.nestHost = ClassDesc.ofInternalName(hostInternalName);
+        this.nestHost = hierarchy.classDesc(hostInternalName);
     }
 
     void nestMember(String memberInternalName) {
-        this.nestMembers.add(ClassDesc.ofInternalName(memberInternalName));
+        this.nestMembers.add(hierarchy.classDesc(memberInternalName));
     }
 
     void outerClass(String ownerInternalName) {
-        this.outerClass = ClassDesc.ofInternalName(ownerInternalName);
+        this.outerClass = hierarchy.classDesc(ownerInternalName);
     }
 
     void innerClass(String innerInternal, String outerInternal, String innerSimple, int access) {
         this.innerClasses.add(
                 InnerClassInfo.of(
-                        ClassDesc.ofInternalName(innerInternal),
+                        hierarchy.classDesc(innerInternal),
                         outerInternal != null
-                                ? Optional.of(ClassDesc.ofInternalName(outerInternal))
+                                ? Optional.of(hierarchy.classDesc(outerInternal))
                                 : Optional.empty(),
                         Optional.ofNullable(innerSimple),
                         access));
@@ -127,94 +127,91 @@ final class JvmClassBuilder {
     }
 
     void addField(int access, String name, String descriptor) {
-        this.fields.add(new FieldSpec(access, name, ClassDesc.ofDescriptor(descriptor)));
+        this.fields.add(new FieldSpec(access, name, hierarchy.fieldDesc(descriptor)));
     }
 
     void addAbstractMethod(int access, String name, String descriptor) {
-        this.methods.add(
-                new MethodSpec(access, name, MethodTypeDesc.ofDescriptor(descriptor), null));
+        this.methods.add(new MethodSpec(access, name, hierarchy.methodDesc(descriptor), null));
     }
 
     JvmCodeWriter beginMethod(int access, String name, String descriptor) {
-        JvmCodeWriter code = new JvmCodeWriter();
-        this.methods.add(
-                new MethodSpec(access, name, MethodTypeDesc.ofDescriptor(descriptor), code));
+        JvmCodeWriter code = new JvmCodeWriter(hierarchy);
+        this.methods.add(new MethodSpec(access, name, hierarchy.methodDesc(descriptor), code));
         return code;
     }
 
     byte[] toByteArray() {
-        ClassFile cf =
-                ClassFile.of(
-                        ClassFile.ClassHierarchyResolverOption.of(hierarchy),
-                        ClassFile.DeadCodeOption.PATCH_DEAD_CODE,
-                        ClassFile.ShortJumpsOption.FIX_SHORT_JUMPS,
-                        ClassFile.StackMapsOption.STACK_MAPS_WHEN_REQUIRED);
-        return cf.build(
-                ClassDesc.ofInternalName(internalName),
-                cb -> {
-                    cb.withVersion(version, 0);
-                    cb.withFlags(flags);
-                    if (superClass != null) {
-                        cb.withSuperclass(superClass);
-                    }
-                    if (!interfaces.isEmpty()) {
-                        cb.withInterfaceSymbols(interfaces);
-                    }
-                    if (signature != null) {
-                        cb.with(SignatureAttribute.of(cb.constantPool().utf8Entry(signature)));
-                    }
-                    if (sourceFile != null) {
-                        cb.with(SourceFileAttribute.of(sourceFile));
-                    }
-                    if (smap != null) {
-                        cb.with(
-                                SourceDebugExtensionAttribute.of(
-                                        smap.getBytes(StandardCharsets.UTF_8)));
-                    }
-                    if (nestHost != null) {
-                        cb.with(NestHostAttribute.of(nestHost));
-                    }
-                    if (!nestMembers.isEmpty()) {
-                        cb.with(NestMembersAttribute.ofSymbols(nestMembers));
-                    }
-                    if (outerClass != null) {
-                        cb.with(
-                                EnclosingMethodAttribute.of(
-                                        outerClass, Optional.empty(), Optional.empty()));
-                    }
-                    if (!innerClasses.isEmpty()) {
-                        cb.with(InnerClassesAttribute.of(innerClasses));
-                    }
-                    if (babbleTypeId != null) {
-                        cb.with(
-                                RuntimeVisibleAnnotationsAttribute.of(
-                                        Annotation.of(
-                                                CD_BABBLE_TYPE_ID,
-                                                AnnotationElement.ofString(
-                                                        "value", babbleTypeId))));
-                    }
-                    for (FieldSpec f : fields) {
-                        cb.withField(f.name(), f.descriptor(), f.access());
-                    }
-                    for (MethodSpec m : methods) {
-                        if (m.code() == null) {
-                            cb.withMethod(m.name(), m.descriptor(), m.access(), mb -> {});
-                        } else {
-                            JvmCodeWriter code = m.code();
-                            cb.withMethod(
-                                    m.name(),
-                                    m.descriptor(),
-                                    m.access(),
-                                    mb -> {
-                                        if (code.isMarkedGenerated()) {
-                                            mb.with(
-                                                    RuntimeInvisibleAnnotationsAttribute.of(
-                                                            Annotation.of(CD_BABBLE_GENERATED)));
-                                        }
-                                        mb.withCode(code::replay);
-                                    });
-                        }
-                    }
-                });
+        return hierarchy
+                .classFile()
+                .build(
+                        hierarchy.classDesc(internalName),
+                        cb -> {
+                            cb.withVersion(version, 0);
+                            cb.withFlags(flags);
+                            if (superClass != null) {
+                                cb.withSuperclass(superClass);
+                            }
+                            if (!interfaces.isEmpty()) {
+                                cb.withInterfaceSymbols(interfaces);
+                            }
+                            if (signature != null) {
+                                cb.with(
+                                        SignatureAttribute.of(
+                                                cb.constantPool().utf8Entry(signature)));
+                            }
+                            if (sourceFile != null) {
+                                cb.with(SourceFileAttribute.of(sourceFile));
+                            }
+                            if (smap != null) {
+                                cb.with(
+                                        SourceDebugExtensionAttribute.of(
+                                                smap.getBytes(StandardCharsets.UTF_8)));
+                            }
+                            if (nestHost != null) {
+                                cb.with(NestHostAttribute.of(nestHost));
+                            }
+                            if (!nestMembers.isEmpty()) {
+                                cb.with(NestMembersAttribute.ofSymbols(nestMembers));
+                            }
+                            if (outerClass != null) {
+                                cb.with(
+                                        EnclosingMethodAttribute.of(
+                                                outerClass, Optional.empty(), Optional.empty()));
+                            }
+                            if (!innerClasses.isEmpty()) {
+                                cb.with(InnerClassesAttribute.of(innerClasses));
+                            }
+                            if (babbleTypeId != null) {
+                                cb.with(
+                                        RuntimeVisibleAnnotationsAttribute.of(
+                                                Annotation.of(
+                                                        CD_BABBLE_TYPE_ID,
+                                                        AnnotationElement.ofString(
+                                                                "value", babbleTypeId))));
+                            }
+                            for (FieldSpec f : fields) {
+                                cb.withField(f.name(), f.descriptor(), f.access());
+                            }
+                            for (MethodSpec m : methods) {
+                                if (m.code() == null) {
+                                    cb.withMethod(m.name(), m.descriptor(), m.access(), mb -> {});
+                                } else {
+                                    JvmCodeWriter code = m.code();
+                                    cb.withMethod(
+                                            m.name(),
+                                            m.descriptor(),
+                                            m.access(),
+                                            mb -> {
+                                                if (code.isMarkedGenerated()) {
+                                                    mb.with(
+                                                            RuntimeInvisibleAnnotationsAttribute.of(
+                                                                    Annotation.of(
+                                                                            CD_BABBLE_GENERATED)));
+                                                }
+                                                mb.withCode(code::replay);
+                                            });
+                                }
+                            }
+                        });
     }
 }
