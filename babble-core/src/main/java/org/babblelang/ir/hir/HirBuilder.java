@@ -380,6 +380,12 @@ public final class HirBuilder {
                 if (v != null) {
                     yield new HirExpr.VarRead(v, metaOf(vr));
                 }
+                if (vr.binding() == null) {
+                    HirExpr dimExpr = TensorHirBuilder.lowerDimParamReadByName(this, vr);
+                    if (dimExpr != null) {
+                        yield dimExpr;
+                    }
+                }
                 yield makeNameRead(
                         vr,
                         vr.name(),
@@ -528,6 +534,7 @@ public final class HirBuilder {
                     callLowerer.lowerCall(an, an.args(), tree.textOf(an.calleeSpan()), -1);
             case TypedExpr.CollectionNew cn ->
                     callLowerer.lowerCall(cn, cn.args(), tree.textOf(cn.calleeSpan()), -1);
+            case TypedExpr.TensorOp to -> TensorHirBuilder.lowerTensorOp(this, to);
             case TypedExpr.Lambda lam ->
                     new HirExpr.FunctionRef(
                             functionIds.get(lam.callableId()),
@@ -715,11 +722,17 @@ public final class HirBuilder {
                 return directOp;
             }
         }
+        if (lowering.tensorPlan(u.nodeId()) != null) {
+            return TensorHirBuilder.lowerTensorUnary(this, u, lowering.tensorPlan(u.nodeId()));
+        }
         return new HirExpr.Unary(
                 hirOp, lowerExpr(u.operand()), tree.textOf(u.operandSpan()), metaOf(u));
     }
 
     private HirExpr lowerBinary(TypedExpr.BinaryOp bin) {
+        if (lowering.tensorPlan(bin.nodeId()) != null) {
+            return TensorHirBuilder.lowerTensorBinary(this, bin, lowering.tensorPlan(bin.nodeId()));
+        }
         TypedLoweringData.OverloadDispatchTarget ovDispatch =
                 lowering.overloadDispatch(bin.nodeId());
         if (ovDispatch != null) {
@@ -1267,6 +1280,27 @@ public final class HirBuilder {
         HirExpr value = wrapJavaSam(lowerExpr(assign.rhs()), assign.nodeId());
         ExprMeta meta = metaOf(assign);
         HirVar v = hirVar(assign.binding());
+        org.babblelang.analysis.model.TensorCallPlan tPlan =
+                assign.compoundOp() != null ? lowering.tensorPlan(assign.nodeId()) : null;
+        if (tPlan != null) {
+            HirExpr cur =
+                    v != null
+                            ? new HirExpr.VarRead(v, meta)
+                            : new HirExpr.NameRead(assign.name(), false, false, meta);
+            HirExpr combined =
+                    new HirExpr.TensorOp(tPlan, cur, List.of(), List.of(value), false, meta);
+            if (v != null) {
+                return new HirExpr.VarAssign(
+                        v, null, combined, assign.name(), tree.textOf(assign.valueSpan()), meta);
+            }
+            return new HirExpr.NameAssign(
+                    assign.name(),
+                    null,
+                    combined,
+                    assign.name(),
+                    tree.textOf(assign.valueSpan()),
+                    meta);
+        }
         if (v != null) {
             return new HirExpr.VarAssign(
                     v,

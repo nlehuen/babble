@@ -664,6 +664,34 @@ public sealed interface Type {
         }
     }
 
+    /**
+     * Mutable typed tensor builder returned by {@code (tensor of (...)).builder()} ({@code
+     * BIP033-D8}).
+     */
+    record TensorBuilder(Type element, TensorShape shape) implements Type {
+        public TensorBuilder {
+            shape = shape != null ? shape : TensorShape.SCALAR;
+        }
+
+        @Override
+        public String toString() {
+            return "TensorBuilder of (" + element + ", " + shape.format() + ")";
+        }
+    }
+
+    /**
+     * Uninvoked method/factory reference on {@code tensor}, {@code tensor of (...)}, a tensor
+     * value, or a {@link TensorBuilder} ({@code BIP033}). Resolved at call sites by {@code
+     * TensorCallTyping}.
+     */
+    record TensorMethod(Type receiver, String name, TensorShape explicitShape, Type explicitDType)
+            implements Type {
+        @Override
+        public String toString() {
+            return receiver + "." + name;
+        }
+    }
+
     /** Type-level dimension argument wrapping a {@link TensorShape.DimExpr} ({@code BIP033}). */
     record DimArg(TensorShape.DimExpr dim, String label) implements Type {
         public DimArg(TensorShape.DimExpr dim) {

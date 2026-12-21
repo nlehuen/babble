@@ -968,6 +968,7 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
             case TypedExpr.NewBabble nb -> calls.evalCall(nb);
             case TypedExpr.ArrayNew an -> calls.evalCall(an);
             case TypedExpr.CollectionNew cn -> calls.evalCall(cn);
+            case TypedExpr.TensorOp to -> TensorEffectAnalyzer.evalTensorOp(ec, this, to);
             case TypedExpr.If ifExpr -> evalIf(ifExpr);
             case TypedExpr.Match matchExpr -> MatchEffectAnalyzer.evalMatch(this, matchExpr);
             case TypedExpr.While whileExpr -> evalWhile(whileExpr);
@@ -1071,6 +1072,9 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
         }
         EvalResult opEval = eval(un.operand());
         Type opType = effectiveType(un.operand());
+        if (opType instanceof Type.Tensor) {
+            return TensorEffectAnalyzer.evalTensorOperator(this, un);
+        }
         if (opType != Type.ERROR && !hasPriorDiagnostic(un)) {
             String opMethod =
                     un.op() == TypedExpr.UnaryKind.BIT_NOT ? Operators.BIT_NOT : Operators.NEGATE;

@@ -1173,6 +1173,14 @@ public final class WasmProgramLinker {
                 walkExpr(a.receiver(), visitor);
                 for (HirExpr x : a.args()) walkExpr(x, visitor);
             }
+            case HirExpr.TensorOp to -> {
+                if (to.target() != null) walkExpr(to.target(), visitor);
+                for (HirExpr x : to.dims()) walkExpr(x, visitor);
+                for (HirExpr x : to.args()) walkExpr(x, visitor);
+            }
+            case HirExpr.TensorFusedKernel fk -> {
+                for (HirExpr x : fk.inputs()) walkExpr(x, visitor);
+            }
             case HirExpr.SpreadAdapt s -> walkExpr(s.value(), visitor);
             case HirExpr.TypeApply t -> walkExpr(t.inner(), visitor);
             case HirExpr.Is i -> walkExpr(i.left(), visitor);
@@ -1716,6 +1724,14 @@ public final class WasmProgramLinker {
             case HirExpr.ArrayOp a -> {
                 collectOverloadMetas(a.receiver(), out);
                 for (HirExpr x : a.args()) collectOverloadMetas(x, out);
+            }
+            case HirExpr.TensorOp to -> {
+                if (to.target() != null) collectOverloadMetas(to.target(), out);
+                for (HirExpr x : to.dims()) collectOverloadMetas(x, out);
+                for (HirExpr x : to.args()) collectOverloadMetas(x, out);
+            }
+            case HirExpr.TensorFusedKernel fk -> {
+                for (HirExpr x : fk.inputs()) collectOverloadMetas(x, out);
             }
             case HirExpr.SpreadAdapt s -> collectOverloadMetas(s.value(), out);
             case HirExpr.TypeApply t -> collectOverloadMetas(t.inner(), out);

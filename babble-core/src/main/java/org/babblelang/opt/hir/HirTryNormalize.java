@@ -190,6 +190,43 @@ public final class HirTryNormalize {
                 }
                 yield c;
             }
+            case HirExpr.TensorOp to -> {
+                if ((to.target() != null && containsTryOrLoop(to.target()))
+                        || anyContainsTryOrLoop(to.dims())
+                        || anyContainsTryOrLoop(to.args())) {
+                    Spill s = new Spill(ownerId, nextVarId);
+                    HirExpr nt = to.target() != null ? s.hoist(to.target()) : null;
+                    List<HirExpr> nd =
+                            to.dims().isEmpty()
+                                    ? to.dims()
+                                    : s.hoistPrefix(to.dims(), to.dims().size() - 1);
+                    List<HirExpr> na =
+                            to.args().isEmpty()
+                                    ? to.args()
+                                    : s.hoistPrefix(to.args(), to.args().size() - 1);
+                    yield s.wrap(
+                            new HirExpr.TensorOp(
+                                    to.plan(), nt, nd, na, to.reuseFirstUnique(), to.meta()),
+                            to.meta());
+                }
+                yield to;
+            }
+            case HirExpr.TensorFusedKernel fk -> {
+                int lastTry = lastTryIndex(fk.inputs());
+                if (lastTry >= 0) {
+                    Spill s = new Spill(ownerId, nextVarId);
+                    List<HirExpr> ni = s.hoistPrefix(fk.inputs(), lastTry);
+                    yield s.wrap(
+                            new HirExpr.TensorFusedKernel(
+                                    fk.dtypeName(),
+                                    fk.steps(),
+                                    ni,
+                                    fk.reuseFirstUnique(),
+                                    fk.meta()),
+                            fk.meta());
+                }
+                yield fk;
+            }
             case HirExpr.ArrayOp op -> {
                 int lastTry = lastTryIndex(op.args());
                 if (lastTry >= 0) {
@@ -735,6 +772,11 @@ public final class HirTryNormalize {
             case HirExpr.ArrayCreate c -> anyContainsTryOrLoop(c.args());
             case HirExpr.ArrayOp op ->
                     containsTryOrLoop(op.receiver()) || anyContainsTryOrLoop(op.args());
+            case HirExpr.TensorOp to ->
+                    (to.target() != null && containsTryOrLoop(to.target()))
+                            || anyContainsTryOrLoop(to.dims())
+                            || anyContainsTryOrLoop(to.args());
+            case HirExpr.TensorFusedKernel fk -> anyContainsTryOrLoop(fk.inputs());
             case HirExpr.CoreCollectionCall c -> anyCallArgContainsTryOrLoop(c.args());
             case HirExpr.SuperCall c -> anyCallArgContainsTryOrLoop(c.args());
             case HirExpr.SelfRecurseCall c -> anyContainsTryOrLoop(c.args());

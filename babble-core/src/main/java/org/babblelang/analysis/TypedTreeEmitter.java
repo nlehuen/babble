@@ -234,6 +234,15 @@ final class TypedTreeEmitter {
                 tree.lowering().markLogicRightNarrowed(nid);
             }
         }
+        for (Map.Entry<ParserRuleContext, org.babblelang.analysis.model.TensorCallPlan> e :
+                results.tensorPlans.entrySet()) {
+            astLowering.setTensorPlan(e.getKey(), e.getValue());
+            TypedExpr ex = exprByCtx.get(e.getKey());
+            if (ex != null) {
+                int nid = ex instanceof TypedExpr.Widen w ? w.expr().nodeId() : ex.nodeId();
+                tree.lowering().setTensorPlan(nid, e.getValue());
+            }
+        }
         results.typedTree = tree;
         results.callableIds = callableIds;
         results.declBindings = declBindings;

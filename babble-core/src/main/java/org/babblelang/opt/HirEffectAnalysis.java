@@ -427,6 +427,26 @@ public final class HirEffectAnalysis {
                 }
                 yield IrEffect.PURE_MAY_THROW;
             }
+            case HirExpr.TensorOp to -> {
+                if (to.plan() == null) {
+                    yield IrEffect.IMPURE_THROW;
+                }
+                yield switch (to.plan().kind()) {
+                    case META_RANK,
+                            META_SIZE,
+                            META_SHAPE,
+                            META_DTYPE,
+                            META_IS_CONTIGUOUS,
+                            VIEW_RELABEL ->
+                            hasCheck ? IrEffect.PURE_MAY_THROW : IrEffect.PURE_NOTHROW;
+                    case BUILDER_SET, BUILDER_FILL, BUILDER_BUILD, OP_WITH_DIMS, FACTORY_RAND ->
+                            IrEffect.IMPURE_THROW;
+                    default ->
+                            to.reuseFirstUnique() ? IrEffect.IMPURE_THROW : IrEffect.PURE_MAY_THROW;
+                };
+            }
+            case HirExpr.TensorFusedKernel fk ->
+                    fk.reuseFirstUnique() ? IrEffect.IMPURE_THROW : IrEffect.PURE_MAY_THROW;
             case HirExpr.Unary u -> {
                 if (u.op() == HirExpr.UnaryOp.NOT) {
                     yield hasCheck ? IrEffect.PURE_MAY_THROW : IrEffect.PURE_NOTHROW;
@@ -759,6 +779,8 @@ public final class HirEffectAnalysis {
             case HirExpr.EnumConstRef ignored -> true;
             case HirExpr.DirectNew ignored -> true;
             case HirExpr.ArrayCreate ignored -> true;
+            case HirExpr.TensorOp ignored -> true;
+            case HirExpr.TensorFusedKernel ignored -> true;
             case HirExpr.Range ignored -> true;
             case HirExpr.Narrow n ->
                     n.narrowKind() == HirExpr.NarrowKind.NON_NULL

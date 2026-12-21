@@ -173,6 +173,9 @@ final class CallSolver {
         if (callee instanceof Type.ArrayOfFactory af) {
             return collections.arrayOfCall(af, ctx, expected);
         }
+        if (callee instanceof Type.TensorMethod tm) {
+            return TensorCallTyping.call(checker, tm, ctx, expected);
+        }
         if (callee instanceof Type.Overloaded overloaded) {
             return overloads.overloadedCall(overloaded, arguments, ctx, expected);
         }
@@ -1569,6 +1572,9 @@ final class CallSolver {
             Map<Type.TypeVar, Type> retHints,
             List<Type> paramPatterns,
             List<BabbleParser.ExpressionContext> argExprs) {
+        if (!TensorCallSolver.resolveDeferredDimEqs(store, checker.activeDimConstraints())) {
+            return null;
+        }
         Map<Type.TypeVar, Type> inferred =
                 coalesceAndApplyDoubleWidening(variables, store, retHints, paramPatterns, argExprs);
         return inferred.keySet().containsAll(variables) ? inferred : null;

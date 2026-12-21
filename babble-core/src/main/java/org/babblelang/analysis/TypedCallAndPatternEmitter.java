@@ -187,6 +187,22 @@ final class TypedCallAndPatternEmitter {
                     b.span(ctx),
                     b.origin(ctx));
         }
+        if (calleeType instanceof Type.TensorMethod) {
+            org.babblelang.analysis.model.TensorCallPlan plan = b.results.tensorPlans.get(ctx);
+            TypedExpr recv = null;
+            BabbleParser.NonOrExprContext base = ctx.nonOrExpr();
+            if (base instanceof BabbleParser.TypeApplyContext ta) {
+                base = ta.nonOrExpr();
+            }
+            if (base instanceof BabbleParser.SelectorContext sel && sel.nonOrExpr() != null) {
+                Type rt = b.typeOf(sel.nonOrExpr());
+                if (rt instanceof Type.Tensor || rt instanceof Type.TensorBuilder) {
+                    recv = b.buildExpr(sel.nonOrExpr());
+                }
+            }
+            return new TypedExpr.TensorOp(
+                    b.nextNodeId++, recv, plan, args, callType, b.span(ctx), b.origin(ctx));
+        }
         if (calleeType instanceof Type.CoreCollection cc) {
             if ("array".equals(cc.kind())) {
                 Type elem = cc.typeArguments().isEmpty() ? Type.ANY : cc.typeArguments().get(0);

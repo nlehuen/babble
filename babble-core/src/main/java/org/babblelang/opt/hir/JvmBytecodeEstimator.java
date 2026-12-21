@@ -805,6 +805,14 @@ final class JvmBytecodeEstimator {
                                             : 6 + 4 * c.args().size())
                                     + sumExprs(c.args(), env);
                     case HirExpr.ArrayOp op -> estimateArrayOpBytes(op, env);
+                    case HirExpr.TensorOp to ->
+                            12
+                                    + (to.target() != null
+                                            ? estimateExpr(to.target(), false, env)
+                                            : 0)
+                                    + sumExprs(to.dims(), env)
+                                    + sumExprs(to.args(), env);
+                    case HirExpr.TensorFusedKernel fk -> 24 + sumExprs(fk.inputs(), env);
                     case HirExpr.Unary u ->
                             (u.meta().kind().isPrimitive()
                                             ? (u.op() == HirExpr.UnaryOp.NEGATE ? 1 : 3)

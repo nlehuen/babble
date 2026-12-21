@@ -278,6 +278,22 @@ public final class HirTreeRewrite {
                                 na,
                                 c.meta());
             }
+            case HirExpr.TensorOp to -> {
+                HirExpr nt = to.target() != null ? fn.apply(to.target()) : null;
+                List<HirExpr> nd = rewriteList(to.dims(), fn);
+                List<HirExpr> na = rewriteList(to.args(), fn);
+                yield (nt == to.target() && nd == to.dims() && na == to.args())
+                        ? to
+                        : new HirExpr.TensorOp(
+                                to.plan(), nt, nd, na, to.reuseFirstUnique(), to.meta());
+            }
+            case HirExpr.TensorFusedKernel fk -> {
+                List<HirExpr> ni = rewriteList(fk.inputs(), fn);
+                yield ni == fk.inputs()
+                        ? fk
+                        : new HirExpr.TensorFusedKernel(
+                                fk.dtypeName(), fk.steps(), ni, fk.reuseFirstUnique(), fk.meta());
+            }
             case HirExpr.ArrayOp op -> {
                 HirExpr nr = fn.apply(op.receiver());
                 List<HirExpr> na = rewriteList(op.args(), fn);
@@ -888,6 +904,17 @@ public final class HirTreeRewrite {
                             c.componentClass(),
                             c.args(),
                             meta);
+            case HirExpr.TensorOp to ->
+                    new HirExpr.TensorOp(
+                            to.plan(),
+                            to.target(),
+                            to.dims(),
+                            to.args(),
+                            to.reuseFirstUnique(),
+                            meta);
+            case HirExpr.TensorFusedKernel fk ->
+                    new HirExpr.TensorFusedKernel(
+                            fk.dtypeName(), fk.steps(), fk.inputs(), fk.reuseFirstUnique(), meta);
             case HirExpr.ArrayOp op ->
                     new HirExpr.ArrayOp(
                             op.kind(),

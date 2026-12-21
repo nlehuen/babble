@@ -201,6 +201,9 @@ public final class DimAlgebra {
             bindings.put(pv.var(), simplify(actual));
             return true;
         }
+        if (!bindings.isEmpty()) {
+            pattern = substituteDimMap(pattern, bindings);
+        }
         OptionalLong actualConst = tryConstEval(actual);
         if (actualConst.isPresent()) {
             long c = actualConst.getAsLong();

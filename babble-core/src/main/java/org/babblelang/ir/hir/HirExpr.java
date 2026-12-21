@@ -32,6 +32,8 @@ public sealed interface HirExpr
                 HirExpr.JavaFieldGet,
                 HirExpr.ArrayCreate,
                 HirExpr.ArrayOp,
+                HirExpr.TensorOp,
+                HirExpr.TensorFusedKernel,
                 HirExpr.ModuleExportGet,
                 HirExpr.DynamicSelect,
                 HirExpr.Unary,
@@ -1536,6 +1538,56 @@ public sealed interface HirExpr
      * ({@code BIP039-D4}).
      */
     record Widen(HirExpr operand, int wideningRank, ExprMeta meta) implements HirExpr {}
+
+    /**
+     * Structured tensor factory, view, elementwise, reduction, contraction, update, or builder
+     * operation ({@code BIP033-P3}–{@code P5}).
+     */
+    record TensorOp(
+            org.babblelang.analysis.model.TensorCallPlan plan,
+            HirExpr target,
+            List<HirExpr> dims,
+            List<HirExpr> args,
+            boolean reuseFirstUnique,
+            ExprMeta meta)
+            implements HirExpr {
+        public TensorOp {
+            dims = dims != null ? List.copyOf(dims) : List.of();
+            args = args != null ? List.copyOf(args) : List.of();
+        }
+
+        public TensorOp withReuse(boolean reuse) {
+            return reuse == reuseFirstUnique
+                    ? this
+                    : new TensorOp(plan, target, dims, args, reuse, meta);
+        }
+    }
+
+    /** One elementwise instruction inside a fused tensor kernel ({@code BIP033-P5}). */
+    record FusedTensorStep(String op, int leftRef, int rightRef, boolean isUnary) {}
+
+    /**
+     * Fused chain of elementwise tensor operations emitted by {@code TensorFusionPass} ({@code
+     * BIP033-P5}), lowered to a single tight loop with zero intermediate allocations.
+     */
+    record TensorFusedKernel(
+            String dtypeName,
+            List<FusedTensorStep> steps,
+            List<HirExpr> inputs,
+            boolean reuseFirstUnique,
+            ExprMeta meta)
+            implements HirExpr {
+        public TensorFusedKernel {
+            steps = List.copyOf(steps);
+            inputs = List.copyOf(inputs);
+        }
+
+        public TensorFusedKernel withReuse(boolean reuse) {
+            return reuse == reuseFirstUnique
+                    ? this
+                    : new TensorFusedKernel(dtypeName, steps, inputs, reuse, meta);
+        }
+    }
 
     // ---------------------------------------------------------------- optimization barrier
 

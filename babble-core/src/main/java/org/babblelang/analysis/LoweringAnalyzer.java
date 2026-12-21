@@ -961,6 +961,24 @@ final class LoweringAnalyzer {
             }
             return "java|" + array + "|" + JavaTypeBridge.checkedArrayClass(array).getName();
         }
+        if (type instanceof Type.Tensor tensor) {
+            String dt = TensorTypes.dtypeNameOf(tensor.element());
+            String dtStr = dt != null ? dt : "*";
+            if (!tensor.shape().isFixedRank()) {
+                return "tensor|" + tensor + "|" + dtStr + ":-1:";
+            }
+            StringBuilder dims = new StringBuilder();
+            int rank = tensor.shape().fixedRank();
+            for (int i = 0; i < rank; i++) {
+                if (i > 0) dims.append(',');
+                var ax =
+                        (org.babblelang.analysis.model.TensorShape.ShapeItem.Axis)
+                                tensor.shape().items().get(i);
+                var c = DimAlgebra.tryConstEval(ax.dim());
+                dims.append(c.isPresent() ? c.getAsLong() : -1);
+            }
+            return "tensor|" + tensor + "|" + dtStr + ":" + rank + ":" + dims;
+        }
         return null;
     }
 

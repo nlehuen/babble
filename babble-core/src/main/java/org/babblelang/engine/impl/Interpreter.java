@@ -1001,6 +1001,10 @@ public class Interpreter extends BabbleBaseVisitor<Object> {
         Object a = visit(ctx.left);
         Object b = visit(ctx.right);
         setLast(ctx);
+        org.babblelang.analysis.model.TensorCallPlan tPlan = scopes.lowering().tensorPlan(ctx);
+        if (tPlan != null) {
+            return InterpreterTensorOps.executeBinary(tPlan, a, b);
+        }
 
         String method = Operators.method(ctx.op.getText());
         if (method != null && BabbleObjects.isInstance(a)) {
@@ -1110,6 +1114,10 @@ public class Interpreter extends BabbleBaseVisitor<Object> {
         }
         Object value = visit(ctx.operand);
         setLast(ctx);
+        org.babblelang.analysis.model.TensorCallPlan tPlan = scopes.lowering().tensorPlan(ctx);
+        if (tPlan != null) {
+            return InterpreterTensorOps.executeUnary(tPlan, value);
+        }
         if (BabbleObjects.isInstance(value)) {
             return operatorCall(value, Operators.NEGATE, ctx.operand.getText(), null, null, ctx);
         }
@@ -1120,6 +1128,10 @@ public class Interpreter extends BabbleBaseVisitor<Object> {
     public Object visitBitNot(BabbleParser.BitNotContext ctx) {
         Object value = visit(ctx.operand);
         setLast(ctx);
+        org.babblelang.analysis.model.TensorCallPlan tPlan = scopes.lowering().tensorPlan(ctx);
+        if (tPlan != null) {
+            return InterpreterTensorOps.executeUnary(tPlan, value);
+        }
         if (BabbleObjects.isInstance(value)) {
             return operatorCall(value, Operators.BIT_NOT, ctx.operand.getText(), null, null, ctx);
         }
@@ -1397,7 +1409,11 @@ public class Interpreter extends BabbleBaseVisitor<Object> {
             Object current = operator == null ? null : namespace().lookup(name);
             Object value = visit(ctx.value);
             if (operator != null) {
-                value = compound(ctx, operator, current, value);
+                org.babblelang.analysis.model.TensorCallPlan tp = scopes.lowering().tensorPlan(ctx);
+                value =
+                        tp != null
+                                ? InterpreterTensorOps.executeBinary(tp, current, value)
+                                : compound(ctx, operator, current, value);
             }
             setLast(ctx);
             value = widen(ctx, value);
@@ -1572,6 +1588,11 @@ public class Interpreter extends BabbleBaseVisitor<Object> {
     @Override
     public Object visitCall(BabbleParser.CallContext ctx) {
         setLast(ctx);
+        org.babblelang.analysis.model.TensorCallPlan tPlan = scopes.lowering().tensorPlan(ctx);
+        if (tPlan != null) {
+            Object res = InterpreterTensorOps.executeCall(this, ctx, tPlan);
+            return Types.check(res, scopes.lowering().checkedType(ctx));
+        }
         LoweringTargets.ArrayCreationTarget arrCreate = scopes.lowering().arrayCreationTarget(ctx);
         if (arrCreate != null) {
             Object[] args = arguments(ctx);

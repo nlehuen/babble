@@ -118,6 +118,8 @@ public final class TypedLoweringData {
     private final Map<Integer, LoweringTargets.ArrayOpTarget> arrayOpTargets = new HashMap<>();
     private final Map<Integer, LoweringTargets.MembershipTarget> exprMembershipTargets =
             new HashMap<>();
+    private final Map<Integer, org.babblelang.analysis.model.TensorCallPlan> tensorPlans =
+            new HashMap<>();
     private final Map<Integer, LoweringTargets.FunctionSignature> babbleCallSignatures =
             new HashMap<>();
     private final Map<Integer, Integer> babbleCallTargets = new HashMap<>();
@@ -778,5 +780,13 @@ public final class TypedLoweringData {
 
     public List<Class<?>> javaInterfaces(int typeDeclId) {
         return javaInterfaces.getOrDefault(typeDeclId, List.of());
+    }
+
+    public void setTensorPlan(int nodeId, org.babblelang.analysis.model.TensorCallPlan plan) {
+        putNonNull(tensorPlans, nodeId, plan);
+    }
+
+    public org.babblelang.analysis.model.TensorCallPlan tensorPlan(int nodeId) {
+        return tensorPlans.get(nodeId);
     }
 }

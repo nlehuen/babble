@@ -787,6 +787,26 @@ final class HirNameInitAnalysis {
                                     na,
                                     c.meta());
                 }
+                case HirExpr.TensorOp to -> {
+                    HirExpr nt = to.target() != null ? rewriteExpr(to.target(), guaranteed) : null;
+                    List<HirExpr> nd = rewriteList(to.dims(), guaranteed);
+                    List<HirExpr> na = rewriteList(to.args(), guaranteed);
+                    yield (nt == to.target() && nd == to.dims() && na == to.args())
+                            ? to
+                            : new HirExpr.TensorOp(
+                                    to.plan(), nt, nd, na, to.reuseFirstUnique(), to.meta());
+                }
+                case HirExpr.TensorFusedKernel fk -> {
+                    List<HirExpr> ni = rewriteList(fk.inputs(), guaranteed);
+                    yield ni == fk.inputs()
+                            ? fk
+                            : new HirExpr.TensorFusedKernel(
+                                    fk.dtypeName(),
+                                    fk.steps(),
+                                    ni,
+                                    fk.reuseFirstUnique(),
+                                    fk.meta());
+                }
                 case HirExpr.ArrayOp op -> {
                     HirExpr nr = fn.apply(op.receiver());
                     List<HirExpr> na = rewriteList(op.args(), guaranteed);

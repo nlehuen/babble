@@ -173,9 +173,16 @@ sumTo(1000, 0)
 
 A runtime tensor operation, dynamic `as tensor of (...)` narrowing, or memory-mapped view encountered a shape, rank, dtype, or element-count mismatch (`TensorShapeException`).
 
+### Broken example
+
+```babble fail=E0611
+def d: tensor of (float, dyn) = (tensor of (float, 2)).ones()
+d as tensor of (float, 3)
+```
+
 ### Fixed example
 
 ```babble ok
-def ok = fn (x: int): int -> ( x )
-ok(1)
+def d: tensor of (float, dyn) = (tensor of (float, 2)).ones()
+(d as tensor of (float, 2)).dim(0)
 ```

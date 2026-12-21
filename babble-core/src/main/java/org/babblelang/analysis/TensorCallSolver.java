@@ -239,6 +239,12 @@ final class TensorCallSolver {
                 }
             }
             if (!DimAlgebra.unify(target.dim(), src.dim(), dimMap, constraints)) {
+                // Defer multi-variable compound equations (e.g. H * D == 12) until later
+                // parameters bind one of the factors.
+                if (countUnboundSolvingDims(store, target.dim()) > 1) {
+                    store.addDeferredDimEq(target.dim(), src.dim());
+                    return true;
+                }
                 return false;
             }
             for (Map.Entry<Type.TypeVar, DimExpr> e : dimMap.entrySet()) {
@@ -251,6 +257,82 @@ final class TensorCallSolver {
             return true;
         }
         return TensorTypeAlgebra.checkAxisSubtype(src, target, constraints).ok();
+    }
+
+    /**
+     * Resolves deferred multi-variable dimension equations (e.g. {@code H * D == 12} after {@code H
+     * = 3} is learned from another parameter) in a fixed-point loop.
+     */
+    static boolean resolveDeferredDimEqs(ConstraintStore store, List<DimConstraint> constraints) {
+        List<ConstraintStore.DimEquation> eqs = store.deferredDimEqs();
+        if (eqs.isEmpty()) {
+            return true;
+        }
+        List<ConstraintStore.DimEquation> pending = new ArrayList<>(eqs);
+        boolean progress = true;
+        while (progress && !pending.isEmpty()) {
+            progress = false;
+            Map<Type.TypeVar, DimExpr> dimMap = new LinkedHashMap<>();
+            for (Type.TypeVar sv : store.solving()) {
+                if (sv.isDim() && store.lower(sv) instanceof Type.DimArg da) {
+                    dimMap.put(sv, da.dim());
+                }
+            }
+            List<ConstraintStore.DimEquation> remaining = new ArrayList<>();
+            for (ConstraintStore.DimEquation eq : pending) {
+                Map<Type.TypeVar, DimExpr> copy = new LinkedHashMap<>(dimMap);
+                if (DimAlgebra.unify(eq.target(), eq.actual(), copy, constraints)) {
+                    for (Map.Entry<Type.TypeVar, DimExpr> e : copy.entrySet()) {
+                        if (store.isSolving(e.getKey()) && store.lower(e.getKey()) == null) {
+                            if (!store.setExact(e.getKey(), new Type.DimArg(e.getValue(), null))) {
+                                return false;
+                            }
+                            dimMap.put(e.getKey(), e.getValue());
+                            progress = true;
+                        }
+                    }
+                } else {
+                    remaining.add(eq);
+                }
+            }
+            pending = remaining;
+        }
+        return pending.isEmpty();
+    }
+
+    private static int countUnboundSolvingDims(ConstraintStore store, DimExpr expr) {
+        java.util.Set<Type.TypeVar> vars = new java.util.HashSet<>();
+        collectUnboundSolvingDims(store, expr, vars);
+        return vars.size();
+    }
+
+    private static void collectUnboundSolvingDims(
+            ConstraintStore store, DimExpr expr, java.util.Set<Type.TypeVar> out) {
+        switch (expr) {
+            case DimExpr.Var v -> {
+                if (store.isSolving(v.var()) && store.lower(v.var()) == null) {
+                    out.add(v.var());
+                }
+            }
+            case DimExpr.Add a -> {
+                collectUnboundSolvingDims(store, a.left(), out);
+                collectUnboundSolvingDims(store, a.right(), out);
+            }
+            case DimExpr.Sub s -> {
+                collectUnboundSolvingDims(store, s.left(), out);
+                collectUnboundSolvingDims(store, s.right(), out);
+            }
+            case DimExpr.Mul m -> {
+                collectUnboundSolvingDims(store, m.left(), out);
+                collectUnboundSolvingDims(store, m.right(), out);
+            }
+            case DimExpr.Div d -> {
+                collectUnboundSolvingDims(store, d.left(), out);
+                collectUnboundSolvingDims(store, d.right(), out);
+            }
+            case DimExpr.Const ignored -> {}
+            case DimExpr.Dyn ignored -> {}
+        }
     }
 
     private static boolean bindDimVar(

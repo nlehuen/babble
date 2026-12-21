@@ -178,6 +178,22 @@ public final class HirRewriter {
                                 na,
                                 c.meta());
             }
+            case HirExpr.TensorOp to -> {
+                HirExpr nt = to.target() != null ? transform.apply(to.target()) : null;
+                List<HirExpr> nd = rewriteList(to.dims(), transform);
+                List<HirExpr> na = rewriteList(to.args(), transform);
+                yield (nt == to.target() && nd == to.dims() && na == to.args())
+                        ? to
+                        : new HirExpr.TensorOp(
+                                to.plan(), nt, nd, na, to.reuseFirstUnique(), to.meta());
+            }
+            case HirExpr.TensorFusedKernel fk -> {
+                List<HirExpr> ni = rewriteList(fk.inputs(), transform);
+                yield ni == fk.inputs()
+                        ? fk
+                        : new HirExpr.TensorFusedKernel(
+                                fk.dtypeName(), fk.steps(), ni, fk.reuseFirstUnique(), fk.meta());
+            }
             case HirExpr.ArrayOp op -> {
                 HirExpr nr = transform.apply(op.receiver());
                 List<HirExpr> na = rewriteList(op.args(), transform);
