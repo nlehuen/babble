@@ -39,13 +39,43 @@ final class TensorMethodTyping {
             case "rank" -> {
                 TensorCallTyping.requireArgCount(checker, name, args, 0, 0, ctx);
                 checker.walk.tensorPlans.put(
-                        ctx, TensorCallPlan.simple(OpKind.META_RANK, dt, false));
+                        ctx,
+                        new TensorCallPlan(
+                                OpKind.META_RANK,
+                                null,
+                                dt,
+                                null,
+                                t.shape(),
+                                null,
+                                null,
+                                null,
+                                false,
+                                false,
+                                false,
+                                false,
+                                false,
+                                false));
                 yield Type.INT;
             }
             case "size" -> {
                 TensorCallTyping.requireArgCount(checker, name, args, 0, 0, ctx);
                 checker.walk.tensorPlans.put(
-                        ctx, TensorCallPlan.simple(OpKind.META_SIZE, dt, false));
+                        ctx,
+                        new TensorCallPlan(
+                                OpKind.META_SIZE,
+                                null,
+                                dt,
+                                null,
+                                t.shape(),
+                                null,
+                                null,
+                                null,
+                                false,
+                                false,
+                                false,
+                                false,
+                                false,
+                                false));
                 yield Type.LONG;
             }
             case "shape" -> {
@@ -57,7 +87,22 @@ final class TensorMethodTyping {
             case "dtype" -> {
                 TensorCallTyping.requireArgCount(checker, name, args, 0, 0, ctx);
                 checker.walk.tensorPlans.put(
-                        ctx, TensorCallPlan.simple(OpKind.META_DTYPE, dt, false));
+                        ctx,
+                        new TensorCallPlan(
+                                OpKind.META_DTYPE,
+                                null,
+                                dt,
+                                null,
+                                t.shape(),
+                                null,
+                                null,
+                                null,
+                                false,
+                                false,
+                                false,
+                                false,
+                                false,
+                                false));
                 yield Type.STRING;
             }
             case "isContiguous" -> {
@@ -182,7 +227,7 @@ final class TensorMethodTyping {
                         ctx,
                         new TensorCallPlan(
                                 OpKind.OP_CAST,
-                                null,
+                                dt,
                                 targetDt,
                                 null,
                                 t.shape(),

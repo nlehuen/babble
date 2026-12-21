@@ -18,6 +18,7 @@ import org.babblelang.opt.hir.HirTryNormalize;
 import org.babblelang.opt.hir.InlinePass;
 import org.babblelang.opt.hir.PipelineRewritePass;
 import org.babblelang.opt.hir.ScalarReplacePass;
+import org.babblelang.opt.hir.TensorOptPass;
 
 /**
  * Bounded fixed-point Nanopass driver over {@link HirModule} ({@code BIP014-I2}, {@code BIP039}).
@@ -39,6 +40,7 @@ public final class PassManager {
                     new HirEGraphSimplifyPass(),
                     new InlinePass(),
                     new ScalarReplacePass(),
+                    new TensorOptPass(),
                     new FbipReusePass(),
                     new HirDcePass(),
                     new HirLicmPass(),
@@ -52,6 +54,7 @@ public final class PassManager {
                     new org.babblelang.opt.hir.HirArrayIdiomPass(),
                     new InlinePass(),
                     new ScalarReplacePass(),
+                    new TensorOptPass(),
                     new FbipReusePass(),
                     new HirDcePass(),
                     new HirLicmPass(),

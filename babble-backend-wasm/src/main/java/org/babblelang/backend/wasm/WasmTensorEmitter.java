@@ -129,8 +129,10 @@ final class WasmTensorEmitter {
             }
             case META_SIZE -> {
                 emitTensor(op.target());
-                c.structGet(ts.tensorType, 1).call(core.fnTotalSize);
-                ctx.stackKind = PrimitiveKind.INT;
+                c.structGet(ts.tensorType, 1)
+                        .call(core.fnTotalSize)
+                        .op(WasmInstr.SimpleOp.I64_EXTEND_I32_S);
+                ctx.stackKind = PrimitiveKind.LONG;
                 return;
             }
             case META_DIM -> {
