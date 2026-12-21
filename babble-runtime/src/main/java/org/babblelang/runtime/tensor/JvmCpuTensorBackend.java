@@ -621,12 +621,19 @@ public final class JvmCpuTensorBackend implements TensorBackend {
         TensorStorage outStore = TensorStorage.allocateDense(outDType, outTotal);
 
         // Fast path: quantized / mmap weight matrix B transposed as [N, K] (contiguous rows of K)
-        // accessed via b2 = w.transpose(0, 1) -> strides[last-2] == 1, strides[last-1] == K!
+        // accessed via b2 = w.transpose(0, 1) -> strides[last-2] == 1, strides[last-1] == K,
+        // or symmetric left-operand quantized weight matrix A [M, K] -> strides[0] == K, strides[1]
+        // == 1 (BIP075-D3).
         if (b2.storage().format().isMmap()
                 && sB.length == 2
                 && b2.stridesInternal()[0] == 1L
                 && b2.stridesInternal()[1] == (long) k) {
             matmulFusedQuantizedTransposed(a2, b2, batchOut, batchTotal, m, k, n, outStore);
+        } else if (a2.storage().format().isMmap()
+                && sA.length == 2
+                && a2.stridesInternal()[0] == (long) k
+                && a2.stridesInternal()[1] == 1L) {
+            matmulFusedQuantizedLeft(a2, b2, batchOut, batchTotal, m, k, n, outStore);
         } else if (outDType == DType.FLOAT
                 && (accumDType == null || accumDType == DType.FLOAT)
                 && a2.storage().isMutableDenseArray()
@@ -721,6 +728,102 @@ public final class JvmCpuTensorBackend implements TensorBackend {
                                         wRowStart,
                                         aFloat,
                                         aBatchOff + row * k,
+                                        k);
+                        outStore.setFloat(outBatchOff + row * n + col, dot);
+                    }
+                }
+            }
+            incrementCoords(bCoords, batchOut);
+        }
+    }
+
+    private static void matmulFusedQuantizedLeft(
+            Tensor a2,
+            Tensor b2,
+            int[] batchOut,
+            int batchTotal,
+            int m,
+            int k,
+            int n,
+            TensorStorage outStore) {
+        MappedRegion region = a2.storage().mapped();
+        long baseByte = a2.storage().mappedByteOffset();
+        StorageFormat fmt = a2.storage().format();
+        long aElemOffset = a2.offset();
+
+        Tensor bContig = b2.contiguous();
+        int[] sB = bContig.shapeInternal();
+        int[] batchB = Arrays.copyOf(sB, sB.length - 2);
+        long[] bBatchStrides = broadcastBatchStrides(batchB, batchOut, (long) k * n);
+
+        float[] bFloat;
+        if (bContig.dtype() == DType.FLOAT && bContig.storage().isMutableDenseArray()) {
+            bFloat = bContig.storage().floatArray();
+        } else {
+            int bLen = (int) Tensor.elementCount(sB);
+            bFloat = new float[bLen];
+            for (int i = 0; i < bLen; i++) {
+                bFloat[i] = bContig.storage().getFloat(i);
+            }
+        }
+
+        long[] bCoords = new long[batchOut.length];
+        float[] bColBuf = n > 1 ? new float[n * k] : null;
+        for (int bi = 0; bi < batchTotal; bi++) {
+            int bBatchOff = (int) flatOffset(bCoords, bBatchStrides, 0L);
+            int outBatchOff = bi * m * n;
+            float[] rhs;
+            int rhsBase;
+            if (n == 1) {
+                rhs = bFloat;
+                rhsBase = bBatchOff;
+            } else {
+                for (int col = 0; col < n; col++) {
+                    int dst = col * k;
+                    for (int p = 0; p < k; p++) {
+                        bColBuf[dst + p] = bFloat[bBatchOff + p * n + col];
+                    }
+                }
+                rhs = bColBuf;
+                rhsBase = 0;
+            }
+            long work = (long) m * (long) n * (long) k;
+            if (work >= PARALLEL_WORK_THRESHOLD && m >= 64) {
+                final float[] fRhs = rhs;
+                final int fRhsBase = rhsBase;
+                final int fOutOff = outBatchOff;
+                ForkJoinPool.commonPool()
+                        .submit(() ->
+                                IntStream.range(0, m)
+                                        .parallel()
+                                        .forEach(row -> {
+                                            long wRowStart = aElemOffset + (long) row * k;
+                                            for (int col = 0; col < n; col++) {
+                                                float dot =
+                                                        QuantizationKernels.dotRowFloat(
+                                                                region,
+                                                                baseByte,
+                                                                fmt,
+                                                                wRowStart,
+                                                                fRhs,
+                                                                fRhsBase + col * k,
+                                                                k);
+                                                outStore.setFloat(fOutOff + row * n + col, dot);
+                                            }
+                                        }))
+                        .join();
+            } else {
+                for (int row = 0; row < m; row++) {
+                    long wRowStart = aElemOffset + (long) row * k;
+                    for (int col = 0; col < n; col++) {
+                        float dot =
+                                QuantizationKernels.dotRowFloat(
+                                        region,
+                                        baseByte,
+                                        fmt,
+                                        wRowStart,
+                                        rhs,
+                                        rhsBase + col * k,
                                         k);
                         outStore.setFloat(outBatchOff + row * n + col, dot);
                     }

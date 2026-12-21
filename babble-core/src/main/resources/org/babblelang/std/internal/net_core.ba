@@ -178,7 +178,9 @@ export def HttpRequest = record (
     method: string,
     url: string,
     headers: map of (string, string) = map(),
-    body: string? = null
+    body: string? = null,
+    followRedirects: bool = true,
+    readTimeoutMs: int = 15000
 )
 
 export def HttpResponse = class (
@@ -202,7 +204,31 @@ export def HttpResponse = class (
     def close = fn mut io (): void -> (null)
 )
 
+export def HttpStream = interface extends io.Reader, Closer (
+    def status: fn (): int
+    def headers: fn (): map of (string, string)
+    def contentLength: fn (): long
+)
+
+export def BytesHttpStream = class (
+    private def respStatus: int,
+    private def respHeaders: map of (string, string),
+    private def reader: mut io.BytesReader,
+    private def totalBytes: long
+) implements HttpStream (
+    def status = fn (): int -> (this.respStatus)
+    def headers = fn (): map of (string, string) -> (this.respHeaders)
+    def contentLength = fn (): long -> (this.totalBytes)
+
+    def read = fn mut io (buf: mut array of byte, offset: int = 0, len: int = -1): int -> (
+        this.reader.read(buf, offset, len)
+    )
+
+    def close = fn mut io (): void -> (this.reader.close())
+)
+
 export def HttpClient = interface (
     def send: fn io (req: HttpRequest): mut unique HttpResponse
+    def open: fn io (req: HttpRequest): mut unique HttpStream
     def get: fn io (url: string): mut unique HttpResponse
 )

@@ -451,6 +451,15 @@ public final class Tensor implements Iterable<Object> {
         TensorStorage outStore = TensorStorage.allocateDense(dtype(), total);
         if (contiguous && storage.isMutableDenseArray()) {
             copyDenseSlice(storage, (int) offset, outStore, total);
+        } else if (contiguous && dtype() == DType.FLOAT && storage.format().isMmap()) {
+            QuantizationKernels.dequantizeRow(
+                    storage.mapped(),
+                    storage.mappedByteOffset(),
+                    storage.format(),
+                    offset,
+                    total,
+                    outStore.floatArray(),
+                    0);
         } else {
             long[] coords = new long[shape.length];
             for (int i = 0; i < total; i++) {
