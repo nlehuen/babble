@@ -18,6 +18,8 @@ import org.babblelang.runtime.jvm.mmap.MappedRegion;
 public final class QuantizationKernels {
     private static final ValueLayout.OfShort SHORT_LE =
             ValueLayout.JAVA_SHORT_UNALIGNED.withOrder(ByteOrder.LITTLE_ENDIAN);
+    private static final ValueLayout.OfInt INT_LE =
+            ValueLayout.JAVA_INT_UNALIGNED.withOrder(ByteOrder.LITTLE_ENDIAN);
     private static final ValueLayout.OfFloat FLOAT_LE =
             ValueLayout.JAVA_FLOAT_UNALIGNED.withOrder(ByteOrder.LITTLE_ENDIAN);
 
@@ -92,12 +94,37 @@ public final class QuantizationKernels {
         }
     }
 
-    private static MemorySegment resolveSegment(MappedRegion r) {
+    /**
+     * Resolves a direct native or heap {@link MemorySegment} backing {@code r}, or {@code null}.
+     */
+    public static MemorySegment resolveSegment(MappedRegion r) {
         MemorySegment seg = r.nativeSegment();
         if (seg != null) {
             return seg;
         }
         return r instanceof HeapByteMappedRegion h ? h.heapSegment() : null;
+    }
+
+    /**
+     * Precomputes the sum of each 32-element sub-block of {@code x[xOffset..xOffset+k)} for {@code
+     * Q4_K}/{@code Q5_K} min-term elimination across all output rows, or {@code null} if {@code k}
+     * is not a multiple of 256.
+     */
+    public static float[] computeSubBlockSums(float[] x, int xOffset, int k) {
+        if (k <= 0 || k % 256 != 0) {
+            return null;
+        }
+        int numSubs = k / 32;
+        float[] sums = new float[numSubs];
+        for (int sb = 0; sb < numSubs; sb++) {
+            int base = xOffset + sb * 32;
+            float s = 0.0f;
+            for (int l = 0; l < 32; l++) {
+                s += x[base + l];
+            }
+            sums[sb] = s;
+        }
+        return sums;
     }
 
     /**
@@ -113,6 +140,23 @@ public final class QuantizationKernels {
             float[] x,
             int xOffset,
             int k) {
+        return dotRowFloat(region, baseByteOffset, format, rowStartElem, x, xOffset, k, null);
+    }
+
+    /**
+     * Overload of {@link #dotRowFloat} accepting optional precomputed 32-element activation sums
+     * ({@link #computeSubBlockSums}) to hoist {@code Q4_K}/{@code Q5_K} min-term summation out of
+     * the inner weight loop.
+     */
+    public static float dotRowFloat(
+            MappedRegion region,
+            long baseByteOffset,
+            StorageFormat format,
+            long rowStartElem,
+            float[] x,
+            int xOffset,
+            int k,
+            float[] xSubSums) {
         if (format == StorageFormat.DENSE_ARRAY) {
             throw new IllegalStateException("Not an mmap storage format");
         }
@@ -149,8 +193,10 @@ public final class QuantizationKernels {
             }
             case Q8_0 -> dotQ8_0(region, seg, baseByteOffset, rowStartElem, x, xOffset, k);
             case Q4_0 -> dotQ4_0(region, seg, baseByteOffset, rowStartElem, x, xOffset, k);
-            case Q4_K -> dotQ4_K(region, seg, baseByteOffset, rowStartElem, x, xOffset, k);
-            case Q5_K -> dotQ5_K(region, seg, baseByteOffset, rowStartElem, x, xOffset, k);
+            case Q4_K ->
+                    dotQ4_K(region, seg, baseByteOffset, rowStartElem, x, xOffset, k, xSubSums);
+            case Q5_K ->
+                    dotQ5_K(region, seg, baseByteOffset, rowStartElem, x, xOffset, k, xSubSums);
             case Q6_K -> dotQ6_K(region, seg, baseByteOffset, rowStartElem, x, xOffset, k);
             case DENSE_ARRAY -> throw new IllegalStateException("Not an mmap storage format");
         };
@@ -248,19 +294,6 @@ public final class QuantizationKernels {
         }
     }
 
-    private static void unpackScaleMinK4(MemorySegment seg, long scalesOff, int j, int[] sm) {
-        if (j < 4) {
-            sm[0] = seg.get(ValueLayout.JAVA_BYTE, scalesOff + j) & 63;
-            sm[1] = seg.get(ValueLayout.JAVA_BYTE, scalesOff + j + 4) & 63;
-        } else {
-            int b1 = seg.get(ValueLayout.JAVA_BYTE, scalesOff + j + 4) & 0xFF;
-            int b2 = seg.get(ValueLayout.JAVA_BYTE, scalesOff + j - 4) & 0xFF;
-            int b3 = seg.get(ValueLayout.JAVA_BYTE, scalesOff + j) & 0xFF;
-            sm[0] = (b1 & 0x0F) | ((b2 >>> 6) << 4);
-            sm[1] = (b1 >>> 4) | ((b3 >>> 6) << 4);
-        }
-    }
-
     private static float readQ4_K(MappedRegion r, long base, long idx) {
         long blkOff = base + (idx / 256L) * 144L;
         int j = (int) (idx % 256L);
@@ -283,46 +316,64 @@ public final class QuantizationKernels {
             long rowStart,
             float[] x,
             int xOff,
-            int k) {
+            int k,
+            float[] xSubSums) {
         if (rowStart % 256L != 0L || k % 256 != 0) {
             return dotScalarFallback(r, base, StorageFormat.Q4_K, rowStart, x, xOff, k);
         }
         long blk = rowStart / 256L;
         int nb = k / 256;
-        int[] sm = new int[2];
+        float[] subSums = xSubSums != null ? xSubSums : computeSubBlockSums(x, xOff, k);
         float sum = 0.0f;
         for (int b = 0; b < nb; b++) {
             long off = base + (blk + b) * 144L;
             float d = Float16.toFloat(seg.get(SHORT_LE, off));
             float dmin = Float16.toFloat(seg.get(SHORT_LE, off + 2L));
-            long scalesOff = off + 4L;
+            int sc03 = seg.get(INT_LE, off + 4L);
+            int sc47 = seg.get(INT_LE, off + 8L);
+            int sc8b = seg.get(INT_LE, off + 12L);
+            int sb = b * 8;
+            sum -=
+                    dmin
+                            * ((sc47 & 63) * subSums[sb]
+                                    + ((sc47 >>> 8) & 63) * subSums[sb + 1]
+                                    + ((sc47 >>> 16) & 63) * subSums[sb + 2]
+                                    + ((sc47 >>> 24) & 63) * subSums[sb + 3]
+                                    + (((sc8b >>> 4) & 15) | ((sc47 >>> 2) & 48)) * subSums[sb + 4]
+                                    + (((sc8b >>> 12) & 15) | ((sc47 >>> 10) & 48))
+                                            * subSums[sb + 5]
+                                    + (((sc8b >>> 20) & 15) | ((sc47 >>> 18) & 48))
+                                            * subSums[sb + 6]
+                                    + (((sc8b >>> 28) & 15) | ((sc47 >>> 26) & 48))
+                                            * subSums[sb + 7]);
             long qsOff = off + 16L;
             int xb = xOff + b * 256;
-            int is = 0;
             for (int c = 0; c < 4; c++) {
-                unpackScaleMinK4(seg, scalesOff, is, sm);
-                float d1 = d * sm[0];
-                float m1 = dmin * sm[1];
-                unpackScaleMinK4(seg, scalesOff, is + 1, sm);
-                float d2 = d * sm[0];
-                float m2 = dmin * sm[1];
-                is += 2;
+                int s1;
+                int s2;
+                if (c == 0) {
+                    s1 = sc03 & 63;
+                    s2 = (sc03 >>> 8) & 63;
+                } else if (c == 1) {
+                    s1 = (sc03 >>> 16) & 63;
+                    s2 = (sc03 >>> 24) & 63;
+                } else if (c == 2) {
+                    s1 = (sc8b & 15) | ((sc03 >>> 2) & 48);
+                    s2 = ((sc8b >>> 8) & 15) | ((sc03 >>> 10) & 48);
+                } else {
+                    s1 = ((sc8b >>> 16) & 15) | ((sc03 >>> 18) & 48);
+                    s2 = ((sc8b >>> 24) & 15) | ((sc03 >>> 26) & 48);
+                }
                 long qBase = qsOff + c * 32L;
                 int xBase = xb + c * 64;
                 float sQ1 = 0.0f;
-                float sX1 = 0.0f;
                 float sQ2 = 0.0f;
-                float sX2 = 0.0f;
                 for (int l = 0; l < 32; l++) {
                     int q = seg.get(ValueLayout.JAVA_BYTE, qBase + l) & 0xFF;
-                    float x1 = x[xBase + l];
-                    float x2 = x[xBase + 32 + l];
-                    sQ1 += (q & 0x0F) * x1;
-                    sX1 += x1;
-                    sQ2 += (q >>> 4) * x2;
-                    sX2 += x2;
+                    sQ1 += (q & 0x0F) * x[xBase + l];
+                    sQ2 += (q >>> 4) * x[xBase + 32 + l];
                 }
-                sum += d1 * sQ1 - m1 * sX1 + d2 * sQ2 - m2 * sX2;
+                sum += (d * s1) * sQ1 + (d * s2) * sQ2;
             }
         }
         return sum;
@@ -357,52 +408,70 @@ public final class QuantizationKernels {
             long rowStart,
             float[] x,
             int xOff,
-            int k) {
+            int k,
+            float[] xSubSums) {
         if (rowStart % 256L != 0L || k % 256 != 0) {
             return dotScalarFallback(r, base, StorageFormat.Q5_K, rowStart, x, xOff, k);
         }
         long blk = rowStart / 256L;
         int nb = k / 256;
-        int[] sm = new int[2];
+        float[] subSums = xSubSums != null ? xSubSums : computeSubBlockSums(x, xOff, k);
         float sum = 0.0f;
         for (int b = 0; b < nb; b++) {
             long off = base + (blk + b) * 176L;
             float d = Float16.toFloat(seg.get(SHORT_LE, off));
             float dmin = Float16.toFloat(seg.get(SHORT_LE, off + 2L));
-            long scalesOff = off + 4L;
+            int sc03 = seg.get(INT_LE, off + 4L);
+            int sc47 = seg.get(INT_LE, off + 8L);
+            int sc8b = seg.get(INT_LE, off + 12L);
+            int sb = b * 8;
+            sum -=
+                    dmin
+                            * ((sc47 & 63) * subSums[sb]
+                                    + ((sc47 >>> 8) & 63) * subSums[sb + 1]
+                                    + ((sc47 >>> 16) & 63) * subSums[sb + 2]
+                                    + ((sc47 >>> 24) & 63) * subSums[sb + 3]
+                                    + (((sc8b >>> 4) & 15) | ((sc47 >>> 2) & 48)) * subSums[sb + 4]
+                                    + (((sc8b >>> 12) & 15) | ((sc47 >>> 10) & 48))
+                                            * subSums[sb + 5]
+                                    + (((sc8b >>> 20) & 15) | ((sc47 >>> 18) & 48))
+                                            * subSums[sb + 6]
+                                    + (((sc8b >>> 28) & 15) | ((sc47 >>> 26) & 48))
+                                            * subSums[sb + 7]);
             long qhOff = off + 16L;
             long qsOff = off + 48L;
             int xb = xOff + b * 256;
-            int is = 0;
             int u1 = 1;
             int u2 = 2;
             for (int c = 0; c < 4; c++) {
-                unpackScaleMinK4(seg, scalesOff, is, sm);
-                float d1 = d * sm[0];
-                float m1 = dmin * sm[1];
-                unpackScaleMinK4(seg, scalesOff, is + 1, sm);
-                float d2 = d * sm[0];
-                float m2 = dmin * sm[1];
-                is += 2;
+                int s1;
+                int s2;
+                if (c == 0) {
+                    s1 = sc03 & 63;
+                    s2 = (sc03 >>> 8) & 63;
+                } else if (c == 1) {
+                    s1 = (sc03 >>> 16) & 63;
+                    s2 = (sc03 >>> 24) & 63;
+                } else if (c == 2) {
+                    s1 = (sc8b & 15) | ((sc03 >>> 2) & 48);
+                    s2 = ((sc8b >>> 8) & 15) | ((sc03 >>> 10) & 48);
+                } else {
+                    s1 = ((sc8b >>> 16) & 15) | ((sc03 >>> 18) & 48);
+                    s2 = ((sc8b >>> 24) & 15) | ((sc03 >>> 26) & 48);
+                }
                 long qBase = qsOff + c * 32L;
                 int xBase = xb + c * 64;
                 float sQ1 = 0.0f;
-                float sX1 = 0.0f;
                 float sQ2 = 0.0f;
-                float sX2 = 0.0f;
                 for (int l = 0; l < 32; l++) {
                     int q = seg.get(ValueLayout.JAVA_BYTE, qBase + l) & 0xFF;
                     int h = seg.get(ValueLayout.JAVA_BYTE, qhOff + l) & 0xFF;
                     int q1 = (q & 0x0F) + ((h & u1) != 0 ? 16 : 0);
                     int q2 = (q >>> 4) + ((h & u2) != 0 ? 16 : 0);
-                    float x1 = x[xBase + l];
-                    float x2 = x[xBase + 32 + l];
-                    sQ1 += q1 * x1;
-                    sX1 += x1;
-                    sQ2 += q2 * x2;
-                    sX2 += x2;
+                    sQ1 += q1 * x[xBase + l];
+                    sQ2 += q2 * x[xBase + 32 + l];
                 }
-                sum += d1 * sQ1 - m1 * sX1 + d2 * sQ2 - m2 * sX2;
+                sum += (d * s1) * sQ1 + (d * s2) * sQ2;
                 u1 <<= 2;
                 u2 <<= 2;
             }

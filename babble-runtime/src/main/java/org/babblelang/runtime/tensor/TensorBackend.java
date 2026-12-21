@@ -1,5 +1,6 @@
 package org.babblelang.runtime.tensor;
 
+import java.util.ServiceConfigurationError;
 import java.util.ServiceLoader;
 
 /**
@@ -101,8 +102,20 @@ public interface TensorBackend {
         static final TensorBackend INSTANCE = load();
 
         private static TensorBackend load() {
-            for (TensorBackend b : ServiceLoader.load(TensorBackend.class)) {
-                return b;
+            var it = ServiceLoader.load(TensorBackend.class).stream().iterator();
+            while (true) {
+                try {
+                    if (!it.hasNext()) {
+                        break;
+                    }
+                    TensorBackend candidate = it.next().get();
+                    if (candidate != null) {
+                        return candidate;
+                    }
+                } catch (ServiceConfigurationError | LinkageError ignored) {
+                    // Optional accelerated SPI providers (e.g., jdk.incubator.vector) degrade
+                    // cleanly to JvmCpuTensorBackend when their JDK module is not enabled.
+                }
             }
             return JvmCpuTensorBackend.INSTANCE;
         }

@@ -99,10 +99,20 @@ public final class JvmCpuTensorBackend implements TensorBackend {
         boolean canReuse = !isCmp && reuseFirstUnique && a.canReuseInPlace();
         TensorStorage outStore =
                 canReuse ? a.storage() : TensorStorage.allocateDense(outDType, total);
+        boolean fastContig =
+                a.isContiguous() && a.storage().isMutableDenseArray() && a.offset() == 0L;
+        if (fastContig && !isCmp && a.dtype() == DType.FLOAT) {
+            float[] fa = a.storage().floatArray();
+            float[] fo = outStore.floatArray();
+            float s = (float) scalar;
+            if (runContiguousFloatBinaryScalar(op, fa, fo, s, scalarOnLeft, total)) {
+                return new Tensor(
+                        outStore, 0L, outShape, Tensor.contiguousStrides(outShape), true, false);
+            }
+        }
         long[] coords = new long[outShape.length];
         long[] stridesA = a.stridesInternal();
         long offA = a.offset();
-        boolean fastContig = a.isContiguous() && a.storage().isMutableDenseArray() && offA == 0L;
         for (int flat = 0; flat < total; flat++) {
             long ia = fastContig ? flat : flatOffset(coords, stridesA, offA);
             if (isCmp) {
@@ -185,6 +195,35 @@ public final class JvmCpuTensorBackend implements TensorBackend {
         }
         for (int i = 0; i < n; i++) {
             applyBinaryAt(op, dtype, sa, i, sb, i, out, i);
+        }
+    }
+
+    private static boolean runContiguousFloatBinaryScalar(
+            BinaryOp op, float[] fa, float[] fo, float s, boolean scalarOnLeft, int n) {
+        switch (op) {
+            case ADD -> {
+                for (int i = 0; i < n; i++) fo[i] = scalarOnLeft ? s + fa[i] : fa[i] + s;
+                return true;
+            }
+            case SUB -> {
+                for (int i = 0; i < n; i++) fo[i] = scalarOnLeft ? s - fa[i] : fa[i] - s;
+                return true;
+            }
+            case MUL -> {
+                for (int i = 0; i < n; i++) fo[i] = scalarOnLeft ? s * fa[i] : fa[i] * s;
+                return true;
+            }
+            case DIV -> {
+                if (!scalarOnLeft) {
+                    for (int i = 0; i < n; i++) fo[i] = fa[i] / s;
+                } else {
+                    for (int i = 0; i < n; i++) fo[i] = s / fa[i];
+                }
+                return true;
+            }
+            default -> {
+                return false;
+            }
         }
     }
 
@@ -301,6 +340,10 @@ public final class JvmCpuTensorBackend implements TensorBackend {
         TensorStorage outStore =
                 canReuse ? x.storage() : TensorStorage.allocateDense(x.dtype(), total);
         boolean fast = x.isContiguous() && x.storage().isMutableDenseArray() && x.offset() == 0L;
+        if (fast && x.dtype() == DType.FLOAT) {
+            runContiguousFloatUnary(op, x.storage().floatArray(), outStore.floatArray(), total);
+            return new Tensor(outStore, 0L, shape, Tensor.contiguousStrides(shape), true, false);
+        }
         long[] coords = new long[shape.length];
         long[] strides = x.stridesInternal();
         long off = x.offset();
@@ -340,6 +383,54 @@ public final class JvmCpuTensorBackend implements TensorBackend {
                 yield 0.5 * v * (1.0 + Math.tanh(inner));
             }
         };
+    }
+
+    private static void runContiguousFloatUnary(UnaryOp op, float[] fx, float[] fo, int n) {
+        switch (op) {
+            case NEG -> {
+                for (int i = 0; i < n; i++) fo[i] = -fx[i];
+            }
+            case ABS -> {
+                for (int i = 0; i < n; i++) fo[i] = Math.abs(fx[i]);
+            }
+            case EXP -> {
+                for (int i = 0; i < n; i++) fo[i] = (float) Math.exp(fx[i]);
+            }
+            case LOG -> {
+                for (int i = 0; i < n; i++) fo[i] = (float) Math.log(fx[i]);
+            }
+            case SQRT -> {
+                for (int i = 0; i < n; i++) fo[i] = (float) Math.sqrt(fx[i]);
+            }
+            case RSQRT -> {
+                for (int i = 0; i < n; i++) fo[i] = (float) (1.0 / Math.sqrt(fx[i]));
+            }
+            case SIN -> {
+                for (int i = 0; i < n; i++) fo[i] = (float) Math.sin(fx[i]);
+            }
+            case COS -> {
+                for (int i = 0; i < n; i++) fo[i] = (float) Math.cos(fx[i]);
+            }
+            case TANH -> {
+                for (int i = 0; i < n; i++) fo[i] = (float) Math.tanh(fx[i]);
+            }
+            case SIGMOID -> {
+                for (int i = 0; i < n; i++) fo[i] = (float) (1.0 / (1.0 + Math.exp(-fx[i])));
+            }
+            case SILU -> {
+                for (int i = 0; i < n; i++) {
+                    double v = fx[i];
+                    fo[i] = (float) (v / (1.0 + Math.exp(-v)));
+                }
+            }
+            case GELU -> {
+                for (int i = 0; i < n; i++) {
+                    double v = fx[i];
+                    double inner = 0.7978845608028654 * (v + 0.044715 * v * v * v);
+                    fo[i] = (float) (0.5 * v * (1.0 + Math.tanh(inner)));
+                }
+            }
+        }
     }
 
     @Override
@@ -423,6 +514,35 @@ public final class JvmCpuTensorBackend implements TensorBackend {
         int outTotal = (int) Tensor.elementCount(outShape);
         TensorStorage outStore = TensorStorage.allocateDense(outDType, outTotal);
 
+        // Fast contiguous float[] full-reduction path (avoids per-element coordinate arrays &
+        // storage dispatch in hot LLM RMSNorm / softmax / greedy argmax).
+        if (outTotal == 1
+                && x.dtype() == DType.FLOAT
+                && x.isContiguous()
+                && x.storage().isMutableDenseArray()
+                && x.offset() == 0L
+                && reduceCount == Tensor.elementCount(inShape)) {
+            int n = (int) reduceCount;
+            float[] fa = x.storage().floatArray();
+            if (op == ReduceOp.ARGMAX) {
+                int bestIdx = 0;
+                float bestVal = fa[0];
+                for (int i = 1; i < n; i++) {
+                    float v = fa[i];
+                    if (v > bestVal) {
+                        bestVal = v;
+                        bestIdx = i;
+                    }
+                }
+                outStore.setLong(0, bestIdx);
+            } else {
+                double res = reduceContiguousFloat(op, fa, n);
+                outStore.setDouble(0, res);
+            }
+            return new Tensor(
+                    outStore, 0L, outShape, Tensor.contiguousStrides(outShape), true, false);
+        }
+
         if (op == ReduceOp.ARGMAX) {
             int targetAxis =
                     axes == null || axes.length == 0 ? -1 : Tensor.normalizeAxis(axes[0], rank);
@@ -481,6 +601,36 @@ public final class JvmCpuTensorBackend implements TensorBackend {
         return new Tensor(outStore, 0L, outShape, Tensor.contiguousStrides(outShape), true, false);
     }
 
+    private static double reduceContiguousFloat(ReduceOp op, float[] fa, int n) {
+        return switch (op) {
+            case SUM, MEAN -> {
+                double s = 0.0;
+                for (int i = 0; i < n; i++) s += fa[i];
+                yield op == ReduceOp.MEAN && n > 0 ? s / n : s;
+            }
+            case PROD -> {
+                double p = 1.0;
+                for (int i = 0; i < n; i++) p *= fa[i];
+                yield p;
+            }
+            case MAX -> {
+                double m = fa[0];
+                for (int i = 1; i < n; i++) {
+                    if (fa[i] > m || Double.isNaN(fa[i])) m = fa[i];
+                }
+                yield m;
+            }
+            case MIN -> {
+                double m = fa[0];
+                for (int i = 1; i < n; i++) {
+                    if (fa[i] < m || Double.isNaN(fa[i])) m = fa[i];
+                }
+                yield m;
+            }
+            default -> throw new IllegalStateException("Unexpected reduce op: " + op);
+        };
+    }
+
     private static int mapReducedIndex(
             long[] coords, boolean[] reduced, boolean keepDims, long[] outStrides) {
         int outPos = 0;
@@ -521,31 +671,110 @@ public final class JvmCpuTensorBackend implements TensorBackend {
         long[] outerCoords = new long[outerShape.length];
         long[] inCoords = new long[rank];
         long[] outStrides = Tensor.contiguousStrides(outShape);
-        double[] rowVals = new double[axisLen];
-        Integer[] order = new Integer[axisLen];
+        boolean fastFloat1D =
+                rank == 1
+                        && x.dtype() == DType.FLOAT
+                        && x.isContiguous()
+                        && x.storage().isMutableDenseArray()
+                        && x.offset() == 0L;
+        float[] fastArr = fastFloat1D ? x.storage().floatArray() : null;
+        double[] heapVal = new double[k];
+        int[] heapIdx = new int[k];
 
         for (long o = 0; o < outerTotal; o++) {
             for (int i = 0, j = 0; i < rank; i++) {
                 inCoords[i] = i == ax ? 0L : outerCoords[j++];
             }
-            for (int t = 0; t < axisLen; t++) {
-                inCoords[ax] = t;
-                rowVals[t] =
-                        x.storage()
-                                .getDouble(flatOffset(inCoords, x.stridesInternal(), x.offset()));
-                order[t] = t;
-            }
-            Arrays.sort(
-                    order,
-                    (a, b) -> {
-                        int cmp = Double.compare(rowVals[b], rowVals[a]);
-                        return cmp != 0 ? cmp : Integer.compare(a, b);
-                    });
-            for (int t = 0; t < k; t++) {
-                inCoords[ax] = t;
-                int outFlat = (int) flatOffset(inCoords, outStrides, 0L);
-                valStore.setDouble(outFlat, rowVals[order[t]]);
-                idxStore.setLong(outFlat, order[t]);
+            int sz = 0;
+            if (k > 0) {
+                for (int t = 0; t < axisLen; t++) {
+                    double v;
+                    if (fastFloat1D) {
+                        v = fastArr[t];
+                    } else {
+                        inCoords[ax] = t;
+                        v =
+                                x.storage()
+                                        .getDouble(
+                                                flatOffset(
+                                                        inCoords, x.stridesInternal(), x.offset()));
+                    }
+                    if (sz < k) {
+                        int p = sz++;
+                        while (p > 0) {
+                            int par = (p - 1) >>> 1;
+                            if (!topkIsWorse(v, t, heapVal[par], heapIdx[par])) {
+                                break;
+                            }
+                            heapVal[p] = heapVal[par];
+                            heapIdx[p] = heapIdx[par];
+                            p = par;
+                        }
+                        heapVal[p] = v;
+                        heapIdx[p] = t;
+                    } else if (topkIsWorse(heapVal[0], heapIdx[0], v, t)) {
+                        int p = 0;
+                        while (true) {
+                            int left = (p << 1) + 1;
+                            if (left >= k) break;
+                            int right = left + 1;
+                            int worst =
+                                    (right < k
+                                                    && topkIsWorse(
+                                                            heapVal[right],
+                                                            heapIdx[right],
+                                                            heapVal[left],
+                                                            heapIdx[left]))
+                                            ? right
+                                            : left;
+                            if (!topkIsWorse(heapVal[worst], heapIdx[worst], v, t)) {
+                                break;
+                            }
+                            heapVal[p] = heapVal[worst];
+                            heapIdx[p] = heapIdx[worst];
+                            p = worst;
+                        }
+                        heapVal[p] = v;
+                        heapIdx[p] = t;
+                    }
+                }
+                // Extract min-heap root repeatedly into positions k-1 .. 0 -> sorted descending by
+                // value, ascending by index (exact tie-breaking match with Arrays.sort).
+                for (int end = k - 1; end >= 0; end--) {
+                    double bestV = heapVal[0];
+                    int bestI = heapIdx[0];
+                    inCoords[ax] = end;
+                    int outFlat = fastFloat1D ? end : (int) flatOffset(inCoords, outStrides, 0L);
+                    valStore.setDouble(outFlat, bestV);
+                    idxStore.setLong(outFlat, bestI);
+                    if (end > 0) {
+                        double lv = heapVal[end];
+                        int li = heapIdx[end];
+                        int p = 0;
+                        while (true) {
+                            int left = (p << 1) + 1;
+                            if (left >= end) break;
+                            int right = left + 1;
+                            int worst =
+                                    (right < end
+                                                    && topkIsWorse(
+                                                            heapVal[right],
+                                                            heapIdx[right],
+                                                            heapVal[left],
+                                                            heapIdx[left]))
+                                            ? right
+                                            : left;
+                            if (!topkIsWorse(heapVal[worst], heapIdx[worst], lv, li)) {
+                                break;
+                            }
+                            heapVal[p] = heapVal[worst];
+                            heapIdx[p] = heapIdx[worst];
+                            p = worst;
+                        }
+                        heapVal[p] = lv;
+                        heapIdx[p] = li;
+                    }
+                }
             }
             incrementCoords(outerCoords, outerShape);
         }
@@ -554,6 +783,12 @@ public final class JvmCpuTensorBackend implements TensorBackend {
             new Tensor(valStore, 0L, outShape, os, true, false),
             new Tensor(idxStore, 0L, outShape, os, true, false)
         };
+    }
+
+    /** True iff candidate (vA, iA) ranks strictly below (vB, iB) in descending-value order. */
+    private static boolean topkIsWorse(double vA, int iA, double vB, int iB) {
+        int cmp = Double.compare(vA, vB);
+        return cmp < 0 || (cmp == 0 && iA > iB);
     }
 
     // ---------------------------------------------------------------- matmul & quantized GEMV/GEMM
@@ -688,31 +923,59 @@ public final class JvmCpuTensorBackend implements TensorBackend {
         }
 
         long[] bCoords = new long[batchOut.length];
+        boolean needSubSums =
+                (fmt == StorageFormat.Q4_K || fmt == StorageFormat.Q5_K) && (k % 256 == 0);
+        float[] outFloat =
+                outStore.dtype() == DType.FLOAT && outStore.isMutableDenseArray()
+                        ? outStore.floatArray()
+                        : null;
         for (int bi = 0; bi < batchTotal; bi++) {
             int aBatchOff = (int) flatOffset(bCoords, aBatchStrides, 0L);
             int outBatchOff = bi * m * n;
+            float[][] rowSubSums = null;
+            if (needSubSums) {
+                rowSubSums = new float[m][];
+                for (int row = 0; row < m; row++) {
+                    rowSubSums[row] =
+                            QuantizationKernels.computeSubBlockSums(aFloat, aBatchOff + row * k, k);
+                }
+            }
             long work = (long) m * (long) n * (long) k;
             if (work >= PARALLEL_WORK_THRESHOLD && n >= 64) {
                 final int fAOff = aBatchOff;
                 final int fOutOff = outBatchOff;
-                // Deterministic parallel row-block fan-out (fixed per-row summation order).
+                final float[][] fSubSums = rowSubSums;
+                int chunks = Math.min(n, Math.max(1, ForkJoinPool.getCommonPoolParallelism() * 2));
+                int chunkSize = (n + chunks - 1) / chunks;
                 ForkJoinPool.commonPool()
                         .submit(() ->
-                                IntStream.range(0, n)
+                                IntStream.range(0, chunks)
                                         .parallel()
-                                        .forEach(col -> {
-                                            long wRowStart = bElemOffset + (long) col * k;
-                                            for (int row = 0; row < m; row++) {
-                                                float dot =
-                                                        QuantizationKernels.dotRowFloat(
-                                                                region,
-                                                                baseByte,
-                                                                fmt,
-                                                                wRowStart,
-                                                                aFloat,
-                                                                fAOff + row * k,
-                                                                k);
-                                                outStore.setFloat(fOutOff + row * n + col, dot);
+                                        .forEach(c -> {
+                                            int c0 = c * chunkSize;
+                                            int c1 = Math.min(n, c0 + chunkSize);
+                                            for (int col = c0; col < c1; col++) {
+                                                long wRowStart = bElemOffset + (long) col * k;
+                                                for (int row = 0; row < m; row++) {
+                                                    float dot =
+                                                            QuantizationKernels.dotRowFloat(
+                                                                    region,
+                                                                    baseByte,
+                                                                    fmt,
+                                                                    wRowStart,
+                                                                    aFloat,
+                                                                    fAOff + row * k,
+                                                                    k,
+                                                                    fSubSums != null
+                                                                            ? fSubSums[row]
+                                                                            : null);
+                                                    int outIdx = fOutOff + row * n + col;
+                                                    if (outFloat != null) {
+                                                        outFloat[outIdx] = dot;
+                                                    } else {
+                                                        outStore.setFloat(outIdx, dot);
+                                                    }
+                                                }
                                             }
                                         }))
                         .join();
@@ -728,8 +991,14 @@ public final class JvmCpuTensorBackend implements TensorBackend {
                                         wRowStart,
                                         aFloat,
                                         aBatchOff + row * k,
-                                        k);
-                        outStore.setFloat(outBatchOff + row * n + col, dot);
+                                        k,
+                                        rowSubSums != null ? rowSubSums[row] : null);
+                        int outIdx = outBatchOff + row * n + col;
+                        if (outFloat != null) {
+                            outFloat[outIdx] = dot;
+                        } else {
+                            outStore.setFloat(outIdx, dot);
+                        }
                     }
                 }
             }
@@ -769,6 +1038,12 @@ public final class JvmCpuTensorBackend implements TensorBackend {
 
         long[] bCoords = new long[batchOut.length];
         float[] bColBuf = n > 1 ? new float[n * k] : null;
+        boolean needSubSums =
+                (fmt == StorageFormat.Q4_K || fmt == StorageFormat.Q5_K) && (k % 256 == 0);
+        float[] outFloat =
+                outStore.dtype() == DType.FLOAT && outStore.isMutableDenseArray()
+                        ? outStore.floatArray()
+                        : null;
         for (int bi = 0; bi < batchTotal; bi++) {
             int bBatchOff = (int) flatOffset(bCoords, bBatchStrides, 0L);
             int outBatchOff = bi * m * n;
@@ -787,28 +1062,51 @@ public final class JvmCpuTensorBackend implements TensorBackend {
                 rhs = bColBuf;
                 rhsBase = 0;
             }
+            float[][] colSubSums = null;
+            if (needSubSums) {
+                colSubSums = new float[n][];
+                for (int col = 0; col < n; col++) {
+                    colSubSums[col] =
+                            QuantizationKernels.computeSubBlockSums(rhs, rhsBase + col * k, k);
+                }
+            }
             long work = (long) m * (long) n * (long) k;
             if (work >= PARALLEL_WORK_THRESHOLD && m >= 64) {
                 final float[] fRhs = rhs;
                 final int fRhsBase = rhsBase;
                 final int fOutOff = outBatchOff;
+                final float[][] fSubSums = colSubSums;
+                int chunks = Math.min(m, Math.max(1, ForkJoinPool.getCommonPoolParallelism() * 2));
+                int chunkSize = (m + chunks - 1) / chunks;
                 ForkJoinPool.commonPool()
                         .submit(() ->
-                                IntStream.range(0, m)
+                                IntStream.range(0, chunks)
                                         .parallel()
-                                        .forEach(row -> {
-                                            long wRowStart = aElemOffset + (long) row * k;
-                                            for (int col = 0; col < n; col++) {
-                                                float dot =
-                                                        QuantizationKernels.dotRowFloat(
-                                                                region,
-                                                                baseByte,
-                                                                fmt,
-                                                                wRowStart,
-                                                                fRhs,
-                                                                fRhsBase + col * k,
-                                                                k);
-                                                outStore.setFloat(fOutOff + row * n + col, dot);
+                                        .forEach(c -> {
+                                            int r0 = c * chunkSize;
+                                            int r1 = Math.min(m, r0 + chunkSize);
+                                            for (int row = r0; row < r1; row++) {
+                                                long wRowStart = aElemOffset + (long) row * k;
+                                                for (int col = 0; col < n; col++) {
+                                                    float dot =
+                                                            QuantizationKernels.dotRowFloat(
+                                                                    region,
+                                                                    baseByte,
+                                                                    fmt,
+                                                                    wRowStart,
+                                                                    fRhs,
+                                                                    fRhsBase + col * k,
+                                                                    k,
+                                                                    fSubSums != null
+                                                                            ? fSubSums[col]
+                                                                            : null);
+                                                    int outIdx = fOutOff + row * n + col;
+                                                    if (outFloat != null) {
+                                                        outFloat[outIdx] = dot;
+                                                    } else {
+                                                        outStore.setFloat(outIdx, dot);
+                                                    }
+                                                }
                                             }
                                         }))
                         .join();
@@ -824,8 +1122,14 @@ public final class JvmCpuTensorBackend implements TensorBackend {
                                         wRowStart,
                                         rhs,
                                         rhsBase + col * k,
-                                        k);
-                        outStore.setFloat(outBatchOff + row * n + col, dot);
+                                        k,
+                                        colSubSums != null ? colSubSums[col] : null);
+                        int outIdx = outBatchOff + row * n + col;
+                        if (outFloat != null) {
+                            outFloat[outIdx] = dot;
+                        } else {
+                            outStore.setFloat(outIdx, dot);
+                        }
                     }
                 }
             }

@@ -640,4 +640,186 @@ public class TensorRuntimeTestCase {
         heapReg.close();
         assertThrows(IllegalStateException.class, heapReg::heapSegment);
     }
+
+    @Test
+    public void fastPathsUnboxedGettersTopkMinHeapAndSubBlockSums() {
+        // 1-D & 2-D unboxed getters (fast dense, negative index, non-contiguous view, errors)
+        Tensor f1 = Tensor.fromArray(DType.FLOAT, new float[] {1.5f, 2.5f, 3.5f}, 3);
+        Tensor d1 = Tensor.fromArray(DType.DOUBLE, new double[] {1.25, 2.25}, 2);
+        Tensor i1 = Tensor.fromArray(DType.INT, new int[] {10, 20, 30}, 3);
+        Tensor l1 = Tensor.fromArray(DType.LONG, new long[] {100L, 200L}, 2);
+        assertArrayEquals(new long[] {1L}, f1.strides());
+        assertEquals(1.5f, f1.getFloat1D(0));
+        assertEquals(3.5f, f1.getFloat1D(-1));
+        assertEquals(2.25, d1.getDouble1D(1));
+        assertEquals(1.25, d1.getDouble1D(-2));
+        assertEquals(20, i1.getInt1D(1));
+        assertEquals(30, i1.getInt1D(-1));
+        assertEquals(200L, l1.getLong1D(1));
+        assertEquals(100L, l1.getLong1D(-2));
+        assertArrayEquals(new float[] {1.5f, 2.5f, 3.5f}, f1.toFloatArray());
+
+        // Non-contiguous 1-D slice fallback
+        Tensor fSlice = f1.slice(0, 0, 3, 2);
+        assertEquals(3.5f, fSlice.getFloat1D(1));
+        assertArrayEquals(new float[] {1.5f, 3.5f}, fSlice.toFloatArray());
+
+        // 2-D unboxed getters + transposed view fallback
+        Tensor f2 = Tensor.fromArray(DType.FLOAT, new float[] {1f, 2f, 3f, 4f}, 2, 2);
+        Tensor d2 = Tensor.fromArray(DType.DOUBLE, new double[] {1d, 2d, 3d, 4d}, 2, 2);
+        Tensor i2 = Tensor.fromArray(DType.INT, new int[] {1, 2, 3, 4}, 2, 2);
+        Tensor l2 = Tensor.fromArray(DType.LONG, new long[] {1L, 2L, 3L, 4L}, 2, 2);
+        assertEquals(3f, f2.getFloat2D(1, 0));
+        assertEquals(4f, f2.getFloat2D(-1, -1));
+        assertEquals(2f, f2.transpose(0, 1).getFloat2D(1, 0));
+        assertEquals(3d, d2.getDouble2D(1, 0));
+        assertEquals(2d, d2.transpose(0, 1).getDouble2D(1, 0));
+        assertEquals(3, i2.getInt2D(1, 0));
+        assertEquals(2, i2.transpose(0, 1).getInt2D(1, 0));
+        assertEquals(3L, l2.getLong2D(1, 0));
+        assertEquals(2L, l2.transpose(0, 1).getLong2D(1, 0));
+
+        // Rank mismatch and OOB bounds checks on 1-D and 2-D unboxed getters
+        assertThrows(TensorShapeException.class, () -> f2.getFloat1D(0));
+        assertThrows(TensorShapeException.class, () -> f1.getFloat2D(0, 0));
+        assertThrows(IndexOutOfBoundsException.class, () -> f1.getFloat1D(3));
+        assertThrows(IndexOutOfBoundsException.class, () -> f1.getFloat1D(-4));
+        assertThrows(IndexOutOfBoundsException.class, () -> f2.getFloat2D(2, 0));
+        assertThrows(IndexOutOfBoundsException.class, () -> f2.getFloat2D(0, 2));
+
+        // Contiguous float[] fast paths in binaryScalar (all 4 ops, left & right + fallback)
+        JvmCpuTensorBackend be = JvmCpuTensorBackend.INSTANCE;
+        assertEquals(
+                10.5f,
+                be.elementwiseBinaryScalar(TensorBackend.BinaryOp.ADD, f1, 1.0, false, false)
+                        .sum(null, false)
+                        .item());
+        assertEquals(
+                10.5f,
+                be.elementwiseBinaryScalar(TensorBackend.BinaryOp.ADD, f1, 1.0, true, false)
+                        .sum(null, false)
+                        .item());
+        assertEquals(
+                4.5f,
+                be.elementwiseBinaryScalar(TensorBackend.BinaryOp.SUB, f1, 1.0, false, false)
+                        .sum(null, false)
+                        .item());
+        assertEquals(
+                -4.5f,
+                be.elementwiseBinaryScalar(TensorBackend.BinaryOp.SUB, f1, 1.0, true, false)
+                        .sum(null, false)
+                        .item());
+        assertEquals(
+                15.0f,
+                be.elementwiseBinaryScalar(TensorBackend.BinaryOp.MUL, f1, 2.0, false, false)
+                        .sum(null, false)
+                        .item());
+        assertEquals(
+                15.0f,
+                be.elementwiseBinaryScalar(TensorBackend.BinaryOp.MUL, f1, 2.0, true, false)
+                        .sum(null, false)
+                        .item());
+        assertEquals(
+                3.75f,
+                be.elementwiseBinaryScalar(TensorBackend.BinaryOp.DIV, f1, 2.0, false, false)
+                        .sum(null, false)
+                        .item());
+        assertEquals(
+                2.0f,
+                be.elementwiseBinaryScalar(
+                                TensorBackend.BinaryOp.DIV,
+                                Tensor.fromArray(DType.FLOAT, new float[] {2f, 4f}, 2),
+                                4.0,
+                                true,
+                                false)
+                        .getFloat1D(0));
+        assertEquals(
+                2.5f,
+                be.elementwiseBinaryScalar(TensorBackend.BinaryOp.MAX, f1, 2.5, false, false)
+                        .getFloat1D(0));
+
+        // Contiguous float[] fast paths in unary (all 12 UnaryOps)
+        Tensor posF = Tensor.fromArray(DType.FLOAT, new float[] {0.25f, 1.0f, 4.0f}, 3);
+        for (TensorBackend.UnaryOp uop : TensorBackend.UnaryOp.values()) {
+            Tensor u = be.elementwiseUnary(uop, posF, false);
+            assertEquals(3, u.dim(0));
+            assertFalse(Float.isNaN(u.getFloat1D(1)));
+        }
+
+        // Contiguous float[] fast paths in full reduce (SUM, MEAN, PROD, MAX, MIN, ARGMAX + NaN)
+        assertEquals(7.5f, (Float) be.reduce(TensorBackend.ReduceOp.SUM, f1, null, false).item());
+        assertEquals(2.5f, (Float) be.reduce(TensorBackend.ReduceOp.MEAN, f1, null, false).item());
+        assertEquals(
+                13.125f, (Float) be.reduce(TensorBackend.ReduceOp.PROD, f1, null, false).item());
+        assertEquals(3.5f, (Float) be.reduce(TensorBackend.ReduceOp.MAX, f1, null, false).item());
+        assertEquals(1.5f, (Float) be.reduce(TensorBackend.ReduceOp.MIN, f1, null, false).item());
+        assertEquals(2, (Integer) be.reduce(TensorBackend.ReduceOp.ARGMAX, f1, null, false).item());
+        Tensor withNan = Tensor.fromArray(DType.FLOAT, new float[] {1.0f, Float.NaN, 2.0f}, 3);
+        assertTrue(
+                Float.isNaN(
+                        (Float)
+                                be.reduce(TensorBackend.ReduceOp.MAX, withNan, null, false)
+                                        .item()));
+        assertTrue(
+                Float.isNaN(
+                        (Float)
+                                be.reduce(TensorBackend.ReduceOp.MIN, withNan, null, false)
+                                        .item()));
+
+        // Primitive min-heap topk: ties (ascending index order), k=0, k=1, k=4, 2-D axis
+        Tensor tied =
+                Tensor.fromArray(
+                        DType.FLOAT, new float[] {2.0f, 5.0f, 5.0f, 1.0f, 5.0f, 3.0f, 2.0f}, 7);
+        Tensor[] tk0 = be.topk(tied, 0, 0);
+        assertEquals(0, tk0[0].dim(0));
+        Tensor[] tk4 = be.topk(tied, 0, 4);
+        assertEquals(5.0f, tk4[0].getFloat1D(0));
+        assertEquals(1, tk4[1].getInt1D(0));
+        assertEquals(5.0f, tk4[0].getFloat1D(1));
+        assertEquals(2, tk4[1].getInt1D(1));
+        assertEquals(5.0f, tk4[0].getFloat1D(2));
+        assertEquals(4, tk4[1].getInt1D(2));
+        assertEquals(3.0f, tk4[0].getFloat1D(3));
+        assertEquals(5, tk4[1].getInt1D(3));
+        Tensor[] tk2d = be.topk(f2, 1, 1);
+        assertEquals(2.0f, tk2d[0].getFloat2D(0, 0));
+        assertEquals(4.0f, tk2d[0].getFloat2D(1, 0));
+        assertEquals(1, tk2d[1].getInt2D(0, 0));
+
+        // computeSubBlockSums edge cases + evalFusedKernel with mmap tensor input
+        assertNull(QuantizationKernels.computeSubBlockSums(new float[16], 0, 16));
+        assertNull(QuantizationKernels.computeSubBlockSums(new float[0], 0, 0));
+        float[] ones256 = new float[256];
+        java.util.Arrays.fill(ones256, 1.0f);
+        float[] subSums = QuantizationKernels.computeSubBlockSums(ones256, 0, 256);
+        assertNotNull(subSums);
+        assertEquals(8, subSums.length);
+        assertEquals(32.0f, subSums[0]);
+
+        byte[] mmapRaw = new byte[12];
+        ByteBuffer.wrap(mmapRaw)
+                .order(ByteOrder.LITTLE_ENDIAN)
+                .putFloat(1.0f)
+                .putFloat(2.0f)
+                .putFloat(3.0f);
+        Tensor mmapF =
+                Tensor.fromMapped(
+                        new HeapByteMappedRegion(mmapRaw),
+                        0L,
+                        StorageFormat.MMAP_F32,
+                        DType.FLOAT,
+                        3);
+        Tensor fusedMmap =
+                TensorRuntimeBridge.evalFusedKernel(
+                        "float",
+                        new String[] {"MUL", "ADD"},
+                        new int[] {0, 3},
+                        new int[] {1, 2},
+                        new boolean[] {false, false},
+                        new Object[] {f1, 2.0f, mmapF},
+                        false);
+        assertEquals(4.0f, fusedMmap.getFloat1D(0), 1e-5f);
+        assertEquals(7.0f, fusedMmap.getFloat1D(1), 1e-5f);
+        assertEquals(10.0f, fusedMmap.getFloat1D(2), 1e-5f);
+    }
 }
