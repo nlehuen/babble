@@ -250,9 +250,32 @@ final class JvmTensorEmitter {
             // Readout & updates
             case OP_GET -> {
                 emitTensor(op.target());
-                emitIntArray(op.args());
-                mv.invokevirtual(TENSOR, "get", "([I)Ljava/lang/Object;");
-                unboxIfNeeded(op.meta().kind());
+                PrimitiveKind k = op.meta().kind();
+                int arity = op.args().size();
+                if ((arity == 1 || arity == 2)
+                        && (k == PrimitiveKind.FLOAT
+                                || k == PrimitiveKind.DOUBLE
+                                || k == PrimitiveKind.INT
+                                || k == PrimitiveKind.LONG)) {
+                    for (int i = 0; i < arity; i++) {
+                        emitter.emitAs(op.args().get(i), PrimitiveKind.INT);
+                    }
+                    String suffix = arity == 1 ? "1D" : "2D";
+                    String argDesc = arity == 1 ? "(I)" : "(II)";
+                    if (k == PrimitiveKind.FLOAT) {
+                        mv.invokevirtual(TENSOR, "getFloat" + suffix, argDesc + "F");
+                    } else if (k == PrimitiveKind.DOUBLE) {
+                        mv.invokevirtual(TENSOR, "getDouble" + suffix, argDesc + "D");
+                    } else if (k == PrimitiveKind.INT) {
+                        mv.invokevirtual(TENSOR, "getInt" + suffix, argDesc + "I");
+                    } else {
+                        mv.invokevirtual(TENSOR, "getLong" + suffix, argDesc + "J");
+                    }
+                } else {
+                    emitIntArray(op.args());
+                    mv.invokevirtual(TENSOR, "get", "([I)Ljava/lang/Object;");
+                    unboxIfNeeded(k);
+                }
             }
             case OP_ITEM -> {
                 emitTensor(op.target());

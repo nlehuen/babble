@@ -532,3 +532,17 @@ print(chk((tensor of (float, 2, 3)).ones()) + "|" + chk(42))
 ```stdout
 true,true,true,false,false,false|false,false,false,false,false,false
 ```
+
+## Unboxed 1D and 2D tensor get across float, double, int, and long
+
+```babble
+def f = (tensor of (float, 2, 2)).of(1.0f, 2.0f, 3.0f, 4.0f)
+def m = (tensor of (int, 2, 2)).of(10, 20, 30, 40)
+def d = (tensor of (double, 2)).of(1.5, 2.5)
+def lg = (tensor of (long, 2)).of(100L, 200L)
+print(int(f.get(1, 0) + f.get(-1, -1)) + m.get(1, 0) + m.get(-1, -1) + int(d.get(1) * 2.0) + int(lg.get(1)))
+```
+
+```stdout
+282
+```

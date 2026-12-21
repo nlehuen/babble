@@ -341,7 +341,14 @@ public final class TensorOptPass implements HirPass {
             return p.opDetail() != null;
         }
         if (p.kind() == OpKind.OP_BINARY) {
-            if (p.scalarOnLeft() || p.scalarOnRight() || p.leftBroadcastMap() != null) {
+            if (p.leftBroadcastMap() != null) {
+                return false;
+            }
+            if (p.scalarOnLeft() && !isFusableScalar(op.target(), p.dtypeName())) {
+                return false;
+            }
+            if (p.scalarOnRight()
+                    && (op.args().isEmpty() || !isFusableScalar(op.args().get(0), p.dtypeName()))) {
                 return false;
             }
             String d = p.opDetail();
@@ -353,6 +360,10 @@ public final class TensorOptPass implements HirPass {
                     || "MIN".equals(d);
         }
         return false;
+    }
+
+    private static boolean isFusableScalar(HirExpr expr, String dtype) {
+        return expr.meta().kind().isNumeric() && !"long".equals(dtype);
     }
 
     // ---------------------------------------------------------------- helpers
