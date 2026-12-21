@@ -87,6 +87,11 @@ final class TypeAlgebra {
             return false;
         }
 
+        default List<org.babblelang.analysis.model.TensorShape.DimConstraint>
+                activeDimConstraints() {
+            return List.of();
+        }
+
         /**
          * {@link #substitute} derived {@code to} from {@code from} (to track which literal a
          * function type comes from).
@@ -140,6 +145,10 @@ final class TypeAlgebra {
 
     boolean isDeeplyImmutable(Type type) {
         return env.isDeeplyImmutable(type);
+    }
+
+    List<org.babblelang.analysis.model.TensorShape.DimConstraint> activeDimConstraints() {
+        return env.activeDimConstraints();
     }
 
     boolean isBabbleParamReadOnlyCovariant(TypeDescriptor node, int paramIndex) {
@@ -500,6 +509,14 @@ final class TypeAlgebra {
             return switch (sup) {
                 case Type.JavaInstance java -> toJava(sub, java, mode, borrow);
                 case Type.Array target -> id(toArray(sub, target, mode, borrow, waive));
+                case Type.Tensor target ->
+                        id(
+                                TensorCallSolver.relateTensor(
+                                        TypeAlgebra.this, store, sub, target, mode));
+                case Type.DimArg target ->
+                        id(TensorCallSolver.relateDimArg(TypeAlgebra.this, store, sub, target));
+                case Type.ShapeArg target ->
+                        id(TensorCallSolver.relateShapeArg(TypeAlgebra.this, store, sub, target));
                 case Type.Tuple target ->
                         id(
                                 TuplePackAlgebra.tupleRelates(
@@ -568,7 +585,7 @@ final class TypeAlgebra {
             }
             if (!arrayClassDependsOnSolvingVar(se, store)
                     && !arrayClassDependsOnSolvingVar(te, store)
-                    && !jvmArrayAssignable(se, te)) {
+                    && !JavaTypeBridge.jvmArrayAssignable(TypeAlgebra.this, se, te)) {
                 return false;
             }
             boolean immElem =
@@ -1158,53 +1175,8 @@ final class TypeAlgebra {
         };
     }
 
-    private static Class<?> jvmRefElemClass(Type base) {
-        base = Type.unrefined(base);
-        if (base instanceof Type.Simple simple) {
-            return simple.javaClass();
-        }
-        if (base instanceof Type.JavaInstance ji) {
-            return ji.type();
-        }
-        return null;
-    }
-
     static boolean jvmArrayAssignable(Type srcElem, Type tgtElem) {
-        if (Type.isPrimitiveScalar(srcElem) || Type.isPrimitiveScalar(tgtElem)) {
-            return srcElem.equals(tgtElem);
-        }
-        Type sBase = Type.withoutNull(srcElem);
-        Type tBase = Type.withoutNull(tgtElem);
-        if (sBase == Type.NOTHING || isErasedToObjectArray(tBase)) {
-            return true;
-        }
-        if (isErasedToObjectArray(sBase)) {
-            return false;
-        }
-        if (tBase instanceof Type.Array tInner) {
-            return sBase instanceof Type.Array sInner
-                    && jvmArrayAssignable(sInner.element(), tInner.element());
-        }
-        if (sBase instanceof Type.Array) {
-            return tBase instanceof Type.JavaInstance tj
-                    && (tj.type() == Cloneable.class || tj.type() == java.io.Serializable.class);
-        }
-        if (tBase instanceof Type.Instance tInst) {
-            return sBase instanceof Type.Instance sInst
-                    && isSubtype(sInst.descriptor(), tInst.descriptor());
-        }
-        if (tBase instanceof Type.JavaInstance tJava) {
-            if (sBase instanceof Type.Instance sInst) {
-                return implementsJava(sInst.descriptor(), tJava.type());
-            }
-            Class<?> sc = jvmRefElemClass(sBase);
-            return sc != null && tJava.type().isAssignableFrom(sc);
-        }
-        if (Type.unrefined(tBase) instanceof Type.Simple tSimple && tSimple.javaClass() != null) {
-            Class<?> sc = jvmRefElemClass(sBase);
-            return sc != null && tSimple.javaClass().isAssignableFrom(sc);
-        }
-        return false;
+        return JavaTypeBridge.jvmArrayAssignable(null, srcElem, tgtElem);
     }
 
     // ---------------------------------------------------------------- runtime tags
@@ -1265,6 +1237,9 @@ final class TypeAlgebra {
         }
         if (a instanceof Type.Tuple ta && b instanceof Type.Tuple tb) {
             return TuplePackAlgebra.overlapsErasedTuple(this, ta, tb);
+        }
+        if (a instanceof Type.Tensor ta && b instanceof Type.Tensor tb) {
+            return !TensorTypeAlgebra.areDisjoint(ta, tb);
         }
         Boolean scalarOverlap = BoundedScalarAlgebra.overlapsErasedScalar(a, b);
         if (scalarOverlap != null) {
@@ -1492,6 +1467,9 @@ final class TypeAlgebra {
         }
         if (Type.withoutNull(current).equals(Type.withoutNull(value))) {
             return Type.union(current, value);
+        }
+        if (current instanceof Type.Tensor ta && value instanceof Type.Tensor tb) {
+            return TensorTypeAlgebra.joinTensors(ta, tb, activeDimConstraints());
         }
         return HalfFloatTypes.numericWideningJoin(current, value);
     }

@@ -1655,4 +1655,53 @@ final class JavaTypeBridge {
         }
         return env;
     }
+
+    private static Class<?> jvmRefElemClass(Type base) {
+        base = Type.unrefined(base);
+        if (base instanceof Type.Simple simple) {
+            return simple.javaClass();
+        }
+        if (base instanceof Type.JavaInstance ji) {
+            return ji.type();
+        }
+        return null;
+    }
+
+    static boolean jvmArrayAssignable(TypeAlgebra algebra, Type srcElem, Type tgtElem) {
+        if (Type.isPrimitiveScalar(srcElem) || Type.isPrimitiveScalar(tgtElem)) {
+            return srcElem.equals(tgtElem);
+        }
+        Type sBase = Type.withoutNull(srcElem);
+        Type tBase = Type.withoutNull(tgtElem);
+        if (sBase == Type.NOTHING || TypeAlgebra.isErasedToObjectArray(tBase)) {
+            return true;
+        }
+        if (TypeAlgebra.isErasedToObjectArray(sBase)) {
+            return false;
+        }
+        if (tBase instanceof Type.Array tInner) {
+            return sBase instanceof Type.Array sInner
+                    && jvmArrayAssignable(algebra, sInner.element(), tInner.element());
+        }
+        if (sBase instanceof Type.Array) {
+            return tBase instanceof Type.JavaInstance tj
+                    && (tj.type() == Cloneable.class || tj.type() == java.io.Serializable.class);
+        }
+        if (tBase instanceof Type.Instance tInst) {
+            return sBase instanceof Type.Instance sInst
+                    && TypeAlgebra.isSubtype(sInst.descriptor(), tInst.descriptor());
+        }
+        if (tBase instanceof Type.JavaInstance tJava) {
+            if (sBase instanceof Type.Instance sInst) {
+                return TypeAlgebra.implementsJava(sInst.descriptor(), tJava.type());
+            }
+            Class<?> sc = jvmRefElemClass(sBase);
+            return sc != null && tJava.type().isAssignableFrom(sc);
+        }
+        if (Type.unrefined(tBase) instanceof Type.Simple tSimple && tSimple.javaClass() != null) {
+            Class<?> sc = jvmRefElemClass(sBase);
+            return sc != null && tSimple.javaClass().isAssignableFrom(sc);
+        }
+        return false;
+    }
 }

@@ -1094,6 +1094,11 @@ final class CallableTyper {
     }
 
     void reportTypeMismatch(Type actual, Type expected, ParserRuleContext at) {
+        if (actual instanceof Type.Tensor got && expected instanceof Type.Tensor exp) {
+            checker.warn(
+                    TensorCallSolver.mismatchMessage(got, exp, checker.activeDimConstraints()), at);
+            return;
+        }
         if (TypeAlgebra.isCallable(actual)
                 && JavaTypeBridge.resolveJavaSam(expected)
                         instanceof JavaTypeBridge.JavaSamResolution.NotFunctional nf) {

@@ -100,7 +100,16 @@ public enum DiagnosticCode {
             DiagnosticCategory.TYPE,
             "Out-of-range comparison or constant integer overflow"),
     E0239(Severity.ERROR, DiagnosticCategory.TYPE, "Invalid or empty scalar bound"),
-    E0242(Severity.ERROR, DiagnosticCategory.TYPE, "Invalid half-precision float operation"),
+    E0240(Severity.ERROR, DiagnosticCategory.TYPE, "Tensor shape, rank, or dimension mismatch"),
+    E0241(Severity.ERROR, DiagnosticCategory.TYPE, "Tensor axis label mismatch or invalid label"),
+    E0242(
+            Severity.ERROR,
+            DiagnosticCategory.TYPE,
+            "Invalid tensor dtype or half-precision float operation"),
+    E0243(
+            Severity.ERROR,
+            DiagnosticCategory.TYPE,
+            "Invalid tensor dimension constraint or einsum specification"),
 
     // ---------------------------------------------------------------- E0300–E0399: Effects,
     // Capabilities, Ownership, Termination

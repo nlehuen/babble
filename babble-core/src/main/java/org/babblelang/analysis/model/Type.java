@@ -640,6 +640,50 @@ public sealed interface Type {
         }
     }
 
+    /** Immutable dense tensor type {@code tensor of (T, ...)} ({@code BIP033}). */
+    record Tensor(Type element, TensorShape shape) implements Type {
+        public Tensor {
+            shape = shape != null ? shape : TensorShape.SCALAR;
+        }
+
+        @Override
+        public String toString() {
+            return TensorShape.formatTensor(element, shape);
+        }
+    }
+
+    /** Core tensor factory value {@code tensor of (T, ...)} ({@code BIP033}). */
+    record CoreTensor(Type element, TensorShape shape) implements Type {
+        public CoreTensor {
+            shape = shape != null ? shape : TensorShape.SCALAR;
+        }
+
+        @Override
+        public String toString() {
+            return TensorShape.formatTensor(element, shape);
+        }
+    }
+
+    /** Type-level dimension argument wrapping a {@link TensorShape.DimExpr} ({@code BIP033}). */
+    record DimArg(TensorShape.DimExpr dim, String label) implements Type {
+        public DimArg(TensorShape.DimExpr dim) {
+            this(dim, null);
+        }
+
+        @Override
+        public String toString() {
+            return label != null ? label + ": " + dim.format() : dim.format();
+        }
+    }
+
+    /** Type-level shape argument wrapping a {@link TensorShape} ({@code BIP033}). */
+    record ShapeArg(TensorShape shape) implements Type {
+        @Override
+        public String toString() {
+            return shape.format();
+        }
+    }
+
     /** Opaque identity key for type variables without retaining AST nodes. */
     final class SymbolId {
         private final String label;
@@ -659,26 +703,51 @@ public sealed interface Type {
      * def/literal, or function type.
      */
     final class TypeVar implements Type {
+        public enum Kind {
+            TYPE,
+            DIM,
+            SHAPE
+        }
+
         private final SymbolId owner;
         private final String name;
         private final int index;
         private final boolean variadic;
+        private final Kind kind;
         private volatile Type bound;
 
         public TypeVar(SymbolId owner, String name, int index) {
-            this(owner, name, index, null, false);
+            this(owner, name, index, null, false, Kind.TYPE);
         }
 
         public TypeVar(SymbolId owner, String name, int index, Type bound) {
-            this(owner, name, index, bound, false);
+            this(owner, name, index, bound, false, Kind.TYPE);
         }
 
         public TypeVar(SymbolId owner, String name, int index, Type bound, boolean variadic) {
+            this(owner, name, index, bound, variadic, Kind.TYPE);
+        }
+
+        public TypeVar(
+                SymbolId owner, String name, int index, Type bound, boolean variadic, Kind kind) {
             this.owner = owner;
             this.name = name;
             this.index = index;
             this.bound = bound;
             this.variadic = variadic;
+            this.kind = kind != null ? kind : Kind.TYPE;
+        }
+
+        public Kind kind() {
+            return kind;
+        }
+
+        public boolean isDim() {
+            return kind == Kind.DIM;
+        }
+
+        public boolean isShape() {
+            return kind == Kind.SHAPE;
         }
 
         public boolean isVariadic() {
@@ -926,7 +995,8 @@ public sealed interface Type {
             Capability returnCapability,
             EffectSet effects,
             Set<Integer> forwardedEffectParams,
-            Set<String> capturedCallings)
+            Set<String> capturedCallings,
+            List<TensorShape.DimConstraint> dimConstraints)
             implements Type {
         public Function {
             effects = effects != null ? effects : EffectSet.EMPTY;
@@ -941,6 +1011,29 @@ public sealed interface Type {
                             ? Set.of()
                             : java.util.Collections.unmodifiableSet(
                                     new java.util.TreeSet<>(capturedCallings));
+            dimConstraints =
+                    dimConstraints == null || dimConstraints.isEmpty()
+                            ? List.of()
+                            : List.copyOf(dimConstraints);
+        }
+
+        public Function(
+                List<TypeVar> typeParameters,
+                List<Parameter> parameters,
+                Type result,
+                Capability returnCapability,
+                EffectSet effects,
+                Set<Integer> forwardedEffectParams,
+                Set<String> capturedCallings) {
+            this(
+                    typeParameters,
+                    parameters,
+                    result,
+                    returnCapability,
+                    effects,
+                    forwardedEffectParams,
+                    capturedCallings,
+                    List.of());
         }
 
         public Function(
@@ -1004,7 +1097,8 @@ public sealed interface Type {
                     returnCapability,
                     effects,
                     forwardedEffectParams,
-                    capturedCallings);
+                    capturedCallings,
+                    dimConstraints);
         }
 
         /** This type with a different return type and return capability. */
@@ -1016,7 +1110,8 @@ public sealed interface Type {
                     newReturnCapability,
                     effects,
                     forwardedEffectParams,
-                    capturedCallings);
+                    capturedCallings,
+                    dimConstraints);
         }
 
         public Function withReturnCapability(Capability newReturnCapability) {
@@ -1029,7 +1124,20 @@ public sealed interface Type {
                             newReturnCapability,
                             effects,
                             forwardedEffectParams,
-                            capturedCallings);
+                            capturedCallings,
+                            dimConstraints);
+        }
+
+        public Function withDimConstraints(List<TensorShape.DimConstraint> newConstraints) {
+            return new Function(
+                    typeParameters,
+                    parameters,
+                    result,
+                    returnCapability,
+                    effects,
+                    forwardedEffectParams,
+                    capturedCallings,
+                    newConstraints);
         }
 
         /**
@@ -1119,7 +1227,8 @@ public sealed interface Type {
             }
             if (typeParameters.size() == 1
                     && typeParameters.get(0).bound() == null
-                    && !typeParameters.get(0).isVariadic()) {
+                    && !typeParameters.get(0).isVariadic()
+                    && typeParameters.get(0).kind() == TypeVar.Kind.TYPE) {
                 return "of " + typeParameters.get(0).name() + " ";
             }
             StringBuilder sb = new StringBuilder("of (");
@@ -1132,7 +1241,11 @@ public sealed interface Type {
                 if (tv.isVariadic()) {
                     sb.append("...");
                 }
-                if (tv.bound() != null) {
+                if (tv.isDim()) {
+                    sb.append(": dim");
+                } else if (tv.isShape()) {
+                    sb.append(": shape");
+                } else if (tv.bound() != null) {
                     sb.append(": ").append(tv.bound());
                 }
             }
@@ -1735,53 +1848,7 @@ public sealed interface Type {
 
     /** Structural predicate catamorphism over {@code type} and all nested type children. */
     static boolean anyMatch(Type type, Predicate<Type> predicate) {
-        if (predicate.test(type)) {
-            return true;
-        }
-        return switch (type) {
-            case Union u -> anyMatchList(u.members(), predicate);
-            case Intersection i -> anyMatchList(i.members(), predicate);
-            case Array a -> anyMatch(a.element(), predicate);
-            case Tuple tup -> {
-                for (TupleElem e : tup.elements()) {
-                    if (anyMatch(e.type(), predicate)) {
-                        yield true;
-                    }
-                }
-                yield false;
-            }
-            case Function fn -> {
-                for (Parameter p : fn.parameters()) {
-                    if (anyMatch(p.type(), predicate)) {
-                        yield true;
-                    }
-                }
-                yield anyMatch(fn.result(), predicate);
-            }
-            case Overloaded ov -> anyMatchList(ov.alternatives(), predicate);
-            case Instance inst -> anyMatchList(inst.typeArguments(), predicate);
-            case JavaInstance ji -> anyMatchList(ji.typeArguments(), predicate);
-            case CoreCollection cc -> anyMatchList(cc.typeArguments(), predicate);
-            case JavaMethod jm -> anyMatchList(jm.typeArguments(), predicate);
-            case ArrayOfFactory af -> af.element() != null && anyMatch(af.element(), predicate);
-            case Simple ignored -> false;
-            case BoundedScalar ignored -> false;
-            case TypeVar ignored -> false;
-            case ClassValue ignored -> false;
-            case TypeAlias ignored -> false;
-            case Module ignored -> false;
-            case JavaPackage ignored -> false;
-            case JavaClassValue ignored -> false;
-        };
-    }
-
-    private static boolean anyMatchList(List<? extends Type> types, Predicate<Type> predicate) {
-        for (Type t : types) {
-            if (anyMatch(t, predicate)) {
-                return true;
-            }
-        }
-        return false;
+        return TypeWalk.anyMatch(type, predicate);
     }
 
     /**
@@ -1790,99 +1857,7 @@ public sealed interface Type {
      * child changes.
      */
     static Type mapTypes(Type type, UnaryOperator<Type> mapper) {
-        Type direct = mapper.apply(type);
-        if (direct != null) {
-            return direct;
-        }
-        return switch (type) {
-            case Union u -> {
-                List<Type> mapped = mapList(u.members(), mapper);
-                yield mapped != u.members() ? union(mapped) : u;
-            }
-            case Intersection i -> {
-                List<Type> mapped = mapList(i.members(), mapper);
-                yield mapped != i.members() ? intersection(mapped) : i;
-            }
-            case Array a -> {
-                Type elem = mapTypes(a.element(), mapper);
-                yield elem != a.element() ? new Array(elem, a.elementCapability()) : a;
-            }
-            case Tuple tup -> {
-                List<TupleElem> mapped =
-                        mapElements(
-                                tup.elements(),
-                                orig -> {
-                                    Type mt = mapTypes(orig.type(), mapper);
-                                    return mt != orig.type() ? orig.withType(mt) : orig;
-                                });
-                yield mapped != tup.elements() ? new Tuple(mapped) : tup;
-            }
-            case Function fn -> {
-                List<Parameter> mappedParams =
-                        mapElements(
-                                fn.parameters(),
-                                orig -> {
-                                    Type mappedType = mapTypes(orig.type(), mapper);
-                                    return mappedType != orig.type()
-                                            ? orig.withType(mappedType)
-                                            : orig;
-                                });
-                Type res = mapTypes(fn.result(), mapper);
-                yield (mappedParams != fn.parameters() || res != fn.result())
-                        ? new Function(
-                                fn.typeParameters(),
-                                mappedParams,
-                                res,
-                                fn.returnCapability(),
-                                fn.effects(),
-                                fn.forwardedEffectParams(),
-                                fn.capturedCallings())
-                        : fn;
-            }
-            case Overloaded ov -> {
-                List<Function> mapped =
-                        mapElements(
-                                ov.alternatives(),
-                                orig -> {
-                                    Type m = mapTypes(orig, mapper);
-                                    return m instanceof Function mf ? mf : orig;
-                                });
-                yield mapped != ov.alternatives() ? new Overloaded(mapped) : ov;
-            }
-            case Instance inst -> {
-                List<Type> mapped = mapList(inst.typeArguments(), mapper);
-                yield mapped != inst.typeArguments()
-                        ? new Instance(inst.descriptor(), mapped, inst.typeArgCapabilities())
-                        : inst;
-            }
-            case JavaInstance ji -> {
-                List<Type> mapped = mapList(ji.typeArguments(), mapper);
-                yield mapped != ji.typeArguments()
-                        ? new JavaInstance(ji.type(), mapped, ji.typeArgCapabilities())
-                        : ji;
-            }
-            case JavaMethod jm -> {
-                List<Type> mapped = mapList(jm.typeArguments(), mapper);
-                yield mapped != jm.typeArguments()
-                        ? new JavaMethod(
-                                jm.owner(),
-                                mapped,
-                                jm.typeArgCapabilities(),
-                                jm.name(),
-                                jm.methodTypeArguments())
-                        : jm;
-            }
-            case ArrayOfFactory af -> {
-                if (af.element() == null) {
-                    yield af;
-                }
-                Type mapped = mapTypes(af.element(), mapper);
-                yield mapped != af.element()
-                        ? new ArrayOfFactory(mapped, af.elementCapability())
-                        : af;
-            }
-            default -> type;
-        };
+        return TypeWalk.mapTypes(type, mapper);
     }
 
     /** Whether {@code type} (unwrapping nullability) is a Babble {@code record}. */
@@ -1892,30 +1867,5 @@ public sealed interface Type {
         }
         Type u = withoutNull(type);
         return u instanceof Instance inst && inst.descriptor().isRecord();
-    }
-
-    private static List<Type> mapList(List<Type> src, UnaryOperator<Type> mapper) {
-        return mapElements(src, t -> mapTypes(t, mapper));
-    }
-
-    private static <E> List<E> mapElements(List<E> src, UnaryOperator<E> mapper) {
-        if (src.isEmpty()) {
-            return src;
-        }
-        List<E> out = null;
-        for (int i = 0; i < src.size(); i++) {
-            E orig = src.get(i);
-            E mapped = mapper.apply(orig);
-            if (out != null) {
-                out.add(mapped);
-            } else if (mapped != orig) {
-                out = new ArrayList<>(src.size());
-                for (int j = 0; j < i; j++) {
-                    out.add(src.get(j));
-                }
-                out.add(mapped);
-            }
-        }
-        return out != null ? out : src;
     }
 }

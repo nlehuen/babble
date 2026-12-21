@@ -1,0 +1,359 @@
+package org.babblelang.analysis.model;
+
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Set;
+import java.util.function.Predicate;
+import java.util.function.UnaryOperator;
+import org.babblelang.analysis.model.TensorShape.DimConstraint;
+import org.babblelang.analysis.model.TensorShape.DimExpr;
+import org.babblelang.analysis.model.TensorShape.ShapeItem;
+
+/**
+ * Structural catamorphisms ({@link #anyMatch} and {@link #mapTypes}) over {@link Type}, including
+ * {@link Type.Tensor} shapes and algebraic dimension expressions ({@code BIP033}).
+ */
+final class TypeWalk {
+    private TypeWalk() {}
+
+    static boolean anyMatch(Type type, Predicate<Type> predicate) {
+        if (predicate.test(type)) {
+            return true;
+        }
+        return switch (type) {
+            case Type.Union u -> anyMatchList(u.members(), predicate);
+            case Type.Intersection i -> anyMatchList(i.members(), predicate);
+            case Type.Array a -> anyMatch(a.element(), predicate);
+            case Type.Tensor t ->
+                    anyMatch(t.element(), predicate) || anyMatchShape(t.shape(), predicate);
+            case Type.CoreTensor t ->
+                    anyMatch(t.element(), predicate) || anyMatchShape(t.shape(), predicate);
+            case Type.DimArg da -> anyMatchDim(da.dim(), predicate);
+            case Type.ShapeArg sa -> anyMatchShape(sa.shape(), predicate);
+            case Type.Tuple tup -> {
+                for (Type.TupleElem e : tup.elements()) {
+                    if (anyMatch(e.type(), predicate)) {
+                        yield true;
+                    }
+                }
+                yield false;
+            }
+            case Type.Function fn -> {
+                for (Type.Parameter p : fn.parameters()) {
+                    if (anyMatch(p.type(), predicate)) {
+                        yield true;
+                    }
+                }
+                if (anyMatch(fn.result(), predicate)) {
+                    yield true;
+                }
+                for (DimConstraint dc : fn.dimConstraints()) {
+                    if (anyMatchDim(dc.left(), predicate) || anyMatchDim(dc.right(), predicate)) {
+                        yield true;
+                    }
+                }
+                yield false;
+            }
+            case Type.Overloaded ov -> anyMatchList(ov.alternatives(), predicate);
+            case Type.Instance inst -> anyMatchList(inst.typeArguments(), predicate);
+            case Type.JavaInstance ji -> anyMatchList(ji.typeArguments(), predicate);
+            case Type.CoreCollection cc -> anyMatchList(cc.typeArguments(), predicate);
+            case Type.JavaMethod jm -> anyMatchList(jm.typeArguments(), predicate);
+            case Type.ArrayOfFactory af ->
+                    af.element() != null && anyMatch(af.element(), predicate);
+            case Type.Simple ignored -> false;
+            case Type.BoundedScalar ignored -> false;
+            case Type.TypeVar ignored -> false;
+            case Type.ClassValue ignored -> false;
+            case Type.TypeAlias ignored -> false;
+            case Type.Module ignored -> false;
+            case Type.JavaPackage ignored -> false;
+            case Type.JavaClassValue ignored -> false;
+        };
+    }
+
+    private static boolean anyMatchShape(TensorShape shape, Predicate<Type> predicate) {
+        if (shape == null) {
+            return false;
+        }
+        Set<Type.TypeVar> vars = new LinkedHashSet<>();
+        shape.collectVars(vars);
+        for (Type.TypeVar v : vars) {
+            if (predicate.test(v)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean anyMatchDim(DimExpr dim, Predicate<Type> predicate) {
+        if (dim == null) {
+            return false;
+        }
+        Set<Type.TypeVar> vars = new LinkedHashSet<>();
+        dim.collectVars(vars);
+        for (Type.TypeVar v : vars) {
+            if (predicate.test(v)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean anyMatchList(List<? extends Type> types, Predicate<Type> predicate) {
+        for (Type t : types) {
+            if (anyMatch(t, predicate)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    static Type mapTypes(Type type, UnaryOperator<Type> mapper) {
+        Type direct = mapper.apply(type);
+        if (direct != null) {
+            return direct;
+        }
+        return switch (type) {
+            case Type.Union u -> {
+                List<Type> mapped = mapList(u.members(), mapper);
+                yield mapped != u.members() ? Type.union(mapped) : u;
+            }
+            case Type.Intersection i -> {
+                List<Type> mapped = mapList(i.members(), mapper);
+                yield mapped != i.members() ? Type.intersection(mapped) : i;
+            }
+            case Type.Array a -> {
+                Type elem = mapTypes(a.element(), mapper);
+                yield elem != a.element() ? new Type.Array(elem, a.elementCapability()) : a;
+            }
+            case Type.Tensor t -> {
+                Type elem = mapTypes(t.element(), mapper);
+                TensorShape shape = mapShape(t.shape(), mapper);
+                yield (elem != t.element() || shape != t.shape())
+                        ? new Type.Tensor(elem, shape)
+                        : t;
+            }
+            case Type.CoreTensor t -> {
+                Type elem = mapTypes(t.element(), mapper);
+                TensorShape shape = mapShape(t.shape(), mapper);
+                yield (elem != t.element() || shape != t.shape())
+                        ? new Type.CoreTensor(elem, shape)
+                        : t;
+            }
+            case Type.DimArg da -> {
+                DimExpr nd = mapDim(da.dim(), mapper);
+                yield nd != da.dim() ? new Type.DimArg(nd, da.label()) : da;
+            }
+            case Type.ShapeArg sa -> {
+                TensorShape ns = mapShape(sa.shape(), mapper);
+                yield ns != sa.shape() ? new Type.ShapeArg(ns) : sa;
+            }
+            case Type.Tuple tup -> {
+                List<Type.TupleElem> mapped =
+                        mapElements(
+                                tup.elements(),
+                                orig -> {
+                                    Type mt = mapTypes(orig.type(), mapper);
+                                    return mt != orig.type() ? orig.withType(mt) : orig;
+                                });
+                yield mapped != tup.elements() ? new Type.Tuple(mapped) : tup;
+            }
+            case Type.Function fn -> {
+                List<Type.Parameter> mappedParams =
+                        mapElements(
+                                fn.parameters(),
+                                orig -> {
+                                    Type mappedType = mapTypes(orig.type(), mapper);
+                                    return mappedType != orig.type()
+                                            ? orig.withType(mappedType)
+                                            : orig;
+                                });
+                Type res = mapTypes(fn.result(), mapper);
+                List<DimConstraint> mappedCons = mapConstraints(fn.dimConstraints(), mapper);
+                yield (mappedParams != fn.parameters()
+                                || res != fn.result()
+                                || mappedCons != fn.dimConstraints())
+                        ? new Type.Function(
+                                fn.typeParameters(),
+                                mappedParams,
+                                res,
+                                fn.returnCapability(),
+                                fn.effects(),
+                                fn.forwardedEffectParams(),
+                                fn.capturedCallings(),
+                                mappedCons)
+                        : fn;
+            }
+            case Type.Overloaded ov -> {
+                List<Type.Function> mapped =
+                        mapElements(
+                                ov.alternatives(),
+                                orig -> {
+                                    Type m = mapTypes(orig, mapper);
+                                    return m instanceof Type.Function mf ? mf : orig;
+                                });
+                yield mapped != ov.alternatives() ? new Type.Overloaded(mapped) : ov;
+            }
+            case Type.Instance inst -> {
+                List<Type> mapped = mapList(inst.typeArguments(), mapper);
+                yield mapped != inst.typeArguments()
+                        ? new Type.Instance(inst.descriptor(), mapped, inst.typeArgCapabilities())
+                        : inst;
+            }
+            case Type.JavaInstance ji -> {
+                List<Type> mapped = mapList(ji.typeArguments(), mapper);
+                yield mapped != ji.typeArguments()
+                        ? new Type.JavaInstance(ji.type(), mapped, ji.typeArgCapabilities())
+                        : ji;
+            }
+            case Type.JavaMethod jm -> {
+                List<Type> mapped = mapList(jm.typeArguments(), mapper);
+                yield mapped != jm.typeArguments()
+                        ? new Type.JavaMethod(
+                                jm.owner(),
+                                mapped,
+                                jm.typeArgCapabilities(),
+                                jm.name(),
+                                jm.methodTypeArguments())
+                        : jm;
+            }
+            case Type.ArrayOfFactory af -> {
+                if (af.element() == null) {
+                    yield af;
+                }
+                Type mapped = mapTypes(af.element(), mapper);
+                yield mapped != af.element()
+                        ? new Type.ArrayOfFactory(mapped, af.elementCapability())
+                        : af;
+            }
+            default -> type;
+        };
+    }
+
+    private static TensorShape mapShape(TensorShape shape, UnaryOperator<Type> mapper) {
+        if (shape == null || shape.items().isEmpty()) {
+            return shape;
+        }
+        List<ShapeItem> out = new ArrayList<>(shape.items().size());
+        boolean changed = false;
+        for (ShapeItem item : shape.items()) {
+            if (item instanceof ShapeItem.Spread s && s.var() != null) {
+                Type mapped = mapper.apply(s.var());
+                if (mapped instanceof Type.ShapeArg sa) {
+                    out.addAll(sa.shape().items());
+                    changed = true;
+                } else if (mapped instanceof Type.TypeVar tv && tv != s.var()) {
+                    out.add(new ShapeItem.Spread(tv));
+                    changed = true;
+                } else {
+                    out.add(s);
+                }
+            } else if (item instanceof ShapeItem.Axis a) {
+                if (a.label() == null && a.dim() instanceof DimExpr.Var v) {
+                    Type mapped = mapper.apply(v.var());
+                    if (mapped instanceof Type.DimArg da) {
+                        out.add(new ShapeItem.Axis(da.label(), da.dim()));
+                        changed = true;
+                        continue;
+                    }
+                    if (mapped instanceof Type.TypeVar tv && tv != v.var()) {
+                        out.add(new ShapeItem.Axis(null, new DimExpr.Var(tv)));
+                        changed = true;
+                        continue;
+                    }
+                }
+                DimExpr nd = mapDim(a.dim(), mapper);
+                if (nd != a.dim()) {
+                    out.add(new ShapeItem.Axis(a.label(), nd));
+                    changed = true;
+                } else {
+                    out.add(a);
+                }
+            } else {
+                out.add(item);
+            }
+        }
+        return changed ? new TensorShape(out) : shape;
+    }
+
+    private static DimExpr mapDim(DimExpr dim, UnaryOperator<Type> mapper) {
+        if (dim == null) {
+            return null;
+        }
+        return switch (dim) {
+            case DimExpr.Const c -> c;
+            case DimExpr.Dyn d -> d;
+            case DimExpr.Var v -> {
+                Type mapped = mapper.apply(v.var());
+                if (mapped instanceof Type.DimArg da) {
+                    yield da.dim();
+                }
+                if (mapped instanceof Type.TypeVar tv && tv != v.var()) {
+                    yield new DimExpr.Var(tv);
+                }
+                yield v;
+            }
+            case DimExpr.Add a -> {
+                DimExpr nl = mapDim(a.left(), mapper);
+                DimExpr nr = mapDim(a.right(), mapper);
+                yield (nl == a.left() && nr == a.right()) ? a : new DimExpr.Add(nl, nr);
+            }
+            case DimExpr.Sub s -> {
+                DimExpr nl = mapDim(s.left(), mapper);
+                DimExpr nr = mapDim(s.right(), mapper);
+                yield (nl == s.left() && nr == s.right()) ? s : new DimExpr.Sub(nl, nr);
+            }
+            case DimExpr.Mul m -> {
+                DimExpr nl = mapDim(m.left(), mapper);
+                DimExpr nr = mapDim(m.right(), mapper);
+                yield (nl == m.left() && nr == m.right()) ? m : new DimExpr.Mul(nl, nr);
+            }
+            case DimExpr.Div d -> {
+                DimExpr nl = mapDim(d.left(), mapper);
+                DimExpr nr = mapDim(d.right(), mapper);
+                yield (nl == d.left() && nr == d.right()) ? d : new DimExpr.Div(nl, nr);
+            }
+        };
+    }
+
+    private static List<DimConstraint> mapConstraints(
+            List<DimConstraint> constraints, UnaryOperator<Type> mapper) {
+        if (constraints == null || constraints.isEmpty()) {
+            return constraints;
+        }
+        return mapElements(
+                constraints,
+                c -> {
+                    DimExpr nl = mapDim(c.left(), mapper);
+                    DimExpr nr = mapDim(c.right(), mapper);
+                    return (nl == c.left() && nr == c.right()) ? c : new DimConstraint(nl, nr);
+                });
+    }
+
+    private static List<Type> mapList(List<Type> src, UnaryOperator<Type> mapper) {
+        return mapElements(src, t -> mapTypes(t, mapper));
+    }
+
+    private static <E> List<E> mapElements(List<E> src, UnaryOperator<E> mapper) {
+        if (src.isEmpty()) {
+            return src;
+        }
+        List<E> out = null;
+        for (int i = 0; i < src.size(); i++) {
+            E orig = src.get(i);
+            E mapped = mapper.apply(orig);
+            if (out != null) {
+                out.add(mapped);
+            } else if (mapped != orig) {
+                out = new ArrayList<>(src.size());
+                for (int j = 0; j < i; j++) {
+                    out.add(src.get(j));
+                }
+                out.add(mapped);
+            }
+        }
+        return out != null ? out : src;
+    }
+}

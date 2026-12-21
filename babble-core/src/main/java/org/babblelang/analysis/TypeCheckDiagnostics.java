@@ -227,7 +227,9 @@ final class TypeCheckDiagnostics {
                     || (type.getParent() instanceof BabbleParser.IsExpressionContext isCtx
                             && isCtx.right == type)
                     || type.getParent() instanceof BabbleParser.BindingPatternContext
-                    || type.getParent() instanceof BabbleParser.TypeOrDestructurePatternContext) {
+                    || type.getParent() instanceof BabbleParser.TypeOrDestructurePatternContext
+                    || type.getParent() instanceof BabbleParser.NamedTypeParamContext
+                    || type.getParent() instanceof BabbleParser.TypeOrDimRefArgContext) {
                 return;
             }
             checker.annotator.annotation(type, checker.scopeOf(type));
@@ -250,9 +252,17 @@ final class TypeCheckDiagnostics {
                 && fn.functionBlock == block) {
             TypeEnv saved = checker.walk.env;
             checker.walk.env = saved.enterCallable();
+            List<org.babblelang.analysis.model.TensorShape.DimConstraint> dimCons =
+                    checker.annotator.dimConstraintsOf(fn);
+            if (!dimCons.isEmpty()) {
+                checker.dimConstraintStack.push(dimCons);
+            }
             try {
                 checker.check(block, checker.callableTyper.expectedReturnType(fn));
             } finally {
+                if (!dimCons.isEmpty()) {
+                    checker.dimConstraintStack.pop();
+                }
                 checker.walk.env = saved;
             }
         } else if (tree instanceof BabbleParser.BlockContext block
@@ -407,6 +417,7 @@ final class TypeCheckDiagnostics {
             if (simple.OF() != null
                     && !"array".equals(simpleName)
                     && !"tuple".equals(simpleName)
+                    && !"tensor".equals(simpleName)
                     && !checker.annotator.resolvesToArrayAlias(simple, checker.scopeOf(ctx))) {
                 warn(
                         "Cannot test erased type arguments with 'is': use 'is " + simpleName + "'",
@@ -425,7 +436,8 @@ final class TypeCheckDiagnostics {
             checker.walk.isTargetTypes.put(ctx, Type.ERROR);
             return Type.ERROR;
         }
-        if (Type.hasTypeVar(target)) {
+        if (Type.anyMatch(
+                target, t -> t instanceof Type.TypeVar tv && tv.kind() == Type.TypeVar.Kind.TYPE)) {
             warn("Cannot test type parameter with 'is': " + target, ctx.right);
             checker.walk.isTargetTypes.put(ctx, Type.ERROR);
             return Type.ERROR;
@@ -584,6 +596,10 @@ final class TypeCheckDiagnostics {
     }
 
     boolean isUncheckedArrayCheck(Type source, Type target) {
+        if (target instanceof Type.Tensor tensor
+                && TensorTypeAlgebra.hasErasedTargetLabels(source, tensor)) {
+            return true;
+        }
         if (!containsErasedArray(target)) {
             return false;
         }

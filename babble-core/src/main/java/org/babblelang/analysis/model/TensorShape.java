@@ -1,0 +1,471 @@
+package org.babblelang.analysis.model;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.stream.Collectors;
+
+/**
+ * AST-free dimensional shape, symbolic dimension expression, and algebraic constraint model for
+ * {@link Type.Tensor} ({@code BIP033-D2}, {@code BIP033-D3}, {@code BIP033-D6}).
+ */
+public record TensorShape(List<ShapeItem> items) {
+
+    /** 0-D scalar tensor shape ({@code tensor of float}). */
+    public static final TensorShape SCALAR = new TensorShape(List.of());
+
+    /** Arbitrary-rank dynamic tensor shape ({@code tensor of (float, dyn...)}). */
+    public static final TensorShape DYN_RANK = new TensorShape(List.of(new ShapeItem.Spread(null)));
+
+    /** Singleton dynamic single-axis dimension ({@code dyn}). */
+    public static final DimExpr.Dyn DYN_DIM = new DimExpr.Dyn();
+
+    public TensorShape {
+        items = items == null || items.isEmpty() ? List.of() : List.copyOf(items);
+    }
+
+    /** A single element of a tensor shape: either a positional/labeled axis or a shape spread. */
+    public sealed interface ShapeItem {
+        /** A single axis with an optional nominal label and a dimension expression. */
+        record Axis(String label, DimExpr dim) implements ShapeItem {
+            public Axis {
+                Objects.requireNonNull(dim, "dim");
+            }
+
+            public Axis(DimExpr dim) {
+                this(null, dim);
+            }
+
+            public Axis withLabel(String newLabel) {
+                return Objects.equals(label, newLabel) ? this : new Axis(newLabel, dim);
+            }
+
+            public Axis unlabeled() {
+                return label == null ? this : new Axis(null, dim);
+            }
+
+            public String format() {
+                return label != null ? label + ": " + dim.format() : dim.format();
+            }
+
+            @Override
+            public String toString() {
+                return format();
+            }
+        }
+
+        /**
+         * A rank-polymorphic shape spread ({@code Batch...}) or dynamic spread ({@code dyn...}).
+         */
+        record Spread(Type.TypeVar var) implements ShapeItem {
+            public boolean isDynSpread() {
+                return var == null;
+            }
+
+            public String format() {
+                return (var == null ? "dyn" : var.name()) + "...";
+            }
+
+            @Override
+            public String toString() {
+                return format();
+            }
+        }
+    }
+
+    /**
+     * An explicit algebraic equality constraint between two dimension expressions ({@code D == H *
+     * K}).
+     */
+    public record DimConstraint(DimExpr left, DimExpr right) {
+        public DimConstraint {
+            Objects.requireNonNull(left, "left");
+            Objects.requireNonNull(right, "right");
+        }
+
+        public DimConstraint substitute(Map<Type.TypeVar, Type> env) {
+            if (env == null || env.isEmpty()) {
+                return this;
+            }
+            DimExpr nl = left.substitute(env);
+            DimExpr nr = right.substitute(env);
+            return (nl == left && nr == right) ? this : new DimConstraint(nl, nr);
+        }
+
+        public void collectVars(Set<Type.TypeVar> out) {
+            left.collectVars(out);
+            right.collectVars(out);
+        }
+
+        public String format() {
+            return left.format() + " == " + right.format();
+        }
+
+        @Override
+        public String toString() {
+            return format();
+        }
+    }
+
+    /** Symbolic, constant, dynamic, or algebraic dimension expression ({@code BIP033-D3}). */
+    public sealed interface DimExpr {
+
+        record Const(long value) implements DimExpr {
+            @Override
+            public String format() {
+                return Long.toString(value);
+            }
+
+            @Override
+            public String toString() {
+                return format();
+            }
+        }
+
+        record Var(Type.TypeVar var) implements DimExpr {
+            public Var {
+                Objects.requireNonNull(var, "var");
+            }
+
+            @Override
+            public String format() {
+                return var.name();
+            }
+
+            @Override
+            public String toString() {
+                return format();
+            }
+        }
+
+        record Dyn() implements DimExpr {
+            @Override
+            public String format() {
+                return "dyn";
+            }
+
+            @Override
+            public String toString() {
+                return "dyn";
+            }
+        }
+
+        record Add(DimExpr left, DimExpr right) implements DimExpr {
+            public Add {
+                Objects.requireNonNull(left, "left");
+                Objects.requireNonNull(right, "right");
+            }
+
+            @Override
+            public String format() {
+                return left.format() + " + " + right.format();
+            }
+
+            @Override
+            public String toString() {
+                return format();
+            }
+        }
+
+        record Sub(DimExpr left, DimExpr right) implements DimExpr {
+            public Sub {
+                Objects.requireNonNull(left, "left");
+                Objects.requireNonNull(right, "right");
+            }
+
+            @Override
+            public String format() {
+                String rs =
+                        (right instanceof Add || right instanceof Sub)
+                                ? "(" + right.format() + ")"
+                                : right.format();
+                return left.format() + " - " + rs;
+            }
+
+            @Override
+            public String toString() {
+                return format();
+            }
+        }
+
+        record Mul(DimExpr left, DimExpr right) implements DimExpr {
+            public Mul {
+                Objects.requireNonNull(left, "left");
+                Objects.requireNonNull(right, "right");
+            }
+
+            @Override
+            public String format() {
+                return wrapMul(left) + " * " + wrapMul(right);
+            }
+
+            @Override
+            public String toString() {
+                return format();
+            }
+        }
+
+        record Div(DimExpr left, DimExpr right) implements DimExpr {
+            public Div {
+                Objects.requireNonNull(left, "left");
+                Objects.requireNonNull(right, "right");
+            }
+
+            @Override
+            public String format() {
+                String rs =
+                        (right instanceof Add
+                                        || right instanceof Sub
+                                        || right instanceof Mul
+                                        || right instanceof Div)
+                                ? "(" + right.format() + ")"
+                                : right.format();
+                return wrapMul(left) + " / " + rs;
+            }
+
+            @Override
+            public String toString() {
+                return format();
+            }
+        }
+
+        private static String wrapMul(DimExpr d) {
+            return (d instanceof Add || d instanceof Sub) ? "(" + d.format() + ")" : d.format();
+        }
+
+        String format();
+
+        default boolean hasDyn() {
+            return switch (this) {
+                case Dyn ignored -> true;
+                case Const ignored -> false;
+                case Var ignored -> false;
+                case Add a -> a.left().hasDyn() || a.right().hasDyn();
+                case Sub s -> s.left().hasDyn() || s.right().hasDyn();
+                case Mul m -> m.left().hasDyn() || m.right().hasDyn();
+                case Div d -> d.left().hasDyn() || d.right().hasDyn();
+            };
+        }
+
+        default void collectVars(Set<Type.TypeVar> out) {
+            switch (this) {
+                case Var v -> out.add(v.var());
+                case Add a -> {
+                    a.left().collectVars(out);
+                    a.right().collectVars(out);
+                }
+                case Sub s -> {
+                    s.left().collectVars(out);
+                    s.right().collectVars(out);
+                }
+                case Mul m -> {
+                    m.left().collectVars(out);
+                    m.right().collectVars(out);
+                }
+                case Div d -> {
+                    d.left().collectVars(out);
+                    d.right().collectVars(out);
+                }
+                case Const ignored -> {}
+                case Dyn ignored -> {}
+            }
+        }
+
+        default DimExpr substitute(Map<Type.TypeVar, Type> env) {
+            if (env == null || env.isEmpty()) {
+                return this;
+            }
+            return switch (this) {
+                case Const c -> c;
+                case Dyn d -> d;
+                case Var v -> {
+                    Type bound = env.get(v.var());
+                    yield bound instanceof Type.DimArg da ? da.dim() : v;
+                }
+                case Add a -> {
+                    DimExpr nl = a.left().substitute(env);
+                    DimExpr nr = a.right().substitute(env);
+                    yield (nl == a.left() && nr == a.right()) ? a : new Add(nl, nr);
+                }
+                case Sub s -> {
+                    DimExpr nl = s.left().substitute(env);
+                    DimExpr nr = s.right().substitute(env);
+                    yield (nl == s.left() && nr == s.right()) ? s : new Sub(nl, nr);
+                }
+                case Mul m -> {
+                    DimExpr nl = m.left().substitute(env);
+                    DimExpr nr = m.right().substitute(env);
+                    yield (nl == m.left() && nr == m.right()) ? m : new Mul(nl, nr);
+                }
+                case Div d -> {
+                    DimExpr nl = d.left().substitute(env);
+                    DimExpr nr = d.right().substitute(env);
+                    yield (nl == d.left() && nr == d.right()) ? d : new Div(nl, nr);
+                }
+            };
+        }
+    }
+
+    public boolean isScalar() {
+        return items.isEmpty();
+    }
+
+    public int spreadIndex() {
+        for (int i = 0; i < items.size(); i++) {
+            if (items.get(i) instanceof ShapeItem.Spread) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    public boolean hasSpread() {
+        return spreadIndex() >= 0;
+    }
+
+    public boolean isDynRank() {
+        return items.size() == 1 && items.get(0) instanceof ShapeItem.Spread s && s.isDynSpread();
+    }
+
+    public boolean isFixedRank() {
+        return !hasSpread();
+    }
+
+    public int fixedRank() {
+        return isFixedRank() ? items.size() : -1;
+    }
+
+    public boolean hasDyn() {
+        for (ShapeItem item : items) {
+            if (item instanceof ShapeItem.Spread s && s.isDynSpread()) {
+                return true;
+            }
+            if (item instanceof ShapeItem.Axis a && a.dim().hasDyn()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public boolean isFullyLabeled() {
+        if (items.isEmpty() || hasSpread()) {
+            return false;
+        }
+        for (ShapeItem item : items) {
+            if (!(item instanceof ShapeItem.Axis a) || a.label() == null) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    public boolean hasAnyLabel() {
+        for (ShapeItem item : items) {
+            if (item instanceof ShapeItem.Axis a && a.label() != null) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public TensorShape stripLabels() {
+        if (!hasAnyLabel()) {
+            return this;
+        }
+        List<ShapeItem> out = new ArrayList<>(items.size());
+        for (ShapeItem item : items) {
+            out.add(item instanceof ShapeItem.Axis a ? a.unlabeled() : item);
+        }
+        return new TensorShape(out);
+    }
+
+    public void collectVars(Set<Type.TypeVar> out) {
+        for (ShapeItem item : items) {
+            if (item instanceof ShapeItem.Axis a) {
+                a.dim().collectVars(out);
+            } else if (item instanceof ShapeItem.Spread s && s.var() != null) {
+                out.add(s.var());
+            }
+        }
+    }
+
+    /**
+     * Substitutes {@code dim} and {@code shape} bindings from {@code env}, preserving captured
+     * nominal axis labels when a bare unlabeled {@code DimVar} or {@code ShapeVar} is instantiated
+     * ({@code BIP033-D6}).
+     */
+    public TensorShape substitute(Map<Type.TypeVar, Type> env) {
+        if (env == null || env.isEmpty() || items.isEmpty()) {
+            return this;
+        }
+        List<ShapeItem> out = new ArrayList<>(items.size());
+        boolean changed = false;
+        for (ShapeItem item : items) {
+            if (item instanceof ShapeItem.Spread s && s.var() != null) {
+                Type bound = env.get(s.var());
+                if (bound instanceof Type.ShapeArg sa) {
+                    out.addAll(sa.shape().items());
+                    changed = true;
+                } else {
+                    out.add(s);
+                }
+            } else if (item instanceof ShapeItem.Axis a) {
+                if (a.label() == null && a.dim() instanceof DimExpr.Var v) {
+                    Type bound = env.get(v.var());
+                    if (bound instanceof Type.DimArg da) {
+                        out.add(new ShapeItem.Axis(da.label(), da.dim()));
+                        changed = true;
+                        continue;
+                    }
+                }
+                DimExpr nd = a.dim().substitute(env);
+                if (nd != a.dim()) {
+                    out.add(new ShapeItem.Axis(a.label(), nd));
+                    changed = true;
+                } else {
+                    out.add(a);
+                }
+            } else {
+                out.add(item);
+            }
+        }
+        return changed ? new TensorShape(out) : this;
+    }
+
+    public String format() {
+        return items.stream().map(Object::toString).collect(Collectors.joining(", "));
+    }
+
+    public static String formatTensor(Type element, TensorShape shape) {
+        if (shape == null || shape.isScalar()) {
+            return "tensor of " + element;
+        }
+        return "tensor of (" + element + ", " + shape.format() + ")";
+    }
+
+    public static boolean isValidTensorDType(Type t) {
+        if (t == null || t == Type.ERROR || t == Type.NOTHING) {
+            return false;
+        }
+        Type u = Type.unrefined(t);
+        if (u instanceof Type.TypeVar tv) {
+            return tv.kind() == Type.TypeVar.Kind.TYPE;
+        }
+        return u == Type.BYTE
+                || u == Type.SHORT
+                || u == Type.INT
+                || u == Type.LONG
+                || u == Type.FLOAT16
+                || u == Type.BFLOAT16
+                || u == Type.FLOAT
+                || u == Type.DOUBLE
+                || u == Type.BOOL;
+    }
+
+    @Override
+    public String toString() {
+        return "(" + format() + ")";
+    }
+}
