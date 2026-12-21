@@ -73,6 +73,7 @@ final class HirEmitter {
     final CallEmitter calls;
     final ParallelEmitter parallelEmitter;
     final RunChunkEmitter runChunkEmitter;
+    final JvmTensorEmitter tensors;
     final Set<Integer> captureFreeFunctions;
     final Set<Integer> elidedPrivateFunctions;
     final Set<String> elidedPrivateDefNames;
@@ -130,6 +131,7 @@ final class HirEmitter {
         this.calls = new CallEmitter(this);
         this.parallelEmitter = new ParallelEmitter(this);
         this.runChunkEmitter = new RunChunkEmitter(this);
+        this.tensors = new JvmTensorEmitter(this);
         this.captureFreeFunctions = HirCaptureFreeAnalysis.compute(module);
         ElidedPrivateDefs elided =
                 computeElidedPrivateDefs(module, className, captureFreeFunctions);
@@ -622,6 +624,8 @@ final class HirEmitter {
             case HirExpr.JavaFieldGet g -> assigns.emitJavaFieldGet(g);
             case HirExpr.ArrayCreate c -> assigns.emitArrayCreate(c);
             case HirExpr.ArrayOp op -> assigns.emitArrayOp(op);
+            case HirExpr.TensorOp to -> tensors.emitTensorOp(to);
+            case HirExpr.TensorFusedKernel fk -> tensors.emitTensorFusedKernel(fk);
             case HirExpr.ModuleExportGet g -> assigns.emitModuleExportGet(g);
             case HirExpr.DynamicSelect s -> assigns.emitDynamicSelect(s);
             case HirExpr.Unary u -> controlOps.emitUnary(u);

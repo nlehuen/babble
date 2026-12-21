@@ -70,6 +70,7 @@ public class ArchitectureBoundaryTestCase {
                     "org/babblelang/analysis/model/Type",
                     "org/babblelang/analysis/model/TypeWalk",
                     "org/babblelang/analysis/model/TensorShape",
+                    "org/babblelang/analysis/model/TensorCallPlan",
                     "org/babblelang/analysis/DimAlgebra",
                     "org/babblelang/analysis/TensorTypeAlgebra",
                     "org/babblelang/analysis/model/TypeDescriptor",

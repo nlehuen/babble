@@ -498,6 +498,8 @@ public final class BatestRunner {
                             || (msg != null
                                     && (msg.startsWith(BABBLE_EXCEPTION_PREFIX)
                                             || msg.startsWith(
+                                                    "org.babblelang.runtime.tensor.TensorShapeException: ")
+                                            || msg.startsWith(
                                                     "java.lang.ArrayIndexOutOfBoundsException")
                                             || msg.startsWith(
                                                     "java.lang.NegativeArraySizeException")
@@ -626,6 +628,11 @@ public final class BatestRunner {
             }
             if (text.startsWith(BABBLE_EXCEPTION_PREFIX)) {
                 text = text.substring(BABBLE_EXCEPTION_PREFIX.length());
+                stripped = true;
+            }
+            String tensorPrefix = "org.babblelang.runtime.tensor.TensorShapeException: ";
+            if (text.startsWith(tensorPrefix)) {
+                text = text.substring(tensorPrefix.length());
                 stripped = true;
             }
         } while (stripped);

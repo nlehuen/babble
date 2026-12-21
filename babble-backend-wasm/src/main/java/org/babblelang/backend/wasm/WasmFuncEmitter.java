@@ -674,6 +674,13 @@ public final class WasmFuncEmitter {
             case HirExpr.DynamicFieldAssign a -> members.emitDynamicFieldAssign(a);
             case HirExpr.ArrayCreate ac -> arrOps.emitArrayCreate(this, ac);
             case HirExpr.ArrayOp ao -> arrOps.emitArrayOp(this, ao);
+            case HirExpr.TensorOp to -> {
+                throw new UnsupportedOperationException("Wasm tensor emission pending");
+            }
+            case HirExpr.TensorFusedKernel fk -> {
+                throw new UnsupportedOperationException(
+                        "Wasm tensor fused kernel emission pending");
+            }
             case HirExpr.ModuleExportGet g -> members.emitModuleExportGet(g);
             case HirExpr.DynamicSelect s -> members.emitDynamicSelect(s);
             case HirExpr.JavaFieldGet fg -> core.emitJavaFieldGet(fg);

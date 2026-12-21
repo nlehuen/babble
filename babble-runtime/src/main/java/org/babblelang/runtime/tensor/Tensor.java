@@ -225,6 +225,169 @@ public final class Tensor implements Iterable<Object> {
         return new Tensor(s, 0L, dims.clone(), contiguousStrides(dims), true, true);
     }
 
+    /**
+     * Bridges Babble {@code std/io} {@code MappedRegion} / {@code MappedFile} / {@code byte[]} and
+     * string or enum {@link StorageFormat} arguments into {@link #fromMapped}.
+     */
+    public static Tensor fromMappedAny(
+            Object regionObj, long byteOffset, Object formatObj, DType dtype, int... dims) {
+        StorageFormat fmt =
+                formatObj instanceof StorageFormat sf
+                        ? sf
+                        : StorageFormat.fromName(String.valueOf(formatObj));
+        MappedRegion reg = unwrapMappedRegion(regionObj, byteOffset, fmt, elementCount(dims));
+        if (reg == null) {
+            throw new TensorShapeException("Expected MappedRegion for fromMmap");
+        }
+        return fromMapped(
+                reg,
+                reg == regionObj
+                                || regionObj
+                                        instanceof
+                                        org.babblelang.runtime.jvm.mmap.MappedRegionProvider
+                                || regionObj instanceof byte[]
+                        ? byteOffset
+                        : 0L,
+                fmt,
+                dtype,
+                dims);
+    }
+
+    private static MappedRegion unwrapMappedRegion(
+            Object obj, long byteOffset, StorageFormat fmt, long elemCount) {
+        if (obj instanceof MappedRegion mr) {
+            return mr;
+        }
+        if (obj instanceof org.babblelang.runtime.jvm.mmap.MappedRegionProvider prov) {
+            return prov.unwrapMappedRegion();
+        }
+        if (obj instanceof byte[] bytes) {
+            return new org.babblelang.runtime.jvm.mmap.HeapByteMappedRegion(bytes);
+        }
+        // Portable Babble BytesMappedRegion: read exact byte window via readBytes(long, byte[],
+        // int, int).
+        long needed = fmt.byteSizeForElements(elemCount);
+        if (needed > Integer.MAX_VALUE) {
+            throw new TensorShapeException("In-memory mapped region too large: " + needed);
+        }
+        byte[] copy = new byte[(int) needed];
+        try {
+            Object fn = org.babblelang.runtime.jvm.Members.select(obj, "readBytes", "region");
+            if (fn instanceof org.babblelang.runtime.jvm.Callable c) {
+                Object got =
+                        c.call(
+                                new Object[] {byteOffset, copy, 0, (int) needed},
+                                null,
+                                new org.babblelang.common.CallSite(
+                                        "<tensor>", 0, "readBytes", new String[0]));
+                if (got instanceof Number n && n.intValue() < (int) needed) {
+                    throw new TensorShapeException(
+                            "MappedRegion too small: needed "
+                                    + needed
+                                    + " bytes, got "
+                                    + n.intValue());
+                }
+                return new org.babblelang.runtime.jvm.mmap.HeapByteMappedRegion(copy);
+            }
+        } catch (TensorShapeException e) {
+            throw e;
+        } catch (RuntimeException e) {
+            throw new TensorShapeException("Failed to read MappedRegion: " + e.getMessage(), e);
+        }
+        return null;
+    }
+
+    /**
+     * Aligns {@code this} to a target rank using compile-time axis mapping ({@code -1} = insert
+     * 1-axis).
+     */
+    public Tensor alignAxes(int[] axisMap, int[] targetShape) {
+        if (axisMap == null) {
+            return Arrays.equals(this.shape, targetShape) ? this : broadcast(targetShape);
+        }
+        int outRank = targetShape.length;
+        long[] outStrides = new long[outRank];
+        for (int i = 0; i < outRank; i++) {
+            int srcAxis = axisMap[i];
+            if (srcAxis < 0) {
+                outStrides[i] = 0L;
+            } else {
+                int srcDim = this.shape[srcAxis];
+                int dstDim = targetShape[i];
+                if (srcDim == dstDim) {
+                    outStrides[i] = this.strides[srcAxis];
+                } else if (srcDim == 1) {
+                    outStrides[i] = 0L;
+                } else {
+                    throw new TensorShapeException(
+                            "Broadcast dimension mismatch on axis "
+                                    + i
+                                    + ": "
+                                    + srcDim
+                                    + " vs "
+                                    + dstDim);
+                }
+            }
+        }
+        return new Tensor(
+                storage,
+                offset,
+                targetShape.clone(),
+                outStrides,
+                isContiguousLayout(targetShape, outStrides),
+                true);
+    }
+
+    /**
+     * Aligns {@code left} and {@code right} using pre-resolved axis maps and computes a binary op.
+     */
+    public static Tensor binaryAligned(
+            TensorBackend.BinaryOp op,
+            Tensor left,
+            Tensor right,
+            int[] leftMap,
+            int[] rightMap,
+            boolean reuseLeft) {
+        if (leftMap == null && rightMap == null) {
+            if (left.rank() == 0 && right.rank() > 0) {
+                left = left.broadcast(right.shape);
+                reuseLeft = false;
+            } else if (right.rank() == 0 && left.rank() > 0) {
+                right = right.broadcast(left.shape);
+            }
+            return TensorBackend.current().elementwiseBinary(op, left, right, reuseLeft);
+        }
+        int outRank = leftMap != null ? leftMap.length : rightMap.length;
+        int[] outShape = new int[outRank];
+        for (int i = 0; i < outRank; i++) {
+            int ld = (leftMap != null && leftMap[i] >= 0) ? left.shape[leftMap[i]] : 1;
+            int rd = (rightMap != null && rightMap[i] >= 0) ? right.shape[rightMap[i]] : 1;
+            if (ld != rd && ld != 1 && rd != 1) {
+                throw new TensorShapeException(
+                        "Broadcast dimension mismatch on axis " + i + ": " + ld + " vs " + rd);
+            }
+            outShape[i] = Math.max(ld, rd);
+        }
+        Tensor la = left.alignAxes(leftMap, outShape);
+        Tensor ra = right.alignAxes(rightMap, outShape);
+        boolean canReuse = reuseLeft && la == left;
+        return TensorBackend.current().elementwiseBinary(op, la, ra, canReuse);
+    }
+
+    /** Scalar-left or scalar-right elementwise binary operation. */
+    public static Tensor binaryWithScalar(
+            TensorBackend.BinaryOp op,
+            Tensor tensor,
+            Object scalar,
+            boolean scalarOnLeft,
+            boolean reuseTensor) {
+        Tensor sc = full(tensor.dtype(), scalar, new int[0]).broadcast(tensor.shape);
+        if (scalarOnLeft) {
+            return TensorBackend.current().elementwiseBinary(op, sc, tensor, false);
+        }
+        return TensorBackend.current().elementwiseBinary(op, tensor, sc, reuseTensor);
+    }
+
     public static Tensor fromFloatArray(float[] data, int... dims) {
         return fromArray(DType.FLOAT, data, dims);
     }

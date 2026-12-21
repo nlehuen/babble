@@ -29,7 +29,7 @@ import org.babblelang.analysis.typed.TypedTypeDecl;
 final class CallTargetResolver {
     private final EffectChecker ec;
     private final CoreEffectAnalyzer w;
-    private final BabbleCallContracts contracts;
+    final BabbleCallContracts contracts;
 
     CallTargetResolver(EffectChecker ec, CoreEffectAnalyzer w) {
         this.ec = ec;

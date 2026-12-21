@@ -101,6 +101,10 @@ final class OperatorTypes {
                     // Already failed: suppress cascading operator errors.
                     return Type.ERROR;
                 }
+                if (left instanceof Type.Tensor || right instanceof Type.Tensor) {
+                    return TensorCallTyping.binaryOp(
+                            checker, op, operator, ctx, leftAt, left, rightAt, right);
+                }
                 if (isRangeType(left) || isRangeType(right)) {
                     reportRangeArithmeticError(operator, ctx, left, right);
                     return Type.ERROR;

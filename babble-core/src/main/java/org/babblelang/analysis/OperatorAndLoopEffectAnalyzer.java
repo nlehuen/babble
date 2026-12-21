@@ -305,6 +305,9 @@ final class OperatorAndLoopEffectAnalyzer {
         if (resType == Type.ERROR || lhsType == Type.ERROR || w.hasPriorDiagnostic(assign)) {
             return EvalResult.EMPTY_CONST_SHARED;
         }
+        if (lhsType instanceof Type.Tensor) {
+            return TensorEffectAnalyzer.evalTensorOperator(w, assign);
+        }
         String opMethod = Operators.method(op);
         if (opMethod != null && lhsType != null) {
             EvalResult opRes =
@@ -358,6 +361,9 @@ final class OperatorAndLoopEffectAnalyzer {
                 || rt == Type.ERROR
                 || w.hasPriorDiagnostic(bin)) {
             return EvalResult.EMPTY_CONST_SHARED;
+        }
+        if (res instanceof Type.Tensor) {
+            return TensorEffectAnalyzer.evalTensorOperator(w, bin);
         }
         String opMethod = Operators.method(op);
         if (opMethod != null) {

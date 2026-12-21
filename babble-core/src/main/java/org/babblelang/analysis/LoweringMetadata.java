@@ -57,6 +57,8 @@ public final class LoweringMetadata {
     private final Map<ParserRuleContext, LoweringTargets.SequenceDestructureTarget>
             sequenceDestructureTargets = new IdentityHashMap<>();
     private final Map<String, LoweringTargets.WasmImportSpec> wasmImports = new LinkedHashMap<>();
+    private final Map<ParserRuleContext, org.babblelang.analysis.model.TensorCallPlan> tensorPlans =
+            new IdentityHashMap<>();
 
     /**
      * AST-level range-membership pattern decomposition for {@code case lo..hi} / {@code
@@ -292,5 +294,15 @@ public final class LoweringMetadata {
 
     public List<LoweringTargets.WasmImportSpec> wasmImports() {
         return List.copyOf(wasmImports.values());
+    }
+
+    void setTensorPlan(ParserRuleContext ctx, org.babblelang.analysis.model.TensorCallPlan plan) {
+        if (plan != null) {
+            tensorPlans.put(ctx, plan);
+        }
+    }
+
+    public org.babblelang.analysis.model.TensorCallPlan tensorPlan(ParserRuleContext ctx) {
+        return tensorPlans.get(ctx);
     }
 }

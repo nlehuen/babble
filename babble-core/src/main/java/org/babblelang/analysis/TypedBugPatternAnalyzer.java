@@ -322,6 +322,12 @@ public final class TypedBugPatternAnalyzer {
                 visitArgs(an.args());
             }
             case TypedExpr.CollectionNew cn -> visitArgs(cn.args());
+            case TypedExpr.TensorOp to -> {
+                if (to.receiver() != null) {
+                    visitExpr(to.receiver(), false);
+                }
+                visitArgs(to.args());
+            }
             case TypedExpr.FieldRead fr -> {
                 if (fr.receiver() != null) {
                     visitExpr(fr.receiver(), false);

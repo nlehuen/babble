@@ -29,6 +29,14 @@ final class TypeWalk {
                     anyMatch(t.element(), predicate) || anyMatchShape(t.shape(), predicate);
             case Type.CoreTensor t ->
                     anyMatch(t.element(), predicate) || anyMatchShape(t.shape(), predicate);
+            case Type.TensorBuilder tb ->
+                    anyMatch(tb.element(), predicate) || anyMatchShape(tb.shape(), predicate);
+            case Type.TensorMethod tm ->
+                    anyMatch(tm.receiver(), predicate)
+                            || (tm.explicitDType() != null
+                                    && anyMatch(tm.explicitDType(), predicate))
+                            || (tm.explicitShape() != null
+                                    && anyMatchShape(tm.explicitShape(), predicate));
             case Type.DimArg da -> anyMatchDim(da.dim(), predicate);
             case Type.ShapeArg sa -> anyMatchShape(sa.shape(), predicate);
             case Type.Tuple tup -> {
@@ -141,6 +149,24 @@ final class TypeWalk {
                 yield (elem != t.element() || shape != t.shape())
                         ? new Type.CoreTensor(elem, shape)
                         : t;
+            }
+            case Type.TensorBuilder tb -> {
+                Type elem = mapTypes(tb.element(), mapper);
+                TensorShape shape = mapShape(tb.shape(), mapper);
+                yield (elem != tb.element() || shape != tb.shape())
+                        ? new Type.TensorBuilder(elem, shape)
+                        : tb;
+            }
+            case Type.TensorMethod tm -> {
+                Type recv = mapTypes(tm.receiver(), mapper);
+                Type dt = tm.explicitDType() != null ? mapTypes(tm.explicitDType(), mapper) : null;
+                TensorShape sh =
+                        tm.explicitShape() != null ? mapShape(tm.explicitShape(), mapper) : null;
+                yield (recv != tm.receiver()
+                                || dt != tm.explicitDType()
+                                || sh != tm.explicitShape())
+                        ? new Type.TensorMethod(recv, tm.name(), sh, dt)
+                        : tm;
             }
             case Type.DimArg da -> {
                 DimExpr nd = mapDim(da.dim(), mapper);

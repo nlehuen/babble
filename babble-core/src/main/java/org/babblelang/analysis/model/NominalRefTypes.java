@@ -33,6 +33,9 @@ public final class NominalRefTypes {
         if (base instanceof Type.Tensor) {
             return "Lorg/babblelang/runtime/tensor/Tensor;";
         }
+        if (base instanceof Type.TensorBuilder) {
+            return "Lorg/babblelang/runtime/tensor/TensorBuilder;";
+        }
         if (base instanceof Type.Instance inst) {
             TypeDescriptor desc = inst.descriptor();
             if (desc != null && desc.kind != ClassShape.Kind.OBJECT) {

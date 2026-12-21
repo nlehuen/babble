@@ -68,6 +68,8 @@ final class TypingPass {
     final List<String> contextMismatches = new ArrayList<>();
     final Map<ParserRuleContext, Type> literalContexts = new IdentityHashMap<>();
     final Map<BabbleParser.AxiomExpressionContext, Type> babbleAxiomTypes = new IdentityHashMap<>();
+    final Map<ParserRuleContext, org.babblelang.analysis.model.TensorCallPlan> tensorPlans =
+            new IdentityHashMap<>();
     TypeEnv env = TypeEnv.EMPTY;
 
     /** Canonical AST-free {@link TypedProgramTree} emitted at the end of this pass. */

@@ -235,6 +235,31 @@ public final class HirSccpPass implements HirPass {
                 case HirExpr.Range r -> evalRange(r, flow, rewriting);
                 case HirExpr.ArrayCreate ac -> evalArrayCreate(ac, flow, rewriting);
                 case HirExpr.ArrayOp op -> evalArrayOp(op, flow, rewriting);
+                case HirExpr.TensorOp to -> {
+                    HirExpr nt =
+                            to.target() != null ? eval(to.target(), flow, rewriting).expr() : null;
+                    List<HirExpr> nd = evalExprList(to.dims(), null, flow, rewriting);
+                    List<HirExpr> na = evalExprList(to.args(), null, flow, rewriting);
+                    HirExpr out =
+                            rewriting && (nt != to.target() || nd != to.dims() || na != to.args())
+                                    ? new HirExpr.TensorOp(
+                                            to.plan(), nt, nd, na, to.reuseFirstUnique(), to.meta())
+                                    : to;
+                    yield new Eval(out, Lat.BOTTOM);
+                }
+                case HirExpr.TensorFusedKernel fk -> {
+                    List<HirExpr> ni = evalExprList(fk.inputs(), null, flow, rewriting);
+                    HirExpr out =
+                            rewriting && ni != fk.inputs()
+                                    ? new HirExpr.TensorFusedKernel(
+                                            fk.dtypeName(),
+                                            fk.steps(),
+                                            ni,
+                                            fk.reuseFirstUnique(),
+                                            fk.meta())
+                                    : fk;
+                    yield new Eval(out, Lat.BOTTOM);
+                }
                 case HirExpr.Unary u -> evalUnary(u, flow, rewriting);
                 case HirExpr.Binary b -> evalBinary(b, flow, rewriting);
                 case HirExpr.Convert cv -> evalConvert(cv, flow, rewriting);

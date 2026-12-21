@@ -555,6 +555,25 @@ public final class HirCanonicalPrinter {
                 printArgs(sb, op.args(), norm, indent + 1);
                 sb.append(')');
             }
+            case HirExpr.TensorOp to -> {
+                sb.append("(tensor-op ").append(to.plan().kind());
+                if (to.plan().opDetail() != null) sb.append(':').append(to.plan().opDetail());
+                if (to.reuseFirstUnique()) sb.append(" :reuse");
+                if (to.target() != null) {
+                    sb.append(' ');
+                    printExpr(sb, to.target(), norm, indent + 1);
+                }
+                printArgs(sb, to.dims(), norm, indent + 1);
+                printArgs(sb, to.args(), norm, indent + 1);
+                sb.append(')');
+            }
+            case HirExpr.TensorFusedKernel fk -> {
+                sb.append("(tensor-fused ").append(fk.dtypeName());
+                if (fk.reuseFirstUnique()) sb.append(" :reuse");
+                sb.append(" steps=").append(fk.steps().size());
+                printArgs(sb, fk.inputs(), norm, indent + 1);
+                sb.append(')');
+            }
             case HirExpr.ModuleExportGet g -> {
                 sb.append("(export ");
                 printExpr(sb, g.receiver(), norm, indent + 1);
@@ -1477,6 +1496,12 @@ public final class HirCanonicalPrinter {
                     scanExpr(op.receiver());
                     scanList(op.args());
                 }
+                case HirExpr.TensorOp to -> {
+                    if (to.target() != null) scanExpr(to.target());
+                    scanList(to.dims());
+                    scanList(to.args());
+                }
+                case HirExpr.TensorFusedKernel fk -> scanList(fk.inputs());
                 case HirExpr.ModuleExportGet g -> scanExpr(g.receiver());
                 case HirExpr.EnumConstRef e -> scanExpr(e.receiver());
                 case HirExpr.EnumOp e -> {

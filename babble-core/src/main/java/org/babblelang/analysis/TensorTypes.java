@@ -1,6 +1,7 @@
 package org.babblelang.analysis;
 
 import java.util.List;
+import java.util.Set;
 import org.antlr.v4.runtime.ParserRuleContext;
 import org.babblelang.analysis.model.Capability;
 import org.babblelang.analysis.model.EffectSet;
@@ -13,12 +14,12 @@ import org.babblelang.effects.Effect;
 import org.babblelang.parser.BabbleParser;
 
 /**
- * Type-level member signatures and compile-time shape transforms for {@link Type.Tensor} and {@link
- * Type.CoreTensor} ({@code BIP033-P2} front end, extended with runtime factories/ops in {@code
- * P3}–{@code P4}).
+ * Member lookup and explicit {@code of (...)} method type application for {@link Type.Tensor},
+ * {@link Type.CoreTensor}, unapplied {@code tensor}, and {@link Type.TensorBuilder} ({@code
+ * BIP033-P2}–{@code P4}).
  */
 final class TensorTypes {
-    private static final EffectSet PURE_NOTHROW =
+    static final EffectSet PURE_NOTHROW =
             EffectSet.ofInferred(
                     java.util.EnumSet.of(
                             Effect.PURE, Effect.HERMETIC, Effect.DETERMINISTIC, Effect.NOTHROW),
@@ -27,7 +28,7 @@ final class TensorTypes {
                     false,
                     true);
 
-    private static final EffectSet PURE_MAY_THROW =
+    static final EffectSet PURE_MAY_THROW =
             EffectSet.ofInferred(
                     java.util.EnumSet.of(Effect.PURE, Effect.HERMETIC, Effect.DETERMINISTIC),
                     false,
@@ -35,67 +36,153 @@ final class TensorTypes {
                     false,
                     true);
 
+    private static final Set<String> TENSOR_INSTANCE_METHODS =
+            Set.of(
+                    // Metadata
+                    "rank",
+                    "size",
+                    "shape",
+                    "dim",
+                    "dtype",
+                    "isContiguous",
+                    // Views
+                    "flatten",
+                    "transpose",
+                    "permute",
+                    "unsqueeze",
+                    "squeeze",
+                    "slice",
+                    "index",
+                    "unfold",
+                    // Readout & structural updates
+                    "get",
+                    "item",
+                    "contiguous",
+                    "repeatInterleave",
+                    "sliceUpdate",
+                    "withDims",
+                    // Math ufuncs
+                    "exp",
+                    "log",
+                    "sqrt",
+                    "rsqrt",
+                    "abs",
+                    "sin",
+                    "cos",
+                    "tanh",
+                    "gelu",
+                    "sigmoid",
+                    "silu",
+                    "clamp",
+                    // Elementwise comparisons & binary methods
+                    "eq",
+                    "ne",
+                    "lt",
+                    "le",
+                    "gt",
+                    "ge",
+                    "pow",
+                    // Reductions & selection
+                    "sum",
+                    "mean",
+                    "max",
+                    "min",
+                    "prod",
+                    "argmax",
+                    "topk",
+                    "gather",
+                    // Contractions
+                    "matmul",
+                    "dot",
+                    "dotScalar");
+
+    private static final Set<String> CORE_TENSOR_FACTORIES =
+            Set.of(
+                    "zeros",
+                    "ones",
+                    "eye",
+                    "full",
+                    "of",
+                    "rand",
+                    "fromArray",
+                    "fromUnique",
+                    "fromMmap",
+                    "builder");
+
+    private static final Set<String> UNAPPLIED_TENSOR_STATICS =
+            Set.of(
+                    "zeros",
+                    "ones",
+                    "eye",
+                    "full",
+                    "of",
+                    "arange",
+                    "rand",
+                    "fromArray",
+                    "fromUnique",
+                    "fromMmap",
+                    "builder",
+                    "concat",
+                    "stack",
+                    "where",
+                    "einsum",
+                    "contract");
+
+    private static final Set<String> BUILDER_METHODS = Set.of("set", "fill", "build", "shape");
+
     private TensorTypes() {}
 
-    /** Resolves member access on a {@link Type.Tensor} value (non-generic members and metadata). */
+    /** Resolves member access on a {@link Type.Tensor} value. */
     static Type tensorMember(Type.Tensor tensor, String name) {
-        return switch (name) {
-            case "rank" -> new Type.Function(List.of(), Type.INT, PURE_NOTHROW);
-            case "size" -> new Type.Function(List.of(), Type.LONG, PURE_NOTHROW);
-            case "shape" ->
-                    new Type.Function(
-                            List.of(),
-                            List.of(),
-                            new Type.Array(Type.INT),
-                            Capability.CONST_UNIQUE,
-                            PURE_NOTHROW,
-                            java.util.Set.of(),
-                            java.util.Set.of(),
-                            List.of());
-            case "dim" ->
-                    new Type.Function(
-                            List.of(
-                                    new Type.Parameter(
-                                            "axis",
-                                            Type.union(List.of(Type.INT, Type.STRING)),
-                                            false)),
-                            Type.INT,
-                            PURE_MAY_THROW);
-            case "contiguous" ->
-                    new Type.Function(
-                            List.of(),
-                            List.of(),
-                            tensor,
-                            Capability.CONST_SHARED,
-                            PURE_NOTHROW,
-                            java.util.Set.of(),
-                            java.util.Set.of(),
-                            List.of());
-            case "item" ->
-                    new Type.Function(
-                            List.of(),
-                            List.of(),
-                            tensor.element(),
-                            Capability.CONST_SHARED,
-                            PURE_MAY_THROW,
-                            java.util.Set.of(),
-                            java.util.Set.of(),
-                            List.of());
-            case "toString" -> new Type.Function(List.of(), Type.STRING, PURE_NOTHROW);
-            case "hashCode" -> new Type.Function(List.of(), Type.INT, PURE_NOTHROW);
-            case "equals" ->
-                    new Type.Function(
-                            List.of(new Type.Parameter("other", Type.NULLABLE_ANY, false)),
-                            Type.BOOL,
-                            PURE_NOTHROW);
-            default -> null;
-        };
+        if ("toString".equals(name)) {
+            return new Type.Function(List.of(), Type.STRING, PURE_NOTHROW);
+        }
+        if ("hashCode".equals(name)) {
+            return new Type.Function(List.of(), Type.INT, PURE_NOTHROW);
+        }
+        if ("equals".equals(name)) {
+            return new Type.Function(
+                    List.of(new Type.Parameter("other", Type.NULLABLE_ANY, false)),
+                    Type.BOOL,
+                    PURE_NOTHROW);
+        }
+        if (TENSOR_INSTANCE_METHODS.contains(name)) {
+            return new Type.TensorMethod(tensor, name, null, null);
+        }
+        return null;
+    }
+
+    /** Resolves member access on an applied {@code (tensor of (T, ...))} factory value. */
+    static Type coreTensorMember(Type.CoreTensor ct, String name) {
+        if (CORE_TENSOR_FACTORIES.contains(name)) {
+            return new Type.TensorMethod(ct, name, ct.shape(), ct.element());
+        }
+        return null;
+    }
+
+    /** Resolves static member access on unapplied {@code tensor}. */
+    static Type unappliedTensorMember(Type.CoreCollection cc, String name) {
+        if (UNAPPLIED_TENSOR_STATICS.contains(name)) {
+            return new Type.TensorMethod(cc, name, null, null);
+        }
+        return null;
+    }
+
+    /** Resolves member access on a {@link Type.TensorBuilder} value. */
+    static Type builderMember(Type.TensorBuilder tb, String name) {
+        if ("toString".equals(name)) {
+            return new Type.Function(List.of(), Type.STRING, PURE_NOTHROW);
+        }
+        if (BUILDER_METHODS.contains(name)) {
+            return new Type.TensorMethod(tb, name, tb.shape(), tb.element());
+        }
+        return null;
     }
 
     /**
-     * Resolves shape/type-parameterized method application on a {@link Type.Tensor}, such as {@code
-     * x.relabel of (...) ()}, {@code x.reshape of (...) ()}, {@code x.broadcast of (...) ()}, and
-     * {@code x.cast of U ()}.
+     * Resolves shape/type-parameterized method application on a {@link Type.Tensor}: {@code
+     * x.relabel of (...) ()}, {@code x.reshape of (...) ()}, {@code x.broadcast of (...) ()},
+     * {@code x.cast of U ()}, and {@code x.matmulAccum of Acc (w)}.
      */
     static Type applyTensorMethodTypes(
             TypeChecker checker,
@@ -105,11 +192,14 @@ final class TensorTypes {
             ParserRuleContext site) {
         ScopeNode scope = checker.scopeOf(site);
         List<DimConstraint> constraints = checker.activeDimConstraints();
-        if ("cast".equals(methodName)) {
+        if ("cast".equals(methodName) || "matmulAccum".equals(methodName)) {
             List<Type> args = checker.annotator.resolveTypeArguments(ta, scope);
             if (args.size() != 1) {
                 checker.warn(
-                        "Wrong number of type arguments for cast: expected 1, got " + args.size(),
+                        "Wrong number of type arguments for "
+                                + methodName
+                                + ": expected 1, got "
+                                + args.size(),
                         ta);
                 return Type.ERROR;
             }
@@ -121,23 +211,13 @@ final class TensorTypes {
                 checker.warn("Invalid tensor dtype: " + targetDType, ta);
                 return Type.ERROR;
             }
-            return new Type.Function(
-                    List.of(),
-                    List.of(),
-                    new Type.Tensor(targetDType, receiver.shape()),
-                    Capability.CONST_UNIQUE,
-                    PURE_NOTHROW,
-                    java.util.Set.of(),
-                    java.util.Set.of(),
-                    List.of());
+            return new Type.TensorMethod(receiver, methodName, null, targetDType);
         }
         if ("relabel".equals(methodName)) {
             TensorShape targetShape = parseMethodShapeArgs(checker.annotator, ta, scope, site);
             if (targetShape == null) {
                 return Type.ERROR;
             }
-            // relabel requires same rank and algebraically equivalent dims (labels may change
-            // freely).
             TensorTypeAlgebra.ShapeCheck check =
                     TensorTypeAlgebra.checkShapeSubtype(
                             receiver.shape().stripLabels(), targetShape.stripLabels(), constraints);
@@ -145,15 +225,7 @@ final class TensorTypes {
                 checker.warn("Invalid relabel: " + check.reason(), site);
                 return Type.ERROR;
             }
-            return new Type.Function(
-                    List.of(),
-                    List.of(),
-                    new Type.Tensor(receiver.element(), targetShape),
-                    Capability.CONST_SHARED,
-                    PURE_NOTHROW,
-                    java.util.Set.of(),
-                    java.util.Set.of(),
-                    List.of());
+            return new Type.TensorMethod(receiver, "relabel", targetShape, receiver.element());
         }
         if ("reshape".equals(methodName)) {
             TensorShape targetShape = parseMethodShapeArgs(checker.annotator, ta, scope, site);
@@ -171,19 +243,7 @@ final class TensorTypes {
                     return Type.ERROR;
                 }
             }
-            EffectSet eff =
-                    (receiver.shape().hasDyn() || targetShape.hasDyn())
-                            ? PURE_MAY_THROW
-                            : PURE_NOTHROW;
-            return new Type.Function(
-                    List.of(),
-                    List.of(),
-                    new Type.Tensor(receiver.element(), targetShape),
-                    Capability.CONST_SHARED,
-                    eff,
-                    java.util.Set.of(),
-                    java.util.Set.of(),
-                    List.of());
+            return new Type.TensorMethod(receiver, "reshape", targetShape, receiver.element());
         }
         if ("broadcast".equals(methodName)) {
             TensorShape targetShape = parseMethodShapeArgs(checker.annotator, ta, scope, site);
@@ -196,24 +256,12 @@ final class TensorTypes {
                         site);
                 return Type.ERROR;
             }
-            EffectSet eff =
-                    (receiver.shape().hasDyn() || targetShape.hasDyn())
-                            ? PURE_MAY_THROW
-                            : PURE_NOTHROW;
-            return new Type.Function(
-                    List.of(),
-                    List.of(),
-                    new Type.Tensor(receiver.element(), targetShape),
-                    Capability.CONST_SHARED,
-                    eff,
-                    java.util.Set.of(),
-                    java.util.Set.of(),
-                    List.of());
+            return new Type.TensorMethod(receiver, "broadcast", targetShape, receiver.element());
         }
         return null;
     }
 
-    private static TensorShape parseMethodShapeArgs(
+    static TensorShape parseMethodShapeArgs(
             TypeAnnotations ann,
             BabbleParser.TypeArgumentsContext ta,
             ScopeNode scope,
@@ -226,7 +274,6 @@ final class TensorTypes {
             return null;
         }
         if (ta.nonParenNullableType() != null) {
-            // Single bare dim name like `reshape of N ()` or `reshape of dyn ()`.
             String bare =
                     ta.nonParenNullableType() instanceof BabbleParser.NonParenSimpleContext nps
                             ? nps.simpleType().getText()
@@ -246,7 +293,7 @@ final class TensorTypes {
         return TensorTypeAnnotations.parseShapeArgs(ann, ta.typeArg(), scope, site);
     }
 
-    private static boolean canBroadcast(
+    static boolean canBroadcast(
             TensorShape src, TensorShape target, List<DimConstraint> constraints) {
         if (src.isDynRank() || target.isDynRank()) {
             return true;
@@ -275,31 +322,26 @@ final class TensorTypes {
         return true;
     }
 
-    /** Resolves factory methods on {@code (tensor of (T, ...))} ({@link Type.CoreTensor}). */
-    static Type coreTensorMember(Type.CoreTensor ct, String name) {
-        Type.Tensor result = new Type.Tensor(ct.element(), ct.shape());
-        return switch (name) {
-            case "zeros", "ones", "eye" ->
-                    new Type.Function(
-                            List.of(),
-                            List.of(),
-                            result,
-                            Capability.CONST_UNIQUE,
-                            ct.shape().hasDyn() ? PURE_MAY_THROW : PURE_NOTHROW,
-                            java.util.Set.of(),
-                            java.util.Set.of(),
-                            List.of());
-            case "full" ->
-                    new Type.Function(
-                            List.of(),
-                            List.of(new Type.Parameter("value", ct.element(), false)),
-                            result,
-                            Capability.CONST_UNIQUE,
-                            ct.shape().hasDyn() ? PURE_MAY_THROW : PURE_NOTHROW,
-                            java.util.Set.of(),
-                            java.util.Set.of(),
-                            List.of());
-            default -> null;
-        };
+    /** Returns the Babble dtype name for a valid tensor scalar type, or null. */
+    static String dtypeNameOf(Type elem) {
+        Type base = Type.unrefined(elem);
+        if (base instanceof Type.Simple s && TensorShape.isValidTensorDType(s)) {
+            return s.name();
+        }
+        return null;
+    }
+
+    /** Helper for expected-type extraction when an expression expects a {@link Type.Tensor}. */
+    static Type.Tensor extractExpectedTensor(Type expected) {
+        if (expected == null || expected == Type.ERROR) {
+            return null;
+        }
+        Type base = Type.withoutNull(expected);
+        return base instanceof Type.Tensor t ? t : null;
+    }
+
+    /** Capability helper for TensorBuilder (always mutable). */
+    static Capability builderCap() {
+        return Capability.MUT_UNIQUE;
     }
 }

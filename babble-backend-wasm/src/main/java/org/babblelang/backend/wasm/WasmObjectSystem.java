@@ -981,6 +981,11 @@ public final class WasmObjectSystem {
             case HirExpr.ArrayCreate a -> anyEscapesThis(a.args(), fields);
             case HirExpr.ArrayOp a ->
                     exprEscapesThis(a.receiver(), fields) || anyEscapesThis(a.args(), fields);
+            case HirExpr.TensorOp to ->
+                    (to.target() != null && exprEscapesThis(to.target(), fields))
+                            || anyEscapesThis(to.dims(), fields)
+                            || anyEscapesThis(to.args(), fields);
+            case HirExpr.TensorFusedKernel fk -> anyEscapesThis(fk.inputs(), fields);
             case HirExpr.If i ->
                     exprEscapesThis(i.cond(), fields)
                             || exprEscapesThis(i.thenBranch(), fields)

@@ -197,6 +197,14 @@ final class MemberTypes {
                 checker.warn("No such name in " + receiver + ": " + name, at);
                 return Type.ERROR;
             }
+            if ("tensor".equals(cc.kind())) {
+                Type m = TensorTypes.unappliedTensorMember(cc, name);
+                if (m != null) {
+                    return m;
+                }
+                checker.warn("No such member in tensor: " + name, at);
+                return Type.ERROR;
+            }
             Class<?> javaClass =
                     switch (cc.kind()) {
                         case "list" -> java.util.List.class;
@@ -263,6 +271,14 @@ final class MemberTypes {
                 return m;
             }
             checker.warn("No such member in " + ct + ": " + name, at);
+            return Type.ERROR;
+        }
+        if (receiver instanceof Type.TensorBuilder tb) {
+            Type m = TensorTypes.builderMember(tb, name);
+            if (m != null) {
+                return m;
+            }
+            checker.warn("No such member in " + tb + ": " + name, at);
             return Type.ERROR;
         }
         if (receiver instanceof Type.Array array) {
@@ -1286,6 +1302,42 @@ final class MemberTypes {
                     LoweringTargets.ForKind.JAVA_ITERABLE,
                     null,
                     tup.elementUnion(),
+                    null,
+                    null,
+                    null,
+                    null,
+                    null);
+        }
+        if (iterType instanceof Type.Tensor tensor) {
+            if (tensor.shape().isScalar()) {
+                return null;
+            }
+            Type elem;
+            if (tensor.shape().isFixedRank()) {
+                if (tensor.shape().fixedRank() == 1) {
+                    elem = tensor.element();
+                } else {
+                    var rest = tensor.shape().items().subList(1, tensor.shape().items().size());
+                    elem =
+                            new Type.Tensor(
+                                    tensor.element(),
+                                    new org.babblelang.analysis.model.TensorShape(rest));
+                }
+            } else if (!tensor.shape().items().isEmpty()
+                    && tensor.shape().items().get(0)
+                            instanceof org.babblelang.analysis.model.TensorShape.ShapeItem.Axis) {
+                var rest = tensor.shape().items().subList(1, tensor.shape().items().size());
+                elem =
+                        new Type.Tensor(
+                                tensor.element(),
+                                new org.babblelang.analysis.model.TensorShape(rest));
+            } else {
+                elem = Type.ANY;
+            }
+            return new TypeChecker.ForIterableInfo(
+                    LoweringTargets.ForKind.JAVA_ITERABLE,
+                    null,
+                    elem,
                     null,
                     null,
                     null,

@@ -911,6 +911,9 @@ final class ExpressionTyper {
         if (operand == Type.NOTHING) {
             return Type.NOTHING;
         }
+        if (operand instanceof Type.Tensor) {
+            return TensorCallTyping.unaryOp(checker, BabbleLexer.MINUS, ctx, operand);
+        }
         if (operand instanceof Type.Instance) {
             return checker.operators.operatorCall(
                     operand, Operators.NEGATE, null, null, ctx, ctx.operand.getText());

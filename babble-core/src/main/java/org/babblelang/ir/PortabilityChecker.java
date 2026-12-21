@@ -637,6 +637,14 @@ public final class PortabilityChecker {
                 checkExpr(op.receiver(), ctx);
                 checkList(op.args(), ctx);
             }
+            case HirExpr.TensorOp to -> {
+                if (to.target() != null) {
+                    checkExpr(to.target(), ctx);
+                }
+                checkList(to.dims(), ctx);
+                checkList(to.args(), ctx);
+            }
+            case HirExpr.TensorFusedKernel fk -> checkList(fk.inputs(), ctx);
             case HirExpr.Is is -> {
                 checkDescriptorPortable(is.descriptor(), line, ctx);
                 checkExpr(is.left(), ctx);

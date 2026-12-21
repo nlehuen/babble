@@ -549,7 +549,7 @@ final class BabbleCallContracts {
         return c != null && (c.isMut() || c.isUnique());
     }
 
-    private List<CallTransfer.CallbackCandidate> buildBabbleCallbackCandidates(
+    List<CallTransfer.CallbackCandidate> buildBabbleCallbackCandidates(
             Type argType, AliasHeap.ValueRef argRef) {
         List<CallTransfer.CallbackCandidate> out = new ArrayList<>();
         for (Type m : Type.membersOf(argType)) {

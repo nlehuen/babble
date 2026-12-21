@@ -1,0 +1,151 @@
+package org.babblelang.analysis.model;
+
+import java.util.Arrays;
+
+/**
+ * AST-free compile-time execution plan for a Babble tensor factory, view, operator, reduction, or
+ * contraction ({@code BIP033-P3}–{@code P5}).
+ *
+ * <p>All string axis labels (e.g. {@code "seqK"}) and labeled-subset broadcast alignments are
+ * resolved once during type checking into integer indices and axis maps so runtime execution
+ * carries zero string-label overhead on JVM and WebAssembly.
+ */
+public record TensorCallPlan(
+        OpKind kind,
+        String opDetail,
+        String dtypeName,
+        String accumDtypeName,
+        TensorShape targetShape,
+        int[] resolvedAxes,
+        int[] leftBroadcastMap,
+        int[] rightBroadcastMap,
+        boolean keepDims,
+        boolean isView,
+        boolean requiresUniqueArg0,
+        boolean scalarOnLeft,
+        boolean scalarOnRight,
+        boolean nestedOf) {
+
+    public enum OpKind {
+        // Factories
+        FACTORY_ZEROS,
+        FACTORY_ONES,
+        FACTORY_EYE,
+        FACTORY_FULL,
+        FACTORY_OF,
+        FACTORY_ARANGE,
+        FACTORY_RAND,
+        FACTORY_FROM_ARRAY,
+        FACTORY_FROM_UNIQUE,
+        FACTORY_FROM_MMAP,
+        FACTORY_BUILDER,
+        FACTORY_CONCAT,
+        FACTORY_STACK,
+        FACTORY_WHERE,
+        FACTORY_EINSUM,
+        // Metadata
+        META_RANK,
+        META_SIZE,
+        META_SHAPE,
+        META_DIM,
+        META_DTYPE,
+        META_IS_CONTIGUOUS,
+        // Views (demote const unique -> const shared)
+        VIEW_RELABEL,
+        VIEW_RESHAPE,
+        VIEW_FLATTEN,
+        VIEW_TRANSPOSE,
+        VIEW_PERMUTE,
+        VIEW_UNSQUEEZE,
+        VIEW_SQUEEZE,
+        VIEW_BROADCAST,
+        VIEW_SLICE,
+        VIEW_INDEX,
+        VIEW_UNFOLD,
+        // Element readout & updates
+        OP_GET,
+        OP_ITEM,
+        OP_CONTIGUOUS,
+        OP_REPEAT_INTERLEAVE,
+        OP_SLICE_UPDATE,
+        OP_WITH_DIMS,
+        // Math & comparisons
+        OP_UNARY,
+        OP_BINARY,
+        OP_CLAMP,
+        OP_CAST,
+        // Reductions & selection
+        OP_REDUCE,
+        OP_TOPK,
+        OP_GATHER,
+        // Contractions
+        OP_MATMUL,
+        OP_MATMUL_ACCUM,
+        OP_DOT,
+        OP_DOT_SCALAR,
+        // Builder methods
+        BUILDER_SET,
+        BUILDER_FILL,
+        BUILDER_BUILD,
+        BUILDER_SHAPE
+    }
+
+    public TensorCallPlan {
+        resolvedAxes = resolvedAxes != null ? resolvedAxes.clone() : null;
+        leftBroadcastMap = leftBroadcastMap != null ? leftBroadcastMap.clone() : null;
+        rightBroadcastMap = rightBroadcastMap != null ? rightBroadcastMap.clone() : null;
+    }
+
+    public static TensorCallPlan simple(OpKind kind, String dtypeName, boolean isView) {
+        return new TensorCallPlan(
+                kind, null, dtypeName, null, null, null, null, null, false, isView, false, false,
+                false, false);
+    }
+
+    public static TensorCallPlan factory(OpKind kind, String dtypeName, TensorShape shape) {
+        return new TensorCallPlan(
+                kind,
+                null,
+                dtypeName,
+                null,
+                shape,
+                null,
+                null,
+                null,
+                false,
+                false,
+                kind == OpKind.FACTORY_FROM_UNIQUE,
+                false,
+                false,
+                false);
+    }
+
+    public boolean producesUnique() {
+        return !isView
+                && switch (kind) {
+                    case META_RANK,
+                            META_SIZE,
+                            META_DIM,
+                            META_DTYPE,
+                            META_IS_CONTIGUOUS,
+                            OP_GET,
+                            OP_ITEM,
+                            OP_DOT_SCALAR,
+                            OP_WITH_DIMS,
+                            BUILDER_SET,
+                            BUILDER_FILL ->
+                            false;
+                    default -> true;
+                };
+    }
+
+    @Override
+    public String toString() {
+        return "TensorCallPlan("
+                + kind
+                + (opDetail != null ? ":" + opDetail : "")
+                + (dtypeName != null ? "," + dtypeName : "")
+                + (resolvedAxes != null ? ",axes=" + Arrays.toString(resolvedAxes) : "")
+                + ")";
+    }
+}

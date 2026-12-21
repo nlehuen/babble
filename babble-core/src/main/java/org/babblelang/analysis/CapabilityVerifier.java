@@ -655,6 +655,12 @@ final class CapabilityVerifier {
             }
             case TypedExpr.ArrayNew an -> verifyCallArgs(an.args(), owner, inCtor, requireCap);
             case TypedExpr.CollectionNew cn -> verifyCallArgs(cn.args(), owner, inCtor, requireCap);
+            case TypedExpr.TensorOp to -> {
+                if (to.receiver() != null) {
+                    verifyExpr(to.receiver(), owner, inCtor, requireCap);
+                }
+                verifyCallArgs(to.args(), owner, inCtor, requireCap);
+            }
             case TypedExpr.UnaryOp u -> verifyExpr(u.operand(), owner, inCtor, requireCap);
             case TypedExpr.BinaryOp b -> {
                 verifyExpr(b.left(), owner, inCtor, requireCap);

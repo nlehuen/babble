@@ -5,6 +5,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.babblelang.analysis.model.TensorShape.DimExpr;
 import org.babblelang.analysis.model.Type;
 
 /**
@@ -18,18 +19,23 @@ import org.babblelang.analysis.model.Type;
  * backtracking keeps the bounds it reached, which callers read as hints.
  */
 final class ConstraintStore {
+    /** A deferred compound dimension unification equation (e.g. {@code H * D == 12}). */
+    record DimEquation(DimExpr target, DimExpr actual) {}
+
     /** An immutable snapshot of every bound (maps and lists are never mutated once published). */
     record Bounds(
             Map<Type.TypeVar, Type> lowers,
             Map<Type.TypeVar, List<Type>> uppers,
             Set<Type.TypeVar> dynCaptured,
-            String dynConflictName) {
-        static final Bounds EMPTY = new Bounds(Map.of(), Map.of(), Set.of(), null);
+            String dynConflictName,
+            List<DimEquation> deferredDimEqs) {
+        static final Bounds EMPTY = new Bounds(Map.of(), Map.of(), Set.of(), null, List.of());
 
         Bounds withLower(Type.TypeVar tv, Type lower) {
             Map<Type.TypeVar, Type> next = new HashMap<>(lowers);
             next.put(tv, lower);
-            return new Bounds(Map.copyOf(next), uppers, dynCaptured, dynConflictName);
+            return new Bounds(
+                    Map.copyOf(next), uppers, dynCaptured, dynConflictName, deferredDimEqs);
         }
 
         Bounds withUpper(Type.TypeVar tv, Type upper) {
@@ -37,17 +43,26 @@ final class ConstraintStore {
             list.add(upper);
             Map<Type.TypeVar, List<Type>> next = new HashMap<>(uppers);
             next.put(tv, List.copyOf(list));
-            return new Bounds(lowers, Map.copyOf(next), dynCaptured, dynConflictName);
+            return new Bounds(
+                    lowers, Map.copyOf(next), dynCaptured, dynConflictName, deferredDimEqs);
         }
 
         Bounds withDynCaptured(Type.TypeVar tv) {
             Set<Type.TypeVar> next = new java.util.HashSet<>(dynCaptured);
             next.add(tv);
-            return new Bounds(lowers, uppers, Set.copyOf(next), dynConflictName);
+            return new Bounds(lowers, uppers, Set.copyOf(next), dynConflictName, deferredDimEqs);
         }
 
         Bounds withDynConflict(String name) {
-            return dynConflictName != null ? this : new Bounds(lowers, uppers, dynCaptured, name);
+            return dynConflictName != null
+                    ? this
+                    : new Bounds(lowers, uppers, dynCaptured, name, deferredDimEqs);
+        }
+
+        Bounds withDeferredDimEq(DimEquation eq) {
+            List<DimEquation> next = new ArrayList<>(deferredDimEqs);
+            next.add(eq);
+            return new Bounds(lowers, uppers, dynCaptured, dynConflictName, List.copyOf(next));
         }
     }
 
@@ -142,6 +157,14 @@ final class ConstraintStore {
 
     String dynConflictName() {
         return bounds.dynConflictName();
+    }
+
+    void addDeferredDimEq(DimExpr target, DimExpr actual) {
+        bounds = bounds.withDeferredDimEq(new DimEquation(target, actual));
+    }
+
+    List<DimEquation> deferredDimEqs() {
+        return bounds.deferredDimEqs();
     }
 
     Type lower(Type.TypeVar tv) {

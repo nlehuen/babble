@@ -237,6 +237,21 @@ public final class HirPrinter {
                 printArgs(sb, op.args(), depth + 1);
                 sb.append(')');
             }
+            case HirExpr.TensorOp to -> {
+                sb.append("(tensor-op ").append(to.plan().kind());
+                if (to.target() != null) {
+                    sb.append(' ');
+                    printExpr(sb, to.target(), depth + 1);
+                }
+                printArgs(sb, to.dims(), depth + 1);
+                printArgs(sb, to.args(), depth + 1);
+                sb.append(')');
+            }
+            case HirExpr.TensorFusedKernel fk -> {
+                sb.append("(tensor-fused ").append(fk.dtypeName());
+                printArgs(sb, fk.inputs(), depth + 1);
+                sb.append(')');
+            }
             case HirExpr.ModuleExportGet g -> {
                 sb.append("(export ");
                 printExpr(sb, g.receiver(), depth + 1);

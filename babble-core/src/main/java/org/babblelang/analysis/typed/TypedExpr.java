@@ -926,4 +926,21 @@ public sealed interface TypedExpr {
             SourceSpan span,
             Object astOrigin)
             implements TypedExpr {}
+
+    /**
+     * Structured tensor factory, view, reduction, contraction, or builder call ({@code BIP033}).
+     */
+    record TensorOp(
+            int nodeId,
+            TypedExpr receiver,
+            org.babblelang.analysis.model.TensorCallPlan plan,
+            List<CallArg> args,
+            Type type,
+            SourceSpan span,
+            Object astOrigin)
+            implements TypedExpr {
+        public TensorOp {
+            args = TypedTreeWalk.copyList(args);
+        }
+    }
 }

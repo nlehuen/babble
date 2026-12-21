@@ -80,6 +80,7 @@ public class Function implements BabbleFunction {
                                 restIdx,
                                 args,
                                 names);
+        Object[] boundValues = new Object[parameters.length];
         for (int i = 0; i < parameters.length; i++) {
             Object value = binder.take(i);
             if (value == Arguments.MISSING) {
@@ -107,8 +108,11 @@ public class Function implements BabbleFunction {
             if (!"_".equals(parameters[i])) {
                 namespace.defineParameter(parameters[i], value, !ScopeAnalysis.isVar(paramDecl));
             }
+            boundValues[i] = value;
         }
         binder.rejectLeftovers();
+        InterpreterTensorOps.bindDerivedDims(
+                namespace, interpreter.scopes(), definition, boundValues);
         Object result;
         try {
             result = interpreter.evaluateIn(namespace, definition.functionBlock);
