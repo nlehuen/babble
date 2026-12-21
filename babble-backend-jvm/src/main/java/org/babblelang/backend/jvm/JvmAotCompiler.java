@@ -195,8 +195,78 @@ public final class JvmAotCompiler {
         Map<String, byte[]> files = new TreeMap<>(programFiles);
         files.putAll(debugFiles);
         files.putAll(runtime);
+        if (request.targetClassLoader() != null
+                && runtime.containsKey("org/babblelang/runtime/tensor/TensorBackend.class")) {
+            bundleTensorBackends(request.targetClassLoader(), files);
+        }
         write(jar, index, files);
         return index;
+    }
+
+    private static final String TENSOR_BACKEND_SERVICE =
+            "META-INF/services/org.babblelang.runtime.tensor.TensorBackend";
+
+    private static void bundleTensorBackends(ClassLoader loader, Map<String, byte[]> files)
+            throws IOException {
+        Set<String> providers = new TreeSet<>();
+        Enumeration<java.net.URL> urls = loader.getResources(TENSOR_BACKEND_SERVICE);
+        while (urls.hasMoreElements()) {
+            java.net.URL url = urls.nextElement();
+            try (var in = url.openStream()) {
+                String text = new String(in.readAllBytes(), StandardCharsets.UTF_8);
+                for (String raw : text.split("\\R")) {
+                    int hash = raw.indexOf('#');
+                    String line = (hash >= 0 ? raw.substring(0, hash) : raw).trim();
+                    if (!line.isEmpty()) {
+                        providers.add(line);
+                    }
+                }
+            }
+        }
+        if (providers.isEmpty()) {
+            return;
+        }
+        StringBuilder serviceContent = new StringBuilder();
+        for (String provider : providers) {
+            String internal = provider.replace('.', '/');
+            java.net.URL clsUrl = loader.getResource(internal + ".class");
+            if (clsUrl == null) {
+                continue;
+            }
+            serviceContent.append(provider).append('\n');
+            if ("file".equals(clsUrl.getProtocol())) {
+                try {
+                    Path clsPath = Path.of(clsUrl.toURI());
+                    Path dir = clsPath.getParent();
+                    String baseName = clsPath.getFileName().toString();
+                    String stem = baseName.substring(0, baseName.length() - ".class".length());
+                    int slash = internal.lastIndexOf('/');
+                    String pkgPrefix = slash >= 0 ? internal.substring(0, slash + 1) : "";
+                    try (Stream<Path> siblings = Files.list(dir)) {
+                        for (Path p : (Iterable<Path>) siblings::iterator) {
+                            String fn = p.getFileName().toString();
+                            if (fn.equals(baseName)
+                                    || (fn.startsWith(stem + "$") && fn.endsWith(".class"))) {
+                                files.put(pkgPrefix + fn, Files.readAllBytes(p));
+                            }
+                        }
+                    }
+                } catch (URISyntaxException ignored) {
+                    try (var in = clsUrl.openStream()) {
+                        files.put(internal + ".class", in.readAllBytes());
+                    }
+                }
+            } else {
+                try (var in = clsUrl.openStream()) {
+                    files.put(internal + ".class", in.readAllBytes());
+                }
+            }
+        }
+        if (!serviceContent.isEmpty()) {
+            files.put(
+                    TENSOR_BACKEND_SERVICE,
+                    serviceContent.toString().getBytes(StandardCharsets.UTF_8));
+        }
     }
 
     /**

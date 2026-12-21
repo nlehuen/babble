@@ -108,7 +108,7 @@ fn sgdStep (w:obj, g:obj) -> obj {pure unique}
 ```hir
 ;; hir -O1,-O2 fn=sgdStep
 fn sgdStep (w:obj, g:obj) -> obj {pure unique}
-  (tensor-op OP_BINARY:SUB :reuse var(w) (tensor-op OP_BINARY:MUL var(g) 0.5:float))
+  (tensor-fused float :reuse steps=2 var(w) var(g) 0.5:float)
 ```
 
 ## const unique FBIP in-place reuse on KV-cache sliceUpdate
@@ -194,4 +194,32 @@ fn f (a:obj, b:obj) -> obj {pure unique}
 ;; hir -O1,-O2 fn=f
 fn f (a:obj, b:obj) -> obj {pure unique}
   (tensor-op OP_BINARY:ADD var(a) var(b))
+```
+
+## Scalar-tensor chains fuse into TensorFusedKernel at -O1/-O2
+
+```babble
+def rmsLike = fn (x: tensor of (float, 4), w: tensor of (float, 4), inv: float): tensor of (float, 4) -> (
+    (1.0f + x * inv) * w
+)
+def x = (tensor of (float, 4)).of(2.0f, 4.0f, 6.0f, 8.0f)
+def w = (tensor of (float, 4)).of(1.0f, 2.0f, 3.0f, 4.0f)
+def r = rmsLike(x, w, 0.5f)
+print(int(r.get(0) + r.get(-1)))
+```
+
+```stdout
+22
+```
+
+```hir
+;; hir -O0 fn=rmsLike
+fn rmsLike (x:obj, w:obj, inv:float) -> obj {pure unique}
+  (tensor-op OP_BINARY:MUL (tensor-op OP_BINARY:ADD 1.0:float (tensor-op OP_BINARY:MUL var(x) var(inv))) var(w))
+```
+
+```hir
+;; hir -O1,-O2 fn=rmsLike
+fn rmsLike (x:obj, w:obj, inv:float) -> obj {pure unique}
+  (tensor-fused float steps=3 1.0:float var(x) var(inv) var(w))
 ```

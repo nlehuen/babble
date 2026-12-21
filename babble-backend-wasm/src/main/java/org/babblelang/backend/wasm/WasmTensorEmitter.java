@@ -410,10 +410,19 @@ final class WasmTensorEmitter {
         WasmCodeBuilder c = ctx.code;
         int nInputs = fk.inputs().size();
         int[] inLocs = new int[nInputs];
+        boolean[] isScalarIn = new boolean[nInputs];
         for (int i = 0; i < nInputs; i++) {
-            inLocs[i] = ctx.newLocal("$fkIn" + i, WasmValType.ref(ts.tensorType));
-            emitTensor(fk.inputs().get(i));
-            c.localSet(inLocs[i]);
+            HirExpr inExpr = fk.inputs().get(i);
+            if (inExpr.meta().kind() != PrimitiveKind.NONE) {
+                isScalarIn[i] = true;
+                inLocs[i] = ctx.newLocal("$fkSc" + i, WasmValType.refNull(ts.anyType));
+                fn.emitBoxed(inExpr);
+                c.localSet(inLocs[i]);
+            } else {
+                inLocs[i] = ctx.newLocal("$fkIn" + i, WasmValType.ref(ts.tensorType));
+                emitTensor(inExpr);
+                c.localSet(inLocs[i]);
+            }
         }
         List<HirExpr.FusedTensorStep> steps = fk.steps();
         int[] lastUse = new int[nInputs + steps.size()];
@@ -429,28 +438,70 @@ final class WasmTensorEmitter {
         for (int s = 0; s < steps.size(); s++) {
             HirExpr.FusedTensorStep st = steps.get(s);
             stepLocs[s] = ctx.newLocal("$fkSt" + s, WasmValType.ref(ts.tensorType));
-            boolean isLastUse =
-                    lastUse[st.leftRef()] == s && (st.isUnary() || st.rightRef() != st.leftRef());
-            boolean reuse =
-                    isLastUse
-                            && (st.leftRef() >= nInputs
-                                    || (st.leftRef() == 0 && fk.reuseFirstUnique()));
             if (st.isUnary()) {
+                boolean isLastUse = lastUse[st.leftRef()] == s;
+                boolean reuse =
+                        isLastUse
+                                && (st.leftRef() >= nInputs
+                                        || (st.leftRef() == 0
+                                                && !isScalarIn[0]
+                                                && fk.reuseFirstUnique()));
                 loadStepRef(c, inLocs, stepLocs, st.leftRef());
                 c.i32Const(WasmTensorOpsGen.unaryOpCode(st.op()))
                         .i32Const(reuse ? 1 : 0)
                         .call(ops.fnUnary)
                         .localSet(stepLocs[s]);
             } else {
-                loadStepRef(c, inLocs, stepLocs, st.leftRef());
-                loadStepRef(c, inLocs, stepLocs, st.rightRef());
-                c.i32Const(WasmTensorOpsGen.binaryOpCode(st.op()))
-                        .refNull(ts.i32ArrType)
-                        .refNull(ts.i32ArrType)
-                        .i32Const(0)
-                        .i32Const(reuse ? 1 : 0)
-                        .call(ops.fnBinary)
-                        .localSet(stepLocs[s]);
+                boolean leftScalar = st.leftRef() < nInputs && isScalarIn[st.leftRef()];
+                boolean rightScalar = st.rightRef() < nInputs && isScalarIn[st.rightRef()];
+                if (leftScalar) {
+                    boolean isLastUse = lastUse[st.rightRef()] == s;
+                    boolean reuse =
+                            isLastUse
+                                    && (st.rightRef() >= nInputs
+                                            || (st.rightRef() == 0
+                                                    && !isScalarIn[0]
+                                                    && fk.reuseFirstUnique()));
+                    loadStepRef(c, inLocs, stepLocs, st.rightRef());
+                    c.localGet(inLocs[st.leftRef()])
+                            .i32Const(WasmTensorOpsGen.binaryOpCode(st.op()))
+                            .i32Const(1)
+                            .i32Const(reuse ? 1 : 0)
+                            .call(ops.fnBinaryScalar)
+                            .localSet(stepLocs[s]);
+                } else if (rightScalar) {
+                    boolean isLastUse = lastUse[st.leftRef()] == s;
+                    boolean reuse =
+                            isLastUse
+                                    && (st.leftRef() >= nInputs
+                                            || (st.leftRef() == 0
+                                                    && !isScalarIn[0]
+                                                    && fk.reuseFirstUnique()));
+                    loadStepRef(c, inLocs, stepLocs, st.leftRef());
+                    c.localGet(inLocs[st.rightRef()])
+                            .i32Const(WasmTensorOpsGen.binaryOpCode(st.op()))
+                            .i32Const(0)
+                            .i32Const(reuse ? 1 : 0)
+                            .call(ops.fnBinaryScalar)
+                            .localSet(stepLocs[s]);
+                } else {
+                    boolean isLastUse = lastUse[st.leftRef()] == s && st.rightRef() != st.leftRef();
+                    boolean reuse =
+                            isLastUse
+                                    && (st.leftRef() >= nInputs
+                                            || (st.leftRef() == 0
+                                                    && !isScalarIn[0]
+                                                    && fk.reuseFirstUnique()));
+                    loadStepRef(c, inLocs, stepLocs, st.leftRef());
+                    loadStepRef(c, inLocs, stepLocs, st.rightRef());
+                    c.i32Const(WasmTensorOpsGen.binaryOpCode(st.op()))
+                            .refNull(ts.i32ArrType)
+                            .refNull(ts.i32ArrType)
+                            .i32Const(0)
+                            .i32Const(reuse ? 1 : 0)
+                            .call(ops.fnBinary)
+                            .localSet(stepLocs[s]);
+                }
             }
         }
         c.localGet(stepLocs[steps.size() - 1]);
