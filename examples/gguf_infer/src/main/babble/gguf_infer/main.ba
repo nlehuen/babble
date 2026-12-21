@@ -1,0 +1,119 @@
+# GGUF v3 Inference CLI & library entry point (BIP033-P6).
+# Usage: java -jar target/gguf-infer.jar --model <path.gguf> --prompt <text> [--max-tokens 16]
+
+def io = import("std/io")
+def sys = import("std/sys")
+def gguf = import("./gguf.ba")
+def tok = import("./tokenizer.ba")
+def mdl = import("./model.ba")
+def smp = import("./sampler.ba")
+def nn = import("./nn.ba")
+
+export def InferResult = record (
+    promptTokens: shared list of int,
+    generatedTokens: shared list of int,
+    text: string,
+    lastLogits: shared list of float
+)
+
+export def runInference = fn io (
+    modelPath: string,
+    prompt: string,
+    maxTokens: int,
+    temperature: float = 0.0f,
+    topK: int = 1,
+    topP: float = 1.0f,
+    seed: int = 42
+): InferResult -> (
+    io.using(io.fs.mmapRead(modelPath), fn io (mf: mut io.MappedFile): InferResult -> (
+        def meta = gguf.parseHeader(mf)
+        def cfg = mdl.readConfig(meta)
+        def tokenizer = tok.fromGguf(meta)
+        def model = mdl.loadWeights(mf, meta, cfg)
+
+        def promptIds = tokenizer.encode(prompt)
+        def kCaches = list of (mut array of float) ()
+        def vCaches = list of (mut array of float) ()
+        def layerElems = cfg.maxSeqLen * cfg.numKvHeads * cfg.headDim
+        for _ in 0..<cfg.numLayers do (
+            kCaches.add((array of float)(layerElems))
+            vCaches.add((array of float)(layerElems))
+        )
+
+        def rng = sys.Lcg32(seed)
+        var pos = 0
+        var logits: tensor of (float, dyn) = (tensor of (float, 1)).zeros()
+        # Prefill prompt tokens
+        for tid in promptIds do (
+            logits = mdl.runForwardStep(model, tid, pos, kCaches, vCaches)
+            pos = pos + 1
+        )
+
+        # Autoregressive decode loop
+        def generated = list of int ()
+        for _ in 0..<maxTokens do (
+            if pos >= cfg.maxSeqLen then (break)
+            def nextId = logits.withDims(fn of (V: dim) io (lv: tensor of (float, V)): int -> (
+                smp.sampleToken(lv, temperature, topK, topP, rng)
+            ))
+            generated.add(nextId)
+            if nextId == tokenizer.eosId then (break)
+            logits = mdl.runForwardStep(model, nextId, pos, kCaches, vCaches)
+            pos = pos + 1
+        )
+
+        def outLogits = list of float ()
+        def vSz = logits.dim(0)
+        for i in 0..<vSz do (
+            outLogits.add(logits.get(i))
+        )
+        def genFrozen = freeze(move(generated))
+        InferResult(promptIds, genFrozen, tokenizer.decode(genFrozen), freeze(move(outLogits)))
+    ))
+)
+
+# Expose static-shape GQA + const unique SGD verification helpers for JUnit tests
+export def verifyStaticGqaAndSgd = fn (): float -> (
+    def q = (tensor of (float, 4, 4)).ones()
+    def kNew = (tensor of (float, 1, 2, 4)).full(0.5f)
+    def vNew = (tensor of (float, 1, 2, 4)).full(2.0f)
+    var kc = (tensor of (float, 4, 2, 4)).zeros()
+    var vc = (tensor of (float, 4, 2, 4)).zeros()
+    kc = nn.kvCacheUpdate(move(kc), kNew, 0)
+    vc = nn.kvCacheUpdate(move(vc), vNew, 0)
+    def out = nn.gqaDecodeStep of (4, 2, 2, 4, 4) (q, kc, vc, 0, 2)
+    var w = (tensor of (float, 4)).of(10.0f, 20.0f, 30.0f, 40.0f)
+    def g = (tensor of (float, 4)).of(2.0f, 4.0f, 6.0f, 8.0f)
+    w = nn.sgdUpdate(move(w), g, 0.5f)
+    out.sum().item() + w.sum().item()
+)
+
+def main = fn io (): void -> (
+    def args = sys.args
+    var modelPath = ""
+    var prompt = "hello"
+    var maxTokens = 8
+    var i = 0
+    while i < args.size() do (
+        def a = args.get(i)
+        if a == "--model" and i + 1 < args.size() then (
+            modelPath = args.get(i + 1)
+            i = i + 2
+        ) else if a == "--prompt" and i + 1 < args.size() then (
+            prompt = args.get(i + 1)
+            i = i + 2
+        ) else if a == "--max-tokens" and i + 1 < args.size() then (
+            maxTokens = int(args.get(i + 1))
+            i = i + 2
+        ) else (
+            i = i + 1
+        )
+    )
+    if modelPath.length() > 0 then (
+        def res = runInference(modelPath, prompt, maxTokens)
+        println(res.text)
+    )
+    null
+)
+
+main()

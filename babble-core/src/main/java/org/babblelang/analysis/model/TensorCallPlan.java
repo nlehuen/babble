@@ -4,7 +4,7 @@ import java.util.Arrays;
 
 /**
  * AST-free compile-time execution plan for a Babble tensor factory, view, operator, reduction, or
- * contraction ({@code BIP033-P3}–{@code P5}).
+ * contraction ({@code BIP033-I3}–{@code P5}).
  *
  * <p>All string axis labels (e.g. {@code "seqK"}) and labeled-subset broadcast alignments are
  * resolved once during type checking into integer indices and axis maps so runtime execution

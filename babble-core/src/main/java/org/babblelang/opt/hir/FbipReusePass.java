@@ -327,7 +327,7 @@ public final class FbipReusePass implements HirPass {
     }
 
     // ---------------------------------------------------------------- Pattern C: const unique
-    // tensor in-place reuse (BIP033-P5)
+    // tensor in-place reuse (BIP033-I5)
 
     private static Set<Integer> findSingleUseUniqueParams(HirFunction fn) {
         Set<Integer> candidates = new HashSet<>();

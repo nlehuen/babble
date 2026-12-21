@@ -7,7 +7,7 @@ import org.babblelang.backend.wasm.WasmValType;
 
 /**
  * Function body emitters for tensor factories, readouts, builder, iteration, equality, hashing,
- * formatting, and dynamic type checks ({@code BIP033-P3}/{@code P4}).
+ * formatting, and dynamic type checks ({@code BIP033-I3}/{@code P4}).
  */
 final class WasmTensorCoreBodyGen {
     private final WasmTensorCoreGen g;

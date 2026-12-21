@@ -8,7 +8,7 @@ import org.babblelang.backend.wasm.WasmTypeSystem;
 import org.babblelang.backend.wasm.WasmValType;
 
 /**
- * Core WebAssembly 3.0 WasmGC tensor runtime ({@code BIP033-P3}/{@code P4}): typed dense array
+ * Core WebAssembly 3.0 WasmGC tensor runtime ({@code BIP033-I3}/{@code P4}): typed dense array
  * storage accessors, shape/stride utilities, factories, readouts, builder, iteration, equality,
  * hashing, formatting, and dynamic type checking.
  */

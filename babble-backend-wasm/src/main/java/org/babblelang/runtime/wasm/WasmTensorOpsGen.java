@@ -10,7 +10,7 @@ import org.babblelang.backend.wasm.WasmValType;
 
 /**
  * WebAssembly 3.0 WasmGC tensor math, elementwise kernels, reductions, {@code topk}, {@code
- * matmul}, {@code dot}, and compiled {@code einsum} ({@code BIP033-P4}/{@code P5}).
+ * matmul}, {@code dot}, and compiled {@code einsum} ({@code BIP033-I4}/{@code P5}).
  */
 public final class WasmTensorOpsGen {
     public static final int U_NEG = 0;

@@ -1,0 +1,132 @@
+# Dimensionally-safe Transformer neural network primitives (BIP033-P6).
+# Demonstrates compile-time dimensional safety (H == Hkv * G), zero-copy views,
+# dual RoPE, pre-/post-RMSNorm, GeGLU FFN, and const unique FBIP in-place reuse.
+
+def math = import("std/math")
+
+# Gemma-style RMSNorm: x * rsqrt(mean(x^2) + eps) * (1 + weight)
+export def rmsNorm of (D: dim) = fn (
+    x: tensor of (float, D),
+    weight: tensor of (float, D),
+    eps: float
+): tensor of (float, D) -> (
+    def sq = (x * x).mean().item()
+    def inv = float(1.0 / math.sqrt(double(sq) + double(eps)))
+    x * inv * (weight + 1.0f)
+)
+
+# Apply Rotary Positional Embedding (RoPE) to a [H, D] head tensor at sequence position `pos`.
+export def applyRoPE of (H: dim, D: dim) = fn (
+    x: tensor of (float, H, D),
+    pos: int,
+    theta: double
+): tensor of (float, H, D) -> (
+    def half = D // 2
+    def b = (tensor of (float, H, D)).builder()
+    for h in 0..<H do (
+        for i in 0..<half do (
+            def freq = 1.0 / math.pow(theta, double(2 * i) / double(D))
+            def angle = double(pos) * freq
+            def c = float(math.cos(angle))
+            def s = float(math.sin(angle))
+            def x0 = x.get(h, i)
+            def x1 = x.get(h, i + half)
+            b.set(h, i, x0 * c - x1 * s)
+            b.set(h, i + half, x0 * s + x1 * c)
+        )
+    )
+    b.build()
+)
+
+# GeGLU Feed-Forward Network: (gelu(x @ W_gate^T) * (x @ W_up^T)) @ W_down^T
+export def gegluFfn of (D: dim, F: dim) = fn (
+    x: tensor of (float, D),
+    wGate: tensor of (float, F, D),
+    wUp: tensor of (float, F, D),
+    wDown: tensor of (float, D, F)
+): tensor of (float, D) -> (
+    def gate = wGate.matmul(x).gelu()
+    def up = wUp.matmul(x)
+    wDown.matmul(gate * up)
+)
+
+# Numerically stable softmax over a 1-D tensor
+export def softmax1D of (N: dim) = fn (logits: tensor of (float, N)): tensor of (float, N) -> (
+    def mx = logits.max().item()
+    def exps = (logits - mx).exp()
+    def denom = exps.sum().item()
+    exps / denom
+)
+
+# Grouped-Query Attention (GQA) decode step with static H == Hkv * G constraint,
+# sliding-window local or global causal mask, and const unique KV-cache sliceUpdate FBIP reuse.
+export def kvCacheUpdate of (Hkv: dim, D: dim, MaxSeq: dim) = fn (
+    cache: const unique tensor of (float, MaxSeq, Hkv, D),
+    slice: tensor of (float, 1, Hkv, D),
+    pos: int
+): const unique tensor of (float, MaxSeq, Hkv, D) -> (
+    cache.sliceUpdate(0, pos, slice)
+)
+
+export def gqaDecodeStep of (
+    H: dim,
+    Hkv: dim,
+    G: dim,
+    D: dim,
+    MaxSeq: dim,
+    H == Hkv * G
+) = fn (
+    q: tensor of (float, H, D),
+    kCache: tensor of (float, MaxSeq, Hkv, D),
+    vCache: tensor of (float, MaxSeq, Hkv, D),
+    pos: int,
+    slidingWindow: int
+): tensor of (float, H, D) -> (
+    def scale = float(1.0 / math.sqrt(double(D)))
+    def startPos = if slidingWindow > 0 and pos - slidingWindow + 1 > 0 then (
+        pos - slidingWindow + 1
+    ) else (0)
+    def seqLen = pos - startPos + 1
+
+    def groupSize = H // Hkv
+    def outBuilder = (tensor of (float, H, D)).builder()
+    for h in 0..<H do (
+        def kvHead = h // groupSize
+        def scores = (array of float)(seqLen)
+        var maxScore = -1.0e30f
+        for t in 0..<seqLen do (
+            def tPos = startPos + t
+            var dot = 0.0f
+            for d in 0..<D do (
+                dot = dot + q.get(h, d) * kCache.get(tPos, kvHead, d)
+            )
+            def sc = dot * scale
+            scores.set(t, sc)
+            if sc > maxScore then (maxScore = sc)
+        )
+        var sumExp = 0.0f
+        for t in 0..<seqLen do (
+            def e = float(math.exp(double(scores.get(t) - maxScore)))
+            scores.set(t, e)
+            sumExp = sumExp + e
+        )
+        for d in 0..<D do (
+            var acc = 0.0f
+            for t in 0..<seqLen do (
+                def w = scores.get(t) / sumExp
+                acc = acc + w * vCache.get(startPos + t, kvHead, d)
+            )
+            outBuilder.set(h, d, acc)
+        )
+    )
+    outBuilder.build()
+)
+
+# Functional-but-in-place SGD update step on a const unique weight tensor (BIP033-P5/P6).
+export def sgdUpdate of (N: dim) = fn (
+    w: const unique tensor of (float, N),
+    grad: tensor of (float, N),
+    lr: float
+): const unique tensor of (float, N) -> (
+    w - grad * lr
+)

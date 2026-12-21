@@ -134,9 +134,17 @@ final class InterpreterTensorOps {
                                 : dims;
                 yield Tensor.fromUnique(dtype, args[0], d);
             }
-            case FACTORY_FROM_MMAP ->
-                    Tensor.fromMappedAny(
-                            args[0], ((Number) args[1]).longValue(), args[2], dtype, dims);
+            case FACTORY_FROM_MMAP -> {
+                int[] d = dims;
+                if (args.length > 3) {
+                    d = new int[args.length - 3];
+                    for (int i = 3; i < args.length; i++) {
+                        d[i - 3] = ((Number) args[i]).intValue();
+                    }
+                }
+                yield Tensor.fromMappedAny(
+                        args[0], ((Number) args[1]).longValue(), args[2], dtype, d);
+            }
             case FACTORY_BUILDER -> Tensor.builder(dtype, dims);
             case FACTORY_CONCAT -> {
                 int ax = plan.resolvedAxes()[0];

@@ -1,0 +1,96 @@
+# SentencePiece / BPE tokenizer driven by GGUF metadata (BIP033-P6).
+
+def gguf = import("./gguf.ba")
+
+export def Tokenizer = record (
+    vocab: shared list of string,
+    scores: shared list of double,
+    tokenToId: shared map of (string, int),
+    bosId: int,
+    eosId: int,
+    addBos: bool
+) (
+    def vocabSize = fn (): int -> (this.vocab.size())
+
+    def decodeToken = fn (id: int): string -> (
+        if id < 0 or id >= this.vocab.size() then (return "")
+        def piece = this.vocab.get(id)
+        if piece == "<bos>" or piece == "<eos>" or piece == "<s>" or piece == "</s>" then (
+            return ""
+        )
+        # SentencePiece uses U+2581 (▁) to denote a leading space
+        piece.replace("\u2581", " ")
+    )
+
+    def decode = fn (ids: shared list of int): string -> (
+        var out = ""
+        for id in ids do (
+            out = out + this.decodeToken(id)
+        )
+        out
+    )
+
+    def encode = fn (prompt: string): shared list of int -> (
+        def ids = list of int ()
+        if this.addBos and this.bosId >= 0 then (
+            ids.add(this.bosId)
+        )
+        if prompt.length() == 0 then (
+            return freeze(move(ids))
+        )
+        def norm = "\u2581" + prompt.replace(" ", "\u2581")
+        # Greedy longest-piece matching with SentencePiece score tie-breaking
+        var pos = 0
+        def n = norm.length()
+        while pos < n do (
+            var bestId = -1
+            var bestLen = 0
+            var bestScore = -1.0e30
+            def maxLen = if n - pos < 32 then (n - pos) else (32)
+            var len = maxLen
+            while len >= 1 do (
+                def sub = norm.substring(pos, pos + len)
+                if this.tokenToId.containsKey(sub) then (
+                    def tid = this.tokenToId.get(sub)!
+                    def sc = if tid < this.scores.size() then (this.scores.get(tid)) else (0.0)
+                    if len > bestLen or (len == bestLen and sc > bestScore) then (
+                        bestId = tid
+                        bestLen = len
+                        bestScore = sc
+                    )
+                    if len > 1 then (break)
+                )
+                len = len - 1
+            )
+            if bestId >= 0 then (
+                ids.add(bestId)
+                pos = pos + bestLen
+            ) else (
+                # Fallback to single character without SentencePiece prefix
+                def ch = norm.substring(pos, pos + 1)
+                if ch == "\u2581" and this.tokenToId.containsKey(" ") then (
+                    ids.add(this.tokenToId.get(" ")!)
+                ) else if this.tokenToId.containsKey(ch) then (
+                    ids.add(this.tokenToId.get(ch)!)
+                ) else (
+                    ids.add(0)
+                )
+                pos = pos + 1
+            )
+        )
+        freeze(move(ids))
+    )
+)
+
+export def fromGguf = fn (meta: gguf.GgufMeta): Tokenizer -> (
+    def vocab = meta.vocabTokens
+    def scores = meta.vocabScores
+    def tokenToId = map of (string, int) ()
+    for i in 0..<vocab.size() do (
+        tokenToId.put(vocab.get(i), i)
+    )
+    def bosId = gguf.metaInt(meta, "tokenizer.ggml.bos_token_id", 2)
+    def eosId = gguf.metaInt(meta, "tokenizer.ggml.eos_token_id", 1)
+    def addBos = gguf.metaInt(meta, "tokenizer.ggml.add_bos_token", 1) != 0
+    Tokenizer(vocab, scores, freeze(move(tokenToId)), bosId, eosId, addBos)
+)

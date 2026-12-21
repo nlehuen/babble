@@ -769,7 +769,7 @@ def parseDimTail = fn (c: mut Cursor, startSpan: Span): Span -> (
 
 def parseTypeParam = fn (c: mut Cursor): ast.TypeParamAst -> (
     def startTok = c.cur()
-    # Standalone dim constraint: dimExpr '==' dimExpr (BIP033-P2)
+    # Standalone dim constraint: dimExpr '==' dimExpr (BIP033-I2)
     def startsDimConstraint = startTok.kind == tok.TokenKind.TK_INT or
         startTok.kind == tok.TokenKind.TK_LPAREN or
         (startTok.kind == tok.TokenKind.TK_ID and
@@ -809,7 +809,7 @@ def makeDimTypeAst = fn (name: string, sp: Span): shared ast.TypeAst -> (
 
 def parseTypeArg = fn (c: mut Cursor): shared ast.TypeAst -> (
     def t = c.cur()
-    # Labeled dim arg: label ':' dimExpr (BIP033-P2)
+    # Labeled dim arg: label ':' dimExpr (BIP033-I2)
     if t.kind == tok.TokenKind.TK_ID and c.peek(1).kind == tok.TokenKind.TK_COLON then (
         c.advance()
         c.advance()

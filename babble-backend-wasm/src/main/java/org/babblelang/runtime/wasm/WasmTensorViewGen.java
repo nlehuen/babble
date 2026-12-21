@@ -8,7 +8,7 @@ import org.babblelang.backend.wasm.WasmTypeSystem;
 import org.babblelang.backend.wasm.WasmValType;
 
 /**
- * WebAssembly 3.0 WasmGC zero-copy tensor views and structural producers ({@code BIP033-P3}/{@code
+ * WebAssembly 3.0 WasmGC zero-copy tensor views and structural producers ({@code BIP033-I3}/{@code
  * P4}): {@code reshape}, {@code broadcast}, {@code alignAxes}, {@code flatten}, {@code transpose},
  * {@code permute}, {@code unsqueeze}, {@code squeeze}, {@code slice}, {@code index}, {@code
  * unfold}, {@code contiguous}, {@code concat}, {@code stack}, {@code repeatInterleave}, {@code

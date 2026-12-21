@@ -130,6 +130,11 @@ public final class GenericTypeParamAnalyzer {
                 collectMatchingTypeVars(tv.bound(), vars, usedInFormalsOrBounds);
             }
         }
+        for (org.babblelang.analysis.model.TensorShape.DimConstraint dc :
+                c.signature().dimConstraints()) {
+            dc.left().collectVars(usedInFormalsOrBounds);
+            dc.right().collectVars(usedInFormalsOrBounds);
+        }
         for (Type.Parameter p : c.signature().parameters()) {
             collectMatchingTypeVars(p.type(), vars, usedInFormalsOrBounds);
         }

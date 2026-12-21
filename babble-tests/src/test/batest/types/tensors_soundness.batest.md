@@ -2,7 +2,7 @@
 
 Verifies parameter-derivable `dim` reification, `for x in t` iteration,
 `float16`/`bfloat16` precision, zero-copy view isolation, `E0611` narrowing,
-and `fromMmap` with `BytesMappedRegion` (`BIP033-P3`/`P4`).
+and `fromMmap` with `BytesMappedRegion` (`BIP033-I3`/`I4`).
 
 ```skip
 babblebabble: tensor runtime not yet implemented in self-hosted interpreter

@@ -153,15 +153,16 @@ public final class Tensor implements Iterable<Object> {
     }
 
     public static Tensor fromArray(DType dtype, Object array, int... dims) {
-        validateDims(dims);
         int arrLen = java.lang.reflect.Array.getLength(array);
-        long expected = elementCount(dims);
+        int[] effDims = (dims.length == 1 && dims[0] < 0) ? new int[] {arrLen} : dims;
+        validateDims(effDims);
+        long expected = elementCount(effDims);
         if (arrLen != expected) {
             throw new TensorShapeException(
                     "fromArray length mismatch: expected "
                             + expected
                             + " for shape "
-                            + Arrays.toString(dims)
+                            + Arrays.toString(effDims)
                             + ", got "
                             + arrLen);
         }
@@ -185,20 +186,21 @@ public final class Tensor implements Iterable<Object> {
                 s.setBoxed(i, java.lang.reflect.Array.get(array, i));
             }
         }
-        return new Tensor(s, 0L, dims.clone(), contiguousStrides(dims), true, false);
+        return new Tensor(s, 0L, effDims.clone(), contiguousStrides(effDims), true, false);
     }
 
     /** Zero-copy transfer from a statically {@code unique} primitive array ({@code BIP033-D8}). */
     public static Tensor fromUnique(DType dtype, Object array, int... dims) {
-        validateDims(dims);
         int arrLen = java.lang.reflect.Array.getLength(array);
-        long expected = elementCount(dims);
+        int[] effDims = (dims.length == 1 && dims[0] < 0) ? new int[] {arrLen} : dims;
+        validateDims(effDims);
+        long expected = elementCount(effDims);
         if (arrLen != expected) {
             throw new TensorShapeException(
                     "fromUnique length mismatch: expected "
                             + expected
                             + " for shape "
-                            + Arrays.toString(dims)
+                            + Arrays.toString(effDims)
                             + ", got "
                             + arrLen);
         }
@@ -210,10 +212,10 @@ public final class Tensor implements Iterable<Object> {
                 || (dtype == DType.BYTE && array instanceof byte[])
                 || (dtype == DType.BOOL && array instanceof boolean[])) {
             TensorStorage s = TensorStorage.wrapDenseArray(dtype, array);
-            return new Tensor(s, 0L, dims.clone(), contiguousStrides(dims), true, false);
+            return new Tensor(s, 0L, effDims.clone(), contiguousStrides(effDims), true, false);
         }
         // Float16[] / BFloat16[] pack into dense short[]
-        return fromArray(dtype, array, dims);
+        return fromArray(dtype, array, effDims);
     }
 
     /** Zero-copy memory-mapped / quantized tensor view over a {@link MappedRegion}. */
