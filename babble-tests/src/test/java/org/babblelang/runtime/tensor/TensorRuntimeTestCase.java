@@ -307,9 +307,9 @@ public class TensorRuntimeTestCase {
         buf.put((byte) 9);
         byte[] raw = buf.array();
 
-        assertThrows(IllegalArgumentException.class, () -> new HeapByteMappedRegion(raw, -1, 4));
-        assertThrows(IllegalArgumentException.class, () -> new HeapByteMappedRegion(raw, 0, -1));
-        assertThrows(IllegalArgumentException.class, () -> new HeapByteMappedRegion(raw, 20, 10));
+        assertThrows(IndexOutOfBoundsException.class, () -> new HeapByteMappedRegion(raw, -1, 4));
+        assertThrows(IndexOutOfBoundsException.class, () -> new HeapByteMappedRegion(raw, 0, -1));
+        assertThrows(IndexOutOfBoundsException.class, () -> new HeapByteMappedRegion(raw, 20, 10));
 
         HeapByteMappedRegion r = new HeapByteMappedRegion(raw);
         assertEquals((byte) 7, r.getByte(0));
@@ -331,6 +331,124 @@ public class TensorRuntimeTestCase {
         MappedRegion sub = r.slice(8, 8);
         assertEquals(0x0102030405060708L, sub.getLongLE(0));
         r.close();
-        assertFalse(r.isClosed());
+        assertTrue(r.isClosed());
+    }
+
+    @Test
+    public void sharedRuntimeHalfFloatCellsOperatorsValuesAndFfmSlices(@TempDir Path dir)
+            throws Exception {
+        // Float16Cell & BFloat16Cell
+        org.babblelang.runtime.jvm.Float16Cell fCell =
+                org.babblelang.runtime.jvm.Float16Cell.undefined();
+        assertThrows(org.babblelang.runtime.jvm.BabbleException.class, () -> fCell.read("x"));
+        assertThrows(
+                org.babblelang.runtime.jvm.BabbleException.class,
+                () -> fCell.assign(Float16.fromFloatBits(1.0f), "x"));
+        fCell.define(Float16.fromFloatBits(2.0f));
+        assertEquals(Float16.fromFloatBits(2.0f), fCell.read("x"));
+        fCell.assign(Float16.fromFloatBits(3.0f), "x");
+        assertEquals(Float16.fromFloatBits(3.0f), fCell.read("x"));
+        assertEquals(
+                Float16.fromFloatBits(4.0f),
+                org.babblelang.runtime.jvm.Float16Cell.of(Float16.fromFloatBits(4.0f)).read("y"));
+
+        org.babblelang.runtime.jvm.BFloat16Cell bCell =
+                org.babblelang.runtime.jvm.BFloat16Cell.undefined();
+        assertThrows(org.babblelang.runtime.jvm.BabbleException.class, () -> bCell.read("x"));
+        assertThrows(
+                org.babblelang.runtime.jvm.BabbleException.class,
+                () -> bCell.assign(BFloat16.fromFloatBits(1.0f), "x"));
+        bCell.define(BFloat16.fromFloatBits(2.0f));
+        assertEquals(BFloat16.fromFloatBits(2.0f), bCell.read("x"));
+        bCell.assign(BFloat16.fromFloatBits(3.0f), "x");
+        assertEquals(BFloat16.fromFloatBits(3.0f), bCell.read("x"));
+        assertEquals(
+                BFloat16.fromFloatBits(4.0f),
+                org.babblelang.runtime.jvm.BFloat16Cell.of(BFloat16.fromFloatBits(4.0f)).read("y"));
+
+        // Float16 & BFloat16 tie-to-even subnormal and infinity conversions
+        assertTrue(BFloat16.isInfiniteBits(BFloat16.fromFloatBits(Float.POSITIVE_INFINITY)));
+        assertTrue(BFloat16.isInfiniteBits(BFloat16.fromFloatBits(Float.NEGATIVE_INFINITY)));
+        // BFloat16 subnormal tie-to-even round-up in fromDoubleBits
+        double bfSubMid = Math.scalb(3.0, -134); // odd mantissa + exact half
+        short bfSubBits = BFloat16.fromDoubleBits(bfSubMid);
+        assertTrue(bfSubBits != 0);
+        // Float16 subnormal tie-to-even round-up and normal tie-to-even in fromDoubleBits
+        double f16SubMid = Math.scalb(3.0, -25);
+        assertTrue(Float16.fromDoubleBits(f16SubMid) != 0);
+        double f16NormMid = 1.0 + Math.scalb(3.0, -11);
+        assertTrue(Float16.fromDoubleBits(f16NormMid) != Float16.fromFloatBits(1.0f));
+        assertTrue(Float16.fromFloat(Float.POSITIVE_INFINITY).isInfinite());
+
+        // Values.isBuiltin(..., "tensor") & widenNumeric for Float16/BFloat16
+        Tensor t = Tensor.zeros(DType.FLOAT, 2);
+        assertEquals(Boolean.TRUE, org.babblelang.runtime.jvm.Values.isBuiltin(t, "tensor"));
+        assertEquals(Boolean.FALSE, org.babblelang.runtime.jvm.Values.isBuiltin(42, "tensor"));
+        Float16 fh = Float16.fromFloat(1.5f);
+        BFloat16 bh = BFloat16.fromFloat(1.5f);
+        assertEquals(1.5f, org.babblelang.runtime.jvm.Values.widenNumeric(fh, 4));
+        assertEquals(1.5d, org.babblelang.runtime.jvm.Values.widenNumeric(fh, 5));
+        assertEquals(fh, org.babblelang.runtime.jvm.Values.widenNumeric(fh, 2));
+        assertEquals(1.5f, org.babblelang.runtime.jvm.Values.widenNumeric(bh, 4));
+        assertEquals(1.5d, org.babblelang.runtime.jvm.Values.widenNumeric(bh, 5));
+        assertEquals(bh, org.babblelang.runtime.jvm.Values.widenNumeric(bh, 2));
+
+        // Operators half-float paths & mixed rejection
+        org.babblelang.common.OpSite site = new org.babblelang.common.OpSite("a", "b");
+        assertEquals(
+                Float16.fromFloat(3.0f), org.babblelang.runtime.jvm.Operators.add(fh, fh, site));
+        assertEquals(
+                Float16.fromFloat(0.0f), org.babblelang.runtime.jvm.Operators.sub(fh, fh, site));
+        assertEquals(
+                Float16.fromFloat(2.25f), org.babblelang.runtime.jvm.Operators.mul(fh, fh, site));
+        assertEquals(
+                Float16.fromFloat(1.0f), org.babblelang.runtime.jvm.Operators.div(fh, fh, site));
+        assertEquals(
+                Float16.fromFloat(-1.5f), org.babblelang.runtime.jvm.Operators.negate(fh, "a"));
+        assertEquals(
+                BFloat16.fromFloat(3.0f), org.babblelang.runtime.jvm.Operators.add(bh, bh, site));
+        assertEquals(
+                BFloat16.fromFloat(0.0f), org.babblelang.runtime.jvm.Operators.sub(bh, bh, site));
+        assertEquals(
+                BFloat16.fromFloat(2.25f), org.babblelang.runtime.jvm.Operators.mul(bh, bh, site));
+        assertEquals(
+                BFloat16.fromFloat(1.0f), org.babblelang.runtime.jvm.Operators.div(bh, bh, site));
+        assertEquals(
+                BFloat16.fromFloat(-1.5f), org.babblelang.runtime.jvm.Operators.negate(bh, "a"));
+        assertEquals(2.5f, org.babblelang.runtime.jvm.Operators.add(fh, 1, site));
+        assertEquals(2.5d, org.babblelang.runtime.jvm.Operators.add(fh, 1.0d, site));
+        assertEquals(0.75f, org.babblelang.runtime.jvm.Operators.div(fh, 2, site));
+        assertEquals(0.75d, org.babblelang.runtime.jvm.Operators.div(fh, 2L, site));
+        assertThrows(
+                org.babblelang.runtime.jvm.BabbleException.class,
+                () -> org.babblelang.runtime.jvm.Operators.add(fh, bh, site));
+        assertThrows(
+                org.babblelang.runtime.jvm.BabbleException.class,
+                () -> org.babblelang.runtime.jvm.Operators.add(bh, fh, site));
+
+        // FfmMappedRegion load/unload on non-empty file, zero-len getBytes/slice, nativeSegment
+        Path f = dir.resolve("nonempty.bin");
+        Files.write(f, new byte[] {10, 20, 30, 40, 50, 60, 70, 80});
+        MappedFile mf = MappedFiles.openRead(f);
+        mf.load();
+        mf.unload();
+        assertNotNull(mf.nativeSegment());
+        byte[] dst = new byte[4];
+        mf.getBytes(0, dst, 0, 0); // len == 0 fast path
+        assertThrows(IndexOutOfBoundsException.class, () -> mf.getBytes(0, dst, 0, -1));
+        assertThrows(IndexOutOfBoundsException.class, () -> mf.getBytes(0, dst, 2, 4));
+        assertThrows(IndexOutOfBoundsException.class, () -> mf.slice(0, -1));
+        MappedRegion zSlice = mf.slice(2, 0);
+        assertEquals(0L, zSlice.size());
+        assertNotNull(zSlice.nativeSegment());
+        MappedRegion sub2 = mf.slice(1, 6);
+        assertNotNull(sub2.nativeSegment());
+        sub2.getBytes(0, dst, 0, 0);
+        assertThrows(IndexOutOfBoundsException.class, () -> sub2.getBytes(0, dst, 0, -1));
+        assertThrows(IndexOutOfBoundsException.class, () -> sub2.getBytes(0, dst, 2, 4));
+        assertThrows(IndexOutOfBoundsException.class, () -> sub2.slice(0, -1));
+        assertEquals(0L, sub2.slice(1, 0).size());
+        mf.close();
+        assertThrows(IllegalStateException.class, mf::nativeSegment);
     }
 }

@@ -601,7 +601,16 @@ public final class WasmTensorOpsGen {
         c.else_();
         c.localGet(0).localSet(a);
         c.localGet(1).localSet(b);
+        c.localGet(0).structGet(ts.tensorType, 1).arrayLen().op(SimpleOp.I32_EQZ).if_();
+        c.localGet(1).structGet(ts.tensorType, 1).localTee(outSh);
+        c.localGet(0).localGet(outSh).refAsNonNull().call(views.fnBroadcast).localSet(a);
+        c.drop();
+        c.i32Const(0).localSet(canReuse);
+        c.else_();
         c.localGet(0).structGet(ts.tensorType, 1).localSet(outSh);
+        c.localGet(1).structGet(ts.tensorType, 1).arrayLen().op(SimpleOp.I32_EQZ).if_();
+        c.localGet(1).localGet(outSh).refAsNonNull().call(views.fnBroadcast).localSet(b);
+        c.end();
         c.localGet(6)
                 .localGet(isCmp)
                 .op(SimpleOp.I32_EQZ)
@@ -619,6 +628,7 @@ public final class WasmTensorOpsGen {
                 .call(core.fnIsContig)
                 .op(SimpleOp.I32_AND)
                 .localSet(canReuse);
+        c.end();
         c.end();
 
         c.localGet(outSh).refAsNonNull().call(core.fnTotalSize).localSet(sz);
