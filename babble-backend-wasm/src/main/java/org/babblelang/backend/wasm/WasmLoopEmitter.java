@@ -76,6 +76,22 @@ public final class WasmLoopEmitter {
                 fe.emitAs(r.end(), PrimitiveKind.LONG);
                 c.i64Const(1L).i32Const(0).structNew(ts.longRangeType);
             }
+            case FLOAT16 -> {
+                c.i32Const(WasmRangeOpsGen.KIND_FLOAT16).i32Const(incl);
+                fe.emitAs(r.start(), PrimitiveKind.FLOAT16);
+                c.call(rt.fnF16ToF32).op(WasmInstr.SimpleOp.F64_PROMOTE_F32);
+                fe.emitAs(r.end(), PrimitiveKind.FLOAT16);
+                c.call(rt.fnF16ToF32).op(WasmInstr.SimpleOp.F64_PROMOTE_F32);
+                c.structNew(ts.doubleRangeType);
+            }
+            case BFLOAT16 -> {
+                c.i32Const(WasmRangeOpsGen.KIND_BFLOAT16).i32Const(incl);
+                fe.emitAs(r.start(), PrimitiveKind.BFLOAT16);
+                c.call(rt.fnBf16ToF32).op(WasmInstr.SimpleOp.F64_PROMOTE_F32);
+                fe.emitAs(r.end(), PrimitiveKind.BFLOAT16);
+                c.call(rt.fnBf16ToF32).op(WasmInstr.SimpleOp.F64_PROMOTE_F32);
+                c.structNew(ts.doubleRangeType);
+            }
             case FLOAT -> {
                 c.i32Const(WasmRangeOpsGen.KIND_FLOAT).i32Const(incl);
                 fe.emitAs(r.start(), PrimitiveKind.FLOAT);

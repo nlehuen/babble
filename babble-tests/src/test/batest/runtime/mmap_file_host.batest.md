@@ -105,3 +105,14 @@ io.fs.remove(p); print("" + r1 + "," + r2)
 ```stdout
 true,true
 ```
+
+## Sliced MappedRegion bounds errors on slice and readBytes
+
+```babble
+def p = "/tmp/m_s.bin"; io.fs.writeBytes(p, array of byte (8))
+def mf = io.fs.mmapRead(p); def s = mf.slice(2L, 4L); def b = array of byte (2)
+assert(try ( s.slice(-1L, 1L); false ) catch: io.IoError ( true ))
+assert(try ( s.slice(3L, 2L); false ) catch: io.IoError ( true ))
+assert(try ( s.readBytes(0L, b, -1, 1); false ) catch: io.IoError ( true ))
+mf.close(); io.fs.remove(p)
+```

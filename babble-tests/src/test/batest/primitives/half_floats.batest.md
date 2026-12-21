@@ -260,3 +260,37 @@ def bInf = bfloat16(1.0e100)
 def bNan = bfloat16(0.0 / 0.0)
 assert(bSub >= 0.0bf16 and bZero == 0.0bf16 and bInf > 1000.0bf16 and bNan != bfloat16(0.0 / 0.0))
 ```
+
+## Half-float map keys, ranges, division promotion, and widening joins
+
+```babble
+def m = map(entry(1.5f16, "a"), entry(2.5f16, "b"))
+def mb = map(entry(1.5bf16, "x"), entry(2.5bf16, "y"))
+assert(m.get(1.5f16) == "a" and mb.get(2.5bf16) == "y")
+assert((1.0f16..3.0f16).contains(2.0f16) and (1.0bf16..3.0bf16).contains(2.0bf16))
+assert(boxAny(4.0f16 / 2.0f) is float and boxAny(4.0bf16 / 2.0) is double)
+assert(boxAny(4.0f16 / 2) is float and boxAny(4 / 2.0bf16) is float)
+```
+
+## Half-float widening joins and negative zero / infinity double conversions
+
+```babble
+var flag = true
+def j1 = if flag then ( 1.5f16 ) else ( 2.5f )
+def j2 = if flag then ( 1.5bf16 ) else ( 2.5 )
+def h0 = float16(-0.0); def b0 = bfloat16(-0.0)
+def bi = bfloat16(-1.0 / 0.0); def hi = float16(1.0 / 0.0)
+assert(boxAny(j1) is float and boxAny(j2) is double and h0 == 0.0f16 and b0 == 0.0bf16)
+assert(bi < -1000.0bf16 and hi > 65504.0f16)
+```
+
+## Error: BFloat16 literal overflow
+
+```babble
+# skip babblebabble: expects a front-end error
+def huge = 1e50bf16
+```
+
+```error
+Out of bfloat16 range: 1e50bf16
+```

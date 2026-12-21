@@ -768,7 +768,13 @@ public final class WasmTensorViewGen {
         int nSh = fn.addLocal("nSh", core.refI32Arr, 5);
         int nSt = fn.addLocal("nSt", core.refI64Arr, 5);
         c.localGet(4).i32Const(0).op(SimpleOp.I32_LE_S).if_();
-        emitThrow(c, "Slice step must be positive");
+        rt.emitStringLit(c, "slice step must be > 0, got ");
+        c.localGet(4)
+                .call(rt.fnIntToStr)
+                .call(rt.fnStrConcat)
+                .i32Const(0)
+                .call(rt.fnThrowMsg)
+                .unreachable();
         c.end();
         c.localGet(0).structGet(ts.tensorType, 1).localTee(sh).arrayLen().localSet(rank);
         c.localGet(0).structGet(ts.tensorType, 2).localSet(st);
@@ -975,6 +981,18 @@ public final class WasmTensorViewGen {
                 .localSet(ax)
                 .end();
         c.localGet(sh).localGet(ax).arrayGet(ts.i32ArrType).localSet(dim);
+        c.localGet(2).localGet(dim).op(SimpleOp.I32_GT_S).if_();
+        rt.emitStringLit(c, "unfold window size ");
+        c.localGet(2).call(rt.fnIntToStr).call(rt.fnStrConcat);
+        rt.emitStringLit(c, " exceeds axis dim ");
+        c.call(rt.fnStrConcat)
+                .localGet(dim)
+                .call(rt.fnIntToStr)
+                .call(rt.fnStrConcat)
+                .i32Const(0)
+                .call(rt.fnThrowMsg)
+                .unreachable();
+        c.end();
         c.localGet(dim)
                 .localGet(2)
                 .op(SimpleOp.I32_SUB)
@@ -1200,6 +1218,15 @@ public final class WasmTensorViewGen {
         int coords = fn.addLocal("coords", core.refI32Arr, 3);
         int srcCoords = fn.addLocal("srcCoords", core.refI32Arr, 3);
         int i = fn.addLocal("i", WasmValType.I32, 3);
+        c.localGet(2).i32Const(1).op(SimpleOp.I32_LT_S).if_();
+        rt.emitStringLit(c, "repeatInterleave requires repeats >= 1, got ");
+        c.localGet(2)
+                .call(rt.fnIntToStr)
+                .call(rt.fnStrConcat)
+                .i32Const(0)
+                .call(rt.fnThrowMsg)
+                .unreachable();
+        c.end();
         c.localGet(0).structGet(ts.tensorType, 0).localSet(dt);
         c.localGet(0).structGet(ts.tensorType, 1).localTee(sh).arrayLen().localSet(rank);
         c.localGet(1).localSet(ax);

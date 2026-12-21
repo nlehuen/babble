@@ -294,4 +294,43 @@ public class TensorRuntimeTestCase {
         assertTrue(b6.isInfinite());
         assertTrue(b2.compareTo(b3) > 0);
     }
+
+    @Test
+    public void heapByteMappedRegionAllReadsBoundsAndClose() {
+        ByteBuffer buf = ByteBuffer.allocate(24).order(ByteOrder.LITTLE_ENDIAN);
+        buf.put((byte) 7);
+        buf.put((byte) 0);
+        buf.putShort((short) 513);
+        buf.putInt(42);
+        buf.putLong(0x0102030405060708L);
+        buf.putFloat(1.5f);
+        buf.put((byte) 9);
+        byte[] raw = buf.array();
+
+        assertThrows(IllegalArgumentException.class, () -> new HeapByteMappedRegion(raw, -1, 4));
+        assertThrows(IllegalArgumentException.class, () -> new HeapByteMappedRegion(raw, 0, -1));
+        assertThrows(IllegalArgumentException.class, () -> new HeapByteMappedRegion(raw, 20, 10));
+
+        HeapByteMappedRegion r = new HeapByteMappedRegion(raw);
+        assertEquals((byte) 7, r.getByte(0));
+        assertEquals((short) 513, r.getShortLE(2));
+        assertEquals(42, r.getIntLE(4));
+        assertEquals(0x0102030405060708L, r.getLongLE(8));
+        assertEquals(1.5f, r.getFloatLE(16));
+        byte[] out = new byte[4];
+        r.getBytes(4, out, 0, 4);
+        assertEquals(42, ByteBuffer.wrap(out).order(ByteOrder.LITTLE_ENDIAN).getInt(0));
+        assertThrows(IndexOutOfBoundsException.class, () -> r.getByte(-1));
+        assertThrows(IndexOutOfBoundsException.class, () -> r.getByte(24));
+        assertThrows(IndexOutOfBoundsException.class, () -> r.getBytes(0, out, -1, 1));
+        assertThrows(IndexOutOfBoundsException.class, () -> r.getBytes(0, out, 0, 5));
+        assertThrows(IndexOutOfBoundsException.class, () -> r.getBytes(22, out, 0, 4));
+        assertThrows(IndexOutOfBoundsException.class, () -> r.slice(-1, 2));
+        assertThrows(IndexOutOfBoundsException.class, () -> r.slice(0, -1));
+        assertThrows(IndexOutOfBoundsException.class, () -> r.slice(20, 8));
+        MappedRegion sub = r.slice(8, 8);
+        assertEquals(0x0102030405060708L, sub.getLongLE(0));
+        r.close();
+        assertFalse(r.isClosed());
+    }
 }

@@ -32,12 +32,13 @@ public final class WasmTensorOpsGen {
     public static final int B_DIV = 3;
     public static final int B_MAX = 4;
     public static final int B_MIN = 5;
-    public static final int B_EQ = 6;
-    public static final int B_NE = 7;
-    public static final int B_LT = 8;
-    public static final int B_LE = 9;
-    public static final int B_GT = 10;
-    public static final int B_GE = 11;
+    public static final int B_POW = 6;
+    public static final int B_EQ = 7;
+    public static final int B_NE = 8;
+    public static final int B_LT = 9;
+    public static final int B_LE = 10;
+    public static final int B_GT = 11;
+    public static final int B_GE = 12;
 
     public static final int R_SUM = 0;
     public static final int R_MEAN = 1;
@@ -72,6 +73,7 @@ public final class WasmTensorOpsGen {
             case "DIV" -> B_DIV;
             case "MAX" -> B_MAX;
             case "MIN" -> B_MIN;
+            case "POW" -> B_POW;
             case "EQ" -> B_EQ;
             case "NE" -> B_NE;
             case "LT" -> B_LT;
@@ -716,9 +718,28 @@ public final class WasmTensorOpsGen {
         c.localGet(aL).localGet(bL).op(SimpleOp.F64_DIV).localSet(rL);
         c.else_().localGet(opL).i32Const(B_MAX).op(SimpleOp.I32_EQ).if_();
         c.localGet(aL).localGet(bL).op(SimpleOp.F64_MAX).localSet(rL);
-        c.else_();
+        c.else_().localGet(opL).i32Const(B_MIN).op(SimpleOp.I32_EQ).if_();
         c.localGet(aL).localGet(bL).op(SimpleOp.F64_MIN).localSet(rL);
-        c.end().end().end().end().end();
+        c.else_();
+        c.localGet(aL).f64Const(0.0).op(SimpleOp.F64_EQ).if_();
+        c.localGet(bL)
+                .f64Const(0.0)
+                .op(SimpleOp.F64_EQ)
+                .if_(WasmValType.F64)
+                .f64Const(1.0)
+                .else_()
+                .f64Const(0.0)
+                .end()
+                .localSet(rL);
+        c.else_();
+        c.localGet(aL)
+                .call(fnMathLog)
+                .localGet(bL)
+                .op(SimpleOp.F64_MUL)
+                .call(fnMathExp)
+                .localSet(rL);
+        c.end();
+        c.end().end().end().end().end().end();
     }
 
     private void emitApplyCmpF64(WasmCodeBuilder c, int opL, int aL, int bL, int rL) {
@@ -1253,16 +1274,7 @@ public final class WasmTensorOpsGen {
         int db = fn.addLocal("db", WasmValType.I32, 3);
         int pos = fn.addLocal("pos", WasmValType.I32, 3);
 
-        c.localGet(0).structGet(ts.tensorType, 0).localSet(dt);
-        c.localGet(2)
-                .i32Const(0)
-                .op(SimpleOp.I32_GE_S)
-                .if_(WasmValType.I32)
-                .localGet(2)
-                .else_()
-                .localGet(dt)
-                .end()
-                .localSet(outDt);
+        c.localGet(0).structGet(ts.tensorType, 0).localTee(dt).localSet(outDt);
         c.localGet(0).localSet(a2);
         c.localGet(1).localSet(b2);
         c.i32Const(0).localSet(squeezeA);

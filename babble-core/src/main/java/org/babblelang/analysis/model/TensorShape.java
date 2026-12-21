@@ -513,6 +513,46 @@ public record TensorShape(List<ShapeItem> items) {
         };
     }
 
+    /**
+     * Solves parameter-derivable {@code dim} variables from parallel declared tensor shapes and
+     * runtime axis extents ({@code BIP033} §9.3).
+     */
+    public static Map<String, Integer> deriveDimValues(
+            List<TensorShape> paramShapes, List<int[]> actualShapes) {
+        Map<String, Integer> known = new java.util.LinkedHashMap<>();
+        List<int[]> products = new ArrayList<>();
+        List<AxisInversion.Product> productSpecs = new ArrayList<>();
+        int count = Math.min(paramShapes.size(), actualShapes.size());
+        for (int i = 0; i < count; i++) {
+            TensorShape shape = paramShapes.get(i);
+            int[] actual = actualShapes.get(i);
+            if (!shape.isFixedRank() || shape.fixedRank() != actual.length) {
+                continue;
+            }
+            for (int a = 0; a < shape.fixedRank(); a++) {
+                AxisInversion inv = invertAxis(((ShapeItem.Axis) shape.items().get(a)).dim());
+                if (inv instanceof AxisInversion.Linear lin) {
+                    known.putIfAbsent(lin.varName(), lin.solve(actual[a]));
+                } else if (inv instanceof AxisInversion.Product prod) {
+                    products.add(new int[] {actual[a]});
+                    productSpecs.add(prod);
+                }
+            }
+        }
+        for (int i = 0; i < productSpecs.size(); i++) {
+            AxisInversion.Product prod = productSpecs.get(i);
+            int actual = products.get(i)[0];
+            Integer lv = known.get(prod.left());
+            Integer rv = known.get(prod.right());
+            if (lv != null && lv > 0 && rv == null) {
+                known.put(prod.right(), actual / lv);
+            } else if (rv != null && rv > 0 && lv == null) {
+                known.put(prod.left(), actual / rv);
+            }
+        }
+        return known;
+    }
+
     @Override
     public String toString() {
         return "(" + format() + ")";
