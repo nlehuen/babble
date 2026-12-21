@@ -234,7 +234,7 @@ final class InterpreterTensorOps {
     }
 
     private static int[] resolveShape(Namespace ns, TensorShape shape) {
-        if (shape == null || !shape.isFixedRank()) {
+        if (!shape.isFixedRank()) {
             return new int[0];
         }
         int[] out = new int[shape.fixedRank()];
