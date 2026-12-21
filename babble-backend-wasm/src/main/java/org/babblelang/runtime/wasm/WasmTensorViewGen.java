@@ -235,8 +235,44 @@ public final class WasmTensorViewGen {
         int newSz = fn.addLocal("newSz", WasmValType.I32, 2);
         int sh = fn.addLocal("sh", core.refI32Arr, 2);
         int base = fn.addLocal("base", WasmValType.refNull(ts.tensorType), 2);
+        int ri = fn.addLocal("ri", WasmValType.I32, 2);
+        int negIdx = fn.addLocal("negIdx", WasmValType.I32, 2);
+        int knownProd = fn.addLocal("knownProd", WasmValType.I32, 2);
+        int d = fn.addLocal("d", WasmValType.I32, 2);
         c.localGet(0).structGet(ts.tensorType, 1).call(core.fnTotalSize).localSet(curSz);
-        c.localGet(1).call(core.fnCloneI32Arr).localTee(sh).call(core.fnTotalSize).localSet(newSz);
+        c.localGet(1).call(core.fnCloneI32Arr).localSet(sh);
+        // Resolve a single -1 (dyn) dimension from curSz / knownProd
+        c.i32Const(-1).localSet(negIdx);
+        c.i32Const(1).localSet(knownProd);
+        c.i32Const(0).localSet(ri);
+        c.block().loop();
+        c.localGet(ri).localGet(sh).arrayLen().op(SimpleOp.I32_GE_S).brIf(1);
+        c.localGet(sh).localGet(ri).arrayGet(ts.i32ArrType).localTee(d);
+        c.i32Const(0).op(SimpleOp.I32_LT_S).if_();
+        c.localGet(negIdx).i32Const(0).op(SimpleOp.I32_GE_S).if_();
+        emitThrow(c, "At most one -1 dimension allowed in reshape");
+        c.end();
+        c.localGet(ri).localSet(negIdx);
+        c.else_();
+        c.localGet(knownProd).localGet(d).op(SimpleOp.I32_MUL).localSet(knownProd);
+        c.end();
+        c.localGet(ri).i32Const(1).op(SimpleOp.I32_ADD).localSet(ri).br(0);
+        c.end().end();
+        c.localGet(negIdx).i32Const(0).op(SimpleOp.I32_GE_S).if_();
+        c.localGet(knownProd).op(SimpleOp.I32_EQZ).if_();
+        emitThrow(c, "Cannot infer reshape dimension with zero axis");
+        c.end();
+        c.localGet(curSz).localGet(knownProd).op(SimpleOp.I32_REM_S).if_();
+        emitThrow(c, "Cannot reshape tensor: element count mismatch");
+        c.end();
+        c.localGet(sh)
+                .localGet(negIdx)
+                .localGet(curSz)
+                .localGet(knownProd)
+                .op(SimpleOp.I32_DIV_S)
+                .arraySet(ts.i32ArrType);
+        c.end();
+        c.localGet(sh).call(core.fnTotalSize).localSet(newSz);
         c.localGet(curSz).localGet(newSz).op(SimpleOp.I32_NE).if_();
         emitThrow(c, "Cannot reshape tensor: element count mismatch");
         c.end();

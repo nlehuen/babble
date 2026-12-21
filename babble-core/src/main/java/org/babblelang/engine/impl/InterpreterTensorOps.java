@@ -29,8 +29,7 @@ final class InterpreterTensorOps {
             Interpreter interp, BabbleParser.CallContext ctx, TensorCallPlan plan) {
         Object recv = evalReceiver(interp, ctx, plan);
         Object[] args = evalArgs(interp, ctx);
-        int[] dims = resolveShape(interp.namespace(), plan.targetShape());
-        return dispatch(plan, recv, dims, args);
+        return dispatch(interp.namespace(), plan, recv, args);
     }
 
     static Object executeUnary(TensorCallPlan plan, Object operand) {
@@ -76,15 +75,19 @@ final class InterpreterTensorOps {
         return out;
     }
 
-    private static Object dispatch(TensorCallPlan plan, Object recv, int[] dims, Object[] args) {
+    private static Object dispatch(Namespace ns, TensorCallPlan plan, Object recv, Object[] args) {
         String dt = plan.dtypeName();
         return switch (plan.kind()) {
             // Factories
-            case FACTORY_ZEROS -> TensorRuntimeBridge.zeros(dt, dims);
-            case FACTORY_ONES -> TensorRuntimeBridge.ones(dt, dims);
-            case FACTORY_EYE -> TensorRuntimeBridge.eye(dt, dims);
-            case FACTORY_FULL -> TensorRuntimeBridge.full(dt, args[0], dims);
-            case FACTORY_OF -> TensorRuntimeBridge.of(dt, dims, args, plan.nestedOf());
+            case FACTORY_ZEROS ->
+                    TensorRuntimeBridge.zeros(dt, resolveShape(ns, plan.targetShape()));
+            case FACTORY_ONES -> TensorRuntimeBridge.ones(dt, resolveShape(ns, plan.targetShape()));
+            case FACTORY_EYE -> TensorRuntimeBridge.eye(dt, resolveShape(ns, plan.targetShape()));
+            case FACTORY_FULL ->
+                    TensorRuntimeBridge.full(dt, args[0], resolveShape(ns, plan.targetShape()));
+            case FACTORY_OF ->
+                    TensorRuntimeBridge.of(
+                            dt, resolveShape(ns, plan.targetShape()), args, plan.nestedOf());
             case FACTORY_ARANGE -> {
                 if (args.length == 1) {
                     yield Tensor.arange(0, ((Number) args[0]).intValue(), 1);
@@ -99,21 +102,31 @@ final class InterpreterTensorOps {
                 }
             }
             case FACTORY_RAND ->
-                    TensorRuntimeBridge.rand(dt, dims, args.length == 1 ? args[0] : null);
-            case FACTORY_FROM_ARRAY -> TensorRuntimeBridge.fromArray(dt, args[0], dims, false);
-            case FACTORY_FROM_UNIQUE -> TensorRuntimeBridge.fromArray(dt, args[0], dims, true);
+                    TensorRuntimeBridge.rand(
+                            dt,
+                            resolveShape(ns, plan.targetShape()),
+                            args.length == 1 ? args[0] : null);
+            case FACTORY_FROM_ARRAY ->
+                    TensorRuntimeBridge.fromArray(
+                            dt, args[0], resolveShape(ns, plan.targetShape()), false);
+            case FACTORY_FROM_UNIQUE ->
+                    TensorRuntimeBridge.fromArray(
+                            dt, args[0], resolveShape(ns, plan.targetShape()), true);
             case FACTORY_FROM_MMAP -> {
-                int[] d = dims;
+                int[] d;
                 if (args.length > 3) {
                     d = new int[args.length - 3];
                     for (int i = 3; i < args.length; i++) {
                         d[i - 3] = ((Number) args[i]).intValue();
                     }
+                } else {
+                    d = resolveShape(ns, plan.targetShape());
                 }
                 yield TensorRuntimeBridge.fromMmap(
                         args[0], ((Number) args[1]).longValue(), args[2], dt, d);
             }
-            case FACTORY_BUILDER -> TensorRuntimeBridge.builder(dt, dims);
+            case FACTORY_BUILDER ->
+                    TensorRuntimeBridge.builder(dt, resolveShape(ns, plan.targetShape()));
             case FACTORY_CONCAT -> {
                 Tensor[] ts = new Tensor[args.length - 1];
                 for (int i = 1; i < args.length; i++) ts[i - 1] = (Tensor) args[i];
@@ -139,16 +152,10 @@ final class InterpreterTensorOps {
             case META_SHAPE -> ((Tensor) recv).shape();
             case META_DTYPE -> TensorRuntimeBridge.dtypeName((Tensor) recv);
             case META_IS_CONTIGUOUS -> ((Tensor) recv).isContiguous();
-            case META_DIM -> {
-                int ax =
-                        plan.resolvedAxes() != null
-                                ? plan.resolvedAxes()[0]
-                                : ((Number) args[0]).intValue();
-                yield ((Tensor) recv).dim(ax);
-            }
+            case META_DIM -> ((Tensor) recv).dim(plan.resolvedAxes()[0]);
             // Views
             case VIEW_RELABEL -> recv;
-            case VIEW_RESHAPE -> ((Tensor) recv).reshape(dims);
+            case VIEW_RESHAPE -> ((Tensor) recv).reshape(resolveShape(ns, plan.targetShape()));
             case VIEW_FLATTEN ->
                     ((Tensor) recv).flatten(plan.resolvedAxes()[0], plan.resolvedAxes()[1]);
             case VIEW_TRANSPOSE ->
@@ -156,7 +163,7 @@ final class InterpreterTensorOps {
             case VIEW_PERMUTE -> ((Tensor) recv).permute(plan.resolvedAxes());
             case VIEW_UNSQUEEZE -> ((Tensor) recv).unsqueeze(plan.resolvedAxes()[0]);
             case VIEW_SQUEEZE -> ((Tensor) recv).squeeze(plan.resolvedAxes()[0]);
-            case VIEW_BROADCAST -> ((Tensor) recv).broadcast(dims);
+            case VIEW_BROADCAST -> ((Tensor) recv).broadcast(resolveShape(ns, plan.targetShape()));
             case VIEW_SLICE ->
                     ((Tensor) recv)
                             .slice(
@@ -258,7 +265,7 @@ final class InterpreterTensorOps {
             ScopeAnalysis scopes,
             BabbleParser.FunctionLiteralContext definition,
             Object[] boundValues) {
-        if (scopes == null || boundValues.length == 0) {
+        if (boundValues.length == 0) {
             return;
         }
         TypedProgramTree tree = scopes.typedTree();

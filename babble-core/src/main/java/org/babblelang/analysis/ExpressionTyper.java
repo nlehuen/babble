@@ -1354,9 +1354,17 @@ final class ExpressionTyper {
             if (lit.functionBlock != null && !checker.walk.types.containsKey(lit.functionBlock)) {
                 TypeEnv saved = checker.walk.env;
                 checker.walk.env = saved.enterCallable();
+                List<org.babblelang.analysis.model.TensorShape.DimConstraint> dimCons =
+                        checker.annotator.dimConstraintsOf(lit);
+                if (!dimCons.isEmpty()) {
+                    checker.dimConstraintStack.push(dimCons);
+                }
                 try {
                     checker.check(lit.functionBlock, checker.callableTyper.expectedReturnType(lit));
                 } finally {
+                    if (!dimCons.isEmpty()) {
+                        checker.dimConstraintStack.pop();
+                    }
                     checker.walk.env = saved;
                 }
             }

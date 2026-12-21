@@ -421,6 +421,22 @@ final class CallableTyper {
 
     private Type computeBodyResult(
             BabbleParser.FunctionLiteralContext literal, Type expectedReturn) {
+        List<org.babblelang.analysis.model.TensorShape.DimConstraint> dimCons =
+                checker.annotator.dimConstraintsOf(literal);
+        if (!dimCons.isEmpty()) {
+            checker.dimConstraintStack.push(dimCons);
+        }
+        try {
+            return computeBodyResultInScope(literal, expectedReturn);
+        } finally {
+            if (!dimCons.isEmpty()) {
+                checker.dimConstraintStack.pop();
+            }
+        }
+    }
+
+    private Type computeBodyResultInScope(
+            BabbleParser.FunctionLiteralContext literal, Type expectedReturn) {
         Type bodyType = checker.check(literal.functionBlock, expectedReturn);
         Type result = bodyType;
         List<BabbleParser.ReturnExpressionContext> returns =
@@ -563,26 +579,38 @@ final class CallableTyper {
         if (function.type() == null) {
             return;
         }
-        org.babblelang.analysis.model.QualType qt =
-                checker.annotator.qualAnnotation(
-                        function.type(),
-                        checker.scopeOf(function),
-                        org.babblelang.analysis.model.Capability.Position.RETURN);
-        Type expected = qt.type();
-        boolean borrow = qt.capability() == org.babblelang.analysis.model.Capability.CONST_BORROWED;
-        List<BabbleParser.ExpressionContext> statements = function.functionBlock.expression();
-        if (statements.isEmpty()) {
-            if (borrow) {
-                subsumesBorrow(function.functionBlock, null, Type.NULL, expected);
+        List<org.babblelang.analysis.model.TensorShape.DimConstraint> dimCons =
+                checker.annotator.dimConstraintsOf(function);
+        if (!dimCons.isEmpty()) {
+            checker.dimConstraintStack.push(dimCons);
+        }
+        try {
+            org.babblelang.analysis.model.QualType qt =
+                    checker.annotator.qualAnnotation(
+                            function.type(),
+                            checker.scopeOf(function),
+                            org.babblelang.analysis.model.Capability.Position.RETURN);
+            Type expected = qt.type();
+            boolean borrow =
+                    qt.capability() == org.babblelang.analysis.model.Capability.CONST_BORROWED;
+            List<BabbleParser.ExpressionContext> statements = function.functionBlock.expression();
+            if (statements.isEmpty()) {
+                if (borrow) {
+                    subsumesBorrow(function.functionBlock, null, Type.NULL, expected);
+                } else {
+                    subsumes(function.functionBlock, null, Type.NULL, expected);
+                }
             } else {
-                subsumes(function.functionBlock, null, Type.NULL, expected);
+                BabbleParser.ExpressionContext last = statements.get(statements.size() - 1);
+                if (borrow) {
+                    subsumesBorrow(last, function.functionBlock, checker.synth(last), expected);
+                } else {
+                    subsumes(last, function.functionBlock, checker.synth(last), expected);
+                }
             }
-        } else {
-            BabbleParser.ExpressionContext last = statements.get(statements.size() - 1);
-            if (borrow) {
-                subsumesBorrow(last, function.functionBlock, checker.synth(last), expected);
-            } else {
-                subsumes(last, function.functionBlock, checker.synth(last), expected);
+        } finally {
+            if (!dimCons.isEmpty()) {
+                checker.dimConstraintStack.pop();
             }
         }
     }

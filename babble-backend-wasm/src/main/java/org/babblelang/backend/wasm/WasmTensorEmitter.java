@@ -416,11 +416,25 @@ final class WasmTensorEmitter {
             c.localSet(inLocs[i]);
         }
         List<HirExpr.FusedTensorStep> steps = fk.steps();
+        int[] lastUse = new int[nInputs + steps.size()];
+        java.util.Arrays.fill(lastUse, -1);
+        for (int s = 0; s < steps.size(); s++) {
+            HirExpr.FusedTensorStep st = steps.get(s);
+            lastUse[st.leftRef()] = s;
+            if (!st.isUnary()) {
+                lastUse[st.rightRef()] = s;
+            }
+        }
         int[] stepLocs = new int[steps.size()];
         for (int s = 0; s < steps.size(); s++) {
             HirExpr.FusedTensorStep st = steps.get(s);
             stepLocs[s] = ctx.newLocal("$fkSt" + s, WasmValType.ref(ts.tensorType));
-            boolean reuse = (s == 0 && fk.reuseFirstUnique()) || s > 0;
+            boolean isLastUse =
+                    lastUse[st.leftRef()] == s && (st.isUnary() || st.rightRef() != st.leftRef());
+            boolean reuse =
+                    isLastUse
+                            && (st.leftRef() >= nInputs
+                                    || (st.leftRef() == 0 && fk.reuseFirstUnique()));
             if (st.isUnary()) {
                 loadStepRef(c, inLocs, stepLocs, st.leftRef());
                 c.i32Const(WasmTensorOpsGen.unaryOpCode(st.op()))

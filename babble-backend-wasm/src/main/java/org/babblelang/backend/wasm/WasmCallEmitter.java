@@ -435,6 +435,18 @@ public final class WasmCallEmitter {
             emitDynamicArrayProtocolCall(ds, call);
             return;
         }
+        // 1a4. Built-in Object methods (equals, hashCode, toString) on Tensor / TensorBuilder
+        if (call.callee() instanceof HirExpr.DynamicSelect ds
+                && !ds.safe()
+                && (("toString".equals(ds.memberName()) && call.args().isEmpty())
+                        || ("hashCode".equals(ds.memberName()) && call.args().isEmpty())
+                        || ("equals".equals(ds.memberName())
+                                && call.args().size() == 1
+                                && call.args().get(0).name() == null
+                                && !call.args().get(0).spread()))) {
+            emitDynamicTensorObjectMethod(ds, call);
+            return;
+        }
         // 1b. Overloaded portable String.replace lowered as DynamicCall
         if (call.callee() instanceof HirExpr.DynamicSelect ds
                 && !ds.safe()
@@ -546,6 +558,35 @@ public final class WasmCallEmitter {
         } else {
             emitDynamicMethodOnReceiverLocal(r, ds.memberName(), call.args(), call.binding(), line);
         }
+        ctx.popBlock();
+        c.end();
+        finishBoxedResult(call.meta().kind(), line);
+    }
+
+    private void emitDynamicTensorObjectMethod(HirExpr.DynamicSelect ds, HirExpr.DynamicCall call) {
+        WasmFuncEmitter.EmitCtx ctx = fe.ctx();
+        WasmCodeBuilder c = ctx.code;
+        int line = call.meta().line();
+        fe.emitBoxed(ds.receiver());
+        int r = ctx.newLocal("$dynTenR", ts.anyRef());
+        c.localTee(r)
+                .refTest(ts.tensorType)
+                .localGet(r)
+                .refTest(ts.tensorBuilderType)
+                .op(WasmInstr.SimpleOp.I32_OR)
+                .if_(ts.anyRef());
+        ctx.pushBlock("dyn_ten_obj");
+        if ("equals".equals(ds.memberName())) {
+            c.localGet(r);
+            fe.emitBoxed(call.args().get(0).value());
+            c.call(rt.fnEquals).call(rt.fnBoxBool);
+        } else if ("hashCode".equals(ds.memberName())) {
+            c.localGet(r).call(rt.fnHashCode).call(rt.fnBoxInt);
+        } else {
+            c.localGet(r).call(rt.fnFormat);
+        }
+        c.else_();
+        emitDynamicMethodOnReceiverLocal(r, ds.memberName(), call.args(), call.binding(), line);
         ctx.popBlock();
         c.end();
         finishBoxedResult(call.meta().kind(), line);
