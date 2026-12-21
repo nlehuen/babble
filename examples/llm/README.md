@@ -1,6 +1,6 @@
 # Babble LLM (`examples/llm`)
 
-Standalone GGUF v3 LLM downloader, tokenizer, and CPU inference engine written mostly in Babble (`BIP033`, `BIP075`) and compiled ahead-of-time at `-O2` via `babble-maven-plugin` into a single `java.base`-only executable JAR (`target/llm.jar`).
+Standalone GGUF v3 LLM downloader, tokenizer, and CPU inference engine written mostly in Babble (`BIP033`, `BIP075`) and compiled ahead-of-time at `-O2` via `babble-maven-plugin` into a single standalone executable JAR (`target/llm.jar`). Runs out of the box on plain `java.base`, and automatically activates AVX-512 / AVX2 SIMD kernels (`VectorTensorBackend` via `TensorBackend` SPI) when launched with `--add-modules jdk.incubator.vector`.
 
 ## Quickstart: Download and Run `DeepSeek-R1-Distill-Llama-8B`
 
@@ -9,14 +9,18 @@ Standalone GGUF v3 LLM downloader, tokenizer, and CPU inference engine written m
 mvn install -DskipTests
 mvn -f examples/llm/pom.xml package
 
-# Single-shot prompt (auto-downloads ~4.69 GiB Q4_K_M to ~/.cache/babble-gguf/ with resume)
-java -Xmx4g -jar examples/llm/target/llm.jar \
+# Single-shot prompt with SIMD acceleration (recommended; ~8.8–9.2 tok/s decode, ~18.7 tok/s prefill on Ryzen 9 9955HX3D)
+# Auto-downloads ~4.69 GiB Q4_K_M to ~/.cache/babble-gguf/ with resume
+java --add-modules jdk.incubator.vector -Xmx4g -jar examples/llm/target/llm.jar \
   --download \
   --prompt "What is 2 + 2? Answer briefly." \
   --max-tokens 256
 
 # Multi-turn interactive chat REPL
-java -Xmx4g -jar examples/llm/target/llm.jar --download --interactive
+java --add-modules jdk.incubator.vector -Xmx4g -jar examples/llm/target/llm.jar --download --interactive
+
+# Pure java.base fallback (no incubator modules required; ~4.4 tok/s decode)
+java -Xmx4g -jar examples/llm/target/llm.jar --download --prompt "What is 2 + 2?"
 ```
 
 ## Named Presets & CLI Options
@@ -41,6 +45,6 @@ java -Xmx4g -jar examples/llm/target/llm.jar --download --interactive
 ## Architecture Highlights
 
 - **Pure-Babble streaming downloader** ([download.ba](src/main/babble/llm/download.ba)): streams >4 GiB checkpoints over `std/net` `http.open(...)` (`mut unique HttpStream`) + `std/io`, with manual cross-host redirect handling, `HF_TOKEN` isolation, `.part` HTTP `Range` resume, progress telemetry, GGUF magic verification, and atomic rename.
-- **Zero-copy 64-bit FFM mmap & parallel quantized GEMV**: maps >4 GiB checkpoints inside `-Xmx4g` via `std/io.fs.mmapRead` (`FfmMappedRegion`) and runs parallel `MemorySegment`-hoisted `Q4_K` / `Q5_K` / `Q6_K` / `Q4_0` / `Q8_0` dot products directly over the mapped file.
-- **Unified dense GQA decoder** ([model.ba](src/main/babble/llm/model.ba), [nn.ba](src/main/babble/llm/nn.ba)): supports `llama` (Llama 3 / 3.1 / `DeepSeek-R1-Distill-Llama-8B` with interleaved `NORM` RoPE, `rope_freqs.weight`, standard RMSNorm, SwiGLU), `qwen2` (`DeepSeek-R1-Distill-Qwen-1.5B` / `Qwen2.5` with optional QKV biases and `NEOX` RoPE), and `gemma`.
-- **Pure-Babble tokenizer** ([tokenizer.ba](src/main/babble/llm/tokenizer.ba)): exact GPT-2 / Llama-3 byte-level BPE (`tokenizer.ggml.merges`, `tokenizer.ggml.token_type` special-token splitting, Llama-3 pre-tokenizer, streaming UTF-8 decoder) alongside SentencePiece `spm`.
+- **Zero-copy 64-bit FFM mmap, batched prefill GEMM & SIMD quantized GEMV**: maps >4 GiB checkpoints inside `-Xmx4g` via `std/io.fs.mmapRead` (`FfmMappedRegion`), runs `M=32` batched prompt prefill (skipping discarded non-final LM-head projections), and executes parallel `MemorySegment`-hoisted `Q4_K` / `Q5_K` / `Q6_K` / `Q4_0` / `Q8_0` dot products via `JvmCpuTensorBackend` (`java.base`-only) or optional AVX-512/AVX2 [VectorTensorBackend](src/main/java/org/babblelang/examples/llm/vector/VectorTensorBackend.java) (`--add-modules jdk.incubator.vector`).
+- **Lazy paged head-major KV cache & `BIP043`-verified parallel GQA** ([model.ba](src/main/babble/llm/model.ba), [nn.ba](src/main/babble/llm/nn.ba)): allocates 64-token (32 KiB) head-major pages on demand, freezes completed pages for race-free `std/parallel.map` multi-head attention with contiguous `t`-outer/`d`-inner accumulation, and supports `llama` (`DeepSeek-R1-Distill-Llama-8B`), `qwen2` (`DeepSeek-R1-Distill-Qwen-1.5B` / `Qwen2.5`), and `gemma`.
+- **Fast $O(V \log k)$ sampler & pure-Babble tokenizer** ([sampler.ba](src/main/babble/llm/sampler.ba), [tokenizer.ba](src/main/babble/llm/tokenizer.ba)): monotonic `top-k` primitive min-heap before softmax (`~0.05 ms/tok` on 128k vocab), plus exact GPT-2 / Llama-3 byte-level BPE alongside SentencePiece `spm`.
