@@ -915,7 +915,7 @@ bundles), add `org.babblelang:babble-maven-plugin` (`compile`, `test-compile`, `
 `compile-wasm`, `format`, `format-check`, with incremental per-module recompilation) alongside a
 regular `org.babblelang:babble-runtime` dependency; see [BIP055](docs/design/04-implemented/bip055_multi-module-maven-and-babble-plugin.md)
 and the standalone dogfood builds in [`examples/raytracer/pom.xml`](examples/raytracer/pom.xml),
-[`examples/babblebabble/pom.xml`](examples/babblebabble/pom.xml), [`examples/llm/pom.xml`](examples/llm/pom.xml), and [`babble-zstd/pom.xml`](babble-zstd/pom.xml).
+[`examples/babblebabble/pom.xml`](examples/babblebabble/pom.xml), [`babble-llm/pom.xml`](babble-llm/pom.xml), and [`babble-zstd/pom.xml`](babble-zstd/pom.xml).
 
 ### Formatting code
 

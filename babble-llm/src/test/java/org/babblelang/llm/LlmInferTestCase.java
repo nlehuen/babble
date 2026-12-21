@@ -1,4 +1,4 @@
-package org.babblelang.examples.llm;
+package org.babblelang.llm;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;

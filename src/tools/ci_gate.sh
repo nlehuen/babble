@@ -78,10 +78,11 @@
 #                        combined with --full/--unit-only/--batest-only/--mode).
 #   --dogfood            Build and verify standalone dogfood projects: examples/raytracer
 #                        (JVM + Wasm scene.ppm byte identity + wasm_canvas smoke),
-#                        examples/babblebabble, and babble-zstd (standalone unless combined
-#                        with --full/--unit-only/--batest-only/--mode).
+#                        examples/babblebabble, babble-llm, and babble-zstd (standalone unless
+#                        combined with --full/--unit-only/--batest-only/--mode).
 #   --no-auto-dogfood    Disable automatic standalone dogfood / plugin-IT inclusion when
-#                        default broad gate runs detect changes under examples/ or plugin.
+#                        default broad gate runs detect changes under examples/, babble-llm/,
+#                        babble-zstd/, or plugin.
 #   --skip-wasm          Skip WasmBatestTestCase and WasmCompilerTestCase (useful on host Node < 24).
 #   --protect-batest     Fail if babble-tests/src/test/batest has any working-tree or branch diff vs origin/master.
 #   --argon, --raytracer Build and render examples/raytracer/raytracer_ppm.ba and check
@@ -852,7 +853,7 @@ if [[ "${REPORT_ONLY}" -eq 0 ]]; then
                 examples/babblebabble/*)
                     RUN_BABBLEBABBLE=1
                     ;;
-                examples/llm/*)
+                babble-llm/*)
                     RUN_LLM=1
                     ;;
                 babble-zstd/*)
@@ -863,7 +864,7 @@ if [[ "${REPORT_ONLY}" -eq 0 ]]; then
         [[ "${RUN_PLUGIN_ITS}" -eq 1 ]] && AUTO_ENABLED_JOBS+=(plugin-its)
         [[ "${RUN_ARGON}" -eq 1 ]] && AUTO_ENABLED_JOBS+=(argon)
         [[ "${RUN_BABBLEBABBLE}" -eq 1 ]] && AUTO_ENABLED_JOBS+=(babblebabble)
-        [[ "${RUN_LLM}" -eq 1 ]] && AUTO_ENABLED_JOBS+=(llm)
+        [[ "${RUN_LLM}" -eq 1 ]] && AUTO_ENABLED_JOBS+=(babble-llm)
         [[ "${RUN_ZSTD}" -eq 1 ]] && AUTO_ENABLED_JOBS+=(babble-zstd)
     fi
     if [[ -n "${COVERAGE_SCOPES}" ]]; then
@@ -933,7 +934,7 @@ if [[ "${REPORT_ONLY}" -eq 0 ]]; then
     [[ "${RUN_PLUGIN_ITS}" -eq 1 ]] && PLANNED_JOBS+=(plugin-its)
     [[ "${RUN_ARGON}" -eq 1 ]] && PLANNED_JOBS+=(argon)
     [[ "${RUN_BABBLEBABBLE}" -eq 1 ]] && PLANNED_JOBS+=(babblebabble)
-    [[ "${RUN_LLM}" -eq 1 ]] && PLANNED_JOBS+=(llm)
+    [[ "${RUN_LLM}" -eq 1 ]] && PLANNED_JOBS+=(babble-llm)
     [[ "${RUN_ZSTD}" -eq 1 ]] && PLANNED_JOBS+=(babble-zstd)
 fi
 
@@ -1329,9 +1330,9 @@ run_job_cmd() {
                 "${bb_mvn[@]}" verify
             ) >"${log}" 2>&1 || rc=$?
             ;;
-        llm)
+        babble-llm)
             (
-                local llm_mvn=(mvn -B -f examples/llm/pom.xml)
+                local llm_mvn=(mvn -B -f babble-llm/pom.xml)
                 if [[ -n "${BABBLE_CI_M2:-}" ]]; then
                     llm_mvn+=(-Dmaven.repo.local="${BABBLE_CI_M2}")
                 fi

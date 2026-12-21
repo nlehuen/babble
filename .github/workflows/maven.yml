@@ -495,7 +495,7 @@ jobs:
         if-no-files-found: error
 
   dogfood-examples:
-    name: Dogfood Examples (Raytracer, BabbleBabble & Zstd)
+    name: Dogfood Examples (Raytracer, BabbleBabble, LLM & Zstd)
     needs: build
     runs-on: ubuntu-latest
     steps:
@@ -531,9 +531,9 @@ jobs:
     - name: Build and verify standalone examples/babblebabble via babble-maven-plugin
       run: |
         mvn -B -f examples/babblebabble/pom.xml verify -Dbabble.requireBrowser=true
-    - name: Build and verify standalone examples/llm via babble-maven-plugin
+    - name: Build and verify standalone babble-llm via babble-maven-plugin
       run: |
-        mvn -B -f examples/llm/pom.xml verify
+        mvn -B -f babble-llm/pom.xml verify
     - name: Build and verify standalone babble-zstd via babble-maven-plugin (JVM, CLI, Wasm & libzstd oracle)
       run: |
         set -euo pipefail

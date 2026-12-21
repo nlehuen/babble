@@ -1,4 +1,4 @@
-# BIP075: Streaming HTTP and Real-World `DeepSeek-R1-Distill-Llama-8B` LLM Inference (`examples/llm`)
+# BIP075: Streaming HTTP and Real-World `DeepSeek-R1-Distill-Llama-8B` LLM Inference (`babble-llm`)
 
 |                |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 |----------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
@@ -6,7 +6,7 @@
 | **Date**       | 2026-12-21                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | **Status**     | Implemented (`BIP075-D1`–`D8` settled; `BIP075-I1`–`I5` all landed in `RM070`)                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | **Depends on** | Tensors with dimensional safety & 64-bit `mmap` ([bip033_tensors.md](bip033_tensors.md)), Standard Library `std/io` / `std/net` ([bip051_standard-library.md](bip051_standard-library.md)), 2×3 capabilities ([bip053_unified-capabilities-alias-heap-and-typed-tree.md](bip053_unified-capabilities-alias-heap-and-typed-tree.md)), and JDK 25 LTS ([bip074_upgrading-minimum-jdk-to-25.md](bip074_upgrading-minimum-jdk-to-25.md)); amends `std/net` in [bip051_standard-library.md](bip051_standard-library.md) |
-| **Scope**      | End-to-end downloading and interactive CPU inference of real multi-gigabyte open-weight GGUF checkpoints — headlined by **`DeepSeek-R1-Distill-Llama-8B`** (`Q4_K_M`, ~4.92 GiB) — written mostly in Babble inside renamed `examples/llm/`, backed by first-class `std/net` HTTP response streaming (`http.open(...) -> mut unique HttpStream`) and strictly `java.base`-only `MemorySegment`-hoisted parallel quantized GEMV in `babble-runtime`                                                                  |
+| **Scope**      | End-to-end downloading and interactive CPU inference of real multi-gigabyte open-weight GGUF checkpoints — headlined by **`DeepSeek-R1-Distill-Llama-8B`** (`Q4_K_M`, ~4.92 GiB) — written mostly in Babble inside `babble-llm/`, backed by first-class `std/net` HTTP response streaming (`http.open(...) -> mut unique HttpStream`) and strictly `java.base`-only `MemorySegment`-hoisted parallel quantized GEMV in `babble-runtime`                                                                            |
 
 ---
 
@@ -37,7 +37,7 @@ flowchart LR
 
 ### `BIP075-D1`: End-to-End LLM Inference + Targeted Runtime and `std/net` Enablers
 
-`BIP075` delivers both a real-world end-to-end LLM CLI/REPL (`examples/llm/`) and the minimal, general-purpose platform fixes exposed by dogfooding: streaming HTTP in `std/net` (`BIP075-D2`), a single curated JDK axiom (`HttpURLConnection.setInstanceFollowRedirects`), and strictly `java.base`-only quantized GEMV optimizations in `babble-runtime` (`BIP075-D3`). All GGUF parsing, resumable download orchestration, BPE tokenization, Transformer math, chat templating, sampling, and CLI/REPL logic are written in Babble.
+`BIP075` delivers both a real-world end-to-end LLM CLI/REPL (`babble-llm/`) and the minimal, general-purpose platform fixes exposed by dogfooding: streaming HTTP in `std/net` (`BIP075-D2`), a single curated JDK axiom (`HttpURLConnection.setInstanceFollowRedirects`), and strictly `java.base`-only quantized GEMV optimizations in `babble-runtime` (`BIP075-D3`). All GGUF parsing, resumable download orchestration, BPE tokenization, Transformer math, chat templating, sampling, and CLI/REPL logic are written in Babble.
 
 ### `BIP075-D2`: First-Class `std/net` Streaming via `http.open(req): mut unique HttpStream`
 
@@ -48,7 +48,7 @@ Amending [`BIP051`](bip051_standard-library.md), `std/net` adds streaming HTTP r
   * `readTimeoutMs: int = 15000` (with `0` or custom values such as `60000` for large streaming bodies)
 * Add `HttpStream` implementing `io.Reader` and `Closer` (with `status: int`, `headers: shared map of (string, string)`, `contentLength: long` returning `-1L` when unknown, `read(...)`, and `close()`), returned as `mut unique HttpStream` from `HttpClient.open(req: HttpRequest): mut unique HttpStream`.
 * On JVM (`std/net.jvm.ba`), `JvmHttpClient.open` stores the active `HttpURLConnection` + `InputStream` in thread-safe handle tables (matching `TcpStream` and `JvmFileReader` so `io.using(net.http.open(req), ...)` is borrow-clean under `BIP053`), sets `conn.setInstanceFollowRedirects(req.followRedirects)` (via a 1-line curated axiom in `babble-core/src/main/java/org/babblelang/axioms/java/net/curated.ba`), and streams directly without buffering the body in RAM.
-* `examples/llm/src/main/babble/llm/download.ba` is therefore **100% idiomatic Babble** (`import("std/net")`, `import("std/io")`, `import("std/time")`, `import("std/sys")` — zero direct `java.net.*` or `java.io.*` imports):
+* `babble-llm/src/main/babble/llm/download.ba` is therefore **100% idiomatic Babble** (`import("std/net")`, `import("std/io")`, `import("std/time")`, `import("std/sys")` — zero direct `java.net.*` or `java.io.*` imports):
   * Manually follows up to 10 `301`/`302`/`303`/`307`/`308` redirects with `followRedirects = false`, resolving relative `Location` headers and attaching `Authorization: Bearer $HF_TOKEN` only to `huggingface.co` (never leaking credentials to CDN redirect targets).
   * Resumes interrupted downloads via `<dest>.part` + `Range: bytes=<offset>-` (`206 Partial Content` appends via `io.fs.openWrite(partPath, true)`, `200 OK` restarts from zero, `416` handles already-complete files).
   * Streams in 1 MiB chunks, reports throttled progress (`MiB / total`, `%`, `MiB/s`, `ETA`) to `io.stderr`, verifies GGUF magic (`0x46554747`) and expected byte count, and atomically renames `.part` → final `.gguf`.
@@ -88,7 +88,7 @@ Extend `gguf.ba` to read `tokenizer.ggml.merges` (`VT_ARRAY` of `VT_STRING`) and
 
 ### `BIP075-D6`: Rich CLI, `--interactive` REPL, Presets, and Capped KV Cache
 
-`examples/llm/target/llm.jar` exposes a self-contained CLI and multi-turn chat REPL:
+`babble-llm/target/llm.jar` exposes a self-contained CLI and multi-turn chat REPL:
 
 * **Named presets** (plus arbitrary `--url <url>` and `--model <path.gguf>`):
   * `deepseek-r1-8b` *(default)*: `bartowski/DeepSeek-R1-Distill-Llama-8B-GGUF` `DeepSeek-R1-Distill-Llama-8B-Q4_K_M.gguf` (~4.92 GiB)
@@ -100,12 +100,12 @@ Extend `gguf.ba` to read `tokenizer.ggml.merges` (`VT_ARRAY` of `VT_STRING`) and
 
 * **CI stays 100% hermetic (zero external network):**
   * `babble-runtime` & `std/net` unit + `.batest.md` tests verify `matmulFusedQuantizedLeft`, `MemorySegment`-hoisted `Q4_0`/`Q8_0`/`Q4_K`/`Q5_K`/`Q6_K`, `copyContiguous` mmap slices, and `std/net` `http.open` streaming + `followRedirects` against an ephemeral localhost server.
-  * `examples/llm` JUnit suite verifies synthetic **Llama 3.1** (`Q4_K` + `Q6_K` + `rope_freqs.weight` + GPT-2 BPE merges + DeepSeek special tokens), **Qwen2** (QKV bias + `NEOX` RoPE), and existing **Gemma** fixtures bit-identically across `interpret`, `-O0`, `-O1`, and `-O2`, plus an ephemeral localhost HTTP server testing `download.ba`'s 302 redirect, `Authorization` stripping, `206 Partial Content` `.part` resume, GGUF magic validation, and atomic rename.
-* **Live manual smoke test during implementation:** Download the real 4.92 GiB `DeepSeek-R1-Distill-Llama-8B-Q4_K_M.gguf` into `~/.cache/babble-gguf/` and run `java -Xmx4g -jar examples/llm/target/llm.jar --download --prompt "How many r's are in strawberry?" --max-tokens 256` to verify real coherent `<think>...</think>` reasoning, streaming output, `<4 GiB` heap ceiling, and measured tokens/sec.
+  * `babble-llm` JUnit suite verifies synthetic **Llama 3.1** (`Q4_K` + `Q6_K` + `rope_freqs.weight` + GPT-2 BPE merges + DeepSeek special tokens), **Qwen2** (QKV bias + `NEOX` RoPE), and existing **Gemma** fixtures bit-identically across `interpret`, `-O0`, `-O1`, and `-O2`, plus an ephemeral localhost HTTP server testing `download.ba`'s 302 redirect, `Authorization` stripping, `206 Partial Content` `.part` resume, GGUF magic validation, and atomic rename.
+* **Live manual smoke test during implementation:** Download the real 4.92 GiB `DeepSeek-R1-Distill-Llama-8B-Q4_K_M.gguf` into `~/.cache/babble-gguf/` and run `java -Xmx4g -jar babble-llm/target/llm.jar --download --prompt "How many r's are in strawberry?" --max-tokens 256` to verify real coherent `<think>...</think>` reasoning, streaming output, `<4 GiB` heap ceiling, and measured tokens/sec.
 
-### `BIP075-D8`: Rename `examples/gguf_infer/` → `examples/llm/`
+### `BIP075-D8`: Move `examples/gguf_infer/` → `babble-llm/`
 
-Rename the standalone dogfood project from `examples/gguf_infer/` (`babble-gguf-infer`, `gguf-infer.jar`, package `gguf_infer/`) to **`examples/llm/`** (`babble-llm`, `llm.jar`, package `llm/`), updating `.github/workflows/maven.yml`, `src/tools/ci_gate.sh`, `AGENTS.md`, `README.md`, `docs/ARCHITECTURE.md`, and cross-references in `docs/design/` cleanly in the same change.
+Move the standalone dogfood project from `examples/gguf_infer/` (`babble-gguf-infer`, `gguf-infer.jar`, package `gguf_infer/`) to top-level **`babble-llm/`** (`org.babblelang:babble-llm`, `llm.jar`, package `llm/`, Java package `org.babblelang.llm`, matching `babble-zstd/`), updating `.github/workflows/maven.yml`, `src/tools/ci_gate.sh`, `AGENTS.md`, `README.md`, `docs/ARCHITECTURE.md`, and cross-references in `docs/design/` cleanly.
 
 ---
 
@@ -124,10 +124,10 @@ Rename the standalone dogfood project from `examples/gguf_infer/` (`babble-gguf-
 * Extend `HttpRequest`, add `HttpStream` (`io.Reader` + `Closer`), and add `HttpClient.open(req): mut unique HttpStream` in [`std/internal/net_core.ba`](../../../babble-core/src/main/resources/org/babblelang/std/internal/net_core.ba), [`std/net.ba`](../../../babble-core/src/main/resources/org/babblelang/std/net.ba), [`std/net.jvm.ba`](../../../babble-core/src/main/resources/org/babblelang/std/net.jvm.ba), and [`std/net.wasm-js.ba`](../../../babble-core/src/main/resources/org/babblelang/std/net.wasm-js.ba) (clean portable/Wasm-JS contract).
 * Add `.batest.md` specs in `babble-tests/src/test/batest/std/` testing streaming chunked reads, `contentLength`, `followRedirects = false`, `io.using(...)` cleanup, and error paths, keeping `Stdlib` JaCoCo floors green (`>= 86.5%` combined, `>= 80.0%` `.batest`).
 
-### `BIP075-I3`: Rename `examples/gguf_infer/` → `examples/llm/` & Pure-Babble Resumable Downloader
+### `BIP075-I3`: Move `examples/gguf_infer/` → `babble-llm/` & Pure-Babble Resumable Downloader
 
-* Rename `examples/gguf_infer/` → `examples/llm/` (Maven artifact `babble-llm`, output jar `target/llm.jar`, Babble sources under `src/main/babble/llm/`, JUnit tests under `src/test/java/org/babblelang/examples/llm/`) and update `.github/workflows/maven.yml`, `src/tools/ci_gate.sh`, `AGENTS.md`, `README.md`, and `docs/ARCHITECTURE.md`.
-* Implement `examples/llm/src/main/babble/llm/download.ba` purely on top of `std/net` `http.open` + `std/io` + `std/time` + `std/sys`, with named presets, manual cross-host redirect handling, `HF_TOKEN` isolation, `.part` `Range` resume, progress reporting, and GGUF magic validation.
+* Move `examples/gguf_infer/` → `babble-llm/` (Maven coordinates `org.babblelang:babble-llm`, output jar `target/llm.jar`, Babble sources under `src/main/babble/llm/`, JUnit tests under `src/test/java/org/babblelang/llm/`) and update `.github/workflows/maven.yml`, `src/tools/ci_gate.sh`, `AGENTS.md`, `README.md`, and `docs/ARCHITECTURE.md`.
+* Implement `babble-llm/src/main/babble/llm/download.ba` purely on top of `std/net` `http.open` + `std/io` + `std/time` + `std/sys`, with named presets, manual cross-host redirect handling, `HF_TOKEN` isolation, `.part` `Range` resume, progress reporting, and GGUF magic validation.
 * Add an ephemeral localhost HTTP JUnit test covering 302 redirect, `Authorization` stripping on cross-host redirect, `206 Partial Content` resume, and atomic rename.
 
 ### `BIP075-I4`: Llama 3.1 / Qwen2 Decoder, Exact Pure-Babble GPT-2 BPE & Interactive CLI
@@ -141,12 +141,12 @@ Rename the standalone dogfood project from `examples/gguf_infer/` (`babble-gguf-
 ### `BIP075-I5`: Live 4.92 GiB Checkpoint Smoke Test, Docs & Promotion
 
 * Run live local verification downloading and running `DeepSeek-R1-Distill-Llama-8B-Q4_K_M.gguf` under `-Xmx4g` to confirm coherent `<think>...</think>` generation, streaming UX, and measured CPU tok/s.
-* Add `examples/llm/README.md` with exact quickstart instructions, pass full CI (`./src/tools/ci_gate.sh --full --dogfood --plugin-its` + PR GitHub Actions across all 11 engines), and promote `BIP075` to `04-implemented/`.
+* Add `babble-llm/README.md` with exact quickstart instructions, pass full CI (`./src/tools/ci_gate.sh --full --dogfood --plugin-its` + PR GitHub Actions across all 11 engines), and promote `BIP075` to `04-implemented/`.
 
 ---
 
 ## 4. Verification Criteria
 
 * **Core parity & coverage:** `AxiomsTestCase`, `ArchitectureBoundaryTestCase`, `RuntimeBoundaryTestCase`, `Shared Runtime` and `Stdlib` JaCoCo scopes, and all 11 `BIP067` engines pass with zero floor regressions.
-* **Dogfood parity:** `mvn -B -f examples/llm/pom.xml verify` passes all synthetic Gemma, Llama 3.1 (`Q4_K`/`Q6_K`), Qwen2, GPT-2 BPE, and localhost HTTP redirect/resume tests with bit-identical tokens and logits across `interpret`, `-O0`, `-O1`, and `-O2`, zero warnings, and `-format -check` clean.
+* **Dogfood parity:** `mvn -B -f babble-llm/pom.xml verify` passes all synthetic Gemma, Llama 3.1 (`Q4_K`/`Q6_K`), Qwen2, GPT-2 BPE, and localhost HTTP redirect/resume tests with bit-identical tokens and logits across `interpret`, `-O0`, `-O1`, and `-O2`, zero warnings, and `-format -check` clean.
 * **Live checkpoint sanity:** Real `DeepSeek-R1-Distill-Llama-8B-Q4_K_M.gguf` downloads via `llm.jar --download`, resumes cleanly on interruption, maps >4.9 GiB inside `-Xmx4g`, and streams coherent reasoning output.

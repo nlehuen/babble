@@ -1,4 +1,4 @@
-package org.babblelang.examples.llm.vector;
+package org.babblelang.llm.vector;
 
 import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
