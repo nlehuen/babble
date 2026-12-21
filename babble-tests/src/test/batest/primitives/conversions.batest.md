@@ -128,7 +128,7 @@ print(double(dynOpt(null)))
 ```
 
 ```error
-No applicable overload of double for (any?): candidates are (value: byte | short | int | long | float | double), (value: any)
+No applicable overload of double for (any?): candidates are (value: byte | short | int | long | float16 | bfloat16 | float | double), (value: any)
 ```
 
 ## Error: f is not callable

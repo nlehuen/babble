@@ -12,7 +12,6 @@ import org.babblelang.analysis.model.TensorShape.DimExpr;
 import org.babblelang.analysis.model.TensorShape.ShapeItem;
 import org.babblelang.analysis.model.Type;
 import org.babblelang.analysis.typed.TypedCallable;
-import org.babblelang.analysis.typed.TypedParam;
 import org.babblelang.analysis.typed.TypedProgramTree;
 import org.babblelang.parser.BabbleParser;
 import org.babblelang.runtime.jvm.Callable;
@@ -70,10 +69,7 @@ final class InterpreterTensorOps {
         if (base instanceof BabbleParser.TypeApplyContext ta) {
             base = ta.nonOrExpr();
         }
-        if (base instanceof BabbleParser.SelectorContext sel && sel.nonOrExpr() != null) {
-            return interp.visit(sel.nonOrExpr());
-        }
-        return null;
+        return interp.visit(((BabbleParser.SelectorContext) base).nonOrExpr());
     }
 
     private static Object[] evalArgs(Interpreter interp, BabbleParser.CallContext ctx) {
@@ -349,9 +345,6 @@ final class InterpreterTensorOps {
             return;
         }
         TypedProgramTree tree = scopes.typedTree();
-        if (tree == null) {
-            return;
-        }
         TypedCallable callable = null;
         for (TypedCallable c : tree.callables()) {
             if (c.astOrigin() == definition) {
@@ -363,14 +356,13 @@ final class InterpreterTensorOps {
             return;
         }
         Map<String, Integer> known = new LinkedHashMap<>();
+        List<int[]> products = new java.util.ArrayList<>();
+        List<TensorShape.AxisInversion.Product> productSpecs = new java.util.ArrayList<>();
         int count = Math.min(callable.params().size(), boundValues.length);
-        // Pass 1: direct Var and linear/scaled with constant
         for (int i = 0; i < count; i++) {
-            if (!(boundValues[i] instanceof Tensor t)) {
-                continue;
-            }
-            TypedParam p = callable.params().get(i);
-            if (!(Type.withoutNull(p.type()) instanceof Type.Tensor tensor)) {
+            if (!(boundValues[i] instanceof Tensor t)
+                    || !(Type.withoutNull(callable.params().get(i).type())
+                            instanceof Type.Tensor tensor)) {
                 continue;
             }
             TensorShape shape = tensor.shape();
@@ -378,63 +370,25 @@ final class InterpreterTensorOps {
                 continue;
             }
             for (int a = 0; a < shape.fixedRank(); a++) {
-                DimExpr d = ((ShapeItem.Axis) shape.items().get(a)).dim();
-                int actual = t.dim(a);
-                switch (d) {
-                    case DimExpr.Var v -> known.putIfAbsent(v.var().name(), actual);
-                    case DimExpr.Mul m
-                            when m.left() instanceof DimExpr.Const c
-                                    && m.right() instanceof DimExpr.Var v
-                                    && c.value() > 0 ->
-                            known.putIfAbsent(v.var().name(), actual / (int) c.value());
-                    case DimExpr.Mul m
-                            when m.right() instanceof DimExpr.Const c
-                                    && m.left() instanceof DimExpr.Var v
-                                    && c.value() > 0 ->
-                            known.putIfAbsent(v.var().name(), actual / (int) c.value());
-                    case DimExpr.Add add
-                            when add.left() instanceof DimExpr.Var v
-                                    && add.right() instanceof DimExpr.Const c ->
-                            known.putIfAbsent(v.var().name(), actual - (int) c.value());
-                    case DimExpr.Add add
-                            when add.right() instanceof DimExpr.Var v
-                                    && add.left() instanceof DimExpr.Const c ->
-                            known.putIfAbsent(v.var().name(), actual - (int) c.value());
-                    case DimExpr.Sub sub
-                            when sub.left() instanceof DimExpr.Var v
-                                    && sub.right() instanceof DimExpr.Const c ->
-                            known.putIfAbsent(v.var().name(), actual + (int) c.value());
-                    default -> {}
+                TensorShape.AxisInversion inv =
+                        TensorShape.invertAxis(((ShapeItem.Axis) shape.items().get(a)).dim());
+                if (inv instanceof TensorShape.AxisInversion.Linear lin) {
+                    known.putIfAbsent(lin.varName(), lin.solve(t.dim(a)));
+                } else if (inv instanceof TensorShape.AxisInversion.Product prod) {
+                    products.add(new int[] {t.dim(a)});
+                    productSpecs.add(prod);
                 }
             }
         }
-        // Pass 2: binary products where one factor is already known (e.g., H * D)
-        for (int i = 0; i < count; i++) {
-            if (!(boundValues[i] instanceof Tensor t)) {
-                continue;
-            }
-            TypedParam p = callable.params().get(i);
-            if (!(Type.withoutNull(p.type()) instanceof Type.Tensor tensor)) {
-                continue;
-            }
-            TensorShape shape = tensor.shape();
-            if (!shape.isFixedRank() || shape.fixedRank() != t.rank()) {
-                continue;
-            }
-            for (int a = 0; a < shape.fixedRank(); a++) {
-                DimExpr d = ((ShapeItem.Axis) shape.items().get(a)).dim();
-                if (d instanceof DimExpr.Mul m
-                        && m.left() instanceof DimExpr.Var vl
-                        && m.right() instanceof DimExpr.Var vr) {
-                    Integer lv = known.get(vl.var().name());
-                    Integer rv = known.get(vr.var().name());
-                    int actual = t.dim(a);
-                    if (lv != null && lv > 0 && rv == null) {
-                        known.put(vr.var().name(), actual / lv);
-                    } else if (rv != null && rv > 0 && lv == null) {
-                        known.put(vl.var().name(), actual / rv);
-                    }
-                }
+        for (int i = 0; i < productSpecs.size(); i++) {
+            TensorShape.AxisInversion.Product prod = productSpecs.get(i);
+            int actual = products.get(i)[0];
+            Integer lv = known.get(prod.left());
+            Integer rv = known.get(prod.right());
+            if (lv != null && lv > 0 && rv == null) {
+                known.put(prod.right(), actual / lv);
+            } else if (rv != null && rv > 0 && lv == null) {
+                known.put(prod.left(), actual / rv);
             }
         }
         for (Map.Entry<String, Integer> e : known.entrySet()) {

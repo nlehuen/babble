@@ -225,3 +225,38 @@ def huge: float16 = 70000
 ```error
 Float16 literal overflows finite range (-65504..65504): 70000
 ```
+
+## Captured mutable float16 and bfloat16 cells in closures
+
+```babble
+var h: float16 = 1.5f16
+var b: bfloat16 = 2.5bf16
+def inc = fn io (): float -> (
+    h = h + 1.0f16
+    b = b + 2.0bf16
+    float(h) + float(b)
+)
+assert(inc() == 7.0f and inc() == 10.0f)
+```
+
+## Double to float16 edge conversions: subnormals, overflow, inf, nan
+
+```babble
+def hSub = float16(1.0e-6)
+def hZero = float16(1.0e-20)
+def hInf = float16(1.0e10)
+def hNeg = float16(-1.0e10)
+def hNan = float16(0.0 / 0.0)
+assert(hSub > 0.0f16 and hZero == 0.0f16 and hInf > 65504.0f16 and hNeg < -65504.0f16)
+assert(hNan != float16(0.0 / 0.0))
+```
+
+## Double to bfloat16 edge conversions: subnormals, overflow, inf, nan
+
+```babble
+def bSub = bfloat16(1.0e-40)
+def bZero = bfloat16(1.0e-100)
+def bInf = bfloat16(1.0e100)
+def bNan = bfloat16(0.0 / 0.0)
+assert(bSub >= 0.0bf16 and bZero == 0.0bf16 and bInf > 1000.0bf16 and bNan != bfloat16(0.0 / 0.0))
+```

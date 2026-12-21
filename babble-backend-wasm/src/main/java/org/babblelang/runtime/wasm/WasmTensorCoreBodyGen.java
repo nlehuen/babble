@@ -335,17 +335,46 @@ final class WasmTensorCoreBodyGen {
 
     void emitFromArray(WasmModule.FuncDef fn) {
         WasmCodeBuilder c = fn.code();
+        int dims = fn.addLocal("dims", g.refI32Arr, 4);
         int t = fn.addLocal("t", g.refTensor, 4);
         int data = fn.addLocal("data", g.refAnyNonNull, 4);
         int sz = fn.addLocal("sz", WasmValType.I32, 4);
         int i = fn.addLocal("i", WasmValType.I32, 4);
+        // Resolve 1-D dyn shape ([ ] or [-1]) from source Babble array length
+        c.localGet(2).localSet(dims);
+        c.localGet(dims).arrayLen().i32Const(0).op(SimpleOp.I32_EQ).if_();
+        c.localGet(1)
+                .refCast(g.ts.arrayBaseType)
+                .call(g.arrOps.fnArraySize)
+                .arrayNewFixed(g.ts.i32ArrType, 1)
+                .localSet(dims);
+        c.else_();
+        c.localGet(dims)
+                .arrayLen()
+                .i32Const(1)
+                .op(SimpleOp.I32_EQ)
+                .if_()
+                .localGet(dims)
+                .i32Const(0)
+                .arrayGet(g.ts.i32ArrType)
+                .i32Const(0)
+                .op(SimpleOp.I32_LT_S)
+                .if_()
+                .localGet(1)
+                .refCast(g.ts.arrayBaseType)
+                .call(g.arrOps.fnArraySize)
+                .arrayNewFixed(g.ts.i32ArrType, 1)
+                .localSet(dims)
+                .end()
+                .end();
+        c.end();
         c.localGet(0)
-                .localGet(2)
+                .localGet(dims)
                 .call(g.fnZeros)
                 .localTee(t)
                 .structGet(g.ts.tensorType, 5)
                 .localSet(data);
-        c.localGet(2).call(g.fnTotalSize).localSet(sz);
+        c.localGet(dims).call(g.fnTotalSize).localSet(sz);
         // Copy from typed Babble array wrapper into tensor storage
         emitArrayCopyBranch(
                 c, g.ts.floatArrayType, g.ts.f32ArrType, WasmTensorCoreGen.DT_FLOAT, data, sz, i);
@@ -610,25 +639,13 @@ final class WasmTensorCoreBodyGen {
 
     void emitShapeList(WasmModule.FuncDef fn) {
         WasmCodeBuilder c = fn.code();
-        int sh = fn.addLocal("sh", g.refI32Arr, 1);
-        int n = fn.addLocal("n", WasmValType.I32, 1);
-        int arr = fn.addLocal("arr", g.refAnyArr, 1);
-        int i = fn.addLocal("i", WasmValType.I32, 1);
-        c.localGet(0).structGet(g.ts.tensorType, 1).localTee(sh).arrayLen().localTee(n);
-        c.arrayNewDefault(g.ts.anyArrType).localSet(arr);
-        c.i32Const(0).localSet(i);
-        c.block().loop();
-        c.localGet(i).localGet(n).op(SimpleOp.I32_GE_S).brIf(1);
-        c.localGet(arr)
-                .localGet(i)
-                .localGet(sh)
-                .localGet(i)
-                .arrayGet(g.ts.i32ArrType)
-                .call(g.rt.fnBoxInt)
-                .arraySet(g.ts.anyArrType);
-        c.localGet(i).i32Const(1).op(SimpleOp.I32_ADD).localSet(i).br(0);
-        c.end().end();
-        c.localGet(arr).localGet(n).refNull(g.ts.listType).i32Const(0).structNew(g.ts.listType);
+        c.globalGet(g.arrOps.gTdInt)
+                .refAsNonNull()
+                .i32Const(0)
+                .localGet(0)
+                .structGet(g.ts.tensorType, 1)
+                .call(g.fnCloneI32Arr)
+                .structNew(g.ts.intArrayType);
     }
 
     void emitDtypeName(WasmModule.FuncDef fn) {
@@ -901,25 +918,13 @@ final class WasmTensorCoreBodyGen {
 
     void emitBuilderShape(WasmModule.FuncDef fn) {
         WasmCodeBuilder c = fn.code();
-        int sh = fn.addLocal("sh", g.refI32Arr, 1);
-        int n = fn.addLocal("n", WasmValType.I32, 1);
-        int arr = fn.addLocal("arr", g.refAnyArr, 1);
-        int i = fn.addLocal("i", WasmValType.I32, 1);
-        c.localGet(0).structGet(g.ts.tensorBuilderType, 1).localTee(sh).arrayLen().localTee(n);
-        c.arrayNewDefault(g.ts.anyArrType).localSet(arr);
-        c.i32Const(0).localSet(i);
-        c.block().loop();
-        c.localGet(i).localGet(n).op(SimpleOp.I32_GE_S).brIf(1);
-        c.localGet(arr)
-                .localGet(i)
-                .localGet(sh)
-                .localGet(i)
-                .arrayGet(g.ts.i32ArrType)
-                .call(g.rt.fnBoxInt)
-                .arraySet(g.ts.anyArrType);
-        c.localGet(i).i32Const(1).op(SimpleOp.I32_ADD).localSet(i).br(0);
-        c.end().end();
-        c.localGet(arr).localGet(n).refNull(g.ts.listType).i32Const(0).structNew(g.ts.listType);
+        c.globalGet(g.arrOps.gTdInt)
+                .refAsNonNull()
+                .i32Const(0)
+                .localGet(0)
+                .structGet(g.ts.tensorBuilderType, 1)
+                .call(g.fnCloneI32Arr)
+                .structNew(g.ts.intArrayType);
     }
 
     void emitTensorEq(WasmModule.FuncDef fn) {

@@ -219,4 +219,79 @@ public class TensorRuntimeTestCase {
         assertFalse(Values.same(t, t2));
         assertTrue(Values.same(t, t));
     }
+
+    @Test
+    public void ffmMappedRegionEdgeCasesAndClosedGuards(@TempDir Path dir) throws Exception {
+        Path empty = dir.resolve("empty.bin");
+        Files.write(empty, new byte[0]);
+        MappedFile mfEmpty = MappedFiles.openRead(empty);
+        assertEquals(0L, mfEmpty.size());
+        assertNotNull(((FfmMappedRegion) mfEmpty).nativeSegment());
+        mfEmpty.load();
+        mfEmpty.unload();
+        mfEmpty.close();
+        mfEmpty.close(); // idempotent close
+        assertTrue(mfEmpty.isClosed());
+        assertThrows(IllegalStateException.class, () -> mfEmpty.getByte(0));
+
+        Path f = dir.resolve("slice.bin");
+        Files.write(f, new byte[] {1, 2, 3, 4, 5, 6, 7, 8});
+        MappedFile mf = MappedFiles.openRead(f);
+        MappedRegion s = mf.slice(2, 4);
+        assertThrows(IndexOutOfBoundsException.class, () -> mf.slice(-1, 2));
+        assertThrows(IndexOutOfBoundsException.class, () -> mf.slice(6, 4));
+        assertThrows(IndexOutOfBoundsException.class, () -> mf.getBytes(0, new byte[2], -1, 1));
+        assertThrows(IndexOutOfBoundsException.class, () -> mf.getBytes(7, new byte[4], 0, 2));
+        assertThrows(IndexOutOfBoundsException.class, () -> s.slice(-1, 1));
+        assertThrows(IndexOutOfBoundsException.class, () -> s.slice(3, 2));
+        assertThrows(IndexOutOfBoundsException.class, () -> s.getBytes(0, new byte[2], -1, 1));
+        assertNotNull(s.slice(1, 2));
+        mf.close();
+        assertThrows(IllegalStateException.class, () -> s.getByte(0));
+    }
+
+    @Test
+    public void halfFloatEdgeCasesAndObjectMethods() {
+        Float16 h1 = Float16.fromDouble(Double.NaN);
+        Float16 h2 = Float16.fromDouble(Double.POSITIVE_INFINITY);
+        Float16 h3 = Float16.fromDouble(Double.NEGATIVE_INFINITY);
+        Float16 h4 = Float16.fromDouble(1e-7);
+        Float16 h5 = Float16.fromDouble(1e-30);
+        Float16 h6 = Float16.fromDouble(1e10);
+        assertTrue(h1.isNaN());
+        assertTrue(h2.isInfinite());
+        assertTrue(h3.isInfinite());
+        assertTrue(Float16.isNaNBits(h1.rawBits()));
+        assertTrue(Float16.isInfiniteBits(h2.rawBits()));
+        assertFalse(Float16.isInfiniteBits(h4.rawBits()));
+        assertEquals(0, Float16.compareBits(h4.rawBits(), h4.rawBits()));
+        assertEquals(h4, Float16.fromBits(h4.rawBits()));
+        assertEquals(h4.hashCode(), Float16.fromBits(h4.rawBits()).hashCode());
+        assertNotEquals(h4, "not-f16");
+        assertNotEquals(h4, h5);
+        assertTrue(h6.isInfinite());
+        assertTrue(h2.compareTo(h3) > 0);
+
+        BFloat16 b1 = BFloat16.fromDouble(Double.NaN);
+        BFloat16 b2 = BFloat16.fromDouble(Double.POSITIVE_INFINITY);
+        BFloat16 b3 = BFloat16.fromDouble(Double.NEGATIVE_INFINITY);
+        BFloat16 b4 = BFloat16.fromDouble(1e-40);
+        BFloat16 b5 = BFloat16.fromDouble(1e-100);
+        BFloat16 b6 = BFloat16.fromDouble(1e100);
+        BFloat16 b7 = BFloat16.fromFloat(Float.NaN);
+        assertTrue(b1.isNaN());
+        assertTrue(b7.isNaN());
+        assertTrue(b2.isInfinite());
+        assertTrue(b3.isInfinite());
+        assertTrue(BFloat16.isNaNBits(b1.rawBits()));
+        assertTrue(BFloat16.isInfiniteBits(b2.rawBits()));
+        assertFalse(BFloat16.isInfiniteBits(b4.rawBits()));
+        assertEquals(0, BFloat16.compareBits(b4.rawBits(), b4.rawBits()));
+        assertEquals(b4, BFloat16.fromBits(b4.rawBits()));
+        assertEquals(b4.hashCode(), BFloat16.fromBits(b4.rawBits()).hashCode());
+        assertNotEquals(b4, "not-bf16");
+        assertNotEquals(b2, b5);
+        assertTrue(b6.isInfinite());
+        assertTrue(b2.compareTo(b3) > 0);
+    }
 }

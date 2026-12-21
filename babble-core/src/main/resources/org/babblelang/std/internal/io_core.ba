@@ -2,7 +2,6 @@
 # Zero host dependencies; safe on JVM, wasm-js, and wasm-bare.
 
 def text = import("std/text")
-def math = import("std/math")
 
 export def IoErrorKind = enum (
     def NOT_FOUND
@@ -472,11 +471,11 @@ export def BytesMappedRegion = class (
     )
 
     def getFloatLE = fn (offset: long): float -> (
-        math.bitsToFloat(this.getIntLE(offset))
+        java.lang.Float.intBitsToFloat(this.getIntLE(offset))
     )
 
     def getDoubleLE = fn (offset: long): double -> (
-        math.bitsToDouble(this.getLongLE(offset))
+        java.lang.Double.longBitsToDouble(this.getLongLE(offset))
     )
 
     def slice = fn (offset: long, length: long): MappedRegion -> (

@@ -464,6 +464,55 @@ public record TensorShape(List<ShapeItem> items) {
                 || u == Type.BOOL;
     }
 
+    /** Inversion of a single tensor axis expression for runtime {@code dim} reification. */
+    public sealed interface AxisInversion permits AxisInversion.Linear, AxisInversion.Product {
+        /** {@code actual == scale * var + offset} ({@code scale >= 1}). */
+        record Linear(String varName, int scale, int offset) implements AxisInversion {
+            public int solve(int actual) {
+                return Math.floorDiv(actual - offset, scale);
+            }
+        }
+
+        /** {@code actual == left * right} where both factors are {@code dim} variables. */
+        record Product(String left, String right) implements AxisInversion {}
+    }
+
+    /**
+     * Returns an algebraic inversion for a parameter-derivable axis expression, or {@code null}.
+     */
+    public static AxisInversion invertAxis(DimExpr d) {
+        return switch (d) {
+            case DimExpr.Var v -> new AxisInversion.Linear(v.var().name(), 1, 0);
+            case DimExpr.Mul m
+                    when m.left() instanceof DimExpr.Const c
+                            && m.right() instanceof DimExpr.Var v
+                            && c.value() > 0 ->
+                    new AxisInversion.Linear(v.var().name(), (int) c.value(), 0);
+            case DimExpr.Mul m
+                    when m.right() instanceof DimExpr.Const c
+                            && m.left() instanceof DimExpr.Var v
+                            && c.value() > 0 ->
+                    new AxisInversion.Linear(v.var().name(), (int) c.value(), 0);
+            case DimExpr.Mul m
+                    when m.left() instanceof DimExpr.Var vl
+                            && m.right() instanceof DimExpr.Var vr ->
+                    new AxisInversion.Product(vl.var().name(), vr.var().name());
+            case DimExpr.Add a
+                    when a.left() instanceof DimExpr.Var v
+                            && a.right() instanceof DimExpr.Const c ->
+                    new AxisInversion.Linear(v.var().name(), 1, (int) c.value());
+            case DimExpr.Add a
+                    when a.right() instanceof DimExpr.Var v
+                            && a.left() instanceof DimExpr.Const c ->
+                    new AxisInversion.Linear(v.var().name(), 1, (int) c.value());
+            case DimExpr.Sub s
+                    when s.left() instanceof DimExpr.Var v
+                            && s.right() instanceof DimExpr.Const c ->
+                    new AxisInversion.Linear(v.var().name(), 1, -(int) c.value());
+            default -> null;
+        };
+    }
+
     @Override
     public String toString() {
         return "(" + format() + ")";
