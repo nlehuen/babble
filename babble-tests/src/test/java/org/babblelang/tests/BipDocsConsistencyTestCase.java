@@ -95,6 +95,9 @@ public class BipDocsConsistencyTestCase {
             try (var entries = Files.list(sub)) {
                 for (Path entry : entries.sorted().toList()) {
                     String name = entry.getFileName().toString();
+                    if (name.equals(".gitkeep")) {
+                        continue;
+                    }
                     if (!Files.isRegularFile(entry)) {
                         errors.add(
                                 "Unexpected non-file entry in docs/design/" + folder + ": " + name);

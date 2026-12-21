@@ -32,8 +32,8 @@ def keywords : List String :=
    "private", "static", "export", "fn", "overload", "of", "calling", "axiom", "pure", "volatile",
    "io", "const", "mut", "borrowed", "shared", "unique", "nothrow", "threadsafe", "idempotent",
    "commutative", "associative", "monotone", "injective", "byte", "short", "int", "long",
-   "float", "double", "bool", "char", "string", "list", "set", "sortedset", "map", "sortedmap",
-   "entry", "array", "tuple", "range", "exception", "any", "void"]
+   "float16", "bfloat16", "float", "double", "bool", "char", "string", "list", "set", "sortedset",
+   "map", "sortedmap", "entry", "array", "tuple", "tensor", "range", "exception", "any", "void"]
 
 /-- Operators, longest first (ANTLR's longest-match rule). -/
 def operators : List String :=
@@ -136,13 +136,18 @@ private def lexNumber (cs : List Char) : Except String (TokKind × List Char × 
         | none => none
       else none
     | [] => none
+  let isBf16 := fun (r : List Char) =>
+    match r with
+    | b :: f :: '1' :: '6' :: _ => (b == 'b' || b == 'B') && (f == 'f' || f == 'F')
+    | _ => false
   let floatSuffix := fun (body rest : List Char) =>
-    match rest with
-    | c :: r =>
-      if c == 'd' || c == 'D' then .ok (TokKind.double, body ++ [c], r)
-      else if c == 'f' || c == 'F' then .error "unsupported in Babble Core: float literal"
-      else .ok (TokKind.double, body, rest)
-    | [] => .ok (TokKind.double, body, rest)
+    if isBf16 rest then .error "unsupported in Babble Core: float literal"
+    else match rest with
+      | c :: r =>
+        if c == 'd' || c == 'D' then .ok (TokKind.double, body ++ [c], r)
+        else if c == 'f' || c == 'F' then .error "unsupported in Babble Core: float literal"
+        else .ok (TokKind.double, body, rest)
+      | [] => .ok (TokKind.double, body, rest)
   let finishRadixInt := fun (prefixChars digits after : List Char) =>
     match after with
     | 'L' :: r => .ok (TokKind.long, prefixChars ++ digits ++ ['L'], r)
@@ -197,12 +202,13 @@ private def lexNumber (cs : List Char) : Except String (TokKind × List Char × 
       match expPart 'e' 'E' rest with
       | some (ex, r') => floatSuffix (ds ++ ex) r'
       | none =>
-        match rest with
-        | c :: r =>
-          if c == 'd' || c == 'D' then floatSuffix (ds ++ [c]) r
-          else if c == 'f' || c == 'F' then .error "unsupported in Babble Core: float literal"
-          else checkLeadingZero .int ds rest
-        | [] => checkLeadingZero .int ds rest
+        if isBf16 rest then .error "unsupported in Babble Core: float literal"
+        else match rest with
+          | c :: r =>
+            if c == 'd' || c == 'D' then floatSuffix (ds ++ [c]) r
+            else if c == 'f' || c == 'F' then .error "unsupported in Babble Core: float literal"
+            else checkLeadingZero .int ds rest
+          | [] => checkLeadingZero .int ds rest
 
 /-- Skip a `#( ... #)` comment, counting lines. -/
 private def skipBlockComment : Nat → List Char → Nat → Except String (List Char × Nat)

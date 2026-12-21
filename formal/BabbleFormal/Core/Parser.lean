@@ -224,7 +224,8 @@ def tyOfName (name : String) : P Ty :=
   | "string" => pure .string
   | "exception" => pure .exception
   | "void" => pure (.other "null")
-  | "byte" | "short" | "float" | "char" => unsupported s!"type {name}"
+  | "byte" | "short" | "float16" | "bfloat16" | "float" | "char" | "tensor" =>
+    unsupported s!"type {name}"
   | n => pure (.other n)
 
 /-- Decode an integer or long literal (`0x`, `0b`, `0o` two's-complement bit pattern or signed
@@ -330,6 +331,9 @@ def parseNullableType : Nat → P Ty
           discard (parseNullableType f)
         ty := .other name
       pure ty
+    else if t.kind == .int then do
+      discard advance
+      pure (.other t.text)
     else fail s!"expected a type but found '{t.text}'"
 
 /-- The parenthesized parameter types of a function type: `(x: T, ...)` or `(T, ...)`. -/
