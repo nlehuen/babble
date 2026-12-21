@@ -507,6 +507,10 @@ final class TypedTreeEmitter {
                         span(c),
                         origin(c));
             }
+            case BabbleParser.Float16LiteralContext c ->
+                    literal(c, TypedExpr.LiteralKind.FLOAT16, decls.parseFloat16Lit(c));
+            case BabbleParser.Bfloat16LiteralContext c ->
+                    literal(c, TypedExpr.LiteralKind.BFLOAT16, decls.parseBFloat16Lit(c));
             case BabbleParser.FloatLiteralContext c ->
                     literal(c, TypedExpr.LiteralKind.FLOAT, decls.parseFloatLit(c));
             case BabbleParser.DoubleContext c -> {
@@ -1422,6 +1426,12 @@ final class TypedTreeEmitter {
         }
         if (tu == Type.LONG) {
             return TypedExpr.LiteralKind.LONG;
+        }
+        if (tu == Type.FLOAT16) {
+            return TypedExpr.LiteralKind.FLOAT16;
+        }
+        if (tu == Type.BFLOAT16) {
+            return TypedExpr.LiteralKind.BFLOAT16;
         }
         if (tu == Type.FLOAT) {
             return TypedExpr.LiteralKind.FLOAT;

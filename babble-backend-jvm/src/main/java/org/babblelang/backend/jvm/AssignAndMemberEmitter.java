@@ -1126,13 +1126,20 @@ final class AssignAndMemberEmitter {
             case OF -> {
                 ConstantPool.pushInt(mv, c.args().size());
                 mc.line(ln);
-                emitNewArray(mv, elemKind, c.componentInternalName());
+                if (elemKind.isHalfFloat()) {
+                    mv.anewarray(elemKind == PrimitiveKind.FLOAT16 ? FLOAT16 : BFLOAT16);
+                } else {
+                    emitNewArray(mv, elemKind, c.componentInternalName());
+                }
                 int arrLocal = mc.newLocal();
                 mv.astore(arrLocal);
                 for (int i = 0; i < c.args().size(); i++) {
                     mv.aload(arrLocal);
                     ConstantPool.pushInt(mv, i);
-                    if (elemKind.isPrimitive()) {
+                    if (elemKind.isHalfFloat()) {
+                        emitter.emitAs(c.args().get(i), elemKind);
+                        boxOn(mv, elemKind);
+                    } else if (elemKind.isPrimitive()) {
                         emitter.emitAs(c.args().get(i), elemKind);
                     } else {
                         emitter.emitBoxed(c.args().get(i));
@@ -1153,7 +1160,11 @@ final class AssignAndMemberEmitter {
                 mv.aload(arrLocal);
             }
             case FROM -> {
-                if (elemKind.isPrimitive()) {
+                if (elemKind.isHalfFloat()) {
+                    mv.ldc(
+                            JvmClassHierarchy.classDescOf(
+                                    elemKind == PrimitiveKind.FLOAT16 ? FLOAT16 : BFLOAT16));
+                } else if (elemKind.isPrimitive()) {
                     pushPrimitiveClass(mv, elemKind);
                 } else {
                     mv.ldc(JvmClassHierarchy.classDescOf(c.componentInternalName()));
@@ -1194,7 +1205,11 @@ final class AssignAndMemberEmitter {
                         op.receiver(), op.receiverText(), ln, false, castName, "notAScope", null);
                 emitter.emitAs(op.args().get(0), PrimitiveKind.INT);
                 c.line(ln);
-                if (elemKind.isPrimitive()) {
+                if (elemKind.isHalfFloat()) {
+                    mv.aaload();
+                    unboxOn(mv, elemKind);
+                    c.stackKind = elemKind;
+                } else if (elemKind.isPrimitive()) {
                     mv.insn(aloadInsn(elemKind));
                     c.stackKind = elemKind;
                 } else {
@@ -1207,7 +1222,10 @@ final class AssignAndMemberEmitter {
                 emitter.emitCheckedJavaReceiver(
                         op.receiver(), op.receiverText(), ln, false, castName, "notAScope", null);
                 emitter.emitAs(op.args().get(0), PrimitiveKind.INT);
-                if (elemKind.isPrimitive()) {
+                if (elemKind.isHalfFloat()) {
+                    emitter.emitAs(op.args().get(1), elemKind);
+                    boxOn(mv, elemKind);
+                } else if (elemKind.isPrimitive()) {
                     emitter.emitAs(op.args().get(1), elemKind);
                 } else {
                     emitter.emitBoxed(op.args().get(1));
@@ -1270,7 +1288,11 @@ final class AssignAndMemberEmitter {
 
     private static void emitNewArray(
             JvmCodeWriter mv, PrimitiveKind elemKind, String componentInternalName) {
-        if (elemKind.isPrimitive()) {
+        if (elemKind == PrimitiveKind.FLOAT16) {
+            mv.invokestatic(RUNTIME + "ArraySupport", "newFloat16Array", "(I)[L" + FLOAT16 + ";");
+        } else if (elemKind == PrimitiveKind.BFLOAT16) {
+            mv.invokestatic(RUNTIME + "ArraySupport", "newBFloat16Array", "(I)[L" + BFLOAT16 + ";");
+        } else if (elemKind.isPrimitive()) {
             mv.newarray(jvmTypeKind(elemKind));
         } else {
             mv.anewarray(componentInternalName);
@@ -1288,7 +1310,7 @@ final class AssignAndMemberEmitter {
                     case DOUBLE -> "java/lang/Double";
                     case BOOL -> "java/lang/Boolean";
                     case CHAR -> "java/lang/Character";
-                    case NONE -> throw new IllegalStateException();
+                    case FLOAT16, BFLOAT16, NONE -> throw new IllegalStateException();
                 };
         mv.getstatic(wrapper, "TYPE", "Ljava/lang/Class;");
     }
@@ -1302,7 +1324,7 @@ final class AssignAndMemberEmitter {
             case FLOAT -> Opcode.FALOAD;
             case DOUBLE -> Opcode.DALOAD;
             case CHAR -> Opcode.CALOAD;
-            case NONE -> Opcode.AALOAD;
+            case FLOAT16, BFLOAT16, NONE -> Opcode.AALOAD;
         };
     }
 
@@ -1315,7 +1337,7 @@ final class AssignAndMemberEmitter {
             case FLOAT -> Opcode.FASTORE;
             case DOUBLE -> Opcode.DASTORE;
             case CHAR -> Opcode.CASTORE;
-            case NONE -> Opcode.AASTORE;
+            case FLOAT16, BFLOAT16, NONE -> Opcode.AASTORE;
         };
     }
 

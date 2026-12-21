@@ -872,7 +872,7 @@ final class WasmMatchEmitter {
                 c.localGet(valLocal).i32Const(ch).op(WasmInstr.SimpleOp.I32_EQ);
                 return;
             }
-        } else if (v instanceof Number num && valKind.numericRank() >= 0) {
+        } else if (v instanceof Number num && valKind.isNumeric()) {
             PrimitiveKind ck = numericKindOf(num);
             PrimitiveKind common = PrimitiveKind.comparisonKind(valKind, ck);
             if (common.numericRank() <= 2) {
@@ -936,7 +936,7 @@ final class WasmMatchEmitter {
             c.op(negate ? WasmInstr.SimpleOp.I32_NE : WasmInstr.SimpleOp.I32_EQ);
             return;
         }
-        if (valKind.numericRank() >= 0 && rk.numericRank() >= 0) {
+        if (valKind.isNumeric() && rk.isNumeric()) {
             PrimitiveKind common = PrimitiveKind.comparisonKind(valKind, rk);
             if (common.numericRank() <= 2) {
                 c.localGet(valLocal);
@@ -1010,7 +1010,7 @@ final class WasmMatchEmitter {
             c.op(i32CmpOp(op));
             return;
         }
-        if (valKind.numericRank() >= 0 && rk.numericRank() >= 0) {
+        if (valKind.isNumeric() && rk.isNumeric()) {
             PrimitiveKind common = PrimitiveKind.comparisonKind(valKind, rk);
             if (common.numericRank() <= 2) {
                 c.localGet(valLocal);
@@ -1452,6 +1452,8 @@ final class WasmMatchEmitter {
         if (n instanceof Short) return PrimitiveKind.SHORT;
         if (n instanceof Integer) return PrimitiveKind.INT;
         if (n instanceof Long) return PrimitiveKind.LONG;
+        if (n instanceof org.babblelang.runtime.jvm.Float16) return PrimitiveKind.FLOAT16;
+        if (n instanceof org.babblelang.runtime.jvm.BFloat16) return PrimitiveKind.BFLOAT16;
         if (n instanceof Float) return PrimitiveKind.FLOAT;
         return PrimitiveKind.DOUBLE;
     }

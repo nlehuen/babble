@@ -107,6 +107,10 @@ final class OperatorTypes {
                 }
                 boolean numbers =
                         number(left, leftText, leftAt) & number(right, rightText, rightAt);
+                if (numbers && HalfFloatTypes.mixesFloat16AndBFloat16(left, right)) {
+                    checker.warn(HalfFloatTypes.MIXED_HALF_FLOAT_ERROR, ctx);
+                    return Type.ERROR;
+                }
                 if (op == BabbleLexer.DIV) {
                     if (!numbers
                             || TypeChecker.isUnresolved(left)
@@ -328,13 +332,7 @@ final class OperatorTypes {
     }
 
     private static Type promoteArithmetic(Type l, Type r) {
-        int rl = Type.numericRank(l);
-        int rr = Type.numericRank(r);
-        if (rl < 0 || rr < 0) {
-            return Type.DOUBLE;
-        }
-        int max = Math.max(rl, rr);
-        return max <= 2 ? Type.INT : Type.numericOfRank(max);
+        return HalfFloatTypes.promoteArithmetic(l, r);
     }
 
     static Type divisionResult(Type left, Type right) {
@@ -348,25 +346,13 @@ final class OperatorTypes {
     }
 
     private static Type promoteDivision(Type l, Type r) {
-        int rl = Type.numericRank(l);
-        int rr = Type.numericRank(r);
-        if (rl < 0 || rr < 0) {
-            return Type.DOUBLE;
-        }
-        Type lu = Type.unrefined(l);
-        Type ru = Type.unrefined(r);
-        // float / {byte, short, int, float} (either side) stays float; everything else is double.
-        boolean hasFloat = (lu == Type.FLOAT || ru == Type.FLOAT);
-        boolean hasWide =
-                (lu == Type.DOUBLE || ru == Type.DOUBLE || lu == Type.LONG || ru == Type.LONG);
-        return hasFloat && !hasWide ? Type.FLOAT : Type.DOUBLE;
+        return HalfFloatTypes.promoteDivision(l, r);
     }
 
     static Type negateResult(Type operand) {
         List<Type> results = new ArrayList<>();
         for (Type m : Type.membersOf(operand)) {
-            int r = Type.numericRank(m);
-            results.add(r < 0 ? Type.DOUBLE : (r <= 2 ? Type.INT : Type.unrefined(m)));
+            results.add(HalfFloatTypes.negateMember(m));
         }
         return Type.union(results);
     }

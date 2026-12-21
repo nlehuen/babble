@@ -476,11 +476,7 @@ final class AeGraphBuilder {
         IrEffect eff = fx.shallowEffectOf(cur);
         PrimitiveKind from = cur.operand().meta().kind();
         PrimitiveKind to = cur.targetKind();
-        int fr = from.numericRank();
-        int tr = to.numericRank();
-        if (fr >= 0
-                && tr >= 0
-                && fr <= tr
+        if (PrimitiveKind.isWidening(from, to)
                 && cur.meta().checkedType() == null
                 && cur.meta().wideningRank() < 0
                 && !state.graph.overBudget()) {

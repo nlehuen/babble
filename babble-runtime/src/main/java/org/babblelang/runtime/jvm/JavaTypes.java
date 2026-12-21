@@ -33,6 +33,8 @@ public final class JavaTypes {
                     Short.class, List.of(Integer.class, Long.class, Float.class, Double.class),
                     Integer.class, List.of(Long.class, Float.class, Double.class),
                     Long.class, List.of(Float.class, Double.class),
+                    Float16.class, List.of(Float.class, Double.class),
+                    BFloat16.class, List.of(Float.class, Double.class),
                     Float.class, List.of(Double.class));
 
     private static final ClassValue<Method> FUNCTIONAL_METHODS =
@@ -187,6 +189,27 @@ public final class JavaTypes {
             throw new BabbleException("Type error: expected float, got null");
         }
         return ((Float) value).floatValue();
+    }
+
+    public static short unboxFloat16(Object value) {
+        if (value == null) {
+            throw new BabbleException("Type error: expected float16, got null");
+        }
+        if (!(value instanceof Float16 f16)) {
+            throw new BabbleException("Type error: expected float16, got " + Types.describe(value));
+        }
+        return f16.rawBits();
+    }
+
+    public static short unboxBFloat16(Object value) {
+        if (value == null) {
+            throw new BabbleException("Type error: expected bfloat16, got null");
+        }
+        if (!(value instanceof BFloat16 bf16)) {
+            throw new BabbleException(
+                    "Type error: expected bfloat16, got " + Types.describe(value));
+        }
+        return bf16.rawBits();
     }
 
     public static char unboxChar(Object value) {

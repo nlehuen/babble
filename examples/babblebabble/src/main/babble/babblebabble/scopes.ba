@@ -521,6 +521,14 @@ def resolveExpr = fn io (
         def pv = ops.tryParseLongValue(e.text)
         return if pv != null then (ast.LongLit(e.text, e.span, pv, true)) else (e)
     )
+    if e is ast.Float16Lit then (
+        def pv = ops.tryParseFloat16Value(e.text)
+        return if pv != null then (ast.Float16Lit(e.text, e.span, pv, true)) else (e)
+    )
+    if e is ast.BFloat16Lit then (
+        def pv = ops.tryParseBFloat16Value(e.text)
+        return if pv != null then (ast.BFloat16Lit(e.text, e.span, pv, true)) else (e)
+    )
     if e is ast.FloatLit then (
         def pv = ops.tryParseFloatValue(e.text)
         return if pv != null then (ast.FloatLit(e.text, e.span, pv, true)) else (e)

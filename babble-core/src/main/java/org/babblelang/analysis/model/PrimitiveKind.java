@@ -10,6 +10,8 @@ public enum PrimitiveKind {
     SHORT,
     INT,
     LONG,
+    FLOAT16,
+    BFLOAT16,
     FLOAT,
     DOUBLE,
     BOOL,
@@ -23,10 +25,23 @@ public enum PrimitiveKind {
         return (this == LONG || this == DOUBLE) ? 2 : 1;
     }
 
-    public boolean isNumeric() {
-        return numericRank() >= 0;
+    public boolean isHalfFloat() {
+        return this == FLOAT16 || this == BFLOAT16;
     }
 
+    public boolean isFloating() {
+        return this == FLOAT16 || this == BFLOAT16 || this == FLOAT || this == DOUBLE;
+    }
+
+    public boolean isNumeric() {
+        return numericRank() >= 0 || isHalfFloat();
+    }
+
+    /**
+     * Linear widening chain rank for the 6 non-half numeric scalars ({@code byte..double} = {@code
+     * 0..5}), or {@code -1} for non-numeric and half-float kinds (which sit on separate branches of
+     * the {@code BIP033-D7} scalar widening DAG).
+     */
     public int numericRank() {
         return switch (this) {
             case BYTE -> 0;
@@ -37,6 +52,21 @@ public enum PrimitiveKind {
             case DOUBLE -> 5;
             default -> -1;
         };
+    }
+
+    /**
+     * Whether {@code from} widens implicitly to {@code to} in the scalar DAG ({@code BIP033-D7}).
+     */
+    public static boolean isWidening(PrimitiveKind from, PrimitiveKind to) {
+        if (from == to) {
+            return from != NONE;
+        }
+        if (from.isHalfFloat()) {
+            return to == FLOAT || to == DOUBLE;
+        }
+        int rf = from.numericRank();
+        int rt = to.numericRank();
+        return rf >= 0 && rt >= 0 && rf < rt;
     }
 
     public static PrimitiveKind ofNumericRank(int rank) {
@@ -51,8 +81,33 @@ public enum PrimitiveKind {
         };
     }
 
-    public static PrimitiveKind promoteNumeric(PrimitiveKind a, PrimitiveKind b) {
-        int max = Math.max(a.numericRank(), b.numericRank());
+    /**
+     * Binary arithmetic promotion over the scalar DAG ({@code BIP033-D7}): returns {@link #NONE}
+     * for illegal {@code float16}/{@code bfloat16} mixing or non-numeric operands.
+     */
+    public static PrimitiveKind binaryPromote(PrimitiveKind a, PrimitiveKind b) {
+        if ((a == FLOAT16 && b == BFLOAT16) || (a == BFLOAT16 && b == FLOAT16)) {
+            return NONE;
+        }
+        if (a == FLOAT16 && b == FLOAT16) {
+            return FLOAT16;
+        }
+        if (a == BFLOAT16 && b == BFLOAT16) {
+            return BFLOAT16;
+        }
+        if (a.isHalfFloat() || b.isHalfFloat()) {
+            PrimitiveKind other = a.isHalfFloat() ? b : a;
+            if (!other.isNumeric()) {
+                return NONE;
+            }
+            return other == DOUBLE ? DOUBLE : FLOAT;
+        }
+        int ra = a.numericRank();
+        int rb = b.numericRank();
+        if (ra < 0 || rb < 0) {
+            return NONE;
+        }
+        int max = Math.max(ra, rb);
         return switch (max) {
             case 0, 1, 2 -> INT;
             case 3 -> LONG;
@@ -61,17 +116,25 @@ public enum PrimitiveKind {
         };
     }
 
+    public static PrimitiveKind promoteNumeric(PrimitiveKind a, PrimitiveKind b) {
+        PrimitiveKind promoted = binaryPromote(a, b);
+        return promoted != NONE ? promoted : DOUBLE;
+    }
+
     /**
      * Common numeric kind for comparisons ({@code ==}, {@code !=}, {@code <}, {@code <=}, {@code
      * >}, {@code >=}), matching {@code Operators.compareNumbers}: mixed {@code int}/{@code long} vs
-     * {@code float} promotes to {@code double} so integral operands are not lossily rounded to
-     * 24-bit {@code float}.
+     * {@code float}/{@code float16}/{@code bfloat16} promotes to {@code double} so integral
+     * operands are not lossily rounded to 24-bit {@code float}; half-floats widen to {@code float}.
      */
     public static PrimitiveKind comparisonKind(PrimitiveKind a, PrimitiveKind b) {
-        if ((a == FLOAT && (b == INT || b == LONG)) || (b == FLOAT && (a == INT || a == LONG))) {
+        PrimitiveKind effA = a.isHalfFloat() ? FLOAT : a;
+        PrimitiveKind effB = b.isHalfFloat() ? FLOAT : b;
+        if ((effA == FLOAT && (effB == INT || effB == LONG))
+                || (effB == FLOAT && (effA == INT || effA == LONG))) {
             return DOUBLE;
         }
-        return a.numericRank() >= b.numericRank() ? a : b;
+        return effA.numericRank() >= effB.numericRank() ? effA : effB;
     }
 
     public static PrimitiveKind ofJavaClass(Class<?> cls) {
@@ -99,6 +162,12 @@ public enum PrimitiveKind {
         }
         if (type == Type.LONG) {
             return LONG;
+        }
+        if (type == Type.FLOAT16) {
+            return FLOAT16;
+        }
+        if (type == Type.BFLOAT16) {
+            return BFLOAT16;
         }
         if (type == Type.FLOAT) {
             return FLOAT;

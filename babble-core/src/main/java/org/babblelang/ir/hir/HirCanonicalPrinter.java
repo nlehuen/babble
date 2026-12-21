@@ -1815,6 +1815,8 @@ public final class HirCanonicalPrinter {
             case SHORT -> "short";
             case INT -> "int";
             case LONG -> "long";
+            case FLOAT16 -> "float16";
+            case BFLOAT16 -> "bfloat16";
             case FLOAT -> "float";
             case DOUBLE -> "double";
             case BOOL -> "bool";

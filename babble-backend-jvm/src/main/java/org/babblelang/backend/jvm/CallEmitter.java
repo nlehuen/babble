@@ -984,7 +984,15 @@ final class CallEmitter {
             desc.append(')').append(jvmDescriptor(sig.returnKind()));
             emitBoundTypedArgs(callArgExprs(parameters), binding, sig.parameterKinds());
             mc.line(lineNumber);
-            if (missingBits != 0) {
+            String halfTags = halfCallTags(sig.parameterKinds(), sig.returnKind());
+            if (halfTags != null) {
+                mv.invokedynamic(
+                        "typedCallTagged",
+                        desc.toString(),
+                        TYPED_CALL_TAGGED_BOOTSTRAP,
+                        missingBits,
+                        halfTags);
+            } else if (missingBits != 0) {
                 mv.invokedynamic(
                         "typedCallOpt", desc.toString(), TYPED_CALL_OPT_BOOTSTRAP, missingBits);
             } else {

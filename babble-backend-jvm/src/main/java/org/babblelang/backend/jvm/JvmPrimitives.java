@@ -50,7 +50,11 @@ final class JvmPrimitives {
     static final String SHORT_CELL = RUNTIME + "ShortCell";
     static final String INT_CELL = RUNTIME + "IntCell";
     static final String LONG_CELL = RUNTIME + "LongCell";
+    static final String FLOAT16_CELL = RUNTIME + "Float16Cell";
+    static final String BFLOAT16_CELL = RUNTIME + "BFloat16Cell";
     static final String FLOAT_CELL = RUNTIME + "FloatCell";
+    static final String FLOAT16 = RUNTIME + "Float16";
+    static final String BFLOAT16 = RUNTIME + "BFloat16";
     static final String DOUBLE_CELL = RUNTIME + "DoubleCell";
     static final String BOOL_CELL = RUNTIME + "BoolCell";
     static final String CHAR_CELL = RUNTIME + "CharCell";
@@ -224,13 +228,51 @@ final class JvmPrimitives {
                     BOOTSTRAP,
                     "typedCallOpt",
                     "(Ljava/lang/invoke/MethodHandles$Lookup;Ljava/lang/String;Ljava/lang/invoke/MethodType;I)Ljava/lang/invoke/CallSite;");
+    static final DirectMethodHandleDesc TYPED_CALL_TAGGED_BOOTSTRAP =
+            staticHandle(
+                    BOOTSTRAP,
+                    "typedCallTagged",
+                    "(Ljava/lang/invoke/MethodHandles$Lookup;Ljava/lang/String;Ljava/lang/invoke/MethodType;ILjava/lang/String;)Ljava/lang/invoke/CallSite;");
+
+    /**
+     * Returns the {@code typedCallTagged} tag string when any parameter or return is {@code
+     * float16}/{@code bfloat16}, or {@code null} otherwise.
+     */
+    static String halfCallTags(PrimitiveKind[] paramKinds, PrimitiveKind returnKind) {
+        boolean any = returnKind.isHalfFloat();
+        if (!any) {
+            for (PrimitiveKind pk : paramKinds) {
+                if (pk.isHalfFloat()) {
+                    any = true;
+                    break;
+                }
+            }
+        }
+        if (!any) {
+            return null;
+        }
+        StringBuilder sb = new StringBuilder(1 + paramKinds.length);
+        sb.append(halfTagChar(returnKind));
+        for (PrimitiveKind pk : paramKinds) {
+            sb.append(halfTagChar(pk));
+        }
+        return sb.toString();
+    }
+
+    private static char halfTagChar(PrimitiveKind kind) {
+        return switch (kind) {
+            case FLOAT16 -> 'h';
+            case BFLOAT16 -> 'b';
+            default -> '.';
+        };
+    }
 
     // ---------------------------------------------------------------- descriptors
 
     static String jvmDescriptor(PrimitiveKind kind) {
         return switch (kind) {
             case BYTE -> "B";
-            case SHORT -> "S";
+            case SHORT, FLOAT16, BFLOAT16 -> "S";
             case INT -> "I";
             case LONG -> "J";
             case FLOAT -> "F";
@@ -244,7 +286,7 @@ final class JvmPrimitives {
     static TypeKind jvmTypeKind(PrimitiveKind kind) {
         return switch (kind) {
             case BYTE -> TypeKind.BYTE;
-            case SHORT -> TypeKind.SHORT;
+            case SHORT, FLOAT16, BFLOAT16 -> TypeKind.SHORT;
             case INT -> TypeKind.INT;
             case LONG -> TypeKind.LONG;
             case FLOAT -> TypeKind.FLOAT;
@@ -261,6 +303,8 @@ final class JvmPrimitives {
             case SHORT -> SHORT_CELL;
             case INT -> INT_CELL;
             case LONG -> LONG_CELL;
+            case FLOAT16 -> FLOAT16_CELL;
+            case BFLOAT16 -> BFLOAT16_CELL;
             case FLOAT -> FLOAT_CELL;
             case DOUBLE -> DOUBLE_CELL;
             case BOOL -> BOOL_CELL;
@@ -297,7 +341,7 @@ final class JvmPrimitives {
 
     static Opcode returnInsn(PrimitiveKind kind) {
         return switch (kind) {
-            case BYTE, SHORT, INT, BOOL, CHAR -> Opcode.IRETURN;
+            case BYTE, SHORT, FLOAT16, BFLOAT16, INT, BOOL, CHAR -> Opcode.IRETURN;
             case LONG -> Opcode.LRETURN;
             case FLOAT -> Opcode.FRETURN;
             case DOUBLE -> Opcode.DRETURN;
@@ -307,7 +351,7 @@ final class JvmPrimitives {
 
     static void emitDefaultValueOn(JvmCodeWriter m, PrimitiveKind kind) {
         switch (kind) {
-            case BYTE, SHORT, INT, BOOL, CHAR -> m.iconst_0();
+            case BYTE, SHORT, FLOAT16, BFLOAT16, INT, BOOL, CHAR -> m.iconst_0();
             case LONG -> m.lconst_0();
             case FLOAT -> m.fconst_0();
             case DOUBLE -> m.dconst_0();
@@ -321,6 +365,8 @@ final class JvmPrimitives {
             case SHORT -> m.invokestatic("java/lang/Short", "valueOf", "(S)Ljava/lang/Short;");
             case INT -> m.invokestatic("java/lang/Integer", "valueOf", "(I)Ljava/lang/Integer;");
             case LONG -> m.invokestatic("java/lang/Long", "valueOf", "(J)Ljava/lang/Long;");
+            case FLOAT16 -> m.invokestatic(FLOAT16, "fromBits", "(S)L" + FLOAT16 + ";");
+            case BFLOAT16 -> m.invokestatic(BFLOAT16, "fromBits", "(S)L" + BFLOAT16 + ";");
             case FLOAT -> m.invokestatic("java/lang/Float", "valueOf", "(F)Ljava/lang/Float;");
             case DOUBLE -> m.invokestatic("java/lang/Double", "valueOf", "(D)Ljava/lang/Double;");
             case BOOL -> m.invokestatic("java/lang/Boolean", "valueOf", "(Z)Ljava/lang/Boolean;");
@@ -336,6 +382,8 @@ final class JvmPrimitives {
             case SHORT -> m.invokestatic(JAVA_TYPES, "unboxShort", "(Ljava/lang/Object;)S");
             case INT -> m.invokestatic(JAVA_TYPES, "unboxInt", "(Ljava/lang/Object;)I");
             case LONG -> m.invokestatic(JAVA_TYPES, "unboxLong", "(Ljava/lang/Object;)J");
+            case FLOAT16 -> m.invokestatic(JAVA_TYPES, "unboxFloat16", "(Ljava/lang/Object;)S");
+            case BFLOAT16 -> m.invokestatic(JAVA_TYPES, "unboxBFloat16", "(Ljava/lang/Object;)S");
             case FLOAT -> m.invokestatic(JAVA_TYPES, "unboxFloat", "(Ljava/lang/Object;)F");
             case DOUBLE -> m.invokestatic(JAVA_TYPES, "unboxDouble", "(Ljava/lang/Object;)D");
             case BOOL -> m.invokestatic(JAVA_TYPES, "unboxBool", "(Ljava/lang/Object;)Z");
@@ -366,6 +414,28 @@ final class JvmPrimitives {
     static boolean emitPrimitiveWidening(JvmCodeWriter m, PrimitiveKind from, PrimitiveKind to) {
         if (from == to) {
             return true;
+        }
+        if (from == PrimitiveKind.FLOAT16) {
+            if (to == PrimitiveKind.FLOAT) {
+                m.invokestatic(FLOAT16, "toFloat", "(S)F");
+                return true;
+            }
+            if (to == PrimitiveKind.DOUBLE) {
+                m.invokestatic(FLOAT16, "toDouble", "(S)D");
+                return true;
+            }
+            return false;
+        }
+        if (from == PrimitiveKind.BFLOAT16) {
+            if (to == PrimitiveKind.FLOAT) {
+                m.invokestatic(BFLOAT16, "toFloat", "(S)F");
+                return true;
+            }
+            if (to == PrimitiveKind.DOUBLE) {
+                m.invokestatic(BFLOAT16, "toDouble", "(S)D");
+                return true;
+            }
+            return false;
         }
         if (from == PrimitiveKind.CHAR && isNumericKind(to) && numericOrder(to) >= 2) {
             return emitPrimitiveWidening(m, PrimitiveKind.INT, to);
@@ -433,6 +503,8 @@ final class JvmPrimitives {
                     m.checkcast("java/lang/Number");
                     m.invokevirtual("java/lang/Number", "longValue", "()J");
                 }
+                case FLOAT16 -> unboxOn(m, PrimitiveKind.FLOAT16);
+                case BFLOAT16 -> unboxOn(m, PrimitiveKind.BFLOAT16);
                 case FLOAT -> {
                     m.checkcast("java/lang/Number");
                     m.invokevirtual("java/lang/Number", "floatValue", "()F");
@@ -905,6 +977,14 @@ final class JvmPrimitives {
             case LONG -> {
                 m.checkcast("java/lang/Long");
                 m.invokevirtual("java/lang/Long", "longValue", "()J");
+            }
+            case FLOAT16 -> {
+                m.checkcast(FLOAT16);
+                m.invokevirtual(FLOAT16, "rawBits", "()S");
+            }
+            case BFLOAT16 -> {
+                m.checkcast(BFLOAT16);
+                m.invokevirtual(BFLOAT16, "rawBits", "()S");
             }
             case FLOAT -> {
                 m.checkcast("java/lang/Float");

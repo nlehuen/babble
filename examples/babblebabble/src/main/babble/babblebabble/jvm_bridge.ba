@@ -93,6 +93,8 @@ export def toJavaValue = fn io (v: shared vals.Val): shared any? -> (
     if v is vals.ShortVal then (return v.v)
     if v is vals.IntVal then (return v.v)
     if v is vals.LongVal then (return v.v)
+    if v is vals.Float16Val then (return v.v)
+    if v is vals.BFloat16Val then (return v.v)
     if v is vals.FloatVal then (return v.v)
     if v is vals.DoubleVal then (return v.v)
     if v is vals.CharVal then (return v.v)

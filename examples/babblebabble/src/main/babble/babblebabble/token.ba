@@ -20,6 +20,8 @@ export def TokenKind = enum (
     def TK_ID
     def TK_INT
     def TK_LONG
+    def TK_FLOAT16
+    def TK_BFLOAT16
     def TK_FLOAT
     def TK_DOUBLE
     def TK_CHAR
@@ -148,6 +150,8 @@ export def TokenKind = enum (
     def TK_SHORT
     def TK_INT_KW
     def TK_LONG_KW
+    def TK_FLOAT16_KW
+    def TK_BFLOAT16_KW
     def TK_FLOAT_KW
     def TK_DOUBLE_KW
     def TK_BOOL_KW
@@ -258,6 +262,8 @@ export def lookupKeyword = fn (word: string): TokenKind -> (
         case "short" then (TokenKind.TK_SHORT)
         case "int" then (TokenKind.TK_INT_KW)
         case "long" then (TokenKind.TK_LONG_KW)
+        case "float16" then (TokenKind.TK_FLOAT16_KW)
+        case "bfloat16" then (TokenKind.TK_BFLOAT16_KW)
         case "float" then (TokenKind.TK_FLOAT_KW)
         case "double" then (TokenKind.TK_DOUBLE_KW)
         case "bool" then (TokenKind.TK_BOOL_KW)

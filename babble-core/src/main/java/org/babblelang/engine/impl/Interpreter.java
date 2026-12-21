@@ -1445,6 +1445,18 @@ public class Interpreter extends BabbleBaseVisitor<Object> {
     }
 
     @Override
+    public Object visitFloat16Literal(BabbleParser.Float16LiteralContext ctx) {
+        setLast(ctx);
+        return org.babblelang.parser.NumericLiterals.parseFloat16(ctx.getText(), false);
+    }
+
+    @Override
+    public Object visitBfloat16Literal(BabbleParser.Bfloat16LiteralContext ctx) {
+        setLast(ctx);
+        return org.babblelang.parser.NumericLiterals.parseBFloat16(ctx.getText(), false);
+    }
+
+    @Override
     public Object visitFloatLiteral(BabbleParser.FloatLiteralContext ctx) {
         setLast(ctx);
         return org.babblelang.parser.NumericLiterals.parseFloat(ctx.getText(), false);
@@ -1568,14 +1580,23 @@ public class Interpreter extends BabbleBaseVisitor<Object> {
                     switch (arrCreate.kind()) {
                         case SIZE -> {
                             int len = ((Number) args[0]).intValue();
-                            yield arrCreate.babbleTypeId() != null
-                                    ? ArraySupport.newBabbleArray(
-                                            arrCreate.babbleTypeId(),
-                                            arrCreate.babbleDisplayName(),
-                                            arrCreate.babbleConformIds(),
-                                            arrCreate.nestedDims(),
-                                            len)
-                                    : ArraySupport.newArray(arrCreate.componentClass(), len);
+                            if (arrCreate.babbleTypeId() != null) {
+                                yield ArraySupport.newBabbleArray(
+                                        arrCreate.babbleTypeId(),
+                                        arrCreate.babbleDisplayName(),
+                                        arrCreate.babbleConformIds(),
+                                        arrCreate.nestedDims(),
+                                        len);
+                            }
+                            if (arrCreate.elemKind()
+                                    == org.babblelang.analysis.model.PrimitiveKind.FLOAT16) {
+                                yield ArraySupport.newFloat16Array(len);
+                            }
+                            if (arrCreate.elemKind()
+                                    == org.babblelang.analysis.model.PrimitiveKind.BFLOAT16) {
+                                yield ArraySupport.newBFloat16Array(len);
+                            }
+                            yield ArraySupport.newArray(arrCreate.componentClass(), len);
                         }
                         case OF ->
                                 arrCreate.babbleTypeId() != null

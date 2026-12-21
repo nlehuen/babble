@@ -596,6 +596,28 @@ public final class AxiomChecker {
                 default -> (long) (rng.nextInt(2001) - 1000);
             };
         }
+        if (t == Type.FLOAT16) {
+            return switch (sampleIdx) {
+                case 0 -> org.babblelang.runtime.jvm.Float16.ZERO;
+                case 1 -> org.babblelang.runtime.jvm.Float16.ONE;
+                case 2 -> org.babblelang.runtime.jvm.Float16.fromFloat(-1.0f);
+                case 3 -> org.babblelang.runtime.jvm.Float16.fromFloat(0.5f);
+                default ->
+                        org.babblelang.runtime.jvm.Float16.fromFloat(
+                                (float) (rng.nextInt(41) - 20) / 2.0f);
+            };
+        }
+        if (t == Type.BFLOAT16) {
+            return switch (sampleIdx) {
+                case 0 -> org.babblelang.runtime.jvm.BFloat16.ZERO;
+                case 1 -> org.babblelang.runtime.jvm.BFloat16.ONE;
+                case 2 -> org.babblelang.runtime.jvm.BFloat16.fromFloat(-1.0f);
+                case 3 -> org.babblelang.runtime.jvm.BFloat16.fromFloat(0.5f);
+                default ->
+                        org.babblelang.runtime.jvm.BFloat16.fromFloat(
+                                (float) (rng.nextInt(41) - 20) / 2.0f);
+            };
+        }
         if (t == Type.FLOAT) {
             return switch (sampleIdx) {
                 case 0 -> 0.0f;

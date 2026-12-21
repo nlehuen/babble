@@ -27,6 +27,8 @@ export def NumericRank = enum of int (
     def LONG = 3
     def FLOAT = 4
     def DOUBLE = 5
+    def FLOAT16 = 6
+    def BFLOAT16 = 7
 )
 
 export def numericRank = fn (v: Val): NumericRank? -> (
@@ -49,6 +51,8 @@ export def asInt = fn (v: Val): int -> (
     if v is vals.LongVal then (return int(v.v))
     if v is vals.ByteVal then (return int(v.v))
     if v is vals.ShortVal then (return int(v.v))
+    if v is vals.Float16Val then (return int(v.v))
+    if v is vals.BFloat16Val then (return int(v.v))
     if v is vals.FloatVal then (return int(v.v))
     vals.runtimeError("Not a number: " + describeVal(v))
     0
@@ -60,6 +64,8 @@ export def asLong = fn (v: Val): long -> (
     if v is vals.DoubleVal then (return long(v.v))
     if v is vals.ByteVal then (return long(v.v))
     if v is vals.ShortVal then (return long(v.v))
+    if v is vals.Float16Val then (return long(v.v))
+    if v is vals.BFloat16Val then (return long(v.v))
     if v is vals.FloatVal then (return long(v.v))
     vals.runtimeError("Not a number: " + describeVal(v))
     0L
@@ -67,6 +73,8 @@ export def asLong = fn (v: Val): long -> (
 
 export def asFloat = fn (v: Val): float -> (
     if v is vals.FloatVal then (return v.v)
+    if v is vals.Float16Val then (return float(v.v))
+    if v is vals.BFloat16Val then (return float(v.v))
     if v is vals.DoubleVal then (return float(v.v))
     if v is vals.IntVal then (return float(v.v))
     if v is vals.LongVal then (return float(v.v))
@@ -80,6 +88,8 @@ export def asDouble = fn (v: Val): double -> (
     if v is vals.DoubleVal then (return v.v)
     if v is vals.IntVal then (return double(v.v))
     if v is vals.LongVal then (return double(v.v))
+    if v is vals.Float16Val then (return double(v.v))
+    if v is vals.BFloat16Val then (return double(v.v))
     if v is vals.FloatVal then (return double(v.v))
     if v is vals.ByteVal then (return double(v.v))
     if v is vals.ShortVal then (return double(v.v))
@@ -87,9 +97,27 @@ export def asDouble = fn (v: Val): double -> (
     0.0
 )
 
+export def canWidenRank = fn (fromRank: int, toRank: int): bool -> (
+    if fromRank < 0 or toRank < 0 or fromRank == toRank then (return false)
+    if fromRank <= vals.RANK_DOUBLE and toRank <= vals.RANK_DOUBLE then (
+        return fromRank < toRank
+    )
+    if fromRank == vals.RANK_FLOAT16 or fromRank == vals.RANK_BFLOAT16 then (
+        return toRank == vals.RANK_FLOAT or toRank == vals.RANK_DOUBLE
+    )
+    false
+)
+
+export def widenRankDistance = fn (fromRank: int, toRank: int): int -> (
+    if fromRank == vals.RANK_FLOAT16 or fromRank == vals.RANK_BFLOAT16 then (
+        return if toRank == vals.RANK_FLOAT then (1) else (2)
+    )
+    toRank - fromRank
+)
+
 export def widenNumericToRankCode = fn (v: shared Val, targetRank: int): shared Val -> (
     def r = v.numRank()
-    if r < 0 or r >= targetRank then (
+    if not canWidenRank(r, targetRank) then (
         return v
     )
     if targetRank == vals.RANK_BYTE then (return v)
@@ -127,6 +155,8 @@ export def describeVal = fn (v: Val): string -> (
     if v is vals.ShortVal then (return "short")
     if v is vals.IntVal then (return "int")
     if v is vals.LongVal then (return "long")
+    if v is vals.Float16Val then (return "float16")
+    if v is vals.BFloat16Val then (return "bfloat16")
     if v is vals.FloatVal then (return "float")
     if v is vals.DoubleVal then (return "double")
     if v is vals.CharVal then (return "char")
@@ -188,6 +218,8 @@ export def formatVal = fn io (v: shared Val, hook: shared CallHook?): string -> 
     if v is vals.ShortVal then (return string(v.v))
     if v is vals.IntVal then (return string(v.v))
     if v is vals.LongVal then (return string(v.v))
+    if v is vals.Float16Val then (return string(v.v))
+    if v is vals.BFloat16Val then (return string(v.v))
     if v is vals.FloatVal then (return string(v.v))
     if v is vals.DoubleVal then (return string(v.v))
     if v is vals.CharVal then (return string(v.v))
@@ -455,6 +487,8 @@ def numKind = fn (v: shared Val): int -> (
     if v is vals.ShortVal then (return 5)
     if v is vals.ByteVal then (return 6)
     if v is vals.CharVal then (return 7)
+    if v is vals.Float16Val then (return 8)
+    if v is vals.BFloat16Val then (return 9)
     0
 )
 
@@ -505,6 +539,10 @@ export def valEqual = fn io (a: shared Val, b: shared Val, hook: shared CallHook
                 if math.doubleToBits(xa.v) != math.doubleToBits(xb.v) then (return false)
             ) else if xa is vals.FloatVal and xb is vals.FloatVal then (
                 if math.floatToBits(xa.v) != math.floatToBits(xb.v) then (return false)
+            ) else if xa is vals.Float16Val and xb is vals.Float16Val then (
+                if math.floatToBits(float(xa.v)) != math.floatToBits(float(xb.v)) then (return false)
+            ) else if xa is vals.BFloat16Val and xb is vals.BFloat16Val then (
+                if math.floatToBits(float(xa.v)) != math.floatToBits(float(xb.v)) then (return false)
             ) else if not valEqual(xa, xb, hook) then (
                 return false
             )
@@ -606,6 +644,12 @@ export def valEqual = fn io (a: shared Val, b: shared Val, hook: shared CallHook
 )
 
 def isNegZero = fn (v: Val): bool -> (
+    if v is vals.Float16Val then (
+        return math.floatToRawBits(float(v.v)) == (-2147483647 - 1)
+    )
+    if v is vals.BFloat16Val then (
+        return math.floatToRawBits(float(v.v)) == (-2147483647 - 1)
+    )
     if v is vals.FloatVal then (
         return math.floatToRawBits(v.v) == (-2147483647 - 1)
     )
@@ -623,13 +667,19 @@ export def valSame = fn io (a: shared Val, b: shared Val): bool -> (
         return a is vals.NullVal and b is vals.NullVal
     )
     if isNumber(a) and isNumber(b) then (
+        if a is vals.Float16Val and b is vals.Float16Val then (
+            return math.floatToBits(float(a.v)) == math.floatToBits(float(b.v))
+        )
+        if a is vals.BFloat16Val and b is vals.BFloat16Val then (
+            return math.floatToBits(float(a.v)) == math.floatToBits(float(b.v))
+        )
         if a is vals.FloatVal and b is vals.FloatVal then (
             return math.floatToBits(a.v) == math.floatToBits(b.v)
         )
         if a is vals.DoubleVal and b is vals.DoubleVal then (
             return math.doubleToBits(a.v) == math.doubleToBits(b.v)
         )
-        if a is vals.FloatVal or b is vals.FloatVal or a is vals.DoubleVal or b is vals.DoubleVal then (
+        if a is vals.FloatVal or b is vals.FloatVal or a is vals.DoubleVal or b is vals.DoubleVal or a is vals.Float16Val or b is vals.Float16Val or a is vals.BFloat16Val or b is vals.BFloat16Val then (
             def da = asDouble(a)
             def db = asDouble(b)
             if math.isNaN(da) and math.isNaN(db) then (return true)
@@ -793,6 +843,8 @@ export def evalUnaryNeg = fn io (v: shared Val, hook: shared CallHook?): shared 
     if v is vals.ShortVal then (return vals.intVal(-int(v.v)))
     if v is vals.IntVal then (return vals.intVal(-v.v))
     if v is vals.LongVal then (return vals.LongVal(-v.v))
+    if v is vals.Float16Val then (return vals.Float16Val(-v.v))
+    if v is vals.BFloat16Val then (return vals.BFloat16Val(-v.v))
     if v is vals.FloatVal then (return vals.FloatVal(-v.v))
     if v is vals.DoubleVal then (return vals.DoubleVal(-v.v))
     vals.runtimeError("Not a number: " + describeVal(v))
@@ -981,6 +1033,55 @@ export def evalBinaryCode = fn io (rawCode: int, op: string, a: shared Val, b: s
         )
         vals.runtimeError("Not a number: " + describeVal(if ra < 0 then (a) else (b)))
     )
+    if (ra == vals.RANK_FLOAT16 and rb == vals.RANK_BFLOAT16) or (ra == vals.RANK_BFLOAT16 and rb == vals.RANK_FLOAT16) then (
+        vals.runtimeError("Cannot mix float16 and bfloat16: convert explicitly")
+    )
+    if a is vals.Float16Val and b is vals.Float16Val then (
+        if opCode == ast.OP_ADD then (return vals.Float16Val(a.v + b.v))
+        if opCode == ast.OP_SUB then (return vals.Float16Val(a.v - b.v))
+        if opCode == ast.OP_MUL then (return vals.Float16Val(a.v * b.v))
+        if opCode == ast.OP_DIV then (return vals.Float16Val(a.v / b.v))
+        if opCode == ast.OP_FDIV or opCode == ast.OP_MOD then (
+            vals.runtimeError("Not an integer: float16")
+        )
+        vals.runtimeError("Unknown operator: " + op)
+    )
+    if a is vals.BFloat16Val and b is vals.BFloat16Val then (
+        if opCode == ast.OP_ADD then (return vals.BFloat16Val(a.v + b.v))
+        if opCode == ast.OP_SUB then (return vals.BFloat16Val(a.v - b.v))
+        if opCode == ast.OP_MUL then (return vals.BFloat16Val(a.v * b.v))
+        if opCode == ast.OP_DIV then (return vals.BFloat16Val(a.v / b.v))
+        if opCode == ast.OP_FDIV or opCode == ast.OP_MOD then (
+            vals.runtimeError("Not an integer: bfloat16")
+        )
+        vals.runtimeError("Unknown operator: " + op)
+    )
+    if ra == vals.RANK_FLOAT16 or rb == vals.RANK_FLOAT16 or ra == vals.RANK_BFLOAT16 or rb == vals.RANK_BFLOAT16 then (
+        def other = if ra >= vals.RANK_FLOAT16 then (rb) else (ra)
+        if opCode == ast.OP_FDIV or opCode == ast.OP_MOD then (
+            vals.runtimeError("Not an integer: " + describeVal(if ra > vals.RANK_LONG then (a) else (b)))
+        )
+        if opCode == ast.OP_DIV then (
+            if other == vals.RANK_DOUBLE or other == vals.RANK_LONG then (
+                return vals.DoubleVal(asDouble(a) / asDouble(b))
+            )
+            return vals.FloatVal(asFloat(a) / asFloat(b))
+        )
+        if other == vals.RANK_DOUBLE then (
+            def da = asDouble(a)
+            def db = asDouble(b)
+            if opCode == ast.OP_ADD then (return vals.DoubleVal(da + db))
+            if opCode == ast.OP_SUB then (return vals.DoubleVal(da - db))
+            if opCode == ast.OP_MUL then (return vals.DoubleVal(da * db))
+            vals.runtimeError("Unknown operator: " + op)
+        )
+        def fa = asFloat(a)
+        def fb = asFloat(b)
+        if opCode == ast.OP_ADD then (return vals.FloatVal(fa + fb))
+        if opCode == ast.OP_SUB then (return vals.FloatVal(fa - fb))
+        if opCode == ast.OP_MUL then (return vals.FloatVal(fa * fb))
+        vals.runtimeError("Unknown operator: " + op)
+    )
     def mr = if ra > rb then (ra) else (rb)
 
     # Division / always produces float (when both <= float and at least one is float) or double
@@ -1070,6 +1171,8 @@ export def convertScalar = fn io (target: string, v: shared Val, hook: shared Ca
                 if v is vals.ShortVal then (return vals.ByteVal(byte(v.v)))
                 if v is vals.IntVal then (return vals.ByteVal(byte(v.v)))
                 if v is vals.LongVal then (return vals.ByteVal(byte(v.v)))
+                if v is vals.Float16Val then (return vals.ByteVal(byte(v.v)))
+                if v is vals.BFloat16Val then (return vals.ByteVal(byte(v.v)))
                 if v is vals.FloatVal then (return vals.ByteVal(byte(v.v)))
                 if v is vals.DoubleVal then (return vals.ByteVal(byte(v.v)))
                 if v is vals.CharVal then (return vals.ByteVal(byte(v.v)))
@@ -1081,6 +1184,8 @@ export def convertScalar = fn io (target: string, v: shared Val, hook: shared Ca
                 if v is vals.ShortVal then (return v)
                 if v is vals.IntVal then (return vals.ShortVal(short(v.v)))
                 if v is vals.LongVal then (return vals.ShortVal(short(v.v)))
+                if v is vals.Float16Val then (return vals.ShortVal(short(v.v)))
+                if v is vals.BFloat16Val then (return vals.ShortVal(short(v.v)))
                 if v is vals.FloatVal then (return vals.ShortVal(short(v.v)))
                 if v is vals.DoubleVal then (return vals.ShortVal(short(v.v)))
                 if v is vals.CharVal then (return vals.ShortVal(short(v.v)))
@@ -1092,6 +1197,8 @@ export def convertScalar = fn io (target: string, v: shared Val, hook: shared Ca
                 if v is vals.ShortVal then (return vals.IntVal(int(v.v)))
                 if v is vals.IntVal then (return v)
                 if v is vals.LongVal then (return vals.IntVal(int(v.v)))
+                if v is vals.Float16Val then (return vals.IntVal(int(v.v)))
+                if v is vals.BFloat16Val then (return vals.IntVal(int(v.v)))
                 if v is vals.FloatVal then (return vals.IntVal(int(v.v)))
                 if v is vals.DoubleVal then (return vals.IntVal(int(v.v)))
                 if v is vals.CharVal then (return vals.IntVal(int(v.v)))
@@ -1103,17 +1210,45 @@ export def convertScalar = fn io (target: string, v: shared Val, hook: shared Ca
                 if v is vals.ShortVal then (return vals.LongVal(long(v.v)))
                 if v is vals.IntVal then (return vals.LongVal(long(v.v)))
                 if v is vals.LongVal then (return v)
+                if v is vals.Float16Val then (return vals.LongVal(long(v.v)))
+                if v is vals.BFloat16Val then (return vals.LongVal(long(v.v)))
                 if v is vals.FloatVal then (return vals.LongVal(long(v.v)))
                 if v is vals.DoubleVal then (return vals.LongVal(long(v.v)))
                 if v is vals.CharVal then (return vals.LongVal(long(v.v)))
                 if v is vals.StringVal then (return vals.LongVal(long(v.v)))
                 vals.runtimeError("Cannot convert " + describeVal(v) + " to long")
             )
+            case "float16" then (
+                if v is vals.ByteVal then (return vals.Float16Val(float16(v.v)))
+                if v is vals.ShortVal then (return vals.Float16Val(float16(v.v)))
+                if v is vals.IntVal then (return vals.Float16Val(float16(v.v)))
+                if v is vals.LongVal then (return vals.Float16Val(float16(v.v)))
+                if v is vals.Float16Val then (return v)
+                if v is vals.BFloat16Val then (return vals.Float16Val(float16(v.v)))
+                if v is vals.FloatVal then (return vals.Float16Val(float16(v.v)))
+                if v is vals.DoubleVal then (return vals.Float16Val(float16(v.v)))
+                if v is vals.StringVal then (return vals.Float16Val(float16(v.v)))
+                vals.runtimeError("Cannot convert " + describeVal(v) + " to float16")
+            )
+            case "bfloat16" then (
+                if v is vals.ByteVal then (return vals.BFloat16Val(bfloat16(v.v)))
+                if v is vals.ShortVal then (return vals.BFloat16Val(bfloat16(v.v)))
+                if v is vals.IntVal then (return vals.BFloat16Val(bfloat16(v.v)))
+                if v is vals.LongVal then (return vals.BFloat16Val(bfloat16(v.v)))
+                if v is vals.Float16Val then (return vals.BFloat16Val(bfloat16(v.v)))
+                if v is vals.BFloat16Val then (return v)
+                if v is vals.FloatVal then (return vals.BFloat16Val(bfloat16(v.v)))
+                if v is vals.DoubleVal then (return vals.BFloat16Val(bfloat16(v.v)))
+                if v is vals.StringVal then (return vals.BFloat16Val(bfloat16(v.v)))
+                vals.runtimeError("Cannot convert " + describeVal(v) + " to bfloat16")
+            )
             case "float" then (
                 if v is vals.ByteVal then (return vals.FloatVal(float(v.v)))
                 if v is vals.ShortVal then (return vals.FloatVal(float(v.v)))
                 if v is vals.IntVal then (return vals.FloatVal(float(v.v)))
                 if v is vals.LongVal then (return vals.FloatVal(float(v.v)))
+                if v is vals.Float16Val then (return vals.FloatVal(float(v.v)))
+                if v is vals.BFloat16Val then (return vals.FloatVal(float(v.v)))
                 if v is vals.FloatVal then (return v)
                 if v is vals.DoubleVal then (return vals.FloatVal(float(v.v)))
                 if v is vals.StringVal then (return vals.FloatVal(float(v.v)))
@@ -1124,6 +1259,8 @@ export def convertScalar = fn io (target: string, v: shared Val, hook: shared Ca
                 if v is vals.ShortVal then (return vals.DoubleVal(double(v.v)))
                 if v is vals.IntVal then (return vals.DoubleVal(double(v.v)))
                 if v is vals.LongVal then (return vals.DoubleVal(double(v.v)))
+                if v is vals.Float16Val then (return vals.DoubleVal(double(v.v)))
+                if v is vals.BFloat16Val then (return vals.DoubleVal(double(v.v)))
                 if v is vals.FloatVal then (return vals.DoubleVal(double(v.v)))
                 if v is vals.DoubleVal then (return v)
                 if v is vals.StringVal then (return vals.DoubleVal(double(v.v)))
@@ -1287,6 +1424,32 @@ def parseHexDoubleBody = fn (clean: string): double -> (
     scaled
 )
 
+export def parseFloat16Lit = fn (raw: string): shared Val -> (
+    def stripped = stripUnderscores(raw)
+    def clean = stripped.substring(0, stripped.length() - 3)
+    if clean.startsWith("0x") or clean.startsWith("0X") then (
+        return vals.Float16Val(float16(parseHexDoubleBody(clean)))
+    )
+    try (
+        vals.Float16Val(float16(clean))
+    ) catch e: exception (
+        vals.runtimeError(excMsg(e, "Invalid float16 literal: " + raw))
+    )
+)
+
+export def parseBFloat16Lit = fn (raw: string): shared Val -> (
+    def stripped = stripUnderscores(raw)
+    def clean = stripped.substring(0, stripped.length() - 4)
+    if clean.startsWith("0x") or clean.startsWith("0X") then (
+        return vals.BFloat16Val(bfloat16(parseHexDoubleBody(clean)))
+    )
+    try (
+        vals.BFloat16Val(bfloat16(clean))
+    ) catch e: exception (
+        vals.runtimeError(excMsg(e, "Invalid bfloat16 literal: " + raw))
+    )
+)
+
 export def parseFloatLit = fn (raw: string): shared Val -> (
     var clean = stripUnderscores(raw)
     if clean.endsWith("f") or clean.endsWith("F") then (
@@ -1410,6 +1573,48 @@ export def tryParseLongValue = fn (raw: string): long? -> (
         i += 1
     )
     acc
+)
+
+export def tryParseFloat16Value = fn (raw: string): float16? -> (
+    def stripped = stripUnderscores(raw)
+    if stripped.length() <= 3 then (return null)
+    def clean = stripped.substring(0, stripped.length() - 3)
+    if clean.startsWith("0x") or clean.startsWith("0X") then (
+        var pIdx = clean.indexOf("p")
+        if pIdx < 0 then (pIdx = clean.indexOf("P"))
+        if pIdx < 2 then (return null)
+        return try (
+            float16(parseHexDoubleBody(clean))
+        ) catch _: exception (
+            null
+        )
+    )
+    try (
+        float16(clean)
+    ) catch _: exception (
+        null
+    )
+)
+
+export def tryParseBFloat16Value = fn (raw: string): bfloat16? -> (
+    def stripped = stripUnderscores(raw)
+    if stripped.length() <= 4 then (return null)
+    def clean = stripped.substring(0, stripped.length() - 4)
+    if clean.startsWith("0x") or clean.startsWith("0X") then (
+        var pIdx = clean.indexOf("p")
+        if pIdx < 0 then (pIdx = clean.indexOf("P"))
+        if pIdx < 2 then (return null)
+        return try (
+            bfloat16(parseHexDoubleBody(clean))
+        ) catch _: exception (
+            null
+        )
+    )
+    try (
+        bfloat16(clean)
+    ) catch _: exception (
+        null
+    )
 )
 
 export def tryParseFloatValue = fn (raw: string): float? -> (

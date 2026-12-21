@@ -757,6 +757,8 @@ public final class HirVerifier {
             case SHORT -> Short.class;
             case INT -> Integer.class;
             case LONG -> Long.class;
+            case FLOAT16 -> org.babblelang.runtime.jvm.Float16.class;
+            case BFLOAT16 -> org.babblelang.runtime.jvm.BFloat16.class;
             case FLOAT -> Float.class;
             case DOUBLE -> Double.class;
             case BOOL -> Boolean.class;

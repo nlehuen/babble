@@ -872,12 +872,8 @@ public final class HirEffectAnalysis {
         if (from == to || to == PrimitiveKind.NONE) {
             return IrEffect.PURE_NOTHROW;
         }
-        if (from.isPrimitive() && to.isPrimitive()) {
-            int fr = from.numericRank();
-            int tr = to.numericRank();
-            if (fr >= 0 && tr >= 0 && fr <= tr) {
-                return IrEffect.PURE_NOTHROW;
-            }
+        if (from.isPrimitive() && to.isPrimitive() && PrimitiveKind.isWidening(from, to)) {
+            return IrEffect.PURE_NOTHROW;
         }
         return IrEffect.PURE_MAY_THROW;
     }

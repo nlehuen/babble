@@ -507,6 +507,8 @@ public final class WasmLoopEmitter {
         }
         if (comp == byte.class) return PrimitiveKind.BYTE;
         if (comp == short.class) return PrimitiveKind.SHORT;
+        if (comp == org.babblelang.runtime.jvm.Float16.class) return PrimitiveKind.FLOAT16;
+        if (comp == org.babblelang.runtime.jvm.BFloat16.class) return PrimitiveKind.BFLOAT16;
         if (comp == int.class) return PrimitiveKind.INT;
         if (comp == long.class) return PrimitiveKind.LONG;
         if (comp == float.class) return PrimitiveKind.FLOAT;
@@ -519,7 +521,10 @@ public final class WasmLoopEmitter {
     private static void emitRawArrayGet(WasmCodeBuilder c, PrimitiveKind ek, int backingType) {
         if (ek == PrimitiveKind.BYTE || ek == PrimitiveKind.SHORT) {
             c.arrayGetS(backingType);
-        } else if (ek == PrimitiveKind.BOOL || ek == PrimitiveKind.CHAR) {
+        } else if (ek == PrimitiveKind.BOOL
+                || ek == PrimitiveKind.CHAR
+                || ek == PrimitiveKind.FLOAT16
+                || ek == PrimitiveKind.BFLOAT16) {
             c.arrayGetU(backingType);
         } else {
             c.arrayGet(backingType);

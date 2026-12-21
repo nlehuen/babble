@@ -897,6 +897,8 @@ final class WasmNumericRuntimeGen {
     void emitUnboxFloat(WasmModule.FuncDef fn) {
         WasmCodeBuilder c = fn.code();
         emitUnboxBranch(c, ts.boxFloatType, null);
+        emitUnboxHalfAsF32Branch(c, ts.boxFloat16Type, rt.fnF16ToF32, true);
+        emitUnboxHalfAsF32Branch(c, ts.boxBFloat16Type, rt.fnBf16ToF32, true);
         emitUnboxBranch(c, ts.boxIntType, WasmInstr.SimpleOp.F32_CONVERT_I32_S);
         emitUnboxBranch(c, ts.boxLongType, WasmInstr.SimpleOp.F32_CONVERT_I64_S);
         emitUnboxBranch(c, ts.boxShortType, WasmInstr.SimpleOp.F32_CONVERT_I32_S);
@@ -911,10 +913,37 @@ final class WasmNumericRuntimeGen {
         emitUnboxBranch(c, ts.boxIntType, WasmInstr.SimpleOp.F64_CONVERT_I32_S);
         emitUnboxBranch(c, ts.boxLongType, WasmInstr.SimpleOp.F64_CONVERT_I64_S);
         emitUnboxBranch(c, ts.boxFloatType, WasmInstr.SimpleOp.F64_PROMOTE_F32);
+        emitUnboxHalfAsF64Branch(c, ts.boxFloat16Type, rt.fnF16ToF32, true);
+        emitUnboxHalfAsF64Branch(c, ts.boxBFloat16Type, rt.fnBf16ToF32, true);
         emitUnboxBranch(c, ts.boxShortType, WasmInstr.SimpleOp.F64_CONVERT_I32_S);
         emitUnboxBranch(c, ts.boxByteType, WasmInstr.SimpleOp.F64_CONVERT_I32_S);
         rt.emitStringLit(c, "Expected double");
         c.localGet(1).call(rt.fnThrowMsg).unreachable();
+    }
+
+    private void emitUnboxHalfAsF32Branch(
+            WasmCodeBuilder c, int boxType, int toF32Fn, boolean srcNullable) {
+        c.block(srcNullable ? WasmValType.refNull(ts.anyType) : WasmValType.ref(ts.anyType))
+                .localGet(0)
+                .brOnCastFail(0, srcNullable, false, ts.anyType, boxType)
+                .structGet(boxType, 0)
+                .call(toF32Fn)
+                .return_()
+                .end()
+                .drop();
+    }
+
+    private void emitUnboxHalfAsF64Branch(
+            WasmCodeBuilder c, int boxType, int toF32Fn, boolean srcNullable) {
+        c.block(srcNullable ? WasmValType.refNull(ts.anyType) : WasmValType.ref(ts.anyType))
+                .localGet(0)
+                .brOnCastFail(0, srcNullable, false, ts.anyType, boxType)
+                .structGet(boxType, 0)
+                .call(toF32Fn)
+                .op(WasmInstr.SimpleOp.F64_PROMOTE_F32)
+                .return_()
+                .end()
+                .drop();
     }
 
     void emitUnboxBool(WasmModule.FuncDef fn) {
@@ -1053,6 +1082,26 @@ final class WasmNumericRuntimeGen {
                 .drop();
         c.block(WasmValType.refNull(ts.anyType))
                 .localGet(0)
+                .brOnCastFail(0, true, false, ts.anyType, ts.boxFloat16Type)
+                .structGet(ts.boxFloat16Type, 0)
+                .call(rt.fnF16ToF32)
+                .f32Const(0.0f)
+                .op(WasmInstr.SimpleOp.F32_NE)
+                .return_()
+                .end()
+                .drop();
+        c.block(WasmValType.refNull(ts.anyType))
+                .localGet(0)
+                .brOnCastFail(0, true, false, ts.anyType, ts.boxBFloat16Type)
+                .structGet(ts.boxBFloat16Type, 0)
+                .call(rt.fnBf16ToF32)
+                .f32Const(0.0f)
+                .op(WasmInstr.SimpleOp.F32_NE)
+                .return_()
+                .end()
+                .drop();
+        c.block(WasmValType.refNull(ts.anyType))
+                .localGet(0)
                 .brOnCastFail(0, true, false, ts.anyType, ts.boxShortType)
                 .structGet(ts.boxShortType, 0)
                 .i32Const(0)
@@ -1074,13 +1123,18 @@ final class WasmNumericRuntimeGen {
 
     // ---------------------------------------------------------------- numeric helpers
 
-    /** Returns numeric rank: 0=byte, 1=short, 2=int, 3=long, 4=float, 5=double, -1=not a number. */
+    /**
+     * Returns numeric rank: 0=byte, 1=short, 2=int, 3=long, 4=float, 5=double, 6=float16,
+     * 7=bfloat16, -1=not a number.
+     */
     void emitNumRank(WasmModule.FuncDef fn) {
         WasmCodeBuilder c = fn.code();
         c.localGet(0).refTest(ts.boxIntType).if_().i32Const(2).return_().end();
         c.localGet(0).refTest(ts.boxDoubleType).if_().i32Const(5).return_().end();
         c.localGet(0).refTest(ts.boxLongType).if_().i32Const(3).return_().end();
         c.localGet(0).refTest(ts.boxFloatType).if_().i32Const(4).return_().end();
+        c.localGet(0).refTest(ts.boxFloat16Type).if_().i32Const(6).return_().end();
+        c.localGet(0).refTest(ts.boxBFloat16Type).if_().i32Const(7).return_().end();
         c.localGet(0).refTest(ts.boxShortType).if_().i32Const(1).return_().end();
         c.localGet(0).refTest(ts.boxByteType).if_().i32Const(0).return_().end();
         c.i32Const(-1);
@@ -1093,6 +1147,24 @@ final class WasmNumericRuntimeGen {
         emitUnboxBranch(c, ts.boxShortType, WasmInstr.SimpleOp.I64_EXTEND_I32_S, false);
         emitUnboxBranch(c, ts.boxByteType, WasmInstr.SimpleOp.I64_EXTEND_I32_S, false);
         emitUnboxBranch(c, ts.boxDoubleType, WasmInstr.SimpleOp.I64_TRUNC_SAT_F64_S, false);
+        c.block(WasmValType.ref(ts.anyType))
+                .localGet(0)
+                .brOnCastFail(0, false, false, ts.anyType, ts.boxFloat16Type)
+                .structGet(ts.boxFloat16Type, 0)
+                .call(rt.fnF16ToF32)
+                .op(WasmInstr.SimpleOp.I64_TRUNC_SAT_F32_S)
+                .return_()
+                .end()
+                .drop();
+        c.block(WasmValType.ref(ts.anyType))
+                .localGet(0)
+                .brOnCastFail(0, false, false, ts.anyType, ts.boxBFloat16Type)
+                .structGet(ts.boxBFloat16Type, 0)
+                .call(rt.fnBf16ToF32)
+                .op(WasmInstr.SimpleOp.I64_TRUNC_SAT_F32_S)
+                .return_()
+                .end()
+                .drop();
         c.localGet(0)
                 .refCast(ts.boxFloatType)
                 .structGet(ts.boxFloatType, 0)
@@ -1105,6 +1177,8 @@ final class WasmNumericRuntimeGen {
         emitUnboxBranch(c, ts.boxIntType, WasmInstr.SimpleOp.F64_CONVERT_I32_S, false);
         emitUnboxBranch(c, ts.boxLongType, WasmInstr.SimpleOp.F64_CONVERT_I64_S, false);
         emitUnboxBranch(c, ts.boxFloatType, WasmInstr.SimpleOp.F64_PROMOTE_F32, false);
+        emitUnboxHalfAsF64Branch(c, ts.boxFloat16Type, rt.fnF16ToF32, false);
+        emitUnboxHalfAsF64Branch(c, ts.boxBFloat16Type, rt.fnBf16ToF32, false);
         emitUnboxBranch(c, ts.boxShortType, WasmInstr.SimpleOp.F64_CONVERT_I32_S, false);
         c.localGet(0)
                 .refCast(ts.boxByteType)
@@ -1124,6 +1198,30 @@ final class WasmNumericRuntimeGen {
                 .localGet(0)
                 .return_()
                 .end();
+        // Half-floats (rank 6/7) only widen to float (4) or double (5).
+        c.localGet(r).i32Const(6).op(WasmInstr.SimpleOp.I32_GE_S).if_();
+        c.localGet(1)
+                .i32Const(4)
+                .op(WasmInstr.SimpleOp.I32_EQ)
+                .if_()
+                .localGet(0)
+                .refAsNonNull()
+                .call(rt.fnNumAsDouble)
+                .op(WasmInstr.SimpleOp.F32_DEMOTE_F64)
+                .call(rt.fnBoxFloat)
+                .return_()
+                .end();
+        c.localGet(1)
+                .i32Const(5)
+                .op(WasmInstr.SimpleOp.I32_EQ)
+                .if_()
+                .localGet(0)
+                .refAsNonNull()
+                .call(rt.fnNumAsDouble)
+                .call(rt.fnBoxDouble)
+                .return_()
+                .end();
+        c.localGet(0).return_().end();
         // A value already as wide as the target is kept: a widening never narrows (a type
         // variable member's value may be wider than the site's rank).
         c.localGet(r).localGet(1).op(WasmInstr.SimpleOp.I32_GE_S).if_().localGet(0).return_().end();

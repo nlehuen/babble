@@ -493,3 +493,23 @@ def x: int(> 10, < 5) = 7
 def x: int(>= 5, <= 10) = 7
 x
 ```
+
+## E0242: Invalid half-precision float operation
+
+`float16` (IEEE-754 binary16) and `bfloat16` (Brain float16) cannot be mixed implicitly in arithmetic without an explicit conversion (`float16(x)`, `bfloat16(x)`, or `float(x)`), and contextual numeric literals adapted to `float16` must fit within its finite range (`-65504.0` to `65504.0`).
+
+### Failing example
+
+```babble fail=E0242
+def a: float16 = 1.0f16
+def b: bfloat16 = 2.0bf16
+a + b
+```
+
+### Fixed example
+
+```babble ok
+def a: float16 = 1.0f16
+def b: bfloat16 = 2.0bf16
+float(a) + float(b)
+```

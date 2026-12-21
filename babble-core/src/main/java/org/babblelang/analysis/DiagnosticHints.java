@@ -21,8 +21,25 @@ import org.babblelang.parser.BabbleParser;
 public final class DiagnosticHints {
     private static final List<String> BUILTIN_TYPES =
             List.of(
-                    "any", "bool", "byte", "char", "double", "float", "int", "long", "null",
-                    "short", "string", "list", "set", "map", "array", "tuple", "range");
+                    "any",
+                    "bool",
+                    "byte",
+                    "char",
+                    "double",
+                    "float",
+                    "int",
+                    "long",
+                    "null",
+                    "short",
+                    "float16",
+                    "bfloat16",
+                    "string",
+                    "list",
+                    "set",
+                    "map",
+                    "array",
+                    "tuple",
+                    "range");
 
     private static final List<String> BUILTIN_NAMES =
             List.of(
@@ -600,6 +617,10 @@ public final class DiagnosticHints {
         }
         if (message.contains("type argument") && message.contains("expected")) {
             return DiagnosticCode.E0204;
+        }
+        if (startsWithAny(
+                message, "Cannot mix float16 and bfloat16", "Float16 literal overflows")) {
+            return DiagnosticCode.E0242;
         }
         if (startsWithAny(
                 message,

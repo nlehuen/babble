@@ -146,6 +146,8 @@ export def BK_LONG: int = 4
 export def BK_FLOAT: int = 5
 export def BK_DOUBLE: int = 6
 export def BK_OTHER_BUILTIN: int = 7
+export def BK_FLOAT16: int = 8
+export def BK_BFLOAT16: int = 9
 
 export def classifyBuiltinType = fn (name: string): int -> (
     match name
@@ -153,6 +155,8 @@ export def classifyBuiltinType = fn (name: string): int -> (
         case "short" then (BK_SHORT)
         case "int" then (BK_INT)
         case "long" then (BK_LONG)
+        case "float16" then (BK_FLOAT16)
+        case "bfloat16" then (BK_BFLOAT16)
         case "float" then (BK_FLOAT)
         case "double" then (BK_DOUBLE)
         case "bool" or "char" or "string" or "any" or "null" or "void" or "nothing" or "list" or
@@ -584,6 +588,20 @@ export def LongLit = record (
     text: string,
     span: Span,
     parsed: long = 0L,
+    valid: bool = false
+) implements Expr
+
+export def Float16Lit = record (
+    text: string,
+    span: Span,
+    parsed: float16 = 0.0f16,
+    valid: bool = false
+) implements Expr
+
+export def BFloat16Lit = record (
+    text: string,
+    span: Span,
+    parsed: bfloat16 = 0.0bf16,
     valid: bool = false
 ) implements Expr
 

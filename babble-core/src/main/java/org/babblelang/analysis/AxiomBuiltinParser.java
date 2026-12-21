@@ -395,6 +395,8 @@ final class AxiomBuiltinParser {
                             case "short" -> Type.SHORT;
                             case "int" -> Type.INT;
                             case "long" -> Type.LONG;
+                            case "float16" -> Type.FLOAT16;
+                            case "bfloat16" -> Type.BFLOAT16;
                             case "float" -> Type.FLOAT;
                             case "double" -> Type.DOUBLE;
                             case "bool" -> Type.BOOL;

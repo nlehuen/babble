@@ -113,6 +113,12 @@ public final class ENode {
         if (v instanceof Float f) {
             return Integer.hashCode(Float.floatToRawIntBits(f));
         }
+        if (v instanceof org.babblelang.runtime.jvm.Float16 f16) {
+            return Short.hashCode(f16.rawBits());
+        }
+        if (v instanceof org.babblelang.runtime.jvm.BFloat16 bf16) {
+            return Short.hashCode(bf16.rawBits());
+        }
         return Objects.hashCode(v);
     }
 
@@ -128,6 +134,14 @@ public final class ENode {
         }
         if (a instanceof Float fa && b instanceof Float fb) {
             return Float.floatToRawIntBits(fa) == Float.floatToRawIntBits(fb);
+        }
+        if (a instanceof org.babblelang.runtime.jvm.Float16 fa
+                && b instanceof org.babblelang.runtime.jvm.Float16 fb) {
+            return fa.rawBits() == fb.rawBits();
+        }
+        if (a instanceof org.babblelang.runtime.jvm.BFloat16 ba
+                && b instanceof org.babblelang.runtime.jvm.BFloat16 bb) {
+            return ba.rawBits() == bb.rawBits();
         }
         return a.equals(b);
     }
@@ -312,7 +326,7 @@ public final class ENode {
     }
 
     public boolean isFloating() {
-        return kind == PrimitiveKind.FLOAT || kind == PrimitiveKind.DOUBLE;
+        return kind.isFloating();
     }
 
     public Long asIntegralLong() {

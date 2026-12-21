@@ -162,10 +162,12 @@ final class EqualityAndTestChecks {
         if (expr == null) {
             return false;
         }
-        if (type != Type.DOUBLE
-                && type != Type.FLOAT
+        if (!Type.isFloatingScalar(type)
                 && !(type instanceof Type.JavaInstance ji
-                        && (ji.type() == Double.class || ji.type() == Float.class))) {
+                        && (ji.type() == Double.class
+                                || ji.type() == Float.class
+                                || ji.type() == org.babblelang.runtime.jvm.Float16.class
+                                || ji.type() == org.babblelang.runtime.jvm.BFloat16.class))) {
             return false;
         }
         ParserRuleContext cur = unwrapParens(expr);
@@ -176,12 +178,21 @@ final class EqualityAndTestChecks {
         if (lit instanceof Float f && Float.isNaN(f)) {
             return true;
         }
+        if (lit instanceof org.babblelang.runtime.jvm.Float16 f16 && f16.isNaN()) {
+            return true;
+        }
+        if (lit instanceof org.babblelang.runtime.jvm.BFloat16 bf16 && bf16.isNaN()) {
+            return true;
+        }
         if (cur instanceof BabbleParser.SelectorContext sel) {
             String member = ScopeAnalysis.selectorName(sel);
             if ("NaN".equals(member) && sel.nonOrExpr() != null) {
                 Type recv = checker.walk.types.get(sel.nonOrExpr());
                 if (recv instanceof Type.JavaClassValue jc
-                        && (jc.type() == Double.class || jc.type() == Float.class)) {
+                        && (jc.type() == Double.class
+                                || jc.type() == Float.class
+                                || jc.type() == org.babblelang.runtime.jvm.Float16.class
+                                || jc.type() == org.babblelang.runtime.jvm.BFloat16.class)) {
                     return true;
                 }
             }

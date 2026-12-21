@@ -1,5 +1,25 @@
 # Curated axioms for org.babblelang.runtime.jvm (BIP031-I1)
 
+axiom org.babblelang.runtime.jvm.BFloat16: class notnull immutable (
+    def byteValue: fn nothrow (): byte
+    def compareTo: fn nothrow (other: org.babblelang.runtime.jvm.BFloat16!): int
+    def doubleValue: fn nothrow (): double
+    def equals: fn nothrow (obj: any?): bool
+    def floatValue: fn nothrow (): float
+    def hashCode: fn nothrow (): int
+    def intValue: fn nothrow (): int
+    def isInfinite: fn nothrow (): bool
+    def isNaN: fn nothrow (): bool
+    def longValue: fn nothrow (): long
+    def rawBits: fn nothrow (): short
+    def shortValue: fn nothrow (): short
+    def toString: fn nothrow (): string!
+) static (
+    def fromBits: fn nothrow (bits: short): org.babblelang.runtime.jvm.BFloat16!
+    def fromDouble: fn nothrow (value: double): org.babblelang.runtime.jvm.BFloat16!
+    def fromFloat: fn nothrow (value: float): org.babblelang.runtime.jvm.BFloat16!
+)
+
 axiom org.babblelang.runtime.jvm.CharRange: class notnull immutable (
     def contains: fn nothrow (value: any?): bool
     def containsChar: fn nothrow (value: char): bool
@@ -74,6 +94,26 @@ axiom org.babblelang.runtime.jvm.EnumRange of T: class notnull immutable (
 ) static (
     def of: fn of T nothrow fresh (values: shared list! of T, startOrdinal: int, endOrdinal: int, inclusive: bool): org.babblelang.runtime.jvm.EnumRange! of T
     def of: fn of T fresh (values: shared list! of T, startOrdinal: int, endOrdinal: int, inclusive: bool, step: int): org.babblelang.runtime.jvm.EnumRange! of T
+)
+
+axiom org.babblelang.runtime.jvm.Float16: class notnull immutable (
+    def byteValue: fn nothrow (): byte
+    def compareTo: fn nothrow (other: org.babblelang.runtime.jvm.Float16!): int
+    def doubleValue: fn nothrow (): double
+    def equals: fn nothrow (obj: any?): bool
+    def floatValue: fn nothrow (): float
+    def hashCode: fn nothrow (): int
+    def intValue: fn nothrow (): int
+    def isInfinite: fn nothrow (): bool
+    def isNaN: fn nothrow (): bool
+    def longValue: fn nothrow (): long
+    def rawBits: fn nothrow (): short
+    def shortValue: fn nothrow (): short
+    def toString: fn nothrow (): string!
+) static (
+    def fromBits: fn nothrow (bits: short): org.babblelang.runtime.jvm.Float16!
+    def fromDouble: fn nothrow (value: double): org.babblelang.runtime.jvm.Float16!
+    def fromFloat: fn nothrow (value: float): org.babblelang.runtime.jvm.Float16!
 )
 
 axiom org.babblelang.runtime.jvm.IntRange of T: class notnull immutable (

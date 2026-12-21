@@ -723,6 +723,10 @@ final class HirEmitter {
         PrimitiveKind from = cv.operand().meta().kind();
         PrimitiveKind to = cv.targetKind();
         emitAs(cv.operand(), from);
+        if (from.isHalfFloat()) {
+            emitPrimitiveWidening(ctx.mv, from, PrimitiveKind.FLOAT);
+            from = PrimitiveKind.FLOAT;
+        }
         ConstantPool.pushString(ctx.mv, cv.checkedArgText());
         ctx.line(cv.meta().line());
         String methodName = "check" + convSuffix(from) + "To" + convSuffix(to);
@@ -753,9 +757,58 @@ final class HirEmitter {
         if (from == to) {
             return;
         }
-        if (from == PrimitiveKind.FLOAT) {
-            mv.insn(Opcode.F2D);
+        if (to == PrimitiveKind.FLOAT16 || to == PrimitiveKind.BFLOAT16) {
+            String owner = to == PrimitiveKind.FLOAT16 ? FLOAT16 : BFLOAT16;
+            if (from == PrimitiveKind.DOUBLE) {
+                mv.invokestatic(owner, "fromDoubleBits", "(D)S");
+            } else if (from == PrimitiveKind.LONG) {
+                mv.insn(Opcode.L2D);
+                mv.invokestatic(owner, "fromDoubleBits", "(D)S");
+            } else if (from == PrimitiveKind.INT) {
+                mv.insn(Opcode.I2D);
+                mv.invokestatic(owner, "fromDoubleBits", "(D)S");
+            } else if (from == PrimitiveKind.FLOAT) {
+                mv.invokestatic(owner, "fromFloatBits", "(F)S");
+            } else if (from.isHalfFloat()) {
+                emitPrimitiveWidening(mv, from, PrimitiveKind.FLOAT);
+                mv.invokestatic(owner, "fromFloatBits", "(F)S");
+            } else {
+                // BYTE, SHORT, CHAR -> exact in float
+                mv.insn(Opcode.I2F);
+                mv.invokestatic(owner, "fromFloatBits", "(F)S");
+            }
             return;
+        }
+        if (from.isHalfFloat()) {
+            emitPrimitiveWidening(mv, from, PrimitiveKind.FLOAT);
+            from = PrimitiveKind.FLOAT;
+            if (to == PrimitiveKind.FLOAT) {
+                return;
+            }
+        }
+        if (from == PrimitiveKind.FLOAT) {
+            if (to == PrimitiveKind.DOUBLE) {
+                mv.insn(Opcode.F2D);
+                return;
+            }
+            if (to == PrimitiveKind.LONG) {
+                mv.insn(Opcode.F2L);
+                return;
+            }
+            mv.insn(Opcode.F2I);
+            from = PrimitiveKind.INT;
+        }
+        if (from == PrimitiveKind.DOUBLE) {
+            if (to == PrimitiveKind.FLOAT) {
+                mv.insn(Opcode.D2F);
+                return;
+            }
+            if (to == PrimitiveKind.LONG) {
+                mv.insn(Opcode.D2L);
+                return;
+            }
+            mv.insn(Opcode.D2I);
+            from = PrimitiveKind.INT;
         }
         if (from == PrimitiveKind.LONG) {
             if (to == PrimitiveKind.FLOAT) {

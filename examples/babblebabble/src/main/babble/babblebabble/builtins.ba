@@ -457,7 +457,7 @@ export def createGlobalEnv = fn io (
     env.defineLocal("exception", vals.NativeVal("exception", ExceptionCtorImpl()), true, false)
 
     # Scalar conversions
-    for sc in list("byte", "short", "int", "long", "float", "double", "bool", "char", "string") do (
+    for sc in list("byte", "short", "int", "long", "float16", "bfloat16", "float", "double", "bool", "char", "string") do (
         env.defineLocal(sc, vals.NativeVal(sc, ConvertImpl(sc)), true, false)
     )
 

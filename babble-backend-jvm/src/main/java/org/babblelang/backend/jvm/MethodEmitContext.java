@@ -277,7 +277,7 @@ final class MethodEmitContext {
 
     private static int slotCategory(PrimitiveKind kind) {
         return switch (kind) {
-            case BYTE, SHORT, INT, BOOL, CHAR -> 0;
+            case BYTE, SHORT, FLOAT16, BFLOAT16, INT, BOOL, CHAR -> 0;
             case FLOAT -> 1;
             case NONE -> 2;
             case LONG -> 3;

@@ -137,7 +137,10 @@ public final class Types {
             }
             // Only integral widening (byte -> int, char -> long, ...) keeps the value exact.
             return JavaTypes.isWidening(value.getClass(), javaClass)
-                    && !(value instanceof Float || value instanceof Double)
+                    && !(value instanceof Float
+                            || value instanceof Double
+                            || value instanceof Float16
+                            || value instanceof BFloat16)
                     && contains(longValue(value));
         }
 
@@ -450,6 +453,8 @@ public final class Types {
             case "short" -> new Builtin(display, Short.class);
             case "int" -> new Builtin(display, Integer.class);
             case "long" -> new Builtin(display, Long.class);
+            case "float16" -> new Builtin(display, Float16.class);
+            case "bfloat16" -> new Builtin(display, BFloat16.class);
             case "float" -> new Builtin(display, Float.class);
             case "double" -> new Builtin(display, Double.class);
             case "bool" -> new Builtin(display, Boolean.class);
@@ -587,6 +592,12 @@ public final class Types {
         if (value instanceof Long) {
             return "long";
         }
+        if (value instanceof Float16) {
+            return "float16";
+        }
+        if (value instanceof BFloat16) {
+            return "bfloat16";
+        }
         if (value instanceof Float) {
             return "float";
         }
@@ -635,6 +646,8 @@ public final class Types {
                     Map.entry(Short.class, "short?"),
                     Map.entry(Integer.class, "int?"),
                     Map.entry(Long.class, "long?"),
+                    Map.entry(Float16.class, "float16"),
+                    Map.entry(BFloat16.class, "bfloat16"),
                     Map.entry(Float.class, "float?"),
                     Map.entry(Double.class, "double?"),
                     Map.entry(Boolean.class, "bool?"),

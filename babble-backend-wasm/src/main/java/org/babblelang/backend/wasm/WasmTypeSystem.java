@@ -33,6 +33,8 @@ public final class WasmTypeSystem {
     public final int shortCellType;
     public final int intCellType;
     public final int longCellType;
+    public final int float16CellType;
+    public final int bfloat16CellType;
     public final int floatCellType;
     public final int doubleCellType;
     public final int boolCellType;
@@ -47,6 +49,8 @@ public final class WasmTypeSystem {
     public final int boxShortType;
     public final int boxIntType;
     public final int boxLongType;
+    public final int boxFloat16Type;
+    public final int boxBFloat16Type;
     public final int boxFloatType;
     public final int boxDoubleType;
     public final int boxBoolType;
@@ -58,6 +62,8 @@ public final class WasmTypeSystem {
     public final int shortArrayType;
     public final int intArrayType;
     public final int longArrayType;
+    public final int float16ArrayType;
+    public final int bfloat16ArrayType;
     public final int floatArrayType;
     public final int doubleArrayType;
     public final int boolArrayType;
@@ -164,6 +170,22 @@ public final class WasmTypeSystem {
                         List.of(
                                 field("v", WasmValType.I64, true),
                                 field("defined", WasmValType.I32, true)));
+        this.float16CellType =
+                module.addStructType(
+                        "Float16Cell",
+                        true,
+                        -1,
+                        List.of(
+                                field("v", WasmValType.I32, true),
+                                field("defined", WasmValType.I32, true)));
+        this.bfloat16CellType =
+                module.addStructType(
+                        "BFloat16Cell",
+                        true,
+                        -1,
+                        List.of(
+                                field("v", WasmValType.I32, true),
+                                field("defined", WasmValType.I32, true)));
         this.floatCellType =
                 module.addStructType(
                         "FloatCell",
@@ -206,6 +228,8 @@ public final class WasmTypeSystem {
         this.boxShortType = module.reserveTypeIndex();
         this.boxIntType = module.reserveTypeIndex();
         this.boxLongType = module.reserveTypeIndex();
+        this.boxFloat16Type = module.reserveTypeIndex();
+        this.boxBFloat16Type = module.reserveTypeIndex();
         this.boxFloatType = module.reserveTypeIndex();
         this.boxDoubleType = module.reserveTypeIndex();
         this.boxBoolType = module.reserveTypeIndex();
@@ -217,6 +241,8 @@ public final class WasmTypeSystem {
         this.shortArrayType = module.reserveTypeIndex();
         this.intArrayType = module.reserveTypeIndex();
         this.longArrayType = module.reserveTypeIndex();
+        this.float16ArrayType = module.reserveTypeIndex();
+        this.bfloat16ArrayType = module.reserveTypeIndex();
         this.floatArrayType = module.reserveTypeIndex();
         this.doubleArrayType = module.reserveTypeIndex();
         this.boolArrayType = module.reserveTypeIndex();
@@ -303,6 +329,8 @@ public final class WasmTypeSystem {
         rec.add(boxSub(boxShortType, "BoxShort", WasmValType.I32));
         rec.add(boxSub(boxIntType, "BoxInt", WasmValType.I32));
         rec.add(boxSub(boxLongType, "BoxLong", WasmValType.I64));
+        rec.add(boxSub(boxFloat16Type, "BoxFloat16", WasmValType.I32));
+        rec.add(boxSub(boxBFloat16Type, "BoxBFloat16", WasmValType.I32));
         rec.add(boxSub(boxFloatType, "BoxFloat", WasmValType.F32));
         rec.add(boxSub(boxDoubleType, "BoxDouble", WasmValType.F64));
         rec.add(boxSub(boxBoolType, "BoxBool", WasmValType.I32));
@@ -347,6 +375,8 @@ public final class WasmTypeSystem {
         rec.add(arrayWrapSub(shortArrayType, "ShortArray", refTypeDesc, i16ArrType));
         rec.add(arrayWrapSub(intArrayType, "IntArray", refTypeDesc, i32ArrType));
         rec.add(arrayWrapSub(longArrayType, "LongArray", refTypeDesc, i64ArrType));
+        rec.add(arrayWrapSub(float16ArrayType, "Float16Array", refTypeDesc, i16ArrType));
+        rec.add(arrayWrapSub(bfloat16ArrayType, "BFloat16Array", refTypeDesc, i16ArrType));
         rec.add(arrayWrapSub(floatArrayType, "FloatArray", refTypeDesc, f32ArrType));
         rec.add(arrayWrapSub(doubleArrayType, "DoubleArray", refTypeDesc, f64ArrType));
         rec.add(arrayWrapSub(boolArrayType, "BoolArray", refTypeDesc, i8ArrType));
@@ -806,6 +836,8 @@ public final class WasmTypeSystem {
                 shortArrayType,
                 intArrayType,
                 longArrayType,
+                float16ArrayType,
+                bfloat16ArrayType,
                 floatArrayType,
                 doubleArrayType,
                 boolArrayType,
@@ -838,7 +870,7 @@ public final class WasmTypeSystem {
             return anyRef();
         }
         return switch (kind) {
-            case BYTE, SHORT, INT, BOOL, CHAR -> WasmValType.I32;
+            case BYTE, SHORT, FLOAT16, BFLOAT16, INT, BOOL, CHAR -> WasmValType.I32;
             case LONG -> WasmValType.I64;
             case FLOAT -> WasmValType.F32;
             case DOUBLE -> WasmValType.F64;
@@ -852,6 +884,8 @@ public final class WasmTypeSystem {
             case SHORT -> boxShortType;
             case INT -> boxIntType;
             case LONG -> boxLongType;
+            case FLOAT16 -> boxFloat16Type;
+            case BFLOAT16 -> boxBFloat16Type;
             case FLOAT -> boxFloatType;
             case DOUBLE -> boxDoubleType;
             case BOOL -> boxBoolType;
@@ -869,6 +903,8 @@ public final class WasmTypeSystem {
             case SHORT -> shortCellType;
             case INT -> intCellType;
             case LONG -> longCellType;
+            case FLOAT16 -> float16CellType;
+            case BFLOAT16 -> bfloat16CellType;
             case FLOAT -> floatCellType;
             case DOUBLE -> doubleCellType;
             case BOOL -> boolCellType;

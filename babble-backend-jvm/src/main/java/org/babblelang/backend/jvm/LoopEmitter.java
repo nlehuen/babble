@@ -400,7 +400,7 @@ final class LoopEmitter {
                         case FLOAT -> Opcode.FALOAD;
                         case DOUBLE -> Opcode.DALOAD;
                         case CHAR -> Opcode.CALOAD;
-                        case NONE -> Opcode.AALOAD;
+                        case FLOAT16, BFLOAT16, NONE -> Opcode.AALOAD;
                     };
             mv.insn(aload);
         } else {
@@ -746,7 +746,12 @@ final class LoopEmitter {
             String desc =
                     "(L" + CALLABLE + ";L" + CALL_SITE + ";)" + jvmDescriptor(sig.returnKind());
             c.line(lineNumber);
-            mv.invokedynamic("typedCall", desc, TYPED_CALL_BOOTSTRAP);
+            String halfTags = halfCallTags(new PrimitiveKind[0], sig.returnKind());
+            if (halfTags != null) {
+                mv.invokedynamic("typedCallTagged", desc, TYPED_CALL_TAGGED_BOOTSTRAP, 0, halfTags);
+            } else {
+                mv.invokedynamic("typedCall", desc, TYPED_CALL_BOOTSTRAP);
+            }
             c.stackKind = sig.returnKind();
         } else {
             mv.aconst_null();

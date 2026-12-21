@@ -867,6 +867,12 @@ public final class WasmCallEmitter {
             case "long" -> {
                 return emitDirectConv(args, call, ops.fnConvLong, PrimitiveKind.LONG);
             }
+            case "float16" -> {
+                return emitDirectConv(args, call, ops.fnConvFloat16, PrimitiveKind.FLOAT16);
+            }
+            case "bfloat16" -> {
+                return emitDirectConv(args, call, ops.fnConvBFloat16, PrimitiveKind.BFLOAT16);
+            }
             case "float" -> {
                 return emitDirectConv(args, call, ops.fnConvFloat, PrimitiveKind.FLOAT);
             }

@@ -209,6 +209,8 @@ final class WasmObjectOpHooks {
                             .i32Const(3)
                             .op(WasmInstr.SimpleOp.I32_LE_S)
                             .op(WasmInstr.SimpleOp.I32_AND);
+            case FLOAT16 -> c.localGet(localIdx).refTest(ts.boxFloat16Type);
+            case BFLOAT16 -> c.localGet(localIdx).refTest(ts.boxBFloat16Type);
             case FLOAT ->
                     c.localGet(localIdx)
                             .call(rt.fnNumRank)
@@ -216,8 +218,8 @@ final class WasmObjectOpHooks {
                             .op(WasmInstr.SimpleOp.I32_GE_S)
                             .localGet(localIdx)
                             .call(rt.fnNumRank)
-                            .i32Const(4)
-                            .op(WasmInstr.SimpleOp.I32_LE_S)
+                            .i32Const(5)
+                            .op(WasmInstr.SimpleOp.I32_NE)
                             .op(WasmInstr.SimpleOp.I32_AND);
             case DOUBLE ->
                     c.localGet(localIdx)

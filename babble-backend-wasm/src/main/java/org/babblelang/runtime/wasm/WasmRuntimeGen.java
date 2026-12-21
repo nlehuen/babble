@@ -86,6 +86,8 @@ public final class WasmRuntimeGen {
     public final int fnBoxShort;
     public final int fnBoxInt;
     public final int fnBoxLong;
+    public final int fnBoxFloat16;
+    public final int fnBoxBFloat16;
     public final int fnBoxFloat;
     public final int fnBoxDouble;
     public final int fnBoxBool;
@@ -95,7 +97,15 @@ public final class WasmRuntimeGen {
     public final int fnUnboxShort;
     public final int fnUnboxInt;
     public final int fnUnboxLong;
+    public final int fnUnboxFloat16;
+    public final int fnUnboxBFloat16;
     public final int fnUnboxFloat;
+    public final int fnF16ToF32;
+    public final int fnF32ToF16;
+    public final int fnF64ToF16;
+    public final int fnBf16ToF32;
+    public final int fnF32ToBf16;
+    public final int fnF64ToBf16;
     public final int fnUnboxDouble;
     public final int fnUnboxBool;
     public final int fnUnboxChar;
@@ -490,6 +500,16 @@ public final class WasmRuntimeGen {
                         "box_long",
                         ts.internFuncType(List.of(WasmValType.I64), List.of(refAny)),
                         List.of("v"));
+        WasmModule.FuncDef dBoxFloat16 =
+                mod.addFunction(
+                        "box_float16",
+                        ts.internFuncType(List.of(WasmValType.I32), List.of(refAny)),
+                        List.of("v"));
+        WasmModule.FuncDef dBoxBFloat16 =
+                mod.addFunction(
+                        "box_bfloat16",
+                        ts.internFuncType(List.of(WasmValType.I32), List.of(refAny)),
+                        List.of("v"));
         WasmModule.FuncDef dBoxFloat =
                 mod.addFunction(
                         "box_float",
@@ -535,6 +555,26 @@ public final class WasmRuntimeGen {
                         ts.internFuncType(
                                 List.of(refAnyNull, WasmValType.I32), List.of(WasmValType.I64)),
                         List.of("v", "line"));
+        WasmModule.FuncDef dUnboxFloat16 =
+                mod.addFunction(
+                        "unbox_float16",
+                        ts.internFuncType(
+                                List.of(refAnyNull, WasmValType.I32), List.of(WasmValType.I32)),
+                        List.of("v", "line"));
+        WasmModule.FuncDef dUnboxBFloat16 =
+                mod.addFunction(
+                        "unbox_bfloat16",
+                        ts.internFuncType(
+                                List.of(refAnyNull, WasmValType.I32), List.of(WasmValType.I32)),
+                        List.of("v", "line"));
+        WasmModule.FuncDef dF16ToF32 = WasmHalfFloatRuntimeGen.addF16ToF32(mod, ts, "f16_to_f32");
+        WasmModule.FuncDef dF32ToF16 = WasmHalfFloatRuntimeGen.addF32ToHalf(mod, ts, "f32_to_f16");
+        WasmModule.FuncDef dF64ToF16 = WasmHalfFloatRuntimeGen.addF64ToHalf(mod, ts, "f64_to_f16");
+        WasmModule.FuncDef dBf16ToF32 = WasmHalfFloatRuntimeGen.addF16ToF32(mod, ts, "bf16_to_f32");
+        WasmModule.FuncDef dF32ToBf16 =
+                WasmHalfFloatRuntimeGen.addF32ToHalf(mod, ts, "f32_to_bf16");
+        WasmModule.FuncDef dF64ToBf16 =
+                WasmHalfFloatRuntimeGen.addF64ToHalf(mod, ts, "f64_to_bf16");
         WasmModule.FuncDef dUnboxFloat =
                 mod.addFunction(
                         "unbox_float",
@@ -717,6 +757,8 @@ public final class WasmRuntimeGen {
         this.fnBoxShort = dBoxShort.funcIndex();
         this.fnBoxInt = dBoxInt.funcIndex();
         this.fnBoxLong = dBoxLong.funcIndex();
+        this.fnBoxFloat16 = dBoxFloat16.funcIndex();
+        this.fnBoxBFloat16 = dBoxBFloat16.funcIndex();
         this.fnBoxFloat = dBoxFloat.funcIndex();
         this.fnBoxDouble = dBoxDouble.funcIndex();
         this.fnBoxBool = dBoxBool.funcIndex();
@@ -726,7 +768,15 @@ public final class WasmRuntimeGen {
         this.fnUnboxShort = dUnboxShort.funcIndex();
         this.fnUnboxInt = dUnboxInt.funcIndex();
         this.fnUnboxLong = dUnboxLong.funcIndex();
+        this.fnUnboxFloat16 = dUnboxFloat16.funcIndex();
+        this.fnUnboxBFloat16 = dUnboxBFloat16.funcIndex();
         this.fnUnboxFloat = dUnboxFloat.funcIndex();
+        this.fnF16ToF32 = dF16ToF32.funcIndex();
+        this.fnF32ToF16 = dF32ToF16.funcIndex();
+        this.fnF64ToF16 = dF64ToF16.funcIndex();
+        this.fnBf16ToF32 = dBf16ToF32.funcIndex();
+        this.fnF32ToBf16 = dF32ToBf16.funcIndex();
+        this.fnF64ToBf16 = dF64ToBf16.funcIndex();
         this.fnUnboxDouble = dUnboxDouble.funcIndex();
         this.fnUnboxBool = dUnboxBool.funcIndex();
         this.fnUnboxChar = dUnboxChar.funcIndex();
@@ -767,6 +817,18 @@ public final class WasmRuntimeGen {
         numericGen.emitFloatToStr(dFloatToStr);
         numericGen.emitCharToStr(dCharToStr);
         numericGen.emitParseLong(dParseLong);
+
+        WasmHalfFloatRuntimeGen halfGen = new WasmHalfFloatRuntimeGen(this, ts);
+        halfGen.emitF16ToF32(dF16ToF32);
+        halfGen.emitF32ToF16(dF32ToF16);
+        halfGen.emitF64ToF16(dF64ToF16);
+        halfGen.emitBf16ToF32(dBf16ToF32);
+        halfGen.emitF32ToBf16(dF32ToBf16);
+        halfGen.emitF64ToBf16(dF64ToBf16);
+        halfGen.emitBoxHalf(dBoxFloat16, ts.boxFloat16Type);
+        halfGen.emitBoxHalf(dBoxBFloat16, ts.boxBFloat16Type);
+        halfGen.emitUnboxHalf(dUnboxFloat16, ts.boxFloat16Type, "float16");
+        halfGen.emitUnboxHalf(dUnboxBFloat16, ts.boxBFloat16Type, "bfloat16");
 
         numericGen.emitBoxByte(dBoxByte);
         numericGen.emitSimpleBox(dBoxShort, ts.boxShortType, WasmInstr.SimpleOp.I32_EXTEND16_S);
@@ -1063,6 +1125,8 @@ public final class WasmRuntimeGen {
             case SHORT -> fnBoxShort;
             case INT -> fnBoxInt;
             case LONG -> fnBoxLong;
+            case FLOAT16 -> fnBoxFloat16;
+            case BFLOAT16 -> fnBoxBFloat16;
             case FLOAT -> fnBoxFloat;
             case DOUBLE -> fnBoxDouble;
             case BOOL -> fnBoxBool;
@@ -1077,6 +1141,8 @@ public final class WasmRuntimeGen {
             case SHORT -> fnUnboxShort;
             case INT -> fnUnboxInt;
             case LONG -> fnUnboxLong;
+            case FLOAT16 -> fnUnboxFloat16;
+            case BFLOAT16 -> fnUnboxBFloat16;
             case FLOAT -> fnUnboxFloat;
             case DOUBLE -> fnUnboxDouble;
             case BOOL -> fnUnboxBool;

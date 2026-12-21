@@ -3,13 +3,17 @@
 axiom affiche: fn io (values: any?..., to: java.lang.Appendable = ...): void
 axiom afficherc: fn io (values: any?..., to: java.lang.Appendable = ...): void
 axiom assert: fn (c: bool, message: any? = ...): bool
+axiom bfloat16: overload (
+    fn nothrow (value: byte | short | int | long | float16 | bfloat16 | float | double): bfloat16,
+    fn (value: byte | short | int | long | float16 | bfloat16 | float | double | java.lang.Number | string): bfloat16
+)
 axiom bool: overload (
     fn nothrow (value: bool): bool,
     fn (value: bool | string): bool
 )
 axiom byte: overload (
     fn nothrow (value: byte): byte,
-    fn (value: byte | short | int | long | float | double | java.lang.Number | char | string): byte
+    fn (value: byte | short | int | long | float16 | bfloat16 | float | double | java.lang.Number | char | string): byte
 )
 axiom char: overload (
     fn nothrow (value: char): char,
@@ -17,12 +21,16 @@ axiom char: overload (
 )
 axiom classof: fn nothrow (v: any?): shared any?
 axiom double: overload (
-    fn nothrow (value: byte | short | int | long | float | double): double,
+    fn nothrow (value: byte | short | int | long | float16 | bfloat16 | float | double): double,
     fn (value: any): double
 )
 axiom float: overload (
-    fn nothrow (value: byte | short | int | long | float | double): float,
-    fn (value: byte | short | int | long | float | double | java.lang.Number | string): float
+    fn nothrow (value: byte | short | int | long | float16 | bfloat16 | float | double): float,
+    fn (value: byte | short | int | long | float16 | bfloat16 | float | double | java.lang.Number | string): float
+)
+axiom float16: overload (
+    fn nothrow (value: byte | short | int | long | float16 | bfloat16 | float | double): float16,
+    fn (value: byte | short | int | long | float16 | bfloat16 | float | double | java.lang.Number | string): float16
 )
 axiom int: overload (
     fn nothrow (value: byte | short | char | int): int,
@@ -30,14 +38,14 @@ axiom int: overload (
 )
 axiom long: overload (
     fn nothrow (value: byte | short | char | int | long): long,
-    fn (value: byte | short | int | long | float | double | java.lang.Number | char | string): long
+    fn (value: byte | short | int | long | float16 | bfloat16 | float | double | java.lang.Number | char | string): long
 )
 axiom print: fn io threadsafe (values: any?..., to: java.lang.Appendable = ...): void
 axiom println: fn io threadsafe (values: any?..., to: java.lang.Appendable = ...): void
 axiom same: fn nothrow commutative (a: any?, b: any?): bool
 axiom short: overload (
     fn nothrow (value: byte | short): short,
-    fn (value: byte | short | int | long | float | double | java.lang.Number | char | string): short
+    fn (value: byte | short | int | long | float16 | bfloat16 | float | double | java.lang.Number | char | string): short
 )
 axiom string: fn (value: any?): string
 axiom suppose: fn (c: bool, message: any? = ...): bool

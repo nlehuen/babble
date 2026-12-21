@@ -517,6 +517,9 @@ final class MatchEmitter {
                 mv.aload(arrSlot);
                 ConstantPool.pushInt(mv, i);
                 mv.insn(loadOp);
+                if (ek.isHalfFloat()) {
+                    unboxOn(mv, ek);
+                }
                 storeKindOn(mv, ek, eSlot);
                 emitPatternTest(sd.elemPatterns().get(i), eSlot, ek, failLabel);
             }
@@ -560,7 +563,7 @@ final class MatchEmitter {
             case FLOAT -> Opcode.FALOAD;
             case DOUBLE -> Opcode.DALOAD;
             case CHAR -> Opcode.CALOAD;
-            case NONE -> Opcode.AALOAD;
+            case FLOAT16, BFLOAT16, NONE -> Opcode.AALOAD;
         };
     }
 
@@ -1042,6 +1045,20 @@ final class MatchEmitter {
         switch (kind) {
             case BYTE, SHORT, INT -> ConstantPool.pushInt(mv, n.intValue());
             case LONG -> mv.ldc(n.longValue());
+            case FLOAT16 ->
+                    ConstantPool.pushInt(
+                            mv,
+                            n instanceof org.babblelang.runtime.jvm.Float16 f16
+                                    ? f16.rawBits()
+                                    : org.babblelang.runtime.jvm.Float16.fromDoubleBits(
+                                            n.doubleValue()));
+            case BFLOAT16 ->
+                    ConstantPool.pushInt(
+                            mv,
+                            n instanceof org.babblelang.runtime.jvm.BFloat16 bf16
+                                    ? bf16.rawBits()
+                                    : org.babblelang.runtime.jvm.BFloat16.fromDoubleBits(
+                                            n.doubleValue()));
             case FLOAT -> mv.ldc(n.floatValue());
             case DOUBLE -> mv.ldc(n.doubleValue());
             default -> throw new IllegalStateException("Not numeric: " + kind);
@@ -1069,6 +1086,14 @@ final class MatchEmitter {
                 mv.ldc(l);
                 mv.invokestatic("java/lang/Long", "valueOf", "(J)Ljava/lang/Long;");
             }
+            case org.babblelang.runtime.jvm.Float16 f16 -> {
+                ConstantPool.pushInt(mv, f16.rawBits());
+                mv.invokestatic(FLOAT16, "fromBits", "(S)L" + FLOAT16 + ";");
+            }
+            case org.babblelang.runtime.jvm.BFloat16 bf16 -> {
+                ConstantPool.pushInt(mv, bf16.rawBits());
+                mv.invokestatic(BFLOAT16, "fromBits", "(S)L" + BFLOAT16 + ";");
+            }
             case Float f -> {
                 mv.ldc(f);
                 mv.invokestatic("java/lang/Float", "valueOf", "(F)Ljava/lang/Float;");
@@ -1094,6 +1119,14 @@ final class MatchEmitter {
                 mv.insn(Opcode.LCMP);
                 mv.ifne(failLabel);
             }
+            case FLOAT16 -> {
+                mv.invokestatic(FLOAT16, "compareBits", "(SS)I");
+                mv.ifne(failLabel);
+            }
+            case BFLOAT16 -> {
+                mv.invokestatic(BFLOAT16, "compareBits", "(SS)I");
+                mv.ifne(failLabel);
+            }
             case FLOAT -> {
                 mv.invokestatic("java/lang/Float", "compare", "(FF)I");
                 mv.ifne(failLabel);
@@ -1112,6 +1145,14 @@ final class MatchEmitter {
             case BYTE, SHORT, INT, BOOL, CHAR -> mv.if_icmpeq(failLabel);
             case LONG -> {
                 mv.insn(Opcode.LCMP);
+                mv.ifeq(failLabel);
+            }
+            case FLOAT16 -> {
+                mv.invokestatic(FLOAT16, "compareBits", "(SS)I");
+                mv.ifeq(failLabel);
+            }
+            case BFLOAT16 -> {
+                mv.invokestatic(BFLOAT16, "compareBits", "(SS)I");
                 mv.ifeq(failLabel);
             }
             case FLOAT -> {
@@ -1133,6 +1174,14 @@ final class MatchEmitter {
      */
     private static void emitRangeOrderingFailJump(
             JvmCodeWriter mv, PrimitiveKind kind, HirExpr.BinaryOp op, JvmLabel failLabel) {
+        if (kind.isHalfFloat()) {
+            String owner = kind == PrimitiveKind.FLOAT16 ? FLOAT16 : BFLOAT16;
+            mv.invokestatic(owner, "toFloat", "(S)F");
+            mv.insn(Opcode.SWAP);
+            mv.invokestatic(owner, "toFloat", "(S)F");
+            mv.insn(Opcode.SWAP);
+            kind = PrimitiveKind.FLOAT;
+        }
         if (kind == PrimitiveKind.FLOAT || kind == PrimitiveKind.DOUBLE) {
             boolean dbl = kind == PrimitiveKind.DOUBLE;
             switch (op) {
@@ -1165,6 +1214,14 @@ final class MatchEmitter {
             case BYTE, SHORT, INT, CHAR -> mv.branch(invertedIntCompareOpcode(op), failLabel);
             case LONG -> {
                 mv.insn(Opcode.LCMP);
+                mv.branch(invertedZeroCompareOpcode(op), failLabel);
+            }
+            case FLOAT16 -> {
+                mv.invokestatic(FLOAT16, "compareBits", "(SS)I");
+                mv.branch(invertedZeroCompareOpcode(op), failLabel);
+            }
+            case BFLOAT16 -> {
+                mv.invokestatic(BFLOAT16, "compareBits", "(SS)I");
                 mv.branch(invertedZeroCompareOpcode(op), failLabel);
             }
             case FLOAT -> {

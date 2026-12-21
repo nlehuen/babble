@@ -13,6 +13,8 @@ export def ValKind = enum (
     def VK_SHORT
     def VK_INT
     def VK_LONG
+    def VK_FLOAT16
+    def VK_BFLOAT16
     def VK_FLOAT
     def VK_DOUBLE
     def VK_CHAR
@@ -64,6 +66,8 @@ export def RANK_INT: int = 2
 export def RANK_LONG: int = 3
 export def RANK_FLOAT: int = 4
 export def RANK_DOUBLE: int = 5
+export def RANK_FLOAT16: int = 6
+export def RANK_BFLOAT16: int = 7
 
 export def Val = interface (
     def kind: fn (): ValKind
@@ -128,6 +132,16 @@ export def intVal = fn (v: int): shared IntVal -> (
 export def LongVal = record (v: long) implements Val (
     def kind = fn (): ValKind -> (ValKind.VK_LONG)
     def numRank = fn (): int -> (RANK_LONG)
+)
+
+export def Float16Val = record (v: float16) implements Val (
+    def kind = fn (): ValKind -> (ValKind.VK_FLOAT16)
+    def numRank = fn (): int -> (RANK_FLOAT16)
+)
+
+export def BFloat16Val = record (v: bfloat16) implements Val (
+    def kind = fn (): ValKind -> (ValKind.VK_BFLOAT16)
+    def numRank = fn (): int -> (RANK_BFLOAT16)
 )
 
 export def FloatVal = record (v: float) implements Val (

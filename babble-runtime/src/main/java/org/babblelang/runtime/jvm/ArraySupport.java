@@ -97,6 +97,20 @@ public final class ArraySupport {
         return Array.newInstance(componentType == null ? Object.class : componentType, length);
     }
 
+    /** Creates a non-nullable {@code array of float16} initialized to {@link Float16#ZERO}. */
+    public static Float16[] newFloat16Array(int length) {
+        Float16[] arr = new Float16[length];
+        Arrays.fill(arr, Float16.ZERO);
+        return arr;
+    }
+
+    /** Creates a non-nullable {@code array of bfloat16} initialized to {@link BFloat16#ZERO}. */
+    public static BFloat16[] newBFloat16Array(int length) {
+        BFloat16[] arr = new BFloat16[length];
+        Arrays.fill(arr, BFloat16.ZERO);
+        return arr;
+    }
+
     /**
      * Creates an interpreted Babble-element array and registers its element tag in the side table.
      */

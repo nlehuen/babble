@@ -585,10 +585,8 @@ final class OverloadSolver {
                 : algebra.assignable(argType, paramType)) {
             return true;
         }
-        // Numeric widening along byte < short < int < long < float < double (BIP011-D4).
-        int rArg = Type.numericRank(argType);
-        int rParam = Type.numericRank(paramType);
-        if (rArg < 0 || rParam < 0 || rArg > rParam) {
+        // Numeric widening along the scalar DAG (BIP011-D4, BIP033-D7).
+        if (!Type.isWideningNumeric(argType, paramType)) {
             return false;
         }
         if (paramType instanceof Type.BoundedScalar paramBs) {
@@ -654,9 +652,12 @@ final class OverloadSolver {
         if (b instanceof Type.Intersection ib) {
             return intersectionOverlaps(algebra, ib, a, active);
         }
-        // Numeric scalars overlap along the widening chain byte -> short -> int -> long -> float ->
-        // double (accounting for discrete scalar bounds when present).
+        // Numeric scalars overlap only when one widens to the other in the scalar DAG
+        // (accounting for discrete scalar bounds when present).
         if (Type.isNumericScalar(a) && Type.isNumericScalar(b)) {
+            if (Type.isHalfFloat(a) || Type.isHalfFloat(b)) {
+                return HalfFloatTypes.numericMeet(a, b) != null;
+            }
             if (a instanceof Type.BoundedScalar || b instanceof Type.BoundedScalar) {
                 org.babblelang.analysis.model.IntBounds ba = Type.effectiveIntBounds(a);
                 org.babblelang.analysis.model.IntBounds bb = Type.effectiveIntBounds(b);
@@ -919,6 +920,9 @@ final class OverloadSolver {
             return nullWitness;
         }
         if (Type.isNumericScalar(a) && Type.isNumericScalar(b)) {
+            if (Type.isHalfFloat(a) || Type.isHalfFloat(b)) {
+                return HalfFloatTypes.numericMeet(a, b);
+            }
             if (a instanceof Type.BoundedScalar || b instanceof Type.BoundedScalar) {
                 org.babblelang.analysis.model.IntBounds ba = Type.effectiveIntBounds(a);
                 org.babblelang.analysis.model.IntBounds bb = Type.effectiveIntBounds(b);

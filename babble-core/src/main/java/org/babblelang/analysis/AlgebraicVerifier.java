@@ -804,10 +804,8 @@ final class AlgebraicVerifier {
         }
         if (isMonotoneNumericWidening(src, dst)) {
             boolean lossless = isLosslessWidening(src, dst);
-            boolean preservesNan = sub.nanPreserving() && (dst == Type.DOUBLE || dst == Type.FLOAT);
-            boolean finiteFromInt =
-                    (src == Type.BYTE || src == Type.SHORT || src == Type.INT || src == Type.LONG)
-                            && (dst == Type.FLOAT || dst == Type.DOUBLE);
+            boolean preservesNan = sub.nanPreserving() && Type.isFloatingScalar(dst);
+            boolean finiteFromInt = Type.isIntegralScalar(src) && Type.isFloatingScalar(dst);
             return new RelVal(
                     sub.sign(),
                     lossless && sub.injective(),
@@ -954,9 +952,7 @@ final class AlgebraicVerifier {
         if (src == Type.CHAR) {
             return Type.isNumericScalar(dst) && Type.numericRank(dst) >= 2;
         }
-        return Type.isNumericScalar(src)
-                && Type.isNumericScalar(dst)
-                && Type.numericRank(src) <= Type.numericRank(dst);
+        return Type.isWideningNumeric(src, dst);
     }
 
     private static boolean isLosslessWidening(Type src, Type dst) {
@@ -965,8 +961,11 @@ final class AlgebraicVerifier {
         if (src == Type.CHAR) {
             return Type.isNumericScalar(dst) && Type.numericRank(dst) >= 2;
         }
-        if (!Type.isNumericScalar(src) || !Type.isNumericScalar(dst)) {
+        if (!Type.isWideningNumeric(src, dst) || src == dst) {
             return false;
+        }
+        if (Type.isHalfFloat(src)) {
+            return dst == Type.FLOAT || dst == Type.DOUBLE;
         }
         int sr = Type.numericRank(src);
         int dr = Type.numericRank(dst);

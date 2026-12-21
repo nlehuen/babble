@@ -34,6 +34,8 @@ public final class WasmRuntimeOpsGen {
     public static final int BUILTIN_ENTRY = 16;
     public static final int BUILTIN_RANGE = 17;
     public static final int BUILTIN_TUPLE = 18;
+    public static final int BUILTIN_FLOAT16 = 19;
+    public static final int BUILTIN_BFLOAT16 = 20;
 
     private final WasmModule mod;
     private final WasmTypeSystem ts;
@@ -63,6 +65,8 @@ public final class WasmRuntimeOpsGen {
     public final int fnConvShort;
     public final int fnConvInt;
     public final int fnConvLong;
+    public final int fnConvFloat16;
+    public final int fnConvBFloat16;
     public final int fnConvFloat;
     public final int fnConvDouble;
     public final int fnConvBool;
@@ -160,6 +164,10 @@ public final class WasmRuntimeOpsGen {
         WasmModule.FuncDef dCInt = mod.addFunction("conv_int", tConvI32, List.of("v", "t", "line"));
         WasmModule.FuncDef dCLong =
                 mod.addFunction("conv_long", tConvI64, List.of("v", "t", "line"));
+        WasmModule.FuncDef dCFloat16 =
+                mod.addFunction("conv_float16", tConvI32, List.of("v", "t", "line"));
+        WasmModule.FuncDef dCBFloat16 =
+                mod.addFunction("conv_bfloat16", tConvI32, List.of("v", "t", "line"));
         WasmModule.FuncDef dCFloat =
                 mod.addFunction("conv_float", tConvF32, List.of("v", "t", "line"));
         WasmModule.FuncDef dCDouble =
@@ -209,6 +217,8 @@ public final class WasmRuntimeOpsGen {
         this.fnConvShort = dCShort.funcIndex();
         this.fnConvInt = dCInt.funcIndex();
         this.fnConvLong = dCLong.funcIndex();
+        this.fnConvFloat16 = dCFloat16.funcIndex();
+        this.fnConvBFloat16 = dCBFloat16.funcIndex();
         this.fnConvFloat = dCFloat.funcIndex();
         this.fnConvDouble = dCDouble.funcIndex();
         this.fnConvBool = dCBool.funcIndex();
@@ -295,6 +305,11 @@ public final class WasmRuntimeOpsGen {
         emitConvIntegral(dCShort, "short", -32768L, 32767L, -32769.0, 32768.0);
         emitConvInt(dCInt);
         emitConvLong(dCLong);
+        WasmHalfFloatRuntimeGen halfGen = new WasmHalfFloatRuntimeGen(rt, ts);
+        halfGen.emitConvHalf(
+                dCFloat16, target, ts.boxFloat16Type, rt.fnF32ToF16, rt.fnF64ToF16, "float16");
+        halfGen.emitConvHalf(
+                dCBFloat16, target, ts.boxBFloat16Type, rt.fnF32ToBf16, rt.fnF64ToBf16, "bfloat16");
         emitConvFloat(dCFloat);
         emitConvDouble(dCDouble);
         emitConvBool(dCBool);
@@ -317,6 +332,8 @@ public final class WasmRuntimeOpsGen {
             case "short" -> BUILTIN_SHORT;
             case "int" -> BUILTIN_INT;
             case "long" -> BUILTIN_LONG;
+            case "float16" -> BUILTIN_FLOAT16;
+            case "bfloat16" -> BUILTIN_BFLOAT16;
             case "float" -> BUILTIN_FLOAT;
             case "double" -> BUILTIN_DOUBLE;
             case "bool" -> BUILTIN_BOOL;
@@ -393,6 +410,8 @@ public final class WasmRuntimeOpsGen {
                 .if_();
         rt.emitStringLit(c, "Not a number: ");
         c.localGet(3).call(rt.fnStrConcat).localGet(4).call(rt.fnThrowMsg).unreachable().end();
+
+        new WasmHalfFloatRuntimeGen(rt, ts).emitDynHalfBinary(c, ra, rb, op);
 
         if ("/".equals(op)) {
             // float if at least one is float and neither is double (5) or long (3)
@@ -801,6 +820,7 @@ public final class WasmRuntimeOpsGen {
                 .call(rt.fnBoxFloat)
                 .return_()
                 .end();
+        new WasmHalfFloatRuntimeGen(rt, ts).emitDynHalfNeg(c, r);
         c.localGet(0)
                 .refAsNonNull()
                 .call(rt.fnNumAsDouble)
@@ -1389,6 +1409,8 @@ public final class WasmRuntimeOpsGen {
             BUILTIN_SHORT, ts.boxShortType,
             BUILTIN_INT, ts.boxIntType,
             BUILTIN_LONG, ts.boxLongType,
+            BUILTIN_FLOAT16, ts.boxFloat16Type,
+            BUILTIN_BFLOAT16, ts.boxBFloat16Type,
             BUILTIN_FLOAT, ts.boxFloatType,
             BUILTIN_DOUBLE, ts.boxDoubleType,
             BUILTIN_BOOL, ts.boxBoolType,
@@ -1524,6 +1546,8 @@ public final class WasmRuntimeOpsGen {
         emitTypeNameCase(c, ts.boxShortType, "java.lang.Short");
         emitTypeNameCase(c, ts.boxIntType, "java.lang.Integer");
         emitTypeNameCase(c, ts.boxLongType, "java.lang.Long");
+        emitTypeNameCase(c, ts.boxFloat16Type, "org.babblelang.runtime.jvm.Float16");
+        emitTypeNameCase(c, ts.boxBFloat16Type, "org.babblelang.runtime.jvm.BFloat16");
         emitTypeNameCase(c, ts.boxFloatType, "java.lang.Float");
         emitTypeNameCase(c, ts.boxDoubleType, "java.lang.Double");
         emitTypeNameCase(c, ts.boxBoolType, "java.lang.Boolean");
@@ -1619,6 +1643,8 @@ public final class WasmRuntimeOpsGen {
             case "short" -> emitConvWrapper(c, name, fnConvShort, rt.fnBoxShort);
             case "int" -> emitConvWrapper(c, name, fnConvInt, rt.fnBoxInt);
             case "long" -> emitConvWrapper(c, name, fnConvLong, rt.fnBoxLong);
+            case "float16" -> emitConvWrapper(c, name, fnConvFloat16, rt.fnBoxFloat16);
+            case "bfloat16" -> emitConvWrapper(c, name, fnConvBFloat16, rt.fnBoxBFloat16);
             case "float" -> emitConvWrapper(c, name, fnConvFloat, rt.fnBoxFloat);
             case "double" -> emitConvWrapper(c, name, fnConvDouble, rt.fnBoxDouble);
             case "bool" -> emitConvWrapper(c, name, fnConvBool, rt.fnBoxBool);
@@ -1813,6 +1839,8 @@ public final class WasmRuntimeOpsGen {
         emitTypeNameCase(c, ts.boxShortType, "short");
         emitTypeNameCase(c, ts.boxIntType, "int");
         emitTypeNameCase(c, ts.boxLongType, "long");
+        emitTypeNameCase(c, ts.boxFloat16Type, "float16");
+        emitTypeNameCase(c, ts.boxBFloat16Type, "bfloat16");
         emitTypeNameCase(c, ts.boxFloatType, "float");
         emitTypeNameCase(c, ts.boxDoubleType, "double");
         emitTypeNameCase(c, ts.boxBoolType, "bool");

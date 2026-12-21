@@ -100,6 +100,7 @@ public enum DiagnosticCode {
             DiagnosticCategory.TYPE,
             "Out-of-range comparison or constant integer overflow"),
     E0239(Severity.ERROR, DiagnosticCategory.TYPE, "Invalid or empty scalar bound"),
+    E0242(Severity.ERROR, DiagnosticCategory.TYPE, "Invalid half-precision float operation"),
 
     // ---------------------------------------------------------------- E0300–E0399: Effects,
     // Capabilities, Ownership, Termination

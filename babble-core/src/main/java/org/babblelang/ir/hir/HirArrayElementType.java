@@ -110,6 +110,8 @@ public sealed interface HirArrayElementType
         if (cls == Short.class) return PrimitiveKind.SHORT;
         if (cls == Integer.class) return PrimitiveKind.INT;
         if (cls == Long.class) return PrimitiveKind.LONG;
+        if (cls == org.babblelang.runtime.jvm.Float16.class) return PrimitiveKind.FLOAT16;
+        if (cls == org.babblelang.runtime.jvm.BFloat16.class) return PrimitiveKind.BFLOAT16;
         if (cls == Float.class) return PrimitiveKind.FLOAT;
         if (cls == Double.class) return PrimitiveKind.DOUBLE;
         if (cls == Boolean.class) return PrimitiveKind.BOOL;

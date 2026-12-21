@@ -631,6 +631,8 @@ def evalExpr = fn io (rt: mut shared EvalRuntime, e: shared ast.Expr, env: Env, 
     if e is ast.BoolLit then (return vals.boolVal(e.value))
     if e is ast.IntLit then (return if e.valid then (vals.intVal(e.parsed)) else (ops.parseIntLit(e.text)))
     if e is ast.LongLit then (return if e.valid then (vals.LongVal(e.parsed)) else (ops.parseLongLit(e.text)))
+    if e is ast.Float16Lit then (return if e.valid then (vals.Float16Val(e.parsed)) else (ops.parseFloat16Lit(e.text)))
+    if e is ast.BFloat16Lit then (return if e.valid then (vals.BFloat16Val(e.parsed)) else (ops.parseBFloat16Lit(e.text)))
     if e is ast.FloatLit then (return if e.valid then (vals.FloatVal(e.parsed)) else (ops.parseFloatLit(e.text)))
     if e is ast.DoubleLit then (return if e.valid then (vals.DoubleVal(e.parsed)) else (ops.parseDoubleLit(e.text)))
     if e is ast.CharLit then (return vals.CharVal(e.value))

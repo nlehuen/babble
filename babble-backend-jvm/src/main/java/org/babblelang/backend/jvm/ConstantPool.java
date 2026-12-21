@@ -19,6 +19,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
 import org.babblelang.analysis.model.LoweringTargets;
+import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.common.CallSite;
 import org.babblelang.common.ClassShape;
 import org.babblelang.ir.hir.HirFunction;
@@ -361,7 +362,7 @@ final class ConstantPool {
     static String packWidenRanks(List<HirParam> params) {
         boolean any = false;
         for (HirParam p : params) {
-            if (p.wideningRank() >= 0) {
+            if (p.wideningRank() >= 0 || p.kind().isHalfFloat()) {
                 any = true;
                 break;
             }
@@ -371,10 +372,27 @@ final class ConstantPool {
         }
         StringBuilder sb = new StringBuilder(params.size());
         for (HirParam p : params) {
-            int r = Math.max(-1, p.wideningRank());
+            int r;
+            if (p.kind() == PrimitiveKind.FLOAT16) {
+                r = CallableHandles.WIDEN_FLOAT16;
+            } else if (p.kind() == PrimitiveKind.BFLOAT16) {
+                r = CallableHandles.WIDEN_BFLOAT16;
+            } else {
+                r = Math.max(-1, p.wideningRank());
+            }
             sb.append((char) ('1' + r));
         }
         return sb.toString();
+    }
+
+    private static int retHalfFlags(PrimitiveKind retKind) {
+        if (retKind == PrimitiveKind.FLOAT16) {
+            return CallableHandles.FLAG_RET_FLOAT16;
+        }
+        if (retKind == PrimitiveKind.BFLOAT16) {
+            return CallableHandles.FLAG_RET_BFLOAT16;
+        }
+        return 0;
     }
 
     static String packWidenRanks(HirFunction fn) {
@@ -397,6 +415,7 @@ final class ConstantPool {
         if (captureFreeStatic) {
             flags |= CallableHandles.FLAG_CAPTURE_FREE_STATIC;
         }
+        flags |= retHalfFlags(fn.returnKind());
         DirectMethodHandleDesc targetHandle =
                 staticHandle(ownerClass, fn.jvmMethodName(), targetDesc, ownerIsInterface);
         String[] paramChecks = HirEmitter.paramChecks(fn);
@@ -431,7 +450,7 @@ final class ConstantPool {
             String ifaceJvmName,
             String jvmMethodName,
             String targetDesc) {
-        int flags = CallableHandles.FLAG_HAS_SPEC;
+        int flags = CallableHandles.FLAG_HAS_SPEC | retHalfFlags(fn.returnKind());
         if (fn.packRestIndex() >= 0) {
             flags |= CallableHandles.FLAG_PACK_REST;
         }
@@ -464,6 +483,7 @@ final class ConstantPool {
         if (fn.packRestIndex() >= 0) {
             flags |= CallableHandles.FLAG_PACK_REST;
         }
+        flags |= retHalfFlags(fn.returnKind());
         DirectMethodHandleDesc targetHandle =
                 virtualHandle(ownerClass, fn.jvmMethodName(), targetDesc);
         String[] paramChecks = HirEmitter.paramChecks(fn);
