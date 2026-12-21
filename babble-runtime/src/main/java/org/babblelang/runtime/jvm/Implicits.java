@@ -39,6 +39,8 @@ public final class Implicits {
                     "short",
                     "int",
                     "long",
+                    "float16",
+                    "bfloat16",
                     "float",
                     "double",
                     "bool",
@@ -80,6 +82,8 @@ public final class Implicits {
         implicits.define("short", true).set(ConvertFunction.SHORT);
         implicits.define("int", true).set(ConvertFunction.INT);
         implicits.define("long", true).set(ConvertFunction.LONG);
+        implicits.define("float16", true).set(ConvertFunction.FLOAT16);
+        implicits.define("bfloat16", true).set(ConvertFunction.BFLOAT16);
         implicits.define("float", true).set(ConvertFunction.FLOAT);
         implicits.define("double", true).set(ConvertFunction.DOUBLE);
         implicits.define("bool", true).set(ConvertFunction.BOOL);

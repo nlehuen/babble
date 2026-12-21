@@ -707,7 +707,7 @@ public final class WasmFuncEmitter {
             case HirExpr.Literally l -> emitAndWiden(l.body());
             case HirExpr.Narrow n -> emitAndWiden(n.operand());
             case HirExpr.Convert cv -> WasmConvEmitter.emitConvert(this, ts, rt, ops, cv);
-            case HirExpr.ProvenConvert pv -> WasmConvEmitter.emitProvenConvert(this, ts, pv);
+            case HirExpr.ProvenConvert pv -> WasmConvEmitter.emitProvenConvert(this, ts, rt, pv);
             case HirExpr.Widen w -> {
                 emitAndWiden(w.operand());
                 widenStackRank(w.wideningRank(), w.meta().line());
@@ -811,6 +811,26 @@ public final class WasmFuncEmitter {
             c.i32Const(line).call(rt.unboxFuncFor(to));
             return;
         }
+        if (from == PrimitiveKind.FLOAT16) {
+            if (to == PrimitiveKind.FLOAT) {
+                c.call(rt.fnF16ToF32);
+                return;
+            }
+            if (to == PrimitiveKind.DOUBLE) {
+                c.call(rt.fnF16ToF32).op(WasmInstr.SimpleOp.F64_PROMOTE_F32);
+                return;
+            }
+        }
+        if (from == PrimitiveKind.BFLOAT16) {
+            if (to == PrimitiveKind.FLOAT) {
+                c.call(rt.fnBf16ToF32);
+                return;
+            }
+            if (to == PrimitiveKind.DOUBLE) {
+                c.call(rt.fnBf16ToF32).op(WasmInstr.SimpleOp.F64_PROMOTE_F32);
+                return;
+            }
+        }
         // Primitive-to-primitive widening
         if (emitPrimitiveWidening(c, from, to)) {
             return;
@@ -900,6 +920,12 @@ public final class WasmFuncEmitter {
         } else if (v instanceof Float fv) {
             b.f32Const(fv);
             ctx.stackKind = PrimitiveKind.FLOAT;
+        } else if (v instanceof org.babblelang.runtime.jvm.Float16 f16) {
+            b.i32Const(f16.rawBits() & 0xFFFF);
+            ctx.stackKind = PrimitiveKind.FLOAT16;
+        } else if (v instanceof org.babblelang.runtime.jvm.BFloat16 bf16) {
+            b.i32Const(bf16.rawBits() & 0xFFFF);
+            ctx.stackKind = PrimitiveKind.BFLOAT16;
         } else if (v instanceof Boolean bv) {
             b.i32Const(bv ? 1 : 0);
             ctx.stackKind = PrimitiveKind.BOOL;
@@ -957,6 +983,8 @@ public final class WasmFuncEmitter {
                     "short",
                     "int",
                     "long",
+                    "float16",
+                    "bfloat16",
                     "float",
                     "double",
                     "bool",
@@ -1019,32 +1047,44 @@ public final class WasmFuncEmitter {
             ctx.stackKind = PrimitiveKind.BOOL;
             return;
         }
-        if (lhsKind.numericRank() >= 0 && rk.numericRank() >= 0) {
+        if (lhsKind.isNumeric() && rk.isNumeric()) {
             boolean integralOnly = binOp == HirExpr.BinaryOp.FLOOR_DIV || binOp.isBitwise();
-            if (!integralOnly || (lhsKind.numericRank() <= 3 && rk.numericRank() <= 3)) {
+            if (!integralOnly
+                    || (lhsKind.numericRank() >= 0
+                            && lhsKind.numericRank() <= 3
+                            && rk.numericRank() >= 0
+                            && rk.numericRank() <= 3)) {
                 PrimitiveKind target;
                 if (binOp == HirExpr.BinaryOp.DIV) {
-                    target =
-                            (lhsKind == PrimitiveKind.FLOAT || rk == PrimitiveKind.FLOAT)
-                                            && lhsKind != PrimitiveKind.DOUBLE
-                                            && rk != PrimitiveKind.DOUBLE
-                                            && lhsKind != PrimitiveKind.LONG
-                                            && rk != PrimitiveKind.LONG
-                                    ? PrimitiveKind.FLOAT
-                                    : PrimitiveKind.DOUBLE;
+                    if (lhsKind == PrimitiveKind.FLOAT16 && rk == PrimitiveKind.FLOAT16) {
+                        target = PrimitiveKind.FLOAT16;
+                    } else if (lhsKind == PrimitiveKind.BFLOAT16 && rk == PrimitiveKind.BFLOAT16) {
+                        target = PrimitiveKind.BFLOAT16;
+                    } else {
+                        target =
+                                (lhsKind == PrimitiveKind.FLOAT
+                                                        || rk == PrimitiveKind.FLOAT
+                                                        || lhsKind.isHalfFloat()
+                                                        || rk.isHalfFloat())
+                                                && lhsKind != PrimitiveKind.DOUBLE
+                                                && rk != PrimitiveKind.DOUBLE
+                                                && lhsKind != PrimitiveKind.LONG
+                                                && rk != PrimitiveKind.LONG
+                                        ? PrimitiveKind.FLOAT
+                                        : PrimitiveKind.DOUBLE;
+                    }
                 } else if (binOp.isShift()) {
                     target = lhsKind == PrimitiveKind.LONG ? PrimitiveKind.LONG : PrimitiveKind.INT;
                 } else {
-                    target = lhsKind.numericRank() >= rk.numericRank() ? lhsKind : rk;
-                    if (target.numericRank() < 2) {
-                        target = PrimitiveKind.INT;
-                    }
+                    target = PrimitiveKind.binaryPromote(lhsKind, rk);
                 }
-                emitLhs.run();
-                convertStack(ctx.stackKind, target, line);
-                emitPrimBinaryRhsAndOp(binOp, target, rhs, line);
-                ctx.stackKind = target;
-                return;
+                if (target != PrimitiveKind.NONE) {
+                    emitLhs.run();
+                    convertStack(ctx.stackKind, target, line);
+                    emitPrimBinaryRhsAndOp(binOp, target, rhs, line);
+                    ctx.stackKind = target;
+                    return;
+                }
             }
         }
         emitLhs.run();
@@ -1088,6 +1128,12 @@ public final class WasmFuncEmitter {
         }
         // NEGATE
         PrimitiveKind ok = u.operand().meta().kind();
+        if (ok.isHalfFloat()) {
+            emitAs(u.operand(), ok);
+            c.i32Const(0x8000).op(WasmInstr.SimpleOp.I32_XOR);
+            ctx.stackKind = ok;
+            return;
+        }
         if (ok.numericRank() >= 0) {
             if (ok.numericRank() <= 2) {
                 c.i32Const(0);
@@ -1146,9 +1192,21 @@ public final class WasmFuncEmitter {
         }
 
         // Fast primitive arithmetic and bitwise
-        if (lk.numericRank() >= 0 && rk.numericRank() >= 0) {
+        if (lk.isNumeric() && rk.isNumeric()) {
             PrimitiveKind target = b.meta().kind();
-            if (target.numericRank() >= 0) {
+            if (target.isNumeric()) {
+                if (target.isHalfFloat()) {
+                    int toF32 = target == PrimitiveKind.FLOAT16 ? rt.fnF16ToF32 : rt.fnBf16ToF32;
+                    int fromF32 = target == PrimitiveKind.FLOAT16 ? rt.fnF32ToF16 : rt.fnF32ToBf16;
+                    emitAs(b.left(), target);
+                    c.call(toF32);
+                    emitAs(b.right(), target);
+                    c.call(toF32);
+                    emitPrimArithmeticOp(b.op(), PrimitiveKind.FLOAT);
+                    c.call(fromF32);
+                    ctx.stackKind = target;
+                    return;
+                }
                 emitAs(b.left(), target);
                 emitPrimBinaryRhsAndOp(b.op(), target, b.left(), b.right(), b.meta().line());
                 ctx.stackKind = target;
@@ -1181,6 +1239,10 @@ public final class WasmFuncEmitter {
             } else if (rk == PrimitiveKind.FLOAT) {
                 emitAs(b.right(), PrimitiveKind.FLOAT);
                 c.call(rt.fnFloatToStr);
+            } else if (rk.isHalfFloat()) {
+                emitAs(b.right(), rk);
+                c.call(rk == PrimitiveKind.FLOAT16 ? rt.fnF16ToF32 : rt.fnBf16ToF32)
+                        .call(rt.fnFloatToStr);
             } else if (rk == PrimitiveKind.BOOL) {
                 emitAs(b.right(), PrimitiveKind.BOOL);
                 c.if_(WasmValType.ref(ts.stringType));
@@ -1361,6 +1423,18 @@ public final class WasmFuncEmitter {
                                 case USHR -> WasmInstr.SimpleOp.I64_SHR_U;
                                 default -> throw new IllegalStateException("Long op: " + op);
                             });
+            case FLOAT16 -> {
+                int tmpR = ctx.newLocal("$h16R", WasmValType.I32);
+                c.localSet(tmpR).call(rt.fnF16ToF32).localGet(tmpR).call(rt.fnF16ToF32);
+                emitPrimArithmeticOp(op, PrimitiveKind.FLOAT);
+                c.call(rt.fnF32ToF16);
+            }
+            case BFLOAT16 -> {
+                int tmpR = ctx.newLocal("$hbfR", WasmValType.I32);
+                c.localSet(tmpR).call(rt.fnBf16ToF32).localGet(tmpR).call(rt.fnBf16ToF32);
+                emitPrimArithmeticOp(op, PrimitiveKind.FLOAT);
+                c.call(rt.fnF32ToBf16);
+            }
             case FLOAT ->
                     c.op(
                             switch (op) {
@@ -1411,7 +1485,7 @@ public final class WasmFuncEmitter {
             ctx.stackKind = PrimitiveKind.BOOL;
             return;
         }
-        if (lk.numericRank() >= 0 && rk.numericRank() >= 0) {
+        if (lk.isNumeric() && rk.isNumeric()) {
             PrimitiveKind common = PrimitiveKind.comparisonKind(lk, rk);
             if (common.numericRank() <= 2) {
                 emitAs(b.left(), PrimitiveKind.INT);
@@ -1584,6 +1658,8 @@ public final class WasmFuncEmitter {
             case BYTE, SHORT, INT -> c.i32Const(0).op(WasmInstr.SimpleOp.I32_NE);
             case CHAR -> c.op(WasmInstr.SimpleOp.DROP).i32Const(1);
             case LONG -> c.i64Const(0L).op(WasmInstr.SimpleOp.I64_NE);
+            case FLOAT16 -> c.call(rt.fnF16ToF32).f32Const(0.0f).op(WasmInstr.SimpleOp.F32_NE);
+            case BFLOAT16 -> c.call(rt.fnBf16ToF32).f32Const(0.0f).op(WasmInstr.SimpleOp.F32_NE);
             case FLOAT -> c.f32Const(0.0f).op(WasmInstr.SimpleOp.F32_NE);
             case DOUBLE -> c.f64Const(0.0).op(WasmInstr.SimpleOp.F64_NE);
             case NONE -> c.call(rt.fnTruth);
@@ -1673,6 +1749,10 @@ public final class WasmFuncEmitter {
                 else if (comp == float.class) ek = PrimitiveKind.FLOAT;
                 else if (comp == byte.class) ek = PrimitiveKind.BYTE;
                 else if (comp == short.class) ek = PrimitiveKind.SHORT;
+                else if (comp == org.babblelang.runtime.jvm.Float16.class)
+                    ek = PrimitiveKind.FLOAT16;
+                else if (comp == org.babblelang.runtime.jvm.BFloat16.class)
+                    ek = PrimitiveKind.BFLOAT16;
                 else if (comp == boolean.class) ek = PrimitiveKind.BOOL;
                 else if (comp == char.class) ek = PrimitiveKind.CHAR;
                 arrOps.emitArrayFromList(this, l, ek, line);

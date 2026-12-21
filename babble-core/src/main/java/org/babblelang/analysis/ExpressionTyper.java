@@ -115,6 +115,10 @@ final class ExpressionTyper {
             case BabbleParser.RecurseContext c -> visitRecurse(c, expected, role);
             case BabbleParser.LongLiteralContext c -> checkLongLiteral(c, c.getText(), false);
             case BabbleParser.IntegerContext c -> checkIntLiteral(c, c.getText(), false, expected);
+            case BabbleParser.Float16LiteralContext c ->
+                    HalfFloatTypes.checkFloat16Literal(checker, c, c.getText(), false);
+            case BabbleParser.Bfloat16LiteralContext c ->
+                    HalfFloatTypes.checkBFloat16Literal(checker, c, c.getText(), false);
             case BabbleParser.FloatLiteralContext c -> checkFloatLiteral(c, c.getText(), false);
             case BabbleParser.DoubleContext c ->
                     checkDoubleLiteral(c, c.getText(), false, expected);
@@ -884,6 +888,18 @@ final class ExpressionTyper {
             checker.walk.types.put(literal, resolved);
             return resolved;
         }
+        if (ctx.operand instanceof BabbleParser.Float16LiteralContext literal) {
+            Type resolved =
+                    HalfFloatTypes.checkFloat16Literal(checker, ctx, literal.getText(), true);
+            checker.walk.types.put(literal, resolved);
+            return resolved;
+        }
+        if (ctx.operand instanceof BabbleParser.Bfloat16LiteralContext literal) {
+            Type resolved =
+                    HalfFloatTypes.checkBFloat16Literal(checker, ctx, literal.getText(), true);
+            checker.walk.types.put(literal, resolved);
+            return resolved;
+        }
         if (ctx.operand instanceof BabbleParser.FloatLiteralContext literal) {
             Type resolved = checkFloatLiteral(ctx, literal.getText(), true);
             checker.walk.types.put(literal, resolved);
@@ -1046,8 +1062,7 @@ final class ExpressionTyper {
             return Type.ERROR;
         }
         if (Type.isNumericScalar(left) && Type.isNumericScalar(right)) {
-            int rank = Math.max(Type.numericRank(left), Type.numericRank(right));
-            Type.Simple elem = Type.numericOfRank(rank);
+            Type.Simple elem = HalfFloatTypes.commonRangeNumeric(left, right);
             checker.coerce(ctx.left, left, elem);
             checker.coerce(ctx.right, right, elem);
             return StaticScalarBounds.refineDiscreteRangeType(checker, ctx, elem);
@@ -1562,6 +1577,9 @@ final class ExpressionTyper {
             }
             return Type.SHORT;
         }
+        if (target == Type.FLOAT16 || target == Type.BFLOAT16) {
+            return HalfFloatTypes.adaptIntLiteral(checker, ctx, digits, negated, target);
+        }
         if (target == Type.LONG) {
             if (org.babblelang.parser.NumericLiterals.isNonDecimal(digits)) {
                 try {
@@ -1630,7 +1648,11 @@ final class ExpressionTyper {
                 org.babblelang.parser.NumericLiterals.stripUnderscores(
                         explicitDouble ? raw.substring(0, raw.length() - 1) : raw);
         String full = negated ? "-" + digits : digits;
-        if (!explicitDouble && contextualNumericTarget(expected) == Type.FLOAT) {
+        Type target = !explicitDouble ? contextualNumericTarget(expected) : null;
+        if (target == Type.FLOAT16 || target == Type.BFLOAT16) {
+            return HalfFloatTypes.adaptDoubleLiteral(checker, ctx, raw, negated, target);
+        }
+        if (target == Type.FLOAT) {
             float fv = org.babblelang.parser.NumericLiterals.parseFloat(raw, negated);
             if (Float.isInfinite(fv)) {
                 checker.warn("Out of float range: " + (negated ? "-" : "") + raw, ctx);

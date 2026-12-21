@@ -775,6 +775,30 @@ final class TypedDeclEmitter {
         }
     }
 
+    Object parseFloat16Lit(BabbleParser.Float16LiteralContext ctx) {
+        Object v = b.results.resolvedLiterals.get(ctx);
+        if (v != null) {
+            return v;
+        }
+        try {
+            return org.babblelang.parser.NumericLiterals.parseFloat16(ctx.getText(), false);
+        } catch (NumberFormatException ignored) {
+            return null;
+        }
+    }
+
+    Object parseBFloat16Lit(BabbleParser.Bfloat16LiteralContext ctx) {
+        Object v = b.results.resolvedLiterals.get(ctx);
+        if (v != null) {
+            return v;
+        }
+        try {
+            return org.babblelang.parser.NumericLiterals.parseBFloat16(ctx.getText(), false);
+        } catch (NumberFormatException ignored) {
+            return null;
+        }
+    }
+
     Object parseFloatLit(BabbleParser.FloatLiteralContext ctx) {
         Object v = b.results.resolvedLiterals.get(ctx);
         if (v != null) {

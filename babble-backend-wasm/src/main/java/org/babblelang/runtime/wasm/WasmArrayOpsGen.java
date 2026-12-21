@@ -43,6 +43,8 @@ public final class WasmArrayOpsGen {
     public final int gTdShort;
     public final int gTdInt;
     public final int gTdLong;
+    public final int gTdFloat16;
+    public final int gTdBFloat16;
     public final int gTdFloat;
     public final int gTdDouble;
     public final int gTdBool;
@@ -51,6 +53,8 @@ public final class WasmArrayOpsGen {
     public final int gTdBoxShort;
     public final int gTdBoxInt;
     public final int gTdBoxLong;
+    public final int gTdBoxFloat16;
+    public final int gTdBoxBFloat16;
     public final int gTdBoxFloat;
     public final int gTdBoxDouble;
     public final int gTdBoxBool;
@@ -81,6 +85,10 @@ public final class WasmArrayOpsGen {
         this.gTdShort = mod.addGlobal("TD_short", refTdNull, true, ts.defaultConstExpr(refTdNull));
         this.gTdInt = mod.addGlobal("TD_int", refTdNull, true, ts.defaultConstExpr(refTdNull));
         this.gTdLong = mod.addGlobal("TD_long", refTdNull, true, ts.defaultConstExpr(refTdNull));
+        this.gTdFloat16 =
+                mod.addGlobal("TD_float16", refTdNull, true, ts.defaultConstExpr(refTdNull));
+        this.gTdBFloat16 =
+                mod.addGlobal("TD_bfloat16", refTdNull, true, ts.defaultConstExpr(refTdNull));
         this.gTdFloat = mod.addGlobal("TD_float", refTdNull, true, ts.defaultConstExpr(refTdNull));
         this.gTdDouble =
                 mod.addGlobal("TD_double", refTdNull, true, ts.defaultConstExpr(refTdNull));
@@ -94,6 +102,10 @@ public final class WasmArrayOpsGen {
                 mod.addGlobal("TD_box_int", refTdNull, true, ts.defaultConstExpr(refTdNull));
         this.gTdBoxLong =
                 mod.addGlobal("TD_box_long", refTdNull, true, ts.defaultConstExpr(refTdNull));
+        this.gTdBoxFloat16 =
+                mod.addGlobal("TD_box_float16", refTdNull, true, ts.defaultConstExpr(refTdNull));
+        this.gTdBoxBFloat16 =
+                mod.addGlobal("TD_box_bfloat16", refTdNull, true, ts.defaultConstExpr(refTdNull));
         this.gTdBoxFloat =
                 mod.addGlobal("TD_box_float", refTdNull, true, ts.defaultConstExpr(refTdNull));
         this.gTdBoxDouble =
@@ -119,6 +131,8 @@ public final class WasmArrayOpsGen {
                         tdSpec(gTdDouble, 1, 5, "array of double"),
                         tdSpec(gTdBool, 1, 6, "array of bool"),
                         tdSpec(gTdChar, 1, 7, "array of char"),
+                        tdSpec(gTdFloat16, 1, 8, "array of float16"),
+                        tdSpec(gTdBFloat16, 1, 9, "array of bfloat16"),
                         tdSpec(gTdBoxByte, 6, 0, "array of byte?"),
                         tdSpec(gTdBoxShort, 6, 1, "array of short?"),
                         tdSpec(gTdBoxInt, 6, 2, "array of int?"),
@@ -127,6 +141,8 @@ public final class WasmArrayOpsGen {
                         tdSpec(gTdBoxDouble, 6, 5, "array of double?"),
                         tdSpec(gTdBoxBool, 6, 6, "array of bool?"),
                         tdSpec(gTdBoxChar, 6, 7, "array of char?"),
+                        tdSpec(gTdBoxFloat16, 6, 8, "array of float16?"),
+                        tdSpec(gTdBoxBFloat16, 6, 9, "array of bfloat16?"),
                         tdSpec(gTdAny, 0, 0, "array of any"),
                         tdSpec(gTdString, 2, 8, "array of string"));
 
@@ -272,6 +288,8 @@ public final class WasmArrayOpsGen {
             case SHORT -> ts.shortArrayType;
             case INT -> ts.intArrayType;
             case LONG -> ts.longArrayType;
+            case FLOAT16 -> ts.float16ArrayType;
+            case BFLOAT16 -> ts.bfloat16ArrayType;
             case FLOAT -> ts.floatArrayType;
             case DOUBLE -> ts.doubleArrayType;
             case BOOL -> ts.boolArrayType;
@@ -286,7 +304,7 @@ public final class WasmArrayOpsGen {
         }
         return switch (k) {
             case BYTE, BOOL -> ts.i8ArrType;
-            case SHORT -> ts.i16ArrType;
+            case SHORT, FLOAT16, BFLOAT16 -> ts.i16ArrType;
             case INT -> ts.i32ArrType;
             case LONG -> ts.i64ArrType;
             case FLOAT -> ts.f32ArrType;
@@ -305,6 +323,8 @@ public final class WasmArrayOpsGen {
             case SHORT -> gTdShort;
             case INT -> gTdInt;
             case LONG -> gTdLong;
+            case FLOAT16 -> gTdFloat16;
+            case BFLOAT16 -> gTdBFloat16;
             case FLOAT -> gTdFloat;
             case DOUBLE -> gTdDouble;
             case BOOL -> gTdBool;
@@ -322,6 +342,8 @@ public final class WasmArrayOpsGen {
             case SHORT -> gTdBoxShort;
             case INT -> gTdBoxInt;
             case LONG -> gTdBoxLong;
+            case FLOAT16 -> gTdBoxFloat16;
+            case BFLOAT16 -> gTdBoxBFloat16;
             case FLOAT -> gTdBoxFloat;
             case DOUBLE -> gTdBoxDouble;
             case BOOL -> gTdBoxBool;
@@ -512,16 +534,24 @@ public final class WasmArrayOpsGen {
         c.end(); // $k1_6: boxed nullable primitive (id 0..7)
         {
             int[] boxTypes = {
-                ts.boxByteType, ts.boxShortType, ts.boxIntType, ts.boxLongType,
-                ts.boxFloatType, ts.boxDoubleType, ts.boxBoolType, ts.boxCharType
+                ts.boxByteType,
+                ts.boxShortType,
+                ts.boxIntType,
+                ts.boxLongType,
+                ts.boxFloatType,
+                ts.boxDoubleType,
+                ts.boxBoolType,
+                ts.boxCharType,
+                ts.boxFloat16Type,
+                ts.boxBFloat16Type
             };
-            // br_table over id 0..7; out of range breaks to $throw (label 8 from inner)
+            // br_table over id 0..9; out of range breaks to $throw (label 10 from inner)
             c.block(); // fail -> $throw
             for (int b = boxTypes.length - 1; b >= 0; b--) {
                 c.block();
             }
             c.localGet(id);
-            c.brTable(List.of(0, 1, 2, 3, 4, 5, 6, 7), 8);
+            c.brTable(List.of(0, 1, 2, 3, 4, 5, 6, 7, 8, 9), 10);
             for (int b = 0; b < boxTypes.length; b++) {
                 c.end();
                 c.localGet(1).refTest(boxTypes[b]).if_().return_().end();
@@ -1532,7 +1562,10 @@ public final class WasmArrayOpsGen {
     private void emitBackingArrayGet(WasmCodeBuilder c, PrimitiveKind ek, int backingType) {
         if (ek == PrimitiveKind.BYTE || ek == PrimitiveKind.SHORT) {
             c.arrayGetS(backingType);
-        } else if (ek == PrimitiveKind.BOOL || ek == PrimitiveKind.CHAR) {
+        } else if (ek == PrimitiveKind.BOOL
+                || ek == PrimitiveKind.CHAR
+                || ek == PrimitiveKind.FLOAT16
+                || ek == PrimitiveKind.BFLOAT16) {
             c.arrayGetU(backingType);
         } else {
             c.arrayGet(backingType);

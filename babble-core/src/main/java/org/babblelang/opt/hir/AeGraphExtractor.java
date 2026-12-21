@@ -766,9 +766,7 @@ final class AeGraphExtractor {
                 boolean implicitCompatible =
                         ck == PrimitiveKind.NONE
                                 || n.kind() == PrimitiveKind.NONE
-                                || (ck.numericRank() >= 0
-                                        && n.kind().numericRank() >= 0
-                                        && ck.numericRank() <= n.kind().numericRank());
+                                || PrimitiveKind.isWidening(ck, n.kind());
                 yield implicitCompatible
                         ? new HirExpr.Convert(op, n.kind(), convMeta)
                         : new HirExpr.ProvenConvert(op, n.kind(), convMeta);

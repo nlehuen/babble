@@ -1276,6 +1276,26 @@ public final class WasmObjectSystem {
             switch (mk) {
                 case BYTE, SHORT, INT, BOOL, CHAR -> c.op(WasmInstr.SimpleOp.I32_NE);
                 case LONG -> c.op(WasmInstr.SimpleOp.I64_NE);
+                case FLOAT16 -> {
+                    int bBits = fn.addLocal("b16_" + i, WasmValType.I32, 2);
+                    c.localSet(bBits)
+                            .call(rt.fnF16ToF32)
+                            .localGet(bBits)
+                            .call(rt.fnF16ToF32)
+                            .call(rt.fnF32Compare)
+                            .i32Const(0)
+                            .op(WasmInstr.SimpleOp.I32_NE);
+                }
+                case BFLOAT16 -> {
+                    int bBits = fn.addLocal("bf16_" + i, WasmValType.I32, 2);
+                    c.localSet(bBits)
+                            .call(rt.fnBf16ToF32)
+                            .localGet(bBits)
+                            .call(rt.fnBf16ToF32)
+                            .call(rt.fnF32Compare)
+                            .i32Const(0)
+                            .op(WasmInstr.SimpleOp.I32_NE);
+                }
                 case FLOAT -> c.call(rt.fnF32Compare).i32Const(0).op(WasmInstr.SimpleOp.I32_NE);
                 case DOUBLE -> c.call(rt.fnF64Compare).i32Const(0).op(WasmInstr.SimpleOp.I32_NE);
                 case NONE -> c.call(refCmpFn).op(WasmInstr.SimpleOp.I32_EQZ);

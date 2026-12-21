@@ -181,6 +181,14 @@ final class HirConstFolder {
                 switch (rk) {
                     case INT -> -n.intValue();
                     case LONG -> -n.longValue();
+                    case FLOAT16 ->
+                            org.babblelang.runtime.jvm.Float16.fromBits(
+                                    org.babblelang.runtime.jvm.Float16.negBits(
+                                            ((org.babblelang.runtime.jvm.Float16) n).rawBits()));
+                    case BFLOAT16 ->
+                            org.babblelang.runtime.jvm.BFloat16.fromBits(
+                                    org.babblelang.runtime.jvm.BFloat16.negBits(
+                                            ((org.babblelang.runtime.jvm.BFloat16) n).rawBits()));
                     case FLOAT -> -n.floatValue();
                     case DOUBLE -> -n.doubleValue();
                     default -> null;
@@ -423,6 +431,60 @@ final class HirConstFolder {
                                 case USHR -> ln.longValue() >>> rn.intValue();
                                 default -> null;
                             };
+                    case FLOAT16 -> {
+                        short a =
+                                ln instanceof org.babblelang.runtime.jvm.Float16 f
+                                        ? f.rawBits()
+                                        : org.babblelang.runtime.jvm.Float16.fromFloatBits(
+                                                ln.floatValue());
+                        short bb =
+                                rn instanceof org.babblelang.runtime.jvm.Float16 f
+                                        ? f.rawBits()
+                                        : org.babblelang.runtime.jvm.Float16.fromFloatBits(
+                                                rn.floatValue());
+                        yield switch (b.op()) {
+                            case ADD ->
+                                    org.babblelang.runtime.jvm.Float16.fromBits(
+                                            org.babblelang.runtime.jvm.Float16.addBits(a, bb));
+                            case SUB ->
+                                    org.babblelang.runtime.jvm.Float16.fromBits(
+                                            org.babblelang.runtime.jvm.Float16.subBits(a, bb));
+                            case MUL ->
+                                    org.babblelang.runtime.jvm.Float16.fromBits(
+                                            org.babblelang.runtime.jvm.Float16.mulBits(a, bb));
+                            case DIV ->
+                                    org.babblelang.runtime.jvm.Float16.fromBits(
+                                            org.babblelang.runtime.jvm.Float16.divBits(a, bb));
+                            default -> null;
+                        };
+                    }
+                    case BFLOAT16 -> {
+                        short a =
+                                ln instanceof org.babblelang.runtime.jvm.BFloat16 bf
+                                        ? bf.rawBits()
+                                        : org.babblelang.runtime.jvm.BFloat16.fromFloatBits(
+                                                ln.floatValue());
+                        short bb =
+                                rn instanceof org.babblelang.runtime.jvm.BFloat16 bf
+                                        ? bf.rawBits()
+                                        : org.babblelang.runtime.jvm.BFloat16.fromFloatBits(
+                                                rn.floatValue());
+                        yield switch (b.op()) {
+                            case ADD ->
+                                    org.babblelang.runtime.jvm.BFloat16.fromBits(
+                                            org.babblelang.runtime.jvm.BFloat16.addBits(a, bb));
+                            case SUB ->
+                                    org.babblelang.runtime.jvm.BFloat16.fromBits(
+                                            org.babblelang.runtime.jvm.BFloat16.subBits(a, bb));
+                            case MUL ->
+                                    org.babblelang.runtime.jvm.BFloat16.fromBits(
+                                            org.babblelang.runtime.jvm.BFloat16.mulBits(a, bb));
+                            case DIV ->
+                                    org.babblelang.runtime.jvm.BFloat16.fromBits(
+                                            org.babblelang.runtime.jvm.BFloat16.divBits(a, bb));
+                            default -> null;
+                        };
+                    }
                     case FLOAT ->
                             switch (b.op()) {
                                 case ADD -> ln.floatValue() + rn.floatValue();
@@ -642,7 +704,7 @@ final class HirConstFolder {
                                     rng.inclusive()
                                             ? (Character) lc.value() > (Character) hc.value()
                                             : (Character) lc.value() >= (Character) hc.value();
-                            case FLOAT, DOUBLE -> {
+                            case FLOAT16, BFLOAT16, FLOAT, DOUBLE -> {
                                 double a = ((Number) lc.value()).doubleValue();
                                 double b = ((Number) hc.value()).doubleValue();
                                 yield rng.inclusive() ? !(a <= b) : !(a < b);
@@ -818,6 +880,20 @@ final class HirConstFolder {
             case SHORT -> n.shortValue();
             case INT -> n.intValue();
             case LONG -> n.longValue();
+            case FLOAT16 ->
+                    n instanceof org.babblelang.runtime.jvm.Float16 f16
+                            ? f16
+                            : n instanceof Float f
+                                    ? org.babblelang.runtime.jvm.Float16.fromFloat(f)
+                                    : org.babblelang.runtime.jvm.Float16.fromDouble(
+                                            n.doubleValue());
+            case BFLOAT16 ->
+                    n instanceof org.babblelang.runtime.jvm.BFloat16 bf16
+                            ? bf16
+                            : n instanceof Float f
+                                    ? org.babblelang.runtime.jvm.BFloat16.fromFloat(f)
+                                    : org.babblelang.runtime.jvm.BFloat16.fromDouble(
+                                            n.doubleValue());
             case FLOAT -> n.floatValue();
             default -> n.doubleValue();
         };

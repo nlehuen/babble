@@ -292,9 +292,7 @@ public final class HirPurity {
                                 || to == PrimitiveKind.NONE
                                 || (from.isPrimitive()
                                         && to.isPrimitive()
-                                        && from.numericRank() >= 0
-                                        && to.numericRank() >= 0
-                                        && from.numericRank() <= to.numericRank());
+                                        && PrimitiveKind.isWidening(from, to));
                 yield safe && isPureNothrowTerminating(cv.operand(), module, visitingFns);
             }
             case HirExpr.ProvenConvert pv ->

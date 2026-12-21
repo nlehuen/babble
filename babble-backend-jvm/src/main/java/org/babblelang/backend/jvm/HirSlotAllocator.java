@@ -247,7 +247,7 @@ final class HirSlotAllocator {
 
     private static int jvmSlotCategory(PrimitiveKind kind) {
         return switch (kind) {
-            case BYTE, SHORT, INT, BOOL, CHAR -> CAT_INT;
+            case BYTE, SHORT, FLOAT16, BFLOAT16, INT, BOOL, CHAR -> CAT_INT;
             case FLOAT -> CAT_FLOAT;
             case LONG -> CAT_LONG;
             case DOUBLE -> CAT_DOUBLE;

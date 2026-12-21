@@ -419,6 +419,15 @@ final class AlgebraicTermExtractor {
                             ? new AlgebraicVerifier.Const(
                                     n.longValue(), Type.LONG, PrimitiveKind.LONG)
                             : null;
+            case FLOAT16 ->
+                    lit.value() instanceof org.babblelang.runtime.jvm.Float16 f16
+                            ? new AlgebraicVerifier.Const(f16, Type.FLOAT16, PrimitiveKind.FLOAT16)
+                            : null;
+            case BFLOAT16 ->
+                    lit.value() instanceof org.babblelang.runtime.jvm.BFloat16 bf16
+                            ? new AlgebraicVerifier.Const(
+                                    bf16, Type.BFLOAT16, PrimitiveKind.BFLOAT16)
+                            : null;
             case FLOAT ->
                     lit.value() instanceof Number n
                             ? new AlgebraicVerifier.Const(
@@ -708,6 +717,10 @@ final class AlgebraicTermExtractor {
             Object converted =
                     switch (targetKind) {
                         case LONG -> n.longValue();
+                        case FLOAT16 ->
+                                org.babblelang.runtime.jvm.Float16.fromDouble(n.doubleValue());
+                        case BFLOAT16 ->
+                                org.babblelang.runtime.jvm.BFloat16.fromDouble(n.doubleValue());
                         case FLOAT -> n.floatValue();
                         case DOUBLE -> n.doubleValue();
                         case INT -> n.intValue();

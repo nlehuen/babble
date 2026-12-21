@@ -172,7 +172,7 @@ export def Cursor = class (def tokens: list of Token, def source: string) (
             secSpan = unclosed!.span()
             secLabel = "'(' opened here"
         ) else if prev != null then (
-            if (prev.kind == tok.TokenKind.TK_INT or prev.kind == tok.TokenKind.TK_LONG or prev.kind == tok.TokenKind.TK_FLOAT or prev.kind == tok.TokenKind.TK_DOUBLE) and t.kind == tok.TokenKind.TK_ID and prev.end == t.start then (
+            if (prev.kind == tok.TokenKind.TK_INT or prev.kind == tok.TokenKind.TK_LONG or prev.kind == tok.TokenKind.TK_FLOAT16 or prev.kind == tok.TokenKind.TK_BFLOAT16 or prev.kind == tok.TokenKind.TK_FLOAT or prev.kind == tok.TokenKind.TK_DOUBLE) and t.kind == tok.TokenKind.TK_ID and prev.end == t.start then (
                 code = "E0004"
             ) else if prev.kind == tok.TokenKind.TK_COLON then (
                 code = "E0013"
@@ -502,8 +502,8 @@ def parseSimpleType = fn (c: mut Cursor): ast.SimpleTypeAst -> (
 
 # Babble.g4 accepts bounds after every core scalar keyword; only discrete ones type-check.
 def isCoreScalarName = fn (n: string): bool -> (
-    n == "byte" or n == "short" or n == "char" or n == "int" or n == "long" or n == "float" or
-        n == "double" or n == "bool" or n == "string"
+    n == "byte" or n == "short" or n == "char" or n == "int" or n == "long" or n == "float16" or
+        n == "bfloat16" or n == "float" or n == "double" or n == "bool" or n == "string"
 )
 
 def isScalarLitKind = fn (k: tok.TokenKind): bool -> (

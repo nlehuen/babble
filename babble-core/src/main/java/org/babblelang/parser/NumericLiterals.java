@@ -1,6 +1,8 @@
 package org.babblelang.parser;
 
 import java.math.BigInteger;
+import org.babblelang.runtime.jvm.BFloat16;
+import org.babblelang.runtime.jvm.Float16;
 
 /**
  * Shared parser and validator for Babble integer, long, float, and double literals ({@code
@@ -241,6 +243,48 @@ public final class NumericLiterals {
             }
         }
         return Float.parseFloat(negated ? "-" + clean : clean);
+    }
+
+    /**
+     * Parses a 16-bit {@code FLOAT16_LIT} token (decimal or IEEE {@code 0x...p...f16}) to raw
+     * IEEE-754 binary16 bits ({@code BIP033-D7}).
+     */
+    public static short parseFloat16Bits(String raw, boolean negated) {
+        return Float16.fromDoubleBits(parseHalfDouble(raw, 3, negated));
+    }
+
+    /** Parses a 16-bit {@code FLOAT16_LIT} token to a boxed {@link Float16}. */
+    public static Float16 parseFloat16(String raw, boolean negated) {
+        return Float16.fromBits(parseFloat16Bits(raw, negated));
+    }
+
+    /**
+     * Parses a 16-bit {@code BFLOAT16_LIT} token (decimal or IEEE {@code 0x...p...bf16}) to raw
+     * bfloat16 bits ({@code BIP033-D7}).
+     */
+    public static short parseBFloat16Bits(String raw, boolean negated) {
+        return BFloat16.fromDoubleBits(parseHalfDouble(raw, 4, negated));
+    }
+
+    /** Parses a 16-bit {@code BFLOAT16_LIT} token to a boxed {@link BFloat16}. */
+    public static BFloat16 parseBFloat16(String raw, boolean negated) {
+        return BFloat16.fromBits(parseBFloat16Bits(raw, negated));
+    }
+
+    /**
+     * Whether a finite numeric value {@code d} fits in {@code float16}'s finite range ({@code
+     * -65504.0 .. 65504.0}) without overflowing to infinity.
+     */
+    public static boolean fitsInFloat16(double d) {
+        return !Double.isFinite(d) || Math.abs(d) <= Float16.MAX_VALUE;
+    }
+
+    private static double parseHalfDouble(String raw, int suffixLen, boolean negated) {
+        String clean = stripUnderscores(raw);
+        if (clean.length() > suffixLen) {
+            clean = clean.substring(0, clean.length() - suffixLen);
+        }
+        return Double.parseDouble(negated ? "-" + clean : clean);
     }
 
     /** Parses a 64-bit {@code DOUBLE_LIT} token (decimal or IEEE {@code 0x...p...[dD]?}). */

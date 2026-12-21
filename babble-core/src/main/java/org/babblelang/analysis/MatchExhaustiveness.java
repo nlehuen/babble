@@ -1343,6 +1343,8 @@ final class MatchExhaustiveness {
             case SHORT -> Type.SHORT;
             case INT -> Type.INT;
             case LONG -> Type.LONG;
+            case FLOAT16 -> Type.FLOAT16;
+            case BFLOAT16 -> Type.BFLOAT16;
             case FLOAT -> Type.FLOAT;
             case DOUBLE -> Type.DOUBLE;
             case CHAR -> Type.CHAR;

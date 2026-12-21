@@ -12,11 +12,12 @@ import org.babblelang.runtime.wasm.WasmRuntimeOpsGen;
 final class WasmConvEmitter {
     private WasmConvEmitter() {}
 
-    static void emitProvenConvert(WasmFuncEmitter fe, WasmTypeSystem ts, HirExpr.ProvenConvert pv) {
+    static void emitProvenConvert(
+            WasmFuncEmitter fe, WasmTypeSystem ts, WasmRuntimeGen rt, HirExpr.ProvenConvert pv) {
         PrimitiveKind from = pv.operand().meta().kind();
         PrimitiveKind to = pv.targetKind();
         fe.emitAs(pv.operand(), from);
-        emitRawPrimitiveConvert(fe.ctx().code, from, to);
+        emitRawPrimitiveConvert(fe.ctx().code, rt, from, to);
         fe.ctx().stackKind = to;
     }
 
@@ -37,14 +38,14 @@ final class WasmConvEmitter {
         fe.emitAs(cv.operand(), from);
         int vLocal = ctx.newLocal("$cv", ts.valTypeFor(from));
         c.localTee(vLocal);
-        emitInRangeCheck(ctx, c, from, to);
+        emitInRangeCheck(ctx, c, rt, from, to);
         c.op(WasmInstr.SimpleOp.I32_EQZ).if_();
         c.localGet(vLocal).call(rt.boxFuncFor(from));
         rt.emitStringLit(c, cv.checkedArgText());
         c.i32Const(cv.meta().line()).call(convFnFor(ops, to)).drop().unreachable();
         c.end();
         c.localGet(vLocal);
-        emitRawPrimitiveConvert(c, from, to);
+        emitRawPrimitiveConvert(c, rt, from, to);
         ctx.stackKind = to;
     }
 
@@ -55,6 +56,8 @@ final class WasmConvEmitter {
             case INT -> ops.fnConvInt;
             case LONG -> ops.fnConvLong;
             case CHAR -> ops.fnConvChar;
+            case FLOAT16 -> ops.fnConvFloat16;
+            case BFLOAT16 -> ops.fnConvBFloat16;
             case FLOAT -> ops.fnConvFloat;
             case DOUBLE -> ops.fnConvDouble;
             case BOOL -> ops.fnConvBool;
@@ -66,7 +69,15 @@ final class WasmConvEmitter {
      * Consumes the raw {@code from} value on stack and pushes {@code 1} if in range for {@code to}.
      */
     private static void emitInRangeCheck(
-            WasmFuncEmitter.EmitCtx ctx, WasmCodeBuilder c, PrimitiveKind from, PrimitiveKind to) {
+            WasmFuncEmitter.EmitCtx ctx,
+            WasmCodeBuilder c,
+            WasmRuntimeGen rt,
+            PrimitiveKind from,
+            PrimitiveKind to) {
+        if (from.isHalfFloat()) {
+            c.call(from == PrimitiveKind.FLOAT16 ? rt.fnF16ToF32 : rt.fnBf16ToF32);
+            from = PrimitiveKind.FLOAT;
+        }
         switch (to) {
             case BYTE -> {
                 switch (from) {
@@ -210,9 +221,34 @@ final class WasmConvEmitter {
                 .op(WasmInstr.SimpleOp.I32_AND);
     }
 
-    static void emitRawPrimitiveConvert(WasmCodeBuilder c, PrimitiveKind from, PrimitiveKind to) {
+    static void emitRawPrimitiveConvert(
+            WasmCodeBuilder c, WasmRuntimeGen rt, PrimitiveKind from, PrimitiveKind to) {
         if (from == to) {
             return;
+        }
+        if (to.isHalfFloat()) {
+            int fromF32 = to == PrimitiveKind.FLOAT16 ? rt.fnF32ToF16 : rt.fnF32ToBf16;
+            int fromF64 = to == PrimitiveKind.FLOAT16 ? rt.fnF64ToF16 : rt.fnF64ToBf16;
+            switch (from) {
+                case BYTE, SHORT -> c.op(WasmInstr.SimpleOp.F32_CONVERT_I32_S).call(fromF32);
+                case INT -> c.op(WasmInstr.SimpleOp.F64_CONVERT_I32_S).call(fromF64);
+                case LONG -> c.op(WasmInstr.SimpleOp.F64_CONVERT_I64_S).call(fromF64);
+                case FLOAT -> c.call(fromF32);
+                case DOUBLE -> c.call(fromF64);
+                case FLOAT16 -> c.call(rt.fnF16ToF32).call(fromF32);
+                case BFLOAT16 -> c.call(rt.fnBf16ToF32).call(fromF32);
+                default ->
+                        throw new IllegalStateException(
+                                "Unsupported Wasm ProvenConvert " + from + " -> " + to);
+            }
+            return;
+        }
+        if (from.isHalfFloat()) {
+            c.call(from == PrimitiveKind.FLOAT16 ? rt.fnF16ToF32 : rt.fnBf16ToF32);
+            if (to == PrimitiveKind.FLOAT) {
+                return;
+            }
+            from = PrimitiveKind.FLOAT;
         }
         switch (from) {
             case BYTE, SHORT, INT, CHAR -> {

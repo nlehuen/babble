@@ -783,6 +783,8 @@ final class CollectionCallChecker {
                 || type == Type.SHORT
                 || type == Type.INT
                 || type == Type.LONG
+                || type == Type.FLOAT16
+                || type == Type.BFLOAT16
                 || type == Type.FLOAT
                 || type == Type.DOUBLE
                 || type == Type.BOOL

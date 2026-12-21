@@ -29,8 +29,12 @@ public final class CallableHandles {
     private static final MethodHandle ADAPT_BOOL;
     private static final MethodHandle ADAPT_BYTE;
     private static final MethodHandle ADAPT_SHORT;
+    private static final MethodHandle ADAPT_FLOAT16;
+    private static final MethodHandle ADAPT_BFLOAT16;
     private static final MethodHandle ADAPT_FLOAT;
     private static final MethodHandle ADAPT_CHAR;
+    private static final MethodHandle BOX_FLOAT16;
+    private static final MethodHandle BOX_BFLOAT16;
 
     static {
         try {
@@ -96,6 +100,16 @@ public final class CallableHandles {
                             "adaptShort",
                             MethodType.methodType(
                                     short.class, String.class, byte.class, Object.class));
+            ADAPT_FLOAT16 =
+                    LOOKUP.findStatic(
+                            CallableHandles.class,
+                            "adaptFloat16",
+                            MethodType.methodType(short.class, String.class, Object.class));
+            ADAPT_BFLOAT16 =
+                    LOOKUP.findStatic(
+                            CallableHandles.class,
+                            "adaptBFloat16",
+                            MethodType.methodType(short.class, String.class, Object.class));
             ADAPT_FLOAT =
                     LOOKUP.findStatic(
                             CallableHandles.class,
@@ -107,6 +121,16 @@ public final class CallableHandles {
                             CallableHandles.class,
                             "adaptChar",
                             MethodType.methodType(char.class, String.class, Object.class));
+            BOX_FLOAT16 =
+                    LOOKUP.findStatic(
+                            Float16.class,
+                            "fromBits",
+                            MethodType.methodType(Float16.class, short.class));
+            BOX_BFLOAT16 =
+                    LOOKUP.findStatic(
+                            BFloat16.class,
+                            "fromBits",
+                            MethodType.methodType(BFloat16.class, short.class));
         } catch (ReflectiveOperationException e) {
             throw new ExceptionInInitializerError(e);
         }
@@ -122,6 +146,22 @@ public final class CallableHandles {
 
     /** Flag bit in {@code SiteConstants} bootstrap metadata: omits {@code (self, thiz)} prefix. */
     public static final int FLAG_CAPTURE_FREE_STATIC = 4;
+
+    /** Flag bit in {@code SiteConstants} bootstrap metadata: unboxed {@code float16} return. */
+    public static final int FLAG_RET_FLOAT16 = 8;
+
+    /** Flag bit in {@code SiteConstants} bootstrap metadata: unboxed {@code bfloat16} return. */
+    public static final int FLAG_RET_BFLOAT16 = 16;
+
+    /**
+     * Parameter widen-rank marker for {@code float16} carried in JVM {@code short} ({@code '7'}).
+     */
+    public static final byte WIDEN_FLOAT16 = 6;
+
+    /**
+     * Parameter widen-rank marker for {@code bfloat16} carried in JVM {@code short} ({@code '8'}).
+     */
+    public static final byte WIDEN_BFLOAT16 = 7;
 
     /**
      * Decodes compact {@code '0'..'6'} widening ranks ({@code '0' -> -1}, {@code '1'..'6' ->
@@ -156,6 +196,7 @@ public final class CallableHandles {
         private final byte[] widenRanks;
         private final String[] paramChecks;
         private final String name;
+        private final byte retHalfKind; // 0 = normal, 1 = float16, 2 = bfloat16
 
         private volatile MethodHandle spreader;
         private volatile MethodHandle arrayTarget;
@@ -174,6 +215,36 @@ public final class CallableHandles {
                 byte[] widenRanks,
                 String[] paramChecks,
                 String name) {
+            this(
+                    target,
+                    hasSpec,
+                    prefixCount,
+                    packRest,
+                    required,
+                    kwStart,
+                    restIndex,
+                    params,
+                    optionalParams,
+                    widenRanks,
+                    paramChecks,
+                    name,
+                    (byte) 0);
+        }
+
+        public Meta(
+                MethodHandle target,
+                boolean hasSpec,
+                int prefixCount,
+                boolean packRest,
+                int required,
+                int kwStart,
+                int restIndex,
+                String[] params,
+                boolean[] optionalParams,
+                byte[] widenRanks,
+                String[] paramChecks,
+                String name,
+                byte retHalfKind) {
             this.target = target;
             this.hasSpec = hasSpec;
             this.prefixCount = prefixCount;
@@ -194,6 +265,7 @@ public final class CallableHandles {
             this.widenRanks = widenRanks != null ? widenRanks : NO_WIDEN;
             this.paramChecks = paramChecks != null && paramChecks.length > 0 ? paramChecks : null;
             this.name = name;
+            this.retHalfKind = retHalfKind;
         }
 
         public MethodHandle target() {
@@ -252,13 +324,24 @@ public final class CallableHandles {
             return name;
         }
 
+        public byte retHalfKind() {
+            return retHalfKind;
+        }
+
+        MethodHandle boxReturn(MethodHandle h) {
+            if (retHalfKind == 1 && h.type().returnType() == short.class) {
+                h = MethodHandles.filterReturnValue(h, BOX_FLOAT16);
+            } else if (retHalfKind == 2 && h.type().returnType() == short.class) {
+                h = MethodHandles.filterReturnValue(h, BOX_BFLOAT16);
+            }
+            return h.asType(h.type().changeReturnType(Object.class));
+        }
+
         MethodHandle spreader() {
             MethodHandle h = spreader;
             if (h == null) {
                 MethodType mt = target.type();
-                h =
-                        target.asType(mt.changeReturnType(Object.class))
-                                .asSpreader(Object[].class, mt.parameterCount());
+                h = boxReturn(target).asSpreader(Object[].class, mt.parameterCount());
                 spreader = h;
             }
             return h;
@@ -331,7 +414,7 @@ public final class CallableHandles {
                     }
                     h = MethodHandles.filterArguments(h, prefixCount, filters);
                 }
-                return h.asType(h.type().changeReturnType(Object.class));
+                return boxReturn(h);
             }
             MethodHandle base =
                     switch (prefixCount) {
@@ -365,6 +448,12 @@ public final class CallableHandles {
                 return MethodHandles.insertArguments(ADAPT_BYTE, 0, paramName, widenRank);
             }
             if (paramType == short.class) {
+                if (widenRank == WIDEN_FLOAT16) {
+                    return MethodHandles.insertArguments(ADAPT_FLOAT16, 0, paramName);
+                }
+                if (widenRank == WIDEN_BFLOAT16) {
+                    return MethodHandles.insertArguments(ADAPT_BFLOAT16, 0, paramName);
+                }
                 return MethodHandles.insertArguments(ADAPT_SHORT, 0, paramName, widenRank);
             }
             if (paramType == float.class) {
@@ -498,6 +587,20 @@ public final class CallableHandles {
 
     private static Object adaptAndCheckPresent(
             Object raw, Class<?> pType, byte widenRank, String[] checks, int index) {
+        if (widenRank == WIDEN_FLOAT16 || widenRank == WIDEN_BFLOAT16) {
+            if (checks != null && index < checks.length) {
+                String desc = checks[index];
+                if (desc != null && !desc.isEmpty()) {
+                    raw = Types.check(raw, desc);
+                }
+            }
+            if (!pType.isPrimitive()) {
+                return raw;
+            }
+            return widenRank == WIDEN_FLOAT16
+                    ? JavaTypes.unboxFloat16(raw)
+                    : JavaTypes.unboxBFloat16(raw);
+        }
         if (widenRank == 5) {
             raw = Values.toDouble(raw);
         } else if (widenRank >= 0) {
@@ -579,6 +682,12 @@ public final class CallableHandles {
     }
 
     private static Object adaptPresent(Object raw, Class<?> pType, byte widenRank) {
+        if (widenRank == WIDEN_FLOAT16) {
+            return pType == short.class ? JavaTypes.unboxFloat16(raw) : raw;
+        }
+        if (widenRank == WIDEN_BFLOAT16) {
+            return pType == short.class ? JavaTypes.unboxBFloat16(raw) : raw;
+        }
         if (widenRank == 5) {
             raw = Values.toDouble(raw);
         } else if (widenRank >= 0) {
@@ -675,6 +784,22 @@ public final class CallableHandles {
             raw = Values.widenNumeric(raw, widenRank);
         }
         return JavaTypes.unboxShort(raw);
+    }
+
+    @SuppressWarnings("UnusedMethod") // Invoked via MethodHandle
+    private static short adaptFloat16(String paramName, Object raw) {
+        if (raw == Arguments.MISSING) {
+            throw Arguments.missing(paramName);
+        }
+        return JavaTypes.unboxFloat16(raw);
+    }
+
+    @SuppressWarnings("UnusedMethod") // Invoked via MethodHandle
+    private static short adaptBFloat16(String paramName, Object raw) {
+        if (raw == Arguments.MISSING) {
+            throw Arguments.missing(paramName);
+        }
+        return JavaTypes.unboxBFloat16(raw);
     }
 
     @SuppressWarnings("UnusedMethod") // Invoked via MethodHandle

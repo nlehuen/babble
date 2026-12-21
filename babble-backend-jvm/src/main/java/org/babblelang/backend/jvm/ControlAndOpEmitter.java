@@ -445,6 +445,18 @@ final class ControlAndOpEmitter {
                 mv.insn(Opcode.LCMP);
                 mv.branch(branchIfTrue ? Opcode.IFNE : Opcode.IFEQ, target);
             }
+            case FLOAT16 -> {
+                mv.invokestatic(FLOAT16, "toFloat", "(S)F");
+                mv.fconst_0();
+                mv.insn(Opcode.FCMPL);
+                mv.branch(branchIfTrue ? Opcode.IFNE : Opcode.IFEQ, target);
+            }
+            case BFLOAT16 -> {
+                mv.invokestatic(BFLOAT16, "toFloat", "(S)F");
+                mv.fconst_0();
+                mv.insn(Opcode.FCMPL);
+                mv.branch(branchIfTrue ? Opcode.IFNE : Opcode.IFEQ, target);
+            }
             case FLOAT -> {
                 mv.fconst_0();
                 mv.insn(Opcode.FCMPL);

@@ -283,7 +283,10 @@ final class WasmModulePruner {
                         || constructedTypes.contains(ts.boxShortType)
                         || constructedTypes.contains(ts.boxByteType);
         boolean hasLong = constructedTypes.contains(ts.boxLongType);
-        boolean hasFloat = constructedTypes.contains(ts.boxFloatType);
+        boolean hasFloat =
+                constructedTypes.contains(ts.boxFloatType)
+                        || constructedTypes.contains(ts.boxFloat16Type)
+                        || constructedTypes.contains(ts.boxBFloat16Type);
         boolean hasDouble = constructedTypes.contains(ts.boxDoubleType);
         boolean hasChar = constructedTypes.contains(ts.boxCharType);
 

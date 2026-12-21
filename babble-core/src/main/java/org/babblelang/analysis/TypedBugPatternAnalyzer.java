@@ -609,11 +609,14 @@ public final class TypedBugPatternAnalyzer {
     }
 
     private static boolean isFloatingPointType(Type type) {
-        if (type == Type.FLOAT || type == Type.DOUBLE) {
+        if (Type.isFloatingScalar(type)) {
             return true;
         }
         return type instanceof Type.JavaInstance ji
-                && (ji.type() == Float.class || ji.type() == Double.class);
+                && (ji.type() == Float.class
+                        || ji.type() == Double.class
+                        || ji.type() == org.babblelang.runtime.jvm.Float16.class
+                        || ji.type() == org.babblelang.runtime.jvm.BFloat16.class);
     }
 
     private static boolean mayHoldFloatingPointNaN(Type type) {

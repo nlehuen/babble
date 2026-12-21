@@ -17,6 +17,8 @@ export def ArrayElemTag = enum of string (
     def SHORT = "short"
     def INT = "int"
     def LONG = "long"
+    def FLOAT16 = "float16"
+    def BFLOAT16 = "bfloat16"
     def FLOAT = "float"
     def DOUBLE = "double"
     def BOOL = "bool"
@@ -35,6 +37,8 @@ export def defaultArrayElem = fn (tag: string): shared Val -> (
         case ArrayElemTag.SHORT then (vals.ShortVal(short(0)))
         case ArrayElemTag.INT then (vals.IntVal(0))
         case ArrayElemTag.LONG then (vals.LongVal(0L))
+        case ArrayElemTag.FLOAT16 then (vals.Float16Val(0.0f16))
+        case ArrayElemTag.BFLOAT16 then (vals.BFloat16Val(0.0bf16))
         case ArrayElemTag.FLOAT then (vals.FloatVal(0.0f))
         case ArrayElemTag.DOUBLE then (vals.DoubleVal(0.0))
         case ArrayElemTag.BOOL then (vals.FALSE_VAL)
@@ -46,7 +50,7 @@ def isPrimitiveTag = fn (tag: string): bool -> (
     def et = ArrayElemTag.fromValue(tag)
     if et == null then (return false)
     match et
-        case ArrayElemTag.BYTE or ArrayElemTag.SHORT or ArrayElemTag.INT or ArrayElemTag.LONG or ArrayElemTag.FLOAT or ArrayElemTag.DOUBLE or ArrayElemTag.BOOL or ArrayElemTag.CHAR then (true)
+        case ArrayElemTag.BYTE or ArrayElemTag.SHORT or ArrayElemTag.INT or ArrayElemTag.LONG or ArrayElemTag.FLOAT16 or ArrayElemTag.BFLOAT16 or ArrayElemTag.FLOAT or ArrayElemTag.DOUBLE or ArrayElemTag.BOOL or ArrayElemTag.CHAR then (true)
         case ArrayElemTag.STRING or ArrayElemTag.ANY then (false)
 )
 
@@ -123,9 +127,17 @@ export def coerceArrayElem = fn (elemTag: string, elemTypeVal: Val?, nestedDims:
             if ops.isIntegral(v) then (return vals.LongVal(ops.asLong(v)))
             vals.runtimeError("Array element type error: expected long, got " + ops.describeVal(v))
         )
+        case ArrayElemTag.FLOAT16 then (
+            if v is vals.Float16Val then (return v)
+            vals.runtimeError("Array element type error: expected float16, got " + ops.describeVal(v))
+        )
+        case ArrayElemTag.BFLOAT16 then (
+            if v is vals.BFloat16Val then (return v)
+            vals.runtimeError("Array element type error: expected bfloat16, got " + ops.describeVal(v))
+        )
         case ArrayElemTag.FLOAT then (
             if v is vals.FloatVal then (return v)
-            if ops.isIntegral(v) then (return vals.FloatVal(ops.asFloat(v)))
+            if ops.isIntegral(v) or v is vals.Float16Val or v is vals.BFloat16Val then (return vals.FloatVal(ops.asFloat(v)))
             vals.runtimeError("Array element type error: expected float, got " + ops.describeVal(v))
         )
         case ArrayElemTag.DOUBLE then (

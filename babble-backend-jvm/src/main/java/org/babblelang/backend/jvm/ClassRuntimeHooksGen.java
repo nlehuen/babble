@@ -201,6 +201,8 @@ final class ClassRuntimeHooksGen {
                             m.checkcast("java/lang/Number");
                             m.invokevirtual("java/lang/Number", "longValue", "()J");
                         }
+                        case FLOAT16 -> unboxOn(m, PrimitiveKind.FLOAT16);
+                        case BFLOAT16 -> unboxOn(m, PrimitiveKind.BFLOAT16);
                         case FLOAT -> {
                             m.checkcast("java/lang/Number");
                             m.invokevirtual("java/lang/Number", "floatValue", "()F");
@@ -334,6 +336,14 @@ final class ClassRuntimeHooksGen {
                     m.insn(Opcode.LCMP);
                     m.ifne(falseLabel);
                 }
+                case FLOAT16 -> {
+                    m.invokestatic(FLOAT16, "compareBits", "(SS)I");
+                    m.ifne(falseLabel);
+                }
+                case BFLOAT16 -> {
+                    m.invokestatic(BFLOAT16, "compareBits", "(SS)I");
+                    m.ifne(falseLabel);
+                }
                 case FLOAT -> {
                     m.invokestatic("java/lang/Float", "compare", "(FF)I");
                     m.ifne(falseLabel);
@@ -393,6 +403,14 @@ final class ClassRuntimeHooksGen {
                 case LONG -> m.invokestatic("java/lang/Long", "hashCode", "(J)I");
                 case BOOL -> m.invokestatic("java/lang/Boolean", "hashCode", "(Z)I");
                 case CHAR -> m.invokestatic("java/lang/Character", "hashCode", "(C)I");
+                case FLOAT16 -> {
+                    m.invokestatic(FLOAT16, "toDouble", "(S)D");
+                    m.invokestatic(RUNTIME + "Values", "hash", "(D)I");
+                }
+                case BFLOAT16 -> {
+                    m.invokestatic(BFLOAT16, "toDouble", "(S)D");
+                    m.invokestatic(RUNTIME + "Values", "hash", "(D)I");
+                }
                 case FLOAT -> {
                     m.insn(Opcode.F2D);
                     m.invokestatic(RUNTIME + "Values", "hash", "(D)I");

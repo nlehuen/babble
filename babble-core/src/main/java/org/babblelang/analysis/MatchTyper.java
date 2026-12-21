@@ -552,11 +552,9 @@ final class MatchTyper {
         if (Type.isNumericScalar(nonNullRem)
                 && Type.isNumericScalar(loType)
                 && Type.isNumericScalar(hiType)) {
-            int maxRank =
-                    Math.max(
-                            Type.numericRank(nonNullRem),
-                            Math.max(Type.numericRank(loType), Type.numericRank(hiType)));
-            Type promoted = Type.numericOfRank(maxRank);
+            Type promoted =
+                    HalfFloatTypes.commonRangeNumeric(
+                            nonNullRem, HalfFloatTypes.commonRangeNumeric(loType, hiType));
             effectiveElem = promoted;
             checker.coerce(r.left, loType, promoted);
             checker.coerce(r.right, hiType, promoted);
@@ -1067,6 +1065,28 @@ final class MatchTyper {
                         null,
                         null,
                         PrimitiveKind.LONG);
+            } catch (NumberFormatException ignored) {
+                return null;
+            }
+        }
+        if (cur instanceof BabbleParser.Float16LiteralContext lit) {
+            try {
+                return new LoweringTargets.PatternConst(
+                        org.babblelang.parser.NumericLiterals.parseFloat16(lit.getText(), false),
+                        null,
+                        null,
+                        PrimitiveKind.FLOAT16);
+            } catch (NumberFormatException ignored) {
+                return null;
+            }
+        }
+        if (cur instanceof BabbleParser.Bfloat16LiteralContext lit) {
+            try {
+                return new LoweringTargets.PatternConst(
+                        org.babblelang.parser.NumericLiterals.parseBFloat16(lit.getText(), false),
+                        null,
+                        null,
+                        PrimitiveKind.BFLOAT16);
             } catch (NumberFormatException ignored) {
                 return null;
             }

@@ -321,6 +321,8 @@ final class SyntaxDiagnostics {
         if (prev != null) {
             if ((prev.getType() == BabbleLexer.INT
                             || prev.getType() == BabbleLexer.LONG_LIT
+                            || prev.getType() == BabbleLexer.FLOAT16_LIT
+                            || prev.getType() == BabbleLexer.BFLOAT16_LIT
                             || prev.getType() == BabbleLexer.FLOAT_LIT
                             || prev.getType() == BabbleLexer.DOUBLE_LIT)
                     && offending.getType() == BabbleLexer.ID
@@ -380,7 +382,11 @@ final class SyntaxDiagnostics {
             case BabbleLexer.NL -> "newline";
             case BabbleLexer.ID -> "identifier";
             case BabbleLexer.INT, BabbleLexer.LONG_LIT -> "integer literal";
-            case BabbleLexer.FLOAT_LIT, BabbleLexer.DOUBLE_LIT -> "floating-point literal";
+            case BabbleLexer.FLOAT16_LIT,
+                    BabbleLexer.BFLOAT16_LIT,
+                    BabbleLexer.FLOAT_LIT,
+                    BabbleLexer.DOUBLE_LIT ->
+                    "floating-point literal";
             case BabbleLexer.STRING,
                     BabbleLexer.RAW_STRING,
                     BabbleLexer.MULTILINE_STRING,

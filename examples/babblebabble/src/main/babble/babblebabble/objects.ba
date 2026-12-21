@@ -130,6 +130,8 @@ export def checkType = fn io (v: Val, t: shared ast.TypeAst, env: Env): bool -> 
             case "short" then (return v is vals.ShortVal)
             case "int" then (return v is vals.IntVal)
             case "long" then (return v is vals.LongVal)
+            case "float16" then (return v is vals.Float16Val)
+            case "bfloat16" then (return v is vals.BFloat16Val)
             case "float" then (return v is vals.FloatVal)
             case "double" then (return v is vals.DoubleVal)
             case "bool" then (return v is vals.BoolVal)
@@ -182,7 +184,7 @@ export def checkType = fn io (v: Val, t: shared ast.TypeAst, env: Env): bool -> 
                         )
                     )
                     if resolved.name == "Comparable" then (
-                        if v is vals.IntVal or v is vals.LongVal or v is vals.DoubleVal or v is vals.FloatVal or v is vals.ByteVal or v is vals.ShortVal or v is vals.CharVal or v is vals.BoolVal or v is vals.StringVal or v is vals.TupleVal then (
+                        if v is vals.IntVal or v is vals.LongVal or v is vals.DoubleVal or v is vals.FloatVal or v is vals.Float16Val or v is vals.BFloat16Val or v is vals.ByteVal or v is vals.ShortVal or v is vals.CharVal or v is vals.BoolVal or v is vals.StringVal or v is vals.TupleVal then (
                             return true
                         )
                     )
@@ -356,6 +358,8 @@ def targetNumericRankCode = fn (t: ast.TypeAst): int -> (
         if bk >= ast.BK_BYTE and bk <= ast.BK_DOUBLE then (
             return bk - 1
         )
+        if bk == ast.BK_FLOAT16 then (return vals.RANK_FLOAT16)
+        if bk == ast.BK_BFLOAT16 then (return vals.RANK_BFLOAT16)
     )
     vals.RANK_NONE
 )
@@ -385,7 +389,7 @@ export def castValue = fn io (v: shared Val, t: shared ast.TypeAst, env: Env): s
     # Allow widening numeric cast (e.g., int as double) matching Values.widenNumeric / Types.check
     def tr = targetNumericRankCode(t)
     def vr = v.numRank()
-    if tr >= 0 and vr >= 0 and vr < tr then (
+    if ops.canWidenRank(vr, tr) then (
         def widened = ops.widenNumericToRankCode(v, tr)
         # Bounded targets check the widened value too (BIP047-I7): byte(-1) as int(> 0) fails.
         if not (t is ast.SimpleTypeAst and t.bounds != null) or checkType(widened, t, env) then (
@@ -457,7 +461,7 @@ def widenAnnotatedInner = fn io (v: shared Val, t: shared ast.TypeAst, env: Env)
         def vr = v.numRank()
         if vr >= 0 then (
             def tr = targetNumericRankCode(t)
-            if tr > vr then (
+            if ops.canWidenRank(vr, tr) then (
                 return ops.widenNumericToRankCode(v, tr)
             )
         )
@@ -496,7 +500,7 @@ export def maybeWidenAnnotated = fn io (v: shared Val, t: shared ast.TypeAst, en
         )
         if bk >= ast.BK_INT and bk <= ast.BK_DOUBLE and bk != ast.BK_FLOAT then (
             def tr = bk - 1
-            return if tr > vr then (ops.widenNumericToRankCode(v, tr)) else (v)
+            return if ops.canWidenRank(vr, tr) then (ops.widenNumericToRankCode(v, tr)) else (v)
         )
     )
     def ctxRank = contextualNumericRankCode(t, env)
@@ -514,6 +518,10 @@ export def maybeWidenAnnotated = fn io (v: shared Val, t: shared ast.TypeAst, en
         if v.v >= 32768 and v.v <= 65535 then (
             return vals.ShortVal(short(v.v - 65536))
         )
+    ) else if ctxRank == vals.RANK_FLOAT16 and (v is vals.DoubleVal or v is vals.IntVal) then (
+        return vals.Float16Val(float16(ops.asDouble(v)))
+    ) else if ctxRank == vals.RANK_BFLOAT16 and (v is vals.DoubleVal or v is vals.IntVal) then (
+        return vals.BFloat16Val(bfloat16(ops.asDouble(v)))
     ) else if ctxRank == vals.RANK_FLOAT and v is vals.DoubleVal then (
         return vals.FloatVal(float(v.v))
     )
@@ -654,8 +662,8 @@ def scoreArgType = fn io (v: Val, pt: shared ast.TypeAst?, env: Env): int -> (
         )
         def tr = targetNumericRankCode(pt)
         def vr = v.numRank()
-        if tr >= 0 and vr >= 0 and vr < tr then (
-            return 40 - (tr - vr)
+        if ops.canWidenRank(vr, tr) then (
+            return 40 - ops.widenRankDistance(vr, tr)
         )
         return -1
     )

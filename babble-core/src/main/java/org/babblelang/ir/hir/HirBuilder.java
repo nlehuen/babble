@@ -644,6 +644,8 @@ public final class HirBuilder {
                     case SHORT -> PrimitiveKind.SHORT;
                     case INT -> PrimitiveKind.INT;
                     case LONG -> PrimitiveKind.LONG;
+                    case FLOAT16 -> PrimitiveKind.FLOAT16;
+                    case BFLOAT16 -> PrimitiveKind.BFLOAT16;
                     case FLOAT -> PrimitiveKind.FLOAT;
                     case DOUBLE -> PrimitiveKind.DOUBLE;
                     default -> PrimitiveKind.NONE;
@@ -665,6 +667,8 @@ public final class HirBuilder {
         if (v instanceof Short) return PrimitiveKind.SHORT;
         if (v instanceof Integer) return PrimitiveKind.INT;
         if (v instanceof Long) return PrimitiveKind.LONG;
+        if (v instanceof org.babblelang.runtime.jvm.Float16) return PrimitiveKind.FLOAT16;
+        if (v instanceof org.babblelang.runtime.jvm.BFloat16) return PrimitiveKind.BFLOAT16;
         if (v instanceof Float) return PrimitiveKind.FLOAT;
         if (v instanceof Double) return PrimitiveKind.DOUBLE;
         return null;

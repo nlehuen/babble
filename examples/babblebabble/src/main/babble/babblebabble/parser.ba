@@ -32,7 +32,7 @@ def canStartExpression = fn (k: tok.TokenKind): bool -> (
         tok.TokenKind.TK_THIS or tok.TokenKind.TK_SUPER or tok.TokenKind.TK_ID or tok.TokenKind.TK_IO or
         tok.TokenKind.TK_EXCEPTION or tok.TokenKind.TK_LPAREN or tok.TokenKind.TK_MINUS or tok.TokenKind.TK_TILDE or
         tok.TokenKind.TK_NOT or tok.TokenKind.TK_NULL or tok.TokenKind.TK_BOOLEAN or tok.TokenKind.TK_RECURSE or
-        tok.TokenKind.TK_LONG or tok.TokenKind.TK_INT or tok.TokenKind.TK_FLOAT or tok.TokenKind.TK_DOUBLE or
+        tok.TokenKind.TK_LONG or tok.TokenKind.TK_INT or tok.TokenKind.TK_FLOAT16 or tok.TokenKind.TK_BFLOAT16 or tok.TokenKind.TK_FLOAT or tok.TokenKind.TK_DOUBLE or
         tok.TokenKind.TK_CHAR or tok.TokenKind.TK_STRING or tok.TokenKind.TK_RAW_STRING or
         tok.TokenKind.TK_MULTILINE_STRING or tok.TokenKind.TK_RAW_MULTILINE_STRING or
         tok.TokenKind.TK_RETURN or tok.TokenKind.TK_BREAK or tok.TokenKind.TK_CONTINUE or tok.TokenKind.TK_THROW then (true)
@@ -839,6 +839,8 @@ def parseNonOrPrefix = fn volatile (c: mut Cursor): shared ast.Expr -> (
         case tok.TokenKind.TK_RECURSE then (c.advance(); ast.RecurseExpr(t.span()))
         case tok.TokenKind.TK_LONG then (c.advance(); ast.LongLit(t.text, t.span()))
         case tok.TokenKind.TK_INT then (c.advance(); ast.IntLit(t.text, t.span()))
+        case tok.TokenKind.TK_FLOAT16 then (c.advance(); ast.Float16Lit(t.text, t.span()))
+        case tok.TokenKind.TK_BFLOAT16 then (c.advance(); ast.BFloat16Lit(t.text, t.span()))
         case tok.TokenKind.TK_FLOAT then (c.advance(); ast.FloatLit(t.text, t.span()))
         case tok.TokenKind.TK_DOUBLE then (c.advance(); ast.DoubleLit(t.text, t.span()))
         case tok.TokenKind.TK_CHAR then (c.advance(); ast.CharLit(strs.decodeChar(t.text), t.span()))

@@ -33,6 +33,8 @@ public final class ConversionRules {
             case SHORT -> "short|short|";
             case INT -> "int|int|";
             case LONG -> "long|long|";
+            case FLOAT16 -> "float16|float16|";
+            case BFLOAT16 -> "bfloat16|bfloat16|";
             case FLOAT -> "float|float|";
             case DOUBLE -> "double|double|";
             case BOOL -> "bool|bool|";
@@ -54,6 +56,8 @@ public final class ConversionRules {
             case SHORT -> "short".equals(desc);
             case INT -> "int".equals(desc);
             case LONG -> "long".equals(desc);
+            case FLOAT16 -> "float16".equals(desc);
+            case BFLOAT16 -> "bfloat16".equals(desc);
             case FLOAT -> "float".equals(desc);
             case DOUBLE -> "double".equals(desc);
             case BOOL -> "bool".equals(desc);
@@ -108,10 +112,16 @@ public final class ConversionRules {
                         int r1 = inner.kind().numericRank();
                         PrimitiveKind srcKind = inferPrimitiveKind(g, inner.child(0));
                         int r0 = srcKind != null ? srcKind.numericRank() : -1;
-                        if (r0 >= 0
-                                && r1 >= r0
-                                && r2 >= r1
-                                && ((r1 <= 3 && r2 <= 3) || (r1 <= 2 && r2 == 5))) {
+                        boolean losslessHalfChain =
+                                srcKind != null
+                                        && srcKind.isHalfFloat()
+                                        && inner.kind() == PrimitiveKind.FLOAT
+                                        && to == PrimitiveKind.DOUBLE;
+                        if (losslessHalfChain
+                                || (r0 >= 0
+                                        && r1 >= r0
+                                        && r2 >= r1
+                                        && ((r1 <= 3 && r2 <= 3) || (r1 <= 2 && r2 == 5)))) {
                             if (srcKind == to) {
                                 out.union(id, inner.child(0));
                             } else {

@@ -92,6 +92,16 @@ public final class ENodeConstFolder {
                     switch (node.kind()) {
                         case INT -> -n.intValue();
                         case LONG -> -n.longValue();
+                        case FLOAT16 ->
+                                org.babblelang.runtime.jvm.Float16.fromBits(
+                                        org.babblelang.runtime.jvm.Float16.negBits(
+                                                ((org.babblelang.runtime.jvm.Float16) n)
+                                                        .rawBits()));
+                        case BFLOAT16 ->
+                                org.babblelang.runtime.jvm.BFloat16.fromBits(
+                                        org.babblelang.runtime.jvm.BFloat16.negBits(
+                                                ((org.babblelang.runtime.jvm.BFloat16) n)
+                                                        .rawBits()));
                         case FLOAT -> -n.floatValue();
                         case DOUBLE -> -n.doubleValue();
                         default -> null;
@@ -122,6 +132,20 @@ public final class ENodeConstFolder {
                         case SHORT -> n.shortValue();
                         case INT -> n.intValue();
                         case LONG -> n.longValue();
+                        case FLOAT16 ->
+                                n instanceof org.babblelang.runtime.jvm.Float16 f16
+                                        ? f16
+                                        : n instanceof Float f
+                                                ? org.babblelang.runtime.jvm.Float16.fromFloat(f)
+                                                : org.babblelang.runtime.jvm.Float16.fromDouble(
+                                                        n.doubleValue());
+                        case BFLOAT16 ->
+                                n instanceof org.babblelang.runtime.jvm.BFloat16 bf16
+                                        ? bf16
+                                        : n instanceof Float f
+                                                ? org.babblelang.runtime.jvm.BFloat16.fromFloat(f)
+                                                : org.babblelang.runtime.jvm.BFloat16.fromDouble(
+                                                        n.doubleValue());
                         case FLOAT -> n.floatValue();
                         case DOUBLE -> n.doubleValue();
                         default -> null;
@@ -214,6 +238,60 @@ public final class ENodeConstFolder {
                                 case USHR -> n0.longValue() >>> n1.intValue();
                                 default -> null;
                             };
+                    case FLOAT16 -> {
+                        short a =
+                                n0 instanceof org.babblelang.runtime.jvm.Float16 f
+                                        ? f.rawBits()
+                                        : org.babblelang.runtime.jvm.Float16.fromFloatBits(
+                                                n0.floatValue());
+                        short b =
+                                n1 instanceof org.babblelang.runtime.jvm.Float16 f
+                                        ? f.rawBits()
+                                        : org.babblelang.runtime.jvm.Float16.fromFloatBits(
+                                                n1.floatValue());
+                        yield switch (op) {
+                            case ADD ->
+                                    org.babblelang.runtime.jvm.Float16.fromBits(
+                                            org.babblelang.runtime.jvm.Float16.addBits(a, b));
+                            case SUB ->
+                                    org.babblelang.runtime.jvm.Float16.fromBits(
+                                            org.babblelang.runtime.jvm.Float16.subBits(a, b));
+                            case MUL ->
+                                    org.babblelang.runtime.jvm.Float16.fromBits(
+                                            org.babblelang.runtime.jvm.Float16.mulBits(a, b));
+                            case DIV ->
+                                    org.babblelang.runtime.jvm.Float16.fromBits(
+                                            org.babblelang.runtime.jvm.Float16.divBits(a, b));
+                            default -> null;
+                        };
+                    }
+                    case BFLOAT16 -> {
+                        short a =
+                                n0 instanceof org.babblelang.runtime.jvm.BFloat16 bf
+                                        ? bf.rawBits()
+                                        : org.babblelang.runtime.jvm.BFloat16.fromFloatBits(
+                                                n0.floatValue());
+                        short b =
+                                n1 instanceof org.babblelang.runtime.jvm.BFloat16 bf
+                                        ? bf.rawBits()
+                                        : org.babblelang.runtime.jvm.BFloat16.fromFloatBits(
+                                                n1.floatValue());
+                        yield switch (op) {
+                            case ADD ->
+                                    org.babblelang.runtime.jvm.BFloat16.fromBits(
+                                            org.babblelang.runtime.jvm.BFloat16.addBits(a, b));
+                            case SUB ->
+                                    org.babblelang.runtime.jvm.BFloat16.fromBits(
+                                            org.babblelang.runtime.jvm.BFloat16.subBits(a, b));
+                            case MUL ->
+                                    org.babblelang.runtime.jvm.BFloat16.fromBits(
+                                            org.babblelang.runtime.jvm.BFloat16.mulBits(a, b));
+                            case DIV ->
+                                    org.babblelang.runtime.jvm.BFloat16.fromBits(
+                                            org.babblelang.runtime.jvm.BFloat16.divBits(a, b));
+                            default -> null;
+                        };
+                    }
                     case FLOAT ->
                             switch (op) {
                                 case ADD -> n0.floatValue() + n1.floatValue();

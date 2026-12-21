@@ -40,6 +40,8 @@ public sealed interface Type {
     Simple SHORT = new Simple("short", Short.class);
     Simple INT = new Simple("int", Integer.class);
     Simple LONG = new Simple("long", Long.class);
+    Simple FLOAT16 = new Simple("float16", org.babblelang.runtime.jvm.Float16.class);
+    Simple BFLOAT16 = new Simple("bfloat16", org.babblelang.runtime.jvm.BFloat16.class);
     Simple FLOAT = new Simple("float", Float.class);
     Simple DOUBLE = new Simple("double", Double.class);
     Simple BOOL = new Simple("bool", Boolean.class);
@@ -220,8 +222,37 @@ public sealed interface Type {
         };
     }
 
+    static boolean isHalfFloat(Type type) {
+        type = unrefined(type);
+        return type == FLOAT16 || type == BFLOAT16;
+    }
+
+    static boolean isFloatingScalar(Type type) {
+        type = unrefined(type);
+        return type == FLOAT16 || type == BFLOAT16 || type == FLOAT || type == DOUBLE;
+    }
+
     static boolean isNumericScalar(Type type) {
-        return numericRank(type) >= 0;
+        return numericRank(type) >= 0 || isHalfFloat(type);
+    }
+
+    /**
+     * Whether {@code from} widens implicitly to {@code to} in the scalar DAG ({@code BIP033-D7}):
+     * {@code byte -> short -> int -> long -> float -> double}, {@code float16 -> float -> double},
+     * {@code bfloat16 -> float -> double}.
+     */
+    static boolean isWideningNumeric(Type from, Type to) {
+        from = unrefined(from);
+        to = unrefined(to);
+        if (from == to) {
+            return isNumericScalar(from);
+        }
+        if (from == FLOAT16 || from == BFLOAT16) {
+            return to == FLOAT || to == DOUBLE;
+        }
+        int rf = numericRank(from);
+        int rt = numericRank(to);
+        return rf >= 0 && rt >= 0 && rf < rt;
     }
 
     static boolean isIntegralScalar(Type type) {

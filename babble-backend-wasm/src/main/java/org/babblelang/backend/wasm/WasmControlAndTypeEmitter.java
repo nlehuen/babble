@@ -277,18 +277,25 @@ final class WasmControlAndTypeEmitter {
             default -> {
                 if (forAsCast && isNumericBuiltinKind(desc.kind())) {
                     int targetRank = numericRankOf(desc.kind());
-                    // Accept any numeric type with rank <= targetRank (matches
-                    // JavaTypes.isWidening)
+                    // Accept any numeric type that widens to targetRank in the scalar DAG
+                    // (float16=6 and bfloat16=7 widen to float=4 and double=5).
                     int rLocal = ctx.newLocal("$asRank", WasmValType.I32);
                     c.localGet(valLocal)
                             .call(rt.fnNumRank)
                             .localTee(rLocal)
                             .i32Const(0)
-                            .op(WasmInstr.SimpleOp.I32_GE_S)
-                            .localGet(rLocal)
-                            .i32Const(targetRank)
-                            .op(WasmInstr.SimpleOp.I32_LE_S)
-                            .op(WasmInstr.SimpleOp.I32_AND);
+                            .op(WasmInstr.SimpleOp.I32_GE_S);
+                    if (targetRank == 4) {
+                        c.localGet(rLocal)
+                                .i32Const(5)
+                                .op(WasmInstr.SimpleOp.I32_NE)
+                                .op(WasmInstr.SimpleOp.I32_AND);
+                    } else if (targetRank < 4) {
+                        c.localGet(rLocal)
+                                .i32Const(targetRank)
+                                .op(WasmInstr.SimpleOp.I32_LE_S)
+                                .op(WasmInstr.SimpleOp.I32_AND);
+                    }
                     return;
                 }
                 int bid = WasmRuntimeOpsGen.builtinId(desc.kind());
@@ -1294,6 +1301,10 @@ final class WasmControlAndTypeEmitter {
             case WasmRuntimeOpsGen.BUILTIN_SHORT -> c.localGet(valLocal).refTest(ts.boxShortType);
             case WasmRuntimeOpsGen.BUILTIN_INT -> c.localGet(valLocal).refTest(ts.boxIntType);
             case WasmRuntimeOpsGen.BUILTIN_LONG -> c.localGet(valLocal).refTest(ts.boxLongType);
+            case WasmRuntimeOpsGen.BUILTIN_FLOAT16 ->
+                    c.localGet(valLocal).refTest(ts.boxFloat16Type);
+            case WasmRuntimeOpsGen.BUILTIN_BFLOAT16 ->
+                    c.localGet(valLocal).refTest(ts.boxBFloat16Type);
             case WasmRuntimeOpsGen.BUILTIN_FLOAT -> c.localGet(valLocal).refTest(ts.boxFloatType);
             case WasmRuntimeOpsGen.BUILTIN_DOUBLE -> c.localGet(valLocal).refTest(ts.boxDoubleType);
             case WasmRuntimeOpsGen.BUILTIN_BOOL -> c.localGet(valLocal).refTest(ts.boxBoolType);

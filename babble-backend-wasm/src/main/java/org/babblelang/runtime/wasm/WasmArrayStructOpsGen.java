@@ -20,6 +20,8 @@ final class WasmArrayStructOpsGen {
         PrimitiveKind.NONE,
         PrimitiveKind.BYTE,
         PrimitiveKind.LONG,
+        PrimitiveKind.FLOAT16,
+        PrimitiveKind.BFLOAT16,
         PrimitiveKind.FLOAT,
         PrimitiveKind.BOOL,
         PrimitiveKind.SHORT,
@@ -125,6 +127,32 @@ final class WasmArrayStructOpsGen {
                 c.localGet(bArr).localGet(i).arrayGet(bt);
                 c.op(WasmInstr.SimpleOp.I64_NE);
             }
+            case FLOAT16 -> {
+                c.localGet(aArr)
+                        .localGet(i)
+                        .arrayGetU(bt)
+                        .call(rt.fnF16ToF32)
+                        .op(WasmInstr.SimpleOp.F64_PROMOTE_F32);
+                c.localGet(bArr)
+                        .localGet(i)
+                        .arrayGetU(bt)
+                        .call(rt.fnF16ToF32)
+                        .op(WasmInstr.SimpleOp.F64_PROMOTE_F32);
+                c.call(rt.fnF64Compare);
+            }
+            case BFLOAT16 -> {
+                c.localGet(aArr)
+                        .localGet(i)
+                        .arrayGetU(bt)
+                        .call(rt.fnBf16ToF32)
+                        .op(WasmInstr.SimpleOp.F64_PROMOTE_F32);
+                c.localGet(bArr)
+                        .localGet(i)
+                        .arrayGetU(bt)
+                        .call(rt.fnBf16ToF32)
+                        .op(WasmInstr.SimpleOp.F64_PROMOTE_F32);
+                c.call(rt.fnF64Compare);
+            }
             case FLOAT -> {
                 // Match Double.compare / Float.compare: NaN == NaN, -0.0f != +0.0f
                 c.localGet(aArr).localGet(i).arrayGet(bt).op(WasmInstr.SimpleOp.F64_PROMOTE_F32);
@@ -225,6 +253,18 @@ final class WasmArrayStructOpsGen {
                             .op(WasmInstr.SimpleOp.I64_SHR_U)
                             .op(WasmInstr.SimpleOp.I64_XOR)
                             .op(WasmInstr.SimpleOp.I32_WRAP_I64);
+            case FLOAT16 ->
+                    c.localGet(arr)
+                            .localGet(i)
+                            .arrayGetU(bt)
+                            .call(rt.fnBoxFloat16)
+                            .call(rt.fnHashCode);
+            case BFLOAT16 ->
+                    c.localGet(arr)
+                            .localGet(i)
+                            .arrayGetU(bt)
+                            .call(rt.fnBoxBFloat16)
+                            .call(rt.fnHashCode);
             case FLOAT ->
                     c.localGet(arr)
                             .localGet(i)
@@ -375,7 +415,13 @@ final class WasmArrayStructOpsGen {
 
         // Float and Double arrays: compare against fnNumAsDouble(v) via fnF64Compare
         c.localGet(1).refAsNonNull().call(rt.fnNumAsDouble).localSet(tgtD);
-        for (PrimitiveKind k : new PrimitiveKind[] {PrimitiveKind.DOUBLE, PrimitiveKind.FLOAT}) {
+        for (PrimitiveKind k :
+                new PrimitiveKind[] {
+                    PrimitiveKind.DOUBLE,
+                    PrimitiveKind.FLOAT,
+                    PrimitiveKind.FLOAT16,
+                    PrimitiveKind.BFLOAT16
+                }) {
             int wt = owner.wrapperTypeFor(k);
             int bt = owner.backingArrTypeFor(k);
             int arr = fn.addLocal("arr_" + k.name(), WasmValType.ref(bt), 2);
@@ -478,7 +524,7 @@ final class WasmArrayStructOpsGen {
         }
     }
 
-    private static void emitLoadAsF64(WasmCodeBuilder c, PrimitiveKind k, int bt, int arr, int i) {
+    private void emitLoadAsF64(WasmCodeBuilder c, PrimitiveKind k, int bt, int arr, int i) {
         switch (k) {
             case BYTE, SHORT ->
                     c.localGet(arr)
@@ -495,6 +541,18 @@ final class WasmArrayStructOpsGen {
                             .localGet(i)
                             .arrayGet(bt)
                             .op(WasmInstr.SimpleOp.F64_CONVERT_I64_S);
+            case FLOAT16 ->
+                    c.localGet(arr)
+                            .localGet(i)
+                            .arrayGetU(bt)
+                            .call(rt.fnF16ToF32)
+                            .op(WasmInstr.SimpleOp.F64_PROMOTE_F32);
+            case BFLOAT16 ->
+                    c.localGet(arr)
+                            .localGet(i)
+                            .arrayGetU(bt)
+                            .call(rt.fnBf16ToF32)
+                            .op(WasmInstr.SimpleOp.F64_PROMOTE_F32);
             case FLOAT ->
                     c.localGet(arr).localGet(i).arrayGet(bt).op(WasmInstr.SimpleOp.F64_PROMOTE_F32);
             case DOUBLE -> c.localGet(arr).localGet(i).arrayGet(bt);
@@ -792,6 +850,18 @@ final class WasmArrayStructOpsGen {
             case BYTE, SHORT -> c.localGet(arr).localGet(i).arrayGetS(bt).call(rt.fnIntToStr);
             case INT -> c.localGet(arr).localGet(i).arrayGet(bt).call(rt.fnIntToStr);
             case LONG -> c.localGet(arr).localGet(i).arrayGet(bt).call(rt.fnLongToStr);
+            case FLOAT16 ->
+                    c.localGet(arr)
+                            .localGet(i)
+                            .arrayGetU(bt)
+                            .call(rt.fnF16ToF32)
+                            .call(rt.fnFloatToStr);
+            case BFLOAT16 ->
+                    c.localGet(arr)
+                            .localGet(i)
+                            .arrayGetU(bt)
+                            .call(rt.fnBf16ToF32)
+                            .call(rt.fnFloatToStr);
             case FLOAT -> c.localGet(arr).localGet(i).arrayGet(bt).call(rt.fnFloatToStr);
             case DOUBLE -> c.localGet(arr).localGet(i).arrayGet(bt).call(rt.fnDoubleToStr);
             case BOOL -> {

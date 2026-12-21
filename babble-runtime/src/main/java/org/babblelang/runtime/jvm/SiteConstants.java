@@ -62,6 +62,7 @@ public final class SiteConstants {
         boolean hasSpec = (flags & CallableHandles.FLAG_HAS_SPEC) != 0;
         boolean packRest = (flags & CallableHandles.FLAG_PACK_REST) != 0;
         boolean captureFreeStatic = (flags & CallableHandles.FLAG_CAPTURE_FREE_STATIC) != 0;
+        byte retHalfKind = retHalfKind(flags);
         int prefixCount = hasSpec && captureFreeStatic ? 0 : 2;
         String[] params = BabbleConstants.unpackStrings(packedParams);
         boolean[] optionals = BabbleConstants.unpackBooleans(packedOptionals);
@@ -83,7 +84,18 @@ public final class SiteConstants {
                 optionals,
                 widenRanks,
                 paramChecks,
-                resolvedName);
+                resolvedName,
+                retHalfKind);
+    }
+
+    private static byte retHalfKind(int flags) {
+        if ((flags & CallableHandles.FLAG_RET_FLOAT16) != 0) {
+            return 1;
+        }
+        if ((flags & CallableHandles.FLAG_RET_BFLOAT16) != 0) {
+            return 2;
+        }
+        return 0;
     }
 
     /**
@@ -106,6 +118,7 @@ public final class SiteConstants {
             String packedParamChecks) {
         boolean hasSpec = (flags & CallableHandles.FLAG_HAS_SPEC) != 0;
         boolean packRest = (flags & CallableHandles.FLAG_PACK_REST) != 0;
+        byte retHalfKind = retHalfKind(flags);
         String[] params = BabbleConstants.unpackStrings(packedParams);
         boolean[] optionals = BabbleConstants.unpackBooleans(packedOptionals);
         byte[] widenRanks = CallableHandles.unpackWidenRanks(packedWidenRanks, params.length);
@@ -126,7 +139,8 @@ public final class SiteConstants {
                         optionals,
                         widenRanks,
                         paramChecks,
-                        memberName));
+                        memberName,
+                        retHalfKind));
     }
 
     /**

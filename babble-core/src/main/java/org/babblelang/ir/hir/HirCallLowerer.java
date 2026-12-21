@@ -994,12 +994,17 @@ final class HirCallLowerer {
         if (from == PrimitiveKind.CHAR) {
             return to == PrimitiveKind.INT || to == PrimitiveKind.LONG;
         }
-        int fr = from.numericRank();
-        int tr = to.numericRank();
-        return fr >= 0 && tr >= fr;
+        if (from.isNumeric() && to.isFloating()) {
+            return true;
+        }
+        return PrimitiveKind.isWidening(from, to);
     }
 
     private static boolean isCheckedPrimitiveConv(PrimitiveKind from, PrimitiveKind to) {
+        if (from.isHalfFloat()) {
+            int tr = to.numericRank();
+            return tr >= 0 && tr <= 3;
+        }
         int fr = from == PrimitiveKind.CHAR ? 2 : from.numericRank();
         if (fr < 0) {
             return false;

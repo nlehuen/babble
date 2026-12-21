@@ -19,34 +19,70 @@ public final class Operators {
         return n instanceof Byte
                 || n instanceof Short
                 || n instanceof Integer
+                || n instanceof Float16
+                || n instanceof BFloat16
                 || n instanceof Float;
+    }
+
+    private static boolean isFloatArithOperand(Number n) {
+        return isSubInt(n)
+                || n instanceof Long
+                || n instanceof Float16
+                || n instanceof BFloat16
+                || n instanceof Float;
+    }
+
+    private static void rejectMixedHalfFloats(Number a, Number b) {
+        if ((a instanceof Float16 && b instanceof BFloat16)
+                || (a instanceof BFloat16 && b instanceof Float16)) {
+            throw new BabbleException("Cannot mix float16 and bfloat16: convert explicitly");
+        }
     }
 
     public static Object mul(Object a, Object b, OpSite site) {
         Number na = number(a, site.leftText());
         Number nb = number(b, site.rightText());
+        rejectMixedHalfFloats(na, nb);
+        if (na instanceof Float16 fa && nb instanceof Float16 fb) {
+            return Float16.fromBits(Float16.mulBits(fa.rawBits(), fb.rawBits()));
+        }
+        if (na instanceof BFloat16 ba && nb instanceof BFloat16 bb) {
+            return BFloat16.fromBits(BFloat16.mulBits(ba.rawBits(), bb.rawBits()));
+        }
         if (isSubInt(na) && isSubInt(nb)) {
             return na.intValue() * nb.intValue();
         }
         if ((isSubInt(na) || na instanceof Long) && (isSubInt(nb) || nb instanceof Long)) {
             return na.longValue() * nb.longValue();
         }
-        if ((isSubInt(na) || na instanceof Long || na instanceof Float)
-                && (isSubInt(nb) || nb instanceof Long || nb instanceof Float)) {
+        if (isFloatArithOperand(na) && isFloatArithOperand(nb)) {
             return na.floatValue() * nb.floatValue();
         }
         return na.doubleValue() * nb.doubleValue();
     }
 
     /**
-     * {@code a / b}: floating-point division. Yields {@code float} when at least one operand is
-     * {@code float} and neither is {@code double}, {@code long}, or another {@code Number};
-     * otherwise yields {@code double}.
+     * {@code a / b}: floating-point division. Yields {@code float16}/{@code bfloat16} for matching
+     * half-float pairs, {@code float} when at least one operand is {@code float}/{@code
+     * float16}/{@code bfloat16} and neither is {@code double}, {@code long}, or another {@code
+     * Number}; otherwise yields {@code double}.
      */
     public static Object div(Object a, Object b, OpSite site) {
         Number na = number(a, site.leftText());
         Number nb = number(b, site.rightText());
-        if ((na instanceof Float || nb instanceof Float)
+        rejectMixedHalfFloats(na, nb);
+        if (na instanceof Float16 fa && nb instanceof Float16 fb) {
+            return Float16.fromBits(Float16.divBits(fa.rawBits(), fb.rawBits()));
+        }
+        if (na instanceof BFloat16 ba && nb instanceof BFloat16 bb) {
+            return BFloat16.fromBits(BFloat16.divBits(ba.rawBits(), bb.rawBits()));
+        }
+        if ((na instanceof Float
+                        || nb instanceof Float
+                        || na instanceof Float16
+                        || nb instanceof Float16
+                        || na instanceof BFloat16
+                        || nb instanceof BFloat16)
                 && isFloatDivOperand(na)
                 && isFloatDivOperand(nb)) {
             return na.floatValue() / nb.floatValue();
@@ -88,14 +124,20 @@ public final class Operators {
         }
         Number na = number(a, site.leftText());
         Number nb = number(b, site.rightText());
+        rejectMixedHalfFloats(na, nb);
+        if (na instanceof Float16 fa && nb instanceof Float16 fb) {
+            return Float16.fromBits(Float16.addBits(fa.rawBits(), fb.rawBits()));
+        }
+        if (na instanceof BFloat16 ba && nb instanceof BFloat16 bb) {
+            return BFloat16.fromBits(BFloat16.addBits(ba.rawBits(), bb.rawBits()));
+        }
         if (isSubInt(na) && isSubInt(nb)) {
             return na.intValue() + nb.intValue();
         }
         if ((isSubInt(na) || na instanceof Long) && (isSubInt(nb) || nb instanceof Long)) {
             return na.longValue() + nb.longValue();
         }
-        if ((isSubInt(na) || na instanceof Long || na instanceof Float)
-                && (isSubInt(nb) || nb instanceof Long || nb instanceof Float)) {
+        if (isFloatArithOperand(na) && isFloatArithOperand(nb)) {
             return na.floatValue() + nb.floatValue();
         }
         return na.doubleValue() + nb.doubleValue();
@@ -256,8 +298,8 @@ public final class Operators {
     }
 
     /**
-     * {@code -a}: byte/short/int yield int, long yields long, float yields float, double/other
-     * yield double.
+     * {@code -a}: byte/short/int yield int, long yields long, float16 yields float16, bfloat16
+     * yields bfloat16, float yields float, double/other yield double.
      */
     public static Object negate(Object a, String text) {
         Number n = number(a, text);
@@ -266,6 +308,12 @@ public final class Operators {
         }
         if (n instanceof Long l) {
             return -l;
+        }
+        if (n instanceof Float16 f16) {
+            return Float16.fromBits(Float16.negBits(f16.rawBits()));
+        }
+        if (n instanceof BFloat16 bf16) {
+            return BFloat16.fromBits(BFloat16.negBits(bf16.rawBits()));
         }
         if (n instanceof Float f) {
             return -f;
@@ -276,14 +324,20 @@ public final class Operators {
     public static Object sub(Object a, Object b, OpSite site) {
         Number na = number(a, site.leftText());
         Number nb = number(b, site.rightText());
+        rejectMixedHalfFloats(na, nb);
+        if (na instanceof Float16 fa && nb instanceof Float16 fb) {
+            return Float16.fromBits(Float16.subBits(fa.rawBits(), fb.rawBits()));
+        }
+        if (na instanceof BFloat16 ba && nb instanceof BFloat16 bb) {
+            return BFloat16.fromBits(BFloat16.subBits(ba.rawBits(), bb.rawBits()));
+        }
         if (isSubInt(na) && isSubInt(nb)) {
             return na.intValue() - nb.intValue();
         }
         if ((isSubInt(na) || na instanceof Long) && (isSubInt(nb) || nb instanceof Long)) {
             return na.longValue() - nb.longValue();
         }
-        if ((isSubInt(na) || na instanceof Long || na instanceof Float)
-                && (isSubInt(nb) || nb instanceof Long || nb instanceof Float)) {
+        if (isFloatArithOperand(na) && isFloatArithOperand(nb)) {
             return na.floatValue() - nb.floatValue();
         }
         return na.doubleValue() - nb.doubleValue();

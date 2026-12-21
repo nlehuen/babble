@@ -325,7 +325,7 @@ final class EnumChecker {
     }
 
     private static boolean containsFloatOrDouble(Type t) {
-        if (t == Type.FLOAT || t == Type.DOUBLE) {
+        if (Type.isFloatingScalar(t)) {
             return true;
         }
         if (t instanceof Type.Tuple tup) {

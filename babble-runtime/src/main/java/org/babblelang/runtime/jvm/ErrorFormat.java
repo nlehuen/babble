@@ -186,6 +186,8 @@ public final class ErrorFormat {
                         case "C" -> "char";
                         case "Ljava.lang.String;" -> "string";
                         case "Ljava.lang.Object;" -> "any";
+                        case "Lorg.babblelang.runtime.jvm.Float16;" -> "float16";
+                        case "Lorg.babblelang.runtime.jvm.BFloat16;" -> "bfloat16";
                         default -> null;
                     };
             if (elem == null && jvmName.length() > 1 && jvmName.charAt(1) == '[') {
@@ -199,6 +201,8 @@ public final class ErrorFormat {
             case "java.lang.Short" -> "short";
             case "java.lang.Integer" -> "int";
             case "java.lang.Long" -> "long";
+            case "org.babblelang.runtime.jvm.Float16" -> "float16";
+            case "org.babblelang.runtime.jvm.BFloat16" -> "bfloat16";
             case "java.lang.Float" -> "float";
             case "java.lang.Double" -> "double";
             case "java.lang.Boolean" -> "bool";

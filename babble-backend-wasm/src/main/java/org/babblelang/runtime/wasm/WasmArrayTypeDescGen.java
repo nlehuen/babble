@@ -213,6 +213,10 @@ final class WasmArrayTypeDescGen {
             case "Ljava.lang.Short;" -> c.globalGet(arr.gTdBoxShort).refAsNonNull();
             case "Ljava.lang.Integer;" -> c.globalGet(arr.gTdBoxInt).refAsNonNull();
             case "Ljava.lang.Long;" -> c.globalGet(arr.gTdBoxLong).refAsNonNull();
+            case "Lorg.babblelang.runtime.jvm.Float16;" ->
+                    c.globalGet(arr.gTdFloat16).refAsNonNull();
+            case "Lorg.babblelang.runtime.jvm.BFloat16;" ->
+                    c.globalGet(arr.gTdBFloat16).refAsNonNull();
             case "Ljava.lang.Float;" -> c.globalGet(arr.gTdBoxFloat).refAsNonNull();
             case "Ljava.lang.Double;" -> c.globalGet(arr.gTdBoxDouble).refAsNonNull();
             case "Ljava.lang.Boolean;" -> c.globalGet(arr.gTdBoxBool).refAsNonNull();

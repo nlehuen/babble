@@ -91,6 +91,8 @@ public final class Values {
             case "short" -> value instanceof Short;
             case "int" -> value instanceof Integer;
             case "long" -> value instanceof Long;
+            case "float16" -> value instanceof Float16;
+            case "bfloat16" -> value instanceof BFloat16;
             case "float" -> value instanceof Float;
             case "double" -> value instanceof Double;
             case "bool" -> value instanceof Boolean;
@@ -112,14 +114,31 @@ public final class Values {
 
     /** Converts a widened numeric value to {@code double} when static inference widened it. */
     public static Object toDouble(Object value) {
+        if (value instanceof Float16 f16) {
+            return f16.doubleValue();
+        }
+        if (value instanceof BFloat16 bf16) {
+            return bf16.doubleValue();
+        }
         return value instanceof Number n && numericRank(value) < 5 ? n.doubleValue() : value;
     }
 
     /**
      * Converts a widened numeric value to {@code short}, {@code int}, {@code long}, {@code float},
-     * or {@code double}.
+     * or {@code double}. Half-precision floats ({@link Float16}, {@link BFloat16}) only widen to
+     * {@code float} (rank 4) or {@code double} (rank 5) per the {@code BIP033-D7} scalar DAG.
      */
     public static Object widenNumeric(Object value, int targetRank) {
+        if (value instanceof Float16 f16) {
+            if (targetRank == 4) return f16.floatValue();
+            if (targetRank == 5) return f16.doubleValue();
+            return value;
+        }
+        if (value instanceof BFloat16 bf16) {
+            if (targetRank == 4) return bf16.floatValue();
+            if (targetRank == 5) return bf16.doubleValue();
+            return value;
+        }
         // Only a narrower Babble number converts: a site's rank also covers values of members kept
         // as they are (a type variable, java.lang.Number), which a widening must never narrow.
         if (!(value instanceof Number n) || numericRank(value) >= targetRank) {

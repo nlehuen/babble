@@ -284,7 +284,18 @@ def Lexer = class (private def source: string) (
                         var hKind = tok.TokenKind.TK_DOUBLE
                         if this.pos < this.len then (
                             def hs = this.source.charAt(this.pos)
-                            if hs == 'f' or hs == 'F' then (
+                            if (hs == 'b' or hs == 'B') and this.pos + 3 < this.len and
+                                (this.source.charAt(this.pos + 1) == 'f' or this.source.charAt(this.pos + 1) == 'F') and
+                                this.source.charAt(this.pos + 2) == '1' and this.source.charAt(this.pos + 3) == '6' then (
+                                this.pos += 4
+                                this.col += 4
+                                hKind = tok.TokenKind.TK_BFLOAT16
+                            ) else if (hs == 'f' or hs == 'F') and this.pos + 2 < this.len and
+                                this.source.charAt(this.pos + 1) == '1' and this.source.charAt(this.pos + 2) == '6' then (
+                                this.pos += 3
+                                this.col += 3
+                                hKind = tok.TokenKind.TK_FLOAT16
+                            ) else if hs == 'f' or hs == 'F' then (
                                 this.advance()
                                 hKind = tok.TokenKind.TK_FLOAT
                             ) else if hs == 'd' or hs == 'D' then (
@@ -317,7 +328,18 @@ def Lexer = class (private def source: string) (
         var kind = if isFrac or hasExp then (tok.TokenKind.TK_DOUBLE) else (tok.TokenKind.TK_INT)
         if this.pos < this.len then (
             def suf = this.source.charAt(this.pos)
-            if suf == 'f' or suf == 'F' then (
+            if (suf == 'b' or suf == 'B') and this.pos + 3 < this.len and
+                (this.source.charAt(this.pos + 1) == 'f' or this.source.charAt(this.pos + 1) == 'F') and
+                this.source.charAt(this.pos + 2) == '1' and this.source.charAt(this.pos + 3) == '6' then (
+                this.pos += 4
+                this.col += 4
+                kind = tok.TokenKind.TK_BFLOAT16
+            ) else if (suf == 'f' or suf == 'F') and this.pos + 2 < this.len and
+                this.source.charAt(this.pos + 1) == '1' and this.source.charAt(this.pos + 2) == '6' then (
+                this.pos += 3
+                this.col += 3
+                kind = tok.TokenKind.TK_FLOAT16
+            ) else if suf == 'f' or suf == 'F' then (
                 this.advance()
                 kind = tok.TokenKind.TK_FLOAT
             ) else if suf == 'd' or suf == 'D' then (

@@ -57,6 +57,12 @@ public final class ClassShape {
     /** A member declared with {@code var} rather than {@code def} ({@code BIP034}). */
     public static final int MUTABLE = 4;
 
+    /** An unboxed {@code float16} field carried in JVM {@code short} ({@code BIP033}). */
+    public static final int FLOAT16_FIELD = 8;
+
+    /** An unboxed {@code bfloat16} field carried in JVM {@code short} ({@code BIP033}). */
+    public static final int BFLOAT16_FIELD = 16;
+
     private final Kind kind;
     private final String name;
     private final String[] members;
@@ -175,6 +181,37 @@ public final class ClassShape {
 
     public boolean isMutable(int index) {
         return (flags[index] & MUTABLE) != 0;
+    }
+
+    public boolean isFloat16Field(int index) {
+        return (flags[index] & FLOAT16_FIELD) != 0;
+    }
+
+    public boolean isBFloat16Field(int index) {
+        return (flags[index] & BFLOAT16_FIELD) != 0;
+    }
+
+    /** Returns a copy of this shape with extra member flag bits OR'd in. */
+    public ClassShape withExtraMemberFlags(int[] extraFlags) {
+        int[] merged = flags.clone();
+        for (int i = 0; i < merged.length && i < extraFlags.length; i++) {
+            merged[i] |= extraFlags[i];
+        }
+        return new ClassShape(
+                kind,
+                name,
+                members,
+                merged,
+                parameters,
+                parameterMembers,
+                requiredParameters,
+                keywordOnlyStart,
+                statics,
+                staticFlags,
+                id,
+                memberTypes,
+                staticTypes,
+                constructors);
     }
 
     public String[] parameters() {

@@ -18,6 +18,18 @@ export def makeRange = fn io (lo: shared Val, hi: shared Val, inclusive: bool, h
     def rlo = lo.numRank()
     def rhi = hi.numRank()
     if rlo >= 0 and rhi >= 0 then (
+        if rlo == vals.RANK_FLOAT16 and rhi == vals.RANK_FLOAT16 then (
+            return vals.RangeVal(vals.RangeKind.COMPARABLE, lo, hi, inclusive, vals.NULL_VAL, false)
+        )
+        if rlo == vals.RANK_BFLOAT16 and rhi == vals.RANK_BFLOAT16 then (
+            return vals.RangeVal(vals.RangeKind.COMPARABLE, lo, hi, inclusive, vals.NULL_VAL, false)
+        )
+        if rlo == vals.RANK_FLOAT16 or rhi == vals.RANK_FLOAT16 or rlo == vals.RANK_BFLOAT16 or rhi == vals.RANK_BFLOAT16 then (
+            if rlo == vals.RANK_DOUBLE or rhi == vals.RANK_DOUBLE then (
+                return vals.RangeVal(vals.RangeKind.DOUBLE, vals.DoubleVal(ops.asDouble(lo)), vals.DoubleVal(ops.asDouble(hi)), inclusive, vals.DoubleVal(1.0), false)
+            )
+            return vals.RangeVal(vals.RangeKind.DOUBLE, vals.FloatVal(ops.asFloat(lo)), vals.FloatVal(ops.asFloat(hi)), inclusive, vals.FloatVal(1.0f), false)
+        )
         def mr = if rlo > rhi then (rlo) else (rhi)
         if mr == vals.RANK_BYTE then (
             return vals.RangeVal(vals.RangeKind.INT, lo, hi, inclusive, vals.intVal(1), false)

@@ -236,6 +236,10 @@ final class EnumClassGen {
                     ConstantPool.pushInt(
                             m, v instanceof Character ch ? ch : ((Number) v).intValue());
             case LONG -> m.ldc(((Number) v).longValue());
+            case FLOAT16 ->
+                    ConstantPool.pushInt(m, ((org.babblelang.runtime.jvm.Float16) v).rawBits());
+            case BFLOAT16 ->
+                    ConstantPool.pushInt(m, ((org.babblelang.runtime.jvm.BFloat16) v).rawBits());
             case FLOAT -> m.ldc(((Number) v).floatValue());
             case DOUBLE -> m.ldc(((Number) v).doubleValue());
             case NONE -> {
@@ -836,6 +840,8 @@ final class EnumClassGen {
             case LONG -> mv.invokestatic("java/lang/Long", "valueOf", "(J)Ljava/lang/Long;");
             case CHAR ->
                     mv.invokestatic("java/lang/Character", "valueOf", "(C)Ljava/lang/Character;");
+            case FLOAT16 -> mv.invokestatic(FLOAT16, "fromBits", "(S)L" + FLOAT16 + ";");
+            case BFLOAT16 -> mv.invokestatic(BFLOAT16, "fromBits", "(S)L" + BFLOAT16 + ";");
             case FLOAT -> mv.invokestatic("java/lang/Float", "valueOf", "(F)Ljava/lang/Float;");
             case DOUBLE -> mv.invokestatic("java/lang/Double", "valueOf", "(D)Ljava/lang/Double;");
             case NONE -> {}

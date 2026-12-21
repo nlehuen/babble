@@ -1,9 +1,11 @@
 package org.babblelang.runtime.jvm.natives;
 
 import org.babblelang.common.CallSite;
+import org.babblelang.runtime.jvm.BFloat16;
 import org.babblelang.runtime.jvm.BabbleException;
 import org.babblelang.runtime.jvm.Callable;
 import org.babblelang.runtime.jvm.ErrorFormat;
+import org.babblelang.runtime.jvm.Float16;
 import org.babblelang.runtime.jvm.ScriptRuntime;
 
 /**
@@ -17,6 +19,8 @@ public final class ConvertFunction implements Callable {
         SHORT("short"),
         INT("int"),
         LONG("long"),
+        FLOAT16("float16"),
+        BFLOAT16("bfloat16"),
         FLOAT("float"),
         DOUBLE("double"),
         BOOL("bool"),
@@ -44,6 +48,8 @@ public final class ConvertFunction implements Callable {
     public static final ConvertFunction SHORT = new ConvertFunction(Target.SHORT);
     public static final ConvertFunction INT = new ConvertFunction(Target.INT);
     public static final ConvertFunction LONG = new ConvertFunction(Target.LONG);
+    public static final ConvertFunction FLOAT16 = new ConvertFunction(Target.FLOAT16);
+    public static final ConvertFunction BFLOAT16 = new ConvertFunction(Target.BFLOAT16);
     public static final ConvertFunction FLOAT = new ConvertFunction(Target.FLOAT);
     public static final ConvertFunction DOUBLE = new ConvertFunction(Target.DOUBLE);
     public static final ConvertFunction BOOL = new ConvertFunction(Target.BOOL);
@@ -73,6 +79,8 @@ public final class ConvertFunction implements Callable {
             case SHORT -> toShort(value, text);
             case INT -> toInt(value, text);
             case LONG -> toLong(value, text);
+            case FLOAT16 -> toFloat16(value, text);
+            case BFLOAT16 -> toBFloat16(value, text);
             case FLOAT -> toFloat(value, text);
             case DOUBLE -> toDouble(value, text);
             case BOOL -> toBool(value, text);
@@ -233,6 +241,46 @@ public final class ConvertFunction implements Callable {
                 throw new BabbleException("Out of the long range: " + rangeDetail(n, text));
             }
             return (long) d;
+        }
+        throw new BabbleException("Not a number: " + text);
+    }
+
+    public static Float16 toFloat16(Object value, String text) {
+        if (value instanceof Float16 f16) {
+            return f16;
+        }
+        if (value instanceof String s) {
+            try {
+                return Float16.fromDouble(Double.parseDouble(s.strip()));
+            } catch (NumberFormatException e) {
+                throw new BabbleException("Not a float16: \"" + s + "\"");
+            }
+        }
+        if (value instanceof Float f) {
+            return Float16.fromFloat(f);
+        }
+        if (value instanceof Number n) {
+            return Float16.fromDouble(n.doubleValue());
+        }
+        throw new BabbleException("Not a number: " + text);
+    }
+
+    public static BFloat16 toBFloat16(Object value, String text) {
+        if (value instanceof BFloat16 bf16) {
+            return bf16;
+        }
+        if (value instanceof String s) {
+            try {
+                return BFloat16.fromDouble(Double.parseDouble(s.strip()));
+            } catch (NumberFormatException e) {
+                throw new BabbleException("Not a bfloat16: \"" + s + "\"");
+            }
+        }
+        if (value instanceof Float f) {
+            return BFloat16.fromFloat(f);
+        }
+        if (value instanceof Number n) {
+            return BFloat16.fromDouble(n.doubleValue());
         }
         throw new BabbleException("Not a number: " + text);
     }

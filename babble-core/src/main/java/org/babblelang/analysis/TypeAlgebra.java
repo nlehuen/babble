@@ -489,9 +489,8 @@ final class TypeAlgebra {
                 }
             }
             if (mode == RelateMode.ASSIGNABLE
-                    && Type.isNumericScalar(sub)
-                    && Type.isNumericScalar(sup)
-                    && Type.numericRank(sub) < Type.numericRank(sup)) {
+                    && Type.isWideningNumeric(sub, sup)
+                    && Type.unrefined(sub) != Type.unrefined(sup)) {
                 return BoundedScalarAlgebra.allowsNumericWidening(sub, sup)
                         ? new Coercion.Widen(
                                 (Type.Simple) Type.unrefined(sub),
@@ -1348,7 +1347,7 @@ final class TypeAlgebra {
                     && BuiltinAxioms.current().violatesAnyCuratedSupertypeEffects(fj.type()));
         }
         if (Type.isNumericScalar(from) && Type.isNumericScalar(to)) {
-            return Type.numericRank(from) <= Type.numericRank(to);
+            return Type.isWideningNumeric(from, to);
         }
         if (from instanceof Type.JavaInstance fj
                 && to instanceof Type.JavaInstance tj
@@ -1453,11 +1452,9 @@ final class TypeAlgebra {
                 && sameParameters(fa, fb)) {
             return mergeFunctions(fa, fb);
         }
-        int ra = singleNumericRank(a);
-        int rb = singleNumericRank(b);
-        if (ra >= 0 && rb >= 0 && ra != rb) {
-            Type joined = Type.numericOfRank(Math.max(ra, rb));
-            return (Type.containsNull(a) || Type.containsNull(b)) ? Type.nullable(joined) : joined;
+        Type numJoined = HalfFloatTypes.numericWideningJoin(a, b);
+        if (numJoined != null) {
+            return numJoined;
         }
         Type rangeJoin = BoundedScalarAlgebra.joinRanges(a, b);
         return rangeJoin != null ? rangeJoin : Type.union(a, b);
@@ -1496,15 +1493,7 @@ final class TypeAlgebra {
         if (Type.withoutNull(current).equals(Type.withoutNull(value))) {
             return Type.union(current, value);
         }
-        int rc = singleNumericRank(current);
-        int rv = singleNumericRank(value);
-        if (rc >= 0 && rv >= 0 && rc != rv) {
-            Type joined = Type.numericOfRank(Math.max(rc, rv));
-            return (Type.containsNull(current) || Type.containsNull(value))
-                    ? Type.nullable(joined)
-                    : joined;
-        }
-        return null;
+        return HalfFloatTypes.numericWideningJoin(current, value);
     }
 
     private static boolean sameParameters(Type.Function fa, Type.Function fb) {

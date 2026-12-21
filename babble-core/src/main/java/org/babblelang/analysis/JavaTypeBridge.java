@@ -54,6 +54,12 @@ final class JavaTypeBridge {
         if (java == long.class || java == Long.class) {
             return Type.LONG;
         }
+        if (java == org.babblelang.runtime.jvm.Float16.class) {
+            return Type.FLOAT16;
+        }
+        if (java == org.babblelang.runtime.jvm.BFloat16.class) {
+            return Type.BFLOAT16;
+        }
         if (java == float.class || java == Float.class) {
             return Type.FLOAT;
         }
@@ -1567,6 +1573,8 @@ final class JavaTypeBridge {
         if (elem == Type.SHORT) return short[].class;
         if (elem == Type.INT) return int[].class;
         if (elem == Type.LONG) return long[].class;
+        if (elem == Type.FLOAT16) return org.babblelang.runtime.jvm.Float16[].class;
+        if (elem == Type.BFLOAT16) return org.babblelang.runtime.jvm.BFloat16[].class;
         if (elem == Type.FLOAT) return float[].class;
         if (elem == Type.DOUBLE) return double[].class;
         if (elem == Type.BOOL) return boolean[].class;
@@ -1576,6 +1584,8 @@ final class JavaTypeBridge {
         if (base == Type.SHORT) return Short[].class;
         if (base == Type.INT) return Integer[].class;
         if (base == Type.LONG) return Long[].class;
+        if (base == Type.FLOAT16) return org.babblelang.runtime.jvm.Float16[].class;
+        if (base == Type.BFLOAT16) return org.babblelang.runtime.jvm.BFloat16[].class;
         if (base == Type.FLOAT) return Float[].class;
         if (base == Type.DOUBLE) return Double[].class;
         if (base == Type.BOOL) return Boolean[].class;

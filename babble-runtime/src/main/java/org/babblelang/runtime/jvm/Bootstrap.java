@@ -59,6 +59,10 @@ public final class Bootstrap {
     private static final MethodHandle IS_SAME_NS;
     private static final MethodHandle IS_SAME_NS_AND_EPOCH;
     private static final MethodHandle SLOT_GET;
+    private static final MethodHandle BOX_FLOAT16;
+    private static final MethodHandle BOX_BFLOAT16;
+    private static final MethodHandle UNBOX_FLOAT16;
+    private static final MethodHandle UNBOX_BFLOAT16;
 
     static {
         try {
@@ -197,6 +201,26 @@ public final class Bootstrap {
                             Module.class,
                             "exportAt",
                             MethodType.methodType(Object.class, int.class));
+            BOX_FLOAT16 =
+                    LOOKUP.findStatic(
+                            Float16.class,
+                            "fromBits",
+                            MethodType.methodType(Float16.class, short.class));
+            BOX_BFLOAT16 =
+                    LOOKUP.findStatic(
+                            BFloat16.class,
+                            "fromBits",
+                            MethodType.methodType(BFloat16.class, short.class));
+            UNBOX_FLOAT16 =
+                    LOOKUP.findStatic(
+                            JavaTypes.class,
+                            "unboxFloat16",
+                            MethodType.methodType(short.class, Object.class));
+            UNBOX_BFLOAT16 =
+                    LOOKUP.findStatic(
+                            JavaTypes.class,
+                            "unboxBFloat16",
+                            MethodType.methodType(short.class, Object.class));
         } catch (ReflectiveOperationException e) {
             throw new ExceptionInInitializerError(e);
         }
@@ -485,7 +509,7 @@ public final class Bootstrap {
      */
     public static java.lang.invoke.CallSite typedCall(
             MethodHandles.Lookup lookup, String name, MethodType type) {
-        return new TypedCallCache(type, 0);
+        return new TypedCallCache(type, 0, null);
     }
 
     /**
@@ -495,38 +519,101 @@ public final class Bootstrap {
      */
     public static java.lang.invoke.CallSite typedCallOpt(
             MethodHandles.Lookup lookup, String name, MethodType type, int missingBits) {
-        return new TypedCallCache(type, missingBits);
+        return new TypedCallCache(type, missingBits, null);
+    }
+
+    /**
+     * {@code typedCallTagged(Callable callee, CallSite site, <args...>)<ret>} with a constant
+     * {@code missingBits} mask and a {@code tags} string ({@code tags.charAt(0)} for return, {@code
+     * tags.charAt(1 + i)} for argument {@code i}: {@code 'h'} = {@code float16}, {@code 'b'} =
+     * {@code bfloat16}, {@code '.'} = normal) so JVM {@code short}-carried half-floats box/unbox
+     * through {@link Float16}/{@link BFloat16} instead of {@link Short} ({@code BIP033-D7}).
+     */
+    public static java.lang.invoke.CallSite typedCallTagged(
+            MethodHandles.Lookup lookup,
+            String name,
+            MethodType type,
+            int missingBits,
+            String tags) {
+        return new TypedCallCache(type, missingBits, tags);
     }
 
     static final class TypedCallCache extends MutableCallSite {
         private final MethodHandle generic;
         private final int missingBits;
+        private final String tags;
         private int depth;
 
-        TypedCallCache(MethodType type, int missingBits) {
+        TypedCallCache(MethodType type, int missingBits, String tags) {
             super(type);
             this.missingBits = missingBits;
+            this.tags = tags;
             int arguments = type.parameterCount() - 2;
-            MethodHandle fallback =
+            MethodHandle rawFallback =
                     TYPED_CALL_FALLBACK
                             .bindTo(this)
-                            .asCollector(Object[].class, type.parameterCount())
-                            .asType(type);
+                            .asCollector(Object[].class, type.parameterCount());
+            MethodHandle fallback = adaptBoxedToCallType(rawFallback, type, tags);
+            MethodHandle rawGeneric;
             if (missingBits == 0) {
                 MethodHandle noNames =
                         MethodHandles.insertArguments(CALL_GENERIC, 1, new Object[] {null});
-                this.generic =
-                        (arguments == 0
-                                        ? MethodHandles.insertArguments(
-                                                noNames, 2, (Object) Arguments.NONE)
-                                        : noNames.asCollector(Object[].class, arguments))
-                                .asType(type);
+                rawGeneric =
+                        arguments == 0
+                                ? MethodHandles.insertArguments(noNames, 2, (Object) Arguments.NONE)
+                                : noNames.asCollector(Object[].class, arguments);
             } else {
                 MethodHandle optGeneric =
                         MethodHandles.insertArguments(TYPED_CALL_GENERIC_OPT, 0, missingBits);
-                this.generic = optGeneric.asCollector(Object[].class, arguments).asType(type);
+                rawGeneric = optGeneric.asCollector(Object[].class, arguments);
             }
+            this.generic = adaptBoxedToCallType(rawGeneric, type, tags);
             setTarget(fallback);
+        }
+
+        private static MethodHandle adaptBoxedToCallType(
+                MethodHandle h, MethodType callType, String tags) {
+            if (tags == null) {
+                return h.asType(callType);
+            }
+            int arguments = callType.parameterCount() - 2;
+            // Box half-float arguments before entering Object parameters.
+            MethodHandle[] argFilters = null;
+            MethodHandle adapted = h;
+            MethodType adaptedType = adapted.type();
+            for (int i = 0; i < arguments; i++) {
+                char tag = (1 + i) < tags.length() ? tags.charAt(1 + i) : '.';
+                if ((tag == 'h' || tag == 'b')
+                        && callType.parameterType(2 + i) == short.class
+                        && !adaptedType.parameterType(2 + i).isPrimitive()) {
+                    if (argFilters == null) {
+                        argFilters = new MethodHandle[arguments];
+                    }
+                    argFilters[i] = tag == 'h' ? BOX_FLOAT16 : BOX_BFLOAT16;
+                }
+            }
+            if (argFilters != null) {
+                MethodType boxedArgType = adapted.type();
+                Class<?>[] paramTypes = boxedArgType.parameterArray();
+                for (int i = 0; i < arguments; i++) {
+                    if (argFilters[i] != null) {
+                        paramTypes[2 + i] =
+                                argFilters[i] == BOX_FLOAT16 ? Float16.class : BFloat16.class;
+                    }
+                }
+                adapted =
+                        adapted.asType(
+                                MethodType.methodType(boxedArgType.returnType(), paramTypes));
+                adapted = MethodHandles.filterArguments(adapted, 2, argFilters);
+            }
+            char retTag = tags.isEmpty() ? '.' : tags.charAt(0);
+            if ((retTag == 'h' || retTag == 'b') && callType.returnType() == short.class) {
+                adapted =
+                        MethodHandles.filterReturnValue(
+                                adapted.asType(adapted.type().changeReturnType(Object.class)),
+                                retTag == 'h' ? UNBOX_FLOAT16 : UNBOX_BFLOAT16);
+            }
+            return adapted.asType(callType);
         }
 
         int arguments() {
@@ -545,7 +632,7 @@ public final class Bootstrap {
             MethodHandle test = null;
             MethodHandle fast = null;
             if (callee instanceof CompiledFunction f && f.spec() != null && f.restIndex() < 0) {
-                MethodHandle adapted = adaptSpec(f.meta(), type(), missingBits);
+                MethodHandle adapted = adaptSpec(f.meta(), type(), missingBits, tags);
                 if (adapted != null) {
                     test = IS_FUNCTION_SPEC.bindTo(f.meta());
                     if (f.meta().prefixCount() == 0) {
@@ -563,7 +650,7 @@ public final class Bootstrap {
                 if (bound.function() instanceof CompiledMethod m
                         && m.spec() != null
                         && m.restIndex() < 0) {
-                    MethodHandle adapted = adaptSpec(m.meta(), type(), missingBits);
+                    MethodHandle adapted = adaptSpec(m.meta(), type(), missingBits, tags);
                     if (adapted != null) {
                         test = IS_BOUND_METHOD.bindTo(m);
                         MethodHandle h =
@@ -574,7 +661,7 @@ public final class Bootstrap {
                 } else if (bound.function() instanceof CompiledFunction f
                         && f.spec() != null
                         && f.restIndex() < 0) {
-                    MethodHandle adapted = adaptSpec(f.meta(), type(), missingBits);
+                    MethodHandle adapted = adaptSpec(f.meta(), type(), missingBits, tags);
                     if (adapted != null) {
                         test = IS_BOUND_FUNCTION_SPEC.bindTo(f.meta());
                         if (f.meta().prefixCount() == 0) {
@@ -614,7 +701,11 @@ public final class Bootstrap {
                             }
                         }
                     }
-                    fast = MethodHandles.dropArguments(target, 1, CallSite.class).asType(type());
+                    fast =
+                            adaptBoxedToCallType(
+                                    MethodHandles.dropArguments(target, 1, CallSite.class),
+                                    type(),
+                                    tags);
                 } else if (missingBits != 0) {
                     test =
                             IS_CLASS.bindTo(callee.getClass())
@@ -642,19 +733,19 @@ public final class Bootstrap {
                                             2),
                                     1,
                                     new Object[] {null});
-                    fast =
-                            (arguments == 0
-                                            ? MethodHandles.insertArguments(
-                                                    noNames, 2, (Object) Arguments.NONE)
-                                            : noNames.asCollector(Object[].class, arguments))
-                                    .asType(type());
+                    MethodHandle rawFast =
+                            arguments == 0
+                                    ? MethodHandles.insertArguments(
+                                            noNames, 2, (Object) Arguments.NONE)
+                                    : noNames.asCollector(Object[].class, arguments);
+                    fast = adaptBoxedToCallType(rawFast, type(), tags);
                 }
             }
             setTarget(MethodHandles.guardWithTest(test, fast, getTarget()));
         }
 
         private static MethodHandle adaptSpec(
-                CallableHandles.Meta meta, MethodType callType, int missingBits) {
+                CallableHandles.Meta meta, MethodType callType, int missingBits, String tags) {
             MethodHandle spec = meta.target();
             MethodType specType = spec.type();
             int prefix = meta.prefixCount();
@@ -663,6 +754,11 @@ public final class Bootstrap {
             int k = callType.parameterCount() - 2;
             int n = specType.parameterCount() - prefix - (hasMask ? 1 : 0);
             if (k > n || !typesCompatible(specType.returnType(), callType.returnType())) {
+                return null;
+            }
+            char retTag = (tags != null && !tags.isEmpty()) ? tags.charAt(0) : '.';
+            byte expectedRetHalf = retTag == 'h' ? (byte) 1 : (retTag == 'b' ? (byte) 2 : (byte) 0);
+            if (meta.retHalfKind() != expectedRetHalf) {
                 return null;
             }
             if (!hasMask) {
@@ -676,11 +772,30 @@ public final class Bootstrap {
                     if (!meta.isOptional(i)) {
                         return null;
                     }
-                } else if ((meta.widenRank(i) >= 0 && !callType.parameterType(2 + i).isPrimitive())
-                        || !typesCompatible(
-                                specType.parameterType(prefix + i),
-                                callType.parameterType(2 + i))) {
-                    return null;
+                } else {
+                    char argTag =
+                            (tags != null && (1 + i) < tags.length()) ? tags.charAt(1 + i) : '.';
+                    byte wRank = meta.widenRank(i);
+                    boolean calleeHalf =
+                            wRank == CallableHandles.WIDEN_FLOAT16
+                                    || wRank == CallableHandles.WIDEN_BFLOAT16;
+                    boolean callHalf = argTag == 'h' || argTag == 'b';
+                    if (calleeHalf || callHalf) {
+                        boolean match =
+                                (argTag == 'h' && wRank == CallableHandles.WIDEN_FLOAT16)
+                                        || (argTag == 'b'
+                                                && wRank == CallableHandles.WIDEN_BFLOAT16);
+                        if (!match
+                                || specType.parameterType(prefix + i) != short.class
+                                || callType.parameterType(2 + i) != short.class) {
+                            return null;
+                        }
+                    } else if ((wRank >= 0 && !callType.parameterType(2 + i).isPrimitive())
+                            || !typesCompatible(
+                                    specType.parameterType(prefix + i),
+                                    callType.parameterType(2 + i))) {
+                        return null;
+                    }
                 }
             }
             for (int i = k; i < n; i++) {
@@ -942,6 +1057,13 @@ public final class Bootstrap {
                                 .findGetter(instance.getClass(), member, fieldType);
             } catch (ReflectiveOperationException | SecurityException e) {
                 return null;
+            }
+            if (fieldType == short.class) {
+                if (shape.isFloat16Field(index)) {
+                    getter = MethodHandles.filterReturnValue(getter, BOX_FLOAT16);
+                } else if (shape.isBFloat16Field(index)) {
+                    getter = MethodHandles.filterReturnValue(getter, BOX_BFLOAT16);
+                }
             }
             getter = getter.asType(MethodType.methodType(Object.class, Object.class));
             if (!shape.isMethod(index)) {

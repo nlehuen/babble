@@ -12,7 +12,7 @@ sep: (';' | NL)+;
 
 coreCollectionKeyword: LIST | SET | SORTEDSET | MAP | SORTEDMAP | ENTRY | ARRAY | TUPLE;
 
-coreScalarKeyword: BYTE | SHORT | INT_KW | LONG_KW | FLOAT_KW | DOUBLE_KW | BOOL_KW | CHAR_KW | STRING_KW;
+coreScalarKeyword: BYTE | SHORT | INT_KW | LONG_KW | FLOAT16_KW | BFLOAT16_KW | FLOAT_KW | DOUBLE_KW | BOOL_KW | CHAR_KW | STRING_KW;
 
 coreTypeKeyword: coreScalarKeyword | coreCollectionKeyword | RANGE_KW | EXCEPTION | ANY | VOID;
 
@@ -162,6 +162,8 @@ nonOrExpr:
           | RECURSE                                                             # recurse
           | LONG_LIT                                                            # longLiteral
           | INT                                                                 # integer
+          | FLOAT16_LIT                                                         # float16Literal
+          | BFLOAT16_LIT                                                        # bfloat16Literal
           | FLOAT_LIT                                                           # floatLiteral
           | DOUBLE_LIT                                                          # double
           | CHAR_LIT                                                            # charLiteral
@@ -308,6 +310,18 @@ LONG_LIT
       | '0' [oO] OCT_DIGITS
       | DEC_DIGITS
       ) 'L'
+    ;
+FLOAT16_LIT
+    : ( DEC_DIGITS '.' DEC_DIGITS DEC_EXP?
+      | DEC_DIGITS DEC_EXP?
+      | '0' [xX] HEX_DIGITS ('.' HEX_DIGITS)? BIN_EXP
+      ) [fF] '16'
+    ;
+BFLOAT16_LIT
+    : ( DEC_DIGITS '.' DEC_DIGITS DEC_EXP?
+      | DEC_DIGITS DEC_EXP?
+      | '0' [xX] HEX_DIGITS ('.' HEX_DIGITS)? BIN_EXP
+      ) [bB] [fF] '16'
     ;
 FLOAT_LIT
     : ( DEC_DIGITS '.' DEC_DIGITS DEC_EXP?
@@ -477,6 +491,8 @@ BYTE: 'byte';
 SHORT: 'short';
 INT_KW: 'int';
 LONG_KW: 'long';
+FLOAT16_KW: 'float16';
+BFLOAT16_KW: 'bfloat16';
 FLOAT_KW: 'float';
 DOUBLE_KW: 'double';
 BOOL_KW: 'bool';

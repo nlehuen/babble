@@ -701,6 +701,7 @@ final class HirDeclLowerer {
                 case SHORT -> "S";
                 case INT -> "I";
                 case LONG -> "J";
+                case FLOAT16, BFLOAT16 -> "S";
                 case FLOAT -> "F";
                 case DOUBLE -> "D";
                 case BOOL -> "Z";
@@ -918,6 +919,22 @@ final class HirDeclLowerer {
                         memberKinds[valIdx] = PrimitiveKind.of(decl.typeDescriptor().enumValueType);
                     }
                 }
+            }
+            int[] halfFlags = null;
+            for (int i = 0; i < count; i++) {
+                if (memberKinds[i] == PrimitiveKind.FLOAT16
+                        || memberKinds[i] == PrimitiveKind.BFLOAT16) {
+                    if (halfFlags == null) {
+                        halfFlags = new int[count];
+                    }
+                    halfFlags[i] =
+                            memberKinds[i] == PrimitiveKind.FLOAT16
+                                    ? ClassShape.FLOAT16_FIELD
+                                    : ClassShape.BFLOAT16_FIELD;
+                }
+            }
+            if (halfFlags != null) {
+                shape = shape.withExtraMemberFlags(halfFlags);
             }
 
             Map<String, Integer> methodFnIds = new LinkedHashMap<>();

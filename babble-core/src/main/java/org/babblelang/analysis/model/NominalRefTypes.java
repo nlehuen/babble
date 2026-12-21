@@ -63,6 +63,8 @@ public final class NominalRefTypes {
                 case "short" -> "S";
                 case "int" -> "I";
                 case "long" -> "J";
+                case "float16" -> "Lorg/babblelang/runtime/jvm/Float16;";
+                case "bfloat16" -> "Lorg/babblelang/runtime/jvm/BFloat16;";
                 case "float" -> "F";
                 case "double" -> "D";
                 case "bool" -> "Z";
@@ -106,6 +108,12 @@ public final class NominalRefTypes {
         }
         Type unwrapped = Type.unrefined(unwrapAliasesOnly(elem));
         if (unwrapped instanceof Type.Simple s && Type.isPrimitiveScalar(s)) {
+            if (s == Type.FLOAT16) {
+                return "Lorg/babblelang/runtime/jvm/Float16;";
+            }
+            if (s == Type.BFLOAT16) {
+                return "Lorg/babblelang/runtime/jvm/BFloat16;";
+            }
             return OBJECT_DESC;
         }
         if (Type.containsNull(unwrapped)
@@ -131,6 +139,7 @@ public final class NominalRefTypes {
             case SHORT -> "S";
             case INT -> "I";
             case LONG -> "J";
+            case FLOAT16, BFLOAT16 -> "S";
             case FLOAT -> "F";
             case DOUBLE -> "D";
             case BOOL -> "Z";

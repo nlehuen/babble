@@ -34,6 +34,8 @@ public sealed interface TypedExpr {
         SHORT,
         INT,
         LONG,
+        FLOAT16,
+        BFLOAT16,
         FLOAT,
         DOUBLE,
         CHAR,

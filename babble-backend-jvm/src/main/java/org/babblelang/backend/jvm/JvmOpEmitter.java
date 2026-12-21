@@ -28,6 +28,8 @@ final class JvmOpEmitter {
             case Short ignored -> PrimitiveKind.SHORT;
             case Integer ignored -> PrimitiveKind.INT;
             case Long ignored -> PrimitiveKind.LONG;
+            case org.babblelang.runtime.jvm.Float16 ignored -> PrimitiveKind.FLOAT16;
+            case org.babblelang.runtime.jvm.BFloat16 ignored -> PrimitiveKind.BFLOAT16;
             case Float ignored -> PrimitiveKind.FLOAT;
             case Double ignored -> PrimitiveKind.DOUBLE;
             case Character ignored -> PrimitiveKind.CHAR;
@@ -55,6 +57,10 @@ final class JvmOpEmitter {
             } else {
                 mv.ldc(l);
             }
+        } else if (v instanceof org.babblelang.runtime.jvm.Float16 f16) {
+            ConstantPool.pushInt(mv, f16.rawBits());
+        } else if (v instanceof org.babblelang.runtime.jvm.BFloat16 bf16) {
+            ConstantPool.pushInt(mv, bf16.rawBits());
         } else if (v instanceof Float f) {
             if (Float.floatToRawIntBits(f) == 0) {
                 mv.fconst_0();
@@ -110,11 +116,34 @@ final class JvmOpEmitter {
         if (!isNumericKind(operandKind)) {
             return false;
         }
+        if (resultKind == PrimitiveKind.FLOAT16 && operandKind == PrimitiveKind.FLOAT16) {
+            emitOperand.accept(PrimitiveKind.FLOAT16);
+            mv.invokestatic(FLOAT16, "negBits", "(S)S");
+            ctx.stackKind = PrimitiveKind.FLOAT16;
+            return true;
+        }
+        if (resultKind == PrimitiveKind.BFLOAT16 && operandKind == PrimitiveKind.BFLOAT16) {
+            emitOperand.accept(PrimitiveKind.BFLOAT16);
+            mv.invokestatic(BFLOAT16, "negBits", "(S)S");
+            ctx.stackKind = PrimitiveKind.BFLOAT16;
+            return true;
+        }
         Opcode insn =
                 switch (resultKind) {
-                    case INT -> numericOrder(operandKind) <= 2 ? Opcode.INEG : null;
-                    case LONG -> numericOrder(operandKind) <= 3 ? Opcode.LNEG : null;
-                    case FLOAT -> numericOrder(operandKind) <= 4 ? Opcode.FNEG : null;
+                    case INT ->
+                            numericOrder(operandKind) >= 0 && numericOrder(operandKind) <= 2
+                                    ? Opcode.INEG
+                                    : null;
+                    case LONG ->
+                            numericOrder(operandKind) >= 0 && numericOrder(operandKind) <= 3
+                                    ? Opcode.LNEG
+                                    : null;
+                    case FLOAT ->
+                            operandKind.isHalfFloat()
+                                            || (numericOrder(operandKind) >= 0
+                                                    && numericOrder(operandKind) <= 4)
+                                    ? Opcode.FNEG
+                                    : null;
                     case DOUBLE -> Opcode.DNEG;
                     default -> null;
                 };
@@ -297,6 +326,25 @@ final class JvmOpEmitter {
                 String desc = out == PrimitiveKind.LONG ? "(JJ)J" : "(II)I";
                 mv.invokestatic("java/lang/Math", mathMethod, desc);
             }
+            ctx.stackKind = out;
+            return true;
+        }
+        if (out == PrimitiveKind.FLOAT16 || out == PrimitiveKind.BFLOAT16) {
+            if (lk != out || rk != out) {
+                return false;
+            }
+            emitLeft.accept(out);
+            emitRight.accept(out);
+            String owner = out == PrimitiveKind.FLOAT16 ? FLOAT16 : BFLOAT16;
+            String method =
+                    switch (op) {
+                        case ADD -> "addBits";
+                        case SUB -> "subBits";
+                        case MUL -> "mulBits";
+                        case DIV -> "divBits";
+                        default -> throw new IllegalStateException();
+                    };
+            mv.invokestatic(owner, method, "(SS)S");
             ctx.stackKind = out;
             return true;
         }

@@ -46,6 +46,8 @@ public final class Members {
                 || target instanceof Short
                 || target instanceof Integer
                 || target instanceof Long
+                || target instanceof Float16
+                || target instanceof BFloat16
                 || target instanceof Float
                 || target instanceof Double
                 || target instanceof Boolean

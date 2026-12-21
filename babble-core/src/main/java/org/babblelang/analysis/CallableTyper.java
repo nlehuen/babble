@@ -470,14 +470,14 @@ final class CallableTyper {
 
     private static Type widenNumericType(Type type, int targetRank) {
         Type target = Type.numericOfRank(targetRank);
-        if (Type.isNumericScalar(type) && Type.numericRank(type) < targetRank) {
+        if (Type.isWideningNumeric(type, target) && Type.unrefined(type) != target) {
             return target;
         }
         if (type instanceof Type.Union union) {
             List<Type> updated = new ArrayList<>(union.members().size());
             for (Type member : union.members()) {
                 updated.add(
-                        Type.isNumericScalar(member) && Type.numericRank(member) < targetRank
+                        Type.isWideningNumeric(member, target) && Type.unrefined(member) != target
                                 ? target
                                 : member);
             }
