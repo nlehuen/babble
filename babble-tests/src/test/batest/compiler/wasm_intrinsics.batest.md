@@ -135,7 +135,7 @@ fn absI (x:int) -> int {nothrow unique}
 
 ```wat
 ;; wat -O2 fn=truncD
-(func $M0_fn2_truncD (type $t1) (param $x f64) (result f64)
+(func $M0_fn2_truncD (type $EnvF64Unary) (param $x f64) (result f64)
   local.get 0
   f64.trunc
 )

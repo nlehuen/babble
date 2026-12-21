@@ -2,15 +2,10 @@
 
 References: `BIP033-D2`, `BIP033-D3`, `BIP033-D4`, `BIP033-D5`, `BIP033-D6`, `TensorShape`, `DimAlgebra`, `TensorTypeAnnotations`, `TensorTypeAlgebra`, `TensorCallSolver`.
 
-```skip
-babblebabble: static tensor type-checking specs (runtime ops arrive in BIP033-I3)
-interpreter-lean: unsupported: tensor types
-verifier-lean: unsupported: tensor types
-```
-
 ## Scalar, fixed-rank, labeled, dynamic, and rank-polymorphic tensor annotations
 
 ```babble
+# skip interpreter-lean: unsupported: tensor types
 def id0 = fn (x: tensor of float): tensor of float -> ( x )
 def id2 = fn (x: tensor of (bfloat16, 3, 4)): tensor of (bfloat16, 3, 4) -> ( x )
 def idLbl = fn of (B: dim, T: dim) (x: tensor of (float16, batch: B, seq: T)): tensor of (float16, batch: B, seq: T) -> ( x )
@@ -21,6 +16,7 @@ assert(true)
 ## Algebraic dimension arithmetic and conv formula normalization
 
 ```babble
+# skip interpreter-lean: unsupported: tensor types
 def sameConv of (H: dim) = fn (
     x: tensor of (float, ((H + 2 * 1 - 3) / 1) + 1)
 ): tensor of (float, H) -> ( x )
@@ -33,6 +29,7 @@ assert(true)
 ## Explicit dim equality constraints and reshape product checks
 
 ```babble
+# skip interpreter-lean: unsupported: tensor types
 def splitHeads of (B: dim, T: dim, H: dim, K: dim, D: dim == H * K) = fn (
     x: tensor of (float, B, T, D)
 ): tensor of (float, B, T, H, K) -> (
@@ -46,9 +43,20 @@ def regrid of (M: dim, N: dim, P: dim, Q: dim, M * N == P * Q) = fn (
 assert(true)
 ```
 
+## Spread reshape with dim equality constraint
+
+```babble
+# skip interpreter-lean: unsupported: tensor types
+def spR of (B: shape, D: dim, H: dim, K: dim, D == H * K) = fn (
+    x: tensor of (float, B..., D), h: tensor of (float, H), k: tensor of (float, K)
+): tensor of (float, B..., H, K) -> ( x.reshape of (B..., H, K) () )
+assert(true)
+```
+
 ## Generic type aliases and records with dim parameters and single-int application
 
 ```babble
+# skip interpreter-lean: unsupported: tensor types
 def Vec of (T, N: dim) = type tensor of (T, N)
 def SquareMatrix of (N: dim) = type tensor of (float, N, N)
 def Linear of (In: dim, Out: dim) = record (w: tensor of (float, In, Out), b: tensor of (float, Out))
@@ -59,6 +67,7 @@ assert(true)
 ## Directional nominal axis labels and label-preserving generics
 
 ```babble
+# skip interpreter-lean: unsupported: tensor types
 def eraseLabel = fn (x: tensor of (float, 4)): tensor of (float, 4) -> ( x )
 def preserve of (T, S: shape) = fn (x: tensor of (T, S...)): tensor of (T, S...) -> ( x )
 def check = fn (x: tensor of (float, batch: 4)): tensor of (float, batch: 4) -> (
@@ -72,6 +81,7 @@ assert(true)
 ## One-way dyn subtyping and single-dyn existential capture
 
 ```babble
+# skip interpreter-lean: unsupported: tensor types
 def widenDyn = fn (x: tensor of (float, 3, 768)): tensor of (float, dyn, 768) -> ( x )
 def widenRank = fn (x: tensor of (float, 3, 768)): tensor of (float, dyn...) -> ( x )
 def polyOne of (B: dim) = fn (x: tensor of (float, B, 768)): tensor of (float, B, 768) -> ( x )
@@ -84,6 +94,7 @@ assert(true)
 ## In-scope dim parameters as read-only int expressions
 
 ```babble
+# skip interpreter-lean: unsupported: tensor types
 def scaleOf of (K: dim) = fn (x: tensor of (float, K)): double -> (
     1.0 / double(K)
 )
@@ -93,6 +104,7 @@ assert(true)
 ## Error: Cannot reassign dim parameter
 
 ```babble
+# skip babblebabble, interpreter-lean: expects a front-end error
 def bad of (K: dim) = fn (x: tensor of (float, K)): int -> (
     K = 4
     K
@@ -106,6 +118,7 @@ Cannot reassign dim parameter: K
 ## Error: Tensor rank mismatch
 
 ```babble
+# skip babblebabble, interpreter-lean: expects a front-end error
 def bad = fn (x: tensor of (float, 3, 4)): tensor of (float, 3) -> ( x )
 ```
 
@@ -116,6 +129,7 @@ Tensor rank mismatch: expected rank 1 (3), got rank 2 (3, 4)
 ## Error: Tensor dimension mismatch
 
 ```babble
+# skip babblebabble, interpreter-lean: expects a front-end error
 def bad = fn (x: tensor of (float, 3, 4)): tensor of (float, 3, 5) -> ( x )
 ```
 
@@ -126,6 +140,7 @@ Dimension mismatch: expected 5, got 4
 ## Error: Tensor dtype mismatch
 
 ```babble
+# skip babblebabble, interpreter-lean: expects a front-end error
 def bad = fn (x: tensor of (bfloat16, 4)): tensor of (float, 4) -> ( x )
 ```
 
@@ -136,6 +151,7 @@ Tensor dtype mismatch: expected float, got bfloat16 (use .cast of float ())
 ## Error: Axis label mismatch on equal numeric sizes
 
 ```babble
+# skip babblebabble, interpreter-lean: expects a front-end error
 def bad = fn (x: tensor of (float, h: 224)): tensor of (float, w: 224) -> ( x )
 ```
 
@@ -146,6 +162,7 @@ Axis label mismatch: expected w, got h
 ## Error: Missing axis label when passing unlabeled to labeled
 
 ```babble
+# skip babblebabble, interpreter-lean: expects a front-end error
 def bad = fn (x: tensor of (float, 4)): tensor of (float, batch: 4) -> ( x )
 ```
 
@@ -156,6 +173,7 @@ Missing axis label: expected batch: 4, got unlabeled 4 — use .relabel of (...)
 ## Error: Duplicate axis label in tensor shape
 
 ```babble
+# skip babblebabble, interpreter-lean: expects a front-end error
 def bad = fn (x: tensor of (float, seq: 4, seq: 8)): int -> ( 0 )
 ```
 
@@ -166,6 +184,7 @@ Duplicate axis label in tensor shape: seq
 ## Error: Cannot narrow dyn to static dimension without is or as
 
 ```babble
+# skip babblebabble, interpreter-lean: expects a front-end error
 def bad = fn (x: tensor of (float, dyn, 768)): tensor of (float, 32, 768) -> ( x )
 ```
 
@@ -176,6 +195,7 @@ Dimension mismatch: expected 32, got dyn — narrow with 'is' or 'as'
 ## Error: Cannot unify two distinct dyn axes for shared dim parameter
 
 ```babble
+# skip babblebabble, interpreter-lean: expects a front-end error
 def pair of (B: dim) = fn (a: tensor of (float, B), b: tensor of (float, B)): tensor of (float, B) -> ( a )
 def bad = fn (x: tensor of (float, dyn), y: tensor of (float, dyn)): tensor of (float, dyn) -> (
     pair(x, y)
@@ -189,6 +209,7 @@ Cannot unify distinct dyn dimensions for dim B: unpack with .withDims(...) and n
 ## Error: Dimension constraint failed on explicit application
 
 ```babble
+# skip babblebabble, interpreter-lean: expects a front-end error
 def f of (H: dim, K: dim, D: dim == H * K) = fn (x: tensor of (float, D)): tensor of (float, D) -> ( x )
 def bad = f of (4, 8, 16)
 ```
@@ -200,6 +221,7 @@ Dimension constraint failed: expected D == H * K, got 16 == 4 * 8
 ## Error: Tensor is immutable and cannot be mut
 
 ```babble
+# skip babblebabble, interpreter-lean: expects a front-end error
 def bad = fn (x: mut tensor of (float, 4)): int -> ( 0 )
 ```
 
@@ -210,6 +232,7 @@ Tensor is immutable and cannot be mut: tensor of (float, 4)
 ## Error: Invalid tensor dtype
 
 ```babble
+# skip babblebabble, interpreter-lean: expects a front-end error
 def bad = fn (x: tensor of (string, 4)): int -> ( 0 )
 ```
 
@@ -220,6 +243,7 @@ Invalid tensor dtype: string (expected byte, short, int, long, float16, bfloat16
 ## Error: Negative constant tensor dimension
 
 ```babble
+# skip babblebabble, interpreter-lean: expects a front-end error
 def bad = fn (x: tensor of (float, 2 - 5)): int -> ( 0 )
 ```
 
@@ -230,6 +254,7 @@ Negative tensor dimension: -3
 ## Error: Division by zero in tensor dimension
 
 ```babble
+# skip babblebabble, interpreter-lean: expects a front-end error
 def bad of (N: dim) = fn (x: tensor of (float, N / 0)): int -> ( 0 )
 ```
 
@@ -240,6 +265,7 @@ Division by zero in tensor dimension
 ## Error: Reshape element-count mismatch
 
 ```babble
+# skip babblebabble, interpreter-lean: expects a front-end error
 def bad = fn (x: tensor of (float, 3, 4)): tensor of (float, 5, 2) -> (
     x.reshape of (5, 2) ()
 )
@@ -252,6 +278,7 @@ Tensor reshape element-count mismatch: cannot reshape (3, 4) to (5, 2)
 ## Error: Tensor cannot participate in intersection type
 
 ```babble
+# skip babblebabble, interpreter-lean: expects a front-end error
 def I = interface ( def m: fn (): int )
 def bad = fn (x: tensor of (float, 4) & I): int -> ( 0 )
 ```
