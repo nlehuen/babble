@@ -1,0 +1,361 @@
+# Unified dimensionally-safe Llama 3.1 / DeepSeek-R1, Qwen2, and Gemma Transformer model (BIP033-I6, BIP075-D4).
+# Supports standard & Gemma RMSNorm, SwiGLU & GeGLU FFN, GGML NORM interleaved & NEOX split-half RoPE,
+# Llama 3.1 rope_freqs.weight scaling, optional QKV biases, alternating sliding-window / global GQA,
+# and parallel MemorySegment-hoisted quantized GEMV.
+
+def io = import("std/io")
+def math = import("std/math")
+def gguf = import("./gguf.ba")
+def nn = import("./nn.ba")
+
+export def ModelConfig = record (
+    arch: string,
+    vocabSize: int,
+    hiddenDim: int,
+    ffnDim: int,
+    numLayers: int,
+    numHeads: int,
+    numKvHeads: int,
+    headDim: int,
+    maxSeqLen: int,
+    slidingWindow: int,
+    localRopeTheta: double,
+    globalRopeTheta: double,
+    globalLayerPeriod: int,
+    rmsEps: float,
+    scaleEmbeddings: bool,
+    rmsAddsOne: bool,
+    useSilu: bool,
+    interleavedRope: bool
+)
+
+export def LayerWeights = record (
+    attnNorm: tensor of (float, dyn),
+    postAttnNorm: tensor? of (float, dyn),
+    wq: tensor of (float, dyn, dyn),
+    wk: tensor of (float, dyn, dyn),
+    wv: tensor of (float, dyn, dyn),
+    wo: tensor of (float, dyn, dyn),
+    bq: tensor? of (float, dyn),
+    bk: tensor? of (float, dyn),
+    bv: tensor? of (float, dyn),
+    qNorm: tensor? of (float, dyn),
+    kNorm: tensor? of (float, dyn),
+    ffnNorm: tensor of (float, dyn),
+    postFfnNorm: tensor? of (float, dyn),
+    wGate: tensor of (float, dyn, dyn),
+    wUp: tensor of (float, dyn, dyn),
+    wDown: tensor of (float, dyn, dyn),
+    isGlobal: bool
+)
+
+export def TransformerModel = record (
+    config: ModelConfig,
+    tokenEmbd: tensor of (float, dyn, dyn),
+    outputNorm: tensor of (float, dyn),
+    outputWeight: tensor of (float, dyn, dyn),
+    localInvFreq: shared array of double,
+    globalInvFreq: shared array of double,
+    layers: shared list of LayerWeights
+)
+
+export def readConfig = fn (meta: gguf.GgufMeta): ModelConfig -> (
+    def arch = gguf.metaString(meta, "general.architecture", "gemma4")
+    def isGemma = arch == "gemma4" or arch == "gemma3" or arch == "gemma2" or arch == "gemma"
+    def isLlama = arch == "llama"
+    def vocabSize = if meta.vocabTokens.size() > 0 then (
+        meta.vocabTokens.size()
+    ) else (gguf.metaInt(meta, arch + ".vocab_size", 256))
+    def hiddenDim = gguf.metaInt(meta, arch + ".embedding_length", 16)
+    def ffnDim = gguf.metaInt(meta, arch + ".feed_forward_length", hiddenDim * 2)
+    def numLayers = gguf.metaInt(meta, arch + ".block_count", 2)
+    def numHeads = gguf.metaInt(meta, arch + ".attention.head_count", 4)
+    def numKvHeads = gguf.metaInt(meta, arch + ".attention.head_count_kv", numHeads)
+    def headDim = gguf.metaInt(meta, arch + ".attention.key_length", hiddenDim // numHeads)
+    def maxSeqLen = gguf.metaInt(meta, arch + ".context_length", 64)
+    def defaultWin = if isGemma then (32) else (0)
+    def slidingWindow = gguf.metaInt(meta, arch + ".attention.sliding_window", defaultWin)
+    def defaultGlobalTheta = if isGemma then (1000000.0) else (10000.0)
+    def globalTheta = gguf.metaFloat(meta, arch + ".rope.freq_base", defaultGlobalTheta)
+    def localTheta = gguf.metaFloat(meta, arch + ".rope.freq_base_local", globalTheta)
+    def defaultPeriod = if isGemma then (2) else (1)
+    def period = gguf.metaInt(meta, arch + ".attention.global_layer_period", defaultPeriod)
+    def defaultEps = if isLlama then (1.0e-5) else (1.0e-6)
+    def rmsEps = float(gguf.metaFloat(meta, arch + ".attention.layer_norm_rms_epsilon", defaultEps))
+    ModelConfig(
+        arch,
+        vocabSize,
+        hiddenDim,
+        ffnDim,
+        numLayers,
+        numHeads,
+        numKvHeads,
+        headDim,
+        maxSeqLen,
+        slidingWindow,
+        localTheta,
+        globalTheta,
+        period,
+        rmsEps,
+        isGemma,
+        isGemma,
+        not isGemma,
+        isLlama
+    )
+)
+
+def buildInvFreq = fn (
+    headDim: int,
+    theta: double,
+    ropeFreqFactors: tensor? of (float, dyn)
+): shared array of double -> (
+    def half = headDim // 2
+    def out = array of double (half)
+    def hasFactors = ropeFreqFactors != null and ropeFreqFactors.dim(0) >= half
+    for i in 0..<half do (
+        def basePow = math.pow(theta, double(2 * i) / double(headDim))
+        def factor = if hasFactors then (double(ropeFreqFactors!.get(i))) else (1.0)
+        out.set(i, 1.0 / (basePow * factor))
+    )
+    freeze(move(out))
+)
+
+export def loadWeights = fn io (
+    region: io.MappedRegion,
+    meta: gguf.GgufMeta,
+    cfg: ModelConfig
+): TransformerModel -> (
+    def tokenEmbd = gguf.load2D(region, meta, "token_embd.weight")
+    def outputNorm = gguf.load1D(region, meta, "output_norm.weight")
+    def outputWeight = if meta.tensors.containsKey("output.weight") then (
+        gguf.load2D(region, meta, "output.weight")
+    ) else (tokenEmbd)
+    def ropeFreqs = gguf.load1DOpt(region, meta, "rope_freqs.weight")
+    def localInvFreq = buildInvFreq(cfg.headDim, cfg.localRopeTheta, ropeFreqs)
+    def globalInvFreq = buildInvFreq(cfg.headDim, cfg.globalRopeTheta, ropeFreqs)
+
+    def layers = list of LayerWeights ()
+    for l in 0..<cfg.numLayers do (
+        def p = "blk." + string(l) + "."
+        def isGlobal = cfg.slidingWindow <= 0 or (cfg.globalLayerPeriod > 0 and ((l + 1) % cfg.globalLayerPeriod == 0))
+        layers.add(
+            LayerWeights(
+                gguf.load1D(region, meta, p + "attn_norm.weight"),
+                gguf.load1DOpt(region, meta, p + "post_attention_norm.weight"),
+                gguf.load2D(region, meta, p + "attn_q.weight"),
+                gguf.load2D(region, meta, p + "attn_k.weight"),
+                gguf.load2D(region, meta, p + "attn_v.weight"),
+                gguf.load2D(region, meta, p + "attn_output.weight"),
+                gguf.load1DOpt(region, meta, p + "attn_q.bias"),
+                gguf.load1DOpt(region, meta, p + "attn_k.bias"),
+                gguf.load1DOpt(region, meta, p + "attn_v.bias"),
+                gguf.load1DOpt(region, meta, p + "attn_q_norm.weight"),
+                gguf.load1DOpt(region, meta, p + "attn_k_norm.weight"),
+                gguf.load1D(region, meta, p + "ffn_norm.weight"),
+                gguf.load1DOpt(region, meta, p + "post_ffw_norm.weight"),
+                gguf.load2D(region, meta, p + "ffn_gate.weight"),
+                gguf.load2D(region, meta, p + "ffn_up.weight"),
+                gguf.load2D(region, meta, p + "ffn_down.weight"),
+                isGlobal
+            )
+        )
+    )
+    TransformerModel(cfg, tokenEmbd, outputNorm, outputWeight, localInvFreq, globalInvFreq, freeze(move(layers)))
+)
+
+def applyNorm = fn (
+    x: tensor of (float, dyn),
+    w: shared tensor of (float, dyn),
+    eps: float,
+    addsOne: bool
+): tensor of (float, dyn) -> (
+    if addsOne then (
+        x.withDims(fn of (D: dim) (xv: tensor of (float, D)): tensor of (float, dyn) -> (
+            nn.rmsNorm(xv, w as tensor of (float, D), eps)
+        ))
+    ) else (
+        x.withDims(fn of (D: dim) (xv: tensor of (float, D)): tensor of (float, dyn) -> (
+            nn.rmsNormLlama(xv, w as tensor of (float, D), eps)
+        ))
+    )
+)
+
+export def runForwardStep = fn (
+    model: TransformerModel,
+    tokenId: int,
+    pos: int,
+    kCaches: mut list of (mut array of float),
+    vCaches: mut list of (mut array of float)
+): tensor of (float, dyn) -> (
+    def cfg = model.config
+    def dModel = cfg.hiddenDim
+    def nHeads = cfg.numHeads
+    def nKv = cfg.numKvHeads
+    def hDim = cfg.headDim
+    def half = hDim // 2
+    def groupSize = nHeads // nKv
+
+    # 1. Materialize dense token embedding row (+ Gemma sqrt(D) scaling when enabled)
+    var x = model.tokenEmbd.index(0, tokenId).contiguous()
+    if cfg.scaleEmbeddings then (
+        x = x * float(math.sqrt(double(dModel)))
+    )
+
+    # Precompute cos/sin tables for this position (reused across all layers & heads)
+    def localCos = array of float (half)
+    def localSin = array of float (half)
+    def globalCos = array of float (half)
+    def globalSin = array of float (half)
+    for i in 0..<half do (
+        def aLoc = double(pos) * model.localInvFreq.get(i)
+        localCos.set(i, float(math.cos(aLoc)))
+        localSin.set(i, float(math.sin(aLoc)))
+        def aGlob = double(pos) * model.globalInvFreq.get(i)
+        globalCos.set(i, float(math.cos(aGlob)))
+        globalSin.set(i, float(math.sin(aGlob)))
+    )
+
+    # 2. Transformer layers (parallel quantized GEMV + interleaved/NEOX RoPE + GQA + SwiGLU/GeGLU)
+    def qRot = array of float (nHeads * hDim)
+    def attnOutArr = array of float (nHeads * hDim)
+    def scale = float(1.0 / math.sqrt(double(hDim)))
+
+    for l in 0..<cfg.numLayers do (
+        def lw = model.layers.get(l)
+        def xNorm = applyNorm(x, lw.attnNorm, cfg.rmsEps, cfg.rmsAddsOne)
+        var qFlat = lw.wq.matmul(xNorm)
+        var kFlat = lw.wk.matmul(xNorm)
+        var vFlat = lw.wv.matmul(xNorm)
+        if lw.bq != null then (qFlat = qFlat + lw.bq!)
+        if lw.bk != null then (kFlat = kFlat + lw.bk!)
+        if lw.bv != null then (vFlat = vFlat + lw.bv!)
+
+        def cosArr = if lw.isGlobal then (globalCos) else (localCos)
+        def sinArr = if lw.isGlobal then (globalSin) else (localSin)
+        def kCache = kCaches.get(l)
+        def vCache = vCaches.get(l)
+        def kvStride = nKv * hDim
+        def posOff = pos * kvStride
+
+        # Rotate K and store K, V into layer KV cache
+        if cfg.interleavedRope then (
+            for kh in 0..<nKv do (
+                def srcBase = kh * hDim
+                def dstBase = posOff + srcBase
+                for i in 0..<half do (
+                    def cs = cosArr.get(i)
+                    def sn = sinArr.get(i)
+                    def k0 = kFlat.get(srcBase + 2 * i)
+                    def k1 = kFlat.get(srcBase + 2 * i + 1)
+                    kCache.set(dstBase + 2 * i, k0 * cs - k1 * sn)
+                    kCache.set(dstBase + 2 * i + 1, k0 * sn + k1 * cs)
+                )
+                for d in 0..<hDim do (
+                    vCache.set(dstBase + d, vFlat.get(srcBase + d))
+                )
+            )
+            for h in 0..<nHeads do (
+                def hBase = h * hDim
+                for i in 0..<half do (
+                    def cs = cosArr.get(i)
+                    def sn = sinArr.get(i)
+                    def q0 = qFlat.get(hBase + 2 * i)
+                    def q1 = qFlat.get(hBase + 2 * i + 1)
+                    qRot.set(hBase + 2 * i, q0 * cs - q1 * sn)
+                    qRot.set(hBase + 2 * i + 1, q0 * sn + q1 * cs)
+                )
+            )
+        ) else (
+            for kh in 0..<nKv do (
+                def srcBase = kh * hDim
+                def dstBase = posOff + srcBase
+                for i in 0..<half do (
+                    def cs = cosArr.get(i)
+                    def sn = sinArr.get(i)
+                    def k0 = kFlat.get(srcBase + i)
+                    def k1 = kFlat.get(srcBase + i + half)
+                    kCache.set(dstBase + i, k0 * cs - k1 * sn)
+                    kCache.set(dstBase + i + half, k0 * sn + k1 * cs)
+                )
+                for d in 0..<hDim do (
+                    vCache.set(dstBase + d, vFlat.get(srcBase + d))
+                )
+            )
+            for h in 0..<nHeads do (
+                def hBase = h * hDim
+                for i in 0..<half do (
+                    def cs = cosArr.get(i)
+                    def sn = sinArr.get(i)
+                    def q0 = qFlat.get(hBase + i)
+                    def q1 = qFlat.get(hBase + i + half)
+                    qRot.set(hBase + i, q0 * cs - q1 * sn)
+                    qRot.set(hBase + i + half, q0 * sn + q1 * cs)
+                )
+            )
+        )
+
+        # GQA attention over [startPos..pos]
+        def win = if lw.isGlobal then (0) else (cfg.slidingWindow)
+        def startPos = if win > 0 and pos - win + 1 > 0 then (pos - win + 1) else (0)
+        def seqLen = pos - startPos + 1
+        def scores = array of float (seqLen)
+
+        for h in 0..<nHeads do (
+            def kh = h // groupSize
+            def qBase = h * hDim
+            var maxSc = -1.0e30f
+            for t in 0..<seqLen do (
+                def tOff = (startPos + t) * kvStride + kh * hDim
+                var dot = 0.0f
+                for d in 0..<hDim do (
+                    dot = dot + qRot.get(qBase + d) * kCache.get(tOff + d)
+                )
+                def sc = dot * scale
+                scores.set(t, sc)
+                if sc > maxSc then (maxSc = sc)
+            )
+            var sumExp = 0.0f
+            for t in 0..<seqLen do (
+                def e = float(math.exp(double(scores.get(t) - maxSc)))
+                scores.set(t, e)
+                sumExp = sumExp + e
+            )
+            def invSum = 1.0f / sumExp
+            for t in 0..<seqLen do (
+                scores.set(t, scores.get(t) * invSum)
+            )
+            for d in 0..<hDim do (
+                var acc = 0.0f
+                for t in 0..<seqLen do (
+                    def tOff = (startPos + t) * kvStride + kh * hDim
+                    acc = acc + scores.get(t) * vCache.get(tOff + d)
+                )
+                attnOutArr.set(qBase + d, acc)
+            )
+        )
+
+        def attnVec = (tensor of (float, dyn)).fromArray(attnOutArr)
+        var attnProj = lw.wo.matmul(attnVec)
+        if lw.postAttnNorm != null then (
+            attnProj = applyNorm(attnProj, lw.postAttnNorm!, cfg.rmsEps, cfg.rmsAddsOne)
+        )
+        x = x + attnProj
+
+        # Pre-FFN RMSNorm + SwiGLU or GeGLU FFN + optional Post-FFN RMSNorm + residual
+        def ffnIn = applyNorm(x, lw.ffnNorm, cfg.rmsEps, cfg.rmsAddsOne)
+        def gateAct = if cfg.useSilu then (
+            lw.wGate.matmul(ffnIn).silu()
+        ) else (
+            lw.wGate.matmul(ffnIn).gelu()
+        )
+        var ffnOut = lw.wDown.matmul(gateAct * lw.wUp.matmul(ffnIn))
+        if lw.postFfnNorm != null then (
+            ffnOut = applyNorm(ffnOut, lw.postFfnNorm!, cfg.rmsEps, cfg.rmsAddsOne)
+        )
+        x = x + ffnOut
+    )
+
+    # 3. Final RMSNorm + LM head projection to vocabulary logits
+    def finalNorm = applyNorm(x, model.outputNorm, cfg.rmsEps, cfg.rmsAddsOne)
+    model.outputWeight.matmul(finalNorm)
+)

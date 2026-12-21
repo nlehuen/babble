@@ -38,6 +38,8 @@ export def GgufMeta = record (
     floats: shared map of (string, double),
     vocabTokens: shared list of string,
     vocabScores: shared list of double,
+    vocabMerges: shared list of string,
+    vocabTokenTypes: shared list of int,
     tensors: shared map of (string, TensorInfo)
 )
 
@@ -145,6 +147,8 @@ export def parseHeader = fn io (region: io.MappedRegion): GgufMeta -> (
     def floats = map of (string, double) ()
     var vocabTokens: shared list of string = freeze(list of string ())
     var vocabScores: shared list of double = freeze(list of double ())
+    var vocabMerges: shared list of string = freeze(list of string ())
+    var vocabTokenTypes: shared list of int = freeze(list of int ())
 
     for _ in 0..<kvCount do (
         def key = c.readString(region)
@@ -168,6 +172,14 @@ export def parseHeader = fn io (region: io.MappedRegion): GgufMeta -> (
                     def arr = list of string ()
                     for _ in 0..<count do (arr.add(c.readString(region)))
                     vocabTokens = freeze(move(arr))
+                ) else if elemType == VT_STRING and key == "tokenizer.ggml.merges" then (
+                    def arr = list of string ()
+                    for _ in 0..<count do (arr.add(c.readString(region)))
+                    vocabMerges = freeze(move(arr))
+                ) else if elemType == VT_INT32 and key == "tokenizer.ggml.token_type" then (
+                    def arr = list of int ()
+                    for _ in 0..<count do (arr.add(c.readI32(region)))
+                    vocabTokenTypes = freeze(move(arr))
                 ) else if elemType == VT_FLOAT32 and key == "tokenizer.ggml.scores" then (
                     def arr = list of double ()
                     for _ in 0..<count do (arr.add(c.readF32(region)))
@@ -225,6 +237,8 @@ export def parseHeader = fn io (region: io.MappedRegion): GgufMeta -> (
         freeze(move(floats)),
         vocabTokens,
         vocabScores,
+        vocabMerges,
+        vocabTokenTypes,
         freeze(move(tensors))
     )
 )
@@ -246,6 +260,14 @@ export def load1D = fn io (region: io.MappedRegion, m: GgufMeta, name: string): 
     def fmt = ggmlTypeToFormat(info.ggmlType)
     def len = info.dims.get(0)
     (tensor of (float, dyn)).fromMmap(region, info.byteOffset, fmt, len)
+)
+
+export def load1DOpt = fn io (
+    region: io.MappedRegion,
+    m: GgufMeta,
+    name: string
+): shared tensor? of (float, dyn) -> (
+    if m.tensors.containsKey(name) then (load1D(region, m, name)) else (null)
 )
 
 export def load2D = fn io (region: io.MappedRegion, m: GgufMeta, name: string): shared tensor of (float, dyn, dyn) -> (
