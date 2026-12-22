@@ -2,13 +2,10 @@
 
 References: BIP062 (E0601-E0610 runtime diagnostics, JvmLocalVarEmitter primitive/generic/scoped locals, InterpreterFrames and BabbleStackTrace edge cases)
 
-```skip
-interpreter-lean: expects a compile-time diagnostic; unsupported: char literal; unsupported: non-null assertion '!'; unsupported: 'int'...
-```
-
 ## Primitive and generic local variables at -O0
 
 ```babble
+# skip interpreter-lean: expects a compile-time diagnostic; unsupported: char literal; unsupported: non-null assertion '!'; unsupported: 'int'...
 def prims = fn (): string -> (
     def b: byte = byte(1)
     def s: short = short(2)
@@ -30,6 +27,7 @@ A:11
 ## Shadowed sibling scopes and try/catch local variables at -O0
 
 ```babble
+# skip interpreter-lean: expects a compile-time diagnostic; unsupported: char literal; unsupported: non-null assertion '!'; unsupported: 'int'...
 def scoped = fn (f: bool): int -> (
     var a = 0
     if f then ( def v = 10; a = v ) else ( def v = "alt"; a = v.length() )
@@ -53,6 +51,7 @@ println(scoped(true), ",", scoped(false))
 ## Wide double and long sibling slot reuse at -O0
 
 ```babble
+# skip interpreter-lean: expects a compile-time diagnostic; unsupported: char literal; unsupported: non-null assertion '!'; unsupported: 'int'...
 def wideReuse = fn (f: bool): int -> (
     var a = 0
     if f then (
@@ -77,6 +76,7 @@ println(wideReuse(true), ",", wideReuse(false))
 ## Runtime E0602 null unwrap diagnostic
 
 ```babble
+# skip interpreter-lean: expects a compile-time diagnostic; unsupported: char literal; unsupported: non-null assertion '!'; unsupported: 'int'...
 def s: string? = null
 s!
 ```
@@ -92,6 +92,7 @@ error[E0602]: Type error: expected string, got null
 ## Runtime E0603 index out of bounds diagnostic
 
 ```babble
+# skip interpreter-lean: expects a compile-time diagnostic; unsupported: char literal; unsupported: non-null assertion '!'; unsupported: 'int'...
 def xs = list(1, 2, 3)
 xs.get(9)
 ```
@@ -107,6 +108,7 @@ error[E0603]: java.lang.IndexOutOfBoundsException: Index 9 out of bounds for len
 ## Runtime E0604 failed cast diagnostic
 
 ```babble
+# skip interpreter-lean: expects a compile-time diagnostic; unsupported: char literal; unsupported: non-null assertion '!'; unsupported: 'int'...
 def v: any = "nope"
 v as int
 ```
@@ -122,6 +124,7 @@ error[E0604]: Type error: expected int, got string
 ## Runtime E0605 assertion failure diagnostic
 
 ```babble
+# skip interpreter-lean: expects a compile-time diagnostic; unsupported: char literal; unsupported: non-null assertion '!'; unsupported: 'int'...
 assert(1 == 2)
 ```
 
@@ -136,6 +139,7 @@ error[E0605]: Assertion failed at line 1: 1==2
 ## Runtime E0606 uncaught record throw diagnostic
 
 ```babble
+# skip interpreter-lean: expects a compile-time diagnostic; unsupported: char literal; unsupported: non-null assertion '!'; unsupported: 'int'...
 def Boom = record (msg: string)
 throw Boom("kaboom")
 ```
@@ -151,6 +155,7 @@ error[E0606]: Boom(msg: kaboom)
 ## Runtime E0607 invalid range step diagnostic
 
 ```babble
+# skip interpreter-lean: expects a compile-time diagnostic; unsupported: char literal; unsupported: non-null assertion '!'; unsupported: 'int'...
 (1..5).step(0)
 ```
 
@@ -165,6 +170,7 @@ error[E0607]: Range step must be positive: 0
 ## Runtime E0609 dynamic import failure diagnostic
 
 ```babble
+# skip interpreter-lean: expects a compile-time diagnostic; unsupported: char literal; unsupported: non-null assertion '!'; unsupported: 'int'...
 # skip wasm: not portable: dynamic import
 def name = "missing_" + "mod.ba"
 import(name)
@@ -480,6 +486,7 @@ at <module> (<input>:2)
 
 ```babble
 # skip babblebabble: uses Java classes
+# skip interpreter-lean: expects a compile-time diagnostic; unsupported: char literal; unsupported: non-null assertion '!'; unsupported: 'int'...
 # skip wasm: not portable: java.lang.Integer.parseInt
 def parse = fn io (s: string): int -> ( java.lang.Integer.parseInt(s) )
 parse("abc")
@@ -497,6 +504,7 @@ error[E0607]: java.lang.NumberFormatException: For input string: "abc"
 
 ```babble
 # skip babblebabble: uses Java classes
+# skip interpreter-lean: expects a compile-time diagnostic; unsupported: char literal; unsupported: non-null assertion '!'; unsupported: 'int'...
 # skip wasm: not portable: java.util.ArrayList
 def fail = fn io (): null -> (
     def it = java.util.ArrayList of int ().iterator()
@@ -518,6 +526,7 @@ error[E0608]: java.lang.IllegalStateException
 
 ```babble
 # skip babblebabble: uses Java classes
+# skip interpreter-lean: expects a compile-time diagnostic; unsupported: char literal; unsupported: non-null assertion '!'; unsupported: 'int'...
 # skip wasm: not portable: java.lang.System.arraycopy
 def badStore = fn io (): null -> (
     def src = array of int (1)

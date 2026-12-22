@@ -79,6 +79,7 @@ assert(calls == 4)
 
 ```babble
 # skip babblebabble: expects a front-end error
+# skip interpreter-lean: expects a compile-time diagnostic
 def e = Empty()
 print(e + 1)
 ```
@@ -95,6 +96,7 @@ error[E0210]: No such member: plus
 
 ```babble
 # skip babblebabble: expects a front-end error
+# skip interpreter-lean: expects a compile-time diagnostic
 def e = Empty()
 print(-e)
 ```

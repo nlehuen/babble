@@ -20,6 +20,7 @@ assert(counter.read() == 5)
 
 ```babble
 # skip babblebabble: expects a front-end error
+# skip interpreter-lean: expects a compile-time diagnostic
 def o = object (
     private def hidden = 1
 )

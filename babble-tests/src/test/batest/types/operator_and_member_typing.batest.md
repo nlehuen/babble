@@ -353,6 +353,7 @@ error[E0208]: Not a number: "i"
 
 ```babble
 # skip babblebabble: expects a front-end error
+# skip interpreter-lean: expects a compile-time diagnostic
 def Val = record (x: int)
 var v = Val(1)
 v.x += 1
@@ -458,6 +459,7 @@ error[E0212]: Not a scope: 42
 
 ```babble
 # skip babblebabble: expects a front-end error
+# skip interpreter-lean: expects a compile-time diagnostic
 def c = Box(1)
 c.missing = 1
 ```
@@ -474,6 +476,7 @@ error[E0210]: No such member: missing
 
 ```babble
 # skip babblebabble: expects a front-end error
+# skip interpreter-lean: expects a compile-time diagnostic
 def C = class () static ( def s = 1 )
 C.missing = 1
 ```
@@ -490,6 +493,7 @@ error[E0210]: No such member: missing
 
 ```babble
 # skip babblebabble: expects a front-end error
+# skip interpreter-lean: expects a compile-time diagnostic
 def C = class () ( private var x: int = 1 )
 def c = C()
 c.x = 2
@@ -507,6 +511,7 @@ error[E0211]: x is private
 
 ```babble
 # skip babblebabble: expects a front-end error
+# skip interpreter-lean: expects a compile-time diagnostic
 def Priv = class (private def p: int)
 def b = Priv(1)
 b.p = 2
