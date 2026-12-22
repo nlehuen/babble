@@ -92,8 +92,9 @@ Whenever a BIP is added, changes status, or adds a dependency/amendment/superses
 
 ### Decided (`02-decided/`)
 
-| BIP | Title | Date | Status | Summary |
-|-----|-------|------|--------|---------|
+|    BIP     |                                                                                   Title                                                                                   |    Date    |                            Status                            |                                                                                                                                                                                                                                                                                                                                                                        Summary                                                                                                                                                                                                                                                                                                                                                                        |
+|------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------|------------|--------------------------------------------------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| **BIP076** | [High-level compiler & `java.base` tensor/loop optimizations with a minimal native hardware boundary](02-decided/bip076_high-level-compiler-and-runtime-optimizations.md) | 2026-12-22 | Decided (`BIP076-D1`–`D9` settled; `BIP076-P1`–`P5` planned) | Compiler-first optimization strategy lifting non-matmul performance across all Babble workloads so `--add-modules jdk.incubator.vector` and its backend SPI (`org.babblelang.llm.vector.*`) are dropped completely while C11 stays strictly limited to hardware ops the JVM lacks (quantized int8 matmul): cross-function module constant folding, `EGraph`-driven `TensorOptPass` (`BIP042`-style `TENSOR_*` dialect for view/scale algebra and `rmsNorm`/`softmax` fusion + post-extraction sibling `matmulMulti` fusion), contiguous tensor LICM hoisting, parallel C2-auto-vectorizable `java.base` runtime kernels, pure-Babble tiled FlashAttention-style GQA and parallel RoPE, and retiring all incubator modules and bespoke escape hatches. |
 
 ### In progress (`03-in-progress/`)
 
@@ -273,6 +274,7 @@ flowchart BT
     BIP073["BIP073\nWasm intrinsics review"]
     BIP074["BIP074\nJDK 25 LTS baseline"]
     BIP075["BIP075\nStreaming HTTP & DeepSeek-R1 LLM"]
+    BIP076["BIP076\nHigh-level compiler & minimal native"]
 
     %% Supersedes
     BIP008 ==>|supersedes| BIP003
@@ -393,6 +395,9 @@ flowchart BT
     BIP073 -.->|amends| BIP025
     BIP074 -.->|amends| BIP018
     BIP075 -.->|amends| BIP051
+    BIP076 -.->|amends| BIP033
+    BIP076 -.->|amends| BIP043
+    BIP076 -.->|amends| BIP075
 
     %% Depends on (transitively reduced)
     BIP002 --> BIP001
@@ -513,6 +518,9 @@ flowchart BT
     BIP073 --> BIP071
     BIP074 --> BIP065
     BIP075 --> BIP033
+    BIP076 --> BIP042
+    BIP076 --> BIP065
+    BIP076 --> BIP075
 
     %% Status color classes
     classDef implemented fill:#d4edda,stroke:#2e7d32,stroke-width:1.5px,color:#1b4332
@@ -523,6 +531,7 @@ flowchart BT
     classDef reference fill:#d6e9f8,stroke:#1565c0,stroke-width:1.5px,color:#0d3c61
     class BIP002,BIP004,BIP005,BIP006,BIP008,BIP011,BIP013,BIP017,BIP019,BIP020,BIP021,BIP022,BIP023,BIP024,BIP025,BIP028,BIP029,BIP030,BIP031,BIP033,BIP034,BIP038,BIP040,BIP041,BIP042,BIP043,BIP047,BIP048,BIP051,BIP052,BIP053,BIP055,BIP056,BIP057,BIP059,BIP060,BIP061,BIP062,BIP063,BIP064,BIP065,BIP066,BIP067,BIP069,BIP073,BIP074,BIP075 implemented
     class BIP018,BIP026,BIP032,BIP035,BIP046,BIP054,BIP070,BIP071 partial
+    class BIP076 decided
     class BIP015,BIP050,BIP072 draft
     class BIP001,BIP003,BIP007,BIP009,BIP010,BIP012,BIP014,BIP016,BIP027,BIP036,BIP037,BIP039,BIP049,BIP058,BIP068 archived
     class BIP044,BIP045 reference
@@ -603,6 +612,7 @@ flowchart BT
     click BIP073 "04-implemented/bip073_wasm-intrinsics-review-and-optimizations.md"
     click BIP074 "04-implemented/bip074_upgrading-minimum-jdk-to-25.md"
     click BIP075 "04-implemented/bip075_streaming-http-and-deepseek-r1-llm-inference.md"
+    click BIP076 "02-decided/bip076_high-level-compiler-and-runtime-optimizations.md"
 ```
 
 ## Milestones done
