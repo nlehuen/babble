@@ -1,6 +1,7 @@
 package org.babblelang.tests.batest;
 
 import java.util.List;
+import org.babblelang.batest.BatestBlockParsers;
 import org.babblelang.batest.BatestFile;
 import org.babblelang.batest.BatestFilter;
 import org.babblelang.batest.BatestParser;
@@ -381,8 +382,12 @@ public class BatestHarnessTestCase {
                 2
                 ```
 
-                ```stderr
-                Warning: Redundant cast: int
+                ```diagnostic
+                warning[W0004]: Redundant cast: int
+                  --> <input>:2:9
+                   |
+                 2 | def x = 1 as int
+                   |         ^^^^^^^^
                 ```
 
                 ## Pre-error stdout plus runtime error
@@ -407,8 +412,12 @@ public class BatestHarnessTestCase {
                 import("missing.ba")
                 ```
 
-                ```error
-                Cannot import missing.ba: no such module
+                ```diagnostic
+                error[E0110]: Cannot import missing.ba: no such module
+                  --> <input>:2:1
+                   |
+                 2 | import("missing.ba")
+                   | ^^^^^^^^^^^^^^^^^^^^
                 ```
 
                 ## Session shadowing and closure capture
@@ -449,8 +458,134 @@ public class BatestHarnessTestCase {
             Assertions.assertEquals(interp.text(), comp.text(), c.name());
             Assertions.assertEquals(interp.stdout(), comp.stdout(), c.name());
             Assertions.assertEquals(interp.stderr(), comp.stderr(), c.name());
+            Assertions.assertEquals("", interp.stderr(), c.name() + " interp runtime stderr");
+            Assertions.assertEquals("", comp.stderr(), c.name() + " comp runtime stderr");
             Assertions.assertEquals(interp.error(), comp.error(), c.name());
+            Assertions.assertEquals(
+                    interp.renderedDiagnostic(), comp.renderedDiagnostic(), c.name());
+            Assertions.assertEquals(
+                    interp.hasCompilerWarnings(), comp.hasCompilerWarnings(), c.name());
             Assertions.assertNull(BatestRunner.evaluateBehavioral(c, interp), c.name());
+            Assertions.assertNull(BatestRunner.evaluateBehavioral(c, comp), c.name());
+            Assertions.assertEquals(
+                    List.of(),
+                    BatestBlockParsers.checkDiagnosticsAndStacktraces(c, interp, -1, false),
+                    c.name() + " interp diagnostics");
+            Assertions.assertEquals(
+                    List.of(),
+                    BatestBlockParsers.checkDiagnosticsAndStacktraces(c, comp, 1, true),
+                    c.name() + " comp diagnostics");
+        }
+    }
+
+    @Test
+    public void testSessionPerInputSourceLookupAndWarningTracking() {
+        String batest =
+                """
+                # Session diagnostics
+
+                ## Input 2 compile error renders input 2 source lines
+
+                ```babble
+                # babble session
+                def a = 10
+                ```
+
+                ```babble
+                # babble session
+                def b: int = a + "bad"
+                ```
+
+                ```diagnostic
+                error[E0208]: Not a number: "bad"
+                  --> <input>:1:18
+                   |
+                 1 | def b: int = a + "bad"
+                   |                  ^^^^^
+                ```
+
+                ## Warning in input 1 then compile error in input 2
+
+                ```babble
+                # babble session
+                def x = 1 as int
+                ```
+
+                ```babble
+                # babble session
+                def y: int = "nope"
+                ```
+
+                ```diagnostic
+                warning[W0004]: Redundant cast: int
+                  --> <input>:1:9
+                   |
+                 1 | def x = 1 as int
+                   |         ^^^^^^^^
+
+                error[E0201]: Type error: expected int, got string
+                  --> <input>:1:14
+                   |
+                 1 | def y: int = "nope"
+                   |        --- expected type declared here
+                   |              ^^^^^^
+                ```
+                """;
+        BatestFile file = BatestParser.parseString(batest, "session_diags.batest.md");
+        for (BatestFile.BatestCase c : file.cases()) {
+            for (Mode mode : List.of(Mode.INTERPRET, Mode.COMPILE)) {
+                BatestRunner.CaseOutcome outcome = BatestRunner.run(file, c, mode);
+                Assertions.assertTrue(outcome.compileTimeError(), c.name() + " " + mode);
+                Assertions.assertFalse(
+                        outcome.renderedDiagnostic().contains("def a = 10"),
+                        "Input #2 error must render input #2, not input #1:\n"
+                                + outcome.renderedDiagnostic());
+                Assertions.assertNull(
+                        BatestRunner.evaluateBehavioral(c, outcome), c.name() + " " + mode);
+                Assertions.assertEquals(
+                        List.of(),
+                        BatestBlockParsers.checkDiagnosticsAndStacktraces(
+                                c, outcome, mode == Mode.COMPILE ? 1 : -1, mode == Mode.COMPILE),
+                        c.name() + " " + mode);
+            }
+        }
+
+        // Warning in session input #1 without a diagnostic block fails even when input #2 succeeds.
+        String missingDiagSession =
+                """
+                # Missing diagnostic on session warning
+
+                ## Input 1 warns, input 2 succeeds
+
+                ```babble
+                # babble session
+                def x = 1 as int
+                ```
+
+                ```babble
+                # babble session
+                println(x)
+                ```
+
+                ```stdout
+                1
+                ```
+                """;
+        BatestFile warnFile =
+                BatestParser.parseString(missingDiagSession, "session_warn_missing.batest.md");
+        BatestFile.BatestCase warnCase = warnFile.cases().get(0);
+        for (Mode mode : List.of(Mode.INTERPRET, Mode.COMPILE)) {
+            BatestRunner.CaseOutcome outcome = BatestRunner.run(warnFile, warnCase, mode);
+            Assertions.assertTrue(outcome.hasCompilerWarnings(), mode.name());
+            Assertions.assertEquals("", outcome.stderr(), mode.name());
+            String err = BatestRunner.evaluateBehavioral(warnCase, outcome);
+            Assertions.assertNotNull(err, mode.name());
+            Assertions.assertTrue(
+                    err.contains("unexpected compiler warning(s) without a 'diagnostic' block"),
+                    err);
+            Assertions.assertTrue(
+                    outcome.renderedDiagnostic().contains("def x = 1 as int"),
+                    outcome.renderedDiagnostic());
         }
     }
 
@@ -657,6 +792,46 @@ public class BatestHarnessTestCase {
         Assertions.assertTrue(
                 hirErr.getMessage().contains("oversized_hir.batest.md is too big with 1002 lines"),
                 hirErr.getMessage());
+
+        // Diagnostic block bodies are excluded from MAX_FILE_LINES while non-diagnostic lines
+        // (including diagnostic fences) and # skip lines inside babble blocks are counted/excluded
+        // properly.
+        // 1 (header) + 4 (case) + 2 (diagnostic fences) + 993 (blank lines) = 1000 counted lines;
+        // the 500 diagnostic body lines do not count toward the 1000-line budget.
+        String diagBody500 = "  1 | line\n".repeat(500);
+        String okWithDiag =
+                header
+                        + "## Case\n```babble\n# skip interpreter-lean: demo\nassert(true)\n```\n"
+                        + "```diagnostic\n"
+                        + diagBody500
+                        + "```\n"
+                        + "\n".repeat(993);
+        BatestFile diagOk = BatestParser.parseString(okWithDiag, "ok_diag_excluded.batest.md");
+        Assertions.assertEquals(1, diagOk.cases().size());
+
+        // Adding 1 more non-diagnostic line tips the effective count to 1001 and fails.
+        String tooBigWithDiag = okWithDiag + "\n";
+        IllegalArgumentException diagBudgetErr =
+                Assertions.assertThrows(
+                        IllegalArgumentException.class,
+                        () ->
+                                BatestParser.parseString(
+                                        tooBigWithDiag, "oversized_with_diag.batest.md"));
+        Assertions.assertTrue(
+                diagBudgetErr
+                        .getMessage()
+                        .contains("oversized_with_diag.batest.md is too big with 1001 lines"),
+                diagBudgetErr.getMessage());
+
+        // Unclosed diagnostic fence is rejected cleanly rather than miscounting lines.
+        String unclosedDiag = header + caseBlock + "```diagnostic\n" + "  1 | line\n".repeat(10);
+        IllegalArgumentException unclosedDiagErr =
+                Assertions.assertThrows(
+                        IllegalArgumentException.class,
+                        () -> BatestParser.parseString(unclosedDiag, "unclosed_diag.batest.md"));
+        Assertions.assertTrue(
+                unclosedDiagErr.getMessage().contains("unclosed fenced block 'diagnostic'"),
+                unclosedDiagErr.getMessage());
     }
 
     @Test

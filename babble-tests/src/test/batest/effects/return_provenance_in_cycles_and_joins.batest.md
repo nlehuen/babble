@@ -82,8 +82,17 @@ def grow = fn io threadsafe (n: int): mut list of int -> (
 grow(3)
 ```
 
-```error
-Function grow declared threadsafe violates threadsafe guarantee
+```diagnostic
+error[E0201]: Function grow declared threadsafe violates threadsafe guarantee
+  --> <input>:5:12
+   |
+ 5 | | def grow = fn io threadsafe (n: int): mut list of int -> (
+ 6 | |     def xs = leaf(n)
+ 7 | |     xs.add(n)
+ 8 | |     println(xs.size())
+ 9 | |     xs
+10 | | )
+   | |^
 ```
 
 ## Mutual recursion still rejects mutating a module-level list
@@ -104,8 +113,26 @@ def grow = fn io threadsafe (n: int): mut list of int -> (
 grow(3)
 ```
 
-```error
-Function leaf declared threadsafe violates threadsafe guarantee
+```diagnostic
+error[E0201]: Function leaf declared threadsafe violates threadsafe guarantee
+  --> <input>:2:12
+   |
+ 2 | | def leaf = fn io threadsafe (n: int): mut list of int -> (
+ 3 | |     if n > 0 then (return grow(n - 1))
+ 4 | |     println("bottom")
+ 5 | |     cache
+ 6 | | )
+   | |^
+
+error[E0201]: Function grow declared threadsafe violates threadsafe guarantee
+  --> <input>:7:12
+   |
+ 7 | | def grow = fn io threadsafe (n: int): mut list of int -> (
+ 8 | |     def xs = leaf(n)
+ 9 | |     xs.add(n)
+10 | |     xs
+11 | | )
+   | |^
 ```
 
 ## Pure mutual recursion still rejects mutating a module-level list
@@ -125,8 +152,31 @@ def grow = fn (n: int): mut list of int -> (
 grow(3)
 ```
 
-```error
-Function leaf violates pure guarantee (performs I/O or external mutation): mark function as io
+```diagnostic
+error[E0301]: Function leaf violates pure guarantee (performs I/O or external mutation): mark function as io
+  --> <input>:2:12
+   |
+ 2 | | def leaf = fn (n: int): mut list of int -> (
+ 3 | |     if n > 0 then (return grow(n - 1))
+ 4 | |     cache
+ 5 | | )
+   | |^
+
+error[E0301]: Function grow violates pure guarantee (performs I/O or external mutation): mark function as io
+  --> <input>:6:12
+   |
+ 6 | | def grow = fn (n: int): mut list of int -> (
+ 7 | |     def xs = leaf(n)
+ 8 | |     xs.add(n)
+ 9 | |     xs
+10 | | )
+   | |^
+
+error[E0301]: Cannot mutate external object in pure function (mut Java method xs.add): mark function as io
+  --> <input>:8:5
+   |
+ 8 |     xs.add(n)
+   |     ^^^^^^^^^
 ```
 
 ## Pure join block mutates a fresh branch result
@@ -240,8 +290,28 @@ def both = fn (): int -> (
 both()
 ```
 
-```error
-Function both violates pure guarantee (performs I/O or external mutation): mark function as io
+```diagnostic
+error[E0301]: Function both violates pure guarantee (performs I/O or external mutation): mark function as io
+  --> <input>:3:12
+   |
+ 3 | | def both = fn (): int -> (
+ 4 | |     parallel (
+   | ...
+10 | |     )
+11 | | )
+   | |^
+
+error[E0201]: Parallel branch must be threadsafe: captures non-threadsafe callable 'fetch'
+  --> <input>:5:17
+   |
+ 5 |         def a = fetch()
+   |                 ^^^^^^^
+
+error[E0301]: Cannot mutate external object in pure function (mut Java method a.add): mark function as io
+  --> <input>:8:9
+   |
+ 8 |         a.add(b)
+   |         ^^^^^^^^
 ```
 
 ## Join block still rejects mutating a borrowed parameter returned by a branch
@@ -260,6 +330,16 @@ def both = fn (xs: list of int): int -> (
 both(list of int ())
 ```
 
-```error
-Cannot return scoped-borrowed outer variable 'xs' from parallel branch: use move(xs) or freeze(...)
+```diagnostic
+error[E0306]: Cannot return scoped-borrowed outer variable 'xs' from parallel branch: use move(xs) or freeze(...)
+  --> <input>:3:17
+   |
+ 3 |         def a = xs
+   |                 ^^
+
+error[E0306]: Cannot call mut method add on const borrowed value
+  --> <input>:6:9
+   |
+ 6 |         a.add(b)
+   |         ^^^^^^^^
 ```

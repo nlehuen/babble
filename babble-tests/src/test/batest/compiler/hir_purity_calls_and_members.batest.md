@@ -38,9 +38,22 @@ def run = fn io (n: int): int -> (
 assert(run(2) == 2)
 ```
 
-```stderr
-Warning: Unused local variable 'u1'
-Warning: Unused local variable 'u2'
+```diagnostic
+warning[W0016]: Unused local variable 'u1'
+  --> <input>:7:5
+   |
+ 7 |     def u1 = "ab".equals("cd"); def u2 = "ab".equals(pt)
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^ local variable is never read
+   |
+   = help: remove the unused declaration or bind to '_' / '_u1'
+
+warning[W0016]: Unused local variable 'u2'
+  --> <input>:7:33
+   |
+ 7 |     def u1 = "ab".equals("cd"); def u2 = "ab".equals(pt)
+   |                                 ^^^^^^^^^^^^^^^^^^^^^^^^ local variable is never read
+   |
+   = help: remove the unused declaration or bind to '_' / '_u2'
 ```
 
 ```hir
@@ -100,12 +113,46 @@ def run = fn (ji: java.lang.Integer, chOpt: char?): int -> (
 assert(run(java.lang.Integer.valueOf(2), 'a') == 1)
 ```
 
-```stderr
-Warning: Unused local variable 'uE'
-Warning: Unused local variable 'uC'
-Warning: Unused local variable 'uU'
-Warning: Unused local variable 'uB1'
-Warning: Unused local variable 'uB2'
+```diagnostic
+warning[W0016]: Unused local variable 'uE'
+  --> <input>:6:5
+   |
+ 6 |     def uE = exception; def uC = ('a' == chOpt)
+   |     ^^^^^^^^^^^^^^^^^^ local variable is never read
+   |
+   = help: remove the unused declaration or bind to '_' / '_uE'
+
+warning[W0016]: Unused local variable 'uC'
+  --> <input>:6:25
+   |
+ 6 |     def uE = exception; def uC = ('a' == chOpt)
+   |                         ^^^^^^^^^^^^^^^^^^^^^^^ local variable is never read
+   |
+   = help: remove the unused declaration or bind to '_' / '_uC'
+
+warning[W0016]: Unused local variable 'uU'
+  --> <input>:7:5
+   |
+ 7 |     def uU = -ji; def uB1 = ji + 1; def uB2 = 1 + ji
+   |     ^^^^^^^^^^^^ local variable is never read
+   |
+   = help: remove the unused declaration or bind to '_' / '_uU'
+
+warning[W0016]: Unused local variable 'uB1'
+  --> <input>:7:19
+   |
+ 7 |     def uU = -ji; def uB1 = ji + 1; def uB2 = 1 + ji
+   |                   ^^^^^^^^^^^^^^^^ local variable is never read
+   |
+   = help: remove the unused declaration or bind to '_' / '_uB1'
+
+warning[W0016]: Unused local variable 'uB2'
+  --> <input>:7:37
+   |
+ 7 |     def uU = -ji; def uB1 = ji + 1; def uB2 = 1 + ji
+   |                                     ^^^^^^^^^^^^^^^^ local variable is never read
+   |
+   = help: remove the unused declaration or bind to '_' / '_uB2'
 ```
 
 ```hir
@@ -147,10 +194,30 @@ def run = fn io (): int -> (
 assert(run() == 1 and tick == 1)
 ```
 
-```stderr
-Warning: Unused local variable 'uOv'
-Warning: Unused local variable 'uM1'
-Warning: Unused local variable 'uM2'
+```diagnostic
+warning[W0016]: Unused local variable 'uOv'
+  --> <input>:7:5
+   |
+ 7 |     def uOv: fn (int): int = ov
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^ local variable is never read
+   |
+   = help: remove the unused declaration or bind to '_' / '_uOv'
+
+warning[W0016]: Unused local variable 'uM1'
+  --> <input>:8:29
+   |
+ 8 |     def m = java.lang.Math; def uM1 = m.abs(-5)
+   |                             ^^^^^^^^^^^^^^^^^^^ local variable is never read
+   |
+   = help: remove the unused declaration or bind to '_' / '_uM1'
+
+warning[W0016]: Unused local variable 'uM2'
+  --> <input>:9:5
+   |
+ 9 |     def uM2 = (bump(); java.lang.Math).abs(-5)
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ local variable is never read
+   |
+   = help: remove the unused declaration or bind to '_' / '_uM2'
 ```
 
 ```hir
@@ -194,10 +261,30 @@ def run = fn volatile (er: ext.ExtRec): int -> (
 assert(run(ext.ExtRec(4)) >= 18)
 ```
 
-```stderr
-Warning: Unused local variable 'u1'
-Warning: Unused local variable 'u2'
-Warning: Unused local variable 'u3'
+```diagnostic
+warning[W0016]: Unused local variable 'u1'
+  --> <input>:7:5
+   |
+ 7 |     def u1 = er.getPure(); def u2 = er.getThrow(); def u3 = er.getVol()
+   |     ^^^^^^^^^^^^^^^^^^^^^ local variable is never read
+   |
+   = help: remove the unused declaration or bind to '_' / '_u1'
+
+warning[W0016]: Unused local variable 'u2'
+  --> <input>:7:28
+   |
+ 7 |     def u1 = er.getPure(); def u2 = er.getThrow(); def u3 = er.getVol()
+   |                            ^^^^^^^^^^^^^^^^^^^^^^ local variable is never read
+   |
+   = help: remove the unused declaration or bind to '_' / '_u2'
+
+warning[W0016]: Unused local variable 'u3'
+  --> <input>:7:52
+   |
+ 7 |     def u1 = er.getPure(); def u2 = er.getThrow(); def u3 = er.getVol()
+   |                                                    ^^^^^^^^^^^^^^^^^^^^ local variable is never read
+   |
+   = help: remove the unused declaration or bind to '_' / '_u3'
 ```
 
 ```hir
@@ -264,11 +351,38 @@ def run = fn io (vi: I): int -> (def u1 = R(1).b(); def u2 = getI().a(); def u3 
 assert(run(R(2)) == 1 and tick == 1)
 ```
 
-```stderr
-Warning: Unused local variable 'u'
-Warning: Unused local variable 'u1'
-Warning: Unused local variable 'u2'
-Warning: Unused local variable 'u3'
+```diagnostic
+warning[W0016]: Unused local variable 'u'
+  --> <input>:7:36
+   |
+ 7 |     def b = fn nothrow (): int -> (def u = this.a(); 2)
+   |                                    ^^^^^^^^^^^^^^^^ local variable is never read
+   |
+   = help: remove the unused declaration or bind to '_' / '_u'
+
+warning[W0016]: Unused local variable 'u1'
+  --> <input>:12:34
+   |
+12 | def run = fn io (vi: I): int -> (def u1 = R(1).b(); def u2 = getI().a(); def u3 = vi.imp(); 1)
+   |                                  ^^^^^^^^^^^^^^^^^ local variable is never read
+   |
+   = help: remove the unused declaration or bind to '_' / '_u1'
+
+warning[W0016]: Unused local variable 'u2'
+  --> <input>:12:53
+   |
+12 | def run = fn io (vi: I): int -> (def u1 = R(1).b(); def u2 = getI().a(); def u3 = vi.imp(); 1)
+   |                                                     ^^^^^^^^^^^^^^^^^^^ local variable is never read
+   |
+   = help: remove the unused declaration or bind to '_' / '_u2'
+
+warning[W0016]: Unused local variable 'u3'
+  --> <input>:12:74
+   |
+12 | def run = fn io (vi: I): int -> (def u1 = R(1).b(); def u2 = getI().a(); def u3 = vi.imp(); 1)
+   |                                                                          ^^^^^^^^^^^^^^^^^ local variable is never read
+   |
+   = help: remove the unused declaration or bind to '_' / '_u3'
 ```
 
 ```hir
@@ -310,11 +424,38 @@ def run = fn (): int -> (
 assert(run() == 1)
 ```
 
-```stderr
-Warning: Unused local variable 'u'
-Warning: Unused local variable 'u0'
-Warning: Unused local variable 'u1'
-Warning: Unused local variable 'u2'
+```diagnostic
+warning[W0016]: Unused local variable 'u'
+  --> <input>:5:74
+   |
+ 5 | def R = record (x: int) (def y: int = this.x + 1; def m = fn (): int -> (def u = this.y; this.x))
+   |                                                                          ^^^^^^^^^^^^^^ local variable is never read
+   |
+   = help: remove the unused declaration or bind to '_' / '_u'
+
+warning[W0016]: Unused local variable 'u0'
+  --> <input>:8:31
+   |
+ 8 |     def LR = record (z: int); def u0 = LR(1)
+   |                               ^^^^^^^^^^^^^^ local variable is never read
+   |
+   = help: remove the unused declaration or bind to '_' / '_u0'
+
+warning[W0016]: Unused local variable 'u1'
+  --> <input>:9:5
+   |
+ 9 |     def u1 = getR().x; def u2 = getR().m(); 1
+   |     ^^^^^^^^^^^^^^^^^ local variable is never read
+   |
+   = help: remove the unused declaration or bind to '_' / '_u1'
+
+warning[W0016]: Unused local variable 'u2'
+  --> <input>:9:24
+   |
+ 9 |     def u1 = getR().x; def u2 = getR().m(); 1
+   |                        ^^^^^^^^^^^^^^^^^^^ local variable is never read
+   |
+   = help: remove the unused declaration or bind to '_' / '_u2'
 ```
 
 ```hir
@@ -361,11 +502,38 @@ def run = fn io (k: int): int -> (
 assert(run(3) == 4)
 ```
 
-```stderr
-Warning: Unused local variable 'u0'
-Warning: Unused local variable 'u1'
-Warning: Unused local variable 'u3'
-Warning: Unused local variable 'u4'
+```diagnostic
+warning[W0016]: Unused local variable 'u0'
+  --> <input>:10:5
+   |
+10 |     def u0 = LateR(1); def u1 = fUninit(k); def u2 = cl()
+   |     ^^^^^^^^^^^^^^^^^ local variable is never read
+   |
+   = help: remove the unused declaration or bind to '_' / '_u0'
+
+warning[W0016]: Unused local variable 'u1'
+  --> <input>:10:24
+   |
+10 |     def u0 = LateR(1); def u1 = fUninit(k); def u2 = cl()
+   |                        ^^^^^^^^^^^^^^^^^^^ local variable is never read
+   |
+   = help: remove the unused declaration or bind to '_' / '_u1'
+
+warning[W0016]: Unused local variable 'u3'
+  --> <input>:11:5
+   |
+11 |     def u3 = (def cap = 1; def c2 = fn (): int -> (cap); c2())
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ local variable is never read
+   |
+   = help: remove the unused declaration or bind to '_' / '_u3'
+
+warning[W0016]: Unused local variable 'u4'
+  --> <input>:12:22
+   |
+12 |     def r = list(2); def u4 = move(r); u2
+   |                      ^^^^^^^^^^^^^^^^ local variable is never read
+   |
+   = help: remove the unused declaration or bind to '_' / '_u4'
 ```
 
 ```hir

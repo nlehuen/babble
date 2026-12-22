@@ -25,8 +25,12 @@ def reassoc = fn (x: int): int -> ( (x + 1) + 2 )
 assert(simplify(7) == 7 and reassoc(5) == 8)
 ```
 
-```stderr
-Warning: Identical operands on '-' ('x')
+```diagnostic
+warning[W0013]: Identical operands on '-' ('x')
+  --> <input>:11:53
+   |
+11 | def simplify = fn (x: int): int -> ( (x + 0) * 1 + (x - x) )
+   |                                                     ^^^^^ both operands of '-' are identical
 ```
 
 ```hir
@@ -351,8 +355,12 @@ def f = fn (x: int, y: int): double -> (
 assert(f(2, 3) == 15.0)
 ```
 
-```stderr
-Warning: Unreachable statement after diverging control flow
+```diagnostic
+warning[W0015]: Unreachable statement after diverging control flow
+  --> <input>:12:55
+   |
+12 |     def r = if v < 0.0 then (0.0) else (v); return r; r
+   |                                                       ^ never executed
 ```
 
 ```hir
@@ -414,15 +422,62 @@ def reflFloat = fn (d: double, f: float): bool -> (
 assert(reflEq(false, 7, "hi") and reflFloat(java.lang.Double.NaN, java.lang.Float.NaN))
 ```
 
-```stderr
-Warning: Self-comparison using '==' ('b')
-Warning: Self-comparison using '!=' ('b')
-Warning: Self-comparison using '!=' ('x')
-Warning: Self-comparison using '==' ('s')
-Warning: Self-comparison using '==' ('d')
-Warning: Self-comparison using '!=' ('d')
-Warning: Self-comparison using '==' ('f')
-Warning: Self-comparison using '!=' ('f')
+```diagnostic
+warning[W0013]: Self-comparison using '==' ('b')
+  --> <input>:12:6
+   |
+12 |     (b == b) and not (b != b) and ((x + 1) == (1 + x)) and not (x != x) and
+   |      ^^^^^^ both sides of '==' are identical
+
+warning[W0013]: Self-comparison using '!=' ('b')
+  --> <input>:12:23
+   |
+12 |     (b == b) and not (b != b) and ((x + 1) == (1 + x)) and not (x != x) and
+   |                       ^^^^^^ both sides of '!=' are identical
+
+warning[W0013]: Self-comparison using '!=' ('x')
+  --> <input>:12:65
+   |
+12 |     (b == b) and not (b != b) and ((x + 1) == (1 + x)) and not (x != x) and
+   |                                                                 ^^^^^^ both sides of '!=' are identical
+
+warning[W0013]: Self-comparison using '==' ('s')
+  --> <input>:13:6
+   |
+13 |     (s == s) and not (((s + "a") + "b") != (s + "ab"))
+   |      ^^^^^^ both sides of '==' are identical
+
+warning[W0013]: Self-comparison using '==' ('d')
+  --> <input>:16:10
+   |
+16 |     not (d == d) and (d != d) and not (f == f) and (f != f)
+   |          ^^^^^^ both sides of '==' are identical
+   |
+   = help: use std/math.isNaN(x) or java.lang.Double.isNaN(x) to test for NaN
+
+warning[W0013]: Self-comparison using '!=' ('d')
+  --> <input>:16:23
+   |
+16 |     not (d == d) and (d != d) and not (f == f) and (f != f)
+   |                       ^^^^^^ both sides of '!=' are identical
+   |
+   = help: use std/math.isNaN(x) or java.lang.Double.isNaN(x) to test for NaN
+
+warning[W0013]: Self-comparison using '==' ('f')
+  --> <input>:16:40
+   |
+16 |     not (d == d) and (d != d) and not (f == f) and (f != f)
+   |                                        ^^^^^^ both sides of '==' are identical
+   |
+   = help: use std/math.isNaN(x) or java.lang.Double.isNaN(x) to test for NaN
+
+warning[W0013]: Self-comparison using '!=' ('f')
+  --> <input>:16:53
+   |
+16 |     not (d == d) and (d != d) and not (f == f) and (f != f)
+   |                                                     ^^^^^^ both sides of '!=' are identical
+   |
+   = help: use std/math.isNaN(x) or java.lang.Double.isNaN(x) to test for NaN
 ```
 
 ```hir
@@ -475,9 +530,22 @@ def checkNoRefl = fn io (a: any): bool -> (
 assert(checkNoRefl(java.lang.Object()) and tick == 4)
 ```
 
-```stderr
-Warning: Self-comparison using '==' ('a')
-Warning: Self-comparison using '!=' ('a')
+```diagnostic
+warning[W0013]: Self-comparison using '==' ('a')
+  --> <input>:12:6
+   |
+12 |     (a == a) and not (a != a) and not (bump() == bump()) and (bump() != bump())
+   |      ^^^^^^ both sides of '==' are identical
+   |
+   = help: use std/math.isNaN(x) or java.lang.Double.isNaN(x) to test for NaN
+
+warning[W0013]: Self-comparison using '!=' ('a')
+  --> <input>:12:23
+   |
+12 |     (a == a) and not (a != a) and not (bump() == bump()) and (bump() != bump())
+   |                       ^^^^^^ both sides of '!=' are identical
+   |
+   = help: use std/math.isNaN(x) or java.lang.Double.isNaN(x) to test for NaN
 ```
 
 ```hir

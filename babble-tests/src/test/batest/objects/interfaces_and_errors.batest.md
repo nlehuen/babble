@@ -32,9 +32,18 @@ assert(mi.sharedTag() == "mod:m3" and pi.code() == 30)
 assert(c is m.MI and c is AliasMI)
 ```
 
-```stderr
-Warning: Redundant type test: C is always MI
-Warning: Redundant type test: C is always MI
+```diagnostic
+warning[W0004]: Redundant type test: C is always MI
+  --> <input>:11:8
+   |
+11 | assert(c is m.MI and c is AliasMI)
+   |        ^^^^^^^^^ always true
+
+warning[W0004]: Redundant type test: C is always MI
+  --> <input>:11:22
+   |
+11 | assert(c is m.MI and c is AliasMI)
+   |                      ^^^^^^^^^^^^ always true
 ```
 
 ## Local interface combined with a module-exported interface
@@ -52,8 +61,12 @@ def li: LocalI = c
 assert(li.ping() == 7 and c.code() == 30 and c is LocalI)
 ```
 
-```stderr
-Warning: Redundant type test: C is always LocalI
+```diagnostic
+warning[W0004]: Redundant type test: C is always LocalI
+  --> <input>:8:46
+   |
+ 8 | assert(li.ping() == 7 and c.code() == 30 and c is LocalI)
+   |                                              ^^^^^^^^^^^ always true
 ```
 
 ## Java interface implementation, imported Java package, and nested Java Map.Entry resolution
@@ -75,8 +88,12 @@ r.run()
 assert(runner.ran == "run:m3")
 ```
 
-```stderr
-Warning: Redundant type test: Runner is always java.lang.Runnable
+```diagnostic
+warning[W0004]: Redundant type test: Runner is always java.lang.Runnable
+  --> <input>:8:8
+   |
+ 8 | assert(runner is java.lang.Runnable)
+   |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ always true
 ```
 
 ## Babble interface extending a Java interface and calling a Java default via Supers
@@ -95,9 +112,18 @@ assert(sub is SubI and sub is java.util.function.IntPredicate)
 assert(sub.test(5) and not sub.alt(5))
 ```
 
-```stderr
-Warning: Redundant type test: SubC is always SubI
-Warning: Redundant type test: SubC is always java.util.function.IntPredicate
+```diagnostic
+warning[W0004]: Redundant type test: SubC is always SubI
+  --> <input>:7:8
+   |
+ 7 | assert(sub is SubI and sub is java.util.function.IntPredicate)
+   |        ^^^^^^^^^^^ always true
+
+warning[W0004]: Redundant type test: SubC is always java.util.function.IntPredicate
+  --> <input>:7:24
+   |
+ 7 | assert(sub is SubI and sub is java.util.function.IntPredicate)
+   |                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ always true
 ```
 
 ## Inherited interface default lookup across two levels (BabbleInterface.findDefault)
@@ -117,8 +143,12 @@ assert(GC().deep() == "deep")
 def f = (def x: int) -> ( x )
 ```
 
-```error
-Syntax error: unexpected '->'
+```diagnostic
+error[E0010]: Syntax error: unexpected '->'
+  --> <input>:1:22
+   |
+ 1 | def f = (def x: int) -> ( x )
+   |                      ^^ unexpected '->'
 ```
 
 ## Error: Syntax error: unexpected 'x'
@@ -128,8 +158,12 @@ Syntax error: unexpected '->'
 def f = (private x: int) -> ( x )
 ```
 
-```error
-Syntax error: unexpected 'x'
+```diagnostic
+error[E0010]: Syntax error: unexpected 'x'
+  --> <input>:1:18
+   |
+ 1 | def f = (private x: int) -> ( x )
+   |                  ^ unexpected 'x'
 ```
 
 ## Error: Name already defined: x
@@ -139,8 +173,14 @@ Syntax error: unexpected 'x'
 def C = class (x: int, x: int)
 ```
 
-```error
-Name already defined: x
+<!-- # QUESTIONABLE: Diagnostic span omits column number (line-only) and highlights the entire line -->
+
+```diagnostic
+error[E0102]: Name already defined: x
+  --> <input>:1
+   |
+ 1 | def C = class (x: int, x: int)
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: private only applies to members
@@ -150,8 +190,14 @@ Name already defined: x
 def C = class (private x: int)
 ```
 
-```error
-private only applies to members
+<!-- # QUESTIONABLE: Diagnostic span omits column number (line-only) and highlights the entire line -->
+
+```diagnostic
+error[E0201]: private only applies to members
+  --> <input>:1
+   |
+ 1 | def C = class (private x: int)
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Case 10
@@ -162,8 +208,14 @@ def V = record (def x: int)
 assert(V(3).x == 3)
 ```
 
-```stderr
-Warning: def is redundant on a value class parameter: x
+<!-- # QUESTIONABLE: Diagnostic span omits column number (line-only) and highlights the entire line -->
+
+```diagnostic
+warning[W0001]: def is redundant on a value class parameter: x
+  --> <input>:1
+   |
+ 1 | def V = record (def x: int)
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: equals is generated for value classes
@@ -175,8 +227,14 @@ def V = record (def x: int) (
 )
 ```
 
-```error
-equals is generated for value classes
+<!-- # QUESTIONABLE: Diagnostic span omits column number (line-only) and highlights the entire line -->
+
+```diagnostic
+error[E0230]: equals is generated for value classes
+  --> <input>:2
+   |
+ 2 |     def equals = fn (): bool -> ( true )
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: hashCode is generated for value classes
@@ -188,8 +246,14 @@ def V = record (def x: int) (
 )
 ```
 
-```error
-hashCode is generated for value classes
+<!-- # QUESTIONABLE: Diagnostic span omits column number (line-only) and highlights the entire line -->
+
+```diagnostic
+error[E0230]: hashCode is generated for value classes
+  --> <input>:2
+   |
+ 2 |     def hashCode = fn (): int -> ( 1 )
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Case 13
@@ -202,8 +266,14 @@ def C = class (def x: int) (
 assert(C(1).equals())
 ```
 
-```stderr
-Warning: equals has no effect on ==: use a value class
+<!-- # QUESTIONABLE: Diagnostic span omits column number (line-only) and highlights the entire line -->
+
+```diagnostic
+warning[W0001]: equals has no effect on ==: use a value class
+  --> <input>:2
+   |
+ 2 |     def equals = fn (): bool -> ( true )
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: An interface can only declare members
@@ -216,8 +286,14 @@ def I = interface (
 )
 ```
 
-```error
-An interface can only declare members
+<!-- # QUESTIONABLE: Diagnostic span omits column number (line-only) and highlights the entire line -->
+
+```diagnostic
+error[E0201]: An interface can only declare members
+  --> <input>:3
+   |
+ 3 |     println(1)
+   |     ^^^^^^^^^^
 ```
 
 ## Error: An interface can only declare members (2)
@@ -229,8 +305,14 @@ def I = interface (
 )
 ```
 
-```error
-An interface can only declare members
+<!-- # QUESTIONABLE: Diagnostic span omits column number (line-only) and highlights the entire line -->
+
+```diagnostic
+error[E0201]: An interface can only declare members
+  --> <input>:2
+   |
+ 2 |     axiom java.lang.Math.abs: fn pure
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: Interface members cannot be private: x
@@ -242,8 +324,14 @@ def I = interface (
 )
 ```
 
-```error
-Interface members cannot be private: x
+<!-- # QUESTIONABLE: Diagnostic span omits column number (line-only) and highlights the entire line -->
+
+```diagnostic
+error[E0201]: Interface members cannot be private: x
+  --> <input>:2
+   |
+ 2 |     private def x: fn (): int
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: An interface default must be a function literal: x
@@ -255,8 +343,14 @@ def I = interface (
 )
 ```
 
-```error
-An interface default must be a function literal: x
+<!-- # QUESTIONABLE: Diagnostic span omits column number (line-only) and highlights the entire line -->
+
+```diagnostic
+error[E0201]: An interface default must be a function literal: x
+  --> <input>:2
+   |
+ 2 |     def x = 1
+   |     ^^^^^^^^^
 ```
 
 ## Error: private only applies to members (2)
@@ -269,8 +363,14 @@ def f = fn () -> (
 )
 ```
 
-```error
-private only applies to members
+<!-- # QUESTIONABLE: Diagnostic span omits column number (line-only) and highlights the entire line -->
+
+```diagnostic
+error[E0201]: private only applies to members
+  --> <input>:2
+   |
+ 2 |     private def x = 1
+   |     ^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: Name already defined: T
@@ -280,8 +380,12 @@ private only applies to members
 def f of (T, T) = fn (x: T): T -> ( x )
 ```
 
-```error
-Name already defined: T
+```diagnostic
+error[E0102]: Name already defined: T
+  --> <input>:1:14
+   |
+ 1 | def f of (T, T) = fn (x: T): T -> ( x )
+   |              ^
 ```
 
 ## Error: Type parameters only apply to functions, classes, interfaces, and typ...
@@ -291,8 +395,12 @@ Name already defined: T
 def x of T = 1
 ```
 
-```error
-Type parameters only apply to functions, classes, interfaces, and type aliases: x
+```diagnostic
+error[E0207]: Type parameters only apply to functions, classes, interfaces, and type aliases: x
+  --> <input>:1:10
+   |
+ 1 | def x of T = 1
+   |          ^
 ```
 
 ## Error: export only applies to the top-level definitions of a file: x
@@ -304,8 +412,12 @@ def f = fn () -> (
 )
 ```
 
-```error
-export only applies to the top-level definitions of a file: x
+```diagnostic
+error[E0111]: export only applies to the top-level definitions of a file: x
+  --> <input>:2:5
+   |
+ 2 |     export def x = 1
+   |     ^^^^^^
 ```
 
 ## Error: Definition in a while test: x
@@ -315,8 +427,12 @@ export only applies to the top-level definitions of a file: x
 while def x = 1 do ( )
 ```
 
-```error
-Definition in a while test: x
+```diagnostic
+error[E0107]: Definition in a while test: x
+  --> <input>:1:11
+   |
+ 1 | while def x = 1 do ( )
+   |           ^
 ```
 
 ## Error: return in a parameter default
@@ -326,8 +442,12 @@ Definition in a while test: x
 def f = fn (x: int = ( return 1 )): int -> ( x )
 ```
 
-```error
-return in a parameter default
+```diagnostic
+error[E0104]: return in a parameter default
+  --> <input>:1:24
+   |
+ 1 | def f = fn (x: int = ( return 1 )): int -> ( x )
+   |                        ^^^^^^^^
 ```
 
 ## Error: return in a class body
@@ -339,8 +459,12 @@ def C = class () (
 )
 ```
 
-```error
-return in a class body
+```diagnostic
+error[E0104]: return in a class body
+  --> <input>:2:15
+   |
+ 2 |     def x = ( return 1 )
+   |               ^^^^^^^^
 ```
 
 ## Error: this cannot escape a value class under construction
@@ -352,8 +476,14 @@ def V = record (x: int) (
 )
 ```
 
-```error
-this cannot escape a value class under construction
+<!-- # QUESTIONABLE: Diagnostic span omits column number (line-only) and highlights the entire line -->
+
+```diagnostic
+error[E0106]: this cannot escape a value class under construction
+  --> <input>:2
+   |
+ 2 |     def self = this
+   |     ^^^^^^^^^^^^^^^
 ```
 
 ## Error: super must be called directly
@@ -369,8 +499,12 @@ def C = class () implements I (
 )
 ```
 
-```error
-super must be called directly
+```diagnostic
+error[E0106]: super must be called directly
+  --> <input>:4:17
+   |
+ 4 |         def s = super
+   |                 ^^^^^
 ```
 
 ## Error: super outside of a method
@@ -381,8 +515,12 @@ def I = interface ( def m = fn (): int -> ( 1 ) )
 def f = fn (): int -> ( super(I).m() )
 ```
 
-```error
-super outside of a method
+```diagnostic
+error[E0106]: super outside of a method
+  --> <input>:2:25
+   |
+ 2 | def f = fn (): int -> ( super(I).m() )
+   |                         ^^^^^^^^
 ```
 
 ## Error: super outside of a method (2)
@@ -395,8 +533,12 @@ def C = class () static (
 )
 ```
 
-```error
-super outside of a method
+```diagnostic
+error[E0106]: super outside of a method
+  --> <input>:3:29
+   |
+ 3 |     def f = fn (): int -> ( super(I).m() )
+   |                             ^^^^^^^^
 ```
 
 ## Error: Member already defined: a
@@ -409,8 +551,14 @@ def C = class () (
 )
 ```
 
-```error
-Member already defined: a
+```diagnostic
+error[E0102]: Member already defined: a
+  --> <input>:3:9
+   |
+ 2 |     def a = 1
+   |     --------- previous definition of 'a' here
+ 3 |     def a = 2
+   |         ^
 ```
 
 ## TypeChecks inheritance & interface validation errors
@@ -420,8 +568,14 @@ Member already defined: a
 def I = interface extends java.lang.String ()
 ```
 
-```error
-Babble interfaces can only extend Java interfaces
+<!-- # QUESTIONABLE: Diagnostic span omits column number (line-only) and highlights the entire line -->
+
+```diagnostic
+error[E0233]: Babble interfaces can only extend Java interfaces
+  --> <input>:1
+   |
+ 1 | def I = interface extends java.lang.String ()
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: Babble classes can only implement Java interfaces
@@ -431,8 +585,14 @@ Babble interfaces can only extend Java interfaces
 def C = class () implements java.lang.String
 ```
 
-```error
-Babble classes can only implement Java interfaces
+<!-- # QUESTIONABLE: Diagnostic span omits column number (line-only) and highlights the entire line -->
+
+```diagnostic
+error[E0233]: Babble classes can only implement Java interfaces
+  --> <input>:1
+   |
+ 1 | def C = class () implements java.lang.String
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: implements needs a statically known interface
@@ -442,8 +602,14 @@ Babble classes can only implement Java interfaces
 def C = class () implements int
 ```
 
-```error
-implements needs a statically known interface
+<!-- # QUESTIONABLE: Diagnostic span omits column number (line-only) and highlights the entire line -->
+
+```diagnostic
+error[E0122]: implements needs a statically known interface
+  --> <input>:1
+   |
+ 1 | def C = class () implements int
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: implements needs a statically known interface (2)
@@ -454,8 +620,14 @@ def NotI = class ()
 def C = class () implements NotI
 ```
 
-```error
-implements needs a statically known interface
+<!-- # QUESTIONABLE: Diagnostic span omits column number (line-only) and highlights the entire line -->
+
+```diagnostic
+error[E0122]: implements needs a statically known interface
+  --> <input>:2
+   |
+ 2 | def C = class () implements NotI
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: Interface extends itself: I
@@ -465,8 +637,14 @@ implements needs a statically known interface
 def I = interface extends I ()
 ```
 
-```error
-Interface extends itself: I
+<!-- # QUESTIONABLE: Diagnostic span omits column number (line-only) and highlights the entire line -->
+
+```diagnostic
+error[E0120]: Interface extends itself: I
+  --> <input>:1
+   |
+ 1 | def I = interface extends I ()
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: Conflicting defaults for m: I1, I2
@@ -478,8 +656,14 @@ def I2 = interface ( def m = fn (): int -> ( 2 ) )
 def C = class () implements I1, I2
 ```
 
-```error
-Conflicting defaults for m: I1, I2
+<!-- # QUESTIONABLE: Diagnostic span omits column number (line-only) and highlights the entire line -->
+
+```diagnostic
+error[E0201]: Conflicting defaults for m: I1, I2
+  --> <input>:3
+   |
+ 3 | def C = class () implements I1, I2
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: m is private but I1 provides a public m
@@ -492,8 +676,14 @@ def C = class () implements I1 (
 )
 ```
 
-```error
-m is private but I1 provides a public m
+<!-- # QUESTIONABLE: Diagnostic span omits column number (line-only) and highlights the entire line -->
+
+```diagnostic
+error[E0211]: m is private but I1 provides a public m
+  --> <input>:3
+   |
+ 3 |     private def m = fn (): int -> ( 3 )
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: C.m is private and cannot implement Req.m
@@ -506,8 +696,12 @@ def C = class () implements Req (
 )
 ```
 
-```error
-C.m is private and cannot implement Req.m
+```diagnostic
+error[E0121]: C.m is private and cannot implement Req.m
+  --> <input>:3:5
+   |
+ 3 |     private def m = fn (): int -> ( 3 )
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: C.run takes 1 arguments, but Runnable.run() passes 0
@@ -519,8 +713,14 @@ def C = class () implements java.lang.Runnable (
 )
 ```
 
-```error
-C.run takes 1 arguments, but Runnable.run() passes 0
+<!-- # QUESTIONABLE: Diagnostic span omits column number (line-only) and highlights the entire line -->
+
+```diagnostic
+error[E0220]: C.run takes 1 arguments, but Runnable.run() passes 0
+  --> <input>:2
+   |
+ 2 |     def run = fn (x: int) -> ( )
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: I.run takes 1 arguments, but Runnable.run() passes 0
@@ -532,8 +732,14 @@ def I = interface extends java.lang.Runnable (
 )
 ```
 
-```error
-I.run takes 1 arguments, but Runnable.run() passes 0
+<!-- # QUESTIONABLE: Diagnostic span omits column number (line-only) and highlights the entire line -->
+
+```diagnostic
+error[E0220]: I.run takes 1 arguments, but Runnable.run() passes 0
+  --> <input>:2
+   |
+ 2 |     def run = fn (x: int) -> ( )
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: I2 is not implemented directly by C
@@ -547,8 +753,12 @@ def C = class () implements I1 (
 )
 ```
 
-```error
-I2 is not implemented directly by C
+```diagnostic
+error[E0230]: I2 is not implemented directly by C
+  --> <input>:4:29
+   |
+ 4 |     def m = fn (): int -> ( super(I2).m() )
+   |                             ^^^^^^^^^
 ```
 
 ## Error: missing is not a member of I
@@ -561,8 +771,12 @@ def I = interface (
 )
 ```
 
-```error
-missing is not a member of I
+```diagnostic
+error[E0210]: missing is not a member of I
+  --> <input>:3:39
+   |
+ 3 |     def callMissing = fn (): int -> ( this.missing() )
+   |                                       ^^^^^^^^^^^^
 ```
 
 ## Error: Value members are read-only: x
@@ -574,8 +788,12 @@ def V = record (x: int) (
 )
 ```
 
-```error
-Value members are read-only: x
+```diagnostic
+error[E0213]: Value members are read-only: x
+  --> <input>:2:27
+   |
+ 2 |     def bump = fn () -> ( this.x = 2 )
+   |                           ^^^^^^^^^^
 ```
 
 ## Error: Value members are read-only: x (2)
@@ -587,8 +805,12 @@ def v = V(1)
 v.x = 2
 ```
 
-```error
-Value members are read-only: x
+```diagnostic
+error[E0213]: Value members are read-only: x
+  --> <input>:3:1
+   |
+ 3 | v.x = 2
+   | ^^^^^^^
 ```
 
 ## Private member and method-assignment checks on BabbleInstance / BabbleType + Member used before definition
@@ -605,8 +827,12 @@ def C = class (private def s: int = 1, def v: int = 2) (
 C().s
 ```
 
-```error
-s is private
+```diagnostic
+error[E0211]: s is private
+  --> <input>:7:1
+   |
+ 7 | C().s
+   | ^^^^^
 ```
 
 ## Error: s is private
@@ -618,8 +844,12 @@ def C = class (private def s: int = 1, def v: int = 2)
 C().s = 5
 ```
 
-```error
-s is private
+```diagnostic
+error[E0211]: s is private
+  --> <input>:2:1
+   |
+ 2 | C().s = 5
+   | ^^^^^^^^^
 ```
 
 ## Error: Cannot assign method: m
@@ -634,8 +864,12 @@ def c = C()
 c.m = c.m
 ```
 
-```error
-Cannot assign method: m
+```diagnostic
+error[E0103]: Cannot assign method: m
+  --> <input>:5:1
+   |
+ 5 | c.m = c.m
+   | ^^^^^^^^^
 ```
 
 ## Error: ps is private
@@ -648,8 +882,12 @@ def C = class () static (
 C.ps = 1
 ```
 
-```error
-ps is private
+```diagnostic
+error[E0211]: ps is private
+  --> <input>:4:1
+   |
+ 4 | C.ps = 1
+   | ^^^^^^^^
 ```
 
 ## Error: Cannot assign method: sm
@@ -662,8 +900,12 @@ def C = class () static (
 C.sm = fn (): int -> ( 2 )
 ```
 
-```error
-Cannot assign method: sm
+```diagnostic
+error[E0103]: Cannot assign method: sm
+  --> <input>:4:1
+   |
+ 4 | C.sm = fn (): int -> ( 2 )
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: Member used before definition: late
@@ -687,8 +929,14 @@ def addOne = fn (x: int): int -> ( x + 1 )
 def INonLit = interface ( def f: fn (x: int): int = addOne )
 ```
 
-```error
-An interface default must be a function literal: f
+<!-- # QUESTIONABLE: Diagnostic span omits column number (line-only) and highlights the entire line -->
+
+```diagnostic
+error[E0201]: An interface default must be a function literal: f
+  --> <input>:2
+   |
+ 2 | def INonLit = interface ( def f: fn (x: int): int = addOne )
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Re-abstracted interface default without sibling provider still requires implementation
@@ -700,6 +948,10 @@ def ReAbstracted = interface extends Root (def val: fn (): int)
 def Bad = class () implements ReAbstracted
 ```
 
-```error
-Bad does not implement ReAbstracted.val
+```diagnostic
+error[E0121]: Bad does not implement ReAbstracted.val
+  --> <input>:3:11
+   |
+ 3 | def Bad = class () implements ReAbstracted
+   |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```

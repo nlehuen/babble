@@ -130,8 +130,12 @@ def C = class () static (
 C.missing
 ```
 
-```error
-No such member: missing
+```diagnostic
+error[E0210]: No such member: missing
+  --> <input>:13:1
+   |
+13 | C.missing
+   | ^^^^^^^^^
 ```
 
 ## Error: sec is private
@@ -144,8 +148,12 @@ def C = class () static (
 C.sec
 ```
 
-```error
-sec is private
+```diagnostic
+error[E0211]: sec is private
+  --> <input>:12:1
+   |
+12 | C.sec
+   | ^^^^^
 ```
 
 ## Parameter prevents -O1 from folding the entire expression to a constant
@@ -178,8 +186,12 @@ def bad: any = "abc"
 println(-bad)
 ```
 
-```error
-Not a number: bad
+```diagnostic
+error[E0208]: Not a number: bad
+  --> <input>:10:10
+   |
+10 | println(-bad)
+   |          ^^^
 ```
 
 ## Error: Integer out of range: 2147483648
@@ -189,8 +201,14 @@ Not a number: bad
 println(2147483648)
 ```
 
-```error
-Integer out of range: 2147483648
+```diagnostic
+error[E0238]: Integer out of range: 2147483648
+  --> <input>:9:9
+   |
+ 9 | println(2147483648)
+   |         ^^^^^^^^^^
+   |
+   = help: append 'L' for a 64-bit long literal: 2147483648L
 ```
 
 ## Common interface frame merging across if/else branches

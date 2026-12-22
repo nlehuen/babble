@@ -33,7 +33,7 @@ A single `.batest.md` case automatically verifies:
 Besides the low-level unit tests above, add or extend JUnit tests under `babble-tests/src/test/java/` (or module-local `babble-*/src/test/java/`) **only for invariants that `.batest.md` cannot observe directly**:
 
 - **JVM bytecode, reflection & classloader internals** (`org.babblelang.backend.jvm.*`, `org.babblelang.compiler.*`, `BabbleCompilerTestCase`, `OptimizerTestCase`): `java.lang.classfile` opcode inspection (`INVOKEINTERFACE`, `INSTANCEOF`, `CHECKCAST`, zero `invokedynamic`, SROA/FBIP/GVN bytecode checks), `Class.getSuperclass()` / `Proxy.isProxyClass`, package-private `CompositeClassLoader` / `JvmClassHierarchy`, synthetic child-`ClassLoader` isolation, stack-trace line numbers, method/constant chunking.
-- **Exact `line:column` & multi-diagnostic goldens** (`TypeCheckerTestCase`, `ResolverTestCase`): `.batest.md` normalizes line coordinates and stops on the first fatal error; exact coordinate tables and multi-error recovery need Java goldens.
+- **Exact `line:column` & multi-diagnostic goldens**: `.batest.md` pins exact `RICH_PLAIN` compiler diagnostics (including multi-error output and `# babble session` per-input `SourceLookup`) via ```` ```diagnostic ```` blocks; reserve Java diagnostic tests (`DiagnosticRendererTestCase`, `RuntimeDiagnosticsParityTestCase`, `TypeCheckerTestCase`, `ResolverTestCase`) for rendering internals, runtime diagnostics whose column spans legitimately vary by mode/JDK, or compiler-internal APIs that `.batest.md` cannot observe directly.
 - **Formatter exact layout & CLI** (`FormatterTestCase`, `BabblefmtTestCase`): exact whitespace/newline layout goldens and `-format` CLI flags (`-w`, `-l`, `-check`).
 - **CLI, AOT (`babblec`), REPL terminal, filesystem modules & examples** (`MainTestCase`, `BabblecTestCase`, `ReplTestCase`, `TerminalInputTestCase`, `FileModulesTestCase`, `ModuleSourcesTestCase`, `ExamplesTestCase`): spawning fresh JREs/jars, real paths/symlinks, JLine terminal completion/transcripts, `ModuleSource` call recording, compiling `examples/`.
 - **Internal data structures, axioms, printers, Wasm writer & architecture boundaries** (`org.babblelang.analysis.*`, `org.babblelang.tests.*`, `org.babblelang.tests.batest.*`): direct Java API unit tests (`EGraph`, `TypeAlgebra`, `EffectCore`, `ModalKinds`, `JavaTypeBridge`, `RangeRuntimeTestCase`, `HirCanonicalPrinter`, `BytecodeEffectAnalyzer`, `AxiomsTestCase`, `AxiomCheckerTestCase`, `WasmWriterTestCase`, `InterpreterNamespaceTest`, `ArchitectureBoundaryTestCase`, `RuntimeBoundaryTestCase`, `tests/batest/*`).
@@ -89,8 +89,9 @@ When writing a bytecode/reflection or Java-API test, **keep it strictly focused 
 mvn -q -pl babble-tests test -Dspotless.check.skip=true -Dtest=BatestTestCase -Dbatest.filter=types/arrays.batest.md
 mvn -q -pl babble-tests test -PO2 -Dspotless.check.skip=true -Dtest=BatestTestCase,WasmBatestTestCase -Dbatest.filter=compiler/jvm_interfaces.batest.md
 
-# Bless stale exact-golden HIR blocks after intentional changes, then inspect git diff and re-run without flag
+# Bless stale exact-golden HIR or diagnostic blocks after intentional changes, then inspect git diff and re-run without flag
 mvn -q -pl babble-tests test -PO2 -Dspotless.check.skip=true -Dtest=BatestTestCase -Dbatest.filter=compiler/jvm_interfaces.batest.md -Dbatest.updateIr=true
+mvn -q -pl babble-tests surefire:test@compiled-tests -Dspotless.check.skip=true -Dtest=BatestTestCase -Dbatest.filter=diagnostics/ -Dbatest.updateDiagnostics=true
 
 # Single Java JUnit class or method (prefer single-leg --mode O1 during iteration; omit --mode for all 3 Surefire legs)
 ./src/tools/ci_gate.sh --skip-build --mode O1 --test JvmClassAndInterfaceBytecodeTestCase

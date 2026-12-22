@@ -356,6 +356,10 @@ assert(readX(P1(5)) == 5 and readX(null) == null)
 assert(java.lang.Integer.MAX_VALUE == 2147483647 and java.lang.Short.MAX_VALUE == 32767)
 ```
 
-```stderr
-Warning: Redundant type test: int is always int
+```diagnostic
+warning[W0004]: Redundant type test: int is always int
+  --> <input>:21:8
+   |
+21 | assert(sCls.mutableCounter is int)
+   |        ^^^^^^^^^^^^^^^^^^^^^^^^^^ always true
 ```

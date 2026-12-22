@@ -28,8 +28,12 @@ print(a.rank(), "|", a.size(), "|", b.dtype(), "|", c.get(1, 1), "|", e.get(0, 0
 def bad = (tensor of (float, 2, 3)).of(1.0f, 2.0f, 3.0f)
 ```
 
-```error
-Tensor .of() element count mismatch: shape (2, 3) requires 6 elements, got 3
+```diagnostic
+error[E0201]: Tensor .of() element count mismatch: shape (2, 3) requires 6 elements, got 3
+  --> <input>:1:11
+   |
+ 1 | def bad = (tensor of (float, 2, 3)).of(1.0f, 2.0f, 3.0f)
+   |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Structural views: transpose, permute, reshape, flatten, unsqueeze, squeeze, slice, index
@@ -72,8 +76,12 @@ def x = (tensor of (int, batch: 2, seq: 3)).zeros()
 x.dim("nope")
 ```
 
-```error
-Unknown axis label: nope in (batch: 2, seq: 3)
+```diagnostic
+error[E0241]: Unknown axis label: nope in (batch: 2, seq: 3)
+  --> <input>:2:7
+   |
+ 2 | x.dim("nope")
+   |       ^^^^^^
 ```
 
 ## Unfold, repeatInterleave, concat, stack, and sliceUpdate
@@ -114,8 +122,12 @@ def s = (tensor of int).full(5)
 for x in s do (print(x))
 ```
 
-```error
-Not iterable: tensor of int
+```diagnostic
+error[E0201]: Not iterable: tensor of int
+  --> <input>:2:10
+   |
+ 2 | for x in s do (print(x))
+   |          ^
 ```
 
 ## TensorBuilder, fromArray, and fromUnique(move(arr))
@@ -154,8 +166,12 @@ def alias = arr
 def t = (tensor of (float, 2)).fromUnique(arr)
 ```
 
-```error
-Argument for const unique parameter arr must be unique, got mut shared
+```diagnostic
+error[E0312]: Argument for const unique parameter arr must be unique, got mut shared
+  --> <input>:3:43
+   |
+ 3 | def t = (tensor of (float, 2)).fromUnique(arr)
+   |                                           ^^^
 ```
 
 ## View demotes const unique tensor to const shared (blocks later move)
@@ -168,8 +184,12 @@ print(v.get(0, 0))
 consume(move(x))
 ```
 
-```error
-Cannot move x: variable is not unique (field [*] reaches a non-unique value)
+```diagnostic
+error[E0312]: Cannot move x: variable is not unique (field [*] reaches a non-unique value)
+  --> <input>:5:14
+   |
+ 5 | consume(move(x))
+   |              ^
 ```
 
 ## Runtime is/as narrowing and E0611 TensorShapeException on mismatch

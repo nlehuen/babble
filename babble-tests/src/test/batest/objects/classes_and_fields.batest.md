@@ -81,8 +81,12 @@ def b = Box()
 print(b.secret)
 ```
 
-```error
-secret is private
+```diagnostic
+error[E0211]: secret is private
+  --> <input>:18:7
+   |
+18 | print(b.secret)
+   |       ^^^^^^^^
 ```
 
 ## Error: No such member: missing
@@ -94,8 +98,12 @@ def b = Box()
 print(b.missing)
 ```
 
-```error
-No such member: missing
+```diagnostic
+error[E0210]: No such member: missing
+  --> <input>:18:7
+   |
+18 | print(b.missing)
+   |       ^^^^^^^^^
 ```
 
 ## Error: Cannot assign method: get
@@ -107,8 +115,12 @@ def b = Box()
 b.get = b.get
 ```
 
-```error
-Cannot assign method: get
+```diagnostic
+error[E0103]: Cannot assign method: get
+  --> <input>:18:1
+   |
+18 | b.get = b.get
+   | ^^^^^^^^^^^^^
 ```
 
 ## Error: this outside of a class
@@ -118,6 +130,10 @@ Cannot assign method: get
 print(this)
 ```
 
-```error
-this outside of a class
+```diagnostic
+error[E0106]: this outside of a class
+  --> <input>:17:7
+   |
+17 | print(this)
+   |       ^^^^
 ```

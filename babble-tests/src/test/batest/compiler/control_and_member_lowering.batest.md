@@ -185,8 +185,12 @@ def check = fn (x: int?): bool -> ( x is any? )
 assert(check(1) and check(null))
 ```
 
-```stderr
-Warning: Redundant type test: int? is always any?
+```diagnostic
+warning[W0004]: Redundant type test: int? is always any?
+  --> <input>:3:37
+   |
+ 3 | def check = fn (x: int?): bool -> ( x is any? )
+   |                                     ^^^^^^^^^ always true
 ```
 
 ```hir
@@ -210,8 +214,12 @@ def x: int = 7
 assert((x as any?) == 7)
 ```
 
-```stderr
-Warning: Redundant cast: any?
+```diagnostic
+warning[W0004]: Redundant cast: any?
+  --> <input>:4:9
+   |
+ 4 | assert((x as any?) == 7)
+   |         ^^^^^^^^^
 ```
 
 ```hir
@@ -256,8 +264,12 @@ def g = try ( 42 ) finally ()
 assert(f(true) == 10 and f(false) == 20 and g == 42)
 ```
 
-```stderr
-Warning: try block cannot throw; catch clause is unreachable
+```diagnostic
+warning[W0005]: try block cannot throw; catch clause is unreachable
+  --> <input>:7:7
+   |
+ 7 |     ) catch: java.lang.RuntimeException ( 30 )
+   |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ```hir

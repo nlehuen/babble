@@ -13,8 +13,14 @@ def bad = fn (x: int): int -> (
 println(bad(1))
 ```
 
-```error
-Dead exception: constructed java.lang.IllegalArgumentException is never thrown or stored (prefix with 'throw ')
+```diagnostic
+error[E0314]: Dead exception: constructed java.lang.IllegalArgumentException is never thrown or stored (prefix with 'throw ')
+  --> <input>:2:20
+   |
+ 2 |     if x < 0 then (java.lang.IllegalArgumentException("neg"))
+   |                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ constructed exception is immediately discarded
+   |
+   = help: prefix with 'throw ' to raise this exception
 ```
 
 ## Unthrown built-in Babble exception in statement position reports E0314
@@ -28,8 +34,14 @@ def bad = fn (x: int): int -> (
 println(bad(1))
 ```
 
-```error
-Dead exception: constructed exception is never thrown or stored (prefix with 'throw ')
+```diagnostic
+error[E0314]: Dead exception: constructed exception is never thrown or stored (prefix with 'throw ')
+  --> <input>:2:20
+   |
+ 2 |     if x < 0 then (exception("bad"))
+   |                    ^^^^^^^^^^^^^^^^ constructed exception is immediately discarded
+   |
+   = help: prefix with 'throw ' to raise this exception
 ```
 
 ## Stored, returned, or discarded exception instances compile cleanly
@@ -65,10 +77,24 @@ def run = fn io (): int -> (
 assert(run() == 9)
 ```
 
-```stderr
-Warning: Self-assignment to field 'v' has no effect
-Warning: Self-assignment to 'x' has no effect
-Warning: Self-assignment to field 'x' has no effect
+```diagnostic
+warning[W0013]: Self-assignment to field 'v' has no effect
+  --> <input>:2:31
+   |
+ 2 |     def touch = fn mut () -> (this.v = this.v)
+   |                               ^^^^^^^^^^^^^^^ assigns 'v' to itself
+
+warning[W0013]: Self-assignment to 'x' has no effect
+  --> <input>:6:5
+   |
+ 6 |     x = x
+   |     ^^^^^ assigns 'x' to itself
+
+warning[W0013]: Self-assignment to field 'x' has no effect
+  --> <input>:10:5
+   |
+10 |     pt.x = pt.x
+   |     ^^^^^^^^^^^ assigns 'x' to itself
 ```
 
 ## Self-comparisons and identity binary/boolean operations emit W0013
@@ -83,13 +109,42 @@ def check = fn (x: int, flag: bool): int -> (
 assert(check(4, true) == 9)
 ```
 
-```stderr
-Warning: Self-comparison using '==' ('x')
-Warning: Identical operands on 'or' ('flag')
-Warning: Identical operands on '-' ('x')
-Warning: Identical operands on '^' ('x')
-Warning: Identical operands on '&' ('x')
-Warning: Identical operands on '|' ('x')
+```diagnostic
+warning[W0013]: Self-comparison using '==' ('x')
+  --> <input>:2:18
+   |
+ 2 |     def c1 = if (x == x) and (flag or flag) then (1) else (0)
+   |                  ^^^^^^ both sides of '==' are identical
+
+warning[W0013]: Identical operands on 'or' ('flag')
+  --> <input>:2:31
+   |
+ 2 |     def c1 = if (x == x) and (flag or flag) then (1) else (0)
+   |                               ^^^^^^^^^^^^ duplicate 'or' operand
+
+warning[W0013]: Identical operands on '-' ('x')
+  --> <input>:3:15
+   |
+ 3 |     def c2 = (x - x) + (x ^ x) + (x & x) + (x | x)
+   |               ^^^^^ both operands of '-' are identical
+
+warning[W0013]: Identical operands on '^' ('x')
+  --> <input>:3:25
+   |
+ 3 |     def c2 = (x - x) + (x ^ x) + (x & x) + (x | x)
+   |                         ^^^^^ both operands of '^' are identical
+
+warning[W0013]: Identical operands on '&' ('x')
+  --> <input>:3:35
+   |
+ 3 |     def c2 = (x - x) + (x ^ x) + (x & x) + (x | x)
+   |                                   ^^^^^ both operands of '&' are identical
+
+warning[W0013]: Identical operands on '|' ('x')
+  --> <input>:3:45
+   |
+ 3 |     def c2 = (x - x) + (x ^ x) + (x & x) + (x | x)
+   |                                             ^^^^^ both operands of '|' are identical
 ```
 
 ## Floating-point NaN-producing d - d and d / d are exempted while d == d and integer n / n warn
@@ -110,9 +165,20 @@ def nanOps = fn (d: double, f: float, n: int): bool -> (
 assert(nanOps(3.5, 2.0f, 4))
 ```
 
-```stderr
-Warning: Self-comparison using '==' ('d')
-Warning: Identical operands on '/' ('n')
+```diagnostic
+warning[W0013]: Self-comparison using '==' ('d')
+  --> <input>:5:18
+   |
+ 5 |     def selfEq = d == d
+   |                  ^^^^^^ both sides of '==' are identical
+   |
+   = help: use std/math.isNaN(x) or java.lang.Double.isNaN(x) to test for NaN
+
+warning[W0013]: Identical operands on '/' ('n')
+  --> <input>:6:17
+   |
+ 6 |     def ratio = n / n
+   |                 ^^^^^ both operands of '/' are identical
 ```
 
 ## Impure calls and literally (...) do not trigger W0013
@@ -139,9 +205,20 @@ def classify = fn (c: bool, n: int): int -> (
 assert(classify(true, 1) == 16)
 ```
 
-```stderr
-Warning: Duplicate if/else branches: 'then' and 'else' have identical bodies
-Warning: Duplicate adjacent match arms: body is identical to previous arm (combine patterns with '|')
+```diagnostic
+warning[W0014]: Duplicate if/else branches: 'then' and 'else' have identical bodies
+  --> <input>:2:13
+   |
+ 2 |     def a = if c then (n * 2 + 1) else (n * 2 + 1)
+   |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ both branches execute identical code
+
+warning[W0014]: Duplicate adjacent match arms: body is identical to previous arm (combine patterns with '|')
+  --> <input>:5:9
+   |
+ 5 |         case 2 then (a + 10)
+   |         ^^^^^^^^^^^^^^^^^^^^ identical body to preceding 'case' arm
+   |
+   = help: merge both cases into an OR-pattern 'case P1 | P2 then'
 ```
 
 ## Unreachable statements after return, throw, and diverging if/else emit W0015
@@ -155,8 +232,12 @@ def f = fn (c: bool): int -> (
 assert(f(true) == 1 and f(false) == 2)
 ```
 
-```stderr
-Warning: Unreachable statement after diverging control flow
+```diagnostic
+warning[W0015]: Unreachable statement after diverging control flow
+  --> <input>:3:5
+   |
+ 3 |     42
+   |     ^^ never executed
 ```
 
 ## Empty catch block warns W0015 while documented comment inside catch opts out
@@ -173,8 +254,14 @@ def run = fn (x: int): int -> (
 assert(run(0) == 1)
 ```
 
-```stderr
-Warning: Empty 'catch' block silently swallows exceptions
+```diagnostic
+warning[W0015]: Empty 'catch' block silently swallows exceptions
+  --> <input>:2:28
+   |
+ 2 |     try (discard(10 // x)) catch _ ()
+   |                            ^^^^^^^^^^ swallows caught exception silently
+   |
+   = help: document why the exception is ignored with a '#' comment inside the block or call 'discard(...)'
 ```
 
 ## Uncaught throw nested inside match, while, and local decl in finally emits W0015
@@ -195,9 +282,18 @@ def f2 = fn (c: bool): int -> (
 assert(f1(0) + f2(false) == 1)
 ```
 
-```stderr
-Warning: Throwing an exception from a 'finally' block discards any active exception from the 'try' block
-Warning: Throwing an exception from a 'finally' block discards any active exception from the 'try' block
+```diagnostic
+warning[W0015]: Throwing an exception from a 'finally' block discards any active exception from the 'try' block
+  --> <input>:3:30
+   |
+ 3 |         match n case 1 then (throw exception("m")) else ()
+   |                              ^^^^^^^^^^^^^^^^^^^^ abrupt 'throw' inside 'finally'
+
+warning[W0015]: Throwing an exception from a 'finally' block discards any active exception from the 'try' block
+  --> <input>:8:30
+   |
+ 8 |         while c do (def _ = (throw exception("w")))
+   |                              ^^^^^^^^^^^^^^^^^^^^ abrupt 'throw' inside 'finally'
 ```
 
 ## Structural duplicate branch equivalence across blocks, local bindings, fields, and nested ifs emits W0014
@@ -217,8 +313,16 @@ def dup = fn (c: bool, p: Pt): int -> (
 assert(dup(true, Pt(3, 1)) == 8)
 ```
 
-```stderr
-Warning: Duplicate if/else branches: 'then' and 'else' have identical bodies
+```diagnostic
+warning[W0014]: Duplicate if/else branches: 'then' and 'else' have identical bodies
+  --> <input>:3:5
+   |
+ 3 | |     if c then (
+ 4 | |         def t = p.x + 1
+   | ...
+ 8 | |         t * (if p.y > 0 then (2) else (1))
+ 9 | |     )
+   | |^ both branches execute identical code
 ```
 
 ## Uncaught throw inside finally emits W0015 while caught throw inside finally stays clean
@@ -240,8 +344,12 @@ def badFinally = fn (c: bool): int -> (
 assert(okFinally() == 1 and badFinally(false) == 1)
 ```
 
-```stderr
-Warning: Throwing an exception from a 'finally' block discards any active exception from the 'try' block
+```diagnostic
+warning[W0015]: Throwing an exception from a 'finally' block discards any active exception from the 'try' block
+  --> <input>:10:20
+   |
+10 |         if c then (throw exception("override"))
+   |                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^ abrupt 'throw' inside 'finally'
 ```
 
 ## Duplicate branches across method calls, collections, and mutations emit W0014
@@ -259,8 +367,12 @@ def Box = class (var v: int) (
 assert(Box(0).dup(true) == 2)
 ```
 
-```stderr
-Warning: Duplicate if/else branches: 'then' and 'else' have identical bodies
+```diagnostic
+warning[W0014]: Duplicate if/else branches: 'then' and 'else' have identical bodies
+  --> <input>:5:9
+   |
+ 5 |         if c then (this.v = 1; this.add(list(Tag.A).size())) else (this.v = 1; this.add(list(Tag.A).size()))
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ both branches execute identical code
 ```
 
 ## Duplicate branches across casts, non-null assertions, and Java calls emit W0014
@@ -274,8 +386,12 @@ def dup = fn (c: bool, x: any, opt: int?): int -> (
 assert(dup(true, 3, 4) == 9)
 ```
 
-```stderr
-Warning: Duplicate if/else branches: 'then' and 'else' have identical bodies
+```diagnostic
+warning[W0014]: Duplicate if/else branches: 'then' and 'else' have identical bodies
+  --> <input>:2:5
+   |
+ 2 |     if c then ((x as int) + opt! + java.lang.Math.abs(-2)) else ((x as int) + opt! + java.lang.Math.abs(-2))
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ both branches execute identical code
 ```
 
 ## Duplicate branches across break, continue, unary, and logic operations emit W0014
@@ -294,10 +410,24 @@ def loopDup = fn (c: bool, f: bool): int -> (
 assert(loopDup(true, false) == -1)
 ```
 
-```stderr
-Warning: Duplicate if/else branches: 'then' and 'else' have identical bodies
-Warning: Duplicate if/else branches: 'then' and 'else' have identical bodies
-Warning: Duplicate if/else branches: 'then' and 'else' have identical bodies
+```diagnostic
+warning[W0014]: Duplicate if/else branches: 'then' and 'else' have identical bodies
+  --> <input>:4:25
+   |
+ 4 |         if i == 0 then (if c then (continue) else (continue))
+   |                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ both branches execute identical code
+
+warning[W0014]: Duplicate if/else branches: 'then' and 'else' have identical bodies
+  --> <input>:5:25
+   |
+ 5 |         if i == 2 then (if c then (break) else (break))
+   |                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ both branches execute identical code
+
+warning[W0014]: Duplicate if/else branches: 'then' and 'else' have identical bodies
+  --> <input>:6:16
+   |
+ 6 |         acc += if c then (if not f and c then (-i) else (0)) else (if not f and c then (-i) else (0))
+   |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ both branches execute identical code
 ```
 
 ## Duplicate branches across return and throw jumps emit W0014
@@ -312,9 +442,18 @@ def jumpDup = fn (c: bool, n: int): int -> (
 assert(jumpDup(true, 5) == 6)
 ```
 
-```stderr
-Warning: Duplicate if/else branches: 'then' and 'else' have identical bodies
-Warning: Duplicate if/else branches: 'then' and 'else' have identical bodies
+```diagnostic
+warning[W0014]: Duplicate if/else branches: 'then' and 'else' have identical bodies
+  --> <input>:3:20
+   |
+ 3 |     if n < 0 then (if c then (throw err) else (throw err))
+   |                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ both branches execute identical code
+
+warning[W0014]: Duplicate if/else branches: 'then' and 'else' have identical bodies
+  --> <input>:4:5
+   |
+ 4 |     if c then (return n + 1) else (return n + 1)
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ both branches execute identical code
 ```
 
 ## Pure self-comparisons across fields, Java fields, and unary ops emit W0013
@@ -331,12 +470,36 @@ def C = class (def a: int) (
 assert(C(2).chk(java.awt.Point(1, 2), true))
 ```
 
-```stderr
-Warning: Self-comparison using '==' ('this')
-Warning: Self-comparison using '==' ('this.a')
-Warning: Self-comparison using '==' ('p.x')
-Warning: Self-comparison using '==' ('-this.a')
-Warning: Self-comparison using '==' ('notb')
+```diagnostic
+warning[W0013]: Self-comparison using '==' ('this')
+  --> <input>:3:10
+   |
+ 3 |         (this == this) and (this.a == this.a) and (p.x == p.x) and ((-this.a) == (-this.a)) and ((not b) == (not b))
+   |          ^^^^^^^^^^^^ both sides of '==' are identical
+
+warning[W0013]: Self-comparison using '==' ('this.a')
+  --> <input>:3:29
+   |
+ 3 |         (this == this) and (this.a == this.a) and (p.x == p.x) and ((-this.a) == (-this.a)) and ((not b) == (not b))
+   |                             ^^^^^^^^^^^^^^^^ both sides of '==' are identical
+
+warning[W0013]: Self-comparison using '==' ('p.x')
+  --> <input>:3:52
+   |
+ 3 |         (this == this) and (this.a == this.a) and (p.x == p.x) and ((-this.a) == (-this.a)) and ((not b) == (not b))
+   |                                                    ^^^^^^^^^^ both sides of '==' are identical
+
+warning[W0013]: Self-comparison using '==' ('-this.a')
+  --> <input>:3:69
+   |
+ 3 |         (this == this) and (this.a == this.a) and (p.x == p.x) and ((-this.a) == (-this.a)) and ((not b) == (not b))
+   |                                                                     ^^^^^^^^^^^^^^^^^^^^^^ both sides of '==' are identical
+
+warning[W0013]: Self-comparison using '==' ('notb')
+  --> <input>:3:98
+   |
+ 3 |         (this == this) and (this.a == this.a) and (p.x == p.x) and ((-this.a) == (-this.a)) and ((not b) == (not b))
+   |                                                                                                  ^^^^^^^^^^^^^^^^^^ both sides of '==' are identical
 ```
 
 ## Uncaught throw nested inside for, assign, field write, and literally in finally emits W0015
@@ -356,9 +519,18 @@ def f = fn (xs: list of int): int -> (
 assert(f(list of int()) == 1 and f(list of int()) > 0)
 ```
 
-```stderr
-Warning: Variable 'v' is assigned or updated, but its value is never read
-Warning: Throwing an exception from a 'finally' block discards any active exception from the 'try' block
+```diagnostic
+warning[W0017]: Variable 'v' is assigned or updated, but its value is never read
+  --> <input>:4:5
+   |
+ 4 |     var v = 0
+   |     ^^^^^^^^^ modified but never read
+
+warning[W0015]: Throwing an exception from a 'finally' block discards any active exception from the 'try' block
+  --> <input>:6:40
+   |
+ 6 |         for _ in xs do (v = literally (throw exception("for")))
+   |                                        ^^^^^^^^^^^^^^^^^^^^^^ abrupt 'throw' inside 'finally'
 ```
 
 ## Java field self-assignment, duplicate TypeTest and JavaFieldRead branches, and union or Number NaN self-comparisons
@@ -376,11 +548,34 @@ def chk = fn io (p: mut java.awt.Point, raw: any, u: int | double, num: java.lan
 assert(chk(java.awt.Point(3, 4), "hi", 1.5, java.math.BigInteger.ONE, true) == 4)
 ```
 
-```stderr
-Warning: Self-assignment to field 'x' has no effect
-Warning: Self-comparison using '!=' ('u')
-Warning: Self-comparison using '!=' ('num')
-Warning: Duplicate if/else branches: 'then' and 'else' have identical bodies
+```diagnostic
+warning[W0013]: Self-assignment to field 'x' has no effect
+  --> <input>:2:5
+   |
+ 2 |     p.x = p.x
+   |     ^^^^^^^^^ assigns 'x' to itself
+
+warning[W0013]: Self-comparison using '!=' ('u')
+  --> <input>:3:19
+   |
+ 3 |     def ok = not (u != u) and not (num != num)
+   |                   ^^^^^^ both sides of '!=' are identical
+   |
+   = help: use std/math.isNaN(x) or java.lang.Double.isNaN(x) to test for NaN
+
+warning[W0013]: Self-comparison using '!=' ('num')
+  --> <input>:3:36
+   |
+ 3 |     def ok = not (u != u) and not (num != num)
+   |                                    ^^^^^^^^^^ both sides of '!=' are identical
+   |
+   = help: use std/math.isNaN(x) or java.lang.Double.isNaN(x) to test for NaN
+
+warning[W0014]: Duplicate if/else branches: 'then' and 'else' have identical bodies
+  --> <input>:4:13
+   |
+ 4 |     def d = if c then (if raw is string then (p.x) else (0)) else (if raw is string then (p.x) else (0))
+   |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ both branches execute identical code
 ```
 
 ## Uncaught throws nested inside catchless try and match arm inside finally emit W0015
@@ -398,9 +593,28 @@ def ct = fn (c: bool, n: int): int -> (
 assert(ct(true, 5) == 3)
 ```
 
-```stderr
-Warning: Throwing an exception from a 'finally' block discards any active exception from the 'try' block
-Warning: Throwing an exception from a 'finally' block discards any active exception from the 'try' block
-Warning: Throwing an exception from a 'finally' block discards any active exception from the 'try' block
-Warning: Self-comparison using '!=' ('n')
+```diagnostic
+warning[W0015]: Throwing an exception from a 'finally' block discards any active exception from the 'try' block
+  --> <input>:2:51
+   |
+ 2 |     def t1 = try (1) finally (if not c then (try (throw exception("i")) finally ()))
+   |                                                   ^^^^^^^^^^^^^^^^^^^^ abrupt 'throw' inside 'finally'
+
+warning[W0015]: Throwing an exception from a 'finally' block discards any active exception from the 'try' block
+  --> <input>:3:71
+   |
+ 3 |     def t2 = try (1) finally (if not c then (match c case false then (throw exception("m")) else ()))
+   |                                                                       ^^^^^^^^^^^^^^^^^^^^ abrupt 'throw' inside 'finally'
+
+warning[W0015]: Throwing an exception from a 'finally' block discards any active exception from the 'try' block
+  --> <input>:4:55
+   |
+ 4 |     def t3 = try (1) finally (if not c then (forever (throw exception("f"))))
+   |                                                       ^^^^^^^^^^^^^^^^^^^^ abrupt 'throw' inside 'finally'
+
+warning[W0013]: Self-comparison using '!=' ('n')
+  --> <input>:5:17
+   |
+ 5 |     def ne = if n != n then (1) else (0)
+   |                 ^^^^^^ both sides of '!=' are identical
 ```

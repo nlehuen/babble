@@ -136,8 +136,16 @@ def s = r"""
     a""""
 ```
 
-```error
-Lexical error: token recognition error at: '"'
+<!-- # QUESTIONABLE: Lexical error message embeds 0-based column (6:8) while span header uses 1-based column (6:9) -->
+
+```diagnostic
+error[E0002]: Lexical error at line 6:8: token recognition error at: '"'
+  --> <input>:6:9
+   |
+ 6 |     a""""
+   |         ^ unterminated string or character literal
+   |
+   = help: close the literal with a matching delimiter
 ```
 
 ## Multiline literals across session inputs
@@ -168,8 +176,16 @@ def s = "line1
 line2"
 ```
 
-```error
-Lexical error: token recognition error at: '"line1\n'
+<!-- # QUESTIONABLE: Lexical error message embeds 0-based column (5:8) while span header uses 1-based column (5:9) -->
+
+```diagnostic
+error[E0002]: Lexical error at line 5:8: token recognition error at: '"line1\n'
+  --> <input>:5:9
+   |
+ 5 | def s = "line1
+   |         ^ unterminated string or character literal
+   |
+   = help: close the literal with a matching delimiter
 ```
 
 ## Single-line r"..." rejects unescaped newline
@@ -180,8 +196,16 @@ def s = r"line1
 line2"
 ```
 
-```error
-Lexical error: token recognition error at: '"line1\n'
+<!-- # QUESTIONABLE: Lexical error message embeds 0-based column (5:9) while span header uses 1-based column (5:10) -->
+
+```diagnostic
+error[E0002]: Lexical error at line 5:9: token recognition error at: '"line1\n'
+  --> <input>:5:10
+   |
+ 5 | def s = r"line1
+   |          ^ unterminated string or character literal
+   |
+   = help: close the literal with a matching delimiter
 ```
 
 ## Opening """ must be followed by optional horizontal whitespace and newline
@@ -191,8 +215,14 @@ Lexical error: token recognition error at: '"line1\n'
 def s = """abc"""
 ```
 
-```error
-Lexical error: multiline string opening """ must be followed by a newline
+<!-- # QUESTIONABLE: Lexical error message embeds 0-based column (5:8) while span header uses 1-based column (5:9) -->
+
+```diagnostic
+error[E0001]: Lexical error at line 5:8: multiline string opening """ must be followed by a newline
+  --> <input>:5:9
+   |
+ 5 | def s = """abc"""
+   |         ^ multiline string opening """ must be followed by a newline
 ```
 
 ## Error: Lexical error: multiline string opening """ must be followed by a ne...
@@ -202,8 +232,14 @@ Lexical error: multiline string opening """ must be followed by a newline
 def s = r"""abc"""
 ```
 
-```error
-Lexical error: multiline string opening """ must be followed by a newline
+<!-- # QUESTIONABLE: Lexical error message embeds 0-based column (5:8) while span header uses 1-based column (5:9) -->
+
+```diagnostic
+error[E0001]: Lexical error at line 5:8: multiline string opening """ must be followed by a newline
+  --> <input>:5:9
+   |
+ 5 | def s = r"""abc"""
+   |         ^ multiline string opening """ must be followed by a newline
 ```
 
 ## Error: Lexical error: multiline string opening """ must be followed by a ne... (2)
@@ -214,8 +250,14 @@ def s = """  abc
     """
 ```
 
-```error
-Lexical error: multiline string opening """ must be followed by a newline
+<!-- # QUESTIONABLE: Lexical error message embeds 0-based column (5:8) while span header uses 1-based column (5:9) -->
+
+```diagnostic
+error[E0001]: Lexical error at line 5:8: multiline string opening """ must be followed by a newline
+  --> <input>:5:9
+   |
+ 5 | def s = """  abc
+   |         ^ multiline string opening """ must be followed by a newline
 ```
 
 ## Mixed leading tabs and spaces within a line
@@ -227,8 +269,14 @@ def s = """
  """
 ```
 
-```error
-Lexical error: mixed tabs and spaces in multiline string indentation
+<!-- # QUESTIONABLE: Lexical error message embeds 0-based column (5:8) while span header uses 1-based column (5:9) -->
+
+```diagnostic
+error[E0001]: Lexical error at line 5:8: mixed tabs and spaces in multiline string indentation
+  --> <input>:5:9
+   |
+ 5 | def s = """
+   |         ^ mixed tabs and spaces in multiline string indentation
 ```
 
 ## Mixed leading tabs and spaces across lines (and with closing line)
@@ -241,8 +289,14 @@ def s = r"""
     """
 ```
 
-```error
-Lexical error: mixed tabs and spaces in multiline string indentation
+<!-- # QUESTIONABLE: Lexical error message embeds 0-based column (5:8) while span header uses 1-based column (5:9) -->
+
+```diagnostic
+error[E0001]: Lexical error at line 5:8: mixed tabs and spaces in multiline string indentation
+  --> <input>:5:9
+   |
+ 5 | def s = r"""
+   |         ^ mixed tabs and spaces in multiline string indentation
 ```
 
 ## Error: Lexical error: mixed tabs and spaces in multiline string indentation
@@ -254,8 +308,14 @@ def s = """
 	"""
 ```
 
-```error
-Lexical error: mixed tabs and spaces in multiline string indentation
+<!-- # QUESTIONABLE: Lexical error message embeds 0-based column (5:8) while span header uses 1-based column (5:9) -->
+
+```diagnostic
+error[E0001]: Lexical error at line 5:8: mixed tabs and spaces in multiline string indentation
+  --> <input>:5:9
+   |
+ 5 | def s = """
+   |         ^ mixed tabs and spaces in multiline string indentation
 ```
 
 ## Unknown escape sequences in multiline strings
@@ -267,8 +327,14 @@ def s = """
     """
 ```
 
-```error
-Lexical error: unknown escape sequence: \q
+<!-- # QUESTIONABLE: Lexical error message embeds 0-based column (5:8) while span header uses 1-based column (5:9) -->
+
+```diagnostic
+error[E0003]: Lexical error at line 5:8: unknown escape sequence: \q
+  --> <input>:5:9
+   |
+ 5 | def s = """
+   |         ^ invalid escape sequence in multiline string
 ```
 
 ## Error: Lexical error: unknown escape sequence: \u12
@@ -280,8 +346,14 @@ def s = """
     """
 ```
 
-```error
-Lexical error: unknown escape sequence: \u12
+<!-- # QUESTIONABLE: Lexical error message embeds 0-based column (5:8) while span header uses 1-based column (5:9) -->
+
+```diagnostic
+error[E0003]: Lexical error at line 5:8: unknown escape sequence: \u12
+  --> <input>:5:9
+   |
+ 5 | def s = """
+   |         ^ invalid escape sequence in multiline string
 ```
 
 ## Error: Lexical error: unknown escape sequence: \u12g0
@@ -293,8 +365,14 @@ def s = """
     """
 ```
 
-```error
-Lexical error: unknown escape sequence: \u12g0
+<!-- # QUESTIONABLE: Lexical error message embeds 0-based column (5:8) while span header uses 1-based column (5:9) -->
+
+```diagnostic
+error[E0003]: Lexical error at line 5:8: unknown escape sequence: \u12g0
+  --> <input>:5:9
+   |
+ 5 | def s = """
+   |         ^ invalid escape sequence in multiline string
 ```
 
 ## Unterminated multiline literals
@@ -305,8 +383,16 @@ def s = """
     unclosed
 ```
 
-```error
-Lexical error: unterminated multiline string
+<!-- # QUESTIONABLE: Lexical error message embeds 0-based column (5:8) while span header uses 1-based column (5:9) -->
+
+```diagnostic
+error[E0002]: Lexical error at line 5:8: unterminated multiline string
+  --> <input>:5:9
+   |
+ 5 | def s = """
+   |         ^ unterminated multiline string starting here
+   |
+   = help: close the multiline string with '"""'
 ```
 
 ## Error: Lexical error: unterminated multiline string
@@ -317,8 +403,16 @@ def s = r"""
     unclosed
 ```
 
-```error
-Lexical error: unterminated multiline string
+<!-- # QUESTIONABLE: Lexical error message embeds 0-based column (5:8) while span header uses 1-based column (5:9) -->
+
+```diagnostic
+error[E0002]: Lexical error at line 5:8: unterminated multiline string
+  --> <input>:5:9
+   |
+ 5 | def s = r"""
+   |         ^ unterminated multiline string starting here
+   |
+   = help: close the multiline string with '"""'
 ```
 
 ## Escaped quote right before two quotes leaves literal unterminated
@@ -329,6 +423,14 @@ def s = """
     escaped\"""
 ```
 
-```error
-Lexical error: unterminated multiline string
+<!-- # QUESTIONABLE: Lexical error message embeds 0-based column (5:8) while span header uses 1-based column (5:9) -->
+
+```diagnostic
+error[E0002]: Lexical error at line 5:8: unterminated multiline string
+  --> <input>:5:9
+   |
+ 5 | def s = """
+   |         ^ unterminated multiline string starting here
+   |
+   = help: close the multiline string with '"""'
 ```

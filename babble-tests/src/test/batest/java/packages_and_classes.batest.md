@@ -36,8 +36,12 @@ assert(asEntry.getValue() == 42)
 def x = java.lang.Math.noSuchStatic
 ```
 
-```error
-No such name in java.lang.Math: noSuchStatic
+```diagnostic
+error[E0201]: No such name in java.lang.Math: noSuchStatic
+  --> <input>:1:9
+   |
+ 1 | def x = java.lang.Math.noSuchStatic
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: No applicable overload of java.util.List for ()
@@ -46,8 +50,12 @@ No such name in java.lang.Math: noSuchStatic
 def xs = java.util.List()
 ```
 
-```error
-No applicable overload of java.util.List for ()
+```diagnostic
+error[E0221]: No applicable overload of java.util.List for ()
+  --> <input>:1:10
+   |
+ 1 | def xs = java.util.List()
+   |          ^^^^^^^^^^^^^^^^
 ```
 
 ## Error: No applicable overload of java.lang.Math for ()
@@ -58,8 +66,12 @@ A class without a public constructor cannot be instantiated: the call always fai
 def m = java.lang.Math()
 ```
 
-```error
-No applicable overload of java.lang.Math for ()
+```diagnostic
+error[E0221]: No applicable overload of java.lang.Math for ()
+  --> <input>:1:9
+   |
+ 1 | def m = java.lang.Math()
+   |         ^^^^^^^^^^^^^^^^
 ```
 
 ## An any-typed callable still converts to a functional interface at run time
@@ -71,8 +83,12 @@ def r = java.lang.Runnable(f)
 assert(r is java.lang.Runnable)
 ```
 
-```stderr
-Warning: Redundant type test: java.lang.Runnable is always java.lang.Runnable
+```diagnostic
+warning[W0004]: Redundant type test: java.lang.Runnable is always java.lang.Runnable
+  --> <input>:3:8
+   |
+ 3 | assert(r is java.lang.Runnable)
+   |        ^^^^^^^^^^^^^^^^^^^^^^^ always true
 ```
 
 ## A functional interface built from a value that is never produced is never built
@@ -90,8 +106,12 @@ assert(n == 1)
 java.lang.Runnable(unknownVar)
 ```
 
-```error
-No such name: unknownVar
+```diagnostic
+error[E0101]: No such name: unknownVar
+  --> <input>:1:20
+   |
+ 1 | java.lang.Runnable(unknownVar)
+   |                    ^^^^^^^^^^
 ```
 
 ## A spread argument is not a callable to convert to a functional interface
@@ -101,8 +121,12 @@ def x: any = fn (): int -> ( 1 )
 def r = java.lang.Runnable(...x)
 ```
 
-```error
-No applicable overload of java.lang.Runnable for (...any)
+```diagnostic
+error[E0221]: No applicable overload of java.lang.Runnable for (...any)
+  --> <input>:2:9
+   |
+ 2 | def r = java.lang.Runnable(...x)
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Unknown class name resolves as a JavaPackage, which is not callable
@@ -111,8 +135,12 @@ No applicable overload of java.lang.Runnable for (...any)
 def x = java.lang.NoSuchClassHere()
 ```
 
-```error
-java.lang.NoSuchClassHere is not callable
+```diagnostic
+error[E0214]: java.lang.NoSuchClassHere is not callable
+  --> <input>:1:9
+   |
+ 1 | def x = java.lang.NoSuchClassHere()
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Non-java package root, static inner classes, null argument, and java.sql

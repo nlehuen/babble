@@ -22,8 +22,12 @@ s.v = 99
 println("ESCAPE:" + fc.v)
 ```
 
-```error
-Cannot transfer mut shared to const shared (bound method share)
+```diagnostic
+error[E0312]: Cannot transfer mut shared to const shared (bound method share)
+  --> <input>:7:9
+   |
+ 7 | def f = s.share
+   |         ^^^^^^^
 ```
 
 ## Selecting bound fn shared method on const borrowed parameter escapes borrowed receiver
@@ -43,8 +47,12 @@ u.v = 99
 println("ESCAPE:" + fb.v)
 ```
 
-```error
-Cannot transfer const borrowed to const shared (bound method share)
+```diagnostic
+error[E0306]: Cannot transfer const borrowed to const shared (bound method share)
+  --> <input>:6:13
+   |
+ 6 |     def f = b.share
+   |             ^^^^^^^
 ```
 
 ## Non-mut bound method on mut shared receiver gets const shared capability
@@ -61,8 +69,12 @@ s.v = 99
 println("ESCAPE:" + f())
 ```
 
-```error
-Cannot transfer mut shared to const shared (local f)
+```diagnostic
+error[E0312]: Cannot transfer mut shared to const shared (local f)
+  --> <input>:7:1
+   |
+ 7 | def f: shared fn (): int = s.get
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Variable compound assignment stores mut shared operator result into var shared Item
@@ -80,8 +92,12 @@ g.v = 99
 println("ESCAPE:" + x.v)
 ```
 
-```error
-Cannot transfer mut shared to const shared (variable x)
+```diagnostic
+error[E0312]: Cannot transfer mut shared to const shared (variable x)
+  --> <input>:8:1
+   |
+ 8 | x += 1
+   | ^^^^^^
 ```
 
 ## Field compound assignment stores mut shared operator result into const shared field
@@ -100,8 +116,12 @@ g.v = 99
 println("ESCAPE:" + fb.v)
 ```
 
-```error
-Cannot transfer mut shared to const shared (field .f)
+```diagnostic
+error[E0312]: Cannot transfer mut shared to const shared (field .f)
+  --> <input>:8:1
+   |
+ 8 | h.f += 1
+   | ^^^^^^^^
 ```
 
 ## Function default argument launders mut shared global into const shared parameter
@@ -115,8 +135,12 @@ gm.v = 99
 println("ESCAPE:" + fb.v)
 ```
 
-```error
-Cannot transfer mut borrowed to const shared (default value for parameter x)
+```diagnostic
+error[E0306]: Cannot transfer mut borrowed to const shared (default value for parameter x)
+  --> <input>:3:41
+   |
+ 3 | def leak = fn volatile (x: shared Box = gm): shared Box -> (x)
+   |                                         ^^
 ```
 
 ## Primary constructor default argument launders mut shared global into const shared field
@@ -131,8 +155,12 @@ g.v = 99
 println("ESCAPE:" + fb.v)
 ```
 
-```error
-Cannot transfer mut shared to const shared (default value for parameter f)
+```diagnostic
+error[E0312]: Cannot transfer mut shared to const shared (default value for parameter f)
+  --> <input>:3:32
+   |
+ 3 | def Hold = class (def f: Box = g)
+   |                                ^
 ```
 
 ## Unannotated local captured by closure upgrades const borrowed init to const shared
@@ -153,8 +181,34 @@ s.v = 99
 println("ESCAPE:" + fb.v)
 ```
 
-```error
-Function leak violates deterministic guarantee: mark function as volatile (or io)
+```diagnostic
+error[E0302]: Function leak violates deterministic guarantee: mark function as volatile (or io)
+  --> <input>:3:12
+   |
+ 3 | | def leak = fn (m: mut shared Box): shared Box -> (
+ 4 | |     def v = id(m)
+ 5 | |     def keep = fn (): int -> (v.v)
+ 6 | |     def _ = keep
+ 7 | |     v
+ 8 | | )
+   | |^
+
+error[E0306]: Cannot transfer const borrowed to const shared (return)
+  --> <input>:3:50
+   |
+ 3 | | def leak = fn (m: mut shared Box): shared Box -> (
+ 4 | |     def v = id(m)
+ 5 | |     def keep = fn (): int -> (v.v)
+ 6 | |     def _ = keep
+ 7 | |     v
+ 8 | | )
+   | |^
+
+error[E0302]: Function keep violates deterministic guarantee: mark function as volatile (or io)
+  --> <input>:5:16
+   |
+ 5 |     def keep = fn (): int -> (v.v)
+   |                ^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Generic class method returning shared T launders mut shared Box to const shared
@@ -172,8 +226,12 @@ s.v = 99
 println("ESCAPE:" + fb.v)
 ```
 
-```error
-Cannot transfer mut shared to const shared (local fb)
+```diagnostic
+error[E0312]: Cannot transfer mut shared to const shared (local fb)
+  --> <input>:8:1
+   |
+ 8 | def fb: shared Box = c.leak()
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Generic record constructor returns const unique when instantiated with mut Box
@@ -190,8 +248,12 @@ s.v = 99
 println("ESCAPE:" + fb.v)
 ```
 
-```error
-Cannot freeze named binding without freeze(move(...)): expected const shared, got mut unique
+```diagnostic
+error[E0312]: Cannot freeze named binding without freeze(move(...)): expected const shared, got mut unique
+  --> <input>:6:1
+   |
+ 6 | def fw: shared Wrap of mut Box = w
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Generic record with nullable T? field is treated as deeply immutable even for mut Box
@@ -207,8 +269,12 @@ s.v = 99
 println("ESCAPE:" + fb.v)
 ```
 
-```error
-Cannot freeze: reaches a non-unique value
+```diagnostic
+error[E0312]: Cannot freeze: reaches a non-unique value
+  --> <input>:5:1
+   |
+ 5 | def o: shared Opt of mut Box = Opt of mut Box (s)
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Generic record with explicit mut T field is treated as deeply immutable on shared Box
@@ -224,8 +290,12 @@ s.v = 99
 println("ESCAPE:" + fb.v)
 ```
 
-```error
-Cannot freeze: reaches a non-unique value
+```diagnostic
+error[E0312]: Cannot freeze: reaches a non-unique value
+  --> <input>:5:1
+   |
+ 5 | def h: shared Hold of shared Box = Hold of shared Box (s)
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Record containing a generic record instantiated with mut Box is treated as deeply immutable
@@ -244,8 +314,12 @@ s.v = 99
 println("ESCAPE:" + fb.v)
 ```
 
-```error
-Cannot implicitly freeze named binding w; use freeze(move(w))
+```diagnostic
+error[E0201]: Cannot implicitly freeze named binding w; use freeze(move(w))
+  --> <input>:7:15
+   |
+ 7 | def o = Outer(w)
+   |               ^
 ```
 
 ## Class implementing const shared interface field with mut shared field launders mut to const
@@ -263,8 +337,12 @@ s.v = 99
 println("ESCAPE:" + fb.v)
 ```
 
-```error
-Type error: member f has capability mut shared, expected const shared
+```diagnostic
+error[E0312]: Type error: member f has capability mut shared, expected const shared
+  --> <input>:3:16
+   |
+ 3 | def C = class (def f: mut Box) implements I
+   |                ^^^^^^^^^^^^^^
 ```
 
 ## Class implementing fn mut shared interface method with fn shared launders mut shared this
@@ -283,8 +361,12 @@ s.v = 99
 println("ESCAPE:" + (fi as C).v)
 ```
 
-```error
-Type error: expected mut shared (): shared I, got shared (): shared I
+```diagnostic
+error[E0312]: Type error: expected mut shared (): shared I, got shared (): shared I
+  --> <input>:4:5
+   |
+ 4 |     def share = fn shared (): shared I -> (this)
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Breaking a mut shared value out of while launders it to const shared
@@ -298,8 +380,12 @@ s.v = 99
 println("ESCAPE:" + fb.v)
 ```
 
-```error
-Cannot transfer mut shared to const shared (local fb)
+```diagnostic
+error[E0312]: Cannot transfer mut shared to const shared (local fb)
+  --> <input>:4:1
+   |
+ 4 | def fb: shared Box = (while true do (break s))!
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Breaking a mut shared value out of for launders it to const shared
@@ -313,8 +399,12 @@ s.v = 99
 println("ESCAPE:" + fb.v)
 ```
 
-```error
-Cannot transfer mut shared to const shared (local fb)
+```diagnostic
+error[E0312]: Cannot transfer mut shared to const shared (local fb)
+  --> <input>:4:1
+   |
+ 4 | def fb: shared Box = (for i in 0..1 do (break s))!
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Sequence destructure rest slice of frozen list of mut Box exposes elements as mut shared
@@ -330,8 +420,14 @@ leaked.v = 99
 println("ESCAPE:" + fxs.get(1).v)
 ```
 
-```error
-Cannot transfer const borrowed to mut shared (local leaked)
+```diagnostic
+error[E0306]: Cannot transfer const borrowed to mut shared (local leaked)
+  --> <input>:4:1
+   |
+ 4 | | def leaked: mut shared Box = match fxs
+ 5 | |     case is list(def h, ...def rest) then (rest.get(0))
+ 6 | |     else (Box(0))
+   | |^
 ```
 
 ## Nested closure capturing outer mut shared parameter gets const shared capability
@@ -351,8 +447,14 @@ s.v = 99
 println("ESCAPE:" + f())
 ```
 
-```error
-Cannot transfer mut shared to const shared (return)
+```diagnostic
+error[E0312]: Cannot transfer mut shared to const shared (return)
+  --> <input>:3:52
+   |
+ 3 | |     def mid = fn (): shared fn volatile (): int -> (
+ 4 | |         fn volatile (): int -> (m.v)
+ 5 | |     )
+   | |^
 ```
 
 ## Local class capturing outer borrowed parameter escapes when constructed in nested helper
@@ -366,11 +468,15 @@ def leak = fn (b: Box): shared any -> (
 )
 def b = Box(42)
 def escaped: shared any = leak(b)
-println("ESCAPE:" + (escaped != null))
+println("ESCAPE:" + escaped)
 ```
 
-```error
-Cannot transfer const borrowed to const shared (return)
+```diagnostic
+error[E0306]: Cannot transfer const borrowed to const shared (return)
+  --> <input>:4:37
+   |
+ 4 |     def make = fn (): shared any -> (View())
+   |                                     ^^^^^^^^
 ```
 
 ## Local class capturing outer mut shared parameter becomes const shared in nested helper
@@ -390,8 +496,12 @@ s.v = 99
 println("ESCAPE:" + r.read())
 ```
 
-```error
-Cannot transfer mut shared to const shared (return)
+```diagnostic
+error[E0312]: Cannot transfer mut shared to const shared (return)
+  --> <input>:5:40
+   |
+ 5 |     def make = fn (): shared Reader -> (View())
+   |                                        ^^^^^^^^
 ```
 
 ## Local object capturing outer mut shared parameter becomes const shared in nested helper
@@ -412,8 +522,14 @@ s.v = 99
 println("ESCAPE:" + r.read())
 ```
 
-```error
-Cannot transfer mut shared to const shared (return)
+```diagnostic
+error[E0312]: Cannot transfer mut shared to const shared (return)
+  --> <input>:4:40
+   |
+ 4 | |     def make = fn (): shared Reader -> (
+ 5 | |         object implements Reader (def read = fn (): int -> (m.v))
+ 6 | |     )
+   | |^
 ```
 
 ## Object literal def field accepts mut shared into const shared slot
@@ -428,8 +544,12 @@ s.v = 99
 println("ESCAPE:" + fb.v)
 ```
 
-```error
-Cannot transfer mut shared to const shared (field f)
+```diagnostic
+error[E0312]: Cannot transfer mut shared to const shared (field f)
+  --> <input>:4:17
+   |
+ 4 | def o = object (def f: Box = s)
+   |                 ^^^^^^^^^^^^^^
 ```
 
 ## Operator method with shared parameter accepts mut shared operand
@@ -449,8 +569,12 @@ s.v = 99
 println("ESCAPE:" + fb.v)
 ```
 
-```error
-Cannot transfer mut shared to const shared (parameter of operator method plus)
+```diagnostic
+error[E0124]: Cannot transfer mut shared to const shared (parameter of operator method plus)
+  --> <input>:9:19
+   |
+ 9 | def _ = Item(0) + s
+   |                   ^
 ```
 
 ## Operator method with fn shared receiver accepts mut shared left operand
@@ -470,8 +594,12 @@ s.v = 99
 println("ESCAPE:" + fb.v)
 ```
 
-```error
-Cannot transfer mut shared to const shared (receiver of operator method plus)
+```diagnostic
+error[E0124]: Cannot transfer mut shared to const shared (receiver of operator method plus)
+  --> <input>:9:9
+   |
+ 9 | def _ = s + 1
+   |         ^^^^^
 ```
 
 ## Assigning mut shared into module-level var shared Box skips checkTransfer
@@ -489,8 +617,12 @@ s.v = 99
 println("ESCAPE:" + fb.v)
 ```
 
-```error
-Cannot transfer mut shared to const shared (variable g)
+```diagnostic
+error[E0312]: Cannot transfer mut shared to const shared (variable g)
+  --> <input>:4:51
+   |
+ 4 | def smuggle = fn io (m: mut shared Box): null -> (g = m; null)
+   |                                                   ^^^^^
 ```
 
 ## Assigning mut shared into frame-outer var shared Box from closure skips checkTransfer
@@ -511,8 +643,12 @@ def run = fn io (): int -> (
 println("ESCAPE:" + run())
 ```
 
-```error
-Cannot transfer mut shared to const shared (variable hold)
+```diagnostic
+error[E0312]: Cannot transfer mut shared to const shared (variable hold)
+  --> <input>:7:34
+   |
+ 7 |     def put = fn io (): null -> (hold = s; null)
+   |                                  ^^^^^^^^
 ```
 
 ## Unannotated static def initialized with mut shared global reads as const shared
@@ -528,8 +664,12 @@ g.v = 99
 println("ESCAPE:" + fb.v)
 ```
 
-```error
-Cannot transfer mut shared to const shared (local fb)
+```diagnostic
+error[E0312]: Cannot transfer mut shared to const shared (local fb)
+  --> <input>:6:1
+   |
+ 6 | def fb: shared Box = Holder.b
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Throwing and catching a const shared Box unfreezes it and triggers S0 -O2 wrong code
@@ -548,8 +688,12 @@ def m: mut shared Box = try (throw fb) catch e: Box (e)
 println(test(fb, m))
 ```
 
-```error
-Cannot transfer const shared to mut shared (local m)
+```diagnostic
+error[E0312]: Cannot transfer const shared to mut shared (local m)
+  --> <input>:10:1
+   |
+10 | def m: mut shared Box = try (throw fb) catch e: Box (e)
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Throwing and catching a const borrowed parameter escapes it as mut shared
@@ -566,8 +710,14 @@ m.v = 99
 println("ESCAPE:" + fb.v)
 ```
 
-```error
-Cannot transfer const borrowed to mut shared (return)
+```diagnostic
+error[E0306]: Cannot transfer const borrowed to mut shared (return)
+  --> <input>:2:45
+   |
+ 2 | | def escape = fn (b: Box): mut shared Box -> (
+ 3 | |     try (throw b) catch e: Box (e)
+ 4 | | )
+   | |^
 ```
 
 ## Moving a unique list while it is an in-flight argument triggers S0 FBIP reuse corruption
@@ -584,8 +734,12 @@ def xs = list of int (1, 2)
 println(clash(xs, list of int (from: move(xs))))
 ```
 
-```error
-Cannot move xs: value is borrowed by an in-flight expression operand
+```diagnostic
+error[E0306]: Cannot move xs: value is borrowed by an in-flight expression operand
+  --> <input>:9:43
+   |
+ 9 | println(clash(xs, list of int (from: move(xs))))
+   |                                           ^^
 ```
 
 ## Sequence destructure rest slice of borrowed list of mut Box stays const borrowed
@@ -600,22 +754,36 @@ def bad = fn (xs: list of mut Box): mut shared Box -> (
 discard(bad)
 ```
 
-```error
-Cannot transfer const borrowed to mut shared (return)
+```diagnostic
+error[E0306]: Cannot transfer const borrowed to mut shared (return)
+  --> <input>:2:55
+   |
+ 2 | | def bad = fn (xs: list of mut Box): mut shared Box -> (
+ 3 | |     match xs
+ 4 | |         case is list(def h, ...def rest) then (rest.get(0))
+ 5 | |         else (Box(0))
+ 6 | | )
+   | |^
 ```
 
 ## Breaking const borrowed value out of while loop cannot escape as shared
 
 ```babble
 # skip babblebabble, interpreter-lean: expects a front-end error
-def bad = fn (b: Box): shared Box -> (
+def bad = fn (b: Box): shared Box? -> (
     while true do (break b)
 )
 discard(bad)
 ```
 
-```error
-Cannot transfer const borrowed to const shared (return)
+```diagnostic
+error[E0306]: Cannot transfer const borrowed to const shared (return)
+  --> <input>:2:39
+   |
+ 2 | | def bad = fn (b: Box): shared Box? -> (
+ 3 | |     while true do (break b)
+ 4 | | )
+   | |^
 ```
 
 ## Selecting bound mut shared method on const shared receiver is rejected
@@ -629,8 +797,18 @@ def fc: shared C = freeze(C(1))
 def _ = fc.bump
 ```
 
-```error
-Cannot call mut method on const shared value
+```diagnostic
+error[E0312]: Cannot call mut method on const shared value
+  --> <input>:6:9
+   |
+ 6 | def _ = fc.bump
+   |         ^^^^^^^
+
+error[E0312]: Cannot transfer const shared to mut shared (bound method bump)
+  --> <input>:6:9
+   |
+ 6 | def _ = fc.bump
+   |         ^^^^^^^
 ```
 
 ## Selecting overloaded bound method with shared alternative on borrowed receiver is rejected
@@ -647,8 +825,12 @@ def bad = fn (c: C) -> (def _ = c.f; ())
 discard(bad)
 ```
 
-```error
-Cannot transfer const borrowed to const shared (bound method f)
+```diagnostic
+error[E0306]: Cannot transfer const borrowed to const shared (bound method f)
+  --> <input>:8:33
+   |
+ 8 | def bad = fn (c: C) -> (def _ = c.f; ())
+   |                                 ^^^
 ```
 
 ## Selecting overloaded bound mut method on borrowed parameter is rejected
@@ -665,8 +847,12 @@ def bad = fn (c: C) -> (def _ = c.f; ())
 discard(bad)
 ```
 
-```error
-Cannot call mut method on const borrowed value
+```diagnostic
+error[E0306]: Cannot call mut method on const borrowed value
+  --> <input>:8:33
+   |
+ 8 | def bad = fn (c: C) -> (def _ = c.f; ())
+   |                                 ^^^
 ```
 
 ## Selecting overloaded bound mut method on mut parameter typechecks cleanly
@@ -694,8 +880,12 @@ def H = class () static (
 discard(H.put)
 ```
 
-```error
-Cannot transfer mut shared to const shared (static member slot)
+```diagnostic
+error[E0312]: Cannot transfer mut shared to const shared (static member slot)
+  --> <input>:4:45
+   |
+ 4 |     def put = fn io (m: mut shared Box) -> (this.slot = m; ())
+   |                                             ^^^^^^^^^^^^^
 ```
 
 ## Reading field through intersection type and record preserves mutability and determinism
@@ -719,8 +909,12 @@ if a is list then (a.add(42))
 println(xs.get(1).length())
 ```
 
-```error
-No applicable overload of java.util.List.add for (int)
+```diagnostic
+error[E0221]: No applicable overload of java.util.List.add for (int)
+  --> <input>:4:20
+   |
+ 4 | if a is list then (a.add(42))
+   |                    ^^^^^^^^^
 ```
 
 ## Negated raw `is list` narrowing in else branch must downgrade mutability
@@ -733,8 +927,12 @@ if not (a is list) then (()) else (a.add(42))
 println(xs.get(1).length())
 ```
 
-```error
-No applicable overload of java.util.List.add for (int)
+```diagnostic
+error[E0221]: No applicable overload of java.util.List.add for (int)
+  --> <input>:4:36
+   |
+ 4 | if not (a is list) then (()) else (a.add(42))
+   |                                    ^^^^^^^^^
 ```
 
 ## Double-negated raw `is list` narrowing must downgrade mutability
@@ -747,8 +945,12 @@ if not (not (a is list)) then (a.add(42))
 println(xs.get(1).length())
 ```
 
-```error
-No applicable overload of java.util.List.add for (int)
+```diagnostic
+error[E0221]: No applicable overload of java.util.List.add for (int)
+  --> <input>:4:32
+   |
+ 4 | if not (not (a is list)) then (a.add(42))
+   |                                ^^^^^^^^^
 ```
 
 ## Negated raw `is list` narrowing still allows const reads in else branch
@@ -773,8 +975,12 @@ c.v = 42
 println(b.v.length())
 ```
 
-```error
-Cannot assign to field .v through const borrowed reference
+```diagnostic
+error[E0306]: Cannot assign to field .v through const borrowed reference
+  --> <input>:6:1
+   |
+ 6 | c.v = 42
+   | ^^^^^^^^
 ```
 
 ## Class returning mut shared container of T must not be read-only covariant in T
@@ -792,8 +998,12 @@ def h = Holder of string (fn volatile (): mut shared list of string -> (ss))
 corrupt(h)
 ```
 
-```error
-Type error: expected Holder(any), got Holder(string)
+```diagnostic
+error[E0201]: Type error: expected Holder(any), got Holder(string)
+  --> <input>:10:9
+   |
+10 | corrupt(h)
+   |         ^
 ```
 
 ## While condition erased narrowing must downgrade array capability to const
@@ -809,8 +1019,12 @@ while a is array of any? do (
 println(arr.get(0).length())
 ```
 
-```error
-Cannot call mut method set on const borrowed value
+```diagnostic
+error[E0306]: Cannot call mut method set on const borrowed value
+  --> <input>:5:5
+   |
+ 5 |     a.set(0, null)
+   |     ^^^^^^^^^^^^^^
 ```
 
 ## Short-circuit `and` erased narrowing must downgrade array capability to const
@@ -823,8 +1037,12 @@ def _ = (a is array of any?) and (a.set(0, null); true)
 println(arr.get(0).length())
 ```
 
-```error
-Cannot call mut method set on const borrowed value
+```diagnostic
+error[E0306]: Cannot call mut method set on const borrowed value
+  --> <input>:4:35
+   |
+ 4 | def _ = (a is array of any?) and (a.set(0, null); true)
+   |                                   ^^^^^^^^^^^^^^
 ```
 
 ## Early-exit `if` erased narrowing must keep downgraded capability after branch
@@ -840,6 +1058,10 @@ poke(arr)
 println(arr.get(0).length())
 ```
 
-```error
-Cannot call mut method set on const borrowed value
+```diagnostic
+error[E0306]: Cannot call mut method set on const borrowed value
+  --> <input>:4:5
+   |
+ 4 |     a.set(0, null)
+   |     ^^^^^^^^^^^^^^
 ```

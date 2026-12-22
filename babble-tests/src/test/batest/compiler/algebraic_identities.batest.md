@@ -74,8 +74,12 @@ checkInt(-5, -10, -2, -55)
 checkInt(3, 6, 14, 33)
 ```
 
-```stderr
-Warning: Identical operands on '-' ('x')
+```diagnostic
+warning[W0013]: Identical operands on '-' ('x')
+  --> <input>:14:33
+   |
+14 |     assert((x - 0) + (0 - x) + (x - x) == 0)
+   |                                 ^^^^^ both operands of '-' are identical
 ```
 
 ```hir
@@ -121,8 +125,12 @@ checkLong(4L, 8L, 16L, 44L)
 checkLong(-2L, -4L, 4L, -22L)
 ```
 
-```stderr
-Warning: Identical operands on '-' ('lx')
+```diagnostic
+warning[W0013]: Identical operands on '-' ('lx')
+  --> <input>:14:37
+   |
+14 |     assert((lx - 0L) + (0L - lx) + (lx - lx) == 0L)
+   |                                     ^^^^^^^ both operands of '-' are identical
 ```
 
 ```hir

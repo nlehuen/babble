@@ -46,8 +46,12 @@ def calc = fn (a: int, b) -> ( Checked(a) / b )
 discard(calc(10, "two"))
 ```
 
-```error
-Type error: expected int, got string
+```diagnostic
+error[E0201]: Type error: expected int, got string
+  --> <input>:10:45
+   |
+10 | def calc = fn (a: int, b) -> ( Checked(a) / b )
+   |                                             ^
 ```
 
 ## Case 4
@@ -90,9 +94,18 @@ assert(two != three)
 assert(two != three)
 ```
 
-```stderr
-Warning: Self-comparison using '<=' ('two')
-Warning: Self-comparison using '==' ('two')
+```diagnostic
+warning[W0013]: Self-comparison using '<=' ('two')
+  --> <input>:15:8
+   |
+15 | assert(two <= two)
+   |        ^^^^^^^^^^ both sides of '<=' are identical
+
+warning[W0013]: Self-comparison using '==' ('two')
+  --> <input>:18:8
+   |
+18 | assert(two == two)
+   |        ^^^^^^^^^^ both sides of '==' are identical
 ```
 
 ## Error: Integer out of range: 99999999999
@@ -102,8 +115,14 @@ Warning: Self-comparison using '==' ('two')
 def x = 99999999999
 ```
 
-```error
-Integer out of range: 99999999999
+```diagnostic
+error[E0238]: Integer out of range: 99999999999
+  --> <input>:10:9
+   |
+10 | def x = 99999999999
+   |         ^^^^^^^^^^^
+   |
+   = help: append 'L' for a 64-bit long literal: 99999999999L
 ```
 
 ## Error: Integer out of range: -2147483649
@@ -113,8 +132,14 @@ Integer out of range: 99999999999
 def x = -2147483649
 ```
 
-```error
-Integer out of range: -2147483649
+```diagnostic
+error[E0238]: Integer out of range: -2147483649
+  --> <input>:10:9
+   |
+10 | def x = -2147483649
+   |         ^^^^^^^^^^^
+   |
+   = help: append 'L' for a 64-bit long literal: -2147483649L
 ```
 
 ## Compound assignment: +=, -=, *= keep int; /= widens int variable to double

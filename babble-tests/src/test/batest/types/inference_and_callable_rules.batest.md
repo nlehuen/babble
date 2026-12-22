@@ -47,8 +47,12 @@ assert(Local().greet(4) == 5 and Local.stat(6) == 12)
 export def C = class (x)
 ```
 
-```error
-Missing type: x
+```diagnostic
+error[E0202]: Missing type: x
+  --> <input>:8:23
+   |
+ 8 | export def C = class (x)
+   |                       ^
 ```
 
 ## Escaping class value with unannotated constructor parameter is rejected
@@ -60,8 +64,12 @@ def ref = C
 C(1)
 ```
 
-```error
-Missing type: x
+```diagnostic
+error[E0202]: Missing type: x
+  --> <input>:8:16
+   |
+ 8 | def C = class (x)
+   |                ^
 ```
 
 ## Exported class public unannotated method parameter is rejected
@@ -71,8 +79,12 @@ Missing type: x
 export def C = class () ( def m = fn (x) -> ( x ) )
 ```
 
-```error
-Missing type: x
+```diagnostic
+error[E0202]: Missing type: x
+  --> <input>:8:39
+   |
+ 8 | export def C = class () ( def m = fn (x) -> ( x ) )
+   |                                       ^
 ```
 
 ## Transitive Babble interface method requires parameter annotation
@@ -83,8 +95,12 @@ def C = class () implements IMid ( def greet = fn (x) -> ( x ) )
 C().greet(1)
 ```
 
-```error
-Missing type: x
+```diagnostic
+error[E0202]: Missing type: x
+  --> <input>:8:52
+   |
+ 8 | def C = class () implements IMid ( def greet = fn (x) -> ( x ) )
+   |                                                    ^
 ```
 
 ## Java interface method requires parameter annotation
@@ -97,8 +113,12 @@ def C = class () implements java.util.function.Function of (int, int) (
 C().apply(1)
 ```
 
-```error
-Missing type: x
+```diagnostic
+error[E0202]: Missing type: x
+  --> <input>:9:21
+   |
+ 9 |     def apply = fn (x) -> ( x )
+   |                     ^
 ```
 
 ## Unannotated inner helper infers enclosing function type parameter
@@ -120,8 +140,12 @@ def ok = helper(1)
 def bad of T = fn (x: T) -> ( helper(x) )
 ```
 
-```error
-Type error: expected int, got T
+```diagnostic
+error[E0201]: Type error: expected int, got T
+  --> <input>:10:38
+   |
+10 | def bad of T = fn (x: T) -> ( helper(x) )
+   |                                      ^
 ```
 
 ## Class type parameter is out of scope inside class static block helper
@@ -136,8 +160,12 @@ def C of T = class () (
 def ok = C.s(1)
 ```
 
-```error
-Type error: expected int, got T
+```diagnostic
+error[E0201]: Type error: expected int, got T
+  --> <input>:9:32
+   |
+ 9 |     def m = fn (x: T) -> ( C.s(x) )
+   |                                ^
 ```
 
 ## Overload expressions with non-literal functions, parenthesized selection, assignment, return, and anonymous call
@@ -160,8 +188,12 @@ assert(f(3) == 4 and ret()("a") == "a!" and anon == 10)
 def bad = overload (fn (x: int) -> ( x ), fn (s: string): string -> ( s ))
 ```
 
-```error
-Missing type: return type of overload alternative
+```diagnostic
+error[E0202]: Missing type: return type of overload alternative
+  --> <input>:8:21
+   |
+ 8 | def bad = overload (fn (x: int) -> ( x ), fn (s: string): string -> ( s ))
+   |                     ^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Non-function operand in overload expression is rejected
@@ -171,8 +203,12 @@ Missing type: return type of overload alternative
 def bad = overload (42, fn (s: string): string -> ( s ))
 ```
 
-```error
-Type error: expected function, got int
+```diagnostic
+error[E0201]: Type error: expected function, got int
+  --> <input>:8:21
+   |
+ 8 | def bad = overload (42, fn (s: string): string -> ( s ))
+   |                     ^^
 ```
 
 ## SAM resolution in union targets for flow and as casts
@@ -189,8 +225,12 @@ def u4 = f as (java.lang.Runnable | any)
 assert(u1 is java.lang.Runnable and not same(u2, null) and u3 is java.lang.Runnable and not same(u4, null))
 ```
 
-```stderr
-Warning: Redundant cast: any
+```diagnostic
+warning[W0004]: Redundant cast: any
+  --> <input>:12:10
+   |
+12 | def u4 = f as (java.lang.Runnable | any)
+   |          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Demoted SAM field satisfied by transitive Babble default still checks Babble interface type
@@ -202,8 +242,12 @@ def C = class () implements java.lang.Runnable, IDefRunChild (
 )
 ```
 
-```error
-Type error: expected (): null, got java.lang.Runnable | int
+```diagnostic
+error[E0201]: Type error: expected (): null, got java.lang.Runnable | int
+  --> <input>:9:5
+   |
+ 9 |     def run: java.lang.Runnable | int = fn () -> ( null )
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Demoted SAM field calling super reports super outside of a method
@@ -215,8 +259,12 @@ def C = class () implements IDefRunChild (
 )
 ```
 
-```error
-super outside of a method
+```diagnostic
+error[E0106]: super outside of a method
+  --> <input>:9:45
+   |
+ 9 |     def cb: java.lang.Runnable = fn () -> ( super.run() )
+   |                                             ^
 ```
 
 ## Contextual typing for rest-parameter lambda and union numeric return widening
@@ -247,8 +295,12 @@ assert(n == 1)
 for x: string in list of int(1) do ( x )
 ```
 
-```error
-Type error: expected string, got int
+```diagnostic
+error[E0201]: Type error: expected string, got int
+  --> <input>:8:8
+   |
+ 8 | for x: string in list of int(1) do ( x )
+   |        ^^^^^^
 ```
 
 ## Unsigned integer literal exceeding long range is rejected
@@ -258,8 +310,12 @@ Type error: expected string, got int
 def x: long = 99999999999999999999
 ```
 
-```error
-Out of long range: 99999999999999999999
+```diagnostic
+error[E0238]: Out of long range: 99999999999999999999
+  --> <input>:8:15
+   |
+ 8 | def x: long = 99999999999999999999
+   |               ^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Negated long literal exceeding long range is rejected
@@ -269,8 +325,12 @@ Out of long range: 99999999999999999999
 def x = -99999999999999999999L
 ```
 
-```error
-Out of long range: -99999999999999999999L
+```diagnostic
+error[E0238]: Out of long range: -99999999999999999999L
+  --> <input>:8:9
+   |
+ 8 | def x = -99999999999999999999L
+   |         ^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Negated float literal exceeding float range is rejected
@@ -280,8 +340,12 @@ Out of long range: -99999999999999999999L
 def x = -1e40f
 ```
 
-```error
-Out of float range: -1e40f
+```diagnostic
+error[E0232]: Out of float range: -1e40f
+  --> <input>:8:9
+   |
+ 8 | def x = -1e40f
+   |         ^^^^^^
 ```
 
 ## Double literal assigned to float exceeding float range is rejected
@@ -291,8 +355,12 @@ Out of float range: -1e40f
 def x: float = 1e40
 ```
 
-```error
-Out of float range: 1e40
+```diagnostic
+error[E0232]: Out of float range: 1e40
+  --> <input>:8:16
+   |
+ 8 | def x: float = 1e40
+   |                ^^^^
 ```
 
 ## Double literal exceeding double range is rejected
@@ -302,8 +370,12 @@ Out of float range: 1e40
 def x = 1e400
 ```
 
-```error
-Out of double range: 1e400
+```diagnostic
+error[E0232]: Out of double range: 1e400
+  --> <input>:8:9
+   |
+ 8 | def x = 1e400
+   |         ^^^^^
 ```
 
 ## Double literal with D suffix parses and evaluates

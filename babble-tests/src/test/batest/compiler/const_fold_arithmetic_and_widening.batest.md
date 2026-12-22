@@ -26,9 +26,18 @@ def f = fn (): bool -> (
 assert(f())
 ```
 
-```stderr
-Warning: Self-comparison using '==' ('b1')
-Warning: Self-comparison using '!=' ('b1')
+```diagnostic
+warning[W0013]: Self-comparison using '==' ('b1')
+  --> <input>:6:37
+   |
+ 6 |     ((b1 == b2) or (b1 != b2)) and (b1 == b1) and not (b1 != b1) and
+   |                                     ^^^^^^^^ both sides of '==' are identical
+
+warning[W0013]: Self-comparison using '!=' ('b1')
+  --> <input>:6:56
+   |
+ 6 |     ((b1 == b2) or (b1 != b2)) and (b1 == b1) and not (b1 != b1) and
+   |                                                        ^^^^^^^^ both sides of '!=' are identical
 ```
 
 ```hir

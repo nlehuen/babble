@@ -56,8 +56,24 @@ def outer = fn calling f (f: fn (): int): int -> (
 outer(pwn)
 ```
 
-```error
-Type error: expected (): int, got io (): int
+```diagnostic
+error[E0311]: Type error: expected (): int, got io (): int
+  --> <input>:9:13
+   |
+ 9 |             def run = fn (): int -> ((fn (): int -> (f()))())
+   |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[E0301]: Function run violates pure guarantee (performs I/O or external mutation): mark function as io
+  --> <input>:9:23
+   |
+ 9 |             def run = fn (): int -> ((fn (): int -> (f()))())
+   |                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[E0301]: Function violates pure guarantee (performs I/O or external mutation): mark function as io
+  --> <input>:9:39
+   |
+ 9 |             def run = fn (): int -> ((fn (): int -> (f()))())
+   |                                       ^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Compound assignment evaluates receiver once before RHS
@@ -197,8 +213,24 @@ def f = fn io (b: shared Box): int -> (
 println(f(freeze(Box())))
 ```
 
-```error
-Cannot call mut method on const shared value
+```diagnostic
+error[E0312]: Cannot call mut method on const shared value
+  --> <input>:6:13
+   |
+ 6 |     def m = b.bump
+   |             ^^^^^^
+
+error[E0303]: Cannot mutate parameter b (bound mut method m): mark parameter as mut b
+  --> <input>:7:5
+   |
+ 7 |     m()
+   |     ^^^
+
+error[E0312]: Cannot call mut method on const shared value
+  --> <input>:7:5
+   |
+ 7 |     m()
+   |     ^^^
 ```
 
 ## Operator method `mut` receiver on frozen union value is rejected
@@ -216,8 +248,12 @@ def f = fn (flag: bool): int -> (
 println(f(false))
 ```
 
-```error
-Cannot call mut method plus on const borrowed value
+```diagnostic
+error[E0306]: Cannot call mut method plus on const borrowed value
+  --> <input>:7:5
+   |
+ 7 |     a + 2
+   |     ^^^^^
 ```
 
 ## Operator method `mut` receiver and `mut` parameter reject same-alias argument
@@ -232,8 +268,12 @@ def a = Acc()
 println(a + a)
 ```
 
-```error
-Exclusivity error: mut target a aliases argument a
+```diagnostic
+error[E0306]: Exclusivity error: mut target a aliases argument a
+  --> <input>:6:13
+   |
+ 6 | println(a + a)
+   |             ^
 ```
 
 ## Operator method `unique` parameter rejects shared non-unique argument
@@ -251,8 +291,12 @@ def alias = b
 println(s + b)
 ```
 
-```error
-Argument for unique parameter of operator method plus must be unique
+```diagnostic
+error[E0124]: Argument for unique parameter of operator method plus must be unique
+  --> <input>:9:13
+   |
+ 9 | println(s + b)
+   |             ^
 ```
 
 ## Operator method `unique` parameter consumes unique local
@@ -323,8 +367,18 @@ def bad = fn (b: Box): int -> (Sink() + b)
 println(bad(Box(1)))
 ```
 
-```error
-Borrowed parameter b escapes via operator method plus: mark parameter as shared b
+```diagnostic
+error[E0124]: Borrowed parameter b escapes via operator method plus: mark parameter as shared b
+  --> <input>:6:32
+   |
+ 6 | def bad = fn (b: Box): int -> (Sink() + b)
+   |                                ^^^^^^^^^^
+
+error[E0124]: Argument for unique parameter of operator method plus must be unique
+  --> <input>:6:41
+   |
+ 6 | def bad = fn (b: Box): int -> (Sink() + b)
+   |                                         ^
 ```
 
 ## Terminating recursion with match record destructuring pattern
@@ -413,8 +467,12 @@ def f = fn (x: any): int -> (
 assert(f(array.of("ab")) == 2)
 ```
 
-```stderr
-Warning: Unchecked cast: array of string
+```diagnostic
+warning[W0003]: Unchecked cast: array of string
+  --> <input>:3:10
+   |
+ 3 |     case def a: array of string then (a.get(0).length())
+   |          ^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## An is pattern from any warns that the array element nullness is unchecked (BIP032 round 29)
@@ -430,8 +488,12 @@ def f = fn (x: any): int -> (
 assert(f(array.of("ab")) == 2)
 ```
 
-```stderr
-Warning: Unchecked cast: array of string
+```diagnostic
+warning[W0003]: Unchecked cast: array of string
+  --> <input>:3:10
+   |
+ 3 |     case is array of string then (x.get(0).length())
+   |          ^^^^^^^^^^^^^^^^^^
 ```
 
 ## A binding type pattern on an array of string? scrutinee warns that the narrowing is unchecked (BIP032 round 29)
@@ -447,8 +509,12 @@ def f = fn (x: array of string?): int -> (
 assert(f((array of string?).of("ab")) == 2)
 ```
 
-```stderr
-Warning: Unchecked cast: array of string
+```diagnostic
+warning[W0003]: Unchecked cast: array of string
+  --> <input>:3:10
+   |
+ 3 |     case def a: array of string then (a.get(0).length())
+   |          ^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## A nested binding in a record destructuring pattern warns that the narrowing is unchecked (BIP032 round 29)
@@ -465,8 +531,12 @@ def f = fn (r: R): int -> (
 assert(f(R(array.of("ab"))) == 2)
 ```
 
-```stderr
-Warning: Unchecked cast: array of string
+```diagnostic
+warning[W0003]: Unchecked cast: array of string
+  --> <input>:4:15
+   |
+ 4 |     case is R(def a: array of string) then (a.get(0).length())
+   |               ^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## A binding type pattern to array of any warns that the element nullness is unchecked (BIP032 round 29)
@@ -485,6 +555,10 @@ def f = fn (x: any): string -> (
 assert(f(array.of("ab")) == "s")
 ```
 
-```stderr
-Warning: Unchecked cast: array of any
+```diagnostic
+warning[W0003]: Unchecked cast: array of any
+  --> <input>:4:10
+   |
+ 4 |     case def a: array of any then (g(a.get(0)))
+   |          ^^^^^^^^^^^^^^^^^^^
 ```

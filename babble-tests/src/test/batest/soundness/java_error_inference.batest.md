@@ -14,8 +14,34 @@ def f = fn nothrow (xs: array of Bad): int -> (
 )
 ```
 
-```error
-Function f declared nothrow violates nothrow guarantee
+```diagnostic
+error[E0301]: Function f violates pure guarantee (performs I/O or external mutation): mark function as io
+  --> <input>:4:9
+   |
+ 4 | | def f = fn nothrow (xs: array of Bad): int -> (
+ 5 | |     try (java.util.Arrays.sort(xs); 0) catch e (1)
+ 6 | | )
+   | |^
+
+error[E0307]: Function f declared nothrow violates nothrow guarantee
+  --> <input>:4:9
+   |
+ 4 | | def f = fn nothrow (xs: array of Bad): int -> (
+ 5 | |     try (java.util.Arrays.sort(xs); 0) catch e (1)
+ 6 | | )
+   | |^
+
+error[E0304]: Borrowed parameter xs escapes via Java call argument: mark parameter as shared xs
+  --> <input>:5:32
+   |
+ 5 |     try (java.util.Arrays.sort(xs); 0) catch e (1)
+   |                                ^^
+
+error[E0306]: Cannot pass const borrowed value to mut shared parameter
+  --> <input>:5:32
+   |
+ 5 |     try (java.util.Arrays.sort(xs); 0) catch e (1)
+   |                                ^^
 ```
 
 ## HashMap.put calling a Babble hashCode that throws Error is not nothrow
@@ -31,8 +57,15 @@ def f = fn nothrow (): int -> (
 )
 ```
 
-```error
-Function f declared nothrow violates nothrow guarantee
+```diagnostic
+error[E0307]: Function f declared nothrow violates nothrow guarantee
+  --> <input>:4:9
+   |
+ 4 | | def f = fn nothrow (): int -> (
+ 5 | |     def m = java.util.HashMap of (Key, int) ()
+ 6 | |     try (m.put(Key(), 1); 0) catch e (1)
+ 7 | | )
+   | |^
 ```
 
 ## String.valueOf calling a Babble toString that throws Error is not nothrow
@@ -47,8 +80,22 @@ def f = fn nothrow (): string -> (
 )
 ```
 
-```error
-Function f declared nothrow violates nothrow guarantee
+```diagnostic
+error[E0302]: Function f violates deterministic guarantee: mark function as volatile (or io)
+  --> <input>:4:9
+   |
+ 4 | | def f = fn nothrow (): string -> (
+ 5 | |     try (java.lang.String.valueOf(Evil())) catch e ("caught")
+ 6 | | )
+   | |^
+
+error[E0307]: Function f declared nothrow violates nothrow guarantee
+  --> <input>:4:9
+   |
+ 4 | | def f = fn nothrow (): string -> (
+ 5 | |     try (java.lang.String.valueOf(Evil())) catch e ("caught")
+ 6 | | )
+   | |^
 ```
 
 ## Optional.map calling a Babble function that throws Error is not nothrow
@@ -60,8 +107,34 @@ def f = fn nothrow (g: fn (x: int): int): int -> (
 )
 ```
 
-```error
-Function f declared nothrow violates nothrow guarantee
+```diagnostic
+error[E0301]: Function f violates pure guarantee (performs I/O or external mutation): mark function as io
+  --> <input>:1:9
+   |
+ 1 | | def f = fn nothrow (g: fn (x: int): int): int -> (
+ 2 | |     try (java.util.Optional.of(1).map(g); 0) catch e (1)
+ 3 | | )
+   | |^
+
+error[E0307]: Function f declared nothrow violates nothrow guarantee
+  --> <input>:1:9
+   |
+ 1 | | def f = fn nothrow (g: fn (x: int): int): int -> (
+ 2 | |     try (java.util.Optional.of(1).map(g); 0) catch e (1)
+ 3 | | )
+   | |^
+
+error[E0304]: Borrowed parameter g escapes via Java call argument: mark parameter as shared g
+  --> <input>:2:39
+   |
+ 2 |     try (java.util.Optional.of(1).map(g); 0) catch e (1)
+   |                                       ^
+
+error[E0306]: Cannot pass const borrowed value to non-borrow Java parameter
+  --> <input>:2:39
+   |
+ 2 |     try (java.util.Optional.of(1).map(g); 0) catch e (1)
+   |                                       ^
 ```
 
 ## Untyped catch around Math.floorDiv, which throws only ArithmeticException, is nothrow

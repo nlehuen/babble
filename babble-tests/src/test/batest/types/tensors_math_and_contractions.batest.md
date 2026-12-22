@@ -29,8 +29,12 @@ def b = (tensor of (float, 2)).ones()
 def bad = a + b
 ```
 
-```error
-Tensor dtype mismatch: bfloat16 vs float (use .cast of bfloat16 ())
+```diagnostic
+error[E0242]: Tensor dtype mismatch: bfloat16 vs float (use .cast of bfloat16 ())
+  --> <input>:3:11
+   |
+ 3 | def bad = a + b
+   |           ^^^^^
 ```
 
 ## Explicit cast enables cross-dtype arithmetic
@@ -69,8 +73,12 @@ def b = (tensor of (float, 3)).ones()
 def bad = a + b
 ```
 
-```error
-Tensor shape mismatch: cannot broadcast (3, 1) and (3) (use .broadcast of (...) () explicitly)
+```diagnostic
+error[E0240]: Tensor shape mismatch: cannot broadcast (3, 1) and (3) (use .broadcast of (...) () explicitly)
+  --> <input>:3:11
+   |
+ 3 | def bad = a + b
+   |           ^^^^^
 ```
 
 ## Elementwise comparisons, math ufuncs, clamp, where, and gather
@@ -128,8 +136,12 @@ def b = (tensor of (float, 4, 2)).ones()
 def bad = tensor.einsum("mk,kn->mn", a, b)
 ```
 
-```error
-Einsum subscript 'k' dimension mismatch: 3 vs 4
+```diagnostic
+error[E0201]: Einsum subscript 'k' dimension mismatch: 3 vs 4
+  --> <input>:3:11
+   |
+ 3 | def bad = tensor.einsum("mk,kn->mn", a, b)
+   |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Matmul conflicting inner axis label is rejected
@@ -140,6 +152,10 @@ def w = (tensor of (float, proj: 4, out: 3)).ones()
 def bad = x.matmul(w)
 ```
 
-```error
-matmul inner axis label mismatch: 'd' vs 'proj'
+```diagnostic
+error[E0201]: matmul inner axis label mismatch: 'd' vs 'proj'
+  --> <input>:3:11
+   |
+ 3 | def bad = x.matmul(w)
+   |           ^^^^^^^^^^^
 ```

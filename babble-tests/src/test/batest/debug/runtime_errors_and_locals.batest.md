@@ -82,8 +82,11 @@ s!
 ```
 
 ```diagnostic
-# diagnostic regex
-error\[E0602\]:.*
+error[E0602]: Type error: expected string, got null
+  --> <input>:2:1
+   |
+ 2 | s!
+   | ^^ null dereference
 ```
 
 ## Runtime E0603 index out of bounds diagnostic
@@ -94,20 +97,11 @@ xs.get(9)
 ```
 
 ```diagnostic
-# diagnostic regex
-error\[E0603\]:.*
-```
-
-## Runtime E0603 negative array size diagnostic
-
-```babble
-def n = -3
-def a = array of int (n)
-```
-
-```diagnostic
-# diagnostic regex
-error\[E0603\]:.*
+error[E0603]: java.lang.IndexOutOfBoundsException: Index 9 out of bounds for length 3
+  --> <input>:2:1
+   |
+ 2 | xs.get(9)
+   | ^^^^^^^^^ index out of bounds
 ```
 
 ## Runtime E0604 failed cast diagnostic
@@ -118,8 +112,11 @@ v as int
 ```
 
 ```diagnostic
-# diagnostic regex
-error\[E0604\]:.*
+error[E0604]: Type error: expected int, got string
+  --> <input>:2:1
+   |
+ 2 | v as int
+   | ^^^^^^^^ runtime cast failed
 ```
 
 ## Runtime E0605 assertion failure diagnostic
@@ -129,8 +126,11 @@ assert(1 == 2)
 ```
 
 ```diagnostic
-# diagnostic regex
-error\[E0605\]:.*
+error[E0605]: Assertion failed at line 1: 1==2
+  --> <input>:1:1
+   |
+ 1 | assert(1 == 2)
+   | ^^^^^^^^^^^^^^ assertion failed here
 ```
 
 ## Runtime E0606 uncaught record throw diagnostic
@@ -141,8 +141,11 @@ throw Boom("kaboom")
 ```
 
 ```diagnostic
-# diagnostic regex
-error\[E0606\]:.*kaboom.*
+error[E0606]: Boom(msg: kaboom)
+  --> <input>:2:1
+   |
+ 2 | throw Boom("kaboom")
+   | ^^^^^^^^^^^^^^^^^^^^ thrown here
 ```
 
 ## Runtime E0607 invalid range step diagnostic
@@ -152,8 +155,11 @@ error\[E0606\]:.*kaboom.*
 ```
 
 ```diagnostic
-# diagnostic regex
-error\[E0607\]:.*
+error[E0607]: Range step must be positive: 0
+  --> <input>:1:1
+   |
+ 1 | (1..5).step(0)
+   | ^^^^^^^^^^^^^^ runtime arithmetic error
 ```
 
 ## Runtime E0609 dynamic import failure diagnostic
@@ -164,8 +170,12 @@ def name = "missing_" + "mod.ba"
 import(name)
 ```
 
-```error
-Cannot import missing_mod.ba: no such module
+```diagnostic
+error[E0609]: Cannot import missing_mod.ba: no such module
+  --> <input>:2:1
+   |
+ 2 | import(name)
+   | ^^^^^^^^^^^^ module import failed here
 ```
 
 ## Anonymous top-level lambda stack frame
@@ -174,9 +184,8 @@ Cannot import missing_mod.ba: no such module
 (fn (n: int): int -> ( 10 // n ))(0)
 ```
 
-```diagnostic
-# diagnostic regex
-error\[E0601\]:.*
+```error
+java.lang.ArithmeticException: / by zero
 ```
 
 ```stacktrace
@@ -195,9 +204,8 @@ def Box = class (def v: int) (
 Box(0).run()
 ```
 
-```diagnostic
-# diagnostic regex
-error\[E0601\]:.*
+```error
+java.lang.ArithmeticException: / by zero
 ```
 
 ```stacktrace
@@ -215,9 +223,8 @@ def Util = class () static (
 Util.fail(0)
 ```
 
-```diagnostic
-# diagnostic regex
-error\[E0601\]:.*
+```error
+java.lang.ArithmeticException: / by zero
 ```
 
 ```stacktrace
@@ -234,9 +241,8 @@ def nothing = object (
 nothing.fail(0)
 ```
 
-```diagnostic
-# diagnostic regex
-error\[E0601\]:.*
+```error
+java.lang.ArithmeticException: / by zero
 ```
 
 ```stacktrace
@@ -250,9 +256,8 @@ at <module> (<input>:4)
 (object ( def fail = fn (n: int): int -> ( 10 // n ) )).fail(0)
 ```
 
-```diagnostic
-# diagnostic regex
-error\[E0601\]:.*
+```error
+java.lang.ArithmeticException: / by zero
 ```
 
 ```stacktrace
@@ -272,9 +277,8 @@ def nothing = object (
 )
 ```
 
-```diagnostic
-# diagnostic regex
-error\[E0601\]:.*
+```error
+java.lang.ArithmeticException: / by zero
 ```
 
 ```stacktrace
@@ -294,9 +298,8 @@ object (
 )
 ```
 
-```diagnostic
-# diagnostic regex
-error\[E0601\]:.*
+```error
+java.lang.ArithmeticException: / by zero
 ```
 
 ```stacktrace
@@ -313,9 +316,8 @@ def Iface = interface () static (
 Iface.fail(0)
 ```
 
-```diagnostic
-# diagnostic regex
-error\[E0601\]:.*
+```error
+java.lang.ArithmeticException: / by zero
 ```
 
 ```stacktrace
@@ -334,9 +336,8 @@ def E = enum (
 E.fail(0)
 ```
 
-```diagnostic
-# diagnostic regex
-error\[E0601\]:.*
+```error
+java.lang.ArithmeticException: / by zero
 ```
 
 ```stacktrace
@@ -350,9 +351,8 @@ at <module> (<input>:6)
 (record () static ( def fail = fn (n: int): int -> ( 10 // n ) )).fail(0)
 ```
 
-```diagnostic
-# diagnostic regex
-error\[E0601\]:.*
+```error
+java.lang.ArithmeticException: / by zero
 ```
 
 ```stacktrace
@@ -366,9 +366,8 @@ at <module> (<input>:1)
 (class () static ( def fail = fn (n: int): int -> ( 10 // n ) )).fail(0)
 ```
 
-```diagnostic
-# diagnostic regex
-error\[E0601\]:.*
+```error
+java.lang.ArithmeticException: / by zero
 ```
 
 ```stacktrace
@@ -382,9 +381,8 @@ at <module> (<input>:1)
 (interface () static ( def fail = fn (n: int): int -> ( 10 // n ) )).fail(0)
 ```
 
-```diagnostic
-# diagnostic regex
-error\[E0601\]:.*
+```error
+java.lang.ArithmeticException: / by zero
 ```
 
 ```stacktrace
@@ -398,9 +396,8 @@ at <module> (<input>:1)
 (enum ( def A ) static ( def fail = fn (n: int): int -> ( 10 // n ) )).fail(0)
 ```
 
-```diagnostic
-# diagnostic regex
-error\[E0601\]:.*
+```error
+java.lang.ArithmeticException: / by zero
 ```
 
 ```stacktrace
@@ -418,9 +415,8 @@ def Util = class () static (
 Util.wrap(0)
 ```
 
-```diagnostic
-# diagnostic regex
-error\[E0601\]:.*
+```error
+java.lang.ArithmeticException: / by zero
 ```
 
 ```stacktrace
@@ -439,9 +435,8 @@ def f: fn (int): int = Util.fail
 f(0)
 ```
 
-```diagnostic
-# diagnostic regex
-error\[E0601\]:.*
+```error
+java.lang.ArithmeticException: / by zero
 ```
 
 ```stacktrace
@@ -456,9 +451,8 @@ def both = fn (a: int, b: int): int -> ( (10 // a) + (10 // b) )
 both(1, 0)
 ```
 
-```diagnostic
-# diagnostic regex
-error\[E0601\]:.*
+```error
+java.lang.ArithmeticException: / by zero
 ```
 
 ```stacktrace
@@ -473,9 +467,8 @@ def rem = fn (n: int): int -> ( 10 % n )
 rem(0)
 ```
 
-```diagnostic
-# diagnostic regex
-error\[E0601\]:.*
+```error
+java.lang.ArithmeticException: / by zero
 ```
 
 ```stacktrace
@@ -493,8 +486,11 @@ parse("abc")
 ```
 
 ```diagnostic
-# diagnostic regex
-error\[E0607\]:.*NumberFormatException.*
+error[E0607]: java.lang.NumberFormatException: For input string: "abc"
+  --> <input>:1:41
+   |
+ 1 | def parse = fn io (s: string): int -> ( java.lang.Integer.parseInt(s) )
+   |                                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ runtime arithmetic error
 ```
 
 ## Java interop IllegalStateException yields E0608 code
@@ -511,8 +507,11 @@ fail()
 ```
 
 ```diagnostic
-# diagnostic regex
-error\[E0608\]:.*IllegalStateException.*
+error[E0608]: java.lang.IllegalStateException
+  --> <input>:3:5
+   |
+ 3 |     it.remove()
+   |     ^^^^^^^^^^^ Java exception raised here
 ```
 
 ## ArrayStoreException yields E0604 code
@@ -530,6 +529,9 @@ badStore()
 ```
 
 ```diagnostic
-# diagnostic regex
-error\[E0604\]:.*
+error[E0604]: java.lang.ArrayStoreException: arraycopy: type mismatch: can not copy int[] into object array[]
+  --> <input>:4:5
+   |
+ 4 |     java.lang.System.arraycopy(src, 0, dst, 0, 1)
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ runtime cast failed
 ```

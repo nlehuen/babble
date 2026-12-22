@@ -23,8 +23,14 @@ def run = fn (a: int, b: int, flag: bool, xs: list of int): double -> (
 assert(run(10, 2, true, list(1, 2, 3)) == 57.0)
 ```
 
-```stderr
-Warning: Unused function 'unusedOv'
+```diagnostic
+warning[W0019]: Unused function 'unusedOv'
+  --> <input>:4:3
+   |
+ 4 |   def unusedOv = overload (fn (n: int): int -> (n + 1), fn (s: string): int -> (s.length()))
+   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ function is never called or referenced
+   |
+   = help: remove the unused function or prefix its name with '_'
 ```
 
 ```hir
@@ -79,8 +85,12 @@ def run = fn (s: string, flag: bool, n: int): int -> (
 assert(run("abc", true, 3) == 18)
 ```
 
-```stderr
-Warning: Unreachable statement after diverging control flow
+```diagnostic
+warning[W0015]: Unreachable statement after diverging control flow
+  --> <input>:3:83
+   |
+ 3 | def useRef = fn nothrow (f: fn nothrow (int): int, _c: any): int -> (return f(1); 0)
+   |                                                                                   ^ never executed
 ```
 
 ```hir

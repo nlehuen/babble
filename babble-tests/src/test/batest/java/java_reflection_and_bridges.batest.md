@@ -47,8 +47,12 @@ assert(java.util.stream.IntStream.range(1, 4).allMatch(ip) and java.util.stream.
 assert(java.io.File(".").list(ff)!.size() >= 0)
 ```
 
-```stderr
-Warning: Redundant size comparison: java.io.File(".").list(ff)!.size() is always >= 0
+```diagnostic
+warning[W0004]: Redundant size comparison: java.io.File(".").list(ff)!.size() is always >= 0
+  --> <input>:8:8
+   |
+ 8 | assert(java.io.File(".").list(ff)!.size() >= 0)
+   |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ always true
 ```
 
 ## BIP022-D7: `def ip: IntPredicate = fn ...` eagerly adapts `ip` to an `IntPredicate` instance,
@@ -111,10 +115,24 @@ assert(x is java.lang.Runnable)
 assert(not (x is java.lang.AutoCloseable))
 ```
 
-```stderr
-Warning: Redundant type test: Impl is always JRun
-Warning: Redundant type test: Impl is always java.lang.Runnable
-Warning: Impossible type test: Impl can never be java.lang.AutoCloseable
+```diagnostic
+warning[W0004]: Redundant type test: Impl is always JRun
+  --> <input>:11:8
+   |
+11 | assert(x is JRun)
+   |        ^^^^^^^^^ always true
+
+warning[W0004]: Redundant type test: Impl is always java.lang.Runnable
+  --> <input>:12:8
+   |
+12 | assert(x is java.lang.Runnable)
+   |        ^^^^^^^^^^^^^^^^^^^^^^^ always true
+
+warning[W0004]: Impossible type test: Impl can never be java.lang.AutoCloseable
+  --> <input>:13:13
+   |
+13 | assert(not (x is java.lang.AutoCloseable))
+   |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ always false
 ```
 
 ## Case 8
@@ -148,8 +166,12 @@ assert(got is java.lang.Runnable)
 assert(a is java.lang.Runnable)
 ```
 
-```stderr
-Warning: Redundant type test: Task is always java.lang.Runnable
+```diagnostic
+warning[W0004]: Redundant type test: Task is always java.lang.Runnable
+  --> <input>:7:8
+   |
+ 7 | assert(got is java.lang.Runnable)
+   |        ^^^^^^^^^^^^^^^^^^^^^^^^^ always true
 ```
 
 ## Case 11

@@ -69,8 +69,12 @@ try ( discard(x as E2) ) catch: exception ( caught = true )
 assert(caught)
 ```
 
-```stderr
-Warning: Impossible type test: E1 can never be E2
+```diagnostic
+warning[W0004]: Impossible type test: E1 can never be E2
+  --> <input>:6:25
+   |
+ 6 | assert(x is E1 and not (x is E2))
+   |                         ^^^^^^^ always false
 ```
 
 ## Cross-enum `EnumRange` `in` check via `any` returns `false`
@@ -222,8 +226,12 @@ def B = enum ( def X )
 def r = A.X.compareTo(B.X)
 ```
 
-```error
-Type error: expected A, got B
+```diagnostic
+error[E0201]: Type error: expected A, got B
+  --> <input>:3:23
+   |
+ 3 | def r = A.X.compareTo(B.X)
+   |                       ^^^
 ```
 
 ## Impure enum receiver prevents folding across ops, equality, and match
@@ -308,8 +316,15 @@ def boom = fn nothrow (): int -> (
 try ( discard(boom()) ) catch e: java.lang.Throwable ( println(e.getMessage()) )
 ```
 
-```error
-Function boom declared nothrow violates nothrow guarantee
+```diagnostic
+error[E0307]: Function boom declared nothrow violates nothrow guarantee
+  --> <input>:2:12
+   |
+ 2 | | def boom = fn nothrow (): int -> (
+ 3 | |     def E = enum of int ( def A = id(1); def B = id(1) )
+ 4 | |     E.A.value
+ 5 | | )
+   | |^
 ```
 
 ## Local enum with throwing static block must not be certified nothrow
@@ -323,8 +338,21 @@ def boom = fn nothrow (): int -> (
 try ( discard(boom()) ) catch e: java.lang.Throwable ( println(e.getMessage()) )
 ```
 
-```error
-Function boom declared nothrow violates nothrow guarantee
+```diagnostic
+error[E0307]: Function boom declared nothrow violates nothrow guarantee
+  --> <input>:1:12
+   |
+ 1 | | def boom = fn nothrow (): int -> (
+ 2 | |     def E = enum ( def A ) static ( throw exception("boom") )
+ 3 | |     E.A.ordinal
+ 4 | | )
+   | |^
+
+error[E0307]: static block inside nothrow function violates nothrow guarantee
+  --> <input>:2:35
+   |
+ 2 |     def E = enum ( def A ) static ( throw exception("boom") )
+   |                                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Try inside EnumRange start bound must pass bytecode verification and preserve parity
@@ -418,8 +446,12 @@ def f = fn (d: D): int -> (
 println(f(D.B))
 ```
 
-```error
-Enum range step must be int, got long
+```diagnostic
+error[E0123]: Enum range step must be int, got long
+  --> <input>:4:26
+   |
+ 4 |     case (D.A..D.C).step(-4294967295L) then ( 1 )
+   |                          ^^^^^^^^^^^^
 ```
 
 ## 2^32 long step in enum range pattern must be rejected consistently across modes
@@ -436,8 +468,12 @@ println(f(D.C))
 println(f(D.B))
 ```
 
-```error
-Enum range step must be int, got long
+```diagnostic
+error[E0123]: Enum range step must be int, got long
+  --> <input>:4:26
+   |
+ 4 |     case (D.A..D.B).step(4294967296L) then ( 1 )
+   |                          ^^^^^^^^^^^
 ```
 
 ## Enum implementing Comparable of incompatible type must be rejected at compile time
@@ -449,8 +485,12 @@ def f = fn (c: java.lang.Comparable of string): int -> ( c.compareTo("hello") )
 println(f(E.A))
 ```
 
-```error
-Type error: expected (p0: string): int, got nothrow (other: shared E): int
+```diagnostic
+error[E0307]: Type error: expected (p0: string): int, got nothrow (other: shared E): int
+  --> <input>:1:9
+   |
+ 1 | def E = enum implements java.lang.Comparable of string ( def A; def B )
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Forward enum constant read via helper must not leak null or diverge across modes
@@ -480,8 +520,14 @@ def E = enum of string (
 println(E.A.value.length())
 ```
 
-```error
-Cannot reference enum member before constants are initialized: values
+<!-- # QUESTIONABLE: Diagnostic span omits column number (line-only) and highlights the entire line -->
+
+```diagnostic
+error[E0201]: Cannot reference enum member before constants are initialized: values
+  --> <input>:2
+   |
+ 2 |     def A = this.values().get(1).value
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Top-level enum TDZ must not be skipped by pure-receiver fast path
@@ -563,8 +609,12 @@ def E = enum of (tuple of (double)) (
 E.A.value
 ```
 
-```error
-Enum backing type cannot be float or double: tuple of (double)
+```diagnostic
+error[E0209]: Enum backing type cannot be float or double: tuple of (double)
+  --> <input>:1:17
+   |
+ 1 | def E = enum of (tuple of (double)) (
+   |                 ^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Enum backing type rejects tuple containing function (BIP032 round 27)
@@ -577,6 +627,10 @@ def E = enum of (tuple of (fn io (): int)) (
 E.A.value
 ```
 
-```error
-Enum backing type must be deeply immutable: tuple of (fn io (): int)
+```diagnostic
+error[E0209]: Enum backing type must be deeply immutable: tuple of (fn io (): int)
+  --> <input>:1:17
+   |
+ 1 | def E = enum of (tuple of (fn io (): int)) (
+   |                 ^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```

@@ -60,8 +60,12 @@ def u: int | string = 1
 assert((u as int | string) == 1)
 ```
 
-```stderr
-Warning: Redundant cast: int | string
+```diagnostic
+warning[W0004]: Redundant cast: int | string
+  --> <input>:15:9
+   |
+15 | assert((u as int | string) == 1)
+   |         ^^^^^^^^^^^^^^^^^
 ```
 
 ## Case 4
@@ -71,8 +75,12 @@ Warning: Redundant cast: int | string
 assert((1 as int) == 1)
 ```
 
-```stderr
-Warning: Redundant cast: int
+```diagnostic
+warning[W0004]: Redundant cast: int
+  --> <input>:14:9
+   |
+14 | assert((1 as int) == 1)
+   |         ^^^^^^^^
 ```
 
 ## Case 5
@@ -86,8 +94,12 @@ assert(arrCopy.size() == 3)
 assert(not same(arrObj, null))
 ```
 
-```stderr
-Warning: Redundant cast: any
+```diagnostic
+warning[W0004]: Redundant cast: any
+  --> <input>:16:14
+   |
+16 | def arrObj = arrCopy as java.lang.Object
+   |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: Type error: expected int, got double
@@ -97,8 +109,12 @@ def d = 1.5
 d as int
 ```
 
-```error
-Type error: expected int, got double
+```diagnostic
+error[E0201]: Type error: expected int, got double
+  --> <input>:15:1
+   |
+15 | d as int
+   | ^
 ```
 
 ## Error: Type error: expected I1, got C
@@ -109,8 +125,12 @@ def c = C()
 c as I1
 ```
 
-```error
-Type error: expected I1, got C
+```diagnostic
+error[E0201]: Type error: expected I1, got C
+  --> <input>:16:1
+   |
+16 | c as I1
+   | ^
 ```
 
 ## Error: Cannot cast to parameterized type: java.util.List of int
@@ -120,8 +140,12 @@ def cs: java.lang.CharSequence = java.lang.StringBuilder("hi")
 def arr: java.util.List of int = cs as java.util.List of int
 ```
 
-```error
-Cannot cast to parameterized type: java.util.List of int
+```diagnostic
+error[E0230]: Cannot cast to parameterized type: java.util.List of int
+  --> <input>:15:40
+   |
+15 | def arr: java.util.List of int = cs as java.util.List of int
+   |                                        ^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: Cannot cast to parameterized type: java.util.List of int (2)
@@ -131,8 +155,12 @@ var x: any? = null
 def l = x as java.util.List of int
 ```
 
-```error
-Cannot cast to parameterized type: java.util.List of int
+```diagnostic
+error[E0230]: Cannot cast to parameterized type: java.util.List of int
+  --> <input>:15:14
+   |
+15 | def l = x as java.util.List of int
+   |              ^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Passes static canCast (two Java interfaces), fails at runtime
@@ -154,8 +182,12 @@ def r: java.lang.Runnable = java.lang.Runnable(fn () -> ())
 r as java.lang.StringBuilder
 ```
 
-```error
-Type error: expected java.lang.StringBuilder, got java.lang.Runnable
+```diagnostic
+error[E0233]: Type error: expected java.lang.StringBuilder, got java.lang.Runnable
+  --> <input>:15:1
+   |
+15 | r as java.lang.StringBuilder
+   | ^
 ```
 
 ## Passes static canCast (non-final class vs interface), fails at runtime
@@ -179,8 +211,12 @@ Type error: expected java.lang.Number, got object
 def f = fn (r: java.lang.Runnable) -> ( r as string )
 ```
 
-```error
-Type error: expected string, got java.lang.Runnable
+```diagnostic
+error[E0201]: Type error: expected string, got java.lang.Runnable
+  --> <input>:14:41
+   |
+14 | def f = fn (r: java.lang.Runnable) -> ( r as string )
+   |                                         ^
 ```
 
 ## Error: Type error: expected java.lang.Thread, got string
@@ -190,8 +226,12 @@ def s = "hi"
 s as java.lang.Thread
 ```
 
-```error
-Type error: expected java.lang.Thread, got string
+```diagnostic
+error[E0233]: Type error: expected java.lang.Thread, got string
+  --> <input>:15:1
+   |
+15 | s as java.lang.Thread
+   | ^
 ```
 
 ## Error: Type error: expected java.lang.Runnable, got string
@@ -200,8 +240,12 @@ Type error: expected java.lang.Thread, got string
 def s = "abc" as java.lang.Runnable
 ```
 
-```error
-Type error: expected java.lang.Runnable, got string
+```diagnostic
+error[E0233]: Type error: expected java.lang.Runnable, got string
+  --> <input>:14:9
+   |
+14 | def s = "abc" as java.lang.Runnable
+   |         ^^^^^
 ```
 
 ## Error: Type error: expected string, got null
@@ -211,8 +255,12 @@ var x: null = null
 x as string
 ```
 
-```error
-Type error: expected string, got null
+```diagnostic
+error[E0201]: Type error: expected string, got null
+  --> <input>:15:1
+   |
+15 | x as string
+   | ^
 ```
 
 ## Error: Type error: expected null, got string
@@ -222,8 +270,12 @@ def s = "hi"
 s as null
 ```
 
-```error
-Type error: expected null, got string
+```diagnostic
+error[E0201]: Type error: expected null, got string
+  --> <input>:15:1
+   |
+15 | s as null
+   | ^
 ```
 
 ## Error: Cannot cast to a function type
@@ -233,8 +285,12 @@ def f = fn (): int -> ( 1 )
 def bad = f as (fn (): int)
 ```
 
-```error
-Cannot cast to a function type
+```diagnostic
+error[E0230]: Cannot cast to a function type
+  --> <input>:15:16
+   |
+15 | def bad = f as (fn (): int)
+   |                ^^^^^^^^^^^^
 ```
 
 ## Error: Cannot cast to a function type (2)
@@ -243,8 +299,12 @@ Cannot cast to a function type
 def bad = fn (x: any) -> ( x as fn (a: int): int )
 ```
 
-```error
-Cannot cast to a function type
+```diagnostic
+error[E0230]: Cannot cast to a function type
+  --> <input>:14:33
+   |
+14 | def bad = fn (x: any) -> ( x as fn (a: int): int )
+   |                                 ^^^^^^^^^^^^^^^^
 ```
 
 ## Error: Cannot cast to type parameter: T
@@ -253,8 +313,12 @@ Cannot cast to a function type
 def badTv of T = fn (x: any): T -> ( x as T )
 ```
 
-```error
-Cannot cast to type parameter: T
+```diagnostic
+error[E0230]: Cannot cast to type parameter: T
+  --> <input>:14:43
+   |
+14 | def badTv of T = fn (x: any): T -> ( x as T )
+   |                                           ^
 ```
 
 ## Case 21
@@ -294,8 +358,12 @@ assert(v is V1)
 assert((u is int) and not (u is string))
 ```
 
-```stderr
-Warning: Impossible type test: int can never be string
+```diagnostic
+warning[W0004]: Impossible type test: int can never be string
+  --> <input>:20:28
+   |
+20 | assert((u is int) and not (u is string))
+   |                            ^^^^^^^^^^^ always false
 ```
 
 ## Case 24
@@ -310,9 +378,18 @@ assert(not (r is java.lang.Runnable))
 assert(f is any)
 ```
 
-```stderr
-Warning: Impossible type test: java.lang.CharSequence & java.lang.Appendable can never be string
-Warning: Redundant type test: any is always any
+```diagnostic
+warning[W0004]: Impossible type test: java.lang.CharSequence & java.lang.Appendable can never be string
+  --> <input>:17:46
+   |
+17 | assert((sb is java.lang.Appendable) and not (sb is java.lang.String))
+   |                                              ^^^^^^^^^^^^^^^^^^^^^^ always false
+
+warning[W0004]: Redundant type test: any is always any
+  --> <input>:19:8
+   |
+19 | assert(f is any)
+   |        ^^^^^^^^ always true
 ```
 
 ## Case 25
@@ -329,9 +406,18 @@ assert(num is java.lang.Comparable)
 assert("hi" is java.lang.CharSequence)
 ```
 
-```stderr
-Warning: Impossible type test: string can never be int
-Warning: Redundant type test: string is always java.lang.CharSequence
+```diagnostic
+warning[W0004]: Impossible type test: string can never be int
+  --> <input>:15:41
+   |
+15 | def testImp = fn (s: string): bool -> ( s is int )
+   |                                         ^^^^^^^^ always false
+
+warning[W0004]: Redundant type test: string is always java.lang.CharSequence
+  --> <input>:21:8
+   |
+21 | assert("hi" is java.lang.CharSequence)
+   |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ always true
 ```
 
 ## Case 26
@@ -368,8 +454,12 @@ assert(checkObj("s") == "any")
 assert(checkObj(null) == "")
 ```
 
-```stderr
-Warning: Redundant type test: any is always any
+```diagnostic
+warning[W0004]: Redundant type test: any is always any
+  --> <input>:18:30
+   |
+18 |     if not (obj == null) and obj is any then ( r += "any" )
+   |                              ^^^^^^^^^^ always true
 ```
 
 ## Case 28
@@ -513,8 +603,14 @@ var x = 1
 x = "bad"
 ```
 
-```error
-Type error: expected int, got string
+```diagnostic
+error[E0201]: Type error: expected int, got string
+  --> <input>:15:5
+   |
+14 | var x = 1
+   | --------- 'x' declared here
+15 | x = "bad"
+   |     ^^^^^
 ```
 
 ## Error: Type error: expected int, got double (x is double because of the ass...
@@ -526,8 +622,12 @@ y = x
 x = 1.5
 ```
 
-```error
-Type error: expected int, got double (x is double because of the assignment)
+```diagnostic
+error[E0230]: Type error: expected int, got double (x is double because of the assignment at line 17)
+  --> <input>:16:5
+   |
+16 | y = x
+   |     ^
 ```
 
 ## Error: Type error: expected int, got double (x is double because of the ass... (2)
@@ -538,8 +638,12 @@ takeInt(x)
 x = 2.5
 ```
 
-```error
-Type error: expected int, got double (x is double because of the assignment)
+```diagnostic
+error[E0230]: Type error: expected int, got double (x is double because of the assignment at line 16)
+  --> <input>:15:9
+   |
+15 | takeInt(x)
+   |         ^
 ```
 
 ## Error: Type error: expected int, got double (x is double because of the ass... (3)
@@ -552,8 +656,12 @@ y = c.x
 c.x = 1.5
 ```
 
-```error
-Type error: expected int, got double (x is double because of the assignment)
+```diagnostic
+error[E0230]: Type error: expected int, got double (x is double because of the assignment at line 18)
+  --> <input>:17:5
+   |
+17 | y = c.x
+   |     ^^^
 ```
 
 ## Error: Type error: expected int, got double (x is double because of the ass... (4)
@@ -565,8 +673,12 @@ y = C.x
 C.x = 1.5
 ```
 
-```error
-Type error: expected int, got double (x is double because of the assignment)
+```diagnostic
+error[E0230]: Type error: expected int, got double (x is double because of the assignment at line 17)
+  --> <input>:16:5
+   |
+16 | y = C.x
+   |     ^^^
 ```
 
 ## Error: Type error: expected int, got double (a is double because of the call)
@@ -581,8 +693,12 @@ f(1)
 f(1.5)
 ```
 
-```error
-Type error: expected int, got double (a is double because of the call)
+```diagnostic
+error[E0230]: Type error: expected int, got double (a is double because of the call at line 20)
+  --> <input>:16:9
+   |
+16 |     y = a
+   |         ^
 ```
 
 ## Error: Type error: expected int, got double (x is double because of the call)
@@ -593,8 +709,12 @@ takeInt(f(1))
 f(2.5)
 ```
 
-```error
-Type error: expected int, got double (x is double because of the call)
+```diagnostic
+error[E0230]: Type error: expected int, got double (x is double because of the call at line 16)
+  --> <input>:15:9
+   |
+15 | takeInt(f(1))
+   |         ^^^^
 ```
 
 ## Error: Type error: expected int, got double (2)
@@ -607,8 +727,12 @@ y = pb.x
 def pb2 = PBox(1.5)
 ```
 
-```error
-Type error: expected int, got double
+```diagnostic
+error[E0201]: Type error: expected int, got double
+  --> <input>:18:16
+   |
+18 | def pb2 = PBox(1.5)
+   |                ^^^
 ```
 
 ## Error: Type error: expected int, got double (3)
@@ -618,8 +742,12 @@ def b = Box(1)
 b.n = 2.5
 ```
 
-```error
-Type error: expected int, got double
+```diagnostic
+error[E0201]: Type error: expected int, got double
+  --> <input>:15:7
+   |
+15 | b.n = 2.5
+   |       ^^^
 ```
 
 ## Error: Type error: expected int, got double (4)
@@ -630,8 +758,13 @@ x = 2.5
 def y: int = x
 ```
 
-```error
-Type error: expected int, got double
+```diagnostic
+error[E0201]: Type error: expected int, got double
+  --> <input>:16:14
+   |
+16 | def y: int = x
+   |        --- expected type declared here
+   |              ^
 ```
 
 ## Error: Type error: expected int, got double (5)
@@ -643,8 +776,13 @@ f(2.5)
 def y: int = f(1)
 ```
 
-```error
-Type error: expected int, got double
+```diagnostic
+error[E0201]: Type error: expected int, got double
+  --> <input>:17:14
+   |
+17 | def y: int = f(1)
+   |        --- expected type declared here
+   |              ^^^^
 ```
 
 ## Error: Type error: expected int, got double (6)
@@ -657,8 +795,13 @@ def m = Meter()
 def y: int = (m.d = 4)
 ```
 
-```error
-Type error: expected int, got double
+```diagnostic
+error[E0201]: Type error: expected int, got double
+  --> <input>:18:14
+   |
+18 | def y: int = (m.d = 4)
+   |        --- expected type declared here
+   |              ^^^^^^^^^
 ```
 
 ## Error: Type error: expected int, got double (7)
@@ -668,6 +811,11 @@ var v: double = 1.0
 def z: int = (v = 3)
 ```
 
-```error
-Type error: expected int, got double
+```diagnostic
+error[E0201]: Type error: expected int, got double
+  --> <input>:15:14
+   |
+15 | def z: int = (v = 3)
+   |        --- expected type declared here
+   |              ^^^^^^^
 ```

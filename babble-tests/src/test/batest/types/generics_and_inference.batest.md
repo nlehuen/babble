@@ -95,8 +95,18 @@ assert(xs.get(0) == "a:1" and xs.get(1) == "bb:2" and xs.get(2) == "ccc:3")
 def func = java.util.function.Function(fn (s) -> ( s ))
 ```
 
-```error
-Missing type: cannot infer type arguments for java.util.function.Function
+```diagnostic
+error[E0206]: Missing type: cannot infer type arguments for java.util.function.Function
+  --> <input>:3:12
+   |
+ 3 | def func = java.util.function.Function(fn (s) -> ( s ))
+   |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[E0202]: Missing type: s
+  --> <input>:3:44
+   |
+ 3 | def func = java.util.function.Function(fn (s) -> ( s ))
+   |                                            ^
 ```
 
 ## Case 8
@@ -120,8 +130,12 @@ assert(i.get() == "hi" and i.get2() == "hi" and i.pair().get(0) == "hi")
 def x: int of int = 1
 ```
 
-```error
-Wrong number of type arguments: expected 0, got 1
+```diagnostic
+error[E0204]: Wrong number of type arguments: expected 0, got 1
+  --> <input>:3:8
+   |
+ 3 | def x: int of int = 1
+   |        ^^^^^^^^^^
 ```
 
 ## Error: Wrong number of type arguments: expected 1, got 2
@@ -131,8 +145,12 @@ Wrong number of type arguments: expected 0, got 1
 def b: Box of (int, string) = Box(1)
 ```
 
-```error
-Wrong number of type arguments: expected 1, got 2
+```diagnostic
+error[E0204]: Wrong number of type arguments: expected 1, got 2
+  --> <input>:3:8
+   |
+ 3 | def b: Box of (int, string) = Box(1)
+   |        ^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: Missing type arguments: java.util.List
@@ -142,8 +160,18 @@ Wrong number of type arguments: expected 1, got 2
 def l: java.util.List = java.util.ArrayList()
 ```
 
-```error
-Missing type arguments: java.util.List
+```diagnostic
+error[E0202]: Missing type arguments: java.util.List
+  --> <input>:3:8
+   |
+ 3 | def l: java.util.List = java.util.ArrayList()
+   |        ^^^^^^^^^^^^^^
+
+error[E0206]: Missing type: cannot infer type arguments for java.util.ArrayList
+  --> <input>:3:25
+   |
+ 3 | def l: java.util.List = java.util.ArrayList()
+   |                         ^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: Wrong number of type arguments: expected 1, got 2 (2)
@@ -153,8 +181,18 @@ Missing type arguments: java.util.List
 def l: java.util.List of (int, string) = java.util.ArrayList()
 ```
 
-```error
-Wrong number of type arguments: expected 1, got 2
+```diagnostic
+error[E0204]: Wrong number of type arguments: expected 1, got 2
+  --> <input>:3:8
+   |
+ 3 | def l: java.util.List of (int, string) = java.util.ArrayList()
+   |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[E0206]: Missing type: cannot infer type arguments for java.util.ArrayList
+  --> <input>:3:42
+   |
+ 3 | def l: java.util.List of (int, string) = java.util.ArrayList()
+   |                                          ^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: Type error: type argument string does not satisfy bound E of java.ut...
@@ -164,8 +202,12 @@ Wrong number of type arguments: expected 1, got 2
 def e: java.util.EnumSet? of string = null
 ```
 
-```error
-Type error: type argument string does not satisfy bound E of java.util.EnumSet
+```diagnostic
+error[E0205]: Type error: type argument string does not satisfy bound E of java.util.EnumSet
+  --> <input>:3:30
+   |
+ 3 | def e: java.util.EnumSet? of string = null
+   |                              ^^^^^^
 ```
 
 ## Case 14
@@ -187,8 +229,12 @@ assert(xs.get(0) == "ok")
 def o = java.util.Optional.empty()
 ```
 
-```error
-Missing type: cannot infer type arguments for java.util.Optional.empty
+```diagnostic
+error[E0206]: Missing type: cannot infer type arguments for java.util.Optional.empty
+  --> <input>:3:9
+   |
+ 3 | def o = java.util.Optional.empty()
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: Missing type: cannot infer type arguments for java.util.ArrayList
@@ -198,8 +244,12 @@ Missing type: cannot infer type arguments for java.util.Optional.empty
 def l = java.util.ArrayList()
 ```
 
-```error
-Missing type: cannot infer type arguments for java.util.ArrayList
+```diagnostic
+error[E0206]: Missing type: cannot infer type arguments for java.util.ArrayList
+  --> <input>:3:9
+   |
+ 3 | def l = java.util.ArrayList()
+   |         ^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: Missing type: f (recursive)
@@ -209,8 +259,12 @@ Missing type: cannot infer type arguments for java.util.ArrayList
 def f = fn (n: int) -> ( f(n - 1) )
 ```
 
-```error
-Missing type: f (recursive)
+```diagnostic
+error[E0202]: Missing type: f (recursive)
+  --> <input>:3:1
+   |
+ 3 | def f = fn (n: int) -> ( f(n - 1) )
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Case 18
@@ -230,8 +284,12 @@ def f = fn (flag: bool): int -> (
 )
 ```
 
-```error
-Type error: expected int, got string
+```diagnostic
+error[E0201]: Type error: expected int, got string
+  --> <input>:5:12
+   |
+ 5 |     return "no"
+   |            ^^^^
 ```
 
 ## Error: Type error: expected int, got null
@@ -241,8 +299,12 @@ Type error: expected int, got string
 def f = fn (): int -> ( )
 ```
 
-```error
-Type error: expected int, got null
+```diagnostic
+error[E0201]: Type error: expected int, got null
+  --> <input>:3:23
+   |
+ 3 | def f = fn (): int -> ( )
+   |                       ^^^
 ```
 
 ## Case 21
@@ -270,8 +332,12 @@ def f: (fn (x: int): int)? = null
 f(1)
 ```
 
-```error
-f is not callable
+```diagnostic
+error[E0214]: f is not callable
+  --> <input>:4:1
+   |
+ 4 | f(1)
+   | ^^^^
 ```
 
 ## Error: Type error: expected int, got double (x is double because of the ass...
@@ -284,8 +350,12 @@ takeInt(x)
 x = 1.5
 ```
 
-```error
-Type error: expected int, got double (x is double because of the assignment)
+```diagnostic
+error[E0230]: Type error: expected int, got double (x is double because of the assignment at line 6)
+  --> <input>:5:9
+   |
+ 5 | takeInt(x)
+   |         ^
 ```
 
 ## Error: Type error: expected int, got double (x is double because of the call)
@@ -301,8 +371,12 @@ discard(f(1))
 f(1.5)
 ```
 
-```error
-Type error: expected int, got double (x is double because of the call)
+```diagnostic
+error[E0230]: Type error: expected int, got double (x is double because of the call at line 9)
+  --> <input>:5:21
+   |
+ 5 |     discard(takeInt(x))
+   |                     ^
 ```
 
 ## Error: Type error: type argument Item does not satisfy bound T of java.util...
@@ -315,8 +389,12 @@ xs.add(Item(1))
 println(java.util.Collections.max(xs))
 ```
 
-```error
-Type error: type argument Item does not satisfy bound T of java.util.Collections.max
+```diagnostic
+error[E0205]: Type error: type argument Item does not satisfy bound T of java.util.Collections.max
+  --> <input>:6:9
+   |
+ 6 | println(java.util.Collections.max(xs))
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Generic union rollback (ConstraintStore.reset) and class-to-SAM assignability

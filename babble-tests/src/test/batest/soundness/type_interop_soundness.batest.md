@@ -15,8 +15,12 @@ def FakeSup = class () implements java.util.function.Supplier of string (
 )
 ```
 
-```error
-Type error: expected (): string, got (): int
+```diagnostic
+error[E0201]: Type error: expected (): string, got (): int
+  --> <input>:2:5
+   |
+ 2 |     def get = fn (): int -> (42)
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Object implementing Java Function must reject incompatible parameter and return types
@@ -28,8 +32,12 @@ def f: java.util.function.Function of (int, string) = object implements java.uti
 )
 ```
 
-```error
-Type error: expected (p0: int): string, got (s: string): int
+```diagnostic
+error[E0201]: Type error: expected (p0: int): string, got (s: string): int
+  --> <input>:2:5
+   |
+ 2 |     def apply = fn (s: string): int -> (s.length())
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Collections.replaceAll must reject mismatched replacement type at compile time
@@ -40,8 +48,12 @@ def xs = list of string ("hello")
 java.util.Collections.replaceAll(xs, "hello", 42)
 ```
 
-```error
-Type error: expected list(string | int)?, got list(string)
+```diagnostic
+error[E0201]: Type error: expected list(string | int)?, got list(string)
+  --> <input>:2:34
+   |
+ 2 | java.util.Collections.replaceAll(xs, "hello", 42)
+   |                                  ^^
 ```
 
 ## IntSupplier constructor must reject string-returning lambda at compile time
@@ -51,8 +63,12 @@ Type error: expected list(string | int)?, got list(string)
 def s = java.util.function.IntSupplier(fn (): string -> ("oops"))
 ```
 
-```error
-Type error: expected java.util.function.IntSupplier, got (): string
+```diagnostic
+error[E0233]: Type error: expected java.util.function.IntSupplier, got (): string
+  --> <input>:1:40
+   |
+ 1 | def s = java.util.function.IntSupplier(fn (): string -> ("oops"))
+   |                                        ^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## IntUnaryOperator constructor must reject string-accepting lambda at compile time
@@ -62,8 +78,12 @@ Type error: expected java.util.function.IntSupplier, got (): string
 def f = java.util.function.IntUnaryOperator(fn (s: string): int -> (s.length()))
 ```
 
-```error
-Type error: expected java.util.function.IntUnaryOperator, got (s: string): int
+```diagnostic
+error[E0233]: Type error: expected java.util.function.IntUnaryOperator, got (s: string): int
+  --> <input>:1:45
+   |
+ 1 | def f = java.util.function.IntUnaryOperator(fn (s: string): int -> (s.length()))
+   |                                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Generic Supplier constructor must check bound Java method references
@@ -73,8 +93,12 @@ Type error: expected java.util.function.IntUnaryOperator, got (s: string): int
 def sup: java.util.function.Supplier of string = java.util.function.Supplier("hello".length)
 ```
 
-```error
-Type error: expected java.util.function.Supplier(string), got java.lang.String.length
+```diagnostic
+error[E0233]: Type error: expected java.util.function.Supplier(string), got java.lang.String.length
+  --> <input>:1:78
+   |
+ 1 | def sup: java.util.function.Supplier of string = java.util.function.Supplier("hello".length)
+   |                                                                              ^^^^^^^^^^^^^^
 ```
 
 ## is string? must keep null in narrowed type
@@ -86,8 +110,12 @@ def boom = fn (x: string | int | null): int -> (
 )
 ```
 
-```error
-Not a scope: x
+```diagnostic
+error[E0212]: Not a scope: x
+  --> <input>:2:27
+   |
+ 2 |     if x is string? then (x.length()) else (0)
+   |                           ^^^^^^^^
 ```
 
 ## UnaryOperator must not be covariant in its inherited contravariant parameter
@@ -99,8 +127,12 @@ def xs = list of any (42)
 xs.replaceAll(strOp)
 ```
 
-```error
-No applicable overload of java.util.List.replaceAll for (java.util.function.UnaryOperator(string))
+```diagnostic
+error[E0221]: No applicable overload of java.util.List.replaceAll for (java.util.function.UnaryOperator(string))
+  --> <input>:3:1
+   |
+ 3 | xs.replaceAll(strOp)
+   | ^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Value pattern of erased generic record must not narrow scrutinee
@@ -115,8 +147,12 @@ case emptyStr then (x.xs.add("hello"))
 else (())
 ```
 
-```error
-Not a scope: x
+```diagnostic
+error[E0212]: Not a scope: x
+  --> <input>:5:21
+   |
+ 5 | case emptyStr then (x.xs.add("hello"))
+   |                     ^^^^
 ```
 
 ## Secondary init default parameter must not read uninitialized field
@@ -129,8 +165,12 @@ def C = class () (
 )
 ```
 
-```error
-Field used before initialization: s
+```diagnostic
+error[E0401]: Field used before initialization: s
+  --> <input>:3:23
+   |
+ 3 |     init (x: string = this.s) -> (this.s = x)
+   |                       ^^^^^^
 ```
 
 ## Record primary header default parameter must not read later field
@@ -140,8 +180,12 @@ Field used before initialization: s
 def R = record (a: string = this.b, b: string = "ok")
 ```
 
-```error
-Field used before initialization: b
+```diagnostic
+error[E0401]: Field used before initialization: b
+  --> <input>:1:29
+   |
+ 1 | def R = record (a: string = this.b, b: string = "ok")
+   |                             ^^^^^^
 ```
 
 ## Secondary init constructor must reject primitive array for generic array of T
@@ -155,8 +199,12 @@ def Box of T = class () (
 def b = Box of int (array.of(10, 20))
 ```
 
-```error
-Type error: type argument int cannot be a primitive in array of T
+```diagnostic
+error[E0220]: Type error: type argument int cannot be a primitive in array of T
+  --> <input>:5:16
+   |
+ 5 | def b = Box of int (array.of(10, 20))
+   |                ^^^
 ```
 
 ## Overloaded generic operator must reject primitive array for generic array of T
@@ -172,8 +220,12 @@ def C = class () (
 def f: fn (a: array of int): int = C() + 42
 ```
 
-```error
-Type error: type argument int cannot be a primitive in array of borrowed T
+```diagnostic
+error[E0306]: Type error: type argument int cannot be a primitive in array of borrowed T
+  --> <input>:7:36
+   |
+ 7 | def f: fn (a: array of int): int = C() + 42
+   |                                    ^^^^^^^^
 ```
 
 ## Array subtype sequence pattern must not make match exhaustive on supertype array
@@ -186,8 +238,13 @@ def boom = fn nothrow (x: array of any?): int -> (
 )
 ```
 
-```error
-Non-exhaustive match: add an else branch
+```diagnostic
+error[E0410]: Non-exhaustive match: add an else branch
+  --> <input>:2:5
+   |
+ 2 | |     match x
+ 3 | |     case is array of string? (...) then (1)
+   | |^
 ```
 
 ## Raw is generic class narrowing must not allow mutating invariant var field as any? (BIP032 round 22)
@@ -203,8 +260,12 @@ if x is Cell then (
 println(c.v.length())
 ```
 
-```error
-Type error: expected T, got int
+```diagnostic
+error[E0201]: Type error: expected T, got int
+  --> <input>:5:11
+   |
+ 5 |     x.v = 42
+   |           ^^
 ```
 
 ## is array of string? must not allow writing null into non-null array of string (BIP032 round 22)
@@ -219,8 +280,12 @@ if x is array of string? then (
 println(a.get(0).length())
 ```
 
-```error
-Cannot call mut method set on const borrowed value
+```diagnostic
+error[E0306]: Cannot call mut method set on const borrowed value
+  --> <input>:4:5
+   |
+ 4 |     x.set(0, null)
+   |     ^^^^^^^^^^^^^^
 ```
 
 ## Spreading array of list of string into Arrays.fill must not pollute backing array (BIP032 round 22)
@@ -232,8 +297,12 @@ java.util.Arrays.fill(...a, list of int (42))
 println(a.get(0).get(0).length())
 ```
 
-```error
-No applicable overload of java.util.Arrays.fill for (...array of (list(string)), list(int))
+```diagnostic
+error[E0221]: No applicable overload of java.util.Arrays.fill for (...array of (list(string)), list(int))
+  --> <input>:2:1
+   |
+ 2 | java.util.Arrays.fill(...a, list of int (42))
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Generic Java method with SAM parameter must reject mismatched lambda parameter type (BIP032 round 22)
@@ -244,8 +313,12 @@ def opt: java.util.Optional of int = java.util.Optional.of("hello").map(fn (n: i
 println(opt.get())
 ```
 
-```error
-Type error: expected java.util.function.Function(string, int), got (n: int): int
+```diagnostic
+error[E0233]: Type error: expected java.util.function.Function(string, int), got (n: int): int
+  --> <input>:1:73
+   |
+ 1 | def opt: java.util.Optional of int = java.util.Optional.of("hello").map(fn (n: int): int -> (n + 1))
+   |                                                                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Class implementing erased Java Supplier of string? must not bypass return check via any (BIP032 round 22)
@@ -255,13 +328,23 @@ Type error: expected java.util.function.Function(string, int), got (n: int): int
 def FakeSup = class () implements java.util.function.Supplier of string? (
     def get = fn (): any -> (42)
 )
-def sup: java.util.function.Supplier of string? = FakeSup()
+def sup: mut java.util.function.Supplier of string? = FakeSup()
 def s = sup.get()
 println(if s != null then (s.length()) else (0))
 ```
 
-```error
-Type error: expected (): string?, got (): any
+```diagnostic
+error[E0201]: Type error: expected (): string?, got (): any
+  --> <input>:2:5
+   |
+ 2 |     def get = fn (): any -> (42)
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[E0306]: Cannot call non-borrow method get on mut borrowed value
+  --> <input>:5:9
+   |
+ 5 | def s = sup.get()
+   |         ^^^^^^^^^
 ```
 
 ## SAM constructor must not bypass signature check for generic function (BIP032 round 22)
@@ -273,8 +356,12 @@ def op = java.util.function.IntUnaryOperator(bad)
 println(op.applyAsInt(42))
 ```
 
-```error
-Type error: expected java.util.function.IntUnaryOperator, got fn of T (s: string): int
+```diagnostic
+error[E0233]: Type error: expected java.util.function.IntUnaryOperator, got fn of T (s: string): int
+  --> <input>:2:46
+   |
+ 2 | def op = java.util.function.IntUnaryOperator(bad)
+   |                                              ^^^
 ```
 
 ## Inherited overloaded Babble interface default must enforce inbound checks on Java bridge (BIP032 round 22)
@@ -307,8 +394,14 @@ def leak = fn (x: mut shared any): mut array? of string? -> (
 )
 ```
 
-```error
-Cannot transfer const borrowed to mut borrowed (return)
+```diagnostic
+error[E0306]: Cannot transfer const borrowed to mut borrowed (return)
+  --> <input>:1:61
+   |
+ 1 | | def leak = fn (x: mut shared any): mut array? of string? -> (
+ 2 | |     if x is array of string? then (x) else (null)
+ 3 | | )
+   | |^
 ```
 
 ## Match pattern is array of nullable must reject mutation of erased narrowed array (BIP032 round 22)
@@ -322,8 +415,12 @@ case is array of string? then (dyn.set(0, null))
 else ()
 ```
 
-```error
-Cannot call mut method set on const borrowed value
+```diagnostic
+error[E0306]: Cannot call mut method set on const borrowed value
+  --> <input>:4:32
+   |
+ 4 | case is array of string? then (dyn.set(0, null))
+   |                                ^^^^^^^^^^^^^^^^
 ```
 
 ## Match pattern raw generic class must reject mutation of erased narrowed instance (BIP032 round 22)
@@ -338,8 +435,12 @@ case is Box then (dyn.v = 42)
 else ()
 ```
 
-```error
-Type error: expected T, got int
+```diagnostic
+error[E0201]: Type error: expected T, got int
+  --> <input>:5:27
+   |
+ 5 | case is Box then (dyn.v = 42)
+   |                           ^^
 ```
 
 ## Aliasing erased narrowed array into local binding must remain read-only (BIP032 round 22)
@@ -354,8 +455,12 @@ def f = fn (x: any) -> (
 )
 ```
 
-```error
-Cannot call mut method set on const borrowed value
+```diagnostic
+error[E0306]: Cannot call mut method set on const borrowed value
+  --> <input>:4:9
+   |
+ 4 |         y.set(0, null)
+   |         ^^^^^^^^^^^^^^
 ```
 
 ## Erased narrowed array must not escape via explicit return or field store (BIP032 round 22)
@@ -368,8 +473,12 @@ def leak = fn (x: mut shared any): mut array? of string? -> (
 )
 ```
 
-```error
-Cannot transfer const borrowed to mut borrowed (return)
+```diagnostic
+error[E0306]: Cannot transfer const borrowed to mut borrowed (return)
+  --> <input>:2:36
+   |
+ 2 |     if x is array of string? then (return x)
+   |                                    ^^^^^^^^
 ```
 
 ## Erased narrowed array must not escape match arm into mutable binding (BIP032 round 22)
@@ -384,8 +493,17 @@ def leak = fn (x: mut shared any): mut array? of string? -> (
 )
 ```
 
-```error
-Cannot transfer const borrowed to mut borrowed (return)
+```diagnostic
+error[E0306]: Cannot transfer const borrowed to mut borrowed (return)
+  --> <input>:1:61
+   |
+ 1 | | def leak = fn (x: mut shared any): mut array? of string? -> (
+ 2 | |     def r = match x
+ 3 | |     case is array of string? then (x)
+ 4 | |     else (null)
+ 5 | |     r
+ 6 | | )
+   | |^
 ```
 
 ## Match binding pattern on erased nullable array must reject mutation (BIP032 round 22)
@@ -399,8 +517,12 @@ def f = fn (x: any) -> (
 )
 ```
 
-```error
-Cannot call mut method set on const borrowed value
+```diagnostic
+error[E0306]: Cannot call mut method set on const borrowed value
+  --> <input>:3:40
+   |
+ 3 |     case def a: array of string? then (a.set(0, null))
+   |                                        ^^^^^^^^^^^^^^
 ```
 
 ## Erased narrowed array must not escape via field assignment (BIP032 round 22)
@@ -413,8 +535,12 @@ def f = fn (h: mut H, x: shared any) -> (
 )
 ```
 
-```error
-Cannot transfer const borrowed to const shared (field .a)
+```diagnostic
+error[E0306]: Cannot transfer const borrowed to const shared (field .a)
+  --> <input>:3:36
+   |
+ 3 |     if x is array of string? then (h.a = x; ())
+   |                                    ^^^^^^^
 ```
 
 ## Borrowed interface extending generic parent with read-only callback overload remains covariant (BIP032 round 22)
@@ -445,8 +571,12 @@ it.remove()
 assert(fxs.size() == 2)
 ```
 
-```error
-Cannot call mut method it.remove on iterator over const shared value
+```diagnostic
+error[E0312]: Cannot call mut method it.remove on iterator over const shared value
+  --> <input>:6:1
+   |
+ 6 | it.remove()
+   | ^^^^^^^^^^^
 ```
 
 ## Passing iterator over shared ArrayList to mut parameter is rejected
@@ -460,8 +590,12 @@ def fxs: shared java.util.ArrayList of int = freeze(move(xs))
 wipe(fxs.iterator())
 ```
 
-```error
-Cannot pass iterator over const shared value to mut parameter
+```diagnostic
+error[E0312]: Cannot pass iterator over const shared value to mut parameter
+  --> <input>:5:6
+   |
+ 5 | wipe(fxs.iterator())
+   |      ^^^^^^^^^^^^^^
 ```
 
 ## Calling bound iterator.remove() on a shared ArrayList is rejected
@@ -477,8 +611,12 @@ def rm = it.remove
 rm()
 ```
 
-```error
-Cannot call mut method on iterator over const shared value
+```diagnostic
+error[E0312]: Cannot call mut method on iterator over const shared value
+  --> <input>:7:1
+   |
+ 7 | rm()
+   | ^^^^
 ```
 
 ## Mutating getStackTrace() array returned from a shared Exception is rejected
@@ -493,8 +631,12 @@ if st.size() > 0 then (
 assert(st.get(0).getClassName() != "C")
 ```
 
-```error
-Cannot call mut method set on const shared value
+```diagnostic
+error[E0312]: Cannot call mut method set on const shared value
+  --> <input>:4:5
+   |
+ 4 |     st.set(0, java.lang.StackTraceElement("C", "m", "F.java", 1))
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Access-order frozen LinkedHashMap must not be mutated via reversed().get in pure function
@@ -510,8 +652,12 @@ def fm: shared java.util.LinkedHashMap of (string, int) = freeze(move(m))
 discard(poke(fm))
 ```
 
-```error
-Cannot call mut method reversed on const shared value
+```diagnostic
+error[E0312]: Cannot call mut method reversed on const shared value
+  --> <input>:2:5
+   |
+ 2 |     fm.reversed().get("a")
+   |     ^^^^^^^^^^^^^
 ```
 
 ## Two-step Scanner -> any -> is java.util.Iterator must not bypass violatesSupertypeEffects
@@ -524,8 +670,12 @@ def sneek = fn (a: any): bool -> (
 println(sneek(java.util.Scanner("hello")))
 ```
 
-```error
-Type error: expected any, got java.util.Scanner
+```diagnostic
+error[E0201]: Type error: expected any, got java.util.Scanner
+  --> <input>:4:15
+   |
+ 4 | println(sneek(java.util.Scanner("hello")))
+   |               ^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## AtomicReference.get returns nullable V? (BIP032 round 27)
@@ -538,8 +688,12 @@ def f = fn volatile nothrow (): string -> (
 f()
 ```
 
-```error
-Type error: expected string, got string?
+```diagnostic
+error[E0201]: Type error: expected string, got string?
+  --> <input>:2:5
+   |
+ 2 |     java.util.concurrent.atomic.AtomicReference of string ().get()
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Direct-implemented IntSupplier binds ScriptRuntime on foreign Java threads (BIP032 round 27)
@@ -572,8 +726,12 @@ def f = fn io (): int -> (
 println(f())
 ```
 
-```error
-Cannot pass array of (Box(string)?) to a Java parameter that stores elements unchecked
+```diagnostic
+error[E0220]: Cannot pass array of (Box(string)?) to a Java parameter that stores elements unchecked
+  --> <input>:7:17
+   |
+ 7 |     src.toArray(dst)
+   |                 ^^^
 ```
 
 ## Collection.toArray with a generator of an unrelated array type is rejected (BIP032 round 28)
@@ -591,8 +749,12 @@ def f = fn io (): int -> (
 println(f())
 ```
 
-```error
-Cannot pass array of (Box(string)?) to a Java parameter that stores elements unchecked
+```diagnostic
+error[E0220]: Cannot pass array of (Box(string)?) to a Java parameter that stores elements unchecked
+  --> <input>:6:25
+   |
+ 6 |     def a = src.toArray(fn (n: int): array of MB -> (array of MB (n)))
+   |                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Calling a raw-narrowed generic interface method with an unrelated argument is rejected (BIP032 round 28)
@@ -609,9 +771,15 @@ def f = fn (x: any): int -> (if x is Sink then (x.put(42)) else (0))
 println(f(S()))
 ```
 
-```error
-# error regex
-.*(Type error|No applicable overload|Cannot call).*
+```diagnostic
+error[E0201]: Type error: expected T, got int
+  --> <input>:7:55
+   |
+ 2 |     def put: fn (x: T): int
+   |     ----------------------- 'put' declared here
+...
+ 7 | def f = fn (x: any): int -> (if x is Sink then (x.put(42)) else (0))
+   |                                                       ^^
 ```
 
 ## Calling compareTo on a raw-narrowed Comparable with an unrelated argument is rejected (BIP032 round 28)
@@ -624,9 +792,12 @@ def f = fn (x: any): int -> (
 println(f("abc"))
 ```
 
-```error
-# error regex
-.*(Type error|No applicable overload|Cannot call).*
+```diagnostic
+error[E0221]: No applicable overload of java.lang.Comparable.compareTo for (int)
+  --> <input>:2:40
+   |
+ 2 |     if x is java.lang.Comparable then (x.compareTo(42)) else (0)
+   |                                        ^^^^^^^^^^^^^^^
 ```
 
 ## Copying an array of Box of int into an array of Box of string through arraycopy is rejected (BIP032 round 28)
@@ -643,9 +814,12 @@ def f = fn io (): int -> (
 println(f())
 ```
 
-```error
-# error regex
-.*(Type error|Cannot pass|No applicable overload).*
+```diagnostic
+error[E0220]: Cannot pass array of (Box(string)) to a Java parameter that stores elements unchecked
+  --> <input>:5:40
+   |
+ 5 |     java.lang.System.arraycopy(src, 0, dst, 0, 1)
+   |                                        ^^^
 ```
 
 ## Copying nulls from an array of string? into an array of string through arraycopy is rejected (BIP032 round 28)
@@ -661,9 +835,12 @@ def f = fn io (): int -> (
 println(f())
 ```
 
-```error
-# error regex
-.*(Type error|Cannot pass|No applicable overload).*
+```diagnostic
+error[E0220]: Cannot pass array of string to a Java parameter that stores elements unchecked
+  --> <input>:4:40
+   |
+ 4 |     java.lang.System.arraycopy(src, 0, dst, 0, 2)
+   |                                        ^^^
 ```
 
 ## ArrayDeque of string cannot be copied from a list of int (BIP032 round 29)
@@ -677,8 +854,12 @@ def x = t.peek()
 if x != null then ( println(x.length()) )
 ```
 
-```error
-No applicable overload of java.util.ArrayDeque for (java.util.ArrayList(int))
+```diagnostic
+error[E0221]: No applicable overload of java.util.ArrayDeque for (java.util.ArrayList(int))
+  --> <input>:3:9
+   |
+ 3 | def t = java.util.ArrayDeque of string (s)
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## PriorityQueue of string cannot be copied from a PriorityQueue of int (BIP032 round 29)
@@ -691,6 +872,10 @@ def t = java.util.PriorityQueue of string (s)
 println(t.peek()!.length())
 ```
 
-```error
-No applicable overload of java.util.PriorityQueue for (java.util.PriorityQueue(int))
+```diagnostic
+error[E0221]: No applicable overload of java.util.PriorityQueue for (java.util.PriorityQueue(int))
+  --> <input>:3:9
+   |
+ 3 | def t = java.util.PriorityQueue of string (s)
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```

@@ -124,6 +124,10 @@ def apply = h.Abs(fn volatile (x: shared F): shared F -> (
 def bad = h.App(apply, h.Lift(true))
 ```
 
-```error
-Type error: expected Lam(volatile (p0: shared int): bool), got Lift(bool)
+```diagnostic
+error[E0302]: Type error: expected Lam(volatile (p0: shared int): bool), got Lift(bool)
+  --> <input>:6:24
+   |
+ 6 | def bad = h.App(apply, h.Lift(true))
+   |                        ^^^^^^^^^^^^
 ```

@@ -10,8 +10,16 @@ def Secret = record (code: int)
 export def makeSecret = fn (c: int): Secret -> (Secret(c))
 ```
 
-```error
-Exported declaration 'makeSecret' exposes non-exported type 'Secret' in its public signature
+```diagnostic
+error[E0125]: Exported declaration 'makeSecret' exposes non-exported type 'Secret' in its public signature
+  --> <input>:2:1
+   |
+ 1 | def Secret = record (code: int)
+   |              ------------------ 'Secret' is declared here without 'export'
+ 2 | export def makeSecret = fn (c: int): Secret -> (Secret(c))
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ exposes non-exported type 'Secret'
+   |
+   = help: export 'Secret' as well or widen the signature to an exported interface or type
 ```
 
 ## Exported type alias exposing unexported local class reports E0125
@@ -22,8 +30,16 @@ def Hidden = class (def x: int)
 export def PublicAlias = type list of Hidden
 ```
 
-```error
-Exported declaration 'PublicAlias' exposes non-exported type 'Hidden' in its public signature
+```diagnostic
+error[E0125]: Exported declaration 'PublicAlias' exposes non-exported type 'Hidden' in its public signature
+  --> <input>:2:1
+   |
+ 1 | def Hidden = class (def x: int)
+   |              ------------------ 'Hidden' is declared here without 'export'
+ 2 | export def PublicAlias = type list of Hidden
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ exposes non-exported type 'Hidden'
+   |
+   = help: export 'Hidden' as well or widen the signature to an exported interface or type
 ```
 
 ## Exported class public field exposing unexported type reports E0125 while private field is clean
@@ -38,8 +54,18 @@ export def Service = class () (
 )
 ```
 
-```error
-Exported declaration 'Service' exposes non-exported type 'Internal' in its public signature
+```diagnostic
+error[E0125]: Exported declaration 'Service' exposes non-exported type 'Internal' in its public signature
+  --> <input>:4:5
+   |
+ 1 | def Internal = record (n: int)
+   |                --------------- 'Internal' is declared here without 'export'
+ 2 | export def Service = class () (
+ 3 |     private def ok = Internal(1)
+ 4 |     def bad = Internal(2)
+   |     ^^^^^^^^^^^^^^^^^^^^^ exposes non-exported type 'Internal'
+   |
+   = help: export 'Internal' as well or widen the signature to an exported interface or type
 ```
 
 ## Exported class implementing unexported mixin interface compiles cleanly
@@ -70,10 +96,30 @@ export def Box = class (def v: int) (
 assert(Box(5).v == 5)
 ```
 
-```stderr
-Warning: Unused import 'unusedImp'
-Warning: Unused private field 'unusedField'
-Warning: Unused private method 'unusedMethod'
+```diagnostic
+warning[W0019]: Unused import 'unusedImp'
+  --> <input>:1:1
+   |
+ 1 | def unusedImp = import("helper.ba")
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ imported module or package is never used
+   |
+   = help: remove the unused import or bind to '_' if imported for side effects
+
+warning[W0016]: Unused private field 'unusedField'
+  --> <input>:4:5
+   |
+ 4 |     private def unusedField = 10
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ private field is never read
+   |
+   = help: remove the unused private field or prefix its name with '_'
+
+warning[W0019]: Unused private method 'unusedMethod'
+  --> <input>:5:5
+   |
+ 5 |     private def unusedMethod = fn (): int -> (1)
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ private method is never called or referenced
+   |
+   = help: remove the unused private method or prefix its name with '_'
 ```
 
 ## Unused local, loop, catch, pattern, and parameter bindings emit W0016
@@ -93,12 +139,46 @@ export def run = fn (x: int): int -> (
 assert(run(1) == 5)
 ```
 
-```stderr
-Warning: Unused parameter 'unusedParam'
-Warning: Unused local variable 'unusedLocal'
-Warning: Unused loop variable 'unusedIdx'
-Warning: Unused catch variable 'unusedEx'
-Warning: Unused pattern binding 'unusedPat'
+```diagnostic
+warning[W0016]: Unused parameter 'unusedParam'
+  --> <input>:1:26
+   |
+ 1 | def helper = fn (a: int, unusedParam: int): int -> (a + 1)
+   |                          ^^^^^^^^^^^^^^^^ parameter is never read
+   |
+   = help: rename to '_' or '_unusedParam' if the parameter slot is required
+
+warning[W0016]: Unused local variable 'unusedLocal'
+  --> <input>:3:5
+   |
+ 3 |     def unusedLocal = 99
+   |     ^^^^^^^^^^^^^^^^^^^^ local variable is never read
+   |
+   = help: remove the unused declaration or bind to '_' / '_unusedLocal'
+
+warning[W0016]: Unused loop variable 'unusedIdx'
+  --> <input>:5:5
+   |
+ 5 |     for unusedIdx in 0..<2 do (sum += helper(x, 0))
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ loop variable is never read
+   |
+   = help: replace 'unusedIdx' with '_' in 'for _ in ...'
+
+warning[W0016]: Unused catch variable 'unusedEx'
+  --> <input>:6:28
+   |
+ 6 |     try (discard(10 // x)) catch unusedEx (sum += 1)
+   |                            ^^^^^^^^^^^^^^^^^^^^^^^^^ caught exception binding is never read
+   |
+   = help: replace 'catch unusedEx' with 'catch _' or omit the binding name
+
+warning[W0016]: Unused pattern binding 'unusedPat'
+  --> <input>:7:52
+   |
+ 7 |     def m = match tuple(1, 2) case is tuple(def a, def unusedPat) then (a)
+   |                                                    ^^^^^^^^^^^^^ matched binding is never read
+   |
+   = help: replace 'def unusedPat' with '_' if the matched value is not needed
 ```
 
 ## Fresh local containers populated but never read emit W0017
@@ -118,10 +198,24 @@ def run = fn (): int -> (
 assert(run() == 1)
 ```
 
-```stderr
-Warning: Local set 'setA' is modified, but its contents are never read
-Warning: Local map 'mapA' is modified, but its contents are never read
-Warning: Local array 'arr' is modified, but its contents are never read
+```diagnostic
+warning[W0017]: Local set 'setA' is modified, but its contents are never read
+  --> <input>:2:5
+   |
+ 2 |     def setA = set of int()
+   |     ^^^^^^^^^^^^^^^^^^^^^^^ populated or mutated locally and never read
+
+warning[W0017]: Local map 'mapA' is modified, but its contents are never read
+  --> <input>:4:5
+   |
+ 4 |     def mapA = map of (string, int)()
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ populated or mutated locally and never read
+
+warning[W0017]: Local array 'arr' is modified, but its contents are never read
+  --> <input>:6:5
+   |
+ 6 |     def arr = array of int(2)
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^ populated or mutated locally and never read
 ```
 
 ## Write-only private fields and unmutated private var fields emit W0017 and W0018
@@ -139,9 +233,20 @@ def Counter = class () (
 assert(Counter().bump() == 5)
 ```
 
-```stderr
-Warning: Private field 'writeOnly' is modified, but its value is never read
-Warning: Private 'var' field 'readOnly' is never reassigned; declare it as 'private def'
+```diagnostic
+warning[W0017]: Private field 'writeOnly' is modified, but its value is never read
+  --> <input>:2:5
+   |
+ 2 |     private var writeOnly = 0
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^ modified but never read
+
+warning[W0018]: Private 'var' field 'readOnly' is never reassigned; declare it as 'private def'
+  --> <input>:3:5
+   |
+ 3 |     private var readOnly = 5
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^ never reassigned after initialization
+   |
+   = help: declare 'readOnly' as 'private def'
 ```
 
 ## Write-only locals, unread fresh containers, and unmutated var bindings emit W0017 and W0018
@@ -161,12 +266,40 @@ def run = fn (var pReadOnly: int, var pWriteOnly: int): int -> (
 assert(run(2, 4) == 5)
 ```
 
-```stderr
-Warning: Mutable parameter 'pReadOnly' is never reassigned; remove 'var'
-Warning: Parameter 'pWriteOnly' is modified, but its updated value is never read
-Warning: Variable 'deadAcc' is assigned or updated, but its value is never read
-Warning: Local list 'deadList' is modified, but its contents are never read
-Warning: Mutable variable 'neverMutated' is never reassigned; declare it with 'def'
+```diagnostic
+warning[W0018]: Mutable parameter 'pReadOnly' is never reassigned; remove 'var'
+  --> <input>:1:15
+   |
+ 1 | def run = fn (var pReadOnly: int, var pWriteOnly: int): int -> (
+   |               ^^^^^^^^^^^^^^^^^^ never reassigned
+   |
+   = help: remove the 'var' modifier on parameter 'pReadOnly'
+
+warning[W0017]: Parameter 'pWriteOnly' is modified, but its updated value is never read
+  --> <input>:1:35
+   |
+ 1 | def run = fn (var pReadOnly: int, var pWriteOnly: int): int -> (
+   |                                   ^^^^^^^^^^^^^^^^^^^ updated parameter value is never read
+
+warning[W0017]: Variable 'deadAcc' is assigned or updated, but its value is never read
+  --> <input>:3:5
+   |
+ 3 |     var deadAcc = 0
+   |     ^^^^^^^^^^^^^^^ modified but never read
+
+warning[W0017]: Local list 'deadList' is modified, but its contents are never read
+  --> <input>:5:5
+   |
+ 5 |     def deadList = list of int()
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ populated or mutated locally and never read
+
+warning[W0018]: Mutable variable 'neverMutated' is never reassigned; declare it with 'def'
+  --> <input>:7:5
+   |
+ 7 |     var neverMutated = 3
+   |     ^^^^^^^^^^^^^^^^^^^^ never reassigned after initialization
+   |
+   = help: replace 'var neverMutated' with 'def neverMutated'
 ```
 
 ## Unused and return-only generic type parameters emit W0020 while body-referenced type vars stay clean
@@ -183,10 +316,28 @@ assert(Tag of string(1).v + Bad of int(2).x + badF of string(3) == 6 and okF of 
 discard(retF)
 ```
 
-```stderr
-Warning: Unused type parameter 'T' on 'Bad'
-Warning: Unused type parameter 'T'
-Warning: Type parameter 'T' is used only as the bare return type and never in any formal parameter
+```diagnostic
+warning[W0020]: Unused type parameter 'T' on 'Bad'
+  --> <input>:2:16
+   |
+ 2 | def Bad of T = class (def x: int)
+   |                ^^^^^^^^^^^^^^^^^^ type parameter 'T' is never referenced
+   |
+   = help: remove 'T' or prefix with '_T' if used as a phantom tag
+
+warning[W0020]: Unused type parameter 'T'
+  --> <input>:3:17
+   |
+ 3 | def badF of T = fn (x: int): int -> (x)
+   |                 ^^^^^^^^^^^^^^^^^^^^^^^ type parameter 'T' is never referenced
+   |
+   = help: remove unused type parameter 'T'
+
+warning[W0020]: Type parameter 'T' is used only as the bare return type and never in any formal parameter
+  --> <input>:4:17
+   |
+ 4 | def retF of T = fn (x: int): T -> (throw exception("" + x))
+   |                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ return-only type parameter 'T' cannot be constrained by arguments
 ```
 
 ## Type parameter shadowing enclosing type parameter or nominal type emits W0021
@@ -202,9 +353,27 @@ assert(Holder(1).shadowTv("ok") == "ok" and shadowType(9) == 9)
 assert(Item(4).v == 4)
 ```
 
-```stderr
-Warning: Type parameter 'T' shadows enclosing type parameter 'T'
-Warning: Type parameter 'Item' shadows in-scope type 'Item'
+```diagnostic
+warning[W0021]: Type parameter 'T' shadows enclosing type parameter 'T'
+  --> <input>:3:21
+   |
+ 3 |     def shadowTv of T = fn (y: T): T -> (y)
+   |                     ^ shadows enclosing type parameter 'T'
+   |
+   = help: rename this type parameter so 'T' stays distinct
+
+warning[W0021]: Type parameter 'Item' shadows in-scope type 'Item'
+  --> <input>:5:19
+   |
+ 1 | def Item = record (v: int)
+   | -------------------------- type 'Item' is declared here
+ 2 | def Holder of T = class (def x: T) (
+ 3 |     def shadowTv of T = fn (y: T): T -> (y)
+ 4 | )
+ 5 | def shadowType of Item = fn (x: Item): Item -> (x)
+   |                   ^^^^ shadows type 'Item'
+   |
+   = help: choose a distinct type parameter name
 ```
 
 ## Inherited interface and Java constant hiding emit W0022
@@ -219,9 +388,22 @@ def JSub = class (def STREAM_MAGIC: int) implements java.io.ObjectStreamConstant
 assert(Sub(3, 4).K + Sub(3, 4).id + JSub(5).STREAM_MAGIC == 12)
 ```
 
-```stderr
-Warning: Field 'K' on 'Sub' hides inherited field 'K' of 'HasId'
-Warning: Field 'STREAM_MAGIC' on 'JSub' hides inherited field 'STREAM_MAGIC' of 'ObjectStreamConstants'
+```diagnostic
+warning[W0022]: Field 'K' on 'Sub' hides inherited field 'K' of 'HasId'
+  --> <input>:2:18
+   |
+ 2 | def Sub = class (def K: int, def id: int) implements HasId
+   |                  ^^^^^^^^^^ hides 'HasId.K'
+   |
+   = help: rename 'K' to avoid hiding the inherited field
+
+warning[W0022]: Field 'STREAM_MAGIC' on 'JSub' hides inherited field 'STREAM_MAGIC' of 'ObjectStreamConstants'
+  --> <input>:3:19
+   |
+ 3 | def JSub = class (def STREAM_MAGIC: int) implements java.io.ObjectStreamConstants
+   |                   ^^^^^^^^^^^^^^^^^^^^^ hides 'ObjectStreamConstants.STREAM_MAGIC'
+   |
+   = help: rename 'STREAM_MAGIC' to avoid hiding the inherited field
 ```
 
 ## Nested-type field hiding enclosing field emits W0022 while interface properties stay clean
@@ -239,8 +421,14 @@ def Out = class (def s: int, def id: int) (
 assert(Out(5, 6).calc() == 14)
 ```
 
-```stderr
-Warning: Field 's' on 'Nest' hides field 's' of enclosing type 'Out'
+```diagnostic
+warning[W0022]: Field 's' on 'Nest' hides field 's' of enclosing type 'Out'
+  --> <input>:4:28
+   |
+ 4 |         def Nest = record (s: int)
+   |                            ^^^^^^ hides enclosing field 'Out.s'
+   |
+   = help: rename 's' so the enclosing field stays unambiguous
 ```
 
 ## Exported object, constructor parameter, and bounded generic exposing unexported type report E0125
@@ -251,8 +439,16 @@ def PrivI = interface (def tag: fn (): int)
 export def badObj = object (def f: PrivI? = null)
 ```
 
-```error
-Exported declaration 'badObj' exposes non-exported type 'PrivI' in its public signature
+```diagnostic
+error[E0125]: Exported declaration 'badObj' exposes non-exported type 'PrivI' in its public signature
+  --> <input>:2:29
+   |
+ 1 | def PrivI = interface (def tag: fn (): int)
+   |             ------------------------------- 'PrivI' is declared here without 'export'
+ 2 | export def badObj = object (def f: PrivI? = null)
+   |                             ^^^^^^^^^^^^^^^^^^^^ exposes non-exported type 'PrivI'
+   |
+   = help: export 'PrivI' as well or widen the signature to an exported interface or type
 ```
 
 ## Generic type parameters referenced via loops, locals, and nested closures stay clean
@@ -297,9 +493,27 @@ assert(Outer(1).apply(fn of U (u: U): U -> (u), 1) + useAlias(2) == 3)
 def _a: Alias = 0
 ```
 
-```stderr
-Warning: Type parameter 'T' shadows enclosing type parameter 'T'
-Warning: Type parameter 'Alias' shadows in-scope type 'Alias'
+```diagnostic
+warning[W0021]: Type parameter 'T' shadows enclosing type parameter 'T'
+  --> <input>:3:30
+   |
+ 3 |     def apply = fn (f: fn of T (T): T, x: T): T -> (f of T(x))
+   |                              ^ shadows enclosing type parameter 'T'
+   |
+   = help: rename this type parameter so 'T' stays distinct
+
+warning[W0021]: Type parameter 'Alias' shadows in-scope type 'Alias'
+  --> <input>:5:17
+   |
+ 1 | def Alias = type int
+   | -------------------- type 'Alias' is declared here
+ 2 | def Outer of T = class (def v: T) (
+ 3 |     def apply = fn (f: fn of T (T): T, x: T): T -> (f of T(x))
+ 4 | )
+ 5 | def useAlias of Alias = fn (x: Alias): Alias -> (x)
+   |                 ^^^^^ shadows type 'Alias'
+   |
+   = help: choose a distinct type parameter name
 ```
 
 ## Swapped getter/field arguments on indirect function values emit W0023
@@ -316,9 +530,22 @@ def Dim = class (def width: int, def height: int) (
 assert(Dim(2, 5).eval(fn (w: int, h: int): int -> (w + h)) == 14)
 ```
 
-```stderr
-Warning: Arguments 'height' and 'width' appear swapped for parameters 'width' and 'height'
-Warning: Arguments 'Height' and 'Width' appear swapped for parameters 'width' and 'height'
+```diagnostic
+warning[W0023]: Arguments 'height' and 'width' appear swapped for parameters 'width' and 'height'
+  --> <input>:5:9
+   |
+ 5 |         f(this.height, this.width) + f(this.getHeight(), this.getWidth())
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^ 'height' passed to 'width' and 'width' passed to 'height'
+   |
+   = help: reorder the arguments or pass them by name ('width: ..., height: ...')
+
+warning[W0023]: Arguments 'Height' and 'Width' appear swapped for parameters 'width' and 'height'
+  --> <input>:5:38
+   |
+ 5 |         f(this.height, this.width) + f(this.getHeight(), this.getWidth())
+   |                                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ 'Height' passed to 'width' and 'Width' passed to 'height'
+   |
+   = help: reorder the arguments or pass them by name ('width: ..., height: ...')
 ```
 
 ## Body-only generic type parameters referenced in match destructuring patterns stay clean
@@ -375,8 +602,16 @@ def PrivI = interface (def tag: fn (): int)
 export def badBound of (T: PrivI) = fn (x: T): int -> (x.tag())
 ```
 
-```error
-Exported declaration 'badBound' exposes non-exported type 'PrivI' in its public signature
+```diagnostic
+error[E0125]: Exported declaration 'badBound' exposes non-exported type 'PrivI' in its public signature
+  --> <input>:2:1
+   |
+ 1 | def PrivI = interface (def tag: fn (): int)
+   |             ------------------------------- 'PrivI' is declared here without 'export'
+ 2 | export def badBound of (T: PrivI) = fn (x: T): int -> (x.tag())
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ exposes non-exported type 'PrivI'
+   |
+   = help: export 'PrivI' as well or widen the signature to an exported interface or type
 ```
 
 ## Exported class constructor parameter exposing unexported record reports E0125
@@ -387,8 +622,16 @@ def PrivR = record (n: int)
 export def BadCtor = class (_: PrivR, def ok: int)
 ```
 
-```error
-Exported declaration 'BadCtor' exposes non-exported type 'PrivR' in its public signature
+```diagnostic
+error[E0125]: Exported declaration 'BadCtor' exposes non-exported type 'PrivR' in its public signature
+  --> <input>:2:29
+   |
+ 1 | def PrivR = record (n: int)
+   |             --------------- 'PrivR' is declared here without 'export'
+ 2 | export def BadCtor = class (_: PrivR, def ok: int)
+   |                             ^^^^^^^^ exposes non-exported type 'PrivR'
+   |
+   = help: export 'PrivR' as well or widen the signature to an exported interface or type
 ```
 
 ## Exported class static field exposing unexported record reports E0125
@@ -399,8 +642,16 @@ def PrivR = record (n: int)
 export def BadStatic = class (def x: int) static (def s: PrivR? = null)
 ```
 
-```error
-Exported declaration 'BadStatic' exposes non-exported type 'PrivR' in its public signature
+```diagnostic
+error[E0125]: Exported declaration 'BadStatic' exposes non-exported type 'PrivR' in its public signature
+  --> <input>:2:51
+   |
+ 1 | def PrivR = record (n: int)
+   |             --------------- 'PrivR' is declared here without 'export'
+ 2 | export def BadStatic = class (def x: int) static (def s: PrivR? = null)
+   |                                                   ^^^^^^^^^^^^^^^^^^^^ exposes non-exported type 'PrivR'
+   |
+   = help: export 'PrivR' as well or widen the signature to an exported interface or type
 ```
 
 ## Nested record inside static block hiding enclosing static field emits W0022
@@ -417,8 +668,14 @@ def Outer = class (def instOnly: int) static (
 assert(Outer(9).instOnly + Outer.mk() == 22)
 ```
 
-```stderr
-Warning: Field 'sf' on 'Inner' hides field 'sf' of enclosing type 'Outer'
+```diagnostic
+warning[W0022]: Field 'sf' on 'Inner' hides field 'sf' of enclosing type 'Outer'
+  --> <input>:4:29
+   |
+ 4 |         def Inner = record (sf: int, instOnly: int)
+   |                             ^^^^^^^ hides enclosing field 'Outer.sf'
+   |
+   = help: rename 'sf' so the enclosing field stays unambiguous
 ```
 
 ## Chaining constructor ignoring matching target parameter emits W0023
@@ -434,8 +691,14 @@ def Rect = class (def width: int, def height: int) (
 assert(Rect(3, 7, 1).height == 3)
 ```
 
-```stderr
-Warning: Chaining constructor parameter 'height' matches target 'height' but is ignored by 'this(...)'
+```diagnostic
+warning[W0023]: Chaining constructor parameter 'height' matches target 'height' but is ignored by 'this(...)'
+  --> <input>:2:23
+   |
+ 2 |     init (width: int, height: int, _scale: int) -> (
+   |                       ^^^^^^^^^^^ parameter is never forwarded to 'this(...)'
+   |
+   = help: forward 'height' to 'this(...)' or rename it to '_height' if intentionally ignored
 ```
 
 ## Swapped positional call arguments emit W0023 while named arguments stay clean
@@ -452,10 +715,30 @@ def b = Box(height, width)
 assert(b.resize(height, width) + area(((height)), ((width))) + area(width: height, height: width) > 0)
 ```
 
-```stderr
-Warning: Arguments 'height' and 'width' appear swapped for parameters 'width' and 'height'
-Warning: Arguments 'height' and 'width' appear swapped for parameters 'width' and 'height'
-Warning: Arguments 'height' and 'width' appear swapped for parameters 'width' and 'height'
+```diagnostic
+warning[W0023]: Arguments 'height' and 'width' appear swapped for parameters 'width' and 'height'
+  --> <input>:6:9
+   |
+ 6 | def b = Box(height, width)
+   |         ^^^^^^^^^^^^^^^^^^ 'height' passed to 'width' and 'width' passed to 'height'
+   |
+   = help: reorder the arguments or pass them by name ('width: ..., height: ...')
+
+warning[W0023]: Arguments 'height' and 'width' appear swapped for parameters 'width' and 'height'
+  --> <input>:7:8
+   |
+ 7 | assert(b.resize(height, width) + area(((height)), ((width))) + area(width: height, height: width) > 0)
+   |        ^^^^^^^^^^^^^^^^^^^^^^^ 'height' passed to 'width' and 'width' passed to 'height'
+   |
+   = help: reorder the arguments or pass them by name ('width: ..., height: ...')
+
+warning[W0023]: Arguments 'height' and 'width' appear swapped for parameters 'width' and 'height'
+  --> <input>:7:34
+   |
+ 7 | assert(b.resize(height, width) + area(((height)), ((width))) + area(width: height, height: width) > 0)
+   |                                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^ 'height' passed to 'width' and 'width' passed to 'height'
+   |
+   = help: reorder the arguments or pass them by name ('width: ..., height: ...')
 ```
 
 ## Exported class value, type alias bound, and class bound exposing private types report E0125
@@ -469,8 +752,31 @@ export def BadAlias of (T: PrivI) = type list of T
 export def BadCls of (T: PrivI) = record (v: T)
 ```
 
-```error
-Exported declaration 'BadAlias' exposes non-exported type 'PrivI' in its public signature
+```diagnostic
+error[E0125]: Exported declaration 'BadAlias' exposes non-exported type 'PrivI' in its public signature
+  --> <input>:4:1
+   |
+ 1 | def PrivI = interface (def m: fn (): int)
+   |             ----------------------------- 'PrivI' is declared here without 'export'
+ 2 | def PrivR = record (x: int)
+ 3 | export def LeakVal = PrivR
+ 4 | export def BadAlias of (T: PrivI) = type list of T
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ exposes non-exported type 'PrivI'
+   |
+   = help: export 'PrivI' as well or widen the signature to an exported interface or type
+
+error[E0125]: Exported declaration 'BadCls' exposes non-exported type 'PrivI' in its public signature
+  --> <input>:5:1
+   |
+ 1 | def PrivI = interface (def m: fn (): int)
+   |             ----------------------------- 'PrivI' is declared here without 'export'
+ 2 | def PrivR = record (x: int)
+ 3 | export def LeakVal = PrivR
+ 4 | export def BadAlias of (T: PrivI) = type list of T
+ 5 | export def BadCls of (T: PrivI) = record (v: T)
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ exposes non-exported type 'PrivI'
+   |
+   = help: export 'PrivI' as well or widen the signature to an exported interface or type
 ```
 
 ## Generic type parameters shadowing type aliases and Java class defs emit W0021 while var values do not
@@ -489,9 +795,29 @@ NotAType += 1
 assert(shadowCheck(1, 1, 1) + NotAType == 3)
 ```
 
-```stderr
-Warning: Type parameter 'AliasT' shadows in-scope type 'AliasT'
-Warning: Type parameter 'JCls' shadows in-scope type 'JCls'
+```diagnostic
+warning[W0021]: Type parameter 'AliasT' shadows in-scope type 'AliasT'
+  --> <input>:4:20
+   |
+ 1 | def AliasT = type int
+   | --------------------- type 'AliasT' is declared here
+ 2 | def JCls = java.awt.Point
+ 3 | var NotAType = 1
+ 4 | def shadowCheck of (AliasT, JCls, NotAType) = fn (a: AliasT, b: JCls, c: NotAType): int -> (
+   |                    ^^^^^^^^^^^^^^^^^^^^^^^^ shadows type 'AliasT'
+   |
+   = help: choose a distinct type parameter name
+
+warning[W0021]: Type parameter 'JCls' shadows in-scope type 'JCls'
+  --> <input>:4:20
+   |
+ 2 | def JCls = java.awt.Point
+   | ------------------------- type 'JCls' is declared here
+ 3 | var NotAType = 1
+ 4 | def shadowCheck of (AliasT, JCls, NotAType) = fn (a: AliasT, b: JCls, c: NotAType): int -> (
+   |                    ^^^^^^^^^^^^^^^^^^^^^^^^ shadows type 'JCls'
+   |
+   = help: choose a distinct type parameter name
 ```
 
 ## Chaining constructor assigning var parameter stays clean while unused matching parameter warns W0023
@@ -507,8 +833,14 @@ def Pair = class (def a: int, def b: int) (
 assert(Pair(2, 9, 0).b == 3)
 ```
 
-```stderr
-Warning: Chaining constructor parameter 'b' matches target 'b' but is ignored by 'this(...)'
+```diagnostic
+warning[W0023]: Chaining constructor parameter 'b' matches target 'b' but is ignored by 'this(...)'
+  --> <input>:2:23
+   |
+ 2 |     init (var a: int, b: int, _tag: int) -> (
+   |                       ^^^^^^ parameter is never forwarded to 'this(...)'
+   |
+   = help: forward 'b' to 'this(...)' or rename it to '_b' if intentionally ignored
 ```
 
 ## Unnamed '_' bindings and rest patterns inside OR-patterns stay clean
@@ -534,8 +866,14 @@ else (0)
 println(bad)
 ```
 
-```error
-Pattern binding not allowed in OR-pattern: xs
+<!-- # QUESTIONABLE: Diagnostic span omits column number (line-only) and highlights the entire line -->
+
+```diagnostic
+error[E0412]: Pattern binding not allowed in OR-pattern: xs
+  --> <input>:2
+   |
+ 2 | case is list(1, ...def xs) or is list(2) then (xs.size())
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Duplicate named pattern variable in destructuring is rejected
@@ -548,8 +886,14 @@ else (0)
 println(bad)
 ```
 
-```error
-Duplicate pattern variable: x
+<!-- # QUESTIONABLE: Diagnostic span omits column number (line-only) and highlights the entire line -->
+
+```diagnostic
+error[E0102]: Duplicate pattern variable: x
+  --> <input>:2
+   |
+ 2 | case is tuple(def x, def x) then (x)
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Unparenthesized parallel in value pattern is rejected
@@ -562,8 +906,14 @@ else (0)
 println(bad)
 ```
 
-```error
-Not a value pattern: parallel. Parenthesize it or bind it with def first
+<!-- # QUESTIONABLE: Diagnostic span omits column number (line-only) and highlights the entire line -->
+
+```diagnostic
+error[E0412]: Not a value pattern: parallel. Parenthesize it or bind it with def first
+  --> <input>:2
+   |
+ 2 | case parallel (1) then (2) then (1)
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Unparenthesized enum in value pattern is rejected
@@ -576,8 +926,14 @@ else (0)
 println(bad)
 ```
 
-```error
-Not a value pattern: enum. Parenthesize it or bind it with def first
+<!-- # QUESTIONABLE: Diagnostic span omits column number (line-only) and highlights the entire line -->
+
+```diagnostic
+error[E0412]: Not a value pattern: enum. Parenthesize it or bind it with def first
+  --> <input>:2
+   |
+ 2 | case enum (def A) then (1)
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Unused type declarations, type aliases, parallel bindings, and private param var fields emit W0016/W0018/W0019
@@ -602,10 +958,44 @@ def res = parallel (
 assert(res == 7)
 ```
 
-```stderr
-Warning: Unused private field 'hidden'
-Warning: Unused type alias 'UnusedAlias'
-Warning: Unused function 'deadFn'
-Warning: Private 'var' field 'x' is never reassigned; declare it as 'private def'
-Warning: Unused parallel branch binding 'drop'
+```diagnostic
+warning[W0016]: Unused private field 'hidden'
+  --> unused_types_mod.ba:1:28
+   |
+ 1 | def UnusedType = class () (private def hidden = 1)
+   |                            ^^^^^^^^^^^^^^^^^^^^^^ private field is never read
+   |
+   = help: remove the unused private field or prefix its name with '_'
+
+warning[W0019]: Unused type alias 'UnusedAlias'
+  --> unused_types_mod.ba:2:1
+   |
+ 2 | def UnusedAlias = type int
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^ type alias is never referenced
+   |
+   = help: remove the unused type alias or prefix its name with '_'
+
+warning[W0019]: Unused function 'deadFn'
+  --> unused_types_mod.ba:3:1
+   |
+ 3 | def deadFn = fn (unusedParam: int): int -> (1)
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ function is never called or referenced
+   |
+   = help: remove the unused function or prefix its name with '_'
+
+warning[W0018]: Private 'var' field 'x' is never reassigned; declare it as 'private def'
+  --> <input>:2:18
+   |
+ 2 | def Box = class (private var x: int) (def get = fn (): int -> (this.x))
+   |                  ^^^^^^^^^^^^^^^^^^ never reassigned after initialization
+   |
+   = help: declare 'x' as 'private def'
+
+warning[W0016]: Unused parallel branch binding 'drop'
+  --> <input>:5:5
+   |
+ 5 |     def drop = 9
+   |     ^^^^^^^^^^^^ parallel branch result is never read
+   |
+   = help: omit 'def drop = ' if running for effects, or prefix with '_'
 ```

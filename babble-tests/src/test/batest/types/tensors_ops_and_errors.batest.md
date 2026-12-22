@@ -179,8 +179,18 @@ print("" + int(s1.sum().item()) + "," + int(s2.sum().item()) + "," + int(z.sum()
 def t: tensor of (string, 3) = (tensor of (string, 3)).zeros()
 ```
 
-```error
-Invalid tensor dtype: string (expected byte, short, int, long, float16, bfloat16, float, double, or bool)
+```diagnostic
+error[E0242]: Invalid tensor dtype: string (expected byte, short, int, long, float16, bfloat16, float, double, or bool)
+  --> <input>:1:19
+   |
+ 1 | def t: tensor of (string, 3) = (tensor of (string, 3)).zeros()
+   |                   ^^^^^^
+
+error[E0242]: Invalid tensor dtype: string (expected byte, short, int, long, float16, bfloat16, float, double, or bool)
+  --> <input>:1:44
+   |
+ 1 | def t: tensor of (string, 3) = (tensor of (string, 3)).zeros()
+   |                                            ^^^^^^
 ```
 
 ## Error: Negative static tensor dimension
@@ -189,8 +199,12 @@ Invalid tensor dtype: string (expected byte, short, int, long, float16, bfloat16
 def t = (tensor of (float, 2 - 5)).zeros()
 ```
 
-```error
-Negative tensor dimension: -3
+```diagnostic
+error[E0240]: Negative tensor dimension: -3
+  --> <input>:1:28
+   |
+ 1 | def t = (tensor of (float, 2 - 5)).zeros()
+   |                            ^^^^^
 ```
 
 ## Error: Duplicate axis label in tensor shape
@@ -199,8 +213,12 @@ Negative tensor dimension: -3
 def t = (tensor of (float, x: 2, x: 3)).zeros()
 ```
 
-```error
-Duplicate axis label in tensor shape: x
+```diagnostic
+error[E0102]: Duplicate axis label in tensor shape: x
+  --> <input>:1:34
+   |
+ 1 | def t = (tensor of (float, x: 2, x: 3)).zeros()
+   |                                  ^^^^
 ```
 
 ## Error: Einsum mismatched shared dimension
@@ -211,8 +229,12 @@ def b = (tensor of (float, 4, 5)).ones()
 tensor.einsum("ij,jk->ik", a, b)
 ```
 
-```error
-Einsum subscript 'j' dimension mismatch: 3 vs 4
+```diagnostic
+error[E0201]: Einsum subscript 'j' dimension mismatch: 3 vs 4
+  --> <input>:3:1
+   |
+ 3 | tensor.einsum("ij,jk->ik", a, b)
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: Einsum wrong operand count
@@ -222,8 +244,12 @@ def a = (tensor of (float, 2, 3)).ones()
 tensor.einsum("ij,jk->ik", a)
 ```
 
-```error
-Einsum expects 2 tensor operand(s) for 'ij,jk->ik', got 1
+```diagnostic
+error[E0201]: Einsum expects 2 tensor operand(s) for 'ij,jk->ik', got 1
+  --> <input>:2:1
+   |
+ 2 | tensor.einsum("ij,jk->ik", a)
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: Einsum invalid output subscript
@@ -233,8 +259,12 @@ def a = (tensor of (float, 2, 3)).ones()
 tensor.einsum("ij->iz", a)
 ```
 
-```error
-Einsum output subscript 'z' not present in inputs
+```diagnostic
+error[E0201]: Einsum output subscript 'z' not present in inputs
+  --> <input>:2:1
+   |
+ 2 | tensor.einsum("ij->iz", a)
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: Unlabeled broadcast mismatch
@@ -245,8 +275,12 @@ def b = (tensor of (float, 3)).ones()
 a + b
 ```
 
-```error
-Tensor shape mismatch: cannot broadcast (2, 3) and (3) (use .broadcast of (...) () explicitly)
+```diagnostic
+error[E0240]: Tensor shape mismatch: cannot broadcast (2, 3) and (3) (use .broadcast of (...) () explicitly)
+  --> <input>:3:1
+   |
+ 3 | a + b
+   | ^^^^^
 ```
 
 ## Error: Labeled broadcast incompatible labels
@@ -257,8 +291,12 @@ def b = (tensor of (float, z: 3)).ones()
 a + b
 ```
 
-```error
-Tensor shape mismatch: labeled shapes (x: 2, y: 3) and (z: 3) are neither equal nor a label subset of the other
+```diagnostic
+error[E0240]: Tensor shape mismatch: labeled shapes (x: 2, y: 3) and (z: 3) are neither equal nor a label subset of the other
+  --> <input>:3:1
+   |
+ 3 | a + b
+   | ^^^^^
 ```
 
 ## Error: Matmul inner dimension mismatch
@@ -269,8 +307,12 @@ def b = (tensor of (float, 4, 5)).ones()
 a.matmul(b)
 ```
 
-```error
-matmul inner dimension mismatch: 3 vs 4
+```diagnostic
+error[E0201]: matmul inner dimension mismatch: 3 vs 4
+  --> <input>:3:1
+   |
+ 3 | a.matmul(b)
+   | ^^^^^^^^^^^
 ```
 
 ## Error: Matmul dtype mismatch
@@ -281,8 +323,12 @@ def b = (tensor of (double, 3, 2)).ones()
 a.matmul(b)
 ```
 
-```error
-Tensor dtype mismatch in matmul: float vs double
+```diagnostic
+error[E0201]: Tensor dtype mismatch in matmul: float vs double
+  --> <input>:3:1
+   |
+ 3 | a.matmul(b)
+   | ^^^^^^^^^^^
 ```
 
 ## Error: Reshape element count mismatch
@@ -292,8 +338,12 @@ def a = (tensor of (float, 2, 3)).ones()
 a.reshape of (4, 2) ()
 ```
 
-```error
-Tensor reshape element-count mismatch: cannot reshape (2, 3) to (4, 2)
+```diagnostic
+error[E0240]: Tensor reshape element-count mismatch: cannot reshape (2, 3) to (4, 2)
+  --> <input>:2:1
+   |
+ 2 | a.reshape of (4, 2) ()
+   | ^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: Squeeze non-unit axis
@@ -303,8 +353,12 @@ def a = (tensor of (float, 2, 3)).ones()
 a.squeeze(0)
 ```
 
-```error
-Cannot squeeze axis 0 of non-unit dim 2
+```diagnostic
+error[E0201]: Cannot squeeze axis 0 of non-unit dim 2
+  --> <input>:2:1
+   |
+ 2 | a.squeeze(0)
+   | ^^^^^^^^^^^^
 ```
 
 ## Error: Permute duplicate axis
@@ -314,8 +368,12 @@ def a = (tensor of (float, 2, 3)).ones()
 a.permute(0, 0)
 ```
 
-```error
-Duplicate axis in permute: 0
+```diagnostic
+error[E0102]: Duplicate axis in permute: 0
+  --> <input>:2:14
+   |
+ 2 | a.permute(0, 0)
+   |              ^
 ```
 
 ## Error: Where requires bool condition
@@ -326,8 +384,12 @@ def a = (tensor of (float, 2)).ones()
 tensor.where(c, a, a)
 ```
 
-```error
-tensor.where expects a bool tensor condition, got tensor of (int, 2)
+```diagnostic
+error[E0201]: tensor.where expects a bool tensor condition, got tensor of (int, 2)
+  --> <input>:3:14
+   |
+ 3 | tensor.where(c, a, a)
+   |              ^
 ```
 
 ## Error: Topk k exceeds axis size
@@ -337,8 +399,12 @@ def a = (tensor of (float, 3)).ones()
 a.topk(0, 5)
 ```
 
-```error
-topk k=5 exceeds axis dimension 3
+```diagnostic
+error[E0201]: topk k=5 exceeds axis dimension 3
+  --> <input>:2:11
+   |
+ 2 | a.topk(0, 5)
+   |           ^
 ```
 
 ## Error: Gather requires integer index tensor
@@ -349,8 +415,12 @@ def idx = (tensor of (float, 2)).ones()
 a.gather(0, idx)
 ```
 
-```error
-gather requires an int or long index tensor, got tensor of (float, 2)
+```diagnostic
+error[E0201]: gather requires an int or long index tensor, got tensor of (float, 2)
+  --> <input>:3:13
+   |
+ 3 | a.gather(0, idx)
+   |             ^^^
 ```
 
 ## Error: Concat mismatched non-concat dimension
@@ -361,8 +431,12 @@ def b = (tensor of (float, 2, 4)).ones()
 tensor.concat(0, a, b)
 ```
 
-```error
-tensor.concat non-concat axis 1 mismatch: 3 vs 4
+```diagnostic
+error[E0201]: tensor.concat non-concat axis 1 mismatch: 3 vs 4
+  --> <input>:3:21
+   |
+ 3 | tensor.concat(0, a, b)
+   |                     ^
 ```
 
 ## Error: Stack mismatched tensor shapes
@@ -373,8 +447,12 @@ def b = (tensor of (float, 3)).ones()
 tensor.stack(0, a, b)
 ```
 
-```error
-tensor.stack shape mismatch: Dimension mismatch: expected 2, got 3
+```diagnostic
+error[E0201]: tensor.stack shape mismatch: Dimension mismatch: expected 2, got 3
+  --> <input>:3:20
+   |
+ 3 | tensor.stack(0, a, b)
+   |                    ^
 ```
 
 ## Error: SliceUpdate rank mismatch
@@ -385,8 +463,12 @@ def p = (tensor of (float, 3)).ones()
 a.sliceUpdate(0, 0, p)
 ```
 
-```error
-sliceUpdate rank mismatch
+```diagnostic
+error[E0201]: sliceUpdate rank mismatch
+  --> <input>:3:21
+   |
+ 3 | a.sliceUpdate(0, 0, p)
+   |                     ^
 ```
 
 ## Error: Item requires single element tensor
@@ -396,8 +478,12 @@ def a = (tensor of (float, 2)).ones()
 a.item()
 ```
 
-```error
-item() requires a 0-D scalar tensor, got tensor of (float, 2)
+```diagnostic
+error[E0201]: item() requires a 0-D scalar tensor, got tensor of (float, 2)
+  --> <input>:2:1
+   |
+ 2 | a.item()
+   | ^^^^^^^^
 ```
 
 ## Error: Tensor axis out of bounds
@@ -407,8 +493,12 @@ def a = (tensor of (float, 2, 3)).ones()
 a.dim(5)
 ```
 
-```error
-Axis 5 out of bounds for rank 2
+```diagnostic
+error[E0205]: Axis 5 out of bounds for rank 2
+  --> <input>:2:7
+   |
+ 2 | a.dim(5)
+   |       ^
 ```
 
 ## Chained reshape, non-identity permute compose, and dynamic tensor narrowing
@@ -628,8 +718,12 @@ def x = (tensor of (float, 2, 2)).ones()
 x.transpose(0, 1, 2)
 ```
 
-```error
-Wrong number of arguments for tensor.transpose: expected 0..2, got 3
+```diagnostic
+error[E0220]: Wrong number of arguments for tensor.transpose: expected 0..2, got 3
+  --> <input>:2:1
+   |
+ 2 | x.transpose(0, 1, 2)
+   | ^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Unknown member on tensor reports type error
@@ -639,8 +733,12 @@ def x = (tensor of (float, 2, 2)).ones()
 x.noSuchMethod()
 ```
 
-```error
-No such member in tensor of (float, 2, 2): noSuchMethod
+```diagnostic
+error[E0201]: No such member in tensor of (float, 2, 2): noSuchMethod
+  --> <input>:2:1
+   |
+ 2 | x.noSuchMethod()
+   | ^^^^^^^^^^^^^^
 ```
 
 ## -O1 tensor LICM inclusive, stepped, aliased, non-zero start, and record field targets (`BIP076-I4`)

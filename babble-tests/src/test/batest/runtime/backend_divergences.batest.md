@@ -62,8 +62,14 @@ l.remove(0)
 println(try ("" + v.get(1)) catch _ ("ERR"))
 ```
 
-```stderr
-Warning: Ambiguous list.remove call on list of int (resolves to index removal)
+```diagnostic
+warning[W0006]: Ambiguous list.remove call on list of int (resolves to index removal)
+  --> <input>:6:1
+   |
+ 6 | l.remove(0)
+   | ^^^^^^^^^^^ ambiguous index vs. element removal
+   |
+   = help: use remove(int(idx)) (or removeFirst()/removeLast() on JVM) for index removal, or remove(java.lang.Integer.valueOf(v)) for element removal
 ```
 
 ```stdout

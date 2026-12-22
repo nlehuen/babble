@@ -131,8 +131,12 @@ def checkSeq = fn (cs: java.lang.CharSequence): int -> (
 assert(checkSeq(BadSeq()) == 42)
 ```
 
-```stderr
-Warning: Impossible size comparison: cs.length() is never < 0
+```diagnostic
+warning[W0004]: Impossible size comparison: cs.length() is never < 0
+  --> <input>:7:8
+   |
+ 7 |     if cs.length() < 0 then (42) else (0)
+   |        ^^^^^^^^^^^^^^^ always false
 ```
 
 ## Hole under constant multiplication wraps on INT_MIN and LONG_MIN
@@ -244,8 +248,12 @@ def tryRet = fn (x: int): int -> (
 assert(recNeg(2) < 0 and recNeg(2) == -3 and tryRet(0) < 0)
 ```
 
-```stderr
-Warning: Variable 'side' is assigned or updated, but its value is never read
+```diagnostic
+warning[W0017]: Variable 'side' is assigned or updated, but its value is never read
+  --> <input>:3:5
+   |
+ 3 |     var side = 0
+   |     ^^^^^^^^^^^^ modified but never read
 ```
 
 ## Local aliased array mutation prevents LICM hoisting of proven-in-bounds array read
@@ -596,9 +604,22 @@ def f = fn (): int -> (
 println(f())
 ```
 
-```stderr
-Warning: Empty 'catch' block silently swallows exceptions
-Warning: Empty 'catch' block silently swallows exceptions
+```diagnostic
+warning[W0015]: Empty 'catch' block silently swallows exceptions
+  --> <input>:3:38
+   |
+ 3 |     try (def _ = 100 // (x = 42; 0)) catch _: java.lang.Exception ()
+   |                                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ swallows caught exception silently
+   |
+   = help: document why the exception is ignored with a '#' comment inside the block or call 'discard(...)'
+
+warning[W0015]: Empty 'catch' block silently swallows exceptions
+  --> <input>:5:36
+   |
+ 5 |     try (def _ = 100 % (y = 7; 0)) catch _: java.lang.Exception ()
+   |                                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ swallows caught exception silently
+   |
+   = help: document why the exception is ignored with a '#' comment inside the block or call 'discard(...)'
 ```
 
 ```stdout

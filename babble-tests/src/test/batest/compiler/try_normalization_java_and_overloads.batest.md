@@ -26,8 +26,12 @@ def run = fn io (s: string, f: bool): int -> (
 assert(run("8", false) == 16 and run("bad", true) == 6)
 ```
 
-```stderr
-Warning: Duplicate if/else branches: 'then' and 'else' have identical bodies
+```diagnostic
+warning[W0014]: Duplicate if/else branches: 'then' and 'else' have identical bodies
+  --> <input>:6:15
+   |
+ 6 |     def p2 = (if f then (java.awt.Point) else (java.awt.Point))(3, try (parse(s)) catch: exception (4))
+   |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ both branches execute identical code
 ```
 
 ```hir

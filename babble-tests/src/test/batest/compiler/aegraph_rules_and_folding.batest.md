@@ -11,9 +11,18 @@ def bitSymL = fn (x: long): long -> ((-1L & x) + (0L & x) + (0L | x) + (-1L | x)
 assert(bitSymI(13) == 23 and bitSymL(13L) == 23L)
 ```
 
-```stderr
-Warning: Bitwise AND with 0 ('0&x') always evaluates to 0
-Warning: Bitwise AND with 0 ('0L&x') always evaluates to 0
+```diagnostic
+warning[W0011]: Bitwise AND with 0 ('0&x') always evaluates to 0
+  --> <input>:1:48
+   |
+ 1 | def bitSymI = fn (x: int): int -> ((-1 & x) + (0 & x) + (0 | x) + (-1 | x) + (0 ^ x) + (-1 ^ x) + (x | -1))
+   |                                                ^^^^^ always evaluates to 0
+
+warning[W0011]: Bitwise AND with 0 ('0L&x') always evaluates to 0
+  --> <input>:2:51
+   |
+ 2 | def bitSymL = fn (x: long): long -> ((-1L & x) + (0L & x) + (0L | x) + (-1L | x) + (0L ^ x) + (-1L ^ x) + (x | -1L))
+   |                                                   ^^^^^^ always evaluates to 0
 ```
 
 ```hir
@@ -100,8 +109,12 @@ def bitSafe = fn (d: int): int -> ((10 // d) & 0)
 assert(bitCompI(9, 4, 3) == 3 and bitSafe(2) == 0 and try (bitSafe(0)) catch _ (-99) == -99)
 ```
 
-```stderr
-Warning: Bitwise AND with 0 ('(10//d)&0') always evaluates to 0
+```diagnostic
+warning[W0011]: Bitwise AND with 0 ('(10//d)&0') always evaluates to 0
+  --> <input>:4:36
+   |
+ 4 | def bitSafe = fn (d: int): int -> ((10 // d) & 0)
+   |                                    ^^^^^^^^^^^^^ always evaluates to 0
 ```
 
 ```hir
@@ -161,10 +174,24 @@ def f = fn (p: bool): int -> (
 assert(f(true) - f(false) == -3)
 ```
 
-```stderr
-Warning: Identical operands on '&' ('p')
-Warning: Identical operands on '|' ('p')
-Warning: Identical operands on '^' ('p')
+```diagnostic
+warning[W0013]: Identical operands on '&' ('p')
+  --> <input>:2:41
+   |
+ 2 |     (if (true & p) and (false | p) and (p & p) and (p | p) then (1) else (0)) +
+   |                                         ^^^^^ both operands of '&' are identical
+
+warning[W0013]: Identical operands on '|' ('p')
+  --> <input>:2:53
+   |
+ 2 |     (if (true & p) and (false | p) and (p & p) and (p | p) then (1) else (0)) +
+   |                                                     ^^^^^ both operands of '|' are identical
+
+warning[W0013]: Identical operands on '^' ('p')
+  --> <input>:3:44
+   |
+ 3 |         (if (false & p) or (p & false) or (p ^ p) then (10) else (0)) +
+   |                                            ^^^^^ both operands of '^' are identical
 ```
 
 ```hir
@@ -194,15 +221,54 @@ def foldDivZero = fn (x: int): int -> (try (((x & 0) + 10) // (x & 0)) catch _ (
 assert(foldIntShift(42) == 1073741834 and foldDivZero(5) == 77)
 ```
 
-```stderr
-Warning: Bitwise AND with 0 ('x&0') always evaluates to 0
-Warning: Bitwise AND with 0 ('x&0') always evaluates to 0
-Warning: Bitwise AND with 0 ('x&0') always evaluates to 0
-Warning: Bitwise AND with 0 ('x&0') always evaluates to 0
-Warning: Bitwise AND with 0 ('x&0') always evaluates to 0
-Warning: Bitwise AND with 0 ('x&0') always evaluates to 0
-Warning: Bitwise AND with 0 ('x&0') always evaluates to 0
-Warning: Bitwise AND with 0 ('x&0') always evaluates to 0
+```diagnostic
+warning[W0011]: Bitwise AND with 0 ('x&0') always evaluates to 0
+  --> <input>:1:43
+   |
+ 1 | def foldIntShift = fn (x: int): int -> (~(x & 0) + (((x & 0) + 1) << 3) + (((x & 0) + 16) >> 2) + (((x & 0) - 4) >>> 2))
+   |                                           ^^^^^ always evaluates to 0
+
+warning[W0011]: Bitwise AND with 0 ('x&0') always evaluates to 0
+  --> <input>:1:55
+   |
+ 1 | def foldIntShift = fn (x: int): int -> (~(x & 0) + (((x & 0) + 1) << 3) + (((x & 0) + 16) >> 2) + (((x & 0) - 4) >>> 2))
+   |                                                       ^^^^^ always evaluates to 0
+
+warning[W0011]: Bitwise AND with 0 ('x&0') always evaluates to 0
+  --> <input>:1:78
+   |
+ 1 | def foldIntShift = fn (x: int): int -> (~(x & 0) + (((x & 0) + 1) << 3) + (((x & 0) + 16) >> 2) + (((x & 0) - 4) >>> 2))
+   |                                                                              ^^^^^ always evaluates to 0
+
+warning[W0011]: Bitwise AND with 0 ('x&0') always evaluates to 0
+  --> <input>:1:102
+   |
+ 1 | def foldIntShift = fn (x: int): int -> (~(x & 0) + (((x & 0) + 1) << 3) + (((x & 0) + 16) >> 2) + (((x & 0) - 4) >>> 2))
+   |                                                                                                      ^^^^^ always evaluates to 0
+
+warning[W0011]: Bitwise AND with 0 ('x&0') always evaluates to 0
+  --> <input>:2:47
+   |
+ 2 | def foldDivZero = fn (x: int): int -> (try (((x & 0) + 10) // (x & 0)) catch _ (try (((x & 0) + 10) % (x & 0)) catch _ (77)))
+   |                                               ^^^^^ always evaluates to 0
+
+warning[W0011]: Bitwise AND with 0 ('x&0') always evaluates to 0
+  --> <input>:2:64
+   |
+ 2 | def foldDivZero = fn (x: int): int -> (try (((x & 0) + 10) // (x & 0)) catch _ (try (((x & 0) + 10) % (x & 0)) catch _ (77)))
+   |                                                                ^^^^^ always evaluates to 0
+
+warning[W0011]: Bitwise AND with 0 ('x&0') always evaluates to 0
+  --> <input>:2:88
+   |
+ 2 | def foldDivZero = fn (x: int): int -> (try (((x & 0) + 10) // (x & 0)) catch _ (try (((x & 0) + 10) % (x & 0)) catch _ (77)))
+   |                                                                                        ^^^^^ always evaluates to 0
+
+warning[W0011]: Bitwise AND with 0 ('x&0') always evaluates to 0
+  --> <input>:2:104
+   |
+ 2 | def foldDivZero = fn (x: int): int -> (try (((x & 0) + 10) // (x & 0)) catch _ (try (((x & 0) + 10) % (x & 0)) catch _ (77)))
+   |                                                                                                        ^^^^^ always evaluates to 0
 ```
 
 ```hir
@@ -232,15 +298,54 @@ def f2 = fn (x: int): int -> ((if (x & 0) > -1 then (1) else (0)) + (if (x & 0) 
 assert(f1(4) == 5 and f2(4) == 5)
 ```
 
-```stderr
-Warning: Bitwise AND with 0 ('x&0') always evaluates to 0
-Warning: Bitwise AND with 0 ('x&0') always evaluates to 0
-Warning: Bitwise AND with 0 ('x&0') always evaluates to 0
-Warning: Bitwise AND with 0 ('x&0') always evaluates to 0
-Warning: Bitwise AND with 0 ('x&0') always evaluates to 0
-Warning: Bitwise AND with 0 ('x&0') always evaluates to 0
-Warning: Bitwise AND with 0 ('x&0') always evaluates to 0
-Warning: Bitwise AND with 0 ('x&0') always evaluates to 0
+```diagnostic
+warning[W0011]: Bitwise AND with 0 ('x&0') always evaluates to 0
+  --> <input>:1:36
+   |
+ 1 | def f1 = fn (x: int): int -> ((if (x & 0) < 1 then (1) else (0)) + (if (x & 0) < 0 then (2) else (0)) + (if (x & 0) <= 0 then (4) else (0)) + (if (x & 0) <= -1 then (8) else (0)))
+   |                                    ^^^^^ always evaluates to 0
+
+warning[W0011]: Bitwise AND with 0 ('x&0') always evaluates to 0
+  --> <input>:1:73
+   |
+ 1 | def f1 = fn (x: int): int -> ((if (x & 0) < 1 then (1) else (0)) + (if (x & 0) < 0 then (2) else (0)) + (if (x & 0) <= 0 then (4) else (0)) + (if (x & 0) <= -1 then (8) else (0)))
+   |                                                                         ^^^^^ always evaluates to 0
+
+warning[W0011]: Bitwise AND with 0 ('x&0') always evaluates to 0
+  --> <input>:1:110
+   |
+ 1 | def f1 = fn (x: int): int -> ((if (x & 0) < 1 then (1) else (0)) + (if (x & 0) < 0 then (2) else (0)) + (if (x & 0) <= 0 then (4) else (0)) + (if (x & 0) <= -1 then (8) else (0)))
+   |                                                                                                              ^^^^^ always evaluates to 0
+
+warning[W0011]: Bitwise AND with 0 ('x&0') always evaluates to 0
+  --> <input>:1:148
+   |
+ 1 | def f1 = fn (x: int): int -> ((if (x & 0) < 1 then (1) else (0)) + (if (x & 0) < 0 then (2) else (0)) + (if (x & 0) <= 0 then (4) else (0)) + (if (x & 0) <= -1 then (8) else (0)))
+   |                                                                                                                                                    ^^^^^ always evaluates to 0
+
+warning[W0011]: Bitwise AND with 0 ('x&0') always evaluates to 0
+  --> <input>:2:36
+   |
+ 2 | def f2 = fn (x: int): int -> ((if (x & 0) > -1 then (1) else (0)) + (if (x & 0) > 0 then (2) else (0)) + (if (x & 0) >= 0 then (4) else (0)) + (if (x & 0) >= 1 then (8) else (0)))
+   |                                    ^^^^^ always evaluates to 0
+
+warning[W0011]: Bitwise AND with 0 ('x&0') always evaluates to 0
+  --> <input>:2:74
+   |
+ 2 | def f2 = fn (x: int): int -> ((if (x & 0) > -1 then (1) else (0)) + (if (x & 0) > 0 then (2) else (0)) + (if (x & 0) >= 0 then (4) else (0)) + (if (x & 0) >= 1 then (8) else (0)))
+   |                                                                          ^^^^^ always evaluates to 0
+
+warning[W0011]: Bitwise AND with 0 ('x&0') always evaluates to 0
+  --> <input>:2:111
+   |
+ 2 | def f2 = fn (x: int): int -> ((if (x & 0) > -1 then (1) else (0)) + (if (x & 0) > 0 then (2) else (0)) + (if (x & 0) >= 0 then (4) else (0)) + (if (x & 0) >= 1 then (8) else (0)))
+   |                                                                                                               ^^^^^ always evaluates to 0
+
+warning[W0011]: Bitwise AND with 0 ('x&0') always evaluates to 0
+  --> <input>:2:149
+   |
+ 2 | def f2 = fn (x: int): int -> ((if (x & 0) > -1 then (1) else (0)) + (if (x & 0) > 0 then (2) else (0)) + (if (x & 0) >= 0 then (4) else (0)) + (if (x & 0) >= 1 then (8) else (0)))
+   |                                                                                                                                                     ^^^^^ always evaluates to 0
 ```
 
 ```hir
@@ -269,13 +374,42 @@ def foldNeq = fn (x: int): int -> ((if (x & 0) != 0 then (1) else (0)) + (if (x 
 assert(foldNeq(9) == 6)
 ```
 
-```stderr
-Warning: Bitwise AND with 0 ('x&0') always evaluates to 0
-Warning: Impossible bitmask comparison: (x & 0) can never equal 1 (always true for '!=')
-Warning: Bitwise AND with 0 ('x&0') always evaluates to 0
-Warning: Bitwise AND with 0 ('x&0') always evaluates to 0
-Warning: Impossible bitmask comparison: (x & 0) can never equal 1 (always false for '==')
-Warning: Bitwise AND with 0 ('x&0') always evaluates to 0
+```diagnostic
+warning[W0011]: Bitwise AND with 0 ('x&0') always evaluates to 0
+  --> <input>:1:41
+   |
+ 1 | def foldNeq = fn (x: int): int -> ((if (x & 0) != 0 then (1) else (0)) + (if (x & 0) != 1 then (2) else (0)) + (if (x & 0) == 0 then (4) else (0)) + (if (x & 0) == 1 then (8) else (0)))
+   |                                         ^^^^^ always evaluates to 0
+
+warning[W0011]: Impossible bitmask comparison: (x & 0) can never equal 1 (always true for '!=')
+  --> <input>:1:78
+   |
+ 1 | def foldNeq = fn (x: int): int -> ((if (x & 0) != 0 then (1) else (0)) + (if (x & 0) != 1 then (2) else (0)) + (if (x & 0) == 0 then (4) else (0)) + (if (x & 0) == 1 then (8) else (0)))
+   |                                                                              ^^^^^^^^^^^^ bitmask excludes bits required by 1
+
+warning[W0011]: Bitwise AND with 0 ('x&0') always evaluates to 0
+  --> <input>:1:79
+   |
+ 1 | def foldNeq = fn (x: int): int -> ((if (x & 0) != 0 then (1) else (0)) + (if (x & 0) != 1 then (2) else (0)) + (if (x & 0) == 0 then (4) else (0)) + (if (x & 0) == 1 then (8) else (0)))
+   |                                                                               ^^^^^ always evaluates to 0
+
+warning[W0011]: Bitwise AND with 0 ('x&0') always evaluates to 0
+  --> <input>:1:117
+   |
+ 1 | def foldNeq = fn (x: int): int -> ((if (x & 0) != 0 then (1) else (0)) + (if (x & 0) != 1 then (2) else (0)) + (if (x & 0) == 0 then (4) else (0)) + (if (x & 0) == 1 then (8) else (0)))
+   |                                                                                                                     ^^^^^ always evaluates to 0
+
+warning[W0011]: Impossible bitmask comparison: (x & 0) can never equal 1 (always false for '==')
+  --> <input>:1:154
+   |
+ 1 | def foldNeq = fn (x: int): int -> ((if (x & 0) != 0 then (1) else (0)) + (if (x & 0) != 1 then (2) else (0)) + (if (x & 0) == 0 then (4) else (0)) + (if (x & 0) == 1 then (8) else (0)))
+   |                                                                                                                                                          ^^^^^^^^^^^^ bitmask excludes bits required by 1
+
+warning[W0011]: Bitwise AND with 0 ('x&0') always evaluates to 0
+  --> <input>:1:155
+   |
+ 1 | def foldNeq = fn (x: int): int -> ((if (x & 0) != 0 then (1) else (0)) + (if (x & 0) != 1 then (2) else (0)) + (if (x & 0) == 0 then (4) else (0)) + (if (x & 0) == 1 then (8) else (0)))
+   |                                                                                                                                                           ^^^^^ always evaluates to 0
 ```
 
 ```hir
@@ -308,16 +442,60 @@ def foldLong = fn (l: long): long -> (
 assert(foldLong(9L) == 30L + (-4L >>> 2))
 ```
 
-```stderr
-Warning: Bitwise AND with 0 ('l&0L') always evaluates to 0
-Warning: Bitwise AND with 0 ('l&0L') always evaluates to 0
-Warning: Bitwise AND with 0 ('l&0L') always evaluates to 0
-Warning: Bitwise AND with 0 ('l&0L') always evaluates to 0
-Warning: Bitwise AND with 0 ('l&0L') always evaluates to 0
-Warning: Bitwise AND with 0 ('l&0L') always evaluates to 0
-Warning: Bitwise AND with 0 ('l&0L') always evaluates to 0
-Warning: Bitwise AND with 0 ('l&0L') always evaluates to 0
-Warning: Bitwise AND with 0 ('l&0L') always evaluates to 0
+```diagnostic
+warning[W0011]: Bitwise AND with 0 ('l&0L') always evaluates to 0
+  --> <input>:2:7
+   |
+ 2 |     ~(l & 0L) + (((l & 0L) + 10L) // 3L) + (((l & 0L) + 10L) % 3L) +
+   |       ^^^^^^ always evaluates to 0
+
+warning[W0011]: Bitwise AND with 0 ('l&0L') always evaluates to 0
+  --> <input>:2:20
+   |
+ 2 |     ~(l & 0L) + (((l & 0L) + 10L) // 3L) + (((l & 0L) + 10L) % 3L) +
+   |                    ^^^^^^ always evaluates to 0
+
+warning[W0011]: Bitwise AND with 0 ('l&0L') always evaluates to 0
+  --> <input>:2:47
+   |
+ 2 |     ~(l & 0L) + (((l & 0L) + 10L) // 3L) + (((l & 0L) + 10L) % 3L) +
+   |                                               ^^^^^^ always evaluates to 0
+
+warning[W0011]: Bitwise AND with 0 ('l&0L') always evaluates to 0
+  --> <input>:3:12
+   |
+ 3 |         (((l & 0L) + 7L) & 3L) + (((l & 0L) + 4L) | 2L) + (((l & 0L) + 5L) ^ 3L) +
+   |            ^^^^^^ always evaluates to 0
+
+warning[W0011]: Bitwise AND with 0 ('l&0L') always evaluates to 0
+  --> <input>:3:37
+   |
+ 3 |         (((l & 0L) + 7L) & 3L) + (((l & 0L) + 4L) | 2L) + (((l & 0L) + 5L) ^ 3L) +
+   |                                     ^^^^^^ always evaluates to 0
+
+warning[W0011]: Bitwise AND with 0 ('l&0L') always evaluates to 0
+  --> <input>:3:62
+   |
+ 3 |         (((l & 0L) + 7L) & 3L) + (((l & 0L) + 4L) | 2L) + (((l & 0L) + 5L) ^ 3L) +
+   |                                                              ^^^^^^ always evaluates to 0
+
+warning[W0011]: Bitwise AND with 0 ('l&0L') always evaluates to 0
+  --> <input>:4:12
+   |
+ 4 |         (((l & 0L) + 1L) << 3) + (((l & 0L) + 16L) >> 2) + (((l & 0L) - 4L) >>> 2)
+   |            ^^^^^^ always evaluates to 0
+
+warning[W0011]: Bitwise AND with 0 ('l&0L') always evaluates to 0
+  --> <input>:4:37
+   |
+ 4 |         (((l & 0L) + 1L) << 3) + (((l & 0L) + 16L) >> 2) + (((l & 0L) - 4L) >>> 2)
+   |                                     ^^^^^^ always evaluates to 0
+
+warning[W0011]: Bitwise AND with 0 ('l&0L') always evaluates to 0
+  --> <input>:4:63
+   |
+ 4 |         (((l & 0L) + 1L) << 3) + (((l & 0L) + 16L) >> 2) + (((l & 0L) - 4L) >>> 2)
+   |                                                               ^^^^^^ always evaluates to 0
 ```
 
 ```hir
@@ -347,15 +525,54 @@ def foldBool = fn (x: int): bool -> (((x == x) ^ false) and not ((x == x) ^ true
 assert(foldLongZero(9L) == 88L and foldBool(3))
 ```
 
-```stderr
-Warning: Bitwise AND with 0 ('l&0L') always evaluates to 0
-Warning: Bitwise AND with 0 ('l&0L') always evaluates to 0
-Warning: Bitwise AND with 0 ('l&0L') always evaluates to 0
-Warning: Bitwise AND with 0 ('l&0L') always evaluates to 0
-Warning: Self-comparison using '==' ('x')
-Warning: Self-comparison using '==' ('x')
-Warning: Self-comparison using '==' ('x')
-Warning: Self-comparison using '==' ('x')
+```diagnostic
+warning[W0011]: Bitwise AND with 0 ('l&0L') always evaluates to 0
+  --> <input>:1:50
+   |
+ 1 | def foldLongZero = fn (l: long): long -> (try (((l & 0L) + 10L) // (l & 0L)) catch _ (try (((l & 0L) + 10L) % (l & 0L)) catch _ (88L)))
+   |                                                  ^^^^^^ always evaluates to 0
+
+warning[W0011]: Bitwise AND with 0 ('l&0L') always evaluates to 0
+  --> <input>:1:69
+   |
+ 1 | def foldLongZero = fn (l: long): long -> (try (((l & 0L) + 10L) // (l & 0L)) catch _ (try (((l & 0L) + 10L) % (l & 0L)) catch _ (88L)))
+   |                                                                     ^^^^^^ always evaluates to 0
+
+warning[W0011]: Bitwise AND with 0 ('l&0L') always evaluates to 0
+  --> <input>:1:94
+   |
+ 1 | def foldLongZero = fn (l: long): long -> (try (((l & 0L) + 10L) // (l & 0L)) catch _ (try (((l & 0L) + 10L) % (l & 0L)) catch _ (88L)))
+   |                                                                                              ^^^^^^ always evaluates to 0
+
+warning[W0011]: Bitwise AND with 0 ('l&0L') always evaluates to 0
+  --> <input>:1:112
+   |
+ 1 | def foldLongZero = fn (l: long): long -> (try (((l & 0L) + 10L) // (l & 0L)) catch _ (try (((l & 0L) + 10L) % (l & 0L)) catch _ (88L)))
+   |                                                                                                                ^^^^^^ always evaluates to 0
+
+warning[W0013]: Self-comparison using '==' ('x')
+  --> <input>:2:40
+   |
+ 2 | def foldBool = fn (x: int): bool -> (((x == x) ^ false) and not ((x == x) ^ true) and ((x == x) == true) and ((x == x) != false))
+   |                                        ^^^^^^ both sides of '==' are identical
+
+warning[W0013]: Self-comparison using '==' ('x')
+  --> <input>:2:67
+   |
+ 2 | def foldBool = fn (x: int): bool -> (((x == x) ^ false) and not ((x == x) ^ true) and ((x == x) == true) and ((x == x) != false))
+   |                                                                   ^^^^^^ both sides of '==' are identical
+
+warning[W0013]: Self-comparison using '==' ('x')
+  --> <input>:2:89
+   |
+ 2 | def foldBool = fn (x: int): bool -> (((x == x) ^ false) and not ((x == x) ^ true) and ((x == x) == true) and ((x == x) != false))
+   |                                                                                         ^^^^^^ both sides of '==' are identical
+
+warning[W0013]: Self-comparison using '==' ('x')
+  --> <input>:2:112
+   |
+ 2 | def foldBool = fn (x: int): bool -> (((x == x) ^ false) and not ((x == x) ^ true) and ((x == x) == true) and ((x == x) != false))
+   |                                                                                                                ^^^^^^ both sides of '==' are identical
 ```
 
 ```hir
@@ -599,8 +816,12 @@ def brEq = fn (a: int, b: int, ch: char, l: long, f: bool): long -> (
 assert(brEq(5, 5, 'x', 10L, true) == 19L)
 ```
 
-```stderr
-Warning: Identical operands on 'and' ('ch=='x'')
+```diagnostic
+warning[W0013]: Identical operands on 'and' ('ch=='x'')
+  --> <input>:4:55
+   |
+ 4 |         (if not (a == b) then (0) else (a - b)) + (if ch == 'x' and ch == 'x' then (1) else (0)) +
+   |                                                       ^^^^^^^^^^^^^^^^^^^^^^^ duplicate 'and' operand
 ```
 
 ```hir
@@ -661,10 +882,24 @@ def bitMix = fn (x: int, y: int, z: int, d: int): int -> (
 assert(bitMix(5, 3, 1, 2) == 1 + 4 + 5 + 5 + 0 + 0 - 1 - 1)
 ```
 
-```stderr
-Warning: Identical operands on '&' ('10//d')
-Warning: Identical operands on '|' ('10//d')
-Warning: Identical operands on '^' ('10//d')
+```diagnostic
+warning[W0013]: Identical operands on '&' ('10//d')
+  --> <input>:2:50
+   |
+ 2 |     ((x & 7) & (y & z)) + ((x & 7) & (y + 1)) + ((10 // d) & (10 // d)) +
+   |                                                  ^^^^^^^^^^^^^^^^^^^^^ both operands of '&' are identical
+
+warning[W0013]: Identical operands on '|' ('10//d')
+  --> <input>:3:10
+   |
+ 3 |         ((10 // d) | (10 // d)) + ((10 // d) ^ (10 // d)) +
+   |          ^^^^^^^^^^^^^^^^^^^^^ both operands of '|' are identical
+
+warning[W0013]: Identical operands on '^' ('10//d')
+  --> <input>:3:36
+   |
+ 3 |         ((10 // d) | (10 // d)) + ((10 // d) ^ (10 // d)) +
+   |                                    ^^^^^^^^^^^^^^^^^^^^^ both operands of '^' are identical
 ```
 
 ```hir
@@ -701,12 +936,42 @@ def bitBoolSafe = fn (d: int): int -> (
 assert(bitBoolSafe(2) == 13 and try (bitBoolSafe(0)) catch e (-1) == -1)
 ```
 
-```stderr
-Warning: Identical operands on '&' ('10//d==5')
-Warning: Identical operands on '^' ('10//d==5')
-Warning: Unused catch variable 'e'
-Warning: Unused catch variable 'e'
-Warning: Unused catch variable 'e'
+```diagnostic
+warning[W0013]: Identical operands on '&' ('10//d==5')
+  --> <input>:3:10
+   |
+ 3 |     (if ((10 // d == 5) & (10 // d == 5)) then (1) else (0)) +
+   |          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ both operands of '&' are identical
+
+warning[W0013]: Identical operands on '^' ('10//d==5')
+  --> <input>:4:14
+   |
+ 4 |         (if ((10 // d == 5) ^ (10 // d == 5)) then (2) else (0)) +
+   |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ both operands of '^' are identical
+
+warning[W0016]: Unused catch variable 'e'
+  --> <input>:5:24
+   |
+ 5 |         (try (10 // z) catch e (4)) + (try (10 % z) catch e (8))
+   |                        ^^^^^^^^^^^ caught exception binding is never read
+   |
+   = help: replace 'catch e' with 'catch _' or omit the binding name
+
+warning[W0016]: Unused catch variable 'e'
+  --> <input>:5:53
+   |
+ 5 |         (try (10 // z) catch e (4)) + (try (10 % z) catch e (8))
+   |                                                     ^^^^^^^^^^^ caught exception binding is never read
+   |
+   = help: replace 'catch e' with 'catch _' or omit the binding name
+
+warning[W0016]: Unused catch variable 'e'
+  --> <input>:7:54
+   |
+ 7 | assert(bitBoolSafe(2) == 13 and try (bitBoolSafe(0)) catch e (-1) == -1)
+   |                                                      ^^^^^^^^^^^^ caught exception binding is never read
+   |
+   = help: replace 'catch e' with 'catch _' or omit the binding name
 ```
 
 ```hir

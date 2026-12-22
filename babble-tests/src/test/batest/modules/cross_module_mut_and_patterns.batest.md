@@ -75,8 +75,12 @@ a.withIfNoElse(4)
 assert(a.seed == 4 and a.withModDiv(2) == 7 and a.withDbl(1.5) == 9.5 and a.withStr("b") == true)
 ```
 
-```stderr
-Warning: Add explicit parentheses to clarify precedence between '&' and '|'
+```diagnostic
+warning[W0012]: Add explicit parentheses to clarify precedence between '&' and '|'
+  --> xm_mut_a.ba:5:91
+   |
+ 5 |     def withLogic = fn mut (a: bool, b: bool): bool -> (this.flag = (not a) or (a and b); this.flag & b | a)
+   |                                                                                           ^^^^^^^^^^^^^ wrap in '(...)' inside '|'
 ```
 
 ## Receiver-local mut edge and rejection cases: self, narrow, cast, div, throw, block
@@ -88,8 +92,12 @@ assert(b.withCast(9) == 9 and b.withDivElse(-3) == -3 and b.withCompound(4) == 1
 assert(b.withThrow(1) == 1 and try (b.withThrow(-1)) catch _ (-1) == -1)
 ```
 
-```stderr
-Warning: Add explicit parentheses to clarify precedence between '&' and '|'
+```diagnostic
+warning[W0012]: Add explicit parentheses to clarify precedence between '&' and '|'
+  --> xm_mut_a.ba:5:91
+   |
+ 5 |     def withLogic = fn mut (a: bool, b: bool): bool -> (this.flag = (not a) or (a and b); this.flag & b | a)
+   |                                                                                           ^^^^^^^^^^^^^ wrap in '(...)' inside '|'
 ```
 
 ## Cross-module exporter pattern and sequence self-containment checks
@@ -101,8 +109,12 @@ assert(mp.mMem(2, list.of(1, 2)) and me.mSeq((array of int).of(9, 8)) == 9)
 assert(me.mSeqBad((array of mp.Pair).of(mp.Pair(4, 5))) == 4)
 ```
 
-```stderr
-Warning: Add explicit parentheses to clarify precedence between '&' and '|'
+```diagnostic
+warning[W0012]: Add explicit parentheses to clarify precedence between '&' and '|'
+  --> xm_mut_a.ba:5:91
+   |
+ 5 |     def withLogic = fn mut (a: bool, b: bool): bool -> (this.flag = (not a) or (a and b); this.flag & b | a)
+   |                                                                                           ^^^^^^^^^^^^^ wrap in '(...)' inside '|'
 ```
 
 ## Cross-module exporter record, value, non-builtin, and enum checks
@@ -114,6 +126,10 @@ assert(me.mEnum(me.E.B) == 1 and me.mEnum(me.E.C) == 2)
 assert(me.mEnumOp(me.E.C) == 2 and me.mEnumConst() == me.E.A and me.mEnumRange() == 3)
 ```
 
-```stderr
-Warning: Add explicit parentheses to clarify precedence between '&' and '|'
+```diagnostic
+warning[W0012]: Add explicit parentheses to clarify precedence between '&' and '|'
+  --> xm_mut_a.ba:5:91
+   |
+ 5 |     def withLogic = fn mut (a: bool, b: bool): bool -> (this.flag = (not a) or (a and b); this.flag & b | a)
+   |                                                                                           ^^^^^^^^^^^^^ wrap in '(...)' inside '|'
 ```

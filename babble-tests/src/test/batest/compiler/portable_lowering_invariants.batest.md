@@ -186,8 +186,12 @@ try (
 primary
 ```
 
-```stderr
-Warning: Throwing an exception from a 'finally' block discards any active exception from the 'try' block
+```diagnostic
+warning[W0015]: Throwing an exception from a 'finally' block discards any active exception from the 'try' block
+  --> <input>:4:5
+   |
+ 4 |     throw exception("from-finally")
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ abrupt 'throw' inside 'finally'
 ```
 
 ## Division-by-zero unwind and [inlined] stacktrace parity (BIP062)

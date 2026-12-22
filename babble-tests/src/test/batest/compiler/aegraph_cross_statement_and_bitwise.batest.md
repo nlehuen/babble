@@ -217,11 +217,30 @@ def bitLaws = fn (x: int, y: int): int -> (
 assert(bitLaws(11, 29) == 22 + 21 + 21 + 42)
 ```
 
-```stderr
-Warning: Bitwise AND with 0 ('x&0') always evaluates to 0
-Warning: Identical operands on '&' ('x')
-Warning: Identical operands on '|' ('x')
-Warning: Identical operands on '^' ('x')
+```diagnostic
+warning[W0011]: Bitwise AND with 0 ('x&0') always evaluates to 0
+  --> <input>:2:14
+   |
+ 2 |     def a = (x & 0) + (x & -1) + (x & x) + (x & ~x)
+   |              ^^^^^ always evaluates to 0
+
+warning[W0013]: Identical operands on '&' ('x')
+  --> <input>:2:35
+   |
+ 2 |     def a = (x & 0) + (x & -1) + (x & x) + (x & ~x)
+   |                                   ^^^^^ both operands of '&' are identical
+
+warning[W0013]: Identical operands on '|' ('x')
+  --> <input>:3:24
+   |
+ 3 |     def b = (x | 0) + (x | x) + (x | ~x)
+   |                        ^^^^^ both operands of '|' are identical
+
+warning[W0013]: Identical operands on '^' ('x')
+  --> <input>:4:24
+   |
+ 4 |     def c = (x ^ 0) + (x ^ x) + (x ^ ~x) + (~~x)
+   |                        ^^^^^ both operands of '^' are identical
 ```
 
 ```hir
@@ -301,10 +320,24 @@ def boolBitLaws = fn (p: bool): bool -> (
 assert(boolBitLaws(true) and not boolBitLaws(false))
 ```
 
-```stderr
-Warning: Identical operands on '&' ('p')
-Warning: Identical operands on '|' ('p')
-Warning: Identical operands on '^' ('p')
+```diagnostic
+warning[W0013]: Identical operands on '&' ('p')
+  --> <input>:2:53
+   |
+ 2 |     (p & true) and (p | false) and (p ^ false) and (p & p) and (p | p) and not (p ^ p) and not (p & false) and (p | true)
+   |                                                     ^^^^^ both operands of '&' are identical
+
+warning[W0013]: Identical operands on '|' ('p')
+  --> <input>:2:65
+   |
+ 2 |     (p & true) and (p | false) and (p ^ false) and (p & p) and (p | p) and not (p ^ p) and not (p & false) and (p | true)
+   |                                                                 ^^^^^ both operands of '|' are identical
+
+warning[W0013]: Identical operands on '^' ('p')
+  --> <input>:2:81
+   |
+ 2 |     (p & true) and (p | false) and (p ^ false) and (p & p) and (p | p) and not (p ^ p) and not (p & false) and (p | true)
+   |                                                                                 ^^^^^ both operands of '^' are identical
 ```
 
 ```hir
@@ -494,13 +527,42 @@ def cascadeInt = fn (x: int, p: bool): int -> (
 assert(cascadeInt(9, true) == 7)
 ```
 
-```stderr
-Warning: Identical operands on '-' ('x')
-Warning: Identical operands on '-' ('x')
-Warning: Identical operands on '-' ('x')
-Warning: Identical operands on '-' ('x')
-Warning: Self-comparison using '==' ('p')
-Warning: Self-comparison using '!=' ('p')
+```diagnostic
+warning[W0013]: Identical operands on '-' ('x')
+  --> <input>:2:27
+   |
+ 2 |     def a = ~(x ^ ~x) + ((x - x) << 2) + ((x - x) >> 2) + ((x - x) >>> 2)
+   |                           ^^^^^ both operands of '-' are identical
+
+warning[W0013]: Identical operands on '-' ('x')
+  --> <input>:2:44
+   |
+ 2 |     def a = ~(x ^ ~x) + ((x - x) << 2) + ((x - x) >> 2) + ((x - x) >>> 2)
+   |                                            ^^^^^ both operands of '-' are identical
+
+warning[W0013]: Identical operands on '-' ('x')
+  --> <input>:2:61
+   |
+ 2 |     def a = ~(x ^ ~x) + ((x - x) << 2) + ((x - x) >> 2) + ((x - x) >>> 2)
+   |                                                             ^^^^^ both operands of '-' are identical
+
+warning[W0013]: Identical operands on '-' ('x')
+  --> <input>:3:15
+   |
+ 3 |     def b = ((x - x) // 3) + (if (p == p) ^ (p != p) then (7) else (0))
+   |               ^^^^^ both operands of '-' are identical
+
+warning[W0013]: Self-comparison using '==' ('p')
+  --> <input>:3:35
+   |
+ 3 |     def b = ((x - x) // 3) + (if (p == p) ^ (p != p) then (7) else (0))
+   |                                   ^^^^^^ both sides of '==' are identical
+
+warning[W0013]: Self-comparison using '!=' ('p')
+  --> <input>:3:46
+   |
+ 3 |     def b = ((x - x) // 3) + (if (p == p) ^ (p != p) then (7) else (0))
+   |                                              ^^^^^^ both sides of '!=' are identical
 ```
 
 ```hir
@@ -535,15 +597,54 @@ def cascadeLong = fn (y: long): long -> (
 assert(cascadeLong(11L) == 11L)
 ```
 
-```stderr
-Warning: Identical operands on '-' ('y')
-Warning: Identical operands on '-' ('y')
-Warning: Identical operands on '-' ('y')
-Warning: Identical operands on '-' ('y')
-Warning: Identical operands on '-' ('y')
-Warning: Identical operands on '-' ('y')
-Warning: Identical operands on '-' ('y')
-Warning: Identical operands on '-' ('y')
+```diagnostic
+warning[W0013]: Identical operands on '-' ('y')
+  --> <input>:2:19
+   |
+ 2 |     ~(y ^ ~y) + ((y - y) & 3L) + ((y - y) | 5L) + ((y - y) ^ 6L) +
+   |                   ^^^^^ both operands of '-' are identical
+
+warning[W0013]: Identical operands on '-' ('y')
+  --> <input>:2:36
+   |
+ 2 |     ~(y ^ ~y) + ((y - y) & 3L) + ((y - y) | 5L) + ((y - y) ^ 6L) +
+   |                                    ^^^^^ both operands of '-' are identical
+
+warning[W0013]: Identical operands on '-' ('y')
+  --> <input>:2:53
+   |
+ 2 |     ~(y ^ ~y) + ((y - y) & 3L) + ((y - y) | 5L) + ((y - y) ^ 6L) +
+   |                                                     ^^^^^ both operands of '-' are identical
+
+warning[W0013]: Identical operands on '-' ('y')
+  --> <input>:3:11
+   |
+ 3 |         ((y - y) << 2) + ((y - y) >> 2) + ((y - y) >>> 2) +
+   |           ^^^^^ both operands of '-' are identical
+
+warning[W0013]: Identical operands on '-' ('y')
+  --> <input>:3:28
+   |
+ 3 |         ((y - y) << 2) + ((y - y) >> 2) + ((y - y) >>> 2) +
+   |                            ^^^^^ both operands of '-' are identical
+
+warning[W0013]: Identical operands on '-' ('y')
+  --> <input>:3:45
+   |
+ 3 |         ((y - y) << 2) + ((y - y) >> 2) + ((y - y) >>> 2) +
+   |                                             ^^^^^ both operands of '-' are identical
+
+warning[W0013]: Identical operands on '-' ('y')
+  --> <input>:4:11
+   |
+ 4 |         ((y - y) // 3L) + ((y - y) % 3L)
+   |           ^^^^^ both operands of '-' are identical
+
+warning[W0013]: Identical operands on '-' ('y')
+  --> <input>:4:29
+   |
+ 4 |         ((y - y) // 3L) + ((y - y) % 3L)
+   |                             ^^^^^ both operands of '-' are identical
 ```
 
 ```hir

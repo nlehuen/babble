@@ -201,10 +201,30 @@ def dropPure = fn (n: int): int -> (
 assert(dropPure(10) == 42)
 ```
 
-```stderr
-Warning: Unused local variable 'unused'
-Warning: Unused local variable 'unusedMod'
-Warning: Unused local variable 'unusedLoop'
+```diagnostic
+warning[W0016]: Unused local variable 'unused'
+  --> <input>:2:5
+   |
+ 2 |     def unused = 0..<n
+   |     ^^^^^^^^^^^^^^^^^^ local variable is never read
+   |
+   = help: remove the unused declaration or bind to '_' / '_unused'
+
+warning[W0016]: Unused local variable 'unusedMod'
+  --> <input>:3:5
+   |
+ 3 |     def unusedMod = n % 5
+   |     ^^^^^^^^^^^^^^^^^^^^^ local variable is never read
+   |
+   = help: remove the unused declaration or bind to '_' / '_unusedMod'
+
+warning[W0016]: Unused local variable 'unusedLoop'
+  --> <input>:4:5
+   |
+ 4 |     def unusedLoop = for i in 0..<n do ( def tmp = i * 2; tmp )
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ local variable is never read
+   |
+   = help: remove the unused declaration or bind to '_' / '_unusedLoop'
 ```
 
 ```hir
@@ -343,9 +363,18 @@ def longOps = fn (flag: bool, x: int): long -> (
 assert(longOps(true, 10) == 17L and longOps(false, 10) == 17L)
 ```
 
-```stderr
-Warning: Duplicate if/else branches: 'then' and 'else' have identical bodies
-Warning: Duplicate if/else branches: 'then' and 'else' have identical bodies
+```diagnostic
+warning[W0014]: Duplicate if/else branches: 'then' and 'else' have identical bodies
+  --> <input>:3:17
+   |
+ 3 |     def same1 = if flag then (x) else (x)
+   |                 ^^^^^^^^^^^^^^^^^^^^^^^^^ both branches execute identical code
+
+warning[W0014]: Duplicate if/else branches: 'then' and 'else' have identical bodies
+  --> <input>:4:17
+   |
+ 4 |     def same2 = if flag then (4) else (4)
+   |                 ^^^^^^^^^^^^^^^^^^^^^^^^^ both branches execute identical code
 ```
 
 ```hir

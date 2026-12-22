@@ -250,8 +250,12 @@ def v = (dyn(Demo.first(list(1))) as any)
 v.label
 ```
 
-```error
-Not a scope: v
+```diagnostic
+error[E0212]: Not a scope: v
+  --> <input>:5:1
+   |
+ 5 | v.label
+   | ^^^^^^^
 ```
 
 ## SelfRecurseCall omits recurseTarget while value-read recurse preserves it

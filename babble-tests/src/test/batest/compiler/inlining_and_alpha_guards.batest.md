@@ -417,8 +417,12 @@ def caller = fn (x: int): int -> (
 assert(caller(5) == 21)
 ```
 
-```stderr
-Warning: Unreachable statement after diverging control flow
+```diagnostic
+warning[W0015]: Unreachable statement after diverging control flow
+  --> <input>:12:5
+   |
+12 |     addMul(x, 99)
+   |     ^^^^^^^^^^^^^ never executed
 ```
 
 ```hir

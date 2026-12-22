@@ -54,8 +54,14 @@ def R = class (var v: int) implements java.lang.Runnable (
 )
 ```
 
-```error
-Function run violates hermetic guarantee of axiom java.lang.Runnable.run
+<!-- # QUESTIONABLE: Override/callback effect contract violation of an axiom is misclassified as E0501 (Malformed or disallowed axiom declaration) instead of E03xx -->
+
+```diagnostic
+error[E0501]: Function run violates hermetic guarantee of axiom java.lang.Runnable.run
+  --> <input>:10:15
+   |
+10 |     def run = fn io () -> ( println("x") )
+   |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Inherited commutative and associative axiom satisfied by addition
@@ -78,8 +84,20 @@ def Sub = class () implements java.util.function.IntBinaryOperator (
 )
 ```
 
-```error
-Function applyAsInt violates associative guarantee of axiom java.util.function.IntBinaryOperator.applyAsInt
+<!-- # QUESTIONABLE: Override/callback effect contract violation of an axiom is misclassified as E0501 (Malformed or disallowed axiom declaration) instead of E03xx -->
+
+```diagnostic
+error[E0501]: Function applyAsInt violates associative guarantee of axiom java.util.function.IntBinaryOperator.applyAsInt
+  --> <input>:10:22
+   |
+10 |     def applyAsInt = fn (a: int, b: int): int -> ( a - b )
+   |                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[E0501]: Function applyAsInt violates commutative guarantee of axiom java.util.function.IntBinaryOperator.applyAsInt
+  --> <input>:10:22
+   |
+10 |     def applyAsInt = fn (a: int, b: int): int -> ( a - b )
+   |                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Inherited monotone and injective axiom satisfied by identity
@@ -102,8 +120,20 @@ def Sq = class () implements java.util.function.DoubleUnaryOperator (
 )
 ```
 
-```error
-Function applyAsDouble violates injective guarantee of axiom java.util.function.DoubleUnaryOperator.applyAsDouble
+<!-- # QUESTIONABLE: Override/callback effect contract violation of an axiom is misclassified as E0501 (Malformed or disallowed axiom declaration) instead of E03xx -->
+
+```diagnostic
+error[E0501]: Function applyAsDouble violates injective guarantee of axiom java.util.function.DoubleUnaryOperator.applyAsDouble
+  --> <input>:10:25
+   |
+10 |     def applyAsDouble = fn (x: double): double -> ( x * x )
+   |                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[E0501]: Function applyAsDouble violates monotone guarantee of axiom java.util.function.DoubleUnaryOperator.applyAsDouble
+  --> <input>:10:25
+   |
+10 |     def applyAsDouble = fn (x: double): double -> ( x * x )
+   |                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Inherited unique return axiom satisfied by fresh allocation
@@ -125,8 +155,14 @@ def C = class (var v: int) implements java.lang.Comparable of C (
 )
 ```
 
-```error
-Function compareTo violates borrow guarantee of axiom java.lang.Comparable.compareTo
+<!-- # QUESTIONABLE: Override/callback effect contract violation of an axiom is misclassified as E0501 (Malformed or disallowed axiom declaration) instead of E03xx -->
+
+```diagnostic
+error[E0501]: Function compareTo violates borrow guarantee of axiom java.lang.Comparable.compareTo
+  --> <input>:9:21
+   |
+ 9 |     def compareTo = fn shared (other: C): int -> ( this.v - other.v )
+   |                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Inherited signatureless pure axiom rejects shared parameter
@@ -139,8 +175,14 @@ def C = class () implements java.util.function.Consumer of any (
 )
 ```
 
-```error
-Function accept violates borrow guarantee of axiom java.util.function.Consumer.accept
+<!-- # QUESTIONABLE: Override/callback effect contract violation of an axiom is misclassified as E0501 (Malformed or disallowed axiom declaration) instead of E03xx -->
+
+```diagnostic
+error[E0501]: Function accept violates borrow guarantee of axiom java.util.function.Consumer.accept
+  --> <input>:11:18
+   |
+11 |     def accept = fn (x: shared any) -> ( discard(x) )
+   |                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Inherited signatureless shared axiom allows shared parameter
@@ -164,8 +206,20 @@ def C = class () implements java.util.function.BiConsumer of (Box, Box) (
 )
 ```
 
-```error
-Type error: parameter a cannot be mut when implementing BiConsumer.accept
+<!-- # QUESTIONABLE: Override/callback effect contract violation of an axiom is misclassified as E0501 (Malformed or disallowed axiom declaration) instead of E03xx -->
+
+```diagnostic
+error[E0303]: Type error: parameter a cannot be mut when implementing BiConsumer.accept
+  --> <input>:10:5
+   |
+10 |     def accept = fn (a: mut Box, b: mut Box) -> ( a.v += 1; b.v += 1 )
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[E0501]: Function accept violates pure guarantee of axiom java.util.function.BiConsumer.accept
+  --> <input>:10:18
+   |
+10 |     def accept = fn (a: mut Box, b: mut Box) -> ( a.v += 1; b.v += 1 )
+   |                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Inherited axiom arity matching checks protected Object.clone and skips wrong-arity equals
@@ -185,8 +239,14 @@ assert(C(1).equals(1, 1))
 eq
 ```
 
-```stderr
-Warning: equals has no effect on ==: use a value class
+<!-- # QUESTIONABLE: Diagnostic span omits column number (line-only) and highlights the entire line -->
+
+```diagnostic
+warning[W0001]: equals has no effect on ==: use a value class
+  --> <input>:12
+   |
+12 |     def equals = fn io (a: any, b: any): bool -> ( println("eq"); a == b )
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Inherited contract lookup skips exact, wildcard, static, and constructor axioms
@@ -214,8 +274,12 @@ def c = C(); c.close()
 assert(c is java.io.Closeable)
 ```
 
-```stderr
-Warning: Redundant type test: C is always java.io.Closeable
+```diagnostic
+warning[W0004]: Redundant type test: C is always java.io.Closeable
+  --> <input>:14:8
+   |
+14 | assert(c is java.io.Closeable)
+   |        ^^^^^^^^^^^^^^^^^^^^^^ always true
 ```
 
 ## Frame-local closure passed to shared parameter that only invokes callback stays local
@@ -270,8 +334,13 @@ assert(mk(1).v == 1 and not same(fm(b), null) and b.v == 3 and not same(fr(Box(4
 def badMut: fn (b: Box): MutCtor = MutCtor
 ```
 
-```error
-Type error: expected (b: Box): MutCtor, got class MutCtor
+```diagnostic
+error[E0201]: Type error: expected (b: Box): MutCtor, got class MutCtor
+  --> <input>:8:36
+   |
+ 8 | def badMut: fn (b: Box): MutCtor = MutCtor
+   |             -------------------- expected type declared here
+   |                                    ^^^^^^^
 ```
 
 ## callableSatisfies rejects shared Babble constructor assigned to borrow function type
@@ -280,8 +349,13 @@ Type error: expected (b: Box): MutCtor, got class MutCtor
 def badRet: fn (b: Box): RetainCtor = RetainCtor
 ```
 
-```error
-Type error: expected (b: Box): RetainCtor, got class RetainCtor
+```diagnostic
+error[E0201]: Type error: expected (b: Box): RetainCtor, got class RetainCtor
+  --> <input>:8:39
+   |
+ 8 | def badRet: fn (b: Box): RetainCtor = RetainCtor
+   |             ----------------------- expected type declared here
+   |                                       ^^^^^^^^^^
 ```
 
 ## callableSatisfies accepts bound mut Java method assigned to io function type
@@ -301,8 +375,12 @@ def sb = java.lang.StringBuilder()
 def app: fn nothrow (string): java.lang.StringBuilder = sb.append
 ```
 
-```error
-Type error: expected nothrow (p0: string): java.lang.StringBuilder, got java.lang.StringBuilder.append
+```diagnostic
+error[E0307]: Type error: expected nothrow (p0: string): java.lang.StringBuilder, got java.lang.StringBuilder.append
+  --> <input>:9:57
+   |
+ 9 | def app: fn nothrow (string): java.lang.StringBuilder = sb.append
+   |                                                         ^^^^^^^^^
 ```
 
 ## callableSatisfies rejects shared Java method assigned to borrow function type
@@ -311,9 +389,12 @@ Type error: expected nothrow (p0: string): java.lang.StringBuilder, got java.lan
 def f: fn (h: MHT): MHT = HF.echoShared
 ```
 
-```error
-# error regex
-Type error: expected \(h: .*MutableHolder\): .*MutableHolder, got .*echoShared
+```diagnostic
+error[E0311]: Type error: expected (h: org.babblelang.tests.EffectsTestCase$MutableHolder): org.babblelang.tests.EffectsTestCase$MutableHolder, got org.babblelang.tests.EffectsTestCase$HostFixtures.echoShared
+  --> <input>:8:27
+   |
+ 8 | def f: fn (h: MHT): MHT = HF.echoShared
+   |                           ^^^^^^^^^^^^^
 ```
 
 ## callableSatisfies rejects mut-parameter Java method assigned to borrow function type
@@ -322,9 +403,12 @@ Type error: expected \(h: .*MutableHolder\): .*MutableHolder, got .*echoShared
 def f: fn (h: MHT, s: MHT): null = HF.mutateParam
 ```
 
-```error
-# error regex
-Type error: expected \(h: .*MutableHolder, s: .*MutableHolder\): null, got .*mutateParam
+```diagnostic
+error[E0311]: Type error: expected (h: org.babblelang.tests.EffectsTestCase$MutableHolder, s: org.babblelang.tests.EffectsTestCase$MutableHolder): null, got org.babblelang.tests.EffectsTestCase$HostFixtures.mutateParam
+  --> <input>:8:36
+   |
+ 8 | def f: fn (h: MHT, s: MHT): null = HF.mutateParam
+   |                                    ^^^^^^^^^^^^^^
 ```
 
 ## Parameter modifier conflict: duplicate unique
@@ -333,8 +417,12 @@ Type error: expected \(h: .*MutableHolder, s: .*MutableHolder\): null, got .*mut
 def f = fn (x: unique unique Box): Box -> ( x )
 ```
 
-```error
-Syntax error: unexpected 'unique'
+```diagnostic
+error[E0010]: Syntax error: unexpected 'unique'
+  --> <input>:8:23
+   |
+ 8 | def f = fn (x: unique unique Box): Box -> ( x )
+   |                       ^^^^^^ unexpected 'unique'
 ```
 
 ## Parameter modifier conflict: unique and shared are mutually exclusive
@@ -343,8 +431,12 @@ Syntax error: unexpected 'unique'
 def f = fn (x: unique shared Box): Box -> ( x )
 ```
 
-```error
-Syntax error: unexpected 'shared'
+```diagnostic
+error[E0010]: Syntax error: unexpected 'shared'
+  --> <input>:8:23
+   |
+ 8 | def f = fn (x: unique shared Box): Box -> ( x )
+   |                       ^^^^^^ unexpected 'shared'
 ```
 
 ## Parameter modifier conflict: unique and mut are mutually exclusive
@@ -353,8 +445,12 @@ Syntax error: unexpected 'shared'
 def f = fn (x: unique mut Box): Box -> ( x )
 ```
 
-```error
-Syntax error: unexpected 'mut'
+```diagnostic
+error[E0010]: Syntax error: unexpected 'mut'
+  --> <input>:8:23
+   |
+ 8 | def f = fn (x: unique mut Box): Box -> ( x )
+   |                       ^^^ unexpected 'mut'
 ```
 
 ## Function prefix conflict: pure and volatile cannot be combined
@@ -363,8 +459,14 @@ Syntax error: unexpected 'mut'
 def f = fn axiom pure volatile (): int -> ( 1 )
 ```
 
-```error
-Syntax error: unexpected 'volatile'
+```diagnostic
+error[E0010]: Syntax error: unexpected 'volatile'
+  --> <input>:8:23
+   |
+ 8 | def f = fn axiom pure volatile (): int -> ( 1 )
+   |                       ^^^^^^^^ expected '('
+   |
+   = help: write function/init modifiers in canonical BIP044 order: [axiom] [const|mut] [borrowed|shared] [pure|volatile|io] [nothrow] [threadsafe] [algebraic...] [calling ...]
 ```
 
 ## Function prefix conflict: axiom, io, and pure cannot be combined
@@ -373,8 +475,14 @@ Syntax error: unexpected 'volatile'
 def f = fn axiom io pure (): int -> ( 1 )
 ```
 
-```error
-Syntax error: unexpected 'pure'
+```diagnostic
+error[E0010]: Syntax error: unexpected 'pure'
+  --> <input>:8:21
+   |
+ 8 | def f = fn axiom io pure (): int -> ( 1 )
+   |                     ^^^^ expected '('
+   |
+   = help: write function/init modifiers in canonical BIP044 order: [axiom] [const|mut] [borrowed|shared] [pure|volatile|io] [nothrow] [threadsafe] [algebraic...] [calling ...]
 ```
 
 ## Function prefix axiom combinations: volatile, unique return, shared param, and shared method
@@ -407,8 +515,18 @@ assert(C(5).vm() + ioNt() + volMut(Box(6)) == 14)
 def bad = fn (x: Box): unique Box -> ( x )
 ```
 
-```error
-Function bad declared unique return violates unique guarantee
+```diagnostic
+error[E0312]: Function bad declared unique return violates unique guarantee
+  --> <input>:8:11
+   |
+ 8 | def bad = fn (x: Box): unique Box -> ( x )
+   |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[E0306]: Cannot transfer const borrowed to const unique (return)
+  --> <input>:8:38
+   |
+ 8 | def bad = fn (x: Box): unique Box -> ( x )
+   |                                      ^^^^^
 ```
 
 ## Static block reading volatile Java method inside pure function violates deterministic guarantee
@@ -417,8 +535,12 @@ Function bad declared unique return violates unique guarantee
 def f = fn (): int -> ( def C = class () static ( def y = HF.volatileRead(1) ); C.y )
 ```
 
-```error
-static block inside deterministic function violates deterministic guarantee
+```diagnostic
+error[E0302]: static block inside deterministic function violates deterministic guarantee
+  --> <input>:8:49
+   |
+ 8 | def f = fn (): int -> ( def C = class () static ( def y = HF.volatileRead(1) ); C.y )
+   |                                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Java axiom placement allowed inside io, axiom, and non-file block
@@ -439,8 +561,12 @@ def C = class (var v: int) (
 )
 ```
 
-```error
-axiom declaration is not allowed inside a verified constrained function
+```diagnostic
+error[E0501]: axiom declaration is not allowed inside a verified constrained function
+  --> <input>:9:44
+   |
+ 9 |     def bad = fn mut volatile (): int -> ( axiom java.lang.Math.abs: fn pure (a: int): int; this.v )
+   |                                            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Parenthesized function def, overloaded def, and interface default
@@ -471,8 +597,18 @@ assert(ok(fn (): int -> ( 4 ))() + u(Box(5)).v == 9)
 def bad: fn (x: int): fn calling x (): int = fn (x: int): fn calling x (): int -> ( fn (): int -> ( x ) )
 ```
 
-```error
-Parameter in calling clause must be a function: x
+```diagnostic
+error[E0201]: Parameter in calling clause must be a function: x
+  --> <input>:8:26
+   |
+ 8 | def bad: fn (x: int): fn calling x (): int = fn (x: int): fn calling x (): int -> ( fn (): int -> ( x ) )
+   |                          ^^^^^^^^^
+
+error[E0201]: Parameter in calling clause must be a function: x
+  --> <input>:8:62
+   |
+ 8 | def bad: fn (x: int): fn calling x (): int = fn (x: int): fn calling x (): int -> ( fn (): int -> ( x ) )
+   |                                                              ^^^^^^^^^
 ```
 
 ## For-loop over Babble-to-Java Iterable with mut iterator requires mut parameter
@@ -484,6 +620,16 @@ def S = class () implements java.lang.Iterable of int ( def iterator = fn mut ()
 def f = fn (s: S) -> ( for x in s do ( discard(x) ) )
 ```
 
-```error
-Cannot mutate const borrowed value via for loop
+```diagnostic
+error[E0303]: Cannot mutate parameter s (iterator): mark parameter as mut s
+  --> <input>:11:33
+   |
+11 | def f = fn (s: S) -> ( for x in s do ( discard(x) ) )
+   |                                 ^
+
+error[E0306]: Cannot mutate const borrowed value via for loop
+  --> <input>:11:33
+   |
+11 | def f = fn (s: S) -> ( for x in s do ( discard(x) ) )
+   |                                 ^
 ```

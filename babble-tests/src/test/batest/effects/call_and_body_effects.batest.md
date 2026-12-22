@@ -71,8 +71,12 @@ axiom java.util.LinkedList.iterator: fn mut (): java.util.Iterator! of any!
 def bad = fn (xs: java.util.LinkedList of int): int -> ( var s = 0; for x in xs do ( s += x ); s )
 ```
 
-```error
-Cannot mutate parameter xs (iterator): mark parameter as mut xs
+```diagnostic
+error[E0303]: Cannot mutate parameter xs (iterator): mark parameter as mut xs
+  --> <input>:14:78
+   |
+14 | def bad = fn (xs: java.util.LinkedList of int): int -> ( var s = 0; for x in xs do ( s += x ); s )
+   |                                                                              ^^
 ```
 
 ## For-loop over Java Iterable with view volatile iterator axiom
@@ -98,8 +102,18 @@ def BSeq = class (var n: int) (
 def bad = fn (it: BSeq): int -> ( var s = 0; for x in it do ( s += x ); s )
 ```
 
-```error
-Cannot mutate const borrowed value via for loop
+```diagnostic
+error[E0303]: Cannot mutate parameter it (iterator): mark parameter as mut it
+  --> <input>:20:55
+   |
+20 | def bad = fn (it: BSeq): int -> ( var s = 0; for x in it do ( s += x ); s )
+   |                                                       ^^
+
+error[E0306]: Cannot mutate const borrowed value via for loop
+  --> <input>:20:55
+   |
+20 | def bad = fn (it: BSeq): int -> ( var s = 0; for x in it do ( s += x ); s )
+   |                                                       ^^
 ```
 
 ## For-loop over pure Babble Iterator with mut hasNext requires mut parameter
@@ -112,8 +126,18 @@ def BIter = class (var n: int) (
 def bad = fn (it: BIter): int -> ( var s = 0; for x in it do ( s += x ); s )
 ```
 
-```error
-Cannot mutate const borrowed value via for loop
+```diagnostic
+error[E0303]: Cannot mutate parameter it (hasNext): mark parameter as mut it
+  --> <input>:17:56
+   |
+17 | def bad = fn (it: BIter): int -> ( var s = 0; for x in it do ( s += x ); s )
+   |                                                        ^^
+
+error[E0306]: Cannot mutate const borrowed value via for loop
+  --> <input>:17:56
+   |
+17 | def bad = fn (it: BIter): int -> ( var s = 0; for x in it do ( s += x ); s )
+   |                                                        ^^
 ```
 
 ## For-loop multi-step alias shift triggers widening and detects parameter mutation
@@ -126,8 +150,18 @@ def bad = fn (xs: list of int, p: Box) -> (
 )
 ```
 
-```error
-Cannot assign to field .v through const borrowed reference
+```diagnostic
+error[E0303]: Cannot mutate parameter p (field assignment .v): mark parameter as mut p
+  --> <input>:16:26
+   |
+16 |     if a3 != null then ( a3.v = 1 )
+   |                          ^^^^^^^^
+
+error[E0306]: Cannot assign to field .v through const borrowed reference
+  --> <input>:16:26
+   |
+16 |     if a3 != null then ( a3.v = 1 )
+   |                          ^^^^^^^^
 ```
 
 ## Forwarded mut callback on frozen receiver is rejected
@@ -136,8 +170,18 @@ Cannot assign to field .v through const borrowed reference
 def bad = fn (fb: shared Box, b: Box): int -> ( runCb(fb.inc, b) )
 ```
 
-```error
-Cannot call mut method on const shared value
+```diagnostic
+error[E0312]: Cannot call mut method on const shared value
+  --> <input>:13:49
+   |
+13 | def bad = fn (fb: shared Box, b: Box): int -> ( runCb(fb.inc, b) )
+   |                                                 ^^^^^^^^^^^^^^^^
+
+error[E0312]: Cannot call mut method on const shared value
+  --> <input>:13:55
+   |
+13 | def bad = fn (fb: shared Box, b: Box): int -> ( runCb(fb.inc, b) )
+   |                                                       ^^^^^^
 ```
 
 ## Forwarded mut callback aliasing another argument is rejected
@@ -146,8 +190,12 @@ Cannot call mut method on const shared value
 def bad = fn (b: mut Box): int -> ( runCb(b.inc, b) )
 ```
 
-```error
-Exclusivity error: mut target b aliases argument b
+```diagnostic
+error[E0306]: Exclusivity error: mut target b aliases argument b
+  --> <input>:13:43
+   |
+13 | def bad = fn (b: mut Box): int -> ( runCb(b.inc, b) )
+   |                                           ^^^^^
 ```
 
 ## Forwarded mut callback held in local variable stays pure when receiver is mut and disjoint
@@ -163,8 +211,12 @@ assert(okLocal(Box(2), Box(5)) == 8)
 def badAlias = fn (b: mut Box): int -> ( def m = b.inc; runCb(m, b) )
 ```
 
-```error
-Exclusivity error: mut target b aliases argument b
+```diagnostic
+error[E0306]: Exclusivity error: mut target b aliases argument b
+  --> <input>:13:63
+   |
+13 | def badAlias = fn (b: mut Box): int -> ( def m = b.inc; runCb(m, b) )
+   |                                                               ^
 ```
 
 ## Forwarded opaque mut callback parameter is rejected in pure function
@@ -173,8 +225,12 @@ Exclusivity error: mut target b aliases argument b
 def bad = fn (m: fn mut (): int, other: Box): int -> ( runCb(m, other) )
 ```
 
-```error
-Function bad violates pure guarantee (performs I/O or external mutation): mark function as io
+```diagnostic
+error[E0301]: Function bad violates pure guarantee (performs I/O or external mutation): mark function as io
+  --> <input>:13:11
+   |
+13 | def bad = fn (m: fn mut (): int, other: Box): int -> ( runCb(m, other) )
+   |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Forwarded mut callback held in local variable succeeds in io function
@@ -214,9 +270,18 @@ var sink: (fn (int): int)? = null
 def bad = fn io calling f (f: fn (int): int) -> ( sink = f )
 ```
 
-```error
-# error regex
-.*calling.*escapes.*|Borrowed parameter f escapes.*
+```diagnostic
+error[E0201]: Parameter in calling clause escapes via return: remove f from calling
+  --> <input>:14:49
+   |
+14 | def bad = fn io calling f (f: fn (int): int) -> ( sink = f )
+   |                                                 ^^^^^^^^^^^^
+
+error[E0304]: Parameter in calling clause escapes via outer variable sink: remove f from calling and mark it as shared
+  --> <input>:14:51
+   |
+14 | def bad = fn io calling f (f: fn (int): int) -> ( sink = f )
+   |                                                   ^^^^^^^^
 ```
 
 ## Captured pseudo-forwarded callback escaping through returned non-calling closure is rejected
@@ -227,8 +292,24 @@ def outer = fn (f: fn (int): int) -> (
 )
 ```
 
-```error
-Parameter in calling clause escapes via return: remove f from calling
+```diagnostic
+error[E0201]: Parameter in calling clause escapes via return: remove f from calling
+  --> <input>:14:42
+   |
+14 |     fn calling f (a: int): fn (): int -> ( fn (): int -> ( f(a) ) )
+   |                                          ^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[E0301]: Function violates pure guarantee (performs I/O or external mutation): mark function as io
+  --> <input>:14:44
+   |
+14 |     fn calling f (a: int): fn (): int -> ( fn (): int -> ( f(a) ) )
+   |                                            ^^^^^^^^^^^^^^^^^^^^^^
+
+error[E0311]: Type error: expected (): int, got io (): int
+  --> <input>:14:44
+   |
+14 |     fn calling f (a: int): fn (): int -> ( fn (): int -> ( f(a) ) )
+   |                                            ^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Try inside captured calling closure suppresses dead-catch warning
@@ -263,8 +344,12 @@ def gArr = (array of int).of(1, 2)
 def bad = fn (): string -> ( gArr.toString() )
 ```
 
-```error
-Function bad violates deterministic guarantee: mark function as volatile (or io)
+```diagnostic
+error[E0302]: Function bad violates deterministic guarantee: mark function as volatile (or io)
+  --> <input>:14:11
+   |
+14 | def bad = fn (): string -> ( gArr.toString() )
+   |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Array set on frozen array is rejected
@@ -273,8 +358,12 @@ Function bad violates deterministic guarantee: mark function as volatile (or io)
 def bad = fn io (a: shared array of int) -> ( a.set(0, 1) )
 ```
 
-```error
-Cannot call mut method set on const shared value
+```diagnostic
+error[E0312]: Cannot call mut method set on const shared value
+  --> <input>:13:47
+   |
+13 | def bad = fn io (a: shared array of int) -> ( a.set(0, 1) )
+   |                                               ^^^^^^^^^^^
 ```
 
 ## Core collections: sortedset and sortedmap with Babble and Java comparators
@@ -346,12 +435,24 @@ def m = import("eff_exports.ba")
 def bad = fn (xs: list of int) -> ( xs.forEach(m.IoCons()) )
 ```
 
-```stderr
-Warning: Variable 'mutCounter' is assigned or updated, but its value is never read
-```
+```diagnostic
+warning[W0017]: Variable 'mutCounter' is assigned or updated, but its value is never read
+  --> eff_exports.ba:2:1
+   |
+ 2 | var mutCounter = 0
+   | ^^^^^^^^^^^^^^^^^^ modified but never read
 
-```error
-Function bad violates pure guarantee (performs I/O or external mutation): mark function as io
+error[E0301]: Function bad violates pure guarantee (performs I/O or external mutation): mark function as io
+  --> <input>:14:11
+   |
+14 | def bad = fn (xs: list of int) -> ( xs.forEach(m.IoCons()) )
+   |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[E0233]: Type error: expected java.util.function.Consumer(int), got IoCons
+  --> <input>:14:48
+   |
+14 | def bad = fn (xs: list of int) -> ( xs.forEach(m.IoCons()) )
+   |                                                ^^^^^^^^^^
 ```
 
 ## Java SAM callback propagation rejects io function parameter in pure function
@@ -360,8 +461,12 @@ Function bad violates pure guarantee (performs I/O or external mutation): mark f
 def bad = fn (xs: list of int, cb: fn io (any): null) -> ( xs.forEach(cb) )
 ```
 
-```error
-Function bad violates pure guarantee (performs I/O or external mutation): mark function as io
+```diagnostic
+error[E0301]: Function bad violates pure guarantee (performs I/O or external mutation): mark function as io
+  --> <input>:13:11
+   |
+13 | def bad = fn (xs: list of int, cb: fn io (any): null) -> ( xs.forEach(cb) )
+   |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Java SAM callback propagation rejects Java Consumer parameter in pure function
@@ -370,8 +475,18 @@ Function bad violates pure guarantee (performs I/O or external mutation): mark f
 def bad = fn (xs: list of int, c: java.util.function.Consumer of any) -> ( xs.forEach(c) )
 ```
 
-```error
-Function bad violates pure guarantee (performs I/O or external mutation): mark function as io
+```diagnostic
+error[E0301]: Function bad violates pure guarantee (performs I/O or external mutation): mark function as io
+  --> <input>:13:11
+   |
+13 | def bad = fn (xs: list of int, c: java.util.function.Consumer of any) -> ( xs.forEach(c) )
+   |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[E0233]: Type error: expected java.util.function.Consumer(int), got java.util.function.Consumer(any)
+  --> <input>:13:87
+   |
+13 | def bad = fn (xs: list of int, c: java.util.function.Consumer of any) -> ( xs.forEach(c) )
+   |                                                                                       ^
 ```
 
 ## Java SAM UnaryOperator argument to replaceAll succeeds in io function
@@ -399,12 +514,24 @@ def f = fn (): int -> (
 )
 ```
 
-```stderr
-Warning: Variable 'mutCounter' is assigned or updated, but its value is never read
-```
+```diagnostic
+warning[W0017]: Variable 'mutCounter' is assigned or updated, but its value is never read
+  --> eff_exports.ba:2:1
+   |
+ 2 | var mutCounter = 0
+   | ^^^^^^^^^^^^^^^^^^ modified but never read
 
-```error
-Cannot assign to an export: x
+error[E0111]: Cannot assign to an export: x
+  --> <input>:16:7
+   |
+16 |     m.x = 1; 1 + 2
+   |       ^
+
+error[E0111]: Cannot assign to an export: x
+  --> <input>:17:14
+   |
+17 |     1 + 2; m.x = 1
+   |              ^
 ```
 
 ## Prior TypeChecks diagnostic inside single-line and multi-line try suppresses dead-catch warning
@@ -421,12 +548,24 @@ def f = fn (): int -> (
 )
 ```
 
-```stderr
-Warning: Variable 'mutCounter' is assigned or updated, but its value is never read
-```
+```diagnostic
+warning[W0017]: Variable 'mutCounter' is assigned or updated, but its value is never read
+  --> eff_exports.ba:2:1
+   |
+ 2 | var mutCounter = 0
+   | ^^^^^^^^^^^^^^^^^^ modified but never read
 
-```error
-Cannot assign to an export: x
+error[E0111]: Cannot assign to an export: x
+  --> <input>:15:21
+   |
+15 |     def a = try ( m.x = 1; 1 ) catch ( 0 )
+   |                     ^
+
+error[E0111]: Cannot assign to an export: x
+  --> <input>:17:11
+   |
+17 |         m.x = 1
+   |           ^
 ```
 
 ## Reading mutable global box field in pure function violates determinism
@@ -435,8 +574,12 @@ Cannot assign to an export: x
 def bad = fn (): int -> ( gBox.v )
 ```
 
-```error
-Function bad violates deterministic guarantee: mark function as volatile (or io)
+```diagnostic
+error[E0302]: Function bad violates deterministic guarantee: mark function as volatile (or io)
+  --> <input>:13:11
+   |
+13 | def bad = fn (): int -> ( gBox.v )
+   |           ^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Dynamic cast on any violates nothrow
@@ -445,8 +588,12 @@ Function bad violates deterministic guarantee: mark function as volatile (or io)
 def bad = fn nothrow (x: any): int -> ( x as int )
 ```
 
-```error
-Function bad declared nothrow violates nothrow guarantee
+```diagnostic
+error[E0307]: Function bad declared nothrow violates nothrow guarantee
+  --> <input>:13:11
+   |
+13 | def bad = fn nothrow (x: any): int -> ( x as int )
+   |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Three-level nested frame-local closures propagate read and write owners
@@ -505,8 +652,12 @@ def b = Box(1)
 def bad: fn (): int = b.inc
 ```
 
-```error
-Type error: expected (): int, got mut (): int
+```diagnostic
+error[E0311]: Type error: expected (): int, got mut (): int
+  --> <input>:14:23
+   |
+14 | def bad: fn (): int = b.inc
+   |                       ^^^^^
 ```
 
 ## EffectSet.intersect joins mut, volatile, and io function branches

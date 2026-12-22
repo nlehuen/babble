@@ -65,9 +65,18 @@ assert(maybe is ShapeWithText)
 assert(maybe is ShapeWithText?)
 ```
 
-```stderr
-Warning: Redundant type test: (Shape & (Named | Label))? is always (Shape & (Named | Label))?
-Warning: Redundant type test: (Shape & (Named | Label))? is always (Shape & (Named | Label))?
+```diagnostic
+warning[W0004]: Redundant type test: (Shape & (Named | Label))? is always (Shape & (Named | Label))?
+  --> <input>:16:8
+   |
+16 | assert(maybe is ShapeWithText?)
+   |        ^^^^^^^^^^^^^^^^^^^^^^^ always true
+
+warning[W0004]: Redundant type test: (Shape & (Named | Label))? is always (Shape & (Named | Label))?
+  --> <input>:19:8
+   |
+19 | assert(maybe is ShapeWithText?)
+   |        ^^^^^^^^^^^^^^^^^^^^^^^ always true
 ```
 
 ## Case 4
@@ -86,9 +95,18 @@ assert(not (d is Named?))
 assert(not (d is Label?))
 ```
 
-```stderr
-Warning: Redundant type test: Disk? is always Shape?
-Warning: Redundant type test: Disk? is always Shape?
+```diagnostic
+warning[W0004]: Redundant type test: Disk? is always Shape?
+  --> <input>:15:8
+   |
+15 | assert(d is Shape?)
+   |        ^^^^^^^^^^^ always true
+
+warning[W0004]: Redundant type test: Disk? is always Shape?
+  --> <input>:20:8
+   |
+20 | assert(d is Shape?)
+   |        ^^^^^^^^^^^ always true
 ```
 
 ## Case 5
@@ -128,8 +146,12 @@ def T = type Shape & Named
 println(T)
 ```
 
-```error
-A type alias is not a value: T
+```diagnostic
+error[E0207]: A type alias is not a value: T
+  --> <input>:15:9
+   |
+15 | println(T)
+   |         ^
 ```
 
 ## Error: A type alias is the value of a def: type int
@@ -139,8 +161,12 @@ A type alias is not a value: T
 def f = fn () -> ( type int )
 ```
 
-```error
-A type alias is the value of a def: type int
+```diagnostic
+error[E0207]: A type alias is the value of a def: type int
+  --> <input>:14:20
+   |
+14 | def f = fn () -> ( type int )
+   |                    ^^^^^^^^
 ```
 
 ## Error: A type alias takes no annotation: T
@@ -150,8 +176,12 @@ A type alias is the value of a def: type int
 def T: int = type int
 ```
 
-```error
-A type alias takes no annotation: T
+```diagnostic
+error[E0207]: A type alias takes no annotation: T
+  --> <input>:14:8
+   |
+14 | def T: int = type int
+   |        ^^^
 ```
 
 ## Error: Recursive type alias: L
@@ -161,8 +191,12 @@ A type alias takes no annotation: T
 def L = type (int | L)?
 ```
 
-```error
-Recursive type alias: L
+```diagnostic
+error[E0207]: Recursive type alias: L
+  --> <input>:14:14
+   |
+14 | def L = type (int | L)?
+   |              ^^^^^^^^^^
 ```
 
 ## Error: Missing type arguments: Box
@@ -173,8 +207,12 @@ def Box of A = type list of A
 def x: Box = list.of(1)
 ```
 
-```error
-Missing type arguments: Box
+```diagnostic
+error[E0202]: Missing type arguments: Box
+  --> <input>:15:8
+   |
+15 | def x: Box = list.of(1)
+   |        ^^^
 ```
 
 ## Error: Wrong number of type arguments: expected 1, got 2
@@ -185,8 +223,12 @@ def Box of A = type list of A
 def x: Box of (int, string) = list.of(1)
 ```
 
-```error
-Wrong number of type arguments: expected 1, got 2
+```diagnostic
+error[E0204]: Wrong number of type arguments: expected 1, got 2
+  --> <input>:15:8
+   |
+15 | def x: Box of (int, string) = list.of(1)
+   |        ^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: Wrong number of type arguments: expected 0, got 1
@@ -197,8 +239,12 @@ def T = type int
 def x: T of int = 1
 ```
 
-```error
-Wrong number of type arguments: expected 0, got 1
+```diagnostic
+error[E0204]: Wrong number of type arguments: expected 0, got 1
+  --> <input>:15:8
+   |
+15 | def x: T of int = 1
+   |        ^^^^^^^^
 ```
 
 ## `type` remains a valid member name after `.`

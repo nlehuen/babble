@@ -20,8 +20,12 @@ def bad = fn (b: mut Box): int -> (
 )
 ```
 
-```error
-Exclusivity error: mut target b aliases argument b
+```diagnostic
+error[E0306]: Exclusivity error: mut target b aliases argument b
+  --> <input>:11:12
+   |
+11 |     run(b, f)
+   |            ^
 ```
 
 ## Bound mut method joined across branches preserves capture exclusivity (BIP052-D2)
@@ -38,8 +42,12 @@ def bad = fn (c: bool, a: mut Box, b: mut Box): int -> (
 )
 ```
 
-```error
-Exclusivity error: mut target a aliases argument a
+```diagnostic
+error[E0306]: Exclusivity error: mut target a aliases argument a
+  --> <input>:7:12
+   |
+ 7 |     run(a, f)
+   |            ^
 ```
 
 ## Selecting bound mut method on this inside shared method requires mut (BIP052-D11)
@@ -52,8 +60,12 @@ def Box = class (var x: int) (
 )
 ```
 
-```error
-Cannot call mut method on const shared value
+```diagnostic
+error[E0312]: Cannot call mut method on const shared value
+  --> <input>:3:34
+   |
+ 3 |     def leak = fn shared () -> ( this.inc )
+   |                                  ^^^^^^^^
 ```
 
 ## Direct call to bound mut method aliasing an argument is rejected (BIP052-D2)
@@ -69,8 +81,12 @@ def bad = fn (b: mut Box): int -> (
 )
 ```
 
-```error
-Exclusivity error: mut target b aliases argument b
+```diagnostic
+error[E0306]: Exclusivity error: mut target b aliases argument b
+  --> <input>:6:7
+   |
+ 6 |     f(b)
+   |       ^
 ```
 
 ## Implicit symbolic HOF checks union callback members soundly (BIP052-D3)
@@ -87,8 +103,15 @@ def bad = fn (c: bool, b: Box): int -> (
 )
 ```
 
-```error
-Function bad violates pure guarantee (performs I/O or external mutation): mark function as io
+```diagnostic
+error[E0301]: Function bad violates pure guarantee (performs I/O or external mutation): mark function as io
+  --> <input>:5:11
+   |
+ 5 | | def bad = fn (c: bool, b: Box): int -> (
+ 6 | |     def cb = if c then ( good ) else ( impure )
+ 7 | |     apply(b, cb)
+ 8 | | )
+   | |^
 ```
 
 ## Implicit symbolic HOF enforces bound-method capture exclusivity (BIP052-D2, BIP052-D3)
@@ -105,8 +128,12 @@ def bad = fn (b: mut Box): int -> (
 )
 ```
 
-```error
-Exclusivity error: mut target b aliases argument b
+```diagnostic
+error[E0306]: Exclusivity error: mut target b aliases argument b
+  --> <input>:7:14
+   |
+ 7 |     apply(b, f)
+   |              ^
 ```
 
 ## Callback returning borrowed parameter into receiver via List.replaceAll is rejected (BIP052-D14)
@@ -119,8 +146,18 @@ def bad = fn volatile (xs: mut list of Box, b: Box): void -> (
 )
 ```
 
-```error
-Borrowed parameter b escapes via callback return: mark parameter as shared b
+```diagnostic
+error[E0304]: Borrowed parameter b escapes via callback return: mark parameter as shared b
+  --> <input>:3:19
+   |
+ 3 |     xs.replaceAll(fn volatile (e: Box): Box -> ( b ))
+   |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[E0306]: Cannot store const borrowed callback return value into const shared element
+  --> <input>:3:19
+   |
+ 3 |     xs.replaceAll(fn volatile (e: Box): Box -> ( b ))
+   |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Callback returning its own element in List.replaceAll stays borrowed (BIP052-D14)
@@ -151,8 +188,12 @@ def bad = fn (xs: mut list of Box, b: Box): void -> (
 )
 ```
 
-```error
-Cannot transfer const borrowed to const shared (return)
+```diagnostic
+error[E0306]: Cannot transfer const borrowed to const shared (return)
+  --> <input>:7:35
+   |
+ 7 |     fill(xs, fn (): shared Box -> ( b ))
+   |                                   ^^^^^
 ```
 
 ## List.forEach rejects escaping element from borrowed collection (BIP052-D14)
@@ -162,12 +203,16 @@ Cannot transfer const borrowed to const shared (return)
 def Box = class (var x: int)
 var leaked: Box? = null
 def bad = fn io (xs: list of Box): void -> (
-    xs.forEach(fn io (e: shared Box): void -> ( leaked = e ))
+    xs.forEach(fn io (e: shared Box): void -> ( leaked = e; null ))
 )
 ```
 
-```error
-No applicable overload of java.util.List.forEach for (io (e: shared Box): null)
+```diagnostic
+error[E0312]: No applicable overload of java.util.List.forEach for (io (e: shared Box): null)
+  --> <input>:4:5
+   |
+ 4 |     xs.forEach(fn io (e: shared Box): void -> ( leaked = e; null ))
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Loop-widened bound mut method preserves capture exclusivity (BIP052-D12)
@@ -189,8 +234,12 @@ def bad = fn (a: mut Box, b: mut Box): int -> (
 )
 ```
 
-```error
-Exclusivity error: mut target a aliases argument a
+```diagnostic
+error[E0306]: Exclusivity error: mut target a aliases argument a
+  --> <input>:12:12
+   |
+12 |     run(a, f)
+   |            ^
 ```
 
 ## Closure capturing mut binding enforces exclusivity in io functions (BIP052-D2)
@@ -207,8 +256,12 @@ def bad = fn io (b: mut Box): int -> (
 )
 ```
 
-```error
-Exclusivity error: mut target b aliases argument b
+```diagnostic
+error[E0306]: Exclusivity error: mut target b aliases argument b
+  --> <input>:7:12
+   |
+ 7 |     run(b, f)
+   |            ^
 ```
 
 ## Local-aliased Java bound mut method enforces exclusivity and stays pure when disjoint (BIP052-D2)
@@ -240,8 +293,12 @@ def bad = fn io (xs: mut java.util.ArrayList of int): int -> (
 )
 ```
 
-```error
-Exclusivity error: mut target xs aliases argument xs
+```diagnostic
+error[E0306]: Exclusivity error: mut target xs aliases argument xs
+  --> <input>:4:13
+   |
+ 4 |     run(xs, addFn)
+   |             ^^^^^
 ```
 
 ## Abstract interface calling method defaults callback return sink to Escaped (BIP052-D13)
@@ -257,8 +314,12 @@ def bad = fn volatile (r: Runner, b: Box): void -> (
 )
 ```
 
-```error
-Borrowed parameter b escapes via callback return: mark parameter as shared b
+```diagnostic
+error[E0304]: Borrowed parameter b escapes via callback return: mark parameter as shared b
+  --> <input>:6:11
+   |
+ 6 |     r.run(fn (): Box -> ( b ))
+   |           ^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Implicit symbolic HOF returning callback identity result demotes unique owner (BIP052-D13)
@@ -275,8 +336,12 @@ def bad = fn (): int -> (
 )
 ```
 
-```error
-Cannot move b: value is borrowed by alias
+```diagnostic
+error[E0306]: Cannot move b: value is borrowed by alias
+  --> <input>:7:16
+   |
+ 7 |     takeU(move(b)) + alias.x
+   |                ^
 ```
 
 ## Throwing unique-consuming call propagates MOVED to catch handler (BIP052-L8)
@@ -291,8 +356,12 @@ def bad = fn (): int -> (
 )
 ```
 
-```error
-Use of moved variable b
+```diagnostic
+error[E0305]: Use of moved variable b
+  --> <input>:5:45
+   |
+ 5 |     try ( takeAndThrow(move(b)) ) catch e ( b.x )
+   |                                             ^
 ```
 
 ## Map.replaceAll and Map.forEach enforce curated SAM callback flow and return sink (BIP052-D14)
@@ -305,8 +374,24 @@ def bad = fn volatile (m: mut map of (string, Box), b: Box): void -> (
 )
 ```
 
-```error
-Borrowed parameter b escapes via callback return: mark parameter as shared b
+```diagnostic
+error[E0302]: Function violates deterministic guarantee: mark function as volatile (or io)
+  --> <input>:3:18
+   |
+ 3 |     m.replaceAll(fn (k: string, v: Box): Box -> ( b ))
+   |                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[E0304]: Borrowed parameter b escapes via callback return: mark parameter as shared b
+  --> <input>:3:18
+   |
+ 3 |     m.replaceAll(fn (k: string, v: Box): Box -> ( b ))
+   |                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[E0306]: Cannot store const borrowed callback return value into const shared element
+  --> <input>:3:18
+   |
+ 3 |     m.replaceAll(fn (k: string, v: Box): Box -> ( b ))
+   |                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Map.forEach rejects escaping element from borrowed map (BIP052-D14)
@@ -316,12 +401,16 @@ Borrowed parameter b escapes via callback return: mark parameter as shared b
 def Box = class (var x: int)
 var leaked: Box? = null
 def bad = fn io (m: map of (string, Box)): void -> (
-    m.forEach(fn io (k: string, v: shared Box): void -> ( leaked = v ))
+    m.forEach(fn io (k: string, v: shared Box): void -> ( leaked = v; null ))
 )
 ```
 
-```error
-No applicable overload of java.util.Map.forEach for (io (k: string, v: shared Box): null)
+```diagnostic
+error[E0312]: No applicable overload of java.util.Map.forEach for (io (k: string, v: shared Box): null)
+  --> <input>:4:5
+   |
+ 4 |     m.forEach(fn io (k: string, v: shared Box): void -> ( leaked = v; null ))
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Closure capturing mut binding cannot mutate const parameter in io function (BIP052-D2)
@@ -337,8 +426,12 @@ def bad = fn io (b: Box): int -> (
 )
 ```
 
-```error
-Cannot call mut method on const borrowed value
+```diagnostic
+error[E0306]: Cannot call mut method on const borrowed value
+  --> <input>:5:32
+   |
+ 5 |     def f = fn io (): int -> ( b.inc() )
+   |                                ^^^^^^^
 ```
 
 ## Union callable joins mut and const contracts via CallContract.join (BIP052-D1)
@@ -368,8 +461,12 @@ def bad = fn (c: bool, b: Box): int -> (
 )
 ```
 
-```error
-Cannot pass const borrowed value to mut borrowed parameter
+```diagnostic
+error[E0306]: Cannot pass const borrowed value to mut borrowed parameter
+  --> <input>:6:7
+   |
+ 6 |     f(b)
+   |       ^
 ```
 
 ## Union callable with frame-local closures joins frame read and write owners (BIP052-D1)
@@ -435,8 +532,18 @@ def bad = fn (c: bool, xs: mut list of Box, b: Box): shared Box -> (
 )
 ```
 
-```error
-Borrowed parameter b escapes via callback return: mark parameter as shared b
+```diagnostic
+error[E0304]: Borrowed parameter b escapes via callback return: mark parameter as shared b
+  --> <input>:6:11
+   |
+ 6 |     h(xs, fn (): shared Box -> ( b ))
+   |           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[E0306]: Cannot transfer const borrowed to const shared (return)
+  --> <input>:6:32
+   |
+ 6 |     h(xs, fn (): shared Box -> ( b ))
+   |                                ^^^^^
 ```
 
 ## Callback returning borrowed param into const list via List.replaceAll is rejected (BIP052-D14)
@@ -452,8 +559,12 @@ def bad = fn volatile (b: Box): int -> (
 assert(bad(Box(42)) == 42)
 ```
 
-```error
-Cannot store const borrowed callback return value into const shared element
+```diagnostic
+error[E0306]: Cannot store const borrowed callback return value into const shared element
+  --> <input>:4:19
+   |
+ 4 |     xs.replaceAll(fn volatile (e: Box): Box -> ( b ))
+   |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Callback returning unique local into container demotes unique owner (BIP052-D13)
@@ -473,8 +584,12 @@ def bad = fn (xs: mut list of mut Box): int -> (
 )
 ```
 
-```error
-Cannot move u: variable is not unique (reaches a shared mutable value)
+```diagnostic
+error[E0312]: Cannot move u: variable is not unique (reaches a shared mutable value)
+  --> <input>:10:16
+   |
+10 |     takeU(move(u))
+   |                ^
 ```
 
 ## Callback returning unique local into Escaped sink demotes unique owner (BIP052-D13)
@@ -493,8 +608,12 @@ def bad = fn volatile (r: Runner): int -> (
 )
 ```
 
-```error
-Cannot move u: variable is not unique (reaches a shared mutable value)
+```diagnostic
+error[E0312]: Cannot move u: variable is not unique (reaches a shared mutable value)
+  --> <input>:9:16
+   |
+ 9 |     takeU(move(u))
+   |                ^
 ```
 
 ## Collection.removeIf with pure predicate stays pure on local list (BIP052-D14)
@@ -523,8 +642,12 @@ def badMut = fn (): int -> (
 )
 ```
 
-```error
-Cannot pass const unique value to mut borrowed parameter
+```diagnostic
+error[E0306]: Cannot pass const unique value to mut borrowed parameter
+  --> <input>:5:11
+   |
+ 5 |     apply(fb, fn (b: mut Box): int -> ( b.x += 1; b.x ))
+   |           ^^
 ```
 
 ## Symbolic HOF rejects passing frozen value to unique callback param (BIP052-D3)
@@ -539,8 +662,18 @@ def badUnique = fn (): int -> (
 )
 ```
 
-```error
-Cannot pass mut borrowed value to mut unique parameter
+```diagnostic
+error[E0306]: Cannot pass mut borrowed value to mut unique parameter
+  --> <input>:2:30
+   |
+ 2 | def apply = fn (x, f) -> ( f(x) )
+   |                              ^
+
+error[E0312]: Cannot pass const unique value to mut shared parameter
+  --> <input>:5:11
+   |
+ 5 |     apply(fb, fn (b: mut unique Box): int -> ( b.x ))
+   |           ^^
 ```
 
 ## Java retained callback comparator rejects impure comparator on TreeSet (BIP052-D3)
@@ -553,8 +686,14 @@ def bad = fn io (): int -> (
 )
 ```
 
-```error
-Callback kept by java.util.TreeSet.<init> violates pure guarantee of axiom java.lang.Iterable.iterator
+<!-- # QUESTIONABLE: Override/callback effect contract violation of an axiom is misclassified as E0501 (Malformed or disallowed axiom declaration) instead of E03xx -->
+
+```diagnostic
+error[E0501]: Callback kept by java.util.TreeSet.<init> violates pure guarantee of axiom java.lang.Iterable.iterator
+  --> <input>:2:38
+   |
+ 2 |     def s = java.util.TreeSet of int(fn io (a: int, b: int): int -> ( println(a); a - b ))
+   |                                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## First-class class constructor passed as callback propagates constructor io effect (BIP052-D3)
@@ -569,8 +708,12 @@ def callIt = fn calling f (f: fn (int): Loud, x: int): int -> ( f(x).v )
 def bad = fn (): int -> ( callIt(Loud, 1) )
 ```
 
-```error
-Function bad violates pure guarantee (performs I/O or external mutation): mark function as io
+```diagnostic
+error[E0301]: Function bad violates pure guarantee (performs I/O or external mutation): mark function as io
+  --> <input>:6:11
+   |
+ 6 | def bad = fn (): int -> ( callIt(Loud, 1) )
+   |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## String.join over array and list of CharSequence propagates toString effects (BIP032 round 21)
@@ -628,8 +771,18 @@ assert(Thing().toString() == "named")
 def bad = fn (xs: list of java.lang.StringBuilder): int -> ( sortedset(from: xs).size() )
 ```
 
-```error
-Function bad violates pure guarantee (performs I/O or external mutation): mark function as io
+```diagnostic
+error[E0301]: Function bad violates pure guarantee (performs I/O or external mutation): mark function as io
+  --> <input>:1:11
+   |
+ 1 | def bad = fn (xs: list of java.lang.StringBuilder): int -> ( sortedset(from: xs).size() )
+   |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[E0306]: Type error: expected java.lang.Iterable(java.lang.StringBuilder), got list(borrowed java.lang.StringBuilder)
+  --> <input>:1:78
+   |
+ 1 | def bad = fn (xs: list of java.lang.StringBuilder): int -> ( sortedset(from: xs).size() )
+   |                                                                              ^^
 ```
 
 ## sortedmap(from:) without comparator propagates impure key compareTo via CoreCollectionSpec
@@ -639,8 +792,18 @@ Function bad violates pure guarantee (performs I/O or external mutation): mark f
 def bad = fn (m: map of (java.lang.StringBuilder, int)): int -> ( sortedmap(from: m).size() )
 ```
 
-```error
-Function bad violates pure guarantee (performs I/O or external mutation): mark function as io
+```diagnostic
+error[E0301]: Function bad violates pure guarantee (performs I/O or external mutation): mark function as io
+  --> <input>:1:11
+   |
+ 1 | def bad = fn (m: map of (java.lang.StringBuilder, int)): int -> ( sortedmap(from: m).size() )
+   |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[E0306]: Type error: expected map(java.lang.StringBuilder, int), got map(borrowed java.lang.StringBuilder, int)
+  --> <input>:1:83
+   |
+ 1 | def bad = fn (m: map of (java.lang.StringBuilder, int)): int -> ( sortedmap(from: m).size() )
+   |                                                                                   ^
 ```
 
 ## sortedset with pure comparator after from: skips impure compareTo
@@ -665,8 +828,18 @@ def pureRun = fn (b: Box): int -> (b.g())
 println(pureRun(mk(fn io (): int -> (print("PWNED!"); 0))()))
 ```
 
-```error
-Parameter in calling clause must be borrowed: f
+```diagnostic
+error[E0306]: Parameter in calling clause must be borrowed: f
+  --> <input>:2:40
+   |
+ 2 | def mk = fn (f: shared fn (): int): fn calling f (): Box -> (fn calling f (): Box -> (Box(f)))
+   |                                        ^^^^^^^^^
+
+error[E0306]: Parameter in calling clause must be borrowed: f
+  --> <input>:2:65
+   |
+ 2 | def mk = fn (f: shared fn (): int): fn calling f (): Box -> (fn calling f (): Box -> (Box(f)))
+   |                                                                 ^^^^^^^^^
 ```
 
 ## A shared callback named in a returned calling clause must not be stored into a mut holder (BIP032 round 29)
@@ -683,8 +856,12 @@ def pureRun = fn (x: Holder): int -> (x.cb())
 println(pureRun(h))
 ```
 
-```error
-Parameter in calling clause must be borrowed: f
+```diagnostic
+error[E0306]: Parameter in calling clause must be borrowed: f
+  --> <input>:4:55
+   |
+ 4 | def mk = fn (h: mut Holder, f: shared fn (): int): fn calling f (): int -> (h.cb = f; f)
+   |                                                       ^^^^^^^^^
 ```
 
 ## A function calling its pure callback eagerly is not a dependent calling-f maker (BIP032 round 29)
@@ -700,8 +877,13 @@ def pureRun = fn (): int -> (
 println(pureRun())
 ```
 
-```error
-Type error: expected (f: (): int): calling f (): int, got (f: (): int): (): int
+```diagnostic
+error[E0201]: Type error: expected (f: (): int): calling f (): int, got (f: (): int): (): int
+  --> <input>:2:52
+   |
+ 2 | def mk: fn (f: fn (): int): fn calling f (): int = eager
+   |         ---------------------------------------- expected type declared here
+   |                                                    ^^^^^
 ```
 
 ## A literal calling its callback eagerly cannot be passed as a dependent calling-f maker (BIP032 round 29)
@@ -715,8 +897,12 @@ def run = fn (mk: fn (f: fn (): int): fn calling f (): int): int -> (
 println(run(fn (f: fn (): int): fn calling f (): int -> (def _ = f(); f)))
 ```
 
-```error
-Callback named in the returned calling clause cannot be called eagerly: f
+```diagnostic
+error[E0201]: Callback named in the returned calling clause cannot be called eagerly: f
+  --> <input>:5:13
+   |
+ 5 | println(run(fn (f: fn (): int): fn calling f (): int -> (def _ = f(); f)))
+   |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## A class method calling its callback eagerly cannot implement a dependent calling-f interface method (BIP032 round 29)
@@ -733,6 +919,10 @@ def pureRun = fn (m: Maker): int -> (def _ = m.mk(fn io (): int -> (print("PWNED
 println(pureRun(Eager()))
 ```
 
-```error
-Callback named in the returned calling clause cannot be called eagerly: f
+```diagnostic
+error[E0201]: Callback named in the returned calling clause cannot be called eagerly: f
+  --> <input>:5:14
+   |
+ 5 |     def mk = fn (f: fn (): int): fn calling f (): int -> (def _ = f(); f)
+   |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```

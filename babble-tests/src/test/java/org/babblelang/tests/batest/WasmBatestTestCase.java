@@ -26,11 +26,9 @@ import org.babblelang.batest.IrAssertionChecker;
 import org.babblelang.common.BabbleFrame;
 import org.babblelang.compiler.BabbleCompiler;
 import org.babblelang.diagnostics.Diagnostic;
-import org.babblelang.diagnostics.DiagnosticRenderer;
 import org.babblelang.diagnostics.SourceLookup;
 import org.babblelang.engine.BabbleScriptEngine;
 import org.babblelang.engine.BabbleScriptEngineFactory;
-import org.babblelang.engine.DiagnosticScriptException;
 import org.babblelang.engine.EngineDiagnostics;
 import org.babblelang.engine.MapModuleSource;
 import org.babblelang.ir.IrSnapshot;
@@ -225,8 +223,11 @@ public class WasmBatestTestCase {
         sourceTexts.put("<input>", source);
         SourceLookup lookup =
                 SourceLookup.ofMap(sourceTexts)
-                        .orElse(EngineDiagnostics.standardLibrarySourceLookup());
+                        .orElse(
+                                EngineDiagnostics.standardLibrarySourceLookup(
+                                        CompilationTarget.WASM_JS));
         List<Diagnostic> capturedDiags = new ArrayList<>();
+        List<String> suppressedSummaries = new ArrayList<>();
         engine.getContext()
                 .setAttribute(
                         EngineDiagnostics.SOURCE_LOOKUP,
@@ -237,33 +238,39 @@ public class WasmBatestTestCase {
                         EngineDiagnostics.DIAGNOSTIC_CAPTURE,
                         capturedDiags,
                         javax.script.ScriptContext.ENGINE_SCOPE);
+        engine.getContext()
+                .setAttribute(
+                        EngineDiagnostics.SUPPRESS_ERROR_WRITER,
+                        Boolean.TRUE,
+                        javax.script.ScriptContext.ENGINE_SCOPE);
+        engine.getContext()
+                .setAttribute(
+                        EngineDiagnostics.SUPPRESSED_SUMMARY_CAPTURE,
+                        suppressedSummaries,
+                        javax.script.ScriptContext.ENGINE_SCOPE);
 
         // 1. Lower to target-neutral HIR (front-end compile errors are identical to JVM)
         List<BabbleScriptEngine.HirProgramModule> hirMods;
         try {
             hirMods = engine.compileSourceToHir(source, "<input>", CompilationTarget.WASM_JS);
         } catch (Throwable t) {
-            List<String> warnings = BatestRunner.extractNormalizedWarnings(errWriter.toString());
-            BatestRunner.CaseOutcome base = BatestRunner.classifyFailure(t, warnings, "");
-            List<Diagnostic> diags =
-                    t instanceof DiagnosticScriptException dse && !dse.diagnostics().isEmpty()
-                            ? dse.diagnostics()
-                            : capturedDiags;
+            boolean hasWarnings = BatestBlockParsers.hasCompilerWarnings(capturedDiags);
+            BatestRunner.CaseOutcome base = BatestRunner.classifyFailure(t, List.of(), "");
+            List<Diagnostic> diags = BatestBlockParsers.combineCompileDiagnostics(capturedDiags, t);
             String renderedDiag =
-                    diags.isEmpty()
-                            ? ""
-                            : DiagnosticRenderer.renderAll(
-                                    diags, lookup, DiagnosticRenderer.Options.RICH_PLAIN);
+                    BatestBlockParsers.renderRichPlain(diags, lookup, suppressedSummaries);
             BatestRunner.CaseOutcome outcome =
                     new BatestRunner.CaseOutcome(
                             base.kind(),
                             base.text(),
                             base.stdout(),
-                            base.stderr(),
+                            BatestRunner.normalizeStdout(errWriter.toString()),
                             base.error(),
                             base.crash(),
                             renderedDiag,
-                            List.of());
+                            List.of(),
+                            true,
+                            hasWarnings);
             String behavioralError =
                     BatestRunner.evaluateBehavioral(testCase, outcome, BatestFile.Backend.WASM);
             if (behavioralError != null) {
@@ -279,7 +286,7 @@ public class WasmBatestTestCase {
             return null;
         }
 
-        List<String> warnings = BatestRunner.extractNormalizedWarnings(errWriter.toString());
+        boolean hasWarnings = BatestBlockParsers.hasCompilerWarnings(capturedDiags);
 
         // 2. Compile to WebAssembly 3.0 (wasm-js) — auto-skip non-portable JVM-interop cases
         List<WasmProgramLinker.ModuleInput> inputs =
@@ -324,7 +331,8 @@ public class WasmBatestTestCase {
                         List.of(),
                         null,
                         compiled.sourceMapJson());
-        BatestRunner.CaseOutcome outcome = toCaseOutcome(run, warnings, capturedDiags, lookup);
+        BatestRunner.CaseOutcome outcome =
+                toCaseOutcome(run, capturedDiags, suppressedSummaries, lookup, hasWarnings);
 
         String behavioralError =
                 BatestRunner.evaluateBehavioral(testCase, outcome, BatestFile.Backend.WASM);
@@ -393,50 +401,8 @@ public class WasmBatestTestCase {
         if (testCase.expectedDiagnostic() == null && testCase.stacktraceExpectations().isEmpty()) {
             return;
         }
-        // On Wasm, verify logical stacktrace blocks and front-end/warning diagnostic blocks.
-        List<BatestBlockParsers.GoldenMismatch> mismatches = new ArrayList<>();
-        if (testCase.expectedDiagnostic() != null && !outcome.renderedDiagnostic().isEmpty()) {
-            String actual = outcome.renderedDiagnostic().strip();
-            if (!testCase.expectedDiagnostic().matches(actual)) {
-                mismatches.add(
-                        new BatestBlockParsers.GoldenMismatch(
-                                true,
-                                testCase.expectedDiagnostic().bodyStartLine(),
-                                testCase.expectedDiagnostic().bodyEndLine(),
-                                !testCase.expectedDiagnostic().regex(),
-                                actual,
-                                "diagnostic mismatch (line "
-                                        + testCase.expectedDiagnostic().headerLine()
-                                        + ") ==> expected:\n"
-                                        + testCase.expectedDiagnostic().expected()
-                                        + "\n--- actual ---\n"
-                                        + actual));
-            }
-        }
-        for (BatestFile.StacktraceExpectation stExp : testCase.stacktraceExpectations()) {
-            if (!stExp.appliesTo(activeOpt, true)) {
-                continue;
-            }
-            String actual =
-                    BatestBlockParsers.formatStacktrace(outcome.frames(), stExp.isExactInlined());
-            if (!stExp.expected().equals(actual)) {
-                mismatches.add(
-                        new BatestBlockParsers.GoldenMismatch(
-                                false,
-                                stExp.bodyStartLine(),
-                                stExp.bodyEndLine(),
-                                true,
-                                actual,
-                                "stacktrace mismatch ("
-                                        + stExp.describe()
-                                        + ", line "
-                                        + stExp.headerLine()
-                                        + ") ==> expected:\n"
-                                        + stExp.expected()
-                                        + "\n--- actual ---\n"
-                                        + actual));
-            }
-        }
+        List<BatestBlockParsers.GoldenMismatch> mismatches =
+                BatestBlockParsers.checkWasmDiagnosticsAndStacktraces(testCase, outcome, activeOpt);
         if (!mismatches.isEmpty()) {
             StringBuilder sb = new StringBuilder();
             sb.append(file.relativePath())
@@ -454,23 +420,14 @@ public class WasmBatestTestCase {
 
     private static BatestRunner.CaseOutcome toCaseOutcome(
             NodeWasmRunner.RunOutcome run,
-            List<String> warnings,
             List<Diagnostic> capturedDiags,
-            SourceLookup lookup) {
+            List<String> suppressedSummaries,
+            SourceLookup lookup,
+            boolean hasWarnings) {
         String normOut = BatestRunner.normalizeStdout(run.stdout());
-        List<String> allErrLines = new ArrayList<>(warnings);
-        if (run.stderr() != null && !run.stderr().isBlank()) {
-            String cleanStderr = run.stderr().replace("\r\n", "\n").replace('\r', '\n').strip();
-            if (!cleanStderr.isEmpty()) {
-                allErrLines.add(cleanStderr);
-            }
-        }
-        String normErr = String.join("\n", allErrLines);
+        String normErr = BatestRunner.normalizeStdout(run.stderr());
         String renderedDiag =
-                capturedDiags.isEmpty()
-                        ? ""
-                        : DiagnosticRenderer.renderAll(
-                                capturedDiags, lookup, DiagnosticRenderer.Options.RICH_PLAIN);
+                BatestBlockParsers.renderRichPlain(capturedDiags, lookup, suppressedSummaries);
         if (run.ok()) {
             return new BatestRunner.CaseOutcome(
                     BatestRunner.Kind.OK,
@@ -480,7 +437,9 @@ public class WasmBatestTestCase {
                     null,
                     null,
                     renderedDiag,
-                    List.of());
+                    List.of(),
+                    false,
+                    hasWarnings);
         }
         String rawErr = run.error() != null ? run.error() : "Uncaught Babble exception";
         String normalizedErr;
@@ -500,6 +459,8 @@ public class WasmBatestTestCase {
                 normalizedErr,
                 null,
                 renderedDiag,
-                frames);
+                frames,
+                false,
+                hasWarnings);
     }
 }

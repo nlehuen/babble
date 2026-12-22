@@ -83,8 +83,12 @@ Stack overflow
 def f = fn (n: int): int -> (if n > 0 then (recurse(n + 1)) else (f(1)))
 ```
 
-```error
-Recursion without a base case: f. If this is intended, wrap the expression with forever (...)
+```diagnostic
+error[E0308]: Recursion without a base case: f. If this is intended, wrap the expression with forever (...)
+  --> <input>:2:30
+   |
+ 2 | def f = fn (n: int): int -> (if n > 0 then (recurse(n + 1)) else (f(1)))
+   |                              ^
 ```
 
 ## Case 8
@@ -106,8 +110,12 @@ while true do (
 )
 ```
 
-```error
-Loop without an exit: while true. If this is intended, wrap the expression with forever (...)
+```diagnostic
+error[E0308]: Loop without an exit: while true. If this is intended, wrap the expression with forever (...)
+  --> <input>:3:1
+   |
+ 3 | while true do (
+   | ^
 ```
 
 ## forever is the expression itself.
@@ -131,8 +139,12 @@ assert(v == 6)
 def g = fn (n: int): int -> (forever recurse(n + 1))
 ```
 
-```error
-Syntax error: unexpected 'recurse'
+```diagnostic
+error[E0010]: Syntax error: unexpected 'recurse'
+  --> <input>:2:38
+   |
+ 2 | def g = fn (n: int): int -> (forever recurse(n + 1))
+   |                                      ^^^^^^^ expected '('
 ```
 
 ## More than 8 parameters, reordered by name: the arguments go through an array.
@@ -220,8 +232,12 @@ def f = fn (n: int): int -> (
 )
 ```
 
-```error
-Recursion without a base case: f. If this is intended, wrap the expression with forever (...)
+```diagnostic
+error[E0308]: Recursion without a base case: f. If this is intended, wrap the expression with forever (...)
+  --> <input>:4:5
+   |
+ 4 |     recurse(n + 1)
+   |     ^
 ```
 
 ## Early return wrapped in forever acknowledges endless recursion
@@ -257,8 +273,12 @@ def f = fn (n: int): int -> (
 )
 ```
 
-```error
-Recursion without a base case: f. If this is intended, wrap the expression with forever (...)
+```diagnostic
+error[E0308]: Recursion without a base case: f. If this is intended, wrap the expression with forever (...)
+  --> <input>:7:5
+   |
+ 7 |     recurse(n + 1)
+   |     ^
 ```
 
 ## Empty block or if without else does not trigger endless recursion error
@@ -292,8 +312,12 @@ def f = fn () -> (
 )
 ```
 
-```error
-Loop without an exit: while true. If this is intended, wrap the expression with forever (...)
+```diagnostic
+error[E0308]: Loop without an exit: while true. If this is intended, wrap the expression with forever (...)
+  --> <input>:3:5
+   |
+ 3 |     while true do (
+   |     ^
 ```
 
 ## forever around multi-expression block does not acknowledge inner while true
@@ -304,8 +328,12 @@ var i = 0
 forever ( i += 1; while true do ( i += 1 ) )
 ```
 
-```error
-Loop without an exit: while true. If this is intended, wrap the expression with forever (...)
+```diagnostic
+error[E0308]: Loop without an exit: while true. If this is intended, wrap the expression with forever (...)
+  --> <input>:3:19
+   |
+ 3 | forever ( i += 1; while true do ( i += 1 ) )
+   |                   ^
 ```
 
 ## Self tail call in catch without finally runs in constant stack space

@@ -500,8 +500,14 @@ def f = fn (v: mut list? of int): string -> (
 print(f(list(1, 2)) + "|" + f(null))
 ```
 
-```stderr
-Warning: Ambiguous list.remove call on list of int (resolves to index removal)
+```diagnostic
+warning[W0006]: Ambiguous list.remove call on list of int (resolves to index removal)
+  --> <input>:4:13
+   |
+ 4 |     def r = v?.remove(0)
+   |             ^^^^^^^^^^^^ ambiguous index vs. element removal
+   |
+   = help: use remove(int(idx)) (or removeFirst()/removeLast() on JVM) for index removal, or remove(java.lang.Integer.valueOf(v)) for element removal
 ```
 
 ```stdout
@@ -559,8 +565,12 @@ def checkFloatStep = fn (x: int): bool -> (
 assert(checkFloatStep(2))
 ```
 
-```error
-Cannot step non-discrete range pattern: double
+```diagnostic
+error[E0412]: Cannot step non-discrete range pattern: double
+  --> <input>:3:14
+   |
+ 3 |         case (1.0..10.0).step(2) then (true)
+   |              ^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Reference array type test distinguishes Babble element classes across all backends
@@ -578,8 +588,12 @@ def ok = (array of Foo).of(Foo(7))
 assert(check(arr) == -1 and check(ok) == 7)
 ```
 
-```stderr
-Warning: Unchecked cast: array of Foo
+```diagnostic
+warning[W0003]: Unchecked cast: array of Foo
+  --> <input>:4:8
+   |
+ 4 |     if xs is array of Foo then (xs.get(0).a) else (-1)
+   |        ^^^^^^^^^^^^^^^^^^
 ```
 
 ## Reference array type test in union distinguishes Babble element classes
@@ -593,8 +607,12 @@ def f = fn (xs: any): bool -> (xs is (array of Foo) | int)
 assert(not f((array of Bar).of(Bar(1))) and f((array of Foo).of(Foo(1))))
 ```
 
-```stderr
-Warning: Unchecked cast: array of Foo | int
+```diagnostic
+warning[W0003]: Unchecked cast: array of Foo | int
+  --> <input>:3:32
+   |
+ 3 | def f = fn (xs: any): bool -> (xs is (array of Foo) | int)
+   |                                ^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Nested reference array type test distinguishes Babble element classes
@@ -610,8 +628,12 @@ def nb: any = (array of (array of Bar)).of((array of Bar).of(Bar(2)))
 assert(f(nf) and not f(nb))
 ```
 
-```stderr
-Warning: Unchecked cast: array of (array of Foo)
+```diagnostic
+warning[W0003]: Unchecked cast: array of (array of Foo)
+  --> <input>:3:32
+   |
+ 3 | def f = fn (xs: any): bool -> (xs is array of (array of Foo))
+   |                                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Array of string does not match array of range or list on Wasm
@@ -627,9 +649,18 @@ def lArr = (array of (list of int)).of(list(1, 2))
 assert(not isRangeArr(sArr) and isRangeArr(rArr) and not isListArr(sArr) and isListArr(lArr))
 ```
 
-```stderr
-Warning: Unchecked cast: array of (range(int))
-Warning: Unchecked cast: array of (list(int))
+```diagnostic
+warning[W0003]: Unchecked cast: array of (range(int))
+  --> <input>:1:41
+   |
+ 1 | def isRangeArr = fn (xs: any): bool -> (xs is array of (range of int))
+   |                                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning[W0003]: Unchecked cast: array of (list(int))
+  --> <input>:2:40
+   |
+ 2 | def isListArr = fn (xs: any): bool -> (xs is array of (list of int))
+   |                                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Parent list mutation is visible through subList view on every backend

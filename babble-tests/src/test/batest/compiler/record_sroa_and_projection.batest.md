@@ -202,8 +202,12 @@ assert(pick(true) == 6.0)
 assert(pick(false) == 15.0)
 ```
 
-```stderr
-Warning: Self-assignment to 'q' has no effect
+```diagnostic
+warning[W0013]: Self-assignment to 'q' has no effect
+  --> <input>:10:5
+   |
+10 |     q = q
+   |     ^^^^^ assigns 'q' to itself
 ```
 
 ```hir
@@ -367,8 +371,14 @@ def run = fn (): double -> (
 assert(run() == 11.0)
 ```
 
-```stderr
-Warning: Unused catch variable 'e'
+```diagnostic
+warning[W0016]: Unused catch variable 'e'
+  --> <input>:14:7
+   |
+14 |     ) catch e ( 0.0 ) finally ( def z = Vec3(1.0, 0.0, 0.0); discard(z.x) )
+   |       ^^^^^^^^^^^^^^^ caught exception binding is never read
+   |
+   = help: replace 'catch e' with 'catch _' or omit the binding name
 ```
 
 ```hir

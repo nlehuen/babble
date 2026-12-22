@@ -55,8 +55,12 @@ def apply = fn calling io (io: fn (int): int, x: int): int -> (io(x))
 assert(apply(fn (n: int): int -> (n + 5), 3) == 8)
 ```
 
-```stderr
-Warning: Unreachable statement after diverging control flow
+```diagnostic
+warning[W0015]: Unreachable statement after diverging control flow
+  --> <input>:8:39
+   |
+ 8 | def c = try (throw exception("boom"); 0) catch io: exception (io.getMessage()!.length())
+   |                                       ^ never executed
 ```
 
 ## `io` effect modifier still enforced on fn and init
@@ -66,6 +70,10 @@ Warning: Unreachable statement after diverging control flow
 def pureFn = fn (x: int): int -> (print(x); x)
 ```
 
-```error
-Function pureFn violates pure guarantee (performs I/O or external mutation): mark function as io
+```diagnostic
+error[E0301]: Function pureFn violates pure guarantee (performs I/O or external mutation): mark function as io
+  --> <input>:1:14
+   |
+ 1 | def pureFn = fn (x: int): int -> (print(x); x)
+   |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```

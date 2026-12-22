@@ -46,8 +46,12 @@ def MyArr of T = interface extends tests.JavaClassDemo.ArrayTransformer of T ()
 def fail: MyArr? of int = null
 ```
 
-```error
-Type error: type argument int cannot be a primitive in array of E
+```diagnostic
+error[E0220]: Type error: type argument int cannot be a primitive in array of E
+  --> <input>:11:21
+   |
+11 | def fail: MyArr? of int = null
+   |                     ^^^
 ```
 
 ## Generic Babble sub-interface inheriting Babble interface array method rejects primitive argument
@@ -58,8 +62,12 @@ def SubArr of T = interface extends BaseArr of T ()
 def bad: SubArr? of int = null
 ```
 
-```error
-Type error: type argument int cannot be a primitive in array of borrowed T
+```diagnostic
+error[E0306]: Type error: type argument int cannot be a primitive in array of borrowed T
+  --> <input>:12:21
+   |
+12 | def bad: SubArr? of int = null
+   |                     ^^^
 ```
 
 ## Imported generic class with array field rejects primitive type argument
@@ -70,8 +78,12 @@ def ok: m.BoxArr? of int? = null
 def fail: m.BoxArr? of int = null
 ```
 
-```error
-Type error: type argument int cannot be a primitive in array of borrowed T
+```diagnostic
+error[E0306]: Type error: type argument int cannot be a primitive in array of borrowed T
+  --> <input>:12:24
+   |
+12 | def fail: m.BoxArr? of int = null
+   |                        ^^^
 ```
 
 ## Local class alias via def, void, javax package, and raw generic alias is test
@@ -107,8 +119,12 @@ assert(i1.x() == 1 and i2.z() == 3)
 def bad of T = fn (x: T of int) -> ( x )
 ```
 
-```error
-Wrong number of type arguments: expected 0, got 1
+```diagnostic
+error[E0204]: Wrong number of type arguments: expected 0, got 1
+  --> <input>:10:23
+   |
+10 | def bad of T = fn (x: T of int) -> ( x )
+   |                       ^^^^^^^^
 ```
 
 ## Type argument on scalar type is rejected
@@ -117,8 +133,12 @@ Wrong number of type arguments: expected 0, got 1
 def x: int of string = 1
 ```
 
-```error
-Wrong number of type arguments: expected 0, got 1
+```diagnostic
+error[E0204]: Wrong number of type arguments: expected 0, got 1
+  --> <input>:10:8
+   |
+10 | def x: int of string = 1
+   |        ^^^^^^^^^^^^^
 ```
 
 ## Bare array annotation without type argument is rejected
@@ -127,8 +147,12 @@ Wrong number of type arguments: expected 0, got 1
 def x: array = null
 ```
 
-```error
-Missing type arguments: array
+```diagnostic
+error[E0202]: Missing type arguments: array
+  --> <input>:10:8
+   |
+10 | def x: array = null
+   |        ^^^^^
 ```
 
 ## Array annotation with two type arguments is rejected
@@ -137,8 +161,12 @@ Missing type arguments: array
 def x: array of (int, string) = null
 ```
 
-```error
-Wrong number of type arguments: expected 1, got 2
+```diagnostic
+error[E0204]: Wrong number of type arguments: expected 1, got 2
+  --> <input>:10:8
+   |
+10 | def x: array of (int, string) = null
+   |        ^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Unknown local type annotation is rejected
@@ -147,8 +175,12 @@ Wrong number of type arguments: expected 1, got 2
 def x: NoSuchType = 1
 ```
 
-```error
-Unknown type: NoSuchType
+```diagnostic
+error[E0203]: Unknown type: NoSuchType
+  --> <input>:10:8
+   |
+10 | def x: NoSuchType = 1
+   |        ^^^^^^^^^^
 ```
 
 ## Unknown type through imported Java package is rejected
@@ -158,8 +190,12 @@ def u = import("java.util")
 def x: u.NoSuchClass = null
 ```
 
-```error
-Unknown type: u.NoSuchClass
+```diagnostic
+error[E0203]: Unknown type: u.NoSuchClass
+  --> <input>:11:8
+   |
+11 | def x: u.NoSuchClass = null
+   |        ^^^^^^^^^^^^^
 ```
 
 ## Unknown type through fully qualified java path is rejected
@@ -168,8 +204,12 @@ Unknown type: u.NoSuchClass
 def x: java.lang.NoSuchClass = null
 ```
 
-```error
-Unknown type: java.lang.NoSuchClass
+```diagnostic
+error[E0203]: Unknown type: java.lang.NoSuchClass
+  --> <input>:10:8
+   |
+10 | def x: java.lang.NoSuchClass = null
+   |        ^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Non-type module export used as type annotation is rejected
@@ -179,8 +219,12 @@ def m = import("arr_mod.ba")
 def x: m.notAType = 1
 ```
 
-```error
-Unknown type: m.notAType
+```diagnostic
+error[E0203]: Unknown type: m.notAType
+  --> <input>:11:8
+   |
+11 | def x: m.notAType = 1
+   |        ^^^^^^^^^^
 ```
 
 ## Cyclic type parameter bound is rejected
@@ -189,8 +233,12 @@ Unknown type: m.notAType
 def bad of (T: T) = fn (x: T): T -> ( x )
 ```
 
-```error
-Type error: cyclic bound for type parameter T
+```diagnostic
+error[E0205]: Type error: cyclic bound for type parameter T
+  --> <input>:10:16
+   |
+10 | def bad of (T: T) = fn (x: T): T -> ( x )
+   |                ^
 ```
 
 ## Cyclic module import type reference reports missing type
@@ -200,8 +248,26 @@ def a = import("cyc_a.ba")
 assert(a != null)
 ```
 
-```error
-Missing type: A (import cycle with cyc_a.ba)
+<!-- # QUESTIONABLE: Import cycle emits 3 cascading E0120 diagnostics with raw JSR-223 'at line number' text leaked into message -->
+
+```diagnostic
+error[E0120]: Missing type: A (import cycle with cyc_a.ba)
+  --> cyc_b.ba:2:26
+   |
+ 2 | export def B = class (x: a.A)
+   |                          ^^^
+
+error[E0120]: Missing type: A (import cycle with cyc_a.ba) in cyc_b.ba at line number 2 at column number 26
+  --> cyc_a.ba:1:9
+   |
+ 1 | def b = import("cyc_b.ba")
+   |         ^^^^^^^^^^^^^^^^^^
+
+error[E0120]: Missing type: A (import cycle with cyc_a.ba) in cyc_b.ba at line number 2 at column number 26 in cyc_a.ba at line number 1
+  --> <input>:10:9
+   |
+10 | def a = import("cyc_a.ba")
+   |         ^^^^^^^^^^^^^^^^^^
 ```
 
 ## Nested overload type annotation flattens cleanly
@@ -219,8 +285,12 @@ assert(f(1) == 1 and f("a") == "a" and f(true))
 def f: overload (int, fn (string): string) = null
 ```
 
-```error
-Type error: expected function type, got int
+```diagnostic
+error[E0201]: Type error: expected function type, got int
+  --> <input>:10:18
+   |
+10 | def f: overload (int, fn (string): string) = null
+   |                  ^^^
 ```
 
 ## Ambiguous overload type annotation in class parameter names the parameter
@@ -229,8 +299,12 @@ Type error: expected function type, got int
 def C = class (cb: overload (fn (int): int, fn (int): string))
 ```
 
-```error
-Ambiguous overloads of cb: cb(int) fits fn (p0: int): int and fn (p0: int): string
+```diagnostic
+error[E0108]: Ambiguous overloads of cb: cb(int) fits fn (p0: int): int and fn (p0: int): string
+  --> <input>:10:20
+   |
+10 | def C = class (cb: overload (fn (int): int, fn (int): string))
+   |                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Ambiguous overload type annotation in function type parameter names the parameter
@@ -239,8 +313,21 @@ Ambiguous overloads of cb: cb(int) fits fn (p0: int): int and fn (p0: int): stri
 def f: fn (cb: overload (fn (int): int, fn (int): string)): int = null
 ```
 
-```error
-Ambiguous overloads of cb: cb(int) fits fn (p0: int): int and fn (p0: int): string
+<!-- # QUESTIONABLE: Unresolved overload(...) in function type annotation cascades into E0201 with malformed signature string -->
+
+```diagnostic
+error[E0108]: Ambiguous overloads of cb: cb(int) fits fn (p0: int): int and fn (p0: int): string
+  --> <input>:10:16
+   |
+10 | def f: fn (cb: overload (fn (int): int, fn (int): string)): int = null
+   |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[E0201]: Type error: expected (cb): int, got null
+  --> <input>:10:67
+   |
+10 | def f: fn (cb: overload (fn (int): int, fn (int): string)): int = null
+   |        -------------------------------------------------------- expected type declared here
+   |                                                                   ^^^^
 ```
 
 ## Ambiguous overload type annotation in return type uses overload owner name
@@ -249,8 +336,21 @@ Ambiguous overloads of cb: cb(int) fits fn (p0: int): int and fn (p0: int): stri
 def f: fn (): overload (fn (int): int, fn (int): string) = null
 ```
 
-```error
-Ambiguous overloads of overload: overload(int) fits fn (p0: int): int and fn (p0: int): string
+<!-- # QUESTIONABLE: Unresolved overload(...) in function type annotation cascades into E0201 with malformed signature string -->
+
+```diagnostic
+error[E0108]: Ambiguous overloads of overload: overload(int) fits fn (p0: int): int and fn (p0: int): string
+  --> <input>:10:15
+   |
+10 | def f: fn (): overload (fn (int): int, fn (int): string) = null
+   |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[E0201]: Type error: expected (), got null
+  --> <input>:10:60
+   |
+10 | def f: fn (): overload (fn (int): int, fn (int): string) = null
+   |        ------------------------------------------------- expected type declared here
+   |                                                            ^^^^
 ```
 
 ## Array aliases in is tests and reified nullable primitive and string arrays
@@ -266,8 +366,12 @@ assert((a is ArrT of int) and (a is m.ArrAlias of int) and (aIntN is array of in
     (aStrN is array of string?) and (aAnyN is array of any?))
 ```
 
-```stderr
-Warning: Redundant type test: array of int is always array of int
+```diagnostic
+warning[W0004]: Redundant type test: array of int is always array of int
+  --> <input>:15:32
+   |
+15 | assert((a is ArrT of int) and (a is m.ArrAlias of int) and (aIntN is array of int?) and
+   |                                ^^^^^^^^^^^^^^^^^^^^^^ always true
 ```
 
 ## Reified nullable Java List and nested nullable string array is checks
@@ -294,10 +398,24 @@ def f = fn (x: any): bool -> (
 assert(not f(1))
 ```
 
-```stderr
-Warning: Unchecked cast: (array of (list(string)))?
-Warning: Unchecked cast: (array of (array of string))?
-Warning: Unchecked cast: array of (Box(int))
+```diagnostic
+warning[W0003]: Unchecked cast: (array of (list(string)))?
+  --> <input>:11:13
+   |
+11 |     def a = x is array? of (java.util.List of string)
+   |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning[W0003]: Unchecked cast: (array of (array of string))?
+  --> <input>:12:13
+   |
+12 |     def b = x is array? of (array of string)
+   |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning[W0003]: Unchecked cast: array of (Box(int))
+  --> <input>:13:30
+   |
+13 |     def c = if false then ( (x as array of (Box of int)).size() ) else ( 0 )
+   |                              ^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Disallowed is void target
@@ -306,8 +424,12 @@ Warning: Unchecked cast: array of (Box(int))
 def f = fn (x: any) -> ( x is void )
 ```
 
-```error
-Type error: cannot test 'is void'
+```diagnostic
+error[E0201]: Type error: cannot test 'is void'
+  --> <input>:10:31
+   |
+10 | def f = fn (x: any) -> ( x is void )
+   |                               ^^^^
 ```
 
 ## Disallowed is with erased generic type alias arguments
@@ -316,8 +438,12 @@ Type error: cannot test 'is void'
 def f = fn (x: any) -> ( x is BoxT of int )
 ```
 
-```error
-Cannot test erased type arguments with 'is': use 'is BoxT'
+```diagnostic
+error[E0230]: Cannot test erased type arguments with 'is': use 'is BoxT'
+  --> <input>:10:31
+   |
+10 | def f = fn (x: any) -> ( x is BoxT of int )
+   |                               ^^^^^^^^^^^
 ```
 
 ## Disallowed is with capability type
@@ -326,8 +452,12 @@ Cannot test erased type arguments with 'is': use 'is BoxT'
 def f = fn (x: any) -> ( x is shared IA )
 ```
 
-```error
-Cannot test capability with 'is'
+```diagnostic
+error[E0312]: Cannot test capability with 'is'
+  --> <input>:10:31
+   |
+10 | def f = fn (x: any) -> ( x is shared IA )
+   |                               ^^^^^^^^^
 ```
 
 ## Disallowed is with mut capability type
@@ -336,8 +466,12 @@ Cannot test capability with 'is'
 def f = fn (x: any) -> ( x is mut IA )
 ```
 
-```error
-Cannot test capability with 'is'
+```diagnostic
+error[E0312]: Cannot test capability with 'is'
+  --> <input>:10:31
+   |
+10 | def f = fn (x: any) -> ( x is mut IA )
+   |                               ^^^^^^
 ```
 
 ## Disallowed is with function type
@@ -346,8 +480,12 @@ Cannot test capability with 'is'
 def f = fn (x: any) -> ( x is (fn (int): int) )
 ```
 
-```error
-Cannot test a function type with 'is'
+```diagnostic
+error[E0230]: Cannot test a function type with 'is'
+  --> <input>:10:31
+   |
+10 | def f = fn (x: any) -> ( x is (fn (int): int) )
+   |                               ^^^^^^^^^^^^^^^
 ```
 
 ## Structural type traversal across overload, collection, Java method, and array.of variants
@@ -401,8 +539,13 @@ assert(g.adder()("y") and g.al.size() == 1)
 def x: int = sortedset of int(1)
 ```
 
-```error
-Type error: expected int, got sortedset(int)
+```diagnostic
+error[E0201]: Type error: expected int, got sortedset(int)
+  --> <input>:10:14
+   |
+10 | def x: int = sortedset of int(1)
+   |        --- expected type declared here
+   |              ^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Type formatting for sortedmap mismatch
@@ -411,8 +554,25 @@ Type error: expected int, got sortedset(int)
 def x: int = sortedmap of (string, int)("a", 1)
 ```
 
-```error
-Type error: expected int, got sortedmap(string, int)
+```diagnostic
+error[E0201]: Type error: expected int, got sortedmap(string, int)
+  --> <input>:10:14
+   |
+10 | def x: int = sortedmap of (string, int)("a", 1)
+   |        --- expected type declared here
+   |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[E0201]: Type error: expected entry(string, int), got string
+  --> <input>:10:41
+   |
+10 | def x: int = sortedmap of (string, int)("a", 1)
+   |                                         ^^^
+
+error[E0201]: Type error: expected entry(string, int), got int
+  --> <input>:10:46
+   |
+10 | def x: int = sortedmap of (string, int)("a", 1)
+   |                                              ^
 ```
 
 ## Type formatting for exception mismatch
@@ -421,8 +581,13 @@ Type error: expected int, got sortedmap(string, int)
 def x: int = exception("e")
 ```
 
-```error
-Type error: expected int, got exception
+```diagnostic
+error[E0201]: Type error: expected int, got exception
+  --> <input>:10:14
+   |
+10 | def x: int = exception("e")
+   |        --- expected type declared here
+   |              ^^^^^^^^^^^^^^
 ```
 
 ## Type formatting for typed ArrayOfFactory mismatch
@@ -431,8 +596,12 @@ Type error: expected int, got exception
 def x: int = (array of int).of
 ```
 
-```error
-Type error: expected int, got (array of int).of
+```diagnostic
+error[E0232]: Type error: expected int, got (array of int).of
+  --> <input>:10:14
+   |
+10 | def x: int = (array of int).of
+   |              ^^^^^^^^^^^^^^^^^
 ```
 
 ## Type formatting for CoreCollection constructor mismatch
@@ -441,8 +610,13 @@ Type error: expected int, got (array of int).of
 def x: int = list of int
 ```
 
-```error
-Type error: expected int, got list(int)
+```diagnostic
+error[E0201]: Type error: expected int, got list(int)
+  --> <input>:10:14
+   |
+10 | def x: int = list of int
+   |        --- expected type declared here
+   |              ^^^^^^^^^^^
 ```
 
 ## Type formatting for Babble ClassValue mismatch
@@ -451,8 +625,13 @@ Type error: expected int, got list(int)
 def x: int = Box of int
 ```
 
-```error
-Type error: expected int, got class Box(int)
+```diagnostic
+error[E0201]: Type error: expected int, got class Box(int)
+  --> <input>:10:14
+   |
+10 | def x: int = Box of int
+   |        --- expected type declared here
+   |              ^^^^^^^^^^
 ```
 
 ## Type formatting for JavaClassValue mismatch
@@ -461,8 +640,13 @@ Type error: expected int, got class Box(int)
 def x: int = java.util.ArrayList of int
 ```
 
-```error
-Type error: expected int, got class java.util.ArrayList(int)
+```diagnostic
+error[E0201]: Type error: expected int, got class java.util.ArrayList(int)
+  --> <input>:10:14
+   |
+10 | def x: int = java.util.ArrayList of int
+   |        --- expected type declared here
+   |              ^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## TypeDisplay renders typed array.of result

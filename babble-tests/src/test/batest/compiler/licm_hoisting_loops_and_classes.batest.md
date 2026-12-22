@@ -218,8 +218,14 @@ def Box = class (def x: double) (
 assert(Box(1.0).run(2, byte(2)) == 36.0)
 ```
 
-```stderr
-Warning: Expression of type int ('int(5)+1') is evaluated in 32-bit arithmetic before widening to long and may overflow
+```diagnostic
+warning[W0010]: Expression of type int ('int(5)+1') is evaluated in 32-bit arithmetic before widening to long and may overflow
+  --> <input>:12:22
+   |
+12 |       def l3: long = int(5) + 1; def l4: float = 1.5f + 2.5f
+   |                      ^^^^^^^^^^ 32-bit int '+' widened to long
+   |
+   = help: widen an operand first (e.g. 'long(x)' or an 'L' literal suffix), or write 'long(int(5)+1)' if 32-bit wrap-around is intended
 ```
 
 ```hir

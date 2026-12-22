@@ -17,8 +17,12 @@ def a: shared any = Box(5)
 def b: mut Box? = if a is Box then ( a ) else ( null )
 ```
 
-```error
-Cannot transfer const shared to mut borrowed (local b)
+```diagnostic
+error[E0306]: Cannot transfer const shared to mut borrowed (local b)
+  --> <input>:5:1
+   |
+ 5 | def b: mut Box? = if a is Box then ( a ) else ( null )
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## BIP007-D7: narrowing frozen any via `is MyRecord` preserves frozen
@@ -58,8 +62,12 @@ def f = fn (): int -> (
 )
 ```
 
-```error
-Use of moved variable b
+```diagnostic
+error[E0305]: Use of moved variable b
+  --> <input>:7:5
+   |
+ 7 |     b.n + c.n
+   |     ^
 ```
 
 ## Error: Unused pure expression
@@ -72,8 +80,12 @@ def f = fn (x: int): int -> (
 )
 ```
 
-```error
-Unused pure expression
+```diagnostic
+error[E0314]: Unused pure expression
+  --> <input>:5:5
+   |
+ 5 |     x + 1
+   |     ^^^^^
 ```
 
 ## Case 6
@@ -111,8 +123,12 @@ def bad = fn (): shared Box -> (
 )
 ```
 
-```error
-Cannot move u: variable is not unique (reaches a shared mutable value)
+```diagnostic
+error[E0312]: Cannot move u: variable is not unique (reaches a shared mutable value)
+  --> <input>:8:17
+   |
+ 8 |     freeze(move(u))
+   |                 ^
 ```
 
 ## Operator method with unique parameter consumes unique local
@@ -140,8 +156,12 @@ def B = class (var v: int) (
 def bad = fn (b: mut shared B): int -> (B(1) + b)
 ```
 
-```error
-Argument for unique parameter of operator method plus must be unique
+```diagnostic
+error[E0124]: Argument for unique parameter of operator method plus must be unique
+  --> <input>:7:48
+   |
+ 7 | def bad = fn (b: mut shared B): int -> (B(1) + b)
+   |                                                ^
 ```
 
 ## Operator method with unique parameter rejects borrowed parameter escape
@@ -154,8 +174,18 @@ def B = class (var v: int) (
 def bad = fn (b: B): int -> (B(1) + b)
 ```
 
-```error
-Borrowed parameter b escapes via operator method plus: mark parameter as shared b
+```diagnostic
+error[E0124]: Borrowed parameter b escapes via operator method plus: mark parameter as shared b
+  --> <input>:7:30
+   |
+ 7 | def bad = fn (b: B): int -> (B(1) + b)
+   |                              ^^^^^^^^
+
+error[E0124]: Argument for unique parameter of operator method plus must be unique
+  --> <input>:7:37
+   |
+ 7 | def bad = fn (b: B): int -> (B(1) + b)
+   |                                     ^
 ```
 
 ## Operator method with unique parameter cannot reuse moved unique param
@@ -171,8 +201,12 @@ def bad = fn (b: mut unique B): int -> (
 )
 ```
 
-```error
-Use of moved variable b
+```diagnostic
+error[E0305]: Use of moved variable b
+  --> <input>:9:9
+   |
+ 9 |     r + b.v
+   |         ^
 ```
 
 ## Mut operator method storing unique local demotes uniqueness
@@ -191,8 +225,18 @@ def bad = fn (): shared B -> (
 )
 ```
 
-```error
-Cannot freeze mut shared value: value must be mut unique
+```diagnostic
+error[E0312]: Cannot freeze mut shared value: value must be mut unique
+  --> <input>:12:12
+   |
+12 |     freeze(move(x))
+   |            ^^^^^^^
+
+error[E0312]: Cannot move x: variable is not unique (mut shared)
+  --> <input>:12:17
+   |
+12 |     freeze(move(x))
+   |                 ^
 ```
 
 ## Interface and overloaded operator methods
@@ -224,6 +268,10 @@ def bad = fn (): int -> (
 )
 ```
 
-```error
-Exclusivity error: mut target x aliases argument x
+```diagnostic
+error[E0306]: Exclusivity error: mut target x aliases argument x
+  --> <input>:9:9
+   |
+ 9 |     x + x
+   |         ^
 ```

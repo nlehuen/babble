@@ -15,8 +15,12 @@ def f = fn (x: double): int -> (
 println(f(3.0))
 ```
 
-```error
-Unreachable case: already matched by earlier case
+```diagnostic
+error[E0411]: Unreachable case: already matched by earlier case
+  --> <input>:4:5
+   |
+ 4 |     case 2.0..<10.0 then (2)
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Match stepped range subsumption and scalar containment
@@ -32,8 +36,12 @@ def f = fn (x: int): int -> (
 println(f(4))
 ```
 
-```error
-Unreachable case: already matched by earlier case
+```diagnostic
+error[E0411]: Unreachable case: already matched by earlier case
+  --> <input>:4:5
+   |
+ 4 |     case (0..10).step(4) then (2)
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Match integer range with double scalar and empty range
@@ -82,8 +90,12 @@ def fc = fn (c: char): int -> (match c case 'a'..'z' then (1) case 'a'..'m' then
 println(fc('b'))
 ```
 
-```error
-Unreachable case: already matched by earlier case
+```diagnostic
+error[E0411]: Unreachable case: already matched by earlier case
+  --> <input>:1:63
+   |
+ 1 | def fc = fn (c: char): int -> (match c case 'a'..'z' then (1) case 'a'..'m' then (2) else (0))
+   |                                                               ^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Match whole binding with nested record, sequence, and type-test sub-patterns
@@ -179,8 +191,12 @@ def f = fn (): int -> (
 )
 ```
 
-```error
-Too many parameters: 0 declared, 1 given
+```diagnostic
+error[E0220]: Too many parameters: 0 declared, 1 given
+  --> <input>:9:12
+   |
+ 9 |     c.v + (a - b)
+   |            ^^^^^
 ```
 
 ## Operator method returning borrowed arg vs discarded result and unary neg
@@ -251,8 +267,12 @@ def bad = fn io (b: mut Box = freeze(Box(1))): int -> (b.v += 1; b.v)
 println(bad())
 ```
 
-```error
-Default value for mut parameter b cannot be const unique
+```diagnostic
+error[E0312]: Default value for mut parameter b cannot be const unique
+  --> <input>:2:31
+   |
+ 2 | def bad = fn io (b: mut Box = freeze(Box(1))): int -> (b.v += 1; b.v)
+   |                               ^^^^^^^^^^^^^^
 ```
 
 ## Default parameter with frozen value for `unique` param is rejected
@@ -264,8 +284,18 @@ def bad = fn io (b: mut unique Box = freeze(Box(1))): int -> (b.v)
 println(bad())
 ```
 
-```error
-Default value for mut parameter b cannot be const unique
+```diagnostic
+error[E0312]: Default value for mut parameter b cannot be const unique
+  --> <input>:2:38
+   |
+ 2 | def bad = fn io (b: mut unique Box = freeze(Box(1))): int -> (b.v)
+   |                                      ^^^^^^^^^^^^^^
+
+error[E0312]: Default value for mut unique parameter b cannot be const
+  --> <input>:2:38
+   |
+ 2 | def bad = fn io (b: mut unique Box = freeze(Box(1))): int -> (b.v)
+   |                                      ^^^^^^^^^^^^^^
 ```
 
 ## Default parameter with non-unique outer variable for `unique` param is rejected
@@ -278,8 +308,12 @@ def bad = fn io (b: mut unique Box = g): int -> (b.v)
 println(bad())
 ```
 
-```error
-Default value for unique parameter b must be unique
+```diagnostic
+error[E0312]: Default value for unique parameter b must be unique
+  --> <input>:3:38
+   |
+ 3 | def bad = fn io (b: mut unique Box = g): int -> (b.v)
+   |                                      ^
 ```
 
 ## Union of Babble functions called with omitted defaults
@@ -382,8 +416,12 @@ def f = fn (x: int): int -> (match x case lo..5 then (1) else (0))
 println(f(2))
 ```
 
-```error
-Range bound cannot be null: int?
+```diagnostic
+error[E0205]: Range bound cannot be null: int?
+  --> <input>:2:43
+   |
+ 2 | def f = fn (x: int): int -> (match x case lo..5 then (1) else (0))
+   |                                           ^^
 ```
 
 ## Range pattern rejects nullable high bound
@@ -395,8 +433,12 @@ def f = fn (x: int): int -> (match x case 1..hi then (1) else (0))
 println(f(2))
 ```
 
-```error
-Range bound cannot be null: int?
+```diagnostic
+error[E0205]: Range bound cannot be null: int?
+  --> <input>:2:46
+   |
+ 2 | def f = fn (x: int): int -> (match x case 1..hi then (1) else (0))
+   |                                              ^^
 ```
 
 ## Range pattern rejects incompatible scrutinee type
@@ -407,8 +449,12 @@ def f = fn (s: string): int -> (match s case 1..5 then (1) else (0))
 println(f("a"))
 ```
 
-```error
-Impossible pattern: string cannot match 1..5
+```diagnostic
+error[E0412]: Impossible pattern: string cannot match 1..5
+  --> <input>:1:46
+   |
+ 1 | def f = fn (s: string): int -> (match s case 1..5 then (1) else (0))
+   |                                              ^^^^
 ```
 
 ## Range equality pattern with mismatched range element type
@@ -431,8 +477,12 @@ def f = fn (s: string): int -> (match s case def w: array of int(def x) then (x)
 println(f("a"))
 ```
 
-```error
-Impossible pattern: string cannot match is array of int
+```diagnostic
+error[E0412]: Impossible pattern: string cannot match is array of int
+  --> <input>:1:46
+   |
+ 1 | def f = fn (s: string): int -> (match s case def w: array of int(def x) then (x) else (0))
+   |                                              ^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Untyped array destructure impossible pattern with whole binding
@@ -443,8 +493,12 @@ def f = fn (s: string): int -> (match s case def w: array(def x) then (1) else (
 println(f("a"))
 ```
 
-```error
-Impossible pattern: string cannot match is array
+```diagnostic
+error[E0412]: Impossible pattern: string cannot match is array
+  --> <input>:1:46
+   |
+ 1 | def f = fn (s: string): int -> (match s case def w: array(def x) then (1) else (0))
+   |                                              ^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Untyped array destructure on generic type variable and frozen array
@@ -492,8 +546,18 @@ def bad = fn io (it: shared It): int -> (var t = 0; for x in it do (t += x); t)
 println(bad(freeze(It())))
 ```
 
-```error
-Cannot mutate const shared value via for loop
+```diagnostic
+error[E0303]: Cannot mutate parameter it (next): mark parameter as mut it
+  --> <input>:6:62
+   |
+ 6 | def bad = fn io (it: shared It): int -> (var t = 0; for x in it do (t += x); t)
+   |                                                              ^^
+
+error[E0312]: Cannot mutate const shared value via for loop
+  --> <input>:6:62
+   |
+ 6 | def bad = fn io (it: shared It): int -> (var t = 0; for x in it do (t += x); t)
+   |                                                              ^^
 ```
 
 ## For loop over unordered set and map entries exercises hashCode effect path

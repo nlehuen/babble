@@ -124,8 +124,15 @@ def f = fn (d: Day): int -> (
 )
 ```
 
-```error
-Non-exhaustive match: missing Day.SUN
+```diagnostic
+error[E0410]: Non-exhaustive match: missing Day.SUN
+  --> <input>:12:5
+   |
+12 | |     match d
+13 | |     case Day.MON..Day.SAT then (1)
+   | |^
+   |
+   = help: add a matching arm for Day.SUN or an 'else' branch
 ```
 
 ## Non-exhaustive match with stepped range reports skipped constants
@@ -138,8 +145,15 @@ def f = fn (d: Day): int -> (
 )
 ```
 
-```error
-Non-exhaustive match: missing Day.TUE
+```diagnostic
+error[E0410]: Non-exhaustive match: missing Day.TUE
+  --> <input>:12:5
+   |
+12 | |     match d
+13 | |     case (Day.MON..Day.SUN).step(2) then (1)
+   | |^
+   |
+   = help: add a matching arm for Day.TUE or an 'else' branch
 ```
 
 ## Guarded arm does not contribute to exhaustiveness
@@ -153,8 +167,16 @@ def f = fn (d: Day): int -> (
 )
 ```
 
-```error
-Non-exhaustive match: missing Day.SUN
+```diagnostic
+error[E0410]: Non-exhaustive match: missing Day.SUN
+  --> <input>:12:5
+   |
+12 | |     match d
+13 | |     case Day.MON..Day.SAT then (1)
+14 | |     case Day.SUN if d.ordinal > 0 then (2)
+   | |^
+   |
+   = help: add a matching arm for Day.SUN or an 'else' branch
 ```
 
 ## Non-exhaustive match on nullable enum reports missing `null`
@@ -167,8 +189,15 @@ def f = fn (d: Day?): int -> (
 )
 ```
 
-```error
-Non-exhaustive match: missing null
+```diagnostic
+error[E0410]: Non-exhaustive match: missing null
+  --> <input>:12:5
+   |
+12 | |     match d
+13 | |     case Day.MON..Day.SUN then (1)
+   | |^
+   |
+   = help: add a matching arm for null or an 'else' branch
 ```
 
 ## Duplicate alias arm is rejected as unreachable
@@ -183,8 +212,12 @@ def f = fn (d: Day): int -> (
 )
 ```
 
-```error
-Unreachable case: already matched by earlier case
+```diagnostic
+error[E0411]: Unreachable case: already matched by earlier case
+  --> <input>:14:5
+   |
+14 |     case Day.MONDAY then (2)
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Empty inclusive enum range pattern is rejected
@@ -198,8 +231,12 @@ def f = fn (d: Day): int -> (
 )
 ```
 
-```error
-Impossible pattern: Day cannot match Day.FRI..Day.MON
+```diagnostic
+error[E0412]: Impossible pattern: Day cannot match Day.FRI..Day.MON
+  --> <input>:13:10
+   |
+13 |     case Day.FRI..Day.MON then (1)
+   |          ^^^^^^^^^^^^^^^^
 ```
 
 ## Empty half-open enum range pattern is rejected
@@ -213,8 +250,12 @@ def f = fn (d: Day): int -> (
 )
 ```
 
-```error
-Impossible pattern: Day cannot match Day.WED..<Day.WED
+```diagnostic
+error[E0412]: Impossible pattern: Day cannot match Day.WED..<Day.WED
+  --> <input>:13:10
+   |
+13 |     case Day.WED..<Day.WED then (1)
+   |          ^^^^^^^^^^^^^^^^^
 ```
 
 ## Impossible relational enum pattern (`< first`) is rejected
@@ -228,8 +269,12 @@ def f = fn (d: Day): int -> (
 )
 ```
 
-```error
-Impossible pattern: Day cannot match <Day.MON
+```diagnostic
+error[E0412]: Impossible pattern: Day cannot match <Day.MON
+  --> <input>:13:10
+   |
+13 |     case < Day.MON then (1)
+   |          ^^^^^^^^^
 ```
 
 ## Impossible relational enum pattern (`> last`) is rejected
@@ -243,6 +288,10 @@ def f = fn (d: Day): int -> (
 )
 ```
 
-```error
-Impossible pattern: Day cannot match >Day.SUN
+```diagnostic
+error[E0412]: Impossible pattern: Day cannot match >Day.SUN
+  --> <input>:13:10
+   |
+13 |     case > Day.SUN then (1)
+   |          ^^^^^^^^^
 ```

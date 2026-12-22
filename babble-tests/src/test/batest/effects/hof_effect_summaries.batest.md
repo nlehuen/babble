@@ -55,8 +55,12 @@ def g = Cell(5)
 def bad = fn (): int -> ( g.inspectSelf(readCell) )
 ```
 
-```error
-Function bad violates deterministic guarantee: mark function as volatile (or io)
+```diagnostic
+error[E0302]: Function bad violates deterministic guarantee: mark function as volatile (or io)
+  --> <input>:13:11
+   |
+13 | def bad = fn (): int -> ( g.inspectSelf(readCell) )
+   |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Symbolic extFlow with mut callback removes pure, hermetic, and deterministic
@@ -75,8 +79,18 @@ def g = Cell(1)
 def bad = fn (f: fn (mut Cell): int): int -> ( f(g) )
 ```
 
-```error
-Function bad violates pure guarantee (performs I/O or external mutation): mark function as io
+```diagnostic
+error[E0301]: Function bad violates pure guarantee (performs I/O or external mutation): mark function as io
+  --> <input>:13:11
+   |
+13 | def bad = fn (f: fn (mut Cell): int): int -> ( f(g) )
+   |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[E0301]: Cannot mutate external object in pure function (mut parameter p0): mark function as io
+  --> <input>:13:50
+   |
+13 | def bad = fn (f: fn (mut Cell): int): int -> ( f(g) )
+   |                                                  ^
 ```
 
 ## Symbolic extFlow with reading callback removes deterministic and marks volatile
@@ -96,8 +110,12 @@ def g = Cell(9)
 def bad = fn (f: fn (Cell): int): int -> ( f(g) )
 ```
 
-```error
-Function bad violates deterministic guarantee: mark function as volatile (or io)
+```diagnostic
+error[E0302]: Function bad violates deterministic guarantee: mark function as volatile (or io)
+  --> <input>:13:11
+   |
+13 | def bad = fn (f: fn (Cell): int): int -> ( f(g) )
+   |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Symbolic non-borrowed callback parameter propagates shared to HOF parameter
@@ -118,8 +136,18 @@ def fwdStore = fn (h: mut Holder, b: shared Box, f: fn (mut Holder, shared Box))
 def bad = fn (h: mut Holder, b: Box) -> ( fwdStore(h, b, storeBox) )
 ```
 
-```error
-Borrowed parameter b escapes via call to fwdStore: mark parameter as shared b
+```diagnostic
+error[E0304]: Borrowed parameter b escapes via call to fwdStore: mark parameter as shared b
+  --> <input>:13:55
+   |
+13 | def bad = fn (h: mut Holder, b: Box) -> ( fwdStore(h, b, storeBox) )
+   |                                                       ^
+
+error[E0306]: Cannot pass const borrowed value to const shared parameter
+  --> <input>:13:55
+   |
+13 | def bad = fn (h: mut Holder, b: Box) -> ( fwdStore(h, b, storeBox) )
+   |                                                       ^
 ```
 
 ## Symbolic non-borrowed callback parameter propagates borrowThis false via thisFlow
@@ -140,8 +168,18 @@ def storeCell = fn (h: mut Holder, c: shared Cell) -> ( h.ref = c )
 def bad = fn (h: mut Holder, c: Cell) -> ( c.shareSelf(h, storeCell) )
 ```
 
-```error
-Borrowed parameter c escapes via method call c.shareSelf: mark parameter as shared c
+```diagnostic
+error[E0304]: Borrowed parameter c escapes via method call c.shareSelf: mark parameter as shared c
+  --> <input>:13:44
+   |
+13 | def bad = fn (h: mut Holder, c: Cell) -> ( c.shareSelf(h, storeCell) )
+   |                                            ^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[E0306]: Cannot call shared method on const borrowed value
+  --> <input>:13:44
+   |
+13 | def bad = fn (h: mut Holder, c: Cell) -> ( c.shareSelf(h, storeCell) )
+   |                                            ^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Symbolic two-callback HOF merges frameReadOwners and frameWriteOwners across callbacks
@@ -252,6 +290,16 @@ def outer = fn (h: mut Holder, b: shared Box, g: fn (mut Holder, shared Box)) ->
 def bad = fn (h: mut Holder, b: Box) -> ( outer(h, b, storeBox) )
 ```
 
-```error
-Borrowed parameter b escapes via call to outer: mark parameter as shared b
+```diagnostic
+error[E0304]: Borrowed parameter b escapes via call to outer: mark parameter as shared b
+  --> <input>:14:52
+   |
+14 | def bad = fn (h: mut Holder, b: Box) -> ( outer(h, b, storeBox) )
+   |                                                    ^
+
+error[E0306]: Cannot pass const borrowed value to const shared parameter
+  --> <input>:14:52
+   |
+14 | def bad = fn (h: mut Holder, b: Box) -> ( outer(h, b, storeBox) )
+   |                                                    ^
 ```

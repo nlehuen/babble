@@ -26,8 +26,12 @@ def o = object (
 print(o.hidden)
 ```
 
-```error
-hidden is private
+```diagnostic
+error[E0211]: hidden is private
+  --> <input>:4:7
+   |
+ 4 | print(o.hidden)
+   |       ^^^^^^^^
 ```
 
 ## Error: Not a scope: dyn(1)
@@ -38,8 +42,12 @@ def dyn = fn (v: any): any -> ( v )
 dyn(1).x = 2
 ```
 
-```error
-Not a scope: dyn(1)
+```diagnostic
+error[E0212]: Not a scope: dyn(1)
+  --> <input>:2:1
+   |
+ 2 | dyn(1).x = 2
+   | ^^^^^^^^^^^^
 ```
 
 ## 'package' is a regular identifier, not a reserved keyword

@@ -68,8 +68,12 @@ assert(r0 == 9 and r2 == 9)
 apply of (int, int) (add2, 1, 2)
 ```
 
-```error
-Type error: variadic type parameter Args requires a tuple type argument, got int
+```diagnostic
+error[E0209]: Type error: variadic type parameter Args requires a tuple type argument, got int
+  --> <input>:5:11
+   |
+ 5 | apply of (int, int) (add2, 1, 2)
+   |           ^^^
 ```
 
 ## Bare variadic type parameter without ellipsis is rejected
@@ -79,8 +83,12 @@ Type error: variadic type parameter Args requires a tuple type argument, got int
 def bad of (Args...) = fn (x: Args): int -> (0)
 ```
 
-```error
-Type error: variadic type parameter Args must be expanded with ...
+```diagnostic
+error[E0209]: Type error: variadic type parameter Args must be expanded with ...
+  --> <input>:5:31
+   |
+ 5 | def bad of (Args...) = fn (x: Args): int -> (0)
+   |                               ^^^^
 ```
 
 ## Bounded variadic type pack accepts matching elements and rejects violations
@@ -98,8 +106,12 @@ def allInts of (Ns...: int) = fn (xs: Ns...): int -> (xs.size())
 allInts(1, "nope")
 ```
 
-```error
-Type error: type argument tuple of (int, string) does not satisfy bound int
+```diagnostic
+error[E0209]: Type error: type argument tuple of (int, string) does not satisfy bound int
+  --> <input>:6:1
+   |
+ 6 | allInts(1, "nope")
+   | ^^^^^^^^^^^^^^^^^^
 ```
 
 ## Non-trailing pack rest parameter is rejected
@@ -109,8 +121,12 @@ Type error: type argument tuple of (int, string) does not satisfy bound int
 def bad of (Args...) = fn (xs: Args..., y: int): int -> (y)
 ```
 
-```error
-Type error: variadic pack parameter must be trailing
+```diagnostic
+error[E0209]: Type error: variadic pack parameter must be trailing
+  --> <input>:5:28
+   |
+ 5 | def bad of (Args...) = fn (xs: Args..., y: int): int -> (y)
+   |                            ^^^^^^^^^^^
 ```
 
 ## Spreading concrete tuple into fixed-arity function with positional and keyword-only params
@@ -130,8 +146,12 @@ def p = tuple(1, 2, 3)
 add2(...p)
 ```
 
-```error
-Too many parameters: 2 declared, 3 given
+```diagnostic
+error[E0220]: Too many parameters: 2 declared, 3 given
+  --> <input>:6:1
+   |
+ 6 | add2(...p)
+   | ^^^^^^^^^^
 ```
 
 ## BIP021 interop with optional positional and optional keyword-only parameters
@@ -151,9 +171,12 @@ def reqKw = fn (a: int, ..., scale: int): int -> (a * scale)
 apply of (tuple of (int), int) (reqKw, 5)
 ```
 
-```error
-# error regex
-.*Type error.*
+```diagnostic
+error[E0222]: Type error: expected (p0: int): int, got (a: int, ..., scale: int): int
+  --> <input>:6:33
+   |
+ 6 | apply of (tuple of (int), int) (reqKw, 5)
+   |                                 ^^^^^
 ```
 
 ## std/func compose works for zero, one, two, and three arguments
@@ -290,8 +313,12 @@ def sumAll = fn (xs: int...): int -> (var c = 0; for x in xs do (c += 1); c)
 apply(sumAll, 1, 2)
 ```
 
-```error
-Missing type: cannot infer type arguments for apply
+```diagnostic
+error[E0206]: Missing type: cannot infer type arguments for apply
+  --> <input>:6:1
+   |
+ 6 | apply(sumAll, 1, 2)
+   | ^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Spread argument after named argument is rejected
@@ -302,8 +329,18 @@ def p = tuple(1, 2)
 add2(b: 3, ...p)
 ```
 
-```error
-Missing parameter: a
+```diagnostic
+error[E0220]: Missing parameter: a
+  --> <input>:6:1
+   |
+ 6 | add2(b: 3, ...p)
+   | ^^^^^^^^^^^^^^^^
+
+error[E0222]: Named argument out of position: ...p
+  --> <input>:6:1
+   |
+ 6 | add2(b: 3, ...p)
+   | ^^^^^^^^^^^^^^^^
 ```
 
 ## Spreading variadic pack into fixed-arity function is rejected
@@ -313,9 +350,12 @@ Missing parameter: a
 def bad of (Args...) = fn (args: Args...): int -> (add2(...args))
 ```
 
-```error
-# error regex
-.*Cannot spread.*|.*Type error.*|.*variadic.*
+```diagnostic
+error[E0222]: Type error: cannot spread variadic tuple into fixed-arity function
+  --> <input>:5:60
+   |
+ 5 | def bad of (Args...) = fn (args: Args...): int -> (add2(...args))
+   |                                                            ^^^^
 ```
 
 ## Spreading non-tuple into pack rest parameter is rejected
@@ -325,9 +365,12 @@ def bad of (Args...) = fn (args: Args...): int -> (add2(...args))
 apply(add2, ...list(1, 2))
 ```
 
-```error
-# error regex
-.*Type error.*|.*expected tuple.*|.*Cannot spread.*
+```diagnostic
+error[E0222]: Type error: cannot spread non-tuple value of type list(int) into variadic pack parameter
+  --> <input>:5:16
+   |
+ 5 | apply(add2, ...list(1, 2))
+   |                ^^^^^^^^^^
 ```
 
 ## Spreading tuple with unknown named argument is rejected
@@ -338,8 +381,12 @@ def p = tuple(1, 2)
 add2(...p, nope: 3)
 ```
 
-```error
-No such parameter: nope
+```diagnostic
+error[E0220]: No such parameter: nope
+  --> <input>:6:1
+   |
+ 6 | add2(...p, nope: 3)
+   | ^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Spreading tuple with duplicate named argument is rejected
@@ -350,8 +397,12 @@ def tagged = fn (a: int, ..., tag: string = "x"): string -> (tag + a)
 tagged(...tuple(1), tag: "a", tag: "b")
 ```
 
-```error
-Parameter given twice: tag
+```diagnostic
+error[E0201]: Parameter given twice: tag
+  --> <input>:6:1
+   |
+ 6 | tagged(...tuple(1), tag: "a", tag: "b")
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Spreading tuple with missing required parameter is rejected
@@ -361,8 +412,12 @@ Parameter given twice: tag
 add3(...tuple(1, 2))
 ```
 
-```error
-Missing parameter: c
+```diagnostic
+error[E0220]: Missing parameter: c
+  --> <input>:5:1
+   |
+ 5 | add3(...tuple(1, 2))
+   | ^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Pack type parameter rejects self-referential bound
@@ -372,9 +427,12 @@ Missing parameter: c
 def bad of (Args...: Args) = fn (xs: Args...): int -> (0)
 ```
 
-```error
-# error regex
-.*Type error.*|.*variadic.*|.*bound.*
+```diagnostic
+error[E0209]: Type error: variadic type parameter Args must be expanded with ...
+  --> <input>:5:22
+   |
+ 5 | def bad of (Args...: Args) = fn (xs: Args...): int -> (0)
+   |                      ^^^^
 ```
 
 ## Non-variadic type cannot use ellipsis in tuple type
@@ -384,9 +442,12 @@ def bad of (Args...: Args) = fn (xs: Args...): int -> (0)
 def bad = fn (t: tuple of (int...)): int -> (t.size())
 ```
 
-```error
-# error regex
-.*Type error.*|.*ellipsis.*|.*variadic.*|.*tuple.*
+```diagnostic
+error[E0222]: Type error: pack expansion ... requires a variadic type parameter or tuple type, got int
+  --> <input>:5:28
+   |
+ 5 | def bad = fn (t: tuple of (int...)): int -> (t.size())
+   |                            ^^^^^^
 ```
 
 ## Optional variadic pack parameter ?... is rejected
@@ -396,8 +457,12 @@ def bad = fn (t: tuple of (int...)): int -> (t.size())
 def bad of (Args...) = fn (xs: Args?...): int -> (0)
 ```
 
-```error
-Type error: variadic pack parameter cannot use ?...
+```diagnostic
+error[E0222]: Type error: variadic pack parameter cannot use ?...
+  --> <input>:5:28
+   |
+ 5 | def bad of (Args...) = fn (xs: Args?...): int -> (0)
+   |                            ^^^^^^^^^^^^
 ```
 
 ## Multiple variadic pack parameters in one function are rejected
@@ -407,8 +472,14 @@ Type error: variadic pack parameter cannot use ?...
 def bad of (A..., B...) = fn (a: A..., b: B...): int -> (0)
 ```
 
-```error
-More than one variadic parameter: b
+<!-- # QUESTIONABLE: Diagnostic span omits column number (line-only) and highlights the entire line -->
+
+```diagnostic
+error[E0209]: More than one variadic parameter: b
+  --> <input>:5
+   |
+ 5 | def bad of (A..., B...) = fn (a: A..., b: B...): int -> (0)
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Expanding pack into non-variadic generic class parameter is rejected
@@ -419,8 +490,12 @@ def Box of T = class (def v: T)
 def bad of (Args...) = fn (b: Box of (Args...)): int -> (0)
 ```
 
-```error
-Type error: cannot expand pack into non-variadic type parameter T
+```diagnostic
+error[E0209]: Type error: cannot expand pack into non-variadic type parameter T
+  --> <input>:6:39
+   |
+ 6 | def bad of (Args...) = fn (b: Box of (Args...)): int -> (0)
+   |                                       ^^^^
 ```
 
 ## Non-tuple type argument for variadic class parameter in annotation is rejected
@@ -430,8 +505,12 @@ Type error: cannot expand pack into non-variadic type parameter T
 def bad = fn (m: func.Memo of (int, int)): int -> (0)
 ```
 
-```error
-Type error: variadic type parameter Args requires a tuple type argument, got int
+```diagnostic
+error[E0209]: Type error: variadic type parameter Args requires a tuple type argument, got int
+  --> <input>:5:32
+   |
+ 5 | def bad = fn (m: func.Memo of (int, int)): int -> (0)
+   |                                ^^^
 ```
 
 ## Variadic class type annotation rejects elements violating pack bound
@@ -442,8 +521,12 @@ def Bnd of (Ns...: int) = class ()
 def bad = fn (b: Bnd of (tuple of (int, string))): int -> (0)
 ```
 
-```error
-Type error: type argument tuple of (int, string) does not satisfy bound int
+```diagnostic
+error[E0209]: Type error: type argument tuple of (int, string) does not satisfy bound int
+  --> <input>:6:26
+   |
+ 6 | def bad = fn (b: Bnd of (tuple of (int, string))): int -> (0)
+   |                          ^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Bare variadic type parameter in nullable, union, paren, and fn-type positions is rejected
@@ -453,8 +536,12 @@ Type error: type argument tuple of (int, string) does not satisfy bound int
 def b1 of (Args...) = fn (x: Args?): int -> (0)
 ```
 
-```error
-Type error: variadic type parameter Args must be expanded with ...
+```diagnostic
+error[E0209]: Type error: variadic type parameter Args must be expanded with ...
+  --> <input>:5:30
+   |
+ 5 | def b1 of (Args...) = fn (x: Args?): int -> (0)
+   |                              ^^^^^
 ```
 
 ## Bare variadic type parameter in union type is rejected
@@ -464,8 +551,12 @@ Type error: variadic type parameter Args must be expanded with ...
 def b2 of (Args...) = fn (x: Args | int): int -> (0)
 ```
 
-```error
-Type error: variadic type parameter Args must be expanded with ...
+```diagnostic
+error[E0209]: Type error: variadic type parameter Args must be expanded with ...
+  --> <input>:5:30
+   |
+ 5 | def b2 of (Args...) = fn (x: Args | int): int -> (0)
+   |                              ^^^^
 ```
 
 ## Bare variadic type parameter in parenthesized type is rejected
@@ -475,8 +566,12 @@ Type error: variadic type parameter Args must be expanded with ...
 def b3 of (Args...) = fn (x: (Args)): int -> (0)
 ```
 
-```error
-Type error: variadic type parameter Args must be expanded with ...
+```diagnostic
+error[E0209]: Type error: variadic type parameter Args must be expanded with ...
+  --> <input>:5:31
+   |
+ 5 | def b3 of (Args...) = fn (x: (Args)): int -> (0)
+   |                               ^^^^
 ```
 
 ## Bare variadic type parameter in single-arg generic type is rejected
@@ -486,8 +581,12 @@ Type error: variadic type parameter Args must be expanded with ...
 def b4 of (Args...) = fn (x: list of Args): int -> (0)
 ```
 
-```error
-Type error: variadic type parameter Args must be expanded with ...
+```diagnostic
+error[E0209]: Type error: variadic type parameter Args must be expanded with ...
+  --> <input>:5:38
+   |
+ 5 | def b4 of (Args...) = fn (x: list of Args): int -> (0)
+   |                                      ^^^^
 ```
 
 ## Pack expansion of non-variadic type variable in generic class arg is rejected
@@ -498,8 +597,12 @@ def PackHolder of (Args...) = class ()
 def b5 of (T) = fn (h: PackHolder of (T...)): int -> (0)
 ```
 
-```error
-Type error: pack expansion ... requires a variadic type parameter or tuple type, got T
+```diagnostic
+error[E0222]: Type error: pack expansion ... requires a variadic type parameter or tuple type, got T
+  --> <input>:6:39
+   |
+ 6 | def b5 of (T) = fn (h: PackHolder of (T...)): int -> (0)
+   |                                       ^^^^
 ```
 
 ## Bare variadic type parameter in function type without ellipsis is rejected
@@ -509,8 +612,12 @@ Type error: pack expansion ... requires a variadic type parameter or tuple type,
 def b4 of (Args...) = fn (f: fn (Args): int): int -> (0)
 ```
 
-```error
-Type error: variadic type parameter Args must be expanded with ...
+```diagnostic
+error[E0209]: Type error: variadic type parameter Args must be expanded with ...
+  --> <input>:5:34
+   |
+ 5 | def b4 of (Args...) = fn (f: fn (Args): int): int -> (0)
+   |                                  ^^^^
 ```
 
 ## Pack rest function call rejects named args
@@ -522,8 +629,12 @@ def bad of (Args...) = fn (f: fn (int, Args...): int, args: Args...): int -> (
 )
 ```
 
-```error
-No such parameter: x
+```diagnostic
+error[E0220]: No such parameter: x
+  --> <input>:6:5
+   |
+ 6 |     f(1, ...args, x: 2)
+   |     ^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Pack rest function call rejects missing fixed prefix before spread
@@ -533,8 +644,12 @@ No such parameter: x
 def bad of (Args...) = fn (f: fn (int, Args...): int, args: Args...): int -> (f(...args))
 ```
 
-```error
-Missing parameter: p0
+```diagnostic
+error[E0220]: Missing parameter: p0
+  --> <input>:5:79
+   |
+ 5 | def bad of (Args...) = fn (f: fn (int, Args...): int, args: Args...): int -> (f(...args))
+   |                                                                               ^^^^^^^^^^
 ```
 
 ## Pack rest function call rejects concrete tail mismatching abstract pack
@@ -544,8 +659,12 @@ Missing parameter: p0
 def bad of (Args...) = fn (f: fn (int, Args...): int): int -> (f(1, 2))
 ```
 
-```error
-Type error: expected tuple of (Args...), got tuple of (int)
+```diagnostic
+error[E0209]: Type error: expected tuple of (Args...), got tuple of (int)
+  --> <input>:5:64
+   |
+ 5 | def bad of (Args...) = fn (f: fn (int, Args...): int): int -> (f(1, 2))
+   |                                                                ^^^^^^^
 ```
 
 ## Spreading concrete tuple into homogeneous rest function
@@ -572,9 +691,12 @@ assert(mk(1, "a") == tuple(1, "a"))
 tuple of (int...) (1)
 ```
 
-```error
-# error regex
-.*cannot expand.*|.*ellipsis.*|.*variadic.*|.*tuple.*
+```diagnostic
+error[E0222]: Type error: pack expansion ... requires a variadic type parameter or tuple type, got int
+  --> <input>:5:11
+   |
+ 5 | tuple of (int...) (1)
+   |           ^^^^^^
 ```
 
 ## Valid bounded variadic class annotation and variadic forwarding
@@ -593,8 +715,12 @@ assert(b.xs.size() == 2 and b.xs.get(1) == 4)
 def bad of (Args...) = fn (xs: list of Args): int -> (0)
 ```
 
-```error
-Type error: variadic type parameter Args must be expanded with ...
+```diagnostic
+error[E0209]: Type error: variadic type parameter Args must be expanded with ...
+  --> <input>:5:40
+   |
+ 5 | def bad of (Args...) = fn (xs: list of Args): int -> (0)
+   |                                        ^^^^
 ```
 
 ## Bare variadic type parameter inside array type is rejected
@@ -604,8 +730,12 @@ Type error: variadic type parameter Args must be expanded with ...
 def bad of (Args...) = fn (xs: array of Args): int -> (0)
 ```
 
-```error
-Type error: variadic type parameter Args must be expanded with ...
+```diagnostic
+error[E0209]: Type error: variadic type parameter Args must be expanded with ...
+  --> <input>:5:41
+   |
+ 5 | def bad of (Args...) = fn (xs: array of Args): int -> (0)
+   |                                         ^^^^
 ```
 
 ## Literal index beyond fixed prefix on open pack tuple yields element union
@@ -649,8 +779,12 @@ assert(b.v == 7 and t.get(1) == 1)
 def bad of (Args...) = fn (): tuple of (Args...) -> (tuple of (Args...) (1, 2))
 ```
 
-```error
-Type error: expected tuple of (Args...), got tuple of (int, int)
+```diagnostic
+error[E0209]: Type error: expected tuple of (Args...), got tuple of (int, int)
+  --> <input>:5:54
+   |
+ 5 | def bad of (Args...) = fn (): tuple of (Args...) -> (tuple of (Args...) (1, 2))
+   |                                                      ^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Variadic class wrong type argument count is rejected
@@ -661,9 +795,12 @@ def Bnd of (Ns...: int, R) = class ()
 def bad = fn (b: Bnd of (tuple of (int))): int -> (0)
 ```
 
-```error
-# error regex
-.*Wrong number of type arguments.*|.*type argument.*
+```diagnostic
+error[E0204]: Wrong number of type arguments: expected 2, got 1
+  --> <input>:6:18
+   |
+ 6 | def bad = fn (b: Bnd of (tuple of (int))): int -> (0)
+   |                  ^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Single-element tuple spread into single-parameter function and sequence spread
@@ -691,8 +828,12 @@ def reqPack of (Args...) = fn (a: int, xs: Args...): int -> (a)
 reqPack()
 ```
 
-```error
-Missing parameter: a
+```diagnostic
+error[E0220]: Missing parameter: a
+  --> <input>:6:1
+   |
+ 6 | reqPack()
+   | ^^^^^^^^^
 ```
 
 ## Spreading non-tuple into packRest call is rejected
@@ -703,9 +844,12 @@ def reqPack of (Args...) = fn (a: int, xs: Args...): int -> (a)
 reqPack(1, ...list(2))
 ```
 
-```error
-# error regex
-.*Type error.*|.*tuple.*
+```diagnostic
+error[E0222]: Type error: cannot spread non-tuple value of type list(int) into variadic pack parameter
+  --> <input>:6:15
+   |
+ 6 | reqPack(1, ...list(2))
+   |               ^^^^^^^
 ```
 
 ## Spreading tuple with extra positional argument and duplicate named parameter
@@ -715,8 +859,12 @@ reqPack(1, ...list(2))
 add2(...tuple(1, 2), 3)
 ```
 
-```error
-Too many parameters: 2 declared, 3 given
+```diagnostic
+error[E0220]: Too many parameters: 2 declared, 3 given
+  --> <input>:5:1
+   |
+ 5 | add2(...tuple(1, 2), 3)
+   | ^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Spreading tuple with named argument colliding with positional parameter is rejected
@@ -726,8 +874,12 @@ Too many parameters: 2 declared, 3 given
 add2(...tuple(1, 2), a: 9)
 ```
 
-```error
-Parameter given twice: a
+```diagnostic
+error[E0201]: Parameter given twice: a
+  --> <input>:5:1
+   |
+ 5 | add2(...tuple(1, 2), a: 9)
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Spreading tuple into rest function rejects naming the rest parameter
@@ -738,8 +890,12 @@ def r = fn (xs: int..., tag: string = "x"): string -> (tag)
 r(...tuple(1, 2), xs: 3)
 ```
 
-```error
-No such parameter: xs
+```diagnostic
+error[E0220]: No such parameter: xs
+  --> <input>:6:1
+   |
+ 6 | r(...tuple(1, 2), xs: 3)
+   | ^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Generic call with tuple spread, named keyword arg, and pack forwarding
@@ -769,8 +925,12 @@ def uninf of (Args..., R) = fn (xs: Args...): R -> (throw exception("x"))
 uninf(1, 2)
 ```
 
-```error
-Missing type: cannot infer type arguments for uninf
+```diagnostic
+error[E0206]: Missing type: cannot infer type arguments for uninf
+  --> <input>:6:1
+   |
+ 6 | uninf(1, 2)
+   | ^^^^^^^^^^^
 ```
 
 ## Bare variadic type parameter inside tuple type without ellipsis is rejected
@@ -780,8 +940,12 @@ Missing type: cannot infer type arguments for uninf
 def bad of (Args...) = fn (t: tuple of (Args)): int -> (0)
 ```
 
-```error
-Type error: variadic type parameter Args must be expanded with ...
+```diagnostic
+error[E0209]: Type error: variadic type parameter Args must be expanded with ...
+  --> <input>:5:41
+   |
+ 5 | def bad of (Args...) = fn (t: tuple of (Args)): int -> (0)
+   |                                         ^^^^
 ```
 
 ## Tuple type alias in borrowed view and mixed capability tuple parameters
@@ -815,8 +979,12 @@ def Bad of (Ns...: NoSuchBound) = class ()
 def f = fn (b: Bad of (tuple of (int))): int -> (0)
 ```
 
-```error
-Unknown type: NoSuchBound
+```diagnostic
+error[E0203]: Unknown type: NoSuchBound
+  --> <input>:5:20
+   |
+ 5 | def Bad of (Ns...: NoSuchBound) = class ()
+   |                    ^^^^^^^^^^^
 ```
 
 ## Non-generic packRest function type rejects non-tuple spread and missing required prefix
@@ -826,9 +994,18 @@ Unknown type: NoSuchBound
 def bad of (Args...) = fn (f: fn (int, Args...): int): int -> (f(1, ...list(2)))
 ```
 
-```error
-# error regex
-.*cannot spread.*|.*Type error.*|.*tuple.*
+```diagnostic
+error[E0209]: Type error: expected tuple of (Args...), got tuple of ()
+  --> <input>:5:64
+   |
+ 5 | def bad of (Args...) = fn (f: fn (int, Args...): int): int -> (f(1, ...list(2)))
+   |                                                                ^^^^^^^^^^^^^^^^
+
+error[E0222]: Type error: expected tuple for pack spread, got list(int)
+  --> <input>:5:72
+   |
+ 5 | def bad of (Args...) = fn (f: fn (int, Args...): int): int -> (f(1, ...list(2)))
+   |                                                                        ^^^^^^^
 ```
 
 ## Non-generic packRest function type rejects omitted optional prefix with empty abstract pack
@@ -838,8 +1015,12 @@ def bad of (Args...) = fn (f: fn (int, Args...): int): int -> (f(1, ...list(2)))
 def okOpt of (Args...) = fn (f: fn (a: int = ..., xs: Args...): int): int -> (f())
 ```
 
-```error
-Type error: expected tuple of (Args...), got tuple of ()
+```diagnostic
+error[E0209]: Type error: expected tuple of (Args...), got tuple of ()
+  --> <input>:5:79
+   |
+ 5 | def okOpt of (Args...) = fn (f: fn (a: int = ..., xs: Args...): int): int -> (f())
+   |                                                                               ^^^
 ```
 
 ## Non-generic packRest function type rejects missing required prefix
@@ -849,8 +1030,18 @@ Type error: expected tuple of (Args...), got tuple of ()
 def badReq of (Args...) = fn (f: fn (int, Args...): int): int -> (f())
 ```
 
-```error
-Missing parameter: p0
+```diagnostic
+error[E0209]: Type error: expected tuple of (Args...), got tuple of ()
+  --> <input>:5:67
+   |
+ 5 | def badReq of (Args...) = fn (f: fn (int, Args...): int): int -> (f())
+   |                                                                   ^^^
+
+error[E0220]: Missing parameter: p0
+  --> <input>:5:67
+   |
+ 5 | def badReq of (Args...) = fn (f: fn (int, Args...): int): int -> (f())
+   |                                                                   ^^^
 ```
 
 ## Non-variadic type parameter with ellipsis in tuple type is rejected
@@ -860,9 +1051,12 @@ Missing parameter: p0
 def bad of T = fn (t: tuple of (T...)): int -> (0)
 ```
 
-```error
-# error regex
-.*cannot expand.*|.*variadic.*|.*ellipsis.*|.*tuple.*
+```diagnostic
+error[E0222]: Type error: pack expansion ... requires a variadic type parameter or tuple type, got T
+  --> <input>:5:33
+   |
+ 5 | def bad of T = fn (t: tuple of (T...)): int -> (0)
+   |                                 ^^^^
 ```
 
 ## Single-element tuple of mutable class in borrowed view and stored field
@@ -885,7 +1079,10 @@ def BadPair = type tuple of (BBox, int)
 def H = class (def p: BadPair)
 ```
 
-```error
-# error regex
-.*borrowed.*
+```diagnostic
+error[E0306]: Stored position cannot be borrowed: BadPair
+  --> <input>:8:23
+   |
+ 8 | def H = class (def p: BadPair)
+   |                       ^^^^^^^
 ```

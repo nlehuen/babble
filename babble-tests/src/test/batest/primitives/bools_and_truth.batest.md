@@ -107,8 +107,12 @@ custom suppose
 assert(1)
 ```
 
-```error
-Type error: expected bool, got int
+```diagnostic
+error[E0201]: Type error: expected bool, got int
+  --> <input>:1:8
+   |
+ 1 | assert(1)
+   |        ^
 ```
 
 ## Error: Type error: expected bool, got any
@@ -119,8 +123,12 @@ def dyn = fn (v: any): any -> ( v )
 assert(dyn(1))
 ```
 
-```error
-Type error: expected bool, got any
+```diagnostic
+error[E0201]: Type error: expected bool, got any
+  --> <input>:2:8
+   |
+ 2 | assert(dyn(1))
+   |        ^^^^^^
 ```
 
 ## Branch-merged boolean equality and inequality
@@ -136,11 +144,30 @@ var f = cmpBool
 assert(f(true) and f(false))
 ```
 
-```stderr
-Warning: Duplicate if/else branches: 'then' and 'else' have identical bodies
-Warning: Duplicate if/else branches: 'then' and 'else' have identical bodies
-Warning: Self-comparison using '==' ('a')
-Warning: Self-comparison using '!=' ('b')
+```diagnostic
+warning[W0014]: Duplicate if/else branches: 'then' and 'else' have identical bodies
+  --> <input>:2:13
+   |
+ 2 |     def a = if p then (true) else (true)
+   |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ both branches execute identical code
+
+warning[W0014]: Duplicate if/else branches: 'then' and 'else' have identical bodies
+  --> <input>:3:13
+   |
+ 3 |     def b = if p then (false) else (false)
+   |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ both branches execute identical code
+
+warning[W0013]: Self-comparison using '==' ('a')
+  --> <input>:4:6
+   |
+ 4 |     (a == a) and not (a == b) and (a != b) and not (b != b)
+   |      ^^^^^^ both sides of '==' are identical
+
+warning[W0013]: Self-comparison using '!=' ('b')
+  --> <input>:4:53
+   |
+ 4 |     (a == a) and not (a == b) and (a != b) and not (b != b)
+   |                                                     ^^^^^^ both sides of '!=' are identical
 ```
 
 ## Branch-merged nullable equality and inequality

@@ -43,8 +43,13 @@ assert(f(Impl(3)).v == 3 and g(9) == 9)
 def f: fn (Other): Other = fn of (T: IA) (v: T): T -> ( v )
 ```
 
-```error
-Type error: expected (p0: Other): Other, got fn of (T: IA) (v: T): T
+```diagnostic
+error[E0201]: Type error: expected (p0: Other): Other, got fn of (T: IA) (v: T): T
+  --> <input>:18:28
+   |
+18 | def f: fn (Other): Other = fn of (T: IA) (v: T): T -> ( v )
+   |        ----------------- expected type declared here
+   |                            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Polymorphic function literal rejected when type parameter is unconstrained
@@ -53,8 +58,13 @@ Type error: expected (p0: Other): Other, got fn of (T: IA) (v: T): T
 def f: fn (int): int = fn of T (x: int): int -> ( x )
 ```
 
-```error
-Type error: expected (p0: int): int, got fn of T (x: int): int
+```diagnostic
+error[E0201]: Type error: expected (p0: int): int, got fn of T (x: int): int
+  --> <input>:18:24
+   |
+18 | def f: fn (int): int = fn of T (x: int): int -> ( x )
+   |        ------------- expected type declared here
+   |                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Polymorphic function literal rejected on primitive array substitution
@@ -64,8 +74,12 @@ def f: fn (int, fn (any): int): int =
     fn of T (x: T, g: fn (array of T): int): int -> ( 0 )
 ```
 
-```error
-Type error: expected (p0: int, p1: (p0: any): int): int, got fn of T (x: T, g: (p0: array of borrowed T): int): int
+```diagnostic
+error[E0306]: Type error: expected (p0: int, p1: (p0: any): int): int, got fn of T (x: T, g: (p0: array of borrowed T): int): int
+  --> <input>:19:5
+   |
+19 |     fn of T (x: T, g: fn (array of T): int): int -> ( 0 )
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Variadic target rejects source with fewer keyword-only parameters
@@ -74,8 +88,12 @@ Type error: expected (p0: int, p1: (p0: any): int): int, got fn of T (x: T, g: (
 def bad: fn (xs: int..., k: int = ...): int = fn (xs: int...): int -> ( 0 )
 ```
 
-```error
-Type error: expected (xs: int..., k: int = ...): int, got (xs: int...): int
+```diagnostic
+error[E0222]: Type error: expected (xs: int..., k: int = ...): int, got (xs: int...): int
+  --> <input>:18:47
+   |
+18 | def bad: fn (xs: int..., k: int = ...): int = fn (xs: int...): int -> ( 0 )
+   |                                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Variadic target rejects required parameter for optional positional parameter
@@ -84,8 +102,12 @@ Type error: expected (xs: int..., k: int = ...): int, got (xs: int...): int
 def bad: fn (a: int = ..., xs: int...): int = fn (a: int, xs: int...): int -> ( a )
 ```
 
-```error
-Type error: expected (a: int = ..., xs: int...): int, got (a: int, xs: int...): int
+```diagnostic
+error[E0222]: Type error: expected (a: int = ..., xs: int...): int, got (a: int, xs: int...): int
+  --> <input>:18:47
+   |
+18 | def bad: fn (a: int = ..., xs: int...): int = fn (a: int, xs: int...): int -> ( a )
+   |                                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Variadic target rejects required keyword-only for optional keyword-only parameter
@@ -94,8 +116,12 @@ Type error: expected (a: int = ..., xs: int...): int, got (a: int, xs: int...): 
 def bad: fn (xs: int..., k: int = ...): int = fn (xs: int..., k: int): int -> ( k )
 ```
 
-```error
-Type error: expected (xs: int..., k: int = ...): int, got (xs: int..., k: int): int
+```diagnostic
+error[E0222]: Type error: expected (xs: int..., k: int = ...): int, got (xs: int..., k: int): int
+  --> <input>:18:47
+   |
+18 | def bad: fn (xs: int..., k: int = ...): int = fn (xs: int..., k: int): int -> ( k )
+   |                                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Variadic target rejects extra required keyword-only parameter
@@ -104,8 +130,12 @@ Type error: expected (xs: int..., k: int = ...): int, got (xs: int..., k: int): 
 def bad: fn (xs: int...): int = fn (xs: int..., k: int): int -> ( k )
 ```
 
-```error
-Type error: expected (xs: int...): int, got (xs: int..., k: int): int
+```diagnostic
+error[E0222]: Type error: expected (xs: int...): int, got (xs: int..., k: int): int
+  --> <input>:18:33
+   |
+18 | def bad: fn (xs: int...): int = fn (xs: int..., k: int): int -> ( k )
+   |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Variadic source satisfies non-variadic target when trailing keyword param is optional
@@ -122,8 +152,12 @@ assert(f(1) == 5)
 def bad: fn (..., k: int): int = fn (xs: int...): int -> ( 0 )
 ```
 
-```error
-Type error: expected (..., k: int): int, got (xs: int...): int
+```diagnostic
+error[E0222]: Type error: expected (..., k: int): int, got (xs: int...): int
+  --> <input>:18:34
+   |
+18 | def bad: fn (..., k: int): int = fn (xs: int...): int -> ( 0 )
+   |                                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Variadic source cannot satisfy non-variadic target with required pre-rest parameter
@@ -132,8 +166,12 @@ Type error: expected (..., k: int): int, got (xs: int...): int
 def bad: fn (int): int = fn (a: int, b: int, xs: int...): int -> ( a + b )
 ```
 
-```error
-Type error: expected (p0: int): int, got (a: int, b: int, xs: int...): int
+```diagnostic
+error[E0222]: Type error: expected (p0: int): int, got (a: int, b: int, xs: int...): int
+  --> <input>:18:26
+   |
+18 | def bad: fn (int): int = fn (a: int, b: int, xs: int...): int -> ( a + b )
+   |                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Variadic source cannot satisfy non-variadic target with required trailing keyword
@@ -142,8 +180,12 @@ Type error: expected (p0: int): int, got (a: int, b: int, xs: int...): int
 def bad: fn (int): int = fn (xs: int..., k: int): int -> ( k )
 ```
 
-```error
-Type error: expected (p0: int): int, got (xs: int..., k: int): int
+```diagnostic
+error[E0222]: Type error: expected (p0: int): int, got (xs: int..., k: int): int
+  --> <input>:18:26
+   |
+18 | def bad: fn (int): int = fn (xs: int..., k: int): int -> ( k )
+   |                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Single wide function satisfies overload type
@@ -160,8 +202,12 @@ assert(wide(1) == 1 and wide("a") == "a")
 def bad: overload (fn (int): int, fn (string): string) = fn (x: any): int -> ( 0 )
 ```
 
-```error
-Type error: expected overload (fn (p0: int): int, fn (p0: string): string), got (x: any): int
+```diagnostic
+error[E0221]: Type error: expected overload (fn (p0: int): int, fn (p0: string): string), got (x: any): int
+  --> <input>:18:58
+   |
+18 | def bad: overload (fn (int): int, fn (string): string) = fn (x: any): int -> ( 0 )
+   |                                                          ^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Non-callable value fails overload type
@@ -170,8 +216,12 @@ Type error: expected overload (fn (p0: int): int, fn (p0: string): string), got 
 def bad: overload (fn (int): int, fn (string): string) = 42
 ```
 
-```error
-Type error: expected overload (fn (p0: int): int, fn (p0: string): string), got int
+```diagnostic
+error[E0221]: Type error: expected overload (fn (p0: int): int, fn (p0: string): string), got int
+  --> <input>:18:58
+   |
+18 | def bad: overload (fn (int): int, fn (string): string) = 42
+   |                                                          ^^
 ```
 
 ## Overload set fails Java SAM when no alternative matches
@@ -181,8 +231,12 @@ def ov = overload (passInt, passStr)
 def bad: java.lang.Runnable = ov
 ```
 
-```error
-Type error: expected java.lang.Runnable, got overload (fn (x: int): int, fn (s: string): string)
+```diagnostic
+error[E0221]: Type error: expected java.lang.Runnable, got overload (fn (x: int): int, fn (s: string): string)
+  --> <input>:19:31
+   |
+19 | def bad: java.lang.Runnable = ov
+   |                               ^^
 ```
 
 ## Overload set fails wider overload type when an alternative is missing
@@ -192,8 +246,12 @@ def ov = overload (passInt, passStr)
 def bad: overload (fn (int): int, fn (bool): bool) = ov
 ```
 
-```error
-Type error: expected overload (fn (p0: int): int, fn (p0: bool): bool), got overload (fn (x: int): int, fn (s: string): string)
+```diagnostic
+error[E0221]: Type error: expected overload (fn (p0: int): int, fn (p0: bool): bool), got overload (fn (x: int): int, fn (s: string): string)
+  --> <input>:19:54
+   |
+19 | def bad: overload (fn (int): int, fn (bool): bool) = ov
+   |                                                      ^^
 ```
 
 ## Covariant JVM reference arrays for Babble and Java interfaces
@@ -224,8 +282,12 @@ def a = (array of string).of("x")
 def b: mut array of string? = a
 ```
 
-```error
-Type error: expected array of string?, got array of string
+```diagnostic
+error[E0232]: Type error: expected array of string?, got array of string
+  --> <input>:19:31
+   |
+19 | def b: mut array of string? = a
+   |                               ^
 ```
 
 ## Mutable erased Object array is not assignable to wider array of any
@@ -235,8 +297,12 @@ def a: mut array of (int | string) = (array of (int | string)).of(1, "a")
 def b: mut array of any = a
 ```
 
-```error
-Type error: expected array of any, got array of (int | string)
+```diagnostic
+error[E0232]: Type error: expected array of any, got array of (int | string)
+  --> <input>:19:27
+   |
+19 | def b: mut array of any = a
+   |                           ^
 ```
 
 ## Nested array of int is not assignable to array of Comparable
@@ -246,8 +312,12 @@ def a = (array of (array of int)).of(array.of(1))
 def b: array of (java.lang.Comparable of int) = a
 ```
 
-```error
-Type error: expected array of borrowed (java.lang.Comparable(int)), got array of (array of int)
+```diagnostic
+error[E0306]: Type error: expected array of borrowed (java.lang.Comparable(int)), got array of (array of int)
+  --> <input>:19:49
+   |
+19 | def b: array of (java.lang.Comparable of int) = a
+   |                                                 ^
 ```
 
 ## Array of Babble class not implementing Java interface is rejected
@@ -257,8 +327,12 @@ def a = (array of Other).of(Other(1))
 def b: array of java.lang.Runnable = a
 ```
 
-```error
-Type error: expected array of borrowed java.lang.Runnable, got array of Other
+```diagnostic
+error[E0306]: Type error: expected array of borrowed java.lang.Runnable, got array of Other
+  --> <input>:19:38
+   |
+19 | def b: array of java.lang.Runnable = a
+   |                                      ^
 ```
 
 ## Valid casts across interfaces, const shared values, and Java interfaces
@@ -275,9 +349,18 @@ def check = fn (x: IB & IC, r: java.lang.Runnable, fa: shared any, imm: ImmRec, 
 assert(check(Impl(2), MyRun(), 1 as any, ImmRec(2), false))
 ```
 
-```stderr
-Warning: Redundant cast: IA
-Warning: Redundant cast: any
+```diagnostic
+warning[W0004]: Redundant cast: IA
+  --> <input>:19:14
+   |
+19 |     def c1 = x as IA
+   |              ^^^^^^^
+
+warning[W0004]: Redundant cast: any
+  --> <input>:25:32
+   |
+25 | assert(check(Impl(2), MyRun(), 1 as any, ImmRec(2), false))
+   |                                ^^^^^^^^
 ```
 
 ## Valid casts across erased union arrays and non-final Java classes
@@ -294,8 +377,12 @@ def arr: array of (int | string) = (array of (int | string)).of("k")
 assert(check(arr, al))
 ```
 
-```stderr
-Warning: Unchecked cast: array of (string | bool)
+```diagnostic
+warning[W0003]: Unchecked cast: array of (string | bool)
+  --> <input>:19:14
+   |
+19 |     def c5 = u as array of (string | bool)
+   |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Final Java class cannot cast to unrelated interface
@@ -304,8 +391,12 @@ Warning: Unchecked cast: array of (string | bool)
 def f = fn (s: string) -> ( s as java.lang.Runnable )
 ```
 
-```error
-Type error: expected java.lang.Runnable, got string
+```diagnostic
+error[E0233]: Type error: expected java.lang.Runnable, got string
+  --> <input>:18:29
+   |
+18 | def f = fn (s: string) -> ( s as java.lang.Runnable )
+   |                             ^
 ```
 
 ## Primitive array cannot cast to different primitive array
@@ -314,8 +405,12 @@ Type error: expected java.lang.Runnable, got string
 def f = fn (a: array of int) -> ( a as array of double )
 ```
 
-```error
-Type error: expected array of double, got array of int
+```diagnostic
+error[E0232]: Type error: expected array of double, got array of int
+  --> <input>:18:35
+   |
+18 | def f = fn (a: array of int) -> ( a as array of double )
+   |                                   ^
 ```
 
 ## Babble interface cannot cast to unrelated final Java class
@@ -324,8 +419,12 @@ Type error: expected array of double, got array of int
 def f = fn (x: IA) -> ( x as java.lang.StringBuilder )
 ```
 
-```error
-Type error: expected java.lang.StringBuilder, got IA
+```diagnostic
+error[E0233]: Type error: expected java.lang.StringBuilder, got IA
+  --> <input>:18:25
+   |
+18 | def f = fn (x: IA) -> ( x as java.lang.StringBuilder )
+   |                         ^
 ```
 
 ## Mutable any cannot cast to const shared mutable class
@@ -335,8 +434,12 @@ def MBox = class (var v: int)
 def f = fn (x: mut any) -> ( x as shared MBox )
 ```
 
-```error
-Cannot cast mut borrowed to const shared
+```diagnostic
+error[E0306]: Cannot cast mut borrowed to const shared
+  --> <input>:19:30
+   |
+19 | def f = fn (x: mut any) -> ( x as shared MBox )
+   |                              ^^^^^^^^^^^^^^^^
 ```
 
 ## Function cannot cast to intersection of two Java interfaces
@@ -345,8 +448,12 @@ Cannot cast mut borrowed to const shared
 def f = fn () -> ( (fn (x: int): int -> ( x )) as (java.lang.Runnable & java.io.Serializable) )
 ```
 
-```error
-Type error: expected java.lang.Runnable & java.io.Serializable, got (x: int): int
+```diagnostic
+error[E0233]: Type error: expected java.lang.Runnable & java.io.Serializable, got (x: int): int
+  --> <input>:18:20
+   |
+18 | def f = fn () -> ( (fn (x: int): int -> ( x )) as (java.lang.Runnable & java.io.Serializable) )
+   |                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Reassigning pure function to io and shared merges signatures
@@ -415,6 +522,10 @@ assert(i1.x() == 1 and i2 == 1 and i3.size() == 1)
 def bad: fn (..., k: int): unique Box = fn volatile (..., k: int): unique Box -> ( Box(k) )
 ```
 
-```error
-Type error: expected (..., k: int): unique Box, got volatile (..., k: int): unique Box
+```diagnostic
+error[E0302]: Type error: expected (..., k: int): unique Box, got volatile (..., k: int): unique Box
+  --> <input>:18:41
+   |
+18 | def bad: fn (..., k: int): unique Box = fn volatile (..., k: int): unique Box -> ( Box(k) )
+   |                                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```

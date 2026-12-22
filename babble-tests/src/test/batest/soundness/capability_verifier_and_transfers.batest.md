@@ -27,8 +27,12 @@ m.v = 99
 assert(escaped.v == 1)
 ```
 
-```error
-Cannot transfer const borrowed to const shared (variable s)
+```diagnostic
+error[E0306]: Cannot transfer const borrowed to const shared (variable s)
+  --> <input>:4:24
+   |
+ 4 |     def cl = fn () -> (s = b)
+   |                        ^^^^^
 ```
 
 ## Frame-local closure rejects storing mut unique into shared outer var without freeze
@@ -46,8 +50,12 @@ def f = fn (): shared Box -> (
 assert(f().v == 1)
 ```
 
-```error
-Cannot transfer mut shared to const shared (variable s)
+```diagnostic
+error[E0312]: Cannot transfer mut shared to const shared (variable s)
+  --> <input>:5:24
+   |
+ 5 |     def cl = fn () -> (s = m)
+   |                        ^^^^^
 ```
 
 ## Frame-local closure rejects storing const shared into mut shared outer var
@@ -66,8 +74,12 @@ ms.v = 42
 assert(cs.v == 1)
 ```
 
-```error
-Cannot transfer const shared to mut shared (variable ms)
+```diagnostic
+error[E0312]: Cannot transfer const shared to mut shared (variable ms)
+  --> <input>:4:24
+   |
+ 4 |     def cl = fn () -> (ms = cs)
+   |                        ^^^^^^^
 ```
 
 ## Escaping closure rejects storing const shared into mut shared outer var
@@ -85,8 +97,12 @@ ms.v = 77
 assert(cs.v == 1)
 ```
 
-```error
-Cannot transfer const shared to mut shared (variable ms)
+```diagnostic
+error[E0312]: Cannot transfer const shared to mut shared (variable ms)
+  --> <input>:4:43
+   |
+ 4 |     def cl = fn io (): mut shared Box -> (ms = cs; ms)
+   |                                           ^^^^^^^
 ```
 
 ## Catching a thrown local shared object does not allow mutation
@@ -104,8 +120,12 @@ def r = try (
 assert(s.v == 1 and r == 0)
 ```
 
-```error
-Cannot assign to field .v through const shared reference
+```diagnostic
+error[E0313]: Cannot assign to field .v through const shared reference
+  --> <input>:7:5
+   |
+ 7 |     c.v = 99
+   |     ^^^^^^^^
 ```
 
 ## Catching a shared object thrown through a helper does not allow mutation
@@ -124,8 +144,12 @@ def r = try (
 assert(s.v == 1 and r == 0)
 ```
 
-```error
-Cannot assign to field .v through const borrowed reference
+```diagnostic
+error[E0306]: Cannot assign to field .v through const borrowed reference
+  --> <input>:8:5
+   |
+ 8 |     c.v = 99
+   |     ^^^^^^^^
 ```
 
 ## Sequence rest destructuring on frozen list does not grant mutability
@@ -143,8 +167,12 @@ def r = match fxs
 assert(fxs.get(1).v == 2 and r == 0)
 ```
 
-```error
-Cannot assign to field .v through const shared reference
+```diagnostic
+error[E0313]: Cannot assign to field .v through const shared reference
+  --> <input>:6:9
+   |
+ 6 |         rest.get(0).v = 42
+   |         ^^^^^^^^^^^^^^^^^^
 ```
 
 ## Sequence rest destructuring on frozen array does not grant mutability
@@ -162,8 +190,12 @@ def r = match fxs
 assert(fxs.get(1).v == 2 and r == 0)
 ```
 
-```error
-Cannot assign to field .v through const shared reference
+```diagnostic
+error[E0313]: Cannot assign to field .v through const shared reference
+  --> <input>:6:9
+   |
+ 6 |         rest.get(0).v = 42
+   |         ^^^^^^^^^^^^^^^^^^
 ```
 
 ## Reassigning a narrowed var to mut shared inside if-then prevents freeze
@@ -183,12 +215,24 @@ def f = fn (): int -> (
 assert(f() == 1)
 ```
 
-```stderr
-Warning: Unchecked cast: array of Box
-```
+```diagnostic
+warning[W0003]: Unchecked cast: array of Box
+  --> <input>:8:8
+   |
+ 8 |     if xs is array of Box then (xs = g())
+   |        ^^^^^^^^^^^^^^^^^^
 
-```error
-Cannot freeze mut shared value: value must be mut unique
+error[E0312]: Cannot freeze mut shared value: value must be mut unique
+  --> <input>:9:25
+   |
+ 9 |     def frozen = freeze(move(xs))
+   |                         ^^^^^^^^
+
+error[E0312]: Cannot move xs: variable is not unique (mut shared)
+  --> <input>:9:30
+   |
+ 9 |     def frozen = freeze(move(xs))
+   |                              ^^
 ```
 
 ## Nullable list parameter supports read-only covariance like non-nullable list
@@ -205,8 +249,12 @@ assert(f(list of (mut Box)(Box(1))) == 0)
 def bad: shared list? of borrowed Box = null
 ```
 
-```error
-Stored position cannot be borrowed: Box
+```diagnostic
+error[E0306]: Stored position cannot be borrowed: Box
+  --> <input>:2:35
+   |
+ 2 | def bad: shared list? of borrowed Box = null
+   |                                   ^^^
 ```
 
 ## Class field nullable list rejects borrowed element type argument
@@ -216,8 +264,12 @@ Stored position cannot be borrowed: Box
 def Holder = class (def bad: list? of borrowed Box)
 ```
 
-```error
-Stored position cannot be borrowed: Box
+```diagnostic
+error[E0306]: Stored position cannot be borrowed: Box
+  --> <input>:2:48
+   |
+ 2 | def Holder = class (def bad: list? of borrowed Box)
+   |                                                ^^^
 ```
 
 ## Nested list of list of borrowed Box is rejected
@@ -227,8 +279,12 @@ Stored position cannot be borrowed: Box
 def f = fn (xs: list of (list of borrowed Box)): int -> (0)
 ```
 
-```error
-Stored position cannot be borrowed: Box
+```diagnostic
+error[E0306]: Stored position cannot be borrowed: Box
+  --> <input>:2:43
+   |
+ 2 | def f = fn (xs: list of (list of borrowed Box)): int -> (0)
+   |                                           ^^^
 ```
 
 ## Plain constructor parameter shadowing a stored body field preserves field capability
@@ -243,8 +299,12 @@ def a = A(m)
 a.b.v = 99
 ```
 
-```error
-Cannot assign to field .v through const shared reference
+```diagnostic
+error[E0313]: Cannot assign to field .v through const shared reference
+  --> <input>:7:1
+   |
+ 7 | a.b.v = 99
+   | ^^^^^^^^^^
 ```
 
 ## Generic function value preserves shared return capability upon instantiation
@@ -293,8 +353,12 @@ def m = Box(1)
 assert(f(m) == 1)
 ```
 
-```error
-Cannot implicitly freeze named binding m; use freeze(move(m))
+```diagnostic
+error[E0201]: Cannot implicitly freeze named binding m; use freeze(move(m))
+  --> <input>:5:10
+   |
+ 5 | assert(f(m) == 1)
+   |          ^
 ```
 
 ## Type alias with borrowed prefix is rejected in stored position
@@ -305,8 +369,12 @@ def BBox = type borrowed Box
 def Holder = class (def b: BBox)
 ```
 
-```error
-Stored position cannot be borrowed: BBox
+```diagnostic
+error[E0306]: Stored position cannot be borrowed: BBox
+  --> <input>:3:28
+   |
+ 3 | def Holder = class (def b: BBox)
+   |                            ^^^^
 ```
 
 ## Overloaded function returning non-immutable Box allows const borrowed list covariance
@@ -330,8 +398,12 @@ mutArr.get(0).v = 99
 assert(roArr.get(0).v == 1)
 ```
 
-```error
-Type error: expected const shared Box elements, got mut shared Box
+```diagnostic
+error[E0311]: Type error: expected const shared Box elements, got mut shared Box
+  --> <input>:3:34
+   |
+ 3 | def roArr = (array of Box)(from: mutArr)
+   |                                  ^^^^^^
 ```
 
 ## Untyped list(from:) and map(from:) preserve mut element capability

@@ -18,8 +18,12 @@ assert(c == 10 and acc == 15)
 "hi".var
 ```
 
-```error
-No such name in java.lang.String: var
+```diagnostic
+error[E0201]: No such name in java.lang.String: var
+  --> <input>:1:1
+   |
+ 1 | "hi".var
+   | ^^^^^^^^
 ```
 
 ## var accepted as named argument label (not a syntax error)
@@ -30,8 +34,12 @@ def f = fn (x: int): int -> ( x )
 f(var: 1)
 ```
 
-```error
-No such parameter: var
+```diagnostic
+error[E0220]: No such parameter: var
+  --> <input>:2:1
+   |
+ 2 | f(var: 1)
+   | ^^^^^^^^^
 ```
 
 ## Mutable fn parameter (var) is local-only and matches fn (int) type
@@ -106,8 +114,12 @@ def x = 1
 x = 2
 ```
 
-```error
-Cannot assign to def: x
+```diagnostic
+error[E0103]: Cannot assign to def: x
+  --> <input>:2:1
+   |
+ 2 | x = 2
+   | ^
 ```
 
 ## Error: Cannot assign to parameter: x
@@ -118,8 +130,12 @@ def f = fn (x: int): int -> ( x = 2; x )
 f(1)
 ```
 
-```error
-Cannot assign to parameter: x
+```diagnostic
+error[E0220]: Cannot assign to parameter: x
+  --> <input>:1:31
+   |
+ 1 | def f = fn (x: int): int -> ( x = 2; x )
+   |                               ^
 ```
 
 ## Error: Cannot assign to bare class parameter: x
@@ -130,8 +146,12 @@ def C = class (x: int) ( def y = ( x = 2; x ) )
 C(1)
 ```
 
-```error
-Cannot assign to parameter: x
+```diagnostic
+error[E0220]: Cannot assign to parameter: x
+  --> <input>:1:36
+   |
+ 1 | def C = class (x: int) ( def y = ( x = 2; x ) )
+   |                                    ^
 ```
 
 ## Error: Cannot assign to def member on class
@@ -143,8 +163,12 @@ def c = C(1)
 c.x = 2
 ```
 
-```error
-Cannot assign to def member: x
+```diagnostic
+error[E0201]: Cannot assign to def member: x
+  --> <input>:3:1
+   |
+ 3 | c.x = 2
+   | ^^^^^^^
 ```
 
 ## Error: Cannot assign to def member via this inside class body
@@ -157,8 +181,12 @@ def C = class (def x: int) (
 C(1).m()
 ```
 
-```error
-Cannot assign to def member: x
+```diagnostic
+error[E0201]: Cannot assign to def member: x
+  --> <input>:2:28
+   |
+ 2 |     def m = fn mut () -> ( this.x = 2 )
+   |                            ^^^^^^^^^^
 ```
 
 ## Error: Cannot assign to def member dynamically through any receiver
@@ -171,8 +199,12 @@ def c = dyn(C(1))
 (c as C).x = 2
 ```
 
-```error
-Cannot assign to def member: x
+```diagnostic
+error[E0201]: Cannot assign to def member: x
+  --> <input>:4:1
+   |
+ 4 | (c as C).x = 2
+   | ^^^^^^^^^^^^^^
 ```
 
 ## Error: Cannot assign to static def member
@@ -183,8 +215,12 @@ def C = class () static ( def s = 1 )
 C.s = 2
 ```
 
-```error
-Cannot assign to def member: s
+```diagnostic
+error[E0201]: Cannot assign to def member: s
+  --> <input>:2:1
+   |
+ 2 | C.s = 2
+   | ^^^^^^^
 ```
 
 ## Error: Cannot assign to def member on object literal
@@ -195,8 +231,12 @@ def o = object ( def v = 1 )
 o.v = 2
 ```
 
-```error
-Cannot assign to def member: v
+```diagnostic
+error[E0201]: Cannot assign to def member: v
+  --> <input>:2:1
+   |
+ 2 | o.v = 2
+   | ^^^^^^^
 ```
 
 ## Error: Declaration requires an initializer on def
@@ -206,8 +246,14 @@ Cannot assign to def member: v
 def x: int?
 ```
 
-```error
-Declaration requires an initializer: x
+<!-- # QUESTIONABLE: Diagnostic span omits column number (line-only) and highlights the entire line -->
+
+```diagnostic
+error[E0201]: Declaration requires an initializer: x
+  --> <input>:1
+   |
+ 1 | def x: int?
+   | ^^^^^^^^^^^
 ```
 
 ## Error: Declaration requires an initializer on var
@@ -217,8 +263,14 @@ Declaration requires an initializer: x
 var x: int?
 ```
 
-```error
-Declaration requires an initializer: x
+<!-- # QUESTIONABLE: Diagnostic span omits column number (line-only) and highlights the entire line -->
+
+```diagnostic
+error[E0201]: Declaration requires an initializer: x
+  --> <input>:1
+   |
+ 1 | var x: int?
+   | ^^^^^^^^^^^
 ```
 
 ## Error: Cannot export a var
@@ -228,8 +280,12 @@ Declaration requires an initializer: x
 export var count = 0
 ```
 
-```error
-Cannot export a var: count
+```diagnostic
+error[E0109]: Cannot export a var: count
+  --> <input>:1:8
+   |
+ 1 | export var count = 0
+   |        ^^^
 ```
 
 ## Error: Value class members cannot be var (header)
@@ -239,8 +295,14 @@ Cannot export a var: count
 def P = record (var x: int)
 ```
 
-```error
-Value class members cannot be var: x
+<!-- # QUESTIONABLE: Diagnostic span omits column number (line-only) and highlights the entire line -->
+
+```diagnostic
+error[E0201]: Value class members cannot be var: x
+  --> <input>:1
+   |
+ 1 | def P = record (var x: int)
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: Value class members cannot be var (body)
@@ -250,8 +312,14 @@ Value class members cannot be var: x
 def P = record (x: int) ( var y = 1 )
 ```
 
-```error
-Value class members cannot be var: y
+<!-- # QUESTIONABLE: Diagnostic span omits column number (line-only) and highlights the entire line -->
+
+```diagnostic
+error[E0201]: Value class members cannot be var: y
+  --> <input>:1
+   |
+ 1 | def P = record (x: int) ( var y = 1 )
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: Interface members cannot be var
@@ -261,8 +329,14 @@ Value class members cannot be var: y
 def I = interface ( var x: int )
 ```
 
-```error
-Interface members cannot be var: x
+<!-- # QUESTIONABLE: Diagnostic span omits column number (line-only) and highlights the entire line -->
+
+```diagnostic
+error[E0201]: Interface members cannot be var: x
+  --> <input>:1
+   |
+ 1 | def I = interface ( var x: int )
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: Public static members cannot be var
@@ -272,8 +346,14 @@ Interface members cannot be var: x
 def C = class () static ( var s = 1 )
 ```
 
-```error
-Public static members cannot be var: s
+<!-- # QUESTIONABLE: Diagnostic span omits column number (line-only) and highlights the entire line -->
+
+```diagnostic
+error[E0201]: Public static members cannot be var: s
+  --> <input>:1
+   |
+ 1 | def C = class () static ( var s = 1 )
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: Type parameters only apply to def
@@ -283,8 +363,12 @@ Public static members cannot be var: s
 var id of T = fn (x: T): T -> ( x )
 ```
 
-```error
-Syntax error: unexpected 'of'
+```diagnostic
+error[E0010]: Syntax error: unexpected 'of'
+  --> <input>:1:8
+   |
+ 1 | var id of T = fn (x: T): T -> ( x )
+   |        ^^ expected end of input, ';', or newline
 ```
 
 ## Error: Type alias must be declared with def
@@ -294,8 +378,12 @@ Syntax error: unexpected 'of'
 var Num = type int | double
 ```
 
-```error
-Type alias must be declared with def: Num
+```diagnostic
+error[E0207]: Type alias must be declared with def: Num
+  --> <input>:1:1
+   |
+ 1 | var Num = type int | double
+   | ^^^
 ```
 
 ## REPL session: earlier def cannot be reassigned, earlier var can
@@ -320,6 +408,10 @@ assert(y == 11)
 x = 2
 ```
 
-```error
-Cannot assign to def: x
+```diagnostic
+error[E0103]: Cannot assign to def: x
+  --> <input>:1:1
+   |
+ 1 | x = 2
+   | ^
 ```

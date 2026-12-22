@@ -77,8 +77,12 @@ def E = enum ( def A )
 E.A.ordinal = 3
 ```
 
-```error
-Cannot assign to def member: ordinal
+```diagnostic
+error[E0201]: Cannot assign to def member: ordinal
+  --> <input>:2:1
+   |
+ 2 | E.A.ordinal = 3
+   | ^^^^^^^^^^^^^^^
 ```
 
 ## Enum names print, alone and in records
@@ -157,8 +161,12 @@ def k = K()
 k.m = k.m
 ```
 
-```error
-Cannot assign method: m
+```diagnostic
+error[E0103]: Cannot assign method: m
+  --> <input>:4:1
+   |
+ 4 | k.m = k.m
+   | ^^^^^^^^^
 ```
 
 ## An enum implements an interface

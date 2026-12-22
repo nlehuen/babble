@@ -100,8 +100,12 @@ assert(o1 != optArr)
 assert(o1.hashCode() == o2.hashCode())
 ```
 
-```stderr
-Warning: Self-comparison using '==' ('o1')
+```diagnostic
+warning[W0013]: Self-comparison using '==' ('o1')
+  --> <input>:4:8
+   |
+ 4 | assert(o1 == o1)
+   |        ^^^^^^^^ both sides of '==' are identical
 ```
 
 ## Case 9
@@ -155,10 +159,24 @@ assert(c1.get(0) == "hi")
 assert(c2.size() == 2)
 ```
 
-```stderr
-Warning: Unchecked cast: array of string
-Warning: Unchecked cast: array of string
-Warning: Unchecked cast: array of string
+```diagnostic
+warning[W0003]: Unchecked cast: array of string
+  --> <input>:4:10
+   |
+ 4 | def c1 = raw1 as array of string
+   |          ^^^^^^^^^^^^^^^^^^^^^^^
+
+warning[W0003]: Unchecked cast: array of string
+  --> <input>:6:8
+   |
+ 6 | assert(raw1 is array of string)
+   |        ^^^^^^^^^^^^^^^^^^^^^^^
+
+warning[W0003]: Unchecked cast: array of string
+  --> <input>:7:8
+   |
+ 7 | assert(raw2 is array of string)
+   |        ^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: java.lang.ArrayStoreException: Square
@@ -213,8 +231,12 @@ assert(cloneRef is array of int)
 array.of(1, 2).length
 ```
 
-```error
-No such name in array of int: length (use size())
+```diagnostic
+error[E0232]: No such name in array of int: length (use size())
+  --> <input>:1:1
+   |
+ 1 | array.of(1, 2).length
+   | ^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: No default element: array of string has non-null elements
@@ -224,8 +246,12 @@ No such name in array of int: length (use size())
 (array of string)(2)
 ```
 
-```error
-No default element: array of string has non-null elements
+```diagnostic
+error[E0122]: No default element: array of string has non-null elements
+  --> <input>:1:1
+   |
+ 1 | (array of string)(2)
+   | ^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: java.lang.NegativeArraySizeException: -1

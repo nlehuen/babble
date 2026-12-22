@@ -60,8 +60,11 @@ def bad: byte(0x00..0x100) = 0
 ```
 
 ```diagnostic
-# diagnostic regex
-error\[E0239\]: Invalid scalar bound: literal 0x100 is out of range for byte.*
+error[E0239]: Invalid scalar bound: literal 0x100 is out of range for byte (-128..127)
+  --> <input>:1:21
+   |
+ 1 | def bad: byte(0x00..0x100) = 0
+   |                     ^^^^^
 ```
 
 ## Negative hex zero integer literal emits W0008 warning
@@ -72,8 +75,12 @@ def z = -0x0
 assert(z == 0)
 ```
 
-```stderr
-Warning: Negative integer zero '-0' is identical to '0' (only floating-point '-0.0' has a negative zero)
+```diagnostic
+warning[W0008]: Negative integer zero '-0' is identical to '0' (only floating-point '-0.0' has a negative zero)
+  --> <input>:1:9
+   |
+ 1 | def z = -0x0
+   |         ^^^^ integer '-0' equals '0'
 ```
 
 ## Precision-losing 32-bit hex float literal emits W0009 warning
@@ -84,8 +91,14 @@ def f: float = 0x1.0000002p0f
 assert(f == 1.0f)
 ```
 
-```stderr
-Warning: Floating-point literal loses precision as float: rounds to '0x1.0p0f'
+```diagnostic
+warning[W0009]: Floating-point literal loses precision as float: rounds to '0x1.0p0f'
+  --> <input>:1:16
+   |
+ 1 | def f: float = 0x1.0000002p0f
+   |                ^^^^^^^^^^^^^^ cannot be represented with this precision in 32-bit float
+   |
+   = help: write '0x1.0p0f' (or use a double literal)
 ```
 
 ## Leading zero on decimal int literal fails with E0007 and octal hint
@@ -96,10 +109,16 @@ Warning: Floating-point literal loses precision as float: rounds to '0x1.0p0f'
 def mode = 0755
 ```
 
+<!-- # QUESTIONABLE: Lexical error message embeds 0-based column (1:11) while span header uses 1-based column (1:12) -->
+
 ```diagnostic
-# diagnostic regex
-error\[E0007\]: Lexical error.*leading zeros are not allowed on decimal literals: 0755.*
-.*help: .*0o755.*
+error[E0007]: Lexical error at line 1:11: leading zeros are not allowed on decimal literals: 0755 (use 0o755 for octal or 755 for decimal)
+  --> <input>:1:12
+   |
+ 1 | def mode = 0755
+   |            ^^^^ leading zero on decimal literal
+   |
+   = help: leading zeros are not allowed on decimal literals: 0755 (use 0o755 for octal or 755 for decimal)
 ```
 
 ## Leading zero on decimal long literal fails with E0007
@@ -110,10 +129,16 @@ error\[E0007\]: Lexical error.*leading zeros are not allowed on decimal literals
 def z = 00L
 ```
 
+<!-- # QUESTIONABLE: Lexical error message embeds 0-based column (1:8) while span header uses 1-based column (1:9) -->
+
 ```diagnostic
-# diagnostic regex
-error\[E0007\]: Lexical error.*leading zeros are not allowed on decimal literals: 00L.*
-.*help: .*0o0L.*
+error[E0007]: Lexical error at line 1:8: leading zeros are not allowed on decimal literals: 00L (use 0o0L for octal or 0L for decimal)
+  --> <input>:1:9
+   |
+ 1 | def z = 00L
+   |         ^^^ leading zero on decimal literal
+   |
+   = help: leading zeros are not allowed on decimal literals: 00L (use 0o0L for octal or 0L for decimal)
 ```
 
 ## Out-of-range 32-bit hex literal suggests L suffix (E0238)
@@ -124,9 +149,13 @@ def tooBig = 0x1_0000_0000
 ```
 
 ```diagnostic
-# diagnostic regex
-error\[E0238\]: Integer out of range: 0x1_0000_0000
-.*help: append 'L' for a 64-bit long literal: 0x1_0000_0000L
+error[E0238]: Integer out of range: 0x1_0000_0000
+  --> <input>:1:14
+   |
+ 1 | def tooBig = 0x1_0000_0000
+   |              ^^^^^^^^^^^^^
+   |
+   = help: append 'L' for a 64-bit long literal: 0x1_0000_0000L
 ```
 
 ## Out-of-range contextual byte hex literal fails with E0238
@@ -137,8 +166,11 @@ def badByte: byte = 0x100
 ```
 
 ```diagnostic
-# diagnostic regex
-error\[E0238\]: Out of byte range: 0x100.*
+error[E0238]: Out of byte range: 0x100
+  --> <input>:1:21
+   |
+ 1 | def badByte: byte = 0x100
+   |                     ^^^^^
 ```
 
 ## Hex byte and braced Unicode escapes in strings, chars, and multiline strings
@@ -163,9 +195,16 @@ assert(m == "B:\u{1F680}\n")
 def bad = "\u{D800}"
 ```
 
+<!-- # QUESTIONABLE: Lexical error message embeds 0-based column (1:10) while span header uses 1-based column (1:11) -->
+
 ```diagnostic
-# diagnostic regex
-error\[E0008\]: Lexical error.*invalid Unicode code point escape: \\u\{D800\}.*
+error[E0008]: Lexical error at line 1:10: invalid Unicode code point escape: \u{D800}
+  --> <input>:1:11
+   |
+ 1 | def bad = "\u{D800}"
+   |           ^ invalid Unicode code point escape: \u{D800}
+   |
+   = help: Unicode escapes '\u{...}' take 1 to 6 hex digits in 0x0..0x10FFFF (non-surrogate, <= 0xFFFF for char)
 ```
 
 ## Supplementary code point in 16-bit char literal fails with E0008
@@ -175,9 +214,16 @@ error\[E0008\]: Lexical error.*invalid Unicode code point escape: \\u\{D800\}.*
 def bad: char = '\u{1F680}'
 ```
 
+<!-- # QUESTIONABLE: Lexical error message embeds 0-based column (1:16) while span header uses 1-based column (1:17) -->
+
 ```diagnostic
-# diagnostic regex
-error\[E0008\]: Lexical error.*character literal code point exceeds 16-bit char range: \\u\{1F680\}.*
+error[E0008]: Lexical error at line 1:16: character literal code point exceeds 16-bit char range: \u{1F680}
+  --> <input>:1:17
+   |
+ 1 | def bad: char = '\u{1F680}'
+   |                 ^ character literal code point exceeds 16-bit char range: \u{1F680}
+   |
+   = help: Unicode escapes '\u{...}' take 1 to 6 hex digits in 0x0..0x10FFFF (non-surrogate, <= 0xFFFF for char)
 ```
 
 ## Multiline invalid braced Unicode escape fails with E0008
@@ -189,9 +235,16 @@ def bad = """
     """
 ```
 
+<!-- # QUESTIONABLE: Lexical error message embeds 0-based column (1:10) while span header uses 1-based column (1:11) -->
+
 ```diagnostic
-# diagnostic regex
-error\[E0008\]: Lexical error.*invalid Unicode code point escape: \\u\{110000\}.*
+error[E0008]: Lexical error at line 1:10: invalid Unicode code point escape: \u{110000}
+  --> <input>:1:11
+   |
+ 1 | def bad = """
+   |           ^ invalid Unicode code point escape: \u{110000}
+   |
+   = help: Unicode escapes '\u{...}' take 1 to 6 hex digits in 0x0..0x10FFFF (non-surrogate, <= 0xFFFF for char)
 ```
 
 ## Unterminated multiline comment fails with E0002 and closing hint
@@ -203,10 +256,16 @@ def x = 1
 #( unclosed comment
 ```
 
+<!-- # QUESTIONABLE: Lexical error message embeds 0-based column (2:0) while span header uses 1-based column (2:1) -->
+
 ```diagnostic
-# diagnostic regex
-error\[E0002\]: Lexical error.*unterminated multiline comment.*
-.*help: close the multiline comment with '#\)'
+error[E0002]: Lexical error at line 2:0: unterminated multiline comment
+  --> <input>:2:1
+   |
+ 2 | #( unclosed comment
+   | ^ unterminated multiline comment starting here
+   |
+   = help: close the multiline comment with '#)'
 ```
 
 ## Non-associative range chaining fails with E0006
@@ -218,9 +277,14 @@ def r = 1..2..3
 ```
 
 ```diagnostic
-# diagnostic regex
-error\[E0006\]: Syntax error: operators '\.\.' and '\.\.' cannot be chained without parentheses.*
-.*help: parenthesize range endpoints explicitly
+error[E0006]: Syntax error: operators '..' and '..' cannot be chained without parentheses
+  --> <input>:1:13
+   |
+ 1 | def r = 1..2..3
+   |          -- first operator '..' here
+   |             ^^ cannot chain '..' directly after '..'
+   |
+   = help: parenthesize range endpoints explicitly
 ```
 
 ## Non-associative predicate chaining fails with E0006
@@ -232,9 +296,14 @@ def f = fn (x: int): bool -> (0 <= x < 10)
 ```
 
 ```diagnostic
-# diagnostic regex
-error\[E0006\]: Syntax error: operators '<=' and '<' cannot be chained without parentheses.*
-.*help: combine conditions with 'and' / 'or'.*
+error[E0006]: Syntax error: operators '<=' and '<' cannot be chained without parentheses
+  --> <input>:1:38
+   |
+ 1 | def f = fn (x: int): bool -> (0 <= x < 10)
+   |                                 -- first operator '<=' here
+   |                                      ^ cannot chain '<' directly after '<='
+   |
+   = help: combine conditions with 'and' / 'or' (e.g. 'a < b and b < c'), or add parentheses
 ```
 
 ## Non-associative right-hand is/in predicate chaining fails with E0006
@@ -247,8 +316,14 @@ def bad = true == x is int
 ```
 
 ```diagnostic
-# diagnostic regex
-error\[E0006\]: Syntax error: operators '==' and 'is' cannot be chained without parentheses.*
+error[E0006]: Syntax error: operators '==' and 'is' cannot be chained without parentheses
+  --> <input>:2:21
+   |
+ 2 | def bad = true == x is int
+   |                -- first operator '==' here
+   |                     ^^ cannot chain 'is' directly after '=='
+   |
+   = help: combine conditions with 'and' / 'or' (e.g. 'a < b and b < c'), or add parentheses
 ```
 
 ## Non-associative right-hand in predicate chaining fails with E0006
@@ -260,8 +335,14 @@ def bad = true == 1 in list(1)
 ```
 
 ```diagnostic
-# diagnostic regex
-error\[E0006\]: Syntax error: operators '==' and 'in' cannot be chained without parentheses.*
+error[E0006]: Syntax error: operators '==' and 'in' cannot be chained without parentheses
+  --> <input>:1:21
+   |
+ 1 | def bad = true == 1 in list(1)
+   |                -- first operator '==' here
+   |                     ^^ cannot chain 'in' directly after '=='
+   |
+   = help: combine conditions with 'and' / 'or' (e.g. 'a < b and b < c'), or add parentheses
 ```
 
 ## Non-associative right-hand not-in predicate chaining fails with E0006
@@ -273,8 +354,14 @@ def bad = true == 1 not in list(1)
 ```
 
 ```diagnostic
-# diagnostic regex
-error\[E0006\]: Syntax error: operators '==' and 'not in' cannot be chained without parentheses.*
+error[E0006]: Syntax error: operators '==' and 'not in' cannot be chained without parentheses
+  --> <input>:1:21
+   |
+ 1 | def bad = true == 1 not in list(1)
+   |                -- first operator '==' here
+   |                     ^^^ cannot chain 'not in' directly after '=='
+   |
+   = help: combine conditions with 'and' / 'or' (e.g. 'a < b and b < c'), or add parentheses
 ```
 
 ## Legacy while-then syntax emits E0010 help pointing to do
@@ -287,9 +374,13 @@ while (x < 3) #( inline comment #) then (x += 1)
 ```
 
 ```diagnostic
-# diagnostic regex
-error\[E0010\]: Syntax error: unexpected 'then'.*
-.*help: use 'do' before a 'while' or 'for' loop body.*
+error[E0010]: Syntax error: unexpected 'then'
+  --> <input>:2:36
+   |
+ 2 | while (x < 3) #( inline comment #) then (x += 1)
+   |                                    ^^^^ expected 'do'
+   |
+   = help: use 'do' before a 'while' or 'for' loop body: 'while <cond> do ( ... )'
 ```
 
 ## Legacy for-then syntax emits E0010 help pointing to do
@@ -301,9 +392,13 @@ for x in 0..3 then (discard(x))
 ```
 
 ```diagnostic
-# diagnostic regex
-error\[E0010\]: Syntax error: unexpected 'then'.*
-.*help: use 'do' before a 'while' or 'for' loop body.*
+error[E0010]: Syntax error: unexpected 'then'
+  --> <input>:1:15
+   |
+ 1 | for x in 0..3 then (discard(x))
+   |               ^^^^ expected 'do'
+   |
+   = help: use 'do' before a 'while' or 'for' loop body: 'while <cond> do ( ... )'
 ```
 
 ## Misplaced then inside parenthesized expression fails with E0010
@@ -315,8 +410,11 @@ def bad = (1 then 2)
 ```
 
 ```diagnostic
-# diagnostic regex
-error\[E0010\]: Syntax error: unexpected 'then'.*
+error[E0010]: Syntax error: unexpected 'then'
+  --> <input>:1:14
+   |
+ 1 | def bad = (1 then 2)
+   |              ^^^^ expected ';', ')', or newline
 ```
 
 ## Misplaced then at start of input fails with E0010
@@ -328,8 +426,11 @@ then
 ```
 
 ```diagnostic
-# diagnostic regex
-error\[E0010\]: Syntax error: unexpected 'then'.*
+error[E0010]: Syntax error: unexpected 'then'
+  --> <input>:1:1
+   |
+ 1 | then
+   | ^^^^ unexpected 'then'
 ```
 
 ## Misplaced then after completed while-do body fails with E0010
@@ -341,8 +442,11 @@ while false do (1) then
 ```
 
 ```diagnostic
-# diagnostic regex
-error\[E0010\]: Syntax error: unexpected 'then'.*
+error[E0010]: Syntax error: unexpected 'then'
+  --> <input>:1:20
+   |
+ 1 | while false do (1) then
+   |                    ^^^^ expected end of input, ';', or newline
 ```
 
 ## Out-of-order function effect modifiers emit canonical BIP044 order hint
@@ -354,9 +458,13 @@ def f = fn threadsafe mut () -> ()
 ```
 
 ```diagnostic
-# diagnostic regex
-error\[E0010\]: Syntax error: unexpected 'mut'.*
-.*help: write function/init modifiers in canonical BIP044 order.*
+error[E0010]: Syntax error: unexpected 'mut'
+  --> <input>:1:23
+   |
+ 1 | def f = fn threadsafe mut () -> ()
+   |                       ^^^ expected '('
+   |
+   = help: write function/init modifiers in canonical BIP044 order: [axiom] [const|mut] [borrowed|shared] [pure|volatile|io] [nothrow] [threadsafe] [algebraic...] [calling ...]
 ```
 
 ## Duplicate axiom modifier in function header emits canonical BIP044 order hint
@@ -368,9 +476,13 @@ def f = fn axiom axiom () -> ()
 ```
 
 ```diagnostic
-# diagnostic regex
-error\[E0010\]: Syntax error: unexpected 'axiom'.*
-.*help: write function/init modifiers in canonical BIP044 order.*
+error[E0010]: Syntax error: unexpected 'axiom'
+  --> <input>:1:18
+   |
+ 1 | def f = fn axiom axiom () -> ()
+   |                  ^^^^^ expected '('
+   |
+   = help: write function/init modifiers in canonical BIP044 order: [axiom] [const|mut] [borrowed|shared] [pure|volatile|io] [nothrow] [threadsafe] [algebraic...] [calling ...]
 ```
 
 ## Invalid identifier suffix on long literal fails with E0004
@@ -382,8 +494,11 @@ def bad = 10Lfoo
 ```
 
 ```diagnostic
-# diagnostic regex
-error\[E0004\]: Syntax error: unexpected 'foo'.*
+error[E0004]: Syntax error: unexpected 'foo'
+  --> <input>:1:14
+   |
+ 1 | def bad = 10Lfoo
+   |              ^^^ unexpected 'foo'
 ```
 
 ## Invalid identifier suffix on float literal fails with E0004
@@ -395,8 +510,11 @@ def bad = 1.5ffoo
 ```
 
 ```diagnostic
-# diagnostic regex
-error\[E0004\]: Syntax error: unexpected 'foo'.*
+error[E0004]: Syntax error: unexpected 'foo'
+  --> <input>:1:15
+   |
+ 1 | def bad = 1.5ffoo
+   |               ^^^ unexpected 'foo'
 ```
 
 ## Unclosed parenthesis before top-level def declaration fails with E0011
@@ -409,9 +527,13 @@ def b = 3
 ```
 
 ```diagnostic
-# diagnostic regex
-error\[E0011\]: Syntax error: unexpected 'def'.*
-.*expected '\)' before 'def'.*
+error[E0011]: Syntax error: unexpected 'def'
+  --> <input>:2:1
+   |
+ 1 | def f: fn (int,
+   |           - '(' opened here
+ 2 | def b = 3
+   | ^^^ expected ')' before 'def'
 ```
 
 ## Unclosed parenthesis before top-level var declaration fails with E0011
@@ -424,9 +546,13 @@ var b = 3
 ```
 
 ```diagnostic
-# diagnostic regex
-error\[E0011\]: Syntax error: unexpected 'var'.*
-.*expected '\)' before 'var'.*
+error[E0011]: Syntax error: unexpected 'var'
+  --> <input>:2:1
+   |
+ 1 | def f: fn (int,
+   |           - '(' opened here
+ 2 | var b = 3
+   | ^^^ expected ')' before 'var'
 ```
 
 ## Unclosed parenthesis before top-level export declaration fails with E0011
@@ -439,9 +565,13 @@ export def b = 3
 ```
 
 ```diagnostic
-# diagnostic regex
-error\[E0011\]: Syntax error: unexpected 'export'.*
-.*expected '\)' before 'export'.*
+error[E0011]: Syntax error: unexpected 'export'
+  --> <input>:2:1
+   |
+ 1 | def f: fn (int,
+   |           - '(' opened here
+ 2 | export def b = 3
+   | ^^^^^^ expected ')' before 'export'
 ```
 
 ## Trailing commas, bodyless records, nullable generic shorthand, and bare return
@@ -494,6 +624,9 @@ def f = fn (): int -> (
 ```
 
 ```diagnostic
-# diagnostic regex
-error\[E0126\]: Keyword 'match' cannot be used as a local variable name.*
+error[E0126]: Keyword 'match' cannot be used as a local variable name
+  --> <input>:2:9
+   |
+ 2 |     def match = 1
+   |         ^^^^^
 ```

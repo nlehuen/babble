@@ -4,8 +4,10 @@ import java.io.IOException;
 import java.io.Writer;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import javax.script.ScriptContext;
+import org.babblelang.analysis.CompilationTarget;
 import org.babblelang.analysis.ScopeAnalysis;
 import org.babblelang.common.SourceSpan;
 import org.babblelang.diagnostics.ColorMode;
@@ -34,6 +36,8 @@ public final class EngineDiagnostics {
     public static final String SHOW_EXPLAIN_HINT = "babble.showExplainHint";
     public static final String SOURCE_LOOKUP = "babble.sourceLookup";
     public static final String DIAGNOSTIC_CAPTURE = "babble.diagnosticCapture";
+    public static final String SUPPRESS_ERROR_WRITER = "babble.suppressErrorWriter";
+    public static final String SUPPRESSED_SUMMARY_CAPTURE = "babble.suppressedSummaryCapture";
     public static final String IS_TTY = "babble.isTty";
 
     private EngineDiagnostics() {}
@@ -100,6 +104,7 @@ public final class EngineDiagnostics {
         List<Diagnostic> collectedWarnings = collector.warnings();
         List<Diagnostic> collectedErrors = collector.errors();
 
+        String suppressed = collector.suppressedSummary();
         if (context != null) {
             Object capObj = context.getAttribute(DIAGNOSTIC_CAPTURE);
             if (capObj instanceof List<?> rawList) {
@@ -107,9 +112,22 @@ public final class EngineDiagnostics {
                 capture.addAll(collectedWarnings);
                 capture.addAll(collectedErrors);
             }
+            if (suppressed != null) {
+                Object sumObj = context.getAttribute(SUPPRESSED_SUMMARY_CAPTURE);
+                if (sumObj instanceof List<?> rawSummaryList) {
+                    ((List<String>) rawSummaryList).add(suppressed);
+                } else if (sumObj instanceof StringBuilder sb) {
+                    if (!sb.isEmpty()) {
+                        sb.append('\n');
+                    }
+                    sb.append(suppressed);
+                }
+            }
         }
 
-        Writer writer = context != null ? context.getErrorWriter() : null;
+        boolean suppressWriter =
+                context != null && Boolean.TRUE.equals(context.getAttribute(SUPPRESS_ERROR_WRITER));
+        Writer writer = (!suppressWriter && context != null) ? context.getErrorWriter() : null;
         if (writer != null) {
             DiagnosticFormat format = resolveFormat(context);
             if (format == DiagnosticFormat.PLAIN) {
@@ -131,7 +149,6 @@ public final class EngineDiagnostics {
                 try {
                     writer.write(DiagnosticRenderer.renderAll(all, lookup, opts));
                     writer.write(System.lineSeparator());
-                    String suppressed = collector.suppressedSummary();
                     if (suppressed != null && format == DiagnosticFormat.RICH) {
                         writer.write(suppressed);
                         writer.write(System.lineSeparator());
@@ -259,6 +276,37 @@ public final class EngineDiagnostics {
             }
             return Optional.empty();
         };
+    }
+
+    /**
+     * Returns a target-aware {@link SourceLookup} resolving embedded {@code std/...} modules via
+     * {@link StdModuleSource} overlays (e.g., {@code .jvm.ba}, {@code .wasm-js.ba}) and falling
+     * back to raw embedded {@code std/...} files.
+     */
+    public static SourceLookup standardLibrarySourceLookup(CompilationTarget target) {
+        return standardLibrarySourceLookup(target, false);
+    }
+
+    /**
+     * Returns a target-aware {@link SourceLookup} resolving embedded {@code std/...} modules,
+     * forcing portable {@code .ba} files when {@code forcePortable} is {@code true}.
+     */
+    public static SourceLookup standardLibrarySourceLookup(
+            CompilationTarget target, boolean forcePortable) {
+        if (target == null) {
+            return standardLibrarySourceLookup();
+        }
+        StdModuleSource std =
+                new StdModuleSource(
+                        new MapModuleSource(Map.of()),
+                        List.of(),
+                        new ClassPathModuleSource(
+                                StdModuleSource.class.getClassLoader(),
+                                StdModuleSource.STD_RESOURCE_PREFIX),
+                        target,
+                        false,
+                        forcePortable || Boolean.getBoolean(StdModuleSource.FORCE_PORTABLE_PROP));
+        return sourceLookupFor(std).orElse(standardLibrarySourceLookup());
     }
 
     /** Creates a {@link SourceLookup} backed by a {@link ModuleSource} (including embedded std). */

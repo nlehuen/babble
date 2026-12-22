@@ -87,14 +87,25 @@ final class BatestIrUpdater {
             fileNames.add(path.toString());
         }
         pending.clear();
+        boolean irMode =
+                isEnabled() || (!isUpdateDiagnosticsEnabled() && !isUpdateStacktracesEnabled());
+        String what = irMode ? "IR golden block(s)" : "golden block(s)";
+        String prop =
+                irMode
+                        ? PROPERTY
+                        : (isUpdateDiagnosticsEnabled()
+                                ? UPDATE_DIAGNOSTICS_PROPERTY
+                                : UPDATE_STACKTRACES_PROPERTY);
         return "Updated "
                 + blockCount
-                + " IR golden block(s) in "
+                + " "
+                + what
+                + " in "
                 + fileCount
                 + " file(s) ("
                 + String.join(", ", fileNames)
                 + "): inspect git diff and re-run without -D"
-                + PROPERTY
+                + prop
                 + "=true";
     }
 

@@ -13,8 +13,12 @@ interpreter-lean: expects a front-end error; stuck: No such name: java
 def bad = fn (): void -> (java.lang.IO.println("hi"))
 ```
 
-```error
-Function bad violates pure guarantee (performs I/O or external mutation): mark function as io
+```diagnostic
+error[E0301]: Function bad violates pure guarantee (performs I/O or external mutation): mark function as io
+  --> <input>:1:11
+   |
+ 1 | def bad = fn (): void -> (java.lang.IO.println("hi"))
+   |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## `java.lang.IO.readln` returns nullable `string?`
@@ -23,8 +27,12 @@ Function bad violates pure guarantee (performs I/O or external mutation): mark f
 def bad = fn io (): string -> (java.lang.IO.readln())
 ```
 
-```error
-Type error: expected string, got string?
+```diagnostic
+error[E0201]: Type error: expected string, got string?
+  --> <input>:1:32
+   |
+ 1 | def bad = fn io (): string -> (java.lang.IO.readln())
+   |                                ^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## `java.lang.foreign.Arena.ofConfined` is rejected in a pure function
@@ -33,8 +41,12 @@ Type error: expected string, got string?
 def bad = fn (): java.lang.foreign.Arena -> (java.lang.foreign.Arena.ofConfined())
 ```
 
-```error
-Function bad violates pure guarantee (performs I/O or external mutation): mark function as io
+```diagnostic
+error[E0301]: Function bad violates pure guarantee (performs I/O or external mutation): mark function as io
+  --> <input>:1:11
+   |
+ 1 | def bad = fn (): java.lang.foreign.Arena -> (java.lang.foreign.Arena.ofConfined())
+   |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## `java.lang.foreign` off-heap `Arena` and `MemorySegment` round-trip
@@ -65,6 +77,12 @@ def g = java.util.stream.Gatherers.scan(
 def xs = java.util.List.of(1).stream().gather(g).toList()
 ```
 
-```error
-Callback kept by java.util.stream.Stream.gather violates pure guarantee of axiom java.lang.Iterable.iterator
+<!-- # QUESTIONABLE: Override/callback effect contract violation of an axiom is misclassified as E0501 (Malformed or disallowed axiom declaration) instead of E03xx -->
+
+```diagnostic
+error[E0501]: Callback kept by java.util.stream.Stream.gather violates pure guarantee of axiom java.lang.Iterable.iterator
+  --> <input>:5:47
+   |
+ 5 | def xs = java.util.List.of(1).stream().gather(g).toList()
+   |                                               ^
 ```

@@ -628,8 +628,14 @@ def f = fn (n: int): int -> (
 println(f(5))
 ```
 
-```stderr
-Warning: Unused local variable 'r'
+```diagnostic
+warning[W0016]: Unused local variable 'r'
+  --> <input>:11:5
+   |
+11 |     def r = D(n)
+   |     ^^^^^^^^^^^^ local variable is never read
+   |
+   = help: remove the unused declaration or bind to '_' / '_r'
 ```
 
 ```error
@@ -701,8 +707,14 @@ def f = fn (c: int): int -> ( S(c, 20).w + S(c).sc(2) + S("d").w )
 assert(f(5) == 33)
 ```
 
-```stderr
-Warning: Unused parameter 's'
+```diagnostic
+warning[W0016]: Unused parameter 's'
+  --> <input>:12:11
+   |
+12 |     init (s: string) -> ( this(c: 5) )
+   |           ^^^^^^^^^ parameter is never read
+   |
+   = help: rename to '_' or '_s' if the parameter slot is required
 ```
 
 ```hir
@@ -748,8 +760,14 @@ def f = fn (n: int): int -> (
 println(f(0))
 ```
 
-```stderr
-Warning: Unused local variable 'r'
+```diagnostic
+warning[W0016]: Unused local variable 'r'
+  --> <input>:12:5
+   |
+12 |     def r = Inv(n)
+   |     ^^^^^^^^^^^^^^ local variable is never read
+   |
+   = help: remove the unused declaration or bind to '_' / '_r'
 ```
 
 ```error

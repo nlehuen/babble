@@ -42,8 +42,12 @@ assert(readVol(5) == readVol(5))
 def badVol = fn (x: int): int -> ( HF.volatileRead(x) )
 ```
 
-```error
-Function badVol violates deterministic guarantee: mark function as volatile (or io)
+```diagnostic
+error[E0302]: Function badVol violates deterministic guarantee: mark function as volatile (or io)
+  --> <input>:11:14
+   |
+11 | def badVol = fn (x: int): int -> ( HF.volatileRead(x) )
+   |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Shared Java parameter annotation accepts shared parameter
@@ -60,9 +64,18 @@ assert(keepShared(MH(7)).value == 7)
 def badBorrow = fn (h: MHT): MHT -> ( HF.echoShared(h) )
 ```
 
-```error
-# error regex
-Borrowed parameter h escapes via .*: mark parameter as shared h
+```diagnostic
+error[E0304]: Borrowed parameter h escapes via Java call argument: mark parameter as shared h
+  --> <input>:11:53
+   |
+11 | def badBorrow = fn (h: MHT): MHT -> ( HF.echoShared(h) )
+   |                                                     ^
+
+error[E0306]: Cannot pass const borrowed value to non-borrow Java parameter
+  --> <input>:11:53
+   |
+11 | def badBorrow = fn (h: MHT): MHT -> ( HF.echoShared(h) )
+   |                                                     ^
 ```
 
 ## Unique Java method annotation returns unique freezable list
@@ -173,10 +186,24 @@ def checkEq = fn (): bool -> (
 assert(checkEq())
 ```
 
-```stderr
-Warning: Self-comparison using '==' ('Box')
-Warning: Self-comparison using '==' ('java.lang.String')
-Warning: Self-comparison using '==' ('id')
+```diagnostic
+warning[W0013]: Self-comparison using '==' ('Box')
+  --> <input>:13:6
+   |
+13 |     (Box == Box) and (java.lang.String == java.lang.String) and (id == id)
+   |      ^^^^^^^^^^ both sides of '==' are identical
+
+warning[W0013]: Self-comparison using '==' ('java.lang.String')
+  --> <input>:13:23
+   |
+13 |     (Box == Box) and (java.lang.String == java.lang.String) and (id == id)
+   |                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ both sides of '==' are identical
+
+warning[W0013]: Self-comparison using '==' ('id')
+  --> <input>:13:66
+   |
+13 |     (Box == Box) and (java.lang.String == java.lang.String) and (id == id)
+   |                                                                  ^^^^^^^^ both sides of '==' are identical
 ```
 
 ## Local immutable class axiom allows storing borrowed Java parameter
@@ -228,8 +255,12 @@ def n = 1 + 2
 axiom n.foo: fn pure
 ```
 
-```error
-Unknown class in axiom: n
+```diagnostic
+error[E0501]: Unknown class in axiom: n
+  --> <input>:12:7
+   |
+12 | axiom n.foo: fn pure
+   |       ^^^^^
 ```
 
 ## Axiom class path resolution rejects selector on non-selector receiver
@@ -239,8 +270,12 @@ def s = Box(1).v
 axiom s.foo: fn pure
 ```
 
-```error
-Unknown class in axiom: s
+```diagnostic
+error[E0501]: Unknown class in axiom: s
+  --> <input>:12:7
+   |
+12 | axiom s.foo: fn pure
+   |       ^^^^^
 ```
 
 ## Axiom class path resolution rejects Babble module import
@@ -250,8 +285,12 @@ def bm = import("mod_tostring.ba")
 axiom bm.ExtTag.toString: fn pure
 ```
 
-```error
-Unknown class in axiom: bm.ExtTag
+```diagnostic
+error[E0501]: Unknown class in axiom: bm.ExtTag
+  --> <input>:12:7
+   |
+12 | axiom bm.ExtTag.toString: fn pure
+   |       ^^^^^^^^^^^^^^^^^^
 ```
 
 ## Axiom class path resolution rejects non-import call binding
@@ -261,8 +300,12 @@ def g = java.lang.String.valueOf(1)
 axiom g.foo: fn pure
 ```
 
-```error
-Unknown class in axiom: g
+```diagnostic
+error[E0501]: Unknown class in axiom: g
+  --> <input>:12:7
+   |
+12 | axiom g.foo: fn pure
+   |       ^^^^^
 ```
 
 ## Axiom hierarchy specificity: concrete class beats unrelated interface
@@ -358,8 +401,12 @@ axiom java.lang.String: class ( def length: fn pure )
 axiom java.lang.String.length: fn pure
 ```
 
-```error
-Duplicate axiom for member: java.lang.String.length
+```diagnostic
+error[E0102]: Duplicate axiom for member: java.lang.String.length
+  --> <input>:12:1
+   |
+12 | axiom java.lang.String.length: fn pure
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Axiom member conflict rejects standalone any axiom followed by instance class axiom
@@ -369,8 +416,12 @@ axiom java.lang.String.length: fn pure
 axiom java.lang.String: class ( def length: fn pure )
 ```
 
-```error
-Duplicate axiom for member: java.lang.String.length
+```diagnostic
+error[E0102]: Duplicate axiom for member: java.lang.String.length
+  --> <input>:12:1
+   |
+12 | axiom java.lang.String: class ( def length: fn pure )
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Axiom member conflict rejects duplicate member inside single class axiom
@@ -382,8 +433,15 @@ axiom java.lang.Math: class static (
 )
 ```
 
-```error
-Duplicate axiom for member: java.lang.Math.abs
+```diagnostic
+error[E0102]: Duplicate axiom for member: java.lang.Math.abs
+  --> <input>:11:1
+   |
+11 | | axiom java.lang.Math: class static (
+12 | |     def abs: fn pure (a: int): int
+13 | |     def abs: fn pure (a: int): int
+14 | | )
+   | |^
 ```
 
 ## Babble-name axioms support mut receiver, mut param, unique word, nullable rest, and io shared
@@ -407,8 +465,18 @@ assert(run() == 1)
 def keep = fn (h: mut Holder, e: java.util.Map.Entry of (any?, any?)) -> ( h.x = e )
 ```
 
-```error
-Borrowed parameter e escapes via field .x: mark parameter as shared e
+```diagnostic
+error[E0304]: Borrowed parameter e escapes via field .x: mark parameter as shared e
+  --> <input>:11:76
+   |
+11 | def keep = fn (h: mut Holder, e: java.util.Map.Entry of (any?, any?)) -> ( h.x = e )
+   |                                                                            ^^^^^^^
+
+error[E0306]: Cannot transfer const borrowed to const shared (field .x)
+  --> <input>:11:76
+   |
+11 | def keep = fn (h: mut Holder, e: java.util.Map.Entry of (any?, any?)) -> ( h.x = e )
+   |                                                                            ^^^^^^^
 ```
 
 ## ModalKindTable allows record with method and mutually recursive immutable records to cross
@@ -432,8 +500,18 @@ def MutB = class (def a: mut MutA?, def box: mut Box)
 def keep = fn (h: mut Holder, a: MutA) -> ( h.x = a )
 ```
 
-```error
-Borrowed parameter a escapes via field .x: mark parameter as shared a
+```diagnostic
+error[E0304]: Borrowed parameter a escapes via field .x: mark parameter as shared a
+  --> <input>:13:45
+   |
+13 | def keep = fn (h: mut Holder, a: MutA) -> ( h.x = a )
+   |                                             ^^^^^^^
+
+error[E0306]: Cannot transfer const borrowed to const shared (field .x)
+  --> <input>:13:45
+   |
+13 | def keep = fn (h: mut Holder, a: MutA) -> ( h.x = a )
+   |                                             ^^^^^^^
 ```
 
 ## ModalKindTable allows stateless method-only object to cross
@@ -455,8 +533,30 @@ def keep = fn (h: mut Holder, s) -> ( h.x = s )
 def outer = fn (h: mut Holder) -> ( keep(h, Stateful) )
 ```
 
-```error
-Borrowed parameter s escapes via field .x: mark parameter as shared s
+```diagnostic
+error[E0304]: Borrowed parameter s escapes via field .x: mark parameter as shared s
+  --> <input>:12:39
+   |
+12 | def keep = fn (h: mut Holder, s) -> ( h.x = s )
+   |                                       ^^^^^^^
+
+error[E0306]: Cannot transfer const borrowed to const shared (field .x)
+  --> <input>:12:39
+   |
+12 | def keep = fn (h: mut Holder, s) -> ( h.x = s )
+   |                                       ^^^^^^^
+
+error[E0302]: Function outer violates deterministic guarantee: mark function as volatile (or io)
+  --> <input>:13:13
+   |
+13 | def outer = fn (h: mut Holder) -> ( keep(h, Stateful) )
+   |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[E0312]: Cannot pass mut shared value to const shared parameter
+  --> <input>:13:45
+   |
+13 | def outer = fn (h: mut Holder) -> ( keep(h, Stateful) )
+   |                                             ^^^^^^^^
 ```
 
 ## ModalKindTable rejects generic record with uninstantiated type variable
@@ -466,6 +566,16 @@ def Pair2 of (A, B) = record (a: A, b: B)
 def keep of T = fn (h: mut Holder, p: Pair2 of (T, int)) -> ( h.x = p )
 ```
 
-```error
-Borrowed parameter p escapes via field .x: mark parameter as shared p
+```diagnostic
+error[E0304]: Borrowed parameter p escapes via field .x: mark parameter as shared p
+  --> <input>:12:63
+   |
+12 | def keep of T = fn (h: mut Holder, p: Pair2 of (T, int)) -> ( h.x = p )
+   |                                                               ^^^^^^^
+
+error[E0306]: Cannot transfer const borrowed to const shared (field .x)
+  --> <input>:12:63
+   |
+12 | def keep of T = fn (h: mut Holder, p: Pair2 of (T, int)) -> ( h.x = p )
+   |                                                               ^^^^^^^
 ```

@@ -156,8 +156,12 @@ def bump = fn (w: const unique tensor of (float, 3)): float -> (
 )
 ```
 
-```error
-Cannot move w: variable is not unique (field [*] reaches a non-unique value)
+```diagnostic
+error[E0312]: Cannot move w: variable is not unique (field [*] reaches a non-unique value)
+  --> <input>:3:18
+   |
+ 3 |     def r = move(w) + 5.0f
+   |                  ^
 ```
 
 ## Use after move of unique tensor is rejected
@@ -168,8 +172,12 @@ def dup = fn (w: const unique tensor of (float, 3)): tensor of (float, 3) -> (
 )
 ```
 
-```error
-Use of moved variable w
+```diagnostic
+error[E0305]: Use of moved variable w
+  --> <input>:2:15
+   |
+ 2 |     move(w) + w
+   |               ^
 ```
 
 ## Fused FBIP kernel on unique tensor parameter preserves exact values

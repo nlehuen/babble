@@ -40,8 +40,18 @@ def readView = fn (t: tuple of (Box, int)): int -> (
 )
 ```
 
-```error
-Cannot assign to field .v through const borrowed reference
+```diagnostic
+error[E0303]: Cannot mutate parameter t (field assignment .v): mark parameter as mut t
+  --> <input>:4:5
+   |
+ 4 |     t.get(0).v = 99
+   |     ^^^^^^^^^^^^^^^
+
+error[E0306]: Cannot assign to field .v through const borrowed reference
+  --> <input>:4:5
+   |
+ 4 |     t.get(0).v = 99
+   |     ^^^^^^^^^^^^^^^
 ```
 
 ## Const tuple covariant view reads mut tuple of mut Box safely
@@ -64,9 +74,18 @@ def f = freeze(move(t))
 it.next()
 ```
 
-```error
-# error regex
-.*borrowed.*
+```diagnostic
+error[E0306]: Cannot freeze mut borrowed value: value must be mut unique
+  --> <input>:6:16
+   |
+ 6 | def f = freeze(move(t))
+   |                ^^^^^^^
+
+error[E0306]: Cannot move t: variable is not unique (mut borrowed)
+  --> <input>:6:21
+   |
+ 6 | def f = freeze(move(t))
+   |                     ^
 ```
 
 ## Freeze succeeds after tuple iterator is no longer live
@@ -97,8 +116,12 @@ def bump = fn (b: mut Box): int -> (b.v += 1; b.v)
 badCall(bump, freeze(Box(1)))
 ```
 
-```error
-Type error: expected (p0: Box): int, got (b: mut Box): int
+```diagnostic
+error[E0303]: Type error: expected (p0: Box): int, got (b: mut Box): int
+  --> <input>:5:9
+   |
+ 5 | badCall(bump, freeze(Box(1)))
+   |         ^^^^
 ```
 
 ## Pure compose and partial remain callable from pure functions
@@ -138,9 +161,15 @@ def pureBad = fn (): int -> (
 )
 ```
 
-```error
-# error regex
-.*violates pure guarantee.*
+```diagnostic
+error[E0301]: Function pureBad violates pure guarantee (performs I/O or external mutation): mark function as io
+  --> <input>:4:15
+   |
+ 4 | | def pureBad = fn (): int -> (
+ 5 | |     def c = func.compose(logAdd, fn (x: int): int -> (x + 1))
+ 6 | |     c(1, 2)
+ 7 | | )
+   | |^
 ```
 
 ## Effectful io callback propagates io effect through partial
@@ -154,9 +183,15 @@ def pureBad = fn (): int -> (
 )
 ```
 
-```error
-# error regex
-.*violates pure guarantee.*
+```diagnostic
+error[E0301]: Function pureBad violates pure guarantee (performs I/O or external mutation): mark function as io
+  --> <input>:4:15
+   |
+ 4 | | def pureBad = fn (): int -> (
+ 5 | |     def p = func.partial(logAdd, 1)
+ 6 | |     p(2)
+ 7 | | )
+   | |^
 ```
 
 ## Memo rejects io callbacks at compile time
@@ -167,9 +202,12 @@ def logDouble = fn io (x: int): int -> (print(x); x * 2)
 func.memo(logDouble)
 ```
 
-```error
-# error regex
-.*Type error.*io.*
+```diagnostic
+error[E0311]: Type error: expected (p0: int): int, got io (x: int): int
+  --> <input>:4:11
+   |
+ 4 | func.memo(logDouble)
+   |           ^^^^^^^^^
 ```
 
 ## MemoFix rejects io step callback at compile time
@@ -182,9 +220,15 @@ func.memoFix(fn io (self: fn (int): int, n: int): int -> (
 ))
 ```
 
-```error
-# error regex
-.*Type error.*io.*
+```diagnostic
+error[E0311]: Type error: expected (p0: (p0: int): int, p1: int): int, got io (self: (p0: int): int, n: int): int
+  --> <input>:3:14
+   |
+ 3 | | func.memoFix(fn io (self: fn (int): int, n: int): int -> (
+ 4 | |     print(n)
+ 5 | |     if n <= 1 then (n) else (self(n - 1))
+ 6 | | ))
+   | |^
 ```
 
 ## Memo and memoFix remain callable from pure functions
@@ -207,9 +251,12 @@ assert(pureFib(10) == 155)
 def Holder = class (def t: tuple of (borrowed Box, int))
 ```
 
-```error
-# error regex
-.*borrowed.*
+```diagnostic
+error[E0306]: Stored position cannot be borrowed: borrowed Box
+  --> <input>:3:38
+   |
+ 3 | def Holder = class (def t: tuple of (borrowed Box, int))
+   |                                      ^^^^^^^^^^^^
 ```
 
 ## Single stored borrowed annotation inside tuple type is rejected
@@ -219,9 +266,12 @@ def Holder = class (def t: tuple of (borrowed Box, int))
 def Holder = class (def t: tuple of borrowed Box)
 ```
 
-```error
-# error regex
-.*borrowed.*
+```diagnostic
+error[E0306]: Stored position cannot be borrowed: Box
+  --> <input>:3:46
+   |
+ 3 | def Holder = class (def t: tuple of borrowed Box)
+   |                                              ^^^
 ```
 
 ## Tuple toString and hashCode propagate custom element io effects
@@ -234,9 +284,20 @@ def Log = record (n: int) (
 def bad = fn (a: tuple of (Log)): string -> (a.toString())
 ```
 
-```error
-# error regex
-.*violates pure guarantee.*|.*io.*
+<!-- # QUESTIONABLE: Override/callback effect contract violation of an axiom is misclassified as E0501 (Malformed or disallowed axiom declaration) instead of E03xx -->
+
+```diagnostic
+error[E0501]: Function toString violates pure guarantee of axiom java.lang.Object.toString
+  --> <input>:4:20
+   |
+ 4 |     def toString = fn io (): string -> (print(this.n); "" + this.n)
+   |                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[E0301]: Function bad violates pure guarantee (performs I/O or external mutation): mark function as io
+  --> <input>:6:11
+   |
+ 6 | def bad = fn (a: tuple of (Log)): string -> (a.toString())
+   |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Tuple hashCode on identity-hashed class element is volatile
@@ -246,9 +307,12 @@ def bad = fn (a: tuple of (Log)): string -> (a.toString())
 def pureBad = fn (a: tuple of (Box)): int -> (a.hashCode())
 ```
 
-```error
-# error regex
-.*violates pure guarantee.*|.*volatile.*|.*deterministic.*|.*identity.*
+```diagnostic
+error[E0302]: Function pureBad violates deterministic guarantee: mark function as volatile (or io)
+  --> <input>:3:15
+   |
+ 3 | def pureBad = fn (a: tuple of (Box)): int -> (a.hashCode())
+   |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Borrowed-view defaults handle single-arg, alias, and explicit mut tuple params

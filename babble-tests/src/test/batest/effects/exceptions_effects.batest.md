@@ -62,8 +62,16 @@ def bad = fn nothrow (s: string): int -> (
 )
 ```
 
-```error
-Function bad declared nothrow violates nothrow guarantee
+```diagnostic
+error[E0307]: Function bad declared nothrow violates nothrow guarantee
+  --> <input>:10:11
+   |
+10 | | def bad = fn nothrow (s: string): int -> (
+11 | |     try (
+   | ...
+15 | |     )
+16 | | )
+   | |^
 ```
 
 ## Throwing catch prevents nothrow restoration
@@ -79,8 +87,16 @@ def bad = fn nothrow (s: string): int -> (
 )
 ```
 
-```error
-Function bad declared nothrow violates nothrow guarantee
+```diagnostic
+error[E0307]: Function bad declared nothrow violates nothrow guarantee
+  --> <input>:10:11
+   |
+10 | | def bad = fn nothrow (s: string): int -> (
+11 | |     try (
+   | ...
+15 | |     )
+16 | | )
+   | |^
 ```
 
 ## Throwing finally prevents nothrow restoration
@@ -98,8 +114,16 @@ def bad = fn nothrow (s: string): int -> (
 )
 ```
 
-```error
-Function bad declared nothrow violates nothrow guarantee
+```diagnostic
+error[E0307]: Function bad declared nothrow violates nothrow guarantee
+  --> <input>:10:11
+   |
+10 | | def bad = fn nothrow (s: string): int -> (
+11 | |     try (
+   | ...
+17 | |     )
+18 | | )
+   | |^
 ```
 
 ## Non-fatal warning when try block is statically nothrow with catch clauses (BIP028-D7)
@@ -114,8 +138,14 @@ def v = try (
 assert(v == 3)
 ```
 
-```stderr
-Warning: try block cannot throw; catch clause is unreachable
+```diagnostic
+warning[W0005]: try block cannot throw; catch clause is unreachable
+  --> <input>:12:3
+   |
+12 | | ) catch (
+13 | |     0
+14 | | )
+   | |^
 ```
 
 ## No dead-catch warning inside fn calling f HOF (callback may throw at some call sites)
@@ -164,8 +194,16 @@ def bad = fn (s: string): int -> (
 )
 ```
 
-```error
-Function bad violates deterministic guarantee: mark function as volatile (or io)
+```diagnostic
+error[E0302]: Function bad violates deterministic guarantee: mark function as volatile (or io)
+  --> <input>:10:11
+   |
+10 | | def bad = fn (s: string): int -> (
+11 | |     try (parse(s)) catch e: java.lang.NumberFormatException (
+12 | |         e.getStackTrace().size()
+13 | |     )
+14 | | )
+   | |^
 ```
 
 ## finally statements are checked in discarded position (unused pure expression)
@@ -177,8 +215,12 @@ def bad = fn (s: string): int -> (
 )
 ```
 
-```error
-Unused pure expression
+```diagnostic
+error[E0314]: Unused pure expression
+  --> <input>:11:29
+   |
+11 |     try (parse(s)) finally (1 + 2)
+   |                             ^^^^^
 ```
 
 ## Escaping throw of @BORROWED parameter is rejected unless marked shared (BIP028-D8)
@@ -190,8 +232,12 @@ def bad = fn (b: Box): int -> (
 )
 ```
 
-```error
-Borrowed parameter b escapes via throw: mark parameter as shared b
+```diagnostic
+error[E0304]: Borrowed parameter b escapes via throw: mark parameter as shared b
+  --> <input>:11:5
+   |
+11 |     throw b
+   |     ^^^^^^^
 ```
 
 ## Escaping throw succeeds when parameter is marked shared
@@ -236,8 +282,12 @@ def bad = fn io (b: Box): int -> (
 )
 ```
 
-```error
-Borrowed parameter b escapes via outer variable leaked: mark parameter as shared b
+```diagnostic
+error[E0304]: Borrowed parameter b escapes via outer variable leaked: mark parameter as shared b
+  --> <input>:15:9
+   |
+15 |         leaked = e
+   |         ^^^^^^^^^^
 ```
 
 ## Local-catch provenance rejects rethrowing caught variable outside enclosing handler
@@ -253,8 +303,12 @@ def bad = fn (b: Box): int -> (
 )
 ```
 
-```error
-Borrowed parameter b escapes via throw: mark parameter as shared b
+```diagnostic
+error[E0304]: Borrowed parameter b escapes via throw: mark parameter as shared b
+  --> <input>:14:9
+   |
+14 |         throw e
+   |         ^^^^^^^
 ```
 
 ## Conservative @MOVED join: moving a unique local in try makes it @MOVED in catch
@@ -273,8 +327,12 @@ def bad = fn (s: string): int -> (
 )
 ```
 
-```error
-Use of moved variable b
+```diagnostic
+error[E0305]: Use of moved variable b
+  --> <input>:17:9
+   |
+17 |         b.value
+   |         ^
 ```
 
 ## Conservative @MOVED join: even if try reassigns after move, catch may observe the moved state
@@ -295,8 +353,12 @@ def bad = fn (s: string): int -> (
 )
 ```
 
-```error
-Use of moved variable b
+```diagnostic
+error[E0305]: Use of moved variable b
+  --> <input>:19:9
+   |
+19 |         b.value
+   |         ^
 ```
 
 ## while true with throw does NOT require forever (BIP024-D8)
@@ -328,6 +390,10 @@ def bad = fn (): int -> (
 )
 ```
 
-```error
-Loop without an exit: while true. If this is intended, wrap the expression with forever (...)
+```diagnostic
+error[E0308]: Loop without an exit: while true. If this is intended, wrap the expression with forever (...)
+  --> <input>:11:5
+   |
+11 |     while true do (
+   |     ^
 ```

@@ -47,8 +47,12 @@ def sb = java.lang.StringBuilder("x")
 def bad = sb + 1
 ```
 
-```error
-Not a number: sb
+```diagnostic
+error[E0208]: Not a number: sb
+  --> <input>:12:11
+   |
+12 | def bad = sb + 1
+   |           ^^
 ```
 
 ## Union of instances with missing plus method fails binary addition
@@ -58,8 +62,12 @@ Not a number: sb
 def f = fn (x: PlusOnly | Plain) -> ( x + 1 )
 ```
 
-```error
-No such member: plus
+```diagnostic
+error[E0210]: No such member: plus
+  --> <input>:11:39
+   |
+11 | def f = fn (x: PlusOnly | Plain) -> ( x + 1 )
+   |                                       ^^^^^
 ```
 
 ## Union of instances with missing neg method fails unary negation
@@ -69,8 +77,12 @@ No such member: plus
 def f = fn (x: PlusOnly | Plain) -> ( -x )
 ```
 
-```error
-No such member: neg
+```diagnostic
+error[E0210]: No such member: neg
+  --> <input>:11:39
+   |
+11 | def f = fn (x: PlusOnly | Plain) -> ( -x )
+   |                                       ^^
 ```
 
 ## Comparable Java values and bottom-type comparison
@@ -109,8 +121,12 @@ assert(dead2(false) == 1 and dead3(false) == 2)
 def f = fn (a: java.math.BigInteger, b: string) -> ( a < b )
 ```
 
-```error
-Not comparable: a and b
+```diagnostic
+error[E0232]: Not comparable: a and b
+  --> <input>:11:54
+   |
+11 | def f = fn (a: java.math.BigInteger, b: string) -> ( a < b )
+   |                                                      ^^^^^
 ```
 
 ## Non-Comparable Java objects are not comparable
@@ -120,8 +136,12 @@ Not comparable: a and b
 def f = fn (a: java.lang.Object, b: java.lang.Object) -> ( a < b )
 ```
 
-```error
-Not comparable: a and b
+```diagnostic
+error[E0232]: Not comparable: a and b
+  --> <input>:11:60
+   |
+11 | def f = fn (a: java.lang.Object, b: java.lang.Object) -> ( a < b )
+   |                                                            ^^^^^
 ```
 
 ## Narrowing prefers more specific type across conjunctive is checks
@@ -138,9 +158,18 @@ def f = fn (x: any): int -> (
 assert(f(Item(3)) == 15)
 ```
 
-```stderr
-Warning: Redundant type test: Sub is always Base
-Warning: Redundant type test: Base is always Base
+```diagnostic
+warning[W0004]: Redundant type test: Sub is always Base
+  --> <input>:12:29
+   |
+12 |     def a = if x is Sub and x is Base then ( x.sub() ) else ( 0 )
+   |                             ^^^^^^^^^ always true
+
+warning[W0004]: Redundant type test: Base is always Base
+  --> <input>:14:30
+   |
+14 |     def c = if x is Base and x is Base then ( x.id() ) else ( 0 )
+   |                              ^^^^^^^^^ always true
 ```
 
 ## Narrowing parenthesized expressions, parenthesized null, and always-null variables
@@ -171,8 +200,12 @@ def f = fn (y: Base, s: Sub): int -> (
 assert(f(Item(2), Item(3)) == 7)
 ```
 
-```stderr
-Warning: Redundant type test: Sub is always Base
+```diagnostic
+warning[W0004]: Redundant type test: Sub is always Base
+  --> <input>:12:17
+   |
+12 |     def r5 = if s is Base then ( s.id() ) else ( 0 )
+   |                 ^^^^^^^^^ always true
 ```
 
 ## Narrowing for-loop variables, catch variables, and assigned-local skipping in nested objects
@@ -203,6 +236,10 @@ def bad = fn volatile (): int -> ( if x != null then ( x + 1 ) else ( 0 ) )
 x = null
 ```
 
-```error
-Not a number: x
+```diagnostic
+error[E0208]: Not a number: x
+  --> <input>:12:56
+   |
+12 | def bad = fn volatile (): int -> ( if x != null then ( x + 1 ) else ( 0 ) )
+   |                                                        ^
 ```

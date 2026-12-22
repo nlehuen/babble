@@ -377,8 +377,12 @@ Range step must be positive: 0
 def r = 1..10.step(5)
 ```
 
-```error
-No such member: step. Parenthesize the range: (1..10).step(5)
+```diagnostic
+error[E0210]: No such member: step. Parenthesize the range: (1..10).step(5)
+  --> <input>:16:12
+   |
+16 | def r = 1..10.step(5)
+   |            ^^^^^^^^^^
 ```
 
 ## Iterating over a non-discrete double range is a static error
@@ -388,8 +392,12 @@ No such member: step. Parenthesize the range: (1..10).step(5)
 for x in 0.0..1.0 do ( assert(x >= 0.0) )
 ```
 
-```error
-Not iterable: range of double is not discrete
+```diagnostic
+error[E0230]: Not iterable: range of double is not discrete
+  --> <input>:16:10
+   |
+16 | for x in 0.0..1.0 do ( assert(x >= 0.0) )
+   |          ^^^^^^^^
 ```
 
 ## Calling .step on a non-discrete double range is a static error
@@ -399,8 +407,12 @@ Not iterable: range of double is not discrete
 def r = (0.0..1.0).step(2)
 ```
 
-```error
-Not iterable: range of double is not discrete
+```diagnostic
+error[E0230]: Not iterable: range of double is not discrete
+  --> <input>:16:9
+   |
+16 | def r = (0.0..1.0).step(2)
+   |         ^^^^^^^^^^^^^^^
 ```
 
 ## Calling .reversed on a non-discrete string range is a static error
@@ -410,8 +422,12 @@ Not iterable: range of double is not discrete
 def r = ("a".."z").reversed()
 ```
 
-```error
-Not iterable: range of string is not discrete
+```diagnostic
+error[E0230]: Not iterable: range of string is not discrete
+  --> <input>:16:9
+   |
+16 | def r = ("a".."z").reversed()
+   |         ^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Function-local counted int loops with non-negative and signed starts
@@ -493,9 +509,30 @@ def safeDiv = fn (c: bool): long -> (
 assert(safeDiv(true) == 3L)
 ```
 
-```stderr
-Warning: Division by zero: always throws java.lang.ArithmeticException
-Warning: Modulo by zero: always throws java.lang.ArithmeticException
-Warning: Division by zero: always throws java.lang.ArithmeticException
-Warning: Modulo by zero: always throws java.lang.ArithmeticException
+<!-- # QUESTIONABLE: Division/modulo by zero is misclassified as W0004 (Redundant null check or always-true type test) -->
+
+```diagnostic
+warning[W0004]: Division by zero: always throws java.lang.ArithmeticException
+  --> <input>:17:37
+   |
+17 |     def a = if c then ( 1 ) else ( (1 // 0) + (1 % 0) )
+   |                                     ^^^^^^
+
+warning[W0004]: Modulo by zero: always throws java.lang.ArithmeticException
+  --> <input>:17:48
+   |
+17 |     def a = if c then ( 1 ) else ( (1 // 0) + (1 % 0) )
+   |                                                ^^^^^
+
+warning[W0004]: Division by zero: always throws java.lang.ArithmeticException
+  --> <input>:18:38
+   |
+18 |     def b = if c then ( 2L ) else ( (1L // 0L) + (1L % 0L) )
+   |                                      ^^^^^^^^
+
+warning[W0004]: Modulo by zero: always throws java.lang.ArithmeticException
+  --> <input>:18:51
+   |
+18 |     def b = if c then ( 2L ) else ( (1L // 0L) + (1L % 0L) )
+   |                                                   ^^^^^^^
 ```

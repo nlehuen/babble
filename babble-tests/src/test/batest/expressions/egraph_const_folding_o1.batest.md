@@ -15,10 +15,24 @@ def f = fn (x: int, y: long): int -> (
 assert(f(5, 8L) == 63)
 ```
 
-```stderr
-Warning: Self-comparison using '==' ('x+1')
-Warning: Self-comparison using '<=' ('x+1')
-Warning: Self-comparison using '>=' ('x+2')
+```diagnostic
+warning[W0013]: Self-comparison using '==' ('x+1')
+  --> <input>:2:17
+   |
+ 2 |     def a = (if (x + 1) == (x + 1) then (1) else (0)) + (if (x + 1) != (x + 2) then (2) else (0))
+   |                 ^^^^^^^^^^^^^^^^^^ both sides of '==' are identical
+
+warning[W0013]: Self-comparison using '<=' ('x+1')
+  --> <input>:3:60
+   |
+ 3 |     def b = (if (x + 1) < (x + 2) then (4) else (0)) + (if (x + 1) <= (x + 1) then (8) else (0))
+   |                                                            ^^^^^^^^^^^^^^^^^^ both sides of '<=' are identical
+
+warning[W0013]: Self-comparison using '>=' ('x+2')
+  --> <input>:4:61
+   |
+ 4 |     def c = (if (x + 2) > (x + 1) then (16) else (0)) + (if (x + 2) >= (x + 2) then (32) else (0))
+   |                                                             ^^^^^^^^^^^^^^^^^^ both sides of '>=' are identical
 ```
 
 ## False cancellation comparisons and `long` comparisons
@@ -34,9 +48,18 @@ def f = fn (x: int, y: long): int -> (
 assert(f(5, 8L) == 60)
 ```
 
-```stderr
-Warning: Self-comparison using '!=' ('x+1')
-Warning: Self-comparison using '==' ('y+1L')
+```diagnostic
+warning[W0013]: Self-comparison using '!=' ('x+1')
+  --> <input>:2:61
+   |
+ 2 |     def a = (if (x + 1) == (x + 2) then (1) else (0)) + (if (x + 1) != (x + 1) then (2) else (0))
+   |                                                             ^^^^^^^^^^^^^^^^^^ both sides of '!=' are identical
+
+warning[W0013]: Self-comparison using '==' ('y+1L')
+  --> <input>:3:17
+   |
+ 3 |     def b = (if (y + 1L) == (y + 1L) then (4) else (0)) + (if (y + 1L) != (y + 2L) then (8) else (0))
+   |                 ^^^^^^^^^^^^^^^^^^^^ both sides of '==' are identical
 ```
 
 ## Long `<=` and `>=` and reverse-ordered cancellation comparisons
@@ -52,9 +75,18 @@ def f = fn (x: int, y: long): int -> (
 assert(f(5, 8L) == 48)
 ```
 
-```stderr
-Warning: Self-comparison using '<=' ('y+1L')
-Warning: Self-comparison using '>=' ('y+2L')
+```diagnostic
+warning[W0013]: Self-comparison using '<=' ('y+1L')
+  --> <input>:4:17
+   |
+ 4 |     def c = (if (y + 1L) <= (y + 1L) then (16) else (0)) + (if (y + 2L) >= (y + 2L) then (32) else (0))
+   |                 ^^^^^^^^^^^^^^^^^^^^ both sides of '<=' are identical
+
+warning[W0013]: Self-comparison using '>=' ('y+2L')
+  --> <input>:4:64
+   |
+ 4 |     def c = (if (y + 1L) <= (y + 1L) then (16) else (0)) + (if (y + 2L) >= (y + 2L) then (32) else (0))
+   |                                                                ^^^^^^^^^^^^^^^^^^^^ both sides of '>=' are identical
 ```
 
 ## Reassociated bitwise, shift, add, sub, and mul folding on `int` and `long`

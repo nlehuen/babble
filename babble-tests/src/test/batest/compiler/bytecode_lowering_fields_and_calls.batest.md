@@ -430,9 +430,20 @@ def run = fn (): int -> ( def a = Box(4); def b = move(a); b.v )
 assert(t == null and run() == 4)
 ```
 
-```stderr
-Warning: Empty 'catch' block silently swallows exceptions
-Warning: try block cannot throw; catch clause is unreachable
+```diagnostic
+warning[W0005]: try block cannot throw; catch clause is unreachable
+  --> <input>:4:22
+   |
+ 4 | def t: any? = try () catch _ ()
+   |                      ^^^^^^^^^^
+
+warning[W0015]: Empty 'catch' block silently swallows exceptions
+  --> <input>:4:22
+   |
+ 4 | def t: any? = try () catch _ ()
+   |                      ^^^^^^^^^^ swallows caught exception silently
+   |
+   = help: document why the exception is ignored with a '#' comment inside the block or call 'discard(...)'
 ```
 
 ```hir

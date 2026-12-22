@@ -144,8 +144,12 @@ def BadI = interface extends java.lang.Runnable (
 )
 ```
 
-```error
-noSuchJavaMethod is not a member of BadI
+```diagnostic
+error[E0210]: noSuchJavaMethod is not a member of BadI
+  --> <input>:13:29
+   |
+13 |     def helper = fn () -> ( this.noSuchJavaMethod() )
+   |                             ^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Interface alias, parenthesized implements, and javax interface
@@ -167,8 +171,14 @@ assert(C1().tag() == "a" and C2().tag() == "b" and not C3().isDestroyed())
 def C = class () implements BaseI | OvBase
 ```
 
-```error
-implements needs a statically known interface
+<!-- # QUESTIONABLE: Diagnostic span omits column number (line-only) and highlights the entire line -->
+
+```diagnostic
+error[E0122]: implements needs a statically known interface
+  --> <input>:12
+   |
+12 | def C = class () implements BaseI | OvBase
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## implements rejects nullable interface type
@@ -178,8 +188,14 @@ implements needs a statically known interface
 def C = class () implements BaseI?
 ```
 
-```error
-implements needs a statically known interface
+<!-- # QUESTIONABLE: Diagnostic span omits column number (line-only) and highlights the entire line -->
+
+```diagnostic
+error[E0122]: implements needs a statically known interface
+  --> <input>:12
+   |
+12 | def C = class () implements BaseI?
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## implements rejects parenthesized nullable interface type
@@ -189,8 +205,14 @@ implements needs a statically known interface
 def C = class () implements (BaseI)?
 ```
 
-```error
-implements needs a statically known interface
+<!-- # QUESTIONABLE: Diagnostic span omits column number (line-only) and highlights the entire line -->
+
+```diagnostic
+error[E0122]: implements needs a statically known interface
+  --> <input>:12
+   |
+12 | def C = class () implements (BaseI)?
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## implements rejects function type
@@ -200,8 +222,14 @@ implements needs a statically known interface
 def C = class () implements fn (): int
 ```
 
-```error
-implements needs a statically known interface
+<!-- # QUESTIONABLE: Diagnostic span omits column number (line-only) and highlights the entire line -->
+
+```diagnostic
+error[E0122]: implements needs a statically known interface
+  --> <input>:12
+   |
+12 | def C = class () implements fn (): int
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## implements rejects reassigned interface variable
@@ -213,8 +241,14 @@ I = OvBase
 def C = class () implements I
 ```
 
-```error
-implements needs a statically known interface
+<!-- # QUESTIONABLE: Diagnostic span omits column number (line-only) and highlights the entire line -->
+
+```diagnostic
+error[E0122]: implements needs a statically known interface
+  --> <input>:14
+   |
+14 | def C = class () implements I
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## implements rejects parameter name
@@ -224,8 +258,14 @@ implements needs a statically known interface
 def mk = fn (x: any) -> ( class () implements x )
 ```
 
-```error
-implements needs a statically known interface
+<!-- # QUESTIONABLE: Diagnostic span omits column number (line-only) and highlights the entire line -->
+
+```diagnostic
+error[E0122]: implements needs a statically known interface
+  --> <input>:12
+   |
+12 | def mk = fn (x: any) -> ( class () implements x )
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## implements rejects unknown Java interface
@@ -235,8 +275,14 @@ implements needs a statically known interface
 def C = class () implements java.NoSuchIface
 ```
 
-```error
-implements needs a statically known interface
+<!-- # QUESTIONABLE: Diagnostic span omits column number (line-only) and highlights the entire line -->
+
+```diagnostic
+error[E0122]: implements needs a statically known interface
+  --> <input>:12
+   |
+12 | def C = class () implements java.NoSuchIface
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Variadic Babble method satisfies Java interface arity
@@ -259,8 +305,14 @@ def R = class () implements java.lang.Runnable (
 )
 ```
 
-```error
-R.run takes at least 2 arguments, but Runnable.run() passes 0
+<!-- # QUESTIONABLE: Diagnostic span omits column number (line-only) and highlights the entire line -->
+
+```diagnostic
+error[E0220]: R.run takes at least 2 arguments, but Runnable.run() passes 0
+  --> <input>:13
+   |
+13 |     def run = fn (a: any?, b: any?, xs: any?...) -> ( () )
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Optional-param Babble method fails Java interface arity with range wording
@@ -272,8 +324,14 @@ def R = class () implements java.lang.Runnable (
 )
 ```
 
-```error
-R.run takes 1 to 2 arguments, but Runnable.run() passes 0
+<!-- # QUESTIONABLE: Diagnostic span omits column number (line-only) and highlights the entire line -->
+
+```diagnostic
+error[E0220]: R.run takes 1 to 2 arguments, but Runnable.run() passes 0
+  --> <input>:13
+   |
+13 |     def run = fn (a: any?, b: any? = 1) -> ( () )
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Qualified super call to undeclared member reports No default
@@ -285,8 +343,12 @@ def C = class () implements BaseI (
 )
 ```
 
-```error
-No default missing to call
+```diagnostic
+error[E0122]: No default missing to call
+  --> <input>:13:34
+   |
+13 |     def tag = fn (): string -> ( super(BaseI).missing() )
+   |                                  ^^^^^^^^^^^^
 ```
 
 ## Safe navigation on super is rejected
@@ -298,8 +360,12 @@ def C = class () implements BaseI (
 )
 ```
 
-```error
-super must be called directly
+```diagnostic
+error[E0106]: super must be called directly
+  --> <input>:13:34
+   |
+13 |     def tag = fn (): string -> ( super?.greet() )
+   |                                  ^^^^^
 ```
 
 ## super inside a class field initializer is rejected
@@ -312,8 +378,12 @@ def C = class () implements BaseI (
 )
 ```
 
-```error
-super outside of a method
+```diagnostic
+error[E0106]: super outside of a method
+  --> <input>:14:13
+   |
+14 |     def x = super.greet()
+   |             ^^^^^
 ```
 
 ## super inside a static method is rejected
@@ -327,8 +397,12 @@ def C = class () implements BaseI (
 )
 ```
 
-```error
-super outside of a method
+```diagnostic
+error[E0106]: super outside of a method
+  --> <input>:15:34
+   |
+15 |     def bad = fn (): string -> ( super.greet() )
+   |                                  ^^^^^
 ```
 
 ## Record body field read via this, static block this, param default shadowing, and kw-only class param
@@ -355,8 +429,14 @@ def R = record (x: int) (
 )
 ```
 
-```error
-this cannot escape a value class under construction
+<!-- # QUESTIONABLE: Diagnostic span omits column number (line-only) and highlights the entire line -->
+
+```diagnostic
+error[E0106]: this cannot escape a value class under construction
+  --> <input>:14
+   |
+14 |     def y = this.helper()
+   |     ^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Required class parameter after optional positional parameter is rejected
@@ -366,8 +446,14 @@ this cannot escape a value class under construction
 def Bad = class (def a: int = 1, def b: int)
 ```
 
-```error
-Required parameter after an optional one: b
+<!-- # QUESTIONABLE: Diagnostic span omits column number (line-only) and highlights the entire line -->
+
+```diagnostic
+error[E0220]: Required parameter after an optional one: b
+  --> <input>:12
+   |
+12 | def Bad = class (def a: int = 1, def b: int)
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Nested overload expression in class method
@@ -389,8 +475,14 @@ def BadI = interface (
 )
 ```
 
-```error
-An interface default must be a function literal: f
+<!-- # QUESTIONABLE: Diagnostic span omits column number (line-only) and highlights the entire line -->
+
+```diagnostic
+error[E0201]: An interface default must be a function literal: f
+  --> <input>:14
+   |
+14 |     def f = overload(overload(g), fn (s: string): int -> ( 0 ))
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Private member on immediately-invoked class literal is rejected statically
@@ -400,8 +492,12 @@ An interface default must be a function literal: f
 (class () ( private def secret = 1 ))().secret
 ```
 
-```error
-secret is private
+```diagnostic
+error[E0211]: secret is private
+  --> <input>:12:1
+   |
+12 | (class () ( private def secret = 1 ))().secret
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Deep alias chain beyond staticClassOf depth still enforces privacy
@@ -414,8 +510,12 @@ def a5 = a4; def a6 = a5; def a7 = a6; def a8 = a7; def a9 = a8
 a9.secret
 ```
 
-```error
-secret is private
+```diagnostic
+error[E0211]: secret is private
+  --> <input>:15:1
+   |
+15 | a9.secret
+   | ^^^^^^^^^
 ```
 
 ## Spread into borrowed and shared int rest parameters

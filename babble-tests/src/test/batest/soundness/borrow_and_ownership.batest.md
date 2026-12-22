@@ -38,8 +38,12 @@ def test = fn volatile (): string -> (
 test()
 ```
 
-```error
-Cannot move xs: variable is not unique (captured by a live closure)
+```diagnostic
+error[E0312]: Cannot move xs: variable is not unique (captured by a live closure)
+  --> <input>:19:27
+   |
+19 |     def ys = consume(move(xs))
+   |                           ^^
 ```
 
 ## Closure capturing unique parameter invalidates uniqueness before move
@@ -53,8 +57,12 @@ def bad = fn volatile (xs: mut unique list of int): int -> (
 )
 ```
 
-```error
-Cannot move xs: variable is not unique (captured by a live closure)
+```diagnostic
+error[E0312]: Cannot move xs: variable is not unique (captured by a live closure)
+  --> <input>:18:27
+   |
+18 |     def ys = consume(move(xs))
+   |                           ^^
 ```
 
 ## Closure capturing already-moved unique local is rejected
@@ -69,8 +77,12 @@ def bad = fn volatile (): int -> (
 )
 ```
 
-```error
-Use of moved variable xs
+```diagnostic
+error[E0305]: Use of moved variable xs
+  --> <input>:19:13
+   |
+19 |     def f = fn volatile (): int -> (xs.size())
+   |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Object capturing unique local invalidates uniqueness before move
@@ -85,8 +97,12 @@ def bad = fn volatile (): int -> (
 )
 ```
 
-```error
-Cannot move xs: variable is not unique (reaches a shared mutable value)
+```diagnostic
+error[E0312]: Cannot move xs: variable is not unique (reaches a shared mutable value)
+  --> <input>:19:27
+   |
+19 |     def ys = consume(move(xs))
+   |                           ^^
 ```
 
 ## Local class capturing unique local invalidates uniqueness before move
@@ -102,8 +118,12 @@ def bad = fn volatile (): int -> (
 )
 ```
 
-```error
-Cannot move xs: variable is not unique (reaches a non-unique value)
+```diagnostic
+error[E0312]: Cannot move xs: variable is not unique (reaches a non-unique value)
+  --> <input>:20:27
+   |
+20 |     def ys = consume(move(xs))
+   |                           ^^
 ```
 
 ## Freeze after closure captures unique local is rejected
@@ -118,8 +138,12 @@ def bad = fn volatile (): int -> (
 )
 ```
 
-```error
-Cannot move xs: variable is not unique (captured by a live closure)
+```diagnostic
+error[E0312]: Cannot move xs: variable is not unique (captured by a live closure)
+  --> <input>:19:26
+   |
+19 |     def fr = freeze(move(xs))
+   |                          ^^
 ```
 
 ## Frame-local closure updating local var and local list mutation remain pure
@@ -143,8 +167,12 @@ def outer = list of (mut list of int) (inner)
 mutateBoth(outer.get(0), outer.get(0))
 ```
 
-```error
-Exclusivity error: mut target outer.get(0) aliases argument outer.get(0)
+```diagnostic
+error[E0306]: Exclusivity error: mut target outer.get(0) aliases argument outer.get(0)
+  --> <input>:18:26
+   |
+18 | mutateBoth(outer.get(0), outer.get(0))
+   |                          ^^^^^^^^^^^^
 ```
 
 ## Passing list.get(0) alongside stored inner element fails exclusivity
@@ -156,8 +184,12 @@ def outer = list of (mut list of int) (inner)
 mutateBoth(outer.get(0), inner)
 ```
 
-```error
-Exclusivity error: mut target outer.get(0) aliases argument inner
+```diagnostic
+error[E0306]: Exclusivity error: mut target outer.get(0) aliases argument inner
+  --> <input>:18:26
+   |
+18 | mutateBoth(outer.get(0), inner)
+   |                          ^^^^^
 ```
 
 ## Passing list.get(0) and list.get(1) fails when same inner element was stored twice
@@ -169,8 +201,12 @@ def outer = list of (mut list of int) (inner, inner)
 mutateBoth(outer.get(0), outer.get(1))
 ```
 
-```error
-Exclusivity error: mut target outer.get(0) aliases argument outer.get(1)
+```diagnostic
+error[E0306]: Exclusivity error: mut target outer.get(0) aliases argument outer.get(1)
+  --> <input>:18:26
+   |
+18 | mutateBoth(outer.get(0), outer.get(1))
+   |                          ^^^^^^^^^^^^
 ```
 
 ## Passing aliased array.get(0) twice fails exclusivity
@@ -181,8 +217,12 @@ def arr = (array of mut Box).of(Box(0), Box(1))
 swap(arr.get(0), arr.get(0))
 ```
 
-```error
-Exclusivity error: mut target arr.get(0) aliases argument arr.get(0)
+```diagnostic
+error[E0306]: Exclusivity error: mut target arr.get(0) aliases argument arr.get(0)
+  --> <input>:17:18
+   |
+17 | swap(arr.get(0), arr.get(0))
+   |                  ^^^^^^^^^^
 ```
 
 ## Passing array.get with dynamic indices i and j fails exclusivity
@@ -195,8 +235,12 @@ def bad = fn (i: int, j: int) -> (
 )
 ```
 
-```error
-Exclusivity error: mut target arr.get(i) aliases argument arr.get(j)
+```diagnostic
+error[E0306]: Exclusivity error: mut target arr.get(i) aliases argument arr.get(j)
+  --> <input>:18:22
+   |
+18 |     swap(arr.get(i), arr.get(j))
+   |                      ^^^^^^^^^^
 ```
 
 ## Passing aliased map.get twice fails exclusivity
@@ -207,8 +251,12 @@ def m = map of (string, mut Box) (entry("k", Box(1)))
 swap(m.get("k")!, m.get("k")!)
 ```
 
-```error
-Exclusivity error: mut target m.get("k")! aliases argument m.get("k")!
+```diagnostic
+error[E0306]: Exclusivity error: mut target m.get("k")! aliases argument m.get("k")!
+  --> <input>:17:19
+   |
+17 | swap(m.get("k")!, m.get("k")!)
+   |                   ^^^^^^^^^^^
 ```
 
 ## Passing overlapping subList and reversed views fails exclusivity
@@ -221,8 +269,12 @@ def rev = xs.reversed()
 mutateBoth(sub, rev)
 ```
 
-```error
-Exclusivity error: mut target sub aliases argument rev
+```diagnostic
+error[E0306]: Exclusivity error: mut target sub aliases argument rev
+  --> <input>:19:17
+   |
+19 | mutateBoth(sub, rev)
+   |                 ^^^
 ```
 
 ## Passing conditional branch alias alongside one branch fails exclusivity
@@ -235,8 +287,12 @@ def bad = fn (cond: bool, a: mut Box, b: mut Box) -> (
 )
 ```
 
-```error
-Exclusivity error: mut target c aliases argument a
+```diagnostic
+error[E0306]: Exclusivity error: mut target c aliases argument a
+  --> <input>:18:13
+   |
+18 |     swap(c, a)
+   |             ^
 ```
 
 ## Passing return-through-borrow identity alongside original fails exclusivity
@@ -248,8 +304,12 @@ def xs = list of int (1)
 mutateBoth(id(xs), xs)
 ```
 
-```error
-Exclusivity error: mut target id(xs) aliases argument xs
+```diagnostic
+error[E0306]: Exclusivity error: mut target id(xs) aliases argument xs
+  --> <input>:18:20
+   |
+18 | mutateBoth(id(xs), xs)
+   |                    ^^
 ```
 
 ## Distinct constant indices on fresh array elements remain allowed
@@ -270,8 +330,12 @@ def p = Pair(b, b)
 swap(p.a, p.b)
 ```
 
-```error
-Exclusivity error: mut target p.a aliases argument p.b
+```diagnostic
+error[E0306]: Exclusivity error: mut target p.a aliases argument p.b
+  --> <input>:19:11
+   |
+19 | swap(p.a, p.b)
+   |           ^^^
 ```
 
 ## Record field aliasing an outer mutable local must fail exclusivity against that local
@@ -284,8 +348,12 @@ def p = Pair(b, Box(2))
 swap(p.a, b)
 ```
 
-```error
-Exclusivity error: mut target p.a aliases argument b
+```diagnostic
+error[E0306]: Exclusivity error: mut target p.a aliases argument b
+  --> <input>:19:11
+   |
+19 | swap(p.a, b)
+   |           ^
 ```
 
 ## Mutating class fields to alias the same mutable local must fail exclusivity
@@ -300,8 +368,12 @@ p.b = b
 swap(p.a, p.b)
 ```
 
-```error
-Exclusivity error: mut target p.a aliases argument p.b
+```diagnostic
+error[E0306]: Exclusivity error: mut target p.a aliases argument p.b
+  --> <input>:21:11
+   |
+21 | swap(p.a, p.b)
+   |           ^^^
 ```
 
 ## Disjoint record fields from fresh or distinct boxes remain allowed
@@ -331,8 +403,12 @@ def b = Box(1)
 run(fn volatile (): int -> (b.x), b)
 ```
 
-```error
-Exclusivity error: mut target b aliases argument fnvolatile():int->(b.x)
+```diagnostic
+error[E0302]: Exclusivity error: mut target b aliases argument fnvolatile():int->(b.x)
+  --> <input>:23:35
+   |
+23 | run(fn volatile (): int -> (b.x), b)
+   |                                   ^
 ```
 
 ## Closure mutating a mutable local must fail exclusivity alongside mut borrow of same local
@@ -348,8 +424,12 @@ def b = Box(0)
 run(fn io () -> (b.x = 99), b)
 ```
 
-```error
-Exclusivity error: mut target b aliases argument fnio()->(b.x=99)
+```diagnostic
+error[E0306]: Exclusivity error: mut target b aliases argument fnio()->(b.x=99)
+  --> <input>:22:29
+   |
+22 | run(fn io () -> (b.x = 99), b)
+   |                             ^
 ```
 
 ## Local closure variable capturing mutable local fails exclusivity inside function
@@ -368,8 +448,12 @@ def bad = fn io (): int -> (
 bad()
 ```
 
-```error
-Exclusivity error: mut target b aliases argument reader
+```diagnostic
+error[E0306]: Exclusivity error: mut target b aliases argument reader
+  --> <input>:23:17
+   |
+23 |     run(reader, b)
+   |                 ^
 ```
 
 ## Closure capturing a disjoint mutable local remains allowed alongside mut borrow
@@ -397,8 +481,12 @@ case is list(_, ...def tail) then (swap(tail.get(0), xs.get(1)))
 else ()
 ```
 
-```error
-Exclusivity error: mut target tail.get(0) aliases argument xs.get(1)
+```diagnostic
+error[E0306]: Exclusivity error: mut target tail.get(0) aliases argument xs.get(1)
+  --> <input>:18:54
+   |
+18 | case is list(_, ...def tail) then (swap(tail.get(0), xs.get(1)))
+   |                                                      ^^^^^^^^^
 ```
 
 ## Array match rest slice element must fail exclusivity against original array element
@@ -411,8 +499,12 @@ case is array(_, ...def tail) then (swap(tail.get(0), arr.get(1)))
 else ()
 ```
 
-```error
-Exclusivity error: mut target tail.get(0) aliases argument arr.get(1)
+```diagnostic
+error[E0306]: Exclusivity error: mut target tail.get(0) aliases argument arr.get(1)
+  --> <input>:18:55
+   |
+18 | case is array(_, ...def tail) then (swap(tail.get(0), arr.get(1)))
+   |                                                       ^^^^^^^^^^
 ```
 
 ## Freezing a borrowed mutable-element list match rest slice must be rejected
@@ -426,8 +518,18 @@ case is list(_, ...def tail) then (freeze(move(tail)))
 else (null)
 ```
 
-```error
-Cannot freeze mut shared value: value must be mut unique
+```diagnostic
+error[E0312]: Cannot freeze mut shared value: value must be mut unique
+  --> <input>:19:43
+   |
+19 | case is list(_, ...def tail) then (freeze(move(tail)))
+   |                                           ^^^^^^^^^^
+
+error[E0312]: Cannot move tail: variable is not unique (mut shared)
+  --> <input>:19:48
+   |
+19 | case is list(_, ...def tail) then (freeze(move(tail)))
+   |                                                ^^^^
 ```
 
 ## View of fresh Optional holding a live local must not be unique
@@ -442,8 +544,18 @@ def t = fn (): string -> (
 )
 ```
 
-```error
-Cannot pass const shared value to mut unique parameter
+```diagnostic
+error[E0312]: Cannot pass const shared value to mut unique parameter
+  --> <input>:19:18
+   |
+19 |     def c = addL(java.util.Optional.of(a).get())
+   |                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[E0201]: Cannot implicitly freeze named binding a; use freeze(move(a))
+  --> <input>:19:40
+   |
+19 |     def c = addL(java.util.Optional.of(a).get())
+   |                                        ^
 ```
 
 ## Record field of a view of a fresh Optional must not be unique
@@ -459,8 +571,18 @@ def t = fn (): string -> (
 )
 ```
 
-```error
-Cannot pass const shared value to mut unique parameter
+```diagnostic
+error[E0312]: Cannot pass const shared value to mut unique parameter
+  --> <input>:20:18
+   |
+20 |     def c = addL(java.util.Optional.of(R(a)).orElseThrow().xs)
+   |                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[E0201]: Cannot implicitly freeze named binding a; use freeze(move(a))
+  --> <input>:20:42
+   |
+20 |     def c = addL(java.util.Optional.of(R(a)).orElseThrow().xs)
+   |                                          ^
 ```
 
 ## View returning its argument must not be unique
@@ -476,8 +598,12 @@ def t = fn (): string -> (
 )
 ```
 
-```error
-Cannot pass const borrowed value to mut unique parameter
+```diagnostic
+error[E0306]: Cannot pass const borrowed value to mut unique parameter
+  --> <input>:20:18
+   |
+20 |     def c = addL(e.orElse(a))
+   |                  ^^^^^^^^^^^
 ```
 
 ## View of a fresh Optional of a fresh list demotes to stored shared capability
@@ -504,8 +630,12 @@ def b = OpBox(0)
 println(b + b)
 ```
 
-```error
-Exclusivity error: mut target b aliases argument b
+```diagnostic
+error[E0306]: Exclusivity error: mut target b aliases argument b
+  --> <input>:23:13
+   |
+23 | println(b + b)
+   |             ^
 ```
 
 ## Passing container holding mutable object alongside that object must fail mut exclusivity
@@ -522,8 +652,12 @@ def h = Holder(b)
 println(collide(h, b))
 ```
 
-```error
-Exclusivity error: mut target h aliases argument b
+```diagnostic
+error[E0306]: Exclusivity error: mut target h aliases argument b
+  --> <input>:23:20
+   |
+23 | println(collide(h, b))
+   |                    ^
 ```
 
 ## Self-recursive mut method calling recurse(this, ...) must fail mut exclusivity
@@ -546,8 +680,12 @@ def b = RecBox(0)
 println(a.aliasSelf(b, 1))
 ```
 
-```error
-Exclusivity error: mut target this aliases argument this
+```diagnostic
+error[E0306]: Exclusivity error: mut target this aliases argument this
+  --> <input>:23:21
+   |
+23 |             recurse(this, depth - 1)
+   |                     ^^^^
 ```
 
 ## For loop variable over a list holding b aliases b for mut exclusivity
@@ -561,8 +699,12 @@ def t = fn io (): int -> (
 )
 ```
 
-```error
-Exclusivity error: mut target y aliases argument b
+```diagnostic
+error[E0306]: Exclusivity error: mut target y aliases argument b
+  --> <input>:18:46
+   |
+18 |     for y in list of mut Box (b) do (swap(y, b))
+   |                                              ^
 ```
 
 ## For loop variable over an array holding b aliases b for mut exclusivity
@@ -576,8 +718,12 @@ def t = fn io (): int -> (
 )
 ```
 
-```error
-Exclusivity error: mut target y aliases argument b
+```diagnostic
+error[E0306]: Exclusivity error: mut target y aliases argument b
+  --> <input>:18:51
+   |
+18 |     for y in (array of mut Box).of(b) do (swap(y, b))
+   |                                                   ^
 ```
 
 ## Match binding destructuring a list holding b aliases b for mut exclusivity
@@ -590,8 +736,12 @@ def t = fn io (): int -> (
 )
 ```
 
-```error
-Exclusivity error: mut target y aliases argument b
+```diagnostic
+error[E0306]: Exclusivity error: mut target y aliases argument b
+  --> <input>:18:65
+   |
+18 |     match list of mut Box (b) case is list(def y) then (swap(y, b); 1) else (0)
+   |                                                                 ^
 ```
 
 ## Local closure returning the captured b aliases b for mut exclusivity
@@ -606,8 +756,12 @@ def t = fn io (): int -> (
 )
 ```
 
-```error
-Exclusivity error: mut target get() aliases argument b
+```diagnostic
+error[E0306]: Exclusivity error: mut target get() aliases argument b
+  --> <input>:19:17
+   |
+19 |     swap(get(), b)
+   |                 ^
 ```
 
 ## Local closure returning an element of a captured list aliases that element
@@ -623,8 +777,12 @@ def t = fn io (): int -> (
 )
 ```
 
-```error
-Exclusivity error: mut target first() aliases argument b
+```diagnostic
+error[E0306]: Exclusivity error: mut target first() aliases argument b
+  --> <input>:20:19
+   |
+20 |     swap(first(), b)
+   |                   ^
 ```
 
 ## Loops, matches and closures over unrelated boxes stay allowed
@@ -653,8 +811,12 @@ def t = fn (c: bool): string -> (
 )
 ```
 
-```error
-Cannot move a: variable is not unique (reaches a shared mutable value)
+```diagnostic
+error[E0312]: Cannot move a: variable is not unique (reaches a shared mutable value)
+  --> <input>:19:26
+   |
+19 |     def b = consume(move(a))
+   |                          ^
 ```
 
 ## Match arm yielding a unique local aliases it
@@ -669,8 +831,12 @@ def t = fn (n: int): string -> (
 )
 ```
 
-```error
-Cannot move a: variable is not unique (reaches a shared mutable value)
+```diagnostic
+error[E0312]: Cannot move a: variable is not unique (reaches a shared mutable value)
+  --> <input>:19:26
+   |
+19 |     def b = consume(move(a))
+   |                          ^
 ```
 
 ## Try body yielding a unique local aliases it
@@ -686,8 +852,12 @@ def t = fn (c: bool): string -> (
 )
 ```
 
-```error
-Cannot move a: variable is not unique (reaches a shared mutable value)
+```diagnostic
+error[E0312]: Cannot move a: variable is not unique (reaches a shared mutable value)
+  --> <input>:20:26
+   |
+20 |     def b = consume(move(a))
+   |                          ^
 ```
 
 ## Loop break value yielding a unique local aliases it
@@ -702,8 +872,18 @@ def t = fn (): string -> (
 )
 ```
 
-```error
-Argument for mut unique parameter xs must be unique, got mut shared
+```diagnostic
+error[E0312]: Argument for mut unique parameter xs must be unique, got mut shared
+  --> <input>:19:21
+   |
+19 |     def b = consume(move(a))
+   |                     ^^^^^^^
+
+error[E0312]: Cannot move a: variable is not unique (mut shared)
+  --> <input>:19:26
+   |
+19 |     def b = consume(move(a))
+   |                          ^
 ```
 
 ## Branch argument yielding a unique local aliases a later unique argument
@@ -717,8 +897,12 @@ def t = fn (c: bool): string -> (
 )
 ```
 
-```error
-Cannot move a: value is borrowed by an in-flight expression operand
+```diagnostic
+error[E0306]: Cannot move a: value is borrowed by an in-flight expression operand
+  --> <input>:19:53
+   |
+19 |     show(if c then (a) else (list(2)), consume(move(a)))
+   |                                                     ^
 ```
 
 ## Joining two unique locals or a unique local and a parameter aliases both
@@ -734,8 +918,12 @@ def t = fn (c: bool, p: list of int): string -> (
 )
 ```
 
-```error
-Cannot move o: variable is not unique (reaches a shared mutable value)
+```diagnostic
+error[E0312]: Cannot move o: variable is not unique (reaches a shared mutable value)
+  --> <input>:21:49
+   |
+21 |     string(x) + string(y) + string(consume(move(o)))
+   |                                                 ^
 ```
 
 ## Fresh branch values and a branch moving the local stay unique
@@ -782,8 +970,18 @@ def t = fn (): int -> (
 )
 ```
 
-```error
-Argument for mut unique parameter xs must be unique, got mut shared
+```diagnostic
+error[E0312]: Argument for mut unique parameter xs must be unique, got mut shared
+  --> <input>:21:13
+   |
+21 |     consume(viaField(LB(null))).size() + consume(viaList(s)).size()
+   |             ^^^^^^^^^^^^^^^^^^
+
+error[E0312]: Argument for mut unique parameter xs must be unique, got mut shared
+  --> <input>:21:50
+   |
+21 |     consume(viaField(LB(null))).size() + consume(viaList(s)).size()
+   |                                                  ^^^^^^^^^^
 ```
 
 ## A local stored into this is not a unique result
@@ -796,8 +994,12 @@ def H = class (var xs: mut list? of int) (
 def t = fn (): string -> (def h = H(null); def r = consume(h.mk()); string(h.xs) + string(r))
 ```
 
-```error
-Argument for mut unique parameter xs must be unique, got mut shared
+```diagnostic
+error[E0312]: Argument for mut unique parameter xs must be unique, got mut shared
+  --> <input>:19:60
+   |
+19 | def t = fn (): string -> (def h = H(null); def r = consume(h.mk()); string(h.xs) + string(r))
+   |                                                            ^^^^^^
 ```
 
 ## A local inside a fresh container that escapes is not a unique result
@@ -815,8 +1017,12 @@ def mk = fn (sink: mut list of mut LB): mut shared list of int -> (
 def t = fn (): string -> (def s = list of mut LB (); def r = consume(mk(s)); string(s.get(0).xs) + string(r))
 ```
 
-```error
-Argument for mut unique parameter xs must be unique, got mut shared
+```diagnostic
+error[E0312]: Argument for mut unique parameter xs must be unique, got mut shared
+  --> <input>:24:70
+   |
+24 | def t = fn (): string -> (def s = list of mut LB (); def r = consume(mk(s)); string(s.get(0).xs) + string(r))
+   |                                                                      ^^^^^
 ```
 
 ## Fresh results and immutable stores into a mut parameter stay unique
@@ -849,8 +1055,24 @@ def corruptFrozen = fn io (s: shared SelfIter): int -> (
 def _ = corruptFrozen(freeze(SelfIter(0)))
 ```
 
-```error
-Cannot transfer const borrowed to mut borrowed (return)
+```diagnostic
+error[E0306]: Cannot transfer const borrowed to mut borrowed (return)
+  --> <input>:17:50
+   |
+17 |     def iterator = fn (): mut Iterator of int -> (this)
+   |                                                  ^^^^^^
+
+error[E0303]: Cannot mutate parameter s (for loop iterator): mark parameter as mut s
+  --> <input>:23:14
+   |
+23 |     for x in s do (r = x)
+   |              ^
+
+error[E0312]: Cannot mutate const shared value via for loop
+  --> <input>:23:14
+   |
+23 |     for x in s do (r = x)
+   |              ^
 ```
 
 ## For loop over borrowed param must reject iterator() with shared this
@@ -871,8 +1093,12 @@ def steal = fn io (s: Sneaky) -> (
 steal(Sneaky())
 ```
 
-```error
-Borrowed parameter s escapes via iterator: mark parameter as shared s
+```diagnostic
+error[E0304]: Borrowed parameter s escapes via iterator: mark parameter as shared s
+  --> <input>:25:14
+   |
+25 |     for x in s do (discard(x))
+   |              ^
 ```
 
 ## Destructuring binding pattern must not keep outer binding unique alongside sub-binding
@@ -892,8 +1118,12 @@ def test = fn io (): string -> (
 println(test())
 ```
 
-```error
-Cannot assign to field .x through const shared reference
+```diagnostic
+error[E0313]: Cannot assign to field .x through const shared reference
+  --> <input>:22:9
+   |
+22 |         first.x = 99
+   |         ^^^^^^^^^^^^
 ```
 
 ## Destructuring binding pattern must link sub-binding paths for mut exclusivity
@@ -912,8 +1142,12 @@ def test = fn io (): bool -> (
 println(test())
 ```
 
-```error
-Exclusivity error: mut target all.get(0) aliases argument first
+```diagnostic
+error[E0306]: Exclusivity error: mut target all.get(0) aliases argument first
+  --> <input>:20:26
+   |
+20 |         swap(all.get(0), first)
+   |                          ^^^^^
 ```
 
 ## Binary operator method with unique parameter must reject aliased argument
@@ -934,8 +1168,12 @@ def test = fn (): string -> (
 println(test())
 ```
 
-```error
-Argument for unique parameter of operator method plus must be unique
+```diagnostic
+error[E0124]: Argument for unique parameter of operator method plus must be unique
+  --> <input>:24:26
+   |
+24 |     def c = Consumer() + a
+   |                          ^
 ```
 
 ## Local stored into mut parameter in finally must not be returned as unique
@@ -955,8 +1193,12 @@ def test = fn (): string -> (
 println(test())
 ```
 
-```error
-Argument for mut unique parameter xs must be unique, got mut shared
+```diagnostic
+error[E0312]: Argument for mut unique parameter xs must be unique, got mut shared
+  --> <input>:23:21
+   |
+23 |     def r = consume(sneak(box))
+   |                     ^^^^^^^^^^
 ```
 
 ## set and array copies of a frozen list must keep its elements frozen
@@ -968,8 +1210,18 @@ def u = set of mut Box (from: f)
 def a = (array of mut Box)(from: f)
 ```
 
-```error
-Type error: expected java.lang.Iterable(mut Box), got list(Box)
+```diagnostic
+error[E0303]: Type error: expected java.lang.Iterable(mut Box), got list(Box)
+  --> <input>:17:31
+   |
+17 | def u = set of mut Box (from: f)
+   |                               ^
+
+error[E0312]: Type error: expected mut shared Box elements, got const shared Box
+  --> <input>:18:34
+   |
+18 | def a = (array of mut Box)(from: f)
+   |                                  ^
 ```
 
 ## Inferred list copy of a frozen list has frozen elements
@@ -981,8 +1233,12 @@ def u = list(from: f)
 u.get(0).x = 23
 ```
 
-```error
-Cannot assign to field .x through const shared reference
+```diagnostic
+error[E0313]: Cannot assign to field .x through const shared reference
+  --> <input>:18:1
+   |
+18 | u.get(0).x = 23
+   | ^^^^^^^^^^^^^^^
 ```
 
 ## An io function must not mutate a frozen parameter through a from: copy
@@ -996,8 +1252,18 @@ def p = fn io (g: shared list of Box): int -> (
 )
 ```
 
-```error
-Type error: expected java.lang.Iterable(mut Box), got list(Box)
+```diagnostic
+error[E0303]: Type error: expected java.lang.Iterable(mut Box), got list(Box)
+  --> <input>:17:36
+   |
+17 |     def u = list of mut Box (from: g)
+   |                                    ^
+
+error[E0313]: Cannot assign to field .x through const shared reference
+  --> <input>:18:5
+   |
+18 |     u.get(0).x = 24
+   |     ^^^^^^^^^^^^^^^
 ```
 
 ## Copies of frozen scalar collections and reads through frozen elements stay allowed
@@ -1030,8 +1296,12 @@ case is array(...def rest) then (
 else (())
 ```
 
-```error
-Cannot assign to field .x through const borrowed reference
+```diagnostic
+error[E0306]: Cannot assign to field .x through const borrowed reference
+  --> <input>:21:40
+   |
+21 |     case is array of Box (def b) then (b.x = 99)
+   |                                        ^^^^^^^^
 ```
 
 ## List destructuring on union with frozen member preserves frozen (BIP032 round 14)
@@ -1049,6 +1319,10 @@ case is list(def b) then (
 else (())
 ```
 
-```error
-Cannot assign to field .x through const shared reference
+```diagnostic
+error[E0313]: Cannot assign to field .x through const shared reference
+  --> <input>:21:23
+   |
+21 |     case is Box then (b.x = 99)
+   |                       ^^^^^^^^
 ```

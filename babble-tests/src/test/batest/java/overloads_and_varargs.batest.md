@@ -56,8 +56,12 @@ assert(empty.size() == 0)
 def n = java.util.Arrays.asList().size()
 ```
 
-```error
-Missing type: cannot infer type arguments for java.util.Arrays.asList
+```diagnostic
+error[E0206]: Missing type: cannot infer type arguments for java.util.Arrays.asList
+  --> <input>:2:9
+   |
+ 2 | def n = java.util.Arrays.asList().size()
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Case 5
@@ -142,8 +146,12 @@ assert(total == 20)
 Demo.vaAmbig(1, 2)
 ```
 
-```error
-Ambiguous call to org.babblelang.tests.JavaClassDemo.vaAmbig for (int, int)
+```diagnostic
+error[E0221]: Ambiguous call to org.babblelang.tests.JavaClassDemo.vaAmbig for (int, int)
+  --> <input>:2:1
+   |
+ 2 | Demo.vaAmbig(1, 2)
+   | ^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: Ambiguous call to java.lang.StringBuilder.append for (null)
@@ -153,8 +161,12 @@ def sb = java.lang.StringBuilder()
 sb.append(null)
 ```
 
-```error
-Ambiguous call to java.lang.StringBuilder.append for (null)
+```diagnostic
+error[E0221]: Ambiguous call to java.lang.StringBuilder.append for (null)
+  --> <input>:3:1
+   |
+ 3 | sb.append(null)
+   | ^^^^^^^^^^^^^^^
 ```
 
 ## Error: No applicable overload of java.lang.Integer.parseInt for (bool)
@@ -163,8 +175,12 @@ Ambiguous call to java.lang.StringBuilder.append for (null)
 def n = java.lang.Integer.parseInt(true)
 ```
 
-```error
-No applicable overload of java.lang.Integer.parseInt for (bool)
+```diagnostic
+error[E0221]: No applicable overload of java.lang.Integer.parseInt for (bool)
+  --> <input>:2:9
+   |
+ 2 | def n = java.lang.Integer.parseInt(true)
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## BIP008: member access on an any-typed Java receiver is rejected statically
@@ -175,8 +191,12 @@ def obj = dyn(java.lang.StringBuilder("x"))
 def ok = obj.toString()
 ```
 
-```error
-Not a scope: obj
+```diagnostic
+error[E0212]: Not a scope: obj
+  --> <input>:4:10
+   |
+ 4 | def ok = obj.toString()
+   |          ^^^^^^^^^^^^
 ```
 
 ## Case 15
@@ -234,6 +254,11 @@ def addBad: fn io (): bool = java.util.Collections.addAll
 addBad()
 ```
 
-```error
-Type error: expected io (): bool, got java.util.Collections.addAll
+```diagnostic
+error[E0201]: Type error: expected io (): bool, got java.util.Collections.addAll
+  --> <input>:2:30
+   |
+ 2 | def addBad: fn io (): bool = java.util.Collections.addAll
+   |             -------------- expected type declared here
+   |                              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```

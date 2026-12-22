@@ -71,8 +71,12 @@ def spin = fn (n: int) -> ( spin(n - 1) )
 print(spin(1))
 ```
 
-```error
-Missing type: spin (recursive)
+```diagnostic
+error[E0202]: Missing type: spin (recursive)
+  --> <input>:14:1
+   |
+14 | def spin = fn (n: int) -> ( spin(n - 1) )
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: recurse outside of a function
@@ -82,8 +86,12 @@ Missing type: spin (recursive)
 print(recurse)
 ```
 
-```error
-recurse outside of a function
+```diagnostic
+error[E0104]: recurse outside of a function
+  --> <input>:14:7
+   |
+14 | print(recurse)
+   |       ^^^^^^^
 ```
 
 ## Unannotated-parameter mutually recursive functions (forward declarations)

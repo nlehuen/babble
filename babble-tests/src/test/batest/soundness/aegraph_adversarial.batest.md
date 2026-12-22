@@ -28,9 +28,18 @@ assert((tickL(9L) & 0L) == 0L and (tickL(9L) | -1L) == -1L and (0L << tick(3)) =
 assert(ticks == 10)
 ```
 
-```stderr
-Warning: Bitwise AND with 0 ('tick(9)&0') always evaluates to 0
-Warning: Bitwise AND with 0 ('tickL(9L)&0L') always evaluates to 0
+```diagnostic
+warning[W0011]: Bitwise AND with 0 ('tick(9)&0') always evaluates to 0
+  --> <input>:4:9
+   |
+ 4 | assert((tick(9) & 0) == 0 and (tick(9) | -1) == -1 and (tick(9) ^ tick(9)) == 0)
+   |         ^^^^^^^^^^^ always evaluates to 0
+
+warning[W0011]: Bitwise AND with 0 ('tickL(9L)&0L') always evaluates to 0
+  --> <input>:6:9
+   |
+ 6 | assert((tickL(9L) & 0L) == 0L and (tickL(9L) | -1L) == -1L and (0L << tick(3)) == 0L)
+   |         ^^^^^^^^^^^^^^ always evaluates to 0
 ```
 
 ## Mutable var reassignment invalidates prior e-class bindings
@@ -61,8 +70,14 @@ assert(negZeroRes == 0.0 and (1.0 / negZeroRes) < 0.0)
 assert((1.0 / (if -0.0 == 0.0 then (-0.0) else (0.0))) < 0.0)
 ```
 
-```stderr
-Warning: Self-comparison using '!=' ('infRes')
+```diagnostic
+warning[W0013]: Self-comparison using '!=' ('infRes')
+  --> <input>:8:42
+   |
+ 8 | assert(checkFloatEq(nan, nan) == 2.0 and infRes != infRes)
+   |                                          ^^^^^^^^^^^^^^^^ both sides of '!=' are identical
+   |
+   = help: use std/math.isNaN(x) or java.lang.Double.isNaN(x) to test for NaN
 ```
 
 ## Branch equality preserves IEEE-754 float `NaN`, `Infinity`, and `-0.0f` semantics
@@ -81,8 +96,14 @@ assert(checkFloatEqF(nanF, nanF) == 2.0f and infResF != infResF)
 assert(negZeroResF == 0.0f and (1.0f / negZeroResF) < 0.0f)
 ```
 
-```stderr
-Warning: Self-comparison using '!=' ('infResF')
+```diagnostic
+warning[W0013]: Self-comparison using '!=' ('infResF')
+  --> <input>:8:46
+   |
+ 8 | assert(checkFloatEqF(nanF, nanF) == 2.0f and infResF != infResF)
+   |                                              ^^^^^^^^^^^^^^^^^^ both sides of '!=' are identical
+   |
+   = help: use std/math.isNaN(x) or java.lang.Double.isNaN(x) to test for NaN
 ```
 
 ## Branch equality does not leak across mutations, loops, or scope exit

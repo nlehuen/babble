@@ -81,9 +81,22 @@ assert(not (nb == nb) and nb != nb and bCmp(0.0 / 0.0, 1.0) == 0)
 assert(nz == 0.0 and bCmp(-0.0, 0.0) == 10)
 ```
 
-```stderr
-Warning: Self-comparison using '==' ('nb')
-Warning: Self-comparison using '!=' ('nb')
+```diagnostic
+warning[W0013]: Self-comparison using '==' ('nb')
+  --> <input>:19:13
+   |
+19 | assert(not (nb == nb) and nb != nb and bCmp(0.0 / 0.0, 1.0) == 0)
+   |             ^^^^^^^^ both sides of '==' are identical
+   |
+   = help: use std/math.isNaN(x) or java.lang.Double.isNaN(x) to test for NaN
+
+warning[W0013]: Self-comparison using '!=' ('nb')
+  --> <input>:19:27
+   |
+19 | assert(not (nb == nb) and nb != nb and bCmp(0.0 / 0.0, 1.0) == 0)
+   |                           ^^^^^^^^ both sides of '!=' are identical
+   |
+   = help: use std/math.isNaN(x) or java.lang.Double.isNaN(x) to test for NaN
 ```
 
 ## Boxed cross-numeric and string ordering remain sound
@@ -152,6 +165,10 @@ def b: any = 1
 a < b
 ```
 
-```error
-Not comparable: a and b
+```diagnostic
+error[E0232]: Not comparable: a and b
+  --> <input>:15:1
+   |
+15 | a < b
+   | ^^^^^
 ```

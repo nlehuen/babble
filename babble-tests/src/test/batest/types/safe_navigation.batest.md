@@ -67,8 +67,12 @@ def n = 5
 print(n?.foo)
 ```
 
-```error
-Not nullable: n
+```diagnostic
+error[E0212]: Not nullable: n
+  --> <input>:6:7
+   |
+ 6 | print(n?.foo)
+   |       ^^^^^^
 ```
 
 ## Multiline safe navigation chain and int to double? widening

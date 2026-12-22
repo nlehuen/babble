@@ -36,8 +36,12 @@ def run = fn io (): int -> (
 assert(run() == 8 and log.toString() == "A")
 ```
 
-```stderr
-Warning: Unreachable statement after diverging control flow
+```diagnostic
+warning[W0015]: Unreachable statement after diverging control flow
+  --> <input>:15:5
+   |
+15 |     step("Z")
+   |     ^^^^^^^^^ never executed
 ```
 
 ```hir
@@ -84,9 +88,18 @@ def run = fn io (xs: list of int): int -> (
 assert(run(list(-1, 2, 5, 20, 99)) == 7 and log.toString() == "")
 ```
 
-```stderr
-Warning: Unreachable statement after diverging control flow
-Warning: Unreachable statement after diverging control flow
+```diagnostic
+warning[W0015]: Unreachable statement after diverging control flow
+  --> <input>:13:34
+   |
+13 |         if x < 0 then (continue; step("C"))
+   |                                  ^^^^^^^^^ never executed
+
+warning[W0015]: Unreachable statement after diverging control flow
+  --> <input>:14:32
+   |
+14 |         if x > 10 then (break; step("B"))
+   |                                ^^^^^^^^^ never executed
 ```
 
 ```hir
@@ -144,12 +157,46 @@ def run = fn (x: int): int -> (
 assert(run(4) == 5)
 ```
 
-```stderr
-Warning: Unused local variable 'd1'
-Warning: Unused function 'd2'
-Warning: Unused local variable 'd3'
-Warning: Unused local variable 'd4'
-Warning: Unused local variable 'd5'
+```diagnostic
+warning[W0016]: Unused local variable 'd1'
+  --> <input>:11:3
+   |
+11 |   def d1 = list; def d2 = fn (k: int): int -> (k + 1)
+   |   ^^^^^^^^^^^^^ local variable is never read
+   |
+   = help: remove the unused declaration or bind to '_' / '_d1'
+
+warning[W0019]: Unused function 'd2'
+  --> <input>:11:18
+   |
+11 |   def d1 = list; def d2 = fn (k: int): int -> (k + 1)
+   |                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ function is never called or referenced
+   |
+   = help: remove the unused function or prefix its name with '_'
+
+warning[W0016]: Unused local variable 'd3'
+  --> <input>:12:3
+   |
+12 |   def d3 = idG of int; def d4 = x as double; def d5 = sRec(2)
+   |   ^^^^^^^^^^^^^^^^^^^ local variable is never read
+   |
+   = help: remove the unused declaration or bind to '_' / '_d3'
+
+warning[W0016]: Unused local variable 'd4'
+  --> <input>:12:24
+   |
+12 |   def d3 = idG of int; def d4 = x as double; def d5 = sRec(2)
+   |                        ^^^^^^^^^^^^^^^^^^^^ local variable is never read
+   |
+   = help: remove the unused declaration or bind to '_' / '_d4'
+
+warning[W0016]: Unused local variable 'd5'
+  --> <input>:12:46
+   |
+12 |   def d3 = idG of int; def d4 = x as double; def d5 = sRec(2)
+   |                                              ^^^^^^^^^^^^^^^^ local variable is never read
+   |
+   = help: remove the unused declaration or bind to '_' / '_d5'
 ```
 
 ```hir
@@ -193,9 +240,22 @@ def run = fn (xs: list of int, p: int): int -> (
 assert(run(list(1, 2, 3), 4) == 3)
 ```
 
-```stderr
-Warning: Unused local variable 'deadSum'
-Warning: Unused local variable 'deadBlk'
+```diagnostic
+warning[W0016]: Unused local variable 'deadSum'
+  --> <input>:10:3
+   |
+10 |   def deadSum = sumL(xs)
+   |   ^^^^^^^^^^^^^^^^^^^^^^ local variable is never read
+   |
+   = help: remove the unused declaration or bind to '_' / '_deadSum'
+
+warning[W0016]: Unused local variable 'deadBlk'
+  --> <input>:11:3
+   |
+11 |   def deadBlk = (def a = p + 1; (def b = a + 2; b))
+   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ local variable is never read
+   |
+   = help: remove the unused declaration or bind to '_' / '_deadBlk'
 ```
 
 ```hir
@@ -250,9 +310,22 @@ def run = fn (b: mut Box, xs: list of int): int -> (
 assert(run(Box(0), list(1, 2)) == 1)
 ```
 
-```stderr
-Warning: Unused local variable 'd1'
-Warning: Unused local variable 'd2'
+```diagnostic
+warning[W0016]: Unused local variable 'd1'
+  --> <input>:11:3
+   |
+11 |   def d1 = touch(b)
+   |   ^^^^^^^^^^^^^^^^^ local variable is never read
+   |
+   = help: remove the unused declaration or bind to '_' / '_d1'
+
+warning[W0016]: Unused local variable 'd2'
+  --> <input>:12:3
+   |
+12 |   def d2 = for x in xs do (assert(x > 0); x)
+   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ local variable is never read
+   |
+   = help: remove the unused declaration or bind to '_' / '_d2'
 ```
 
 ```hir
@@ -306,11 +379,38 @@ def ClsDef = class (def x: int = (def d = 1; 2 + 3))
 assert(fnDef() == 10 and ClsDef().x == 5)
 ```
 
-```stderr
-Warning: Unused local variable 'd'
-Warning: Unused local variable 'e'
-Warning: Unused local variable 'unused'
-Warning: Unused local variable 'd'
+```diagnostic
+warning[W0016]: Unused local variable 'd'
+  --> <input>:8:27
+   |
+ 8 | def fnDef = fn (a: int = (def d = 1; 1 + 2), b: int = (def e = 2; 3 + 4)): int -> (
+   |                           ^^^^^^^^^ local variable is never read
+   |
+   = help: remove the unused declaration or bind to '_' / '_d'
+
+warning[W0016]: Unused local variable 'e'
+  --> <input>:8:56
+   |
+ 8 | def fnDef = fn (a: int = (def d = 1; 1 + 2), b: int = (def e = 2; 3 + 4)): int -> (
+   |                                                        ^^^^^^^^^ local variable is never read
+   |
+   = help: remove the unused declaration or bind to '_' / '_e'
+
+warning[W0016]: Unused local variable 'unused'
+  --> <input>:9:5
+   |
+ 9 |     def unused: int? = null
+   |     ^^^^^^^^^^^^^^^^^^^^^^^ local variable is never read
+   |
+   = help: remove the unused declaration or bind to '_' / '_unused'
+
+warning[W0016]: Unused local variable 'd'
+  --> <input>:12:35
+   |
+12 | def ClsDef = class (def x: int = (def d = 1; 2 + 3))
+   |                                   ^^^^^^^^^ local variable is never read
+   |
+   = help: remove the unused declaration or bind to '_' / '_d'
 ```
 
 ```hir
@@ -350,8 +450,12 @@ def afterThrow = fn io (b: bool): int -> (
 assert(afterThrow(false) == 1 and (try (afterThrow(true)) catch: exception (9)) == 9 and log.toString() == "")
 ```
 
-```stderr
-Warning: Unreachable statement after diverging control flow
+```diagnostic
+warning[W0015]: Unreachable statement after diverging control flow
+  --> <input>:10:41
+   |
+10 |     if b then (throw exception("boom"); log.append("DEAD"))
+   |                                         ^^^^^^^^^^^^^^^^^^ never executed
 ```
 
 ```hir

@@ -93,8 +93,12 @@ def RV = record (a: byte, i: int, f: bool) (
 assert(RV(byte(2), 3, true).run(2) == 6.0)
 ```
 
-```stderr
-Warning: Add explicit parentheses to clarify precedence between 'and' and 'or'
+```diagnostic
+warning[W0012]: Add explicit parentheses to clarify precedence between 'and' and 'or'
+  --> <input>:11:45
+   |
+11 |       r += bigSink((this.a as double) + (if this.f and (this.i > 0) or (not this.f) then (1.0) else (2.0))); k += 1
+   |                                             ^^^^^^^^^^^^^^^^^^^^^^^ wrap in '(...)' inside 'or'
 ```
 
 ```hir

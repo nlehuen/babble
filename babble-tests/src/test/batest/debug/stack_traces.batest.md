@@ -107,8 +107,12 @@ def wrapper = fn (x: int): int -> (
 wrapper(0)
 ```
 
-```stderr
-Warning: Variable 'cleaned' is assigned or updated, but its value is never read
+```diagnostic
+warning[W0017]: Variable 'cleaned' is assigned or updated, but its value is never read
+  --> <input>:6:5
+   |
+ 6 |     var cleaned = 0
+   |     ^^^^^^^^^^^^^^^ modified but never read
 ```
 
 ```error

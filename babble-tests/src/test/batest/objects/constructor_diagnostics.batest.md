@@ -21,8 +21,14 @@ babblebabble: expects a front-end error
 init (1)
 ```
 
-```error
-init is only allowed in a class, record, or object body
+<!-- # QUESTIONABLE: Diagnostic span omits column number (line-only) and highlights the entire line -->
+
+```diagnostic
+error[E0403]: init is only allowed in a class, record, or object body
+  --> <input>:1
+   |
+ 1 | init (1)
+   | ^^^^^^^^
 ```
 
 ## Bare executable statement in a class body
@@ -34,8 +40,14 @@ def C = class (x: int) (
 )
 ```
 
-```error
-Executable statements in a class body must be inside an init block
+<!-- # QUESTIONABLE: Diagnostic span omits column number (line-only) and highlights the entire line -->
+
+```diagnostic
+error[E0403]: Executable statements in a class body must be inside an init block
+  --> <input>:2
+   |
+ 2 |     assert(x > 0)
+   |     ^^^^^^^^^^^^^
 ```
 
 ## Bare executable statement in a record body
@@ -47,8 +59,14 @@ def R = record (x: int) (
 )
 ```
 
-```error
-Executable statements in a record body must be inside an init block
+<!-- # QUESTIONABLE: Diagnostic span omits column number (line-only) and highlights the entire line -->
+
+```diagnostic
+error[E0403]: Executable statements in a record body must be inside an init block
+  --> <input>:2
+   |
+ 2 |     assert(x > 0)
+   |     ^^^^^^^^^^^^^
 ```
 
 ## Bare executable statement in an object body
@@ -60,8 +78,14 @@ def O = object (
 )
 ```
 
-```error
-Executable statements in an object body must be inside an init block
+<!-- # QUESTIONABLE: Diagnostic span omits column number (line-only) and highlights the entire line -->
+
+```diagnostic
+error[E0403]: Executable statements in an object body must be inside an init block
+  --> <input>:2
+   |
+ 2 |     assert(true)
+   |     ^^^^^^^^^^^^
 ```
 
 ## Uninitialized field requires a type annotation
@@ -74,8 +98,14 @@ def C = class () (
 )
 ```
 
-```error
-Uninitialized field requires a type annotation: x
+<!-- # QUESTIONABLE: Diagnostic span omits column number (line-only) and highlights the entire line -->
+
+```diagnostic
+error[E0201]: Uninitialized field requires a type annotation: x
+  --> <input>:2
+   |
+ 2 |     def x
+   |     ^^^^^
 ```
 
 ## Uninitialized field in a class with no init
@@ -87,8 +117,14 @@ def C = class () (
 )
 ```
 
-```error
-Field requires an initializer or an init constructor: x
+<!-- # QUESTIONABLE: Diagnostic span omits column number (line-only) and highlights the entire line -->
+
+```diagnostic
+error[E0403]: Field requires an initializer or an init constructor: x
+  --> <input>:2
+   |
+ 2 |     def x: int
+   |     ^^^^^^^^^^
 ```
 
 ## Duplicate parameterless init initializer
@@ -101,8 +137,14 @@ def C = class () (
 )
 ```
 
-```error
-Duplicate init initializer
+<!-- # QUESTIONABLE: Diagnostic span omits column number (line-only) and highlights the entire line -->
+
+```diagnostic
+error[E0102]: Duplicate init initializer
+  --> <input>:3
+   |
+ 3 |     init (assert(true))
+   |     ^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Mixing parameterless init with explicit init on empty class header
@@ -116,8 +158,14 @@ def C = class () (
 )
 ```
 
-```error
-Cannot mix parameterless init block with explicit init constructors on an empty class header
+<!-- # QUESTIONABLE: Diagnostic span omits column number (line-only) and highlights the entire line -->
+
+```diagnostic
+error[E0403]: Cannot mix parameterless init block with explicit init constructors on an empty class header
+  --> <input>:3
+   |
+ 3 |     init (this.x = 1)
+   |     ^^^^^^^^^^^^^^^^^
 ```
 
 ## Parameterized init in object literal
@@ -129,8 +177,14 @@ def O = object (
 )
 ```
 
-```error
-object literals cannot have parameterized init constructors
+<!-- # QUESTIONABLE: Diagnostic span omits column number (line-only) and highlights the entire line -->
+
+```diagnostic
+error[E0403]: object literals cannot have parameterized init constructors
+  --> <input>:2
+   |
+ 2 |     init (x: int) -> (assert(x > 0))
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Private init in object literal
@@ -142,8 +196,14 @@ def O = object (
 )
 ```
 
-```error
-private is not allowed on object init
+<!-- # QUESTIONABLE: Diagnostic span omits column number (line-only) and highlights the entire line -->
+
+```diagnostic
+error[E0230]: private is not allowed on object init
+  --> <input>:2
+   |
+ 2 |     private init (assert(true))
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Init in interface
@@ -155,8 +215,14 @@ def I = interface (
 )
 ```
 
-```error
-An interface cannot declare an init constructor
+<!-- # QUESTIONABLE: Diagnostic span omits column number (line-only) and highlights the entire line -->
+
+```diagnostic
+error[E0403]: An interface cannot declare an init constructor
+  --> <input>:2
+   |
+ 2 |     init (assert(true))
+   |     ^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Calling private init from outside its class
@@ -170,8 +236,12 @@ def C = class () (
 def c = C(1)
 ```
 
-```error
-Constructor is private: C
+```diagnostic
+error[E0211]: Constructor is private: C
+  --> <input>:5:9
+   |
+ 5 | def c = C(1)
+   |         ^^^^
 ```
 
 ## Calling cross-module private init from outside its class
@@ -182,8 +252,12 @@ def m = import("priv_ctor.ba")
 def s = m.Secret(1)
 ```
 
-```error
-Constructor is private: Secret
+```diagnostic
+error[E0211]: Constructor is private: Secret
+  --> <input>:2:9
+   |
+ 2 | def s = m.Secret(1)
+   |         ^^^^^^^^^^^
 ```
 
 ## Accessing init as a member on instance or class fails
@@ -197,8 +271,12 @@ def c = C()
 c.init
 ```
 
-```error
-No such member: init
+```diagnostic
+error[E0210]: No such member: init
+  --> <input>:6:1
+   |
+ 6 | c.init
+   | ^^^^^^
 ```
 
 ## Using this before delegating constructor call
@@ -213,8 +291,12 @@ def C = class (def x: int) (
 )
 ```
 
-```error
-Cannot use this before delegating constructor call
+```diagnostic
+error[E0201]: Cannot use this before delegating constructor call
+  --> <input>:3:20
+   |
+ 3 |         def prev = this.x
+   |                    ^^^^
 ```
 
 ## Secondary init constructor fails to delegate
@@ -228,8 +310,14 @@ def C = class (def x: int) (
 )
 ```
 
-```error
-Secondary init constructor must delegate to this(...)
+```diagnostic
+error[E0403]: Secondary init constructor must delegate to this(...)
+  --> <input>:2:5
+   |
+ 2 | |     init (a: int, b: int) -> (
+ 3 | |         assert(a + b > 0)
+ 4 | |     )
+   | |^
 ```
 
 ## Mixed delegating and non-delegating paths
@@ -245,8 +333,12 @@ def C = class () (
 )
 ```
 
-```error
-Constructor must either delegate on all paths or initialize fields directly
+```diagnostic
+error[E0201]: Constructor must either delegate on all paths or initialize fields directly
+  --> <input>:5:23
+   |
+ 5 |         if flag then (this(a)) else (this.x = a)
+   |                       ^^^^^^^
 ```
 
 ## Delegation inside a loop
@@ -260,8 +352,12 @@ def C = class (def x: int) (
 )
 ```
 
-```error
-Delegating constructor call cannot appear inside a loop or closure
+```diagnostic
+error[E0201]: Delegating constructor call cannot appear inside a loop or closure
+  --> <input>:3:25
+   |
+ 3 |         while a > 0 do (this(b))
+   |                         ^^^^^^^
 ```
 
 ## Delegation inside a closure
@@ -276,8 +372,18 @@ def C = class (def x: int) (
 )
 ```
 
-```error
-Delegating constructor call cannot appear inside a loop or closure
+```diagnostic
+error[E0106]: this is not callable
+  --> <input>:3:27
+   |
+ 3 |         def f = fn () -> (this(a + b))
+   |                           ^^^^^^^^^^^
+
+error[E0201]: Delegating constructor call cannot appear inside a loop or closure
+  --> <input>:3:27
+   |
+ 3 |         def f = fn () -> (this(a + b))
+   |                           ^^^^^^^^^^^
 ```
 
 ## Cyclic constructor delegation
@@ -291,8 +397,12 @@ def C = class () (
 )
 ```
 
-```error
-Cyclic constructor delegation
+```diagnostic
+error[E0403]: Cyclic constructor delegation
+  --> <input>:4:31
+   |
+ 4 |     init (a: int, b: int) -> (this(a + b))
+   |                               ^^^^^^^^^^^
 ```
 
 ## Field not initialized on all normal paths
@@ -307,8 +417,17 @@ def C = class (flag: bool) (
 )
 ```
 
-```error
-Field may not be initialized by init: x
+```diagnostic
+error[E0401]: Field may not be initialized by init: x
+  --> <input>:1:9
+   |
+ 1 | | def C = class (flag: bool) (
+ 2 | |     def x: int
+ 3 | |     init (
+ 4 | |         if flag then (this.x = 1)
+ 5 | |     )
+ 6 | | )
+   | |^
 ```
 
 ## Reading field before initialization
@@ -325,8 +444,12 @@ def C = class () (
 )
 ```
 
-```error
-Field used before initialization: x
+```diagnostic
+error[E0401]: Field used before initialization: x
+  --> <input>:5:18
+   |
+ 5 |         this.y = this.x + 1
+   |                  ^^^^^^
 ```
 
 ## Reassigning a def field in init
@@ -342,8 +465,12 @@ def C = class () (
 )
 ```
 
-```error
-Cannot assign to def field: x
+```diagnostic
+error[E0402]: Cannot assign to def field: x
+  --> <input>:5:9
+   |
+ 5 |         this.x = 2
+   |         ^^^^^^^^^^
 ```
 
 ## Assigning a def field inside a loop in init
@@ -359,8 +486,12 @@ def C = class (n: int) (
 )
 ```
 
-```error
-Cannot assign to def field in a loop: x
+```diagnostic
+error[E0201]: Cannot assign to def field in a loop: x
+  --> <input>:5:25
+   |
+ 5 |         while i < n do (this.x = i; i += 1)
+   |                         ^^^^^^^^^^
 ```
 
 ## Assigning a def field inside a closure in init
@@ -376,8 +507,12 @@ def C = class () (
 )
 ```
 
-```error
-Cannot assign to def member: x
+```diagnostic
+error[E0201]: Cannot assign to def member: x
+  --> <input>:4:27
+   |
+ 4 |         def f = fn () -> (this.x = 2)
+   |                           ^^^^^^^^^^
 ```
 
 ## Calling method on this before all fields are initialized
@@ -394,8 +529,12 @@ def C = class () (
 )
 ```
 
-```error
-Cannot use this before all fields are initialized
+```diagnostic
+error[E0201]: Cannot use this before all fields are initialized
+  --> <input>:4:17
+   |
+ 4 |         def v = this.get()
+   |                 ^^^^^^^^^^
 ```
 
 ## Escaping this in record init
@@ -410,8 +549,14 @@ def R = record (x: int) (
 )
 ```
 
-```error
-this cannot escape a value class under construction
+<!-- # QUESTIONABLE: Diagnostic span omits column number (line-only) and highlights the entire line -->
+
+```diagnostic
+error[E0106]: this cannot escape a value class under construction
+  --> <input>:4
+   |
+ 4 |         assert(this.m() > 0)
+   |         ^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Post-delegation statements in record secondary init
@@ -426,8 +571,12 @@ def R = record (x: int, y: int) (
 )
 ```
 
-```error
-Record delegating init cannot have statements after this(...)
+```diagnostic
+error[E0403]: Record delegating init cannot have statements after this(...)
+  --> <input>:4:9
+   |
+ 4 |         assert(this.x == v)
+   |         ^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Return inside init
@@ -441,8 +590,12 @@ def C = class () (
 )
 ```
 
-```error
-return in an init constructor
+```diagnostic
+error[E0104]: return in an init constructor
+  --> <input>:3:9
+   |
+ 3 |         return 1
+   |         ^^^^^^^^
 ```
 
 ## Recurse inside init
@@ -456,8 +609,12 @@ def C = class () (
 )
 ```
 
-```error
-recurse cannot be used in an init constructor
+```diagnostic
+error[E0104]: recurse cannot be used in an init constructor
+  --> <input>:3:9
+   |
+ 3 |         recurse()
+   |         ^^^^^^^
 ```
 
 ## Mut modifier on init is rejected
@@ -470,8 +627,12 @@ def C = class () (
 )
 ```
 
-```error
-mut is not allowed on init: constructing this is always allowed
+```diagnostic
+error[E0303]: mut is not allowed on init: constructing this is always allowed
+  --> <input>:3:5
+   |
+ 3 |     init mut (this.x = 1)
+   |     ^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Record init cannot be io
@@ -485,8 +646,22 @@ def R = record (x: int) (
 )
 ```
 
-```error
-Record init cannot be io
+```diagnostic
+error[E0201]: value class R constructor must be pure
+  --> <input>:2:5
+   |
+ 2 | |     init io (
+ 3 | |         println(this.x)
+ 4 | |     )
+   | |^
+
+error[E0403]: Record init cannot be io
+  --> <input>:2:5
+   |
+ 2 | |     init io (
+ 3 | |         println(this.x)
+ 4 | |     )
+   | |^
 ```
 
 ## Record init cannot be volatile
@@ -500,8 +675,14 @@ def R = record (x: int) (
 )
 ```
 
-```error
-Record init cannot be volatile
+```diagnostic
+error[E0403]: Record init cannot be volatile
+  --> <input>:2:5
+   |
+ 2 | |     init volatile (
+ 3 | |         assert(this.x > 0)
+ 4 | |     )
+   | |^
 ```
 
 ## Cannot move this inside init
@@ -516,8 +697,12 @@ def C = class (def x: int) (
 )
 ```
 
-```error
-Cannot move or consume this inside init
+```diagnostic
+error[E0201]: Cannot move or consume this inside init
+  --> <input>:3:22
+   |
+ 3 |         def y = move(this)
+   |                      ^^^^
 ```
 
 ## Cannot freeze this inside init
@@ -532,8 +717,12 @@ def C = class (def x: int) (
 )
 ```
 
-```error
-Cannot move or consume this inside init
+```diagnostic
+error[E0201]: Cannot move or consume this inside init
+  --> <input>:3:24
+   |
+ 3 |         def y = freeze(this)
+   |                        ^^^^
 ```
 
 ## Cannot discard this inside init
@@ -547,8 +736,12 @@ def C = class (def x: int) (
 )
 ```
 
-```error
-Cannot move or consume this inside init
+```diagnostic
+error[E0201]: Cannot move or consume this inside init
+  --> <input>:3:17
+   |
+ 3 |         discard(this)
+   |                 ^^^^
 ```
 
 ## Cannot pass this to unique sink inside init
@@ -563,8 +756,12 @@ def C = class (def x: int) (
 )
 ```
 
-```error
-Cannot move or consume this inside init
+```diagnostic
+error[E0201]: Cannot move or consume this inside init
+  --> <input>:4:24
+   |
+ 4 |         assert(consume(this))
+   |                        ^^^^
 ```
 
 ## Pure init calling io function fails without io modifier
@@ -578,8 +775,14 @@ def C = class (def x: int) (
 )
 ```
 
-```error
-Constructor violates pure guarantee (performs I/O or external mutation): mark init as io
+```diagnostic
+error[E0403]: Constructor violates pure guarantee (performs I/O or external mutation): mark init as io
+  --> <input>:2:5
+   |
+ 2 | |     init (
+ 3 | |         println(this.x)
+ 4 | |     )
+   | |^
 ```
 
 ## Demoted non-unique constructor cannot satisfy unique parameter
@@ -598,6 +801,10 @@ def r = Reg()
 takeU(Tracked(1, r))
 ```
 
-```error
-Argument for const unique parameter t must be unique, got const shared
+```diagnostic
+error[E0312]: Argument for const unique parameter t must be unique, got const shared
+  --> <input>:10:7
+   |
+10 | takeU(Tracked(1, r))
+   |       ^^^^^^^^^^^^^
 ```

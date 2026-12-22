@@ -85,9 +85,16 @@ def code = fn (m: java.nio.file.AccessMode): int -> (
 )
 ```
 
-```error
-# error regex
-.*Non-exhaustive match: missing AccessMode\.EXECUTE.*
+```diagnostic
+error[E0410]: Non-exhaustive match: missing AccessMode.EXECUTE
+  --> <input>:3:5
+   |
+ 3 | |     match m
+ 4 | |     case AM.READ then (1)
+ 5 | |     case AM.WRITE then (2)
+   | |^
+   |
+   = help: add a matching arm for AccessMode.EXECUTE or an 'else' branch
 ```
 
 ## Exhaustive Java sealed hierarchy with Java records
@@ -119,9 +126,15 @@ def eval = fn (e: E): int -> (
 )
 ```
 
-```error
-# error regex
-.*Non-exhaustive match: missing SealedAdd.*
+```diagnostic
+error[E0410]: Non-exhaustive match: missing SealedAdd
+  --> <input>:5:5
+   |
+ 5 | |     match e
+ 6 | |     case is N(def v) then (v)
+   | |^
+   |
+   = help: add a matching arm for SealedAdd or an 'else' branch
 ```
 
 ## Nullable Java enum switch and mixed enum values on any
@@ -181,9 +194,12 @@ def f = fn (x: int): int -> (
 println(f(1))
 ```
 
-```error
-# error regex
-.*Impossible pattern.*
+```diagnostic
+error[E0412]: Impossible pattern: int cannot match is org.babblelang.tests.JavaClassDemo$RangeTarget
+  --> <input>:5:10
+   |
+ 5 |     case def w: T(_, _) then (1)
+   |          ^^^^^^^^^^^^^^
 ```
 
 ## Java record destructuring rejects named rest pattern
@@ -199,8 +215,12 @@ def f = fn (r: T): int -> (
 println(f(an.RangeTarget(an.Kind.INT, false)))
 ```
 
-```error
-Rest binding is not allowed in record pattern: use ... without def
+```diagnostic
+error[E0412]: Rest binding is not allowed in record pattern: use ... without def
+  --> <input>:5:22
+   |
+ 5 |     case is T(def k, ...def rest) then (1)
+   |                      ^^^^^^^^^^^
 ```
 
 ## Java record destructuring rejects unknown field name
@@ -216,8 +236,12 @@ def f = fn (r: T): int -> (
 println(f(an.RangeTarget(an.Kind.INT, false)))
 ```
 
-```error
-Unknown record field: nope on RangeTarget
+```diagnostic
+error[E0201]: Unknown record field: nope on RangeTarget
+  --> <input>:5:15
+   |
+ 5 |     case is T(nope: false) then (1)
+   |               ^^^^^^^^^^^
 ```
 
 ## Java record destructuring rejects duplicate field name
@@ -233,8 +257,12 @@ def f = fn (r: T): int -> (
 println(f(an.RangeTarget(an.Kind.INT, false)))
 ```
 
-```error
-Duplicate record field: stringElement
+```diagnostic
+error[E0102]: Duplicate record field: stringElement
+  --> <input>:5:37
+   |
+ 5 |     case is T(stringElement: false, stringElement: true) then (1)
+   |                                     ^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Java record destructuring rejects positional argument after named argument
@@ -250,6 +278,10 @@ def f = fn (r: T): int -> (
 println(f(an.RangeTarget(an.Kind.INT, false)))
 ```
 
-```error
-Positional argument after named argument
+```diagnostic
+error[E0220]: Positional argument after named argument
+  --> <input>:5:37
+   |
+ 5 |     case is T(stringElement: false, an.Kind.INT) then (1)
+   |                                     ^^^^^^^^^^^
 ```

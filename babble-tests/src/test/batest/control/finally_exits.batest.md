@@ -67,8 +67,12 @@ for j in 1 ..< 4 do (
 assert(runs == 6 and log == 107)
 ```
 
-```stderr
-Warning: Throwing an exception from a 'finally' block discards any active exception from the 'try' block
+```diagnostic
+warning[W0015]: Throwing an exception from a 'finally' block discards any active exception from the 'try' block
+  --> <input>:11:33
+   |
+11 |                 if j == 1 then (throw exception("boom"))
+   |                                 ^^^^^^^^^^^^^^^^^^^^^^^ abrupt 'throw' inside 'finally'
 ```
 
 ## return leaves a loop through two nested finally blocks

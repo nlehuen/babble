@@ -36,8 +36,14 @@ def bad = fn (x: int): int -> (
 )
 ```
 
-```stderr
-Warning: Division by zero: always throws java.lang.ArithmeticException
+<!-- # QUESTIONABLE: Division/modulo by zero is misclassified as W0004 (Redundant null check or always-true type test) -->
+
+```diagnostic
+warning[W0004]: Division by zero: always throws java.lang.ArithmeticException
+  --> <input>:2:5
+   |
+ 2 |     (x + 1) // 0
+   |     ^^^^^^^^^^^^
 ```
 
 ```babble

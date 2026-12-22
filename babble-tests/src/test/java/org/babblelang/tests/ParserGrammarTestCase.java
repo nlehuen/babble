@@ -115,12 +115,9 @@ public class ParserGrammarTestCase extends BabbleTestBase {
                                                     .text()
                                                     .startsWith("Lexical error")))
                             || (testCase.expectedDiagnostic() != null
-                                    && (testCase.expectedDiagnostic()
-                                                    .expected()
-                                                    .startsWith("error[E00")
-                                            || testCase.expectedDiagnostic()
-                                                    .expected()
-                                                    .startsWith("error\\[E00")))) {
+                                    && testCase.expectedDiagnostic()
+                                            .expected()
+                                            .startsWith("error[E00"))) {
                         continue;
                     }
                     for (var mod : testCase.caseModules().entrySet()) {

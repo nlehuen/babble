@@ -250,8 +250,12 @@ def xs: list? of int = null
 for v in xs do ( println(v) )
 ```
 
-```error
-Type error: cannot iterate over nullable type list(int)?
+```diagnostic
+error[E0212]: Type error: cannot iterate over nullable type list(int)?
+  --> <input>:10:10
+   |
+10 | for v in xs do ( println(v) )
+   |          ^^
 ```
 
 ## string is not directly iterable (BIP013-D4)
@@ -261,8 +265,12 @@ Type error: cannot iterate over nullable type list(int)?
 for c in "hello" do ( println(c) )
 ```
 
-```error
-Not iterable: string
+```diagnostic
+error[E0201]: Not iterable: string
+  --> <input>:9:10
+   |
+ 9 | for c in "hello" do ( println(c) )
+   |          ^^^^^^^
 ```
 
 ## map is not directly iterable (BIP013-D5)
@@ -273,8 +281,12 @@ def m = (map of (string, int)).of("a", 1)
 for e in m do ( println(e) )
 ```
 
-```error
-Not iterable: map(string, int)
+```diagnostic
+error[E0201]: Not iterable: map(string, int)
+  --> <input>:10:10
+   |
+10 | for e in m do ( println(e) )
+   |          ^
 ```
 
 ## Error: Cannot assign to loop variable: v
@@ -286,8 +298,12 @@ for v in (list of int).of(1, 2) do (
 )
 ```
 
-```error
-Cannot assign to loop variable: v
+```diagnostic
+error[E0201]: Cannot assign to loop variable: v
+  --> <input>:10:5
+   |
+10 |     v = 3
+   |     ^
 ```
 
 ## Error: Name already defined: v
@@ -299,8 +315,16 @@ for v in (list of int).of(1, 2) do (
 )
 ```
 
-```error
-Name already defined: v
+```diagnostic
+error[E0102]: Name already defined: v
+  --> <input>:10:9
+   |
+ 9 | | for v in (list of int).of(1, 2) do (
+10 | |     def v = 3
+11 | | )
+   | |- previous definition of 'v' here
+10 |     def v = 3
+   |         ^
 ```
 
 ## Error: break outside of a loop
@@ -310,8 +334,12 @@ Name already defined: v
 break
 ```
 
-```error
-break outside of a loop
+```diagnostic
+error[E0104]: break outside of a loop
+  --> <input>:9:1
+   |
+ 9 | break
+   | ^^^^^
 ```
 
 ## Error: continue outside of a loop
@@ -321,8 +349,12 @@ break outside of a loop
 continue
 ```
 
-```error
-continue outside of a loop
+```diagnostic
+error[E0104]: continue outside of a loop
+  --> <input>:9:1
+   |
+ 9 | continue
+   | ^^^^^^^^
 ```
 
 ## break cannot cross a function boundary inside a loop
@@ -335,8 +367,12 @@ for v in (list of int).of(1, 2) do (
 )
 ```
 
-```error
-break outside of a loop
+```diagnostic
+error[E0104]: break outside of a loop
+  --> <input>:10:24
+   |
+10 |     def f = fn () -> ( break )
+   |                        ^^^^^
 ```
 
 ## Mutating a collection while iterating over it in a pure/hermetic function (BIP013-D8)
@@ -350,8 +386,12 @@ def bad = fn (xs: mut list of int) -> (
 )
 ```
 
-```error
-Cannot mutate collection while iterating over it
+```diagnostic
+error[E0303]: Cannot mutate collection while iterating over it
+  --> <input>:11:9
+   |
+11 |         xs.add(v)
+   |         ^^^^^^^^^
 ```
 
 ## is narrows a for-loop variable (fresh read-only binding per iteration), also across and
@@ -378,8 +418,12 @@ for h in Items() do (
 )
 ```
 
-```error
-No such member: r
+```diagnostic
+error[E0210]: No such member: r
+  --> <input>:11:13
+   |
+11 |     discard(h.r)
+   |             ^^^
 ```
 
 ## Babble custom iterable returning a Java Iterator (BABBLE_TO_JAVA_ITERABLE): normal, continue, and break
@@ -447,8 +491,12 @@ assert(sumBound(freeze(java.util.ArrayList of int (list(4, 5)))) == 9)
 def bad = fn (x: list of int | int) -> ( for v in x do ( discard(v) ) )
 ```
 
-```error
-Not iterable: list(int) | int
+```diagnostic
+error[E0201]: Not iterable: list(int) | int
+  --> <input>:9:51
+   |
+ 9 | def bad = fn (x: list of int | int) -> ( for v in x do ( discard(v) ) )
+   |                                                   ^
 ```
 
 ## Babble class with wrong hasNext return type is not iterable
@@ -462,8 +510,12 @@ def BadIt = class () (
 for v in BadIt() do ( discard(v) )
 ```
 
-```error
-Not iterable: BadIt
+```diagnostic
+error[E0201]: Not iterable: BadIt
+  --> <input>:13:10
+   |
+13 | for v in BadIt() do ( discard(v) )
+   |          ^^^^^^^
 ```
 
 ## Babble class whose iterator() takes a required parameter is not iterable
@@ -474,8 +526,12 @@ def BadCol = class () ( def iterator = fn (k: int): int -> ( k ) )
 for v in BadCol() do ( discard(v) )
 ```
 
-```error
-Not iterable: BadCol
+```diagnostic
+error[E0201]: Not iterable: BadCol
+  --> <input>:10:10
+   |
+10 | for v in BadCol() do ( discard(v) )
+   |          ^^^^^^^^
 ```
 
 ## Babble class iterated as a Java Iterable

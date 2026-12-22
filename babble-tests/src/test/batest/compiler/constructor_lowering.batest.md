@@ -22,9 +22,22 @@ def run = fn (): double -> (
 assert(run() == 3.0)
 ```
 
-```stderr
-Warning: Unused local variable 'dead'
-Warning: Unused local variable 'unused'
+```diagnostic
+warning[W0016]: Unused local variable 'dead'
+  --> <input>:7:34
+   |
+ 7 |     def getR = fn (): double -> (def dead = this.rSq; this.r)
+   |                                  ^^^^^^^^^^^^^^^^^^^ local variable is never read
+   |
+   = help: remove the unused declaration or bind to '_' / '_dead'
+
+warning[W0016]: Unused local variable 'unused'
+  --> <input>:11:5
+   |
+11 |     def unused = s.rSq
+   |     ^^^^^^^^^^^^^^^^^^ local variable is never read
+   |
+   = help: remove the unused declaration or bind to '_' / '_unused'
 ```
 
 ```hir

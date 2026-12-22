@@ -73,8 +73,12 @@ def _ = move(u)
 println(u.x)
 ```
 
-```error
-Use of moved variable u
+```diagnostic
+error[E0305]: Use of moved variable u
+  --> <input>:9:9
+   |
+ 9 | println(u.x)
+   |         ^
 ```
 
 ## Typed `catch _: SpecificEx` filters exception types without catching sibling exceptions

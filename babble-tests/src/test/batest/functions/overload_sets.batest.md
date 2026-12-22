@@ -507,8 +507,12 @@ def action = overload ( fn (n: int): int -> ( n + 1 ), fn io (s: string): int ->
 def bad = fn (s: string): int -> ( action(s) )
 ```
 
-```error
-Function bad violates pure guarantee (performs I/O or external mutation): mark function as io
+```diagnostic
+error[E0301]: Function bad violates pure guarantee (performs I/O or external mutation): mark function as io
+  --> <input>:11:11
+   |
+11 | def bad = fn (s: string): int -> ( action(s) )
+   |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: Ambiguous overloads of f: f(int, int) fits fn (a: int, b: double) ...
@@ -518,8 +522,12 @@ Function bad violates pure guarantee (performs I/O or external mutation): mark f
 def f = overload ( fn (a: int, b: double): int -> ( 1 ), fn (a: double, b: int): int -> ( 2 ) )
 ```
 
-```error
-Ambiguous overloads of f: f(int, int) fits fn (a: int, b: double): int and fn (a: double, b: int): int
+```diagnostic
+error[E0108]: Ambiguous overloads of f: f(int, int) fits fn (a: int, b: double): int and fn (a: double, b: int): int
+  --> <input>:10:9
+   |
+10 | def f = overload ( fn (a: int, b: double): int -> ( 1 ), fn (a: double, b: int): int -> ( 2 ) )
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: Ambiguous overloads of f: f(int) fits fn (a: int): int and fn (a :...
@@ -529,8 +537,12 @@ Ambiguous overloads of f: f(int, int) fits fn (a: int, b: double): int and fn (a
 def f = overload ( fn (a: int): int -> ( 1 ), fn (a: int, b: int = 0): int -> ( 2 ) )
 ```
 
-```error
-Ambiguous overloads of f: f(int) fits fn (a: int): int and fn (a: int, b: int = ...): int
+```diagnostic
+error[E0108]: Ambiguous overloads of f: f(int) fits fn (a: int): int and fn (a: int, b: int = ...): int
+  --> <input>:10:9
+   |
+10 | def f = overload ( fn (a: int): int -> ( 1 ), fn (a: int, b: int = 0): int -> ( 2 ) )
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: Ambiguous overloads of f: f(int) fits fn (a: int): int and fn (xs ...
@@ -540,8 +552,12 @@ Ambiguous overloads of f: f(int) fits fn (a: int): int and fn (a: int, b: int = 
 def f = overload ( fn (a: int): int -> ( 1 ), fn (xs: int...): int -> ( 2 ) )
 ```
 
-```error
-Ambiguous overloads of f: f(int) fits fn (a: int): int and fn (xs: int...): int
+```diagnostic
+error[E0108]: Ambiguous overloads of f: f(int) fits fn (a: int): int and fn (xs: int...): int
+  --> <input>:10:9
+   |
+10 | def f = overload ( fn (a: int): int -> ( 1 ), fn (xs: int...): int -> ( 2 ) )
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: Ambiguous overloads of f: f(Shape & Named) fits fn (s: Shape): str...
@@ -551,8 +567,12 @@ Ambiguous overloads of f: f(int) fits fn (a: int): int and fn (xs: int...): int
 def f = overload ( fn (s: Shape): string -> ( "s" ), fn (n: Named): string -> ( "n" ) )
 ```
 
-```error
-Ambiguous overloads of f: f(Shape & Named) fits fn (s: Shape): string and fn (n: Named): string
+```diagnostic
+error[E0108]: Ambiguous overloads of f: f(Shape & Named) fits fn (s: Shape): string and fn (n: Named): string
+  --> <input>:10:9
+   |
+10 | def f = overload ( fn (s: Shape): string -> ( "s" ), fn (n: Named): string -> ( "n" ) )
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: Cannot dispatch f on list of int | list of string: its alternatives ...
@@ -563,8 +583,12 @@ def f = overload ( fn (xs: list of int): string -> ( "i" ), fn (xs: list of stri
 def g = fn (xs: list of int | list of string): string -> ( f(xs) )
 ```
 
-```error
-Cannot dispatch f on list of int | list of string: its alternatives are not told apart at runtime
+```diagnostic
+error[E0201]: Cannot dispatch f on list of int | list of string: its alternatives are not told apart at runtime
+  --> <input>:11:60
+   |
+11 | def g = fn (xs: list of int | list of string): string -> ( f(xs) )
+   |                                                            ^^^^^
 ```
 
 ## Error: Cannot apply type arguments to an overload set: f
@@ -575,8 +599,12 @@ def f = overload ( fn (n: int): int -> ( n ), fn of T (t: T): T -> ( t ) )
 f of string
 ```
 
-```error
-Cannot apply type arguments to an overload set: f
+```diagnostic
+error[E0208]: Cannot apply type arguments to an overload set: f
+  --> <input>:11:6
+   |
+11 | f of string
+   |      ^^^^^^
 ```
 
 ## Error: Missing type: x
@@ -586,8 +614,12 @@ Cannot apply type arguments to an overload set: f
 def f = overload ( fn (x): int -> ( 1 ), fn (s: string): int -> ( 2 ) )
 ```
 
-```error
-Missing type: x
+```diagnostic
+error[E0202]: Missing type: x
+  --> <input>:10:24
+   |
+10 | def f = overload ( fn (x): int -> ( 1 ), fn (s: string): int -> ( 2 ) )
+   |                        ^
 ```
 
 ## Error: Missing type: x (2)
@@ -598,8 +630,12 @@ def run = overload ( fn (f: fn (x: int): int): int -> ( f(1) ), fn (f: fn (x: st
 run(fn (x) -> ( 1 ))
 ```
 
-```error
-Missing type: x
+```diagnostic
+error[E0202]: Missing type: x
+  --> <input>:11:9
+   |
+11 | run(fn (x) -> ( 1 ))
+   |         ^
 ```
 
 ## Error: Ambiguous call to f for (...set of int): candidates are (xs: list o...
@@ -610,8 +646,12 @@ def f = overload ( fn (xs: list of int): int -> ( xs.size() ), fn (xs: array of 
 f(...set(1, 2))
 ```
 
-```error
-Ambiguous call to f for (...set of int): candidates are (xs: list of int), (xs: array of int)
+```diagnostic
+error[E0221]: Ambiguous call to f for (...set of int): candidates are (xs: list of int), (xs: array of int)
+  --> <input>:11:1
+   |
+11 | f(...set(1, 2))
+   | ^^^^^^^^^^^^^^^
 ```
 
 ## Error: No applicable overload of area for (Triangle): candidates are (c: C...
@@ -623,8 +663,12 @@ def area = overload ( fn (c: Circle): double -> ( c.r ), fn (s: Square): double 
 area(Triangle(1.0))
 ```
 
-```error
-No applicable overload of area for (Triangle): candidates are (c: Circle), (s: Square)
+```diagnostic
+error[E0221]: No applicable overload of area for (Triangle): candidates are (c: Circle), (s: Square)
+  --> <input>:12:1
+   |
+12 | area(Triangle(1.0))
+   | ^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: Ambiguous overloads of badKw: badKw(int, b: int) fits fn (a: int, ....
@@ -638,8 +682,15 @@ def badKw = overload (
 badKw(1, b: 2)
 ```
 
-```error
-Ambiguous overloads of badKw: badKw(int, b: int) fits fn (a: int, ..., b: double = ..., c: int = ...): double and fn (a: double, ..., b: int = ..., c: int = ...): double
+```diagnostic
+error[E0108]: Ambiguous overloads of badKw: badKw(int, b: int) fits fn (a: int, ..., b: double = ..., c: int = ...): double and fn (a: double, ..., b: int = ..., c: int = ...): double
+  --> <input>:10:13
+   |
+10 | | def badKw = overload (
+11 | |     fn (a: int, ..., b: double = 1.0, c: int = 2): double -> ( a + b + c ),
+12 | |     fn (a: double, ..., b: int = 3, c: int = 4): double -> ( a + b + c )
+13 | | )
+   | |^
 ```
 
 ## Error: Ambiguous overloads of badRest: badRest(int) fits fn (xs: int...) :...
@@ -650,8 +701,12 @@ def badRest = overload ( fn (xs: int...): int -> ( 1 ), fn (a: int, xs: double..
 badRest(1)
 ```
 
-```error
-Ambiguous overloads of badRest: badRest(int) fits fn (xs: int...): int and fn (a: int, xs: double...): int
+```diagnostic
+error[E0108]: Ambiguous overloads of badRest: badRest(int) fits fn (xs: int...): int and fn (a: int, xs: double...): int
+  --> <input>:10:15
+   |
+10 | def badRest = overload ( fn (xs: int...): int -> ( 1 ), fn (a: int, xs: double...): int -> ( 2 ) )
+   |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: Ambiguous overloads of badBJ: badBJ(Named & java.lang.CharSequence) ...
@@ -662,8 +717,12 @@ def badBJ = overload ( fn (x: Named): string -> ( "n" ), fn (x: java.lang.CharSe
 badBJ
 ```
 
-```error
-Ambiguous overloads of badBJ: badBJ(Named & java.lang.CharSequence) fits fn (x: Named): string and fn (x: java.lang.CharSequence): string
+```diagnostic
+error[E0108]: Ambiguous overloads of badBJ: badBJ(Named & java.lang.CharSequence) fits fn (x: Named): string and fn (x: java.lang.CharSequence): string
+  --> <input>:10:13
+   |
+10 | def badBJ = overload ( fn (x: Named): string -> ( "n" ), fn (x: java.lang.CharSequence): string -> ( "cs" ) )
+   |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: Ambiguous overloads of badJJ: badJJ(java.lang.CharSequence & java.la...
@@ -674,8 +733,12 @@ def badJJ = overload ( fn (x: java.lang.CharSequence): string -> ( "cs" ), fn (x
 badJJ
 ```
 
-```error
-Ambiguous overloads of badJJ: badJJ(java.lang.CharSequence & java.lang.Comparable of string) fits fn (x: java.lang.CharSequence): string and fn (x: java.lang.Comparable(string)): string
+```diagnostic
+error[E0108]: Ambiguous overloads of badJJ: badJJ(java.lang.CharSequence & java.lang.Comparable of string) fits fn (x: java.lang.CharSequence): string and fn (x: java.lang.Comparable(string)): string
+  --> <input>:10:13
+   |
+10 | def badJJ = overload ( fn (x: java.lang.CharSequence): string -> ( "cs" ), fn (x: java.lang.Comparable of string): string -> ( "cmp" ) )
+   |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: Ambiguous overloads of badFnOv: badFnOv(fn (x: int, y: double): i...
@@ -689,8 +752,15 @@ def badFnOv = overload (
 badFnOv
 ```
 
-```error
-Ambiguous overloads of badFnOv: badFnOv(fn (x: int, y: double): int) fits fn (f: (x: int, y: double): int): int and fn (f: (x: double, y: int): int): int
+```diagnostic
+error[E0108]: Ambiguous overloads of badFnOv: badFnOv(fn (x: int, y: double): int) fits fn (f: (x: int, y: double): int): int and fn (f: (x: double, y: int): int): int
+  --> <input>:10:15
+   |
+10 | | def badFnOv = overload (
+11 | |     fn (f: fn (x: int, y: double): int): int -> ( f(1, 2.0) ),
+12 | |     fn (f: fn (x: double, y: int): int): int -> ( f(1.0, 2) )
+13 | | )
+   | |^
 ```
 
 ## Error: Ambiguous overloads of badNull: badNull(int, int) fits fn (a: int?,...
@@ -701,8 +771,12 @@ def badNull = overload ( fn (a: int?, b: int): int -> ( b ), fn (a: int, b: int?
 badNull
 ```
 
-```error
-Ambiguous overloads of badNull: badNull(int, int) fits fn (a: int?, b: int): int and fn (a: int, b: int?): int
+```diagnostic
+error[E0108]: Ambiguous overloads of badNull: badNull(int, int) fits fn (a: int?, b: int): int and fn (a: int, b: int?): int
+  --> <input>:10:15
+   |
+10 | def badNull = overload ( fn (a: int?, b: int): int -> ( b ), fn (a: int, b: int?): int -> ( a ) )
+   |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: Ambiguous overloads of badAny: badAny(int, int) fits fn (a: any, b ...
@@ -713,8 +787,12 @@ def badAny = overload ( fn (a: any, b: int): int -> ( b ), fn (a: int, b: any): 
 badAny
 ```
 
-```error
-Ambiguous overloads of badAny: badAny(int, int) fits fn (a: any, b: int): int and fn (a: int, b: any): int
+```diagnostic
+error[E0108]: Ambiguous overloads of badAny: badAny(int, int) fits fn (a: any, b: int): int and fn (a: int, b: any): int
+  --> <input>:10:14
+   |
+10 | def badAny = overload ( fn (a: any, b: int): int -> ( b ), fn (a: int, b: any): int -> ( a ) )
+   |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Target selection and union split on a non-exact overload-set parameter

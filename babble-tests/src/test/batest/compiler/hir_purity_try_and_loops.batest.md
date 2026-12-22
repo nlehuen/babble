@@ -38,10 +38,24 @@ def run = fn io (x: int): int -> (
 assert(run(2) == 12 and tick == 1)
 ```
 
-```stderr
-Warning: try block cannot throw; catch clause is unreachable
-Warning: try block cannot throw; catch clause is unreachable
-Warning: try block cannot throw; catch clause is unreachable
+```diagnostic
+warning[W0005]: try block cannot throw; catch clause is unreachable
+  --> <input>:6:26
+   |
+ 6 |     def a = (try (x + 1) catch: exception (x + 2)) + 0
+   |                          ^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning[W0005]: try block cannot throw; catch clause is unreachable
+  --> <input>:7:26
+   |
+ 7 |     def b = (try (x + 1) catch: exception (bump())) + 0
+   |                          ^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning[W0005]: try block cannot throw; catch clause is unreachable
+  --> <input>:8:26
+   |
+ 8 |     def c = (try (x + 1) catch: exception (x + 2) finally (def z = x + 3; discard(z))) + 0
+   |                          ^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ```hir
@@ -123,8 +137,12 @@ def r3 = (try (1) catch: exception (def tc = 2; tc)) + 0
 assert(r1 == 1 and r2 == 1 and r3 == 1)
 ```
 
-```stderr
-Warning: try block cannot throw; catch clause is unreachable
+```diagnostic
+warning[W0005]: try block cannot throw; catch clause is unreachable
+  --> <input>:8:19
+   |
+ 8 | def r3 = (try (1) catch: exception (def tc = 2; tc)) + 0
+   |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ```hir

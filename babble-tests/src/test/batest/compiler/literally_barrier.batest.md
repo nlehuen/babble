@@ -53,8 +53,14 @@ def f = fn (n: int): int -> (
 assert(f(3) == 3)
 ```
 
-```stderr
-Warning: Unused local variable 'unused'
+```diagnostic
+warning[W0016]: Unused local variable 'unused'
+  --> <input>:2:5
+   |
+ 2 |     def unused = literally (n * n)
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ local variable is never read
+   |
+   = help: remove the unused declaration or bind to '_' / '_unused'
 ```
 
 ```hir
@@ -240,8 +246,14 @@ def f = fn (n: int): int -> (
 assert(f(4) == 4)
 ```
 
-```stderr
-Warning: Unused local variable 'r'
+```diagnostic
+warning[W0016]: Unused local variable 'r'
+  --> <input>:3:5
+   |
+ 3 |     def r = g(n)
+   |     ^^^^^^^^^^^^ local variable is never read
+   |
+   = help: remove the unused declaration or bind to '_' / '_r'
 ```
 
 ```hir
@@ -285,9 +297,20 @@ def f = fn (n: int): int -> (
 assert(f(4) == 4)
 ```
 
-```stderr
-Warning: Unreachable statement after diverging control flow
-Warning: Unused local variable 'r'
+```diagnostic
+warning[W0015]: Unreachable statement after diverging control flow
+  --> <input>:1:59
+   |
+ 1 | def g = fn (n: int): int -> (literally (n * 2); return n; n)
+   |                                                           ^ never executed
+
+warning[W0016]: Unused local variable 'r'
+  --> <input>:3:5
+   |
+ 3 |     def r = g(n)
+   |     ^^^^^^^^^^^^ local variable is never read
+   |
+   = help: remove the unused declaration or bind to '_' / '_r'
 ```
 
 ```hir

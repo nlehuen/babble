@@ -35,8 +35,12 @@ assert(s1 == "ok" and s2 == "ok" and s3 == "ok")
 def x: (null)! = null
 ```
 
-```error
-Cannot make null non-nullable: null
+```diagnostic
+error[E0212]: Cannot make null non-nullable: null
+  --> <input>:1:8
+   |
+ 1 | def x: (null)! = null
+   |        ^^^^^^^
 ```
 
 ## Cannot make void non-nullable with `!`
@@ -46,8 +50,14 @@ Cannot make null non-nullable: null
 def x: void! = null
 ```
 
-```error
-Cannot make null non-nullable: null
+<!-- # QUESTIONABLE: void! reports 'Cannot make null non-nullable: null' instead of naming void -->
+
+```diagnostic
+error[E0212]: Cannot make null non-nullable: null
+  --> <input>:1:8
+   |
+ 1 | def x: void! = null
+   |        ^^^^^
 ```
 
 ## Migrated `StringWriter.getBuffer` in `fn nothrow`
@@ -105,8 +115,12 @@ def s: string? = "maybe"
 java.util.Optional.of(s)
 ```
 
-```error
-Type error: expected string, got string?
+```diagnostic
+error[E0201]: Type error: expected string, got string?
+  --> <input>:2:23
+   |
+ 2 | java.util.Optional.of(s)
+   |                       ^
 ```
 
 ## Migrated `Collections` and `Arrays.asList` in `pure` functions
@@ -228,8 +242,17 @@ def S = class () implements java.util.function.Supplier of string (
 )
 ```
 
-```error
-Function get violates pure guarantee of axiom java.util.function.Supplier.get
+<!-- # QUESTIONABLE: Override/callback effect contract violation of an axiom is misclassified as E0501 (Malformed or disallowed axiom declaration) instead of E03xx -->
+
+```diagnostic
+error[E0501]: Function get violates pure guarantee of axiom java.util.function.Supplier.get
+  --> <input>:4:15
+   |
+ 4 | |     def get = fn io (): string! -> (
+ 5 | |         n += 1
+ 6 | |         "v=" + n
+ 7 | |     )
+   | |^
 ```
 
 ## Error: `class nullmarked` removed
@@ -239,8 +262,12 @@ Function get violates pure guarantee of axiom java.util.function.Supplier.get
 axiom java.io.File: class nullmarked ()
 ```
 
-```error
-Unknown axiom class modifier: nullmarked
+```diagnostic
+error[E0501]: Unknown axiom class modifier: nullmarked
+  --> <input>:1:1
+   |
+ 1 | axiom java.io.File: class nullmarked ()
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: unmarked concrete return reference type in Java axiom
@@ -250,8 +277,12 @@ Unknown axiom class modifier: nullmarked
 axiom java.io.File.getName: fn ...: string
 ```
 
-```error
-Reference type in axiom must specify nullability with ! or ?: string
+```diagnostic
+error[E0501]: Reference type in axiom must specify nullability with ! or ?: string
+  --> <input>:1:37
+   |
+ 1 | axiom java.io.File.getName: fn ...: string
+   |                                     ^^^^^^
 ```
 
 ## Error: unmarked parameter reference type in Java axiom
@@ -261,8 +292,12 @@ Reference type in axiom must specify nullability with ! or ?: string
 axiom java.lang.String.valueOf: fn (obj: any): string!
 ```
 
-```error
-Reference type in axiom must specify nullability with ! or ?: any
+```diagnostic
+error[E0501]: Reference type in axiom must specify nullability with ! or ?: any
+  --> <input>:1:42
+   |
+ 1 | axiom java.lang.String.valueOf: fn (obj: any): string!
+   |                                          ^^^
 ```
 
 ## Error: unmarked nested generic type argument in Java axiom
@@ -272,8 +307,12 @@ Reference type in axiom must specify nullability with ! or ?: any
 axiom java.lang.System.getenv: fn io (): java.util.Map! of (string, string!)
 ```
 
-```error
-Reference type in axiom must specify nullability with ! or ?: string
+```diagnostic
+error[E0501]: Reference type in axiom must specify nullability with ! or ?: string
+  --> <input>:1:61
+   |
+ 1 | axiom java.lang.System.getenv: fn io (): java.util.Map! of (string, string!)
+   |                                                             ^^^^^^
 ```
 
 ## Error: unmarked array element reference type in Java axiom
@@ -283,8 +322,12 @@ Reference type in axiom must specify nullability with ! or ?: string
 axiom java.util.Arrays.toString: fn ... (a: array! of any): string!
 ```
 
-```error
-Reference type in axiom must specify nullability with ! or ?: any
+```diagnostic
+error[E0501]: Reference type in axiom must specify nullability with ! or ?: any
+  --> <input>:1:55
+   |
+ 1 | axiom java.util.Arrays.toString: fn ... (a: array! of any): string!
+   |                                                       ^^^
 ```
 
 ## Error: unmarked array itself in Java axiom
@@ -294,8 +337,12 @@ Reference type in axiom must specify nullability with ! or ?: any
 axiom java.util.Arrays.toString: fn ... (a: array of int): string!
 ```
 
-```error
-Reference type in axiom must specify nullability with ! or ?: array
+```diagnostic
+error[E0501]: Reference type in axiom must specify nullability with ! or ?: array
+  --> <input>:1:45
+   |
+ 1 | axiom java.util.Arrays.toString: fn ... (a: array of int): string!
+   |                                             ^^^^^^^^^^^^
 ```
 
 ## Error: primitive type does not take `!` in Java axiom
@@ -305,8 +352,12 @@ Reference type in axiom must specify nullability with ! or ?: array
 axiom java.lang.Math.abs: fn nothrow (a: int!): int
 ```
 
-```error
-Primitive type does not take ! in axiom: int!
+```diagnostic
+error[E0501]: Primitive type does not take ! in axiom: int!
+  --> <input>:1:42
+   |
+ 1 | axiom java.lang.Math.abs: fn nothrow (a: int!): int
+   |                                          ^^^^
 ```
 
 ## Error: `...` cannot be combined with explicit effect words
@@ -316,8 +367,12 @@ Primitive type does not take ! in axiom: int!
 axiom java.lang.String.trim: fn ... nothrow (): string!
 ```
 
-```error
-... cannot be combined with effect modifiers in axiom: java.lang.String.trim
+```diagnostic
+error[E0501]: ... cannot be combined with effect modifiers in axiom: java.lang.String.trim
+  --> <input>:1:30
+   |
+ 1 | axiom java.lang.String.trim: fn ... nothrow (): string!
+   |                              ^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: `...` cannot be combined with parameter effect modifiers
@@ -327,8 +382,12 @@ axiom java.lang.String.trim: fn ... nothrow (): string!
 axiom java.util.List.add: fn ... (e: shared any!): bool
 ```
 
-```error
-... cannot be combined with effect modifiers in axiom: java.util.List.add
+```diagnostic
+error[E0501]: ... cannot be combined with effect modifiers in axiom: java.util.List.add
+  --> <input>:1:27
+   |
+ 1 | axiom java.util.List.add: fn ... (e: shared any!): bool
+   |                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: `...` requires a signature or return type
@@ -338,8 +397,12 @@ axiom java.util.List.add: fn ... (e: shared any!): bool
 axiom java.lang.String.trim: fn ...
 ```
 
-```error
-... requires a signature or return type in axiom: java.lang.String.trim
+```diagnostic
+error[E0501]: ... requires a signature or return type in axiom: java.lang.String.trim
+  --> <input>:1:30
+   |
+ 1 | axiom java.lang.String.trim: fn ...
+   |                              ^^^^^^
 ```
 
 ## Error: `...` is only valid on Java axioms
@@ -349,8 +412,12 @@ axiom java.lang.String.trim: fn ...
 axiom myHostFn: fn ... (x: int): int
 ```
 
-```error
-... is only valid on Java axioms: myHostFn
+```diagnostic
+error[E0501]: ... is only valid on Java axioms: myHostFn
+  --> <input>:1:20
+   |
+ 1 | axiom myHostFn: fn ... (x: int): int
+   |                    ^^^
 ```
 
 ## Error: constructor axiom `new` cannot declare a return type
@@ -362,6 +429,10 @@ axiom java.lang.StringBuilder: class static (
 )
 ```
 
-```error
-Constructor axiom new cannot declare a return type: java.lang.StringBuilder
+```diagnostic
+error[E0501]: Constructor axiom new cannot declare a return type: java.lang.StringBuilder
+  --> <input>:2:14
+   |
+ 2 |     def new: fn ...: java.lang.StringBuilder!
+   |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```

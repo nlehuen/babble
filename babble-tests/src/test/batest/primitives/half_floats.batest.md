@@ -176,8 +176,12 @@ assert(classify(short(9)) == "s:9")
 def x = 1.0f16 + 1.0bf16
 ```
 
-```error
-Cannot mix float16 and bfloat16: convert explicitly
+```diagnostic
+error[E0242]: Cannot mix float16 and bfloat16: convert explicitly
+  --> <input>:2:9
+   |
+ 2 | def x = 1.0f16 + 1.0bf16
+   |         ^^^^^^^^^^^^^^^^
 ```
 
 ## Error: No implicit conversion from float16 to bfloat16
@@ -188,8 +192,13 @@ def h = 1.5f16
 def b: bfloat16 = h
 ```
 
-```error
-Type error: expected bfloat16, got float16
+```diagnostic
+error[E0201]: Type error: expected bfloat16, got float16
+  --> <input>:3:19
+   |
+ 3 | def b: bfloat16 = h
+   |        -------- expected type declared here
+   |                   ^
 ```
 
 ## Error: No implicit conversion from int to float16
@@ -200,8 +209,13 @@ def n: int = 3
 def h: float16 = n
 ```
 
-```error
-Type error: expected float16, got int
+```diagnostic
+error[E0201]: Type error: expected float16, got int
+  --> <input>:3:18
+   |
+ 3 | def h: float16 = n
+   |        ------- expected type declared here
+   |                  ^
 ```
 
 ## Error: Float16 literal overflow
@@ -211,8 +225,12 @@ Type error: expected float16, got int
 def huge = 70000.0f16
 ```
 
-```error
-Float16 literal overflows finite range (-65504..65504): 70000.0f16
+```diagnostic
+error[E0242]: Float16 literal overflows finite range (-65504..65504): 70000.0f16
+  --> <input>:2:12
+   |
+ 2 | def huge = 70000.0f16
+   |            ^^^^^^^^^^
 ```
 
 ## Error: Contextual float16 literal overflow
@@ -222,8 +240,12 @@ Float16 literal overflows finite range (-65504..65504): 70000.0f16
 def huge: float16 = 70000
 ```
 
-```error
-Float16 literal overflows finite range (-65504..65504): 70000
+```diagnostic
+error[E0242]: Float16 literal overflows finite range (-65504..65504): 70000
+  --> <input>:2:21
+   |
+ 2 | def huge: float16 = 70000
+   |                     ^^^^^
 ```
 
 ## Captured mutable float16 and bfloat16 cells in closures
@@ -292,8 +314,12 @@ assert(bi < -1000.0bf16 and hi > 65504.0f16)
 def huge = 1e50bf16
 ```
 
-```error
-Out of bfloat16 range: 1e50bf16
+```diagnostic
+error[E0232]: Out of bfloat16 range: 1e50bf16
+  --> <input>:2:12
+   |
+ 2 | def huge = 1e50bf16
+   |            ^^^^^^^^
 ```
 
 ## HalfFloatTypes & half-float cells: mutable closure capture and indirect call
@@ -335,8 +361,12 @@ true,true,true,true,0.5,0.5,0.5,0.5
 def x: float16 = -70000.0
 ```
 
-```error
-Float16 literal overflows finite range (-65504..65504): -70000.0
+```diagnostic
+error[E0242]: Float16 literal overflows finite range (-65504..65504): -70000.0
+  --> <input>:2:18
+   |
+ 2 | def x: float16 = -70000.0
+   |                  ^^^^^^^^
 ```
 
 ## HalfFloatTypes error: negative bfloat16 double literal overflow
@@ -346,8 +376,12 @@ Float16 literal overflows finite range (-65504..65504): -70000.0
 def x: bfloat16 = -1e40
 ```
 
-```error
-Out of bfloat16 range: -1e40
+```diagnostic
+error[E0232]: Out of bfloat16 range: -1e40
+  --> <input>:2:19
+   |
+ 2 | def x: bfloat16 = -1e40
+   |                   ^^^^^
 ```
 
 ## HalfFloatTypes error: negative float16 int literal overflow
@@ -357,6 +391,10 @@ Out of bfloat16 range: -1e40
 def x: float16 = -70000
 ```
 
-```error
-Float16 literal overflows finite range (-65504..65504): -70000
+```diagnostic
+error[E0242]: Float16 literal overflows finite range (-65504..65504): -70000
+  --> <input>:2:18
+   |
+ 2 | def x: float16 = -70000
+   |                  ^^^^^^
 ```

@@ -27,8 +27,12 @@ case 1 if (x = 2; false) then (println("arm1"))
 else (println(x))
 ```
 
-```error
-Case expression must be pure: cannot assign to variable x
+```diagnostic
+error[E0201]: Case expression must be pure: cannot assign to variable x
+  --> <input>:10:12
+   |
+10 | case 1 if (x = 2; false) then (println("arm1"))
+   |            ^^^^^
 ```
 
 ## Promoted types T3: narrowing invalidation via var mutation in match if-guard is rejected
@@ -46,8 +50,12 @@ if x != null then (
 )
 ```
 
-```error
-Case expression must be pure: cannot assign to variable x
+```diagnostic
+error[E0201]: Case expression must be pure: cannot assign to variable x
+  --> <input>:11:24
+   |
+11 |     case is string if (x = null; false) then (println("arm1"))
+   |                        ^^^^^^^^
 ```
 
 ## Compound assignment to outer var in match guard is rejected
@@ -62,8 +70,12 @@ def f = fn (): int -> (
 )
 ```
 
-```error
-Case expression must be pure: cannot assign to variable x
+```diagnostic
+error[E0201]: Case expression must be pure: cannot assign to variable x
+  --> <input>:11:16
+   |
+11 |     case 1 if (x += 1; false) then (10)
+   |                ^^^^^^
 ```
 
 ## Var assignment inside value pattern expression is rejected
@@ -76,8 +88,12 @@ case (x = 2; 99) then (1)
 else (x)
 ```
 
-```error
-Case expression must be pure: cannot assign to variable x
+```diagnostic
+error[E0201]: Case expression must be pure: cannot assign to variable x
+  --> <input>:10:7
+   |
+10 | case (x = 2; 99) then (1)
+   |       ^^^^^
 ```
 
 ## Var assignment inside relational, range, stepped range, and membership patterns is rejected
@@ -90,8 +106,12 @@ case < (x = 2; 0) then (1)
 else (x)
 ```
 
-```error
-Case expression must be pure: cannot assign to variable x
+```diagnostic
+error[E0201]: Case expression must be pure: cannot assign to variable x
+  --> <input>:10:9
+   |
+10 | case < (x = 2; 0) then (1)
+   |         ^^^^^
 ```
 
 ## Var assignment inside range pattern bound is rejected
@@ -104,8 +124,12 @@ case (x = 2; 0)..10 then (1)
 else (x)
 ```
 
-```error
-Case expression must be pure: cannot assign to variable x
+```diagnostic
+error[E0201]: Case expression must be pure: cannot assign to variable x
+  --> <input>:10:7
+   |
+10 | case (x = 2; 0)..10 then (1)
+   |       ^^^^^
 ```
 
 ## Var assignment inside stepped range pattern step is rejected
@@ -118,8 +142,12 @@ case (0..10).step((x = 2; 1)) then (1)
 else (x)
 ```
 
-```error
-Case expression must be pure: cannot assign to variable x
+```diagnostic
+error[E0201]: Case expression must be pure: cannot assign to variable x
+  --> <input>:10:20
+   |
+10 | case (0..10).step((x = 2; 1)) then (1)
+   |                    ^^^^^
 ```
 
 ## Var assignment inside membership pattern container is rejected
@@ -132,8 +160,12 @@ case in (x = 2; list(9)) then (1)
 else (x)
 ```
 
-```error
-Case expression must be pure: cannot assign to variable x
+```diagnostic
+error[E0201]: Case expression must be pure: cannot assign to variable x
+  --> <input>:10:10
+   |
+10 | case in (x = 2; list(9)) then (1)
+   |          ^^^^^
 ```
 
 ## Var assignment inside OR and destructuring patterns is rejected
@@ -146,8 +178,12 @@ case is Point((x = 2; 9), _) then (1)
 else (x)
 ```
 
-```error
-Case expression must be pure: cannot assign to variable x
+```diagnostic
+error[E0201]: Case expression must be pure: cannot assign to variable x
+  --> <input>:10:16
+   |
+10 | case is Point((x = 2; 9), _) then (1)
+   |                ^^^^^
 ```
 
 ## Var assignment inside sequence destructuring pattern is rejected
@@ -160,8 +196,12 @@ case is list((x = 2; 9), ...) then (1)
 else (x)
 ```
 
-```error
-Case expression must be pure: cannot assign to variable x
+```diagnostic
+error[E0201]: Case expression must be pure: cannot assign to variable x
+  --> <input>:10:15
+   |
+10 | case is list((x = 2; 9), ...) then (1)
+   |               ^^^^^
 ```
 
 ## Var assignment inside try-finally and nested match in guard is rejected
@@ -174,8 +214,12 @@ case 1 if (try (false) finally (x = 2)) then (1)
 else (x)
 ```
 
-```error
-Case expression must be pure: cannot assign to variable x
+```diagnostic
+error[E0201]: Case expression must be pure: cannot assign to variable x
+  --> <input>:10:33
+   |
+10 | case 1 if (try (false) finally (x = 2)) then (1)
+   |                                 ^^^^^
 ```
 
 ## Nested match arm inside outer guard cannot mutate outer var
@@ -188,8 +232,12 @@ case 1 if (match 2 case 2 then (x = 2; false) else (false)) then (1)
 else (x)
 ```
 
-```error
-Case expression must be pure: cannot assign to variable x
+```diagnostic
+error[E0201]: Case expression must be pure: cannot assign to variable x
+  --> <input>:10:33
+   |
+10 | case 1 if (match 2 case 2 then (x = 2; false) else (false)) then (1)
+   |                                 ^^^^^
 ```
 
 ## Frame-local closure mutating outer var cannot be called in guard
@@ -205,8 +253,12 @@ def f = fn (): int -> (
 )
 ```
 
-```error
-Case expression must be pure: cannot mutate outer variable via closure
+```diagnostic
+error[E0303]: Case expression must be pure: cannot mutate outer variable via closure
+  --> <input>:12:15
+   |
+12 |     case 1 if bump() then (10)
+   |               ^^^^^^
 ```
 
 ## Frame-local mutating closure cannot be passed to HOF in guard
@@ -222,8 +274,18 @@ def f = fn (): int -> (
 )
 ```
 
-```error
-Case expression must be pure: cannot mutate outer variable via closure
+```diagnostic
+error[E0303]: Case expression must be pure: cannot mutate outer variable via closure
+  --> <input>:12:15
+   |
+12 |     case 1 if apply(fn (): bool -> (x = 2; false)) then (10)
+   |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[E0303]: Case expression must be pure: cannot mutate outer variable via closure
+  --> <input>:12:21
+   |
+12 |     case 1 if apply(fn (): bool -> (x = 2; false)) then (10)
+   |                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Calling-clause callback parameter cannot be invoked in guard
@@ -237,8 +299,12 @@ def sneaky = fn calling f (f: fn (): bool): int -> (
 )
 ```
 
-```error
-Case expression must be pure: cannot invoke calling parameter f
+```diagnostic
+error[E0220]: Case expression must be pure: cannot invoke calling parameter f
+  --> <input>:10:15
+   |
+10 |     case 1 if f() then (1)
+   |               ^
 ```
 
 ## Calling-clause callback parameter cannot be forwarded in guard
@@ -253,8 +319,12 @@ def sneaky = fn calling f (f: fn (): bool): int -> (
 )
 ```
 
-```error
-Case expression must be pure: cannot invoke calling parameter f
+```diagnostic
+error[E0220]: Case expression must be pure: cannot invoke calling parameter f
+  --> <input>:11:19
+   |
+11 |     case 1 if run(f) then (1)
+   |                   ^
 ```
 
 ## Mutating enclosing unique list in guard is rejected
@@ -269,8 +339,12 @@ def f = fn (): int -> (
 )
 ```
 
-```error
-Case expression must be pure: cannot perform mut Java method xs.add
+```diagnostic
+error[E0303]: Case expression must be pure: cannot perform mut Java method xs.add
+  --> <input>:11:16
+   |
+11 |     case 1 if (xs.add(3); false) then (0)
+   |                ^^^^^^^^^
 ```
 
 ## Mutating enclosing array in guard is rejected
@@ -285,8 +359,12 @@ def f = fn (): int -> (
 )
 ```
 
-```error
-Case expression must be pure: cannot perform mut method set
+```diagnostic
+error[E0303]: Case expression must be pure: cannot perform mut method set
+  --> <input>:11:16
+   |
+11 |     case 1 if (arr.set(0, 99); false) then (0)
+   |                ^^^^^^^^^^^^^^
 ```
 
 ## Mutating enclosing object field or calling mut method in guard is rejected
@@ -301,8 +379,12 @@ def f = fn (): int -> (
 )
 ```
 
-```error
-Case expression must be pure: cannot perform field assignment .v
+```diagnostic
+error[E0201]: Case expression must be pure: cannot perform field assignment .v
+  --> <input>:11:16
+   |
+11 |     case 1 if (b.v = 2; false) then (0)
+   |                ^^^^^^^
 ```
 
 ## Calling mut method on enclosing object in guard is rejected
@@ -317,8 +399,12 @@ def f = fn (): int -> (
 )
 ```
 
-```error
-Case expression must be pure: cannot perform mut method b.setV
+```diagnostic
+error[E0303]: Case expression must be pure: cannot perform mut method b.setV
+  --> <input>:11:16
+   |
+11 |     case 1 if (b.setV(2); false) then (0)
+   |                ^^^^^^^^^
 ```
 
 ## Mutating this field inside init match guard is rejected
@@ -335,8 +421,12 @@ def C = class () (
 )
 ```
 
-```error
-Case expression must be pure: cannot perform field assignment .v
+```diagnostic
+error[E0201]: Case expression must be pure: cannot perform field assignment .v
+  --> <input>:12:20
+   |
+12 |         case 1 if (this.v = 2; false) then (null)
+   |                    ^^^^^^^^^^
 ```
 
 ## IO call in guard is rejected even inside fn io
@@ -350,8 +440,12 @@ def f = fn io (x: int): int -> (
 )
 ```
 
-```error
-Case expression must be pure: performs I/O or external mutation
+```diagnostic
+error[E0303]: Case expression must be pure: performs I/O or external mutation
+  --> <input>:10:15
+   |
+10 |     case 1 if (println("hi"); false) then (1)
+   |               ^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Var mutation in guard is rejected even inside fn axiom pure
@@ -366,8 +460,12 @@ def f = fn axiom pure (): int -> (
 )
 ```
 
-```error
-Case expression must be pure: cannot assign to variable x
+```diagnostic
+error[E0201]: Case expression must be pure: cannot assign to variable x
+  --> <input>:11:16
+   |
+11 |     case 1 if (x = 2; false) then (1)
+   |                ^^^^^
 ```
 
 ## Moving enclosing unique local inside guard is rejected
@@ -382,8 +480,12 @@ def f = fn (): int -> (
 )
 ```
 
-```error
-Case expression must be pure: cannot move variable xs
+```diagnostic
+error[E0201]: Case expression must be pure: cannot move variable xs
+  --> <input>:11:29
+   |
+11 |     case 1 if takeList(move(xs)) > 5 then (0)
+   |                             ^^
 ```
 
 ## Freezing enclosing unique local inside guard is rejected
@@ -398,8 +500,12 @@ def f = fn (): int -> (
 )
 ```
 
-```error
-Case expression must be pure: cannot move variable xs
+```diagnostic
+error[E0201]: Case expression must be pure: cannot move variable xs
+  --> <input>:11:27
+   |
+11 |     case 1 if freeze(move(xs)).size() > 5 then (0)
+   |                           ^^
 ```
 
 ## Implicitly consuming enclosing unique local via unique param in guard is rejected
@@ -414,8 +520,12 @@ def f = fn (): int -> (
 )
 ```
 
-```error
-Case expression must be pure: cannot consume variable xs
+```diagnostic
+error[E0201]: Case expression must be pure: cannot consume variable xs
+  --> <input>:11:24
+   |
+11 |     case 1 if takeList(xs) > 5 then (0)
+   |                        ^^
 ```
 
 ## Moving match move(x) pattern binding inside guard is rejected
@@ -430,8 +540,18 @@ def f = fn (): int -> (
 )
 ```
 
-```error
-Cannot move ys: value is borrowed by an in-flight expression operand
+```diagnostic
+error[E0201]: Case expression must be pure: cannot move variable ys
+  --> <input>:11:34
+   |
+11 |     case def ys if takeList(move(ys)) > 5 then (0)
+   |                                  ^^
+
+error[E0306]: Cannot move ys: value is borrowed by an in-flight expression operand
+  --> <input>:11:34
+   |
+11 |     case def ys if takeList(move(ys)) > 5 then (0)
+   |                                  ^^
 ```
 
 ## Non-local return inside guard is rejected
@@ -445,8 +565,12 @@ def f = fn (x: int): int -> (
 )
 ```
 
-```error
-Case expression must be pure: cannot return from case expression
+```diagnostic
+error[E0201]: Case expression must be pure: cannot return from case expression
+  --> <input>:10:16
+   |
+10 |     case 1 if (return 42; false) then (1)
+   |                ^^^^^^^^^
 ```
 
 ## Non-local break targeting outer loop inside guard is rejected
@@ -464,8 +588,12 @@ def f = fn (): int -> (
 )
 ```
 
-```error
-Case expression must be pure: cannot break out of case expression
+```diagnostic
+error[E0201]: Case expression must be pure: cannot break out of case expression
+  --> <input>:12:20
+   |
+12 |         case 1 if (break; false) then (r = 1)
+   |                    ^^^^^
 ```
 
 ## Non-local continue targeting outer loop inside guard is rejected
@@ -484,8 +612,12 @@ def f = fn (): int -> (
 )
 ```
 
-```error
-Case expression must be pure: cannot continue out of case expression
+```diagnostic
+error[E0201]: Case expression must be pure: cannot continue out of case expression
+  --> <input>:13:20
+   |
+13 |         case 1 if (continue; false) then (null)
+   |                    ^^^^^^^^
 ```
 
 ## Mutating operator method plus in pattern expression is rejected
@@ -504,8 +636,18 @@ def f = fn (): int -> (
 )
 ```
 
-```error
-Case expression must be pure: cannot perform operator method plus
+```diagnostic
+error[E0124]: Case expression must be pure: cannot perform operator method plus
+  --> <input>:15:10
+   |
+15 |     case e + e then (0)
+   |          ^^^^^
+
+error[E0306]: Exclusivity error: mut target e aliases argument e
+  --> <input>:15:14
+   |
+15 |     case e + e then (0)
+   |              ^
 ```
 
 ## IO operator method plus in pattern expression is rejected
@@ -523,8 +665,12 @@ def f = fn io (): int -> (
 )
 ```
 
-```error
-Case expression must be pure: performs I/O or external mutation
+```diagnostic
+error[E0303]: Case expression must be pure: performs I/O or external mutation
+  --> <input>:14:10
+   |
+14 |     case e + e then (0)
+   |          ^^^^^
 ```
 
 ## Mutating unary operator method neg in pattern expression is rejected
@@ -543,8 +689,12 @@ def f = fn (): int -> (
 )
 ```
 
-```error
-Case expression must be pure: cannot perform operator method neg
+```diagnostic
+error[E0124]: Case expression must be pure: cannot perform operator method neg
+  --> <input>:15:10
+   |
+15 |     case -e then (0)
+   |          ^^
 ```
 
 ## Confined local var inside guard is allowed
@@ -607,8 +757,12 @@ def f = fn (b: mut Box): int -> (
 )
 ```
 
-```error
-Case expression must be pure: cannot perform field assignment .v
+```diagnostic
+error[E0201]: Case expression must be pure: cannot perform field assignment .v
+  --> <input>:10:16
+   |
+10 |     case 1 if (b.v = 2; false) then (0)
+   |                ^^^^^^^
 ```
 
 ## Mutating this inside fn mut guard is rejected
@@ -625,8 +779,12 @@ def C = class () (
 )
 ```
 
-```error
-Case expression must be pure: cannot perform field assignment .v
+```diagnostic
+error[E0201]: Case expression must be pure: cannot perform field assignment .v
+  --> <input>:12:20
+   |
+12 |         case 1 if (this.v = 2; false) then (0)
+   |                    ^^^^^^^^^^
 ```
 
 ## Deep mutation of guard-local list holding outer object is rejected
@@ -642,8 +800,12 @@ def f = fn io (): int -> (
 )
 ```
 
-```error
-Case expression must be pure: cannot perform mut parameter xs
+```diagnostic
+error[E0303]: Case expression must be pure: cannot perform mut parameter xs
+  --> <input>:12:54
+   |
+12 |     case 1 if (def t = list of mut Box (b); mutFirst(t); false) then (0)
+   |                                                      ^
 ```
 
 ## Unattached fresh container and confined object init inside guard are allowed

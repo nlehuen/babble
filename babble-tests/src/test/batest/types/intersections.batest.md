@@ -41,8 +41,13 @@ assert(t.area() == 1.5)
 def t: Shape & Named = Disk()
 ```
 
-```error
-Type error: expected Shape & Named, got Disk
+```diagnostic
+error[E0201]: Type error: expected Shape & Named, got Disk
+  --> <input>:17:24
+   |
+17 | def t: Shape & Named = Disk()
+   |        ------------- expected type declared here
+   |                        ^^^^^^
 ```
 
 ## `is` retains known interface type: Shape narrowed by `is Named` becomes Shape & Named
@@ -94,8 +99,12 @@ def name = fn (n: Named): string -> ( n.name() )
 def run = fn (x: Shape & (Named | Label)): string -> ( name(x) )
 ```
 
-```error
-Type error: expected Named, got Shape & (Named | Label)
+```diagnostic
+error[E0201]: Type error: expected Named, got Shape & (Named | Label)
+  --> <input>:18:61
+   |
+18 | def run = fn (x: Shape & (Named | Label)): string -> ( name(x) )
+   |                                                             ^
 ```
 
 ## Case 8
@@ -109,9 +118,18 @@ assert(not (Disk() is Shape & Named))
 assert((a as Shape & Named).name() == "tile")
 ```
 
-```stderr
-Warning: Redundant type test: Tile is always Shape & Named
-Warning: Impossible type test: Disk can never be Shape & Named
+```diagnostic
+warning[W0004]: Redundant type test: Tile is always Shape & Named
+  --> <input>:18:8
+   |
+18 | assert(Tile() is Shape & Named)
+   |        ^^^^^^^^^^^^^^^^^^^^^^^ always true
+
+warning[W0004]: Impossible type test: Disk can never be Shape & Named
+  --> <input>:19:13
+   |
+19 | assert(not (Disk() is Shape & Named))
+   |             ^^^^^^^^^^^^^^^^^^^^^^^ always false
 ```
 
 ## Error: Type error: expected Shape & Named, got Disk (2)
@@ -133,8 +151,12 @@ Type error: expected Shape & Named, got Disk
 def d: Disk & Named = Disk()
 ```
 
-```error
-Only interfaces intersect: Disk & Named
+```diagnostic
+error[E0201]: Only interfaces intersect: Disk & Named
+  --> <input>:17:8
+   |
+17 | def d: Disk & Named = Disk()
+   |        ^^^^
 ```
 
 ## Error: Only interfaces intersect: Named & int
@@ -144,8 +166,12 @@ Only interfaces intersect: Disk & Named
 def d: Named & int = 1
 ```
 
-```error
-Only interfaces intersect: Named & int
+```diagnostic
+error[E0201]: Only interfaces intersect: Named & int
+  --> <input>:17:16
+   |
+17 | def d: Named & int = 1
+   |                ^^^
 ```
 
 ## Error: Nullable inside an intersection: Named? (write (Shape & Named)?)
@@ -155,8 +181,12 @@ Only interfaces intersect: Named & int
 def d: Shape & Named? = null
 ```
 
-```error
-Nullable inside an intersection: Named? (write (Shape & Named)?)
+```diagnostic
+error[E0201]: Nullable inside an intersection: Named? (write (Shape & Named)?)
+  --> <input>:17:16
+   |
+17 | def d: Shape & Named? = null
+   |                ^^^^^^
 ```
 
 ## Case 13
@@ -192,8 +222,12 @@ def B = interface ( def m: fn (): string )
 def f = fn (x: A & B): string -> ( "" + x.m() )
 ```
 
-```error
-Conflicting member m in A & B
+```diagnostic
+error[E0201]: Conflicting member m in A & B
+  --> <input>:19:41
+   |
+19 | def f = fn (x: A & B): string -> ( "" + x.m() )
+   |                                         ^^^
 ```
 
 ## Error: No such member: title
@@ -203,8 +237,12 @@ Conflicting member m in A & B
 def f = fn (x: Shape & Named): string -> ( x.title() )
 ```
 
-```error
-No such member: title
+```diagnostic
+error[E0210]: No such member: title
+  --> <input>:17:44
+   |
+17 | def f = fn (x: Shape & Named): string -> ( x.title() )
+   |                                            ^^^^^^^
 ```
 
 ## Normal form: order is ignored, implied super-interfaces and any / Object drop out

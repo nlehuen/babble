@@ -57,8 +57,12 @@ io:1
 def bad = fn (x: int): int -> (apply(fn io (n: int): int -> (println(n); n), x))
 ```
 
-```error
-Function bad violates pure guarantee (performs I/O or external mutation): mark function as io
+```diagnostic
+error[E0301]: Function bad violates pure guarantee (performs I/O or external mutation): mark function as io
+  --> <input>:19:11
+   |
+19 | def bad = fn (x: int): int -> (apply(fn io (n: int): int -> (println(n); n), x))
+   |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: Function bad violates deterministic guarantee: mark function as vola...
@@ -70,8 +74,12 @@ g = 2
 def bad = fn (x: int): int -> (apply(fn volatile (n: int): int -> (n + g), x))
 ```
 
-```error
-Function bad violates deterministic guarantee: mark function as volatile (or io)
+```diagnostic
+error[E0302]: Function bad violates deterministic guarantee: mark function as volatile (or io)
+  --> <input>:21:11
+   |
+21 | def bad = fn (x: int): int -> (apply(fn volatile (n: int): int -> (n + g), x))
+   |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Case 5
@@ -102,8 +110,12 @@ pipe
 def bad = fn (x: int): int -> (pipe2(x, fn (a: int): int -> (a + 1), fn io (b: int): int -> (println(b); b)))
 ```
 
-```error
-Function bad violates pure guarantee (performs I/O or external mutation): mark function as io
+```diagnostic
+error[E0301]: Function bad violates pure guarantee (performs I/O or external mutation): mark function as io
+  --> <input>:19:11
+   |
+19 | def bad = fn (x: int): int -> (pipe2(x, fn (a: int): int -> (a + 1), fn io (b: int): int -> (println(b); b)))
+   |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Case 8
@@ -125,8 +137,14 @@ def bad = fn (xs: shared list of int): list of int -> (
 )
 ```
 
-```error
-Function bad violates pure guarantee (performs I/O or external mutation): mark function as io
+```diagnostic
+error[E0301]: Function bad violates pure guarantee (performs I/O or external mutation): mark function as io
+  --> <input>:19:11
+   |
+19 | | def bad = fn (xs: shared list of int): list of int -> (
+20 | |     mapList(xs, fn io (x: int): int -> (println(x); x))
+21 | | )
+   | |^
 ```
 
 ## Frame-local mutating closure through interface fn calling f
@@ -163,8 +181,18 @@ def applyToOne = fn calling f (f: fn (x: int): any?) -> (f(1))
 def bad = fn (out: IntBuf) -> ( applyToOne(out.append) )
 ```
 
-```error
-Cannot call mut method on const borrowed value
+```diagnostic
+error[E0306]: Cannot call mut method on const borrowed value
+  --> <input>:20:33
+   |
+20 | def bad = fn (out: IntBuf) -> ( applyToOne(out.append) )
+   |                                 ^^^^^^^^^^^^^^^^^^^^^^
+
+error[E0306]: Cannot call mut method on const borrowed value
+  --> <input>:20:44
+   |
+20 | def bad = fn (out: IntBuf) -> ( applyToOne(out.append) )
+   |                                            ^^^^^^^^^^
 ```
 
 ## Bound mutating method enforces static exclusivity with receiver
@@ -179,8 +207,12 @@ def SelfSeq = class () (
 def bad = fn (s: mut SelfSeq) -> ( s.forEach(s.append) )
 ```
 
-```error
-Exclusivity error: mut target s aliases argument s
+```diagnostic
+error[E0306]: Exclusivity error: mut target s aliases argument s
+  --> <input>:24:46
+   |
+24 | def bad = fn (s: mut SelfSeq) -> ( s.forEach(s.append) )
+   |                                              ^^^^^^^^
 ```
 
 ## Nested forwarding through direct pass-through and capturing closure
@@ -228,8 +260,13 @@ def mono = fn (f: fn (x: int): int, v: int): int -> (f(v))
 def bad: fn calling f (f: fn (x: int): int, v: int): int = mono
 ```
 
-```error
-Type error: expected calling f (f: (x: int): int, v: int): int, got (f: (x: int): int, v: int): int
+```diagnostic
+error[E0201]: Type error: expected calling f (f: (x: int): int, v: int): int, got (f: (x: int): int, v: int): int
+  --> <input>:20:60
+   |
+20 | def bad: fn calling f (f: fn (x: int): int, v: int): int = mono
+   |          ----------------------------------------------- expected type declared here
+   |                                                            ^^^^
 ```
 
 ## Error: Type error: expected (f: io (x: int): int, v: int): int, got ca...
@@ -239,8 +276,13 @@ Type error: expected calling f (f: (x: int): int, v: int): int, got (f: (x: int)
 def bad: fn (f: fn io (x: int): int, v: int): int = apply
 ```
 
-```error
-Type error: expected (f: io (x: int): int, v: int): int, got calling f (f: (x: int): int, v: int): int
+```diagnostic
+error[E0201]: Type error: expected (f: io (x: int): int, v: int): int, got calling f (f: (x: int): int, v: int): int
+  --> <input>:19:53
+   |
+19 | def bad: fn (f: fn io (x: int): int, v: int): int = apply
+   |          ---------------------------------------- expected type declared here
+   |                                                     ^^^^^
 ```
 
 ## `with` is a normal identifier (BIP017 uses `calling`), and LocalDate.with works freely
@@ -260,8 +302,12 @@ assert(with + d.getDayOfMonth() == 42)
 def bad = fn calling g (f: fn (x: int): int): int -> (f(1))
 ```
 
-```error
-Unknown parameter in calling clause: g
+```diagnostic
+error[E0220]: Unknown parameter in calling clause: g
+  --> <input>:19:14
+   |
+19 | def bad = fn calling g (f: fn (x: int): int): int -> (f(1))
+   |              ^^^^^^^^^
 ```
 
 ## Error: Duplicate parameter in calling clause: f
@@ -271,8 +317,12 @@ Unknown parameter in calling clause: g
 def bad = fn calling (f, f) (f: fn (x: int): int): int -> (f(1))
 ```
 
-```error
-Duplicate parameter in calling clause: f
+```diagnostic
+error[E0102]: Duplicate parameter in calling clause: f
+  --> <input>:19:14
+   |
+19 | def bad = fn calling (f, f) (f: fn (x: int): int): int -> (f(1))
+   |              ^^^^^^^^^^^^^^
 ```
 
 ## Error: Parameter in calling clause must be a function: n
@@ -282,8 +332,12 @@ Duplicate parameter in calling clause: f
 def bad = fn calling n (n: int): int -> (n)
 ```
 
-```error
-Parameter in calling clause must be a function: n
+```diagnostic
+error[E0201]: Parameter in calling clause must be a function: n
+  --> <input>:19:14
+   |
+19 | def bad = fn calling n (n: int): int -> (n)
+   |              ^^^^^^^^^
 ```
 
 ## Error: Parameter in calling clause must be borrowed: f
@@ -293,8 +347,12 @@ Parameter in calling clause must be a function: n
 def bad = fn calling f (f: shared fn (x: int): int): int -> (f(1))
 ```
 
-```error
-Parameter in calling clause must be borrowed: f
+```diagnostic
+error[E0306]: Parameter in calling clause must be borrowed: f
+  --> <input>:19:14
+   |
+19 | def bad = fn calling f (f: shared fn (x: int): int): int -> (f(1))
+   |              ^^^^^^^^^
 ```
 
 ## Error: Parameter in calling clause must be borrowed: f (2)
@@ -304,8 +362,12 @@ Parameter in calling clause must be borrowed: f
 def bad = fn calling f (f: unique fn (x: int): int): int -> (f(1))
 ```
 
-```error
-Parameter in calling clause must be borrowed: f
+```diagnostic
+error[E0306]: Parameter in calling clause must be borrowed: f
+  --> <input>:19:14
+   |
+19 | def bad = fn calling f (f: unique fn (x: int): int): int -> (f(1))
+   |              ^^^^^^^^^
 ```
 
 ## A callback in calling captured by a returned plain closure escapes by return
@@ -315,8 +377,30 @@ Parameter in calling clause must be borrowed: f
 def compose of (A, B, C) = fn calling (f, g) (f: fn (A): B, g: fn (B): C): fn (A): C -> (fn (a: A) -> (g(f(a))))
 ```
 
-```error
-Parameter in calling clause escapes via return: remove f from calling
+```diagnostic
+error[E0201]: Parameter in calling clause escapes via return: remove f from calling
+  --> <input>:19:89
+   |
+19 | def compose of (A, B, C) = fn calling (f, g) (f: fn (A): B, g: fn (B): C): fn (A): C -> (fn (a: A) -> (g(f(a))))
+   |                                                                                         ^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[E0201]: Parameter in calling clause escapes via return: remove g from calling
+  --> <input>:19:89
+   |
+19 | def compose of (A, B, C) = fn calling (f, g) (f: fn (A): B, g: fn (B): C): fn (A): C -> (fn (a: A) -> (g(f(a))))
+   |                                                                                         ^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[E0301]: Function violates pure guarantee (performs I/O or external mutation): mark function as io
+  --> <input>:19:90
+   |
+19 | def compose of (A, B, C) = fn calling (f, g) (f: fn (A): B, g: fn (B): C): fn (A): C -> (fn (a: A) -> (g(f(a))))
+   |                                                                                          ^^^^^^^^^^^^^^^^^^^^^^
+
+error[E0311]: Type error: expected (p0: A): C, got io (a: A): C
+  --> <input>:19:90
+   |
+19 | def compose of (A, B, C) = fn calling (f, g) (f: fn (A): B, g: fn (B): C): fn (A): C -> (fn (a: A) -> (g(f(a))))
+   |                                                                                          ^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Returning a calling callback directly would let it run unaccounted
@@ -326,8 +410,12 @@ Parameter in calling clause escapes via return: remove f from calling
 def leak = fn calling f (f: fn (x: int): int): fn (x: int): int -> (f)
 ```
 
-```error
-Parameter in calling clause escapes via return: remove f from calling
+```diagnostic
+error[E0201]: Parameter in calling clause escapes via return: remove f from calling
+  --> <input>:19:68
+   |
+19 | def leak = fn calling f (f: fn (x: int): int): fn (x: int): int -> (f)
+   |                                                                    ^^^
 ```
 
 ## compose capturing its callbacks without calling uses shared
@@ -345,8 +433,12 @@ def applyIo = fn io (f: fn io (x: int): int, v: int): int -> (f(v))
 def bad = fn (x: int): int -> (applyIo(fn (n: int): int -> (n + 1), x))
 ```
 
-```error
-Function bad violates pure guarantee (performs I/O or external mutation): mark function as io
+```diagnostic
+error[E0301]: Function bad violates pure guarantee (performs I/O or external mutation): mark function as io
+  --> <input>:20:11
+   |
+20 | def bad = fn (x: int): int -> (applyIo(fn (n: int): int -> (n + 1), x))
+   |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## SymbolicEffectSummary: thisFlow (mutThis propagation) and extFlow (external mutation -> io)

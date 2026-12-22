@@ -17,8 +17,12 @@ interpreter-lean: expects a front-end error; unsupported: 'axiom'
 nosuch
 ```
 
-```error
-No such name: nosuch
+```diagnostic
+error[E0101]: No such name: nosuch
+  --> <input>:1:1
+   |
+ 1 | nosuch
+   | ^^^^^^
 ```
 
 ## Undeclared name read in untaken branch fails at compile time
@@ -32,8 +36,12 @@ if false then (
 )
 ```
 
-```error
-No such name: nosuch
+```diagnostic
+error[E0101]: No such name: nosuch
+  --> <input>:2:5
+   |
+ 2 |     nosuch
+   |     ^^^^^^
 ```
 
 ## Undeclared name assignment fails at compile time
@@ -43,8 +51,12 @@ No such name: nosuch
 zz = 3
 ```
 
-```error
-No such name: zz
+```diagnostic
+error[E0101]: No such name: zz
+  --> <input>:1:1
+   |
+ 1 | zz = 3
+   | ^^
 ```
 
 ## Undeclared name compound assignment fails at compile time
@@ -54,8 +66,12 @@ No such name: zz
 zz += 1
 ```
 
-```error
-No such name: zz
+```diagnostic
+error[E0101]: No such name: zz
+  --> <input>:1:1
+   |
+ 1 | zz += 1
+   | ^^
 ```
 
 ## Undeclared name assignment inside untaken branch fails at compile time
@@ -67,8 +83,12 @@ if false then (
 )
 ```
 
-```error
-No such name: zz
+```diagnostic
+error[E0101]: No such name: zz
+  --> <input>:2:5
+   |
+ 2 |     zz = 3
+   |     ^^
 ```
 
 ## Assigning to built-in function fails at compile time
@@ -78,8 +98,12 @@ No such name: zz
 println = 1
 ```
 
-```error
-Cannot assign to def: println
+```diagnostic
+error[E0103]: Cannot assign to def: println
+  --> <input>:1:1
+   |
+ 1 | println = 1
+   | ^^^^^^^
 ```
 
 ## Assigning to built-in args fails at compile time
@@ -89,8 +113,12 @@ Cannot assign to def: println
 args = list.of("a")
 ```
 
-```error
-Cannot assign to def: args
+```diagnostic
+error[E0103]: Cannot assign to def: args
+  --> <input>:1:1
+   |
+ 1 | args = list.of("a")
+   | ^^^^
 ```
 
 ## Assigning to built-in STDOUT fails at compile time
@@ -100,8 +128,12 @@ Cannot assign to def: args
 STDOUT = null
 ```
 
-```error
-Cannot assign to def: STDOUT
+```diagnostic
+error[E0103]: Cannot assign to def: STDOUT
+  --> <input>:1:1
+   |
+ 1 | STDOUT = null
+   | ^^^^^^
 ```
 
 ## Assigning to Babble value axiom fails at compile time
@@ -112,8 +144,12 @@ axiom count: int
 count = 2
 ```
 
-```error
-Cannot assign to axiom: count
+```diagnostic
+error[E0501]: Cannot assign to axiom: count
+  --> <input>:2:1
+   |
+ 2 | count = 2
+   | ^^^^^
 ```
 
 ## Assigning to Babble function axiom fails at compile time
@@ -124,8 +160,12 @@ axiom hostFn: fn (): int
 hostFn = fn () -> ( 1 )
 ```
 
-```error
-Cannot assign to axiom: hostFn
+```diagnostic
+error[E0501]: Cannot assign to axiom: hostFn
+  --> <input>:2:1
+   |
+ 2 | hostFn = fn () -> ( 1 )
+   | ^^^^^^
 ```
 
 ## Value axiom enforces its static type at compile time
@@ -138,8 +178,12 @@ if false then (
 )
 ```
 
-```error
-Not a number: "bad"
+```diagnostic
+error[E0208]: Not a number: "bad"
+  --> <input>:3:13
+   |
+ 3 |     start + "bad"
+   |             ^^^^^
 ```
 
 ## Value axiom missing at runtime fails with No such name
@@ -245,8 +289,12 @@ assert(inside == 5)
 innerOnly
 ```
 
-```error
-No such name: innerOnly
+```diagnostic
+error[E0101]: No such name: innerOnly
+  --> <input>:5:1
+   |
+ 5 | innerOnly
+   | ^^^^^^^^^
 ```
 
 ## Value axiom cannot be exported
@@ -256,8 +304,12 @@ No such name: innerOnly
 export axiom badExport: int
 ```
 
-```error
-Axiom about a Babble name cannot be exported: badExport
+```diagnostic
+error[E0111]: Axiom about a Babble name cannot be exported: badExport
+  --> <input>:1:1
+   |
+ 1 | export axiom badExport: int
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Value axiom cannot declare type parameters
@@ -267,8 +319,12 @@ Axiom about a Babble name cannot be exported: badExport
 axiom badGeneric of T: int
 ```
 
-```error
-Value axiom cannot declare type parameters: badGeneric
+```diagnostic
+error[E0501]: Value axiom cannot declare type parameters: badGeneric
+  --> <input>:1:21
+   |
+ 1 | axiom badGeneric of T: int
+   |                     ^
 ```
 
 ## Value axiom must target a single Babble name
@@ -278,8 +334,12 @@ Value axiom cannot declare type parameters: badGeneric
 axiom java.lang.System.out: java.io.PrintStream
 ```
 
-```error
-Value axiom must target a Babble name: java.lang.System.out
+```diagnostic
+error[E0501]: Value axiom must target a Babble name: java.lang.System.out
+  --> <input>:1:7
+   |
+ 1 | axiom java.lang.System.out: java.io.PrintStream
+   |       ^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Class axiom member cannot use a value type
@@ -291,8 +351,12 @@ axiom java.lang.String: class (
 )
 ```
 
-```error
-Axiom member must be a function type: x
+```diagnostic
+error[E0501]: Axiom member must be a function type: x
+  --> <input>:2:5
+   |
+ 2 |     def x: int
+   |     ^^^^^^^^^^
 ```
 
 ## Value axiom rejects unknown type name
@@ -302,8 +366,12 @@ Axiom member must be a function type: x
 axiom bad: NoSuchType
 ```
 
-```error
-Unknown type: NoSuchType
+```diagnostic
+error[E0203]: Unknown type: NoSuchType
+  --> <input>:1:12
+   |
+ 1 | axiom bad: NoSuchType
+   |            ^^^^^^^^^^
 ```
 
 ## Mutable value axiom cannot be read in a pure function
@@ -315,8 +383,12 @@ def readFirst = fn (): int -> ( xs.get(0) )
 discard(readFirst)
 ```
 
-```error
-Function readFirst violates deterministic guarantee: mark function as volatile (or io)
+```diagnostic
+error[E0302]: Function readFirst violates deterministic guarantee: mark function as volatile (or io)
+  --> <input>:2:17
+   |
+ 2 | def readFirst = fn (): int -> ( xs.get(0) )
+   |                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Mutable value axiom cannot be mutated in a pure function
@@ -328,8 +400,18 @@ def push = fn (): bool -> ( xs.add(1) )
 discard(push)
 ```
 
-```error
-Function push violates pure guarantee (performs I/O or external mutation): mark function as io
+```diagnostic
+error[E0301]: Function push violates pure guarantee (performs I/O or external mutation): mark function as io
+  --> <input>:2:12
+   |
+ 2 | def push = fn (): bool -> ( xs.add(1) )
+   |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[E0301]: Cannot mutate external object in pure function (mut Java method xs.add): mark function as io
+  --> <input>:2:29
+   |
+ 2 | def push = fn (): bool -> ( xs.add(1) )
+   |                             ^^^^^^^^^
 ```
 
 ## Mutable value axiom cannot be frozen
@@ -341,8 +423,12 @@ def f = fn io () -> ( freeze(xs) )
 discard(f)
 ```
 
-```error
-Cannot freeze mut shared value: value must be mut unique
+```diagnostic
+error[E0312]: Cannot freeze mut shared value: value must be mut unique
+  --> <input>:2:30
+   |
+ 2 | def f = fn io () -> ( freeze(xs) )
+   |                              ^^
 ```
 
 ## Deeply immutable and const shared value axioms are deterministic in pure functions
@@ -366,6 +452,10 @@ def f = fn nothrow (): int -> ( n )
 discard(f)
 ```
 
-```error
-Function f declared nothrow violates nothrow guarantee
+```diagnostic
+error[E0307]: Function f declared nothrow violates nothrow guarantee
+  --> <input>:2:9
+   |
+ 2 | def f = fn nothrow (): int -> ( n )
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```

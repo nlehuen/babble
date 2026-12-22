@@ -28,8 +28,14 @@ def handle = fn (k: int): int -> (
 assert(handle(0) == 102 and handle(1) == 103 and handle(2) == 120)
 ```
 
-```stderr
-Warning: Unused catch variable 'e'
+```diagnostic
+warning[W0016]: Unused catch variable 'e'
+  --> <input>:10:7
+   |
+10 |       catch e: java.lang.Error (o = 20)
+   |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ caught exception binding is never read
+   |
+   = help: replace 'catch e' with 'catch _' or omit the binding name
 ```
 
 ```hir
@@ -107,8 +113,12 @@ def supTest = fn volatile (): int -> (
 assert(supTest() == 1)
 ```
 
-```stderr
-Warning: Throwing an exception from a 'finally' block discards any active exception from the 'try' block
+```diagnostic
+warning[W0015]: Throwing an exception from a 'finally' block discards any active exception from the 'try' block
+  --> <input>:5:18
+   |
+ 5 |         finally (throw java.lang.IllegalArgumentException("s"))
+   |                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ abrupt 'throw' inside 'finally'
 ```
 
 ```hir

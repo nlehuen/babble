@@ -12,8 +12,12 @@ def f = fn (x: int(> 0)): int -> (100 // x)
 println(java.util.stream.IntStream.of(1, 0).map(f).sum())
 ```
 
-```error
-Type error: expected java.util.function.IntUnaryOperator, got (x: int(> 0)): int
+```diagnostic
+error[E0233]: Type error: expected java.util.function.IntUnaryOperator, got (x: int(> 0)): int
+  --> <input>:2:49
+   |
+ 2 | println(java.util.stream.IntStream.of(1, 0).map(f).sum())
+   |                                                 ^
 ```
 
 ## A bounded function is not a Java functional interface value
@@ -24,8 +28,12 @@ def f = fn (x: int(> 0)): int -> (100 // x)
 def op: java.util.function.IntUnaryOperator = f
 ```
 
-```error
-Type error: expected java.util.function.IntUnaryOperator, got (x: int(> 0)): int
+```diagnostic
+error[E0233]: Type error: expected java.util.function.IntUnaryOperator, got (x: int(> 0)): int
+  --> <input>:2:47
+   |
+ 2 | def op: java.util.function.IntUnaryOperator = f
+   |                                               ^
 ```
 
 ## A Java interface method cannot narrow its parameter
@@ -37,8 +45,12 @@ def C = class () implements java.util.function.IntUnaryOperator (
 )
 ```
 
-```error
-Type error: expected (p0: int): int, got (x: int(> 0)): int
+```diagnostic
+error[E0201]: Type error: expected (p0: int): int, got (x: int(> 0)): int
+  --> <input>:2:5
+   |
+ 2 |     def applyAsInt = fn (x: int(> 0)): int -> (100 // x)
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Bounded array type tests are unchecked
@@ -52,8 +64,12 @@ def z: any = (array of int).of(0)
 def ok = z is array of int(> 0)
 ```
 
-```stderr
-Warning: Unchecked cast: array of int(> 0)
+```diagnostic
+warning[W0003]: Unchecked cast: array of int(> 0)
+  --> <input>:2:10
+   |
+ 2 | def ok = z is array of int(> 0)
+   |          ^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Guarded division inside a loop is not hoisted above its guard

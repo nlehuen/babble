@@ -23,8 +23,11 @@ import org.babblelang.batest.HirEquivalenceChecker;
 import org.babblelang.batest.IrAssertionChecker;
 import org.babblelang.common.TestOnly;
 import org.babblelang.compiler.BabbleCompiler;
+import org.babblelang.diagnostics.Diagnostic;
+import org.babblelang.diagnostics.SourceLookup;
 import org.babblelang.engine.BabbleScriptEngine;
 import org.babblelang.engine.BabbleScriptEngineFactory;
+import org.babblelang.engine.EngineDiagnostics;
 import org.babblelang.engine.ExecutionInterruptedError;
 import org.babblelang.engine.MapModuleSource;
 import org.babblelang.ir.IrSnapshot;
@@ -813,19 +816,72 @@ public final class CribEvaluator {
                     file.preamble().isEmpty()
                             ? testCase.code()
                             : file.preamble() + "\n" + testCase.code();
+            Map<String, String> sourceTexts = new LinkedHashMap<>(effectiveModules);
+            sourceTexts.put("<input>", source);
+            SourceLookup lookup =
+                    SourceLookup.ofMap(sourceTexts)
+                            .orElse(
+                                    EngineDiagnostics.standardLibrarySourceLookup(
+                                            CompilationTarget.WASM_JS));
+            List<Diagnostic> capturedDiags = new ArrayList<>();
+            List<String> suppressedSummaries = new ArrayList<>();
+            engine.getContext()
+                    .setAttribute(
+                            EngineDiagnostics.SOURCE_LOOKUP,
+                            lookup,
+                            javax.script.ScriptContext.ENGINE_SCOPE);
+            engine.getContext()
+                    .setAttribute(
+                            EngineDiagnostics.DIAGNOSTIC_CAPTURE,
+                            capturedDiags,
+                            javax.script.ScriptContext.ENGINE_SCOPE);
+            engine.getContext()
+                    .setAttribute(
+                            EngineDiagnostics.SUPPRESS_ERROR_WRITER,
+                            Boolean.TRUE,
+                            javax.script.ScriptContext.ENGINE_SCOPE);
+            engine.getContext()
+                    .setAttribute(
+                            EngineDiagnostics.SUPPRESSED_SUMMARY_CAPTURE,
+                            suppressedSummaries,
+                            javax.script.ScriptContext.ENGINE_SCOPE);
 
             List<BabbleScriptEngine.HirProgramModule> hirMods;
             try {
-                hirMods = engine.compileSourceToHir(source, "case.ba", CompilationTarget.WASM_JS);
+                hirMods = engine.compileSourceToHir(source, "<input>", CompilationTarget.WASM_JS);
             } catch (Throwable t) {
-                List<String> warnings =
-                        BatestRunner.extractNormalizedWarnings(errWriter.toString());
-                BatestRunner.CaseOutcome outcome = BatestRunner.classifyFailure(t, warnings, "");
+                boolean hasWarnings = BatestBlockParsers.hasCompilerWarnings(capturedDiags);
+                List<Diagnostic> diags =
+                        BatestBlockParsers.combineCompileDiagnostics(capturedDiags, t);
+                String renderedDiag =
+                        BatestBlockParsers.renderRichPlain(diags, lookup, suppressedSummaries);
+                BatestRunner.CaseOutcome base = BatestRunner.classifyFailure(t, List.of(), "");
+                BatestRunner.CaseOutcome outcome =
+                        new BatestRunner.CaseOutcome(
+                                base.kind(),
+                                base.text(),
+                                base.stdout(),
+                                BatestRunner.normalizeStdout(errWriter.toString()),
+                                base.error(),
+                                base.crash(),
+                                renderedDiag,
+                                List.of(),
+                                true,
+                                hasWarnings);
+                List<String> diagErrors = new ArrayList<>();
+                if (BatestRunner.evaluateBehavioral(testCase, outcome, BatestFile.Backend.WASM)
+                        == null) {
+                    for (BatestBlockParsers.GoldenMismatch m :
+                            BatestBlockParsers.checkWasmDiagnosticsAndStacktraces(
+                                    testCase, outcome, mode.optLevel(), false)) {
+                        diagErrors.add(m.message());
+                    }
+                }
                 return new ModeExecution(
-                        toModeVerdict(testCase, outcome, List.of(), startNanos), null);
+                        toModeVerdict(testCase, outcome, diagErrors, startNanos), null);
             }
 
-            List<String> warnings = BatestRunner.extractNormalizedWarnings(errWriter.toString());
+            boolean hasWarnings = BatestBlockParsers.hasCompilerWarnings(capturedDiags);
             List<WasmProgramLinker.ModuleInput> inputs =
                     hirMods.stream()
                             .map(m ->
@@ -896,10 +952,18 @@ public final class CribEvaluator {
                         null);
             }
 
-            BatestRunner.CaseOutcome outcome = toWasmCaseOutcome(run, warnings);
+            BatestRunner.CaseOutcome outcome =
+                    toWasmCaseOutcome(run, capturedDiags, suppressedSummaries, lookup, hasWarnings);
             List<String> irErrors = new ArrayList<>();
             String behavioralError =
                     BatestRunner.evaluateBehavioral(testCase, outcome, BatestFile.Backend.WASM);
+            if (behavioralError == null) {
+                for (BatestBlockParsers.GoldenMismatch m :
+                        BatestBlockParsers.checkWasmDiagnosticsAndStacktraces(
+                                testCase, outcome, mode.optLevel(), false)) {
+                    irErrors.add(m.message());
+                }
+            }
             if (behavioralError == null && req.checkIr()) {
                 List<BatestFile.IrExpectation> watExps =
                         testCase.irExpectations().stream()
@@ -987,19 +1051,27 @@ public final class CribEvaluator {
     }
 
     private static BatestRunner.CaseOutcome toWasmCaseOutcome(
-            WasmExecWorker.RunOutcome run, List<String> warnings) {
+            WasmExecWorker.RunOutcome run,
+            List<Diagnostic> capturedDiags,
+            List<String> suppressedSummaries,
+            SourceLookup lookup,
+            boolean hasWarnings) {
         String normOut = BatestRunner.normalizeStdout(run.stdout());
-        List<String> allErrLines = new ArrayList<>(warnings);
-        if (run.stderr() != null && !run.stderr().isBlank()) {
-            String cleanStderr = run.stderr().replace("\r\n", "\n").replace('\r', '\n').strip();
-            if (!cleanStderr.isEmpty()) {
-                allErrLines.add(cleanStderr);
-            }
-        }
-        String normErr = String.join("\n", allErrLines);
+        String normErr = BatestRunner.normalizeStdout(run.stderr());
+        String renderedDiag =
+                BatestBlockParsers.renderRichPlain(capturedDiags, lookup, suppressedSummaries);
         if (run.ok()) {
             return new BatestRunner.CaseOutcome(
-                    BatestRunner.Kind.OK, normOut, normOut, normErr, null, null);
+                    BatestRunner.Kind.OK,
+                    normOut,
+                    normOut,
+                    normErr,
+                    null,
+                    null,
+                    renderedDiag,
+                    List.of(),
+                    false,
+                    hasWarnings);
         }
         String rawErr = run.error() != null ? run.error() : "Uncaught Babble exception";
         String normalizedErr;
@@ -1007,7 +1079,8 @@ public final class CribEvaluator {
             normalizedErr = "Stack overflow";
         } else {
             normalizedErr =
-                    BatestRunner.normalizeMessage(rawErr.replaceAll("mem:case\\.ba#[^, )]+", "T#"));
+                    BatestRunner.normalizeMessage(
+                            rawErr.replaceAll("mem:(?:case\\.ba|<input>)#[^, )]+", "T#"));
         }
         List<org.babblelang.common.BabbleFrame> frames =
                 run.frames() != null ? run.frames() : List.of();
@@ -1018,8 +1091,10 @@ public final class CribEvaluator {
                 normErr,
                 normalizedErr,
                 null,
-                "",
-                frames);
+                renderedDiag,
+                frames,
+                false,
+                hasWarnings);
     }
 
     /**

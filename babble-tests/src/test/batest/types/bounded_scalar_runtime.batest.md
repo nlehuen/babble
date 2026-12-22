@@ -160,8 +160,14 @@ assert(f(3) == 1 and f(7) == 2)
 def f = fn (x: int(0..9)): int -> (match x case is int(0..4) then (1) case 5 then (2))
 ```
 
-```error
-Non-exhaustive match: missing 6
+```diagnostic
+error[E0410]: Non-exhaustive match: missing 6
+  --> <input>:1:36
+   |
+ 1 | def f = fn (x: int(0..9)): int -> (match x case is int(0..4) then (1) case 5 then (2))
+   |                                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = help: add a matching arm for 6 or an 'else' branch
 ```
 
 ## Casts check every discrete bounded scalar kind

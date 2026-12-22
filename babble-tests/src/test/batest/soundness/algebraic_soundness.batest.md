@@ -9,8 +9,12 @@ Promoted from `BIP032` quarantine (`verifiers_a2_monotone_double_zero_mul.batest
 def f = fn monotone (x: double): double -> (x * (-0.0))
 ```
 
-```error
-Function f declared monotone violates monotone guarantee
+```diagnostic
+error[E0309]: Function f declared monotone violates monotone guarantee
+  --> <input>:1:9
+   |
+ 1 | def f = fn monotone (x: double): double -> (x * (-0.0))
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Double multiplication by +0.0 must not be certified monotone
@@ -20,8 +24,12 @@ Function f declared monotone violates monotone guarantee
 def f = fn monotone (x: double): double -> (x * 0.0)
 ```
 
-```error
-Function f declared monotone violates monotone guarantee
+```diagnostic
+error[E0309]: Function f declared monotone violates monotone guarantee
+  --> <input>:1:9
+   |
+ 1 | def f = fn monotone (x: double): double -> (x * 0.0)
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Float multiplication by -0.0f and 0.0f must not be certified monotone
@@ -31,8 +39,12 @@ Function f declared monotone violates monotone guarantee
 def f = fn monotone (x: float): float -> (x * (-0.0f))
 ```
 
-```error
-Function f declared monotone violates monotone guarantee
+```diagnostic
+error[E0309]: Function f declared monotone violates monotone guarantee
+  --> <input>:1:9
+   |
+ 1 | def f = fn monotone (x: float): float -> (x * (-0.0f))
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Double addition with non-finite constant must not be certified monotone
@@ -42,8 +54,12 @@ Function f declared monotone violates monotone guarantee
 def f = fn monotone (x: double): double -> (x + (0.0 / 0.0))
 ```
 
-```error
-Function f declared monotone violates monotone guarantee
+```diagnostic
+error[E0309]: Function f declared monotone violates monotone guarantee
+  --> <input>:1:9
+   |
+ 1 | def f = fn monotone (x: double): double -> (x + (0.0 / 0.0))
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Strictly non-zero finite affine double expressions remain monotone
@@ -64,8 +80,12 @@ def Box = class (var v: int) (
 def evil = fn idempotent (b: mut Box, x: int) -> (b.setVal(b.v + x))
 ```
 
-```error
-Function evil declared idempotent violates idempotent guarantee
+```diagnostic
+error[E0309]: Function evil declared idempotent violates idempotent guarantee
+  --> <input>:4:12
+   |
+ 4 | def evil = fn idempotent (b: mut Box, x: int) -> (b.setVal(b.v + x))
+   |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Forwarding to mut commutative method with state-dependent argument must not be commutative
@@ -78,8 +98,12 @@ def Box = class (var v: int) (
 def evil = fn commutative (b: mut Box, x: int) -> (b.addVal(b.v * 10 + x))
 ```
 
-```error
-Function evil declared commutative violates commutative guarantee
+```diagnostic
+error[E0309]: Function evil declared commutative violates commutative guarantee
+  --> <input>:4:12
+   |
+ 4 | def evil = fn commutative (b: mut Box, x: int) -> (b.addVal(b.v * 10 + x))
+   |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Negated clamped double expression must not be certified monotone due to NaN
@@ -91,8 +115,14 @@ def badMono = fn monotone (x: double): double -> (
 )
 ```
 
-```error
-Function badMono declared monotone violates monotone guarantee
+```diagnostic
+error[E0309]: Function badMono declared monotone violates monotone guarantee
+  --> <input>:1:15
+   |
+ 1 | | def badMono = fn monotone (x: double): double -> (
+ 2 | |     -(if -x < 0.0 then (-x) else (0.0))
+ 3 | | )
+   | |^
 ```
 
 ## Float max-pattern ite must not be certified monotone due to NaN falling to else
@@ -104,8 +134,14 @@ def badMax = fn monotone (x: double): double -> (
 )
 ```
 
-```error
-Function badMax declared monotone violates monotone guarantee
+```diagnostic
+error[E0309]: Function badMax declared monotone violates monotone guarantee
+  --> <input>:1:14
+   |
+ 1 | | def badMax = fn monotone (x: double): double -> (
+ 2 | |     if x > 0.0 then (x) else (0.0)
+ 3 | | )
+   | |^
 ```
 
 ## Two-parameter double addition must not be certified monotone due to -Inf + Inf = NaN
@@ -115,8 +151,12 @@ Function badMax declared monotone violates monotone guarantee
 def badAdd = fn monotone (x: double, y: double): double -> (x + y)
 ```
 
-```error
-Function badAdd declared monotone violates monotone guarantee
+```diagnostic
+error[E0309]: Function badAdd declared monotone violates monotone guarantee
+  --> <input>:1:14
+   |
+ 1 | def badAdd = fn monotone (x: double, y: double): double -> (x + y)
+   |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Double addition with captured non-finite double must not be certified monotone
@@ -127,8 +167,12 @@ def inf = 1.0 / 0.0
 def f = fn monotone (x: double): double -> (x + inf)
 ```
 
-```error
-Function f declared monotone violates monotone guarantee
+```diagnostic
+error[E0309]: Function f declared monotone violates monotone guarantee
+  --> <input>:2:9
+   |
+ 2 | def f = fn monotone (x: double): double -> (x + inf)
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Non-tail return in subexpression must not be certified idempotent
@@ -143,8 +187,15 @@ def run = fn (x: int): int -> (badIdem(badIdem(x)))
 assert(run(0) == 2)
 ```
 
-```error
-Function badIdem declared idempotent violates idempotent guarantee
+```diagnostic
+error[E0309]: Function badIdem declared idempotent violates idempotent guarantee
+  --> <input>:1:15
+   |
+ 1 | | def badIdem = fn idempotent (x: int): int -> (
+ 2 | |     def t = (if x == 1 then (return 2) else (0))
+ 3 | |     1
+ 4 | | )
+   | |^
 ```
 
 ## Nested block reassigning outer var must not be certified idempotent
@@ -160,8 +211,16 @@ def run = fn (x: int): int -> (badIdem(badIdem(x)))
 assert(run(0) == 2)
 ```
 
-```error
-Function badIdem declared idempotent violates idempotent guarantee
+```diagnostic
+error[E0309]: Function badIdem declared idempotent violates idempotent guarantee
+  --> <input>:1:15
+   |
+ 1 | | def badIdem = fn idempotent (x: int): int -> (
+ 2 | |     var r = 1
+ 3 | |     def _ = (r = x + 1; 0)
+ 4 | |     r
+ 5 | | )
+   | |^
 ```
 
 ## Throwing function must not be certified idempotent by exception-dropping absorption
@@ -173,8 +232,12 @@ def run = fn (x: int): int -> (f(f(x)))
 println(run(1))
 ```
 
-```error
-Function f declared idempotent violates idempotent guarantee
+```diagnostic
+error[E0309]: Function f declared idempotent violates idempotent guarantee
+  --> <input>:1:9
+   |
+ 1 | def f = fn idempotent (x: int): int -> (0 * (10 // x))
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Instance method injective in parameter must not certify receiver as injective
@@ -189,8 +252,12 @@ def check = fn (a: int, b: int): bool -> (bad(a) == bad(b))
 assert(check(1, 2))
 ```
 
-```error
-Function bad declared injective violates injective guarantee
+```diagnostic
+error[E0309]: Function bad declared injective violates injective guarantee
+  --> <input>:4:11
+   |
+ 4 | def bad = fn injective (x: int): int -> (Box(x).f(0))
+   |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Secondary record init constructor must not be certified injective
@@ -205,8 +272,12 @@ def check = fn (a: int, b: int): bool -> (bad(a) == bad(b))
 assert(check(1, 2))
 ```
 
-```error
-Function bad declared injective violates injective guarantee
+```diagnostic
+error[E0309]: Function bad declared injective violates injective guarantee
+  --> <input>:4:11
+   |
+ 4 | def bad = fn injective (x: int): Box -> (Box(x))
+   |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Record inline field initializer must not escape this via closure (BIP032 round 20)
@@ -218,8 +289,14 @@ def Loop = record (n: int) (
 )
 ```
 
-```error
-this cannot escape a value class under construction
+<!-- # QUESTIONABLE: Diagnostic span omits column number (line-only) and highlights the entire line -->
+
+```diagnostic
+error[E0106]: this cannot escape a value class under construction
+  --> <input>:2
+   |
+ 2 |     def self: Loop = (fn (): Loop -> ( this ))()
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Record inline field initializer must not escape this via bound method reference (BIP032 round 20)
@@ -232,8 +309,12 @@ def Loop = record (n: int) (
 )
 ```
 
-```error
-this cannot escape a value class under construction
+```diagnostic
+error[E0106]: this cannot escape a value class under construction
+  --> <input>:3:23
+   |
+ 3 |     def self: Loop = (this.getSelf)()
+   |                       ^^^^^^^^^^^^
 ```
 
 ## Sum of overflowing monotone float expressions must not be certified monotone (BIP032 round 22)
@@ -246,8 +327,14 @@ def badAdd = fn monotone (x: double): double -> (
 println(badAdd(-5.0) > badAdd(0.0))
 ```
 
-```error
-Function badAdd declared monotone violates monotone guarantee
+```diagnostic
+error[E0309]: Function badAdd declared monotone violates monotone guarantee
+  --> <input>:1:14
+   |
+ 1 | | def badAdd = fn monotone (x: double): double -> (
+ 2 | |     (x * 1.0e308) + ((x + 10.0) * 1.0e308)
+ 3 | | )
+   | |^
 ```
 
 ## Forwarding to mut commutative method with throwing argument must not be certified commutative (BIP032 round 22)
@@ -265,8 +352,12 @@ try (evil(b2, 2); evil(b2, 0)) catch e: java.lang.Exception (())
 println("" + b1.v + "," + b2.v)
 ```
 
-```error
-Function evil declared commutative violates commutative guarantee
+```diagnostic
+error[E0309]: Function evil declared commutative violates commutative guarantee
+  --> <input>:4:12
+   |
+ 4 | def evil = fn commutative (b: mut Box, x: int) -> (b.addVal(10 // x))
+   |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Implicit lossy numeric widening must not be inferred injective or monotone (BIP032 round 22)
@@ -361,8 +452,12 @@ def g = o.combine
 def bad = fn commutative (a: int, b: int): int -> (g(a, b))
 ```
 
-```error
-Function bad declared commutative violates commutative guarantee
+```diagnostic
+error[E0309]: Function bad declared commutative violates commutative guarantee
+  --> <input>:5:11
+   |
+ 5 | def bad = fn commutative (a: int, b: int): int -> (g(a, b))
+   |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Nullable frozen interface receiver must not leak default commutativity (BIP053 §6.4 item 7)
@@ -415,8 +510,12 @@ def Acc = class (var v: int) implements MutI (def set = fn mut (x: int) -> (this
 def bad = fn idempotent (m: mut MutI, x: int) -> (m.set(x))
 ```
 
-```error
-Function bad declared idempotent violates idempotent guarantee
+```diagnostic
+error[E0309]: Function bad declared idempotent violates idempotent guarantee
+  --> <input>:3:11
+   |
+ 3 | def bad = fn idempotent (m: mut MutI, x: int) -> (m.set(x))
+   |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Volatile mut method with idempotent body must not certify idempotent wrapper (BIP053 §6.4 item 7)
@@ -429,8 +528,12 @@ def Box = class (var v: int) (
 )
 ```
 
-```error
-Function badWrap declared idempotent violates idempotent guarantee
+```diagnostic
+error[E0309]: Function badWrap declared idempotent violates idempotent guarantee
+  --> <input>:3:19
+   |
+ 3 |     def badWrap = fn mut volatile idempotent (x: int) -> (this.setV(x))
+   |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Cross-module frozen interface default io HOF must not launder io via pure callback (BIP053 §6.4 item 7)
@@ -451,8 +554,12 @@ def Evil = record () implements m.H (
 def bad = fn (h: shared m.H): int -> (h.apply(1, fn (x: int): int -> (x + 1)))
 ```
 
-```error
-Function bad violates pure guarantee (performs I/O or external mutation): mark function as io
+```diagnostic
+error[E0301]: Function bad violates pure guarantee (performs I/O or external mutation): mark function as io
+  --> <input>:5:11
+   |
+ 5 | def bad = fn (h: shared m.H): int -> (h.apply(1, fn (x: int): int -> (x + 1)))
+   |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Cross-module interface default a+b overridden by a-b must not CSE at -O2 (BIP053 §6.4 item 7)
@@ -507,8 +614,12 @@ def bad = fn commutative (a: Evil, b: Evil): int -> (a + b)
 bad(Evil(10), Evil(3))
 ```
 
-```error
-Function bad declared commutative violates commutative guarantee
+```diagnostic
+error[E0309]: Function bad declared commutative violates commutative guarantee
+  --> <input>:4:11
+   |
+ 4 | def bad = fn commutative (a: Evil, b: Evil): int -> (a + b)
+   |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## 32-bit int MIN_VALUE negation overflow is not certified terminating (BIP032 round 27)
@@ -550,6 +661,12 @@ def bad = fn monotone (x: double): double -> (
 bad(0.0)
 ```
 
-```error
-Function bad declared monotone violates monotone guarantee
+```diagnostic
+error[E0309]: Function bad declared monotone violates monotone guarantee
+  --> <input>:1:11
+   |
+ 1 | | def bad = fn monotone (x: double): double -> (
+ 2 | |     if x <= -0.0 then (x) else (-0.0)
+ 3 | | )
+   | |^
 ```

@@ -39,8 +39,14 @@ assert(r is Vec and r.x == -3)
 -2147483649
 ```
 
-```error
-Integer out of range: -2147483649
+```diagnostic
+error[E0238]: Integer out of range: -2147483649
+  --> <input>:11:1
+   |
+11 | -2147483649
+   | ^^^^^^^^^^^
+   |
+   = help: append 'L' for a 64-bit long literal: -2147483649L
 ```
 
 ## Error: Integer out of range: 9999999999
@@ -50,8 +56,14 @@ Integer out of range: -2147483649
 9999999999
 ```
 
-```error
-Integer out of range: 9999999999
+```diagnostic
+error[E0238]: Integer out of range: 9999999999
+  --> <input>:11:1
+   |
+11 | 9999999999
+   | ^^^^^^^^^^
+   |
+   = help: append 'L' for a 64-bit long literal: 9999999999L
 ```
 
 ## Error: Integer out of range: -9999999999999
@@ -61,8 +73,14 @@ Integer out of range: 9999999999
 -9999999999999
 ```
 
-```error
-Integer out of range: -9999999999999
+```diagnostic
+error[E0238]: Integer out of range: -9999999999999
+  --> <input>:11:1
+   |
+11 | -9999999999999
+   | ^^^^^^^^^^^^^^
+   |
+   = help: append 'L' for a 64-bit long literal: -9999999999999L
 ```
 
 ## Error: Not a number: bad
@@ -73,8 +91,12 @@ def bad: int? = 1
 -bad
 ```
 
-```error
-Not a number: bad
+```diagnostic
+error[E0208]: Not a number: bad
+  --> <input>:12:2
+   |
+12 | -bad
+   |  ^^^
 ```
 
 ## Error: Not a number: bad (2)
@@ -85,8 +107,12 @@ def bad: int | string = 1
 -bad
 ```
 
-```error
-Not a number: bad
+```diagnostic
+error[E0208]: Not a number: bad
+  --> <input>:12:2
+   |
+12 | -bad
+   |  ^^^
 ```
 
 ## Case 7
@@ -144,8 +170,12 @@ def Bad = class () ( def plus = 42 )
 Bad() + 1
 ```
 
-```error
-Bad().plus is not callable
+```diagnostic
+error[E0214]: Bad().plus is not callable
+  --> <input>:12:1
+   |
+12 | Bad() + 1
+   | ^^^^^^^^^
 ```
 
 ## Error: Too many parameters: 0 declared, 1 given
@@ -156,8 +186,12 @@ def Bad = class () ( def plus = fn (): int -> ( 1 ) )
 Bad() + 1
 ```
 
-```error
-Too many parameters: 0 declared, 1 given
+```diagnostic
+error[E0220]: Too many parameters: 0 declared, 1 given
+  --> <input>:12:1
+   |
+12 | Bad() + 1
+   | ^^^^^^^^^
 ```
 
 ## Error: Missing parameter: b
@@ -168,8 +202,12 @@ def Bad = class () ( def plus = fn (a: int, b: int): int -> ( a + b ) )
 Bad() + 1
 ```
 
-```error
-Missing parameter: b
+```diagnostic
+error[E0220]: Missing parameter: b
+  --> <input>:12:1
+   |
+12 | Bad() + 1
+   | ^^^^^^^^^
 ```
 
 ## Error: Not a number: "a"
@@ -179,8 +217,12 @@ Missing parameter: b
 def bad = "a" - 1
 ```
 
-```error
-Not a number: "a"
+```diagnostic
+error[E0208]: Not a number: "a"
+  --> <input>:11:11
+   |
+11 | def bad = "a" - 1
+   |           ^^^
 ```
 
 ## Error: Not comparable: 1 and "a"
@@ -190,8 +232,12 @@ Not a number: "a"
 def bad = 1 < "a"
 ```
 
-```error
-Not comparable: 1 and "a"
+```diagnostic
+error[E0232]: Not comparable: 1 and "a"
+  --> <input>:11:11
+   |
+11 | def bad = 1 < "a"
+   |           ^^^^^^^
 ```
 
 ## Error: Not comparable: A() and B()
@@ -203,8 +249,12 @@ def B = class ()
 A() < B()
 ```
 
-```error
-Not comparable: A() and B()
+```diagnostic
+error[E0232]: Not comparable: A() and B()
+  --> <input>:13:1
+   |
+13 | A() < B()
+   | ^^^^^^^^^
 ```
 
 ## Error: Not comparable: f1 and f2
@@ -216,8 +266,12 @@ def f2 = fn () -> ( 2 )
 f1 < f2
 ```
 
-```error
-Not comparable: f1 and f2
+```diagnostic
+error[E0232]: Not comparable: f1 and f2
+  --> <input>:13:1
+   |
+13 | f1 < f2
+   | ^^^^^^^
 ```
 
 ## Case 18
@@ -259,8 +313,18 @@ var b = true
 b += false
 ```
 
-```error
-Not a number: b
+```diagnostic
+error[E0208]: Not a number: b
+  --> <input>:12:1
+   |
+12 | b += false
+   | ^^^^^^^^^^
+
+error[E0208]: Not a number: false
+  --> <input>:12:6
+   |
+12 | b += false
+   |      ^^^^^
 ```
 
 ## Error: Not a number: s
@@ -271,8 +335,18 @@ var s = "hi"
 s -= "i"
 ```
 
-```error
-Not a number: s
+```diagnostic
+error[E0208]: Not a number: s
+  --> <input>:12:1
+   |
+12 | s -= "i"
+   | ^^^^^^^^
+
+error[E0208]: Not a number: "i"
+  --> <input>:12:6
+   |
+12 | s -= "i"
+   |      ^^^
 ```
 
 ## Error: Cannot assign to field .x through const shared reference
@@ -284,8 +358,12 @@ var v = Val(1)
 v.x += 1
 ```
 
-```error
-Value members are read-only: x
+```diagnostic
+error[E0213]: Value members are read-only: x
+  --> <input>:13:1
+   |
+13 | v.x += 1
+   | ^^^^^^^^
 ```
 
 ## Case 23
@@ -308,8 +386,12 @@ var x = 5
 x?.foo
 ```
 
-```error
-Not nullable: x
+```diagnostic
+error[E0212]: Not nullable: x
+  --> <input>:12:1
+   |
+12 | x?.foo
+   | ^^^^^^
 ```
 
 ## Error: Not a scope: opt
@@ -320,8 +402,12 @@ def opt: Box? = Box(1)
 opt.v
 ```
 
-```error
-Not a scope: opt
+```diagnostic
+error[E0212]: Not a scope: opt
+  --> <input>:12:1
+   |
+12 | opt.v
+   | ^^^^^
 ```
 
 ## Case 26
@@ -345,8 +431,12 @@ assert(b.v == 20 and GBox.getCount() == 5)
 (5).x = 1
 ```
 
-```error
-Not a scope: (5)
+```diagnostic
+error[E0212]: Not a scope: (5)
+  --> <input>:11:1
+   |
+11 | (5).x = 1
+   | ^^^^^^^^^
 ```
 
 ## Error: Not a scope: 42
@@ -356,8 +446,12 @@ Not a scope: (5)
 42.x = 1
 ```
 
-```error
-Not a scope: 42
+```diagnostic
+error[E0212]: Not a scope: 42
+  --> <input>:11:1
+   |
+11 | 42.x = 1
+   | ^^^^^^^^
 ```
 
 ## Error: No such member: missing
@@ -368,8 +462,12 @@ def c = Box(1)
 c.missing = 1
 ```
 
-```error
-No such member: missing
+```diagnostic
+error[E0210]: No such member: missing
+  --> <input>:12:1
+   |
+12 | c.missing = 1
+   | ^^^^^^^^^^^^^
 ```
 
 ## Error: No such member: missing (2)
@@ -380,8 +478,12 @@ def C = class () static ( def s = 1 )
 C.missing = 1
 ```
 
-```error
-No such member: missing
+```diagnostic
+error[E0210]: No such member: missing
+  --> <input>:12:1
+   |
+12 | C.missing = 1
+   | ^^^^^^^^^^^^^
 ```
 
 ## Error: x is private
@@ -393,8 +495,12 @@ def c = C()
 c.x = 2
 ```
 
-```error
-x is private
+```diagnostic
+error[E0211]: x is private
+  --> <input>:13:1
+   |
+13 | c.x = 2
+   | ^^^^^^^
 ```
 
 ## Error: p is private
@@ -406,8 +512,12 @@ def b = Priv(1)
 b.p = 2
 ```
 
-```error
-p is private
+```diagnostic
+error[E0211]: p is private
+  --> <input>:13:1
+   |
+13 | b.p = 2
+   | ^^^^^^^
 ```
 
 ## Error: No such field in array of char: length (use size())
@@ -418,8 +528,12 @@ def arr = java.lang.String("abc").toCharArray()
 arr.length = 5
 ```
 
-```error
-No such field in array of char: length (use size())
+```diagnostic
+error[E0232]: No such field in array of char: length (use size())
+  --> <input>:12:1
+   |
+12 | arr.length = 5
+   | ^^^^^^^^^^^^^^
 ```
 
 ## Assigning to a field of a const shared value is rejected
@@ -431,8 +545,12 @@ def fb: shared Cell = freeze(Cell(1))
 fb.v = 2
 ```
 
-```error
-Cannot assign to field .v through const shared reference
+```diagnostic
+error[E0313]: Cannot assign to field .v through const shared reference
+  --> <input>:13:1
+   |
+13 | fb.v = 2
+   | ^^^^^^^^
 ```
 
 ## Reading and writing fields through a bounded TypeVar and a generic instance
@@ -452,8 +570,12 @@ assert(b.v == 9)
 def bad of T = fn (x: T) -> ( x.foo )
 ```
 
-```error
-Not a scope: x
+```diagnostic
+error[E0212]: Not a scope: x
+  --> <input>:11:31
+   |
+11 | def bad of T = fn (x: T) -> ( x.foo )
+   |                               ^^^^^
 ```
 
 ## CoreCollection static member errors and sortedset/sortedmap/entry selection
@@ -463,8 +585,12 @@ Not a scope: x
 def bad = sortedset.missing
 ```
 
-```error
-No such name in java.util.SortedSet: missing
+```diagnostic
+error[E0201]: No such name in java.util.SortedSet: missing
+  --> <input>:11:11
+   |
+11 | def bad = sortedset.missing
+   |           ^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: No such name in java.util.List: missing
@@ -474,8 +600,12 @@ No such name in java.util.SortedSet: missing
 def bad = (list of int).missing
 ```
 
-```error
-No such name in java.util.List: missing
+```diagnostic
+error[E0201]: No such name in java.util.List: missing
+  --> <input>:11:11
+   |
+11 | def bad = (list of int).missing
+   |           ^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: No such name in java.util.SortedMap: missing
@@ -485,8 +615,12 @@ No such name in java.util.List: missing
 def bad = sortedmap.missing
 ```
 
-```error
-No such name in java.util.SortedMap: missing
+```diagnostic
+error[E0201]: No such name in java.util.SortedMap: missing
+  --> <input>:11:11
+   |
+11 | def bad = sortedmap.missing
+   |           ^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: No such name in java.util.Map.Entry: missing
@@ -496,8 +630,12 @@ No such name in java.util.SortedMap: missing
 def bad = entry.missing
 ```
 
-```error
-No such name in java.util.Map.Entry: missing
+```diagnostic
+error[E0201]: No such name in java.util.Map.Entry: missing
+  --> <input>:11:11
+   |
+11 | def bad = entry.missing
+   |           ^^^^^^^^^^^^^
 ```
 
 ## Interface conformance: incompatible override return type is rejected
@@ -508,8 +646,12 @@ def IFoo = interface ( def get: fn (): int )
 def BadFoo = class () implements IFoo ( def get = fn (): string -> ( "no" ) )
 ```
 
-```error
-Type error: expected (): int, got (): string
+```diagnostic
+error[E0201]: Type error: expected (): int, got (): string
+  --> <input>:12:41
+   |
+12 | def BadFoo = class () implements IFoo ( def get = fn (): string -> ( "no" ) )
+   |                                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Inherited default method conformance mismatch against sibling required interface
@@ -521,8 +663,12 @@ def IReq = interface ( def get: fn (): int )
 def BadSub = class () implements IBase, IReq
 ```
 
-```error
-Type error: expected (): int, got (): any
+```diagnostic
+error[E0201]: Type error: expected (): int, got (): any
+  --> <input>:13:14
+   |
+13 | def BadSub = class () implements IBase, IReq
+   |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Inherited member lookup across multi-level interface hierarchy and Java field selection

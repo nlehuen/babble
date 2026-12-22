@@ -9,8 +9,12 @@ Every way a Layer 2 scalar bound annotation can be invalid or empty (`BIP047-I6`
 def x: int(!= 5..1) = 0
 ```
 
-```error
-Invalid scalar bound: empty excluded range != 5..1
+```diagnostic
+error[E0239]: Invalid scalar bound: empty excluded range != 5..1
+  --> <input>:1:12
+   |
+ 1 | def x: int(!= 5..1) = 0
+   |            ^^^^^^^
 ```
 
 ## Excluding every int value
@@ -20,8 +24,12 @@ Invalid scalar bound: empty excluded range != 5..1
 def x: int(!= -2147483648..2147483647) = 0
 ```
 
-```error
-Empty scalar bound: != -2147483648..2147483647
+```diagnostic
+error[E0239]: Empty scalar bound: != -2147483648..2147483647
+  --> <input>:1:12
+   |
+ 1 | def x: int(!= -2147483648..2147483647) = 0
+   |            ^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Excluding every byte value with an exclusive range
@@ -31,8 +39,12 @@ Empty scalar bound: != -2147483648..2147483647
 def x: byte(!= -128..<128) = 1
 ```
 
-```error
-Empty scalar bound: != -128..<128
+```diagnostic
+error[E0239]: Empty scalar bound: != -128..<128
+  --> <input>:1:13
+   |
+ 1 | def x: byte(!= -128..<128) = 1
+   |             ^^^^^^^^^^^^^
 ```
 
 ## Less than the minimum value
@@ -42,8 +54,12 @@ Empty scalar bound: != -128..<128
 def x: int(< -2147483648) = 0
 ```
 
-```error
-Empty scalar bound: < -2147483648
+```diagnostic
+error[E0239]: Empty scalar bound: < -2147483648
+  --> <input>:1:12
+   |
+ 1 | def x: int(< -2147483648) = 0
+   |            ^^^^^^^^^^^^^
 ```
 
 ## Greater than the maximum value
@@ -53,8 +69,12 @@ Empty scalar bound: < -2147483648
 def x: int(> 2147483647) = 0
 ```
 
-```error
-Empty scalar bound: > 2147483647
+```diagnostic
+error[E0239]: Empty scalar bound: > 2147483647
+  --> <input>:1:12
+   |
+ 1 | def x: int(> 2147483647) = 0
+   |            ^^^^^^^^^^^^
 ```
 
 ## Reversed range constraint
@@ -64,8 +84,12 @@ Empty scalar bound: > 2147483647
 def x: int(5..1) = 3
 ```
 
-```error
-Empty scalar bound: 5..1
+```diagnostic
+error[E0239]: Empty scalar bound: 5..1
+  --> <input>:1:12
+   |
+ 1 | def x: int(5..1) = 3
+   |            ^^^^
 ```
 
 ## Disjoint constraints
@@ -75,8 +99,12 @@ Empty scalar bound: 5..1
 def x: int(<= 5, >= 10) = 7
 ```
 
-```error
-Empty scalar bound: int(<= 5, >= 10)
+```diagnostic
+error[E0239]: Empty scalar bound: int(<= 5, >= 10)
+  --> <input>:1:8
+   |
+ 1 | def x: int(<= 5, >= 10) = 7
+   |        ^^^^^^^^^^^^^^^^
 ```
 
 ## Character literal in an int bound
@@ -86,8 +114,12 @@ Empty scalar bound: int(<= 5, >= 10)
 def x: int(> 'a') = 1
 ```
 
-```error
-Invalid scalar bound: character literal 'a' is not valid for int
+```diagnostic
+error[E0239]: Invalid scalar bound: character literal 'a' is not valid for int
+  --> <input>:1:14
+   |
+ 1 | def x: int(> 'a') = 1
+   |              ^^^
 ```
 
 ## Integer literal in a char bound
@@ -97,8 +129,12 @@ Invalid scalar bound: character literal 'a' is not valid for int
 def x: char(> 0) = 'a'
 ```
 
-```error
-Invalid scalar bound: char bound requires a character literal, got 0
+```diagnostic
+error[E0239]: Invalid scalar bound: char bound requires a character literal, got 0
+  --> <input>:1:15
+   |
+ 1 | def x: char(> 0) = 'a'
+   |               ^
 ```
 
 ## Long literal in an int bound
@@ -108,8 +144,12 @@ Invalid scalar bound: char bound requires a character literal, got 0
 def x: int(> 5L) = 6
 ```
 
-```error
-Invalid scalar bound: long literal 5L is not valid for int
+```diagnostic
+error[E0239]: Invalid scalar bound: long literal 5L is not valid for int
+  --> <input>:1:14
+   |
+ 1 | def x: int(> 5L) = 6
+   |              ^^
 ```
 
 ## Long literal overflowing long
@@ -119,8 +159,12 @@ Invalid scalar bound: long literal 5L is not valid for int
 def x: long(> 99999999999999999999L) = 1L
 ```
 
-```error
-Invalid scalar bound: literal 99999999999999999999L overflows long
+```diagnostic
+error[E0239]: Invalid scalar bound: literal 99999999999999999999L overflows long
+  --> <input>:1:15
+   |
+ 1 | def x: long(> 99999999999999999999L) = 1L
+   |               ^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Integer literal overflowing int
@@ -130,8 +174,12 @@ Invalid scalar bound: literal 99999999999999999999L overflows long
 def x: int(> 99999999999999999999) = 1
 ```
 
-```error
-Invalid scalar bound: literal 99999999999999999999 overflows int
+```diagnostic
+error[E0239]: Invalid scalar bound: literal 99999999999999999999 overflows int
+  --> <input>:1:14
+   |
+ 1 | def x: int(> 99999999999999999999) = 1
+   |              ^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Excluded constant is rejected
@@ -141,8 +189,13 @@ Invalid scalar bound: literal 99999999999999999999 overflows int
 def x: int(!= 0) = 0
 ```
 
-```error
-Type error: expected int(!= 0), got int
+```diagnostic
+error[E0201]: Type error: expected int(!= 0), got int
+  --> <input>:1:20
+   |
+ 1 | def x: int(!= 0) = 0
+   |        --------- expected type declared here
+   |                    ^
 ```
 
 ## Excluded char is rejected
@@ -152,8 +205,13 @@ Type error: expected int(!= 0), got int
 def x: char(!= 'a') = 'a'
 ```
 
-```error
-Type error: expected char(!= 'a'), got char
+```diagnostic
+error[E0201]: Type error: expected char(!= 'a'), got char
+  --> <input>:1:23
+   |
+ 1 | def x: char(!= 'a') = 'a'
+   |        ------------ expected type declared here
+   |                       ^^^
 ```
 
 ## Boundary forms stay valid

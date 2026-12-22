@@ -49,8 +49,12 @@ def missElse = fn (flag: bool): int -> ( if flag then ( 1 ) )
 missElse(false)
 ```
 
-```error
-Type error: expected int, got null
+```diagnostic
+error[E0201]: Type error: expected int, got null
+  --> <input>:1:42
+   |
+ 1 | def missElse = fn (flag: bool): int -> ( if flag then ( 1 ) )
+   |                                          ^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: Type error: expected int, got string
@@ -61,8 +65,12 @@ def badIfTyped = fn (flag: bool): int -> ( if flag then ( 1 ) else ( "a" ) )
 badIfTyped(false)
 ```
 
-```error
-Type error: expected int, got string
+```diagnostic
+error[E0201]: Type error: expected int, got string
+  --> <input>:1:68
+   |
+ 1 | def badIfTyped = fn (flag: bool): int -> ( if flag then ( 1 ) else ( "a" ) )
+   |                                                                    ^^^^^^^
 ```
 
 ## Error: Type error: expected int, got null (2)
@@ -73,8 +81,12 @@ def badWhileExp = fn (var k: int): int -> ( while k < 2 do ( k += 1; 42 ) )
 badWhileExp(0)
 ```
 
-```error
-Type error: expected int, got null
+```diagnostic
+error[E0201]: Type error: expected int, got null
+  --> <input>:1:45
+   |
+ 1 | def badWhileExp = fn (var k: int): int -> ( while k < 2 do ( k += 1; 42 ) )
+   |                                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: Type error: expected int, got null (3)
@@ -84,8 +96,13 @@ Type error: expected int, got null
 def w: int = while false do ( 1 )
 ```
 
-```error
-Type error: expected int, got null
+```diagnostic
+error[E0201]: Type error: expected int, got null
+  --> <input>:1:14
+   |
+ 1 | def w: int = while false do ( 1 )
+   |        --- expected type declared here
+   |              ^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Case 8

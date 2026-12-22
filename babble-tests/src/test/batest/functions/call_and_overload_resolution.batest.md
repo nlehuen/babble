@@ -103,8 +103,12 @@ assert(j2(list(1)) == 10 and j2(list("x")) == 20)
 def bad = overload ( fn (x: int?): int -> ( 1 ), fn (x: string?): int -> ( 2 ) )
 ```
 
-```error
-Ambiguous overloads of bad: bad(null) fits fn (x: int?): int and fn (x: string?): int
+```diagnostic
+error[E0108]: Ambiguous overloads of bad: bad(null) fits fn (x: int?): int and fn (x: string?): int
+  --> <input>:11:11
+   |
+11 | def bad = overload ( fn (x: int?): int -> ( 1 ), fn (x: string?): int -> ( 2 ) )
+   |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Cross-generic alternatives hit typeVarMeet
@@ -113,8 +117,12 @@ Ambiguous overloads of bad: bad(null) fits fn (x: int?): int and fn (x: string?)
 def bad = overload ( fn of T (x: T, y: int): int -> ( 1 ), fn of U (x: int, y: U): int -> ( 2 ) )
 ```
 
-```error
-Ambiguous overloads of bad: bad(int, int) fits fn of T (x: T, y: int): int and fn of U (x: int, y: U): int
+```diagnostic
+error[E0108]: Ambiguous overloads of bad: bad(int, int) fits fn of T (x: T, y: int): int and fn of U (x: int, y: U): int
+  --> <input>:11:11
+   |
+11 | def bad = overload ( fn of T (x: T, y: int): int -> ( 1 ), fn of U (x: int, y: U): int -> ( 2 ) )
+   |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Cross-specificity pair hits paramAccepts in staticMeet
@@ -123,8 +131,12 @@ Ambiguous overloads of bad: bad(int, int) fits fn of T (x: T, y: int): int and f
 def bad = overload ( fn (x: C1, y: I1): int -> ( 1 ), fn (x: I1, y: C1): int -> ( 2 ) )
 ```
 
-```error
-Ambiguous overloads of bad: bad(C1, C1) fits fn (x: C1, y: I1): int and fn (x: I1, y: C1): int
+```diagnostic
+error[E0108]: Ambiguous overloads of bad: bad(C1, C1) fits fn (x: C1, y: I1): int and fn (x: I1, y: C1): int
+  --> <input>:11:11
+   |
+11 | def bad = overload ( fn (x: C1, y: I1): int -> ( 1 ), fn (x: I1, y: C1): int -> ( 2 ) )
+   |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Frozen interface and mutable interface meet at frozen intersection
@@ -133,8 +145,12 @@ Ambiguous overloads of bad: bad(C1, C1) fits fn (x: C1, y: I1): int and fn (x: I
 def bad = overload ( fn (x: shared I1): int -> ( 1 ), fn (x: I2): int -> ( 2 ) )
 ```
 
-```error
-Ambiguous overloads of bad: bad(I1 & I2) fits fn (x: shared I1): int and fn (x: I2): int
+```diagnostic
+error[E0312]: Ambiguous overloads of bad: bad(I1 & I2) fits fn (x: shared I1): int and fn (x: I2): int
+  --> <input>:11:11
+   |
+11 | def bad = overload ( fn (x: shared I1): int -> ( 1 ), fn (x: I2): int -> ( 2 ) )
+   |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Rest-first alternative with fixed alternative and keyword-only options
@@ -166,8 +182,12 @@ def f = overload ( fn (g: fn (int): int): int -> ( g(1) ), fn (g: fn (int, int):
 def go = fn (u: (fn (int): int) | (fn (int, int): int)): int -> ( f(u) )
 ```
 
-```error
-Cannot dispatch f on (fn (p0: int): int) | (fn (p0: int, p1: int): int): its alternatives are not told apart at runtime
+```diagnostic
+error[E0201]: Cannot dispatch f on (fn (p0: int): int) | (fn (p0: int, p1: int): int): its alternatives are not told apart at runtime
+  --> <input>:12:67
+   |
+12 | def go = fn (u: (fn (int): int) | (fn (int, int): int)): int -> ( f(u) )
+   |                                                                   ^^^^
 ```
 
 ## Generic overload alternative infers untyped lambda parameter
@@ -191,8 +211,26 @@ def applyOv = overload (
 applyOv("hi", fn (a, b) -> ( 1 ))
 ```
 
-```error
-No applicable overload of applyOv for (string, fn (...)): candidates are (x: T, f: fn (p0: T): int), (x: int)
+<!-- # QUESTIONABLE: Failed overload resolution (E0221) cascades into E0202 (Missing type) on un-inferred lambda parameters -->
+
+```diagnostic
+error[E0221]: No applicable overload of applyOv for (string, fn (...)): candidates are (x: T, f: fn (p0: T): int), (x: int)
+  --> <input>:15:1
+   |
+15 | applyOv("hi", fn (a, b) -> ( 1 ))
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[E0202]: Missing type: a
+  --> <input>:15:19
+   |
+15 | applyOv("hi", fn (a, b) -> ( 1 ))
+   |                   ^
+
+error[E0202]: Missing type: b
+  --> <input>:15:22
+   |
+15 | applyOv("hi", fn (a, b) -> ( 1 ))
+   |                      ^
 ```
 
 ## Generic overload alternative accepts matching bound and skips non-matching
@@ -216,8 +254,12 @@ def f = overload (
 f(42)
 ```
 
-```error
-No applicable overload of f for (int): candidates are (T: I1) (x: T), (x: string)
+```diagnostic
+error[E0221]: No applicable overload of f for (int): candidates are (T: I1) (x: T), (x: string)
+  --> <input>:15:1
+   |
+15 | f(42)
+   | ^^^^^
 ```
 
 ## Generic overload alternative rejects primitive array substitution
@@ -230,8 +272,12 @@ def f = overload (
 f(array.of(1, 2))
 ```
 
-```error
-No applicable overload of f for (array of int): candidates are (xs: array of borrowed T), (x: string)
+```diagnostic
+error[E0306]: No applicable overload of f for (array of int): candidates are (xs: array of borrowed T), (x: string)
+  --> <input>:15:1
+   |
+15 | f(array.of(1, 2))
+   | ^^^^^^^^^^^^^^^^^
 ```
 
 ## Generic rest and sequence overload alternatives accept list and array spreads
@@ -252,8 +298,12 @@ def g = overload ( fn (xs: int...): int -> ( 1 ), fn (s: string): int -> ( 2 ) )
 g(...42)
 ```
 
-```error
-No applicable overload of g for (...int): candidates are (xs: int...), (s: string)
+```diagnostic
+error[E0221]: No applicable overload of g for (...int): candidates are (xs: int...), (s: string)
+  --> <input>:12:1
+   |
+12 | g(...42)
+   | ^^^^^^^^
 ```
 
 ## Overload call with named argument formats name in miss diagnostic
@@ -263,8 +313,12 @@ def g = overload ( fn (a: int): int -> ( a ), fn (s: string): int -> ( s.length(
 g(bad: 1)
 ```
 
-```error
-No applicable overload of g for (bad: int): candidates are (a: int), (s: string)
+```diagnostic
+error[E0221]: No applicable overload of g for (bad: int): candidates are (a: int), (s: string)
+  --> <input>:12:1
+   |
+12 | g(bad: 1)
+   | ^^^^^^^^^
 ```
 
 ## Union split product cap falls through to No applicable overload
@@ -277,8 +331,12 @@ def g = overload (
 def go = fn (u: int | string): int -> ( g(u, u, u, u, u, u, u) )
 ```
 
-```error
-No applicable overload of g for (int | string, int | string, int | string, int | string, int | string, int | string, int | string): candidates are (a: int, b: int, c: int, d: int, e: int, f: int, h: int), (a: string, b: string, c: string, d: string, e: string, f: string, h: string)
+```diagnostic
+error[E0221]: No applicable overload of g for (int | string, int | string, int | string, int | string, int | string, int | string, int | string): candidates are (a: int, b: int, c: int, d: int, e: int, f: int, h: int), (a: string, b: string, c: string, d: string, e: string, f: string, h: string)
+  --> <input>:15:41
+   |
+15 | def go = fn (u: int | string): int -> ( g(u, u, u, u, u, u, u) )
+   |                                         ^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Overloaded operator splits nullable union with bounded generic alternative
@@ -305,8 +363,12 @@ def Acc = class () (
 def go = fn (a: Acc, v: int | bool): int -> ( a + v )
 ```
 
-```error
-No applicable overload of a.plus for (int | bool): candidates are (n: int), (s: string)
+```diagnostic
+error[E0221]: No applicable overload of a.plus for (int | bool): candidates are (n: int), (s: string)
+  --> <input>:14:47
+   |
+14 | def go = fn (a: Acc, v: int | bool): int -> ( a + v )
+   |                                               ^^^^^
 ```
 
 ## Overloaded unary operator neg with no zero-arg alternative reports empty arg list
@@ -319,6 +381,10 @@ def a = Acc()
 -a
 ```
 
-```error
-No applicable overload of a.neg for (): candidates are (n: int), (s: string)
+```diagnostic
+error[E0221]: No applicable overload of a.neg for (): candidates are (n: int), (s: string)
+  --> <input>:15:1
+   |
+15 | -a
+   | ^^
 ```

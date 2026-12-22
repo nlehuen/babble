@@ -111,8 +111,12 @@ def bad of (K: dim) = fn (x: tensor of (float, K)): int -> (
 )
 ```
 
-```error
-Cannot reassign dim parameter: K
+```diagnostic
+error[E0103]: Cannot reassign dim parameter: K
+  --> <input>:2:5
+   |
+ 2 |     K = 4
+   |     ^
 ```
 
 ## Error: Tensor rank mismatch
@@ -122,8 +126,12 @@ Cannot reassign dim parameter: K
 def bad = fn (x: tensor of (float, 3, 4)): tensor of (float, 3) -> ( x )
 ```
 
-```error
-Tensor rank mismatch: expected rank 1 (3), got rank 2 (3, 4)
+```diagnostic
+error[E0240]: Tensor rank mismatch: expected rank 1 (3), got rank 2 (3, 4)
+  --> <input>:1:70
+   |
+ 1 | def bad = fn (x: tensor of (float, 3, 4)): tensor of (float, 3) -> ( x )
+   |                                                                      ^
 ```
 
 ## Error: Tensor dimension mismatch
@@ -133,8 +141,12 @@ Tensor rank mismatch: expected rank 1 (3), got rank 2 (3, 4)
 def bad = fn (x: tensor of (float, 3, 4)): tensor of (float, 3, 5) -> ( x )
 ```
 
-```error
-Dimension mismatch: expected 5, got 4
+```diagnostic
+error[E0240]: Dimension mismatch: expected 5, got 4
+  --> <input>:1:73
+   |
+ 1 | def bad = fn (x: tensor of (float, 3, 4)): tensor of (float, 3, 5) -> ( x )
+   |                                                                         ^
 ```
 
 ## Error: Tensor dtype mismatch
@@ -144,8 +156,12 @@ Dimension mismatch: expected 5, got 4
 def bad = fn (x: tensor of (bfloat16, 4)): tensor of (float, 4) -> ( x )
 ```
 
-```error
-Tensor dtype mismatch: expected float, got bfloat16 (use .cast of float ())
+```diagnostic
+error[E0242]: Tensor dtype mismatch: expected float, got bfloat16 (use .cast of float ())
+  --> <input>:1:70
+   |
+ 1 | def bad = fn (x: tensor of (bfloat16, 4)): tensor of (float, 4) -> ( x )
+   |                                                                      ^
 ```
 
 ## Error: Axis label mismatch on equal numeric sizes
@@ -155,8 +171,12 @@ Tensor dtype mismatch: expected float, got bfloat16 (use .cast of float ())
 def bad = fn (x: tensor of (float, h: 224)): tensor of (float, w: 224) -> ( x )
 ```
 
-```error
-Axis label mismatch: expected w, got h
+```diagnostic
+error[E0241]: Axis label mismatch: expected w, got h
+  --> <input>:1:77
+   |
+ 1 | def bad = fn (x: tensor of (float, h: 224)): tensor of (float, w: 224) -> ( x )
+   |                                                                             ^
 ```
 
 ## Error: Missing axis label when passing unlabeled to labeled
@@ -166,8 +186,12 @@ Axis label mismatch: expected w, got h
 def bad = fn (x: tensor of (float, 4)): tensor of (float, batch: 4) -> ( x )
 ```
 
-```error
-Missing axis label: expected batch: 4, got unlabeled 4 — use .relabel of (...) ()
+```diagnostic
+error[E0241]: Missing axis label: expected batch: 4, got unlabeled 4 — use .relabel of (...) ()
+  --> <input>:1:74
+   |
+ 1 | def bad = fn (x: tensor of (float, 4)): tensor of (float, batch: 4) -> ( x )
+   |                                                                          ^
 ```
 
 ## Error: Duplicate axis label in tensor shape
@@ -177,8 +201,12 @@ Missing axis label: expected batch: 4, got unlabeled 4 — use .relabel of (...)
 def bad = fn (x: tensor of (float, seq: 4, seq: 8)): int -> ( 0 )
 ```
 
-```error
-Duplicate axis label in tensor shape: seq
+```diagnostic
+error[E0102]: Duplicate axis label in tensor shape: seq
+  --> <input>:1:44
+   |
+ 1 | def bad = fn (x: tensor of (float, seq: 4, seq: 8)): int -> ( 0 )
+   |                                            ^^^^^^
 ```
 
 ## Error: Cannot narrow dyn to static dimension without is or as
@@ -188,8 +216,12 @@ Duplicate axis label in tensor shape: seq
 def bad = fn (x: tensor of (float, dyn, 768)): tensor of (float, 32, 768) -> ( x )
 ```
 
-```error
-Dimension mismatch: expected 32, got dyn — narrow with 'is' or 'as'
+```diagnostic
+error[E0240]: Dimension mismatch: expected 32, got dyn — narrow with 'is' or 'as'
+  --> <input>:1:80
+   |
+ 1 | def bad = fn (x: tensor of (float, dyn, 768)): tensor of (float, 32, 768) -> ( x )
+   |                                                                                ^
 ```
 
 ## Error: Cannot unify two distinct dyn axes for shared dim parameter
@@ -202,8 +234,12 @@ def bad = fn (x: tensor of (float, dyn), y: tensor of (float, dyn)): tensor of (
 )
 ```
 
-```error
-Cannot unify distinct dyn dimensions for dim B: unpack with .withDims(...) and narrow with 'as'
+```diagnostic
+error[E0209]: Cannot unify distinct dyn dimensions for dim B: unpack with .withDims(...) and narrow with 'as'
+  --> <input>:3:5
+   |
+ 3 |     pair(x, y)
+   |     ^^^^^^^^^^
 ```
 
 ## Error: Dimension constraint failed on explicit application
@@ -214,8 +250,12 @@ def f of (H: dim, K: dim, D: dim == H * K) = fn (x: tensor of (float, D)): tenso
 def bad = f of (4, 8, 16)
 ```
 
-```error
-Dimension constraint failed: expected D == H * K, got 16 == 4 * 8
+```diagnostic
+error[E0243]: Dimension constraint failed: expected D == H * K, got 16 == 4 * 8
+  --> <input>:2:11
+   |
+ 2 | def bad = f of (4, 8, 16)
+   |           ^^^^^^^^^^^^^^^
 ```
 
 ## Error: Tensor is immutable and cannot be mut
@@ -225,8 +265,12 @@ Dimension constraint failed: expected D == H * K, got 16 == 4 * 8
 def bad = fn (x: mut tensor of (float, 4)): int -> ( 0 )
 ```
 
-```error
-Tensor is immutable and cannot be mut: tensor of (float, 4)
+```diagnostic
+error[E0303]: Tensor is immutable and cannot be mut: tensor of (float, 4)
+  --> <input>:1:18
+   |
+ 1 | def bad = fn (x: mut tensor of (float, 4)): int -> ( 0 )
+   |                  ^^^
 ```
 
 ## Error: Invalid tensor dtype
@@ -236,8 +280,12 @@ Tensor is immutable and cannot be mut: tensor of (float, 4)
 def bad = fn (x: tensor of (string, 4)): int -> ( 0 )
 ```
 
-```error
-Invalid tensor dtype: string (expected byte, short, int, long, float16, bfloat16, float, double, or bool)
+```diagnostic
+error[E0242]: Invalid tensor dtype: string (expected byte, short, int, long, float16, bfloat16, float, double, or bool)
+  --> <input>:1:29
+   |
+ 1 | def bad = fn (x: tensor of (string, 4)): int -> ( 0 )
+   |                             ^^^^^^
 ```
 
 ## Error: Negative constant tensor dimension
@@ -247,8 +295,12 @@ Invalid tensor dtype: string (expected byte, short, int, long, float16, bfloat16
 def bad = fn (x: tensor of (float, 2 - 5)): int -> ( 0 )
 ```
 
-```error
-Negative tensor dimension: -3
+```diagnostic
+error[E0240]: Negative tensor dimension: -3
+  --> <input>:1:36
+   |
+ 1 | def bad = fn (x: tensor of (float, 2 - 5)): int -> ( 0 )
+   |                                    ^^^^^
 ```
 
 ## Error: Division by zero in tensor dimension
@@ -258,8 +310,12 @@ Negative tensor dimension: -3
 def bad of (N: dim) = fn (x: tensor of (float, N / 0)): int -> ( 0 )
 ```
 
-```error
-Division by zero in tensor dimension
+```diagnostic
+error[E0240]: Division by zero in tensor dimension
+  --> <input>:1:48
+   |
+ 1 | def bad of (N: dim) = fn (x: tensor of (float, N / 0)): int -> ( 0 )
+   |                                                ^^^^^
 ```
 
 ## Error: Reshape element-count mismatch
@@ -271,8 +327,12 @@ def bad = fn (x: tensor of (float, 3, 4)): tensor of (float, 5, 2) -> (
 )
 ```
 
-```error
-Tensor reshape element-count mismatch: cannot reshape (3, 4) to (5, 2)
+```diagnostic
+error[E0240]: Tensor reshape element-count mismatch: cannot reshape (3, 4) to (5, 2)
+  --> <input>:2:5
+   |
+ 2 |     x.reshape of (5, 2) ()
+   |     ^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: Tensor cannot participate in intersection type
@@ -283,8 +343,12 @@ def I = interface ( def m: fn (): int )
 def bad = fn (x: tensor of (float, 4) & I): int -> ( 0 )
 ```
 
-```error
-Only interfaces intersect: tensorof(float,4) & I
+```diagnostic
+error[E0201]: Only interfaces intersect: tensorof(float,4) & I
+  --> <input>:2:18
+   |
+ 2 | def bad = fn (x: tensor of (float, 4) & I): int -> ( 0 )
+   |                  ^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Contextual identifiers dyn, dim, and shape remain valid ordinary names

@@ -84,8 +84,12 @@ def safeAdd = fn (x: int): int -> (
 assert(safeAdd(41) == 42)
 ```
 
-```stderr
-Warning: try block cannot throw; catch clause is unreachable
+```diagnostic
+warning[W0005]: try block cannot throw; catch clause is unreachable
+  --> <input>:9:17
+   |
+ 9 |     try (x + 1) catch: exception (0)
+   |                 ^^^^^^^^^^^^^^^^^^^^
 ```
 
 ```hir
@@ -123,8 +127,12 @@ def keepFinally = fn io (x: int): int -> (
 assert(keepFinally(41) == 42 and log.toString() == "F")
 ```
 
-```stderr
-Warning: try block cannot throw; catch clause is unreachable
+```diagnostic
+warning[W0005]: try block cannot throw; catch clause is unreachable
+  --> <input>:10:17
+   |
+10 |     try (x + 1) catch: exception (0) finally (log.append("F"))
+   |                 ^^^^^^^^^^^^^^^^^^^^
 ```
 
 ```hir
@@ -168,8 +176,12 @@ def topTry = try (def t = 20; t + 22) catch: exception (0)
 assert(topTry == 42)
 ```
 
-```stderr
-Warning: try block cannot throw; catch clause is unreachable
+```diagnostic
+warning[W0005]: try block cannot throw; catch clause is unreachable
+  --> <input>:8:39
+   |
+ 8 | def topTry = try (def t = 20; t + 22) catch: exception (0)
+   |                                       ^^^^^^^^^^^^^^^^^^^^
 ```
 
 ```hir
@@ -226,10 +238,30 @@ def twoCatches = fn io (s: string): int -> (
 assert(twoCatches("bad") == -1 and log.toString() == "X")
 ```
 
-```stderr
-Warning: Unused local variable 'd1'
-Warning: Unused local variable 'd2'
-Warning: Unused local variable 'df'
+```diagnostic
+warning[W0016]: Unused local variable 'd1'
+  --> <input>:11:45
+   |
+11 |     catch: java.lang.NumberFormatException (def d1 = 1 + 2; -1)
+   |                                             ^^^^^^^^^^^^^^ local variable is never read
+   |
+   = help: remove the unused declaration or bind to '_' / '_d1'
+
+warning[W0016]: Unused local variable 'd2'
+  --> <input>:12:23
+   |
+12 |     catch: exception (def d2 = 3 + 4; -2)
+   |                       ^^^^^^^^^^^^^^ local variable is never read
+   |
+   = help: remove the unused declaration or bind to '_' / '_d2'
+
+warning[W0016]: Unused local variable 'df'
+  --> <input>:13:14
+   |
+13 |     finally (def df = 5 + 6; log.append("X"))
+   |              ^^^^^^^^^^^^^^ local variable is never read
+   |
+   = help: remove the unused declaration or bind to '_' / '_df'
 ```
 
 ```hir

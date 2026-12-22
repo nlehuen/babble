@@ -42,8 +42,12 @@ def b = Box(1)
 b.x = 2.5
 ```
 
-```error
-Type error: expected int, got double
+```diagnostic
+error[E0201]: Type error: expected int, got double
+  --> <input>:3:7
+   |
+ 3 | b.x = 2.5
+   |       ^^^
 ```
 
 ## Case 4
@@ -63,8 +67,12 @@ assert(string(classof(res)) == "java.lang.Double")
 def unused = fn (x) -> ( x + 1 )
 ```
 
-```error
-Missing type: x
+```diagnostic
+error[E0202]: Missing type: x
+  --> <input>:1:18
+   |
+ 1 | def unused = fn (x) -> ( x + 1 )
+   |                  ^
 ```
 
 ## Int to double widening on if and early return joins
@@ -83,9 +91,18 @@ def w2 = pickEarly(true)
 assert(w2 is double and w2 + w2 == 2.0)
 ```
 
-```stderr
-Warning: Redundant type test: double is always double
-Warning: Redundant type test: double is always double
+```diagnostic
+warning[W0004]: Redundant type test: double is always double
+  --> <input>:3:8
+   |
+ 3 | assert(w is double and w + w == 2.0)
+   |        ^^^^^^^^^^^ always true
+
+warning[W0004]: Redundant type test: double is always double
+  --> <input>:10:8
+   |
+10 | assert(w2 is double and w2 + w2 == 2.0)
+   |        ^^^^^^^^^^^^ always true
 ```
 
 ## Reassignment widening from null to int? and double?

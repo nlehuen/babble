@@ -65,8 +65,12 @@ assert(Mix.A.label() == "A!")
 def Bad = enum of int? ( def A = null; def B = null )
 ```
 
-```error
-Duplicate enum value: null (already used by A). To define an alias, write 'def B = A'
+```diagnostic
+error[E0102]: Duplicate enum value: null (already used by A). To define an alias, write 'def B = A'
+  --> <input>:1:48
+   |
+ 1 | def Bad = enum of int? ( def A = null; def B = null )
+   |                                                ^^^^
 ```
 
 ## Duplicate `string` literal diagnostic
@@ -76,8 +80,12 @@ Duplicate enum value: null (already used by A). To define an alias, write 'def B
 def Bad = enum of string ( def A = "hi"; def B = "hi" )
 ```
 
-```error
-Duplicate enum value: "hi" (already used by A). To define an alias, write 'def B = A'
+```diagnostic
+error[E0102]: Duplicate enum value: "hi" (already used by A). To define an alias, write 'def B = A'
+  --> <input>:1:50
+   |
+ 1 | def Bad = enum of string ( def A = "hi"; def B = "hi" )
+   |                                                  ^^^^
 ```
 
 ## Duplicate `char` literal diagnostic
@@ -87,8 +95,12 @@ Duplicate enum value: "hi" (already used by A). To define an alias, write 'def B
 def Bad = enum of char ( def A = 'z'; def B = 'z' )
 ```
 
-```error
-Duplicate enum value: 'z' (already used by A). To define an alias, write 'def B = A'
+```diagnostic
+error[E0102]: Duplicate enum value: 'z' (already used by A). To define an alias, write 'def B = A'
+  --> <input>:1:47
+   |
+ 1 | def Bad = enum of char ( def A = 'z'; def B = 'z' )
+   |                                               ^^^
 ```
 
 ## Duplicate via earlier constant `.value` diagnostic
@@ -98,8 +110,12 @@ Duplicate enum value: 'z' (already used by A). To define an alias, write 'def B 
 def Bad = enum of int ( def A = 7; def B = A.value )
 ```
 
-```error
-Duplicate enum value: 7 (already used by A). To define an alias, write 'def B = A'
+```diagnostic
+error[E0102]: Duplicate enum value: 7 (already used by A). To define an alias, write 'def B = A'
+  --> <input>:1:44
+   |
+ 1 | def Bad = enum of int ( def A = 7; def B = A.value )
+   |                                            ^^^^^^^
 ```
 
 ## Disallowed backing types: `float` inside union
@@ -109,8 +125,12 @@ Duplicate enum value: 7 (already used by A). To define an alias, write 'def B = 
 def Bad = enum of int | float ( def A = 1 )
 ```
 
-```error
-Enum backing type cannot be float or double: int | float
+```diagnostic
+error[E0123]: Enum backing type cannot be float or double: int | float
+  --> <input>:1:19
+   |
+ 1 | def Bad = enum of int | float ( def A = 1 )
+   |                   ^^^^^^^^^^^
 ```
 
 ## Disallowed backing types: `void`
@@ -120,8 +140,12 @@ Enum backing type cannot be float or double: int | float
 def Bad = enum of void ( def A = null )
 ```
 
-```error
-Enum backing type must be deeply immutable: null
+```diagnostic
+error[E0123]: Enum backing type must be deeply immutable: null
+  --> <input>:1:19
+   |
+ 1 | def Bad = enum of void ( def A = null )
+   |                   ^^^^
 ```
 
 ## Disallowed backing types: function type
@@ -132,8 +156,12 @@ def f = fn (): int -> (1)
 def Bad = enum of fn (): int ( def A = f )
 ```
 
-```error
-Enum backing type must be deeply immutable: fn (): int
+```diagnostic
+error[E0123]: Enum backing type must be deeply immutable: fn (): int
+  --> <input>:2:19
+   |
+ 2 | def Bad = enum of fn (): int ( def A = f )
+   |                   ^^^^^^^^^^
 ```
 
 ## Disallowed backing types: `java.lang.Object`
@@ -143,8 +171,12 @@ Enum backing type must be deeply immutable: fn (): int
 def Bad = enum of java.lang.Object ( def A = "x" )
 ```
 
-```error
-Enum backing type must be deeply immutable: any
+```diagnostic
+error[E0123]: Enum backing type must be deeply immutable: any
+  --> <input>:1:19
+   |
+ 1 | def Bad = enum of java.lang.Object ( def A = "x" )
+   |                   ^^^^^^^^^^^^^^^^
 ```
 
 ## Disallowed backing types: nested mutable capability in `list`, `array`, record, and union
@@ -154,8 +186,18 @@ Enum backing type must be deeply immutable: any
 def Bad = enum of list of mut list of int ( def A = list() )
 ```
 
-```error
-Enum backing type must be const shared: listofmutlistofint
+```diagnostic
+error[E0123]: Enum backing type must be const shared: listofmutlistofint
+  --> <input>:1:19
+   |
+ 1 | def Bad = enum of list of mut list of int ( def A = list() )
+   |                   ^^^^^^^^^^^^^^^^^^^^^^^
+
+error[E0206]: Missing type: cannot infer type arguments for list
+  --> <input>:1:53
+   |
+ 1 | def Bad = enum of list of mut list of int ( def A = list() )
+   |                                                     ^^^^^^
 ```
 
 ## Disallowed backing types: mutable element in `array`
@@ -165,8 +207,18 @@ Enum backing type must be const shared: listofmutlistofint
 def Bad = enum of array of mut list of int ( def A = array of mut list of int () )
 ```
 
-```error
-Enum backing type must be const shared: arrayofmutlistofint
+```diagnostic
+error[E0123]: Enum backing type must be const shared: arrayofmutlistofint
+  --> <input>:1:19
+   |
+ 1 | def Bad = enum of array of mut list of int ( def A = array of mut list of int () )
+   |                   ^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[E0220]: Missing parameter: size
+  --> <input>:1:54
+   |
+ 1 | def Bad = enum of array of mut list of int ( def A = array of mut list of int () )
+   |                                                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Disallowed backing types: mutable type arg in generic record
@@ -177,8 +229,18 @@ def Box of T = record (v: T)
 def Bad = enum of Box of mut list of int ( def A = Box(list()) )
 ```
 
-```error
-Enum backing type must be const shared: Boxofmutlistofint
+```diagnostic
+error[E0123]: Enum backing type must be const shared: Boxofmutlistofint
+  --> <input>:2:19
+   |
+ 2 | def Bad = enum of Box of mut list of int ( def A = Box(list()) )
+   |                   ^^^^^^^^^^^^^^^^^^^^^^
+
+error[E0206]: Missing type: cannot infer type arguments for list
+  --> <input>:2:56
+   |
+ 2 | def Bad = enum of Box of mut list of int ( def A = Box(list()) )
+   |                                                        ^^^^^^
 ```
 
 ## Disallowed backing types: mutable member in union
@@ -188,8 +250,12 @@ Enum backing type must be const shared: Boxofmutlistofint
 def Bad = enum of int | mut list of int ( def A = 1 )
 ```
 
-```error
-Enum backing type must be const shared: int|mutlistofint
+```diagnostic
+error[E0123]: Enum backing type must be const shared: int|mutlistofint
+  --> <input>:1:19
+   |
+ 1 | def Bad = enum of int | mut list of int ( def A = 1 )
+   |                   ^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Disallowed backing types: self-referential enum
@@ -199,8 +265,12 @@ Enum backing type must be const shared: int|mutlistofint
 def Self = enum of Self? ( def A = null )
 ```
 
-```error
-Enum backing type must be deeply immutable: Self?
+```diagnostic
+error[E0123]: Enum backing type must be deeply immutable: Self?
+  --> <input>:1:20
+   |
+ 1 | def Self = enum of Self? ( def A = null )
+   |                    ^^^^^
 ```
 
 ## Non-`def` statement in enum body rejected
@@ -210,8 +280,14 @@ Enum backing type must be deeply immutable: Self?
 def Bad = enum ( def A; 1 + 2 )
 ```
 
-```error
-Enum body can only declare constants, aliases, and methods
+<!-- # QUESTIONABLE: Diagnostic span omits column number (line-only) and highlights the entire line -->
+
+```diagnostic
+error[E0123]: Enum body can only declare constants, aliases, and methods
+  --> <input>:1
+   |
+ 1 | def Bad = enum ( def A; 1 + 2 )
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## `export` on enum constant or method rejected
@@ -221,8 +297,14 @@ Enum body can only declare constants, aliases, and methods
 def Bad = enum ( export def A )
 ```
 
-```error
-export is only allowed at top level
+<!-- # QUESTIONABLE: Diagnostic span omits column number (line-only) and highlights the entire line -->
+
+```diagnostic
+error[E0109]: export is only allowed at top level
+  --> <input>:1
+   |
+ 1 | def Bad = enum ( export def A )
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## `export` on enum method rejected
@@ -232,8 +314,14 @@ export is only allowed at top level
 def Bad = enum ( def A; export def m = fn (): int -> (1) )
 ```
 
-```error
-export is only allowed at top level
+<!-- # QUESTIONABLE: Diagnostic span omits column number (line-only) and highlights the entire line -->
+
+```diagnostic
+error[E0109]: export is only allowed at top level
+  --> <input>:1
+   |
+ 1 | def Bad = enum ( def A; export def m = fn (): int -> (1) )
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Generic type parameter on enum constant rejected
@@ -243,8 +331,14 @@ export is only allowed at top level
 def Bad = enum of int ( def A of T = 1 )
 ```
 
-```error
-Type parameters only apply to functions, classes, interfaces, and type aliases: A
+<!-- # QUESTIONABLE: Diagnostic span omits column number (line-only) and highlights the entire line -->
+
+```diagnostic
+error[E0207]: Type parameters only apply to functions, classes, interfaces, and type aliases: A
+  --> <input>:1
+   |
+ 1 | def Bad = enum of int ( def A of T = 1 )
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Duplicate enum constant rejected
@@ -254,8 +348,14 @@ Type parameters only apply to functions, classes, interfaces, and type aliases: 
 def Bad = enum ( def A; def A )
 ```
 
-```error
-Duplicate enum constant: A
+<!-- # QUESTIONABLE: Diagnostic span omits column number (line-only) and highlights the entire line -->
+
+```diagnostic
+error[E0102]: Duplicate enum constant: A
+  --> <input>:1
+   |
+ 1 | def Bad = enum ( def A; def A )
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Duplicate method or constant/method name collision rejected
@@ -265,8 +365,14 @@ Duplicate enum constant: A
 def Bad = enum ( def A; def A = fn (): int -> (1) )
 ```
 
-```error
-Name already defined: A
+<!-- # QUESTIONABLE: Diagnostic span omits column number (line-only) and highlights the entire line -->
+
+```diagnostic
+error[E0102]: Name already defined: A
+  --> <input>:1
+   |
+ 1 | def Bad = enum ( def A; def A = fn (): int -> (1) )
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Reserved method name (`valueOf`) rejected
@@ -276,8 +382,14 @@ Name already defined: A
 def Bad = enum ( def A; def valueOf = fn (): int -> (1) )
 ```
 
-```error
-Enum constant cannot use reserved member name: valueOf
+<!-- # QUESTIONABLE: Diagnostic span omits column number (line-only) and highlights the entire line -->
+
+```diagnostic
+error[E0123]: Enum constant cannot use reserved member name: valueOf
+  --> <input>:1
+   |
+ 1 | def Bad = enum ( def A; def valueOf = fn (): int -> (1) )
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Qualified forward reference (`Bad.B.value`) rejected
@@ -290,8 +402,14 @@ def Bad = enum of int (
 )
 ```
 
-```error
-Cannot reference enum constant before its declaration: B
+<!-- # QUESTIONABLE: Diagnostic span omits column number (line-only) and highlights the entire line -->
+
+```diagnostic
+error[E0201]: Cannot reference enum constant before its declaration: B
+  --> <input>:2
+   |
+ 2 |     def A = Bad.B.value
+   |     ^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Forward alias reference rejected
@@ -304,8 +422,14 @@ def Bad = enum (
 )
 ```
 
-```error
-Cannot reference enum constant before its declaration: B
+<!-- # QUESTIONABLE: Diagnostic span omits column number (line-only) and highlights the entire line -->
+
+```diagnostic
+error[E0201]: Cannot reference enum constant before its declaration: B
+  --> <input>:2
+   |
+ 2 |     def A = B
+   |     ^^^^^^^^^
 ```
 
 ## Enum `static` block cannot shadow constant or built-in static name
@@ -315,8 +439,14 @@ Cannot reference enum constant before its declaration: B
 def Bad = enum ( def A ) static ( def values = 1 )
 ```
 
-```error
-Name already defined: values
+<!-- # QUESTIONABLE: Diagnostic span omits column number (line-only) and highlights the entire line -->
+
+```diagnostic
+error[E0102]: Name already defined: values
+  --> <input>:1
+   |
+ 1 | def Bad = enum ( def A ) static ( def values = 1 )
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Enum `static` block cannot capture enclosing local variable
@@ -329,8 +459,14 @@ def make = fn (x: int) -> (
 )
 ```
 
-```error
-Enum cannot capture enclosing variable: x
+<!-- # QUESTIONABLE: Diagnostic span omits column number (line-only) and highlights the entire line -->
+
+```diagnostic
+error[E0123]: Enum cannot capture enclosing variable: x
+  --> <input>:2
+   |
+ 2 |     def E = enum ( def A ) static ( def v = x )
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Enum `static` block lambda cannot capture enclosing parameter
@@ -348,6 +484,12 @@ def f = fn (k: int): int -> (
 )
 ```
 
-```error
-Enum cannot capture enclosing variable: k
+<!-- # QUESTIONABLE: Diagnostic span omits column number (line-only) and highlights the entire line -->
+
+```diagnostic
+error[E0123]: Enum cannot capture enclosing variable: k
+  --> <input>:4
+   |
+ 4 |         def g = fn (): int -> ( k )
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```

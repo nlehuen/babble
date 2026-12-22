@@ -21,8 +21,12 @@ def makeBadStatic = fn () -> (
 )
 ```
 
-```error
-static block inside pure function violates pure guarantee
+```diagnostic
+error[E0301]: static block inside pure function violates pure guarantee
+  --> <input>:7:29
+   |
+ 7 |     def C = class () static ( println("bad") )
+   |                             ^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: static block inside hermetic function violates hermetic guarantee
@@ -38,8 +42,12 @@ def C = class (var v: int) (
 )
 ```
 
-```error
-static block inside hermetic function violates hermetic guarantee
+```diagnostic
+error[E0201]: static block inside hermetic function violates hermetic guarantee
+  --> <input>:8:37
+   |
+ 8 |         def I = interface () static ( println("bad") )
+   |                                     ^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: static block inside deterministic function violates deterministic gua...
@@ -53,8 +61,12 @@ def makeBadStatic = fn () -> (
 )
 ```
 
-```error
-static block inside deterministic function violates deterministic guarantee
+```diagnostic
+error[E0302]: static block inside deterministic function violates deterministic guarantee
+  --> <input>:8:29
+   |
+ 8 |     def C = class () static ( def y = java.lang.Math.random() )
+   |                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: associative requires a pure binary (T, T): T signature
@@ -64,8 +76,12 @@ static block inside deterministic function violates deterministic guarantee
 def f = fn (g: fn associative (x: int): int): int -> ( 1 )
 ```
 
-```error
-associative requires a pure binary (T, T): T signature
+```diagnostic
+error[E0309]: associative requires a pure binary (T, T): T signature
+  --> <input>:6:16
+   |
+ 6 | def f = fn (g: fn associative (x: int): int): int -> ( 1 )
+   |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: associative requires a pure binary (T, T): T signature (2)
@@ -75,8 +91,12 @@ associative requires a pure binary (T, T): T signature
 def f = fn (g: fn associative (a: mut Box, b: Box): Box): int -> ( 1 )
 ```
 
-```error
-associative requires a pure binary (T, T): T signature
+```diagnostic
+error[E0309]: associative requires a pure binary (T, T): T signature
+  --> <input>:6:16
+   |
+ 6 | def f = fn (g: fn associative (a: mut Box, b: Box): Box): int -> ( 1 )
+   |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: commutative without mut requires a pure binary (T, T): R signature
@@ -86,8 +106,12 @@ associative requires a pure binary (T, T): T signature
 def f = fn (g: fn commutative (a: int): int): int -> ( 1 )
 ```
 
-```error
-commutative without mut requires a pure binary (T, T): R signature
+```diagnostic
+error[E0309]: commutative without mut requires a pure binary (T, T): R signature
+  --> <input>:6:16
+   |
+ 6 | def f = fn (g: fn commutative (a: int): int): int -> ( 1 )
+   |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: mut commutative requires a value parameter on the mutated target
@@ -97,8 +121,12 @@ commutative without mut requires a pure binary (T, T): R signature
 def f = fn (g: fn mut commutative (): int): int -> ( 1 )
 ```
 
-```error
-mut commutative requires a value parameter on the mutated target
+```diagnostic
+error[E0309]: mut commutative requires a value parameter on the mutated target
+  --> <input>:6:16
+   |
+ 6 | def f = fn (g: fn mut commutative (): int): int -> ( 1 )
+   |                ^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: idempotent without mut requires a pure unary (T): T signature or an ...
@@ -108,8 +136,14 @@ mut commutative requires a value parameter on the mutated target
 def f = fn (g: fn idempotent (a: int, b: int): int): int -> ( 1 )
 ```
 
-```error
-idempotent without mut requires a pure unary (T): T signature or an effectful axiom
+<!-- # QUESTIONABLE: Algebraic idempotent signature error is misclassified as E0501 instead of E0309 -->
+
+```diagnostic
+error[E0501]: idempotent without mut requires a pure unary (T): T signature or an effectful axiom
+  --> <input>:6:16
+   |
+ 6 | def f = fn (g: fn idempotent (a: int, b: int): int): int -> ( 1 )
+   |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: monotone requires ordered parameter and return types without mut
@@ -119,8 +153,12 @@ idempotent without mut requires a pure unary (T): T signature or an effectful ax
 def f = fn (g: fn monotone (): int): int -> ( 1 )
 ```
 
-```error
-monotone requires ordered parameter and return types without mut
+```diagnostic
+error[E0309]: monotone requires ordered parameter and return types without mut
+  --> <input>:6:16
+   |
+ 6 | def f = fn (g: fn monotone (): int): int -> ( 1 )
+   |                ^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: monotone requires ordered parameter and return types without mut (2)
@@ -130,8 +168,12 @@ monotone requires ordered parameter and return types without mut
 def f = fn (g: fn monotone (b: Box): Box): int -> ( 1 )
 ```
 
-```error
-monotone requires ordered parameter and return types without mut
+```diagnostic
+error[E0309]: monotone requires ordered parameter and return types without mut
+  --> <input>:6:16
+   |
+ 6 | def f = fn (g: fn monotone (b: Box): Box): int -> ( 1 )
+   |                ^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: injective requires at least one parameter, no mut, and a non-null ret...
@@ -141,8 +183,12 @@ monotone requires ordered parameter and return types without mut
 def f = fn (g: fn injective (x: int): null): int -> ( 1 )
 ```
 
-```error
-injective requires at least one parameter, no mut, and a non-null return type
+```diagnostic
+error[E0309]: injective requires at least one parameter, no mut, and a non-null return type
+  --> <input>:6:16
+   |
+ 6 | def f = fn (g: fn injective (x: int): null): int -> ( 1 )
+   |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: Function badAssoc declared associative violates associative guarantee
@@ -152,8 +198,18 @@ injective requires at least one parameter, no mut, and a non-null return type
 def badAssoc = fn associative (x: int, y: double): int -> ( x )
 ```
 
-```error
-Function badAssoc declared associative violates associative guarantee
+```diagnostic
+error[E0309]: Function badAssoc declared associative violates associative guarantee
+  --> <input>:6:16
+   |
+ 6 | def badAssoc = fn associative (x: int, y: double): int -> ( x )
+   |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[E0309]: associative requires a pure binary (T, T): T signature
+  --> <input>:6:16
+   |
+ 6 | def badAssoc = fn associative (x: int, y: double): int -> ( x )
+   |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: Function badComm declared commutative violates commutative guarantee
@@ -163,8 +219,18 @@ Function badAssoc declared associative violates associative guarantee
 def badComm = fn commutative (x: int, y: double): int -> ( x )
 ```
 
-```error
-Function badComm declared commutative violates commutative guarantee
+```diagnostic
+error[E0309]: Function badComm declared commutative violates commutative guarantee
+  --> <input>:6:15
+   |
+ 6 | def badComm = fn commutative (x: int, y: double): int -> ( x )
+   |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[E0309]: commutative without mut requires a pure binary (T, T): R signature
+  --> <input>:6:15
+   |
+ 6 | def badComm = fn commutative (x: int, y: double): int -> ( x )
+   |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: Function bad declared commutative violates commutative guarantee
@@ -176,8 +242,18 @@ def C = class (var v: int) (
 )
 ```
 
-```error
-Function bad declared commutative violates commutative guarantee
+```diagnostic
+error[E0309]: Function bad declared commutative violates commutative guarantee
+  --> <input>:7:15
+   |
+ 7 |     def bad = fn mut commutative (): int -> ( this.v )
+   |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[E0309]: mut commutative requires a value parameter on the mutated target
+  --> <input>:7:15
+   |
+ 7 |     def bad = fn mut commutative (): int -> ( this.v )
+   |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: Function badIdemp declared idempotent violates idempotent guarantee
@@ -187,8 +263,20 @@ Function bad declared commutative violates commutative guarantee
 def badIdemp = fn idempotent (x: int, y: int): int -> ( x )
 ```
 
-```error
-Function badIdemp declared idempotent violates idempotent guarantee
+<!-- # QUESTIONABLE: Algebraic idempotent signature error is misclassified as E0501 instead of E0309 -->
+
+```diagnostic
+error[E0309]: Function badIdemp declared idempotent violates idempotent guarantee
+  --> <input>:6:16
+   |
+ 6 | def badIdemp = fn idempotent (x: int, y: int): int -> ( x )
+   |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[E0501]: idempotent without mut requires a pure unary (T): T signature or an effectful axiom
+  --> <input>:6:16
+   |
+ 6 | def badIdemp = fn idempotent (x: int, y: int): int -> ( x )
+   |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: Function badMono declared monotone violates monotone guarantee
@@ -198,8 +286,18 @@ Function badIdemp declared idempotent violates idempotent guarantee
 def badMono = fn monotone (x: Box): Box -> ( x )
 ```
 
-```error
-Function badMono declared monotone violates monotone guarantee
+```diagnostic
+error[E0309]: Function badMono declared monotone violates monotone guarantee
+  --> <input>:6:15
+   |
+ 6 | def badMono = fn monotone (x: Box): Box -> ( x )
+   |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[E0309]: monotone requires ordered parameter and return types without mut
+  --> <input>:6:15
+   |
+ 6 | def badMono = fn monotone (x: Box): Box -> ( x )
+   |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: Function badInj declared injective violates injective guarantee
@@ -209,8 +307,18 @@ Function badMono declared monotone violates monotone guarantee
 def badInj = fn injective (x: int): null -> ( null )
 ```
 
-```error
-Function badInj declared injective violates injective guarantee
+```diagnostic
+error[E0309]: Function badInj declared injective violates injective guarantee
+  --> <input>:6:14
+   |
+ 6 | def badInj = fn injective (x: int): null -> ( null )
+   |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[E0309]: injective requires at least one parameter, no mut, and a non-null return type
+  --> <input>:6:14
+   |
+ 6 | def badInj = fn injective (x: int): null -> ( null )
+   |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Case 18
@@ -438,8 +546,12 @@ def MutBox = class (var v: int)
 def BadV1 = record (n: int) ( init (x: mut MutBox) -> ( this(x.v) ) )
 ```
 
-```error
-value class constructor parameter cannot be mut: x
+```diagnostic
+error[E0303]: value class constructor parameter cannot be mut: x
+  --> <input>:7:37
+   |
+ 7 | def BadV1 = record (n: int) ( init (x: mut MutBox) -> ( this(x.v) ) )
+   |                                     ^^^^^^^^^^^^^
 ```
 
 ## Error: value class BadV2 constructor must be pure
@@ -451,8 +563,18 @@ def BadV2 = record (x: int) (
 )
 ```
 
-```error
-value class BadV2 constructor must be pure
+```diagnostic
+error[E0201]: value class BadV2 constructor must be pure
+  --> <input>:7:5
+   |
+ 7 |     init ( println(x) )
+   |     ^^^^^^^^^^^^^^^^^^^
+
+error[E0101]: No such name: x
+  --> <input>:7:20
+   |
+ 7 |     init ( println(x) )
+   |                    ^
 ```
 
 ## Error: value class BadV3 constructor must be deterministic
@@ -466,8 +588,14 @@ def BadV3 = record (x: int) (
 )
 ```
 
-```error
-value class BadV3 constructor must be deterministic
+```diagnostic
+error[E0302]: value class BadV3 constructor must be deterministic
+  --> <input>:8:13
+   |
+ 8 | | def BadV3 = record (x: int) (
+ 9 | |     def y = g
+10 | | )
+   | |^
 ```
 
 ## Case 39
@@ -510,8 +638,12 @@ def f = fn (x: int): int -> ( x as int )
 assert(f(5) == 5)
 ```
 
-```stderr
-Warning: Redundant cast: int
+```diagnostic
+warning[W0004]: Redundant cast: int
+  --> <input>:6:31
+   |
+ 6 | def f = fn (x: int): int -> ( x as int )
+   |                               ^^^^^^^^
 ```
 
 ## Error: Function badObj violates pure guarantee (performs I/O or external mut...
@@ -527,8 +659,17 @@ def badObj = fn () -> (
 )
 ```
 
-```error
-Function badObj violates pure guarantee (performs I/O or external mutation): mark function as io
+```diagnostic
+error[E0301]: Function badObj violates pure guarantee (performs I/O or external mutation): mark function as io
+  --> <input>:7:14
+   |
+ 7 | | def badObj = fn () -> (
+ 8 | |     def o = object (
+ 9 | |         init io ( outer = 1 )
+10 | |     )
+11 | |     ()
+12 | | )
+   | |^
 ```
 
 ## Case 43
@@ -581,8 +722,24 @@ def Holder = class () ( def ref: any? = null )
 def stash = fn (h: mut Holder, b: C) -> ( h.ref = b.reader() )
 ```
 
-```error
-Borrowed parameter b escapes via field .ref: mark parameter as shared b
+```diagnostic
+error[E0201]: Cannot assign to def member: ref
+  --> <input>:10:43
+   |
+10 | def stash = fn (h: mut Holder, b: C) -> ( h.ref = b.reader() )
+   |                                           ^^^^^^^^^^^^^^^^^^
+
+error[E0304]: Borrowed parameter b escapes via field .ref: mark parameter as shared b
+  --> <input>:10:43
+   |
+10 | def stash = fn (h: mut Holder, b: C) -> ( h.ref = b.reader() )
+   |                                           ^^^^^^^^^^^^^^^^^^
+
+error[E0306]: Cannot transfer const borrowed to const shared (field .ref)
+  --> <input>:10:43
+   |
+10 | def stash = fn (h: mut Holder, b: C) -> ( h.ref = b.reader() )
+   |                                           ^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: Cannot mutate this (field assignment .v): function is not declared mut
@@ -597,8 +754,18 @@ def C = class (var v: int) (
 )
 ```
 
-```error
-Cannot assign to field .v through const borrowed reference
+```diagnostic
+error[E0303]: Cannot mutate this (field assignment .v): function is not declared mut
+  --> <input>:8:9
+   |
+ 8 |         this.v = 1
+   |         ^^^^^^^^^^
+
+error[E0306]: Cannot assign to field .v through const borrowed reference
+  --> <input>:8:9
+   |
+ 8 |         this.v = 1
+   |         ^^^^^^^^^^
 ```
 
 ## Case 48

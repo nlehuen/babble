@@ -85,9 +85,18 @@ assert(string(Base) == "interface Base")
 assert(string(Impl) == "class Impl")
 ```
 
-```stderr
-Warning: Redundant type test: Impl is always Base
-Warning: Redundant type test: Impl is always Mid
+```diagnostic
+warning[W0004]: Redundant type test: Impl is always Base
+  --> <input>:19:8
+   |
+19 | assert(x is Base and x is Mid)
+   |        ^^^^^^^^^ always true
+
+warning[W0004]: Redundant type test: Impl is always Mid
+  --> <input>:19:22
+   |
+19 | assert(x is Base and x is Mid)
+   |                      ^^^^^^^^ always true
 ```
 
 ## Error: I.m has no default
@@ -102,8 +111,12 @@ def C = class () implements I (
 C().m()
 ```
 
-```error
-I.m has no default
+```diagnostic
+error[E0122]: I.m has no default
+  --> <input>:22:29
+   |
+22 |     def m = fn (): int -> ( super(I).m() )
+   |                             ^^^^^^^^
 ```
 
 ## Case 7

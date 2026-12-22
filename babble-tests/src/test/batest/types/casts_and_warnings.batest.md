@@ -59,8 +59,12 @@ Type error: expected int, got string
 def n = "abc" as int
 ```
 
-```error
-Type error: expected int, got string
+```diagnostic
+error[E0201]: Type error: expected int, got string
+  --> <input>:4:9
+   |
+ 4 | def n = "abc" as int
+   |         ^^^^^
 ```
 
 ## Array covariance, Cloneable/Serializable array casts, and nested array assignability
@@ -77,9 +81,18 @@ def na: array of (array of any?) = n
 assert(b.size() == 1 and (cl as array of string).get(0) == "a" and (ser is array of string) and na.size() == 1)
 ```
 
-```stderr
-Warning: Unchecked cast: array of string
-Warning: Unchecked cast: array of string
+```diagnostic
+warning[W0003]: Unchecked cast: array of string
+  --> <input>:10:27
+   |
+10 | assert(b.size() == 1 and (cl as array of string).get(0) == "a" and (ser is array of string) and na.size() == 1)
+   |                           ^^^^^^^^^^^^^^^^^^^^^
+
+warning[W0003]: Unchecked cast: array of string
+  --> <input>:10:69
+   |
+10 | assert(b.size() == 1 and (cl as array of string).get(0) == "a" and (ser is array of string) and na.size() == 1)
+   |                                                                     ^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Incompatible primitive array cast is statically rejected
@@ -90,8 +103,12 @@ def a = (array of int).of(1)
 def bad = a as array of double
 ```
 
-```error
-Type error: expected array of double, got array of int
+```diagnostic
+error[E0232]: Type error: expected array of double, got array of int
+  --> <input>:5:11
+   |
+ 5 | def bad = a as array of double
+   |           ^
 ```
 
 ## Shared casts: shared-to-shared (interface -> class) and deeply-immutable record cast
@@ -108,8 +125,12 @@ def r: R = R(7) as R
 assert(fImpl.n == 5 and r.n == 7)
 ```
 
-```stderr
-Warning: Redundant cast: R
+```diagnostic
+warning[W0004]: Redundant cast: R
+  --> <input>:9:12
+   |
+ 9 | def r: R = R(7) as R
+   |            ^^^^^^^^^
 ```
 
 ## Babble/Java interface overlap checks and disjoint final Java class checks
@@ -125,8 +146,12 @@ def check = fn (x: IA, s: string): bool -> ((x is IB) and (x is java.io.Serializ
 assert(check(Impl(), "ok"))
 ```
 
-```stderr
-Warning: Redundant type test: string is always java.lang.CharSequence
+```diagnostic
+warning[W0004]: Redundant type test: string is always java.lang.CharSequence
+  --> <input>:7:101
+   |
+ 7 | def check = fn (x: IA, s: string): bool -> ((x is IB) and (x is java.io.Serializable) == false and (s is java.lang.CharSequence))
+   |                                                                                                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^ always true
 ```
 
 ## Reassignment merging two compatible function types (`TypeAlgebra.mergeFunctions`)
@@ -148,6 +173,10 @@ def fa: shared any = freeze(M(1))
 def bad = fa as mut M
 ```
 
-```error
-Cannot cast const shared to mut borrowed
+```diagnostic
+error[E0306]: Cannot cast const shared to mut borrowed
+  --> <input>:6:11
+   |
+ 6 | def bad = fa as mut M
+   |           ^^^^^^^^^^^
 ```

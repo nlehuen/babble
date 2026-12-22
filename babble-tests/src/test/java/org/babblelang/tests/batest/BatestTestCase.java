@@ -250,10 +250,9 @@ public class BatestTestCase {
             }
         }
 
-        if (!forcePortable
-                && behavioralPassed
+        if (behavioralPassed
                 && (testCase.expectedDiagnostic() != null
-                        || !testCase.stacktraceExpectations().isEmpty())) {
+                        || (!forcePortable && !testCase.stacktraceExpectations().isEmpty()))) {
             List<BatestBlockParsers.GoldenMismatch> goldMismatches =
                     BatestBlockParsers.checkDiagnosticsAndStacktraces(
                             testCase,
@@ -263,8 +262,12 @@ public class BatestTestCase {
             if (!goldMismatches.isEmpty()) {
                 List<String> unblessed = new ArrayList<>();
                 for (BatestBlockParsers.GoldenMismatch m : goldMismatches) {
+                    if (forcePortable && !m.isDiagnostic()) {
+                        continue;
+                    }
                     boolean canBless =
-                            m.exact()
+                            !forcePortable
+                                    && m.exact()
                                     && ((m.isDiagnostic()
                                                     && BatestIrUpdater.isUpdateDiagnosticsEnabled())
                                             || (!m.isDiagnostic()

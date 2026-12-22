@@ -3,9 +3,11 @@ package org.babblelang.batest;
 import java.io.StringWriter;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.regex.Pattern;
 import javax.script.ScriptContext;
 import javax.script.ScriptException;
@@ -16,7 +18,7 @@ import org.babblelang.common.SourceSpan;
 import org.babblelang.common.TestOnly;
 import org.babblelang.compiler.BabbleCompiler;
 import org.babblelang.diagnostics.Diagnostic;
-import org.babblelang.diagnostics.DiagnosticRenderer;
+import org.babblelang.diagnostics.DiagnosticCategory;
 import org.babblelang.diagnostics.SourceLookup;
 import org.babblelang.engine.BabbleScriptEngine;
 import org.babblelang.engine.BabbleScriptEngineFactory;
@@ -77,7 +79,9 @@ public final class BatestRunner {
             String error,
             Throwable crash,
             String renderedDiagnostic,
-            List<BabbleFrame> frames) {
+            List<BabbleFrame> frames,
+            boolean compileTimeError,
+            boolean hasCompilerWarnings) {
         public CaseOutcome {
             text = text != null ? text : "";
             stdout = stdout != null ? stdout : "";
@@ -93,7 +97,29 @@ public final class BatestRunner {
                 String stderr,
                 String error,
                 Throwable crash) {
-            this(kind, text, stdout, stderr, error, crash, "", List.of());
+            this(kind, text, stdout, stderr, error, crash, "", List.of(), false, false);
+        }
+
+        public CaseOutcome(
+                Kind kind,
+                String text,
+                String stdout,
+                String stderr,
+                String error,
+                Throwable crash,
+                String renderedDiagnostic,
+                List<BabbleFrame> frames) {
+            this(
+                    kind,
+                    text,
+                    stdout,
+                    stderr,
+                    error,
+                    crash,
+                    renderedDiagnostic,
+                    frames,
+                    false,
+                    false);
         }
     }
 
@@ -271,78 +297,143 @@ public final class BatestRunner {
         context.setWriter(out);
         context.setErrorWriter(err);
 
-        String source =
-                testCase.session()
-                        ? String.join("\n", testCase.inputs())
-                        : (file.preamble().isEmpty()
-                                ? testCase.code()
-                                : file.preamble() + "\n" + testCase.code());
         Map<String, String> sourceTexts = new LinkedHashMap<>(effectiveModules);
-        sourceTexts.put("<input>", source);
-        SourceLookup lookup =
-                SourceLookup.ofMap(sourceTexts)
-                        .orElse(EngineDiagnostics.standardLibrarySourceLookup());
         List<Diagnostic> capturedDiags = new ArrayList<>();
-        context.setAttribute(EngineDiagnostics.SOURCE_LOOKUP, lookup, ScriptContext.ENGINE_SCOPE);
+        List<String> suppressedSummaries = new ArrayList<>();
         context.setAttribute(
                 EngineDiagnostics.DIAGNOSTIC_CAPTURE, capturedDiags, ScriptContext.ENGINE_SCOPE);
+        context.setAttribute(
+                EngineDiagnostics.SUPPRESS_ERROR_WRITER, Boolean.TRUE, ScriptContext.ENGINE_SCOPE);
+        context.setAttribute(
+                EngineDiagnostics.SUPPRESSED_SUMMARY_CAPTURE,
+                suppressedSummaries,
+                ScriptContext.ENGINE_SCOPE);
+
+        SourceLookup stdLookup =
+                EngineDiagnostics.standardLibrarySourceLookup(CompilationTarget.JVM, forcePortable);
+        SourceLookup currentLookup = SourceLookup.EMPTY;
+        boolean hasCompilerWarnings = false;
+        List<String> diagChunks = new ArrayList<>();
 
         try {
             if (testCase.session()) {
                 BabbleSession session = engine.newSession(context);
                 if (!file.preamble().isEmpty()
                         && BabbleSession.classify(file.preamble()) != BabbleSession.Input.EMPTY) {
+                    currentLookup = updateLookup(sourceTexts, file.preamble(), stdLookup, context);
                     session.eval(file.preamble());
+                    hasCompilerWarnings |= BatestBlockParsers.hasCompilerWarnings(capturedDiags);
+                    flushDiagnosticChunk(
+                            capturedDiags, suppressedSummaries, currentLookup, diagChunks);
                 }
                 for (String input : testCase.inputs()) {
+                    currentLookup = updateLookup(sourceTexts, input, stdLookup, context);
                     session.eval(input);
+                    hasCompilerWarnings |= BatestBlockParsers.hasCompilerWarnings(capturedDiags);
+                    flushDiagnosticChunk(
+                            capturedDiags, suppressedSummaries, currentLookup, diagChunks);
                 }
             } else {
+                String source =
+                        file.preamble().isEmpty()
+                                ? testCase.code()
+                                : file.preamble() + "\n" + testCase.code();
+                currentLookup = updateLookup(sourceTexts, source, stdLookup, context);
                 engine.eval(source, context);
+                hasCompilerWarnings |= BatestBlockParsers.hasCompilerWarnings(capturedDiags);
+                flushDiagnosticChunk(capturedDiags, suppressedSummaries, currentLookup, diagChunks);
             }
-            List<String> warnings = extractNormalizedWarnings(err.toString());
             String normOut = normalizeStdout(out.toString());
-            String normErr = String.join("\n", warnings);
-            String renderedDiag =
-                    capturedDiags.isEmpty()
-                            ? ""
-                            : DiagnosticRenderer.renderAll(
-                                    capturedDiags, lookup, DiagnosticRenderer.Options.RICH_PLAIN);
+            String normErr = normalizeStdout(err.toString());
+            String renderedDiag = String.join("\n\n", diagChunks);
             CaseOutcome outcome =
                     new CaseOutcome(
                             Kind.OK,
-                            combine(warnings, out.toString(), null),
+                            combine(List.of(), out.toString(), null),
                             normOut,
                             normErr,
                             null,
                             null,
                             renderedDiag,
-                            List.of());
+                            List.of(),
+                            false,
+                            hasCompilerWarnings);
             return new RunResult(outcome, capturedIr, activeOpt, isCompile);
         } catch (org.babblelang.engine.ExecutionInterruptedError interrupted) {
             throw interrupted;
         } catch (Throwable t) {
-            List<String> warnings = extractNormalizedWarnings(err.toString());
-            CaseOutcome base = classifyFailure(t, warnings, out.toString());
-            List<Diagnostic> diags = extractDiagnostics(t, capturedDiags);
+            hasCompilerWarnings |= BatestBlockParsers.hasCompilerWarnings(capturedDiags);
+            CaseOutcome base = classifyFailure(t, List.of(), out.toString());
+            String normErr = normalizeStdout(err.toString());
+            boolean compileTimeError =
+                    (t instanceof TypeCheckException)
+                            || (t instanceof DiagnosticScriptException dse
+                                    && dse.frames().isEmpty()
+                                    && dse.diagnostics().stream()
+                                            .noneMatch(d ->
+                                                    d.code().category()
+                                                            == DiagnosticCategory.RUNTIME));
+            boolean hasRuntimeErrorOrTraceChannel =
+                    testCase.expectedError() != null
+                            || testCase.jvmOnly().error() != null
+                            || testCase.wasmOnly().error() != null
+                            || !testCase.stacktraceExpectations().isEmpty();
+            List<Diagnostic> diags;
+            if (compileTimeError) {
+                diags = BatestBlockParsers.combineCompileDiagnostics(capturedDiags, t);
+            } else if (!hasRuntimeErrorOrTraceChannel) {
+                diags = extractRuntimeDiagnostics(t, capturedDiags);
+            } else {
+                diags = List.copyOf(capturedDiags);
+            }
+            String chunk =
+                    BatestBlockParsers.renderRichPlain(diags, currentLookup, suppressedSummaries);
+            if (!chunk.isEmpty()) {
+                diagChunks.add(chunk);
+            }
+            capturedDiags.clear();
+            suppressedSummaries.clear();
             List<BabbleFrame> frames = extractFrames(t);
-            String renderedDiag =
-                    diags.isEmpty()
-                            ? ""
-                            : DiagnosticRenderer.renderAll(
-                                    diags, lookup, DiagnosticRenderer.Options.RICH_PLAIN);
+            String renderedDiag = String.join("\n\n", diagChunks);
             CaseOutcome outcome =
                     new CaseOutcome(
                             base.kind(),
                             base.text(),
                             base.stdout(),
-                            base.stderr(),
+                            normErr,
                             base.error(),
                             base.crash(),
                             renderedDiag,
-                            frames);
+                            frames,
+                            compileTimeError,
+                            hasCompilerWarnings);
             return new RunResult(outcome, capturedIr, activeOpt, isCompile);
         }
+    }
+
+    private static SourceLookup updateLookup(
+            Map<String, String> sourceTexts,
+            String input,
+            SourceLookup stdLookup,
+            ScriptContext context) {
+        sourceTexts.put("<input>", input);
+        SourceLookup lookup = SourceLookup.ofMap(sourceTexts).orElse(stdLookup);
+        context.setAttribute(EngineDiagnostics.SOURCE_LOOKUP, lookup, ScriptContext.ENGINE_SCOPE);
+        return lookup;
+    }
+
+    private static void flushDiagnosticChunk(
+            List<Diagnostic> capturedDiags,
+            List<String> suppressedSummaries,
+            SourceLookup lookup,
+            List<String> diagChunks) {
+        String chunk =
+                BatestBlockParsers.renderRichPlain(capturedDiags, lookup, suppressedSummaries);
+        if (!chunk.isEmpty()) {
+            diagChunks.add(chunk);
+        }
+        capturedDiags.clear();
+        suppressedSummaries.clear();
     }
 
     /**
@@ -385,8 +476,14 @@ public final class BatestRunner {
         if (outcome.kind() == Kind.INTERNAL_CRASH) {
             return "INTERNAL_CRASH";
         }
-        // Independent stdout, stderr, and error/Kind checks (BIP029-D3, BIP029-D4).
+        // Independent stdout, stderr, diagnostic-warning, and error/Kind checks (BIP029-D3,
+        // BIP029-D4).
         List<String> failures = new ArrayList<>();
+        if (outcome.hasCompilerWarnings() && testCase.expectedDiagnostic() == null) {
+            failures.add(
+                    "unexpected compiler warning(s) without a 'diagnostic' block:\n"
+                            + outcome.renderedDiagnostic());
+        }
         boolean expectsErrorViaDiagOrTrace =
                 testCase.expectedError() == null
                         && ((testCase.expectedDiagnostic() != null
@@ -409,11 +506,16 @@ public final class BatestRunner {
         } else {
             if (outcome.kind() != Kind.USER_ERROR) {
                 failures.add(
-                        "expected error: <"
+                        "expected runtime error: <"
                                 + testCase.expectedError().text()
                                 + "> but succeeded (stdout: <"
                                 + outcome.stdout()
                                 + ">)");
+            } else if (outcome.compileTimeError()) {
+                failures.add(
+                        "error block is reserved for runtime errors, but case failed at compile"
+                                + " time:\n"
+                                + outcome.renderedDiagnostic());
             } else if (!testCase.expectedError().matches(outcome.error())) {
                 failures.add(
                         "error mismatch ==> expected: <"
@@ -559,19 +661,20 @@ public final class BatestRunner {
         }
     }
 
-    private static List<Diagnostic> extractDiagnostics(Throwable t, List<Diagnostic> captured) {
+    private static List<Diagnostic> extractRuntimeDiagnostics(
+            Throwable t, List<Diagnostic> captured) {
+        Set<Diagnostic> combined = new LinkedHashSet<>();
+        if (captured != null) {
+            combined.addAll(captured);
+        }
         if (t instanceof DiagnosticScriptException dse && !dse.diagnostics().isEmpty()) {
-            return dse.diagnostics();
-        }
-        if (captured != null && !captured.isEmpty()) {
-            return captured;
-        }
-        if (t instanceof BabbleException || t instanceof ScriptException) {
+            combined.addAll(dse.diagnostics());
+        } else if (t instanceof BabbleException || t instanceof ScriptException) {
             Throwable root =
                     t instanceof ScriptException && t.getCause() != null ? t.getCause() : t;
-            return List.of(EngineDiagnostics.runtimeDiagnostic(root, SourceSpan.UNKNOWN));
+            combined.add(EngineDiagnostics.runtimeDiagnostic(root, SourceSpan.UNKNOWN));
         }
-        return List.of();
+        return List.copyOf(combined);
     }
 
     private static List<BabbleFrame> extractFrames(Throwable t) {

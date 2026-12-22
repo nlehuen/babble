@@ -59,8 +59,12 @@ assert(swap(1, "two") == "two:1")
 def id of T = fn of T (t: T): T -> ( t )
 ```
 
-```error
-Type parameters declared twice: id
+```diagnostic
+error[E0220]: Type parameters declared twice: id
+  --> <input>:8:21
+   |
+ 8 | def id of T = fn of T (t: T): T -> ( t )
+   |                     ^
 ```
 
 ## Type parameters declared on both def and its function type annotation is an error
@@ -70,8 +74,12 @@ Type parameters declared twice: id
 def id of T: fn of T (t: T): T = fn (t: T): T -> ( t )
 ```
 
-```error
-Type parameters declared twice: id
+```diagnostic
+error[E0220]: Type parameters declared twice: id
+  --> <input>:8:14
+   |
+ 8 | def id of T: fn of T (t: T): T = fn (t: T): T -> ( t )
+   |              ^^^^^^^^^^^^^^^^^
 ```
 
 ## Case 4
@@ -105,8 +113,12 @@ assert(PairMax("a", "z").hi() == "z")
 biggest(Plain(), Plain())
 ```
 
-```error
-Type error: type argument Plain does not satisfy bound java.lang.Comparable(Plain)
+```diagnostic
+error[E0205]: Type error: type argument Plain does not satisfy bound java.lang.Comparable(Plain)
+  --> <input>:8:1
+   |
+ 8 | biggest(Plain(), Plain())
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: Type error: type argument Plain does not satisfy bound java.lang.Com... (2)
@@ -116,8 +128,12 @@ Type error: type argument Plain does not satisfy bound java.lang.Comparable(Plai
 def bad = biggest of Plain
 ```
 
-```error
-Type error: type argument Plain does not satisfy bound java.lang.Comparable(Plain)
+```diagnostic
+error[E0205]: Type error: type argument Plain does not satisfy bound java.lang.Comparable(Plain)
+  --> <input>:8:22
+   |
+ 8 | def bad = biggest of Plain
+   |                      ^^^^^
 ```
 
 ## Error: Type error: type argument Plain does not satisfy bound java.lang.Com... (3)
@@ -128,8 +144,18 @@ def SortedBox of (T: java.lang.Comparable of T) = class (def v: T)
 def bad: SortedBox of Plain = SortedBox(Plain())
 ```
 
-```error
-Type error: type argument Plain does not satisfy bound java.lang.Comparable(Plain)
+```diagnostic
+error[E0205]: Type error: type argument Plain does not satisfy bound java.lang.Comparable(Plain)
+  --> <input>:9:23
+   |
+ 9 | def bad: SortedBox of Plain = SortedBox(Plain())
+   |                       ^^^^^
+
+error[E0205]: Type error: type argument Plain does not satisfy bound java.lang.Comparable(Plain)
+  --> <input>:9:31
+   |
+ 9 | def bad: SortedBox of Plain = SortedBox(Plain())
+   |                               ^^^^^^^^^^^^^^^^^^
 ```
 
 ## Case 9
@@ -152,8 +178,12 @@ def tag of (T: Shape & Named) = fn (x: T): string -> ( x.name() + "=" + x.area()
 tag(OnlyShape())
 ```
 
-```error
-Type error: type argument OnlyShape does not satisfy bound Shape & Named
+```diagnostic
+error[E0205]: Type error: type argument OnlyShape does not satisfy bound Shape & Named
+  --> <input>:10:1
+   |
+10 | tag(OnlyShape())
+   | ^^^^^^^^^^^^^^^^
 ```
 
 ## Polymorphic function type parameter with named generic, explicit generic lambda, and unannotated rigid lambda
@@ -172,8 +202,12 @@ assert(both(fn (t) -> ( t )) == "1a")
 both(fn (t: int): int -> ( t ))
 ```
 
-```error
-Type error: expected fn of T (t: T): T, got fn (t: int): int
+```diagnostic
+error[E0201]: Type error: expected fn of T (t: T): T, got fn (t: int): int
+  --> <input>:8:6
+   |
+ 8 | both(fn (t: int): int -> ( t ))
+   |      ^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Unannotated lambda checked with rigid type parameter rejects non-polymorphic body
@@ -183,8 +217,12 @@ Type error: expected fn of T (t: T): T, got fn (t: int): int
 both(fn (t) -> ( t + 1 ))
 ```
 
-```error
-Not a number: t
+```diagnostic
+error[E0208]: Not a number: t
+  --> <input>:8:18
+   |
+ 8 | both(fn (t) -> ( t + 1 ))
+   |                  ^
 ```
 
 ## Unbounded polymorphic function satisfies bounded polymorphic function type
@@ -204,8 +242,13 @@ def bnd of (T: Shape) = fn (t: T): T -> ( t )
 def unb: fn of U (u: U): U = bnd
 ```
 
-```error
-Type error: expected fn of U (u: U): U, got fn of (T: Shape) (t: T): T
+```diagnostic
+error[E0201]: Type error: expected fn of U (u: U): U, got fn of (T: Shape) (t: T): T
+  --> <input>:9:30
+   |
+ 9 | def unb: fn of U (u: U): U = bnd
+   |          ----------------- expected type declared here
+   |                              ^^^
 ```
 
 ## Case 16
@@ -253,8 +296,12 @@ assert(pairStr(second: 2, first: "one") == "one-2")
 def bad of T = fn (a: T, b: T = null): T -> ( b )
 ```
 
-```error
-Type error: expected T, got null
+```diagnostic
+error[E0201]: Type error: expected T, got null
+  --> <input>:8:33
+   |
+ 8 | def bad of T = fn (a: T, b: T = null): T -> ( b )
+   |                                 ^^^^
 ```
 
 ## Type variable determined only by omitted optional argument needs expected type (never uses bound)
@@ -265,8 +312,12 @@ def f of (T: java.lang.Comparable of T) = fn (x: T? = null): T? -> ( x )
 f()
 ```
 
-```error
-Missing type: cannot infer type arguments for f
+```diagnostic
+error[E0206]: Missing type: cannot infer type arguments for f
+  --> <input>:9:1
+   |
+ 9 | f()
+   | ^^^
 ```
 
 ## Case 21
@@ -319,8 +370,12 @@ def m = import("poly_mod.ba")
 m.maxOf(Plain(), Plain())
 ```
 
-```error
-Type error: type argument Plain does not satisfy bound java.lang.Comparable(Plain)
+```diagnostic
+error[E0205]: Type error: type argument Plain does not satisfy bound java.lang.Comparable(Plain)
+  --> <input>:9:1
+   |
+ 9 | m.maxOf(Plain(), Plain())
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## REPL session persistence of bounded generics and polymorphic values
