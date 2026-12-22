@@ -23,10 +23,12 @@ function stdSource(path) {
 const loader = await import(new URL("file://" + mjsPath).href);
 const bytes = fs.readFileSync(wasmPath);
 const noRaytracer = new Proxy({}, { get: () => () => { throw new Error("no raytracer"); } });
+const noDoom = new Proxy({}, { get: () => () => { throw new Error("no doom"); } });
 // Warm the loader's own Node module imports once, then share one compiled module across cases
 await loader.instantiateBabble(bytes, {
   host: {
     raytracer: noRaytracer,
+    doom: noDoom,
     playground: { getSource: () => "", loadModule: () => null, writeOut() {}, writeResult() {}, writeError() {} },
   },
 });
@@ -47,6 +49,7 @@ for await (const line of lines) {
       stderr: (s) => err.push(String(s)),
       host: {
         raytracer: noRaytracer,
+        doom: noDoom,
         playground: {
           getSource: () => c.src,
           loadModule: (path) => c.modules[path] ?? c.modules[path.replace(/^\.\//, "")] ?? stdSource(path),

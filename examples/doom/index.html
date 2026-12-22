@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Babble Doom — Pure-Babble WebAssembly 3.0 (WasmGC)</title>
+  <link rel="stylesheet" href="./doom.css" />
+</head>
+<body>
+  <header>
+    <h1>Babble Doom — Pure-Babble WebAssembly 3.0 (WasmGC)</h1>
+    <p>
+      Clean-room pure-Babble Doom engine compiled via <code>babblec -O2 -target wasm-js</code>.
+      Defaults to Freedoom Phase 1 (<code>freedoom1.wad</code>, BSD-3-Clause) and also accepts any
+      local Doom 1 IWAD (<code>DOOM1.WAD</code> / <code>DOOM.WAD</code>) via file picker or drag-and-drop.
+    </p>
+  </header>
+
+  <main>
+    <div class="toolbar">
+      <label>
+        Map
+        <select id="mapSelect">
+          <option value="1" selected>E1M1</option>
+          <option value="2">E1M2</option>
+          <option value="3">E1M3</option>
+          <option value="4">E1M4</option>
+          <option value="5">E1M5</option>
+          <option value="6">E1M6</option>
+          <option value="7">E1M7</option>
+          <option value="8">E1M8</option>
+          <option value="9">E1M9</option>
+        </select>
+      </label>
+      <label>
+        Skill
+        <select id="skillSelect">
+          <option value="1">1 — I'm Too Young To Die</option>
+          <option value="2">2 — Hey, Not Too Rough</option>
+          <option value="3" selected>3 — Hurt Me Plenty</option>
+          <option value="4">4 — Ultra-Violence</option>
+          <option value="5">5 — Nightmare!</option>
+        </select>
+      </label>
+      <label>
+        Resolution
+        <select id="resSelect">
+          <option value="320" selected>320x200 (Classic)</option>
+          <option value="640">640x400 (Hi-Res)</option>
+        </select>
+      </label>
+      <button id="startBtn" disabled>Launch</button>
+      <button id="wadBtn" type="button">Load .WAD...</button>
+      <input id="wadFile" type="file" accept=".wad,.WAD" hidden />
+      <button id="muteBtn" type="button">Sound: On</button>
+      <button id="saveBtn" type="button" disabled>Save (F6)</button>
+      <button id="loadBtn" type="button" disabled>Load (F9)</button>
+      <button id="fullscreenBtn" type="button">Fullscreen</button>
+    </div>
+
+    <div id="stage" class="stage">
+      <canvas id="canvas" width="320" height="200" tabindex="0"></canvas>
+      <div id="dropOverlay" class="drop-overlay" hidden>Drop a Doom 1 .WAD file to play</div>
+    </div>
+
+    <div id="status" class="status">Loading doom.wasm...</div>
+
+    <section class="controls-help">
+      <strong>Controls:</strong>
+      <code>WASD</code> / Arrows move &amp; turn &middot;
+      Click canvas for <strong>Mouse Look</strong> (<code>Esc</code> releases) &middot;
+      <code>Left Click</code> / <code>Ctrl</code> fire &middot;
+      <code>Space</code> / <code>E</code> use/open &middot;
+      <code>Shift</code> run &middot;
+      <code>1</code>–<code>7</code> weapons &middot;
+      <code>Tab</code> automap (<code>+</code>/<code>-</code> zoom) &middot;
+      <code>Esc</code> menu &middot;
+      <code>F6</code>/<code>F9</code> quicksave/load
+    </section>
+  </main>
+
+  <footer>
+    Setup: <code>mvn -B -f examples/doom/pom.xml package &amp;&amp; ./examples/doom/fetch_wad.sh</code><br />
+    Serve: <code>java -jar babble-cli/target/babble-cli-1.0-SNAPSHOT.jar -dev-server -d examples/doom -p 8080</code><br />
+    Engine code: Apache-2.0 WITH LLVM-exception. Default game assets: Freedoom Phase 1 (BSD-3-Clause).
+  </footer>
+
+  <script type="module" src="./doom.js"></script>
+</body>
+</html>

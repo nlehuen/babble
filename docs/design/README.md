@@ -163,6 +163,7 @@ Whenever a BIP is added, changes status, or adds a dependency/amendment/superses
 | **BIP074** | [Upgrading the minimum JDK baseline from 21 to 25 LTS](04-implemented/bip074_upgrading-minimum-jdk-to-25.md)                                                                  | 2026-12-20 | Implemented (`BIP074-D1`–`D5`; `BIP074-I1`–`I3` all landed)                                           | Raises Babble's sole minimum JDK baseline from JDK 21 to JDK 25 LTS (`<maven.compiler.release>25</maven.compiler.release>`, `V25` bytecode, Temurin 25 primary CI + JDK 27 GA canary with `--illegal-final-field-mutation=deny`, `java.lang.IO`/`java.lang.foreign`/`Gatherer`/`DecimalDigits` axioms, `babble-zstd` `JEP 472` JNI flags, lexical `ScopedValue` for `ScriptRuntime.current()`, and `babble-cli` `jline-terminal-ffm`), retiring `BIP018`'s dual `babble-21`/`babble-25` edition matrix and unlocking direct `MemorySegment`/`Arena` for `BIP033` `mmap` and `std/ffi/c` (`RM069`).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | **BIP075** | [Streaming HTTP and real-world `DeepSeek-R1-Distill-Llama-8B` LLM inference (`babble-llm`)](04-implemented/bip075_streaming-http-and-deepseek-r1-llm-inference.md)            | 2026-12-21 | Partially implemented (`BIP075-D1`–`D13` settled; `BIP075-I1`–`I6` landed; `BIP075-I7`–`I10` planned) | First-class `std/net` HTTP response streaming (`http.open(...) -> mut unique HttpStream`, amending `BIP051`), `java.base`-only `MemorySegment`-hoisted parallel quantized GEMV in `babble-runtime`, pure-Babble resumable Hugging Face downloader, exact pure-Babble GPT-2 byte-level BPE tokenizer, unified Llama 3.1 (`DeepSeek-R1-Distill-Llama-8B`) + Qwen2 + Gemma interactive CLI/REPL (`BIP075-I1`–`I5`, `RM070`), and Round 1 SIMD/batched-prefill/paged-GQA/fast-top-k optimizations (`BIP075-I6`: `3.7 → 8.7 tok/s` decode, `3.2 → 18.4 tok/s` prefill). Extended with Round 2 profiling & roofline findings (`BIP075-D10`–`D13`, `BIP075-I7`–`I10`): 16T persistent `SpinPool` + fused QKV/Gate+Up (`54.83 GB/s`, 94.5% DRAM roofline, `~11.5 tok/s`), zero-transpose Broadcast-FMA `12×32` GEMM + `PREFILL_BATCH_SIZE = 64` (`1.23–1.58 TFLOP/s`, `~70–90 tok/s` prefill), single-barrier AVX-512 GQA + parallel AVX-512 `silu`/`rmsNorm`, and JVM `instanceof [F` fast-path before `Types.check`.                                                                                                                                                                                                                                                                                                                                 |
 | **BIP076** | [High-level compiler & `java.base` tensor/loop optimizations with a minimal native hardware boundary](04-implemented/bip076_high-level-compiler-and-runtime-optimizations.md) | 2026-12-22 | Implemented (`BIP076-I1`–`I6`)                                                                        | Compiler-first optimization strategy lifting non-matmul performance across all Babble workloads so `--add-modules jdk.incubator.vector` and its backend SPI (`org.babblelang.llm.vector.*`) are dropped completely while C11 stays strictly limited to hardware ops the JVM lacks (quantized int8 matmul): cross-function module constant folding, `EGraph`-driven `TensorOptPass` (`BIP042`-style `TENSOR_*` dialect for view/scale algebra and `rmsNorm`/`softmax` fusion + post-extraction sibling `matmulMulti` fusion), contiguous tensor LICM hoisting, parallel C2-auto-vectorizable `java.base` runtime kernels, pure-Babble tiled FlashAttention-style GQA and parallel RoPE, and retiring all incubator modules and bespoke escape hatches.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| **BIP080** | [`examples/doom` — Pure-Babble Doom on WebAssembly 3.0 & Playground](04-implemented/bip080_doom-wasm-and-playground.md)                                                       | 2026-12-22 | Implemented (`BIP080-I1`–`BIP080-I6`)                                                                 | Clean-room Apache-2.0 pure-Babble Doom engine (`E1M1`–`E1M9`, configurable `320×200` / `640×400` BSP software renderer, Episode 1 monsters/weapons/sector specials, scaled HUD/automap/menus, `localStorage` saves, Web Audio `DS*` PCM SFX) compiled to Wasm 3.0 (`doom.wasm`, no JVM backend), defaulting to BSD-3-Clause Freedoom Phase 1 (`freedoom1.wad`, fetched at dev/staging time under strict `connect-src 'self'` + IndexedDB cache + local `.wad` drop for `DOOM1.WAD`/`DOOM.WAD`), playable in both standalone `examples/doom/index.html` and the `examples/babblebabble` playground via an editable interpreted Babble launcher, with offline-safe synthetic-IWAD CI dogfooding.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 
 ### Reference / Informational (`05-reference/`)
 
@@ -281,6 +282,7 @@ flowchart BT
     BIP077["BIP077\nNumerical ergonomics & stdlib"]
     BIP078["BIP078\nSlices, parallel borrows & BLAS-1"]
     BIP079["BIP079\nExistential dim packing"]
+    BIP080["BIP080\nPure-Babble Doom on Wasm & Playground"]
 
     %% Supersedes
     BIP008 ==>|supersedes| BIP003
@@ -541,6 +543,10 @@ flowchart BT
     BIP078 --> BIP063
     BIP078 --> BIP077
     BIP079 --> BIP076
+    BIP080 --> BIP035
+    BIP080 --> BIP055
+    BIP080 --> BIP056
+    BIP080 --> BIP073
 
     %% Status color classes
     classDef implemented fill:#d4edda,stroke:#2e7d32,stroke-width:1.5px,color:#1b4332
@@ -549,7 +555,7 @@ flowchart BT
     classDef draft fill:#fdecef,stroke:#c62828,stroke-width:1.5px,stroke-dasharray:5 3,color:#6b111a
     classDef archived fill:#e2e3e5,stroke:#6c757d,stroke-width:1.5px,color:#383d41
     classDef reference fill:#d6e9f8,stroke:#1565c0,stroke-width:1.5px,color:#0d3c61
-    class BIP002,BIP004,BIP005,BIP006,BIP008,BIP011,BIP013,BIP017,BIP019,BIP020,BIP021,BIP022,BIP023,BIP024,BIP025,BIP028,BIP029,BIP030,BIP031,BIP033,BIP034,BIP038,BIP040,BIP041,BIP042,BIP043,BIP047,BIP048,BIP051,BIP052,BIP053,BIP055,BIP056,BIP057,BIP059,BIP060,BIP061,BIP062,BIP063,BIP064,BIP065,BIP066,BIP067,BIP069,BIP073,BIP074,BIP075,BIP076 implemented
+    class BIP002,BIP004,BIP005,BIP006,BIP008,BIP011,BIP013,BIP017,BIP019,BIP020,BIP021,BIP022,BIP023,BIP024,BIP025,BIP028,BIP029,BIP030,BIP031,BIP033,BIP034,BIP038,BIP040,BIP041,BIP042,BIP043,BIP047,BIP048,BIP051,BIP052,BIP053,BIP055,BIP056,BIP057,BIP059,BIP060,BIP061,BIP062,BIP063,BIP064,BIP065,BIP066,BIP067,BIP069,BIP073,BIP074,BIP075,BIP076,BIP080 implemented
     class BIP018,BIP026,BIP032,BIP035,BIP046,BIP054,BIP070,BIP071 partial
     class BIP077,BIP078,BIP079 decided
     class BIP015,BIP050,BIP072 draft
@@ -636,6 +642,7 @@ flowchart BT
     click BIP077 "02-decided/bip077_numerical-ergonomics-codegen-and-stdlib.md"
     click BIP078 "02-decided/bip078_slices-scoped-parallel-borrows-and-blas1.md"
     click BIP079 "02-decided/bip079_existential-dim-packing-for-records.md"
+    click BIP080 "04-implemented/bip080_doom-wasm-and-playground.md"
 ```
 
 ## Milestones done

@@ -1,0 +1,662 @@
+# Clean-room Doom player/mobj physics, sliding collision, Use activation, pickups, and hazards (BIP080-I3).
+
+def math = import("std/math")
+def tables = import("../math/tables.ba")
+def assets = import("../wad/assets.ba")
+def t = import("types.ba")
+def m = import("map.ba")
+def spec = import("specials.ba")
+
+export def MoveCheck = record (
+    ok: bool,
+    floorZ: double,
+    ceilZ: double,
+    dropOffZ: double
+)
+
+# Test whether an actor of given radius/height can occupy (nx, ny, curZ)
+export def checkPosition = fn (
+    level: m.DoomMap,
+    nx: double,
+    ny: double,
+    curZ: double,
+    radius: double,
+    height: double,
+    isMonster: bool,
+    ignoreMobjId: int,
+    noClip: bool
+): MoveCheck -> (
+    def sec = level.sectorAt(nx, ny)
+    if noClip then (
+        return MoveCheck(true, sec.floorH, sec.ceilH, sec.floorH)
+    )
+    var floorZ = sec.floorH
+    var ceilZ = sec.ceilH
+    var dropOffZ = sec.floorH
+
+    # 1. Check all linedefs in overlapping blockmap cells
+    def c0 = level.blockCol(nx - radius)
+    def c1 = level.blockCol(nx + radius)
+    def r0 = level.blockRow(ny - radius)
+    def r1 = level.blockRow(ny + radius)
+    var row = r0
+    while row <= r1 do (
+        var col = c0
+        while col <= c1 do (
+            def cell = level.getBlockLines(col, row)
+            var i = 0
+            while i < cell.size() do (
+                def ld = level.linedefs.get(cell.get(i))
+                if tables.boxIntersectsCircle(nx, ny, radius, ld.minX, ld.minY, ld.maxX, ld.maxY) then (
+                    def dSq = tables.pointToSegDistSq(nx, ny, ld.x1, ld.y1, ld.x2, ld.y2)
+                    if dSq < radius * radius then (
+                        # Solid 1-sided or impassable line
+                        if ld.leftSide < 0 or (ld.flags & t.ML_BLOCKING) != 0 then (
+                            return MoveCheck(false, floorZ, ceilZ, dropOffZ)
+                        )
+                        if isMonster and (ld.flags & t.ML_BLOCKMONSTERS) != 0 then (
+                            return MoveCheck(false, floorZ, ceilZ, dropOffZ)
+                        )
+                        def fs = level.sectors.get(level.sidedefs.get(ld.rightSide).sectorId)
+                        def bs = level.sectors.get(level.sidedefs.get(ld.leftSide).sectorId)
+                        def openTop = if fs.ceilH < bs.ceilH then (fs.ceilH) else (bs.ceilH)
+                        def openBot = if fs.floorH > bs.floorH then (fs.floorH) else (bs.floorH)
+                        def lowFloor = if fs.floorH < bs.floorH then (fs.floorH) else (bs.floorH)
+                        if openTop < ceilZ then (ceilZ = openTop)
+                        if openBot > floorZ then (floorZ = openBot)
+                        if lowFloor < dropOffZ then (dropOffZ = lowFloor)
+                        if ceilZ - floorZ < height then (
+                            return MoveCheck(false, floorZ, ceilZ, dropOffZ)
+                        )
+                        if floorZ - curZ > t.MAX_STEP_HEIGHT then (
+                            return MoveCheck(false, floorZ, ceilZ, dropOffZ)
+                        )
+                    )
+                )
+                i += 1
+            )
+            col += 1
+        )
+        row += 1
+    )
+
+    if ceilZ - floorZ < height or floorZ - curZ > t.MAX_STEP_HEIGHT then (
+        return MoveCheck(false, floorZ, ceilZ, dropOffZ)
+    )
+
+    # 2. Check solid mobjs (monsters, barrels, pillars)
+    var mi = 0
+    while mi < level.mobjs.size() do (
+        def obj = level.mobjs.get(mi)
+        if not obj.removed and obj.solid and obj.id != ignoreMobjId then (
+            def blockDist = radius + obj.radius
+            if math.abs(nx - obj.x) < blockDist and math.abs(ny - obj.y) < blockDist then (
+                if curZ < obj.z + obj.height and curZ + height > obj.z then (
+                    return MoveCheck(false, floorZ, ceilZ, dropOffZ)
+                )
+            )
+        )
+        mi += 1
+    )
+
+    MoveCheck(true, floorZ, ceilZ, dropOffZ)
+)
+
+# Apply damage to player with green/blue armor mitigation and Skill 1 halving
+export def damagePlayer = fn (
+    player: mut t.Player,
+    rawDamage: int,
+    skill: t.Skill,
+    sfx: mut t.SoundSink
+): void -> (
+    if rawDamage <= 0 or player.dead or player.godMode or player.invulnTics > 0 then (return)
+    var dmg = if skill == t.Skill.IM_TOO_YOUNG_TO_DIE then ((rawDamage + 1) >> 1) else (rawDamage)
+    if player.armor > 0 and player.armorType > 0 then (
+        def saved = if player.armorType == 2 then (dmg >> 1) else (dmg // 3)
+        def absorb = if saved > player.armor then (player.armor) else (saved)
+        player.armor -= absorb
+        dmg -= absorb
+        if player.armor <= 0 then (
+            player.armor = 0
+            player.armorType = 0
+        )
+    )
+    player.health -= dmg
+    player.damageFlash = tables.clampInt(player.damageFlash + dmg * 2 + 12, 0, 100)
+    player.facePainTics = 35
+    if player.health <= 0 then (
+        player.health = 0
+        player.dead = true
+        player.deathTics = 0
+        player.setMessage("YOU DIED! PRESS SPACE OR ENTER TO RESTART")
+        sfx.playSound("DSPLDETH", player.x, player.y, true)
+    ) else (
+        sfx.playSound("DSPLPAIN", player.x, player.y, true)
+    )
+    null
+)
+
+# Give ammo to player (returns true if any ammo was added)
+def giveAmmo = fn (player: mut t.Player, kind: t.AmmoKind, amount: int, skill: t.Skill): bool -> (
+    def idx = t.ammoIndex(kind)
+    if idx < 0 then (return false)
+    def cur = player.ammo.get(idx)
+    def maxA = player.maxAmmo.get(idx)
+    if cur >= maxA then (return false)
+    def mult = if skill == t.Skill.IM_TOO_YOUNG_TO_DIE or skill == t.Skill.NIGHTMARE then (2) else (1)
+    def next = tables.clampInt(cur + amount * mult, 0, maxA)
+    player.ammo.set(idx, next)
+    true
+)
+
+def giveWeapon = fn (player: mut t.Player, w: t.WeaponKind, ammoAmt: int, skill: t.Skill, msg: string): bool -> (
+    def wIdx = t.weaponIndex(w)
+    def had = player.weapons.get(wIdx)
+    def addedAmmo = giveAmmo(player, t.weaponAmmoKind(w), ammoAmt, skill)
+    if had and not addedAmmo then (return false)
+    if not had then (
+        player.weapons.set(wIdx, true)
+        player.pendingWeapon = w
+        player.faceEvilTics = 70
+    )
+    player.setMessage(msg)
+    true
+)
+
+# Check & collect nearby pickups
+def checkPickups = fn (
+    level: mut m.DoomMap,
+    player: mut t.Player,
+    skill: t.Skill,
+    sfx: mut t.SoundSink
+): void -> (
+    var i = 0
+    while i < level.mobjs.size() do (
+        def obj = level.mobjs.get(i)
+        if not obj.removed and obj.kind == t.MobjKind.PICKUP then (
+            def reach = t.PLAYER_RADIUS + obj.radius
+            if math.abs(player.x - obj.x) < reach and math.abs(player.y - obj.y) < reach then (
+                def dn = obj.doomedNum
+                var picked = false
+                var soundName = "DSITEMUP"
+
+                # Keys
+                if dn == 5 and (player.keys & t.KEY_BLUE_CARD) == 0 then (
+                    player.keys = player.keys | t.KEY_BLUE_CARD
+                    player.setMessage("PICKED UP A BLUE KEYCARD.")
+                    picked = true
+                ) else if dn == 6 and (player.keys & t.KEY_YELLOW_CARD) == 0 then (
+                    player.keys = player.keys | t.KEY_YELLOW_CARD
+                    player.setMessage("PICKED UP A YELLOW KEYCARD.")
+                    picked = true
+                ) else if dn == 13 and (player.keys & t.KEY_RED_CARD) == 0 then (
+                    player.keys = player.keys | t.KEY_RED_CARD
+                    player.setMessage("PICKED UP A RED KEYCARD.")
+                    picked = true
+                ) else if dn == 40 and (player.keys & t.KEY_BLUE_SKULL) == 0 then (
+                    player.keys = player.keys | t.KEY_BLUE_SKULL
+                    player.setMessage("PICKED UP A BLUE SKULL KEY.")
+                    picked = true
+                ) else if dn == 39 and (player.keys & t.KEY_YELLOW_SKULL) == 0 then (
+                    player.keys = player.keys | t.KEY_YELLOW_SKULL
+                    player.setMessage("PICKED UP A YELLOW SKULL KEY.")
+                    picked = true
+                ) else if dn == 38 and (player.keys & t.KEY_RED_SKULL) == 0 then (
+                    player.keys = player.keys | t.KEY_RED_SKULL
+                    player.setMessage("PICKED UP A RED SKULL KEY.")
+                    picked = true
+                ) else if dn == 2001 then (
+                    def shells = if obj.dropped then (4) else (8)
+                    picked = giveWeapon(player, t.WeaponKind.SHOTGUN, shells, skill, "YOU GOT THE SHOTGUN!")
+                    soundName = "DSWPNUP"
+                ) else if dn == 2002 then (
+                    picked = giveWeapon(player, t.WeaponKind.CHAINGUN, 20, skill, "YOU GOT THE CHAINGUN!")
+                    soundName = "DSWPNUP"
+                ) else if dn == 2003 then (
+                    picked = giveWeapon(player, t.WeaponKind.ROCKET, 2, skill, "YOU GOT THE ROCKET LAUNCHER!")
+                    soundName = "DSWPNUP"
+                ) else if dn == 2004 then (
+                    picked = giveWeapon(player, t.WeaponKind.PLASMA, 40, skill, "YOU GOT THE PLASMA GUN!")
+                    soundName = "DSWPNUP"
+                ) else if dn == 2005 then (
+                    picked = giveWeapon(player, t.WeaponKind.CHAINSAW, 0, skill, "A CHAINSAW! FIND SOME MEAT!")
+                    soundName = "DSWPNUP"
+                ) else if dn == 2006 then (
+                    picked = giveWeapon(player, t.WeaponKind.BFG, 40, skill, "YOU GOT THE BFG9000! OH, YES.")
+                    soundName = "DSWPNUP"
+                ) else if dn == 2007 then (
+                    def amt = if obj.dropped then (5) else (10)
+                    if giveAmmo(player, t.AmmoKind.BULLETS, amt, skill) then (
+                        player.setMessage("PICKED UP A CLIP.")
+                        picked = true
+                    )
+                ) else if dn == 2048 then (
+                    if giveAmmo(player, t.AmmoKind.BULLETS, 50, skill) then (
+                        player.setMessage("PICKED UP A BOX OF BULLETS.")
+                        picked = true
+                    )
+                ) else if dn == 2008 then (
+                    if giveAmmo(player, t.AmmoKind.SHELLS, 4, skill) then (
+                        player.setMessage("PICKED UP 4 SHOTGUN SHELLS.")
+                        picked = true
+                    )
+                ) else if dn == 2049 then (
+                    if giveAmmo(player, t.AmmoKind.SHELLS, 20, skill) then (
+                        player.setMessage("PICKED UP A BOX OF SHOTGUN SHELLS.")
+                        picked = true
+                    )
+                ) else if dn == 2010 then (
+                    if giveAmmo(player, t.AmmoKind.ROCKETS, 1, skill) then (
+                        player.setMessage("PICKED UP A ROCKET.")
+                        picked = true
+                    )
+                ) else if dn == 2046 then (
+                    if giveAmmo(player, t.AmmoKind.ROCKETS, 5, skill) then (
+                        player.setMessage("PICKED UP A BOX OF ROCKETS.")
+                        picked = true
+                    )
+                ) else if dn == 2047 then (
+                    if giveAmmo(player, t.AmmoKind.CELLS, 20, skill) then (
+                        player.setMessage("PICKED UP AN ENERGY CELL.")
+                        picked = true
+                    )
+                ) else if dn == 17 then (
+                    if giveAmmo(player, t.AmmoKind.CELLS, 100, skill) then (
+                        player.setMessage("PICKED UP AN ENERGY CELL PACK.")
+                        picked = true
+                    )
+                ) else if dn == 8 then (
+                    if not player.backpack then (
+                        player.backpack = true
+                        player.maxAmmo.set(0, 400)
+                        player.maxAmmo.set(1, 100)
+                        player.maxAmmo.set(2, 100)
+                        player.maxAmmo.set(3, 600)
+                    )
+                    giveAmmo(player, t.AmmoKind.BULLETS, 10, skill)
+                    giveAmmo(player, t.AmmoKind.SHELLS, 4, skill)
+                    giveAmmo(player, t.AmmoKind.ROCKETS, 1, skill)
+                    giveAmmo(player, t.AmmoKind.CELLS, 20, skill)
+                    player.setMessage("PICKED UP A BACKPACK FULL OF AMMO!")
+                    picked = true
+                ) else if dn == 2011 and player.health < 100 then (
+                    player.health = tables.clampInt(player.health + 10, 0, 100)
+                    player.setMessage("PICKED UP A STIMPACK.")
+                    picked = true
+                ) else if dn == 2012 and player.health < 100 then (
+                    def msg = if player.health < 25 then (
+                        "PICKED UP A MEDIKIT THAT YOU REALLY NEED!"
+                    ) else (
+                        "PICKED UP A MEDIKIT."
+                    )
+                    player.health = tables.clampInt(player.health + 25, 0, 100)
+                    player.setMessage(msg)
+                    picked = true
+                ) else if dn == 2013 then (
+                    player.health = tables.clampInt(player.health + 100, 0, 200)
+                    player.setMessage("SUPERCHARGE!")
+                    soundName = "DSGETPOW"
+                    picked = true
+                ) else if dn == 2014 then (
+                    player.health = tables.clampInt(player.health + 1, 0, 200)
+                    player.setMessage("PICKED UP A HEALTH BONUS.")
+                    picked = true
+                ) else if dn == 2015 then (
+                    player.armor = tables.clampInt(player.armor + 1, 0, 200)
+                    if player.armorType == 0 then (player.armorType = 1)
+                    player.setMessage("PICKED UP AN ARMOR BONUS.")
+                    picked = true
+                ) else if dn == 2018 and player.armor < 100 then (
+                    player.armor = 100
+                    player.armorType = 1
+                    player.setMessage("PICKED UP THE ARMOR.")
+                    picked = true
+                ) else if dn == 2019 and player.armor < 200 then (
+                    player.armor = 200
+                    player.armorType = 2
+                    player.setMessage("PICKED UP THE MEGAARMOR!")
+                    picked = true
+                ) else if dn == 2022 then (
+                    player.invulnTics = 30 * 35
+                    player.setMessage("INVULNERABILITY!")
+                    soundName = "DSGETPOW"
+                    picked = true
+                ) else if dn == 2023 then (
+                    if player.health < 100 then (player.health = 100)
+                    player.berserk = true
+                    player.damageFlash = 48
+                    player.pendingWeapon = t.WeaponKind.FIST
+                    player.setMessage("BERSERK!")
+                    soundName = "DSGETPOW"
+                    picked = true
+                ) else if dn == 2024 then (
+                    player.invisTics = 60 * 35
+                    player.setMessage("PARTIAL INVISIBILITY")
+                    soundName = "DSGETPOW"
+                    picked = true
+                ) else if dn == 2025 then (
+                    player.radSuitTics = 60 * 35
+                    player.setMessage("RADIATION SHIELDING SUIT")
+                    soundName = "DSGETPOW"
+                    picked = true
+                ) else if dn == 2026 then (
+                    player.computerMap = true
+                    var li = 0
+                    while li < level.linedefs.size() do (
+                        level.linedefs.get(li).mapped = true
+                        li += 1
+                    )
+                    player.setMessage("COMPUTER AREA MAP")
+                    soundName = "DSGETPOW"
+                    picked = true
+                ) else if dn == 2045 then (
+                    player.lightAmpTics = 120 * 35
+                    player.setMessage("LIGHT AMPLIFICATION VISOR")
+                    soundName = "DSGETPOW"
+                    picked = true
+                )
+
+                if picked then (
+                    obj.removed = true
+                    if obj.countsItem then (player.items += 1)
+                    player.bonusFlash = tables.clampInt(player.bonusFlash + 14, 0, 32)
+                    sfx.playSound(soundName, player.x, player.y, true)
+                )
+            )
+        )
+        i += 1
+    )
+    null
+)
+
+# Trace 64 units in front of player to activate a manual door or switch on Use press
+export def triggerUse = fn (
+    level: mut m.DoomMap,
+    res: assets.Assets,
+    player: mut t.Player,
+    specials: mut spec.SpecialsEngine,
+    sfx: mut t.SoundSink
+): void -> (
+    def reach = 64.0
+    def rdx = math.cos(player.angle) * reach
+    def rdy = math.sin(player.angle) * reach
+    def x2 = player.x + rdx
+    def y2 = player.y + rdy
+    def minX = if player.x < x2 then (player.x) else (x2)
+    def maxX = if player.x > x2 then (player.x) else (x2)
+    def minY = if player.y < y2 then (player.y) else (y2)
+    def maxY = if player.y > y2 then (player.y) else (y2)
+
+    var bestT = 2.0
+    var bestLine = -1
+    var hitSolidWall = false
+    def c0 = level.blockCol(minX)
+    def c1 = level.blockCol(maxX)
+    def r0 = level.blockRow(minY)
+    def r1 = level.blockRow(maxY)
+    var row = r0
+    while row <= r1 do (
+        var col = c0
+        while col <= c1 do (
+            def cell = level.getBlockLines(col, row)
+            var i = 0
+            while i < cell.size() do (
+                def lid = cell.get(i)
+                def ld = level.linedefs.get(lid)
+                def hitT = tables.intersectSegments(player.x, player.y, rdx, rdy, ld.x1, ld.y1, ld.dx, ld.dy)
+                if hitT >= 0.0 and hitT < bestT then (
+                    if ld.special != 0 then (
+                        bestT = hitT
+                        bestLine = lid
+                    ) else if ld.leftSide < 0 then (
+                        bestT = hitT
+                        bestLine = -1
+                        hitSolidWall = true
+                    )
+                )
+                i += 1
+            )
+            col += 1
+        )
+        row += 1
+    )
+    if bestLine >= 0 then (
+        specials.useLine(level, res, player, bestLine, sfx)
+    ) else if hitSolidWall then (
+        sfx.playSound("DSNOWAY", player.x, player.y, true)
+    )
+    null
+)
+
+# Check walk-over linedef crossings between (x0, y0) and (x1, y1)
+def checkWalkLines = fn (
+    level: mut m.DoomMap,
+    player: mut t.Player,
+    specials: mut spec.SpecialsEngine,
+    x0: double,
+    y0: double,
+    x1: double,
+    y1: double,
+    sfx: mut t.SoundSink
+): void -> (
+    def rdx = x1 - x0
+    def rdy = y1 - y0
+    if math.abs(rdx) < 0.001 and math.abs(rdy) < 0.001 then (return)
+    def minX = if x0 < x1 then (x0) else (x1)
+    def maxX = if x0 > x1 then (x0) else (x1)
+    def minY = if y0 < y1 then (y0) else (y1)
+    def maxY = if y0 > y1 then (y0) else (y1)
+    def c0 = level.blockCol(minX)
+    def c1 = level.blockCol(maxX)
+    def r0 = level.blockRow(minY)
+    def r1 = level.blockRow(maxY)
+    var row = r0
+    while row <= r1 do (
+        var col = c0
+        while col <= c1 do (
+            def cell = level.getBlockLines(col, row)
+            var i = 0
+            while i < cell.size() do (
+                def lid = cell.get(i)
+                def ld = level.linedefs.get(lid)
+                if ld.special != 0 then (
+                    def tHit = tables.intersectSegments(x0, y0, rdx, rdy, ld.x1, ld.y1, ld.dx, ld.dy)
+                    if tHit >= 0.0 and tHit <= 1.0 then (
+                        specials.crossLine(level, player, lid, sfx)
+                    )
+                )
+                i += 1
+            )
+            col += 1
+        )
+        row += 1
+    )
+    null
+)
+
+# Advance player movement, sliding collision, gravity, pickups, Use, and sector hazards by 1 tic (35 Hz)
+export def tickPlayer = fn (
+    level: mut shared m.DoomMap,
+    res: assets.Assets,
+    player: mut shared t.Player,
+    input: t.InputState,
+    specials: mut shared spec.SpecialsEngine,
+    skill: t.Skill,
+    mouseSens: double,
+    sfx: mut shared t.SoundSink
+): void -> (
+    # Decrement timers & palette flashes
+    if player.damageFlash > 0 then (player.damageFlash -= 1)
+    if player.bonusFlash > 0 then (player.bonusFlash -= 1)
+    if player.muzzleFlashTics > 0 then (player.muzzleFlashTics -= 1)
+    if player.hudMessageTics > 0 then (player.hudMessageTics -= 1)
+    if player.radSuitTics > 0 then (player.radSuitTics -= 1)
+    if player.invulnTics > 0 then (player.invulnTics -= 1)
+    if player.invisTics > 0 then (player.invisTics -= 1)
+    if player.lightAmpTics > 0 then (player.lightAmpTics -= 1)
+    if player.facePainTics > 0 then (player.facePainTics -= 1)
+    if player.faceEvilTics > 0 then (player.faceEvilTics -= 1)
+    player.faceLookTics -= 1
+    if player.faceLookTics <= 0 then (
+        player.faceLookTics = 35
+        player.faceLookDir = (player.faceLookDir + 1) % 3
+    )
+
+    if player.dead then (
+        player.deathTics += 1
+        if player.viewHeight > 6.0 then (
+            player.viewHeight = math.max(6.0, player.viewHeight - 1.5)
+        )
+        player.viewZ = player.z + player.viewHeight
+        return
+    )
+
+    # Turning (keyboard + Pointer Lock mouse)
+    def turnSpeed = if input.run then (0.095) else (0.065)
+    if input.turnLeft then (player.angle = tables.wrapAnglePos(player.angle + turnSpeed))
+    if input.turnRight then (player.angle = tables.wrapAnglePos(player.angle - turnSpeed))
+    if input.mouseTurnAccum != 0.0 then (
+        player.angle = tables.wrapAnglePos(player.angle - input.mouseTurnAccum * 0.0032 * mouseSens)
+    )
+
+    # Movement acceleration
+    def fwdAccel = if input.run then (1.45) else (0.85)
+    def sideAccel = if input.run then (1.25) else (0.75)
+    var fwd = 0.0
+    var side = 0.0
+    if input.forward then (fwd += fwdAccel)
+    if input.backward then (fwd -= fwdAccel)
+    if input.strafeRight then (side += sideAccel)
+    if input.strafeLeft then (side -= sideAccel)
+
+    def cosA = math.cos(player.angle)
+    def sinA = math.sin(player.angle)
+    def secNow = level.sectors.get(player.sectorId)
+    def onGround = player.z <= secNow.floorH + 0.5
+    if onGround then (
+        player.vx += cosA * fwd + sinA * side
+        player.vy += sinA * fwd - cosA * side
+    )
+
+    # Sliding wall collision (split X/Y fallback when diagonal is blocked)
+    def oldX = player.x
+    def oldY = player.y
+    def tryX = oldX + player.vx
+    def tryY = oldY + player.vy
+    def fullChk = checkPosition(level, tryX, tryY, player.z, t.PLAYER_RADIUS, t.PLAYER_HEIGHT, false, 0, player.noClip)
+    var targetFloor = secNow.floorH
+    if fullChk.ok then (
+        player.x = tryX
+        player.y = tryY
+        targetFloor = fullChk.floorZ
+    ) else (
+        def xChk = checkPosition(level, tryX, oldY, player.z, t.PLAYER_RADIUS, t.PLAYER_HEIGHT, false, 0, player.noClip)
+        if xChk.ok then (
+            player.x = tryX
+            player.vy = 0.0
+            targetFloor = xChk.floorZ
+        ) else (
+            def yChk = checkPosition(level, oldX, tryY, player.z, t.PLAYER_RADIUS, t.PLAYER_HEIGHT, false, 0, player.noClip)
+            if yChk.ok then (
+                player.y = tryY
+                player.vx = 0.0
+                targetFloor = yChk.floorZ
+            ) else (
+                player.vx = 0.0
+                player.vy = 0.0
+            )
+        )
+    )
+
+    # Ground friction & velocity clamp
+    if onGround then (
+        player.vx *= 0.90625
+        player.vy *= 0.90625
+        if math.abs(player.vx) < 0.01 then (player.vx = 0.0)
+        if math.abs(player.vy) < 0.01 then (player.vy = 0.0)
+    )
+    def speed = math.sqrt(player.vx * player.vx + player.vy * player.vy)
+    if speed > 18.0 then (
+        def s = 18.0 / speed
+        player.vx *= s
+        player.vy *= s
+    )
+
+    player.sectorId = level.sectorIdAt(player.x, player.y)
+    def newSec = level.sectors.get(player.sectorId)
+    if newSec.floorH > targetFloor and newSec.floorH - player.z <= t.MAX_STEP_HEIGHT then (
+        targetFloor = newSec.floorH
+    )
+
+    # Vertical movement (step-up + gravity + landing view dip)
+    if player.z < targetFloor then (
+        def stepUp = targetFloor - player.z
+        player.z = targetFloor
+        player.vz = 0.0
+        player.viewHeight = math.max(t.PLAYER_VIEW_HEIGHT * 0.5, player.viewHeight - stepUp)
+        player.deltaViewHeight = (t.PLAYER_VIEW_HEIGHT - player.viewHeight) * 0.25
+    ) else if player.z > targetFloor then (
+        player.vz -= t.GRAVITY
+        player.z += player.vz
+        if player.z <= targetFloor then (
+            if player.vz < -8.0 then (
+                player.deltaViewHeight = player.vz * 0.25
+                sfx.playSound("DSOOF", player.x, player.y, true)
+            )
+            player.z = targetFloor
+            player.vz = 0.0
+        )
+    )
+
+    # Smooth view height recovery & walking head bob
+    player.viewHeight += player.deltaViewHeight
+    if player.viewHeight > t.PLAYER_VIEW_HEIGHT then (
+        player.viewHeight = t.PLAYER_VIEW_HEIGHT
+        player.deltaViewHeight = 0.0
+    ) else if player.viewHeight < t.PLAYER_VIEW_HEIGHT then (
+        player.deltaViewHeight += 0.25
+    )
+    def bobAmp = math.min((player.vx * player.vx + player.vy * player.vy) * 0.04, 8.0)
+    player.bob = bobAmp * math.sin(level.levelTics * 0.314159)
+    player.viewZ = player.z + player.viewHeight + player.bob * 0.5
+    if player.viewZ > newSec.ceilH - 4.0 then (
+        player.viewZ = newSec.ceilH - 4.0
+    )
+
+    # Walk-over linedefs
+    checkWalkLines(level, player, specials, oldX, oldY, player.x, player.y, sfx)
+
+    # Use button edge
+    if input.use and not player.useDown then (
+        triggerUse(level, res, player, specials, sfx)
+    )
+    player.useDown = input.use
+
+    # Pickups
+    checkPickups(level, player, skill, sfx)
+
+    # Sector secret discovery & damaging floors
+    if newSec.special == 9 and not newSec.secretFound then (
+        newSec.secretFound = true
+        player.secrets += 1
+        player.setMessage("A SECRET IS REVEALED!")
+    )
+    if player.z <= newSec.floorH + 1.0 and (level.levelTics & 31) == 0 then (
+        def sp = newSec.special
+        if sp == 7 then (
+            if player.radSuitTics <= 0 then (damagePlayer(player, 5, skill, sfx))
+        ) else if sp == 5 then (
+            if player.radSuitTics <= 0 then (damagePlayer(player, 10, skill, sfx))
+        ) else if sp == 4 or sp == 16 then (
+            if player.radSuitTics <= 0 then (damagePlayer(player, 20, skill, sfx))
+        ) else if sp == 11 then (
+            # E1M8 exit-on-low-health sector
+            player.godMode = false
+            damagePlayer(player, 20, skill, sfx)
+            if player.health <= 10 then (
+                level.exitRequested = 1
+            )
+        )
+    )
+    null
+)

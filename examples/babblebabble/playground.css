@@ -167,3 +167,15 @@ canvas.dragging {
 canvas.panning {
   cursor: move;
 }
+
+canvas.doom-canvas {
+  cursor: crosshair;
+  aspect-ratio: 4 / 3;
+  height: auto;
+  outline: none;
+}
+
+button[hidden],
+input[hidden] {
+  display: none;
+}

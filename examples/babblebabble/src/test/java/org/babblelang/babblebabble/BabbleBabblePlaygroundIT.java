@@ -37,7 +37,9 @@ public class BabbleBabblePlaygroundIT {
                         "babblebabble-playground.wasm",
                         "babblebabble-playground.mjs",
                         "raytracer.wasm",
-                        "raytracer.mjs")) {
+                        "raytracer.mjs",
+                        "doom.wasm",
+                        "doom.mjs")) {
             Assertions.assertTrue(
                     Files.isRegularFile(targetDir.resolve(asset)),
                     "Missing packaged playground artifact: " + targetDir.resolve(asset));
@@ -208,6 +210,7 @@ public class BabbleBabblePlaygroundIT {
                   );
                   assert.ok(els.status.textContent.startsWith('Ready ('), els.status.textContent);
                   assert.ok(els.status.textContent.includes('raytracer.wasm'), els.status.textContent);
+                  assert.ok(els.status.textContent.includes('doom.wasm'), els.status.textContent);
                   assert.ok(els.editor.value.includes('import("raytracer.ba")'));
                   assert.ok(els.editor.value.includes('rt.render(build('));
 
@@ -253,6 +256,17 @@ public class BabbleBabblePlaygroundIT {
                   assert.equal(els.canvas.hidden, true);
                   assert.ok(els.output.textContent.includes('Point=Point(x: 3, y: 4)'), els.output.textContent);
                   assert.ok(els.output.textContent.includes('=> 80'), els.output.textContent);
+
+                  els.preset.value = 'doom';
+                  els.preset.dispatch('change');
+                  assert.ok(els.editor.value.includes('import("doom.ba")'), els.editor.value);
+                  els.runBtn.dispatch('click');
+                  await waitFor(
+                    () => els.output.textContent.includes('=> Doom E1M1 (320x200, freedoom1.wad)'),
+                    'packaged real doom launcher run',
+                    () => (els.status.textContent === 'Worker failed' ? els.output.textContent : ''),
+                  );
+                  els.stopBtn.dispatch('click');
                 })()
                   .then(() => process.exit(0))
                   .catch((err) => {
@@ -310,6 +324,8 @@ public class BabbleBabblePlaygroundIT {
                 stagedDir.resolve("babblebabble.wasm"));
         Files.copy(targetDir.resolve("raytracer.mjs"), stagedDir.resolve("raytracer.mjs"));
         Files.copy(targetDir.resolve("raytracer.wasm"), stagedDir.resolve("raytracer.wasm"));
+        Files.copy(targetDir.resolve("doom.mjs"), stagedDir.resolve("doom.mjs"));
+        Files.copy(targetDir.resolve("doom.wasm"), stagedDir.resolve("doom.wasm"));
         try (Stream<Path> guestFiles = Files.list(htmlDir.resolve("guest"))) {
             for (Path f : guestFiles.filter(Files::isRegularFile).toList()) {
                 Files.copy(f, stagedDir.resolve("guest").resolve(f.getFileName()));

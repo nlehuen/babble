@@ -1,0 +1,79 @@
+# Clean-room Doom 2D vector automap renderer (BIP080-I4).
+
+def math = import("std/math")
+def assets = import("../wad/assets.ba")
+def fb = import("../render/framebuffer.ba")
+def t = import("../play/types.ba")
+def m = import("../play/map.ba")
+
+export def renderAutomap = fn (
+    frame: mut shared fb.Framebuffer,
+    res: mut shared assets.Assets,
+    level: m.DoomMap,
+    player: t.Player,
+    zoom: double
+): void -> (
+    def clipH = frame.viewHeight3D()
+    frame.fillRect(0, 0, frame.width, clipH, 0)
+
+    def cx = frame.width * 0.5
+    def cy = clipH * 0.5
+    def scale = zoom * frame.scale
+
+    # Draw mapped linedefs (or all linedefs with computer map)
+    var i = 0
+    while i < level.linedefs.size() do (
+        def ld = level.linedefs.get(i)
+        def visible = (ld.flags & t.ML_DONTDRAW) == 0 and (ld.mapped or player.computerMap)
+        if visible then (
+            var color = 176  # solid 1-sided wall (red)
+            if not ld.mapped then (
+                color = 96  # computer-map unvisited (grey)
+            ) else if ld.leftSide >= 0 and (ld.flags & t.ML_SECRET) == 0 then (
+                def fs = level.sectors.get(level.sidedefs.get(ld.rightSide).sectorId)
+                def bs = level.sectors.get(level.sidedefs.get(ld.leftSide).sectorId)
+                if fs.floorH != bs.floorH then (
+                    color = 64  # floor height step (brown)
+                ) else if fs.ceilH != bs.ceilH then (
+                    color = 231  # ceiling / door line (yellow)
+                ) else (
+                    color = 96
+                )
+            )
+            def x0 = int(cx + (ld.x1 - player.x) * scale)
+            def y0 = int(cy - (ld.y1 - player.y) * scale)
+            def x1 = int(cx + (ld.x2 - player.x) * scale)
+            def y1 = int(cy - (ld.y2 - player.y) * scale)
+            if not (x0 < 0 and x1 < 0) and not (x0 >= frame.width and x1 >= frame.width) and
+                not (y0 < 0 and y1 < 0) and not (y0 >= clipH and y1 >= clipH) then (
+                frame.drawLine(x0, y0, x1, y1, clipH, color)
+            )
+        )
+        i += 1
+    )
+
+    # Player directional arrow at center
+    def cosA = math.cos(player.angle)
+    def sinA = math.sin(player.angle)
+    def tipLen = 10.0 * frame.scale
+    def tailLen = 6.0 * frame.scale
+    def wingLen = 5.0 * frame.scale
+    def tipX = int(cx + cosA * tipLen)
+    def tipY = int(cy - sinA * tipLen)
+    def tailX = int(cx - cosA * tailLen)
+    def tailY = int(cy + sinA * tailLen)
+    def leftX = int(cx - cosA * 2.0 * frame.scale - sinA * wingLen)
+    def leftY = int(cy + sinA * 2.0 * frame.scale - cosA * wingLen)
+    def rightX = int(cx - cosA * 2.0 * frame.scale + sinA * wingLen)
+    def rightY = int(cy + sinA * 2.0 * frame.scale + cosA * wingLen)
+    frame.drawLine(tailX, tailY, tipX, tipY, clipH, 4)
+    frame.drawLine(tipX, tipY, leftX, leftY, clipH, 4)
+    frame.drawLine(tipX, tipY, rightX, rightY, clipH, 4)
+
+    # Map title & stats banner at bottom-left above status bar
+    def stats = level.name + "  K:" + player.kills + "/" + level.totalKills +
+        "  I:" + player.items + "/" + level.totalItems +
+        "  S:" + player.secrets + "/" + level.totalSecrets
+    frame.drawText320(res, stats, 4, 158, 176)
+    null
+)

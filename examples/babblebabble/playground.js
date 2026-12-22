@@ -1,4 +1,23 @@
 const PRESETS = {
+  doom: `def doom = import("doom.ba")
+
+# Interpreted Babble launcher -> runs compiled doom.wasm at 35 Hz!
+# Edit mission (1..9), skill, resolution (320x200 or 640x400), or flags and press Run.
+# Controls: WASD / Arrows, Click canvas for Mouse Look, LMB/Ctrl fire,
+#           Space/E use, Shift run, 1-7 weapons, Tab automap, Esc menu, F6/F9 save/load.
+doom.launch(
+    wad: "freedoom1.wad",
+    episode: 1,
+    mission: 1,
+    skill: doom.Skill.HURT_ME_PLENTY,
+    width: 320,
+    height: 200,
+    startImmediately: true,
+    godMode: false,
+    allWeapons: false,
+    noMonsters: false,
+    mouseSensitivity: 1.0
+)`,
   hello: `def Point = record (x: int, y: int) (
     def norm2 = fn (): int -> (this.x * this.x + this.y * this.y)
 )
@@ -72,6 +91,43 @@ const SCENE_PRESETS = {
   },
 };
 
+const DOOM_DB_NAME = 'babble-doom-wads-v1';
+const DOOM_DB_STORE = 'wads';
+
+const DOOM_KEY_MAP = {
+  KeyW: 1,
+  ArrowUp: 1,
+  KeyS: 2,
+  ArrowDown: 2,
+  ArrowLeft: 3,
+  ArrowRight: 4,
+  KeyA: 5,
+  KeyD: 6,
+  ControlLeft: 7,
+  ControlRight: 7,
+  Space: 8,
+  KeyE: 8,
+  ShiftLeft: 9,
+  ShiftRight: 9,
+  Tab: 10,
+  Escape: 11,
+  Enter: 12,
+  Backspace: 13,
+  Equal: 14,
+  NumpadAdd: 14,
+  Minus: 15,
+  NumpadSubtract: 15,
+  F6: 16,
+  F9: 17,
+  Digit1: 21,
+  Digit2: 22,
+  Digit3: 23,
+  Digit4: 24,
+  Digit5: 25,
+  Digit6: 26,
+  Digit7: 27,
+};
+
 async function fetchSceneSource(presetDef) {
   const candidates = [
     './scenes/' + presetDef.file,
@@ -103,6 +159,7 @@ async function fetchSceneSource(presetDef) {
 // Modules the guest can import, fetched at start-up (imports run synchronously inside Wasm).
 const GUEST_MODULES = {
   'raytracer.ba': './guest/raytracer.ba',
+  'doom.ba': './guest/doom.ba',
 };
 
 const editor = document.getElementById('editor');
@@ -110,6 +167,8 @@ const output = document.getElementById('output');
 const status = document.getElementById('status');
 const runBtn = document.getElementById('runBtn');
 const stopBtn = document.getElementById('stopBtn');
+const wadBtn = document.getElementById('wadBtn');
+const wadFile = document.getElementById('wadFile');
 const preset = document.getElementById('preset');
 const canvas = document.getElementById('canvas');
 const ctx = canvas.getContext('2d');
@@ -121,6 +180,15 @@ const state = {
   wasmBytes: null,
   rtMjsUrl: null,
   rtWasmBytes: null,
+  doomMjsUrl: null,
+  doomWasmBytes: null,
+  doomActive: false,
+  doomRunId: 0,
+  doomPendingWad: null,
+  doomWadCache: new Map(),
+  doomMouseButtons: 0,
+  doomAudioCtx: null,
+  doomSfxBuffers: new Map(),
   guestModules: {},
   imageData: null,
   worker: null,
@@ -161,8 +229,220 @@ function resetOrbit() {
   clearWheelTimer();
 }
 
+function openDoomWadDb() {
+  return new Promise((resolve) => {
+    const idb = window.indexedDB;
+    if (!idb) {
+      resolve(null);
+      return;
+    }
+    try {
+      const req = idb.open(DOOM_DB_NAME, 1);
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains(DOOM_DB_STORE)) {
+          db.createObjectStore(DOOM_DB_STORE);
+        }
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => resolve(null);
+    } catch {
+      resolve(null);
+    }
+  });
+}
+
+async function idbGetDoomWad(key) {
+  const db = await openDoomWadDb();
+  if (!db) return null;
+  return new Promise((resolve) => {
+    try {
+      const tx = db.transaction(DOOM_DB_STORE, 'readonly');
+      const req = tx.objectStore(DOOM_DB_STORE).get(key);
+      req.onsuccess = () => {
+        const val = req.result;
+        resolve(val instanceof Uint8Array ? val : val ? new Uint8Array(val) : null);
+      };
+      req.onerror = () => resolve(null);
+    } catch {
+      resolve(null);
+    }
+  });
+}
+
+async function idbPutDoomWad(key, bytes) {
+  const db = await openDoomWadDb();
+  if (!db) return;
+  return new Promise((resolve) => {
+    try {
+      const tx = db.transaction(DOOM_DB_STORE, 'readwrite');
+      tx.objectStore(DOOM_DB_STORE).put(bytes, key);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+    } catch {
+      resolve();
+    }
+  });
+}
+
+function bytesToBase64(u8) {
+  let bin = '';
+  for (let i = 0; i < u8.length; i++) {
+    bin += String.fromCharCode(u8[i]);
+  }
+  return btoa(bin);
+}
+
+function base64ToBytes(b64) {
+  const bin = atob(b64);
+  const u8 = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) {
+    u8[i] = bin.charCodeAt(i);
+  }
+  return u8;
+}
+
+function loadDoomSavesFromStorage() {
+  const out = {};
+  if (typeof localStorage === 'undefined') return out;
+  for (let slot = 0; slot < 6; slot++) {
+    try {
+      const raw = localStorage.getItem('babble-doom-slot-' + slot);
+      if (raw) out[slot] = base64ToBytes(raw);
+    } catch {
+      // Ignore storage access errors
+    }
+  }
+  return out;
+}
+
+function ensureDoomAudio() {
+  const AudioCtx = window.AudioContext || window.webkitAudioContext;
+  if (!state.doomAudioCtx && AudioCtx) {
+    state.doomAudioCtx = new AudioCtx();
+  }
+  if (state.doomAudioCtx && state.doomAudioCtx.state === 'suspended') {
+    state.doomAudioCtx.resume().catch(() => {});
+  }
+  return state.doomAudioCtx;
+}
+
+function playDoomSfx(sfxId, volume, pan) {
+  const ac = ensureDoomAudio();
+  if (!ac) return;
+  const entry = state.doomSfxBuffers.get(sfxId);
+  if (!entry) return;
+  if (!entry.audioBuffer) {
+    const buf = ac.createBuffer(1, entry.floatData.length, entry.sampleRate);
+    buf.getChannelData(0).set(entry.floatData);
+    entry.audioBuffer = buf;
+  }
+  const src = ac.createBufferSource();
+  src.buffer = entry.audioBuffer;
+  const gain = ac.createGain();
+  gain.gain.value = Math.max(0, Math.min(1, volume / 255.0)) * 0.45;
+  if (typeof ac.createStereoPanner === 'function') {
+    const panner = ac.createStereoPanner();
+    panner.pan.value = Math.max(-1, Math.min(1, pan / 127.0));
+    src.connect(panner);
+    panner.connect(gain);
+  } else {
+    src.connect(gain);
+  }
+  gain.connect(ac.destination);
+  src.start();
+}
+
+function stopDoomSession() {
+  if (state.doomActive && state.worker) {
+    state.worker.postMessage({ type: 'doom_stop' });
+  }
+  state.doomActive = false;
+  state.doomRunId = 0;
+  state.doomPendingWad = null;
+  state.doomMouseButtons = 0;
+  state.doomSfxBuffers.clear();
+  canvas.classList.remove('doom-canvas');
+  if (document.pointerLockElement === canvas && typeof document.exitPointerLock === 'function') {
+    document.exitPointerLock();
+  }
+}
+
+async function resolveDoomWadBytes(wadName) {
+  const name = wadName || 'freedoom1.wad';
+  if (state.doomWadCache.has(name)) {
+    return state.doomWadCache.get(name);
+  }
+  const fromIdb = await idbGetDoomWad(name);
+  if (fromIdb && fromIdb.byteLength >= 12) {
+    state.doomWadCache.set(name, fromIdb);
+    return fromIdb;
+  }
+  const candidates = ['./' + name, './target/' + name, '../doom/target/' + name];
+  for (const url of candidates) {
+    try {
+      const head = await fetch(url, { method: 'HEAD' });
+      if (!head.ok) continue;
+      const resp = await fetch(url);
+      if (!resp.ok) continue;
+      const bytes = new Uint8Array(await resp.arrayBuffer());
+      if (bytes.byteLength >= 12) {
+        state.doomWadCache.set(name, bytes);
+        await idbPutDoomWad(name, bytes);
+        return bytes;
+      }
+    } catch {
+      // Try next candidate
+    }
+  }
+  return null;
+}
+
+function startDoomInWorker(runId, wadName, wadBytes) {
+  if (!state.worker || !state.doomMjsUrl || !state.doomWasmBytes) return;
+  state.doomActive = true;
+  state.doomRunId = runId;
+  state.doomPendingWad = null;
+  state.doomSfxBuffers.clear();
+  canvas.classList.add('doom-canvas');
+  canvas.style.width = '640px';
+  canvas.hidden = false;
+  stopBtn.disabled = false;
+  status.textContent = 'Initializing ' + wadName + ' in doom.wasm...';
+  state.worker.postMessage({
+    type: 'doom_start',
+    id: runId,
+    doomMjsUrl: state.doomMjsUrl,
+    doomWasmBytes: state.doomWasmBytes,
+    wadBytes,
+    wadName,
+    saves: loadDoomSavesFromStorage(),
+  });
+}
+
+async function beginDoomAfterLaunch(runId, wadName) {
+  if (wadBtn) wadBtn.hidden = false;
+  status.textContent = 'Loading ' + wadName + '...';
+  const bytes = await resolveDoomWadBytes(wadName);
+  if (state.doomRunId !== runId) return;
+  if (!bytes) {
+    state.doomPendingWad = { runId, wadName };
+    status.textContent =
+      'WAD "' +
+      wadName +
+      '" not found locally. Run ./examples/doom/fetch_wad.sh or click Load .WAD... (or drop a .wad onto the canvas).';
+    canvas.hidden = false;
+    canvas.classList.add('doom-canvas');
+    return;
+  }
+  startDoomInWorker(runId, wadName, bytes);
+}
+
 async function loadPreset(name, onlyIfEmpty = false) {
   resetOrbit();
+  if (wadBtn) {
+    wadBtn.hidden = name !== 'doom';
+  }
   if (PRESETS[name] !== undefined) {
     if (!onlyIfEmpty || editor.value === '') editor.value = PRESETS[name];
     return;
@@ -191,10 +471,79 @@ function ensureWorker() {
   const worker = new Worker('./playground-worker.js', { type: 'module' });
   state.worker = worker;
   worker.addEventListener('message', (event) => {
-    const { id, type } = event.data;
+    const data = event.data;
+    const { id, type } = data;
+    if (type === 'doom_frame') {
+      if (!state.doomActive || id !== state.doomRunId) return;
+      const { width, height, rgba } = data;
+      if (canvas.width !== width || canvas.height !== height || !state.imageData) {
+        canvas.width = width;
+        canvas.height = height;
+        state.imageData = ctx.createImageData(width, height);
+      }
+      state.imageData.data.set(rgba);
+      ctx.putImageData(state.imageData, 0, 0);
+      return;
+    }
+    if (type === 'doom_started') {
+      if (id !== state.doomRunId) return;
+      status.textContent =
+        'Doom running (' +
+        data.wadName +
+        ', E1M' +
+        data.map +
+        ', ' +
+        data.width +
+        'x' +
+        data.height +
+        ') — click canvas for mouse look, WASD/Arrows to move';
+      if (typeof canvas.focus === 'function') canvas.focus();
+      return;
+    }
+    if (type === 'doom_sfx_upload') {
+      if (!state.doomActive || id !== state.doomRunId) return;
+      const pcm = data.pcm;
+      const floatData = new Float32Array(pcm.length);
+      for (let i = 0; i < pcm.length; i++) {
+        floatData[i] = (pcm[i] - 128) / 128.0;
+      }
+      state.doomSfxBuffers.set(data.sfxId, {
+        sampleRate: data.sampleRate,
+        floatData,
+        audioBuffer: null,
+      });
+      return;
+    }
+    if (type === 'doom_sfx_play') {
+      if (!state.doomActive || id !== state.doomRunId) return;
+      playDoomSfx(data.sfxId, data.volume, data.pan);
+      return;
+    }
+    if (type === 'doom_save') {
+      if (typeof localStorage !== 'undefined') {
+        try {
+          localStorage.setItem('babble-doom-slot-' + data.slot, bytesToBase64(data.bytes));
+        } catch {
+          // Ignore storage quota errors
+        }
+      }
+      return;
+    }
+    if (type === 'doom_error') {
+      if (id !== state.doomRunId) return;
+      stopDoomSession();
+      stopBtn.disabled = true;
+      const div = document.createElement('div');
+      div.className = 'error-line';
+      div.textContent = 'Doom error: ' + data.error;
+      output.appendChild(div);
+      status.textContent = 'Doom error';
+      return;
+    }
+
     if (id !== state.activeRunId) return;
     if (type === 'begin') {
-      const { width, height } = event.data;
+      const { width, height } = data;
       if (canvas.width !== width || canvas.height !== height || !state.imageData) {
         canvas.width = width;
         canvas.height = height;
@@ -208,22 +557,24 @@ function ensureWorker() {
       return;
     }
     if (type === 'rows') {
-      const { y0, rows } = event.data;
+      const { y0, rows } = data;
       if (!state.imageData) return;
       state.imageData.data.set(rows, y0 * state.imageData.width * 4);
       const rowCount = rows.length / (state.imageData.width * 4);
       ctx.putImageData(state.imageData, 0, 0, 0, y0, state.imageData.width, rowCount);
       return;
     }
-    const { stdout, result, error, ms } = event.data;
+    const { stdout, result, error, ms, doomPending, doomWadName } = data;
     state.activeRunId = 0;
-    stopBtn.disabled = true;
     runBtn.disabled = false;
+    if (!doomPending) {
+      stopBtn.disabled = true;
+    }
     if (state.orbitBusy) {
       orbitDone(error, ms);
       return;
     }
-    state.canOrbit = !error && !canvas.hidden;
+    state.canOrbit = !error && !doomPending && !canvas.hidden;
 
     if (stdout) {
       output.appendChild(document.createTextNode(stdout));
@@ -239,6 +590,12 @@ function ensureWorker() {
       div.textContent = '=> ' + result;
       output.appendChild(div);
     }
+    if (doomPending) {
+      state.doomRunId = id;
+      stopBtn.disabled = false;
+      beginDoomAfterLaunch(id, doomWadName || 'freedoom1.wad');
+      return;
+    }
     status.textContent =
       'Ran in ' +
       ms +
@@ -253,6 +610,7 @@ function ensureWorker() {
     state.orbitBusy = false;
     state.canOrbit = false;
     state.drag = null;
+    stopDoomSession();
     clearWheelTimer();
     stopBtn.disabled = true;
     runBtn.disabled = false;
@@ -270,12 +628,13 @@ function ensureWorker() {
 }
 
 function stopRun(reason) {
-  if (!state.activeRunId) return;
+  if (!state.activeRunId && !state.doomActive && !state.doomPendingWad) return;
   state.activeRunId = 0;
   state.orbitBusy = false;
   state.orbitPending = false;
   state.canOrbit = false;
   state.drag = null;
+  stopDoomSession();
   clearWheelTimer();
   if (state.worker) {
     state.worker.terminate();
@@ -292,19 +651,19 @@ function stopRun(reason) {
   }
 }
 
-// Loads one compiled module: the first candidate whose .wasm and .mjs both exist.
+// Loads one compiled module: the first candidate whose .mjs and .wasm both exist.
 async function loadWasm(candidates) {
   let lastErr = null;
   for (const candidate of candidates) {
     try {
-      const resp = await fetch(candidate.wasm);
-      if (!resp.ok) {
-        lastErr = new Error('HTTP ' + resp.status + ' fetching ' + candidate.wasm);
-        continue;
-      }
       const mjsResp = await fetch(candidate.mjs, { method: 'HEAD' });
       if (!mjsResp.ok) {
         lastErr = new Error('HTTP ' + mjsResp.status + ' fetching ' + candidate.mjs);
+        continue;
+      }
+      const resp = await fetch(candidate.wasm);
+      if (!resp.ok) {
+        lastErr = new Error('HTTP ' + resp.status + ' fetching ' + candidate.wasm);
         continue;
       }
       return {
@@ -318,8 +677,8 @@ async function loadWasm(candidates) {
   throw lastErr;
 }
 
-// raytracer.wasm and the guest modules are optional: without them only the raytracer demos fail.
-async function loadRaytracer() {
+// raytracer.wasm, doom.wasm, and guest modules are optional: without them only those demos fail.
+async function loadLinkedModules() {
   try {
     const rt = await loadWasm([
       { mjs: './raytracer.mjs', wasm: './raytracer.wasm' },
@@ -330,23 +689,37 @@ async function loadRaytracer() {
   } catch (err) {
     console.warn('raytracer.wasm not loaded:', err);
   }
+  try {
+    const doom = await loadWasm([
+      { mjs: './doom.mjs', wasm: './doom.wasm' },
+      { mjs: './target/doom.mjs', wasm: './target/doom.wasm' },
+      { mjs: '../doom/target/doom.mjs', wasm: '../doom/target/doom.wasm' },
+    ]);
+    state.doomMjsUrl = doom.mjsUrl;
+    state.doomWasmBytes = doom.bytes;
+  } catch {
+    // doom.wasm is optional in raytracer-only test harnesses
+  }
   for (const [spec, url] of Object.entries(GUEST_MODULES)) {
     try {
+      const head = await fetch(url, { method: 'HEAD' });
+      if (!head.ok) continue;
       const resp = await fetch(url);
       if (resp.ok) state.guestModules[spec] = await resp.text();
-    } catch (err) {
-      console.warn('Guest module ' + spec + ' not loaded:', err);
+    } catch {
+      // Guest module optional when absent in minimal test fixtures
     }
   }
 }
 
 function runCode() {
   if (!state.mjsUrl || !state.wasmBytes) return;
-  if (state.activeRunId) {
+  if (state.activeRunId || state.doomActive || state.doomPendingWad) {
     stopRun(null);
   }
   output.textContent = '';
   canvas.hidden = true;
+  canvas.classList.remove('doom-canvas');
   state.imageData = null;
   state.canOrbit = false;
   state.orbitPending = false;
@@ -367,6 +740,8 @@ function runCode() {
     wasmBytes: state.wasmBytes,
     rtMjsUrl: state.rtMjsUrl,
     rtWasmBytes: state.rtWasmBytes,
+    doomMjsUrl: state.doomMjsUrl,
+    doomWasmBytes: state.doomWasmBytes,
     modules: state.guestModules,
     source: editor.value,
     yaw: state.orbitYaw,
@@ -457,10 +832,136 @@ function orbitDone(error, ms) {
   }
 }
 
+async function handleUserWadFile(file) {
+  if (!file) return;
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  state.doomWadCache.set(file.name, bytes);
+  state.doomWadCache.set('freedoom1.wad', bytes);
+  await idbPutDoomWad(file.name, bytes);
+  if (state.doomPendingWad) {
+    startDoomInWorker(state.doomPendingWad.runId, file.name, bytes);
+  } else if (state.doomActive && state.worker) {
+    startDoomInWorker(state.doomRunId, file.name, bytes);
+  } else {
+    status.textContent =
+      'Loaded ' + file.name + ' (' + Math.round(bytes.byteLength / 1024) + ' KB). Click Run to play.';
+  }
+}
+
 function wireEvents() {
   preset.addEventListener('change', () => {
     loadPreset(preset.value);
   });
+
+  if (wadBtn && wadFile) {
+    wadBtn.addEventListener('click', () => wadFile.click());
+    wadFile.addEventListener('change', () => {
+      const file = wadFile.files && wadFile.files[0];
+      if (file) {
+        handleUserWadFile(file).catch((err) => {
+          status.textContent = 'WAD error: ' + (err && err.message ? err.message : String(err));
+        });
+      }
+    });
+  }
+
+  canvas.addEventListener('dragover', (e) => {
+    if (preset.value !== 'doom' && !state.doomActive && !state.doomPendingWad) return;
+    e.preventDefault();
+  });
+  canvas.addEventListener('drop', (e) => {
+    if (preset.value !== 'doom' && !state.doomActive && !state.doomPendingWad) return;
+    e.preventDefault();
+    const file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+    if (file) {
+      handleUserWadFile(file).catch((err) => {
+        status.textContent = 'WAD error: ' + (err && err.message ? err.message : String(err));
+      });
+    }
+  });
+
+  canvas.addEventListener('click', () => {
+    if (!state.doomActive) return;
+    ensureDoomAudio();
+    if (typeof canvas.focus === 'function') canvas.focus();
+    if (
+      document.pointerLockElement !== canvas &&
+      typeof canvas.requestPointerLock === 'function'
+    ) {
+      try {
+        canvas.requestPointerLock();
+      } catch {
+        // Ignore Pointer Lock rejection in headless browsers
+      }
+    }
+  });
+
+  canvas.addEventListener('mousedown', (e) => {
+    if (!state.doomActive || !state.worker) return;
+    ensureDoomAudio();
+    if (e.button === 0) {
+      state.doomMouseButtons |= 1;
+      state.worker.postMessage({
+        type: 'doom_mouse',
+        id: state.doomRunId,
+        dx: 0,
+        dy: 0,
+        buttons: state.doomMouseButtons,
+      });
+    }
+  });
+
+  if (typeof document.addEventListener === 'function') {
+    document.addEventListener('mousemove', (e) => {
+      if (!state.doomActive || !state.worker || document.pointerLockElement !== canvas) return;
+      state.worker.postMessage({
+        type: 'doom_mouse',
+        id: state.doomRunId,
+        dx: e.movementX | 0,
+        dy: e.movementY | 0,
+        buttons: state.doomMouseButtons,
+      });
+    });
+  }
+
+  if (typeof window.addEventListener === 'function') {
+    window.addEventListener('mouseup', (e) => {
+      if (!state.doomActive || !state.worker) return;
+      if (e.button === 0) {
+        state.doomMouseButtons &= ~1;
+        state.worker.postMessage({
+          type: 'doom_mouse',
+          id: state.doomRunId,
+          dx: 0,
+          dy: 0,
+          buttons: state.doomMouseButtons,
+        });
+      }
+    });
+
+    window.addEventListener('keydown', (e) => {
+      if (!state.doomActive || !state.worker) return;
+      const active = document.activeElement;
+      if (active === editor || (active && (active.tagName === 'SELECT' || active.tagName === 'INPUT'))) {
+        return;
+      }
+      const code = DOOM_KEY_MAP[e.code];
+      if (code !== undefined) {
+        e.preventDefault();
+        ensureDoomAudio();
+        state.worker.postMessage({ type: 'doom_key', id: state.doomRunId, code, pressed: true });
+      }
+    });
+
+    window.addEventListener('keyup', (e) => {
+      if (!state.doomActive || !state.worker) return;
+      const code = DOOM_KEY_MAP[e.code];
+      if (code !== undefined) {
+        e.preventDefault();
+        state.worker.postMessage({ type: 'doom_key', id: state.doomRunId, code, pressed: false });
+      }
+    });
+  }
 
   canvas.addEventListener('pointerdown', (e) => {
     if (!state.canOrbit) return;
@@ -578,7 +1079,7 @@ async function init() {
   ];
   try {
     const bb = await loadWasm(candidates);
-    await Promise.all([loadRaytracer(), initialPreset]);
+    await Promise.all([loadLinkedModules(), initialPreset]);
     state.mjsUrl = bb.mjsUrl;
     state.wasmBytes = bb.bytes;
     status.textContent =
@@ -587,6 +1088,9 @@ async function init() {
       ' KB Wasm 3.0' +
       (state.rtWasmBytes
         ? ' + ' + Math.round(state.rtWasmBytes.byteLength / 1024) + ' KB raytracer.wasm'
+        : '') +
+      (state.doomWasmBytes
+        ? ' + ' + Math.round(state.doomWasmBytes.byteLength / 1024) + ' KB doom.wasm'
         : '') +
       ')';
     runBtn.disabled = false;

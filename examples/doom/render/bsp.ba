@@ -1,0 +1,971 @@
+# Clean-room Doom BSP software renderer (BIP080-I2).
+# Front-to-back BSP traversal, perspective-correct 1-sided/2-sided/masked walls, sky columns,
+# per-column floor/ceiling flats (zero visplane limits), depth-clipped 8-angle sprites,
+# colormap distance lighting, invulnerability tint, and Spectre fuzz effect.
+
+def math = import("std/math")
+def tables = import("../math/tables.ba")
+def assets = import("../wad/assets.ba")
+def fb = import("framebuffer.ba")
+def t = import("../play/types.ba")
+def m = import("../play/map.ba")
+
+def NEAR_Z: double = 0.5
+def MAX_DRAWSEGS: int = 2048
+def MAX_VIS_SPRITES: int = 512
+
+# Clipping record for each rendered seg (used for masked mid-textures & sprite occlusion)
+def DrawSeg = class () (
+    var x1: int = 0
+    var x2: int = 0
+    var scale1: double = 0.0
+    var scale2: double = 0.0
+    var minDepth: double = 0.0
+    var maxDepth: double = 0.0
+    var isSolid: bool = false
+    var clipTopOff: int = -1
+    var clipBotOff: int = -1
+    var maskedTexId: int = -1
+    var maskedU1: double = 0.0
+    var maskedInvZ1: double = 0.0
+    var maskedDu: double = 0.0
+    var maskedDinvZ: double = 0.0
+    var maskedTopWorld: double = 0.0
+    var maskedBotWorld: double = 0.0
+    var maskedTexYBase: double = 0.0
+    var maskedLight: int = 160
+)
+
+def VisSprite = class () (
+    var x1: int = 0
+    var x2: int = 0
+    var tz: double = 0.0
+    var tx: double = 0.0
+    var worldZ: double = 0.0
+    var mobjIdx: int = 0
+    var light: int = 160
+    var fullBright: bool = false
+    var fuzzy: bool = false
+    var flip: bool = false
+    var rotIdx: int = 0
+)
+
+# Fuzz table offsets (classic Doom shimmer pattern)
+def FUZZ_OFFSETS = freeze(
+    list(
+        1, -1, 1, -1, 1, 1, -1, 1, 1, -1, 1, 1, 1, -1, 1, 1,
+        1, -1, -1, -1, -1, 1, -1, -1, 1, 1, 1, 1, -1, 1, -1, 1,
+        1, -1, -1, 1, 1, -1, -1, -1, -1, 1, 1, 1, 1, -1, 1, 1,
+        -1, 1
+    )
+)
+
+export def BspRenderer = class (
+    def width: int,
+    def viewH: int
+) (
+    def halfW: double = this.width * 0.5
+    def halfH: double = this.viewH * 0.5
+    def focalX: double = this.width * 0.5
+    def focalY: double = this.width * 0.5
+
+    # Per-column occlusion buffers (reused across frames, zero allocation)
+    private def topClip: mut array of int = array of int (this.width)
+    private def botClip: mut array of int = array of int (this.width)
+    private def solidCol: mut array of bool = array of bool (this.width)
+    private def colRayX: mut array of double = array of double (this.width)
+    private def colRayY: mut array of double = array of double (this.width)
+    private var solidCount: int = 0
+
+    # Pre-allocated DrawSeg pool & clip-slice backing array
+    private def drawSegs: mut list of mut DrawSeg = list()
+    private var drawSegCount: int = 0
+    private var clipPool: mut array of short = array of short (this.width * 64)
+    private var clipPoolPos: int = 0
+
+    # Pre-allocated sprite buffers & temporary clip arrays
+    private def visSprites: mut list of mut VisSprite = list()
+    private def visOrder: mut array of int = array of int (MAX_VIS_SPRITES)
+    private var visSpriteCount: int = 0
+    private def sprTop: mut array of int = array of int (this.width)
+    private def sprBot: mut array of int = array of int (this.width)
+    private var fuzzPos: int = 0
+
+    # Current frame camera state
+    private var camX: double = 0.0
+    private var camY: double = 0.0
+    private var camZ: double = 41.0
+    private var camAngle: double = 0.0
+    private var sinA: double = 0.0
+    private var cosA: double = 1.0
+    private var curTick: int = 0
+    private var extraLight: int = 0
+    private var invuln: bool = false
+    private var fullBrightMode: bool = false
+    private var skyTexId: int = -1
+
+    private def ensureClipPool = fn mut (need: int): void -> (
+        if need <= this.clipPool.size() then (return)
+        var cap = this.clipPool.size()
+        while cap < need do (
+            cap = cap * 2
+        )
+        def next = array of short (cap)
+        var i = 0
+        while i < this.clipPoolPos do (
+            next.set(i, this.clipPool.get(i))
+            i += 1
+        )
+        this.clipPool = next
+        null
+    )
+
+    private def allocDrawSeg = fn mut (): mut DrawSeg? -> (
+        if this.drawSegCount >= MAX_DRAWSEGS then (return null)
+        if this.drawSegCount >= this.drawSegs.size() then (
+            this.drawSegs.add(DrawSeg())
+        )
+        def ds = this.drawSegs.get(this.drawSegCount)
+        this.drawSegCount += 1
+        ds
+    )
+
+    private def allocVisSprite = fn mut (): mut VisSprite? -> (
+        if this.visSpriteCount >= MAX_VIS_SPRITES then (return null)
+        if this.visSpriteCount >= this.visSprites.size() then (
+            this.visSprites.add(VisSprite())
+        )
+        def vs = this.visSprites.get(this.visSpriteCount)
+        this.visSpriteCount += 1
+        vs
+    )
+
+    # Render the full 3D scene into `frame` (rows 0..viewH-1)
+    def renderScene = fn mut shared (
+        frame: mut shared fb.Framebuffer,
+        res: mut shared assets.Assets,
+        level: mut shared m.DoomMap,
+        player: t.Player,
+        tick: int
+    ): void -> (
+        this.camX = player.x
+        this.camY = player.y
+        this.camZ = player.viewZ
+        this.camAngle = player.angle
+        this.sinA = math.sin(player.angle)
+        this.cosA = math.cos(player.angle)
+        this.curTick = tick
+        this.extraLight = if player.muzzleFlashTics > 0 then (2) else (0)
+        this.invuln = player.invulnTics > 0 and (player.invulnTics > 128 or (player.invulnTics & 8) != 0)
+        this.fullBrightMode = player.lightAmpTics > 0 and (player.lightAmpTics > 128 or (player.lightAmpTics & 8) != 0)
+
+        def skyName = if level.episode == 2 then (
+            "SKY2"
+        ) else if level.episode == 3 then (
+            "SKY3"
+        ) else if level.episode == 4 then (
+            "SKY4"
+        ) else (
+            "SKY1"
+        )
+        this.skyTexId = res.findTextureId(skyName)
+        if this.skyTexId < 0 then (
+            this.skyTexId = res.findTextureId("SKY1")
+        )
+
+        # Reset per-frame occlusion & pools
+        this.solidCount = 0
+        this.drawSegCount = 0
+        this.clipPoolPos = 0
+        this.visSpriteCount = 0
+        var x = 0
+        while x < this.width do (
+            this.topClip.set(x, 0)
+            this.botClip.set(x, this.viewH)
+            this.solidCol.set(x, false)
+            def sxNorm = (x + 0.5 - this.halfW) / this.focalX
+            this.colRayX.set(x, this.cosA + sxNorm * this.sinA)
+            this.colRayY.set(x, this.sinA - sxNorm * this.cosA)
+            x += 1
+        )
+
+        # Traverse BSP front-to-back
+        if level.nodes.size() > 0 then (
+            this.renderBspNode(frame, res, level, level.nodes.size() - 1)
+        ) else if level.subsectors.size() > 0 then (
+            this.renderSubSector(frame, res, level, 0)
+        )
+
+        # Draw masked mid-textures back-to-front
+        this.renderMaskedDrawSegs(frame, res)
+
+        # Collect, sort, clip, and draw sprites back-to-front
+        this.renderSprites(frame, res, level)
+        null
+    )
+
+    # Check whether a BSP child's 2D bounding box can possibly overlap an open screen column
+    private def checkBBox = fn (top: double, bot: double, left: double, right: double): bool -> (
+        if this.solidCount >= this.width then (return false)
+        # If camera is inside the box, always visible
+        if this.camX >= left and this.camX <= right and this.camY >= bot and this.camY <= top then (
+            return true
+        )
+        # Project all 4 corners and check whether any spans across the frustum & open columns
+        var minSx = this.width
+        var maxSx = -1
+        var anyInFront = false
+        var c = 0
+        while c < 4 do (
+            def wx = if (c & 1) == 0 then (left) else (right)
+            def wy = if (c & 2) == 0 then (bot) else (top)
+            def dx = wx - this.camX
+            def dy = wy - this.camY
+            def tz = dx * this.cosA + dy * this.sinA
+            def tx = dx * this.sinA - dy * this.cosA
+            if tz > 0.1 then (
+                anyInFront = true
+                def sx = int(math.floor(this.halfW + (tx / tz) * this.focalX))
+                if sx < minSx then (minSx = sx)
+                if sx > maxSx then (maxSx = sx)
+            ) else (
+                # Behind camera: expand to left or right edge conservatively
+                if tx <= 0.0 then (minSx = 0) else (maxSx = this.width - 1)
+            )
+            c += 1
+        )
+        if not anyInFront then (return false)
+        def x0 = tables.clampInt(minSx, 0, this.width - 1)
+        def x1 = tables.clampInt(maxSx, 0, this.width - 1)
+        if x1 < x0 then (return false)
+        var x = x0
+        while x <= x1 do (
+            if not this.solidCol.get(x) then (return true)
+            x += 1
+        )
+        false
+    )
+
+    private def renderBspNode = fn mut (
+        frame: mut fb.Framebuffer,
+        res: mut assets.Assets,
+        level: mut m.DoomMap,
+        nodeNum: int
+    ): void -> (
+        if this.solidCount >= this.width then (return)
+        if (nodeNum & 0x8000) != 0 then (
+            this.renderSubSector(frame, res, level, nodeNum & 0x7FFF)
+            return
+        )
+        if nodeNum < 0 or nodeNum >= level.nodes.size() then (return)
+        def n = level.nodes.get(nodeNum)
+        def onBack = tables.pointOnBackSide(this.camX, this.camY, n.x, n.y, n.dx, n.dy)
+        if onBack then (
+            this.renderBspNode(frame, res, level, n.leftChild)
+            if this.solidCount < this.width and this.checkBBox(n.rTop, n.rBot, n.rLeft, n.rRight) then (
+                this.renderBspNode(frame, res, level, n.rightChild)
+            )
+        ) else (
+            this.renderBspNode(frame, res, level, n.rightChild)
+            if this.solidCount < this.width and this.checkBBox(n.lTop, n.lBot, n.lLeft, n.lRight) then (
+                this.renderBspNode(frame, res, level, n.leftChild)
+            )
+        )
+        null
+    )
+
+    private def renderSubSector = fn mut (
+        frame: mut fb.Framebuffer,
+        res: mut assets.Assets,
+        level: mut m.DoomMap,
+        ssIdx: int
+    ): void -> (
+        if ssIdx < 0 or ssIdx >= level.subsectors.size() then (return)
+        def ss = level.subsectors.get(ssIdx)
+        var i = 0
+        while i < ss.segCount and this.solidCount < this.width do (
+            def segIdx = ss.firstSeg + i
+            if segIdx >= 0 and segIdx < level.segs.size() then (
+                this.renderSeg(frame, res, level, level.segs.get(segIdx))
+            )
+            i += 1
+        )
+        null
+    )
+
+    # Draw a vertical column of a wall texture between [yStart, yEnd)
+    private def drawWallColumn = fn mut (
+        frame: mut fb.Framebuffer,
+        tex: assets.WallTexture,
+        x: int,
+        yStart: int,
+        yEnd: int,
+        texU: int,
+        topWorldY: double,
+        tz: double,
+        texYBase: double,
+        colormap: array of byte,
+        masked: bool
+    ): void -> (
+        if yStart >= yEnd then (return)
+        def tw = tex.width
+        def th = tex.height
+        def u = tables.posMod(texU, tw)
+        def colBase = u * th
+        def texPixels = tex.pixels
+        def fbPixels = frame.pixels
+        def stride = this.width
+        def invScale = tz / this.focalY
+        var v = texYBase + (yStart - (this.halfH - ((topWorldY - this.camZ) / tz) * this.focalY)) * invScale
+        var y = yStart
+        while y < yEnd do (
+            def vInt = tables.posMod(int(math.floor(v)), th)
+            def c = int(texPixels.get(colBase + vInt))
+            if c >= 0 then (
+                fbPixels.set(y * stride + x, colormap.get(c & 255))
+            ) else if not masked then (
+                fbPixels.set(y * stride + x, colormap.get(0))
+            )
+            v += invScale
+            y += 1
+        )
+        null
+    )
+
+    # Draw a sky column between [yStart, yEnd) mapped by horizontal view angle
+    private def drawSkyColumn = fn mut (
+        frame: mut fb.Framebuffer,
+        res: mut assets.Assets,
+        x: int,
+        yStart: int,
+        yEnd: int
+    ): void -> (
+        if yStart >= yEnd then (return)
+        def skyOpt = res.getWallTexture(this.skyTexId)
+        def fbPixels = frame.pixels
+        def stride = this.width
+        if skyOpt == null then (
+            def fallback = tables.toByte(144)
+            var y = yStart
+            while y < yEnd do (
+                fbPixels.set(y * stride + x, fallback)
+                y += 1
+            )
+            return
+        )
+        def sky = skyOpt
+        def sw = sky.width
+        def sh = sky.height
+        def colAng = this.camAngle - math.atan2(x + 0.5 - this.halfW, this.focalX)
+        # 1024 sky texels per full 360-degree turn (4 repeats of a 256-wide sky)
+        def u = tables.posMod(int(math.floor((-colAng / tables.TAU) * 1024.0)), sw)
+        def colBase = u * sh
+        def skyPixels = sky.pixels
+        def invScale = 200.0 / (frame.height * 1.0)
+        var y = yStart
+        while y < yEnd do (
+            def v = tables.posMod(int(math.floor(y * invScale * 0.95)), sh)
+            def c = int(skyPixels.get(colBase + v))
+            if c >= 0 then (
+                fbPixels.set(y * stride + x, tables.toByte(c))
+            )
+            y += 1
+        )
+        null
+    )
+
+    # Draw a vertical strip of a horizontal floor/ceiling flat at column `x`
+    private def drawFlatStrip = fn mut (
+        frame: mut fb.Framebuffer,
+        res: mut assets.Assets,
+        x: int,
+        yStart: int,
+        yEnd: int,
+        planeH: double,
+        flatId: int,
+        sectorLight: int
+    ): void -> (
+        if yStart >= yEnd then (return)
+        def relH = math.abs(planeH - this.camZ)
+        if relH < 0.01 then (return)
+        def flatPixels = res.getFlat(flatId, this.curTick)
+        def fbPixels = frame.pixels
+        def stride = this.width
+        def rx = this.colRayX.get(x)
+        def ry = this.colRayY.get(x)
+        def hScale = relH * this.focalY
+        var y = yStart
+        while y < yEnd do (
+            def dy = math.abs((y + 0.5) - this.halfH)
+            if dy > 0.25 then (
+                def dist = hScale / dy
+                def wx = this.camX + dist * rx
+                def wy = this.camY + dist * ry
+                def tx = int(math.floor(wx)) & 63
+                def ty = int(math.floor(-wy)) & 63
+                def rawColor = int(flatPixels.get((ty << 6) | tx)) & 255
+                def cmIdx = fb.lightColormap(
+                    sectorLight,
+                    dist,
+                    this.extraLight,
+                    this.fullBrightMode,
+                    this.invuln
+                )
+                def cm = res.getColormap(cmIdx)
+                fbPixels.set(y * stride + x, cm.get(rawColor))
+            )
+            y += 1
+        )
+        null
+    )
+
+    private def renderSeg = fn mut (
+        frame: mut fb.Framebuffer,
+        res: mut assets.Assets,
+        level: mut m.DoomMap,
+        seg: t.Seg
+    ): void -> (
+        def v1 = level.vertices.get(seg.v1)
+        def v2 = level.vertices.get(seg.v2)
+        def dx1 = v1.x - this.camX
+        def dy1 = v1.y - this.camY
+        def dx2 = v2.x - this.camX
+        def dy2 = v2.y - this.camY
+
+        var tz1 = dx1 * this.cosA + dy1 * this.sinA
+        var tx1 = dx1 * this.sinA - dy1 * this.cosA
+        var tz2 = dx2 * this.cosA + dy2 * this.sinA
+        var tx2 = dx2 * this.sinA - dy2 * this.cosA
+
+        if tz1 < NEAR_Z and tz2 < NEAR_Z then (return)
+
+        def segLen = math.sqrt((v2.x - v1.x) * (v2.x - v1.x) + (v2.y - v1.y) * (v2.y - v1.y))
+        var u1 = seg.offset
+        var u2 = seg.offset + segLen
+
+        # Clip seg against near plane z = NEAR_Z
+        if tz1 < NEAR_Z then (
+            def frac = (NEAR_Z - tz1) / (tz2 - tz1)
+            tx1 = tx1 + frac * (tx2 - tx1)
+            tz1 = NEAR_Z
+            u1 = u1 + frac * (u2 - u1)
+        ) else if tz2 < NEAR_Z then (
+            def frac = (NEAR_Z - tz2) / (tz1 - tz2)
+            tx2 = tx2 + frac * (tx1 - tx2)
+            tz2 = NEAR_Z
+            u2 = u2 + frac * (u1 - u2)
+        )
+
+        def sx1F = this.halfW + (tx1 / tz1) * this.focalX
+        def sx2F = this.halfW + (tx2 / tz2) * this.focalX
+        # Back-face cull (front-facing segs always run left-to-right on screen)
+        if sx1F >= sx2F then (return)
+        if sx2F < 0.0 or sx1F >= this.width * 1.0 then (return)
+
+        def x1 = tables.clampInt(int(math.ceil(sx1F - 0.5)), 0, this.width - 1)
+        def x2 = tables.clampInt(int(math.floor(sx2F - 0.5)), 0, this.width - 1)
+        if x1 > x2 then (return)
+
+        # Quick check: skip if every column in [x1..x2] is already solid
+        var anyOpen = false
+        var cx = x1
+        while cx <= x2 do (
+            if not this.solidCol.get(cx) then (
+                anyOpen = true
+                break
+            )
+            cx += 1
+        )
+        if not anyOpen then (return)
+
+        def ld = level.linedefs.get(seg.lineId)
+        ld.mapped = true
+        def sideId = if seg.side == 0 then (ld.rightSide) else (ld.leftSide)
+        if sideId < 0 then (return)
+        def sd = level.sidedefs.get(sideId)
+        def fSec = level.sectors.get(seg.frontSector)
+        def hasBack = seg.backSector >= 0
+        def bSec: t.Sector? = if hasBack then (level.sectors.get(seg.backSector)) else (null)
+
+        def spanPx = sx2F - sx1F
+        def invZ1 = 1.0 / tz1
+        def invZ2 = 1.0 / tz2
+        def uOverZ1 = u1 * invZ1
+        def uOverZ2 = u2 * invZ2
+        def dInvZ = (invZ2 - invZ1) / spanPx
+        def dUOverZ = (uOverZ2 - uOverZ1) / spanPx
+
+        # Fake contrast (classic Doom: horizontal walls slightly brighter, vertical slightly darker)
+        var wallLight = fSec.light
+        if math.abs(ld.dy) < 0.01 then (
+            wallLight -= 16
+        ) else if math.abs(ld.dx) < 0.01 then (
+            wallLight += 16
+        )
+
+        def skyCeil = fSec.ceilFlat == res.skyFlatId
+        def backSkyCeil = hasBack and bSec!.ceilFlat == res.skyFlatId
+        def isClosedPortal = hasBack and (bSec!.ceilH <= fSec.floorH or bSec!.floorH >= fSec.ceilH or bSec!.ceilH <= bSec!.floorH)
+        def isSolidWall = not hasBack or isClosedPortal
+
+        def midTexId = res.animatedTextureId(sd.midTex, this.curTick)
+        def upperTexId = res.animatedTextureId(sd.upperTex, this.curTick)
+        def lowerTexId = res.animatedTextureId(sd.lowerTex, this.curTick)
+        def midTex = if not hasBack and midTexId >= 0 then (res.getWallTexture(midTexId)) else (null)
+        def upperTex = if hasBack and upperTexId >= 0 then (res.getWallTexture(upperTexId)) else (null)
+        def lowerTex = if hasBack and lowerTexId >= 0 then (res.getWallTexture(lowerTexId)) else (null)
+
+        # Allocate DrawSeg for sprite/masked-wall clipping
+        def dsOpt = this.allocDrawSeg()
+        def spanW = x2 - x1 + 1
+        var topPoolOff = -1
+        var botPoolOff = -1
+        if dsOpt != null then (
+            def ds = dsOpt
+            ds.x1 = x1
+            ds.x2 = x2
+            ds.minDepth = if tz1 < tz2 then (tz1) else (tz2)
+            ds.maxDepth = if tz1 > tz2 then (tz1) else (tz2)
+            ds.scale1 = invZ1
+            ds.scale2 = invZ2
+            ds.isSolid = isSolidWall
+            ds.maskedTexId = -1
+            if not isSolidWall then (
+                this.ensureClipPool(this.clipPoolPos + spanW * 2)
+                topPoolOff = this.clipPoolPos
+                botPoolOff = this.clipPoolPos + spanW
+                this.clipPoolPos += spanW * 2
+                ds.clipTopOff = topPoolOff
+                ds.clipBotOff = botPoolOff
+                if midTexId >= 0 then (
+                    def openTop = if fSec.ceilH < bSec!.ceilH then (fSec.ceilH) else (bSec!.ceilH)
+                    def openBot = if fSec.floorH > bSec!.floorH then (fSec.floorH) else (bSec!.floorH)
+                    def mTexOpt = res.getWallTexture(midTexId)
+                    if mTexOpt != null then (
+                        def mTex = mTexOpt
+                        def pegBottom = (ld.flags & t.ML_DONTPEGBOTTOM) != 0
+                        def mTop = if pegBottom then (openBot + mTex.height + sd.texOffsetY) else (openTop + sd.texOffsetY)
+                        def mBot = mTop - mTex.height
+                        ds.maskedTexId = midTexId
+                        ds.maskedTopWorld = if mTop < openTop then (mTop) else (openTop)
+                        ds.maskedBotWorld = if mBot > openBot then (mBot) else (openBot)
+                        ds.maskedTexYBase = mTop - ds.maskedTopWorld
+                        ds.maskedLight = wallLight
+                        def xStartOff = (x1 + 0.5) - sx1F
+                        ds.maskedInvZ1 = invZ1 + xStartOff * dInvZ
+                        ds.maskedU1 = uOverZ1 + xStartOff * dUOverZ
+                        ds.maskedDinvZ = dInvZ
+                        ds.maskedDu = dUOverZ
+                    )
+                )
+            ) else (
+                ds.clipTopOff = -1
+                ds.clipBotOff = -1
+            )
+        )
+
+        # Wall texture vertical pegging bases
+        def pegTop = (ld.flags & t.ML_DONTPEGTOP) != 0
+        def pegBottom = (ld.flags & t.ML_DONTPEGBOTTOM) != 0
+        def midH = if midTex != null then (1.0 * midTex.height) else (128.0)
+        def midYBase = if pegBottom then (
+            (fSec.floorH + midH) - fSec.ceilH + sd.texOffsetY
+        ) else (
+            sd.texOffsetY
+        )
+        var upperYBase = sd.texOffsetY
+        var lowerYBase = sd.texOffsetY
+        if hasBack then (
+            def b = bSec!
+            if not pegTop and upperTex != null then (
+                upperYBase = (b.ceilH + upperTex.height) - fSec.ceilH + sd.texOffsetY
+            )
+            if pegBottom then (
+                lowerYBase = (fSec.ceilH - b.floorH) + sd.texOffsetY
+            )
+        )
+
+        # Rasterize columns x1..x2
+        def startDelta = (x1 + 0.5) - sx1F
+        var curInvZ = invZ1 + startDelta * dInvZ
+        var curUOverZ = uOverZ1 + startDelta * dUOverZ
+        var x = x1
+        while x <= x2 do (
+            if not this.solidCol.get(x) then (
+                def tz = if curInvZ > 0.000001 then (1.0 / curInvZ) else (1000000.0)
+                def uWorld = curUOverZ * tz + sd.texOffsetX
+                def uInt = int(math.floor(uWorld))
+                def yTop = this.topClip.get(x)
+                def yBot = this.botClip.get(x)
+                def projScale = this.focalY * curInvZ
+
+                def ceilY = int(math.ceil(this.halfH - (fSec.ceilH - this.camZ) * projScale))
+                def floorY = int(math.ceil(this.halfH - (fSec.floorH - this.camZ) * projScale))
+
+                def ceilEnd = tables.clampInt(ceilY, yTop, yBot)
+                def floorStart = tables.clampInt(floorY, yTop, yBot)
+
+                # 1. Ceiling flat or sky
+                if ceilEnd > yTop then (
+                    if skyCeil then (
+                        this.drawSkyColumn(frame, res, x, yTop, ceilEnd)
+                    ) else (
+                        this.drawFlatStrip(frame, res, x, yTop, ceilEnd, fSec.ceilH, fSec.ceilFlat, fSec.light)
+                    )
+                )
+
+                # 2. Floor flat
+                if yBot > floorStart then (
+                    this.drawFlatStrip(frame, res, x, floorStart, yBot, fSec.floorH, fSec.floorFlat, fSec.light)
+                )
+
+                def cmIdx = fb.lightColormap(wallLight, tz, this.extraLight, this.fullBrightMode, this.invuln)
+                def cm = res.getColormap(cmIdx)
+
+                if not hasBack then (
+                    # 3a. Solid 1-sided wall
+                    if midTex != null then (
+                        this.drawWallColumn(
+                            frame,
+                            midTex,
+                            x,
+                            ceilEnd,
+                            floorStart,
+                            uInt,
+                            fSec.ceilH,
+                            tz,
+                            midYBase,
+                            cm,
+                            false
+                        )
+                    )
+                    this.topClip.set(x, this.viewH)
+                    this.botClip.set(x, 0)
+                    this.solidCol.set(x, true)
+                    this.solidCount += 1
+                ) else (
+                    # 3b. 2-sided portal (upper + lower walls + updated clip bounds)
+                    def b = bSec!
+                    var newTop = ceilEnd
+                    var newBot = floorStart
+                    if b.ceilH < fSec.ceilH then (
+                        def bCeilY = int(math.ceil(this.halfH - (b.ceilH - this.camZ) * projScale))
+                        def upEnd = tables.clampInt(bCeilY, ceilEnd, floorStart)
+                        if upEnd > ceilEnd then (
+                            if skyCeil and backSkyCeil then (
+                                this.drawSkyColumn(frame, res, x, ceilEnd, upEnd)
+                            ) else if upperTex != null then (
+                                this.drawWallColumn(
+                                    frame,
+                                    upperTex,
+                                    x,
+                                    ceilEnd,
+                                    upEnd,
+                                    uInt,
+                                    fSec.ceilH,
+                                    tz,
+                                    upperYBase,
+                                    cm,
+                                    false
+                                )
+                            )
+                        )
+                        if upEnd > newTop then (newTop = upEnd)
+                    )
+                    if b.floorH > fSec.floorH then (
+                        def bFloorY = int(math.ceil(this.halfH - (b.floorH - this.camZ) * projScale))
+                        def loStart = tables.clampInt(bFloorY, ceilEnd, floorStart)
+                        if floorStart > loStart then (
+                            if lowerTex != null then (
+                                this.drawWallColumn(
+                                    frame,
+                                    lowerTex,
+                                    x,
+                                    loStart,
+                                    floorStart,
+                                    uInt,
+                                    b.floorH,
+                                    tz,
+                                    lowerYBase,
+                                    cm,
+                                    false
+                                )
+                            )
+                        )
+                        if loStart < newBot then (newBot = loStart)
+                    )
+
+                    if topPoolOff >= 0 then (
+                        this.clipPool.set(topPoolOff + (x - x1), short(newTop))
+                        this.clipPool.set(botPoolOff + (x - x1), short(newBot))
+                    )
+                    this.topClip.set(x, newTop)
+                    this.botClip.set(x, newBot)
+                    if newTop >= newBot then (
+                        this.solidCol.set(x, true)
+                        this.solidCount += 1
+                    )
+                )
+            ) else if topPoolOff >= 0 then (
+                this.clipPool.set(topPoolOff + (x - x1), short(this.viewH))
+                this.clipPool.set(botPoolOff + (x - x1), short(0))
+            )
+            curInvZ += dInvZ
+            curUOverZ += dUOverZ
+            x += 1
+        )
+        null
+    )
+
+    # Render masked 2-sided mid-textures (fences, grates, railings) back-to-front
+    private def renderMaskedDrawSegs = fn mut (frame: mut fb.Framebuffer, res: mut assets.Assets): void -> (
+        var i = this.drawSegCount - 1
+        while i >= 0 do (
+            def ds = this.drawSegs.get(i)
+            if ds.maskedTexId >= 0 and ds.clipTopOff >= 0 then (
+                def texOpt = res.getWallTexture(ds.maskedTexId)
+                if texOpt != null then (
+                    def tex = texOpt
+                    var curInvZ = ds.maskedInvZ1
+                    var curU = ds.maskedU1
+                    var x = ds.x1
+                    while x <= ds.x2 do (
+                        def idx = x - ds.x1
+                        def topC = int(this.clipPool.get(ds.clipTopOff + idx))
+                        def botC = int(this.clipPool.get(ds.clipBotOff + idx))
+                        if botC > topC and curInvZ > 0.000001 then (
+                            def tz = 1.0 / curInvZ
+                            def projScale = this.focalY * curInvZ
+                            def yTop = int(math.ceil(this.halfH - (ds.maskedTopWorld - this.camZ) * projScale))
+                            def yBot = int(math.ceil(this.halfH - (ds.maskedBotWorld - this.camZ) * projScale))
+                            def ys = tables.clampInt(yTop, topC, botC)
+                            def ye = tables.clampInt(yBot, topC, botC)
+                            if ye > ys then (
+                                def cmIdx = fb.lightColormap(
+                                    ds.maskedLight,
+                                    tz,
+                                    this.extraLight,
+                                    this.fullBrightMode,
+                                    this.invuln
+                                )
+                                this.drawWallColumn(
+                                    frame,
+                                    tex,
+                                    x,
+                                    ys,
+                                    ye,
+                                    int(math.floor(curU * tz)),
+                                    ds.maskedTopWorld,
+                                    tz,
+                                    ds.maskedTexYBase,
+                                    res.getColormap(cmIdx),
+                                    true
+                                )
+                            )
+                        )
+                        curInvZ += ds.maskedDinvZ
+                        curU += ds.maskedDu
+                        x += 1
+                    )
+                )
+            )
+            i -= 1
+        )
+        null
+    )
+
+    # Project, depth-sort, wall-clip, and rasterize all visible sprites
+    private def renderSprites = fn mut (
+        frame: mut fb.Framebuffer,
+        res: mut assets.Assets,
+        level: m.DoomMap
+    ): void -> (
+        var i = 0
+        while i < level.mobjs.size() do (
+            def obj = level.mobjs.get(i)
+            if not obj.removed and obj.spritePrefix.length() == 4 then (
+                def dx = obj.x - this.camX
+                def dy = obj.y - this.camY
+                def tz = dx * this.cosA + dy * this.sinA
+                if tz > 4.0 and tz < 4096.0 then (
+                    def tx = dx * this.sinA - dy * this.cosA
+                    # Frustum guard
+                    if math.abs(tx) < tz * 1.6 + 64.0 then (
+                        def rot = this.computeSpriteRot(obj)
+                        def patchOpt = res.getSpritePatch(obj.spritePrefix, obj.frameChar, rot)
+                        if patchOpt != null then (
+                            def patch = patchOpt
+                            def flip = res.isSpriteFlipped(obj.spritePrefix, obj.frameChar, rot)
+                            def scale = this.focalX / tz
+                            def centerX = this.halfW + (tx / tz) * this.focalX
+                            def leftPx = if flip then (patch.width - patch.leftOffset) else (patch.leftOffset)
+                            def sx1 = int(math.floor(centerX - leftPx * scale))
+                            def sx2 = int(math.floor(centerX + (patch.width - leftPx) * scale)) - 1
+                            if sx2 >= 0 and sx1 < this.width then (
+                                def vsOpt = this.allocVisSprite()
+                                if vsOpt != null then (
+                                    def vs = vsOpt
+                                    vs.x1 = sx1
+                                    vs.x2 = sx2
+                                    vs.tz = tz
+                                    vs.tx = tx
+                                    vs.worldZ = obj.z
+                                    vs.mobjIdx = i
+                                    vs.light = level.sectors.get(obj.sectorId).light
+                                    vs.fullBright = obj.fullBright
+                                    vs.fuzzy = obj.fuzzy
+                                    vs.flip = flip
+                                    vs.rotIdx = rot
+                                )
+                            )
+                        )
+                    )
+                )
+            )
+            i += 1
+        )
+
+        # Insertion sort visOrder indices back-to-front (largest tz first)
+        var s = 0
+        while s < this.visSpriteCount do (
+            this.visOrder.set(s, s)
+            s += 1
+        )
+        s = 1
+        while s < this.visSpriteCount do (
+            def curIdx = this.visOrder.get(s)
+            def curTz = this.visSprites.get(curIdx).tz
+            var j = s - 1
+            while j >= 0 and this.visSprites.get(this.visOrder.get(j)).tz < curTz do (
+                this.visOrder.set(j + 1, this.visOrder.get(j))
+                j -= 1
+            )
+            this.visOrder.set(j + 1, curIdx)
+            s += 1
+        )
+
+        # Render each sprite clipped against closer DrawSegs
+        s = 0
+        while s < this.visSpriteCount do (
+            def vs = this.visSprites.get(this.visOrder.get(s))
+            def obj = level.mobjs.get(vs.mobjIdx)
+            def patchOpt = res.getSpritePatch(obj.spritePrefix, obj.frameChar, vs.rotIdx)
+            if patchOpt != null then (
+                this.drawVisSprite(frame, res, vs, patchOpt)
+            )
+            s += 1
+        )
+        null
+    )
+
+    # Doom 8-direction sprite rotation index (0=front facing viewer, 1..7 counter-clockwise)
+    private def computeSpriteRot = fn (obj: t.Mobj): int -> (
+        def angToViewer = math.atan2(this.camY - obj.y, this.camX - obj.x)
+        def rel = tables.wrapAnglePos(angToViewer - obj.angle + tables.PI / 8.0)
+        tables.clampInt(int(math.floor((rel / tables.TAU) * 8.0)), 0, 7)
+    )
+
+    private def drawVisSprite = fn mut (
+        frame: mut fb.Framebuffer,
+        res: mut assets.Assets,
+        vs: VisSprite,
+        patch: assets.Patch
+    ): void -> (
+        def xStart = tables.clampInt(vs.x1, 0, this.width - 1)
+        def xEnd = tables.clampInt(vs.x2, 0, this.width - 1)
+        if xStart > xEnd then (return)
+
+        var x = xStart
+        while x <= xEnd do (
+            this.sprTop.set(x, 0)
+            this.sprBot.set(x, this.viewH)
+            x += 1
+        )
+
+        # Clip sprite columns against every DrawSeg closer than vs.tz
+        var di = this.drawSegCount - 1
+        while di >= 0 do (
+            def ds = this.drawSegs.get(di)
+            if ds.x1 <= xEnd and ds.x2 >= xStart and ds.minDepth < vs.tz then (
+                def ox1 = if ds.x1 > xStart then (ds.x1) else (xStart)
+                def ox2 = if ds.x2 < xEnd then (ds.x2) else (xEnd)
+                def dsSpan = if ds.x2 > ds.x1 then (1.0 * (ds.x2 - ds.x1)) else (1.0)
+                var cx = ox1
+                while cx <= ox2 do (
+                    def frac = (cx - ds.x1) / dsSpan
+                    def segInvZ = ds.scale1 + frac * (ds.scale2 - ds.scale1)
+                    def segDepth = if segInvZ > 0.000001 then (1.0 / segInvZ) else (1000000.0)
+                    if segDepth < vs.tz then (
+                        if ds.isSolid then (
+                            this.sprTop.set(cx, this.viewH)
+                            this.sprBot.set(cx, 0)
+                        ) else if ds.clipTopOff >= 0 then (
+                            def ct = int(this.clipPool.get(ds.clipTopOff + (cx - ds.x1)))
+                            def cb = int(this.clipPool.get(ds.clipBotOff + (cx - ds.x1)))
+                            if ct > this.sprTop.get(cx) then (this.sprTop.set(cx, ct))
+                            if cb < this.sprBot.get(cx) then (this.sprBot.set(cx, cb))
+                        )
+                    )
+                    cx += 1
+                )
+            )
+            di -= 1
+        )
+
+        def scale = this.focalY / vs.tz
+        def invScale = vs.tz / this.focalY
+        def topWorld = vs.worldZ + patch.topOffset
+        def yTopF = this.halfH - (topWorld - this.camZ) * scale
+        def yBotF = yTopF + patch.height * scale
+        def yTopBase = int(math.ceil(yTopF))
+        def yBotBase = int(math.ceil(yBotF))
+        def cmIdx = fb.lightColormap(
+            vs.light,
+            vs.tz,
+            this.extraLight,
+            vs.fullBright or this.fullBrightMode,
+            this.invuln
+        )
+        def cm = res.getColormap(cmIdx)
+        def fuzzCm = res.getColormap(6)
+        def src = patch.pixels
+        def pw = patch.width
+        def ph = patch.height
+        def fbPixels = frame.pixels
+        def stride = this.width
+        def sprWidthPx = if vs.x2 >= vs.x1 then (1.0 * (vs.x2 - vs.x1 + 1)) else (1.0)
+
+        x = xStart
+        while x <= xEnd do (
+            def ys = tables.clampInt(yTopBase, this.sprTop.get(x), this.sprBot.get(x))
+            def ye = tables.clampInt(yBotBase, this.sprTop.get(x), this.sprBot.get(x))
+            if ye > ys then (
+                def uFrac = (x - vs.x1) / sprWidthPx
+                var texCol = tables.clampInt(int(math.floor(uFrac * pw)), 0, pw - 1)
+                if vs.flip then (texCol = pw - 1 - texCol)
+                def colBase = texCol * ph
+                var v = (ys - yTopF) * invScale
+                var y = ys
+                while y < ye do (
+                    def row = tables.clampInt(int(math.floor(v)), 0, ph - 1)
+                    def c = int(src.get(colBase + row))
+                    if c >= 0 then (
+                        if vs.fuzzy then (
+                            def off = FUZZ_OFFSETS.get(this.fuzzPos)
+                            this.fuzzPos = (this.fuzzPos + 1) % 50
+                            def sampleY = tables.clampInt(y + off, 0, this.viewH - 1)
+                            def existing = int(fbPixels.get(sampleY * stride + x)) & 255
+                            fbPixels.set(y * stride + x, fuzzCm.get(existing))
+                        ) else (
+                            fbPixels.set(y * stride + x, cm.get(c & 255))
+                        )
+                    )
+                    v += invScale
+                    y += 1
+                )
+            )
+            x += 1
+        )
+        null
+    )
+)

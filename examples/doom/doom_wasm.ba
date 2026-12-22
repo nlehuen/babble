@@ -1,0 +1,177 @@
+#(
+    Clean-room Pure-Babble Doom — WebAssembly 3.0 Engine Entrypoint (BIP080-I4)
+
+    Compiles to `doom.wasm` (`babblec -O2 -target wasm-js`). Powers BOTH:
+      1. Standalone browser page (`examples/doom/index.html`)
+      2. Linked `examples/babblebabble` playground preset (`import("doom.ba")`)
+
+    All top-level scalar `export def` functions are exported directly by `WasmHostExports`, while
+    bulk binary data (WAD bytes, indexed framebuffer + palette, PCM SFX, save slots) crosses the
+    boundary via `axiom wasm.doom_host.*` using WasmGC packed byte-array transfers (`BIP073`).
+#)
+
+axiom wasm.doom_host.getWadBytes: fn io (): mut unique (array of byte)?
+axiom wasm.doom_host.presentFrame: fn io nothrow (pixels: array of byte, palette: array of byte, width: int, height: int): void
+axiom wasm.doom_host.uploadSfx: fn io nothrow (sfxId: int, sampleRate: int, pcm: array of byte): void
+axiom wasm.doom_host.playSfx: fn io nothrow (sfxId: int, volume: int, pan: int): void
+axiom wasm.doom_host.saveSlot: fn io (slot: int, label: string, payload: array of byte): int
+axiom wasm.doom_host.loadSlot: fn io (slot: int): mut unique (array of byte)?
+
+def wad = import("wad/wad.ba")
+def assets = import("wad/assets.ba")
+def t = import("play/types.ba")
+def game = import("ui/game.ba")
+
+def WasmPlatform = class () implements game.HostPlatform (
+    def presentFrame = fn mut shared io (pixels: array of byte, palette: array of byte, width: int, height: int): void -> (
+        wasm.doom_host.presentFrame(pixels, palette, width, height)
+        null
+    )
+
+    def uploadSfx = fn mut shared io (sfxId: int, sampleRate: int, pcm: array of byte): void -> (
+        wasm.doom_host.uploadSfx(sfxId, sampleRate, pcm)
+        null
+    )
+
+    def playSfx = fn mut shared io (sfxId: int, volume: int, pan: int): void -> (
+        wasm.doom_host.playSfx(sfxId, volume, pan)
+        null
+    )
+
+    def saveSlot = fn mut shared io (slot: int, label: string, payload: array of byte): int -> (
+        wasm.doom_host.saveSlot(slot, label, payload)
+    )
+
+    def loadSlot = fn mut shared io (slot: int): mut unique (array of byte)? -> (
+        wasm.doom_host.loadSlot(slot)
+    )
+)
+
+def launchCfg: mut shared game.LaunchConfig = game.LaunchConfig()
+var activeGame: mut shared game.DoomGame? = null
+
+def skillFromInt = fn (v: int): t.Skill -> (
+    match v
+        case 1 then (t.Skill.IM_TOO_YOUNG_TO_DIE)
+        case 2 then (t.Skill.HEY_NOT_TOO_ROUGH)
+        case 3 then (t.Skill.HURT_ME_PLENTY)
+        case 4 then (t.Skill.ULTRA_VIOLENCE)
+        case 5 then (t.Skill.NIGHTMARE)
+        else (t.Skill.HURT_ME_PLENTY)
+)
+
+# Configure launch parameters before calling `initFromHostWad()`.
+# `flags` bitmask: 1=startImmediately, 2=godMode, 4=allWeapons, 8=noMonsters.
+export def configure = fn io (
+    episode: int,
+    mapNum: int,
+    skill: int,
+    width: int,
+    height: int,
+    flags: int,
+    mouseSensitivity: double
+): int -> (
+    launchCfg.episode = if episode >= 1 and episode <= 4 then (episode) else (1)
+    launchCfg.mapNum = if mapNum >= 1 and mapNum <= 9 then (mapNum) else (1)
+    launchCfg.skill = skillFromInt(skill)
+    launchCfg.width = if width >= 640 then (640) else (320)
+    launchCfg.height = if launchCfg.width == 640 then (400) else (200)
+    launchCfg.startImmediately = (flags & 1) != 0
+    launchCfg.godMode = (flags & 2) != 0
+    launchCfg.allWeapons = (flags & 4) != 0
+    launchCfg.noMonsters = (flags & 8) != 0
+    launchCfg.mouseSensitivity = if mouseSensitivity > 0.05 then (mouseSensitivity) else (1.0)
+    0
+)
+
+# Pull WAD bytes from host, parse IWAD + assets, initialize the game, and present the first frame.
+# Returns lump count (> 0) on success, or -1 if WAD bytes were missing.
+export def initFromHostWad = fn io (): int -> (
+    def raw = wasm.doom_host.getWadBytes()
+    if raw == null then (return -1)
+    def archive = wad.WadArchive.parse(freeze(move(raw)))
+    def res = assets.Assets.load(archive)
+    def g: mut shared game.DoomGame = game.DoomGame(archive, res, WasmPlatform(), launchCfg)
+    g.start()
+    g.renderAndPresent()
+    activeGame = g
+    archive.lumpCount()
+)
+
+# Advance fixed 35 Hz simulation by `dtMs` milliseconds; returns 1 if a frame was rendered, 0 if skipped, -1 if uninitialized.
+export def tick = fn io (dtMs: int): int -> (
+    if activeGame == null then (return -1)
+    if activeGame!.advanceMs(dtMs) then (1) else (0)
+)
+
+export def renderNow = fn io (): int -> (
+    if activeGame == null then (return -1)
+    activeGame!.renderAndPresent()
+    1
+)
+
+export def keyEvent = fn io (keyCode: int, pressed: int): int -> (
+    if activeGame == null then (return -1)
+    activeGame!.handleKey(keyCode, pressed != 0)
+    0
+)
+
+export def mouseDelta = fn io (dx: int, dy: int, buttons: int): int -> (
+    if activeGame == null then (return -1)
+    activeGame!.handleMouse(dx, dy, buttons)
+    0
+)
+
+export def setResolution = fn io (width: int, height: int): int -> (
+    launchCfg.width = if width >= 640 then (640) else (320)
+    launchCfg.height = if launchCfg.width == 640 then (400) else (200)
+    if activeGame != null then (
+        activeGame!.applyResolution(launchCfg.width, launchCfg.height)
+        activeGame!.renderAndPresent()
+    )
+    launchCfg.width
+)
+
+export def triggerQuicksave = fn io (slot: int): int -> (
+    if activeGame == null then (return 0)
+    if activeGame!.quicksave(slot) then (1) else (0)
+)
+
+export def triggerQuickload = fn io (slot: int): int -> (
+    if activeGame == null then (return 0)
+    if activeGame!.quickload(slot) then (1) else (0)
+)
+
+export def getWidth = fn io (): int -> (
+    if activeGame != null then (activeGame!.frame.width) else (launchCfg.width)
+)
+
+export def getHeight = fn io (): int -> (
+    if activeGame != null then (activeGame!.frame.height) else (launchCfg.height)
+)
+
+export def getPlayerHealth = fn io (): int -> (
+    if activeGame != null then (activeGame!.player.health) else (0)
+)
+
+export def getPlayerArmor = fn io (): int -> (
+    if activeGame != null then (activeGame!.player.armor) else (0)
+)
+
+export def getCurrentMap = fn io (): int -> (
+    if activeGame != null then (activeGame!.currentMap) else (launchCfg.mapNum)
+)
+
+export def getTickCount = fn io (): int -> (
+    if activeGame != null then (activeGame!.tickCount) else (0)
+)
+
+export def getKills = fn io (): int -> (
+    if activeGame != null then (activeGame!.player.kills) else (0)
+)
+
+export def isMenuOpen = fn io (): int -> (
+    if activeGame != null and activeGame!.menuOpen then (1) else (0)
+)
+
+"doom.wasm ready"

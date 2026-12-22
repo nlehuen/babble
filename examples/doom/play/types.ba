@@ -1,0 +1,501 @@
+# Clean-room Doom core gameplay types, enums, map structures, actors, and player state (BIP080-I3).
+
+export def Skill = enum of int (
+    def IM_TOO_YOUNG_TO_DIE = 1
+    def HEY_NOT_TOO_ROUGH = 2
+    def HURT_ME_PLENTY = 3
+    def ULTRA_VIOLENCE = 4
+    def NIGHTMARE = 5
+)
+
+export def WeaponKind = enum of int (
+    def FIST = 0
+    def PISTOL = 1
+    def SHOTGUN = 2
+    def CHAINGUN = 3
+    def ROCKET = 4
+    def PLASMA = 5
+    def BFG = 6
+    def CHAINSAW = 7
+)
+
+export def AmmoKind = enum of int (
+    def BULLETS = 0
+    def SHELLS = 1
+    def ROCKETS = 2
+    def CELLS = 3
+    def NONE = 4
+)
+
+export def MobjKind = enum (
+    def PLAYER
+    def ZOMBIEMAN
+    def SHOTGUN_GUY
+    def IMP
+    def DEMON
+    def SPECTRE
+    def BARON
+    def LOST_SOUL
+    def CACODEMON
+    def BARREL
+    def IMP_BALL
+    def BARON_BALL
+    def CACO_BALL
+    def ROCKET_PROJ
+    def PLASMA_BALL
+    def BFG_BALL
+    def PUFF
+    def BLOOD
+    def PICKUP
+    def DECORATION
+    def TELEPORT_DEST
+)
+
+export def MonsterState = enum (
+    def IDLE
+    def CHASE
+    def WINDUP
+    def ATTACK
+    def PAIN
+    def DEAD
+)
+
+export def GameScreen = enum (
+    def TITLE
+    def PLAYING
+    def INTERMISSION
+    def VICTORY
+)
+
+# Linedef flags
+export def ML_BLOCKING: int = 1
+export def ML_BLOCKMONSTERS: int = 2
+export def ML_TWOSIDED: int = 4
+export def ML_DONTPEGTOP: int = 8
+export def ML_DONTPEGBOTTOM: int = 16
+export def ML_SECRET: int = 32
+export def ML_SOUNDBLOCK: int = 64
+export def ML_DONTDRAW: int = 128
+export def ML_MAPPED: int = 256
+
+# Key bitmasks
+export def KEY_BLUE_CARD: int = 1
+export def KEY_YELLOW_CARD: int = 2
+export def KEY_RED_CARD: int = 4
+export def KEY_BLUE_SKULL: int = 8
+export def KEY_YELLOW_SKULL: int = 16
+export def KEY_RED_SKULL: int = 32
+
+# Player physics constants (Doom units, 35 Hz tic rate)
+export def PLAYER_RADIUS: double = 16.0
+export def PLAYER_HEIGHT: double = 56.0
+export def PLAYER_VIEW_HEIGHT: double = 41.0
+export def MAX_STEP_HEIGHT: double = 24.0
+export def GRAVITY: double = 1.0
+
+export def SoundSink = interface (
+    def playSound: fn mut (sfxName: string, x: double, y: double, global: bool): void
+)
+
+export def NullSoundSink = class () implements SoundSink (
+    def playSound = fn mut (sfxName: string, x: double, y: double, global: bool): void -> (null)
+)
+
+export def Vertex = record (
+    x: double,
+    y: double
+)
+
+export def Sector = class (
+    def id: int,
+    var floorH: double,
+    var ceilH: double,
+    var floorFlat: int,
+    var ceilFlat: int,
+    var light: int,
+    var special: int,
+    def tag: int
+) (
+    def baseLight: int = this.light
+    var minNeighborLight: int = this.light
+    var maxNeighborLight: int = this.light
+    var lightTimer: int = 0
+    var lightDir: int = -1
+    var activeThinker: bool = false
+    var secretFound: bool = false
+    var soundAlertTick: int = -1000
+    var soundAlertX: double = 0.0
+    var soundAlertY: double = 0.0
+)
+
+export def SideDef = class (
+    def id: int,
+    var texOffsetX: double,
+    var texOffsetY: double,
+    var upperTex: int,
+    var lowerTex: int,
+    var midTex: int,
+    def sectorId: int
+)
+
+export def LineDef = class (
+    def id: int,
+    def v1: int,
+    def v2: int,
+    def flags: int,
+    var special: int,
+    def tag: int,
+    def rightSide: int,
+    def leftSide: int,
+    def x1: double,
+    def y1: double,
+    def x2: double,
+    def y2: double,
+    def length: double
+) (
+    def dx: double = this.x2 - this.x1
+    def dy: double = this.y2 - this.y1
+    def minX: double = if this.x1 < this.x2 then (this.x1) else (this.x2)
+    def maxX: double = if this.x1 > this.x2 then (this.x1) else (this.x2)
+    def minY: double = if this.y1 < this.y2 then (this.y1) else (this.y2)
+    def maxY: double = if this.y1 > this.y2 then (this.y1) else (this.y2)
+    var mapped: bool = false
+    var switchTimer: int = 0
+    var switchOrigTex: int = -1
+    var switchSide: int = -1
+)
+
+export def Seg = record (
+    v1: int,
+    v2: int,
+    angle: double,
+    lineId: int,
+    side: int,
+    offset: double,
+    frontSector: int,
+    backSector: int
+)
+
+export def SubSector = record (
+    id: int,
+    segCount: int,
+    firstSeg: int,
+    sectorId: int
+)
+
+export def BspNode = record (
+    x: double,
+    y: double,
+    dx: double,
+    dy: double,
+    rTop: double,
+    rBot: double,
+    rLeft: double,
+    rRight: double,
+    lTop: double,
+    lBot: double,
+    lLeft: double,
+    lRight: double,
+    rightChild: int,
+    leftChild: int
+)
+
+export def Mobj = class (
+    def id: int,
+    def kind: MobjKind,
+    def doomedNum: int,
+    var x: double,
+    var y: double,
+    var z: double,
+    var angle: double,
+    var radius: double,
+    var height: double,
+    var health: int,
+    var spritePrefix: string,
+    var frameChar: char
+) (
+    def maxHealth: int = this.health
+    var vx: double = 0.0
+    var vy: double = 0.0
+    var vz: double = 0.0
+    var speed: double = 0.0
+    var mass: double = 100.0
+    var fullBright: bool = false
+    var fuzzy: bool = false
+    var solid: bool = false
+    var shootable: bool = false
+    var monster: bool = false
+    var flying: bool = false
+    var missile: bool = false
+    var alive: bool = true
+    var removed: bool = false
+    var ambush: bool = false
+    var countsKill: bool = false
+    var countsItem: bool = false
+    var dropped: bool = false
+    var state: MonsterState = MonsterState.IDLE
+    var stateTics: int = 10
+    var animStep: int = 0
+    var reactionTime: int = 8
+    var moveCount: int = 0
+    var moveAngle: double = 0.0
+    var attackCooldown: int = 0
+    var painChance: int = 128
+    var targetId: int = -1  # -1 none, 0 player, >0 another mobj
+    var ownerId: int = -1
+    var damage: int = 0
+    var sectorId: int = 0
+    var ttl: int = -1
+)
+
+def defaultWeapons = fn (): mut unique array of bool -> (
+    def w = array of bool (8)
+    w.set(0, true)
+    w.set(1, true)
+    w
+)
+
+def defaultAmmo = fn (): mut unique array of int -> (
+    def a = array of int (4)
+    a.set(0, 50)
+    a
+)
+
+def defaultMaxAmmo = fn (): mut unique array of int -> (
+    def a = array of int (4)
+    a.set(0, 200)
+    a.set(1, 50)
+    a.set(2, 50)
+    a.set(3, 300)
+    a
+)
+
+export def Player = class () (
+    var x: double = 0.0
+    var y: double = 0.0
+    var z: double = 0.0
+    var viewZ: double = PLAYER_VIEW_HEIGHT
+    var viewHeight: double = PLAYER_VIEW_HEIGHT
+    var deltaViewHeight: double = 0.0
+    var angle: double = 0.0
+    var vx: double = 0.0
+    var vy: double = 0.0
+    var vz: double = 0.0
+    var bob: double = 0.0
+    var sectorId: int = 0
+
+    var health: int = 100
+    var armor: int = 0
+    var armorType: int = 0
+    def weapons: mut array of bool = defaultWeapons()
+    def ammo: mut array of int = defaultAmmo()
+    def maxAmmo: mut array of int = defaultMaxAmmo()
+    var backpack: bool = false
+    var curWeapon: WeaponKind = WeaponKind.PISTOL
+    var pendingWeapon: WeaponKind? = null
+    var weaponState: int = 0  # 0=ready, 1=lowering, 2=raising, 3=firing
+    var weaponTics: int = 0
+    var weaponY: double = 0.0
+    var refire: int = 0
+    var muzzleFlashTics: int = 0
+
+    var keys: int = 0
+    var damageFlash: int = 0
+    var bonusFlash: int = 0
+    var radSuitTics: int = 0
+    var invulnTics: int = 0
+    var invisTics: int = 0
+    var lightAmpTics: int = 0
+    var berserk: bool = false
+    var computerMap: bool = false
+
+    var kills: int = 0
+    var items: int = 0
+    var secrets: int = 0
+    var dead: bool = false
+    var deathTics: int = 0
+    var godMode: bool = false
+    var noClip: bool = false
+    var attackDown: bool = false
+    var useDown: bool = false
+
+    var hudMessage: string = ""
+    var hudMessageTics: int = 0
+    var facePainTics: int = 0
+    var faceEvilTics: int = 0
+    var faceLookDir: int = 1
+    var faceLookTics: int = 35
+
+    def resetForNewGame = fn mut (god: bool, allWeps: bool): void -> (
+        this.health = 100
+        this.armor = if allWeps then (200) else (0)
+        this.armorType = if allWeps then (2) else (0)
+        var i = 0
+        while i < 8 do (
+            this.weapons.set(i, allWeps)
+            i += 1
+        )
+        this.weapons.set(0, true)  # FIST
+        this.weapons.set(1, true)  # PISTOL
+        this.maxAmmo.set(0, 200)   # BULLETS
+        this.maxAmmo.set(1, 50)    # SHELLS
+        this.maxAmmo.set(2, 50)    # ROCKETS
+        this.maxAmmo.set(3, 300)   # CELLS
+        this.ammo.set(0, if allWeps then (200) else (50))
+        this.ammo.set(1, if allWeps then (50) else (0))
+        this.ammo.set(2, if allWeps then (50) else (0))
+        this.ammo.set(3, if allWeps then (300) else (0))
+        this.backpack = false
+        this.curWeapon = if allWeps then (WeaponKind.SHOTGUN) else (WeaponKind.PISTOL)
+        this.pendingWeapon = null
+        this.weaponState = 0
+        this.weaponTics = 0
+        this.weaponY = 0.0
+        this.refire = 0
+        this.muzzleFlashTics = 0
+        this.keys = if allWeps then (63) else (0)
+        this.damageFlash = 0
+        this.bonusFlash = 0
+        this.radSuitTics = 0
+        this.invulnTics = 0
+        this.invisTics = 0
+        this.lightAmpTics = 0
+        this.berserk = false
+        this.computerMap = false
+        this.kills = 0
+        this.items = 0
+        this.secrets = 0
+        this.dead = false
+        this.deathTics = 0
+        this.godMode = god
+        this.noClip = false
+        this.hudMessage = ""
+        this.hudMessageTics = 0
+        null
+    )
+
+    def resetForNextLevel = fn mut (): void -> (
+        this.keys = 0
+        this.radSuitTics = 0
+        this.invulnTics = 0
+        this.invisTics = 0
+        this.lightAmpTics = 0
+        this.berserk = false
+        this.computerMap = false
+        this.damageFlash = 0
+        this.bonusFlash = 0
+        this.kills = 0
+        this.items = 0
+        this.secrets = 0
+        this.vx = 0.0
+        this.vy = 0.0
+        this.vz = 0.0
+        this.bob = 0.0
+        this.dead = false
+        this.deathTics = 0
+        this.viewHeight = PLAYER_VIEW_HEIGHT
+        this.deltaViewHeight = 0.0
+        null
+    )
+
+    def setMessage = fn mut (msg: string): void -> (
+        this.hudMessage = msg
+        this.hudMessageTics = 140  # ~4 seconds at 35 Hz
+        null
+    )
+)
+
+export def InputState = class () (
+    var forward: bool = false
+    var backward: bool = false
+    var turnLeft: bool = false
+    var turnRight: bool = false
+    var strafeLeft: bool = false
+    var strafeRight: bool = false
+    var run: bool = false
+    var fire: bool = false
+    var use: bool = false
+    var mouseTurnAccum: double = 0.0
+    var mouseFire: bool = false
+    var weaponRequest: int = -1
+    var automapToggle: bool = false
+    var menuToggle: bool = false
+    var menuUp: bool = false
+    var menuDown: bool = false
+    var menuEnter: bool = false
+    var menuBack: bool = false
+    var mapZoomIn: bool = false
+    var mapZoomOut: bool = false
+
+    def clearEdges = fn mut (): void -> (
+        this.mouseTurnAccum = 0.0
+        this.weaponRequest = -1
+        this.automapToggle = false
+        this.menuToggle = false
+        this.menuUp = false
+        this.menuDown = false
+        this.menuEnter = false
+        this.menuBack = false
+        this.mapZoomIn = false
+        this.mapZoomOut = false
+        null
+    )
+
+    def clearAll = fn mut (): void -> (
+        this.forward = false
+        this.backward = false
+        this.turnLeft = false
+        this.turnRight = false
+        this.strafeLeft = false
+        this.strafeRight = false
+        this.run = false
+        this.fire = false
+        this.use = false
+        this.mouseFire = false
+        this.clearEdges()
+        null
+    )
+)
+
+export def weaponAmmoKind = fn (w: WeaponKind): AmmoKind -> (
+    match w
+        case WeaponKind.FIST or WeaponKind.CHAINSAW then (AmmoKind.NONE)
+        case WeaponKind.PISTOL or WeaponKind.CHAINGUN then (AmmoKind.BULLETS)
+        case WeaponKind.SHOTGUN then (AmmoKind.SHELLS)
+        case WeaponKind.ROCKET then (AmmoKind.ROCKETS)
+        case WeaponKind.PLASMA or WeaponKind.BFG then (AmmoKind.CELLS)
+)
+
+export def weaponIndex = fn (w: WeaponKind): int -> (
+    match w
+        case WeaponKind.FIST then (0)
+        case WeaponKind.PISTOL then (1)
+        case WeaponKind.SHOTGUN then (2)
+        case WeaponKind.CHAINGUN then (3)
+        case WeaponKind.ROCKET then (4)
+        case WeaponKind.PLASMA then (5)
+        case WeaponKind.BFG then (6)
+        case WeaponKind.CHAINSAW then (7)
+)
+
+export def weaponByIndex = fn (idx: int): WeaponKind -> (
+    match idx
+        case 0 then (WeaponKind.FIST)
+        case 1 then (WeaponKind.PISTOL)
+        case 2 then (WeaponKind.SHOTGUN)
+        case 3 then (WeaponKind.CHAINGUN)
+        case 4 then (WeaponKind.ROCKET)
+        case 5 then (WeaponKind.PLASMA)
+        case 6 then (WeaponKind.BFG)
+        case 7 then (WeaponKind.CHAINSAW)
+        else (WeaponKind.PISTOL)
+)
+
+export def ammoIndex = fn (a: AmmoKind): int -> (
+    match a
+        case AmmoKind.BULLETS then (0)
+        case AmmoKind.SHELLS then (1)
+        case AmmoKind.ROCKETS then (2)
+        case AmmoKind.CELLS then (3)
+        case AmmoKind.NONE then (-1)
+)

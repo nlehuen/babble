@@ -1,0 +1,375 @@
+# Clean-room Doom indexed 8-bit framebuffer, scaled patch/text blitter, and melt screen wipe (BIP080-I2).
+# Supports configurable 320x200 (scale=1) and 640x400 (scale=2) resolutions with zero per-pixel allocations.
+
+def tables = import("../math/tables.ba")
+def assets = import("../wad/assets.ba")
+
+# Compact 5x7 uppercase ASCII bitmap font (chars 32..95) used when WAD font patches are absent
+# or for crisp debug/HUD overlays. Each glyph is 5 rows of 5 bits packed into an int (25 bits).
+def glyphBits = fn nothrow (ch: char): int -> (
+    match ch
+        case '0' then (0x0E9C_A9CE)
+        case '1' then (0x0462_108E)
+        case '2' then (0x0E88_621F)
+        case '3' then (0x0E88_E0CE)
+        case '4' then (0x0265_2F84)
+        case '5' then (0x1F83_C0CE)
+        case '6' then (0x0641_E9CE)
+        case '7' then (0x1F08_4210)
+        case '8' then (0x0E9C_E9CE)
+        case '9' then (0x0E9C_F09C)
+        case 'A' then (0x0454_7C62)
+        case 'B' then (0x1E9C_E9DE)
+        case 'C' then (0x0E8C_08CE)
+        case 'D' then (0x1C94_A51C)
+        case 'E' then (0x1F83_C83F)
+        case 'F' then (0x1F83_C820)
+        case 'G' then (0x0E8C_B9CE)
+        case 'H' then (0x118F_E8C6)
+        case 'I' then (0x0E21_084E)
+        case 'J' then (0x0710_894C)
+        case 'K' then (0x1195_C946)
+        case 'L' then (0x1084_211F)
+        case 'M' then (0x11DA_A8C6)
+        case 'N' then (0x11CE_A986)
+        case 'O' then (0x0E8C_638E)
+        case 'P' then (0x1E8C_E820)
+        case 'Q' then (0x0E8C_6B4D)
+        case 'R' then (0x1E8C_E946)
+        case 'S' then (0x0F83_80DE)
+        case 'T' then (0x1F21_0842)
+        case 'U' then (0x118C_638E)
+        case 'V' then (0x118C_5444)
+        case 'W' then (0x118C_6B54)
+        case 'X' then (0x1151_1511)
+        case 'Y' then (0x118A_4210)
+        case 'Z' then (0x1F08_843F)
+        case ':' then (0x0020_0800)
+        case '-' then (0x0003_C000)
+        case '+' then (0x0023_E840)
+        case '%' then (0x1990_84CC)
+        case '/' then (0x0110_8840)
+        case '.' then (0x0000_0040)
+        case '!' then (0x0421_0040)
+        case '?' then (0x0E88_4040)
+        case '(' then (0x0221_0822)
+        case ')' then (0x0821_0888)
+        case ',' then (0x0000_0048)
+        else (0)
+)
+
+# Compute Doom colormap index (0=brightest..31=darkest, 32=invulnerability)
+export def lightColormap = fn (
+    sectorLight: int,
+    dist: double,
+    extraLight: int,
+    fullBright: bool,
+    invuln: bool
+): int -> (
+    if invuln then (return 32)
+    if fullBright then (return 0)
+    def base = tables.clampInt(sectorLight + extraLight * 16, 0, 255)
+    # 0..255 light -> base dark level 31..0; distance adds progressive darkening
+    def lightBand = 31 - (base >> 3)
+    def distFade = int(dist * 0.018)
+    tables.clampInt(lightBand + distFade - 2, 0, 31)
+)
+
+export def Framebuffer = class (
+    def width: int,
+    def height: int
+) (
+    def scale: int = if this.width >= 640 then (2) else (1)
+    def pixels: mut array of byte = array of byte (this.width * this.height)
+    private def wipeOld: mut array of byte = array of byte (this.width * this.height)
+    private def wipeY: mut array of int = array of int (this.width)
+    var wiping: bool = false
+    var activePaletteIdx: int = 0
+
+    def statusBarHeight = fn (): int -> (32 * this.scale)
+    def viewHeight3D = fn (): int -> (this.height - 32 * this.scale)
+
+    def clear = fn mut (colorIdx: int): void -> (
+        def b = tables.toByte(colorIdx)
+        var i = 0
+        def n = this.pixels.size()
+        while i < n do (
+            this.pixels.set(i, b)
+            i += 1
+        )
+        null
+    )
+
+    def setPixel = fn mut (x: int, y: int, colorIdx: int): void -> (
+        if x >= 0 and x < this.width and y >= 0 and y < this.height then (
+            this.pixels.set(y * this.width + x, tables.toByte(colorIdx))
+        )
+        null
+    )
+
+    def fillRect = fn mut (x: int, y: int, w: int, h: int, colorIdx: int): void -> (
+        def x0 = tables.clampInt(x, 0, this.width)
+        def y0 = tables.clampInt(y, 0, this.height)
+        def x1 = tables.clampInt(x + w, 0, this.width)
+        def y1 = tables.clampInt(y + h, 0, this.height)
+        def b = tables.toByte(colorIdx)
+        var py = y0
+        while py < y1 do (
+            def row = py * this.width
+            var px = x0
+            while px < x1 do (
+                this.pixels.set(row + px, b)
+                px += 1
+            )
+            py += 1
+        )
+        null
+    )
+
+    def fillRect320 = fn mut (x: int, y: int, w: int, h: int, colorIdx: int): void -> (
+        this.fillRect(x * this.scale, y * this.scale, w * this.scale, h * this.scale, colorIdx)
+    )
+
+    # Bresenham 2D line for automap rendering (clipped to [0..width) x [0..clipH))
+    def drawLine = fn mut (x0In: int, y0In: int, x1In: int, y1In: int, clipH: int, colorIdx: int): void -> (
+        var x0 = x0In
+        var y0 = y0In
+        def x1 = x1In
+        def y1 = y1In
+        def dx = if x1 >= x0 then (x1 - x0) else (x0 - x1)
+        def sx = if x0 < x1 then (1) else (-1)
+        def dy = -(if y1 >= y0 then (y1 - y0) else (y0 - y1))
+        def sy = if y0 < y1 then (1) else (-1)
+        var err = dx + dy
+        def b = tables.toByte(colorIdx)
+        var steps = 0
+        def maxSteps = this.width + this.height + 16
+        while steps < maxSteps do (
+            if x0 >= 0 and x0 < this.width and y0 >= 0 and y0 < clipH then (
+                this.pixels.set(y0 * this.width + x0, b)
+            )
+            if x0 == x1 and y0 == y1 then (break)
+            def e2 = err * 2
+            if e2 >= dy then (
+                err += dy
+                x0 += sx
+            )
+            if e2 <= dx then (
+                err += dx
+                y0 += sy
+            )
+            steps += 1
+        )
+        null
+    )
+
+    # Draw a Doom Patch at virtual 320x200 coordinates, scaled cleanly by `this.scale`
+    def drawPatch320 = fn mut (
+        patch: assets.Patch,
+        x320: int,
+        y320: int,
+        useOffsets: bool,
+        colormap: (array of byte)?
+    ): void -> (
+        def s = this.scale
+        def ox = if useOffsets then (x320 - patch.leftOffset) else (x320)
+        def oy = if useOffsets then (y320 - patch.topOffset) else (y320)
+        def pw = patch.width
+        def ph = patch.height
+        def src = patch.pixels
+        var px = 0
+        while px < pw do (
+            def dxBase = (ox + px) * s
+            if dxBase + s > 0 and dxBase < this.width then (
+                def colBase = px * ph
+                var py = 0
+                while py < ph do (
+                    def c = int(src.get(colBase + py))
+                    if c >= 0 then (
+                        def mapped = if colormap != null then (colormap.get(c & 255)) else (tables.toByte(c))
+                        def dyBase = (oy + py) * s
+                        var sy = 0
+                        while sy < s do (
+                            def dy = dyBase + sy
+                            if dy >= 0 and dy < this.height then (
+                                def row = dy * this.width
+                                var sx = 0
+                                while sx < s do (
+                                    def dx = dxBase + sx
+                                    if dx >= 0 and dx < this.width then (
+                                        this.pixels.set(row + dx, mapped)
+                                    )
+                                    sx += 1
+                                )
+                            )
+                            sy += 1
+                        )
+                    )
+                    py += 1
+                )
+            )
+            px += 1
+        )
+        null
+    )
+
+    # Draw a patch clipped strictly above the status bar (for player weapon overlays)
+    def drawWeaponPatch320 = fn mut (
+        patch: assets.Patch,
+        x320: int,
+        y320: int,
+        colormap: array of byte
+    ): void -> (
+        def s = this.scale
+        def clipH = this.viewHeight3D()
+        def ox = x320 - patch.leftOffset
+        def oy = y320 - patch.topOffset
+        def pw = patch.width
+        def ph = patch.height
+        def src = patch.pixels
+        var px = 0
+        while px < pw do (
+            def dxBase = (ox + px) * s
+            if dxBase + s > 0 and dxBase < this.width then (
+                def colBase = px * ph
+                var py = 0
+                while py < ph do (
+                    def c = int(src.get(colBase + py))
+                    if c >= 0 then (
+                        def mapped = colormap.get(c & 255)
+                        def dyBase = (oy + py) * s
+                        var sy = 0
+                        while sy < s do (
+                            def dy = dyBase + sy
+                            if dy >= 0 and dy < clipH then (
+                                def row = dy * this.width
+                                var sx = 0
+                                while sx < s do (
+                                    def dx = dxBase + sx
+                                    if dx >= 0 and dx < this.width then (
+                                        this.pixels.set(row + dx, mapped)
+                                    )
+                                    sx += 1
+                                )
+                            )
+                            sy += 1
+                        )
+                    )
+                    py += 1
+                )
+            )
+            px += 1
+        )
+        null
+    )
+
+    # Draw uppercase HUD text using WAD STCFN### patches when available, falling back to built-in 5x7 font
+    def drawText320 = fn mut shared (
+        res: mut shared assets.Assets,
+        msg: string,
+        x320: int,
+        y320: int,
+        fallbackColor: int
+    ): void -> (
+        var cx = x320
+        var i = 0
+        while i < msg.length() do (
+            def raw = int(msg.charAt(i))
+            def ch = if raw >= 97 and raw <= 122 then (char(raw - 32)) else (char(raw))
+            def code = int(ch)
+            if ch == ' ' then (
+                cx += 4
+            ) else (
+                var drewPatch = false
+                if code >= 33 and code <= 95 then (
+                    def pad = if code < 100 then ("0" + code) else ("" + code)
+                    def pOpt = res.getPatch("STCFN" + pad)
+                    if pOpt != null then (
+                        def p = pOpt
+                        this.drawPatch320(p, cx, y320, false, null)
+                        cx += p.width
+                        drewPatch = true
+                    )
+                )
+                if not drewPatch then (
+                    def bits = glyphBits(ch)
+                    var row = 0
+                    while row < 5 do (
+                        var col = 0
+                        while col < 5 do (
+                            def bitIdx = (4 - row) * 5 + (4 - col)
+                            if ((bits >>> bitIdx) & 1) != 0 then (
+                                this.fillRect320(cx + col, y320 + row + 1, 1, 1, fallbackColor)
+                            )
+                            col += 1
+                        )
+                        row += 1
+                    )
+                    cx += 6
+                )
+            )
+            i += 1
+        )
+        null
+    )
+
+    # Capture current framebuffer as the starting image of a Doom column-melt screen wipe
+    def startWipe = fn mut (seed: int): void -> (
+        var i = 0
+        def n = this.pixels.size()
+        while i < n do (
+            this.wipeOld.set(i, this.pixels.get(i))
+            i += 1
+        )
+        # Generate jagged column offsets in 2-pixel strips (classic Doom melt look)
+        var st = seed * 1664525 + 1013904223
+        var y = -(((st >>> 16) & 255) % 16)
+        var x = 0
+        def stripW = 2 * this.scale
+        while x < this.width do (
+            st = st * 1664525 + 1013904223
+            def delta = (((st >>> 16) & 255) % 3) - 1
+            y = tables.clampInt(y + delta, -15, 0)
+            var k = 0
+            while k < stripW and x + k < this.width do (
+                this.wipeY.set(x + k, y * this.scale)
+                k += 1
+            )
+            x += stripW
+        )
+        this.wiping = true
+        null
+    )
+
+    # Advance melt wipe by one 35 Hz tic and composite old frame melting down over current frame
+    def tickAndCompositeWipe = fn mut (): bool -> (
+        if not this.wiping then (return false)
+        var done = true
+        def step = 8 * this.scale
+        var x = 0
+        while x < this.width do (
+            var wy = this.wipeY.get(x)
+            if wy < this.height then (
+                done = false
+                if wy < 0 then (
+                    wy += this.scale
+                ) else (
+                    def dy = if wy < 16 * this.scale then (wy + this.scale) else (step)
+                    wy += dy
+                )
+                this.wipeY.set(x, wy)
+            )
+            if wy < this.height then (
+                def shift = if wy < 0 then (0) else (wy)
+                var py = this.height - 1
+                while py >= shift do (
+                    this.pixels.set(py * this.width + x, this.wipeOld.get((py - shift) * this.width + x))
+                    py -= 1
+                )
+            )
+            x += 1
+        )
+        if done then (this.wiping = false)
+        this.wiping
+    )
+)

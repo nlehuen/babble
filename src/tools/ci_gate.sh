@@ -78,6 +78,7 @@
 #                        combined with --full/--unit-only/--batest-only/--mode).
 #   --dogfood            Build and verify standalone dogfood projects: examples/raytracer
 #                        (JVM + Wasm scene.ppm byte identity + wasm_canvas smoke),
+#                        examples/doom (Wasm selftest + index.html CSP smoke),
 #                        examples/babblebabble, babble-llm, and babble-zstd (standalone unless
 #                        combined with --full/--unit-only/--batest-only/--mode).
 #   --no-auto-dogfood    Disable automatic standalone dogfood / plugin-IT inclusion when
@@ -130,6 +131,7 @@ COVERAGE_SCOPES=""
 REFRESH_UNIT_COVERAGE=0
 RUN_PLUGIN_ITS=0
 RUN_DOGFOOD=0
+RUN_DOOM=0
 RUN_BABBLEBABBLE=0
 RUN_LLM=0
 RUN_ZSTD=0
@@ -310,9 +312,15 @@ while [[ $# -gt 0 ]]; do
         --dogfood)
             RUN_DOGFOOD=1
             RUN_ARGON=1
+            RUN_DOOM=1
             RUN_BABBLEBABBLE=1
             RUN_LLM=1
             RUN_ZSTD=1
+            FORWARD_ARGS+=("$1")
+            shift
+            ;;
+        --doom)
+            RUN_DOOM=1
             FORWARD_ARGS+=("$1")
             shift
             ;;
@@ -833,7 +841,7 @@ if [[ "${REPORT_ONLY}" -eq 0 ]]; then
     RUN_UNIT_JOBS=0
     RUN_BATEST_JOBS=0
     HAS_STANDALONE_EXTRAS=0
-    if [[ "${RUN_PLUGIN_ITS}" -eq 1 || "${RUN_DOGFOOD}" -eq 1 || "${RUN_ARGON}" -eq 1 || "${RUN_BABBLEBABBLE}" -eq 1 || "${RUN_LLM}" -eq 1 || "${RUN_ZSTD}" -eq 1 ]]; then
+    if [[ "${RUN_PLUGIN_ITS}" -eq 1 || "${RUN_DOGFOOD}" -eq 1 || "${RUN_ARGON}" -eq 1 || "${RUN_DOOM}" -eq 1 || "${RUN_BABBLEBABBLE}" -eq 1 || "${RUN_LLM}" -eq 1 || "${RUN_ZSTD}" -eq 1 ]]; then
         HAS_STANDALONE_EXTRAS=1
     fi
     if [[ "${AUTO_DOGFOOD}" -eq 1 && "${HAS_STANDALONE_EXTRAS}" -eq 0 && "${UNIT_ONLY}" -eq 0 && "${BATEST_ONLY}" -eq 0 && -z "${COVERAGE_SCOPES}" && -z "${UNIT_TEST_FILTER}" && -z "${BATEST_FILTER}" && -z "${MODE_FILTER}" && -z "${BUILD_MODULES}" ]]; then
@@ -850,6 +858,10 @@ if [[ "${REPORT_ONLY}" -eq 0 ]]; then
                 examples/raytracer/*)
                     RUN_ARGON=1
                     ;;
+                examples/doom/*)
+                    RUN_DOOM=1
+                    RUN_BABBLEBABBLE=1
+                    ;;
                 examples/babblebabble/*)
                     RUN_BABBLEBABBLE=1
                     ;;
@@ -863,6 +875,7 @@ if [[ "${REPORT_ONLY}" -eq 0 ]]; then
         done <<< "${CHANGED_PATHS}"
         [[ "${RUN_PLUGIN_ITS}" -eq 1 ]] && AUTO_ENABLED_JOBS+=(plugin-its)
         [[ "${RUN_ARGON}" -eq 1 ]] && AUTO_ENABLED_JOBS+=(argon)
+        [[ "${RUN_DOOM}" -eq 1 ]] && AUTO_ENABLED_JOBS+=(doom)
         [[ "${RUN_BABBLEBABBLE}" -eq 1 ]] && AUTO_ENABLED_JOBS+=(babblebabble)
         [[ "${RUN_LLM}" -eq 1 ]] && AUTO_ENABLED_JOBS+=(babble-llm)
         [[ "${RUN_ZSTD}" -eq 1 ]] && AUTO_ENABLED_JOBS+=(babble-zstd)
@@ -933,6 +946,7 @@ if [[ "${REPORT_ONLY}" -eq 0 ]]; then
     fi
     [[ "${RUN_PLUGIN_ITS}" -eq 1 ]] && PLANNED_JOBS+=(plugin-its)
     [[ "${RUN_ARGON}" -eq 1 ]] && PLANNED_JOBS+=(argon)
+    [[ "${RUN_DOOM}" -eq 1 ]] && PLANNED_JOBS+=(doom)
     [[ "${RUN_BABBLEBABBLE}" -eq 1 ]] && PLANNED_JOBS+=(babblebabble)
     [[ "${RUN_LLM}" -eq 1 ]] && PLANNED_JOBS+=(babble-llm)
     [[ "${RUN_ZSTD}" -eq 1 ]] && PLANNED_JOBS+=(babble-zstd)
@@ -1315,6 +1329,23 @@ run_job_cmd() {
                     node "${node_args[@]}" examples/raytracer/target/raytracer-ppm.mjs > "${LOG_DIR}/raytracer-wasm.ppm"
                     cmp -s "${LOG_DIR}/raytracer-wasm.ppm" examples/raytracer/assets/scene.ppm
                     node src/tools/smoke_browser_pages.mjs --raytracer examples/raytracer
+                fi
+            ) >"${log}" 2>&1 || rc=$?
+            ;;
+        doom)
+            (
+                local doom_mvn=(mvn -B -f examples/doom/pom.xml)
+                if [[ -n "${BABBLE_CI_M2:-}" ]]; then
+                    doom_mvn+=(-Dmaven.repo.local="${BABBLE_CI_M2}")
+                fi
+                "${doom_mvn[@]}" package
+                if [[ "${SKIP_WASM}" -eq 0 ]]; then
+                    local node_args=()
+                    if node --experimental-wasm-exnref -e "" >/dev/null 2>&1; then
+                        node_args+=(--experimental-wasm-exnref)
+                    fi
+                    node "${node_args[@]}" examples/doom/target/doom-selftest.mjs
+                    node src/tools/smoke_browser_pages.mjs --doom examples/doom
                 fi
             ) >"${log}" 2>&1 || rc=$?
             ;;

@@ -1,0 +1,166 @@
+# Clean-room Doom IWAD / PWAD binary archive reader (BIP080-I1).
+# Parses the 12-byte WAD header and 16-byte lump directory entries directly from `array of byte`.
+
+def text = import("std/text")
+
+export def WadLump = record (
+    index: int,
+    name: string,
+    offset: int,
+    size: int
+)
+
+# Little-endian binary readers over `array of byte`
+export def readU8 = fn (data: array of byte, off: int): int -> (
+    int(data.get(off)) & 255
+)
+
+export def readI16 = fn (data: array of byte, off: int): int -> (
+    def u = (int(data.get(off)) & 255) | ((int(data.get(off + 1)) & 255) << 8)
+    if (u & 32768) != 0 then (u | -65536) else (u)
+)
+
+export def readU16 = fn (data: array of byte, off: int): int -> (
+    (int(data.get(off)) & 255) | ((int(data.get(off + 1)) & 255) << 8)
+)
+
+export def readI32 = fn (data: array of byte, off: int): int -> (
+    (int(data.get(off)) & 255) |
+        ((int(data.get(off + 1)) & 255) << 8) |
+        ((int(data.get(off + 2)) & 255) << 16) |
+        ((int(data.get(off + 3)) & 255) << 24)
+)
+
+# Decode a null-padded 8-byte ASCII lump/texture name to uppercase string
+export def readName8 = fn (data: array of byte, off: int): string -> (
+    def sb = text.StringBuilder()
+    var i = 0
+    while i < 8 do (
+        def b = int(data.get(off + i)) & 255
+        if b == 0 then (break)
+        def up = if b >= 97 and b <= 122 then (b - 32) else (b)
+        sb.appendChar(char(up))
+        i += 1
+    )
+    sb.toString()
+)
+
+export def normalizeName = fn (s: string): string -> (
+    def sb = text.StringBuilder()
+    var i = 0
+    def limit = if s.length() < 8 then (s.length()) else (8)
+    while i < limit do (
+        def c = int(s.charAt(i))
+        if c == 0 then (break)
+        def up = if c >= 97 and c <= 122 then (c - 32) else (c)
+        sb.appendChar(char(up))
+        i += 1
+    )
+    sb.toString()
+)
+
+export def WadArchive = class (
+    def data: shared array of byte,
+    def isIwad: bool,
+    def lumps: list of WadLump,
+    private def byName: map of (string, int)
+) (
+    def lumpCount = fn (): int -> (this.lumps.size())
+
+    def getLump = fn (idx: int): WadLump -> (this.lumps.get(idx))
+
+    # Lookup last lump matching name (Doom WAD override convention)
+    def findIndex = fn (name: string): int -> (
+        def key = normalizeName(name)
+        def found = this.byName.get(key)
+        if found != null then (found) else (-1)
+    )
+
+    def find = fn (name: string): WadLump? -> (
+        def idx = this.findIndex(name)
+        if idx >= 0 then (this.lumps.get(idx)) else (null)
+    )
+
+    # Find first lump matching name strictly after `startIdx` within `maxLookahead` entries
+    def findAfter = fn (startIdx: int, name: string, maxLookahead: int): WadLump? -> (
+        def key = normalizeName(name)
+        var i = startIdx + 1
+        def end = if startIdx + 1 + maxLookahead < this.lumps.size() then (
+            startIdx + 1 + maxLookahead
+        ) else (
+            this.lumps.size()
+        )
+        while i < end do (
+            def l = this.lumps.get(i)
+            if l.name == key then (return l)
+            i += 1
+        )
+        null
+    )
+
+    # Extract a fresh byte copy of a lump (for small assets like SFX)
+    def copyLumpBytes = fn (lump: WadLump): mut unique array of byte -> (
+        def out = array of byte (lump.size)
+        var i = 0
+        while i < lump.size do (
+            out.set(i, this.data.get(lump.offset + i))
+            i += 1
+        )
+        out
+    )
+
+    # Collect all non-empty lumps between a start/end marker pair (e.g. F_START..F_END)
+    def lumpsBetween = fn (startA: string, endA: string, startB: string, endB: string): mut unique list of WadLump -> (
+        def out = list of WadLump ()
+        var inSection = false
+        var i = 0
+        while i < this.lumps.size() do (
+            def l = this.lumps.get(i)
+            if l.name == startA or l.name == startB then (
+                inSection = true
+            ) else if l.name == endA or l.name == endB then (
+                inSection = false
+            ) else if inSection and l.size > 0 then (
+                out.add(l)
+            )
+            i += 1
+        )
+        out
+    )
+) static (
+    def parse = fn (bytes: shared array of byte): WadArchive -> (
+        if bytes.size() < 12 then (
+            throw exception("Invalid WAD: file too small (" + bytes.size() + " bytes)")
+        )
+        def c0 = readU8(bytes, 0)
+        def c1 = readU8(bytes, 1)
+        def c2 = readU8(bytes, 2)
+        def c3 = readU8(bytes, 3)
+        def isIwad = c0 == 73 and c1 == 87 and c2 == 65 and c3 == 68  # "IWAD"
+        def isPwad = c0 == 80 and c1 == 87 and c2 == 65 and c3 == 68  # "PWAD"
+        if not isIwad and not isPwad then (
+            throw exception("Invalid WAD signature (expected IWAD or PWAD)")
+        )
+        def numLumps = readI32(bytes, 4)
+        def dirOffset = readI32(bytes, 8)
+        if numLumps < 0 or dirOffset < 0 or dirOffset + numLumps * 16 > bytes.size() then (
+            throw exception("Invalid WAD directory: numLumps=" + numLumps + ", dirOffset=" + dirOffset)
+        )
+        def lumps = list of WadLump ()
+        def byName = map of (string, int) ()
+        var i = 0
+        while i < numLumps do (
+            def ent = dirOffset + i * 16
+            def pos = readI32(bytes, ent)
+            def sz = readI32(bytes, ent + 4)
+            def name = readName8(bytes, ent + 8)
+            if sz > 0 and (pos < 0 or pos + sz > bytes.size()) then (
+                throw exception("WAD lump out of bounds: " + name)
+            )
+            lumps.add(WadLump(i, name, pos, sz))
+            byName.put(name, i)
+            i += 1
+        )
+        this(bytes, isIwad, freeze(move(lumps)), freeze(move(byName)))
+    )
+)

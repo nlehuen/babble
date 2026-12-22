@@ -10,7 +10,7 @@
   <header>
     <h1>babblebabble — Self-Hosted Babble Playground</h1>
     <p>Babble's portable interpreter written in Babble, compiled to WebAssembly 3.0 (WasmGC) and running live in your browser.</p>
-    <p>The raytracer demos interpret a scene description that imports <code>raytracer.ba</code>, whose calls run the Babble ray tracer compiled separately to <code>raytracer.wasm</code> and linked to the interpreter.</p>
+    <p>The raytracer and Doom demos interpret a short Babble script (importing <code>raytracer.ba</code> or <code>doom.ba</code>) whose calls drive the compiled <code>raytracer.wasm</code> or <code>doom.wasm</code> module linked to the interpreter.</p>
   </header>
 
   <main>
@@ -25,6 +25,9 @@
           <option value="sdf_sculpture">SDF Sculpture</option>
           <option value="fractal_terrain">Fractal Terrain (Tail Recursion)</option>
         </optgroup>
+        <optgroup label="Doom (linked doom.wasm)">
+          <option value="doom">Doom (Freedoom Phase 1 — WasmGC)</option>
+        </optgroup>
         <optgroup label="Language tour">
           <option value="hello">Records, Match &amp; Tail Recursion</option>
           <option value="bitwise">Bitwise &amp; Closures (BIP051)</option>
@@ -33,17 +36,19 @@
       </select>
       <button id="runBtn" disabled>Run (Ctrl+Enter)</button>
       <button id="stopBtn" class="stop-btn" disabled>Stop</button>
+      <button id="wadBtn" type="button" hidden>Load .WAD...</button>
+      <input id="wadFile" type="file" accept=".wad,.WAD" hidden />
       <span id="status">Loading babblebabble.wasm...</span>
     </div>
 
     <textarea id="editor" spellcheck="false"></textarea>
     <div id="output" class="output"></div>
-    <canvas id="canvas" width="320" height="180" hidden></canvas>
+    <canvas id="canvas" width="320" height="180" tabindex="0" hidden></canvas>
   </main>
 
   <footer>
     Build the Wasm bundle with Maven (or <code>babble-cli -compile</code>) and launch locally with Babble's dev server (see <code>README.md</code>):<br />
-    <code>mvn -B -f examples/babblebabble/pom.xml package -DskipTests</code> (builds <code>babblebabble-playground.wasm</code> and <code>raytracer.wasm</code>)<br />
+    <code>mvn -B -f examples/babblebabble/pom.xml package -DskipTests</code> (builds <code>babblebabble-playground.wasm</code>, <code>raytracer.wasm</code>, and <code>doom.wasm</code>)<br />
     <code>java -jar babble-cli/target/babble-cli-1.0-SNAPSHOT.jar -dev-server -d examples/babblebabble -p 8000</code>
   </footer>
 
