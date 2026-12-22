@@ -246,6 +246,7 @@ export def Mobj = class (
     var damage: int = 0
     var sectorId: int = 0
     var ttl: int = -1
+    var ttlTotal: int = 0
 )
 
 def defaultWeapons = fn (): mut unique array of bool -> (
@@ -295,6 +296,7 @@ export def Player = class () (
     var pendingWeapon: WeaponKind? = null
     var weaponState: int = 0  # 0=ready, 1=lowering, 2=raising, 3=firing
     var weaponTics: int = 0
+    var weaponTotalTics: int = 0
     var weaponY: double = 0.0
     var refire: int = 0
     var muzzleFlashTics: int = 0
@@ -350,6 +352,7 @@ export def Player = class () (
         this.pendingWeapon = null
         this.weaponState = 0
         this.weaponTics = 0
+        this.weaponTotalTics = 0
         this.weaponY = 0.0
         this.refire = 0
         this.muzzleFlashTics = 0
