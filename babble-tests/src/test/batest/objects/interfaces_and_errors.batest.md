@@ -800,6 +800,7 @@ error[E0213]: Value members are read-only: x
 
 ```babble
 # skip babblebabble: expects a front-end error
+# skip interpreter-lean: expects a compile-time diagnostic
 def V = record (x: int)
 def v = V(1)
 v.x = 2
@@ -817,6 +818,7 @@ error[E0213]: Value members are read-only: x
 
 ```babble
 # skip babblebabble: expects a front-end error
+# skip interpreter-lean: expects a compile-time diagnostic
 # skip verifier-lean: outside the fragment: default arguments
 def C = class (private def s: int = 1, def v: int = 2) (
     def m = fn (): int -> ( this.v )
@@ -839,6 +841,7 @@ error[E0211]: s is private
 
 ```babble
 # skip babblebabble: expects a front-end error
+# skip interpreter-lean: expects a compile-time diagnostic
 # skip verifier-lean: outside the fragment: default arguments
 def C = class (private def s: int = 1, def v: int = 2)
 C().s = 5
@@ -856,6 +859,7 @@ error[E0211]: s is private
 
 ```babble
 # skip babblebabble: expects a front-end error
+# skip interpreter-lean: expects a compile-time diagnostic
 # skip verifier-lean: outside the fragment: default arguments
 def C = class (def v: int = 2) (
     def m = fn (): int -> ( 1 )
@@ -876,6 +880,7 @@ error[E0103]: Cannot assign method: m
 
 ```babble
 # skip babblebabble: expects a front-end error
+# skip interpreter-lean: expects a compile-time diagnostic
 def C = class () static (
     private def ps = 9
 )
@@ -894,6 +899,7 @@ error[E0211]: ps is private
 
 ```babble
 # skip babblebabble: expects a front-end error
+# skip interpreter-lean: expects a compile-time diagnostic
 def C = class () static (
     def sm = fn (): int -> ( 1 )
 )

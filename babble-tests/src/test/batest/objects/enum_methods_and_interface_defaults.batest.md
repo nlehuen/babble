@@ -73,6 +73,7 @@ assert(S.last == S.Y and S.count == 2)
 
 ```babble
 # skip babblebabble: expects a front-end error
+# skip interpreter-lean: expects a compile-time diagnostic
 def E = enum ( def A )
 E.A.ordinal = 3
 ```
@@ -155,6 +156,7 @@ assert(make(1) == 1 and make(2) == 2)
 
 ```babble
 # skip babblebabble: expects a front-end error
+# skip interpreter-lean: expects a compile-time diagnostic
 def I = interface ( def m = fn (): int -> ( 1 ) )
 def K = class () implements I
 def k = K()

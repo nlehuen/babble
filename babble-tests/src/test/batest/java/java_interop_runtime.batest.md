@@ -335,6 +335,7 @@ Type error: expected string, got Foo
 
 ```babble
 # skip babblebabble: expects a front-end error
+# skip interpreter-lean: expects a compile-time diagnostic
 def Pt = record (def x: int)
 def pt = Pt(3)
 pt.x = 4

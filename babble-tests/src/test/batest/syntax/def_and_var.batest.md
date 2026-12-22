@@ -158,6 +158,7 @@ error[E0220]: Cannot assign to parameter: x
 
 ```babble
 # skip babblebabble: expects a front-end error
+# skip interpreter-lean: expects a compile-time diagnostic
 def C = class (def x: int)
 def c = C(1)
 c.x = 2
@@ -175,6 +176,7 @@ error[E0201]: Cannot assign to def member: x
 
 ```babble
 # skip babblebabble: expects a front-end error
+# skip interpreter-lean: expects a compile-time diagnostic
 def C = class (def x: int) (
     def m = fn mut () -> ( this.x = 2 )
 )
@@ -211,6 +213,7 @@ error[E0201]: Cannot assign to def member: x
 
 ```babble
 # skip babblebabble: expects a front-end error
+# skip interpreter-lean: expects a compile-time diagnostic
 def C = class () static ( def s = 1 )
 C.s = 2
 ```
@@ -227,6 +230,7 @@ error[E0201]: Cannot assign to def member: s
 
 ```babble
 # skip babblebabble: expects a front-end error
+# skip interpreter-lean: expects a compile-time diagnostic
 def o = object ( def v = 1 )
 o.v = 2
 ```

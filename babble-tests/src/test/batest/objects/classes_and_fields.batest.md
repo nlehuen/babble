@@ -76,6 +76,7 @@ Member used before definition: b
 
 ```babble
 # skip babblebabble: expects a front-end error
+# skip interpreter-lean: expects a compile-time diagnostic
 # skip verifier-lean: outside the fragment: default arguments
 def b = Box()
 print(b.secret)
@@ -93,6 +94,7 @@ error[E0211]: secret is private
 
 ```babble
 # skip babblebabble: expects a front-end error
+# skip interpreter-lean: expects a compile-time diagnostic
 # skip verifier-lean: outside the fragment: default arguments
 def b = Box()
 print(b.missing)
@@ -110,6 +112,7 @@ error[E0210]: No such member: missing
 
 ```babble
 # skip babblebabble: expects a front-end error
+# skip interpreter-lean: expects a compile-time diagnostic
 # skip verifier-lean: outside the fragment: default arguments
 def b = Box()
 b.get = b.get

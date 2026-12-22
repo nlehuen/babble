@@ -267,6 +267,7 @@ error[E0208]: Not a number: x
 
 ```babble
 # skip babblebabble: expects a front-end error
+# skip interpreter-lean: expects a compile-time diagnostic
 def I = interface (def ping = fn (): int -> (1))
 def C = class () implements I
 def c = C()

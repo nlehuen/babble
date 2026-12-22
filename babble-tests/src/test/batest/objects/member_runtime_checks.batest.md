@@ -30,6 +30,7 @@ Member used before definition: later
 
 ```babble
 # skip babblebabble: expects a front-end error
+# skip interpreter-lean: expects a compile-time diagnostic
 def C = class (def x: int)
 def c = C(1)
 c.x = 2
@@ -62,6 +63,7 @@ assert(C(21).x == 42)
 
 ```babble
 # skip babblebabble: expects a front-end error
+# skip interpreter-lean: expects a compile-time diagnostic
 def C = class () ( def m = fn (): int -> ( 1 ) )
 def c = C()
 c.m = c.m
@@ -79,6 +81,7 @@ error[E0103]: Cannot assign method: m
 
 ```babble
 # skip babblebabble: expects a front-end error
+# skip interpreter-lean: expects a compile-time diagnostic
 def C = class ()
 def c = C()
 c.zz = 1
@@ -149,6 +152,7 @@ assert(a.v + b.v == 11 and C.count() == 2)
 
 ```babble
 # skip babblebabble: expects a front-end error
+# skip interpreter-lean: expects a compile-time diagnostic
 def C = class () static ( def k = 1 )
 C.k = 2
 ```
@@ -235,6 +239,7 @@ V(x: 5)
 
 ```babble
 # skip babblebabble: expects a front-end error
+# skip interpreter-lean: expects a compile-time diagnostic
 def E = class ()
 print(E() + 1)
 ```
